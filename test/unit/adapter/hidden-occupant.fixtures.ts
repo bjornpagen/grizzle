@@ -430,7 +430,7 @@ export const diagnosisOriginOf = (d: DiagnosisSketch): FailureOrigin => {
 }
 
 /** The laws a diagnosis's refusal names, by its kind: the first alone, the first two and more, none for any other. */
-export const namedLaws = (d: DiagnosisSketch): ReadonlyArray<LawSketch> => {
+export const sketchedLaws = (d: DiagnosisSketch): ReadonlyArray<LawSketch> => {
 	switch (d.kind) {
 		case "every":
 		case "first":

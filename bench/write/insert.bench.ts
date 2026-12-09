@@ -47,9 +47,10 @@ import {
 	schema,
 	unit
 } from "#compiler/public/schema.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import type { Insert } from "#compiler/sql/ast.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import { refusedLaws, refusedEntries } from "#test/support/refused.ts"
+import { refusedLaws } from "#test/support/refused.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -604,7 +605,7 @@ export default defineGate({
 					equivalence(
 						"a committed different payload is a conflict, invariant-rejected with the key law",
 						conflict.value.kind === "invariant-rejected" &&
-							Arr.every(refusedEntries(conflict.value.refused), (l) => reported(l) === itemKey),
+							Arr.every(namedLaws(conflict.value.refused), (l) => reported(l) === itemKey),
 						outcomeText(conflict)
 					),
 					equivalence(

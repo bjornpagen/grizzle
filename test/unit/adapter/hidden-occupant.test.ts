@@ -33,7 +33,7 @@ import {
 	diagnosisOriginOf,
 	type Feature,
 	type LawSketch,
-	namedLaws,
+	sketchedLaws,
 	originOf,
 	type PartSketch,
 	type RelationAt,
@@ -84,7 +84,7 @@ const notHidden = (s: Sketch): ReadonlyArray<Feature> => [
 /** Why a sketch's diagnosis confirms no hidden occupant of `among`, each reason it has; none where it confirms one. */
 const unconfirmed = (s: Sketch, among: ReadonlyArray<RelationAt>): ReadonlyArray<Feature> => {
 	const d = s.diagnosis
-	const laws: ReadonlyArray<LawSketch> = namedLaws(d)
+	const laws: ReadonlyArray<LawSketch> = sketchedLaws(d)
 	return [
 		...(d.kind === "outside" || d.kind === "failed" || d.kind === "defect"
 			? ["unconfirmed: no rejection" as const]

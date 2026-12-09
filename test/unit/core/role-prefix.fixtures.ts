@@ -5,7 +5,8 @@ import { assert } from "@bjornpagen/testing/assert"
 import { array, boolean, codePoint, element, type Gen, int, string } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Result, String as Str } from "effect"
+import { rolePrefixOf } from "#adapter/served/served.ts"
 import {
 	conversionOf,
 	maxIdentifierBytes,
@@ -153,6 +154,11 @@ export const refusedCase = (text: string, c: Case<RefusedFeature>) =>
 			const verbatim: string = parsed.value
 			assert.equal(verbatim, text, "a prefix parses to itself")
 		}
+		assert.deepEqual(
+			rolePrefixOf(text),
+			parsed.ok ? Result.succeed(parsed.value) : Result.fail(parsed.error),
+			"the runtime entry's rolePrefixOf states the one rule"
+		)
 	})
 
 /** A drawn schema name led by `pg` in some case, then nothing, `_` and a word, a capitalized word or a lowercase word. */

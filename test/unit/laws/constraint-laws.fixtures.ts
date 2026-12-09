@@ -9,6 +9,7 @@ import { type GeneratedLawId, type LawId, StoredRelationName } from "#compiler/c
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import type { ConstraintLaw } from "#compiler/laws/model/model.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { testArtifacts, testCompile } from "#test/support/compile.ts"
 import {
@@ -20,7 +21,6 @@ import {
 	relation,
 	type SchemaDesc
 } from "#test/support/fixtures/ir/desc.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { nothingReported, serverError } from "#test/support/server-error.ts"
 
 /**
@@ -112,5 +112,5 @@ export const refusedIds = (
 	if (outcome?.kind !== "rejected") {
 		return []
 	}
-	return Arr.map(refusedEntries(outcome.refused), (l) => l.id)
+	return Arr.map(namedLaws(outcome.refused), (l) => l.id)
 }

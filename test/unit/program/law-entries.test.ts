@@ -43,15 +43,14 @@ import {
 	writeRuntimeSnapshot
 } from "#compiler/deploy/snapshot/build.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
-import { lawsByStatement, lawsOf } from "#compiler/program/laws.ts"
-import { namedAbove } from "#compiler/runtime/law-entry.ts"
+import { lawIdOf, lawsByStatement, lawsOf } from "#compiler/program/laws.ts"
+import { derivedLaw, namedAbove, namedLaws } from "#compiler/runtime/law-entry.ts"
 import { lawBuilder } from "#compiler/schema/law-entries.ts"
 import type { Law } from "#compiler/types/changeset/changeset.ts"
 import { succeeded, throwsRefused } from "#test/support/assert.ts"
 import { testArtifacts, testCompile } from "#test/support/compile.ts"
 import { installationOf } from "#test/support/kernel/naming.ts"
 import { encodeRefusalDetail } from "#test/support/oracle/write/detail.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { nothingReported, serverError } from "#test/support/server-error.ts"
 import { snapshotJson } from "#test/support/snapshot-json.ts"
 import { keyValueGen } from "#test/support/unit/adapter/witness.fixtures.ts"
@@ -80,6 +79,7 @@ type EntriesFeature =
 	| "a mutable refused"
 	| "an entry given twice refused"
 	| "lawsOf"
+	| "lawIdOf"
 	| "lawsByStatement"
 	| "a table constraint's refusal"
 	| "a domain's refusal"
@@ -143,6 +143,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 			"a mutable refused",
 			"an entry given twice refused",
 			"lawsOf",
+			"lawIdOf",
 			"lawsByStatement",
 			"a table constraint's refusal",
 			"a domain's refusal",
@@ -290,6 +291,22 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 						)
 					}
 					k.note("lawsOf")
+					const idOf = lawIdOf(subject)
+					for (const { law: l, id } of listed) {
+						const { entry: _entry, ...stated } = l
+						assert.equal(idOf(l), id, `lawIdOf finds the ${l.kind} law lawsOf lists by its id`)
+						assert.equal(
+							idOf(derivedLaw(stated)),
+							id,
+							`lawIdOf finds the ${l.kind} law by what it states, under the entry grizzle derives`
+						)
+					}
+					assert.equal(
+						idOf({ kind: "check", relation: "Unstated", name: "unstated" }),
+						undefined,
+						"lawIdOf finds no law the schema does not state"
+					)
+					k.note("lawIdOf")
 					const lookup = lawsByStatement(subject)
 					for (const statement of statements) {
 						for (const l of lookup(statement)) {
@@ -323,7 +340,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 						if (violation?.kind !== "rejected") {
 							return assert.fail(`${what} is a law's refusal: ${Formatter.format(violation)}`)
 						}
-						return Arr.map(refusedEntries(violation.refused), (r) => r.law)
+						return Arr.map(namedLaws(violation.refused), (r) => r.law)
 					}
 					for (const constraint of artifacts.constraintLaws) {
 						const table = constraint.kind === "constraint" || constraint.kind === "trigger"
@@ -491,6 +508,12 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 				replacement:
 					'const refused = (l: DescribedLaw): RefusedLaw => ({ law: { ...namedLaw(l.described), entry: { ...namedLaw(l.described).entry, source: "" } }, id: l.law, by })',
 				why: "A native refusal drops the source of each law it names."
+			},
+			{
+				file: "packages/engine/src/program/laws.ts",
+				original: '(holder === law && key === "entry") || omitSourceLocs(key, value, holder)',
+				replacement: "omitSourceLocs(key, value, holder)",
+				why: "lawIdOf reads a law by its entry too, so a law named by another entry than lawsOf lists it with is found by none."
 			},
 			{
 				file: "packages/engine/src/schema/law-entries.ts",

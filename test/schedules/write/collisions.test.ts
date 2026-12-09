@@ -50,6 +50,7 @@ import { Array as Arr, Effect, Fiber, Formatter, Option, Result } from "effect"
 import { openServed } from "#adapter/db/served.ts"
 import { lawsByStatement, lawsOf } from "#compiler/program/laws.ts"
 import { sameLaw } from "#compiler/public/changeset.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import type { Law } from "#compiler/types/changeset/changeset.ts"
 import {
 	addedTo,
@@ -79,7 +80,6 @@ import {
 } from "#test/schedules/write/collisions.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
 import { triedUntilAnswered } from "#test/support/schedules/grizzle.ts"
 import { rigIn } from "#test/support/schedules/rig.ts"
@@ -201,7 +201,7 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 										return `${label} is a typed refusal of ${expected.law}, never an abort or a defect: ${Formatter.format(ran)}`
 									}
 									const outcome = ran.success
-									const [refused, ...more] = refusedEntries(outcome.refused)
+									const [refused, ...more] = namedLaws(outcome.refused)
 									if (more.length > 0 || !sameLaw(refused.law, laws[expected.law])) {
 										return `${label} refuses ${expected.law} alone: ${Formatter.format(outcome.refused)}`
 									}

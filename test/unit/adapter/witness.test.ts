@@ -12,14 +12,14 @@ import { noLevelAbove } from "#adapter/witness/keylaw.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { type ConstraintName, type LawId } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
-import { derivedLaw, namedLaw } from "#compiler/runtime/law-entry.ts"
+import { derivedLaw, namedLaw, namedLaws } from "#compiler/runtime/law-entry.ts"
 import type { StatementAt } from "#compiler/runtime/write/witness.ts"
 import type { Law, RefusingObject, Witness } from "#compiler/types/changeset/changeset.ts"
 import { parsedName, wild } from "#test/support/kernel/naming.ts"
 import { type CaseSketch, resolveCase } from "#test/support/oracle/public/generate.ts"
 import { type LawLevel, lawFeatures } from "#test/support/oracle/public/laws.ts"
 import { encodeRefusalDetail } from "#test/support/oracle/write/detail.ts"
-import { refusedLaws, refusedEntries } from "#test/support/refused.ts"
+import { refusedLaws } from "#test/support/refused.ts"
 import { drawnSchema } from "#test/support/served-login.ts"
 import { nothingReported, type Reported, serverError } from "#test/support/server-error.ts"
 import {
@@ -558,7 +558,7 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 														domain: defined(reported.dataType, "the reported data type"),
 														name: defined(chosen.name, "the reported constraint")
 													}
-								for (const r of refusedEntries(classified.refused)) {
+								for (const r of namedLaws(classified.refused)) {
 									assert.deepEqual(
 										r.by,
 										by,

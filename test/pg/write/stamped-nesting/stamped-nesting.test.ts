@@ -31,13 +31,13 @@ import { assertThat, fieldsAre, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
 import { installFullWorld } from "#test/support/installed.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
 import { oneFlight } from "#test/support/one-flight.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import {
@@ -143,7 +143,7 @@ export const everyMemberOfANestedWriteUnderAStampedOwnerStoresExactlyItsOwnersSt
 							)
 							if (answer._tag === "refused") {
 								assert.deepEqual(
-									Arr.map(refusedEntries(answer.refused), (l) => l.id),
+									Arr.map(namedLaws(answer.refused), (l) => l.id),
 									[lawNamesOf(built.schema).primaryKeyLaw(built.Owner)],
 									`call ${String(nth)}: two owners of one group are refused at the owner's primary key, ${Formatter.format(answer)}`
 								)

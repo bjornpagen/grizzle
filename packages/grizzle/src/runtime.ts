@@ -1,8 +1,9 @@
 /**
  * @bjornpagen/grizzle/runtime, read as gRuntime: what a running application loads. A login's served workload (servedLogin, the call its generated served module makes),
- * its layer (DbLayer), Db.open and the outcome constructors, every public error, the login's PostgreSQL role
- * (roleNameOf, under the role space roleSpace parses), and the public types; a consumer's domain's checked mint is the domain entry's
- * (@bjornpagen/grizzle/domain). The schema, laws
+ * its layer (DbLayer), Db.open and the outcome constructors, every public error and the laws a refusal names
+ * (namedLaws, derivedLaw), the login's PostgreSQL role (roleNameOf, under the role space roleSpace parses, its prefix
+ * by the rule rolePrefixOf states), a served file's reader (readServedFile) and its types, and the public types; a
+ * consumer's domain's checked mint is the domain entry's (@bjornpagen/grizzle/domain). The schema, laws
  * and programs are `grizzle generate`'s, which commits each login's served file and served module; an application
  * imports the module, which imports the configuration's type alone (`import type`), so no schema module is evaluated.
  */

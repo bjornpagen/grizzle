@@ -293,7 +293,8 @@ const aboveLawGen: Gen<Public.AboveRefusedLaw> = (source) => ({
 	by: source.draw(refusingGen)
 })
 
-const refusedGen: Gen<Public.BrokenLaws> = (source) => {
+/** A drawn refusal of every kind and every `own`, its lists of one law or more, `some` of two or more. */
+export const refusedGen: Gen<Public.BrokenLaws> = (source) => {
 	const first = source.draw(refusedLawGen)
 	const second = source.draw(refusedLawGen)
 	const rest = source.draw(array(refusedLawGen, { min: 0, max: 2 }))

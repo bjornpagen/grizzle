@@ -24,10 +24,11 @@ import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import type { ParamMap } from "#compiler/types/core/phantom.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { has, shapeOf } from "#test/support/kernel/shape.ts"
-import { refusedLaws, refusedEntries } from "#test/support/refused.ts"
+import { refusedLaws } from "#test/support/refused.ts"
 
 /**
  * R34: normalize unnormalized input before the arbiter insert.
@@ -277,7 +278,7 @@ export default defineGate({
 					equivalence(
 						"two facts with one key and different payloads are refused with the key law, never PostgreSQL's error",
 						sameKey.value.kind === "invariant-rejected" &&
-							Arr.every(refusedEntries(sameKey.value.refused), (l) => reported(l) === itemKey) &&
+							Arr.every(namedLaws(sameKey.value.refused), (l) => reported(l) === itemKey) &&
 							(sameKeyWire.kind === "none" ||
 								(sameKeyWire.failure.sqlstate !== "21000" &&
 									sameKeyWire.failure.sqlstate !== "23505")),

@@ -36,6 +36,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
@@ -58,7 +59,6 @@ import {
 	storedRows,
 	writesByDepth
 } from "#test/support/pg/write/fresh-groups/fresh-groups.fixtures.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { fullWorld } from "#test/support/worlds.ts"
@@ -276,7 +276,7 @@ export const aFreshCountedGroupDrawnByTheHostIsStoredAsTheFamilysScanDrawsItAndA
 							)
 						}
 						const member = relationName(repeat.value.appended.relation)
-						type Refused = ReturnType<typeof refusedEntries>[number]
+						type Refused = ReturnType<typeof namedLaws>[number]
 						const counted = (refusedLaw: Refused): boolean =>
 							refusedLaw.law.kind === "family" &&
 							refusedLaw.law.order === "counted" &&
@@ -285,8 +285,8 @@ export const aFreshCountedGroupDrawnByTheHostIsStoredAsTheFamilysScanDrawsItAndA
 							counted(refusedLaw) ||
 							(refusedLaw.law.kind === "contained" && refusedLaw.law.from.relation === member)
 						assert.ok(
-							Arr.some(refusedEntries(refused.refused), counted) &&
-								Arr.every(refusedEntries(refused.refused), alongItsOwnerAxis),
+							Arr.some(namedLaws(refused.refused), counted) &&
+								Arr.every(namedLaws(refused.refused), alongItsOwnerAxis),
 							`the append to a stored immutable group is refused by its counted family's count axis, and the copies its foreign key carries beside it, as the scan from slot 0 refused it before the host drew fresh groups: ${Formatter.format(refused.refused)}`
 						)
 						c.note("an exact repeat of a stored immutable owner beside an append, refused")

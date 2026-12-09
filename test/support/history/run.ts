@@ -27,7 +27,7 @@ import { replaceRows, tablesGroup } from "#test/support/substrate/replace.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 import { regex } from "arkregex"
-import { refusedEntries } from "#test/support/refused.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 
 /** One field of a fact as a statement spells it: the field, its quoted column, and its value as a SQL literal. */
 interface Cell {
@@ -215,7 +215,7 @@ const grizzleOutcome = (names: Names, o: ApplyOutcome<unknown>): Effect.Effect<S
 	}
 	return Effect.succeed({
 		kind: "invariant-rejected",
-		laws: Arr.map(refusedEntries(o.refused), names.reported),
+		laws: Arr.map(namedLaws(o.refused), names.reported),
 		keys: o.witness.kind === "key" ? hostKeys([o.witness]) : []
 	})
 }

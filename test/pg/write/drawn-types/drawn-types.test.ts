@@ -25,6 +25,7 @@ import { Db } from "#adapter/public/db.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { CallError, CallErrorOf } from "#compiler/live/index.ts"
 import type { WriteOutcome } from "#compiler/live/program.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import {
 	domainOf,
@@ -51,7 +52,6 @@ import {
 } from "#test/pg/write/drawn-types/drawn-types.fixtures.ts"
 import { writeAnswerOf, type WriteAnswer } from "#test/support/calls.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
@@ -125,7 +125,7 @@ const answerOf = (answer: WriteAnswer<WriteOutcome<Issued>>): Answer => {
 		case "refused":
 			return {
 				kind: "refused",
-				domains: Arr.flatMap(refusedEntries(answer.refused), (l) =>
+				domains: Arr.flatMap(namedLaws(answer.refused), (l) =>
 					l.law.kind === "domain" ? [l.law.domain] : []
 				),
 				text: Formatter.format(answer.refused)
@@ -471,7 +471,7 @@ export const aPutThatMovesMembersIntoAGroupPastItsCarriersBoundIsRefusedOnTheDra
 									if (answer._tag === "refused") {
 										assert.ok(
 											Arr.some(
-												refusedEntries(answer.refused),
+												namedLaws(answer.refused),
 												(l) => l.law.kind === "domain" && l.law.domain === domainOf.Tall
 											),
 											`the refusal names the domain ${domainOf.Tall}: ${Formatter.format(answer.refused)}`

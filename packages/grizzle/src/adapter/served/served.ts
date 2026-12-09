@@ -1,5 +1,7 @@
 import * as Arr from "effect/Array"
 import * as Formatter from "effect/Formatter"
+import type * as Result from "effect/Result"
+import { toResult } from "#adapter/engine.ts"
 import type {
 	DecoderLogin,
 	DecoderOf,
@@ -16,7 +18,10 @@ import {
 	CompileError,
 	defect,
 	malformedDescription,
+	parseRolePrefix,
 	roleInSpace,
+	type RolePrefix,
+	type RolePrefixFault,
 	rolePrefixFaultText,
 	type RoleSpace,
 	roleSpaceOf,
@@ -184,6 +189,24 @@ const stemmed = <L>(named: AnyLogin | AnyRole | ServedLogin<L> | DecoderLogin): 
 		of: named.kind
 	}
 }
+
+/**
+ * rolePrefixOf(text): `text` as an installation's role prefix, used verbatim, the one rule every prefix keeps
+ * (core/identity.ts parseRolePrefix): a lowercase PostgreSQL identifier segment led by a letter, `[a-z][a-z0-9_]*`,
+ * holding no `__`, leading no role with `pg_` and within maxRolePrefixBytes, so the installation's hashed roles fit
+ * under it; or the RolePrefixFault it breaks the rule by, which rolePrefixFaultText states. roleSpace reads a
+ * connection's prefix by this rule, so a name an application checks here is one migrate and the layer admit.
+ */
+export const rolePrefixOf = (text: string): Result.Result<RolePrefix, RolePrefixFault> =>
+	toResult(parseRolePrefix(text))
+
+/**
+ * readServedFile(json): the served file a login's served JSON value holds, read by the one reader of a served file
+ * (served/json.ts servedFile), which `servedLogin` reads its file by; or the CompileError it refuses the value with
+ * (MalformedArtifact, ArtifactFormat), a value no `grizzle generate` of this grizzle wrote.
+ */
+export const readServedFile = (json: unknown): Result.Result<ServedFile, CompileError> =>
+	toResult(servedFile(json))
 
 /**
  * roleSpace(rolePrefix): an installation's role space, parsed from its connection's role prefix, verbatim: the stems

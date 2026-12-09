@@ -31,9 +31,12 @@ export { type CallerObject, type CallerRecord, readCaller } from "#compiler/core
 export {
 	admittedIdentifier,
 	liveSlotOf,
+	maxRolePrefixBytes,
 	type ParamPlace,
+	parseRolePrefix,
 	paramPlaceText,
 	roleInSpace,
+	type RolePrefix,
 	type RolePrefixFault,
 	rolePrefixFaultText,
 	type RoleSpace,
@@ -96,7 +99,13 @@ export {
 	type ExplainText,
 	nothingRecorded
 } from "#compiler/runtime/explain.ts"
-export { namedAbove, namedGenerated, namedLaw } from "#compiler/runtime/law-entry.ts"
+export {
+	derivedLaw,
+	namedAbove,
+	namedGenerated,
+	namedLaw,
+	namedLaws
+} from "#compiler/runtime/law-entry.ts"
 export type { Advice } from "#compiler/core/advice.ts"
 export type { WriteText } from "#compiler/runtime/write/parted.ts"
 export { columnPosition, columnType } from "#compiler/runtime/lower/columns.ts"

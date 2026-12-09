@@ -12,6 +12,7 @@ import { memberCalls } from "#adapter/db/handles.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import { isCompileError } from "#compiler/core/errors.ts"
 import { type LawId } from "#compiler/core/ids.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import { caseGen } from "#test/pg/write/swarm/case.ts"
 import { changeSetOf, putsOf } from "#test/pg/write/swarm/changes.ts"
 import {
@@ -37,7 +38,6 @@ import { installFullWorld } from "#test/support/installed.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
 import { oneFlight } from "#test/support/one-flight.ts"
 import { buildSwarm } from "#test/support/pg/write/swarm/spec.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { fullWorld } from "#test/support/worlds.ts"
@@ -171,7 +171,7 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 										if (outcome._tag !== "refused") {
 											return
 										}
-										const named = Arr.map(refusedEntries(outcome.refused), (law): LawId =>
+										const named = Arr.map(namedLaws(outcome.refused), (law): LawId =>
 											names.reported(law)
 										)
 										const broken = (law: LawId) => expected.laws.has(law)

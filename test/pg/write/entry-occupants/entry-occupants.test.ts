@@ -11,6 +11,7 @@ import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order, Record as Rec, Result } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { type LawId } from "#compiler/core/ids.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import {
 	seatsTemplate,
 	codeKey,
@@ -34,7 +35,6 @@ import {
 } from "#test/pg/write/entry-occupants/entry-occupants.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { Substrate, ownerSession } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -154,7 +154,7 @@ export const aQueryEntrysWriteMeetsEveryUniqueObjectOfItsTargetAStoredFactAtAnyU
 											)} and answered ${outcome._tag}`
 										)
 									}
-									const [law, ...more] = Arr.map(refusedEntries(outcome.refused), (l) =>
+									const [law, ...more] = Arr.map(namedLaws(outcome.refused), (l) =>
 										names.reported(l)
 									)
 									assert.deepEqual(more, [], "a key's refusal names its one law")
@@ -302,7 +302,7 @@ export const aQueryEntrysInsertMeetingAStoredFactAtARangeKeyInsideTheEntryOrOuts
 										)
 									}
 									assert.deepEqual(
-										Arr.map(refusedEntries(outcome.refused), (l) => names.reported(l)),
+										Arr.map(namedLaws(outcome.refused), (l) => names.reported(l)),
 										[names.primaryKeyLaw(Stay)],
 										"the refusal names the key's law alone"
 									)

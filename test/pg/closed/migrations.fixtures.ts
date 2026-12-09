@@ -79,7 +79,7 @@ import { asDataStep } from "#test/support/data-step.ts"
 import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
 import { generatedDraft, noPlaceholders, type Version } from "#test/support/install-migrate.ts"
 import { migrated } from "#test/support/installed.ts"
-import { lawIdOf, parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { statementLawId, parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { customDataStep, fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import {
@@ -956,7 +956,7 @@ const closedRowsStep = (sys: System, p: ClosedRows, before: Model, note: (f: Fea
 			{ sqlstate: server.sqlstate, constraint: server.constraint },
 			{
 				sqlstate: sqlstates.integrityConstraintViolation,
-				constraint: lawIdOf(built.version.schema, built.law)
+				constraint: statementLawId(built.version.schema, built.law)
 			},
 			"the migration's violation query names the law"
 		)

@@ -61,6 +61,7 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
 import type { PreviewRefusal } from "#compiler/types/changeset/preview.ts"
@@ -92,7 +93,6 @@ import {
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { freshCases } from "#test/support/pg/write/fresh-groups/fresh-groups.fixtures.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { openServedDb } from "#test/support/served-db.ts"
 import { type StateRow, tableState } from "#test/support/substrate/state.ts"
 import { fullWorld } from "#test/support/worlds.ts"
@@ -753,8 +753,8 @@ const judged = (
 			case "GeneratedNull": {
 				const refused = refusedBy(stored.answer, refusal._tag, where)
 				assert.ok(
-					Arr.some(refusedEntries(refused.refused), (l) => sameLaw(l.law, refusal.law)),
-					`the store refuses by the preview's law ${Formatter.format(refusal.law)}, among ${Formatter.format(refusedEntries(refused.refused))}: ${where}`
+					Arr.some(namedLaws(refused.refused), (l) => sameLaw(l.law, refusal.law)),
+					`the store refuses by the preview's law ${Formatter.format(refusal.law)}, among ${Formatter.format(namedLaws(refused.refused))}: ${where}`
 				)
 				assert.deepEqual(
 					refused.witness,
@@ -766,8 +766,8 @@ const judged = (
 			case "OwnerAbsent": {
 				const refused = refusedBy(stored.answer, refusal._tag, where)
 				assert.ok(
-					Arr.some(refusedEntries(refused.refused), (l) => sameLaw(l.law, refusal.law)),
-					`the store refuses the orphan by its counted family's law ${Formatter.format(refusal.law)}, among ${Formatter.format(refusedEntries(refused.refused))}: ${where}`
+					Arr.some(namedLaws(refused.refused), (l) => sameLaw(l.law, refusal.law)),
+					`the store refuses the orphan by its counted family's law ${Formatter.format(refusal.law)}, among ${Formatter.format(namedLaws(refused.refused))}: ${where}`
 				)
 				return
 			}
@@ -816,7 +816,7 @@ const judged = (
 		const refused = refusedBy(stored.answer, "a row past its domain", where)
 		assert.ok(
 			Arr.some(
-				refusedEntries(refused.refused),
+				namedLaws(refused.refused),
 				(l) =>
 					l.law.kind === "pattern" &&
 					Arr.some(
@@ -825,7 +825,7 @@ const judged = (
 							l.law.kind === "pattern" && o.relation === l.law.relation && o.field === l.law.field
 					)
 			),
-			`the store refuses a row past its domain, ${Formatter.format(outside)}, by the field's domain law, not ${Formatter.format(refusedEntries(refused.refused))}: ${where}`
+			`the store refuses a row past its domain, ${Formatter.format(outside)}, by the field's domain law, not ${Formatter.format(namedLaws(refused.refused))}: ${where}`
 		)
 		return
 	}
@@ -833,7 +833,7 @@ const judged = (
 		const refused = refusedBy(stored.answer, "a generated NULL", where)
 		assert.ok(
 			Arr.some(
-				refusedEntries(refused.refused),
+				namedLaws(refused.refused),
 				(l) =>
 					l.law.kind === "generated" &&
 					Arr.some(
@@ -842,7 +842,7 @@ const judged = (
 							l.law.kind === "generated" && n.relation === l.law.relation && n.field === l.law.field
 					)
 			),
-			`the store refuses a generated field the preview's rows leave NULL, ${Formatter.format(nulls)}, not ${Formatter.format(refusedEntries(refused.refused))}: ${where}`
+			`the store refuses a generated field the preview's rows leave NULL, ${Formatter.format(nulls)}, not ${Formatter.format(namedLaws(refused.refused))}: ${where}`
 		)
 		return
 	}

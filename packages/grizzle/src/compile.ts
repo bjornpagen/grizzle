@@ -7,8 +7,8 @@
  * states; plannedQueriesOf bounds the pg_stat_statements entries one call of each of its programs makes, and
  * realizedQueriesOf counts them for one call as it ran; indexesOf
  * reads each index a plan names, its key columns and why the installation holds it, from the snapshot. The host's
- * readings of a schema, each compiling it, are here too: lawsOf, lawsByStatement and constraintNamesOf, which read its
- * laws and their installed names, installedIdentifiersOf, every PostgreSQL identifier its installation names an object
+ * readings of a schema, each compiling it, are here too: lawsOf, lawsByStatement, lawIdOf and constraintNamesOf, which
+ * read its laws, their identities and their installed names, installedIdentifiersOf, every PostgreSQL identifier its installation names an object
  * by, and insertPreview, factsDecoder, rowEvaluator, codecText and rowText (adapter/public/host.ts), which read its
  * rows and its values as PostgreSQL would, sending no SQL. And assembled, the runtime's own assembly of a single
  * statement's units (runtime/write/parted.ts), the one function a served file's parted statement becomes the text and
@@ -57,6 +57,7 @@ export {
 	type DomainRefused,
 	type EvaluatedRow,
 	type GeneratedFieldOf,
+	lawIdOf,
 	lawsByStatement,
 	lawsOf,
 	type RowEvaluation,

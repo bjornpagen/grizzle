@@ -28,7 +28,7 @@ import type {
 } from "#compiler/write/frontend/compile.ts"
 import { decideBinding } from "#compiler/write/program/decide.ts"
 import { bareRecord, succeeded } from "#test/support/assert.ts"
-import { lawIdOf, lawNamesOf } from "#test/support/kernel/naming.ts"
+import { statementLawId, lawNamesOf } from "#test/support/kernel/naming.ts"
 import { argumentsOf } from "#test/support/list.ts"
 import {
 	type AddWinsOutcome,
@@ -114,7 +114,7 @@ const oracleSchema: OracleSchema = {
 			name: "Pair",
 			heading: Arr.map(["k", "v", "c"], (f) => ({ name: f, spec: specOf(Pair, f) })),
 			primaryKey: { law: lawNamesOf(Small).primaryKeyLaw(Pair), fields: ["k"] },
-			keys: [{ law: lawIdOf(Small, pairC), fields: ["c"] }],
+			keys: [{ law: statementLawId(Small, pairC), fields: ["c"] }],
 			projectedKeys: []
 		} satisfies OracleRelation
 	]
@@ -340,7 +340,7 @@ export type NormalizeFeature =
 /** Pair's key laws, by the field each compares. */
 const pairKeys = {
 	k: lawNamesOf(Small).primaryKeyLaw(Pair),
-	c: lawIdOf(Small, pairC)
+	c: statementLawId(Small, pairC)
 } as const
 
 /** The key laws of Pair two distinct facts one stratum deletes share a value of. */

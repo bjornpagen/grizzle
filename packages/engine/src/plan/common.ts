@@ -249,7 +249,7 @@ export type {
 export type { AnyWorkload, Clocked, Paged, ReadOf, Workload } from "#compiler/types/db/workload.ts"
 export type { Evidence } from "#compiler/types/evidence/evidence.ts"
 export type { AnyClosed, AnyRelation } from "#compiler/types/schema/relation.ts"
-export { constraintNamesOf, lawsByStatement, lawsOf } from "#compiler/program/laws.ts"
+export { constraintNamesOf, lawIdOf, lawsByStatement, lawsOf } from "#compiler/program/laws.ts"
 export type {
 	AdmittedRow,
 	CheckNameOf,

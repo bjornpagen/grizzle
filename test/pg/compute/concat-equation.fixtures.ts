@@ -28,7 +28,7 @@ import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { lawIdOf, namesOf } from "#test/support/kernel/naming.ts"
+import { statementLawId, namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { refusalOf } from "#test/support/substrate.ts"
@@ -599,8 +599,11 @@ export const runWritten = (
 			names.column(Reference, f)
 		const i = (f: "package" | "element" | "lexical" | "lead" | "target" | "params" | "trail") =>
 			names.column(Inline, f)
-		const referenceLaws = [lawIdOf(splitSchema, referenceSplit), lawIdOf(splitSchema, joinedSplit)]
-		const inlineLaw = lawIdOf(splitSchema, inlineSplit)
+		const referenceLaws = [
+			statementLawId(splitSchema, referenceSplit),
+			statementLawId(splitSchema, joinedSplit)
+		]
+		const inlineLaw = statementLawId(splitSchema, inlineSplit)
 		const where = Formatter.format(written)
 		for (const drawn of [...written.references, ...written.inline]) {
 			for (const feature of referenceFeatures(drawn)) {

@@ -16,7 +16,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
-import { lawIdOf, lawNamesOf } from "#test/support/kernel/naming.ts"
+import { statementLawId, lawNamesOf } from "#test/support/kernel/naming.ts"
 import {
 	additionsGen,
 	bind,
@@ -91,7 +91,9 @@ export const hostNormalizationOfARangeKeyRefusesAdditionsExactlyWhenTwoHoldOneRo
 					assertVariant(bound, "kind", "invariant-rejected", "two bookings of one room overlap")
 					assert.equal(
 						bound.law,
-						keyed === "candidate" ? lawIdOf(U, bookingRange) : lawNamesOf(U).primaryKeyLaw(Stay)
+						keyed === "candidate"
+							? statementLawId(U, bookingRange)
+							: lawNamesOf(U).primaryKeyLaw(Stay)
 					)
 					const witness = bound.witness
 					assert.ok(

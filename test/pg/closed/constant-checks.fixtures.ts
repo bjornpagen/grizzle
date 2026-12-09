@@ -9,7 +9,7 @@ import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { closedId, natural } from "#compiler/public/fields.ts"
 import { closed, contained, on, schema, select } from "#compiler/public/schema.ts"
 import { migrated } from "#test/support/installed.ts"
-import { lawIdOf } from "#test/support/kernel/naming.ts"
+import { statementLawId } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { upTo } from "#test/support/up-to.ts"
 
@@ -212,7 +212,7 @@ export const constantChecksCase = (h: History, c: Case<Feature>) =>
 			{ sqlstate: failure.sqlstate, constraint: failure.constraint },
 			{
 				sqlstate: sqlstates.integrityConstraintViolation,
-				constraint: lawIdOf(refused.schema, refused.law)
+				constraint: statementLawId(refused.schema, refused.law)
 			},
 			"the migration's violation query names the law"
 		)

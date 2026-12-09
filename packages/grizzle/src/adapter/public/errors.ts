@@ -19,3 +19,5 @@ export {
 	TokenRefused,
 	VerifierUnavailable
 } from "#adapter/errors/failures.ts"
+
+export { derivedLaw, namedLaws } from "#compiler/plan/runtime.ts"

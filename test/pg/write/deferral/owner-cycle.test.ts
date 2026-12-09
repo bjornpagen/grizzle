@@ -4,6 +4,7 @@ import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/
 import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { Statement } from "#compiler/public/schema.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import {
 	brokenBy,
@@ -19,8 +20,8 @@ import {
 import { ordinarySession } from "#test/support/ambient.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
 import { installFullWorld } from "#test/support/installed.ts"
-import { lawIdOf, namesOf } from "#test/support/kernel/naming.ts"
-import { refusedLaws, refusedEntries } from "#test/support/refused.ts"
+import { statementLawId, namesOf } from "#test/support/kernel/naming.ts"
+import { refusedLaws } from "#test/support/refused.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { fullWorld } from "#test/support/worlds.ts"
@@ -48,7 +49,7 @@ export const aLawsKeyOnACycleWithAFamilysOwnerAxisIsDeferredSoEveryLawfulWriteOf
 						const value = built.rename(done.schema)
 						const names = namesOf(done)
 						const world = fullWorld(value, {}, [])
-						const lawOf = (s: Statement): LawId => lawIdOf(value, s)
+						const lawOf = (s: Statement): LawId => statementLawId(value, s)
 						const ownerFact = (o: OwnerRow, nested: boolean) => ({
 							o: uuidOf(o.id),
 							x: o.x,
@@ -172,7 +173,7 @@ export const aLawsKeyOnACycleWithAFamilysOwnerAxisIsDeferredSoEveryLawfulWriteOf
 										if (outcome._tag === "refused") {
 											const laws = Arr.map(broken, lawOf)
 											assert.ok(
-												Arr.some(refusedEntries(outcome.refused), (law) =>
+												Arr.some(namedLaws(outcome.refused), (law) =>
 													laws.includes(names.reported(law))
 												),
 												`${label}: refused by ${Formatter.format(refusedLaws(outcome.refused))}, a law the model finds broken`

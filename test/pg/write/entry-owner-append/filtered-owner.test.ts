@@ -30,6 +30,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { Db } from "#adapter/public/db.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import {
 	type FilteredCase,
 	filteredAt,
@@ -45,7 +46,6 @@ import {
 } from "#test/pg/write/entry-owner-append/filtered-owner.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -152,7 +152,7 @@ export const aClosedOwnerWrittenThroughAClaimsEntryBesideItsMembersWholeIsInstal
 											`${label}: refused on the family's law, not ${Formatter.format(answer)}`
 										)
 									}
-									const refused = refusedEntries(answer.refused)
+									const refused = namedLaws(answer.refused)
 									assert.deepEqual(
 										{
 											kind: answer.refused.kind,

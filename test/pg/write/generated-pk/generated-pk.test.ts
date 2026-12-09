@@ -27,6 +27,7 @@ import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Order, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import type { LawId } from "#compiler/core/ids.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import {
 	Doc,
 	docLines,
@@ -66,7 +67,6 @@ import {
 import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
@@ -255,7 +255,7 @@ export const aWriteNamesItsRowsByTheirTextsAndMeetsEveryOtherFactAtItsKeyGenerat
 												const laws = Arr.map(refusedBy, (name) =>
 													names.primaryKeyLaw(name === "StimulusRef" ? StimulusRef : FoldedRef)
 												)
-												const named = Arr.map(refusedEntries(outcome.refused), names.reported)
+												const named = Arr.map(namedLaws(outcome.refused), names.reported)
 												assert.ok(
 													Arr.some(named, (law) => Arr.contains(laws, law)),
 													`the refusal names ${Arr.join(named, ", ")}, the primary key of ${Arr.join(refusedBy, ", ")}`
@@ -568,7 +568,7 @@ export const aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest = proper
 											"line key": names.primaryKeyLaw(Line),
 											"node axis": names.lawOf(nodes)
 										}
-										const named = Arr.map(refusedEntries(outcome.refused), names.reported)
+										const named = Arr.map(namedLaws(outcome.refused), names.reported)
 										assert.ok(
 											Arr.some(expected.breaches, (b) => Arr.contains(named, lawOf[b])),
 											`the refusal names ${Arr.join(named, ", ")}, a law of ${Arr.join(expected.breaches, ", ")}`
@@ -837,7 +837,7 @@ export const aSetLikeRelationKeyedByItsValuesDigestsHoldsAndFindsValuesOfAnyLeng
 												)
 											}
 											assert.deepEqual(after, before, "a refused write changes nothing")
-											const named = Arr.map(refusedEntries(outcome.refused), names.reported)
+											const named = Arr.map(namedLaws(outcome.refused), names.reported)
 											assert.ok(
 												Arr.contains(named, names.primaryKeyLaw(SetString)),
 												`the refusal names ${Arr.join(named, ", ")}, SetString's primary key`

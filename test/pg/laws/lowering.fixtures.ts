@@ -15,6 +15,7 @@ import type { CallError } from "#compiler/live/index.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation, conservativeInstallation } from "#compiler/program/install.ts"
 import { ChangeSet, type KeyHost, type Witness } from "#compiler/public/changeset.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import {
 	A,
 	B,
@@ -53,7 +54,6 @@ import {
 	seatOfInstalled
 } from "#test/support/pg/fin/installed.ts"
 import { schemaDescIn } from "#test/support/policy.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { type Attempted, attempt, momentText, refusalText } from "#test/support/substrate.ts"
 import {
@@ -1108,7 +1108,7 @@ const loweredIn = (taken: SubstrateCase<Installed>, shape: Shape, order: Order) 
 								case "refused":
 									return {
 										kind: "refused",
-										laws: Arr.map(refusedEntries(outcome.refused), (r) => r.id),
+										laws: Arr.map(namedLaws(outcome.refused), (r) => r.id),
 										witness: outcome.witness
 									}
 								case "outsideWorld":

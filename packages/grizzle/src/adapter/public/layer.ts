@@ -77,7 +77,21 @@ export type {
 	WebSocketTransport
 } from "#adapter/types/layer.ts"
 export { timerMaxMs, timerMinMs } from "#adapter/connection/config.ts"
-export { servedLogin } from "#adapter/served/served.ts"
+export { readServedFile, rolePrefixOf, servedLogin } from "#adapter/served/served.ts"
+export {
+	maxRolePrefixBytes,
+	type RolePrefix,
+	type RolePrefixFault,
+	rolePrefixFaultText,
+	type RoleSpace
+} from "#compiler/plan/runtime.ts"
+export type {
+	ServedChange,
+	ServedFile,
+	ServedMember,
+	ServedRead,
+	ServedVariants
+} from "#compiler/plan/serve.ts"
 
 export const DbLayer: DbLayerConstructor = {
 	make: <const L extends AnyLogin>(

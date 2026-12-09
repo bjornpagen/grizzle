@@ -10,10 +10,13 @@ import type { GeneratedLaw } from "#compiler/ir/law.ts"
 import { predicateSource, spelledPattern } from "#compiler/scalar/compute/predicate-source.ts"
 import type {
 	AboveLaw,
+	BrokenLaws,
 	DeclaredEntry,
+	Law,
 	LawEntry,
 	OwnLaw,
 	RecordedLaw,
+	RefusedLaw,
 	StatedEntry,
 	StatedLaw
 } from "#compiler/types/changeset/changeset.ts"
@@ -173,3 +176,23 @@ export const namedLaw = (law: RecordedLaw): OwnLaw => ("entry" in law ? law : de
 /** A recorded law of a level above as an outcome names it: the law with its entry. */
 export const namedAbove = (above: AboveLaw<RecordedLaw>): AboveLaw =>
 	Object.freeze({ kind: "above", level: above.level, law: namedLaw(above.law) })
+
+/**
+ * namedLaws(refused): every law a refusal names, with its identity and the object that refused it, at least one, in
+ * the refusal's order: an `every`, `first` or `some` refusal's laws; an `above` refusal's laws of the levels above
+ * first, then, where its `own` is `every`, its own. How each was decided is the refusal's `kind` (types/changeset
+ * BrokenLaws), which this list keeps nothing of: a law of a `some` refusal is one of the laws at least one of which the
+ * write broke, never a law it is known to break.
+ */
+export const namedLaws = (
+	refused: BrokenLaws
+): readonly [RefusedLaw<Law>, ...Array<RefusedLaw<Law>>] => {
+	switch (refused.kind) {
+		case "every":
+		case "first":
+		case "some":
+			return refused.laws
+		case "above":
+			return refused.own === "every" ? [...refused.above, ...refused.laws] : refused.above
+	}
+}

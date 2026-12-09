@@ -43,6 +43,7 @@ import {
 	ownerTransaction
 } from "#bench/write/support/writes.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import {
 	Budget,
 	build,
@@ -61,7 +62,6 @@ import {
 	writeOf
 } from "#test/pg/write/merged-members/merged-members.fixtures.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** A stratum's sources of one operation on one relation are one action, so a stratum that stamps a clock is one statement, writing its sources' union at one instant. */
@@ -163,7 +163,7 @@ export const aStratumsSourcesOfOneOperationOnOneRelationAreOneActionSoAStratumTh
 							`two facts of one Budget key refuse the call, not ${outcome.kind}`
 						)
 						assert.deepEqual(
-							Arr.map(refusedEntries(outcome.refused), (l) => l.id),
+							Arr.map(namedLaws(outcome.refused), (l) => l.id),
 							[lawNamesOf(S).primaryKeyLaw(Budget)],
 							"the refusal names Budget's primary key's law"
 						)

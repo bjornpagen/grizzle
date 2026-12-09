@@ -38,6 +38,7 @@ import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Record as Rec, Result } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import {
 	Assignment,
 	assignmentOver,
@@ -73,7 +74,6 @@ import {
 } from "#test/support/advice.ts"
 import { listedRows, writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { servedGenerated } from "#test/support/served-db.ts"
 import { ownerSession, Substrate, worldSession } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -512,7 +512,7 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 														? names.lawOf(numberKey)
 														: names.primaryKeyLaw(expected.relation)
 												assert.deepEqual(
-													Arr.map(refusedEntries(answer.refused), (l) => names.reported(l)),
+													Arr.map(namedLaws(answer.refused), (l) => names.reported(l)),
 													[law],
 													`the ${write.kind} is refused on ${expected.relation.name}'s ${expected.law} key alone, judged over every row`
 												)

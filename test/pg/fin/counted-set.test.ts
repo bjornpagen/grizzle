@@ -5,6 +5,7 @@ import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
 import type { ApplyOutcome } from "#adapter/types/db.ts"
 import type { LawId } from "#compiler/core/ids.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import {
 	aims,
@@ -25,7 +26,6 @@ import {
 	verdictOf
 } from "#test/pg/fin/counted-set.fixtures.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { applicationOf, member, openServedDb } from "#test/support/served-db.ts"
 import { tableState } from "#test/support/substrate/state.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -106,7 +106,7 @@ export const aCountedSetKeyedByThreeFieldsAndANameStoresEachOwnersCountAndFoldsO
 										)
 									}
 									const allowed = new Set(Arr.map([...verdict.broken], (b) => lawOf[b]))
-									const named = Arr.map(refusedEntries(outcome.refused), names.reported)
+									const named = Arr.map(namedLaws(outcome.refused), names.reported)
 									switch (outcome.refused.kind) {
 										case "every":
 											for (const law of named) {

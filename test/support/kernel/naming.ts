@@ -879,7 +879,8 @@ export const lawNamesOf = (subject: NamingSubject): LawNames => {
 }
 
 /** The LawId of a law statement of a schema, as the installer derives it. */
-export const lawIdOf = (schema: AnySchema, law: Statement): LawId => lawNamesOf(schema).lawOf(law)
+export const statementLawId = (schema: AnySchema, law: Statement): LawId =>
+	lawNamesOf(schema).lawOf(law)
 
 /**
  * A subject's whole installation compiled without a database, under the schema `at` names: own and compileInstallation

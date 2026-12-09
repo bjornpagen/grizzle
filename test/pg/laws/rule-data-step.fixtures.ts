@@ -12,7 +12,7 @@ import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, derived, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { migrated } from "#test/support/installed.ts"
-import { lawIdOf, parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { statementLawId, parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { dataStepSlot, type Placeholder } from "#test/support/migrate/review.ts"
 import { migrationRefusedLaws } from "#test/support/pg/migrate/support.ts"
@@ -152,7 +152,7 @@ export const runDataStep = (d: DataStep, c: Case<DataStepFeature>) =>
 		const second = versionOf(state.declared, true)
 		assertThat(
 			migrationRefusedLaws(failure),
-			containsElement<string>(lawIdOf(second.schema, second.small)),
+			containsElement<string>(statementLawId(second.schema, second.small)),
 			`the refusal names Small's law: ${failure.message}`
 		)
 		c.note(

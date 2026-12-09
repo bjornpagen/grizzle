@@ -90,7 +90,7 @@ import { ChangeSet } from "#compiler/public/changeset.ts"
 import type { ParamMap } from "#compiler/types/core/phantom.ts"
 import { oneOf, readOnce, writeAnswerOf, writeOnce } from "#test/support/calls.ts"
 import { toInstant } from "#test/support/fixtures/api/domains.ts"
-import { lawIdOf } from "#test/support/kernel/naming.ts"
+import { statementLawId } from "#test/support/kernel/naming.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { member } from "#test/support/served-db.ts"
 import { beginReadCommitted, type RawSession } from "#test/support/substrate/session.ts"
@@ -539,7 +539,7 @@ export default defineGate({
 			})
 
 			/** Leased's candidate key on (resource, seat), the law a claim of a taken seat is refused by. */
-			const seatLaw = lawIdOf(Q, leaseSeat)
+			const seatLaw = statementLawId(Q, leaseSeat)
 			interface Holder {
 				readonly pick: (params: ParamMap) => Effect.Effect<Option.Option<Picked>, PickFailed>
 				readonly claim: (params: ParamMap) => Effect.Effect<ObservedApply, ApplyError>

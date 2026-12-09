@@ -94,7 +94,7 @@ import {
 	workerName
 } from "#test/schedules/migrate/validate.fixtures.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
-import { lawIdOf, lawNamesOf } from "#test/support/kernel/naming.ts"
+import { statementLawId, lawNamesOf } from "#test/support/kernel/naming.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { parsedTarget, statementRows, type TextTarget } from "#test/support/pg/migrate/support.ts"
 import { type GrizzleActor, openActors } from "#test/support/schedules/actors.ts"
@@ -202,9 +202,9 @@ export const aMigrationsValidatePhaseOverViolatingRowsEveryKindOfLawRefusesWithI
 					/** The reviewer's data step for each law, which the migration never performs itself. */
 					const fixes: ReadonlyArray<Refusing> = [
 						{
-							law: lawIdOf(next, workerName),
+							law: statementLawId(next, workerName),
 							over: "rows",
-							reports: reportsLaw(lawIdOf(next, workerName)),
+							reports: reportsLaw(statementLawId(next, workerName)),
 							fix: rewrittenRow(
 								worker,
 								workerFields(names),
@@ -213,9 +213,9 @@ export const aMigrationsValidatePhaseOverViolatingRowsEveryKindOfLawRefusesWithI
 							)
 						},
 						{
-							law: lawIdOf(next, nonNegative),
+							law: statementLawId(next, nonNegative),
 							over: "rows",
-							reports: reportsLaw(lawIdOf(next, nonNegative)),
+							reports: reportsLaw(statementLawId(next, nonNegative)),
 							fix: rewrittenRow(
 								names.table(Assignment),
 								assignmentFields(names),
@@ -224,15 +224,15 @@ export const aMigrationsValidatePhaseOverViolatingRowsEveryKindOfLawRefusesWithI
 							)
 						},
 						{
-							law: lawIdOf(next, assignmentWorker),
+							law: statementLawId(next, assignmentWorker),
 							over: "rows",
-							reports: reportsLaw(lawIdOf(next, assignmentWorker)),
+							reports: reportsLaw(statementLawId(next, assignmentWorker)),
 							fix: `INSERT INTO ${worker} (${workerColumns(names)}) VALUES (${missing}, '${fixedName}')`
 						},
 						{
-							law: lawIdOf(next, issuedDesk),
+							law: statementLawId(next, issuedDesk),
 							over: "rows",
-							reports: reportsLaw(lawIdOf(next, issuedDesk)),
+							reports: reportsLaw(statementLawId(next, issuedDesk)),
 							fix: `INSERT INTO ${names.table(Desk)} (${deskColumns(names)}) VALUES (${desk}, 'abc')`
 						},
 						{
@@ -387,7 +387,7 @@ export const aMigrationsValidatePhaseAWriterRacingTheMigrationCannotSlipAViolati
 					const fk: ForeignKeyLaw = {
 						laws: constraintLawMap(lawNamesOf(staffed(x.done.schema)).model.constraints),
 						schema: names.schema,
-						refusing: lawIdOf(staffed(x.done.schema), staffing)
+						refusing: statementLawId(staffed(x.done.schema), staffing)
 					}
 					const direct = yield* openActors(x.s, {
 						w1: { kind: "raw", as: x.writer },

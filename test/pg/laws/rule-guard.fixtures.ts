@@ -24,7 +24,7 @@ import { ordinarySession } from "#test/support/ambient.ts"
 import { dataStepOf, refusedByRecheck } from "#test/support/data-step.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { judgedStatementsOf, judgeRun, scannedTableOf } from "#test/support/judge.ts"
-import { lawIdOf, namesOf } from "#test/support/kernel/naming.ts"
+import { statementLawId, namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { committedOn } from "#test/support/stored.ts"
@@ -269,7 +269,7 @@ const runReady = (
 		const d = (f: "pkg" | "item" | "kind" | "ref") => names.column(Doc, f)
 		const t = (f: "child" | "pkg" | "item") => names.column(Sess, f)
 		const withdrawn = learner === "another package's template withdrawn beside a session"
-		const law = lawIdOf(guardSchema, sessInReady)
+		const law = statementLawId(guardSchema, sessInReady)
 		yield* committedOn(connection, [
 			`INSERT INTO ${item} (${i("pkg")}, ${i("item")}) VALUES (1, 1)`,
 			...(learner === "an unresolved part, no session"

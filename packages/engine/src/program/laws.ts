@@ -1,8 +1,9 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { generatedFieldLaws, lawDescription } from "#compiler/analysis/theory/description.ts"
-import { orThrow } from "#compiler/core/canonical.ts"
+import { encode, omitSourceLocs, orThrow } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { GeneratedLawId, LawId } from "#compiler/core/ids.ts"
 import { captureLoc } from "#compiler/core/loc.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import {
@@ -37,10 +38,12 @@ interface CheckName {
  * A schema's laws, derived once from its law model: every law in the schema's canonical order of laws with its
  * identity, each owned statement's laws, by the statement's canonical text (Owned.statementAt), each at its position in
  * that order, none for a statement that states no law, and each check law with the name of every constraint or trigger
- * that discharges it. The one derivation lawsOf, lawsByStatement and constraintNamesOf read.
+ * that discharges it, and each law's identity by the canonical text of what it states (statedText). The one derivation
+ * lawsOf, lawsByStatement, lawIdOf and constraintNamesOf read.
  */
 export interface SchemaLaws {
 	readonly laws: ReadonlyArray<IdentifiedLaw<OwnLaw>>
+	readonly ids: ReadonlyMap<string, LawId | GeneratedLawId>
 	readonly byStatement: ReadonlyMap<string, ReadonlyArray<PlacedLaw>>
 	readonly checks: ReadonlyArray<CheckName>
 }
@@ -67,6 +70,19 @@ const schemaLaws = (schema: AnySchema, operation: string): SchemaLaws => {
 		Result.flatMap(parseBuiltSchema(schema, captureLoc(operation, [])), compiledSchema)
 	)
 	return compiled.laws.read(() => derivedLaws(compiled.model))
+}
+
+/**
+ * The canonical text of what a law states, its catalog entry aside, as sameLaw compares laws but for the entry: a law
+ * an outcome names, one lawsOf lists and one a caller spells (types/changeset StatedLaw) are one law exactly when their
+ * texts are one. A value that has no canonical text states no law: none.
+ */
+const statedText = (law: StatedLaw): string | undefined => {
+	const text = encode(law, {
+		omit: (key, value, holder) =>
+			(holder === law && key === "entry") || omitSourceLocs(key, value, holder)
+	})
+	return text.ok ? text.value : undefined
 }
 
 /**
@@ -123,14 +139,21 @@ const derivedLaws = (model: LawModel): SchemaLaws => {
 		),
 		(s) => s.statement
 	)
+	const laws = Object.freeze([
+		...theory.map((t) => t.placed.identified),
+		...patterns,
+		...variants,
+		...generated,
+		...seals.map((t) => t.placed.identified)
+	])
 	return {
-		laws: Object.freeze([
-			...theory.map((t) => t.placed.identified),
-			...patterns,
-			...variants,
-			...generated,
-			...seals.map((t) => t.placed.identified)
-		]),
+		laws,
+		ids: new Map(
+			laws.map(
+				({ law, id }) =>
+					[defined(statedText(law), "a law lawsOf lists has a canonical text"), id] as const
+			)
+		),
 		byStatement: new Map(
 			[...model.owned.statementAt].map(([text, statement]) => [
 				text,
@@ -173,6 +196,24 @@ const derivedLaws = (model: LawModel): SchemaLaws => {
  */
 export const lawsOf = (schema: AnySchema): ReadonlyArray<IdentifiedLaw<OwnLaw>> =>
 	schemaLaws(schema, "lawsOf").laws
+
+/**
+ * lawIdOf(schema): the identity each law of a schema built by schema(...) or schema.extend has, compiled once, as a
+ * lookup: `lawIdOf(schema)(law)` is the `id` lawsOf(schema) lists beside the law `law` states, the one a refusal's
+ * RefusedLaw names it by, whatever entry `law` carries or none: a law an outcome names, one lawsOf lists, or one a
+ * caller spells as it states itself (types/changeset StatedLaw), each read by the canonical text of what it states, as
+ * sameLaw compares laws but for their entries. None for a law the schema does not state. It throws CompileError for a
+ * value lawsOf refuses; a lookup compiles nothing.
+ */
+export const lawIdOf = (
+	schema: AnySchema
+): ((law: StatedLaw) => LawId | GeneratedLawId | undefined) => {
+	const { ids } = schemaLaws(schema, "lawIdOf")
+	return (law) => {
+		const text = statedText(law)
+		return text === undefined ? undefined : ids.get(text)
+	}
+}
 
 /** What a statement given to lawsByStatement's lookup must be. */
 const aStatedStatement =

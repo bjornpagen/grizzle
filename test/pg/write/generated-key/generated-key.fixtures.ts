@@ -41,6 +41,7 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import { type ParamMap } from "#compiler/types/core/phantom.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { writeAnswerOf, listedRows, writeOnce } from "#test/support/calls.ts"
@@ -63,7 +64,6 @@ import {
 	violations
 } from "#test/support/laws/model.ts"
 import { fixtureTemplate, openedIn } from "#test/support/pg/reads/support.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
 import type { SubstrateCase } from "#test/support/substrate/substrate.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -1248,7 +1248,7 @@ export const keysCase = (taken: SubstrateCase<Generated>, k: Case, c: PropertyCa
 					)
 				}
 				assert.deepEqual(afterRows, beforeRows, "a refused write changes nothing")
-				const named = Arr.map(refusedEntries(outcome.refused), names.reported)
+				const named = Arr.map(namedLaws(outcome.refused), names.reported)
 				const met = Arr.filter(expected.violations, (v) => named.includes(v.law))
 				const broken = among(Arr.map(expected.violations, (v) => v.law))
 				assertThat(

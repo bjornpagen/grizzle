@@ -13,7 +13,7 @@ import {
 	constraintOwner,
 	installationNamesOf,
 	installationOf,
-	lawIdOf,
+	statementLawId,
 	lawNamesOf
 } from "#test/support/kernel/naming.ts"
 import {
@@ -115,7 +115,7 @@ export const productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlte
 				}
 				for (const statement of Arr.filter(base.statements, (s) => s.kind === "key")) {
 					k.note("a key statement")
-					const law = lawIdOf(subject, statement)
+					const law = statementLawId(subject, statement)
 					const reporting = Arr.filter(L.model.constraints, (entry) =>
 						Arr.contains(
 							lawsOfConstraint(

@@ -9,6 +9,7 @@ import type { LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
+import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import {
@@ -60,7 +61,6 @@ import {
 	worldOf
 } from "#test/pg/write/whole/whole.fixtures.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
-import { refusedEntries } from "#test/support/refused.ts"
 import { applicationOf, member, openServedDb } from "#test/support/served-db.ts"
 import { tableState } from "#test/support/substrate/state.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -384,7 +384,7 @@ export const deletingAGroupWholeAndReplacingItOnPostgreSQL19EveryChangeSetStores
 														`${label}: ${verdict.refusal}`
 													)
 													if (outcome.kind === "invariant-rejected") {
-														const named = Arr.map(refusedEntries(outcome.refused), (law) =>
+														const named = Arr.map(namedLaws(outcome.refused), (law) =>
 															names.reported(law)
 														)
 														const among = (law: LawId) => allowed.has(law)
