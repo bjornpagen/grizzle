@@ -1,6 +1,11 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { pipelinedOverSearch } from "#compiler/check/approximate/attach.ts"
-import { Checker, type CheckOptions, type RootRole } from "#compiler/check/checker.ts"
+import {
+	Checker,
+	type CheckCommon,
+	type CheckerOptions,
+	type CheckOptions
+} from "#compiler/check/checker.ts"
 import { validateQueryStructure } from "#compiler/check/description.ts"
 import { checkMemberHeading } from "#compiler/check/member.ts"
 import { resolveImport, resolveQuery } from "#compiler/check/params.ts"
@@ -58,12 +63,11 @@ export const admitQuery = (
 const run = (
 	schema: SchemaReading,
 	desc: InferredQuery,
-	options: CheckOptions,
-	loc: SourceLoc,
-	role: RootRole
+	options: CheckerOptions,
+	loc: SourceLoc
 ): AdmittedQuery => {
 	const resolved = resolveQuery(desc, options.session)
-	const dag = new Checker(schema, options, resolved.params).root(resolved.query, loc, role)
+	const dag = new Checker(schema, options, resolved.params).root(resolved.query, loc)
 	return admit({ dag, params: resolved.params.decls(loc) }, loc)
 }
 
@@ -94,9 +98,10 @@ export const checkQuery = (
 	Result.flatMap(
 		validateQueryStructure(desc, { read: options.read, session: options.session }),
 		(q) =>
-			catchRefusal(() =>
-				run(checked, q, options, SourceLoc(options.label, []), { kind: options.read })
-			)
+			catchRefusal(() => {
+				const { read, ...check } = options
+				return run(checked, q, { ...check, role: { kind: read } }, SourceLoc(options.label, []))
+			})
 	)
 
 /**
@@ -108,13 +113,11 @@ export const checkQuery = (
 export const checkRelation = (
 	checked: SchemaReading,
 	query: InferredQuery,
-	options: Omit<CheckOptions, "read">
+	options: CheckCommon
 ): Result.Result<AdmittedQuery, CompileError> =>
 	Result.flatMap(validateQueryStructure(query, { read: "rows", session: options.session }), (q) =>
 		catchRefusal(() =>
-			run(checked, q, { ...options, read: "rows" }, SourceLoc(options.label, []), {
-				kind: "relation"
-			})
+			run(checked, q, { ...options, role: { kind: "relation" } }, SourceLoc(options.label, []))
 		)
 	)
 
@@ -145,7 +148,7 @@ export const checkClosedImport = (
 	query: InferredQuery,
 	session: CheckSession
 ): Result.Result<AdmittedQuery, CompileError> => {
-	const options: CheckOptions = { read: "rows", label, clock: noClock, session }
+	const options: CheckerOptions = { role: { kind: "relation" }, label, clock: noClock, session }
 	return Result.flatMap(validateQueryStructure(query, { read: "rows", session }), (q) =>
 		catchRefusal(() => {
 			const loc = SourceLoc(label, [])
@@ -159,7 +162,7 @@ export const checkClosedImport = (
 export const checkReadBack = (
 	checked: SchemaReading,
 	readBack: ReadBackDesc,
-	options: Omit<CheckOptions, "read">
+	options: CheckCommon
 ): Result.Result<AdmittedQuery, CompileError> =>
 	checkQuery(checked, readBack.query, { ...options, read: "readBack" })
 
@@ -180,13 +183,15 @@ const memberQuery = (
 	checked: SchemaReading,
 	member: DescribedMember,
 	q: InferredQuery,
-	options: Omit<CheckOptions, "read">
+	options: CheckCommon
 ): AdmittedQuery => {
 	const { relation, op, loc } = member
-	const query = run(checked, q, { ...options, read: "rows" }, childLoc(loc, "query"), {
-		kind: "member",
-		target: { relation, op }
-	})
+	const query = run(
+		checked,
+		q,
+		{ ...options, role: { kind: "member", target: { relation, op } } },
+		childLoc(loc, "query")
+	)
 	checkMemberHeading(query, relation, loc)
 	return query
 }
@@ -200,7 +205,7 @@ const memberQuery = (
 export const checkMember = (
 	checked: SchemaReading,
 	member: DescribedMember,
-	options: Omit<CheckOptions, "read">
+	options: CheckCommon
 ): Result.Result<AdmittedQuery, CompileError> =>
 	catchRefusal(() =>
 		memberQuery(

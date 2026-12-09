@@ -230,18 +230,15 @@ import { tokenSource } from "#compiler/scalar/regex/whitespace.ts"
 import { hasCapability, numericOwnLimits, rangeType } from "#compiler/scalar/registry.ts"
 import { byteaMaxLength } from "#compiler/scalar/values/fault.ts"
 /**
- * How a query is read: as rows (execute, get, compile, attach, derived, a ChangeSet member), as a page, as a
- * ChangeSet's read-back, which may read delta.added and delta.removed sources, as a write filter's membership, which
- * reads the row it is asked at (schema/entry.ts), or as a rule probe over its region (analysis/theory/query.ts
- * regionProbe), which reads the rows a transaction wrote of the relation it probes as delta.added, their images after
- * each statement, and delta.removed, their images before. A read-back may name the delta of any ordinary relation: one
- * the ChangeSet does not write is empty, which the write program supplies. A region's rows are row images, several of
- * one key where statements rewrote a row, so its delta declares no key.
+ * How checkQuery reads a query: by a root role (RootRole) that carries nothing beside its kind, every one but a
+ * member's and a relation's, which checkMember and checkRelation read; and how a query's structure is validated
+ * (check/description.ts), a member's and a relation's as rows.
  */
-export type QueryRead = "rows" | "page" | "readBack" | "membership" | "region"
+export type QueryRead = Exclude<RootRole["kind"], "member" | "relation">
 
-export interface CheckOptions {
-	readonly read: QueryRead
+/** A check as the Checker makes it: its root's role, and what every check reads beside it (CheckCommon). */
+export interface CheckerOptions {
+	readonly role: RootRole
 	/**
 	 * The label of the query's location in diagnostics: "query", `read <name>`, `<op> <relation>`, `derived <name>`.
 	 */
@@ -252,6 +249,12 @@ export interface CheckOptions {
 	/** What the checks of its compile share (check/session.ts). */
 	readonly session: CheckSession
 }
+
+/** What every check reads, whatever its root: its label, its clock and its compile's session. */
+export type CheckCommon = Omit<CheckerOptions, "role">
+
+/** How checkQuery checks a query: how it reads it (QueryRead), beside what every check reads (CheckCommon). */
+export type CheckOptions = CheckCommon & { readonly read: QueryRead }
 
 /** A ChangeSet member described by a query: its head takes the types of the relation it is written into. */
 export interface MemberTarget {
@@ -406,9 +409,9 @@ const importedKey = (
 	values: ReadonlyMap<string, BindValue>
 ): ImportKey => importKeyOf(importedTerm(session, query, values))
 
-/** The key of a check's closed imports among the compile's (ClosedReading): its reading and its clock. */
-const closedReading = (options: CheckOptions): ClosedReading =>
-	ClosedReading(canonicalTextOf([options.read, options.clock]))
+/** The key of a check's closed imports among the compile's (ClosedReading): what its queries read and its clock. */
+const closedReading = (reading: RoleReading, clock: ClockBinding): ClosedReading =>
+	ClosedReading(canonicalTextOf([reading, clock]))
 
 /**
  * The node at the head of `node`'s chain of attachments: `node` itself unless it is an attachment, which the checker
@@ -519,10 +522,16 @@ type ParamResolver =
 	  }
 
 /**
- * How the query a check's root reads is read: as rows a caller reads, a page, a read-back or a membership, as a
- * ChangeSet member's query, written into its relation, or as a relation, rows the database itself reads as a set: a
- * definition, a derived relation's or a role's query entry's, a rule's violation, which its judge reads, and a relation
- * parameter a ChangeSet binds to a query, which its readers read.
+ * How the query a check's root reads is read: as rows a caller reads (execute, get, compile, attach), as a page, as a
+ * ChangeSet's read-back, which may read delta.added and delta.removed sources, as a rule probe over its region
+ * (analysis/theory/query.ts regionProbe), which reads the rows a transaction wrote of the relation it probes as
+ * delta.added, their images after each statement, and delta.removed, their images before, as a write filter's
+ * membership, which reads the row it is asked at (schema/entry.ts), as a ChangeSet member's query, written into its
+ * relation, or as a relation, rows the database itself reads as a set: a definition, a derived relation's or a role's
+ * query entry's, a rule's violation, which its judge reads, and a relation parameter a ChangeSet binds to a query, which
+ * its readers read. A read-back may name the delta of any ordinary relation: one the ChangeSet does not write is empty,
+ * which the write program supplies. A region's rows are row images, several of one key where statements rewrote a row,
+ * so its delta declares no key.
  */
 export type RootRole =
 	| { readonly kind: "rows" }
@@ -532,6 +541,24 @@ export type RootRole =
 	| { readonly kind: "membership" }
 	| { readonly kind: "member"; readonly target: MemberTarget }
 	| { readonly kind: "relation" }
+
+/**
+ * What a check's queries, its root and every import it reads, read beside the schema's relations, by its root's role
+ * (RootRole): a read-back's deltas; a region's, which declare no key; a membership's asked row; or nothing else
+ * (`plain`), as a page, a member and a relation read their imports as rows do. A closed import's check differs by this
+ * alone, so its compile holds its closed imports for each (closedReading).
+ */
+type RoleReading = "plain" | "readBack" | "region" | "membership"
+
+const roleReading: Readonly<Record<RootRole["kind"], RoleReading>> = {
+	rows: "plain",
+	page: "plain",
+	readBack: "readBack",
+	region: "region",
+	membership: "membership",
+	member: "plain",
+	relation: "plain"
+}
 
 /**
  * Where a scope's rules stand: the query's own root, read in its role; an attachment's child, correlated to its parent;
@@ -1281,7 +1308,9 @@ interface CheckedImport {
 
 export class Checker {
 	readonly schema: SchemaReading
-	readonly options: CheckOptions
+	readonly options: CheckerOptions
+	/** What its queries read beside the schema's relations (RoleReading), by its root's role. */
+	readonly #reading: RoleReading
 	readonly b: DagBuilder
 	/**
 	 * The literal head columns of every arm node, for typing a bare one by its position in a union, for discriminants
@@ -1351,14 +1380,18 @@ export class Checker {
 	/** The root of each closed import this check read (`#imported`), which every completion keeps as it is. */
 	readonly #importRoots = new Set<RelNode>()
 
-	constructor(schema: SchemaReading, options: CheckOptions, params: ParamTable) {
+	constructor(schema: SchemaReading, options: CheckerOptions, params: ParamTable) {
 		this.schema = schema
 		this.#declarations = new DeclarationTable(schema.domainDeclarations())
 		this.options = options
+		this.#reading = roleReading[options.role.kind]
 		this.patterns = options.session.patterns
 		this.b = new DagBuilder(options.session.ids)
 		this.#params = params
-		this.#compiled = options.session.closedImports(schema, closedReading(options))
+		this.#compiled = options.session.closedImports(
+			schema,
+			closedReading(this.#reading, options.clock)
+		)
 	}
 
 	/**
@@ -1564,8 +1597,9 @@ export class Checker {
 	 * completion keeps every closed import's root as it is (`#importRoots`), so each stands in the DAG as this check read
 	 * it, under the key the session holds for it (`#readImport`, CheckSession `closed`).
 	 */
-	root(desc: ResolvedQuery, loc: SourceLoc, role: RootRole): LogicalQuery["dag"] {
-		if (this.options.read === "page" && desc.stage.kind !== "order") {
+	root(desc: ResolvedQuery, loc: SourceLoc): LogicalQuery["dag"] {
+		const role = this.options.role
+		if (role.kind === "page" && desc.stage.kind !== "order") {
 			refuse(
 				"MalformedDescription",
 				loc,
@@ -2449,7 +2483,7 @@ export class Checker {
 				return scope.self
 			}
 			case "delta": {
-				if (this.options.read !== "readBack" && this.options.read !== "region") {
+				if (this.#reading !== "readBack" && this.#reading !== "region") {
 					return refuse(
 						"MalformedDescription",
 						loc,
@@ -2490,7 +2524,7 @@ export class Checker {
 						kind: "Delta",
 						relation: info.name,
 						side: src.side,
-						keys: this.options.read === "region" ? info.deltaKeys.none : info.deltaKeys.declared,
+						keys: this.#reading === "region" ? info.deltaKeys.none : info.deltaKeys.declared,
 						heading: headingColumns(info.heading)
 					},
 					loc
@@ -3234,7 +3268,7 @@ export class Checker {
 	 */
 	static closedImport(
 		schema: SchemaReading,
-		options: CheckOptions,
+		options: CheckerOptions,
 		desc: ResolvedQuery,
 		loc: SourceLoc
 	): RelNode {
