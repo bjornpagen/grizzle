@@ -376,7 +376,7 @@ const callersOrg = g.query(Tracker).rule((r) => {
 export const Teammate = g.role(Tracker, "teammate", g.wholeEntriesOf(Tracker), {
 	write: ["Task"],
 	contexts: [Org],
-	scope: [callersOrg]
+	scope: { Org: callersOrg }
 })
 
 /** A project's open tasks. No organization in sight: the role's scope supplies it. */
@@ -389,7 +389,7 @@ export const openTasks = g.query(Tracker).rule((r) => {
 })
 ```
 
-`g.unit("Org", { org: OrgId })` puts every table keyed leading with `org` under one unit. `scope: [callersOrg]` restricts
+`g.unit("Org", { org: OrgId })` puts every table keyed leading with `org` under one unit. `scope: { Org: callersOrg }` restricts
 every read on `Teammate` to the caller's org and refuses any out-of-org write as `outsideWorld` before storing anything:
 
 ```ts

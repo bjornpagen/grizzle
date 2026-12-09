@@ -144,7 +144,7 @@ const callersOrg = g.query(Tracker).rule((r) => {
 export const Teammate = g.role(Tracker, "teammate", g.wholeEntriesOf(Tracker), {
 	write: ["Task"],
 	contexts: [Org],
-	scope: [callersOrg]
+	scope: { Org: callersOrg }
 })
 
 /** A project's open tasks. No organization in sight: the role's scope supplies it. */

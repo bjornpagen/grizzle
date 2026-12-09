@@ -154,7 +154,7 @@ export const policedLoginOf = ({ filter, write }: Drawn) => {
 		"writer",
 		{ ...relations, Mine: mine },
 		filter === "scoped"
-			? { ...lists, contexts: [Session], scope: [held] }
+			? { ...lists, contexts: [Session], scope: { Numbers: held } }
 			: { ...lists, contexts: [Session] }
 	)
 	const stated = query(writer).rule((r) =>

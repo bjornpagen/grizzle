@@ -1,9 +1,13 @@
 /**
- * A role's scope (schema/scope.ts ownerOf, schema/world.ts admitRole, schema/own.ts ownRole): every owner it lists reads
- * the role's contexts, and from them tables at a prefix of one of their keys, each a table the role holds whole; its
- * head is one unit's heading, each field bound at the unit's type; and the role binds each unit by one owner. The box:
- * one owner of each way it keeps the rules (a sign-in at its key, a coach's grants at a key prefix, a claim naming the
- * child itself) and one breaking each rule (scope.fixtures.ts scopeForms). Each case builds the role and owns it.
+ * A role's scope (schema/scope.ts ownerOf, schema/world.ts admitRole, schema/own.ts ownRole): a record of owners by the
+ * unit each binds, so a role binds each unit by one owner; every owner reads the role's contexts, and from them tables at
+ * a prefix of one of their keys, each a table the role holds whole; its unit is one the schema declares, its head that
+ * unit's heading, each field bound at the unit's type. The box: one owner of each way it keeps the rules (a sign-in at
+ * its key, a coach's grants at a key prefix, a claim naming the child itself, and a second unit keyed by a field of the
+ * first's name at another type, bound beside it) and one breaking each rule (scope.fixtures.ts scopeForms). Each case
+ * builds the role and owns it. Before, an owner found its unit by its head's field names alone, so of two units keyed by
+ * `child`, the one ownership met first took every owner, and the other could not be scoped (neon-r3
+ * docs-multi-schema#5).
  *
  * Oracle: the rules restated per form (scope.fixtures.ts verdictOf): an admitted owner's role owns, and a broken one is
  * refused by its rule, ScopeRefused naming it, or OutsideRole naming the access.
@@ -47,16 +51,16 @@ export const aRolesScopeAdmitsExactlyTheOwnersItsRulesAdmit = property.exhaust(
 			"admitted",
 			"refused: owner",
 			"refused: unit",
+			"refused: noUnit",
 			"refused: unitType",
-			"refused: twice",
 			"refused: outside the role"
 		] satisfies ReadonlyArray<
 			Reached<
 				| "admitted"
 				| "refused: owner"
 				| "refused: unit"
+				| "refused: noUnit"
 				| "refused: unitType"
-				| "refused: twice"
 				| "refused: outside the role"
 			>
 		>,
@@ -67,8 +71,8 @@ export const aRolesScopeAdmitsExactlyTheOwnersItsRulesAdmit = property.exhaust(
 					| "admitted"
 					| "refused: owner"
 					| "refused: unit"
+					| "refused: noUnit"
 					| "refused: unitType"
-					| "refused: twice"
 					| "refused: outside the role"
 				>
 			) =>
@@ -92,15 +96,7 @@ export const aRolesScopeAdmitsExactlyTheOwnersItsRulesAdmit = property.exhaust(
 							const rule =
 								reason.rule.kind === "owner" ? `owner ${reason.rule.why}` : reason.rule.kind
 							assert.equal(rule, verdict.rule, `${form}: refused by its rule`)
-							c.note(
-								reason.rule.kind === "owner"
-									? "refused: owner"
-									: reason.rule.kind === "unit"
-										? "refused: unit"
-										: reason.rule.kind === "unitType"
-											? "refused: unitType"
-											: "refused: twice"
-							)
+							c.note(`refused: ${reason.rule.kind}`)
 							return
 						}
 						case "outsideRole": {
@@ -143,10 +139,10 @@ export const aRolesScopeAdmitsExactlyTheOwnersItsRulesAdmit = property.exhaust(
 			},
 			{
 				file: "packages/engine/src/schema/scope.ts",
-				original: "\t\tif (owners.some((o) => o.unit === owner.value.unit)) {",
+				original: "\tconst unit = unitsOf(schema).find((u) => u.name === scoped.unit)\n",
 				replacement:
-					"\t\tif (owners.some((o) => o.unit === owner.value.unit && o.unit !== o.unit)) {",
-				why: "Two owners of one unit are admitted, the unit bound twice."
+					"\tconst unit = unitsOf(schema).find((u) => sameFields(u.heading.map((f) => f.field), headFields))\n",
+				why: "An owner finds its unit by its head's field names: Ticket's owner binds Learner, the first unit keyed by child, and is refused at Learner's type."
 			},
 			{
 				file: "packages/engine/src/schema/own.ts",

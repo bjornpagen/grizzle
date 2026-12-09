@@ -76,7 +76,7 @@ const revocationShape = (name: string): Shape => {
 	const coach = role(base, "coach", wholeEntriesOf(base), {
 		insert: ["Note"],
 		contexts: [Session],
-		scope: [coached]
+		scope: { Learner: coached }
 	})
 	const staff = role(base, "staff", wholeEntriesOf(base), { write: ["CoachOf"], insert: ["Tag"] })
 	const note = ChangeSet.empty(coach).insert(

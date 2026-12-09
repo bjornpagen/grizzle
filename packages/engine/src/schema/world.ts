@@ -7,6 +7,7 @@ import type { LoginRule, RoleRule } from "#compiler/core/causes.ts"
 import { CompileError, ruleRefused } from "#compiler/core/errors.ts"
 import { once } from "#compiler/core/lazy.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
+import { compareStrings } from "#compiler/core/order.ts"
 import { builtMark } from "#compiler/core/phantom.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
 import { recordStem } from "#compiler/core/stems.ts"
@@ -28,6 +29,7 @@ import {
 	type RoleEntryDesc,
 	type RoleWriting,
 	type SchemaDesc,
+	type ScopeDesc,
 	type StatementDesc,
 	type WriteMode,
 	writtenNames
@@ -422,48 +424,53 @@ const wholeOf = (value: unknown, label: string): { readonly name: string } => {
 }
 
 /**
- * The owners a role's `scope` lists (schema/scope.ts), as its caller lists them: each a query built over a level of the
- * base, the list as ownersOf admits it, refused as ScopeRefused for the rule its first broken owner breaks; none when the
- * list is left out.
+ * The units a role's `scope` binds (schema/scope.ts), as its caller keys them: a record of each unit's owner by the
+ * unit's name, each a query built over a level of the base, in unit name order, as ownersOf admits them, refused as
+ * ScopeRefused for the rule its first broken owner breaks; none when the record is left out.
  */
 const scopeOwners = (
 	base: { readonly desc: SchemaDesc; readonly content: SchemaContent },
 	value: unknown,
 	label: string,
 	role: string
-): ReadonlyArray<QueryDesc> => {
+): ReadonlyArray<ScopeDesc> => {
 	if (value === undefined) {
 		return []
 	}
-	if (!isList(value)) {
-		throw malformed(label, "a list of owner queries, each over the base and finding a unit's keys")
+	if (!isPlainRecord(value)) {
+		throw malformed(
+			label,
+			"a record of owner queries by unit name, each over the base and finding its unit's keys"
+		)
 	}
-	const queries = value.map((item, i) => {
-		const at = `${label} ${i}`
-		const desc = queryDescOf(item, at)
-		const carried = querySchemaOf(item)
-		const carriedOwner = carried === undefined ? undefined : ownedEntryOf(carried)
-		const level =
-			carriedOwner?.kind === "schema"
-				? carriedOwner.content
-				: carriedOwner?.kind === "fragment"
-					? carriedOwner.content.level
-					: undefined
-		if (level === undefined || !isLevelOf(level, base.content)) {
-			throw malformed(at, "an owner query over a level of the base")
-		}
-		return desc
-	})
-	const owners = ownersOf(base.desc, queries)
+	const scope = Object.entries(value)
+		.toSorted(([a], [b]) => compareStrings(a, b))
+		.map(([unit, item]): ScopeDesc => {
+			const at = `${label} ${unit}`
+			const owner = queryDescOf(item, at)
+			const carried = querySchemaOf(item)
+			const carriedOwner = carried === undefined ? undefined : ownedEntryOf(carried)
+			const level =
+				carriedOwner?.kind === "schema"
+					? carriedOwner.content
+					: carriedOwner?.kind === "fragment"
+						? carriedOwner.content.level
+						: undefined
+			if (level === undefined || !isLevelOf(level, base.content)) {
+				throw malformed(at, "an owner query over a level of the base")
+			}
+			return { unit, owner }
+		})
+	const owners = ownersOf(base.desc, scope)
 	if (!owners.ok) {
 		throw CompileError.make({
 			_tag: "ScopeRefused",
-			at: builderLoc(`${label} ${owners.error.at}`, []),
+			at: builderLoc(`${label} ${owners.error.unit}`, []),
 			role,
 			rule: owners.error.rule
 		})
 	}
-	return queries
+	return scope
 }
 
 /**
@@ -617,11 +624,11 @@ export const admitRole = (
 		)
 	}
 	const scope = scopeOwners(baseEntry, opts["scope"], `${label} scope`, roleName)
-	for (const [i, owner] of scope.entries()) {
-		declaredBy(owner, builderLoc(`${label} scope ${i}`, []), (context) =>
+	for (const { unit, owner } of scope) {
+		declaredBy(owner, builderLoc(`${label} scope ${unit}`, []), (context) =>
 			CompileError.make({
 				_tag: "OutsideRole",
-				at: builderLoc(`${label} scope ${i}`, []),
+				at: builderLoc(`${label} scope ${unit}`, []),
 				role: roleName,
 				access: { kind: "context", context, declared: contexts.map((c) => c.name) }
 			})

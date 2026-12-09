@@ -220,12 +220,12 @@ export const claimsAt = (name: string) => {
 	const student = role(views, "student", entries, {
 		...writes,
 		contexts: [Session],
-		scope: [learners]
+		scope: { Learner: learners }
 	})
 	const coach = role(views, "coach", entries, {
 		...writes,
 		contexts: [Session],
-		scope: [coached]
+		scope: { Learner: coached }
 	})
 	/** Each role's read of its entry and its write through it, a program over the role that holds the entry. */
 	const studentFirsts = {

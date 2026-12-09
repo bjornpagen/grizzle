@@ -1,4 +1,5 @@
-/** What scope.test.ts reads: a base with a Learner unit, its owners by every rule they keep or break, and the roles. */
+/** What scope.test.ts reads: a base with a Learner and a Ticket unit, both keyed by a field `child`, their owners by
+ * every rule they keep or break, and the roles. */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { int4 } from "#compiler/public/fields.ts"
@@ -8,10 +9,11 @@ import { str } from "#compiler/public/text.ts"
 import type { DefinitionQuery } from "#compiler/types/derived/derived.ts"
 
 /**
- * A role's scope (schema/scope.ts ownerOf, schema/own.ts ownRole): a base whose Learner unit holds Assignment, a Clerk
- * user's sign-in as a child (ClerkAccount, keyed by the Clerk user), a coach's grants (CoachOf, keyed (coach, child)), a
- * sign-in whose child is an integer, no type the unit's key compares with (Alias), and two contexts, the token's Session and a Learner
- * claim naming its child itself.
+ * A role's scope (schema/scope.ts ownerOf, schema/own.ts ownRole): a base whose Learner unit holds Assignment and whose
+ * Ticket unit, keyed by a field of Learner's name at another type, holds Pass, a Clerk user's sign-in as a child
+ * (ClerkAccount, keyed by the Clerk user), a coach's grants (CoachOf, keyed (coach, child)), a sign-in whose child is an
+ * integer, Ticket's key and no type Learner's key compares with (Alias), and two contexts, the token's Session and a
+ * Learner claim naming its child itself.
  */
 const Name = str.regex("^[a-z]{1,8}$")
 const Child = str.regex("^c[a-z]{0,7}$")
@@ -20,13 +22,14 @@ const ClerkAccount = relation("ClerkAccount", { clerk: Name, child: Child }, ["c
 const CoachOf = relation("CoachOf", { coach: Name, child: Child }, ["coach", "child"])
 const Alias = relation("Alias", { clerk: Name, child: int4 }, ["clerk"])
 const Assignment = relation("Assignment", { child: Child, number: Name }, ["child", "number"])
+const Pass = relation("Pass", { child: int4, number: Name }, ["child", "number"])
 const Session = context("Session", { sub: Name })
 const LearnerClaim = context("LearnerClaim", { child: Child })
 
 const Base = schema(
 	"Scoped",
-	[ClerkAccount, CoachOf, Alias, Assignment],
-	[unit("Learner", { child: Child })]
+	[ClerkAccount, CoachOf, Alias, Assignment, Pass],
+	[unit("Learner", { child: Child }), unit("Ticket", { child: int4 })]
 )
 
 /** The children a Session's Clerk user signs in as, at ClerkAccount's key. */
@@ -58,9 +61,10 @@ const scopeForms = [
 	"source",
 	"noContext",
 	"undetermined",
+	"ticket",
+	"noUnit",
 	"unit",
 	"unitType",
-	"twice",
 	"outsideRead",
 	"undeclaredContext"
 ] as const
@@ -79,15 +83,16 @@ export const verdictOf = (form: ScopeForm): ScopeVerdict => {
 		case "signIn":
 		case "grant":
 		case "claim":
+		case "ticket":
 			return { kind: "admitted" }
 		case "heading":
 		case "source":
 		case "noContext":
 		case "undetermined":
 			return { kind: "scope", rule: `owner ${form}` }
+		case "noUnit":
 		case "unit":
 		case "unitType":
-		case "twice":
 			return { kind: "scope", rule: form }
 		case "outsideRead":
 			return { kind: "outsideRole", access: "read" }
@@ -96,21 +101,28 @@ export const verdictOf = (form: ScopeForm): ScopeVerdict => {
 	}
 }
 
-/** The role a form builds: a student over every relation whole, its scope the form's owners. */
+/** The children a Session's Clerk user signs in as by Alias, an integer: Ticket's keys. */
+const aliased = query(Base).rule((r) => {
+	const { sub } = v(Session, "s")
+	const { child } = v(Alias, "alias")
+	return r.match(Session, { sub }).match(Alias, { clerk: sub, child }).find({ child })
+})
+
+/** The role a form builds: a student over every relation whole, its scope the form's owners by unit. */
 export const roleOf = (form: ScopeForm) => {
 	const contexts = [Session, LearnerClaim] as const
-	const over = (scope: ReadonlyArray<DefinitionQuery>) =>
+	const over = (scope: Readonly<Record<string, DefinitionQuery>>) =>
 		role(Base, "student", wholeEntriesOf(Base), { contexts, scope })
 	switch (form) {
 		case "signIn":
-			return over([signIn])
+			return over({ Learner: signIn })
 		case "grant":
-			return over([grant])
+			return over({ Learner: grant })
 		case "claim":
-			return over([claim])
+			return over({ Learner: claim })
 		case "heading":
-			return over([
-				query(Base)
+			return over({
+				Learner: query(Base)
 					.rule((r) => {
 						const { sub } = v(Session, "s")
 						const { child } = v(ClerkAccount, "account")
@@ -121,10 +133,10 @@ export const roleOf = (form: ScopeForm) => {
 					})
 					.orderBy(["child", "asc"])
 					.take(1)
-			])
+			})
 		case "source":
-			return over([
-				query(Base).rule((r) => {
+			return over({
+				Learner: query(Base).rule((r) => {
 					const { sub } = v(Session, "s")
 					const { child } = v(ClerkAccount, "account")
 					return r
@@ -133,25 +145,25 @@ export const roleOf = (form: ScopeForm) => {
 						.where(r.not(Assignment, { child }))
 						.find({ child })
 				})
-			])
+			})
 		case "noContext":
-			return over([
-				query(Base).rule((r) => {
+			return over({
+				Learner: query(Base).rule((r) => {
 					const { child } = v(ClerkAccount, "account")
 					return r.match(ClerkAccount, { clerk: "ann", child }).find({ child })
 				})
-			])
+			})
 		case "undetermined":
-			return over([
-				query(Base).rule((r) => {
+			return over({
+				Learner: query(Base).rule((r) => {
 					const { sub } = v(Session, "s")
 					const { child } = v(CoachOf, "grant")
 					return r.match(Session, { sub }).match(CoachOf, { child }).find({ child })
 				})
-			])
+			})
 		case "unit":
-			return over([
-				query(Base).rule((r) => {
+			return over({
+				Learner: query(Base).rule((r) => {
 					const { sub } = v(Session, "s")
 					const { child } = v(ClerkAccount, "account")
 					return r
@@ -159,17 +171,13 @@ export const roleOf = (form: ScopeForm) => {
 						.match(ClerkAccount, { clerk: sub, child })
 						.find({ learner: child })
 				})
-			])
+			})
 		case "unitType":
-			return over([
-				query(Base).rule((r) => {
-					const { sub } = v(Session, "s")
-					const { child } = v(Alias, "alias")
-					return r.match(Session, { sub }).match(Alias, { clerk: sub, child }).find({ child })
-				})
-			])
-		case "twice":
-			return over([signIn, grant])
+			return over({ Learner: aliased })
+		case "ticket":
+			return over({ Learner: signIn, Ticket: aliased })
+		case "noUnit":
+			return over({ Pupil: signIn })
 		case "outsideRead":
 			return role(
 				Base,
@@ -181,12 +189,12 @@ export const roleOf = (form: ScopeForm) => {
 						return r.match(ClerkAccount, { clerk, child }).find({ clerk, child })
 					})
 				},
-				{ contexts, scope: [signIn] }
+				{ contexts, scope: { Learner: signIn } }
 			)
 		case "undeclaredContext":
 			return role(Base, "student", wholeEntriesOf(Base), {
 				contexts: [LearnerClaim],
-				scope: [signIn]
+				scope: { Learner: signIn }
 			})
 	}
 }

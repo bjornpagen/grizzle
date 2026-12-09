@@ -353,7 +353,7 @@ export const claimedOf = (input: Input): Compiled => {
 		base,
 		"writer",
 		{ Shelf, Item, Visit },
-		{ write: ["Shelf"], contexts: [Session], scope: [visited] }
+		{ write: ["Shelf"], contexts: [Session], scope: { Doc: visited } }
 	)
 	const empty = changeSetOver.empty(writer)
 	return compiledChange(

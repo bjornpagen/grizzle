@@ -2134,12 +2134,18 @@ export type RoleDesc<L = Located> = L & {
 	 */
 	readonly contexts: ReadonlyArray<ContextDesc>
 	/**
-	 * The owners of the units its claims bind (schema/scope.ts), each a query over the base whose head is one unit's
-	 * heading: its world holds every member of each such unit at the keys its owner finds alone, which every read on the
-	 * role means.
+	 * The units its claims bind (schema/scope.ts), each once, in unit name order, each by its owner, a query over the base
+	 * whose head is that unit's heading: its world holds every member of each such unit at the keys its owner finds
+	 * alone, which every read on the role means.
 	 */
-	readonly scope: ReadonlyArray<QueryDesc<L>>
+	readonly scope: ReadonlyArray<ScopeDesc<L>>
 } & RoleWriting
+
+/** A unit a role's claims bind (RoleDesc `scope`): the unit by its name, and its owner. */
+export interface ScopeDesc<L = Located> {
+	readonly unit: string
+	readonly owner: QueryDesc<L>
+}
 
 /** A role relation a role writes, with its mode. */
 export interface WrittenName {
@@ -4436,7 +4442,11 @@ const roleDescShape: S.Shape<RoleDesc> = S.located(
 			insert: roleInsert,
 			write: roleWrite,
 			contexts: roleContexts,
-			scope: S.array(unorderedQueryShape)
+			scope: S.uniqueArray(
+				S.struct({ unit: name, owner: unorderedQueryShape }),
+				(u) => u.unit,
+				"scoped units"
+			)
 		},
 		loc
 	)
@@ -4447,7 +4457,7 @@ type RoleParts = Located & {
 	readonly name: string
 	readonly relations: NonEmptyReadonlyArray<RoleEntryDesc>
 	readonly contexts: ReadonlyArray<ContextDesc>
-	readonly scope: ReadonlyArray<QueryDesc>
+	readonly scope: ReadonlyArray<ScopeDesc>
 } & RoleWriting
 
 /**
@@ -4458,7 +4468,7 @@ export type RoleInput = {
 	readonly name: string
 	readonly relations: ReadonlyArray<RoleEntryDesc>
 	readonly contexts: ReadonlyArray<ContextDesc>
-	readonly scope: ReadonlyArray<QueryDesc>
+	readonly scope: ReadonlyArray<ScopeDesc>
 	readonly loc: SourceLoc
 } & RoleWriting
 

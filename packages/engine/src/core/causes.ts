@@ -415,18 +415,18 @@ export type LoginRule =
  *   something but a context or an ordinary relation, a term but a variable or a literal, a filter reading a relation, or
  *   an interior or an attachment; `noContext`, an arm reading no context; `undetermined`, a relation read at no key
  *   prefix the contexts and the rows before it bind, or a head variable they do not bind.
- * - `unit`: an owner whose head `fields` is no unit's heading: an owner names keys of one unit.
+ * - `noUnit`: an owner keyed by `unit`, which no level of the schema declares.
+ * - `unit`: an owner of unit `unit` whose head `fields` is not its heading: an owner names keys of its unit.
  * - `unitType`: an owner whose head field `field` is bound at another type than unit `unit` keys it by.
- * - `twice`: two owners of unit `unit`: a role's claims bind a unit by one owner, whose arms are its every way.
  */
 export type ScopeRule =
 	| {
 			readonly kind: "owner"
 			readonly why: "heading" | "source" | "noContext" | "undetermined"
 	  }
-	| { readonly kind: "unit"; readonly fields: Names }
+	| { readonly kind: "noUnit"; readonly unit: string }
+	| { readonly kind: "unit"; readonly unit: string; readonly fields: Names }
 	| { readonly kind: "unitType"; readonly unit: string; readonly field: string }
-	| { readonly kind: "twice"; readonly unit: string }
 
 /**
  * A rule of a context's claims a description breaks (schema/world.ts contextBuilder), the rule of a ContextRefused
@@ -826,12 +826,12 @@ export const scopeRuleText = (rule: ScopeRule): string => {
 	switch (rule.kind) {
 		case "owner":
 			return `an owner read from the role's contexts and, from them, down an index; ${ownerBreakText[rule.why]}`
+		case "noUnit":
+			return `an owner of a unit the schema declares; no level declares unit ${rule.unit}`
 		case "unit":
-			return `an owner whose head is a unit's heading, the keys it names; (${rule.fields.join(", ")}) is no unit's`
+			return `an owner whose head is its unit's heading, the keys it names; (${rule.fields.join(", ")}) is not unit ${rule.unit}'s`
 		case "unitType":
 			return `an owner whose head holds unit ${rule.unit}'s keys; its field ${rule.field} is bound at another type than ${rule.unit} keys by`
-		case "twice":
-			return `one owner of each unit the role's claims bind, its arms every way they bind it; unit ${rule.unit} has two`
 	}
 }
 

@@ -14,14 +14,15 @@ import {
 	readsRelation,
 	type RelationDesc,
 	type SchemaDesc,
+	type ScopeDesc,
 	type UnitDesc,
 	type VarDesc
 } from "#compiler/ir/desc.ts"
 import { unnamed } from "#compiler/schema/walk.ts"
 
 /**
- * A role's scope (role(base, name, entries, { scope })): the units its claims bind, each by an owner, a query over the
- * base whose head is the unit's heading, by name: the unit keys the session's claims name, `{ child }` the children a
+ * A role's scope (role(base, name, entries, { scope })): the units its claims bind, each by its name to its owner, a
+ * query over the base whose head is that unit's heading, by name: the unit keys the session's claims name, `{ child }` the children a
  * student's Clerk user signs in as, or a coach's by their grant. The role's world holds every member of a scoped unit
  * at those keys alone, and every read on the role means its evaluation over that world (ir/derived.ts servedDag): a
  * program, every import, negation, aggregate and take in it, and every derived definition it reads. No read on the
@@ -33,7 +34,7 @@ import { unnamed } from "#compiler/schema/walk.ts"
  */
 export interface UnitOwner {
 	readonly query: QueryDesc
-	/** The unit it binds: the one whose heading its head is, by name and type. */
+	/** The unit it binds, by the name its scope keys it by: its head is that unit's heading. */
 	readonly unit: string
 	/** Its head's fields, the unit's heading in the unit's order. */
 	readonly fields: NonEmptyReadonlyArray<string>
@@ -152,15 +153,17 @@ const boundType = (
 }
 
 /**
- * The owner `query` states over `schema`, or the rule of an owner it breaks (ScopeRule): a rules stage, under any names,
+ * The owner `scoped` states over `schema` for the unit it keys, or the rule of an owner it breaks (ScopeRule): a rules stage, under any names,
  * of one head, the same fields in every arm, each a variable (`heading`); each arm reading at least one context
  * (`noContext`), every other match an ordinary relation read down an index from the contexts (`keyedFromContexts`,
  * `undetermined`), each term a variable or a literal, filters that read no relation and no interior or attachment
  * (`source`), and every head variable bound so (`undetermined`). Its rows are then the session's own: a function of the
- * claims and of the rows an index holds at what they bind. Its head is a unit's heading, the same fields (`unit`), so it
- * names keys of that unit, each bound at a type of the unit's, which ownership holds (schema/own.ts ownRole, unitType).
+ * claims and of the rows an index holds at what they bind. It binds the unit its scope keys it by, a unit of the schema
+ * (`noUnit`), its head that unit's heading, the same fields (`unit`), so it names keys of that unit, each bound at a type
+ * of the unit's, which ownership holds (schema/own.ts ownRole, unitType).
  */
-const ownerOf = (schema: SchemaDesc, query: QueryDesc): Result.Result<UnitOwner, ScopeRule> => {
+const ownerOf = (schema: SchemaDesc, scoped: ScopeDesc): Result.Result<UnitOwner, ScopeRule> => {
+	const query = scoped.owner
 	const broken = (why: Extract<ScopeRule, { readonly kind: "owner" }>["why"]) =>
 		Result.err({ kind: "owner" as const, why })
 	const stage = unnamed(query.stage)
@@ -202,14 +205,17 @@ const ownerOf = (schema: SchemaDesc, query: QueryDesc): Result.Result<UnitOwner,
 			return broken("undetermined")
 		}
 	}
-	const unit = unitsOf(schema).find((u) =>
-		sameFields(
-			u.heading.map((f) => f.field),
+	const unit = unitsOf(schema).find((u) => u.name === scoped.unit)
+	if (unit === undefined) {
+		return Result.err({ kind: "noUnit", unit: scoped.unit })
+	}
+	if (
+		!sameFields(
+			unit.heading.map((f) => f.field),
 			headFields
 		)
-	)
-	if (unit === undefined) {
-		return Result.err({ kind: "unit", fields: headFields })
+	) {
+		return Result.err({ kind: "unit", unit: unit.name, fields: headFields })
 	}
 	const [lead, ...rest] = unit.heading
 	return Result.ok({ query, unit: unit.name, fields: [lead.field, ...rest.map((f) => f.field)] })
@@ -235,22 +241,19 @@ export const headTypes = (
 }
 
 /**
- * The owners a role's scope lists (`ownerOf` each), each by its position, or the rule the first that breaks one breaks,
- * at its position: an owner breaking ownerOf's rules, or one of a unit an earlier owner binds (`twice`), since a role's
- * claims bind a unit by one owner, whose rules are its every way. The builder and ownership read a scope by it alike.
+ * The owners a role's scope keys by unit (`ownerOf` each), in its order, or the rule the first that breaks one breaks,
+ * with the unit it keys: a record holds one owner a unit, whose rules are its every way. The builder and ownership read
+ * a scope by it alike.
  */
 export const ownersOf = (
 	schema: SchemaDesc,
-	queries: ReadonlyArray<QueryDesc>
-): Result.Result<ReadonlyArray<UnitOwner>, { readonly at: number; readonly rule: ScopeRule }> => {
+	scope: ReadonlyArray<ScopeDesc>
+): Result.Result<ReadonlyArray<UnitOwner>, { readonly unit: string; readonly rule: ScopeRule }> => {
 	const owners: Array<UnitOwner> = []
-	for (const [at, query] of queries.entries()) {
-		const owner = ownerOf(schema, query)
+	for (const scoped of scope) {
+		const owner = ownerOf(schema, scoped)
 		if (!owner.ok) {
-			return Result.err({ at, rule: owner.error })
-		}
-		if (owners.some((o) => o.unit === owner.value.unit)) {
-			return Result.err({ at, rule: { kind: "twice", unit: owner.value.unit } })
+			return Result.err({ unit: scoped.unit, rule: owner.error })
 		}
 		owners.push(owner.value)
 	}

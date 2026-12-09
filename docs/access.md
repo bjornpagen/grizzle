@@ -134,8 +134,8 @@ declares, and nothing else makes a context available:
 
 ### The scope of a role
 
-A role's `scope` lists the units its claims bind, each by its owner: a query over the schema whose head is the unit's
-heading, by name and type, the keys the session's claims name. The role's world holds every member of each such unit at
+A role's `scope` keys each unit its claims bind, by the unit's name, to its owner: a query over the schema whose head
+is that unit's heading, by name and type, the keys the session's claims name. The role's world holds every member of each such unit at
 those keys alone, and every read on the role means its evaluation over that world: a program over the schema, every
 import, negation, aggregate and take in it, every derived table it reads, live or stored, and every query entry's view.
 Below, `Sittings` is a level of a sitting's tables, every fact of a child's keyed leading with `child` under
@@ -153,7 +153,7 @@ const learners = g.query(Sittings).rule((r) => {
 export const Student = g.role(Sittings, "student", g.wholeEntriesOf(Sittings), {
 	contexts: [Session],
 	insert: studentInsertNames,
-	scope: [learners]
+	scope: { Learner: learners }
 })
 
 /** A student's assignment by its number, with its status: no sign-in, no child, no guard. */
@@ -170,10 +170,11 @@ export const myAssignment = g.query(Sittings).rule((r) => {
 
 - **The owner** reads the role's contexts, and tables at a prefix of one of their keys that literals, the contexts and
   the tables before it bind, each a table the role holds whole: `ClerkAccount` at its key `clerk`, the sign-in's one
-  child; a coach's grants, `CoachOf` keyed `(coach, child)` at `coach`, every child granted. Its head is exactly one
-  unit's heading, each field bound at the unit's type, and a role binds each unit by one owner, whose rules are every
-  way it binds it. No negation, aggregate, import or interior. Any other owner is `ScopeRefused`, naming the rule
-  (`owner`, `unit`, `unitType`, `twice`); an owner matching a context the role does not declare, or reading a table it
+  child; a coach's grants, `CoachOf` keyed `(coach, child)` at `coach`, every child granted. It binds the unit its key
+  names, one the schema declares, its head exactly that unit's heading, each field bound at the unit's type, so two
+  units keyed by fields of one name are each scoped by their own owner; a role binds each unit by one owner, whose rules
+  are every way it binds it. No negation, aggregate, import or interior. Any other owner is `ScopeRefused`, naming the
+  rule (`owner`, `noUnit`, `unit`, `unitType`); an owner matching a context the role does not declare, or reading a table it
   does not hold whole, is `OutsideRole`.
 - **The members are the unit's.** Every table whose primary key leads with the unit's heading, as the unit's own lock
   holds it ([Units](schema.md#units)), and every stored derived table the unit holds, unit-local by its admission, so its rows at

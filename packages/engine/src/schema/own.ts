@@ -3140,7 +3140,7 @@ const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
 	const scope = new Map<string, OwnedScope>()
 	for (const owner of scoped.value) {
 		const query = owner.query
-		const unit = defined(base.units.get(owner.unit), "the unit an owner's head names")
+		const unit = defined(base.units.get(owner.unit), "the unit an owner's scope keys it by")
 		for (const f of unit.heading) {
 			const keyed = typeOf(f.type)
 			/** Each arm's head binds the unit's key at a type one variable binds beside the unit's own (types.ts

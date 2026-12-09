@@ -487,7 +487,7 @@ that refusal's.
 | `RecursionRefused`, `DerivedRefused`            | their `cause`                                                                                            |
 | `ForeignLevel`                                  | a rule over `over` (a schema or a role) reading a query written over `written`, none of `over`'s levels  |
 | `RoleRefused`, `LoginRefused`, `ContextRefused` | the `rule` broken                                                                                        |
-| `ScopeRefused`                                  | the `role` whose scope breaks the `rule`: `owner` (`why`), `unit`, `unitType` or `twice` |
+| `ScopeRefused`                                  | the `role` whose scope breaks the `rule`: `owner` (`why`), `noUnit`, `unit` or `unitType` |
 | `GeneratedRefused`                              | the generated `field` of a `relation` and the `rule` it breaks                                           |
 | `FoldOverProjection`                            | the match's `source` and the `key` it must bind for an aggregate to read each row once                   |
 | `QueriedOwnerAppend`                            | an insert or put (`op`), at `at`, of the `owner` from a query beside an append of `member` to its `family` (`{ owner, count }`) |

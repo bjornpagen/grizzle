@@ -519,11 +519,12 @@ export type RoleOptionRecord<I, W, C = ReadonlyArray<AnyContext>> = {
 	readonly write?: W
 	readonly contexts?: C
 	/**
-	 * The owners of the units the role's claims bind (schema/scope.ts): each a query over a level of the base whose head
-	 * is one unit's heading, read from the role's contexts down an index. The role's world holds every member of each
-	 * such unit at the keys its owner finds alone, and every read on the role means its evaluation over that world.
+	 * The units the role's claims bind (schema/scope.ts), each by its name to its owner: a query over a level of the base
+	 * whose head is that unit's heading, read from the role's contexts down an index. The role's world holds every member
+	 * of each such unit at the keys its owner finds alone, and every read on the role means its evaluation over that
+	 * world.
 	 */
-	readonly scope?: ReadonlyArray<DefinitionQuery>
+	readonly scope?: Readonly<Record<string, DefinitionQuery>>
 }
 
 /**
