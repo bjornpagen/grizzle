@@ -135,8 +135,8 @@ export const theUsageLoadsTheBinTheUsageAndTheEnginesUsageFacadeAloneAndPrintsTh
 			{
 				file: "packages/grizzle/src/cli/usage.ts",
 				original: 'import { maxMigrationNameLength } from "#compiler/plan/usage.ts"',
-				replacement: 'import { maxMigrationNameLength } from "#compiler/plan/migration.ts"',
-				why: "The usage reads its name bound through the engine's migration facade, which loads the drafting and the compiler beneath it."
+				replacement: 'import { maxMigrationNameLength } from "#compiler/plan/migrate.ts"',
+				why: "The usage reads its name bound through the commands' facade (plan/migrate.ts), which loads the committed files' readers, the ledger's decision and the lock demand beneath it."
 			}
 		]
 	})
