@@ -16,12 +16,11 @@ import {
 import { passed, type Wild, wild, type WildKind } from "@bjornpagen/testing/lsw"
 import { Array as Arr, Data, Effect, Redacted, type Result, String as Str } from "effect"
 import pgDriver from "pg"
-import { type StartupVariable } from "#adapter/connection/environment.ts"
 import type { MigrationConnection } from "#adapter/migrate/session.ts"
 import type { LoginSignIn, MigrationConnectionConfig } from "#adapter/types/config.ts"
 import type { CliError, Said } from "#cli/errors.ts"
 import { refusedAt } from "#test/support/assert.ts"
-import { type VariableValue } from "#test/support/process-env.ts"
+import { type PgStartupVariable, type VariableValue } from "#test/support/process-env.ts"
 
 const caText = "-----BEGIN CERTIFICATE-----\nMIIBconnection\n-----END CERTIFICATE-----\n"
 
@@ -539,7 +538,7 @@ export const thrownCase = (kind: ThrownKind, said: string, password: string): Th
 }
 
 /** A drawn process environment: each startup variable's value. */
-export type OwnerEnvironment = { readonly [V in StartupVariable]: VariableValue }
+export type OwnerEnvironment = { readonly [V in PgStartupVariable]: VariableValue }
 
 /** What a run of the owner environment property reaches. */
 export type OwnerEnvironmentFeature =

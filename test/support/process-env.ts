@@ -2,6 +2,14 @@ import { constant, element, type Gen, map, weighted } from "@bjornpagen/testing/
 import { type Array as Arr, Effect, Option, Record as Rec, type Scope } from "effect"
 
 /**
+ * The variables node-postgres reads into a session's startup packet whenever grizzle's configured value is falsy (pg
+ * 8.23 connection-parameters.js `val`): pg's own vocabulary, which a test draws a process environment over. grizzle
+ * refuses PGREPLICATION, and sets PGOPTIONS's options itself.
+ */
+export const pgStartupVariables = ["PGOPTIONS", "PGREPLICATION"] as const
+export type PgStartupVariable = (typeof pgStartupVariables)[number]
+
+/**
  * The process environment, the very source node-postgres reads, and never a ConfigProvider's view of it, which a test
  * may set apart from it (adapter/connection/environment.ts reads it so too).
  */

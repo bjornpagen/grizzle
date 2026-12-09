@@ -32,11 +32,11 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem, Record as Rec, Redacted } from "effect"
-import { startupVariableNames } from "#adapter/connection/environment.ts"
 import { ConnectionEnvironmentRefused } from "#adapter/errors/failures.ts"
 import { ownerEnvironment, resolveConnection, runConnection } from "#cli/connection.ts"
 import { refusedAt, succeeded } from "#test/support/assert.ts"
 import {
+	pgStartupVariables,
 	processEnvironment,
 	processValue,
 	valueMark,
@@ -319,7 +319,7 @@ export const theMigrationsProcessEnvironmentGeneratedRefusesAtStageEnvironmentEx
 				Effect.gen(function* () {
 					const result = yield* processEnvironment(
 						Rec.fromEntries(
-							Arr.map(startupVariableNames, (name) => [name, processValue(e[name])] as const)
+							Arr.map(pgStartupVariables, (name) => [name, processValue(e[name])] as const)
 						)
 					).pipe(Effect.andThen(Effect.result(ownerEnvironment)), Effect.scoped)
 					if (e.PGREPLICATION.kind !== "text") {
@@ -327,7 +327,7 @@ export const theMigrationsProcessEnvironmentGeneratedRefusesAtStageEnvironmentEx
 						c.note(
 							e.PGOPTIONS.kind === "text"
 								? "admitted with PGOPTIONS set"
-								: Arr.some(startupVariableNames, (name) => e[name].kind === "empty")
+								: Arr.some(pgStartupVariables, (name) => e[name].kind === "empty")
 									? "admitted with a variable empty"
 									: "admitted with neither set"
 						)
@@ -353,8 +353,8 @@ export const theMigrationsProcessEnvironmentGeneratedRefusesAtStageEnvironmentEx
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/connection/environment.ts",
-					original: '\t"PGREPLICATION"\n',
-					replacement: '\t"PGOPTIONS",\n\t"PGREPLICATION"\n',
+					original: "\t\tconst value = env[variable]\n",
+					replacement: '\t\tconst value = env[variable] ?? env["PGOPTIONS"]\n',
 					why: "An owner's environment refused for PGOPTIONS, which reaches none of its sessions now that each sets its own options."
 				}
 			]

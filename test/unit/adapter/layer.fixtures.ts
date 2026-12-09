@@ -28,7 +28,6 @@ import {
 	String as Str
 } from "effect"
 import pgDriver from "pg"
-import { type StartupVariable, startupVariableNames } from "#adapter/connection/environment.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import { ClaimRefused, type SettingRule, type TokenMismatch } from "#adapter/errors/failures.ts"
 import type {
@@ -44,7 +43,13 @@ import { context, login, relation, role, schema } from "#compiler/public/schema.
 import { compiledServed } from "#test/support/compiled-served.ts"
 import { Id } from "#test/support/ids.ts"
 import { tlsMaterial } from "#test/support/memory-tls.ts"
-import { processValue, variableGen, type VariableValue } from "#test/support/process-env.ts"
+import {
+	type PgStartupVariable,
+	pgStartupVariables,
+	processValue,
+	variableGen,
+	type VariableValue
+} from "#test/support/process-env.ts"
 
 /**
  * DbLayer.make parses its DbConfig once, where it is given (packages/grizzle/src/adapter/pool/served.ts, connection/config.ts), and a
@@ -979,7 +984,7 @@ const statedVariables: Arr.NonEmptyReadonlyArray<string> = [
 
 /** A drawn environment: each startup variable's value, and variables grizzle sets itself, each at a text. */
 interface Environment {
-	readonly variables: { readonly [V in StartupVariable]: VariableValue }
+	readonly variables: { readonly [V in PgStartupVariable]: VariableValue }
 	readonly stated: ReadonlyArray<readonly [string, string]>
 }
 
@@ -1002,7 +1007,7 @@ export const processValues = (e: Environment): Readonly<Record<string, Option.Op
 	...Rec.fromEntries(Arr.map(statedVariables, (name) => [name, Option.none<string>()] as const)),
 	...Rec.fromEntries(Arr.map(e.stated, ([name, text]) => [name, Option.some(text)] as const)),
 	...Rec.fromEntries(
-		Arr.map(startupVariableNames, (name) => [name, processValue(e.variables[name])] as const)
+		Arr.map(pgStartupVariables, (name) => [name, processValue(e.variables[name])] as const)
 	)
 })
 

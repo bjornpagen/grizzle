@@ -471,7 +471,8 @@ backfill's window functions and its recursive steps are migration SQL you review
   redraft's `meta.json` and target in the first transaction of it that commits.
   `drift` runs the same check alone, for a database not just migrated: from CI or a schedule. Both judge the database
   as it stands: a grant already held, or a revoke of a privilege never held, changes nothing. Both refuse a process
-  environment that sets `PGOPTIONS` or `PGREPLICATION`, at stage `environment`.
+  environment that sets `PGREPLICATION`, at stage `environment`; an owner's session sets its own startup options, so
+  the environment's `PGOPTIONS` reaches none.
 
 ### Names come from your code
 

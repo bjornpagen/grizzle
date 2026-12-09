@@ -1,13 +1,10 @@
 import * as Arr from "effect/Array"
 import type * as Option from "effect/Option"
 
-/** The variables node-postgres reads into a session's startup packet whenever grizzle's configured value is falsy. */
-export const startupVariableNames = ["PGOPTIONS", "PGREPLICATION"] as const
-export type StartupVariable = (typeof startupVariableNames)[number]
-
 /**
  * The variables of the process environment node-postgres would send at the startup of a login's or an owner's session,
- * whatever grizzle configures. pg reads each startup variable as `config[key] || process.env[...]` (pg 8.23
+ * whatever grizzle configures, of the two it reads into a session's startup packet whenever grizzle's configured value
+ * is falsy. pg reads each startup variable as `config[key] || process.env[...]` (pg 8.23
  * connection-parameters.js `val`), so a configured value that is empty never turns it off:
  * - `PGREPLICATION`, sent as `replication`, which makes the session a replication connection: grizzle sets none, as no
  *   such session of its is one, so it would reach every one;
@@ -19,9 +16,7 @@ export type StartupVariable = (typeof startupVariableNames)[number]
  * deployment's own label for its sessions in pg_stat_activity and the server's log, which no setting, admission or
  * statement of grizzle's reads.
  */
-const refusedVariables = [
-	"PGREPLICATION"
-] as const satisfies Arr.NonEmptyReadonlyArray<StartupVariable>
+const refusedVariables = ["PGREPLICATION"] as const satisfies Arr.NonEmptyReadonlyArray<string>
 export type RefusedVariable = (typeof refusedVariables)[number]
 
 /**

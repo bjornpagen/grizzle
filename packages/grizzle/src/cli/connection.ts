@@ -19,8 +19,9 @@ import { parseRolePrefixBound, prefixPastBound } from "#compiler/plan/migrate.ts
 /**
  * Where `grizzle migrate`, `grizzle drift`, `grizzle roles` and `grizzle uninstall` connect: the configuration's
  * connection, and nothing else. The command
- * line reads no environment for it, no URL, no password variable and no CA file; the only variables it reads are the
- * two of the process environment pg would send at an owner's session's startup by itself (ownerEnvironment).
+ * line reads no environment for it, no URL, no password variable and no CA file; the only variable it reads is the one
+ * of the process environment pg would send at an owner's session's startup by itself, whatever grizzle configures,
+ * PGREPLICATION (ownerEnvironment).
  *
  * The configuration's typed connection, parsed with its role and its logins' sign-in: defineConfig typed it, and a
  * configuration written in JavaScript is checked here all the same (connection/config.ts parseMigrationConnection). No

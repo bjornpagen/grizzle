@@ -4,7 +4,6 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, eq } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Cause, Effect, Exit, Option } from "effect"
-import { startupVariableNames } from "#adapter/connection/environment.ts"
 import { OpenError, type OpenReason } from "#adapter/errors/execution.ts"
 import {
 	ClaimRefused,
@@ -23,7 +22,7 @@ import type { AttachedPool } from "#adapter/types/driver.ts"
 import type { DbConfigShape, DbLayerOf } from "#adapter/types/layer.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { memoryEndpoint, memoryTransport } from "#test/support/memory-tls.ts"
-import { processEnvironment } from "#test/support/process-env.ts"
+import { pgStartupVariables, processEnvironment } from "#test/support/process-env.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 import {
 	built,
@@ -217,7 +216,7 @@ export const dbLayerMakeRefusesAtStageConfigExactlyTheProcessEnvironmentsThatSet
 						if (options.kind === "text") {
 							k.note("built with PGOPTIONS set")
 						}
-						if (Arr.some(startupVariableNames, (v) => e.variables[v].kind === "empty")) {
+						if (Arr.some(pgStartupVariables, (v) => e.variables[v].kind === "empty")) {
 							k.note("built with a variable empty")
 						}
 						if (Arr.isReadonlyArrayNonEmpty(e.stated)) {
@@ -248,8 +247,8 @@ export const dbLayerMakeRefusesAtStageConfigExactlyTheProcessEnvironmentsThatSet
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/connection/environment.ts",
-				original: '\t"PGREPLICATION"\n',
-				replacement: '\t"PGOPTIONS",\n\t"PGREPLICATION"\n',
+				original: "\t\tconst value = env[variable]\n",
+				replacement: '\t\tconst value = env[variable] ?? env["PGOPTIONS"]\n',
 				why: "A login's layer is refused under PGOPTIONS too."
 			}
 		]

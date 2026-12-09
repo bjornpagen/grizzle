@@ -453,8 +453,8 @@ holds this section to, member by member:
   `process` property that is the environment (`env`, `argv`, `cwd`, `platform`, and the rest), of `globalThis.process`
   or of `navigator`, however it is spelled; an imported value is refused at its import. The engine's own lists hold
   more beside them (its `process` global, every Node module but `node:crypto`). What the library needs is its caller's
-  input. Its readers are `packages/grizzle/src/adapter/connection/environment.ts`, which refuses the variables
-  node-postgres would send at a session's startup, `PGOPTIONS` and `PGREPLICATION`, and the `grizzle` command's module,
+  input. Its readers are `packages/grizzle/src/adapter/connection/environment.ts`, which refuses the variable
+  node-postgres would send at every session's startup whatever grizzle configures, `PGREPLICATION`, and the `grizzle` command's module,
   `packages/grizzle/src/cli/main.ts`, which its bin loads, and which reads its own `argv` and `cwd` and passes them on;
   run as the program itself, it runs nothing and exits 2 naming the bin, the one entry point.
   `packages/grizzle/src/adapter/wire/session.ts` reads the platform's errno names from `node:os`'s `constants`.
