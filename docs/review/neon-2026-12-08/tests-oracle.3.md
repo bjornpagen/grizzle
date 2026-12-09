@@ -257,3 +257,5 @@ Call `tests-oracle.3`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
    - **What it deletes & prevents:** Deletes the asymmetric `right`-only `kind === "lowered"` branch and prevents lowered-vs-lowered failure reports from omitting the left side's SQL.
 
 > **Verdict: ACCEPTED** (S-TEST, small, P4). printOutcome prints o.right's statement but not o.left's (test/support/oracle/runner.ts:1185-1197), so a failure between two lowerings shows half of the SQL that disagreed. Print every lowered side's statement. At `test/support/oracle/runner.ts:1185`.
+
+> **Status:** fixed 19d4970e — printOutcome prints each lowered side's statement (loweredSides): the left's always, the right's when a Lowering ran it.
