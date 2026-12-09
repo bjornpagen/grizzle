@@ -368,8 +368,9 @@ export const argumentForms = boxAgreement(argumentBox, {
 		},
 		{
 			file: "packages/grizzle/src/adapter/reader/params.ts",
-			original: "\t\t\t\tvalues[decl.name] = noFacts\n",
-			replacement: "\t\t\t\tvalues[decl.name] = undefined\n",
+			original: '\t\t\t\t\t\tvalue === undefined && decl.kind === "relation" ? noFacts : value\n',
+			replacement:
+				'\t\t\t\t\t\tvalue === undefined && decl.kind === "relation" ? undefined : value\n',
 			why: "A relation parameter the map leaves out reaches the encoder absent, which refuses it as no facts' shape, where the types admit it (the empty form for the relation shape); the program fails."
 		}
 	]

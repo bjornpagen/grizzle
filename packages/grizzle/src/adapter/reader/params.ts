@@ -34,7 +34,12 @@ import {
  * read's encoding failure.
  */
 
-/** Parameter values by name, each a data property's value off the caller's map, opaque until its codec reads it. */
+/**
+ * Parameter values by name, one own entry for every name the boundary read, each a property's value off the caller's
+ * map, opaque until its codec reads it, or undefined where the map holds no own property of that name: so every later
+ * read by a declared name meets the entry the boundary read, never a member of Object.prototype (`constructor`,
+ * `toString`), however the record is spread.
+ */
 export type ParamValues = Readonly<Record<string, unknown>>
 
 /** Params that are no record of the program's parameters, or whose reading throws (CallInputRefused `params`). */
@@ -42,8 +47,9 @@ const unreadParams = new CallInputRefused({ fault: { kind: "params" } })
 
 /**
  * The values of the parameters `declared` of the program `program`, as its workload serves it, off a JavaScript caller's
- * map of them, read once at the call's boundary (core/host.ts hostRead): each a data property's value, or what its
- * getter returns called once, and nothing else of the map, so every later read is of the copy; a relation parameter the
+ * map of them, read once at the call's boundary (core/host.ts hostRead): each the value of the map's own property of
+ * its name (ownValue), a data property's value or what its getter returns called once, never a value the map inherits,
+ * and nothing else of the map, so every later read is of the copy, one own entry per declared name; a relation parameter the
  * map leaves out holds no facts, an empty array, as a fact array a call's facts leave out does (ParamArg types its key
  * optional), so every reader after it, a read's encoder and a write's binding alike, meets a relation parameter's facts
  * and never its absence, and a scalar one left out stays absent, which its codec refuses. An argument that is no
@@ -74,17 +80,25 @@ export const readParams = (
 				})
 			)
 		}
-		const values: Record<string, unknown> = {}
-		for (const decl of declared) {
-			const value = params[decl.name]
-			if (value !== undefined) {
-				values[decl.name] = value
-			} else if (decl.kind === "relation") {
-				values[decl.name] = noFacts
-			}
-		}
-		return Result.succeed(values)
+		return Result.succeed(
+			Rec.fromEntries(
+				Arr.map(declared, (decl) => {
+					const value = ownValue(params, decl.name)
+					return [
+						decl.name,
+						value === undefined && decl.kind === "relation" ? noFacts : value
+					] as const
+				})
+			)
+		)
 	})
+
+/**
+ * The value of `record`'s own property `name`, a data property's value or what its getter returns called once, or
+ * undefined where it holds none: never a value it inherits, Object.prototype's members among them.
+ */
+const ownValue = (record: Readonly<Record<string, unknown>>, name: string): unknown =>
+	Rec.has(record, name) ? record[name] : undefined
 
 /** The facts of a relation parameter its call's map leaves out: none. */
 const noFacts: ReadonlyArray<never> = Object.freeze([])
@@ -104,20 +118,11 @@ export const readKeyValues = (
 			: Result.succeed(valuesAt(fields, values))
 	)
 
-/** The values of a record at `names`, each a data property's value or what its getter returns, absent ones left out. */
+/** The values of a record at `names`, one own entry each, its own property's value (ownValue) or undefined. */
 const valuesAt = (
 	names: ReadonlyArray<string>,
 	record: Readonly<Record<string, unknown>>
-): ParamValues => {
-	const values: Record<string, unknown> = {}
-	for (const name of names) {
-		const value = record[name]
-		if (value !== undefined) {
-			values[name] = value
-		}
-	}
-	return values
-}
+): ParamValues => Rec.fromEntries(Arr.map(names, (name) => [name, ownValue(record, name)] as const))
 
 /** A declared relation parameter whose value is a Stream, with its Stream. */
 interface RelationStream {

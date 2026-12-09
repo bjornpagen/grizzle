@@ -364,8 +364,9 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 			},
 			{
 				file: "packages/grizzle/src/adapter/reader/params.ts",
-				original: "\t\t\t\tvalues[decl.name] = noFacts\n",
-				replacement: "\t\t\t\tvalues[decl.name] = undefined\n",
+				original: '\t\t\t\t\t\tvalue === undefined && decl.kind === "relation" ? noFacts : value\n',
+				replacement:
+					'\t\t\t\t\t\tvalue === undefined && decl.kind === "relation" ? undefined : value\n',
 				why: "A relation parameter the call's map leaves out reaches the write's binding absent, which refuses it as no facts' shape (runtime/write/bind.ts hostRows): guarded, which leaves `named` out (metis M-PROCTOR's admitOwnEvents leaving its empty sidecars out), fails to encode where it answers."
 			}
 		]

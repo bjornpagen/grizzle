@@ -28,6 +28,9 @@ import type {
 	WriteParamSlot
 } from "#compiler/lower/conservative/types.ts"
 
+/** The position of a placeholder's array among its input's arrays: its column's, or the count's, the only one. */
+export const partIndex = (part: ArrayPart): number => (part.kind === "column" ? part.index : 0)
+
 /** The spec of a relation input's placeholders over `columns` under the installation's codes, its refusals naming
  * `label`. */
 const placeholderSpec = (
@@ -40,9 +43,6 @@ const placeholderSpec = (
 	columns: positionalColumns(columns),
 	codes
 })
-
-/** The position of a placeholder's array among its input's arrays: its column's, or the count's, the only one. */
-const partIndex = (part: ArrayPart): number => (part.kind === "column" ? part.index : 0)
 
 /**
  * What fills a declared parameter's placeholder under the installation's codes, with its encoder: a scalar's text

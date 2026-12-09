@@ -1,10 +1,10 @@
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { finite } from "@bjornpagen/testing/gen"
+import { boolean, finite, type Gen, subset } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Exit, Option, Result } from "effect"
+import { Array as Arr, Effect, Exit, Option, Record as Rec, Result } from "effect"
 import { ReadFailure } from "#adapter/errors/execution.ts"
-import { hostParams } from "#adapter/reader/params.ts"
+import { hostParams, readParams } from "#adapter/reader/params.ts"
 import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
@@ -264,6 +264,90 @@ export const aReadsRelationInputIsItsDistinctFactsInArraysOfEveryColumnOrderASlo
 				original: '\tif (typeof value !== "object" || !Predicate.isIterable(value)) {',
 				replacement: '\tif (typeof value === "object" || !Predicate.isIterable(value)) {',
 				why: "Operator mutant (comparison) at packages/grizzle/src/adapter/reader/relations.ts:144 in prepareInput: `!==` becomes `===`; the property fails (lane CATCH, grizzle 0baff5d6)."
+			}
+		]
+	})
+
+/** The names of Object.prototype's own members, each a name a program may declare a parameter by. */
+const prototypeNames: ReadonlyArray<string> = Object.getOwnPropertyNames(Object.prototype)
+
+/** A call's declared parameters named like Object.prototype's members, each a scalar or a relation, and each given or left out. */
+interface PrototypeNamedCase {
+	readonly declared: ReadonlyArray<{
+		readonly name: string
+		readonly relation: boolean
+		readonly given: boolean
+	}>
+}
+
+const prototypeNamedGen: Gen<PrototypeNamedCase> = (source) => ({
+	declared: Arr.map(
+		source.draw(subset(prototypeNames, { min: 1, max: prototypeNames.length })),
+		(name) => ({ name, relation: source.draw(boolean), given: source.draw(boolean) })
+	)
+})
+
+type PrototypeNamedFeature = "a relation left out" | "a scalar left out" | "a parameter given"
+
+/**
+ * A call's parameters are read off its map by the map's own properties alone, one own entry per declared name: a
+ * parameter named like a member of Object.prototype (`constructor`, `toString`) and left out is absent, a relation's
+ * no facts and a scalar's undefined, never the prototype's member, and one given is its value.
+ */
+export const aCallsParametersAreReadOffItsMapsOwnPropertiesSoOneNamedLikeAPrototypeMemberAndLeftOutIsAbsent =
+	property.explore(prototypeNamedGen, {
+		needs: {},
+		situations: [
+			"a relation left out",
+			"a scalar left out",
+			"a parameter given"
+		] satisfies ReadonlyArray<Reached<PrototypeNamedFeature>>,
+		check: (_, c: Case<PrototypeNamedFeature>) => (drawn) =>
+			Effect.sync(() => {
+				const declared = Arr.map(drawn.declared, (d, at) => {
+					const relation: RelationParamDecl = {
+						id: ParamId(`p${at}`),
+						name: d.name,
+						kind: "relation",
+						heading: [{ name: statedFieldName("id"), type: uuidScalar }]
+					}
+					return d.relation
+						? relation
+						: ({ id: ParamId(`p${at}`), name: d.name, kind: "scalar", type: uuidScalar } as const)
+				})
+				const given = new Map(
+					Arr.flatMap(drawn.declared, (d, at) =>
+						d.given ? [[d.name, `given ${at}`] as const] : []
+					)
+				)
+				const read = succeeded(readParams("the case's read", declared, Rec.fromEntries(given)))
+				for (const d of drawn.declared) {
+					assert.ok(Rec.has(read, d.name), `${d.name} has an own entry`)
+					const value = read[d.name]
+					if (d.given) {
+						assert.equal(value, given.get(d.name), `${d.name} is the value given`)
+						c.note("a parameter given")
+					} else if (d.relation) {
+						assert.ok(Arr.isArray(value) && value.length === 0, `${d.name} left out holds no facts`)
+						c.note("a relation left out")
+					} else {
+						assert.equal(value, undefined, `${d.name} left out is absent`)
+						c.note("a scalar left out")
+					}
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a call's parameters, its map's own properties by its declared names, a relation left out holding no facts"
+		},
+		budget: { floor: 100, steered: 0 },
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/reader/params.ts",
+				original: "\tRec.has(record, name) ? record[name] : undefined",
+				replacement: "\trecord[name]",
+				why: "A parameter named like a prototype member and left out reads Object.prototype's member: a relation's facts are a function."
 			}
 		]
 	})

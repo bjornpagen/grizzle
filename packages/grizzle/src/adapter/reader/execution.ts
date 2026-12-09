@@ -31,6 +31,7 @@ import {
 	columnPosition,
 	defect,
 	deliveryOf,
+	partIndex,
 	fusedTexts,
 	keyColumns,
 	outputTextOf,
@@ -162,10 +163,7 @@ export const readBinding = (
 		case "scalar":
 			return Result.succeed(scalarInput(inputs, slot.param))
 		case "relation":
-			return declaredInput(inputs.relations, slot.param).array(
-				slot.columns,
-				slot.part.kind === "column" ? slot.part.index : 0
-			)
+			return declaredInput(inputs.relations, slot.param).array(slot.columns, partIndex(slot.part))
 	}
 }
 
