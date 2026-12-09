@@ -22,7 +22,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { steeredAt } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Scratch } from "@bjornpagen/testing/resources"
 import { Effect } from "effect"
 import { Digest } from "effect/crypto"
@@ -103,9 +103,24 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 		kind: "specification",
 		name: "each planted construct's row: its refusals and notices at the plant, its command, and the emitted modules' text"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/emit/constructs.test.ts#constructs:-:2.3.5.0.0.0.0.0.0.4.5.4.0.0.0.0.0.1.0.0.0.1.0.2.0.0.0.0.0.0.0.1.0.0.0.1.1.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.1.0.0.0.0.0.1.1.0.0.0.0.1.1.0.1.4.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"a 3.2 document whose `Client` tag and `Client` schema both fold past the root's `Client` runtime import to `Client2`, the `pets` group's body reading the schema: cli/pets.ts was offered every api namespace, the `Client` group's among them, so its domain name clashed with that namespace and generation failed with name-clash (the witness of commandsOf's per-module api bindings, lane N-CLIGEN-EMIT, Neon cligen.2 #1)",
+			since: "2026-12-08"
+		}
+	],
 	budget: { floor: 12, steered: 58 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/emit/cli.ts",
+			original: "Arr.map(parts, (part) => part.api)",
+			replacement: "Arr.map([...context.targets.values()], (target) => target.api)",
+			why: "Every cli module is offered every api module's namespace again, as apiBindings(plan) offered them, so a module whose domain name another group's namespace also folds to sees two bindings of one name and generation fails with name-clash; the kept case fails (lane N-CLIGEN-EMIT, Neon cligen.2 #1)."
+		},
 		{
 			file: "packages/cli-generator/src/names/fold.ts",
 			original: "!reservedWords.has(value)",

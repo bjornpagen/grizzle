@@ -34,6 +34,7 @@ import {
 	call,
 	dynamicImport,
 	fixedMemberName,
+	fixedModuleSpecifier,
 	fn,
 	ident,
 	isMemberName,
@@ -512,11 +513,13 @@ const bodyField = (operation: Operation, source: BodyFlagSource, store: FieldSto
 	return { alternative, schema }
 }
 
-/** Where an operation's builder and meta live: its primary command's `api/` module (design 4.4). */
+/**
+ * Where an operation's builder and meta live: its primary command's `api/` module (design 4.4), as
+ * the namespace binding a module calling it imports.
+ */
 interface Target {
-	readonly from: string
+	readonly api: Binding
 	readonly identifier: SafeIdentifier
-	readonly namespace: SafeIdentifier
 }
 
 interface CommandContext extends FieldStore {
@@ -1023,7 +1026,7 @@ const flagValue = (key: string) => memberName(key).pipe(Effect.map((name) => mem
  * schemas it reads.
  */
 interface AlternativePlan {
-	readonly domain: readonly string[]
+	readonly domain: readonly Identifier[]
 	readonly head: Expr
 	readonly parameter: string
 	readonly steps: readonly Expr[]
@@ -1346,13 +1349,12 @@ const formAssertion = (
 		const nested = Arr.flatMap(parts, (part) =>
 			part.nested === undefined ? [] : [[part.name, partFlags(part.nested.parts)] as const]
 		)
-		const schema = yield* identifier(schemaName)
 		const options = obj([
 			["flags", obj(Arr.map(parts, (part) => [part.name, str(part.flag.name)] as const))],
 			...(nested.length === 0 ? [] : ([["nested", obj(nested)]] as const)),
 			["repeated", repeatedNames(Arr.filter(parts, (part) => part.nested === undefined))],
 			["required", bool(body.required)],
-			["schema", ident(schema)]
+			["schema", ident(schemaName)]
 		])
 
 		return {
@@ -1627,7 +1629,7 @@ const selectPlan = (
 ) =>
 	Effect.gen(function* select() {
 		const table: Entry[] = []
-		const domain: string[] = []
+		const domain: Identifier[] = []
 		const foreign: Entry[] = []
 		for (const alternative of alternatives) {
 			const built = yield* alternativePlan(command, alternative, required, context)
@@ -1701,7 +1703,9 @@ const bodyPlan = (
 }
 
 interface CommandParts {
-	readonly domain: readonly string[]
+	/** The api namespace the command calls, its primary's module. */
+	readonly api: Binding
+	readonly domain: readonly Identifier[]
 	readonly statement: Statement
 }
 
@@ -2123,7 +2127,7 @@ const commandStatement = (
 			return yield* refuse("unknown-primary", command.name)
 		}
 
-		const namespace = ident(target.namespace)
+		const namespace = ident(target.api.name)
 		const name = command.identifier
 		const metaName = yield* memberName(`${target.identifier}Meta`)
 		const meta = member(namespace, metaName)
@@ -2167,6 +2171,7 @@ const commandStatement = (
 		)
 
 		return {
+			api: target.api,
 			domain: Option.match(body, { onNone: () => [], onSome: (plan) => plan.domain }),
 			statement: {
 				_tag: "Const",
@@ -2177,78 +2182,110 @@ const commandStatement = (
 		}
 	})
 
-/** Every identifier an expression reads at its head: the namespaces and bindings it needs. */
-const heads = (expr: Expr, into: Set<string>): Set<string> => {
+/**
+ * Every name an expression reads free: an identifier at the head of a reference that no enclosing
+ * arrow binds, so a handler's `flags`, a body step's parameter and the root's `args` and `groups`
+ * are never module bindings.
+ */
+const freeNames = (expr: Expr, bound: ReadonlySet<string>, into: Set<string>): void => {
 	switch (expr._tag) {
 		case "Identifier": {
-			into.add(expr.name)
-			break
+			if (!bound.has(expr.name)) {
+				into.add(expr.name)
+			}
+
+			return
 		}
 		case "Member": {
-			heads(expr.object, into)
-			break
+			freeNames(expr.object, bound, into)
+			return
 		}
 		case "Object": {
 			for (const [, value] of expr.entries) {
-				heads(value, into)
+				freeNames(value, bound, into)
 			}
 
-			break
+			return
 		}
 		case "Array": {
 			for (const element of expr.elements) {
-				heads(element, into)
+				freeNames(element, bound, into)
 			}
 
-			break
+			return
 		}
 		case "Call":
 		case "New": {
-			heads(expr.callee, into)
+			freeNames(expr.callee, bound, into)
 			for (const arg of expr.args) {
-				heads(arg, into)
+				freeNames(arg, bound, into)
 			}
 
-			break
+			return
 		}
 		case "Arrow": {
-			heads(expr.body, into)
-			break
+			freeNames(
+				expr.body,
+				new Set([...bound, ...Arr.map(expr.params, (param) => param.name)]),
+				into
+			)
+			return
 		}
 		case "Conditional": {
-			heads(expr.test, into)
-			heads(expr.consequent, into)
-			heads(expr.alternate, into)
-			break
+			freeNames(expr.test, bound, into)
+			freeNames(expr.consequent, bound, into)
+			freeNames(expr.alternate, bound, into)
+			return
 		}
 		case "Plus": {
-			heads(expr.left, into)
-			heads(expr.right, into)
-			break
+			freeNames(expr.left, bound, into)
+			freeNames(expr.right, bound, into)
+			return
 		}
 		case "Boolean":
 		case "DynamicImport":
 		case "Number":
 		case "String":
 		case "Undefined": {
-			break
+			return
 		}
 	}
-
-	return into
 }
 
+/** One name a cli module may import, and where from, minted once where it is planned. */
 interface Binding {
-	readonly from: string
+	readonly from: ModuleSpecifier
 	readonly kind: "Named" | "Namespace"
-	readonly name: string
+	readonly name: Identifier
 }
+
+const fixedBinding =
+	(kind: Binding["kind"]) =>
+	([name, from]: readonly [string, string]): Binding => ({
+		from: fixedModuleSpecifier(from),
+		kind,
+		name: fixedIdentifier(name)
+	})
+
+/** The bindings every cli module may read: the package imports and the runtime namespaces. */
+const fixedBindings: readonly Binding[] = [
+	...Arr.map(packageImports, fixedBinding("Named")),
+	...Arr.map(runtimeNamespaces, fixedBinding("Namespace"))
+]
+
+/** The bindings `cli/root.ts` may read besides the fixed ones and its commands' own. */
+const rootBindings: readonly Binding[] = [
+	fixedBinding("Named")(["security", "../api/security.ts"]),
+	fixedBinding("Named")(["servers", "../api/servers.ts"]),
+	...Arr.map(rootNamespaceImports, fixedBinding("Namespace"))
+]
 
 const declaredNames = (statements: readonly Statement[]): readonly string[] =>
 	Arr.flatMap(statements, (statement) => (statement._tag === "Expression" ? [] : [statement.name]))
 
 /**
- * The imports a module's statements read, from the fixed sources and the module's own bindings.
+ * The imports a module's statements read, from the fixed sources and the module's own bindings:
+ * its commands' api namespaces, its domain names and its child modules, never another module's.
  * Two bindings of one name from different places are refused, never aliased.
  */
 const moduleImports = (
@@ -2257,20 +2294,26 @@ const moduleImports = (
 ): Effect.Effect<readonly Import[], CliEmitError> =>
 	Effect.gen(function* imports() {
 		const used = new Set<string>()
+		const none: ReadonlySet<string> = new Set()
 		for (const statement of statements) {
-			if (statement._tag === "Const" || statement._tag === "Expression") {
-				heads(statement.value, used)
+			switch (statement._tag) {
+				case "Const":
+				case "Expression": {
+					freeNames(statement.value, none, used)
+					break
+				}
+				case "Interface":
+				case "TypeAlias": {
+					break
+				}
 			}
 		}
 
 		const declared = new Set<string>(declaredNames(statements))
-		const all: Binding[] = [
-			...Arr.map(packageImports, ([name, from]) => ({ from, kind: "Named" as const, name })),
-			...Arr.map(runtimeNamespaces, ([name, from]) => ({ from, kind: "Namespace" as const, name })),
-			...bindings
-		]
 		const chosen = new Map<string, Binding>()
-		for (const binding of Arr.filter(all, (candidate) => used.has(candidate.name))) {
+		for (const binding of Arr.filter([...fixedBindings, ...bindings], (candidate) =>
+			used.has(candidate.name)
+		)) {
 			const known = chosen.get(binding.name)
 			if (known !== undefined && (known.from !== binding.from || known.kind !== binding.kind)) {
 				return yield* refuse("name-clash", binding.name)
@@ -2283,22 +2326,17 @@ const moduleImports = (
 			chosen.set(binding.name, binding)
 		}
 
-		const result: Import[] = []
-		for (const binding of chosen.values()) {
-			const name = yield* identifier(binding.name)
-			const from = yield* specifier(binding.from, "unprintable-name")
-			result.push(
-				binding.kind === "Named"
-					? { _tag: "Named", from, names: [name], typeOnly: false }
-					: { _tag: "Namespace", from, name, typeOnly: false }
-			)
-		}
-
-		return result
+		return Arr.map([...chosen.values()], ({ from, kind, name }): Import =>
+			kind === "Named"
+				? { _tag: "Named", from, names: [name], typeOnly: false }
+				: { _tag: "Namespace", from, name, typeOnly: false }
+		)
 	})
 
-const domainBindings = (names: readonly string[]): readonly Binding[] =>
-	Arr.map(names, (name): Binding => ({ from: "../domain/schemas.ts", kind: "Named", name }))
+const domainModule = fixedModuleSpecifier("../domain/schemas.ts")
+
+const domainBindings = (names: readonly Identifier[]): readonly Binding[] =>
+	Arr.map(names, (name): Binding => ({ from: domainModule, kind: "Named", name }))
 
 const cliAlias = (group: PlannedGroup): string => `${group.namespace}Cli`
 
@@ -2316,7 +2354,9 @@ const checkDistinct = (names: readonly string[]) => {
 }
 
 interface Commands {
-	readonly domain: readonly string[]
+	/** The api namespaces the emitted commands call into, each once. */
+	readonly api: readonly Binding[]
+	readonly domain: readonly Identifier[]
 	readonly emitted: readonly PlannedCommand[]
 	readonly refusals: readonly CliRefusal[]
 	readonly statements: readonly Statement[]
@@ -2348,6 +2388,10 @@ const commandsOf = (
 		}
 
 		return {
+			api: Arr.dedupeWith(
+				Arr.map(parts, (part) => part.api),
+				(left, right) => left.name === right.name && left.from === right.from
+			),
 			domain: Arr.dedupe(Arr.flatMap(parts, (part) => part.domain)),
 			emitted,
 			refusals,
@@ -2355,43 +2399,38 @@ const commandsOf = (
 		}
 	})
 
-interface ApiModule {
-	readonly commands: readonly PlannedCommand[]
-	readonly from: string
-	readonly namespace: SafeIdentifier
-}
-
-/** Every api module under the namespace the names plan gave it, unique across the modules. */
-const apiModules = (plan: NamePlan): readonly ApiModule[] => [
-	...Arr.map(plan.groups, (group) => ({
-		commands: group.commands,
-		from: `../api/${group.segment}.ts`,
-		namespace: group.namespace
-	})),
-	{ commands: plan.root, from: "../api/root.ts", namespace: rootNamespace }
-]
-
-const targetsOf = (plan: NamePlan): ReadonlyMap<Operation, Target> =>
-	new Map(
-		Arr.flatMap(apiModules(plan), ({ commands, from, namespace }) =>
-			Arr.map(
-				Arr.filter(commands, (command) => command.alias === undefined),
-				(command) =>
-					[command.operation, { from, identifier: command.identifier, namespace }] as const
+/**
+ * Where each operation's builder and meta live: its primary command's api module, bound under the
+ * namespace the names plan gave that module, unique across the modules.
+ */
+const targetsOf = (plan: NamePlan): Effect.Effect<ReadonlyMap<Operation, Target>, CliEmitError> =>
+	Effect.gen(function* targets() {
+		const groups = yield* Effect.forEach(plan.groups, (group) =>
+			Effect.map(
+				specifier(`../api/${group.segment}.ts`, "unprintable-name"),
+				(from) => [group.commands, { from, kind: "Namespace", name: group.namespace }] as const
 			)
 		)
-	)
+		const root = {
+			from: fixedModuleSpecifier("../api/root.ts"),
+			kind: "Namespace",
+			name: rootNamespace
+		} as const
+		const modules: readonly (readonly [readonly PlannedCommand[], Binding])[] = [
+			...groups,
+			[plan.root, root]
+		]
 
-/**
- * The api namespaces a cli module may read, one per api module under its planned name; only the
- * ones its commands use are imported.
- */
-const apiBindings = (plan: NamePlan): readonly Binding[] =>
-	Arr.map(apiModules(plan), ({ from, namespace }): Binding => ({
-		from,
-		kind: "Namespace",
-		name: namespace
-	}))
+		return new Map(
+			Arr.flatMap(modules, ([commands, api]) =>
+				Arr.flatMap(commands, (command) =>
+					command.alias === undefined
+						? [[command.operation, { api, identifier: command.identifier }] as const]
+						: []
+				)
+			)
+		)
+	})
 
 /**
  * The header fields a group module's `Command.make` sets, which its root table entry carries
@@ -2403,19 +2442,22 @@ interface GroupHeader {
 
 const headerOf = (group: PlannedGroup): GroupHeader => ({ name: group.name })
 
-const groupFile = (
-	group: PlannedGroup,
-	built: Commands,
-	children: readonly PlannedGroup[],
-	api: readonly Binding[]
-) =>
+/** A child group's cli module, bound in its parent's module under `<Namespace>Cli`. */
+const childBinding = (child: PlannedGroup): Effect.Effect<Binding, CliEmitError> =>
+	Effect.gen(function* binding() {
+		const name = yield* identifier(cliAlias(child))
+		const from = yield* specifier(`./${child.segment}.ts`, "unprintable-name")
+
+		return { from, kind: "Namespace", name }
+	})
+
+const groupFile = (group: PlannedGroup, built: Commands, children: readonly PlannedGroup[]) =>
 	Effect.gen(function* file() {
-		const { domain, emitted, statements } = built
+		const { api, domain, emitted, statements } = built
 		const commands = Arr.map(emitted, (command) => ident(command.identifier))
-		const nested = yield* Effect.forEach(children, (child) =>
-			Effect.map(identifier(cliAlias(child)), (alias) =>
-				member(ident(alias), fixedMemberName("group"))
-			)
+		const modules = yield* Effect.forEach(children, childBinding)
+		const nested = Arr.map(modules, (module) =>
+			member(ident(module.name), fixedMemberName("group"))
 		)
 		const subcommands = [...commands, ...nested]
 		const all: Statement[] = [
@@ -2431,15 +2473,7 @@ const groupFile = (
 		]
 		yield* checkDistinct(declaredNames(all))
 
-		const imports = yield* moduleImports(all, [
-			...api,
-			...domainBindings(domain),
-			...Arr.map(children, (child): Binding => ({
-				from: `./${child.segment}.ts`,
-				kind: "Namespace",
-				name: cliAlias(child)
-			}))
-		])
+		const imports = yield* moduleImports(all, [...api, ...domainBindings(domain), ...modules])
 		const content = yield* printModule({ imports, statements: all })
 
 		return { content, path: `src/cli/${group.segment}.ts` }
@@ -2527,11 +2561,10 @@ const rootFile = (
 	topLevel: readonly PlannedGroup[],
 	built: Commands,
 	plan: NamePlan,
-	config: AuthorConfig,
-	api: readonly Binding[]
+	config: AuthorConfig
 ) =>
 	Effect.gen(function* file() {
-		const { domain, emitted, statements } = built
+		const { api, domain, emitted, statements } = built
 		const author = yield* authorCommands(config)
 		const prefix = str(envPrefixOf(config))
 		const commands = Arr.map(emitted, (command) => ident(command.identifier))
@@ -2618,13 +2651,7 @@ const rootFile = (
 
 		const imports = yield* moduleImports(all, [
 			...api,
-			{ from: "../api/security.ts", kind: "Named", name: "security" },
-			{ from: "../api/servers.ts", kind: "Named", name: "servers" },
-			...Arr.map(rootNamespaceImports, ([name, from]): Binding => ({
-				from,
-				kind: "Namespace",
-				name
-			})),
+			...rootBindings,
 			...domainBindings(domain),
 			...author.bindings
 		])
@@ -2703,7 +2730,7 @@ export const emitCli = (
 			return yield* refuse("unknown-parent", orphan.value.tag)
 		}
 
-		const targets = targetsOf(plan)
+		const targets = yield* targetsOf(plan)
 		const defs = api.schemas.defs
 		const context: CommandContext = {
 			api,
@@ -2743,16 +2770,14 @@ export const emitCli = (
 			groupFile(
 				group,
 				commands,
-				Arr.filter(groups, (child) => child.parent === group.tag),
-				apiBindings(plan)
+				Arr.filter(groups, (child) => child.parent === group.tag)
 			)
 		)
 		const rootModule = yield* rootFile(
 			Arr.filter(groups, (group) => group.parent === undefined),
 			rootCommands,
 			plan,
-			config,
-			apiBindings(plan)
+			config
 		)
 
 		return {
