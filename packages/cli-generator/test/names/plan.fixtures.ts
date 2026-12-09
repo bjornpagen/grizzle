@@ -383,6 +383,10 @@ export const brokenLawsOf = (
 	const groupLaws = [
 		...Arr.map(duplicates(namespaces), (ns) => `namespace ${ns} twice`),
 		...Arr.map(duplicates(segments), (segment) => `segment ${segment} twice`),
+		...Arr.map(
+			duplicates(Arr.map(plan.groups, (g) => `${g.parent ?? ""}/${g.name}`)),
+			(path) => `group ${path} twice under one parent`
+		),
 		...Arr.flatMap(plan.groups, (g) => {
 			const ns = g.namespace
 			const base = pascalOf(g.name)
@@ -471,7 +475,9 @@ const TAGS = [
 	"Command",
 	"effect",
 	"schema",
-	"imports"
+	"imports",
+	"2fa",
+	"n-2fa"
 ] as const
 
 const PARAMS = ["id", "name", "notify", "verbose", "is-ready", "If-Match", "page"] as const
@@ -557,6 +563,7 @@ const operationsGen =
 export type Feature =
 	| "a command collision refused"
 	| "a group collision refused"
+	| "a segment collision refused"
 	| "an empty name refused"
 	| "a reserved segment refused"
 	| "a flag collision refused"
@@ -578,6 +585,7 @@ export const featuresOf = (plan: NamePlan): ReadonlyArray<Feature> => {
 	return [
 		...when(Arr.contains(codes, "OPR-06/command-collision"), "a command collision refused"),
 		...when(Arr.contains(codes, "OPR-06/group-collision"), "a group collision refused"),
+		...when(Arr.contains(codes, "TAG-02/segment-collision"), "a segment collision refused"),
 		...when(Arr.contains(codes, "OPR-06/empty-name"), "an empty name refused"),
 		...when(Arr.contains(codes, "TAG-02/reserved-segment"), "a reserved segment refused"),
 		...when(
@@ -657,6 +665,10 @@ export const planSpace: Steered<PlanCase, Feature> = steeredAt(
 		"a group collision refused": fixed([
 			get("things", "/things", []),
 			get("things-list", "/things/all", ["things"])
+		]),
+		"a segment collision refused": fixed([
+			get("verify-code", "/codes", ["2fa"]),
+			get("verify-again", "/again", ["n-2fa"])
 		]),
 		"an empty name refused": fixed([get("!!!", "/plain", [])]),
 		"a reserved segment refused": fixed([

@@ -22,8 +22,8 @@ import {
 	groupModuleNames,
 	rootModuleNames
 } from "#names/domain.ts"
-import { foldFileSegment, foldIdentifier, foldKebab } from "#names/fold.ts"
-import type { FoldNote, SafeFileSegment, SafeIdentifier } from "#names/fold.ts"
+import { fileSegmentOf, foldIdentifier, foldKebab, joinKebab } from "#names/fold.ts"
+import type { Folded, FoldNote, KebabName, SafeFileSegment, SafeIdentifier } from "#names/fold.ts"
 import {
 	commandName,
 	credentialNames,
@@ -244,11 +244,9 @@ const groupNode = (
 		return Result.fail("TAG-02/empty-name")
 	}
 
-	const segment = foldFileSegment(tag)
+	const segment = fileSegmentOf(name.success.name)
 	if (Result.isFailure(segment)) {
-		return Result.fail(
-			segment.failure._tag === "EmptyFold" ? "TAG-02/empty-name" : "TAG-02/unsafe-segment"
-		)
+		return Result.fail("TAG-02/unsafe-segment")
 	}
 
 	return Result.succeed({
@@ -316,17 +314,20 @@ const makeChains = (api: Api) => {
 	}
 }
 
+/**
+ * A naming extension's group: keyed by its path's names joined with `.`, its file named by them joined with `-`, so
+ * a nested group's file never takes a top-level group's name.
+ */
 const extensionNode = (
 	key: string,
+	path: Arr.NonEmptyReadonlyArray<KebabName>,
 	label: string,
-	name: { readonly name: string; readonly notes: readonly FoldNote[] },
+	name: Folded<KebabName>,
 	parent: string | undefined
 ): Result.Result<GroupNode, ChainError> => {
-	const segment = foldFileSegment(key)
+	const segment = fileSegmentOf(joinKebab(path))
 	if (Result.isFailure(segment)) {
-		return Result.fail(
-			segment.failure._tag === "EmptyFold" ? "TAG-02/empty-name" : "TAG-02/unsafe-segment"
-		)
+		return Result.fail("TAG-02/unsafe-segment")
 	}
 
 	return Result.succeed({
@@ -351,7 +352,7 @@ const makeExtensionChains = (tagAt: (key: string) => GroupNode | undefined) => {
 
 	return (segments: readonly string[]): Result.Result<readonly GroupNode[], ChainError> => {
 		const chain: GroupNode[] = []
-		let parentKey: string | undefined = undefined
+		const above: KebabName[] = []
 		let parentTag: string | undefined = undefined
 		for (const label of segments) {
 			const name = foldKebab(label)
@@ -359,12 +360,12 @@ const makeExtensionChains = (tagAt: (key: string) => GroupNode | undefined) => {
 				return Result.fail("TAG-02/empty-name")
 			}
 
-			const key: string =
-				parentKey === undefined ? name.success.name : `${parentKey}.${name.success.name}`
+			const path = Arr.append(above, name.success.name)
+			const key = Arr.join(path, ".")
 			const tagged = tagAt(key)
 			const node: Result.Result<GroupNode, ChainError> =
 				tagged === undefined
-					? (nodes.get(key) ?? extensionNode(key, label, name.success, parentTag))
+					? (nodes.get(key) ?? extensionNode(key, path, label, name.success, parentTag))
 					: Result.succeed(tagged)
 			nodes.set(key, node)
 			if (Result.isFailure(node)) {
@@ -372,7 +373,7 @@ const makeExtensionChains = (tagAt: (key: string) => GroupNode | undefined) => {
 			}
 
 			chain.push(node.success)
-			parentKey = key
+			above.push(name.success.name)
 			parentTag = node.success.tag
 		}
 

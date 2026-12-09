@@ -21,12 +21,13 @@ import {
 	rootModuleNames
 } from "#names/domain.ts"
 import {
-	foldFileSegment,
+	fileSegmentOf,
 	foldIdentifier,
 	foldKebab,
 	isSafeFileSegment,
 	isSafeIdentifier
 } from "#names/fold.ts"
+import type { EmptyFold, Folded, FoldNote } from "#names/fold.ts"
 import { reservedIdentifiers } from "#names/reserved.ts"
 
 /** Which fold a case runs. */
@@ -148,25 +149,28 @@ type Answer =
 
 const inputOf = (c: FoldCase): string => Arr.join(c.pieces, "")
 
-/** Design 4.4's folds, from the word split: kebab and identifier casing, the `n` prefix, the `_` suffix, file segments. */
+/**
+ * Design 4.4's folds, from the word split: kebab and identifier casing, the `n` prefix, the `_` suffix, and file
+ * segments, a group's kebab name itself, refused as a device name or over 64 characters.
+ */
 const modelOf = (c: FoldCase): Answer => {
 	const words = wordsOf(inputOf(c))
 	if (!Arr.isReadonlyArrayNonEmpty(words)) {
 		return { kind: "refused", why: "EmptyFold" }
 	}
 	const digitLed = asciiDigit.test(Str.slice(0, 1)(Arr.headNonEmpty(words)))
-	const prefixed = digitLed && c.fold !== "segment" ? ["n", ...words] : words
-	const notes = digitLed && c.fold !== "segment" ? ["DigitPrefix n"] : []
+	const prefixed = digitLed ? ["n", ...words] : words
+	const notes = digitLed ? ["DigitPrefix n"] : []
 	switch (c.fold) {
 		case "kebab":
 			return { kind: "named", name: Arr.join(Arr.map(prefixed, Str.toLowerCase), "-"), notes }
 		case "segment": {
-			const segment = Arr.join(Arr.map(words, Str.toLowerCase), "-")
+			const segment = Arr.join(Arr.map(prefixed, Str.toLowerCase), "-")
 			return DEVICES.has(Str.toUpperCase(segment))
-				? { kind: "refused", why: "UnsafeFileSegment device" }
+				? { kind: "refused", why: "UnsafeFileSegment DeviceName" }
 				: segment.length > 64
-					? { kind: "refused", why: "UnsafeFileSegment pattern" }
-					: { kind: "named", name: segment, notes: [] }
+					? { kind: "refused", why: "UnsafeFileSegment SegmentTooLong" }
+					: { kind: "named", name: segment, notes }
 		}
 		case "camel":
 		case "pascal": {
@@ -183,26 +187,35 @@ const modelOf = (c: FoldCase): Answer => {
 	}
 }
 
+/** A fold's notes as the property compares them. */
+const notesOf = (notes: ReadonlyArray<FoldNote>): ReadonlyArray<string> =>
+	Arr.map(notes, (note) =>
+		note._tag === "DigitPrefix" ? `DigitPrefix ${note.prefix}` : `ReservedSuffix ${note.suffix}`
+	)
+
 /** What the module's folds answer for a case. */
 const foldedOf = (c: FoldCase): Answer => {
 	const input = inputOf(c)
 	if (c.fold === "segment") {
-		return Result.match(foldFileSegment(input), {
-			onSuccess: (name): Answer => ({ kind: "named", name, notes: [] }),
-			onFailure: (failure): Answer => ({
-				kind: "refused",
-				why: failure._tag === "EmptyFold" ? "EmptyFold" : `UnsafeFileSegment ${failure.reason}`
-			})
+		return Result.match(foldKebab(input), {
+			onFailure: (): Answer => ({ kind: "refused", why: "EmptyFold" }),
+			onSuccess: (kebab): Answer =>
+				Result.match(fileSegmentOf(kebab.name), {
+					onSuccess: (name): Answer => ({ kind: "named", name, notes: notesOf(kebab.notes) }),
+					onFailure: (failure): Answer => ({
+						kind: "refused",
+						why: `UnsafeFileSegment ${failure.reason._tag}`
+					})
+				})
 		})
 	}
-	const folded = c.fold === "kebab" ? foldKebab(input) : foldIdentifier(input, c.fold)
+	const folded: Result.Result<Folded<string>, EmptyFold> =
+		c.fold === "kebab" ? foldKebab(input) : foldIdentifier(input, c.fold)
 	return Result.match(folded, {
 		onSuccess: (success): Answer => ({
 			kind: "named",
 			name: success.name,
-			notes: Arr.map(success.notes, (note) =>
-				note._tag === "DigitPrefix" ? `DigitPrefix ${note.prefix}` : `ReservedSuffix ${note.suffix}`
-			)
+			notes: notesOf(success.notes)
 		}),
 		onFailure: (failure): Answer => ({ kind: "refused", why: failure._tag })
 	})
@@ -275,11 +288,11 @@ export const featuresOf = (c: FoldCase): ReadonlyArray<Feature> => {
 			answer.kind === "named" && Arr.some(answer.notes, Str.startsWith("ReservedSuffix")),
 			"a reserved word suffixed"
 		),
-		...(answer.kind === "refused" && answer.why === "UnsafeFileSegment device"
+		...(answer.kind === "refused" && answer.why === "UnsafeFileSegment DeviceName"
 			? [deviceFeature(Str.toUpperCase(Arr.join(Arr.map(words, Str.toLowerCase), "-")))]
 			: []),
 		...when(
-			answer.kind === "refused" && answer.why === "UnsafeFileSegment pattern",
+			answer.kind === "refused" && answer.why === "UnsafeFileSegment SegmentTooLong",
 			"a segment over 64 characters refused"
 		),
 		...when(

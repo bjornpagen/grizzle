@@ -14,10 +14,16 @@ export type FoldNote =
 /** An input with no letter or digit to fold. */
 export class EmptyFold extends Data.TaggedError("EmptyFold")<{ readonly input: string }> {}
 
-/** A file segment the fold refuses: off the segment pattern, or a Windows device name. */
+/** A kebab name over the 64 characters a file segment holds. */
+class SegmentTooLong extends Data.TaggedError("SegmentTooLong") {}
+
+/** A kebab name that is a Windows device name in some case, which no file may take. */
+class DeviceName extends Data.TaggedError("DeviceName") {}
+
+/** A group's kebab name that is no file segment: why, and the name. */
 class UnsafeFileSegment extends Data.TaggedError("UnsafeFileSegment")<{
 	readonly segment: string
-	readonly reason: "pattern" | "device"
+	readonly reason: SegmentTooLong | DeviceName
 }> {}
 
 const digitPrefix = "n"
@@ -139,9 +145,17 @@ const withDigitPrefix = (
 		: { notes: [], parts }
 
 /**
- * Fold to a kebab name for commands and flags. A leading digit gets the prefix `n`.
+ * A kebab name: lowercase ASCII words of letters and digits joined by `-`, the first no digit. Minted only by
+ * `foldKebab` and `joinKebab`.
  */
-export const foldKebab = (input: string): Result.Result<Folded<string>, EmptyFold> => {
+export type KebabName = string & Brand.Brand<"KebabName">
+
+const kebabName = Brand.nominal<KebabName>()
+
+/**
+ * Fold to a kebab name for commands, groups and flags. A leading digit gets the prefix `n`.
+ */
+export const foldKebab = (input: string): Result.Result<Folded<KebabName>, EmptyFold> => {
 	const parts = words(input)
 	if (parts.length === 0) {
 		return Result.fail(new EmptyFold({ input }))
@@ -149,8 +163,15 @@ export const foldKebab = (input: string): Result.Result<Folded<string>, EmptyFol
 
 	const prefixed = withDigitPrefix(parts)
 
-	return Result.succeed({ name: joinWords(prefixed.parts, "kebab"), notes: prefixed.notes })
+	return Result.succeed({
+		name: kebabName(joinWords(prefixed.parts, "kebab")),
+		notes: prefixed.notes
+	})
 }
+
+/** Kebab names joined by `-`: one kebab name, as a nested group's path names its file. */
+export const joinKebab = (names: Arr.NonEmptyReadonlyArray<KebabName>): KebabName =>
+	kebabName(Arr.join(names, "-"))
 
 /**
  * A joined fold as a SafeIdentifier: a name that is none takes the suffix `_`, and is read again. A fold is
@@ -184,25 +205,16 @@ export const foldIdentifier = (
 }
 
 /**
- * Fold to a file segment. A Windows device name or a name over 64 characters is refused, never
- * renamed.
+ * A kebab name as a file segment, itself: a group's visible name is its file's name, so two groups share a visible
+ * name exactly when they share a segment. A kebab name holds only the segment's characters and leads with no `-`, so
+ * it is refused only as a Windows device name or over 64 characters, never renamed.
  */
-export const foldFileSegment = (
-	input: string
-): Result.Result<SafeFileSegment, EmptyFold | UnsafeFileSegment> => {
-	const parts = words(input)
-	if (parts.length === 0) {
-		return Result.fail(new EmptyFold({ input }))
-	}
-
-	const segment = joinWords(parts, "kebab")
-	if (isDeviceName(segment)) {
-		return Result.fail(new UnsafeFileSegment({ reason: "device", segment }))
-	}
-
-	if (!isSafeFileSegment(segment)) {
-		return Result.fail(new UnsafeFileSegment({ reason: "pattern", segment }))
-	}
-
-	return Result.succeed(segment)
-}
+export const fileSegmentOf = (name: KebabName): Result.Result<SafeFileSegment, UnsafeFileSegment> =>
+	isSafeFileSegment(name)
+		? Result.succeed(name)
+		: Result.fail(
+				new UnsafeFileSegment({
+					reason: isDeviceName(name) ? new DeviceName() : new SegmentTooLong(),
+					segment: name
+				})
+			)

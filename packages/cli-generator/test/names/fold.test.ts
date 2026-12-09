@@ -1,9 +1,10 @@
 /**
  * Design 4.4's folds (names/fold.ts) over names built from pieces of every class they decide on: words of each case,
  * digits, separators, marks NFKD splits off, compatibility characters it decomposes, non-ASCII letters, controls, bidi
- * overrides, emoji, reserved words and Windows device names. The kebab, camel and Pascal folds and the file-segment fold
- * give exactly what a model written as a walk over code points gives (the word split, the `n` prefix on a leading digit,
- * the `_` suffix on a reserved word, a device name or a segment over 64 characters refused), every refusal of an empty
+ * overrides, emoji, reserved words and Windows device names. The kebab, camel and Pascal folds and the file segment, a
+ * group's kebab name itself, give exactly what a model written as a walk over code points gives (the word split, the
+ * `n` prefix on a leading digit, the `_` suffix on a reserved word, a device name or a segment over 64 characters
+ * refused), every refusal of an empty
  * fold included; a kebab name folds to itself, an identifier is a SafeIdentifier and a segment a SafeFileSegment; and
  * those two brands admit exactly the raw names design 4.4 does. The domain module's export names are design 4.4's too.
  */
@@ -65,17 +66,17 @@ export const foldLaws = property.explore(foldSpace, {
 		{
 			file: "packages/cli-generator/src/names/fold.ts",
 			original:
-				"export const foldKebab = (input: string): Result.Result<Folded<string>, EmptyFold> => {\n\tconst parts = words(input)\n\tif (parts.length === 0) {\n\t\treturn Result.fail(new EmptyFold({ input }))\n\t}",
+				"export const foldKebab = (input: string): Result.Result<Folded<KebabName>, EmptyFold> => {\n\tconst parts = words(input)\n\tif (parts.length === 0) {\n\t\treturn Result.fail(new EmptyFold({ input }))\n\t}",
 			replacement:
-				"export const foldKebab = (input: string): Result.Result<Folded<string>, EmptyFold> => {\n\tconst parts = words(input)\n\tif (parts.length !== 0) {\n\t\treturn Result.fail(new EmptyFold({ input }))\n\t}",
+				"export const foldKebab = (input: string): Result.Result<Folded<KebabName>, EmptyFold> => {\n\tconst parts = words(input)\n\tif (parts.length !== 0) {\n\t\treturn Result.fail(new EmptyFold({ input }))\n\t}",
 			why: "foldKebab refuses every name with a word and folds an empty one, so every flag and command fold fails; the property fails (CATCH's evidence, mutant 077846b20e)."
 		},
 		{
 			file: "packages/cli-generator/src/names/fold.ts",
 			original:
-				"export const foldKebab = (input: string): Result.Result<Folded<string>, EmptyFold> => {\n\tconst parts = words(input)\n\tif (parts.length === 0) {\n\t\treturn Result.fail(new EmptyFold({ input }))\n\t}",
+				"export const foldKebab = (input: string): Result.Result<Folded<KebabName>, EmptyFold> => {\n\tconst parts = words(input)\n\tif (parts.length === 0) {\n\t\treturn Result.fail(new EmptyFold({ input }))\n\t}",
 			replacement:
-				"export const foldKebab = (input: string): Result.Result<Folded<string>, EmptyFold> => {\n\tconst parts = words(input)\n\tif (parts.length === 1) {\n\t\treturn Result.fail(new EmptyFold({ input }))\n\t}",
+				"export const foldKebab = (input: string): Result.Result<Folded<KebabName>, EmptyFold> => {\n\tconst parts = words(input)\n\tif (parts.length === 1) {\n\t\treturn Result.fail(new EmptyFold({ input }))\n\t}",
 			why: "foldKebab refuses a name of exactly one word as empty; the property fails (CATCH's evidence, mutant 00af26c2eb)."
 		},
 		{
@@ -131,9 +132,15 @@ export const foldLaws = property.explore(foldSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/names/fold.ts",
-			original: "!isSafeFileSegment(segment)",
-			replacement: "isSafeFileSegment(segment)",
-			why: "foldFileSegment refuses every segment its brand admits and admits the rest; the property fails (CATCH's evidence, mutant f1535863a0)."
+			original: "\tisSafeFileSegment(name)\n\t\t? Result.succeed(name)",
+			replacement: "\t!isSafeFileSegment(name)\n\t\t? Result.succeed(name)",
+			why: "fileSegmentOf refuses every segment its brand admits and admits the rest; the property fails (CATCH's evidence, mutant f1535863a0)."
+		},
+		{
+			file: "packages/cli-generator/src/names/fold.ts",
+			original: "reason: isDeviceName(name) ? new DeviceName() : new SegmentTooLong(),",
+			replacement: "reason: new SegmentTooLong(),",
+			why: "A device name is refused as too long, so its refusal names the wrong cause; the property fails."
 		}
 	]
 })

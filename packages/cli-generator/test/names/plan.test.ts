@@ -24,13 +24,14 @@ import {
 
 /**
  * A drawn API's plan keeps every law. Its budget replaces 49 example cases (plan 45, reserved 4): 49 independent cases,
- * and up to 28 steered while one of its 14 situations is unreached, each reached by its own aimed arm.
+ * and up to 30 steered while one of its 15 situations is unreached, each reached by its own aimed arm.
  */
 export const namePlan = property.explore(planSpace, {
 	needs: {},
 	situations: [
 		"a command collision refused",
 		"a group collision refused",
+		"a segment collision refused",
 		"an empty name refused",
 		"a reserved segment refused",
 		"a flag collision refused",
@@ -64,7 +65,7 @@ export const namePlan = property.explore(planSpace, {
 			since: "2026-11-19"
 		}
 	],
-	budget: { floor: 13, steered: 28 },
+	budget: { floor: 13, steered: 30 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/names/index.ts",
