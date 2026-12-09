@@ -3,6 +3,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
 	extendNonEmpty,
+	flatMapNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -21,7 +22,7 @@ import {
 } from "#compiler/analysis/schema.ts"
 import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
 import { hnswPolicy } from "#compiler/check/approximate/policy.ts"
-import { catchRefusal, refuse, unwrap } from "#compiler/core/canonical.ts"
+import { canonicalEquals, catchRefusal, refuse, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import {
 	conversionOf,
@@ -121,7 +122,6 @@ import {
 	target
 } from "#compiler/sql/build.ts"
 import { wholeViewAlias } from "#compiler/sql/naming.ts"
-import { printExpr } from "#compiler/sql/print.ts"
 import { borrowFunction } from "#compiler/write/borrow/function.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
 import { renderMembership, renderProbes } from "#compiler/write/entry/render.ts"
@@ -601,22 +601,54 @@ const worldFunction = (
 }
 
 /**
+ * One predicate a narrowed membership admits a row of T by: `filter` over T's row; `over` the same predicate over another
+ * row, each field of T it `reads` given by `row`: a family's owner rows, by the columns its group and copies pair with
+ * those fields (`translated`).
+ */
+interface Narrowing {
+	readonly filter: Expr
+	readonly reads: ReadonlyArray<LawField>
+	readonly over: (row: (field: LawField) => Expr) => Expr
+}
+
+/**
  * The rows of T a writable entry holds, which its policy holds the role's reads and writes of T to: "every" row, for a
  * whole entry and for a query entry whose filter is none, which narrows nothing the role's grants do not; or a
- * "narrowed" set, a query entry's with a filter, whose predicate over T's row is `filter`. `over` is the same predicate
- * over another row, each field of T it `reads` given by `row`: a family's owner rows, by the columns its group and copies
- * pair with those fields (`translated`).
+ * "narrowed" set, the rows any of its `disjuncts` admits: a query entry's with a filter, its one predicate, and the owner
+ * rows a role's member writes of several families may touch, each family's (`familyMembership`). Its disjuncts are a
+ * set, each once by its structure (`narrowedBy`), so two families filtered alike are one predicate, and two memberships
+ * are one where their sets are (`covers`).
  */
 export type Membership =
 	| { readonly kind: "every" }
-	| {
-			readonly kind: "narrowed"
-			readonly filter: Expr
-			readonly reads: ReadonlyArray<LawField>
-			readonly over: (row: (field: LawField) => Expr) => Expr
-	  }
+	| { readonly kind: "narrowed"; readonly disjuncts: NonEmptyReadonlyArray<Narrowing> }
 
 const everyRow: Membership = { kind: "every" }
+
+/** Whether two predicates are one by their structure (canonicalEquals of their filters over T's row). */
+const sameNarrowing = (x: Narrowing, y: Narrowing): boolean => canonicalEquals(x.filter, y.filter)
+
+/** The narrowed membership of `disjuncts`, each once: a disjunct of the same structure as one before it is that one. */
+const narrowedBy = (disjuncts: NonEmptyReadonlyArray<Narrowing>): Membership => {
+	const [first, ...rest] = disjuncts
+	return {
+		kind: "narrowed",
+		disjuncts: [
+			first,
+			...rest.filter((d, i) => ![first, ...rest.slice(0, i)].some((e) => sameNarrowing(d, e)))
+		]
+	}
+}
+
+/** A narrowed membership's predicate over T's row: its disjuncts' filters ORed. */
+const narrowedFilter = (disjuncts: NonEmptyReadonlyArray<Narrowing>): Expr =>
+	or(mapNonEmpty(disjuncts, (d) => d.filter))
+
+/** A narrowed membership's predicate over another row (Narrowing `over`): its disjuncts' ORed. */
+export const narrowedOver = (
+	disjuncts: NonEmptyReadonlyArray<Narrowing>,
+	row: (field: LawField) => Expr
+): Expr => or(mapNonEmpty(disjuncts, (d) => d.over(row)))
 
 /** What a writable entry's membership is lowered against: the base it is over, checked, and the schema's catalog, the
  * definitions' (WorldsContext). */
@@ -664,12 +696,7 @@ export const entryMembership = (
 						composing: undefined
 					})
 				)
-	return {
-		kind: "narrowed",
-		filter: over((f) => col(tableName.name, column(f))),
-		reads,
-		over
-	}
+	return narrowedBy([{ filter: over((f) => col(tableName.name, column(f))), reads, over }])
 }
 
 /**
@@ -1432,35 +1459,29 @@ const translated = (
 			role.loc,
 			`the role ${role.name} writes ${f.member.name} through ${entry}, a member of the family ${f.id.owner}.${f.id.count}, whose filter reads ${f.member.name}.${field.name}: a family's reads and count updates of ${f.owner.name} hold to the owners its writer's filter admits, and ${field.name} is neither a group field nor a field ${f.owner.name} copies into its members, so no predicate over ${f.owner.name}'s own row decides it; filter ${f.member.name} by ${f.group.map((g) => g.member.name).join(", ")} or a copy of ${f.owner.name}'s fields`
 		)
-	const reads = m.reads.map(paired)
 	const ownerTable = names.relation(f.owner.name)
-	const over = (row: (field: LawField) => Expr): Expr => m.over((field) => row(paired(field)))
-	return {
-		kind: "narrowed",
-		filter: over((field) => col(ownerTable.name, names.column(f.owner.name, field.name))),
-		reads,
-		over
-	}
+	return narrowedBy(
+		mapNonEmpty(m.disjuncts, (d) => {
+			const reads = d.reads.map(paired)
+			const over = (row: (field: LawField) => Expr): Expr => d.over((field) => row(paired(field)))
+			return {
+				filter: over((field) => col(ownerTable.name, names.column(f.owner.name, field.name))),
+				reads,
+				over
+			}
+		})
+	)
 }
 
 /** The rows of an owner a role's member writes of several of its families may touch: every row when one family's may,
- * else the rows any family's translated membership admits. */
+ * else the rows any family's translated membership admits, the set of their disjuncts (`narrowedBy`): families filtered
+ * alike are one predicate. */
 const familyMembership = (ms: NonEmptyReadonlyArray<Membership>): Membership => {
 	const narrowed = ms.flatMap((m) => (m.kind === "narrowed" ? [m] : []))
 	if (narrowed.length < ms.length || !isNonEmpty(narrowed)) {
 		return everyRow
 	}
-	if (narrowed.length === 1) {
-		return narrowed[0]
-	}
-	const over = (row: (field: LawField) => Expr): Expr =>
-		or(mapNonEmpty(narrowed, (m) => m.over(row)))
-	return {
-		kind: "narrowed",
-		filter: or(mapNonEmpty(narrowed, (m) => m.filter)),
-		reads: [...new Map(narrowed.flatMap((m) => m.reads).map((f) => [f.name, f])).values()],
-		over
-	}
+	return narrowedBy(flatMapNonEmpty(narrowed, (m) => m.disjuncts))
 }
 
 /**
@@ -1485,7 +1506,8 @@ export const holdMembership = (
 
 /**
  * Whether a role's own policy on an owner, its entry's membership `own`, already holds the rows its family writes
- * touch, `family`: every row, or the same predicate. Any other pair is refused, because no policy can state it exactly.
+ * touch, `family`: every row, or the same predicate, the same set of disjuncts by their structure (Membership). Any
+ * other pair is refused, because no policy can state it exactly.
  * The own policy alone, being narrower, hides owners the role's members name, so its family reads miss them and its
  * count updates match nothing. A second permissive policy ORed beside it is wider than the entry. PostgreSQL grants
  * columns per role per table, not per policy, so the role would read and update its owner entry's columns on owner
@@ -1493,7 +1515,9 @@ export const holdMembership = (
  */
 const covers = (own: Membership, family: Membership): boolean =>
 	own.kind === "every" ||
-	(family.kind === "narrowed" && printExpr(own.filter) === printExpr(family.filter))
+	(family.kind === "narrowed" &&
+		own.disjuncts.length === family.disjuncts.length &&
+		own.disjuncts.every((d) => family.disjuncts.some((e) => sameNarrowing(d, e))))
 
 /**
  * The constants a role is granted EXECUTE on, with their objects: every one its statements evaluate, transitively
@@ -1515,7 +1539,9 @@ const roleExecutes = (
 ): ReadonlyArray<{ readonly name: FunctionName; readonly node: Node<"setup"> }> =>
 	b.evaluated({
 		statements: [...written.flatMap((relation) => b.evaluatedOn(relation)), ...views],
-		predicates: policies.flatMap((m) => (m.kind === "narrowed" ? [m.filter] : [])),
+		predicates: policies.flatMap((m) =>
+			m.kind === "narrowed" ? [narrowedFilter(m.disjuncts)] : []
+		),
 		domains: [...use.domains.values()].map((u) => u.name),
 		constants: [
 			...Object.values(b.owned.relations).flatMap((r) =>
@@ -1904,7 +1930,7 @@ const predicateOf = (membership: Membership): Expr => {
 		case "every":
 			return lit.bool(true)
 		case "narrowed":
-			return membership.filter
+			return narrowedFilter(membership.disjuncts)
 	}
 }
 

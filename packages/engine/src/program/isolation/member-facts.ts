@@ -39,6 +39,7 @@ import {
 	holdMembership,
 	type Membership,
 	type MembershipContext,
+	narrowedOver,
 	ownerHolds
 } from "#compiler/physical/ddl/roles.ts"
 import {
@@ -422,7 +423,7 @@ const roleWorld = (
 			const table = names.relation(relation)
 			policies.set(
 				[table.schema, table.name],
-				membership.over((f) => col(policyRow, names.column(relation, f.name)))
+				narrowedOver(membership.disjuncts, (f) => col(policyRow, names.column(relation, f.name)))
 			)
 		}
 	}
