@@ -368,25 +368,28 @@ export const guardsOf = (u: UniqueObject | PrimaryKeyObject): ReadonlyArray<Uniq
 	u.kind === "key" ? [] : u.within
 
 /**
- * Whether the object `w` holds apart every two facts `u` holds apart: neither is a range object, `u` compares every
- * field `w` compares, and holds every fact `w` holds, its guards among `u`'s (`sameGuard`).
- * Two facts `u` holds apart are then equal where `w` compares, and both meet `w`'s guards, so `u` holds no two facts
- * apart that `w` does not. The one decision between two objects: the objects beyond a primary key (`beyondPrimary`),
- * which an insert probes, and those a query entry probes and those an insert names an unseen occupant at
- * (write/insert/unique.ts probeOrder, unseenAt).
+ * Whether the object `w` holds apart every two facts `u` holds apart: `u` compares every field `w` compares, holds
+ * every fact `w` holds, its guards among `u`'s (`sameGuard`), and where `w` overlaps a range overlaps that range.
+ * Two facts `u` holds apart are then equal where `w` compares, both meet `w`'s guards and overlap where `w` overlaps,
+ * so `u` holds no two facts apart that `w` does not: a scalar object implies a range object comparing its fields, and
+ * a range object one over its range comparing its fields. A range object implies no scalar one, which holds apart two
+ * facts whose ranges do not overlap, and no scalar object compares a range field by equality: plan.ts plans every key
+ * over a range field WITHOUT OVERLAPS, declared or over a projected side, and a containment pairing a range field is a
+ * coverage, whose target is such a key (analysis/theory/laws.ts containmentShape). The one decision between two
+ * objects: the objects beyond a primary key (`beyondPrimary`), which an insert probes, and those a query entry probes
+ * and those an insert names an unseen occupant at (write/insert/unique.ts probeOrder, unseenAt).
  */
 export const objectSubsumes = (w: UniqueObject | PrimaryKeyObject, u: UniqueObject): boolean =>
-	w.kind !== "range" &&
-	u.kind !== "range" &&
 	w.equal.every((f) => u.equal.includes(f)) &&
-	guardsOf(w).every((g) => guardsOf(u).some((h) => sameGuard(h, g)))
+	guardsOf(w).every((g) => guardsOf(u).some((h) => sameGuard(h, g))) &&
+	(w.kind !== "range" || (u.kind === "range" && u.range === w.range))
 
 /**
  * The unique objects of a relation an addition meets beyond its primary key: every other object, but one another
  * object subsumes (`objectSubsumes`), the primary key or one before it, which holds no two facts apart that the other
- * does not: a family's superkeys on its owner, which compare its primary key, and the targets of its predecessor and
- * last axes on its members, which compare its family key. The law model decides it once per relation
- * (RelationLaws.beyond).
+ * does not: a family's superkeys on its owner, which compare its primary key, the targets of its predecessor and last
+ * axes on its members, which compare its family key, and a range key comparing a key's fields, whose every overlap
+ * that key holds apart already. The law model decides it once per relation (RelationLaws.beyond).
  */
 const beyondPrimary = (uniques: UniqueObjects): ReadonlyArray<UniqueObject> =>
 	uniques.others.filter(

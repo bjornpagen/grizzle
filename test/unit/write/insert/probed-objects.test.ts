@@ -17,8 +17,8 @@
  * of R read over every two of 48 facts, each two scalars equal or not, of either kind, their ranges overlapping or not,
  * a specification.
  *
- * Features: an object a gated object implies, an object a gated object over a selection implies, a range key gated
- * beside a range key over a selection, an object over a selection an entry probes.
+ * Features: an object a gated object implies, an object a gated object over a selection implies, a range key a gated
+ * object implies, a range key gated beside a range key over a selection, an object over a selection an entry probes.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -41,6 +41,7 @@ import {
 
 type ProbedFeature =
 	| "an object a gated object implies"
+	| "a range key a gated object implies"
 	| "an object a gated object over a selection implies"
 	| "a range key gated beside a range key over a selection"
 	| "an object over a selection an entry probes"
@@ -54,6 +55,7 @@ export const anInsertsGateAndAnEntrysProbesHoldApartWhatAUniqueObjectDoesAndAnUn
 		needs: {},
 		situations: [
 			"an object a gated object implies",
+			"a range key a gated object implies",
 			"an object a gated object over a selection implies",
 			"a range key gated beside a range key over a selection",
 			"an object over a selection an entry probes"
@@ -94,6 +96,9 @@ export const anInsertsGateAndAnEntrysProbesHoldApartWhatAUniqueObjectDoesAndAnUn
 								? "an object a gated object over a selection implies"
 								: "an object a gated object implies"
 						)
+						if (o.kind === "range") {
+							k.note("a range key a gated object implies")
+						}
 					}
 				}
 				if (

@@ -19,11 +19,26 @@
  *
  * Features: a guarded key subsumed, two keys over one set in two orders as one object, a key beyond the primary, an
  * immediate containment, a deferred containment.
+ *
+ * A second property reads the objects beyond a primary key off what each object holds apart, over a box of range keys:
+ * a relation R keyed by id, with one or two keys, a scalar key over a, b or both, referenced by a relation of its own
+ * or not, or a range key over `during` beside any of id, a and b, each over every fact or the facts of kind 1
+ * (ranged-keys.fixtures.ts). A range key comparing the fields of a key, or of a range key over its range, its guards
+ * among the range key's, holds no two facts apart that key does not, so a write that probes it beside that key probes
+ * an index for nothing (Neon laws.2-r2 #5). The oracle reads every object over every two of 48 facts, each two scalars
+ * equal or not, of either kind, their ranges overlapping or not: every two facts an object holds apart, an object the
+ * write probes holds apart, the primary key or one beyond it, and each object beyond it holds two facts apart no other
+ * probed object does.
+ *
+ * Features (the range keys' property): a range key the primary key implies, a range key a scalar key implies, a range
+ * key a range key implies, a range key beyond the primary key.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
-import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { assert, defined } from "@bjornpagen/testing/assert"
+import { type Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, Option } from "effect"
 import { compileLaws } from "#compiler/laws/model/model.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { ownedInput } from "#test/support/policy.ts"
@@ -35,6 +50,19 @@ import {
 	schemaOf,
 	subsumes
 } from "#test/unit/laws/model/beyond-primary.fixtures.ts"
+import {
+	guardReads,
+	heldBy,
+	rangedCaseGen,
+	rangedKeyText,
+	rangedSchemaOf
+} from "#test/unit/laws/model/ranged-keys.fixtures.ts"
+
+type RangedFeature =
+	| "a range key the primary key implies"
+	| "a range key a scalar key implies"
+	| "a range key a range key implies"
+	| "a range key beyond the primary key"
 
 /**
  * The objects beyond a primary key and the immediate laws are decided as before, once, by guards' canonical texts and
@@ -118,6 +146,101 @@ export const theObjectsBeyondAPrimaryKeyAndTheImmediateLawsAreDecidedAsBeforeOnc
 				original: "\treturn terms.reduce((held, t) => (rank(t) < rank(held) ? t : held))\n",
 				replacement: "\treturn terms.reduce((held, t) => (rank(t) < rank(held) ? held : held))\n",
 				why: "A selected side's first term is its guarded one (laws/model/plan.ts guardTerm), so two keys of one selection over its fields in two orders guard two columns and install two UNIQUEs that hold each other."
+			}
+		]
+	})
+
+/**
+ * The objects a write probes beyond a relation's primary key hold every two facts apart its unique objects do, each
+ * two no other probed object does: a range key a key comparing its fields implies is none of them.
+ */
+export const theObjectsBeyondAPrimaryKeyHoldApartWhatItsUniqueObjectsDoEachTwoFactsNoOtherDoesARangeKeyAKeyImpliesNone =
+	property.exhaust(finite(rangedCaseGen), {
+		needs: {},
+		situations: [
+			"a range key the primary key implies",
+			"a range key a scalar key implies",
+			"a range key a range key implies",
+			"a range key beyond the primary key"
+		] satisfies ReadonlyArray<Reached<RangedFeature>>,
+		show: (keys) => Arr.join(Arr.map(keys, rangedKeyText), "; "),
+		check: (_, k: Case<RangedFeature>) => (keys) =>
+			Effect.sync(() => {
+				const owned = succeeded(ownedInput(rangedSchemaOf(keys)))
+				const model = succeeded(compileLaws(owned, { kind: "planned" }), "the schema compiles")
+				const laws = defined(model.relations.get("R"), "R's laws")
+				const { primary, others } = laws.uniques
+				for (const u of others) {
+					assert.ok(
+						Arr.every(guardReads(u), (reads) => Arr.join(reads, ",") === "kind"),
+						`${u.name}'s guards each read kind, R's one selection`
+					)
+					if (u.kind === "range") {
+						assert.equal(u.range.name, "during", `${u.name}'s range`)
+					}
+				}
+				for (const u of others) {
+					const probed = Arr.some(laws.beyond, (w) => w === u)
+					const rest = [primary, ...Arr.filter(laws.beyond, (w) => w !== u)]
+					if (probed) {
+						assert.ok(
+							!heldBy(u, rest),
+							`${u.name}, beyond R's primary key, holds two facts apart no other probed object does`
+						)
+						if (u.kind === "range") {
+							k.note("a range key beyond the primary key")
+						}
+						continue
+					}
+					assert.ok(
+						heldBy(u, rest),
+						`every two facts ${u.name} holds apart, an object no write probes, a probed object holds apart`
+					)
+					const implier = Arr.findFirst(rest, (w) => heldBy(u, [w]))
+					if (u.kind === "range" && Option.isSome(implier)) {
+						k.note(
+							implier.value === primary
+								? "a range key the primary key implies"
+								: implier.value.kind === "range"
+									? "a range key a range key implies"
+									: "a range key a scalar key implies"
+						)
+					}
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "each unique object of R read over every two of 48 facts: those beyond its primary key hold apart every two any object does, each two no other probed object does"
+		},
+		box: "R keyed by id with one or two keys: a scalar key over a, b or both, referenced or not, or a range key over during beside any of id, a and b, each over every fact or the facts of kind 1",
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/laws/model/beyond-primary.test.ts#theObjectsBeyondAPrimaryKeyHoldApartWhatItsUniqueObjectsDoEachTwoFactsNoOtherDoesARangeKeyAKeyImpliesNone:-:0.0.1.0.0.1.1.0.1.0"
+				),
+				reason:
+					"R keyed by id, by a and by (id, during WITHOUT OVERLAPS): its primary key holds apart every two facts the range key does, but the law model found no object implies a range object, so a write probed the range key's index beyond the primary key for nothing (Neon laws.2-r2 #5, red before its fix, green at it)",
+				since: "2026-12-08"
+			}
+		],
+		kills: [
+			{
+				file: "packages/engine/src/laws/model/uniques.ts",
+				original: '\t(w.kind !== "range" || (u.kind === "range" && u.range === w.range))\n',
+				replacement: '\tw.kind !== "range" && u.kind !== "range"\n',
+				why: "laws/model/uniques.ts objectSubsumes finds no object implies a range object: a range key a key comparing its fields implies is probed beyond the primary key, an index for nothing."
+			},
+			{
+				file: "packages/engine/src/laws/model/uniques.ts",
+				original: '\t(w.kind !== "range" || (u.kind === "range" && u.range === w.range))\n',
+				replacement: "\ttrue\n",
+				why: "laws/model/uniques.ts objectSubsumes finds a range object implies a scalar one comparing its fields: the scalar key, which holds apart two facts whose ranges do not overlap, is never probed."
+			},
+			{
+				file: "packages/engine/src/laws/model/uniques.ts",
+				original: "\tguardsOf(w).every((g) => guardsOf(u).some((h) => sameGuard(h, g))) &&\n",
+				replacement: "\ttrue &&\n",
+				why: "laws/model/uniques.ts objectSubsumes reads no guard: a key over the facts of kind 1 implies a range key over every fact, whose two facts of kind 0 no probed object holds apart."
 			}
 		]
 	})

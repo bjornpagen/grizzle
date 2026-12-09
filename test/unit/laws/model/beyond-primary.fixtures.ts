@@ -13,7 +13,12 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order, Record as Rec } from "effect"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
-import type { PrimaryKeyObject, UniqueObject, UniqueObjects } from "#compiler/laws/model/uniques.ts"
+import type {
+	PrimaryKeyObject,
+	UniqueGuard,
+	UniqueObject,
+	UniqueObjects
+} from "#compiler/laws/model/uniques.ts"
 
 import { defined } from "@bjornpagen/testing/assert"
 import { bool, int4 } from "#compiler/scalar/pg.ts"
@@ -127,17 +132,18 @@ const caseGen: Gen<BeyondCase> = (source) => {
 	}
 }
 
-/** The decision restated as it was before a guard carried its canonical text: two guards equal by encoding both. */
+/** The guards a unique object's two facts must both meet: none for a key over every fact. */
+const guardsOf = (u: UniqueObject | PrimaryKeyObject): ReadonlyArray<UniqueGuard> =>
+	u.kind === "key" ? [] : u.within
+
+/** The decision restated, two guards equal by encoding both, as it compared them before a guard carried its canonical
+ * text. */
 export const subsumes = (w: UniqueObject | PrimaryKeyObject, u: UniqueObject): boolean =>
-	w.kind !== "range" &&
-	u.kind !== "range" &&
 	Arr.every(w.equal, (f) => Arr.some(u.equal, (e) => e === f)) &&
-	(w.kind === "key" ||
-		Arr.every(w.within, (g) =>
-			u.kind === "guarded"
-				? Arr.some(u.within, (h) => canonicalEquals(g.predicate, h.predicate))
-				: false
-		))
+	Arr.every(guardsOf(w), (g) =>
+		Arr.some(guardsOf(u), (h) => canonicalEquals(g.predicate, h.predicate))
+	) &&
+	(w.kind !== "range" || (u.kind === "range" && u.range === w.range))
 
 export const restated = (uniques: UniqueObjects): ReadonlyArray<UniqueObject> =>
 	Arr.filter(
