@@ -1126,8 +1126,9 @@ export const targetState = (input: TargetInput): Result.Result<SnapshotContent, 
 		/** The objects this adds to the installation's or rewrites, whose named edges it adds (`edges`). */
 		const added: Array<ManifestObject> = []
 		for (const o of installation.manifest.objects) {
-			if (o.kind === "publication") {
-				const published = ledgerPublished(schema, o)
+			const read = installed(o)
+			if (read.kind === "publication") {
+				const published = ledgerPublished(schema, read)
 				objects.push(published)
 				added.push(published)
 			} else {

@@ -11,6 +11,7 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { compareNumbers, mapInput } from "#compiler/core/order.ts"
 import { fileNameMaxBytes } from "#compiler/deploy/ledger/layout.ts"
+import type { Installed } from "#compiler/deploy/snapshot/objects.ts"
 import type { PhysicalObject } from "#compiler/ir/products.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import {
@@ -487,28 +488,25 @@ export const ledgerPrivilegesObject = (
 }
 
 /**
- * `statement`, with the ledger among the tables it publishes, whole, after its footprint tables, where it creates the
- * installation's live source's publication (physical/ddl/live.ts); any other statement as it is. Each file of a
- * migration and each folder inserts its row in its own transaction, so the leader decodes every migration applied, a
- * folder of no file among them, and ends every watch as stale. The ledger's primary key is its replica identity:
- * migrate deletes no row of it, and updates rows only to resume a folder under a redraft (redraftFolder), in the
- * transaction of a file whose row it inserts too, a change of the ledger the leader reads as a migration like any other.
+ * The installation's live source's publication, read (deploy/snapshot/objects.ts installed): its one CREATE
+ * PUBLICATION (physical/ddl/live.ts), with the ledger among the tables it publishes, whole, after its footprint tables.
+ * Each file of a migration and each folder inserts its row in its own transaction, so the leader decodes every
+ * migration applied, a folder of no file among them, and ends every watch as stale. The ledger's primary key is its
+ * replica identity: migrate deletes no row of it, and updates rows only to resume a folder under a redraft
+ * (redraftFolder), in the transaction of a file whose row it inserts too, a change of the ledger the leader reads as a
+ * migration like any other.
  */
-const publishingLedger = (schema: string, statement: SqlStatement): SqlStatement =>
-	statement.kind === "createPublication"
-		? {
-				...statement,
-				tables: [...statement.tables, { table: ledgerName(schema), columns: { kind: "whole" } }]
-			}
-		: statement
-
-/** The live source's publication `publication` with the ledger among its tables (publishingLedger). */
 export const ledgerPublished = (
 	schema: string,
-	publication: PhysicalObject<SqlStatement>
+	{ object, create }: Extract<Installed, { readonly kind: "publication" }>
 ): PhysicalObject<SqlStatement> => ({
-	...publication,
-	ddl: publication.ddl.map((s) => publishingLedger(schema, s))
+	...object,
+	ddl: [
+		{
+			...create,
+			tables: [...create.tables, { table: ledgerName(schema), columns: { kind: "whole" } }]
+		}
+	]
 })
 
 const emitted = (statement: SqlStatement): EmittedSql => {

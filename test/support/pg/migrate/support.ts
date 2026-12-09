@@ -565,7 +565,7 @@ const holding = <A>(item: A, lists: Lists<A>, text: (value: string) => string): 
 /** A catalog with its installation abstracted (installationAbstraction), so two installations under different names
  * compare, without the migrations ledger, its file name domain and its guard trigger, which only a migrated
  * installation holds (kernel/naming.ts isBookkeepingObject), and without the ledger the live source's publication
- * publishes beside the relations (deploy/ledger/ledger.ts publishingLedger), which a fresh install leaves aside like
+ * publishes beside the relations (deploy/ledger/ledger.ts ledgerPublished), which a fresh install leaves aside like
  * the ledger itself, with each of its lists as catalogLists states. Every other name is compared as it is, since no
  * name has a history. */
 const comparable = (
