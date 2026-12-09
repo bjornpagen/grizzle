@@ -343,6 +343,15 @@ export const variantAttributes = (
 export const variantAttributeType = (names: PhysicalNames, t: ScalarType): ColumnType =>
 	collated(sessionTypeRef(names, t))
 
+/**
+ * What an installation holds at its level `level`, among `levels`, which hold one entry per level of its owned schema,
+ * root first (Owned.levels): a level's schema or its schema's object. Every level index the compiler holds is an owned
+ * level's, and the installation's settings hold a schema for each level (physical/install/compile.ts admittedSettings),
+ * so a miss is a defect.
+ */
+export const installedAt = <A>(levels: NonEmptyReadonlyArray<A>, level: number): A =>
+	defined(levels[level], `level ${level} is one of the installation's ${levels.length} levels`)
+
 /** A name the owned schema cannot supply is a defect of the caller's input, refused as MalformedDescription.
  * A function declaration, so that control flow knows a call never returns. */
 export function missing(capability: string): never {

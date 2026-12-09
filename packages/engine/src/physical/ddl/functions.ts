@@ -14,6 +14,7 @@ import {
 } from "#compiler/ir/desc.ts"
 import {
 	baseTypeRef,
+	installedAt,
 	missing,
 	qualifiedType,
 	type RowAttribute,
@@ -173,8 +174,8 @@ export const addFunctions = (b: InstallBuilder): ReadonlyMap<string, InstalledFu
 	const ownerRole = identifierOf(ownerIdentity)
 	const rowTypes = new Map<string, InstalledRowType>()
 	for (const fn of functions) {
-		const level = defined(b.settings.levels[fn.level], `the schema of level ${fn.level}`)
-		const levelNode = defined(b.levelNodes[fn.level], `the schema object of level ${fn.level}`)
+		const level = installedAt(b.settings.levels, fn.level)
+		const levelNode = installedAt(b.levelNodes, fn.level)
 		const types = installationTypes(level)
 		/** What a heading's field holds as an attribute, each row type it holds created first, among `held`. */
 		const attributeOf = (t: FunctionTypeDesc, held: Array<Node<"setup">>): RowAttribute => {

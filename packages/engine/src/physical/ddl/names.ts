@@ -25,6 +25,7 @@ import type { HeadName } from "#compiler/ir/instant.ts"
 import type { ClosedTheoryRelation, DomainCheck } from "#compiler/ir/law.ts"
 import type { InstalledSpellings } from "#compiler/ir/pattern.ts"
 import {
+	installedAt,
 	type LibraryFn,
 	missing,
 	type PhysicalNames,
@@ -69,6 +70,8 @@ export interface InstallNames extends PhysicalNames {
 	 * holds its relations' tables, and its rosters' domains. A role's or a login's PostgreSQL role embeds its own level's.
 	 */
 	readonly levels: NonEmptyReadonlyArray<Identity<"schema">>
+	/** The index among `levels` of the level that declares a relation, a roster among them. */
+	readonly levelIndexOf: (relation: string) => number
 	/** The identity of the PostgreSQL schema of the level that declares a relation, a roster among them. */
 	readonly levelOf: (relation: string) => Identity<"schema">
 	/** The table of a head, by its name (ir/instant.ts HeadName), in the schema its identities place it in
@@ -267,8 +270,7 @@ const wholeViewName = (
 	reader: string,
 	at: SourceLoc
 ): Extract<RoleViewName, { readonly kind: "whole" }> => {
-	const level =
-		levels[relation.level] ?? missing(`physical: no installed level for relation ${relation.name}`)
+	const level = installedAt(levels, relation.level)
 	return {
 		kind: "whole",
 		schema: wholeSchemaIdentity(
@@ -653,9 +655,10 @@ export const installNames = (input: NamesInput): InstallNames => {
 	const installation = levels[0]
 	const schema = identifierOf(installation)
 	const types = installationTypes(installation)
+	const levelIndexOf = (relation: string): number =>
+		installedLevel(owned, input.canonical, relation)
 	const levelOf = (relation: string): Identity<"schema"> =>
-		levels[installedLevel(owned, input.canonical, relation)] ??
-		missing(`physical: no installed level for ${relation}`)
+		installedAt(levels, levelIndexOf(relation))
 	/** The schema a head's objects stand in (headIdentities): its relation's level's, or the root's. */
 	const headSchema = (relation: string | undefined): string =>
 		identifierOf(relation === undefined ? installation : levelOf(relation))
@@ -717,6 +720,7 @@ export const installNames = (input: NamesInput): InstallNames => {
 		schema,
 		types,
 		levels,
+		levelIndexOf,
 		levelOf,
 		vectorSchema: vectorTypes(input.vectorSchema),
 		installed: new Set(levels.map(identifierOf)),

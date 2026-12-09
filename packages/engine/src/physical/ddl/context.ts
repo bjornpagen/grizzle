@@ -18,7 +18,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { tableMaxColumns } from "#compiler/core/page.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import { noDigests } from "#compiler/ir/law.ts"
-import { type LibraryFn, missing } from "#compiler/ir/physical.ts"
+import { installedAt, type LibraryFn, missing } from "#compiler/ir/physical.ts"
 import type { DeployPhase, PhysicalReason } from "#compiler/ir/products.ts"
 import type { KeySet } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -44,7 +44,7 @@ import {
 } from "#compiler/physical/obligations/graph.ts"
 import { vectorExtension } from "#compiler/physical/vector/storage.ts"
 import { matchAre } from "#compiler/scalar/regex/admit.ts"
-import type { Owned, OwnedLogin } from "#compiler/schema/own.ts"
+import type { Owned, OwnedLevel, OwnedLogin } from "#compiler/schema/own.ts"
 import {
 	type AlterTableAction,
 	type ColumnDef,
@@ -391,18 +391,20 @@ export class InstallBuilder {
 		this.#languages = new Map(
 			[...input.names.spellings.table].map(([language, spelling]) => [matchAre(spelling), language])
 		)
-		const levelNode = (installation: Identity<"schema">, index: number): Node<"setup"> =>
-			this.add(
+		const levelNode = (level: OwnedLevel, index: number): Node<"setup"> => {
+			const installation = installedAt(input.settings.levels, index)
+			return this.add(
 				{
 					kind: "schema",
 					ident: { kind: "schema", name: installation },
 					ddl: [{ kind: "createSchema", name: this.name(installation) }],
-					reasons: [enforcement(`schema ${input.owned.levels[index]?.name ?? input.owned.name}`)],
+					reasons: [enforcement(`schema ${level.name}`)],
 					phase: "setup"
 				},
 				[]
 			)
-		this.levelNodes = mapNonEmpty(input.settings.levels, levelNode)
+		}
+		this.levelNodes = mapNonEmpty(input.owned.levels, levelNode)
 		this.schemaNode = headNonEmpty(this.levelNodes)
 		this.name(identity.refusal())
 		this.refusal = this.add(
@@ -529,10 +531,7 @@ export class InstallBuilder {
 
 	/** The schema object of the level that declares `relation`, which every object of the relation is created after. */
 	levelNode(relation: string): Node<"setup"> {
-		return (
-			this.levelNodes[this.names.levels.indexOf(this.names.levelOf(relation))] ??
-			missing(`physical: no installed level for ${relation}`)
-		)
+		return installedAt(this.levelNodes, this.names.levelIndexOf(relation))
 	}
 
 	/**
@@ -868,9 +867,9 @@ export class InstallBuilder {
 			case "relation":
 				return this.table(relation)
 			case "closed":
-				return (
-					this.#types.get(nameKey(this.names.rosterDomain(r.name))) ??
-					missing(`physical: no domain of roster ${r.name}`)
+				return defined(
+					this.#types.get(nameKey(this.names.rosterDomain(r.name))),
+					`roster ${r.name}'s domain is installed before any reader of it (physical/ddl/constants.ts addRosters)`
 				)
 			case "derived":
 			case undefined:
