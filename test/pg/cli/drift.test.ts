@@ -22,7 +22,8 @@
  *   administrator may set;
  * - one role becomes a member of the other;
  * - a table is created in a schema of views, a role's or the schema of whole views;
- * - a role or the login is granted TEMPORARY on the database, which no installation grants any role.
+ * - a role or the login is granted TEMPORARY on the database, which no installation grants any role;
+ * - a column's not-null is made NOT VALID, which leaves its attnotnull as it was.
  *
  * A grant or revoke on the database runs under the lock every installation's does (test/support/substrate/substrate.ts
  * underDatabaseLock), since the files of a run share the database's one pg_database row.
@@ -79,6 +80,7 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 		"a membership granted",
 		"a table in a schema of views",
 		"a TEMPORARY grant beyond the snapshot",
+		"a not-null made NOT VALID",
 		"a privilege granted beside the role's column grants",
 		"nothing planted",
 		"several planted"
@@ -193,6 +195,13 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 				"\tconst mismatches = [...ledgerMismatches(snapshot, ledger), ...verdict.mismatches]",
 			replacement: "\tconst mismatches = [...ledgerMismatches(snapshot, ledger)]",
 			why: "The drift check compares no catalog fact, so drift passes over every change made by hand."
+		},
+		{
+			file: "packages/grizzle/src/adapter/admission/drift.ts",
+			original:
+				'\t\t\t\t\t\tnotNull(\n\t\t\t\t\t\t\t(nn) =>\n\t\t\t\t\t\t\t\tC.and([\n\t\t\t\t\t\t\t\t\tC.eq(nn.col("conrelid"), c.col("oid")),\n\t\t\t\t\t\t\t\t\tC.any(a.col("attnum"), nn.col("conkey"))\n\t\t\t\t\t\t\t\t]),\n\t\t\t\t\t\t\t"pg_constraint_conrelid_contypid_conname_index"\n\t\t\t\t\t\t),',
+			replacement: '\t\t\t\t\t\twhen(a.col("attnotnull"), C.text("not null")),',
+			why: "A column is described by its attnotnull, which a NOT VALID not-null holds as a valid one does, so drift passes over a not-null made NOT VALID."
 		}
 	]
 })

@@ -19,6 +19,7 @@ type Planted =
 	| "a membership granted"
 	| "a table in a schema of views"
 	| "a TEMPORARY grant beyond the snapshot"
+	| "a not-null made NOT VALID"
 
 /** Where an operator plants its change: picks among the targets the catalog holds (test/support/pick.ts). */
 type Picks = readonly [number, number, number]
@@ -38,7 +39,8 @@ const plantsOf = (each: () => Option.Option<Picks>): Plants => ({
 	"a role's attribute": each(),
 	"a membership granted": each(),
 	"a table in a schema of views": each(),
-	"a TEMPORARY grant beyond the snapshot": each()
+	"a TEMPORARY grant beyond the snapshot": each(),
+	"a not-null made NOT VALID": each()
 })
 
 /** One operator's choice: left out two draws in three, otherwise planted at drawn picks. */
@@ -302,6 +304,29 @@ export const changeOf = (kind: Planted, [first, second, third]: Picks, n: DriftN
 					plant: [temporary(n, "GRANT", role)],
 					undo: [temporary(n, "REVOKE", role)],
 					named: `role ${role} privilege TEMPORARY on database`,
+					reaches: []
+				}
+				return change
+			}
+			case "a not-null made NOT VALID": {
+				/** A column's not-null, dropped and added again NOT VALID under its own name: attnotnull holds as it did
+				 * (tablecmds.c set_attnotnull), so only the constraint's state tells it from the snapshot's; VALIDATE
+				 * CONSTRAINT restores the catalog exactly. A column a primary key or a replica identity indexes refuses
+				 * DROP NOT NULL, so it is never picked. */
+				const rows = yield* admin.queryValues(
+					"SELECT c.relname::text, a.attname::text, k.conname::text FROM pg_catalog.pg_constraint AS k JOIN pg_catalog.pg_class AS c ON c.oid = k.conrelid JOIN pg_catalog.pg_namespace AS s ON s.oid = c.relnamespace JOIN pg_catalog.pg_attribute AS a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1] WHERE s.nspname = $1::text AND c.relkind = 'r' AND NOT c.relispartition AND k.contype = 'n' AND k.convalidated AND NOT EXISTS (SELECT FROM pg_catalog.pg_index AS i WHERE i.indrelid = c.oid AND (i.indisprimary OR i.indisreplident) AND a.attnum = ANY (i.indkey)) ORDER BY 1, 2",
+					[n.schema]
+				)
+				const row = picked(rows, first, "a not-null column outside a primary key")
+				const on = table(column(row, 0))
+				const constraint = quoteIdent(column(row, 2))
+				const change: Change = {
+					plant: [
+						`ALTER TABLE ${on} DROP CONSTRAINT ${constraint}`,
+						`ALTER TABLE ${on} ADD CONSTRAINT ${constraint} NOT NULL ${quoteIdent(column(row, 1))} NOT VALID`
+					],
+					undo: [`ALTER TABLE ${on} VALIDATE CONSTRAINT ${constraint}`],
+					named: column(row, 1),
 					reaches: []
 				}
 				return change

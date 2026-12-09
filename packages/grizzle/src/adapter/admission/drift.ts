@@ -113,7 +113,8 @@ import type { DeploySnapshot, LedgerState } from "#compiler/plan/serve.ts"
  * function, trigger, statistics object, row security policy and rewrite rule, each keyed by its kind and its names
  * (quote_ident, so a key is injective) and described by PostgreSQL's own deparse (pg_get_constraintdef,
  * pg_get_indexdef, pg_get_functiondef, pg_get_triggerdef, pg_get_viewdef, pg_get_statisticsobjdef, pg_get_expr and
- * format_type) with its owner and its state: an index not valid, a trigger not enabled, row security on a table. The
+ * format_type) with its owner and its state: an index not valid, a not-null not valid, a trigger not enabled, row security on a
+ * table. The
  * schemas read are the judged ones (deploy/admission/roles.ts judgedSchemas), each theory role's among them whether or
  * not the manifest creates it: a role's schema stands only where the role holds a query entry, so one a previous
  * installation left, with its views, is read too, and its every fact is unexpected. The
@@ -861,6 +862,28 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 	const x = C.from("pg_statistic_ext", "x")
 	const policy = C.from("pg_policy", "p")
 	const rule = C.from("pg_rewrite", "r")
+	/**
+	 * The not-null constraint `on` selects, as PostgreSQL deparses it (pg_get_constraintdef): NOT NULL, a column's name,
+	 * and its state, NO INHERIT or NOT VALID. A column's attnotnull and a domain's typnotnull hold for a not-null
+	 * constraint valid or not (pg_attribute.h, tablecmds.c set_attnotnull, typecmds.c AlterDomainAddConstraint), so only
+	 * the constraint tells a column or a domain that holds no NULL from one whose rows no one checked. It describes what
+	 * it constrains, by no name of its own, so the constraint arms leave every not-null out (contype n).
+	 */
+	const notNull = (
+		on: (nn: C.CatalogSource) => C.CatalogExpr,
+		index: C.CatalogIndex
+	): C.CatalogExpr => {
+		const nn = C.from("pg_constraint", "nn")
+		return C.pinnedScalar(
+			names,
+			C.catalogCore(
+				[C.catalogCall("pg_get_constraintdef", [nn.col("oid")])],
+				[nn.item],
+				C.and([C.eq(nn.col("contype"), C.letter("n")), on(nn)])
+			),
+			C.plan(["nn"], [["nn", index]])
+		)
+	}
 	const notValid = (): C.CatalogExpr => {
 		const i = C.from("pg_index", "i")
 		return C.pinnedScalar(
@@ -1135,7 +1158,14 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					parts([
 						C.catalogCall("format_type", [a.col("atttypid"), a.col("atttypmod")]),
 						collationOf(names, a.col("attcollation")),
-						when(a.col("attnotnull"), C.text("not null")),
+						notNull(
+							(nn) =>
+								C.and([
+									C.eq(nn.col("conrelid"), c.col("oid")),
+									C.any(a.col("attnum"), nn.col("conkey"))
+								]),
+							"pg_constraint_conrelid_contypid_conname_index"
+						),
 						C.caseOf(
 							a.col("attidentity"),
 							[
@@ -1179,7 +1209,10 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					C.catalogCall("pg_get_constraintdef", [k.col("oid")])
 				],
 				[C.join(types.item, k.item, C.eq(k.col("contypid"), t.col("oid")))],
-				notExtensionMember(names, "pg_type", t.col("oid"))
+				C.and([
+					C.ne(k.col("contype"), C.letter("n")),
+					notExtensionMember(names, "pg_type", t.col("oid"))
+				])
 			),
 			C.plan(
 				["t_member", "t", "k"],
@@ -1206,7 +1239,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 							)
 						),
 						collationOf(names, t.col("typcollation")),
-						when(t.col("typnotnull"), C.text("not null")),
+						notNull((nn) => C.eq(nn.col("contypid"), t.col("oid")), "pg_constraint_contypid_index"),
 						labelled(
 							"default ",
 							C.catalogCall("pg_get_expr", [t.col("typdefaultbin"), C.literal(0n, "oid")])
