@@ -1249,11 +1249,13 @@ interface HeldColumn<D extends DatumBound> {
 
 /**
  * How an access method's entry sizes a lookup's columns (`sized`): the datum its class holds of a column, or why it
- * holds none of it; the most bytes an entry of held columns reaches in any order of them; the most it may reach; and
- * the fault of held columns whose entry can pass it.
+ * holds none of it; the bytes a held datum's key takes in the entry, as the method's class stores it, by which the
+ * widest equality is left out first; the most bytes an entry of held columns reaches in any order of them; the most it
+ * may reach; and the fault of held columns whose entry can pass it.
  */
 interface SizedEntry<D extends DatumBound> {
 	readonly held: (c: LookupColumn) => Result.Result<D, KeyFault>
+	readonly width: (datum: D) => number
 	readonly bytes: (held: ReadonlyArray<HeldColumn<D>>) => number
 	readonly limit: number
 	readonly refused: (held: ReadonlyArray<HeldColumn<D>>, bytes: number) => KeyFault
@@ -1270,7 +1272,8 @@ type Lookup = (
 /**
  * The columns of a lookup an entry `entry` sizes holds, by their places in order, or the lookup's fault. Every column,
  * where the entry holds each and they fit its limit; otherwise each column the lookup binds by equality is left out,
- * one the entry holds none of first, then the widest, the first of two as wide, until the rest fit: a column left out
+ * one the entry holds none of first, then the widest by the key its method's class stores of it (SizedEntry `width`),
+ * the first of two as wide, until the rest fit: a column left out
  * is a filter the lookup's reads apply beside the index, never a column of it, since no index holds a column by an
  * image of it. A column it reads in its order, matches a prefix of or ranges stays, which only an index holding it
  * serves, and the entry refuses one it holds none of, or held columns that still overfill it (SizedEntry `refused`). A
@@ -1290,7 +1293,7 @@ const sized =
 		}
 		const widthOf = (i: number): number => {
 			const held = entry.held(at(i))
-			return held.ok ? held.value.bytes : Number.POSITIVE_INFINITY
+			return held.ok ? entry.width(held.value) : Number.POSITIVE_INFINITY
 		}
 		let places: ReadonlyArray<number> = columns.map((_, i) => i)
 		while (!fits(places)) {
@@ -1325,6 +1328,7 @@ const boundedDatum = (c: LookupColumn): Result.Result<DatumBound, KeyFault> =>
  */
 const btreeLookup = sized<DatumBound>({
 	held: boundedDatum,
+	width: (datum) => datum.bytes,
 	bytes: (held) =>
 		btreeEntryBytes(
 			held.map((h) => ({ name: h.column.name, datum: h.datum, nullable: h.column.nullable }))
@@ -1349,7 +1353,8 @@ const btreeLookup = sized<DatumBound>({
 
 /**
  * A lookup's GiST entry, each column's datum through its family's class (`isGistDatum`), a column of a family no GiST
- * class serves held by none, proved within gistMaxItemSize (`keyGistEntryBytes`).
+ * class serves held by none, each held column as wide as its class's key (`gistKeyBytes`), proved within
+ * gistMaxItemSize (`keyGistEntryBytes`).
  */
 const gistLookup = sized<GistDatum>({
 	held: (c) =>
@@ -1358,6 +1363,7 @@ const gistLookup = sized<GistDatum>({
 				? Result.ok(datum)
 				: Result.err({ kind: "gistOperatorClass", field: c.name })
 		),
+	width: gistKeyBytes,
 	bytes: (held) => keyGistEntryBytes(held.map((h) => h.datum)),
 	limit: gistMaxItemSize,
 	refused: (_, bytes) => ({ kind: "gistEntry", bytes, limit: gistMaxItemSize })

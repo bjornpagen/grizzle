@@ -42,8 +42,10 @@ import {
 	btreeMaxItemSize,
 	btreeEntryBytes,
 	type DatumBound,
+	datumBound,
 	gistEntryBytes,
 	keyLayout,
+	lookupEntry,
 	lengthBound,
 	textByteBound
 } from "#compiler/schema/representability.ts"
@@ -802,3 +804,67 @@ export const aVectorFieldIsAKeyFieldLikeAnyOtherEveryVectorHasOneFormSoItsEquali
 			}
 		]
 	})
+
+/**
+ * A GiST lookup's entry leaves out the equality its class stores widest first: an inet's GiST key (inet_ops,
+ * GistInetKey) is its 22 bytes, and a text of 18 bytes, also a 22-byte datum, is two bounds in one varlena under
+ * btree_gist, 50 bytes; beside an ordered text whose key leaves room for the inet alone, the lookup holds the inet and
+ * leaves the text out as a filter, in either order of the two equalities. Its budget is the two orders.
+ */
+export const aGiSTLookupLeavesOutTheEqualityWhoseGiSTKeyIsWidestFirstNeverTheOneWhoseBTreeDatumIs =
+	property.exhaust(
+		finite((source) => source.draw(element(["inet first" as const, "text first" as const]))),
+		{
+			box: "a GiST lookup over an inet's and an 18-byte text's equalities and a 986-byte text it orders by, the two equalities in either order",
+			needs: {},
+			situations: ["inet first", "text first"] satisfies ReadonlyArray<
+				Reached<"inet first" | "text first">
+			>,
+			check: (_, c: Case<"inet first" | "text first">) => (order) =>
+				Effect.sync(() => {
+					c.note(order)
+					const inet = {
+						name: "address",
+						datum: datumBound({ kind: "pg", type: "inet" }),
+						nullable: false,
+						role: "equality" as const
+					}
+					const short = {
+						name: "code",
+						datum: datumBound(textDesc("^[A-Z]{18}$", "u")),
+						nullable: false,
+						role: "equality" as const
+					}
+					const ordered = {
+						name: "title",
+						datum: datumBound(textDesc("^[A-Z]{255}[A-Z]{255}[A-Z]{255}[A-Z]{221}$", "u")),
+						nullable: false,
+						role: "order" as const
+					}
+					const columns =
+						order === "inet first"
+							? ([inet, short, ordered] as const)
+							: ([short, inet, ordered] as const)
+					const held = lookupEntry("gist", columns)
+					assert.ok(held.ok, "the lookup's GiST entry")
+					assert.deepEqual(
+						Arr.map(held.value, (at) => columns[at]?.name),
+						["address", "title"],
+						"the inet held, the text left out"
+					)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "btree_gist's and inet_ops's GiST keys, restated: 22 bytes for an inet, 4 + 24 + 22 for an 18-byte text"
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/schema/representability.ts",
+					original: "\twidth: gistKeyBytes,",
+					replacement: "\twidth: (datum) => datum.bytes,",
+					why: "A GiST lookup ranks its equalities by their B-tree datums."
+				}
+			]
+		}
+	)
