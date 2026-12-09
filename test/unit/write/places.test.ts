@@ -225,14 +225,16 @@ export const aChangeSetStampsAPlaceItsInsertLeavesOutAndWritesItsRelationByInser
 		kills: [
 			{
 				file: "packages/engine/src/write/frontend/instants.ts",
-				original: '\t\tif (op !== "insert") {\n\t\t\treturn placeRefused(',
-				replacement: "\t\tif (false) {\n\t\t\treturn placeRefused(",
+				original:
+					'\t\tif (place !== undefined && !(write.op === "delete" && write.removes === "groups")) {\n',
+				replacement: "\t\tif (false) {\n",
 				why: "A put or a delete may write a place's relation, which would state a place or leave a gap, so both compile where the rule refuses them."
 			},
 			{
 				file: "packages/engine/src/write/frontend/instants.ts",
-				original: '\t\tif (op === "delete" && removes === "groups") {\n',
-				replacement: "\t\tif (false) {\n",
+				original:
+					'\t\tif (place !== undefined && !(write.op === "delete" && write.removes === "groups")) {\n',
+				replacement: "\t\tif (place !== undefined) {\n",
 				why: "Every delete of a place's relation is refused, whole groups and all, so the deletes of Session's whole groups are refused where the rule admits them."
 			},
 			{

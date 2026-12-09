@@ -94,8 +94,8 @@ export const aChangeSetWritesAnInstantAsTheSchemasLawsMakeItStampingWhatItLeaves
 			},
 			{
 				file: "packages/engine/src/write/frontend/instants.ts",
-				original: '\t\tif (role.kind === "clock" && op !== "delete" && stated(field)) {\n',
-				replacement: "\t\tif (false) {\n",
+				original: '\t\t\tif (role.kind === "clock") {\n',
+				replacement: "\t\t\tif (false) {\n",
 				why: "An insert or a put may state a clock, so an insert of SignIn from its stored rows compiles where the rule refuses it, and the property fails."
 			},
 			{

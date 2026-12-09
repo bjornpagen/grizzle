@@ -33,13 +33,12 @@ import type { Family } from "#compiler/ir/family.ts"
 import { groupStartOf, type FillOrder } from "#compiler/ir/fill.ts"
 import { columnKey, type FamilyKey, familyKey, type RelationInfo } from "#compiler/ir/law.ts"
 
-/** One of a stratum's writes as its refills start from it: its change, where it is, and where a put's rows come from. */
+/** One of a stratum's writes as its refills start from it: its change, where it is, and where its rows come from: its
+ * member slot's facts, or a query's rows, which the host never sees, so a put's change of them grizzle cannot refill. */
 export interface StratumWrite {
 	readonly change: WriteChange
 	readonly loc: SourceLoc
-	/** Where a put's rows come from: its member slot's facts, or a query's rows, which the host never sees; none for any
-	 * other write. */
-	readonly rows: "slot" | "query" | "none"
+	readonly rows: "slot" | "query"
 }
 
 /** What a role holds of its base, as a refill reads and rewrites it; reality holds everything. */

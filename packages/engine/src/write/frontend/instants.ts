@@ -24,10 +24,11 @@
  *
  * What a stratum's statements stamp together is the plan's to keep in one statement (write/schedule/plan.ts).
  */
+import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { refuseWith } from "#compiler/core/canonical.ts"
 import type { InstantRule, PlaceRule } from "#compiler/core/causes.ts"
+import type { StoredRelationName } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
-import type { WriteOp } from "#compiler/ir/desc.ts"
 import {
 	type HeadStamped,
 	headStamped,
@@ -122,40 +123,65 @@ export type StampingWriter =
 	| { readonly kind: "entry" }
 
 /**
- * What an action of `op` over `relation` stamps, its source delivering `heading`, its rows written by `writer`: the
- * instant fields its insert's rows leave out, each with its stamp source, its relation's place, which an insert always
- * stamps, and `computed`, the fields its insert computes from the call (ir/instant.ts Computed), each its value; none
- * for a put or a delete, which state every instant and write a relation with a place only as a delete that `removes`
+ * A write as what it stamps reads it: an insert, its rows written by `writer`, with `computed`, the fields it computes
+ * from the call (ir/instant.ts Computed), each its value; a put; or a delete, with what it `removes` of its relation's
+ * place groups (Removal).
+ */
+export type StampedWrite =
+	| {
+			readonly op: "insert"
+			readonly writer: StampingWriter
+			readonly computed: ReadonlyArray<Stamped>
+	  }
+	| { readonly op: "put" }
+	| { readonly op: "delete"; readonly removes: Removal }
+
+/**
+ * What `write` of `relation` stamps, its source delivering `heading`: an insert's, the instant fields its rows leave out,
+ * each with its stamp source, its relation's place, which it always stamps, and the fields it computes, each its value;
+ * none for a put or a delete, which state every instant and write a relation with a place only as a delete that removes
  * whole groups. A head's child may hold a computed field, which every row of the call holds alike, never a field a head
  * stamps. Refused as the module's header says.
  */
 export const stampsOf = (
 	instants: Instants,
 	relation: RelationInfo,
-	op: WriteOp,
-	removes: Removal,
+	write: StampedWrite,
 	heading: Heading,
-	writer: StampingWriter,
-	loc: SourceLoc,
-	computed: ReadonlyArray<Stamped>
+	loc: SourceLoc
 ): ReadonlyArray<Stamped> => {
 	const roles = instants.roles.get(relation.name)
 	const place = instants.places.get(relation.name)
 	const stated = (f: LawField): boolean => heading.some((c) => c.name === f.name)
+	if (write.op !== "insert") {
+		for (const field of relation.fields) {
+			const role = roles?.get(field.name)
+			if (role === undefined) {
+				continue
+			}
+			if (role.kind === "clock" && write.op === "put" && stated(field)) {
+				return refused(loc, relation.name, field.name, { kind: "clockStated", op: write.op })
+			}
+			if (!stated(field)) {
+				return refused(loc, relation.name, field.name, { kind: "unstated", op: write.op })
+			}
+		}
+		if (place !== undefined && !(write.op === "delete" && write.removes === "groups")) {
+			return placeRefused(loc, relation.name, place.field.name, { kind: "written", op: write.op })
+		}
+		return []
+	}
 	const stamped: Array<HeadStamped> = []
 	for (const field of relation.fields) {
 		const role = roles?.get(field.name)
 		if (role === undefined) {
 			continue
 		}
-		if (role.kind === "clock" && op !== "delete" && stated(field)) {
-			return refused(loc, relation.name, field.name, { kind: "clockStated", op })
-		}
 		if (stated(field)) {
+			if (role.kind === "clock") {
+				return refused(loc, relation.name, field.name, { kind: "clockStated", op: write.op })
+			}
 			continue
-		}
-		if (op !== "insert") {
-			return refused(loc, relation.name, field.name, { kind: "unstated", op })
 		}
 		if (role.stamp === undefined) {
 			return refused(loc, relation.name, field.name, { kind: "unstampable" })
@@ -163,12 +189,6 @@ export const stampsOf = (
 		stamped.push({ field, stamp: { kind: "clock", ...role.stamp } })
 	}
 	if (place !== undefined) {
-		if (op === "delete" && removes === "groups") {
-			return stamped
-		}
-		if (op !== "insert") {
-			return placeRefused(loc, relation.name, place.field.name, { kind: "written", op })
-		}
 		stamped.push({ field: place.field, stamp: { kind: "place", place, child: place.child } })
 	}
 	for (const s of stamped) {
@@ -182,10 +202,10 @@ export const stampsOf = (
 			: placeRefused(loc, relation.name, s.field.name, { kind: "groupStamped", stamped: within })
 	}
 	const [first] = stamped
-	if (first !== undefined && writer.kind === "entry") {
+	if (first !== undefined && write.writer.kind === "entry") {
 		return refusedApart(loc, relation.name, first, "statements")
 	}
-	return [...computed, ...stamped]
+	return [...write.computed, ...stamped]
 }
 
 /**
@@ -218,39 +238,59 @@ export const refuseStampedStatements = (
 }
 
 /**
+ * The statement that stamps an action's rows (StampingWriter): its stratum's `own`, one statement or several, which the
+ * plan holds to one where they stamp a head (refuseStampedStatements), or the `family` statement of the nesting rooted
+ * at `root`, which writes the nesting's every row, one statement for every head it stamps (write/family/nesting.ts
+ * Nesting `stamps`).
+ */
+export type StampingStatement =
+	| { readonly kind: "own" }
+	| { readonly kind: "family"; readonly root: StoredRelationName }
+
+/** Whether two stamping statements are one: the stratum's own, or one nesting's family statement. */
+const sameStatement = (a: StampingStatement, b: StampingStatement): boolean => {
+	switch (a.kind) {
+		case "own":
+			return b.kind === "own"
+		case "family":
+			return b.kind === "family" && a.root === b.root
+	}
+}
+
+/**
  * One writer's stamps as the ChangeSet's check reads them: its stratum's position, its relation, its stamps, and the
- * statement that stamps them (StampingWriter): an action's own, or the family statement that writes a stamped nesting's
- * rows, one statement for every head it stamps (write/frontend/compile.ts familyWorkOf).
+ * statement that stamps them (StampingStatement), an action's own or a stamped nesting's family statement
+ * (write/frontend/compile.ts familyWorkOf).
  */
 export interface StampingAction {
 	readonly stratum: number
 	readonly relation: RelationInfo
 	readonly stamps: ReadonlyArray<Stamped>
-	readonly writer: Exclude<StampingWriter["kind"], "entry">
+	readonly statement: StampingStatement
 	readonly loc: SourceLoc
 }
 
 /**
- * Refuses a ChangeSet whose actions `actions` stamp a clock in two strata, a head in a stratum's own statements and in
- * its family statement too, or a reference beside no insert of its clock in its stratum (see the module's header). A
- * call's value reads no head, so it is stamped apart from nothing.
+ * Refuses a ChangeSet whose actions `actions` stamp a clock in two strata, a head in two statements of a stratum, or a
+ * reference beside no insert of its clock in its stratum (see the module's header). A head is stamped by one statement
+ * of its stratum: a family statement, or the stratum's own, refused at the later action, the family statements' read
+ * first. A call's value reads no head, so it is stamped apart from nothing.
  */
 export const refuseStampsApart = (actions: ReadonlyArray<StampingAction>): void => {
-	/** Each head a stratum's family statement stamps, by its stratum and its spelling. */
-	const family = new Set(
-		actions.flatMap((a) =>
-			a.writer === "family"
-				? headStamped(a.stamps).map((s) => `${a.stratum}\u0000${clockText(s)}`)
-				: []
-		)
-	)
-	for (const a of actions) {
-		const apart =
-			a.writer === "own"
-				? headStamped(a.stamps).find((s) => family.has(`${a.stratum}\u0000${clockText(s)}`))
-				: undefined
-		if (apart !== undefined) {
-			return refusedApart(a.loc, a.relation.name, apart, "statements")
+	/** The statement that stamps each head of each stratum, by the stratum's position and the head. */
+	const statements = new TupleMap<readonly [number, string], StampingStatement>()
+	for (const a of [
+		...actions.filter((x) => x.statement.kind === "family"),
+		...actions.filter((x) => x.statement.kind === "own")
+	]) {
+		for (const s of headStamped(a.stamps)) {
+			const key = [a.stratum, clockText(s)] as const
+			const known = statements.get(key)
+			if (known === undefined) {
+				statements.set(key, a.statement)
+			} else if (!sameStatement(known, a.statement)) {
+				return refusedApart(a.loc, a.relation.name, s, "statements")
+			}
 		}
 	}
 	/** Each clock its own stamps stamp, by its relation and field, with the stratum that stamps it. */

@@ -139,6 +139,7 @@ import {
 	refuseStampsApart,
 	refuseUnitPlace,
 	removalOf,
+	type StampedWrite,
 	type StampingAction,
 	stampsOf
 } from "#compiler/write/frontend/instants.ts"
@@ -1456,8 +1457,7 @@ const compile = (
 				stampsOf(
 					laws.theory.instants,
 					relation,
-					"insert",
-					"rows",
+					{ op: "insert", writer: { kind: "family" }, computed },
 					factHeading(
 						relation.fields.filter(
 							(f) =>
@@ -1466,9 +1466,7 @@ const compile = (
 								!computed.some((c) => c.field.name === f.name)
 						)
 					),
-					{ kind: "family" },
-					relation.loc,
-					computed
+					relation.loc
 				),
 				relation.loc
 			)
@@ -2129,26 +2127,24 @@ const compile = (
 							name === relation.name ? [] : [writtenOf(name, m.loc)]
 						)
 					: []
-			/** A put's rows: its slot's facts, or a query's rows, through a query member or a query entry's fill. */
-			const putRows: StratumWrite["rows"] =
-				m.op !== "put"
-					? "none"
-					: entry.kind === "entry" ||
-						  members.some(
-								(o) =>
-									o.target.relation.name === relation.name &&
-									o.op === "put" &&
-									o.source.kind === "described"
-						  )
-						? "query"
-						: "slot"
+			/** Its rows: its slot's facts, or a query's rows, through a query member or a query entry's fill. */
+			const rows: StratumWrite["rows"] =
+				entry.kind === "entry" ||
+				members.some(
+					(o) =>
+						o.target.relation.name === relation.name &&
+						o.op === m.op &&
+						o.source.kind === "described"
+				)
+					? "query"
+					: "slot"
 			for (const w of [
-				{ relation, op: m.op, edited: editedBy(families, relation), rows: putRows },
+				{ relation, op: m.op, edited: editedBy(families, relation), rows },
 				...nestedCounted.map((counted) => ({
 					relation: counted,
 					op: m.op,
 					edited: editedBy(families, counted).filter((f) => !isSequence(f)),
-					rows: "none" as const
+					rows: "slot" as const
 				}))
 			]) {
 				writes.push({
@@ -2725,16 +2721,27 @@ const compile = (
 					stamps: stampsOf(
 						laws.theory.instants,
 						relation,
-						act.op,
-						removes,
+						((): StampedWrite => {
+							switch (act.op) {
+								case "insert":
+									return {
+										op: act.op,
+										writer:
+											entry.kind === "whole"
+												? managed(relation.name) || nests(relation.name)
+													? { kind: "family" }
+													: { kind: "own" }
+												: { kind: "entry" },
+										computed
+									}
+								case "put":
+									return { op: act.op }
+								case "delete":
+									return { op: act.op, removes }
+							}
+						})(),
 						read.heading,
-						entry.kind === "whole"
-							? managed(relation.name) || nests(relation.name)
-								? { kind: "family" }
-								: { kind: "own" }
-							: { kind: "entry" },
-						loc,
-						computed
+						loc
 					),
 					entry:
 						entry.kind === "entry" ? Object.freeze({ kind: "entry", entry: entry.entry }) : entry,
@@ -2752,7 +2759,7 @@ const compile = (
 				stratum,
 				relation: info.relation,
 				stamps: info.stamps,
-				writer: "own" as const,
+				statement: { kind: "own" } as const,
 				loc
 			}))
 		),
@@ -2761,7 +2768,15 @@ const compile = (
 				const stamps = nesting.stamps.get(relation.name)
 				return stamps === undefined
 					? []
-					: [{ stratum, relation, stamps, writer: "family" as const, loc: relation.loc }]
+					: [
+							{
+								stratum,
+								relation,
+								stamps,
+								statement: { kind: "family", root: nesting.relation.name } as const,
+								loc: relation.loc
+							}
+						]
 			})
 		)
 	]
