@@ -17,6 +17,7 @@ import type { SqlStatement } from "#compiler/plan/common.ts"
 import {
 	enterQuery,
 	type PlannedCall,
+	type PlannedEntries,
 	type PlannedQueries,
 	plannedQueries,
 	readCall,
@@ -34,7 +35,7 @@ export type PlannedLogin = ReadonlyMap<string, ReadonlyMap<string, PlannedQuerie
 const statementOf = (compiled: CompiledTemplate): SqlStatement =>
 	compiled.template.run.statement.ast
 
-/** The greater of two bounds, each form's apart (PlannedQueries `first`, `warm`): a declared function's on either side, every
+/** The greater of two bounds, each form's and outcome's apart (PlannedQueries `first`, `warm`, PlannedOutcomes): a declared function's on either side, every
  * such function of both, is no bound. */
 const greater = (a: PlannedQueries, b: PlannedQueries): PlannedQueries => {
 	if (a.kind === "declared") {
@@ -51,10 +52,18 @@ const greater = (a: PlannedQueries, b: PlannedQueries): PlannedQueries => {
 	if (b.kind === "declared") {
 		return b
 	}
+	const most = (x: PlannedEntries, y: PlannedEntries): PlannedEntries =>
+		x.queries >= y.queries ? x : y
 	return {
 		kind: "bounded",
-		first: a.first.queries >= b.first.queries ? a.first : b.first,
-		warm: a.warm.queries >= b.warm.queries ? a.warm : b.warm
+		first: {
+			succeeds: most(a.first.succeeds, b.first.succeeds),
+			refused: most(a.first.refused, b.first.refused)
+		},
+		warm: {
+			succeeds: most(a.warm.succeeds, b.warm.succeeds),
+			refused: most(a.warm.refused, b.warm.refused)
+		}
 	}
 }
 

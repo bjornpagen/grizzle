@@ -37,7 +37,7 @@ type WriteRefusal = CallErrorOf<"refused"> | CallErrorOf<"outsideWorld">
 /** A write's answer as a test reads it: its outcome, or the refusal it ended with (WriteRefusal). */
 export type WriteAnswer<O> = O | WriteRefusal
 
-const isRefusal = (error: CallError): error is WriteRefusal =>
+export const isRefusal = (error: CallError): error is WriteRefusal =>
 	error._tag === "refused" || error._tag === "outsideWorld"
 
 /** A write's answer (WriteAnswer): its refusal moved into the value, every other CallError still its failure. */

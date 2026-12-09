@@ -64,13 +64,23 @@ export interface PlannedEntries {
 }
 
 /**
+ * The entries of one call by its outcome: one that succeeds (`succeeds`), which runs no RAISE and sends no refusal's
+ * statements, and one refused (`refused`), which plans the options of the one RAISE that ends it and, a write's,
+ * sends its failed flight's ROLLBACK and its diagnosis.
+ */
+export interface PlannedOutcomes {
+	readonly succeeds: PlannedEntries
+	readonly refused: PlannedEntries
+}
+
+/**
  * The bound of one call's pg_stat_statements entries: `bounded`, a session's first call's (`first`), which sends the
  * session's reap window's read and its seal before its own transaction, and every later call's (`warm`), which sends
- * neither, the hot path; or `declared`, where it reaches an application's declared functions, by their printed names,
- * whose bodies' queries grizzle cannot count.
+ * neither, the hot path, each by its outcome (PlannedOutcomes); or `declared`, where it reaches an application's
+ * declared functions, by their printed names, whose bodies' queries grizzle cannot count.
  */
 export type PlannedQueries =
-	| { readonly kind: "bounded"; readonly first: PlannedEntries; readonly warm: PlannedEntries }
+	| { readonly kind: "bounded"; readonly first: PlannedOutcomes; readonly warm: PlannedOutcomes }
 	| { readonly kind: "declared"; readonly functions: NonEmptyReadonlyArray<string> }
 
 /**
@@ -95,39 +105,45 @@ const sessionFrame = ["the reap window's read", "the seal"] as const
  * (the shell's wire/batch.ts runFramed, reader/stream.ts). */
 const loginFrame = ["BEGIN", "the fence", "the prologue's planning"] as const
 
-/** The statements a write's frame sends at the top level as the login beside the frame's: the ROLLBACK a failed flight
- * ends its transaction with alone (the shell's wire/batch.ts runFramedFlights `rolledBack`). */
-const writeLoginFrame = ["a failed flight's ROLLBACK"] as const
+/** The statements a refused write sends at the top level as the login beside the frame's: the ROLLBACK its failed
+ * flight ends its transaction with alone (the shell's wire/batch.ts runFramedFlights `rolledBack`). */
+const refusedLoginFrame = ["a failed flight's ROLLBACK"] as const
 
 /** The statements every call's frame sends at the top level as the role: the prologue's run and COMMIT. */
 const roleFrame = ["the prologue's run", "COMMIT"] as const
 
-/** The statements a write's frame sends as the role beside the frame's: its refusal's diagnosis query and the ROLLBACK
- * that ends its flight. */
-const writeFrame = ["the diagnosis query", "the diagnosis's ROLLBACK"] as const
+/** The statements a refused write sends as the role beside the frame's: its diagnosis query and the ROLLBACK that ends
+ * its flight (adapter apply/run.ts diagnosedWitness). */
+const refusedFrame = ["the diagnosis query", "the diagnosis's ROLLBACK"] as const
+
+/** A call's outcome (PlannedOutcomes). */
+type Outcome = keyof PlannedOutcomes
 
 /** Which call of a session a bound is of: its first, which leases it first, or any later one. */
 type CallOf = "first" | "warm"
 
 /**
  * The top-level entries a call's frame makes, one a statement it sends (see the header): as the login, `loginFrame`'s,
- * a session's first call's `sessionFrame`'s and a write's `writeLoginFrame`'s; as the role, `roleFrame`'s, and a
- * write's `writeFrame`'s and its SET CONSTRAINTS IMMEDIATE where it sends one. A read's are exactly the statements it
- * sends.
+ * a session's first call's `sessionFrame`'s and a refused write's `refusedLoginFrame`'s; as the role, `roleFrame`'s,
+ * a write's SET CONSTRAINTS IMMEDIATE where it sends one, and a refused write's `refusedFrame`'s. A read's, and a write's
+ * that succeeds, are exactly the statements it sends.
  */
 const frameEntries = (
 	frame: PlannedCall["frame"],
-	of: CallOf
+	of: CallOf,
+	outcome: Outcome
 ): { readonly login: number; readonly role: number } => {
 	const login = loginFrame.length + (of === "first" ? sessionFrame.length : 0)
 	switch (frame.kind) {
 		case "read":
 			return { login, role: roleFrame.length }
-		case "write":
+		case "write": {
+			const refused = outcome === "refused"
 			return {
-				login: login + writeLoginFrame.length,
-				role: roleFrame.length + writeFrame.length + (frame.immediate ? 1 : 0)
+				login: login + (refused ? refusedLoginFrame.length : 0),
+				role: roleFrame.length + (frame.immediate ? 1 : 0) + (refused ? refusedFrame.length : 0)
 			}
+		}
 	}
 }
 
@@ -340,7 +356,7 @@ const entriesOf = (
 	call: PlannedCall,
 	of: CallOf
 ):
-	| { readonly kind: "entries"; readonly entries: PlannedEntries }
+	| { readonly kind: "entries"; readonly entries: PlannedOutcomes }
 	| Extract<PlannedQueries, { readonly kind: "declared" }> => {
 	const walk = new Walk(graph)
 	if (of === "first") {
@@ -355,29 +371,38 @@ const entriesOf = (
 	if (first !== undefined) {
 		return { kind: "declared", functions: [first, ...rest] }
 	}
-	const frame = frameEntries(call.frame, of)
-	/** The entries of `user` at `level`: every query reached there, and the most new ones one RAISE reached there plans. */
-	const reached = (user: PlannedUser, level: "top" | "nested"): number => {
-		const entries = walk.entries[user][level]
-		return (
-			entries.size +
-			walk.raises[user][level].reduce(
-				(most, raise) => Math.max(most, raise.filter((q) => !entries.has(q)).length),
-				0
+	/**
+	 * The entries of a call of `outcome`: its frame's (`frameEntries`) and every query reached, by user and level, and a
+	 * refused call's the most new ones one RAISE reached there plans, since the first RAISE a call runs ends it; a call
+	 * that succeeds runs none.
+	 */
+	const entries = (outcome: Outcome): PlannedEntries => {
+		const frame = frameEntries(call.frame, of, outcome)
+		const reached = (user: PlannedUser, level: "top" | "nested"): number => {
+			const met = walk.entries[user][level]
+			return (
+				met.size +
+				(outcome === "refused"
+					? walk.raises[user][level].reduce(
+							(most, raise) => Math.max(most, raise.filter((q) => !met.has(q)).length),
+							0
+						)
+					: 0)
 			)
-		)
-	}
-	const by = {
-		login: { top: frame.login + reached("login", "top"), nested: reached("login", "nested") },
-		role: {
-			top: frame.role + call.texts + reached("role", "top"),
-			nested: reached("role", "nested")
-		},
-		owner: { top: reached("owner", "top"), nested: reached("owner", "nested") }
+		}
+		const by = {
+			login: { top: frame.login + reached("login", "top"), nested: reached("login", "nested") },
+			role: {
+				top: frame.role + call.texts + reached("role", "top"),
+				nested: reached("role", "nested")
+			},
+			owner: { top: reached("owner", "top"), nested: reached("owner", "nested") }
+		}
+		return { queries: plannedUsers.reduce((sum, u) => sum + by[u].top + by[u].nested, 0), by }
 	}
 	return {
 		kind: "entries",
-		entries: { queries: plannedUsers.reduce((sum, u) => sum + by[u].top + by[u].nested, 0), by }
+		entries: { succeeds: entries("succeeds"), refused: entries("refused") }
 	}
 }
 

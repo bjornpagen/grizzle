@@ -27,7 +27,7 @@ import type { Relation } from "#compiler/types/schema/relation.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
-import { readOnce, writeAnswerOf, writeOnce } from "#test/support/calls.ts"
+import { isRefusal, readOnce, writeOnce } from "#test/support/calls.ts"
 import { pgCluster } from "#test/support/env.ts"
 import { installGenerated } from "#test/support/install-migrate.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -260,18 +260,27 @@ const tracked = [
 /** A user and level a call's entries are counted by (PlannedQueries `by`). */
 type Class = `${"login" | "role" | "owner"} ${"top" | "nested"}`
 
+/** A call's outcome as its bound is read by it (PlannedOutcomes). */
+type PlannedOutcome = "succeeds" | "refused"
+
 /** One call's entries, by class, and their texts, each with its user and level. */
 export interface Entries {
 	readonly entries: ReadonlyMap<Class, number>
 	readonly texts: ReadonlyArray<string>
 }
 
+/** One call measured: its outcome and its entries. */
+interface Call extends Entries {
+	readonly outcome: PlannedOutcome
+}
+
 /** One member measured: a session's first call's entries and a later call's on the same session (`warm`), and its
  * bound. */
 interface Measured {
 	readonly program: string
-	readonly first: Entries
-	readonly warm: Entries
+	readonly kind: "read" | "write"
+	readonly first: Call
+	readonly warm: Call
 	readonly bound: PlannedQueries
 }
 
@@ -357,20 +366,26 @@ export const measured = (
 					/** The call's entries, the database's reset before it. */
 					const once = Effect.gen(function* () {
 						yield* statistics.query("SELECT public.pg_stat_statements_reset(0, $1::oid, 0)", [dbid])
-						yield* call.kind === "read"
-							? Effect.asVoid(
-									Effect.orDie(readOnce(calls)({ params: call.params, facts: call.facts }))
+						const outcome: PlannedOutcome = yield* call.kind === "read"
+							? Effect.as(
+									Effect.orDie(readOnce(calls)({ params: call.params, facts: call.facts })),
+									"succeeds" as const
 								)
-							: Effect.asVoid(
-									Effect.orDie(
-										writeAnswerOf(writeOnce(calls)({ params: call.params, facts: call.facts }))
+							: Effect.orDie(
+									Effect.catchIf(
+										Effect.as(
+											writeOnce(calls)({ params: call.params, facts: call.facts }),
+											"succeeds" as const
+										),
+										isRefusal,
+										() => Effect.succeed("refused" as const)
 									)
 								)
 						const rows = yield* statistics.query(
 							"SELECT r.rolname::text, s.toplevel::text, pg_catalog.left(s.query, 120) FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_roles AS r ON r.oid = s.userid WHERE s.dbid = $1::oid",
 							[dbid]
 						)
-						return entriesOf(rows, loginRole)
+						return { outcome, ...entriesOf(rows, loginRole) }
 					})
 					return [yield* once, yield* once] as const
 				})
@@ -378,6 +393,7 @@ export const measured = (
 			Arr.forEach(call.reaches, note)
 			out.push({
 				program: call.program,
+				kind: call.kind,
 				first,
 				warm,
 				bound: defined(bounds.get(call.program), `the bound of ${call.program}`)

@@ -3,7 +3,9 @@ import { assert } from "@bjornpagen/testing/assert"
  * Planned queries per action bounded by the compile: one call of a program makes at most as many pg_stat_statements
  * entries as plannedQueriesOf states for its member (adapter/public/compile.ts, engine plan/planned.ts), at each user it
  * runs as and each level, its stand-ups among it, included: a session's first call by the first form, its reap window's
- * read and its seal among it, and a later call on the same session by the warm form, the hot path's budget. A test that measures a call by
+ * read and its seal among it, and a later call on the same session by the warm form, the hot path's budget; each by its
+ * outcome, a call that succeeds by the success bound, which allows for no RAISE and no refusal's statements, a read's
+ * first call exactly, and a refused one by the refused bound. A test that measures a call by
  * pg_stat_statements, resetting it before the call, sizes pg_stat_statements.max by the bound and loses no entry: qti-pie's
  * work budget bounded it by lexing its migrations' PL/pgSQL, 411,162 entries over its result composition, about 200 MB
  * of shared memory, nearly all an over-count.
@@ -62,20 +64,28 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 									bound.kind === "bounded",
 									`${call.program} is bounded: ${Formatter.format(bound)}`
 								)
-								for (const [made, entries, form] of [
+								for (const [made, outcomes, which] of [
 									[call.first, bound.first, "a session's first call"],
 									[call.warm, bound.warm, "a warm call"]
 								] as const) {
+									const entries = outcomes[made.outcome]
+									/** A read's first call that succeeds sends exactly what its bound counts: every statement it
+									 * sends plans, and every query its bodies reach runs, its first time in the session. */
+									const exact =
+										call.kind === "read" &&
+										which === "a session's first call" &&
+										made.outcome === "succeeds"
+									const form = `${which} that ${made.outcome === "succeeds" ? "succeeds" : "is refused"}`
 									const total = Arr.reduce([...made.entries.values()], 0, (sum, n) => sum + n)
 									assert.ok(
-										total <= entries.queries,
+										exact ? total === entries.queries : total <= entries.queries,
 										`${call.program}, ${form}, made ${String(total)} entries past its bound ${String(entries.queries)}: ${Arr.join(made.texts, "; ")}`
 									)
 									for (const user of ["login", "role", "owner"] as const) {
 										for (const level of ["top", "nested"] as const) {
 											const at = made.entries.get(`${user} ${level}`) ?? 0
 											assert.ok(
-												at <= entries.by[user][level],
+												exact ? at === entries.by[user][level] : at <= entries.by[user][level],
 												`${call.program}, ${form}, made ${String(at)} entries as the ${user} at the ${level} level, past its bound ${String(entries.by[user][level])}: ${Arr.join(made.texts, "; ")}`
 											)
 										}
@@ -106,6 +116,12 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 				original: `const sessionFrame = ["the reap window's read", "the seal"] as const`,
 				replacement: `const sessionFrame = ["the reap window's read"] as const`,
 				why: "A session's first call's frame counts no seal: its first call sends it as the login beside its reap window's read, one top-level entry past its bound, which a read's, sending no ROLLBACK, holds exactly."
+			},
+			{
+				file: "packages/engine/src/program/planned.ts",
+				original: "\t\t\t\t\t: 0)\n",
+				replacement: '\t\t\t\t\t: level === "nested" && met.size > 0 ? -1 : 0)\n',
+				why: "A successful call makes one nested query more than its bound counts: a read's first call, which its bound holds exactly, is past it at the level its bodies' queries run, where a RAISE's options allowed for in the success bound hid it."
 			},
 			{
 				file: "packages/engine/src/program/planned.ts",

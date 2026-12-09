@@ -524,7 +524,9 @@ own transaction makes no relation: the plans a brand-new backend's first call ma
 and then each member of its workload, the most `pg_stat_statements` entries one call of the member makes, its
 stand-ups included, in two forms: `{ kind: "bounded", first, warm }`, `first` a session's first call's, which sends the
 session's reap window's read and its seal before its own transaction, and `warm` every later call's, which sends
-neither, the hot path. Each is `{ queries, by }`, `by` the same entries by the user each runs as (`login`, the login's
+neither, the hot path. Each holds two outcomes, `{ succeeds, refused }`: a call that succeeds runs no RAISE and sends
+no refusal's statements, and a refused one plans the options of the one RAISE that ends it and, a write's, sends its
+failed flight's ROLLBACK and its diagnosis. Each outcome is `{ queries, by }`, `by` the same entries by the user each runs as (`login`, the login's
 own; `role`, the role it enters; `owner`, the installation's, every function and trigger of grizzle's) and whether it
 runs at the top level, as `pg_stat_statements` keys them. A test that measures a call by
 `pg_stat_statements` (track `all`, track_planning on), resetting it before the call, sets `pg_stat_statements.max` to

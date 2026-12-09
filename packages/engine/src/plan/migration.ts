@@ -180,6 +180,7 @@ export { servedMatchers } from "#compiler/served/matchers.ts"
 export { dropLiveSlot } from "#compiler/physical/ddl/live.ts"
 export {
 	type PlannedCall,
+	type PlannedEntries,
 	type PlannedQueries,
 	plannedQueries,
 	readCall,
