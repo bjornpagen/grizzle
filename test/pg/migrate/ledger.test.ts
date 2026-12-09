@@ -18,6 +18,10 @@
  *   at `decision`, naming exactly the losses of stored data meta.json records, each still commented;
  * - apply with a failing statement before a file, after a no-transaction file, or after a statement inside one:
  *   refused at `statement` at that file, the earlier files recorded, a rerun resuming there;
+ * - apply, as `grizzle migrate` does on a session of its own, with a statement at such a point that waits on a lock
+ *   another session holds, interrupted once the server reports it waiting there: the apply ends as its interruption
+ *   alone, every backend it opened ends, its apply lock is free, and the ledger is as the same point's failure leaves
+ *   it, a rerun resuming there;
  * - apply with an applied file edited, deleted, renamed or added, its meta.json edited, or its folder gone: refused at
  *   `edited`, naming each edit;
  * - apply while another apply holds the schema's lock (`busy`), as a role that does not own the schema (`identity`),
@@ -88,6 +92,14 @@ export const ledgerMachine = property.explore(ledgerSpace(ledgerShape), {
 	},
 	kept: [],
 	kills: [
+		{
+			file: "packages/grizzle/src/adapter/wire/batch.ts",
+			original:
+				"\t\t\t\t\t}).pipe(\n\t\t\t\t\t\tEffect.andThen(abandon(session, sent)),\n\t\t\t\t\t\tEffect.andThen(Effect.failCause(waited.cause))\n",
+			replacement:
+				"\t\t\t\t\t}).pipe(\n\t\t\t\t\t\tEffect.andThen(Effect.failCause(waited.cause))\n",
+			why: "An interrupted flight retires its session and ends at once, never cancelling what it sent: the interrupted apply's statement still waits on the holder's lock once the interruption has ended, its backend running on after the apply closed its session."
+		},
 		{
 			file: "packages/grizzle/src/adapter/migrate/plan.ts",
 			original: '\t\t\t\truns.push({ kind: "resume", folder, files: filesOf(decision.run) })',

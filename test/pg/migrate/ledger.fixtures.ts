@@ -19,7 +19,10 @@ import { fullSwarm } from "@bjornpagen/testing/swarm"
 import { regex } from "arkregex"
 import {
 	Array as Arr,
+	Cause,
 	Effect,
+	Exit,
+	Fiber,
 	Formatter,
 	Number as Num,
 	Option,
@@ -87,7 +90,7 @@ import {
 	reviewedSource
 } from "#test/support/pg/migrate/support.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
-import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
+import { ownerSession, Substrate, type SubstrateShape } from "#test/support/substrate/substrate.ts"
 import {
 	books1,
 	shopV1,
@@ -96,15 +99,18 @@ import {
 	shopV3Declared
 } from "#test/support/unit/deploy/schemas.ts"
 
-/** The model's state: the folders the ledger recorded complete, and, when it holds the next one unfinished, how many of
- * its files it recorded (none when a no-transaction file of it failed before any file was recorded). */
-interface Model {
-	readonly recorded: number
-	readonly partial: Option.Option<number>
-}
+/** The model's state: the folders the ledger recorded complete, and whether it holds the next one unfinished
+ * (`partial`), with how many of its files it recorded (none when a no-transaction file of it stopped before any file
+ * was recorded), or holds every folder it began complete (`settled`). */
+type Model =
+	| { readonly kind: "settled"; readonly recorded: number }
+	| { readonly kind: "partial"; readonly recorded: number; readonly files: number }
+
+/** `recorded` folders recorded complete and none begun past them. */
+const settled = (recorded: number): Model => ({ kind: "settled", recorded })
 
 /** The empty database: no folder recorded. */
-const initial: Model = { recorded: 0, partial: Option.none() }
+const initial: Model = settled(0)
 
 type MigrationSession = Parameters<typeof apply>[0]
 
@@ -134,6 +140,9 @@ export const commandKinds = [
 	"fail before a file",
 	"fail after a no-transaction file",
 	"fail inside a no-transaction file",
+	"interrupt before a file",
+	"interrupt after a no-transaction file",
+	"interrupt inside a no-transaction file",
 	"resume a partial folder",
 	"edit an applied file",
 	"busy",
@@ -217,14 +226,14 @@ const guardCall = (schema: string, fingerprint: string) =>
  */
 const expectGuard = (r: System, model: Model) =>
 	Effect.gen(function* () {
-		if (model.recorded === 0 && Option.isNone(model.partial)) {
+		if (model.recorded === 0 && model.kind === "settled") {
 			return
 		}
 		const latest = defined(r.gs[Math.max(model.recorded, 1) - 1]).snapshot.fingerprint
 		const another = r.foreign.snapshot.fingerprint
 		const atLatest = yield* guardCall(r.schema, latest)
 		const atAnother = yield* guardCall(r.schema, another)
-		if (Option.isSome(model.partial)) {
+		if (model.kind === "partial") {
 			assert.deepEqual(
 				atLatest,
 				{ kind: "refused", sqlstate: sqlstates.grizzleMigrating },
@@ -272,13 +281,12 @@ const expectLedger = (r: System, model: Model, actual: LedgerState) =>
 						done: Arr.map(actual.partial.completed, (f) => f.ordinal)
 					}
 				: undefined,
-			model.partial.pipe(
-				Option.map((files) => ({
-					folder: defined(r.gs[model.recorded]).folder.name,
-					done: Arr.map(indices(files), Num.increment)
-				})),
-				Option.getOrUndefined
-			),
+			model.kind === "partial"
+				? {
+						folder: defined(r.gs[model.recorded]).folder.name,
+						done: Arr.map(indices(model.files), Num.increment)
+					}
+				: undefined,
 			"the ledger's partial folder"
 		)
 		assert.deepEqual(
@@ -476,18 +484,25 @@ const directory = (
 })
 
 /** The files the ledger recorded of its partial folder, none when it holds no partial folder. */
-const partialFiles = (model: Model): number => Option.getOrElse(model.partial, () => 0)
+const partialFiles = (model: Model): number => (model.kind === "partial" ? model.files : 0)
 
 /** The folders a directory as of folder k lacks that the ledger recorded, in full or in part. */
 const missingOf = (model: Model, k: number): ReadonlyArray<number> => {
 	const recorded = Arr.filter(indices(model.recorded), (i) => i >= k)
-	return Option.isSome(model.partial) && model.recorded >= k
-		? [...recorded, model.recorded]
-		: recorded
+	return model.kind === "partial" && model.recorded >= k ? [...recorded, model.recorded] : recorded
 }
 
 /** A statement that fails when it runs (22012), without its terminator. */
 const failingStatement = "SELECT 1 / 0"
+
+/**
+ * The advisory lock an interrupted apply waits on, in the two-key space, which no lock of grizzle's takes (sql/catalog.ts
+ * advisoryKey keys one bigint): the lock holder holds it while the apply's injected statement waits on it.
+ */
+const waitKey = "1, 1"
+
+/** A statement that waits on `waitKey` until the end of its transaction, without its terminator. */
+const waitingStatement = `SELECT pg_catalog.pg_advisory_xact_lock(${waitKey})`
 
 /** Where a failing statement goes in a reviewed file: before it, after a no-transaction file, or after its k-th
  * statement. */
@@ -513,28 +528,65 @@ const pointsOf = (folder: FolderTexts): ReadonlyArray<Point> =>
 		return [{ at: "before", ordinal }, ...within, { at: "after", ordinal }]
 	})
 
-const inject = (text: string, point: Point): string => {
+/** `text` with `statement` at `point`. */
+const inject = (text: string, point: Point, statement: string): string => {
 	switch (point.at) {
 		case "after":
-			return `${text}\n${failingStatement};\n`
+			return `${text}\n${statement};\n`
 		case "before":
 			return isNoTransaction(text)
-				? Arr.join(
-						[noTransactionMarker, `${failingStatement};`, ...Str.split(text, "\n").slice(1)],
-						"\n"
-					)
-				: `${failingStatement};\n${text}`
+				? Arr.join([noTransactionMarker, `${statement};`, ...Str.split(text, "\n").slice(1)], "\n")
+				: `${statement};\n${text}`
 		case "within": {
 			const split = splitStatements(text)
 			return Arr.join(
 				Arr.map(
-					[...split.slice(0, point.statement), failingStatement, ...split.slice(point.statement)],
+					[...split.slice(0, point.statement), statement, ...split.slice(point.statement)],
 					(s) => `${s};\n`
 				),
 				""
 			)
 		}
 	}
+}
+
+/**
+ * Waits until `condition` holds, read on the harness's connection a millisecond apart, each read a transaction of its
+ * own: one transaction's reads of pg_stat_activity answer its first snapshot of it throughout, and a snapshot held over
+ * the wait would hold back a concurrent index build that waits for older snapshots.
+ */
+const until = (substrate: SubstrateShape, condition: string) =>
+	Effect.gen(function* () {
+		for (;;) {
+			const answer = yield* substrate.admin.queryValues(
+				`SELECT (${condition})::text FROM pg_catalog.pg_sleep(0.001)`,
+				[]
+			)
+			if (answer[0]?.[0] === "true") {
+				return
+			}
+		}
+	})
+
+/**
+ * The directory as of the next folder, `statement` at `point` of its file there: the file, and the directory.
+ */
+const stoppedDirectory = (r: System, model: Model, point: Point, statement: string) => {
+	const next = defined(r.reviewed[model.recorded])
+	const file = defined(next.files[point.ordinal - 1])
+	const stopping = directory(r, model.recorded + 1, (f, i) =>
+		i === model.recorded
+			? {
+					...f,
+					files: Arr.map(f.files, (x) =>
+						x.name === file.name
+							? { ...x, text: chunked(inject(joined(x.text), point, statement)) }
+							: x
+					)
+				}
+			: f
+	)
+	return { file, stopping }
 }
 
 /** A loss's place: the folder and the file that record it. */
@@ -628,6 +680,7 @@ type LedgerParameters = Readonly<{
 	"early folder": undefined
 	"apply unreviewed": undefined
 	"fail at": Point
+	"interrupt at": Point
 	"edit applied": Readonly<{ folder: number; file: number; kind: EditKind }>
 	busy: undefined
 	"non-owner": undefined
@@ -642,6 +695,41 @@ const none = (): Gen<undefined> => constant(undefined)
 const unchanged = (model: Model): Model => model
 
 /**
+ * An apply stopped at a point after the recorded files, by a statement there that fails or that waits until the apply
+ * is interrupted: either leaves the ledger as the files before the point left it, the folder unfinished once a file of
+ * it was recorded or a no-transaction file of it began.
+ */
+const stoppedAt = (
+	shape: ChainShape
+): Machine<Model, LedgerParameters, never>["commands"]["fail at"] => ({
+	applies: (model) => model.recorded < 3 && pointsAfter(shape, model).length > 0,
+	parameters: (model) => (source) => {
+		const points = pointsAfter(shape, model)
+		const at = source.draw(
+			element(nonEmpty(pointKinds(points), "the kinds of the points after the recorded files"))
+		)
+		return source.draw(
+			element(
+				nonEmpty(
+					Arr.filter(points, (p) => p.at === at),
+					"the points of the drawn kind"
+				)
+			)
+		)
+	},
+	weight: 1,
+	judge: accepting((model, point) => {
+		const unfinished =
+			model.kind === "partial" ||
+			point.ordinal > 1 ||
+			defined(folderOf(shape, model.recorded).noTransaction[point.ordinal - 1])
+		return unfinished
+			? { kind: "partial", recorded: model.recorded, files: point.ordinal - 1 }
+			: settled(model.recorded)
+	})
+})
+
+/**
  * The ledger's state machine over a chain of this shape. A command applies where the model's state lets it act and
  * where it acts at all: a failure needs a point after the recorded files, COMMIT in a file a transactional file not
  * yet recorded.
@@ -654,13 +742,11 @@ const machineOf = (shape: ChainShape): Machine<Model, LedgerParameters, never> =
 			parameters: () => int(1, 3),
 			weight: 1,
 			judge: accepting((model, k) =>
-				missingOf(model, k).length > 0
-					? model
-					: { recorded: Math.max(model.recorded, k), partial: Option.none() }
+				missingOf(model, k).length > 0 ? model : settled(Math.max(model.recorded, k))
 			)
 		},
 		"apply with a gap": {
-			applies: (model) => Option.isNone(model.partial) && model.recorded + 1 < 3,
+			applies: (model) => model.kind === "settled" && model.recorded + 1 < 3,
 			parameters: (model) => element(model.recorded + 1 < 2 ? [2, 3] : [3]),
 			weight: 1,
 			judge: accepting(unchanged)
@@ -678,50 +764,22 @@ const machineOf = (shape: ChainShape): Machine<Model, LedgerParameters, never> =
 			judge: accepting(unchanged)
 		},
 		"early folder": {
-			applies: (model) => model.recorded > 0 && model.recorded < 3 && Option.isNone(model.partial),
+			applies: (model) => model.recorded > 0 && model.recorded < 3 && model.kind === "settled",
 			parameters: none,
 			weight: 1,
 			judge: accepting(unchanged)
 		},
 		"apply unreviewed": {
-			applies: (model) => model.recorded < 3 && Option.isNone(model.partial),
+			applies: (model) => model.recorded < 3 && model.kind === "settled",
 			parameters: none,
 			weight: 1,
 			judge: accepting((model) => {
 				const folder = folderOf(shape, model.recorded)
-				return folder.markers || folder.losses
-					? model
-					: { recorded: model.recorded + 1, partial: Option.none() }
+				return folder.markers || folder.losses ? model : settled(model.recorded + 1)
 			})
 		},
-		"fail at": {
-			applies: (model) => model.recorded < 3 && pointsAfter(shape, model).length > 0,
-			parameters: (model) => (source) => {
-				const points = pointsAfter(shape, model)
-				const at = source.draw(
-					element(nonEmpty(pointKinds(points), "the kinds of the points after the recorded files"))
-				)
-				return source.draw(
-					element(
-						nonEmpty(
-							Arr.filter(points, (p) => p.at === at),
-							"the points of the drawn kind"
-						)
-					)
-				)
-			},
-			weight: 1,
-			judge: accepting((model, point) => {
-				const unfinished =
-					Option.isSome(model.partial) ||
-					point.ordinal > 1 ||
-					defined(folderOf(shape, model.recorded).noTransaction[point.ordinal - 1])
-				return {
-					recorded: model.recorded,
-					partial: unfinished ? Option.some(point.ordinal - 1) : Option.none()
-				}
-			})
-		},
+		"fail at": stoppedAt(shape),
+		"interrupt at": stoppedAt(shape),
 		"edit applied": {
 			applies: (model) => model.recorded > 0,
 			parameters: (model) => (source) => {
@@ -750,13 +808,13 @@ const machineOf = (shape: ChainShape): Machine<Model, LedgerParameters, never> =
 		},
 		crossed: { applies: () => true, parameters: none, weight: 1, judge: accepting(unchanged) },
 		"commit refused": {
-			applies: (model) => model.recorded >= 2 && Option.isNone(model.partial),
+			applies: (model) => model.recorded >= 2 && model.kind === "settled",
 			parameters: none,
 			weight: 1,
 			judge: accepting(unchanged)
 		},
 		"record before the ledger": {
-			applies: (model) => model.recorded === 0 && Option.isNone(model.partial),
+			applies: (model) => model.recorded === 0 && model.kind === "settled",
 			parameters: none,
 			weight: 1,
 			judge: accepting(unchanged)
@@ -829,7 +887,7 @@ const realOf = (
 					return
 				}
 				const expected = Arr.map(r.gs.slice(model.recorded, k), (g, j) => {
-					const resumed = j === 0 && Option.isSome(model.partial)
+					const resumed = j === 0 && model.kind === "partial"
 					return {
 						folder: g.folder.name,
 						files: Arr.map(g.folder.files.slice(resumed ? partialFiles(model) : 0), (f) => f.name),
@@ -839,7 +897,7 @@ const realOf = (
 				c.note(
 					expected.length === 0
 						? "apply up to date"
-						: Option.isSome(model.partial)
+						: model.kind === "partial"
 							? "resume a partial folder"
 							: "apply in order"
 				)
@@ -959,19 +1017,8 @@ const realOf = (
 							? "fail after a no-transaction file"
 							: "fail inside a no-transaction file"
 				)
-				const next = defined(r.reviewed[model.recorded])
-				const file = defined(next.files[point.ordinal - 1])
-				const failing = directory(r, model.recorded + 1, (f, i) =>
-					i === model.recorded
-						? {
-								...f,
-								files: Arr.map(f.files, (x) =>
-									x.name === file.name ? { ...x, text: chunked(inject(joined(x.text), point)) } : x
-								)
-							}
-						: f
-				)
-				const e = yield* refusal(apply(r.m, failing, noFurther))
+				const { file, stopping } = stoppedDirectory(r, model, point, failingStatement)
+				const e = yield* refusal(apply(r.m, stopping, noFurther))
 				assert.ok(e.stage === "statement", e.message)
 				const place = e.place
 				assert.ok(
@@ -982,6 +1029,71 @@ const realOf = (
 					e.server.by === "server" && e.server.error.sqlstate === "22012",
 					"the failing statement's SQLSTATE"
 				)
+				const observed = yield* observe(r)
+				yield* expectLedger(r, after, observed.ledger)
+			}),
+			took
+		),
+	"interrupt at": (point, model, after) =>
+		Effect.as(
+			Effect.gen(function* () {
+				c.note(
+					point.at === "before"
+						? "interrupt before a file"
+						: point.at === "after"
+							? "interrupt after a no-transaction file"
+							: "interrupt inside a no-transaction file"
+				)
+				const substrate = yield* Substrate
+				const { stopping } = stoppedDirectory(r, model, point, waitingStatement)
+				/** The case database's client backends before the apply: the lock holder's, the migration session's, the
+				 * harness's. */
+				const clients =
+					"FROM pg_catalog.pg_stat_activity WHERE datname = pg_catalog.current_database() AND backend_type = 'client backend'"
+				const pids = yield* substrate.admin.queryValues(`SELECT pid::text ${clients}`, [])
+				const standing = Arr.map(pids, ([pid]) => String(pid))
+				yield* r.holder.values(`SELECT pg_catalog.pg_advisory_lock(${waitKey})::text`, [])
+				/** The apply as `grizzle migrate` runs it: a session of its own, opened and closed with the apply. */
+				const applying = yield* Effect.forkChild(
+					openMigrator(substrate, substrate.owner).pipe(
+						Effect.flatMap((m) => apply(m, stopping, noFurther)),
+						Effect.scoped
+					),
+					{ startImmediately: true }
+				)
+				/** Whether a backend waits on the holder's lock. */
+				const waitingOnHolder = `EXISTS (SELECT 1 FROM pg_catalog.pg_stat_activity WHERE ${String(r.holder.pid)} = ANY (pg_catalog.pg_blocking_pids(pid)))`
+				/** The apply at the point: a backend waits on the holder's lock. */
+				const atPoint = until(substrate, waitingOnHolder)
+				yield* atPoint
+				const exit = yield* applying.pipe(Fiber.interrupt, Effect.andThen(Fiber.await(applying)))
+				assert.ok(
+					Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause),
+					"the apply ends as its interruption, nothing else"
+				)
+				const stillWaiting = yield* substrate.admin.queryValues(
+					`SELECT (${waitingOnHolder})::text`,
+					[]
+				)
+				assert.deepEqual(
+					stillWaiting,
+					[["false"]],
+					"the interruption ends once the server has stopped the waiting statement"
+				)
+				/** Every backend of the apply ended: none outlives its interruption. */
+				const ended = until(
+					substrate,
+					`NOT EXISTS (SELECT 1 ${clients} AND pid <> ALL (ARRAY[${Arr.join(standing, ", ")}]::int4[]))`
+				)
+				yield* ended
+				yield* r.holder.values(`SELECT pg_catalog.pg_advisory_unlock(${waitKey})::text`, [])
+				const key = catalogExpr(applyLockKey(r.schema)).text
+				const free = yield* r.holder.values(
+					`SELECT pg_catalog.pg_try_advisory_lock(${key})::text`,
+					[]
+				)
+				assert.deepEqual(free, [["true"]], "the interrupted apply's lock is released")
+				yield* r.holder.values(`SELECT pg_catalog.pg_advisory_unlock(${key})::text`, [])
 				const observed = yield* observe(r)
 				yield* expectLedger(r, after, observed.ledger)
 			}),
@@ -1035,7 +1147,7 @@ const realOf = (
 						"folder missing": [{ folder: name, file: metaFileName, kind: "missing" }]
 					} satisfies Readonly<Record<EditKind, ReadonlyArray<AppliedEdit>>>
 				)[kind]
-				const k = Option.isNone(model.partial) ? model.recorded : model.recorded + 1
+				const k = model.kind === "settled" ? model.recorded : model.recorded + 1
 				const e = yield* refusedBeforeRunning(
 					r,
 					model,
@@ -1356,10 +1468,14 @@ const firstFolder = (shape: ChainShape, holds: (f: FolderShape) => boolean, what
 	)
 
 /**
- * A failure at the first point of the kind `at` the chain holds past a file's first ordinal, with every folder before
- * its own applied: a failure of that kind.
+ * An apply stopped by `command` (a failure or an interruption) at the first point of the kind `at` the chain holds, with
+ * every folder before its own applied: a stop of that kind.
  */
-const failingAt = (shape: ChainShape, at: Point["at"]): ReadonlyArray<LedgerStep> => {
+const stoppingAt = (
+	shape: ChainShape,
+	at: Point["at"],
+	command: "fail at" | "interrupt at"
+): ReadonlyArray<LedgerStep> => {
 	const folder = firstFolder(
 		shape,
 		(f) => Arr.some(f.points, (p) => p.at === at),
@@ -1369,7 +1485,7 @@ const failingAt = (shape: ChainShape, at: Point["at"]): ReadonlyArray<LedgerStep
 		Arr.findFirst(folderOf(shape, folder).points, (p) => p.at === at).pipe(Option.getOrUndefined),
 		`a point ${at} a file`
 	)
-	return [...appliedUpTo(folder), { command: "fail at", parameters: point }]
+	return [...appliedUpTo(folder), { command, parameters: point }]
 }
 
 /** A partial folder resumed: a failure past the first file of a folder, its folders before applied, then that folder. */
@@ -1428,9 +1544,12 @@ const ledgerAimsOf = (shape: ChainShape): { readonly [F in Feature]: Gen<LedgerP
 	"apply unreviewed with a loss undecided": constant(
 		unreviewedAt(shape, (f) => !f.markers && f.losses, "holding a loss and no marker")
 	),
-	"fail before a file": constant(failingAt(shape, "before")),
-	"fail after a no-transaction file": constant(failingAt(shape, "after")),
-	"fail inside a no-transaction file": constant(failingAt(shape, "within")),
+	"fail before a file": constant(stoppingAt(shape, "before", "fail at")),
+	"fail after a no-transaction file": constant(stoppingAt(shape, "after", "fail at")),
+	"fail inside a no-transaction file": constant(stoppingAt(shape, "within", "fail at")),
+	"interrupt before a file": constant(stoppingAt(shape, "before", "interrupt at")),
+	"interrupt after a no-transaction file": constant(stoppingAt(shape, "after", "interrupt at")),
+	"interrupt inside a no-transaction file": constant(stoppingAt(shape, "within", "interrupt at")),
 	"resume a partial folder": constant(resuming(shape)),
 	"edit an applied file": (source) => [
 		{ command: "apply up to", parameters: 1 },
@@ -1484,6 +1603,9 @@ export const ledgerSpace = (shape: ChainShape) => {
 			"fail before a file": aims["fail before a file"],
 			"fail after a no-transaction file": aims["fail after a no-transaction file"],
 			"fail inside a no-transaction file": aims["fail inside a no-transaction file"],
+			"interrupt before a file": aims["interrupt before a file"],
+			"interrupt after a no-transaction file": aims["interrupt after a no-transaction file"],
+			"interrupt inside a no-transaction file": aims["interrupt inside a no-transaction file"],
 			"resume a partial folder": aims["resume a partial folder"],
 			"edit an applied file": aims["edit an applied file"],
 			busy: aims.busy,
