@@ -85,14 +85,16 @@ import type { FlagSource, PartOptionKind } from "#names/plan.ts"
 import { isJsonMedia } from "#runtime-src/runtime/serialize.ts"
 
 /**
- * What the `api/` layer is emitted from: the normalized `Api`, its name plan, and the bound origin
+ * What the `api/` layer is emitted from: the normalized `Api`, its name plan, the bound origin
  * set of a servers level (design 6.4: that level's accepted servers' expansions plus the author's
- * `acceptedOrigins`). Each servers table binds the set of its own servers only.
+ * `acceptedOrigins`), and the operations `emitCli` refused, which have no command and so no builder.
+ * Each servers table binds the set of its own servers only.
  */
 interface ApiEmitInput {
 	readonly api: Api
 	readonly boundOrigins: (servers: readonly Server[]) => readonly string[]
 	readonly plan: NamePlan
+	readonly refused: readonly Operation["key"][]
 }
 
 /**
@@ -1716,7 +1718,9 @@ const chosenParts = (context: EncoderContext, alternatives: readonly MediaAltern
 		for (const alternative of alternatives) {
 			const found = yield* encoderOf(context, alternative)
 			if (Option.isNone(found)) {
-				continue
+				return yield* Effect.die(
+					"api/ has no encoder for a body alternative of an operation cli/ emitted: cli/ refuses every body the writer cannot send"
+				)
 			}
 
 			const encoder = found.value
@@ -1786,7 +1790,13 @@ const bodyParts = (
 				const { alternative, required } = selection
 				const context: EncoderContext = { command, defs, media, names, required: bool(required) }
 				const found = yield* encoderOf(context, alternative)
-				const encoder = Option.getOrElse(found, () => bytesEncoder)
+				if (Option.isNone(found)) {
+					return yield* Effect.die(
+						"api/ has no encoder for the body of an operation cli/ emitted: cli/ refuses every body the writer cannot send"
+					)
+				}
+
+				const encoder = found.value
 
 				return {
 					declarations: encoder.declarations,
@@ -2104,12 +2114,20 @@ interface Primary {
 
 /**
  * An operation's builder, `Meta`, `Media`, `Security` and `Input` belong to its primary command
- * alone; its alias commands call them (design 4.4). An operation with a parameter this layer does
- * not build has none: `emitCli` refuses it.
+ * alone; its alias commands call them (design 4.4). An operation `emitCli` refused (a parameter or
+ * body this package cannot send, among them every one whose body api/ has no encoder for) has none.
  */
-const primariesOf = (commands: readonly PlannedCommand[]): readonly Primary[] =>
+const primariesOf = (
+	commands: readonly PlannedCommand[],
+	refused: readonly Operation["key"][]
+): readonly Primary[] =>
 	Arr.flatMap(commands, (command) =>
-		command.role._tag === "Primary" && Arr.every(command.operation.parameters, buildsParameter)
+		command.role._tag === "Primary" &&
+		!Arr.some(
+			refused,
+			(key) =>
+				key.method === command.operation.key.method && key.path === command.operation.key.path
+		)
 			? [{ command, names: command.role.api }]
 			: []
 	)
@@ -2356,11 +2374,19 @@ export const emitApi = (
 			)
 		}
 		const byTag = new Map(Arr.map(plan.groups, (group) => [group.tag, group] as const))
-		const withPrimaries = Arr.filter(plan.groups, (group) => primariesOf(group.commands).length > 0)
-		const groups = yield* Effect.forEach(withPrimaries, (group) =>
-			moduleFile(group.segment, primariesOf(group.commands), groupPrefix(group, byTag), context)
+		const withPrimaries = Arr.filter(
+			plan.groups,
+			(group) => primariesOf(group.commands, input.refused).length > 0
 		)
-		const rootPrimaries = primariesOf(plan.root)
+		const groups = yield* Effect.forEach(withPrimaries, (group) =>
+			moduleFile(
+				group.segment,
+				primariesOf(group.commands, input.refused),
+				groupPrefix(group, byTag),
+				context
+			)
+		)
+		const rootPrimaries = primariesOf(plan.root, input.refused)
 		const root =
 			rootPrimaries.length === 0 ? [] : [yield* moduleFile("root", rootPrimaries, "", context)]
 		const security = yield* securityFile(api, plan)

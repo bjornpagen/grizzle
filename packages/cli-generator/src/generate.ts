@@ -574,8 +574,9 @@ const analyze = (
  * the output directory holds. A document-scope refusal stops before emission, so nothing is
  * written; an operation or element refusal leaves that element out and keeps the rest; under
  * `strict` any refusal stops the run. Each operation `emitCli` refuses becomes one `EMT-1`
- * diagnostic (design 8.4), so none of its commands is emitted and the report lists it; the report's
- * `commandNames` lists every emitted command with the sources of its names (design 8.1).
+ * diagnostic (design 8.4), so none of its commands is emitted and the report lists it; emitCli runs
+ * first, so neither `api/` nor the domain module emits a builder or a schema root for it. The
+ * report's `commandNames` lists every emitted command with the sources of its names (design 8.1).
  *
  * Each servers table binds the origins of its own level only (design 6.4), so a credential for one
  * operation never reaches a host accepted only for another or only at the root. The domain emitter
@@ -627,22 +628,28 @@ const generation = (
 			return yield* refused(new DocumentRefused())(planned)
 		}
 
-		const domain = yield* emitDomainSchemas(
-			validation.definitions,
-			[...requestRoots(api), ...eventRoots(api)],
-			plan.domain
-		)
-		const apiFiles = yield* emitApi({
-			api,
-			boundOrigins: (servers) => boundOrigins(servers, serversContext).origins,
-			plan
-		})
 		const cli = yield* emitCli({
 			api,
 			config: author.value,
 			diagnostics: planned,
 			plan,
 			validationEdits: validation.edits
+		})
+		const refusedKeys = Arr.map(cli.refusals, (refusal) => refusal.operation)
+		const emittedApi: Api = {
+			...api,
+			operations: Arr.filter(api.operations, (operation) => !refusedBy(cli.refusals, operation))
+		}
+		const domain = yield* emitDomainSchemas(
+			validation.definitions,
+			[...requestRoots(emittedApi), ...eventRoots(emittedApi)],
+			plan.domain
+		)
+		const apiFiles = yield* emitApi({
+			api,
+			boundOrigins: (servers) => boundOrigins(servers, serversContext).origins,
+			plan,
+			refused: refusedKeys
 		})
 		const commands = commandOrder(plan)
 		const emitted = yield* Effect.forEach(refusedOperations(cli.refusals), (refusal) =>
