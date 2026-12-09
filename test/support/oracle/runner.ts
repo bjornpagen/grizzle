@@ -1,5 +1,4 @@
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
-import { failureText } from "@bjornpagen/testing/failure"
 import type { Reached } from "@bjornpagen/testing/features"
 import {
 	type Aimed,
@@ -28,7 +27,6 @@ import { fnv1a32 } from "@bjornpagen/testing/random"
 import type { PgCluster } from "@bjornpagen/testing/resources"
 import {
 	Array as Arr,
-	Cause,
 	Context,
 	Data,
 	Effect,
@@ -36,7 +34,6 @@ import {
 	Option,
 	pipe,
 	Record as Rec,
-	Ref,
 	Result,
 	type Scope,
 	String as Str
@@ -1135,55 +1132,54 @@ export class PropertyFailed extends Data.TaggedError("PropertyFailed")<{
 	}
 }
 
-/** The failure of an oracle comparison, with the outcome that failed. */
+/** The failure of an oracle comparison, with the outcome that failed; its report printed only when it is read. */
 class ComparisonFailed extends Data.TaggedError("ComparisonFailed")<{
-	readonly report: string
 	readonly outcome: OracleOutcome
 }> {
 	override get message(): string {
-		return this.report
+		return printOutcome(this.outcome)
 	}
 }
 
-/** The failure of a comparison: its printable report and the outcome itself. */
+/** The failure of a comparison, with its outcome. */
 export const comparisonFailed = (outcome: OracleOutcome): ComparisonFailed =>
-	new ComparisonFailed({ report: printOutcome(outcome), outcome })
+	new ComparisonFailed({ outcome })
 
 /** The plan perturbation each case draws: the facts repeated and planner settings, the settings alone, or none. */
 export type Perturb = "all" | "planner" | "none"
 
 /**
- * The property of one case under its perturbation, failing with the report of why, the perturbation appended. A case
- * that is interrupted ends as it did.
+ * `effect` under a case's conditions, its perturbation and its restorage as the services the runner reads them by
+ * (CurrentPerturbation, CurrentRestorage). It catches nothing: a failure, a defect or an interruption ends the case as it
+ * ended, and the conditions are printed with the case (showConditioned), so every report of it, a hang's included,
+ * names them.
  */
-const underPerturbation = <E, R>(
-	property: Effect.Effect<void, E, R>,
+const withConditions = <A, E, R>(
+	effect: Effect.Effect<A, E, R>,
 	conditions: Conditions
-): Effect.Effect<void, PropertyFailed | ComparisonFailed, R> => {
-	const perturbation = conditions.perturbation
-	return Effect.provideService(property, CurrentPerturbation, perturbation).pipe(
-		Effect.provideService(CurrentRestorage, conditions.restorage),
-		Effect.catchCause((cause): Effect.Effect<never, PropertyFailed | ComparisonFailed> => {
-			if (Cause.hasInterruptsOnly(cause)) {
-				return Effect.interrupt
-			}
-			const error = Cause.squash(cause)
-			const failed =
-				error instanceof PropertyFailed || error instanceof ComparisonFailed
-					? error
-					: new PropertyFailed({ report: reportOf(cause) })
-			if (!isPerturbed(perturbation)) {
-				return Effect.fail(failed)
-			}
-			const report = Arr.join([failed.report, printPerturbation(perturbation)], "\n")
-			return Effect.fail(
-				failed instanceof ComparisonFailed
-					? new ComparisonFailed({ report, outcome: failed.outcome })
-					: new PropertyFailed({ report })
-			)
-		})
+): Effect.Effect<A, E, R> =>
+	effect.pipe(
+		Effect.provideService(CurrentPerturbation, conditions.perturbation),
+		Effect.provideService(CurrentRestorage, conditions.restorage)
 	)
-}
+
+/**
+ * A case as its property prints it: its value by `show`, then the conditions it ran under, its perturbation where it
+ * perturbs the case and its second reading's restorage.
+ */
+const showConditioned =
+	<S>(show: (value: S) => string) =>
+	([value, conditions]: readonly [S, Conditions]): string =>
+		Arr.join(
+			[
+				show(value),
+				...(isPerturbed(conditions.perturbation)
+					? [printPerturbation(conditions.perturbation)]
+					: []),
+				`restorage: facts rotated ${conditions.restorage.shift}, value ${conditions.restorage.respell} respelled`
+			],
+			"\n"
+		)
 
 /** The perturbations a case of an oracle property draws. */
 const perturbations = (perturb: Perturb): Gen<Perturbation> => {
@@ -1200,11 +1196,10 @@ const perturbations = (perturb: Perturb): Gen<Perturbation> => {
 /**
  * What an oracle property states (oracleProperty): its space, its required situations, the perturbation its cases draw
  * ("all": the facts repeated and planner settings; "planner": the settings alone; "none"), the oracle it is checked
- * against, its kept tokens and kills, how a case prints (its value alone, as the old suites' literal printed it), and
- * the check of one case, which runs in the case's one rolled-back transaction on the worker's own clone
- * (Substrate.rolledBack, provided as the OracleSeat service, which runOracle and every helper read).
+ * against, its kept tokens and kills, how a case's value prints (showConditioned prints its conditions after it), and
+ * the check of one case, which reads the value `T` its seat binds to the case.
  */
-export interface OracleSpec<S, F extends string, E> {
+export interface OracleSpec<S, F extends string, T, R, E> {
 	readonly situations: ReadonlyArray<Reached<F>>
 	readonly perturb: Perturb
 	readonly oracle: Oracle
@@ -1214,8 +1209,9 @@ export interface OracleSpec<S, F extends string, E> {
 	readonly budget: Budget
 	readonly show: (value: S) => string
 	readonly check: (
-		c: PropertyCase<F>
-	) => (value: S) => Effect.Effect<void, E, OracleSeat | Scope.Scope>
+		c: PropertyCase<F>,
+		installed: T
+	) => (value: S) => Effect.Effect<void, E, R | Scope.Scope>
 }
 
 /** What an oracle property draws its cases from: a space, aimed at its situations or read of its case's steering. */
@@ -1226,13 +1222,10 @@ type OracleSpace<S, F extends string> = Space<S> | Aimed<S, F> | Steered<S, F>
  * search, and the call is typed where the property's features are its own closed union, the one place the runner's
  * FiniteVocabulary can be judged (a helper's F is a type parameter, which it cannot resolve).
  */
-export type Explore<S, F extends string, N extends Needs> = (
+export type Explore<S, F extends string, N extends Needs, E> = (
 	space: Space<S> | Steered<S, F>,
-	spec: ExploreStated<S, F, N, CaseFailure> & RequiredSituations<F>
+	spec: ExploreStated<S, F, N, E | NeedFailed> & RequiredSituations<F>
 ) => Property
-
-/** How an oracle property's case fails: its verdict's report (underPerturbation), or a need its case could not take. */
-type CaseFailure = PropertyFailed | ComparisonFailed | NeedFailed
 
 /** A space's values, each drawn with the conditions it runs under after it, so the two shrink together. */
 const conditioned =
@@ -1243,129 +1236,41 @@ const conditioned =
 	]
 
 /**
- * A property's space conditioned (conditioned): an aimed space's every aim too, so a case aimed at a situation runs
- * perturbed alike, and a steered space under every steering. An aimed space conditioned is steered at its aims, its
- * property stating its situations and budget as an oracle spec does.
+ * A property's space conditioned (conditioned): a bare space itself, an aimed space's every aim too, so a case aimed at
+ * a situation runs perturbed alike, and a steered space under every steering. An aimed space conditioned is steered at
+ * its aims, its property stating its situations and budget as an oracle spec does.
  */
 const conditionedSpace = <S, F extends string>(
 	space: OracleSpace<S, F>,
 	perturb: Perturb
-): Space<readonly [S, Conditions]> | Steered<readonly [S, Conditions], F> =>
-	"aims" in space
-		? steeredAtList(
+): Space<readonly [S, Conditions]> | Steered<readonly [S, Conditions], F> => {
+	if (typeof space === "function") {
+		return conditioned(space, perturb)
+	}
+	switch (space.kind) {
+		case "aimed":
+			return steeredAtList(
 				conditioned(space.space, perturb),
 				Arr.map(space.aims, ([situation, aim]) => [situation, conditioned(aim, perturb)] as const)
 			)
-		: "under" in space
-			? steered<readonly [S, Conditions], F>((steering) =>
-					conditioned(space.under(steering), perturb)
-				)
-			: conditioned(space, perturb)
-
-/**
- * An oracle property (the runner's, replacing oracleCheck): `space`'s values, each drawn with its plan perturbation and
- * its second reading's restorage (they shrink together), each case checked in its one rolled-back transaction on the
- * worker's own clone of the base template (Substrate.rolledBack, OracleSeat.rolledBack)
- * under its perturbation (underPerturbation), a failure's report the perturbation appended.
- */
-export const oracleProperty = <S, const F extends string, E>(
-	space: OracleSpace<S, F>,
-	spec: OracleSpec<S, F, E>,
-	explore: Explore<readonly [S, Conditions], F, { tx: TemplateNeed<RolledBack<void>> }>
-): Property =>
-	explore(conditionedSpace(space, spec.perturb), {
-		needs: { tx: Substrate.rolledBack(baseSubstrate) },
-		situations: spec.situations,
-		check:
-			({ tx }, c: PropertyCase<F>) =>
-			([value, conditions]) =>
-				Effect.flatMap(tx, (held) =>
-					Effect.provideService(
-						underPerturbation(spec.check(c)(value), conditions),
-						OracleSeat,
-						OracleSeat.rolledBack(held)
-					)
-				),
-		oracle: spec.oracle,
-		kept: spec.kept,
-		kills: spec.kills,
-		budget: spec.budget,
-		show: ([value]: readonly [S, Conditions]) => spec.show(value)
-	})
-
-/**
- * What an oracle property over templates states (seatedOracleProperty): an oracle property's statement (OracleSpec)
- * whose check of a case runs on the case's own Substrate, its own clone of the template its value names, and reads
- * that template's value bound to the clone.
- */
-export interface SeatedOracleSpec<S, T, F extends string, E> extends Omit<
-	OracleSpec<S, F, E>,
-	"check"
-> {
-	readonly check: (
-		c: PropertyCase<F>,
-		installed: T
-	) => (value: S) => Effect.Effect<void, E, Substrate | Scope.Scope>
+		case "steered":
+			return steered<readonly [S, Conditions], F>((steering) =>
+				conditioned(space.under(steering), perturb)
+			)
+	}
 }
 
 /**
- * An oracle property (oracleProperty) whose case runs on its own clone of the one of `templates` its value names
- * (`seatOf`; Substrate.oneOf with Substrate.fresh, so a worker builds only the templates its cases drew), provided as
- * the Substrate service, with the template's value bound to its clone, under its perturbation.
- */
-export const seatedOracleProperty = <K extends string, T, S, const F extends string, E>(
-	templates: Readonly<Record<K, SubstrateTemplate<T>>>,
-	seatOf: (value: S) => K,
-	space: OracleSpace<S, F>,
-	spec: SeatedOracleSpec<S, T, F, E>,
-	explore: Explore<readonly [S, Conditions], F, Readonly<Record<K, TemplateNeed<SubstrateCase<T>>>>>
-): Property =>
-	explore(conditionedSpace(space, spec.perturb), {
-		needs: Substrate.oneOf(templates, Substrate.fresh),
-		situations: spec.situations,
-		check:
-			(seats, c: PropertyCase<F>) =>
-			([value, conditions]) =>
-				Effect.scoped(
-					Effect.flatMap(seats[seatOf(value)], (taken) =>
-						Effect.provideService(
-							underPerturbation(spec.check(c, taken.value)(value), conditions),
-							Substrate,
-							taken.substrate
-						)
-					)
-				),
-		oracle: spec.oracle,
-		kept: spec.kept,
-		kills: spec.kills,
-		budget: spec.budget,
-		show: ([value]: readonly [S, Conditions]) => spec.show(value)
-	})
-
-/**
- * What an oracle property over an installed template states (installedOracleProperty): an oracle property's statement
- * (OracleSpec) whose check of a case also reads the template's value bound to the case's clone.
- */
-export interface InstalledOracleSpec<S, T, F extends string, E> extends Omit<
-	OracleSpec<S, F, E>,
-	"check"
-> {
-	readonly check: (
-		c: PropertyCase<F>,
-		installed: T
-	) => (value: S) => Effect.Effect<void, E, OracleSeat | Scope.Scope>
-}
-
-/**
- * An oracle property (oracleProperty) whose every case runs in its one rolled-back transaction on the worker's own clone
- * of `template` (Substrate.rolledBack), so what the template installs once per member is each case's from its start,
- * under the case's perturbation.
+ * An oracle property whose every case runs in its one rolled-back transaction on the worker's own clone of `template`
+ * (Substrate.rolledBack, OracleSeat.rolledBack), so what the template installs once per member is each case's from its
+ * start: `space`'s values, each drawn with its plan perturbation and its second reading's restorage (they shrink
+ * together), each checked under them (withConditions) with the template's value bound to the case's clone.
  */
 export const installedOracleProperty = <S, T, const F extends string, E>(
 	template: SubstrateTemplate<T>,
 	space: OracleSpace<S, F>,
-	spec: InstalledOracleSpec<S, T, F, E>,
-	explore: Explore<readonly [S, Conditions], F, { installed: TemplateNeed<RolledBack<T>> }>
+	spec: OracleSpec<S, F, T, OracleSeat, E>,
+	explore: Explore<readonly [S, Conditions], F, { installed: TemplateNeed<RolledBack<T>> }, E>
 ): Property =>
 	explore(conditionedSpace(space, spec.perturb), {
 		needs: { installed: Substrate.rolledBack(template) },
@@ -1375,7 +1280,7 @@ export const installedOracleProperty = <S, T, const F extends string, E>(
 			([value, conditions]) =>
 				Effect.flatMap(installed, (held) =>
 					Effect.provideService(
-						underPerturbation(spec.check(c, held.value)(value), conditions),
+						withConditions(spec.check(c, held.value)(value), conditions),
 						OracleSeat,
 						OracleSeat.rolledBack(held)
 					)
@@ -1384,46 +1289,76 @@ export const installedOracleProperty = <S, T, const F extends string, E>(
 		kept: spec.kept,
 		kills: spec.kills,
 		budget: spec.budget,
-		show: ([value]: readonly [S, Conditions]) => spec.show(value)
+		show: showConditioned(spec.show)
+	})
+
+/** An oracle property (installedOracleProperty) over the base template, which installs nothing. */
+export const oracleProperty = <S, const F extends string, E>(
+	space: OracleSpace<S, F>,
+	spec: Omit<OracleSpec<S, F, void, OracleSeat, E>, "check"> & {
+		readonly check: (
+			c: PropertyCase<F>
+		) => (value: S) => Effect.Effect<void, E, OracleSeat | Scope.Scope>
+	},
+	explore: Explore<readonly [S, Conditions], F, { installed: TemplateNeed<RolledBack<void>> }, E>
+): Property =>
+	installedOracleProperty(baseSubstrate, space, { ...spec, check: (c) => spec.check(c) }, explore)
+
+/**
+ * An oracle property whose case runs on its own clone of the one of `templates` its value names (`seatOf`;
+ * Substrate.oneOf with Substrate.fresh, so a worker builds only the templates its cases drew), provided as the Substrate
+ * service, with the template's value bound to its clone, under its conditions (withConditions).
+ */
+export const seatedOracleProperty = <K extends string, T, S, const F extends string, E>(
+	templates: Readonly<Record<K, SubstrateTemplate<T>>>,
+	seatOf: (value: S) => K,
+	space: OracleSpace<S, F>,
+	spec: OracleSpec<S, F, T, Substrate, E>,
+	explore: Explore<
+		readonly [S, Conditions],
+		F,
+		Readonly<Record<K, TemplateNeed<SubstrateCase<T>>>>,
+		E
+	>
+): Property =>
+	explore(conditionedSpace(space, spec.perturb), {
+		needs: Substrate.oneOf(templates, Substrate.fresh),
+		situations: spec.situations,
+		check:
+			(seats, c: PropertyCase<F>) =>
+			([value, conditions]) =>
+				Effect.flatMap(seats[seatOf(value)], (taken) =>
+					Effect.provideService(
+						withConditions(spec.check(c, taken.value)(value), conditions),
+						Substrate,
+						taken.substrate
+					)
+				),
+		oracle: spec.oracle,
+		kept: spec.kept,
+		kills: spec.kills,
+		budget: spec.budget,
+		show: showConditioned(spec.show)
 	})
 
 /**
- * What a failing case was caught by, as its typed failure says: the two sides' comparison, with its outcome, or one
- * side's second reading against its first (InvarianceFailed), with that verdict.
+ * What a failing case was caught by, as its typed failure says: the two sides' comparison (ComparisonFailed), with its
+ * outcome, or one side's second reading against its first (InvarianceFailed), with that verdict.
  */
-export type KillVerdict =
-	| { readonly kind: "comparison"; readonly outcome: OracleOutcome }
-	| { readonly kind: "invariance"; readonly failure: InvarianceFailed }
+export type KillVerdict = ComparisonFailed | InvarianceFailed
 
 /**
- * What a kill population's property may fail with: a verdict on the population, the two sides' comparison or one
- * side's second reading. A harness failure is the property's to record, never a kill, and a defect is no verdict.
+ * What a kill population's search (killSearched) ends with: every witness passed, so the population survived; the
+ * first witness to fail failed with a verdict `V`, its report and that very case with its verdict; or the search failed
+ * otherwise (a witness's defect, a hang, an unreached situation), with its report.
  */
-type Verdict = ComparisonFailed | InvarianceFailed
-
-const verdictOf = (failure: Verdict): KillVerdict => {
-	switch (failure._tag) {
-		case "ComparisonFailed":
-			return { kind: "comparison", outcome: failure.outcome }
-		case "InvarianceFailed":
-			return { kind: "invariance", failure }
-	}
-}
-
-/**
- * What a kill population's search (killSearched) ends with: every witness passed, so the population survived; a witness
- * failed with a verdict (the two sides' comparison or one side's second reading), the shrunk kill, its report and the
- * last case whose check failed with one, which is the shrunk case unless a later candidate failed without drawing fewer
- * decisions; or the search failed otherwise (a check's failure that carries no verdict, a hang, an unreached situation),
- * with its report.
- */
-export type KillFound<S> =
+export type KillFound<S, V> =
 	| { readonly kind: "survived" }
 	| {
 			readonly kind: "killed"
 			readonly report: string
 			readonly counterexample: S
-			readonly verdict: KillVerdict
+			readonly verdict: V
 	  }
 	| { readonly kind: "failed"; readonly report: string }
 
@@ -1437,108 +1372,103 @@ export interface KillSpec<S, F extends string> {
 }
 
 /**
- * A kill population's search (a mutant's), nested in the case that states it and run in its process (searchInline) under
- * the worker's own runner services (`services`, the case's workerCluster need), on its witnesses alone, the floor and steered phase its identity `id` fixes, so a mutant is killed on every run seed or
- * on none: `space`'s values, each drawn with its second reading's restorage, run unperturbed by `check` on the case's
- * own seat (OracleSeat). A failing witness is the search's result rather than the case's failure: the shrunk kill, with the
- * verdict its check's typed failure carried, which the case then judges (KillFound).
+ * A kill population's search (a mutant's), nested in the case that states it and run in its process (searchInline)
+ * under the worker's own runner services (`services`, the case's workerCluster need), on its witnesses alone, the
+ * floor and steered phase its identity `id` fixes, so a mutant is killed on every run seed or on none: `space`'s
+ * values (a space, aimed or steered, as an oracle property's), each drawn with its second reading's restorage, run
+ * unperturbed by `check` on the case's own seat (OracleSeat). A witness search never shrinks (reach `witnesses`), so
+ * its finding is the first witness that failed.
+ *
+ * A check's typed failure is a verdict `V` and nothing else (KillVerdict for an oracle's): a harness failure is the
+ * check's to record or a defect, never a verdict. Each witness whose check fails with one is kept by the text it
+ * prints (showConditioned: its value and its conditions, which together draw it, so a population's `show` prints its
+ * case whole), and the kill is the kept case whose text the finding prints. A witness that died keeps nothing, so its
+ * finding is the search's failure, never a kill, and no later witness of its batch overwrites what an earlier one kept.
  */
-export const killSearched = <S, const F extends string>(
+export const killSearched = <S, const F extends string, V>(
 	id: string,
 	services: Context.Context<PgCluster | WorkerBudgets>,
-	space: Space<S>,
+	space: OracleSpace<S, F>,
 	spec: KillSpec<S, F>,
-	check: (
-		c: PropertyCase<F>
-	) => (value: S) => Effect.Effect<void, Verdict | PropertyFailed, OracleSeat | Scope.Scope>,
-	explore: Explore<readonly [S, Conditions], F, Needs>
-): Effect.Effect<KillFound<S>, never, OracleSeat | CheckContext> =>
+	check: (c: PropertyCase<F>) => (value: S) => Effect.Effect<void, V, OracleSeat | Scope.Scope>,
+	explore: Explore<readonly [S, Conditions], F, Needs, V>
+): Effect.Effect<KillFound<S, V>, never, OracleSeat | CheckContext> =>
 	Effect.gen(function* () {
 		const seat = yield* OracleSeat
-		const last = yield* Ref.make(
-			Option.none<{ readonly value: S; readonly verdict: KillVerdict }>()
-		)
-		const recorded =
-			(value: S) =>
-			(cause: Cause.Cause<Verdict | PropertyFailed>): Effect.Effect<void> =>
-				Cause.hasInterruptsOnly(cause)
-					? Effect.void
-					: Ref.set(
-							last,
-							Option.map(
-								Option.filter(
-									Cause.findErrorOption(cause),
-									(error): error is Verdict => error._tag !== "PropertyFailed"
-								),
-								(error) => ({ value, verdict: verdictOf(error) })
-							)
-						)
-		const verdict = yield* Effect.provideContext(
+		const show = showConditioned(spec.show)
+		const verdicts = new Map<string, { readonly value: S; readonly verdict: V }>()
+		const kept =
+			(drawn: readonly [S, Conditions]) =>
+			(verdict: V): Effect.Effect<void> =>
+				Effect.sync(() => {
+					verdicts.set(show(drawn), { value: drawn[0], verdict })
+				})
+		const searched = yield* Effect.provideContext(
 			searchInline(
-				explore(conditioned(space, "none"), {
+				explore(conditionedSpace(space, "none"), {
 					needs: {},
 					situations: spec.situations,
-					check:
-						(_, c: PropertyCase<F>) =>
-						([value, conditions]) =>
-							Effect.provideService(
-								underPerturbation(Effect.tapCause(check(c)(value), recorded(value)), conditions),
-								OracleSeat,
-								seat
-							),
+					check: (_, c: PropertyCase<F>) => (drawn) =>
+						Effect.provideService(
+							withConditions(Effect.tapError(check(c)(drawn[0]), kept(drawn)), drawn[1]),
+							OracleSeat,
+							seat
+						),
 					oracle: spec.oracle,
 					kept: [],
 					kills: [],
 					budget: spec.budget,
-					show: ([value]: readonly [S, Conditions]) => spec.show(value)
+					show
 				}),
 				{ ...inlineRun(id, fnv1a32(id)), reach: "witnesses" }
 			),
 			services
 		)
-		if (verdict.kind !== "failed") {
-			return { kind: "survived" } satisfies KillFound<S>
+		switch (searched.kind) {
+			case "explored":
+			case "exhausted":
+			case "replayed":
+				return { kind: "survived" }
+			case "failed": {
+				const finding = searched.finding
+				switch (finding.kind) {
+					case "falsified": {
+						const printed = finding.printed
+						switch (printed.kind) {
+							case "drawn": {
+								const report = Arr.join(
+									[
+										`${finding.where}, shrunk: ${Formatter.format(finding.shrinking)}`,
+										printed.value,
+										finding.failure,
+										`replay: ${finding.token}`
+									],
+									"\n"
+								)
+								return Option.match(Option.fromUndefinedOr(verdicts.get(printed.value)), {
+									onNone: (): KillFound<S, V> => ({ kind: "failed", report }),
+									onSome: ({ value, verdict }): KillFound<S, V> => ({
+										kind: "killed",
+										report,
+										counterexample: value,
+										verdict
+									})
+								})
+							}
+							case "undrawn":
+								return { kind: "failed", report: Formatter.format(finding) }
+						}
+					}
+					case "hung":
+					case "misused":
+					case "lost":
+					case "unopened":
+					case "unreached":
+					case "stale":
+					case "uncountable":
+					case "unreproduced":
+						return { kind: "failed", report: Formatter.format(finding) }
+				}
+			}
 		}
-		const finding = verdict.finding
-		if (finding.kind !== "falsified") {
-			return { kind: "failed", report: Formatter.format(finding) } satisfies KillFound<S>
-		}
-		const report = Arr.join(
-			[
-				`${finding.where}, shrunk: ${Formatter.format(finding.shrinking)}`,
-				finding.printed.kind === "drawn" ? finding.printed.value : finding.printed.why,
-				finding.failure,
-				`replay: ${finding.token}`
-			],
-			"\n"
-		)
-		const shrunk = yield* Ref.get(last)
-		return Option.match(shrunk, {
-			onNone: (): KillFound<S> => ({ kind: "failed", report }),
-			onSome: ({ value, verdict: killed }): KillFound<S> => ({
-				kind: "killed",
-				report,
-				counterexample: value,
-				verdict: killed
-			})
-		})
 	})
-
-/**
- * The report of a failed property: its own report, an invariance verdict's, an oracle failure's message (its reason's),
- * or the cause.
- */
-const reportOf = (cause: Cause.Cause<unknown>): string => {
-	const error = Cause.squash(cause)
-	if (
-		error instanceof PropertyFailed ||
-		error instanceof ComparisonFailed ||
-		error instanceof InvarianceFailed
-	) {
-		return error.report
-	}
-	if (error instanceof OracleFailure) {
-		return error.message
-	}
-	return failureText(cause)
-}

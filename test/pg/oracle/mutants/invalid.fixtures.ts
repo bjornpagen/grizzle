@@ -95,16 +95,16 @@ interface Judged {
 }
 
 export const judgedOf = (verdict: KillVerdict): Judged => {
-	switch (verdict.kind) {
-		case "comparison":
+	switch (verdict._tag) {
+		case "ComparisonFailed":
 			return {
 				case: verdict.outcome.case,
 				left: verdict.outcome.left.run,
 				right: verdict.outcome.right.run,
 				comparison: verdict.outcome.comparison
 			}
-		case "invariance": {
-			const readings = verdict.failure.readings
+		case "InvarianceFailed": {
+			const readings = verdict.readings
 			return {
 				case: readings.case,
 				left: readings.first,

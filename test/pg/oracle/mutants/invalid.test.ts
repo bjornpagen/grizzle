@@ -85,7 +85,7 @@ export const invalid = property.exhaust(finite(word(killSearches)), {
 						if (run.result.kind === "failed") {
 							return assert.fail(run.result.report)
 						}
-						if (run.result.verdict.kind === "invariance") {
+						if (run.result.verdict._tag === "InvarianceFailed") {
 							return assert.fail(
 								`the I1 mutant was caught by its own second reading, never told from the reference\n${run.result.report}`
 							)

@@ -37,7 +37,7 @@ import {
 	type Lowering,
 	type OracleOutcome,
 	oracleProperty,
-	type OracleSpec,
+	type Perturb,
 	runOracle,
 	type RunnerSide,
 	sentConservative
@@ -74,7 +74,7 @@ const deliveredRows = (o: OracleOutcome): boolean =>
 export interface EquivalenceSpec {
 	readonly oracle: Oracle
 	readonly situations: ReadonlyArray<Reached<RecursionOracleFeature>>
-	readonly perturb: OracleSpec<RecursiveCase, RecursionOracleFeature, never>["perturb"]
+	readonly perturb: Perturb
 	readonly budget: Budget
 	readonly kills: ReadonlyArray<Kill>
 }
