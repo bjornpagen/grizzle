@@ -6,7 +6,6 @@ import { builtMark } from "#compiler/core/phantom.ts"
 import type { OpenExpr } from "#compiler/ir/open.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { scalarTerm } from "#compiler/scalar/compute/builders.ts"
-import { plainColumns } from "#compiler/scalar/compute/tables.ts"
 import {
 	type GuardValue,
 	guarded,
@@ -135,12 +134,11 @@ export const closedHasGuard = <const A extends ReadonlyArray<unknown>>(
 	const what = `${closed.relation}.has`
 	const key = fullKey(closed, args, captureLoc(what, []), what)
 	const expr: OpenExpr = { kind: "closedHas", relation: closed.relation, args: key }
-	const subject = scalarTerm(expr, plainType("bool"), { column: plainColumns.bool, sql: "bool" })
 	return registerGuard(
 		Object.freeze({ ...builtMark, predicate: true, expr, [guarded]: args }),
 		expr,
 		{ kind: "refines", guard: { kind: "held" } },
-		subject,
+		{ expr, type: plainType("bool") },
 		args
 	)
 }

@@ -794,13 +794,12 @@ const cases = (
 }
 
 /**
- * What a guard builder records: its test, the guard Logic.when reads, its subject term, and the subject's expression,
- * type and carrier, from which the term its branch receives is made.
+ * What a guard builder records: its test, the guard Logic.when reads, and its subject term as the builder typed it, its
+ * expression, type and carrier, from which the term its branch receives is made and which Logic.when reads as it is.
  */
 interface GuardParts {
 	readonly expr: OpenExpr
 	readonly guardTest: GuardTest
-	readonly subject: object
 	readonly real: OpenExpr
 	readonly type: ScalarType
 	readonly carrier: TermCarrier
@@ -818,9 +817,6 @@ const factGuard =
 	(subject: unknown): GuardParts => {
 		const call = new Call(constantGuardNames[kind])
 		const s = call.term(subject, `${constantGuardNames[kind]}'s subject`)
-		if (!hasProperties(subject)) {
-			return malformed(call.loc, { kind: "guardSubject" })
-		}
 		const tests = constantGuardTests(kind, baseOf(s.type))
 		if (!tests.ok) {
 			throw malformedBy(call.loc, { kind: "term", fault: tests.error })
@@ -849,7 +845,6 @@ const factGuard =
 		return {
 			expr: realTest,
 			guardTest: { kind: "refines", guard: { kind } },
-			subject,
 			real: s.real,
 			type: s.type,
 			carrier: s.carrier
@@ -860,9 +855,6 @@ const factGuard =
 const within = (subject: unknown, low: unknown, high: unknown): GuardParts => {
 	const call = new Call(spelling.within)
 	const s = call.term(subject, "Num.within's subject")
-	if (!hasProperties(subject)) {
-		return malformed(call.loc, { kind: "guardSubject" })
-	}
 	if (!withinGuards(baseOf(s.type).carrier)) {
 		return malformedTerm(call.loc, {
 			kind: "wanted",
@@ -880,7 +872,6 @@ const within = (subject: unknown, low: unknown, high: unknown): GuardParts => {
 	return {
 		expr: real,
 		guardTest: { kind: "refines", guard: { kind: "within", low: lo, high: hi } },
-		subject,
 		real: s.real,
 		type: s.type,
 		carrier: s.carrier
@@ -991,9 +982,6 @@ const withinBytes = <L, R extends Refs>(
 const matches = (subject: unknown, pattern: unknown): GuardParts => {
 	const call = new Call(spelling.matches)
 	const s = call.term(subject, "matches's subject")
-	if (!hasProperties(subject)) {
-		return malformed(call.loc, { kind: "matchesSubject" })
-	}
 	if (typeof pattern === "string") {
 		return malformed(call.loc, { kind: "patternOperand" })
 	}
@@ -1028,7 +1016,6 @@ const matches = (subject: unknown, pattern: unknown): GuardParts => {
 	return {
 		expr: real,
 		guardTest: read.guardTest,
-		subject,
 		real: s.real,
 		type: read.guardTest.kind === "refines" ? baseOf(s.type) : s.type,
 		carrier: s.carrier
@@ -1257,7 +1244,7 @@ const guardValue = <T, S extends SqlTag>(
 		Object.freeze({ ...builtMark, predicate: true, expr: parts.expr, [guarded]: parameter }),
 		parts.expr,
 		parts.guardTest,
-		parts.subject,
+		{ expr: parts.real, type: parts.type },
 		parameter
 	)
 }
@@ -1276,7 +1263,7 @@ const when = (guard: unknown, branch: unknown, otherwise: unknown): CarriedCheck
 	if (g.guardTest.kind === "tests") {
 		return cond(guard, branch, otherwise)
 	}
-	const s = call.term(g.subject, "when's subject")
+	const s = { real: g.subject.expr, ph: call.placeholder(g.subject.type) }
 	const t = call.term(branch, "when's branch, which types the conditional")
 	const e = call.operand(otherwise, t.type, "literal")
 	return call.finishCarried(

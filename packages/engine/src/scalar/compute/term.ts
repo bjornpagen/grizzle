@@ -91,8 +91,8 @@ type Registered =
 			readonly kind: "guard"
 			readonly expr: OpenExpr
 			readonly guardTest: GuardTest
-			readonly subject: object
-			readonly parameter: object
+			readonly subject: GuardSubject
+			readonly parameter: GuardParameter
 	  }
 	| { readonly kind: "head"; readonly desc: OpenHead; readonly typing: Typing }
 
@@ -179,26 +179,43 @@ export type GuardTest =
 	| { readonly kind: "refines"; readonly guard: GuardDesc }
 	| { readonly kind: "tests" }
 
+/** A guard's subject as its builder typed it: the term's expression and its type, which Logic.when reads as they are. */
+export interface GuardSubject {
+	readonly expr: OpenExpr
+	readonly type: ScalarType
+}
+
+/**
+ * What a guard's branch receives: the guarded subject, a term, or a closed read's held key terms (C.has), the list
+ * its function takes.
+ */
+export type GuardParameter = ScalarTerm | ReadonlyArray<unknown>
+
 /**
  * A guard a scalar guard builder made (Num.nonzero and its kin): a predicate, `expr`, that Logic.when also reads
- * as its guard over `subject`, and `parameter`, the term its branch receives, the one the guard refines there.
+ * as its guard over `subject`, the typed term it tests, and `parameter`, the term its branch receives, the one the
+ * guard refines there.
  */
 export const registerGuard = <V extends Built>(
 	value: V,
 	expr: OpenExpr,
 	guardTest: GuardTest,
-	subject: object,
-	parameter: object
+	subject: GuardSubject,
+	parameter: GuardParameter
 ): V => {
 	registered.set(value, { kind: "guard", expr, guardTest, subject, parameter })
 	return value
 }
 
-/** A guard's test, its subject and its branch's parameter, where `value` is a guard a builder made. */
+/** A guard's test, its typed subject and its branch's parameter, where `value` is a guard a builder made. */
 export const guardOf = (
 	value: unknown
 ):
-	| { readonly guardTest: GuardTest; readonly subject: object; readonly parameter: object }
+	| {
+			readonly guardTest: GuardTest
+			readonly subject: GuardSubject
+			readonly parameter: GuardParameter
+	  }
 	| undefined => {
 	const entry = registeredOf(value)
 	return entry?.kind === "guard"
