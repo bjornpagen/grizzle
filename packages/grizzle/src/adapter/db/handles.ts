@@ -109,7 +109,9 @@ export type OnceCalls =
 	  }
 	| {
 			readonly shape: "answeredList"
-			readonly once: (input: unknown) => Effect.Effect<KeyedList<DecodedRow>, ShapeFailure<"list">>
+			readonly once: (
+				input: unknown
+			) => Effect.Effect<KeyedList<DecodedRow>, ShapeFailure<"answeredList">>
 	  }
 	| {
 			readonly shape: "write"
@@ -294,7 +296,7 @@ const liveAnswer: ShapeAnswer<ListEvent<DecodedRow>> = {
 	...listEvents,
 	error: (error) => ({ _tag: "error", error }),
 	end: { _tag: "end" },
-	settle: (events) => fold(opening<DecodedRow>(), events),
+	settle: (events) => fold(opening<DecodedRow, AnswerFailure<"live">>(), events),
 	diff: diffList
 }
 
@@ -304,14 +306,14 @@ const liveAnswer: ShapeAnswer<ListEvent<DecodedRow>> = {
  */
 interface AnsweredAnswer<E> extends ShapeEvents<E> {
 	readonly end: E
-	readonly settle: (events: ReadonlyArray<E>) => ReadState<DecodedRow>
+	readonly settle: (events: ReadonlyArray<E>) => ReadState<DecodedRow, ShapeFailure<"answeredList">>
 }
 
 /** An answered read's answer. */
 const answeredAnswer: AnsweredAnswer<AnsweredListEvent<DecodedRow>> = {
 	...listEvents,
 	end: { _tag: "end" },
-	settle: (events) => fold(opening<DecodedRow>(), events)
+	settle: (events) => fold(opening<DecodedRow, ShapeFailure<"answeredList">>(), events)
 }
 
 /** What wakes a live read's watch (served/forms.ts ServedReadLive): every arm but an answered read's, which has none. */
@@ -448,11 +450,11 @@ const callEvents =
 
 /** A read's once: one call's events (`events`) settled to ready by `settle`, the read's value, or the error that ended them. */
 const readOnce =
-	<E>(
+	<E, Failure>(
 		events: (input: unknown) => Stream.Stream<E>,
-		settle: (events: ReadonlyArray<E>) => ReadState<DecodedRow>
+		settle: (events: ReadonlyArray<E>) => ReadState<DecodedRow, Failure>
 	) =>
-	(input: unknown): Effect.Effect<KeyedList<DecodedRow>, ShapeFailure<"list">> =>
+	(input: unknown): Effect.Effect<KeyedList<DecodedRow>, Failure> =>
 		Effect.flatMap(Stream.runCollect(events(input)), (collected) => {
 			const state = settle(collected)
 			switch (state._tag) {
@@ -476,7 +478,9 @@ const answeredCalls = <E>(
 	answer: AnsweredAnswer<E>,
 	parse: (input: unknown) => Effect.Effect<ParsedRead, ReadError>
 ): {
-	readonly once: (input: unknown) => Effect.Effect<KeyedList<DecodedRow>, ShapeFailure<"list">>
+	readonly once: (
+		input: unknown
+	) => Effect.Effect<KeyedList<DecodedRow>, ShapeFailure<"answeredList">>
 	readonly answer: (input: unknown) => Stream.Stream<E>
 } => {
 	const events = callEvents(ctx, answer, parse)

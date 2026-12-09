@@ -21,6 +21,7 @@ export {
 	type AnsweredListEvent,
 	type ListChange,
 	type ListEvent,
+	type ReadEvent,
 	type ErrorPayload,
 	type ErrorPayloadOf,
 	type ErrorSlot,

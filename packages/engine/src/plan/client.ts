@@ -19,6 +19,7 @@ export {
 	type ListEvent,
 	type Retry,
 	type Shape,
+	type ShapeFailure,
 	type UnavailableCause,
 	type UnavailableReason,
 	type WriteEvent,

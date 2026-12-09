@@ -180,7 +180,7 @@ export const valueOf = (fields: KeyFields, specs: ReadonlyArray<Spec>): KeyedLis
 export const specsIn = (value: KeyedList<Row>): ReadonlyArray<Spec> => Arr.map([...value], specOf)
 
 /** The specs of a state's value, which must be ready. */
-export const readySpecs = (state: ReadState<Row>): ReadonlyArray<Spec> => {
+export const readySpecs = (state: ReadState<Row, unknown>): ReadonlyArray<Spec> => {
 	assert.equal(state._tag, "ready")
 	return state._tag === "ready" ? specsIn(state.value) : []
 }
@@ -261,6 +261,14 @@ export type Path =
 	| "provisional at its end"
 	| "ready, then live batches"
 	| "an error after ready"
+	| "an event after a read's error, a defect"
+	| "an event after a write's answer, a defect"
+
+/**
+ * The event a stream sends after its answer ended it, or none: a read's reset, ready or error after its error, and a
+ * write's error after its answer; `end` alone may follow, which every case sends.
+ */
+type AfterEnd = "none" | "reset" | "ready" | "error"
 
 export const cut = callError("transport", { message: "the exchange broke" })
 
@@ -295,6 +303,7 @@ interface LifecycleCase {
 	readonly ready: boolean
 	readonly batches: ReadonlyArray<ReadonlyArray<Spec>>
 	readonly error: "none" | "before reset" | "at the end"
+	readonly after: AfterEnd
 }
 
 /** A read's first run, then drawn changes, each a remove or an upsert after a key or first, or the last upsert re-sent. */
@@ -374,6 +383,7 @@ export const lifecycleGen: Gen<LifecycleCase> = (s) => {
 		start,
 		ready,
 		batches,
-		error: s.draw(element(["none", "before reset", "at the end"] as const))
+		error: s.draw(element(["none", "before reset", "at the end"] as const)),
+		after: s.draw(element(["none", "reset", "ready", "error"] as const))
 	}
 }

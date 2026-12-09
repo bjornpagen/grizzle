@@ -18,7 +18,8 @@ import {
 	type KeyedList,
 	type ListEvent,
 	opening,
-	type ReadState
+	type ReadState,
+	type ShapeFailure
 } from "#compiler/live/index.ts"
 import type { AnyLogin } from "#compiler/public/schema.ts"
 import { type HttpConfigRefused, type HttpHandler, httpHandler } from "#http/index.ts"
@@ -108,7 +109,7 @@ const readiesOf = <Row extends object>(
 ): Stream.Stream<KeyedList<Row>, CallError> =>
 	events.pipe(
 		Stream.mapAccum(
-			() => opening<Row>(),
+			() => opening<Row, ShapeFailure<"list">>(),
 			(state, event) => {
 				const next = fold(state, [event])
 				const steps: ReadonlyArray<Step<KeyedList<Row>>> =
@@ -342,7 +343,7 @@ const registeredFrom = <Row extends object>(live: {
 }): Effect.Effect<Registration, CallError> =>
 	Effect.gen(function* () {
 		const initial = yield* Stream.runCollect(live.initial)
-		const settled = fold(opening<Row>(), initial)
+		const settled = fold(opening<Row, ShapeFailure<"list">>(), initial)
 		switch (settled._tag) {
 			case "failed":
 				return yield* Effect.fail(settled.error)
@@ -352,7 +353,7 @@ const registeredFrom = <Row extends object>(live: {
 					new Error("a live read's initial events end at its ready or its error")
 				)
 			case "ready": {
-				const held = yield* Ref.make<ReadState<Row>>(settled)
+				const held = yield* Ref.make<ReadState<Row, ShapeFailure<"list">>>(settled)
 				const turn: Effect.Effect<Option.Option<LiveValue>, CallError> = Effect.flatMap(
 					live.turn,
 					(batch) =>

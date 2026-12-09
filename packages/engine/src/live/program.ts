@@ -3,7 +3,7 @@
  * events, each chosen by the program's shape.
  */
 import type { Delivering, phantom } from "#compiler/core/phantom.ts"
-import type { EventOfShape } from "#compiler/live/events.ts"
+import type { EventOfShape, ShapeFailure } from "#compiler/live/events.ts"
 import type { ReadState, WriteState } from "#compiler/live/fold.ts"
 import type { RowKey } from "#compiler/live/key.ts"
 import type { KeyedList } from "#compiler/live/keyed.ts"
@@ -457,7 +457,7 @@ export type EventOf<X> = EventOfShape<ShapeOf<X>, RowOf<X>, OutcomeOf<X>>
 
 /** A served program's state as its events build it (live/fold.ts fold, foldWrite), by its shape. */
 export type StateOf<X> = {
-	readonly list: ReadState<RowOf<X>>
-	readonly answeredList: ReadState<RowOf<X>>
+	readonly list: ReadState<RowOf<X>, ShapeFailure<"list">>
+	readonly answeredList: ReadState<RowOf<X>, ShapeFailure<"answeredList">>
 	readonly write: WriteState<OutcomeOf<X>>
 }[ShapeOf<X>]

@@ -3,7 +3,7 @@
 import { Deferred, Effect, Stream } from "effect"
 import { type LeaderReason, ReplicationSilent } from "#adapter/live/leader.ts"
 import { type LiveAnswer } from "#adapter/live/subscriptions.ts"
-import { diffList, fold, type ListEvent, opening } from "#compiler/live/index.ts"
+import { diffList, fold, type ListEvent, opening, type ShapeFailure } from "#compiler/live/index.ts"
 
 /** How a candidacy ends: with a failure of its own, with a defect, or interrupted. */
 export type End = "failure" | "defect" | "interruption"
@@ -15,7 +15,7 @@ interface Row {
 
 /** How a live read's answer is made, as db/handles.ts makes it over the test's rows. */
 export const answer: LiveAnswer<Row, ListEvent<Row>> = {
-	settle: (events) => fold(opening<Row>(), events),
+	settle: (events) => fold(opening<Row, ShapeFailure<"list">>(), events),
 	diff: diffList,
 	ready: { _tag: "ready" },
 	error: (error) => ({ _tag: "error", error }),

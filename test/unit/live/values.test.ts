@@ -14,7 +14,8 @@
  * - coalesce is the net change: a value with the coalesced change of two batches is the value after both, and the value
  *   the second batch was diffed to. Oracle: that value.
  * - fold is a read's lifecycle: provisional from reset, a value from ready on, ready on ready changing nothing past its
- *   batch, and an error voiding any value; a write's outcome is its value. Oracle: the specification.
+ *   batch, and an error voiding any value; a write's outcome is its value; and any event but `end` after a read's error
+ *   or a write's answer is a defect of the stream. Oracle: the specification.
  * - Keys compare by value: two dictionary values are one key exactly when they are of one key class, PostgreSQL's
  *   equality, ±0 one key; and deliver as one exactly when they are of one delivery, Object.is on primitives.
  * - A bytes value's form holds its bytes apart from its shape, in base64: one shape for every value of its length, and
@@ -29,7 +30,7 @@ import { word } from "@bjornpagen/testing/dictionary"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, boolean, bytes, finite, int, subset } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Exit } from "effect"
 import { TextsMap } from "#compiler/core/text.ts"
 import {
 	coalesceList,
@@ -45,7 +46,8 @@ import {
 	RowKey,
 	sameValue,
 	type WriteEvent,
-	writeOpening
+	writeOpening,
+	type ShapeFailure
 } from "#compiler/live/index.ts"
 import { lengthHashedKeyings, longFamily } from "#test/support/kernel/long-keys.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -108,7 +110,7 @@ export const theLiveModelsValuesAReadsEventsFoldIntoTheModelsValueAndAReSentUpse
 						ready,
 						...Arr.map(changes, (change) => changeOf(fields, change))
 					]
-					const folded = fold(opening<Row>(), events)
+					const folded = fold(opening<Row, ShapeFailure<"list">>(), events)
 					assert.deepEqual(readySpecs(folded), model)
 					if (folded._tag === "ready") {
 						assert.deepEqual(
@@ -122,7 +124,7 @@ export const theLiveModelsValuesAReadsEventsFoldIntoTheModelsValueAndAReSentUpse
 						return
 					}
 					const again = [...events, changeOf(fields, last)]
-					assert.deepEqual(readySpecs(fold(opening<Row>(), again)), model)
+					assert.deepEqual(readySpecs(fold(opening<Row, ShapeFailure<"list">>(), again)), model)
 				}),
 		oracle: { kind: "second-implementation", name: "the model's list of specs" },
 		budget: { floor: 100, steered: 0 },
@@ -311,20 +313,46 @@ export const theLiveModelsValuesFoldIsAReadsLifecycleAndAWritesOutcomeIsItsValue
 			"an error before ready",
 			"provisional at its end",
 			"ready, then live batches",
-			"an error after ready"
+			"an error after ready",
+			"an event after a read's error, a defect",
+			"an event after a write's answer, a defect"
 		] satisfies ReadonlyArray<Reached<Path>>,
 		check:
 			(_, c: Case<Path>) =>
-			({ start, ready: wasReady, batches, error }) =>
-				Effect.sync(() => {
+			({ start, ready: wasReady, batches, error, after }) =>
+				Effect.gen(function* () {
 					const fields: KeyFields = ["k"]
-					const read = (): void => {
+					const extra: ReadonlyArray<ListEvent<Row>> =
+						after === "none"
+							? []
+							: [
+									after === "reset"
+										? { _tag: "reset", key: fields }
+										: after === "ready"
+											? ready
+											: failed(cut)
+								]
+					const defected = (fails: () => unknown): Effect.Effect<boolean> =>
+						Effect.map(Effect.exit(Effect.sync(fails)), Exit.hasDies)
+					const afterError = (events: ReadonlyArray<ListEvent<Row>>): Effect.Effect<void> =>
+						Effect.gen(function* () {
+							if (extra.length === 0) {
+								return
+							}
+							c.note("an event after a read's error, a defect")
+							const died = yield* defected(() =>
+								fold(opening<Row, ShapeFailure<"list">>(), [...events, ...extra, end])
+							)
+							assert.ok(died, `a read's ${after} after its error is a defect of the stream`)
+						})
+					const read = Effect.gen(function* () {
 						if (error === "before reset") {
 							c.note("an error before reset")
-							assert.deepEqual(fold(opening<Row>(), [failed(cut), end]), {
+							assert.deepEqual(fold(opening<Row, ShapeFailure<"list">>(), [failed(cut), end]), {
 								_tag: "failed",
 								error: cut
 							})
+							yield* afterError([failed(cut)])
 							return
 						}
 						let value = start
@@ -340,12 +368,18 @@ export const theLiveModelsValuesFoldIsAReadsLifecycleAndAWritesOutcomeIsItsValue
 							}
 						}
 						if (error === "at the end") {
-							events.push(failed(cut), end)
 							c.note(wasReady ? "an error after ready" : "an error before ready")
-							assert.deepEqual(fold(opening<Row>(), events), { _tag: "failed", error: cut })
+							assert.deepEqual(
+								fold(opening<Row, ShapeFailure<"list">>(), [...events, failed(cut), end]),
+								{
+									_tag: "failed",
+									error: cut
+								}
+							)
+							yield* afterError([...events, failed(cut)])
 							return
 						}
-						const state = fold(opening<Row>(), events)
+						const state = fold(opening<Row, ShapeFailure<"list">>(), events)
 						if (wasReady) {
 							c.note("ready, then live batches")
 							assert.deepEqual(readySpecs(state), value)
@@ -355,17 +389,27 @@ export const theLiveModelsValuesFoldIsAReadsLifecycleAndAWritesOutcomeIsItsValue
 						c.note("provisional at its end")
 						assert.equal(state._tag, "provisional")
 						assert.deepEqual(state._tag === "provisional" ? specsIn(state.value) : [], value)
-					}
-					read()
+					})
+					yield* read
 					const outcome = { kind: "unchanged", reads: start } as const
-					const answer: ReadonlyArray<WriteEvent<typeof outcome>> =
-						error === "none"
-							? [{ _tag: "outcome", outcome }, { _tag: "end" }]
-							: [{ _tag: "error", error: cut }, { _tag: "end" }]
+					const answered: WriteEvent<typeof outcome> =
+						error === "none" ? { _tag: "outcome", outcome } : { _tag: "error", error: cut }
 					assert.deepEqual(
-						foldWrite(writeOpening<typeof outcome>(), answer),
+						foldWrite(writeOpening<typeof outcome>(), [answered, { _tag: "end" }]),
 						error === "none" ? { _tag: "ready", value: outcome } : { _tag: "failed", error: cut }
 					)
+					if (after !== "error") {
+						return
+					}
+					c.note("an event after a write's answer, a defect")
+					const died = yield* defected(() =>
+						foldWrite(writeOpening<typeof outcome>(), [
+							answered,
+							{ _tag: "error", error: cut },
+							{ _tag: "end" }
+						])
+					)
+					assert.ok(died, `a write's error after its ${answered._tag} is a defect of the stream`)
 				}),
 		oracle: {
 			kind: "specification",
@@ -379,6 +423,18 @@ export const theLiveModelsValuesFoldIsAReadsLifecycleAndAWritesOutcomeIsItsValue
 				original: "\t\tif (next.at(entry.form) === undefined) {",
 				replacement: "\t\tif (next.at(entry.form) === null) {",
 				why: "A diff sends no remove (live/fold.ts removals reads an absent key as null, never as undefined), so a row the value lost stays folded in; the diff property fails, and coalesce and fold with it."
+			},
+			{
+				file: "packages/engine/src/live/fold.ts",
+				original: '\t\tif (current._tag === "failed" && event._tag !== "end") {\n',
+				replacement: '\t\tif (current._tag === "failed" && event._tag === "upsert") {\n',
+				why: "A read's reset, ready or error after its error is read on, as it was, no defect of the stream: a reset reopens the failed read and an error replaces its error."
+			},
+			{
+				file: "packages/engine/src/live/fold.ts",
+				original: '\t\tif (current._tag !== "opening" && event._tag !== "end") {\n',
+				replacement: '\t\tif (current._tag === "ready" && event._tag !== "end") {\n',
+				why: "A write's error after its error is read on, as it was, no defect of the stream, the first error replaced by the second."
 			}
 		]
 	}

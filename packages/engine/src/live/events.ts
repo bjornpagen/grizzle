@@ -405,6 +405,14 @@ export type EventOfShape<S extends Shape, Row, Outcome> = {
 /** A read's events. */
 export type ListEvent<Row> = EventOfShape<"list", Row, never>
 
+/**
+ * A read's events whose error is Failure, the kinds its answer ends with: a live read's (ListEvent, Failure its
+ * ShapeFailure) and an answered one's (AnsweredListEvent) alike, which the one fold reads (live/fold.ts fold).
+ */
+export type ReadEvent<Row, Failure> =
+	| Exclude<ListEvent<Row>, { readonly _tag: "error" }>
+	| { readonly _tag: "error"; readonly error: Failure }
+
 /** An answered read's events, at its call's instant alone. */
 export type AnsweredListEvent<Row> = EventOfShape<"answeredList", Row, never>
 

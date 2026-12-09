@@ -4,29 +4,32 @@
  * changes.
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-import type { ListChange, ListEvent, ShapeFailure, WriteEvent } from "#compiler/live/events.ts"
+import type { ListChange, ReadEvent, ShapeFailure, WriteEvent } from "#compiler/live/events.ts"
 import { type RowKey, sameValue } from "#compiler/live/key.ts"
 import { type Entry, KeyedList } from "#compiler/live/keyed.ts"
 
 /**
  * A read's state as its events have built it: `opening`, before its reset; `provisional`, the rows decoded so far,
  * which an error voids; `ready`, its value, whole at `ready` and live after it; `failed`, the error that ended it,
- * with no value, one a read's answer may end with (live/events.ts ShapeFailure).
+ * with no value, one its answer may end with (Failure: live/events.ts ShapeFailure of its shape), the one state no
+ * event but `end` follows.
  */
-export type ReadState<Row extends object> =
+export type ReadState<Row extends object, Failure> =
 	| { readonly _tag: "opening" }
 	| { readonly _tag: "provisional"; readonly value: KeyedList<Row> }
 	| { readonly _tag: "ready"; readonly value: KeyedList<Row> }
-	| { readonly _tag: "failed"; readonly error: ShapeFailure<"list"> }
+	| { readonly _tag: "failed"; readonly error: Failure }
 
 /** The state of a read before its first event. */
-export const opening = <Row extends object>(): ReadState<Row> => ({ _tag: "opening" })
+export const opening = <Row extends object, Failure>(): ReadState<Row, Failure> => ({
+	_tag: "opening"
+})
 
 /** The state `state` with `pending` changes applied to its value, where it holds one. */
-const settled = <Row extends object>(
-	state: ReadState<Row>,
+const settled = <Row extends object, Failure>(
+	state: ReadState<Row, Failure>,
 	pending: ReadonlyArray<ListChange<Row>>
-): ReadState<Row> => {
+): ReadState<Row, Failure> => {
 	if (pending.length === 0) {
 		return state
 	}
@@ -43,16 +46,20 @@ const settled = <Row extends object>(
 /**
  * `state` after `events`, in order: `reset` opens an empty value keyed by its fields, provisional; an upsert or a
  * remove changes the value (KeyedList applying); `ready` makes the provisional value the read's value; `error` ends the
- * read, voiding any value; `end` changes nothing. A failed read stays failed. A change before any reset is a defect of
- * the stream. Consecutive changes are applied to one new value, so `state` is never changed.
+ * read, voiding any value; `end` changes nothing. A stream ends at its error, so any event but `end` after it, as a
+ * change before any reset, is a defect of the stream. Consecutive changes are applied to one new value, so `state` is
+ * never changed.
  */
-export const fold = <Row extends object>(
-	state: ReadState<Row>,
-	events: Iterable<ListEvent<Row>>
-): ReadState<Row> => {
+export const fold = <Row extends object, Failure>(
+	state: ReadState<Row, Failure>,
+	events: Iterable<ReadEvent<Row, Failure>>
+): ReadState<Row, Failure> => {
 	let current = state
 	let pending: Array<ListChange<Row>> = []
 	for (const event of events) {
+		if (current._tag === "failed" && event._tag !== "end") {
+			defect(`a read's ${event._tag} came after its error`)
+		}
 		switch (event._tag) {
 			case "upsert":
 			case "remove":
@@ -62,10 +69,7 @@ export const fold = <Row extends object>(
 				pending.push(event)
 				break
 			case "reset":
-				current =
-					current._tag === "failed"
-						? current
-						: { _tag: "provisional", value: KeyedList.empty(event.key) }
+				current = { _tag: "provisional", value: KeyedList.empty(event.key) }
 				pending = []
 				break
 			case "ready":
@@ -77,7 +81,7 @@ export const fold = <Row extends object>(
 				current = current._tag === "provisional" ? { _tag: "ready", value: current.value } : current
 				break
 			case "error":
-				current = current._tag === "failed" ? current : { _tag: "failed", error: event.error }
+				current = { _tag: "failed", error: event.error }
 				pending = []
 				break
 			case "end":
@@ -101,7 +105,7 @@ export const writeOpening = <Outcome>(): WriteState<Outcome> => ({ _tag: "openin
 
 /**
  * `state` after `events`, in order: `outcome` is the write's final value; `error` ends it; `end` changes nothing. A
- * write answers once, so a second answer is a defect of the stream.
+ * write answers once, its outcome or its error, so any event but `end` after its answer is a defect of the stream.
  */
 export const foldWrite = <Outcome>(
 	state: WriteState<Outcome>,
@@ -109,18 +113,15 @@ export const foldWrite = <Outcome>(
 ): WriteState<Outcome> => {
 	let current = state
 	for (const event of events) {
+		if (current._tag !== "opening" && event._tag !== "end") {
+			defect(`a write's ${event._tag} came after its answer`)
+		}
 		switch (event._tag) {
 			case "outcome":
-				if (current._tag !== "opening") {
-					defect("a write answered twice")
-				}
 				current = { _tag: "ready", value: event.outcome }
 				break
 			case "error":
-				if (current._tag === "ready") {
-					defect("a write answered twice")
-				}
-				current = current._tag === "failed" ? current : { _tag: "failed", error: event.error }
+				current = { _tag: "failed", error: event.error }
 				break
 			case "end":
 				break

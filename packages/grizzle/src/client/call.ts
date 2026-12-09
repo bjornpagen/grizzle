@@ -26,6 +26,7 @@ import {
 	type RoleWitness,
 	type ReadState,
 	type Shape,
+	type ShapeFailure,
 	slotDecoders,
 	trusted,
 	trustedJson,
@@ -98,7 +99,11 @@ interface Reading<St, V, Ev> {
  * A read's reading: whole at `ready`, folded by the live fold. A cut ends a read with `transport`, whatever value it
  * held: a read changed nothing, and the same call may succeed.
  */
-const readReading: Reading<ReadState<object>, KeyedList<object>, ListEvent<object>> = {
+const readReading: Reading<
+	ReadState<object, ShapeFailure<"list">>,
+	KeyedList<object>,
+	ListEvent<object>
+> = {
 	opening: opening(),
 	whole: "ready",
 	fold,

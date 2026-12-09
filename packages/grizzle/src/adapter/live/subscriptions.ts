@@ -163,7 +163,7 @@ const loseGeneration = (generation: Generation, error: FailureOf<"watch">): void
  * and its `ready`, its error and its `end`.
  */
 export interface LiveAnswer<Row extends object, E> {
-	readonly settle: (events: ReadonlyArray<E>) => ReadState<Row>
+	readonly settle: (events: ReadonlyArray<E>) => ReadState<Row, AnswerFailure<"live">>
 	readonly diff: (previous: KeyedList<Row>, next: KeyedList<Row>) => ReadonlyArray<E>
 	readonly ready: E
 	readonly error: (error: AnswerFailure<"live">) => E
@@ -388,7 +388,7 @@ export const makeSubscriptions = (
 						removeRoutes(generation.index, subscription, request.keys)
 					})
 				)
-				const first = Deferred.makeUnsafe<ReadState<Row>>()
+				const first = Deferred.makeUnsafe<ReadState<Row, AnswerFailure<"live">>>()
 				const seen: Array<E> = []
 				const initial = request.read.pipe(
 					Stream.mapArray((events) => {

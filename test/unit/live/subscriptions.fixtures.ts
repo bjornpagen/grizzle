@@ -9,7 +9,8 @@ import {
 	type KeyedList,
 	keyOf,
 	type ListEvent,
-	opening
+	opening,
+	type ShapeFailure
 } from "#compiler/live/index.ts"
 import { admittedIdentifier, type RouteKey } from "#compiler/plan/runtime.ts"
 
@@ -112,7 +113,7 @@ export const applied = (model: Map<number, Row>, commit: Commit): ReadonlyArray<
 
 /** How a live read's answer is made, as db/handles.ts makes it over the test's rows. */
 export const answer: LiveAnswer<Row, ListEvent<Row>> = {
-	settle: (events) => fold(opening<Row>(), events),
+	settle: (events) => fold(opening<Row, ShapeFailure<"list">>(), events),
 	diff: diffList,
 	ready: { _tag: "ready" },
 	error: (error) => ({ _tag: "error", error }),
