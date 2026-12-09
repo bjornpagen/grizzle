@@ -424,16 +424,21 @@ export const continuedChain = Effect.fn("continuedChain")(function* (
 })
 
 /**
- * An installation the migrations directory commits, read once: the installation, its tree and its committed snapshot,
- * and the installation whose first migration records it as abandoned (abandonedBy), if one does: a schema renamed in
- * code leaves its directory, which the renamed schema's first draft read to decide the loss of its rows, and never
- * migrates again (unabandoned).
+ * Where a committed installation stands among the directory's: current, or abandoned by the installation whose first
+ * migration records it so (abandonedBy): a schema renamed in code leaves its directory, which the renamed schema's
+ * first draft read to decide the loss of its rows, and which never migrates again (unabandoned), though its objects
+ * stay installed until it is uninstalled.
  */
+type Standing =
+	| { readonly kind: "current" }
+	| { readonly kind: "abandoned"; readonly by: Installation }
+
+/** An installation the migrations directory commits, read once: the installation, its tree, its committed snapshot and where it stands. */
 export interface CommittedInstallation {
 	readonly installation: Installation
 	readonly tree: SchemaTree
 	readonly committed: Extract<Committed, { readonly kind: "files" }>
-	readonly abandonedBy: Option.Option<Installation>
+	readonly standing: Standing
 }
 
 /**
@@ -441,7 +446,7 @@ export interface CommittedInstallation {
  * each by its directory's name, with the installation that records it.
  */
 const abandonedBy = (
-	read: ReadonlyArray<Omit<CommittedInstallation, "abandonedBy">>
+	read: ReadonlyArray<Omit<CommittedInstallation, "standing">>
 ): ReadonlyMap<string, Installation> => {
 	const abandoned = new Map<string, Installation>()
 	for (const { installation, tree } of read) {
@@ -471,9 +476,9 @@ const abandonedBy = (
  * not written, which holds nothing to apply, and is none; one that holds folders without its snapshot is refused, as is
  * a snapshot of another schema than its directory names, and so is one a level of which is installed in a PostgreSQL
  * schema a level of an installation read before it is installed in (SchemaClaimed): each PostgreSQL schema is one
- * installation's, so an uninstall of one drops nothing of another. Each is read with the installation another one's first
- * migration records it abandoned by, if one does (abandonedBy), which the commands that read its folders as a target
- * refuse (unabandoned). The commands that apply what generate committed (migrate, drift, roles, uninstall) and names
+ * installation's, so an uninstall of one drops nothing of another. Each is read with where it stands (Standing):
+ * abandoned where another one's first migration records it so (abandonedBy), which the commands that read its folders
+ * as a target refuse (unabandoned). The commands that apply what generate committed (migrate, drift, roles, uninstall) and names
  * read the installations here alone, never the configuration's schemas, which `grizzle check` holds the directory to
  * (check.ts strayInstallations).
  */
@@ -484,7 +489,7 @@ export const committedInstallations = Effect.fn("committedInstallations")(functi
 	CliError,
 	FileSystem.FileSystem | Path.Path
 > {
-	const read: Array<Omit<CommittedInstallation, "abandonedBy">> = []
+	const read: Array<Omit<CommittedInstallation, "standing">> = []
 	/** The PostgreSQL schema of each level of the installations read so far, with the installation that installs it. */
 	const claimed = new Map<string, Installation>()
 	for (const entry of yield* listMigrations(migrations)) {
@@ -539,10 +544,10 @@ export const committedInstallations = Effect.fn("committedInstallations")(functi
 		read.push({ installation, tree, committed: files })
 	}
 	const abandoned = abandonedBy(read)
-	return Arr.map(read, (r) => ({
-		...r,
-		abandonedBy: Option.fromUndefinedOr(abandoned.get(r.installation.ident))
-	}))
+	return Arr.map(read, (r): CommittedInstallation => {
+		const by = abandoned.get(r.installation.ident)
+		return { ...r, standing: by === undefined ? { kind: "current" } : { kind: "abandoned", by } }
+	})
 })
 
 /**
@@ -555,7 +560,9 @@ export const unabandoned = (
 	installations: ReadonlyArray<CommittedInstallation>
 ): Result.Result<ReadonlyArray<CommittedInstallation>, CliError> => {
 	const left = Arr.findFirst(installations, (r) =>
-		Option.map(r.abandonedBy, (by) => ({ installation: r.installation, by }))
+		r.standing.kind === "abandoned"
+			? Option.some({ installation: r.installation, by: r.standing.by })
+			: Option.none()
 	)
 	return Option.match(left, {
 		onNone: () => Result.succeed(installations),
