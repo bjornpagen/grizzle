@@ -62,9 +62,8 @@ export const drops = property.explore(steeredAt(caseGen, aims), {
 		},
 		{
 			file: "packages/engine/src/deploy/diff/diff.ts",
-			original:
-				"\t\t\t\t\t\t\t: [{ column: b.name, reads: generationColumns(b.generated), fate: droppedColumn }]\n",
-			replacement: "\t\t\t\t\t\t\t: [{ column: b.name, reads: [], fate: droppedColumn }]\n",
+			original: "\t\t\t\t\t\t\t\t\t\treads: generationColumns(b.generated),\n",
+			replacement: "\t\t\t\t\t\t\t\t\t\treads: [],\n",
 			why: "A removed generated field over a field the migration replaces is dropped at the end, after Structure converts or drops the field under it (0A000, 2BP01)."
 		},
 		{

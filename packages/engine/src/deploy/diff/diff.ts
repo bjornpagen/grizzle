@@ -244,13 +244,13 @@ const ownedAside = (a: Aside): string =>
 		: ""
 
 /** What a migration does to a column of a table it keeps (ColumnFates): kept, as it is or re-expressed by Structure's
- * SET EXPRESSION (KeptTable reexpressed); revalued, kept with its values changed in place, a field or law column the
- * backfill draws again (FieldChange redrawn) or a generated column that reads one (generatedOver), which PostgreSQL
- * computes again on each row the backfill writes; converted in place, a field whose type changes; redefined, a law
- * column whose definition changes, a field rewritten (rewrittenOver), or one the target no longer holds whose generation
- * reads a column the migration replaces or revalues (generatedOver), dropped before Structure's alteration and added
- * again where the target holds it; or dropped, at the end of the migration, a field or law column the target no longer
- * holds.
+ * SET EXPRESSION (`reexpressed`); revalued, kept with its values changed in place, a field or law column the backfill
+ * draws again (FieldChange redrawn) or a generated column that reads one (generatedOver), which PostgreSQL computes
+ * again on each row the backfill writes, a law column re-expressed as well (`reexpressed`); converted in place, a field
+ * whose type changes; redefined, a law column whose definition changes, a field rewritten (rewrittenOver), or one the
+ * target no longer holds whose generation reads a column the migration replaces or revalues (generatedOver), dropped
+ * before Structure's alteration and added again where the target holds it; or dropped, at the end of the migration, a
+ * field or law column the target no longer holds.
  *
  * A revalued column keeps what is built over it wherever no state the backfill passes through can break it, and the
  * rest is taken away before the backfill and built again after it, as over a replaced column (takenByReplacement):
@@ -270,17 +270,32 @@ const ownedAside = (a: Aside): string =>
  *   is kept.
  * - A rule trigger its update fires is taken: its judge reads tables the backfill has yet to write. */
 type ColumnFate =
-	| { readonly kind: "kept" }
-	| { readonly kind: "revalued" }
+	| { readonly kind: "kept"; readonly reexpressed: boolean }
+	| { readonly kind: "revalued"; readonly reexpressed: boolean }
 	| { readonly kind: "converted" }
 	| { readonly kind: "redefined" }
 	| { readonly kind: "dropped" }
 
-const keptColumn: ColumnFate = { kind: "kept" }
-const revaluedColumn: ColumnFate = { kind: "revalued" }
-const convertedColumn: ColumnFate = { kind: "converted" }
-const droppedColumn: ColumnFate = { kind: "dropped" }
-const redefinedColumn: ColumnFate = { kind: "redefined" }
+/**
+ * Whether Structure's alteration of its table re-expresses a column of `fate` in place, by SET EXPRESSION (ColumnFate
+ * `reexpressed`): a field re-expressed (FieldChange reexpressed) or a law column whose STORED generation alone changes
+ * (reexpressedLawColumn) that no replacement takes. PostgreSQL computes it again on every row in that statement and
+ * rebuilds every constraint and index over it there, checking each CHECK, key and foreign key over the rows as the
+ * statement leaves them, before the backfill draws the columns it revalues (Differ.takenByReplacement). None for a
+ * column its table does not hold.
+ */
+const reexpresses = (fate: ColumnFate | undefined): boolean => {
+	switch (fate?.kind) {
+		case "kept":
+		case "revalued":
+			return fate.reexpressed
+		case "converted":
+		case "redefined":
+		case "dropped":
+		case undefined:
+			return false
+	}
+}
 
 /** The fate of each column of a table, fields and law columns, by name. */
 type ColumnFates = ReadonlyMap<string, ColumnFate>
@@ -479,12 +494,6 @@ interface KeptTable {
 	readonly fates: ColumnFates
 	/** The change of each field both declarations hold, by name (fieldChangesOf). */
 	readonly changes: ReadonlyMap<string, FieldChange>
-	/** The columns Structure's alteration of the table re-expresses in place, by SET EXPRESSION: each field re-expressed
-	 * (FieldChange reexpressed) and each law column whose STORED generation alone changes (reexpressedLawColumn) that no
-	 * replacement takes. PostgreSQL computes each again on every row in that statement and rebuilds every constraint and
-	 * index over it there, checking each CHECK, key and foreign key over the rows as the statement leaves them, before
-	 * the backfill draws the columns it revalues (Differ.takenByReplacement). */
-	readonly reexpressed: ReadonlySet<string>
 }
 
 /** The fate of the column `column` of a table both install, the one every part of the previous table is built over
@@ -1216,7 +1225,7 @@ class Differ {
 				const now = this.next.get(p.ident)
 				const target = now === undefined ? undefined : installed(now)
 				/** What the migration does to the column: keeps it, re-expresses it in place (Differ.lawColumn), which
-				 * computes it again on every row, rebuilding what is built over it (KeptTable reexpressed), and gives it
+				 * computes it again on every row, rebuilding what is built over it (ColumnFate reexpressed), and gives it
 				 * other values to every fill that reads it, drops it, or drops it and adds it again. */
 				const change =
 					now === undefined
@@ -1227,12 +1236,10 @@ class Differ {
 								  reexpressedLawColumn(p, target.definition) !== undefined
 								? "reexpressed"
 								: "redefined"
-				const fate = {
-					kept: keptColumn,
-					reexpressed: keptColumn,
-					redefined: redefinedColumn,
-					dropped: droppedColumn
-				}[change]
+				const fate: ColumnFate =
+					change === "kept" || change === "reexpressed"
+						? { kind: "kept", reexpressed: change === "reexpressed" }
+						: { kind: change }
 				const reads = builtOver(w, (c) => keyOrCheckDefinition(c, this.prev))?.columns ?? []
 				return { column: w.column, reads, fate, change }
 			})
@@ -1295,22 +1302,30 @@ class Differ {
 							[
 								b.name,
 								change.kind === "converted"
-									? convertedColumn
+									? { kind: "converted" }
 									: change.kind === "rewritten"
-										? redefinedColumn
+										? { kind: "redefined" }
 										: change.kind === "redrawn"
-											? revaluedColumn
-											: keptColumn
+											? { kind: "revalued", reexpressed: false }
+											: { kind: "kept", reexpressed: change.kind === "reexpressed" }
 							]
 						]
 					})
 					const removed = old.columns.flatMap((b) =>
 						changes.has(b.name)
 							? []
-							: [{ column: b.name, reads: generationColumns(b.generated), fate: droppedColumn }]
+							: [
+									{
+										column: b.name,
+										reads: generationColumns(b.generated),
+										fate: { kind: "dropped" } as const
+									}
+								]
 					)
-					const lawColumns = recorded.map((c) =>
-						c.fate.kind === "kept" && drawnAgain(key, c.column) ? { ...c, fate: revaluedColumn } : c
+					const lawColumns = recorded.map((c): (typeof recorded)[number] =>
+						c.fate.kind === "kept" && drawnAgain(key, c.column)
+							? { ...c, fate: { kind: "revalued", reexpressed: c.fate.reexpressed } }
+							: c
 					)
 					const fieldFates = new Map(fields)
 					const generatedFields = old.columns.flatMap((b) => {
@@ -1318,17 +1333,9 @@ class Differ {
 						const reads = generationColumns(b.generated)
 						return fate === undefined || !isNonEmpty(reads) ? [] : [{ column: b.name, reads, fate }]
 					})
-					const fates = generatedOver(fieldFates, [...generatedFields, ...removed, ...lawColumns])
 					/** A re-expressed column whose generation reads a column the migration replaces is dropped and added
 					 * again (generatedOver), and is no re-expression. */
-					const reexpressed = new Set(
-						[
-							...[...changes].flatMap(([column, change]) =>
-								change.kind === "reexpressed" ? [column] : []
-							),
-							...recorded.flatMap((c) => (c.change === "reexpressed" ? [c.column] : []))
-						].filter((column) => fates.get(column)?.kind !== "redefined")
-					)
+					const fates = generatedOver(fieldFates, [...generatedFields, ...removed, ...lawColumns])
 					return [
 						o.ident,
 						{
@@ -1337,8 +1344,7 @@ class Differ {
 							old,
 							create,
 							fates,
-							changes,
-							reexpressed
+							changes
 						}
 					]
 				}
@@ -1813,7 +1819,7 @@ class Differ {
 	 * index, a law column computed from it or a rule trigger fired by its update), and each foreign
 	 * key referencing a key over one, which dropReplaced drops before the column is converted or dropped. Over a column
 	 * the backfill revalues in place, what a state the backfill passes through could break (ColumnFate revalued), and
-	 * over a column Structure re-expresses, what its SET EXPRESSION could break (KeptTable reexpressed), each dropped
+	 * over a column Structure re-expresses, what its SET EXPRESSION could break (ColumnFate reexpressed), each dropped
 	 * before Structure and built again after it as over a column dropped and added again. */
 	takenByReplacement(): ReadonlyMap<string, Replaced> {
 		const out = new Map<string, Replaced>()
@@ -1928,10 +1934,10 @@ class Differ {
 					return takesForeignKey(o, v.constraint, v.table)
 			}
 		}
-		/** Whether Structure's alteration of `table` re-expresses one of `columns` in place (KeptTable reexpressed). */
+		/** Whether Structure's alteration of `table` re-expresses one of `columns` in place (ColumnFate reexpressed). */
 		const reexpressedAt = (table: ObjectName, columns: ReadonlyArray<string>): boolean => {
 			const kept = this.keptTables.get(tableIdent(table))
-			return kept !== undefined && columns.some((c) => kept.reexpressed.has(c))
+			return kept !== undefined && columns.some((c) => reexpresses(kept.fates.get(c)))
 		}
 		/** Whether a re-expression of a column `over` is built over takes `o` away, `o` reading `sides`: its own table's
 		 * columns and a foreign key's referenced ones. SET EXPRESSION rebuilds every constraint and index over the column
@@ -4395,7 +4401,7 @@ const strongestReplacement = (hows: ReadonlyArray<Replacement>): Replacement | u
  * - converted in place, its type changed;
  * - re-expressed, a generated field whose generation expression changes and whose type does not, by SET EXPRESSION,
  *   which recomputes every row and rebuilds what is built over the column, checking each constraint over it on the
- *   rows as it leaves them (KeptTable reexpressed);
+ *   rows as it leaves them (ColumnFate reexpressed);
  * - redrawn, a field the target draws or accumulates whose values the migration draws again, its filler or what its
  *   fill reads changed (redrawn, keptTablesOf drawnAgain), and whose column is otherwise kept: the same column, its
  *   values drawn again in place by the backfill, which writes only the rows whose values change (backfill.ts passes),
@@ -4635,17 +4641,20 @@ const generatedOver = (
 		return fate === "converted" || fate === "redefined"
 	}
 	const revalued = (column: string): boolean => kindOf(column) === "revalued"
-	/** The fate a generated column moves to from what it reads, none where it stays. */
+	/** The fate a generated column moves to from what it reads, none where it stays: revalued, a law column re-expressed
+	 * still. */
 	const moved = (c: (typeof generated)[number]): ColumnFate | undefined => {
-		const now = kindOf(c.column)
+		const now = fates.get(c.column)
 		if (replaced(c.column)) {
 			return undefined
 		}
 		if (c.reads.some(replaced)) {
-			return redefinedColumn
+			return { kind: "redefined" }
 		}
-		if (now !== "revalued" && c.reads.some(revalued)) {
-			return now === "dropped" ? redefinedColumn : revaluedColumn
+		if (now?.kind !== "revalued" && c.reads.some(revalued)) {
+			return now?.kind === "dropped"
+				? { kind: "redefined" }
+				: { kind: "revalued", reexpressed: reexpresses(now) }
 		}
 		return undefined
 	}
