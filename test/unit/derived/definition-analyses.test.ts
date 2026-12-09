@@ -151,17 +151,17 @@ export const aRolesSecondQueryEntryAnnotatesItsOwnNodesAloneTheChainItReadsInPla
 			{
 				file: "packages/engine/src/analysis/schema.ts",
 				original:
-					"\t\t\t\t\t\t\t\t\tanalysis: unwrap(analyzeWorld(read.base, e, entrySession, entryAnalyses)),\n",
+					"\t\t\t\t\t\t\t\t\tanalysis: unwrap(analyzeWorld(base, e, entrySession, entryAnalyses)),\n",
 				replacement:
-					"\t\t\t\t\t\t\t\t\tanalysis: unwrap(analyzeWorld(read.base, e, entrySession, new SharedAnalyses(queryEvidence, entrySession.closedRoots()))),\n",
+					"\t\t\t\t\t\t\t\t\tanalysis: unwrap(analyzeWorld(base, e, entrySession, new SharedAnalyses(queryEvidence, entrySession.closedRoots()))),\n",
 				why: "Each query entry is analyzed through a store of its own: the second entry's analysis annotates the chain again, though the chain is one node of both, so a deeper chain adds more; the property fails."
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
 				original:
-					"\t\t\t\t\t\t\t\t\tanalysis: unwrap(analyzeWorld(read.base, e, entrySession, entryAnalyses)),\n",
+					"\t\t\t\t\t\t\t\t\tanalysis: unwrap(analyzeWorld(base, e, entrySession, entryAnalyses)),\n",
 				replacement:
-					"\t\t\t\t\t\t\t\t\tanalysis: unwrap(analyzeWorld(read.base, e, new CheckSession(read.base.patterns), entryAnalyses)),\n",
+					"\t\t\t\t\t\t\t\t\tanalysis: unwrap(analyzeWorld(base, e, new CheckSession(base.patterns), entryAnalyses)),\n",
 				why: "Each query entry is checked in a session of its own, as before: the chain is a node of each entry's own, so both stores share nothing and the second entry annotates the whole chain again in its analysis and in its view's lowering; the property fails."
 			}
 		]

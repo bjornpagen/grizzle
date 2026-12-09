@@ -307,15 +307,15 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
-				original: '\t\tnamed.get(relation)?.holding.kind === "stored"\n',
-				replacement: "\t\tfalse\n",
+				original: "\t\t\t\t\t\ttables.add(digest)\n",
+				replacement: "",
 				why: "A read of a stored relation reads its definition again, every relation it reads scanned, where its table holds its rows."
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
 				original:
-					"\t\t\tc !== undefined && this.#tables(relation) && !c.holders.some((holder) => written.has(holder))\n",
-				replacement: "\t\t\tc !== undefined && this.#tables(relation)\n",
+					"\t\t\tthis.#tables.has(c.digest) &&\n\t\t\t!c.holders.some((holder) => written.has(holder))\n",
+				replacement: "\t\t\tthis.#tables.has(c.digest)\n",
 				why: "A write of Doc reads the stored relation's table, which its own COMMIT replaces: a statement after the write reads rows its earlier statements made stale."
 			},
 			{

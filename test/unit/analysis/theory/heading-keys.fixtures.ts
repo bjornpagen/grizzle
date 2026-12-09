@@ -241,7 +241,7 @@ export const statedOf = (c: HeadingCase): Result.Result<Stated, CompileError> =>
 		const proven = checked.canonicalNamed(c.over)?.definition.read.keys.length ?? 0
 		const keyLaws = Arr.filter(artifacts.laws.theory.laws, (law) => law.source.kind === "key")
 		return {
-			holding: checked.holdings.get(c.over)?.kind,
+			holding: checked.holding(c.over)?.kind,
 			laws: keyLaws.length,
 			viewKeys: held.kind === "derived" ? held.analysis.read.keys.length - proven : -1,
 			evidenced: Arr.flatMap(artifacts.laws.theory.evidence.keys, (k) =>

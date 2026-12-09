@@ -168,7 +168,7 @@ export const aRelationOfGeneratedFieldsIsKeyedByExactlyTheClosureOfItsKeysAndIts
 				}
 				const viewed = succeeded(checkedIn(viewSchemaOf(c)), "the view of the relation checks")
 				assert.equal(
-					viewed.holdings.get(viewName)?.kind,
+					viewed.holding(viewName)?.kind,
 					"stored",
 					"the view, unit-local and each key indexed or another's alternative, is stored"
 				)

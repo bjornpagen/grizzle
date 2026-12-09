@@ -44,9 +44,9 @@ export const noStatementACallSendsDerivesAPublicationFactAgain = property.explor
 	kills: [
 		{
 			file: "packages/engine/src/analysis/schema.ts",
-			original: '\t\t\t\treturn c?.holding.kind === "stored" && c.subject.reads.every(seesWhole)\n',
+			original: '\t\t\t\tif (c.holding.kind === "stored" && c.subject.reads.every(seesWhole)) {\n',
 			replacement:
-				'\t\t\t\treturn c?.holding.kind === "stored" && c.subject.reads.every(seesWhole) && relation === ""\n',
+				'\t\t\t\tif (c.holding.kind === "stored" && c.subject.reads.every(seesWhole) && c.subject.name === "") {\n',
 			why: "No role reads a stored derived relation's table: L's read derives F from I0 and I1 at every call, where F's table holds it."
 		},
 		{

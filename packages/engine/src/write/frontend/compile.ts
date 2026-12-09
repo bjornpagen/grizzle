@@ -13,7 +13,8 @@ import {
 	type ClaimsMembership,
 	entryRows,
 	everyRowHeld,
-	type HeldRows
+	type HeldRows,
+	type RoleWorld
 } from "#compiler/analysis/schema.ts"
 import { queryColumns } from "#compiler/analysis/theory/columns.ts"
 import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
@@ -1750,10 +1751,10 @@ const compile = (
 			})
 		)
 	}
-	/** What the role's write of `name` by `entry`, the name it writes the relation by, is held to: the claims where the
-	 * world restricts the relation, nothing elsewhere. */
-	const claimsOf = (name: string, entry: EntryName): ClaimsCheck => {
-		const membership = checked.claimsMembership(name)
+	/** What the role's write of `name` by `entry`, the name it writes the relation by, is held to: the claims where its
+	 * world restricts the relation (analysis/schema.ts RoleWorld `claims`), nothing elsewhere. */
+	const claimsOf = (world: RoleWorld, name: string, entry: EntryName): ClaimsCheck => {
+		const membership = world.claims.get(name)
 		return membership === undefined ? noCheck : { kind: "claimed", membership, entry }
 	}
 	/** A relation written whole, its facts held to `claims`. */
@@ -1803,7 +1804,7 @@ const compile = (
 			)
 		}
 		if (write.kind === "whole") {
-			return wholeTarget(name, loc, claimsOf(name, EntryName(name)))
+			return wholeTarget(name, loc, claimsOf(world, name, EntryName(name)))
 		}
 		const entry = write.writable
 		const written = writtenOf(entry.target.name, loc)
@@ -1822,7 +1823,7 @@ const compile = (
 				member,
 				fillable: entryFillable(entry, options.claims)
 			},
-			claims: claimsOf(written.name, entry.entry),
+			claims: claimsOf(world, written.name, entry.entry),
 			carried: carriedOf(member)
 		}
 	}

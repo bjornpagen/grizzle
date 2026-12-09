@@ -1,6 +1,11 @@
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { type CheckedSchema, checkedReality, type RoleWorld } from "#compiler/analysis/schema.ts"
+import {
+	type CheckedSchema,
+	checkedReality,
+	type RealityWorld,
+	type RoleWorld
+} from "#compiler/analysis/schema.ts"
 import { catchCompileError, settled } from "#compiler/core/canonical.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { type HeldName, identifierOf } from "#compiler/core/identity.ts"
@@ -89,7 +94,7 @@ export interface SchemaArtifacts<S extends ParamSource = ParamSource> {
 	 * Reality's checked schema, a role's base's for a role: it read every derived relation's definition when it was
 	 * built and holds each stored one's analysis, in creation order (CheckedSchema `derived`).
 	 */
-	readonly checked: CheckedSchema
+	readonly checked: CheckedSchema<RealityWorld>
 	/**
 	 * What its derived relations prove: each one's inherited keys with the unique index its view is installed with,
 	 * which the evidence catalog resolves a view's key to, and the containments each definition draws.

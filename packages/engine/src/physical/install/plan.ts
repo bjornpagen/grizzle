@@ -6,7 +6,7 @@ import {
 	sortNonEmpty
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { CheckedSchema, RealityReading } from "#compiler/analysis/schema.ts"
+import type { CheckedSchema, RealityReading, RealityWorld } from "#compiler/analysis/schema.ts"
 import { domainLaw, lawDescription } from "#compiler/analysis/theory/description.ts"
 import { domainLawIdentity } from "#compiler/analysis/theory/theory.ts"
 import { catchRefusal, metFirst, settled, unwrap } from "#compiler/core/canonical.ts"
@@ -330,7 +330,7 @@ export const basisOf = (
  * configured schema over (planBasis `reading`, cli/generate.ts plannedLogins), named here so the shell, which reads no
  * checked schema itself, holds one without naming the analysis's types.
  */
-export const readingWithin = (installation: CheckedSchema): RealityReading => ({
+export const readingWithin = (installation: CheckedSchema<RealityWorld>): RealityReading => ({
 	kind: "within",
 	installation
 })
@@ -391,7 +391,7 @@ export const freshPlanSettings = (owned: Owned): PlanSettings => ({
 export interface InstallPlan {
 	readonly owned: Owned
 	/** The checker's reading of the owned schema, the law model's, whose relation handles its theory read. */
-	readonly checked: CheckedSchema
+	readonly checked: CheckedSchema<RealityWorld>
 	readonly laws: LawModel
 	readonly names: InstallNames
 	/** Each closed relation's constants as readers address them, the basis's: what the snapshot records. */

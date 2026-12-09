@@ -2,7 +2,7 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { type DefectLog, defectsKept, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { CheckedSchema, RoleWorld } from "#compiler/analysis/schema.ts"
+import type { CheckedSchema, RealityWorld, RoleWorld } from "#compiler/analysis/schema.ts"
 import { type AdmittedQuery, checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { catchCompileError } from "#compiler/core/canonical.ts"
@@ -404,7 +404,7 @@ interface WorkloadReader {
 const workloadReader = (
 	input: PlannedWorkload,
 	readers: ReadonlyArray<LoginReader>,
-	schema: CheckedSchema
+	schema: CheckedSchema<RealityWorld>
 ): WorkloadReader | undefined => {
 	if (input.kind === "described") {
 		return undefined

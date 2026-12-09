@@ -73,7 +73,7 @@ export const aLevelReadWithinItsInstallationReadsEachRelationAsItReadsItAloneThe
 						)
 						sharedAnalyses.add(analysis)
 					}
-					for (const h of within.holdings.values()) {
+					for (const [, h] of within.holdings()) {
 						k.note(
 							h.kind === "stored"
 								? "a stored derived relation read within"

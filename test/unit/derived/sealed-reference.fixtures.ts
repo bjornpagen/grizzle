@@ -577,7 +577,7 @@ export const holdingOf = (c: ReferenceCase): Holding => {
 
 /** The holding the compile states (`Holding`). */
 export const holdingStated = (artifacts: SchemaArtifacts): Holding => {
-	const holding = artifacts.laws.checked.holdings.get(derivedName)
+	const holding = artifacts.laws.checked.holding(derivedName)
 	if (holding?.kind === "stored" && holding.relation.unit.kind === "unit") {
 		const unit = holding.relation.unit
 		return {

@@ -439,7 +439,7 @@ export const typingEnv = (
  */
 const storedDerivedOf = (checked: CheckedSchema): ReadonlyMap<string, StoredDerivedRelation> =>
 	new Map(
-		[...checked.holdings].flatMap(([name, holding]) =>
+		[...checked.holdings()].flatMap(([name, holding]) =>
 			holding.kind === "stored" ? [[name, holding.relation] as const] : []
 		)
 	)
@@ -518,9 +518,7 @@ class Builder {
 	 * holding (analysis/derived/storage.ts) before the theory reads any.
 	 */
 	readonly #readLive = (relation: string): QueryDesc | undefined =>
-		this.checked.holdings.get(relation)?.kind === "stored"
-			? undefined
-			: this.definitions.get(relation)
+		this.checked.holding(relation)?.kind === "stored" ? undefined : this.definitions.get(relation)
 
 	/** How the theory reads each relation (query.ts RelationReading): a live derived relation through its definition, any
 	 * other as the relation it is installed as (CheckedSchema installedAs), a stored relation's every name as its

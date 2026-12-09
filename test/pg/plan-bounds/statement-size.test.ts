@@ -65,9 +65,9 @@ export const aReadsStatementScansEachRelationAtMostOncePerOccurrenceItsDefinitio
 			{
 				file: "packages/engine/src/analysis/schema.ts",
 				original:
-					'\t\t\t\treturn c?.holding.kind === "stored" && c.subject.reads.every(seesWhole)\n',
+					'\t\t\t\tif (c.holding.kind === "stored" && c.subject.reads.every(seesWhole)) {\n',
 				replacement:
-					'\t\t\t\treturn c?.holding.kind === "stored" && c.subject.reads.every(seesWhole) && relation === ""\n',
+					'\t\t\t\tif (c.holding.kind === "stored" && c.subject.reads.every(seesWhole) && c.subject.name === "") {\n',
 				why: "No role reads a stored derived relation's table: every read of one spells its definition in place, scanning the members it derives from where its definition reads its table once."
 			}
 		]

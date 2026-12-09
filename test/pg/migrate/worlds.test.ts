@@ -201,7 +201,7 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 						Arr.flatMap(Rec.toEntries(m.installation.laws.owned.relations), ([name, r]) => {
 							if (
 								r.kind === "relation" ||
-								m.installation.checked.holdings.get(name)?.kind === "stored"
+								m.installation.checked.holding(name)?.kind === "stored"
 							) {
 								const table = m.installation.names.relation(name)
 								return [[`${table.schema}.${table.name}`, name] as const]

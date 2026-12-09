@@ -22,7 +22,7 @@ export const analysesOf = (
 ): Result.Result<ReadonlyMap<string, DerivedRelationAnalysis>, CompileError> => {
 	const named = new Map<string, DerivedRelationAnalysis>()
 	const derived = Arr.flatMap(Rec.values(checked.owned.relations), (r) =>
-		r.kind === "derived" && checked.holdings.has(r.name) ? [r] : []
+		r.kind === "derived" && checked.holding(r.name) !== undefined ? [r] : []
 	)
 	for (const r of Arr.sort(
 		derived,
@@ -31,7 +31,7 @@ export const analysesOf = (
 			Order.mapInput(Order.String, (d: (typeof derived)[number]) => d.name)
 		)
 	)) {
-		const holding = checked.holdings.get(r.name)
+		const holding = checked.holding(r.name)
 		const canonical = checked.canonicalOf(r.name)
 		const analyzed =
 			holding?.kind === "stored"

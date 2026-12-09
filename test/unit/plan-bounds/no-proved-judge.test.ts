@@ -69,7 +69,7 @@ export const noStatementOfALawsJudgeReadsADeltaTheDeclaredFactsProveEmpty = prop
 				const statements = judgeStatementsOf(installation)
 				const deltas = deltasOf(installation, s)
 				c.note(
-					installation.checked.holdings.get("X")?.kind === "stored"
+					installation.checked.holding("X")?.kind === "stored"
 						? "the check held by X's stored table"
 						: "the check held by the rule judge"
 				)

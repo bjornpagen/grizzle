@@ -124,6 +124,6 @@ export const readingOf = (c: CheckedSchema) => ({
 		[...c.canonical.values()],
 		(r) => `${r.digest} ${r.subject.name} at ${r.subject.level} ${r.holding.kind}`
 	),
-	holdings: Arr.map([...c.holdings], ([name, h]) => `${name} ${h.kind}`),
+	holdings: Arr.map([...c.holdings()], ([name, h]) => `${name} ${h.kind}`),
 	derived: Arr.map(c.derived, (a) => a.name)
 })

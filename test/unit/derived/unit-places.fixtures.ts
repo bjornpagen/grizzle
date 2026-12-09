@@ -120,7 +120,7 @@ export const holdingOf: Holding = {
 
 /** The holding the compile states (`Holding`). */
 export const holdingStated = (artifacts: SchemaArtifacts): Holding => {
-	const holding = artifacts.laws.checked.holdings.get(derivedName)
+	const holding = artifacts.laws.checked.holding(derivedName)
 	return holding?.kind === "stored" && holding.relation.unit.kind === "unit"
 		? {
 				kind: "stored",

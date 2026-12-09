@@ -409,9 +409,7 @@ export const installedScope = (
 						: []
 				),
 				...Arr.flatMap(r.wholeDerived, (relation) =>
-					installation.checked.holdings.get(relation)?.kind === "stored"
-						? [wholeView(relation)]
-						: []
+					installation.checked.holding(relation)?.kind === "stored" ? [wholeView(relation)] : []
 				),
 				...Arr.flatMap([...installation.checked.canonical.values()], (c) => {
 					if (

@@ -301,7 +301,7 @@ export const coverage = (installed: Installed) => {
 	const installation: Installation = installed.installation
 	for (const name of ["Status", "Started"] as const) {
 		assert.equal(
-			installation.checked.holdings.get(name)?.kind,
+			installation.checked.holding(name)?.kind,
 			"live",
 			`${name} is read live: it reads Noted, an aggregate over Log at fields its unit binds no key of`
 		)

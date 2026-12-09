@@ -603,14 +603,14 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 			},
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
-				original: "\t\t\tclaims: claimsOf(written.name, entry.entry),\n",
+				original: "\t\t\tclaims: claimsOf(world, written.name, entry.entry),\n",
 				replacement: "\t\t\tclaims: noCheck,\n",
 				why: "A write through a query entry over a member is held to the entry alone: a first mark of another child's sitting through Firsts is accepted where it is outsideWorld."
 			},
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
-				original: "\t\t\tclaims: claimsOf(written.name, entry.entry),\n",
-				replacement: "\t\t\tclaims: claimsOf(written.name, EntryName(written.name)),\n",
+				original: "\t\t\tclaims: claimsOf(world, written.name, entry.entry),\n",
+				replacement: "\t\t\tclaims: claimsOf(world, written.name, EntryName(written.name)),\n",
 				why: "A write through a query entry refused outside the world names its relation, which the role writes by no such name: the refusal is no outsideWorld the role's witness reads, but a failure."
 			},
 			{

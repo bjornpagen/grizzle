@@ -299,7 +299,7 @@ export const recheckCase = (step: Step) =>
 		const table = (r: string) => printObjectName(m.names.relation(r))
 		const column = (r: string, f: string) => quoteIdent(m.names.column(r, f))
 		assert.ok(
-			m.installation.checked.holdings.get("Toys")?.kind === "stored",
+			m.installation.checked.holding("Toys")?.kind === "stored",
 			"Toys is stored: its definition reads the unit of g alone, at a parent"
 		)
 		yield* m.owner.begin

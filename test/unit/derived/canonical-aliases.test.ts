@@ -36,7 +36,7 @@ export const aliasesOfOneDefinitionPlanTheOneTableKeyAndIndexesOfTheirCanonicalR
 				const aliased = withAliases(s)
 				const one = withOne(s)
 				c.note(
-					aliased.checked.holdings.get("D0")?.kind === "stored"
+					aliased.checked.holding("D0")?.kind === "stored"
 						? "a stored canonical relation"
 						: "a live canonical relation"
 				)

@@ -1,7 +1,7 @@
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { census } from "@bjornpagen/testing/census"
 import { isolate } from "@bjornpagen/testing/isolate"
-import type { CheckedSchema } from "#compiler/analysis/schema.ts"
+import type { CheckedSchema, RealityWorld } from "#compiler/analysis/schema.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { ChangeSetDesc } from "#compiler/ir/desc.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
@@ -14,7 +14,7 @@ import {
 import { succeeded } from "#test/support/assert.ts"
 import { frontendOptions } from "#test/support/compile.ts"
 import { Plans, plansWorlds, Work } from "#test/support/fixtures/api/work.ts"
-import { checking } from "#test/support/policy.ts"
+import { baseChecking } from "#test/support/policy.ts"
 import { descOf, switchToManual } from "#test/support/unit/write/changeset/fixtures.ts"
 
 /**
@@ -53,7 +53,10 @@ export type Shape = "Work" | "Plans"
 const tupleMapsAlive = (): number => census({ tupleMap: TupleMap }).tupleMap
 
 /** The roles a case reads over its base: Plans' reader, none of Work's. */
-const rolesOver = (shape: Shape, base: CheckedSchema): ReadonlyArray<CheckedSchema> => {
+const rolesOver = (
+	shape: Shape,
+	base: CheckedSchema<RealityWorld>
+): ReadonlyArray<CheckedSchema> => {
 	if (shape === "Work") {
 		return []
 	}
@@ -100,7 +103,7 @@ interface Indexed {
 export const indexedOnce = closedIndex.entry(
 	{ value: trusted<Asked>, answer: trusted<Indexed> },
 	({ shape, frontends }) => {
-		const base = checking(shape === "Work" ? Work : Plans)
+		const base = baseChecking(shape === "Work" ? Work : Plans)
 		const roles = rolesOver(shape, base)
 		const first = base.closedTable()
 		const indexedAgain: Array<string> = []
@@ -112,7 +115,11 @@ export const indexedOnce = closedIndex.entry(
 				}
 			}
 		}
-		const compiled = frontendsOver(checking(Work), frontendOptions(Work), descOf(switchToManual()))
+		const compiled = frontendsOver(
+			baseChecking(Work),
+			frontendOptions(Work),
+			descOf(switchToManual())
+		)
 		const one = compiled(1)
 		const alone = tupleMapsAlive()
 		const held = compiled(frontends)

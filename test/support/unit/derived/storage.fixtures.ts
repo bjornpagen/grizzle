@@ -996,7 +996,7 @@ export const storageSchemaOf = (c: StorageCase) => {
 
 /** The holding the compile states (`Holding`): the derived relation's stored unit, or why it is live. */
 export const holdingStated = (artifacts: SchemaArtifacts): Holding | `other ${string}` => {
-	const holding = artifacts.laws.checked.holdings.get(derivedName)
+	const holding = artifacts.laws.checked.holding(derivedName)
 	if (holding === undefined) {
 		return "other no holding"
 	}

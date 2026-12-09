@@ -747,7 +747,7 @@ export const holdingOf = (shape: Shape): Holding => {
 
 /** The holding the compile states (`Holding`). */
 export const holdingStated = (artifacts: SchemaArtifacts): Holding => {
-	const holding = artifacts.laws.checked.holdings.get(derivedName)
+	const holding = artifacts.laws.checked.holding(derivedName)
 	if (holding?.kind === "stored") {
 		const upkeep = Option.getOrUndefined(
 			Arr.findFirst(artifacts.laws.theory.upkeeps, (u) => u.relation === derivedName)

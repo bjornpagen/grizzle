@@ -137,7 +137,7 @@ export const closureStated = (
 	start: Start
 ): Closed | `other ${string}` => {
 	const checked = artifacts.laws.checked
-	const holding = checked.holdings.get(derivedName)
+	const holding = checked.holding(derivedName)
 	const subject = checked.canonicalNamed(derivedName)?.subject
 	if (
 		holding?.kind !== "stored" ||

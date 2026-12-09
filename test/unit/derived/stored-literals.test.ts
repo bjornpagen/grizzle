@@ -77,7 +77,7 @@ export const aStoredUnionTypesItsColumnsAsTheLiveOneDoesItsUpkeepReadingEachBare
 					)
 				}
 				assert.equal(
-					stored.value.checked.holdings.get("W")?.kind,
+					stored.value.checked.holding("W")?.kind,
 					"stored",
 					"the union unit-local in its declared unit, stored"
 				)

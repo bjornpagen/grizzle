@@ -75,14 +75,14 @@ export const alphaEquivalentSubQueriesNamedOrNotInstallOneTableTheLiveReaderRead
 					"its table is named by its form"
 				)
 				assert.equal(
-					checked.holdings.get(linkedName)?.kind,
+					checked.holding(linkedName)?.kind,
 					"live",
 					"the relation that reads it across documents is live"
 				)
 				switch (naming) {
 					case "none":
 						assert.ok(
-							only.subject.name !== joinedName && checked.holdings.get(joinedName) === undefined,
+							only.subject.name !== joinedName && checked.holding(joinedName) === undefined,
 							"an anonymous canonical relation takes its canonical name"
 						)
 						break

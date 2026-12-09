@@ -967,7 +967,7 @@ const liveDerivedOfReason = (why: LiveReason): LiveDerived => {
  */
 const liveDerivedOf = (installation: Installation): Readonly<Record<string, LiveDerived>> =>
 	Object.fromEntries(
-		[...installation.checked.holdings]
+		[...installation.checked.holdings()]
 			.toSorted(([a], [b]) => compareStrings(a, b))
 			.flatMap(([name, holding]): ReadonlyArray<readonly [string, LiveDerived]> =>
 				holding.kind === "stored" || installation.checked.owned.relations[name]?.kind !== "derived"

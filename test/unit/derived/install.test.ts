@@ -71,7 +71,7 @@ export const derivedRelationViewColumnsKeepLiveTwoHeadNamesConvertingToOneColumn
 							? "a collision of one word's spellings"
 							: "a collision of several words' spellings"
 					)
-					const holding = succeeded(installed).checked.holdings.get("Pairs")
+					const holding = succeeded(installed).checked.holding("Pairs")
 					if (holding?.kind !== "live" || holding.why.kind !== "unrepresentable") {
 						return assert.fail("Pairs kept live, its table unable to hold its rows")
 					}
@@ -137,7 +137,7 @@ export const aDerivedRelationsClosedIdHeadIsHeldToItsDecodedColumnsBoundAsARelat
 						compileInstallation(owned, installOptions(owned))
 					)
 				)
-				const holding = installed.checked.holdings.get("Tints")
+				const holding = installed.checked.holding("Tints")
 				if (bytes > closedIdFieldBytes) {
 					if (holding?.kind !== "live" || holding.why.kind !== "unrepresentable") {
 						return assert.fail(`Tints kept live, its head ${name} past its decoded column's bound`)

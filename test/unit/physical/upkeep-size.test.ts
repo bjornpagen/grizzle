@@ -170,7 +170,7 @@ export const aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsW
 			{
 				file: "packages/engine/src/analysis/schema.ts",
 				original:
-					"\t\treturn c !== undefined && this.#tables(c.subject.name) ? c.subject.name : undefined",
+					"\t\treturn c !== undefined && this.#tables.has(c.digest) ? c.subject.name : undefined",
 				replacement: "\t\treturn undefined",
 				why: "No import is a stored relation to any reading, as before: an upkeep and the judge spell every stored derivation beneath them in place, so D's upkeep over four imported levels of fan two holds one statement of 3,828 nodes where over one named derivation it holds two of 76, and Small's judge 251 and 3,668 where 35 and 37; the property fails."
 			},

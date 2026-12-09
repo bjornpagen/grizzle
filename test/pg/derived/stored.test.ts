@@ -116,8 +116,8 @@ export const aStoredRelationEqualsItsDefinitionAfterEveryCommitOfEveryWriteOfIts
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
-				original: '\t\tnamed.get(relation)?.holding.kind === "stored"\n',
-				replacement: "\t\tfalse\n",
+				original: "\t\t\t\t\t\ttables.add(digest)\n",
+				replacement: "",
 				why: "A query matching a stored relation reads its definition again, every holder of its units scanned, where its table holds the rows it reads."
 			},
 			{
@@ -344,7 +344,7 @@ export const aLawOverAStoredRelationIsJudgedOverItsRowsAsTheTransactionLeavesThe
 			{
 				file: "packages/engine/src/analysis/theory/theory.ts",
 				original:
-					'\t\tthis.checked.holdings.get(relation)?.kind === "stored"\n\t\t\t? undefined\n\t\t\t: this.definitions.get(relation)\n',
+					'\t\tthis.checked.holding(relation)?.kind === "stored" ? undefined : this.definitions.get(relation)\n',
 				replacement: "\t\tthis.definitions.get(relation)\n",
 				why: "A law over a stored relation reads its definition again, a key over it judged as a rule over every row of its units, and the stored rows it reads at COMMIT none of the judge's."
 			}

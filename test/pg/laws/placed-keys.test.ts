@@ -73,7 +73,7 @@ export const aContainmentOverAUnionReadAtKeysIsJudgedAsItsViolationQueryFindsThe
 		kills: [
 			{
 				file: "packages/engine/src/analysis/schema.ts",
-				original: "\t\t\t\tdefinitions.set(subject.name, definition)\n",
+				original: "\t\t\t\tcanonicalNamed.set(subject.name, relation)\n",
 				replacement: "",
 				why: "An anonymous canonical relation keeps no definition by its name: the spelled attributes' union, stored, stands in the rule's violation query as its table, and the verdict through every definition finds none for it, an internal compiler error."
 			}

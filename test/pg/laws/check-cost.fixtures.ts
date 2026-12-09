@@ -434,7 +434,7 @@ const stepFiles = (migrated: Installed): ReadonlyArray<StepFile> => {
 		"the template's migration drafted again"
 	)
 	const stored = Arr.flatMap(
-		Arr.fromIterable(installation.checked.holdings),
+		Arr.fromIterable(installation.checked.holdings()),
 		([relation, holding]) => (holding.kind === "stored" ? [relation] : [])
 	)
 	/** A data step of the box as its file writes it, `planned` what PostgreSQL plans of it (draftPlanned). */
@@ -739,7 +739,7 @@ const storedReadsOf = (
 	relation: string
 ): ReadonlyArray<StoredTable> => {
 	const read = declaredReads.get(relation)
-	return read === undefined || installation.checked.holdings.get(relation)?.kind === "stored"
+	return read === undefined || installation.checked.holding(relation)?.kind === "stored"
 		? [installation.names.relation(relation)]
 		: Arr.flatMap(read, (r) => storedReadsOf(installation, r))
 }
@@ -813,7 +813,7 @@ export const runCheck = (clone: RolledBack<Installed>, c: CheckCase, k: Case<Che
 		assertThat<ReadonlyArray<string>>(
 			fills,
 			multisetOf(
-				Arr.flatMap(Arr.fromIterable(installation.checked.holdings), ([relation, holding]) =>
+				Arr.flatMap(Arr.fromIterable(installation.checked.holdings()), ([relation, holding]) =>
 					holding.kind === "stored" ? [relation] : []
 				)
 			),

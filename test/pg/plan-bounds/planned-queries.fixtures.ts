@@ -600,7 +600,7 @@ export const measured = (
 		const db = yield* Effect.orDie(openServedDb(installed, login.roles.app, {}))
 		const loaded = yield* Effect.orDie(db.load(b.programs))
 		const out: Array<Measured> = []
-		const stored = installed.installation.checked.holdings.get(joinName)?.kind === "stored"
+		const stored = installed.installation.checked.holding(joinName)?.kind === "stored"
 		for (const call of callsOf(s, stored)) {
 			const [first, warm] = yield* Effect.scoped(
 				Effect.gen(function* () {

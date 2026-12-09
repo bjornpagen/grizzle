@@ -144,7 +144,7 @@ const stored = (
 	const names = namesOf(installed)
 	const grid = `FROM generate_series(${String(from)}, ${String(to)}) AS g(c), generate_series(1, ${String(c.attempts)}) AS h(a)`
 	const instants = `${grid}, generate_series(1, ${String(c.values)}) AS k(n)`
-	const holding = installed.installation.checked.holdings.get(AttemptValueAt.name)
+	const holding = installed.installation.checked.holding(AttemptValueAt.name)
 	return [
 		`INSERT INTO ${names.table(Answer)} SELECT c, a, 10 * a ${grid} WHERE a % 2 = 1`,
 		`INSERT INTO ${names.table(Save)} SELECT c, a, 10 * a + 1 ${grid} WHERE a % 2 = 0`,
@@ -177,7 +177,7 @@ export const runKeyedReach = (
 	Effect.gen(function* () {
 		const session = caseTransaction(connection)
 		const names = namesOf(installed)
-		const holding = installed.installation.checked.holdings.get(AttemptValueAt.name)
+		const holding = installed.installation.checked.holding(AttemptValueAt.name)
 		const storing = (first: number, units: number): StateLoad => ({
 			tables: [
 				names.table(Answer),

@@ -115,7 +115,7 @@ export const aStoredRelationsUpkeepReadsAHoldersAddedRowsWhereOnlyASiblingNoProb
 		check: (_, c: Case<CoverFeature>) => (drawn) =>
 			Effect.sync(() => {
 				const artifacts = succeeded(compiledOf(schemaOf(drawn)), "every schema of the box compiles")
-				const holding = artifacts.laws.checked.holdings.get("Drawn")?.kind
+				const holding = artifacts.laws.checked.holding("Drawn")?.kind
 				switch (drawn.sealing) {
 					case "sealed": {
 						c.note(`stored, ${drawn.heading}`)

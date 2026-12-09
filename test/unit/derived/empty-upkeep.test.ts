@@ -58,7 +58,7 @@ export const aDerivedRelationOverAClosedRelationOfNoRowInstallsNoUpkeepAndNoProb
 				}
 				const routines = routineNames(installed.value)
 				if (shape.held === "view") {
-					assert.equal(installed.value.checked.holdings.get("W")?.kind, "live", "W read live")
+					assert.equal(installed.value.checked.holding("W")?.kind, "live", "W read live")
 					if (shape.law !== "none") {
 						c.note(
 							shape.law === "probed"
@@ -79,7 +79,7 @@ export const aDerivedRelationOverAClosedRelationOfNoRowInstallsNoUpkeepAndNoProb
 					return
 				}
 				c.note(shape.held === "founded" ? "upkept by its founded form" : "upkept by its delta form")
-				assert.equal(installed.value.checked.holdings.get("W")?.kind, "stored", "W stored")
+				assert.equal(installed.value.checked.holding("W")?.kind, "stored", "W stored")
 				c.note(
 					shape.used
 						? "an upkeep of rows that may exist, a block"

@@ -90,7 +90,7 @@ const scannedRelation = (
 
 /** Whether a derived relation of the shape is stored in a table of its own. */
 const isStored = (o: Observed, relation: string): boolean =>
-	o.installed.installation.checked.holdings.get(relation)?.kind === "stored"
+	o.installed.installation.checked.holding(relation)?.kind === "stored"
 
 /** The model of the read a call of `program` makes (shapes.ts ReadAsks), as the installation holds each relation. */
 const readAsked = (s: ShapeSketch, o: Observed, program: string): Option.Option<ReadAsks> =>
@@ -288,7 +288,7 @@ export const publicationFacts = (s: ShapeSketch, o: Observed): ReadonlyArray<str
 		...(isStored(o, contentNames.fact)
 			? []
 			: [
-					`F, a fact of sealed content alone, is ${o.installed.installation.checked.holdings.get(contentNames.fact)?.kind ?? "unheld"}: every call derives it again`
+					`F, a fact of sealed content alone, is ${o.installed.installation.checked.holding(contentNames.fact)?.kind ?? "unheld"}: every call derives it again`
 				]),
 		...Arr.flatMap(o.calls, (call: Called): ReadonlyArray<string> =>
 			call.program === publishWrite

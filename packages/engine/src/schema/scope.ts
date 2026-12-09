@@ -34,10 +34,9 @@ import { unnamed } from "#compiler/schema/walk.ts"
  */
 export interface UnitOwner {
 	readonly query: QueryDesc
-	/** The unit it binds, by the name its scope keys it by: its head is that unit's heading. */
+	/** The unit it binds, by the name its scope keys it by: its head is that unit's heading, so its head's fields are
+	 * the unit's heading fields, each by its name. */
 	readonly unit: string
-	/** Its head's fields, the unit's heading in the unit's order. */
-	readonly fields: NonEmptyReadonlyArray<string>
 }
 
 /** Whether two lists of fields hold the same fields, each once. */
@@ -217,8 +216,7 @@ const ownerOf = (schema: SchemaDesc, scoped: ScopeDesc): Result.Result<UnitOwner
 	) {
 		return Result.err({ kind: "unit", unit: unit.name, fields: headFields })
 	}
-	const [lead, ...rest] = unit.heading
-	return Result.ok({ query, unit: unit.name, fields: [lead.field, ...rest.map((f) => f.field)] })
+	return Result.ok({ query, unit: unit.name })
 }
 
 /**
@@ -266,13 +264,17 @@ const rowVar = (field: string): string => `row.${field}`
 /**
  * The claims filter of a member of the unit `owner` binds (analysis/schema.ts ClaimsMembership): a membership query,
  * as a writable entry's filter is (schema/entry.ts), over the row a write states (ir/desc.ts RowSourceDesc), its fields
- * holding the unit's key at the unit heading's positions (`key`, each with its type), each bound to the owner's head
- * field at its position, so the row is a member's of the world exactly where the query holds a row. A write of the
- * member on the role asks it of each fact it states (write/entry/precheck.ts), a fact outside the units the claims bind
- * outsideWorld.
+ * holding the unit's key (`key`, each with its type and the owner's head field it meets, the unit heading field of its
+ * name), each bound to that head field, so the row is a member's of the world exactly where the query holds a row. A
+ * write of the member on the role asks it of each fact it states (write/entry/precheck.ts), a fact outside the units
+ * the claims bind outsideWorld.
  */
 export const claimsFilter = (
-	key: NonEmptyReadonlyArray<{ readonly field: string; readonly type: FieldDesc }>,
+	key: NonEmptyReadonlyArray<{
+		readonly field: string
+		readonly type: FieldDesc
+		readonly owner: string
+	}>,
 	owner: UnitOwner,
 	loc: SourceLoc
 ): QueryDesc =>
@@ -306,12 +308,10 @@ export const claimsFilter = (
 							loc,
 							source: { kind: "query", query: owner.query, bind: {} },
 							bindings: Object.fromEntries(
-								owner.fields.flatMap((theirs, i): ReadonlyArray<readonly [string, ExprDesc]> => {
-									const ours = key[i]
-									return ours === undefined
-										? []
-										: [[theirs, { kind: "var", var: rowVar(ours.field) }]]
-								})
+								key.map((k): readonly [string, ExprDesc] => [
+									k.owner,
+									{ kind: "var", var: rowVar(k.field) }
+								])
 							)
 						}
 					],

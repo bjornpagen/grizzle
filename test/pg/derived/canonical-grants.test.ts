@@ -157,8 +157,8 @@ export const anAnonymousCanonicalTableIsGrantedExactlyToTheRolesThatSeeEveryRela
 			{
 				file: "packages/engine/src/analysis/schema.ts",
 				original:
-					'\t\t\t\treturn c?.holding.kind === "stored" && c.subject.reads.every(seesWhole)\n',
-				replacement: '\t\t\t\treturn c?.holding.kind === "stored"\n',
+					'\t\t\t\tif (c.holding.kind === "stored" && c.subject.reads.every(seesWhole)) {\n',
+				replacement: '\t\t\t\tif (c.holding.kind === "stored") {\n',
 				why: "Every role reads every stored canonical relation's table, the partial role, which sees no note, among them: it is granted SELECT on the join's table and reads the notes' values through it."
 			},
 			{

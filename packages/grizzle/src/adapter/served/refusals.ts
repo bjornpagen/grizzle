@@ -96,7 +96,7 @@ const writtenEntries = (
 						case "rows":
 							return [[e.target.name, entryKeyOf(e.writable)] as const]
 						case "whole": {
-							const membership = checked.claimsMembership(e.target.name)
+							const membership = checked.world.claims.get(e.target.name)
 							return membership === undefined
 								? []
 								: [[e.target.name, claimsKeyOf(membership)] as const]
@@ -114,7 +114,7 @@ const writtenEntries = (
  * relations' heading, which a refusal's key text decodes through, each column its name and type (ir/law.ts
  * headingColumns), never the field's handle, position, description or writing, which no decoding reads and the served
  * file would hold whole, the query entries the role writes through into them
- * and the relations it writes held to its claims (CheckedSchema claimsMembership), each precheck's refusal naming its
+ * and the relations it writes held to its claims (analysis/schema.ts RoleWorld `claims`), each precheck's refusal naming its
  * entry or relation, the pattern domains its members' parameters `params` are cast to (physical/ddl/domains.ts
  * paramDomainsOf), and `guarded`, the relations its writes' guards read held (write/borrow/plan.ts guardedRelations),
  * each a moved lookup's refusal names.

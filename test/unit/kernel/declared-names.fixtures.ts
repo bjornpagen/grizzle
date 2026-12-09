@@ -475,7 +475,7 @@ export const judgedHeading = (
 					)
 				),
 				(checked) => {
-					const holding = defined(checked.holdings.get("Swatch"), "Swatch's holding")
+					const holding = defined(checked.holding("Swatch"), "Swatch's holding")
 					if (holding.kind === "stored") {
 						return Result.ok(holding)
 					}

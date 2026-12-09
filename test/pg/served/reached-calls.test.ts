@@ -75,7 +75,7 @@ export const aRoleMayExecuteExactlyTheDeclaredFunctionsItsProgramsReachThroughEv
 						const world = worldOf(c, installed.declared)
 						const s = yield* Substrate
 						const stored = (relation: string) =>
-							installed.installation.checked.holdings.get(relation)?.kind === "stored"
+							installed.installation.checked.holding(relation)?.kind === "stored"
 						for (const rc of c.roles) {
 							const reached = reachedOf(rc)
 							const elsewhere = new Set(

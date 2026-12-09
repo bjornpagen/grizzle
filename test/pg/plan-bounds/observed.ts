@@ -391,7 +391,7 @@ export type BoundFeature =
 /** The situations shape `s`, as `o` installed it, reaches (BoundFeature). */
 const reachedOf = (s: ShapeSketch, o: Observed): ReadonlyArray<BoundFeature> => {
 	const live = (at: number): boolean =>
-		o.installed.installation.checked.holdings.get(derivedName(at))?.kind !== "stored"
+		o.installed.installation.checked.holding(derivedName(at))?.kind !== "stored"
 	const readDerived = Arr.flatMap(s.reads, (r) =>
 		r.relation.kind === "derived" ? [r.relation.at] : []
 	)

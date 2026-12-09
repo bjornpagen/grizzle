@@ -1,5 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { type CheckedSchema, checkedSchema } from "#compiler/analysis/schema.ts"
+import { type CheckedSchema, checkedSchema, type RealityWorld } from "#compiler/analysis/schema.ts"
 import {
 	type AdmittedQuery,
 	checkMember,
@@ -67,6 +67,11 @@ export const checkedIn = (schema: FixtureSchema): Result.Result<CheckedSchema, C
 	Result.flatMap(parseSchemaInput(schema), checkedInput)
 
 export const checking = (schema: FixtureSchema): CheckedSchema => orThrow(checkedIn(schema))
+
+/** The checked schema of a schema value's base, reality's: a role's base's, or the schema's own, which a role reads
+ * over (analysis/schema.ts CheckedSchema roleOver). */
+export const baseChecking = (schema: FixtureSchema): CheckedSchema<RealityWorld> =>
+	orThrow(Result.flatMap(schemaDescIn(schema), (desc) => Result.flatMap(own(desc), checkedSchema)))
 
 /**
  * An authored query description checked as a compilation checks a caller's Description: decoded at the boundary,

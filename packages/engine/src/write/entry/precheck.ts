@@ -111,7 +111,7 @@ const generatedFrom = (relation: RelationInfo, expr: ScalarExpr): ReadonlyArray<
 
 /** What a check refuses: an addition's facts outside a filtered entry's membership, or conflicting at a unique object
  * with a fact outside the entry; a write's facts outside the units the role's claims bind, whole or through a query
- * entry, by the relation's claims membership (`claimed`, analysis/schema.ts CheckedSchema claimsMembership); or any
+ * entry, by the relation's claims membership (`claimed`, analysis/schema.ts RoleWorld `claims`); or any
  * fact of an addition the Db's claims leave outside the world. An entry whose filter is none holds every row of its
  * relation, so no fact is outside it and it has no membership check (analysis/schema.ts HeldRows). */
 export type EntryCheck =

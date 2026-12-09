@@ -15,6 +15,7 @@ import {
 	type CheckedSchema,
 	type CheckedEntry,
 	type FilteredEntry,
+	type RealityWorld,
 	type RoleEntry,
 	type RoleWorld,
 	type RoleWrite,
@@ -256,7 +257,7 @@ export interface CheckedLogin {
 /** `role`, named under the installation (names.ts namedRole), read against the installed schema `base`: its identity,
  * then its checked schema over the base. */
 export const checkedRole = (
-	base: CheckedSchema,
+	base: CheckedSchema<RealityWorld>,
 	role: NamedRole
 ): Result.Result<CheckedRole, CompileError> =>
 	Result.map(base.roleOver(role.owned), (checked) => ({
@@ -354,7 +355,7 @@ const roleRelation =
 				return { kind: "closed", entry: e.entry, relation: r.relation }
 			case "derived": {
 				/** A role holds a derived relation whole only where its base stores it (schema/own.ts OwnedRole `wholeDerived`). */
-				const holding = checked.holdings.get(r.name)
+				const holding = checked.holding(r.name)
 				return {
 					kind: "derived",
 					entry: e.entry,

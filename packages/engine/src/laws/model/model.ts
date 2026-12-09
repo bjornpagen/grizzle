@@ -15,7 +15,8 @@ import { type TheoryIndex, theoryIndex } from "#compiler/analysis/physical/evide
 import {
 	type CheckedSchema,
 	checkedReality,
-	type RealityReading
+	type RealityReading,
+	type RealityWorld
 } from "#compiler/analysis/schema.ts"
 import { ViolationBuilder } from "#compiler/analysis/theory/build.ts"
 import { lawDescription } from "#compiler/analysis/theory/description.ts"
@@ -583,7 +584,7 @@ export interface LawModel {
 	 */
 	readonly generations: ReadonlyMap<string, GenerationBasis>
 	/** The checker's reading of the owned schema, whose relation handles the theory's laws read. */
-	readonly checked: CheckedSchema
+	readonly checked: CheckedSchema<RealityWorld>
 	/**
 	 * Every admitted pattern the host evaluates against over the model (lawPatterns), each parse read from its checked
 	 * schema's table, where the model compiles: what a write's host fill and its refusal's witness read per row, parsing
@@ -1209,7 +1210,7 @@ class ColumnLowering {
 
 class Specializer {
 	readonly theory: Theory
-	readonly checked: CheckedSchema
+	readonly checked: CheckedSchema<RealityWorld>
 	readonly owned: Owned
 	/** Every ordinary relation of the schema, whose writes the model serves. */
 	readonly ordinary: ReadonlySet<string>
@@ -1231,7 +1232,7 @@ class Specializer {
 
 	constructor(
 		theory: Theory,
-		checked: CheckedSchema,
+		checked: CheckedSchema<RealityWorld>,
 		cycles: CycleSource,
 		discharge: RuleDischarge,
 		keys: KeyLedger
@@ -2324,7 +2325,7 @@ const baseLeaves = (
 
 const specialize = (
 	theory: Theory,
-	checked: CheckedSchema,
+	checked: CheckedSchema<RealityWorld>,
 	cycles: CycleSource,
 	discharge: RuleDischarge,
 	keys: KeyLedger

@@ -1055,7 +1055,7 @@ const namesOver = (installation: Installation, schema: string): Names => {
 		table,
 		storedTables: [
 			...Arr.flatMap(Rec.values(installation.owned.relations), (r) =>
-				r.kind === "relation" || installation.checked.holdings.get(r.name)?.kind === "stored"
+				r.kind === "relation" || installation.checked.holding(r.name)?.kind === "stored"
 					? [table(r)]
 					: []
 			),
