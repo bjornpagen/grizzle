@@ -5,6 +5,7 @@ import {
 	HashMap,
 	Option,
 	Order,
+	Predicate,
 	Record,
 	Result,
 	String as Str
@@ -21,10 +22,20 @@ import {
 	type StyleName,
 	styleNames
 } from "#model/entities.ts"
+import { isArray } from "#model/json-tree.ts"
+import { firstLocated, flattenSchema } from "#model/schema-graph.ts"
+import type { FlattenedSchema, SchemaGraph } from "#model/schema-graph.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { docsOf } from "#normalize/docs.ts"
-import { childKey, follow, nodeOption, originOf, referenceIn } from "#normalize/document-set.ts"
+import {
+	childKey,
+	follow,
+	nodeOption,
+	originOf,
+	referenceIn,
+	schemaGraphOf
+} from "#normalize/document-set.ts"
 import { appliesDynamicKeyword, schemaKeyAt } from "#normalize/schemas.ts"
 import { keyOf } from "#resolve/canonical.ts"
 import type { CanonicalKey } from "#resolve/canonical.ts"
@@ -1048,80 +1059,53 @@ const read = (
 }
 
 /**
- * A schema's `type` keyword: one type name or a list of them.
+ * The schema at `key` flattened as bodies flatten theirs (model/schema-graph.ts flattenSchema): the
+ * schema objects it is the conjunction of through every `$ref` of its chain and its `allOf`, the
+ * places the walk stopped at, and the type names it declares, a 3.0 `nullable: true` among them.
  */
-const typeKeyword = union([string, array(string)])
-
-/**
- * The type names a schema's `type` keyword declares; none when it declares no type.
- */
-export const typeNames = (type: string | readonly string[] | undefined): readonly string[] =>
-	type === undefined ? [] : Arr.ensure(type)
-
-/**
- * The `type` a schema declares, or none; a `type` of another shape makes the schema unreadable.
- */
-const declaredType: Reader<Option.Option<string | readonly string[]>> = (value) =>
-	Result.flatMap(members(value), (schema) => optionalMember(schema, "type", typeKeyword))
-
-/**
- * The type names the schema at `key` declares, through `$ref`; none when it declares no type or
- * cannot be read.
- */
-const typesAt = (resolution: Resolution, key: CanonicalKey): readonly string[] =>
-	typeNames(
-		Option.getOrUndefined(Option.flatten(readAt(resolution, follow(resolution, key), declaredType)))
-	)
+const flatAt = (resolution: Resolution, key: CanonicalKey): FlattenedSchema<CanonicalKey> =>
+	flattenSchema(schemaGraphOf(resolution), key)
 
 /**
  * Whether a list of type names includes `array` or `object`.
  */
-export const compound = (types: readonly string[]): boolean =>
+const compound = (types: readonly string[]): boolean =>
 	Arr.some(types, (name) => name === "array" || name === "object")
 
 /**
- * Whether a cookie's schema, through `$ref`, declares an array or object type (PRM-34).
+ * Whether a cookie's schema declares an array or object type (PRM-34).
  */
 const carriesMultiple = (resolution: Resolution, source: Source): boolean =>
 	source.node.in === "cookie" &&
 	source.node.schema !== undefined &&
-	compound(typesAt(resolution, childKey(source.target, "schema")))
+	compound(flatAt(resolution, childKey(source.target, "schema")).types)
 
 /**
- * The `properties` and `additionalProperties` an object schema declares, each none where absent;
- * a `properties` that is no object makes the schema unreadable.
+ * The property and `additionalProperties` member sites a flattened schema's objects declare, each
+ * object's in that order, an `additionalProperties` only where it is a schema object.
  */
-const objectMembers = (value: unknown) =>
-	Result.flatMap(members(value), (schema) =>
-		struct(
-			schema,
-			{
-				additionalProperties: optionalMember(schema, "additionalProperties", anything),
-				properties: optionalMember(schema, "properties", members)
-			},
-			anything
-		)
-	)
+const memberSites = (flat: FlattenedSchema<CanonicalKey>): readonly CanonicalKey[] =>
+	Arr.flatMap(flat.nodes, ({ at, keywords }) => [
+		...Arr.map(Record.keys(keywords.properties ?? {}), (name) => childKey(at, "properties", name)),
+		...(Predicate.isObject(keywords.additionalProperties)
+			? [childKey(at, "additionalProperties")]
+			: [])
+	])
 
 /**
- * The property and additionalProperties member sites of an object schema at `home`, in that order;
- * none where it declares neither or cannot be read.
+ * PRM-27 (design 6.1): a deepObject value is nested when its schema is an array, or declares a
+ * property or `additionalProperties` schema whose type is or includes object or array. An untyped
+ * member is not nested. Query parameters and form Encoding entries share it.
  */
-const memberSites = (resolution: Resolution, home: CanonicalKey): readonly CanonicalKey[] =>
-	Option.match(readAt(resolution, home, objectMembers), {
-		onNone: () => [],
-		onSome: ({ additionalProperties, properties }) => [
-			...Arr.flatMap(Option.toArray(properties), (declared) =>
-				Arr.map(Record.keys(declared), (name) => childKey(home, "properties", name))
-			),
-			...Arr.map(Option.toArray(additionalProperties), () => childKey(home, "additionalProperties"))
-		]
-	})
+export const isNested = (
+	graph: SchemaGraph<CanonicalKey>,
+	flat: FlattenedSchema<CanonicalKey>
+): boolean =>
+	Arr.contains(flat.types, "array") ||
+	Arr.some(memberSites(flat), (site) => compound(flattenSchema(graph, site).types))
 
 /**
- * Whether a deepObject query parameter's schema, through `$ref`, is an array or declares a
- * property or `additionalProperties` schema of an object or array type (PRM-27). An untyped
- * member is not nested.
+ * Whether a deepObject query parameter's schema is nested (PRM-27, `isNested`).
  */
 const nestsDeeply = (resolution: Resolution, source: Source): boolean => {
 	const { node, target } = source
@@ -1129,59 +1113,34 @@ const nestsDeeply = (resolution: Resolution, source: Source): boolean => {
 		return false
 	}
 
-	const home = follow(resolution, childKey(target, "schema"))
+	const graph = schemaGraphOf(resolution)
 
-	return (
-		Arr.contains(typesAt(resolution, home), "array") ||
-		Arr.some(memberSites(resolution, home), (site) => compound(typesAt(resolution, site)))
-	)
+	return isNested(graph, flattenSchema(graph, childKey(target, "schema")))
 }
 
 /**
- * The `anyOf` and `oneOf` subschemas and the `properties` a schema declares, each none where absent;
- * an `anyOf` or `oneOf` that is no array makes the schema unreadable.
+ * The sites of the `anyOf` subschemas, then of the `oneOf` ones, a flattened schema's objects
+ * declare; an `anyOf` or `oneOf` that is no array declares none.
  */
-const composition = (value: unknown) =>
-	Result.flatMap(members(value), (schema) =>
-		struct(
-			schema,
-			{
-				anyOf: optionalMember(schema, "anyOf", array(anything)),
-				oneOf: optionalMember(schema, "oneOf", array(anything)),
-				properties: optionalMember(schema, "properties", anything)
-			},
-			anything
-		)
+const unionSites = (flat: FlattenedSchema<CanonicalKey>): readonly CanonicalKey[] =>
+	Arr.flatMap(flat.nodes, ({ at, keywords }) =>
+		Arr.flatMap(["anyOf", "oneOf"] as const, (name) => {
+			const subschemas = keywords[name]
+
+			return isArray(subschemas)
+				? Arr.map(subschemas, (_, index) => childKey(at, name, String(index)))
+				: []
+		})
 	)
 
 /**
- * The sites of an applicator's subschemas at `home`, by index; none where it is absent.
+ * Whether a flattened schema's objects declare `properties`.
  */
-const subschemaSites = (
-	home: CanonicalKey,
-	keyword: string,
-	subschemas: Option.Option<readonly unknown[]>
-): readonly CanonicalKey[] =>
-	Arr.flatMap(Option.toArray(subschemas), (declared) =>
-		Arr.map(declared, (_, index) => childKey(home, keyword, String(index)))
-	)
+const declaresProperties = (flat: FlattenedSchema<CanonicalKey>): boolean =>
+	Arr.some(flat.nodes, ({ keywords }) => keywords.properties !== undefined)
 
 /**
- * The sites of a schema's `anyOf` subschemas, then of its `oneOf` ones.
- */
-const unionSites = (
-	home: CanonicalKey,
-	declared: {
-		readonly anyOf: Option.Option<readonly unknown[]>
-		readonly oneOf: Option.Option<readonly unknown[]>
-	}
-): readonly CanonicalKey[] => [
-	...subschemaSites(home, "anyOf", declared.anyOf),
-	...subschemaSites(home, "oneOf", declared.oneOf)
-]
-
-/**
- * One `objectOnly` walk: each resolved schema is decided once (`memo`), and a schema already on the
+ * One `objectOnly` walk: each schema site is decided once (`memo`), and a site already on the
  * current path is a cycle, so the walk ends. `arrays` says whether an array counts with the objects,
  * as it does for PRM-27, whose nested test refuses it.
  */
@@ -1194,44 +1153,14 @@ interface ObjectWalk {
 const walkOf = (arrays: boolean): ObjectWalk => ({ arrays, memo: new Map(), path: new Set() })
 
 /**
- * What one resolved schema says on its own about admitting only objects (and arrays, when the walk
- * counts them): a declared type list must name nothing else; an untyped schema is an object when it
+ * Whether the schema at `key` admits only objects (and arrays, when the walk counts them): a walk
+ * that stopped (a cycle, a `$ref` it cannot follow, an unreadable node) fails closed; a declared
+ * type list must name nothing else, `null` among them; an untyped schema is an object when it
  * declares `properties`, except that its anyOf and oneOf members, when it has any, decide with it.
- */
-interface OwnVerdict {
-	readonly members: readonly CanonicalKey[]
-	readonly only: boolean
-}
-
-const ownVerdict = (resolution: Resolution, home: CanonicalKey, walk: ObjectWalk): OwnVerdict => {
-	const types = typesAt(resolution, home)
-	if (types.length > 0) {
-		const counted = (name: string) => name === "object" || (walk.arrays && name === "array")
-
-		return { members: [], only: Arr.every(types, counted) }
-	}
-
-	return Option.match(readAt(resolution, home, composition), {
-		onNone: () => ({ members: [], only: false }),
-		onSome: (declared) => {
-			const alternatives = unionSites(home, declared)
-
-			return {
-				members: alternatives,
-				only: alternatives.length > 0 || Option.isSome(declared.properties)
-			}
-		}
-	})
-}
-
-/**
- * Whether the schema at `key`, through `$ref`, admits only objects: its own verdict, or every
- * anyOf and oneOf member's. A cycle fails closed (not object-only); a result reached through one
- * is false, so memoizing it is sound.
+ * A result reached through a cycle is false, so memoizing it is sound.
  */
 const objectOnly = (resolution: Resolution, key: CanonicalKey, walk: ObjectWalk): boolean => {
-	const home = follow(resolution, key)
-	const id = keyOf(home)
+	const id = keyOf(key)
 	const known = walk.memo.get(id)
 	if (known !== undefined) {
 		return known
@@ -1243,9 +1172,15 @@ const objectOnly = (resolution: Resolution, key: CanonicalKey, walk: ObjectWalk)
 
 	walk.path.add(id)
 
-	const verdict = ownVerdict(resolution, home, walk)
+	const flat = flatAt(resolution, key)
+	const counted = (name: string) => name === "object" || (walk.arrays && name === "array")
+	const alternatives = unionSites(flat)
 	const only =
-		verdict.only && Arr.every(verdict.members, (site) => objectOnly(resolution, site, walk))
+		flat.stops.length === 0 &&
+		(flat.types.length > 0
+			? Arr.every(flat.types, counted)
+			: (alternatives.length > 0 || declaresProperties(flat)) &&
+				Arr.every(alternatives, (site) => objectOnly(resolution, site, walk)))
 
 	walk.path.delete(id)
 	walk.memo.set(id, only)
@@ -1254,8 +1189,8 @@ const objectOnly = (resolution: Resolution, key: CanonicalKey, walk: ObjectWalk)
 }
 
 /**
- * The value traits of one schema site, through `$ref`, that the style table's applicability checks
- * read (`inapplicable`): `primitive` when it declares types and none of them is an array or object
+ * The value traits of one schema site that the style table's applicability checks read
+ * (`inapplicable`): `primitive` when it declares types and none of them is an array or object
  * (an untyped schema is not primitive), and, for a `deepObject` value only, `nonObject` when it
  * admits a value that is not an object (PRM-27). No schema has neither trait. Parameters and form
  * Encoding entries share it.
@@ -1269,7 +1204,7 @@ const valueTraits = (
 		return { nonObject: false, primitive: false }
 	}
 
-	const types = typesAt(resolution, schema)
+	const { types } = flatAt(resolution, schema)
 	const objects = deepObject ? objectOnly(resolution, schema, walkOf(true)) : true
 
 	return { nonObject: !objects, primitive: types.length > 0 && !compound(types) }
@@ -1282,9 +1217,9 @@ const schemaOf = (source: Source): CanonicalKey | undefined =>
 	source.node.schema === undefined ? undefined : childKey(source.target, "schema")
 
 /**
- * Whether a styled parameter's value is an object (design 6.1): its schema, through `$ref`, admits
- * only objects, by `type: object`, by `properties` with no type, or by anyOf and oneOf members that
- * all do. Emit reads it to take the value as JSON.
+ * Whether a styled parameter's value is an object (design 6.1): its schema admits only objects, by
+ * `type: object`, by `properties` with no type, or by anyOf and oneOf members that all do. Emit
+ * reads it to take the value as JSON.
  */
 const objectValued = (resolution: Resolution, source: Source): boolean =>
 	source.node.schema !== undefined &&
@@ -1300,34 +1235,13 @@ const objectValued = (resolution: Resolution, source: Source): boolean =>
 type Branch = "flat" | "mixed" | "nested" | "other" | "scalar"
 
 /**
- * One branch walk: each resolved schema is classified once (`memo`), and a schema already on the
- * current path is a cycle, so the walk ends.
+ * One branch walk: each schema site is classified once (`memo`), and a site already on the current
+ * path is a cycle, so the walk ends.
  */
 interface BranchWalk {
 	readonly memo: Map<string, ReadonlySet<Branch>>
 	readonly path: Set<string>
 }
-
-/**
- * The keywords one schema declares that the branch walk reads, each none where absent: an `anyOf`,
- * `oneOf` or `enum` that is no array, or a `type` of another shape, makes the schema unreadable.
- */
-const branchKeywords = (value: unknown) =>
-	Result.flatMap(members(value), (schema) =>
-		struct(
-			schema,
-			{
-				anyOf: optionalMember(schema, "anyOf", array(anything)),
-				const: optionalMember(schema, "const", anything),
-				enum: optionalMember(schema, "enum", array(anything)),
-				nullable: optionalMember(schema, "nullable", anything),
-				oneOf: optionalMember(schema, "oneOf", array(anything)),
-				properties: optionalMember(schema, "properties", anything),
-				type: optionalMember(schema, "type", typeKeyword)
-			},
-			anything
-		)
-	)
 
 /**
  * The `enum` or `const` values of a scalar branch: at least one, each a string, a finite number or
@@ -1342,7 +1256,7 @@ const scalarValues = check(
 const scalarTypes: ReadonlySet<string> = new Set(["boolean", "integer", "number", "string"])
 
 /**
- * What one resolved schema declares on its own, before any member is walked: the branches it
+ * What one flattened schema declares on its own, before any member is walked: the branches it
  * settles (`kinds`), the anyOf and oneOf members whose branches it is the union of (`union`), and
  * the members of its object branch (`object`), when it has one.
  */
@@ -1355,19 +1269,13 @@ interface OwnBranches {
 const settled = (kinds: readonly Branch[]): OwnBranches => ({ kinds, union: [] })
 
 /**
- * The branches of a `type` list, the object branch's members read once for `object`.
+ * The branches of a `type` list, `null` among them (`other`), the object branch's members read
+ * once for `object`.
  */
-const typedBranches = (
-	resolution: Resolution,
-	home: CanonicalKey,
-	declared: {
-		readonly properties: Option.Option<unknown>
-		readonly type: Option.Option<string | readonly string[]>
-	}
-): OwnBranches => {
-	const types = typeNames(Option.getOrUndefined(declared.type))
+const typedBranches = (flat: FlattenedSchema<CanonicalKey>): OwnBranches => {
+	const { types } = flat
 	const kinds: Branch[] = []
-	if (types.length === 0 && Option.isNone(declared.properties)) {
+	if (types.length === 0 && !declaresProperties(flat)) {
 		return settled(["other"])
 	}
 
@@ -1381,49 +1289,40 @@ const typedBranches = (
 
 	const objects = types.length === 0 || Arr.contains(types, "object")
 
-	return objects ? { kinds, object: memberSites(resolution, home), union: [] } : settled(kinds)
+	return objects ? { kinds, object: memberSites(flat), union: [] } : settled(kinds)
 }
 
 /**
- * One resolved schema's own branches: an anyOf or oneOf beside no constraint of its own is the union
- * of its members' branches (beside `type`, `enum`, `const` or `properties` it fails closed); an
- * `enum` or `const` of strings, numbers and booleans is a scalar branch; then the `type` list, or
- * an untyped schema with `properties` (an object).
+ * One flattened schema's own branches: a walk that stopped is `other`; an anyOf or oneOf beside no
+ * constraint of its own is the union of its members' branches (beside `type`, `enum`, `const` or
+ * `properties` it fails closed); an `enum` or `const` of strings, numbers and booleans is a scalar
+ * branch; then the `type` list, or an untyped schema with `properties` (an object).
  */
-const ownBranches = (resolution: Resolution, home: CanonicalKey): OwnBranches => {
-	const keywords = readAt(resolution, home, branchKeywords)
-	if (Option.isNone(keywords)) {
+const ownBranches = (flat: FlattenedSchema<CanonicalKey>): OwnBranches => {
+	if (flat.stops.length > 0) {
 		return settled(["other"])
 	}
 
-	const declared = keywords.value
-	if (
-		resolution.line === "3.0" &&
-		Option.exists(declared.nullable, (nullable) => nullable === true)
-	) {
-		return settled(["other"])
-	}
-
-	const alternatives = unionSites(home, declared)
+	const constant = firstLocated(flat.nodes, (keywords) => keywords.const)
+	const listed = firstLocated(flat.nodes, (keywords) => keywords.enum)
+	const alternatives = unionSites(flat)
 	if (alternatives.length > 0) {
 		const constrained =
-			Option.isSome(declared.type) ||
-			Option.isSome(declared.enum) ||
-			Option.isSome(declared.const) ||
-			Option.isSome(declared.properties)
+			flat.types.length > 0 ||
+			listed !== undefined ||
+			constant !== undefined ||
+			declaresProperties(flat)
 
 		return constrained ? settled(["other"]) : { kinds: [], union: alternatives }
 	}
 
-	const values = Option.orElse(
-		Option.map(declared.const, (constant): readonly unknown[] => [constant]),
-		() => declared.enum
-	)
-	if (Option.isSome(values)) {
-		return settled([Result.isSuccess(scalarValues(values.value)) ? "scalar" : "other"])
+	const values: readonly unknown[] | undefined =
+		constant === undefined ? listed?.value : [constant.value]
+	if (values !== undefined) {
+		return settled([Result.isSuccess(scalarValues(values)) ? "scalar" : "other"])
 	}
 
-	return typedBranches(resolution, home, declared)
+	return typedBranches(flat)
 }
 
 /**
@@ -1431,17 +1330,12 @@ const ownBranches = (resolution: Resolution, home: CanonicalKey): OwnBranches =>
  * the strict nested test reads it), it is an anyOf or oneOf union (`union`, walked), or neither
  * (`flat`: an untyped member is scalar, as it is today).
  */
-const memberNesting = (resolution: Resolution, site: CanonicalKey): "flat" | "nested" | "union" => {
-	if (compound(typesAt(resolution, site))) {
+const memberNesting = (flat: FlattenedSchema<CanonicalKey>): "flat" | "nested" | "union" => {
+	if (compound(flat.types)) {
 		return "nested"
 	}
 
-	const composed = Option.exists(
-		readAt(resolution, follow(resolution, site), composition),
-		(declared) => Option.isSome(declared.anyOf) || Option.isSome(declared.oneOf)
-	)
-
-	return composed ? "union" : "flat"
+	return Arr.isReadonlyArrayNonEmpty(unionSites(flat)) ? "union" : "flat"
 }
 
 /**
@@ -1469,16 +1363,15 @@ const objectBranch = (nestings: readonly Branch[]): Branch => {
 }
 
 /**
- * The branches the schema at `key` admits, through `$ref`. A cycle is `other`, which refuses the
- * entry, so memoizing a result reached through one is sound.
+ * The branches the schema at `key` admits. A cycle is `other`, which refuses the entry, so
+ * memoizing a result reached through one is sound.
  */
 const branchesOf = (
 	resolution: Resolution,
 	key: CanonicalKey,
 	walk: BranchWalk
 ): ReadonlySet<Branch> => {
-	const home = follow(resolution, key)
-	const id = keyOf(home)
+	const id = keyOf(key)
 	const known = walk.memo.get(id)
 	if (known !== undefined) {
 		return known
@@ -1490,7 +1383,7 @@ const branchesOf = (
 
 	walk.path.add(id)
 
-	const own = ownBranches(resolution, home)
+	const own = ownBranches(flatAt(resolution, key))
 	const kinds = new Set<Branch>(own.kinds)
 	for (const site of own.union) {
 		for (const kind of branchesOf(resolution, site, walk)) {
@@ -1500,7 +1393,7 @@ const branchesOf = (
 
 	if (own.object !== undefined) {
 		const nestings = Arr.map(own.object, (site): Branch => {
-			const nesting = memberNesting(resolution, site)
+			const nesting = memberNesting(flatAt(resolution, site))
 
 			return nesting === "union" ? unionMember(branchesOf(resolution, site, walk)) : nesting
 		})
@@ -1728,8 +1621,12 @@ const schemaMarked = (resolution: Resolution, key: CanonicalKey, seen: Set<strin
 			Arr.some(
 				[
 					follow(resolution, key),
-					...subschemaSites(key, "allOf", node.allOf),
-					...unionSites(key, node)
+					...Arr.flatMap(["allOf", "anyOf", "oneOf"] as const, (name) =>
+						Arr.map(
+							Option.getOrElse(node[name], () => []),
+							(_, index) => childKey(key, name, String(index))
+						)
+					)
 				],
 				(at) => schemaMarked(resolution, at, seen)
 			)

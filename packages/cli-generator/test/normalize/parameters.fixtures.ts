@@ -151,6 +151,7 @@ export type ParameterFeature =
 	| "required parameter refused raises its operation"
 	| "unreadable parameter"
 	| "object-valued parameter"
+	| "deepObject over a 3.0 nullable object"
 
 /** A shape a line can write: 3.0 has no `null` type for a union branch. */
 const shapeOn = (line: SpecLine): Gen<Shape> =>
@@ -478,6 +479,13 @@ export const parameterSpace = steeredAt(drawnParameter, {
 		),
 		scalars: Option.none()
 	})),
+	"deepObject over a 3.0 nullable object": reaching((source) => ({
+		line: "3.0",
+		location: "query",
+		name: "q",
+		carrier: schemaCarrier("objectOrNull", Option.some("deepObject"), option(boolean)(source)),
+		scalars: Option.none()
+	})),
 	"deepObject built": reaching((source) => ({
 		location: "query",
 		name: "q",
@@ -716,8 +724,11 @@ type Traits = Readonly<{
 	cover: "strict" | "scalars" | "scalarsWithNested"
 }>
 
-/** The traits of each shape, read from the schema it writes. */
-const traitsOf = (value: Shape, line: SpecLine): Traits => {
+/**
+ * The traits of each shape, read from the schema it writes: alike on every line, a 3.0 nullable object as a 3.1 type
+ * list of object and null.
+ */
+const traitsOf = (value: Shape): Traits => {
 	const none = {
 		primitive: false,
 		compound: false,
@@ -746,9 +757,7 @@ const traitsOf = (value: Shape, line: SpecLine): Traits => {
 		case "anyOfFlat":
 			return { ...none, objectsOrArrays: true, objects: true }
 		case "objectOrNull":
-			return line === "3.0"
-				? { ...none, compound: true, objectsOrArrays: true, objects: true }
-				: { ...none, compound: true }
+			return { ...none, compound: true }
 		case "untyped":
 		case "flatOrNull":
 		case "cyclic":
@@ -1103,7 +1112,7 @@ const decided = (sketch: ParameterSketch): ParameterModelOutcome["outcome"] => {
 		return refused(refusal("STY-45/querystring-schema-fields"))
 	}
 	const where = sketch.location
-	const traits = traitsOf(carrier.shape, sketch.line)
+	const traits = traitsOf(carrier.shape)
 	const chosen = Option.getOrElse(carrier.style, (): Style =>
 		where === "path" || where === "header" ? "simple" : "form"
 	)
@@ -1369,6 +1378,13 @@ export const actualOf = (sketch: ParameterSketch) =>
 		return model
 	})
 
+/** Whether a sketch is a deepObject query parameter over `shape`. */
+const deepObjectOver = (sketch: ParameterSketch, shape: Shape): boolean =>
+	sketch.location === "query" &&
+	sketch.carrier.kind === "schema" &&
+	sketch.carrier.shape === shape &&
+	Option.exists(sketch.carrier.style, (style) => style === "deepObject")
+
 /** The features a sketch and its model reach. */
 export const parameterFeatures = (
 	sketch: ParameterSketch,
@@ -1418,6 +1434,10 @@ export const parameterFeatures = (
 			"deepObject nested under the bracket switch"
 		],
 		[has("PRM-27/non-object-schema"), "deepObject over a non-object"],
+		[
+			deepObjectOver(sketch, "objectOrNull") && sketch.line === "3.0",
+			"deepObject over a 3.0 nullable object"
+		],
 		[
 			Option.exists(
 				style,

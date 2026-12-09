@@ -128,12 +128,14 @@ export const settle = (resolution: Resolution, start: CanonicalKey): CanonicalKe
 
 /**
  * The schema graph of a document set: its nodes by canonical key, each schema `$ref` to the target
- * the resolution recorded, a `$ref` it recorded none for dangling, and the entry line's sibling rule.
+ * the resolution recorded, a `$ref` it recorded none for dangling, and the entry line's sibling and
+ * `nullable` rules.
  */
 export const schemaGraphOf = (resolution: Resolution): SchemaGraph<CanonicalKey> => ({
 	child: childKey,
 	key: keyOf,
 	node: (at) => nodeOption(resolution, at),
+	nullable: resolution.line === "3.0",
 	ref: (at) => {
 		const reference = referenceIn(resolution, at)
 

@@ -32,8 +32,8 @@ import type {
 	StyleName
 } from "#model/entities.ts"
 import { childPointer, isPointerWithin } from "#model/pointer.ts"
-import { flattenSchema, Stop } from "#model/schema-graph.ts"
-import type { FlattenedSchema, Located, SchemaGraph, SchemaKeywords } from "#model/schema-graph.ts"
+import { firstLocated, flattenSchema, Stop } from "#model/schema-graph.ts"
+import type { FlattenedSchema, SchemaGraph } from "#model/schema-graph.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { docsOf } from "#normalize/docs.ts"
@@ -50,15 +50,14 @@ import {
 import { headerMarks } from "#normalize/header-object.ts"
 import {
 	bracketChoiceCode,
-	compound,
 	deepObjectExplodeText,
 	formStyleRefusal,
+	isNested,
 	isStyleName,
 	partHeader,
 	PartHeaderOutcome,
 	scalarChoiceCode,
-	scalarCover,
-	typeNames
+	scalarCover
 } from "#normalize/parameters.ts"
 import type { ScalarCover } from "#normalize/parameters.ts"
 import { appliesDynamicKeyword, schemaKeyAt } from "#normalize/schemas.ts"
@@ -430,21 +429,7 @@ const flatOf = (
 	graph: SchemaGraph<CanonicalKey>,
 	schema: CanonicalKey | undefined
 ): FlattenedSchema<CanonicalKey> =>
-	schema === undefined ? { nodes: [], stops: [] } : flattenSchema(graph, schema)
-
-const firstLocated = <T>(
-	nodes: ReadonlyArray<Located<CanonicalKey>>,
-	read: (keywords: SchemaKeywords) => T | undefined
-): { readonly at: CanonicalKey; readonly value: T } | undefined => {
-	for (const located of nodes) {
-		const value = read(located.keywords)
-		if (value !== undefined) {
-			return { at: located.at, value }
-		}
-	}
-
-	return undefined
-}
+	schema === undefined ? { nodes: [], stops: [], types: [] } : flattenSchema(graph, schema)
 
 /**
  * The declared properties of a schema, each name once at its first definition, in document order,
@@ -526,7 +511,7 @@ const noFacts: ScalarFacts = { contentEncoding: undefined, format: undefined, ty
 const scalarFactsOf = (flat: FlattenedSchema<CanonicalKey>): ScalarFacts => ({
 	contentEncoding: firstLocated(flat.nodes, (keywords) => keywords.contentEncoding),
 	format: firstLocated(flat.nodes, (keywords) => keywords.format)?.value,
-	type: typeNames(firstLocated(flat.nodes, (keywords) => keywords.type)?.value)
+	type: flat.types
 })
 
 const factsOf = (graph: SchemaGraph<CanonicalKey>, flat: FlattenedSchema<CanonicalKey>): Facts => {
@@ -1860,23 +1845,19 @@ const partInputs = (
 	}))
 }
 
-const typesOf = (flat: FlattenedSchema<CanonicalKey>): readonly string[] =>
-	typeNames(firstLocated(flat.nodes, (keywords) => keywords.type)?.value)
-
 /**
  * An array root: typed array, or item schemas with no declared properties.
  */
 const isArrayBody = (flat: FlattenedSchema<CanonicalKey>, members: Members): boolean =>
 	(members.properties.size === 0 &&
 		(members.items !== undefined || members.prefixItems.length > 0)) ||
-	Arr.contains(typesOf(flat), "array")
+	Arr.contains(flat.types, "array")
 
 /**
  * An object root: not an array body, and typed object or with declared properties.
  */
 const isObjectBody = (flat: FlattenedSchema<CanonicalKey>, members: Members): boolean =>
-	!isArrayBody(flat, members) &&
-	(members.properties.size > 0 || Arr.contains(typesOf(flat), "object"))
+	!isArrayBody(flat, members) && (members.properties.size > 0 || Arr.contains(flat.types, "object"))
 
 /**
  * What a top-level part's rule comes to under the property rules (design 8.5 rules 2, 3 and 11):
@@ -2096,25 +2077,6 @@ const formContentTypeRefusal = (input: PartInput, expected: string): RefusalText
 		`The contentType of ${quoted(targetLabel(input.target))} differs from ${expected}, the type a form value is sent as.`,
 		childKey(input.actual, "contentType"),
 		`Remove contentType, or set it to ${expected}`
-	)
-
-/**
- * PRM-27 (design 6.1): a deepObject value is nested when its schema is an array, or declares a
- * property or additionalProperties schema whose type is or includes object or array. An untyped
- * member is not nested.
- */
-const isNested = (graph: SchemaGraph<CanonicalKey>, flat: FlattenedSchema<CanonicalKey>): boolean =>
-	typesOf(flat).includes("array") ||
-	Arr.some(
-		Arr.flatMap(flat.nodes, ({ at, keywords }) => [
-			...Arr.map(Record.keys(keywords.properties ?? {}), (name) =>
-				childKey(at, "properties", name)
-			),
-			...(Predicate.isObject(keywords.additionalProperties)
-				? [childKey(at, "additionalProperties")]
-				: [])
-		]),
-		(member) => compound(typesOf(flattenSchema(graph, member)))
 	)
 
 const compoundNested = (input: PartInput): RefusalText =>

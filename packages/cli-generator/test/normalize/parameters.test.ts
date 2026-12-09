@@ -2,7 +2,8 @@
  * Parameter Objects, as normalizeParameter decides them and the operation assembly reads them (design 6.1, 6.2): the
  * style table's row for every location, style, explode and allowReserved a line defines, its defaults taken from the
  * line's text and never a schema's; cookies by style form (or 3.2's cookie), an explode false cookie refused for good
- * on 3.2 and a form cookie over an array or object always (PRM-34); deepObject over an object only, its explode a later
+ * on 3.2 and a form cookie over an array or object always (PRM-34); deepObject over an object only (a 3.0 nullable
+ * object admitting null as a 3.1 type list does), its explode a later
  * line's correction, a nested value refused unless the author config's bracket switch sends it, and a scalar branch
  * sent only under the scalar switch, each switch's notice beside the value; explode where no value type fits and a
  * delimited style over a primitive refused; allowReserved and allowEmptyValue honored where the line gives them a
@@ -17,7 +18,7 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	actualOf,
@@ -47,6 +48,7 @@ export const parameterRules = property.explore(parameterSpace, {
 		"deepObject nested refused",
 		"deepObject nested under the bracket switch",
 		"deepObject over a non-object",
+		"deepObject over a 3.0 nullable object",
 		"deepObject scalars under the scalar switch",
 		"deepObject under both switches",
 		"explode not applicable",
@@ -85,9 +87,24 @@ export const parameterRules = property.explore(parameterSpace, {
 		kind: "specification",
 		name: "design 6.1's style table and parameter rules, applied to the drawn parameter"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/normalize/parameters.test.ts#parameterRules:ffffffffff.d:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"a 3.0 deepObject query parameter over `{ type: object, nullable: true }`: it was built as an object, where 3.1's `{ type: [object, null] }` is refused (PRM-27), since objectOnly read the 3.0 schema's type alone and branch walks read nullable by a branch of their own (neon-r2 cg-normalize#1)",
+			since: "2026-12-09"
+		}
+	],
 	budget: { floor: 25, steered: 512 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/model/schema-graph.ts",
+			original: "\t\tgraph.nullable &&\n",
+			replacement: "\t\tfalse &&\n",
+			why: "A 3.0 `nullable: true` admits no null among the flattened types, so a 3.0 deepObject over a nullable object is built as an object where 3.1's type list is refused (PRM-27); the property fails on its kept case."
+		},
 		{
 			file: "packages/cli-generator/src/normalize/parameters.ts",
 			original: '["deepObject", "form", "pipeDelimited", "spaceDelimited"]',

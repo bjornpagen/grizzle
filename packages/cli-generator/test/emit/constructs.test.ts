@@ -135,9 +135,9 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/parameters.ts",
-			original: "\tif (types.length > 0) {",
-			replacement: "\tif (types.length > (-1)) {",
-			why: "A deepObject's own verdict refuses every parameter as if its union admitted a scalar, so a union of objects alone is refused; the property fails (CATCH's evidence, mutant cea7370574)."
+			original: "\t\t(flat.types.length > 0\n",
+			replacement: "\t\t(flat.types.length > -1\n",
+			why: "objectOnly reads every schema as typed, so an untyped one's anyOf and oneOf members and its properties go unread and a union of objects alone is decided by an empty type list; the property fails (CATCH's evidence, mutant cea7370574, restated on the flattened walk)."
 		},
 		{
 			file: "packages/cli-generator/src/generate.ts",

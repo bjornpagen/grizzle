@@ -3,9 +3,9 @@ import { Array as Arr, Option, Record as Rec, Result } from "effect"
 import type { EventContract, EventData, RetryWhen, StreamEvent } from "#model/entities.ts"
 import { isObject } from "#model/json-tree.ts"
 import { isJsonPointer } from "#model/pointer.ts"
-import { childKey, nodeOption, settle } from "#normalize/document-set.ts"
+import { flattenSchema } from "#model/schema-graph.ts"
+import { childKey, nodeOption, schemaGraphOf, settle } from "#normalize/document-set.ts"
 import { holdsJsonContentSchema, schemaKeyAt } from "#normalize/schemas.ts"
-import { keyOf } from "#resolve/canonical.ts"
 import type { CanonicalKey } from "#resolve/canonical.ts"
 import type { Resolution } from "#resolve/index.ts"
 import {
@@ -52,18 +52,6 @@ const readUnion = objectRead((object) =>
 		{
 			anyOf: optionalMember(object, "anyOf", array(anything)),
 			oneOf: optionalMember(object, "oneOf", array(anything))
-		},
-		anything
-	)
-)
-
-/** The schemas a schema composes and the properties it declares. */
-const readComposed = objectRead((object) =>
-	struct(
-		object,
-		{
-			allOf: optionalMember(object, "allOf", array(anything)),
-			properties: optionalMember(object, "properties", members)
 		},
 		anything
 	)
@@ -206,49 +194,19 @@ const branchesOf = (resolution: Resolution, root: CanonicalKey): ReadonlyArray<C
 }
 
 /**
- * A branch and every schema its `allOf` composes, depth first, each after its references and each once.
- */
-const composedOf = (resolution: Resolution, branch: CanonicalKey): ReadonlyArray<CanonicalKey> => {
-	const seen = new Set<string>()
-	const walk = (at: CanonicalKey): ReadonlyArray<CanonicalKey> => {
-		if (seen.has(keyOf(at))) {
-			return []
-		}
-
-		seen.add(keyOf(at))
-		const composes = Option.getOrElse(
-			Option.flatMap(
-				Option.flatMap(nodeOption(resolution, at), readComposed),
-				(composed) => composed.allOf
-			),
-			(): ReadonlyArray<unknown> => []
-		)
-
-		return [
-			at,
-			...Arr.flatMap(composes, (_, index) =>
-				walk(settle(resolution, childKey(at, "allOf", String(index))))
-			)
-		]
-	}
-
-	return walk(branch)
-}
-
-/**
- * The schema of a branch's property `name`: the first schema the branch composes that declares it, after its
- * references.
+ * The schema of a branch's property `name`: the first schema the branch is the conjunction of that declares it, read
+ * through `$ref` and `allOf` by the walk bodies and parameters read theirs by (model/schema-graph.ts flattenSchema),
+ * after its references.
  */
 const propertyOf = (
 	resolution: Resolution,
 	branch: CanonicalKey,
 	name: string
 ): Option.Option<ReturnType<typeof schemaAt>> =>
-	Arr.findFirst(composedOf(resolution, branch), (at) =>
-		Option.exists(Option.flatMap(nodeOption(resolution, at), readComposed), (composed) =>
-			Option.exists(composed.properties, (properties) => Rec.has(properties, name))
-		)
-	).pipe(Option.map((at) => schemaAt(resolution, childKey(at, "properties", name))))
+	Arr.findFirst(
+		flattenSchema(schemaGraphOf(resolution), branch).nodes,
+		({ keywords }) => keywords.properties !== undefined && Rec.has(keywords.properties, name)
+	).pipe(Option.map(({ at }) => schemaAt(resolution, childKey(at, "properties", name))))
 
 /**
  * The one string a schema admits, by `const` or a one-member `enum`.

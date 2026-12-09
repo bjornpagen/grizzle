@@ -23,6 +23,7 @@ export interface SchemaKeywords {
 	readonly if: Json | undefined
 	readonly items: Json | undefined
 	readonly not: Json | undefined
+	readonly nullable: Json | undefined
 	readonly oneOf: Json | undefined
 	readonly prefixItems: ReadonlyArray<Json> | undefined
 	readonly properties: JsonObject | undefined
@@ -77,6 +78,7 @@ const keywordsOf = (node: JsonObject): Option.Option<SchemaKeywords> =>
 		if: keyword(node, "if", anything),
 		items: keyword(node, "items", anything),
 		not: keyword(node, "not", anything),
+		nullable: keyword(node, "nullable", anything),
 		oneOf: keyword(node, "oneOf", anything),
 		prefixItems: keyword(node, "prefixItems", list),
 		properties: keyword(node, "properties", object),
@@ -87,14 +89,17 @@ const keywordsOf = (node: JsonObject): Option.Option<SchemaKeywords> =>
 
 /**
  * A schema graph a walk reads: the node at a place, the place a `$ref` there names (none when the
- * graph cannot follow it), and the place below one. `key` is a place's identity. `siblings` is the line's `$ref` rule: from OpenAPI 3.1
- * (JSON Schema 2020-12) the keywords beside a `$ref` apply with its target; in 3.0 a `$ref` stands
- * for its target alone and its siblings are ignored.
+ * graph cannot follow it), and the place below one. `key` is a place's identity. `siblings` is the
+ * line's `$ref` rule: from OpenAPI 3.1 (JSON Schema 2020-12) the keywords beside a `$ref` apply with
+ * its target; in 3.0 a `$ref` stands for its target alone and its siblings are ignored. `nullable` is
+ * the line's `nullable` rule: in 3.0 `nullable: true` admits `null` beside the declared types; from
+ * 3.1 `nullable` is no keyword and `null` is a type like any other.
  */
 export interface SchemaGraph<K> {
 	readonly child: (at: K, ...tokens: readonly string[]) => K
 	readonly key: (at: K) => string
 	readonly node: (at: K) => Option.Option<Json>
+	readonly nullable: boolean
 	readonly ref: (at: K) => Option.Option<K>
 	readonly siblings: boolean
 }
@@ -127,11 +132,49 @@ export const Stop = Data.taggedEnum<StopDefinition>()
  * The schema objects a schema is the conjunction of, through `$ref` and `allOf`: the schema, its
  * `$ref` target, then its `allOf` members, depth first in document order, each place once, so a
  * graph that reuses members costs its size; and the places it stopped at, in the same order. A walk
- * with no stop read every one.
+ * with no stop read every one. `types` are the type names the schema declares: the first `type`
+ * among its objects, and `null` beside them where the line's `nullable` rule admits it (a 3.0
+ * `nullable: true` among its objects beside a declared type); none when no object declares a type.
  */
 export interface FlattenedSchema<K> {
 	readonly nodes: ReadonlyArray<Located<K>>
 	readonly stops: ReadonlyArray<Stop<K>>
+	readonly types: ReadonlyArray<string>
+}
+
+/**
+ * The first keyword `read` finds among a walk's objects, in walk order, with the place that declares it.
+ */
+export const firstLocated = <K, T>(
+	nodes: ReadonlyArray<Located<K>>,
+	read: (keywords: SchemaKeywords) => T | undefined
+): { readonly at: K; readonly value: T } | undefined => {
+	for (const located of nodes) {
+		const value = read(located.keywords)
+		if (value !== undefined) {
+			return { at: located.at, value }
+		}
+	}
+
+	return undefined
+}
+
+/**
+ * The type names a walk's objects declare (`FlattenedSchema.types`).
+ */
+const typesOf = <K>(
+	graph: SchemaGraph<K>,
+	nodes: ReadonlyArray<Located<K>>
+): ReadonlyArray<string> => {
+	const declared = firstLocated(nodes, (keywords) => keywords.type)?.value
+	const names: ReadonlyArray<string> = declared === undefined ? [] : Arr.ensure(declared)
+	const nullable =
+		graph.nullable &&
+		names.length > 0 &&
+		!Arr.contains(names, "null") &&
+		Arr.some(nodes, ({ keywords }) => keywords.nullable === true)
+
+	return nullable ? [...names, "null"] : names
 }
 
 type Frame<K> = Data.TaggedEnum<{
@@ -161,6 +204,7 @@ const noKeywords: SchemaKeywords = {
 	if: undefined,
 	items: undefined,
 	not: undefined,
+	nullable: undefined,
 	oneOf: undefined,
 	prefixItems: undefined,
 	properties: undefined,
@@ -253,5 +297,5 @@ export const flattenSchema = <K>(graph: SchemaGraph<K>, start: K): FlattenedSche
 		}
 	}
 
-	return { nodes, stops }
+	return { nodes, stops, types: typesOf(graph, nodes) }
 }
