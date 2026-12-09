@@ -95,7 +95,8 @@ or on a layer without `verify`, has no rows of its token contexts. A role that d
 whatever the payload.
 
 **Queries for a role are written over the role.** `query(MemberBlog)` and `ChangeSet.empty(MemberBlog)` see only what
-`member` does, write only the entries in its `write` list, and match only the contexts it declares. Anything else is a
+`member` does, write only the entries in its `insert` and `write` lists, an entry of its `insert` list by insertion
+alone, and match only the contexts it declares. Anything else is a
 type error, and another context, from a caller the types don't reach, is refused before any SQL.
 
 ### Contexts of a role
@@ -187,19 +188,20 @@ export const myAssignment = g.query(Sittings).rule((r) => {
   rows, an insert from a query whose child a member's row gives, states none outside it, and no statement checks it. Laws hold over every row: a key a row outside the world already holds is `refused` on that key, with the
   key you submitted as its witness.
 
-What a scope is not: a PostgreSQL view or policy. The role holds every table whole, so a direct SQL session as the role
-reads every row; a scope binds what the role's programs mean. The login is the boundary
+What a scope is not: a PostgreSQL view or policy. A scope installs neither, so a direct SQL session as the role reads
+what its entries give it, every row of each table it holds whole and each query entry's rows through that entry's view,
+whatever the claims bind; a scope binds what the role's programs mean. The login is the boundary
 ([Security model](#security-model)): whoever holds its password can open any of its roles with any claims, so no
 policy on the claims could hold them.
 
 ### Writing through a role
 
-A query entry in `write` is writable when it has one rule, all its columns come straight from one table, every column
+A query entry in `insert` or `write` is writable when it has one rule, all its columns come straight from one table, every column
 of that table it leaves out, a key column included, is fixed by the query to a constant or a claim, and every other
 match only filters. A field the table's family draws (a count, an end, an index, a tree's start) is the exception: the
 entry holds it among its columns, or leaves it out unfixed. `myPosts` qualifies: its columns come from `Post`, and the
-token fixes `author` and `org`. A `write` naming any other query entry is `RoleRefused` (`writeUnwritable`), with the
-reason.
+token fixes `author` and `org`. An `insert` or a `write` naming any other query entry is `RoleRefused` (`writeUnwritable`),
+with the reason.
 
 - **An insert fills the fixed columns.** A row the query could never return (a filter it fails, an absent claim) is
   the error `outsideWorld`.
@@ -253,7 +255,7 @@ it is, read offline from the committed snapshot. PostgreSQL answers:
 | SQLSTATE            | When                                                                                                                                                         |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 42501               | a table outside the role; a row its filter refuses; an UPDATE of a closed table, or a DELETE of one through a role, or an UPDATE through a query entry of a column outside it, in a key or fixed by a claim |
-| 42501               | an UPDATE or a DELETE through a role that states `insert`                                                                                                     |
+| 42501               | an UPDATE or a DELETE of a table the role writes only through an entry of its `insert` list, beyond the columns its families' upkeep updates (below) |
 | 42501               | `SET ROLE` to another login's role or the owner; `SET SESSION AUTHORIZATION` to anyone but the login; a call of another role's filter or probe function |
 | 22023               | `SET ROLE` or `SET SESSION AUTHORIZATION` to a role that does not exist                                                                                      |
 | 23502               | a NULL in a column, such as one an INSERT leaves out that is not generated (every column a writer supplies is NOT NULL, a family's hidden ones included); a generated field whose term has no value at the row, a closed read at a key its relation holds no row at; each reported by its table and column alone |
@@ -310,8 +312,9 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
   app, but it never reaches `PostViews`, which only another login's role writes. Give each trust domain its own login.
 - **A role's scope is its programs' meaning.** Every read a role's programs make of a member of a unit its claims bind
   reads the claimed keys' rows alone, and every write of one refuses a fact outside them, in the compiled statements
-  themselves ([The scope of a role](#the-scope-of-a-role)). No view or policy holds it: the role holds the unit's tables
-  whole, so a raw SQL session as the role reads every row, as a password holder could anyway by setting any claims.
+  themselves ([The scope of a role](#the-scope-of-a-role)). No view or policy of its own holds it: a raw SQL session as the role
+  reads what its entries give it, every row of a table it holds whole, as a password holder could anyway by setting any
+  claims.
 - **Claims are verified once, then decoded.** `verify` decides the token. grizzle decodes the value it returns, never
   the token's JSON text (so a key the token repeats is `verify`'s to refuse), through the contexts' fields. A present
   claim object missing a field or holding a value its field's encoder refuses (a text holding NUL or a lone surrogate
@@ -360,15 +363,24 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
   reaches its table through the column's domain, which judges it there.
 - SELECT on the whole view of each table it holds whole and on each of its query entries' views, and on no other view
   and no stored derived table. USAGE on a schema only resolves its names: every view's own grants decide who reads it.
-- On a table it writes through a whole-table entry: SELECT, INSERT and DELETE, and UPDATE when the table is mutable.
-- On a table it writes through a query entry: column SELECT and INSERT on every column, column UPDATE (when the table is
-  mutable) on each of the entry's columns outside every key that no claim fixes directly, and DELETE; never table-level
-  SELECT, INSERT or UPDATE.
-- On the owner of a family whose member it writes: column SELECT on what grizzle reads of the owner to fill the family
-  (its key, its count and ends, and the fields its members copy), and, when the owner is mutable, column UPDATE on that
-  family's count and ends; nothing else of the owner unless its `write` lists the owner.
-- A role that states `insert` holds the same, less every UPDATE and DELETE: SELECT and INSERT on each table it
-  writes, and column SELECT alone on a family's owner.
+- On a table it writes through a whole entry of its `insert` list: SELECT and INSERT. Of its `write` list, which names
+  only a mutable table: SELECT, INSERT, UPDATE and DELETE.
+- On a table it writes through a query entry: column SELECT on every column and column INSERT on every column but a
+  generated one, with the hidden columns grizzle fills for it; by its `write` list, DELETE and column UPDATE on each of
+  the entry's columns outside every key that its table's family does not draw, no claim fixes directly and PostgreSQL
+  does not generate; by its
+  `insert` list, neither. Never table-level SELECT, INSERT or UPDATE.
+- On the owner of a family whose member it writes, where it writes the owner through no entry: column SELECT on what
+  grizzle reads of the owner to fill the family (its key, its count and ends, and the fields its members copy). Where
+  the owner is mutable and the role writes the member in full (a closed member by `insert`, an open one by `write`),
+  column UPDATE on that family's count and ends, the owner's whole `insert` entry among the ways it writes it. Nothing
+  else of the owner unless its `write` lists the owner.
+- On a member it writes of a mutable owner's family, but a tree's, that it recounts (it writes the member in full, or
+  the owner whole by `write`): column UPDATE on the member's successor, which an append to a group sets on the one
+  stored member it follows, unless it holds UPDATE on the member whole.
+- Where an owner it updates copies a column into its family's members: column SELECT on the owner's group key and
+  copied columns and on the members' group and copies, and column UPDATE on the members' copies, which its update writes
+  in the same statement.
 - EXECUTE on:
   - one key probe (a function that looks a key up across the whole table) per key of such a table, and one unique
     probe per key over a selected side or a `pred` term whose collisions no other probe finds, for each writable query

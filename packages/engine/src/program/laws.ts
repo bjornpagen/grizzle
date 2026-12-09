@@ -176,7 +176,7 @@ export const lawsOf = (schema: AnySchema): ReadonlyArray<IdentifiedLaw<OwnLaw>> 
 
 /** What a statement given to lawsByStatement's lookup must be. */
 const aStatedStatement =
-	"a statement the schema states: one built by key, mutable, check, contained, mirrors, ordered, counted, tree or fold, which a level of the schema states"
+	"a statement the schema states: one built by key, mutable, race, check, contained, mirrors, unit, sealed, series, ordered, counted, tree or fold, which a level of the schema states"
 
 /** The canonical texts of the statements a statement value is owned as (schema/statements.ts statementTextsOf). */
 const ownedAs = (statement: unknown): ReadonlyArray<string> => {

@@ -155,6 +155,7 @@ stored members.
 | `pattern`    | `relation`, `field`, `patterns`: each `{ source, flags }` as that field spells it, one rule per field           |
 | `variant`    | `relation`, `field`, `variant`: a variant field's value is of one arm, each field of its type and its arm's check holding, one rule per field |
 | `generated`  | `relation`, `field`: a generated field whose term has no value at a row, a closed read at a key its relation lacks |
+| `sealed`     | `unit`: a sealed unit's seal, every row under it at a key inserted by the one transaction that founds it there   |
 | `above`      | `level`, `law`: a law of a level above the Db's, as that level states it, only ever in `refused.above` of an `above` refusal |
 
 A side is `{ relation, terms, selection }`. `terms` are in the order the rule pairs them, each `{ kind: "field", field }`
@@ -169,10 +170,11 @@ Every rule carries its catalog entry, `entry: { kind, name, source }`, the same 
 what it is: `sameLaw` reads it, but its identity, the schema's fingerprint and the installation do not, so a changed entry
 drafts no migration and only rewrites the snapshot's record and the served files. Declare one with
 `law({ name, source }, declaration)`, any two nonempty texts (a catalog's name for the rule and the specification
-section it reads, say), at the declaration the rule comes from: a statement, for every rule it states; a relation, for
+section it reads, say), at the declaration the rule comes from: a statement, for every rule it states, a sealed unit's seal and a series' containment among them; a relation, for
 its primary key's rule; a `generated(type, term)` field, for its generated rule; a `str.regex`, `str.and` or `str.bytes`
 type, for the pattern rule of every stored field it types, one entry for the type whatever field it types, a drawn,
-accumulated or generated field of it included; and a domain, grizzle's own `natural` among them, for its rule. `law(...)` returns a copy of the declaration carrying the entry and leaves the declaration as it
+accumulated or generated field of it included; and a domain, grizzle's own `natural` among them, for its rule. No
+declaration names a variant field's rule, which carries the entry grizzle derives. `law(...)` returns a copy of the declaration carrying the entry and leaves the declaration as it
 was, so declare the copy where you use it. Every rule so declared carries `{ kind: "declared", name, source }`, in
 `lawsOf`, in `lawsByStatement` and in every refusal that names it, a refusal by a rule of a level above included. A rule
 nothing declares one for carries `{ kind: "derived", name, source }`: a check and a domain by their own names, any
@@ -186,10 +188,11 @@ lists every rule the schema states, each once, as `{ law, id }`: `law` exactly a
 it, its entry included, so every rule an outcome over the schema names is one of them, and `id` the one a refusal names it by, a refused
 law's own. Name the rules you handle by their ids once, then read a refusal's `laws` by `id`, with no search and no
 table of ids of your own. In order, however you declared the schema: each table's primary key, by table
-name; the rules of the schema's statements in canonical order, one for a key, check, containment, family, tree or fold,
-two containments for a mirrors, none for `mutable`; each domain's, by
-name; then each stored field's pattern rule and each generated field's rule, by table name and each table's fields in
-declared order. A rule two statements state, such as a key over a table's primary key, is listed once. A pattern every
+name, level by level; the rules of the schema's statements in canonical order, one for a key, check, containment,
+series, family, tree or fold, two containments for a mirrors, none for `mutable`, `race` or a unit; each domain's, by
+name, level by level; then each stored field's pattern rule, then each variant field's rule, then each generated field's
+rule, each level by level, by table name and each table's fields in declared order; then each sealed unit's seal rule,
+by unit name. A rule two statements state, such as a key over a table's primary key, is listed once. A pattern every
 text matches, such as `"^.*$"` under `"su"`, states no rule: grizzle drops it, and the column is plain text. Neither
 does a domain's pattern, whose refusal names the domain, nor a closed relation's, whose rows the schema fixes. A
 domain only a login's context field names is the login's, never the schema's: PostgreSQL checks a claim against it where a
@@ -198,8 +201,8 @@ statement reads it, and no write is refused by it. Each call compiles the rules,
 `lawsByStatement(schema)` compiles the rules once and gives a lookup: bind it once,
 `const lawsOfStatement = lawsByStatement(schema)`, then `lawsOfStatement(statement)` lists the rules that statement
 states, each a `{ law, id }` of `lawsOf(schema)`'s list, in its order, so a statement's rule is matched to a refusal's
-`laws` by `id`: two containments for a mirrors, none for `mutable`, and
-a rule two statements state is each one's. A statement is its canonical form, so
+`laws` by `id`: two containments for a mirrors, a sealed unit's seal rule, none for `mutable`, `race` or an unsealed
+unit, and a rule two statements state is each one's. A statement is its canonical form, so
 an equal statement built again is the same one, at any level. A lookup compiles nothing, and throws `CompileError` for a
 statement no level of the schema states.
 
@@ -363,7 +366,8 @@ fails with its `CallError`, by its `_tag`:
     server sent it), a server that offered no OAUTHBEARER, or a token that is no b64token; or the
     server asked for a password over its Unix socket or a WebSocket, where grizzle sends none (`PasswordAsked`).
 - **`unavailable`**: no session could be had for now, for a cause that may pass. Its `reason` is `{ _tag }`, a cause
-  of a closed set read off the SQLSTATE or the socket's code, never off the message:
+  of a closed set read off the server's SQLSTATE, the socket's code, or the state of grizzle's own layer, live source
+  or verifier, never off a message:
   - `connectionRefused`: nothing accepted the connection at its address, ECONNREFUSED or ENOENT (a Unix socket's file
     that is not there);
   - `hostUnreachable`: no route reaches the host, EHOSTUNREACH, ENETUNREACH, EHOSTDOWN or ENETDOWN;
@@ -376,6 +380,8 @@ fails with its `CallError`, by its `_tag`:
     or stopping);
   - `tooManyConnections`: 53300, the server's or the role's connection limit;
   - `layerReleased`: the `DbLayer` the Db was opened under, or a live read registered on, was released;
+  - `verifierUnavailable`: the layer's `verify` could not judge the call's token now (`VerifierUnavailable`), its
+    verifier's service down or unreachable: no token was refused, and the same call may pass once it answers;
   - `sessionLost`: a session of a live read's source, its listener's or its leader's, was lost with no report of the
     server's (one the server ended with a report reads by its SQLSTATE, 57P01 as `serverDown`), its connection having
     ended; pg's own refusal of a query on a connection still standing is `failed`, never a lost session;
@@ -401,7 +407,7 @@ fails with its `CallError`, by its `_tag`:
 
 | Stage        | Reason                                                                                                                                                                                                                                                                                                              |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config`     | `DbConfigRefused`; `ConnectionEnvironmentRefused`, a process environment that sets `PGREPLICATION`                                                                                                                                                                                                                  |
+| `config`     | `DbConfigRefused`; `ConnectionEnvironmentRefused`, a process environment that sets `PGREPLICATION`; `ServedLoginRefused`, a `DbLayer` handed the served file of another login; `LiveSourceMissing`, a `DbLayer` of a login that serves a read where no `LiveSource.layer` of its installation is provided                                                                                                                                                                                                                |
 | `role`       | `RoleOutsideLayers`                                                                                                                                                                                                                                                                                                 |
 | `token`      | `TokenMalformed`, a token that is no token68 (a JWT is one), refused before `verify` runs; `TokenRefused`, `verify`'s refusal or throw (the throw is its `cause`); `VerifierUnavailable`, `verify` unable to judge the token now, the one reason whose `retry` is `safe`; `ClaimRefused`, a payload that does not decode through the role's contexts; `ExpiryRefused`, an `exp` that is no number of seconds since the epoch |
 | `schema`     | `CompileError`; `AttestationRefused`, attested facts that do not decode through the role's attested contexts                                                                                                                                                                                                      |
@@ -424,7 +430,7 @@ A call's `CallError` is read from the reason that failed it, each reason a class
 | `TransientFailure`, its reason the `CallError`'s `reason`                                                                                                                    | `transient`     |
 | `StaleSnapshot`: `Migrating` or `Migrated` ([Deploying](operations.md#deploying))                                                                                                         | `stale`         |
 | a COMMIT sent and never answered: the change may have committed                                                                                                              | `commitUnknown` |
-| an `OpenError` of a call that opened its own Db, over HTTP: its token reasons `tokenRefused`, a role no layer serves `route`, the rest `failed`                                 | as listed       |
+| an `OpenError` of a call that opened its own Db, over HTTP: `VerifierUnavailable` `unavailable`, its reason `verifierUnavailable`; every other token reason `tokenRefused`; a role no layer serves `route`; the rest `failed` | as listed       |
 
 **`InputRejected`** is a ChangeSet member's `explain` of a call whose `once` would be `refused` before any SQL, by two
 rows one stratum adds at one key, or a nested row's generated field with no value: its `refused` and `witness` are
@@ -552,20 +558,28 @@ relation. Each site takes a borrow, needs none, or is a fault:
   unit's whole key, bound to the call, so the call borrows the unit exclusively there; `mutable(R)` is admitted only
   where R's key leads with a unit's heading. An insert into a unit's relation borrows the unit exclusively at the key it
   binds. A family member outside every unit is written under its owner's unit at its group: every write of a member
-  there writes its owner there, exclusively. Any other insert outside every unit is an append to a relation no role
-  updates or deletes, arbitrated at a whole declared key, which PostgreSQL's unique check decides, or at a primary key
+  there writes its owner there, exclusively. A write of a relation a series is declared over borrows the series' one
+  lock exclusively, at no key, from before its first statement ([The series](schema.md#the-series)). Where a served
+  member reads a group of a relation's rows, the rows whose foreign key references one row, every served write of the
+  relation borrows that row's place exclusively at the group of each row it makes or changes: the referenced row's
+  declared unit, or else its derived unit at the referenced key ([Units](schema.md#units)). Any other insert outside
+  every unit is an append to a relation no role updates or deletes, arbitrated at a whole declared key, which PostgreSQL's unique check decides, or at a primary key
   holding a range by its exclusion constraint, whose 23P01 at a row another call committed after the statement's
   snapshot is `UnseenOccupant`, which the call run again reads.
 - **A read.** A read of a unit's rows at the unit's whole key is held, whatever its shape, negated, counted or grouped:
   the key bound to the call's parameters, input or context, or to the fields of a row a point lookup finds at a whole
-  declared key, the call borrowing the unit shared there. Outside every unit, a read is sealed where it reads a
+  declared key, the call borrowing the unit shared there. A read of a family's members at its group is held under the
+  owner's unit shared there. A read of a relation a series is declared over, by a call that writes it, is held by the
+  series' lock, whatever its shape; a call that only reads it takes no lock, its read judged as any below. A read of a
+  group of a relation's rows, positive, negated or counted, borrows the group's place shared there, where every write
+  of the relation is a ChangeSet's, which borrows that place exclusively. Outside every unit, a read is sealed where it reads a
   relation no role writes, an arbitration, the row an arbitration fixed, or the one row a declared containment carries
   from the row another read of its statement finds; a positive read at a whole declared key of a relation every role
   only inserts into is an immutable fact, gated: every row the write writes is joined with each such fact its
   statement reads, so a call that finds nothing writes nothing, and a write after a statement that read one is joined
   with a row its call wrote, which a row it holds under a unit or a series is not, since that row may have been
   committed before the call. Any other read of rows another call can write, and any read of the absence or a count of
-  a relation a role inserts outside every unit, is a fault; where such a read binds a group of a relation that roles
+  a relation a role inserts outside every unit, series and group, is a fault; where such a read binds a group of a relation that roles
   write by direct SQL, which borrows no lock where a ChangeSet's write of the group would, the fault is those roles',
   `direct`. A stored derived relation is one every role only inserts into exactly where its upkeep only
   inserts: its unit sealed, or its definition monotone, negating and folding nothing a write can change, over closed
@@ -578,8 +592,8 @@ relation. Each site takes a borrow, needs none, or is a fault:
   refuses the call. A check of a unit's row some role updates or deletes is held where the referencing row sits in
   that unit and its key references the unit's key, which the write borrows.
 
-Every call takes all its locks in one statement before its first read, in one order generate gives every unit and
-series of the installation, so two calls never wait on each other in a cycle; the locks the commit's law judge takes
+Every call takes all its locks in one statement before its first read, in one order generate gives every unit, derived
+unit and series of the installation, so two calls never wait on each other in a cycle; the locks the commit's law judge takes
 come after them, so an installation whose borrows need an order that cycles, a lock one ChangeSet takes before its
 judge's and another at its judge, is refused, `LockOrderCycle`, naming each edge and the ChangeSet that needs it: hold
 one of the keys under another unit. That statement reads every key at its own snapshot, before its locks, so where a
@@ -594,11 +608,11 @@ statement it sits in, by its place among the statements a call sends, and the re
 
 | Fault              | What fails                                                                                                   | Fix                                                                                     |
 | ------------------ | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| `update`, `delete` | an update or a delete of a relation outside every unit at no whole key of its primary key the call binds, so no lock holds the rows it changes | bind its primary key to the call's parameters, input or context, or declare the relation mutable in a unit whose key the write binds |
+| `update`, `delete` | an update or a delete of a relation outside every unit, whose rows no lock holds                              | declare the unit the relation's key leads with, which `mutable` needs, and bind its key |
 | `key`              | a read or write of a unit's rows that binds no key of it, the unit's fields it leaves unbound                | bind them to the call's parameters, input or context, or, where it binds other fields, declare that those determine them: a key over those fields of an insert-only relation that holds them, the relation itself or one a chain of its declared containments reaches |
-| `borrow`           | a read of rows another call can write, outside every unit, at no whole key of an immutable fact               | read it inside a unit the call borrows, or at a whole declared key of an insert-only relation |
+| `borrow`           | a read of rows another call can write, outside every unit, series and group, at no whole key of an immutable fact | read it inside a unit the call borrows, or at a whole declared key of an insert-only relation |
 | `direct`           | a read of rows at a group, outside every unit, that the roles it names write by direct SQL, which borrows no lock | write the relation in those roles through a ChangeSet, whose writes borrow the group's lock |
-| `absence`          | a negated or counted read of a relation a role inserts, outside every unit                                   | read it inside a unit the call borrows, or arbitrate a whole declared key               |
+| `absence`          | a negated or counted read of a relation a role inserts, outside every unit, series and group                 | read it inside a unit the call borrows, or arbitrate a whole declared key               |
 | `gate`             | a write not joined with an immutable fact its statement reads (`unjoined`), one after a statement that read such a fact, joined with no row its call wrote (`unowned`), or one before the statement that first reads it (`early`) | join the write with the fact in one statement                                           |
 | `law`              | a rule a trigger holds reads a row another call can make true unseen, joined to the written row at the fields it names, a group no single row both reference holds | declare a unit holding both relations at those fields; where it names none, hold it in the unit that holds the rule's rows, or key it to the written row |
 | `check`            | a foreign key check of a unit's row a role changes, at referencing fields the call binds to none of its values | bind the referencing fields to the call's parameters, input or context                 |
