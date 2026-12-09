@@ -1283,9 +1283,10 @@ const trackedStatementsReset = (
  * The substrate of a case over the database `take` gives it (from a need of the toolchain's resources, which a runner's
  * worker opens once and each case takes from): an admin connection to it as the owner, and the substrate built over
  * both (build), every connection drawing from the worker's budget on the database's member (test/support/runner.ts),
- * its schemas, roles, sessions and psql writers released as the case's scope closes, then the entries
- * pg_stat_statements holds of the database reset where the case turned it on there (trackedStatementsReset), its
- * sessions all closed, before the admin connection closes and the database goes back to its need.
+ * its schemas, roles, sessions and psql writers released as the scope it is taken in closes (its case's, or a check's
+ * own: freshTakes), then the entries pg_stat_statements holds of the database reset where the case turned it on there
+ * (trackedStatementsReset), its sessions all closed, before the admin connection closes and the database goes back to
+ * its need.
  */
 const substrateOver = (
 	form: string,
@@ -1342,6 +1343,21 @@ const freshCases = <T>(
 				})
 		)
 	}
+}
+
+/**
+ * A need whose resource is a take of freshCases' (`form` over `template`) itself, unrun: a check runs it in a scope of
+ * its own, which holds the clone and its substrate and releases them as it closes, the clone's statement statistics
+ * reset then (substrateOver), while the case runs on. A need's resource is held until its case ends whatever scope its
+ * check yields it in (the toolchain's Resources, since 6b04c8d), so a check that reads what a release leaves takes
+ * what it releases here.
+ */
+const freshTakes = <T>(
+	form: string,
+	template: SubstrateTemplate<T>
+): TemplateNeed<Effect.Effect<SubstrateCase<T>, NeedFailed, Scope.Scope>> => {
+	const cases = freshCases(form, template)
+	return { ...cases, open: Effect.map(cases.open, (take) => Effect.succeed(take)) }
 }
 
 declare const caseBrand: unique symbol
@@ -1930,6 +1946,16 @@ export class Substrate extends Context.Service<Substrate, SubstrateShape>()(
 	 */
 	static readonly fresh = <T>(template: SubstrateTemplate<T>): TemplateNeed<SubstrateCase<T>> =>
 		freshCases("Substrate.fresh", template)
+	/**
+	 * A take of Substrate.fresh's case over `template`, which a check runs in a scope of its own, released as that scope
+	 * closes while the case runs on (freshTakes): for a case about what a substrate's release leaves
+	 * (forms.test.ts trackedStatementsLeaveWithTheirCase), which Substrate.fresh's substrate, held until its case ends,
+	 * cannot read.
+	 */
+	static readonly freshTake = <T>(
+		template: SubstrateTemplate<T>
+	): TemplateNeed<Effect.Effect<SubstrateCase<T>, NeedFailed, Scope.Scope>> =>
+		freshTakes("Substrate.freshTake", template)
 	/**
 	 * One case's owner transaction on the worker's own clone of `template` (RolledBack), the clone held across the
 	 * worker's cases, the transaction on a session of the case's own (caseSession), rolled back when the case ends and

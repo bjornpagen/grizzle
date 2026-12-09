@@ -10,7 +10,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Scope } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
@@ -448,10 +448,11 @@ export const oneOfTemplates = property.exhaust(finite(oneOfCase), {
  * in filled pg_stat_statements.max, which evicted a later case's own (rule-delta-reads.test.ts, lane MIGRATE). Each
  * case turns it on in its clone or not, as the clone's setting or the owner's in it, at either level, runs a statement
  * on a session of the clone's that begins after, finds its clone's statements counted exactly where it turned it on,
- * releases its clone, and finds none of them left.
+ * releases its clone, and finds none of them left. It takes its clone in a scope of its own (Substrate.freshTake),
+ * which it closes to release it: a need's resource is held until its case ends, whatever scope a check yields it in.
  */
 export const trackedStatementsLeaveWithTheirCase = property.exhaust(finite(trackingGen), {
-	needs: { clone: Substrate.fresh(baseSubstrate) },
+	needs: { clones: Substrate.freshTake(baseSubstrate) },
 	situations: [
 		"untracked",
 		"tracked by the database at top",
@@ -460,13 +461,14 @@ export const trackedStatementsLeaveWithTheirCase = property.exhaust(finite(track
 		"tracked by the owner in the database at all"
 	] satisfies ReadonlyArray<Reached<TrackingFeature>>,
 	check:
-		({ clone }, k: Case<TrackingFeature>) =>
+		({ clones }, k: Case<TrackingFeature>) =>
 		(tracking) =>
 			Effect.gen(function* () {
+				const take = yield* clones
 				const outer = yield* Effect.scope
 				const { statistics, oid } = yield* Effect.scoped(
 					Effect.gen(function* () {
-						const { substrate } = yield* clone
+						const { substrate } = yield* take
 						const statistics = yield* Scope.provide(
 							connect(substrate.cluster, {
 								database: pgCluster.owner,
@@ -503,7 +505,16 @@ export const trackedStatementsLeaveWithTheirCase = property.exhaust(finite(track
 		name: "a case's clone leaves no statement statistics past the case, whatever setting of the clone's own counted them"
 	},
 	box: "no tracking, and tracking as the clone's setting or the owner's in it, at top and at all",
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"test/pg/substrate/forms.test.ts#trackedStatementsLeaveWithTheirCase:-:1.0.0"
+			),
+			reason:
+				"Tracked by the database at top, the first tracked case: its clone, taken by yielding Substrate.fresh's resource inside the check's own Effect.scoped, was held past that scope's close once the toolchain took each need's resource in its case's scope (vendor/toolchain 6b04c8d, in at grizzle ea33dd2e3), so the release had not run when the check read the clone's entries, and the `SELECT 1` its counted session ran was left (1 entry, where 0); the clone is taken in the check's own scope (Substrate.freshTake)",
+			since: "2026-12-09"
+		}
+	],
 	kills: [
 		{
 			file: "test/support/substrate/substrate.ts",
