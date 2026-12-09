@@ -234,9 +234,10 @@ export interface WriteFact extends Joined {
 	/**
 	 * Each field the write sets in the rows it makes, with what the value it sets there is bound to (AssignedValue): an
 	 * INSERT's every column it proposes (a MERGE's WHEN NOT MATCHED INSERT's too), as its arbitration's values carry them,
-	 * and each field an update assigns (an UPDATE's SET, a MERGE's WHEN MATCHED UPDATE's, an ON CONFLICT DO UPDATE's).
-	 * The row it makes holds that value there, whatever the row it updates held; a field it sets nothing in keeps the
-	 * updated row's. None for a delete.
+	 * and each field an update assigns (an UPDATE's SET, a MERGE's WHEN MATCHED UPDATE's, an ON CONFLICT DO UPDATE's),
+	 * and each stored generated field its assignments change, at its generation over the row it makes (ReadBinding
+	 * `computed`, program/isolation/extract.ts regeneratedBinding). The row it makes holds that value there, whatever the
+	 * row it updates held; a field it sets nothing in keeps the updated row's. None for a delete.
 	 */
 	readonly sets: ReadonlyArray<FieldAssigned>
 	/**

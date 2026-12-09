@@ -1443,20 +1443,40 @@ const callThrough = (by: CallBinding, source: FromSource): CallBinding => {
 
 /**
  * The columns of an UPDATE's target whose value its write leaves as its target's read found it: every column but one
- * it assigns another value (keeps) and a stored generated column over one of those (ExtractNames `generatedOf`), which
- * PostgreSQL computes again from the row it writes.
+ * it assigns another value (keeps) and a stored generated column over one of those (regeneratedBy).
  */
 const unchangedBy = (s: Update, names: ExtractNames): ((column: string) => boolean) => {
 	const assigned = new Set(s.set.flatMap((a) => (keeps(a, s.alias) ? [] : [a.column])))
-	const relation = names.relationOf(s.table)
-	const regenerated = (relation === undefined ? [] : names.generatedOf(relation)).filter((g) =>
-		levelPreorder(g.expr).some(
-			(x) => x.kind === "column" && x.table === undefined && assigned.has(x.column)
-		)
-	)
-	const changed = new Set([...assigned, ...regenerated.map((g) => g.column)])
+	const changed = new Set([
+		...assigned,
+		...regeneratedBy(names.relationOf(s.table), assigned, names).map((g) => g.column)
+	])
 	return (column) => !changed.has(column)
 }
+
+/**
+ * The stored generated columns of `relation`'s table (ExtractNames `generatedOf`) an update that assigns the columns
+ * `assigned` another value (keeps) changes, which PostgreSQL computes again from the row it writes: each whose
+ * generation expression reads one of those (generationReads).
+ */
+const regeneratedBy = (
+	relation: string | undefined,
+	assigned: ReadonlySet<string>,
+	names: ExtractNames
+): ReadonlyArray<Generation> =>
+	(relation === undefined ? [] : names.generatedOf(relation)).filter((g) =>
+		generationReads(g).some((column) => assigned.has(column))
+	)
+
+/** The columns of the row a generation expression reads (Generation `expr`), each once, in column order. */
+const generationReads = (g: Generation): ReadonlyArray<string> =>
+	[
+		...new Set(
+			levelPreorder(g.expr).flatMap((x) =>
+				x.kind === "column" && x.table === undefined ? [x.column] : []
+			)
+		)
+	].toSorted(compareStrings)
 
 /**
  * The column of a data-modifying statement's target a RETURNING target reads that holds the value its target's read
@@ -2395,9 +2415,23 @@ const keeps = (a: Assignment, target: string | undefined): boolean =>
 
 /**
  * What an assignment's value binds (Walk #assigns): a binding (BoundTo), or a change made only in rows a correlated
- * read finds (KeyedSet).
+ * read finds (KeyedSet); or what a stored generated column an update's assignments change holds in the row it makes
+ * (Regenerated).
  */
-type SetBinding = BoundTo | KeyedSet
+type SetBinding = BoundTo | KeyedSet | Regenerated
+
+/**
+ * A stored generated column an update changes (regeneratedBy), which PostgreSQL computes again from the row it makes:
+ * its generation expression's value (`spelled`, sql/print.ts printExpr) over each column it reads (`inputs`,
+ * generationReads), bound to what the update assigns there, or, where it assigns nothing there, to the updated row's own
+ * column, which the row it makes keeps (facts.ts ReadBinding `computed`, once its inputs resolve in the statement's
+ * body).
+ */
+interface Regenerated {
+	readonly kind: "regenerated"
+	readonly spelled: string
+	readonly inputs: ReadonlyArray<{ readonly column: string; readonly by: BoundTo }>
+}
 
 /**
  * An assignment that changes its column only in the rows whose columns `at` binds (analysis/isolation/facts.ts
@@ -2460,6 +2494,36 @@ const keyedSet = (
 		statement
 	).filter((b) => b.by.kind !== "class" && b.by.kind !== "own" && callOf(b.by) !== undefined)
 	return isNonEmpty(at) ? { kind: "keyed", at } : undefined
+}
+
+/**
+ * What the stored generated column `g` an update changes holds in the row it makes (Regenerated): its generation over
+ * each column it reads, bound to what the update assigns there (`assigned`, Walk #assigns) or, where it assigns nothing
+ * there, to the column of the row `target` names under `scope` (carriedAt), which the row it makes keeps; a copy's
+ * generation, which computes nothing, its one column's binding itself. None where an input binds nothing: an
+ * assignment bound to nothing or changing its column only in some rows (KeyedSet), or a column of a row no alias names.
+ */
+const regeneratedBinding = (
+	g: Generation,
+	assigned: ReadonlyMap<string, BoundTo | KeyedSet | undefined>,
+	target: string | undefined,
+	scope: Scope
+): SetBinding | undefined => {
+	const reads = generationReads(g)
+	const inputs = reads.flatMap((column) => {
+		const by = assigned.has(column)
+			? assigned.get(column)
+			: target === undefined
+				? undefined
+				: carriedAt(scope, target, column)
+		return by === undefined || by.kind === "keyed" ? [] : [{ column, by }]
+	})
+	if (inputs.length < reads.length) {
+		return undefined
+	}
+	return g.expr.kind === "column"
+		? inputs[0]?.by
+		: { kind: "regenerated", spelled: printExpr(g.expr), inputs }
 }
 
 /** The values a MERGE's WHEN clause assigns. */
@@ -2694,7 +2758,9 @@ export class Walk<Top extends Arrival> {
 	 * The assignments of the update `at` writes of the row `target` names, each column with what its value binds under
 	 * `scope` (carriedBinding), none for a value it binds to nothing (WriteFact `sets`), or, where it changes the column
 	 * only in rows a correlated read finds, the row's columns that read binds (keyedSet); a column assigned that row's
-	 * own value, as a generation anchor is (sql/generation.ts assignments), sets nothing, the row keeping it.
+	 * own value, as a generation anchor is (sql/generation.ts assignments), sets nothing, the row keeping it. And where
+	 * `at` is an update, each stored generated column its assignments change (regeneratedBy), with what PostgreSQL
+	 * computes again there (regeneratedBinding).
 	 */
 	#assigns(
 		at: number | undefined,
@@ -2703,21 +2769,33 @@ export class Walk<Top extends Arrival> {
 		scope: Scope,
 		ctes: Ctes
 	): void {
+		const assigned = new Map(
+			assignments.flatMap((a): ReadonlyArray<readonly [string, BoundTo | KeyedSet | undefined]> =>
+				keeps(a, target)
+					? []
+					: [
+							[
+								a.column,
+								keyedSet(a, target, scope, ctes, this.#statement) ??
+									carriedBinding(a.value, scope, this.#statement.slotOf)
+							]
+						]
+			)
+		)
+		const w = at === undefined ? undefined : this.#statement.sinks[at]
+		const names = this.#statement.names
+		const regenerated =
+			w?.kind === "write" && w.op === "update"
+				? regeneratedBy(names.relationOf(w.table), new Set(assigned.keys()), names)
+				: []
 		this.#sets(
 			at,
-			new Map(
-				assignments.flatMap((a): ReadonlyArray<readonly [string, SetBinding | undefined]> =>
-					keeps(a, target)
-						? []
-						: [
-								[
-									a.column,
-									keyedSet(a, target, scope, ctes, this.#statement) ??
-										carriedBinding(a.value, scope, this.#statement.slotOf)
-								]
-							]
+			new Map<string, SetBinding | undefined>([
+				...assigned,
+				...regenerated.map(
+					(g) => [g.column, regeneratedBinding(g, assigned, target, scope)] as const
 				)
-			)
+			])
 		)
 	}
 
@@ -3612,9 +3690,9 @@ const noneCarried: ReadonlyMap<string, BoundTo> = new Map()
  * the statement's extraction, with every walk and every query of the statement it keys: no fact holds it.
  */
 export class Statement {
-	/** What the statement makes, each a place its reads feed (Feeds): each write of its DML, with the columns an update
-	 * assigns, each with what its value binds (Walk #assigns), none for an insert or a delete; and each carrier a core
-	 * of it fills. */
+	/** What the statement makes, each a place its reads feed (Feeds): each write of its DML, with the columns it sets,
+	 * each with what its value binds (WriteFact `sets`): an insert's columns it proposes, an update's it assigns and the
+	 * stored generated columns those change (Walk #assigns), none for a delete; and each carrier a core of it fills. */
 	readonly sinks: Array<
 		| {
 				readonly kind: "write"
@@ -5036,7 +5114,8 @@ const statementFacts = (
 	 * The fields an update assigns (WriteFact `sets`), each column a field of `rel` or a law column by its identifier,
 	 * as a read binds it (`fields`), with its value's binding resolved in the statement's body, none where the value
 	 * binds nothing the body states; a change keyed at the target's columns (KeyedSet) at those columns' fields, as the
-	 * body states them, none where it states none.
+	 * body states them, none where it states none; a stored generated column it changes (Regenerated) at its
+	 * generation over its inputs' bindings so resolved, none where one resolves to none.
 	 */
 	const assigned = (
 		rel: string,
@@ -5048,9 +5127,22 @@ const statementFacts = (
 				const at = fields(walk, rel, by.at)
 				return { field, by: isNonEmpty(at) ? { kind: "keyed", at } : { kind: "unbound" } }
 			}
-			const binding = by === undefined ? undefined : resolved(walk, by)
+			const binding = by === undefined ? undefined : setBinding(by)
 			return { field, by: binding === undefined ? { kind: "unbound" } : { kind: "bound", binding } }
 		})
+	/** An assigned value's binding resolved in the statement's body (`assigned`), a regenerated column's inputs each. */
+	const setBinding = (by: BoundTo | Regenerated): ReadBinding | undefined => {
+		if (by.kind !== "regenerated") {
+			return resolved(walk, by)
+		}
+		const inputs = by.inputs.flatMap(({ column, by: input }) => {
+			const binding = resolved(walk, input)
+			return binding === undefined ? [] : [{ column, by: binding }]
+		})
+		return inputs.length < by.inputs.length
+			? undefined
+			: { kind: "computed", spelled: by.spelled, inputs }
+	}
 	/** Where each place of the statement's walk and of each query CTE's walk stands (Standing), by the walk. */
 	const standings = new Map<Walked, ReadonlyMap<string, Standing>>()
 	/** The statement's own body, and each query CTE's instance's, by its place among the instances (JoinedBody). */

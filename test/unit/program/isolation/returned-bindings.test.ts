@@ -201,8 +201,8 @@ export const aWritesReturnedColumnOfAFoundValueBindsItsReaderToTheReadThatFoundI
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
 					original:
-						"\tconst changed = new Set([...assigned, ...regenerated.map((g) => g.column)])\n",
-					replacement: "\tconst changed = new Set(assigned)\n",
+						"\t\t...regeneratedBy(names.relationOf(s.table), assigned, names).map((g) => g.column)\n",
+					replacement: "",
 					why: "A stored generated column over an assigned one counts as left as found, though PostgreSQL computes it again from the written row: R's id is bound to W's old b; the property fails at an UPDATE's own or new c_b."
 				},
 				{
