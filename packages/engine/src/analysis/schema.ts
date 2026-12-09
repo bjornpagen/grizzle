@@ -1149,15 +1149,25 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		this.writable = new Set(relations.keys())
 		this.#tables = storedTables(canonicalNamed)
 		/** A definition as its unit-locality reads it (storage.ts HoldingInput `definition`): every live derived relation it
-		 * names, at any depth, read through its own definition, whose rows its upkeep would read, and every stored canonical
-		 * relation it imports by its name (`storedImport`), as its upkeep reads it, each import admitted before its reader. */
+		 * names, at any depth, read through its own definition, whose rows its upkeep would read, every stored one by the
+		 * name of the canonical relation it is installed as (`installedAs`), a second name of one among them, and every
+		 * stored canonical relation it imports by its name (`storedImport`), as its upkeep reads them, each admitted before
+		 * its reader. */
 		const liveDefinition = (relation: string) => {
 			const r = owned.relations[relation]
 			return r?.kind === "derived" && holdings.get(relation)?.kind !== "stored"
 				? r.desc.query
 				: undefined
 		}
-		const live = liveReading(liveDefinition, (query) => this.storedImport(query))
+		const live = liveReading(
+			(relation) => {
+				const definition = liveDefinition(relation)
+				return definition === undefined
+					? { kind: "installed", name: this.installedAs(relation) }
+					: { kind: "live", definition }
+			},
+			(query) => this.storedImport(query)
+		)
 		const namedDerived = ownedRelations
 			.flatMap((o) => (o.kind === "derived" ? [o] : []))
 			.toSorted(byLevelThenName)
@@ -1260,14 +1270,6 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 							stored: unit,
 							known,
 							env: { definition: liveDefinition, columnType, live, loc: subject.loc },
-							holder: (relation) => {
-								const kind = known.get(relation)?.kind
-								return (
-									(kind === "relation" || kind === "stored") && !unit.references.includes(relation)
-								)
-							},
-							fieldOf: (relation, field) =>
-								known.get(relation)?.fields.find((f) => f.name === field)?.desc,
 							proofs: { kind: "none" },
 							loc: subject.loc
 						}),

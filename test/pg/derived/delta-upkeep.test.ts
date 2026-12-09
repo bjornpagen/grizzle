@@ -108,8 +108,8 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/upkeep.ts",
-				original: "\tconst rules = heldBy(arms, u.holder).flatMap((r) =>",
-				replacement: "\tconst rules = heldBy(arms, u.holder).slice(0, 1).flatMap((r) =>",
+				original: "\tconst rules = heldBy(u, arms).flatMap((r) =>",
+				replacement: "\tconst rules = heldBy(u, arms).slice(0, 1).flatMap((r) =>",
 				why: "A delta program reads the rows its first holder gains alone: a suspension inserted under a standing visit gains Pairs no fact of their join, which its table never holds."
 			},
 			{

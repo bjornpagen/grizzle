@@ -72,7 +72,7 @@ export const aOneRowWritesUpkeepReadsTheSameRowsHoweverManyRowsItsStoredUnitHold
 			},
 			{
 				file: "packages/engine/src/analysis/theory/upkeep.ts",
-				original: "\t\t\treturn gained.map((rule) => withSolved(rule, u.fieldOf))",
+				original: "\t\t\treturn gained.map((rule) => withSolved(rule, fieldIn(u)))",
 				replacement: "\t\t\treturn gained",
 				why: "A gained rule states no computed equality solved: a visit of session k + 1 reads the sitting's every suspension and keeps the one at k by `k + 1 = next.k`, where `k = next.k - 1` probes the suspension's key, so a resumption's upkeep reads ten times the suspensions beside ten times the sessions."
 			}

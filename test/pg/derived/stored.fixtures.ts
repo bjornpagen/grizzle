@@ -152,11 +152,13 @@ const baseOf = (openness: Openness, name: string) =>
  * written units reads at the unit's channels (analysis/theory/unit.ts channelled), and Programmed, each linked place's
  * value's program, a function called once per distinct value of a document (ir/expr.ts evaluatesCall); and, a level
  * above them, Hops, the placed places linked back to a document's placed place 0, which reads the stored Placed's table
- * and the links through the stored Linked's: its
- * upkeep runs a stratum after Placed's and Linked's (physical/ddl/rules.ts), though Hops sorts before Placed by name,
- * and reads Placed's table as Placed's upkeep left it in the same COMMIT, at the units whose places or links the
- * transaction changed and those whose Placed rows that upkeep changed. Unshelved, each link by its document and place
- * alone, its head hiding the shelf, which Link's key on (doc, at) determines, is kept with the shelf beside its head
+ * and the links through Targets, an alias of the stored Linked, by the table Linked is installed as (analysis/schema.ts
+ * installedAs): its upkeep runs a stratum after Placed's and Linked's (physical/ddl/rules.ts), though Hops sorts before
+ * Placed by name, and reads Placed's table as Placed's upkeep left it in the same COMMIT, at the units whose places or
+ * links the transaction changed and those whose Placed rows that upkeep changed; and HeavyPlaced, each place with each
+ * heavy weight, over Heavy, a stored relation frozen at the installation whose rows no COMMIT changes, so its upkeep
+ * reads Doc's captures alone, no delta of Heavy's. Unshelved, each link by its document and place alone, its head
+ * hiding the shelf, which Link's key on (doc, at) determines, is kept with the shelf beside its head
  * (analysis/theory/unit.ts HiddenUnit), metis's DashboardEntry's shape, each read of it reading its head's columns of
  * its table.
  */
@@ -170,6 +172,7 @@ const storedNames = [
 	"Hops",
 	"Dense",
 	"Weighted",
+	"HeavyPlaced",
 	"Crowded"
 ] as const
 
@@ -255,25 +258,47 @@ const topOf = (openness: Openness, name: string) => {
 			return r.match(Link, { shelf, doc, at, to }).where(r.ge(to, 0)).find({ shelf, doc, at, to })
 		})
 	)
+	/**
+	 * Linked's definition under another name, an alias of it (analysis/derived/canonical.ts), the name Hops reads Linked
+	 * by: no table of its own is installed, so a read of it is a read of Linked's table, and Hops's upkeep reads
+	 * Linked's writes, a stratum after Linked's upkeep.
+	 */
+	const Targets = derived(
+		"Targets",
+		query(base).rule((r) => {
+			const { shelf, doc, at, to } = v(Link, "l")
+			return r.match(Link, { shelf, doc, at, to }).where(r.ge(to, 0)).find({ shelf, doc, at, to })
+		})
+	)
+	/** The heavy weights, a derived relation over the closed Weight alone, stored frozen at the installation
+	 * (analysis/theory/frozen.ts): a table no write changes, read by HeavyPlaced. */
+	const Heavy = derived(
+		"Heavy",
+		query(base).rule((r) => {
+			const { w } = v(Weight, "weight")
+			return r.match(Weight, { w }).where(r.ge(w, 2)).find({ w })
+		})
+	)
 	const lower = schema.extend(
 		[base],
 		`${name}_top`,
-		[Placed, Unshelved, Counted, Unlinked, Coded, Programmed, Linked],
+		[Placed, Unshelved, Counted, Unlinked, Coded, Programmed, Linked, Targets, Heavy],
 		[]
 	)
 	/**
 	 * The places linked back to a document's place 0, both placed: a level above Placed and Linked, reading both stored
-	 * tables, kept a stratum after them. A recursion along the links, as it was, is live: its unit, the shelf, is no
-	 * founded unit, so no write's delta keeps a recursion's rows (analysis/derived/storage.ts `recursive`).
+	 * tables, Linked's by its alias Targets, kept a stratum after them. A recursion along the links, as it was, is live:
+	 * its unit, the shelf, is no founded unit, so no write's delta keeps a recursion's rows (analysis/derived/storage.ts
+	 * `recursive`).
 	 */
 	const Hops = derived(
 		"Hops",
 		query(lower).rule((r) => {
 			const { shelf, doc, at: origin } = v(Placed, "origin")
-			const l = v(Linked, "l")
+			const l = v(Targets, "l")
 			return r
 				.match(Placed, { shelf, doc, at: origin })
-				.match(Linked, { shelf, doc, at: l.at, to: origin })
+				.match(Targets, { shelf, doc, at: l.at, to: origin })
 				.match(Placed, { shelf, doc, at: l.at })
 				.where(r.eq(origin, 0))
 				.find({ shelf, doc, at: l.at })
@@ -305,7 +330,19 @@ const topOf = (openness: Openness, name: string) => {
 				.find({ shelf, doc, at, w })
 		})
 	)
-	const top = schema.extend([lower], `${name}_reach`, [Hops, Dense, Weighted], [])
+	/**
+	 * Each place with each heavy weight read from Heavy's frozen table: its holders are Doc alone, Heavy's rows changed
+	 * by no COMMIT, so no rule of its upkeep reads a write of Heavy's.
+	 */
+	const HeavyPlaced = derived(
+		"HeavyPlaced",
+		query(lower).rule((r) => {
+			const { shelf, doc, at } = v(Doc, "d")
+			const { w } = v(Heavy, "h")
+			return r.match(Doc, { shelf, doc, at }).match(Heavy, { w }).find({ shelf, doc, at, w })
+		})
+	)
+	const top = schema.extend([lower], `${name}_reach`, [Hops, Dense, Weighted, HeavyPlaced], [])
 	/**
 	 * The dense documents placed at 0, a level above Dense, over the stored Dense and Placed alone: its upkeep runs a
 	 * stratum above Dense's, which is two above Counted's, and reads Dense's table, whose writes in phase A its captures
@@ -360,6 +397,10 @@ const topOf = (openness: Openness, name: string) => {
 		Dense: query(crowd).rule((r) => {
 			const s = v(Dense, "s")
 			return r.match(Dense, s).find(s)
+		}),
+		HeavyPlaced: query(crowd).rule((r) => {
+			const s = v(HeavyPlaced, "s")
+			return r.match(HeavyPlaced, s).find(s)
 		}),
 		Weighted: query(crowd).rule((r) => {
 			const s = v(Weighted, "s")

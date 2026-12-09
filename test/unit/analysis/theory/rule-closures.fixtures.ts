@@ -148,7 +148,7 @@ export const closureStated = (
 	}
 	const [rule, ...more] = ruleClosures(
 		liveReading(
-			() => undefined,
+			(relation) => ({ kind: "installed", name: relation }),
 			() => undefined
 		).query(subject.query),
 		checked.relations,

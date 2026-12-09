@@ -456,14 +456,33 @@ export const typingEnv = (
 }
 
 /**
- * What a checked schema's law sides are resolved in (laws.ts SidesEnv): the stored relations' handles the checked
- * schema minted, by name, and the typing environment of its laws (typingEnv), its lowerings applying the
- * closed relations its laws' predicates and terms may read (CheckedSchema.closedReads).
+ * Each stored derived relation by every name it is read by (CheckedSchema holdings): its canonical relation's subject's,
+ * and each derived relation's whose definition is that canonical relation (analysis/derived/canonical.ts), every name's
+ * relation the one its table is, named by the canonical subject. The one roster of the theory's stored derived
+ * relations, which the sides, the region facts' members and each upkeep's known relations read alike.
+ */
+const storedDerivedOf = (checked: CheckedSchema): ReadonlyMap<string, StoredDerivedRelation> =>
+	new Map(
+		[...checked.holdings].flatMap(([name, holding]) =>
+			holding.kind === "stored" ? [[name, holding.relation] as const] : []
+		)
+	)
+
+/**
+ * What a checked schema's law sides are resolved in (laws.ts SidesEnv): every relation its laws read by every name it
+ * is read by, the ordinary and closed relations' handles the checked schema minted and each stored derived relation's
+ * (`storedDerivedOf`), and the typing environment of its laws (typingEnv), its lowerings applying the closed relations
+ * its laws' predicates and terms may read (CheckedSchema.closedReads). A key of `relations` is the name a law or a
+ * definition reads the relation by; its relation's own name is its table's, the canonical subject's for a second name
+ * of one canonical relation.
  */
 const sidesEnvOf = (checked: CheckedSchema): SidesEnv => {
 	const typing = typingEnv(checked.owned, checked.patterns)
 	return {
-		relations: new Map(checked.stored.map((r) => [r.name, r] as const)),
+		relations: new Map<string, TheoryRelation>([
+			...checked.stored.map((r) => [r.name, r] as const),
+			...storedDerivedOf(checked)
+		]),
 		lowerEnv: {
 			fieldType: typing.fieldType,
 			patterns: typing.patterns,
@@ -499,37 +518,19 @@ class Builder {
 			)
 		)
 		this.owned = checked.owned
-		const authored = sidesEnvOf(checked)
-		const facts = regionFactsOf(
+		this.sides = sidesEnvOf(checked)
+		this.regionFacts = regionFactsOf(
 			checked.owned.statements,
-			authored.relations,
+			this.sides.relations,
 			this.definitions,
-			checked.owned.unitOf
-		)
-		const { stored, upkeeps } = this.#stored(authored.relations, facts)
-		this.upkeeps = upkeeps
-		/** Each stored relation by every name it is read by: its canonical relation's, and each derived relation's whose
-		 * definition is that canonical relation's (analysis/derived/canonical.ts). */
-		const named = [...this.checked.holdings].flatMap(([name, holding]) =>
-			holding.kind === "stored" ? [[name, holding.relation] as const] : []
-		)
-		this.sides = {
-			...authored,
-			relations: new Map([
-				...authored.relations,
-				...stored.map((r) => [r.name, r] as const),
-				...named
-			])
-		}
-		this.regionFacts = {
-			...facts,
-			members: new Map([
-				...facts.members,
-				...named.flatMap(([name, r]) =>
-					r.unit.kind === "unit" ? [[name, r.unit.declared] as const] : []
+			new Map([
+				...checked.owned.unitOf,
+				...[...this.sides.relations].flatMap(([name, r]) =>
+					r.kind === "stored" && r.unit.kind === "unit" ? [[name, r.unit.declared] as const] : []
 				)
 			])
-		}
+		)
+		this.upkeeps = this.#upkeeps()
 	}
 
 	/** The columns of each definition the theory reads, each checked once however many laws read it (columns.ts knownColumns). */
@@ -546,10 +547,17 @@ class Builder {
 			? undefined
 			: this.definitions.get(relation)
 
-	/** How the theory reads each relation, each live definition read once however many readers read it, and each stored
-	 * canonical relation a definition imports by its name (CheckedSchema storedImport). */
+	/** How the theory reads each relation (query.ts RelationReading): a live derived relation through its definition, any
+	 * other as the relation it is installed as (CheckedSchema installedAs), a stored relation's every name as its
+	 * canonical relation's; and each stored canonical relation a definition imports by its name (CheckedSchema
+	 * storedImport). */
 	readonly #live = liveReading(
-		(relation) => this.#readLive(relation),
+		(relation) => {
+			const definition = this.#readLive(relation)
+			return definition === undefined
+				? { kind: "installed", name: this.checked.installedAs(relation) }
+				: { kind: "live", definition }
+		},
 		(query) => this.checked.storedImport(query)
 	)
 
@@ -634,40 +642,27 @@ class Builder {
 	}
 
 	/**
-	 * Each stored derived relation, as the checked schema decided it (analysis/derived/storage.ts DerivedHolding), with its
-	 * upkeep, level by level and in name order within one: its definition read live (`live`), each live derived relation
-	 * it names through its definition and each stored one as its table, over the authored and closed relations
-	 * `relations` and the stored relations of the levels below it, its upkeep's region read by the schema's facts
-	 * `facts`. Its upkeep at COMMIT is none for one frozen at the installation, whose rows no COMMIT changes (ir/unit.ts
-	 * FrozenUnit), and otherwise the form its definition's class takes (analysis/theory/upkeep.ts upkeepOf).
+	 * Each stored derived relation's upkeep, as the checked schema decided its holding (analysis/derived/storage.ts
+	 * DerivedHolding), level by level and in name order within one: its definition read live (`live`), each live derived
+	 * relation it names through its definition and each stored one as its canonical relation's table, by its canonical
+	 * relation's name whatever name it reads it by, over the authored and closed relations and the stored relations of the
+	 * levels below it, its upkeep's region read by the schema's facts. Its upkeep at COMMIT is none for one frozen at the
+	 * installation, whose rows no COMMIT changes (ir/unit.ts FrozenUnit), and otherwise the form its definition's class
+	 * takes (analysis/theory/upkeep.ts upkeepOf).
 	 */
-	#stored(
-		relations: ReadonlyMap<string, TheoryRelation>,
-		facts: RegionFacts
-	): {
-		readonly stored: ReadonlyArray<StoredDerivedRelation>
-		readonly upkeeps: ReadonlyArray<StoredUpkeep>
-	} {
-		const stored: Array<StoredDerivedRelation> = []
+	#upkeeps(): ReadonlyArray<StoredUpkeep> {
 		const upkeeps: Array<StoredUpkeep> = []
-		const known = new Map(relations)
-		/** The field `field` of `relation` is, where the schema or a level below holds the relation. */
-		const fieldOf = (relation: string, field: string): FieldDesc | undefined =>
-			known.get(relation)?.fields.find((f) => f.name === field)?.desc
-		/** Whether a write changes rows of `relation`: an ordinary relation's or a stored one's. */
-		const holder = (relation: string): boolean => {
-			const kind = known.get(relation)?.kind
-			return kind === "relation" || kind === "stored"
-		}
+		const known = new Map<string, TheoryRelation>(
+			this.checked.stored.map((r) => [r.name, r] as const)
+		)
 		/** What every upkeep's delta rules prove a cover by (upkeep.ts DeltaInput `proofs`): the schema's containments and
 		 * keys, over the relations known as each level is admitted. */
-		const proofs = proofsOf(facts, (relation) => known.get(relation), noClocks)
+		const proofs = proofsOf(this.regionFacts, (relation) => known.get(relation), noClocks)
 		for (const c of this.checked.canonical.values()) {
 			if (c.holding.kind !== "stored") {
 				continue
 			}
 			const admitted = c.holding.relation
-			stored.push(admitted)
 			const unit = admitted.unit
 			if (unit.kind === "unit") {
 				const definition = this.#live.query(c.holding.rows)
@@ -690,15 +685,13 @@ class Builder {
 						definition,
 						typed,
 						known,
-						facts,
+						facts: this.regionFacts,
 						env: {
 							definition: this.#readLive,
 							columnType: this.#columns,
 							live: this.#live,
 							loc: c.subject.loc
 						},
-						holder: (relation) => holder(relation) && !unit.references.includes(relation),
-						fieldOf,
 						proofs,
 						loc: c.subject.loc
 					})
@@ -706,7 +699,7 @@ class Builder {
 			}
 			known.set(c.subject.name, admitted)
 		}
-		return { stored: Object.freeze(stored), upkeeps: Object.freeze(upkeeps) }
+		return Object.freeze(upkeeps)
 	}
 
 	/**

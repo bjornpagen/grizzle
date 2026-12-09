@@ -21,9 +21,9 @@ import {
 } from "#compiler/analysis/theory/laws.ts"
 import {
 	type LawSide,
-	type LiveEnv,
 	liveReading,
 	type QueryRule,
+	type RelationReading,
 	type RuleLaw,
 	type RuleSide,
 	storedSideArm,
@@ -874,8 +874,8 @@ const probedSideOf = (side: LawSide, prefix: string, loc: SourceLoc): RuleSide =
 const mutableSide = (side: ResolvedSide): boolean =>
 	side.rel.kind === "relation" && side.rel.mutable
 
-/** A containment law's sides read no definition: each is a stored relation's. */
-const storedSides: LiveEnv["definition"] = () => undefined
+/** A containment law's sides read no definition: each is a stored relation's, by its name. */
+const storedSides = (relation: string): RelationReading => ({ kind: "installed", name: relation })
 
 /** A containment law's sides import no query. */
 const importsNone: StoredImports = () => undefined

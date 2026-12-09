@@ -46,7 +46,7 @@
  * transaction leaves its holders, inserted by the table's key, one the definition proves.
  */
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { varsOf } from "#compiler/analysis/theory/leaves.ts"
@@ -173,12 +173,6 @@ export interface DeltaInput {
 	/** The ordinary and closed relations of the schema and the stored derived relations of the levels below its own. */
 	readonly known: ReadonlyMap<string, TheoryRelation>
 	readonly env: LiveEnv
-	/** Whether a served write changes rows of `relation` the stored relation reads: an ordinary relation's or a stored
-	 * one's, but a relation it reads by reference (ir/unit.ts StoredUnit `references`), whose rows at the keys its units
-	 * name no write changes once a unit names them, so no delta rule reads its writes. */
-	readonly holder: (relation: string) => boolean
-	/** The field a relation's column is, which types each computed equality a delta rule states solved. */
-	readonly fieldOf: (relation: string, field: string) => FieldDesc | undefined
 	/**
 	 * What its delta rules prove a cover by (analysis/theory/query.ts Proofs), so a rule reads no occurrence a sibling of
 	 * its arm covers (a closed parent's rows beside the children that pin it), every fact through it one the sibling's
@@ -249,7 +243,7 @@ export const upkeepOf = (u: UpkeepInput): StoredUpkeep => {
 		}
 		case "monotone": {
 			const gained = gainedQuery(u, c.arms, ["added"])
-			if (heldBy(c.arms, u.holder).every((r) => closedIn(u, r))) {
+			if (heldBy(u, c.arms).every((r) => closedIn(u, r))) {
 				return deltaUpkeep(u, gained, { kind: "closed" }, [])
 			}
 			const removed = unitForm(u.typed, u.stored, u.known, u.facts, u.loc, "negative")
@@ -257,6 +251,42 @@ export const upkeepOf = (u: UpkeepInput): StoredUpkeep => {
 		}
 	}
 }
+
+/**
+ * Whether a served write changes rows of `relation` the stored relation reads, one of `known`: an ordinary relation's,
+ * or a stored derived relation's its upkeep keeps at each COMMIT; never a closed relation's, nor a stored relation's
+ * frozen at the installation (ir/unit.ts FrozenUnit), whose rows no COMMIT changes, nor a relation's it reads by
+ * reference (ir/unit.ts StoredUnit `references`), whose rows at the keys its units name no write changes once a unit
+ * names them. No delta rule reads the writes of a relation no write changes.
+ */
+const holderIn = (u: DeltaInput, relation: string): boolean => {
+	if (u.stored.references.includes(relation)) {
+		return false
+	}
+	const r = defined(
+		u.known.get(relation),
+		`a relation stored relation ${u.name} reads, ${relation}, known`
+	)
+	switch (r.kind) {
+		case "relation":
+			return true
+		case "closed":
+			return false
+		case "stored":
+			switch (r.unit.kind) {
+				case "unit":
+					return true
+				case "installation":
+					return false
+			}
+	}
+}
+
+/** The field `field` of `relation` is, one of `known`, which types each computed equality a delta rule states solved. */
+const fieldIn =
+	(u: DeltaInput) =>
+	(relation: string, field: string): FieldDesc | undefined =>
+		u.known.get(relation)?.fields.find((f) => f.name === field)?.desc
 
 /**
  * Whether `relation` is a closed holder of the stored relation's definition (query.ts isClosedRelation), whose rows no
@@ -463,7 +493,7 @@ export const deltaBoundOf = (d: DeltaInput): DeltaBound => {
 			if (c.arms.some((arm) => arm.negated.length > 0)) {
 				return { kind: "unbounded", why: c.why }
 			}
-			const open = heldBy(c.arms, d.holder).find((r) => {
+			const open = heldBy(d, c.arms).find((r) => {
 				const held = d.known.get(r)
 				return held?.kind !== "relation" || held.mutable
 			})
@@ -574,7 +604,7 @@ const lostRules = (u: DeltaInput, arms: NonEmptyReadonlyArray<LiveArm>): DeltaRu
 	const heading = u.heading
 	const rules: Array<InferredRule> = []
 	const touched: Array<RegionSide> = []
-	for (const r of heldBy(arms, u.holder)) {
+	for (const r of heldBy(u, arms)) {
 		for (const side of sidesOf(u, r, bothSides)) {
 			const lost = lostFacts(arms, r, side, heading, u.table, u.loc, u.proofs)
 			if (lost === undefined) {
@@ -585,7 +615,7 @@ const lostRules = (u: DeltaInput, arms: NonEmptyReadonlyArray<LiveArm>): DeltaRu
 			}
 			appendAll(
 				rules,
-				lost.map((rule) => withSolved(rule, u.fieldOf))
+				lost.map((rule) => withSolved(rule, fieldIn(u)))
 			)
 		}
 	}
@@ -604,13 +634,13 @@ const gainedQuery = (
 	sides: NonEmptyReadonlyArray<ProbeSide>
 ): GainedRules => {
 	const touched: Array<RegionSide> = []
-	const rules = heldBy(arms, u.holder).flatMap((r) =>
+	const rules = heldBy(u, arms).flatMap((r) =>
 		sidesOf(u, r, sides).flatMap((side) => {
 			const gained = gainedFacts(arms, r, side, u.loc, u.proofs)
 			if (isNonEmpty(gained)) {
 				touched.push({ relation: r, side, columns: u.heading })
 			}
-			return gained.map((rule) => withSolved(rule, u.fieldOf))
+			return gained.map((rule) => withSolved(rule, fieldIn(u)))
 		})
 	)
 	const [first, ...rest] = rules
@@ -620,11 +650,8 @@ const gainedQuery = (
 	return { touched, query: sharedCalls([first, ...rest], u.loc) }
 }
 
-/** The holders `arms` read, a match's relation or a negated one's, each once, in name order. */
-const heldBy = (
-	arms: NonEmptyReadonlyArray<LiveArm>,
-	holder: (relation: string) => boolean
-): ReadonlyArray<string> =>
+/** The holders `arms` read (`holderIn`), a match's relation or a negated one's, each once, in name order. */
+const heldBy = (u: DeltaInput, arms: NonEmptyReadonlyArray<LiveArm>): ReadonlyArray<string> =>
 	[
 		...new Set(
 			arms.flatMap((arm) => [
@@ -633,7 +660,7 @@ const heldBy = (
 			])
 		)
 	]
-		.filter(holder)
+		.filter((r) => holderIn(u, r))
 		.toSorted(compareStrings)
 
 /**

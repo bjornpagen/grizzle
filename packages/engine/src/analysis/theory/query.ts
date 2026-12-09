@@ -1806,11 +1806,11 @@ const sourcesThrough = (
 ): InferredExpr => mapExpr(e, { leaf: (x) => x, term: (x) => sourcesThrough(x, source), source })
 
 /**
- * How a theory's violation queries read their relations live: the source each relation is read through, an ordinary,
- * closed or stored derived relation by its name, a live derived relation as its definition, read live and imported as a
- * query of its own (`liveQuery`); the stored canonical relation a query imported under an empty bind map is, by its
- * name, none where the import is live (`stored`); and each query read live, once however many laws read it
- * (`liveReading`).
+ * How a theory's violation queries read their relations live: the source each relation is read through (its
+ * RelationReading), an ordinary, closed or stored derived relation by the name of the relation it is installed as, a
+ * live derived relation as its definition, read live and imported as a query of its own (`liveQuery`); the stored
+ * canonical relation a query imported under an empty bind map is, by its name, none where the import is live
+ * (`stored`); and each query read live, once however many laws read it (`liveReading`).
  */
 export interface LiveReading {
 	readonly relation: (relation: string) => InferredSource
@@ -1826,6 +1826,19 @@ export interface LiveReading {
  * where its table holds its rows; none where it is live (analysis/schema.ts CheckedSchema storedImport).
  */
 export type StoredImports = (query: InferredQuery) => string | undefined
+
+/**
+ * How a reading reads a relation a definition or a law names (LiveReading `relation`): a live derived relation through
+ * its definition (`live`), read live and imported as a query of its own; any other, an ordinary, closed or stored
+ * derived relation, as the relation it is installed as, by that one's name (`installed`, analysis/schema.ts
+ * CheckedSchema installedAs). So a second name of a stored canonical relation (analysis/derived/canonical.ts) reads its
+ * canonical relation, by the name its table, its upkeep's captured deltas and its upkeep's stratum go by
+ * (physical/ddl/rules.ts stratumOf), as an import of its definition does (`StoredImports`): no reading reads a stored
+ * relation by a name its installation holds nothing by.
+ */
+export type RelationReading =
+	| { readonly kind: "live"; readonly definition: InferredQuery }
+	| { readonly kind: "installed"; readonly name: string }
 
 /**
  * The stored canonical relation a source is, by its name: a query imported under an empty bind map whose canonical
@@ -1858,17 +1871,20 @@ const inPlace = <I extends ImportDesc<Located, Inferred>>(i: I, stored: StoredIm
  * a copy of its own.
  */
 export const liveReading = (
-	definition: LiveEnv["definition"],
+	read: (relation: string) => RelationReading,
 	stored: StoredImports
 ): LiveReading => {
 	const known = new WeakMap<InferredQuery, InferredQuery>()
 	const rules = new WeakMap<InferredRule, InferredQuery>()
 	const reading: LiveReading = {
 		relation: (relation) => {
-			const d = definition(relation)
-			return d === undefined
-				? { kind: "relation", name: relation }
-				: { kind: "query", query: reading.query(d), bind: {} }
+			const r = read(relation)
+			switch (r.kind) {
+				case "live":
+					return { kind: "query", query: reading.query(r.definition), bind: {} }
+				case "installed":
+					return { kind: "relation", name: r.name }
+			}
 		},
 		stored,
 		query: (query) => {

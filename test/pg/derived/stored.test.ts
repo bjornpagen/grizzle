@@ -13,9 +13,12 @@
  * reads at each written unit's channels, and Programmed, edullm's WalkPattern in the box's terms, each linked place
  * joined back to its value's program, a rule compiling each of a document's distinct values once by an immutable
  * function; and a level above them Hops, the placed places linked back to a document's placed place 0, over the stored
- * projection's table and the links through a stored relation of them, kept a stratum after both, though it sorts before it by name, Dense, the documents of two places or more, over the
- * stored count's table, kept a stratum after the count, and Weighted, each place with each heavy weight, matching the
- * closed Weight, whose rows no write changes, so its upkeep holds Doc alone; a level above those Crowded, the dense
+ * projection's table and the links through Targets, an alias of the stored Linked, read by the table Linked is
+ * installed as (analysis/schema.ts CheckedSchema installedAs), kept a stratum after both, though it sorts before them by
+ * name, Dense, the documents of two places or more, over the stored count's table, kept a stratum after the count,
+ * Weighted, each place with each heavy weight, matching the closed Weight, whose rows no write changes, so its upkeep
+ * holds Doc alone, and HeavyPlaced, each place with each weight of Heavy, a stored relation frozen at the installation
+ * whose rows no COMMIT changes, so its upkeep holds Doc alone too; a level above those Crowded, the dense
  * documents placed at 0, over the stored Dense and Placed alone, kept a stratum above Dense; and a drawn sequence of
  * transactions of the owner's direct SQL, each putting places and links at two documents and three places, and, where
  * Doc and Link are open, taking them and changing a place's value, a closed relation's facts never removed
@@ -105,6 +108,12 @@ export const aStoredRelationEqualsItsDefinitionAfterEveryCommitOfEveryWriteOfIts
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/analysis/theory/theory.ts",
+				original: '\t\t\t\t? { kind: "installed", name: this.checked.installedAs(relation) }\n',
+				replacement: '\t\t\t\t? { kind: "installed", name: relation }\n',
+				why: "An upkeep reads an alias of a stored relation by its own name, which no table, capture or stratum goes by: Hops's upkeep reads Targets, a relation no level holds, and no installation compiles (grizzle internal invariant: a relation stored relation Hops reads, Targets, known)."
+			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
 				original: '\t\tnamed.get(relation)?.holding.kind === "stored"\n',

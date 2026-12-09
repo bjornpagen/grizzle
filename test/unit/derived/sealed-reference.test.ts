@@ -162,10 +162,9 @@ export const aDerivedRelationReadsASealedUnitsRelationsByReferenceExactlyWhereAL
 				why: "Every declared unit read as sealed: a learner's credit over an unsealed package's content stored, though a later write of the package changes it at a unit no write touched."
 			},
 			{
-				file: "packages/engine/src/analysis/theory/theory.ts",
-				original:
-					"\t\t\t\t\t\tholder: (relation) => holder(relation) && !unit.references.includes(relation),\n",
-				replacement: "\t\t\t\t\t\tholder: (relation) => holder(relation),\n",
+				file: "packages/engine/src/analysis/theory/upkeep.ts",
+				original: "\tif (u.stored.references.includes(relation)) {\n",
+				replacement: "\tif (false) {\n",
 				why: "A delta rule read from a reference's writes: each publish's founding rows joined to the learners' attempts by package and item, a read no key of the attempts leads with."
 			}
 		]
