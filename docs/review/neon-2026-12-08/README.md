@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main 7fdb52a3: 153 fixed, 26 wrong, 207 open.
+the tables below read the last such line of each finding at main 69d08017: 157 fixed, 26 wrong, 203 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -211,7 +211,7 @@ the tables below read the last such line of each finding at main 7fdb52a3: 153 f
 | [theory-rest.4](theory-rest.4.md) | N-CHECKED-SCHEMA | 6 | 3 | 3 | 0 | 4 | 0 | 2 |
 | [theory-rest.5](theory-rest.5.md) | N-CHECKED-SCHEMA | 8 | 1 | 7 | 0 | 4 | 0 | 4 |
 | [theory-rest.6](theory-rest.6.md) | N-CHECKED-SCHEMA | 6 | 1 | 3 | 2 | 4 | 1 | 1 |
-| [write-plan.4](write-plan.4.md) | N-WRITE-PLAN | 7 | 2 | 5 | 0 | 3 | 0 | 4 |
+| [write-plan.4](write-plan.4.md) | N-WRITE-PLAN | 7 | 2 | 5 | 0 | 7 | 0 | 0 |
 | [write-runtime.1](write-runtime.1.md) | N-WRITE-RUNTIME | 2 | 0 | 2 | 0 | 1 | 1 | 0 |
 | [write-runtime.4](write-runtime.4.md) | N-WRITE-RUNTIME | 7 | 4 | 2 | 1 | 0 | 0 | 7 |
 
@@ -244,7 +244,7 @@ the tables below read the last such line of each finding at main 7fdb52a3: 153 f
 | N-TC-WORKSPACE | tc-gate1-r3, tc-gate1.2, tc-gate1.3, tc-gate2.4 | 18 | 0 | 0 | 18 |
 | N-TEST-SUPPORT | tests-support.1-r2, tests-support.1-r3, tests-support.1, tests-support.4 | 34 | 0 | 0 | 34 |
 | N-THEORY | theory-rest.1 | 8 | 0 | 0 | 8 |
-| N-WRITE-PLAN | write-plan.4 | 7 | 3 | 0 | 4 |
+| N-WRITE-PLAN | write-plan.4 | 7 | 7 | 0 | 0 |
 | N-WRITE-RUNTIME | write-runtime.1, write-runtime.4 | 9 | 1 | 1 | 7 |
 
 ## What we land (ACCEPTED and ADAPTED, in priority order)
@@ -555,11 +555,11 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [theory-rest.6#1](theory-rest.6.md) | checkedRoleOver module-global role cache; unchecked base and role mismatch | ACCEPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed 298c320b |
 | [theory-rest.6#3](theory-rest.6.md) | Redundant DerivedAnalysis wrapper with dual relations and order | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
 | [theory-rest.6#6](theory-rest.6.md) | Stateless admits boolean wrapper discards the admitted literal | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed bddd0860 |
-| [write-plan.4#3](write-plan.4.md) | StatementSharing mixes lifetimes; held shares split from fills | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 4 | open |
-| [write-plan.4#4](write-plan.4.md) | compileAt fills the bound map after planning; its doc misstates why | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 4 | open |
+| [write-plan.4#3](write-plan.4.md) | StatementSharing mixes lifetimes; held shares split from fills | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 4 | fixed da2c0783 |
+| [write-plan.4#4](write-plan.4.md) | compileAt fills the bound map after planning; its doc misstates why | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 4 | fixed ec38d5cf |
 | [write-plan.4#5](write-plan.4.md) | ridingSingle re-finds writes by relation string and parallel arrays | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 4 | fixed d03d5e66 |
-| [write-plan.4#6](write-plan.4.md) | Restated and checked WriteFrontend share one type | ACCEPTED | S-WRITE | N-WRITE-PLAN | small | 4 | open |
-| [write-plan.4#7](write-plan.4.md) | actionEntryCheckOf defects on world kind and recomputes catalogs per check | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 4 | open |
+| [write-plan.4#6](write-plan.4.md) | Restated and checked WriteFrontend share one type | ACCEPTED | S-WRITE | N-WRITE-PLAN | small | 4 | fixed 7665ced0 |
+| [write-plan.4#7](write-plan.4.md) | actionEntryCheckOf defects on world kind and recomputes catalogs per check | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 4 | fixed 7665ced0 |
 | [write-runtime.4#1](write-runtime.4.md) | sentWhere answers always for a single step | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | open |
 | [write-runtime.4#2](write-runtime.4.md) | Carrier step states its stratum twice, with undefined for none | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | open |
 | [write-runtime.4#3](write-runtime.4.md) | Single step parts may be empty and repeat the stratum | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | open |
