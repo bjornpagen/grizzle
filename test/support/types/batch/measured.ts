@@ -3,16 +3,17 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import {
 	type FiniteSpace,
 	type Kill,
-	type Need,
+	Need,
 	NeedFailed,
 	type Oracle,
 	type Property,
-	property
+	property,
+	type RunNeed
 } from "@bjornpagen/testing/property"
 import { Scratch } from "@bjornpagen/testing/resources"
 import type * as NodeServices from "@effect/platform-node/NodeServices"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, FileSystem, Option, Path, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Option, Path, Schema, String as Str } from "effect"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import { incrementsDoNotGrow } from "#test/support/growth.ts"
@@ -99,9 +100,15 @@ export interface Measured {
 
 /**
  * The declarations of the checkout's engine and shell (packages/engine, packages/grizzle) a measured program reads in
- * place of their sources: each package's tsconfig in its worker's mirror, which a program's tsconfig references.
+ * place of their sources: each package's tsconfig, which a program's tsconfig references.
  */
 type Declarations = Readonly<{ engine: string; grizzle: string }>
+
+/** The declarations whose projects lie under `under`, the run's mirror (declarationsBuilt). */
+const declarationsUnder = (under: string): Declarations => ({
+	engine: `${under}/packages/engine/tsconfig.json`,
+	grizzle: `${under}/packages/grizzle/tsconfig.json`
+})
 
 /**
  * Where a gate's case measures its programs: the checkout whose compiler and sources they are checked against (a
@@ -280,100 +287,123 @@ const assertGrowthLaw = (what: string, at: EqualSteps, measured: ReadonlyArray<M
 	incrementsDoNotGrow((size) => sized(size).instantiations, at.half, `instantiations of ${what}`)
 }
 
-/** What a cost gate's case needs: a directory of its own for its programs, and the checkout the compiler reads. */
 /** The packages whose declarations a measured program reads, each with the packages it references. */
 const declaredPackages = [
 	{ name: "engine", references: [] },
 	{ name: "grizzle", references: ["engine"] }
 ] as const
 
-/** The declarations could not be built: the step that failed, or the compiler's report of the build. */
+const declarationsBuildKey =
+	"grizzle type tier: the declarations of packages/engine and packages/grizzle, made once a run"
+
+/** The declarations could not be made: the step that failed, or the compiler's report of the build. */
 const declarationsFailed = (message: string) =>
 	NeedFailed.make({
-		need: declarationsKey,
+		need: declarationsBuildKey,
 		message: `the engine's and the shell's declarations: ${message}`
 	})
 
-const declarationsKey =
-	"grizzle type tier: the declarations of packages/engine and packages/grizzle"
+/**
+ * The CPU the declarations' making may spend, once a run (declarationsBuilt): the build of the checkout's engine and
+ * shell into the run's mirror, the compiler's every thread.
+ *
+ * @limitKind measured
+ * @owner the type tier's cost gates (test/support/types/batch/measured.ts)
+ * @unit milliseconds of CPU as the runner's meter reads it (live.ts ownWorkNow): the runner's own, its waited-for
+ *   children's and its live descendants'
+ * @scope one open of declarationsBuilt, in a run's runner process or a kill trial's lease, before its workers start:
+ *   the mirror written and built
+ * @evidence ~/.cache/grizzle/S-TYPECLI-evidence/declarations-build/: buildcost.sh writes the mirror as
+ *   declarationsBuilt does and builds it under GNU time, whose user and system time hold the compiler's, its
+ *   children's with it (buildcost-main.log, three builds; buildcost-main2.log, five); all-b1.log, every gate of
+ *   test/types/<area>/budget run at once (allbudgets.sh) while each worker built its own mirror under the fixture
+ *   tier's budget
+ * @observed 2026-12-09, 15:41 to 15:46 UTC
+ * @environment metis-box, Ubuntu 26.04 (Linux 7.0.0) on an AWS Graviton (arm64) instance with 64 logical CPUs and
+ *   about 490 GiB, Node 26.13.1, TypeScript 7.1.1-rc (tsgo), grizzle at main 51b1efb8; load 106 to 121 from other
+ *   sessions
+ * @workload packages/engine and packages/grizzle built into a fresh mirror, eight builds one after another
+ * @result 8.27 to 9.07 s of CPU a build (2.49 to 4.54 s of wall). Built by each worker instead, under the 5.8 s its
+ *   need's group held (fixtureNeedBudget beside Scratch.dir's and Checkout.dir's), 22 of the 26 budget properties
+ *   failed unopened at 6.0 to 7.8 s, sixteen builds at once stretching each past the wall at which the group's CPU is
+ *   first read
+ * @decision 18.14 s: twice the largest build (9.07 s). A build past it has regressed
+ * @revalidate a TypeScript 7 or tsgo upgrade; an engine or shell grown by much; another machine; a change of the
+ *   runner's meter
+ */
+const declarationsBuildBudget = 18_140
 
 /**
- * The checkout's engine and shell as declarations, once per worker: the checkout's own (packages/<name>/types), which
- * the typecheck builds, where a dry build (tsc -b --dry, which writes nothing) finds both projects up to date, so a run
- * on a typechecked checkout builds nothing; otherwise built into a directory of the worker's own (removed with the
- * worker), as a mutant's worker tree, which holds no packages/<name>/types, always is: a mirror of the two package
- * directories, each its package.json, its sources and its node_modules linked from the checkout, the checkout's
- * node_modules linked at the mirror's root, and a tsconfig extending the package's own with its output in the mirror,
- * built by the checkout's compiler (tsc -b, the shell's build building the engine's; the build flag comes first, as
- * tsc reads it). No build writes a file another worker reads or the checkout's own packages/<name>/types.
+ * Where the checkout's engine and shell are declared, made once a run for every worker of it (property.ts RunNeed: the
+ * runner opens it in its own process, a kill trial's lease in the image it runs, before a worker starts), of
+ * `directory`, the directory the run's workers run in (the checkout, or a mutant's worker tree): a directory of the
+ * run's own, removed once its pools have closed, mirroring the two package directories, each its package.json, its
+ * sources and its node_modules linked from the checkout, the checkout's node_modules linked at the mirror's root, and a
+ * tsconfig extending the package's own with its output in the mirror, built by the checkout's compiler (tsc -b, the
+ * shell's build building the engine's; the build flag comes first, as tsc reads it). It writes its mirror alone, never
+ * the checkout's packages/<name>/types, which no build info states current (the typecheck reads and writes none:
+ * turbo.json typecheck), and builds once a run, so no worker builds the declarations or waits on another that does. Its
+ * value crosses to the workers by the codec RunNeed states, an Effect Schema the toolchain encodes and decodes by and
+ * grizzle decodes nothing by (oxlint.config.ts).
  */
-const declarations: Need<Declarations> = {
-	key: declarationsKey,
-	budget: fixtureNeedBudget,
-	runNeeds: [],
-	open: Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const path = yield* Path.Path
-		const takeCheckout = yield* Checkout.dir.open
-		const checkout = yield* Effect.scoped(takeCheckout)
-		const root = yield* fs.realPath(checkout)
-		const dry = yield* compiled(root, root, [
-			"-b",
-			"packages/grizzle/tsconfig.json",
-			"--dry",
-			"--pretty",
-			"false"
-		])
-		if (dry.status === 0 && !Str.includes("A non-dry build would")(dry.stdout)) {
-			const own: Declarations = {
-				engine: path.join(root, "packages/engine/tsconfig.json"),
-				grizzle: path.join(root, "packages/grizzle/tsconfig.json")
+const declarationsBuilt: RunNeed<string> = {
+	key: declarationsBuildKey,
+	budget: declarationsBuildBudget,
+	value: Schema.String,
+	open: (directory) =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const path = yield* Path.Path
+			const root = yield* fs.realPath(directory)
+			const mirror = yield* fs.makeTempDirectoryScoped({ prefix: "declarations-" })
+			yield* fs.symlink(path.join(root, "node_modules"), path.join(mirror, "node_modules"))
+			for (const declared of declaredPackages) {
+				const source = path.join(root, "packages", declared.name)
+				const target = path.join(mirror, "packages", declared.name)
+				yield* fs.makeDirectory(target, { recursive: true })
+				yield* fs.copyFile(path.join(source, "package.json"), path.join(target, "package.json"))
+				yield* fs.symlink(path.join(source, "src"), path.join(target, "src"))
+				yield* fs.symlink(path.join(source, "node_modules"), path.join(target, "node_modules"))
+				yield* fs.writeFileString(
+					path.join(target, "tsconfig.json"),
+					jsonText({
+						extends: path.relative(target, path.join(source, "tsconfig.json")),
+						compilerOptions: { outDir: "types", tsBuildInfoFile: "types/tsconfig.tsbuildinfo" },
+						references: Arr.map(declared.references, (name) => ({ path: `../${name}` }))
+					})
+				)
 			}
-			return own
-		}
-		const mirror = yield* fs.makeTempDirectoryScoped({ prefix: "declarations-" })
-		yield* fs.symlink(path.join(root, "node_modules"), path.join(mirror, "node_modules"))
-		for (const declared of declaredPackages) {
-			const source = path.join(root, "packages", declared.name)
-			const target = path.join(mirror, "packages", declared.name)
-			yield* fs.makeDirectory(target, { recursive: true })
-			yield* fs.copyFile(path.join(source, "package.json"), path.join(target, "package.json"))
-			yield* fs.symlink(path.join(source, "src"), path.join(target, "src"))
-			yield* fs.symlink(path.join(source, "node_modules"), path.join(target, "node_modules"))
-			yield* fs.writeFileString(
-				path.join(target, "tsconfig.json"),
-				jsonText({
-					extends: path.relative(target, path.join(source, "tsconfig.json")),
-					compilerOptions: { outDir: "types", tsBuildInfoFile: "types/tsconfig.tsbuildinfo" },
-					references: Arr.map(declared.references, (name) => ({ path: `../${name}` }))
-				})
-			)
-		}
-		const built = yield* compiled(root, mirror, [
-			"-b",
-			"packages/grizzle/tsconfig.json",
-			"--pretty",
-			"false"
-		])
-		if (built.status !== 0) {
-			return yield* declarationsFailed(
-				`tsc -b exited with status ${built.status}: ${built.stdout}${built.stderr}`
-			)
-		}
-		const made: Declarations = {
-			engine: path.join(mirror, "packages/engine/tsconfig.json"),
-			grizzle: path.join(mirror, "packages/grizzle/tsconfig.json")
-		}
-		return made
-	}).pipe(
-		Effect.map((made) => Effect.succeed(made)),
-		Effect.catchTags({
-			PlatformError: (error) => Effect.fail(declarationsFailed(error.message)),
-			CompilerStalled: (error) => Effect.fail(declarationsFailed(error.message))
-		})
-	)
+			const built = yield* compiled(root, mirror, [
+				"-b",
+				"packages/grizzle/tsconfig.json",
+				"--pretty",
+				"false"
+			])
+			if (built.status !== 0) {
+				return yield* declarationsFailed(
+					`tsc -b exited with status ${built.status}: ${built.stdout}${built.stderr}`
+				)
+			}
+			return mirror
+		}).pipe(
+			Effect.catchTags({
+				PlatformError: (error) => Effect.fail(declarationsFailed(error.message)),
+				CompilerStalled: (error) => Effect.fail(declarationsFailed(error.message))
+			})
+		)
 }
 
+/** The declarations on a worker: the run's (declarationsBuilt), as the runner sent them, which no worker builds. */
+const declarations: Need<Declarations> = Need.overRun(declarationsBuilt, {
+	key: "grizzle type tier: the declarations of packages/engine and packages/grizzle",
+	budget: fixtureNeedBudget,
+	open: (under) => Effect.succeed(Effect.succeed(declarationsUnder(under)))
+})
+
+/**
+ * What a cost gate's case needs: a directory of its own for its programs, the checkout the compiler reads, and the
+ * declarations its programs read.
+ */
 const gateNeeds = { dir: Scratch.dir, checkout: Checkout.dir, declarations } as const
 
 /**

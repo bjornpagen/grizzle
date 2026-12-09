@@ -511,6 +511,26 @@ const RESTRICTIONS: ReadonlyArray<Restriction> = [
 		restrictedProperties: []
 	},
 	{
+		/**
+		 * The type tier's declarations, a run need (test/support/types/batch/measured.ts declarationsBuilt): its value, a
+		 * directory, crosses from the runner to each worker by the codec the toolchain's RunNeed states (Schema.String),
+		 * which the toolchain encodes and decodes by; grizzle builds it and decodes nothing by it. Schema alone, from the
+		 * barrel: every other Schema module stays refused.
+		 */
+		paths: ["test/support/types/batch/measured.ts"],
+		restrictedImports: {
+			paths: [
+				{
+					...SCHEMA_IMPORTS.path,
+					importNames: Arr.filter(SCHEMA_MODULES, (name) => name !== "Schema")
+				}
+			],
+			patterns: [SCHEMA_IMPORTS.pattern, ...tierLayering("shared")]
+		},
+		restrictedGlobals: [TEXT_DECODER],
+		restrictedProperties: []
+	},
+	{
 		paths: ["packages/engine/", "packages/openapi/", "packages/text/"],
 		restrictedImports: engineImports("no Node module", []),
 		restrictedGlobals: ENGINE_AND_DECODER,
