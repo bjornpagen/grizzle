@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main f0ec255b: 138 fixed, 23 wrong, 225 open.
+the tables below read the last such line of each finding at main ec1fa2a3: 139 fixed, 24 wrong, 223 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -196,8 +196,8 @@ the tables below read the last such line of each finding at main f0ec255b: 138 f
 | [tc-runner2.2-r3](tc-runner2.2-r3.md) | N-TC-RUNNER | 9 | 5 | 4 | 0 | 0 | 0 | 9 |
 | [tc-runner2.2](tc-runner2.2.md) | N-TC-RUNNER | 10 | 7 | 1 | 2 | 0 | 0 | 10 |
 | [tc-runner2.3](tc-runner2.3.md) | N-TC-RUNNER | 3 | 2 | 1 | 0 | 0 | 0 | 3 |
-| [tests-oracle.1](tests-oracle.1.md) | N-ORACLE-RUNNER | 11 | 2 | 6 | 3 | 6 | 2 | 3 |
-| [tests-oracle.2](tests-oracle.2.md) | N-ORACLE-RUNNER | 13 | 5 | 5 | 3 | 10 | 1 | 2 |
+| [tests-oracle.1](tests-oracle.1.md) | N-ORACLE-RUNNER | 11 | 2 | 6 | 3 | 6 | 3 | 2 |
+| [tests-oracle.2](tests-oracle.2.md) | N-ORACLE-RUNNER | 13 | 5 | 5 | 3 | 11 | 1 | 1 |
 | [tests-oracle.3](tests-oracle.3.md) | N-ORACLE-RUNNER | 7 | 4 | 3 | 0 | 7 | 0 | 0 |
 | [tests-oracle.4](tests-oracle.4.md) | N-ORACLE-REF | 10 | 4 | 5 | 1 | 0 | 0 | 10 |
 | [tests-oracle.5](tests-oracle.5.md) | N-ORACLE-REF | 5 | 0 | 4 | 1 | 0 | 0 | 5 |
@@ -234,7 +234,7 @@ the tables below read the last such line of each finding at main f0ec255b: 138 f
 | N-LOWER-EXIST | lower-exist.4 | 7 | 3 | 0 | 4 |
 | N-MIGRATE | cli.4, cli.5 | 4 | 4 | 0 | 0 |
 | N-ORACLE-REF | tests-oracle.4, tests-oracle.5, tests-oracle.7, tests-oracle.8 | 33 | 0 | 0 | 33 |
-| N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 23 | 3 | 5 |
+| N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 24 | 4 | 3 |
 | N-SCHEMA | roles.2, schema.1, schema.2-r3 | 13 | 7 | 6 | 0 |
 | N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 7 | 0 | 12 |
 | N-SQL | sql.1, sql.2 | 12 | 5 | 0 | 7 |
@@ -628,8 +628,8 @@ The lanes judge these too; status as above.
 | [tc-runner2.2#8](tc-runner2.2.md) | process.cpuUsage() missing its baseline in runPackage | N-TC-RUNNER | open |
 | [tests-oracle.1#1](tests-oracle.1.md) | DDL failure in installations poisons a shared lasting connection | N-ORACLE-RUNNER | wrong |
 | [tests-oracle.1#2](tests-oracle.1.md) | paramTypesKey delimiter collision and incomplete domain identity | N-ORACLE-RUNNER | wrong |
-| [tests-oracle.1#11](tests-oracle.1.md) | rosterCodecOf takes any ScalarType and throws a raw Error | N-ORACLE-RUNNER | open |
-| [tests-oracle.2#1](tests-oracle.2.md) | Row-bound truncation lets an over-delivering side pass | N-ORACLE-RUNNER | open |
+| [tests-oracle.1#11](tests-oracle.1.md) | rosterCodecOf takes any ScalarType and throws a raw Error | N-ORACLE-RUNNER | wrong |
+| [tests-oracle.2#1](tests-oracle.2.md) | Row-bound truncation lets an over-delivering side pass | N-ORACLE-RUNNER | fixed with 06d627b2 |
 | [tests-oracle.2#6](tests-oracle.2.md) | ANALYZE runs twice and overwrites declared schema statistics | N-ORACLE-RUNNER | fixed ed9e75ba |
 | [tests-oracle.2#12](tests-oracle.2.md) | Two Result vocabularies, home-rolled CaseName, runLabelledOracle contract | N-ORACLE-RUNNER | wrong |
 | [tests-oracle.4#3](tests-oracle.4.md) | referencePatterns injects the oracle's regex matcher into lowerings | N-ORACLE-REF | open |
