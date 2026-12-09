@@ -6693,7 +6693,9 @@ class Binder {
 	 * (ir/compare.ts operatorSchemaOf), is pgvector's vector `=`, which a B-tree orders and no hash class serves; a
 	 * builtin's serves its sides' type where some hash class does (requests.ts unhashedType: not money's, a bit
 	 * string's or a tsvector's, whose `=` PostgreSQL marks mergeable and never hashable), each typed as written, a type
-	 * the binding does not hold judged hashed as every key is. Any other conjunct keys no hash join and holds as it stands.
+	 * the binding does not hold judged hashed as every key is. No hash class serves any other conjunct, a range among
+	 * them: it keys no hash join and holds as it stands, so a derived table only such conjuncts join to the items before
+	 * it is read per row at them, where its read's index holds them.
 	 */
 	readonly #hashes = (c: Expr): boolean => this.#hashedAt(c, (e) => this.#uncast.typing.typedAt(e))
 
@@ -6709,7 +6711,7 @@ class Binder {
 	/** Whether a hash class serves `c` (`#hashes`), its sides typed by `typedAt`. */
 	#hashedAt(c: Expr, typedAt: (e: Expr) => TypeRef | undefined): boolean {
 		if (c.kind !== "binary" || c.op !== "=") {
-			return true
+			return false
 		}
 		const type = typedAt(c.left) ?? typedAt(c.right)
 		return (

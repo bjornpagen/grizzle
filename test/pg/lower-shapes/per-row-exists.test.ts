@@ -17,6 +17,12 @@
  * its conditions, so each outer box's test reads each relation from its least key and stops at its first row, one row
  * per node and outer box (1,000 boxes descending: 28 ms, 6,000 rows touched; token 3: 231 ms, 83,503 rows touched).
  *
+ * The second box's read is a derived table the test joins to the first's by `high.k >= low.k` alone, a range no hash
+ * class serves, so it is read per row of the first box, the range pushed into its read, where its key's index holds it
+ * (sql/bind.ts derivedEntry, `#hashes`). Joined as a set it was derived whole, and PostgreSQL's Nested Loop filtered the
+ * range after joining, a binding no index condition held (kept: 400 boxes stored descending, every table never
+ * vacuumed).
+ *
  * On PostgreSQL 19, over 400 to 1,000 boxes stored in ascending or descending key order, every table in each pg_class
  * state (test/support/advice.ts PgClassState), the read as a served Db of the full world runs it, under the advice it
  * carries.
@@ -28,7 +34,7 @@
  *
  * Features: boxes stored in descending key order; every table in each pg_class state.
  */
-import { property } from "@bjornpagen/testing/property"
+import { property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
 	boxedGen,
@@ -50,18 +56,18 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
  * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
  *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/unit/sql/implied-bounds.test.ts
- *   test/unit/sql/bind-work.test.ts test/unit/sql/between-bounds.test.ts test/pg/lower-shapes/per-row-exists.test.ts
- *   test/pg/lower-shapes/magic-sets.test.ts` at this budget, its kills' verdicts printed with where their witnesses
- *   went red (judgedLine with the red's headline, a local print), in ~/.cache/grizzle/S-PUSH-tmp/p2d-kills.log
- * @observed 2026-12-09, 00:52 to 01:01 UTC
- * @environment metis-box, Ubuntu 26.04.1 on arm64, 64 cores and 494 GiB at load 164 to 270; PostgreSQL 19.0; Node
- *   26.13.1; grizzle at d228b2d0 with lane S-PUSH's change, vendor/toolchain at 05b2dfc
- * @workload its kills each applied alone and judged on the property's witnesses: its floor stream and its steered
- *   phase, which no run seed moves
- * @result its 2 kills went red on the first case of its floor stream (seed 0xbce205ad), 444 boxes stored in descending
- *   key order, counted empty: the product's scans touched 44,160,684 rows past the bound of 3,108, and the first box's
- *   read from its first row 100,566 past 2,664
+ * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/lower-shapes/per-row-exists.test.ts` at
+ *   this budget, its kills' verdicts printed with where their witnesses went red (judgedLine with the red's headline,
+ *   a local print), in ~/.cache/grizzle/S-PUSH-tmp/hashfix/g/kills.log
+ * @observed 2026-12-09, 11:38 UTC
+ * @environment metis-box, Ubuntu 26.04.1 on arm64, 64 cores and 494 GiB at load 122 to 131; PostgreSQL 19.0; Node
+ *   26.13.1; grizzle at 5f504e70 with lane S-PUSH's change, vendor/toolchain at 436562a
+ * @workload its kills each applied alone and judged on the property's witnesses: its kept case, its floor stream and
+ *   its steered phase, which no run seed moves
+ * @result its 3 kills went red on its kept case, 400 boxes stored in descending key order, every table never
+ *   vacuumed: the product's scans touched 32,322,000 rows past the bound of 2,800, the first box's read from its first
+ *   row 81,800 past 2,400, and the second box's read joined as a set filtered its range after joining, a binding no
+ *   index condition held
  * @decision 1, the least a generative search draws, whose floor stream holds that one case; no headroom: a kill its
  *   witnesses stop killing fails the kill gate, which measures it again
  * @revalidate a change of its space, situations or kill, of its label (the floor stream's seed), or of the runner's
@@ -84,7 +90,16 @@ export const theBoxesSomePairOfBoxesLiesBelowAreReadInRowsLinearInTheBoxes = pro
 			name: "the host's boxes, and bound: the rows the plan's nodes touch over their loops at most the boxes stored for each node, one for each outer box"
 		},
 		budget: { floor: 1, steered: 40 },
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/lower-shapes/per-row-exists.test.ts#theBoxesSomePairOfBoxesLiesBelowAreReadInRowsLinearInTheBoxes:-:0.0.0"
+				),
+				reason:
+					"400 boxes stored descending, every table never vacuumed (lane S-PUSH's fuzz at main 26aa5737): the second box's read, a derived table joined to the first's by `high.k >= low.k` alone, was set-joined, sql/bind.ts #hashes judging the range hashed, so PostgreSQL's Nested Loop filtered BOX_2.k >= BOX_1.k after joining, a binding no index condition held (the plan laws' Law 2)",
+				since: "2026-12-09"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
@@ -99,6 +114,12 @@ export const theBoxesSomePairOfBoxesLiesBelowAreReadInRowsLinearInTheBoxes = pro
 				original: "\t\tconst offered = ordering.implied(written, before)\n",
 				replacement: "\t\tconst offered: ReadonlyArray<Expr> = []\n",
 				why: "A read's range is its own conjuncts' alone again: the first box's read, bounded only through the second's key, reads from its first row until a box at or below the outer box's, under boxes stored descending every box stored before it for each outer box, the square of the boxes."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\tif (c.kind !== "binary" || c.op !== "=") {\n\t\t\treturn false\n\t\t}\n',
+				replacement: '\t\tif (c.kind !== "binary" || c.op !== "=") {\n\t\t\treturn true\n\t\t}\n',
+				why: "A hash class is judged to serve every conjunct but an `=`, a range among them: the second box's read, joined to the first's by a range alone, is joined as a set, derived whole, and PostgreSQL's Nested Loop filters the range after joining, a binding no index condition holds."
 			}
 		]
 	}
