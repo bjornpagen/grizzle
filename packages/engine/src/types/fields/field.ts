@@ -151,15 +151,6 @@ export type NotDigest<Sql> = [Sql] extends ["sha256"]
 	: unknown
 
 /**
- * The refusal of a descriptor of SQL type Sql where it is a search document's, tsvector, which PostgreSQL alone makes
- * and a field holds as a read delivered it (tsvector), so no parameter, relation parameter's column or domain's
- * base is of it; nothing for any other.
- */
-export type NotSearchDocument<Sql> = [Sql] extends ["tsvector"]
-	? Refusal<"a search document is PostgreSQL's parse of texts, which a field holds as a read delivered it: no parameter or domain is of its type">
-	: unknown
-
-/**
  * Whether a column's type is a bare uuid: of SQL type uuid, its values every Uuid, with no brand, which a domain over
  * uuid gives them (Domain), so no domain names whose id it holds.
  */

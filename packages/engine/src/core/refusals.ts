@@ -26,7 +26,6 @@ export const refusals = [
 	"a domain's name is one literal, the brand of its values",
 	"a counted family's count is a drawn natural, as its hidden index is",
 	"a counted family's side is its owner's key",
-	"a search document is PostgreSQL's parse of texts, which a field holds as a read delivered it: no parameter or domain is of its type",
 	"an argument the function declares",
 	"an argument a query passes: a value, or rows of values to a function that returns rows; any other only another function's body passes",
 	"a declared function takes and returns values of a base type, a closed id, a digest, a domain or a refined text over one, or a variant: no serial, money, exact value, numeric.within bound, pattern, bytes, set, range, vector or search document",

@@ -25,8 +25,8 @@ import {
 /** A roster a closed id or a set is over, its handles at hand. */
 export type DrawnRoster = AnyRoster & { readonly handles: Arr.NonEmptyReadonlyArray<string> }
 
-/** The plain types that take a typmod or a configuration, which are no descriptor until called. */
-type PlainConstructor = "numeric" | "vector" | "tsvector"
+/** The plain types that take a typmod, which are no descriptor until called. */
+type PlainConstructor = "numeric" | "vector"
 
 /** The plain names that spell the serial family: no descriptor, but grizzle's refusal of one (scalar/minted.ts). */
 type MintedMember = "smallserial" | "serial" | "bigserial" | "uuidv7"
@@ -42,7 +42,7 @@ const mintedMembers: ReadonlySet<string> = new Set<MintedMember>([
 export type PlainMember = Exclude<keyof typeof plainDescriptors, PlainConstructor | MintedMember>
 
 const isPlainMember = (key: keyof typeof plainDescriptors): key is PlainMember =>
-	key !== "numeric" && key !== "vector" && key !== "tsvector" && !mintedMembers.has(key)
+	key !== "numeric" && key !== "vector" && !mintedMembers.has(key)
 
 /** Every plain type that is a field descriptor by itself, in their order. */
 const plainMembers: Arr.NonEmptyReadonlyArray<PlainMember> = nonEmpty(

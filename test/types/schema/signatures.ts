@@ -15,7 +15,6 @@ import {
 	numeric,
 	range,
 	sha256,
-	tsvector,
 	uuid,
 	vector
 } from "#compiler/public/fields.ts"
@@ -31,7 +30,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
 /**
  * The signatures program: a declared function of one argument of each kind of descriptor, a value of a base type, a
  * typmod's numeric, a closed id, a digest, a text of a pattern, a computed numeric's bound, an exact value, money,
- * bytes, a range, a set, a vector and a search document, each a statement under the directive the type-test batch
+ * bytes, a range, a set and a vector, each a statement under the directive the type-test batch
  * disarms exactly where ownership refuses the signature. The oracle is ownership: each function built by the builder's
  * core, which takes its signature untyped as a JavaScript caller passes it, in a level of its own, and owned as the
  * runtime owns it
@@ -74,12 +73,7 @@ export const signaturesBoxItems: Arr.NonEmptyReadonlyArray<SignatureCell> = [
 	{ what: "bytes", source: "bytea", descriptor: () => bytea },
 	{ what: "a range", source: "range(int4)", descriptor: () => range(int4) },
 	{ what: "a set", source: "bit(Kind)", descriptor: () => bit(Kind) },
-	{ what: "a vector", source: "vector(3)", descriptor: () => vector(3) },
-	{
-		what: "a search document",
-		source: 'tsvector("english")',
-		descriptor: () => tsvector("english")
-	}
+	{ what: "a vector", source: "vector(3)", descriptor: () => vector(3) }
 ]
 
 const signaturesHeader = `export const Kind = closed.unordered("Kind", ["a", "b"])

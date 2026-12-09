@@ -16,7 +16,6 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import type { OpenExpr } from "#compiler/ir/open.ts"
-import { type TextSearchConfiguration, textSearchConfigurations } from "#compiler/ir/search.ts"
 import { numericMaxFractionDigits, numericMaxIntegerDigits } from "#compiler/scalar/values/fault.ts"
 import {
 	fieldSketchGen,
@@ -114,18 +113,16 @@ export const variantCaseGen: Gen<VariantCase> = (source) => ({
 })
 
 /**
- * A stored field of a read's column, one of the three kinds a records relation keeps of a read's heading: a search
- * document of a configuration (tsvector), numeric of no typmod within a computed bound (numeric.within), or at
- * numeric's own limits (numeric, the bound's one descriptor), and an instant stored as it is (instant.stored).
+ * A stored field of a read's column, one of the kinds a records relation keeps of a read's heading: numeric of no
+ * typmod within a computed bound (numeric.within), or at numeric's own limits (numeric, the bound's one descriptor),
+ * and an instant stored as it is (instant.stored).
  */
 export type StoredKind =
-	| { readonly kind: "search"; readonly configuration: TextSearchConfiguration }
 	| { readonly kind: "bound"; readonly digits: number; readonly scale: number }
 	| { readonly kind: "own limits" }
 	| { readonly kind: "stored instant" }
 
 const storedKindGen: Gen<StoredKind> = weighted<StoredKind>([
-	[2, (s) => ({ kind: "search", configuration: s.draw(element(textSearchConfigurations)) })],
 	[
 		3,
 		(s) => ({
@@ -260,7 +257,6 @@ export const domainCaseSpace: Aimed<DomainCase, CastDomainFeature> = aimed(domai
 
 /** The stored-kind property's situations, each a stored kind's. */
 const storedSituations = [
-	"a search document",
 	"a computed numeric",
 	"numeric's own limits",
 	"an instant stored as it is"
@@ -271,11 +267,6 @@ export type StoredKindFeature = (typeof storedSituations)[number]
 /** A stored kind that reaches `situation` on every draw. */
 const storedAim = (situation: StoredKindFeature): Gen<StoredKind> => {
 	switch (situation) {
-		case "a search document":
-			return map(element(textSearchConfigurations), (configuration): StoredKind => ({
-				kind: "search",
-				configuration
-			}))
 		case "a computed numeric":
 			return constant<StoredKind>({ kind: "bound", digits: 10, scale: 2 })
 		case "numeric's own limits":
@@ -290,7 +281,6 @@ const storedAim = (situation: StoredKindFeature): Gen<StoredKind> => {
  * it (storedAim), so the steered phase reaches every situation in at most as many cases as there are.
  */
 export const storedKindSpace: Aimed<StoredKind, StoredKindFeature> = aimed(storedKindGen, {
-	"a search document": storedAim("a search document"),
 	"a computed numeric": storedAim("a computed numeric"),
 	"numeric's own limits": storedAim("numeric's own limits"),
 	"an instant stored as it is": storedAim("an instant stored as it is")

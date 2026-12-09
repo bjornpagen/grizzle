@@ -3,17 +3,10 @@
 import { array, boolean, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { instant, int4, numeric, tsvector } from "#compiler/public/fields.ts"
+import { instant, int4, numeric } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
-import {
-	printed,
-	type RawDocument,
-	raw,
-	rawText,
-	stored
-} from "#test/support/unit/values/search-document.fixtures.ts"
 
 /**
  * The bound of Kept's amount, numeric.within(keptDigits, keptScale): below 10^6 in magnitude, at most 3 fraction
@@ -23,35 +16,27 @@ const keptDigits = 6
 const keptScale = 3
 
 /**
- * Source: what a read delivers, each row written by a direct writer (the case's owner session), a document of drawn
- * text as tsvectorin stores it, an instant of drawn microseconds and a numeric of no typmod: what the case reads back
- * through grizzle and stores.
+ * Source: what a read delivers, each row written by a direct writer (the case's owner session), an instant of drawn
+ * microseconds and a numeric of no typmod: what the case reads back through grizzle and stores.
  */
-export const Delivered = relation(
-	"Source",
-	{ id: int4, at: instant.stored, doc: tsvector("simple"), amount: numeric },
-	["id"]
-)
+export const Delivered = relation("Source", { id: int4, at: instant.stored, amount: numeric }, [
+	"id"
+])
 
 /**
- * Kept: a read's rows stored as they were read, a stored instant in its primary key, a stored document and a computed
- * numeric of a bound (keptDigits, keptScale), each its caller's.
+ * Kept: a read's rows stored as they were read, a stored instant in its primary key and a computed numeric of a bound
+ * (keptDigits, keptScale), each its caller's.
  */
 export const Kept = relation(
 	"Kept",
-	{
-		id: int4,
-		at: instant.stored,
-		doc: tsvector("simple"),
-		amount: numeric.within(keptDigits, keptScale)
-	},
+	{ id: int4, at: instant.stored, amount: numeric.within(keptDigits, keptScale) },
 	["id", "at"]
 )
 
-/** Copied: a query's copy of Source's instants and documents, written in the statement that reads them. */
-const Copied = relation("Copied", { id: int4, at: instant.stored, doc: tsvector("simple") }, ["id"])
+/** Copied: a query's copy of Source's instants, written in the statement that reads them. */
+const Copied = relation("Copied", { id: int4, at: instant.stored }, ["id"])
 
-/** Each id's rows one unit: Kept's rows are put again with another row's document, so Kept is mutable. */
+/** Each id's rows one unit: Kept's rows are put again with another row's amount, so Kept is mutable. */
 export const Stored = schema(
 	"StoredKinds",
 	[Delivered, Kept, Copied],
@@ -60,26 +45,26 @@ export const Stored = schema(
 
 /** Every row of Source. */
 const sources = query(Stored).rule((r) => {
-	const { id, at, doc, amount } = v(Delivered, "s")
-	return r.match(Delivered, { id, at, doc, amount }).find({ id, at, doc, amount })
+	const { id, at, amount } = v(Delivered, "s")
+	return r.match(Delivered, { id, at, amount }).find({ id, at, amount })
 })
 
 /** Every row of Kept. */
 const kept = query(Stored).rule((r) => {
-	const { id, at, doc, amount } = v(Kept, "k")
-	return r.match(Kept, { id, at, doc, amount }).find({ id, at, doc, amount })
+	const { id, at, amount } = v(Kept, "k")
+	return r.match(Kept, { id, at, amount }).find({ id, at, amount })
 })
 
 /** Every row of Copied. */
 const copied = query(Stored).rule((r) => {
-	const { id, at, doc } = v(Copied, "c")
-	return r.match(Copied, { id, at, doc }).find({ id, at, doc })
+	const { id, at } = v(Copied, "c")
+	return r.match(Copied, { id, at }).find({ id, at })
 })
 
 /**
  * The workload: Kept's rows written with the facts each call gives, inserted and put; Source, Kept and Copied read;
- * and Copied filled from Source by a query at an id, the key a write of unit Read's rows binds, its instants and
- * documents stated by its terms.
+ * and Copied filled from Source by a query at an id, the key a write of unit Read's rows binds, its instants stated by
+ * its terms.
  */
 const programs = Object.freeze({
 	keep: ChangeSet.empty(Stored).insert(Kept, []),
@@ -87,11 +72,11 @@ const programs = Object.freeze({
 	copy: ChangeSet.empty(Stored).insert(
 		Copied,
 		query(Stored).rule((r) => {
-			const { id, at, doc } = v(Delivered, "s")
+			const { id, at } = v(Delivered, "s")
 			return r
-				.match(Delivered, { id, at, doc })
+				.match(Delivered, { id, at })
 				.where(r.eq(id, r.param("id", int4)))
-				.find({ id, at, doc })
+				.find({ id, at })
 		})
 	),
 	sources,
@@ -115,14 +100,13 @@ type Amount =
 	  }
 	| { readonly kind: "special"; readonly text: "NaN" | "Infinity" | "-Infinity" }
 
-/** One drawn row of Source: its document, its instant's microseconds and its amount. */
+/** One drawn row of Source: its instant's microseconds and its amount. */
 interface DrawnRow {
-	readonly doc: RawDocument
 	readonly at: bigint
 	readonly amount: Amount
 }
 
-/** A drawn case: Source's rows, each its own id, and which of them a put gives another row's document. */
+/** A drawn case: Source's rows, each its own id, and whether a put gives each kept row another row's amount. */
 export interface StoredCase {
 	readonly rows: Arr.NonEmptyReadonlyArray<DrawnRow>
 	readonly rekeyed: boolean
@@ -163,7 +147,6 @@ const amountGen: Gen<Amount> = weighted<Amount>([
 ])
 
 const rowGen: Gen<DrawnRow> = (s) => ({
-	doc: s.draw(raw),
 	at: s.draw(instantGen),
 	amount: s.draw(amountGen)
 })
@@ -201,20 +184,10 @@ export const withinKept = (a: Amount): boolean => {
 	return scale <= keptScale && units < 10n ** BigInt(keptDigits + scale)
 }
 
-/** A drawn row's document's text as its case writes it, and the text tsvectorin stores it as, the model's. */
-export const documentTexts = (
-	row: DrawnRow
-): { readonly raw: string; readonly stored: string } => ({
-	raw: rawText(row.doc),
-	stored: printed(stored(row.doc))
-})
-
 export type StoredFeature =
 	| "an amount within the bound kept"
 	| "an amount past the bound refused"
 	| "a special amount kept"
-	| "an empty document"
-	| "a document out of its one form written"
 	| "an instant of bigint's top"
-	| "a put of another row's document"
+	| "a put of another row's amount"
 	| "a direct writer's amount past the bound refused"

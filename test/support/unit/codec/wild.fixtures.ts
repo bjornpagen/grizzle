@@ -31,14 +31,19 @@ import { parseDeclaredName } from "#compiler/core/identity.ts"
 import { int4Max, int4Min, int8Max, int8Min } from "#compiler/core/integers.ts"
 import type { ParamText } from "#compiler/core/wire.ts"
 import { decodeScalarType } from "#compiler/ir/scalar-shape.ts"
-import { type Carrier, capabilitySet, Roster, type ScalarType } from "#compiler/ir/scalar.ts"
+import {
+	type Carrier,
+	capabilitySet,
+	carriers,
+	Roster,
+	type ScalarType
+} from "#compiler/ir/scalar.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { isValueFault } from "#compiler/scalar/values/fault.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { cidrValues, inetValues } from "#test/support/net-values.ts"
 import { kindCodes } from "#test/support/unit/codec/support.ts"
-import { printed, raw, stored } from "#test/support/unit/values/search-document.fixtures.ts"
 
 /** The codec's own refusal words beside the value carriers' ValueFault words (core/errors.ts CodecFault). */
 const codecWords: ReadonlySet<string> = new Set<Exclude<CodecFault, ValueFault>>(["nullValue"])
@@ -138,11 +143,20 @@ const withNonFinite = (finite: Gen<number>): Gen<number> =>
 		[1, element([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])]
 	])
 
+/** The carriers a caller writes a value of: every one but a search document's, which PostgreSQL alone makes. */
+export type WrittenCarrier = Exclude<Carrier, "tsvector">
+
+/** The carriers a caller writes a value of (WrittenCarrier), in the roster's order. */
+export const writtenCarriers: Arr.NonEmptyReadonlyArray<WrittenCarrier> = nonEmpty(
+	Arr.filter(carriers, (c): c is WrittenCarrier => c !== "tsvector"),
+	"the carriers a caller writes"
+)
+
 /**
- * Every carrier with its descriptors: plain, under a typmod, a domain, a fixed width, a roster or an exact value's
- * digit bound. The table is keyed by carrier, so a new carrier must be listed.
+ * Every carrier a caller writes a value of, with its descriptors: plain, under a typmod, a domain, a fixed width, a
+ * roster or an exact value's digit bound. The table is keyed by carrier, so a new carrier must be listed.
  */
-export const written: { readonly [C in Carrier]: Arr.NonEmptyReadonlyArray<Written> } = {
+export const written: { readonly [C in WrittenCarrier]: Arr.NonEmptyReadonlyArray<Written> } = {
 	int2: [
 		{
 			label: "int2",
@@ -283,14 +297,6 @@ export const written: { readonly [C in Carrier]: Arr.NonEmptyReadonlyArray<Writt
 					] as const,
 				(components) => new Float32Array(components)
 			)
-		}
-	],
-	tsvector: [
-		{
-			label: "tsvector english",
-			type: { carrier: "tsvector", caps, configuration: "english" },
-			/** A document as tsvectorout prints it, the one text a stored document's door admits (values/tsvector.ts). */
-			live: map(raw, (d) => printed(stored(d)))
 		}
 	],
 	exactInteger: [

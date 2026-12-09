@@ -26,7 +26,7 @@ import { isList, isPlainRecord, isRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { codecOf, firstCodebook, variantLayout } from "#compiler/ir/codes.ts"
 import { type CalendarDate, dateOfDayNumber, dayNumber } from "#compiler/ir/date.ts"
-import { type Carrier, carriers, Roster } from "#compiler/ir/scalar.ts"
+import { type Carrier, Roster } from "#compiler/ir/scalar.ts"
 import {
 	encodeScalar,
 	gapsKeyword,
@@ -47,7 +47,7 @@ import { Money } from "#compiler/scalar/values/money.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { cidrValues, inetValues } from "#test/support/net-values.ts"
-import { printed, raw, stored } from "#test/support/unit/values/search-document.fixtures.ts"
+import { type WrittenCarrier, writtenCarriers } from "#test/support/unit/codec/wild.fixtures.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 export type Feature =
@@ -82,7 +82,7 @@ const widthGen: Gen<WireWidth> = oneOf<WireWidth>([
 
 /** A wire spec of `carrier`, its bounds and names drawn. */
 const specOf =
-	(carrier: Carrier): Gen<WireScalar> =>
+	(carrier: WrittenCarrier): Gen<WireScalar> =>
 	(source) => {
 		switch (carrier) {
 			case "int2":
@@ -99,7 +99,6 @@ const specOf =
 			case "text":
 			case "bytes":
 			case "sha256":
-			case "tsvector":
 				return { carrier }
 			case "numeric":
 				return source.draw(boolean)
@@ -258,7 +257,7 @@ const valueOf =
 			case "text":
 				return source.draw(textGen)
 			case "tsvector":
-				return printed(stored(source.draw(raw)))
+				throw new Error("a search document's value, which no caller writes")
 			case "bytes":
 				return new Uint8Array(source.draw(bytes({ min: 0, max: 12 })))
 			case "sha256":
@@ -314,7 +313,7 @@ interface WireCase {
 }
 
 const caseGen: Gen<WireCase> = (source) => {
-	const spec = source.draw(specOf(source.draw(element(carriers))))
+	const spec = source.draw(specOf(source.draw(element(writtenCarriers))))
 	return { spec, value: source.draw(valueOf(spec)) }
 }
 
@@ -582,7 +581,7 @@ export const nearCaseGen: Gen<WireCase & Readonly<{ near: WireJson }>> = (source
 /** A numeric spec of a drawn typmod or bound, and a value of its type. */
 /** A case of `carrier`: its spec and a value of it, as caseGen draws them. */
 const carrierCaseGen =
-	(carrier: Carrier): Gen<WireCase> =>
+	(carrier: WrittenCarrier): Gen<WireCase> =>
 	(source) => {
 		const spec = source.draw(specOf(carrier))
 		return { spec, value: source.draw(valueOf(spec)) }
@@ -630,7 +629,6 @@ export const caseSpace: Steered<WireCase, Feature> = steeredAt(caseGen, {
 	"the carrier range8": carrierCaseGen("range8"),
 	"the carrier rangeDate": carrierCaseGen("rangeDate"),
 	"the carrier vector": carrierCaseGen("vector"),
-	"the carrier tsvector": carrierCaseGen("tsvector"),
 	"the carrier exactInteger": carrierCaseGen("exactInteger"),
 	"the carrier exactMoney": carrierCaseGen("exactMoney"),
 	"the carrier sha256": carrierCaseGen("sha256"),

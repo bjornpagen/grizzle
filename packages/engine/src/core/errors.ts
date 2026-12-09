@@ -1640,8 +1640,6 @@ export const valueFaultWords = [
 	"vectorDimensions",
 	"vectorNonFinite",
 	"vectorNorm",
-	"searchDocumentForm",
-	"searchDocumentSize",
 	"variantType",
 	"variantTag",
 	"factShape"

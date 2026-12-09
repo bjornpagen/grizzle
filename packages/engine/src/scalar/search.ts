@@ -15,8 +15,9 @@ import { bareEnv, carrierSql, type Descriptor, defineField } from "#compiler/sca
  * A search document as the host holds it: the text PostgreSQL prints for its tsvector (tsvectorout), its lexemes in
  * their one order, each with its positions and weights, under the brand "SearchDocument" and the configuration C it was
  * parsed under, an equality-only tag, so documents of two configurations are two types. The host reads one and never
- * makes one: a document is PostgreSQL's parse of texts (ir/search.ts), and the brand is minted by a read's column alone,
- * so a stored document (tsvector) holds one a read delivered, written back as it is.
+ * makes one: a document is PostgreSQL's parse of a row's texts where it writes the row (ir/search.ts), stored only by a
+ * generated field (searchDocument), and the brand is minted by a read's column alone, so no value a caller holds is
+ * written as one.
  */
 export type SearchDocument<C extends TextSearchConfiguration = TextSearchConfiguration> = string &
 	Brand.Brand<"SearchDocument"> &
@@ -31,19 +32,17 @@ export interface SearchDescriptor<
 }
 
 /**
- * The descriptor of a search document parsed under `configuration`, one of pg_catalog's (ir/search.ts), `label` the
- * builder that names it: a tsvector, the type of a field its caller writes, tsvector(configuration), whose values
- * are documents a read delivered (SearchDocument), and of the generated field searchDocument makes, which PostgreSQL
- * parses from its row's texts (public/fields.ts). No parameter carries one. A JavaScript caller's configuration outside
- * the roster is MalformedDescription.
+ * The descriptor of a search document parsed under `configuration`, one of pg_catalog's (ir/search.ts): the type of
+ * the generated field searchDocument makes, which PostgreSQL parses from its row's texts (public/fields.ts), whose
+ * values a read delivers (SearchDocument). No parameter carries one, and no write states one. A JavaScript caller's
+ * configuration outside the roster is MalformedDescription.
  */
 export const searchDescriptor = <C extends TextSearchConfiguration>(
-	configuration: C,
-	label: "searchDocument" | "tsvector"
+	configuration: C
 ): SearchDescriptor<C> => {
 	if (!isTextSearchConfiguration(configuration)) {
 		throw malformedDescription(
-			captureLoc(label, []),
+			captureLoc("searchDocument", []),
 			`a text search configuration of pg_catalog's: ${textSearchConfigurations.join(", ")}`
 		)
 	}
@@ -52,26 +51,9 @@ export const searchDescriptor = <C extends TextSearchConfiguration>(
 		carrierSql.tsvector,
 		{ kind: "search", configuration },
 		{ configuration, column: convertColumn<SearchDocument<C>>({ carrier: "tsvector" }) },
-		SourceLoc(`${label}(${configuration})`, []),
+		SourceLoc(`searchDocument(${configuration})`, []),
 		bareEnv
 	)
-}
-
-/**
- * tsvector(configuration): a search document's field its caller writes, of the configuration `configuration`
- * (searchDescriptor), one argument.
- */
-export const storedSearchDescriptor = <const C extends TextSearchConfiguration>(
-	configuration: C,
-	...extra: ReadonlyArray<never>
-): SearchDescriptor<C> => {
-	if (extra.length > 0) {
-		throw malformedDescription(
-			captureLoc("tsvector", []),
-			"tsvector(configuration): the configuration alone"
-		)
-	}
-	return searchDescriptor(configuration, "tsvector")
 }
 
 /**

@@ -64,51 +64,6 @@ export const byteaMaxLength = maxAllocSize - varlenaHeaderBytes
 export const textSearchStringMaxBytes = (1 << 20) - 1
 
 /**
- * The most UTF-8 bytes one lexeme of a search document holds: tsvectorin refuses a longer one, "word is too long (2048
- * bytes, max 2047 bytes)" (54000).
- *
- * @limitKind published
- * @owner PostgreSQL 19.0's full text search
- * @unit bytes
- * @scope one lexeme of one tsvector, as tsvectorin reads it
- * @constraint compile-time constant
- * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/tsearch/ts_type.h#L51
- * @quote #define MAXSTRLEN ( (1<<11) - 1)
- * @verified 2026-11-21
- */
-export const searchLexemeMaxBytes = (1 << 11) - 1
-
-/**
- * The greatest position a lexeme of a search document holds: tsvectorin stores a greater one as this one (LIMITPOS), so
- * a text that states one would be stored as another document than it spells.
- *
- * @limitKind published
- * @owner PostgreSQL 19.0's full text search
- * @unit positions
- * @scope one position of one lexeme of one tsvector
- * @constraint compile-time constant
- * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/tsearch/ts_type.h#L91
- * @quote #define MAXENTRYPOS (1<<14)
- * @verified 2026-11-21
- */
-export const searchPositionMax = (1 << 14) - 1
-
-/**
- * The most positions one lexeme of a search document holds: tsvectorin keeps a lexeme's first this many distinct
- * positions and drops the rest, so a text that states more would be stored as another document than it spells.
- *
- * @limitKind published
- * @owner PostgreSQL 19.0's full text search
- * @unit positions
- * @scope the positions of one lexeme of one tsvector
- * @constraint compile-time constant
- * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/tsearch/ts_type.h#L82
- * @quote #define MAXNUMPOS	(256)
- * @verified 2026-11-21
- */
-export const searchPositionsMax = 256
-
-/**
  * The greatest precision a numeric typmod declares.
  *
  * @limitKind published
@@ -340,8 +295,6 @@ const valueFaults: { readonly [F in ValueFault]: string } = {
 	vectorDimensions: `vector dimensions: an integer 1-${vectorMaxDimensions} that the components match`,
 	vectorNonFinite: "a finite vector component: NaN and infinity are not vector values",
 	vectorNorm: `a vector whose native norm lies in the cosine domain [${cosineNormMin}, ${cosineNormMax}]`,
-	searchDocumentForm: `a search document as PostgreSQL prints it (tsvectorout): its lexemes quoted, each once in ascending byte order, its positions ascending within a lexeme, each at most ${searchPositionMax} and at most ${searchPositionsMax} of them; a text tsvectorin would store as another document is refused`,
-	searchDocumentSize: `a search document tsvectorin holds: each lexeme at most ${searchLexemeMaxBytes} UTF-8 bytes, its lexemes and positions at most ${textSearchStringMaxBytes} bytes`,
 	variantType:
 		"a variant value: a plain object of its arm's handle as `tag` and exactly that arm's fields, none NULL",
 	variantTag: "a variant value whose `tag` is the handle of one of its arms, the arm it holds",

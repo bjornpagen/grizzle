@@ -33,7 +33,6 @@ import type {
 	NoWriting,
 	NotDigest,
 	NotInstant,
-	NotSearchDocument,
 	NotStoredOnly,
 	RangeEndpointLike,
 	FixedRangeField,
@@ -96,7 +95,6 @@ export type DomainConstructor = <
 		NotStoredOnly<B["sql"]> &
 		NotExactBase<B["sql"]> &
 		NotDigest<B["sql"]> &
-		NotSearchDocument<B["sql"]> &
 		NotInstantBase<B> &
 		UniqueKey<NoInfer<K>> &
 		KeyApart<NoInfer<K>, B> &

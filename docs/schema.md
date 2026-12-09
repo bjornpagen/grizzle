@@ -115,7 +115,6 @@ schema.
 | `range(T)`, `range.fixed(T, width)`, T `int4`, `int8` or `date` | int4range, int8range or daterange                       | `{ start, end }`, start included, end excluded                         |
 | `vector(n)`                                        | pgvector's vector(n)                                                | `Vector`, a Float32Array                                               |
 | `searchDocument(configuration, [w, text], ...)`, generated | tsvector, a STORED generated column                            | `SearchDocument`, the text PostgreSQL prints for it                    |
-| `tsvector(configuration)`                          | tsvector                                                            | `SearchDocument`, a document a read delivered, written back as it is   |
 | `bytea`                                            | bytea, at most 1,073,741,819 bytes                                  | `Uint8Array`, a fresh one over its own buffer                          |
 
 In your code each type has one name, its pg_type name: `int4`, never `integer`; `float8`, never `double precision` or
@@ -126,9 +125,7 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   as its field's type and never altered: a `Numeric` with more fractional digits than its `numeric(p, s)` holds is
   an `EncodingFailure` (`numericScale`), never rounded, so `1.005` at scale 2 is refused where PostgreSQL would store
   `1.01`; a `Numeric` past a `numeric.within(digits, scale)` bound is an `EncodingFailure` (`numericBound`); a
-  `SearchDocument` for `tsvector` is the text PostgreSQL prints for a document, its lexemes in their one order,
-  each once, and anything else is an `EncodingFailure` (`searchDocumentForm`), never sent to be stored as another
-  document; a `number` for `float4` must be a binary32 value as it is, `Math.fround(x) === x`, or it is an
+  `number` for `float4` must be a binary32 value as it is, `Math.fround(x) === x`, or it is an
   `EncodingFailure` (`float4Inexact`), never rounded to the nearest one. A uuid's case is a spelling of one value, a
   float's `-0` a value of its own, kept as written, and nothing else is changed. Everything else a field's type says, its pattern and domain, is
   PostgreSQL's to check ([Errors and outcomes](errors-and-concurrency.md#errors-and-outcomes)).
@@ -330,9 +327,9 @@ Every field has one writer. An insert or a put takes exactly the fields its call
 
 - **The caller**, the default: a field declared by its type alone, `title: Title`. A value a read delivered is
   stored so whatever its type, so a read's rows can be kept as rows of their own: `instant.stored`, an instant as it
-  was read ([Instants](reads-and-writes.md#instants)), `tsvector(configuration)`, a search document as it was read
-  ([Full text search](reads-and-writes.md#full-text-search)), and `numeric.within(digits, scale)`, a sum's, a mean's or an
-  operation's numeric within the bound its query proves of it.
+  was read ([Instants](reads-and-writes.md#instants)), and `numeric.within(digits, scale)`, a sum's, a mean's or an
+  operation's numeric within the bound its query proves of it. A search document is never the caller's: its one
+  writer is PostgreSQL, a `searchDocument` generated field ([Full text search](reads-and-writes.md#full-text-search)).
 - **PostgreSQL**: a STORED generated column,
   `relation.generated(name, written, primaryKey, (r) => ({ f: generated(type, term) }))`, or a search document PostgreSQL
   parses from the row's texts, `searchDocument(configuration, [weight, text], ...)` ([Full text search](reads-and-writes.md#full-text-search)).
@@ -1614,8 +1611,9 @@ query's to list: `${stem}Row`, the owner's fields, then each column of the query
 by `ownerKey`, a nonempty list of the owner's field names, as `relation`'s primary key takes it. A column is stored as
 the type it is declared of, its domain's host type and check, its closed id's roster, its text's patterns, so a closed id
 references the roster of the level below; a drawn, generated or accumulated field is stored as its declared type, never
-drawn again; a computed numeric is stored as numeric within its bound (`numeric.within`), an instant as a stored one
-(`instant.stored`) and a search document as a stored one (`tsvector`); a head literal is stored nowhere, its read writing it again, but a union's rules that write literals of
+drawn again; a computed numeric is stored as numeric within its bound (`numeric.within`) and an instant as a stored one
+(`instant.stored`); a search document is PostgreSQL's alone, so a heading that delivers one is refused (`textSearch`);
+a head literal is stored nowhere, its read writing it again, but a union's rules that write literals of
 several values at one key (`kind: "draft"` in one, `kind: "final"` in the other) store that key as a column whose values
 are exactly them: a text of the pattern of just those texts, or a `bool`. List `R.relations` in the level and
 `R.rules` among its rules.

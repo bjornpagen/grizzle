@@ -15,7 +15,6 @@ export {
 	numeric,
 	range,
 	sha256,
-	tsvector,
 	uuid,
 	vector
 } from "#compiler/public/fields.ts"

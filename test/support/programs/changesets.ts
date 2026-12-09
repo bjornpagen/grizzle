@@ -35,7 +35,6 @@ export {
 	Money,
 	money,
 	numeric,
-	tsvector,
 	vector
 } from "#compiler/public/fields.ts"
 export type { CalendarDate, Numeric, DomainOf, Uuid } from "#compiler/public/fields.ts"

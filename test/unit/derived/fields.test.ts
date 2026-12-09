@@ -20,9 +20,9 @@
  *   loss records of metis's essay flow met over qti-pie's QtiValue, refused DuplicateIdentity). Oracle: ownership's
  *   variant (own.ts Owned variants). The box is exhausted.
  *
- * - Stored kinds: over drawn search documents of every configuration, computed numeric bounds, numeric's own limits and
- *   stored instants, a stored field of each is its caller's, and its descriptor and its type each give back the other,
- *   so a records relation's field is of its column's type exactly; numeric's own limits are numeric's one descriptor,
+ * - Stored kinds: over drawn computed numeric bounds, numeric's own limits and stored instants, a stored field of each
+ *   is its caller's, and its descriptor and its type each give back the other, so a records relation's field is of its
+ *   column's type exactly; numeric's own limits are numeric's one descriptor,
  *   and the database's instant is the database's clock's. Oracle: both round trips. Features: each kind.
  *
  * That each inferred type is PostgreSQL's own result type, for every aggregate overload, refinement, roster and
@@ -34,7 +34,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record } from "effect"
-import { instant, variant, int4, int8, numeric, tsvector } from "#compiler/public/fields.ts"
+import { instant, variant, int4, int8, numeric } from "#compiler/public/fields.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -341,8 +341,6 @@ export const aVariantColumnADerivedHeadingHoldsIsTheSchemasDeclarationOfTheVaria
 /** The feature a stored kind's case reaches. */
 const storedFeature = (k: StoredKind): StoredKindFeature => {
 	switch (k.kind) {
-		case "search":
-			return "a search document"
 		case "bound":
 			return "a computed numeric"
 		case "own limits":
@@ -355,8 +353,6 @@ const storedFeature = (k: StoredKind): StoredKindFeature => {
 /** The field a stored kind declares. */
 const storedField = (k: StoredKind): FieldBase => {
 	switch (k.kind) {
-		case "search":
-			return tsvector(k.configuration)
 		case "bound":
 			return numeric.within(k.digits, k.scale)
 		case "own limits":

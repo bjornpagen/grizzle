@@ -157,9 +157,9 @@ export default g.defineConfig({
   containment carries into another relation's instant is a reference, stamped beside an insert of its clock or stated
   from a stored instant (docs/reads-and-writes.md "Instants"). A read delivers an instant as an `Instant`, a bigint only a read mints;
   `instant.stored` is a field of instant's type its caller writes as it read it, the database drawing nothing, so a
-  read's rows can be kept with their instants: a bare bigint at it is a type error. Kept beside it, a read's search
-  document is `tsvector(configuration)`, its `SearchDocument` written back as PostgreSQL printed it (any other text
-  `searchDocumentForm`), and a read's sum or mean is `numeric.within(digits, scale)`, numeric of no typmod checked to
+  read's rows can be kept with their instants: a bare bigint at it is a type error. A search document is PostgreSQL's
+  alone, a `searchDocument` generated field's, never a caller's; a read's sum or mean is kept as
+  `numeric.within(digits, scale)`, numeric of no typmod checked to
   the bound its query proves, a `Numeric` past it `numericBound`; numeric's own limits are `numeric` (docs/schema.md "Tables
   and types"). A row's place in its group is `place`, last in its primary key after the
   group: an insert leaving it out stamps one past the group's greatest, 0 first, so a group's places are gapless from 0

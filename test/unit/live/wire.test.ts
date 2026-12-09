@@ -33,7 +33,6 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Exit, Formatter } from "effect"
-import { carriers } from "#compiler/ir/scalar.ts"
 import { sameValue } from "#compiler/live/key.ts"
 import {
 	decodeScalar,
@@ -46,6 +45,7 @@ import { parseValue } from "#compiler/scalar/values/identity.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { schemaAdmits } from "#test/support/openapi/validator.ts"
+import { writtenCarriers } from "#test/support/unit/codec/wild.fixtures.ts"
 import {
 	carrierSpecOf,
 	caseSpace,
@@ -61,7 +61,7 @@ import {
 
 /** The situations the codec property must reach: each carrier, and each edge of a numeric, a float, a range and a set. */
 const wireSituations: Arr.NonEmptyReadonlyArray<Feature> = [
-	...Arr.map(carriers, (carrier): Feature => `the carrier ${carrier}`),
+	...Arr.map(writtenCarriers, (carrier): Feature => `the carrier ${carrier}`),
 	"a numeric under a typmod",
 	"a computed numeric",
 	"a negative scale",
@@ -161,7 +161,7 @@ export const aCallersValueIsReadByItsCarriersGivenAndEncodedAsTheServersEncodeWr
 	property.explore(caseSpace, {
 		needs: {},
 		situations: [
-			...Arr.map(carriers, (carrier): Feature => `the carrier ${carrier}`),
+			...Arr.map(writtenCarriers, (carrier): Feature => `the carrier ${carrier}`),
 			"a caller's value its spelling's handles hold not",
 			"a caller's variant of other members than its arm's",
 			"a caller's bytes over a detached buffer",
@@ -230,7 +230,7 @@ export const theWiresOneTableParsesNothingItsSchemaRefusesAndRefusesWhatItsSchem
 	property.explore(nearCaseGen, {
 		needs: {},
 		situations: [
-			...Arr.map(carriers, (carrier): Feature => `the carrier ${carrier}`),
+			...Arr.map(writtenCarriers, (carrier): Feature => `the carrier ${carrier}`),
 			"a JSON refused by schema and parse alike",
 			"a JSON the schema admits and the parse refuses as a gap"
 		] satisfies ReadonlyArray<Reached<Feature>>,
@@ -307,7 +307,7 @@ export const theWiresOneTableParsesToExactlyWhatTheHostDoorParsesEveryValueItRea
 	property.explore(nearCaseGen, {
 		needs: {},
 		situations: Arr.map(
-			carriers,
+			writtenCarriers,
 			(carrier): Feature => `the carrier ${carrier}`
 		) satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, notes: Case<Feature>) => (c) =>

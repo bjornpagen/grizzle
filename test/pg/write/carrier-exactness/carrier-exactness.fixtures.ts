@@ -15,7 +15,7 @@ import {
 	variantAttributeType,
 	variantTagAttribute
 } from "#compiler/ir/physical.ts"
-import { baseOf, type Carrier, carriers, type ScalarType } from "#compiler/ir/scalar.ts"
+import { baseOf, type Carrier, type ScalarType } from "#compiler/ir/scalar.ts"
 import { roleDefaultSettings } from "#compiler/physical/ddl/startup.ts"
 import { numericOwnLimits as computedNumeric } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
@@ -34,7 +34,12 @@ import { productionNames } from "#test/support/kernel/naming.ts"
 import { type SqlNames, textRows, wireSql } from "#test/support/pg/codec/support.ts"
 import type { CaseSession } from "#test/support/substrate/session.ts"
 import { kindCodes } from "#test/support/unit/codec/support.ts"
-import { decoded, written } from "#test/support/unit/codec/wild.fixtures.ts"
+import {
+	decoded,
+	written,
+	type WrittenCarrier,
+	writtenCarriers
+} from "#test/support/unit/codec/wild.fixtures.ts"
 import { decimalGen } from "#test/support/unit/values/support.ts"
 
 /** A carried type: a scalar type a carrier column holds a value of, its values, and the feature a case reaching it notes. */
@@ -181,7 +186,7 @@ function decodedCarried(w: Parameters<typeof decoded>[0]): Carried {
 }
 
 /** The type of a carrier's first descriptor in the codec catalogue. */
-function decodedType(carrier: Carrier): ScalarType {
+function decodedType(carrier: WrittenCarrier): ScalarType {
 	return decoded(written[carrier][0]).type
 }
 
@@ -190,7 +195,7 @@ function decodedType(carrier: Carrier): ScalarType {
  * listed there), its Live values, and the edges of its text (`edges`).
  */
 export const catalogue: Arr.NonEmptyReadonlyArray<Carried> = nonEmpty(
-	Arr.flatMap(carriers, (carrier): ReadonlyArray<Carried> => [
+	Arr.flatMap(writtenCarriers, (carrier): ReadonlyArray<Carried> => [
 		...Arr.map(written[carrier], decodedCarried),
 		...(edges[carrier] ?? [])
 	]),

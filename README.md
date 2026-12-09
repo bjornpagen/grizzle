@@ -313,7 +313,7 @@ export const client = (token: string) =>
 
 - **Types, natural keys and closed-by-default relations.** Fields are exact PostgreSQL value sets: `int2`, `int4`,
   `int8`, `natural`, `numeric(p, s)`, `exactInteger`, `exactMoney`, `float4`, `float8`, `money`, `bool`, `date`,
-  `bytea`, `uuid`, `sha256`, `inet`, `cidr`, `vector(n)`, `tsvector(config)`, `str.regex`, `str.bytes`, `range`,
+  `bytea`, `uuid`, `sha256`, `inet`, `cidr`, `vector(n)`, `str.regex`, `str.bytes`, `range`,
   `closedId`, `bit`, `variant`, `domain`, `instant`, `place`, `generated`, and `searchDocument`. There are no nullable
   columns, no minted surrogate IDs (`serial`/`uuidv7` are compile-time refusals), and no silent hashing (keys hold
   bounded values as themselves or explicit `g.sha256` digests). Every relation is closed (insert-only) unless explicitly

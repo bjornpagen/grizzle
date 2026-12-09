@@ -30,7 +30,6 @@ import {
 	numeric
 } from "#compiler/scalar/pg.ts"
 import { isOwnedDescriptor } from "#compiler/scalar/registry.ts"
-import { storedSearchDescriptor } from "#compiler/scalar/search.ts"
 import { uuidDescriptor } from "#compiler/scalar/uuid.ts"
 import {
 	numericMaxPrecision,
@@ -71,7 +70,7 @@ export type DescriptorSketch =
 
 /**
  * PostgreSQL's plain types as the package root exports them, each under its pg_type name, with the constructors
- * numeric(p, s), vector(n) and tsvector(c) and the refusals of the minting types.
+ * numeric(p, s) and vector(n) and the refusals of the minting types.
  */
 export const plainDescriptors = {
 	int2,
@@ -88,8 +87,7 @@ export const plainDescriptors = {
 	serial: minted,
 	bigserial: minted,
 	uuidv7: minted,
-	vector,
-	tsvector: storedSearchDescriptor
+	vector
 } as const
 
 /** A name of one of PostgreSQL's plain types. */

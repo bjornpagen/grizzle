@@ -31,7 +31,6 @@ export {
 	slot,
 	smallserial,
 	range,
-	tsvector,
 	Uuid,
 	uuid,
 	uuidv7,

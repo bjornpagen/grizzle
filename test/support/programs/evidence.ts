@@ -37,7 +37,6 @@ export {
 	Money,
 	numeric,
 	Numeric,
-	tsvector,
 	Vector,
 	vector
 } from "#compiler/public/fields.ts"

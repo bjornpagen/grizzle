@@ -63,7 +63,6 @@ import {
 	rangeText
 } from "#compiler/scalar/values/range.ts"
 import { recordText } from "#compiler/scalar/values/record.ts"
-import { parseSearchDocument } from "#compiler/scalar/values/tsvector.ts"
 import { toUuid } from "#compiler/scalar/values/uuid.ts"
 import { admitEncodable, isVector, Vector } from "#compiler/scalar/values/vector.ts"
 
@@ -470,7 +469,10 @@ const coercions: Admitters = {
 	range8: (value, spec) => admitRange(rangeEndpointCarriers.range8, value, spec.width),
 	rangeDate: (value, spec) => admitRange(rangeEndpointCarriers.rangeDate, value, spec.width),
 	vector: (value, spec) => admitVector(value, spec.dimensions),
-	tsvector: (value) => parseSearchDocument(value),
+	tsvector: () =>
+		defect(
+			"a search document a caller states or grizzle computes, where only a generated field holds one"
+		),
 	exactInteger: (value, spec) => integerAt(value, spec.typmod),
 	exactMoney: (value) => (value instanceof Money ? Result.ok(value) : Result.err("moneyType")),
 	variant: (value, spec) => admitVariant(value, spec, (field, v) => storedValue(field, v))

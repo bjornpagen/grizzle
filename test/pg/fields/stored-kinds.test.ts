@@ -1,38 +1,34 @@
 /**
- * The stored kinds a records relation keeps of a read, on PostgreSQL 19 (stored-kinds.fixtures.ts): a search document
- * stored as a read delivered it (tsvector), an instant stored as it is (instant.stored), the database drawing
- * nothing, and a computed numeric of a bound (numeric.within). Over drawn rows, each written into Source by a direct
- * writer, a document of drawn text, repeats, disorder and repeated positions among them, as tsvectorin stores it, an
- * instant of drawn microseconds up to bigint's top and an amount about Kept's bound or a special, the case reads Source
- * through grizzle and stores what it read in Kept through the served workload:
+ * The stored kinds a records relation keeps of a read, on PostgreSQL 19 (stored-kinds.fixtures.ts): an instant stored
+ * as it is (instant.stored), the database drawing nothing, and a computed numeric of a bound (numeric.within). Over
+ * drawn rows, each written into Source by a direct writer, an instant of drawn microseconds up to bigint's top and an
+ * amount about Kept's bound or a special, the case reads Source through grizzle and stores what it read in Kept through
+ * the served workload:
  *
  * - every row whose amount lies within the bound is inserted as it was read and read back exactly, its instant's
- *   microseconds, its document's text, lexemes, positions and weights, and its amount; one past the bound is refused
- *   before any SQL (EncodingFailure numericBound), never rounded;
- * - a put of Kept's rows each with another row's document, by its key of its id and its stored instant, reads back so,
- *   answered unchanged exactly when every row's document is the next row's, since a put meets nothing and an equal row
- *   at its key is its own no change (docs/reads-and-writes.md), and accepted otherwise;
- * - a query fills Copied from Source, its instants and documents stated by the terms it reads, which read back as
- *   Source holds them;
+ *   microseconds and its amount; one past the bound is refused before any SQL (EncodingFailure numericBound), never
+ *   rounded;
+ * - a put of Kept's rows each with another row's amount, by its key of its id and its stored instant, reads back so,
+ *   answered unchanged exactly when every row's amount is the next row's, since a put meets nothing and an equal row at
+ *   its key is its own no change (docs/reads-and-writes.md), and accepted otherwise;
+ * - a query fills Copied from Source, its instants stated by the terms it reads, which read back as Source holds them;
  * - PostgreSQL holds Kept's every value as Source's, each amount by its value (trim_scale), and the column's CHECK
  *   refuses a direct writer's amount past the bound (23514).
  *
- * Oracle: Source's rows as PostgreSQL holds them, read as text in the case's own session, each document's text the
- * unit model's of the drawn text (search-document.fixtures.ts stored, printed), and each amount within the bound by
- * the bound's rule (withinKept).
+ * Oracle: Source's rows as PostgreSQL holds them, read as text in the case's own session, and each amount within the
+ * bound by the bound's rule (withinKept).
  *
- * Features: an amount within and past the bound, a special amount, an empty document, a document written out of its
- * one form, an instant of bigint's top, a put of another row's document and a direct writer's amount past the bound.
+ * Features: an amount within and past the bound, a special amount, an instant of bigint's top, a put of another row's
+ * amount and a direct writer's amount past the bound.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
+import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, Result, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import {
 	amountText,
-	documentTexts,
 	Kept,
 	Delivered,
 	type StoredCase,
@@ -59,10 +55,8 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 			"an amount within the bound kept",
 			"an amount past the bound refused",
 			"a special amount kept",
-			"an empty document",
-			"a document out of its one form written",
 			"an instant of bigint's top",
-			"a put of another row's document",
+			"a put of another row's amount",
 			"a direct writer's amount past the bound refused"
 		] satisfies ReadonlyArray<Reached<StoredFeature>>,
 		budget: { floor: 3, steered: 24 },
@@ -75,39 +69,25 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 						const s = yield* Substrate
 						const owner = yield* s.session(ownerSession())
 						const names = namesOf(o.installed)
-						const column = (
-							r: typeof Delivered | typeof Kept,
-							f: "id" | "at" | "doc" | "amount"
-						): string => names.column(r, f)
+						const column = (r: typeof Delivered | typeof Kept, f: "id" | "at" | "amount"): string =>
+							names.column(r, f)
 						yield* owner.begin
 						for (const [id, row] of d.rows.entries()) {
-							const texts = documentTexts(row)
-							if (texts.raw === "") {
-								c.note("an empty document")
-							}
-							if (texts.raw !== texts.stored) {
-								c.note("a document out of its one form written")
-							}
 							if (row.at === 9223372036854775807n) {
 								c.note("an instant of bigint's top")
 							}
 							yield* owner.query(
-								`INSERT INTO ${names.table(Delivered)} (${column(Delivered, "id")}, ${column(Delivered, "at")}, ${column(Delivered, "doc")}, ${column(Delivered, "amount")}) VALUES ($1::integer, $2::bigint, $3::text::tsvector, $4::numeric)`,
-								[String(id), String(row.at), texts.raw, amountText(row.amount)]
+								`INSERT INTO ${names.table(Delivered)} (${column(Delivered, "id")}, ${column(Delivered, "at")}, ${column(Delivered, "amount")}) VALUES ($1::integer, $2::bigint, $3::numeric)`,
+								[String(id), String(row.at), amountText(row.amount)]
 							)
 						}
 						yield* owner.commit
 						const held = (table: string, r: typeof Delivered | typeof Kept) =>
 							owner.values(
-								`SELECT ${column(r, "id")}::text, ${column(r, "at")}::text, ${column(r, "doc")}::text, trim_scale(${column(r, "amount")})::text FROM ${table} ORDER BY ${column(r, "id")}`,
+								`SELECT ${column(r, "id")}::text, ${column(r, "at")}::text, trim_scale(${column(r, "amount")})::text FROM ${table} ORDER BY ${column(r, "id")}`,
 								[]
 							)
 						const source = yield* held(names.table(Delivered), Delivered)
-						assert.deepEqual(
-							Arr.map(source, (cells) => cells[2]),
-							Arr.map(d.rows, (row) => documentTexts(row).stored),
-							"PostgreSQL stores each drawn document as the model's one form of it"
-						)
 						const within = new Set(
 							Arr.flatMap(d.rows, (row, id) => (withinKept(row.amount) ? [id] : []))
 						)
@@ -146,32 +126,30 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 							const keptRows = yield* listedRows(db.workload.kept.once())
 							const back = Arr.sort(keptRows, byId)
 							assert.deepEqual(
-								Arr.map(back, (row) => [row.id, row.at, row.doc, row.amount.text]),
-								Arr.map(keep, (row) => [row.id, row.at, row.doc, row.amount.text]),
+								Arr.map(back, (row) => [row.id, row.at, row.amount.text]),
+								Arr.map(keep, (row) => [row.id, row.at, row.amount.text]),
 								"every kept row reads back as it was read"
 							)
 							const [first, ...others] = keep
 							if (d.rekeyed && first !== undefined && others.length > 0) {
-								c.note("a put of another row's document")
+								c.note("a put of another row's amount")
 								const next = (i: number) => defined(keep[(i + 1) % keep.length], "the next row")
-								const rotated = Arr.map(keep, (row, i) => ({ ...row, doc: next(i).doc }))
-								const storedDoc = (row: { readonly id: number }) =>
-									documentTexts(defined(d.rows[row.id], "a kept row's drawn row")).stored
-								const same = Arr.every(keep, (row, i) => storedDoc(row) === storedDoc(next(i)))
+								const rotated = Arr.map(keep, (row, i) => ({ ...row, amount: next(i).amount }))
+								const same = Arr.every(keep, (row, i) => row.amount.text === next(i).amount.text)
 								const put = yield* writeAnswerOf(
 									db.workload.rekeep.once({ params: {}, facts: { put: { Kept: rotated } } })
 								)
 								assert.equal(
 									put._tag,
 									same ? "unchanged" : "accepted",
-									"the put is accepted, or unchanged where every row's document is the next row's, each row then equal to its stored row"
+									"the put is accepted, or unchanged where every row's amount is the next row's, each row then equal to its stored row"
 								)
 								const putRows = yield* listedRows(db.workload.kept.once())
 								const after = Arr.sort(putRows, byId)
 								assert.deepEqual(
-									Arr.map(after, (row) => [row.id, row.at, row.doc]),
-									Arr.map(rotated, (row) => [row.id, row.at, row.doc]),
-									"each row reads back with the document its put gave it"
+									Arr.map(after, (row) => [row.id, row.at, row.amount.text]),
+									Arr.map(rotated, (row) => [row.id, row.at, row.amount.text]),
+									"each row reads back with the amount its put gave it"
 								)
 							}
 							for (const row of read) {
@@ -183,9 +161,9 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 							const copiedRows = yield* listedRows(db.workload.copied.once())
 							const copied = Arr.sort(copiedRows, byId)
 							assert.deepEqual(
-								Arr.map(copied, (row) => [row.id, row.at, row.doc]),
-								Arr.map(read, (row) => [row.id, row.at, row.doc]),
-								"a query's copy of Source's instants and documents reads back as Source holds them"
+								Arr.map(copied, (row) => [row.id, row.at]),
+								Arr.map(read, (row) => [row.id, row.at]),
+								"a query's copy of Source's instants reads back as Source holds them"
 							)
 						}).pipe(Effect.scoped, withLayer(o.served.layer))
 						const keptHeld = yield* held(names.table(Kept), Kept)
@@ -199,7 +177,7 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 						yield* owner.begin
 						const past = yield* Effect.result(
 							owner.query(
-								`INSERT INTO ${names.table(Kept)} (${column(Kept, "id")}, ${column(Kept, "at")}, ${column(Kept, "doc")}, ${column(Kept, "amount")}) VALUES (-1, 0, ''::tsvector, $1::numeric)`,
+								`INSERT INTO ${names.table(Kept)} (${column(Kept, "id")}, ${column(Kept, "at")}, ${column(Kept, "amount")}) VALUES (-1, 0, $1::numeric)`,
 								["1000000"]
 							)
 						)
@@ -215,25 +193,10 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 				),
 		oracle: {
 			kind: "second-implementation",
-			name: "Source's rows as PostgreSQL holds them, each document the unit model's one form of the drawn text, each amount judged by the bound's rule"
+			name: "Source's rows as PostgreSQL holds them, each amount judged by the bound's rule"
 		},
-		kept: [
-			{
-				token: ReplayToken(
-					"test/pg/fields/stored-kinds.test.ts#eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItAComputedNumericPastItsBoundRefusedBeforeAnySQLAndByItsColumnsCheck:-:2.0.1.0.1.0.0.1.0.1.0.1"
-				),
-				reason:
-					"a put of two Kept rows of one empty document, each row then equal to its stored row, answered unchanged where the property required accepted (the rotating stream, seed 0x96dcdd12, case 35)",
-				since: "2026-12-03"
-			}
-		],
+		kept: [],
 		kills: [
-			{
-				file: "packages/engine/src/analysis/schema.ts",
-				original: '\t\tif (searchedOnly(type) && w.kind !== "generated" && w.kind !== "caller") {',
-				replacement: '\t\tif (searchedOnly(type) && w.kind !== "generated") {',
-				why: "A search document its caller writes is refused, as before tsvector: Source and Kept do not compile."
-			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
 				original: '\t\t\tcase "caller":\n\t\t\t\treturn callerWriting\n\t\t\tcase "instant":',

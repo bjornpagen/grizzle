@@ -5,13 +5,13 @@ import { preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
 import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/types/batch/batch.ts"
 
 /**
- * The stored kinds program: every way a caller writes or states a stored search document (tsvector) or a stored
+ * The stored kinds program: every way a caller would write or state a search document, or writes or states a stored
  * computed numeric (numeric.within), each a statement over Lesson, whose search is a generated document of its title
- * under english, Note, whose body's is under simple, Kept, which stores an english document, Line, of amounts, and
- * Total, which stores a computed numeric, under the directive the type-test batch disarms exactly where the rule refuses
- * it. The rule, the oracle: a stored document is a SearchDocument, which only a read delivers, and no string, parameter
- * or domain is of it; a stored computed numeric is a Numeric,
- * a read's sum among them, and never a bigint. Each statement is a cell of the box.
+ * under english, Note, whose body's is under simple, Line, of amounts, and Total, which stores a computed numeric, under
+ * the directive the type-test batch disarms exactly where the rule refuses it. The rule, the oracle: a search document
+ * is PostgreSQL's alone, a generated field's, which a read delivers and no insert states, from a read's document or a
+ * string, and no parameter, relation parameter's column or domain is of its type; a stored computed numeric is a
+ * Numeric, a read's sum among them, and never a bigint. Each statement is a cell of the box.
  */
 
 /** A cell: what it writes, its statement, and the rule's verdict, a refusal its types name or one they name none of. */
@@ -28,19 +28,16 @@ const admitted = { kind: "admitted" } as const
 
 const notAFact: Refused = "a member fact is not a fact of the relation"
 
-const searchRefusal: Refused =
-	"a search document is PostgreSQL's parse of texts, which a field holds as a read delivered it: no parameter or domain is of its type"
-
 const boxCases: ReadonlyArray<StoredKindsCase> = [
 	{
-		what: "a stored document stated from a read's document",
+		what: "a document stated in an insert from a read's document",
 		statement:
-			"(row: ResultOf<HeadOf<typeof lessons>>) => ChangeSet.empty(S).insert(Kept, [{ id: row.id, doc: row.search }])",
-		verdict: admitted
+			'(row: ResultOf<HeadOf<typeof lessons>>) => ChangeSet.empty(S).insert(Lesson, [{ id: row.id, title: "a", search: row.search }])',
+		verdict: { kind: "refusal", refusal: notAFact }
 	},
 	{
-		what: "a stored document stated from a string",
-		statement: "ChangeSet.empty(S).insert(Kept, [{ id: 1, doc: \"'a':1\" }])",
+		what: "a document stated in an insert from a string",
+		statement: 'ChangeSet.empty(S).insert(Lesson, [{ id: 1, title: "a", search: "\'a\':1" }])',
 		verdict: { kind: "refusal", refusal: notAFact }
 	},
 	{
@@ -50,19 +47,28 @@ const boxCases: ReadonlyArray<StoredKindsCase> = [
 	},
 	{
 		what: "a parameter of a search document",
-		statement: 'query(S).rule((r) => r.find({ x: r.param("x", tsvector("english")) }))',
-		verdict: { kind: "refusal", refusal: searchRefusal }
+		statement: 'query(S).rule((r) => r.find({ x: r.param("x", Lesson.fields.search) }))',
+		verdict: {
+			kind: "refused",
+			why: "a generated field's type is no parameter's: a search document's one field is searchDocument's"
+		}
 	},
 	{
 		what: "a relation parameter's search document column",
 		statement:
-			'query(S).rule((r) => { const p = r.relation("p", { doc: tsvector("english") }); const { doc } = v(p, "p"); return r.match(p, { doc }).find({ doc }) })',
-		verdict: { kind: "refusal", refusal: searchRefusal }
+			'query(S).rule((r) => { const p = r.relation("p", { doc: Lesson.fields.search }); const { doc } = v(p, "p"); return r.match(p, { doc }).find({ doc }) })',
+		verdict: {
+			kind: "refused",
+			why: "a generated field is no relation parameter's field: a search document's one field is searchDocument's"
+		}
 	},
 	{
 		what: "a domain over a search document",
-		statement: 'domain(probeKey, "Doc", tsvector("english"))',
-		verdict: { kind: "refusal", refusal: searchRefusal }
+		statement: 'domain(probeKey, "Doc", Lesson.fields.search)',
+		verdict: {
+			kind: "refused",
+			why: "a generated field's type is no domain's base: a search document's one field is searchDocument's"
+		}
 	},
 	{
 		what: "a stored computed numeric stated from a Numeric",
@@ -116,15 +122,14 @@ const caseBlock = (c: StoredKindsCase, index: number): ReadonlyArray<string> => 
 /** The program's prelude (test/support/programs/stored-kinds.ts). */
 const prelude = await Effect.runPromise(preludeAt("test/support/programs/stored-kinds.ts"))
 
-/** Lesson and Note, each with a generated document, Kept and Total, which store one and a computed numeric. */
+/** Lesson and Note, each with a generated document, Line, and Total, which stores a computed numeric. */
 const storedKindsHeader = `export const probeKey = Symbol("Probe")
 const Title = str.bytes(200, str.regex("^.*$", "su"))
 export const Lesson = relation.generated("Lesson", { id: int4, title: Title }, ["id"], (r) => ({ search: searchDocument("english", ["A", r.title]) }))
 export const Note = relation.generated("Note", { id: int4, body: Title }, ["id"], (r) => ({ search: searchDocument("simple", ["B", r.body]) }))
-export const Kept = relation("Kept", { id: int4, doc: tsvector("english") }, ["id"])
 export const Line = relation("Line", { id: int4, n: int4, amount: numeric(6, 2) }, ["id", "n"])
 export const Total = relation("Total", { id: int4, total: numeric.within(9, 2) }, ["id"])
-export const S = schema("S", [Lesson, Note, Kept, Line, Total], [])
+export const S = schema("S", [Lesson, Note, Line, Total], [])
 export const lessons = query(S).rule((r) => { const { id, search } = v(Lesson, "l"); return r.match(Lesson, { id, search }).find({ id, search }) })
 export const notes = query(S).rule((r) => { const { id, search } = v(Note, "n"); return r.match(Note, { id, search }).find({ id, search }) })
 export const sums = query(S).rule((r) => { const { id, n, amount } = v(Line, "l"); return r.match(Line, { id, n, amount }).find({ id, total: r.sum(amount) }) })
@@ -137,7 +142,7 @@ export const storedKindsProgram = (
 ): Program => [
 	preludeModule(
 		"index.ts",
-		"// Generated by test/types/schema/stored-kinds.ts: every way a caller writes or states a stored document or a stored computed numeric.",
+		"// Generated by test/types/schema/stored-kinds.ts: every way a caller would state a search document, or states a stored computed numeric.",
 		preludeFrom(prelude, entry),
 		[
 			{ owner: batchOwned, lines: Str.split(storedKindsHeader, "\n") },

@@ -1986,11 +1986,11 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		patterns: PatternAutomata
 	): PendingWriting {
 		const w = f.writing
-		if (searchedOnly(type) && w.kind !== "generated" && w.kind !== "caller") {
+		if (searchedOnly(type) && w.kind !== "generated") {
 			return refuse(
 				"UnsupportedOperation",
 				at,
-				`textSearch: ${r.name}.${f.name} of ${typeLabel(type)} is a search document, which searchDocument's generation parses from its row's texts or its caller writes as a read delivered it (tsvector); it is ${w.kind}`
+				`textSearch: ${r.name}.${f.name} of ${typeLabel(type)} is a search document, which only searchDocument's generation parses from its row's texts; it is ${w.kind}`
 			)
 		}
 		switch (w.kind) {

@@ -120,9 +120,9 @@ export const storedOnly = (t: ScalarType): boolean => capsOf(t).every((c) => c =
 
 /**
  * Whether a type is a search document's (ir/scalar.ts SearchType), the one type of the textSearch capability: a value
- * PostgreSQL alone makes, parsing texts, and reads, matching and ranking it, which a generated field parses from its
- * row's texts or a caller's field holds as a read delivered it (tsvector). So no parameter carries one, grizzle fills
- * none, and no literal is of one. Each of those refusals reads it here, off the capability set.
+ * PostgreSQL alone makes, parsing texts, and reads, matching and ranking it, which a generated field alone parses from
+ * its row's texts (searchDocument). So no parameter carries one, no caller writes one, grizzle fills none, and no
+ * literal is of one. Each of those refusals reads it here, off the capability set.
  */
 export const searchedOnly = (t: ScalarType): boolean => capsOf(t).includes("textSearch")
 

@@ -24,7 +24,7 @@ import {
 	numeric as numericDescriptor
 } from "#compiler/scalar/pg.ts"
 import { fixedRangeField, rangeField } from "#compiler/scalar/range.ts"
-import { searchDescriptor, storedSearchDescriptor } from "#compiler/scalar/search.ts"
+import { searchDescriptor } from "#compiler/scalar/search.ts"
 import { sha256Descriptor } from "#compiler/scalar/sha256.ts"
 import { uuidDescriptor } from "#compiler/scalar/uuid.ts"
 import type { Cidr, Inet } from "#compiler/scalar/values/net.ts"
@@ -210,9 +210,8 @@ export type {
 
 /**
  * Public barrel: Scalar field descriptors: uuid, sha256, natural, date, bytea, exactInteger, exactMoney, PostgreSQL's
- * plain types under their pg_type names (int2, int4, int8, numeric, float4, float8, money, bool, inet, cidr, vector,
- * tsvector), domain, range and closedId, the runtime values of
- * packages/engine/src/scalar bound to their public signatures (types/fields), with the exact carriers Numeric and Money,
+ * plain types under their pg_type names (int2, int4, int8, numeric, float4, float8, money, bool, inet, cidr, vector),
+ * the generated searchDocument, domain, range and closedId, the runtime values of packages/engine/src/scalar bound to their public signatures (types/fields), with the exact carriers Numeric and Money,
  * the uuid host value Uuid, the digest Sha256 and pgvector's carrier Vector. str.regex is the text barrel's.
  *
  * The runtime descriptors carry their literal SQL names, their members and their columns (scalar/registry.ts
@@ -316,15 +315,6 @@ export const uuidv7: Refusal<typeof mintedRefusal> = minted
 
 /** vector(1536): a model-agnostic pgvector field; the dimension count is an equality-only tag (scalar/vector.ts). */
 export const vector: <const N extends number>(dimensions: N) => VectorField<N> = vectorDescriptor
-
-/**
- * tsvector("english"): a search document of the configuration, a field its caller writes, each value a document a read
- * delivered (SearchDocument), written back as it is (scalar/search.ts storedSearchDescriptor); the configuration is an
- * equality-only tag. The generated field PostgreSQL parses from its row's texts is searchDocument's.
- */
-export const tsvector: <const C extends TextSearchConfiguration>(
-	configuration: C
-) => SearchDocumentField<C> = storedSearchDescriptor
 
 /**
  * domain(key, name, base, predicate?, { proves? }): PostgreSQL's DOMAIN, a type of its own over `base` under
@@ -481,7 +471,7 @@ export const searchDocument: SearchDocumentConstructor = <const C extends TextSe
 	configuration: C,
 	...parts: NonEmptyReadonlyArray<SearchPart>
 ): GeneratedField<SearchDocumentField<C>> => {
-	const descriptor = searchDescriptor(configuration, "searchDocument")
+	const descriptor = searchDescriptor(configuration)
 	return generatedField<SearchDocumentField<C>>(
 		descriptor,
 		searchDocumentTerm(descriptor, parts),

@@ -65,7 +65,6 @@ import {
 	isInetText
 } from "#compiler/scalar/values/net.ts"
 import { isRangeOf, type RangeValue } from "#compiler/scalar/values/range.ts"
-import { parseSearchDocument } from "#compiler/scalar/values/tsvector.ts"
 import { toUuid } from "#compiler/scalar/values/uuid.ts"
 import { isVector, Vector } from "#compiler/scalar/values/vector.ts"
 
@@ -101,7 +100,6 @@ export const schemaGaps = [
 	"network",
 	"octets",
 	"pattern",
-	"searchDocument",
 	"rangeOrder",
 	"rangeWidth",
 	"vectorNorm",
@@ -118,8 +116,7 @@ export const gapsKeyword = "x-grizzle-gaps"
  * Why `parse` refused a caller's JSON: no JSON of the spelling's kind; a malformed spelling; a value outside the type's
  * range; a decimal past the type's scale; a number no binary32 is; an unknown handle; a set's member twice; a vector of
  * another dimension count, or whose norm lies outside the cosine domain; a range whose start is not before its end, or
- * of another width than its type fixes; a text PostgreSQL's text cannot hold; a text no search document is in
- * tsvectorout's one form, or one past tsvectorin's limits; members other than a record's own. A
+ * of another width than its type fixes; a text PostgreSQL's text cannot hold; members other than a record's own. A
  * fault a schema cannot state is named as its gap is (schemaGaps), so a schema-valid value the parse refuses names one
  * of its schema's gaps.
  */
@@ -133,7 +130,6 @@ export const wireFaults = [
 	"range",
 	"repeated",
 	"scale",
-	"searchDocument",
 	"rangeOrder",
 	"rangeWidth",
 	"spelling",
@@ -970,24 +966,17 @@ const carrierWire: CarrierWires = {
 		given: hostOf(isVector)
 	},
 	/**
-	 * A search document's text as PostgreSQL prints it, delivered as it is, and read as the host door reads a stored
-	 * document (tsvector): exactly a text in tsvectorout's one form within tsvectorin's limits
-	 * (scalar/values/tsvector.ts parseSearchDocument), the form and the limits its schema's gap.
+	 * A search document's text as PostgreSQL prints it, delivered as it is. No caller states one: a document is a
+	 * generated field's, which PostgreSQL parses where it writes its row (scalar/search.ts), and no parameter, fact or
+	 * relation parameter is of its type, so no value of it is parsed or given.
 	 */
 	tsvector: {
-		schema: () => withGaps(spelled(admittedTexts), ["searchDocument"]),
+		schema: () => spelled(admittedTexts),
 		encode: (value) => value,
-		parse: (json) => {
-			if (typeof json !== "string") {
-				return Result.err("json")
-			}
-			if (!validateText(json).ok) {
-				return Result.err("text")
-			}
-			return parseSearchDocument(json).ok ? Result.ok(json) : Result.err("searchDocument")
-		},
+		parse: () =>
+			defect("a search document a caller states, where only a generated field holds one"),
 		decode: trustedString,
-		given: hostOf(isString)
+		given: () => defect("a search document a caller gives, where only a generated field holds one")
 	},
 	exactInteger: {
 		schema: (spec) => spelled(integersBelow(spec.digits)),
