@@ -18,6 +18,7 @@ import { ecmaMatches } from "#test/support/regex.ts"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { matchFlags } from "#compiler/ir/pattern.ts"
 import {
+	decodedPathHeading,
 	exprsOf,
 	type FrameBound,
 	type Heading,
@@ -28,9 +29,14 @@ import {
 	type RelDag,
 	type RelNode,
 	piecesHeading,
+	resolvedWithinHeading,
+	restHeading,
 	seriesArguments,
+	splitArguments,
 	splitLastHeading,
 	srcsetHeading,
+	srcsetTrailHeading,
+	type TakeBound,
 	type TextSplit,
 	tokensHeading,
 	type VarDecl,
@@ -65,6 +71,7 @@ import {
 	asBoolean,
 	asDecimal,
 	asRange,
+	asString,
 	coerce,
 	coerceStated,
 	compare,
@@ -77,6 +84,7 @@ import {
 	literalOf,
 	outcomeOf,
 	type ReadingOutcome,
+	type RangeEnds,
 	ReferenceUnsupported,
 	referenceUnsupported,
 	type Row,
@@ -107,12 +115,53 @@ const isAsciiWhitespace = (c: string | undefined): boolean =>
 	c === "\t" || c === "\n" || c === "\f" || c === "\r" || c === " "
 
 /**
+ * Where the descriptor tokenizer of "parse a srcset attribute" (§4.8.4.3.10) stops, run from `start`, past the ASCII
+ * whitespace after a url: at a comma "in descriptor", which it consumes, or at the text's end, which ends each state.
+ * Its states are the algorithm's: "in descriptor", where whitespace moves to "after descriptor" and "(" to "in parens";
+ * "in parens", where ")" moves back to "in descriptor"; and "after descriptor", where a character of no whitespace is
+ * reconsumed "in descriptor".
+ */
+const descriptorEndOf = (input: string, start: number): number => {
+	let state: "in descriptor" | "in parens" | "after descriptor" = "in descriptor"
+	let position = start
+	while (position < input.length) {
+		const c = input[position]
+		switch (state) {
+			case "in descriptor":
+				if (c === ",") {
+					return position
+				}
+				if (isAsciiWhitespace(c)) {
+					state = "after descriptor"
+				} else if (c === "(") {
+					state = "in parens"
+				}
+				break
+			case "in parens":
+				if (c === ")") {
+					state = "in descriptor"
+				}
+				break
+			case "after descriptor":
+				if (!isAsciiWhitespace(c)) {
+					state = "in descriptor"
+					continue
+				}
+				break
+		}
+		position += 1
+	}
+	return position
+}
+
+/**
  * A `srcset` read as the HTML Standard's "parse a srcset attribute" algorithm reads it (§4.8.4.3.10), transcribed step
  * by step, its position a code unit's, which is a code point's at every character the algorithm names, each ASCII:
  * the splitting loop collects ASCII whitespace and commas, where the text is done returns the candidates, collects a
  * run of no ASCII whitespace as the url and, where it ends with a comma, removes its trailing commas and adds the
  * candidate with no descriptors; otherwise the descriptor tokenizer skips whitespace and runs its states, "in
- * descriptor", "in parens" and "after descriptor", until a comma in descriptor, which it consumes, or the text's end.
+ * descriptor", "in parens" and "after descriptor", until a comma in descriptor, which it consumes, or the text's end
+ * (descriptorEndOf).
  * Each candidate is kept as the stretches of the text the algorithm reads it from: its lead, what the splitting loop
  * collected before it, the trailing commas removed from the url before it among them; its url; and its descriptor,
  * every character the tokenizer read, but the comma that ended it, which the next splitting loop collects again as it
@@ -148,42 +197,7 @@ export const srcsetOf = (input: string): SrcsetRead => {
 		while (isAsciiWhitespace(input[position])) {
 			position += 1
 		}
-		let state: "in descriptor" | "in parens" | "after descriptor" = "in descriptor"
-		let descriptorEnd: number | undefined
-		while (descriptorEnd === undefined) {
-			const c = input[position]
-			switch (state) {
-				case "in descriptor":
-					if (isAsciiWhitespace(c)) {
-						state = "after descriptor"
-					} else if (c === ",") {
-						descriptorEnd = position
-					} else if (c === "(") {
-						state = "in parens"
-					} else if (c === undefined) {
-						descriptorEnd = position
-					}
-					break
-				case "in parens":
-					if (c === ")") {
-						state = "in descriptor"
-					} else if (c === undefined) {
-						descriptorEnd = position
-					}
-					break
-				case "after descriptor":
-					if (c === undefined) {
-						descriptorEnd = position
-					} else if (!isAsciiWhitespace(c)) {
-						state = "in descriptor"
-						position -= 1
-					}
-					break
-			}
-			if (descriptorEnd === undefined) {
-				position += 1
-			}
-		}
+		const descriptorEnd = descriptorEndOf(input, position)
 		candidates.push({
 			lead,
 			url: run,
@@ -193,108 +207,205 @@ export const srcsetOf = (input: string): SrcsetRead => {
 	}
 }
 
+/** A split's argument, by name: one its kind names (ir/rel.ts splitArguments). */
+type SplitArgument = (typeof splitArguments)[TextSplit["kind"]][number]
+
 /**
- * A split's rows over its arguments `args`, its texts by name (ir/rel.ts splitArguments), in `heading`'s order, by its
- * own reading of each kind: a token split's by XML's reading of a whitespace-separated list (XML Schema Part 2 §4.3.6
- * whiteSpace collapse, §3.3.10's lists), each maximal run of no XML whitespace (S: tab, LF, CR, space) a token, at its
- * place among them from 0, none of a text of whitespace alone; a separator split's by JavaScript's own split at its
- * separator, n occurrences n + 1 pieces, the empty text one empty piece; a rest's, the text's code points past the
- * prefix's where the text starts with it, none where it does not; a decoded path's (decodedPathOf); a target within a
- * base's, the oracle's own resolution where its walk climbs nowhere (oracle/evaluate/uri.ts); and a split at the last
- * separator's, the text before JavaScript's lastIndexOf of the separator and the text after it, none where the text
- * holds no separator; a srcset's candidates, each at its place from 0, and its trail, by HTML's own algorithm
- * (srcsetOf).
+ * The maker of a split's rows, each of its kind's columns, the names `kind` holds (ir/rel.ts tokensHeading and the
+ * rest), in `heading`'s order. A split's heading is its kind's, each of its columns once and no other (ir/rel.ts
+ * TextSplit), so another heading is a defect of the DAG, thrown where the split makes no row as where it makes one.
+ */
+const splitShape = <K extends string>(
+	heading: Heading,
+	kind: Readonly<Record<K, K>>,
+	id: NodeId
+): ((values: { readonly [N in K]: Value }) => Row) => {
+	const names = Rec.values(kind)
+	const order = Arr.getSomes(Arr.map(heading, (c) => Arr.findFirst(names, (n) => n === c.name)))
+	if (
+		order.length !== heading.length ||
+		heading.length !== names.length ||
+		new Set(order).size !== names.length
+	) {
+		assert.fail(
+			`${id}: a split of the heading ${Arr.join(
+				Arr.map(heading, (c) => c.name),
+				", "
+			)}, not its kind's ${Arr.join(names, ", ")}`
+		)
+	}
+	return (values) => Arr.map(order, (n) => values[n])
+}
+
+/**
+ * A split's rows over its arguments `args`, its texts by the names its kind reads them by (ir/rel.ts splitArguments),
+ * under its kind's heading in `heading`'s order (splitShape), by its own reading of each kind: a token split's by
+ * XML's reading of a whitespace-separated list (XML Schema Part 2 §4.3.6 whiteSpace collapse, §3.3.10's lists), each
+ * maximal run of no XML whitespace (S: tab, LF, CR, space) a token, at its place among them from 0, none of a text of
+ * whitespace alone; a separator split's by JavaScript's own split at its separator, n occurrences n + 1 pieces, the
+ * empty text one empty piece; a rest's, the text's code points past the prefix's where the text starts with it, none
+ * where it does not; a decoded path's (decodedPathOf); a target within a base's, the oracle's own resolution where its
+ * walk climbs nowhere (oracle/evaluate/uri.ts); and a split at the last separator's, the text before JavaScript's
+ * lastIndexOf of the separator and the text after it, none where the text holds no separator; a srcset's candidates,
+ * each at its place from 0, and its trail, by HTML's own algorithm (srcsetOf).
  */
 const splitRows = (
 	split: TextSplit,
-	args: (name: string) => string,
-	heading: Heading
+	args: (name: SplitArgument) => string,
+	heading: Heading,
+	id: NodeId
 ): ReadonlyArray<Row> => {
-	const numbered = (pieces: ReadonlyArray<string>, at: string): ReadonlyArray<Row> =>
-		Arr.map(pieces, (piece, place) =>
-			Arr.map(heading, (c): Value => (c.name === at ? BigInt(place) : piece))
-		)
 	switch (split.kind) {
-		case "tokens":
-			return numbered(
+		case "tokens": {
+			const row = splitShape(heading, tokensHeading, id)
+			return Arr.map(
 				Arr.filter(Str.split(args("text"), xmlSpaceRuns), (token) => token !== ""),
-				tokensHeading.at
+				(token, place) => row({ at: BigInt(place), token })
 			)
-		case "pieces":
-			return numbered(Str.split(args("text"), split.separator), piecesHeading.at)
+		}
+		case "pieces": {
+			const row = splitShape(heading, piecesHeading, id)
+			return Arr.map(Str.split(args("text"), split.separator), (piece, place) =>
+				row({ at: BigInt(place), piece })
+			)
+		}
 		case "rest": {
+			const row = splitShape(heading, restHeading, id)
 			const text = args("text")
 			const prefix = args("prefix")
-			return Str.startsWith(prefix)(text)
-				? [Arr.map(heading, (): Value => Str.slice(prefix.length)(text))]
-				: []
+			return Str.startsWith(prefix)(text) ? [row({ rest: Str.slice(prefix.length)(text) })] : []
 		}
-		case "decodedPath":
+		case "decodedPath": {
+			const row = splitShape(heading, decodedPathHeading, id)
 			return Option.match(decodedPathOf(args("text")), {
 				onNone: () => [],
-				onSome: (path) => [Arr.map(heading, (): Value => path)]
+				onSome: (path) => [row({ path })]
 			})
+		}
 		case "resolvedWithin": {
+			const row = splitShape(heading, resolvedWithinHeading, id)
 			const base = args("base")
 			const reference = args("reference")
 			return climbsOf(base, reference) === 0
-				? [Arr.map(heading, (): Value => resolvedReference(base, reference))]
+				? [row({ target: resolvedReference(base, reference) })]
 				: []
 		}
 		case "splitLast": {
+			const row = splitShape(heading, splitLastHeading, id)
 			const text = args("text")
 			return Option.match(Str.lastIndexOf(split.separator)(text), {
 				onNone: () => [],
-				onSome: (at) => [
-					Arr.map(heading, (c): Value =>
-						c.name === splitLastHeading.before
-							? Str.slice(0, at)(text)
-							: Str.slice(at + split.separator.length)(text)
-					)
+				onSome: (last) => [
+					row({
+						before: Str.slice(0, last)(text),
+						after: Str.slice(last + split.separator.length)(text)
+					})
 				]
 			})
 		}
-		case "srcset":
+		case "srcset": {
+			const row = splitShape(heading, srcsetHeading, id)
 			return Arr.map(srcsetOf(args("text")).candidates, (candidate, place) =>
-				Arr.map(heading, (c): Value => {
-					switch (c.name) {
-						case srcsetHeading.at:
-							return BigInt(place)
-						case srcsetHeading.lead:
-							return candidate.lead
-						case srcsetHeading.url:
-							return candidate.url
-						default:
-							return candidate.descriptor
-					}
+				row({
+					at: BigInt(place),
+					lead: candidate.lead,
+					url: candidate.url,
+					descriptor: candidate.descriptor
 				})
 			)
+		}
 		case "srcsetTrail": {
-			const { trail } = srcsetOf(args("text"))
-			return [Arr.map(heading, (): Value => trail)]
+			const row = splitShape(heading, srcsetTrailHeading, id)
+			return [row({ trail: srcsetOf(args("text")).trail })]
 		}
 	}
 }
 
-/** A value as the double precision an ordered-set aggregate interpolates it as: an integer or a numeric cast to float8. */
-const doubleOf = (v: Value): number =>
-	typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : Number(asDecimal(v).text)
+/**
+ * A value as the double precision an ordered-set aggregate interpolates it as: an integer or a numeric cast to float8.
+ * PostgreSQL casts a numeric through its text (numeric_float8, float8in), which raises 22003 where the text's double
+ * is out of float8's range, infinite or zero for a value that is not, so the reference refuses each.
+ */
+const doubleOf = (v: Value): number => {
+	if (typeof v === "number") {
+		return v
+	}
+	if (typeof v === "bigint") {
+		return Number(v)
+	}
+	const n = asDecimal(v)
+	const d = Number(n.text)
+	if (n.parts.kind === "finite") {
+		if (!Number.isFinite(d)) {
+			referenceUnsupported("a numeric beyond float8's range, where PostgreSQL raises 22003")
+		}
+		if (d === 0 && n.parts.coefficient !== 0n) {
+			referenceUnsupported(
+				"a nonzero numeric nearer zero than float8's least, where PostgreSQL raises 22003"
+			)
+		}
+	}
+	return d
+}
 
-/** The range operators an Allen atom lowers to; range_eq is also the range equality the scalar evaluator compares. */
-const rangeAtoms: ReadonlySet<RangeOpCode> = new Set([
-	"range_overlaps",
-	"range_contains",
-	"range_contained_by",
-	"range_before",
-	"range_after",
-	"range_overleft",
-	"range_overright",
-	"range_adjacent",
-	"range_eq"
-])
+/**
+ * How the reference reads a range operator (ir/expr.ts rangeOpCodes): an Allen atom's operator over two ranges, by what
+ * it holds of their endpoints (Reference allen); the point membership `range @> point` r.pointIn lowers to, its
+ * operands the range, then the point (checker.ts); or by the scalar evaluator.
+ */
+type RangeReading =
+	| { readonly kind: "pair"; readonly holds: (a: RangeEnds, b: RangeEnds) => boolean }
+	| { readonly kind: "point" }
+	| { readonly kind: "scalar" }
 
-/** The point-membership atom `r.pointIn` lowers to: its operands are the range, then the point (checker.ts). */
-const pointAtom = "range_contains_elem"
+/** An Allen atom's operator, holding of two ranges as `holds` does. */
+const pairOf = (holds: (a: RangeEnds, b: RangeEnds) => boolean): RangeReading => ({
+	kind: "pair",
+	holds
+})
+
+/** A range operator the scalar evaluator evaluates, never an Allen atom's. */
+const byScalar: RangeReading = { kind: "scalar" }
+
+/**
+ * Each range operator's reading, by PostgreSQL's operators over two non-empty half-open ranges: && overlaps, @>
+ * contains, <@ is contained by, << strictly left, >> strictly right, &< does not extend right of, &> does not extend
+ * left of, -|- adjacent, = equal, the one comparison an Allen atom lowers to; the other comparisons and the endpoint
+ * functions are the scalar evaluator's.
+ */
+const rangeReadings: { readonly [C in RangeOpCode]: RangeReading } = {
+	range_eq: pairOf((a, b) => a.start === b.start && a.end === b.end),
+	range_ne: byScalar,
+	range_lt: byScalar,
+	range_le: byScalar,
+	range_gt: byScalar,
+	range_ge: byScalar,
+	range_overlaps: pairOf((a, b) => a.start < b.end && b.start < a.end),
+	range_contains: pairOf((a, b) => a.start <= b.start && b.end <= a.end),
+	range_contained_by: pairOf((a, b) => b.start <= a.start && a.end <= b.end),
+	range_before: pairOf((a, b) => a.end <= b.start),
+	range_after: pairOf((a, b) => a.start >= b.end),
+	range_overleft: pairOf((a, b) => a.end <= b.end),
+	range_overright: pairOf((a, b) => a.start >= b.start),
+	range_adjacent: pairOf((a, b) => a.end === b.start || b.end === a.start),
+	range_contains_elem: { kind: "point" },
+	"lower(anyrange)": byScalar,
+	"upper(anyrange)": byScalar
+}
+
+/**
+ * The two operands of a range operator the reference reads itself, left then right: each such operator takes two
+ * (ir/expr.ts), so another count is a defect of the DAG.
+ */
+const twoOperands = (
+	e: Extract<ScalarExpr, { readonly kind: "op" }>
+): readonly [ScalarExpr, ScalarExpr] => {
+	const [l, r, ...more] = e.args
+	if (l === undefined || r === undefined || more.length > 0) {
+		assert.fail(`${describeOp(e.op)} of ${e.args.length} operand(s), not two`)
+	}
+	return [l, r]
+}
 
 /**
  * An overload or cast in a declined term's identity: a catalog identity by its text, a range overload by code and
@@ -1128,9 +1239,8 @@ export class Reference {
 
 	/**
 	 * The truth of an Allen atom over two non-empty half-open ranges, or of a connective whose operands reach one, by
-	 * PostgreSQL's range operators: && overlaps, @> contains, <@ is contained by, << strictly left, >> strictly right,
-	 * &< does not extend right of, &> does not extend left of, -|- adjacent, = equal; and of the point membership
-	 * `range @> point` over the half-open range. None for anything else.
+	 * PostgreSQL's range operators (rangeReadings); and of the point membership `range @> point` over the half-open
+	 * range. None for anything else, a range operator the scalar evaluator reads among them.
 	 *
 	 * Left to right, stopping at the deciding operand, as the scalar evaluator folds AND and OR.
 	 */
@@ -1138,49 +1248,23 @@ export class Reference {
 		if (e.kind !== "op") {
 			return Option.none()
 		}
-		const atom = typeof e.op === "string" ? undefined : e.op.code
-		if (atom === pointAtom) {
-			const [s, p] = e.args
-			if (s === undefined || p === undefined) {
-				referenceUnsupported(`${describeOp(e.op)} without a range and a point`)
-			}
-			const range = asRange(this.expr(s, scope))
-			const point = asBigint(this.expr(p, scope))
-			return Option.some(range.start <= point && point < range.end)
-		}
-		if (atom !== undefined && rangeAtoms.has(atom)) {
-			const [l, r] = e.args
-			if (l === undefined || r === undefined) {
-				referenceUnsupported(`${describeOp(e.op)} without two operands`)
-			}
-			const a = asRange(this.expr(l, scope))
-			const b = asRange(this.expr(r, scope))
-			switch (atom) {
-				case "range_overlaps":
-					return Option.some(a.start < b.end && b.start < a.end)
-				case "range_contains":
-					return Option.some(a.start <= b.start && b.end <= a.end)
-				case "range_contained_by":
-					return Option.some(b.start <= a.start && a.end <= b.end)
-				case "range_before":
-					return Option.some(a.end <= b.start)
-				case "range_after":
-					return Option.some(a.start >= b.end)
-				case "range_overleft":
-					return Option.some(a.end <= b.end)
-				case "range_overright":
-					return Option.some(a.start >= b.start)
-				case "range_adjacent":
-					return Option.some(a.end === b.start || b.end === a.start)
-				case "lower(anyrange)":
-				case "range_eq":
-				case "range_ge":
-				case "range_gt":
-				case "range_le":
-				case "range_lt":
-				case "range_ne":
-				case "upper(anyrange)":
-					return Option.some(a.start === b.start && a.end === b.end)
+		if (typeof e.op !== "string") {
+			const reading = rangeReadings[e.op.code]
+			switch (reading.kind) {
+				case "point": {
+					const [s, p] = twoOperands(e)
+					const range = asRange(this.expr(s, scope))
+					const point = asBigint(this.expr(p, scope))
+					return Option.some(range.start <= point && point < range.end)
+				}
+				case "pair": {
+					const [l, r] = twoOperands(e)
+					const a = asRange(this.expr(l, scope))
+					const b = asRange(this.expr(r, scope))
+					return Option.some(reading.holds(a, b))
+				}
+				case "scalar":
+					return Option.none()
 			}
 		}
 		if (e.op === "not" && Arr.some(e.args, (a) => this.reachesAllen(a))) {
@@ -1201,9 +1285,8 @@ export class Reference {
 		if (e.kind !== "op") {
 			return false
 		}
-		const atom = typeof e.op === "string" ? undefined : e.op.code
-		if (atom !== undefined && (rangeAtoms.has(atom) || atom === pointAtom)) {
-			return true
+		if (typeof e.op !== "string") {
+			return rangeReadings[e.op.code].kind !== "scalar"
 		}
 		return (
 			(e.op === "and" || e.op === "or" || e.op === "not") &&
@@ -1358,19 +1441,32 @@ export class Reference {
 					`a row holding NULL in field ${called.field}`
 				)
 			}
-			case "split":
+			case "split": {
+				/**
+				 * Each argument the split's kind names, evaluated in the order a call passes them: a text a call passes
+				 * by value (ir/rel.ts splitArguments), so a missing one, or one of rows, is a defect of the DAG.
+				 */
+				const names: ReadonlyArray<SplitArgument> = splitArguments[called.split.kind]
+				const texts = new Map(
+					Arr.map(names, (name): readonly [SplitArgument, string] => {
+						const a = defined(
+							Option.getOrUndefined(Arr.findFirst(node.args, (x) => x.name === name)),
+							`${node.id}: a split's argument ${name}`
+						)
+						if (a.kind !== "value") {
+							assert.fail(`${node.id}: a split's argument ${name} of rows, not a text`)
+						}
+						return [name, asString(this.expr(a.expr, scope))]
+					})
+				)
 				return splitRows(
 					called.split,
-					(name) => {
-						const a = Option.getOrUndefined(Arr.findFirst(node.args, (x) => x.name === name))
-						const value = a?.kind === "value" ? this.expr(a.expr, scope) : undefined
-						if (typeof value !== "string") {
-							referenceUnsupported(`a split's ${name} that is no text`)
-						}
-						return value
-					},
-					node.heading
+					(name) =>
+						defined(texts.get(name), `${node.id}: an argument ${name} its split's kind names`),
+					node.heading,
+					node.id
 				)
+			}
 			case "series": {
 				const end = (name: string): bigint => {
 					const a = Option.getOrUndefined(Arr.findFirst(node.args, (x) => x.name === name))
@@ -2109,15 +2205,32 @@ export class Reference {
 		return planExistence(node, left, layoutOf(node.right.heading))
 	}
 
+	/**
+	 * A take's bound: its literal, or its parameter's integer value. PostgreSQL's LIMIT of a negative count raises 2201W
+	 * (invalid_row_count_in_limit_clause), where a prefix of a negative length would drop rows off the end, so the
+	 * reference refuses one.
+	 */
 	bound(node: NodeOf<"Take">): bigint {
-		if (node.bound.kind === "literal") {
-			return node.bound.k
+		const k = this.#boundValue(node.bound)
+		if (k < 0n) {
+			referenceUnsupported("a negative take bound, where PostgreSQL raises 2201W")
 		}
-		const p = this.param(node.bound.param)
-		if (p.kind !== "scalar" || p.value.kind !== "int") {
-			referenceUnsupported("a take bound value")
+		return k
+	}
+
+	/** A take bound's value: its literal, or its parameter's integer. */
+	#boundValue(bound: TakeBound): bigint {
+		switch (bound.kind) {
+			case "literal":
+				return bound.k
+			case "param": {
+				const p = this.param(bound.param)
+				if (p.kind !== "scalar" || p.value.kind !== "int") {
+					referenceUnsupported("a take bound value")
+				}
+				return p.value.value
+			}
 		}
-		return p.value.value
 	}
 
 	take(node: NodeOf<"Take">, scope: Bindings): ReadonlyArray<Row> {

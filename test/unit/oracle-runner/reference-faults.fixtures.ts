@@ -1,22 +1,34 @@
 /**
  * What reference-faults.test.ts reads: DAGs a fault of the evaluator or of the DAG shapes, each with what the reference
- * makes of it, and pairs of variant operations, each with the identities the reference gives them in a declined term.
+ * makes of it; valid DAGs over a case PostgreSQL raises an error on, each with what the reference makes of it; and
+ * pairs of variant operations, each with the identities the reference gives them in a declined term.
  */
 
-import { Result } from "effect"
-import type { VariantOp } from "#compiler/ir/expr.ts"
-import { conservativeMeta, type Heading, type RelNode, unchosen } from "#compiler/ir/rel.ts"
+import { defined } from "@bjornpagen/testing/assert"
+import { Result, String as Str } from "effect"
+import { ParamId } from "#compiler/core/ids.ts"
+import { floatLiteral } from "#compiler/ir/carriers.ts"
+import { DecimalText } from "#compiler/ir/decimal.ts"
+import { OpId, rangeOp, type VariantOp } from "#compiler/ir/expr.ts"
+import {
+	conservativeMeta,
+	type Heading,
+	headingOrder,
+	type RelNode,
+	unchosen
+} from "#compiler/ir/rel.ts"
 import type { ValueIdentity } from "#test/support/kernel/identity.ts"
-import { boolType, int4Type } from "#test/support/oracle/gen/domain.ts"
+import { boolType, int4Type, int8Type } from "#test/support/oracle/gen/domain.ts"
 import type { LiteralRow } from "#test/support/oracle/gen/facts.ts"
 import type { GenParam } from "#test/support/oracle/gen/query.ts"
 import { schemaName } from "#test/support/oracle/gen/schema.ts"
 import { noBindings, Reference, unobserved } from "#test/support/oracle/reference/evaluate.ts"
 import { noFunctions } from "#test/support/oracle/reference/functions.ts"
 import { ReferenceUnsupported } from "#test/support/oracle/reference/values.ts"
-import { Q } from "#test/support/unit/lower/conservative/fixtures.ts"
+import { Q, T } from "#test/support/unit/lower/conservative/fixtures.ts"
 import type {
 	faults,
+	raised,
 	variantDifferences
 } from "#test/unit/oracle-runner/reference-faults.dictionary.ts"
 
@@ -75,6 +87,30 @@ const unionOver = (heading: Heading, rows: ReadonlyArray<LiteralRow>): Outcome =
 	return outcomeAt(q, root, relationParam(heading, rows))
 }
 
+/** A token split of `text` under a separator split's heading, its place and its piece, never a token split's. */
+const tokensUnderPieces = (text: string): Outcome => {
+	const q = new Q()
+	const root = q.node({
+		kind: "Call",
+		function: { kind: "split", split: { kind: "tokens" } },
+		args: [
+			{
+				kind: "value",
+				name: "text",
+				expr: q.lit({ kind: "text", value: text }, T.text),
+				type: T.text
+			}
+		],
+		heading: [
+			{ name: "at", type: int8Type },
+			{ name: "piece", type: T.text }
+		],
+		loc: undefined,
+		meta: conservativeMeta
+	})
+	return outcomeAt(q, root, {})
+}
+
 /** What the reference makes of each fault's DAG: every one a defect, none a refusal of the case or a set of rows. */
 export const faultOutcome = (fault: FaultFeature): Outcome => {
 	switch (fault) {
@@ -113,6 +149,76 @@ export const faultOutcome = (fault: FaultFeature): Outcome => {
 				meta: conservativeMeta
 			})
 			return outcomeAt(q, root, relationParam(x, one(1n)))
+		}
+		case "a range operator of one operand": {
+			const q = new Q()
+			const input = q.input("r", x)
+			const overlaps = q.op(
+				rangeOp("range_overlaps", "range8"),
+				[q.lit({ kind: "range", start: 1n, end: 3n }, T.range8)],
+				boolType
+			)
+			return outcomeAt(q, q.filter(input, overlaps), relationParam(x, one(1n)))
+		}
+		case "a split's heading of another column than its kind's, of a row":
+			return tokensUnderPieces("a")
+		case "a split's heading of another column than its kind's, of no row":
+			return tokensUnderPieces("")
+	}
+}
+
+/** A case PostgreSQL raises an error on. */
+export type RaisedFeature = (typeof raised)[number]
+
+/** A percentile_cont over one numeric row, `text`, which it casts to float8 as it interpolates. */
+const percentileOver = (text: string): Outcome => {
+	const q = new Q()
+	const input = q.closed(
+		"Numbers",
+		[{ name: "v", type: T.numeric }],
+		[[{ kind: "numeric", value: defined(DecimalText.parse(text)) }]]
+	)
+	const root = q.node({
+		kind: "OrderedSetAggregate",
+		input,
+		keys: [],
+		fn: "percentileCont",
+		op: OpId("percentile_cont(double precision,double precision)"),
+		order: { keys: [{ column: "v", dir: "asc" }] },
+		fractions: [q.lit(floatLiteral(0.5), T.float8)],
+		outs: ["p"],
+		rule: "R29",
+		heading: [{ name: "p", type: T.float8 }],
+		loc: undefined,
+		meta: conservativeMeta
+	})
+	return outcomeAt(q, root, {})
+}
+
+/**
+ * What the reference makes of each case PostgreSQL raises an error on: every one a refusal of the case, which a suite
+ * skips, never a set of rows PostgreSQL does not deliver.
+ */
+export const raisedOutcome = (error: RaisedFeature): Outcome => {
+	switch (error) {
+		case "a numeric beyond float8's range":
+			return percentileOver(`1${Str.repeat(400)("0")}`)
+		case "a nonzero numeric nearer zero than float8's least":
+			return percentileOver(`0.${Str.repeat(399)("0")}1`)
+		case "a negative take bound": {
+			const q = new Q()
+			const input = q.input("r", x)
+			const root = q.take(
+				input,
+				headingOrder(x),
+				{ kind: "param", param: ParamId("k") },
+				[],
+				conservativeMeta
+			)
+			return outcomeAt(q, root, {
+				...relationParam(x, one(1n)),
+				k: { kind: "scalar", type: int8Type, value: { kind: "int", value: -1n } }
+			})
 		}
 	}
 }

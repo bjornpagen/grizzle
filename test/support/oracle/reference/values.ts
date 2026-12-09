@@ -111,9 +111,12 @@ export const asMoney = (v: Value): Money => (v instanceof Money ? v : wrongCarri
  */
 export const asBoolean = (v: Value): boolean =>
 	typeof v === "boolean" ? v : wrongCarrier(v, "a boolean")
-const asString = (v: Value): string => (typeof v === "string" ? v : wrongCarrier(v, "a string"))
+export const asString = (v: Value): string =>
+	typeof v === "string" ? v : wrongCarrier(v, "a string")
+/** A range value's two bigint endpoints, its half-open range from `start` to `end`. */
+export type RangeEnds = { readonly start: bigint; readonly end: bigint }
 /** A range value: its two bigint endpoints. */
-export const asRange = (v: Value): { readonly start: bigint; readonly end: bigint } =>
+export const asRange = (v: Value): RangeEnds =>
 	typeof v === "object" && "start" in v && "end" in v ? v : wrongCarrier(v, "a range")
 
 /**
