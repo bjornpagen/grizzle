@@ -57,7 +57,13 @@ import {
 	withArgs
 } from "#compiler/ir/expr.ts"
 import { drive, Fold } from "#compiler/ir/fold.ts"
-import { meaningForm, type OutsideNames, ownNames } from "#compiler/ir/meaning-form.ts"
+import {
+	type ClosedReadFacts,
+	factsUnder,
+	meaningForm,
+	type OutsideNames,
+	ownNames
+} from "#compiler/ir/meaning-form.ts"
 import { type Narrowing, unnarrowed } from "#compiler/ir/narrowing.ts"
 import {
 	type Cell,
@@ -1135,7 +1141,7 @@ const closedReadFacts = (
 	closedFacts: ReadonlyMap<string, ClosedFacts>,
 	relation: string,
 	payload: ReadonlyArray<string>
-): { readonly heading: Heading; readonly rows: ReadonlyArray<ReadonlyArray<TypedLiteral>> } => {
+): ClosedReadFacts => {
 	const facts = closedFacts.get(relation)
 	if (facts === undefined) {
 		defect(`the installation holds the closed relation ${relation} a closed read names`)
@@ -1158,12 +1164,16 @@ const closedReadFacts = (
  * caller's loop over its DAGs, over the installation's closed facts: its law checks (deploy/snapshot/violation.ts
  * lawChecks, baselineRuleChecks) and its derived definitions' meanings (physical/derived/meaning.ts
  * definitionMeanings), so a closed relation every law reads is projected and spelled once for all of them, where each
- * closed read of each law projected its rows again and each digest read them again.
+ * closed read of each law projected its rows again and each digest read them again. Under another installation's names
+ * (ir/meaning-form.ts OutsideNames), the names a check's identity is read under (MeaningIdentity under), each read's
+ * facts are restated once for those names (ir/meaning-form.ts factsUnder), their text written once beside the rest.
  */
 export class StatedFacts {
 	readonly #closed: ReadonlyMap<string, ClosedFacts>
 	/** Each closed read's facts, by its relation and payload, the pair's JSON text. */
-	readonly #reads = new Map<string, object>()
+	readonly #reads = new Map<string, ClosedReadFacts>()
+	/** Each closed read's facts under another installation's names, by those names, then by the facts. */
+	readonly #under = new WeakMap<OutsideNames, Map<ClosedReadFacts, object>>()
 	/** Each closed read's facts' canonical text, by the facts. */
 	readonly #texts = new Map<object, WellFormedText>()
 
@@ -1172,7 +1182,7 @@ export class StatedFacts {
 	}
 
 	/** The facts a closed read of `relation` naming the payload fields `payload` reads (closedReadFacts), once. */
-	read(relation: string, payload: ReadonlyArray<string>): object {
+	read(relation: string, payload: ReadonlyArray<string>): ClosedReadFacts {
 		const key = JSON.stringify([relation, payload])
 		const known = this.#reads.get(key)
 		if (known !== undefined) {
@@ -1180,7 +1190,31 @@ export class StatedFacts {
 		}
 		const facts = frozenFacts(closedReadFacts(this.#closed, relation, payload))
 		this.#reads.set(key, facts)
-		this.#texts.set(facts, ownedText(facts, withoutSourceLocs))
+		return this.#spelled(facts)
+	}
+
+	/**
+	 * The facts a closed read of `relation` naming the payload fields `payload` reads (`read`) as `outside`, another
+	 * installation's names, names the rosters they hold (ir/meaning-form.ts factsUnder), once for each names.
+	 */
+	readUnder(relation: string, payload: ReadonlyArray<string>, outside: OutsideNames): object {
+		const own = this.read(relation, payload)
+		return this.#under
+			.getOrInsertComputed(outside, () => new Map<ClosedReadFacts, object>())
+			.getOrInsertComputed(own, () => this.#spelled(factsUnder(own, outside, this.key(relation))))
+	}
+
+	/**
+	 * The key fields of the closed relation `relation`, in key order, by whose handles its rows stand in order
+	 * (ir/desc.ts recordAdmitted); none for a relation the installation holds no facts of.
+	 */
+	key(relation: string): ClosedFacts["relation"]["primary"]["fields"] | undefined {
+		return this.#closed.get(relation)?.relation.primary.fields
+	}
+
+	/** `facts` with its canonical text written once (`texts`). */
+	#spelled<F extends object>(facts: F): F {
+		this.#texts.getOrInsertComputed(facts, () => ownedText(facts, withoutSourceLocs))
 		return facts
 	}
 
@@ -1196,10 +1230,7 @@ export class StatedFacts {
 }
 
 /** A closed read's facts (closedReadFacts) with their own containers frozen: their record, heading and rows. */
-const frozenFacts = (facts: {
-	readonly heading: Heading
-	readonly rows: ReadonlyArray<ReadonlyArray<TypedLiteral>>
-}): object =>
+const frozenFacts = (facts: ClosedReadFacts): ClosedReadFacts =>
 	Object.freeze({
 		heading: Object.freeze([...facts.heading]),
 		rows: Object.freeze(facts.rows.map((row) => Object.freeze([...row])))
@@ -1295,15 +1326,27 @@ export const meaningIdentityWithin = (
 	stated: StatedFacts
 ): Result.Result<MeaningIdentity, CompileError> =>
 	Result.flatMap(normalizeWithin(context, narrowing, roots), (normal) => {
-		const facts = (relation: string, payload: ReadonlyArray<string>): object =>
-			stated.read(relation, payload)
+		const key = (relation: string) => stated.key(relation)
 		const digestOf = (form: object): Result.Result<DagDigest, CompileError> =>
 			Result.map(digestCarrying(domain, form, withoutSourceLocs, stated.texts), DagDigest)
 		return Result.map(
-			digestOf(meaningForm(normal, ownNames, facts)),
+			digestOf(
+				meaningForm(normal, ownNames, {
+					read: (relation, payload) => stated.read(relation, payload),
+					key
+				})
+			),
 			(digest): MeaningIdentity => ({
 				digest,
-				under: (outside) => unwrap(digestOf(meaningForm(normal, outside, facts)))
+				under: (outside) =>
+					unwrap(
+						digestOf(
+							meaningForm(normal, outside, {
+								read: (relation, payload) => stated.readUnder(relation, payload, outside),
+								key
+							})
+						)
+					)
 			})
 		)
 	})

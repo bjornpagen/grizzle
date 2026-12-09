@@ -610,6 +610,11 @@ export const applyDeclarations = (
  * snapshots record no record of, a closed relation, which no declaration renames, by its own. A field the same way on
  * its relation's previous record; and a handle by its declared rename's old name, or its own where the previous roster
  * holds it live and no rename took it away. Anything else is new to the migration.
+ *
+ * A draft asks for a name at every law, law column, filler and check that reads it, and a check's form for every
+ * handle of every roster it holds (ir/meaning-form.ts), so each answer is a lookup: of the field renames each
+ * relation's previous record takes by the field they give (fieldsFrom) and of the handles each previous roster keeps
+ * (handlesKept), each indexed once here, never a scan of a relation's renames or of a roster's codes at each ask.
  */
 const previousNames = (
 	previous: InstallationState,
@@ -629,6 +634,16 @@ const previousNames = (
 			r.kind === "relation" ? [[p, new AlikeNames(r.fields.map((x) => x.name))] as const] : []
 		)
 	)
+	/** Each previous relation's field renames by the target field each gives, to the field it renames. */
+	const renamedFields = new Map(
+		[...fields].map(([p, renames]) => [p, fieldsFrom(renames)] as const)
+	)
+	/** Each previous roster's live handles no rename took away, by the roster's name. */
+	const kept = new Map(
+		Object.entries(before).flatMap(([p, r]) =>
+			r.kind === "closed" ? [[p, handlesKept(r.codes, handlesAway.get(p))] as const] : []
+		)
+	)
 	const relation = (t: string): string | undefined =>
 		renamedFrom.get(t) ??
 		(after[t] === undefined ? t : held.first(t, (p) => before[p] !== undefined && !renamed.has(p)))
@@ -642,11 +657,11 @@ const previousNames = (
 		if (names === undefined) {
 			return f
 		}
-		const renames = fields.get(p)
-		const from = [...(renames ?? [])].find(([, to]) => to === f)
+		const from = renamedFields.get(p)?.get(f)
 		if (from !== undefined) {
-			return from[0]
+			return from
 		}
+		const renames = fields.get(p)
 		return names.first(
 			f,
 			(x) => names.has(x) && renames?.has(x) !== true && anew.get(p)?.has(x) !== true
@@ -658,16 +673,23 @@ const previousNames = (
 			return from
 		}
 		const p = relation(roster)
-		const was = p === undefined ? undefined : before[p]
-		return p !== undefined &&
-			was?.kind === "closed" &&
-			was.codes.some((c) => c.kind === "live" && c.handle === h) &&
-			handlesAway.get(p)?.has(h) !== true
-			? h
-			: undefined
+		return p !== undefined && kept.get(p)?.has(h) === true ? h : undefined
 	}
 	return { relation, field, handle }
 }
+
+/** Field renames, previous field to target field, by the target field each gives, to the previous field it renames. */
+const fieldsFrom = (renames: ReadonlyMap<string, string>): ReadonlyMap<string, string> =>
+	new Map([...renames].map(([from, to]) => [to, from] as const))
+
+/** The live handles of a previous roster's codes that no rename took away (`away`). */
+const handlesKept = (
+	codes: Extract<SnapshotRelation, { readonly kind: "closed" }>["codes"],
+	away: ReadonlySet<string> | undefined
+): ReadonlySet<string> =>
+	new Set(
+		codes.flatMap((c) => (c.kind === "live" && away?.has(c.handle) !== true ? [c.handle] : []))
+	)
 
 /** Whether a field is grizzle's to write, drawn or accumulated, by its filler (snapshot/types.ts SnapshotWriting). */
 const drawnBy = (w: SnapshotWriting): boolean => writingClass[w.kind] === "filled"

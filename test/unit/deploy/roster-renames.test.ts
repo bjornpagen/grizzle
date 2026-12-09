@@ -17,8 +17,8 @@
  *
  * And a law a row's rule judges over a column of the roster is the law the previous installation checked, whether a
  * declaration renames the roster or it is respelled to an alike name with none: its check's form holds the roster its
- * column's type and its literal's hold as that installation names it (ir/meaning-form.ts FormNames roster), so the
- * draft runs no violation query again.
+ * column's type and its literal's hold as that installation names it (ir/meaning-form.ts HeldNames), so the draft
+ * runs no violation query again.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -157,21 +157,20 @@ export const aLawOverARosterRenamedOrRespelledChecksNoStoredRowAgain = property.
 		kills: [
 			{
 				file: "packages/engine/src/ir/meaning-form.ts",
-				original:
-					"\t\treturn held.ok ? new Roster(held.value, roster.order, roster.handles, roster.digest) : name\n",
-				replacement: "\t\treturn roster\n",
+				original: "\t\t\theld ?? roster.closed,\n",
+				replacement: "\t\t\troster.closed,\n",
 				why: "A roster a type holds stands as the target names it: Kind renamed to Sort or respelled KIND, the law's check reads another roster than the one its record read, and the draft runs its violation query again over every stored row."
 			},
 			{
 				file: "packages/engine/src/ir/meaning-form.ts",
-				original: "nodes: rostersIn(nodes, n), exprs",
-				replacement: "nodes, exprs",
+				original: "\t\treturn this.#held.type(t)\n",
+				replacement: "\t\treturn t\n",
 				why: "A roster a node's heading's type holds stands as the target names it: the scan of T holds k typed by Sort where its record's held Kind, and the draft runs the law's violation query again."
 			},
 			{
 				file: "packages/engine/src/ir/meaning-form.ts",
-				original: "exprs: rostersIn(exprs, n) }",
-				replacement: "exprs }",
+				original: "\tconst held = n.expr(e)\n",
+				replacement: "\tconst held = e\n",
 				why: "A roster an expression's type holds stands as the target names it: the literal a, a code of Sort where its record's was of Kind, and the draft runs the law's violation query again."
 			}
 		]

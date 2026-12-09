@@ -14,10 +14,15 @@
  * The oracle is a specification: the draft touches no domain, adds, drops and validates no constraint, and runs no step
  * over stored rows; the renamed schema's laws restated are the first schema's. The space: every injective rename of
  * the three handles onto themselves and a fresh name, over a relation holding a code of the roster, a set of it and a
- * value of a variant over it, and a containment of its rows selected by each variant operation; the laws' too over a
- * live derived relation of its rows, and a containment of those a literal, a tag and cases select, a rule over a
- * query. The draft's property reads no such rule: a rule's check is identified by its form, which holds a handle as
- * its own installation names it (ir/meaning-form.ts), so a handle rename it reads runs its check again.
+ * value of a variant over it, a closed relation keyed by the roster, and a containment of its rows selected by each
+ * variant operation; the laws' and the rule draft's too over a live derived relation of its rows joined to the closed
+ * relation's, and a containment of those a literal, a closed read, a set's membership, a tag, cases and a make
+ * select, a rule over a query.
+ *
+ * And a rule whose check a declared handle rename only renames runs no check again: a rule's check is identified by its
+ * form (ir/meaning-form.ts), which under the previous snapshot's names holds each handle as that installation names it,
+ * in its roster, its literals, its closed facts and its variant operations and arms, so the renamed rule's form is the
+ * one the previous installation recorded and the draft runs no violation query.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -60,7 +65,7 @@ export const aDeclaredHandleRenameTouchesNoDomainAndValidatesNothing = property.
 		check: (_, c: Case<RenamingFeature>) => (r) =>
 			Effect.sync(() => {
 				c.noteAll(renamingNotes(r))
-				const drafted = renamedDraft(r)
+				const drafted = renamedDraft(r, false)
 				assert.deepEqual(
 					Arr.filter(drafted.statements, touchesADomainOrAConstraint),
 					[],
@@ -80,6 +85,151 @@ export const aDeclaredHandleRenameTouchesNoDomainAndValidatesNothing = property.
 				original: '\t\tconstantDigest("roster-live", liveHex(codec), everyProperty)',
 				replacement: '\t\tconstantDigest("roster-names", codec.names, everyProperty)',
 				why: "The live-codes constant named by the roster's names: a handle's rename names it anew, and both domains' CHECKs re-point at it, dropped, added and validated, a scan of every column they type."
+			}
+		]
+	}
+)
+
+/**
+ * A rule whose check a declared handle rename only renames is the check the previous installation ran: its check's
+ * form under the previous snapshot's names is the form that installation recorded, so the draft runs no check again.
+ */
+export const aRuleCheckAHandleRenameOnlyRenamesRunsNoViolationQuery = property.exhaust(
+	finite(renamingGen),
+	{
+		needs: {},
+		situations: ["renamed", "swapped", "renamed to a fresh name"] satisfies ReadonlyArray<
+			Reached<RenamingFeature>
+		>,
+		check: (_, c: Case<RenamingFeature>) => (r) =>
+			Effect.sync(() => {
+				c.noteAll(renamingNotes(r))
+				assert.deepEqual(
+					renamedDraft(r, true).rowSteps,
+					[],
+					`a rename of the handles to ${Arr.join(r.to, ", ")} runs no violation query of a rule it only renames`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "ir/meaning-form.ts meaningForm: a check's form under the previous snapshot's names is the form that installation recorded where a declaration only renamed what it reads"
+		},
+		box: "every injective rename of a roster's three handles onto themselves and a fresh name, over a live derived relation of a relation's rows holding a code of it, a set of it and a value of a variant over it, joined to a closed relation keyed by it, and a containment of those a literal, a closed read, a set's membership, a tag, cases and a make select",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\t\t\tpairs.map(([, to]) => to)\n",
+				replacement: "\t\t\troster.handles\n",
+				why: "A roster whose handles a rename moves keeps the digest the target's names give it: the check's types hold another roster than its record's, and the draft runs the violation query again over every stored row."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\t\thandles: new Map(pairs)\n",
+				replacement: "\t\thandles: new Map(roster.handles.map((h) => [h, h] as const))\n",
+				why: "Each handle a form holds stands as the target names it, though its roster is restated: the selection's literal b, the make's arm a and W's codes stand under their new names where the record's held their old ones, and the draft runs the violation query again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\t\t\t\treturn { value: this.literal(e.type, e.value) }\n",
+				replacement: "\t\t\t\treturn { value: e.value }\n",
+				why: "A literal's handle stands as the target names it: the selection's b, renamed, is another code than its record's, and the draft runs the violation query again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\t\t\t\treturn { ...op, handle: this.handle(roster, op.handle) }\n",
+				replacement:
+					"\t\t\t\treturn { ...op, handle: roster.has(op.handle) ? op.handle : this.handle(roster, op.handle) }\n",
+				why: "A variant field's arm stands as the target names it: the cases' read of arm a's n names the arm by its new name where the record's named its old one, and the draft runs the violation query again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original:
+					"\t\t\t\treturn { ...op, handle: this.handle(variantRoster(e.type), op.handle) }\n",
+				replacement: "\t\t\t\treturn { ...op, handle: op.handle }\n",
+				why: "A make's arm stands as the target names it: the value made of arm a names the arm by its new name where the record's named its old one, and the draft runs the violation query again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\thandle: held.handle(roster, arm.handle),\n",
+				replacement:
+					"\thandle: roster.has(arm.handle) ? arm.handle : held.handle(roster, arm.handle),\n",
+				why: "A variant's arm stands as the target names it: V's type holds its arms under their new names where the record's held their old ones, and the draft runs the violation query again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\tcheck: held.predicate(arm.check)\n",
+				replacement: "\tcheck: arm.check\n",
+				why: "An arm's check stands as the target names the handles it holds: arm a's check that its k is not c holds c's new name, V's type is another than its record's, and the draft runs the violation query again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\tfields: arm.fields.map((f) => ({ ...f, type: held.type(f.type) })),\n",
+				replacement: "\tfields: arm.fields,\n",
+				why: "An arm's fields' types stand as the target names their rosters: arm a's k holds another roster than its record's, V's type is another, and the draft runs the violation query again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\t\tif (key === undefined) {\n",
+				replacement: "\t\tif (key === undefined || rows.length > 0) {\n",
+				why: "A closed relation's rows, restated, stand in the order the target's names give them: W's rows, b and c swapped, stand by their old names in another order than the record's, and the draft runs the violation query again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\t\t\t\trows: n.rows(closed, heading, rows)\n",
+				replacement: "\t\t\t\trows\n",
+				why: "A Closed node's rows stand as the target names their codes: W's facts D's query matches hold its codes by their new names where the record's held their old ones, and the draft runs the violation query again."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/declared.ts",
+				original: "\t\treturn p !== undefined && kept.get(p)?.has(h) === true ? h : undefined\n",
+				replacement: "\t\treturn p !== undefined && kept.get(p)?.has(h) !== true ? h : undefined\n",
+				why: "A handle the previous roster keeps, which no rename moved, reads as new to it: c, kept beside a swap of a and b, stands marked new in the check's roster, another roster than its record's, and the draft runs the violation query again."
+			},
+			{
+				file: "packages/engine/src/ir/dag.ts",
+				original: "this.#spelled(factsUnder(own, outside, this.key(relation)))",
+				replacement: "this.#spelled(factsUnder(own, ownNames, this.key(relation)))",
+				why: "A closed read's facts stand as the target names their codes: the weight W reads at D's code holds its codes by their new names where the record's held their old ones, and the draft runs the violation query again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original:
+					"\t\theading: Object.freeze(facts.heading.map((c) => ({ ...c, type: held.type(c.type) }))),\n",
+				replacement: "\t\theading: Object.freeze(facts.heading),\n",
+				why: "A closed read's heading stands as the target names its rosters: the code column of the weight W reads at D's code holds another roster than its record's, and the draft runs the violation query again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\t\t\t\troster: held.roster(t.roster),\n",
+				replacement: "\t\t\t\troster: t.roster,\n",
+				why: "A closed id's roster stands as the target names its handles: D's code column holds another roster than its record's, and the draft runs the violation query again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original:
+					"\t\t\t\tonly: t.only === undefined ? undefined : held.handles(t.roster, t.only)\n",
+				replacement: "\t\t\t\tonly: t.only\n",
+				why: "A closed id's subset stands as the target names its handles: W's code among a and c holds them by their new names where the record's held their old ones, and the draft runs the violation query again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\t\t\treturn { ...t, roster: held.roster(t.roster) }\n",
+				replacement: "\t\t\treturn { ...t, roster: t.roster }\n",
+				why: "A set's roster stands as the target names its handles: D's set column holds another roster than its record's, and the draft runs the violation query again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\tconst roster = held.roster(variant.roster)\n",
+				replacement: "\tconst roster = variant.roster\n",
+				why: "A variant's roster stands as the target names its handles: V's type holds another roster than its record's, and the draft runs the violation query again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original:
+					"\t\t\t\tvars: vars.map((v) => ({ ...v, name: n.column(v.name), type: n.type(v.type) })),\n",
+				replacement: "\t\t\t\tvars: vars.map((v) => ({ ...v, name: n.column(v.name) })),\n",
+				why: "A region's variables' types stand as the target names their rosters: the variable over D's code holds another roster than its record's, and the draft runs the violation query again."
 			}
 		]
 	}

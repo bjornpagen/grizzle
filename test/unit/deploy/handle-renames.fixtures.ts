@@ -5,7 +5,7 @@ import { Array as Arr, String as Str } from "effect"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { type PreviousNames, restatedLaw } from "#compiler/laws/model/restate.ts"
-import { bit, closedId, int4, variant } from "#compiler/public/fields.ts"
+import { Bit, bit, closedId, int4, variant } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
 	closed,
@@ -41,14 +41,17 @@ type Handle = (typeof handles)[number]
 const fresh = "d"
 
 /**
- * The schema over the roster spelled `spelled`, code order kept: T holding one code of it, a set of it and a value of
- * a variant over it, whose arm a holds an integer and a code its check holds apart from c, b nothing and c an integer;
- * and a containment of the rows of T whose variant's tag is not b, whose arm's integer by cases is not negative and
- * whose value is not the one a make of a and b makes, into U, so its selection reads each variant operation. Where it
- * `derives`, over it D, a live derived relation of T's facts, and a containment of the rows of D whose code is not b,
- * whose variant's tag is not b and whose arm's integer by cases is not negative into U, a rule over a query whose
- * selection reads a derived relation's head, typed by its heading and by no descriptor, by a literal and the variant
- * operations over a value.
+ * The schema over the roster spelled `spelled`, code order kept: W, a closed relation keyed by a code of it, a weight
+ * and a code among a and c for each handle; T holding one code of it, a set of it and a value of a variant over it,
+ * whose arm a holds an integer and a code its check holds apart from c, b nothing and c an integer; and a containment
+ * of the rows of T whose variant's tag is not b, whose arm's integer by cases is not negative and whose value is not
+ * the one a make of a and b makes, into U, so its selection reads each variant operation. Where it `derives`, over it
+ * D, a live derived relation of T's facts, its set among them, joined to W's by their code, and a containment of the
+ * rows of D whose code is not b and is in its set, whose code among a and c is not c, whose weight W reads at its code
+ * is its own or more, whose variant's tag is not b, whose arm's integer by cases is not negative and whose value is not
+ * the one a make of a and b makes into U, a rule over a query whose selection reads a derived relation's head, typed by
+ * its heading and by no descriptor, by a literal, a closed read, a set's membership and the variant operations over a
+ * value.
  * Each handle is typed as the first schema spells it and spelled at run time as `spelled` names it (`at`), so each
  * schema states what the first does, under the renaming's names.
  */
@@ -61,11 +64,21 @@ const schemaOf = (spelled: ReadonlyArray<string>, derives: boolean) => {
 		{ [at("a")]: { n: int4, k: closedId(Kind) }, [at("b")]: {}, [at("c")]: { m: int4 } },
 		{ [at("a")]: (arm) => arm.ne(arm.k, at("c")) }
 	)
+	const W = closed.relation(
+		"W",
+		{ k: closedId(Kind), w: int4, o: closedId(Kind, { only: [at("a"), at("c")] }) },
+		["k"],
+		[
+			{ k: at("a"), w: 1, o: at("c") },
+			{ k: at("b"), w: 2, o: at("a") },
+			{ k: at("c"), w: 3, o: at("a") }
+		]
+	)
 	const U = relation("U", { id: int4 }, ["id"])
 	const T = relation("T", { id: int4, k: closedId(Kind), s: bit(Kind), v: V, u: int4 }, ["id"])
 	const base = schema(
 		"Renamed",
-		[Kind, V, T, U],
+		[Kind, V, W, T, U],
 		[
 			contained(
 				on(
@@ -95,8 +108,12 @@ const schemaOf = (spelled: ReadonlyArray<string>, derives: boolean) => {
 	const D = derived(
 		"D",
 		query(base).rule((r) => {
-			const { id, k, v: value, u } = v(T, "t")
-			return r.match(T, { id, k, v: value, u }).find({ id, k, v: value, u })
+			const { id, k, s, v: value, u } = v(T, "t")
+			const { w, o } = v(W, "w")
+			return r
+				.match(T, { id, k, s, v: value, u })
+				.match(W, { k, w, o })
+				.find({ id, k, s, v: value, u, w, o })
 		})
 	)
 	return schema.extend(
@@ -109,6 +126,9 @@ const schemaOf = (spelled: ReadonlyArray<string>, derives: boolean) => {
 					select(D, (d) =>
 						d.and([
 							d.ne(d.k, at("b")),
+							Bit.subset(Bit.singleton(d.k), d.s),
+							d.ne(d.o, at("c")),
+							d.ge(W.at("w", d.k), d.w),
 							d.ne(V.tag(d.v), at("b")),
 							d.ge(
 								V.cases(d.v, {
@@ -117,7 +137,8 @@ const schemaOf = (spelled: ReadonlyArray<string>, derives: boolean) => {
 									[at("c")]: (arm) => arm.m
 								}),
 								0
-							)
+							),
+							d.ne(d.v, V.make(at("a"), { n: 1, k: at("b") }))
 						])
 					),
 					"u"
@@ -202,15 +223,17 @@ const renamedOver = (r: HandleRenaming, derives: boolean) => {
 
 /**
  * The draft from the snapshot of the schema over the handles as declared to the schema over them as the renaming names
- * them, declared, as `grizzle generate --rename` drafts it: its statements and the steps it runs over stored rows.
+ * them, declared, as `grizzle generate --rename` drafts it: its statements and the steps it runs over stored rows; each
+ * schema with D where it `derives` (schemaOf).
  */
 export const renamedDraft = (
-	r: HandleRenaming
+	r: HandleRenaming,
+	derives: boolean
 ): {
 	readonly statements: ReadonlyArray<SqlStatement>
 	readonly rowSteps: ReadonlyArray<string>
 } => {
-	const { snapshot, declared, renamed } = renamedOver(r, false)
+	const { snapshot, declared, renamed } = renamedOver(r, derives)
 	const { plan } = succeeded(
 		generate({
 			installation: renamed,
