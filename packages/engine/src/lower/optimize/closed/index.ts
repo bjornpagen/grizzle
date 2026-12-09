@@ -2,8 +2,21 @@ import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text
 import type { NodeId } from "#compiler/core/ids.ts"
 import { certificate, nodePremises } from "#compiler/ir/certificate.ts"
 import type { ClosedEvidence } from "#compiler/ir/evidence.ts"
-import { columnReads, type OpId, type ScalarExpr, storedColumn } from "#compiler/ir/expr.ts"
-import type { Cell, EditRefs, KindOver, OccurrenceOver, VarDecl } from "#compiler/ir/rel.ts"
+import {
+	columnReads,
+	type OpId,
+	type ScalarExpr,
+	storedColumn,
+	type TypedLiteral
+} from "#compiler/ir/expr.ts"
+import {
+	type Cell,
+	closedCell,
+	type EditRefs,
+	type KindOver,
+	type OccurrenceOver,
+	type VarDecl
+} from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import { DagEditor, derivedMeta, widenedHeading } from "#compiler/lower/optimize/demand/editor.ts"
 import {
@@ -34,6 +47,8 @@ interface Membership {
 	readonly relation: string
 	readonly evidence: ClosedEvidence
 	readonly key: NonEmptyReadonlyArray<KeyValue>
+	/** The relation's facts, each a row of its heading, its key first. */
+	readonly facts: ReadonlyArray<ReadonlyArray<TypedLiteral>>
 }
 
 /**
@@ -111,7 +126,9 @@ const membershipOf = (cx: RewriteCx, region: Region, o: Occurrence): Membership 
 		}
 		key.push(value)
 	}
-	return isNonEmpty(key) ? { occurrence: o, relation: source.closed, evidence, key } : undefined
+	return isNonEmpty(key)
+		? { occurrence: o, relation: source.closed, evidence, key, facts: source.rows }
+		: undefined
 }
 
 /**
@@ -140,14 +157,10 @@ const varRef = (ed: DagEditor, region: Cell, v: VarDecl): ScalarExpr =>
 	ed.expr(storedColumn(region.id, v.name, v.type))
 
 /**
- * The predicate a membership stands for, over the region's own columns: none for a roster, whose domain types every
- * value of its closed id (ir/evidence.ts ClosedEvidence), so every key a column of its type holds is one of its facts;
- * the closed relation's membership test of the key otherwise, one binary search of its installed codes (closedHas).
+ * The predicate a closed relation's membership of more than one fact stands for, over the region's own columns: the
+ * membership test of the key, one binary search of its installed codes (closedHas).
  */
-const predicateOf = (ed: DagEditor, region: Cell, m: Membership): ScalarExpr | undefined => {
-	if (m.evidence.kind === "roster") {
-		return undefined
-	}
+const predicateOf = (ed: DagEditor, region: Cell, m: Membership): ScalarExpr => {
 	const [first, ...rest] = m.key
 	const arg = (value: KeyValue): ScalarExpr =>
 		value.kind === "var" ? varRef(ed, region, value.var) : value.expr
@@ -183,6 +196,47 @@ const membershipRuleOf: Rule = {
 }
 
 /**
+ * The region's other occurrences `rest` with the one fact of `m`'s relation fixed where they bind its key: each key
+ * column's variable fixed to the fact's literal at each occurrence that binds it. A relation of one fact is its key's
+ * one value, so its membership is that value, which the region states as constants: every key the closed occurrence
+ * gave the region, its key columns fixed, stays one of the region's (a take over it ordered by no column stays totally
+ * ordered), where a predicate of membership states none.
+ */
+const fixedAt = (
+	ed: DagEditor,
+	rest: ReadonlyArray<Occurrence>,
+	m: Membership,
+	fact: ReadonlyArray<TypedLiteral>
+): ReadonlyArray<Occurrence> => {
+	const fixed = new Map<string, TypedLiteral>()
+	m.key.forEach((value, i) => {
+		if (value.kind === "var") {
+			fixed.set(value.var.id, closedCell(fact, i))
+		}
+	})
+	return rest.map((x) => {
+		const constants = x.bindings.flatMap((b) => {
+			const literal = fixed.get(b.var.id)
+			return literal === undefined
+				? []
+				: [
+						{
+							column: b.column,
+							expr: ed.expr({
+								kind: "literal",
+								value: literal,
+								args: [],
+								type: b.var.type,
+								nonNull: "literal"
+							})
+						}
+					]
+		})
+		return constants.length === 0 ? x : { ...x, constants: [...x.constants, ...constants] }
+	})
+}
+
+/**
  * The membership `m` of the region `cell` holds made a predicate over it, or nothing where it is a roster's; refused where
  * a correlated source of the region is read past it too, which the predicate's filter over the region would leave
  * reading the region's columns where nothing binds them (DagEditor above).
@@ -190,15 +244,16 @@ const membershipRuleOf: Rule = {
 const rewriteMembership = (cx: RewriteCx, cell: Cell, region: Region, m: Membership): boolean => {
 	const ed: DagEditor = cx.editor
 	const o = m.occurrence
-	const remaining: Region = {
-		...region,
-		occurrences: region.occurrences.filter((x) => x.id !== o.id)
-	}
+	const rest = region.occurrences.filter((x) => x.id !== o.id)
 	const outputs: Array<NodeId> = [cell.id]
-	const pred = predicateOf(ed, cell, m)
-	if (pred === undefined) {
-		ed.set(cell, remaining)
+	const [fact, ...more] = m.facts
+	if (fact !== undefined && more.length === 0) {
+		ed.set(cell, { ...region, occurrences: fixedAt(ed, rest, m, fact) })
+	} else if (m.evidence.kind === "roster") {
+		ed.set(cell, { ...region, occurrences: rest })
 	} else {
+		const remaining: Region = { ...region, occurrences: rest }
+		const pred = predicateOf(ed, cell, m)
 		const above = ed.above(cell)
 		if (above === undefined) {
 			return false
@@ -272,8 +327,10 @@ const membershipPotential: Potential = (cx) => {
  * hides them from the planner and hashes them per statement; the occurrence becomes a predicate over the region
  * instead:
  *
- * - a roster's occurrence is a tautology, since the domain that types the variable's column holds only the roster's
- *   live codes, and it disappears;
+ * - an occurrence of a relation of one fact is that fact's key: each other occurrence that binds a key variable fixes
+ *   its column to the fact's literal, so every key the occurrence gave the region stays one of its keys (fixedAt);
+ * - a roster's occurrence of more facts is a tautology, since the domain that types the variable's column holds only
+ *   the roster's live codes, and it disappears;
  * - a closed relation's occurrence is the membership test of its key, closedHas, which lowers to one binary search of
  *   the relation's installed codes at the key's mixed-radix index (lower/conservative/expr closedRead): O(log n) per
  *   row in the relation's facts, with no join.

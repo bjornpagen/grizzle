@@ -214,6 +214,14 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSim
 		kept: [
 			{
 				token: ReplayToken(
+					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSimplificationAndRelationalRewritesInASnapshotReadFiringEveryRuleFamily@small-stack:-:3.0.0.0.1.0.2.1.0.0.1.2.7.0.0.0.0.1.0.0.0.0.0.0.1.b.7.2.2.2.3.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.1.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.1.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.3.0.0.0.0.0.1.0.1.0.3.1.0.1.0.1.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.0.0.1"
+				),
+				reason:
+					"a take of one row ordered by no column over a semi-join of a region joining a one-code roster's occurrence to R0 at its key: the region had at most one row only through the roster's one fact, and the closed pass dropped the occurrence as a tautology, so once the compile's analysis annotated the DAG the take's order covered no key (lower/optimize/closed/index.ts fixedAt; lane R2-LOWER-SHAPES at 5653ad1d)",
+				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
 					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSimplificationAndRelationalRewritesInASnapshotReadFiringEveryRuleFamily@small-stack:-:1.1.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.3.5.b.2.3.1.0.0.8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.5.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.3.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1"
 				),
 				reason:
@@ -266,6 +274,12 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSim
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/closed/index.ts",
+				original: "\tif (fact !== undefined && more.length === 0) {",
+				replacement: "\tif (fact !== undefined && more.length < 0) {",
+				why: "A one-fact roster's occurrence dropped as a tautology, its fact unstated: the kept case's region has its one row only through that fact, and the take ordered by no column over it is no total order."
+			},
 			{
 				file: "test/support/unit/lower/rewrite/support.ts",
 				original: "Arr.map(passes, (pass) => claimed(pass, analyses))",

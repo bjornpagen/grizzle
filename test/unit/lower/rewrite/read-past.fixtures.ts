@@ -19,15 +19,21 @@ import { testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checkOptions } from "#test/support/policy.ts"
 import { runFramed } from "#test/support/unit/lower/rewrite/support.ts"
 
-/** The roster Kind: two handles, the codes of a row's kind and of Mark's fields. */
-const Kind = closed.ordered("Kind", ["Open", "Done"])
+/** The roster Kind: three handles, the codes of a row's kind and of Mark's fields. */
+const Kind = closed.ordered("Kind", ["Open", "Done", "Gone"])
 
-/** A sparse closed relation keyed by a kind: one of Kind's two codes. */
+/**
+ * A sparse closed relation keyed by a kind: two of Kind's three codes, so its membership is a test of its installed
+ * cells; a relation of one fact is that fact's key, stated as constants in the region (closed/index.ts fixedAt).
+ */
 const Mark = closed.relation(
 	"Mark",
 	{ k: closedId(Kind), w: closedId(Kind) },
 	["k"],
-	[{ k: "Open", w: "Done" }]
+	[
+		{ k: "Open", w: "Done" },
+		{ k: "Done", w: "Open" }
+	]
 )
 
 /** The rows a region matches, each of a kind Mark is keyed by. */

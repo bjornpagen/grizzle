@@ -780,7 +780,7 @@ const ClockParts = schema(
 )
 
 /** Whether Ahead's rule matches the clock first, as ledger's ClockAhead does, or the stretch. */
-export type ClockOrder = "clock first" | "stretch first"
+type ClockOrder = "clock first" | "stretch first"
 
 /**
  * Each part clock beside a stretch of its own place, ledger's ClockAhead: a join of the clock and the stretch at the
