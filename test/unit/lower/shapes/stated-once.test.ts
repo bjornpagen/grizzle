@@ -796,14 +796,14 @@ export const noLevelStatesAMembershipOrAnEqualityTwiceNorOneALevelUnderItInItsFr
 				},
 				{
 					file: "packages/engine/src/lower/shapes/region/index.ts",
-					original: '(e.value.kind !== "equal" ? [] : [classOf(v)])',
-					replacement: "[]",
+					original: "\tconst fixedClasses = new Set(equal.map(({ v }) => classOf(v)))\n",
+					replacement: "\tconst fixedClasses = new Set<VarId>()\n",
 					why: "No class counts as held at one value: the join of two unions, each arm read at the parent's k1, equates the one union's k1 to the other's though every arm of both holds it at the parent's, and the property fails."
 				},
 				{
 					file: "packages/engine/src/lower/shapes/region/index.ts",
-					original: "\t\treturn stated ? [{ type: c.type, column: c.column, at }] : []\n",
-					replacement: "\t\treturn [{ type: c.type, column: c.column, at }]\n",
+					original: "p.own.size > 0 && bound.every((q, j) => j === i || !covers(p, i, q, j))",
+					replacement: "p.own.size > 0",
 					why: "A region states a restriction's membership at each occurrence binding its classes: the region of B and C read among the left side's keys, held once, holds B's (k1, k2) among them at its lead and C's at its fenced step, though C is equal to B at both, and the property fails."
 				}
 			]

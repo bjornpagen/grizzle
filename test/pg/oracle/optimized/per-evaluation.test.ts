@@ -168,7 +168,7 @@ export const perEvaluation = differentialProperty(
 			},
 			{
 				file: "packages/engine/src/lower/shapes/region/index.ts",
-				original: "classOf(c.v) === classOf(v) ? [{ type: v.type, column: c.e, at: e.value }] : []",
+				original: "classOf(c.v) === classOf(v) ? [{ type: v.type, column: c.e, at }] : []",
 				replacement: "[]",
 				why: "A restricted class's variable its correlation alone values held at no value: the kept closure's step reads its base region at the row it joins, the correlated region inside it restricted at its output a_2, which no occurrence binds, so a_2 stands at no value and the base's equality of it to R0's column is lost, and the optimized step returns (0, 1) and (1, 0), which the conservative lowering does not."
 			}

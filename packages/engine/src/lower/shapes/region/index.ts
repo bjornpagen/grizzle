@@ -20,7 +20,9 @@ import {
 } from "#compiler/ir/rel.ts"
 import { baseOf, type Carrier } from "#compiler/ir/scalar.ts"
 import {
+	type AmongRows,
 	type ColumnEqualities,
+	type ColumnValue,
 	columnIn,
 	type CteTable,
 	type InputSource,
@@ -1301,7 +1303,7 @@ const chainedSelect = (
 		return [at]
 	}
 	for (const e of parts.conditionsIn(placed.map((p) => p.part.alias)).flatMap(sqlConjuncts)) {
-		for (const i of stepOf(termOf(e, region).reads)) {
+		for (const i of stepOf(exprReads(e, region))) {
 			termsAt[i]?.push(e)
 		}
 	}
@@ -1501,57 +1503,103 @@ const chainedSelect = (
 	)
 }
 
+/** A value among a restriction's rows (ColumnValue `among`). */
+type AmongValue = Extract<ColumnValue, { readonly kind: "among" }>
+
+/** An entry of a region's restriction at a value among its rows (AmongValue), beside the variable its column names. */
+interface AmongEntry {
+	readonly entry: ColumnEqualities[number]
+	readonly v: VarDecl
+	readonly at: AmongValue
+}
+
 /**
- * The columns of a region's occurrences at a restriction (context.ts RestrictedColumn), each read by `part` at its
- * `entry`, those of a value among a restriction's rows (ColumnValue `among`) stated once for the region: the entries of
- * one restriction's rows an occurrence binds, a set of the tuple's classes, are stated at the first occurrence of
- * `order` binding that set where no occurrence of `order` binds more of them, and nowhere else. The region equates each
+ * What an occurrence binds of one restriction's rows (amongOnce): `held`, each entry of them whose class it binds at a
+ * column its read holds it at (restrictedParts `holds`); `own`, each other entry whose class it binds, the tuple it
+ * would state; and `columns`, each own entry's column, the first column of its source binding its class, one column
+ * of the tuple where it binds two columns of one class, which the region equates already.
+ */
+interface AmongBound {
+	readonly part: PlacedOccurrence
+	readonly held: ReadonlySet<ColumnEqualities[number]>
+	readonly own: ReadonlySet<ColumnEqualities[number]>
+	readonly columns: ReadonlyMap<ColumnEqualities[number], Expr>
+}
+
+/**
+ * The columns of a region's occurrences among a restriction's rows (context.ts RestrictedColumn) at `entries`, each of
+ * them at a value among one restriction's rows (AmongValue), stated once for the region. Of one restriction's rows an
+ * occurrence binds a set of entries (AmongBound): those its read holds, the region states none of, and the rest, its
+ * own, it states at the first occurrence of `order` binding them where no occurrence of `order` before it holds them
+ * all, none binds more of them as its own, and none before it binds the same, and nowhere else. The region equates each
  * class's bindings (RegionParts conditionsIn: a class among the rows is no one value, so none is `fixed`), so the
- * membership of the tuple of one occurrence holds of every occurrence binding its classes or some of them: attribute
- * (package, start) among the rows beside node (package, start) among them, node equal to attribute at both, was two
- * DISTINCT driving items of one CTE's rows CROSS JOINed (sql/bind.ts), one redundant, in 22 fill statements of each of
- * qti-pie's pantry and ledger. Sets no occurrence of `order` holds within another's are each stated, a superset of the
- * tuples where they split one, as columns of two relations are (context.ts restrictedBy), and none at an occurrence
- * `order` leaves out, which its reader reads none of (chainSelect's chain). A column equal to a value (ColumnValue
- * `equal`) is stated at every occurrence, each relation a chain reads seeking the value itself.
+ * membership of the tuple of one occurrence holds of every occurrence binding its classes or some of them, as an
+ * occurrence's read holding them holds of those: attribute (package, start) among the rows beside node (package, start)
+ * among them, node equal to attribute at both, was two DISTINCT driving items of one CTE's rows CROSS JOINed
+ * (sql/bind.ts), one redundant, in 22 fill statements of each of qti-pie's pantry and ledger. Sets no occurrence of
+ * `order` holds within another's are each stated, a superset of the tuples where they split one, as columns of two
+ * relations are and a tuple whose read holds some of its entries is (context.ts restrictedBy: the condition the
+ * restriction serves meets the tuples exactly), and none at an occurrence `order` leaves out, which its reader reads
+ * none of (chainSelect's chain). Each in `occurrences`' order, its entries in `entries`' order.
  */
 const amongOnce = (
-	columns: ReadonlyArray<
-		RestrictedColumn & {
-			readonly entry: ColumnEqualities[number]
-			readonly part: PlacedOccurrence
-		}
-	>,
-	order: ReadonlyArray<PlacedOccurrence>
+	entries: ReadonlyArray<AmongEntry>,
+	occurrences: ReadonlyArray<PlacedOccurrence>,
+	order: ReadonlyArray<PlacedOccurrence>,
+	classOf: (v: VarDecl) => VarId,
+	holds: (p: PlacedOccurrence, entry: ColumnEqualities[number]) => boolean
 ): ReadonlyArray<RestrictedColumn> => {
-	const entriesOf = (c: (typeof columns)[number]): ReadonlySet<ColumnEqualities[number]> => {
-		const at = c.at
-		return at.kind === "equal"
-			? new Set()
-			: new Set(
-					columns.flatMap((d) =>
-						d.part === c.part && d.at.kind === "among" && d.at.rows === at.rows ? [d.entry] : []
-					)
-				)
-	}
-	const within = (a: ReadonlySet<unknown>, b: ReadonlySet<unknown>): boolean =>
-		[...a].every((x) => b.has(x))
-	return columns.flatMap((c): ReadonlyArray<RestrictedColumn> => {
-		const at = c.at
-		if (at.kind === "equal") {
-			return [{ type: c.type, column: c.column, at }]
+	/** The entries of each restriction's rows, in `entries`' order. */
+	const groups = new Map<AmongRows, Array<AmongEntry>>()
+	for (const e of entries) {
+		const group = groups.get(e.at.rows)
+		if (group === undefined) {
+			groups.set(e.at.rows, [e])
+		} else {
+			group.push(e)
 		}
-		const own = entriesOf(c)
-		const place = order.indexOf(c.part)
-		const others = order.flatMap((q, i) => {
-			const d = columns.find((x) => x.part === q && x.at.kind === "among" && x.at.rows === at.rows)
-			return d === undefined ? [] : [{ at: i, entries: entriesOf(d) }]
+	}
+	const boundOf = (p: PlacedOccurrence, group: ReadonlyArray<AmongEntry>): AmongBound => {
+		const held = new Set<ColumnEqualities[number]>()
+		const columns = new Map<ColumnEqualities[number], Expr>()
+		for (const { entry, v, at } of group) {
+			const bindings = p.occurrence.bindings.filter((b) => classOf(b.var) === classOf(v))
+			const [first] = bindings
+			if (bindings.some((b) => holds(p, { column: b.column, value: at }))) {
+				held.add(entry)
+			} else if (first !== undefined) {
+				columns.set(entry, columnIn(p.map, first.column))
+			}
+		}
+		return { part: p, held, own: new Set(columns.keys()), columns }
+	}
+	/** Each restriction's rows' occurrences of `order` that state their own entries, by occurrence. */
+	const stated = new Map<AmongRows, ReadonlyMap<PlacedOccurrence, AmongBound>>()
+	for (const [rows, group] of groups) {
+		const bound = order.map((p) => boundOf(p, group))
+		/** Whether `q`, at `j` in `order`, holds or states the own entries of `p` at `i`, so `p` states none. */
+		const covers = (p: AmongBound, i: number, q: AmongBound, j: number): boolean =>
+			(j < i && p.own.isSubsetOf(q.held)) ||
+			(p.own.isSubsetOf(q.own) && (j < i || q.own.size > p.own.size))
+		stated.set(
+			rows,
+			new Map(
+				bound.flatMap((p, i) =>
+					p.own.size > 0 && bound.every((q, j) => j === i || !covers(p, i, q, j))
+						? [[p.part, p] as const]
+						: []
+				)
+			)
+		)
+	}
+	return entries.flatMap(({ entry, v, at }) =>
+		occurrences.flatMap((p): ReadonlyArray<RestrictedColumn> => {
+			const column = defined(stated.get(at.rows), "an entry's rows' occurrences")
+				.get(p)
+				?.columns.get(entry)
+			return column === undefined ? [] : [{ type: v.type, column, at }]
 		})
-		const stated =
-			place >= 0 &&
-			others.every((o) => !within(own, o.entries) || (within(o.entries, own) && o.at >= place))
-		return stated ? [{ type: c.type, column: c.column, at }] : []
-	})
+	)
 }
 
 /**
@@ -1598,9 +1646,14 @@ const restrictedParts = (
 		const v = node.vars.find((x) => x.name === e.column)
 		return v === undefined ? [] : [{ e, v }]
 	})
-	const fixedClasses = new Set(
-		entries.flatMap(({ e, v }) => (e.value.kind !== "equal" ? [] : [classOf(v)]))
+	/** The entries at one value (ColumnValue `equal`), and those among a restriction's rows (AmongEntry). */
+	const equal = entries.flatMap(({ e, v }) =>
+		e.value.kind === "equal" ? [{ v, value: e.value }] : []
 	)
+	const among = entries.flatMap(({ e, v }): ReadonlyArray<AmongEntry> =>
+		e.value.kind === "among" ? [{ entry: e, v, at: e.value }] : []
+	)
+	const fixedClasses = new Set(equal.map(({ v }) => classOf(v)))
 	const fixed = new Set(node.vars.filter((v) => fixedClasses.has(classOf(v))))
 	/**
 	 * Whether an occurrence's read holds an entry of the restriction at a column of its source already: its source
@@ -1611,27 +1664,33 @@ const restrictedParts = (
 		(lowered.sites.get(p.occurrence)?.held ?? noRestriction).some(
 			(h) => h.column === entry.column && h.value === entry.value
 		)
+	/** The values of `v`'s class its correlation gives a variable of it (RegionParts `correlationValued`), at `at`. */
+	const correlated = (v: VarDecl, at: ColumnValue): ReadonlyArray<RestrictedColumn> =>
+		lowered.correlationValued.flatMap((c) =>
+			classOf(c.v) === classOf(v) ? [{ type: v.type, column: c.e, at }] : []
+		)
+	/**
+	 * A column equal to a value (ColumnValue `equal`) is stated at every binding of its class no read holds it at, each
+	 * relation a chain reads seeking the value itself, and at each correlation's value; one among a restriction's rows
+	 * once for the region (`amongOnce`), and at a correlation's value where no occurrence of `order` binds its class,
+	 * the region equating the two where one does.
+	 */
 	const held = restrictedBy(cx, [
-		...amongOnce(
-			entries.flatMap(({ e, v }) =>
-				lowered.occurrences.flatMap((p) =>
-					p.occurrence.bindings.flatMap((b) => {
-						const x =
-							classOf(b.var) === classOf(v) && !holds(p, { column: b.column, value: e.value })
-								? p.map.get(b.column)
-								: undefined
-						return x === undefined
-							? []
-							: [{ type: v.type, column: x, at: e.value, entry: e, part: p }]
-					})
+		...equal.flatMap(({ v, value }) =>
+			lowered.occurrences.flatMap((p) =>
+				p.occurrence.bindings.flatMap((b) =>
+					classOf(b.var) === classOf(v) && !holds(p, { column: b.column, value })
+						? [{ type: v.type, column: columnIn(p.map, b.column), at: value }]
+						: []
 				)
-			),
-			order
-		),
-		...entries.flatMap(({ e, v }) =>
-			lowered.correlationValued.flatMap((c) =>
-				classOf(c.v) === classOf(v) ? [{ type: v.type, column: c.e, at: e.value }] : []
 			)
+		),
+		...amongOnce(among, lowered.occurrences, order, classOf, holds),
+		...equal.flatMap(({ v, value }) => correlated(v, value)),
+		...among.flatMap(({ v, at }) =>
+			order.some((p) => p.occurrence.bindings.some((b) => classOf(b.var) === classOf(v)))
+				? []
+				: correlated(v, at)
 		)
 	])
 	const extra = [...held.conditions, ...impliedBounds(node, cx, env, lowered)]
