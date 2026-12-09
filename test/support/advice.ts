@@ -36,7 +36,8 @@
  *   bitmap read's index scan its descents times its GIN's height and a posting page a tuple id it returns, its heap
  *   scan the heap blocks it read, none of them lossy (a lossy block is a bitmap past work_mem, a failure), and a block
  *   an evaluation its read stream pins ahead (`readAhead`); each whole read its table's pages; and no scan descends
- *   more than once an evaluation. Counted, never timed.
+ *   more than once an evaluation but an array's probe over a prefix of its index's key columns, a descent an element,
+ *   never a skip scan's. Counted, never timed.
  *
  * Every plan is PostgreSQL's own: EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON) of
  * the statement, planned fresh under the advice in force, generic as every session grizzle opens plans
@@ -561,10 +562,6 @@ type ConditionToken =
 	| { readonly kind: "operator"; readonly name: string }
 	| { readonly kind: "dot" | "cast" | "open" | "close" | "other" }
 
-/** Whether `t` is the equality `=`. */
-const isEquality = (t: ConditionToken | undefined): boolean =>
-	t?.kind === "operator" && t.name === "="
-
 const conditionTokens = (condition: string): ReadonlyArray<ConditionToken> =>
 	Arr.flatMap(lexemes(conditionLexeme(), condition), (m): ReadonlyArray<ConditionToken> => {
 		const [whole, quoted, bare, dot, open, close, operator] = m
@@ -628,16 +625,6 @@ const columnAt = (tokens: ReadonlyArray<ConditionToken>, at: number): Option.Opt
 		after?.kind !== "dot"
 		? Option.some({ alias: qualifier.name, column: column.name })
 		: Option.none()
-}
-
-/** Each equality a condition states between two columns, `a.x = b.y`, its two columns. */
-const equalitiesIn = (condition: string): ReadonlyArray<readonly [ColumnRef, ColumnRef]> => {
-	const tokens = conditionTokens(condition)
-	return Arr.flatMap(tokens, (t, at) =>
-		isEquality(t)
-			? Option.toArray(Option.all([columnAt(tokens, at - 3), columnAt(tokens, at + 1)] as const))
-			: []
-	)
 }
 
 type Tokens = ReadonlyArray<ConditionToken>
@@ -763,6 +750,51 @@ const heldOperator = (row: string, tokens: Tokens): boolean => {
 }
 
 /**
+ * A comparison a join's condition states between a column of one relation and a column of another: its two columns and
+ * the operator between them, `=`, a range's `<@`, an array's `= ANY` or any other.
+ */
+interface Comparison {
+	readonly left: ColumnRef
+	readonly operator: string
+	readonly right: ColumnRef
+}
+
+/** The one column `side` reads, through every cast, call, group and array's ANY around it; none where it reads another. */
+const sideColumn = (side: Tokens): Option.Option<ColumnRef> => {
+	const [only, ...others] = Arr.dedupeWith(
+		columnsOf(side),
+		(a: ColumnRef, b: ColumnRef) => a.alias === b.alias && a.column === b.column
+	)
+	return only !== undefined && others.length === 0 ? Option.some(only) : Option.none()
+}
+
+/**
+ * Each comparison a join's condition states between two relations' columns (Comparison), by its expression as ruleutils
+ * prints it (`conditionExprOf`): each conjunct at its top, an AND's, whose one operator at its top has on each side one
+ * column (`sideColumn`), the two of different relations. ruleutils parenthesizes every operator expression it prints
+ * inside another, so a conjunct has one operator at its top; `= ANY (b.xs)` is one, the array's ANY its right side.
+ */
+const comparisonsIn = (condition: string): ReadonlyArray<Comparison> =>
+	Arr.flatMap(operandsAt(ungrouped(conditionTokens(condition)), "AND"), (grouped) => {
+		const tokens = ungrouped(grouped)
+		const depths = depthsOf(tokens)
+		const [top, ...more] = Arr.flatMap(tokens, (t, at) =>
+			t.kind === "operator" && depths[at] === 0 ? [{ at, operator: t.name }] : []
+		)
+		if (top === undefined || more.length > 0) {
+			return []
+		}
+		return Option.match(
+			Option.all([sideColumn(tokens.slice(0, top.at)), sideColumn(tokens.slice(top.at + 1))]),
+			{
+				onNone: () => [],
+				onSome: ([left, right]) =>
+					left.alias === right.alias ? [] : [{ left, operator: top.operator, right }]
+			}
+		)
+	})
+
+/**
  * Whether PostgreSQL 19 could take an expression of a scan's condition as an index qual of an index of `row`, the
  * relation occurrence it scans, by match_clause_to_indexcol's own cases (indxpath.c): an operator, a call, an array
  * comparison or a row comparison by its operands (`heldOperator`); an OR whose every arm is one
@@ -813,9 +845,9 @@ const unindexedIn = (condition: string): ReadonlyArray<ColumnRef> =>
  * One node of a plan as the laws read it: its type, the alias EXPLAIN displays for the relation occurrence it scans and
  * the occurrence's target (none where it scans none: see `targetsOf`), the index it reads, whether the planner disabled it (`Disabled: true`, a path advice forbade that nothing
  * could replace), and its conditions' columns: its index condition's (a TID scan's TID condition among them), its
- * filter's, and a join's, the Join Filter, Hash Cond and Merge Cond it pairs its sides by, with each equality its Join
- * Filter states between two columns and each its Hash Cond or Merge Cond pairs its sides by; and whether it scans a
- * stored relation. A Bitmap Heap Scan's Recheck Cond repeats
+ * filter's, and a join's, the Join Filter, Hash Cond and Merge Cond it pairs its sides by, with each comparison its Join
+ * Filter states between two relations' columns and each its Hash Cond or Merge Cond pairs its sides by (`comparisonsIn`,
+ * an equality, a range's or an array's operator, through any cast); and whether it scans a stored relation. A Bitmap Heap Scan's Recheck Cond repeats
  * its Bitmap Index Scan's index condition, and is no filter.
  */
 export interface LawNode {
@@ -831,14 +863,37 @@ export interface LawNode {
 	 * among them: no binding, but a check at each row. */
 	readonly unindexed: ReadonlyArray<ColumnRef>
 	readonly joined: ReadonlyArray<ColumnRef>
-	readonly equated: ReadonlyArray<readonly [ColumnRef, ColumnRef]>
-	/** Each equality of two columns its Hash Cond or Merge Cond states, a set join's pairing of its outer and inner side. */
-	readonly paired: ReadonlyArray<readonly [ColumnRef, ColumnRef]>
+	/** Each comparison its Join Filter states between two relations' columns (`comparisonsIn`). */
+	readonly filtering: ReadonlyArray<Comparison>
+	/** Each comparison its Hash Cond or Merge Cond states between two relations' columns, a set join's pairing of its
+	 * outer and inner side. */
+	readonly paired: ReadonlyArray<Comparison>
 	readonly stored: boolean
 	/** The stored relation it scans, `schema.name` where VERBOSE prints its schema, its name alone where not. */
 	readonly relation: Option.Option<string>
+	/** How it stands under its parent node (`Parent Relationship`), none for the plan's root. */
+	readonly relationship: Option.Option<ParentRelationship>
+	/** Its children in the order EXPLAIN prints them: its InitPlans before its outer and inner sides, its SubPlans after. */
 	readonly children: ReadonlyArray<LawNode>
 }
+
+/**
+ * How a node stands under its parent, as PostgreSQL 19's EXPLAIN prints it (explain.c ExplainNode): an InitPlan, its
+ * outer side (`Outer`, its lefttree) and its inner side (`Inner`, its righttree), an Append's, a MergeAppend's or a
+ * bitmap AND's or OR's member, a Subquery Scan's subquery, a SubPlan, or a custom scan's child. A join reads its sides
+ * by these, never by the place EXPLAIN prints them at: an InitPlan a query level's top node holds prints first.
+ */
+const parentRelationships = [
+	"InitPlan",
+	"Outer",
+	"Inner",
+	"Member",
+	"Subquery",
+	"SubPlan",
+	"child"
+] as const
+
+type ParentRelationship = (typeof parentRelationships)[number]
 
 /** A statement's plan under the advice in force: its nodes, PostgreSQL's advice for it, and its feedback on the supplied. */
 export interface AdvisedPlan {
@@ -878,6 +933,12 @@ const childrenOf = (targets: ReadonlyMap<number, string>, o: Json): ReadonlyArra
 
 const lawNodeOf = (targets: ReadonlyMap<number, string>, o: Json): LawNode => ({
 	nodeType: Option.getOrElse(textAt(o, "Node Type"), () => malformed("a node with no Node Type")),
+	relationship: Option.map(textAt(o, "Parent Relationship"), (r) =>
+		Option.getOrElse(
+			Arr.findFirst(parentRelationships, (known) => known === r),
+			() => malformed(`a Parent Relationship ${quoteString(r)}`)
+		)
+	),
 	alias: textAt(o, "Alias"),
 	target: Option.map(
 		integerAt(o, "Scan RTI"),
@@ -894,9 +955,9 @@ const lawNodeOf = (targets: ReadonlyMap<number, string>, o: Json): LawNode => ({
 		onSome: unindexedIn
 	}),
 	joined: columnsAt(o, ["Join Filter", "Hash Cond", "Merge Cond"]),
-	equated: Option.match(textAt(o, "Join Filter"), { onNone: () => [], onSome: equalitiesIn }),
+	filtering: Option.match(textAt(o, "Join Filter"), { onNone: () => [], onSome: comparisonsIn }),
 	paired: Arr.flatMap(["Hash Cond", "Merge Cond"], (k) =>
-		Option.match(textAt(o, k), { onNone: () => [], onSome: equalitiesIn })
+		Option.match(textAt(o, k), { onNone: () => [], onSome: comparisonsIn })
 	),
 	stored: o["Relation Name"] !== undefined,
 	relation: Option.map(textAt(o, "Relation Name"), (name) =>
@@ -1614,10 +1675,20 @@ export const fullWorldRole = (
 	contexts: ReadonlyArray<AnyContext>
 ): AnyLoginRole => fullWorld(renamed(fixture, installed.declared), {}, contexts).server.roles.app
 
-/** A scope planned: the advice its vehicle held in force, and each statement's plan under it, in the scope's order. */
+/** One statement of a scope and its plan under the advice in force. */
+interface PlannedScopeStatement {
+	readonly statement: ScopeStatement
+	readonly plan: AdvisedPlan
+}
+
+/**
+ * A scope planned: the advice its vehicle held in force, and each of its statements with its plan under it, in the
+ * scope's order: each planner maps the scope's statements to their plans, so no statement goes unplanned and no plan
+ * stands for no statement.
+ */
 export interface PlannedScope {
 	readonly inForce: string
-	readonly plans: ReadonlyArray<AdvisedPlan>
+	readonly statements: Arr.NonEmptyReadonlyArray<PlannedScopeStatement>
 }
 
 /** The atoms of `text`, a text the scope's own construction made: one that is no advice is a defect. */
@@ -1670,49 +1741,44 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
 			carried.has(t) ? [] : [`${scope.label}: its vehicle holds ${t}, which it does not carry`]
 		)
 	]
-	const statements = Arr.flatMap(
-		Arr.zip<ScopeStatement, AdvisedPlan>(scope.statements, planned.plans),
-		([s, plan]) => {
-			const label = `${scope.label}, ${s.label}`
-			const supplied = suppliedIn(plan)
-			const own = new Set(
-				Arr.flatMap(supplied, (x) => (x.feedback.match === "matched" ? [x.atom.text] : []))
+	const statements = Arr.flatMap(planned.statements, ({ statement: s, plan }) => {
+		const label = `${scope.label}, ${s.label}`
+		const supplied = suppliedIn(plan)
+		const own = new Set(
+			Arr.flatMap(supplied, (x) => (x.feedback.match === "matched" ? [x.atom.text] : []))
+		)
+		const generated = Arr.filter(
+			plan.generated,
+			(a) => !Arr.some(a.relations, (r) => catalog.has(r.alias))
+		)
+		const ours = Arr.filter(generated, (a) => namedBy(targets, a))
+		const oursText = new Set(Arr.map(ours, (a) => a.text))
+		return [
+			...(carried.size > 0 && Option.isNone(plan.supplied)
+				? [`${label}: planned under no advice`]
+				: []),
+			...Arr.flatMap(supplied, (x) =>
+				x.feedback.match === "not matched" ||
+				(x.feedback.match === "matched" && x.feedback.flags.length === 0)
+					? []
+					: [`${label}: ${x.atom.text} ${Arr.join([x.feedback.match, ...x.feedback.flags], ", ")}`]
+			),
+			...Arr.flatMap([...oursText], (t) =>
+				own.has(t) ? [] : [`${label}: PostgreSQL planned ${t}, which grizzle does not carry`]
+			),
+			...Arr.flatMap([...own], (t) =>
+				oursText.has(t) ? [] : [`${label}: grizzle carries ${t}, which PostgreSQL did not plan`]
+			),
+			...Arr.flatMap(generated, (a) =>
+				namedBy(targets, a) || a.tag === "NO_GATHER"
+					? []
+					: [`${label}: PostgreSQL planned ${a.text} at a level grizzle did not name`]
+			),
+			...Arr.flatMap([...lawNodes(plan.root)], (n) =>
+				n.disabled ? [`${label}: its ${nodeText(n)} is disabled`] : []
 			)
-			const generated = Arr.filter(
-				plan.generated,
-				(a) => !Arr.some(a.relations, (r) => catalog.has(r.alias))
-			)
-			const ours = Arr.filter(generated, (a) => namedBy(targets, a))
-			const oursText = new Set(Arr.map(ours, (a) => a.text))
-			return [
-				...(carried.size > 0 && Option.isNone(plan.supplied)
-					? [`${label}: planned under no advice`]
-					: []),
-				...Arr.flatMap(supplied, (x) =>
-					x.feedback.match === "not matched" ||
-					(x.feedback.match === "matched" && x.feedback.flags.length === 0)
-						? []
-						: [
-								`${label}: ${x.atom.text} ${Arr.join([x.feedback.match, ...x.feedback.flags], ", ")}`
-							]
-				),
-				...Arr.flatMap([...oursText], (t) =>
-					own.has(t) ? [] : [`${label}: PostgreSQL planned ${t}, which grizzle does not carry`]
-				),
-				...Arr.flatMap([...own], (t) =>
-					oursText.has(t) ? [] : [`${label}: grizzle carries ${t}, which PostgreSQL did not plan`]
-				),
-				...Arr.flatMap(generated, (a) =>
-					namedBy(targets, a) || a.tag === "NO_GATHER"
-						? []
-						: [`${label}: PostgreSQL planned ${a.text} at a level grizzle did not name`]
-				),
-				...Arr.flatMap([...lawNodes(plan.root)], (n) =>
-					n.disabled ? [`${label}: its ${nodeText(n)} is disabled`] : []
-				)
-			]
-		}
-	)
+		]
+	})
 	return [...vehicle, ...statements]
 }
 
@@ -1725,8 +1791,8 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
  * with no negator (an Allen relation's rechecked atom, `NOT (range_40 -|- c)` beside the index condition `range_40 <<
  * c`), or an operator with no commutator at the row's right (another, `c &> range_40` beside the index condition
  * `range_40 <@ c`), and none it binds is in a condition a join of that statement pairs its sides by; and no join's
- * filter equates a column of a stored read with another's, a binding the statement's shape lost to a plain join, which
- * the binder makes a probe, unless the read is a key lookup's (BoundRead `keyed`), its table's key held whole at one
+ * filter compares a column of a stored read with another's (`comparisonsIn`: an equality, a range's `<@` or an array's
+ * `= ANY`, through any cast), a binding the statement's shape lost to a plain join, which the binder makes a probe, unless the read is a key lookup's (BoundRead `keyed`), its table's key held whole at one
  * value, whose one row at most the filter re-checks where a probe of it would descend for each row before it; nor, in a
  * keyed scope (LawScope `reading`), does a hash or merge join pair a column of a stored read on its inner side with a
  * column of its outer side, a binding lost to a set join (sql/bind.ts: a stored table an earlier item binds is never a
@@ -1747,7 +1813,7 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
  * (Num.floatBits).
  */
 const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> => {
-	const statements = Arr.map(planned.plans, (p) => [...lawNodes(p.root)])
+	const statements = Arr.map(planned.statements, (p) => [...lawNodes(p.plan.root)])
 	const names = (refs: ReadonlyArray<ColumnRef>, alias: string, column: string): boolean =>
 		Arr.some(refs, (r) => r.alias === alias && r.column === column)
 	/** Whether a scan's filter reads `alias.column` in a conjunct an index condition could hold, outside each it could
@@ -1757,11 +1823,12 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 			Arr.filter(refs, (r) => r.alias === alias && r.column === column).length
 		return at(n.filter) > at(n.unindexed)
 	}
-	/** The nodes under each side of the join `n`, its outer (its first child) and its inner (its second): none where `n`
-	 * joins no two. */
+	/** The nodes under each side of the join `n`, its outer and its inner, by their Parent Relationship, wherever EXPLAIN
+	 * prints them among its children: none where `n` joins no two. */
 	const sidesOf = (n: LawNode): readonly [ReadonlyArray<LawNode>, ReadonlyArray<LawNode>] => {
-		const [outer = [], inner = []] = Arr.map(n.children, (side) => [...lawNodes(side)])
-		return [outer, inner]
+		const side = (r: ParentRelationship) =>
+			Arr.flatMap(n.children, (c) => (Option.contains(c.relationship, r) ? [...lawNodes(c)] : []))
+		return [side("Outer"), side("Inner")]
 	}
 	/** The aliases of the scans among `nodes` of which `keep` holds. */
 	const aliasesOf = (
@@ -1796,10 +1863,10 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 			)
 		)
 		const filtered = Arr.flatMap(nodes, (n) =>
-			Arr.flatMap(n.equated, ([a, b]) =>
+			Arr.flatMap(n.filtering, ({ left: a, operator, right: b }) =>
 				storedAliases.has(a.alias) || storedAliases.has(b.alias)
 					? [
-							`${scope.label}: its ${nodeText(n)} filters ${a.alias}.${a.column} = ${b.alias}.${b.column} after joining, a binding of a stored read no index condition holds`
+							`${scope.label}: its ${nodeText(n)} filters ${a.alias}.${a.column} ${operator} ${b.alias}.${b.column} after joining, a binding of a stored read no index condition holds`
 						]
 					: []
 			)
@@ -1815,10 +1882,10 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 				inner,
 				(m) => m.stored && !Option.exists(m.target, (t) => designed.has(t))
 			)
-			return Arr.flatMap(n.paired, ([a, b]) =>
+			return Arr.flatMap(n.paired, ({ left: a, operator, right: b }) =>
 				(bound.has(a.alias) && before.has(b.alias)) || (bound.has(b.alias) && before.has(a.alias))
 					? [
-							`${scope.label}: its ${nodeText(n)} pairs ${a.alias}.${a.column} = ${b.alias}.${b.column} as a set join, a stored read on its inner side that its outer side binds, which no index condition holds`
+							`${scope.label}: its ${nodeText(n)} pairs ${a.alias}.${a.column} ${operator} ${b.alias}.${b.column} as a set join, a stored read on its inner side that its outer side binds, which no index condition holds`
 						]
 					: []
 			)
@@ -1843,14 +1910,14 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 			}
 			const { scan, nodes } = found
 			const shown = Option.getOrElse(scan.alias, () => read.alias)
-			const bitmaps = Arr.filter(scan.children, (c) => c.nodeType === "Bitmap Index Scan")
-			const [bitmap, ...others] = bitmaps
+			const outer = Arr.filter(scan.children, (c) => Option.contains(c.relationship, "Outer"))
+			const [bitmap, ...others] = Arr.filter(outer, (c) => c.nodeType === "Bitmap Index Scan")
 			if (
 				scan.nodeType === "Bitmap Heap Scan" &&
-				(bitmap === undefined || others.length > 0 || scan.children.length !== 1)
+				(bitmap === undefined || others.length > 0 || outer.length !== 1)
 			) {
 				return [
-					`${scope.label}: the read ${read.target} is a ${nodeText(scan)} over ${scan.children.length} nodes, where one Bitmap Index Scan serves it`
+					`${scope.label}: the read ${read.target} is a ${nodeText(scan)} over ${outer.length} nodes, where one Bitmap Index Scan serves it`
 				]
 			}
 			const indexCond = bitmap === undefined ? scan.indexCond : bitmap.indexCond
@@ -1902,12 +1969,10 @@ const scopeLaw = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string>
 	...repeated(scope.label, "items", scope.targets),
 	...repeated(scope.label, "levels", scope.levels),
 	...Arr.flatMap(Arr.dedupe(Arr.map(carriedAtoms(scope.advice), (a) => a.text)), (t) => {
-		const matchedIn = Arr.flatMap(
-			Arr.zip<ScopeStatement, AdvisedPlan>(scope.statements, planned.plans),
-			([s, p]) =>
-				Arr.some(suppliedIn(p), (x) => x.atom.text === t && x.feedback.match === "matched")
-					? [s.label]
-					: []
+		const matchedIn = Arr.flatMap(planned.statements, ({ statement: s, plan: p }) =>
+			Arr.some(suppliedIn(p), (x) => x.atom.text === t && x.feedback.match === "matched")
+				? [s.label]
+				: []
 		)
 		return matchedIn.length === 1 || (scope.sends === "sent" && matchedIn.length === 0)
 			? []
@@ -1980,14 +2045,16 @@ export const plannedScope = (
 	Effect.gen(function* () {
 		const inForce = yield* holdVehicle(session, scope)
 		const vehicle = scope.vehicle
-		const plans =
+		const statements =
 			vehicle.kind === "routine" && vehicle.fires.kind === "capture"
 				? yield* capturedPlans(session, vehicle.fires.table, scope.statements)
 				: yield* Effect.andThen(
 						session.values(lawPlanner, []),
-						Effect.forEach(scope.statements, (s) => lawPlan(session, s.sql))
+						Effect.forEach(scope.statements, (statement) =>
+							Effect.map(lawPlan(session, statement.sql), (plan) => ({ statement, plan }))
+						)
 					)
-		return { inForce, plans }
+		return { inForce, statements }
 	})
 
 /**
@@ -2003,8 +2070,8 @@ export const plannedScope = (
 const capturedPlans = (
 	session: BenchSession,
 	table: ObjectName,
-	statements: ReadonlyArray<ScopeStatement>
-): Effect.Effect<ReadonlyArray<AdvisedPlan>, SqlError | MalformedAdvice> =>
+	statements: Arr.NonEmptyReadonlyArray<ScopeStatement>
+): Effect.Effect<Arr.NonEmptyReadonlyArray<PlannedScopeStatement>, SqlError | MalformedAdvice> =>
 	Effect.gen(function* () {
 		const quoted = `${quoteIdent(table.schema)}.${quoteIdent(table.name)}`
 		yield* session.values(
@@ -2043,7 +2110,9 @@ const capturedPlans = (
 			"SELECT plan::text FROM pg_temp.gz_laws_captured ORDER BY n",
 			[]
 		)
-		return yield* Effect.forEach(rows, (row) => Effect.fromResult(advisedPlanOf(row[0])))
+		return yield* Effect.forEach(statements, (statement, at) =>
+			Effect.map(Effect.fromResult(advisedPlanOf(rows[at]?.[0])), (plan) => ({ statement, plan }))
+		)
 	})
 
 /**
@@ -2655,11 +2724,20 @@ const heightReaders: Readonly<
 	}
 }
 
-/** What a scan's budget reads: the node, the plan it is a node of, each index's height and each table's current pages. */
+/**
+ * What the budget reads of an index: its height, the pages one descent reads (`heightsOf`), and its key columns in order
+ * (pg_index `indkey`, up to `indnkeyatts`), each by its name, none for an expression's.
+ */
+interface IndexFacts {
+	readonly height: number
+	readonly keys: ReadonlyArray<Option.Option<string>>
+}
+
+/** What a scan's budget reads: the node, the plan it is a node of, each index's facts and each table's current pages. */
 interface BudgetFacts {
 	readonly node: PlanNode
 	readonly plan: PlanNode
-	readonly heights: ReadonlyMap<string, number>
+	readonly indexes: ReadonlyMap<string, IndexFacts>
 	readonly pages: ReadonlyMap<string, number>
 }
 
@@ -2690,13 +2768,44 @@ const pastBound = (facts: BudgetFacts, bound: number, what: string): ReadonlyArr
 const unpaidLeftSiblings = (n: PlanNode, searches: number, rows: number): number =>
 	Option.contains(n.scanDirection, "Backward") ? searches - Math.min(rows, 1) : 0
 
+/** The columns each conjunct of a condition binds by equality, its one operator at its top `=` (an array's `= ANY` among them). */
+const equatedIn = (condition: string): ReadonlySet<string> =>
+	new Set(
+		Arr.flatMap(operandsAt(ungrouped(conditionTokens(condition)), "AND"), (grouped) => {
+			const tokens = ungrouped(grouped)
+			const depths = depthsOf(tokens)
+			const [top, ...more] = Arr.flatMap(tokens, (t, at) =>
+				t.kind === "operator" && depths[at] === 0 ? [{ at, operator: t.name }] : []
+			)
+			return top === undefined || more.length > 0 || top.operator !== "="
+				? []
+				: Arr.map(columnsOf(tokens), (c) => c.column)
+		})
+	)
+
 /**
- * An index scan's budget: at most one descent an evaluation, unless its index condition binds an array (`= ANY`), each
- * of its index's height, and walking backward a leaf more a descent that selects no row (`unpaidLeftSiblings`, of the
- * fewest rows its print admits); then each row its index condition selected (selectedRows, the most its print admits),
- * its leaf entry and its heap tuple for an index scan, its leaf entry for an index-only scan, beside its heap fetches
- * and a visibility map page a descent, and a posting page a tuple id a bitmap index scan returns, whose heap its Bitmap
- * Heap Scan reads.
+ * Whether an index condition binds by equality a prefix of its index's key columns `keys`, every key column up to the
+ * last it binds so, an array's elements among them: a probe of a descent an element of its arrays. A condition that
+ * leaves an earlier key column unbound, or bounds it by a range, is a skip scan's (PostgreSQL 19 nbtree's skip
+ * arrays), which descends once for each value of that column the index holds, whatever its arrays hold.
+ */
+const bindsPrefix = (condition: string, keys: ReadonlyArray<Option.Option<string>>): boolean => {
+	const equated = equatedIn(condition)
+	const bound = (key: Option.Option<string>) => Option.exists(key, (k) => equated.has(k))
+	return Option.match(Arr.findLastIndex(keys, bound), {
+		onNone: () => false,
+		onSome: (last) => Arr.every(keys.slice(0, last + 1), bound)
+	})
+}
+
+/**
+ * An index scan's budget: at most one descent an evaluation, unless its index condition binds by equality a prefix of
+ * its index's key columns (`bindsPrefix`), an array's `= ANY` among them, a descent an element, never a skip scan's
+ * descent a value of a key column it leaves unbound; each descent of its index's height, and walking backward a leaf more a
+ * descent that selects no row (`unpaidLeftSiblings`, of the fewest rows its print admits); then each row its index
+ * condition selected (selectedRows, the most its print admits), its leaf entry and its heap tuple for an index scan, its
+ * leaf entry for an index-only scan, beside its heap fetches and a visibility map page a descent, and a posting page a
+ * tuple id a bitmap index scan returns, whose heap its Bitmap Heap Scan reads.
  */
 const indexBudget =
 	(leafAndHeap: (n: PlanNode, rows: number, searches: number) => Option.Option<number>) =>
@@ -2706,15 +2815,16 @@ const indexBudget =
 		return Option.match(
 			Option.all({
 				searches: n.indexSearches,
-				height: Option.flatMap(n.index, (index) => Option.fromNullishOr(facts.heights.get(index)))
+				index: Option.flatMap(n.index, (index) => Option.fromNullishOr(facts.indexes.get(index)))
 			}),
 			{
 				onNone: () => [" read an index of no known height, or printed no Index Searches"],
-				onSome: ({ searches, height }) =>
+				onSome: ({ searches, index: { height, keys } }) =>
 					Option.match(leafAndHeap(n, rows.most, searches), {
 						onNone: () => [" printed no Heap Fetches"],
 						onSome: (pages) => [
-							...(Option.exists(n.indexCond, Str.includes("= ANY (")) || searches <= n.actualLoops
+							...(Option.exists(n.indexCond, (c) => bindsPrefix(c, keys)) ||
+							searches <= n.actualLoops
 								? []
 								: [` descended ${searches} times over ${n.actualLoops} evaluations`]),
 							...pastBound(
@@ -2789,14 +2899,15 @@ const scanBudgets: Readonly<Record<string, (facts: BudgetFacts) => ReadonlyArray
 /**
  * The budget over one executed plan (EXPLAIN (ANALYZE, BUFFERS) of a statement under its advice, on filled data): each
  * scan reads within the pages its plan gives (see the header), each index scan descending at most once an evaluation
- * unless its index condition binds an array (`= ANY`), each descent of `heights[index]` pages; `pages` each table's
+ * unless its index condition binds by equality a prefix of the index's key columns (`bindsPrefix`), each descent of its
+ * index's height (`indexes`, IndexFacts); `pages` each table's
  * current pages. The problems: none where the plan holds its budget. What `budgetOfPlan` reads a run's facts for, and
  * the box of measured runs reads alone (test/unit/support/advice.test.ts).
  */
 export const budgetOver = (
 	label: string,
 	plan: PlanNode,
-	heights: ReadonlyMap<string, number>,
+	indexes: ReadonlyMap<string, IndexFacts>,
 	pages: ReadonlyMap<string, number>,
 	catalog: ReadonlySet<string>
 ): ReadonlyArray<string> =>
@@ -2807,7 +2918,7 @@ export const budgetOver = (
 					onNone: () => [],
 					onSome: (bound) =>
 						Arr.map(
-							bound({ node: n, plan, heights, pages }),
+							bound({ node: n, plan, indexes, pages }),
 							(problem) => `${label}: its ${scanText(n)}${problem}`
 						)
 				})
@@ -2852,7 +2963,7 @@ const indexesOf = (
 /**
  * The budget over `plan`, a statement EXPLAIN (ANALYZE, BUFFERS, VERBOSE) ran on filled data in the transaction
  * `session` holds open, each problem named after `label`: every index it reads its height (`heightsOf`, by `read`, the
- * bootstrap superuser's), every table it reads whole its current pages (pg_relation_size), and the problems
+ * bootstrap superuser's) and its key columns (pg_index), every table it reads whole its current pages (pg_relation_size), and the problems
  * `budgetOver` finds.
  */
 export const budgetOfPlan = (
@@ -2880,61 +2991,104 @@ export const budgetOfPlan = (
 				(rows) => [t, Number(rows[0]?.[0])] as const
 			)
 		)
-		const byName = new Map(
-			Arr.flatMap(indexed, (i) =>
+		const facts = yield* Effect.forEach(
+			indexed,
+			(i): Effect.Effect<ReadonlyArray<readonly [string, IndexFacts]>, SqlError> =>
 				Option.match(Option.fromNullishOr(heights.get(i.qualified)), {
-					onNone: () => [],
-					onSome: (h) => [[i.name, h] as const]
+					onNone: () => Effect.succeed(Arr.empty<readonly [string, IndexFacts]>()),
+					onSome: (height) =>
+						Effect.map(
+							session.values(
+								"SELECT a.attname::pg_catalog.text FROM pg_catalog.pg_index AS i CROSS JOIN LATERAL pg_catalog.unnest(i.indkey::pg_catalog.int2[]) WITH ORDINALITY AS k(attnum, n) LEFT JOIN pg_catalog.pg_attribute AS a ON a.attrelid = i.indrelid AND a.attnum = k.attnum WHERE i.indexrelid = $1::pg_catalog.text::pg_catalog.regclass AND k.n <= i.indnkeyatts ORDER BY k.n",
+								[i.qualified]
+							),
+							(rows) => [
+								[
+									i.name,
+									{
+										height,
+										keys: Arr.map(rows, (row) => Option.map(Option.fromNullishOr(row[0]), String))
+									}
+								] as const
+							]
+						)
 				})
-			)
 		)
-		return budgetOver(label, plan, byName, new Map(sized), catalog)
+		return budgetOver(label, plan, new Map(Arr.flatten(facts)), new Map(sized), catalog)
 	})
 
 /** Whether a statement's plan writes: a ModifyTable node anywhere in it, a data-modifying CTE's among them. */
 const writes = (plan: AdvisedPlan): boolean =>
-	Arr.some([...planNodes(plan.root)], (n) => n.nodeType === "ModifyTable")
+	Arr.some([...lawNodes(plan.root)], (n) => n.nodeType === "ModifyTable")
 
 /**
- * The budget held over each statement of `scope` that binds no parameter (ScopeStatement `params`) and writes nothing,
- * by its plan in `planned` (plannedScope), run on filled data as its vehicle's advice holds it, in the transaction
- * `session` holds open (EXPLAIN (ANALYZE, BUFFERS, VERBOSE, TIMING OFF, SETTINGS, FORMAT JSON), bench/harness/explain.ts
- * explain), each plan's problems `budgetOfPlan` finds. A statement that binds parameters waits on the values a caller
- * binds; its budget is its caller's. A write's budget is held where a test writes. A capture's statements read the
- * transition tables of the statement that fires it, the rows that statement wrote, which exist inside its trigger alone
- * (RoutineFiring `capture`): their budget is the firing write's, held where a test writes.
+ * The budget over one statement of a scope: `measured`, its run on filled data and the problems the budget found with
+ * it, none where it holds; or `unmeasured`, no run of it, `why`: it binds parameters, which wait on the values a caller
+ * binds (its budget its caller's, a served read's held by its page law at the values it reads); it writes (its budget
+ * held where a test writes); or it reads a capture's transition tables, the rows the statement that fires it wrote,
+ * which exist inside its trigger alone (RoutineFiring `capture`, its budget the firing write's). A scope's budget is
+ * one of these a statement, so a scope none of whose statements ran is never read as one that held.
+ */
+type StatementBudget =
+	| { readonly kind: "measured"; readonly label: string; readonly problems: ReadonlyArray<string> }
+	| {
+			readonly kind: "unmeasured"
+			readonly label: string
+			readonly why: "binds parameters" | "writes" | "reads a capture's transition tables"
+	  }
+
+/** The problems of a scope's budgets: each measured statement's. */
+export const budgetProblems = (budgets: ReadonlyArray<StatementBudget>): ReadonlyArray<string> =>
+	Arr.flatMap(budgets, (b) => (b.kind === "measured" ? b.problems : []))
+
+/**
+ * The budget over each statement of `scope` (StatementBudget), by its plan in `planned` (plannedScope): each that binds
+ * no parameter (ScopeStatement `params`), writes nothing and reads no capture's transition tables run on filled data as
+ * its vehicle's advice holds it, in the transaction `session` holds open (EXPLAIN (ANALYZE, BUFFERS, VERBOSE, TIMING
+ * OFF, SETTINGS, FORMAT JSON), bench/harness/explain.ts explain), its problems `budgetOfPlan`'s; every other unmeasured,
+ * by why.
  */
 export const budgetOfScope = (
 	session: HeldTransaction,
 	read: SuperuserRead,
 	scope: LawScope,
 	planned: PlannedScope
-): Effect.Effect<ReadonlyArray<string>, SqlError | MalformedPlan> =>
+): Effect.Effect<ReadonlyArray<StatementBudget>, SqlError | MalformedPlan> =>
 	Effect.gen(function* () {
-		if (scope.vehicle.kind === "routine" && scope.vehicle.fires.kind === "capture") {
-			return []
-		}
+		const captured = scope.vehicle.kind === "routine" && scope.vehicle.fires.kind === "capture"
 		yield* holdVehicle(session, scope)
-		const problems: Array<string> = []
-		for (const [at, s] of scope.statements.entries()) {
-			const plan = defined(planned.plans[at], `the plan of ${scope.label}, ${s.label}`)
-			if (s.params > 0 || writes(plan)) {
-				continue
+		return yield* Effect.forEach(
+			planned.statements,
+			({ statement: s, plan }): Effect.Effect<StatementBudget, SqlError | MalformedPlan> => {
+				const label = `${scope.label}, ${s.label}`
+				if (captured) {
+					return Effect.succeed({
+						kind: "unmeasured",
+						label,
+						why: "reads a capture's transition tables"
+					})
+				}
+				if (s.params > 0) {
+					return Effect.succeed({ kind: "unmeasured", label, why: "binds parameters" })
+				}
+				if (writes(plan)) {
+					return Effect.succeed({ kind: "unmeasured", label, why: "writes" })
+				}
+				return Effect.gen(function* () {
+					const run = yield* explain(session, s.sql, [], {
+						serialize: { kind: "off" },
+						wal: false,
+						verbose: true
+					})
+					const problems = yield* budgetOfPlan(
+						session,
+						read,
+						label,
+						run.plan,
+						new Set(scope.catalog)
+					)
+					return { kind: "measured", label, problems }
+				})
 			}
-			const run = yield* explain(session, s.sql, [], {
-				serialize: { kind: "off" },
-				wal: false,
-				verbose: true
-			})
-			for (const problem of yield* budgetOfPlan(
-				session,
-				read,
-				`${scope.label}, ${s.label}`,
-				run.plan,
-				new Set(scope.catalog)
-			)) {
-				problems.push(problem)
-			}
-		}
-		return problems
+		)
 	})

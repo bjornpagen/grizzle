@@ -22,7 +22,9 @@
  *     its queries;
  *   - the budget: each of its queries that reads no parameter, run on the filled tables, reads within the pages its plan
  *     gives (descents times its index's height, two pages a row its index condition selects, a whole read its table's
- *     pages), never descending more than once an evaluation.
+ *     pages), never descending more than once an evaluation; and some routine's query of the run is one the budget ran
+ *     (`a routine query the budget measured`), each other's unmeasured by why (advice.ts StatementBudget), so a run whose
+ *     routines bind every query's parameters reads as one the budget never held.
  * - **Oracle:** PostgreSQL 19's own plans: its generated advice and its feedback on the supplied (EXPLAIN
  *   (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, FORMAT JSON)), each scan's conditions, and EXPLAIN ANALYZE's buffers.
  * - **Kills:** a level's first scan atom dropped from the advice, so PostgreSQL's own choice reads it; every request of a
@@ -59,7 +61,8 @@ export const everyRoutinePlansAsItsAdviceCarriesInEveryState = property.explore(
 		"a relation analyzed",
 		"a relation skewed",
 		"a relation large",
-		"a routine read through an index"
+		"a routine read through an index",
+		"a routine query the budget measured"
 	] satisfies ReadonlyArray<Reached<PlanShapeFeature>>,
 	check:
 		({ substrate }, c: Case<PlanShapeFeature>) =>
@@ -102,6 +105,12 @@ export const everyRoutinePlansAsItsAdviceCarriesInEveryState = property.explore(
 		}
 	],
 	kills: [
+		{
+			file: "test/support/advice.ts",
+			original: 'return { kind: "measured", label, problems }',
+			replacement: 'return { kind: "unmeasured", label, why: "writes" }',
+			why: "The budget runs no routine query and reports none of their problems: a shape's routines pass the budget having measured nothing, a pass no run told from one that held, where the property claims each routine query of no parameter run on filled data."
+		},
 		{
 			file: "packages/engine/src/sql/advice.ts",
 			original: "\t\t...scanned.flatMap((item) => scanAtom(item, at(item))),",

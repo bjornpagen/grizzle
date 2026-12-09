@@ -27,16 +27,21 @@
  *   parents, the Hash Cond naming a column a parent's read binds in its index condition, the item's pairing with its
  *   parents by design, but the parent's binding lost where its parents' own join beneath the hash pairs them in a Join
  *   Filter (Law 2); none for a key lookup of node at its whole key driving a nested loop whose Join Filter re-checks
- *   its one row against an unnest's, but the binding lost where its plan claims no key lookup (Law 2). And over a box
- *   of runs PostgreSQL 19.0 measured of a bitmap read, its pages in shared buffers, the budget finds none for an EXISTS
+ *   its one row against an unnest's, but the binding lost where its plan claims no key lookup (Law 2); for the set join
+ *   whose doc read is an InitPlan of its Hash Join, printed before its outer side, the binding lost to its hash, each
+ *   side read by its Parent Relationship (Law 2); and for a range join printed as a nested loop, its Join Filter
+ *   `e.span <@ r.span`, a binding lost to a plain join (Law 2). And over a box of runs PostgreSQL 19.0 measured of a
+ *   bitmap read, its pages in shared buffers, the budget finds none for an EXISTS
  *   stopped at its first row, a semi join's four loops each stopped at its match, each reading the block its read
  *   stream pins ahead past the Heap Blocks it prints, and a whole read, which reads none past them; and for the EXISTS
- *   over its relation evicted, whose stream reads farther ahead once a read waits, the pages past its bound.
+ *   over its relation evicted, whose stream reads farther ahead once a read waits, the pages past its bound; and over runs of an index scan of
+ *   sk_ab on (a, b), none for a probe by arrays of a and b, a descent an element of a's, and for a read by an array of
+ *   b alone, a skip scan descending once for each value of a, its descents past one an evaluation.
  * - **Oracle:** the specification: each plan's problems, stated, from the measurements of e1 to e3, lanes LAWS and
  *   LAWS2, and lane G-SERVE's of the bitmap read's runs on PostgreSQL 19.
- * - **Box, exhausted:** the twenty-six cases, the plain join's plan under two claims, the set join's under four scopes,
- *   the hashed item's statement under two join orders of its parents, the key lookup's under two claims; and the four
- *   runs.
+ * - **Box, exhausted:** the twenty-nine cases, the plain join's plan under two claims, the set join's under four
+ *   scopes, the hashed item's statement under two join orders of its parents, the key lookup's under two claims; and
+ *   the six runs.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -133,6 +138,12 @@ const expected: { readonly [C in AdviceCase]: ReadonlyArray<string> } = {
 	unkeyed: [
 		"the flight: its Nested Loop filters n.v = u.x after joining, a binding of a stored read no index condition holds"
 	],
+	lifted: [
+		"the flight: its Hash Join pairs d.doc = n.doc as a set join, a stored read on its inner side that its outer side binds, which no index condition holds"
+	],
+	ranged: [
+		"the flight: its Nested Loop filters e.span <@ r.span after joining, a binding of a stored read no index condition holds"
+	],
 	unadvised: [
 		"the flight: its vehicle holds no INDEX_SCAN(r1 public.doc_pkey)",
 		"the flight: its vehicle holds no NO_GATHER(r1)",
@@ -158,7 +169,7 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 		kind: "specification",
 		name: "each measured plan's problems under Laws 1 to 3, stated"
 	},
-	box: "the plans PostgreSQL 19.0 made for a probe, its mutants, a scope of two statements, a FROM-less EXISTS, a tuple-id target, a disabled scan, a whole view read at two levels, and at a level and beneath one proven empty, a world view's UNION read past an arm PostgreSQL proved empty, a catalog read, a flight under no advice, the probe beside an equality of its row's own columns, alone and with its binding re-checked, and a set join by a hash in a keyed scope, in a whole one, in a keyed one that derives its inner read whole and in one that derives both its sides in one item, an item derived whole hashed above the join of its parents and that join beneath it a nested loop, and a key lookup's nested loop re-checking its one row in a Join Filter, claimed a key lookup and claimed none",
+	box: "the plans PostgreSQL 19.0 made for a probe, its mutants, a scope of two statements, a FROM-less EXISTS, a tuple-id target, a disabled scan, a whole view read at two levels, and at a level and beneath one proven empty, a world view's UNION read past an arm PostgreSQL proved empty, a catalog read, a flight under no advice, the probe beside an equality of its row's own columns, alone and with its binding re-checked, and a set join by a hash in a keyed scope, in a whole one, in a keyed one that derives its inner read whole and in one that derives both its sides in one item, an item derived whole hashed above the join of its parents and that join beneath it a nested loop, and a key lookup's nested loop re-checking its one row in a Join Filter, claimed a key lookup and claimed none, the set join under an InitPlan of its Hash Join, and a range join by a nested loop's Join Filter",
 	kept: [],
 	kills: [
 		{
@@ -289,8 +300,8 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 		},
 		{
 			file: "test/support/advice.ts",
-			original: "\t\t\t\t(a) => !Arr.some(a.relations, (r) => catalog.has(r.alias))\n",
-			replacement: "\t\t\t\t() => true\n",
+			original: "\t\t\t(a) => !Arr.some(a.relations, (r) => catalog.has(r.alias))\n",
+			replacement: "\t\t\t() => true\n",
 			why: "A system catalog's read, its plan item's scan `catalog`, is held to advice grizzle never carries for it: PostgreSQL's own index of pg_class fails Law 1 for a catalog read, which stays cost-chosen."
 		},
 		{
@@ -298,6 +309,20 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 			original: 'disabled: o["Disabled"] === true,',
 			replacement: "disabled: false,",
 			why: "A node the planner disabled, a path the advice forbade that nothing could replace, passes Law 1 unread."
+		},
+		{
+			file: "test/support/advice.ts",
+			original: 'return [side("Outer"), side("Inner")]',
+			replacement:
+				"const [outer = [], inner = []] = Arr.map(n.children, (c) => [...lawNodes(c)]); return [outer, inner]",
+			why: "A join's sides read by the place EXPLAIN prints them at: the set join whose doc read is an InitPlan of the Hash Join, printed before its outer side, reads the InitPlan as its outer side and doc as its inner, and the binding lost to its hash passes Law 2."
+		},
+		{
+			file: "test/support/advice.ts",
+			original: "left.alias === right.alias ? [] : [{ left, operator: top.operator, right }]",
+			replacement:
+				'left.alias === right.alias || top.operator !== "=" ? [] : [{ left, operator: top.operator, right }]',
+			why: "A join's filter read for its equalities alone: the range join, its binding of event by era's span lost to a nested loop's Join Filter `e.span <@ r.span`, passes Law 2."
 		}
 	]
 })
@@ -309,14 +334,18 @@ const budgeted: { readonly [C in BudgetCase]: ReadonlyArray<string> } = {
 	whole: [],
 	evicted: [
 		"the EXISTS, rs evicted: its Bitmap Heap Scan of rs read 3 pages, past 2 (1 heap blocks and 1 read ahead)"
-	]
+	],
+	skipped: [
+		"the read of b: its Index Scan of sk using sk_ab ((sk.b = ANY ('{3,5}'::integer[]))) descended 51 times over 1 evaluations"
+	],
+	probed: []
 }
 
 /**
  * Each run's problems under the budget are the ones the specification states: a bitmap read within the heap blocks it
  * prints and the block its read stream pins ahead an evaluation.
  */
-export const theBudgetHoldsEachMeasuredBitmapReadToItsHeapBlocksAndTheBlockItsStreamPinsAhead =
+export const theBudgetHoldsEachMeasuredRunToItsPagesAndEachIndexScanToADescentAnEvaluationButAPrefixProbesArrays =
 	property.exhaust(finite(budgetBox), {
 		needs: {},
 		situations: budgetCases satisfies ReadonlyArray<Reached<BudgetCase>>,
@@ -327,9 +356,9 @@ export const theBudgetHoldsEachMeasuredBitmapReadToItsHeapBlocksAndTheBlockItsSt
 			}),
 		oracle: {
 			kind: "specification",
-			name: "each measured run's pages within its heap blocks and a block an evaluation, stated"
+			name: "each measured run's pages within its heap blocks and a block an evaluation, and its descents one an evaluation but a prefix probe's of arrays, stated"
 		},
-		box: "the runs PostgreSQL 19.0 measured of a bitmap read: an EXISTS, a semi join of four loops, a whole read, and the EXISTS over its relation evicted",
+		box: "the runs PostgreSQL 19.0 measured of a bitmap read: an EXISTS, a semi join of four loops, a whole read, and the EXISTS over its relation evicted; and of an index scan of (a, b): a probe by arrays of a and b, and a skip scan by an array of b alone",
 		kept: [],
 		kills: [
 			{
@@ -349,6 +378,18 @@ export const theBudgetHoldsEachMeasuredBitmapReadToItsHeapBlocksAndTheBlockItsSt
 				original: "const readAhead = (n: PlanNode): number => n.actualLoops\n",
 				replacement: "const readAhead = (n: PlanNode): number => 2 * n.actualLoops\n",
 				why: "Two blocks read ahead an evaluation: the EXISTS over its relation evicted, its stream reading farther ahead once a read waited, passes, a run the budget holds no allowance for."
+			},
+			{
+				file: "test/support/advice.ts",
+				original: "Option.exists(n.indexCond, (c) => bindsPrefix(c, keys))",
+				replacement: 'Option.exists(n.indexCond, Str.includes("= ANY ("))',
+				why: "Any index condition of an array exempt from the descent bound: the read of b alone through sk_ab on (a, b), a skip scan descending once for each of a's 50 values, passes."
+			},
+			{
+				file: "test/support/advice.ts",
+				original: "onSome: (last) => Arr.every(keys.slice(0, last + 1), bound)",
+				replacement: "onSome: () => true",
+				why: "An array's probe exempt from the descent bound whatever key columns before it its condition leaves unbound: the skip scan of sk_ab by b alone passes."
 			}
 		]
 	})

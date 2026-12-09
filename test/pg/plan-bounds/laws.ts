@@ -22,13 +22,7 @@ import {
 	readName,
 	type ShapeSketch
 } from "#test/pg/plan-bounds/shapes.ts"
-import {
-	type AdvisedPlan,
-	type LawNode,
-	lawNodes,
-	lawsOver,
-	type ScopeStatement
-} from "#test/support/advice.ts"
+import { type LawNode, lawNodes, lawsOver, type ScopeStatement } from "#test/support/advice.ts"
 
 /** Every relation of the shape, by its declared name: its members, its derived relations, and its content's. */
 const relationNames = (s: ShapeSketch): ReadonlyArray<string> => [
@@ -114,10 +108,8 @@ const readAsked = (s: ShapeSketch, o: Observed, program: string): Option.Option<
 const scansOf = (
 	call: Called
 ): ReadonlyArray<{ readonly sent: ScopeStatement; readonly scan: LawNode }> =>
-	Arr.flatMap(
-		Arr.zip<ScopeStatement, AdvisedPlan>(call.scope.statements, call.planned.plans),
-		([sent, plan]) =>
-			Arr.flatMap([...lawNodes(plan.root)], (scan) => (scan.stored ? [{ sent, scan }] : []))
+	Arr.flatMap(call.planned.statements, ({ statement: sent, plan }) =>
+		Arr.flatMap([...lawNodes(plan.root)], (scan) => (scan.stored ? [{ sent, scan }] : []))
 	)
 
 /** A scan as a bound's failure names it: its type, its target, and its index where it reads one. */

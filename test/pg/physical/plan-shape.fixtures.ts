@@ -9,6 +9,7 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { drawnRequests, type RequestSpec } from "#test/pg/physical/serving.ts"
 import {
 	budgetOfScope,
+	budgetProblems,
 	heldTransaction,
 	lawsOver,
 	type PgClassState,
@@ -42,6 +43,7 @@ export type PlanShapeFeature =
 	| "a lookup's index beside a key"
 	| `a relation ${PgClassState}`
 	| "a routine read through an index"
+	| "a routine query the budget measured"
 
 /** What a field holds: any number of values, or a boolean's two. */
 type Holds = "many" | "few"
@@ -465,7 +467,10 @@ export const shapeCase = (sketch: ShapeSketch, note: (feature: PlanShapeFeature)
 								found.push(problem)
 							}
 							const budget = yield* budgetOfScope(session, read, scope, planned)
-							for (const problem of budget) {
+							if (Arr.some(budget, (b) => b.kind === "measured")) {
+								note("a routine query the budget measured")
+							}
+							for (const problem of budgetProblems(budget)) {
 								found.push(problem)
 							}
 						}

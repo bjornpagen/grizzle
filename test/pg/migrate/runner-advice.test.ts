@@ -5,8 +5,10 @@
  *
  * Property, over the box of runner-advice.fixtures.ts's schema, whose first migration fills its stored Ones by a data
  * step reading T at a constant through T's index on `a`: applied by the runner, each file whose record holds advice
- * runs in a transaction that opens with exactly that advice; the plan laws (test/support/advice.ts, Laws 1-3) hold over
- * its data steps planned under the advice the runner set; and Law 3's rule that each atom is matched in one statement
+ * runs in a transaction that opens with exactly that advice; the runner sends every data step its files write; the plan
+ * laws (test/support/advice.ts, Laws 1-3) hold over its data steps, each planned where the runner sends it, inside the
+ * file's transaction just before it runs (runner-advice.fixtures.ts planningSteps), under the advice in force there and
+ * against the indexes the statements before it built, never those of the finished installation; and Law 3's rule that each atom is matched in one statement
  * of its scope holds over the rest of the transaction: no row of the ledger the runner sends in it, cost-chosen and
  * named by its table's own name, meets an atom of the file's advice, planned under it.
  *
@@ -23,6 +25,8 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { ledgerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import {
 	adviceAtLastStatement,
+	type DataStep,
+	dataStepsOf,
 	fileOf,
 	keepingSent,
 	type Migration,
@@ -32,7 +36,9 @@ import {
 	statementScope,
 	writingAtStructure,
 	openingAdvice,
-	rowsScope
+	planningSteps,
+	rowsScope,
+	stepPlansAt
 } from "#test/pg/migrate/runner-advice.fixtures.ts"
 import {
 	fileScope,
@@ -98,8 +104,11 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 								: kept
 						const sent: Array<ReadonlyArray<StagedStatement>> = []
 						const migrator = yield* openMigrator(s, s.owner)
+						const advised = Arr.filter(g.files, (f) => f.advice !== "")
+						const steps = Arr.flatMap(advised, dataStepsOf)
+						const stepsSent = new Set<DataStep>()
 						yield* apply(
-							keepingSent(migrator, sent),
+							keepingSent(planningSteps(migrator, steps, stepsSent), sent),
 							{ snapshot: g.snapshot, folders: Arr.map(chain, (d) => reviewedSource(d, writes)) },
 							noFurther
 						)
@@ -107,7 +116,11 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 							const advice = openingAdvice(t)
 							return advice === undefined ? [] : [advice]
 						})
-						const advised = Arr.filter(g.files, (f) => f.advice !== "")
+						assert.deepEqual(
+							Arr.filter(steps, (step) => !stepsSent.has(step)),
+							[],
+							"the runner sends every data step its files write"
+						)
 						assert.ok(
 							Arr.isReadonlyArrayNonEmpty(advised),
 							`${migration} drafts a file of data steps, its record holding advice`
@@ -126,24 +139,24 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 								Arr.contains(opened, file.advice),
 								`the runner opens the transaction of ${file.file.name} with the advice its record holds, ${file.advice}; it opened ${Arr.join(opened, " | ")}`
 							)
-							const steps = fileScope(file, file.advice)
+							const scope = fileScope(file, file.advice)
 							assert.equal(
-								steps.advice,
+								scope.advice,
 								file.advice,
 								`the advice of ${file.file.name} is what its data steps' plans carry`
 							)
-							const stepsPlanned = yield* planned(steps)
+							const stepsPlanned = yield* stepPlansAt(migrator, scope, file.file.name)
 							assert.deepEqual(
-								lawsOver(steps, stepsPlanned),
+								lawsOver(scope, stepsPlanned),
 								[],
-								`the plan laws hold over ${steps.label}, carrying ${steps.advice}\n${Arr.join(
-									Arr.map(steps.statements, (st) => `${st.label}: ${st.sql}`),
+								`the plan laws hold over ${scope.label}, each step planned where the runner sent it, carrying ${scope.advice}\n${Arr.join(
+									Arr.map(scope.statements, (st) => `${st.label}: ${st.sql}`),
 									"\n"
 								)}`
 							)
 							const rowsPlanned = yield* planned(rowsScope(ledger, file.advice))
 							assert.deepEqual(
-								matchedIn(rowsPlanned.plans),
+								matchedIn(rowsPlanned),
 								[],
 								`no row of the ledger the runner sends in the transaction of ${file.file.name} meets an atom of its advice, ${file.advice}`
 							)
@@ -164,7 +177,7 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 								statementScope("the reviewer's statement", reviewer, inForce)
 							)
 							assert.deepEqual(
-								matchedIn(reviewed.plans),
+								matchedIn(reviewed),
 								[],
 								`the reviewer's statement, which names T r1, meets no atom of the advice in force where the runner sends it, ${inForce}`
 							)

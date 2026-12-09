@@ -48,6 +48,7 @@ import {
 } from "#test/pg/physical/serving.ts"
 import {
 	budgetOfScope,
+	budgetProblems,
 	fullWorldRole,
 	lawsOver,
 	plannedScope,
@@ -703,6 +704,7 @@ export type WorkloadFeature =
 	| "a workload installed"
 	| "a workload refused for an unrepresentable key"
 	| "a membership beside an Allen read"
+	| "a routine query the budget measured"
 
 /**
  * Whether a statement as it was bound reads a stored table by an Allen relation (sql/ast.ts LevelAccess `allen`) in a
@@ -854,7 +856,10 @@ export const workloadCase = (
 							for (const scope of scopes) {
 								const planned = yield* plannedScope(session, scope)
 								const budget = yield* budgetOfScope(session, read, scope, planned)
-								for (const problem of [...lawsOver(scope, planned), ...budget]) {
+								if (Arr.some(budget, (b) => b.kind === "measured")) {
+									note("a routine query the budget measured")
+								}
+								for (const problem of [...lawsOver(scope, planned), ...budgetProblems(budget)]) {
 									found.push(problem)
 								}
 								const served = runs.get(scope)

@@ -180,7 +180,7 @@ export const aReadsCanonicalOrderSortsOnlyTheRowsItsKeyRestricts = property.expl
 							Effect.gen(function* () {
 								const planned = yield* plannedScope(session, read.scope)
 								const found = [...lawsOver(read.scope, planned)]
-								for (const plan of planned.plans) {
+								for (const { plan } of planned.statements) {
 									const reads = readsOf(plan.root, item)
 									if (!Arr.isReadonlyArrayNonEmpty(reads) || !Arr.every(reads, restricted(shelf))) {
 										found.push(

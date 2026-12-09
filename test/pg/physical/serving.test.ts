@@ -61,7 +61,8 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 const workloadSituations = [
 	"a workload installed",
 	"equality probe served",
-	"a membership beside an Allen read"
+	"a membership beside an Allen read",
+	"a routine query the budget measured"
 ] as const satisfies ReadonlyArray<Reached<ServingFeature | WorkloadFeature>>
 
 /**

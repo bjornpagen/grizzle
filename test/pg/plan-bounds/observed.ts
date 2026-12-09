@@ -336,8 +336,10 @@ const observed = (
 									[...emptied, oneShotStatement(testSql(adviceInForce), []), ...planning(j)]
 								)
 							)
-							const [held, ...rest] = Arr.drop(outcomes, emptied.length)
-							const plans = yield* Effect.forEach(Arr.takeRight(rest, j.sent.length), planIn)
+							const [held, , ...plans] = Arr.drop(outcomes, emptied.length)
+							const statements = yield* Effect.forEach(j.scope.statements, (statement, at) =>
+								Effect.map(planIn(plans[at]), (plan) => ({ statement, plan }))
+							)
 							return {
 								program: j.program,
 								kind: j.kind,
@@ -345,7 +347,7 @@ const observed = (
 								stated: j.stated,
 								sent: j.sent,
 								scope: j.scope,
-								planned: { inForce: String(held?.rows[0]?.[0] ?? ""), plans }
+								planned: { inForce: String(held?.rows[0]?.[0] ?? ""), statements }
 							} satisfies Called
 						})
 					)

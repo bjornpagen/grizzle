@@ -691,7 +691,7 @@ export const everyScanOfAMemberUnderAScopeProbesByTheUnitsKey = property.explore
 								for (const problem of lawsOver(read.scope, planned)) {
 									problems.push(problem)
 								}
-								for (const plan of planned.plans) {
+								for (const { plan } of planned.statements) {
 									for (const node of lawNodes(plan.root)) {
 										const relation = Option.getOrElse(node.relation, () => "")
 										const table = tables.get(relation)

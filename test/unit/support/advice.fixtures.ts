@@ -6,12 +6,14 @@
  * and the planner breaks each tie by the latest index. Each scan's range table entry and each plan's range table
  * (pg_overexplain's RANGE_TABLE: an entry's index, alias and subplan) were measured again on such a cluster, each
  * statement under its case's advice, its scans those of the plan recorded (lane LAWS2). Keys the laws never read are
- * left out. And its box of runs of a bitmap read PostgreSQL 19.0 measured (`budgetCases`), which the budget reads, each
- * as EXPLAIN ANALYZE printed it, the keys its reader never reads left out.
+ * left out. And its box of runs PostgreSQL 19.0 measured (`budgetCases`), of a bitmap read and of an index scan of a
+ * two-column B-tree, which the budget reads, each as EXPLAIN ANALYZE printed it, the keys its reader never reads left
+ * out.
  */
 
+import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Result } from "effect"
+import { Array as Arr, Option, Result } from "effect"
 import { type IndexMethods, parsePlan } from "#bench/harness/explain.ts"
 import {
 	type AdvisedPlan,
@@ -20,7 +22,6 @@ import {
 	budgetOver,
 	type LawScope,
 	lawsOver,
-	type PlannedScope,
 	type ScopeStatement
 } from "#test/support/advice.ts"
 
@@ -33,6 +34,7 @@ const probePlan: unknown = [
 			Plans: [
 				{
 					"Node Type": "Seq Scan",
+					"Parent Relationship": "Outer",
 					"Relation Name": "doc",
 					Alias: "d",
 					"Scan RTI": 1,
@@ -41,10 +43,12 @@ const probePlan: unknown = [
 				},
 				{
 					"Node Type": "Limit",
+					"Parent Relationship": "Inner",
 					Disabled: false,
 					Plans: [
 						{
 							"Node Type": "Index Scan",
+							"Parent Relationship": "Outer",
 							"Index Name": "node_pkey",
 							"Relation Name": "node",
 							Alias: "n",
@@ -78,6 +82,7 @@ const droppedPlan: unknown = [
 			Plans: [
 				{
 					"Node Type": "Seq Scan",
+					"Parent Relationship": "Outer",
 					"Relation Name": "doc",
 					Alias: "d",
 					"Scan RTI": 1,
@@ -86,10 +91,12 @@ const droppedPlan: unknown = [
 				},
 				{
 					"Node Type": "Limit",
+					"Parent Relationship": "Inner",
 					Disabled: false,
 					Plans: [
 						{
 							"Node Type": "Index Scan",
+							"Parent Relationship": "Outer",
 							"Index Name": "node_doc_f1",
 							"Relation Name": "node",
 							Alias: "n",
@@ -124,6 +131,7 @@ const siblingPlan: unknown = [
 			Plans: [
 				{
 					"Node Type": "Seq Scan",
+					"Parent Relationship": "Outer",
 					"Relation Name": "doc",
 					Alias: "d",
 					"Scan RTI": 1,
@@ -132,10 +140,12 @@ const siblingPlan: unknown = [
 				},
 				{
 					"Node Type": "Limit",
+					"Parent Relationship": "Inner",
 					Disabled: false,
 					Plans: [
 						{
 							"Node Type": "Index Scan",
+							"Parent Relationship": "Outer",
 							"Index Name": "node_doc_f1",
 							"Relation Name": "node",
 							Alias: "n",
@@ -171,6 +181,7 @@ const filteredProbe = (filter: string): unknown => [
 			Plans: [
 				{
 					"Node Type": "Seq Scan",
+					"Parent Relationship": "Outer",
 					"Relation Name": "doc",
 					Alias: "d",
 					"Scan RTI": 1,
@@ -179,10 +190,12 @@ const filteredProbe = (filter: string): unknown => [
 				},
 				{
 					"Node Type": "Limit",
+					"Parent Relationship": "Inner",
 					Disabled: false,
 					Plans: [
 						{
 							"Node Type": "Index Scan",
+							"Parent Relationship": "Outer",
 							"Index Name": "node_pkey",
 							"Relation Name": "node",
 							Alias: "n",
@@ -224,6 +237,7 @@ const plainPlan: unknown = [
 			Plans: [
 				{
 					"Node Type": "Seq Scan",
+					"Parent Relationship": "Outer",
 					"Relation Name": "doc",
 					Alias: "d",
 					"Scan RTI": 1,
@@ -232,6 +246,7 @@ const plainPlan: unknown = [
 				},
 				{
 					"Node Type": "Index Scan",
+					"Parent Relationship": "Inner",
 					"Index Name": "node_pkey",
 					"Relation Name": "node",
 					Alias: "n",
@@ -267,6 +282,7 @@ const lookupPlan: unknown = [
 			Plans: [
 				{
 					"Node Type": "Index Scan",
+					"Parent Relationship": "Outer",
 					"Index Name": "node_pkey",
 					"Relation Name": "node",
 					Alias: "n",
@@ -274,7 +290,13 @@ const lookupPlan: unknown = [
 					Disabled: false,
 					"Index Cond": "((n.doc = $1) AND (n.f1 = 1) AND (n.f2 = $2))"
 				},
-				{ "Node Type": "Function Scan", Alias: "u", "Scan RTI": 2, Disabled: false }
+				{
+					"Node Type": "Function Scan",
+					"Parent Relationship": "Inner",
+					Alias: "u",
+					"Scan RTI": 2,
+					Disabled: false
+				}
 			]
 		},
 		"Supplied Plan Advice":
@@ -302,6 +324,7 @@ const hashedPlan: unknown = [
 			Plans: [
 				{
 					"Node Type": "Seq Scan",
+					"Parent Relationship": "Outer",
 					"Relation Name": "doc",
 					Alias: "d",
 					"Scan RTI": 1,
@@ -310,10 +333,12 @@ const hashedPlan: unknown = [
 				},
 				{
 					"Node Type": "Hash",
+					"Parent Relationship": "Inner",
 					Disabled: false,
 					Plans: [
 						{
 							"Node Type": "Seq Scan",
+							"Parent Relationship": "Outer",
 							"Relation Name": "node",
 							Alias: "n",
 							"Scan RTI": 2,
@@ -344,21 +369,25 @@ const itemRangeTable: ReadonlyArray<unknown> = [
 	{ RTI: 6, Subplan: "w", Alias: "m ()" }
 ]
 
-/** The item's hash: w's DISTINCT over m, derived whole, hashed beneath the join of its parents d and n. */
+/** The item's hash, its join's inner side: w's DISTINCT over m, derived whole, hashed beneath the join of its parents d and n. */
 const itemHash: unknown = {
 	"Node Type": "Hash",
+	"Parent Relationship": "Inner",
 	Disabled: false,
 	Plans: [
 		{
 			"Node Type": "Unique",
+			"Parent Relationship": "Outer",
 			Disabled: false,
 			Plans: [
 				{
 					"Node Type": "Sort",
+					"Parent Relationship": "Outer",
 					Disabled: false,
 					Plans: [
 						{
 							"Node Type": "Seq Scan",
+							"Parent Relationship": "Outer",
 							"Relation Name": "node",
 							Alias: "m",
 							"Scan RTI": 6,
@@ -386,10 +415,12 @@ const parentedPlan: unknown = [
 			Plans: [
 				{
 					"Node Type": "Nested Loop",
+					"Parent Relationship": "Outer",
 					Disabled: false,
 					Plans: [
 						{
 							"Node Type": "Seq Scan",
+							"Parent Relationship": "Outer",
 							"Relation Name": "doc",
 							Alias: "d",
 							"Scan RTI": 1,
@@ -398,6 +429,7 @@ const parentedPlan: unknown = [
 						},
 						{
 							"Node Type": "Index Scan",
+							"Parent Relationship": "Inner",
 							"Index Name": "node_pkey",
 							"Relation Name": "node",
 							Alias: "n",
@@ -432,11 +464,13 @@ const beneathPlan: unknown = [
 			Plans: [
 				{
 					"Node Type": "Nested Loop",
+					"Parent Relationship": "Outer",
 					Disabled: false,
 					"Join Filter": "(d.doc = n.doc)",
 					Plans: [
 						{
 							"Node Type": "Seq Scan",
+							"Parent Relationship": "Outer",
 							"Relation Name": "node",
 							Alias: "n",
 							"Scan RTI": 2,
@@ -445,6 +479,7 @@ const beneathPlan: unknown = [
 						},
 						{
 							"Node Type": "Seq Scan",
+							"Parent Relationship": "Inner",
 							"Relation Name": "doc",
 							Alias: "d",
 							"Scan RTI": 1,
@@ -464,6 +499,112 @@ const beneathPlan: unknown = [
 	}
 ]
 
+/**
+ * the set join of doc and node by doc, node hashed whole on its inner side, under HASH_JOIN(n), its doc read at an
+ * uncorrelated scalar sub-query, which PostgreSQL plans as an InitPlan of the query level's top node, the Hash Join, and
+ * EXPLAIN prints first among its children, before its outer side (PostgreSQL 19.0, explain.c ExplainNode; EXPLAIN
+ * (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON), lane R2-JUDGE, on tables of the box's
+ * shape counted empty).
+ */
+const liftedPlan: unknown = [
+	{
+		Plan: {
+			"Node Type": "Hash Join",
+			Disabled: false,
+			"Hash Cond": "(d.doc = n.doc)",
+			Plans: [
+				{
+					"Node Type": "Result",
+					"Parent Relationship": "InitPlan",
+					"Subplan Name": "InitPlan expr_1",
+					Disabled: false
+				},
+				{
+					"Node Type": "Seq Scan",
+					"Parent Relationship": "Outer",
+					"Relation Name": "doc",
+					Schema: "public",
+					Alias: "d",
+					Disabled: false,
+					Filter: "(d.owner = (InitPlan expr_1).col1)",
+					"Scan RTI": 1
+				},
+				{
+					"Node Type": "Hash",
+					"Parent Relationship": "Inner",
+					Disabled: false,
+					Plans: [
+						{
+							"Node Type": "Seq Scan",
+							"Parent Relationship": "Outer",
+							"Relation Name": "node",
+							Schema: "public",
+							Alias: "n",
+							Disabled: false,
+							"Scan RTI": 2
+						}
+					]
+				}
+			]
+		},
+		"Supplied Plan Advice":
+			"SEQ_SCAN(d) /* matched */\nSEQ_SCAN(n) /* matched */\nJOIN_ORDER(d n) /* matched */\nHASH_JOIN(n) /* matched */\nNO_GATHER(d) /* matched */\nNO_GATHER(n) /* matched */\n",
+		"Generated Plan Advice":
+			'JOIN_ORDER(d n)\nHASH_JOIN(n)\nSEQ_SCAN(d n)\nNO_GATHER(d n "*RESULT*"@expr_1)',
+		"Range Table": [
+			{ RTI: 1, Alias: "d ()" },
+			{ RTI: 2, Alias: "n ()" },
+			{ RTI: 3, Eref: "unnamed_join (doc, owner, v, doc, f1, f2, v)" },
+			{ RTI: 4, Subplan: "expr_1", Eref: '"*RESULT*" ()' }
+		]
+	}
+]
+
+/**
+ * a plain join of era and event, event's span within era's, which the binder binds as a probe: printed as a nested loop
+ * whose Join Filter states the range's `<@` between the two reads' columns, both scanned whole (PostgreSQL 19.0, EXPLAIN
+ * (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON), lane R2-JUDGE, era (era, span) and event
+ * (event, era, span), span an int8range, counted empty).
+ */
+const rangedPlan: unknown = [
+	{
+		Plan: {
+			"Node Type": "Nested Loop",
+			Disabled: false,
+			"Join Filter": "(e.span <@ r.span)",
+			Plans: [
+				{
+					"Node Type": "Seq Scan",
+					"Parent Relationship": "Outer",
+					"Relation Name": "era",
+					Schema: "public",
+					Alias: "r",
+					Disabled: false,
+					Filter: "(r.era = $1)",
+					"Scan RTI": 1
+				},
+				{
+					"Node Type": "Seq Scan",
+					"Parent Relationship": "Inner",
+					"Relation Name": "event",
+					Schema: "public",
+					Alias: "e",
+					Disabled: false,
+					"Scan RTI": 2
+				}
+			]
+		},
+		"Supplied Plan Advice":
+			"SEQ_SCAN(r) /* matched */\nSEQ_SCAN(e) /* matched */\nJOIN_ORDER(r e) /* matched */\nNESTED_LOOP_PLAIN(e) /* matched */\nNO_GATHER(r) /* matched */\nNO_GATHER(e) /* matched */\n",
+		"Generated Plan Advice": "JOIN_ORDER(r e)\nNESTED_LOOP_PLAIN(e)\nSEQ_SCAN(r e)\nNO_GATHER(r e)",
+		"Range Table": [
+			{ RTI: 1, Alias: "r ()" },
+			{ RTI: 2, Alias: "e ()" },
+			{ RTI: 3, Eref: "unnamed_join (era, span, event, era, span)" }
+		]
+	}
+]
+
 /** a correlated EXISTS (... LIMIT 1), flattened into a semi-join (PostgreSQL 19.0, EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON)). */
 const flattenedPlan: unknown = [
 	{
@@ -474,6 +615,7 @@ const flattenedPlan: unknown = [
 			Plans: [
 				{
 					"Node Type": "Seq Scan",
+					"Parent Relationship": "Outer",
 					"Relation Name": "doc",
 					Alias: "d",
 					"Scan RTI": 1,
@@ -482,6 +624,7 @@ const flattenedPlan: unknown = [
 				},
 				{
 					"Node Type": "Index Scan",
+					"Parent Relationship": "Inner",
 					"Index Name": "node_doc_f1",
 					"Relation Name": "node",
 					Alias: "n",
@@ -573,6 +716,7 @@ const scopeSecondPlan: unknown = [
 			Plans: [
 				{
 					"Node Type": "Subquery Scan",
+					"Parent Relationship": "SubPlan",
 					"Subplan Name": "SubPlan exists_1",
 					Alias: "r4",
 					"Scan RTI": 2,
@@ -580,10 +724,12 @@ const scopeSecondPlan: unknown = [
 					Plans: [
 						{
 							"Node Type": "Limit",
+							"Parent Relationship": "Subquery",
 							Disabled: false,
 							Plans: [
 								{
 									"Node Type": "Index Scan",
+									"Parent Relationship": "Outer",
 									"Index Name": "node_pkey",
 									"Relation Name": "node",
 									Alias: "r3",
@@ -619,11 +765,13 @@ const resultPlan: unknown = [
 			Plans: [
 				{
 					"Node Type": "Limit",
+					"Parent Relationship": "InitPlan",
 					"Subplan Name": "InitPlan exists_1",
 					Disabled: false,
 					Plans: [
 						{
 							"Node Type": "Index Scan",
+							"Parent Relationship": "Outer",
 							"Index Name": "node_pkey",
 							"Relation Name": "node",
 							Alias: "r5",
@@ -659,25 +807,35 @@ const tidPlan: unknown = [
 			Plans: [
 				{
 					"Node Type": "Nested Loop",
+					"Parent Relationship": "Outer",
 					Disabled: false,
 					Plans: [
 						{
 							"Node Type": "Nested Loop",
+							"Parent Relationship": "Outer",
 							Disabled: false,
 							Plans: [
-								{ "Node Type": "Function Scan", Alias: "r7", Disabled: false },
+								{
+									"Node Type": "Function Scan",
+									"Parent Relationship": "Outer",
+									Alias: "r7",
+									Disabled: false
+								},
 								{
 									"Node Type": "Subquery Scan",
+									"Parent Relationship": "Inner",
 									Alias: "r8",
 									"Scan RTI": 3,
 									Disabled: false,
 									Plans: [
 										{
 											"Node Type": "Limit",
+											"Parent Relationship": "Subquery",
 											Disabled: false,
 											Plans: [
 												{
 													"Node Type": "Index Scan",
+													"Parent Relationship": "Outer",
 													"Index Name": "node_pkey",
 													"Relation Name": "node",
 													Alias: "r10",
@@ -694,6 +852,7 @@ const tidPlan: unknown = [
 						},
 						{
 							"Node Type": "Tid Scan",
+							"Parent Relationship": "Inner",
 							"Relation Name": "node",
 							Alias: "r9",
 							"Scan RTI": 1,
@@ -743,6 +902,7 @@ const qualifiedPlan: unknown = [
 			Plans: [
 				{
 					"Node Type": "Seq Scan",
+					"Parent Relationship": "Outer",
 					"Relation Name": "doc",
 					Alias: "d",
 					"Scan RTI": 1,
@@ -751,10 +911,12 @@ const qualifiedPlan: unknown = [
 				},
 				{
 					"Node Type": "Limit",
+					"Parent Relationship": "Inner",
 					Disabled: false,
 					Plans: [
 						{
 							"Node Type": "Index Scan",
+							"Parent Relationship": "Outer",
 							"Index Name": "node_pkey",
 							"Relation Name": "node",
 							Alias: "n",
@@ -889,10 +1051,12 @@ const viewsPlan: unknown = [
 			Plans: [
 				{
 					"Node Type": "Limit",
+					"Parent Relationship": "SubPlan",
 					Disabled: false,
 					Plans: [
 						{
 							"Node Type": "Index Scan",
+							"Parent Relationship": "Outer",
 							"Index Name": "node_doc_f1",
 							"Relation Name": "node",
 							Alias: "v1",
@@ -904,10 +1068,12 @@ const viewsPlan: unknown = [
 				},
 				{
 					"Node Type": "Limit",
+					"Parent Relationship": "SubPlan",
 					Disabled: false,
 					Plans: [
 						{
 							"Node Type": "Index Scan",
+							"Parent Relationship": "Outer",
 							"Index Name": "node_pkey",
 							"Relation Name": "node",
 							Alias: "v1_1",
@@ -969,26 +1135,31 @@ const emptiedPlan: unknown = [
 			Plans: [
 				{
 					"Node Type": "Subquery Scan",
+					"Parent Relationship": "Outer",
 					Alias: "r1",
 					"Scan RTI": 1,
 					Disabled: false,
 					Plans: [
 						{
 							"Node Type": "Subquery Scan",
+							"Parent Relationship": "Subquery",
 							Alias: "v1n1",
 							"Scan RTI": 2,
 							Disabled: false,
 							Plans: [
 								{
 									"Node Type": "Unique",
+									"Parent Relationship": "Subquery",
 									Disabled: false,
 									Plans: [
 										{
 											"Node Type": "Sort",
+											"Parent Relationship": "Outer",
 											Disabled: false,
 											Plans: [
 												{
 													"Node Type": "Subquery Scan",
+													"Parent Relationship": "Outer",
 													Alias: "v1n2",
 													"Scan RTI": 6,
 													Disabled: false,
@@ -996,6 +1167,7 @@ const emptiedPlan: unknown = [
 													Plans: [
 														{
 															"Node Type": "Index Scan",
+															"Parent Relationship": "Subquery",
 															"Index Name": "item_pkey",
 															"Relation Name": "item",
 															Schema: "public",
@@ -1110,7 +1282,9 @@ export const adviceCases = [
 	"parented",
 	"beneath",
 	"lookup",
-	"unkeyed"
+	"unkeyed",
+	"lifted",
+	"ranged"
 ] as const
 
 export type AdviceCase = (typeof adviceCases)[number]
@@ -1194,6 +1368,22 @@ const parentedAdvice =
 const beneathAdvice =
 	"JOIN_ORDER(n d w) NESTED_LOOP_PLAIN(d) HASH_JOIN(w) SEQ_SCAN(m@w n d) NO_GATHER(d n w m@w)"
 
+/** The set join's flight, its doc read at an uncorrelated scalar sub-query. */
+const liftedFlight = flight(hashedAdvice, ["d", "n"], [], [], {
+	label: "the set join",
+	sql: "SELECT n.v FROM doc d CROSS JOIN node n WHERE n.doc = d.doc AND d.owner = (SELECT $1::int8)",
+	params: 1
+})
+
+const rangedAdvice = "JOIN_ORDER(r e) NESTED_LOOP_PLAIN(e) SEQ_SCAN(r e) NO_GATHER(r e)"
+
+/** The range join's flight: era and event joined by event's span within era's, neither read through an index. */
+const rangedFlight = flight(rangedAdvice, ["r", "e"], [], [], {
+	label: "the range join",
+	sql: "SELECT e.event FROM era r CROSS JOIN event e WHERE e.span <@ r.span AND r.era = $1",
+	params: 1
+})
+
 const lookupAdvice =
 	"JOIN_ORDER(n u) NESTED_LOOP_PLAIN(u) INDEX_SCAN(n public.node_pkey) NO_GATHER(n u)"
 
@@ -1205,8 +1395,14 @@ const lookupFlight = (keyed: boolean): LawScope =>
 		params: 3
 	})
 
+/** What a case planned under its scope: the advice in force, and each statement's plan, in the scope's order. */
+interface Planning {
+	readonly inForce: string
+	readonly plans: ReadonlyArray<AdvisedPlan>
+}
+
 /** Each case's scope and the plans PostgreSQL made under it. */
-const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } = {
+const cases: { readonly [C in AdviceCase]: readonly [LawScope, Planning] } = {
 	related: [
 		flight(probeAdvice, ["d", "s", "n@s"], ["s"], [nodeRead], probeStatement),
 		{ inForce: probeAdvice, plans: [read(relatedPlan)] }
@@ -1579,6 +1775,8 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 	],
 	parented: [itemFlight(parentedAdvice), { inForce: parentedAdvice, plans: [read(parentedPlan)] }],
 	beneath: [itemFlight(beneathAdvice), { inForce: beneathAdvice, plans: [read(beneathPlan)] }],
+	lifted: [liftedFlight, { inForce: hashedAdvice, plans: [read(liftedPlan)] }],
+	ranged: [rangedFlight, { inForce: rangedAdvice, plans: [read(rangedPlan)] }],
 	lookup: [lookupFlight(true), { inForce: lookupAdvice, plans: [read(lookupPlan)] }],
 	unkeyed: [lookupFlight(false), { inForce: lookupAdvice, plans: [read(lookupPlan)] }],
 	unadvised: [
@@ -1599,8 +1797,14 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 
 /** The problems Laws 1 to 3 find with a case. */
 export const problemsOf = (c: AdviceCase): ReadonlyArray<string> => {
-	const [scope, planned] = cases[c]
-	return lawsOver(scope, planned)
+	const [scope, planning] = cases[c]
+	return lawsOver(scope, {
+		inForce: planning.inForce,
+		statements: Arr.map(scope.statements, (statement, at) => ({
+			statement,
+			plan: defined(planning.plans[at], `the plan of ${c}'s ${statement.label}`)
+		}))
+	})
 }
 
 /**
@@ -1617,7 +1821,7 @@ export const problemsOf = (c: AdviceCase): ReadonlyArray<string> => {
  *   its stream reads farther ahead: 3 pages at exact=1, past the budget, which holds a run whose shared buffers hold
  *   every page it reads.
  */
-export const budgetCases = ["exists", "semi", "whole", "evicted"] as const
+export const budgetCases = ["exists", "semi", "whole", "evicted", "skipped", "probed"] as const
 
 export type BudgetCase = (typeof budgetCases)[number]
 
@@ -1916,23 +2120,110 @@ const evictedRun: unknown = [
 ]
 
 /** Each case's run and the label its problems are named after. */
+/** The counters a run of sk printed 0 of: every one but its shared hits. */
+const hitsAlone: { readonly [counter: string]: number } = { ...untouched, "Shared Read Blocks": 0 }
+
+/** The settings each run of sk printed: every path but an index scan's disabled, no worker. */
+const indexAlone: { readonly [setting: string]: string } = {
+	enable_seqscan: "off",
+	enable_bitmapscan: "off",
+	max_parallel_workers_per_gather: "0"
+}
+
+/**
+ * A run of a read of sk (a, b, c), 100000 rows of 50 values of a and 997 of b, by an array of b alone through sk_ab, its
+ * B-tree on (a, b), of height 2: a skip scan, which PostgreSQL 19.0 descends once for each value of a the index holds
+ * (EXPLAIN (ANALYZE, BUFFERS, VERBOSE, TIMING OFF, SETTINGS, FORMAT JSON) on lane R2-JUDGE's scratch cluster, every
+ * path but an index scan's disabled, its pages in shared buffers).
+ */
+const skippedRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Index Scan",
+			"Scan Direction": "Forward",
+			"Index Name": "sk_ab",
+			"Relation Name": "sk",
+			Schema: "public",
+			Alias: "sk",
+			"Startup Cost": 0.29,
+			"Total Cost": 991.44,
+			"Plan Rows": 200,
+			"Plan Width": 4,
+			"Actual Rows": 202,
+			"Actual Loops": 1,
+			"Index Cond": "(sk.b = ANY ('{3,5}'::integer[]))",
+			"Rows Removed by Index Recheck": 0,
+			"Index Searches": 51,
+			"Shared Hit Blocks": 304,
+			...hitsAlone
+		},
+		Settings: indexAlone,
+		Planning: { "Shared Hit Blocks": 3, ...hitsAlone },
+		"Planning Time": 0.033,
+		Triggers: [],
+		"Execution Time": 0.167
+	}
+]
+
+/** The same read by arrays of a and b, a prefix of sk_ab's key columns: a descent an element of a's array. */
+const probedRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Index Scan",
+			"Scan Direction": "Forward",
+			"Index Name": "sk_ab",
+			"Relation Name": "sk",
+			Schema: "public",
+			Alias: "sk",
+			"Startup Cost": 0.29,
+			"Total Cost": 73.99,
+			"Plan Rows": 12,
+			"Plan Width": 4,
+			"Actual Rows": 15,
+			"Actual Loops": 1,
+			"Index Cond":
+				"((sk.a = ANY ('{3,5}'::integer[])) AND (sk.b = ANY ('{3,53,103}'::integer[])))",
+			"Rows Removed by Index Recheck": 0,
+			"Index Searches": 4,
+			"Shared Hit Blocks": 23,
+			...hitsAlone
+		},
+		Settings: indexAlone,
+		Planning: { "Shared Hit Blocks": 3, ...hitsAlone },
+		"Planning Time": 0.027,
+		Triggers: [],
+		"Execution Time": 0.04
+	}
+]
+
 const runs: { readonly [C in BudgetCase]: readonly [string, unknown] } = {
 	exists: ["the EXISTS", existsRun],
 	semi: ["the semi join", semiRun],
 	whole: ["the whole read", wholeRun],
-	evicted: ["the EXISTS, rs evicted", evictedRun]
+	evicted: ["the EXISTS, rs evicted", evictedRun],
+	skipped: ["the read of b", skippedRun],
+	probed: ["the read of a and b", probedRun]
 }
 
 /** The access method of each index the runs scan: rs_b, their one, a B-tree as the database the runs came from built it. */
-const runMethods: IndexMethods = new Map([["rs_b", "btree"]])
+const runMethods: IndexMethods = new Map([
+	["rs_b", "btree"],
+	["sk_ab", "btree"]
+])
 
-/** The problems the budget finds with a case's run: rs_b its one index, of height 2, and no table read whole. */
+/**
+ * The problems the budget finds with a case's run: rs_b, of height 2 on b, and sk_ab, of height 2 on (a, b), its
+ * indexes, and no table read whole.
+ */
 export const budgetProblemsOf = (c: BudgetCase): ReadonlyArray<string> => {
 	const [label, run] = runs[c]
 	return budgetOver(
 		label,
 		Result.getOrThrow(parsePlan(run, runMethods)).plan,
-		new Map([["rs_b", 2]]),
+		new Map([
+			["rs_b", { height: 2, keys: [Option.some("b")] }],
+			["sk_ab", { height: 2, keys: [Option.some("a"), Option.some("b")] }]
+		]),
 		new Map(),
 		new Set()
 	)
