@@ -289,8 +289,9 @@ export const dictionaryNameGenOtherThan = (excluded: ReadonlySet<string>): Gen<A
 	nameGenOtherThan(admittedNames, excluded)
 
 /**
- * The admitted names a schema may take: every admitted name but those whose conversion starts with pg_, which
- * PostgreSQL reserves for its own schemas and roles (core/identity.ts parseSchemaName).
+ * The admitted names a schema may take: every admitted name but those whose conversion is pg or starts with pg_, either
+ * of which leads its roles with pg_, which PostgreSQL reserves for its own schemas and roles (core/identity.ts
+ * parseSchemaName).
  */
 export const admittedSchemaNames: Arr.NonEmptyReadonlyArray<Admitted> = nonEmpty(
 	Arr.filter(admittedNames, (n) => parseSchemaName(n.declared).ok),

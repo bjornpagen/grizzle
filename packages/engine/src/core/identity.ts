@@ -406,7 +406,7 @@ export const nameFaultText = (fault: SchemaNameFault): string => {
 		case "length":
 			return `a name whose conversion fits ${maxIdentifierBytes} bytes; its conversion ${fault.conversion} takes ${fault.bytes}`
 		case "reserved":
-			return `a name whose conversion does not start with pg_, which PostgreSQL reserves; its conversion ${fault.conversion} starts with it`
+			return `a name whose conversion is not pg and does not start with pg_, either of which leads its schema's roles with pg_, which PostgreSQL reserves; its conversion is ${fault.conversion}`
 	}
 }
 
@@ -475,15 +475,23 @@ export const admitDeclaredName = (
 	Result.mapError(parseDeclaredName(name), (fault) => faultRefusal(fault, declaration, loc))
 
 /**
- * The rule a schema's declared name keeps: `parseDeclaredName`'s, and a conversion not starting with `pg_`, which
- * PostgreSQL reserves in the two namespaces the conversion leads in, its schemas' (the installed schema, each role's
- * schema) and its roles' (each login's and role's `<schema>__<name>`). The name, parsed, or how it breaks the rule.
+ * Whether a lead `<lead>__...` starts its name with `pg_`, which PostgreSQL reserves for its own schemas and roles: a
+ * lead of `pg_` and more, or `pg` itself, which the separator `__` follows. The one test of the reservation, a schema
+ * name's conversion's and a role prefix's.
+ */
+const reservedLead = (lead: string): boolean => lead === "pg" || lead.startsWith("pg_")
+
+/**
+ * The rule a schema's declared name keeps: `parseDeclaredName`'s, and a conversion that leads no name with `pg_`
+ * (reservedLead), which PostgreSQL reserves in the two namespaces the conversion leads in, its schemas' (the installed
+ * schema, each role's schema) and its roles' (each login's and role's `<schema>__<name>`, which `pg` would lead as
+ * `pg__`). The name, parsed, or how it breaks the rule.
  */
 export const parseSchemaName = (name: string): Result.Result<SchemaName, SchemaNameFault> =>
 	Result.flatMap(
 		parsedName(name),
 		({ name: declared, conversion }): Result.Result<SchemaName, SchemaNameFault> =>
-			conversion.startsWith("pg_")
+			reservedLead(conversion)
 				? Result.err({ kind: "reserved", conversion })
 				: Result.ok(schemaName(declared))
 	)
@@ -509,14 +517,16 @@ const rolePrefixOf = nominal<string, RolePrefix>()
 
 /**
  * Why a text is no role prefix: not a string; empty; a character outside lowercase ASCII letters, digits and `_`; a
- * digit first; a `__`, the separator a prefix must not forge; `pg_` first, which PostgreSQL reserves for its own roles;
- * or longer than maxRolePrefixBytes, past which the decoder login or a role set aside would not fit under it.
+ * first character that is no letter, a digit or a `_`, which would lead `<prefix>__<stem>` as a hashed name's `__` does;
+ * a `__`, the separator a prefix must not forge; `pg` or `pg_` first, which leads its roles with `pg_`, PostgreSQL's
+ * own (reservedLead); or longer than maxRolePrefixBytes, past which the decoder login or a role set aside would not fit
+ * under it.
  */
 export type RolePrefixFault =
 	| { readonly kind: "notText" }
 	| { readonly kind: "empty" }
 	| { readonly kind: "character"; readonly at: number; readonly character: string }
-	| { readonly kind: "digitFirst" }
+	| { readonly kind: "notLetterFirst" }
 	| { readonly kind: "separator" }
 	| { readonly kind: "reserved" }
 	| { readonly kind: "length"; readonly bytes: number; readonly limit: number }
@@ -530,12 +540,12 @@ export const rolePrefixFaultText = (fault: RolePrefixFault): string => {
 			return "at least one character"
 		case "character":
 			return `lowercase ASCII letters, digits and _ alone, not ${JSON.stringify(fault.character)} at ${fault.at}`
-		case "digitFirst":
-			return "a letter or _ first, not a digit"
+		case "notLetterFirst":
+			return "a letter first, not a digit or _"
 		case "separator":
 			return "no __, the separator of a prefix and its role's stem"
 		case "reserved":
-			return "a first segment other than pg_, which PostgreSQL reserves for its own roles"
+			return "a first segment other than pg, which would lead every role with pg_, PostgreSQL's own"
 		case "length":
 			return `at most ${fault.limit} bytes, not ${fault.bytes}, so the installation's decoder login and a role set aside fit under it within PostgreSQL's ${maxIdentifierBytes}`
 	}
@@ -546,9 +556,9 @@ const isPrefixUnit = (code: number): boolean =>
 	(code >= 0x61 && code <= 0x7a) || isAsciiDigit(code) || code === 0x5f
 
 /**
- * The rule a role prefix keeps, used verbatim, never converted: a lowercase PostgreSQL identifier segment,
- * `[a-z_][a-z0-9_]*`, holding no `__`, so `<prefix>__<stem>` parts at its first `__` past the prefix, not starting with
- * `pg_`, and within maxRolePrefixBytes, so the hashed role names fit under it. Each role it leads is held to
+ * The rule a role prefix keeps, used verbatim, never converted: a lowercase PostgreSQL identifier segment led by a
+ * letter, `[a-z][a-z0-9_]*`, holding no `__`, so `<prefix>__<stem>` parts at its first `__` past the prefix, leading no
+ * role with `pg_` (reservedLead), and within maxRolePrefixBytes, so the hashed role names fit under it. Each role it leads is held to
  * maxIdentifierBytes with its name (roleInSpace). The prefix, as given, or the fault it breaks the rule by.
  */
 export const parseRolePrefix = (prefix: string): Result.Result<RolePrefix, RolePrefixFault> => {
@@ -561,14 +571,13 @@ export const parseRolePrefix = (prefix: string): Result.Result<RolePrefix, RoleP
 			return Result.err({ kind: "character", at, character: prefix.charAt(at) })
 		}
 	}
-	const first = prefix.charCodeAt(0)
-	if (isAsciiDigit(first)) {
-		return Result.err({ kind: "digitFirst" })
+	if (!lowerUnit(prefix.charCodeAt(0))) {
+		return Result.err({ kind: "notLetterFirst" })
 	}
 	if (prefix.includes("__")) {
 		return Result.err({ kind: "separator" })
 	}
-	if (prefix.startsWith("pg_")) {
+	if (reservedLead(prefix)) {
 		return Result.err({ kind: "reserved" })
 	}
 	const bytes = utf8Length(prefix)

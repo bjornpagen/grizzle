@@ -6,10 +6,16 @@ import { array, boolean, codePoint, element, type Gen, int, string } from "@bjor
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
-import { maxIdentifierBytes, parseRolePrefix, roleInSpace } from "#compiler/core/identity.ts"
+import {
+	conversionOf,
+	maxIdentifierBytes,
+	parseRolePrefix,
+	parseSchemaName,
+	roleInSpace
+} from "#compiler/core/identity.ts"
 
-/** A lowercase PostgreSQL identifier segment: the characters a prefix is written in. */
-const identifierSegment = regex("^[a-z_][a-z0-9_]*$")
+/** A lowercase PostgreSQL identifier segment led by a letter: the characters a prefix is written in. */
+const identifierSegment = regex("^[a-z][a-z0-9_]*$")
 
 /**
  * The most bytes a role prefix takes by the specification: the longest hashed role name the naming door mints,
@@ -21,6 +27,7 @@ const prefixBudget = 63 - "__".length - "__aside_".length - 10
 const specified = (text: string): boolean =>
 	identifierSegment.test(text) &&
 	!Str.includes("__")(text) &&
+	text !== "pg" &&
 	!Str.startsWith("pg_")(text) &&
 	utf8Length(text) <= prefixBudget
 
@@ -29,10 +36,7 @@ interface Valid {
 	readonly stem: string
 }
 
-export type ValidFeature =
-	| "a digit inside a word"
-	| "a leading underscore"
-	| "a trailing underscore"
+export type ValidFeature = "a digit inside a word" | "a trailing underscore"
 
 const wordGen: Gen<string> = string(codePoint(0x61, 0x7a), { min: 1, max: 5 })
 
@@ -47,15 +51,13 @@ export const validGen: Gen<Valid> = (source) => {
 			array(string(element(["a", "b", "z", "0", "8", "9"]), { min: 1, max: 4 }), { min: 0, max: 2 })
 		)
 	]
-	const lead = source.draw(boolean) ? "_" : ""
 	const trail = source.draw(boolean) ? "_" : ""
 	const stem = `${source.draw(wordGen)}__${source.draw(wordGen)}`
-	return { prefix: `${lead}${Arr.join(segments, "_")}${trail}`, stem }
+	return { prefix: `${Arr.join(segments, "_")}${trail}`, stem }
 }
 
 const validNotes = (v: Valid): ReadonlyArray<ValidFeature> => [
 	...(regex("[a-z][0-9]|[0-9][a-z]").test(v.prefix) ? (["a digit inside a word"] as const) : []),
-	...(Str.startsWith("_")(v.prefix) ? (["a leading underscore"] as const) : []),
 	...(Str.endsWith("_")(v.prefix) ? (["a trailing underscore"] as const) : [])
 ]
 
@@ -80,20 +82,29 @@ export type RefusedFeature =
 	| "a prefix"
 	| "a character"
 	| "a leading digit"
+	| "a leading underscore"
 	| "a double underscore"
 	| "pg_ first"
+	| "pg alone"
 	| "empty"
 	| "too long"
 	| "a prefix at the budget"
 	| "a prefix one byte past the budget"
 
 /**
- * A text a connection might give as a prefix: drawn characters, perhaps led by `pg_`, perhaps past 63 bytes; or a run
- * of `q` at the budget or one byte past it, which a draw of characters all but never spells.
+ * A text a connection might give as a prefix: drawn characters, perhaps led by `pg_`, perhaps past 63 bytes; `pg`
+ * itself; a word led by `_`, which only its lead refuses; or a run of `q` at the budget or one byte past it, which a draw of characters all but never spells.
  */
 export const textGen: Gen<string> = (source) => {
-	if (source.draw(int(0, 4)) === 0) {
+	const shape = source.draw(int(0, 5))
+	if (shape === 0) {
 		return Str.repeat(prefixBudget + source.draw(int(0, 1)))("q")
+	}
+	if (shape === 1) {
+		return "pg"
+	}
+	if (shape === 2) {
+		return `_${source.draw(wordGen)}`
 	}
 	const body = source.draw(
 		string(element(["a", "q", "z", "B", "Q", "0", "9", "_", "-", " "]), {
@@ -117,8 +128,10 @@ const refusedNotes = (text: string): ReadonlyArray<RefusedFeature> => {
 		...(text === "" ? (["empty"] as const) : []),
 		...(regex("[^a-z0-9_]").test(text) ? (["a character"] as const) : []),
 		...(regex("^[0-9]").test(text) ? (["a leading digit"] as const) : []),
+		...(Str.startsWith("_")(text) ? (["a leading underscore"] as const) : []),
 		...(Str.includes("__")(text) ? (["a double underscore"] as const) : []),
 		...(Str.startsWith("pg_")(text) ? (["pg_ first"] as const) : []),
+		...(text === "pg" ? (["pg alone"] as const) : []),
 		...(utf8Length(text) > prefixBudget ? (["too long"] as const) : [])
 	]
 }
@@ -135,5 +148,51 @@ export const refusedCase = (text: string, c: Case<RefusedFeature>) =>
 		if (parsed.ok) {
 			const verbatim: string = parsed.value
 			assert.equal(verbatim, text, "a prefix parses to itself")
+		}
+	})
+
+/** A drawn schema name led by `pg` in some case, then nothing, `_` and a word, a capitalized word or a lowercase word. */
+export const schemaNameGen: Gen<string> = (source) => {
+	const lead = source.draw(element(["pg", "Pg", "PG", "pG"]))
+	const word = source.draw(wordGen)
+	switch (source.draw(int(0, 3))) {
+		case 0:
+			return lead
+		case 1:
+			return `${lead}_${word}`
+		case 2:
+			return `${lead}${Str.capitalize(word)}`
+		default:
+			return `${lead}${word}`
+	}
+}
+
+export type SchemaNameFeature = "pg alone" | "led by pg_" | "led by pg and more" | "led by p_g"
+
+/**
+ * A schema name is refused as reserved exactly when its conversion, the lead of its roles' `<schema>__<name>`, is `pg`
+ * or starts with `pg_`: either way every role it leads starts with `pg_`, which PostgreSQL reserves (42939).
+ */
+export const schemaNameCase = (name: string, c: Case<SchemaNameFeature>) =>
+	Effect.sync(() => {
+		const conversion = conversionOf(name)
+		const reserved = conversion === "pg" || Str.startsWith("pg_")(conversion)
+		c.note(
+			conversion === "pg"
+				? "pg alone"
+				: Str.startsWith("pg_")(conversion)
+					? "led by pg_"
+					: Str.startsWith("p_g")(conversion)
+						? "led by p_g"
+						: "led by pg and more"
+		)
+		const parsed = parseSchemaName(name)
+		assert.equal(
+			parsed.ok,
+			!reserved,
+			`${name} (conversion ${conversion}) is refused exactly when reserved`
+		)
+		if (!parsed.ok) {
+			assert.equal(parsed.error.kind, "reserved", `${name} is refused as reserved`)
 		}
 	})

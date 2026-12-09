@@ -5,17 +5,18 @@
  * converted as a declared name, so `qti_pie_v2` stays `qti_pie_v2`.
  *
  * Properties, each against the specification spelled here apart from the code under test (arkregex over the text):
- * - Verbatim: for a drawn valid prefix, lowercase words and digit runs joined by single underscores, perhaps led or
- *   ended by one, and a drawn stem, two conversions joined by `__`, that fit 63 bytes together, the prefix parses to
+ * - Verbatim: for a drawn valid prefix, lowercase words and digit runs joined by single underscores, led by a letter,
+ *   perhaps ended by one, and a drawn stem, two conversions joined by `__`, that fit 63 bytes together, the prefix parses to
  *   itself and the installed role is exactly `prefix + "__" + stem`.
  * - Refused: a drawn text over lowercase and uppercase letters, digits, `_`, `-` and a space, of zero to 70
- *   characters, perhaps led by `pg_`, or a run of `q` exactly at the budget or one byte past it, parses exactly when
- *   the specification admits it: `[a-z_][a-z0-9_]*`, no `__`, not led by `pg_`, and short enough that the longest
+ *   characters, perhaps led by `pg_`, `pg` itself, or a run of `q` exactly at the budget or one byte past it, parses
+ *   exactly when the specification admits it: `[a-z][a-z0-9_]*`, no `__`, neither `pg` nor led by `pg_` (either leads
+ *   every role with `pg_`, PostgreSQL's own), and short enough that the longest
  *   hashed role name, `__aside_` and a ten-character digest, fits under it in 63 bytes (`<prefix>__<name>`), so at most
  *   63 - 2 - 18 = 43 bytes; every other text is refused.
  *
- * Features: a digit inside a word, a leading underscore, a trailing underscore; refused for a character, a leading
- * digit, a `__`, `pg_`, emptiness and length; a prefix at the budget, and one byte past it.
+ * Features: a digit inside a word, a trailing underscore; refused for a character, a leading digit, a leading
+ * underscore, a `__`, `pg_`, `pg` alone, emptiness and length; a prefix at the budget, and one byte past it.
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
@@ -23,22 +24,23 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import {
 	refusedCase,
 	type RefusedFeature,
+	schemaNameCase,
+	type SchemaNameFeature,
+	schemaNameGen,
 	textGen,
 	validCase,
 	type ValidFeature,
 	validGen
 } from "#test/unit/core/role-prefix.fixtures.ts"
 
-/** The role prefix, used verbatim installs every drawn valid prefix, digits and single underscores and all, as exactly prefix, __ and the stem. Its budget is its suite's before it was a property (test/unit/core/role-prefix.test.ts at 4ca3036a): 256 runs and 32 steered cases. */
+/** The role prefix, used verbatim installs every drawn valid prefix, led by a letter, digits and single underscores and all, as exactly prefix, __ and the stem. Its budget is its suite's before it was a property (test/unit/core/role-prefix.test.ts at 4ca3036a): 256 runs and 32 steered cases. */
 export const theRolePrefixUsedVerbatimInstallsEveryDrawnValidPrefixDigitsAndSingleUnderscoresAndAllAsExactlyPrefixAndTheStem =
 	property.explore(validGen, {
 		needs: {},
 		budget: { floor: 64, steered: 32 },
-		situations: [
-			"a digit inside a word",
-			"a leading underscore",
-			"a trailing underscore"
-		] satisfies ReadonlyArray<Reached<ValidFeature>>,
+		situations: ["a digit inside a word", "a trailing underscore"] satisfies ReadonlyArray<
+			Reached<ValidFeature>
+		>,
 		check: (_, c: Case<ValidFeature>) => (value) => validCase(value, c),
 		oracle: { kind: "specification", name: "`<prefix>__<stem>`, the prefix as given" },
 		kept: [],
@@ -52,7 +54,7 @@ export const theRolePrefixUsedVerbatimInstallsEveryDrawnValidPrefixDigitsAndSing
 		]
 	})
 
-/** The role prefix, used verbatim parses a drawn text as a prefix exactly when it is a lowercase identifier segment with no __, not led by pg_, within the 43 bytes the longest hashed role name leaves, and refuses every other. Its budget is its suite's before it was a property (test/unit/core/role-prefix.test.ts at 4ca3036a): 256 runs and 32 steered cases. */
+/** The role prefix, used verbatim parses a drawn text as a prefix exactly when it is a lowercase identifier segment led by a letter with no __, neither pg nor led by pg_, within the 43 bytes the longest hashed role name leaves, and refuses every other. Its budget is its suite's before it was a property (test/unit/core/role-prefix.test.ts at 4ca3036a): 256 runs and 32 steered cases. */
 export const theRolePrefixUsedVerbatimParsesADrawnTextAsAPrefixExactlyWhenItIsALowercaseIdentifierSegmentWithNoNotLedByPgWithinThe43BytesTheLongestHashedRoleNameLeavesAndRefusesEveryOther =
 	property.explore(textGen, {
 		needs: {},
@@ -61,8 +63,10 @@ export const theRolePrefixUsedVerbatimParsesADrawnTextAsAPrefixExactlyWhenItIsAL
 			"a prefix",
 			"a character",
 			"a leading digit",
+			"a leading underscore",
 			"a double underscore",
 			"pg_ first",
+			"pg alone",
 			"empty",
 			"too long",
 			"a prefix at the budget",
@@ -71,15 +75,59 @@ export const theRolePrefixUsedVerbatimParsesADrawnTextAsAPrefixExactlyWhenItIsAL
 		check: (_, c: Case<RefusedFeature>) => (value) => refusedCase(value, c),
 		oracle: {
 			kind: "specification",
-			name: "[a-z_][a-z0-9_]*, no __, not led by pg_, at most 63 - 2 - |__aside_<digest>| bytes"
+			name: "[a-z][a-z0-9_]*, no __, neither pg nor led by pg_, at most 63 - 2 - |__aside_<digest>| bytes"
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/core/identity.ts",
+				original:
+					'const reservedLead = (lead: string): boolean => lead === "pg" || lead.startsWith("pg_")',
+				replacement: 'const reservedLead = (lead: string): boolean => lead.startsWith("pg_")',
+				why: "The prefix pg is admitted, which leads every role it installs with pg__, PostgreSQL's own; the refused property fails at pg alone."
+			},
+			{
+				file: "packages/engine/src/core/identity.ts",
+				original: "\tif (!lowerUnit(prefix.charCodeAt(0))) {",
+				replacement: "\tif (isAsciiDigit(prefix.charCodeAt(0))) {",
+				why: "A prefix led by _ is admitted, whose roles _ and __ lead, the hashed names' lead; the refused property fails at a leading underscore."
+			},
 			{
 				file: "packages/text/src/regex/ir.ts",
 				original: 'return node.items\n\t\tcase "alt":\n\t\t\treturn node.arms',
 				replacement: 'return node.arms   case "alt":    return node.items',
 				why: 'Operator mutant ef922c6804 at packages/text/src/regex/ir.ts:271 in childrenOf: `return node.items   case "alt":    return node.arms` becomes `return node.arms   case "alt":    return node.items`; the property fails (the census, lane TESTPOLICY2).'
+			}
+		]
+	})
+
+/**
+ * A schema's name is refused as reserved exactly when its conversion is pg or starts with pg_, either of which leads
+ * every role of its schema, `<schema>__<name>`, with pg_, PostgreSQL's own (42939).
+ */
+export const aSchemaNameIsRefusedAsReservedExactlyWhenItsConversionLeadsItsRolesWithPg =
+	property.explore(schemaNameGen, {
+		needs: {},
+		budget: { floor: 64, steered: 16 },
+		situations: [
+			"pg alone",
+			"led by pg_",
+			"led by pg and more",
+			"led by p_g"
+		] satisfies ReadonlyArray<Reached<SchemaNameFeature>>,
+		check: (_, c: Case<SchemaNameFeature>) => (name) => schemaNameCase(name, c),
+		oracle: {
+			kind: "specification",
+			name: "a conversion of pg, or led by pg_, leads its roles with pg_, which PostgreSQL reserves"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/core/identity.ts",
+				original:
+					'const reservedLead = (lead: string): boolean => lead === "pg" || lead.startsWith("pg_")',
+				replacement: 'const reservedLead = (lead: string): boolean => lead.startsWith("pg_")',
+				why: "A schema named pg is admitted, so its logins and roles install as pg__<name>, which PostgreSQL refuses; the property fails at pg alone."
 			}
 		]
 	})
