@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main ec1fa2a3: 139 fixed, 24 wrong, 223 open.
+the tables below read the last such line of each finding at main 3dc355e0: 150 fixed, 26 wrong, 210 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -192,10 +192,10 @@ the tables below read the last such line of each finding at main ec1fa2a3: 139 f
 | [tc-prop.1](tc-prop.1.md) | N-TC-TESTING | 3 | 0 | 1 | 2 | 1 | 2 | 0 |
 | [tc-runner1.1](tc-runner1.1.md) | N-TC-TESTING | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
 | [tc-runner1.2](tc-runner1.2.md) | N-TC-TESTING | 5 | 4 | 0 | 1 | 0 | 0 | 5 |
-| [tc-runner2.1](tc-runner2.1.md) | N-TC-RUNNER | 3 | 3 | 0 | 0 | 0 | 0 | 3 |
-| [tc-runner2.2-r3](tc-runner2.2-r3.md) | N-TC-RUNNER | 9 | 5 | 4 | 0 | 0 | 0 | 9 |
-| [tc-runner2.2](tc-runner2.2.md) | N-TC-RUNNER | 10 | 7 | 1 | 2 | 0 | 0 | 10 |
-| [tc-runner2.3](tc-runner2.3.md) | N-TC-RUNNER | 3 | 2 | 1 | 0 | 0 | 0 | 3 |
+| [tc-runner2.1](tc-runner2.1.md) | N-TC-RUNNER | 3 | 3 | 0 | 0 | 3 | 0 | 0 |
+| [tc-runner2.2-r3](tc-runner2.2-r3.md) | N-TC-RUNNER | 9 | 5 | 4 | 0 | 2 | 0 | 7 |
+| [tc-runner2.2](tc-runner2.2.md) | N-TC-RUNNER | 10 | 7 | 1 | 2 | 3 | 2 | 5 |
+| [tc-runner2.3](tc-runner2.3.md) | N-TC-RUNNER | 3 | 2 | 1 | 0 | 3 | 0 | 0 |
 | [tests-oracle.1](tests-oracle.1.md) | N-ORACLE-RUNNER | 11 | 2 | 6 | 3 | 6 | 3 | 2 |
 | [tests-oracle.2](tests-oracle.2.md) | N-ORACLE-RUNNER | 13 | 5 | 5 | 3 | 11 | 1 | 1 |
 | [tests-oracle.3](tests-oracle.3.md) | N-ORACLE-RUNNER | 7 | 4 | 3 | 0 | 7 | 0 | 0 |
@@ -239,7 +239,7 @@ the tables below read the last such line of each finding at main ec1fa2a3: 139 f
 | N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 7 | 0 | 12 |
 | N-SQL | sql.1, sql.2 | 12 | 5 | 0 | 7 |
 | N-TC-OXLINT | tc-gate2.2, tc-gate2.3 | 21 | 21 | 0 | 0 |
-| N-TC-RUNNER | tc-runner2.1, tc-runner2.2-r3, tc-runner2.2, tc-runner2.3 | 25 | 0 | 0 | 25 |
+| N-TC-RUNNER | tc-runner2.1, tc-runner2.2-r3, tc-runner2.2, tc-runner2.3 | 25 | 11 | 2 | 12 |
 | N-TC-TESTING | tc-mut.1, tc-prop.1, tc-runner1.1, tc-runner1.2 | 14 | 6 | 2 | 6 |
 | N-TC-WORKSPACE | tc-gate1-r3, tc-gate1.2, tc-gate1.3, tc-gate2.4 | 18 | 0 | 0 | 18 |
 | N-TEST-SUPPORT | tests-support.1-r2, tests-support.1-r3, tests-support.1, tests-support.4 | 34 | 0 | 0 | 34 |
@@ -257,7 +257,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [borrows.4#1](borrows.4.md) | writtenRow ignores the guard fields of a generated law column | ACCEPTED | S-ISO | N-BORROWS | small | 1 | fixed e2d0df8e |
 | [laws.1#1](laws.1.md) | immediateOf marks containments immediate when any native is a check | ACCEPTED | S-ISO | N-LAWS-MODEL | small | 1 | fixed 0ec56cac |
 | [schema.2-r3#1](schema.2-r3.md) | FragmentRefused bypass: extension statements never checked against lower levels' fragments | ACCEPTED | S-MODEL | N-SCHEMA | small | 1 | fixed e9e20730 |
-| [tc-runner2.2-r3#1](tc-runner2.2-r3.md) | verified push gate skips traceStands, passing stale PostgreSQL and runtime-read verdicts | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 1 | open |
+| [tc-runner2.2-r3#1](tc-runner2.2-r3.md) | verified push gate skips traceStands, passing stale PostgreSQL and runtime-read verdicts | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 1 | fixed 89651a23 |
 | [theory-rest.1#1](theory-rest.1.md) | Stored-derived assembly misses alias names; suspected stale upkeep holders | ADAPTED | S-ISO | N-THEORY | small | 1 | open |
 | [borrows.4#3](borrows.4.md) | Key fields partly FK-carried and partly guard-pinned are refused | ADAPTED | S-ISO | N-BORROWS | small | 2 | fixed 854e3595 |
 | [cli.5#1](cli.5.md) | NOT VALID NOT NULL constraint passes drift as a valid one | ADAPTED | S-PLAN | N-MIGRATE | small | 2 | fixed 7c11ddd6 |
@@ -274,8 +274,8 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tc-gate2.3#7](tc-gate2.3.md) | isProvenInitializer accepts getters inside frozen object literals | ADAPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | fixed 73bb6a2 |
 | [tc-mut.1#2](tc-mut.1.md) | Mutant holders miss curried Effect.fn(name)(body, ...pipeables), methods, property assignments | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 2 | fixed 09aea971 |
 | [tc-runner1.2#1](tc-runner1.2.md) | Tree-summed runqueue wait lets a loaded deadlocked tree escape stall detection | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 2 | open |
-| [tc-runner2.1#1](tc-runner2.1.md) | Need-cache release leaks the scope of an open still in flight | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 2 | open |
-| [tc-runner2.1#2](tc-runner2.1.md) | runsOf closes the batch scope under a still-running guarded fiber | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 2 | open |
+| [tc-runner2.1#1](tc-runner2.1.md) | Need-cache release leaks the scope of an open still in flight | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 2 | fixed 12585023 |
+| [tc-runner2.1#2](tc-runner2.1.md) | runsOf closes the batch scope under a still-running guarded fiber | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 2 | fixed 41791b35 |
 | [tests-oracle.4#1](tests-oracle.4.md) | Evaluator and DAG structural defects are reported as reference declines | ACCEPTED | S-TEST | N-ORACLE-REF | small | 2 | open |
 | [tests-oracle.4#2](tests-oracle.4.md) | Declined-term identity drops the variant operation, colliding distinct terms | ACCEPTED | S-TEST | N-ORACLE-REF | small | 2 | open |
 | [tests-oracle.4#4](tests-oracle.4.md) | Reference evaluator imports the compiler's onlyPairsOf | ADAPTED | S-TEST | N-ORACLE-REF | small | 2 | open |
@@ -330,8 +330,8 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tc-mut.1#5](tc-mut.1.md) | Mutant dedup keys on operator, emitting identical mutants twice | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | fixed 09aea971 |
 | [tc-runner1.2#2](tc-runner1.2.md) | Stall window replaced only when whole, discarding mid-window progress | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | open |
 | [tc-runner1.2#3](tc-runner1.2.md) | Stall budget subtracts runtime threads' user+kernel time from user-only CPU | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | open |
-| [tc-runner2.1#3](tc-runner2.1.md) | once() takes its resource in the first caller's ambient scope | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 3 | open |
-| [tc-runner2.3#1](tc-runner2.3.md) | Lost batch isolates only its first case, leaving the crash unnamed | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 3 | open |
+| [tc-runner2.1#3](tc-runner2.1.md) | once() takes its resource in the first caller's ambient scope | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 3 | fixed 6b04c8d1 |
+| [tc-runner2.3#1](tc-runner2.3.md) | Lost batch isolates only its first case, leaving the crash unnamed | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 3 | fixed 92775a21 |
 | [tests-oracle.2#2](tests-oracle.2.md) | Effect.scoped releases the oracle schema name before the case uses it | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 3 | fixed 19d4970e |
 | [tests-oracle.2#3](tests-oracle.2.md) | Second reading runs even after the first comparison disagreed | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 3 | fixed 19d4970e |
 | [tests-oracle.2#8](tests-oracle.2.md) | referenceStatements catches unknown and retries on any ReferenceUnsupported | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 3 | fixed 19d4970e |
@@ -354,7 +354,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [cligen.3#2](cligen.3.md) | $ref siblings ignored by flatten and requirementOf | ADAPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | fixed a2301e34 |
 | [deploy-rest.1#2](deploy-rest.1.md) | operations.md contradicts itself on GRANT TEMPORARY ON DATABASE and DBNAME | ADAPTED | S-PLAN | N-SNAPSHOT | large | 3 | open |
 | [tc-runner1.1#1](tc-runner1.1.md) | Proc stat parsed repeatedly; startedMillis 0 sentinel keeps raced helpers live | ACCEPTED | TOOLCHAIN | N-TC-TESTING | large | 3 | open |
-| [tc-runner2.2-r3#2](tc-runner2.2-r3.md) | One weigher computes every kill edit on run and verified, rehashing per runner | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | large | 3 | open |
+| [tc-runner2.2-r3#2](tc-runner2.2-r3.md) | One weigher computes every kill edit on run and verified, rehashing per runner | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | large | 3 | fixed 765df733 |
 | [tests-oracle.1#5](tests-oracle.1.md) | LoweringInput hands facts and parameter values to lowerings under test | ADAPTED | S-TEST | N-ORACLE-RUNNER | large | 3 | open |
 | [tests-support.1-r2#4](tests-support.1-r2.md) | judgeRun re-walks log per parameter per statement; advice leak; if-filter | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 3 | open |
 | [tests-support.1-r3#3](tests-support.1-r3.md) | Per-parameter re-walk and re-netting overflows subxid cache; block arguments drift | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 3 | open |
@@ -460,8 +460,8 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tc-mut.1#4](tc-mut.1.md) | FuzzTime validated then re-parsed by budgetOf with a catch-all fallback | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 4 | fixed 2e1ab0ec |
 | [tc-prop.1#2](tc-prop.1.md) | Exhaustion specs admit sampled-only budget and window fields | ADAPTED | TOOLCHAIN | N-TC-TESTING | small | 4 | fixed 24c8dc0a |
 | [tc-runner1.2#5](tc-runner1.2.md) | overrunText 'waited' claims every wait answered while one is still open | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 4 | open |
-| [tc-runner2.2#2](tc-runner2.2.md) | collectorOf catchCause, and collectedBy's template list used only as non-empty | ADAPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
-| [tc-runner2.2#3](tc-runner2.2.md) | tokenPropertyOf forks a worker pool before checking the property exists | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.2#2](tc-runner2.2.md) | collectorOf catchCause, and collectedBy's template list used only as non-empty | ADAPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | fixed f0727fdd |
+| [tc-runner2.2#3](tc-runner2.2.md) | tokenPropertyOf forks a worker pool before checking the property exists | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | fixed 2fd0f639 |
 | [tc-runner2.2#4](tc-runner2.2.md) | SeedText accepts seeds beyond 32 bits | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
 | [tc-runner2.2#6](tc-runner2.2.md) | runPackage string-keyed pools, impossible PoolFailed, repeated conductOf, sequential forks | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
 | [tc-runner2.2#7](tc-runner2.2.md) | Per-property pool.usage snapshot makes runPackage quadratic | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
@@ -474,8 +474,8 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tc-runner2.2-r3#7](tc-runner2.2-r3.md) | RunKeying partial callbacks; verdictsAt silently drops weighing failures | ADAPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
 | [tc-runner2.2-r3#8](tc-runner2.2-r3.md) | Silent drops on runner roots and closures; duplicated repository prefix parsing | ADAPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
 | [tc-runner2.2-r3#9](tc-runner2.2-r3.md) | Trimmed -z git output, sentinel runner and seed keys, untouched properties read | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
-| [tc-runner2.3#2](tc-runner2.3.md) | Shrink windows stop on candidates that judgedOf counts as holding | ADAPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
-| [tc-runner2.3#3](tc-runner2.3.md) | isolated runs cases serially, passes over unopened and misuse, keeps unused tapes | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | open |
+| [tc-runner2.3#2](tc-runner2.3.md) | Shrink windows stop on candidates that judgedOf counts as holding | ADAPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | fixed 8a7989f0 |
+| [tc-runner2.3#3](tc-runner2.3.md) | isolated runs cases serially, passes over unopened and misuse, keeps unused tapes | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | fixed b6b2a89d |
 | [tests-oracle.1#3](tests-oracle.1.md) | factSet's ?? [] fallback contradicts factsOf's refusal | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
 | [tests-oracle.1#4](tests-oracle.1.md) | Untagged RunnerSide union told apart by a 'reference' in side predicate | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
 | [tests-oracle.1#6](tests-oracle.1.md) | Flat OracleFailure forces a dummy side on setup stages | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
@@ -580,7 +580,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [laws.3#6](laws.3.md) | RosterDomain and Domain share NativeBody with enforcing natives | ACCEPTED | S-ISO | N-LAWS-REPR | large | 4 | open |
 | [laws.3#7](laws.3.md) | LawIndexRequest: loose block counts, string relation, SuffixColumn over non-text | ACCEPTED | S-PLAN | N-LAWS-REPR | large | 4 | fixed 1317b198 |
 | [laws.3#12](laws.3.md) | FamilyId duplicates FamilyName; familyKey NUL-joined string; TableCheckOrigin string name | ACCEPTED | S-ISO | N-LAWS-REPR | large | 4 | fixed 5e053754 |
-| [tc-runner2.2#1](tc-runner2.2.md) | Delete translateToken and the legacy token migration path | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | large | 4 | open |
+| [tc-runner2.2#1](tc-runner2.2.md) | Delete translateToken and the legacy token migration path | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | large | 4 | fixed 8285a104 |
 | [tests-support.1-r2#5](tests-support.1-r2.md) | Installation never parsed once; JudgeFunction drops PlFunction; judgedPlans pointer reverse-lookup | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 4 | open |
 | [tests-support.1-r3#4](tests-support.1-r3.md) | Unparsed Installation: rescans, prefix role guessing, hand-spelled names, nested Transforms | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 4 | open |
 
@@ -624,8 +624,8 @@ The lanes judge these too; status as above.
 | [tc-prop.1#1](tc-prop.1.md) | Worker coverage split across guide, call-counting need and Property.coverage | N-TC-TESTING | wrong |
 | [tc-prop.1#3](tc-prop.1.md) | Truncated finding with no content | N-TC-TESTING | wrong |
 | [tc-runner1.2#4](tc-runner1.2.md) | Split members/moving collections and the ?? 0 fallback in movedOf | N-TC-TESTING | open |
-| [tc-runner2.2#5](tc-runner2.2.md) | reaches matches a raw path prefix instead of segment boundaries | N-TC-RUNNER | open |
-| [tc-runner2.2#8](tc-runner2.2.md) | process.cpuUsage() missing its baseline in runPackage | N-TC-RUNNER | open |
+| [tc-runner2.2#5](tc-runner2.2.md) | reaches matches a raw path prefix instead of segment boundaries | N-TC-RUNNER | wrong |
+| [tc-runner2.2#8](tc-runner2.2.md) | process.cpuUsage() missing its baseline in runPackage | N-TC-RUNNER | wrong |
 | [tests-oracle.1#1](tests-oracle.1.md) | DDL failure in installations poisons a shared lasting connection | N-ORACLE-RUNNER | wrong |
 | [tests-oracle.1#2](tests-oracle.1.md) | paramTypesKey delimiter collision and incomplete domain identity | N-ORACLE-RUNNER | wrong |
 | [tests-oracle.1#11](tests-oracle.1.md) | rosterCodecOf takes any ScalarType and throws a raw Error | N-ORACLE-RUNNER | wrong |
