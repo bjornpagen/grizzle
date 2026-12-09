@@ -293,6 +293,7 @@ const namedOf = (reason: CliError["reason"]): Named => {
 		case "ConfigReadsGenerated":
 		case "InstallationsUnloaded":
 		case "AbandonedInstallation":
+		case "CommittedFilesRefused":
 		case "SchemaClaimed":
 		case "SettingRefused":
 		case "SchemaEntryRefused":
@@ -865,10 +866,21 @@ export const metaEdited = (edit: MetaEdit, e: MetaEditCase, decided: string) =>
 				)
 			}
 			const migrated = (yield* cli(ws, ["migrate", configName])).report
-			assert.deepEqual(
-				{ outcome: migrated.outcome, code: migrated.code },
-				{ outcome: "ran", code: 1 },
-				`${edit}: migrate refused before connecting`
+			assert.ok(migrated.outcome === "refused", `${edit}: migrate ${migrated.outcome}`)
+			const committedRefusal = migrated.refusal
+			assert.ok(
+				committedRefusal instanceof CliError &&
+					committedRefusal.reason._tag === "CommittedFilesRefused",
+				`${edit}: migrate refused before connecting by ${committedRefusal._tag}`
+			)
+			assert.equal(migrated.code, 1, `${edit}: migrate's status`)
+			containsEqual(
+				Arr.map(committedRefusal.reason.findings, (f) => ({
+					kind: f.kind,
+					where: entryOf(f.where)
+				})),
+				finding,
+				`${edit}: migrate's refusal`
 			)
 			const edited = yield* Effect.result(locks)
 			failed(edited, `${edit}: the lock report reads it`)

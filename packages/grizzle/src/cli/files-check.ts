@@ -132,8 +132,6 @@ export interface SchemaCheck {
 	readonly folders: number
 }
 
-export const findingText = (f: CheckFinding): string => `${f.where}: ${f.problem}; ${f.fix}`
-
 /** A statement of a committed file that states a literal pack, where it is: what check holds to its content. */
 export interface PackStatement {
 	readonly where: string
@@ -475,10 +473,6 @@ export const checkFiles = (
 			})
 		)
 	)
-
-/** The findings of every check. */
-export const findingsOf = (checks: ReadonlyArray<SchemaCheck>): number =>
-	Arr.reduce(checks, 0, (n, c) => n + c.findings.length)
 
 /** The target a committed installation is migrated to: its snapshot, with every folder as its tree's read parsed it. */
 export const targetOf = (read: CommittedInstallation): MigrationTarget => ({

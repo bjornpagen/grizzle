@@ -7,6 +7,7 @@ import {
 } from "#adapter/errors/failures.ts"
 import { type MetaFault, metaFaultText } from "#adapter/migrate/errors.ts"
 import type { ServedRefusal } from "#adapter/served/compile.ts"
+import type { CheckFinding } from "#cli/files-check.ts"
 import type { LoginFileKind } from "#cli/files.ts"
 import type { DeclarationRefused } from "#cli/renames.ts"
 import type { WorkloadPlace } from "#compiler/plan/change.ts"
@@ -760,6 +761,21 @@ export class SchemaClaimed extends Data.TaggedError("SchemaClaimed")<{
 	}
 }
 
+/** A finding as `grizzle check` prints it and CommittedFilesRefused states it: where, what, and its fix. */
+export const findingText = (f: CheckFinding): string => `${f.where}: ${f.problem}; ${f.fix}`
+
+/**
+ * migrate's check of the committed files it would apply (files-check.ts checkFiles, every check `grizzle check` runs
+ * over them, compiling nothing) found `findings`, each stating its own fix, so it refused before connecting: nothing ran.
+ */
+export class CommittedFilesRefused extends Data.TaggedError("CommittedFilesRefused")<{
+	readonly findings: Arr.NonEmptyReadonlyArray<CheckFinding>
+}> {
+	override get message(): string {
+		return `the committed files migrate would apply hold ${this.findings.length} finding${this.findings.length === 1 ? "" : "s"} grizzle check reports, so it refused before connecting and nothing ran:\n${Arr.join(Arr.map(this.findings, findingText), "\n")}`
+	}
+}
+
 /** The migrations directory of `schema`, `directory`, could not be read, for `cause`. */
 export class TreeUnread extends Data.TaggedError("TreeUnread")<{
 	readonly declared: string
@@ -1092,6 +1108,7 @@ type CliReason =
 	| ConnectionEnvironmentRefused
 	| TreeRefused
 	| AbandonedInstallation
+	| CommittedFilesRefused
 	| SchemaClaimed
 	| TreeUnread
 	| FolderExists
@@ -1129,6 +1146,7 @@ const stageOf: { readonly [Tag in CliReason["_tag"]]: CliStage } = {
 	ConnectionEnvironmentRefused: "environment",
 	TreeRefused: "filesystem",
 	AbandonedInstallation: "filesystem",
+	CommittedFilesRefused: "filesystem",
 	SchemaClaimed: "filesystem",
 	TreeUnread: "filesystem",
 	FolderExists: "filesystem",
@@ -1167,6 +1185,7 @@ const fixOf: { readonly [Tag in CliReason["_tag"]]: CliFix } = {
 	ConnectionEnvironmentRefused: "environment",
 	TreeRefused: "filesystem",
 	AbandonedInstallation: "filesystem",
+	CommittedFilesRefused: "own",
 	SchemaClaimed: "filesystem",
 	TreeUnread: "filesystem",
 	FolderExists: "filesystem",
@@ -1221,6 +1240,7 @@ export class CliError extends Data.TaggedError("CliError")<{ readonly reason: Cl
 			case "ConnectionEnvironmentRefused":
 			case "MigrationsUnread":
 			case "DraftInputUnread":
+			case "CommittedFilesRefused":
 				return undefined
 			case "TreeRefused":
 			case "AbandonedInstallation":

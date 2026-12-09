@@ -204,7 +204,7 @@ const program = Effect.fn("program")(function* (
 			return yield* Effect.flatMap(configAt(line.config, cwd, load, silentPhases), ({ config }) =>
 				Effect.flatMap(
 					Effect.promise(() => import("#cli/migrate.ts")),
-					(m) => m.deployCommand(command, config, cwd)
+					(m) => m.deployCommand(command, config)
 				)
 			)
 		}

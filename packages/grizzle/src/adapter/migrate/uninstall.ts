@@ -270,7 +270,7 @@ export const installationRoles = Effect.fn("installationRoles")(function* (input
  * roles in the cluster in one transaction, which PostgreSQL's refusal rolls back whole (see the header), under every
  * target's apply lock (uninstallOnSession).
  */
-export const uninstall = Effect.fn("uninstall")(function* (input: {
+export const uninstallTargets = Effect.fn("uninstallTargets")(function* (input: {
 	readonly connection: MigrationConnection
 	readonly targets: ReadonlyArray<MigrationTarget>
 }): Effect.fn.Return<UninstallReport, MigrateError, Scope.Scope> {

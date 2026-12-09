@@ -154,6 +154,24 @@ grizzle uninstall <config> [--schema <schema>]
 configured schema: it is accepted only when the directory commits several, and `uninstall`, which drops one
 installation, needs it there, refusing to choose for you (`SchemaChoiceRefused`, a usage error).
 
+A program deploys without spawning the command line: `@bjornpagen/grizzle/deploy` holds `migrate`, `drift`, `roles`
+and `uninstall` as Effects over a `Deployment`, the configuration's `migrations` (absolute), `rolePrefixBytes` and
+`connection`, and the installation an `Option` of a schema chooses. The commands run exactly these and render what they
+return, so a program is refused as the command line is: a `CliError` before the apply runner, whose `reason` is a
+tagged class (`CommittedFilesRefused` holds the findings of the committed files migrate refused to apply, each with its
+fix, their paths relative to the migrations directory's parent; `SchemaChoiceRefused`, `ConnectionRefused` and the
+rest), or a `MigrateError` in it, whose `stage` says what the database holds.
+
+```ts
+import * as gDeploy from "@bjornpagen/grizzle/deploy"
+import { Option } from "effect"
+import config from "./grizzle.config.ts"
+
+const deployment: gDeploy.Deployment = { ...config, migrations: `${import.meta.dirname}/migrations` }
+/** Applies every committed installation's pending migrations: a SchemaApplyReport each. */
+export const deploy = gDeploy.migrate(deployment, Option.none())
+```
+
 `--name` is lowercase ASCII letters and digits in words joined by `_` or `-`, at most 240 characters, so that the folder `<timestamp>_<name>` fits
 one file name (NAME_MAX, 255 bytes); without it, a drafted folder is named after its change. The timestamp is the
 committed chain's, never a clock's: a schema's first folder is `19700101000000`, each later one the second after the

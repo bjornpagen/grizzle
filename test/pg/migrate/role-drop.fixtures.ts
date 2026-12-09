@@ -4,7 +4,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Exit, Option, Scope } from "effect"
-import { uninstall } from "#adapter/migrate/uninstall.ts"
+import { uninstallTargets } from "#adapter/migrate/uninstall.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -235,7 +235,7 @@ const dropCase = (k: Box, c: Case<RoleDropFeature>, own: Scope.Scope) =>
 		if (k.drop === "uninstall") {
 			const met = yield* opening
 			opened.push(met)
-			yield* uninstall({
+			yield* uninstallTargets({
 				connection: migrationConnection(substrate, m.ambientOwner.credentials),
 				targets: [parsedTarget({ snapshot: m.snapshot, folders: m.folders })]
 			})

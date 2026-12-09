@@ -3,8 +3,8 @@ import type { CompileCommand } from "#cli/args.ts"
 import { check } from "#cli/check.ts"
 import { type ConfigFile, readsNothingGenerated, type ResolvedConfig } from "#cli/config.ts"
 import { draftKey, grizzleCheckout } from "#cli/draft-inputs.ts"
-import type { CliError } from "#cli/errors.ts"
-import { findingText, type SchemaCheck } from "#cli/files-check.ts"
+import { type CliError, findingText } from "#cli/errors.ts"
+import type { SchemaCheck } from "#cli/files-check.ts"
 import {
 	chosenSchemas,
 	type DraftMarker,

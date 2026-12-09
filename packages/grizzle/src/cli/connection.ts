@@ -5,7 +5,7 @@ import { startupVariableSet } from "#adapter/connection/environment.ts"
 import { ConnectionEnvironmentRefused } from "#adapter/errors/failures.ts"
 import type { MigrationConnection } from "#adapter/migrate/session.ts"
 import type { GrizzleConfig, MigrationConnectionConfig } from "#adapter/types/config.ts"
-import type { ResolvedConfig } from "#cli/config.ts"
+import { malformedSetting } from "#cli/config.ts"
 import {
 	type CliError,
 	ConnectionFailed,
@@ -14,7 +14,7 @@ import {
 	thrownOf
 } from "#cli/errors.ts"
 import type { RolePrefixBound } from "#compiler/plan/common.ts"
-import { prefixPastBound } from "#compiler/plan/migrate.ts"
+import { parseRolePrefixBound, prefixPastBound } from "#compiler/plan/migrate.ts"
 
 /**
  * Where `grizzle migrate`, `grizzle drift`, `grizzle roles` and `grizzle uninstall` connect: the configuration's
@@ -89,16 +89,20 @@ const withinBound = (
 }
 
 /**
- * Where `grizzle migrate`, `grizzle drift`, `grizzle roles` and `grizzle uninstall` connect: the configuration's
- * connection, run once here, the one place a command runs it, in a process environment that sends no startup
- * variable (ownerEnvironment), under a role prefix within the configuration's rolePrefixBytes (withinBound).
+ * Where a deployment's commands connect (migrate.ts Deployment): its connection, run once here, the one place a command
+ * runs it, in a process environment that sends no startup variable (ownerEnvironment), under a role prefix within its
+ * rolePrefixBytes (withinBound), which is refused (SettingRefused) where it is no integer from 0 to maxRolePrefixBytes.
  */
-export const migrationConnection = (
-	config: ResolvedConfig
-): Effect.Effect<MigrationConnection, CliError, FileSystem.FileSystem | Path.Path> =>
-	ownerEnvironment.pipe(
-		Effect.andThen(runConnection(config.connection)),
-		Effect.flatMap((connection) =>
-			Effect.fromResult(withinBound(connection, config.rolePrefixBytes))
-		)
-	)
+export const migrationConnection = (deployment: {
+	readonly rolePrefixBytes: number
+	readonly connection: GrizzleConfig["connection"]
+}): Effect.Effect<MigrationConnection, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		yield* ownerEnvironment
+		const bound = parseRolePrefixBound(deployment.rolePrefixBytes)
+		if (bound === undefined) {
+			return yield* Effect.fromResult(malformedSetting("rolePrefixBytes"))
+		}
+		const connection = yield* runConnection(deployment.connection)
+		return yield* Effect.fromResult(withinBound(connection, bound))
+	})

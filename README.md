@@ -1042,7 +1042,7 @@ Enable `allowImportingTsExtensions` and `nodenext` (or `bundler`) module resolut
 ### Entry points
 
 Import each entry as a namespace (`import * as g from "@bjornpagen/grizzle"`, `gRuntime`, `gDomain`, `gClient`,
-`gHttp`, `gCompile`, `gDynamic`, `gLocks`):
+`gHttp`, `gCompile`, `gDynamic`, `gLocks`, `gDeploy`):
 
 | Import | As | What it holds |
 | --- | --- | --- |
@@ -1054,6 +1054,7 @@ Import each entry as a namespace (`import * as g from "@bjornpagen/grizzle"`, `g
 | `@bjornpagen/grizzle/compile` | `gCompile` | In-process compiler tools for tests: `compileServed`, `compileServedMoved`, `insertPreview`, `rowEvaluator`, `lawsOf`, `indexesOf`, `plannedQueriesOf`. |
 | `@bjornpagen/grizzle/dynamic` | `gDynamic` | Builders for relations, rosters, and `records` whose names are determined at runtime. |
 | `@bjornpagen/grizzle/locks` | `gLocks` | `migrationLocks`: peak lock demand of a migrations directory for sizing `max_locks_per_transaction`. |
+| `@bjornpagen/grizzle/deploy` | `gDeploy` | `migrate`, `drift`, `roles`, `uninstall`: the commands over a configuration's committed migrations as Effects over its `Deployment`, the command line's own code path, refused with `CliError` or `MigrateError`. |
 
 ## CLI, configuration and connecting
 

@@ -21,6 +21,7 @@
 		"./domain": "./src/domain.ts",
 		"./client": "./src/client.ts",
 		"./compile": "./src/compile.ts",
+		"./deploy": "./src/deploy.ts",
 		"./dynamic": "./src/dynamic.ts",
 		"./locks": "./src/locks.ts",
 		"./http": "./src/http/index.ts",

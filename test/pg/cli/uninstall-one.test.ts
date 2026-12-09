@@ -53,7 +53,7 @@ export const uninstallDropsTheOneInstallationItsCommandLineNames = property.exha
 		kills: [
 			{
 				file: "packages/grizzle/src/cli/migrate.ts",
-				original: '\t\t\tcommand.kind === "uninstall" && committed.length > 1\n',
+				original: '\t\t\tcommand === "uninstall" && committed.length > 1\n',
 				replacement: "\t\t\tfalse\n",
 				why: "grizzle uninstall without --schema drops every committed installation, both of the case's, every row of each."
 			},

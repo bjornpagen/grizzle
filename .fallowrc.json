@@ -249,6 +249,13 @@
 				"patterns": ["packages/grizzle/src/cli/{bin,main,run}.ts"]
 			},
 			{
+				// @bjornpagen/grizzle/deploy: the commands over the committed files as Effects (cli/migrate.ts), which loads what
+				// those commands load and no more: its rule is committed-cli's, and committed-cli by value, so it loads no schema and
+				// no compiler, as the bin running them does not.
+				"name": "deploy-entry",
+				"patterns": ["packages/grizzle/src/deploy.ts"]
+			},
+			{
 				// What generate and check load beyond the commands over the committed files (committed-install): drafting and
 				// rendering a migration, the installation's DDL and its indexes, a data step's re-check
 				// (physical/ddl/recheck.ts), the workload's access compile, and their facade (plan/migration.ts). No
@@ -2355,6 +2362,48 @@
 					"browser-core",
 					"committed-adapter",
 					"committed-adapter-install",
+					"committed-deploy",
+					"committed-install",
+					"committed-physical",
+					"committed-program",
+					"core",
+					"dsl-adapter",
+					"dsl-core",
+					"dsl-ir",
+					"dsl-program",
+					"dsl-runtime",
+					"dsl-schema",
+					"grizzle-text",
+					"ir",
+					"live-served",
+					"openapi",
+					"runtime",
+					"served",
+					"sql",
+					"sql-printer",
+					"values"
+				],
+				"allowTypeOnly": [
+					"adapter",
+					"adapter-install",
+					"cli",
+					"deploy",
+					"install",
+					"physical",
+					"plan",
+					"program",
+					"schema",
+					"types"
+				]
+			},
+			{
+				"from": "deploy-entry",
+				"allow": [
+					"adapter-runtime",
+					"browser-core",
+					"committed-adapter",
+					"committed-adapter-install",
+					"committed-cli",
 					"committed-deploy",
 					"committed-install",
 					"committed-physical",
