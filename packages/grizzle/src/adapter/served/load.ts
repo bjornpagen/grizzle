@@ -441,20 +441,16 @@ export const loadServed = (file: ServedFile, name: string): Result.Result<Loaded
 		const codes = rosterCodebook(file.rosters)
 		const bind: BindContext = { options: rowOptions, names: codeNames(codes) }
 		const patterns = ServedPatterns.of(file.matchers)
-		const roles: Array<LoadedRole> = []
-		for (const role of file.roles) {
-			roles.push(
-				yield* Result.mapError(
-					loadRole(role, file, codes, bind, patterns),
-					(reason) => new OpenError({ reason })
-				)
+		const [first, ...rest] = file.roles
+		const loaded = (role: ServedRoleForm) =>
+			Result.mapError(
+				loadRole(role, file, codes, bind, patterns),
+				(reason) => new OpenError({ reason })
 			)
-		}
-		if (!Arr.isReadonlyArrayNonEmpty(roles)) {
-			return yield* new ServedLoginRefused({ login: name, file: file.login }).pipe(
-				refusedFile,
-				Result.fail
-			)
+		const head = yield* loaded(first)
+		const roles: Arr.NonEmptyArray<LoadedRole> = [head]
+		for (const role of rest) {
+			roles.push(yield* loaded(role))
 		}
 		return {
 			login: file.login,

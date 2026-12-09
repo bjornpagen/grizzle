@@ -84,40 +84,45 @@ export const conservativeServed = <L extends AnyLogin>(
 ): Effect.Effect<ServedLogin<L>, ServedRefusal | CompileError | UnservedMember | RoleSetupError> =>
 	Effect.gen(function* () {
 		const file = (yield* servedOver(installed, login, workloads)).file
-		const roles: Array<ServedRoleForm> = []
-		for (const form of file.roles) {
-			const reached = defined(
-				Option.getOrUndefined(
-					Arr.findFirst(Rec.values(login.roles), (r) => r.role.name === form.name)
-				),
-				`role ${form.name} of login ${login.name}`
-			)
-			const role = yield* servedRoleContext(installed, reached)
-			const programs = yield* fromEngine(programsOn(role.schema, workloads))
-			const members: Array<ServedMember> = []
-			for (const member of form.members) {
-				if (member.kind !== "change") {
-					members.push(member)
-					continue
-				}
-				const changes = defined(
+		const conservativeRole = (form: ServedRoleForm) =>
+			Effect.gen(function* () {
+				const reached = defined(
 					Option.getOrUndefined(
-						Arr.findFirst(programs, (program) =>
-							program.kind === "changeSet" && program.name === member.name
-								? Option.some(program.value)
-								: Option.none()
-						)
+						Arr.findFirst(Rec.values(login.roles), (r) => r.role.name === form.name)
 					),
-					`the ChangeSet of member ${member.name}`
+					`role ${form.name} of login ${login.name}`
 				)
-				members.push({
-					...member,
-					variants: yield* Effect.fromResult(
-						conservativeVariants(role, changes, member.variants, new Set())
+				const role = yield* servedRoleContext(installed, reached)
+				const programs = yield* fromEngine(programsOn(role.schema, workloads))
+				const members: Array<ServedMember> = []
+				for (const member of form.members) {
+					if (member.kind !== "change") {
+						members.push(member)
+						continue
+					}
+					const changes = defined(
+						Option.getOrUndefined(
+							Arr.findFirst(programs, (program) =>
+								program.kind === "changeSet" && program.name === member.name
+									? Option.some(program.value)
+									: Option.none()
+							)
+						),
+						`the ChangeSet of member ${member.name}`
 					)
-				})
-			}
-			roles.push({ ...form, members })
+					members.push({
+						...member,
+						variants: yield* Effect.fromResult(
+							conservativeVariants(role, changes, member.variants, new Set())
+						)
+					})
+				}
+				return { ...form, members }
+			})
+		const [first, ...rest] = file.roles
+		const roles: Arr.NonEmptyArray<ServedRoleForm> = [yield* conservativeRole(first)]
+		for (const form of rest) {
+			roles.push(yield* conservativeRole(form))
 		}
 		const text = yield* fromEngine(servedText({ ...file, roles }))
 		return served<L>(jsonOf(text), login.name)

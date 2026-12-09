@@ -804,6 +804,30 @@ export const servedFile = (json: unknown): Result.Result<ServedFile, CompileErro
 		for (const [at, entry] of shared.entries()) {
 			table.push(reader.value(entry, [sharedKey, at]))
 		}
-		return trusted<ServedFile>({ ...trusted<object>(reader.value(members, [])), rosters: codes })
+		const read = reader.value(members, [])
+		if (!isPlainRecord(read)) {
+			return unread([], "a served file's members, a record")
+		}
+		fileRoles(read["roles"])
+		return trusted<ServedFile>({ ...read, rosters: codes })
 	})
+}
+
+/**
+ * The file's roles read at its frame (ServedFile `roles`): a list of one role at least, each a record under a name no
+ * other holds, as a login declares them; refused at `roles` otherwise, so no load reads a login of no role or two
+ * roles of one name.
+ */
+const fileRoles = (roles: unknown): void => {
+	const names = new Set<string>()
+	if (!isList(roles) || roles.length === 0) {
+		return unread(["roles"], "the login's roles, one at least")
+	}
+	for (const [at, role] of roles.entries()) {
+		const name = isPlainRecord(role) ? role["name"] : undefined
+		if (typeof name !== "string" || names.has(name)) {
+			return unread(["roles", at], "a role under a name no other role of the login holds")
+		}
+		names.add(name)
+	}
 }

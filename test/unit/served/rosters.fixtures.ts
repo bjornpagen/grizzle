@@ -96,11 +96,12 @@ const featuresOf = (codes: RosterCodes): ReadonlyArray<Feature> => {
 }
 
 /**
- * A served file holding `rosters` and no member besides: the writer walks a file's members as values of any shape, so
- * rosters alone are a file it writes.
+ * A served file holding `rosters` and one role of a name alone, no member besides: the writer walks a file's members
+ * as values of any shape, and its reader holds a file to a login's roles, one at least, so a role's name and the
+ * rosters are a file it writes and reads.
  */
 const fileOf = (rosters: ReadonlyArray<readonly [DeclaredName, RosterCodes]>): ServedFile =>
-	trusted<ServedFile>({ rosters: new Map(rosters) })
+	trusted<ServedFile>({ rosters: new Map(rosters), roles: [{ name: "role" }] })
 
 /** The JSON value of a served file's text, the roster `turned`'s live codes all turned to holes. */
 const holesOnly = (text: TextChunks, turned: DeclaredName): unknown => {

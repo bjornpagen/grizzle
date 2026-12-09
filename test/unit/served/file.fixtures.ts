@@ -216,6 +216,33 @@ const repeatedShapes = (json: unknown): ReadonlyArray<string> => {
 	)
 }
 
+/**
+ * `json`, a served file's JSON value, with its first role standing again after its last, as its writer would list it
+ * (a list as it is, or a revived list listing the item's index where it lists the first's), and the index it stands at.
+ */
+const withFirstRoleTwice = (json: unknown): { readonly json: unknown; readonly at: number } => {
+	const roles = isRecord(json) ? json["roles"] : undefined
+	if (isList(roles)) {
+		return { json: { ...trustedRecord(json), roles: [...roles, roles[0]] }, at: roles.length }
+	}
+	const items = isRecord(roles) ? roles["~a"] : undefined
+	const at = isRecord(roles) ? roles["~"] : undefined
+	if (!isList(items) || !isList(at)) {
+		return assert.fail("a served file's roles, a list or a revived list")
+	}
+	return {
+		json: {
+			...trustedRecord(json),
+			roles: { "~a": [...items, items[0]], "~": at.includes(0) ? [...at, items.length] : at }
+		},
+		at: items.length
+	}
+}
+
+/** A record's members, as a spread reads them. */
+const trustedRecord = (json: unknown): Readonly<Record<string, unknown>> =>
+	isRecord(json) ? json : assert.fail("a served file's JSON value, a record")
+
 /** The file `json` reads back as, or none where the reader refuses it: a file missing a member its reader needs. */
 const readsBack = (json: unknown): ServedFile | undefined => {
 	const read = servedFile(json)
@@ -401,6 +428,17 @@ const readsBackWhole = (dir: ScratchDir, file: ServedFile, pick: number, printed
 				printed
 			)
 		}
+		assert.deepEqual(
+			unreadAt(isRecord(json) ? { ...json, roles: [] } : json, "the file of no role", printed),
+			["roles"],
+			`the file of no role is refused at its roles\n${printed()}`
+		)
+		const twice = withFirstRoleTwice(json)
+		assert.deepEqual(
+			unreadAt(twice.json, "the file holding its first role twice", printed),
+			["roles", twice.at],
+			`the file holding its first role twice is refused at the second\n${printed()}`
+		)
 		const paths = memberPaths(json, [])
 		const dropped = paths[pick % paths.length]
 		if (dropped !== undefined) {

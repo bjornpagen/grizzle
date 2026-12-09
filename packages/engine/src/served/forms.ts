@@ -101,8 +101,12 @@ export type ServedFile = {
 	 * each index stay in snapshot.json.
 	 */
 	readonly tables: ServedTables
-	/** The login's roles, in the login's declared order. */
-	readonly roles: ReadonlyArray<ServedRoleForm>
+	/**
+	 * The login's roles, in the login's declared order, one at least and each under a name no other holds, as a login
+	 * declares them; a file whose roles are none or repeat a name is refused where it is read (served/json.ts
+	 * servedFile).
+	 */
+	readonly roles: NonEmptyReadonlyArray<ServedRoleForm>
 	/**
 	 * Each records (program/records.ts records) its base's levels list whose relation the login's statements read or
 	 * write, by its stem (ServedRecords): what a served login's recordedOf reads a found row's text and the insert of found

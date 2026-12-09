@@ -101,6 +101,12 @@ export const aServedFileReadsBackEveryDrawnLoginsFileAsTheRuntimeReadsItAndNoMem
 				why: "A written relation's heading served as its fields whole, each column's handle, position, description and writing beside the name and type its Heading declares, as every served file of a writer held them before: qti-pie's author_app held 512 such columns across its roles' refusals, its result_suite 876 and seated 7, grizzle's own server 10; declared members alone fails."
 			},
 			{
+				file: "packages/engine/src/served/json.ts",
+				original: '\t\tfileRoles(read["roles"])\n',
+				replacement: "",
+				why: "A file of no role, or holding one role twice, is read as a login's: the layer refuses the first as another login's file, and served dies on the second."
+			},
+			{
 				file: "packages/engine/src/core/formatted.ts",
 				original: "\treturn format === formatOf[file]",
 				replacement: "\treturn true",

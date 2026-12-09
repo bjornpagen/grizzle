@@ -552,7 +552,7 @@ export const servedFileOf = (
 ): Result.Result<ServedFile, CompileError | UnservedMember | RefusedProgram> =>
 	Result.gen(function* () {
 		const { login, snapshot } = compiled
-		const [first] = compiled.roles
+		const [first, ...rest] = compiled.roles
 		if (first === undefined) {
 			defect("a compiled login holds a role")
 		}
@@ -560,9 +560,10 @@ export const servedFileOf = (
 		const [root] = snapshot.base
 		const ledger = yield* toResult(ledgerStatements(schema))
 		const role = yield* toResult(loginStem(login))
-		const roles = yield* Result.all(
-			Arr.map(compiled.roles, (layered) => roleOf(layered, compiled.footprints))
-		)
+		const roles = yield* Result.all([
+			roleOf(first, compiled.footprints),
+			...Arr.map(rest, (layered) => roleOf(layered, compiled.footprints))
+		])
 		const used = servedRosters(roles)
 		const source = snapshot.derived.live
 		const uncovered = uncoveredOf(roles, source)

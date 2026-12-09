@@ -1,4 +1,3 @@
-import * as Arr from "effect/Array"
 import * as Formatter from "effect/Formatter"
 import type * as Result from "effect/Result"
 import { toResult } from "#adapter/engine.ts"
@@ -16,7 +15,6 @@ import type { AnyLogin, AnyRole } from "#compiler/plan/common.ts"
 import {
 	builtMark,
 	CompileError,
-	defect,
 	malformedDescription,
 	parseRolePrefix,
 	roleInSpace,
@@ -71,6 +69,17 @@ const noDecoder: ServedDecoder = Object.freeze({ kind: "none" })
 const decoderOf = <L>(login: string, live: ServedLive): DecoderOf<L> =>
 	trusted<DecoderOf<L>>(servedDecoder(login, live))
 
+/**
+ * The record of tokens served builds, one under each of the file's role names, as L's roles (ServedRoles<L>, a mapped
+ * type over them) through the one door, trusted: L has no runtime value, and a record built key by key is beyond what
+ * TypeScript checks against a mapped type. The file is L's: the layer refuses one of another login
+ * (ServedLoginRefused), `grizzle check` holds it to L's compile, and its reader refuses one whose roles repeat a name
+ * (served/json.ts servedFile), so each of its roles is one token.
+ */
+const rolesOf = <L>(
+	tokens: Readonly<Record<string, ServedRole<unknown, unknown>>>
+): ServedRoles<L> => trusted<ServedRoles<L>>(tokens)
+
 /** The decoder login a served file's live source names: none where it holds none. */
 const servedDecoder = (login: string, live: ServedLive): ServedDecoder => {
 	switch (live.kind) {
@@ -80,17 +89,6 @@ const servedDecoder = (login: string, live: ServedLive): ServedDecoder => {
 			return Object.freeze({ ...builtMark, kind: "decoderLogin", login, stem: live.stem })
 	}
 }
-
-/**
- * The one site of the fact that the record of tokens served builds, one under each of the file's role names, is
- * ServedRoles<L>, a mapped type over L's roles: L has no runtime value, and a record built key by key is beyond what
- * TypeScript checks against a mapped type. Its check is the part a runtime can read: the record's own keys are exactly
- * the file's role names. The file is L's: the layer refuses one of another login (ServedLoginRefused), and `grizzle
- * check` holds it to L's compile.
- */
-const isServedRoles = <L>(roles: object, names: ReadonlyArray<string>): roles is ServedRoles<L> =>
-	Reflect.ownKeys(roles).length === names.length &&
-	Arr.every(names, (name) => Reflect.has(roles, name))
 
 /**
  * What a layer reads of a served login served built (servedLoginRead): its name, its base's and its file, as served read
@@ -126,21 +124,16 @@ export const served = <L extends AnyLogin>(file: unknown, name: string): ServedL
 		throw reading.error
 	}
 	const read = reading.value
-	const roles: Record<string, ServedRole<unknown, unknown>> = {}
-	const names = Arr.map(read.roles, (role) => role.name)
+	const tokens: Record<string, ServedRole<unknown, unknown>> = {}
 	for (const role of read.roles) {
-		roles[role.name] = servedRole(read.base, name, role.name)
-	}
-	Object.freeze(roles)
-	if (!isServedRoles<L>(roles, names)) {
-		defect("served builds one token under each of its file's role names")
+		tokens[role.name] = servedRole(read.base, name, role.name)
 	}
 	const login: ServedLogin<L> = Object.freeze({
 		...builtMark,
 		kind: "servedLogin",
 		name,
 		base: read.base,
-		roles,
+		roles: rolesOf<L>(Object.freeze(tokens)),
 		decoder: decoderOf<L>(name, read.live),
 		file: read
 	})
