@@ -1,32 +1,19 @@
-import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
-import {
-	Array as Arr,
-	Data,
-	Effect,
-	Option,
-	Order,
-	Predicate,
-	Record,
-	Result,
-	String as Str
-} from "effect"
+import { jsonText } from "@bjornpagen/grizzle-text/utf8"
+import { Array as Arr, Effect, Option, Order, Record, Result, String as Str } from "effect"
 import { expression, expressionsOf } from "#check/path-items.ts"
 import type { AuthorConfig, ConfigAlias, OperationOverride } from "#model/author-config.ts"
-import { defsKeyOf } from "#model/defs-ref.ts"
 import type {
-	MediaAlternative,
 	NamingAlias,
 	Operation,
 	Parameter,
 	SecurityScheme,
 	TokenSchemeKind
 } from "#model/entities.ts"
-import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
-import { escapeToken, formatPointer, parsePointer } from "#model/pointer.ts"
+import { escapeToken, formatPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { constantOf } from "#names/constant.ts"
-import { flattenBody, isPositionalBody } from "#names/flatten.ts"
+import { flattenBody, isBooleanSchema, isPositionalBody } from "#names/flatten.ts"
 import type { BodyFlag, BodyFlagKind, SkippedProperty } from "#names/flatten.ts"
 import type { EmptyFold, FoldNote, Folded, SafeFileSegment, SafeIdentifier } from "#names/fold.ts"
 import {
@@ -60,12 +47,6 @@ export type PartOptionKind =
 	| { readonly kind: "header"; readonly name: string }
 
 /**
- * A body flag's kind in the plan: a flattened kind, or `secret-file` for a `format: password`
- * string property whose value is read from a file or stdin and never echoed (design 13.1 R4).
- */
-type BodyKind = BodyFlagKind | "secret-file"
-
-/**
  * Where a flag's value goes: a parameter by location and wire name, a body field by its RFC 6901
  * pointer relative to the body root (`""` for `--body` and `--body-file`), for the listed media, or
  * an option of the multipart part at `part` (the part flag's body pointer). `pointer` is what
@@ -83,7 +64,7 @@ export type FlagSource =
 	  }
 	| {
 			readonly _tag: "Body"
-			readonly kind: BodyKind
+			readonly kind: BodyFlagKind
 			readonly media: readonly string[]
 			readonly pointer: string
 			readonly repeated: boolean
@@ -419,66 +400,6 @@ const parameterName = (
 	const renamed = key === undefined ? undefined : own(override?.parameters, key)?.flag
 
 	return foldKebab(renamed ?? parameter.wireName)
-}
-
-/**
- * A `$ref` chain in the schema store could not be followed: the target is missing, the form is not
- * `#/$defs/<key>`, or the chain returns to a key it has passed, a cycle schema normalization breaks.
- * Earlier stages refuse such inputs, so this is a defect.
- */
-class UnresolvedSchemaRef extends Data.TaggedError("UnresolvedSchemaRef")<{
-	readonly key: string
-}> {}
-
-/**
- * Whether a stored schema is `type: "boolean"` after its `$ref` chain. Each key is settled once per
- * memo, so total work is bounded by the store size; a chain that returns to a key it has passed is
- * a cycle, `UnresolvedSchemaRef`, so the chain ends.
- */
-export const isBooleanSchema = (
-	defs: JsonObject,
-	memo: Map<string, boolean>,
-	key: string
-): Result.Result<boolean, UnresolvedSchemaRef> => {
-	const chain: string[] = []
-	const settle = (value: boolean): Result.Result<boolean, UnresolvedSchemaRef> => {
-		for (const visited of chain) {
-			memo.set(visited, value)
-		}
-
-		return Result.succeed(value)
-	}
-
-	let current = key
-	for (;;) {
-		const known = memo.get(current)
-		if (known !== undefined) {
-			return settle(known)
-		}
-
-		if (Arr.contains(chain, current)) {
-			return Result.fail(new UnresolvedSchemaRef({ key: current }))
-		}
-
-		chain.push(current)
-
-		const node = Option.filter(Record.get(defs, current), isObject)
-		if (Option.isNone(node)) {
-			return Result.fail(new UnresolvedSchemaRef({ key: current }))
-		}
-
-		const { $ref: ref, type } = node.value
-		if (ref === undefined) {
-			return settle(type === "boolean")
-		}
-
-		const next = Predicate.isString(ref) ? defsKeyOf(ref) : undefined
-		if (next === undefined) {
-			return Result.fail(new UnresolvedSchemaRef({ key: current }))
-		}
-
-		current = next
-	}
 }
 
 const runtimeScheme = (
@@ -925,7 +846,6 @@ export interface Draft {
  * read-only body property is offered (S30-31).
  */
 export interface DraftContext {
-	readonly booleans: Map<string, boolean>
 	readonly collector: Collector
 	readonly credentialFlags: ReadonlySet<string>
 	readonly defs: JsonObject
@@ -965,322 +885,128 @@ const draftParameter = (
 	context: DraftContext,
 	parameter: Parameter,
 	keys: readonly string[]
-): Effect.Effect<Option.Option<DraftFlag | DraftPositional>> =>
-	Effect.gen(function* draft() {
-		const { operation, site } = subject
-		const { collector } = context
-		const { pointer } = parameter.origin
-		const hint = parameterHint(site, keys[0] ?? `${parameter.location}:${parameter.wireName}`)
-		if (keys.length > 1) {
-			collector.report(
-				operation,
-				code("CFG-1", "ambiguous-override"),
-				"Parameter",
-				"Several overrides name this header.",
-				{ hint, pointer }
-			)
+): Option.Option<DraftFlag | DraftPositional> => {
+	const { operation, site } = subject
+	const { collector } = context
+	const { pointer } = parameter.origin
+	const hint = parameterHint(site, keys[0] ?? `${parameter.location}:${parameter.wireName}`)
+	if (keys.length > 1) {
+		collector.report(
+			operation,
+			code("CFG-1", "ambiguous-override"),
+			"Parameter",
+			"Several overrides name this header.",
+			{ hint, pointer }
+		)
 
-			return Option.none()
-		}
+		return Option.none()
+	}
 
-		const name = parameterName(site.override, keys[0], parameter)
-		if (Result.isFailure(name)) {
-			collector.report(
-				operation,
-				code("PRM-02", "empty-name"),
-				"Parameter",
-				"The parameter name folds to nothing.",
-				{ hint, pointer }
-			)
+	const name = parameterName(site.override, keys[0], parameter)
+	if (Result.isFailure(name)) {
+		collector.report(
+			operation,
+			code("PRM-02", "empty-name"),
+			"Parameter",
+			"The parameter name folds to nothing.",
+			{ hint, pointer }
+		)
 
-			return Option.none()
-		}
+		return Option.none()
+	}
 
-		const { name: flag, notes } = name.success
-		if (parameter.location === "path") {
-			return Option.some({ name: flag, notes, pointer, wireName: parameter.wireName })
-		}
+	const { name: flag, notes } = name.success
+	if (parameter.location === "path") {
+		return Option.some({ name: flag, notes, pointer, wireName: parameter.wireName })
+	}
 
-		const boolean =
-			parameter.serialization.kind === "style" &&
-			(yield* Effect.fromResult(
-				isBooleanSchema(context.defs, context.booleans, parameter.schema.key)
-			).pipe(Effect.orDie))
-		const source: FlagSource = {
-			_tag: "Parameter",
-			location: parameter.location,
-			pointer,
-			wireName: parameter.wireName
-		}
+	const boolean =
+		parameter.serialization.kind === "style" &&
+		isBooleanSchema(context.defs, context.line, parameter.schema.key)
+	const source: FlagSource = {
+		_tag: "Parameter",
+		location: parameter.location,
+		pointer,
+		wireName: parameter.wireName
+	}
 
-		return Option.some({ boolean, name: flag, notes, pointer, source })
-	})
+	return Option.some({ boolean, name: flag, notes, pointer, source })
+}
 
 const isPositional = (draft: DraftFlag | DraftPositional): draft is DraftPositional =>
 	!("source" in draft)
 
-const draftParameters = (
-	subject: Subject,
-	context: DraftContext,
-	owners: Owners
-): Effect.Effect<Draft> =>
-	Effect.gen(function* draft() {
-		const { operation, site } = subject
-		const flags: DraftFlag[] = []
-		const positionals: DraftPositional[] = []
-		const usedKeys = new Set<string>()
-		for (const parameter of operation.parameters) {
-			const keys = overrideKeysFor(site.override, parameter)
-			for (const key of keys) {
-				usedKeys.add(key)
-			}
-
-			if (Option.isSome(constantOf(context.defs, parameter))) {
-				context.collector.report(
-					operation,
-					code("PRM-01", "constant"),
-					"Parameter",
-					"The parameter admits one value, so the request sends it and no flag reads one.",
-					{ pointer: parameter.origin.pointer, scope: "element", severity: "notice" }
-				)
-				continue
-			}
-
-			const found = yield* draftParameter(subject, context, parameter, keys)
-			if (Option.isNone(found)) {
-				continue
-			}
-
-			const drafted = found.value
-			const hint = parameterHint(site, keys[0] ?? `${parameter.location}:${parameter.wireName}`)
-			if (isPositional(drafted)) {
-				if (!Arr.some(positionals, (known) => known.name === drafted.name)) {
-					addOwner(owners, drafted.name, { hint, kind: "positional", pointer: drafted.pointer })
-				}
-
-				positionals.push(drafted)
-				continue
-			}
-
-			flags.push(drafted)
-
-			const owner: Owner = { hint, kind: "parameter", pointer: drafted.pointer }
-			addOwner(owners, drafted.name, owner)
-			if (drafted.boolean) {
-				addOwner(owners, `no-${drafted.name}`, owner)
-			}
+const draftParameters = (subject: Subject, context: DraftContext, owners: Owners): Draft => {
+	const { operation, site } = subject
+	const flags: DraftFlag[] = []
+	const positionals: DraftPositional[] = []
+	const usedKeys = new Set<string>()
+	for (const parameter of operation.parameters) {
+		const keys = overrideKeysFor(site.override, parameter)
+		for (const key of keys) {
+			usedKeys.add(key)
 		}
 
-		for (const key of Record.keys(site.override?.parameters ?? {})) {
-			if (!usedKeys.has(key)) {
-				context.collector.unmatched(
-					`${site.configPointer}/parameters/${escapeToken(key)}`,
-					"The operation has no such parameter."
-				)
-			}
+		if (Option.isSome(constantOf(context.defs, parameter))) {
+			context.collector.report(
+				operation,
+				code("PRM-01", "constant"),
+				"Parameter",
+				"The parameter admits one value, so the request sends it and no flag reads one.",
+				{ pointer: parameter.origin.pointer, scope: "element", severity: "notice" }
+			)
+			continue
 		}
 
-		return { flags, positionals }
-	})
+		const found = draftParameter(subject, context, parameter, keys)
+		if (Option.isNone(found)) {
+			continue
+		}
 
-/** A flattened body flag as the plan names it: its kind may be `secret-file`. */
-interface PlannedBodyFlag extends Omit<BodyFlag, "kind"> {
-	readonly kind: BodyKind
+		const drafted = found.value
+		const hint = parameterHint(site, keys[0] ?? `${parameter.location}:${parameter.wireName}`)
+		if (isPositional(drafted)) {
+			if (!Arr.some(positionals, (known) => known.name === drafted.name)) {
+				addOwner(owners, drafted.name, { hint, kind: "positional", pointer: drafted.pointer })
+			}
+
+			positionals.push(drafted)
+			continue
+		}
+
+		flags.push(drafted)
+
+		const owner: Owner = { hint, kind: "parameter", pointer: drafted.pointer }
+		addOwner(owners, drafted.name, owner)
+		if (drafted.boolean) {
+			addOwner(owners, `no-${drafted.name}`, owner)
+		}
+	}
+
+	for (const key of Record.keys(site.override?.parameters ?? {})) {
+		if (!usedKeys.has(key)) {
+			context.collector.unmatched(
+				`${site.configPointer}/parameters/${escapeToken(key)}`,
+				"The operation has no such parameter."
+			)
+		}
+	}
+
+	return { flags, positionals }
 }
 
 interface Merged {
-	readonly flag: PlannedBodyFlag
+	readonly flag: BodyFlag
 	readonly media: string[]
 	readonly pointer: string
 }
 
-const sameFlag = (left: PlannedBodyFlag, right: PlannedBodyFlag): boolean =>
+const sameFlag = (left: BodyFlag, right: BodyFlag): boolean =>
 	left.pointer === right.pointer && left.kind === right.kind && left.repeated === right.repeated
 
 /** `--part` is the whole input of a positional body (HT:B15), so it is never renamed. */
-const isWholeBody = (kind: BodyKind): boolean =>
+const isWholeBody = (kind: BodyFlagKind): boolean =>
 	kind === "body" || kind === "body-file" || kind === "part"
-
-/** A JSON object's own member `key`, never one its prototype chain answers. */
-const memberOf = (node: JsonObject, key: string): Option.Option<Json> => Record.get(node, key)
-
-/** The members a composition keyword lists; a keyword of another shape lists none. */
-const branchesOf = (node: JsonObject, keyword: "allOf" | "anyOf" | "oneOf"): readonly Json[] =>
-	Option.match(memberOf(node, keyword), {
-		onNone: () => [],
-		onSome: (value) => (isArray(value) ? value : [])
-	})
-
-/** The store entry a node's `$ref` names: none without a `$ref` into `#/$defs/` or past a missing key. */
-const refTarget = (defs: DraftContext["defs"], node: JsonObject): Option.Option<Json> =>
-	Option.flatMap(memberOf(node, "$ref"), (ref) => {
-		const key = Predicate.isString(ref) ? defsKeyOf(ref) : undefined
-
-		return key === undefined ? Option.none() : Record.get(defs, key)
-	})
-
-/**
- * Follows a `$ref` chain into `defs`; a reference outside `#/$defs/`, a missing key or a node the
- * chain has passed (a cycle) ends the search.
- */
-const dereference = (
-	defs: DraftContext["defs"],
-	json: Json,
-	passed: ReadonlySet<Json>
-): Option.Option<JsonObject> => {
-	if (!isObject(json) || passed.has(json)) {
-		return Option.none()
-	}
-
-	return Option.isNone(memberOf(json, "$ref"))
-		? Option.some(json)
-		: Option.flatMap(refTarget(defs, json), (target) =>
-				dereference(defs, target, new Set([...passed, json]))
-			)
-}
-
-/**
- * The schema of member `key` of an object schema, found the way the body walk merged it: through
- * `$ref`, own `properties`, then `allOf` members. `seen` holds the nodes the search has read, each
- * read once, so a cycle of `allOf` members ends it.
- */
-const memberSchema = (
-	defs: DraftContext["defs"],
-	json: Option.Option<Json>,
-	key: string,
-	seen: Set<Json>
-): Option.Option<Json> => {
-	const node = Option.flatMap(json, (schema) => dereference(defs, schema, new Set()))
-	if (Option.isNone(node) || seen.has(node.value)) {
-		return Option.none()
-	}
-
-	seen.add(node.value)
-
-	const found = Option.flatMap(memberOf(node.value, "properties"), (properties) =>
-		isObject(properties) ? memberOf(properties, key) : Option.none()
-	)
-	if (Option.isSome(found)) {
-		return found
-	}
-
-	for (const member of branchesOf(node.value, "allOf")) {
-		const inMember = memberSchema(defs, Option.some(member), key, seen)
-		if (Option.isSome(inMember)) {
-			return inMember
-		}
-	}
-
-	return Option.none()
-}
-
-/** The nodes the password readings go on to from a node, in order: its `$ref` target, then every `allOf`, `anyOf` and `oneOf` branch. */
-const nextNodes = (
-	defs: DraftContext["defs"],
-	node: JsonObject
-): readonly Option.Option<Json>[] => [
-	refTarget(defs, node),
-	...Arr.map(
-		[...branchesOf(node, "allOf"), ...branchesOf(node, "anyOf"), ...branchesOf(node, "oneOf")],
-		(branch) => Option.some(branch)
-	)
-]
-
-/**
- * Whether a flag's own schema carries `format: password` on any node the flattener reads (each node
- * of a `$ref` chain with its sibling keywords, each `allOf` member) or in any `anyOf` or `oneOf`
- * branch. It never descends into `properties` or `items`. `seen` holds the nodes read so far, each
- * read once: a node met again adds nothing a first reading did not, so a cycle ends the walk and a
- * secret is still found wherever it sits (design invariant I4).
- */
-const isPassword = (
-	defs: DraftContext["defs"],
-	json: Option.Option<Json>,
-	seen: Set<Json>
-): boolean => {
-	if (Option.isNone(json) || !isObject(json.value) || seen.has(json.value)) {
-		return false
-	}
-
-	const node = json.value
-	seen.add(node)
-	if (node["format"] === "password") {
-		return true
-	}
-
-	return Arr.some(nextNodes(defs, node), (next) => isPassword(defs, next, seen))
-}
-
-/**
- * Whether an array schema's `items` is a password string on any node the flattener reads: each
- * node of a `$ref` chain with its sibling keywords, each `allOf` member, and any `anyOf` or `oneOf`
- * branch. Like `isPassword`, it reads each node once, so a cycle ends it; each `items` is read by
- * `isPassword` from scratch, since a node it has read as a container is unread as an item.
- */
-const hasPasswordItems = (
-	defs: DraftContext["defs"],
-	json: Option.Option<Json>,
-	seen: Set<Json>
-): boolean => {
-	if (Option.isNone(json) || !isObject(json.value) || seen.has(json.value)) {
-		return false
-	}
-
-	const node = json.value
-	seen.add(node)
-	const items = memberOf(node, "items")
-	if (Option.isSome(items) && isPassword(defs, items, new Set())) {
-		return true
-	}
-
-	return Arr.some(nextNodes(defs, node), (next) => hasPasswordItems(defs, next, seen))
-}
-
-/**
- * Whether the schema at store key `key` is a `format: password` schema or an array of password
- * strings, by the readings that make a body property a secret-file flag (`isPassword`) or give it
- * no flag (`hasPasswordItems`); output redacts a header whose schema it is.
- */
-export const isPasswordSchema = (defs: DraftContext["defs"], key: string): boolean => {
-	const schema = Record.get(defs, key)
-
-	return isPassword(defs, schema, new Set()) || hasPasswordItems(defs, schema, new Set())
-}
-
-/**
- * A `format: password` property of a JSON or form body is read from a file or stdin: its flag is
- * --<name>-file of kind `secret-file` instead of --<name> (design 13.1 R4). That holds for a
- * string flag and for a JSON flag whose own schema is a composition with a password branch; a
- * property inside a JSON-valued flag has no flag of its own and gets none (m3 open question 6). A
- * property whose array items are password strings, as a repeated flag or a JSON flag, has no flag
- * at all (`undefined`) and is reached through --body-file (design 4.5, FMT-05/password-array). A
- * property the walk cannot locate fails closed. Multipart parts are unchanged
- * (m3-pw1m).
- */
-const secretFile = (
-	defs: DraftContext["defs"],
-	alternative: Pick<MediaAlternative, "codec" | "schema">,
-	flag: BodyFlag
-): Effect.Effect<PlannedBodyFlag | undefined> =>
-	Effect.gen(function* secret() {
-		const key = alternative.schema?.key
-		const flattened = alternative.codec === "json" || alternative.codec === "form"
-		const candidate = flag.kind === "string" || flag.kind === "json"
-		if (!flattened || key === undefined || !candidate) {
-			return flag
-		}
-
-		const tokens = yield* Effect.orDie(parsePointer(flag.pointer))
-		const property = Arr.reduce(tokens, Record.get(defs, key), (schema, token) =>
-			memberSchema(defs, schema, token, new Set())
-		)
-
-		if (!flag.repeated && (Option.isNone(property) || isPassword(defs, property, new Set()))) {
-			return { ...flag, kind: "secret-file", name: `${flag.name}-file` }
-		}
-
-		return Option.isNone(property) || hasPasswordItems(defs, property, new Set()) ? undefined : flag
-	})
 
 /**
  * A skipped property's notice. A multipart body has no whole-body flag, so a part whose name
@@ -1300,14 +1026,13 @@ const skippedNotice = (skipped: SkippedProperty, multipart: boolean): string => 
 const fieldHint = (site: OverrideSite, field: string): string =>
 	`Rename the flag with ${site.configKey}.fields[${jsonText(field)}].flag, or skip the operation with ${site.configKey}.skip.`
 
-const kindOf = (flag: PlannedBodyFlag): string =>
-	flag.repeated ? `repeated ${flag.kind}` : flag.kind
+const kindOf = (flag: BodyFlag): string => (flag.repeated ? `repeated ${flag.kind}` : flag.kind)
 
 /**
  * One body field that is a different kind of flag in two media alternatives (a plain value in one,
  * a file part in another) keeps one name: fields[...].flag renames it in every alternative.
  */
-const splitReason = (field: string, left: Merged, right: PlannedBodyFlag, media: string): string =>
+const splitReason = (field: string, left: Merged, right: BodyFlag, media: string): string =>
 	` The body field ${field} is a ${kindOf(left.flag)} flag in ${Arr.join(left.media, ", ")} and a ${kindOf(right)} flag in ${media}. A rename cannot separate them: fields[...].flag renames the field in every media type.`
 
 /**
@@ -1320,7 +1045,7 @@ export const skipHint = (site: OverrideSite): string =>
  * A field flag takes its configured name, verbatim: the config decoder admits only fold-shaped
  * names. The config is never inferred.
  */
-const renamed = (site: OverrideSite, flag: PlannedBodyFlag): PlannedBodyFlag => {
+const renamed = (site: OverrideSite, flag: BodyFlag): BodyFlag => {
 	const configured = isWholeBody(flag.kind) ? undefined : own(site.override?.fields, flag.pointer)
 
 	return configured === undefined ? flag : { ...flag, name: configured.flag, notes: [] }
@@ -1439,101 +1164,98 @@ const draftPartHeaders = (
 	context: DraftContext,
 	parts: readonly Merged[],
 	owners: Owners
-): Effect.Effect<readonly DraftFlag[]> =>
-	Effect.gen(function* draft() {
-		const { operation, site } = subject
-		const drafted = new Map<string, DraftedHeader>()
-		for (const { flag, media } of parts) {
-			for (const alternative of operation.body?.alternatives ?? []) {
-				if (alternative.codec !== "multipart" || !media.includes(alternative.mediaType)) {
+): readonly DraftFlag[] => {
+	const { operation, site } = subject
+	const drafted = new Map<string, DraftedHeader>()
+	for (const { flag, media } of parts) {
+		for (const alternative of operation.body?.alternatives ?? []) {
+			if (alternative.codec !== "multipart" || !media.includes(alternative.mediaType)) {
+				continue
+			}
+
+			const found = Arr.findFirst(
+				alternative.encoding,
+				(candidate) =>
+					candidate.target.kind === "property" &&
+					formatPointer([candidate.target.name]) === flag.pointer
+			)
+			if (Option.isNone(found) || found.value.nested !== undefined) {
+				continue
+			}
+
+			const rule = found.value
+			for (const header of rule.headers) {
+				const at = `${rule.origin.pointer}/headers/${escapeToken(header.name)}`
+				const hint = headerHint(site, flag.pointer, at)
+				const folded = foldKebab(header.name)
+				if (Result.isFailure(folded)) {
+					context.collector.report(
+						operation,
+						code("RQB-03", "empty-name"),
+						"Request body",
+						`The multipart part header ${header.name} folds to no flag name.`,
+						{ hint, pointer: at }
+					)
 					continue
 				}
 
-				const found = Arr.findFirst(
-					alternative.encoding,
-					(candidate) =>
-						candidate.target.kind === "property" &&
-						formatPointer([candidate.target.name]) === flag.pointer
-				)
-				if (Option.isNone(found) || found.value.nested !== undefined) {
+				const name = `${flag.name}-${folded.success.name}`
+				const { pointer } = alternative.origin
+				const owner: Owner = { field: flag.pointer, hint, kind: "body", pointer }
+				const boolean =
+					header.serialization.kind === "style" &&
+					!header.serialization.objectValued &&
+					isBooleanSchema(context.defs, context.line, header.schema.key)
+				const form = header.serialization.kind
+				const known = drafted.get(name)
+				if (
+					known !== undefined &&
+					known.part === flag.pointer &&
+					known.header === header.name &&
+					known.boolean === boolean &&
+					known.form === form
+				) {
+					known.media.push(alternative.mediaType)
 					continue
 				}
 
-				const rule = found.value
-				for (const header of rule.headers) {
-					const at = `${rule.origin.pointer}/headers/${escapeToken(header.name)}`
-					const hint = headerHint(site, flag.pointer, at)
-					const folded = foldKebab(header.name)
-					if (Result.isFailure(folded)) {
-						context.collector.report(
-							operation,
-							code("RQB-03", "empty-name"),
-							"Request body",
-							`The multipart part header ${header.name} folds to no flag name.`,
-							{ hint, pointer: at }
-						)
-						continue
-					}
-
-					const name = `${flag.name}-${folded.success.name}`
-					const { pointer } = alternative.origin
-					const owner: Owner = { field: flag.pointer, hint, kind: "body", pointer }
-					const boolean =
-						header.serialization.kind === "style" &&
-						!header.serialization.objectValued &&
-						(yield* Effect.fromResult(
-							isBooleanSchema(context.defs, context.booleans, header.schema.key)
-						).pipe(Effect.orDie))
-					const form = header.serialization.kind
-					const known = drafted.get(name)
-					if (
-						known !== undefined &&
-						known.part === flag.pointer &&
-						known.header === header.name &&
-						known.boolean === boolean &&
-						known.form === form
-					) {
-						known.media.push(alternative.mediaType)
-						continue
-					}
-
-					addOwner(owners, name, owner)
-					if (known !== undefined) {
-						continue
-					}
-
-					if (boolean) {
-						addOwner(owners, `no-${name}`, owner)
-					}
-
-					drafted.set(name, {
-						boolean,
-						form,
-						header: header.name,
-						media: [alternative.mediaType],
-						notes: folded.success.notes,
-						part: flag.pointer,
-						pointer,
-						rule: at
-					})
+				addOwner(owners, name, owner)
+				if (known !== undefined) {
+					continue
 				}
+
+				if (boolean) {
+					addOwner(owners, `no-${name}`, owner)
+				}
+
+				drafted.set(name, {
+					boolean,
+					form,
+					header: header.name,
+					media: [alternative.mediaType],
+					notes: folded.success.notes,
+					part: flag.pointer,
+					pointer,
+					rule: at
+				})
 			}
 		}
+	}
 
-		return Arr.map([...drafted], ([name, option]): DraftFlag => ({
-			boolean: option.boolean,
-			name,
-			notes: option.notes,
-			pointer: option.pointer,
-			source: {
-				_tag: "PartOption",
-				media: option.media,
-				option: { kind: "header", name: option.header },
-				part: option.part,
-				pointer: option.rule
-			}
-		}))
-	})
+	return Arr.map([...drafted], ([name, option]): DraftFlag => ({
+		boolean: option.boolean,
+		name,
+		notes: option.notes,
+		pointer: option.pointer,
+		source: {
+			_tag: "PartOption",
+			media: option.media,
+			option: { kind: "header", name: option.header },
+			part: option.part,
+			pointer: option.rule
+		}
+	}))
+}
 
 /**
  * Every media alternative's body flags merged by name, with the part option and header flags of its
@@ -1568,28 +1290,25 @@ const draftBody = (
 				)
 			}
 
-			for (const found of flattened.success.flags) {
-				const secret = yield* secretFile(context.defs, alternative, found)
-				if (secret === undefined) {
-					if (!passwordArrays.has(found.schemaPointer)) {
-						passwordArrays.add(found.schemaPointer)
-						collector.report(
-							operation,
-							code("FMT-05", "password-array"),
-							"Request body",
-							`The property at ${found.pointer} is an array of password strings and has no flag.`,
-							{
-								hint: "Send it in a --body-file document, which keeps the values out of argv.",
-								pointer: found.schemaPointer,
-								scope: "element"
-							}
-						)
-					}
-
-					continue
+			for (const found of flattened.success.passwordArrays) {
+				if (!passwordArrays.has(found.schemaPointer)) {
+					passwordArrays.add(found.schemaPointer)
+					collector.report(
+						operation,
+						code("FMT-05", "password-array"),
+						"Request body",
+						`The property at ${found.pointer} is an array of password strings and has no flag.`,
+						{
+							hint: "Send it in a --body-file document, which keeps the values out of argv.",
+							pointer: found.schemaPointer,
+							scope: "element"
+						}
+					)
 				}
+			}
 
-				const flag = renamed(site, secret)
+			for (const found of flattened.success.flags) {
+				const flag = renamed(site, found)
 				fields.add(flag.pointer)
 
 				const known = merged.get(flag.name)
@@ -1618,7 +1337,7 @@ const draftBody = (
 		}
 
 		const options = draftContentTypes(subject, [...merged.values()], owners)
-		const headers = yield* draftPartHeaders(subject, context, [...merged.values()], owners)
+		const headers = draftPartHeaders(subject, context, [...merged.values()], owners)
 		const fieldFlags = Arr.map([...merged.values()], ({ flag, media, pointer }): DraftFlag => {
 			const boolean = flag.kind === "boolean" && !flag.repeated
 			if (flag.kind === "part") {
@@ -1756,7 +1475,7 @@ const orderPositionals = (
 export const draftFlags = (subject: Subject, context: DraftContext): Effect.Effect<Draft> =>
 	Effect.gen(function* draft() {
 		const owners: Owners = new Map()
-		const parameters = yield* draftParameters(subject, context, owners)
+		const parameters = draftParameters(subject, context, owners)
 		const body = yield* draftBody(subject, context, owners)
 		checkFlags(subject, context, owners)
 

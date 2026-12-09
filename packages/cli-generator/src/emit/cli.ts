@@ -73,7 +73,7 @@ import {
 	runtimeNamespaces
 } from "#names/domain.ts"
 import type { BodyConstant } from "#names/flatten.ts"
-import { flattenBody, isPositionalBody } from "#names/flatten.ts"
+import { flattenBody, isBooleanSchema, isPositionalBody } from "#names/flatten.ts"
 import { fixedIdentifier, foldIdentifier, type Identifier, isIdentifier } from "#names/fold.ts"
 import type {
 	ApiNames,
@@ -83,7 +83,7 @@ import type {
 	PlannedGroup,
 	PlannedPositional
 } from "#names/index.ts"
-import { envPrefixOf, isBooleanSchema, rootNamespace } from "#names/plan.ts"
+import { envPrefixOf, rootNamespace } from "#names/plan.ts"
 import { removesNonconformingDefault } from "#normalize/schemas.ts"
 import type { SchemaEdit } from "#normalize/schemas.ts"
 import type { FieldEncoding, NumericKind } from "#runtime-src/runtime/input.ts"
@@ -526,7 +526,6 @@ interface Target {
 
 interface CommandContext extends FieldStore {
 	readonly api: Api
-	readonly booleans: Map<string, boolean>
 	readonly diagnostics: readonly Diagnostic[]
 	readonly domain: NamePlan["domain"]
 	/** The author config's environment prefix, which each command's run record reads. */
@@ -629,13 +628,7 @@ const positionalEntry = (
 		}
 
 		const parameter = planned.value
-		/** The `api/` builder types a boolean path parameter as `boolean`; an argument is a string. */
-		const boolean = isBooleanSchema(context.defs, context.booleans, parameter.schema.key)
-		if (Result.isFailure(boolean)) {
-			return yield* refuse("unresolved-schema", boolean.failure.key)
-		}
-
-		if (boolean.success) {
+		if (isBooleanSchema(context.defs, context.line, parameter.schema.key)) {
 			return yield* refuse("unsupported-parameter", `path:${positional.wireName}`)
 		}
 
@@ -2734,7 +2727,6 @@ export const emitCli = (
 		const defs = api.schemas.defs
 		const context: CommandContext = {
 			api,
-			booleans: new Map(),
 			defs,
 			diagnostics: input.diagnostics,
 			domain: plan.domain,

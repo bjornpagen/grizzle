@@ -120,7 +120,7 @@ export const bodyFlags = property.explore(bodySpace, {
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
 			original:
-				'if (codec === "binary") {\n\t\treturn Result.succeed({\n\t\t\tconstants: [],\n\t\t\tflags: [wholeBody("body-file")],\n\t\t\treserved: [],\n\t\t\tskipped: []\n\t\t})\n\t}',
+				'if (codec === "binary") {\n\t\treturn Result.succeed({\n\t\t\tconstants: [],\n\t\t\tflags: [wholeBody("body-file")],\n\t\t\tpasswordArrays: [],\n\t\t\tskipped: []\n\t\t})\n\t}',
 			replacement: "{}",
 			why: "A binary body is walked as fields with both whole-body flags, where only `--body-file` may send it; the property fails (CATCH's evidence, mutant e59bb5f52e)."
 		},
@@ -133,19 +133,19 @@ export const bodyFlags = property.explore(bodySpace, {
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
 			original:
-				'if (codec === "xml") {\n\t\treturn Result.succeed({\n\t\t\tconstants: [],\n\t\t\tflags: [wholeBody("body-file")],\n\t\t\treserved: [],\n\t\t\tskipped: []\n\t\t})\n\t}',
+				'if (codec === "xml") {\n\t\treturn Result.succeed({\n\t\t\tconstants: [],\n\t\t\tflags: [wholeBody("body-file")],\n\t\t\tpasswordArrays: [],\n\t\t\tskipped: []\n\t\t})\n\t}',
 			replacement: "{}",
 			why: "An XML body is walked as fields with both whole-body flags, where only `--body-file` may send it; the property fails (CATCH's evidence, mutant fdce466352)."
 		},
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
-			original: "ctx.readOnlyOmitted && isReadOnly(ctx, schema)",
+			original: "ctx.readOnlyOmitted && isReadOnly(ctx, site)",
 			replacement: "ctx.readOnlyOmitted",
 			why: "On 3.0 every member is left out as read-only, read-only or not; the property fails (CATCH's evidence, mutant d09451350f)."
 		},
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
-			original: "ctx.readOnlyOmitted && isReadOnly(ctx, schema)",
+			original: "ctx.readOnlyOmitted && isReadOnly(ctx, site)",
 			replacement: "true",
 			why: "Every member on every line is left out as read-only; the property fails (CATCH's evidence, mutant 80dafa7ddd)."
 		},

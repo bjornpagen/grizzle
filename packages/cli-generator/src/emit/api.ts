@@ -69,6 +69,7 @@ import { constantOf } from "#names/constant.ts"
 import type { ConstantValue } from "#names/constant.ts"
 import { domainSchemasNamespace } from "#names/domain.ts"
 import { isPositionalBody } from "#names/flatten.ts"
+import { isBooleanSchema, isPasswordSchema } from "#names/flatten.ts"
 import { foldIdentifier, fixedIdentifier, type Identifier } from "#names/fold.ts"
 import type { SafeIdentifier } from "#names/fold.ts"
 import type {
@@ -80,7 +81,7 @@ import type {
 	PlannedFlag,
 	PlannedGroup
 } from "#names/index.ts"
-import { isBooleanSchema, isPasswordSchema, suffixed } from "#names/plan.ts"
+import { suffixed } from "#names/plan.ts"
 import type { FlagSource, PartOptionKind } from "#names/plan.ts"
 import { isJsonMedia } from "#runtime-src/runtime/serialize.ts"
 
@@ -652,7 +653,6 @@ export const takesJsonContent = (location: Parameter["location"], mediaType: str
 interface ParameterContext {
 	readonly defs: JsonObject
 	readonly line: Api["line"]
-	readonly memo: Map<string, boolean>
 }
 
 /** The type of a JSON value the runtime serializes, `Serialize.Json`. */
@@ -743,7 +743,7 @@ const parameterParts = (
 	context: ParameterContext
 ): Effect.Effect<ParameterParts, ApiEmitError> =>
 	Effect.gen(function* parts() {
-		const { defs, memo } = context
+		const { defs, line } = context
 		const { key, parameter } = entry
 		const { serialization } = parameter
 		const subject = `${parameter.location}:${parameter.wireName}`
@@ -759,10 +759,7 @@ const parameterParts = (
 			return yield* contentParts(entry)
 		}
 
-		const boolean = isBooleanSchema(defs, memo, parameter.schema.key)
-		if (Result.isFailure(boolean)) {
-			return yield* refuse("unresolved-schema", boolean.failure.key)
-		}
+		const boolean = isBooleanSchema(defs, line, parameter.schema.key)
 
 		const array = isScalarArraySchema(defs, parameter.schema.key)
 		if (Result.isFailure(array)) {
@@ -771,7 +768,7 @@ const parameterParts = (
 
 		const scalarType = array.success
 			? typeReadonlyArray(typeKeyword("string"))
-			: typeKeyword(boolean.success ? "boolean" : "string")
+			: typeKeyword(boolean ? "boolean" : "string")
 		const valueType =
 			serialization.objectValued || serialization.nonStandardScalars !== undefined
 				? jsonType
@@ -1912,9 +1909,13 @@ interface Markable {
  * true` or a password schema (`isPasswordSchema`), each name once in document order: the runtime's
  * `--dry-run` and `--verbose` redact their values (`Auth.sensitiveHeaderNames`).
  */
-const sensitiveHeadersOf = (operation: Operation, defs: JsonObject): readonly string[] => {
+const sensitiveHeadersOf = (
+	operation: Operation,
+	defs: JsonObject,
+	line: Api["line"]
+): readonly string[] => {
 	const marked = (header: Markable): boolean =>
-		header.sensitive === true || isPasswordSchema(defs, header.schema.key)
+		header.sensitive === true || isPasswordSchema(defs, line, header.schema.key)
 	const parameters = pipe(
 		operation.parameters,
 		Arr.filter((parameter) => parameter.location === "header" && marked(parameter)),
@@ -2050,7 +2051,7 @@ const commandStatements = (
 			meta.push(["requiredHeaders", obj(requiredHeaders)])
 		}
 
-		const sensitiveHeaders = sensitiveHeadersOf(operation, context.defs)
+		const sensitiveHeaders = sensitiveHeadersOf(operation, context.defs, context.line)
 		if (sensitiveHeaders.length > 0) {
 			meta.push(["sensitiveHeaders", strings(sensitiveHeaders)])
 		}
@@ -2367,7 +2368,6 @@ export const emitApi = (
 			document: (uri) => documentLabel(api.entry, uri),
 			domain: plan.domain,
 			line: api.line,
-			memo: new Map(),
 			schemes: new Set(
 				Arr.map([...plan.credentials, ...plan.certificates], (credential) => credential.scheme)
 			)

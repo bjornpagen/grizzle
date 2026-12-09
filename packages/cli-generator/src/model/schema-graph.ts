@@ -27,6 +27,7 @@ export interface SchemaKeywords {
 	readonly oneOf: Json | undefined
 	readonly prefixItems: ReadonlyArray<Json> | undefined
 	readonly properties: JsonObject | undefined
+	readonly readOnly: Json | undefined
 	readonly ref: string | undefined
 	readonly required: ReadonlyArray<string> | undefined
 	readonly type: string | ReadonlyArray<string> | undefined
@@ -82,6 +83,7 @@ const keywordsOf = (node: JsonObject): Option.Option<SchemaKeywords> =>
 		oneOf: keyword(node, "oneOf", anything),
 		prefixItems: keyword(node, "prefixItems", list),
 		properties: keyword(node, "properties", object),
+		readOnly: keyword(node, "readOnly", anything),
 		ref: keyword(node, "$ref", text),
 		required: keyword(node, "required", texts),
 		type: keyword(node, "type", typeKeyword)
@@ -208,6 +210,7 @@ const noKeywords: SchemaKeywords = {
 	oneOf: undefined,
 	prefixItems: undefined,
 	properties: undefined,
+	readOnly: undefined,
 	ref: undefined,
 	required: undefined,
 	type: undefined

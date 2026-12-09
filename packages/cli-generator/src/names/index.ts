@@ -1332,7 +1332,6 @@ export const planNames = (api: Api, options: PlanOptions): Effect.Effect<NamePla
 		const named = nameCommands(candidates, authorCommands, collector)
 		const credentials = planCredentials(api, config, named, collector)
 		const context: DraftContext = {
-			booleans: new Map(),
 			collector,
 			credentialFlags: credentials.flags,
 			defs: api.schemas.defs,

@@ -16,11 +16,12 @@ import { defsKeyOf, defsRef } from "#model/defs-ref.ts"
 import type { MediaAlternative } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
-import { formatPointer } from "#model/pointer.ts"
+import { evaluateTokensResult, formatPointer } from "#model/pointer.ts"
+import { flattenSchema } from "#model/schema-graph.ts"
+import type { FlattenedSchema, SchemaGraph } from "#model/schema-graph.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import type { FoldNote } from "#names/fold.ts"
 import { foldKebab } from "#names/fold.ts"
-import { reservedFlagNames } from "#names/reserved.ts"
 
 /**
  * What a flag carries: a typed scalar, a JSON text (`--<prop> <json>`), a file path or `-` (a
@@ -37,6 +38,7 @@ export type BodyFlagKind =
 	| "json"
 	| "number"
 	| "part"
+	| "secret-file"
 	| "string"
 
 /**
@@ -58,16 +60,6 @@ export interface BodyFlag {
 }
 
 /**
- * A field flag whose name, or whose boolean `no-` negation, is a reserved CLI name. Reported,
- * not resolved; collisions are planned by `plan.ts`.
- */
-interface ReservedClash {
-	readonly flag: string
-	readonly name: string
-	readonly pointer: string
-}
-
-/**
  * A property that has no field flag: its name folds to nothing (`EmptyFold`), or it is a multipart
  * part whose shape no part flag carries (`UnsupportedPart`: an array of objects, a map or a
  * `oneOf`/`anyOf`). Multipart bodies have no whole-body flags, so nothing else reaches it.
@@ -86,10 +78,17 @@ export interface BodyConstant {
 	readonly value: Json
 }
 
+/** A field whose array items are password strings: its wire pointer and the source pointer of its schema. */
+interface PasswordArray {
+	readonly pointer: string
+	readonly schemaPointer: string
+}
+
 interface FlattenedBody {
 	readonly constants: readonly BodyConstant[]
 	readonly flags: readonly BodyFlag[]
-	readonly reserved: readonly ReservedClash[]
+	/** The fields whose array items are password strings, which no flag sends (FMT-05), each once by its source. */
+	readonly passwordArrays: readonly PasswordArray[]
 	readonly skipped: readonly SkippedProperty[]
 }
 
@@ -147,11 +146,132 @@ type Scalar = "boolean" | "file" | "integer" | "number" | "string"
 /**
  * Where a schema node sits: its `$defs` key and the tokens below that definition.
  */
+/** A place in the schema store: a `$defs` key and the pointer tokens below its schema. */
 interface Site {
 	readonly key: string
 	readonly tokens: readonly string[]
 }
 
+/** The node at a store place, none where the store holds nothing there. */
+const nodeAt = (defs: JsonObject, { key, tokens }: Site): Option.Option<Json> =>
+	Option.flatMap(Record.get(defs, key), (root) =>
+		Result.getSuccess(evaluateTokensResult(root, tokens))
+	)
+
+/**
+ * The schema store as one SchemaGraph (model/schema-graph.ts): a place is a `$defs` key and the tokens below it, and
+ * a `$ref` names a key by the store's one codec (`defsKeyOf`). Every reading of a stored schema through `$ref` and
+ * `allOf` (read-only, password, boolean) walks it by `flattenSchema`, under the line's `$ref` and `nullable` rules.
+ */
+const storeGraph = (defs: JsonObject, line: SpecLine): SchemaGraph<Site> => ({
+	child: (at, ...tokens) => ({ key: at.key, tokens: [...at.tokens, ...tokens] }),
+	key: (at) => `${at.key}#${formatPointer(at.tokens)}`,
+	node: (at) => nodeAt(defs, at),
+	nullable: line === "3.0",
+	ref: (at) =>
+		Option.flatMap(nodeAt(defs, at), (node) => {
+			const ref = isObject(node) ? node["$ref"] : undefined
+			const key = Predicate.isString(ref) ? defsKeyOf(ref) : undefined
+
+			return key !== undefined && Record.has(defs, key)
+				? Option.some({ key, tokens: [] })
+				: Option.none()
+		}),
+	siblings: line !== "3.0"
+})
+
+/** The store place a key names: its schema itself. */
+const storeSite = (key: string): Site => ({ key, tokens: [] })
+
+/**
+ * The store graph a secret is read through: every keyword the document writes beside a `$ref`, on every line, so a
+ * `format: password` is found wherever it sits (design invariant I4) and a reading fails closed.
+ */
+const secretGraph = (graph: SchemaGraph<Site>): SchemaGraph<Site> => ({ ...graph, siblings: true })
+
+/** The `anyOf` and `oneOf` branches of a walk's schemas, each by its place. */
+const branchesOf = (graph: SchemaGraph<Site>, nodes: FlattenedSchema<Site>["nodes"]): Site[] =>
+	Arr.flatMap(nodes, ({ at, keywords }) => [
+		...(isArray(keywords.anyOf)
+			? Arr.map(keywords.anyOf, (_, index) => graph.child(at, "anyOf", String(index)))
+			: []),
+		...(isArray(keywords.oneOf)
+			? Arr.map(keywords.oneOf, (_, index) => graph.child(at, "oneOf", String(index)))
+			: [])
+	])
+
+/**
+ * Whether some schema of `site`'s walk, or of the walk of any `anyOf` or `oneOf` branch below it, reads `found`. Each
+ * place is walked once, so a cycle of branches ends it.
+ */
+const anyBranch = (
+	graph: SchemaGraph<Site>,
+	site: Site,
+	found: (nodes: FlattenedSchema<Site>["nodes"]) => boolean
+): boolean => {
+	const seen = new Set<string>()
+	const pending = [site]
+	for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
+		const key = graph.key(at)
+		if (seen.has(key)) {
+			continue
+		}
+
+		seen.add(key)
+		const { nodes } = flattenSchema(graph, at)
+		if (found(nodes)) {
+			return true
+		}
+
+		for (const branch of branchesOf(graph, nodes)) {
+			pending.push(branch)
+		}
+	}
+
+	return false
+}
+
+/**
+ * Whether the schema at `site` carries `format: password` on any schema its `$ref` and `allOf` walk reaches or in any
+ * `anyOf` or `oneOf` branch (design 13.1 R4). It never descends into `properties` or `items`.
+ */
+const isPasswordAt = (graph: SchemaGraph<Site>, site: Site): boolean =>
+	anyBranch(secretGraph(graph), site, (nodes) =>
+		Arr.some(nodes, ({ keywords }) => keywords.format === "password")
+	)
+
+/** Whether the schema at `site` is an array whose `items` is a password string, on any schema or branch it reaches. */
+const hasPasswordItemsAt = (graph: SchemaGraph<Site>, site: Site): boolean =>
+	anyBranch(secretGraph(graph), site, (nodes) =>
+		Arr.some(
+			nodes,
+			({ at, keywords }) =>
+				keywords.items !== undefined && isPasswordAt(graph, graph.child(at, "items"))
+		)
+	)
+
+/**
+ * Whether the stored schema at `key` is a `format: password` schema or an array of password strings, by the readings
+ * that make a body field a secret-file flag or give it none; output redacts a header whose schema it is.
+ */
+export const isPasswordSchema = (defs: JsonObject, line: SpecLine, key: string): boolean => {
+	const graph = storeGraph(defs, line)
+
+	return isPasswordAt(graph, storeSite(key)) || hasPasswordItemsAt(graph, storeSite(key))
+}
+
+/**
+ * Whether the stored schema at `key` is a boolean: its walk's declared types are `boolean` (and `null` where the line's
+ * `nullable` admits it). A schema the walk cannot read is no boolean.
+ */
+export const isBooleanSchema = (defs: JsonObject, line: SpecLine, key: string): boolean => {
+	const { types } = flattenSchema(storeGraph(defs, line), storeSite(key))
+
+	return (
+		Arr.contains(types, "boolean") &&
+		Arr.every(types, (type) => type === "boolean" || type === "null")
+	)
+}
 /**
  * A property schema and the site of the `properties` entry that declares it.
  */
@@ -206,6 +326,8 @@ const inProgress = Symbol("inProgress")
  */
 interface Ctx {
 	readonly defs: JsonObject
+	/** The store as the line reads it (`storeGraph`). */
+	readonly graph: SchemaGraph<Site>
 	/**
 	 * JSON and form bodies: a base64 string property is a `file` flag, not a `string`.
 	 */
@@ -310,6 +432,7 @@ const newCtx = (
 	byteIsBase64: line === "3.0",
 	defs,
 	fileParts: codec === "multipart",
+	graph: storeGraph(defs, line),
 	memo: new Map(),
 	nestedParts: codec === "multipart" ? nestedPartsOf(encoding) : new Set(),
 	oneValues: new Map(),
@@ -542,14 +665,20 @@ const lookupRef = (ctx: Ctx, ref: string): Result.Result<RefLookup, UnresolvedBo
 }
 
 /**
- * A `format: password` string (design 4.5): as a multipart part it is read from a file, so the
- * secret never enters argv.
+ * A `format: password` string (design 4.5), its type and its format read across its whole `$ref` and `allOf` walk:
+ * as a multipart part it is read from a file, so the secret never enters argv.
  */
-const isPassword = (schema: SchemaNode, type: SchemaNode["type"]): boolean =>
-	type === "string" && schema.format === "password"
+const isPasswordString = (ctx: Ctx, site: Site): boolean => {
+	const { nodes, types } = flattenSchema(secretGraph(ctx.graph), site)
+
+	return (
+		Arr.contains(types, "string") &&
+		Arr.some(nodes, ({ keywords }) => keywords.format === "password")
+	)
+}
 
 const leaf = (ctx: Ctx, schema: SchemaNode, type: SchemaNode["type"]): Classified => {
-	if (ctx.fileParts && (isBinary(schema, type) || isPassword(schema, type))) {
+	if (ctx.fileParts && isBinary(schema, type)) {
 		return { _tag: "Scalar", kind: "file", repeated: false }
 	}
 
@@ -574,6 +703,10 @@ const classify = (
 	const node = decodeNode(json)
 	if (Option.isNone(node)) {
 		return Result.succeed(opaque)
+	}
+
+	if (ctx.fileParts && isPasswordString(ctx, site)) {
+		return Result.succeed({ _tag: "Scalar", kind: "file", repeated: false })
 	}
 
 	const schema = node.value
@@ -658,30 +791,11 @@ const classify = (
 	return Result.succeed(leaf(ctx, schema, type))
 }
 
-/** Whether a property schema is `readOnly: true` itself or at the end of one `$ref` (S30-31). */
-const isReadOnly = (ctx: Ctx, schema: Json): boolean => {
-	if (!isObject(schema)) {
-		return false
-	}
+/** Whether a property schema is `readOnly: true` on any schema its `$ref` and `allOf` walk reaches (S30-31). */
+const isReadOnly = (ctx: Ctx, site: Site): boolean =>
+	Arr.some(flattenSchema(ctx.graph, site).nodes, ({ keywords }) => keywords.readOnly === true)
 
-	if (schema["readOnly"] === true) {
-		return true
-	}
-
-	const { $ref } = schema
-	const key = Predicate.isString($ref) ? defsKeyOf($ref) : undefined
-	if (key === undefined) {
-		return false
-	}
-
-	return Option.exists(
-		Record.get(ctx.defs, key),
-		(target) => isObject(target) && target["readOnly"] === true
-	)
-}
-
-/** A property the line does not offer as a flag: it gets no flag and no skip notice. */
-const omitted = (ctx: Ctx, schema: Json): boolean => ctx.readOnlyOmitted && isReadOnly(ctx, schema)
+const omitted = (ctx: Ctx, site: Site): boolean => ctx.readOnlyOmitted && isReadOnly(ctx, site)
 
 /** The keywords that shape a closed object admitting one value. */
 const closedObjectKeywords: ReadonlySet<string> = new Set([
@@ -782,7 +896,25 @@ const oneValue = (
 interface Walk {
 	readonly constants: readonly BodyConstant[]
 	readonly flags: readonly BodyFlag[]
+	readonly passwordArrays: readonly PasswordArray[]
 	readonly skipped: readonly SkippedProperty[]
+}
+
+/**
+ * A JSON or form field's flag under design 13.1 R4, from its schema's site: a lone string or JSON field whose schema is
+ * a password is read from a file or stdin (`--<name>-file`, kind `secret-file`), so the secret never enters argv; a
+ * field whose array items are password strings has no flag (none) and is reached by `--body-file` (FMT-05).
+ */
+const fieldFlag = (ctx: Ctx, flag: BodyFlag, site: Site): Option.Option<BodyFlag> => {
+	if (flag.kind !== "string" && flag.kind !== "json") {
+		return Option.some(flag)
+	}
+
+	if (!flag.repeated && isPasswordAt(ctx.graph, site)) {
+		return Option.some({ ...flag, kind: "secret-file", name: `${flag.name}-file` })
+	}
+
+	return hasPasswordItemsAt(ctx.graph, site) ? Option.none() : Option.some(flag)
 }
 
 const walkProperties = (
@@ -799,9 +931,20 @@ const walkProperties = (
 ): Result.Result<Walk, UnresolvedBodyRef> => {
 	const constants: BodyConstant[] = []
 	const flags: BodyFlag[] = []
+	const passwordArrays: PasswordArray[] = []
 	const skipped: SkippedProperty[] = []
+	const push = (flag: BodyFlag, site: Site): void => {
+		Option.match(fieldFlag(ctx, flag, site), {
+			onNone: () => {
+				passwordArrays.push({ pointer: flag.pointer, schemaPointer: flag.schemaPointer })
+			},
+			onSome: (kept) => {
+				flags.push(kept)
+			}
+		})
+	}
 	for (const [key, { schema: child, site }] of object.properties) {
-		if ((at.depth === 1 && ctx.refusedFields.has(key)) || omitted(ctx, child)) {
+		if ((at.depth === 1 && ctx.refusedFields.has(key)) || omitted(ctx, site)) {
 			continue
 		}
 
@@ -826,14 +969,17 @@ const walkProperties = (
 
 		const names = [...at.names, folded.success.name]
 		if (at.depth === 1 && ctx.scalarFields.has(key)) {
-			flags.push({
-				kind: "json",
-				name: Arr.join(names, "."),
-				notes: folded.success.notes,
-				pointer,
-				repeated: false,
-				schemaPointer: sourcePointer(site)
-			})
+			push(
+				{
+					kind: "json",
+					name: Arr.join(names, "."),
+					notes: folded.success.notes,
+					pointer,
+					repeated: false,
+					schemaPointer: sourcePointer(site)
+				},
+				site
+			)
 			continue
 		}
 
@@ -857,6 +1003,10 @@ const walkProperties = (
 				flags.push({ ...flag, notes: [...folded.success.notes, ...flag.notes] })
 			}
 
+			for (const field of inner.success.passwordArrays) {
+				passwordArrays.push(field)
+			}
+
 			for (const property of inner.success.skipped) {
 				skipped.push(property)
 			}
@@ -864,17 +1014,20 @@ const walkProperties = (
 			continue
 		}
 
-		flags.push({
-			kind: nested._tag === "Scalar" ? nested.kind : "json",
-			name: Arr.join(names, "."),
-			notes: folded.success.notes,
-			pointer,
-			repeated: nested._tag === "Scalar" && nested.repeated,
-			schemaPointer: sourcePointer(site)
-		})
+		push(
+			{
+				kind: nested._tag === "Scalar" ? nested.kind : "json",
+				name: Arr.join(names, "."),
+				notes: folded.success.notes,
+				pointer,
+				repeated: nested._tag === "Scalar" && nested.repeated,
+				schemaPointer: sourcePointer(site)
+			},
+			site
+		)
 	}
 
-	return Result.succeed({ constants, flags, skipped })
+	return Result.succeed({ constants, flags, passwordArrays, skipped })
 }
 
 type PartBase = Pick<BodyFlag, "name" | "notes" | "pointer">
@@ -929,7 +1082,7 @@ const nestedFlags = (
 	const flags: BodyFlag[] = []
 	const skipped: SkippedProperty[] = []
 	for (const [member, { schema: child, site }] of part.properties) {
-		if (omitted(ctx, child)) {
+		if (omitted(ctx, site)) {
 			continue
 		}
 
@@ -969,7 +1122,7 @@ const nestedFlags = (
 		})
 	}
 
-	return Result.succeed(Option.some({ constants: [], flags, skipped }))
+	return Result.succeed(Option.some({ constants: [], flags, passwordArrays: [], skipped }))
 }
 
 /**
@@ -986,7 +1139,7 @@ const walkParts = (ctx: Ctx, properties: Members): Result.Result<Walk, Unresolve
 	const flags: BodyFlag[] = []
 	const skipped: SkippedProperty[] = []
 	for (const [key, { schema: child, site }] of properties) {
-		if (ctx.refusedFields.has(key) || omitted(ctx, child)) {
+		if (ctx.refusedFields.has(key) || omitted(ctx, site)) {
 			continue
 		}
 
@@ -1054,7 +1207,7 @@ const walkParts = (ctx: Ctx, properties: Members): Result.Result<Walk, Unresolve
 		})
 	}
 
-	return Result.succeed({ constants: [], flags, skipped })
+	return Result.succeed({ constants: [], flags, passwordArrays: [], skipped })
 }
 
 const wholeBody = (kind: "body" | "body-file" | "part"): BodyFlag => ({
@@ -1083,20 +1236,6 @@ const flagOrder = Order.combine(
 	Order.mapInput(Order.String, (flag: BodyFlag) => flag.name),
 	Order.mapInput(Order.String, (flag: BodyFlag) => flag.pointer)
 )
-
-const clashOrder = Order.combine(
-	Order.mapInput(Order.String, (clash: ReservedClash) => clash.flag),
-	Order.mapInput(Order.String, (clash: ReservedClash) => clash.pointer)
-)
-
-const clashesOf = (flag: BodyFlag): readonly ReservedClash[] => [
-	...(reservedFlagNames.has(flag.name)
-		? [{ flag: flag.name, name: flag.name, pointer: flag.pointer }]
-		: []),
-	...(flag.kind === "boolean" && !flag.repeated && reservedFlagNames.has(`no-${flag.name}`)
-		? [{ flag: `no-${flag.name}`, name: flag.name, pointer: flag.pointer }]
-		: [])
-]
 
 /**
  * Flatten one request media alternative into flag descriptors (design 4.5). Top-level properties
@@ -1135,14 +1274,19 @@ export const flattenBody = (
 ): Result.Result<FlattenedBody, UnresolvedBodyRef> => {
 	const { codec, mediaType } = alternative
 	if (mediaType !== undefined && isPositionalBody({ ...alternative, mediaType })) {
-		return Result.succeed({ constants: [], flags: [wholeBody("part")], reserved: [], skipped: [] })
+		return Result.succeed({
+			constants: [],
+			flags: [wholeBody("part")],
+			passwordArrays: [],
+			skipped: []
+		})
 	}
 
 	if (codec === "binary") {
 		return Result.succeed({
 			constants: [],
 			flags: [wholeBody("body-file")],
-			reserved: [],
+			passwordArrays: [],
 			skipped: []
 		})
 	}
@@ -1151,7 +1295,7 @@ export const flattenBody = (
 		return Result.succeed({
 			constants: [],
 			flags: [wholeBody("body-file")],
-			reserved: [],
+			passwordArrays: [],
 			skipped: []
 		})
 	}
@@ -1160,7 +1304,7 @@ export const flattenBody = (
 	const whole = multipart ? [] : [wholeBody("body"), wholeBody("body-file")]
 	const key = alternative.schema?.key
 	if ((codec !== "json" && codec !== "form" && !multipart) || key === undefined) {
-		return Result.succeed({ constants: [], flags: whole, reserved: [], skipped: [] })
+		return Result.succeed({ constants: [], flags: whole, passwordArrays: [], skipped: [] })
 	}
 
 	const ctx = newCtx(defs, codec, alternative.encoding ?? [], alternative.refusedFields ?? [], line)
@@ -1177,16 +1321,19 @@ export const flattenBody = (
 	const { success: rootClass } = classified
 	const walked =
 		rootClass._tag !== "Object"
-			? Result.succeed<Walk>({ constants: [], flags: [], skipped: [] })
+			? Result.succeed<Walk>({ constants: [], flags: [], passwordArrays: [], skipped: [] })
 			: multipart
 				? walkParts(ctx, rootClass.properties)
 				: walkProperties(ctx, rootClass, { depth: 1, names: [], tokens: [] })
 
 	return walked.pipe(
-		Result.map(({ constants, flags, skipped }) => ({
+		Result.map(({ constants, flags, passwordArrays, skipped }) => ({
 			constants,
 			flags: Arr.sort([...whole, ...flags], flagOrder),
-			reserved: Arr.sort(Arr.flatMap(flags, clashesOf), clashOrder),
+			passwordArrays: Arr.dedupeWith(
+				passwordArrays,
+				(left, right) => left.schemaPointer === right.schemaPointer
+			),
 			skipped: Arr.sort(
 				skipped,
 				Order.mapInput(Order.String, (item: SkippedProperty) => item.pointer)

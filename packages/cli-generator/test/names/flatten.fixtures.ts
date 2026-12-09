@@ -167,7 +167,7 @@ type Flattened = Readonly<{
 			schemaPointer: string
 		}>
 	>
-	reserved: ReadonlyArray<Readonly<{ flag: string; name: string; pointer: string }>>
+	passwordArrays: ReadonlyArray<Readonly<{ pointer: string; schemaPointer: string }>>
 	skipped: ReadonlyArray<Readonly<{ pointer: string; reason: string }>>
 }>
 
@@ -193,7 +193,7 @@ export const actualOf = (c: BodyCase): Result.Result<Flattened, string> => {
 					repeated: flag.repeated,
 					schemaPointer: flag.schemaPointer
 				})),
-				reserved: body.reserved,
+				passwordArrays: body.passwordArrays,
 				skipped: body.skipped
 			})
 		}
@@ -344,14 +344,65 @@ const classify = (ctx: Context, node: Node, at: string): Classified => {
 
 const sameSchema = (left: Node, right: Node): boolean => deepEquals(jsonOf(left), jsonOf(right))
 
-/** S30-31: on 3.0 a member whose schema, or its one `$ref`'s target, is read-only gets nothing. */
+/** The schema a node stands for after its `$ref` chain, none past a missing or cyclic one. */
+const settledFrom = (
+	ctx: Context,
+	node: Node,
+	passed: ReadonlyArray<string>
+): Option.Option<Node> =>
+	node.tag !== "ref"
+		? Option.some(node)
+		: Arr.contains(passed, node.def)
+			? Option.none()
+			: Option.flatMap(Option.fromUndefinedOr(ctx.defs.get(node.def)), (target) =>
+					settledFrom(ctx, target, [...passed, node.def])
+				)
+
+const settled = (ctx: Context, node: Node): Option.Option<Node> => settledFrom(ctx, node, [])
+
+/**
+ * S30-31: on 3.0 a member whose schema is read-only gets nothing, the schema read through its whole `$ref` chain and
+ * every `allOf` member.
+ */
 const readOnlyOf = (ctx: Context, node: Node): boolean =>
-	node.tag === "ref"
-		? Option.exists(
-				Option.fromUndefinedOr(ctx.defs.get(node.def)),
-				(target) => target.tag !== "ref" && target.tag !== "allOf" && target.readOnly
-			)
-		: node.tag !== "allOf" && node.readOnly
+	Option.exists(settled(ctx, node), (target) =>
+		target.tag === "allOf"
+			? Arr.some(target.parts, (part) => readOnlyOf(ctx, part))
+			: target.tag !== "ref" && target.readOnly
+	)
+
+/** Design 13.1 R4's password: a schema whose format is `password`, whatever its type, through its `$ref` chain. */
+const passwordOf = (ctx: Context, node: Node): boolean =>
+	Option.exists(
+		settled(ctx, node),
+		(target) => target.tag === "scalar" && Option.contains(target.format, "password")
+	)
+
+/** An array whose items are password strings, through its `$ref` chain. */
+const passwordItemsOf = (ctx: Context, node: Node): boolean =>
+	Option.exists(
+		settled(ctx, node),
+		(target) => target.tag === "array" && passwordOf(ctx, target.items)
+	)
+
+type FieldFlag = Walked["flags"][number]
+
+/**
+ * A JSON or form field's flag by design 13.1 R4: a lone string or JSON field whose schema is a password is read from a
+ * file (`--<name>-file`, `secret-file`); a field whose array items are password strings has no flag and is a password
+ * array (FMT-05); any other keeps its flag.
+ */
+const secretOf = (ctx: Context, node: Node, flag: FieldFlag): Walked => {
+	if (flag.kind !== "string" && flag.kind !== "json") {
+		return { ...empty, flags: [flag] }
+	}
+	if (!flag.repeated && passwordOf(ctx, node)) {
+		return { ...empty, flags: [{ ...flag, kind: "secret-file", name: `${flag.name}-file` }] }
+	}
+	return passwordItemsOf(ctx, node)
+		? { ...empty, passwordArrays: [{ pointer: flag.pointer, schemaPointer: flag.schemaPointer }] }
+		: { ...empty, flags: [flag] }
+}
 
 /** The one value a required member's schema admits: its `const`, through a reference too. */
 const oneValueOf = (ctx: Context, node: Node): Option.Option<Json> =>
@@ -374,14 +425,16 @@ type Walked = Readonly<{
 			schemaPointer: string
 		}>
 	>
+	passwordArrays: ReadonlyArray<Readonly<{ pointer: string; schemaPointer: string }>>
 	skipped: ReadonlyArray<Readonly<{ pointer: string; reason: string }>>
 }>
 
-const empty: Walked = { constants: [], flags: [], skipped: [] }
+const empty: Walked = { constants: [], flags: [], passwordArrays: [], skipped: [] }
 
 const joinWalks = (walks: ReadonlyArray<Walked>): Walked => ({
 	constants: Arr.flatMap(walks, (w) => w.constants),
 	flags: Arr.flatMap(walks, (w) => w.flags),
+	passwordArrays: Arr.flatMap(walks, (w) => w.passwordArrays),
 	skipped: Arr.flatMap(walks, (w) => w.skipped)
 })
 
@@ -416,18 +469,13 @@ const walkFields = (
 				onSome: (name): Walked => {
 					const dotted = [...names, name]
 					if (depth === 1 && Arr.contains(c.scalarFields, member.name) && c.codec === "form") {
-						return {
-							...empty,
-							flags: [
-								{
-									kind: "json",
-									name: Arr.join(dotted, "."),
-									pointer,
-									repeated: false,
-									schemaPointer: at
-								}
-							]
-						}
+						return secretOf(ctx, member.node, {
+							kind: "json",
+							name: Arr.join(dotted, "."),
+							pointer,
+							repeated: false,
+							schemaPointer: at
+						})
 					}
 					const classified = classify(ctx, member.node, at)
 					if (
@@ -437,18 +485,13 @@ const walkFields = (
 					) {
 						return walkFields(ctx, c, classified.members, depth + 1, dotted, here)
 					}
-					return {
-						...empty,
-						flags: [
-							{
-								kind: classified.tag === "scalar" ? classified.kind : "json",
-								name: Arr.join(dotted, "."),
-								pointer,
-								repeated: classified.tag === "scalar" && classified.repeated,
-								schemaPointer: at
-							}
-						]
-					}
+					return secretOf(ctx, member.node, {
+						kind: classified.tag === "scalar" ? classified.kind : "json",
+						name: Arr.join(dotted, "."),
+						pointer,
+						repeated: classified.tag === "scalar" && classified.repeated,
+						schemaPointer: at
+					})
 				}
 			})
 		})
@@ -512,13 +555,18 @@ const flagOrder = Order.combine(
 export const expectedOf = (c: BodyCase): Result.Result<Flattened, string> => {
 	const ctx: Context = { codec: c.codec, line: c.line, defs: new Map(c.defs) }
 	if (c.codec === "binary" || c.codec === "xml") {
-		return Result.succeed({ constants: [], flags: [whole("body-file")], reserved: [], skipped: [] })
+		return Result.succeed({
+			constants: [],
+			flags: [whole("body-file")],
+			passwordArrays: [],
+			skipped: []
+		})
 	}
 	if (c.codec === "text") {
 		return Result.succeed({
 			constants: [],
 			flags: [whole("body"), whole("body-file")],
-			reserved: [],
+			passwordArrays: [],
 			skipped: []
 		})
 	}
@@ -526,23 +574,12 @@ export const expectedOf = (c: BodyCase): Result.Result<Flattened, string> => {
 	const walked =
 		c.codec === "multipart" ? walkParts(ctx, c, root) : walkFields(ctx, c, root, 1, [], [])
 	const wholeFlags = c.codec === "multipart" ? [] : [whole("body"), whole("body-file")]
-	const reserved = Arr.flatMap(walked.flags, (flag) => [
-		...(reservedFlagNames.has(flag.name)
-			? [{ flag: flag.name, name: flag.name, pointer: flag.pointer }]
-			: []),
-		...(flag.kind === "boolean" && !flag.repeated && reservedFlagNames.has(`no-${flag.name}`)
-			? [{ flag: `no-${flag.name}`, name: flag.name, pointer: flag.pointer }]
-			: [])
-	])
 	return Result.succeed({
 		constants: walked.constants,
 		flags: Arr.sort([...wholeFlags, ...walked.flags], flagOrder),
-		reserved: Arr.sort(
-			reserved,
-			Order.combine(
-				Order.mapInput(Order.String, (r: Flattened["reserved"][number]) => r.flag),
-				Order.mapInput(Order.String, (r: Flattened["reserved"][number]) => r.pointer)
-			)
+		passwordArrays: Arr.dedupeWith(
+			walked.passwordArrays,
+			(left, right) => left.schemaPointer === right.schemaPointer
 		),
 		skipped: Arr.sort(
 			walked.skipped,
@@ -733,7 +770,7 @@ const anyNode = (members: ReadonlyArray<Member>, holds: (node: Node) => boolean)
 
 export const featuresOf = (c: BodyCase): ReadonlyArray<Feature> => {
 	const expected = expectedOf(c)
-	const none: Flattened = { constants: [], flags: [], reserved: [], skipped: [] }
+	const none: Flattened = { constants: [], flags: [], passwordArrays: [], skipped: [] }
 	const body = Result.getOrElse(expected, () => none)
 	const fields = Arr.filter(body.flags, (flag) => flag.pointer !== "")
 	const when = (holds: boolean, feature: Feature): ReadonlyArray<Feature> =>
@@ -821,11 +858,15 @@ export const featuresOf = (c: BodyCase): ReadonlyArray<Feature> => {
 			"a name folding to nothing"
 		),
 		...when(
-			Arr.some(body.reserved, (r) => r.flag === r.name),
+			Arr.some(body.flags, (flag) => reservedFlagNames.has(flag.name)),
 			"a reserved flag clash"
 		),
 		...when(
-			Arr.some(body.reserved, (r) => r.flag !== r.name),
+			Arr.some(
+				body.flags,
+				(flag) =>
+					flag.kind === "boolean" && !flag.repeated && reservedFlagNames.has(`no-${flag.name}`)
+			),
 			"a negation clash"
 		),
 		...when(

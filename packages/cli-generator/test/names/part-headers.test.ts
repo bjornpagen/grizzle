@@ -43,14 +43,14 @@ export const partHeaders = property.exhaust(partHeaderSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/names/plan.ts",
-			original: "\t\t\t\t\t\tknown.boolean === boolean &&\n",
+			original: "\t\t\t\t\tknown.boolean === boolean &&\n",
 			replacement: "",
 			why: "A header boolean under one medium and a string under another is merged into one flag, so the string medium can send only true or false; the property fails (neon-r2 cg-names-check#4, case K)."
 		},
 		{
 			file: "packages/cli-generator/src/names/plan.ts",
-			original: "\t\t\tnotes: option.notes,\n",
-			replacement: "\t\t\tnotes: [],\n",
+			original: "\t\tnotes: option.notes,\n",
+			replacement: "\t\tnotes: [],\n",
 			why: "A part header's fold notes are dropped, so a digit-led header's `n` prefix is never noticed; the property fails (neon-r2 cg-names-check#4, case K2)."
 		}
 	]
