@@ -705,7 +705,7 @@ const errorsText = (messages: readonly string[]): string =>
 			)}`
 
 /**
- * Renders a `CliError.InvalidValue` by `kind` and `option` only: its `value` is the raw flag text
+ * Renders a `CliError.InvalidValue` by its kind and the flag it names (its option field) only: its `value` is the raw flag text
  * and its `expected` can quote it (design 7.5, SM-3). Everything else renders as the default
  * formatter does, without colors.
  */

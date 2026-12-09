@@ -2,7 +2,7 @@
  * What a fragment holding records costs (schema/budget/records-fragment.ts): flat records, records of an array of
  * options two levels deep, and records of a document scan (pantry's documentScanOf's shape: an array of nodes, each
  * with
- * an option chain three deep and arrays of arrays under one name twice), each written 10 and 20 times over one schema,
+ * an array chain three deep and arrays of arrays under one name twice), each written 10 and 20 times over one schema,
  * each unit a query, its records and a fragment holding the records' relations and their own laws, each program
  * checked alone by one checker. The records hold their
  * relations and laws as unions of the members alone, read once their query is known (types/schema/records.ts

@@ -847,7 +847,7 @@ const statementOf = (
 		case "selfJoinAttachParent":
 			return {
 				lines: [
-					`export const ${name} = query(Agree).rule((r) => { const cell = v(Cell, "cell"); const peer = v(Cell, "peer"); return r.match(Cell, { id: cell.id }).match(Cell, { id: peer.id }).find({ cell: cell.id, peer: peer.id, k: ${c.source} }) }).attach("c", (p) => query(Agree).rule((r) => r.match(Cell, { id: p.peer, ${col}: p.k }).find({ found: true })), "option")`
+					`export const ${name} = query(Agree).rule((r) => { const cell = v(Cell, "cell"); const peer = v(Cell, "peer"); return r.match(Cell, { id: cell.id }).match(Cell, { id: peer.id }).find({ cell: cell.id, peer: peer.id, k: ${c.source} }) }).attach("c", (p) => query(Agree).rule((r) => r.match(Cell, { id: p.peer, ${col}: p.k }).find({ found: true })), "array")`
 				],
 				verdict: compiles(
 					() =>
@@ -866,7 +866,7 @@ const statementOf = (
 									queryOver(Agree).rule((r: RuleValue) =>
 										r.match(Cell, { id: p["peer"], [col]: p["k"] }).find({ found: true })
 									),
-								"option"
+								"array"
 							),
 					"rows"
 				)

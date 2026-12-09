@@ -686,7 +686,7 @@ const windowOf = (w: SittingWindow) =>
 					const { email } = v(of, "email")
 					return r.match(of, { email }).find({ email })
 				}),
-			"option"
+			"array"
 		)
 		.attach(
 			"percent",
@@ -700,7 +700,7 @@ const windowOf = (w: SittingWindow) =>
 					})
 					.orderBy(["revision", "desc"])
 					.take(1),
-			"option"
+			"array"
 		)
 		.attach(
 			"awaiting",
@@ -758,7 +758,7 @@ const dashboard = query(Ops)
 				const { email } = v(of, "email")
 				return r.match(of, { email }).find({ email })
 			}),
-		"option"
+		"array"
 	)
 	.attach(
 		"percent",
@@ -772,7 +772,7 @@ const dashboard = query(Ops)
 				})
 				.orderBy(["revision", "desc"])
 				.take(1),
-		"option"
+		"array"
 	)
 	.attach(
 		"awaiting",
@@ -790,7 +790,7 @@ const dashboard = query(Ops)
 				const { testType } = v(AssignmentTestType, "testType")
 				return r.match(AssignmentTestType, { number: row.number, testType }).find({ testType })
 			}),
-		"option"
+		"array"
 	)
 	.attach(
 		"origin",
@@ -799,7 +799,7 @@ const dashboard = query(Ops)
 				const { origin } = v(AssignmentOrigin, "origin")
 				return r.match(AssignmentOrigin, { number: row.number, origin }).find({ origin })
 			}),
-		"option"
+		"array"
 	)
 	.attach(
 		"result",
@@ -810,7 +810,7 @@ const dashboard = query(Ops)
 					.match(SittingResult, { child: row.student, number: row.number, at, percent })
 					.find({ at, percent })
 			}),
-		"option"
+		"array"
 	)
 	.orderBy(["scored", "desc"], ["at", "desc"], ["assignedAt", "desc"])
 
@@ -848,7 +848,7 @@ const dashboardJoined = query(Ops)
 				const { email } = v(of, "email")
 				return r.match(of, { email }).find({ email })
 			}),
-		"option"
+		"array"
 	)
 	.attach(
 		"percent",
@@ -862,7 +862,7 @@ const dashboardJoined = query(Ops)
 				})
 				.orderBy(["revision", "desc"])
 				.take(1),
-		"option"
+		"array"
 	)
 	.attach(
 		"awaiting",
@@ -880,7 +880,7 @@ const dashboardJoined = query(Ops)
 				const { testType } = v(AssignmentTestType, "testType")
 				return r.match(AssignmentTestType, { number: row.number, testType }).find({ testType })
 			}),
-		"option"
+		"array"
 	)
 	.attach(
 		"origin",
@@ -889,7 +889,7 @@ const dashboardJoined = query(Ops)
 				const { origin } = v(AssignmentOrigin, "origin")
 				return r.match(AssignmentOrigin, { number: row.number, origin }).find({ origin })
 			}),
-		"option"
+		"array"
 	)
 	.attach(
 		"result",
@@ -900,7 +900,7 @@ const dashboardJoined = query(Ops)
 					.match(SittingResult, { child: row.student, number: row.number, at, percent })
 					.find({ at, percent })
 			}),
-		"option"
+		"array"
 	)
 	.orderBy(["scored", "desc"], ["at", "desc"], ["assignedAt", "desc"])
 
@@ -953,7 +953,7 @@ const dashboardOfWindow = (atGrade: boolean) =>
 						.match(SittingResult, { child: row.student, number: row.number, at, percent })
 						.find({ at, percent })
 				}),
-			"option"
+			"array"
 		)
 		.orderBy(["scored", "desc"], ["at", "desc"], ["assignedAt", "desc"])
 
@@ -997,7 +997,7 @@ const dashboardOfGradeShown = query(Ops)
 					.match(SittingResult, { child: row.student, number: row.number, at, percent })
 					.find({ at, percent })
 			}),
-		"option"
+		"array"
 	)
 	.orderBy(["scored", "desc"], ["at", "desc"], ["assignedAt", "desc"])
 
@@ -1038,7 +1038,7 @@ const dashboardOfCohort = query(Ops)
 					.match(SittingResult, { child: row.student, number: row.number, at, percent })
 					.find({ at, percent })
 			}),
-		"option"
+		"array"
 	)
 	.orderBy(["scored", "desc"], ["at", "desc"], ["assignedAt", "desc"])
 

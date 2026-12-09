@@ -2,10 +2,9 @@
  * The server's answer held to the proofs grizzle's SQL carries: a row PostgreSQL delivers is decoded only where its
  * statement's compiled proof says it can deliver it, never repaired on the host.
  *
- * - An attachment's delivery (core/decoder.ts): an array delivers its children, an Option at most one and the one child
- *   exactly one; a child more than its proof allows, or the child a proof requires missing, is the defect
- *   UnlawfulDelivery, its fields the attachment, the law it breaks and the children the row held, never the first of
- *   several. Oracle: the specification of the deliveries, enumerated in a box of every
+ * - An attachment's delivery (core/decoder.ts): an array delivers its children and the one child exactly one; a
+ *   second child, or the child a proof requires missing, is the defect UnlawfulDelivery, its fields the attachment and
+ *   the children the row held, never the first of several. Oracle: the specification of the deliveries, enumerated in a box of every
  *   delivery, every proof that licenses it and every count of children up to three.
  * - A statement's rows (reader/execution.ts recordRowsOf): every statement grizzle delivers, an attachment's included, is a
  *   set, so its answer holding one row twice, under the column types' equality (1.5 and 1.50 alike), is
@@ -108,8 +107,8 @@ export const anAttachmentsDeliveryDeliversWhatItsProofAllowsAndIsADefectNamingTh
 							}
 							const defect = died.failure
 							assert.deepEqual(
-								{ attachment: defect.attachment, law: defect.law, children: defect.children },
-								{ attachment: "kids", law: want.law, children: n },
+								{ attachment: defect.attachment, children: defect.children },
+								{ attachment: "kids", children: n },
 								`${reader} of ${n}`
 							)
 							return
@@ -120,10 +119,6 @@ export const anAttachmentsDeliveryDeliversWhatItsProofAllowsAndIsADefectNamingTh
 								read(row),
 								Array.from({ length: want.n }, (_, i) => childOf(`c${i}`))
 							)
-							return
-						case "option":
-							c.note("delivered")
-							assert.deepEqual(read(row), want.child)
 							return
 						case "one":
 							c.note("delivered")
@@ -140,18 +135,15 @@ export const anAttachmentsDeliveryDeliversWhatItsProofAllowsAndIsADefectNamingTh
 		kills: [
 			{
 				file: "packages/engine/src/runtime/read/record.ts",
-				original:
-					'\t\tthrow new UnlawfulDelivery({ attachment: key, law: "atMostOne", children: children.length })',
-				replacement: "\t\treturn children.slice(0, 1)",
-				why: "A second child under an Option or the one child is taken silently, the first of several kept; the deliveries' property fails."
+				original: "\tif (child === undefined || others.length > 0) {",
+				replacement: "\tif (child === undefined) {",
+				why: "A second child under the one child is taken silently, the first of several kept (runtime/read/record.ts provenChild); the deliveries' property fails."
 			},
 			{
 				file: "packages/engine/src/runtime/read/record.ts",
-				original:
-					'\t\tthrow new UnlawfulDelivery({ attachment: key, law: "exactlyOne", children: 0 })',
-				replacement:
-					'\t\tthrow new UnlawfulDelivery({ attachment: key, law: "atMostOne", children: 0 })',
-				why: "A missing one child is named under the law of at most one child; the deliveries' property fails."
+				original: "\tif (child === undefined || others.length > 0) {",
+				replacement: "\tif (others.length > 0) {",
+				why: "A missing one child is delivered as no record, where its proof requires it (runtime/read/record.ts provenChild); the deliveries' property fails."
 			}
 		]
 	})

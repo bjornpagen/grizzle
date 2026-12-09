@@ -509,8 +509,9 @@ What a declaration drafts:
   variant field (docs/schema.md "Variants"); a sum of relations, arms other relations refer to, is a tagged header with one
   mirrors per arm relation, selecting its handle or handles: `mirrors(on(Arm, ...key), on(select(Header, (h) =>
   h.eq(h.tag, "arm")), ...key))`, or `h.in(h.tag, ["a", "b"])` for an arm relation two handles share, which states
-  the same containments `alternatives` stood for. A query attaches an arm relation plainly at the header's key,
-  delivered as `"option"`.
+  the same containments `alternatives` stood for. A query reads an arm under the headers of its handle: the
+  parent matches the header with its tag fixed to the handle, and attaches the arm at the header's key, delivered as
+  `"one"`, which the mirror proves.
 - **A roster continues one roster at most:** the one its `--rename` names, or else the one of its own name or an alike
   spelling, unless a rename of another takes that name; any other roster is new, its codes from 0. A closed id or a
   set keeps its codes only on the roster its own continues. Moved to another roster, to or from an integer, renamed

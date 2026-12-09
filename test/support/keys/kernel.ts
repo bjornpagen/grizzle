@@ -2014,8 +2014,9 @@ const drawnFrom = (
  * The scans of Bases every row of `node` reads each column of `at` from, the same scan for every column, at each field
  * `at` maps it to: a region's occurrence of a Base binding each column's variable at its field, or of a node that
  * itself reads them so at the columns bound; a Base read whole at the fields themselves; through the nodes keeping
- * some of their input's rows, a projection's copies and a group's keys; and a semi-join's right where its condition
- * pairs every column with a right column, its witnessing row the same at every pair.
+ * some of their input's rows, a projection's copies and a group's keys; a difference's left, and either side of an
+ * intersection, whose every row is a row of each; and a semi-join's right where its condition pairs every column with a
+ * right column, its witnessing row the same at every pair.
  */
 const drawnScans = (
 	node: RelNode,
@@ -2046,9 +2047,12 @@ const drawnScans = (
 			return [...drawnScans(node.left, at), ...(paired ? drawnScans(node.right, right) : [])]
 		}
 		case "AntiJoin":
+		case "Difference":
 			return drawnScans(node.left, at)
 		case "MarkJoin":
 			return at.has(node.mark) ? [] : drawnScans(node.left, at)
+		case "Intersect":
+			return [...drawnScans(node.left, at), ...drawnScans(node.right, at)]
 		case "MatchRegion":
 			return Arr.flatMap(node.occurrences, (o): ReadonlyArray<DrawnScan> => {
 				if (o.source.kind !== "Base") {
@@ -2081,8 +2085,6 @@ const drawnScans = (
 		case "InputSet":
 		case "Delta":
 		case "Union":
-		case "Intersect":
-		case "Difference":
 		case "Produce":
 		case "Recursive":
 		case "SelfRef":

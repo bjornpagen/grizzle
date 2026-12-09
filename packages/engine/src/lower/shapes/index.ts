@@ -1464,7 +1464,7 @@ export class OptimizedDelivery<
 			return {
 				statement: placed(
 					this.#place({
-						query: checkedAttachment(cx, attach, built.query, parentKey, child.heading, rows),
+						query: checkedAttachment(cx, attach, built.query, parentKey, child.heading),
 						role,
 						heading: child.heading,
 						fused: [],
@@ -1480,7 +1480,7 @@ export class OptimizedDelivery<
 		const childColumns = deliveredHeading(child.heading)
 		const fixed = parentFixed(attach, parentKey)
 		const held = this.#heldPairs(
-			checkedAttachment(cx, attach, built.rows, parentKey, child.heading, rows),
+			checkedAttachment(cx, attach, built.rows, parentKey, child.heading),
 			parentKey.length,
 			childColumns.length,
 			origin,

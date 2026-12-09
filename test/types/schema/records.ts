@@ -67,12 +67,8 @@ interface Held {
 }
 
 /** The records of the attachment `name` of a parent's records `parent`, as its delivery holds them. */
-const childRecords = (parent: string, name: string, delivery: string): string =>
-	delivery === "array"
-		? `ElementOf<${parent}["${name}"]>`
-		: delivery === "one"
-			? `${parent}["${name}"]`
-			: `SomeOf<${parent}["${name}"]>`
+const childRecords = (parent: string, name: string, delivery: "array" | "one"): string =>
+	delivery === "array" ? `ElementOf<${parent}["${name}"]>` : `${parent}["${name}"]`
 
 /** A level of no attachment and no head literal, of the records `records`. */
 const leaf = (records: string): Held => ({ records, literals: [], attachments: [], arrays: [] })
@@ -81,8 +77,9 @@ const leaf = (records: string): Held => ({ records, literals: [], attachments: [
 const heldOf = (shape: RecordsShape, q: string): ReadonlyArray<Held> => {
 	const b = shape.books
 	const books = `ElementOf<HeadOf<typeof ${q}>["${b.name}"]>`
-	const below: ReadonlyArray<Option.Option<{ readonly name: string; readonly delivery: string }>> =
-		[b.blurb, b.spine, b.paper, b.digital]
+	const below: ReadonlyArray<
+		Option.Option<{ readonly name: string; readonly delivery: "array" | "one" }>
+	> = [b.blurb, b.spine, b.paper, b.digital]
 	const leaves = Arr.getSomes(below)
 	const chapters = Option.map(b.chapters, (c) => ({
 		records: `ElementOf<${books}["${c.name}"]>`,
@@ -90,7 +87,7 @@ const heldOf = (shape: RecordsShape, q: string): ReadonlyArray<Held> => {
 		attachments: Option.match(c.remark, { onNone: () => [], onSome: (r) => [r.name] }),
 		arrays: Option.match(c.remark, {
 			onNone: () => [],
-			onSome: (r) => (r.delivery === "array" ? [r.name] : [])
+			onSome: (r) => [r.name]
 		})
 	}))
 	return [
@@ -119,7 +116,7 @@ const heldOf = (shape: RecordsShape, q: string): ReadonlyArray<Held> => {
 						attachments: Option.match(spine.ink, { onNone: () => [], onSome: (i) => [i.name] }),
 						arrays: Option.match(spine.ink, {
 							onNone: () => [],
-							onSome: (i) => (i.delivery === "array" ? [i.name] : [])
+							onSome: (i) => [i.name]
 						})
 					},
 					...Option.match(spine.ink, {
@@ -230,11 +227,6 @@ export const recordsProgram = (
 						"type Expect<T extends true> = T",
 						...(read.has("ElementOf")
 							? ["type ElementOf<T> = T extends ReadonlyArray<infer E> ? E : never"]
-							: []),
-						...(read.has("SomeOf")
-							? [
-									'type SomeOf<T> = T extends { readonly _tag: "Some"; readonly value: infer V } ? V : never'
-								]
 							: []),
 						""
 					]

@@ -181,15 +181,14 @@ const overParams = (e: ExprDesc, read: (field: string) => OpenExpr): OpenExpr =>
 	})
 
 /**
- * A keyed lookup: get over a key, and a workload's key program.
+ * A keyed lookup: a workload's key program.
  *
- * `reader.get(R, values)` reads through R's primary key, `reader.get(byName, values)` through the candidate key that
- * key(...) declared, and a closed relation stands for its key ["id"]. A keyed lookup is an ordinary query, so it is
- * built as one with the public builder and read through the same pipeline as any other: every field of the relation
- * matched to a variable, each key field compared with a parameter of the field's own name and descriptor (a closed
- * relation's id a closedId over it), and the fact as the head. Its bindings cover a key, so its cardinality is at most
- * one per binding, and get returns an Option. The parameter of a key field compared against a refined field binds the
- * base type and matches nothing outside the refinement.
+ * A key position names R's primary key, the candidate key that key(...) declared, or, for a closed relation, its key
+ * ["id"]. A keyed lookup is an ordinary query, so it is built as one with the public builder and read through the same
+ * pipeline as any other: every field of the relation matched to a variable, each key field compared with a parameter of
+ * the field's own name and descriptor (a closed relation's id a closedId over it), and the fact as the head. Its
+ * bindings cover a key, so its cardinality is at most one per binding. The parameter of a key field compared against a
+ * refined field binds the base type and matches nothing outside the refinement.
  *
  * Its rows are decoded by the keyed relation's own fact decoder, so a key position is a relation or closed relation a
  * builder made, or a Key over one: a JavaScript look-alike carries no decoder and names no key.

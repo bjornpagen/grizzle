@@ -31,7 +31,7 @@ import { Identities, type Interned } from "#test/support/kernel/identity.ts"
 import { type KernelEnv, KeyKernel } from "#test/support/keys/kernel.ts"
 import { canonicallySpelled } from "#test/support/oracle/gen/domain.ts"
 import type { GenFacts, StoredRow } from "#test/support/oracle/gen/facts.ts"
-import type { GenSchema } from "#test/support/oracle/gen/schema.ts"
+import { type GenRelation, type GenSchema, relationNamed } from "#test/support/oracle/gen/schema.ts"
 import {
 	noBindings,
 	Reference,
@@ -40,7 +40,7 @@ import {
 } from "#test/support/oracle/reference/evaluate.ts"
 import { RecordingReference } from "#test/support/oracle/reference/evaluations.ts"
 import { noFunctions } from "#test/support/oracle/reference/functions.ts"
-import { equal, type Row, valueIdentity } from "#test/support/oracle/reference/values.ts"
+import { equal, literalOf, type Row, valueIdentity } from "#test/support/oracle/reference/values.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import type { HostFacts } from "#test/support/unit/analysis/theory/support.ts"
 
@@ -253,18 +253,61 @@ export const claimedVariants = (k: KeyProof): ReadonlyArray<KeySet> => {
 	return [k.key, ...swapped(k.key), ...alternatives, ...Arr.flatMap(alternatives, swapped)]
 }
 
+/** A stored fact's value of `field`, with its type: what a containment compares. */
+const factCell = (relation: GenRelation, row: StoredRow, field: string) => {
+	const i = Option.getOrThrowWith(
+		Arr.findFirstIndex(relation.columns, (c) => c.name === field),
+		() => new Error(`${relation.name} has no field ${field}`)
+	)
+	const column = defined(relation.columns[i])
+	return { value: literalOf(defined(row[i]).literal, column.type), type: column.type }
+}
+
+/**
+ * What a COMMIT makes of the facts a read sees: a state that keeps every declared law commits; one that breaks a
+ * containment is a transaction's before the COMMIT that judges a law checked there, which refuses it. A delivery is
+ * decoded only over committed facts (logical/attach.ts containmentOne), so no reader receives a "one" delivery in a
+ * refused state, and a parent there with no child breaks no claim.
+ */
+type CommitOf = "commits" | "refusedAtCommit"
+
+/** What a COMMIT makes of the facts, by every declared containment of their schema. */
+export const commitOf = (input: ReferenceInput): CommitOf =>
+	containmentsHold(input) ? "commits" : "refusedAtCommit"
+
+/** Whether the facts keep every declared containment of their schema, a containment's target fact agreeing field by field. */
+const containmentsHold = (input: ReferenceInput): boolean =>
+	Arr.every(input.schema.containments, (k) => {
+		const from = relationNamed(input.schema, k.from.relation)
+		const to = relationNamed(input.schema, k.to.relation)
+		return Arr.every(input.facts[k.from.relation] ?? [], (row) =>
+			Arr.some(input.facts[k.to.relation] ?? [], (target) =>
+				Arr.every(k.from.fields, (field, i) => {
+					const source = factCell(from, row, field)
+					return equal(
+						source.value,
+						factCell(to, target, defined(k.to.fields[i])).value,
+						source.type
+					)
+				})
+			)
+		)
+	})
+
 /**
  * Every closed node but an attachment's child, whose claims are relative to its parent; with them, every correlated
  * node beneath them, once per outer tuple.
  *
  * Every attachment, an array's included: the children each parent row receives respect the child's evidence,
- * recorded relative to the parent's variables, and the delivered type.
+ * recorded relative to the parent's variables, and the delivered type, a "one" parent with no child excepted where
+ * `commit` says the COMMIT refuses the facts, as no delivery is decoded over them.
  */
 export const logicalUnsound = (
 	dag: RelDag,
 	input: ReferenceInput,
 	note: Case<LogicalFeature>["note"],
-	env: KernelEnv
+	env: KernelEnv,
+	commit: CommitOf
 ): Soundness => {
 	/** Every proof the analysis emits passes the key kernel, independent of the search that found it. */
 	const kernel = new KeyKernel(dag, env)
@@ -322,6 +365,7 @@ export const logicalUnsound = (
 			}
 		}
 	}
+	const committable = commit === "commits"
 	for (const a of attachments) {
 		if (!ref.closed(a.parent) || !ref.closed(a.child)) {
 			continue
@@ -343,7 +387,7 @@ export const logicalUnsound = (
 					`${a.id} (${a.name}) delivers ${a.delivered} and a parent has ${matched.length}`
 				)
 			}
-			if (a.delivered === "one" && matched.length === 0) {
+			if (a.delivered === "one" && matched.length === 0 && committable) {
 				return unsound(`${a.id} (${a.name}) delivers one and a parent has none`)
 			}
 			if (meta.card !== "many" && matched.length > 1) {
@@ -351,7 +395,7 @@ export const logicalUnsound = (
 					`${a.child.id}, the child of ${a.name}, claims ${meta.card} per parent and a parent has ${matched.length}`
 				)
 			}
-			if (meta.card === "one" && matched.length !== 1) {
+			if (meta.card === "one" && matched.length !== 1 && (matched.length > 1 || committable)) {
 				return unsound(
 					`${a.child.id}, the child of ${a.name}, claims one per parent and a parent has ${matched.length}`
 				)

@@ -87,7 +87,7 @@ const latestRead = query(Ledger)
 				})
 				.orderBy(["at", "desc"])
 				.take(1),
-		"option"
+		"array"
 	)
 
 /**
@@ -119,7 +119,7 @@ const heldLatestRead = query(Ledger)
 				})
 				.orderBy(["at", "desc"])
 				.take(1),
-		"option"
+		"array"
 	)
 
 /** Each child's total score in force. */

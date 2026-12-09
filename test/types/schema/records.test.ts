@@ -23,7 +23,6 @@ import { recordsProgram } from "#test/types/schema/records.ts"
 
 /** What a shape reaches: each delivery below the books, a third level, a repeated name, a moved place. */
 type RecordsFeature =
-	| "an option"
 	| "one child"
 	| "a nested array"
 	| "a third level"
@@ -70,7 +69,6 @@ const notes = (stated: StatedShape): ReadonlyArray<RecordsFeature> => {
 	const feature = (holds: boolean, f: RecordsFeature): ReadonlyArray<RecordsFeature> =>
 		holds ? [f] : []
 	return [
-		...feature(delivered("option"), "an option"),
 		...feature(delivered("one"), "one child"),
 		...feature(Option.isSome(b.chapters), "a nested array"),
 		...feature(third, "a third level"),
@@ -91,7 +89,6 @@ export const recordsAgree = agreement(
 	statedShapeGen,
 	{
 		situations: [
-			"an option",
 			"one child",
 			"a nested array",
 			"a third level",

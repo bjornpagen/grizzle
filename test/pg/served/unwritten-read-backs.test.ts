@@ -1,15 +1,15 @@
 /**
  * A role that writes nothing runs the read-backs its login serves: Learning Commons' reader (edullm
  * packages/data/learning-commons logins.ts), one role over every relation whole and writing none, serves its reads as
- * read-backs of a ChangeSet that writes nothing, and a read-back checks each bare child and option it delivers inside its
- * own statement through the installation's refusal function (lower/conservative/deliver.ts checkedAttachment).
+ * read-backs of a ChangeSet that writes nothing, and a read-back checks each bare child it delivers inside its own
+ * statement through the installation's refusal function (lower/conservative/deliver.ts checkedAttachment).
  * PostgreSQL checks EXECUTE on every function of a plan as the plan starts, so the role must hold EXECUTE on the
  * refusal function whatever it writes (physical/ddl/roles.ts addRole), or every such read fails with "permission
  * denied for function __refuse" though it compiled and `grizzle check` passed.
  *
  * The box: Family, a shelf, parents each contained in it, and a tag and a badge per parent, each keyed by the parent;
  * the reader's login, drafted and served as `grizzle generate` does (Served.of over the generated template), whose one
- * member reads every parent back with its shelf (a bare child), its tag and its badge (options). A case stores drawn
+ * member reads every parent back with its shelf (a bare child), its tag and its badge (arrays). A case stores drawn
  * parents on the one shelf, each with or without a tag and a badge, and tags of no parent, as the owner; then opens a
  * Db of the reader through its login and calls the member once.
  *

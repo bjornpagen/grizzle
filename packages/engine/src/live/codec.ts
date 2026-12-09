@@ -52,7 +52,6 @@ import type {
 	WireInput,
 	WireKeyColumn,
 	WireLevel,
-	WireOptions,
 	WireRecord,
 	WireWitness
 } from "#compiler/live/shape.ts"
@@ -99,11 +98,7 @@ const headingOf = <L>(record: WireRecord<L>, value: object): WireHeading<L> | un
 }
 
 /** The JSON of a field's value the server holds. */
-const encodeField = (
-	field: WireField<WireScalar>,
-	value: unknown,
-	options: WireOptions
-): WireJson => {
+const encodeField = (field: WireField<WireScalar>, value: unknown): WireJson => {
 	switch (field.kind) {
 		case "scalar":
 		case "constant":
@@ -114,36 +109,15 @@ const encodeField = (
 					if (!isList(value)) {
 						defect("an array attachment's children")
 					}
-					return value.map((child) => encodeRecord(field.child, child, options))
-				case "option":
-					return encodeOption(field.child, value, options)
+					return value.map((child) => encodeRecord(field.child, child))
 				case "one":
-					return encodeRecord(field.child, value, options)
+					return encodeRecord(field.child, value)
 			}
 	}
 }
 
-/** The JSON of an Option of a child record: null for None, the child's record for Some. */
-const encodeOption = (
-	child: WireRecord<WireScalar>,
-	value: unknown,
-	options: WireOptions
-): WireJson => {
-	if (!options.is(value)) {
-		defect("an Option of a child record")
-	}
-	return options.fold(value, {
-		onNone: (): WireJson => null,
-		onSome: (record) => encodeRecord(child, record, options)
-	})
-}
-
 /** The JSON of a record the server delivers: an object of its heading's fields, each encoded. */
-export const encodeRecord = (
-	record: WireRecord<WireScalar>,
-	row: unknown,
-	options: WireOptions
-): WireJson => {
+export const encodeRecord = (record: WireRecord<WireScalar>, row: unknown): WireJson => {
 	if (typeof row !== "object" || row === null) {
 		defect("a delivered record")
 	}
@@ -153,17 +127,13 @@ export const encodeRecord = (
 	}
 	const out: Record<string, WireJson> = {}
 	for (const named of heading) {
-		out[named.name] = encodeField(named.field, ownMember(row, named.name), options)
+		out[named.name] = encodeField(named.field, ownMember(row, named.name))
 	}
 	return out
 }
 
 /** A field's value from the server's own JSON. */
-const decodeField = (
-	field: WireField<WireScalar>,
-	json: WireJson,
-	options: WireOptions
-): unknown => {
+const decodeField = (field: WireField<WireScalar>, json: WireJson): unknown => {
 	switch (field.kind) {
 		case "scalar":
 		case "constant":
@@ -171,29 +141,17 @@ const decodeField = (
 		case "attachment":
 			switch (field.delivery) {
 				case "array":
-					return Object.freeze(
-						trustedArray(json).map((child) => decodeRecord(field.child, child, options))
-					)
-				case "option":
-					return decodeOption(field.child, json, options)
+					return Object.freeze(trustedArray(json).map((child) => decodeRecord(field.child, child)))
 				case "one":
-					return decodeRecord(field.child, json, options)
+					return decodeRecord(field.child, json)
 			}
 	}
 }
 
-/** An Option of a child record from the server's own JSON: None for null, Some of the child's record otherwise. */
-const decodeOption = (
-	child: WireRecord<WireScalar>,
-	json: WireJson,
-	options: WireOptions
-): unknown => (json === null ? options.none : options.some(decodeRecord(child, json, options)))
-
 /** A record from the server's own JSON, as grizzle's decoders deliver one: frozen, of a null prototype. */
 export const decodeRecord = (
 	record: WireRecord<WireScalar>,
-	json: WireJson,
-	options: WireOptions
+	json: WireJson
 ): Readonly<Record<string, unknown>> => {
 	const object = trustedRecord(json)
 	const heading = headingOf(record, object)
@@ -203,7 +161,7 @@ export const decodeRecord = (
 	return frozenRecordOf(
 		heading.map((named) => [
 			named.name,
-			decodeField(named.field, trustedMember(object, named.name), options)
+			decodeField(named.field, trustedMember(object, named.name))
 		])
 	)
 }
@@ -756,11 +714,7 @@ const witnessField = (w: WireWitness<WireScalar>, name: string): WireField<WireS
 }
 
 /** The JSON of a refusal's witness: a key's values typed by its relation's fields, or none reported. */
-const encodeWitness = (
-	witness: RoleWitness<WireScalar>,
-	value: unknown,
-	options: WireOptions
-): WireJson => {
+const encodeWitness = (witness: RoleWitness<WireScalar>, value: unknown): WireJson => {
 	const kind = ownMember(value, "kind")
 	if (kind === "unreported" || kind === "unreproduced") {
 		return { kind }
@@ -773,7 +727,7 @@ const encodeWitness = (
 	}
 	const out: Record<string, WireJson> = {}
 	for (const name of Object.keys(values)) {
-		out[name] = encodeField(witnessField(w, name), ownMember(values, name), options)
+		out[name] = encodeField(witnessField(w, name), ownMember(values, name))
 	}
 	if (kind === "key") {
 		return { kind: "key", relation, values: out }
@@ -795,11 +749,7 @@ const encodeWitness = (
 }
 
 /** A refusal's witness from the server's own JSON. */
-const decodeWitness = (
-	witness: RoleWitness<WireScalar>,
-	json: WireJson,
-	options: WireOptions
-): Witness => {
+const decodeWitness = (witness: RoleWitness<WireScalar>, json: WireJson): Witness => {
 	const record = trustedRecord(json)
 	const kind = trustedMember(record, "kind")
 	if (kind === "unreported" || kind === "unreproduced") {
@@ -812,7 +762,7 @@ const decodeWitness = (
 			Object.entries(trustedRecord(trustedMember(record, "values"))).map(([name, item]) => [
 				name,
 				trusted<Witness extends { readonly values: Readonly<Record<string, infer V>> } ? V : never>(
-					decodeField(witnessField(w, name), item, options)
+					decodeField(witnessField(w, name), item)
 				)
 			])
 		)
@@ -840,12 +790,12 @@ const drawnSource = (source: string): DrawnBy => {
 }
 
 /** The JSON of a write's outcome the server holds. */
-const encodeOutcome = (wire: MemberWire, value: unknown, options: WireOptions): WireJson => {
+const encodeOutcome = (wire: MemberWire, value: unknown): WireJson => {
 	if (wire.shape !== "write") {
 		defect("a read's answer holds no outcome")
 	}
 	const tag = ownMember(value, wireTag)
-	const reads = encodeRecord(wire.outcome.reads, ownMember(value, "reads"), options)
+	const reads = encodeRecord(wire.outcome.reads, ownMember(value, "reads"))
 	if (tag === "unchanged") {
 		return { [wireTag]: tag, reads }
 	}
@@ -877,12 +827,12 @@ const countText = (count: unknown): WireJson => {
 }
 
 /** A write's outcome from the server's own JSON. */
-const decodeOutcome = (wire: MemberWire, json: WireJson, options: WireOptions): unknown => {
+const decodeOutcome = (wire: MemberWire, json: WireJson): unknown => {
 	if (wire.shape !== "write") {
 		defect("a read's answer holds no outcome")
 	}
 	const record = trustedRecord(json)
-	const reads = decodeRecord(wire.outcome.reads, trustedMember(record, "reads"), options)
+	const reads = decodeRecord(wire.outcome.reads, trustedMember(record, "reads"))
 	if (trustedMember(record, wireTag) === "unchanged") {
 		return Object.freeze({ [wireTag]: "unchanged", reads })
 	}
@@ -925,8 +875,7 @@ type SlotDecoders = {
 const encodeErrorMember = (
 	witness: RoleWitness<WireScalar>,
 	slot: ErrorSlot,
-	value: unknown,
-	options: WireOptions
+	value: unknown
 ): WireJson => {
 	switch (slot) {
 		case "text":
@@ -937,7 +886,7 @@ const encodeErrorMember = (
 		case "refused":
 			return plainJson(value)
 		case "witness":
-			return encodeWitness(witness, value, options)
+			return encodeWitness(witness, value)
 		case "transientReason":
 			if (!isTransientTag(value)) {
 				defect("a transient CallError's reason, one of transientTags")
@@ -1039,14 +988,10 @@ const decodeUnavailableReason = (json: WireJson): UnavailableReason => {
 }
 
 /** The JSON of a CallError: its kind as its `_tag`, its retry and its payload's members by their slots. */
-const encodeError = (
-	witness: RoleWitness<WireScalar>,
-	error: CallError,
-	options: WireOptions
-): WireJson => {
+const encodeError = (witness: RoleWitness<WireScalar>, error: CallError): WireJson => {
 	const out: Record<string, WireJson> = { [wireTag]: error._tag, retry: error.retry }
 	for (const [member, slot] of Object.entries(callErrors[error._tag].payload)) {
-		out[member] = encodeErrorMember(witness, slot, ownMember(error, member), options)
+		out[member] = encodeErrorMember(witness, slot, ownMember(error, member))
 	}
 	return out
 }
@@ -1056,24 +1001,19 @@ const encodeError = (
  * route serves, `route`, whose payload is its message alone, encoded by the one classification every CallError is
  * (encodeError over callErrors), its witness none, since no refusal is its kind.
  */
-export const encodeRouteError = (error: CallErrorOf<"route">, options: WireOptions): WireJson =>
-	encodeError([], error, options)
+export const encodeRouteError = (error: CallErrorOf<"route">): WireJson => encodeError([], error)
 
 /**
  * Each event slot's encoder for one member's events (live/events.ts EventSlotValues), the member of a role whose
  * refusals name `witness`: the server's frames walk an event's payload and encode each member by its slot's.
  */
-export const slotEncoders = (
-	wire: MemberWire,
-	witness: RoleWitness<WireScalar>,
-	options: WireOptions
-): SlotEncoders => ({
+export const slotEncoders = (wire: MemberWire, witness: RoleWitness<WireScalar>): SlotEncoders => ({
 	fields: (value) => [...value],
-	row: (value) => encodeRecord(readOf(wire).record, value, options),
+	row: (value) => encodeRecord(readOf(wire).record, value),
 	key: (value) => encodeKey(readOf(wire).key, value),
 	after: (value) => (value === null ? null : encodeKey(readOf(wire).key, value)),
-	outcome: (value) => encodeOutcome(wire, value, options),
-	error: (value) => encodeError(witness, value, options)
+	outcome: (value) => encodeOutcome(wire, value),
+	error: (value) => encodeError(witness, value)
 })
 
 /** The JSON of an event's payload: each member's, by the slot its descriptor names. */
@@ -1135,8 +1075,7 @@ const messageOf = (record: { readonly [member: string]: WireJson }): string =>
 
 /** Each CallError's decoder, by its kind: its payload's members, each by its slot. */
 const errorDecoders = (
-	witness: RoleWitness<WireScalar>,
-	options: WireOptions
+	witness: RoleWitness<WireScalar>
 ): {
 	readonly [K in CallErrorKind]: (record: { readonly [member: string]: WireJson }) => CallError
 } => ({
@@ -1153,7 +1092,7 @@ const errorDecoders = (
 		callError("refused", {
 			message: messageOf(r),
 			refused: trusted<BrokenLaws>(trustedMember(r, "refused")),
-			witness: decodeWitness(witness, trustedMember(r, "witness"), options)
+			witness: decodeWitness(witness, trustedMember(r, "witness"))
 		}),
 	outsideWorld: (r) =>
 		callError("outsideWorld", {
@@ -1185,32 +1124,24 @@ const errorDecoders = (
 const isCallErrorKind = (kind: string): kind is CallErrorKind => Object.hasOwn(callErrors, kind)
 
 /** A CallError from the server's own JSON. */
-const decodeError = (
-	witness: RoleWitness<WireScalar>,
-	json: WireJson,
-	options: WireOptions
-): CallError => {
+const decodeError = (witness: RoleWitness<WireScalar>, json: WireJson): CallError => {
 	const record = trustedRecord(json)
 	const kind = trustedString(trustedMember(record, wireTag))
 	if (!isCallErrorKind(kind)) {
 		defect("a CallError's _tag")
 	}
-	return errorDecoders(witness, options)[kind](record)
+	return errorDecoders(witness)[kind](record)
 }
 
 /**
  * Each event slot's decoder for one member's events, the member of a role whose refusals name `witness`, the client's:
  * each payload member of a frame from the server's own JSON, trusted.
  */
-export const slotDecoders = (
-	wire: MemberWire,
-	witness: RoleWitness<WireScalar>,
-	options: WireOptions
-): SlotDecoders => ({
+export const slotDecoders = (wire: MemberWire, witness: RoleWitness<WireScalar>): SlotDecoders => ({
 	fields: (json): KeyFields => trustedArray(json).map(trustedString),
-	row: (json) => decodeRecord(readOf(wire).record, json, options),
+	row: (json) => decodeRecord(readOf(wire).record, json),
 	key: (json) => decodeKey(readOf(wire).key, json),
 	after: (json) => (json === null ? null : decodeKey(readOf(wire).key, json)),
-	outcome: (json) => decodeOutcome(wire, json, options),
-	error: (json) => decodeError(witness, json, options)
+	outcome: (json) => decodeOutcome(wire, json),
+	error: (json) => decodeError(witness, json)
 })

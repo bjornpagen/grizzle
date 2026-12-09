@@ -18,7 +18,7 @@ import {
 } from "#compiler/ir/dag.ts"
 import { type EvidenceCatalog, strongest, type TemplateContext } from "#compiler/ir/evidence.ts"
 import { drive, Fold } from "#compiler/ir/fold.ts"
-import { claimOf, type KeyClaim, type KeyProof, keyFactors, keyIn } from "#compiler/ir/keys.ts"
+import { claimOf, type KeyClaim, type KeyProof, keyFactors } from "#compiler/ir/keys.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
 	type AttachDelivery,
@@ -802,15 +802,11 @@ class Annotator<R extends Roots> {
 			}
 			/** The attachment's delivered shape rests on the child's evidence too. */
 			const d = delivery(node, reading, {
-				context: env.context,
 				containments: env.containments,
 				scratch: propsEnv.scratch
 			})
 			const exclusive = count(node.child) === 1
 			const childMeta = exclusive ? d.relative : reading.child
-			const keyBound = childMeta.keys.some(
-				(k) => keyIn(k, (c) => node.correlation.some((p) => p.child === c)) !== undefined
-			)
 			/**
 			 * The delivery the child's recorded evidence supports: wider is always sound. Only a delivered array keeps an
 			 * order, the one the checker completed (check/order.ts).
@@ -818,12 +814,10 @@ class Annotator<R extends Roots> {
 			const judged: AttachDelivery =
 				d.delivered === "one" && childMeta.card === "one"
 					? { delivered: "one", order: undefined }
-					: d.delivered !== "array" && (childMeta.card !== "many" || keyBound)
-						? { delivered: "option", order: undefined }
-						: {
-								delivered: "array",
-								order: node.delivered === "array" ? node.order : headingOrder(node.child.heading)
-							}
+					: {
+							delivered: "array",
+							order: node.delivered === "array" ? node.order : headingOrder(node.child.heading)
+						}
 			const child = exclusive
 				? reviseChild(revised, node.child, values.child, d.relative)
 				: inputs.child

@@ -50,7 +50,7 @@ const budgets = query(Work)
 				const { account, kind } = v(Task, "task")
 				return r.match(Task, { id: parent.task, account, kind }).find({ account, kind })
 			}),
-		"option"
+		"array"
 	)
 
 const orderedTasks = query(Work)

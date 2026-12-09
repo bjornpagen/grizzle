@@ -152,7 +152,7 @@ export const workReads = <const N extends string>(installed: WorkNamed<N>) => {
 					const { note } = v(TaskNote, "taskNote")
 					return r.match(TaskNote, { task: t.id, note }).find({ note })
 				}),
-			"option"
+			"array"
 		)
 		.attach(
 			"automatic",
@@ -161,7 +161,7 @@ export const workReads = <const N extends string>(installed: WorkNamed<N>) => {
 					const { budget } = v(AutomaticTask, "automaticTask")
 					return r.match(AutomaticTask, { task: t.id, budget }).find({ budget })
 				}),
-			"option"
+			"array"
 		)
 	return {
 		automaticTasksFor,
@@ -270,7 +270,7 @@ export const accountCards = query(Work)
 				const { id } = v(Task, "task")
 				return r.match(Task, { id, account: a.id, kind: "Automatic" }).find({ count: r.count() })
 			}),
-		"option"
+		"array"
 	)
 
 export const accountsByPrefix = query(Work).rule((r) => {

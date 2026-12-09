@@ -79,12 +79,11 @@ export type DeltaRelation =
 
 /**
  * One breach of an attachment's delivered type a statement detects: each row of `from` that `when` holds of is a parent
- * key, `key`, at which the attachment delivered as `delivered` has another count of children.
+ * key, `key`, at which the attachment delivering its bare child has more than one.
  */
 export interface DeliveredBreach {
 	readonly from: FromItem
 	readonly when: Expr
-	readonly delivered: "one" | "option"
 	readonly key: ReadonlyArray<{
 		readonly field: string
 		readonly expr: Expr
@@ -113,7 +112,7 @@ export type BreachGuard = (
 
 /**
  * What lowering a read-back adds to lowering a query: the relations its Delta nodes read, the guard each statement
- * delivering an attachment as a bare child or an option checks that type through, inside the statement, and how its
+ * delivering an attachment's bare child checks that type through, inside the statement, and how its
  * statements are named. A read-back runs in its write's one flight, whose COMMIT goes before the host decodes a row, so
  * a breach the host found would surface only after the write committed; raised by the statement, it aborts the write
  * instead.

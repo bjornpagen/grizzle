@@ -232,5 +232,5 @@ export const sittingsQuery: QueryValue = queryOver(Sittings)
 				const { w } = varsOver(Answer, "a")
 				return r.match(Answer, { p: s["id"], w }).find({ p: s["id"], w })
 			}),
-		"option"
+		"array"
 	)

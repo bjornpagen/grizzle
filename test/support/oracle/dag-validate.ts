@@ -1425,31 +1425,17 @@ class Checker {
 
 	/**
 	 * The delivered shape follows the child's evidence relative to the parent's variables, and wider is the only sound
-	 * direction: the bare child needs card one; an option needs card atMostOne or one, or the correlated child columns
-	 * covering a key of the child, a logical one by a column of each of its classes; an array is always sound. A
-	 * completed order is the order of a delivered array, which alone carries one (rel.ts AttachDelivery).
+	 * direction: the bare child needs card one; an array is always sound. A completed order is the order of a delivered
+	 * array, which alone carries one (rel.ts AttachDelivery).
 	 */
 	checkDelivered(node: TableOf<"Attach">, child: TableNode): void {
 		const path = ["nodes", node.id, "delivered"]
 		const card = child.meta.card
-		const bound = new Set(Arr.map(node.correlation, (c) => c.child))
-		const declared = child.kind === "Base" ? [child.primaryKey, ...child.keys] : []
-		const holds = (c: FieldName) => bound.has(c)
-		const keyBound =
-			Arr.some(child.meta.logicalKeys, (k) => heldKey(k.choices, holds) !== undefined) ||
-			Arr.some(declared, (k) => Arr.every(k, holds))
 		if (node.delivered === "one" && card !== "one") {
 			this.report(
 				"an attachment delivers no narrower than its child's evidence",
 				path,
 				`a bare child only over evidence of exactly one row per parent, not card ${card}`
-			)
-		}
-		if (node.delivered === "option" && card === "many" && !keyBound) {
-			this.report(
-				"an attachment delivers no narrower than its child's evidence",
-				path,
-				"an option only over a child of at most one row per parent: card atMostOne or one, or correlated child columns covering a key of the child"
 			)
 		}
 	}
@@ -2761,7 +2747,7 @@ const attachFields = {
 	child: nodeIdShape,
 	name: fieldNameShape,
 	correlation: S.array(S.struct({ parent: fieldNameShape, child: fieldNameShape })),
-	judged: S.literalsShape(["array", "option", "one"])
+	judged: S.literalsShape(["array", "one"])
 } as const
 
 /** A producer decodes by the producer it names; those of two arguments, two ranges or a range's two ends, read one
@@ -3014,7 +3000,6 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 	),
 	Step: S.structStated({ ...common, input: nodeIdShape }, commonStated, {}),
 	Attach: S.tagged<TableOf<"Attach">>()("delivered", {
-		option: unorderedAttach,
 		one: unorderedAttach,
 		array: S.structStated({ ...common, ...attachFields, order: orderShape }, commonStated, {})
 	}),

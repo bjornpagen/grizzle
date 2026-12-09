@@ -496,8 +496,8 @@ export const programFeatures = (root: Root): ReadonlyArray<ProgramFeature> => [
  * - the spelling-directed one, three sixteenths, turns on what makes the parents of one attachment hold equal keys of
  *   different spellings with children under a pipelined statement (a nested attachment keeps its parent's pipelined),
  *   and turns off what would thin those parents out;
- * - the delivery-directed one, a quarter, turns on the child forms that are proved to deliver narrower than an array
- *   and what they read from their parent (a handle field, a head of every variable), and turns off what hides a
+ * - the delivery-directed one, a quarter, turns on the child forms that deliver at most one child per parent, the one
+ *   child among them, and what they read from their parent (a handle field, a head of every variable), and turns off what hides a
  *   parent's fact from its head or the parent from one rule (aggregates, unions, joins, constants, existentials);
  * - the form-directed one, a quarter, turns on every program form (programForms) and what each needs (a parameter
  *   bound in a match for an import to bind, an aggregate for a computed group key, a compared parameter for a declared
@@ -507,7 +507,7 @@ export const programFeatures = (root: Root): ReadonlyArray<ProgramFeature> => [
  * - the plain swarm, an eighth.
  * The spelling-directed population had half the cases before the form-directed one took a quarter; at three eighths
  * its drawn parents met two spellings of one key with children in at most five cases of a hundred, and some runs in
- * none, as the delivery-directed one met an arm child's Some, so the planted case reaches both by construction.
+ * none, as the delivery-directed one met an arm child's one child, so the planted case reaches both by construction.
  */
 type DrawnPopulation = "swarm" | "planted" | "delivered" | "spelled" | "forms"
 
@@ -1201,10 +1201,10 @@ export const plantedNameCount = plantedNames.length
  *   aliases, digit boundaries, reserved words and names longer than an identifier holds, each scope holding names of
  *   distinct conversions, the production rule a name must pass.
  * - - Stated deliveries. An attachment states a delivery its child is proved to keep (delivery.ts), drawn among those
- *   the proof licenses, the narrowest most often: an Option over a child whose one match fixes a key per parent, the
- *   one child over a reflexive aggregate of the parent's own relation, and an Option over an arm child, its key bound
- *   to the parent's and its handle field to one handle. The child forms build such children on purpose; a plain child
- *   states what its drawn shape happens to prove.
+ *   the proof licenses, the narrowest most often: the one child over a reflexive aggregate of the parent's own
+ *   relation. The child forms build children of at most one per parent on purpose too, a child whose one match fixes a
+ *   key per parent and an arm child, its key bound to the parent's and its handle field to one handle, each an array
+ *   of one child or none; a plain child states what its drawn shape happens to prove.
  * - The builder's further forms, each behind a gate of its own: a root rule's later matches read an earlier read's
  *   query (its parameters bound to the rule's variables or to parameters of the read), an interior stage, a relation
  *   parameter or an acyclic closure; a rule filters by r.between, r.in, r.allen over range fields and r.pointIn; a
@@ -1216,7 +1216,7 @@ export const plantedNameCount = plantedNames.length
  *   variable its first match bound.
  * - - A planted case (plantedCase). What the drawn populations reach too rarely to rely on, a case of the planted
  *   population reaches by construction: two parent rows whose key holds one value in two spellings, each with children,
- *   under a pipelined attachment, an arm child read as an Option, Some and None, a key get of a stored fact and of a
+ *   under a pipelined attachment, an arm child of one child under one parent and none under the other, a key get of a stored fact and of a
  *   key no fact holds, a get of a roster handle, a root take whose rows its descending key orders apart and ties, and
  *   an attached take that gives a parent two children its descending key orders apart.
  * - Ties in a root take. A root take's stated order may leave out one column of its heading, so the rows its stated
@@ -3783,7 +3783,7 @@ const varOf = <P>(field: ProgramField, v: Var): Binding<P> => ({
  * under the type's equality; q6's child is pipelined, so the host stitches it to parents whose vector keys are one value, one stored
  * with -0 components.
  *
- * The arm delivers Some to the parent row whose h is H, one of the two, and None to the other. The signed
+ * The arm delivers its one child to the parent row whose h is H, one of the two, and none to the other. The signed
  * attachment's parents include the two rows whose d are the two zeros, equal under the type's equality, each with the children of
  * both, and it is pipelined, since a child with an attachment of its own is never fused
  * (lower/shapes/index.ts rowsStatement): the stitch by key must use the type's equality, never the cell's
@@ -3950,17 +3950,10 @@ const plantedCase = (sketch: CaseSketch): ProgramCase => {
 		),
 		[]
 	)
-	const armDelivery = Option.getOrThrowWith(
-		Arr.findFirst(
-			licensed(deliveryProof({ heading, arms: [rootRule] }, armChild)),
-			(d) => d.kind === "option"
-		),
-		() => new Error("the planted arm, keyed by the root's key, is not licensed as an Option")
-	)
 	const arm: Attachment = {
 		name: rootNames.draw(pick("arm"), "attachment"),
 		child: armChild,
-		delivery: armDelivery
+		delivery: { kind: "array" }
 	}
 	/** The signed attachment and its nested one. */
 	const signedNames = new Names(kinds)
@@ -4389,7 +4382,7 @@ const columnNamed = (heading: ReadonlyArray<Column>, name: string): Column =>
  *   facts Task: (Green, 0 stored as "0.0", Green, [1,3), 0, 1) (Red, 0, Red, [1,3), 1, 1 stored as "1.00")
  *   q0 = Task{Payroll: p0_0, Task: v0, HTTPRoute: v1, range40: v2, tick0: v3, fixed0: v4}
  *          find {Select: v0, task2note: v1, HttpRoute: v2, User: v3}, named stage0, p0_0 = Green
- *     attach Payroll (option): Task{Payroll: p.task2note, Task: p.Select, HTTPRoute: p.task2note, range40: p.HttpRoute,
+ *     attach Payroll (array): Task{Payroll: p.task2note, Task: p.Select, HTTPRoute: p.task2note, range40: p.HttpRoute,
  *                              tick0: p.User, fixed0: v5} find {Limit: v5}
  *       attach NOTE (array): Task{Payroll: v6, Task: v7, HTTPRoute: v8, range40: v9, tick0: v10, fixed0: p.Limit}
  *                            . Task{Payroll: v11, Task: v12, HTTPRoute: v13, range40: v14, tick0: v15, fixed0: p.Limit}
@@ -4529,7 +4522,7 @@ const acceptanceCollapse = (sketch: CaseSketch): ProgramCase => {
 	const payrollAttachment: Attachment = {
 		name: "Payroll",
 		child: setQuery(payrollRule, [note]),
-		delivery: { kind: "option" }
+		delivery: { kind: "array" }
 	}
 	const root: Root = {
 		heading: rootHeading,

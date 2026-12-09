@@ -64,7 +64,6 @@ import {
 	mixedShapes,
 	type Nested,
 	publicRows,
-	readBackShape,
 	type Shape,
 	shapeOf
 } from "#test/support/oracle/public/answer.ts"
@@ -703,24 +702,6 @@ const noteQuery = (q: ProgramQuery<ParentColumn>, note: Note): void => {
 	}
 }
 
-/** Notes which way the reference delivered each Option to its parents: Some of a child, or None. */
-const noteOptions = (shape: Shape, rows: ReadonlyArray<Nested>, note: Note): void => {
-	for (const row of rows) {
-		noteRowOptions(shape, row, note)
-	}
-}
-
-/** Notes which way the reference delivered each Option of one row to its parents, and of its children. */
-const noteRowOptions = (shape: Shape, row: Nested, note: Note): void => {
-	for (const [i, a] of shape.attachments.entries()) {
-		const children = row.attachments[i] ?? []
-		if (a.delivery.kind === "option") {
-			note(children.length > 0 ? "option some" : "option none")
-		}
-		noteOptions(a.shape, children, note)
-	}
-}
-
 /**
  * Notes each attached take whose order decides what a parent receives, by the expected delivery: two children or more
  * under one parent, and among them two the take's first key, descending, orders apart.
@@ -975,7 +956,7 @@ const readBackChangeSet = (
 
 /**
  * A query read as a ChangeSet's read-back: its read-back member applied (readBackChangeSet), and the read-back's rows of
- * its outcome in the delivery a read-back reads (readBackShape).
+ * its outcome, delivered as the query states it.
  */
 const readBackAnswer = (
 	back: Effect.Effect<WrittenOutcome, CallError>,
@@ -990,7 +971,7 @@ const readBackAnswer = (
 			const outcome = exit.value
 			const rows = isRecord(outcome.reads) ? outcome.reads[readBackName] : undefined
 			return isList(rows)
-				? publicRows(readBackShape(shape), rows)
+				? publicRows(shape, rows)
 				: Result.fail("an outcome without its read-back")
 		})
 	)
@@ -1078,7 +1059,6 @@ const queryRead = (
 					report: `${label}: the language proves a delivery the reference breaks: ${broken.value}\n${printCase(c)}`
 				})
 			}
-			noteOptions(shape, expected.success, note)
 			noteTakes(read.query, expected.success, note)
 			noteRootTake(read.query, expected.success, note)
 		}
@@ -1759,8 +1739,8 @@ const refusalSituations: Readonly<Record<RefusalReason, PublicFeature>> = {
  *      delivery a read-back reads; its rows must also be spelled exactly as the strict reader's once.
  *    A refusal probe runs first (program.ts Probe) and must be its CallError's kind, and the reads after it answer as
  *    before. Each attachment states a delivery its program proves (delivery.ts): the reference's children per parent
- *    must keep it, and every public form must deliver exactly it, an Option, the one child or an arm's Some and None
- *    as its parent's handle selects (answer.ts).
+ *    must keep it, and every public form must deliver exactly it, the one child, or an arm's one child or none as its
+ *    parent's handle selects (answer.ts).
  * 5. Every read is judged against itself too, with no reference in the judgment, which judges every column the
  *    reference declines (answer.ts unstated): every public side exactly as its member's once, under both plans
  *    (the plan relation); and once every read has answered, the facts are stored again otherwise

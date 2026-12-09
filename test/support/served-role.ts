@@ -4,7 +4,6 @@ import { hostInputs, inputApplyError, runWrite } from "#adapter/apply/run.ts"
 import { dbChangeFrame, type ServedDbContext } from "#adapter/db/context.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import { type ApplyError, ExecutionFailure, TransportFailure } from "#adapter/errors/execution.ts"
-import { rowOptions } from "#adapter/options.ts"
 import { applyOutcome } from "#adapter/outcomes/index.ts"
 import { type SnapshotCompiled, snapshotCompiled } from "#adapter/served/compile.ts"
 import { boundReads, type CompiledEntry } from "#adapter/served/forms.ts"
@@ -58,7 +57,7 @@ export const roleContextOf = (
 				artifacts
 			})),
 		witness: installationWitness(artifacts, lawsAbove(compiled.snapshot)),
-		bind: { options: rowOptions, names: codeNames(artifacts.names.codes) },
+		bind: { names: codeNames(artifacts.names.codes) },
 		clock,
 		resolve: role.resolve,
 		borrows: {

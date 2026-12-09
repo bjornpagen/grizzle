@@ -88,7 +88,6 @@ import {
 	gt,
 	keyedSet,
 	lit,
-	notExists,
 	provedSelect,
 	select,
 	simpleSelect,
@@ -409,16 +408,14 @@ const keysOf = (
 }
 
 /**
- * The statement `query` of an attachment that delivers its child as a bare child or an option, in a read-back, which
- * checks that type itself (types.ts ReadBackLowering); any other statement as it is. Its output columns are the parent
- * key `parentKey`, then the child's of heading `child`, and `rows` are the parent's rows.
+ * The statement `query` of an attachment that delivers its bare child, in a read-back, which checks that type itself
+ * (types.ts ReadBackLowering); any other statement as it is. Its output columns are the parent key `parentKey`, then
+ * the child's of heading `child`.
  *
  *   WITH "rv"("c7", "c8", "c9") AS MATERIALIZED (
  *     SELECT "r5"."c4", "r5"."c6", count(*) OVER (PARTITION BY "r5"."c4") FROM (<the statement>) AS "r5"("c4", "c6")
  *   ), "rw"(...) AS (
  *     SELECT 5, '21Z01', 'one', <DETAIL> FROM "rv" WHERE "rv"."c9" > 1
- *     UNION ALL SELECT 5, '21Z01', 'one', <DETAIL> FROM (<the parent's rows>) AS "r10"("c11", "c12")
- *       WHERE NOT EXISTS (SELECT 1 FROM "rv" WHERE "rv"."c7" = "r10"."c12")
  *     ORDER BY ... LIMIT 1
  *   )
  *   SELECT "rv"."c7", "rv"."c8" FROM "rv" WHERE NOT EXISTS (SELECT 1 FROM "rw" WHERE "s"."__refuse"(...))
@@ -426,23 +423,23 @@ const keysOf = (
  * Each parent key's children are counted as the host groups the rows: the statement's rows after its DISTINCT, by the
  * parent key's native equality, which is the host's stitch identity, since every value has one form on the host and
  * no reading grizzle emits sees a display scale (packages/grizzle/src/adapter/reader/execution.ts stitches by each
- * carrier's cell text). More than one breaks either type; a bare child also needs one at every parent key
- * of the parent's rows, computed again, since a parent without a child has no row here. A bare child and an option
- * have no order, so the statement has no ORDER BY to keep.
+ * carrier's cell text). More than one breaks the type. A parent with no child needs no check: the containment that
+ * proves its child, a deferred law's among them, holds at the COMMIT that goes before the host decodes a row, over the
+ * state the read-back read, every write of which the schedule placed before it (write/schedule/plan.ts
+ * placeReadBacks), so a write that leaves a parent childless fails at COMMIT with that law's own refusal. A bare child
+ * has no order, so the statement has no ORDER BY to keep.
  */
 export const checkedAttachment = (
 	cx: LowerContext,
 	attach: NodeOf<"Attach">,
 	query: Select,
 	parentKey: Heading,
-	child: Heading,
-	rows: ParentRows
+	child: Heading
 ): Select => {
 	const readBack = cx.options.subject
 	if (readBack.kind !== "readBack" || attach.delivered === "array") {
 		return query
 	}
-	const delivered = attach.delivered
 	const origin = { kind: "node", node: attach.id } as const
 	const inner = cx.relationAlias(origin)
 	const rv = cx.relationAlias(origin)
@@ -485,22 +482,9 @@ export const checkedAttachment = (
 	const many: DeliveredBreach = {
 		from: cteRef(rv),
 		when: gt(col(rv, count), lit.int(1, types.integer)),
-		delivered,
 		key: keys.map((c) => ({ field: c.name, expr: col(rv, c.kept), type: c.type }))
 	}
-	const none = (): DeliveredBreach => {
-		const parent = parentKeysSource(cx, rows, parentKey, origin)
-		const matches = keys.map((c) => cx.equal(c.type, col(rv, c.kept), parent.column(c.name)))
-		return {
-			from: parent.item,
-			when: notExists(
-				simpleSelect([target(lit.int(1, types.integer))], [cteRef(rv)], conjunction(matches))
-			),
-			delivered,
-			key: keys.map((c) => ({ field: c.name, expr: parent.column(c.name), type: c.type }))
-		}
-	}
-	const raised = readBack.breach(cx, delivered === "one" ? [many, none()] : [many])
+	const raised = readBack.breach(cx, [many])
 	return {
 		...provedSelect(
 			"keyed",
@@ -898,14 +882,7 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 		this.oneHeadingAttached(attach)
 		this.beginStatement()
 		const built = this.attachmentQuery(attach, spine, rows)
-		const query = checkedAttachment(
-			cx,
-			attach,
-			built.delivered,
-			built.parentKey,
-			child.heading,
-			rows
-		)
+		const query = checkedAttachment(cx, attach, built.delivered, built.parentKey, child.heading)
 		const statement = this.statement(
 			query,
 			child.heading,

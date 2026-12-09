@@ -87,3 +87,24 @@ reopen)" are closed questions. Do not propose, prototype or reintroduce a settle
     sees only the new.
   - **Defensive code stays deleted.** No cleanup of an older format's leftovers and no reader of other formats returns:
     what a crossing carries it states, and its fuzz property proves it.
+
+- **No optional: nothing in grizzle means "maybe a value" (2026-12-09).** No delivery, type, parameter, field, input
+  or output of grizzle's language states a value that may be absent: an attachment delivers every child (`"array"`) or
+  exactly one (`"one"`), and the delivery that meant "at most one", an option, is deleted with every proof that existed
+  to produce it and is no literal anywhere in the tree (test/unit/dev/old-names.test.ts). A list of at most one is that
+  delivery in disguise and is no replacement. Each absence is one of two things, decided by what the absence means in
+  the domain: an enum, a variant whose arms name the states and each carry their own fields (an attempt is Pending, or
+  Processed carrying its record, never "processed: maybe"); or a representation fix, the reader reading the relation
+  that holds the fact (processed attempts as their own read), so no maybe is left to express. A defaulted or omittable
+  parameter or field is the same "maybe" and becomes a required field or a variant with named arms. Bjorn, verbatim,
+  2026-12-09: "optional type is banned from Grizzle. Make sure optional is fully fucking gone. Do you understand me?
+  Fully fucking gone, and never reintroduce optional. This goes against why we removed nullables."; "Extremely good,
+  hard cutover. No optional types allowed"; "My problem with optional isn't what it's lowered to; it's the fucking
+  semantics of optional, right? Either use an enum or fix the fucking representation and don't get the fucking
+  bullshit"; "nothing may mean maybe a value". Why:
+  - **It is a nullable by another name.** grizzle has no nullable columns because a value that may be missing is a row
+    that may be missing (docs/schema.md); an optional delivery or parameter put the null back one level up, in the
+    reader's hands, where every consumer branched on it.
+  - **The semantics, not the lowering.** What an optional is lowered to (an Option, a null, an array of at most one)
+    does not matter: each states "maybe", which names no state of the domain. A variant names each state and what it
+    carries; a relation of the fact holds it where it holds and nowhere else.

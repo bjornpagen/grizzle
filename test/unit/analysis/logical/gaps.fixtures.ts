@@ -137,7 +137,8 @@ export const analyzedSoundly = (
 		analysis.dag,
 		{ schema, facts, params: {}, functions: noFunctions, observer: unobserved },
 		() => undefined,
-		{ keyedViews: false }
+		{ keyedViews: false },
+		"commits"
 	)
 	assert.ok(soundness.kind === "sound", soundness.kind === "unsound" ? soundness.why : "")
 	return analysis

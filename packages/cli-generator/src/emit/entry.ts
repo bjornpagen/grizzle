@@ -62,9 +62,9 @@ const stringParam = (name: string): Param => ({
 	type: typeKeyword("string")
 })
 
-/** `Effect.transposeOption` of `f` over the Option `option`: the effect of its value where present, of none where absent. */
-const eachPresent = (option: Expr, f: Expr): Expr =>
-	applied(option, [fn("Option.map", f)], "Effect.transposeOption", [])
+/** `Effect.transposeOption` of `f` over the Option `held`: the effect of its value where present, of none where absent. */
+const eachPresent = (held: Expr, f: Expr): Expr =>
+	applied(held, [fn("Option.map", f)], "Effect.transposeOption", [])
 
 /** A `const` statement: module-local (`constant`) or exported (`exportedConstant`). */
 const declaration =

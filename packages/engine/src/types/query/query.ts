@@ -91,8 +91,7 @@ import type { ApproximateNearestSpec } from "#compiler/types/vector/vector.ts"
  *   through `params` (`paramsInvariant: Invariant<P>`), so a query that needs parameters is never a query that needs
  *   none: it cannot be upcast to `Query<S, Head, any, unknown>` and then executed with `{}` or matched without bind.
  * - IHead is the heading a read inside a write transaction delivers, a read-back, the records `immediate` decodes
- *   (ImmediateHeadOf). Such a read may rely on immediate-constraint evidence only, so it differs from Head only in its
- *   attachments: a child stated as the one child is an Option there (ReadBack).
+ *   (ImmediateHeadOf), each attachment delivered as stated, as in Head.
  * - Hc is the query's heading of carriers, a real member: the record of column carriers v mints variables over and an
  *   attachment mints its parent variables over. A find's is its head; a union's the arms' (UnionHeading); a recursive
  *   definition's its row.
@@ -429,21 +428,11 @@ type AttachedWith<
 
 /**
  * The records an attachment's parent decodes to, by the stated delivery D: the parent's heading with the child's
- * records under Name as an array, an Option or the one child.
+ * records under Name as an array or the one child.
  */
 export type WithChild<Head, Name extends string, CH, D extends Delivery> = Simplify<
 	Head & { readonly [N in Name]: Delivered<CH>[D] }
 >
-
-/**
- * How each stated delivery is read inside a write transaction: the one child is an Option there, since the evidence a
- * read-back may rely on proves at most one child where a snapshot read proves exactly one.
- */
-export interface ReadBack {
-	readonly array: "array"
-	readonly option: "option"
-	readonly one: "option"
-}
 
 /**
  * What each parameter of a query may be bound to: a scalar parameter to a term that meets its type (Meets), an outer
@@ -682,7 +671,7 @@ export interface Query<
 		Rl | Rl2
 	>
 	/**
-	 * A nested sub-result per parent fact, delivered as its author states: every child, an Option or the one child
+	 * A nested sub-result per parent fact, delivered as its author states: every child or the one child
 	 * (WithChild). The parent set is unchanged. The child's evidence must prove the stated
 	 * delivery (DeliveryClaim, checked on the child the callback returns: a claim on the delivery argument would be read
 	 * before the callback is, when the child is not yet inferred), and the analysis proves it again where the program
@@ -701,7 +690,7 @@ export interface Query<
 		WithChild<Head, Name, CH, K>,
 		Ev,
 		Simplify<P & ChildParams<C>>,
-		WithChild<IHead, Name, CI, ReadBack[K]>,
+		WithChild<IHead, Name, CI, K>,
 		Hc,
 		Cx | ChildContexts<C>,
 		readonly [
@@ -1295,7 +1284,7 @@ export interface Finished<
 		Ev,
 		Simplify<P & ChildParams<C>>,
 		Over,
-		WithChild<IHead, Name, CI, ReadBack[K]>,
+		WithChild<IHead, Name, CI, K>,
 		Hc,
 		Cx | ChildContexts<C>,
 		AttachedWith<At, Name, C, K>,

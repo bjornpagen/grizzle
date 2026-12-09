@@ -23,7 +23,6 @@ import type {
 	PlDeclaration,
 	PlFunction,
 	PlStatement,
-	RaiseOption,
 	Select,
 	SelectCore,
 	SqlStatement,
@@ -112,7 +111,7 @@ const performQuery: Gen<PerformQuery> = (s) => ({
 })
 
 /** The options a RAISE may take, in the order it states them. */
-const raiseOptions: ReadonlyArray<RaiseOption["option"]> = ["ERRCODE", "CONSTRAINT", "DETAIL"]
+const raiseOptions = ["ERRCODE", "CONSTRAINT", "DETAIL"] as const
 
 /** A statement of one line: an assignment, a PERFORM, a RAISE without options, or a RETURN. */
 const oneLineStatement: Gen<PlStatement> = weighted([

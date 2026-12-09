@@ -167,8 +167,8 @@ export type ArmRefusal =
 			readonly relation: string
 	  }
 	| {
+			/** A read-back's parent with more than one child under an attachment delivering its bare child. */
 			readonly kind: "breach"
-			readonly delivered: "one" | "option"
 			readonly key: ReadonlyArray<RefusedValue>
 	  }
 	| { readonly kind: "outside"; readonly entry: EntryName }
@@ -238,14 +238,11 @@ const detailExpr = (
 export const lawKeyDetail = (relation: string, key: ReadonlyArray<RefusedValue>): Expr =>
 	detailExpr(keyTag, [relation], key)
 
-/** The delivered type a breach arm raises as its constraint field: no constraint name, a type the attachment delivers. */
-type BreachDelivered = Extract<ArmRefusal, { readonly kind: "breach" }>["delivered"]
-
-/** What an arm raises as its constraint field: a law's or a put target's constraint name, a breach's delivered type,
+/** What an arm raises as its constraint field: a law's or a put target's constraint name, a breach's delivered type (`one`),
  * the query entry a fact is outside of, or the relation a moved lookup reads. */
 export type RaisedConstraint =
 	| { readonly kind: "constraint"; readonly name: ConstraintName }
-	| { readonly kind: "breach"; readonly delivered: BreachDelivered }
+	| { readonly kind: "breach" }
 	| { readonly kind: "entry"; readonly entry: EntryName }
 	| { readonly kind: "relation"; readonly relation: string }
 
@@ -255,7 +252,7 @@ const constraintText = (raised: RaisedConstraint): string => {
 		case "constraint":
 			return raised.name
 		case "breach":
-			return raised.delivered
+			return "one"
 		case "entry":
 			return raised.entry
 		case "relation":
@@ -293,7 +290,7 @@ export const raised = (
 		case "breach":
 			return {
 				state: sqlstates.grizzleDeliveredType,
-				constraint: { kind: "breach", delivered: refusal.delivered },
+				constraint: { kind: "breach" },
 				detail: detailExpr(breachTag, [], refusal.key)
 			}
 		case "outside":
@@ -362,7 +359,7 @@ interface RefusalGuardInput {
  *   have no primary key.
  *
  * - a breach of an attachment's delivered type a read-back statement met: SQLSTATE 21Z01, of class 21 (cardinality
- *   violation) and outside every code PostgreSQL defines, the delivered type, `one` or `option`, as the constraint
+ *   violation) and outside every code PostgreSQL defines, the delivered type, `one`, as the constraint
  *   name, and the DETAIL `d[["<field>",...],["<text>",...]]`: the parent key the count of children broke the type at.
  *   It means the evidence that proved the type is wrong, never a law's refusal. A read-back's rows are decoded only
  *   after its write committed, so its statement checks the type itself (breachGuard): the breach aborts the write, and
@@ -394,7 +391,7 @@ const breachArm = (b: DeliveredBreach): SourcedArm => ({
 	rank: refusalRank.breach,
 	from: b.from,
 	when: b.when,
-	refusal: { kind: "breach", delivered: b.delivered, key: b.key }
+	refusal: { kind: "breach", key: b.key }
 })
 
 /** The guard a read-back statement raises a breach of an attachment's delivered type through, inside itself

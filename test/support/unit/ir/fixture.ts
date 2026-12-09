@@ -185,6 +185,7 @@ type EveryKindKey =
 	| "ApproximateNearest"
 	| "OrderedResult"
 	| "Attach"
+	| "Attach(array)"
 	| "Forbid"
 	| "Window"
 	| "Window(lead)"
@@ -469,9 +470,14 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 			["n", scalarTypes.int8]
 		),
 		/**
-		 * A group's keys are a key of it, so the attachment correlated on account meets at most one total per parent.
+		 * A group's keys are a key of it, and every parent's account is one a task holds, so the attachment correlated on
+		 * account meets exactly one total per parent, the evidence the fixture claims.
 		 */
-		meta: { ...conservativeMeta, logicalKeys: [statedKey([statedFieldName("account")])] },
+		meta: {
+			...conservativeMeta,
+			card: "one",
+			logicalKeys: [statedKey([statedFieldName("account")])]
+		},
 		loc: undefined
 	})
 	const booking = b.node({
@@ -640,10 +646,29 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		child: totals,
 		name: statedFieldName("totals"),
 		correlation: [{ parent: statedFieldName("account"), child: statedFieldName("account") }],
-		judged: "option",
-		delivered: "option",
+		judged: "one",
+		delivered: "one",
 		heading: accountAmount,
 		order: undefined,
+		loc: undefined,
+		meta: conservativeMeta
+	})
+	/** Each account's amounts with its filtered tasks, every one of them, an array in its whole heading's order. */
+	const listed = b.node({
+		kind: "Attach",
+		parent: project,
+		child: filter,
+		name: statedFieldName("tasks"),
+		correlation: [{ parent: statedFieldName("account"), child: statedFieldName("account") }],
+		judged: "array",
+		delivered: "array",
+		heading: accountAmount,
+		order: {
+			keys: Arr.map(["id", "account", "kind", "amount"], (c) => ({
+				column: statedFieldName(c),
+				dir: "asc" as const
+			}))
+		},
 		loc: undefined,
 		meta: conservativeMeta
 	})
@@ -993,6 +1018,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		ApproximateNearest: nearest,
 		OrderedResult: ordered,
 		Attach: attach,
+		"Attach(array)": listed,
 		Forbid: forbid,
 		Window: window,
 		"Window(lead)": lead,

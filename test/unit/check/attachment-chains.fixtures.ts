@@ -76,7 +76,7 @@ const chainA = () =>
 				const { title } = v(Document, "titled")
 				return r.match(Document, { id: p.document, title }).find({ title })
 			}),
-		"option"
+		"array"
 	)
 
 /** The nearest documents with each one's title attached as `b`. */
@@ -88,7 +88,7 @@ const chainB = () =>
 				const { title } = v(Document, "titled")
 				return r.match(Document, { id: p.document, title }).find({ title })
 			}),
-		"option"
+		"array"
 	)
 
 /** A query reading the chain attaching `a`, imported at its parameters. */

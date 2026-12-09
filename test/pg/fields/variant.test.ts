@@ -63,17 +63,14 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
  * A variant's value written through a served Db reads back as the value written, and is read by its arms: an arm's
- * source of each cell is one row of that arm's fields, none for another arm's, and attached as an Option at a cell its
- * relation's key fixes, metis's kept feedback (variant.fixtures.ts feedback), it is that row, the head of its array form.
+ * source of each cell is one row of that arm's fields, none for another arm's.
  */
 export const aVariantRoundTrips = property.explore(space, {
 	needs: { fixture: Substrate.fresh(variantsTemplate) },
 	situations: [
 		"the two zeros of a double are two members",
 		"a point out of its arm's check refused",
-		"a value of no whole arm refused to a direct writer",
-		"a name attached as an Option",
-		"another arm attached as none"
+		"a value of no whole arm refused to a direct writer"
 	] satisfies ReadonlyArray<Reached<VariantFeature>>,
 	check:
 		({ fixture }, c: Case<VariantFeature>) =>
@@ -126,27 +123,6 @@ export const aVariantRoundTrips = property.explore(space, {
 							Arr.flatMap(cells, (c) => (c.value.tag === "name" ? [[c.id, c.value.text]] : [])),
 							"an arm's source is one row of its fields for each cell of that arm, none for another arm's"
 						)
-						const feedback = yield* listedRows(db.workload.feedback.once({ params: {}, facts: {} }))
-						assert.deepEqual(
-							Arr.map(feedback, (row) => [row.id, Option.map(row.text, (t) => t.text)]),
-							Arr.map(cells, (c) => [
-								c.id,
-								c.value.tag === "name" ? Option.some(c.value.text) : Option.none()
-							]),
-							"a cell's name arm attached as an Option is its one row of that arm, none for another arm's"
-						)
-						assert.deepEqual(
-							Arr.map(feedback, (row) => Option.map(row.text, (t) => t.text)),
-							Arr.map(feedback, (row) => Option.map(Arr.head(row.texts), (t) => t.text)),
-							"an arm attached as an Option is the head of its array form, metis's kept feedback as it read it"
-						)
-						for (const row of feedback) {
-							c.note(
-								Option.isSome(row.text)
-									? "a name attached as an Option"
-									: "another arm attached as none"
-							)
-						}
 						const outOfOrder = yield* writeAnswerOf(
 							db.workload.cells.once({
 								params: {},
@@ -271,12 +247,6 @@ export const aVariantRoundTrips = property.explore(space, {
 				'\t\t\teq(\n\t\t\t\t{ kind: "attribute", record: value, attribute: variantTagAttribute },\n\t\t\t\tlit.int(arm.code, types.smallint)\n\t\t\t),\n',
 			replacement: "\t\t\tlit.bool(true),\n",
 			why: "An arm's source keeps every cell, not only its arm's: a cell of another arm delivers a row of absent fields, where the source holds none."
-		},
-		{
-			file: "packages/engine/src/ir/rel.ts",
-			original: '\tarm: { kind: "one" }\n}',
-			replacement: '\tarm: { kind: "set" }\n}',
-			why: "An arm's source is a set of rows at its cell, keyed by its fields alone (ir/rel.ts callNumberings), so the cell its snapshot's key fixes no longer pins its rows and the feedback's Option, metis's kept feedback, is refused at its attachment, as metis met it."
 		}
 	]
 })

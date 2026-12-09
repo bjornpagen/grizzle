@@ -264,17 +264,6 @@ const armHead = (dag: DagTable, arm: NodeId): TableOf<"ProjectSet"> | undefined 
 	return undefined
 }
 
-/** Whether an attachment's correlated child columns cover a key of its child. */
-const keyBound = (child: TableNode, correlated: ReadonlyArray<string>): boolean => {
-	const bound = new Set(correlated)
-	const declared = child.kind === "Base" ? [child.primaryKey, ...child.keys] : []
-	const holds = (c: string) => bound.has(c)
-	return (
-		Arr.some(child.meta.logicalKeys, (k) => heldKey(k.choices, holds) !== undefined) ||
-		Arr.some(declared, (key) => Arr.every(key, holds))
-	)
-}
-
 /** The column expressions a node evaluates over its input's rows, with the input. */
 const evaluatedOver = (
 	n: TableNode
@@ -991,32 +980,15 @@ const attachments: ReadonlyArray<DagCorruption> = [
 					return []
 				}
 				const { order: _order, ...unordered } = a
-				const option =
-					child.meta.card === "many" &&
-					!keyBound(
-						child,
-						Arr.map(a.correlation, (c) => c.child)
-					) &&
-					a.delivered !== "option"
-						? [
-								site(
-									withNode(dag, a.id, { ...unordered, delivered: "option" }),
-									atNode(a.id, "delivered"),
-									"option"
-								)
-							]
-						: []
-				const one =
-					child.meta.card !== "one" && a.delivered !== "one"
-						? [
-								site(
-									withNode(dag, a.id, { ...unordered, delivered: "one" }),
-									atNode(a.id, "delivered"),
-									"one"
-								)
-							]
-						: []
-				return [...option, ...one]
+				return child.meta.card !== "one" && a.delivered !== "one"
+					? [
+							site(
+								withNode(dag, a.id, { ...unordered, delivered: "one" }),
+								atNode(a.id, "delivered"),
+								"one"
+							)
+						]
+					: []
 			})
 	},
 	{

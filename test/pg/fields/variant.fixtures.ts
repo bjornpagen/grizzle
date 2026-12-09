@@ -251,39 +251,6 @@ const programs = Object.freeze({
 		const { text } = v(arm, "n")
 		return r.match(Cell, { id, value }).match(arm, { text }).find({ id, text })
 	}),
-	/**
-	 * Each cell's id with its cell's name arm's text attached twice, as an Option and as an array: metis's kept feedback
-	 * (packages/delivery/src/reads.ts), its snapshot's 'string' arm read at the snapshot's whole key, which it attached
-	 * as an array and took the head of, the types having refused the Option. The key fixes the cell and an arm's source
-	 * of a cell is one row or none (ir/rel.ts callNumberings), so the Option is admitted, its text the array's head.
-	 */
-	feedback: query(Variants)
-		.rule((r) => {
-			const { id } = v(Cell, "attempt")
-			return r.match(Cell, { id }).find({ id })
-		})
-		.attach(
-			"text",
-			(attempt) =>
-				query(Variants).rule((r) => {
-					const { value: cell } = v(Cell, "kept")
-					const arm = Value.arm(cell, "name")
-					const { text } = v(arm, "keptText")
-					return r.match(Cell, { id: attempt.id, value: cell }).match(arm, { text }).find({ text })
-				}),
-			"option"
-		)
-		.attach(
-			"texts",
-			(attempt) =>
-				query(Variants).rule((r) => {
-					const { value: cell } = v(Cell, "kept")
-					const arm = Value.arm(cell, "name")
-					const { text } = v(arm, "keptText")
-					return r.match(Cell, { id: attempt.id, value: cell }).match(arm, { text }).find({ text })
-				}),
-			"array"
-		),
 	allBags: query(Variants).rule((r) => {
 		const { owner, member } = v(Bag, "b")
 		return r.match(Bag, { owner, member }).find({ owner, member })
@@ -372,8 +339,6 @@ export type VariantFeature =
 	| "the two zeros of a double are two members"
 	| "a point out of its arm's check refused"
 	| "a value of no whole arm refused to a direct writer"
-	| "a name attached as an Option"
-	| "another arm attached as none"
 	| "two cells of the two zeros grouped apart"
 	| "two cells of NaN grouped as one"
 	| "a NaN and its negation one image"

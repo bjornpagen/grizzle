@@ -72,7 +72,7 @@ export const ${ns}owned${i} = query(${ns}S).rule((r) => {
 }).attach("owner", (p) => query(${ns}S).rule((r) => {
 	const { label } = v(${ns}R${owner}, "r${owner}")
 	return r.match(${ns}R${owner}, { id: p.parent, label }).find({ label })
-}), ${i > 0 ? '"one"' : '"option"'}).attach("handle", (p) => query(${ns}S).rule((r) => r.match(${ns}Kind, { id: p.kind }).find({ handle: p.kind })), "one")
+}), ${i > 0 ? '"one"' : '"array"'}).attach("handle", (p) => query(${ns}S).rule((r) => r.match(${ns}Kind, { id: p.kind }).find({ handle: p.kind })), "one")
 export const ${ns}w${i} = workload(${ns}Reader, {
 	byId: ${ns}byId${i},
 	byFilter: ${ns}byFilter${i},

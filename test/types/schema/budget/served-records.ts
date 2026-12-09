@@ -15,7 +15,7 @@ import {
  * The served-records programs (served-records.test.ts): over a schema of three relations, `units` times, a query's
  * records (records(...)), a level of their own that lists them, their read (recordsQuery) and a login whose one
  * workload serves the read to a reader role of the level, as den serves a recorded tree back: flat records, of a query
- * that attaches nothing, or records of an array of children each with an option of its own, two levels below the
+ * that attaches nothing, or records of an array of children each with an array of its own, two levels below the
  * root. A login's workloads and roles are judged against its base by one verdict each (types/schema/world.ts
  * WorkloadsOver, RolesOver), never by a mapped copy of the list matched against it, which relates the list's array to
  * that copy, the array's methods' generic signatures instantiated through every level of records whose attachments
@@ -29,7 +29,7 @@ export const servedShapesItems: readonly [ServedShape, ...ReadonlyArray<ServedSh
 	"records of an array of options"
 ]
 
-/** The query of unit i: P's row at a parameter, and for nested records its C children, each with its D option. */
+/** The query of unit i: P's row at a parameter, and for nested records its C children, each with its D array. */
 const queryOf = (shape: ServedShape, i: number): string => {
 	const root = `query(S).rule((r) => {
 	const { id, n } = v(P, "p${i}")
@@ -45,7 +45,7 @@ const queryOf = (shape: ServedShape, i: number): string => {
 }).attach("d", (c) => query(S).rule((r) => {
 	const { w } = v(D, "d${i}")
 	return r.match(D, { k: c.k, w }).find({ w })
-}), "option").orderBy(["k", "asc"]), "array")`
+}), "array").orderBy(["k", "asc"]), "array")`
 	}
 }
 
@@ -205,7 +205,9 @@ const step = 10
  *   arguments of its own, read only where the head is pinned (EvidenceOf's Os and St, PinnedEvidence), the proofs two
  *   booleans, 10,271 and 32,166, 107 and 140 fewer, each measured by this test with each program's count logged, load
  *   200; over it, MemberOf reading an array's members by index, not by inference (types/core/phantom.ts), 10,019 and
- *   31,514, 252 and 652 fewer, each measured by this test with each program's count logged, load 100.
+ *   31,514, 252 and 652 fewer, each measured by this test with each program's count logged, load 100; over it, every
+ *   attachment an array or the one child, the shape's options its children's arrays (each a place and a count more),
+ *   records of an array of options 31,994, measured by this test, its budget that slope plus 27.
  * @decision a budget, not the count: the slope this gate measured over main 121dc3fb1ad2 with MemberOf reading an
  *   array's members by index (2026-12-09, each program's count logged) plus 27 a unit, half the least a kill of this
  *   gate adds a unit at the shape it slows (the empty level tested beside every level, 54), so a change that adds fewer
@@ -221,7 +223,7 @@ const step = 10
  */
 const addedAtMost: { readonly [S in ServedShape]: number } = {
 	"flat records": 10046,
-	"records of an array of options": 31541
+	"records of an array of options": 32021
 }
 
 /** How a shape prints. */

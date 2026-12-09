@@ -4,15 +4,14 @@
  * so a row has one text whether its query's value or its served form is at hand. It loads no compiler: the form and the
  * rosters it names are data.
  */
-import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { handleList, handleText, specText } from "#compiler/codec/scalar.ts"
 import {
 	type ColumnForm,
 	type DecoderForm,
 	formFields,
-	type FieldForm,
-	type OptionVocabulary
+	type FieldForm
 } from "#compiler/core/decoder.ts"
 import type { CodecFault } from "#compiler/core/errors.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
@@ -109,18 +108,14 @@ const columnText = (column: ColumnForm, rosterOf: (name: string) => Roster): Val
 
 /**
  * A field's value's text: a column's (columnText); an attachment's children's texts as a list, an array's in their
- * order, an Option's none or its one, the one child's alone.
+ * order, the one child's alone.
  */
-const fieldText = (
-	field: FieldForm,
-	rosterOf: (name: string) => Roster,
-	options: OptionVocabulary
-): ValueText => {
+const fieldText = (field: FieldForm, rosterOf: (name: string) => Roster): ValueText => {
 	switch (field.kind) {
 		case "column":
 			return columnText(field.column, rosterOf)
 		case "attachment": {
-			const children = listText(rowTextOf(field.child, rosterOf, options))
+			const children = listText(rowTextOf(field.child, rosterOf))
 			switch (field.delivery) {
 				case "array":
 					return (value) => {
@@ -129,8 +124,6 @@ const fieldText = (
 						}
 						return children(value)
 					}
-				case "option":
-					return (value) => children(defined(options.read(value), "a delivered row's Option"))
 				case "one":
 					return (value) => children([value])
 			}
@@ -146,18 +139,14 @@ const fieldText = (
  * and a served records' (packages/grizzle adapter/public/records.ts recordedOf, over the form and the declared rosters
  * its served file carries) alike.
  */
-export const rowTextOf = (
-	form: DecoderForm,
-	rosterOf: (name: string) => Roster,
-	options: OptionVocabulary
-): ValueText => {
+export const rowTextOf = (form: DecoderForm, rosterOf: (name: string) => Roster): ValueText => {
 	const headings = formFields(form).map((fields, place) => ({
 		place,
 		keys: fields
 			.map(([key]) => key)
 			.toSorted()
 			.join("\n"),
-		fields: fields.map(([key, field]) => [key, fieldText(field, rosterOf, options)] as const)
+		fields: fields.map(([key, field]) => [key, fieldText(field, rosterOf)] as const)
 	}))
 	const byKeys = new Map(headings.map((heading) => [heading.keys, heading] as const))
 	return (value) => {

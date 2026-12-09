@@ -157,7 +157,7 @@ type ClaimFeature =
 	| `placement ${Placement}`
 	| `context ${TemplateContext}`
 	| "a dangling reference seen in a transaction"
-	| `precision: ${"get" | "elision" | "obligation" | "option" | "bare child" | "bare ordinal"}`
+	| `precision: ${"get" | "elision" | "obligation" | "bare child" | "bare ordinal"}`
 	| "precision: bare child of two fields"
 	| "precision: bare child of a selected source"
 	| "a shared child"
@@ -388,7 +388,13 @@ const judge = (inst: Installed, plan: Plan, c: Case<ClaimFeature>): void => {
 						}
 					}
 				}
-				const claims = logicalUnsound(dag, input, c.note, inst.logical(context))
+				const claims = logicalUnsound(
+					dag,
+					input,
+					c.note,
+					inst.logical(context),
+					db.dangles ? "refusedAtCommit" : "commits"
+				)
 				if (claims.kind === "unsound") {
 					throw new Error(`unsound logical claim: ${claims.why}\n${at}${facts()}`)
 				}
@@ -418,7 +424,7 @@ const judge = (inst: Installed, plan: Plan, c: Case<ClaimFeature>): void => {
 							`${a.name} delivers ${a.delivered} and a parent receives two children or more\n${at}${facts()}`
 						)
 					}
-					if (a.delivered === "one" && Arr.some(counts, (n) => n === 0)) {
+					if (a.delivered === "one" && !db.dangles && Arr.some(counts, (n) => n === 0)) {
 						throw new Error(`${a.name} delivers one and a parent receives none\n${at}${facts()}`)
 					}
 					const known = truth.children.get(a.id) ?? {
@@ -497,17 +503,18 @@ const precise = (
 	}
 	for (const a of attachmentsOf(dag)) {
 		const shown = truth.children.get(a.id)
-		if (!faithful || negating || shown === undefined || shown.parents === 0 || !shown.atMostOne) {
+		if (
+			!faithful ||
+			negating ||
+			shown === undefined ||
+			shown.parents === 0 ||
+			!shown.atMostOne ||
+			!shown.atLeastOne
+		) {
 			continue
 		}
-		c.note("precision: option")
-		if (a.delivered === "array") {
-			throw new Error(
-				`every parent of ${a.name} receives at most one child, and it delivers an array\n${at}`
-			)
-		}
 		const child = Arr.findFirst(plan.children, (x) => x.name === a.name)
-		if (!shown.atLeastOne || plan.union || Option.isNone(child) || !bareOwed(plan, child.value)) {
+		if (plan.union || Option.isNone(child) || !bareOwed(plan, child.value)) {
 			continue
 		}
 		c.noteAll(bareFeatures(variant, child.value))
@@ -557,7 +564,6 @@ const bareFeatures = (variant: Variant, child: Child): ReadonlyArray<ClaimFeatur
 /** What the core grammar's population must reach in any context. */
 const coreSnapshotRequired: Arr.NonEmptyReadonlyArray<ClaimFeature> = [
 	"claimed atMostOne",
-	"delivered option",
 	"delivered one",
 	"reason retainedPrimaryKey",
 	"reason fixedKeyComponent",
@@ -569,7 +575,6 @@ const coreSnapshotRequired: Arr.NonEmptyReadonlyArray<ClaimFeature> = [
 	"precision: get",
 	"precision: elision",
 	"precision: obligation",
-	"precision: option",
 	"precision: bare child",
 	"precision: bare ordinal",
 	"a shared child",

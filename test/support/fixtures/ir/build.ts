@@ -915,7 +915,7 @@ export class Ir {
 		child: RelNode,
 		name: string,
 		correlation: ReadonlyArray<readonly [string, string]>,
-		delivered: "array" | "option" | "one",
+		delivered: "array" | "one",
 		/**
 		 * A delivered array's order, or undefined for one that states none, which its child's whole heading completes
 		 * (ir/rel.ts AttachDelivery); none other has one.

@@ -1,7 +1,7 @@
 /** What the properties of public-programs.test.ts read: its spaces, models and helpers. */
 
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
-import { boolean, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
+import { boolean, constant, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Record as Rec } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
@@ -20,7 +20,7 @@ import {
 } from "#compiler/lower/optimize/pipeline.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { closedId, float8, int4, vector } from "#compiler/public/fields.ts"
-import { closed, key, on, relation, schema } from "#compiler/public/schema.ts"
+import { closed, contained, key, on, relation, schema } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
@@ -50,7 +50,7 @@ export type RosterFeature =
  * (lower/optimize/late-fetch), the rescan bound at every column of it the narrow stage carries.
  */
 export type LoweringFeature =
-	| "an option or bare child over an identity projection's input"
+	| "a bare child over an identity projection's input"
 	| "a take over an identity projection's input"
 	| "a take's payload fetched late"
 
@@ -140,7 +140,7 @@ export const lowersValid = (
 	const redirected = new Set<NodeId>(Arr.flatMap(identityProjections, (cert) => cert.outputs))
 	for (const node of topoOrder(l.optimized.value.query.dag)) {
 		if (node.kind === "Attach" && node.delivered !== "array" && redirected.has(node.child.id)) {
-			n.note("an option or bare child over an identity projection's input")
+			n.note("a bare child over an identity projection's input")
 		}
 		if (node.kind === "Take" && redirected.has(node.input.id)) {
 			n.note("a take over an identity projection's input")
@@ -153,8 +153,9 @@ export const lowersValid = (
 
 /**
  * The reads the generator's orders over every column rarely bring to an identity: takes over a projection of Item the
- * demand pass narrows to an identity, and an attachment whose child projects nothing over its scans of Stop, the unit
- * relation per parent; and a take of probes ordered by a key's prefix, which they rarely state either.
+ * demand pass narrows to an identity, an attachment whose child projects nothing over its scans of Stop, the unit
+ * relation per parent, and one whose child projects nothing over a stop's depot, the bare child the stop's
+ * containment in its depot proves; and a take of probes ordered by a key's prefix, which they rarely state either.
  */
 const Item = relation("Item", { id: Id, x: int4, y: int4 }, ["id"])
 
@@ -164,7 +165,14 @@ const Route = closed.ordered("Route", ["Red", "Green", "Blue"])
 
 const Stop = relation("Stop", { route: closedId(Route) }, ["route"])
 
-const Routes = schema("Routes", [Route, Stop], [])
+/** A route's depot, keyed by its route, which every stop's route is contained in. */
+const Depot = relation("Depot", { route: closedId(Route), bays: int4 }, ["route"])
+
+const Routes = schema(
+	"Routes",
+	[Route, Stop, Depot],
+	[contained(on(Stop, "route"), on(Depot, "route"))]
+)
 
 /**
  * A probe's reading, a vector, the wide payload a take of probes fetches late, at its time on its route: keyed by its
@@ -180,8 +188,8 @@ const Probes = schema("Probes", [Route, Probe], [key(on(Probe, "route"))])
 /**
  * A take of the first `k` items, each finding its id and x and y where drawn, filtered on x where drawn, ordered by the
  * `first`th column it finds in either direction, then by its key; or the routes, each with the child of `scans` scans
- * of Stop, the first on the parent's route, finding nothing; or a take of the first `k` probes by time and route, then
- * ordered by reading and time.
+ * of Stop, the first on the parent's route, finding nothing; or the stops, each with its depot, the one child; or a
+ * take of the first `k` probes by time and route, then ordered by reading and time.
  */
 type PlantedRead =
 	| {
@@ -194,6 +202,7 @@ type PlantedRead =
 			readonly k: number
 	  }
 	| { readonly kind: "child"; readonly scans: number }
+	| { readonly kind: "depot" }
 	| { readonly kind: "fetch"; readonly k: number }
 
 /** The columns a planted take finds: the key, then x and y where drawn. */
@@ -218,6 +227,7 @@ export const plantedGen: Gen<PlantedRead> = oneOf<PlantedRead>([
 		}
 	},
 	(source) => ({ kind: "child", scans: source.draw(int(1, 3)) }),
+	constant({ kind: "depot" }),
 	(source) => ({ kind: "fetch", k: source.draw(int(1, 3)) })
 ])
 
@@ -244,6 +254,25 @@ export const plantedRead = (
 							).find({})
 						),
 					"array"
+				)
+		}
+	}
+	if (p.kind === "depot") {
+		return {
+			schema: Routes,
+			read: queryOver(Routes)
+				.rule((r: RuleValue) => {
+					const { route } = varsOver(Stop, "stop")
+					return r.match(Stop, { route }).find({ route })
+				})
+				.attach(
+					"depot",
+					(parent: Readonly<Record<string, unknown>>) =>
+						queryOver(Routes).rule((r: RuleValue) => {
+							const { bays } = varsOver(Depot, "depot")
+							return r.match(Depot, { route: parent["route"], bays }).find({})
+						}),
+					"one"
 				)
 		}
 	}

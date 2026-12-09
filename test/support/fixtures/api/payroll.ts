@@ -551,7 +551,7 @@ export const payslip = query(Payroll)
 				const { reason } = v(OffCycleReason, "offCycleReason")
 				return r.match(OffCycleReason, { line: l.id, reason }).find({ reason })
 			}),
-		"option"
+		"array"
 	)
 
 export const employeeCard = query(Payroll)
@@ -568,7 +568,7 @@ export const employeeCard = query(Payroll)
 				const { filing, extra } = v(TaxProfile, "taxProfile")
 				return r.match(TaxProfile, { employee: e.id, filing, extra }).find({ filing, extra })
 			}),
-		"option"
+		"array"
 	)
 	.attach(
 		"manager",
@@ -577,7 +577,7 @@ export const employeeCard = query(Payroll)
 				const { manager } = v(ReportsTo, "reportsTo")
 				return r.match(ReportsTo, { employee: e.id, manager }).find({ manager })
 			}),
-		"option"
+		"array"
 	)
 
 export const runStages = query(Payroll)

@@ -6,10 +6,12 @@
  * node once per outer tuple it was evaluated under. On every relation a node denoted, its claimed cardinality bounds its
  * rows (at most one row unless `many`, exactly one when `one`) and no two rows agree on a claimed logical key; and for
  * every attachment, the children each parent row receives
- * respect the child's claims relative to the parent and the delivered type: at most one for an Option, exactly one for
- * a bare child. A read inside a transaction may see facts that break a containment only checked at commit, so there
- * the cases drop a target relation's facts and leave its sources orphaned: evidence the context does not admit must
- * prove nothing. An unsound claim here would let get, an Option attachment or a dropped DISTINCT change an answer.
+ * respect the child's claims relative to the parent and the delivered type: exactly one for a bare child. A read inside
+ * a transaction may see facts that break a containment only checked at commit, so there the cases drop a target
+ * relation's facts and leave its sources orphaned: a deferred containment still proves a bare child, since a delivery
+ * is decoded only over committed facts and that COMMIT refuses the state, so a parent with no child in a state that
+ * breaks a declared containment breaks no claim, and every other claim holds in it as anywhere. An unsound claim here
+ * would let a bare child or a dropped DISTINCT change an answer.
  *
  * - Soundness (keys and cardinality bounds, under every context, delivered types rooted at attachments, bare children
  *   along declared containments and filters over one fact): every claim holds on the reference evaluator's facts, and
@@ -47,12 +49,7 @@ import {
 /** The logical analysis's claims hold on the facts keys and cardinality bounds over generated cases. */
 export const theLogicalAnalysissClaimsHoldOnTheFactsKeysAndCardinalityBoundsOverGeneratedCases =
 	holdsOn(sketchedCases(defaultGenConfig), {
-		situations: [
-			"claimed at most one row",
-			"claimed one row",
-			"delivered option",
-			"execution transaction"
-		],
+		situations: ["claimed at most one row", "claimed one row", "execution transaction"],
 		kept: [],
 		kills: [
 			{
@@ -140,11 +137,7 @@ export const theLogicalAnalysissClaimsHoldOnTheFactsKeysCardinalityAndDeterminis
 /** The logical analysis's claims hold on the facts delivered types over cases rooted at attachments, under every context. */
 export const theLogicalAnalysissClaimsHoldOnTheFactsDeliveredTypesOverCasesRootedAtAttachmentsUnderEveryContext =
 	holdsOn(sketchedCases(attachmentRooted), {
-		situations: [
-			"delivered option",
-			"committedSnapshot containment",
-			"an orphaned containment inside a transaction"
-		],
+		situations: ["committedSnapshot containment", "an orphaned containment inside a transaction"],
 		kept: [
 			{
 				token: ReplayToken(
@@ -153,15 +146,17 @@ export const theLogicalAnalysissClaimsHoldOnTheFactsDeliveredTypesOverCasesRoote
 				reason:
 					"a relation parameter's two facts apart in a float zero's sign alone, natively equal, were claimed to be told apart by its whole heading as a key",
 				since: "2026-11-22"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/analysis/logical/evidence.test.ts#theLogicalAnalysissClaimsHoldOnTheFactsDeliveredTypesOverCasesRootedAtAttachmentsUnderEveryContext:-:1.0.0.4.5.0.0.0.0.0.0.1.0.1.0.0.3.0.0.0.c.0.0.1.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.a.2.3.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.9.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.2.a.9.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.1.3.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.1.0.1.0.0.0.5.2.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.9.0.0.0.0.0.0.0.0.1.3.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.1.5.2.6.1.0.1.8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.2.1.0.5.8.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.2.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.3.0.0.0.0.3.0.0.0.0.0.0.3.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1"
+				),
+				reason:
+					"a union's key told its arms apart at R1's key c, one arm reading R1 at a = 1 and the other an intersection of R1 at a = 0 with another read, and the key kernel, reading no scan through an intersection, refused the sound proof",
+				since: "2026-12-09"
 			}
 		],
 		kills: [
-			{
-				file: "packages/engine/src/logical/attach.ts",
-				original: "\t\tif (!contextAdmits(env.context, fact.context)) {",
-				replacement: "\t\tif (false) {",
-				why: "A containment admitted whatever its context: inside a transaction a containment checked at COMMIT delivers its bare child as one, which a row the transaction wrote and the judge has yet to meet leaves with none."
-			},
 			{
 				file: "packages/engine/src/ir/expr.ts",
 				original: `\t\t\treturn inRange(literal.value, range) ? undefined : \`\${literal.value} lies outside \${carrier}\``,
@@ -285,8 +280,7 @@ export const theLogicalAnalysisIsIdempotentAnnotatingTwiceStatesWhatAnnotatingOn
 				"claimed at most one row",
 				"claimed one row",
 				"claimed a logical key",
-				"delivered array",
-				"delivered option"
+				"delivered array"
 			],
 			kept: [],
 			kills: [

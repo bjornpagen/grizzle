@@ -37,8 +37,7 @@ import {
 	readCaller,
 	type SlotEncoders,
 	slotEncoders,
-	type WireFault,
-	type WireOptions
+	type WireFault
 } from "#compiler/plan/runtime.ts"
 import { refusedFrames } from "#http/events.ts"
 import { authorizationToken, bodyJson, requestLine, wireNamed } from "#http/request.ts"
@@ -237,14 +236,6 @@ type LoadedServedRole = Omit<ServedRole, "readsToken" | "attesting">
 /** A route as the handler serves it: its role, held by its login's layer, and its member, loaded. */
 type ServedRoute = RouteOf<ServedRole>
 
-/** Effect's Option, as a member's wire reads and writes an attachment of one row at most (live/shape.ts WireOptions). */
-const wireOptions: WireOptions = {
-	some: Option.some,
-	none: Option.none(),
-	is: Option.isOption,
-	fold: Option.match
-}
-
 /**
  * The roles of a login as its layer among `context`'s loaded them, by the names its served file gives them, each
  * member with its slots' encoders built from its wire: a role of a login whose layer the context does not hold is
@@ -264,7 +255,7 @@ const servedRoles = <S>(
 						members: Arr.map(held.role.members, (loaded) => ({
 							name: loaded.name,
 							loaded,
-							slots: slotEncoders(loaded.wire.member, held.role.wire.witness, wireOptions)
+							slots: slotEncoders(loaded.wire.member, held.role.wire.witness)
 						})),
 						held
 					})
@@ -523,7 +514,7 @@ const answerEvents = (
 		onNone: () =>
 			progress.refusing(
 				refusedFrames(
-					(error) => encodeRouteError(error, wireOptions),
+					(error) => encodeRouteError(error),
 					doorRefusal("RouteUnserved", `no served program answers ${line}`)
 				)
 			),

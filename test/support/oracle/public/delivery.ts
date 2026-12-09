@@ -1,7 +1,6 @@
 import { Array as Arr, Option } from "effect"
 import type { Nested, Shape } from "#test/support/oracle/public/answer.ts"
 import {
-	type Binding,
 	type Column,
 	type ProgramField,
 	type HeadItem,
@@ -21,7 +20,6 @@ export type Parent<P extends ParentColumn> = Pick<ProgramQuery<P>, "heading" | "
 
 /** What the language proves of one attachment's children per parent. */
 interface DeliveryProof {
-	readonly atMostOne: boolean
 	readonly exactlyOne: boolean
 }
 
@@ -44,22 +42,6 @@ export const keysOf = (
 			return []
 	}
 }
-
-/** The operand a match binds `field` to, or none where it leaves the field out. */
-const boundTo = <P extends ParentColumn>(
-	m: Match<P>,
-	field: ProgramField
-): Option.Option<Binding<P>["operand"]> =>
-	Option.map(
-		Arr.findFirst(m.bindings, (b) => b.field === field),
-		(b) => b.operand
-	)
-
-/** Whether a match fixes a key of its source per parent. */
-const fixesKey = (m: Match<ParentColumn>): boolean =>
-	Arr.some(keysOf(m.source), (key) =>
-		Arr.every(key, (field) => Option.exists(boundTo(m, field), (operand) => operand.kind !== "var"))
-	)
 
 /**
  * Whether a head item folds the rule (an aggregate) rather than keying its groups (a variable, a computed term or a
@@ -196,10 +178,6 @@ const reflexive = <P extends ParentColumn>(
  * binding refuses it at bind (core/decoder.ts licenses), and the reference's children per parent must keep it
  * (`keeps`), or the rules are wrong. Each rule is one logical/attach.ts documents, read off the program:
  *
- * - at most one child per parent (option): the child is one rule, and either it is no aggregate and every match fixes
- *   a key of its source per parent, each field of the key bound to a parent column, a literal or a parameter; or it is
- *   an aggregate of no grouping variable and no computed key, whose one group per parent is keyed by its correlation
- *   alone;
  * - exactly one (one), the reflexive self-match: the child is an aggregate of no grouping variable over one match of a
  *   stored relation R, with no filter and no negation, every field bound to a parent column or to a variable bound
  *   nowhere else, or left out. The parent is one rule in which one match of R binds, at each field the child binds to
@@ -214,32 +192,24 @@ export const deliveryProof = <P extends ParentColumn>(
 ): DeliveryProof => {
 	const [rule, ...more] = child.arms
 	if (more.length > 0 || child.bound.kind !== "set") {
-		return { atMostOne: false, exactlyOne: false }
+		return { exactlyOne: false }
 	}
-	const exactlyOne = reflexive(parent, rule)
-	const atMostOne =
-		exactlyOne ||
-		groupsByNoVariable(rule) ||
-		(!isAggregate(rule) && Arr.every(rule.matches, fixesKey))
-	return { atMostOne, exactlyOne }
+	return { exactlyOne: reflexive(parent, rule) }
 }
 
 /** The deliveries an attachment may state, the array first: every one its proof licenses. */
 export const licensed = (proof: DeliveryProof): Arr.NonEmptyReadonlyArray<StatedDelivery> => [
 	{ kind: "array" },
-	...(proof.atMostOne ? [{ kind: "option" } as const] : []),
 	...(proof.exactlyOne ? [{ kind: "one" } as const] : [])
 ]
 
 /**
- * How many children a stated delivery promises a parent row: any number, at most one, or exactly one.
+ * How many children a stated delivery promises a parent row: any number, or exactly one.
  */
 const promised = (delivery: StatedDelivery): ((count: number) => boolean) => {
 	switch (delivery.kind) {
 		case "array":
 			return () => true
-		case "option":
-			return (count) => count <= 1
 		case "one":
 			return (count) => count === 1
 	}

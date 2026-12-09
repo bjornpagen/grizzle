@@ -503,11 +503,12 @@ export const Qti = g.schema("Qti", [BaseType, QtiValue, Single, Multiple], [])
   every arm, each given its arm's fields as terms, and is one term. `V.make("pair", { least, greatest })` is a value of
   one arm, each field a term that meets its type or a bare literal, which takes the field's type, as
   `V.make("integer", { value: 3 })` does. `r.match(V.arm(value, "string"), { value: text })` is a source, one row of an arm's fields where the value
-  holds that arm and none where it holds another, so a rule reads an arm's fields as columns. Its key is its value: an
-  arm of a cell a key fixes is at most one row, to the types as to the engine, so an attachment reading it is an
-  Option. A derived relation of that one match is the relation of an arm, which a law may name. A law reads a
-  definition that matches or negates an arm as it reads a plain field's comparisons, whatever relations the definition
-  joins: the arm is its value's tag equal to the arm's and each field bound equal to the value's field.
+  holds that arm and none where it holds another, so a rule reads an arm's fields as columns. Its key is its value. A
+  reader that needs whichever arm a cell holds reads the cell itself, the variant, whose tag names the arm, never one
+  arm's match as a value that may be absent. A derived relation of that one match is the relation of an arm, which a
+  law may name. A law reads a definition that matches or negates an arm as it reads a plain field's comparisons,
+  whatever relations the definition joins: the arm is its value's tag equal to the arm's and each field bound equal to
+  the value's field.
 - **Arm checks are the type's.** `checks` states at most one predicate per arm, over that arm's fields alone, with
   the row-check helpers. It is printed into the domain's CHECK under the arm's code, so every relation holding the
   variant holds it, with no check of its own.
@@ -522,8 +523,9 @@ export const Qti = g.schema("Qti", [BaseType, QtiValue, Single, Multiple], [])
   mirror each arm relation with the header's rows of its handle or handles, `mirrors(on(Arm, ...key),
   on(select(Header, (h) => h.eq(h.tag, "arm")), ...key))`, or `h.in(h.tag, ["a", "b"])` for an arm two handles share,
   one statement per arm relation. Its two containments state exactly one arm row per header of those handles and none
-  of another, since the header's tag holds one value per key. A query attaches an arm plainly at the
-  header's key, delivered as `"option"`: the arm's key, the header's, proves at most one row.
+  of another, since the header's tag holds one value per key. A query reads an arm under the headers of its handle:
+  the parent matches the header with its tag fixed to the handle, `r.match(Header, { tag: "arm", ... })`, and attaches
+  the arm at the header's key, delivered as `"one"`, which the mirror proves.
 - **Arms grow by migration.** An arm appended to the roster takes the next code. Its fields come after every installed
   attribute, and the migration adds them in place, `ALTER TYPE … ADD ATTRIBUTE`, rewriting no stored value. A handle
   renamed keeps its code and its arm's attributes. A handle removed from a roster an arm's field holds is validated
@@ -1648,8 +1650,7 @@ attachments take it, then the first free `<name>2`, `<name>3`, …; an array's p
 the attachment's stored columns; and a drawn count under the name of each array attachment of its own, the root's
 among them. Each is keyed by its parent's key, then an array's place, and held to its parent by the law its delivery
 states: an array is the parent's ordered family counted at the attachment's name, so `recordsFacts` nests its members
-under their owner in the order the query delivered them and their places are 0 … n − 1; an option is contained in its
-parent; and the one child mirrors it.
+under their owner in the order the query delivered them and their places are 0 … n − 1; and the one child mirrors it.
 `R.apart` names the relations an insert states beside the root, every attachment's but an array's; `recordsFacts`
 gives each its facts under its name, its carried key's values then its own, so `insertAll(recordsFacts(level,
 records)([]))` is the member that takes them all. `recordsQuery` reads each attachment back over its relation as the

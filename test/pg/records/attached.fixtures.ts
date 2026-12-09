@@ -2,7 +2,7 @@
 
 import { array, boolean, element, type Gen, int, option } from "@bjornpagen/testing/gen"
 import { Array as Arr, Data, Effect, Formatter, Option, Record as Rec } from "effect"
-import { recordsFacts } from "#adapter/public/records-facts.ts"
+import { recordsFacts } from "#compiler/public/schema.ts"
 import { records, recordsQuery, schema } from "#compiler/public/schema.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import {

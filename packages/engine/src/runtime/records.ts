@@ -11,9 +11,9 @@ import { trusted } from "#compiler/core/trusted.ts"
 
 /**
  * How an attachment's relation holds its child's records: as an array at its place, nested in its parent's fact at its
- * count, an option, the one child or an arm, each stated apart under its own relation.
+ * count, or the one child, stated apart under its own relation.
  */
-type RecordsHolding = "array" | "option" | "one" | "arm"
+type RecordsHolding = "array" | "one"
 
 /**
  * A relation that holds records, as its insert reads it: its name, its key's fields in order, its stored columns, each
@@ -64,19 +64,6 @@ const factRecord = (fact: RecordsFact): Readonly<Record<string, unknown>> =>
 		)
 	])
 
-/**
- * How a records' insert reads an Option a found row holds, by the shell's vocabulary (core/decoder.ts OptionVocabulary
- * `read`): the values it holds, a Some's one and none of a None; none at all where the value is no Option.
- */
-type OptionRead = (value: unknown) => ReadonlyArray<unknown> | undefined
-
-/** An Option a found row holds, read by `read`: the values it holds; refused where it is no Option. */
-const optionValues = (
-	value: unknown,
-	read: OptionRead,
-	refuse: RecordsRefusal
-): ReadonlyArray<unknown> => read(value) ?? refuse("an Option of the attachment's records")
-
 /** A found row of a holder, refused where it is no record. */
 const rowRecord = (row: unknown, refuse: RecordsRefusal): Readonly<Record<string, unknown>> =>
 	isRecord(row) ? row : refuse("found rows of the records' query")
@@ -96,14 +83,13 @@ const attachmentFacts = (
 	holder: RecordsHolder,
 	key: ReadonlyArray<unknown>,
 	row: Readonly<Record<string, unknown>>,
-	read: OptionRead,
 	refuse: RecordsRefusal
 ): AttachmentFacts => {
 	const nested: Array<readonly [string, ReadonlyArray<RecordsFact>]> = []
 	const apart: Array<readonly [string, RecordsFact]> = []
 	const stateApart = (a: RecordsAttachment, value: unknown): void => {
 		const child = rowRecord(value, refuse)
-		const below = attachmentFacts(a.holder, key, child, read, refuse)
+		const below = attachmentFacts(a.holder, key, child, refuse)
 		apart.push([
 			a.holder.relation,
 			{
@@ -129,7 +115,7 @@ const attachmentFacts = (
 					a.name,
 					value.map((member, i): RecordsFact => {
 						const child = rowRecord(member, refuse)
-						const below = attachmentFacts(a.holder, [...key, BigInt(i)], child, read, refuse)
+						const below = attachmentFacts(a.holder, [...key, BigInt(i)], child, refuse)
 						for (const entry of below.apart) {
 							apart.push(entry)
 						}
@@ -139,13 +125,6 @@ const attachmentFacts = (
 						}
 					})
 				])
-				break
-			}
-			case "option":
-			case "arm": {
-				for (const held of optionValues(value, read, refuse)) {
-					stateApart(a, held)
-				}
 				break
 			}
 			case "one":
@@ -160,14 +139,13 @@ const attachmentFacts = (
  * The insert of found rows into the records `layout` lays out, each row beside its owner's values (`[owner, row]`; one
  * owner's several rows share it), at the type `I` its caller states: under the root's name each row's fact, its owner's
  * values then its stored columns with each array's members nested at its count, and under each apart relation's name
- * its facts, each Option a row holds read by `read`, the shell's. A row or an Option that is none of the records'
- * query's is refused by `refuse`. The insert is `I` by
+ * its facts. A row that is none of the records' query's is refused by `refuse`. The insert is `I` by
  * construction, which no TypeScript type ties to the layout: it holds a list of facts under every relation the layout
  * names, the root's and each apart relation's, each laid out as the caller's records type states it
  * (types/schema/records.ts RecordsInsert), so it passes the one trust door as that type.
  */
 export const recordsFacts =
-	<I>(layout: RecordsLayout, read: OptionRead, refuse: RecordsRefusal) =>
+	<I>(layout: RecordsLayout, refuse: RecordsRefusal) =>
 	(entries: Iterable<readonly [unknown, unknown]>): I => {
 		const { root } = layout
 		const apart = new Map<string, Array<RecordsFact>>(layout.apart.map((name) => [name, []]))
@@ -175,7 +153,7 @@ export const recordsFacts =
 			const values = isRecord(owner) ? owner : refuse("an owner's values, a record of its fields")
 			const key = root.key.map((k) => values[k])
 			const row = rowRecord(delivered, refuse)
-			const below = attachmentFacts(root, key, row, read, refuse)
+			const below = attachmentFacts(root, key, row, refuse)
 			for (const [name, fact] of below.apart) {
 				defined(apart.get(name), `the apart relation ${name}, one the records lay out`).push(fact)
 			}

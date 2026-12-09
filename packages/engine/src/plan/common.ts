@@ -18,7 +18,6 @@ export {
 	type DecoderForm,
 	decoderOf,
 	type Layout,
-	type OptionVocabulary,
 	outputTextOf,
 	type Row,
 	rowCell,

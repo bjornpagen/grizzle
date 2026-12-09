@@ -15,7 +15,6 @@ import {
 	type Scope
 } from "effect"
 import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
-import { rowOptions } from "#adapter/options.ts"
 import type { HostParams } from "#adapter/reader/execution.ts"
 import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
 import { programFlight, readProgram } from "#adapter/reader/run.ts"
@@ -670,7 +669,7 @@ export const deliver = Effect.fn("deliver")(
 		)
 		const read = unwrap(
 			bindGroups(compiled.decoder, (form) =>
-				recordsReader(form, program.layouts, { options: rowOptions, names: codeNames(codes) })
+				recordsReader(form, program.layouts, { names: codeNames(codes) })
 			),
 			"the query's decoder bound"
 		)

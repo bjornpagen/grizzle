@@ -1,6 +1,5 @@
 import type { Result } from "effect"
 import { toResult } from "#adapter/engine.ts"
-import { rowOptions } from "#adapter/options.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import {
 	type FactsDecoder,
@@ -86,4 +85,4 @@ export const codecText = <V>(
 export const rowText = <Q extends Decoders<unknown, unknown>>(
 	query: Q
 ): Result.Result<(row: HeadOf<Q>) => Result.Result<string, CodecFault>, CompileError> =>
-	toResult(rowTextOver(query, toResult, rowOptions))
+	toResult(rowTextOver(query, toResult))

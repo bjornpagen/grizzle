@@ -43,13 +43,12 @@
  *    comparison; a JavaScript value adopts the base (LiteralOf); a constant's T is its domain and its column its value.
  *    A scope's name keeps the declared-name rule in its type (DeclaredName), so a name the builder refuses never types.
  *
- * 3. The six statement-tuple readers. `schema(name, relations, statements)` captures its statements as a const
+ * 3. The five statement-tuple readers. `schema(name, relations, statements)` captures its statements as a const
  *    tuple, which the schema's type holds by name and reads back whole, and statement values carry the types they
- *    name. That one tuple is read six times, each through a projection that is a property read, one Extract over
+ *    name. That one tuple is read five times, each through a projection that is a property read, one Extract over
  *    the tuple's element union, or a lookup in an index built once per schema, never a recursion over the schema graph:
  *    - attach: DeliveryClaim checks the stated delivery against the child's evidence, which reads KeysOf through
  *      HeadKeys and ContainmentsOf through ContainmentProof;
- *    - get: QueryReader.get accepts a query whose evidence card is atMostOne or one;
  *    - derived: KeysOf reads a derived relation's keys from its definition's evidence, which pin a match on it like
  *      declared keys (HeadKeys); a key's, a check's and a containment's side may read a derived relation, its terms
  *      typed by the definition's heading, and the statements that draw or put rows refuse one;

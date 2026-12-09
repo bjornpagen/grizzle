@@ -244,7 +244,7 @@ const latest = query(S)
 				})
 				.orderBy(["k2", "desc"])
 				.take(1),
-		"option"
+		"array"
 	)
 
 /** A's rows of a positive k2, each with `pairs`' rows at its k1: a region of two unions, both binding k1, read at it. */

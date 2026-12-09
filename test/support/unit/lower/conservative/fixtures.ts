@@ -622,7 +622,7 @@ export class Q {
 		child: RelNode,
 		name: string,
 		correlation: ReadonlyArray<readonly [string, string]>,
-		delivered: "array" | "option" | "one",
+		delivered: "array" | "one",
 		order: CompletedOrder | undefined
 	): RelNode {
 		const body = {

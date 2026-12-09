@@ -1,5 +1,5 @@
 /**
- * What the properties of record-names.test.ts read: a schema whose relations a query attaches as options at one and two
+ * What the properties of record-names.test.ts read: a schema whose relations a query attaches as arrays at one and two
  * levels below its root, the positions a records relation's name is derived at (the root's, an attachment's of a name
  * the tree holds once, a repeated name's under its parent, and a repeated name's under a parent whose name is stated),
  * each built so its derived name's conversion takes a given count of bytes, and a name of as many bytes stated at its
@@ -45,7 +45,7 @@ type Vars = Readonly<Record<string, unknown>>
 /** A key field and a payload, the fields of every relation the queries read. */
 const K = int4
 
-/** The root's relation, and the relations its options and their options read, each keyed by its parent's key. */
+/** The root's relation, and the relations its children and theirs read, each keyed by its parent's key. */
 const P = relation("P", { id: K, n: K }, ["id"])
 const A1 = relation("A1", { p: K, w: K }, ["p"])
 const A2 = relation("A2", { p: K, w: K }, ["p"])
@@ -72,8 +72,8 @@ export const Names = schema(
 	[]
 )
 
-/** One rule over `rel`, its parent's key bound at `p`, finding `p` and `w`, an option of the parent. */
-const optionOf = (rel: unknown, scope: string, p: unknown): QueryValue =>
+/** One rule over `rel`, its parent's key bound at `p`, finding `p` and `w`, at most one of the parent. */
+const keyedChild = (rel: unknown, scope: string, p: unknown): QueryValue =>
 	queryOver(Names).rule((r: RuleValue) => {
 		const { w } = varsOver(rel, scope)
 		return r.match(rel, { p, w }).find({ p, w })
@@ -127,7 +127,7 @@ export const namedCell = (position: Position, bytes: number): NamedCell => {
 			const name = fitted("xy", (word) => `S${capitalized(word)}`, bytes)
 			return {
 				stem: "S",
-				query: root.attach(name, (p: Vars) => optionOf(A1, "a1", p["id"]), "option"),
+				query: root.attach(name, (p: Vars) => keyedChild(A1, "a1", p["id"]), "array"),
 				names: {},
 				path: [name],
 				derived: `S${capitalized(name)}`
@@ -137,17 +137,17 @@ export const namedCell = (position: Position, bytes: number): NamedCell => {
 		case "under a stated parent": {
 			const parent = position === "repeated" ? "SOne" : statedParent
 			const name = fitted("xy", (word) => `${parent}${capitalized(word)}`, bytes)
-			const below = (rel: unknown, scope: string) => (o: Vars) => optionOf(rel, scope, o["p"])
+			const below = (rel: unknown, scope: string) => (o: Vars) => keyedChild(rel, scope, o["p"])
 			const query = root
 				.attach(
 					"one",
-					(p: Vars) => optionOf(A1, "a1", p["id"]).attach(name, below(B1, "b1"), "option"),
-					"option"
+					(p: Vars) => keyedChild(A1, "a1", p["id"]).attach(name, below(B1, "b1"), "array"),
+					"array"
 				)
 				.attach(
 					"tw",
-					(p: Vars) => optionOf(A2, "a2", p["id"]).attach(name, below(B2, "b2"), "option"),
-					"option"
+					(p: Vars) => keyedChild(A2, "a2", p["id"]).attach(name, below(B2, "b2"), "array"),
+					"array"
 				)
 			return {
 				stem: "S",
@@ -162,7 +162,7 @@ export const namedCell = (position: Position, bytes: number): NamedCell => {
 
 /** A document's scan below the parent key `p` (documentScanOf's shape, as test/types/schema/budget/records-fragment.ts). */
 const scanOf = (p: unknown): QueryValue => {
-	const optionAt =
+	const childAt =
 		(rel: unknown, scope: string) =>
 		(n: Vars): QueryValue =>
 			queryOver(Names).rule((r: RuleValue) => {
@@ -196,7 +196,7 @@ const scanOf = (p: unknown): QueryValue => {
 			const { s, x } = varsOver(Node, "node")
 			return r.match(Node, { p, s, x }).find({ p, s, x })
 		})
-		.attach("comment", optionAt(Opt, "comment"), "option")
+		.attach("comment", childAt(Opt, "comment"), "array")
 		.attach(
 			"documentRow",
 			(n: Vars) =>
@@ -210,11 +210,11 @@ const scanOf = (p: unknown): QueryValue => {
 							Decl,
 							"declaration"
 						)(d)
-							.attach("encoding", keyed(Enc, "encoding"), "option")
-							.attach("standalone", keyed(Sd, "standalone"), "option"),
-					"option"
+							.attach("encoding", keyed(Enc, "encoding"), "array")
+							.attach("standalone", keyed(Sd, "standalone"), "array"),
+					"array"
 				),
-			"option"
+			"array"
 		)
 		.attach("attributes", arrayOf("attribute"), "array")
 		.attach("openAttributes", arrayOf("openAttribute"), "array")

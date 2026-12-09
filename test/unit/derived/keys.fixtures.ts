@@ -1214,7 +1214,7 @@ const storableOf = (c: StorableCase) => {
 								const vars = varsOver(Org, "child")
 								return r.match(Org, { id: parent["id"], f0: vars["f0"] }).find({ f0: vars["f0"] })
 							}),
-						"option"
+						"array"
 					)
 			}
 		case "groups":

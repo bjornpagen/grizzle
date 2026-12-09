@@ -65,7 +65,6 @@ import {
 	gt,
 	keyedSet,
 	lit,
-	ne,
 	provedCore,
 	rowJson,
 	select,
@@ -169,14 +168,13 @@ const fusedAttachment = (
 }
 
 /**
- * The breach of a fused attachment's delivered type, a bare child or an option, in a read-back
- * (conservative/types.ts ReadBackLowering): the parent's rows computed again by `recompute`, each with another count of
- * children than the type allows, counted over the rows its ARRAY reads.
+ * The breach of a fused attachment's delivered bare child, in a read-back (conservative/types.ts ReadBackLowering): the
+ * parent's rows computed again by `recompute`, each with more than one child, counted over the rows its ARRAY reads. A
+ * parent with no child needs no check (conservative/deliver.ts checkedAttachment).
  */
 const fusedBreach = (
 	cx: LowerContext,
 	attach: NodeOf<"Attach">,
-	delivered: "one" | "option",
 	spine: ReadonlyArray<RelNode>,
 	recompute: () => OperandSelect,
 	heading: Heading,
@@ -192,11 +190,7 @@ const fusedBreach = (
 	}
 	return {
 		from: parent.item,
-		when:
-			delivered === "one"
-				? ne(count, lit.int(1, types.integer))
-				: gt(count, lit.int(1, types.integer)),
-		delivered,
+		when: gt(count, lit.int(1, types.integer)),
 		key: parentColumnsOf(cx, attach, spine, heading).map((c) => ({
 			field: c.name,
 			expr: columnIn(parent.map, c.name),
@@ -215,7 +209,7 @@ const fusedBreach = (
  * exactly as an unfused delivery orders it. An attachment never reorders its parents,
  * so the fused and pipelined forms deliver the same sequence (R36).
  *
- * In a read-back, the statement checks each fused child it delivers bare or as an option itself, over the parent's
+ * In a read-back, the statement checks each fused child it delivers bare itself, over the parent's
  * rows `recompute` computes again (fusedBreach), and delivers its rows only when none breaks its type.
  */
 export const withFusedAttachments = (
@@ -242,7 +236,7 @@ export const withFusedAttachments = (
 			? attachments.flatMap((a) =>
 					a.delivered === "array"
 						? []
-						: [fusedBreach(cx, a, a.delivered, spine, recompute, heading, origin, facts)]
+						: [fusedBreach(cx, a, spine, recompute, heading, origin, facts)]
 				)
 			: []
 	const raised =

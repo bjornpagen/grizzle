@@ -189,6 +189,12 @@ export const aChangeSetsReadBackRidesTheStatementMakingItsDeltaOrRunsAfterTheWri
 		kills: [
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
+				original: "\t\tconst later = copiedInto(hops, writes.slice(position).flat())",
+				replacement: "\t\tconst later = copiedInto(hops, writes.slice(position + 1).flat())",
+				why: "A read-back rides a statement that writes state it reads, so it reads that state before the write: an attachment's bare child, judged on a containment that holds at COMMIT over the final state (logical/attach.ts delivery), would be decoded over rows the write then changes."
+			},
+			{
+				file: "packages/engine/src/write/schedule/plan.ts",
 				original:
 					"\t\t\t\twrite.relation === relation && write.side === side ? [{ position, write }] : []",
 				replacement: "\t\t\t\twrite.relation === relation ? [{ position, write }] : []",

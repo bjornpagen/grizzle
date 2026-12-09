@@ -2,7 +2,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Stream } from "effect"
+import { Array as Arr, Effect, Formatter, Stream } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
 import { openServed } from "#adapter/db/served.ts"
 import { DbLayer } from "#adapter/public/layer.ts"
@@ -76,12 +76,7 @@ export const anAnsweredLoginIsServedOverHTTPWithNoLiveSourceEachReadAnsweredOnce
 							const opened = yield* openServed(role, {})
 							const member = memberNamed(opened.role.members, call.member)
 							const calls = memberCalls(opened.ctx, member)
-							const slots = slotEncoders(member.wire.member, opened.role.wire.witness, {
-								some: Option.some,
-								none: Option.none(),
-								is: Option.isOption,
-								fold: Option.match
-							})
+							const slots = slotEncoders(member.wire.member, opened.role.wire.witness)
 							const body = bodyOf(call)
 							const handled = answers(
 								new Request(`${origin}/${login.name}/${role.role}/${call.member}`, {

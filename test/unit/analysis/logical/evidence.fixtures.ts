@@ -98,6 +98,7 @@ import { unobserved } from "#test/support/oracle/reference/evaluate.ts"
 import { noFunctions } from "#test/support/oracle/reference/functions.ts"
 import { pickFrom, pickGen } from "#test/support/pick.ts"
 import {
+	commitOf,
 	fixedNamesUnscoped,
 	kernelRefusesCorruptions,
 	type LogicalFeature,
@@ -599,22 +600,15 @@ const oneRowFiltered = builtCase((q) => {
 })
 
 /**
- * An attachment: B's rows attached to each A by B's id, at most one each (option); by B's a, any number (array); or
- * A's rows attached to each B by A's id, which B's a is contained in, exactly one each (one). Each is stated an array,
- * as the checker states it, and judged by the analysis.
+ * An attachment: B's rows attached to each A by B's a, any number (array); or A's rows attached to each B by A's id,
+ * which B's a is contained in, exactly one each (one). Each is stated an array, as the checker states it, and judged by
+ * the analysis.
  */
-const attached = (delivered: "option" | "array" | "one"): QueryCase =>
+const attached = (delivered: "array" | "one"): QueryCase =>
 	builtCase((q) =>
 		delivered === "one"
 			? q.attach(scanned(q, "B"), scanned(q, "A"), "owner", [["a", "id"]], "array", undefined)
-			: q.attach(
-					scanned(q, "A"),
-					scanned(q, "B"),
-					"bs",
-					[["id", delivered === "option" ? "id" : "a"]],
-					"array",
-					undefined
-				)
+			: q.attach(scanned(q, "A"), scanned(q, "B"), "bs", [["id", "a"]], "array", undefined)
 	)
 
 /** A region over A with a lateral source reading A's id from outside it: `inner` over B and that outer id. */
@@ -735,7 +729,6 @@ type HoldsFeature =
 	| "claimed at most one row"
 	| "claimed one row"
 	| "a filter over one row"
-	| "delivered option"
 	| "delivered array"
 	| "delivered one"
 	| "a correlated MatchRegion evaluated per outer tuple"
@@ -759,8 +752,6 @@ const holdsAim = (feature: HoldsFeature): Built => {
 		case "claimed one row":
 		case "a filter over one row":
 			return [oneRowFiltered, immediately]
-		case "delivered option":
-			return [attached("option"), immediately]
 		case "delivered array":
 			return [attached("array"), immediately]
 		case "delivered one":
@@ -983,7 +974,6 @@ type IdempotenceFeature =
 	| "claimed one row"
 	| "claimed a logical key"
 	| "delivered array"
-	| "delivered option"
 	| "delivered one"
 
 /**
@@ -1062,18 +1052,14 @@ export const holdsOn = <S>(draw: CaseDraw<S>, stated: Stated<HoldsFeature>): Pro
 					if (scoped.kind === "unsound") {
 						throw new Error(`${scoped.why}\n${printQueryCase(contextedCase)}`)
 					}
-					const soundness = logicalUnsound(
-						analysis.value.dag,
-						{
-							schema: contextedCase.schema,
-							facts: contextedCase.facts,
-							params: contextedCase.query.params,
-							functions: noFunctions,
-							observer: unobserved
-						},
-						c.note,
-						env
-					)
+					const input = {
+						schema: contextedCase.schema,
+						facts: contextedCase.facts,
+						params: contextedCase.query.params,
+						functions: noFunctions,
+						observer: unobserved
+					}
+					const soundness = logicalUnsound(analysis.value.dag, input, c.note, env, commitOf(input))
 					if (soundness.kind === "unsound") {
 						throw new Error(`${soundness.why}\n${printQueryCase(contextedCase)}`)
 					}
@@ -1371,7 +1357,7 @@ const restatedAim = (feature: RestatedFeature): Built => {
 	switch (feature) {
 		case "a node the analysis restated":
 		case "a node the analysis restated nothing of":
-			return [attached("option"), immediately]
+			return [attached("one"), immediately]
 	}
 }
 
@@ -1387,8 +1373,6 @@ const idempotentAim = (feature: IdempotenceFeature): Built => {
 			return [oneRowFiltered, immediately]
 		case "delivered array":
 			return [attached("array"), immediately]
-		case "delivered option":
-			return [attached("option"), immediately]
 		case "delivered one":
 			return [attached("one"), immediately]
 	}
@@ -1403,7 +1387,7 @@ const sharedAim = (feature: SharedFeature): Built => {
 		case "a recorded annotation read again":
 		case "a shared sub-DAG holding an attachment":
 		case "a DAG rooted inside a shared sub-DAG":
-			return [attached("option"), immediately]
+			return [attached("one"), immediately]
 	}
 }
 
@@ -1414,6 +1398,6 @@ const versionsAim = (feature: VersionFeature): Built => {
 		case "a version built from annotated nodes":
 		case "a version rooted at an annotated attachment's child":
 		case "an annotated node read as recorded":
-			return [attached("option"), immediately]
+			return [attached("one"), immediately]
 	}
 }

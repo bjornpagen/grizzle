@@ -24,13 +24,7 @@ import type { Level } from "#compiler/schema/level.ts"
 import { malformed, requireName } from "#compiler/schema/protocol.ts"
 import { mint, named, record } from "#compiler/schema/record.ts"
 import type { Carrier, Carriers, Minted, Term } from "#compiler/types/core/phantom.ts"
-import type {
-	AttachmentName,
-	Decoders,
-	OneName,
-	ReadBack,
-	WithChild
-} from "#compiler/types/query/query.ts"
+import type { AttachmentName, Decoders, OneName, WithChild } from "#compiler/types/query/query.ts"
 
 /** The attachment name: a new field of the parent's heading. */
 const attachmentName = (name: unknown, parent: Heading, label: string): string => {
@@ -71,7 +65,6 @@ export const admittedAttachment = (
 /** The delivery names, each the delivery it names. */
 const deliveryNames: ReadonlyMap<unknown, Delivery> = new Map<unknown, Delivery>([
 	["array", "array"],
-	["option", "option"],
 	["one", "one"]
 ])
 
@@ -79,7 +72,7 @@ const deliveryNames: ReadonlyMap<unknown, Delivery> = new Map<unknown, Delivery>
 const statedDelivery = (delivery: unknown, label: string): Delivery => {
 	const stated = deliveryNames.get(delivery)
 	if (stated === undefined) {
-		throw malformed(label, `a delivery: "array", "option" or "one"`)
+		throw malformed(label, `a delivery: "array" or "one"`)
 	}
 	return stated
 }
@@ -96,13 +89,10 @@ const withChild = <Head, const Name extends string, CH, D extends Delivery>(
 		record(named<Name, RecordField<Delivered<CH>[D]>>(name, attachment(child, delivery)))
 	)
 
-/** How a read inside a write transaction reads each stated delivery (types/query ReadBack). */
-const readBack: ReadBack = { array: "array", option: "option", one: "option" }
-
 /**
- * The decoders of a parent with an attachment under `name`, in the stated delivery: under the snapshot reading the
- * child's records as an array, an Option or the one child (types/query WithChild), and under a read-back's the child's
- * read-back records as an array or an Option (ReadBack). The delivery's kind keys both.
+ * The decoders of a parent with an attachment under `name`, in the stated delivery: the child's records as an array or
+ * the one child (types/query WithChild), under the snapshot reading and under a read-back's alike, the child's
+ * read-back records under the latter.
  */
 export const attachedDecoders = <
 	Head,
@@ -116,14 +106,9 @@ export const attachedDecoders = <
 	name: AttachmentName<Name, Head>,
 	child: Decoders<CH, CI>,
 	delivery: K
-): Decoders<WithChild<Head, Name, CH, K>, WithChild<IHead, Name, CI, ReadBack[K]>> => ({
+): Decoders<WithChild<Head, Name, CH, K>, WithChild<IHead, Name, CI, K>> => ({
 	rows: withChild<Head, Name, CH, K>(parent.rows, name, child.rows, delivery),
-	immediate: withChild<IHead, Name, CI, ReadBack[K]>(
-		parent.immediate,
-		name,
-		child.immediate,
-		readBack[delivery]
-	)
+	immediate: withChild<IHead, Name, CI, K>(parent.immediate, name, child.immediate, delivery)
 })
 
 /**
@@ -164,7 +149,7 @@ export const parentVars = <Origins, C extends Carriers>(
  * operands compose with it. The child is a Query or an Ordered (whose delivered array follows its completed order);
  * whether it binds a parent variable is the checker's (AttachedParentUnbound).
  *
- * The delivery is stated: every child ("array"), at most one ("option") or exactly one ("one"). The parent's decoders
+ * The delivery is stated: every child ("array") or exactly one ("one"). The parent's decoders
  * are built from it (attachedDecoders): its records
  * with the child's records under the attachment's name, in that delivery. The type level checks the stated delivery
  * against the child's evidence (types/evidence DeliveryClaim), and the decoder's binding against the delivery the

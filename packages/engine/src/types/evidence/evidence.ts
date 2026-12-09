@@ -72,8 +72,8 @@ type Card = "many" | "atMostOne" | "one"
  * The query type serves Db's reads, which may rely on lawful committed snapshots. A read inside a write transaction, a
  * read-back (changes.read), uses immediate evidence only. Of the two proofs, only a containment that is not immediate
  * differs: a containment into a roster is its domain's, and one into a closed relation a table CHECK, both immediate;
- * every other containment lowers to a foreign key, which may be deferred and so false before COMMIT. A read-back reads a stated one child as an Option whatever the proof (query.ts
- * ReadBack), which is at most one child under either reading, so the evidence carries the snapshot card alone.
+ * every other containment lowers to a foreign key, which may be deferred and so false before COMMIT. A read-back
+ * delivers each attachment as stated, so the evidence carries the snapshot card alone.
  *
  * Anything else widens. A wider type is sound only where the runtime value has the same representation, so a proof
  * the IR makes is one these types make too, and the agreement is tested (test/types/evidence).
@@ -126,25 +126,23 @@ type KeyOver<K extends string> = ReadonlyArray<K>
 
 /**
  * What an attachment's stated delivery K claims of its child, whose evidence is ChildEv: unknown when the evidence
- * proves it, a Refusal otherwise. Every child may be delivered as an array; an Option needs a child proved at most one
- * per parent, and the one child a child proved exactly one, card "one" including an aggregate child whose group a
- * reflexive self-match on parent-bound variables proves nonempty.
+ * proves it, a Refusal otherwise. Every child may be delivered as an array, and the one child needs a child proved
+ * exactly one per parent, card "one" including an aggregate child whose group a reflexive self-match on parent-bound
+ * variables proves nonempty.
  *
  * A union of rules that exclude each other through a query, one matching it where another negates it or the relation
- * its head is read from, is an Option the engine proves (ir/keys.ts AbsentSeparation over a query's node) and these
- * types refuse: a query's type names no query, so name it, g.derived("Name", query), and match and negate the derived
- * relation, whose name the types read (RowsOf). No zero-cost type names an unnamed query: its type holds none of its
- * filters, so two queries apart only in a filter share one type, and an identity minted where a query is written is a
- * unique symbol only its author declares, which is a name; and reading the matched query's head origins at every match
- * cost a bound import's match 484 instantiations, 3,777 against its 3,293 (test/types/query/budget/keys.ts).
+ * its head is read from, is at most one per parent by the engine's proof (ir/keys.ts AbsentSeparation over a query's
+ * node) and by no proof of these types: a query's type names no query, so name it, g.derived("Name", query), and
+ * match and negate the derived relation, whose name the types read (RowsOf). No zero-cost type names an unnamed query:
+ * its type holds none of its filters, so two queries apart only in a filter share one type, and an identity minted
+ * where a query is written is a unique symbol only its author declares, which is a name; and reading the matched
+ * query's head origins at every match cost a bound import's match 484 instantiations, 3,777 against its 3,293
+ * (test/types/query/budget/keys.ts).
  */
 export type DeliveryClaim<K, ChildEv> = Claims<ChildEv>[K & keyof Claims<ChildEv>]
 
 interface Claims<ChildEv> {
 	readonly array: unknown
-	readonly option: ChildEv extends { readonly card: "atMostOne" | "one" }
-		? unknown
-		: Refusal<"an Option needs a child the evidence proves at most one per parent">
 	readonly one: ChildEv extends { readonly card: "one" }
 		? unknown
 		: Refusal<"the one child needs a child the evidence proves exactly one per parent">
@@ -1107,7 +1105,7 @@ type KeyOf<K> = K extends readonly [infer F] ? KeyOver<F & string> : never
 /** Whether the empty key is among the keys: the head has at most one row per input binding. */
 type IsPinned<Keys> = [Extract<Keys, readonly [never]>] extends [never] ? false : true
 
-/** A pinned plain head: one where a containment proves it, an Option otherwise. */
+/** A pinned plain head: one where a containment proves it, at most one otherwise. */
 type PinnedEvidence<Keys, O, Pr, Os, St> =
 	Pr extends Proofs<infer C, boolean>
 		? [C] extends [never]

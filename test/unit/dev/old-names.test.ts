@@ -38,6 +38,19 @@ export const noFileSpellsGrizzlesApiAsItWasSpeltBefore = property.exhaust(oldNam
 	kept: [],
 	kills: [
 		{
+			file: "packages/engine/src/core/decoder.ts",
+			original:
+				" * child a parent may lack is a relation's rows, read where they hold, or a variant's arm, never an optional value.",
+			replacement: ' * child a parent may lack is delivered `"option"`, an optional value.',
+			why: "The engine's own account of a delivery states the banned delivery of a value that may be absent again: grizzle's language states optional semantics, which the cutover deleted."
+		},
+		{
+			file: "docs/reads-and-writes.md",
+			original: 'delivery `"array"` or `"one"`',
+			replacement: 'delivery `"array"`, `"option"` or `"one"`',
+			why: "The reference documents the banned delivery: a reader learns to state a value that may be absent."
+		},
+		{
 			file: "README.md",
 			original: "export const feed = g.query(Member).rule((r) => {",
 			replacement: "export const feed = g.query(Member).rule((r) => { const old = pg.integer",

@@ -1,10 +1,10 @@
 /** What arbiter-probes.test.ts reads: its drawn login, compiled for READ COMMITTED as generate compiles it. */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { recordsFacts } from "#adapter/public/records-facts.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4, sha256 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
+import { recordsFacts } from "#compiler/public/schema.ts"
 import {
 	login,
 	records,

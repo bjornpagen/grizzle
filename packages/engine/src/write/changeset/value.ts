@@ -1329,7 +1329,7 @@ const addDeletesWhere = <S, P, W extends string, Rd, Done extends Strata, Last e
 }
 
 /** The records of the read-backs before it and of this one, under its name: the rows of its query's immediate decoder,
- * every one of them (read inside the write transaction, so a stated "one" reads back as an Option). */
+ * every one of them, each attachment delivered as its query states it). */
 type WithRead<Rd, Name extends string, IHead> = JointReads<
 	Rd,
 	{ readonly [K in Name]: ReadonlyArray<IHead> }

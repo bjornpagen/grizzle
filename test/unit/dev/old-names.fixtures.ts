@@ -19,6 +19,10 @@
  * does not own is no spelling of grizzle's, each by its owner (foreignSpellings): PostgreSQL's spanish text search
  * configuration, Effect's tracer API, and the testing library's labelled region; and the command-line generator's
  * package, whose contract is an OpenAPI document's, holds its own word.
+ *
+ * No delivery, cardinality or value of grizzle's means a value that may be absent (AGENTS.md, "No optional"): the
+ * attachment delivery that did, an option, is no literal anywhere the scan reads, in any quote, a document's code span
+ * among them (optionalDeliveries), so no source, test or document states it again.
  */
 import * as g from "@bjornpagen/grizzle"
 import * as gClient from "@bjornpagen/grizzle/client"
@@ -211,6 +215,20 @@ const retiredWordsOf = (file: string, text: string): ReadonlyArray<string> => {
 	]
 }
 
+/**
+ * The banned delivery of a value that may be absent, as a literal in any quote: `"option"`, `'option'` or a template's.
+ * An attachment delivers every child or exactly one; a fact a parent may lack is a relation of its own or a variant.
+ */
+const optionalDelivery = regex("[\"'`]option[\"'`]", "g")
+
+/** The banned delivery `text` states, each by its line (optionalDelivery). */
+const optionalDeliveriesOf = (file: string, text: string): ReadonlyArray<string> =>
+	Arr.map(
+		extents(optionalDelivery, text),
+		([start]) =>
+			`${file}:${lineAt(text, start)}: states the banned delivery of a value that may be absent, an option`
+	)
+
 /** A literal that is one identifier, a discriminant or a key, which names nothing to a user. */
 const identifierText = regex("^[A-Za-z_$][\\w$]*$")
 
@@ -390,7 +408,7 @@ export const oldSpellingsOf = (checkout: string, file: string) =>
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
 		const text = yield* fs.readFileString(path.join(checkout, file))
-		const retired = retiredWordsOf(file, text)
+		const retired = [...retiredWordsOf(file, text), ...optionalDeliveriesOf(file, text)]
 		if (isSource(file)) {
 			return [...oldWordsOf(file, text), ...retired]
 		}

@@ -14,8 +14,10 @@ import { closedId, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
 	closed,
+	contained,
 	login,
 	mutable,
+	on,
 	relation,
 	schema,
 	unit,
@@ -33,7 +35,7 @@ import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { offlineOwner } from "#test/support/pg/cli/support.ts"
 
 /**
- * What a role's change and read members are: a read-back of a ChangeSet that writes nothing, delivering an option; a
+ * What a role's change and read members are: a read-back of a ChangeSet that writes nothing, delivering a bare child; a
  * query over a roster's codes; an insert of R; and a put of R from a query over a relation parameter, which reads its
  * rows from a carrier. A reader serves the first two alone.
  */
@@ -87,8 +89,8 @@ const readingBack =
 
 /**
  * The cases that reach a situation on every draw, one role of the login aimed and any other beside it: a role that
- * writes nothing serving a read-back, whose delivered option is checked through the refusal function; a writer serving
- * one; a role serving no member, whose served file calls nothing; and two roles.
+ * writes nothing serving a read-back, whose delivered bare child is checked through the refusal function; a writer
+ * serving one; a role serving no member, whose served file calls nothing; and two roles.
  */
 const casesAt = (situation: Feature): Gen<Case> => {
 	const beside =
@@ -128,8 +130,13 @@ export const caseGen: Aimed<Case, Feature> = aimed(casesOf, {
 const Kind = closed.ordered("Kind", ["Low", "High"])
 const R = relation("R", { k: int4, v: int4, kind: closedId(Kind) }, ["k"])
 const Tag = relation("Tag", { r: int4, label: int4 }, ["r"])
+const Home = relation("Home", { k: int4 }, ["k"])
 
-const Base = schema("served_executes", [Kind, R, Tag], [unit("Rs", { k: int4 }), mutable(R)])
+const Base = schema(
+	"served_executes",
+	[Kind, R, Tag, Home],
+	[unit("Rs", { k: int4 }), mutable(R), contained(on(Tag, "r"), on(Home, "k"))]
+)
 
 /** A role of the box: every relation whole, R and Tag written where it writes. */
 const roleOf = (name: string, writes: boolean) =>
@@ -140,21 +147,17 @@ const roleOf = (name: string, writes: boolean) =>
 
 type BoxRole = ReturnType<typeof roleOf>
 
-/** Every R with its tag, an option, which Tag's key on r proves at most one of. */
+/** Every tag with its home, the bare child, which Tag's containment in Home proves exactly one of. */
 const tagged = (r: BoxRole) =>
 	query(r)
 		.rule((q) => {
-			const { k, v: value } = v(R, "r")
-			return q.match(R, { k, v: value }).find({ k, v: value })
+			const { r: at, label } = v(Tag, "tag")
+			return q.match(Tag, { r: at, label }).find({ r: at, label })
 		})
 		.attach(
-			"tag",
-			(row) =>
-				query(r).rule((q) => {
-					const { label } = v(Tag, "tag")
-					return q.match(Tag, { r: row.k, label }).find({ label })
-				}),
-			"option"
+			"home",
+			(row) => query(r).rule((q) => q.match(Home, { k: row.r }).find({ homed: true })),
+			"one"
 		)
 
 /** The member of kind `kind` for the role `r`. */

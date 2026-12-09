@@ -283,7 +283,7 @@ Key a set or a map of rows by these texts, and never by `String()` of a host val
 `const text = rowText(lessons)`, a `Result` whose failure is the `CompileError` of a query no builder can decode (one
 rebuilt from its Description), then `text(row)` is a `Result` of the row's text, or the `CodecFault` of a value its type
 does not admit. Each column's value is written as `codecText` writes it, a set's handles in declared order as a list, a
-bytea value as its SHA-256 digest, and each attachment's children in delivered order, an Option's none or one; every
+bytea value as its SHA-256 digest, and each attachment's children in delivered order; every
 piece is framed by its length and every list by its count, with no JSON, so two rows have one text exactly where they
 are one row, value for value under each type's equality, attachments member by member. A digest of it keys a found row
 by its content ([Records of a query](schema.md#records-of-a-query)).

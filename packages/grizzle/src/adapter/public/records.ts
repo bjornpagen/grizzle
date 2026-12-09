@@ -1,7 +1,6 @@
 import type { Result } from "effect"
 import { toResult } from "#adapter/engine.ts"
 import { RecordsUnserved } from "#adapter/errors/failures.ts"
-import { rowOptions } from "#adapter/options.ts"
 import type { ServedLogin } from "#adapter/types/layer.ts"
 import type {
 	AnyRecords,
@@ -66,10 +65,10 @@ export const recordedOf = <L, R extends AnyRecords>(
 		rosters.set(name, roster)
 		return roster
 	}
-	const text = rowTextOf(entry.form, rosterOf, rowOptions)
+	const text = rowTextOf(entry.form, rosterOf)
 	return {
 		text: (row) => toResult(text(row)),
-		facts: recordsFacts<RecordsInsert<L, R>>(entry.layout, rowOptions.read, (what) => {
+		facts: recordsFacts<RecordsInsert<L, R>>(entry.layout, (what) => {
 			defect(`a found row of records ${stem}: ${what}`)
 		})
 	}

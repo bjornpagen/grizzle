@@ -521,14 +521,10 @@ export interface ProgramQuery<P> {
 }
 
 /**
- * How an attachment states its children are delivered, attach's third argument: every child as an array, at most one
- * as an Option, or exactly one as the child itself. An attachment states only a delivery the language proves of its
- * child (delivery.ts).
+ * How an attachment states its children are delivered, attach's third argument: every child as an array, or exactly
+ * one as the child itself. An attachment states only a delivery the language proves of its child (delivery.ts).
  */
-export type StatedDelivery =
-	| { readonly kind: "array" }
-	| { readonly kind: "option" }
-	| { readonly kind: "one" }
+export type StatedDelivery = { readonly kind: "array" } | { readonly kind: "one" }
 
 /**
  * An attachment: its child binds at least one parent column in a match, since the language refuses an attachment

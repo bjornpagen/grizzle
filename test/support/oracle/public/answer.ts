@@ -47,21 +47,6 @@ export const shapeOf = (q: ProgramQuery<ParentColumn>): Shape => ({
 export const mixedShapes = (root: MixedRoot): ReadonlyArray<Shape> =>
 	Arr.map(root.groups, (columns) => ({ columns, attachments: [] }))
 
-/**
- * The shape a ChangeSet's read-back of a query of `shape` delivers: inside the write transaction an attachment stated
- * as the one child or an arm reads back as an Option, which immediate evidence alone proves and the handle does not
- * narrow (types/query ReadBack); an Option and an array read back as stated.
- */
-export const readBackShape = (shape: Shape): Shape => ({
-	columns: shape.columns,
-	attachments: Arr.map(shape.attachments, (a) => ({
-		name: a.name,
-		shape: readBackShape(a.shape),
-		delivery: a.delivery.kind === "array" ? a.delivery : { kind: "option" },
-		inOrder: a.inOrder
-	}))
-})
-
 export interface Nested {
 	readonly values: ReadonlyArray<Value>
 	readonly attachments: ReadonlyArray<ReadonlyArray<Nested>>
@@ -86,9 +71,9 @@ export interface Nested {
  * - get's Option is the set of its one row or none.
  *
  * A public record is read into this form strictly: a missing or extra key, a value of another host type, or an
- * attachment delivered in any other shape than the one it states (an array; an Option; the one child; an arm's Some
- * exactly where the parent row's field holds its handle and None elsewhere) is a difference of its own, never a value
- * read leniently.
+ * attachment delivered in any other shape than the one it states (an array, an arm's of its one child exactly where
+ * the parent row's field holds its handle and of none elsewhere; the one child) is a difference of its own, never a
+ * value read leniently.
  *
  * A side's answer: the delivered rows, or what it failed with instead.
  */
@@ -407,25 +392,19 @@ const carrierValue = (type: ScalarType, host: unknown): Result.Result<Value, str
 
 /**
  * The children an attachment delivered in its stated delivery, read strictly, or the difference that it is delivered
- * otherwise: an array as is, an Option as its value or none, the one child as itself.
+ * otherwise: an array as is, the one child as itself.
  */
 const children = (
 	delivery: StatedDelivery,
 	delivered: unknown
 ): Result.Result<ReadonlyArray<unknown>, string> => {
-	const option = (): Result.Result<ReadonlyArray<unknown>, string> =>
-		Option.isOption(delivered)
-			? Result.succeed(Option.isSome(delivered) ? [delivered.value] : [])
-			: Result.fail(`a ${delivery.kind} delivered as no Option`)
 	switch (delivery.kind) {
 		case "array":
 			return Arr.isArray(delivered)
 				? Result.succeed(delivered)
 				: Result.fail("an array delivered as no array")
-		case "option":
-			return option()
 		case "one":
-			return isRecord(delivered) && !Option.isOption(delivered) && !Arr.isArray(delivered)
+			return isRecord(delivered) && !Arr.isArray(delivered)
 				? Result.succeed([delivered])
 				: Result.fail("the one child delivered as no record")
 	}

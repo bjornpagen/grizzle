@@ -8,7 +8,6 @@ import { buildNfa } from "@bjornpagen/grizzle-text/regex/nfa"
 import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { constant, element, type Gen, map, recursive, uniqueArray } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rcd } from "effect"
-import { rowOptions } from "#adapter/options.ts"
 import { readProgram } from "#adapter/reader/run.ts"
 import type { BindContext, Layout } from "#compiler/core/decoder.ts"
 import { codeNames } from "#compiler/ir/codes.ts"
@@ -364,7 +363,7 @@ export const programOf = (query: unknown, level: AnySchema): BoundProgram => {
 	const spine = servedSpine(succeeded(queryInput(query), "the builder admits the query").desc)
 	const codes = succeeded(codebookFor(schemaInputOf(level), firstCodes), "the level's codes")
 	return {
-		bind: { options: rowOptions, names: codeNames(codes) },
+		bind: { names: codeNames(codes) },
 		layouts: Arr.map(
 			["optimized", "conservative"] as const,
 			(artifact) => readProgram(servedSource(template.runs[artifact], spine), codes).layouts

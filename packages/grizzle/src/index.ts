@@ -9,6 +9,5 @@
  * are @bjornpagen/grizzle/compile's.
  */
 export * from "#adapter/public/config.ts"
-export { recordsFacts } from "#adapter/public/records-facts.ts"
 export { CredentialError } from "#adapter/errors/credential.ts"
 export * from "@bjornpagen/grizzle-engine"

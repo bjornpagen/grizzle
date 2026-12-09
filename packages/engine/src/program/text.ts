@@ -8,7 +8,7 @@ import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Result as Public } from "effect"
 import { hostText } from "#compiler/codec/scalar.ts"
-import { formFields, type OptionVocabulary } from "#compiler/core/decoder.ts"
+import { formFields } from "#compiler/core/decoder.ts"
 import { type CodecFault, type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import { parseDerivedName } from "#compiler/core/identity.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
@@ -56,20 +56,18 @@ export const codecTextOver = <V>(
 }
 
 /**
- * rowText(query), the shell's, over `answer`, its spelling of a caller's Result, and `options`, its reading of an Option:
- * the one text of each row the query delivers, its query's decoder form read once, as a Result whose error is the
+ * rowText(query), the shell's, over `answer`, its spelling of a caller's Result: the one text of each row the query delivers, its query's decoder form read once, as a Result whose error is the
  * CompileError of a query no builder can decode (one rebuilt from its Description). The text is the row's heading's
  * place among the query's, then each field's value's text in the heading's order: a column's its type's one text
  * (codecText's: a closed id's handle, every other carrier's codec's canonical text, a bytes value's digest), a set's
- * its handles in declared order, an attachment's children's texts in delivered order, an Option's none or one; each
+ * its handles in declared order, an attachment's children's texts in delivered order; each
  * framed by its length, a list by its count, so no text is two rows' and no JSON frames it. Two rows have one text
  * exactly where each of their values is equal under its type's equality and their attachments are, member by member,
  * in order. A value its type does not admit is its CodecFault.
  */
 export const rowTextOver = <Q extends Decoders<unknown, unknown>>(
 	query: Q,
-	answer: PublicResult,
-	options: OptionVocabulary
+	answer: PublicResult
 ): Result.Result<(row: HeadOf<Q>) => Public.Result<string, CodecFault>, CompileError> => {
 	const state = queryState(query)
 	const form = query.rows.form
@@ -95,6 +93,6 @@ export const rowTextOver = <Q extends Decoders<unknown, unknown>>(
 		rosters.set(name, roster)
 		return roster
 	}
-	const text = rowTextOf(form, rosterOf, options)
+	const text = rowTextOf(form, rosterOf)
 	return Result.ok((row) => answer(text(row)))
 }

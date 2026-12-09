@@ -1,7 +1,7 @@
 /**
  * A query's records on PostgreSQL 19: over drawn queries of Shelves (test/support/agreement/records.ts), each reading
  * one shelf and its books as an array, each book with a drawn subset of its blurb, spine, paper, digital and chapters,
- * each chapter with its remark, at depths one to three and every delivery (an array, an option, one), and over
+ * each chapter with its remarks, at depths one to three and every delivery (an array, one), and over
  * drawn facts of Shelves, the records of the query (records(...)) installed beside Shelves as a level over it, the rows
  * the query delivers inserted into them by their insert (recordsFacts) and read back by their read (recordsQuery) are
  * exactly the rows the query delivered: each attachment's records, at every depth, stored in its relation under its
@@ -22,7 +22,6 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** What a case stores: each delivery below the books with a child, a third level's, an order of several. */
 type RecordsFeature =
-	| "an option stored"
 	| "one child stored"
 	| "a nested array stored"
 	| "a third level stored"
@@ -36,8 +35,6 @@ const reached = (c: AttachedCase): ReadonlyArray<RecordsFeature> => {
 	const some = Arr.isReadonlyArrayNonEmpty(books)
 	const delivered = (a: Option.Option<{ readonly delivery: string }>, delivery: string): boolean =>
 		Option.exists(a, (x) => x.delivery === delivery)
-	const ofKind = (kind: "Paper" | "Digital") => Arr.some(books, (book) => book.kind === kind)
-	const blurbs = Arr.some(books, (book) => Option.isSome(book.blurb))
 	const chapters = Arr.some(books, (book) => Arr.isReadonlyArrayNonEmpty(book.chapters))
 	const remarks = Arr.some(books, (book) =>
 		Arr.some(book.chapters, (chapter) => Option.isSome(chapter.remark))
@@ -47,15 +44,6 @@ const reached = (c: AttachedCase): ReadonlyArray<RecordsFeature> => {
 	const feature = (holds: boolean, f: RecordsFeature): ReadonlyArray<RecordsFeature> =>
 		holds ? [f] : []
 	return [
-		...feature(
-			(delivered(b.blurb, "option") && blurbs) ||
-				(delivered(b.spine, "option") && some) ||
-				(delivered(b.paper, "option") && ofKind("Paper")) ||
-				(delivered(b.digital, "option") && ofKind("Digital")) ||
-				(delivered(ink, "option") && some) ||
-				(delivered(remark, "option") && remarks),
-			"an option stored"
-		),
 		...feature(delivered(b.spine, "one") && some, "one child stored"),
 		...feature(Option.isSome(b.chapters) && chapters, "a nested array stored"),
 		...feature(
@@ -76,7 +64,6 @@ export const aQuerysRecordsReadBackExactlyTheRowsTheQueryDelivered = property.ex
 	{
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: [
-			"an option stored",
 			"one child stored",
 			"a nested array stored",
 			"a third level stored",
@@ -109,13 +96,6 @@ export const aQuerysRecordsReadBackExactlyTheRowsTheQueryDelivered = property.ex
 				replacement:
 					"\t\t\t\t\ta.name,\n\t\t\t\t\tvalue.slice(0, 0).map((member, i): RecordsFact => {",
 				why: "An array's members are never inserted (runtime/records.ts attachmentFacts), so a book's chapters, and the shelf's books, read back empty."
-			},
-			{
-				file: "packages/engine/src/runtime/records.ts",
-				original:
-					"\t\t\t\tfor (const held of optionValues(value, read, refuse)) {\n\t\t\t\t\tstateApart(a, held)\n",
-				replacement: "\t\t\t\tfor (const held of optionValues(value, read, refuse)) {\n",
-				why: "An option's child is never inserted (runtime/records.ts attachmentFacts), so a blurb reads back None where the query delivered Some."
 			},
 			{
 				file: "packages/engine/src/runtime/records.ts",

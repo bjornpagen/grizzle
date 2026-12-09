@@ -3,12 +3,7 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import type { LawId, NodeId, OccurrenceId } from "#compiler/core/ids.ts"
-import {
-	contextAdmits,
-	type EvidenceContext,
-	strongest,
-	type TemplateContext
-} from "#compiler/ir/evidence.ts"
+import { type EvidenceContext, strongest } from "#compiler/ir/evidence.ts"
 import {
 	type EqualityKey,
 	nativeEqualityKey,
@@ -18,6 +13,7 @@ import {
 import type { EvidenceSide } from "#compiler/ir/law.ts"
 import {
 	closedCell,
+	type Delivered,
 	edgesOf,
 	type KindOver,
 	type NodeOf,
@@ -56,14 +52,13 @@ export interface ContainmentFact {
 }
 
 interface AttachEnv {
-	readonly context: TemplateContext
 	readonly containments: ReadonlyArray<ContainmentFact>
 	/** Where the analysis's searches work (logical/props.ts PropsScratch): the child is revised in it. */
 	readonly scratch: PropsScratch
 }
 
 interface Delivery {
-	readonly delivered: "array" | "option" | "one"
+	readonly delivered: Delivered
 	/** The child's properties relative to the parent's variables. */
 	readonly relative: Props
 }
@@ -311,9 +306,6 @@ const containmentOne = (
 		if (fact.coverage || fact.to.relation !== scan.relation || fact.to.selection.length > 0) {
 			continue
 		}
-		if (!contextAdmits(env.context, fact.context)) {
-			continue
-		}
 		if (!scan.isKey(fact.to.fields)) {
 			continue
 		}
@@ -523,15 +515,13 @@ const rowsNode = (node: RelNode): RelNode => (node.kind === "Attach" ? rowsNode(
  * column is fixed per parent, so the child's keys are reduced by them. The delivered type is the widest sound one,
  * narrowed only by proof:
  *
- * - Option<Child> when the child has at most one row per parent: its correlated columns cover one of its keys, it is a
- *   take(1), or it is an aggregate whose group key lies within the parent-bound columns, an aggregate-only child
- *   included;
- * - the bare Child when, beyond that, the child is exactly one row per parent, by one of two proofs:
+ * - the bare Child when the child is exactly one row per parent, by its relative cardinality or one of two proofs:
  *   - a declared `contained` maps the parent's bound fields onto the child's key: the child is a plain scan of the
  *     key's relation with no further predicate, its correlated columns are exactly a declared key of it, and the
  *     parent's correlated columns were read from one fact of the containment's source relation, the fields in order,
- *     satisfying the source's selection; the containment must be valid in the reading context, so a
- *     deferred law is used only under committed-snapshot evidence;
+ *     satisfying the source's selection; a deferred law among them, since every delivery is decoded over committed
+ *     facts: a snapshot read's, and a read-back's only after its write's COMMIT succeeded over the state it read, the
+ *     schedule placing it after every write of that state (write/schedule/plan.ts placeReadBacks);
  *   - a reflexive self-match: the child is an aggregate over one scan of the relation the parent's fact was read from,
  *     whose filter the parent's own fact satisfies, so its group is never empty;
  * - ReadonlyArray<Child> otherwise.
@@ -559,5 +549,5 @@ export const delivery = (
 			relative: { ...relative, card: "one", context: strongest([relative.context, context]) }
 		}
 	}
-	return { delivered: "option", relative }
+	return { delivered: "array", relative }
 }

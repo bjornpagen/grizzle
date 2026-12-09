@@ -10,13 +10,12 @@ import { defined } from "@bjornpagen/testing/assert"
 import { type Aimed, aimed } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import { toResult } from "#adapter/engine.ts"
-import { rowOptions } from "#adapter/options.ts"
-import { recordsFacts } from "#adapter/public/records-facts.ts"
 import { type Recorded, recordedOf } from "#adapter/public/records.ts"
 import { type DecoderForm, type FieldForm, formFields } from "#compiler/core/decoder.ts"
 import { frozenRecordOf } from "#compiler/core/record.ts"
 import { rowTextOver } from "#compiler/program/text.ts"
 import { workload } from "#compiler/program/workload/value.ts"
+import { recordsFacts } from "#compiler/public/schema.ts"
 import {
 	login,
 	records,
@@ -43,7 +42,6 @@ import { Id, toId } from "#test/support/ids.ts"
 
 /** The shapes of a records' query over Shelves, aimed at each feature a shape holds (shapeAt). */
 export const recordsShapeGen: Aimed<RecordsShape, ShapeFeature> = aimed(shapeGen, {
-	"an option": shapeAt("an option"),
 	"one child": shapeAt("one child"),
 	"a nested array": shapeAt("a nested array"),
 	"a third level": shapeAt("a third level"),
@@ -132,7 +130,7 @@ const columnValue = (
 	}
 }
 
-/** A row of `form`'s first heading: each column its least value, each attachment, Option and arm one child. */
+/** A row of `form`'s first heading: each column its least value, each attachment one child. */
 const rowOf = (form: DecoderForm, handles: (roster: string) => ReadonlyArray<string>): unknown => {
 	const [heading] = formFields(form)
 	return frozenRecordOf(
@@ -144,8 +142,6 @@ const rowOf = (form: DecoderForm, handles: (roster: string) => ReadonlyArray<str
 					switch (field.delivery) {
 						case "array":
 							return [key, Object.freeze([rowOf(field.child, handles)])] as const
-						case "option":
-							return [key, Option.some(rowOf(field.child, handles))] as const
 						case "one":
 							return [key, rowOf(field.child, handles)] as const
 					}
@@ -166,7 +162,7 @@ export const recordsCase = (shape: RecordsShape) => {
 	const row = rowOf(built.kept.rows.form, handles)
 	const run = toId("00000000-0000-4000-8000-0000000000aa")
 	const owner = shape.owner === "run" ? { run } : { run, step: 1 }
-	const queryText = succeeded(rowTextOver(built.query, toResult, rowOptions))
+	const queryText = succeeded(rowTextOver(built.query, toResult))
 	return {
 		carried: [...file.records.keys()],
 		form: { served: kept?.form, query: built.kept.rows.form },

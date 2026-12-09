@@ -1,9 +1,9 @@
 /**
  * The records properties' space (test/types/schema/records.test.ts, test/pg/records/records.test.ts): a query over
  * Shelves (test/support/fixtures/records/shelves.ts) that reads one shelf, at the parameter `shelf`, and attaches its
- * books as an array, each book with a drawn subset of its blurb (an option or an array), its spine (one, an option or
- * an array, with its ink, one, an option or an array, below it), its paper and digital details (each an option) and its
- * chapters (an array, each with at most one remark, an option or an array): every delivery, at depths one to three. A
+ * books as an array, each book with a drawn subset of its blurb (an array), its spine (one or an array, with its ink,
+ * an array, below it), its paper and digital details (each an array) and its chapters (an array, each with its
+ * remarks, an array): every delivery, at depths one to three. A
  * book's head may hold its column `at`, the name an array's place takes first, and a head literal; its order is its
  * key's or its pages', descending. Each attachment's name is drawn from a dictionary of the names the records' naming
  * branches on: one that repeats elsewhere in the tree, `row`, the root's own, and `at`, so an attachment's relation is
@@ -44,17 +44,17 @@ interface Named<D extends string> {
 
 /**
  * A book's spine: its attachment's name and delivery, and its ink, if attached. The spine heads its book as its
- * parent's variable, which keys its ink, an option or an array: no one child, since the ink is matched on no variable of
- * the spine's own.
+ * parent's variable, which keys its ink, an array: no one child, since the ink is matched on no variable of the
+ * spine's own.
  */
-interface SpineShape extends Named<"one" | "option" | "array"> {
-	readonly ink: Option.Option<Named<"option" | "array">>
+interface SpineShape extends Named<"one" | "array"> {
+	readonly ink: Option.Option<Named<"array">>
 }
 
 /** A book's chapters: their attachment's name, and each chapter's remark, if attached. */
 interface ChaptersShape {
 	readonly name: string
-	readonly remark: Option.Option<Named<"option" | "array">>
+	readonly remark: Option.Option<Named<"array">>
 }
 
 /** The books attached to the shelf: their name, order and head, and each book's attachments. */
@@ -63,10 +63,10 @@ interface BooksShape {
 	readonly descending: boolean
 	readonly at: boolean
 	readonly literal: boolean
-	readonly blurb: Option.Option<Named<"option" | "array">>
+	readonly blurb: Option.Option<Named<"array">>
 	readonly spine: Option.Option<SpineShape>
-	readonly paper: Option.Option<Named<"option">>
-	readonly digital: Option.Option<Named<"option">>
+	readonly paper: Option.Option<Named<"array">>
+	readonly digital: Option.Option<Named<"array">>
 	readonly chapters: Option.Option<ChaptersShape>
 }
 
@@ -100,10 +100,10 @@ const takenBy = (sibling: Option.Option<{ readonly name: string }>): ReadonlyArr
 	Option.match(sibling, { onNone: () => [], onSome: (s) => [s.name] })
 
 /**
- * What a drawn shape's books must hold: nothing more than they draw, a blurb delivered as an option, a spine delivered
- * as one child, chapters, or chapters each with a remark.
+ * What a drawn shape's books must hold: nothing more than they draw, a spine delivered as one child, chapters, or
+ * chapters each with their remarks.
  */
-type BooksAim = "drawn" | "an optional blurb" | "a spine of one" | "chapters" | "remarked chapters"
+type BooksAim = "drawn" | "a spine of one" | "chapters" | "remarked chapters"
 
 /**
  * The books' shape: its head first, so each attachment's name is drawn apart from its columns and its siblings; under
@@ -117,29 +117,25 @@ const booksGen =
 		const head = ["id", "kind", "pages", ...(at ? ["at"] : []), ...(literal ? ["source"] : [])]
 		const attached = <A>(forced: boolean, item: Gen<A>): Gen<Option.Option<A>> =>
 			forced ? (s) => Option.some(s.draw(item)) : option(item)
-		const blurb = source.draw(
-			aim === "an optional blurb"
-				? (s) => Option.some(s.draw(namedGen(head, ["option"])))
-				: option(namedGen(head, ["option", "array"]))
-		)
+		const blurb = source.draw(option(namedGen(head, ["array"])))
 		const spineTaken = [...head, ...takenBy(blurb)]
 		const spine = source.draw(
 			attached(aim === "a spine of one", (s): SpineShape => ({
 				...(aim === "a spine of one"
 					? s.draw(namedGen(spineTaken, ["one"]))
-					: s.draw(namedGen(spineTaken, ["one", "option", "array"]))),
-				ink: s.draw(option(namedGen(["book", "color"], ["option", "array"])))
+					: s.draw(namedGen(spineTaken, ["one", "array"]))),
+				ink: s.draw(option(namedGen(["book", "color"], ["array"])))
 			}))
 		)
 		const paper = source.draw(
-			option(namedGen([...head, ...takenBy(blurb), ...takenBy(spine)], ["option"]))
+			option(namedGen([...head, ...takenBy(blurb), ...takenBy(spine)], ["array"]))
 		)
 		const digital = source.draw(
 			option(
-				namedGen([...head, ...takenBy(blurb), ...takenBy(spine), ...takenBy(paper)], ["option"])
+				namedGen([...head, ...takenBy(blurb), ...takenBy(spine), ...takenBy(paper)], ["array"])
 			)
 		)
-		const remarkGen = namedGen(["book", "n", "pages"], ["option", "array"])
+		const remarkGen = namedGen(["book", "n", "pages"], ["array"])
 		const chapters = source.draw(
 			attached(aim === "chapters" || aim === "remarked chapters", (s): ChaptersShape => ({
 				name: s.draw(
@@ -173,9 +169,8 @@ export const shapeGen: Gen<RecordsShape> = (source) => ({
 	books: source.draw(booksGen("drawn"))
 })
 
-/** What a records case's shape holds below its books: each delivery, a nested array, a third level, a two-field owner. */
+/** What a records case's shape holds below its books: one child, a nested array, a third level, a two-field owner. */
 const shapeFeatures = [
-	"an option",
 	"one child",
 	"a nested array",
 	"a third level",
@@ -193,10 +188,6 @@ export const featuresOf = (shape: RecordsShape): ReadonlyArray<ShapeFeature> => 
 	const remark = Option.flatMap(b.chapters, (ch) => ch.remark)
 	const holds = (yes: boolean, f: ShapeFeature): ReadonlyArray<ShapeFeature> => (yes ? [f] : [])
 	return [
-		...holds(
-			Arr.some([b.blurb, b.spine, b.paper, b.digital, ink, remark], (a) => delivered(a, "option")),
-			"an option"
-		),
 		...holds(delivered(b.spine, "one"), "one child"),
 		...holds(Option.isSome(b.chapters), "a nested array"),
 		...holds(Option.isSome(remark) || Option.isSome(ink), "a third level"),
@@ -205,8 +196,8 @@ export const featuresOf = (shape: RecordsShape): ReadonlyArray<ShapeFeature> => 
 }
 
 /**
- * The shapes that hold `feature` on every draw: a blurb delivered as an option, a spine of one, chapters, chapters
- * with a remark below them, or an owner of a run and a step; every other part drawn.
+ * The shapes that hold `feature` on every draw: a spine of one, chapters, chapters with their remarks below them, or
+ * an owner of a run and a step; every other part drawn.
  */
 export const shapeAt = (feature: ShapeFeature): Gen<RecordsShape> => {
 	const shaped =
@@ -214,8 +205,6 @@ export const shapeAt = (feature: ShapeFeature): Gen<RecordsShape> => {
 		(source) => ({ owner: source.draw(owner), books: source.draw(booksGen(aim)) })
 	const anyOwner = element(["run", "runStep"] as const)
 	switch (feature) {
-		case "an option":
-			return shaped("an optional blurb", anyOwner)
 		case "one child":
 			return shaped("a spine of one", anyOwner)
 		case "a nested array":

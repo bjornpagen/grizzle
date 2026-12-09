@@ -142,7 +142,7 @@ const ruleBlock = (q: number, relations: number): string => {
 }).attach("owner", (p) => query(S).rule((r) => {
 	const { label } = v(R${prev}, "o")
 	return r.match(R${prev}, { id: p.parent, label }).find({ label })
-}), ${i > 0 ? '"one"' : '"option"'})
+}), ${i > 0 ? '"one"' : '"array"'})
 export const w${q} = workload(Reader, { owned: owned${q} })
 export const read${q} = (db: DbOf<typeof Reader, typeof w${q}.programs>) => db.workload.owned.once({ params: {}, facts: {} })
 `

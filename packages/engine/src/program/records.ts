@@ -28,8 +28,7 @@
  *   Its fields its parent's key carried, each name fresh beside its own columns and attachments, its place `at` for an
  *   array, its stored columns and its arrays' counts; keyed by the carried key, then its place. Its law over its
  *   parent: an array is the parent's ordered family counted at its name, so an insert nests its members in order and
- *   its places are 0 … n − 1 by grizzle's family laws; an option is contained in its parent, keyed by its parent's key
- *   alone; one mirrors its parent.
+ *   its places are 0 … n − 1 by grizzle's family laws; one mirrors its parent, keyed by its parent's key alone.
  * - recordPaths(query): the path of each attachment, at any depth, as `names` keys it (recordPathsOf), the run time's
  *   reading of RecordPaths<Q>.
  * - recordsQuery(level, records): the rows stored at one value of the owner's key, each key field a parameter of its
@@ -50,8 +49,7 @@ import {
 	type Delivery,
 	decoderOf,
 	formFields,
-	headingsOf,
-	type OptionVocabulary
+	headingsOf
 } from "#compiler/core/decoder.ts"
 import { type CompileError, unsupported } from "#compiler/core/errors.ts"
 import { parseDerivedName, type HeldName } from "#compiler/core/identity.ts"
@@ -94,7 +92,6 @@ import {
 import { recordFields, recordsValue } from "#compiler/schema/record.ts"
 import { drawnField, namedRelationBuilder } from "#compiler/schema/relation.ts"
 import {
-	containedBuilder,
 	finBuilder,
 	mirrorsBuilder,
 	onBuilder,
@@ -132,11 +129,8 @@ interface KeyField {
 	readonly carried: FieldBase
 }
 
-/** How an attachment's relation holds its child's records: as an array at its place, an option or the one child. */
-type Holding =
-	| { readonly kind: "array"; readonly place: string }
-	| { readonly kind: "option" }
-	| { readonly kind: "one" }
+/** How an attachment's relation holds its child's records: as an array at its place, or the one child. */
+type Holding = { readonly kind: "array"; readonly place: string } | { readonly kind: "one" }
 
 /**
  * A relation that holds records, as the attachments under it read it: the relation, its key in order, and its path, the
@@ -396,8 +390,6 @@ const holdingOf = (delivery: Delivery, place: () => string): Holding => {
 	switch (delivery) {
 		case "array":
 			return { kind: "array", place: place() }
-		case "option":
-			return { kind: "option" }
 		case "one":
 			return { kind: "one" }
 	}
@@ -483,12 +475,6 @@ const attachmentRecords = (
 		case "array":
 			built.laws.push(
 				orderedBuilder(onBuilder(relation, keyNames), finBuilder(parent.relation, a.name))
-			)
-			break
-		case "option":
-			built.apart.push(relation)
-			built.laws.push(
-				containedBuilder(onBuilder(relation, carriedNames), onBuilder(parent.relation, parentKey))
 			)
 			break
 		case "one":
@@ -717,23 +703,16 @@ const stateOf = (records: unknown, label: string): RecordsState => {
 	return state
 }
 
-/** The delivery an attachment's read states: an array's, an option's or the one child's. */
-const deliveryOf = (holding: Holding): Delivery => {
-	switch (holding.kind) {
-		case "array":
-		case "option":
-		case "one":
-			return holding.kind
-	}
-}
+/** The delivery an attachment's read states: an array's or the one child's. */
+const deliveryOf = (holding: Holding): Delivery => holding.kind
 
 /**
  * The read of a holder's attachments over `parent`, its query (see the header): each attached as the query states its
  * delivery, its child one rule over its relation keyed by the parent's delivered key, finding its own key, its stored
  * columns and its head literals, with its own attachments, and an array ordered by its place. An array's members
  * match their carried key by variables of their own, each held to the parent's by an equality, so they deliver their
- * whole key from their own relation, which their children's laws read it as; an option and the one child match
- * theirs at the parent's variables themselves, the binding their delivery's proof reads (a containment of the parent's
+ * whole key from their own relation, which their children's laws read it as; the one child matches
+ * its at the parent's variables themselves, the binding their delivery's proof reads (a containment of the parent's
  * key into the child's).
  */
 const attachedReads = (parent: QueryValue, holder: Holder, level: unknown): QueryValue =>
@@ -853,20 +832,15 @@ const layoutOf = (state: RecordsState): RecordsLayout => ({
 export const recordsFactsOver = <L, R extends AnyRecords>(
 	_level: L,
 	records: R,
-	options: Pick<OptionVocabulary, "read">,
 	extra: ReadonlyArray<unknown>
 ): ((entries: Iterable<readonly [OwnerFacts<R>, HeadOf<R>]>) => RecordsInsert<L, R>) => {
 	const label = "recordsFacts"
 	if (extra.length > 0) {
 		throw malformed(label, "recordsFacts(level, records): two arguments")
 	}
-	return recordsFacts<RecordsInsert<L, R>>(
-		layoutOf(stateOf(records, label)),
-		options.read,
-		(what) => {
-			throw malformed(label, what)
-		}
-	)
+	return recordsFacts<RecordsInsert<L, R>>(layoutOf(stateOf(records, label)), (what) => {
+		throw malformed(label, what)
+	})
 }
 
 /** Each roster a code or set column of `form` names, at any depth of its attachments, into `names`. */

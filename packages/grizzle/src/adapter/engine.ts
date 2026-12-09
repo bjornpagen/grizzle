@@ -5,8 +5,7 @@ import type { Result as EngineResult } from "#compiler/plan/common.ts"
 
 /**
  * The shell's bridge to the engine's vocabularies. The engine has no runtime Effect: its steps answer its own Result
- * (core/result.ts), absence is `T | undefined`, and the Option values of a row are spelled by the vocabulary the shell
- * passes (adapter/options.ts rowOptions). The shell carries the same values in Effect.
+ * (core/result.ts) and absence is `T | undefined`. The shell carries the same values in Effect.
  */
 
 /** An engine step's answer as an Effect: its value, or its refusal in the error channel. */

@@ -31,17 +31,16 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * maybe is ordered or ordered and taken once, and is one rule, a union of two of one heading, or of two headings. A
  * child of one rule heading its own fields may hold a nested attachment of its own, drawn as a child of that child
  * (nestedOf), each attachment delivered by its own evidence and stated under its own directive. The stated delivery is
- * drawn: an array, an Option or the one child. The engine compiles the attached query in the snapshot context and
- * proves each attachment's delivery (core/decoder.ts licenses): an array always; an Option where it proves at most one
- * child; the one child where it proves exactly one. A child of two
+ * drawn: an array or the one child. The engine compiles the attached query in the snapshot context and proves each
+ * attachment's delivery (core/decoder.ts licenses): an array always; the one child where it proves exactly one. A
+ * child of two
  * headings, which one attachment statement cannot deliver, and an attachment named as a field of its parent are the
  * engine's own refusals, and so is a child written over DeliverApart, a schema of Deliver's relations that is no level
  * of the parent's (ForeignLevel), which the types refuse as no child of the parent's schema. The program states each
  * refusal under its directive at the child's line or the name's, and
- * each admitted one's records, of a snapshot read and of a read inside a write transaction, as the engine decodes them:
- * the parent's and the child's records, and the child under the delivery stated, and a read-back's one child an Option
- * (readBack), which the
- * engine must prove in the transaction context (transactionFaults), and which a ChangeSet's read-back of it delivers.
+ * each admitted one's records, of a snapshot read and of a read inside a write transaction alike, as the engine decodes
+ * them: the parent's and the child's records, and the child under the delivery stated, which the engine must prove in
+ * the transaction context too (transactionFaults), and which a ChangeSet's read-back of it delivers.
  *
  * The floor's witnesses, the same in every run, reach every delivery admitted and refused, both of
  * the engine's own refusals, every proof of the one child (a containment into an ordinary relation, into a closed one,
@@ -516,7 +515,7 @@ const correlated = (
 }
 
 /**
- * A delivery stated over `parent` and `child`: an array, an Option or the one child, the one child more often where the
+ * A delivery stated over `parent` and `child`: an array or the one child, the one child more often where the
  * intent is a proof of it. A child of two headings states an array, so the engine's one refusal of it is the case's
  * one.
  */
@@ -532,8 +531,8 @@ const statedOf = (source: Source, child: Child, intent: Intent): Stated => {
 	return source.draw(
 		element(
 			proving
-				? ([{ kind: "array" }, { kind: "option" }, { kind: "one" }, { kind: "one" }] as const)
-				: ([{ kind: "array" }, { kind: "option" }, { kind: "one" }] as const)
+				? ([{ kind: "array" }, { kind: "one" }, { kind: "one" }] as const)
+				: ([{ kind: "array" }, { kind: "one" }] as const)
 		)
 	)
 }
@@ -790,17 +789,6 @@ const builtChild = (child: Child, p: Readonly<Record<string, unknown>>): unknown
 	}
 }
 
-/** How a read inside a write transaction reads each stated delivery: the one child as an Option. */
-const readBack = (stated: Stated): Delivery => {
-	switch (stated.kind) {
-		case "array":
-			return "array"
-		case "option":
-		case "one":
-			return "option"
-	}
-}
-
 /**
  * The parent with its attachment, built through the JavaScript view: its child, or, where it holds a nested attachment,
  * its child's one rule with the nested attachment on it.
@@ -851,18 +839,13 @@ const claimText = (refused: AttachRefused): string =>
 interface AttachAdmitted {
 	readonly proved: Delivery
 	readonly nested: Delivery | undefined
-	readonly head: string
-	readonly immediate: string
+	readonly records: string
 }
 
-/**
- * The verdict on an attachment: admitted with its records, or refused at each argument; and whether a closed relation's
- * facts decide it, the engine proving the child, or the nested child, more than the types state (declaredDelivery).
- */
-type AttachVerdict = (
+/** The verdict on an attachment: admitted with its records, or refused at each argument. */
+type AttachVerdict =
 	| { readonly kind: "admitted"; readonly admitted: AttachAdmitted }
 	| { readonly kind: "refused"; readonly refused: Arr.NonEmptyReadonlyArray<AttachRefused> }
-) & { readonly factsDecide: boolean }
 
 /** A heading group's records, as ./heading.ts writes them, of the one rule `arm` builds. */
 const ruleRecord = (
@@ -893,31 +876,19 @@ const capturedFields = (
 	return ruleRecord(defined(captured[0], "the rule the builder called"), heading)
 }
 
-/** How a read delivers an attachment: a snapshot read as stated, a read-back as readBack reads it. */
-type Read = "snapshot" | "readBack"
-
-/** A record of `fields` with the attachment `name` of the child records `child` delivered as `stated` under `read`. */
+/** A record of `fields` with the attachment `name` of the child records `child` delivered as `stated`. */
 const attachedRecord = (
 	fields: ReadonlyArray<readonly [string, string]>,
 	name: string,
 	stated: Stated,
-	child: string,
-	read: Read
+	child: string
 ): string => {
-	const delivered = (d: Delivery): string => {
-		switch (d) {
-			case "array":
-				return `ReadonlyArray<${child}>`
-			case "option":
-				return `Option.Option<${child}>`
-			case "one":
-				return child
-		}
+	switch (stated.kind) {
+		case "array":
+			return recordType([...fields, [name, `ReadonlyArray<${child}>`]])
+		case "one":
+			return recordType([...fields, [name, child]])
 	}
-	return recordType([
-		...fields,
-		[name, delivered(read === "readBack" ? readBack(stated) : stated.kind)]
-	])
 }
 
 /** An attachment with the node of the analyzed DAG that delivers it. */
@@ -934,7 +905,7 @@ const recordsOf = (
 	spec: AttachSpec,
 	node: NodeOf<"Attach">,
 	nested: Analyzed | undefined
-): { readonly head: string; readonly immediate: string } => {
+): string => {
 	const fields = ruleRecord(builtParent(spec.parent), node.parent.heading)
 	const reachChild = (attach: (p: Readonly<Record<string, unknown>>) => QueryValue): unknown =>
 		builtParent(spec.parent).attach("probe", attach, "array")
@@ -964,18 +935,15 @@ const recordsOf = (
 						" | "
 					)
 				}
-	const records = (read: Read): string => {
-		const child = Arr.join(
-			Arr.map(childFields, (f) =>
-				inner === undefined
-					? recordType(f)
-					: attachedRecord(f, nestedName, inner.stated, inner.records, read)
-			),
-			" | "
-		)
-		return attachedRecord(fields, spec.name, spec.stated, child, read)
-	}
-	return { head: records("snapshot"), immediate: records("readBack") }
+	const child = Arr.join(
+		Arr.map(childFields, (f) =>
+			inner === undefined
+				? recordType(f)
+				: attachedRecord(f, nestedName, inner.stated, inner.records)
+		),
+		" | "
+	)
+	return attachedRecord(fields, spec.name, spec.stated, child)
 }
 
 /** The refusal an engine reason is where the case's own refusal is the engine's: its name's, or its child's. */
@@ -1009,68 +977,11 @@ const claimRefusal = (spec: Attachment, proved: Delivery): Refused | undefined =
 	switch (stated.kind) {
 		case "array":
 			return undefined
-		case "option":
-			return licenses(proved, "option")
-				? undefined
-				: "an Option needs a child the evidence proves at most one per parent"
 		case "one":
 			return licenses(proved, "one")
 				? undefined
 				: "the one child needs a child the evidence proves exactly one per parent"
 	}
-}
-
-/**
- * The facts of each closed relation a child may be, as the schema holds them: the engine reads a closed relation's
- * facts as evidence (logical/props.ts Closed), the types its declared key alone (types/schema/schema.ts KeysOf).
- */
-const closedFacts: { readonly [R in Rel]?: ReadonlyArray<Readonly<Record<string, unknown>>> } = {
-	PlanBudget: Deliver.relations.PlanBudget.rows
-}
-
-/** A fact's value as one text, so two values are one exactly when their texts are. */
-const valueText = (value: unknown): string =>
-	typeof value === "bigint" ? `${value}n` : `${typeof value}:${String(value)}`
-
-/**
- * The keys a closed relation's facts make that its declaration does not: each field whose values are distinct across
- * its facts, and that is not its declared key alone. None for a relation with no facts in the schema.
- */
-const factKeysOf = (rel: Rel): ReadonlyArray<string> => {
-	const facts = closedFacts[rel]
-	if (facts === undefined) {
-		return []
-	}
-	const declared = keyOf[rel]
-	return Arr.flatMap(fieldsOf[rel], (f) => {
-		const values = Arr.map(facts, (fact) => valueText(fact[f.name]))
-		return new Set(values).size === values.length &&
-			!(declared.length === 1 && declared[0] === f.name)
-			? [f.name]
-			: []
-	})
-}
-
-/**
- * The delivery the types state of an attachment, its child keyed by its declared keys alone, beside the delivery the
- * engine proves from every key its evidence holds (`proved`): the same, but where the engine's one child per parent
- * rests on a key a closed relation's facts make (factKeysOf). That is a child of one rule, of its own fields, not taken
- * once, whose fields bound to the parent or to a literal hold such a key and not its declared key: the types, keyed by
- * the declaration, prove no row of it at most one per parent, and state it an array.
- */
-const declaredDelivery = (attachment: Attachment, proved: Delivery): Delivery => {
-	const child = attachment.child
-	const fixed = Arr.flatMap(child.bindings, ([field, term]) =>
-		term.kind === "parent" || term.kind === "literal" ? [field] : []
-	)
-	const restsOnFacts =
-		proved !== "array" &&
-		child.arms === "one" &&
-		child.head.kind === "own" &&
-		child.shape !== "first" &&
-		!Arr.every(keyOf[child.rel], (k) => Arr.contains(fixed, k)) &&
-		Arr.some(factKeysOf(child.rel), (k) => Arr.contains(fixed, k))
-	return restsOnFacts ? "array" : proved
 }
 
 const attachVerdict = (spec: AttachSpec): AttachVerdict => {
@@ -1087,7 +998,7 @@ const attachVerdict = (spec: AttachSpec): AttachVerdict => {
 		const refused = engineRefusal(spec, template.error.reason)
 		return refused === undefined
 			? failed(messageOf(template.error))
-			: { kind: "refused", refused: [refused], factsDecide: false }
+			: { kind: "refused", refused: [refused] }
 	}
 	const nodes = topoOrder(template.value.analyzed)
 	const node = attachNode(nodes, spec.name)
@@ -1099,14 +1010,12 @@ const attachVerdict = (spec: AttachSpec): AttachVerdict => {
 		[{ attachment: spec, node }, "child"],
 		...(nested === undefined ? [] : [[nested, "nested"] as const])
 	]
-	const typed = Arr.map(analyzed, ([a]) => declaredDelivery(a.attachment, a.node.delivered))
-	const factsDecide = Arr.some(analyzed, ([a], k) => typed[k] !== a.node.delivered)
-	const refused = Arr.flatMap(analyzed, ([a, at], k): ReadonlyArray<AttachRefused> => {
-		const claimed = claimRefusal(a.attachment, defined(typed[k], "the types' delivery"))
+	const refused = Arr.flatMap(analyzed, ([a, at]): ReadonlyArray<AttachRefused> => {
+		const claimed = claimRefusal(a.attachment, a.node.delivered)
 		return claimed === undefined ? [] : [namedAt(at, claimed)]
 	})
 	if (Arr.isReadonlyArrayNonEmpty(refused)) {
-		return { kind: "refused", refused, factsDecide }
+		return { kind: "refused", refused }
 	}
 	for (const [a] of analyzed) {
 		if (!licenses(a.node.delivered, a.attachment.stated.kind)) {
@@ -1120,9 +1029,8 @@ const attachVerdict = (spec: AttachSpec): AttachVerdict => {
 		admitted: {
 			proved: node.delivered,
 			nested: nested?.node.delivered,
-			...recordsOf(spec, node, nested)
-		},
-		factsDecide
+			records: recordsOf(spec, node, nested)
+		}
 	}
 }
 
@@ -1187,7 +1095,6 @@ type AttachNote =
 	| "a nested attachment admitted"
 	| "a nested attachment refused"
 	| "a foreign child refused"
-	| "a closed relation's facts decide the delivery"
 
 interface AttachCase {
 	readonly spec: AttachSpec
@@ -1247,9 +1154,6 @@ const caseOf = (spec: AttachSpec): AttachCase => {
 	}
 	if (spec.parent.rel === "AccountTally") {
 		notes.add("a derived parent")
-	}
-	if (verdict.factsDecide) {
-		notes.add("a closed relation's facts decide the delivery")
 	}
 	return { spec, verdict, notes }
 }
@@ -1347,7 +1251,6 @@ const countedPlainly = (parent: Rel, grouped: string, stated: Delivery): AttachS
 const intoAccount: Plan = Arr.headNonEmpty(fixedPlans.containment)
 const intoPlan: Plan = Arr.headNonEmpty(fixedPlans.closed)
 const intoLabel: Plan = Arr.headNonEmpty(fixedPlans.composite)
-const factsOfBudget: Plan = Arr.headNonEmpty(fixedPlans.facts)
 const ofTally: Plan = Arr.headNonEmpty(fixedPlans.derived)
 const notesOfTask: Plan = Arr.headNonEmpty(fixedPlans.keyed)
 /** Tasks of an account's rank by their score: no key of Task, so many a parent. */
@@ -1372,15 +1275,13 @@ const nestedPlan =
 
 /**
  * The attachment that reaches each situation, by construction: a plan stated plainly (plainly), or perturbed at the one
- * draw the situation reads. A delivery the engine proves (each containment's one, a closed child's facts, a reflexive
- * count's one) is admitted; a delivery it does not prove (the one child or an Option of tasks by a score, which no key
+ * draw the situation reads. A delivery the engine proves (each containment's one, a closed child's, a reflexive
+ * count's one) is admitted; a delivery it does not prove (the one child of tasks by a score, which no key
  * holds) is refused for it; a field's name taken, a union of two headings and a child over DeliverApart are refused for
  * those. The switch is exhaustive over the required situations, so a situation with no attachment does not compile.
  */
 const attachAim = (note: AttachRequired): AttachSpec => {
 	switch (note) {
-		case "refused: an Option needs a child the evidence proves at most one per parent":
-			return plainly(tasksByScore, "option", plain)
 		case "refused: the one child needs a child the evidence proves exactly one per parent":
 			return plainly(tasksByScore, "one", plain)
 		case "refused: a new field name for the attachment":
@@ -1389,8 +1290,6 @@ const attachAim = (note: AttachRequired): AttachSpec => {
 			return plainly(intoAccount, "array", { kind: "arms", arms: "apart" })
 		case "array admitted":
 			return plainly(intoAccount, "array", plain)
-		case "option admitted":
-			return plainly(intoAccount, "option", plain)
 		case "one admitted":
 		case "one into an ordinary relation":
 			return plainly(intoAccount, "one", plain)
@@ -1425,8 +1324,6 @@ const attachAim = (note: AttachRequired): AttachSpec => {
 			})
 		case "a foreign child refused":
 			return plainly(intoAccount, "array", { kind: "foreign" })
-		case "a closed relation's facts decide the delivery":
-			return plainly(factsOfBudget, "option", plain)
 	}
 }
 
@@ -1435,12 +1332,10 @@ const attachAim = (note: AttachRequired): AttachSpec => {
  * parent's and a nested attachment's among them, and a child over no level of its parent's schema, which both refuse.
  */
 export const attachRequired = [
-	"refused: an Option needs a child the evidence proves at most one per parent",
 	"refused: the one child needs a child the evidence proves exactly one per parent",
 	"refused: a new field name for the attachment",
 	"refused: an attached heterogeneous union; one attachment statement delivers one heading",
 	"array admitted",
-	"option admitted",
 	"one admitted",
 	"one into an ordinary relation",
 	"one into a closed relation",
@@ -1454,8 +1349,7 @@ export const attachRequired = [
 	"a derived parent",
 	"a nested attachment admitted",
 	"a nested attachment refused",
-	"a foreign child refused",
-	"a closed relation's facts decide the delivery"
+	"a foreign child refused"
 ] as const satisfies Arr.NonEmptyReadonlyArray<AttachNote>
 
 /** A situation the attachment population's witnesses reach. */
@@ -1467,10 +1361,6 @@ type AttachRequired = (typeof attachRequired)[number]
  * there are situations.
  */
 export const attachAimed = steeredAt(attachCases, {
-	"refused: an Option needs a child the evidence proves at most one per parent": () =>
-		caseOf(
-			attachAim("refused: an Option needs a child the evidence proves at most one per parent")
-		),
 	"refused: the one child needs a child the evidence proves exactly one per parent": () =>
 		caseOf(
 			attachAim("refused: the one child needs a child the evidence proves exactly one per parent")
@@ -1484,7 +1374,6 @@ export const attachAimed = steeredAt(attachCases, {
 			)
 		),
 	"array admitted": () => caseOf(attachAim("array admitted")),
-	"option admitted": () => caseOf(attachAim("option admitted")),
 	"one admitted": () => caseOf(attachAim("one admitted")),
 	"one into an ordinary relation": () => caseOf(attachAim("one into an ordinary relation")),
 	"one into a closed relation": () => caseOf(attachAim("one into a closed relation")),
@@ -1499,14 +1388,12 @@ export const attachAimed = steeredAt(attachCases, {
 	"a derived parent": () => caseOf(attachAim("a derived parent")),
 	"a nested attachment admitted": () => caseOf(attachAim("a nested attachment admitted")),
 	"a nested attachment refused": () => caseOf(attachAim("a nested attachment refused")),
-	"a foreign child refused": () => caseOf(attachAim("a foreign child refused")),
-	"a closed relation's facts decide the delivery": () =>
-		caseOf(attachAim("a closed relation's facts decide the delivery"))
+	"a foreign child refused": () => caseOf(attachAim("a foreign child refused"))
 })
 
 /**
  * Where a case's read-back delivery is one the engine does not prove in the transaction context: nowhere, since a read
- * inside a write transaction reads the one child as an Option, which the immediate evidence proves. Each
+ * inside a write transaction is decoded over committed facts, as a snapshot read is (logical/attach.ts). Each
  * fault is the attachment's source and why; a refused case has none.
  */
 export const transactionFaults = (c: AttachCase): ReadonlyArray<string> => {
@@ -1532,10 +1419,10 @@ export const transactionFaults = (c: AttachCase): ReadonlyArray<string> => {
 			nodes,
 			(n): n is NodeOf<"Attach"> => n.kind === "Attach" && n.name === name
 		)
-		return Option.isSome(node) && licenses(node.value.delivered, readBack(s))
+		return Option.isSome(node) && licenses(node.value.delivered, s.kind)
 			? []
 			: [
-					`${sourceOf(c.spec)}\n  a read-back reads ${name} as ${readBack(s)}, which the transaction context does not prove`
+					`${sourceOf(c.spec)}\n  a read-back reads ${name} as ${s.kind}, which the transaction context does not prove`
 				]
 	})
 }
@@ -1570,10 +1457,10 @@ const attachBlock = (c: AttachCase, i: number): ReadonlyArray<string> => {
 						: `, and the nested child ${c.verdict.admitted.nested}`
 				}. */`,
 				...linesOf(c.spec, i, () => []),
-				`export type h${i} = Expect<Equals<HeadOf<typeof a${i}>, ${c.verdict.admitted.head}>>`,
-				`export type m${i} = Expect<Equals<ImmediateHeadOf<typeof a${i}>, ${c.verdict.admitted.immediate}>>`,
+				`export type h${i} = Expect<Equals<HeadOf<typeof a${i}>, ${c.verdict.admitted.records}>>`,
+				`export type m${i} = Expect<Equals<ImmediateHeadOf<typeof a${i}>, ${c.verdict.admitted.records}>>`,
 				`export const b${i} = (changes: ChangeSet<typeof ${schemaName(c.spec.parent.rel)}, unknown, "Task">) => changes.read("rows", () => a${i})`,
-				`export type r${i} = Expect<Equals<ReadsOf<ReturnType<typeof b${i}>>["rows"], ReadonlyArray<${c.verdict.admitted.immediate}>>>`,
+				`export type r${i} = Expect<Equals<ReadsOf<ReturnType<typeof b${i}>>["rows"], ReadonlyArray<${c.verdict.admitted.records}>>>`,
 				""
 			]
 	}

@@ -7,12 +7,10 @@
  * with its refinements), and the JSON Schema, the server's encode and parse and the client's decode and encode are
  * interpreters of the one shape.
  *
- * Runtime-free and browser-safe, as live/wire.ts is: an Option is built and read through the caller's vocabulary
- * (WireOptions), so the engine loads no Effect.
+ * Runtime-free and browser-safe, as live/wire.ts is: the engine loads no Effect.
  */
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { naturals } from "@bjornpagen/grizzle-text/regex/words"
-import type { Option } from "effect"
 import type { Json, Path } from "#compiler/core/canonical.ts"
 import type { Delivery } from "#compiler/core/decoder.ts"
 import { transientTags } from "#compiler/core/errors.ts"
@@ -44,7 +42,7 @@ import {
 
 /**
  * A field of a delivered record: a scalar column; head literals' column, whose values its schema enumerates, each in
- * its scalar's spelling; or an attachment, its child records delivered as an array, an Option or the one child.
+ * its scalar's spelling; or an attachment, its child records delivered as an array or the one child.
  */
 export type WireField<L> =
 	| { readonly kind: "scalar"; readonly scalar: L }
@@ -263,20 +261,6 @@ export const mapShape = <L, M>(member: MemberShape<L>, f: (leaf: L) => M): Membe
 				key: member.key.map((column) => mapKeyColumn(column, f))
 			}
 
-/**
- * How the caller spells an Option, which the engine loads no Effect to build or read: Effect's `Option.some`,
- * `Option.none()`, `Option.isOption` and `Option.match` as `fold`, passed where a codec of a member is made.
- */
-export interface WireOptions {
-	readonly some: <A>(value: A) => Option.Option<A>
-	readonly none: Option.Option<never>
-	readonly is: (value: unknown) => value is Option.Option<unknown>
-	readonly fold: <A, B>(
-		option: Option.Option<A>,
-		cases: { readonly onNone: () => B; readonly onSome: (value: A) => B }
-	) => B
-}
-
 /** Why a caller's input was refused: the parse's fault (live/wire.ts WireFaultKind), at its path in the body. */
 export interface WireFault {
 	readonly kind: WireFaultKind
@@ -291,7 +275,7 @@ const closedObject = (properties: ReadonlyArray<readonly [string, WireSchema]>):
 	additionalProperties: false
 })
 
-/** The JSON Schema of the null an absent Option is spelled by. */
+/** The JSON Schema of null. */
 const nullSchema: WireSchema = { type: "null" }
 
 /** A schema of one of `schemas`: the schema itself for one. */
@@ -312,8 +296,6 @@ const fieldSchema = <L>(field: WireField<L>, leaf: (l: L) => WireSchema): WireSc
 			switch (field.delivery) {
 				case "array":
 					return { type: "array", items: child }
-				case "option":
-					return { anyOf: [child, nullSchema] }
 				case "one":
 					return child
 			}

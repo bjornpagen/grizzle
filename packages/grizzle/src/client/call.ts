@@ -34,7 +34,6 @@ import {
 	trustedJson,
 	type ValueRole,
 	type WireJson,
-	type WireOptions,
 	type WireScalar,
 	trustedMember,
 	type WriteState,
@@ -152,14 +151,6 @@ const descriptorOf = (shape: Shape, kind: string): Option.Option<EventDescriptor
 	)
 }
 
-/** The vocabulary a member's codecs spell an Option in: Effect's. */
-const wireOptions: WireOptions = {
-	some: Option.some,
-	none: Option.none(),
-	is: Option.isOption,
-	fold: (option, cases) => Option.match(option, cases)
-}
-
 /** The media type of an answer's body, the event stream's (WHATWG HTML, server-sent events). */
 const eventStream = "text/event-stream"
 
@@ -178,7 +169,7 @@ const framesOf = <Ev>(
 	witness: RoleWitness<WireScalar>,
 	whole: ValueRole
 ): ((frame: SseEvent) => Arrival<Ev>) => {
-	const decoders = slotDecoders(wire, witness, wireOptions)
+	const decoders = slotDecoders(wire, witness)
 	const cut = (message: string): Arrival<Ev> => ({ kind: "cut", message })
 	return (frame) => {
 		const descriptor = descriptorOf(wire.shape, frame.type)

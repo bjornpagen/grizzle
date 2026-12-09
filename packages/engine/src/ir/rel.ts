@@ -426,15 +426,15 @@ export const orderedSetFns = ["percentileDisc", "percentileCont", "mode"] as con
 type OrderedSetFn = (typeof orderedSetFns)[number]
 
 /**
- * What an attachment delivers per parent: the bare child, an option, or an array, which alone has an order. An array's
+ * What an attachment delivers per parent: the bare child, or an array, which alone has an order. An array's
  * order is complete, the one it states completed or, where it states none, its child's key (check/order.ts), so its
  * positions are a function of its child's facts: a sequence is a set keyed by (parent, position).
  */
 export type AttachDelivery =
-	| { readonly delivered: "option" | "one"; readonly order: undefined }
+	| { readonly delivered: "one"; readonly order: undefined }
 	| { readonly delivered: "array"; readonly order: CompletedOrder }
 
-/** The delivered type of an attachment: an array, an option, or the bare child. */
+/** The delivered type of an attachment: an array, or the bare child. */
 export type Delivered = AttachDelivery["delivered"]
 
 /** The order of a heading ascending, column by column: total over any set of its rows, which its whole heading keys. */

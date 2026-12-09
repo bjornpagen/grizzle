@@ -15,7 +15,7 @@ import {
  * The records-fragment programs (records-fragment.test.ts): over a schema of thirteen relations, `units` times, a
  * query's records (records(...)) and a fragment holding their relations and the records' own laws, as den lists a
  * recorded tree in a library:
- * flat records, of a query that attaches nothing; records of an array of children each with an option of its own, two
+ * flat records, of a query that attaches nothing; records of an array of children each with an array of its own, two
  * levels below the root; or records of a document scan (scanOf), as metis records a read of a document. The records
  * hold their relations and laws as unions of the members alone, read once their query is known
  * (types/schema/records.ts RecordsHeld), so a statement list holding them, which the fragment reads back by name
@@ -36,8 +36,8 @@ export const fragmentShapesItems: readonly [FragmentShape, ...ReadonlyArray<Frag
 
 /**
  * A document scan's nodes, as pantry's export reads a document (documentScanOf): N's rows of the parent `p`, in order,
- * each with its document row on its first node, an option, the row's declaration under it, an option, and the
- * declaration's encoding and standalone, an option each; its attributes and its open attributes, arrays, each attribute
+ * each with its document row on its first node, an array, the row's declaration under it, an array, and the
+ * declaration's encoding and standalone, an array each; its attributes and its open attributes, arrays, each attribute
  * with its entities, an array of the one name under both; and its namespaces, an array.
  */
 const scanOf = (i: number): string => `query(S).rule((r) => {
@@ -52,10 +52,10 @@ const scanOf = (i: number): string => `query(S).rule((r) => {
 }).attach("encoding", (x) => query(S).rule((r) => {
 	const { w } = v(En, "en${i}")
 	return r.match(En, { p: x.p, w }).find({ w })
-}), "option").attach("standalone", (x) => query(S).rule((r) => {
+}), "array").attach("standalone", (x) => query(S).rule((r) => {
 	const { w } = v(Sd, "sd${i}")
 	return r.match(Sd, { p: x.p, w }).find({ w })
-}), "option"), "option"), "option").attach("attributes", (n) => query(S).rule((r) => {
+}), "array"), "array"), "array").attach("attributes", (n) => query(S).rule((r) => {
 	const { k, w } = v(At, "at${i}")
 	return r.match(At, { p: n.p, s: n.s, k, w }).find({ p: n.p, s: n.s, k, w })
 }).attach("entities", (a) => query(S).rule((r) => {
@@ -73,7 +73,7 @@ const scanOf = (i: number): string => `query(S).rule((r) => {
 }).orderBy(["k", "asc"]), "array").orderBy(["s", "asc"])`
 
 /**
- * The query of unit i: P's row at a parameter, and for nested records its C children, each with its D option, or its
+ * The query of unit i: P's row at a parameter, and for nested records its C children, each with its D array, or its
  * document scan (scanOf), an array.
  */
 const queryOf = (shape: FragmentShape, i: number): string => {
@@ -91,7 +91,7 @@ const queryOf = (shape: FragmentShape, i: number): string => {
 }).attach("d", (c) => query(S).rule((r) => {
 	const { w } = v(D, "d${i}")
 	return r.match(D, { k: c.k, w }).find({ w })
-}), "option").orderBy(["k", "asc"]), "array")`
+}), "array").orderBy(["k", "asc"]), "array")`
 		case "records of a document scan":
 			return `${root}.attach("nodes", (p) => ${scanOf(i)}, "array")`
 	}
@@ -237,7 +237,9 @@ const step = 10
  *   proofs two booleans, 4,897, 23,140 and 100,552, 107, 140 and 247 fewer, each measured by this test with each
  *   program's count logged, load 200; over it, MemberOf reading an array's members by index, not by inference
  *   (types/core/phantom.ts), 4,863, 22,994 and 100,094, 34, 146 and 458 fewer, each measured by this test with each
- *   program's count logged, load 100.
+ *   program's count logged, load 100; over it, every attachment an array or the one child, the shape's options its
+ *   children's arrays (each a place and a count more), records of an array of options 23,234 and records of a document
+ *   scan 101,638, its options arrays too, each measured by this test, each budget that slope plus 50.
  * @decision a budget, not the count: the slope this gate measured over main 121dc3fb1ad2 with MemberOf reading an
  *   array's members by index (2026-12-09, each program's count logged) plus 50 a unit, half the least a kill of this
  *   gate adds a unit at the shape it slows (a key's head read where it needs nothing, 101), so a change that adds fewer
@@ -252,8 +254,8 @@ const step = 10
  */
 const addedAtMost: { readonly [S in FragmentShape]: number } = {
 	"flat records": 4913,
-	"records of an array of options": 23044,
-	"records of a document scan": 100144
+	"records of an array of options": 23284,
+	"records of a document scan": 101688
 }
 
 /** How a shape prints. */

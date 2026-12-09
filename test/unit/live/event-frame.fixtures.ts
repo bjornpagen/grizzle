@@ -2,7 +2,7 @@
 
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { element, type Gen, int, string, characterOf, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { trusted, trustedJson } from "#compiler/core/trusted.ts"
 import { eventFrame, slotDecoders, slotEncoders } from "#compiler/live/codec.ts"
 import {
@@ -13,16 +13,8 @@ import {
 	type Shape
 } from "#compiler/live/events.ts"
 import { RowKey } from "#compiler/live/key.ts"
-import type { MemberWire, RoleWitness, WireOptions } from "#compiler/live/shape.ts"
+import type { MemberWire, RoleWitness } from "#compiler/live/shape.ts"
 import type { WireJson, WireScalar } from "#compiler/live/wire.ts"
-
-/** Effect's Option, as the wire spells an absent value. */
-const options: WireOptions = {
-	some: Option.some,
-	none: Option.none(),
-	is: Option.isOption,
-	fold: (option, cases) => Option.match(option, cases)
-}
 
 /** A role's witness that names no relation: no drawn error is a refusal, which alone carries one. */
 const noWitness: RoleWitness<WireScalar> = []
@@ -118,7 +110,7 @@ export const framed = (
 ): { readonly event: string; readonly data: { readonly [member: string]: WireJson } } => {
 	const frame = eventFrame(
 		c.shape,
-		slotEncoders(wireOf(c.shape), noWitness, options)
+		slotEncoders(wireOf(c.shape), noWitness)
 	)(trusted<EventOfShape<Shape, unknown, unknown>>(c.event))
 	return {
 		event: frame.event,
@@ -131,7 +123,7 @@ export const decodedMembers = (
 	c: FrameCase,
 	data: { readonly [member: string]: WireJson }
 ): Record<string, unknown> => {
-	const decoders = slotDecoders(wireOf(c.shape), noWitness, options)
+	const decoders = slotDecoders(wireOf(c.shape), noWitness)
 	const out: Record<string, unknown> = {}
 	for (const [member, slot] of Rec.toEntries(descriptorOf(c)?.payload ?? {})) {
 		const json = data[member]

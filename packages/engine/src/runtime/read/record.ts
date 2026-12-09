@@ -1,6 +1,6 @@
 import { maxOf } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { catchRefusal, Refusal } from "#compiler/core/canonical.ts"
 import {
@@ -16,7 +16,6 @@ import {
 	formHeadings,
 	type Layout,
 	licenses,
-	type OptionVocabulary,
 	type Row,
 	rowSlot,
 	rowText,
@@ -178,28 +177,15 @@ const variantConversion = (
 }
 
 /**
- * The children of one row under an attachment the analysis proves delivers at most one, held to that proof: a second
- * child is a state the proof excludes, so it is a defect naming the attachment `key`, never a first of several taken
- * silently. A row count is the database's state, which no type carries, so this is the one site of the fact that a row
- * holds at most the one child its law allows.
- */
-const atMostOne = <A>(key: string, children: ReadonlyArray<A>): ReadonlyArray<A> => {
-	if (children.length > 1) {
-		throw new UnlawfulDelivery({ attachment: key, law: "atMostOne", children: children.length })
-	}
-	return children
-}
-
-/**
  * The child a row holds under the attachment `key`, which a law proves it holds exactly once: one the analysis proves
- * delivers exactly one (a containment into the child's key, enforced at commit). The one site of the fact that the
- * database holds the laws its proofs rest on, so the row has its child and no other (atMostOne): no child, or a second,
- * is a defect naming the attachment.
+ * delivers exactly one (a containment into the child's key, enforced at commit). A row count is the database's state,
+ * which no type carries, so this is the one site of the fact that the database holds the laws its proofs rest on: no
+ * child, or a second, is a defect naming the attachment, never a first of several taken silently.
  */
 const provenChild = <A>(key: string, children: ReadonlyArray<A>): A => {
-	const [child] = atMostOne(key, children)
-	if (child === undefined) {
-		throw new UnlawfulDelivery({ attachment: key, law: "exactlyOne", children: 0 })
+	const [child, ...others] = children
+	if (child === undefined || others.length > 0) {
+		throw new UnlawfulDelivery({ attachment: key, children: children.length })
 	}
 	return child
 }
@@ -207,17 +193,11 @@ const provenChild = <A>(key: string, children: ReadonlyArray<A>): A => {
 /** A delivery's reading of the children of one row under the attachment `key`. */
 const delivered = (
 	key: string,
-	delivery: Delivery,
-	options: OptionVocabulary
+	delivery: Delivery
 ): ((children: ReadonlyArray<unknown>) => unknown) => {
 	switch (delivery) {
 		case "array":
 			return (children) => children
-		case "option":
-			return (children) => {
-				const held = atMostOne(key, children)
-				return isNonEmpty(held) ? options.some(held[0]) : options.none
-			}
 		case "one":
 			return (children) => provenChild(key, children)
 	}
@@ -253,7 +233,7 @@ const fieldReader = (
 				)
 			}
 			const read = groupsReader(field.child, at.layouts, context)
-			const deliver = delivered(key, field.delivery, context.options)
+			const deliver = delivered(key, field.delivery)
 			const { slot } = at
 			return (row) => deliver(Object.freeze(childrenAt(row, slot, read)))
 		}

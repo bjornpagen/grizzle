@@ -2115,7 +2115,7 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
  *   members, and, when O is mutable, column UPDATE on what its recount sets, O's count and ends, none on an immutable O, whose family is fixed at insert;
  *   where its insert list names O whole, that column UPDATE alone, its table grant holding SELECT.
  *   EXECUTE on the refusal function, to every role, whatever it writes: a write's statements refuse through it, a
- *   context source refuses an unreadable claims setting through it, and a read-back checks each bare child and option
+ *   context source refuses an unreadable claims setting through it, and a read-back checks each bare child
  *   it delivers through it (lower/conservative/deliver.ts checkedAttachment), on any role, one that writes nothing among
  *   them; PostgreSQL checks EXECUTE on every function of a plan as the plan starts, a branch never taken included, and
  *   the function reads and writes nothing, so holding it confers nothing. EXECUTE on every constant its statements evaluate,

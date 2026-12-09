@@ -123,7 +123,7 @@ export const deltaSourceIn = (
  * read-back, over its state-comparison carriers, which is the write oracle's baseline.
  *
  * Its results are held until COMMIT succeeds, which the runtime does. Its rows are decoded only after that COMMIT, in
- * the write's one flight, so each statement delivering an attachment bare or as an option checks that type itself and
+ * the write's one flight, so each statement delivering an attachment's bare child checks that type itself and
  * raises a breach through the installation's refusal function (`breachGuard`), which aborts the write.
  *
  * A compile lowers each distinct read-back once (`Lowered`): two ChangeSets of one role whose read-backs are one query

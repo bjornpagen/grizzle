@@ -49,7 +49,7 @@ import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import { slotDecoders, slotEncoders } from "#compiler/live/codec.ts"
 import type { CallError, CredentialReason, UnavailableCause } from "#compiler/live/events.ts"
-import type { MemberWire, RoleWitness, WireOptions } from "#compiler/live/shape.ts"
+import type { MemberWire, RoleWitness } from "#compiler/live/shape.ts"
 import type { WireJson, WireScalar } from "#compiler/live/wire.ts"
 import { paramDomainsOf } from "#compiler/physical/ddl/domains.ts"
 
@@ -671,18 +671,10 @@ const errorWire: MemberWire = {
 /** A role's witness that names no relation: no error here is a refusal, which alone carries a witness. */
 const noWitness: RoleWitness<WireScalar> = []
 
-/** Effect's Option, as the wire spells an absent value (its codecs never meet one in an error). */
-const errorOptions: WireOptions = {
-	some: Option.some,
-	none: Option.none(),
-	is: Option.isOption,
-	fold: (option, cases) => Option.match(option, cases)
-}
-
 /** A call error as a client decodes it off the wire the server encodes it on (live/codec.ts slotEncoders, slotDecoders). */
 export const decodedOff = (error: CallError): CallError =>
-	slotDecoders(errorWire, noWitness, errorOptions).error(
-		trustedJson<WireJson>(jsonText(slotEncoders(errorWire, noWitness, errorOptions).error(error)))
+	slotDecoders(errorWire, noWitness).error(
+		trustedJson<WireJson>(jsonText(slotEncoders(errorWire, noWitness).error(error)))
 	)
 
 /** The features of a case: the reason its error reads as, `failed`, a driver's refusal, and its path. */

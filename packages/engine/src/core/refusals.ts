@@ -127,7 +127,6 @@ export const refusals = [
 	"a value proved finite: guard it with Logic.when(Num.isFinite(x), (x) => …, otherwise)",
 	"a whole entry is a relation of the base under its own name",
 	"aggregate and range producer in one head: a producer yields facts per binding, an aggregate folds them",
-	"an Option needs a child the evidence proves at most one per parent",
 	"an accumulated field is of a value type: no range, vector or field of a writing of its own",
 	"an arm over a union of several headings: only a query's result delivers each heading group",
 	"an arm's head delivers the row: each of its fields, at a type that meets the field's",

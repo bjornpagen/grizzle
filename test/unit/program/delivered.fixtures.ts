@@ -5,7 +5,6 @@ import { assert, deepEquals, defined, unorderedEqual } from "@bjornpagen/testing
 import { constant, type Gen, map, oneOf } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Result as Answered, Array as Arr, Formatter, Option, String as Str } from "effect"
-import { rowOptions } from "#adapter/options.ts"
 import { readProgram } from "#adapter/reader/run.ts"
 import type { AttachmentLayout, BindContext, Layout } from "#compiler/core/decoder.ts"
 import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
@@ -83,9 +82,9 @@ import { outputText } from "#test/support/wire.ts"
  * decoder bound to the layouts of either artifact's program (adapter/reader/run.ts readProgram, schema/record.ts
  * bindGroups), as a compiled handle (db.compile) binds it before any SQL:
  *
- * - A stated delivery the facts break is refused at bind. Every attachment is restated in turn as an array, an Option
- *   and the one child. Where the reference's children of some parent under the case's facts break the delivery's count
- *   (at most one for an Option, exactly one for the one child), the binding is CompileError MalformedDescription at
+ * - A stated delivery the facts break is refused at bind. Every attachment is restated in turn as an array and the one
+ *   child. Where the reference's children of some parent under the case's facts break the delivery's count (exactly
+ *   one for the one child), the binding is CompileError MalformedDescription at
  *   that delivered field: the analysis, which is sound, cannot have proved it. Where the program language proves the
  *   delivery (delivery.ts) it binds. Anything else may bind or be refused, but only so.
  * - A layout without one of its keys is refused at bind: every program's layouts, with one of the record's columns or
@@ -209,7 +208,7 @@ const compiled = (c: ProgramCase, value: SchemaValue, query: unknown): Compiled 
 	const codes = succeeded(codebookFor(schemaInputOf(value), firstCodes))
 	return {
 		template,
-		bind: { options: rowOptions, names: codeNames(codes) },
+		bind: { names: codeNames(codes) },
 		layouts: Arr.map(artifactNames, (artifact) => ({
 			artifact,
 			layouts: readProgram(servedSource(template.runs[artifact], spine), codes).layouts
@@ -390,24 +389,17 @@ const childCounts = (
 }
 
 /**
- * Every delivery an attachment may be restated as: the array, an Option and the one child.
+ * Every delivery an attachment may be restated as: the array and the one child.
  */
-const deliveries: ReadonlyArray<StatedDelivery> = [
-	{ kind: "array" },
-	{ kind: "option" },
-	{ kind: "one" }
-]
+const deliveries: ReadonlyArray<StatedDelivery> = [{ kind: "array" }, { kind: "one" }]
 
 /**
- * Whether the children per parent break a delivery's count at bind: more than one under an Option, other than one under
- * the one child.
+ * Whether the children per parent break a delivery's count at bind: other than one under the one child.
  */
 const breaks = (delivery: StatedDelivery, counts: ReadonlyArray<number>): boolean => {
 	switch (delivery.kind) {
 		case "array":
 			return false
-		case "option":
-			return Arr.some(counts, (n) => n > 1)
 		case "one":
 			return Arr.some(counts, (n) => n !== 1)
 	}

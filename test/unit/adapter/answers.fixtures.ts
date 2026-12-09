@@ -3,13 +3,11 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
-import { rowOptions } from "#adapter/options.ts"
 import { readProgram } from "#adapter/reader/run.ts"
 import { compiledPageRuntime } from "#adapter/served/forms.ts"
 import {
 	attachment,
 	type BindContext,
-	type ChildLaw,
 	type Delivery,
 	type Layout,
 	type RecordField,
@@ -54,7 +52,6 @@ export const childOf = (text: string): { readonly c: string } =>
 	Object.freeze({ __proto__: null, c: text })
 
 export const context = (codes: Parameters<typeof codeNames>[0]): BindContext => ({
-	options: rowOptions,
 	names: codeNames(codes)
 })
 
@@ -86,27 +83,18 @@ export const parentRow = (n: number): Row => ({
 	]
 })
 
-/** What the specification makes of `n` children under `reader`: the children, an Option, the one child, or a defect. */
+/** What the specification makes of `n` children under `reader`: the children, the one child, or a defect. */
 type Expected =
 	| { readonly kind: "children"; readonly n: number }
-	| { readonly kind: "option"; readonly child: Option.Option<{ readonly c: string }> }
 	| { readonly kind: "one"; readonly child: { readonly c: string } }
-	| { readonly kind: "defect"; readonly law: ChildLaw }
+	| { readonly kind: "defect" }
 
 export const expected = (reader: Delivery, n: number): Expected => {
 	switch (reader) {
 		case "array":
 			return { kind: "children", n }
-		case "option":
-			return n === 0
-				? { kind: "option", child: Option.none() }
-				: n === 1
-					? { kind: "option", child: Option.some(childOf("c0")) }
-					: { kind: "defect", law: "atMostOne" }
 		case "one":
-			return n === 1
-				? { kind: "one", child: childOf("c0") }
-				: { kind: "defect", law: n === 0 ? "exactlyOne" : "atMostOne" }
+			return n === 1 ? { kind: "one", child: childOf("c0") } : { kind: "defect" }
 	}
 }
 
@@ -118,7 +106,7 @@ interface DeliveryCase {
 	readonly n: number
 }
 
-const deliveriesList: Arr.NonEmptyReadonlyArray<Delivery> = ["array", "option", "one"]
+const deliveriesList: Arr.NonEmptyReadonlyArray<Delivery> = ["array", "one"]
 
 /** Every reader under every proof that licenses it, over zero to three children. */
 export const deliveryCases: Gen<DeliveryCase> = (source) => ({

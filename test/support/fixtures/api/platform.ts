@@ -999,7 +999,7 @@ export const balanceAt = query(Platform)
 					.match(CreditDebit, { grant: g.id, event, kind, amount })
 					.find({ total: r.sum(amount) })
 			}),
-		"option"
+		"array"
 	)
 
 /** An organization's grants expiring within a window. */
@@ -1047,7 +1047,7 @@ export const keyCard = query(Platform)
 				const { at } = v(Revocation, "revocation")
 				return r.match(Revocation, { key: k.id, at }).find({ at })
 			}),
-		"option"
+		"array"
 	)
 
 /** A key's usage log, newest request first: what the console pages through. */
@@ -1107,7 +1107,7 @@ export const rollupVersusLive = query(Billing)
 					.where(r.pointIn(Range.lower(during, Instant), range))
 					.find({ total: r.sum(amount) })
 			}),
-		"option"
+		"array"
 	)
 
 /** An organization's invoices, newest period first: what the billing page pages through. */
@@ -1166,7 +1166,7 @@ export const invoicePreview = query(Platform)
 								.match(UsageLine, { line: l.id, model, kind, tokens })
 								.find({ model, kind, tokens })
 						}),
-					"option"
+					"array"
 				)
 				.attach(
 					"plan",
@@ -1175,7 +1175,7 @@ export const invoicePreview = query(Platform)
 							const { subscription } = v(PlanLine, "planLine")
 							return r.match(PlanLine, { line: l.id, subscription }).find({ subscription })
 						}),
-					"option"
+					"array"
 				),
 		"array"
 	)
@@ -1197,7 +1197,7 @@ export const invoicePreview = query(Platform)
 				const { charge } = v(Payment, "payment")
 				return r.match(Payment, { invoice: i.id, charge }).find({ charge })
 			}),
-		"option"
+		"array"
 	)
 	.attach(
 		"dispute",
@@ -1206,7 +1206,7 @@ export const invoicePreview = query(Platform)
 				const { at } = v(Dispute, "dispute")
 				return r.match(Dispute, { invoice: i.id, at }).find({ at })
 			}),
-		"option"
+		"array"
 	)
 
 /**

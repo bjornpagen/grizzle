@@ -5,9 +5,8 @@
  * decoder form exactly, through the file's text and back; recordedOf's text of a found row is the compile's rowText of
  * the query, byte for byte, and its facts of found rows the compile's recordsFacts, the same insert; and a records the
  * login's programs read nothing of is carried by no file, recordedOf of it RecordsUnserved. Drawn over every shape of
- * a records' query over Shelves (test/support/agreement/records.ts): each delivery, an option, one child and an array,
- * at depths one to three, attachment names that repeat, and an owner of one field or two. The arm delivery is gone
- * with records' arm attachments (271ffecf22, VALUECELL: an arm relation attaches at its header's key as an option).
+ * a records' query over Shelves (test/support/agreement/records.ts): each delivery, one child and an array, at depths
+ * one to three, attachment names that repeat, and an owner of one field or two.
  *
  * Each feature a shape holds is aimed: a witness pending it draws a shape that holds it (agreement/records.ts shapeAt).
  *
@@ -72,8 +71,8 @@ export const aServedLoginsRecordsReadEveryRowAsTheirQueryAndValueDo = property.e
 			{
 				file: "packages/engine/src/program/records.ts",
 				original: "\t\tholding: a.holding.kind,",
-				replacement: '\t\tholding: a.holding.kind === "one" ? "option" : a.holding.kind,',
-				why: "A one child's records are laid out as an option's: the served insert reads its child as an Option and refuses the row."
+				replacement: '\t\tholding: a.holding.kind === "one" ? "array" : a.holding.kind,',
+				why: "A one child's records are laid out as an array's: the served insert reads its child as an array and refuses the row."
 			}
 		]
 	}

@@ -1,10 +1,8 @@
 /**
  * The attachment agreement (test/support/agreement/attachments.ts): every drawn attachment's stated delivery admitted
- * exactly where the engine proves it from the keys the types read, a closed relation's declared keys and never its
- * facts (declaredDelivery), each refusal under its directive at its argument; where a closed relation's facts make a
- * key its declaration does not, and the engine's one child per parent rests on it, the types state an array and the
- * engine proves more, the types stricter and never looser; and each admitted attachment's records, of a snapshot read
- * and of a read-back, the engine's decoded heading under the delivery stated, a nested attachment's within its child's
+ * exactly where the engine proves it, each refusal under its directive at its argument; and each admitted attachment's
+ * records, of a snapshot read and of a read-back alike, the engine's decoded heading under the delivery stated, a
+ * nested attachment's within its child's
  * records. Each attachment is a block of one program a batch checks disarmed. A read-back's delivery is one the engine
  * proves in the transaction context. The witnesses reach every delivery, refusal, proof and shape, a derived parent's
  * and a nested attachment's among them, and a child over no level of its parent's schema, which both refuse.
@@ -61,14 +59,14 @@ export const attachments = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/evidence/attachments.test.ts#attachments:-:6.1.0.1.0.1.0.0.1.0.1.1.1.1.2.1"
+					"test/types/evidence/attachments.test.ts#attachments:-:6.1.0.1.0.1.0.0.1.0.1.1.1.1.1.1"
 				),
 				reason:
-					"a parent over AccountTally, Tallies' live derived relation of each account's task count, its child the Account its account keys, stated one: no law touches a derived relation, so Account's key proves at most one child per tally and the stated one is refused by the engine as by the types, where the engine read a live derived relation as an import of its definition and proved the child one from Task.account's containment into Account through it, a proof a stored AccountTally never gave (TEST_SEED=2219874524, trunk red since e1b52df00 made AccountTally live; its token restated at 271ffecf2, which deleted the arm intent, the arm coin a stated delivery drew and the arm requirements, so derived is intent 6, and unsteered once every requirement had an aim of its own, its pending one into a closed relation now drawn by that aim)",
+					"a parent over AccountTally, Tallies' live derived relation of each account's task count, its child the Account its account keys, stated one: no law touches a derived relation, so Account's key proves at most one child per tally and the stated one is refused by the engine as by the types, where the engine read a live derived relation as an import of its definition and proved the child one from Task.account's containment into Account through it, a proof a stored AccountTally never gave (TEST_SEED=2219874524, trunk red since e1b52df00 made AccountTally live; its token restated at 271ffecf2, which deleted the arm intent, the arm coin a stated delivery drew and the arm requirements, so derived is intent 6, and unsteered once every requirement had an aim of its own, its pending one into a closed relation now drawn by that aim; restated again where the option's cutover left the stated delivery drawn among an array and the one child)",
 				since: "2026-11-24"
 			},
 			{
-				token: ReplayToken("test/types/evidence/attachments.test.ts#attachments:1fffff.13:"),
+				token: ReplayToken("test/types/evidence/attachments.test.ts#attachments:3ffff.11:"),
 				reason:
 					"a child written over DeliverApart, a root schema built apart over Deliver's relations, refused by the types (TS2322, no level of Deliver by LevelsOf) and by the engine as ForeignLevel; the engine admitted it while schema/levels.ts isLevelOf took a root holding its relations whole for a level (the floor stream's case 19 at seed 0x30145f48, red at 2de99778, green at 2ae7fb85)",
 				since: "2026-12-09"

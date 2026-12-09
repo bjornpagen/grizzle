@@ -3,13 +3,14 @@
  * EXECUTE on (physical/ddl/roles.ts addRole): PostgreSQL checks EXECUTE against the role a transaction's SET ROLE
  * takes on, for every function of a plan as the plan starts, so a served program that calls a function its role is not
  * granted compiles, passes `grizzle check`, and fails at its first call. Learning Commons' reader did (2026-11-17): a
- * role that writes nothing served read-backs whose delivered options are checked through the refusal function, which
- * the installation granted only to roles that write or read a context.
+ * role that writes nothing served read-backs whose delivered bare children are checked through the refusal function,
+ * which the installation granted only to roles that write or read a context.
  *
- * The box: a roster Kind, R(k, v, kind) keyed by k and mutable, and Tag(r, label) keyed by r; the login `app` of one
- * or two roles, each holding every relation whole and writing R and Tag or none, and serving a drawn set of members: a
- * read-back of a ChangeSet that writes nothing, delivering each R's tag as an option; a query over R at one of Kind's
- * handles; and for a writer, an insert of R and a put of R from a query over a relation parameter.
+ * The box: a roster Kind, R(k, v, kind) keyed by k and mutable, Tag(r, label) keyed by r and contained in Home(k);
+ * the login `app` of one or two roles, each holding every relation whole and writing R and Tag or none, and serving a
+ * drawn set of members: a read-back of a ChangeSet that writes nothing, delivering each tag's home as the bare child;
+ * a query over R at one of Kind's handles; and for a writer, an insert of R and a put of R from a query over a
+ * relation parameter.
  *
  * Oracle: the printed SQL of each role's served file, as `grizzle generate` writes it (draftSchema, then eachServedFile):
  * every schema-qualified call in its texts, whatever member, step, form or variant holds it, of a function or constant

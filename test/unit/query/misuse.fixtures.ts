@@ -639,7 +639,7 @@ const staleSources = [
 										.where(r.eq(a["id"], t["id"]))
 										.find({ note: n })
 								}),
-							"option"
+							"array"
 						),
 				"array"
 			)

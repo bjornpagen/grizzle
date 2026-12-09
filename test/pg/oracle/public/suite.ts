@@ -47,10 +47,7 @@ import type { DeclineReason } from "#test/support/oracle/reference/values.ts"
 export const publicSituations = [
 	"attachment pipelined",
 	"attachment nested",
-	"stated option",
 	"stated one",
-	"option some",
-	"option none",
 	"two spellings among parent keys",
 	"pipelined attachment over two spellings of one parent key",
 	"a vector parent key stored with a -0 component",
@@ -534,8 +531,8 @@ const aims = {
  * - an attachment pipelined as a statement of its own, and a nested one: over exact parents no attachment fuses
  *   (lower/shapes/index.ts rowsStatement), and the fused codec is the attachment shape's unit suite's
  *   (test/unit/lower/shapes/attach.test.ts);
- * - each stated delivery the decoder binds: an Option, the one child, and an arm read Some and None by its parent's
- *   handle, each licensed by the analysis and kept by the reference;
+ * - each stated delivery the decoder binds: an array and the one child, each licensed by the analysis and kept by the
+ *   reference;
  * - facts stored by a direct SQL writer at SERIALIZABLE, each value in its drawn input spelling, since db.apply stores
  *   every value in its one form;
  * - two parents whose keys are equal but stored in different spellings (1.0 and 1.00), with children, under a

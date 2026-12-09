@@ -264,7 +264,7 @@ const childQuery = (child: Child, document: unknown): QueryValue => {
 	}
 }
 
-/** The parents, each with its child attached, delivered as an option of one row or an array. */
+/** The parents, each with its child attached, delivered as an array. */
 export const placed = (parent: Parent, child: Child): QueryValue => {
 	const parents =
 		parent === "documents"
@@ -276,7 +276,7 @@ export const placed = (parent: Parent, child: Child): QueryValue => {
 	return parents.attach(
 		"near",
 		(p: Readonly<Record<string, unknown>>) => childQuery(child, p[documentField(parent)]),
-		child === "titled" || child === "titled, with an attachment of its own" ? "option" : "array"
+		"array"
 	)
 }
 

@@ -461,15 +461,8 @@
 				"name": "dsl-adapter",
 				"patterns": [
 					"packages/grizzle/src/adapter/config/define.ts",
-					"packages/grizzle/src/adapter/public/config.ts",
-					"packages/grizzle/src/adapter/public/records-facts.ts"
+					"packages/grizzle/src/adapter/public/config.ts"
 				]
-			},
-			{
-				// How grizzle's rows spell an Option, Effect's (adapter/options.ts rowOptions), which the DSL's recordsFacts
-				// and the runtime's decoders and recordedOf read alike: its module loads Effect's Option alone.
-				"name": "dsl-options",
-				"patterns": ["packages/grizzle/src/adapter/options.ts"]
 			},
 			{
 				// The CredentialError a password Effect fails with, a configuration's and a session's alike, so both the authoring
@@ -1290,7 +1283,6 @@
 					"dsl-engine-index",
 					"browser-core",
 					"dsl-core",
-					"dsl-options",
 					"dsl-ir",
 					"dsl-program",
 					"dsl-query",
@@ -1340,11 +1332,6 @@
 				"allow": []
 			},
 			{
-				"from": "dsl-options",
-				"allow": ["grizzle-text"],
-				"allowTypeOnly": ["dsl-core", "plan"]
-			},
-			{
 				// A records' facts, which the DSL's recordsFacts and a served login's recordedOf work out alike: core alone.
 				"from": "dsl-runtime",
 				"allow": ["browser-core", "grizzle-text"]
@@ -1356,7 +1343,7 @@
 			},
 			{
 				"from": "dsl-index",
-				"allow": ["credential", "dsl-adapter", "dsl-engine-index", "grizzle-text", "dsl-options"],
+				"allow": ["credential", "dsl-adapter", "dsl-engine-index", "grizzle-text"],
 				"allowTypeOnly": ["adapter", "committed-adapter", "adapter-runtime"]
 			},
 			{
@@ -1993,7 +1980,6 @@
 					"credential",
 					"decode",
 					"dsl-core",
-					"dsl-options",
 					"dsl-ir",
 					"dsl-runtime",
 					"dsl-scalar",
@@ -2272,7 +2258,6 @@
 					"decode",
 					"dsl-adapter",
 					"dsl-core",
-					"dsl-options",
 					"dsl-ir",
 					"dsl-program",
 					"dsl-query",
@@ -2327,7 +2312,6 @@
 					"deploy",
 					"dsl-adapter",
 					"dsl-core",
-					"dsl-options",
 					"dsl-ir",
 					"dsl-program",
 					"dsl-query",
@@ -2551,8 +2535,7 @@
 					"public",
 					"query",
 					"runtime-entry",
-					"schema",
-					"dsl-options"
+					"schema"
 				]
 			},
 			{

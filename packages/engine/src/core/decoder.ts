@@ -1,6 +1,5 @@
 import { Defect, defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { Option } from "effect"
 import { nominal } from "#compiler/core/brand.ts"
 import { builtMark, type Phantom } from "#compiler/core/phantom.ts"
 import type { Cell, OutputText } from "#compiler/core/wire.ts"
@@ -300,27 +299,16 @@ export interface Row {
 	readonly children: ReadonlyArray<ReadonlyArray<Row>>
 }
 
-/** How an attachment delivers its children: all of them, at most one, or exactly one. */
-export type Delivery = "array" | "option" | "one"
+/**
+ * How an attachment delivers its children: all of them, or exactly one. Absence is relational, a row or no row: a
+ * child a parent may lack is a relation's rows, read where they hold, or a variant's arm, never an optional value.
+ */
+export type Delivery = "array" | "one"
 
 /** What each delivery is, over a child of type A. */
 export interface Delivered<A> {
 	readonly array: ReadonlyArray<A>
-	readonly option: Option.Option<A>
 	readonly one: A
-}
-
-/**
- * How rows spell an Option: the shell's constructors of Effect's Option, passed where it binds a decoder, and its
- * reading of a value as one (`read`: a Some's one value, none of a None, none at all where the value is no Option), so
- * the engine builds and reads the public row's Option values without a runtime dependency on Effect. A delivered row's
- * Option is one a decoder built (program/text.ts rowTextOver), so a value there that is none is a defect; a found row
- * a records' insert reads is its caller's, which refuses it (runtime/records.ts recordsFacts).
- */
-export interface OptionVocabulary {
-	readonly some: <A>(value: A) => Option.Some<A>
-	readonly none: Option.None<never>
-	readonly read: (value: unknown) => ReadonlyArray<unknown> | undefined
 }
 
 /**
@@ -329,51 +317,32 @@ export interface OptionVocabulary {
  */
 export type CodeNames = (roster: string) => ReadonlyArray<string>
 
-/** What a decoder binds under besides its layout: how its Options are spelled, and the installation's names. */
+/** What a decoder binds under besides its layout: the installation's names. */
 export interface BindContext {
-	readonly options: OptionVocabulary
 	readonly names: CodeNames
 }
 
 /**
- * What a row's law allows it to hold under an attachment: at most one child (an Option, or the one child before its
- * count is read), or exactly one (the one child).
- */
-export type ChildLaw = "atMostOne" | "exactlyOne"
-
-/** How a defect states a child law. */
-const childLawText: { readonly [L in ChildLaw]: string } = {
-	atMostOne: "at most one child",
-	exactlyOne: "exactly one child"
-}
-
-/**
  * A row's children under an attachment that the law its delivery rests on excludes: the database holds a state the
- * proof says it cannot, so it is a defect, never a refusal, and the read dies with it. It names the attachment, the law
+ * proof says it cannot, so it is a defect, never a refusal, and the read dies with it. It names the attachment
  * and how many children the row held, never a first of several taken silently.
  */
 export class UnlawfulDelivery extends Defect {
 	readonly _tag = "UnlawfulDelivery" as const
 	readonly attachment: string
-	readonly law: ChildLaw
 	readonly children: number
 
-	constructor(fields: {
-		readonly attachment: string
-		readonly law: ChildLaw
-		readonly children: number
-	}) {
+	constructor(fields: { readonly attachment: string; readonly children: number }) {
 		super(
 			[
 				{
 					at: [],
-					what: `a row holds ${fields.children} children under the attachment ${fields.attachment}, which its law allows ${childLawText[fields.law]}`
+					what: `a row holds ${fields.children} children under the attachment ${fields.attachment}, which its law allows exactly one child`
 				}
 			],
 			[]
 		)
 		this.attachment = fields.attachment
-		this.law = fields.law
 		this.children = fields.children
 	}
 
@@ -387,11 +356,11 @@ export class UnlawfulDelivery extends Defect {
 }
 
 /**
- * Whether a delivery the analysis proved licenses the stated one: an array always; an Option where at most one child
- * is proved; the one child only where exactly one is.
+ * Whether a delivery the analysis proved licenses the stated one: an array always; the one child only where exactly one
+ * is proved.
  */
 export const licenses = (proved: Delivery, stated: Delivery): boolean =>
-	stated === "array" || proved === "one" || (stated === "option" && proved === "option")
+	stated === "array" || proved === "one"
 
 /**
  * Where a record's fields are in its statement's rows: each public column's position among a row's cells, and each
@@ -509,7 +478,7 @@ export interface RecordField<out A> extends Phantom<{ readonly host: A }> {
  * - A record (a relation's facts, a query's head, a ChangeSet's read-backs) is assembled from its fields by
  *   schema/record.ts, the one place TypeScript is told a record's type: a homomorphic mapped type over a runtime record
  *   is beyond what it can check, however the record is built.
- * - An attachment delivers its child's records in the delivery its author stated, an array, an Option or the one
+ * - An attachment delivers its child's records in the delivery its author stated, an array or the one
  *   child, read from the child statement's rows the runtime grouped under each parent row.
  *
  * Conversion trusts its input: grizzle's own SQL wrote every text, under the type the compiler declared for its column,

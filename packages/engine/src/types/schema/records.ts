@@ -24,8 +24,8 @@
  *   field (KeyField) carried down to its children as they are, so each level is typed off the key of the level above
  *   and what its own attachment states, never by reading the relations above it, and is one type for one child
  *   whichever copy of the attachment tree the checker read it from (ChildRelation).
- * - Its law over its parent: an array is the ordered family of its parent's count at the attachment's name; an option
- *   is contained in its parent; one mirrors its parent.
+ * - Its law over its parent: an array is the ordered family of its parent's count at the attachment's name; one
+ *   mirrors its parent.
  */
 import type { AdditionIn } from "#compiler/types/changeset/changeset.ts"
 import type {
@@ -53,7 +53,6 @@ import type {
 } from "#compiler/types/query/query.ts"
 import type { Fact, Relation } from "#compiler/types/schema/relation.ts"
 import type {
-	Containment,
 	Fin,
 	Mirrors,
 	OrderedFamily,
@@ -149,7 +148,7 @@ export type RecordApart<Stem extends string, Owner, Key, Q, Names> = RecordsHeld
  * query whole; the checker relates two such unions by the alias's variance, which it measures by instantiating the
  * recursion over markers, a tree no level ends, and infers through the arguments into the queries: TS2589 where a
  * fragment's statements, a tuple of laws over the records beside the records' laws, are read back
- * (records of a document scan, an array of nodes each with options and arrays under it). Unboxed, the union is its
+ * (records of a document scan, an array of nodes each with one child and arrays under it). Unboxed, the union is its
  * members, each relation and law one type for one child (ChildRelation), related member by member, each by identity.
  * Distributed again without boxes (`U extends unknown ? U : never`), a union maps to itself: the union the recursion
  * made, alias and all.
@@ -616,7 +615,7 @@ type ApartRelations<Nm extends AnyNaming, Prefix extends string, PN extends stri
 		  >
 }[keyof At & string]
 
-/** The law of the child relation C of a delivery D under P named N: its family, containment or mirror of P. */
+/** The law of the child relation C of a delivery D under P named N: its family or mirror of P. */
 type DeliveryLaw<
 	D,
 	P extends RecordsParent,
@@ -624,11 +623,9 @@ type DeliveryLaw<
 	C extends RecordsParent
 > = D extends "array"
 	? OrderedFamily<Side<C, C["primaryKey"]>, Fin<P, N>>
-	: D extends "option"
-		? Containment<Side<C, C["primaryKey"]>, Side<P, P["primaryKey"]>>
-		: D extends "one"
-			? Mirrors<Side<C, C["primaryKey"]>, Side<P, P["primaryKey"]>>
-			: never
+	: D extends "one"
+		? Mirrors<Side<C, C["primaryKey"]>, Side<P, P["primaryKey"]>>
+		: never
 
 /** The laws of the attachments At under P, of key PK, at any depth: each child's over its parent. */
 type AttachedLaws<Nm extends AnyNaming, Prefix extends string, P extends RecordsParent, PK, At> = {

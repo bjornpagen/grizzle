@@ -12,7 +12,6 @@ import {
 	DbConfigRefused,
 	ServedLoginRefused
 } from "#adapter/errors/failures.ts"
-import { rowOptions } from "#adapter/options.ts"
 import { type PageRuntime, pageRuntimeOf } from "#adapter/page/template.ts"
 import { readParams } from "#adapter/reader/params.ts"
 import { type ParamCodecs, paramCodecs } from "#adapter/reader/relations.ts"
@@ -483,7 +482,7 @@ const rolesOf = <E>(
 ): Result.Result<Arr.NonEmptyReadonlyArray<LoadedRole>, E> =>
 	Result.gen(function* () {
 		const codes = rosterCodebook(file.rosters)
-		const bind: BindContext = { options: rowOptions, names: codeNames(codes) }
+		const bind: BindContext = { names: codeNames(codes) }
 		const patterns = ServedPatterns.of(file.matchers)
 		/** The file's closed relations indexed for the host's reads, each once for the login (fill.ts closedTableOf). */
 		const closed = closedTableOf(file.closed)
