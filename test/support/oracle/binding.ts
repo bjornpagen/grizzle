@@ -16,23 +16,36 @@ import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { Binding } from "#compiler/runtime/write/binding.ts"
 import { endColumns, rowLayout } from "#compiler/write/family/statements.ts"
-import type { EnumeratedInput, SlotGroup, WriteFrontend } from "#compiler/write/frontend/compile.ts"
+import type {
+	EnumeratedInput,
+	SlotAt,
+	SlotGroup,
+	WriteFrontend
+} from "#compiler/write/frontend/compile.ts"
 import type { Proposal } from "#compiler/write/insert/statement.ts"
 
-/** Which facts of a member slot its statement proposes, by the law model: an INSERT into a relation of drawn or
- * accumulated fields proposes only those at no stored key, but for a generated addition; anything else every one. */
-const proposalOf = (frontend: WriteFrontend, stratum: StratumAt, slot: ParamId): Proposal => {
-	const action = Arr.findFirst(
-		frontend.ir.strata[stratum]?.actions ?? [],
-		(a) => a.source.kind !== "described" && a.source.slot === slot
-	)
-	if (Option.isNone(action) || action.value.op !== "insert") {
+/** Which facts of a member slot its statement proposes, by the law model: a slot of a family's member relation, which its
+ * family's statements write, every one; any other slot's its stratum's action of it, which must exist, an INSERT into a
+ * relation of drawn or accumulated fields proposing only those at no stored key, but for a generated addition, anything
+ * else every one. */
+const proposalOf = (frontend: WriteFrontend, at: SlotAt, slot: ParamId): Proposal => {
+	const relation = at.group.relation.name
+	if (Arr.some(frontend.laws.families, (f) => f.member.name === relation)) {
 		return "every"
 	}
-	return Arr.some(
-		action.value.info.relation.heading,
-		(f) => f.writing.kind === "drawn" || f.writing.kind === "accumulated"
+	const stratum = at.group.stratum
+	const action = defined(
+		Arr.findFirst(
+			defined(frontend.ir.strata[stratum], `the stratum of member slot ${slot}`).actions,
+			(a) => a.source.kind !== "described" && a.source.slot === slot
+		).pipe(Option.getOrUndefined),
+		`the action of member slot ${slot}`
 	)
+	return action.op === "insert" &&
+		Arr.some(
+			action.info.relation.heading,
+			(f) => f.writing.kind === "drawn" || f.writing.kind === "accumulated"
+		)
 		? "unstored"
 		: "every"
 }
@@ -227,7 +240,7 @@ const membersAgree = (frontend: WriteFrontend, binding: Binding): void => {
 	for (const [slot, at] of frontend.slotsById) {
 		assert.equal(
 			binding.proposals.get(slot),
-			proposalOf(frontend, at.group.stratum, slot),
+			proposalOf(frontend, at, slot),
 			`the proposal of member slot ${slot}`
 		)
 	}

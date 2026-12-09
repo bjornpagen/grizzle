@@ -1,13 +1,5 @@
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
-import {
-	Array as Arr,
-	Effect,
-	pipe,
-	Record as Rec,
-	Result,
-	type Scope,
-	String as Str
-} from "effect"
+import { Array as Arr, Effect, Record as Rec, Result, type Scope } from "effect"
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import type { ApplyError, OpenError } from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
@@ -315,24 +307,48 @@ export const privilegeProblems = (
 		const problems: Array<string> = []
 		const role = t.writer
 		for (const r of Arr.flatMap(t.schema.groups, (g) => g.relations)) {
-			const table = pipe(t.laws.table(r.name), Str.replaceAll("'", "''"))
-			const rows = yield* s.admin.queryValues(
-				`SELECT pg_catalog.has_any_column_privilege($1::name, '${table}'::regclass, 'UPDATE')::text, pg_catalog.has_table_privilege($1::name, '${table}'::regclass, 'TRUNCATE')::text, pg_catalog.has_table_privilege($1::name, '${table}'::regclass, 'DELETE')::text`,
-				[role]
+			const answer = yield* s.admin.queryValues(
+				"SELECT pg_catalog.has_any_column_privilege($1::name, $2::pg_catalog.regclass, 'UPDATE')::text, pg_catalog.has_table_privilege($1::name, $2::pg_catalog.regclass, 'TRUNCATE')::text, pg_catalog.has_table_privilege($1::name, $2::pg_catalog.regclass, 'DELETE')::text",
+				[role, t.laws.table(r.name)]
 			)
-			const [update, truncate, deletes] = rows[0] ?? []
-			if (!r.mutable && update === "true") {
+			const { update, truncate, deletes } = privilegesOf(r.name, answer)
+			if (!r.mutable && update) {
 				problems.push(`${role} may UPDATE the closed ${r.name}`)
 			}
-			if (!r.mutable && deletes === "true") {
+			if (!r.mutable && deletes) {
 				problems.push(`${role} may DELETE the closed ${r.name}`)
 			}
-			if (truncate === "true") {
+			if (truncate) {
 				problems.push(`${role} may TRUNCATE ${r.name}`)
 			}
 		}
 		return problems
 	})
+
+/** A privilege cell's answer: has_*_privilege's boolean as text, 'true' or 'false'; anything else is a defect. */
+const privilegeHeld = (relation: string, cell: unknown): boolean => {
+	if (cell === "true" || cell === "false") {
+		return cell === "true"
+	}
+	throw new Error(`${relation}: a privilege answer is no boolean (${String(cell)})`)
+}
+
+/** The privilege query's answer, exactly one row of three booleans; any other shape is a defect. */
+const privilegesOf = (
+	relation: string,
+	rows: ReadonlyArray<ReadonlyArray<unknown>>
+): { readonly update: boolean; readonly truncate: boolean; readonly deletes: boolean } => {
+	const [row, ...rest] = rows
+	if (row === undefined || rest.length > 0 || row.length !== 3) {
+		throw new Error(`${relation}: the privilege query answers no single row of three cells`)
+	}
+	const [update, truncate, deletes] = row
+	return {
+		update: privilegeHeld(relation, update),
+		truncate: privilegeHeld(relation, truncate),
+		deletes: privilegeHeld(relation, deletes)
+	}
+}
 
 /**
  * Resets the installation to `facts`, the group's (step 1 of the header), by the one reset of a test's tables
@@ -378,13 +394,24 @@ export interface GroupState {
 	readonly relations: ReadonlyMap<string, FactsByTexts>
 }
 
+/** A stored cell, read as its column's text (`::text`, every column NOT NULL); any other cell is a defect. */
+const storedText = (r: WRelation, column: string, cell: unknown): string => {
+	if (typeof cell === "string") {
+		return cell
+	}
+	throw new Error(`${r.name}.${column}: a stored cell is no text (${String(cell)})`)
+}
+
 /** A relation's stored rows as facts by identity; a row that is no admissible fact, or a repeated fact, is a defect. */
 const storedFacts = (r: WRelation, rows: ReadonlyArray<ReadonlyArray<unknown>>): FactsByTexts => {
 	const heading = Arr.map(r.columns, (c) => ({ name: c.name, spec: typeInfo[c.kind].spec }))
 	const facts = new TupleMap<FactTexts, Fact>()
 	for (const row of rows) {
 		const fact = Rec.fromEntries(
-			Arr.map(r.columns, (c, i) => [c.name, typeInfo[c.kind].parse(String(row[i]))] as const)
+			Arr.map(
+				r.columns,
+				(c, i) => [c.name, typeInfo[c.kind].parse(storedText(r, c.name, row[i]))] as const
+			)
 		)
 		const admitted = factIdentity(heading, fact)
 		if (!admitted.ok) {

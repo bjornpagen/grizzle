@@ -6,14 +6,14 @@ interface TextAnswer {
 	readonly rows: ReadonlyArray<ReadonlyArray<string>>
 }
 
-/** Rows as an answer's: each row's texts, the rows sorted by their joined texts, repeats dropped. */
+/** The order of rows: their texts compared in turn, then the shorter first. */
+const rowOrder = Order.Array(Order.String)
+
+/** Rows as an answer's: each row's texts, the rows sorted by their texts in turn, repeats dropped. */
 export const textAnswer = (
 	columns: ReadonlyArray<string>,
 	rows: ReadonlyArray<ReadonlyArray<string>>
-): TextAnswer => {
-	const keyed = new Map(Arr.map(rows, (row) => [Arr.join(row, "\u0001"), row]))
-	return {
-		columns,
-		rows: Arr.map(Arr.sort([...keyed.keys()], Order.String), (k) => keyed.get(k) ?? [])
-	}
-}
+): TextAnswer => ({
+	columns,
+	rows: Arr.dedupeAdjacentWith(Arr.sort(rows, rowOrder), (a, b) => rowOrder(a, b) === 0)
+})

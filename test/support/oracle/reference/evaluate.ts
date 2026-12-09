@@ -1046,9 +1046,6 @@ const freeColumnsOf = (reach: ReadonlySet<RelNode>): ReadonlyArray<ColumnRef> =>
 const freeRefsOf = (reach: ReadonlySet<RelNode>): ReadonlySet<NodeId> =>
 	new Set(Arr.map(freeColumnsOf(reach), (c) => c.node))
 
-/** Each region's reading order, worked out once (readingOrder). */
-const readingOrders = new WeakMap<NodeOf<"MatchRegion">, ReadonlyArray<Occurrence>>()
-
 /**
  * The order the reference reads a region's occurrences in. The region is order-free: a navigated read
  * (analysis/theory/navigate.ts navigateQuery) may hold an inlined import correlated with a variable of the region before
@@ -1061,10 +1058,6 @@ const readingOrders = new WeakMap<NodeOf<"MatchRegion">, ReadonlyArray<Occurrenc
  * it; occurrences that read one another round keep their own order, and their reads fail as they did.
  */
 const readingOrder = (node: NodeOf<"MatchRegion">): ReadonlyArray<Occurrence> => {
-	const known = readingOrders.get(node)
-	if (known !== undefined) {
-		return known
-	}
 	const bySource = new Map(Arr.map(node.occurrences, (o) => [o.source.id, o] as const))
 	const given = new Set(Arr.map(node.correlated, (c) => c.var.name))
 	const reads = Arr.map(node.occurrences, (o) => {
@@ -1104,7 +1097,6 @@ const readingOrder = (node: NodeOf<"MatchRegion">): ReadonlyArray<Occurrence> =>
 		}
 		pending = Arr.filter(pending, (r) => r !== next)
 	}
-	readingOrders.set(node, order)
 	return order
 }
 
@@ -1185,6 +1177,8 @@ export class Reference {
 	readonly input: ReferenceInput
 	/** Whether each node of the DAG is closed, by node. */
 	readonly #closed: ReadonlyMap<RelNode, boolean>
+	/** Each region of the DAG's reading order (readingOrder), worked out once as the reference is made. */
+	readonly #readingOrders: ReadonlyMap<NodeOf<"MatchRegion">, ReadonlyArray<Occurrence>>
 	/** Each closed node's settled set, or what its evaluation threw, filled in topological order by settle. */
 	readonly #settled = new Map<RelNode, Result.Result<RelationValue, unknown>>()
 	/** The current state of each Recursive node being iterated, as the relation its SelfRef denotes. */
@@ -1195,7 +1189,18 @@ export class Reference {
 	protected constructor(dag: RelDag, input: ReferenceInput) {
 		this.dag = dag
 		this.input = input
-		this.#closed = new Map(Arr.map(topoOrder(dag), (node) => [node, isClosed(node)] as const))
+		const nodes = topoOrder(dag)
+		this.#closed = new Map(Arr.map(nodes, (node) => [node, isClosed(node)] as const))
+		this.#readingOrders = new Map(
+			Arr.flatMap(nodes, (node) =>
+				node.kind === "MatchRegion" ? [[node, readingOrder(node)] as const] : []
+			)
+		)
+	}
+
+	/** A region's reading order, worked out as the reference was made. */
+	readingOrder(node: NodeOf<"MatchRegion">): ReadonlyArray<Occurrence> {
+		return defined(this.#readingOrders.get(node), `${node.id}, a region of the reference's DAG`)
 	}
 
 	/** The reference of a case: its DAG's closed sets settled. */
@@ -2019,7 +2024,7 @@ export class Reference {
 	regionPlans(node: NodeOf<"MatchRegion">): Option.Option<ReadonlyArray<OccurrencePlan>> {
 		const bound = new Set(Arr.map(node.correlated, (c) => c.var))
 		const plans: Array<OccurrencePlan> = []
-		for (const o of readingOrder(node)) {
+		for (const o of this.readingOrder(node)) {
 			plans.push(occurrencePlan(o, bound))
 			for (const b of o.bindings) {
 				bound.add(b.var)
@@ -2107,7 +2112,7 @@ export class Reference {
 
 	/** match as its definition reads: every combination of the occurrences' tuples, by nested loops in reading order. */
 	matchByDefinition(node: NodeOf<"MatchRegion">, scope: Bindings): ReadonlyArray<Row> {
-		const occurrences = readingOrder(node)
+		const occurrences = this.readingOrder(node)
 		const out: Array<Row> = []
 		const regionTuple = (values: ReadonlyMap<VarDecl, Value>): Tuple => {
 			const tuple = new Map<string, Value>()

@@ -470,7 +470,7 @@ export const answerOf = (
 ) =>
 	textAnswer(
 		columns,
-		Arr.map(rows, (r) => Arr.map(columns, (c) => r[c] ?? ""))
+		Arr.map(rows, (r) => Arr.map(columns, (c) => defined(r[c], `the row's ${c}`)))
 	)
 
 export const hostRows = (

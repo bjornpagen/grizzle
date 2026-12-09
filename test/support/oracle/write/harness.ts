@@ -1291,26 +1291,34 @@ export const runCase = (
 		for (const realization of realizationsOf(program)) {
 			note(realization)
 		}
-		const outcomes: Array<Result.Result<WriteOutcome, unknown>> = []
-		for (const artifact of ["optimized", "conservative"] as const) {
-			yield* resetGroup(t, group, facts)
-			const applied = yield* applyWith(t, entries[artifact].entry, changes, params, perturbation)
-			const state = yield* readGroup(t, group)
-			outcomes.push(applied.outcome)
-			if (applied.flights > 0) {
-				note("flight logged")
-			}
-			for (const p of judgeWrite(group, c, expected, applied.outcome, state)) {
-				problems.push(`${artifact}: ${p}`)
-			}
-			if (problems.length > 0) {
-				problems.push(`${artifact} outcome: ${printOutcome(applied.outcome)}`)
-			}
-		}
-		const [optimized, conservative, ...others] = outcomes
-		if (optimized !== undefined && conservative !== undefined && others.length === 0) {
-			appendAll(problems, agreement(["optimized", optimized], ["conservative", conservative]))
-		}
+		/** One artifact applied from the reset facts and judged: its outcome and its own problems. */
+		const applyArtifact = (artifact: "optimized" | "conservative") =>
+			Effect.gen(function* () {
+				yield* resetGroup(t, group, facts)
+				const applied = yield* applyWith(t, entries[artifact].entry, changes, params, perturbation)
+				const state = yield* readGroup(t, group)
+				if (applied.flights > 0) {
+					note("flight logged")
+				}
+				const judged = Arr.map(
+					judgeWrite(group, c, expected, applied.outcome, state),
+					(p) => `${artifact}: ${p}`
+				)
+				return {
+					outcome: applied.outcome,
+					problems: Arr.isReadonlyArrayNonEmpty(judged)
+						? [...judged, `${artifact} outcome: ${printOutcome(applied.outcome)}`]
+						: []
+				}
+			})
+		const optimized = yield* applyArtifact("optimized")
+		const conservative = yield* applyArtifact("conservative")
+		appendAll(problems, optimized.problems)
+		appendAll(problems, conservative.problems)
+		appendAll(
+			problems,
+			agreement(["optimized", optimized.outcome], ["conservative", conservative.outcome])
+		)
 		/**
 		 * The second reading: the facts stored otherwise through a fresh reset, another order and one value in its next
 		 * spelling, and the side db.apply runs applied again under the complement of the case's plan. Its answer is a
@@ -1327,9 +1335,7 @@ export const runCase = (
 		const readAgain = `optimized, read again over its facts stored otherwise (${restored.reordered ? "reordered" : "in their order"}, ${restored.respelled ? "one value respelled" : "no value respelled"}), ${printPerturbation(secondPlan)}`
 		const againProblems = [
 			...judgeWrite(group, c, expected, again.outcome, againState),
-			...(optimized === undefined
-				? []
-				: agreement(["optimized", optimized], ["optimized read again", again.outcome]))
+			...agreement(["optimized", optimized.outcome], ["optimized read again", again.outcome])
 		]
 		for (const p of againProblems) {
 			problems.push(`${readAgain}: ${p}`)
@@ -1391,11 +1397,11 @@ export const runCase = (
 			if (Arr.some(program.artifact.statements, (s) => s.step.kind === "single")) {
 				note("a single statement refused by a law")
 			}
-			const metKind = Option.flatMap(Arr.head(outcomes), (met) =>
+			const met = optimized.outcome
+			const metKind =
 				Result.isSuccess(met) && met.success.kind === "invariant-rejected"
 					? refusalKind(t, group, Arr.headNonEmpty(met.success.refused.laws))
 					: Option.none()
-			)
 			if (Option.isSome(metKind)) {
 				note(metKind.value)
 			}
