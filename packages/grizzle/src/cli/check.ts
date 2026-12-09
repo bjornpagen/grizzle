@@ -235,7 +235,7 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 				draft.success.change === "none" &&
 				Option.isSome(recorded) &&
 				recorded.value.kind === "files" &&
-				!derivedHolds(recorded.value.derived, draft.success.derived)
+				!derivedHolds(recorded.value, draft.success)
 			) {
 				at("derivedFacts", schema.declared, refusalText.derivedFacts.problem)
 			}

@@ -45,8 +45,9 @@ export const emptySnapshot = (input: {
 })
 
 /**
- * The seal of a committed snapshot's JSON value, both its files joined (joinedSnapshot): the digest of every property
- * of it, in the domain `manifest-` and its format, its files' shape among it (core/format.ts formatOf), its
+ * The seal of a committed snapshot's JSON value, both its files joined whole (joinedSnapshot): its record with the
+ * derived runtime facts and the report beside it (build.ts sealedForm), so no member of either file stands outside it;
+ * the digest of every property of it, in the domain `manifest-` and its format, its files' shape among it (core/format.ts formatOf), its
  * fingerprint included, over the value JSON gave: so a seal holds only over a record written under this grizzle's
  * shape, and one relabelled with this format is refused as a hand edit is. manifest.json carries it, since
  * no reader can digest its fingerprint again from a record, which holds a PL/pgSQL function's and a constant's body
@@ -113,14 +114,23 @@ export const writeJsonText = (value: unknown): Result.Result<TextChunks, Compile
 
 /**
  * A snapshot's two files joined (joinedSnapshot): the record, the JSON form of the committed snapshot whole, its
- * fingerprint included, with the seal manifest.json carries over it and snapshot.json's derived runtime facts as
- * recorded, kept out of the content, absent from a file that holds none.
+ * fingerprint included; snapshot.json's derived runtime facts and manifest.json's report as recorded, kept out of the
+ * content, absent from a file that holds none; and the seal manifest.json carries over the three (sealedValue).
  */
 export interface JoinedSnapshot {
 	readonly content: Readonly<Record<string, unknown>>
-	readonly seal: unknown
 	readonly derived: unknown
+	readonly report: unknown
+	readonly seal: unknown
 }
+
+/** The value a joined snapshot's seal digests (snapshotSeal): its content with its derived facts and report beside it,
+ * as build.ts sealedForm writes it. */
+export const sealedValue = (joined: JoinedSnapshot): Readonly<Record<string, unknown>> => ({
+	...joined.content,
+	derived: joined.derived,
+	report: joined.report
+})
 
 /** A member a snapshot file must hold that it does not: no pair grizzle wrote. */
 const unjoined = (file: string, at: ReadonlyArray<string>, what: string): CompileError =>
@@ -129,8 +139,8 @@ const unjoined = (file: string, at: ReadonlyArray<string>, what: string): Compil
 /**
  * The JSON form of a whole snapshot from the JSON values of its two files, the layout writeSnapshot writes undone:
  * manifest.json's members and snapshot.json's, which share none, each roster's codes put back into the record of the
- * theory manifest.json holds for it, manifest.json's seal and snapshot.json's derived runtime facts set apart from the
- * snapshot. A pair that does not join so, or of another format than this grizzle's, is refused as MalformedArtifact;
+ * theory manifest.json holds for it, manifest.json's seal and report and snapshot.json's derived runtime facts set apart
+ * from the snapshot. A pair that does not join so, or of another format than this grizzle's, is refused as MalformedArtifact;
  * what joins is trusted only once its seal holds over the whole (the shell's boundary/snapshot.ts).
  */
 export const joinedSnapshot = (
@@ -178,11 +188,12 @@ export const joinedSnapshot = (
 	if (!Object.hasOwn(migration, "seal")) {
 		return Result.err(unjoined(manifestFileName, ["seal"], "carrying the seal of both files"))
 	}
-	const { seal, ...members } = migration
+	const { seal, report, ...members } = migration
 	return Result.map(joinedManifest(migration["manifest"]), (manifest) => ({
 		content: { ...members, ...served, theory: { ...theory, relations: joined }, manifest },
-		seal,
-		derived
+		derived,
+		report,
+		seal
 	}))
 }
 

@@ -14,7 +14,7 @@ import type {
 	StoredIndexRequest,
 	WorkloadAccess
 } from "#compiler/ir/products.ts"
-import type { FkCycles } from "#compiler/laws/model/model.ts"
+import type { FkCycles, ProbedSides } from "#compiler/laws/model/model.ts"
 import type { ReferenceChoice } from "#compiler/laws/model/plan.ts"
 import type { LivePlan, LiveSource } from "#compiler/live/notify.ts"
 import type { ClosedNames } from "#compiler/physical/ddl/constants.ts"
@@ -28,22 +28,24 @@ import type { SqlStatement } from "#compiler/sql/ast.ts"
 
 /**
  * The runtime file of one declared schema's snapshot, in its migrations directory: what an application imports for
- * DbLayer.make, the members a layer reads (ServedSnapshot) and the fingerprint of the whole snapshot.
+ * DbLayer.make, the members a layer reads (ServedSnapshot) and the fingerprint of the whole snapshot. It holds nothing
+ * only a reviewer reads: the installation's report (SnapshotReport) is manifest.json's.
  */
 export const snapshotFileName = "snapshot.json"
 
 /**
  * The migration file of one declared schema's snapshot, beside snapshot.json: every member of the snapshot that file does
- * not hold, which only `grizzle generate`, check, drift and migrate read.
+ * not hold, which only `grizzle generate`, check, drift and migrate read, the installation's report (SnapshotReport),
+ * and the seal of both files whole.
  */
 export const manifestFileName = "manifest.json"
 
 /**
  * The texts of a snapshot's two files as `grizzle generate` writes them (build.ts writeSnapshot) and every reader reads
  * them, each as its chunks (grizzle-text TextChunks): snapshot.json and manifest.json, which hold each member of the
- * committed snapshot (DeploySnapshot) once between them, under the one fingerprint snapshot.json records of its content
- * and the one seal manifest.json carries over both, and snapshot.json the derived facts beside it: what the files hold
- * is SnapshotFile.
+ * committed snapshot (DeploySnapshot) once between them, under the one fingerprint snapshot.json records of its content,
+ * snapshot.json the derived runtime facts beside it and manifest.json the installation's report, all under the one seal
+ * manifest.json carries over both files whole: what the files hold is SnapshotFile.
  */
 export interface SnapshotFiles {
 	readonly snapshot: TextChunks
@@ -245,24 +247,28 @@ export type SnapshotContent = SnapshotMembers<InstallationManifest<SqlStatement>
  * and a constant's, each by its header, a function with its source's digest, and no object's reasons, state or phase,
  * which no reader of a committed snapshot reads. The record is what a draft reads of the installation it migrates from,
  * where only the record can say what is installed, since the schema has changed since, and what the drift check judges
- * a database by; manifest.json is sealed by its own digest over the whole record, its fingerprint included (build.ts
- * snapshotSeal), and `grizzle check` holds the record to the one the schemas compile to.
+ * a database by; manifest.json carries the seal of both files whole, the record with its fingerprint and what the files
+ * record beside it (SnapshotFile, build.ts snapshotSeal), and `grizzle check` holds the record to the one the schemas
+ * compile to.
  */
 export interface DeploySnapshot extends SnapshotMembers<RecordedManifest> {
 	readonly fingerprint: SchemaFingerprint
 }
 
 /**
- * What a committed snapshot's two files hold, whose texts are SnapshotFiles: the committed snapshot (DeploySnapshot),
- * the record manifest.json's seal holds, and the installation's derived runtime facts snapshot.json records beside it,
- * outside the seal and the fingerprint (SnapshotDerived). It is the one type `grizzle generate` writes the files from
- * (build.ts writeSnapshot) and a layer reads snapshot.json's facts as (served.ts servedSnapshot), and the type whose
- * shape core/format.ts recordShapes states for the files: so a fact added to the derived facts, as a member added to the
- * record, is a change of their format, and a snapshot.json written before it is refused, never read as holding it.
+ * What a committed snapshot's two files hold, whose texts are SnapshotFiles, every member of it under manifest.json's
+ * one seal (build.ts snapshotSeal): the committed snapshot (DeploySnapshot), under its fingerprint; the installation's
+ * derived runtime facts snapshot.json records beside it (SnapshotDerived); and the installation's report manifest.json
+ * records (SnapshotReport). The derived facts and the report are outside the fingerprint, so neither moves a database's
+ * ledger, and inside the seal, so a hand edit of either is refused as one of the record is. It is the one type `grizzle
+ * generate` writes the files from (build.ts writeSnapshot) and the type whose shape core/format.ts recordShapes states
+ * for the files: so a fact added to the derived facts or the report, as a member added to the record, is a change of
+ * their format, and a file written before it is refused, never read as holding it.
  */
 export interface SnapshotFile {
 	readonly snapshot: DeploySnapshot
 	readonly derived: SnapshotDerived
+	readonly report: SnapshotReport
 }
 
 /**
@@ -285,7 +291,7 @@ export interface ServedSnapshot {
 	readonly constraintToLaw: ConstraintLaws
 	readonly codes: Codebook
 	/** The installation's derived runtime facts, as snapshot.json records them beside its content. */
-	readonly derived: SnapshotFile["derived"]
+	readonly derived: SnapshotDerived
 }
 
 /**
@@ -395,7 +401,8 @@ export type SnapshotTables = Readonly<Record<string, Readonly<Record<string, Sna
 /**
  * The facts snapshot.json records beside the snapshot's content for DbLayer.make, derived from the installation's
  * compile and no part of the content its fingerprint digests, so they change no fingerprint and no database's ledger,
- * though a change of what they hold is one of the files' format (SnapshotFile):
+ * though they are under the seal manifest.json carries, so a hand edit of one is refused as one of the record is, and a
+ * change of what they hold is one of the files' format (SnapshotFile):
  * `grizzle generate` writes them from the compile it drafts from (build.ts derivedOf), and the served compile reads them
  * instead of compiling them again: the facts a level's artifacts compile under (CompileFacts), and every table and
  * stored table the installation installs with its indexes (`tables`), which a login's served file cuts to its
@@ -415,18 +422,6 @@ export interface SnapshotDerived extends CompileFacts {
 	 * domain the installation lacks where it is compiled (physical/install/plan.ts ParamSource `recorded`).
 	 */
 	readonly params: InstalledParams
-	/**
-	 * Each derived relation the installation keeps live, by its declared name, with why (`LiveDerived`): the record a
-	 * consumer reads to see which of its derived relations store no table, every read of one reading its definition,
-	 * and what keeps each from being stored (analysis/derived/storage.ts). No compile reads it.
-	 */
-	readonly liveDerived: Readonly<Record<string, LiveDerived>>
-	/**
-	 * Each rule over a query whose probes of the rows a write adds to a relation read none of them at some occurrence of
-	 * it, by its law's identifier, with each such relation and its proofs (`ProvedRelation`): the record a reviewer
-	 * reads to see why the rule judge holds no block of a law over a relation's added rows. No compile reads it.
-	 */
-	readonly proved: Readonly<Record<string, NonEmptyReadonlyArray<ProvedRelation>>>
 	/**
 	 * The installation's planned queries (physical/planned/graph.ts PlannedGraph): what each of its functions' bodies,
 	 * each trigger's by its event, and each referential action plans, and what each reaches, which a served compile walks
@@ -458,22 +453,42 @@ export interface SnapshotDerived extends CompileFacts {
 }
 
 /**
+ * The installation's report, which manifest.json records under the seal and no compile reads: what a consumer or a
+ * reviewer reads of why the installation is as it is, derived from its compile as the derived facts are (build.ts
+ * reportOf), so no application imports it.
+ */
+export interface SnapshotReport {
+	/**
+	 * Each derived relation the installation keeps live, by its declared name, with why (`LiveDerived`): which of its
+	 * derived relations store no table, every read of one reading its definition, and what keeps each from being stored
+	 * (analysis/derived/storage.ts).
+	 */
+	readonly liveDerived: Readonly<Record<string, LiveDerived>>
+	/**
+	 * Each rule over a query whose probes of the rows a write adds to a relation read none of them at some occurrence of
+	 * it, by its law's identifier, with each such relation and its proofs (`ProvedRelation`): why the rule judge holds no
+	 * block of a law over a relation's added rows.
+	 */
+	readonly proved: Readonly<Record<string, NonEmptyReadonlyArray<ProvedRelation>>>
+}
+
+/**
  * A relation a rule over a query reads that its probes of a write's added rows spare at some occurrence, as
- * snapshot.json records it (laws/model/model.ts CoveredRelation): the relation; each sibling's cover, the relation of
+ * manifest.json's report records it (laws/model/model.ts CoveredRelation): the relation; each sibling's cover, the relation of
  * the stored match beside the occurrence, the field pairs of the containment of its rows into the relation it is read
  * through, and what it pins, every field the occurrence reads (`read`), or a key of a closed relation (`fresh`, every
  * row a write adds of it a row of a new key); or a target's negation of it a sibling arm regains (`clock`, the fields
  * the negation binds and the relation's clocks the sibling reads, each no earlier than a clock of its scope); and the
- * sides of the relation's writes a block of the
- * rule still reads, none where it holds no block of the relation.
+ * sides of the relation's writes a block of the rule still reads (laws/model/model.ts ProbedSides), none where it holds
+ * no block of the relation.
  */
 export interface ProvedRelation {
 	readonly relation: string
 	readonly covers: NonEmptyReadonlyArray<ProvedCover>
-	readonly sides: ReadonlyArray<"added" | "removed">
+	readonly sides: ProbedSides
 }
 
-/** A sibling's cover of an occurrence (ProvedRelation `covers`), as snapshot.json records it. */
+/** A sibling's cover of an occurrence (ProvedRelation `covers`), as manifest.json's report records it. */
 export type ProvedCover =
 	| {
 			readonly kind: "read"
@@ -493,8 +508,8 @@ export type ProvedCover =
 	  }
 
 /**
- * Why the installation keeps a derived relation live (analysis/derived/storage.ts LiveReason), as snapshot.json records
- * it: `notUnitLocal`, the condition of unit-locality its definition lacks, with where; `unboundedUpkeep`, the declared
+ * Why the installation keeps a derived relation live (analysis/derived/storage.ts LiveReason), as manifest.json's report
+ * records it: `notUnitLocal`, the condition of unit-locality its definition lacks, with where; `unboundedUpkeep`, the declared
  * unit its upkeep would re-derive whole, the fields of its unit's key, and why its delta form bounds no upkeep, the
  * condition it lacks and where (core/causes.ts UncheckedDelta); `recursion`, a recursion over a unit no
  * founding write writes whole, which no delta rule keeps, with that unit and its key's fields; `unrepresentable`,

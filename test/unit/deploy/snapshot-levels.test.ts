@@ -27,6 +27,7 @@ import {
 	derivedHolds,
 	derivedOf,
 	finishSnapshot,
+	reportOf,
 	targetState,
 	writeSnapshot
 } from "#compiler/deploy/snapshot/build.ts"
@@ -67,13 +68,11 @@ export const snapshotJsonReadsBackAsTheSnapshotWrittenOfTheSameFingerprintWhatev
 						)
 					)
 				)
-				const files = succeeded(writeSnapshot({ snapshot, derived: derivedOf(installation) }))
+				const computed = { derived: derivedOf(installation), report: reportOf(installation) }
+				const files = succeeded(writeSnapshot({ snapshot, ...computed }))
 				const committed = succeeded(readSnapshot(files))
 				const read = committed.snapshot
-				assert.ok(
-					derivedHolds(committed.derived, derivedOf(installation)),
-					"the derived facts written are the compile's"
-				)
+				assert.ok(derivedHolds(committed, computed), "the derived facts written are the compile's")
 				const lawsOf = (levels: typeof snapshot.levels) =>
 					Arr.map(levels, (l) => Arr.map(l.laws, (law) => law.law))
 				const codesOf = (book: ReturnType<typeof codebookOf>) =>

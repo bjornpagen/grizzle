@@ -242,8 +242,8 @@ export default g.defineConfig({
    server's lock table must hold <n> for <file>'s transaction`, then each marker to resolve as `<file>:<line>: <kind>: <what to do>`, its
    kind `placeholder` or `confirm`, then each loss to decide as `<file>: data loss: <what it loses>: <what to do>`,
    then `next: resolve the markers, then run grizzle check`. With no change it writes nothing and prints `no changes`,
-   unless the derived facts snapshot.json records are out of date or missing, or `manifest.json` is not the record the
-   schemas compile to: then it writes `snapshot.json` and `manifest.json` again, drafts no folder, and prints
+   unless the derived facts snapshot.json records or the report `manifest.json` records are out of date or missing,
+   or `manifest.json` is not the record the schemas compile to: then it writes `snapshot.json` and `manifest.json` again, drafts no folder, and prints
    `next: commit snapshot.json and manifest.json, then run grizzle check`. Beside the
    snapshot it writes `served/<login>.json` for every login of the configuration over the schema: the login's
    workload compiled under that snapshot, every program for every role it runs on, which is what the application
@@ -629,7 +629,7 @@ schema or workload that does not compile) are `check`'s alone.
 | --- | --- |
 | the schemas or their logins differ from snapshot.json (an ungenerated change) | run grizzle generate |
 | a workload program's access differs from snapshot.json (an ungenerated change) | run grizzle generate |
-| the derived facts snapshot.json records differ from the ones the schemas compile to, or are missing (an ungenerated change) | run grizzle generate, which writes snapshot.json again and drafts no migration |
+| the derived facts snapshot.json records or the report manifest.json records differ from the ones the schemas compile to, or are missing (an ungenerated change) | run grizzle generate, which writes snapshot.json and manifest.json again and drafts no migration |
 | manifest.json's record of the snapshot differs from the one the schemas compile to (an ungenerated change) | run grizzle generate, which writes manifest.json again and drafts no migration |
 | the login's served file differs from what its workload compiles to under snapshot.json (an ungenerated change) | run grizzle generate, which writes the served file again |
 | the login has no served file beside snapshot.json (an ungenerated change) | run grizzle generate, which writes the served file |

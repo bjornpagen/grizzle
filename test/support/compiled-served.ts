@@ -12,7 +12,7 @@ import {
 	derivedOf,
 	finishSnapshot,
 	targetState,
-	writeSnapshot
+	writeRuntimeSnapshot
 } from "#compiler/deploy/snapshot/build.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
@@ -201,9 +201,9 @@ export const compiledSnapshots = (
 			snapshot,
 			json: jsonOf(
 				succeeded(
-					writeSnapshot({ snapshot, derived: derivedOf(installation) }),
-					"the base's snapshot files"
-				).snapshot
+					writeRuntimeSnapshot({ snapshot, derived: derivedOf(installation) }),
+					"the base's snapshot.json"
+				)
 			)
 		}
 	})

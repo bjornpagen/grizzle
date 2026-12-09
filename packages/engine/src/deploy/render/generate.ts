@@ -47,6 +47,7 @@ import { assertSourcesAsRecorded } from "#compiler/deploy/render/sources.ts"
 import { recordFile, renderFile, spellFile } from "#compiler/deploy/render/sql.ts"
 import {
 	derivedOf,
+	reportOf,
 	discontinuedRoster,
 	type DraftWorkload,
 	finishSnapshot,
@@ -265,6 +266,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 			change,
 			snapshot,
 			derived: derivedOf(installation),
+			report: reportOf(installation),
 			plan,
 			files:
 				change === "schema"
@@ -380,6 +382,7 @@ const drafted = <F>(planned: PlannedDraft, rendered: RenderedFolder<F>): DraftOf
 	folder: rendered.folder,
 	record: rendered.record,
 	snapshot: planned.snapshot,
+	report: planned.report,
 	derived: planned.derived,
 	plan: planned.plan,
 	files: planned.files

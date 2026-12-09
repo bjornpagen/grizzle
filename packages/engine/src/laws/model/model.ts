@@ -443,13 +443,24 @@ export interface RuleTrigger {
  * A relation a rule over a query reads that its probes of the rows a write adds read no row of at some occurrence, a
  * sibling's rows pinning it (analysis/theory/query.ts Cover), or a sibling arm regaining what a negation of it withdraws
  * (Regained): the relation, each proof, and the sides of its writes a
- * block of the rule still reads (`sides`, none where the judge holds no block of it), what generate records beside the
- * installation of why a law holds no block of a relation's added rows (deploy/snapshot/build.ts provedOf).
+ * block of the rule still reads (`sides`, ProbedSides, none where the judge holds no block of it), what generate records
+ * beside the installation of why a law holds no block of a relation's added rows (deploy/snapshot/build.ts reportOf).
  */
 export interface CoveredRelation {
 	readonly relation: string
 	readonly covers: NonEmptyReadonlyArray<Proved>
-	readonly sides: ReadonlyArray<ProbeSide>
+	readonly sides: ProbedSides
+}
+
+/** Which sides of a relation's writes (ProbeSide) a block of a rule reads: a subset of the two, one of its four. */
+export type ProbedSides = "none" | ProbeSide | "both"
+
+/** The sides a block reads (ProbedSides), by whether it reads the added side, then by whether it reads the removed. */
+const probedSides = {
+	true: { true: "both", false: "added" },
+	false: { true: "removed", false: "none" }
+} as const satisfies {
+	readonly [Added in `${boolean}`]: { readonly [Removed in `${boolean}`]: ProbedSides }
 }
 
 /** One table a rule over a query reads, with what its writes can break of the rule and its trigger's function. */
@@ -1560,9 +1571,9 @@ class Specializer {
 		const covered = [...law.reads].flatMap((name): ReadonlyArray<CoveredRelation> => {
 			const [c, ...cs] = coversOf(rule, name, this.#proofs)
 			const read = tables.find((t) => t.relation.name === name)
-			const sides = (["added", "removed"] as const).filter(
-				(side) => read !== undefined && touchedOn(read.touches, side) !== undefined
-			)
+			const reads = (side: ProbeSide): boolean =>
+				read !== undefined && touchedOn(read.touches, side) !== undefined
+			const sides = probedSides[`${reads("added")}`][`${reads("removed")}`]
 			return c === undefined ? [] : [{ relation: name, covers: [c, ...cs], sides }]
 		})
 		return { law, rule, holder, part, named, tables: [first, ...rest], covered }

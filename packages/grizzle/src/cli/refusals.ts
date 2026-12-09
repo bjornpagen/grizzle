@@ -40,8 +40,8 @@ export const refusalText = {
 	},
 	derivedFacts: {
 		problem:
-			"the derived facts snapshot.json records differ from the ones the schemas compile to, or are missing (an ungenerated change)",
-		fix: "run grizzle generate, which writes snapshot.json again and drafts no migration"
+			"the derived facts snapshot.json records or the report manifest.json records differ from the ones the schemas compile to, or are missing (an ungenerated change)",
+		fix: "run grizzle generate, which writes snapshot.json and manifest.json again and drafts no migration"
 	},
 	manifestRecord: {
 		problem:

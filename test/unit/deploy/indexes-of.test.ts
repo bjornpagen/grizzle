@@ -29,6 +29,7 @@ import {
 	derivedOf,
 	finishSnapshot,
 	noWorkload,
+	reportOf,
 	targetState,
 	writeSnapshot
 } from "#compiler/deploy/snapshot/build.ts"
@@ -85,7 +86,13 @@ export const indexesOfNamesEachIndexsReasonsAndKeyColumnsInOrderAndMappedThrough
 					})
 				)
 				const snapshot = succeeded(finishSnapshot(content))
-				const files = succeeded(writeSnapshot({ snapshot, derived: derivedOf(installation) }))
+				const files = succeeded(
+					writeSnapshot({
+						snapshot,
+						derived: derivedOf(installation),
+						report: reportOf(installation)
+					})
+				)
 				const read = succeeded(readSnapshot(files)).snapshot
 				const laws = lawColumnLaws(content)
 				const expected = Arr.map(manifestIndexes(content), (index): Compared => {

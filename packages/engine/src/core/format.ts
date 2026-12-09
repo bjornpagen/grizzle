@@ -30,9 +30,9 @@ export type FormattedFile = (typeof formattedFiles)[number]
 
 /**
  * The shape of what each file grizzle reads back holds: the SHA-256 digest of the structure of its type, a committed
- * snapshot's what its two files hold (deploy/snapshot/types.ts SnapshotFile), the record its seal holds and the derived
- * runtime facts snapshot.json records beside it, a meta.json's the meta it seals (deploy/render/folder.ts
- * MigrationMeta), a served file's served/forms.ts ServedFile, every object, member and
+ * snapshot's what its two files hold (deploy/snapshot/types.ts SnapshotFile), the record, the derived runtime facts
+ * snapshot.json records beside it and the report manifest.json records, all three under its seal, a meta.json's the
+ * meta it seals (deploy/render/folder.ts MigrationMeta), a served file's served/forms.ts ServedFile, every object, member and
  * statement kind it holds resolved, names, comments and order aside (test/support/record-shape.ts recordShapeOf, which
  * the unit test record-shape.test.ts holds these to). A kind of
  * object a snapshot may hold is one of its type's members, so the shape digests the roster of them, and a kind's
@@ -51,15 +51,15 @@ export type FormattedFile = (typeof formattedFiles)[number]
  * @formatConstant each file's shape: the digest of its type, by test/support/record-shape.ts
  */
 export const recordShapes: { readonly [F in FormattedFile]: string } = {
-	snapshot: "e00c18b8fd000e77b51108cb6e6eb1b4e210e082371daf50e6ba68b4842789db",
+	snapshot: "569a8e1bf40da4d074c0aac1637ecf42c2c87cef0e0a1c11bc2c1ff9240ca54b",
 	meta: "673110c2f92dbe62c8160235f990423684e02c807c33c0396cea77539461997f",
 	served: "0d0ca0e50bd0a15595a3c60dfa0c3f3c7bc4c2d79e86c4b9cc52f759fc48ce5a"
 }
 
 /**
  * The format each formatted file records: this grizzle's format and its shape (recordShapes), `<format>:<shape>`. A
- * committed snapshot's seal digests its record under it (deploy/snapshot/read.ts snapshotSeal), and a meta.json's its
- * meta (deploy/render/folder.ts metaSeal).
+ * committed snapshot's seal digests what both its files hold under it (deploy/snapshot/read.ts snapshotSeal), and a
+ * meta.json's its meta (deploy/render/folder.ts metaSeal).
  */
 export const formatOf: { readonly [F in FormattedFile]: string } = {
 	snapshot: `${artifactFormat}:${recordShapes.snapshot}`,

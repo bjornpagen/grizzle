@@ -1,6 +1,6 @@
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { trusted } from "#compiler/core/trusted.ts"
-import { derivedOf, writeSnapshot } from "#compiler/deploy/snapshot/build.ts"
+import { derivedOf, writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -21,7 +21,7 @@ export const snapshotValue = (
 ): { readonly fingerprint: string } =>
 	snapshotJson(
 		succeeded(
-			writeSnapshot({ snapshot, derived: derivedOf(installation) }),
-			"the installation's snapshot files"
-		).snapshot
+			writeRuntimeSnapshot({ snapshot, derived: derivedOf(installation) }),
+			"the installation's snapshot.json"
+		)
 	)

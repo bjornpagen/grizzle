@@ -12,9 +12,10 @@ import { formatOf } from "#compiler/core/format.ts"
  * of d76a61066 records it, is check's snapshotFormat finding alone, carrying the format it records and this grizzle's,
  * its fix the installation drafted afresh, and generate and names refuse it at the stage format, writing nothing
  * (cli/committed.ts SnapshotFormat, the one refusal every command reads); a manifest.json sealed under a domain that
- * names no format, one edited by hand under its seal, and a record of another shape relabelled with this grizzle's
- * format, sealed under this format's number, read as no snapshot, check's unreadableSnapshot finding alone, which generate
- * refuses at the stage snapshot; a sealed record that is not the one the schemas compile to is check's manifestRecord
+ * names no format, one edited by hand under its seal, a snapshot.json whose derived runtime facts or a manifest.json
+ * whose report is edited by hand under it, and a record of another shape relabelled with this grizzle's format, sealed
+ * under this format's number, read as no snapshot, check's unreadableSnapshot finding alone, which generate refuses at
+ * the stage snapshot; a sealed record that is not the one the schemas compile to is check's manifestRecord
  * finding, which generate writes back as the record, drafting no folder and leaving snapshot.json as it was.
  *
  * A case takes the committed directory of one schema's first draft (derived.fixtures.ts baseNeed) and commits one file
@@ -23,7 +24,9 @@ import { formatOf } from "#compiler/core/format.ts"
  * check refuses before anything reads its record; both files as d76a61066 drafted them, qti-pie's pantry among them,
  * sealed under this format's number, snapshot.json recording the number
  * alone or this grizzle's format; manifest.json sealed under the earlier domain `manifest`; the record with an edge
- * left out, an edit no draft reads, sealed again; or that edit under the draft's seal.
+ * left out, an edit no draft reads, sealed again; that edit under the draft's seal; or, under the draft's seal,
+ * snapshot.json with a fact of a relation the schema lacks among its closed facts, or manifest.json with its report's
+ * live derived relations left out, which no seal over the record alone would see.
  *
  * Oracle: the first draft's own snapshot.json and manifest.json, and the format each commit records.
  *
@@ -39,8 +42,10 @@ import {
 	type Commit,
 	commitSpace,
 	d76a61066Draft,
-	formatlessSealed,
+	editedDerived,
 	editedManifest,
+	editedReport,
+	formatlessSealed,
 	formatCommits,
 	formatThree,
 	formatted
@@ -49,7 +54,7 @@ import {
 /** A snapshot.json of another format is check's format finding, carrying the formats, which generate and names refuse at the stage format writing nothing; a seal naming no format and a hand edit read as no snapshot; and a record not the compile's is check's finding, which generate writes back drafting no folder. */
 export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEditReadsAsNoSnapshotAndARecordNotTheCompilesIsWrittenBack =
 	property.exhaust(commitSpace, {
-		box: "snapshot.json of no format, of the format before this grizzle's and of the one after it, a draft of format 3, manifest.json under the earlier seal's domain, a record sealed again over an edit, that edit under the draft's seal, and d76a61066's draft, of this format's number and relabelled with this grizzle's format",
+		box: "snapshot.json of no format, of the format before this grizzle's and of the one after it, a draft of format 3, manifest.json under the earlier seal's domain, a record sealed again over an edit, that edit under the draft's seal, snapshot.json's derived facts and manifest.json's report edited under it, and d76a61066's draft, of this format's number and relabelled with this grizzle's format",
 		needs: { baseNeed },
 		situations: [
 			"format none",
@@ -59,6 +64,8 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 			"a seal naming no format",
 			"a record not the compile's",
 			"a hand edit",
+			"a hand edit of the derived facts",
+			"a hand edit of the report",
 			"a d76a61066 draft",
 			"a d76a61066 record under this format"
 		] satisfies ReadonlyArray<Reached<Commit>>,
@@ -88,6 +95,10 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 								return { snapshot, manifest: editedManifest(snapshot, manifest, true) }
 							case "a hand edit":
 								return { snapshot, manifest: editedManifest(snapshot, manifest, false) }
+							case "a hand edit of the derived facts":
+								return { snapshot: editedDerived(snapshot), manifest }
+							case "a hand edit of the report":
+								return { snapshot, manifest: editedReport(manifest) }
 							case "a d76a61066 draft":
 								return d76a61066Draft(snapshot, manifest, false)
 							case "a d76a61066 record under this format":
@@ -208,7 +219,7 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 			},
 			{
 				file: "packages/grizzle/src/adapter/boundary/snapshot.ts",
-				original: "\t\tcomputed === seal",
+				original: "\t\tcomputed === joined.seal",
 				replacement: "\t\ttrue",
 				why: "manifest.json's seal is never held to the digest of both files, so a hand edit under the draft's seal reads as a snapshot."
 			}

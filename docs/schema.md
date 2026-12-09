@@ -950,7 +950,7 @@ definition too.
   by one sibling, assigned in its arm's order so that no chain of covers reaches back to it: a chain of containments
   keeps its last link's probe and a cycle one link's; a containment no schema states proves nothing, however a
   procedure keeps it. The decision is the compiler's, made when the schema compiles, never a skip at run time, and
-  snapshot.json records it under `derived.proved`: each rule by its law, each relation a cover spares, each cover by
+  manifest.json records it under `report.proved`: each rule by its law, each relation a cover spares, each cover by
   its sibling, its containment's pairs and what it pins (`read`, every field read; `fresh`, a key of a closed
   relation), or a sibling arm's regain (`clock`, the negation's fields and the instants it reads), and the sides of
   the relation a block still reads. On edullm's bar, a start's probes of qti-pie's
@@ -1483,11 +1483,11 @@ deletes, so a served write only gains facts, each read from the rows it wrote, a
 a row re-derives the units it touched. Ledger's TestSnapshot, SessionSnapshot, ItemSessionControl, ItemSessionOpen,
 SettledSitting and UnsettledSitting, each at a learner whose sittings, item sessions and attempts are keyed apart, are
 stored checked, an import read by its name where its canonical relation is stored. A definition whose upkeep is none of these is live
-(`unboundedUpkeep`), and snapshot.json records why its delta form bounds none (`delta`: `arms`, `match`, `negation`,
+(`unboundedUpkeep`), and manifest.json records why its delta form bounds none (`delta`: `arms`, `match`, `negation`,
 `unreached`, `loss` or `open`, and where).
 
 Every other derived relation is live: it stores nothing, and every query that matches it and every rule over it reads
-its definition. `grizzle generate` records each live one in snapshot.json, under `derived.liveDerived`, with why:
+its definition. `grizzle generate` records each live one in manifest.json, under `report.liveDerived`, with why:
 `notUnitLocal`, naming the condition it lacks (`unitKey`, `split`, `negation`, `aggregate`, `recursion`,
 `shape`, `hidden`, `noUnit`, `call`, `borrow` or `reference`) and where, or `unrepresentable`, naming why no table could
 hold its rows.

@@ -181,10 +181,7 @@ export const aGeneratedSnapshotReadsBackAsItWasWrittenAndASecondGenerateOverItDr
 						recordHolds(read.snapshot, first.snapshot),
 						"the record read back is the record written"
 					)
-					assert.ok(
-						derivedHolds(read.derived, first.derived),
-						"the derived facts read back are the facts written"
-					)
+					assert.ok(derivedHolds(read, first), "the derived facts read back are the facts written")
 					assert.equal(
 						draft(fromSnapshot(read.snapshot), 1).change,
 						"none",

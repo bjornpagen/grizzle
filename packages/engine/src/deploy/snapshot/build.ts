@@ -70,6 +70,7 @@ import type {
 	ProvedRelation,
 	SnapshotDerived,
 	SnapshotFile,
+	SnapshotReport,
 	SnapshotFiles,
 	SnapshotField,
 	SnapshotIndex,
@@ -945,12 +946,18 @@ export const derivedOf = (installation: Installation): SnapshotDerived => ({
 	tables: snapshotTablesOf(installation),
 	live: liveSourceOf(installation),
 	params: installation.installedParams,
-	liveDerived: liveDerivedOf(installation),
-	proved: provedOf(installation),
 	planned: plannedGraph(installation.statements),
 	indexSet: installation.indexSet,
 	borrows: installation.borrows,
 	roles: installation.worlds.flatMap((w) => w.roles.map((r) => ({ login: w.name, role: r.name })))
+})
+
+/** The installation's report, which manifest.json records (SnapshotReport): each derived relation it keeps live with
+ * why (liveDerivedOf), and each rule over a query whose probes spare a relation's added rows with its proofs
+ * (provedOf). */
+export const reportOf = (installation: Installation): SnapshotReport => ({
+	liveDerived: liveDerivedOf(installation),
+	proved: provedOf(installation)
 })
 
 /**
@@ -982,7 +989,7 @@ const provedOf = (
 			})
 	)
 
-/** Why a derived relation is live, as snapshot.json records it (types.ts LiveDerived): the condition of unit-locality
+/** Why a derived relation is live, as manifest.json's report records it (types.ts LiveDerived): the condition of unit-locality
  * its definition lacks, the unit its upkeep would re-derive whole with why its delta form is no checked one, the refusal
  * of its table as its reason's text alone, or the relation it copies. */
 const liveDerivedOfReason = (why: LiveReason): LiveDerived => {
@@ -1629,7 +1636,6 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): RecordOf<S> => ({
 	references: d.references.map((r) => ({ law: r.law, part: r.part })),
 	textDomains: Object.fromEntries([...d.textDomains].toSorted(([a], [b]) => compareStrings(a, b))),
 	library: d.library,
-	liveDerived: d.liveDerived,
 	planned: plannedForm(d.planned, units),
 	indexSet: {
 		indexes: d.indexSet.indexes.map((i) => ({
@@ -1690,24 +1696,6 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): RecordOf<S> => ({
 		}))
 	},
 	roles: d.roles.map((r) => ({ login: r.login, role: r.role })),
-	proved: Object.fromEntries(
-		Object.entries(d.proved).map(([law, relations]) => [
-			law,
-			relations.map((p) => ({
-				relation: p.relation,
-				covers: p.covers.map((c): SnapshotForm => {
-					if (c.kind === "clock") {
-						return { kind: c.kind, fields: c.fields, clocks: c.clocks }
-					}
-					const pairs = c.pairs.map((x) => ({ from: x.from, to: x.to }))
-					return c.kind === "read"
-						? { kind: c.kind, sibling: c.sibling, pairs }
-						: { kind: c.kind, sibling: c.sibling, pairs, key: c.key }
-				}),
-				sides: p.sides
-			}))
-		])
-	),
 	tables: Object.fromEntries(
 		Object.entries(d.tables).map(([schema, tables]) => [
 			schema,
@@ -1739,6 +1727,29 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): RecordOf<S> => ({
 					}
 				])
 			)
+		])
+	)
+})
+
+/** The JSON form of the installation's report (SnapshotReport), which manifest.json records. */
+const reportForm = (r: SnapshotReport): SnapshotForm => ({
+	liveDerived: r.liveDerived,
+	proved: Object.fromEntries(
+		Object.entries(r.proved).map(([law, relations]) => [
+			law,
+			relations.map((p) => ({
+				relation: p.relation,
+				covers: p.covers.map((c): SnapshotForm => {
+					if (c.kind === "clock") {
+						return { kind: c.kind, fields: c.fields, clocks: c.clocks }
+					}
+					const pairs = c.pairs.map((x) => ({ from: x.from, to: x.to }))
+					return c.kind === "read"
+						? { kind: c.kind, sibling: c.sibling, pairs }
+						: { kind: c.kind, sibling: c.sibling, pairs, key: c.key }
+				}),
+				sides: p.sides
+			}))
 		])
 	)
 })
@@ -1799,13 +1810,24 @@ const contentForm = <S>(c: SnapshotContent, units: Units<S>): RecordOf<S> => ({
 })
 
 /** The JSON form of a committed snapshot whole, both its files' members joined, its fingerprint included and its
- * derived facts left out: the value its seal digests (snapshotSeal), as joinedSnapshot puts it back together. */
+ * derived facts and report left out: the record `grizzle check` holds to the compile's (recordHolds). */
 const recordForm = <S>(s: DeploySnapshot, units: Units<S>): RecordOf<S> => ({
 	...migrationForm(s, units, recordedMembers),
 	levels: levelsForm(s.levels, units),
 	constraintToLaw: s.constraintToLaw,
 	live: liveForm(s.live),
 	fingerprint: s.fingerprint
+})
+
+/**
+ * The JSON form of what a committed snapshot's two files hold, whole (SnapshotFile): the record (recordForm), with the
+ * derived runtime facts (`derived`) and the report (`report`) beside it, the one value the seal digests (snapshotSeal),
+ * as joinedSnapshot puts the files back together. No member of either file is outside it.
+ */
+const sealedForm = <S>(file: SnapshotFile, units: Units<S>): RecordOf<S> => ({
+	...recordForm(file.snapshot, units),
+	derived: derivedForm(file.derived, units),
+	report: reportForm(file.report)
 })
 
 /**
@@ -1824,7 +1846,10 @@ const liveForm = (plan: LivePlan): SnapshotForm =>
  * the snapshot's fingerprint, every level, the constraint-to-law map, the live plan (`live`), each roster's codes
  * (`rosters`), which manifest.json's theory records without, and the installation's derived runtime facts (`derived`),
  * which the content and its fingerprint hold none of. */
-const runtimeForm = <S>({ snapshot: s, derived }: SnapshotFile, units: Units<S>): RecordOf<S> => ({
+const runtimeForm = <S>(
+	{ snapshot: s, derived }: Pick<SnapshotFile, "snapshot" | "derived">,
+	units: Units<S>
+): RecordOf<S> => ({
 	[formatKey]: formatOf.snapshot,
 	fingerprint: s.fingerprint,
 	levels: levelsForm(s.levels, units),
@@ -1875,7 +1900,8 @@ const fileText = (form: RecordOf<CompactLine>): TextChunks =>
 
 /** The texts of a snapshot's two files in `migrations/<schema>/`, of what they hold (SnapshotFile): snapshot.json, what
  * an application imports (runtimeForm), and manifest.json, every other member of the snapshot as it lays them out
- * (migrationForm, laidOutMembers), each member in one of them, and the seal of the whole (snapshotSeal). Together they
+ * (migrationForm, laidOutMembers), the installation's report (reportForm), each member in one of them, and the seal of
+ * the whole (snapshotSeal, sealedForm). Together they
  * are the committed snapshot's canonical JSON form laid out for review, so a changed statement or dependency is one
  * changed line and the same snapshot is the same bytes on every machine. The layout is the
  * writer's: the seal digests the record's canonical text (recordForm) and the fingerprint the content's (contentForm),
@@ -1885,7 +1911,8 @@ export const writeSnapshot = (file: SnapshotFile): Result.Result<SnapshotFiles, 
 		snapshot: fileText(runtimeForm(file, asLines)),
 		manifest: fileText({
 			...migrationForm(file.snapshot, asLines, laidOutMembers),
-			seal: unwrap(snapshotSeal(recordForm(file.snapshot, asValues)))
+			report: reportForm(file.report),
+			seal: unwrap(snapshotSeal(sealedForm(file, asValues)))
 		})
 	}))
 
@@ -1893,17 +1920,24 @@ export const writeSnapshot = (file: SnapshotFile): Result.Result<SnapshotFiles, 
  * snapshot.json's text alone (writeSnapshot's `snapshot`): what a reader that compiles under the snapshot as an
  * application imports it reads, without manifest.json's, which only a writer of the files needs.
  */
-export const writeRuntimeSnapshot = (file: SnapshotFile): Result.Result<TextChunks, CompileError> =>
+export const writeRuntimeSnapshot = (
+	file: Pick<SnapshotFile, "snapshot" | "derived">
+): Result.Result<TextChunks, CompileError> =>
 	catchRefusal(() => fileText(runtimeForm(file, asLines)))
 
 /**
- * Whether the derived runtime facts snapshot.json records, as read (JoinedSnapshot.derived), are `computed`, the facts the
- * compile derives (derivedOf): their canonical texts are equal (derivedForm). A member missing, or another compile's
- * facts, are not; `grizzle check` refuses them and `grizzle generate` writes snapshot.json again, with no migration,
- * since no fact is part of the fingerprinted content.
+ * Whether the derived runtime facts snapshot.json records and the report manifest.json records, as read
+ * (JoinedSnapshot `derived`, `report`), are `computed`'s, the ones the compile derives (derivedOf, reportOf): their
+ * canonical texts are equal (derivedForm, reportForm). A member missing, or another compile's facts, are not; `grizzle
+ * check` refuses them and `grizzle generate` writes both files again, with no migration, since neither is part of the
+ * fingerprinted content.
  */
-export const derivedHolds = (recorded: unknown, computed: SnapshotDerived): boolean =>
-	canonicalEquals(recorded, derivedForm(computed, asValues))
+export const derivedHolds = (
+	recorded: { readonly derived: unknown; readonly report: unknown },
+	computed: Pick<SnapshotFile, "derived" | "report">
+): boolean =>
+	canonicalEquals(recorded.derived, derivedForm(computed.derived, asValues)) &&
+	canonicalEquals(recorded.report, reportForm(computed.report))
 
 /**
  * Whether a committed snapshot, as its files record it, is `computed`, the record of the snapshot the compile reaches

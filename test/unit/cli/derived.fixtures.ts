@@ -1,6 +1,6 @@
 /** What the properties of derived.test.ts read: its spaces, models and helpers. */
 
-import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import { Array as Arr, Cause, Effect, FileSystem, Order, Record as Rec } from "effect"
@@ -10,6 +10,7 @@ import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import {
 	manifestFileName,
 	type SnapshotDerived,
+	type SnapshotReport,
 	snapshotFileName
 } from "#compiler/deploy/snapshot/types.ts"
 import { defineConfig } from "#index.ts"
@@ -17,41 +18,59 @@ import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { shopV1 } from "#test/support/pg/cli/fixture.ts"
 import { cliOver, configName, offlineOwner, workspace } from "#test/support/pg/cli/support.ts"
+import { resealed } from "#test/unit/cli/manifest.fixtures.ts"
 
 /**
- * How a case makes the draft's derived facts stale: the `derived` member removed whole (`removed`); the recorded members
- * `left` left out of it, one alone or every one (`leftOut`); or every member kept and the closed facts holding a fact of
- * a relation the schema does not declare (`foreign`). Every staling is stale.
+ * The facts a committed snapshot records beside its record, outside the fingerprint and under the seal: snapshot.json's
+ * derived runtime facts (`derived`, SnapshotDerived), which DbLayer.make reads, and manifest.json's report (`report`,
+ * SnapshotReport), which only a reviewer reads.
+ */
+export type Facts = "derived" | "report"
+
+/**
+ * How a case makes the draft's recorded facts stale, `of` naming which: the member removed whole (`removed`); its
+ * recorded members `left` left out of it, one alone or every one (`leftOut`); or every derived member kept and the
+ * closed facts holding a fact of a relation the schema does not declare (`foreign`). Every staling is stale, and is
+ * sealed again over the pair it leaves, as a generate of another compile seals what it writes: a staling under the
+ * draft's seal is a hand edit, which reads as no snapshot (manifest.test.ts).
  *
- * Each member's absence is decided apart from every other's: DbLayer.make's parse reads each member on its own and refuses
- * the first it lacks (deploy/snapshot/served.ts servedDerived), and `grizzle check` holds the record to the compile's by
- * canonical equality (deploy/snapshot/build.ts derivedHolds), equal exactly where every member is. So each member left out
- * alone reaches its own reading, and a subset of members reaches none another subset does not: the space is linear in the
- * members, where every subset of them doubled it with each member the format added (6,144 cases at twelve). The one
- * dependency is the foreign fact's on the closed facts it is planted among, so it is drawn where every member is kept.
+ * Each member's absence is decided apart from every other's: DbLayer.make's parse reads each derived member on its own
+ * and refuses the first it lacks (deploy/snapshot/served.ts servedDerived), and `grizzle check` holds both to the
+ * compile's by canonical equality (deploy/snapshot/build.ts derivedHolds), equal exactly where every member is. So each
+ * member left out alone reaches its own reading, and a subset of members reaches none another subset does not: the
+ * space is linear in the members, where every subset of them doubled it with each member the format added (6,144 cases
+ * at twelve). The one dependency is the foreign fact's on the closed facts it is planted among, so it is drawn where
+ * every member is kept.
  */
 export type Staling =
-	| { readonly kind: "removed" }
-	| { readonly kind: "leftOut"; readonly left: Arr.NonEmptyReadonlyArray<string> }
+	| { readonly kind: "removed"; readonly of: Facts }
+	| {
+			readonly kind: "leftOut"
+			readonly of: Facts
+			readonly left: Arr.NonEmptyReadonlyArray<string>
+	  }
 	| { readonly kind: "foreign" }
 
 /** The member of `derived` that holds the closed facts, which a foreign fact is planted among. */
 const closedMember = "closed"
 
 /**
- * Every staling of facts that record `members` (Staling): the whole member removed, each member left out alone, every
- * member left out, and the foreign fact beside every member.
+ * Every staling of `of`'s facts, which record `members` (Staling): the whole member removed, each member left out
+ * alone, and every member left out.
  */
-const stalings = (members: Arr.NonEmptyReadonlyArray<string>): Gen<Staling> =>
-	element<Staling>([
-		{ kind: "removed" },
-		{ kind: "foreign" },
-		...Arr.map(members, (member): Staling => ({ kind: "leftOut", left: [member] })),
-		{ kind: "leftOut", left: members }
-	])
+const stalingsOf = (
+	of: Facts,
+	members: Arr.NonEmptyReadonlyArray<string>
+): ReadonlyArray<Staling> => [
+	{ kind: "removed", of },
+	...Arr.map(members, (member): Staling => ({ kind: "leftOut", of, left: [member] })),
+	{ kind: "leftOut", of, left: members }
+]
 
-/** What a staling leaves of the facts the layer reads: whether it records every one of them. */
-export const recordsEvery = (staling: Staling): boolean => staling.kind === "foreign"
+/** What a staling leaves of the facts the layer reads, snapshot.json's derived facts alone: whether it records every
+ * one of them. */
+export const recordsEvery = (staling: Staling): boolean =>
+	staling.kind === "foreign" || staling.of === "report"
 
 /** What a staling does, as the search counts it. */
 export type Situation =
@@ -59,19 +78,24 @@ export type Situation =
 	| "a member left out"
 	| "every member left out"
 	| "a foreign fact beside every member"
+	| "the report removed"
+	| "a report member left out"
+	| "every report member left out"
 
-/** The situations a staling of facts that record `members` reaches. */
-export const situationsOf = (
-	staling: Staling,
-	members: ReadonlyArray<string>
-): ReadonlyArray<Situation> => {
+/** The situations a staling reaches. */
+export const situationsOf = (staling: Staling): ReadonlyArray<Situation> => {
 	switch (staling.kind) {
 		case "removed":
-			return ["the derived member removed"]
-		case "leftOut":
-			return staling.left.length === members.length
-				? ["a member left out", "every member left out"]
-				: ["a member left out"]
+			return staling.of === "derived" ? ["the derived member removed"] : ["the report removed"]
+		case "leftOut": {
+			const every = staling.left.length === factsMembers[staling.of].length
+			if (staling.of === "derived") {
+				return every ? ["a member left out", "every member left out"] : ["a member left out"]
+			}
+			return every
+				? ["a report member left out", "every report member left out"]
+				: ["a report member left out"]
+		}
 		case "foreign":
 			return ["a foreign fact beside every member"]
 	}
@@ -88,30 +112,48 @@ export const config = defineConfig({
 	connection: Effect.succeed(offlineOwner)
 })
 
-/** The derived facts snapshot.json records, by member, the closed facts by relation. */
+/** The facts a file records, by member, the closed facts by relation. */
 type RecordedFacts = { readonly [member: string]: { readonly [key: string]: Json } }
 
-/** snapshot.json's text with its derived facts made stale by `staling`. */
-export const staled = (text: string, staling: Staling): string => {
-	const { derived: _recorded, ...rest } = trustedJson<{ readonly [key: string]: Json }>(text)
-	const { derived } = trustedJson<{ readonly derived: RecordedFacts }>(text)
+/** A file's text with the facts it records under `of` made stale by `staling`. */
+const staledFile = (text: string, of: Facts, staling: Staling): string => {
+	const { [of]: _recorded, ...rest } = trustedJson<{ readonly [key: string]: Json }>(text)
+	const facts = defined(
+		trustedJson<{ readonly [key: string]: RecordedFacts }>(text)[of],
+		`the draft's ${of} facts`
+	)
 	switch (staling.kind) {
 		case "removed":
 			return jsonText(rest)
 		case "leftOut":
 			return jsonText({
 				...rest,
-				derived: Rec.filter(derived, (_, member) => !Arr.contains(staling.left, member))
+				[of]: Rec.filter(facts, (_, member) => !Arr.contains(staling.left, member))
 			})
 		case "foreign":
 			return jsonText({
 				...rest,
-				derived: {
-					...derived,
-					[closedMember]: { ...derived[closedMember], Stale: { function: "stale" } }
+				[of]: {
+					...facts,
+					[closedMember]: { ...facts[closedMember], Stale: { function: "stale" } }
 				}
 			})
 	}
+}
+
+/** A committed snapshot's two files' texts. */
+export interface Pair {
+	readonly snapshot: string
+	readonly manifest: string
+}
+
+/** The draft's two files with the facts `staling` stales made stale, snapshot.json's derived facts or manifest.json's
+ * report, sealed again over the pair. */
+export const staled = (pair: Pair, staling: Staling): Pair => {
+	const of = staling.kind === "foreign" ? "derived" : staling.of
+	const snapshot = of === "derived" ? staledFile(pair.snapshot, of, staling) : pair.snapshot
+	const manifest = of === "report" ? staledFile(pair.manifest, of, staling) : pair.manifest
+	return { snapshot, manifest: resealed(snapshot, manifest) }
 }
 
 /**
@@ -130,19 +172,31 @@ const derivedMembers: { readonly [K in keyof SnapshotDerived]: K } = {
 	roles: "roles",
 	live: "live",
 	params: "params",
-	liveDerived: "liveDerived",
-	proved: "proved",
 	planned: "planned"
 }
 
-/** The members the first draft's derived facts record. */
-export const members: Arr.NonEmptyReadonlyArray<string> = [
-	derivedMembers.closed,
-	...Rec.values(Rec.remove(derivedMembers, "closed"))
-]
+/**
+ * Every member of the report manifest.json records (SnapshotReport), each under its own name, as derivedMembers holds
+ * the derived facts'.
+ */
+const reportMembers: { readonly [K in keyof SnapshotReport]: K } = {
+	liveDerived: "liveDerived",
+	proved: "proved"
+}
 
-/** Every staling of the first draft's derived facts. */
-export const stalingGen: Gen<Staling> = stalings(members)
+/** The members the first draft's facts record, of each file's. */
+const factsMembers: { readonly [F in Facts]: Arr.NonEmptyReadonlyArray<string> } = {
+	derived: [derivedMembers.closed, ...Rec.values(Rec.remove(derivedMembers, "closed"))],
+	report: [reportMembers.liveDerived, ...Rec.values(Rec.remove(reportMembers, "liveDerived"))]
+}
+
+/** Every staling of the first draft's recorded facts: the foreign fact beside every derived member, and each of both
+ * files' (stalingsOf). */
+export const stalingGen: Gen<Staling> = element<Staling>([
+	{ kind: "foreign" },
+	...stalingsOf("derived", factsMembers.derived),
+	...stalingsOf("report", factsMembers.report)
+])
 
 /** What the search built once before its cases (fs, base, snapshot, manifest, entries), now once per worker: every case on it reads them. */
 export const baseNeed = {
@@ -160,8 +214,13 @@ export const baseNeed = {
 		const entries = Arr.sort(listed, Order.String)
 		unorderedEqual(
 			Rec.keys(trustedJson<{ readonly derived: RecordedFacts }>(snapshot).derived),
-			members,
+			factsMembers.derived,
 			"the first draft records every member of the derived facts, and only those"
+		)
+		unorderedEqual(
+			Rec.keys(trustedJson<{ readonly report: RecordedFacts }>(manifest).report),
+			factsMembers.report,
+			"the first draft records every member of the report, and only those"
 		)
 		return { fs, base, snapshot, manifest, entries }
 	}).pipe(

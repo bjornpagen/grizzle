@@ -1,4 +1,3 @@
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { type Path, Refusal } from "#compiler/core/canonical.ts"
 import { CompileError, formatRefused, malformedArtifact, within } from "#compiler/core/errors.ts"
@@ -9,10 +8,8 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type {
-	LiveDerived,
-	ProvedRelation,
 	ServedSnapshot,
-	SnapshotFile,
+	SnapshotDerived,
 	SnapshotIndex,
 	SnapshotTables
 } from "#compiler/deploy/snapshot/types.ts"
@@ -78,11 +75,11 @@ const revived = (value: unknown, path: Path): Result.Result<unknown, CompileErro
 /**
  * The derived runtime facts snapshot.json records, as one required record of required members, its canonical tags
  * revived as every member of snapshot.json the layer reads is (servedRead): refused at the first member it does not
- * record, so no partial record is ever served. It returns the files' derived facts whole (SnapshotFile `derived`), so a
+ * record, so no partial record is ever served. It returns the files' derived facts whole (SnapshotDerived), so a
  * fact added to them is no fact the layer reads until it is read here too, and is a change of the files' format, so no
  * snapshot.json written before it is read here.
  */
-const servedDerived = (recorded: unknown): Result.Result<SnapshotFile["derived"], CompileError> => {
+const servedDerived = (recorded: unknown): Result.Result<SnapshotDerived, CompileError> => {
 	if (!isRecord(recorded)) {
 		return Result.err(underived(["derived"]))
 	}
@@ -99,8 +96,6 @@ const servedDerived = (recorded: unknown): Result.Result<SnapshotFile["derived"]
 	const tables = derived["tables"]
 	const live = derived["live"]
 	const params = derived["params"]
-	const liveDerived = derived["liveDerived"]
-	const proved = derived["proved"]
 	const planned = derived["planned"]
 	const indexSet = derived["indexSet"]
 	const borrows = derived["borrows"]
@@ -129,12 +124,6 @@ const servedDerived = (recorded: unknown): Result.Result<SnapshotFile["derived"]
 	if (!isRecord(params)) {
 		return Result.err(underived(["derived", "params"]))
 	}
-	if (!isRecord(liveDerived)) {
-		return Result.err(underived(["derived", "liveDerived"]))
-	}
-	if (!isRecord(proved)) {
-		return Result.err(underived(["derived", "proved"]))
-	}
 	if (!isRecord(planned)) {
 		return Result.err(underived(["derived", "planned"]))
 	}
@@ -156,8 +145,6 @@ const servedDerived = (recorded: unknown): Result.Result<SnapshotFile["derived"]
 		tables: trusted<SnapshotTables>(tables),
 		live: trusted<LiveSource>(live),
 		params: trusted<InstalledParams>(params),
-		liveDerived: trusted<Readonly<Record<string, LiveDerived>>>(liveDerived),
-		proved: trusted<Readonly<Record<string, NonEmptyReadonlyArray<ProvedRelation>>>>(proved),
 		planned: trusted<PlannedGraph>(planned),
 		indexSet: trusted<IndexSet>(indexSet),
 		borrows: trusted<InstalledBorrows>(borrows),

@@ -41,7 +41,7 @@ import {
 	finishSnapshot,
 	noWorkload,
 	targetState,
-	writeSnapshot
+	writeRuntimeSnapshot
 } from "#compiler/deploy/snapshot/build.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { lawsByStatement, lawsOf } from "#compiler/program/laws.ts"
@@ -406,8 +406,8 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 								)
 							)
 						)
-						const files = succeeded(writeSnapshot({ snapshot, derived: derivedOf(whole) }))
-						const served = succeeded(parseSnapshot(snapshotJson(files.snapshot), 0))
+						const text = succeeded(writeRuntimeSnapshot({ snapshot, derived: derivedOf(whole) }))
+						const served = succeeded(parseSnapshot(snapshotJson(text), 0))
 						const above = lawsAbove(served)
 						for (const aboveLaw of above.laws.values()) {
 							named(namedAbove(aboveLaw).law, "snapshot.json's law above, read back")

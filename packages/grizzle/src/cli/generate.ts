@@ -819,14 +819,15 @@ export const keptSchemaDraft = (
  * are left behind at the draft's end rather than held through the served files' compile (edullm's qti App at hub
  * 5374a0575: the plan alone 217 MB of the 2.2 GB live as the served phase starts).
  */
-type Drafted = Pick<MigrationDraft, "change" | "folder" | "snapshot" | "derived">
+type Drafted = Pick<MigrationDraft, "change" | "folder" | "snapshot" | "derived" | "report">
 
 /** A draft as check keeps it (`Drafted`). */
 export const keptOf = (draft: MigrationDraft): Drafted => ({
 	change: draft.change,
 	folder: draft.folder,
 	snapshot: draft.snapshot,
-	derived: draft.derived
+	derived: draft.derived,
+	report: draft.report
 })
 
 /**
@@ -1001,6 +1002,7 @@ const stagedOver =
 			(writes, drafted): DraftStaged => ({
 				snapshot: planned.snapshot,
 				derived: planned.derived,
+				report: planned.report,
 				drafted,
 				served: writes
 			})
@@ -1375,8 +1377,7 @@ const draftFor = Effect.fn("draftFor")(function* (
 	const { served } = generated
 	if (generated.drafted.kind === "none") {
 		return committed.kind === "files" &&
-			(!derivedHolds(committed.derived, generated.derived) ||
-				!recordHolds(committed.snapshot, generated.snapshot))
+			(!derivedHolds(committed, generated) || !recordHolds(committed.snapshot, generated.snapshot))
 			? ({
 					schema,
 					staging,

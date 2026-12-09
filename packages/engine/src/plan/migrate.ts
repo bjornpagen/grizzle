@@ -108,7 +108,9 @@ export { resolveVariables } from "#compiler/deploy/render/variables.ts"
 export {
 	emptyFingerprint,
 	emptySnapshot,
+	type JoinedSnapshot,
 	joinedSnapshot,
+	sealedValue,
 	snapshotSeal
 } from "#compiler/deploy/snapshot/read.ts"
 export { decoderLoginOf } from "#compiler/deploy/snapshot/objects.ts"
