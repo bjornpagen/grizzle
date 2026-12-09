@@ -2092,7 +2092,7 @@ export const featuresOf = (
 				: []),
 			...(action.kind === "migrate" && action.how === "complete"
 				? Arr.map(
-						Arr.dedupe(Arr.map(state.tampered, (p) => p.kind)),
+						Arr.dedupe(Arr.map(state.tampered, (t) => t.perturbation.kind)),
 						(kind) => `migration-over:${kind}` as const
 					)
 				: [])

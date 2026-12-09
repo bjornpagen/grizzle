@@ -581,6 +581,17 @@ export type TablePrivilege = "SELECT" | "INSERT" | "UPDATE" | "DELETE" | "TRUNCA
 export type TriggerRef = { readonly kind: "immutability-guard"; readonly relation: string }
 
 /**
+ * A perturbation standing in the catalog, with the world object it changed (catalog.ts perturbedObject), none where it
+ * changed none: read once, against the installation it was made in, since the object outlives what named it there (a
+ * whole entry's view, every holder's, stands after the role whose entry named it is dropped), so whether a later
+ * migration rewrites it is a question of the object alone.
+ */
+export interface Tampered {
+	readonly perturbation: CatalogPerturbation
+	readonly object: string | undefined
+}
+
+/**
  * A change to the installed catalog behind grizzle's back. `Db.open` judges what a login can do (memberships, settings,
  * privileges, row security, the database's isolation); `grizzle drift` also judges catalog-only changes (defaults,
  * nullability, indexes, tables, rules, triggers, view and policy definitions).
@@ -1095,7 +1106,7 @@ export interface ModelState {
 	readonly reality: HostState
 	readonly sessions: ReadonlyArray<ModelSession>
 	readonly connections: ReadonlyArray<ConnectionState>
-	readonly tampered: ReadonlyArray<CatalogPerturbation>
+	readonly tampered: ReadonlyArray<Tampered>
 	/**
 	 * The installation's version: it advances when a migration to another installation completes, and stays when one
 	 * lands the installation it replaces, whose snapshot is the same.

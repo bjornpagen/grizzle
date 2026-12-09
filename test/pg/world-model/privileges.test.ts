@@ -62,9 +62,25 @@ export const privilegesTamperMigrated = programProperty({
 			reason:
 				"UPDATE granted by hand on Doc's words to member, whose query entry holds UPDATE on Doc's owner alone, then a migration to an installation without member: member's column grant of UPDATE goes, so the migration's REVOKE UPDATE ON TABLE Doc takes every column's grant of it, the hand grant among them, and DROP ROLE member succeeds, so the run ends ok, where the model judged each column's grant apart and wanted the DROP ROLE refused, the migration drifted (S-ISO's red on 7bfb8630; the model's tableRevoked)",
 			since: "2026-12-08"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/world-model/privileges.test.ts#privilegesTamperMigrated:-:1.2.0.0.0.0.0.0.8.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.1.2.3.0.0.1.0.0.0.0.aii32.0.17j2b01.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.1.o0lqyf.0.o2xzy7.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1n2uw8z"
+			),
+			reason:
+				"a whole entry's view of Doc redefined by hand under editor, then a migration to an installation without editor that keeps the whole view of Doc (alpha holds Doc whole), refused at drift, then a migration to one with no whole view of Doc, whose folder drops it: the run ends ok, where the model read the redefined view again through editor's entry in the installation migrated from, found none and kept the hand change standing (the coordinator's red at main a91b07a2, seed 0x339cde6c case 446; the model's healedBy)",
+			since: "2026-12-09"
 		}
 	],
 	kills: [
+		{
+			file: "test/support/worlds/model/session/catalog.ts",
+			original:
+				'\t\tcase "trigger-disabled":\n\t\t\treturn t.object !== undefined && rewritten(from, to, t.object)\n\t}\n}\n',
+			replacement:
+				'\t\tcase "trigger-disabled":\n\t\t\treturn Option.exists(Option.fromUndefinedOr(perturbedObject(from, p)), (o) => rewritten(from, to, o))\n\t}\n}\n',
+			why: "The model reads the world object a standing perturbation changed again from each installation it migrates from (model/session/catalog.ts healedBy), so a whole entry's view redefined under a role a migration since dropped is no object of that installation, and a migration whose folder drops the view is wanted to end refusing the drift, where it ends ok; the property fails."
+		},
 		{
 			file: "test/support/worlds/model/session/compiled.ts",
 			original:

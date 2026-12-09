@@ -11,6 +11,7 @@ import {
 	readsAsUnion
 } from "#test/support/worlds/model/reads.ts"
 import { applyCall } from "#test/support/worlds/model/session/apply.ts"
+import { tamperedIn } from "#test/support/worlds/model/session/catalog.ts"
 import { claimsText } from "#test/support/worlds/model/session/claims.ts"
 import {
 	directBranches,
@@ -371,7 +372,10 @@ export const step = (state: ModelState, action: Action): Arr.NonEmptyReadonlyArr
 			return [
 				{
 					observation: { kind: "ok" },
-					next: { ...state, tampered: [...state.tampered, action.perturbation] }
+					next: {
+						...state,
+						tampered: [...state.tampered, tamperedIn(state.install, action.perturbation)]
+					}
 				}
 			]
 		case "drift":

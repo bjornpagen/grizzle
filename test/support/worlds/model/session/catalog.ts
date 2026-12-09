@@ -34,6 +34,7 @@ import type {
 	ActionOutcome,
 	BaseSpec,
 	CatalogPerturbation,
+	Tampered,
 	EntrySpec,
 	FieldDomain,
 	InstallSpec,
@@ -486,7 +487,8 @@ const functionObject = (install: InstallSpec, fn: WorldFunction): string | undef
 }
 
 /** The identity of the world object of an installation a perturbation changed (worldObjects), if it changed one: a
- * redefined whole entry's view is its relation's whole view, which every holder reads. */
+ * redefined whole entry's view is its relation's whole view, which every holder reads. Read once, as the perturbation is
+ * made (tamperedIn). */
 const perturbedObject = (install: InstallSpec, p: CatalogPerturbation): string | undefined => {
 	const base = install.base
 	switch (p.kind) {
@@ -751,7 +753,8 @@ const membershipMove = (
  * settings once and stores a default only when its value changes, grants a membership only with its role or its move,
  * never touches a membership or member of the executor's roles, and drops its own objects only.
  */
-export const healedBy = (from: InstallSpec, to: InstallSpec, p: CatalogPerturbation): boolean => {
+export const healedBy = (from: InstallSpec, to: InstallSpec, t: Tampered): boolean => {
+	const p = t.perturbation
 	switch (p.kind) {
 		case "row-security":
 			return rowSecurityHealed(from, to, p)
@@ -796,12 +799,16 @@ export const healedBy = (from: InstallSpec, to: InstallSpec, p: CatalogPerturbat
 		case "extra-index":
 		case "extra-table":
 		case "rewrite-rule":
-		case "trigger-disabled": {
-			const object = perturbedObject(from, p)
-			return object !== undefined && rewritten(from, to, object)
-		}
+		case "trigger-disabled":
+			return t.object !== undefined && rewritten(from, to, t.object)
 	}
 }
+
+/** A perturbation made in `install`, standing with the world object it changed there (Tampered). */
+export const tamperedIn = (install: InstallSpec, perturbation: CatalogPerturbation): Tampered => ({
+	perturbation,
+	object: perturbedObject(install, perturbation)
+})
 
 /**
  * A file of a folder a statement over a departed catalog stops in: Structure or Publish (departedAt), or the file at its
@@ -854,13 +861,14 @@ const roleStatementOver = (from: InstallSpec, to: InstallSpec, name: string): bo
 export const departedAt = (
 	from: InstallSpec,
 	to: InstallSpec,
-	p: CatalogPerturbation
+	t: Tampered
 ): Departure | undefined => {
+	const p = t.perturbation
 	switch (p.kind) {
-		case "policy-dropped": {
-			const object = perturbedObject(from, p)
-			return object !== undefined && rewritten(from, to, object) ? drifted("structure") : undefined
-		}
+		case "policy-dropped":
+			return t.object !== undefined && rewritten(from, to, t.object)
+				? drifted("structure")
+				: undefined
 		case "extra-grant":
 		case "extra-column-grant":
 			return roleOf(from, p.role) !== undefined &&
@@ -913,10 +921,11 @@ export const departedAt = (
 export const forcedRead = (
 	from: InstallSpec,
 	to: InstallSpec,
-	tampered: ReadonlyArray<CatalogPerturbation>
+	tampered: ReadonlyArray<Tampered>
 ): Departure | undefined => {
+	const perturbations = Arr.map(tampered, (t) => t.perturbation)
 	const forced = new Set(
-		Arr.flatMap(tampered, (p) =>
+		Arr.flatMap(perturbations, (p) =>
 			p.kind === "row-security" && p.state === "forced" ? [p.relation] : []
 		)
 	)
@@ -924,7 +933,7 @@ export const forcedRead = (
 		return undefined
 	}
 	const secured = new Map<string, boolean>()
-	for (const p of tampered) {
+	for (const p of perturbations) {
 		if (p.kind === "row-security" && p.state !== "forced") {
 			secured.set(p.relation, p.state === "enabled")
 		}
@@ -1131,9 +1140,8 @@ const labelOf = (p: CatalogPerturbation): string => {
 /** The world objects `grizzle drift` finds changed: one label per perturbation that changed the catalog. */
 export const driftOf = (
 	install: InstallSpec,
-	tampered: ReadonlyArray<CatalogPerturbation>
+	tampered: ReadonlyArray<Tampered>
 ): ReadonlyArray<string> =>
-	Arr.map(
-		Arr.filter(tampered, (p) => effectOf(install, p) === "changed"),
-		labelOf
+	Arr.flatMap(tampered, ({ perturbation }) =>
+		effectOf(install, perturbation) === "changed" ? [labelOf(perturbation)] : []
 	)
