@@ -11,7 +11,8 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * of rows of values alone and of an immutable or stable function, each typed by its heading; a function's declaration
  * by its null input, strict, called, unstated or of another spelling, read back as the null input its type carries,
  * and a strict function's value as a term; and a call's rows matched over a level of the rule's schema, over one above
- * it and over one beside it; exhausted and printed as one program the type batch checks.
+ * it and over one beside it, and a call of rows arguments over a level and one above it and over levels beside one
+ * another; exhausted and printed as one program the type batch checks.
  *
  * The oracle is the rule every term meets by: a closed id stands only where a value of its own roster does, as a term
  * of its roster's ids or as a name a handle of the roster has, so an argument of Kind's ids takes Kind's and no other
@@ -22,7 +23,8 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * `strict`, neither a default (schema/function.ts fn), which its type carries as it states it, so a declaration stating
  * none is refused, and a strict function's value is a term of its result's type as a called one's is; and the rule of
  * where a call is matched: over a schema of which the highest level its rows arguments are written over is a level
- * (query/build/state.ts callSourceValue), as a query is imported only over a level of its own.
+ * (query/build/state.ts callSourceValue), as a query is imported only over a level of its own, and of where it is built:
+ * only of rows arguments over levels of which one is the highest.
  */
 
 /** What an argument of Kind's ids is passed: a term, a handle, a name, a code, or rows of a query. */
@@ -55,7 +57,10 @@ const forms = [
 	"rows over a level of the rule's schema",
 	"rows over a level above the rule's schema",
 	"rows over a level beside the rule's schema",
-	"a field of one row over a level above the rule's schema"
+	"a field of one row over a level above the rule's schema",
+	"rows of arguments over a level and one above it",
+	"rows of arguments over levels beside one another",
+	"a field of one row of arguments over levels beside one another"
 ] as const
 
 type Form = (typeof forms)[number]
@@ -90,7 +95,10 @@ const admitted: { readonly [F in Form]: boolean } = {
 	"rows over a level of the rule's schema": true,
 	"rows over a level above the rule's schema": false,
 	"rows over a level beside the rule's schema": false,
-	"a field of one row over a level above the rule's schema": false
+	"a field of one row over a level above the rule's schema": false,
+	"rows of arguments over a level and one above it": true,
+	"rows of arguments over levels beside one another": false,
+	"a field of one row of arguments over levels beside one another": false
 }
 
 /** The cells of callsBox, minted as a dictionary in its door (test/types/compute/calls.dictionary.ts). */
@@ -189,6 +197,12 @@ const statementOf = (form: Form, index: number): string => {
 			return levelCell("Aside", "Fn.rows(kindsOf, { ks: upperKinds })", index)
 		case "a field of one row over a level above the rule's schema":
 			return levelCell("Root", "Fn.row(kindsRow, { ks: upperKinds }).ks", index)
+		case "rows of arguments over a level and one above it":
+			return levelCell("Upper", "Fn.rows(kindsBoth, { a: kinds, b: upperKinds })", index)
+		case "rows of arguments over levels beside one another":
+			return `export const c${index} = Fn.rows(kindsBoth, { a: upperKinds, b: asideKinds })`
+		case "a field of one row of arguments over levels beside one another":
+			return `export const c${index} = Fn.row(kindsPair, { a: upperKinds, b: asideKinds }).ks`
 	}
 }
 
@@ -219,6 +233,9 @@ const refusedBecause = (form: Form): string => {
 		case "rows over a level beside the rule's schema":
 		case "a field of one row over a level above the rule's schema":
 			return "the query is not over a level of this query's schema"
+		case "rows of arguments over levels beside one another":
+		case "a field of one row of arguments over levels beside one another":
+			return "rows arguments over levels of one schema, each a level of the highest of them"
 		case "a strict function's value, a term of its result":
 		case "a declaration stating it strict":
 		case "a declaration stating it called":
@@ -234,6 +251,7 @@ const refusedBecause = (form: Form): string => {
 		case "rows of another roster's ids":
 		case "a field of one row's of its roster's ids":
 		case "rows over a level of the rule's schema":
+		case "rows of arguments over a level and one above it":
 			return `an argument of Kind's ids takes ${form} of no other roster`
 	}
 }
@@ -243,7 +261,9 @@ const named: ReadonlySet<Form> = new Set<Form>([
 	"a value of a function taking rows",
 	"rows over a level above the rule's schema",
 	"rows over a level beside the rule's schema",
-	"a field of one row over a level above the rule's schema"
+	"a field of one row over a level above the rule's schema",
+	"rows of arguments over levels beside one another",
+	"a field of one row of arguments over levels beside one another"
 ])
 
 const caseBlock = (form: Form, index: number): ReadonlyArray<string> => [
@@ -264,8 +284,9 @@ const prelude = await Effect.runPromise(preludeAt("test/support/programs/calls.t
  * of one, kindLists of rows that hold rows of one, kindIn taking one row of one, firstKind of the first of rows of one;
  * otherOf of an Other; kindRow of one row
  * whose fields hold rows of Kinds, a Kind, one row of Kinds and rows that hold rows, and kindRowVolatile, the same
- * volatile, kindsRow of one row holding rows of Kinds, of rows of them; and their schema, Root, with Upper and Aside
- * over it, neither a level of the other, and upperKinds, Thing's kinds over Upper. */
+ * volatile, kindsRow of one row holding rows of Kinds, of rows of them, kindsBoth of rows of Kinds and kindsPair of one
+ * row holding them, each of two rows of them; and their schema, Root, with Upper and Aside over it, neither a level of
+ * the other, and upperKinds and asideKinds, Thing's kinds over Upper and over Aside. */
 const callsHeader = `export const Kind = closed.ordered("Kind", ["a", "b"])
 export const Other = closed.ordered("Other", ["x", "y"])
 export const Thing = relation("Thing", { id: Id, kind: closedId(Kind), other: closedId(Other) }, ["id"])
@@ -284,12 +305,15 @@ export const kindRow = fn("kindRow", { calls: [], args: {}, returns: row(KindOut
 export const kindRowVolatile = fn("kindRowVolatile", { calls: [], args: {}, returns: row(KindOut), volatility: "volatile", nullInput: "called", language: "sql", body: fn.body\`SELECT NULL::\${KindOut}\` })
 const KindsHeld = rows({ ks: Kinds })
 export const kindsRow = fn("kindsRow", { calls: [], args: { ks: Kinds }, returns: row(KindsHeld), volatility: "immutable", nullInput: "called", language: "sql", body: fn.body\`SELECT ROW(ks)::\${KindsHeld}\` })
-export const Root = schema("Root", [Kind, Other, Thing, kindOf, strictKindOf, kindsOf, oneKind, kindLists, kindIn, firstKind, otherOf, kindRow, kindRowVolatile, kindsRow], [])
+export const kindsBoth = fn("kindsBoth", { calls: [], args: { a: Kinds, b: Kinds }, returns: Kinds, volatility: "immutable", nullInput: "called", language: "sql", body: fn.body\`SELECT * FROM unnest(a) UNION SELECT * FROM unnest(b)\` })
+export const kindsPair = fn("kindsPair", { calls: [], args: { a: Kinds, b: Kinds }, returns: row(KindsHeld), volatility: "immutable", nullInput: "called", language: "sql", body: fn.body\`SELECT ROW(a)::\${KindsHeld}\` })
+export const Root = schema("Root", [Kind, Other, Thing, kindOf, strictKindOf, kindsOf, oneKind, kindLists, kindIn, firstKind, otherOf, kindRow, kindRowVolatile, kindsRow, kindsBoth, kindsPair], [])
 export const Upper = schema.extend([Root], "Upper", [relation("Mark", { mark: Id }, ["mark"])], [])
 export const Aside = schema.extend([Root], "Aside", [relation("Note", { note: Id }, ["note"])], [])
 const { kind, other } = v(Thing, "thing")
 export const kinds = query(Root).rule((r) => r.match(Thing, { kind }).find({ k: kind }))
 export const upperKinds = query(Upper).rule((r) => r.match(Thing, { kind }).find({ k: kind }))
+export const asideKinds = query(Aside).rule((r) => r.match(Thing, { kind }).find({ k: kind }))
 export const others = query(Root).rule((r) => r.match(Thing, { other }).find({ k: other }))
 `
 

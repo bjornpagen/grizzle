@@ -7,7 +7,9 @@
  * (Upper and Aside extend Base; neither is a level of the other) and each a query or a bound query, built by its own
  * query(S) call. Where one drawn level holds every other the call is admitted, and a rule matches it exactly where that
  * level is one of the rule's levels, each such rule compiling, and a rule over any other level is refused ForeignLevel,
- * so the call is over that one level. Where both Upper and Aside are drawn the call is refused, MalformedDescription.
+ * so the call is over that one level. Where both Upper and Aside are drawn the call is refused, MalformedDescription, and
+ * so is Fn.row of a function whose one row holds no rows, no field of it a source, at the same arguments, which builds
+ * wherever a level holds every other.
  *
  * Oracles: the levels of the three schemas, stated by hand (call-levels.fixtures.ts levelsOf), a specification.
  *
@@ -52,7 +54,7 @@ export const aCallOfRowsIsOverTheHighestOfItsRowsArgumentsLevelsComparedByConten
 		check: (_, c: Case<CallFeature>) => (call) =>
 			Effect.sync(() => {
 				c.note(`${call.kind}:${shapeOf(call.args)}`)
-				const { source, matching, levels } = levelsFor(call.args.length)
+				const { source, fieldless, matching, levels } = levelsFor(call.args.length)
 				const top = modelTop(call.args)
 				if (top === undefined) {
 					throwsRefused(
@@ -60,8 +62,14 @@ export const aCallOfRowsIsOverTheHighestOfItsRowsArgumentsLevelsComparedByConten
 						"MalformedDescription",
 						"rows arguments over Upper and Aside, neither a level of the other"
 					)
+					throwsRefused(
+						() => fieldless(call),
+						"MalformedDescription",
+						"Fn.row of a row holding no rows, its rows arguments over Upper and Aside"
+					)
 					return
 				}
+				fieldless(call)
 				const rows = source(call)
 				for (const over of levelNames) {
 					if (holds(over, top)) {
@@ -84,6 +92,12 @@ export const aCallOfRowsIsOverTheHighestOfItsRowsArgumentsLevelsComparedByConten
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/query/build/call.ts",
+				original: "\tcallScopeOf(rows, label)\n\treturn { rows, described }\n",
+				replacement: "\treturn { rows, described }\n",
+				why: "Fn.row is refused rows arguments over levels with no highest only where it builds a field that holds rows, so Fn.row of a row holding none over Upper and Aside builds where the types refuse it."
+			},
 			{
 				file: "packages/engine/src/query/build/state.ts",
 				original: "\tconst over = highestLevel(levels)",

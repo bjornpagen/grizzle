@@ -1,8 +1,8 @@
 /**
  * A call of a declared function passes a closed id of its argument's own roster alone, a query calls a function of
  * values and rows of values alone, a declaration states its null input, which its type carries, and a call's rows are
- * matched only over a schema of which each level its rows arguments are written over is a level
- * (test/types/compute/calls.ts):
+ * matched only over a schema of which each level its rows arguments are written over is a level, and built only of rows
+ * arguments over levels of which one is the highest (test/types/compute/calls.ts):
  * over every form an argument of a closed id is passed by, a term, a handle, a name, a code or rows of a query, a cell
  * is admitted exactly where the value is of the argument's roster, and refused where it is another roster's, a name
  * no handle has or a code. Each form is a cell of the box; a batch's cells are one program, checked disarmed. Oracle:
@@ -16,7 +16,7 @@ import { callsProgram } from "#test/types/compute/calls.ts"
 
 /** Over every form an argument of a closed id is passed by, admits exactly its own roster's values. */
 export const calls = boxAgreement(finite(word(callsBox)), {
-	box: "every form a call of a declared function passes an argument of a closed id by: a term, a handle, a name, a code and rows of a query, of its own roster and of another; a query's call of a function of one row, of rows that hold rows, and taking one row, and the value of one taking rows; a query's read of a field of a function's one row, of rows of its roster's ids read as its own and as another's, of a value, of one row and of rows that hold rows, and of the fields of a volatile function's row and of a function of rows; a declaration by its null input, strict, called, unstated and of another spelling, and a strict function's value; and a call's rows matched over a level of the rule's schema, above it and beside it",
+	box: "every form a call of a declared function passes an argument of a closed id by: a term, a handle, a name, a code and rows of a query, of its own roster and of another; a query's call of a function of one row, of rows that hold rows, and taking one row, and the value of one taking rows; a query's read of a field of a function's one row, of rows of its roster's ids read as its own and as another's, of a value, of one row and of rows that hold rows, and of the fields of a volatile function's row and of a function of rows; a declaration by its null input, strict, called, unstated and of another spelling, and a strict function's value; and a call's rows matched over a level of the rule's schema, above it and beside it; and a call of two rows arguments over a level and one above it, and Fn.rows's and a field of Fn.row's over levels beside one another",
 	situations: [],
 	notes: () => [],
 	program: callsProgram,
@@ -26,6 +26,19 @@ export const calls = boxAgreement(finite(word(callsBox)), {
 	},
 	kept: [],
 	kills: [
+		{
+			file: "packages/engine/src/types/compute/call.ts",
+			original:
+				'\t\t\t: Refusal<"rows arguments over levels of one schema, each a level of the highest of them">\n',
+			replacement: "\t\t\t: unknown\n",
+			why: "A call takes rows arguments over levels neither of which is a level of the other, which the builder refuses where it builds the call (MalformedDescription), so Fn.rows and Fn.row of rows over Upper and over Aside typecheck and their directives are unused; the program fails."
+		},
+		{
+			file: "packages/engine/src/types/compute/call.ts",
+			original: "\t\t? RequireBound<A[K]> & CallLevelCheck<A>\n",
+			replacement: "\t\t? RequireBound<A[K]>\n",
+			why: "A call's arguments are checked one by one, never against one another, so Fn.rows and Fn.row of rows over Upper and over Aside, which the builder refuses where it builds the call (MalformedDescription), typecheck and their directives are unused; the program fails."
+		},
 		{
 			file: "packages/engine/src/types/query/rule.ts",
 			original:

@@ -7,6 +7,7 @@ import type {
 	Carriers,
 	Facts,
 	Headed,
+	Invariant,
 	Meets,
 	OperandOrigin,
 	Refusal,
@@ -20,6 +21,7 @@ import type { Field, FieldBase, LiteralOf } from "#compiler/types/fields/field.t
 import type { ContextsOf, ReadRelationsOf } from "#compiler/types/query/query.ts"
 import type { DeclaredFunction, FunctionType, Row, Rows } from "#compiler/types/schema/function.ts"
 import type { FactOfFields } from "#compiler/types/schema/relation.ts"
+import type { EmptyLevel, HighestLevel } from "#compiler/types/schema/schema.ts"
 
 /**
  * Fn.call(f, args), Fn.rows(f, args) and Fn.row(f, args) (query/build/call.ts): a call of a declared
@@ -57,11 +59,13 @@ export type ValueCallArgs<Args> = {
 /**
  * Every argument the function declares and none other, each bound: a stray key is refused at its key, and so is a rows
  * argument that is a query of parameters passed unbound (RequireBound), since the engine binds an imported query's
- * parameters by its bind map alone, never by name from the calling rule's.
+ * parameters by its bind map alone, never by name from the calling rule's, and each argument of a call whose rows
+ * arguments are over levels of which none is the highest (CallLevelCheck), as the builder refuses the call where it
+ * builds it (query/build/call.ts sourceArgs).
  */
 export type ExactCallArgs<A, Args> = {
 	readonly [K in keyof A]: K extends keyof Args
-		? RequireBound<A[K]>
+		? RequireBound<A[K]> & CallLevelCheck<A>
 		: Refusal<"an argument the function declares">
 }
 
@@ -152,6 +156,38 @@ export type CallLevels<A> = {
 		? IX
 		: never
 }[keyof A]
+
+/**
+ * The schemas a call's rows arguments are written over, each argument's phantom schema read through its Invariant,
+ * less the empty level, below every level, which raises no call it is an argument of (schema.ts EmptyLevel).
+ */
+type CallSchemas<A> = {
+	[K in keyof A]-?: A[K] extends {
+		readonly [phantom]?: { readonly schema: Invariant<infer S> } | undefined
+	}
+		? [S] extends [EmptyLevel]
+			? never
+			: S
+		: never
+}[keyof A]
+
+/**
+ * A call's arguments refused where its rows arguments are written over levels of which none is the highest, two of them
+ * neither a level of the other (schema.ts HighestLevel), as the builder refuses them where it builds the call
+ * (query/build/state.ts callSourceValue): its rows are matched over the highest, and there is none. A call of value
+ * arguments alone, or of rows arguments over the empty level, is over no level.
+ * Refused, each argument of the call is refused at its key (ExactCallArgs). It reads A through B, inferred of it, so a
+ * generic call that passes on arguments it checked so (public/compute.ts Fn, or a caller's wrapper of Fn.rows) meets
+ * the check: TypeScript relates two conditional types whose checked types are related either way and whose branches
+ * agree, and B's branches are one.
+ */
+type CallLevelCheck<A> = [A] extends [infer B]
+	? [HighestLevel<CallSchemas<B>>] extends [never]
+		? [CallSchemas<B>] extends [never]
+			? unknown
+			: Refusal<"rows arguments over levels of one schema, each a level of the highest of them">
+		: unknown
+	: never
 
 /** How the rows of one evaluation of each call stand among themselves, the engine's table (ir/rel.ts callNumberings). */
 export type CallNumberings = typeof callNumberings

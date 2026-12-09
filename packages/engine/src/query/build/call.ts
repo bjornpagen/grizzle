@@ -25,6 +25,7 @@ import {
 import { tokenPattern, wildcardPattern } from "#compiler/ir/scalar.ts"
 import { fieldTyping, heading } from "#compiler/query/build/heading.ts"
 import {
+	callScopeOf,
 	callSourceValue,
 	descriptorCarriers,
 	rowsSource,
@@ -166,7 +167,8 @@ export const callTerm = <
  * The arguments of a call of rows (Fn.rows, Fn.row), each by its declared name: a value argument a term
  * (valueArgument), a rows argument a query or a bound query of values (rowsArgument), whose source infos say where the
  * call may be matched. A rows argument of a heading of rows or of a row, and one of one row, are refused: only another
- * function's body passes one.
+ * function's body passes one; and so are rows arguments over levels of which none is the highest (state.ts
+ * callScopeOf), where the call is built, whatever the fields of its row.
  */
 const sourceArgs = (
 	desc: FunctionDesc,
@@ -192,6 +194,7 @@ const sourceArgs = (
 			)
 		}
 	}
+	callScopeOf(rows, label)
 	return { rows, described }
 }
 

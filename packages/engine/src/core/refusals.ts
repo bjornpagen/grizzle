@@ -175,6 +175,7 @@ export const refusals = [
 	"page needs an ordered query",
 	"records' names name only the query's attachments, each by its path",
 	"relational negation is a rule-level filter, alone or in a top-level conjunction",
+	"rows arguments over levels of one schema, each a level of the highest of them",
 	'say whose id this is: domain(key, "ClerkUserId", uuid)',
 	"schema.extend takes its bases as a list: schema.extend([base], name, relations, statements)",
 	"schema.extend takes one base: a level over several bases is not built yet",

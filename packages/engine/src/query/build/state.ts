@@ -323,12 +323,20 @@ export const callSourceValue = <C extends Carriers>(
 		desc,
 		heading: sourceHeading,
 		carriers,
-		scope: callScope(
-			rows.flatMap((r) => (r.scope.kind === "written" ? [r.scope.over] : [])),
-			label
-		),
+		scope: callScopeOf(rows, label),
 		label
 	})
+
+/**
+ * Where a call of rows arguments `rows` may be matched (callScope), refused where their levels have no highest: what
+ * Fn.rows and Fn.row check of their arguments where they build the call (query/build/call.ts sourceArgs), whatever the
+ * row's fields, and each source of the call is matched over.
+ */
+export const callScopeOf = (rows: ReadonlyArray<SourceInfo>, label: string): SourceScope =>
+	callScope(
+		rows.flatMap((r) => (r.scope.kind === "written" ? [r.scope.over] : [])),
+		label
+	)
 
 /** Where a call whose rows arguments are written over `levels` may be matched: over the highest, or anywhere for none. */
 const callScope = (levels: ReadonlyArray<Level>, label: string): SourceScope => {

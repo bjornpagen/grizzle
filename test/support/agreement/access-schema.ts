@@ -21,13 +21,14 @@ import { Id, idKey } from "#test/support/ids.ts"
 /**
  * The values the access agreement (test/support/agreement/access.ts) draws its worlds from, which its generated
  * program imports by name: Work, an account's tasks and its tier, whose seats a closed relation states, each in the
- * unit Entity of its id, and idsOf and noIds, functions of rows of ids; Reports, an extension of it holding four
- * derived relations, two of them stored and read in full by a role that holds Account and Task whole, which no role
- * holds, TaskedAccounts reading Task through idsOf's rows argument alone, and BranchedAccounts reading Task through the
- * rule a branch of its definition chose, each read through a role that holds the relation its definition reads; two contexts, Org, a claimed organisation's id, and Session, a token's subject; Task as a query
- * entry reading a context at every place a definition can, or none; a program over Work matching each context; and two
- * logins the DbConfig agreement (test/support/agreement/dbconfig.ts) configures, one whose role declares no context and
- * one whose role declares Session, which its Task entry reads.
+ * unit Entity of its id, and its functions of rows of ids, idsOf and noIds, which this module's definitions alone
+ * call; Reports, an extension of it holding four derived relations, two of them stored and read in full by a role that
+ * holds Account and Task whole, which no role holds, TaskedAccounts reading Task through idsOf's rows argument alone,
+ * and BranchedAccounts reading Task through the rule a branch of its definition chose, each read through a role that
+ * holds the relation its definition reads; two contexts, Org, a claimed organisation's id, and Session, a token's
+ * subject; Task as a query entry reading a context at every place a definition can, or none; a program over Work
+ * matching each context; and two logins the DbConfig agreement (test/support/agreement/dbconfig.ts) configures, one
+ * whose role declares no context and one whose role declares Session, which its Task entry reads.
  */
 export const Tier = closed.ordered("Tier", ["Free", "Pro"])
 export const TierInfo = closed.relation(
@@ -53,7 +54,7 @@ const Ids = rows({ id: Id })
  * The ids its rows argument passes, returned as passed: a function of rows a definition reads relations and contexts
  * through, its argument's query read as an import of the rule that matches the call.
  */
-export const idsOf = fn(
+const idsOf = fn(
 	"idsOf",
 	{
 		calls: [],
@@ -68,7 +69,7 @@ export const idsOf = fn(
 )
 
 /** No ids: a function of rows a definition matches reading no relation, its call of no argument. */
-export const noIds = fn(
+const noIds = fn(
 	"noIds",
 	{
 		calls: [],

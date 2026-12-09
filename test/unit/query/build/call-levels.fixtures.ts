@@ -68,6 +68,17 @@ const splitOf = (n: number) =>
 		body: fn.body`SELECT ROW(a0)::${Split}`
 	})
 
+const flatOf = (n: number) =>
+	fn("flat", {
+		calls: [],
+		args: lineArgs(n),
+		returns: row(Line),
+		volatility: "immutable",
+		nullInput: "called",
+		language: "sql",
+		body: fn.body`SELECT ROW(1)::${Line}`
+	})
+
 /** The levels a rows argument or a rule is written over. */
 export const levelNames = ["base", "upper", "aside"] as const
 
@@ -215,7 +226,8 @@ export const callSpace: Steered<CallCase, CallFeature> = steeredAtList(
 export const levelsFor = (n: number) => {
 	const merged = mergedOf(n)
 	const split = splitOf(n)
-	const base = schema("Base", [Item, merged, split], [])
+	const flat = flatOf(n)
+	const base = schema("Base", [Item, merged, split, flat], [])
 	const levels: { readonly [L in LevelName]: AnySchema } = {
 		base,
 		upper: schema.extend([base], "Upper", [Mark], []),
@@ -236,16 +248,24 @@ export const levelsFor = (n: number) => {
 			return r.match(Item, { item, pos }).find({ pos })
 		})
 	}
-	/** The call's rows, a source, its arguments built each by its own query(S) call now. */
+	/** The case's arguments, each built by its own query(S) call now. */
+	const argsOf = (c: CallCase) =>
+		Rec.fromEntries(Arr.map(c.args, (a, i) => [argName(i), argument(a)] as const))
+	/** The call's rows, a source. */
 	const source = (c: CallCase) => {
-		const args = Rec.fromEntries(Arr.map(c.args, (a, i) => [argName(i), argument(a)] as const))
+		const args = argsOf(c)
 		return c.kind === "rowsOf" ? Fn.rows(merged, args) : Fn.row(split, args).lines
 	}
+	/**
+	 * Fn.row of flat, whose one row holds no rows, so no field of it is a source: the call alone, which the builder
+	 * refuses where its arguments' levels have no highest as it refuses a call of rows (query/build/call.ts sourceArgs).
+	 */
+	const fieldless = (c: CallCase) => Fn.row(flat, argsOf(c))
 	/** A rule over `over` that matches the source and finds its rows. */
 	const matching = (over: LevelName, call: ReturnType<typeof source>) =>
 		query(levels[over]).rule((r) => {
 			const { pos } = v(call, "call")
 			return r.match(call, { pos }).find({ pos })
 		})
-	return { levels, source, matching }
+	return { levels, source, fieldless, matching }
 }

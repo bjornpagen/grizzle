@@ -23,8 +23,8 @@ export const boundArguments = boxAgreement(finite(word(boundBox)), {
 	kills: [
 		{
 			file: "packages/engine/src/types/compute/call.ts",
-			original: "\t\t? RequireBound<A[K]>\n",
-			replacement: "\t\t? unknown\n",
+			original: "\t\t? RequireBound<A[K]> & CallLevelCheck<A>\n",
+			replacement: "\t\t? CallLevelCheck<A>\n",
 			why: "A rows argument is admitted whatever its parameters, as it was before (lane TYPEBIND): a query of parameters passed unbound typechecks where the engine refuses it, and every unbound cell's directive is unused; the program fails."
 		},
 		{

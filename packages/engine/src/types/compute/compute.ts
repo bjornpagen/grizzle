@@ -1873,8 +1873,9 @@ export interface FnApi {
 	/**
 	 * The rows a declared function that returns rows of a heading returns at its arguments, a source a rule matches as
 	 * it matches a bound query: each argument by its declared name, a value as Fn.call takes one, or rows, a query
-	 * or a bound query whose facts are the argument's heading's. Its facts are the result heading's, a set; a row of a
-	 * NULL field raises where the query reads it (SQLSTATE 22004).
+	 * or a bound query whose facts are the argument's heading's, rows arguments over levels of one schema, each a level
+	 * of the highest of them (ExactCallArgs). Its facts are the result heading's, a set; a row of a NULL field raises
+	 * where the query reads it (SQLSTATE 22004).
 	 */
 	rows<
 		const Args extends Readonly<Record<string, FunctionType>>,
