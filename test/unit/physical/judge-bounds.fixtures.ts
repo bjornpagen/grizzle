@@ -3,6 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { statedKeys } from "#compiler/physical/indexes/coverage.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
@@ -263,14 +264,12 @@ export const judged = (shape: Shape, note: (f: Feature) => void): void => {
 				continue
 			}
 			asked++
-			const fields = Arr.flatMap(request.blocks, (block) =>
-				Arr.flatMap(block, (k) =>
-					k.column.kind === "field"
-						? [k.column.field.name]
-						: k.column.kind === "suffix"
-							? [k.column.of.field.name]
-							: []
-				)
+			const fields = Arr.flatMap(statedKeys(request), (k) =>
+				k.column.kind === "field"
+					? [k.column.field]
+					: k.column.kind === "suffix" && k.column.of.kind === "field"
+						? [k.column.of.field]
+						: []
 			)
 			assert.ok(
 				Arr.contains(fields, learner),

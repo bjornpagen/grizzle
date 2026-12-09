@@ -72,6 +72,7 @@ import {
 	indexColumnOf,
 	indexHosts,
 	indexOrder,
+	installedRequest,
 	keyDatum,
 	keyIdentity,
 	keyOrder,
@@ -93,7 +94,7 @@ import {
 	without
 } from "#compiler/physical/indexes/coverage.ts"
 import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
-import type { Node } from "#compiler/physical/obligations/graph.ts"
+import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import {
 	datumBound,
 	indexMaxKeys,
@@ -260,12 +261,21 @@ const everyAsker = (asked: ReadonlyArray<AskedIndexRequest>): ReadonlyArray<Gath
 	})
 }
 
+/** What the upkeep of a stored derived relation enforces, as its reasons name it (physical/derived/objects.ts): the
+ * relation. */
+const upkeepOf = (relation: string): string => `derived relation ${relation}`
+
+/** A law-maintenance request's justification as the reason its index carries: its law, or the enforcement of the
+ * stored derived relation whose upkeep asks it. */
+const justificationReason = (j: LawIndexRequest["justification"]): PhysicalReason =>
+	j.kind === "law" ? j : enforcement(upkeepOf(j.of))
+
 const reasonOf = (r: IndexRequest): PhysicalReason =>
-	r.role === "lawMaintenance" ? r.justification : { kind: "access" }
+	r.role === "lawMaintenance" ? justificationReason(r.justification) : { kind: "access" }
 
 /** A law-maintenance request's justification as one text: its law, or what it enforces. */
 const justificationText = (j: LawIndexRequest["justification"]): string =>
-	j.kind === "law" ? `law ${j.law}` : `enforcement ${j.of}`
+	j.kind === "law" ? `law ${j.law}` : `enforcement ${upkeepOf(j.of)}`
 
 /**
  * The reverse lookup of every foreign key the law model installs, each of which carries its referencing-side index
@@ -281,14 +291,16 @@ export const reverseRequests = (b: InstallBuilder): ReadonlyArray<AskedIndexRequ
 		return n.lawIds.map((law: LawId): AskedIndexRequest => ({
 			request: {
 				relation: n.relation.name,
-				blocks: [
-					mapNonEmpty(n.columns, (column) => ({
-						column,
-						dir: "asc" as const,
-						opclass: defaultOpclass
-					}))
-				],
-				fixed: n.columns.length,
+				keys: {
+					kind: "equality",
+					fixed: [
+						mapNonEmpty(n.columns, (column) => ({
+							column,
+							dir: "asc" as const,
+							opclass: defaultOpclass
+						}))
+					]
+				},
 				method: n.method,
 				role: "lawMaintenance",
 				use: "reverse reference",
@@ -791,12 +803,10 @@ const planOver = (
 		 * other request as it was asked, the one its index's `requests` hold; each with the askers of every request equal
 		 * to it (`everyAsker`). */
 		const requests = everyAsker(
-			asked.map((a): AskedIndexRequest => {
-				const relation = b.checked.installedAs(a.request.relation)
-				return relation === a.request.relation
-					? a
-					: { request: { ...a.request, relation }, askedBy: a.askedBy }
-			})
+			asked.map((a): AskedIndexRequest => ({
+				request: installedRequest(a.request, (relation) => b.checked.installedAs(relation)),
+				askedBy: a.askedBy
+			}))
 		)
 		/** Each key index by its columns' arms: a table's key's, a view's unique index's, over its fields, and a head's
 		 * primary key, over its key's columns (physical/ddl/context.ts HeadTable). */

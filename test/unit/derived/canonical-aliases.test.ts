@@ -61,9 +61,9 @@ export const aliasesOfOneDefinitionPlanTheOneTableKeyAndIndexesOfTheirCanonicalR
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/physical/indexes/engine.ts",
-				original: "\t\t\t\tconst relation = b.checked.installedAs(a.request.relation)\n",
-				replacement: "\t\t\t\tconst relation = a.request.relation\n",
+				file: "packages/engine/src/physical/indexes/coverage.ts",
+				original: "\tconst relation = installedAs(request.relation)\n",
+				replacement: "\tconst relation = request.relation\n",
 				why: "Each alias's requests planned on its own name: an alias names an index of its own again on its canonical relation's table, beside the first's (page-keys' duplicateIndex)."
 			},
 			{

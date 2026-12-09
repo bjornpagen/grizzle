@@ -44,7 +44,7 @@ import { defaultOpclass } from "#compiler/core/opclass.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
-import { type LawField } from "#compiler/ir/law.ts"
+import type { LawEqualityKey, LawField, TheoryTable } from "#compiler/ir/law.ts"
 import { type IndexRequest } from "#compiler/ir/products.ts"
 import { noLive } from "#compiler/live/notify.ts"
 import {
@@ -234,17 +234,14 @@ export const specText = (spec: RequestSpec): string =>
 			)})`
 		: `a law probe on ${spec.relation}(${Arr.join(spec.keys, ", ")})`
 
-/** One key of a law's index request. */
-type LawKey = Extract<IndexRequest, { readonly role: "lawMaintenance" }>["blocks"][number][number]
-
-/** A stored relation's field as the law model holds it, which a law's request names its key columns by. */
-type FieldOf = (relation: string, field: string) => LawField
+/** A stored relation as the law model holds it, whose name and fields a law's request names it and its key columns by. */
+type RelationOf = (relation: string) => TheoryTable
 
 /**
- * The engine's request of a spec, `at` its position, which names a law's: an access's keys by field name, a law's by
- * the law model's field (`fieldOf`).
+ * The engine's request of a spec, `at` its position, which names a law's: an access's relation and keys by name, a
+ * law's by the law model's relation and its fields (`relationOf`).
  */
-const requestOf = (spec: RequestSpec, at: number, fieldOf: FieldOf): IndexRequest => {
+const requestOf = (spec: RequestSpec, at: number, relationOf: RelationOf): IndexRequest => {
 	switch (spec.kind) {
 		case "access":
 			return {
@@ -259,40 +256,47 @@ const requestOf = (spec: RequestSpec, at: number, fieldOf: FieldOf): IndexReques
 				role: "access",
 				use: spec.use
 			}
-		case "law":
+		case "law": {
+			const held = relationOf(spec.relation)
+			const fieldOf = (field: string): LawField =>
+				Option.getOrElse(
+					Arr.findFirst(held.fields, (f) => f.name === field),
+					() => assert.fail(`the law model holds no field ${spec.relation}.${field}`)
+				)
 			return {
-				relation: spec.relation,
-				blocks: [
-					Arr.map(spec.keys, (field): LawKey => ({
-						column: { kind: "field", field: fieldOf(spec.relation, field) },
-						dir: "asc",
-						opclass: defaultOpclass
-					}))
-				],
-				fixed: spec.keys.length,
+				relation: held.name,
+				keys: {
+					kind: "equality",
+					fixed: [
+						Arr.map(spec.keys, (field): LawEqualityKey => ({
+							column: { kind: "field", field: fieldOf(field) },
+							dir: "asc",
+							opclass: defaultOpclass
+						}))
+					]
+				},
 				method: "btree",
 				role: "lawMaintenance",
 				use: "reverse reference",
 				justification: { kind: "law", law: wild.lawId(`drawn${at}`) }
 			}
+		}
 	}
 }
 
 /** The installer extension that hands the engine the specs' requests. */
 export const drawnRequests = (specs: ReadonlyArray<RequestSpec>): InstallExtension => ({
 	contribute: (builder) => {
-		const fieldOf: FieldOf = (relation, field) => {
+		const relationOf: RelationOf = (relation) => {
 			const r = builder.model.theory.relations[relation]
-			const found = r === undefined ? undefined : Arr.findFirst(r.fields, (f) => f.name === field)
-			if (found === undefined || found._tag === "None") {
-				return assert.fail(`the law model holds no field ${relation}.${field}`)
-			}
-			return found.value
+			return r === undefined || r.kind === "closed"
+				? assert.fail(`the law model holds no stored relation ${relation}`)
+				: r
 		}
 		return EngineResult.ok({
 			...noContribution,
 			indexRequests: Arr.map(specs, (spec, at) => ({
-				request: requestOf(spec, at, fieldOf),
+				request: requestOf(spec, at, relationOf),
 				askedBy: [
 					{
 						kind: "program" as const,

@@ -46,7 +46,17 @@ import { compareNumbers, compareStrings } from "#compiler/core/order.ts"
 import { noClock } from "#compiler/ir/clock.ts"
 import { servedQuery } from "#compiler/ir/derived.ts"
 import type { InferredQuery } from "#compiler/ir/desc.ts"
-import type { LawIndexKey, LawIndexRequest, NativeColumn, TheoryTable } from "#compiler/ir/law.ts"
+import {
+	fieldColumn,
+	isTextField,
+	type LawEqualityKey,
+	type LawIndexKey,
+	type LawIndexKeys,
+	type LawIndexRequest,
+	type LawKeyBlock,
+	type NativeColumn,
+	type TheoryTable
+} from "#compiler/ir/law.ts"
 import type { IndexRequest, PhysicalReason } from "#compiler/ir/products.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
 import type { Unit } from "#compiler/ir/unit.ts"
@@ -438,7 +448,7 @@ const ruleRequester = (rule: RuleTrigger): Requester => ({
 })
 
 /**
- * The blocks of the keys a judged read's request over `relation` binds by equality, `keys` (ir/law.ts LawIndexRequest
+ * The blocks of the keys a judged read's request over `relation` binds by equality, `keys` (ir/law.ts LawIndexKeys
  * `fixed`), before any it ranges: one block of them for a probed rule's, which reads rows; for a whole rule's or a
  * unit's upkeep's, first the fields `relation` holds its unit's key in (ir/unit.ts Unit holders) that the read binds,
  * the longest run of them from the first in the unit key's order, then the rest, so an index the request asks for never
@@ -450,8 +460,8 @@ const ruleRequester = (rule: RuleTrigger): Requester => ({
 const unitLead = (
 	by: Requester,
 	target: TheoryTable,
-	keys: NonEmptyReadonlyArray<LawIndexKey>
-): LawIndexRequest["blocks"] => {
+	keys: NonEmptyReadonlyArray<LawEqualityKey>
+): NonEmptyReadonlyArray<LawKeyBlock> => {
 	const relation = target.name
 	const holder = by.references.includes(relation)
 		? undefined
@@ -459,9 +469,9 @@ const unitLead = (
 	if (holder === undefined) {
 		return [keys]
 	}
-	const keyOf = (field: string): LawIndexKey | undefined =>
+	const keyOf = (field: string): LawEqualityKey | undefined =>
 		keys.find((k) => k.column.kind === "field" && k.column.field.name === field)
-	const bound: Array<LawIndexKey> = []
+	const bound: Array<LawEqualityKey> = []
 	for (const field of holder.fields) {
 		const key = keyOf(field)
 		if (key === undefined) {
@@ -478,7 +488,7 @@ const unitLead = (
  * maintenance request by its read's method, its keys the fields and law columns the plan's read binds by equality
  * (AccessIndexRequest `fixed`), led as its requester leads (`unitLead`), then each key it ranges past them, a column's
  * range or a text field's suffix key (ir/law.ts SuffixColumn), a block of its own after them (ir/law.ts
- * LawIndexRequest `fixed`), so every read the routine makes is asked as it reads and nothing else is: an index its
+ * LawIndexKeys `ranged`), so every read the routine makes is asked as it reads and nothing else is: an index its
  * ranged column leads would read the range's rows of every unit. A read of a closed relation, which no index serves,
  * asks none.
  * The plan is the routine's bound statements' (sql/bind.ts), the one derivation of what each of its reads binds
@@ -527,35 +537,39 @@ export const routineRequests = (
 			if (field === undefined) {
 				return []
 			}
-			const column = { kind: "field", field } as const
-			return [
-				{
-					column: term.kind === "suffix" ? { kind: "suffix", of: column } : column,
-					dir: k.dir,
-					opclass: k.opclass
-				}
-			]
+			if (term.kind === "field") {
+				return [{ column: { kind: "field", field }, dir: k.dir, opclass: k.opclass }]
+			}
+			return isTextField(field)
+				? [{ column: { kind: "suffix", of: fieldColumn(field) }, dir: k.dir, opclass: k.opclass }]
+				: defect(`a suffix key of ${request.relation}'s field ${field.name}, which is no text`)
 		}
-		const bound = request.keys.slice(0, request.fixed).flatMap(lawKey)
-		const past = request.keys
-			.slice(request.fixed)
-			.flatMap(lawKey)
-			.map((k): NonEmptyReadonlyArray<LawIndexKey> => [k])
-		const blocks = isNonEmpty(bound) ? extendNonEmpty(unitLead(by, target, bound), past) : past
-		if (!isNonEmpty(blocks)) {
-			return []
-		}
-		return [
+		/** A key the plan's read binds by equality: never a suffix key, which a read ranges (sql/requests.ts KeyTerm). */
+		const equalityKey = (k: AccessIndexRequest["keys"][number]): ReadonlyArray<LawEqualityKey> =>
+			lawKey(k).map(({ column, dir, opclass }) =>
+				column.kind === "suffix"
+					? defect(
+							`a suffix key of ${request.relation} its read binds by equality, where a read ranges one`
+						)
+					: { column, dir, opclass }
+			)
+		const bound = request.keys.slice(0, request.fixed).flatMap(equalityKey)
+		const ranged = request.keys.slice(request.fixed).flatMap(lawKey)
+		const fixed = isNonEmpty(bound) ? unitLead(by, target, bound) : []
+		const asked = (keys: LawIndexKeys): ReadonlyArray<IndexRequest> => [
 			{
 				relation: target.name,
-				blocks,
-				fixed: bound.length,
+				keys,
 				method: request.method,
 				role: "lawMaintenance",
 				use: "rule probe",
 				justification: by.justification
 			}
 		]
+		if (isNonEmpty(ranged)) {
+			return asked({ kind: "ranged", fixed, ranged })
+		}
+		return isNonEmpty(fixed) ? asked({ kind: "equality", fixed }) : []
 	})
 
 /**
@@ -1415,10 +1429,6 @@ export const addRules = (
 	 */
 	const upkeepBlock = (u: StoredUpkeep): ReadonlyArray<Judged> => {
 		const label = `stored relation ${u.relation} over the rows a transaction wrote`
-		const justification = {
-			kind: "enforcement",
-			of: `derived relation ${u.relation}`
-		} as const satisfies Requester["justification"]
 		const display = `the upkeep of stored relation ${u.relation}`
 		const deltas = (name: string, side: DeltaSide): DeltaRelation | undefined => {
 			const t = tableOf(name)
@@ -1430,6 +1440,10 @@ export const addRules = (
 		if (kept?.kind !== "stored") {
 			defect(`stored relation ${u.relation}, a stored derived relation of the theory's`)
 		}
+		const justification = {
+			kind: "enforcement",
+			of: kept.name
+		} as const satisfies Requester["justification"]
 		/** The generated column a derived table of `n` columns names its i-th, c<i+1>. */
 		const columnsAt = (n: number): ReadonlyArray<string> =>
 			Array.from({ length: n }, (_, i) => `c${i + 1}`)

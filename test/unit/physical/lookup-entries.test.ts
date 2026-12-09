@@ -217,15 +217,15 @@ export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachS
 			},
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
-				original: '(at < request.fixed ? "equality" : prefix(k)',
+				original: '(at < request.fixed ? "equality" : past)',
 				replacement:
-					'(at < request.fixed && request.use !== "page seek" && request.use !== "take seek" ? "equality" : prefix(k)',
+					'(at < request.fixed && request.use !== "page seek" && request.use !== "take seek" ? "equality" : past)',
 				why: "A seek's fixed prefix read as keys it orders by, as every seek key was: a page of a document by (package, path, start) keeps a fixed identity text in its index, so a fixed text of no bound is refused as an ordered one, unbounded, where its want of a digest to seek by is the fault, and a wide fixed text is refused for its bytes where a filter beside the index serves it."
 			},
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
-				original: 'prefix(k) ? "prefix" : "order"))',
-				replacement: '"equality"))',
+				original: 'request.use === "prefix search" ? "prefix" : "order"',
+				replacement: '"equality"',
 				why: "A key past a request's fixed prefix read as an equality: a range's last text, or a seek's ordered one, left out as a filter, so the range or the page reads the whole relation in no order its index keeps."
 			},
 			{

@@ -86,18 +86,11 @@ export const everyProbesReadReachesItsRowsInOneDescent = property.exhaust(finite
 	kept: [],
 	kills: [
 		{
-			file: "packages/engine/src/physical/ddl/rules.ts",
-			original: "\t\t\t\tfixed: bound.length,\n",
-			replacement: "\t\t\t\tfixed: bound.length + past.length,\n",
-			why: "A law's request counts the key its probe ranges among those it binds by equality: the probe that binds s, held and prior and ranges n lands on W's primary key (s, n), all of whose keys it names, and reads every window of the sitting past the first."
-		},
-		{
-			file: "packages/engine/src/physical/ddl/rules.ts",
+			file: "packages/engine/src/physical/indexes/coverage.ts",
 			original:
-				"\t\tconst blocks = isNonEmpty(bound) ? extendNonEmpty(unitLead(by, target, bound), past) : past\n",
-			replacement:
-				"\t\tconst blocks = isNonEmpty(bound) ? unitLead(by, target, extendNonEmpty(bound, past.flat())) : past\n",
-			why: "A law's request holds the key its probe ranges in one block with those it binds: its index may lead with the ranged column, (a, held, s, prior) for a > 0, which reads every sitting's rows the comparison admits."
+				'...keys.ranged.map((k): EntryRole => (k.column.kind === "suffix" ? "prefix" : "order"))',
+			replacement: '...keys.ranged.map((): EntryRole => "equality")',
+			why: "A law's request counts the key its probe ranges among those it binds by equality: the probe that binds s, held and prior and ranges n lands on W's primary key (s, n), all of whose keys it names, and reads every window of the sitting past the first."
 		},
 		{
 			file: "packages/engine/src/physical/indexes/coverage.ts",

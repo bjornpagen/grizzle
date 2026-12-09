@@ -8,6 +8,7 @@
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
+	concatNonEmpty,
 	extendNonEmpty,
 	isNonEmpty,
 	lastNonEmpty,
@@ -34,13 +35,14 @@ import {
 	mapInput
 } from "#compiler/core/order.ts"
 import { type DirectedKey, keyedWithin, ledBy, ordersTogether } from "#compiler/ir/chains.ts"
-import type { LawIndexRequest, NativeColumn } from "#compiler/ir/law.ts"
+import type { LawIndexKey, LawIndexKeys, LawKeyBlock, NativeColumn } from "#compiler/ir/law.ts"
 import type { IndexRequest } from "#compiler/ir/products.ts"
 import type { KeyIndex, KeyRole } from "#compiler/physical/ddl/tables.ts"
 import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
 import { type DatumBound, lookupEntry, pgDatumBound } from "#compiler/schema/representability.ts"
 import { type IndexRef, onlyIndex } from "#compiler/sql/index-ref.ts"
 import {
+	type AccessIndexRequest,
 	type AccessUse,
 	type ComputedKey,
 	computedKeyType,
@@ -154,18 +156,43 @@ export const fittingKeys = (
 	)
 
 /**
- * What each of a request's keys, in their order, is to its entry (core/identity.ts EntryRole): every key its probe or
- * path binds by equality (LawIndexRequest and AccessIndexRequest `fixed`) an equality, a seek's fixed prefix among
+ * A request's keys as blocks, each key as a created index holds it, and what each key, in their order, is to its entry
+ * (core/identity.ts EntryRole): every key its probe or path binds by equality an equality, a seek's fixed prefix among
  * them, and every key past them a prefix matched where it is a suffix key a law's probe ranges or a prefix search's,
  * and read in its order otherwise, a range's column.
  */
-const keyRoles = (
-	request: IndexRequest,
-	keys: ReadonlyArray<IndexKey>
-): ReadonlyArray<EntryRole> => {
-	const prefix = (k: IndexKey): boolean =>
-		request.role === "lawMaintenance" ? k.column.kind === "suffix" : request.use === "prefix search"
-	return keys.map((k, at) => (at < request.fixed ? "equality" : prefix(k) ? "prefix" : "order"))
+interface StatedKeys {
+	readonly blocks: NonEmptyReadonlyArray<Block>
+	readonly roles: ReadonlyArray<EntryRole>
+}
+
+/** A law's request's keys (ir/law.ts LawIndexKeys) stated (StatedKeys): its blocks, then each key it ranges, a block of
+ * its own. */
+const lawStated = (keys: LawIndexKeys): StatedKeys => {
+	const block = (b: LawKeyBlock): Block => mapNonEmpty(b, indexKeyOf)
+	const equalities = keys.fixed.flat().map((): EntryRole => "equality")
+	switch (keys.kind) {
+		case "equality":
+			return { blocks: mapNonEmpty(keys.fixed, block), roles: equalities }
+		case "ranged":
+			return {
+				blocks: concatNonEmpty(
+					keys.fixed.map(block),
+					mapNonEmpty(keys.ranged, (k): Block => [indexKeyOf(k)])
+				),
+				roles: [
+					...equalities,
+					...keys.ranged.map((k): EntryRole => (k.column.kind === "suffix" ? "prefix" : "order"))
+				]
+			}
+	}
+}
+
+/** An access request's keys stated (StatedKeys): one block, its first `fixed` keys bound by equality (AccessIndexRequest
+ * `fixed`). */
+const accessStated = (request: AccessIndexRequest, keys: Keys): StatedKeys => {
+	const past: EntryRole = request.use === "prefix search" ? "prefix" : "order"
+	return { blocks: [keys], roles: keys.map((_, at) => (at < request.fixed ? "equality" : past)) }
 }
 
 /**
@@ -254,7 +281,7 @@ export const requestLabel = (r: IndexRequest): string => {
 /** The keys a request states, in key order, each column by its arm: a law's blocks, flattened, or an access request's
  * own. */
 export const statedKeys = (r: IndexRequest): ReadonlyArray<IndexKey> =>
-	r.role === "lawMaintenance" ? lawBlocks(r).flat() : r.keys
+	r.role === "lawMaintenance" ? lawStated(r.keys).blocks.flat() : r.keys
 
 /** The columns a request's keys name, in key order (statedKeys). */
 const requestColumns = (r: IndexRequest): ReadonlyArray<KeyTerm> =>
@@ -270,21 +297,18 @@ export interface Columns {
 /** A run of columns that lead an index together, in any order among themselves. */
 export type Block = NonEmptyReadonlyArray<IndexKey>
 
-/** A law's request's blocks of keys (ir/law.ts LawIndexRequest), each column an index column, a suffix key over one, or a
+/** A law's request's key (ir/law.ts LawIndexKey) as an index holds it: an index column, a suffix key over one, or a
  * computed key over them. */
-const lawBlocks = (r: LawIndexRequest): NonEmptyReadonlyArray<Block> =>
-	mapNonEmpty(r.blocks, (block) =>
-		mapNonEmpty(block, (k): IndexKey => ({
-			column:
-				k.column.kind === "suffix"
-					? { kind: "suffix", of: indexColumnOf(k.column.of) }
-					: k.column.kind === "computed"
-						? { ...k.column, reads: mapNonEmpty(k.column.reads, indexColumnOf) }
-						: indexColumnOf(k.column),
-			dir: k.dir,
-			opclass: k.opclass
-		}))
-	)
+const indexKeyOf = (k: LawIndexKey): IndexKey => ({
+	column:
+		k.column.kind === "suffix"
+			? { kind: "suffix", of: indexColumnOf(k.column.of) }
+			: k.column.kind === "computed"
+				? { ...k.column, reads: mapNonEmpty(k.column.reads, indexColumnOf) }
+				: indexColumnOf(k.column),
+	dir: k.dir,
+	opclass: k.opclass
+})
 
 /**
  * Columns leading an index as blocks, each block's columns in any order among themselves, an ordered request's order
@@ -369,8 +393,8 @@ const gistLed = (
 
 /**
  * A law's lookup, which PostgreSQL's RI trigger or the rule judge runs once per row a write touches (ri_triggers.c,
- * RI_FKey_noaction_del), its first `fixed` keys bound by equality and each past them, a range's column or a suffix key,
- * ranged within the rows they find (ir/law.ts LawIndexRequest): an index whose leading columns are its blocks in order,
+ * RI_FKey_noaction_del), its keys of the role `equality` bound by equality and each past them, a range's column or a
+ * suffix key, ranged within the rows they find (ir/law.ts LawIndexKeys): an index whose leading columns are its blocks in order,
  * a B-tree's or a GiST index's (`gistLed`), so its scan reads the range within the equalities' rows, or a unique B-tree
  * all of whose keys its equalities bind, which finds at most one row. A key it ranges binds no unique index's column:
  * one leading it reads every value the range admits, each value's rows of every unit.
@@ -378,10 +402,10 @@ const gistLed = (
 const lawPlacements = (
 	blocks: NonEmptyReadonlyArray<Block>,
 	keys: Keys,
-	fixed: number,
+	roles: ReadonlyArray<EntryRole>,
 	columns: Columns
 ): Placements => {
-	const bound = keys.slice(0, fixed)
+	const bound = keys.filter((_, at) => roles[at] === "equality")
 	return {
 		own: { kind: "blocks", method: "btree", blocks, directed: undefined },
 		others: [
@@ -584,6 +608,7 @@ const placementsOf = (
 	request: IndexRequest,
 	keys: Keys,
 	blocks: NonEmptyReadonlyArray<Block>,
+	roles: ReadonlyArray<EntryRole>,
 	columns: Columns,
 	label: string
 ): Placements => {
@@ -603,14 +628,10 @@ const placementsOf = (
 			return hashPlacements(keys)
 		case "btree":
 			return request.role === "lawMaintenance"
-				? lawPlacements(blocks, keys, request.fixed, columns)
+				? lawPlacements(blocks, keys, roles, columns)
 				: btreeAccessPlacements(request.use, keys, request.fixed, columns, label)
 	}
 }
-
-/** A request's keys as blocks (`placementsOf`): a law's request's blocks, any other's keys as one. */
-const blocksOf = (request: IndexRequest, keys: Keys): NonEmptyReadonlyArray<Block> =>
-	request.role === "lawMaintenance" ? lawBlocks(request) : [keys]
 
 /** Whether two keys name one column under one class. */
 export const sameKey = (a: IndexKey, b: IndexKey): boolean =>
@@ -651,8 +672,8 @@ const placed = (index: KeyedIndex, placement: IndexPlacement, columns: Columns):
 
 /**
  * A request as its statement reads on its relation's table (`statedOf`): its keys as it states them (`statedKeys`), each
- * a column `relation` holds; their blocks (`blocksOf`), each key as a created index holds it; what each key, in their
- * order, is to its entry (`keyRoles`); what each column holds; and its placements as its access method, role and use
+ * a column `relation` holds; their blocks, each key as a created index holds it, and what each key, in their order, is
+ * to its entry (StatedKeys); what each column holds; and its placements as its access method, role and use
  * read them (`placementsOf`).
  */
 export interface Stated {
@@ -687,7 +708,8 @@ export const statedOf = (request: IndexRequest, relation: IndexedTable, label: s
 			held(readColumn(key.column))
 		}
 	}
-	const blocks = blocksOf(request, stated)
+	const { blocks, roles } =
+		request.role === "lawMaintenance" ? lawStated(request.keys) : accessStated(request, stated)
 	const keys = extendNonEmpty(blocks[0], blocks.slice(1).flat())
 	const columns: Columns = {
 		holds: (column) =>
@@ -698,9 +720,9 @@ export const statedOf = (request: IndexRequest, relation: IndexedTable, label: s
 		relation,
 		keys,
 		blocks,
-		roles: keyRoles(request, keys),
+		roles,
 		columns,
-		placements: placementsOf(request, keys, blocks, columns, label),
+		placements: placementsOf(request, keys, blocks, roles, columns, label),
 		label
 	}
 }
@@ -906,6 +928,23 @@ export const hostIn = (
 }
 
 /**
+ * `request` on the relation it is installed as (analysis/schema.ts CheckedSchema installedAs): an access request's of an
+ * alias of one definition on its canonical relation, any other as it was asked. A law's request names the stored
+ * relation of the theory it reads, which is installed as itself: the theory holds a stored derived relation by its
+ * canonical relation's name alone.
+ */
+export const installedRequest = (
+	request: IndexRequest,
+	installedAs: (relation: string) => string
+): IndexRequest => {
+	if (request.role === "lawMaintenance") {
+		return request
+	}
+	const relation = installedAs(request.relation)
+	return relation === request.relation ? request : { ...request, relation }
+}
+
+/**
  * Where a request lands among the indexes of a set (IndexSet, read as `hosts` holds it), its relation read as it is
  * installed (`installedAs`, analysis/schema.ts CheckedSchema installedAs), read with the columns its read reads where
  * they are given (`needs`): the index it lands on (`hostIn`), read through
@@ -923,8 +962,8 @@ export const landingIn = (
 ):
 	| { readonly kind: "served"; readonly index: IndexRef }
 	| { readonly kind: "unserved"; readonly label: string; readonly why: string } => {
-	const relation = installedAs(request.relation)
-	const asked = relation === request.relation ? request : { ...request, relation }
+	const asked = installedRequest(request, installedAs)
+	const relation = asked.relation
 	const unserved = (why: string) => ({ kind: "unserved", label: requestLabel(asked), why }) as const
 	const table = Object.hasOwn(hosts.set.relations, relation)
 		? hosts.set.relations[relation]

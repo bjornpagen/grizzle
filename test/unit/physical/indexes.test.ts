@@ -44,7 +44,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import type { IndexRequest } from "#compiler/ir/products.ts"
-import type { InstalledIndex } from "#compiler/physical/indexes/coverage.ts"
+import { type InstalledIndex, statedKeys } from "#compiler/physical/indexes/coverage.ts"
 import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { onlyIndex } from "#compiler/sql/index-ref.ts"
@@ -190,9 +190,7 @@ export const theIndexRequestEngineLandsEveryRequestOnExactlyOneIndexPlansAlikeIn
 						serving.length,
 						1,
 						`one index holds ${r.relation}(${Arr.join(
-							r.role === "lawMaintenance"
-								? Arr.map(r.blocks.flat(), (k) => k.column.kind)
-								: Arr.map(r.keys, (k) => keyTermText(k.column)),
+							Arr.map(statedKeys(r), (k) => keyTermText(k.column)),
 							","
 						)})`
 					)
@@ -372,7 +370,7 @@ export const theIndexRequestEngineLandsEveryRequestOnExactlyOneIndexPlansAlikeIn
 			},
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
-				original: "\t\t\t\t? lawPlacements(blocks, keys, request.fixed, columns)",
+				original: "\t\t\t\t? lawPlacements(blocks, keys, roles, columns)",
 				replacement: "\t\t\t\t? equalityPlacements(keys, columns)",
 				why: "A law's request is placed as one block of every column it binds, as a workload's equality lookup is, so a probe of two blocks, a unit-local law's whose unit's key leads, lands on an index that holds its columns in another block order: the equality lookup's index of Event (tenant, account) serves the probe of (account; tenant), and the property fails."
 			},
@@ -877,10 +875,9 @@ export const aSuperkeySeekLandsOnItsKeyAndTheEngineCreatesNoIndexForIt = propert
 				why: "A superkey seek is served only by an index leading with its keys in order, so it creates one leading with the key's columns beside the key's own index, which a lookup binding the key ties with (test/pg/physical/serving.ts, empty as installed)."
 			},
 			{
-				file: "packages/engine/src/physical/indexes/engine.ts",
-				original:
-					"\t\t\t\treturn relation === a.request.relation\n\t\t\t\t\t? a\n\t\t\t\t\t: { request: { ...a.request, relation }, askedBy: a.askedBy }\n",
-				replacement: "\t\t\t\treturn { request: { ...a.request, relation }, askedBy: a.askedBy }\n",
+				file: "packages/engine/src/physical/indexes/coverage.ts",
+				original: "\treturn relation === request.relation ? request : { ...request, relation }\n",
+				replacement: "\treturn { ...request, relation }\n",
 				why: "Every request planned as a copy, an alias's or not, as yonvslxs's canonical aliases planned them: the index a request lands on holds a copy of it, and no reader of the plan finds the request it asked among any index's (red at e42937e8b: the seek on Event(id) landed on no index)."
 			}
 		]

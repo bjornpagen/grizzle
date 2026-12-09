@@ -221,6 +221,14 @@ export interface RangeField extends LawField {
 
 export const isRangeField = (f: LawField): f is RangeField => isRangeCarrier(f.type.carrier)
 
+/** A text field: its relation's own handle, of text or a domain over it, the one type a suffix key reverses
+ * (SuffixColumn). */
+export interface TextField extends LawField {
+	readonly type: Extract<ScalarType, { readonly carrier: "text" }>
+}
+
+export const isTextField = (f: LawField): f is TextField => f.type.carrier === "text"
+
 /** The names of fields, in their order. */
 export const fieldNames = (fields: ReadonlyArray<LawField>): ReadonlyArray<string> =>
 	fields.map((f) => f.name)
@@ -640,11 +648,12 @@ export const declaredKeyOf = <Named extends "primaryKey" | "key" | "derivedKey">
 
 /**
  * The suffix key of a text field (sql/suffix.ts suffixKeyOf), which a law's probe seeks a suffix it holds fixed through
- * (sql/bind.ts, a range of the key; sql/requests.ts KeyTerm): a key past its request's equalities, a B-tree's range.
+ * (sql/bind.ts, a range of the key; sql/requests.ts KeyTerm): a key past its request's equalities, a B-tree's range,
+ * over a text field alone, the one type its key reverses.
  */
 export interface SuffixColumn {
 	readonly kind: "suffix"
-	readonly of: FieldColumn
+	readonly of: FieldColumn<TextField>
 }
 
 /**
@@ -660,38 +669,61 @@ export interface ComputedColumn {
 }
 
 /**
- * A key of a law's index request: a column of its relation by its arm, a text field's suffix key, or a computed key, its
- * direction and its operator class.
+ * A key a law's probe binds by equality: a column of its relation by its arm or a computed key, its direction and its
+ * operator class; never a suffix key, which a probe ranges.
  */
-export interface LawIndexKey {
-	readonly column: NativeColumn | SuffixColumn | ComputedColumn
+export interface LawEqualityKey {
+	readonly column: NativeColumn | ComputedColumn
 	readonly dir: Direction
 	readonly opclass: IndexOpclass
 }
 
 /**
- * An index a law's maintenance needs, over every row of its relation: its keys, each a column of the relation by its arm
- * (a field by its handle, a law column by its identifier), never a name looked up again, as blocks, each a run of
- * columns that lead an index together in any order among themselves, in order; how many of them, its blocks' keys in
- * order from the first, its probe binds by equality (`fixed`); and its use, named for diagnostics (`reverse
- * reference`). A lookup by every column binds them all, one block. A key past them, a range's column or a suffix key
- * its probe ranges (sql/requests.ts AccessIndexRequest `fixed`), is a block of its own after them: its index reads the
- * range within the rows the equalities find, which no index it leads does. A read of a unit-local law
- * (physical/ddl/rules.ts requestsOf) binds its unit's key, which its relation's primary key leads with, so its first
- * block is that key: no index another column leads serves it, and a read of that index never leaves the unit.
+ * A key of a law's index request: a key its probe binds by equality (LawEqualityKey) or a text field's suffix key, its
+ * direction and its operator class.
+ */
+export interface LawIndexKey {
+	readonly column: LawEqualityKey["column"] | SuffixColumn
+	readonly dir: Direction
+	readonly opclass: IndexOpclass
+}
+
+/** A run of keys a law's probe binds by equality, which lead an index together in any order among themselves. */
+export type LawKeyBlock = NonEmptyReadonlyArray<LawEqualityKey>
+
+/**
+ * The keys of a law's index request, in order: the blocks its probe binds by equality (`fixed`), then each key it
+ * ranges within the rows they find, a range's column or a suffix key, a block of its own after them (`ranged`): its
+ * index reads the range within the rows the equalities find, which no index it leads does. An equality probe binds at
+ * least one block and ranges nothing; a ranged probe ranges at least one key past any blocks it binds.
+ */
+export type LawIndexKeys =
+	| { readonly kind: "equality"; readonly fixed: NonEmptyReadonlyArray<LawKeyBlock> }
+	| {
+			readonly kind: "ranged"
+			readonly fixed: ReadonlyArray<LawKeyBlock>
+			readonly ranged: NonEmptyReadonlyArray<LawIndexKey>
+	  }
+
+/**
+ * An index a law's maintenance needs, over every row of the stored relation it names: its keys (LawIndexKeys), each a
+ * column of the relation by its arm (a field by its handle, a law column by its identifier), never a name looked up
+ * again; and its use, named for diagnostics (`reverse reference`). A lookup by every column binds them all, one block.
+ * A read of a unit-local law (physical/ddl/rules.ts routineRequests) binds its unit's key, which its relation's primary
+ * key leads with, so its first block is that key: no index another column leads serves it, and a read of that index
+ * never leaves the unit.
  */
 export interface LawIndexRequest {
-	readonly relation: string
-	readonly blocks: NonEmptyReadonlyArray<NonEmptyReadonlyArray<LawIndexKey>>
-	readonly fixed: number
+	readonly relation: StoredRelationName
+	readonly keys: LawIndexKeys
 	readonly method: IndexMethod
 	readonly role: "lawMaintenance"
 	readonly use: string
-	/** Why it is asked: a rule's law, or the upkeep of a stored derived relation, its enforcement (ir/products.ts
-	 * PhysicalReason), which the index it plans carries. */
+	/** Why it is asked: a rule's law, or the upkeep of the stored derived relation it names, that relation's
+	 * enforcement (ir/products.ts PhysicalReason), which the index it plans carries. */
 	readonly justification:
 		| { readonly kind: "law"; readonly law: LawId }
-		| { readonly kind: "enforcement"; readonly of: string }
+		| { readonly kind: "enforcement"; readonly of: StoredRelationName }
 }
 
 /** The fields of native columns, in their order, when every one is a field, which a declared key's columns are;

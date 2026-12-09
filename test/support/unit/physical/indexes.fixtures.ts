@@ -20,7 +20,7 @@ import { Array as Arr, Equivalence, Option, Order } from "effect"
 import type { CompileReasonTag } from "#compiler/core/errors.ts"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
 import { type Direction, directions } from "#compiler/core/order.ts"
-import type { LawIndexKey, NativeColumn } from "#compiler/ir/law.ts"
+import type { LawIndexKey, LawKeyBlock, NativeColumn, TheoryTable } from "#compiler/ir/law.ts"
 import { type IndexRequest } from "#compiler/ir/products.ts"
 import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
@@ -143,10 +143,18 @@ const requestGen: Gen<RequestSketch> = (source) => {
  */
 const theoryRelations = lawNamesOf(Indexed).model.theory.relations
 
+/** A relation of Indexed's theory by its handle, whose name a law request names it by (ir/law.ts LawIndexRequest). */
+const theoryRelation = (relation: string): TheoryTable => {
+	const r = defined(theoryRelations[relation], relation)
+	return r.kind === "closed"
+		? assert.fail(`${relation} is a closed relation, which no law's index serves`)
+		: r
+}
+
 const fieldColumn = (relation: string, field: string): NativeColumn => ({
 	kind: "field",
 	field: Option.getOrThrowWith(
-		Arr.findFirst(defined(theoryRelations[relation], relation).fields, (f) => f.name === field),
+		Arr.findFirst(theoryRelation(relation).fields, (f) => f.name === field),
 		() => new Error(`${relation}.${field} is no field of Indexed's theory`)
 	)
 })
@@ -187,9 +195,9 @@ const nonEmptyKeys = <K>(keys: ReadonlyArray<K>): Arr.NonEmptyReadonlyArray<K> =
 }
 
 /**
- * A law request's keys as blocks (ir/law.ts LawIndexRequest): one block of every key where `split` cuts none of them,
- * else the keys before the cut and those from it, as a unit-local law's read states its unit's key first
- * (physical/ddl/rules.ts requestsOf).
+ * A law request's keys as the blocks it binds by equality (ir/law.ts LawIndexKeys `fixed`): one block of every key where
+ * `split` cuts none of them, else the keys before the cut and those from it, as a unit-local law's read states its
+ * unit's key first (physical/ddl/rules.ts routineRequests).
  */
 const blocksOf = <K>(
 	keys: Arr.NonEmptyReadonlyArray<K>,
@@ -241,18 +249,20 @@ const requestOf = (s: RequestSketch, i: number, split: number): IndexRequest => 
 	})
 	return s.law
 		? {
-				relation: rel,
-				blocks: blocksOf(
-					nonEmptyKeys(
-						Arr.map(keys, (k) => ({
-							column: fieldColumn(rel, k.column.field),
-							dir: "asc" as const,
-							opclass: k.opclass
-						}))
-					),
-					split
-				),
-				fixed: keys.length,
+				relation: theoryRelation(rel).name,
+				keys: {
+					kind: "equality",
+					fixed: blocksOf(
+						nonEmptyKeys(
+							Arr.map(keys, (k) => ({
+								column: fieldColumn(rel, k.column.field),
+								dir: "asc" as const,
+								opclass: k.opclass
+							}))
+						),
+						split
+					)
+				},
 				method: "btree",
 				role: "lawMaintenance",
 				use: "reverse reference",
@@ -416,12 +426,13 @@ const lawKeyText = (k: LawIndexKey): string =>
 				: k.column.column
 
 /**
- * The columns a request binds by equality, by their key texts: its first `fixed` keys, a law's probe's its blocks' in
- * order (ir/law.ts LawIndexRequest), each past them a range's column or a suffix key it ranges.
+ * The columns a request binds by equality, by their key texts: an access request's first `fixed` keys, a law's
+ * request's blocks' in order (ir/law.ts LawIndexKeys `fixed`), never a range's column or a suffix key it ranges past
+ * them.
  */
 export const boundColumns = (r: IndexRequest): ReadonlyArray<string> =>
 	r.role === "lawMaintenance"
-		? Arr.map(Arr.take(r.blocks.flat(), r.fixed), lawKeyText)
+		? Arr.map(r.keys.fixed.flat(), lawKeyText)
 		: Arr.map(Arr.take(r.keys, r.fixed), (k) => keyTermText(k.column))
 
 export const install = (requests: ReadonlyArray<IndexRequest>) => {
@@ -577,14 +588,12 @@ export const engineSpace: Steered<EngineSketch, IndexFeature> = steeredAt(engine
 
 /**
  * The columns of each block of a request's keys it binds by equality, in order, by their key texts: a law request's
- * blocks before any key it ranges (ir/law.ts LawIndexRequest `fixed`), each past them a block of its own; an access
- * request's leading `fixed` keys as one block.
+ * blocks before any key it ranges (ir/law.ts LawIndexKeys `fixed`); an access request's leading `fixed` keys as one
+ * block.
  */
 export const boundBlocks = (r: IndexRequest): ReadonlyArray<ReadonlyArray<string>> =>
 	r.role === "lawMaintenance"
-		? Arr.map(Arr.take(r.blocks, r.blocks.length - (r.blocks.flat().length - r.fixed)), (block) =>
-				Arr.map(block, lawKeyText)
-			)
+		? Arr.map(r.keys.fixed, (block) => Arr.map(block, lawKeyText))
 		: [Arr.map(Arr.take(r.keys, r.fixed), (k) => keyTermText(k.column))]
 
 /** Whether an index's keys lead with each block's columns in turn, each block's in any order among themselves. */
@@ -955,12 +964,19 @@ export const pinPlan = (pin: Pin): ReadPlan<AccessIndexRequest> => ({
 
 /**
  * `r` stated with the columns it binds by equality in the reverse order, every other key where it stands: an access
- * request's leading `fixed` keys, a law's request's every block. The same request, which any index serving the one
- * serves alike (physical/indexes/engine.ts withinBlock).
+ * request's leading `fixed` keys, each block a law's request binds (ir/law.ts LawIndexKeys `fixed`). The same request,
+ * which any index serving the one serves alike (physical/indexes/engine.ts withinBlock).
  */
 export const restated = (r: IndexRequest): IndexRequest => {
 	if (r.role === "lawMaintenance") {
-		return { ...r, blocks: Arr.map(r.blocks, (block) => nonEmptyKeys(Arr.reverse(block))) }
+		const reversed = (block: LawKeyBlock): LawKeyBlock => nonEmptyKeys(Arr.reverse(block))
+		return {
+			...r,
+			keys:
+				r.keys.kind === "equality"
+					? { kind: "equality", fixed: Arr.map(r.keys.fixed, reversed) }
+					: { ...r.keys, fixed: Arr.map(r.keys.fixed, reversed) }
+		}
 	}
 	return { ...r, keys: [...Arr.reverse(r.keys.slice(0, r.fixed)), ...r.keys.slice(r.fixed)] }
 }
