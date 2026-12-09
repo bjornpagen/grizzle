@@ -20,6 +20,9 @@
  *
  * The oracle is a second implementation, the model's host decoder. Features: every placement, value kind and verdict
  * the draw's modes reach (see `situations`).
+ *
+ * Beside it, the payload's top-level `exp` is the Db's expiry for every role, one that declares no token context too
+ * (docs/access.md "Permissions"), over every way a payload states it: the specification restated.
  */
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
@@ -168,3 +171,90 @@ export const anAttestedFactItsEncoderRefusesIsRefusedNamingTheEncodersOwnFault =
 		]
 	}
 )
+
+/** How a verified payload states its top-level `exp`: not at all, as seconds, as a text, as a number that is not
+ * finite, through a getter that throws, or not at all, the payload being no object. */
+type ExpStated = "absent" | "seconds" | "text" | "nonFinite" | "throws" | "noObject"
+
+/** A payload stating `exp` as `stated` does. */
+const expPayload = (stated: ExpStated): unknown => {
+	switch (stated) {
+		case "absent":
+			return { sub: "a" }
+		case "seconds":
+			return { exp: 1_700_000_000 }
+		case "text":
+			return { exp: "1700000000" }
+		case "nonFinite":
+			return { exp: Number.POSITIVE_INFINITY }
+		case "throws":
+			return Object.defineProperty({}, "exp", {
+				enumerable: true,
+				get: () => {
+					throw new Error("the payload's exp read throws on purpose")
+				}
+			})
+		case "noObject":
+			return 42
+	}
+}
+
+/** Every verified payload's top-level `exp` is its Db's expiry for every role, one that declares no token context too: none where the payload states none or is no object, the instant of a number of seconds, and ExpiryRefused for any other `exp` or a top level whose read throws. */
+export const everyVerifiedPayloadsTopLevelExpIsItsDbsExpiryForARoleThatDeclaresNoTokenContextToo =
+	property.exhaust(
+		finite((source) =>
+			source.draw(
+				element(["absent", "seconds", "text", "nonFinite", "throws", "noObject"] as const)
+			)
+		),
+		{
+			needs: {},
+			box: "each way a verified payload states its top-level exp, read for a role that declares no token context",
+			situations: [
+				"absent",
+				"seconds",
+				"text",
+				"nonFinite",
+				"throws",
+				"noObject"
+			] satisfies ReadonlyArray<Reached<ExpStated>>,
+			check: (_, c: Case<ExpStated>) => (stated) =>
+				Effect.sync(() => {
+					c.note(stated)
+					const read = tokenFacts([], expPayload(stated))
+					switch (stated) {
+						case "absent":
+						case "noObject":
+							assert.ok(Result.isSuccess(read), `a payload whose exp is ${stated} opens`)
+							assert.deepEqual(read.success.expiry, { kind: "never" })
+							return
+						case "seconds":
+							assert.ok(Result.isSuccess(read), "a payload of a NumericDate exp opens")
+							assert.deepEqual(read.success.expiry, {
+								kind: "at",
+								epochMillis: 1_700_000_000_000
+							})
+							return
+						case "text":
+						case "nonFinite":
+						case "throws":
+							assert.ok(Result.isFailure(read), `a payload whose exp is ${stated} is refused`)
+							assert.equal(read.failure._tag, "ExpiryRefused")
+							return
+					}
+				}),
+			oracle: {
+				kind: "specification",
+				name: "docs/access.md \"Permissions\": every verified payload's top-level exp is the Db's expiry, for every role"
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/grizzle/src/adapter/db/claims.ts",
+					original: "\t\tconst expiry = yield* expiryOf(top)\n",
+					replacement: '\t\tconst expiry: Expiry = { kind: "never" }\n',
+					why: "A payload's exp is read for no role, so a role that declares no token context opens whatever its exp, against the docs."
+				}
+			]
+		}
+	)

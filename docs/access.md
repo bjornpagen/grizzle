@@ -92,8 +92,10 @@ login is provided: a role of the login itself (`Web.roles.member`) is a type err
 type alone. It requires `token` exactly when the role declares a context of a token's claims, and `attested` exactly
 when it declares one its server attests ([Contexts of a role](#contexts-of-a-role)). It runs `verify` once per `Db` and
 decodes the role's token contexts from what it returns, and the `Db` keeps those claims. A `Db` opened without a token,
-or on a layer without `verify`, has no rows of its token contexts. A role that declares no token context opens
-whatever the payload.
+or on a layer without `verify`, has no rows of its token contexts. Every verified payload's top-level `exp`, for every
+role, one that declares no token context too, is the `Db`'s expiry, which ends each of its live reads: a NumericDate
+(seconds since the epoch, RFC 7519), none where the payload states no `exp` or is no object, and `ExpiryRefused` at
+stage `token` where `exp` is anything else or reading the payload's top level throws.
 
 **Queries for a role are written over the role.** `query(MemberBlog)` and `ChangeSet.empty(MemberBlog)` see only what
 `member` does, write only the entries in its `insert` and `write` lists, an entry of its `insert` list by insertion
@@ -373,7 +375,9 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
   of the login ends rolls its transaction back whole. So SQL you do not trust, an agent's tool among it, runs under a
   login of its own, never one an application's pool shares: its worst is to read and end its own login's sessions.
 - **Claims are verified once, then decoded.** `verify` decides the token. grizzle decodes the value it returns, never
-  the token's JSON text (so a key the token repeats is `verify`'s to refuse), through the contexts' fields. A present
+  the token's JSON text (so a key the token repeats is `verify`'s to refuse), through the contexts' fields, and reads
+  its top-level `exp` as the `Db`'s expiry for every role, refusing any `exp` that is no finite number of seconds as
+  `ExpiryRefused` at stage `token`. A present
   claim object missing a field or holding a value its field's encoder refuses (a text holding NUL or a lone surrogate
   among them) is refused at stage `token`, on the host. A claim's pattern or domain is PostgreSQL's to judge, by the
   field's domain, where a statement reads the claim: a claim it refuses fails that call with the server's
