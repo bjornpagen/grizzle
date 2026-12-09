@@ -46,13 +46,25 @@ export { type JoinedHost, type RegexText, str } from "#compiler/text/field.ts"
 type ParseSql = CastTargetsBySql["text"]
 
 /**
+ * Each field's lexical form (lexicalForm), by the field, made where lexicalForm first reads it: a form is its field's
+ * type's alone, and its admission builds and minimizes its pattern's automaton (Pattern.ofForm), so a schema that
+ * guards parses of one field in many places admits its form once (pantry's Qti schema: lexicalForm(int8) four times
+ * and lexicalForm(int4) twice, 38 ms of its load's CPU in six admissions of two forms).
+ */
+const lexicalForms = new WeakMap<Field<unknown, ParseSql, unknown>, Pattern>()
+
+/**
  * lexicalForm(T): the pattern of T's lexical form, XML Schema's lexical space of T's datatype cut to the values T holds
  * exactly, a Pattern for Text.matches to guard a parse with, whose source `str.regex` types a lexical field by
  * (lexical(T)): a text of the form's language, or of a language inside it, casts into T total (Type.cast). A
- * domain's form is its base's, and a relation's field's its declared type's: a drawn natural's is an int8's.
+ * domain's form is its base's, and a relation's field's its declared type's: a drawn natural's is an int8's. A field's
+ * form is admitted once, where lexicalForm first reads the field (lexicalForms), and read after.
  */
-export const lexicalForm = (type: Field<unknown, ParseSql, unknown>): Pattern =>
-	Pattern.ofForm(lexicalTargetOfField(type))
+export const lexicalForm = (type: Field<unknown, ParseSql, unknown>): Pattern => {
+	const target = lexicalTargetOfField(type)
+	return lexicalForms.getOrInsertComputed(type, () => Pattern.ofForm(target))
+}
+
 export type { Pattern } from "#compiler/scalar/regex/pattern.ts"
 export type { RegexFlagsValidate, RegexInfer, RegexValidate } from "#compiler/types/fields/regex.ts"
 export type { RegexFlags } from "@bjornpagen/grizzle-text/regex/parse"
