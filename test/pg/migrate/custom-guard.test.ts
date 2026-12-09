@@ -17,7 +17,10 @@
  *   a data-step slot, where the reviewer's step rewrites Sets' set: the draft brackets every table the installation
  *   guards and the next version keeps, so the folder applies and Sets' guard stands again after it;
  * - **before a roster shrink:** a custom step clears a handle's bit from Sets, and the migration removing the handle,
- *   applied with it, finds no set holding it: the README's "change or delete those rows in a data step first".
+ *   applied with it, finds no set holding it: the README's "change or delete those rows in a data step first";
+ * - **before a level drop:** Sets stands in a level above the root, and a custom step rewrites its row, applied with the
+ *   draft that drops the level: the step runs at its own snapshot, whose levels hold Sets', so its bracket lifts Sets'
+ *   guard and the migration applies, the level gone after it.
  *
  * Oracle: the README's statement of the guard and of data steps, read row by row. Features: each way a step runs.
  */
@@ -33,6 +36,7 @@ import {
 	type DataStep,
 	draftedSlot,
 	guardedInstall,
+	levelDropAfterDataStep,
 	shrinkAfterDataStep
 } from "#test/pg/migrate/custom-guard.fixtures.ts"
 import { expectSqlstate } from "#test/support/substrate/expect.ts"
@@ -69,6 +73,17 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 								const right = yield* d.held
 								assert.deepEqual(right, ["01000000"], "the row holds Right alone")
 								yield* Effect.orDie(expectSqlstate(d.ownerUpdate, sqlstates.insufficientPrivilege))
+								return
+							}
+							if (step === "before a level drop") {
+								const d = yield* levelDropAfterDataStep
+								const dropped = yield* Effect.result(d.migrate)
+								assert.ok(
+									dropped._tag === "Success",
+									`the data step on the level and the level's drop after it apply: ${dropped._tag === "Failure" ? dropped.failure.message : ""}`
+								)
+								const stands = yield* d.levelStands
+								assert.ok(!stands, "the level is dropped")
 								return
 							}
 							const s = yield* guardedInstall(step)
@@ -136,6 +151,12 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 				original: "\t\t\t\treturn table !== undefined && guarded.has(table)\n",
 				replacement: "\t\t\t\treturn false\n",
 				why: "A no-transaction step's guard refusal is a bare StatementFailed that never says why."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/apply.ts",
+				original: "\tconst levels = folder.meta.laws.schemas\n",
+				replacement: "\tconst levels = folder.meta.laws.schemas.slice(0, 1)\n",
+				why: "A custom folder brackets the root's level alone, as the apply's last target holds it: Sets' guard stands over the data step, which is refused 42501, and the level's drop never runs."
 			}
 		]
 	})

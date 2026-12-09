@@ -34,7 +34,7 @@ const noTransaction = "-- grizzle: no-transaction"
  * no-transaction file.
  */
 export const guardedInstall = (
-	step: Exclude<DataStep, "at a draft's slot" | "before a roster shrink">
+	step: Exclude<DataStep, "at a draft's slot" | "before a roster shrink" | "before a level drop">
 ) =>
 	Effect.gen(function* () {
 		const { m } = yield* installFirst("custom_guard", (name) =>
@@ -204,4 +204,62 @@ export const shrinkAfterDataStep = Effect.gen(function* () {
 		)
 	})
 	return { held, ownerUpdate, migrate }
+})
+
+/**
+ * A level dropped after a custom data step on it, applied together: Sets, an immutable relation holding a set over a
+ * roster of two handles, one row holding both, in a level above the installation's root, Note's; a custom migration
+ * whose data step rewrites the row's set to the empty one; then the draft of the version without that level, whose
+ * relations it drops. The custom folder runs at its own snapshot, whose levels hold Sets' (FolderLaws `schemas`), so its
+ * bracket lifts Sets' guard, though the apply's last target holds the root alone.
+ */
+export const levelDropAfterDataStep = Effect.gen(function* () {
+	const pair = closedBuilder(parsedName("Pair"), ["Left", "Right"], "ordered", [])
+	const Note = relation("Note", { id: int4 }, ["id"])
+	const rootOf = (name: string) => schema(name, [Note], [])
+	const levelled = (name: string): Version => {
+		const base = rootOf(name)
+		const Sets = relation("Sets", { id: int4, members: bit(pair) }, ["id"])
+		const level = schema.extend([base], `${name}_lv`, [pair, Sets], [])
+		const writer = role(level, "writer", { Sets }, { insert: ["Sets"] })
+		return { schema: level, logins: [login(level, "desk", [writer])] }
+	}
+	const rootAlone = (name: string): Version => {
+		const base = rootOf(name)
+		const writer = role(base, "writer", { Note }, { insert: ["Note"] })
+		return { schema: base, logins: [login(base, "desk", [writer])] }
+	}
+	const { m } = yield* installFirst("level_guard", (name) => ({ version: levelled(name) }))
+	const table = printObjectName(m.names.relation("Sets"))
+	const id = quoteIdent(m.names.column("Sets", "id"))
+	const members = quoteIdent(m.names.column("Sets", "members"))
+	yield* m.owner.query(`INSERT INTO ${table} (${id}, ${members}) VALUES (1, X'C0'::bit(8))`, [])
+	const step = customDataStep(m.snapshot, m.folders.length, [
+		`UPDATE ${table} SET ${members} = X'00'::bit(8) WHERE ${id} = 1;`
+	])
+	const dropped = yield* draftNext(m, m.snapshot, rootAlone(m.declared), m.folders.length + 2, {
+		writes: [],
+		renames: [],
+		drops: [
+			{ kind: "relation", relation: parsedName("Sets") },
+			{ kind: "relation", relation: parsedName("Pair") }
+		]
+	})
+	/** Whether the level's schema stands, by the schema of Sets' table. */
+	const levelStands = Effect.map(
+		m.owner.values("SELECT EXISTS (SELECT FROM pg_catalog.pg_namespace WHERE nspname = $1::text)", [
+			m.names.relation("Sets").schema
+		]),
+		(rows) => rows[0]?.[0] === true
+	)
+	const migrate = Effect.gen(function* () {
+		const substrate = yield* Substrate
+		const migrator = yield* openMigrator(substrate, m.ambientOwner.credentials)
+		return yield* apply(
+			migrator,
+			{ snapshot: dropped.snapshot, folders: [...m.folders, step, dropped.folder] },
+			noFurther
+		)
+	})
+	return { levelStands, migrate }
 })

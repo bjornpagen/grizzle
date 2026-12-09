@@ -915,10 +915,15 @@ const runFile = (
 	file: ParsedFile,
 	ledger: LedgerTable,
 	broken: (failure: StatementFailure) => ReadonlyArray<LawId>,
-	redraft: ReadonlyArray<FileStatement>,
-	levels: ReadonlyArray<string>
+	redraft: ReadonlyArray<FileStatement>
 ): Effect.Effect<void, MigrateError> => {
 	const at: RecordPlace = { kind: "file", folder: folder.name, file: file.name }
+	/**
+	 * The level schemas of the snapshot the folder installs, root first (FolderLaws `schemas`): a custom folder's, the
+	 * snapshot it was written at, whose levels stand while it runs, never the apply's last target's, which a folder after
+	 * it may drop or add to.
+	 */
+	const levels = folder.meta.laws.schemas
 	const advise = (advice: string) => oneShotStatement(statements.advise.text, adviceParams(advice))
 	const fence = fenceOf(statements, ledger)
 	const statementFailed = (index: number) => (failure: StatementFailure) =>
@@ -1261,17 +1266,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 					]
 				: []
 		for (const f of runFiles(r)) {
-			yield* runFile(
-				session,
-				plan.schema,
-				statements,
-				r.folder,
-				f,
-				ledger,
-				broken,
-				redraft,
-				Arr.map(snapshot.levels, (l) => l.schema)
-			)
+			yield* runFile(session, plan.schema, statements, r.folder, f, ledger, broken, redraft)
 			ledger = "installed"
 			redraft = []
 		}
