@@ -168,9 +168,20 @@ interface OwnedField {
 /** An owned key: its relation's primary key, or a candidate key over it. */
 export type OwnedKey = OwnedKeyOf<true, "primaryKey"> | OwnedKeyOf<false, "key">
 
+/**
+ * What ownership proved of a key's index entry (representability.ts keyLayout): its layout, the B-tree's and, for a key
+ * holding a range, its GiST entry's and its one range field; or that no index holds it, which ownership refused in its
+ * ledger (Owned `unrepresentable`), so no compile that reads the key ends without refusing it.
+ */
+export type KeyProof =
+	| { readonly kind: "proved"; readonly layout: KeyLayout }
+	| { readonly kind: "unrepresentable" }
+
 /** An owned key (OwnedKey), `Primary` whether it is its relation's primary key. */
 export interface OwnedKeyOf<Primary extends boolean, Named extends "primaryKey" | "key"> {
 	readonly fields: DeclaredKey
+	/** Its index entry's layout as ownership proved it, or its refusal (KeyProof). */
+	readonly proof: KeyProof
 	readonly primary: Primary
 	/** The key's identity at the naming door, a primary key's or a candidate key's over its fields in declared order. */
 	readonly named: Identity<Named>
@@ -1338,6 +1349,7 @@ const ownKey = <Primary extends boolean, Named extends "primaryKey" | "key">(
 	}
 	return {
 		fields: mapNonEmpty(keyFields, statedFieldName),
+		proof: verdict.ok ? { kind: "proved", layout: verdict.value } : { kind: "unrepresentable" },
 		primary: role.primary,
 		named: role.named,
 		constraint: identifierOf(role.named),

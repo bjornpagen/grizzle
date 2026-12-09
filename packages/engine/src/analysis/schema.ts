@@ -114,11 +114,13 @@ import {
 	fieldNames,
 	type GenerationWriting,
 	headingColumns,
+	isRangeField,
 	keyLawShape,
 	keyLawStatement,
-	keyShapeOf,
-	primaryShapeOf,
+	type KeyShape,
 	type LawField,
+	type PrimaryKeyShape,
+	type RangeField,
 	noDigests,
 	type RelationInfo,
 	textDigestsOf,
@@ -164,6 +166,7 @@ import {
 import type { WritableEntry } from "#compiler/schema/entry.ts"
 import {
 	isOwnedLevelOf,
+	type KeyProof,
 	type Owned,
 	type OwnedEntry,
 	type OwnedRelation,
@@ -802,6 +805,39 @@ const generatedReadsOf = (
  * The handles of a key over the fields `declared` of relation `relation`, in key order, refused when it names a field
  * the relation lacks.
  */
+/**
+ * A declared key's shape (ir/law.ts KeyShape) as ownership proved its index entry's layout (schema/own.ts OwnedKey
+ * `proof`): a range key over the field its layout's GiST entry places last, a scalar key otherwise. A key no index holds,
+ * which ownership refused (Owned `unrepresentable`), stands as a scalar key, so the compile goes on to meet every other
+ * unrepresentable key and refuses them all where it ends.
+ */
+const provedShape = (fields: NonEmptyReadonlyArray<LawField>, proof: KeyProof): KeyShape => {
+	const placed =
+		proof.kind === "proved" && proof.layout.kind === "range" ? proof.layout.gist.range : undefined
+	const range = fields.find((f): f is RangeField => f.name === placed && isRangeField(f))
+	return range === undefined
+		? { kind: "scalar", fields }
+		: { kind: "range", fields, scalars: fields.filter((f) => f !== range), range }
+}
+
+/**
+ * A primary key's shape (ir/law.ts PrimaryKeyShape) as ownership proved it (provedShape): its proof refuses a range
+ * alone (schema/own.ts primaryLayout), so a proved range key holds a scalar beside its range.
+ */
+const provedPrimaryShape = (
+	fields: NonEmptyReadonlyArray<LawField>,
+	proof: KeyProof
+): PrimaryKeyShape => {
+	const shape = provedShape(fields, proof)
+	if (shape.kind === "scalar") {
+		return shape
+	}
+	const { scalars } = shape
+	return isNonEmpty(scalars)
+		? { ...shape, scalars }
+		: defect("a proved primary key holds a scalar beside its range")
+}
+
 const keyedBy =
 	(relation: string, loc: SourceLoc, declared: ReadonlyArray<LawField>) =>
 	(key: NonEmptyReadonlyArray<string>): NonEmptyReadonlyArray<LawField> =>
@@ -2040,14 +2076,16 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		)
 		const keyedFields = keyedBy(name, loc, declared)
 		/**
-		 * The declared keys' handles and shapes (ir/law.ts KeyShape), each named by its constraint. A key of two range
-		 * fields ownership refused (Owned `unrepresentable`, KeyFault `ranges`), and its first stands as its range, so the
-		 * compile goes on to meet every other unrepresentable key.
+		 * The declared keys' handles and shapes (ir/law.ts KeyShape), each named by its constraint, each shape as ownership
+		 * proved its key's layout (provedShape).
 		 */
 		const heading = sortNonEmpty(declared, byFieldName)
 		const [primary, ...candidates] = r.keys
 		const keys = candidates.map((k) => k.fields)
-		const primaryKey = { ...primaryShapeOf(keyedFields(primary.fields)), named: primary.named }
+		const primaryKey = {
+			...provedPrimaryShape(keyedFields(primary.fields), primary.proof),
+			named: primary.named
+		}
 		const primaryLaw = identifierOf(
 			identity.law(keyLawStatement(keyLawShape(primaryKey), name, fieldNames(primaryKey.fields)))
 		)
@@ -2058,7 +2096,10 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			fields: declared,
 			heading,
 			primary: primaryKey,
-			candidates: candidates.map((k) => ({ ...keyShapeOf(keyedFields(k.fields)), named: k.named })),
+			candidates: candidates.map((k) => ({
+				...provedShape(keyedFields(k.fields), k.proof),
+				named: k.named
+			})),
 			mutable: r.mutable,
 			digests: textDigestsOf(name, loc, declared),
 			inserts: r.inserts,
@@ -2259,7 +2300,8 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			name,
 			fields: declared,
 			heading,
-			primary: primaryShapeOf(primaryFields),
+			/** A scalar key: a closed relation's fields hold no range (ir/desc.ts closedFieldAdmits). */
+			primary: { kind: "scalar", fields: primaryFields },
 			candidates: [],
 			digests: noDigests,
 			level: r.level,

@@ -295,28 +295,6 @@ export type NamedKey<
 	readonly named: Identity<Named>
 }
 
-/** The shape of a candidate key over `fields`, in key order (KeyShape): a range key where one of them is a range. */
-export const keyShapeOf = (fields: NonEmptyReadonlyArray<LawField>): KeyShape => {
-	const [range] = fields.filter(isRangeField)
-	return range === undefined
-		? { kind: "scalar", fields }
-		: { kind: "range", fields, scalars: fields.filter((f) => f !== range), range }
-}
-
-/**
- * The shape of a primary key over `fields`, in key order (PrimaryKeyShape). A range alone ownership refuses as a primary
- * key (KeyFault `rangeAlone`) stands as a scalar key, so the compile goes on to meet every other unrepresentable key
- * before it is refused.
- */
-export const primaryShapeOf = (fields: NonEmptyReadonlyArray<LawField>): PrimaryKeyShape => {
-	const shape = keyShapeOf(fields)
-	if (shape.kind === "scalar") {
-		return shape
-	}
-	const { scalars } = shape
-	return isNonEmpty(scalars) ? { ...shape, scalars } : { kind: "scalar", fields }
-}
-
 /** A relation's keys, its primary key first, then its candidate keys in statement order. */
 export const relationKeys = <
 	R extends { readonly primary: PrimaryKeyShape; readonly candidates: ReadonlyArray<KeyShape> }

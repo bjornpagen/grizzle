@@ -833,8 +833,8 @@ export type PrimaryKeyPlan =
  * The native object of the primary key `key` of `r`: a PRIMARY KEY over a scalar key, or its range field last WITHOUT
  * OVERLAPS. Ownership judged its entry (schema/own.ts ownKey): a primary key whose only field is a range, which has no
  * native lowering, PostgreSQL's PRIMARY KEY needing a column before WITHOUT OVERLAPS (42601) and an exclusion
- * constraint being no primary key, it refused (KeyFault `rangeAlone`), and it stands as a scalar key (ir/law.ts
- * primaryShapeOf), planned a PRIMARY KEY over the range all the same, so the compile goes on to meet every other
+ * constraint being no primary key, it refused (KeyFault `rangeAlone`), and it stands as a scalar key (analysis/schema.ts
+ * provedPrimaryShape), planned a PRIMARY KEY over the range all the same, so the compile goes on to meet every other
  * unrepresentable key.
  */
 export const primaryKeyPlan = (r: RelationInfo, key: RelationInfo["primary"]): PrimaryKeyPlan =>
