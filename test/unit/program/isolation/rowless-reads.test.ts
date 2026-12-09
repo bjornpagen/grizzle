@@ -240,9 +240,9 @@ export const aQueryThatYieldsNoRowReadsNoneAndBindsThroughItsReaders = property.
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					"\t\t\t\tpushed.map((p) => p.expr),\n\t\t\t\tc.ctes,\n\t\t\t\tnew Set()\n\t\t\t)\n",
+					"\t\t\tpushed.map((p) => p.expr),\n\t\t\tc.ctes,\n\t\t\tthis.#statement.emptyCarriers,\n\t\t\tnew Set()\n\t\t)\n",
 				replacement:
-					"\t\t\t\tpushed.map((p) => p.expr),\n\t\t\t\tc.ctes,\n\t\t\t\tnew Set()\n\t\t\t) && false\n",
+					"\t\t\tpushed.map((p) => p.expr),\n\t\t\tc.ctes,\n\t\t\tthis.#statement.emptyCarriers,\n\t\t\tnew Set()\n\t\t) && false\n",
 				why: "A core of no row reads its sources as before: the statement joining e reads R and W though e yields no row, and a counted member's delete is refused at its group reads."
 			},
 			{
@@ -254,7 +254,7 @@ export const aQueryThatYieldsNoRowReadsNoneAndBindsThroughItsReaders = property.
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					'\t\t) || sources.some((s) => s.join === "inner" && emptySource(s.source, ctes, seen))\n',
+					'\t\t) || sources.some((s) => s.join === "inner" && emptySource(s.source, ctes, carriers, seen))\n',
 				replacement: "\t\t)\n",
 				why: "A core inner-joined with a CTE of no row yields rows: e over f reads S, and its joiner reads every table."
 			},
@@ -268,13 +268,13 @@ export const aQueryThatYieldsNoRowReadsNoneAndBindsThroughItsReaders = property.
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					"\t\t\t\t\t\t\t? !emptyBody(arm, ctes, new Set())\n\t\t\t\t\t\t\t: !emptyQuery(arm, ctes, new Set())\n",
+					"\t\t\t\t\t\t\t? !emptyBody(arm, ctes, this.emptyCarriers, new Set())\n\t\t\t\t\t\t\t: !emptyQuery(arm, ctes, this.emptyCarriers, new Set())\n",
 				replacement: "\t\t\t\t\t\t\t? true\n\t\t\t\t\t\t\t: true\n",
 				why: "A UNION's arm of no row binds its column as any arm: w's a is bound to a union of $1 and e's x, not to $1."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\t\t\t\tconst expr = nullFolded(t.expr, ctes)\n",
+				original: "\t\t\t\t\tconst expr = nullFolded(t.expr, ctes, this.emptyCarriers)\n",
 				replacement: "\t\t\t\t\tconst expr = t.expr\n",
 				why: "A COALESCE over a subquery of no row carries nothing: w's a is bound to no parameter."
 			}

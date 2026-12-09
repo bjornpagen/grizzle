@@ -172,9 +172,9 @@ export const noStatementOfAnExtractionAndSoNoWalkOutlivesIt = property.exhaust(
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					"\t\t\tconst statement = new Statement(names, (n) => slots(i, n), new Map(settings))\n",
+					"\t\t\tconst statement = new Statement(names, (n) => slots(i, n), new Map(settings), new Set(empty))\n",
 				replacement:
-					"\t\t\tconst statement = new Statement(names, (n) => slots(i, n), new Map(settings))\n\t\t\t;((globalThis as { held?: Array<Statement> }).held ??= []).push(statement)\n",
+					"\t\t\tconst statement = new Statement(names, (n) => slots(i, n), new Map(settings), new Set(empty))\n\t\t\t;((globalThis as { held?: Array<Statement> }).held ??= []).push(statement)\n",
 				why: "A module's state keeps each statement's extraction state, as a cache of the walks would: a Statement outlives the extraction, its walks with it, and the property fails."
 			}
 		]

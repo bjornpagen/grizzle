@@ -2266,28 +2266,46 @@ const constantFalse = (e: Expr): boolean =>
  * Whether a core's FROM yields no row, whatever the tables hold: a condition of its WHERE or its inner joins, or one
  * keying it from the core it is a derived table of (`pushed`), is the constant false; or a source every row comes
  * through yields none itself (emptySource). Then no read of its sources finds a row. `seen` are the queries being
- * judged, a recursive CTE's reference to itself among them, which may yield rows.
+ * judged, a recursive CTE's reference to itself among them, which may yield rows; `carriers` are the carriers that
+ * hold no row (Statement `emptyCarriers`).
  */
 const rowlessFrom = (
 	from: ReadonlyArray<FromItem>,
 	where: Expr | undefined,
 	pushed: ReadonlyArray<Expr>,
 	ctes: Ctes,
+	carriers: ReadonlySet<string>,
 	seen: ReadonlySet<OperandSelect>
 ): boolean => {
 	const sources = sourcesOf(from)
 	return (
 		[...conjunctsOf(where), ...innerConditions(sources), ...pushed.flatMap(conjunctsOf)].some(
 			constantFalse
-		) || sources.some((s) => s.join === "inner" && emptySource(s.source, ctes, seen))
+		) || sources.some((s) => s.join === "inner" && emptySource(s.source, ctes, carriers, seen))
 	)
 }
 
-/** Whether a FROM source yields no row whatever the tables hold: a query CTE's or a derived table's query that yields
- * none (emptyQuery); never a table's, a probe's or any other source's. */
-const emptySource = (source: FromSource, ctes: Ctes, seen: ReadonlySet<OperandSelect>): boolean => {
+/**
+ * Whether a FROM source yields no row whatever the tables hold: a query CTE's or a derived table's query that yields
+ * none (emptyQuery), a data-modifying CTE's that changes no row (changesNoRow), whose RETURNING returns none, or a read
+ * of a carrier that holds none (`carriers`, readCarrier); never a table's, a probe's or any other source's.
+ */
+const emptySource = (
+	source: FromSource,
+	ctes: Ctes,
+	carriers: ReadonlySet<string>,
+	seen: ReadonlySet<OperandSelect>
+): boolean => {
+	const carrier = readCarrier(source)
+	if (carrier !== undefined) {
+		return carriers.has(carrier)
+	}
+	const ref = source.kind === "cte" ? ctes.get(source.name) : undefined
+	if (ref?.kind === "write") {
+		return changesNoRow(ref.body, ctes, carriers, seen)
+	}
 	const defined = definedOf(source, ctes, new Map())
-	return defined !== undefined && emptyQuery(defined.query, defined.ctes, seen)
+	return defined !== undefined && emptyQuery(defined.query, defined.ctes, carriers, seen)
 }
 
 /**
@@ -2296,36 +2314,94 @@ const emptySource = (source: FromSource, ctes: Ctes, seen: ReadonlySet<OperandSe
  * queries. A query met again on its own path, a recursive CTE's, is judged to yield rows, which only keeps a read or a
  * binding, so the judgment holds wherever the query is met.
  */
-const emptyQuery = (q: OperandSelect, ctes: Ctes, seen: ReadonlySet<OperandSelect>): boolean => {
+const emptyQuery = (
+	q: OperandSelect,
+	ctes: Ctes,
+	carriers: ReadonlySet<string>,
+	seen: ReadonlySet<OperandSelect>
+): boolean => {
 	if (seen.has(q)) {
 		return false
 	}
-	return emptyQueries.getOrInsertComputed(q, () =>
-		emptyBody(q.body, queryCtes(q.with, ctes), new Set([...seen, q]))
-	)
+	return emptyQueries
+		.getOrInsertComputed(carriers, () => new WeakMap())
+		.getOrInsertComputed(q, () =>
+			emptyBody(q.body, queryCtes(q.with, ctes), carriers, new Set([...seen, q]))
+		)
 }
 
-/** Each query's emptyQuery, by the query: a query names the CTEs it reads lexically, so one query judges one way. */
-const emptyQueries = new WeakMap<OperandSelect, boolean>()
+/**
+ * Whether a data-modifying statement changes no row whatever the tables hold, so it writes none and its RETURNING
+ * returns none: an INSERT whose query yields none (emptyQuery); an UPDATE or a DELETE whose target, joined with its
+ * FROM or its USING under its WHERE, yields none (rowlessFrom); never a MERGE, whose WHEN NOT MATCHED BY SOURCE acts on
+ * the target's rows with no source row, nor an INSERT of VALUES. Its own WITH's CTEs are in scope for its body.
+ */
+const changesNoRow = (
+	body: Insert | Update | Delete | Merge,
+	ctes: Ctes,
+	carriers: ReadonlySet<string>,
+	seen: ReadonlySet<OperandSelect>
+): boolean => {
+	switch (body.kind) {
+		case "insert":
+			return (
+				body.source.kind === "query" &&
+				emptyQuery(body.source.query, queryCtes(body.with, ctes), carriers, seen)
+			)
+		case "update":
+			return rowlessFrom(
+				[writeTarget(body), ...body.from],
+				body.where,
+				[],
+				queryCtes(body.with, ctes),
+				carriers,
+				seen
+			)
+		case "delete":
+			return rowlessFrom(
+				[writeTarget(body), ...body.using],
+				body.where,
+				[],
+				queryCtes(body.with, ctes),
+				carriers,
+				seen
+			)
+		case "merge":
+			return false
+	}
+}
+
+/**
+ * Each query's emptyQuery, by the carriers that hold no row it is judged under (Statement `emptyCarriers`, one set per
+ * statement) and the query: a query names the CTEs it reads lexically, so one query judges one way under one set.
+ */
+const emptyQueries = new WeakMap<ReadonlySet<string>, WeakMap<OperandSelect, boolean>>()
 
 /**
  * Whether a query body yields no row whatever the tables hold: a core whose FROM yields none (rowlessFrom), unless it
  * aggregates with no GROUP BY, which yields a row over no input; a UNION every arm of which yields none, an INTERSECT
  * some arm of which does, an EXCEPT whose first arm does.
  */
-const emptyBody = (body: OperandBody, ctes: Ctes, seen: ReadonlySet<OperandSelect>): boolean => {
+const emptyBody = (
+	body: OperandBody,
+	ctes: Ctes,
+	carriers: ReadonlySet<string>,
+	seen: ReadonlySet<OperandSelect>
+): boolean => {
 	switch (body.kind) {
 		case "core":
 			return (
-				rowlessFrom(body.from, body.where, [], ctes, seen) &&
+				rowlessFrom(body.from, body.where, [], ctes, carriers, seen) &&
 				(body.groupBy.length > 0 ||
 					![...body.targets.map((t) => t.expr), ...conjunctsOf(body.having)].some(aggregating))
 			)
 		case "select":
-			return emptyQuery(body, ctes, seen)
+			return emptyQuery(body, ctes, carriers, seen)
 		case "setOp": {
 			const empty = body.arms.map((arm) =>
-				arm.kind === "core" ? emptyBody(arm, ctes, seen) : emptyQuery(arm, ctes, seen)
+				arm.kind === "core"
+					? emptyBody(arm, ctes, carriers, seen)
+					: emptyQuery(arm, ctes, carriers, seen)
 			)
 			switch (body.op) {
 				case "UNION":
@@ -2344,14 +2420,14 @@ const emptyBody = (body: OperandBody, ctes: Ctes, seen: ReadonlySet<OperandSelec
  * `e` as its rows hold it where a COALESCE's arguments but one are scalar subqueries of queries that yield no row
  * (emptyQuery), each NULL in every row, which COALESCE passes over: that one argument; else `e` itself.
  */
-const nullFolded = (e: Expr, ctes: Ctes): Expr => {
+const nullFolded = (e: Expr, ctes: Ctes, carriers: ReadonlySet<string>): Expr => {
 	if (e.kind !== "coalesce") {
 		return e
 	}
 	const [only, ...more] = e.args.filter(
-		(a) => a.kind !== "subquery" || !emptyQuery(a.query, ctes, new Set())
+		(a) => a.kind !== "subquery" || !emptyQuery(a.query, ctes, carriers, new Set())
 	)
-	return only !== undefined && more.length === 0 ? nullFolded(only, ctes) : e
+	return only !== undefined && more.length === 0 ? nullFolded(only, ctes, carriers) : e
 }
 
 /**
@@ -2412,6 +2488,12 @@ const mergeOp = (w: MergeWhen): WriteFact["op"] | undefined => {
 /** Whether an assignment gives its column the value the row `target` names holds there: `SET c = target.c`. */
 const keeps = (a: Assignment, target: string | undefined): boolean =>
 	a.value.kind === "column" && a.value.table === target && a.value.column === a.column
+
+/**
+ * What a carrier's fill aggregates (Statement `fills`): the rows of a core that may yield some, or of cores that each
+ * yield none whatever the tables hold, so the carrier's arrays are empty.
+ */
+type FillFrom = "rows" | "no row"
 
 /**
  * What an assignment's value binds (Walk #assigns): a binding (BoundTo), or a change made only in rows a correlated
@@ -2700,6 +2782,13 @@ export class Walk<Top extends Arrival> {
 	}
 
 	#modifying(body: CteBody, c: Context<Top>): void {
+		if (
+			body.kind !== "select" &&
+			changesNoRow(body, c.ctes, this.#statement.emptyCarriers, new Set())
+		) {
+			this.#with(body.with, c)
+			return
+		}
 		switch (body.kind) {
 			case "select":
 				return
@@ -3208,15 +3297,18 @@ export class Walk<Top extends Arrival> {
 		]
 		/** Where its own expressions stand, out of every closure: a value is no filter of its rows. */
 		const own: Context<Top> = { ...here, closure: undefined }
-		if (
-			rowlessFrom(
-				parts.from,
-				parts.where,
-				pushed.map((p) => p.expr),
-				c.ctes,
-				new Set()
-			)
-		) {
+		const rowless = rowlessFrom(
+			parts.from,
+			parts.where,
+			pushed.map((p) => p.expr),
+			c.ctes,
+			this.#statement.emptyCarriers,
+			new Set()
+		)
+		for (const carrier of filledCarriers(parts.values)) {
+			this.#statement.filledFrom(carrier, rowless ? "no row" : "rows")
+		}
+		if (rowless) {
 			if (aggregates && !parts.groups) {
 				for (const e of [...conjunctsOf(parts.having), ...parts.values]) {
 					this.expr(e, valued(own))
@@ -3715,6 +3807,17 @@ export class Statement {
 	 */
 	readonly settings: ReadonlyMap<string, CallBinding>
 	/**
+	 * Each carrier whose last fill in an earlier statement of the flight aggregated a core that yields no row whatever
+	 * the tables hold (rowlessFrom): its arrays are empty, so a read of it yields no row (emptySource), and a core that
+	 * reads it none.
+	 */
+	readonly emptyCarriers: ReadonlySet<string>
+	/**
+	 * What each carrier this statement fills is filled from (FillFrom), by the carrier: `rows` where a core that fills
+	 * it may yield rows, `no row` where every one yields none, which leaves the carrier empty for every later statement.
+	 */
+	readonly fills = new Map<string, FillFrom>()
+	/**
 	 * The binding each carrier setting this statement fills carries in every row (settingBinding), none where a fill of
 	 * it carries none or two fills carry two: what the flight's later statements read the setting as.
 	 */
@@ -3749,11 +3852,18 @@ export class Statement {
 	constructor(
 		names: ExtractNames,
 		slotOf: (n: number) => SlotFill,
-		settings: ReadonlyMap<string, CallBinding>
+		settings: ReadonlyMap<string, CallBinding>,
+		emptyCarriers: ReadonlySet<string>
 	) {
 		this.names = names
 		this.slotOf = slotOf
 		this.settings = settings
+		this.emptyCarriers = emptyCarriers
+	}
+
+	/** A core that fills `carrier` and yields `from` (`fills`): a carrier one core fills from rows is filled from rows. */
+	filledFrom(carrier: string, from: FillFrom): void {
+		this.fills.set(carrier, this.fills.get(carrier) === "rows" ? "rows" : from)
 	}
 
 	/**
@@ -3943,7 +4053,7 @@ export class Statement {
 				)
 				const learned = equalityClosure(equalities, columnName, (e) => bindingOf(e) !== undefined)
 				return body.targets.map((t) => {
-					const expr = nullFolded(t.expr, ctes)
+					const expr = nullFolded(t.expr, ctes, this.emptyCarriers)
 					const name = columnName(expr)
 					const anchor =
 						name === undefined ? undefined : (once(name) ?? carried(name) ?? learned(name))
@@ -3975,8 +4085,8 @@ export class Statement {
 				const [first, ...rest] = body.arms
 					.filter((arm) =>
 						arm.kind === "core"
-							? !emptyBody(arm, ctes, new Set())
-							: !emptyQuery(arm, ctes, new Set())
+							? !emptyBody(arm, ctes, this.emptyCarriers, new Set())
+							: !emptyQuery(arm, ctes, this.emptyCarriers, new Set())
 					)
 					.map(armBindings)
 				if (first === undefined || rest.some((arm) => arm === undefined)) {
@@ -5549,7 +5659,11 @@ const probeAt = <Core extends SiteCore>(
  * - A carrier's read is the call's own rows, its columns' arrays read from the transaction's settings
  *   (write/carriers/carriers.ts carrierRead), each column carrying what the column its last fill in an earlier
  *   statement aggregated carries there, where the call holds it by itself (Statement `settings`): a carrier of an
- *   input's rows keyed by the input's field binds a read at that key as the input does. A table no relation is read as `?"schema"."name"`, a
+ *   input's rows keyed by the input's field binds a read at that key as the input does. A carrier whose last fill aggregated a core that yields no row whatever the tables hold (rowlessFrom) holds
+ *   none: a read of it yields none (Statement `emptyCarriers`, emptySource), so the judge reads the flight as its
+ *   lowering folded it, a region proved empty in one statement empty in every statement that reads it.
+ * - A data-modifying statement that changes no row whatever the tables hold (changesNoRow) states no write and no read:
+ *   an INSERT of a query that yields none, an UPDATE or a DELETE whose target and sources yield none. A table no relation is read as `?"schema"."name"`, a
  *   schema function no names clear as `?function:"schema"."name"`, and a statement that is no DML, carrier, ANALYZE or
  *   transaction control as `?statement:<kind>`: the certifier refuses each as a relation
  *   it states no fact of. Each object is named as the printer quotes it (sql/print.ts printObjectName), so two names are
@@ -5601,16 +5715,24 @@ export const memberFacts = (
 	slots: (statement: number, n: number) => SlotFill
 ): MemberFacts => {
 	const settings = new Map<string, CallBinding>()
+	const empty = new Set<string>()
 	return {
 		name,
 		statements: mapNonEmpty(statements, (s, i) => {
-			const statement = new Statement(names, (n) => slots(i, n), new Map(settings))
+			const statement = new Statement(names, (n) => slots(i, n), new Map(settings), new Set(empty))
 			const facts = statementFacts(s, statement, i)
 			for (const [setting, by] of statement.carried) {
 				if (by === undefined) {
 					settings.delete(setting)
 				} else {
 					settings.set(setting, by)
+				}
+			}
+			for (const [carrier, from] of statement.fills) {
+				if (from === "no row") {
+					empty.add(carrier)
+				} else {
+					empty.delete(carrier)
 				}
 			}
 			return facts

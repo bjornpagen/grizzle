@@ -142,20 +142,5 @@ export const aCountedMembersDeleteFromAnArrayIsServedBorrowingItsUnitsAtTheFacts
 			name: "a counted member's delete from an array is served, borrowing Grp and Id exclusively at its facts' grp"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/program/isolation/extract.ts",
-				original:
-					"\t\t\t\tpushed.map((p) => p.expr),\n\t\t\t\tc.ctes,\n\t\t\t\tnew Set()\n\t\t\t)\n",
-				replacement:
-					"\t\t\t\tpushed.map((p) => p.expr),\n\t\t\t\tc.ctes,\n\t\t\t\tnew Set()\n\t\t\t) && false\n",
-				why: "The removal's reads under WHERE false stand, at no key: the delete is refused at Tag's and Group's units."
-			},
-			{
-				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\t\t\t\tconst expr = nullFolded(t.expr, ctes)\n",
-				replacement: "\t\t\t\t\tconst expr = t.expr\n",
-				why: "The redrawn members' keys, COALESCEs over the empty put-updated rows, carry nothing: the in-place update of Tag reads at no key of Grp."
-			}
-		]
+		kills: []
 	})
