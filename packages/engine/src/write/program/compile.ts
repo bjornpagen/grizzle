@@ -27,6 +27,7 @@ import type { ClockBinding, ClockSource } from "#compiler/ir/clock.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import type { ChangeSetDesc } from "#compiler/ir/desc.ts"
+import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
 import { isSequence, isTreeOf } from "#compiler/ir/family.ts"
 import { groupStartOf, familyDrawn } from "#compiler/ir/fill.ts"
 import { type ColumnKey, fieldColumnKey, familyKey, type RelationInfo } from "#compiler/ir/law.ts"
@@ -52,11 +53,7 @@ import {
 } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { ReadBack } from "#compiler/ir/write.ts"
-import {
-	type CatalogSchema,
-	evidenceCatalog,
-	type ViewEvidence
-} from "#compiler/laws/model/catalog.ts"
+import { evidenceCatalog, type ViewEvidence } from "#compiler/laws/model/catalog.ts"
 import { generations } from "#compiler/laws/model/generation.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { SharedAnalyses } from "#compiler/logical/annotate.ts"
@@ -233,12 +230,7 @@ import {
 	type WritePart
 } from "#compiler/write/program/single.ts"
 import { withStagedSlots } from "#compiler/write/program/slot-carriers.ts"
-import {
-	choosePutTargets,
-	type ChosenTargets,
-	chosenIn,
-	type PutChoice
-} from "#compiler/write/put/choose.ts"
+import { choosePutTargets, type ChosenTargets, type PutChoice } from "#compiler/write/put/choose.ts"
 import { buildUpdateFrom, buildUpsert, type PutStatement } from "#compiler/write/put/statement.ts"
 import {
 	carriedNames,
@@ -267,6 +259,8 @@ import {
 	type PlannedRiding,
 	type PlannedWrite,
 	planWrite,
+	type RestatedFrontend,
+	restatedWrite,
 	type WritePlan
 } from "#compiler/write/schedule/plan.ts"
 
@@ -513,7 +507,7 @@ export interface FamilyPlacement {
 }
 
 /** The member slot `slot` names among the front end's slot groups: every edit's slot is one of them. */
-const memberSlotOf = (frontend: WriteFrontend, slot: ParamId): MemberSlot =>
+const memberSlotOf = (frontend: RestatedFrontend, slot: ParamId): MemberSlot =>
 	defined(frontend.slotsById.get(slot), `the member slot ${slot}, an edit's`).slot
 
 /**
@@ -523,7 +517,7 @@ const memberSlotOf = (frontend: WriteFrontend, slot: ParamId): MemberSlot =>
  * (WritePlan `sources`).
  */
 const familyProgram = (
-	frontend: WriteFrontend,
+	frontend: RestatedFrontend,
 	w: WriteContext,
 	sources: WritePlan["sources"]
 ): ReadonlyArray<FamilyPlacement> => {
@@ -1133,6 +1127,8 @@ interface Lowering {
 	readonly parts: StatementShare<UnprintedSql>
 	/** The carrier each carried bound input's InputSets read, the read-backs' as the members' (WriteLowering `bound`). */
 	readonly bound: BoundCarrierOf
+	/** What every check of the write's statements reads of its schema (CheckBasis). */
+	readonly checks: CheckBasis
 }
 
 /**
@@ -1143,7 +1139,7 @@ interface Lowering {
  * the conservative realization's are.
  */
 const optimizedArtifact = (
-	frontend: WriteFrontend,
+	frontend: RestatedFrontend,
 	plan: WritePlan,
 	lowering: Lowering,
 	options: CompileWriteOptions
@@ -1299,7 +1295,7 @@ const immediateOf = (frontend: WriteFrontend, names: WriteNames): WriteImmediate
  * (frontend/compile.ts stratumLayouts, nesting.ts sentLayout), or a counted family's fresh members, in its fresh
  * layout (decide.ts freshLayoutOf), each the columns the call sends them in; none for any other id.
  */
-const filledInput = (frontend: WriteFrontend, parameter: ParamId): KeyInput | undefined => {
+const filledInput = (frontend: RestatedFrontend, parameter: ParamId): KeyInput | undefined => {
 	const columnsOf = (layout: {
 		readonly key: NonEmptyReadonlyArray<{ readonly key: ColumnKey; readonly type: ScalarType }>
 		readonly columns: ReadonlyArray<{ readonly key: ColumnKey; readonly type: ScalarType }>
@@ -1338,7 +1334,7 @@ const filledInput = (frontend: WriteFrontend, parameter: ParamId): KeyInput | un
  * What the lock plan reads of a write's front end, its world and its installation's units to lower its keys
  * (KeyBindings).
  */
-const keyBindings = (frontend: WriteFrontend, installation: BorrowInstallation): KeyBindings => {
+const keyBindings = (frontend: RestatedFrontend, installation: BorrowInstallation): KeyBindings => {
 	const field = (relationName: string, name: string): ScalarType =>
 		defined(
 			defined(
@@ -1433,12 +1429,12 @@ const keyBindings = (frontend: WriteFrontend, installation: BorrowInstallation):
  * later part of a single statement from its CTE; a read-back's other statements read what its first one reads.
  */
 const optimizedPlacement = (
-	frontend: WriteFrontend,
+	frontend: RestatedFrontend,
 	plan: WritePlan,
 	lowering: Lowering,
 	options: CompileWriteOptions
 ): { readonly builder: ArtifactBuilder; readonly families: ReadonlyArray<FamilyPlacement> } => {
-	const { w, sharing, state } = lowering
+	const { w, sharing, state, checks } = lowering
 	const b = newBuilder(w.cx.names.codes)
 	/**
 	 * A statement built by `build`, which begins its statement afresh in the shape state, with names and placeholders
@@ -1710,7 +1706,7 @@ const optimizedPlacement = (
 			}
 			case "check": {
 				placed(
-					() => buildEntryCheck(w, step.input, entryCheckOf(step.check, frontend, options.world)),
+					() => buildEntryCheck(w, step.input, entryCheckOf(step.check, checks, options.world)),
 					(statement) => ({
 						kind: "check",
 						stratum: step.stratum,
@@ -1733,7 +1729,7 @@ const optimizedPlacement = (
 							mapNonEmpty(admits, (a) => ({
 								relation: a.relation,
 								input: a.input,
-								checks: a.checks.map((check) => actionEntryCheckOf(check, frontend, options.world)),
+								checks: a.checks.map((check) => actionEntryCheckOf(check, checks, options.world)),
 								carrier: a.carrier
 							}))
 						),
@@ -1840,7 +1836,7 @@ const ridersOver = (
  * makes, and how a read-back lowers over the deltas and naming start it is given, composed into the statement it rides,
  * never printed apart (write/readback/lower.ts lowerRidingReadBack). */
 interface RidingContext {
-	readonly frontend: WriteFrontend
+	readonly frontend: RestatedFrontend
 	readonly made: WritePlan["made"]
 	readonly lower: (
 		read: ReadBack,
@@ -2030,9 +2026,9 @@ const buildWriteOp = <T extends StatementText>(
  * So the placement places a DISTINCT only where a node inside a member observes repeats, a fold, a
  * bound or a set form, and elides every other boundary the conservative realization emits, each elision under its
  * certificate. The conservative artifact keeps every boundary, and the write oracle compares the two. Its proofs
- * resolve keys through the schema's catalog: its constraints and its views' unique indexes,
- * named as the installation installs them. */
-const placementOf = (dag: RelDag, schema: CatalogSchema): DedupPlan =>
+ * resolve keys through `catalog`, the schema's, which the write's checks read too (CheckBasis): its constraints and its
+ * views' unique indexes, named as the installation installs them. */
+const placementOf = (dag: RelDag, catalog: EvidenceCatalog): DedupPlan =>
 	unwrap(
 		placeDeduplication(dag, {
 			context: "transaction",
@@ -2042,7 +2038,7 @@ const placementOf = (dag: RelDag, schema: CatalogSchema): DedupPlan =>
 			 */
 			carried: propsUnder({
 				context: "transaction",
-				catalog: evidenceCatalog(schema),
+				catalog,
 				realization: unplaced,
 				roots: "ignored"
 			}),
@@ -2067,46 +2063,58 @@ const writeFacts = (
 	return { facts, certificates }
 }
 
+/** What every check of a write's statements reads of its schema (write/entry/precheck.ts EntryCheck `base`,
+ * `catalog`), made once for its compile: the base its filters and its memberships' owners read, checked, and the
+ * catalog they are lowered against, which the write's placement proves its keys by too (placementOf). */
+type CheckBasis = Pick<ActionEntryCheck, "base" | "catalog">
+
 /** The check a planned check of a query entry builds: its membership against the base, under the role's names, which
  * the write is compiled as (`world`), or the refusal of a whole addition. A membership check exists only in a role's
- * compilation, whose frontend wrote a query entry: the frontend reads no installed name, so the names are the
- * compile's, never its frontend's. */
-const entryCheckOf = (
-	check: PlannedCheck,
-	frontend: WriteFrontend,
-	world: WriteWorld
-): EntryCheck => (check.kind === "outside" ? check : actionEntryCheckOf(check, frontend, world))
+ * compilation, whose frontend wrote a query entry, and is of the role's world (`preparedOver`): the frontend reads no
+ * installed name, so the names are the compile's, never its frontend's. */
+const entryCheckOf = (check: PlannedCheck, basis: CheckBasis, world: WriteWorld): EntryCheck => {
+	switch (check.kind) {
+		case "outside":
+			return check
+		case "claimed":
+		case "membership":
+			return actionEntryCheckOf(check, basis, world)
+	}
+}
 
 /** The check a planned check of an action's facts builds (`entryCheckOf`). */
 const actionEntryCheckOf = (
 	check: ActionCheck,
-	frontend: WriteFrontend,
+	basis: CheckBasis,
 	world: WriteWorld
 ): ActionEntryCheck => {
-	if (check.kind === "claimed") {
-		return {
-			kind: "claimed",
-			membership: check.membership,
-			entry: check.entry,
-			relation: check.relation,
-			base: frontend.schema.definitions(),
-			catalog: evidenceCatalog(frontend)
-		}
-	}
-	if (world.kind !== "role") {
-		defect(
-			`the check of the query entry ${check.entry.entry} in a write compiled as reality's, not its role's`
-		)
-	}
-	const { relation } = check
-	return {
-		kind: "membership",
-		entry: check.entry,
-		relation,
-		probes: check.probes,
-		base: frontend.schema.definitions(),
-		catalog: evidenceCatalog(frontend),
-		world: world.names
+	switch (check.kind) {
+		case "claimed":
+			return {
+				kind: "claimed",
+				membership: check.membership,
+				entry: check.entry,
+				relation: check.relation,
+				base: basis.base,
+				catalog: basis.catalog
+			}
+		case "membership":
+			switch (world.kind) {
+				case "reality":
+					return defect(
+						`the membership check of ${check.entry.entry} in reality's write: only a role's front end makes one (preparedOver)`
+					)
+				case "role":
+					return {
+						kind: "membership",
+						entry: check.entry,
+						relation: check.relation,
+						probes: check.probes,
+						base: basis.base,
+						catalog: basis.catalog,
+						world: world.names
+					}
+			}
 	}
 }
 
@@ -2143,17 +2151,13 @@ export class PreparedWrite {
 
 	/**
 	 * The write compiled (compileWrite's steps 3 to 5), its flight proved and borrowed by `locks`, placed for this
-	 * compile alone. The optimized
-	 * artifact lowers the restated write DAG (`WriteFrontend.restated`), its actions and read-backs each the restated node
-	 * standing in its place, and each put its choice; the conservative realization lowers the checked one. Its placement
-	 * of the deduplication over the restated DAG (writeFacts) holds the physical analysis its facts read, so it is this
-	 * compile's alone and held by nothing past it.
+	 * compile alone. The optimized artifact lowers the write restated (write/schedule/plan.ts restatedWrite), its
+	 * actions and read-backs each the restated node standing in its place, and each put its choice; the conservative
+	 * realization lowers the checked one. Its placement of the deduplication over the restated DAG (writeFacts) holds
+	 * the physical analysis its facts read, so it is this compile's alone and held by nothing past it.
 	 */
 	compile(locks: LockPlan): Result.Result<CompiledWrite, CompileError> {
-		return catchRefusal(() => {
-			const restated: WriteFrontend = Object.freeze({ ...this.frontend, ...this.frontend.restated })
-			return compileAt(this, restated, placementOf(restated.ir.dag, this.frontend), locks)
-		})
+		return catchRefusal(() => compileAt(this, locks))
 	}
 }
 
@@ -2177,42 +2181,63 @@ const prepare = (
 		options
 	)
 
-/** A write prepared over its front end `frontend`, compiled already: its put targets chosen (steps 1 and 2). */
+/**
+ * A write prepared over its front end `frontend`, compiled already: its put targets chosen (steps 1 and 2). The front
+ * end and `options` are of one world, checked once here for every compile of it: a role's front end writes its query
+ * entries, whose membership checks only the role's names build (`actionEntryCheckOf`), and its statements are served
+ * under the role's grants (`bindingOf`); reality's front end writes none and is served as reality's.
+ */
 const preparedOver = (
 	schema: CheckedSchema,
 	frontend: WriteFrontend,
 	options: PrepareWriteOptions
-): PreparedWrite => new PreparedWrite(schema, options, frontend, choosePutTargets(frontend))
+): PreparedWrite => {
+	if (frontend.schema.world.kind !== options.world.kind) {
+		return defect(
+			`a write's front end of ${frontend.schema.world.kind}'s schema prepared as ${options.world.kind}'s write`
+		)
+	}
+	return new PreparedWrite(schema, options, frontend, choosePutTargets(frontend))
+}
+
+/**
+ * What every statement a write's transaction may send is bound under (sql/emit.ts Emitting): one advice scope for all
+ * of them, its statements', its read-backs' and its stand-ups', and the catalog of the installation it writes; a
+ * role's served under its grants, every statement admitted by its role first (insert-only.ts), then held to them
+ * (sql/grants.ts).
+ */
+const bindingOf = (schema: CheckedSchema, options: CompileWriteOptions): Emitting => {
+	const { world } = options
+	switch (world.kind) {
+		case "reality":
+			return { kind: "advised", scope: new AdviceScope(), catalog: options.catalog }
+		case "role":
+			return {
+				kind: "served",
+				scope: new AdviceScope(),
+				catalog: options.catalog,
+				grants: world.grants,
+				admits: insertOnly(schema, world, options.names, options.laws)
+			}
+	}
+}
 
 /**
  * A prepared write compiled under `locks`: steps 3 to 5 of compileWrite, over the front end and put targets it holds,
- * its restated front end `restated` and the placement of its deduplication `placement` (placementOf).
+ * restated (write/schedule/plan.ts restatedWrite), and the placement of its deduplication over the restated DAG
+ * (placementOf).
  */
-const compileAt = (
-	write: PreparedWrite,
-	restated: WriteFrontend,
-	placement: DedupPlan,
-	locks: LockPlan
-): CompiledWrite => {
+const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 	const { schema, frontend, chosen } = write
 	const options: CompileWriteOptions = { ...write.options, locks }
-	const placed = writeFacts(placement)
-	/**
-	 * What every statement the write's transaction may send is bound under (sql/emit.ts Emitting): one advice scope for
-	 * all of them, its statements', its read-backs' and its stand-ups', and the catalog of the installation it writes;
-	 * a role's served under its grants, every statement admitted by its role first (insert-only.ts), then held to them
-	 * (sql/grants.ts).
-	 */
-	const binding: Emitting =
-		options.world.kind === "role"
-			? {
-					kind: "served",
-					scope: new AdviceScope(),
-					catalog: options.catalog,
-					grants: options.world.grants,
-					admits: insertOnly(schema, options.world, options.names, options.laws)
-				}
-			: { kind: "advised", scope: new AdviceScope(), catalog: options.catalog }
+	const restated = restatedWrite(frontend, chosen)
+	/** What every check of the write reads of its schema, made once (CheckBasis). */
+	const checks: CheckBasis = {
+		base: frontend.schema.definitions(),
+		catalog: evidenceCatalog(frontend)
+	}
+	const placed = writeFacts(placementOf(restated.frontend.ir.dag, checks.catalog))
+	const binding = bindingOf(schema, options)
 	/** The statements every lowering below builds, shared where their requests are equal. */
 	const share = new StatementShare<EmittedSql>()
 	/** A write's described members lower statement by statement, and no CTE policy shares their stages. */
@@ -2228,17 +2253,21 @@ const compileAt = (
 	 * (BoundCarrierOf): the first of the program's carriers, made before the plan (write/schedule/plan.ts boundCarriers),
 	 * which fills each first among its stratum's steps.
 	 */
-	const carried = boundCarriers(restated, { typing: sessionTyping(options.names) })
+	const carried = boundCarriers(restated.frontend, { typing: sessionTyping(options.names) })
 	const bound: ReadonlyMap<ParamId, BoundCarrier> = new Map(
 		carried.inputs.map(({ input, carrier }) => [input.param, carrierRows(carrier)] as const)
 	)
 	const sharing = new StatementSharing(
-		new ShareIndex(restated.ir.dag, unnarrowed, templates, placed.facts),
+		new ShareIndex(restated.frontend.ir.dag, unnarrowed, templates, placed.facts),
 		optimizedDispatch(placed.facts, state).dispatch,
-		(node, cx, env, restriction) =>
-			node.kind === "Union"
-				? keyedUnion(placed.facts, node, cx, env, restriction)
-				: keyedGroup(placed.facts, node, cx, env, restriction),
+		(node, cx, env, restriction) => {
+			switch (node.kind) {
+				case "Union":
+					return keyedUnion(placed.facts, node, cx, env, restriction)
+				case "Group":
+					return keyedGroup(placed.facts, node, cx, env, restriction)
+			}
+		},
 		placed.facts
 	)
 	const lowering: Lowering = {
@@ -2246,7 +2275,8 @@ const compileAt = (
 		sharing,
 		bound: (param) => bound.get(param),
 		parts: new StatementShare<UnprintedSql>(),
-		w: writeContext(restated.ir.dag, {
+		checks,
+		w: writeContext(restated.frontend.ir.dag, {
 			names: options.names,
 			reads: options.reads,
 			params: frontend.params,
@@ -2259,7 +2289,7 @@ const compileAt = (
 			binding
 		})
 	}
-	const plan = planWrite(restated, chosenIn(chosen, frontend.restate), carried, {
+	const plan = planWrite(restated.frontend, restated.chosen, carried, {
 		distinct: (node, relation) => distinctByEvidence(placed.facts, node, relation),
 		shares: (members, realizing) => {
 			const fixed = placed.facts.fixed
@@ -2288,7 +2318,7 @@ const compileAt = (
 		artifact: optimized,
 		families,
 		locks: proof
-	} = optimizedArtifact(restated, plan, lowering, options)
+	} = optimizedArtifact(restated.frontend, plan, lowering, options)
 	const ownOrder = lockOrder(
 		[{ at: { login: "", role: "", member: "" }, borrows: proof.borrows }],
 		[]

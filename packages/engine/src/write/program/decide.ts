@@ -395,10 +395,11 @@ const countedFamily = (fill: FillOrder, family: Family): CountedFamily => ({
  * statement reads the members it drew (write/family/additions.ts HostDrawn), the one layout both build their arrays by;
  * but the fields of its key and group a stamp fills, the call's one value of each, which no row the host holds holds
  * and the statement fills (write/frontend/compile.ts FreshFill `stamps`). A member's key and its group are its caller's,
- * never a column the family draws.
+ * never a column the family draws. It reads the front end's fresh fills and laws alone, the checked front end's and the
+ * restated one's (write/schedule/plan.ts RestatedFrontend) alike.
  */
 export const freshLayoutOf = (
-	frontend: WriteFrontend,
+	frontend: Pick<WriteFrontend, "fresh" | "laws">,
 	family: Family,
 	stratum: StratumAt
 ): LaidLayout => {

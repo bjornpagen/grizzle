@@ -6,6 +6,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { FilteredEntry } from "#compiler/analysis/schema.ts"
+import { nominal } from "#compiler/core/brand.ts"
 import { Refusal } from "#compiler/core/canonical.ts"
 import { CompileError, type NamedSide } from "#compiler/core/errors.ts"
 import type { EntryName, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
@@ -68,6 +69,7 @@ import type { OutsideProbe } from "#compiler/write/insert/unique.ts"
 import {
 	type ChosenAction,
 	type ChosenTargets,
+	chosenIn,
 	differingOf,
 	type InPlace,
 	type KeyArbiter
@@ -256,6 +258,40 @@ export interface CarriedSide {
 	readonly relation: string
 	readonly side: DeltaSide
 	readonly carrier: WriteCarrier
+}
+
+declare const restatedBrand: unique symbol
+
+/**
+ * A write's front end as its optimized artifact plans and lowers it (WriteFrontend `restated`): its queries over the
+ * restated write DAG, every other part its own, with no restatement left to read or make (`restatedWrite`), so a front
+ * end of the checked DAG never stands where the restated one is planned, nor stands for the checked one past its
+ * compile, nor is one restated twice.
+ */
+export type RestatedFrontend = Omit<WriteFrontend, "restated" | "restate"> & {
+	readonly [restatedBrand]: true
+}
+
+/** A write's put targets read over the restated write DAG (write/put/choose.ts chosenIn), its front end's
+ * (`restatedWrite`). */
+export type RestatedTargets = ChosenTargets & { readonly [restatedBrand]: true }
+
+const restatedFrontend = nominal<Omit<WriteFrontend, "restated" | "restate">, RestatedFrontend>()
+const restatedTargets = nominal<ChosenTargets, RestatedTargets>()
+
+/**
+ * The write of `frontend`, its put targets `chosen`, as its optimized artifact plans and lowers it: the front end's
+ * queries its restated ones, and the targets read through its restatement, each node the one standing in its place.
+ */
+export const restatedWrite = (
+	frontend: WriteFrontend,
+	chosen: ChosenTargets
+): { readonly frontend: RestatedFrontend; readonly chosen: RestatedTargets } => {
+	const { restated, restate, ...own } = frontend
+	return {
+		frontend: restatedFrontend(Object.freeze({ ...own, ...restated })),
+		chosen: restatedTargets(chosenIn(chosen, restate))
+	}
 }
 
 export interface WritePlan {
@@ -636,7 +672,7 @@ export interface BoundCarriers {
 
 /** The carriers of `frontend`'s carried bound inputs (BoundCarriers), declared by `declaring`, made before its plan. */
 export const boundCarriers = (
-	frontend: WriteFrontend,
+	frontend: RestatedFrontend,
 	declaring: CarrierDeclaring
 ): BoundCarriers => {
 	const supply = new CarrierSupply(declaring)
@@ -860,7 +896,7 @@ const heldShares = (
  * places its statements as one admitting nothing does, the admission between its prechecks and its writes.
  */
 const sequentialSteps = (
-	frontend: WriteFrontend,
+	frontend: RestatedFrontend,
 	stratum: StratumAt,
 	drafted: ReadonlyArray<ActionDraft>,
 	family: ReadonlyArray<FamilyAt>,
@@ -1046,7 +1082,7 @@ type ChangesReads = (reads: ReadonlyArray<string>) => boolean
  * relations its view reads (`storedReads`), which a write through the view writes.
  */
 const changedBefore = (
-	frontend: WriteFrontend,
+	frontend: RestatedFrontend,
 	drafted: ReadonlyArray<ActionDraft>,
 	family: ReadonlyArray<FamilyAt>,
 	index: number
@@ -1068,7 +1104,7 @@ const changedBefore = (
  * stratum's first statement fills.
  */
 const inlineSteps = (
-	frontend: WriteFrontend,
+	frontend: RestatedFrontend,
 	drafted: ReadonlyArray<ActionDraft>,
 	family: ReadonlyArray<FamilyAt>,
 	carried: ReadonlySet<RelNode>
@@ -1099,7 +1135,7 @@ const inlineSteps = (
  */
 const sequentialChanges =
 	(
-		frontend: WriteFrontend,
+		frontend: RestatedFrontend,
 		drafted: ReadonlyArray<ActionDraft>,
 		family: ReadonlyArray<FamilyAt>
 	): ChangedBefore =>
@@ -1348,7 +1384,7 @@ const cancels = (side: DeltaSide, maker: SideWrite, other: SideWrite): boolean =
  * before the read-back reads them. A carrier is the transaction's alone.
  */
 const placeReadBacks = (
-	frontend: WriteFrontend,
+	frontend: RestatedFrontend,
 	strata: ReadonlyArray<PlanStep>,
 	supply: CarrierSupply
 ): ReadBackPlacement => {
@@ -1537,7 +1573,7 @@ const placeReadBacks = (
  * write that has one is no write grizzle realizes: its carrier would hold rows of a state before its part's.
  */
 const settledFills = (
-	frontend: WriteFrontend,
+	frontend: RestatedFrontend,
 	strata: ReadonlyArray<PlanStep>,
 	ownStart: (stratum: StratumAt | undefined) => number
 ): void => {
@@ -1626,8 +1662,8 @@ const settledFills = (
  * behind an action tag (`openSingleStatement`). Both realizations evaluate every member once against the stratum's
  * starting state, so final states, outcomes and reads are the same. */
 export const planWrite = (
-	frontend: WriteFrontend,
-	chosen: ChosenTargets,
+	frontend: RestatedFrontend,
+	chosen: RestatedTargets,
 	carried: BoundCarriers,
 	evidence: PlanEvidence
 ): WritePlan => {
