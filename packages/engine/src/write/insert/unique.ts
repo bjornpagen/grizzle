@@ -83,23 +83,7 @@ export interface RelationUniques {
 	/** The probes of a query entry over the relation: each declared key's, then each object's no declared key subsumes
 	 * (`beyondKeys`). */
 	readonly probes: ReadonlyArray<OutsideProbe>
-	/** The objects an INSERT arbitrating every object meets (EveryObject). */
-	readonly every: EveryObject
 }
-
-/**
- * The objects an INSERT that arbitrates every object (ON CONFLICT DO NOTHING with no target) meets: every native unique
- * and exclusion object of the relation, its arbiter and each other in law order, each one a met row is classified at
- * (write/insert/protocol.ts Arbitration); or none, where some native object is no unique object, such as a family's slot
- * over a drawn law column, which no compared field names, so no such INSERT is built (RelationLaws `named`).
- */
-export type EveryObject =
-	| {
-			readonly kind: "named"
-			readonly arbiter: PrimaryKeyObject
-			readonly others: ReadonlyArray<UniqueObject>
-	  }
-	| { readonly kind: "unnamed" }
 
 /**
  * A probe of a query entry over a relation T: true where a fact of T outside the entry, which the role cannot see,
@@ -253,9 +237,6 @@ export const relationUniques = (laws: RelationLaws): RelationUniques => {
 		arbiter: primary,
 		keys,
 		others,
-		every: laws.named
-			? Object.freeze({ kind: "named" as const, arbiter: primary, others })
-			: Object.freeze({ kind: "unnamed" as const }),
 		checks: probedAt(others.toSorted(probing)),
 		beside: laws.uniques.others,
 		probes: Object.freeze([
@@ -308,11 +289,7 @@ export const entryUniques = (u: RelationUniques): RelationUniques =>
 	Object.freeze({
 		...u,
 		others: u.others.map(reachedByFields),
-		checks: u.checks.map((c): Probed => ({ ...c, object: reachedByFields(c.object) })),
-		every:
-			u.every.kind === "named"
-				? Object.freeze({ ...u.every, others: u.every.others.map(reachedByFields) })
-				: u.every
+		checks: u.checks.map((c): Probed => ({ ...c, object: reachedByFields(c.object) }))
 	})
 
 /** The facts a probed statement requests: complete facts, every field key first, each probed only where its arbiter key

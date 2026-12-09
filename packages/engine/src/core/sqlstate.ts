@@ -106,9 +106,6 @@ export const sqlstates = {
 	 * relation, or a row its policy refuses.
 	 */
 	insufficientPrivilege: brand("42501"),
-	/** PostgreSQL's internal_error: a write statement's defect, a row its INSERT's arbitration met at no object it
-	 * classifies (write/refusal.ts ArmRefusal `defect`), which no classifier reads as a refusal. */
-	internalError: brand("XX000"),
 	deadlockDetected: brand("40P01"),
 	undefinedTable: brand("42P01"),
 	/** Class 42's statements over an object the catalog lacks: any object's, a function's and a column's. */

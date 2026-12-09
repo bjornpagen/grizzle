@@ -336,27 +336,23 @@ const rangeObject = (
 const overEveryFact = (u: RangeObject): u is Named & RangeOverEvery => u.within.length === 0
 
 /**
- * What a named native is among its relation's unique objects (`uniqueOf`): a unique object (`placed`); a UNIQUE or a
- * WITHOUT OVERLAPS that forms none, over a drawn law column, whose conflicts no compared field names, so its relation's
- * unique objects are not all its unique natives (RelationLaws `named`); or none at all, a primary key, which its
- * relation's laws hold (`RelationLaws`), a stored relation's UNIQUE or any other kind.
+ * What a named native is among its relation's unique objects (`uniqueOf`): a unique object (`placed`); or none, a
+ * primary key, which its relation's laws hold (`RelationLaws`), a stored relation's UNIQUE, a UNIQUE or a WITHOUT
+ * OVERLAPS over a drawn law column, whose conflicts no compared field names, or any other kind.
  */
 type UniqueClass =
 	| { readonly kind: "placed"; readonly placed: Placed }
-	| { readonly kind: "unnamed" }
 	| { readonly kind: "none" }
 
 const noUnique: UniqueClass = Object.freeze({ kind: "none" })
-
-const unnamedUnique: UniqueClass = Object.freeze({ kind: "unnamed" })
 
 /** A unique object as its relation places it (UniqueClass `placed`). */
 const placedUnique = (placed: Placed): UniqueClass => ({ kind: "placed", placed })
 
 /**
  * What a named native of a relation at `loc` is among its unique objects (UniqueClass): an ordinary relation's UNIQUE
- * and a range key's WITHOUT OVERLAPS, each placed, or unnamed where it forms no unique object; none for a primary key,
- * a stored relation's UNIQUE or any other kind. A declared candidate key's own object, as its naming decided
+ * and a range key's WITHOUT OVERLAPS, each placed where it forms a unique object; none for a primary key, a stored
+ * relation's UNIQUE, one forming no unique object, or any other kind. A declared candidate key's own object, as its naming decided
  * (model.ts ConstraintRole), is a key of its relation: its UNIQUE over the key's fields in key order, its WITHOUT
  * OVERLAPS over every fact, as a declared key over fields is; any other UNIQUE is generated, and a WITHOUT OVERLAPS
  * over a projected side holds apart only its side's rows.
@@ -378,7 +374,7 @@ const uniqueOf = (n: NamedNative, loc: SourceLoc, lawColumns: LawColumns): Uniqu
 			if (fields === undefined) {
 				const object = projected(o.relation, o.columns, lawColumns, named)
 				return object === undefined
-					? unnamedUnique
+					? noUnique
 					: placedUnique({ relation: o.relation, role: "other", object })
 			}
 			switch (n.role.kind) {
@@ -402,7 +398,7 @@ const uniqueOf = (n: NamedNative, loc: SourceLoc, lawColumns: LawColumns): Uniqu
 			}
 			const object = rangeObject(o.relation, loc, o.key.scalars, o.key.range, lawColumns, named)
 			if (object === undefined) {
-				return unnamedUnique
+				return noUnique
 			}
 			switch (n.role.kind) {
 				case "candidate":
@@ -447,11 +443,6 @@ export interface RelationLaws {
 	 * built: what a write's probes and a role's probe functions read.
 	 */
 	readonly beyond: ReadonlyArray<UniqueObject>
-	/**
-	 * Whether every native unique and exclusion object of the relation is a unique object here (`uniques`): none over a
-	 * drawn law column, such as a family's slot, whose conflicts no compared field names.
-	 */
-	readonly named: boolean
 }
 
 /** The guards a unique object's two facts must both meet: none for a key over every fact. */
@@ -530,9 +521,6 @@ export const relationLaws = (
 		const relation = keyedByName.get(n.object.relation.name)
 		return relation === undefined ? [] : [{ relation, own: uniqueOf(n, relation.loc, lawColumns) }]
 	})
-	const unnamed = new Set(
-		classes.flatMap((c) => (c.own.kind === "unnamed" ? [c.relation.name] : []))
-	)
 	const placed = Map.groupBy(
 		classes.flatMap((c) => (c.own.kind === "placed" ? [c.own.placed] : [])),
 		(p) => p.relation
@@ -551,10 +539,7 @@ export const relationLaws = (
 				keys: Object.freeze(keys)
 			})
 			const beyond = Object.freeze(beyondPrimary(uniques))
-			return [
-				relation.name,
-				Object.freeze({ relation, primaryKey, uniques, beyond, named: !unnamed.has(relation.name) })
-			] as const
+			return [relation.name, Object.freeze({ relation, primaryKey, uniques, beyond })] as const
 		})
 	)
 }
