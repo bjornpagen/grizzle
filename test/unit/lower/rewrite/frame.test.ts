@@ -36,6 +36,7 @@ import {
 	unplaced
 } from "#compiler/analysis/physical/analyze.ts"
 import { encode, everyProperty } from "#compiler/core/canonical.ts"
+import type { Certificate } from "#compiler/ir/certificate.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { columnReads } from "#compiler/ir/expr.ts"
 import {
@@ -141,7 +142,7 @@ export const aDAGsRootsARootStaysAtItsPositionAmongTheDAGsRootsWhenARewriteRepla
 								{ dag: q.b.build(built), params: [] },
 								passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
 							)
-						)
+						).value
 						assert.equal(ran.dag.roots.length, roots)
 						for (const [i, root] of ran.dag.roots.entries()) {
 							if (i === at) {
@@ -257,7 +258,9 @@ export const determinismAFrameThatChangesNothingInADAGAFrameDeliveredDeliversItA
 					)
 				).query
 				for (const pass of [simplifyPass, existencePass, relationalRewrites]) {
-					const again = succeeded(pass.run(settled, passContext({ catalog, evidence: "snapshot" })))
+					const again = succeeded(
+						pass.run(settled, passContext({ catalog, evidence: "snapshot" }))
+					).value
 					validatedAfter(pass.name, again.dag)
 					/** The same DAG as a fresh table with the same content gives, which no frame delivered. */
 					const fresh = succeeded(
@@ -265,7 +268,7 @@ export const determinismAFrameThatChangesNothingInADAGAFrameDeliveredDeliversItA
 							{ ...settled, dag: freshCopy(settled.dag) },
 							passContext({ catalog, evidence: "snapshot" })
 						)
-					)
+					).value
 					assert.deepEqual(again.dag, fresh.dag)
 					assert.equal(again.dag.roots[0].id, fresh.dag.roots[0].id)
 					if (again.dag !== settled.dag) {
@@ -286,8 +289,9 @@ export const determinismAFrameThatChangesNothingInADAGAFrameDeliveredDeliversItA
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/demand/frame.ts",
-				original: "\teditor.version === 0\n\t\t? { query, held: editor }\n",
-				replacement: "\tfalse\n\t\t? { query, held: editor }\n",
+				original:
+					"\treturn editor.version === 0\n\t\t? { query: input.query, held: editor, certificates }\n",
+				replacement: "\treturn false\n\t\t? { query: input.query, held: editor, certificates }\n",
 				why: "A pass that changes nothing delivers a rebuilt copy of its DAG; the frame-delivered search fails."
 			}
 		]
@@ -314,14 +318,18 @@ export const determinismAPassComputedColdFromAFreshCopyOfADAGEqualsThePassComput
 						let warm = caseQuery(q)
 						for (const pass of chain) {
 							const cold = { ...warm, dag: freshCopy(warm.dag) }
-							const warmCtx = passContext({ catalog, evidence: "snapshot" })
-							const coldCtx = passContext({ catalog, evidence: "snapshot" })
-							const hot = succeeded(pass.run(warm, warmCtx))
+							const hotRun = succeeded(
+								pass.run(warm, passContext({ catalog, evidence: "snapshot" }))
+							)
+							const hot = hotRun.value
 							validatedAfter(pass.name, hot.dag)
-							const fresh = succeeded(pass.run(cold, coldCtx))
+							const freshRun = succeeded(
+								pass.run(cold, passContext({ catalog, evidence: "snapshot" }))
+							)
+							const fresh = freshRun.value
 							assert.deepEqual(hot.dag, fresh.dag)
 							assert.equal(hot.dag.roots[0].id, fresh.dag.roots[0].id)
-							assert.deepEqual(warmCtx.certificates.all(), coldCtx.certificates.all())
+							assert.deepEqual(hotRun.certificates, freshRun.certificates)
 							if (hot.dag !== warm.dag) {
 								c.note("a pass changed the DAG")
 							}
@@ -876,12 +884,13 @@ export const theSimplificationPotentialReadsEachFilterOnceWhileItsInputHoldsOneN
 			Effect.gen(function* () {
 				const editor = new DagEditor(caseQuery(q).dag)
 				const ctx = passContext({ catalog: genCatalog(q.schema), evidence: "snapshot" })
+				const certified: Array<Certificate> = []
 				const cxOf = (): RewriteCx => ({
 					editor,
 					ctx,
 					cells: editor.cellState(),
 					certify: (input) => {
-						ctx.certificates.record(input)
+						certified.push(input)
 					}
 				})
 				/** Each filter node the states reach, with the node its input cell held at the last of them. */
@@ -1122,8 +1131,8 @@ export const aRunOfFramesBuildsAnEditorOnlyWhereTheFrameBeforeItChangedTheDAG = 
 				const apart = succeeded(
 					runPasses(input, [semanticSimplification, relationalRewrites], apartCtx)
 				)
-				assert.deepEqual(ran.dag, apart.query.dag)
-				assert.deepEqual(ctx.certificates.all(), apart.certificates)
+				assert.deepEqual(ran.value.dag, apart.query.dag)
+				assert.deepEqual(ran.certificates, apart.certificates)
 				assert.equal(
 					counts.built + counts.reopened,
 					counts.frames,
@@ -1146,7 +1155,7 @@ export const aRunOfFramesBuildsAnEditorOnlyWhereTheFrameBeforeItChangedTheDAG = 
 				const first = drawn()
 				held.reopened()
 				assert.deepEqual(drawn(), first, "a reopened editor draws what it drew when built")
-				if (ran.dag === input.dag) {
+				if (ran.value.dag === input.dag) {
 					assert.equal(counts.built, 1, "a run that changes nothing builds one editor")
 					c.note("a run that changed nothing")
 				}

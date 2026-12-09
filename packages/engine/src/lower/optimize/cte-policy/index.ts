@@ -2631,27 +2631,26 @@ export const ctePolicyPass = (
 	rows: (node: RelNode) => string
 ): Pass<LogicalQuery, CtePlannedQuery> => ({
 	name: "ctePolicy",
-	run: (query, ctx) =>
+	run: (query) =>
 		catchRefusal(() => {
 			const { decided, evaluations } = ctePlan(query.dag, narrowing, reads, realization, rows)
 			const decisions: Record<NodeId, CteDecision> = {}
 			for (const { node, decision } of decided) {
 				decisions[node.id] = decision
 			}
-			for (const { node, decision } of decided) {
-				if (decision.strategy === "inline") {
-					continue
-				}
-				ctx.certificates.record(
-					localCertificate(
-						cteRule(decision.strategy),
-						[decision.node],
-						[decision.node],
-						[decision.node],
-						narrowing.heading(node).map((c) => c.name)
-					)
-				)
-			}
-			return { ...query, cte: { decisions, evaluations } }
+			const certificates = decided.flatMap(({ node, decision }) =>
+				decision.strategy === "inline"
+					? []
+					: [
+							localCertificate(
+								cteRule(decision.strategy),
+								[decision.node],
+								[decision.node],
+								[decision.node],
+								narrowing.heading(node).map((c) => c.name)
+							)
+						]
+			)
+			return { value: { ...query, cte: { decisions, evaluations } }, certificates }
 		})
 })

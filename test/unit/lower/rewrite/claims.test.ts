@@ -103,7 +103,10 @@ const passesKeepClaims = (inst: Installed, plan: Plan, c: Case<Feature>): void =
 		)
 		let current: LogicalQuery = input.query
 		for (const [i, pass] of rewritePasses(input.analyses).entries()) {
-			const out = succeeded(pass.run(current, ctx), `${where} (${context}): pass ${i} ${pass.name}`)
+			const out = succeeded(
+				pass.run(current, ctx),
+				`${where} (${context}): pass ${i} ${pass.name}`
+			).value
 			validatedAfter(pass.name, out.dag)
 			c.note(
 				out.dag === current.dag ? "a pass that left it as it was" : "a pass that rewrote the DAG"
@@ -244,7 +247,7 @@ export const theClaimsOfACompilesRewritePipelineCostTheNodesItsPassesBuildAtMost
 								const made: Array<LogicalQuery> = []
 								let current: LogicalQuery = input.query
 								for (const pass of rewritePasses(input.analyses)) {
-									const out = succeeded(pass.run(current, ctx))
+									const out = succeeded(pass.run(current, ctx)).value
 									if (out.dag !== current.dag) {
 										c.note("a pass that rewrote the DAG")
 									}

@@ -32,7 +32,7 @@ import { nameKey, type Select, type StoredColumnKey, storedColumnKey } from "#co
 const readsOf = (installation: Installation, violation: RelNode): ConservativeInput => {
 	const pruned = unwrap(
 		lastPrune(
-			{ query: { dag: rooted([violation]), params: [] }, held: "none" },
+			{ query: { dag: rooted([violation]), params: [] }, held: "none", certificates: [] },
 			makePassContext({
 				evidenceContext: "transaction",
 				catalog: evidenceCatalog({ laws: installation.laws, views: noViewEvidence })

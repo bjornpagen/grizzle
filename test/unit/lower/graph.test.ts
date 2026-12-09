@@ -168,10 +168,10 @@ export const provedRootPushdownGraphSeedPushdownMovesAPredicateOnACarriedColumnO
 						 * one closed query are one node (check/checker.ts importedKey), which the consumer reads twice.
 						 */
 						const moves = column === "Reach.origin" && sharing === "sole reader" ? 1 : 0
-						const ctx = context()
-						const once = succeeded(graphPass.run(q, ctx))
+						const ran = succeeded(graphPass.run(q, context()))
+						const once = ran.value
 						validatedAfter(graphPass.name, once.dag)
-						const rules = Arr.map(ctx.certificates.all(), (x) => x.rule)
+						const rules = Arr.map(ran.certificates, (x) => x.rule)
 						assert.equal(seedPushdowns(rules), moves)
 						assert.equal(
 							canonicalEquals(once, q),
@@ -179,7 +179,7 @@ export const provedRootPushdownGraphSeedPushdownMovesAPredicateOnACarriedColumnO
 							"the query is as it was exactly where nothing moves"
 						)
 						assert.ok(
-							canonicalEquals(succeeded(graphPass.run(once, context())), once),
+							canonicalEquals(succeeded(graphPass.run(once, context())).value, once),
 							"idempotent"
 						)
 						c.note(`${moves === 1 ? "moved" : "kept"} ${spelling}`)
@@ -244,16 +244,16 @@ export const provedRootPushdownGraphSeedPushdownMovesEachOfTwoConjunctsAlikeButF
 						const q = succeeded(checkQuery(checking(Kinds), desc, checkOptions("query")))
 						const passContext = () =>
 							makePassContext({ evidenceContext: "snapshot", catalog: kindsCatalog })
-						const run = passContext()
-						const once = succeeded(graphPass.run(q, run))
+						const ran = succeeded(graphPass.run(q, passContext()))
+						const once = ran.value
 						validatedAfter(graphPass.name, once.dag)
 						assert.equal(
-							seedPushdowns(Arr.map(run.certificates.all(), (x) => x.rule)),
+							seedPushdowns(Arr.map(ran.certificates, (x) => x.rule)),
 							conjuncts === "one" ? 1 : 2,
 							`${part}: every conjunct on the carried origin moves`
 						)
 						assert.ok(
-							canonicalEquals(succeeded(graphPass.run(once, passContext())), once),
+							canonicalEquals(succeeded(graphPass.run(once, passContext())).value, once),
 							"idempotent"
 						)
 						c.note(`${conjuncts} moved`)
@@ -293,7 +293,7 @@ export const provedRootPushdownGraphSeedPushdownOnGeneratedCasesAppliesAnOriginF
 		check: (_, c: Case<GraphFeature>) => (sketch) =>
 			Effect.sync(() => {
 				const q = resolveRecursiveCase(sketch, originFilterLimits, "unmutated")
-				const once = succeeded(graphPass.run(generatedQuery(q), caseContext(q)))
+				const once = succeeded(graphPass.run(generatedQuery(q), caseContext(q))).value
 				validatedAfter(graphPass.name, once.dag)
 				assert.deepEqual(
 					Arr.dedupe(seedApplications(once)),
@@ -301,7 +301,7 @@ export const provedRootPushdownGraphSeedPushdownOnGeneratedCasesAppliesAnOriginF
 					`${q.label}: the seed applies the origin filter`
 				)
 				assert.ok(
-					canonicalEquals(succeeded(graphPass.run(once, caseContext(q))), once),
+					canonicalEquals(succeeded(graphPass.run(once, caseContext(q))).value, once),
 					`${q.label}: idempotent`
 				)
 				c.note(

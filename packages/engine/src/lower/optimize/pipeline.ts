@@ -9,7 +9,7 @@ import type { FieldName } from "#compiler/core/field-name.ts"
 import type { Certificate } from "#compiler/ir/certificate.ts"
 import type { EvidenceCatalog, TemplateContext } from "#compiler/ir/evidence.ts"
 import type { Narrowing } from "#compiler/ir/narrowing.ts"
-import { makePassContext, type Pass, type PassContext } from "#compiler/ir/pass.ts"
+import { type Certified, makePassContext, type PassContext } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { CompletedOrder } from "#compiler/ir/rel.ts"
 import { annotateQuery, type SharedAnalyses } from "#compiler/logical/annotate.ts"
@@ -226,7 +226,11 @@ export const claimed = (pass: FramePass, analyses: SharedAnalyses): FramePass =>
 		Result.flatMap(pass.framed(input, ctx), (out) =>
 			out.query.dag === input.query.dag
 				? Result.ok(out)
-				: Result.map(annotateQuery(out.query, analyses), (query) => ({ query, held: "none" }))
+				: Result.map(annotateQuery(out.query, analyses), (query) => ({
+						query,
+						held: "none",
+						certificates: out.certificates
+					}))
 		)
 	)
 
@@ -239,26 +243,40 @@ const lastPruned = (
 	framed: Framed,
 	ctx: PassContext,
 	analyses: SharedAnalyses
-): Result.Result<{ readonly query: LogicalQuery; readonly narrowing: Narrowing }, CompileError> =>
+): Result.Result<
+	{
+		readonly query: LogicalQuery
+		readonly narrowing: Narrowing
+		readonly certificates: ReadonlyArray<Certificate>
+	},
+	CompileError
+> =>
 	Result.flatMap(lastPrune(framed, ctx), (out) =>
 		out.query.dag === framed.query.dag
 			? Result.ok(out)
-			: Result.map(annotateQuery(out.query, analyses), (query) => ({
-					query,
-					narrowing: out.narrowing
-				}))
+			: Result.map(annotateQuery(out.query, analyses), (query) => ({ ...out, query }))
 	)
 
-/** The shape facts of a placement, their certificates recorded once each in the context's log. */
-const factsOf = (plan: DedupPlan, ctx: PassContext, options: OptimizedOptions): ShapeFacts =>
-	shapeFactsFromPlan(plan, {
+/**
+ * The shape facts of a placement, and the certificates `prior` (the passes' before them) with each of theirs that none
+ * of those is, once: a fact two shapes certify alike is one certificate.
+ */
+const factsOf = (
+	plan: DedupPlan,
+	prior: ReadonlyArray<Certificate>,
+	options: OptimizedOptions
+): { readonly facts: ShapeFacts; readonly certificates: Array<Certificate> } => {
+	const certificates = [...prior]
+	const facts = shapeFactsFromPlan(plan, {
 		derivedDefinition: options.subject.kind === "derivedDefinition",
 		certify: (certificate) => {
-			if (!ctx.certificates.all().some((c) => canonicalEquals(c, certificate))) {
-				ctx.certificates.record(certificate)
+			if (!certificates.some((c) => canonicalEquals(c, certificate))) {
+				certificates.push(certificate)
 			}
 		}
 	})
+	return { facts, certificates }
+}
 
 /**
  * What the CTE policy reads a subject as (cte-policy CteSubject): a write filter's membership, a statement asked of one
@@ -287,10 +305,10 @@ const pageWindow = (
 	plan: DedupPlan,
 	ctx: PassContext,
 	subject: OptimizedSubject
-): PageWindow => {
+): Certified<PageWindow> => {
 	const root = query.dag.roots[0]
 	if (subject.kind !== "page" || root.kind !== "OrderedResult") {
-		return asItStands
+		return { value: asItStands, certificates: [] }
 	}
 	const driver = windowDriver(root, subject.order, {
 		context: ctx.evidenceContext,
@@ -306,11 +324,9 @@ const pageWindow = (
 					}
 		}
 	})
-	if (driver === undefined) {
-		return asItStands
-	}
-	ctx.certificates.record(driverCertificate(root, driver))
-	return { kind: "driven", driver }
+	return driver === undefined
+		? { value: asItStands, certificates: [] }
+		: { value: { kind: "driven", driver }, certificates: [driverCertificate(root, driver)] }
 }
 
 /**
@@ -326,6 +342,12 @@ interface Planned {
 	readonly facts: ShapeFacts
 	readonly keys: StatementKeys
 	readonly window: PageWindow
+	/**
+	 * Every certificate the passes made, in the order they made them, then each shape fact's (factsOf) as the plan and
+	 * its delivery certify it: a shape certifies where its delivery lowers it (lower/shapes/vector's search), after the
+	 * plan, so the list is read once the delivery has run.
+	 */
+	readonly certificates: ReadonlyArray<Certificate>
 }
 
 /** The passes of the optimized lowering before its delivery, in their order (the header's 1 to 6). */
@@ -335,7 +357,10 @@ const planned = (
 	options: OptimizedOptions
 ): Result.Result<Planned, CompileError> => {
 	const pruned = Result.flatMap(
-		rewritePipeline(input.analyses).framed({ query: input.query, held: "none" }, ctx),
+		rewritePipeline(input.analyses).framed(
+			{ query: input.query, held: "none", certificates: [] },
+			ctx
+		),
 		(framed) => lastPruned(framed, ctx, input.analyses)
 	)
 	if (!pruned.ok) {
@@ -346,7 +371,7 @@ const planned = (
 	if (!placed.ok) {
 		return placed
 	}
-	const plan = placed.value
+	const plan = placed.value.value
 	const policy = ctePolicyPass(
 		cteSubject(options.subject),
 		narrowing,
@@ -356,15 +381,31 @@ const planned = (
 	if (!policy.ok) {
 		return policy
 	}
-	const cte = policy.value.cte
-	const facts = factsOf(plan, ctx, options)
+	const cte = policy.value.value.cte
+	const { facts, certificates } = factsOf(
+		plan,
+		[...pruned.value.certificates, ...placed.value.certificates, ...policy.value.certificates],
+		options
+	)
 	const window = pageWindow(query, plan, ctx, options.subject)
+	for (const certificate of window.certificates) {
+		certificates.push(certificate)
+	}
 	/** A derived relation's definition wants every row: none of its nodes is computed at keys. */
 	const keys =
 		options.subject.kind === "derivedDefinition"
 			? noKeys
-			: queryKeys(query.dag, narrowing, cte, facts, pagedReads(window))
-	return Result.ok({ query, narrowing, plan, cte, facts, keys, window })
+			: queryKeys(query.dag, narrowing, cte, facts, pagedReads(window.value))
+	return Result.ok({
+		query,
+		narrowing,
+		plan,
+		cte,
+		facts,
+		keys,
+		window: window.value,
+		certificates
+	})
 }
 
 /** The optimized delivery of the planned query, in a lowering context of its own, its statements' texts `text`'s. */
@@ -400,31 +441,31 @@ const delivery = <T extends StatementText>(
 }
 
 /**
- * The optimized lowering of a checked query, as a pass: its one statement and its parts, each statement's
- * text `text`'s.
+ * The optimized lowering of a checked query, its passes run in a fresh context: its one statement and its parts, each
+ * statement's text `text`'s, and every certificate its passes made.
  */
 const optimizedLowering = <T extends StatementText>(
-	options: OptimizedOptions,
+	input: OptimizedInput,
+	options: CompilationOptions,
 	text: TextOf<T>
-): Pass<OptimizedInput, OptimizedProgram<T>> => ({
-	name: "optimizedLowering",
-	run: (input, ctx) =>
-		Result.flatMap(planned(input, ctx, options), (p) =>
-			Result.map(
-				catchRefusal(() => delivery(p, options, text).optimizedProgram(p.query.dag.roots[0])),
-				(delivered) => ({
-					...delivered,
-					query: p.query,
-					narrowing: p.narrowing,
-					plan: p.plan,
-					cte: p.cte,
-					keys: p.keys,
-					window: p.window,
-					certificates: ctx.certificates.all()
-				})
-			)
+): Result.Result<OptimizedProgram<T>, CompileError> => {
+	const ctx = makePassContext({ evidenceContext: options.context, catalog: options.catalog })
+	return Result.flatMap(planned(input, ctx, options), (p) =>
+		Result.map(
+			catchRefusal(() => delivery(p, options, text).optimizedProgram(p.query.dag.roots[0])),
+			(delivered) => ({
+				...delivered,
+				query: p.query,
+				narrowing: p.narrowing,
+				plan: p.plan,
+				cte: p.cte,
+				keys: p.keys,
+				window: p.window,
+				certificates: [...p.certificates]
+			})
 		)
-})
+	)
+}
 
 /** What a compilation lowers under: its subject and names, the execution context and the catalog. */
 interface CompilationOptions extends OptimizedOptions {
@@ -451,10 +492,8 @@ export interface LowerOptimizedOptions extends CompilationOptions {
 export const lowerOptimized = (
 	input: OptimizedInput,
 	options: LowerOptimizedOptions
-): Result.Result<OptimizedProgram, CompileError> => {
-	const ctx = makePassContext({ evidenceContext: options.context, catalog: options.catalog })
-	return optimizedLowering(options, sentText(options.binding)).run(input, ctx)
-}
+): Result.Result<OptimizedProgram, CompileError> =>
+	optimizedLowering(input, options, sentText(options.binding))
 
 /**
  * A subject whose statement is never printed where it is lowered: a rule's judged query, read by the judge's statement
@@ -485,7 +524,5 @@ export interface LowerComposedOptions extends CompilationOptions {
 export const lowerComposed = (
 	input: OptimizedInput,
 	options: LowerComposedOptions
-): Result.Result<OptimizedProgram<UnprintedSql>, CompileError> => {
-	const ctx = makePassContext({ evidenceContext: options.context, catalog: options.catalog })
-	return optimizedLowering(options, unprintedText).run(input, ctx)
-}
+): Result.Result<OptimizedProgram<UnprintedSql>, CompileError> =>
+	optimizedLowering(input, options, unprintedText)

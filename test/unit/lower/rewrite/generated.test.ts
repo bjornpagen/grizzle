@@ -339,8 +339,9 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSim
 			{
 				file: "packages/engine/src/lower/optimize/pipeline.ts",
 				original:
-					'\t\t\tout.query.dag === input.query.dag\n\t\t\t\t? Result.ok(out)\n\t\t\t\t: Result.map(annotateQuery(out.query, analyses), (query) => ({ query, held: "none" }))\n',
-				replacement: "\t\t\tResult.ok(out)\n",
+					"\t\t\tout.query.dag === input.query.dag\n\t\t\t\t? Result.ok(out)\n\t\t\t\t: Result.map(annotateQuery(out.query, analyses), (query) => ({\n",
+				replacement:
+					"\t\t\ttrue\n\t\t\t\t? Result.ok(out)\n\t\t\t\t: Result.map(annotateQuery(out.query, analyses), (query) => ({\n",
 				why: "A pass's DAG handed on unannotated where the pass built a node: the kept case's collapsed identity projection's input claims no key, and the order over it breaks its rule; the compile's lowering reads the same claims."
 			},
 			{

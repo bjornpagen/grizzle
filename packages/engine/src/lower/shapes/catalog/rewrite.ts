@@ -226,18 +226,16 @@ export const rewriteCatalog = <R extends Roots>(
 	})
 
 /**
- * The catalog as a pass of the optimized pipeline: the rewrites, each certificate recorded in the context's log, for
+ * The catalog as a pass of the optimized pipeline: the rewrites, delivered with their certificates, for
  * the execution context the template is compiled for and under its evidence catalog.
  */
 export const catalogPass = (analyses: SharedAnalyses): Pass<LogicalQuery, LogicalQuery> => ({
 	name: "compileTargetCatalog",
 	run: (query, ctx) => {
 		const options: CatalogOptions = { catalog: ctx.catalog, analyses }
-		return Result.map(rewriteCatalog(query.dag, options), (result) => {
-			for (const cert of result.certificates) {
-				ctx.certificates.record(cert)
-			}
-			return { ...query, dag: result.dag }
-		})
+		return Result.map(rewriteCatalog(query.dag, options), (result) => ({
+			value: { ...query, dag: result.dag },
+			certificates: result.certificates
+		}))
 	}
 })

@@ -253,9 +253,9 @@ export const aQuietCellIsJudgedAgainOnceAnythingItsVerdictReadMovesAsAScanOfEver
 					const ctx = passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
 					const driven = succeeded(
 						rewritePass({ name: "toy", rules, potential: toyPotential }).run(query, ctx)
-					)
+					).value
 					c.note(driven === query ? "a pass that emptied nothing" : "a pass that emptied a cell")
-					assert.deepEqual(driven.dag, expected.dag, "the driver's DAG is the scan's")
+					assert.deepEqual(driven.dag, expected.value.dag, "the driver's DAG is the scan's")
 				}),
 			oracle: {
 				kind: "second-implementation",
@@ -300,8 +300,8 @@ export const aQuietCellWakesWhereAFiringMovedItsSubtreeAReachItReadOrItsReadersI
 					const ctx = passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
 					const driven = succeeded(
 						rewritePass({ name: "toy", rules, potential: toyPotential }).run(query, ctx)
-					)
-					assert.deepEqual(driven.dag, expected.dag, "the driver's DAG is the scan's")
+					).value
+					assert.deepEqual(driven.dag, expected.value.dag, "the driver's DAG is the scan's")
 				}),
 			oracle: {
 				kind: "second-implementation",
@@ -366,14 +366,14 @@ export const theDriverFiresTheRuleAScanOfEveryCellFromTheFirstFiresAtEveryState 
 				const scanned = scannedSimplification(query, scannedCtx)
 				const ctx = passContext({ catalog: genCatalog(generated.schema), evidence: "snapshot" })
 				const driven = succeeded(simplifyPass.run(query, ctx))
-				validatedAfter(simplifyPass.name, driven.dag)
+				validatedAfter(simplifyPass.name, driven.value.dag)
 				c.note(
-					ctx.certificates.all().length > 0
+					driven.certificates.length > 0
 						? "a simplification that rewrote"
 						: "a simplification that changed nothing"
 				)
-				assert.deepEqual(driven.dag, scanned.dag, "the driver's DAG is the scan's")
-				assert.deepEqual(ctx.certificates.all(), scannedCtx.certificates.all(), "its certificates")
+				assert.deepEqual(driven.value.dag, scanned.value.dag, "the driver's DAG is the scan's")
+				assert.deepEqual(driven.certificates, scanned.certificates, "its certificates")
 			}),
 		oracle: {
 			kind: "second-implementation",

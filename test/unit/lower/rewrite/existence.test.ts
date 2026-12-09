@@ -25,7 +25,7 @@ import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
-import type { CertificateRule } from "#compiler/ir/certificate.ts"
+import type { Certificate, CertificateRule } from "#compiler/ir/certificate.ts"
 import { nodesByLabel, topoOrder } from "#compiler/ir/dag.ts"
 import { type Cell, conservativeMeta, type EditNode } from "#compiler/ir/rel.ts"
 import { DagEditor } from "#compiler/lower/optimize/demand/editor.ts"
@@ -465,12 +465,13 @@ export const theExistencePassWorksARegionsShapeOutAgainOnlyWhereAnEditReachedIts
 				Effect.gen(function* () {
 					const editor = new DagEditor(caseQuery(drawn.query).dag)
 					const ctx = passContext({ catalog: genCatalog(drawn.query.schema), evidence: "snapshot" })
+					const certified: Array<Certificate> = []
 					const cxOf = (): RewriteCx => ({
 						editor,
 						ctx,
 						cells: editor.cellState(),
 						certify: (input) => {
-							ctx.certificates.record(input)
+							certified.push(input)
 						}
 					})
 					/**

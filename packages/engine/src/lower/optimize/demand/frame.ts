@@ -52,7 +52,7 @@ export interface RewriteCx {
 	readonly ctx: PassContext
 	/** The editor's cells at that state (CellState), which the driver computed once for every reader of the state. */
 	readonly cells: CellState
-	/** Records a rewrite's certificate in the context's log; a refused certificate fails the pass. */
+	/** Records a rewrite's certificate among the pass's (Framed `certificates`); a refused certificate fails the pass. */
 	readonly certify: (input: Certificate) => void
 }
 
@@ -158,6 +158,8 @@ interface RewritePassSpec {
 export interface Framed {
 	readonly query: LogicalQuery
 	readonly held: DagEditor<Rooted> | "none"
+	/** The certificates of every rewrite the run's passes made so far, in the order they made them. */
+	readonly certificates: ReadonlyArray<Certificate>
 }
 
 /**
@@ -175,7 +177,11 @@ export const framePass = (
 ): FramePass => ({
 	name,
 	framed,
-	run: (query, ctx) => Result.map(framed({ query, held: "none" }, ctx), (out) => out.query)
+	run: (query, ctx) =>
+		Result.map(framed({ query, held: "none", certificates: [] }, ctx), (out) => ({
+			value: out.query,
+			certificates: out.certificates
+		}))
 })
 
 /**
@@ -184,9 +190,10 @@ export const framePass = (
  */
 export const unframed = (pass: Pass<LogicalQuery, LogicalQuery>): FramePass =>
 	framePass(pass.name, (input, ctx) =>
-		Result.map(pass.run(input.query, ctx), (query) => ({
-			query,
-			held: query.dag === input.query.dag ? input.held : "none"
+		Result.map(pass.run(input.query, ctx), (out) => ({
+			query: out.value,
+			held: out.value.dag === input.query.dag ? input.held : "none",
+			certificates: [...input.certificates, ...out.certificates]
 		}))
 	)
 
@@ -211,10 +218,16 @@ const editorOf = (input: Framed): DagEditor<Rooted> =>
  * The frame's end: the edited DAG finished. A frame that changed nothing delivers the DAG it started from, which is
  * what finishing it would build again: every node of a DAG is final when it is built, and hands its editor on with it.
  */
-const settle = (query: LogicalQuery, editor: DagEditor<Rooted>): Framed =>
-	editor.version === 0
-		? { query, held: editor }
-		: { query: { ...query, dag: editor.finish() }, held: "none" }
+const settle = (
+	input: Framed,
+	editor: DagEditor<Rooted>,
+	certified: ReadonlyArray<Certificate>
+): Framed => {
+	const certificates = [...input.certificates, ...certified]
+	return editor.version === 0
+		? { query: input.query, held: editor, certificates }
+		: { query: { ...input.query, dag: editor.finish() }, held: "none", certificates }
+}
 
 /** Each compile's physical properties under no placement (compileProps), made once for as long as its context lives. */
 const propsOfCompile = new WeakMap<PassContext, PropsUnder>()
@@ -291,13 +304,21 @@ const withPhysical = (
 	return { analyses, computed: { kind: "physical", analyses } }
 }
 
-/** The rewrite cx over one editor's cells `cells`, under the compilation's catalog. */
-const rewriteCx = (editor: DagEditor, ctx: PassContext, cells: CellState): RewriteCx => ({
+/**
+ * The rewrite cx over one editor's cells `cells`, under the compilation's catalog, each certificate it is given made
+ * and kept among the pass's own, `certified`, which the pass delivers in its frame (settle).
+ */
+const rewriteCx = (
+	editor: DagEditor,
+	ctx: PassContext,
+	cells: CellState,
+	certified: Array<Certificate>
+): RewriteCx => ({
 	editor,
 	ctx,
 	cells,
 	certify: (cert) => {
-		ctx.certificates.record(cert)
+		certified.push(cert)
 	}
 })
 
@@ -305,10 +326,15 @@ const rewriteCx = (editor: DagEditor, ctx: PassContext, cells: CellState): Rewri
  * The rewrite cx at the next state of a pass's cells (DagEditor drivenState), its quiet cells told what the edits since
  * the last state moved (QuietCells taken).
  */
-const drivenCx = (editor: DagEditor, ctx: PassContext, quiet: QuietCells): RewriteCx => {
+const drivenCx = (
+	editor: DagEditor,
+	ctx: PassContext,
+	quiet: QuietCells,
+	certified: Array<Certificate>
+): RewriteCx => {
 	const { cells, moved } = editor.drivenState()
 	quiet.taken(cells, moved, editor.drainMoves())
-	return rewriteCx(editor, ctx, cells)
+	return rewriteCx(editor, ctx, cells, certified)
 }
 
 /** A potential's value over the editor's DAG, with the analyses computed for it. */
@@ -358,7 +384,8 @@ export const rewritePass = (spec: RewritePassSpec): FramePass =>
 			const editor = editorOf(input)
 			const props = compileProps(ctx)
 			const quiet = new QuietCells(editor)
-			let cx = drivenCx(editor, ctx, quiet)
+			const certified: Array<Certificate> = []
+			let cx = drivenCx(editor, ctx, quiet, certified)
 			const potential = spec.potential(cx)
 			let start = measured(potential, cx)
 			for (
@@ -366,7 +393,7 @@ export const rewritePass = (spec: RewritePassSpec): FramePass =>
 				fired !== undefined;
 				fired = fireNext(spec.rules, cx, props, start.computed, quiet)
 			) {
-				cx = drivenCx(editor, ctx, quiet)
+				cx = drivenCx(editor, ctx, quiet, certified)
 				const after = measured(potential, cx)
 				invariant(
 					Number.isInteger(after.value) && after.value >= 0 && after.value < start.value,
@@ -374,7 +401,7 @@ export const rewritePass = (spec: RewritePassSpec): FramePass =>
 				)
 				start = after
 			}
-			return settle(input.query, editor)
+			return settle(input, editor, certified)
 		})
 	)
 
@@ -454,8 +481,9 @@ export const traversed = <A>(
 ): Result.Result<{ readonly framed: Framed; readonly found: A }, CompileError> =>
 	catchRefusal(() => {
 		const editor = editorOf(input)
-		const found = step(rewriteCx(editor, ctx, editor.cellState()))
-		return { framed: settle(input.query, editor), found }
+		const certified: Array<Certificate> = []
+		const found = step(rewriteCx(editor, ctx, editor.cellState(), certified))
+		return { framed: settle(input, editor, certified), found }
 	})
 
 /** A pass of one traversal: `step` edits the DAG once, so the pass terminates with it. */

@@ -95,7 +95,7 @@ const preserves = (inst: Installed, plan: Plan, c: Case<UniverseFeature>): void 
 				`the rewrite pipeline refuses a checked query: ${rewritten.error.message}\n${at}`
 			)
 		}
-		for (const certificate of ctx.certificates.all()) {
+		for (const certificate of rewritten.value.certificates) {
 			c.note(certificate.rule)
 		}
 		c.note(`context ${context}`)
@@ -114,7 +114,7 @@ const preserves = (inst: Installed, plan: Plan, c: Case<UniverseFeature>): void 
 					functions: noFunctions,
 					observer: unobserved
 				}
-				sameDelivery(input, query, rewritten.value)
+				sameDelivery(input, query, rewritten.value.query)
 			}
 		}
 	}

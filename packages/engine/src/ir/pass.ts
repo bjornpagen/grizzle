@@ -3,49 +3,40 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import type { Certificate } from "#compiler/ir/certificate.ts"
 import type { EvidenceCatalog, TemplateContext } from "#compiler/ir/evidence.ts"
 
-interface CertificateLog {
-	readonly record: (certificate: Certificate) => void
-	readonly all: () => ReadonlyArray<Certificate>
-}
-
+/** What a pass runs in: the evidence context the artifact is compiled for and the catalog its proofs resolve through. */
 export interface PassContext {
-	readonly certificates: CertificateLog
 	readonly evidenceContext: TemplateContext
 	/** The installed constraints behind declared keys and containments, named as ownership installs them. */
 	readonly catalog: EvidenceCatalog
 }
 
+/** What a pass delivers: its output, and the certificates of the rewrites and placements it made, in the order made. */
+export interface Certified<O> {
+	readonly value: O
+	readonly certificates: ReadonlyArray<Certificate>
+}
+
 /**
  * Passes and their context.
  *
- * A pass is a pure function from its input to a Result: passes never throw. Each pass terminates by its construction:
- * one traversal, or rewrites each lowering a potential; there is no unrestricted rewrite loop. The context is the optimized pipeline's: it carries the compilation's
- * certificate log, the evidence context the artifact is compiled for, and the evidence
- * catalog its proofs resolve declared keys and containments through.
- * Every pass reads the one catalog of its compilation, so no pass can prove over constraints named another way. The conservative lowering is no pass: it runs outside any context,
- * deduplicates at every set boundary and records no certificate.
+ * A pass is a pure function from its input to a Result: passes never throw, and a pass's certificates are part of what
+ * it delivers (Certified), which the pipeline joins as it composes passes, so no pass writes into a log beside its
+ * value. Each pass terminates by its construction: one traversal, or rewrites each lowering a potential; there is no
+ * unrestricted rewrite loop. The context is the optimized pipeline's: the evidence context the artifact is compiled
+ * for, and the evidence catalog its proofs resolve declared keys and containments through. Every pass reads the one
+ * catalog of its compilation, so no pass can prove over constraints named another way. The conservative lowering is no
+ * pass: it runs outside any context, deduplicates at every set boundary and records no certificate.
  */
 export interface Pass<I, O> {
 	readonly name: string
-	readonly run: (input: I, ctx: PassContext) => Result.Result<O, CompileError>
+	readonly run: (input: I, ctx: PassContext) => Result.Result<Certified<O>, CompileError>
 }
 
-const certificateLog = (): CertificateLog => {
-	const certificates: Array<Certificate> = []
-	return {
-		record: (certificate) => {
-			certificates.push(certificate)
-		},
-		all: () => [...certificates]
-	}
-}
-
-/** A fresh context for one compilation. The log is local to it and never shared. */
+/** A fresh context for one compilation. */
 export const makePassContext = (input: {
 	readonly evidenceContext: TemplateContext
 	readonly catalog: EvidenceCatalog
 }): PassContext => ({
-	certificates: certificateLog(),
 	evidenceContext: input.evidenceContext,
 	catalog: input.catalog
 })

@@ -35,7 +35,11 @@ export const definitionMeanings = (installation: Installation): ReadonlyMap<stri
 			const served = servedQuery(a.query, installation.checked.definitionRows(a.name))
 			const pruned = unwrap(
 				lastPrune(
-					{ query: { dag: rooted([served.dag.roots[0]]), params: [] }, held: "none" },
+					{
+						query: { dag: rooted([served.dag.roots[0]]), params: [] },
+						held: "none",
+						certificates: []
+					},
 					makePassContext({ evidenceContext: "transaction", catalog })
 				)
 			)

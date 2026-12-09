@@ -4,7 +4,7 @@ import { analyzeDemand } from "#compiler/analysis/demand/demand.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
-import { localCertificate } from "#compiler/ir/certificate.ts"
+import { type Certificate, localCertificate } from "#compiler/ir/certificate.ts"
 import { Narrowing, narrowedSource, sourceKeeps } from "#compiler/ir/narrowing.ts"
 import type { PassContext } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
@@ -308,11 +308,19 @@ export const prunePass = traversalPass({
 export const lastPrune = (
 	input: Framed,
 	ctx: PassContext
-): Result.Result<{ readonly query: LogicalQuery; readonly narrowing: Narrowing }, CompileError> =>
+): Result.Result<
+	{
+		readonly query: LogicalQuery
+		readonly narrowing: Narrowing
+		readonly certificates: ReadonlyArray<Certificate>
+	},
+	CompileError
+> =>
 	Result.map(
 		traversed(input, ctx, (cx) => step(cx, "withSources")),
 		(out) => ({
 			query: out.framed.query,
-			narrowing: new Narrowing(out.found)
+			narrowing: new Narrowing(out.found),
+			certificates: out.framed.certificates
 		})
 	)

@@ -211,7 +211,7 @@ export const theLastPruneNarrowsAStoredRelationsScanToAHeadingItsKeysAndGenerati
 				])
 				const ran = succeeded(
 					lastPrune(
-						{ query: q.build(region), held: "none" },
+						{ query: q.build(region), held: "none", certificates: [] },
 						passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
 					)
 				)
@@ -308,7 +308,7 @@ export const theLastPruneBuildsNoNodeWhereOnlyTheSourcesNarrowItDeliversTheDAGIt
 						)
 						const ran = succeeded(
 							lastPrune(
-								{ query, held: "none" },
+								{ query, held: "none", certificates: [] },
 								passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
 							)
 						)

@@ -3,7 +3,8 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
-import type { PassContext } from "#compiler/ir/pass.ts"
+import type { Certificate } from "#compiler/ir/certificate.ts"
+import type { Certified, PassContext } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
 	type Cell,
@@ -405,20 +406,21 @@ export const workSites = Object.freeze({
  * `query` rewritten by `rules` as the driver before the quiet cells ran a pass, a second implementation of frame.ts
  * rewritePass for rules that ask no decision: at every state of the cells, a scan of every cell in order from the
  * first, every rule read at each cell that reads no recursion's feedback, the first that fires applied, until none
- * fires. Its certificates go to `ctx`.
+ * fires, delivered with the certificates its rewrites made.
  */
 export const scanned = (
 	rules: ReadonlyArray<Rule>,
 	query: LogicalQuery,
 	ctx: PassContext
-): LogicalQuery => {
+): Certified<LogicalQuery> => {
 	const editor = new DagEditor(query.dag)
+	const certificates: Array<Certificate> = []
 	const cxOf = (): RewriteCx => ({
 		editor,
 		ctx,
 		cells: editor.cellState(),
 		certify: (input) => {
-			ctx.certificates.record(input)
+			certificates.push(input)
 		}
 	})
 	/** The state's first firing, the rule's verdict at each cell read in order; whether one fired. */
@@ -440,16 +442,23 @@ export const scanned = (
 	while (fires(cxOf())) {
 		assert.ok(editor.version > 0, "a firing edits")
 	}
-	return editor.version === 0 ? query : { ...query, dag: editor.finish() }
+	return {
+		value: editor.version === 0 ? query : { ...query, dag: editor.finish() },
+		certificates
+	}
 }
 
 /** The semantic simplification of `query` as the driver before the quiet cells ran it: the Allen normal form, then scanned. */
-export const scannedSimplification = (query: LogicalQuery, ctx: PassContext): LogicalQuery =>
-	scanned(
-		simplificationRules,
-		succeeded(traversalPass({ name: "simplify", step: allenNormalForm }).run(query, ctx)),
-		ctx
+export const scannedSimplification = (
+	query: LogicalQuery,
+	ctx: PassContext
+): Certified<LogicalQuery> => {
+	const normal = succeeded(
+		traversalPass({ name: "simplify", step: allenNormalForm }).run(query, ctx)
 	)
+	const rest = scanned(simplificationRules, normal.value, ctx)
+	return { value: rest.value, certificates: [...normal.certificates, ...rest.certificates] }
+}
 
 /**
  * A cell made the empty relation of its heading, its metadata kept, under a closed name that holds a fresh label, so a

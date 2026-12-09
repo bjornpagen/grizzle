@@ -123,16 +123,19 @@ const runFrom = (
 	passes: ReadonlyArray<FramePass>,
 	ctx: PassContext
 ): Engine.Result<Ran, CompileError> => {
-	let current = start
+	let current: Engine.Result<Ran, CompileError> = Engine.map(start, (query) => ({
+		query,
+		certificates: []
+	}))
 	for (const pass of passes) {
-		current = Engine.flatMap(current, (q) =>
-			Engine.map(pass.run(q, ctx), (out) => {
-				validatedAfter(pass.name, out.dag)
-				return out
+		current = Engine.flatMap(current, (ran) =>
+			Engine.map(pass.run(ran.query, ctx), (out) => {
+				validatedAfter(pass.name, out.value.dag)
+				return { query: out.value, certificates: [...ran.certificates, ...out.certificates] }
 			})
 		)
 	}
-	return Engine.map(current, (q) => ({ query: q, certificates: ctx.certificates.all() }))
+	return current
 }
 
 /**
@@ -166,8 +169,12 @@ export const runFramed = (
 	query: LogicalQuery,
 	passes: ReadonlyArray<FramePass>,
 	ctx: PassContext
-): Engine.Result<LogicalQuery, CompileError> => {
-	let current: Engine.Result<Framed, CompileError> = Engine.ok({ query, held: "none" as const })
+): Engine.Result<Ran, CompileError> => {
+	let current: Engine.Result<Framed, CompileError> = Engine.ok({
+		query,
+		held: "none" as const,
+		certificates: []
+	})
 	for (const pass of passes) {
 		current = Engine.flatMap(current, (framed) =>
 			Engine.map(pass.framed(framed, ctx), (out) => {
@@ -176,7 +183,7 @@ export const runFramed = (
 			})
 		)
 	}
-	return Engine.map(current, (out) => out.query)
+	return Engine.map(current, (out) => ({ query: out.query, certificates: out.certificates }))
 }
 
 /** A built DAG as a query, its first root the query's. */

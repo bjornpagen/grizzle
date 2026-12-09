@@ -213,11 +213,11 @@ export const rulesFired = (read: unknown): ReadonlyArray<CertificateRule> => {
 	)
 	const checked = succeeded(checkQuery(artifacts.checked, source.desc, checkOptions("query")))
 	const ctx = makePassContext({ evidenceContext: "snapshot", catalog: evidenceCatalog(artifacts) })
-	succeeded(
+	const ran = succeeded(
 		Result.flatMap(
 			annotatedInput(checked, new SharedAnalyses(queryEvidence, () => true)),
 			(annotated) => runFramed(annotated.query, rewritePasses(annotated.analyses), ctx)
 		)
 	)
-	return Arr.map(ctx.certificates.all(), (c) => c.rule)
+	return Arr.map(ran.certificates, (c) => c.rule)
 }

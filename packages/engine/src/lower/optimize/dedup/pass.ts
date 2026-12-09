@@ -1,3 +1,4 @@
+import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Pass } from "#compiler/ir/pass.ts"
 import type { RelDag } from "#compiler/ir/rel.ts"
 import { placeDeduplication } from "#compiler/lower/optimize/dedup/place.ts"
@@ -16,7 +17,7 @@ const dedupPassName = "dedupPlacement"
  *
  * It runs after specialized lowering, on the rewritten DAG, in the optimized lowering: the conservative artifact
  * deduplicates at every set boundary and runs no pass. Its evidence holds in the context the template is compiled for;
- * its certificates enter the compilation's certificate log, and its proofs resolve keys through the compilation's
+ * it delivers its certificates beside its plan, and its proofs resolve keys through the compilation's
  * catalog, the one its rewrites' physical properties are computed in, which its first analysis carries wherever its
  * realization is theirs (demand/frame.ts compileProps). The pass is a bounded worklist (place.ts).
  */
@@ -28,12 +29,6 @@ export const dedupPlacement: Pass<DedupInput, DedupPlan> = {
 			carried: compileProps(ctx),
 			roots: "result"
 		})
-		if (!planned.ok) {
-			return planned
-		}
-		for (const cert of planned.value.certificates) {
-			ctx.certificates.record(cert)
-		}
-		return planned
+		return Result.map(planned, (plan) => ({ value: plan, certificates: plan.certificates }))
 	}
 }
