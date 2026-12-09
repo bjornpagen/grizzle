@@ -152,8 +152,12 @@ const unnamedByRules = (installation: Installation): ReadonlyMap<string, string>
 }
 
 /** The nettings `installation` creates, by name. */
-const nettingsOf = (installation: Installation): ReadonlyArray<string> =>
+export const nettingsOf = (installation: Installation): ReadonlyArray<string> =>
 	Arr.flatMap(installation.identities, (i) => (i.kind === "ruleNetting" ? [identifierOf(i)] : []))
+
+/** The netted row types `installation` creates, one a netting that returns its row to its one reader, by name. */
+export const returnedRowsOf = (installation: Installation): ReadonlyArray<string> =>
+	Arr.flatMap(installation.identities, (i) => (i.kind === "ruleNettedRow" ? [identifierOf(i)] : []))
 
 /** The captures `installation` creates, by name. */
 const capturesOf = (installation: Installation): ReadonlyArray<string> =>
@@ -177,15 +181,20 @@ export const respelled = (shape: Shape, note: (r: Reached) => void): void => {
 	})
 	assert.ok(first !== undefined, "a spelling")
 	const nettings = nettingsOf(first.installation)
+	const returned = returnedRowsOf(first.installation)
 	if (shape.netted) {
 		assert.equal(
-			nettings.length,
+			nettings.length - returned.length,
 			1,
-			"T's netting: two parts read its deltas, the readers' its olds and the checks' its news"
+			"T's netting logs its row: two parts read its deltas, the readers' its olds and the checks' its news"
 		)
 		note("a netting of olds")
 	} else {
-		assert.deepEqual(nettings, [], "T's deltas read by the readers' part alone, which claims them")
+		assert.equal(
+			nettings.length,
+			returned.length,
+			"every netting returns its row to its one reader, T's to the readers' part alone"
+		)
 		note("a capture alone")
 	}
 	assert.ok(capturesOf(first.installation).length > 0, "T's capture")

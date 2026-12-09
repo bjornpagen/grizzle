@@ -111,6 +111,7 @@ import {
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	ConflictAction,
+	CreateRowType,
 	CreateTransitionTrigger,
 	Delete,
 	Expr,
@@ -126,6 +127,7 @@ import type {
 	PlStatement,
 	Revoke,
 	Select,
+	SetOf,
 	SetOperand,
 	TransitionEvent,
 	TransitionTable,
@@ -1017,9 +1019,9 @@ const partsOf = (
  * netted rows the judge's nettings logged and their tables' tags (`judgeNames`):
  *
  * - its claim of each delta it reads (`claims`): for each table one of them is a side of, where the transaction logged a
- *   row of it, each such delta read off the table's netted row where two parts or more read the table, which its netting
- *   claimed from the log and netted once for every part (`addRules`'s nettings), else claimed from the walked rows and
- *   netted by the part, so it holds delta.added; else each the empty array. A part claims only its own deltas, so a
+ *   row of it, each such delta claimed from the log and netted once by the table's netting (`addRules`'s nettings),
+ *   read off the row it logged where two parts or more read the table, else the row it returns to the part, which calls
+ *   it, so it holds delta.added; else each the empty array. A part claims only its own deltas, so a
  *   transaction's COMMIT
  *   reads and plans what its parts read of the tables it wrote and nothing of another's: no statement of the judge
  *   names every delta, as its one claim of every side did, the ledger's 466 KB of 932 aggregates planned in 2.2 to 6.1 s
@@ -1173,12 +1175,13 @@ export interface EveryRowCheck {
  *   of the statement that armed it, one run for each capture that armed it.
  * - The judge: it walks the transaction's log (`walked`): the slot, then each capture's row from its head's newest
  *   back along their links, each row's tuple id and its table's tag; each tag's parts are marked due and, where two parts
- *   or more read the table, its netting run (`dispatched`, identity.ruleNetting), which claims the table's deltas the
- *   parts read from its walked rows, nets each side of news and logs them as one row, once for each walk that walked a
- *   row of the table. Its rules and upkeeps stand in parts (`partsOf`), each a function of its own
+ *   or more read the table, its netting run (`dispatched`, identity.ruleNetting, Delivery `logged`), which claims the
+ *   table's deltas the parts read from its walked rows, nets each side of news and logs them as one row, once for each
+ *   walk that walked a row of the table. Its rules and upkeeps stand in parts (`partsOf`), each a function of its own
  *   (identity.ruleJudgePart) that takes the walked and the netted rows: the classes of the blocks under reading a delta
  *   in common, so a part's blocks read only its deltas, which it claims itself, each off its table's netted row or, read
- *   by it alone, from its table's walked rows, each side of news netted (`partBody`), so it holds delta.added; the judge
+ *   by it alone, the row its table's netting returns it (Delivery `returned`), each side of news netted (`partBody`), so
+ *   it holds delta.added; the judge
  *   runs a part only
  *   where the transaction logged a row of a table one of its deltas is a side
  *   of, by a binary search over the parts due (`dispatched`). Each block is a function of its own too
@@ -2900,15 +2903,18 @@ export const addRules = (
 		),
 		(r) => r.name
 	)
-	/** Whether two parts or more read a delta of the judged table `t`: its deltas are claimed once, by its netting. */
-	const shared = (t: JudgedTable): boolean => (readersOf.get(t.relation.name)?.length ?? 0) >= 2
 	/**
-	 * The judged tables two parts or more read a delta of (`shared`), each with every delta of it the parts read, in
-	 * tag order.
+	 * How the judged table `t`'s netted deltas reach the parts that read them (`nettings`): `logged` where two parts or
+	 * more read it, its netting logging them as one row each such part reads off the log (`claimsOf`), so they are
+	 * claimed and netted once a COMMIT however many parts read them; else `returned`, its netting returning them to the
+	 * one part that reads them as one row of its own type (identity.ruleNettedRow), which nothing stores.
 	 */
-	const sharedTables = [
+	const deliveryOf = (t: JudgedTable): Delivery["kind"] =>
+		(readersOf.get(t.relation.name)?.length ?? 0) >= 2 ? "logged" : "returned"
+	/** Every judged table a part reads a delta of, each with every delta of it the parts read, in tag order. */
+	const claimedTables = [
 		...Map.groupBy(
-			[...new Set(ordered.flatMap((part) => part.deltas))].filter((d) => shared(tableOfDelta(d))),
+			[...new Set(ordered.flatMap((part) => part.deltas))],
 			(d) => tableOfDelta(d).relation.name
 		).values()
 	]
@@ -2975,61 +2981,143 @@ export const addRules = (
 		)
 	}
 	/**
-	 * Each shared table's netting (identity.ruleNetting, `shared`), by its tag: the function the judge runs once for each walk that
-	 * walked a row of the table, which takes the walked rows (`judgeNames`) and returns the tuple id of the one row it logs.
-	 * It claims each of the table's deltas a part reads from the rows its captures logged (deltas.ts loggedRows), each side
-	 * of olds then netted from news's weights where news's image holds its own (deltas.ts nettedRemoved, nettable), so it
-	 * holds the rows the transaction found and left absent, never one it put, and each side of news then netted (deltas.ts
-	 * netted), each where it holds a row; and logs them as one row of the table's tag, linked to no other, so no walk
-	 * reads it, which no trigger of the log's arms (`anchored`: it holds no slot), and every part that reads the table's
-	 * deltas claims (`claimsOf`). So a COMMIT claims and nets each delta once, however many parts read it, where each part
-	 * that read it claimed and netted it again, a giant package's Node delta once at each of 11 strata; a table one part
-	 * alone reads has none, that part claiming it, so the log holds no row more than its captures' where nothing reads a
-	 * delta twice.
+	 * Each claimed table's netting (identity.ruleNetting, `claimedTables`), by its table's name: the function that takes
+	 * the walked rows (`judgeNames`) and claims each of the table's deltas a part reads from the rows its captures logged
+	 * (`claimedNetted`), each netted, and delivers them by the table's Delivery: `logged`, the function the judge runs
+	 * once for each walk that walked a row of the table, which logs them as one row of the table's tag, linked to no
+	 * other, so no walk reads it, which no trigger of the log's arms (`anchored`: it holds no slot), and returns its tuple
+	 * id, which every part that reads the table's deltas claims (`claimsOf`); `returned`, the function the one part that
+	 * reads them runs where the transaction logged a row of the table, which returns them as one row of the table's
+	 * netted row type and logs nothing. Every statement that reads the walked rows stands in a netting, a function of one
+	 * table's claim, whose advice names that claim's reads alone: PostgreSQL parses a function's whole advice at every
+	 * plan of every statement and expression it runs (pg_plan_advice's planner setup), so a part that claimed a table
+	 * itself paid that claim's advice at every plan of its selections and calls.
 	 *
 	 *   <delta> := <its logged rows>; ...; IF cardinality(<olds>) > 0 THEN <olds> := <olds netted> END IF;
 	 *   IF cardinality(<news>) > 0 THEN <news> := <netted> END IF;
-	 *   INSERT INTO <log> AS r1 (__of, <delta>, ...) VALUES (<tag>, <delta>, ...) RETURNING r1.ctid INTO __netted;
-	 *   RETURN QUERY SELECT __netted;
+	 *   logged:   INSERT INTO <log> AS r1 (__of, <delta>, ...) VALUES (<tag>, <delta>, ...) RETURNING r1.ctid INTO __netted;
+	 *             RETURN QUERY SELECT __netted;
+	 *   returned: RETURN QUERY SELECT <delta>, ...;
 	 */
 	const nettings = new Map(
-		sharedTables.map(({ t, deltas }) => {
-			const claimed = mapNonEmpty(deltas, sideOfDelta)
-			const logRow: PlStatement = {
-				kind: "into",
-				statement: {
-					kind: "insert",
-					with: undefined,
-					table: log.table,
-					alias: "r1",
-					onConflict: undefined,
-					returning: [{ expr: col("r1", "ctid"), alias: undefined }],
-					columns: [judgeLogColumns.of, ...deltas.map((d) => d.name)],
-					source: {
-						kind: "values",
-						rows: [[tagLiteral(t), ...deltas.map((d) => variable(d.name))]]
-					}
-				},
-				into: [judgeNames.netted]
-			}
-			const claims = claimedNetted(t, claimed)
-			const body: NonEmptyReadonlyArray<PlStatement> = [
-				logRow,
-				{
-					kind: "returnQuery",
-					query: provedSelect(
-						"oneRow",
-						[{ expr: variable(judgeNames.netted), alias: undefined }],
-						[],
-						undefined
-					)
-				}
-			]
+		claimedTables.map(({ t, deltas }) => {
+			const claims = claimedNetted(t, mapNonEmpty(deltas, sideOfDelta))
 			const named = identity.ruleNetting(
 				t.relation.name,
 				mapNonEmpty(deltas, (d) => d.ident)
 			)
 			const fn = objectName(b.schema, b.name(named))
+			const deltaVariables = deltas.map((d) => ({
+				name: d.name,
+				type: deltaArrayType(b.schema, d)
+			}))
+			const delivered = ((): {
+				readonly delivery: Delivery
+				readonly returns: SetOf
+				readonly declare: ReadonlyArray<PlDeclaration>
+				readonly body: NonEmptyReadonlyArray<PlStatement>
+				readonly types: ReadonlyArray<Node<"setup">>
+			} => {
+				switch (deliveryOf(t)) {
+					case "logged":
+						return {
+							delivery: { kind: "logged" },
+							returns: { setOf: types.tid, rows: { kind: "declared", rows: 1 } },
+							declare: [...deltaVariables, { name: judgeNames.netted, type: types.tid }],
+							body: [
+								{
+									kind: "into",
+									statement: {
+										kind: "insert",
+										with: undefined,
+										table: log.table,
+										alias: "r1",
+										onConflict: undefined,
+										returning: [{ expr: col("r1", "ctid"), alias: undefined }],
+										columns: [judgeLogColumns.of, ...deltas.map((d) => d.name)],
+										source: {
+											kind: "values",
+											rows: [[tagLiteral(t), ...deltas.map((d) => variable(d.name))]]
+										}
+									},
+									into: [judgeNames.netted]
+								},
+								{
+									kind: "returnQuery",
+									query: provedSelect(
+										"oneRow",
+										[{ expr: variable(judgeNames.netted), alias: undefined }],
+										[],
+										undefined
+									)
+								}
+							],
+							types: []
+						}
+					case "returned": {
+						const row = objectName(
+							b.schema,
+							b.name(
+								identity.ruleNettedRow(
+									t.relation.name,
+									mapNonEmpty(deltas, (d) => d.ident)
+								)
+							)
+						)
+						const create: CreateRowType = {
+							kind: "createRowType",
+							name: row,
+							attributes: mapNonEmpty(deltas, (d) => ({
+								name: d.name,
+								type: deltaArrayType(b.schema, d),
+								collation: undefined
+							}))
+						}
+						const rowType = b.add(
+							{
+								kind: "rowType",
+								ident: b.qualified(
+									"type",
+									identity.ruleNettedRow(
+										t.relation.name,
+										mapNonEmpty(deltas, (d) => d.ident)
+									)
+								),
+								ddl: [create, revokedFromPublic(["ALL"], { kind: "TYPE", names: [row] })],
+								reasons: [enforcement(`the netted deltas of ${t.relation.name}`)],
+								phase: "setup"
+							},
+							[b.schemaNode, ...typesOf(deltas)]
+						)
+						return {
+							delivery: { kind: "returned", row },
+							returns: {
+								setOf: {
+									kind: "named",
+									schema: installedTypes(row.schema),
+									name: row.name,
+									typmod: [],
+									array: false
+								},
+								rows: { kind: "declared", rows: 1 }
+							},
+							declare: deltaVariables,
+							body: [
+								{
+									kind: "returnQuery",
+									query: provedSelect(
+										"oneRow",
+										deltas.map((d) => ({ expr: variable(d.name), alias: undefined })),
+										[],
+										undefined
+									)
+								}
+							],
+							types: [rowType]
+						}
+					}
+				}
+			})()
 			const ddl: readonly [PlFunction, Revoke] = [
 				{
 					kind: "createFunction",
@@ -3037,16 +3125,13 @@ export const addRules = (
 					language: "plpgsql",
 					name: fn,
 					params: walkedParams,
-					returns: { setOf: types.tid, rows: { kind: "declared", rows: 1 } },
+					returns: delivered.returns,
 					volatility: "VOLATILE",
 					parallel: "UNSAFE",
 					security: "DEFINER",
 					body: {
-						declare: [
-							...deltas.map((d) => ({ name: d.name, type: deltaArrayType(b.schema, d) })),
-							{ name: judgeNames.netted, type: types.tid }
-						],
-						body: concatNonEmpty(claims, body)
+						declare: delivered.declare,
+						body: concatNonEmpty(claims, delivered.body)
 					}
 				},
 				revokeExecute(
@@ -3062,36 +3147,45 @@ export const addRules = (
 					reasons: [enforcement(`the netting of the deltas of ${t.relation.name}`)],
 					phase: "validate"
 				},
-				typesOf(deltas)
+				[...typesOf(deltas), ...delivered.types]
 			)
 			return [
-				defined(tagOf.get(t.relation.name), `the tag of ${t.relation.name}`),
-				{ fn, node }
+				t.relation.name,
+				{
+					fn,
+					node,
+					tag: defined(tagOf.get(t.relation.name), `the tag of ${t.relation.name}`),
+					delivery: delivered.delivery
+				}
 			] as const
 		})
 	)
 	/**
-	 * A part's claims of its deltas (`partBody`): its deltas, its variables, and each of its deltas the part reads. Every
-	 * delta of a table two parts or more read (`shared`) is read off the table's newest netted row (`nettings`), its
-	 * tuple id the first the netted rows' tags place at the table's tag, one heap fetch by tuple id of a row the
-	 * transaction wrote, which takes no predicate lock, and the empty array where the transaction logged no row of the
-	 * table, whose tuple id is NULL, so the fetch finds none; all of them in one statement, in tag order, so a part plans
-	 * one statement for its shared deltas however many tables it reads. A table this part alone reads it claims and nets
-	 * itself from the walked rows (`claimedNetted`), where the transaction logged a row of it; else each of its deltas the
-	 * empty array. So each delta is claimed and netted once a COMMIT, by the one part that reads it or by its table's
-	 * netting:
+	 * A part's claims of its deltas (`partBody`): its deltas, its variables, and each of its deltas the part reads, by its
+	 * table's Delivery (`nettings`). Every delta of a `logged` table is read off the table's newest netted row, its tuple
+	 * id the first the netted rows' tags place at the table's tag, one heap fetch by tuple id of a row the transaction
+	 * wrote, which takes no predicate lock, and the empty array where the transaction logged no row of the table, whose
+	 * tuple id is NULL, so the fetch finds none; all of them in one statement, in tag order, so a part plans one statement
+	 * for its logged deltas however many tables it reads. A `returned` table's deltas are its netting's one row, the part
+	 * calling it where the transaction logged a row of the table; else each the empty array. So each delta is claimed and
+	 * netted once a COMMIT, by its table's netting, and no statement of a part reads the walked rows but a netting's call:
 	 *
 	 *   SELECT COALESCE((SELECT r1.<delta> FROM <log> AS r1
 	 *       WHERE r1.ctid = __netted_tids[array_position(__netted_tags, <tag>)]), '{}'), ... INTO <delta>, ...;
 	 *
-	 *   IF <tag> = ANY (__tags) THEN <claimedNetted> ELSE <delta> := '{}'; ... END IF;
+	 *   IF <tag> = ANY (__tags) THEN SELECT r1.c1, ... FROM <netting>(__tids, __tags) AS r1(c1, ...)
+	 *       INTO <delta>, ...; ELSE <delta> := '{}'; ... END IF;
 	 */
 	const claimsOf = (part: JudgePart): PlBlock => {
 		const byTable = [...Map.groupBy(part.deltas, (d) => tableOfDelta(d).relation.name).values()]
-			.map((deltas) => ({
-				t: tableOfDelta(defined(deltas[0], "a table's delta")),
-				deltas: [defined(deltas[0], "a table's delta"), ...deltas.slice(1)] as const
-			}))
+			.map((deltas) => {
+				const t = tableOfDelta(defined(deltas[0], "a table's delta"))
+				return {
+					t,
+					deltas: [defined(deltas[0], "a table's delta"), ...deltas.slice(1)] as const,
+					netting: defined(nettings.get(t.relation.name), `the netting of ${t.relation.name}`)
+				}
+			})
 			.toSorted((x, y) => compareStrings(x.t.relation.name, y.t.relation.name))
 		const emptied = (deltas: NonEmptyReadonlyArray<RuleDelta>): ReadonlyArray<PlStatement> =>
 			deltas.map((d) => ({
@@ -3099,11 +3193,11 @@ export const addRules = (
 				target: d.name,
 				value: lit.text("{}", deltaArrayType(b.schema, d))
 			}))
-		const sharedDeltas = byTable.flatMap(({ t, deltas }) =>
-			shared(t) ? deltas.map((d) => ({ t, d })) : []
+		const logged = byTable.flatMap(({ t, deltas, netting }) =>
+			netting.delivery.kind === "logged" ? deltas.map((d) => ({ t, d })) : []
 		)
-		const [first, ...rest] = sharedDeltas
-		const sharedClaim: ReadonlyArray<PlStatement> =
+		const [first, ...rest] = logged
+		const loggedClaim: ReadonlyArray<PlStatement> =
 			first === undefined
 				? []
 				: [
@@ -3138,28 +3232,61 @@ export const addRules = (
 							into: mapNonEmpty([first, ...rest], ({ d }) => d.name)
 						}
 					]
-		const [c0, ...cs] = [
-			...sharedClaim,
-			...byTable.flatMap(({ t, deltas }): ReadonlyArray<PlStatement> =>
-				shared(t)
-					? []
-					: [
-							{
-								kind: "if",
-								branches: [
+		const returnedClaim = (
+			t: JudgedTable,
+			deltas: NonEmptyReadonlyArray<RuleDelta>,
+			fn: ObjectName
+		): PlStatement => ({
+			kind: "if",
+			branches: [
+				{
+					condition: {
+						kind: "equalsAny",
+						expr: tagLiteral(t),
+						array: variable(judgeNames.tags),
+						schema: undefined
+					},
+					body: [
+						{
+							kind: "into",
+							statement: provedSelect(
+								"oneRow",
+								deltas.map((_, at) => ({ expr: col("r1", `c${at + 1}`), alias: undefined })),
+								[
 									{
-										condition: {
-											kind: "equalsAny",
-											expr: tagLiteral(t),
-											array: variable(judgeNames.tags),
-											schema: undefined
+										kind: "function",
+										call: qualifiedCall(
+											{
+												kind: "qualified",
+												schema: fn.schema,
+												name: fn.name,
+												volatility: "VOLATILE"
+											},
+											[variable(judgeNames.tids), variable(judgeNames.tags)]
+										),
+										alias: "r1",
+										columns: {
+											kind: "named",
+											names: deltas.map((_, at) => `c${at + 1}`),
+											ordinality: false
 										},
-										body: claimedNetted(t, mapNonEmpty(deltas, sideOfDelta))
+										lateral: false,
+										rows: "set"
 									}
 								],
-								else: emptied(deltas)
-							}
-						]
+								undefined
+							),
+							into: mapNonEmpty(deltas, (d) => d.name)
+						}
+					]
+				}
+			],
+			else: emptied(deltas)
+		})
+		const [c0, ...cs] = [
+			...loggedClaim,
+			...byTable.flatMap(({ t, deltas, netting }): ReadonlyArray<PlStatement> =>
+				netting.delivery.kind === "returned" ? [returnedClaim(t, deltas, netting.fn)] : []
 			)
 		]
 		return {
@@ -3167,7 +3294,7 @@ export const addRules = (
 			body: [defined(c0, "a part's first claim"), ...cs]
 		}
 	}
-	/** A part's arguments: the walked rows, which it claims the deltas it alone reads from, and the netted rows. */
+	/** A part's arguments: the walked rows, which its returned tables' nettings claim from, and the netted rows. */
 	const partParams = [
 		...walkedParams,
 		{ name: judgeNames.nettedTids, type: tidArray },
@@ -3218,7 +3345,11 @@ export const addRules = (
 			[
 				...tablesNamed(part.blocks.flatMap((j) => j.relations)),
 				...[...calls.values()].map((made) => made.node),
-				...typesOf(part.deltas)
+				...typesOf(part.deltas),
+				...[...new Set(part.deltas.map((d) => tableOfDelta(d).relation.name))].flatMap((name) => {
+					const netting = defined(nettings.get(name), `the netting of ${name}`)
+					return netting.delivery.kind === "returned" ? [netting.node] : []
+				})
 			]
 		)
 		return { part, fn, node }
@@ -3280,14 +3411,20 @@ export const addRules = (
 			value: binary("||", lit.int(tag, types[log.tag]), variable(judgeNames.nettedTags))
 		}
 	]
+	/** Each logged netting (Delivery `logged`), by its table's tag: the ones the judge runs, each where it walked its table. */
+	const loggedNettings = new Map(
+		[...nettings.values()].flatMap((n) =>
+			n.delivery.kind === "logged" ? [[n.tag, n] as const] : []
+		)
+	)
 	/**
 	 * Each walked tag's parts marked due (`dispatched` over the tags): the ordinals of its table's parts appended to
-	 * __due, as an array literal of the part type, at the leaf its tag reaches, and its table's netting run where two
-	 * parts or more read it (`nettedAt`).
+	 * __due, as an array literal of the part type, at the leaf its tag reaches, and its table's netting run where it logs
+	 * its row (`loggedNettings`, `nettedAt`).
 	 */
 	const markedDue = dispatched(judgeNames.tag, log.tag, 0, tables.length, (tag) => {
 		const due = partsByTag.get(tag) ?? []
-		const netting = nettings.get(tag)
+		const netting = loggedNettings.get(tag)
 		return [
 			...(isNonEmpty(due)
 				? [
@@ -3679,6 +3816,16 @@ const arrayOf = (name: OrdinalType | "tid" | "boolean"): TypeRef => ({
 
 /** An array of tuple ids. */
 const tidArray = arrayOf("tid")
+
+/**
+ * How a judged table's netting delivers the deltas it claimed and netted to the parts that read them (rules.ts
+ * addRules's nettings): `logged`, as one row of the judge's log, which each of its readers claims by its tuple id, where
+ * two parts or more read them; or `returned`, as one row of `row`, the table's netted row type (identity.ruleNettedRow),
+ * to the one part that reads them, which calls the netting itself, so nothing logs them.
+ */
+type Delivery =
+	| { readonly kind: "logged" }
+	| { readonly kind: "returned"; readonly row: ObjectName }
 
 /**
  * The judge's variables (`judgeDeclarations`), none a column of the log's (sql/ast.ts judgeLogColumns) nor a delta's: the

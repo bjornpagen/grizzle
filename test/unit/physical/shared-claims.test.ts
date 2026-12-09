@@ -20,17 +20,19 @@ import type { Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import type { PlStatement } from "#compiler/sql/ast.ts"
+import type { FromItem, PlStatement } from "#compiler/sql/ast.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { judgePartsOf } from "#test/support/judge.ts"
 import {
 	installedShape,
+	nettingsOf,
 	type Reached,
+	returnedRowsOf,
 	shapeGen
 } from "#test/unit/physical/netting-image.fixtures.ts"
 
-/** Whether `s` reads the netted rows, their tuple ids the judge passes each part or one of them (rules.ts judgeNames). */
-const readsNetted = (s: PlStatement): boolean => {
+/** The PL/pgSQL variables `s` reads. */
+const variablesOf = (s: PlStatement): ReadonlyArray<string> => {
 	const read: Array<string> = []
 	new Transform({
 		...identityHooks,
@@ -41,7 +43,28 @@ const readsNetted = (s: PlStatement): boolean => {
 			return e
 		}
 	}).plStatement(s)
-	return Arr.some(read, (name) => name === "__netted_tids" || name === "__netted")
+	return read
+}
+
+/** Whether `s` reads the netted rows, their tuple ids the judge passes each part or one of them (rules.ts judgeNames). */
+const readsNetted = (s: PlStatement): boolean =>
+	Arr.some(variablesOf(s), (name) => name === "__netted_tids" || name === "__netted")
+
+/** The statements of `body` that run on their own, an IF's branches' and its ELSE's in place of the IF. */
+const leaves = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStatement> =>
+	Arr.flatMap(body, (s) =>
+		s.kind === "if" ? [...Arr.flatMap(s.branches, (b) => leaves(b.body)), ...leaves(s.else)] : [s]
+	)
+
+/** The function `s` reads its rows from where it is a SELECT ... INTO of one function's rows alone. */
+const calledIn = (s: PlStatement): string | undefined => {
+	if (s.kind !== "into" || s.statement.kind !== "select" || s.statement.body.kind !== "core") {
+		return undefined
+	}
+	const [only, ...more]: ReadonlyArray<FromItem> = s.statement.body.from
+	return only?.kind === "function" && more.length === 0 && only.call.fn.kind === "qualified"
+		? only.call.fn.name
+		: undefined
 }
 
 /** Each part reads the netted rows in one statement where it reads a shared table's deltas, and in none where not. */
@@ -84,10 +107,69 @@ export const aJudgesPartClaimsTheDeltasOfEveryTableItSharesInOneStatement = prop
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t\tshared(t) ? deltas.map((d) => ({ t, d })) : []\n",
-				replacement: "\t\t\tshared(t) ? [] : []\n",
+				original: '\t\t\tnetting.delivery.kind === "logged" ? deltas.map((d) => ({ t, d })) : []\n',
+				replacement: "\t\t\t[]\n",
 				why: "No part claims a shared table's deltas: the parts that read T's deltas read no netted row, where its netting holds them; the property fails."
 			}
 		]
 	}
 )
+
+/**
+ * Every statement of a part that reads the walked rows is a call of a netting: a part claims the deltas of a table it
+ * alone reads through that table's netting, which returns them, never from the walked rows itself, so the statements
+ * that read them, and their advice, stand in the netting's function, never the part's, whose every plan parses its
+ * function's whole advice.
+ */
+export const aPartReadsTheWalkedRowsOnlyThroughItsNettings = property.exhaust(finite(shapeGen), {
+	needs: {},
+	situations: [
+		"two readers",
+		"three readers",
+		"a netting of olds",
+		"a capture alone"
+	] satisfies ReadonlyArray<ReachedOf<Reached>>,
+	check: (_, c: Case<Reached>) => (shape) =>
+		Effect.sync(() => {
+			c.note(shape.read === 2 ? "two readers" : "three readers")
+			c.note(shape.netted ? "a netting of olds" : "a capture alone")
+			const installation = installedShape(shape)
+			const nettings = new Set(nettingsOf(installation))
+			const parts = judgePartsOf(installation)
+			assert.ok(parts.length > 0, "the judge's parts")
+			const walking = Arr.flatMap(parts, (p) =>
+				Arr.filter(leaves(p.created.body.body), (s) =>
+					Arr.some(variablesOf(s), (name) => name === "__tids" || name === "__tags")
+				)
+			)
+			assert.deepEqual(
+				Arr.filter(walking, (s) => {
+					const called = calledIn(s)
+					return called === undefined || !nettings.has(called)
+				}),
+				[],
+				"no statement of a part reads the walked rows but a netting's call"
+			)
+			assert.equal(
+				walking.length,
+				returnedRowsOf(installation).length,
+				"each netting that returns its row is called by one statement of its one reader"
+			)
+		}),
+	oracle: {
+		kind: "specification",
+		name: "the statements of a part that read the walked rows: a netting's call each, one a netting that returns its row"
+	},
+	box: "T, mutable, its removed side read by two or three readers' containments, its added side by checks of those or by no rule",
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/physical/ddl/rules.ts",
+			original:
+				'\t\t\t\tnetting.delivery.kind === "returned" ? [returnedClaim(t, deltas, netting.fn)] : []\n',
+			replacement:
+				'\t\t\t\tnetting.delivery.kind === "returned" ? [...claimedNetted(t, mapNonEmpty(deltas, sideOfDelta))] : []\n',
+			why: "A part that alone reads T claims and nets its deltas from the walked rows itself, its statements reading them in its own function: the property fails."
+		}
+	]
+})

@@ -2635,6 +2635,22 @@ export const identity = Object.freeze({
 			hashed
 		),
 	/**
+	 * The row a judged table's netting returns to the one part that reads its deltas (physical/ddl/rules.ts addRules,
+	 * Delivery `returned`): a composite type of one array of each delta's rows, `deltas`, the table's sides that part
+	 * reads. Named by its deltas, as its netting is, and its stem by `relation`.
+	 */
+	ruleNettedRow: (
+		relation: string,
+		deltas: NonEmptyReadonlyArray<Identity<"ruleDelta">>
+	): Identity<"ruleNettedRow"> =>
+		mint(
+			"ruleNettedRow",
+			deltas,
+			["judge", "netted", ...nameSegments(relation)],
+			`the netted deltas of ${relation} its netting returns to the one rule judge part that reads them`,
+			hashed
+		),
+	/**
 	 * A block of the rule judge (physical/ddl/rules.ts addRules): the function that runs one rule's statement over what
 	 * its region reads, a probe's one side of one table or a whole rule's units, which its part runs where one of the
 	 * deltas the region reads holds a row, so a session compiles and plans the statements of the rules its writes can
