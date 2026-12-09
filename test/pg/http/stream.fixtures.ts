@@ -10,12 +10,12 @@ import type { LoadedMember } from "#adapter/served/load.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
+import { eventFrame, type SlotEncoders } from "#compiler/plan/runtime.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { answered, paged } from "#compiler/public/workload.ts"
-import { listFrame, type SlotEncoders, writeFrame } from "#http/events.ts"
 import type { SseEvent } from "#http/sse.ts"
 import type { StreamEvent } from "#test/support/event-stream.ts"
 
@@ -250,11 +250,13 @@ export const inProcess = (
 ): Stream.Stream<StreamEvent> => {
 	switch (calls.shape) {
 		case "list":
-			return Stream.map(calls.watch(body), (event) => carried(listFrame(slots, event)))
+			return Stream.map(calls.watch(body), (event) => carried(eventFrame("list", slots)(event)))
 		case "answeredList":
-			return Stream.map(calls.answer(body), (event) => carried(listFrame(slots, event)))
+			return Stream.map(calls.answer(body), (event) =>
+				carried(eventFrame("answeredList", slots)(event))
+			)
 		case "write":
-			return Stream.map(calls.watch(body), (event) => carried(writeFrame(slots, event)))
+			return Stream.map(calls.watch(body), (event) => carried(eventFrame("write", slots)(event)))
 	}
 }
 

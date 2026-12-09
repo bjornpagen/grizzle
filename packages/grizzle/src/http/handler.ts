@@ -31,14 +31,16 @@ import type { FailureOf } from "#compiler/live/index.ts"
 import type { AnyLogin, AttestedFactsOf, ReadsAttested, RolesOf } from "#compiler/plan/common.ts"
 import {
 	encodeRouteError,
+	eventFrame,
 	type HttpRoute,
 	parseInput,
 	readCaller,
+	type SlotEncoders,
 	slotEncoders,
 	type WireFault,
 	type WireOptions
 } from "#compiler/plan/runtime.ts"
-import { listFrame, refusedFrames, type SlotEncoders, writeFrame } from "#http/events.ts"
+import { refusedFrames } from "#http/events.ts"
 import { authorizationToken, bodyJson, requestLine, wireNamed } from "#http/request.ts"
 import { type RouteOf, routeLine, routeTable } from "#http/routes.ts"
 import { type SseEvent, sseHeaders, sseStream } from "#http/sse.ts"
@@ -337,7 +339,8 @@ const openingAttested = (
 /**
  * A member's events as their frames, by the member's shape: a live read's, its watch; an answered one's, at its call's
  * instant alone, its answer, which ends after its ready and never watches, so it holds no live source; or a write's,
- * each event framed by its payload (events.ts), its slots encoded by the member's wire.
+ * each event framed as its shape's by its descriptor's payload (live/codec.ts eventFrame), its slots encoded by the
+ * member's wire.
  */
 const framed = (
 	calls: ServedCalls,
@@ -346,11 +349,11 @@ const framed = (
 ): Stream.Stream<SseEvent> => {
 	switch (calls.shape) {
 		case "list":
-			return Stream.map(calls.watch(input), (event) => listFrame(slots, event))
+			return Stream.map(calls.watch(input), eventFrame("list", slots))
 		case "answeredList":
-			return Stream.map(calls.answer(input), (event) => listFrame(slots, event))
+			return Stream.map(calls.answer(input), eventFrame("answeredList", slots))
 		case "write":
-			return Stream.map(calls.watch(input), (event) => writeFrame(slots, event))
+			return Stream.map(calls.watch(input), eventFrame("write", slots))
 	}
 }
 

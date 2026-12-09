@@ -157,8 +157,11 @@ export {
 	encodeKey,
 	encodeRecord,
 	encodeRouteError,
+	type EventFrame,
+	eventFrame,
 	type ParsedInput,
 	parseInput,
+	type SlotEncoders,
 	slotDecoders,
 	slotEncoders
 } from "#compiler/live/codec.ts"

@@ -28,8 +28,12 @@ import {
 	callErrors,
 	credentialReasons,
 	type ErrorSlot,
+	type EventDescriptor,
+	type EventOfShape,
+	events,
 	type EventSlot,
 	type EventSlotValues,
+	type Shape,
 	type UnavailableCause,
 	type UnavailableReason,
 	unavailableCauses,
@@ -908,7 +912,7 @@ const readOf = (wire: MemberWire): Exclude<MemberWire, { readonly shape: "write"
 }
 
 /** One event slot's encoder (live/events.ts EventSlotValues). */
-type SlotEncoders = {
+export type SlotEncoders = {
 	readonly [S in EventSlot]: (value: EventSlotValues<unknown, unknown, CallError>[S]) => WireJson
 }
 
@@ -1071,6 +1075,59 @@ export const slotEncoders = (
 	outcome: (value) => encodeOutcome(wire, value, options),
 	error: (value) => encodeError(witness, value, options)
 })
+
+/** The JSON of an event's payload: each member's, by the slot its descriptor names. */
+type FrameData<P> = { readonly [M in keyof P]: WireJson }
+
+/**
+ * The frame of each event of shape S, as an answer's stream carries it: its name as the frame's kind, and its payload
+ * (live/events.ts events) as its data, each member its slot's JSON, so a frame of one event holds exactly its members.
+ */
+export type EventFrame<S extends Shape> = {
+	readonly [N in keyof (typeof events)[S]]: {
+		readonly event: N
+		readonly data: FrameData<
+			(typeof events)[S][N] extends { readonly payload: infer P } ? P : never
+		>
+	}
+}[keyof (typeof events)[S]]
+
+/**
+ * Each slot's encoder of a payload member read off its event by name: the value the event's descriptor types by that
+ * slot (live/events.ts EventSlotValues), which the event's own type guarantees, encoded by the slot's encoder.
+ */
+const memberEncoders = (
+	slots: SlotEncoders
+): { readonly [S in EventSlot]: (value: unknown) => WireJson } => ({
+	fields: (value) => slots.fields(trusted<KeyFields>(value)),
+	row: (value) => slots.row(value),
+	key: (value) => slots.key(trusted<RowKey>(value)),
+	after: (value) => slots.after(trusted<RowKey | null>(value)),
+	outcome: (value) => slots.outcome(value),
+	error: (value) => slots.error(trusted<CallError>(value))
+})
+
+/**
+ * The framer of shape S's events for one member's slots (slotEncoders), the server's: each event's frame walks its
+ * descriptor's payload (live/events.ts events) and encodes each member by its slot, as slotDecoders' client reads it
+ * back, so no frame states a member or a slot of its own and an answered read's events are framed as its own shape's.
+ */
+export const eventFrame =
+	<S extends Shape>(shape: S, slots: SlotEncoders) =>
+	(event: EventOfShape<S, unknown, unknown>): EventFrame<S> => {
+		const table: { readonly [name: string]: EventDescriptor } = events[shape]
+		const name = ownMember(event, wireTag)
+		const descriptor = typeof name === "string" ? table[name] : undefined
+		if (typeof name !== "string" || descriptor === undefined) {
+			defect(`an event of shape ${shape} its events name none of`)
+		}
+		const encoders = memberEncoders(slots)
+		const data: Record<string, WireJson> = {}
+		for (const [member, slot] of Object.entries(descriptor.payload)) {
+			data[member] = encoders[slot](ownMember(event, member))
+		}
+		return trusted<EventFrame<S>>({ event: name, data })
+	}
 
 /** A CallError's message from the server's own JSON. */
 const messageOf = (record: { readonly [member: string]: WireJson }): string =>
