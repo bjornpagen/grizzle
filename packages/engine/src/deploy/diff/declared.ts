@@ -1161,7 +1161,10 @@ const pairedConstants = (
 					from: identOf.get(e.from) ?? e.from,
 					to: identOf.get(e.to) ?? e.to
 				})),
-				roleDefaults: previous.manifest.roleDefaults.map((st) => transformStatement(st, calls)),
+				roleDefaults: previous.manifest.roleDefaults.map((g) => ({
+					...g,
+					setup: g.setup.map((st) => transformStatement(st, calls))
+				})),
 				publicRevokes: previous.manifest.publicRevokes.map((st) => transformStatement(st, calls)),
 				comments: previous.manifest.comments.map((st) => transformStatement(st, calls))
 			}
@@ -2211,7 +2214,10 @@ const manifestUnderRoles = (
 			)
 		})),
 		edges: manifest.edges.map((e) => ({ from: ident(e.from), to: ident(e.to) })),
-		roleDefaults: renamedIn(manifest.roleDefaults),
+		roleDefaults: manifest.roleDefaults.map((g) => ({
+			setup: renamedIn(g.setup),
+			defaults: mapNonEmpty(g.defaults, (d) => ({ ...d, role: roles.get(d.role) ?? d.role }))
+		})),
 		publicRevokes: renamedIn(manifest.publicRevokes),
 		comments: renamedIn(manifest.comments)
 	}

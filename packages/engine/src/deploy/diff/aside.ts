@@ -353,7 +353,10 @@ export const withNames = (previous: InstallationState, names: Renamed): Installa
 			...previous.manifest,
 			objects: previous.manifest.objects.map((o) => object(o)),
 			edges: previous.manifest.edges.map((e) => ({ from: ident(e.from), to: ident(e.to) })),
-			roleDefaults: statements(previous.manifest.roleDefaults),
+			roleDefaults: previous.manifest.roleDefaults.map((g) => ({
+				...g,
+				setup: statements(g.setup)
+			})),
 			publicRevokes: statements(previous.manifest.publicRevokes)
 		}
 	}

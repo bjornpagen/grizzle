@@ -4,6 +4,7 @@ import { catchRefusal, Refusal } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
 import { replayedStatement, type SourceDigest } from "#compiler/deploy/snapshot/recorded.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+import { roleDefaultStatements } from "#compiler/ir/products.ts"
 import type {
 	AlterRole,
 	AlterRoleAction,
@@ -200,7 +201,7 @@ export const manifestStatements = (
 				...objects.flatMap((o) => o.statements),
 				...[
 					...snapshot.manifest.publicRevokes,
-					...snapshot.manifest.roleDefaults,
+					...roleDefaultStatements(snapshot.manifest.roleDefaults),
 					...snapshot.manifest.comments
 				].map((s) => manifestStatement(s))
 			]

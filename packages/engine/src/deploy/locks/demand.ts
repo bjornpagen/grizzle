@@ -9,6 +9,7 @@ import { runnerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import type { RecordedStatement } from "#compiler/deploy/snapshot/recorded.ts"
 import { type InstallationState, levelSchemaOf } from "#compiler/deploy/snapshot/types.ts"
+import { roleDefaultStatements } from "#compiler/ir/products.ts"
 import { type RowColumn, rowBytes, toastTupleThresholdBytes } from "#compiler/laws/model/rows.ts"
 import { varlenaHeaderBytes } from "#compiler/scalar/values/fault.ts"
 import {
@@ -2789,7 +2790,7 @@ export const migrationCatalog = (previous: InstallationState): LockCatalog =>
 		lockCatalog([
 			...previous.manifest.objects.flatMap((o) => o.ddl),
 			...previous.manifest.publicRevokes,
-			...previous.manifest.roleDefaults
+			...roleDefaultStatements(previous.manifest.roleDefaults)
 		]),
 		previous
 	)

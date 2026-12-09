@@ -129,7 +129,11 @@ import {
 	headsOf,
 	type PlaceHead
 } from "#compiler/ir/instant.ts"
-import type { InstallationManifest, PhysicalKind } from "#compiler/ir/products.ts"
+import {
+	type InstallationManifest,
+	type PhysicalKind,
+	roleDefaultStatement
+} from "#compiler/ir/products.ts"
 import { migrationGenerations } from "#compiler/laws/model/generation.ts"
 import { rosterConstants } from "#compiler/physical/ddl/constants.ts"
 import { guardBracket } from "#compiler/physical/ddl/immutable.ts"
@@ -728,25 +732,6 @@ const namedOrder = (steps: ReadonlyArray<Step>, held: ReadonlySet<string>): Read
 		}
 	}
 	return order
-}
-
-const roleDefaultText = (s: SqlStatement) => canonicalTextOf(s)
-
-/** Each role setting with the queries listed before it. */
-const roleSettings = (list: ReadonlyArray<SqlStatement>) => {
-	const out: Array<{
-		readonly statement: AlterRole
-		readonly prelude: ReadonlyArray<SqlStatement>
-	}> = []
-	const prelude: Array<SqlStatement> = []
-	for (const s of list) {
-		if (s.kind === "alterRole") {
-			out.push({ statement: s, prelude: [...prelude] })
-		} else {
-			prelude.push(s)
-		}
-	}
-	return out
 }
 
 /** A table's one alteration in a slot that alters each table once (TableSlot), as the visits draft it: its first
@@ -4234,18 +4219,17 @@ class Differ {
 	}
 
 	/** Login defaults the target adds or changes, a RESET of each one a kept login no longer carries, and the PUBLIC
-	 * revokes whenever they change. A query among the role defaults readies the session for
-	 * the settings listed after it (the vector library's load before the search policy's `hnsw.*` settings, which the
-	 * migration identity can store or reset only once the library is loaded): it runs, once,
-	 * before the first such setting the migration stores or resets. */
+	 * revokes whenever they change. A group's setup readies the session for its defaults (ir/products.ts RoleDefaults):
+	 * it runs, once, before the first of them the migration stores or resets. */
 	defaults(): void {
 		const previousDefaults = this.input.previous.manifest.roleDefaults
 		const targetDefaults = this.input.target.manifest.roleDefaults
 		const ran = new Set<string>()
-		const run = (prelude: ReadonlyArray<SqlStatement>, s: SqlStatement) => {
-			for (const p of prelude) {
-				if (!ran.has(roleDefaultText(p))) {
-					ran.add(roleDefaultText(p))
+		const run = (setup: ReadonlyArray<SqlStatement>, s: AlterRole) => {
+			for (const p of setup) {
+				const text = canonicalTextOf(p)
+				if (!ran.has(text)) {
+					ran.add(text)
 					this.sql("publish.defaults", [p])
 				}
 			}
@@ -4253,25 +4237,30 @@ class Differ {
 		}
 		/** The parameters each kept role still sets. */
 		const kept = new Map<string, Set<string>>()
-		for (const { statement: s } of roleSettings(targetDefaults)) {
-			const set = kept.getOrInsertComputed(s.name, () => new Set<string>())
-			if (s.action.kind === "set") {
-				set.add(s.action.setting.parameter)
+		for (const d of targetDefaults.flatMap((g) => g.defaults)) {
+			kept.getOrInsertComputed(d.role, () => new Set<string>()).add(d.setting.parameter)
+		}
+		for (const { setup, defaults } of previousDefaults) {
+			for (const d of defaults) {
+				if (kept.get(d.role)?.has(d.setting.parameter) === false) {
+					run(setup, {
+						kind: "alterRole",
+						name: d.role,
+						action: { kind: "reset", parameter: d.setting.parameter }
+					})
+				}
 			}
 		}
-		for (const { statement: s, prelude } of roleSettings(previousDefaults)) {
-			if (s.action.kind === "set" && kept.get(s.name)?.has(s.action.setting.parameter) === false) {
-				run(prelude, {
-					kind: "alterRole",
-					name: s.name,
-					action: { kind: "reset", parameter: s.action.setting.parameter }
-				})
-			}
-		}
-		const was = new Set(previousDefaults.map(roleDefaultText))
-		for (const { statement: s, prelude } of roleSettings(targetDefaults)) {
-			if (!was.has(roleDefaultText(s))) {
-				run(prelude, s)
+		const was = new Set(
+			previousDefaults.flatMap((g) =>
+				g.defaults.map((d) => canonicalTextOf(roleDefaultStatement(d)))
+			)
+		)
+		for (const { setup, defaults } of targetDefaults) {
+			for (const s of defaults.map(roleDefaultStatement)) {
+				if (!was.has(canonicalTextOf(s))) {
+					run(setup, s)
+				}
 			}
 		}
 		const previousRevokes = this.input.previous.manifest.publicRevokes

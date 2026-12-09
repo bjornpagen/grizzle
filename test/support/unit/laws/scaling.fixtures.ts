@@ -14,6 +14,7 @@ import {
 } from "#compiler/deploy/snapshot/build.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
+import { roleDefaultStatements } from "#compiler/ir/products.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -455,8 +456,13 @@ export const sizesOf = (installation: Installation) => {
 	const manifest = installation.manifest
 	const sizes = [
 		...Arr.map(manifest.objects, (o) => Arr.reduce(o.ddl, 0, (n, st) => n + nodes(st))),
-		...Arr.map([...manifest.roleDefaults, ...manifest.publicRevokes, ...manifest.comments], (st) =>
-			nodes(st)
+		...Arr.map(
+			[
+				...roleDefaultStatements(manifest.roleDefaults),
+				...manifest.publicRevokes,
+				...manifest.comments
+			],
+			(st) => nodes(st)
 		)
 	]
 	const snapshot = succeeded(

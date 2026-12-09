@@ -23,6 +23,7 @@ import { Array as Arr, Effect } from "effect"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { manifestStatements } from "#compiler/deploy/admission/manifest.ts"
 import { replayedStatement } from "#compiler/deploy/snapshot/recorded.ts"
+import { roleDefaultStatements } from "#compiler/ir/products.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { atName } from "#test/support/kernel/naming.ts"
@@ -91,7 +92,7 @@ export const manifestAdmissionAdmitsEveryManifestADraftWritesEachStatementAsItse
 					canonicalTextOf([
 						...Arr.flatMap(objects, (o) => o.statements),
 						...manifest.publicRevokes,
-						...manifest.roleDefaults,
+						...roleDefaultStatements(manifest.roleDefaults),
 						...manifest.comments
 					]),
 					"the objects' statements, then the PUBLIC revokes, the logins' defaults and the comments"

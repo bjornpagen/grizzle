@@ -728,10 +728,9 @@ export class ObligationGraph {
 
 	/** The manifest: the objects in install order with every edge (#createdAfter), ordered by their objects'
 	 * identities, the PUBLIC revokes and the role defaults. */
-	manifest(extra: {
-		readonly roleDefaults: ReadonlyArray<SqlStatement>
-		readonly publicRevokes: ReadonlyArray<SqlStatement>
-	}): Omit<InstallationManifest<SqlStatement>, "comments"> {
+	manifest(
+		extra: Pick<InstallationManifest<SqlStatement>, "roleDefaults" | "publicRevokes">
+	): Omit<InstallationManifest<SqlStatement>, "comments"> {
 		const after = this.#createdAfter()
 		return {
 			objects: this.#orderOver(after),

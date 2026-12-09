@@ -21,11 +21,12 @@ import { type Phases, phased } from "#compiler/core/phase.ts"
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
 import { programAt } from "#compiler/ir/desc.ts"
 import type { LibraryFn } from "#compiler/ir/physical.ts"
-import type {
-	AccessPath,
-	AskedIndexRequest,
-	IndexRequest,
-	InstallationManifest
+import {
+	type AccessPath,
+	type AskedIndexRequest,
+	type IndexRequest,
+	type InstallationManifest,
+	roleDefaultStatements
 } from "#compiler/ir/products.ts"
 import type { RegexRef } from "#compiler/ir/scalar.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
@@ -608,7 +609,7 @@ export const installationOfPlan = (
 		const statements = [
 			...wholeTables(created),
 			...worlds.publicRevokes,
-			...worlds.roleDefaults,
+			...roleDefaultStatements(worlds.roleDefaults),
 			...comments
 		]
 		return {

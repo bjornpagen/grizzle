@@ -88,6 +88,7 @@ import type { Spellings } from "#compiler/ir/pattern.ts"
 import type { LibraryFn } from "#compiler/ir/physical.ts"
 import type {
 	InstallationManifest,
+	LoginDefault,
 	PhysicalObject,
 	PhysicalReason,
 	ProgramAccess,
@@ -1214,9 +1215,10 @@ const sortedOwners = <V>(
 type SnapshotForm = RecordOf<never>
 
 /** A unit of snapshot.json laid out compact, on one line of its own, as its one canonical value: an installed
- * statement, the unit the diff compares and a review reads, so a changed statement is one changed line; a level's
- * law as an outcome names it; or an entry of the installation's planned queries, a reach, a function or a relation, so
- * the file's lines grow with its entries, never with the queries, triggers and names each holds. */
+ * statement, the unit the diff compares and a review reads, so a changed statement is one changed line, and a login's
+ * default alike; a level's law as an outcome names it; or an entry of the installation's planned queries, a reach, a
+ * function or a relation, so the file's lines grow with its entries, never with the queries, triggers and names each
+ * holds. */
 class CompactLine {
 	readonly value: SqlStatement | RecordedStatement | DescribedLaw | SnapshotForm
 	constructor(value: SqlStatement | RecordedStatement | DescribedLaw | SnapshotForm) {
@@ -1263,18 +1265,26 @@ type FormOf<S> =
 /** A record of the snapshot's form whose installed statements are `S`. */
 type RecordOf<S> = { readonly [key: string]: FormOf<S> }
 
-/** How a form holds its compact units: an installed statement, whole or recorded, a level's law, and the form of an
- * entry of the planned queries. */
+/** How a form holds its compact units: an installed statement, whole or recorded, a level's law, the form of a
+ * login's default, and the form of an entry of the planned queries. */
 interface Units<S> {
 	readonly statement: (s: SqlStatement | RecordedStatement) => S
 	readonly law: (l: DescribedLaw) => S
+	readonly roleDefault: (d: LoginDefault) => FormOf<S>
 	readonly planned: (entry: SnapshotForm) => FormOf<S>
 }
+
+/** A login's default as the snapshot records it: its role and its setting, a plain record. */
+const roleDefaultForm = (d: LoginDefault): SnapshotForm => ({
+	role: d.role,
+	setting: { ...d.setting }
+})
 
 /** Each unit as itself. */
 const asValues: Units<SqlStatement | RecordedStatement | DescribedLaw> = {
 	statement: (s) => s,
 	law: (l) => l,
+	roleDefault: roleDefaultForm,
 	planned: (entry) => entry
 }
 
@@ -1282,6 +1292,7 @@ const asValues: Units<SqlStatement | RecordedStatement | DescribedLaw> = {
 const asLines: Units<CompactLine> = {
 	statement: (s) => new CompactLine(s),
 	law: (l) => new CompactLine(l),
+	roleDefault: (d) => new CompactLine(roleDefaultForm(d)),
 	planned: (entry) => new CompactLine(entry)
 }
 
@@ -1416,7 +1427,10 @@ const manifestRest = <S>(
 	m: Pick<RecordedManifest, "roleDefaults" | "publicRevokes" | "comments">,
 	units: Units<S>
 ): RecordOf<S> => ({
-	roleDefaults: m.roleDefaults.map(units.statement),
+	roleDefaults: m.roleDefaults.map((g) => ({
+		setup: g.setup.map(units.statement),
+		defaults: g.defaults.map(units.roleDefault)
+	})),
 	publicRevokes: m.publicRevokes.map(units.statement),
 	comments: m.comments.map(units.statement)
 })

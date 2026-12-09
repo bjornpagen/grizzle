@@ -140,7 +140,7 @@ export interface RecordedObject {
 export interface RecordedManifest {
 	readonly objects: ReadonlyArray<RecordedObject>
 	readonly edges: InstallationManifest<SqlStatement>["edges"]
-	readonly roleDefaults: ReadonlyArray<SqlStatement>
+	readonly roleDefaults: InstallationManifest<SqlStatement>["roleDefaults"]
 	readonly publicRevokes: ReadonlyArray<SqlStatement>
 	readonly comments: ReadonlyArray<SqlStatement>
 }

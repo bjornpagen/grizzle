@@ -57,7 +57,7 @@ import type {
 	TheoryRelation
 } from "#compiler/ir/law.ts"
 import { baseTypeRef, missing } from "#compiler/ir/physical.ts"
-import type { DeployPhase } from "#compiler/ir/products.ts"
+import type { DeployPhase, LoginDefault, RoleDefaults } from "#compiler/ir/products.ts"
 import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { evidenceCatalog, modelViews } from "#compiler/laws/model/catalog.ts"
@@ -200,7 +200,9 @@ export interface InstalledLogin {
 }
 
 export interface WorldsPlan {
-	readonly roleDefaults: ReadonlyArray<SqlStatement>
+	/** The logins' defaults, every login's fixed ones and then the search policy's, readied by the vector library's
+	 * load (RoleDefaults). */
+	readonly roleDefaults: ReadonlyArray<RoleDefaults<SqlStatement>>
 	readonly publicRevokes: ReadonlyArray<SqlStatement>
 	/** The logins, in name order. */
 	readonly worlds: ReadonlyArray<InstalledLogin>
@@ -2056,10 +2058,10 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
  *   host text) and lc_monetary, lc_numeric and lc_time at C.UTF-8. For a login
  *   one of whose roles can name the vector type, the strict-order iterative scan too (`searchPolicySettings`): an
  *   `hnsw.*` parameter is a placeholder until the vector library is loaded in the session, and the migration
- *   identity, which is no superuser, may store one only after that (42501 before), so the defaults list a statement
- *   that loads the library, `SELECT <ext>.vector_dims('[1]'::<ext>.vector)`, once, before it. It is the one default
- *   statement that is not an ALTER ROLE: it installs nothing, and a migration runs it whenever it stores a default
- *   after it.
+ *   identity, which is no superuser, may store one only after that (42501 before), so those defaults are a group of
+ *   their own (ir/products.ts RoleDefaults) whose setup loads the library,
+ *   `SELECT <ext>.vector_dims('[1]'::<ext>.vector)`, once: it installs nothing, and a migration runs it before the
+ *   first of the group's defaults it stores or resets.
  *
  * Once for the installation (`addWholeViews`): for each stored relation or stored derived relation some role holds whole,
  * its whole view, `__<level>.<relation>`, in its level's schema of whole views, `CREATE SCHEMA __<level>`, each owned
@@ -2174,8 +2176,8 @@ export const addWorlds = (
 		b,
 		logins.flatMap((l) => l.roles)
 	)
-	const roleDefaults: Array<SqlStatement> = []
-	const searchDefaults: Array<SqlStatement> = []
+	const loginDefaults: Array<LoginDefault> = []
+	const searchDefaults: Array<LoginDefault> = []
 	const worlds: Array<InstalledLogin> = []
 	const schemas = [...new Set([...whole.values()].map((v) => v.schema.name))]
 	const views = [...whole.values()].map((v) => v.create.name)
@@ -2228,23 +2230,21 @@ export const addWorlds = (
 		appendAll(schemas, added.schemas)
 		appendAll(views, added.views)
 		appendAll(writers, added.writers)
-		const settings = (list: ReadonlyArray<RoleSetting>): ReadonlyArray<SqlStatement> =>
-			list.map((setting) => ({
-				kind: "alterRole",
-				name: added.installed.role,
-				action: { kind: "set", setting }
-			}))
-		appendAll(roleDefaults, settings(roleDefaultSettings))
+		const settings = (list: ReadonlyArray<RoleSetting>): ReadonlyArray<LoginDefault> =>
+			list.map((setting) => ({ role: added.installed.role, setting }))
+		appendAll(loginDefaults, settings(roleDefaultSettings))
 		if (added.vector) {
 			appendAll(searchDefaults, settings(searchPolicySettings))
 		}
 	}
 	addRowSecurity(b, writers)
-	if (searchDefaults.length > 0) {
-		appendAll(roleDefaults, [vectorLibraryLoad(b.names.vectorSchema), ...searchDefaults])
-	}
 	return {
-		roleDefaults,
+		roleDefaults: [
+			...(isNonEmpty(loginDefaults) ? [{ setup: [], defaults: loginDefaults }] : []),
+			...(isNonEmpty(searchDefaults)
+				? [{ setup: [vectorLibraryLoad(b.names.vectorSchema)], defaults: searchDefaults }]
+				: [])
+		],
 		publicRevokes: publicRevokes(b, { ...revocable, schemas, views }),
 		worlds
 	}

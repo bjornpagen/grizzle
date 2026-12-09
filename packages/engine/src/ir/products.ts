@@ -26,7 +26,7 @@ import type { FamilyKey, LawIndexRequest, NormalizedLaw } from "#compiler/ir/law
 import type { Heading, RootedDag, ValidDag } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
-import type { EmittedText } from "#compiler/sql/ast.ts"
+import type { AlterRole, EmittedText, RoleSetting } from "#compiler/sql/ast.ts"
 import type { CarrierName } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import type {
@@ -591,11 +591,43 @@ export type StoredIndexRequest = Omit<AccessIndexRequest, "keys" | "rows"> & {
 	readonly rows: IndexRows<string>
 }
 
+/** A login default, as `ALTER ROLE <role> SET <setting>` stores it. */
+export interface LoginDefault {
+	readonly role: string
+	readonly setting: RoleSetting
+}
+
+/**
+ * Login defaults with the queries that ready a session to store them, which a migration runs once, before the first of
+ * the defaults it stores or resets: none for the logins' own defaults, and the vector library's load for the search
+ * policy's `hnsw.*` settings, which the migration identity can store or reset only once the library is loaded
+ * (physical/ddl/roles.ts addWorlds). A query readies its own group's defaults alone, and a group holds one at least.
+ */
+export interface RoleDefaults<Ddl = unknown> {
+	readonly setup: ReadonlyArray<Ddl>
+	readonly defaults: NonEmptyReadonlyArray<LoginDefault>
+}
+
+/** The ALTER ROLE ... SET that stores a login default. */
+export const roleDefaultStatement = (d: LoginDefault): AlterRole => ({
+	kind: "alterRole",
+	name: d.role,
+	action: { kind: "set", setting: d.setting }
+})
+
+/** The statements that install login defaults: each group's setup, then the ALTER ROLE ... SET of each of its
+ * defaults, in order. */
+export const roleDefaultStatements = <Ddl>(
+	groups: ReadonlyArray<RoleDefaults<Ddl>>
+): ReadonlyArray<Ddl | AlterRole> =>
+	groups.flatMap((g) => [...g.setup, ...g.defaults.map(roleDefaultStatement)])
+
 /** Every installed object with its justification, and the dependencies between them. */
 export interface InstallationManifest<Ddl = unknown> {
 	readonly objects: ReadonlyArray<PhysicalObject<Ddl>>
 	readonly edges: ReadonlyArray<{ readonly from: string; readonly to: string }>
-	readonly roleDefaults: ReadonlyArray<Ddl>
+	/** The logins' defaults, grouped by the queries that ready a session to store them (RoleDefaults). */
+	readonly roleDefaults: ReadonlyArray<RoleDefaults<Ddl>>
 	readonly publicRevokes: ReadonlyArray<Ddl>
 	/** Every installed object's COMMENT, its declared name or identity spelled out (physical/install/comments.ts). */
 	readonly comments: ReadonlyArray<Ddl>
