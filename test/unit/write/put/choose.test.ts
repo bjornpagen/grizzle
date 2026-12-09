@@ -119,8 +119,10 @@ export const aPutsStatementIsTheOneItsRelationsUniqueObjectsAndItsStratumsOtherA
 			},
 			{
 				file: "packages/engine/src/write/put/choose.ts",
-				original: "\t\t\t\t\t\t\t!existingKeysProof(reads.node, relation, kept))\n",
-				replacement: "\t\t\t\t\t\t\t!existingKeysProof(reads.node, relation, []))\n",
+				original:
+					"\t\t\t\t\t\t\t\t!existingKeysProof(\n\t\t\t\t\t\t\t\t\treads.node,\n\t\t\t\t\t\t\t\t\trelation,\n\t\t\t\t\t\t\t\t\tmoved.map((f) => f.name)\n",
+				replacement:
+					"\t\t\t\t\t\t\t\t!existingKeysProof(\n\t\t\t\t\t\t\t\t\treads.node,\n\t\t\t\t\t\t\t\t\trelation,\n\t\t\t\t\t\t\t\t\t[]\n",
 				why: "The existing-keys proof asked of the key alone: a put of R's own facts with d set to 1 is an UPDATE ... FROM, which can move a value of key(d) from one fact to another and raise 23505 on a lawful final state."
 			},
 			{

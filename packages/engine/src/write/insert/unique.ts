@@ -19,15 +19,7 @@ import {
 	type UniqueObjects,
 	witnessFields
 } from "#compiler/laws/model/uniques.ts"
-import type {
-	Cte,
-	Expr,
-	FromItem,
-	Select,
-	SetCore,
-	Target,
-	WindowSpec
-} from "#compiler/sql/ast.ts"
+import type { Cte, Expr, FromItem, Select, SetCore, Target, WindowSpec } from "#compiler/sql/ast.ts"
 import {
 	and,
 	asc,
@@ -653,9 +645,7 @@ export const buildProbe = (
 			inputs,
 			check,
 			facts:
-				spec.rows === "set" && inputs.pairs.every((p) => fields.includes(p.field))
-					? "set"
-					: "rows"
+				spec.rows === "set" && inputs.pairs.every((p) => fields.includes(p.field)) ? "set" : "rows"
 		})
 	/** The requested facts `check` holds a visible stored occupant of, each meeting the check's guards; for complete facts,
 	 * only those whose arbiter key no stored row holds (`Requested`). */
@@ -689,7 +679,7 @@ export const buildProbe = (
 	 * then each one's stored occupants: every pair within the input before any occupant, the refusals' precedence
 	 * (refusal.ts refusalGuard), which the probe's order, by branch first, keeps. A pair of an insertion's range arbiter
 	 * ranks its rows, one requested anew before one an equal stored fact repeats. */
-	const arbiterPairs: ReadonlyArray<Branch> =
+	const arbiterBranches: ReadonlyArray<Branch> =
 		requested.kind === "none" || requested.pairs.kind === "none"
 			? []
 			: [
@@ -710,19 +700,17 @@ export const buildProbe = (
 					})()
 				]
 	const branches: ReadonlyArray<Branch> = [
-		...arbiterPairs,
+		...arbiterBranches,
 		...checks.flatMap(({ object, pairs }): ReadonlyArray<Branch> =>
 			pairs === "statement"
 				? [{ branch: { object, meets: "within" }, rows: pairsAt(object), rank: undefined }]
 				: []
 		),
-		...checks.map(
-			({ object }): Branch => ({
-				branch: { object, meets: "stored" },
-				rows: storedAtCheck(object),
-				rank: undefined
-			})
-		)
+		...checks.map(({ object }): Branch => ({
+			branch: { object, meets: "stored" },
+			rows: storedAtCheck(object),
+			rank: undefined
+		}))
 	]
 	if (!isNonEmpty(branches)) {
 		return undefined

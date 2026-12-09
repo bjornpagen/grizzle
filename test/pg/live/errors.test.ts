@@ -320,8 +320,10 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 		kills: [
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
-				original: "\t\t\t\t? verdictClass.change\n",
-				replacement: "\t\t\t\t? verdictClass.conflict\n",
+				original:
+					'\tinsert.of === "put" ? "change" : insert.relation.inserts === "race" ? "met" : "conflict"\n',
+				replacement:
+					'\tinsert.of === "put" ? "conflict" : insert.relation.inserts === "race" ? "met" : "conflict"\n',
 				why: "A put's insert half reads a fact a concurrent transaction committed at its key after the put's deletion as the key law's conflict witness, so an edit of a note a direct writer is adding ends `refused` where it owes `transient`, PutTargetConflict; the class's assertion fails."
 			},
 			{

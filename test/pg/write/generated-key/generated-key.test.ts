@@ -113,7 +113,7 @@ export const aWriteMeetsAKeyOverGeneratedFieldsAtTheValuesPostgreSQLStoresInside
 		],
 		kills: [
 			{
-				file: "packages/engine/src/write/put/choose.ts",
+				file: "packages/engine/src/write/frontend/targets.ts",
 				original: "\treturn payload.filter((f) => decided.has(f.name))\n",
 				replacement:
 					"\treturn relation.heading.filter((f) => !relation.primary.fields.includes(f) && relation.uniques.others.some((u) => readFields(u).includes(f)))\n",

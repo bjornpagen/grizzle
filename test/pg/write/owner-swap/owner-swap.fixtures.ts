@@ -59,7 +59,7 @@ type Schema = ReturnType<typeof build>
  * other changing its note; and whether the same ChangeSet appends an item to test 1 (`append`), whose family statement
  * recounts the test the put writes.
  */
-export interface SwapCase {
+interface SwapCase {
 	readonly copied: boolean
 	readonly moved: 0 | 2 | 4
 	readonly append: boolean
@@ -112,7 +112,7 @@ export const runSwap = (c: SwapCase, noteReached: (f: SwapFeature) => void) =>
 			const items = Arr.flatMap(
 				Arr.makeBy(tests, (i) => i),
 				(i) =>
-					Arr.makeBy(i + 1, (n) => ({
+					Array.from({ length: i + 1 }, (_, n) => ({
 						test: BigInt(i + 1),
 						item: BigInt(n + 1),
 						name: BigInt(101 + i)

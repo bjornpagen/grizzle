@@ -162,7 +162,8 @@ export const halfProposal = (half: PutHalf, relation: RelationInfo): Proposal =>
 	half === "pair" ? proposalOf(relation) : "unstored"
 
 /** What a put's insert half `half` finds stored at a requested key (`PutHalf`). */
-export const halfPayload = (half: PutHalf): PutPayload => (half === "recount" ? "recount" : "settled")
+export const halfPayload = (half: PutHalf): PutPayload =>
+	half === "recount" ? "recount" : "settled"
 
 /**
  * Which requested facts an insert statement proposes to its INSERT:

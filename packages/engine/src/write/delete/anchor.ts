@@ -42,7 +42,16 @@ const headRead = (expr: ScalarExpr, input: RelNode): HeadRead | undefined => {
 		case "param":
 		case "literal":
 			return { kind: "value", expr }
-		default:
+		case "value":
+		case "op":
+		case "cast":
+		case "domainCast":
+		case "cond":
+		case "call":
+		case "closedAt":
+		case "closedHas":
+		case "closedRow":
+		case "variant":
 			return undefined
 	}
 }
@@ -131,11 +140,8 @@ export const deleteAnchor = (head: RelNode, relation: RelationInfo): DeleteAncho
 	/** The head returns, as each field, the variable the occurrence binds that field's column to, or the value the
 	 * occurrence fixes that column to. */
 	const varOf = new Map(region.vars.map((v) => [v.name, v]))
-	const holds = fields.every((f) => {
-		const read = readAs.get(f)
-		if (read === undefined) {
-			return false
-		}
+	/** Whether the occurrence holds the field `f` as the head reads it (`HeadRead`). */
+	const heldAs = (f: string, read: HeadRead): boolean => {
 		switch (read.kind) {
 			case "column": {
 				const v = varOf.get(read.name)
@@ -144,6 +150,10 @@ export const deleteAnchor = (head: RelNode, relation: RelationInfo): DeleteAncho
 			case "value":
 				return occurrence.constants.some((c) => c.column === f && sameValue(c.expr, read.expr))
 		}
+	}
+	const holds = fields.every((f) => {
+		const read = readAs.get(f)
+		return read !== undefined && heldAs(f, read)
 	})
 	if (!holds) {
 		return undefined

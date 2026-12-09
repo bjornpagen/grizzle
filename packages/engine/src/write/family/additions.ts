@@ -98,11 +98,7 @@ import {
 import { type FilledRows, walkedRows } from "#compiler/ir/products.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
-import {
-	arraysSource,
-	relationColumns,
-	unchecked
-} from "#compiler/lower/conservative/context.ts"
+import { arraysSource, relationColumns, unchecked } from "#compiler/lower/conservative/context.ts"
 import { lowerLiteral } from "#compiler/lower/conservative/expr/index.ts"
 import type { LaidLayout } from "#compiler/runtime/write/nesting.ts"
 import { drawnNarrowing } from "#compiler/scalar/natural.ts"

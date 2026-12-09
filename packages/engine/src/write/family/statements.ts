@@ -250,9 +250,9 @@ export const candidateGate = (
 	const arms = [
 		...(probe === undefined
 			? []
-			: probe.arms(insert.refusing, probe.branch, probe.refusalValue).map(
-					(a): SourcedArm => ({ ...a, from: cteRef(probe.refusal) })
-				)),
+			: probe
+					.arms(insert.refusing, probe.branch, probe.refusalValue)
+					.map((a): SourcedArm => ({ ...a, from: cteRef(probe.refusal) }))),
 		...insert.beside
 	]
 	if (!isNonEmpty(arms)) {

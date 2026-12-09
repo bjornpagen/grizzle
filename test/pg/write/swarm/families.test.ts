@@ -527,9 +527,8 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 			{
 				file: "packages/engine/src/write/family/statements.ts",
 				original:
-					'\t\tchecks: [{ object: uniques.arbiter, pairs: "statement", witness: "every" }, ...uniques.checks]\n',
-				replacement:
-					'\t\tchecks: [{ object: uniques.arbiter, pairs: "statement", witness: "every" }]\n',
+					'\t\tchecks: [{ object: uniques.arbiter, pairs: "statement" }, ...uniques.checks]\n',
+				replacement: '\t\tchecks: [{ object: uniques.arbiter, pairs: "statement" }]\n',
 				why: "A family addition probes its member's primary key alone while its result still names every unique object unseen (InsertResult `unseen`): a lone append of a member a stored member occupies at its member key meets PostgreSQL's 23505 there, an UnseenOccupant with no concurrent transaction, where the write is refused by that key."
 			},
 			{

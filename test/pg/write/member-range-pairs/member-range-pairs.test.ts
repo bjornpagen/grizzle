@@ -71,7 +71,7 @@ export const aMembersRangeKeyIsHeldByItsLawWithinOneWriteAndAgainstItsStoredRows
 			{
 				file: "packages/engine/src/write/family/statements.ts",
 				original:
-					'\t\tchecks: [{ object: uniques.arbiter, pairs: "statement", witness: "every" }, ...uniques.checks]\n',
+					'\t\tchecks: [{ object: uniques.arbiter, pairs: "statement" }, ...uniques.checks]\n',
 				replacement: "\t\tchecks: uniques.checks\n",
 				why: "A member's stay overlapping the stored one, its range key's arbiter unprobed: the family's INSERT meets the stored row at the exclusion constraint, a 23P01 unseenAt reads as an unseen occupant's commit, transient, which every rerun meets again, where the key's law refuses it."
 			}

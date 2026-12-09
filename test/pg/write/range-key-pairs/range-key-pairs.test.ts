@@ -61,8 +61,8 @@ export const aRangeKeysPairsWithinOneDescribedWriteAreRefusedByTheKeysLawByAnIns
 		kills: [
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
-				original: "\t\tchecks: [...arbiterChecks, ...relation.uniques.checks]\n",
-				replacement: "\t\tchecks: relation.uniques.checks\n",
+				original: '\t\trequested: { kind: "complete", arbiter, pairs },\n',
+				replacement: '\t\trequested: { kind: "complete", arbiter, pairs: { kind: "none" } },\n',
 				why: "A range key's pair within a described input proposed whole: the INSERT meets its own second row at the exclusion constraint, a 23P01 read as an unseen occupant's commit, transient, which every rerun meets again, where the key's law refuses it."
 			},
 			{

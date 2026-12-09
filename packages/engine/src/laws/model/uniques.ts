@@ -340,9 +340,7 @@ const overEveryFact = (u: RangeObject): u is Named & RangeOverEvery => u.within.
  * primary key, which its relation's laws hold (`RelationLaws`), a stored relation's UNIQUE, a UNIQUE or a WITHOUT
  * OVERLAPS over a drawn law column, whose conflicts no compared field names, or any other kind.
  */
-type UniqueClass =
-	| { readonly kind: "placed"; readonly placed: Placed }
-	| { readonly kind: "none" }
+type UniqueClass = { readonly kind: "placed"; readonly placed: Placed } | { readonly kind: "none" }
 
 const noUnique: UniqueClass = Object.freeze({ kind: "none" })
 

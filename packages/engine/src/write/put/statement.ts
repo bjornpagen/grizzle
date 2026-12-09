@@ -48,7 +48,7 @@ import { assignments } from "#compiler/sql/generation.ts"
 import { internal, namedBody, type NameSupply } from "#compiler/sql/naming.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
 import { ownerCopies, type UpdateBody, updateWithCopies } from "#compiler/write/family/copies.ts"
-import { written } from "#compiler/write/family/keyset.ts"
+import { written as storedAs } from "#compiler/write/family/keyset.ts"
 import { layoutColumns, type RowColumn, type RowLayout } from "#compiler/write/family/statements.ts"
 import { arbiterLaw, type WrittenRelation } from "#compiler/write/frontend/compile.ts"
 import {
@@ -93,31 +93,31 @@ export type PutResult = UpsertResult | UpdateResult
 
 /** An upsert's rows: each a fact it made present, inserted or updated. */
 export type UpsertResult = {
-			readonly kind: "upsert"
-			readonly relation: StoredRelationName
-			readonly columns: Heading
-			/** The complete fact, positions 0 to fields.length - 1, key first. */
-			readonly fields: ReadonlyArray<string>
-			readonly key: KeySet
-			/**
-			 * The unique and exclusion objects at which a 23505 or 23P01 the statement raises is an unseen occupant
-			 * (insert/statement.ts InsertResult `unseen`, insert/unique.ts unseenAt): its arbiter, whose DO UPDATE meets
-			 * every row at the key, and every object its insert arm probes under its snapshot, and each one they subsume. Its
-			 * DO UPDATE sets no field a unique object besides the arbiter reads (put/choose.ts movingFields: a put that would
-			 * is split), so an updated row meets no object the probe does not gate.
-			 */
-			readonly unseen: ReadonlyArray<ConstraintName>
-	  }
+	readonly kind: "upsert"
+	readonly relation: StoredRelationName
+	readonly columns: Heading
+	/** The complete fact, positions 0 to fields.length - 1, key first. */
+	readonly fields: ReadonlyArray<string>
+	readonly key: KeySet
+	/**
+	 * The unique and exclusion objects at which a 23505 or 23P01 the statement raises is an unseen occupant
+	 * (insert/statement.ts InsertResult `unseen`, insert/unique.ts unseenAt): its arbiter, whose DO UPDATE meets
+	 * every row at the key, and every object its insert arm probes under its snapshot, and each one they subsume. Its
+	 * DO UPDATE sets no field a unique object besides the arbiter reads (put/choose.ts movingFields: a put that would
+	 * is split), so an updated row meets no object the probe does not gate.
+	 */
+	readonly unseen: ReadonlyArray<ConstraintName>
+}
 
 /** An update's rows, a re-placement's among them: each the new fact, positions 0 to fields.length - 1, then the old one
  * it displaced, positions fields.length to 2 * fields.length - 1, both key first. */
 export type UpdateResult = {
-			readonly kind: "update"
-			readonly relation: StoredRelationName
-			readonly columns: Heading
-			readonly fields: ReadonlyArray<string>
-			readonly key: KeySet
-	  }
+	readonly kind: "update"
+	readonly relation: StoredRelationName
+	readonly columns: Heading
+	readonly fields: ReadonlyArray<string>
+	readonly key: KeySet
+}
 
 /** One put statement, in the shape of `WriteStatement`.
  *
@@ -417,7 +417,11 @@ export const buildUpsert = <T extends StatementText>(
 		 * the host refused a pair within it at every object whose pairs are the host's. */
 		const probe = buildProbe(w, supply, {
 			relation,
-			requested: { kind: "complete", arbiter: spec.relation.uniques.arbiter, pairs: { kind: "none" } },
+			requested: {
+				kind: "complete",
+				arbiter: spec.relation.uniques.arbiter,
+				pairs: { kind: "none" }
+			},
 			checks: spec.relation.uniques.checks,
 			input: r1,
 			inputs: head.inputs,
@@ -523,8 +527,7 @@ export const buildUpsert = <T extends StatementText>(
 			supply,
 			ctes,
 			body,
-			(rv) =>
-				probe.arms(ownRefusal(relation.name), col(rv, cU), (f) => col(rv, returned.of(f))),
+			(rv) => probe.arms(ownRefusal(relation.name), col(rv, cU), (f) => col(rv, returned.of(f))),
 			text
 		)
 		return { ast, result, role: "member", needs: inputNeeds(input), returning }
@@ -752,7 +755,7 @@ export const buildReplace = <T extends StatementText>(
 		/** A re-inserted row's value at a stored column: the fact's at a payload field, the deleted row's elsewhere. */
 		const value = (c: RowColumn): Expr => {
 			const f = payloadAt.get(c.key)
-			return f === undefined ? col(d, deletedAt(c.key)) : written(w, inCol(f), c.type)
+			return f === undefined ? col(d, deletedAt(c.key)) : storedAs(w, inCol(f), c.type)
 		}
 		const keyEq = (
 			left: string,

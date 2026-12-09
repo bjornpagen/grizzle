@@ -61,7 +61,7 @@ export const aDeletionOfItsRelationsOwnMatchedFactsIsAnchoredAndReadsTheRelation
 				)
 				assert.ok(texts.length === 1, `one write statement, not ${texts.length}`)
 				assert.equal(
-					Arr.fromIterable(Str.matchAll(/"item"/g)(defined(texts[0], "the statement"))).length,
+					Str.split('"item"')(defined(texts[0], "the statement")).length - 1,
 					1,
 					`the deletion names Item's table once: ${texts[0]}`
 				)

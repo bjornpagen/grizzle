@@ -18,13 +18,7 @@ import {
 	regionParts
 } from "#compiler/lower/conservative/match-region/index.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
-import type {
-	Cte,
-	Delete,
-	Expr,
-	FromItem,
-	StatementText
-} from "#compiler/sql/ast.ts"
+import type { Cte, Delete, Expr, FromItem, StatementText } from "#compiler/sql/ast.ts"
 import {
 	and,
 	binary,

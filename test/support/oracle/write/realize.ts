@@ -1,6 +1,6 @@
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import { defined } from "@bjornpagen/testing/assert"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
+import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr } from "effect"
 import { catchRefusal, Refusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -48,12 +48,12 @@ import {
 	type EntryCheck,
 	type WriteWorld
 } from "#compiler/write/entry/precheck.ts"
+import { rowLayout } from "#compiler/write/family/statements.ts"
 import {
 	viaRows,
 	type WriteFrontend,
 	type WrittenRelation
 } from "#compiler/write/frontend/compile.ts"
-import { rowLayout } from "#compiler/write/family/statements.ts"
 import { type FamilyNode, foldedPut } from "#compiler/write/frontend/schedule.ts"
 import { inPlaceOf, movingFields, payloadOf } from "#compiler/write/frontend/targets.ts"
 import {
