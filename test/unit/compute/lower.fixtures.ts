@@ -43,7 +43,7 @@ import {
 	resolveValue,
 	typedLiteralDesc
 } from "#test/support/oracle/gen/domain.ts"
-import { operationProofHolds } from "#test/support/oracle/proof.ts"
+import { operationProofHolds, proofSite } from "#test/support/oracle/proof.ts"
 import {
 	baseParams,
 	field,
@@ -164,16 +164,20 @@ type CastCase =
  * operationProofHolds); every cast into
  * a domain is a domain cast, whose proof holds too, whether or not the domain has a CHECK.
  */
+/** A live cast's operand: its one argument. */
+const castOperand = (cast: ScalarExpr): ScalarExpr | undefined => cast.args[0]
+
 export const checkCasts = (exprs: ReadonlyArray<ScalarExpr>, c: Case<CastFeature>): void => {
 	for (const e of exprs) {
 		if (e.kind === "cast" && "proof" in e) {
 			const defined = definedness(e.cast)
 			assert.ok(
 				defined.kind === "partial" &&
-					operationProofHolds(e.proof, defined.preconditions, {
-						type: e.type,
-						operand: e.args[0].type
-					}),
+					operationProofHolds(
+						e.proof,
+						defined.preconditions,
+						proofSite(e.type, e.args, castOperand)
+					),
 				`a narrowing into ${typeLabel(e.type)} its proof re-derives`
 			)
 		}
@@ -187,10 +191,7 @@ export const checkCasts = (exprs: ReadonlyArray<ScalarExpr>, c: Case<CastFeature
 		assert.equal(e.kind, "domainCast", `a cast into ${typeLabel(e.type)} is a domain cast`)
 		if (e.kind === "domainCast") {
 			assert.ok(
-				operationProofHolds(e.proof, [{ kind: "domain" }], {
-					type: e.type,
-					operand: e.args[0].type
-				}),
+				operationProofHolds(e.proof, [{ kind: "domain" }], proofSite(e.type, e.args, castOperand)),
 				`a domain cast into ${typeLabel(e.type)} its proof re-derives`
 			)
 		}

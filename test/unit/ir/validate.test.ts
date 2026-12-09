@@ -75,6 +75,18 @@ export const validateDagAcceptsEveryLiveDAGAndItsLiveVariantsAndRaisesADefectFor
 				original: "\t\t\t\tif (seen.has(o.source)) {",
 				replacement: "\t\t\t\tif (seen.size < 0) {",
 				why: "The validator admits a region reading a column of a source two of its occurrences scan, whose row an expression of the region names by that source's id alone, and the corruption twinning a region's first occurrence under a constant reading its source goes unreported."
+			},
+			{
+				file: "test/support/oracle/proof.ts",
+				original: "\tArr.every(premises, (p) => premiseGrounded(p, site))",
+				replacement: "\ttrue",
+				why: "The proof kernel judges an operation's premises as given again, never grounding them in its operands (neon-r2 h-oracle-core#3): a domain cast's checked premise restated as checked by a literal its column operand is not, or a fact of a column sourced from a literal's value, stands, and the corruption restating a premise its operand does not ground goes unreported."
+			},
+			{
+				file: "test/support/oracle/dag-validate.ts",
+				original: "\treturn admitted && carrierOf(type) === signature.result",
+				replacement: "\treturn true",
+				why: "The validator types no operation or cast against its overload again (neon-r2 h-oracle-core#4): an operation retyped to a carrier its overload does not give stands, and the corruption retyping an operation goes unreported."
 			}
 		]
 	})

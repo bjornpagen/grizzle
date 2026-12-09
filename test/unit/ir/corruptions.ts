@@ -6,7 +6,7 @@ import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { ExprId, NodeId, OccurrenceId, VarId } from "#compiler/core/ids.ts"
 import { sortedUnique, type TableExpr } from "#compiler/ir/expr.ts"
 import { heldKey } from "#compiler/ir/keys.ts"
-import type { Exact } from "#compiler/ir/proof.ts"
+import type { Exact, OperandPremise, OperationProof } from "#compiler/ir/proof.ts"
 import {
 	type DagTable,
 	type Heading,
@@ -2184,6 +2184,12 @@ const expressions: ReadonlyArray<DagCorruption> = [
 			)
 	},
 	{
+		rule: "a partial operation stands with a proof the kernel re-derives",
+		from: "wild",
+		weight: 1,
+		sites: (dag) => Arr.flatMap(provedExprs(dag), (e) => ungroundedSites(dag, e))
+	},
+	{
 		rule: "every precondition of a partial operation stands with a proof of its own",
 		from: "wild",
 		weight: 1,
@@ -2216,6 +2222,126 @@ const expressions: ReadonlyArray<DagCorruption> = [
 			})
 	},
 	{
+		rule: "an operation's or a cast's arguments and result are its overload's types",
+		from: "wild",
+		weight: 1,
+		sites: (dag) =>
+			Arr.flatMap(exprsOf(dag), (e) =>
+				e.kind === "op" || e.kind === "cast"
+					? [site(withExpr(dag, e.id, { ...e, type: otherType(e.type) }), atExpr(e.id), e.kind)]
+					: []
+			)
+	},
+	{
+		rule: "a variant's operation reads a variant and is of its arm's types",
+		from: "wild",
+		weight: 1,
+		sites: (dag) =>
+			Arr.map(literalPairs(dag), ([e, other]) =>
+				site(
+					withExpr(dag, e.id, {
+						id: e.id,
+						kind: "variant",
+						op: { kind: "tag" },
+						args: [other.id],
+						type: e.type,
+						nonNull: "strict",
+						volatility: "immutable",
+						deps: e.deps
+					}),
+					atExpr(e.id),
+					"a tag of no variant"
+				)
+			)
+	},
+	{
+		rule: "a closed relation's membership is boolean and its row a set",
+		from: "wild",
+		weight: 1,
+		sites: (dag) =>
+			Arr.flatMap(literalPairs(dag), ([e, other]) => {
+				const carrier = baseOf(e.type).carrier
+				const read = {
+					id: e.id,
+					relation: "Ghost",
+					args: [other.id],
+					type: e.type,
+					volatility: "immutable",
+					deps: e.deps
+				}
+				return [
+					...(carrier === "bool"
+						? []
+						: [
+								site(
+									withExpr(dag, e.id, { ...read, kind: "closedHas", nonNull: "strict" }),
+									atExpr(e.id),
+									"a membership of no boolean"
+								)
+							]),
+					...(carrier === "bits"
+						? []
+						: [
+								site(
+									withExpr(dag, e.id, { ...read, kind: "closedRow", nonNull: "strict" }),
+									atExpr(e.id),
+									"a row of no set"
+								)
+							])
+				]
+			})
+	},
+	{
+		rule: "a closed relation's reads agree on its key and its fields' types",
+		from: "wild",
+		weight: 1,
+		sites: (dag) =>
+			Arr.map(literalTriples(dag), ([e, other, key]) => {
+				const at = (x: TableExpr, args: ReadonlyArray<ExprId>) => ({
+					id: x.id,
+					kind: "closedAt",
+					relation: "Ghost",
+					field: "f",
+					args,
+					type: x.type,
+					nonNull: "absentRefused",
+					volatility: "immutable",
+					deps: x.deps
+				})
+				return site(
+					withExprs(dag, [
+						[e.id, at(e, [key.id])],
+						[other.id, at(other, [key.id, key.id])]
+					]),
+					refused(["exprs"], "within", own),
+					"two reads of one closed relation's key at two widths"
+				)
+			})
+	},
+	{
+		rule: "a call's arguments are its parameters' types",
+		from: "wild",
+		weight: 1,
+		sites: (dag) =>
+			Arr.map(literalPairs(dag), ([e, other]) =>
+				site(
+					withExpr(dag, e.id, {
+						id: e.id,
+						kind: "call",
+						function: { name: "ghost", volatility: "immutable", definition: "ghost" },
+						params: [otherType(other.type)],
+						args: [other.id],
+						type: e.type,
+						nonNull: "strict",
+						volatility: "immutable",
+						deps: e.deps
+					}),
+					atExpr(e.id),
+					"an argument of another type than its parameter's"
+				)
+			)
+	},
+	{
 		rule: "a domain cast targets a refined type",
 		from: "wild",
 		weight: 1,
@@ -2225,6 +2351,89 @@ const expressions: ReadonlyArray<DagCorruption> = [
 			)
 	}
 ]
+
+/** The expressions of a table that stand with an operation's proof: a partial operation's, a partial cast's, a domain cast's. */
+const provedExprs = (
+	dag: DagTable
+): ReadonlyArray<Extract<TableExpr, { readonly proof: OperationProof }>> =>
+	Arr.flatMap(exprsOf(dag), (e) => ("proof" in e ? [e] : []))
+
+/**
+ * Each premise of `e`'s proof restated so its operand does not ground it: a checked premise checked by a kind of value
+ * its operand is not (a literal's by a parameter, any other operand's by a literal), and a fact of an operand that is no
+ * literal sourced from a literal's value. The kernel judged a premise as given, so each restated proof stood; a premise
+ * is true of its operand only where the operand shows it (oracle/proof.ts premiseGrounded).
+ */
+const ungroundedSites = (
+	dag: DagTable,
+	e: Extract<TableExpr, { readonly proof: OperationProof }>
+): ReadonlyArray<Broken<DagRefusal>> =>
+	Arr.flatMap(e.proof, (entry, i) =>
+		Arr.flatMap(entry.premises, (premise, j): ReadonlyArray<Broken<DagRefusal>> => {
+			const id = e.args[premise.operand]
+			const operand = id === undefined ? undefined : exprAt(dag, id)
+			if (operand === undefined) {
+				return []
+			}
+			const restated = (p: OperandPremise, at: string): Broken<DagRefusal> =>
+				site(
+					withExpr(dag, e.id, {
+						...e,
+						proof: Arr.map(e.proof, (x, k) =>
+							k === i ? { ...x, premises: Arr.map(x.premises, (m, l) => (l === j ? p : m)) } : x
+						)
+					}),
+					atExpr(e.id),
+					at
+				)
+			switch (premise.kind) {
+				case "checked":
+					return [
+						restated(
+							{ ...premise, by: operand.kind === "literal" ? "parameter" : "literal" },
+							`a ${premise.by} check its ${operand.kind} operand does not ground`
+						)
+					]
+				case "fact":
+					return operand.kind === "literal"
+						? []
+						: [
+								restated(
+									{ ...premise, source: { kind: "literal" } },
+									`a fact of a ${operand.kind} sourced from a literal`
+								)
+							]
+				case "interval":
+				case "language":
+				case "octets":
+				case "scale":
+					return []
+			}
+		})
+	)
+
+/** Each literal of a table beside another, the first after it in the table's order, each pair once per literal. */
+const literalPairs = (dag: DagTable): ReadonlyArray<readonly [TableExpr, TableExpr]> => {
+	const literals = ofExprKind(dag, "literal")
+	return Arr.flatMap(literals, (e, i) => {
+		const other = literals[(i + 1) % literals.length]
+		return other === undefined || other.id === e.id ? [] : [[e, other] as const]
+	})
+}
+
+/** Each literal of a table beside the two after it in the table's order, all three distinct. */
+const literalTriples = (
+	dag: DagTable
+): ReadonlyArray<readonly [TableExpr, TableExpr, TableExpr]> => {
+	const literals = ofExprKind(dag, "literal")
+	return Arr.flatMap(literals, (e, i) => {
+		const other = literals[(i + 1) % literals.length]
+		const key = literals[(i + 2) % literals.length]
+		return other === undefined || key === undefined || literals.length < 3
+			? []
+			: [[e, other, key] as const]
+	})
+}
 
 /**
  * An interval one unit past each end of the range a value must lie in to fit `target`, however wide its typmod; a

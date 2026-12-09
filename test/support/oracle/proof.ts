@@ -1,22 +1,28 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Option } from "effect"
 import { regexTextMaxBytes } from "#compiler/core/errors.ts"
-import type { OpId } from "#compiler/ir/expr.ts"
+import type { OpId, ScalarExpr, TableExpr } from "#compiler/ir/expr.ts"
 import type {
+	Exact,
+	Fact,
+	FactSource,
 	NativeProof,
 	OperandPremise,
 	OperationProof,
 	Precondition,
 	PreconditionProof
 } from "#compiler/ir/proof.ts"
-import { type ScalarType, baseOf, octetsOf, textOf } from "#compiler/ir/scalar.ts"
+import { type ScalarType, baseOf, integerTypmodOf, octetsOf, textOf } from "#compiler/ir/scalar.ts"
 import {
+	compareExact,
 	insideRange,
 	type IntervalPremise,
 	ofDigits,
 	premiseHas,
 	refine
 } from "#compiler/scalar/compute/bounds.ts"
+import { parseBy } from "#compiler/scalar/compute/cast.ts"
 import {
 	bucketInRange,
 	domainHolds,
@@ -25,11 +31,215 @@ import {
 	withinClock
 } from "#compiler/scalar/compute/lower.ts"
 import { nativeHolds } from "#compiler/scalar/compute/native.ts"
-import { nativeOp } from "#compiler/scalar/compute/registry.ts"
-import { formOctets, formSource, parseTargetOf } from "#compiler/scalar/lexical.ts"
+import { binaryCoercion, nativeOp } from "#compiler/scalar/compute/registry.ts"
+import { domainLevels, tableNumber } from "#compiler/scalar/compute/typing.ts"
+import {
+	formOctets,
+	formSource,
+	type LexicalTarget,
+	parseTargetOf
+} from "#compiler/scalar/lexical.ts"
 import { languageIncludes } from "#compiler/scalar/regex/inclusion.ts"
 import { numericMaxFractionDigits, numericMaxIntegerDigits } from "#compiler/scalar/values/fault.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
+
+/**
+ * An operand of a node whose proof the kernel judges, as its premises are grounded in it: its type and what it is, a literal with its value in the bound domain and its text, a parameter, a stored column, or a
+ * value computed by an expression.
+ */
+interface ProofOperand {
+	readonly type: ScalarType
+	readonly is:
+		| {
+				readonly kind: "literal"
+				readonly number: Exact | "nan" | "infinity" | "-infinity" | undefined
+				readonly text: string | undefined
+		  }
+		| { readonly kind: "param" | "column" | "computed" }
+}
+
+/** An expression the kernel reads as an operand: a DAG table's entry, or a live expression. */
+type OperandExpr = TableExpr | ScalarExpr
+
+/**
+ * Whether a cast keeps its operand's value: the binary coercion, which drops a refinement only, and a cast the registry
+ * defines everywhere, a widening (registry.ts Totality `total`).
+ */
+const keepsValue = (cast: OpId): boolean =>
+	cast === binaryCoercion || nativeOp(cast)?.totality.kind === "total"
+
+/**
+ * The operand an expression is, as the kernel grounds premises in it (ProofOperand), at its own type: a literal, a
+ * parameter, a stored column, read through every cast that keeps its value (keepsValue), the operand `castOperand`
+ * names, or a computed value.
+ */
+const proofOperand = <E extends OperandExpr>(
+	e: E,
+	castOperand: (cast: E) => E | undefined
+): ProofOperand => {
+	switch (e.kind) {
+		case "literal":
+			return {
+				type: e.type,
+				is: {
+					kind: "literal",
+					number: tableNumber(e),
+					text: e.value.kind === "text" ? e.value.value : undefined
+				}
+			}
+		case "param":
+		case "column":
+			return { type: e.type, is: { kind: e.kind } }
+		case "cast": {
+			const inner = keepsValue(e.cast) ? castOperand(e) : undefined
+			return inner === undefined
+				? { type: e.type, is: { kind: "computed" } }
+				: { type: e.type, is: proofOperand(inner, castOperand).is }
+		}
+		case "value":
+		case "op":
+		case "domainCast":
+		case "cond":
+		case "variant":
+		case "closedAt":
+		case "closedRow":
+		case "closedHas":
+		case "call":
+			return { type: e.type, is: { kind: "computed" } }
+	}
+}
+
+/** A node whose proof the kernel judges: its type and its operands in order. */
+export interface ProofSite {
+	readonly type: ScalarType
+	readonly operands: ReadonlyArray<ProofOperand>
+}
+
+/**
+ * A node as the kernel judges its proof: its type, and its arguments as the operands its premises name, each read
+ * through the casts that keep its value, a cast's operand the one `castOperand` names.
+ */
+export const proofSite = <E extends OperandExpr>(
+	type: ScalarType,
+	args: ReadonlyArray<E>,
+	castOperand: (cast: E) => E | undefined
+): ProofSite => ({ type, operands: Arr.map(args, (a) => proofOperand(a, castOperand)) })
+
+/** Whether a literal's value in the bound domain has `fact`: NaN and the infinities are never zero, nor finite. */
+const literalHas = (n: Exact | "nan" | "infinity" | "-infinity", fact: Fact): boolean => {
+	if (typeof n === "string") {
+		return fact === "nonzero" || (fact === "nonnegative" && n !== "-infinity")
+	}
+	switch (fact) {
+		case "finite":
+			return true
+		case "nonzero":
+			return n.units !== 0n
+		case "nonnegative":
+			return n.units >= 0n
+	}
+}
+
+/** The fraction digits an exact value has, its trailing zeros dropped. */
+const fractionDigits = (n: Exact): number => {
+	let { units, scale } = n
+	while (scale > 0 && units % 10n === 0n) {
+		units /= 10n
+		scale -= 1
+	}
+	return Math.max(scale, 0)
+}
+
+/**
+ * Whether a fact's source gives `fact` of `operand` (FactSource): a literal's value, a domain level of the operand's type
+ * that declares it, or the operand's carrier. A guard's fact is the bound domain's reading of the guarded term, judged
+ * as stated, as its intervals are.
+ */
+const factGrounded = (operand: ProofOperand, fact: Fact, source: FactSource): boolean => {
+	switch (source.kind) {
+		case "literal":
+			return (
+				operand.is.kind === "literal" &&
+				operand.is.number !== undefined &&
+				literalHas(operand.is.number, fact)
+			)
+		case "domain":
+			return Arr.some(
+				domainLevels(operand.type),
+				(level) => level.name === source.name && level.facts.includes(fact)
+			)
+		case "type": {
+			const carrier = baseOf(operand.type).carrier
+			return (
+				fact === "finite" &&
+				(carrier === "int2" ||
+					carrier === "int4" ||
+					carrier === "int8" ||
+					carrier === "money" ||
+					carrier === "exactInteger" ||
+					carrier === "exactMoney" ||
+					integerTypmodOf(operand.type) !== undefined)
+			)
+		}
+		case "guard":
+			return true
+	}
+}
+
+/**
+ * Whether a premise is true of the operand it names where the node stands, so far as the operand shows it: a checked
+ * premise of the operand its `by` names (a literal, a parameter, a written column); a fact by its source (factGrounded);
+ * and an interval, a byte bound or a scale of a literal by its own value. A guard's fact, and an interval, a byte bound,
+ * a scale or a language of any operand but a literal, are the bound domain's, judged as stated by the arithmetic they
+ * support. A premise naming no operand of the node grounds nothing.
+ */
+const premiseGrounded = (premise: OperandPremise, site: ProofSite): boolean => {
+	const operand = site.operands[premise.operand]
+	if (operand === undefined) {
+		return false
+	}
+	const { is } = operand
+	switch (premise.kind) {
+		case "checked":
+			switch (premise.by) {
+				case "literal":
+					return is.kind === "literal"
+				case "parameter":
+					return is.kind === "param"
+				case "write":
+					return is.kind === "column"
+			}
+		case "fact":
+			return factGrounded(operand, premise.fact, premise.source)
+		case "interval":
+			return (
+				is.kind !== "literal" ||
+				(is.number === "nan"
+					? premise.nan
+					: is.number !== undefined &&
+						typeof is.number !== "string" &&
+						compareExact(premise.low, is.number) <= 0 &&
+						compareExact(is.number, premise.high) <= 0)
+			)
+		case "octets":
+			return (
+				is.kind !== "literal" || (is.text !== undefined && utf8Length(is.text) <= premise.bytes)
+			)
+		case "scale":
+			return (
+				is.kind !== "literal" ||
+				(is.number !== undefined &&
+					typeof is.number !== "string" &&
+					fractionDigits(is.number) <= premise.scale)
+			)
+		case "language":
+			return true
+	}
+}
+
+/** Whether every premise of a proof is true of the operand it names where the node stands (premiseGrounded). */
+const grounded = (premises: ReadonlyArray<OperandPremise>, site: ProofSite): boolean =>
+	Arr.every(premises, (p) => premiseGrounded(p, site))
 
 /**
  * Whether a proof's premises establish its precondition: the proof kernel, which re-checks the kept proofs a lowering
@@ -79,11 +289,15 @@ const checkProof = (
  * its first operand's. A domain proof's premises are judged again against the node's own domain when its value's
  * interval is all it has.
  */
-const proofHolds = (
-	proof: PreconditionProof,
-	node: { readonly type: ScalarType; readonly operand: ScalarType | undefined }
-): boolean =>
+const proofHolds = (proof: PreconditionProof, site: ProofSite): boolean =>
+	grounded(proof.premises, site) &&
 	checkProof(proof, (precondition, premises) => {
+		const node = { type: site.type, operand: site.operands[0]?.type }
+		/** Whether the literal operand's text parses by `form`, what a parse checked by its literal rests on. */
+		const literalParses = (form: LexicalTarget): boolean => {
+			const is = site.operands[0]?.is
+			return is?.kind === "literal" && is.text !== undefined && parseBy(form, is.text).ok
+		}
 		const interval = (operand: number) =>
 			Option.getOrUndefined(
 				Arr.findFirst(
@@ -131,7 +345,7 @@ const proofHolds = (
 				)
 			}
 			case "domain": {
-				if (Arr.some(premises, (p) => p.kind === "checked")) {
+				if (Arr.some(premises, (p) => p.kind === "checked" && p.operand === 0)) {
 					return true
 				}
 				const p = finite(0)
@@ -195,7 +409,7 @@ const proofHolds = (
 						premises,
 						(p) =>
 							p.operand === 0 &&
-							((p.kind === "checked" && p.by === "literal") ||
+							((p.kind === "checked" && p.by === "literal" && literalParses(form)) ||
 								(p.kind === "language" &&
 									languageIncludes(
 										{ patterns: p.patterns, octets: p.bytes },
@@ -251,8 +465,8 @@ export const proofCovers = (
 export const operationProofHolds = (
 	proof: OperationProof,
 	required: NonEmptyReadonlyArray<Precondition>,
-	node: { readonly type: ScalarType; readonly operand: ScalarType | undefined }
-): boolean => proofCovers(proof, required) && Arr.every(proof, (p) => proofHolds(p, node))
+	site: ProofSite
+): boolean => proofCovers(proof, required) && Arr.every(proof, (p) => proofHolds(p, site))
 
 /**
  * Whether a node's native proof re-derives that PostgreSQL's own overload computes its IEEE 754 operation where it
@@ -260,20 +474,15 @@ export const operationProofHolds = (
  * premises establish it with the arithmetic scalar/compute/native.ts writes once, over the node's type and its first
  * operand's. A native proof on any other overload is no proof.
  */
-export const nativeProofHolds = (
-	proof: NativeProof,
-	node: {
-		readonly op: OpId
-		readonly type: ScalarType
-		readonly operand: ScalarType | undefined
-	}
-): boolean => {
-	const totality = nativeOp(node.op)?.totality
-	const carrier = baseOf(node.type).carrier
+export const nativeProofHolds = (proof: NativeProof, op: OpId, site: ProofSite): boolean => {
+	const totality = nativeOp(op)?.totality
+	const carrier = baseOf(site.type).carrier
+	const operand = site.operands[0]?.type
 	return (
 		totality?.kind === "ieee" &&
 		(carrier === "float4" || carrier === "float8") &&
-		node.operand !== undefined &&
-		nativeHolds(totality.op, carrier, node.operand, proof.premises)
+		operand !== undefined &&
+		grounded(proof.premises, site) &&
+		nativeHolds(totality.op, carrier, operand, proof.premises)
 	)
 }

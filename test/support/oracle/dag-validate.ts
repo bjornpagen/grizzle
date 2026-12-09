@@ -109,19 +109,28 @@ import {
 } from "#compiler/ir/scalar-shape.ts"
 import {
 	baseOf,
+	type Carrier,
 	enteredType,
 	isRefined,
+	type RangeCarrier,
 	type ScalarType,
 	sameScalarType,
 	subsumes
 } from "#compiler/ir/scalar.ts"
 import * as S from "#compiler/ir/shape.ts"
 import { countOverload } from "#compiler/scalar/aggregate.ts"
+import { binaryCoercion, nativeOp } from "#compiler/scalar/compute/registry.ts"
 import { compatible, meets } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { definedness } from "#test/support/compute.ts"
 import { toTable } from "#test/support/dag.ts"
-import { nativeProofHolds, operationProofHolds, proofCovers } from "#test/support/oracle/proof.ts"
+import {
+	nativeProofHolds,
+	operationProofHolds,
+	proofCovers,
+	type ProofSite,
+	proofSite
+} from "#test/support/oracle/proof.ts"
 
 /**
  * The strict re-reader of a DAG: every rule a DAG grizzle's builders and editors assemble holds by construction,
@@ -217,6 +226,11 @@ export type DagRule =
 	| "an operation is an overload the registry holds"
 	| "an operation defined everywhere stands with no proof"
 	| "a native operation stands with a proof the kernel re-derives"
+	| "an operation's or a cast's arguments and result are its overload's types"
+	| "a variant's operation reads a variant and is of its arm's types"
+	| "a closed relation's membership is boolean and its row a set"
+	| "a closed relation's reads agree on its key and its fields' types"
+	| "a call's arguments are its parameters' types"
 
 /** A rule a DAG breaks: the rule, where it breaks it, `path`, inside its table, and `message`, what it lacks there. */
 interface DagProblem {
@@ -1149,10 +1163,11 @@ class Checker {
 								message: "a domain or regex-refined target for a domain cast"
 							}
 						]
-					: operationProofHolds(expr.proof, [{ kind: "domain" }], {
-								type: expr.type,
-								operand: args[0]?.type
-						  })
+					: operationProofHolds(
+								expr.proof,
+								[{ kind: "domain" }],
+								proofSite(expr.type, args, this.castOperand)
+						  )
 						? []
 						: [
 								{
@@ -1166,20 +1181,124 @@ class Checker {
 					message
 				}))
 			case "cast":
-				return "native" in expr
-					? nativeProblems(expr.cast, expr.native, expr.type, args)
-					: proofProblems(expr.cast, "proof" in expr ? expr.proof : undefined, expr.type, args)
+				return [
+					...signatureProblems(expr.cast, expr.type, args),
+					...("native" in expr
+						? nativeProblems(expr.cast, expr.native, proofSite(expr.type, args, this.castOperand))
+						: proofProblems(
+								expr.cast,
+								"proof" in expr ? expr.proof : undefined,
+								proofSite(expr.type, args, this.castOperand)
+							))
+				]
 			case "op":
-				return "native" in expr
-					? nativeProblems(expr.op, expr.native, expr.type, args)
-					: proofProblems(expr.op, "proof" in expr ? expr.proof : undefined, expr.type, args)
+				return [
+					...signatureProblems(expr.op, expr.type, args),
+					...("native" in expr
+						? nativeProblems(expr.op, expr.native, proofSite(expr.type, args, this.castOperand))
+						: proofProblems(
+								expr.op,
+								"proof" in expr ? expr.proof : undefined,
+								proofSite(expr.type, args, this.castOperand)
+							))
+				]
 			case "variant":
-			case "closedAt":
-			case "closedRow":
+				return Arr.map(variantProblems(expr, args), (message) => ({
+					rule: "a variant's operation reads a variant and is of its arm's types",
+					message
+				}))
 			case "closedHas":
+				return [
+					...(carrierOf(expr.type) === "bool"
+						? []
+						: [
+								{
+									rule: "a closed relation's membership is boolean and its row a set",
+									message: `a boolean membership of ${expr.relation}, not ${carrierOf(expr.type)}`
+								} as const
+							]),
+					...this.closedProblems(expr, args)
+				]
+			case "closedRow":
+				return [
+					...(carrierOf(expr.type) === "bits"
+						? []
+						: [
+								{
+									rule: "a closed relation's membership is boolean and its row a set",
+									message: `a set of ${expr.relation}'s open key field, not ${carrierOf(expr.type)}`
+								} as const
+							]),
+					...this.closedProblems(expr, args)
+				]
+			case "closedAt":
+				return this.closedProblems(expr, args)
 			case "call":
-				return []
+				return expr.params.length === args.length &&
+					Arr.every(args, (a, i) => {
+						const param = expr.params[i]
+						return param !== undefined && carrierOf(a.type) === carrierOf(param)
+					})
+					? []
+					: [
+							{
+								rule: "a call's arguments are its parameters' types",
+								message: `one argument of each parameter's type (${Arr.join(
+									Arr.map(expr.params, carrierOf),
+									", "
+								)}) for ${expr.function.name}, not (${Arr.join(
+									Arr.map(args, (a) => carrierOf(a.type)),
+									", "
+								)})`
+							}
+						]
 		}
+	}
+
+	#closedReads: ReadonlyMap<string, ClosedReads> | undefined = undefined
+
+	/**
+	 * The problems of a read of a closed relation against the relation's first read in the table (closedReadsOf): a C.at
+	 * and a C.has take its key, one argument of each key field's type, a C.row its key less its last field, and every
+	 * C.at of one payload field is of one type. The DAG holds no closed relation's declaration, so its reads are its
+	 * key's and fields' one statement, and two that disagree misread it.
+	 */
+	closedProblems(
+		expr: TableExprOf<"closedAt"> | TableExprOf<"closedHas"> | TableExprOf<"closedRow">,
+		args: ReadonlyArray<TableExpr>
+	): ReadonlyArray<ExprProblem> {
+		this.#closedReads ??= closedReadsOf(this.table)
+		const first = defined(this.#closedReads.get(expr.relation), `the reads of ${expr.relation}`)
+		const carriers = Arr.map(args, (a) => carrierOf(a.type))
+		const key = expr.kind === "closedRow" ? first.key.slice(0, first.key.length - 1) : first.key
+		const fieldType = expr.kind === "closedAt" ? first.fields.get(expr.field) : undefined
+		const keyAgrees = sameCarriers(carriers, key)
+		const fieldAgrees = fieldType === undefined || sameScalarType(fieldType, expr.type)
+		const rule = "a closed relation's reads agree on its key and its fields' types"
+		return [
+			...(keyAgrees
+				? []
+				: [
+						{
+							rule,
+							message: `${expr.relation}'s key (${Arr.join(key, ", ")}), as its first read takes it, not (${Arr.join(carriers, ", ")})`
+						} as const
+					]),
+			...(fieldAgrees
+				? []
+				: [
+						{
+							rule,
+							message: `${expr.relation}'s field ${expr.kind === "closedAt" ? expr.field : ""} of one type in every read`
+						} as const
+					])
+		]
+	}
+
+	/** A cast's operand in the table, none where its argument names no entry. */
+	readonly castOperand = (cast: TableExpr): TableExpr | undefined => {
+		const [arg] = cast.args
+		return arg === undefined ? undefined : exprAt(this.table, arg)
 	}
 
 	/** A column reference names a column of a node in the table, at that column's type. */
@@ -3066,6 +3185,212 @@ const validatedTable = (table: DagTable, what: string): DagTable => {
 	return owned
 }
 
+/** The carrier of every value of a type, as an overload names its operands and result. */
+const carrierOf = (t: ScalarType): Carrier => baseOf(t).carrier
+
+const sameCarriers = (a: ReadonlyArray<Carrier>, b: ReadonlyArray<Carrier>): boolean =>
+	a.length === b.length && Arr.every(a, (c, i) => c === b[i])
+
+/** The endpoint carrier of each range carrier. */
+const endpointCarriers: { readonly [C in RangeCarrier]: Carrier } = {
+	range4: "int4",
+	range8: "int8",
+	rangeDate: "date"
+}
+
+/** The carriers an overload admits at one operand, and the carrier it gives. */
+interface Signature {
+	readonly operands: ReadonlyArray<ReadonlyArray<Carrier>>
+	readonly result: Carrier
+}
+
+/** The exact carrier an exact overload computes in, by what it yields (ir/scalar.ts ExactType). */
+const exactCarriers = { integer: "exactInteger", money: "exactMoney" } as const satisfies Readonly<
+	Record<string, Carrier>
+>
+
+/**
+ * The operand and result carriers an overload is of, read off the registry: the binary coercion's, its operand's
+ * carrier kept; a range-polymorphic overload's by its code at its range carrier; a listed overload's operands, positional
+ * or any number of one carrier, and its result, an exact overload's its exact carrier, each operand of which is its
+ * catalog carrier or a value of that exact space already. None for an overload the registry does not hold, which
+ * proofProblems reports.
+ */
+const signatureOf = (op: OpId, args: ReadonlyArray<TableExpr>): Signature | undefined => {
+	if (op === binaryCoercion) {
+		const [arg] = args
+		return arg === undefined
+			? undefined
+			: { operands: [[carrierOf(arg.type)]], result: carrierOf(arg.type) }
+	}
+	if (typeof op !== "string") {
+		const endpoint = endpointCarriers[op.carrier]
+		switch (op.code) {
+			case "lower(anyrange)":
+			case "upper(anyrange)":
+				return { operands: [[op.carrier]], result: endpoint }
+			case "range_contains_elem":
+				return { operands: [[op.carrier], [endpoint]], result: "bool" }
+			case "range_eq":
+			case "range_ne":
+			case "range_lt":
+			case "range_le":
+			case "range_gt":
+			case "range_ge":
+			case "range_overlaps":
+			case "range_contains":
+			case "range_contained_by":
+			case "range_before":
+			case "range_after":
+			case "range_overleft":
+			case "range_overright":
+			case "range_adjacent":
+				return { operands: [[op.carrier], [op.carrier]], result: "bool" }
+		}
+	}
+	const native = nativeOp(op)
+	if (native === undefined) {
+		return undefined
+	}
+	const { operands, totality } = native
+	const declared =
+		operands.kind === "positional" ? operands.carriers : Arr.map(args, () => operands.element)
+	if (totality.kind === "exact") {
+		const exact = exactCarriers[totality.yields]
+		return { operands: Arr.map(declared, (c) => [c, exact]), result: exact }
+	}
+	return { operands: Arr.map(declared, (c) => [c]), result: native.result }
+}
+
+/**
+ * The problems of an operation's or a cast's types: its arguments are of its overload's operand carriers, as many as
+ * it takes, and it is of its overload's result carrier, every overload checked, one defined everywhere as a partial one.
+ */
+const signatureProblems = (
+	op: OpId,
+	type: ScalarType,
+	args: ReadonlyArray<TableExpr>
+): ReadonlyArray<ExprProblem> => {
+	const signature = signatureOf(op, args)
+	if (signature === undefined) {
+		return []
+	}
+	const carriers = Arr.map(args, (a) => carrierOf(a.type))
+	const admitted =
+		carriers.length === signature.operands.length &&
+		Arr.every(carriers, (c, i) => signature.operands[i]?.includes(c) === true)
+	return admitted && carrierOf(type) === signature.result
+		? []
+		: [
+				{
+					rule: "an operation's or a cast's arguments and result are its overload's types",
+					message: `${describeOp(op)} of (${Arr.join(
+						Arr.map(signature.operands, (o) => Arr.join(o, " or ")),
+						", "
+					)}) into ${signature.result}, not of (${Arr.join(carriers, ", ")}) into ${carrierOf(type)}`
+				}
+			]
+}
+
+/**
+ * The problems of a variant's operation: its tag, its digest and an arm's field read one variant, the tag a closed id,
+ * the digest a SHA-256 digest and the field of the arm's field's type; a made value is of a variant whose arm it names,
+ * one argument of each of the arm's fields' carriers in declared order.
+ */
+const variantProblems = (
+	expr: TableExprOf<"variant">,
+	args: ReadonlyArray<TableExpr>
+): ReadonlyArray<string> => {
+	const { op } = expr
+	if (op.kind === "make") {
+		const base = baseOf(expr.type)
+		const arm =
+			base.carrier === "variant"
+				? Option.getOrUndefined(Arr.findFirst(base.variant.arms, (a) => a.handle === op.handle))
+				: undefined
+		return arm !== undefined &&
+			sameCarriers(
+				Arr.map(args, (a) => carrierOf(a.type)),
+				Arr.map(arm.fields, (f) => carrierOf(f.type))
+			)
+			? []
+			: [`a value of an arm ${op.handle} of its variant, one argument of each of its fields' types`]
+	}
+	const [subject, ...extra] = args
+	const base = subject === undefined ? undefined : baseOf(subject.type)
+	if (base?.carrier !== "variant" || extra.length > 0) {
+		return [`a ${op.kind} of one variant`]
+	}
+	switch (op.kind) {
+		case "tag":
+			return carrierOf(expr.type) === "code" ? [] : ["a tag of its variant's roster"]
+		case "digest":
+			return carrierOf(expr.type) === "sha256" ? [] : ["a SHA-256 digest of its variant"]
+		case "field": {
+			const field = Option.getOrUndefined(
+				Arr.findFirst(
+					Arr.flatMap(base.variant.arms, (a) => (a.handle === op.handle ? a.fields : [])),
+					(f) => f.name === op.field
+				)
+			)
+			return field !== undefined && sameScalarType(field.type, expr.type)
+				? []
+				: [`the field ${op.field} of the arm ${op.handle} at its declared type`]
+		}
+	}
+}
+
+/** What the first read of a closed relation in a table takes: its key's carriers, and its fields' types read so far. */
+interface ClosedReads {
+	readonly key: ReadonlyArray<Carrier>
+	readonly fields: ReadonlyMap<string, ScalarType>
+}
+
+/**
+ * Each closed relation a table reads, by its first full-key read (a C.at's or a C.has's, else a C.row's prefix and one
+ * open field of no carrier it states) and the type of each payload field's first C.at.
+ */
+const closedReadsOf = (table: DagTable): ReadonlyMap<string, ClosedReads> => {
+	const out = new Map<
+		string,
+		{ key: ReadonlyArray<Carrier> | undefined; fields: Map<string, ScalarType> }
+	>()
+	const argCarriers = (e: TableExpr) =>
+		Arr.flatMap(e.args, (a) => {
+			const arg = exprAt(table, a)
+			return arg === undefined ? [] : [carrierOf(arg.type)]
+		})
+	for (const e of Rec.values(table.exprs)) {
+		if (e.kind !== "closedAt" && e.kind !== "closedHas" && e.kind !== "closedRow") {
+			continue
+		}
+		const reads = out.get(e.relation) ?? { key: undefined, fields: new Map() }
+		out.set(e.relation, reads)
+		if (e.kind !== "closedRow" && reads.key === undefined) {
+			reads.key = argCarriers(e)
+		}
+		if (e.kind === "closedAt" && !reads.fields.has(e.field)) {
+			reads.fields.set(e.field, e.type)
+		}
+	}
+	for (const e of Rec.values(table.exprs)) {
+		if (e.kind === "closedRow") {
+			const reads = defined(out.get(e.relation), `the reads of ${e.relation}`)
+			reads.key ??= [...argCarriers(e), "code"]
+		}
+	}
+	return new Map(
+		Arr.map(
+			[...out],
+			([relation, reads]) =>
+				[
+					relation,
+					{ key: defined(reads.key, `the key of ${relation}`), fields: reads.fields }
+				] as const
+		)
+	)
+}
+
 /**
  * The problems of an operation's or a cast's proof: the registry's overload is partial exactly where the node carries a
  * proof, and the proof kernel re-derives each precondition the registry's Totality requires from its own premises
@@ -3075,8 +3400,7 @@ const validatedTable = (table: DagTable, what: string): DagTable => {
 const proofProblems = (
 	op: OpId,
 	proof: OperationProof | undefined,
-	type: ScalarType,
-	args: ReadonlyArray<TableExpr>
+	site: ProofSite
 ): ReadonlyArray<ExprProblem> => {
 	const defined = definedness(op)
 	switch (defined.kind) {
@@ -3113,7 +3437,7 @@ const proofProblems = (
 					}
 				]
 			}
-			return operationProofHolds(proof, defined.preconditions, { type, operand: args[0]?.type })
+			return operationProofHolds(proof, defined.preconditions, site)
 				? []
 				: [
 						{
@@ -3132,10 +3456,9 @@ const proofProblems = (
 const nativeProblems = (
 	op: OpId,
 	proof: NativeProof,
-	type: ScalarType,
-	args: ReadonlyArray<TableExpr>
+	site: ProofSite
 ): ReadonlyArray<ExprProblem> =>
-	nativeProofHolds(proof, { op, type, operand: args[0]?.type })
+	nativeProofHolds(proof, op, site)
 		? []
 		: [
 				{
