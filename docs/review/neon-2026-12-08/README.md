@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main b9df32ba: 286 fixed, 40 wrong, 60 open.
+the tables below read the last such line of each finding at main 79b05b9d: 287 fixed, 40 wrong, 59 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -197,7 +197,7 @@ the tables below read the last such line of each finding at main b9df32ba: 286 f
 | [tc-runner2.2](tc-runner2.2.md) | N-TC-RUNNER | 10 | 7 | 1 | 2 | 8 | 2 | 0 |
 | [tc-runner2.3](tc-runner2.3.md) | N-TC-RUNNER | 3 | 2 | 1 | 0 | 3 | 0 | 0 |
 | [tests-oracle.1](tests-oracle.1.md) | N-ORACLE-RUNNER | 11 | 2 | 6 | 3 | 8 | 3 | 0 |
-| [tests-oracle.2](tests-oracle.2.md) | N-ORACLE-RUNNER | 13 | 5 | 5 | 3 | 11 | 1 | 1 |
+| [tests-oracle.2](tests-oracle.2.md) | N-ORACLE-RUNNER | 13 | 5 | 5 | 3 | 12 | 1 | 0 |
 | [tests-oracle.3](tests-oracle.3.md) | N-ORACLE-RUNNER | 7 | 4 | 3 | 0 | 7 | 0 | 0 |
 | [tests-oracle.4](tests-oracle.4.md) | N-ORACLE-REF | 10 | 4 | 5 | 1 | 9 | 1 | 0 |
 | [tests-oracle.5](tests-oracle.5.md) | N-ORACLE-REF | 5 | 0 | 4 | 1 | 4 | 1 | 0 |
@@ -234,7 +234,7 @@ the tables below read the last such line of each finding at main b9df32ba: 286 f
 | N-LOWER-EXIST | lower-exist.4 | 7 | 7 | 0 | 0 |
 | N-MIGRATE | cli.4, cli.5 | 4 | 4 | 0 | 0 |
 | N-ORACLE-REF | tests-oracle.4, tests-oracle.5, tests-oracle.7, tests-oracle.8 | 33 | 22 | 11 | 0 |
-| N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 26 | 4 | 1 |
+| N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 27 | 4 | 0 |
 | N-SCHEMA | roles.2, schema.1, schema.2-r3 | 13 | 7 | 6 | 0 |
 | N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 16 | 1 | 2 |
 | N-SQL | sql.1, sql.2 | 12 | 5 | 0 | 7 |
@@ -486,7 +486,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tests-oracle.2#4](tests-oracle.2.md) | secondPlan keeps the multiplier after the scaled reference gave up | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
 | [tests-oracle.2#5](tests-oracle.2.md) | Rollback failure on the reused owner session is silently ignored | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
 | [tests-oracle.2#7](tests-oracle.2.md) | Right side torn into undefined locals and ?? [] fallbacks | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
-| [tests-oracle.2#9](tests-oracle.2.md) | pattern TypedLiteral arm forces a runtime throw in inputText | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.2#9](tests-oracle.2.md) | pattern TypedLiteral arm forces a runtime throw in inputText | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed with f9efa5a2 |
 | [tests-oracle.2#10](tests-oracle.2.md) | OracleFailure misuses side for setup; fused parts checked after execution | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 20f12a63 |
 | [tests-oracle.2#11](tests-oracle.2.md) | slotValue collapses its failure modes into undefined | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 20f12a63 |
 | [tests-oracle.2#13](tests-oracle.2.md) | runOracle doc describes per-statement runs, not one multiplexed statement | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
