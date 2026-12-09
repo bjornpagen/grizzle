@@ -51,6 +51,7 @@ const compilerRefusal = (refusal: CliError): Option.Option<CompileError> => {
 		case "ConfigReadsGenerated":
 		case "InstallationsUnloaded":
 		case "AbandonedInstallation":
+		case "SchemaClaimed":
 		case "SettingRefused":
 		case "ConnectionRefused":
 		case "ConnectionFailed":

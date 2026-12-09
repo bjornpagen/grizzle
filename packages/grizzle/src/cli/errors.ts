@@ -544,8 +544,8 @@ export class SettingRefused extends Data.TaggedError("SettingRefused")<{
 }
 
 /**
- * `schemas[index]` is no schema value, does not compile, or is installed in the PostgreSQL schema `ident` of the
- * declared schema `other`, listed before it.
+ * `schemas[index]` is no schema value, does not compile, or installs a level in the PostgreSQL schema `ident`, which a
+ * level of the declared schema `other`, listed before it, is installed in too.
  */
 type SchemaEntryFault =
 	| { readonly kind: "notBuilt" }
@@ -570,7 +570,7 @@ export class SchemaEntryRefused extends Data.TaggedError("SchemaEntryRefused")<{
 			case "uncompiled":
 				return `${at} does not compile: ${fault.error.message}`
 			case "shared":
-				return `${at} (${fault.name}) and ${fault.other} are both installed over the root schema ${fault.ident}; an installation is listed once, by its top level, which installs every level below it in one migrations directory, snapshot and ledger`
+				return `${at} (${fault.name}) and ${fault.other} both install a level in the PostgreSQL schema ${fault.ident}; each PostgreSQL schema is one installation's: an installation is listed once, by its top level, which installs every level below it in one migrations directory, snapshot and ledger, and no level of one is named as a level of another`
 		}
 	}
 }
@@ -740,6 +740,23 @@ export class AbandonedInstallation extends Data.TaggedError("AbandonedInstallati
 }> {
 	override get message(): string {
 		return `${this.directory} holds the migrations of schema ${this.declared}, which ${this.by}'s first migration records as abandoned; run grizzle uninstall <config> --schema ${this.ident} where it is installed, then delete the directory: the loss of its rows was decided when ${this.by} was drafted, and it is never migrated again`
+	}
+}
+
+/**
+ * The migrations directory holds `directory`, the installation of schema `declared`, a level of which is installed in
+ * the PostgreSQL schema `schema`, which a level of the installation `other` the directory holds before it is installed
+ * in too. Each PostgreSQL schema is one installation's, so the commands over the committed files refuse the directory
+ * (committed.ts committedInstallations): no uninstall could tell whose that schema's objects are.
+ */
+export class SchemaClaimed extends Data.TaggedError("SchemaClaimed")<{
+	readonly directory: string
+	readonly declared: string
+	readonly schema: string
+	readonly other: string
+}> {
+	override get message(): string {
+		return `${this.directory} installs a level of schema ${this.declared} in the PostgreSQL schema ${this.schema}, which a level of ${this.other} is installed in too; each PostgreSQL schema is one installation's: delete the directory of the installation no database holds, or restore the migrations directory from version control`
 	}
 }
 
@@ -1075,6 +1092,7 @@ type CliReason =
 	| ConnectionEnvironmentRefused
 	| TreeRefused
 	| AbandonedInstallation
+	| SchemaClaimed
 	| TreeUnread
 	| FolderExists
 	| FolderUnwritten
@@ -1111,6 +1129,7 @@ const stageOf: { readonly [Tag in CliReason["_tag"]]: CliStage } = {
 	ConnectionEnvironmentRefused: "environment",
 	TreeRefused: "filesystem",
 	AbandonedInstallation: "filesystem",
+	SchemaClaimed: "filesystem",
 	TreeUnread: "filesystem",
 	FolderExists: "filesystem",
 	FolderUnwritten: "filesystem",
@@ -1148,6 +1167,7 @@ const fixOf: { readonly [Tag in CliReason["_tag"]]: CliFix } = {
 	ConnectionEnvironmentRefused: "environment",
 	TreeRefused: "filesystem",
 	AbandonedInstallation: "filesystem",
+	SchemaClaimed: "filesystem",
 	TreeUnread: "filesystem",
 	FolderExists: "filesystem",
 	FolderUnwritten: "filesystem",
@@ -1204,6 +1224,7 @@ export class CliError extends Data.TaggedError("CliError")<{ readonly reason: Cl
 				return undefined
 			case "TreeRefused":
 			case "AbandonedInstallation":
+			case "SchemaClaimed":
 			case "TreeUnread":
 			case "FolderExists":
 			case "FolderUnwritten":

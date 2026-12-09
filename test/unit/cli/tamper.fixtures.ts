@@ -293,6 +293,7 @@ const namedOf = (reason: CliError["reason"]): Named => {
 		case "ConfigReadsGenerated":
 		case "InstallationsUnloaded":
 		case "AbandonedInstallation":
+		case "SchemaClaimed":
 		case "SettingRefused":
 		case "SchemaEntryRefused":
 		case "LoginEntryRefused":

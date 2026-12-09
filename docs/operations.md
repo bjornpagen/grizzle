@@ -97,7 +97,10 @@ Every setting is required, and nothing else is configurable:
   `check` and `draft-key`; `migrate`, `drift`, `roles`, `uninstall` and `names` read the committed migrations directory
   alone and load no schema. Keep the config file free of static imports of the schemas.
   - **`schemas`**: the installations, at least one, each listed by its top level, which installs every level below
-    it. Two listed schemas over one root, one a level of the other among them, are refused.
+    it. Each PostgreSQL schema is one installation's: two listed schemas any of whose levels install in one PostgreSQL
+    schema (two over one root, one a level of the other, or two levels of one name over two roots) are refused, and
+    so is a migrations directory that commits two such installations, so an installation's objects are its own and
+    `grizzle uninstall --schema` drops exactly the one it names.
   - **`logins`**: every login, and through them every role and workload, each over a level of a listed schema. A login
     over a schema no listed one holds is refused; a login not listed is not installed, nor are its roles. Login and
     role names are unique across an installation.

@@ -44,7 +44,9 @@ import { servedDirectory } from "#compiler/plan/migrate.ts"
  * generate, check and draft-key (config.ts). Its `schemas` are the installations to migrate, at least one, each listed
  * by its top level, a schema(...) or schema.extend(...) value: an installation is every level of it, each in its own
  * PostgreSQL schema, and its root's PostgreSQL schema names its directory `<migrations>/<root>/` holding its
- * snapshot.json and its folders. Two listed schemas over one root, one a level of the other among them, are refused.
+ * snapshot.json and its folders. Each PostgreSQL schema is one installation's: two listed schemas any of whose levels
+ * are installed in one PostgreSQL schema are refused, two over one root and one a level of the other among them, so an
+ * installation's objects are its own and `grizzle uninstall` of one drops nothing of another.
  * Its `logins` are the login(...) values whose roles the migrations install, each over a level of a configured schema
  * (its base's content is that level's), every login and role of one installation under a name of its own, a login over a
  * schema no configured installation holds refused. A role is installed exactly with its login. Each login's workloads
@@ -240,6 +242,11 @@ export const loadedWith = (
 	}
 	/** Each configured schema as it is read; its logins are attached once the list is read. */
 	const schemas: Array<Omit<ConfiguredSchema, "logins"> & { logins: Array<ConfiguredLogin> }> = []
+	/**
+	 * The PostgreSQL schema of every level of each configured schema read so far, with the configured schema that
+	 * installs it: each PostgreSQL schema is one installation's, so a later one that claims it is refused.
+	 */
+	const claimed = new Map<string, string>()
 	for (const [i, s] of schemaValues.entries()) {
 		const built = builtSchema(s, i, file)
 		if (Result.isFailure(built)) {
@@ -247,20 +254,31 @@ export const loadedWith = (
 		}
 		const desc = built.success.desc
 		const root = rootOf(desc)
-		const installation = Result.mapError(
-			toResult(schemaInstallation(root.name, root.loc)),
+		const installed = Result.mapError(
+			Result.all(Arr.map(levelChain(desc), (l) => toResult(schemaInstallation(l.name, l.loc)))),
 			uncompiledSchema(i)
 		)
-		if (Result.isFailure(installation)) {
-			return Result.fail(installation.failure)
+		if (Result.isFailure(installed)) {
+			return Result.fail(installed.failure)
 		}
-		const ident = identifierOf(installation.success)
-		const clash = Arr.findFirst(schemas, (c) => c.ident === ident)
+		const levels = Arr.map(installed.success, identifierOf)
+		const ident = identifierOf(Arr.headNonEmpty(installed.success))
+		const clash = Arr.findFirst(levels, (level) =>
+			Option.map(Option.fromUndefinedOr(claimed.get(level)), (other) => ({ other, level }))
+		)
 		if (Option.isSome(clash)) {
 			return new SchemaEntryRefused({
 				index: i,
-				fault: { kind: "shared", name: desc.name, other: clash.value.declared, ident }
+				fault: {
+					kind: "shared",
+					name: desc.name,
+					other: clash.value.other,
+					ident: clash.value.level
+				}
 			}).pipe(cliError, Result.fail)
+		}
+		for (const level of levels) {
+			claimed.set(level, desc.name)
 		}
 		schemas.push({
 			index: i,

@@ -14,6 +14,7 @@ import {
 	cliError,
 	MetaFormat,
 	SchemaChoiceRefused,
+	SchemaClaimed,
 	type SchemaNames,
 	TreeRefused,
 	SnapshotForeign,
@@ -468,7 +469,9 @@ const abandonedBy = (
  * is no directory refused, named by its directory until its
  * snapshot names its schema; one that holds neither snapshot file nor folder is an installation `grizzle generate` has
  * not written, which holds nothing to apply, and is none; one that holds folders without its snapshot is refused, as is
- * a snapshot of another schema than its directory names. Each is read with the installation another one's first
+ * a snapshot of another schema than its directory names, and so is one a level of which is installed in a PostgreSQL
+ * schema a level of an installation read before it is installed in (SchemaClaimed): each PostgreSQL schema is one
+ * installation's, so an uninstall of one drops nothing of another. Each is read with the installation another one's first
  * migration records it abandoned by, if one does (abandonedBy), which the commands that read its folders as a target
  * refuse (unabandoned). The commands that apply what generate committed (migrate, drift, roles, uninstall) and names
  * read the installations here alone, never the configuration's schemas, which `grizzle check` holds the directory to
@@ -482,6 +485,8 @@ export const committedInstallations = Effect.fn("committedInstallations")(functi
 	FileSystem.FileSystem | Path.Path
 > {
 	const read: Array<Omit<CommittedInstallation, "abandonedBy">> = []
+	/** The PostgreSQL schema of each level of the installations read so far, with the installation that installs it. */
+	const claimed = new Map<string, Installation>()
 	for (const entry of yield* listMigrations(migrations)) {
 		const { name, path: directory } = entry
 		const tree = yield* readSchemaTree(name, entry)
@@ -506,16 +511,32 @@ export const committedInstallations = Effect.fn("committedInstallations")(functi
 				})
 			)
 		}
-		read.push({
-			installation: {
-				declared: lastNonEmpty(snapshot.levels).name,
-				root: root.name,
-				ident: root.schema,
-				directory
-			},
-			tree,
-			committed: files
-		})
+		const installation: Installation = {
+			declared: lastNonEmpty(snapshot.levels).name,
+			root: root.name,
+			ident: root.schema,
+			directory
+		}
+		const clash = Arr.findFirst(snapshot.levels, (level) =>
+			Option.map(Option.fromUndefinedOr(claimed.get(level.schema)), (other) => ({
+				schema: level.schema,
+				other
+			}))
+		)
+		if (Option.isSome(clash)) {
+			return yield* cliError(
+				new SchemaClaimed({
+					directory,
+					declared: installation.declared,
+					schema: clash.value.schema,
+					other: clash.value.other.declared
+				})
+			)
+		}
+		for (const level of snapshot.levels) {
+			claimed.set(level.schema, installation)
+		}
+		read.push({ installation, tree, committed: files })
 	}
 	const abandoned = abandonedBy(read)
 	return Arr.map(read, (r) => ({

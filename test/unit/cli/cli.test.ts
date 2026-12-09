@@ -436,6 +436,12 @@ export const theConfigurationFileGeneratedResolvesToExactlyItsSchemasLoginsAndMi
 		kept: [],
 		kills: [
 			{
+				file: "packages/grizzle/src/cli/installations.ts",
+				original: "\t\tconst clash = Arr.findFirst(levels, (level) =>\n",
+				replacement: "\t\tconst clash = Arr.findFirst([ident], (level) =>\n",
+				why: "Only an entry's root is held to the schemas listed before it, so a schema whose level takes a listed schema's name over another root is admitted: two installations claim one PostgreSQL schema, and an uninstall of either drops the other's objects."
+			},
+			{
 				file: "packages/grizzle/src/cli/config.ts",
 				original: "\tif (connection === undefined || !Effect.isEffect(passedConnection)) {",
 				replacement: '\tif (connection === undefined || typeof passedConnection !== "function") {',

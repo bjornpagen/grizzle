@@ -43,7 +43,7 @@ import {
 } from "#compiler/core/identity.ts"
 import { maxMigrationNameLength } from "#compiler/deploy/ledger/layout.ts"
 import { type FolderNaming, type MigrationName } from "#compiler/deploy/render/folder.ts"
-import { login, role } from "#compiler/public/schema.ts"
+import { login, role, schema } from "#compiler/public/schema.ts"
 import { defineConfig } from "#index.ts"
 import {
 	daysIn,
@@ -858,6 +858,7 @@ type ConfigFault =
 			readonly entry: "a relation" | "an object" | "a login"
 	  }
 	| { readonly kind: "a schema at a second version"; readonly of: number }
+	| { readonly kind: "a level of a listed schema's name over another root"; readonly of: number }
 	| { readonly kind: "a login over an unlisted schema"; readonly at: number }
 	| { readonly kind: "a login over another version"; readonly of: number; readonly at: number }
 	| { readonly kind: "a login named as a role"; readonly of: number }
@@ -902,6 +903,7 @@ export const configFaultKinds = [
 	"no schema",
 	"a schema entry no schema value",
 	"a schema at a second version",
+	"a level of a listed schema's name over another root",
 	"a login over an unlisted schema",
 	"a login over another version",
 	"a login named as a role",
@@ -962,6 +964,11 @@ const faultGens: { readonly [K in Exclude<ConfigFaultKind, "none">]: FaultGen<K>
 	}),
 	"a schema at a second version": (schemas) =>
 		map(int(0, schemas - 1), (of) => ({ kind: "a schema at a second version", of })),
+	"a level of a listed schema's name over another root": (schemas) =>
+		map(int(0, schemas - 1), (of) => ({
+			kind: "a level of a listed schema's name over another root",
+			of
+		})),
 	"a login over an unlisted schema": (_, logins) =>
 		map(int(0, logins.length), (at) => ({ kind: "a login over an unlisted schema", at })),
 	"a login over another version": (schemas, logins) => (source) => ({
@@ -1063,6 +1070,9 @@ export const sketchSpace: Steered<ConfigSketch, ConfigFeature> = steeredAt(sketc
 		fault: faultGens["a schema entry no schema value"]
 	}),
 	"a schema at a second version": sketchOf({ fault: faultGens["a schema at a second version"] }),
+	"a level of a listed schema's name over another root": sketchOf({
+		fault: faultGens["a level of a listed schema's name over another root"]
+	}),
 	"a login over an unlisted schema": sketchOf({
 		fault: faultGens["a login over an unlisted schema"]
 	}),
@@ -1256,6 +1266,11 @@ export const valueOf = (
 				logins
 			})
 		}
+		case "a level of a listed schema's name over another root": {
+			const e = defined(s.schemas[f.of], "the schema whose name the level takes")
+			const over = schema.extend([shop("CfgRoot", 1, "none").schema], e.name, [], [])
+			return answering({ schemas: [...schemas, over], logins })
+		}
 		case "a login over an unlisted schema":
 			return answering({ schemas, logins: inserted(logins, f.at, shop("CfgZ", 1, "none").server) })
 		case "a login over another version": {
@@ -1316,6 +1331,7 @@ export const expectedOf = (
 		case "a schema entry no schema value":
 			return { tag: "SchemaEntryRefused", fault: "notBuilt", index: f.at }
 		case "a schema at a second version":
+		case "a level of a listed schema's name over another root":
 			return { tag: "SchemaEntryRefused", fault: "shared", index: s.schemas.length }
 		case "a login over an unlisted schema":
 			return { tag: "LoginEntryRefused", fault: "unlisted", index: f.at }

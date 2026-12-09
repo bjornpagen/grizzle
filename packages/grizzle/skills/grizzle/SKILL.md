@@ -82,7 +82,8 @@ export default g.defineConfig({
   installation's chain records as abandoned; `roles`, `names` and `uninstall` read it.
 - `schemas` lists each installation once, by its top level: `schema.extend([Qti], "Ledger", ...)` listed as `[Ledger]`
   installs `Qti` and `Ledger` together, each level in its own PostgreSQL schema, under one migrations directory named
-  by the root, `migrations/qti/`. Listing `Qti` beside `Ledger`, or two schemas over one root, is refused.
+  by the root, `migrations/qti/`. Listing `Qti` beside `Ledger`, two schemas over one root, or two schemas with a
+  level of one name (each level's PostgreSQL schema is one installation's), is refused.
 - Every role is in exactly one login. A login may be over any level of a listed installation (`login(Qti, ...)` beside
   `login(Ledger, ...)`). The config refuses a login over a schema no listed installation holds (or over another
   version of it), and two logins or roles of one installation whose names convert alike. A login missing from `logins`
