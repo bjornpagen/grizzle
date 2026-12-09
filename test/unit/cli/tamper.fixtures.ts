@@ -339,8 +339,9 @@ interface Tampered {
 	readonly finding: Finding
 }
 
-/** Where a committed directory's tree fault lies for check: the schema's directory, left unread. */
-const unreadTree: Finding = { kind: "strayEntry", where: schemaDir }
+/** Where a committed directory's tree fault lies for check, by its finding (files-check.ts treeFindings): the schema's
+ * directory, left unread. */
+const unreadTree = (kind: Finding["kind"]): Finding => ({ kind, where: schemaDir })
 
 /** Where check reports a chain that does not end at snapshot.json. */
 const chainEnd: Finding = { kind: "chainEnd", where: `${schemaDir}/${snapshotFileName}` }
@@ -429,7 +430,7 @@ const tamper = (c: Case, dir: string, committed: Committed) =>
 				const tampered: Tampered = {
 					stage: "filesystem",
 					named: { tag: "TreeRefused", fault: "halfSnapshot", missing: manifestFileName },
-					finding: unreadTree
+					finding: unreadTree("snapshotFiles")
 				}
 				return tampered
 			}
@@ -460,7 +461,7 @@ const tamper = (c: Case, dir: string, committed: Committed) =>
 				const tampered: Tampered = {
 					stage: "filesystem",
 					named: { tag: "TreeRefused", fault: "notAFile", folder, entry: "notes" },
-					finding: unreadTree
+					finding: unreadTree("strayEntry")
 				}
 				return tampered
 			}
@@ -469,7 +470,7 @@ const tamper = (c: Case, dir: string, committed: Committed) =>
 				const tampered: Tampered = {
 					stage: "filesystem",
 					named: { tag: "TreeRefused", fault: "noMeta", folder },
-					finding: unreadTree
+					finding: unreadTree("noMeta")
 				}
 				return tampered
 			}
@@ -564,7 +565,7 @@ const tamper = (c: Case, dir: string, committed: Committed) =>
 				const tampered: Tampered = {
 					stage: "filesystem",
 					named: { tag: "TreeRefused", fault: "strayEntry", entry: "notes.txt" },
-					finding: unreadTree
+					finding: unreadTree("strayEntry")
 				}
 				return tampered
 			}
@@ -574,7 +575,7 @@ const tamper = (c: Case, dir: string, committed: Committed) =>
 				const tampered: Tampered = {
 					stage: "filesystem",
 					named: { tag: "TreeRefused", fault: "brokenParts", file: manifestFileName },
-					finding: unreadTree
+					finding: unreadTree("brokenParts")
 				}
 				return tampered
 			}
@@ -588,7 +589,7 @@ const tamper = (c: Case, dir: string, committed: Committed) =>
 				const tampered: Tampered = {
 					stage: "filesystem",
 					named: { tag: "TreeRefused", fault: "brokenParts", file: sql },
-					finding: unreadTree
+					finding: unreadTree("brokenParts")
 				}
 				return tampered
 			}
@@ -603,7 +604,7 @@ const tamper = (c: Case, dir: string, committed: Committed) =>
 				const tampered: Tampered = {
 					stage: "filesystem",
 					named: { tag: "TreeRefused", fault: "notUtf8", file: sql },
-					finding: unreadTree
+					finding: unreadTree("notUtf8")
 				}
 				return tampered
 			}

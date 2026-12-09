@@ -9,7 +9,7 @@ import {
 	committedSnapshot,
 	type Installation
 } from "#cli/committed.ts"
-import type { CliError } from "#cli/errors.ts"
+import type { CliError, TreeRefused } from "#cli/errors.ts"
 import {
 	type LoginPaths,
 	noLoginPaths,
@@ -154,6 +154,24 @@ export interface CommittedCheck {
 	readonly logins: LoginPaths
 }
 
+/**
+ * The finding a refusal of a schema's directory is (cli/errors.ts TreeRefused), by its fault: what grizzle generate
+ * never writes, an entry to remove; the snapshot's two files apart; a folder without its meta.json; parts that lay out
+ * no file; and a file that is no UTF-8, each to restore.
+ */
+const treeFindings: { readonly [K in TreeRefused["fault"]["kind"]]: PlainKind } = {
+	notDirectory: "strayEntry",
+	strayEntry: "strayEntry",
+	strayServed: "strayEntry",
+	strayDocument: "strayEntry",
+	notAFile: "strayEntry",
+	halfSnapshot: "snapshotFiles",
+	unsnapshotted: "snapshotFiles",
+	noMeta: "noMeta",
+	brokenParts: "brokenParts",
+	notUtf8: "notUtf8"
+}
+
 /** A finding of `kind` about `schema` at `where`, with its fix. */
 export const finding = (
 	schema: Installation,
@@ -164,26 +182,31 @@ export const finding = (
 
 /**
  * One schema's committed files checked, its directory as the migrations directory's listing found it (files.ts
- * schemaDirectory), compiling nothing: the folder's chain faults first, its name, then its
- * meta.json or its link; each statement that controls the transaction, each misplaced no-transaction marker and each
- * marker left to resolve; each loss left undecided; and a chain that does not end at snapshot.json. A custom migration
- * drafts nothing, so it records no decisions.
+ * schemaDirectory), compiling nothing: a directory its reading refuses one finding, of its fault (treeFindings); else
+ * the folder's chain faults first, its name, then its meta.json or its link; each statement that controls the
+ * transaction, each misplaced no-transaction marker and each marker left to resolve; each loss left undecided; and a
+ * chain that does not end at snapshot.json. A custom migration drafts nothing, so it records no decisions. A directory
+ * that cannot be read at all is no finding: it fails the check (TreeUnread).
  */
 export const checkCommitted = Effect.fn("checkCommitted")(function* (
 	schema: Installation,
 	directory: SchemaDirectory,
 	cwd: string
-): Effect.fn.Return<CommittedCheck, never, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<CommittedCheck, CliError, FileSystem.FileSystem | Path.Path> {
 	const paths = yield* Path.Path
 	const read = yield* Effect.result(readSchemaTree(schema.declared, directory))
 	if (Result.isFailure(read)) {
+		const reason = read.failure.reason
+		if (reason._tag !== "TreeRefused") {
+			return yield* read.failure
+		}
 		return {
 			findings: [
 				finding(
 					schema,
-					"strayEntry",
+					treeFindings[reason.fault.kind],
 					paths.relative(cwd, schema.directory),
-					read.failure.reason.message
+					reason.message
 				)
 			],
 			committed: Option.none(),

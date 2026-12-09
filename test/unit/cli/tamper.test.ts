@@ -98,6 +98,12 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 		],
 		kills: [
 			{
+				file: "packages/grizzle/src/cli/files-check.ts",
+				original: "\t\t\t\t\ttreeFindings[reason.fault.kind],\n",
+				replacement: '\t\t\t\t\t"strayEntry",\n',
+				why: "check reports every refusal of a schema's directory as a stray entry, its fix to remove what is to restore: a half snapshot, a folder without its meta.json, broken parts, a file of no UTF-8."
+			},
+			{
 				file: "packages/grizzle/src/adapter/boundary/files.ts",
 				original: "\t\t\t\t? Effect.fail(new NotUtf8({ path }))\n",
 				replacement: '\t\t\t\t? Effect.sync(() => out.append("\\uFFFD"))\n',

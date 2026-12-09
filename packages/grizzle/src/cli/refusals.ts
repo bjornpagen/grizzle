@@ -160,6 +160,24 @@ export const refusalText = {
 		problem: "-- grizzle: no-transaction counts only as a file's first line",
 		fix: "fix the file: move the marker to the first line, or delete it"
 	},
+	snapshotFiles: {
+		problem:
+			"the schema's directory holds one of snapshot.json and manifest.json without the other, or migration folders without either",
+		fix: "restore snapshot.json and manifest.json from git"
+	},
+	noMeta: {
+		problem: "a migration folder holds no meta.json, or a meta.json that is no file",
+		fix: "restore the folder's meta.json from git"
+	},
+	brokenParts: {
+		problem:
+			"a file's parts lay out no file grizzle generate writes: a file in parts is its parts numbered from 1 with none missing, at least two, and no whole file beside them",
+		fix: "restore the file's parts from git"
+	},
+	notUtf8: {
+		problem: "a file of the migrations directory is not UTF-8 text",
+		fix: "restore the file from git"
+	},
 	strayEntry: {
 		problem: "the migrations directory holds what grizzle generate never writes",
 		fix: "fix the file: remove it, or move it out of the migrations directory"

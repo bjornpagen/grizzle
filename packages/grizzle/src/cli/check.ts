@@ -105,8 +105,8 @@ const loginRules = {
  * The finding of a login's committed file of `kind`, at `path` in `committed` where it lies relative to `cwd`
  * (`where`), against the one generate writes under the draft's snapshot, `entry`'s: none for a file whose bytes are its
  * text's, read a block at a time and held to the text as it is read (files.ts matchesFile), one for a file whose bytes
- * part from it, and one for a login with none. A file that cannot be read is a stray entry, as a directory that cannot
- * be read is (checkCommitted).
+ * part from it, and one for a login with none. A file that cannot be read is no finding: it fails the check
+ * (TreeUnread), as a directory that cannot be read does (checkCommitted).
  */
 const loginFinding = (
 	schema: ConfiguredSchema,
@@ -114,7 +114,7 @@ const loginFinding = (
 	entry: ServedEntry,
 	committed: ReadonlyMap<string, string>,
 	where: (login: string) => string
-): Effect.Effect<ReadonlyArray<CheckFinding>, never, FileSystem.FileSystem> => {
+): Effect.Effect<ReadonlyArray<CheckFinding>, CliError, FileSystem.FileSystem> => {
 	const rules = loginRules[kind]
 	const path = committed.get(entry.login)
 	const expected = loginText(schema, entry, kind)
@@ -144,14 +144,7 @@ const loginFinding = (
 				])
 	)
 	return Effect.catchTag(stale, "PlatformError", (cause) =>
-		Effect.succeed([
-			finding(
-				schema,
-				"strayEntry",
-				where(entry.login),
-				cliError(new TreeUnread({ schema: schema.declared, directory: path, cause })).reason.message
-			)
-		])
+		Effect.fail(cliError(new TreeUnread({ schema: schema.declared, directory: path, cause })))
 	)
 }
 
@@ -191,7 +184,7 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 	compiled: CompiledSchema,
 	cwd: string,
 	phases: Phases
-): Effect.fn.Return<SchemaCheck, never, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<SchemaCheck, CliError, FileSystem.FileSystem | Path.Path> {
 	const committed = yield* checkCommitted(schema, directory, cwd)
 	const snapshot = Option.map(committed.committed, (c) => c.snapshot)
 	const draft = Option.isSome(snapshot)

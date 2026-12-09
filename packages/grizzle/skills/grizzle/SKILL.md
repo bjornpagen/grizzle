@@ -664,6 +664,10 @@ schema or workload that does not compile) are `check`'s alone.
 | a migration file runs as one transaction, or each statement alone with -- grizzle: no-transaction, and never controls the transaction itself | fix the file: delete the transaction control; SAVEPOINT and ROLLBACK TO are allowed |
 | -- grizzle: no-transaction counts only as a file's first line | fix the file: move the marker to the first line, or delete it |
 | a closed constant's literal pack was edited after it was drafted: its literal, its comment and its function's name no longer agree | restore the file from git, or regenerate; never hand-edit a literal pack |
+| the schema's directory holds one of snapshot.json and manifest.json without the other, or migration folders without either | restore snapshot.json and manifest.json from git |
+| a migration folder holds no meta.json, or a meta.json that is no file | restore the folder's meta.json from git |
+| a file's parts lay out no file grizzle generate writes: a file in parts is its parts numbered from 1 with none missing, at least two, and no whole file beside them | restore the file's parts from git |
+| a file of the migrations directory is not UTF-8 text | restore the file from git |
 | the migrations directory holds what grizzle generate never writes | fix the file: remove it, or move it out of the migrations directory |
 
 Applied files, which only `migrate` can check against the ledger:
