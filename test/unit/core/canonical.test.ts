@@ -327,7 +327,7 @@ export const aValueOutsideTheModelIsReadAndWrittenNestedToAnyDepthInEveryDirecti
 				file: "packages/engine/src/core/canonical.ts",
 				original: "\t#enter(container: object): void {",
 				replacement:
-					'\t#enter(container: object): void {\n\t\tif (this.#frames.length >= 10_000) {\n\t\t\tstop(this.#path, "a nesting at most 10000 deep")\n\t\t}',
+					'\t#enter(container: object): void {\n\t\tif (this.#frames.length >= 10_000) {\n\t\t\tstop(this.#here(), "a nesting at most 10000 deep")\n\t\t}',
 				why: "the walk refuses a value nested ten thousand containers deep as a depth; the nesting property fails, and the cycle property, which a cycle through more containers reaches."
 			},
 			{
@@ -391,7 +391,7 @@ export const aValueOutsideTheModelIsRefusedAsACycleWhereItMeetsItselfWhenItHolds
 				file: "packages/engine/src/core/canonical.ts",
 				original: "\t#enter(container: object): void {",
 				replacement:
-					'\t#enter(container: object): void {\n\t\tif (this.#frames.length >= 10_000) {\n\t\t\tstop(this.#path, "a nesting at most 10000 deep")\n\t\t}',
+					'\t#enter(container: object): void {\n\t\tif (this.#frames.length >= 10_000) {\n\t\t\tstop(this.#here(), "a nesting at most 10000 deep")\n\t\t}',
 				why: "the walk refuses a value nested ten thousand containers deep as a depth; the nesting property fails, and the cycle property, which a cycle through more containers reaches."
 			}
 		]
@@ -552,9 +552,9 @@ export const theOmittedMembersReadAValueAsItIsNowAChangedValueIsWrittenAsChanged
 			{
 				file: "packages/engine/src/core/canonical.ts",
 				original:
-					"\t\tconst out = new WellFormedWriter()\n\t\tnew Walk(options, new TextSink(out, bound), canonicalOf, rootPath, nothingCarried).of(value)\n\t\treturn out.text()\n\t})",
+					"\t\tconst out = new WellFormedWriter()\n\t\tnew Walk(options, new TextSink(out, bound), canonicalDialect, rootPath, nothingCarried).of(\n\t\t\tvalue\n\t\t)\n\t\treturn out.text()\n\t})",
 				replacement:
-					'\t\tconst remembered = typeof value === "object" && value !== null && Object.isFrozen(value)\n\t\tconst memo = remembered ? frozenTexts.get(value) : undefined\n\t\tif (memo !== undefined) {\n\t\t\treturn memo\n\t\t}\n\t\tconst out = new WellFormedWriter()\n\t\tnew Walk(options, new TextSink(out, bound), canonicalOf, rootPath, nothingCarried).of(value)\n\t\tif (remembered) {\n\t\t\tfrozenTexts.set(value, out.text())\n\t\t}\n\t\treturn out.text()\n\t})\n\nconst frozenTexts = new WeakMap<object, string>()',
+					'\t\tconst remembered = typeof value === "object" && value !== null && Object.isFrozen(value)\n\t\tconst memo = remembered ? frozenTexts.get(value) : undefined\n\t\tif (memo !== undefined) {\n\t\t\treturn memo\n\t\t}\n\t\tconst out = new WellFormedWriter()\n\t\tnew Walk(options, new TextSink(out, bound), canonicalDialect, rootPath, nothingCarried).of(\n\t\t\tvalue\n\t\t)\n\t\tif (remembered) {\n\t\t\tfrozenTexts.set(value, out.text())\n\t\t}\n\t\treturn out.text()\n\t})\n\nconst frozenTexts = new WeakMap<object, string>()',
 				why: "a frozen value's text remembered, whatever it holds since and whatever the options; the now property fails."
 			}
 		]

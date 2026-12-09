@@ -866,15 +866,15 @@ class Walk {
 	readonly #frames: Array<Frame> = []
 	readonly #options: EncodeOptions
 	readonly #sink: Sink
-	/** How the traversal reads a value: the canonical model's reading (canonicalOf), or a JSON form's (transportedOf). */
-	readonly #reading: Reading
+	/** How the traversal reads a value and writes a scalar it reads (Dialect). */
+	readonly #dialect: Dialect
 	/** The containers written from their texts rather than read (Carried). */
 	readonly #carried: Carried
 
-	constructor(options: EncodeOptions, sink: Sink, reading: Reading, base: Path, carried: Carried) {
+	constructor(options: EncodeOptions, sink: Sink, dialect: Dialect, base: Path, carried: Carried) {
 		this.#options = options
 		this.#sink = sink
-		this.#reading = reading
+		this.#dialect = dialect
 		this.#base = base
 		this.#carried = carried
 	}
@@ -910,7 +910,7 @@ class Walk {
 		written: ReadonlyMap<string, WellFormedText>,
 		write: (text: WellFormedText) => void
 	): void {
-		const read = this.#reading(root)
+		const read = this.#dialect.read(root)
 		if (typeof read !== "object" || read.kind !== "record") {
 			return stop(this.#here(), "a plain record")
 		}
@@ -1002,13 +1002,13 @@ class Walk {
 	 * the frames, which is true. No reading is undefined, a function or a symbol, so those cases hold none (never).
 	 */
 	#read(value: unknown): boolean {
-		const read = this.#reading(value)
+		const read = this.#dialect.read(value)
 		switch (typeof read) {
 			case "string":
 			case "number":
 			case "boolean":
 			case "bigint":
-				writeScalar(this.#sink, read)
+				this.#dialect.scalar(this.#sink, read)
 				return false
 			case "object":
 				return this.#object(read)
@@ -1028,7 +1028,7 @@ class Walk {
 			case "vector":
 			case "floatSpecial":
 			case "tagged":
-				writeScalar(this.#sink, read)
+				this.#dialect.scalar(this.#sink, read)
 				return false
 			case "array":
 				if (this.#written(read.items)) {
@@ -1109,6 +1109,55 @@ const writeScalar = (sink: Sink, read: ScalarReading): void => {
 			return read
 	}
 }
+
+/**
+ * What a traversal (Walk) reads a value as and writes a scalar by: the canonical model's reading and spelling, every
+ * text and digest of a value (canonicalDialect); a Description's JSON form's, a stand-in read as itself
+ * (transportDialect); or a JSON form value's own, each scalar its JSON text as it stands, a JSON form's string already
+ * the canonical form's spelling (jsonDialect). One traversal serves each, so every check and refusal is one.
+ */
+interface Dialect {
+	readonly read: Reading
+	readonly scalar: (sink: Sink, read: ScalarReading) => void
+}
+
+const canonicalDialect: Dialect = { read: canonicalOf, scalar: writeScalar }
+
+const transportDialect: Dialect = { read: transportedOf, scalar: writeScalar }
+
+/**
+ * A JSON form value as a traversal reads it: a string, a number or a boolean as itself, an array as its items and an
+ * object as its members; nothing else is one.
+ */
+const jsonFormOf = (value: unknown): CanonicalValue | Outside => {
+	switch (typeof value) {
+		case "string":
+		case "number":
+		case "boolean":
+			return value
+		case "object":
+			return isList(value)
+				? { kind: "array", items: value }
+				: isRecord(value)
+					? recordOf(value)
+					: outside(value, "a JSON form value")
+		case "bigint":
+		case "function":
+		case "symbol":
+		case "undefined":
+			return outside(value, "a JSON form value")
+	}
+}
+
+/** A JSON form value's scalar written as its JSON text, as it stands: a JSON form holds no bigint and no tagged object. */
+const writeJsonScalar = (sink: Sink, read: ScalarReading): void => {
+	if (typeof read === "bigint" || typeof read === "object") {
+		return defect("a JSON form value holds no bigint and no tagged object")
+	}
+	sink.scalar(read)
+}
+
+const jsonDialect: Dialect = { read: jsonFormOf, scalar: writeJsonScalar }
 
 /** A canonical object that is a container: an array, or a plain record (writeIdentityText). */
 export type CanonicalContainer = Extract<CanonicalObject, { readonly kind: "array" | "record" }>
@@ -1387,7 +1436,7 @@ const writeIdentityRecord = <T>(
 		} else if (read.kind === "outside") {
 			refuseValue([key], read.what)
 		} else {
-			new Walk(options, sink, canonicalOf, [key], nothingCarried).member(
+			new Walk(options, sink, canonicalDialect, [key], nothingCarried).member(
 				record,
 				memberOf(record[key])
 			)
@@ -1711,7 +1760,7 @@ export const writeTemplate = (
 			return refuseValue([], "a value, not undefined")
 		}
 		const sink = new TemplateSink(holeOf)
-		new Walk(options, sink, canonicalOf, rootPath, nothingCarried).of(value)
+		new Walk(options, sink, canonicalDialect, rootPath, nothingCarried).of(value)
 		return sink.template()
 	})
 
@@ -1818,7 +1867,7 @@ export const writeCanonical = (
 		if (value === undefined) {
 			return refuseValue([], "a value, not undefined")
 		}
-		new Walk(options, new ByteSink(out), canonicalOf, rootPath, nothingCarried).of(value)
+		new Walk(options, new ByteSink(out), canonicalDialect, rootPath, nothingCarried).of(value)
 	})
 
 /**
@@ -1837,7 +1886,7 @@ export const writeCanonicalCarrying = (
 			return refuseValue([], "a value, not undefined")
 		}
 		const sink = new ByteSink(out)
-		new Walk(options, sink, canonicalOf, rootPath, {
+		new Walk(options, sink, canonicalDialect, rootPath, {
 			texts,
 			write: (text) => sink.written(text)
 		}).of(value)
@@ -1845,7 +1894,7 @@ export const writeCanonicalCarrying = (
 
 /** The JSON form of a canonical value. */
 export const toJson = (value: unknown, options: EncodeOptions): Result.Result<Json, CompileError> =>
-	jsonBy(value, options, canonicalOf)
+	jsonBy(value, options, canonicalDialect)
 
 /**
  * The JSON form a Description crosses a process boundary in, read back as the Description it was: toJson's, but a
@@ -1854,82 +1903,26 @@ export const toJson = (value: unknown, options: EncodeOptions): Result.Result<Js
 export const transportJson = (
 	value: unknown,
 	options: EncodeOptions
-): Result.Result<Json, CompileError> => jsonBy(value, options, transportedOf)
+): Result.Result<Json, CompileError> => jsonBy(value, options, transportDialect)
 
 /** The JSON form of `value` under a reading of it. */
 const jsonBy = (
 	value: unknown,
 	options: EncodeOptions,
-	reading: Reading
+	dialect: Dialect
 ): Result.Result<Json, CompileError> =>
 	catchRefusal(() => {
 		if (value === undefined) {
 			return refuseValue([], "a value, not undefined")
 		}
 		const sink = new JsonSink()
-		new Walk(options, sink, reading, rootPath, nothingCarried).of(value)
+		new Walk(options, sink, dialect, rootPath, nothingCarried).of(value)
 		return sink.value()
 	})
 
-/**
- * Array.isArray narrows to a mutable array, which leaves ReadonlyArray<Json> in the other branch; on a Json value an
- * array is a ReadonlyArray<Json>, so this is the same check with the narrowing the Json union needs.
- */
-const isJsonArray = (value: Json): value is ReadonlyArray<Json> => Array.isArray(value)
-
-/** A JSON form container being written: an array's items, or an object's members in key order. */
-type JsonFrame =
-	| { readonly kind: "array"; readonly items: ReadonlyArray<Json>; next: number }
-	| {
-			readonly kind: "object"
-			readonly members: ReadonlyArray<readonly [string, Json]>
-			next: number
-	  }
-
-/** Writes one JSON form value: a scalar's text, or a container opened onto `frames`. */
-const writeJsonValue = (sink: TextSink, frames: Array<JsonFrame>, value: Json): void => {
-	if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-		sink.scalar(value)
-	} else if (isJsonArray(value)) {
-		sink.open("array")
-		frames.push({ kind: "array", items: value, next: 0 })
-	} else {
-		sink.open("object")
-		frames.push({
-			kind: "object",
-			members: Object.entries(value).toSorted(([a], [b]) => compareStrings(a, b)),
-			next: 0
-		})
-	}
-}
-
-/** The canonical text of a JSON form value written into `sink`, its containers opened onto a stack on the heap. */
-const writeJson = (sink: TextSink, value: Json): void => {
-	const frames: Array<JsonFrame> = []
-	writeJsonValue(sink, frames, value)
-	for (let top = frames.at(-1); top !== undefined; top = frames.at(-1)) {
-		if (top.kind === "array") {
-			const item = top.items[top.next]
-			top.next += 1
-			if (item === undefined) {
-				frames.pop()
-				sink.close("array")
-			} else {
-				writeJsonValue(sink, frames, item)
-			}
-		} else {
-			const member = top.members[top.next]
-			top.next += 1
-			if (member === undefined) {
-				frames.pop()
-				sink.close("object")
-			} else {
-				sink.key(member[0])
-				writeJsonValue(sink, frames, member[1])
-			}
-		}
-	}
-}
+/** The canonical text of a JSON form value written into `sink`, by the one traversal (Walk) over its JSON reading. */
+const writeJson = (sink: TextSink, value: Json): void =>
+	new Walk(everyProperty, sink, jsonDialect, rootPath, nothingCarried).of(value)
 
 /** The canonical text of a JSON form value; ResourceBound (stringLength) past V8's longest string. */
 export const writeCanonicalJson = (value: Json): Result.Result<WellFormedText, CompileError> =>
@@ -1965,7 +1958,9 @@ const encodeWalk = (
 			return refuseValue([], "a value, not undefined")
 		}
 		const out = new WellFormedWriter()
-		new Walk(options, new TextSink(out, bound), canonicalOf, rootPath, nothingCarried).of(value)
+		new Walk(options, new TextSink(out, bound), canonicalDialect, rootPath, nothingCarried).of(
+			value
+		)
 		return out.text()
 	})
 
@@ -2033,26 +2028,27 @@ export const encodeOver = (
 	catchRefusal(() => {
 		const out = new WellFormedWriter()
 		const sink = new TextSink(out, builtText)
-		new Walk(options, sink, canonicalOf, rootPath, nothingCarried).over(record, written, (text) =>
-			sink.written(text)
+		new Walk(options, sink, canonicalDialect, rootPath, nothingCarried).over(
+			record,
+			written,
+			(text) => sink.written(text)
 		)
 		return out.text()
 	})
 
 /**
  * The canonical text of an array whose items have the canonical texts `items`, in order: what `encode` writes of it,
- * for a text assembled from its parts' (encodeOver).
+ * for a text assembled from its parts' (encodeOver), through the sink `encode` writes by, so it is bounded as `encode`'s
+ * text is: ResourceBound (stringLength) past V8's longest string.
  */
 export const arrayText = (items: ReadonlyArray<WellFormedText>): WellFormedText => {
 	const out = new WellFormedWriter()
-	out.append(punctuation.array.open)
-	for (const [at, item] of items.entries()) {
-		if (at > 0) {
-			out.append(punctuation.comma)
-		}
-		out.append(item)
+	const sink = new TextSink(out, builtText)
+	sink.open("array")
+	for (const item of items) {
+		sink.written(item)
 	}
-	out.append(punctuation.array.close)
+	sink.close("array")
 	return out.text()
 }
 
@@ -2158,7 +2154,7 @@ export const canonicalTokens = (
 			return refuseValue([], "a value, not undefined")
 		}
 		const sink = new TokenSink()
-		new Walk(options, sink, canonicalOf, rootPath, nothingCarried).of(value)
+		new Walk(options, sink, canonicalDialect, rootPath, nothingCarried).of(value)
 		return sink.tokens()
 	})
 
