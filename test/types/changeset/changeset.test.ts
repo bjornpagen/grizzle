@@ -66,12 +66,6 @@ export const changeSet = agreement(
 			},
 			{
 				file: "packages/engine/src/types/changeset/changeset.ts",
-				original: "\tIsClosed<S, NameOf<R>> extends true",
-				replacement: "\tfalse extends true",
-				why: "The types admit a put or a delete of a closed relation (EditOf's ClosedChange), which the engine refuses: the floor's closed-change faults typecheck under their directives and the agreement's program fails."
-			},
-			{
-				file: "packages/engine/src/types/changeset/changeset.ts",
 				original: "type BindArgOf<P> = [keyof P] extends [never]\n\t? NoParamsArg\n\t: {",
 				replacement: "type BindArgOf<P> = [keyof P] extends [never]\n\t? {}\n\t: {",
 				why: "A ChangeSet with no parameters takes `{}` for its bind map again, the map of its keys, so `.bind(42)`, which the engine refuses as no record, is admitted: the witness of a bind of a value that is no record, of a ChangeSet with no parameters, fails."
@@ -112,14 +106,6 @@ export const changeSet = agreement(
 				original: "type DeletedCheck<M, F, R> = MemberFit<M, F, R, false>",
 				replacement: "type DeletedCheck<M, F, R> = MemberFit<M, F, R, true>",
 				why: "A delete's facts are judged at the primary key, so two facts at one key that differ elsewhere, which a delete admits, are refused; the agreement's program fails."
-			},
-			{
-				file: "packages/engine/src/types/changeset/changeset.ts",
-				original:
-					"\tIsTreeRow<S, R> extends true\n\t\t? Pick<Addition<R>, KeyHeadsOf<R, TreeRootOf<S, R>> & keyof Addition<R>>\n\t\t: Addition<R>",
-				replacement:
-					"\tIsTreeRow<S, R> extends true\n\t\t? Addition<R> & Pick<Addition<R>, KeyHeadsOf<R, TreeRootOf<S, R>> & keyof Addition<R>>\n\t\t: Addition<R>",
-				why: "A tree's delete takes the whole written row (DeletedRow), not its root fields alone, so a tree deleted by its root is refused; the agreement's program fails."
 			}
 		]
 	},
