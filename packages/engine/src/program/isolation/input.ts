@@ -229,10 +229,13 @@ const statedLevels = (model: LawModel): ReadonlyMap<LawId, number> =>
 	new Map(
 		model.theory.laws.map((law) => [
 			law.id,
-			Math.min(
-				...law.statements.map(
-					(i) => defined(model.owned.statements[i], "a statement of a law of the model").level
-				)
+			law.statements.reduce(
+				(lowest, i) =>
+					Math.min(
+						lowest,
+						defined(model.owned.statements[i], "a statement of a law of the model").level
+					),
+				Number.POSITIVE_INFINITY
 			)
 		])
 	)
