@@ -36,7 +36,8 @@ export const aFirstMigrationCreatesEachTableWholeEveryColumnAndOwnConstraintInIt
 		kills: [
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
-				original: '\t\tconst created = slot === "structure" ? this.created.get(key) : undefined\n',
+				original:
+					'\t\tconst created = slot === "structure" ? this.created.get(nameKey(table)) : undefined\n',
 				replacement: "\t\tconst created = undefined\n",
 				why: "A new table's law columns and own constraints go to its one ALTER TABLE after it, as the draft did before P5: its CREATE TABLE states none of them, an ALTER TABLE adds them, and the property fails."
 			},

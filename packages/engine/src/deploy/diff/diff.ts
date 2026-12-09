@@ -625,7 +625,6 @@ type Drafting =
 	| { readonly kind: "step"; readonly step: Step }
 	| { readonly kind: "created"; readonly table: CreatedTable }
 	| { readonly kind: "alteration"; readonly slot: TableSlot; readonly alteration: TableAlteration }
-	| { readonly kind: "fill"; readonly fill: TableFill }
 
 /**
  * A table this migration creates, as the visits draft it: its CREATE TABLE, and the subcommands of its Structure
@@ -640,17 +639,17 @@ interface CreatedTable {
 }
 
 /** A table's fill of its set-aside fields (SetAside) in structure.fill, as the visits draft it: its first field, which
- * places it, and the rest in the order the visits set them aside. */
+ * places it among the fills, and the rest in the order the visits set them aside; and the table's one Structure
+ * alteration, which adds each set-aside column (Differ setAside). */
 interface TableFill {
 	readonly table: ObjectName
 	readonly first: SetAside
 	readonly rest: Array<SetAside>
+	readonly structure: TableAlteration
 }
 
-/** Each set-aside field of a table by its name, with its set-aside column's: none for a table that sets none aside. */
+/** Each set-aside field of a table by its name, with its set-aside column's. */
 type AsideColumns = ReadonlyMap<string, string>
-
-const noAside: AsideColumns = new Map()
 
 /** The fields a fill sets aside, by name, each with its set-aside column. */
 const asideColumnsOf = (fill: TableFill): AsideColumns =>
@@ -713,12 +712,38 @@ const byPass = mapInput(compareNumbers, (a: AlterTableAction) =>
 	alterTablePasses.indexOf(alterationPass(a))
 )
 
+/** A table's Structure alteration beside its fill, as its one ALTER TABLE runs (filledAlteration). */
+interface FilledAlteration {
+	readonly fill: TableFill
+	/** The alteration's subcommands, each read through the fill's set-aside columns (asideSubcommand). */
+	readonly subcommands: NonEmptyReadonlyArray<AlterTableAction>
+	/** The generated columns among them added with no NOT NULL, which the fill's settling sets (asideSubcommand). */
+	readonly checked: ReadonlyArray<string>
+}
+
+/** The Structure alteration of a fill's table read through the fill's set-aside columns, each subcommand once, for the
+ * alteration's draft and the fill's settling both. */
+const filledAlteration = (fill: TableFill): FilledAlteration => {
+	const aside = asideColumnsOf(fill)
+	const read = mapNonEmpty([fill.structure.first, ...fill.structure.rest], (a) =>
+		asideSubcommand(a, aside)
+	)
+	return {
+		fill,
+		subcommands: mapNonEmpty(read, (r) => r.alteration),
+		checked: read.flatMap((r) => r.checked)
+	}
+}
+
 /** The draft of a table's alteration, its subcommands in pass order, each added column after the columns its
  * generation reads (inPassOrder): the one ALTER TABLE PostgreSQL runs as written. */
-const alterationDraft = (a: TableAlteration, aside: AsideColumns): Action => ({
+const alterationDraft = (
+	table: ObjectName,
+	subcommands: NonEmptyReadonlyArray<AlterTableAction>
+): Action => ({
 	kind: "alteration",
-	table: a.table,
-	actions: inPassOrder(a, aside)
+	table,
+	actions: inPassOrder(subcommands)
 })
 
 /** An alteration's subcommands as its one ALTER TABLE runs them (alterationDraft): in pass order, each added column
@@ -726,11 +751,9 @@ const alterationDraft = (a: TableAlteration, aside: AsideColumns): Action => ({
  * generation read as its column is added. Each subcommand's added column and the columns its generation reads are read
  * once, before dependencyOrder compares every pair. */
 const inPassOrder = (
-	a: TableAlteration,
-	aside: AsideColumns
+	subcommands: NonEmptyReadonlyArray<AlterTableAction>
 ): NonEmptyReadonlyArray<AlterTableAction> => {
-	const read = mapNonEmpty([a.first, ...a.rest], (x) => {
-		const alteration = asideSubcommand(x, aside).alteration
+	const read = mapNonEmpty(subcommands, (alteration) => {
 		const column = addedColumn(alteration)
 		return { alteration, adds: column?.name, reads: new Set(generationColumns(column?.generated)) }
 	})
@@ -751,20 +774,14 @@ const inPassOrder = (
  * then its settling, in structure.settle, after every table's fill, so a fill that joins another table's old column,
  * a field set aside or declared dropped, reads it still standing under its name: the fields' old columns dropped; each
  * set-aside column renamed into its field's name; then one ALTER TABLE setting the NOT NULL of each field and of each
- * generated column over one (asideSubcommand's `checked`, read off the table's Structure alteration `structure`).
+ * generated column over one (FilledAlteration `checked`).
  */
 const fillSteps = (
-	fill: TableFill,
-	structure: TableAlteration | undefined,
-	aside: AsideColumns,
+	{ fill, checked }: FilledAlteration,
 	generation: TableGeneration
 ): ReadonlyArray<Step> => {
 	const t = fill.table
 	const fields = mapNonEmpty([fill.first, ...fill.rest], (f) => f)
-	const checked =
-		structure === undefined
-			? []
-			: [structure.first, ...structure.rest].flatMap((a) => asideSubcommand(a, aside).checked)
 	const settled = (s: SqlStatement): Step => ({ slot: "structure.settle", draft: statement(s) })
 	return [
 		{
@@ -825,6 +842,32 @@ const alteredBy = (
 	}
 }
 
+/** The steps one drafting stands for: a step itself, a table's CREATE TABLE, or a table's alteration as drafted until
+ * now, a Structure alteration beside a fill read through the fill's set-aside columns (`filled`, by table key). */
+const stepsOf = (
+	d: Drafting,
+	filled: ReadonlyMap<NameKey, FilledAlteration>
+): ReadonlyArray<Step> => {
+	switch (d.kind) {
+		case "step":
+			return [d.step]
+		case "created":
+			return [{ slot: "structure", draft: statement(wholeTable(d.table.create, d.table.inline)) }]
+		case "alteration": {
+			const beside = d.slot === "structure" ? filled.get(nameKey(d.alteration.table)) : undefined
+			return [
+				{
+					slot: d.slot,
+					draft: alterationDraft(
+						d.alteration.table,
+						beside === undefined ? [d.alteration.first, ...d.alteration.rest] : beside.subcommands
+					)
+				}
+			]
+		}
+	}
+}
+
 class Differ {
 	readonly input: DiffInput
 	readonly schema: string
@@ -843,7 +886,8 @@ class Differ {
 	/** The keys structure.constraints adds again after their conversion (ownConstraint): a foreign key onto one is its
 	 * own statement after the key's (foreignKey). */
 	readonly constrainedKeys = new Set<KeyAfter>()
-	/** Each table's fill of its set-aside fields, by table key (setAside). */
+	/** Each table's fill of its set-aside fields, by table key, in the order the visits set their first fields aside
+	 * (setAside), the order drafted() places them in. */
 	readonly fills = new Map<NameKey, TableFill>()
 	/** Each target table's generation as a fill's UPDATE meets it (laws/model/generation.ts). */
 	readonly generationOf: (table: ObjectName) => TableGeneration
@@ -1341,21 +1385,31 @@ class Differ {
 		table: ObjectName,
 		actions: NonEmptyReadonlyArray<AlterTableAction>
 	): void {
-		const key = nameKey(table)
-		const created = slot === "structure" ? this.created.get(key) : undefined
+		const created = slot === "structure" ? this.created.get(nameKey(table)) : undefined
 		const altering = notInline(actions, created?.inline)
-		if (!isNonEmpty(altering)) {
-			return
+		if (isNonEmpty(altering)) {
+			this.altered(slot, table, altering)
 		}
+	}
+
+	/** The one alteration of `table` in `slot`, `actions` added to it: the one it holds, or a new one, which stands at
+	 * the place of `actions`. */
+	altered(
+		slot: TableSlot,
+		table: ObjectName,
+		actions: NonEmptyReadonlyArray<AlterTableAction>
+	): TableAlteration {
+		const key = nameKey(table)
 		const held = this.alterations[slot].get(key)
 		if (held !== undefined) {
-			appendAll(held.rest, altering)
-			return
+			appendAll(held.rest, actions)
+			return held
 		}
-		const [first, ...rest] = altering
+		const [first, ...rest] = actions
 		const alteration: TableAlteration = { table, first, rest }
 		this.alterations[slot].set(key, alteration)
 		this.drafting.push({ kind: "alteration", slot, alteration })
+		return alteration
 	}
 
 	/** A statement that keeps its own place in its slot, after the alteration of its table there: a foreign key onto a
@@ -1364,41 +1418,25 @@ class Differ {
 		this.drafting.push({ kind: "step", step: { slot, draft: statement(s) } })
 	}
 
-	/** The steps drafted so far, each table's alteration at its place with every subcommand drafted until now. */
+	/** The steps drafted so far, each table's alteration at its place with every subcommand drafted until now, then each
+	 * table's fill in the order the visits set their first fields aside, each fill's table's Structure alteration read
+	 * through its set-aside columns once (filledAlteration). Only fills draft into structure.fill and structure.settle,
+	 * so the run order (stepOrder) places them as it would at their own places. */
 	drafted(): ReadonlyArray<Step> {
-		return this.drafting.flatMap((d) => this.stepsOf(d))
-	}
-
-	/** The steps one drafting stands for: a step itself, a table's alteration as drafted until now, or a table's fill's. */
-	stepsOf(d: Drafting): ReadonlyArray<Step> {
-		switch (d.kind) {
-			case "step":
-				return [d.step]
-			case "created":
-				return [{ slot: "structure", draft: statement(wholeTable(d.table.create, d.table.inline)) }]
-			case "alteration":
-				return [{ slot: d.slot, draft: alterationDraft(d.alteration, this.asideOf(d)) }]
-			case "fill":
-				return fillSteps(
-					d.fill,
-					this.alterations.structure.get(nameKey(d.fill.table)),
-					asideColumnsOf(d.fill),
-					this.generationOf(d.fill.table)
-				)
-		}
-	}
-
-	/** The set-aside fields an alteration's generated columns read through: its table's fill's, in Structure alone. */
-	asideOf(d: Extract<Drafting, { readonly kind: "alteration" }>): AsideColumns {
-		const fill = d.slot === "structure" ? this.fills.get(nameKey(d.alteration.table)) : undefined
-		return fill === undefined ? noAside : asideColumnsOf(fill)
+		const filled = new Map(
+			[...this.fills].map(([key, fill]) => [key, filledAlteration(fill)] as const)
+		)
+		return [
+			...this.drafting.flatMap((d) => stepsOf(d, filled)),
+			...[...filled.values()].flatMap((f) => fillSteps(f, this.generationOf(f.fill.table)))
+		]
 	}
 
 	/** A field of `t` set aside (SetAside): its set-aside column added in the table's one Structure alteration, with no
 	 * NOT NULL and no default, so it changes the catalog alone, and the field joined to the table's fill in
 	 * structure.fill, which stands at the place of the table's first. */
 	setAside(t: ObjectName, field: SetAside): void {
-		this.alter("structure", t, [
+		const structure = this.altered("structure", t, [
 			{
 				kind: "addColumnUnchecked",
 				column: {
@@ -1415,9 +1453,7 @@ class Differ {
 			held.rest.push(field)
 			return
 		}
-		const fill: TableFill = { table: t, first: field, rest: [] }
-		this.fills.set(key, fill)
-		this.drafting.push({ kind: "fill", fill })
+		this.fills.set(key, { table: t, first: field, rest: [], structure })
 	}
 
 	sql(slot: Slot, statements: ReadonlyArray<SqlStatement>): void {
