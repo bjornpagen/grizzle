@@ -19,13 +19,18 @@
  *   first, then, once the clock reaches the instant, the error `tokenExpired` and `end`, a run in flight then
  *   interrupted; one pulled at or past it ends at once. Oracle: the expiry instant.
  *
+ * - A read's end ends its subscription: a run that fails, or its token's expiry, met through its stream or a turn,
+ *   answers its error and `end`, leaves its state `ended`, and a change after it runs no read, every later turn
+ *   answering the same error and `end`. Oracle: the subscription's states, clean, marked and ended.
+ *
  * Features: a keyed subscription reached, a table-wide one reached, a commit reaching no subscription, a fail-closed
  * table key, a pull after several commits, a batch removing a row, and a marked subscription
- * whose value the commits left as it was; for expiry, a change sent before it and none.
+ * whose value the commits left as it was; for expiry, a change sent before it and none; for a read's end, a failed
+ * run, an expiry, and each through the stream and through a turn.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { array, boolean, int } from "@bjornpagen/testing/gen"
+import { array, boolean, element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Clock, Duration, Effect, Fiber, Option, Stream } from "effect"
 import { TestClock } from "effect/testing"
@@ -38,6 +43,10 @@ import {
 	changeGen,
 	column,
 	type Expiring,
+	endCauses,
+	type Ending,
+	endWays,
+	expiresAt,
 	type Feature,
 	keysOf,
 	matches,
@@ -46,8 +55,10 @@ import {
 	type Row,
 	rowGen,
 	rowsOf,
+	runFailure,
 	type Step,
 	table,
+	tagOf,
 	upsertsOf
 } from "#test/unit/live/subscriptions.fixtures.ts"
 
@@ -341,6 +352,141 @@ export const theLiveRegistryALiveReadEndsWithTokenExpiredAtItsTokensExpiryEachCh
 					original: '\t\t\t\tif (Result.isFailure(opened) || standing.kind !== "open") {',
 					replacement: '\t\t\t\tif (Result.isFailure(opened) || standing.kind === "open") {',
 					why: "Operator mutant (comparison) at packages/grizzle/src/adapter/live/subscriptions.ts:340 in register: `!==` becomes `===`; the property fails (lane CATCH, grizzle 0baff5d6)."
+				}
+			]
+		}
+	)
+
+/**
+ * A live read whose run fails or whose token expires ends its subscription, through its stream or a turn: its state is
+ * `ended`, and a change that touches it after the end runs no read, its every later turn answering the same error and
+ * `end`.
+ */
+export const theLiveRegistryAReadWhoseRunFailsOrWhoseTokenExpiresEndsItsSubscriptionAndRunsNoReadAfterItsEnd =
+	property.exhaust(
+		finite((s) => ({ cause: s.draw(element(endCauses)), way: s.draw(element(endWays)) })),
+		{
+			box: "a failed run or an expiry, met through the read's stream or a turn",
+			needs: {},
+			situations: [
+				"a failed run",
+				"an expiry",
+				"an end through the stream",
+				"an end through a turn"
+			] satisfies ReadonlyArray<Reached<Ending>>,
+			check:
+				(_, c: Case<Ending>) =>
+				({ cause, way }) =>
+					Effect.scoped(
+						Effect.gen(function* () {
+							const clock = yield* TestClock.make()
+							return yield* Effect.provideService(
+								Effect.gen(function* () {
+									const opened: { sink: ChangeSink | undefined } = { sink: undefined }
+									const source: ChangeSource = {
+										open: (sink) =>
+											Effect.sync(() => {
+												opened.sink = sink
+											})
+									}
+									const registry = yield* makeSubscriptions(source)
+									yield* clock.setTime(0)
+									const runs = { count: 0, failing: false }
+									const reach = { kind: "whole" } as const
+									const live = yield* registry.register({
+										read: Stream.suspend(() => {
+											runs.count += 1
+											return Stream.fromIterable<ListEvent<Row>>(
+												runs.failing
+													? [
+															{ _tag: "reset", key: ["id"] },
+															{ _tag: "error", error: runFailure }
+														]
+													: [{ _tag: "reset", key: ["id"] }, { _tag: "ready" }]
+											)
+										}),
+										answer,
+										keys: keysOf(reach),
+										expiry: { kind: "at", epochMillis: expiresAt }
+									})
+									yield* Stream.runCollect(live.initial)
+									const sink = opened.sink
+									assert.ok(sink !== undefined, "registering opened the source")
+									const touch = (): void => {
+										sink.touched({ kind: "table", table })
+									}
+									c.note(cause === "run" ? "a failed run" : "an expiry")
+									c.note(way === "stream" ? "an end through the stream" : "an end through a turn")
+									const expected = cause === "run" ? "failed" : "tokenExpired"
+									if (cause === "run") {
+										runs.failing = true
+										touch()
+									}
+									const endedVia =
+										way === "stream"
+											? Effect.gen(function* () {
+													const pull = yield* Stream.toPull(live.changes)
+													const waiting = yield* Effect.forkChild(pull)
+													if (cause === "expiry") {
+														yield* clock.adjust(Duration.millis(expiresAt))
+													}
+													const events = yield* Fiber.join(waiting)
+													return Arr.fromIterable(events)
+												})
+											: Effect.gen(function* () {
+													if (cause === "expiry") {
+														touch()
+														yield* clock.adjust(Duration.millis(expiresAt))
+													}
+													const turned = yield* live.turn
+													assert.ok(
+														Option.isSome(turned),
+														"the turn of a marked read answers its end"
+													)
+													return turned.value
+												})
+									const ended = yield* endedVia
+									assert.deepEqual(
+										Arr.map(ended, tagOf),
+										[`error ${expected}`, "end"],
+										"the read ends with its error, then end"
+									)
+									const standing = yield* live.state
+									assert.equal(standing, "ended", "the read's end ends its subscription")
+									const ran = runs.count
+									touch()
+									const touched = yield* live.state
+									assert.equal(touched, "ended", "a change after the end leaves it ended")
+									const later = yield* live.turn
+									assert.ok(Option.isSome(later), "a turn after the end answers it")
+									assert.deepEqual(
+										Arr.map(later.value, tagOf),
+										[`error ${expected}`, "end"],
+										"a turn after the end answers the same error and end"
+									)
+									assert.equal(runs.count, ran, "no read runs after the end")
+								}),
+								Clock.Clock,
+								clock
+							)
+						})
+					),
+			oracle: { kind: "specification", name: "the subscription's states: clean, marked, ended" },
+			kept: [],
+			kills: [
+				{
+					file: "packages/grizzle/src/adapter/live/subscriptions.ts",
+					original: "\t\t\t\t\t\t\t\t\t\treturn ending(after.error)\n",
+					replacement:
+						'\t\t\t\t\t\t\t\t\t\treturn Effect.succeed({ kind: "ended", error: after.error })\n',
+					why: "A failed run answers its end without ending the subscription, as subscriptions.ts did: its state stays clean, and a later mark runs the read again after its end; the ending property fails."
+				},
+				{
+					file: "packages/grizzle/src/adapter/live/subscriptions.ts",
+					original: "const expired = Effect.suspend(() => ending(tokenExpired()))",
+					replacement:
+						'const expired = Effect.succeed({ kind: "ended", error: tokenExpired() } as const)',
+					why: "An expiry answers its end without ending the subscription, as subscriptions.ts did; the ending property fails."
 				}
 			]
 		}

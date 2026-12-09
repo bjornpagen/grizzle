@@ -64,12 +64,18 @@ const markSubscription = (subscription: Subscription): void => {
 	}
 }
 
-/** The subscription ended with `error`, unless it already ended. */
-const endSubscription = (subscription: Subscription, error: AnswerFailure<"live">): void => {
-	if (subscription.state.kind !== "ended") {
-		subscription.state = { kind: "ended", error }
-		wake(subscription)
+/** The subscription ended with `error`, unless it already ended: the error it stands ended with, its first. */
+const endSubscription = (
+	subscription: Subscription,
+	error: AnswerFailure<"live">
+): AnswerFailure<"live"> => {
+	const state = subscription.state
+	if (state.kind === "ended") {
+		return state.error
 	}
+	subscription.state = { kind: "ended", error }
+	wake(subscription)
+	return error
 }
 
 /** The subscription's state once it is no longer clean: marked, or ended. */
@@ -259,24 +265,25 @@ type Ran<Row extends object, E> =
 	| Turn<Row, E>
 	| { readonly kind: "unchanged"; readonly value: KeyedList<Row> }
 
-/** What a read's token's expiry ends it with. */
-const expired = { kind: "ended", error: tokenExpired() } as const
-
 /**
- * `effect` bounded by `expiry`: at the expiry's instant it is interrupted and `expiredAs` answers in its place, and at
+ * `effect` bounded by `expiry`: at the expiry's instant it is interrupted and `expired` answers in its place, and at
  * once when the instant has passed.
  */
-const expiring = <A>(expiry: Expiry, effect: Effect.Effect<A>, expiredAs: A): Effect.Effect<A> => {
+const expiring = <A>(
+	expiry: Expiry,
+	effect: Effect.Effect<A>,
+	expired: Effect.Effect<A>
+): Effect.Effect<A> => {
 	switch (expiry.kind) {
 		case "never":
 			return effect
 		case "at":
 			return Effect.flatMap(Clock.currentTimeMillis, (now) =>
 				now >= expiry.epochMillis
-					? Effect.succeed(expiredAs)
+					? expired
 					: Effect.raceFirst(
 							effect,
-							Duration.millis(expiry.epochMillis - now).pipe(Effect.sleep, Effect.as(expiredAs))
+							Duration.millis(expiry.epochMillis - now).pipe(Effect.sleep, Effect.andThen(expired))
 						)
 			)
 	}
@@ -397,13 +404,31 @@ export const makeSubscriptions = (
 					Stream.onEnd(
 						Effect.sync(() => {
 							const folded = answer.settle(seen)
-							if (folded._tag === "ready") {
-								holding.value = folded.value
+							switch (folded._tag) {
+								case "ready":
+									holding.value = folded.value
+									break
+								case "failed":
+									endSubscription(subscription, folded.error)
+									break
+								case "opening":
+								case "provisional":
+									break
 							}
 							Deferred.doneUnsafe(first, Effect.succeed(folded))
 						})
 					)
 				)
+
+				/**
+				 * The subscription ended with `error` (endSubscription), the one way a turn ends it: the turn of its end,
+				 * the error it stands ended with, the first, so every later turn, `state` and a mark read it ended.
+				 */
+				const ending = (error: AnswerFailure<"live">): Effect.Effect<Turn<Row, E>> =>
+					Effect.sync(() => ({ kind: "ended", error: endSubscription(subscription, error) }))
+
+				/** The turn of the read's token's expiry: the subscription ended with tokenExpired. */
+				const expired = Effect.suspend(() => ending(tokenExpired()))
 
 				/** The value the subscription's client holds: the one its initial run or its last batch left. */
 				const holding: { value: KeyedList<Row> | undefined } = { value: undefined }
@@ -434,7 +459,7 @@ export const makeSubscriptions = (
 										)
 									}
 									case "failed":
-										return Effect.succeed({ kind: "ended", error: after.error })
+										return ending(after.error)
 									case "opening":
 									case "provisional":
 										return Effect.sync(() =>

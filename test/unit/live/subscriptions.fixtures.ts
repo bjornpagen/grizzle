@@ -12,7 +12,7 @@ import {
 	opening,
 	type ShapeFailure
 } from "#compiler/live/index.ts"
-import { admittedIdentifier, type RouteKey } from "#compiler/plan/runtime.ts"
+import { admittedIdentifier, callError, type RouteKey } from "#compiler/plan/runtime.ts"
 
 /** A row of the model table: its key, its group, its payload. */
 export interface Row {
@@ -132,3 +132,26 @@ export type Feature =
 
 /** The features an expiry case shows. */
 export type Expiring = "a change sent before the expiry" | "no change before the expiry"
+
+/** What ends a read in the ending property: a run that fails, or its token's expiry. */
+export const endCauses = ["run", "expiry"] as const
+
+/** Where a read's end is met: its stream's pull, or a turn. */
+export const endWays = ["stream", "turn"] as const
+
+/** The features an ending case shows. */
+export type Ending =
+	| "a failed run"
+	| "an expiry"
+	| "an end through the stream"
+	| "an end through a turn"
+
+/** The instant the ending property's token expires, in the test clock's milliseconds. */
+export const expiresAt = 10
+
+/** The error a failing run of the ending property's read ends with. */
+export const runFailure = callError("failed", { message: "a run the test fails" })
+
+/** An event's tag, an error's with its kind. */
+export const tagOf = (event: ListEvent<Row>): string =>
+	event._tag === "error" ? `error ${event.error._tag}` : event._tag
