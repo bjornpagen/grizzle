@@ -53,7 +53,8 @@ import {
 	tableConstraints,
 	type Target,
 	type Update,
-	functionColumnNames
+	functionColumnNames,
+	clauseFree
 } from "#compiler/sql/ast.ts"
 import { amongRows, domainPredicate, types } from "#compiler/sql/build.ts"
 import { type Lexed, lex, type Token } from "#compiler/sql/lexer.ts"
@@ -1987,7 +1988,7 @@ class StatementAuditor {
 				return
 			case "perform":
 				this.at("query", () => {
-					embeddedSelect({ kind: "select", with: undefined, ...statement.query })
+					embeddedSelect({ kind: "select", with: undefined, fence: undefined, ...statement.query })
 				})
 				return
 			case "wholeReads":
@@ -2861,12 +2862,8 @@ const clausesBelow = (body: OperandBody): OperandSelect | undefined => {
 	return undefined
 }
 
-/** Whether a query carries a WITH or a tail clause. */
-const hasClauses = (select: OperandSelect): boolean =>
-	select.with !== undefined ||
-	select.orderBy.length > 0 ||
-	select.limit !== undefined ||
-	select.offset !== undefined
+/** Whether a query carries a WITH, a tail clause or a fence. */
+const hasClauses = (select: OperandSelect): boolean => !clauseFree(select)
 
 export interface StatementAudit {
 	readonly violations: ReadonlyArray<SqlViolation>

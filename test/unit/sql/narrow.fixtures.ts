@@ -130,12 +130,12 @@ const coreOf = (shape: NarrowShape): SelectCore => {
 	}
 }
 
-/** The listed relation's query: its core, fenced by OFFSET 0 where it is a derived table, two arms of it in a UNION ALL. */
+/** The listed relation's query: its core, fenced (a barrier, OFFSET 0) where it is a derived table, two arms of it in a UNION ALL. */
 const listedOf = (shape: NarrowShape): OperandSelect => {
 	const body = coreOf(shape)
 	switch (shape.holder) {
 		case "derived":
-			return { ...operandSelect(body), offset: lit.int(0, types.bigint) }
+			return { ...operandSelect(body), fence: "barrier" }
 		case "cte":
 			return operandSelect(body)
 		case "unionAll":

@@ -388,7 +388,8 @@ const readsCte = (arm: OperandBody, name: string): boolean => {
 			body: arm,
 			orderBy: [],
 			limit: undefined,
-			offset: undefined
+			offset: undefined,
+			fence: undefined
 		},
 		{
 			...inertVisitor,

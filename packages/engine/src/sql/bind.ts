@@ -27,7 +27,8 @@
  *   row between the probe and the write; or the inner of a nested loop over those items, by the index its bindings
  *   lead (`written`).
  * Every other item of a level (a derived table, a CTE's scan, a function's, arrays' or VALUES rows) is planned apart
- * under its alias: a derived table PostgreSQL would pull up is fenced (OFFSET 0), each conjunct of its reader that reads
+ * under its alias: a derived table PostgreSQL would pull up is fenced (sql/ast.ts Fence: a barrier, OFFSET 0, in a
+ * served statement's text; apart, an unread WITH, in a world view's body, Binder `#fence`), each conjunct of its reader that reads
  * it beside values its place fixes, and that its query takes, pushed into it first, which binds its reads where it
  * fixes their columns; a conjunct joining it to an earlier item of its level is pushed only where it keys a stored
  * read of the table's query, the table then read per row at that key, and otherwise stays the level's, a set join's, so
@@ -74,6 +75,7 @@ import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { compareValues } from "#compiler/scalar/values/identity.ts"
 import { uuidIn } from "#compiler/scalar/values/uuid.ts"
 import {
+	clauseFree,
 	type AccessTag,
 	type Among,
 	type BinaryOperator,
@@ -85,6 +87,8 @@ import {
 	type Delete,
 	type DrivenColumn,
 	type Expr,
+	type Fence,
+	fenceStated,
 	type FromItem,
 	type FromSource,
 	type Insert,
@@ -188,7 +192,7 @@ import {
 	printPlannedQuery,
 	printStatement
 } from "#compiler/sql/print.ts"
-import { clauseFree, fenced, simpleCore } from "#compiler/sql/pull-up.ts"
+import { fenced, simpleCore } from "#compiler/sql/pull-up.ts"
 import {
 	type AccessIndexRequest,
 	type AccessKeys,
@@ -1705,10 +1709,7 @@ const impliedMembership = (b: Binding, by: Binding, written: string, here: Env):
 	if (
 		!isBareColumn(by.side, written, by.column) ||
 		reading === undefined ||
-		q.with !== undefined ||
-		q.orderBy.length > 0 ||
-		q.limit !== undefined ||
-		q.offset !== undefined ||
+		!clauseFree(q) ||
 		body.kind !== "core" ||
 		(body.distinct !== true && body.distinct !== false) ||
 		body.where !== undefined ||
@@ -2241,7 +2242,7 @@ interface OrderIntent {
 
 /**
  * The count each seek of a level's split read takes (OrderIntent `take`, Binder `tableEntry`): the level's LIMIT
- * `limit` past its OFFSET `offset`, a fence alone none (`fenceOnly`), where the level `c` orders one read's rows alone,
+ * `limit` past its OFFSET `offset`, where the level `c` orders one read's rows alone,
  * a simple core (sql/pull-up.ts simpleCore: no DISTINCT, grouping, aggregate, window or set-returning target) of one
  * entry and no membership among its items. The first k rows of a UNION ALL of disjoint seeks in an order lie among
  * the first k of each seek in that order (lower/shapes/union armBoundedUnion's argument), so each seek may take them
@@ -2252,7 +2253,7 @@ const seekTake = (c: SelectCore, limit: Expr, offset: Expr | undefined): Expr | 
 	simpleCore(operandSelect(c)) !== undefined &&
 	entriesOf(c.from).length === 1 &&
 	c.among.length === 0
-		? offset === undefined || fenceOnly(offset)
+		? offset === undefined
 			? limit
 			: binary("+", limit, offset)
 		: undefined
@@ -4176,7 +4177,7 @@ const takenThrough = (
 		inner.with !== undefined ||
 		inner.orderBy.length > 0 ||
 		inner.limit !== undefined ||
-		(inner.offset !== undefined && !fenceOnly(inner.offset)) ||
+		inner.offset !== undefined ||
 		body.kind !== "core" ||
 		body.groupBy.length > 0 ||
 		body.having !== undefined
@@ -4275,14 +4276,15 @@ const readsAtOwnLevel = (q: OperandSelect): boolean => {
 
 /**
  * A query a level PostgreSQL names reads through one item of the scope's (see the header): where it reads at its own
- * level (`readsAtOwnLevel`), the query whole is a derived table under a fresh alias, fenced by an OFFSET 0 where it
- * states none, so neither PostgreSQL nor the fold of pass-through projections (sql/print.ts foldedCore) takes it into
+ * level (`readsAtOwnLevel`), the query whole is a derived table under a fresh alias, fenced by the scope's fence
+ * (Binder `#fence`) where it states none of its own (`fenceStated`), so neither PostgreSQL nor the fold of pass-through
+ * projections (sql/print.ts foldedCore) takes it into
  * the wrapper, its outputs given fresh names `c<n>` and read back under their own where its reader reads them by name
  * (`named`), a set operation's arm's, and bare where it reads them by place, a sublink's, so its rows, its multiplicity
  * and every name a reader reads are the query's.
  */
-const wrapped = (q: OperandSelect, named: boolean): OperandSelect =>
-	readsAtOwnLevel(q) ? wrapper(q, named) : q
+const wrapped = (q: OperandSelect, named: boolean, fence: Fence): OperandSelect =>
+	readsAtOwnLevel(q) ? wrapper(q, named, fence) : q
 
 /**
  * Whether PostgreSQL pulls a set operation's arm up into the append relation of its UNION ALL as its one item
@@ -4312,7 +4314,8 @@ const appendMember = (q: OperandSelect): boolean => {
  * through one item of the scope's (`wrapper`), so the arm is one under every set operation, its item the member
  * PostgreSQL pulls up into a UNION ALL's append relation, and a level of the scope's where PostgreSQL plans it apart.
  */
-const armed = (q: OperandSelect): OperandSelect => (appendMember(q) ? q : wrapper(q, true))
+const armed = (q: OperandSelect, fence: Fence): OperandSelect =>
+	appendMember(q) ? q : wrapper(q, true, fence)
 
 /**
  * Whether PostgreSQL pulls the derived table of this query up into its reader's level as an append relation
@@ -4340,8 +4343,8 @@ const readsCte = (q: OperandSelect, name: string): boolean => {
 	return reads
 }
 
-/** The query `q` read through one item of the scope's, whatever it reads (`wrapped`). */
-const wrapper = (q: OperandSelect, named: boolean): OperandSelect => {
+/** The query `q` read through one item of the scope's, whatever it reads, fenced by `fence` (`wrapped`). */
+const wrapper = (q: OperandSelect, named: boolean, fence: Fence): OperandSelect => {
 	const outputs = bodyPositionNames(q.body)
 	const names = outputs.map((_, i) => `c${i + 1}`)
 	const inner = namedQuery(q, names)
@@ -4351,15 +4354,9 @@ const wrapper = (q: OperandSelect, named: boolean): OperandSelect => {
 			? target(col(wrapperAlias, n))
 			: targetAs(col(wrapperAlias, n), output)
 	})
-	const fence = inner.offset === undefined ? { ...inner, offset: lit.int(0, types.bigint) } : inner
-	return operandSelect(keyedRead(targets, [derived(fence, wrapperAlias, false)], undefined))
+	const apart = fenceStated(inner, fence) ? inner : { ...inner, fence }
+	return operandSelect(keyedRead(targets, [derived(apart, wrapperAlias, false)], undefined))
 }
-
-/**
- * Whether an OFFSET is a fence alone, `OFFSET 0`, which skips no row: PostgreSQL pushes no qual past it, and the binding
- * moves one into the query beneath it as it moves one into a query of none (`pushedInto`), the rows the same.
- */
-const fenceOnly = (offset: Expr): boolean => countOf(offset) === 0n
 
 /**
  * Whether a derived table's query takes a conjunct of its reader pushed into it (allpaths.c subquery_push_qual's
@@ -4374,14 +4371,13 @@ const pushedInto = (
 	q: OperandSelect,
 	alias: string,
 	c: Expr,
-	past: "fences" | "nothing",
 	folds: boolean
 ): OperandSelect | undefined => {
 	if (opaque(c) || !qualifiersOf(c).has(alias)) {
 		return undefined
 	}
 	const names = selectColumns(q)
-	const pushed = pushedThrough(q, alias, c, (column) => names.indexOf(column), past, folds)
+	const pushed = pushedThrough(q, alias, c, (column) => names.indexOf(column), folds)
 	return pushed === noRow ? undefined : pushed
 }
 
@@ -4391,13 +4387,13 @@ const noRow = "no row"
 /**
  * The restrictions a conjunct of a world view's reader pushed past its barrier (Binder `#world`) puts on the body's
  * stored reads, where PostgreSQL's planning of the installed text applies it, each added to `into` under the table read
- * it restricts: none at a query fenced by a LIMIT or OFFSET (allpaths.c subquery_is_pushdown_safe), where it is a
- * filter of its reader's scan, but past a WITH, which keeps PostgreSQL from pulling the query up (prepjointree.c
+ * it restricts: none at a query of a LIMIT or OFFSET (allpaths.c subquery_is_pushdown_safe), where it is a filter of
+ * its reader's scan, but past a WITH, which keeps PostgreSQL from pulling the query up (prepjointree.c
  * is_simple_subquery) and never from pushing a qual into it (a world view's body that reads a claim holds the claims'
- * MATERIALIZED CTE), the walk never entering a CTE, which no qual is pushed into; in each arm of a set operation but an
- * EXCEPT (recurse_push_qual), through an arm that is an append member as written (`appendMember`) to its one item, and
- * none through an arm read through its wrapper, fenced; through a pass-through projection (`passesThrough`), which
- * PostgreSQL pulls up and the print folds, to its one item; and through any other core's targets where they let it
+ * MATERIALIZED CTE), the walk never entering a CTE, which no qual is pushed into, and past every fence, each apart in a
+ * world view's body (Binder `#fence`); in each arm of a set operation but an EXCEPT (recurse_push_qual), an append
+ * member's and a wrapped arm's alike, whose wrapper passes it to the arm as written; through a pass-through projection
+ * (`passesThrough`), which PostgreSQL pulls up and the print folds, to its one item; and through any other core's targets where they let it
  * (`pushedCore`), to the one item it then reads, a derived table's query or a table read, where it reads one item
  * alone, else none, a filter or a join clause of the level. The restrictions never reach the body's text: the body is
  * bound as its installation bound it, its structure and its names its installation's by construction, and each
@@ -4440,11 +4436,8 @@ const restrictionsPast = (
 				return
 			}
 			for (const o of body.arms) {
-				if (o.kind !== "core") {
-					restrictionsPast(o, alias, renamedFor(o), into)
-				} else if (appendMember(operandSelect(o))) {
-					throughItem(o)
-				}
+				const arm = o.kind === "core" ? operandSelect(o) : o
+				restrictionsPast(arm, alias, renamedFor(arm), into)
 			}
 			return
 		case "core": {
@@ -4494,26 +4487,21 @@ const throughTargets = (
 
 /**
  * A query with a conjunct of its reader pushed into its body (`pushedBody`), each column of `alias` it reads its output
- * at the place `at` gives: a query of no WITH, LIMIT or OFFSET, but for a fence (`fenceOnly`) where the binding moves
- * the conjunct itself (`past` "fences"), which PostgreSQL pushes no qual past, never where it states what PostgreSQL
- * pushes (a world view's barrier, `#world`).
+ * at the place `at` gives: a query of no WITH, LIMIT or OFFSET, and through its fence (sql/ast.ts Fence), which skips no
+ * row: an apart one PostgreSQL pushes its reader's quals past too, a barrier none, so the binding moves the conjunct
+ * past it itself.
  */
 const pushedThrough = (
 	q: OperandSelect,
 	alias: string,
 	c: Expr,
 	at: (column: string) => number,
-	past: "fences" | "nothing",
 	folds: boolean
 ): OperandSelect | typeof noRow | undefined => {
-	if (
-		q.with !== undefined ||
-		(q.offset !== undefined && (past === "nothing" || !fenceOnly(q.offset))) ||
-		q.limit !== undefined
-	) {
+	if (q.with !== undefined || q.offset !== undefined || q.limit !== undefined) {
 		return undefined
 	}
-	const body = pushedBody(q.body, alias, c, at, past, folds)
+	const body = pushedBody(q.body, alias, c, at, folds)
 	return body === undefined || body === noRow
 		? body
 		: { ...q, body, orderBy: sortOver(q.orderBy, q.body, body) }
@@ -4538,19 +4526,18 @@ const pushedBody = (
 	alias: string,
 	c: Expr,
 	at: (column: string) => number,
-	past: "fences" | "nothing",
 	folds: boolean
 ): OperandBody | typeof noRow | undefined => {
 	switch (b.kind) {
 		case "core":
 			return pushedCore(b, alias, c, at, folds)
 		case "select":
-			return pushedThrough(b, alias, c, at, past, folds)
+			return pushedThrough(b, alias, c, at, folds)
 		case "setOp": {
 			const operand = (o: SetOperand): SetOperand | typeof noRow | undefined =>
 				o.kind === "core"
 					? pushedCore(o, alias, c, at, folds)
-					: pushedThrough(o, alias, c, at, past, folds)
+					: pushedThrough(o, alias, c, at, folds)
 			const arms = b.arms.map(operand)
 			if (!isDefinedEach(arms)) {
 				return undefined
@@ -4749,6 +4736,15 @@ const meets = (x: Bound, y: Bound): boolean => {
  * member pulled up holds no WHERE), so it plans the arm: a world view's seek of `no >= 0 AND no < 0`.
  */
 type Prover = "binding" | "postgres"
+
+/**
+ * The fence a level stands apart by (sql/ast.ts Fence), by who places its reader's conjuncts (Prover): where the
+ * binding does, a barrier, past which PostgreSQL pushes none the binding did not (`pushedInto`, past `fences`), so its
+ * plan is the binding's; where PostgreSQL alone does, a world view's body, apart, which takes every qual PostgreSQL
+ * pushes past the view's barrier at the table reads beneath it (`restrictionsPast`), so a keyed read of the view seeks
+ * each arm's table at its key where a barrier left PostgreSQL a whole read of it under a filter.
+ */
+const fenceBy: { readonly [P in Prover]: Fence } = { binding: "barrier", postgres: "apart" }
 
 /** The comparisons whose bounds a prover reads (`contradictoryClass`): the binding's every one, PostgreSQL's `=`. */
 const provingComparisons: { readonly [P in Prover]: ReadonlySet<Comparison> } = {
@@ -5164,7 +5160,7 @@ const throughConstants = (c: SelectCore): Expr | undefined => {
 			q?.body.kind !== "core" ||
 			q.with !== undefined ||
 			q.limit !== undefined ||
-			(q.offset !== undefined && !fenceOnly(q.offset)) ||
+			q.offset !== undefined ||
 			q.body.groupBy.length > 0 ||
 			q.body.having !== undefined
 		) {
@@ -5787,6 +5783,19 @@ const queryParallelism = (query: { readonly with: With | undefined }): Paralleli
 
 class Binder {
 	readonly #scope: Scope
+
+	/**
+	 * Who places a reader's conjuncts in this scope's text, and so proves an arm empty by them (Prover): PostgreSQL alone
+	 * in a world view's body (ViewScope), whose text no reader changes; the binding elsewhere, which writes its text.
+	 */
+	get #prover(): Prover {
+		return this.#scope instanceof ViewScope ? "postgres" : "binding"
+	}
+
+	/** The fence each level this scope stands apart takes (`fenceBy`), by who places its reader's conjuncts. */
+	get #fence(): Fence {
+		return fenceBy[this.#prover]
+	}
 	readonly #catalog: ReadCatalog
 	readonly #reads: BinderReads
 	readonly #levels: Array<PlanLevel<AccessIndexRequest>> = []
@@ -6236,8 +6245,9 @@ class Binder {
 		const existing = (q: OperandSelect) =>
 			this.#joinedBy(q, env) === undefined
 				? this.sublink(q, env)
-				: this.query(wrapper(q, false), env, undefined)
-		const array = (q: OperandSelect) => this.setQuery(wrapped(q, false), env, undefined)
+				: this.query(wrapper(q, false, this.#fence), env, undefined)
+		const array = (q: OperandSelect) =>
+			this.setQuery(wrapped(q, false, this.#fence), env, undefined)
 		const renamed = (written: ColumnExpr, bound: ColumnExpr) => {
 			const type = this.#uncast.typing.typedAt(written)
 			if (type !== undefined) {
@@ -6254,7 +6264,7 @@ class Binder {
 
 	/** A sublink's query under the env its reader's place gives it: a level PostgreSQL names itself (`wrapped`). */
 	sublink(q: OperandSelect, env: Env): OperandSelect {
-		return this.query(wrapped(q, false), env, undefined)
+		return this.query(wrapped(q, false, this.#fence), env, undefined)
 	}
 
 	/** A set query bound, a set still: every rebuild of it keeps its body's proof. */
@@ -6506,26 +6516,18 @@ class Binder {
 	): { readonly arm: SetOperand; readonly items: ReadonlyArray<PlanItem<AccessIndexRequest>> } {
 		const query = arm.kind === "core" ? operandSelect(arm) : arm
 		const planned = this.#levels.length
-		const bound = this.#bound(armed(query), env, undefined)
+		const bound = this.#bound(armed(query, this.#fence), env, undefined)
 		const [item, ...others] = bound.items
 		if (item === undefined || others.length > 0) {
 			return defect("a set operation's arm reading one item")
 		}
-		const dummy = judged && emptyArm(arm, this.#scope instanceof ViewScope ? "postgres" : "binding")
+		const dummy = judged && emptyArm(arm, this.#prover)
 		if (dummy) {
 			this.#levels.splice(planned)
 		}
 		const q = bound.query
 		return {
-			arm:
-				arm.kind === "core" &&
-				q.with === undefined &&
-				q.orderBy.length === 0 &&
-				q.limit === undefined &&
-				q.offset === undefined &&
-				q.body.kind === "core"
-					? q.body
-					: q,
+			arm: arm.kind === "core" && clauseFree(q) && q.body.kind === "core" ? q.body : q,
 			items: dummy ? [] : [item]
 		}
 	}
@@ -6808,6 +6810,7 @@ class Binder {
 		const body = q.body
 		if (
 			q.with !== undefined ||
+			q.fence !== undefined ||
 			q.offset !== undefined ||
 			(q.limit !== undefined && q.limit.kind !== "literal") ||
 			body.kind !== "core" ||
@@ -7477,7 +7480,10 @@ class Binder {
 			return {
 				source: {
 					kind: "derived",
-					query: this.query(fenced(matchedAlone), outer, { kind: "named", name: alias }),
+					query: this.query(fenced(matchedAlone, this.#fence), outer, {
+						kind: "named",
+						name: alias
+					}),
 					alias,
 					lateral: false
 				},
@@ -8252,9 +8258,7 @@ class Binder {
 			let query = source.query
 			const pushed: Array<Expr> = []
 			for (const c of pool) {
-				const into = placed(c, admitted)
-					? pushedInto(query, written, c, "fences", folds)
-					: undefined
+				const into = placed(c, admitted) ? pushedInto(query, written, c, folds) : undefined
 				if (into !== undefined) {
 					query = into
 					pushed.push(c)
@@ -8298,7 +8302,10 @@ class Binder {
 		const appended = pulledUnion(text)
 		const bound = appended
 			? this.#bound(text, reads, undefined)
-			: { query: this.query(fenced(text), reads, { kind: "named", name: alias }), items: [] }
+			: {
+					query: this.query(fenced(text, this.#fence), reads, { kind: "named", name: alias }),
+					items: []
+				}
 		return {
 			source: { kind: "derived", query: bound.query, alias, lateral: reading },
 			step,
@@ -8343,7 +8350,10 @@ class Binder {
 		return {
 			...base,
 			columns: s.columns,
-			source: { kind: "query", query: this.setQuery(wrapped(source.query, false), inner, name) }
+			source: {
+				kind: "query",
+				query: this.setQuery(wrapped(source.query, false, this.#fence), inner, name)
+			}
 		}
 	}
 

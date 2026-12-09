@@ -1331,7 +1331,7 @@ class ScopeWalk {
 				return
 			case "perform":
 				this.#at("query", () => {
-					this.#select({ kind: "select", with: undefined, ...statement.query })
+					this.#select({ kind: "select", with: undefined, fence: undefined, ...statement.query })
 				})
 				return
 			case "whenFound":

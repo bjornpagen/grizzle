@@ -387,11 +387,8 @@ const columnTables = (query: OperandSelect): ReadonlySet<string> => {
 	return tables
 }
 
-/** Whether a query is a step of a chain (analysis/theory/navigate.ts): a subquery fenced by OFFSET 0. */
-const isStep = (query: OperandSelect): boolean =>
-	query.offset?.kind === "literal" &&
-	query.offset.value.kind === "int" &&
-	query.offset.value.value === 0n
+/** Whether a query is a step of a chain (analysis/theory/navigate.ts): a subquery fenced (sql/ast.ts Fence). */
+const isStep = (query: OperandSelect): boolean => query.fence !== undefined
 
 /**
  * The steps of a query read once for each row of a source outside them: every step inside a LATERAL derived table or a

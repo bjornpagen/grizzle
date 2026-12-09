@@ -931,7 +931,12 @@ const fusedDescription = (
  * EXCEPT, through a query of no clause of its own.
  */
 const deduplicates = (query: OperandSelect): boolean => {
-	if (query.orderBy.length > 0 || query.limit !== undefined || query.offset !== undefined) {
+	if (
+		query.orderBy.length > 0 ||
+		query.limit !== undefined ||
+		query.offset !== undefined ||
+		query.fence !== undefined
+	) {
 		return false
 	}
 	const body = query.body

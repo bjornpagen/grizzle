@@ -1468,6 +1468,39 @@ export interface With {
 }
 
 /**
+ * How a query is planned apart from the reader PostgreSQL would otherwise pull it up into (prepjointree.c
+ * is_simple_subquery), so its level is its own, named by its alias (planner.c choose_plan_name, allpaths.c
+ * set_subquery_pathlist), and grizzle's own fold of pass-through projections (sql/print.ts foldedCore) and flatten
+ * (sql/pull-up.ts) keep it whole too. Each skips no row and repeats none:
+ * - `barrier`, `OFFSET 0`: PostgreSQL pushes no qual of its reader into it (allpaths.c subquery_is_pushdown_safe, its
+ *   check point 1), so a conjunct reaches its rows only where the binding states it there (sql/bind.ts pushedInto): a
+ *   served statement's every level, whose text the binding writes.
+ * - `apart`, an unread WITH, `WITH "__apart" AS (SELECT)`: PostgreSQL pushes its reader's quals into it as into a
+ *   query of no fence (subquery_is_pushdown_safe checks no WITH; subselect.c SS_process_ctes plans no unread CTE), so a
+ *   world view's body, whose text no reader changes, takes the key its reader fixes at each table read beneath it
+ *   (sql/bind.ts restrictionsPast).
+ */
+export type Fence = "barrier" | "apart"
+
+/**
+ * Whether a query states no clause beside its body: no WITH, ORDER BY, LIMIT, OFFSET or fence. In parentheses, one
+ * PostgreSQL's parser reads as the query they hold (gram.y select_with_parens); a derived table of one is its body's
+ * rows as they stand, each row once and in no order of its own.
+ */
+export const clauseFree = (
+	q: Pick<OperandSelect, "with" | "fence" | "orderBy" | "limit" | "offset">
+): boolean =>
+	q.with === undefined &&
+	q.fence === undefined &&
+	q.orderBy.length === 0 &&
+	q.limit === undefined &&
+	q.offset === undefined
+
+/** Whether a query states the clause `fence` prints as itself (sql/print.ts fenceTexts): a barrier's OFFSET, an apart's WITH. */
+export const fenceStated = (q: Pick<OperandSelect, "with" | "offset">, fence: Fence): boolean =>
+	(fence === "barrier" ? q.offset : q.with) !== undefined
+
+/**
  * A full query whose rows are a set, its body a set body. An undefined WITH, LIMIT or OFFSET is none, and so is an
  * empty ORDER BY. No query locks a row: a write holds the rows it reads by the unit borrows its call takes before its
  * first statement (analysis/isolation/borrows.ts), advisory locks, never row locks.
@@ -1479,6 +1512,8 @@ export interface Select {
 	readonly orderBy: ReadonlyArray<OrderItem>
 	readonly limit: Expr | undefined
 	readonly offset: Expr | undefined
+	/** The fence it stands apart by (Fence), none where PostgreSQL may pull it up. */
+	readonly fence: Fence | undefined
 }
 
 /**
@@ -1492,6 +1527,8 @@ export interface OperandSelect {
 	readonly orderBy: ReadonlyArray<OrderItem>
 	readonly limit: Expr | undefined
 	readonly offset: Expr | undefined
+	/** The fence it stands apart by (Fence), none where PostgreSQL may pull it up. */
+	readonly fence: Fence | undefined
 }
 
 export interface Assignment {

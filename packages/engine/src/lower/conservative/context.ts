@@ -1754,7 +1754,7 @@ export class LowerContext {
 	 * after a whole read only at their keys; else derived once and joined as a set.
 	 */
 	apart(node: RelNode, env: Env): InputSource {
-		return this.#sourceOf(node, env, false, fenced)
+		return this.#sourceOf(node, env, false, (q) => fenced(q, "barrier"))
 	}
 
 	/**

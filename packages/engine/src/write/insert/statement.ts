@@ -763,7 +763,8 @@ export const returnedRows = (
 			),
 			orderBy: [],
 			limit: undefined,
-			offset: undefined
+			offset: undefined,
+			fence: undefined
 		},
 		columns.map((c) => c.delivered),
 		[]

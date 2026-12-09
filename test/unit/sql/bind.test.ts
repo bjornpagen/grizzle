@@ -637,15 +637,16 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t\tthis.#joinedBy(q, env) === undefined\n\t\t\t\t? this.sublink(q, env)\n\t\t\t\t: this.query(wrapper(q, false), env, undefined)\n",
+					"\t\t\tthis.#joinedBy(q, env) === undefined\n\t\t\t\t? this.sublink(q, env)\n\t\t\t\t: this.query(wrapper(q, false, this.#fence), env, undefined)\n",
 				replacement: "\t\t\tthis.sublink(q, env)\n",
 				why: "An EXISTS of a set correlated in its WHERE is left as written: PostgreSQL makes it a semi join of the level, whose order, method and unique form no advice carries."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					'\t\t(q.offset !== undefined && (past === "nothing" || !fenceOnly(q.offset))) ||\n',
-				replacement: "\t\tq.offset !== undefined ||\n",
+					"\tif (q.with !== undefined || q.offset !== undefined || q.limit !== undefined) {\n",
+				replacement:
+					"\tif (q.with !== undefined || q.offset !== undefined || q.fence !== undefined || q.limit !== undefined) {\n",
 				why: "A level's conjunct over a fenced LATERAL derived table and an item before it stays the join's condition: its derived read is unbound beneath the fence, and the join reads the bound column of the item before it in its condition (LAWS' Law 2 on cross-step, v1@r11.path)."
 			},
 			{

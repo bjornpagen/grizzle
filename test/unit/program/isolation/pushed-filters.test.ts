@@ -1,7 +1,7 @@
 /**
  * A condition over a derived table's column keys the reads of every core whose rows are the table's rows
  * (program/isolation/extract.ts pushedInto, filtersThrough): the condition holds of each row the table yields, and each
- * row is one core's, through a DISTINCT, an OFFSET of 0 and a UNION's arms, so a core's column the table's column
+ * row is one core's, through a DISTINCT, a fence (sql/ast.ts Fence, a barrier's OFFSET 0) and a UNION's arms, so a core's column the table's column
  * delivers is at the condition's value in every row of its that the reader keeps; not through a LIMIT, a GROUP BY or an
  * INTERSECT, which keep or drop a row by others. A core's column delivers the table's through its casts and
  * collations, which keep its value. edullm decideStage: ItemSessionOpen's UNION, read at `child = :child` outside it,
@@ -10,8 +10,8 @@
  * Test, TestReadAloud and ReadAloudNeed binding no key of units Test and Person (lane READALOUD).
  *
  * The box: SELECT 1 FROM (<q>) AS d WHERE d.x = $1, q SELECT <t> AS x FROM app.r AS r, or that core UNION or
- * INTERSECT the same core over app.s, each core plain, DISTINCT or GROUP BY its column, q under no OFFSET or LIMIT,
- * OFFSET 0 or LIMIT 1, t the column r.c_a, it cast to bigint, or it cast to text collated pg_c_utf8: 81 cases.
+ * INTERSECT the same core over app.s, each core plain, DISTINCT or GROUP BY its column, q under no fence or LIMIT,
+ * a barrier fence or LIMIT 1, t the column r.c_a, it cast to bigint, or it cast to text collated pg_c_utf8: 81 cases.
  *
  * Oracle: a model: each read's a is bound to :p1 exactly where q has no INTERSECT, no GROUP BY and no LIMIT, whatever
  * its target.
@@ -46,8 +46,8 @@ import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 /**
  * One query of the box: its body a core over app.r, or that core UNION or INTERSECT the same core over app.s (`setOp`
- * 0, 1, 2); each core plain, DISTINCT or GROUP BY its column (`core` 0, 1, 2); the query under no OFFSET or LIMIT, OFFSET
- * 0 or LIMIT 1 (`rows` 0, 1, 2); each core's target its column, the column cast to bigint, or the column cast to text
+ * 0, 1, 2); each core plain, DISTINCT or GROUP BY its column (`core` 0, 1, 2); the query under no fence or LIMIT, a
+ * barrier fence or LIMIT 1 (`rows` 0, 1, 2); each core's target its column, the column cast to bigint, or the column cast to text
  * collated pg_c_utf8 (`target` 0, 1, 2).
  */
 interface Form {
@@ -96,7 +96,7 @@ const queryOf = (form: Form): OperandSelect => {
 			: setOp(form.setOp === 1 ? "UNION" : "INTERSECT", [coreOver("r", form), coreOver("s", form)])
 	const q = operandSelect(body)
 	return form.rows === 1
-		? { ...q, offset: one(0n) }
+		? { ...q, fence: "barrier" }
 		: form.rows === 2
 			? { ...q, limit: one(1n) }
 			: q
@@ -119,14 +119,14 @@ const pushes = (form: Form): boolean => form.setOp !== 2 && form.core !== 2 && f
 
 /** A form's text. */
 const formText = (form: Form): string =>
-	`${["a core", "a UNION", "an INTERSECT"][form.setOp]} of ${["plain", "DISTINCT", "grouped"][form.core]} cores${["", " under OFFSET 0", " under LIMIT 1"][form.rows]} of ${["the column", "the column cast", "the column cast and collated"][form.target]}`
+	`${["a core", "a UNION", "an INTERSECT"][form.setOp]} of ${["plain", "DISTINCT", "grouped"][form.core]} cores${["", " under a barrier fence", " under LIMIT 1"][form.rows]} of ${["the column", "the column cast", "the column cast and collated"][form.target]}`
 
 const P1: ReadBinding = { kind: "param", name: "p1" }
 
 export const aConditionOverADerivedTablesColumnKeysEveryCoreWhoseRowsAreItsRows = property.exhaust(
 	finite(formGen),
 	{
-		box: "SELECT 1 FROM (q) AS d WHERE d.x = $1, q a core over app.r or it UNION or INTERSECT one over app.s, each core plain, DISTINCT or grouped, q under no OFFSET or LIMIT, OFFSET 0 or LIMIT 1, each core's target its column, the column cast to bigint or the column cast to text collated",
+		box: "SELECT 1 FROM (q) AS d WHERE d.x = $1, q a core over app.r or it UNION or INTERSECT one over app.s, each core plain, DISTINCT or grouped, q under no fence or LIMIT, a barrier fence or LIMIT 1, each core's target its column, the column cast to bigint or the column cast to text collated",
 		needs: {},
 		situations: [],
 		check: () => (form: Form) =>
@@ -173,15 +173,15 @@ export const aConditionOverADerivedTablesColumnKeysEveryCoreWhoseRowsAreItsRows 
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original:
-					'\toffset === undefined ||\n\t(offset.kind === "literal" && offset.value.kind === "int" && offset.value.value === 0n)\n',
-				replacement: "\toffset === undefined\n",
-				why: "A condition keys no core under OFFSET 0, as before GREEN2, though it keeps every row: the read of r binds nothing."
+				original: "\tq.limit === undefined && q.offset === undefined && bodyFiltered(q.body)\n",
+				replacement:
+					"\tq.limit === undefined && q.offset === undefined && q.fence === undefined && bodyFiltered(q.body)\n",
+				why: "A condition keys no core under a fence, as before GREEN2, though a fence keeps every row: the read of r binds nothing."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\tq.limit === undefined && keepsEveryRow(q.offset) && bodyFiltered(q.body)\n",
-				replacement: "\tkeepsEveryRow(q.offset) && bodyFiltered(q.body)\n",
+				original: "\tq.limit === undefined && q.offset === undefined && bodyFiltered(q.body)\n",
+				replacement: "\tq.offset === undefined && bodyFiltered(q.body)\n",
 				why: "A condition keys a core under LIMIT 1, whose one row the core's other rows decide: the read of r is bound to :p1 where every row of r is read."
 			}
 		]

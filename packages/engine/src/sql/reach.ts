@@ -213,5 +213,6 @@ const performedQuery = (q: PerformQuery): OperandSelect => ({
 	body: q.body,
 	orderBy: q.orderBy,
 	limit: q.limit,
-	offset: q.offset
+	offset: q.offset,
+	fence: undefined
 })

@@ -171,15 +171,11 @@ const isLiteralOne = (e: Expr | undefined): boolean =>
 /** Whether a query keeps at most one row of its body: LIMIT 1 and no OFFSET. */
 const firstRowOnly = (q: OperandSelect): boolean => isLiteralOne(q.limit) && q.offset === undefined
 
-const isLiteralZero = (e: Expr | undefined): boolean =>
-	e?.kind === "literal" && e.value.kind === "int" && e.value.value === 0n
-
 /**
- * Whether a query counts its body's rows: a LIMIT, or an OFFSET past 0. OFFSET 0 alone keeps every row, a fence
+ * Whether a query counts its body's rows: a LIMIT, or an OFFSET. A fence (sql/ast.ts Fence) keeps every row, a level
  * PostgreSQL plans apart (lower/conservative/step fencedRead), and counts none.
  */
-const countsRows = (q: OperandSelect): boolean =>
-	q.limit !== undefined || (q.offset !== undefined && !isLiteralZero(q.offset))
+const countsRows = (q: OperandSelect): boolean => q.limit !== undefined || q.offset !== undefined
 
 /**
  * The expression a derived table of a core's FROM delivers at the column `e` reads, when that table's query is one core:

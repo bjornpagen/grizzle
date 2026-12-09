@@ -1087,7 +1087,8 @@ export const select = (body: SelectBody): Select => ({
 	body,
 	orderBy: [],
 	limit: undefined,
-	offset: undefined
+	offset: undefined,
+	fence: undefined
 })
 
 /**
@@ -1100,7 +1101,8 @@ export const operandSelect = (body: OperandBody): OperandSelect => ({
 	body,
 	orderBy: [],
 	limit: undefined,
-	offset: undefined
+	offset: undefined,
+	fence: undefined
 })
 
 /**

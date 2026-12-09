@@ -27,6 +27,7 @@ export const fencedScan = (
 		scan.orderBy.length > 0 ||
 		scan.limit !== undefined ||
 		scan.offset !== undefined ||
+		scan.fence !== undefined ||
 		table?.kind !== "table" ||
 		more.length > 0
 	) {

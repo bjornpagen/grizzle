@@ -12,6 +12,7 @@ import type {
 	SqlStatement,
 	With
 } from "#compiler/sql/ast.ts"
+import { clauseFree } from "#compiler/sql/ast.ts"
 import {
 	assertBlockNarrowed,
 	assertNarrowed,
@@ -280,10 +281,7 @@ const plainTarget = (e: Expr): boolean =>
 const subqueryForm = (q: OperandSelect): "read" | "pulled" | "derivation" => {
 	const body = q.body
 	if (
-		q.with === undefined &&
-		q.orderBy.length === 0 &&
-		q.limit === undefined &&
-		q.offset === undefined &&
+		clauseFree(q) &&
 		body.kind === "core" &&
 		body.where === undefined &&
 		body.among.length === 0 &&

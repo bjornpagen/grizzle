@@ -44,7 +44,7 @@ import type {
 	SelectCore,
 	TransitionTable
 } from "#compiler/sql/ast.ts"
-import { selectColumns, transitionTables } from "#compiler/sql/ast.ts"
+import { clauseFree, selectColumns, transitionTables } from "#compiler/sql/ast.ts"
 import {
 	and,
 	asc,
@@ -1042,10 +1042,7 @@ const passThrough = (
 	const query = source.query
 	const core = query.body
 	if (
-		query.with !== undefined ||
-		query.orderBy.length > 0 ||
-		query.limit !== undefined ||
-		query.offset !== undefined ||
+		!clauseFree(query) ||
 		core.kind !== "core" ||
 		core.where !== undefined ||
 		core.among.length > 0 ||

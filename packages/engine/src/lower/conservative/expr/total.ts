@@ -423,13 +423,13 @@ const isAtom = (e: Expr): boolean =>
 		: e.kind === "column" || e.kind === "param" || e.kind === "literal" || e.kind === "domainValue"
 
 /**
- * The one row of an operation's operands, SELECT a, b OFFSET 0. The OFFSET keeps PostgreSQL's planner from pulling the
+ * The one row of an operation's operands, SELECT a, b, fenced (sql/ast.ts Fence). The fence keeps PostgreSQL's planner from pulling the
  * row up into the subquery that reads it, which would put a copy of each operand at each of its references and plan
  * the copies' own bindings again, so nesting would cost exponential planning time.
  */
 const operandRow = (operands: NonEmptyReadonlyArray<Expr>): Select => ({
 	...select(provedCore("oneRow", mapNonEmpty(operands, target), [], undefined)),
-	offset: lit.int(0, types.bigint)
+	fence: "barrier"
 })
 
 /**

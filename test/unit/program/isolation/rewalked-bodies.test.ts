@@ -88,7 +88,7 @@ const bodyQuery = (c: Case, key: Expr | undefined): OperandSelect => {
 	}
 	const inner: OperandSelect = {
 		...operandSelect(core([targetAs(col("r", "c_a"), "v")], [table("app", "r", "r")], keyed)),
-		offset: lit.int(0, types.bigint)
+		fence: "barrier"
 	}
 	return operandSelect(
 		core(

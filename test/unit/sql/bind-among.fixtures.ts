@@ -20,13 +20,11 @@ import {
 	derived,
 	keyedRead,
 	keyedSet,
-	lit,
 	operandSelect,
 	select,
 	table,
 	target,
-	targetAs,
-	types
+	targetAs
 } from "#compiler/sql/build.ts"
 import { withAmong } from "#compiler/sql/identity.ts"
 import { identityHooks, probedKeyAt, transformStatement } from "#compiler/sql/transform.ts"
@@ -91,7 +89,7 @@ export const amongStatementOf = (c: AmongCase): Select => {
 				[amongOf("t1", tColumns(c.inner), { relation: "s", alias: "s2", keys: sColumns(c.inner) })]
 			)
 		),
-		offset: lit.int(0, types.bigint)
+		fence: "barrier"
 	}
 	return select(
 		withAmong(

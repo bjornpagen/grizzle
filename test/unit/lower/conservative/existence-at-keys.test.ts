@@ -280,9 +280,8 @@ const ctesIn = (statement: SqlStatement): ReadonlyMap<string, Cte> =>
 		)
 	)
 
-/** Whether `q` is fenced, read apart by its OFFSET 0. */
-const fencedQuery = (q: OperandSelect): boolean =>
-	q.offset?.kind === "literal" && q.offset.value.kind === "int" && q.offset.value.value === 0n
+/** Whether `q` is fenced, read apart by its fence (sql/ast.ts Fence). */
+const fencedQuery = (q: OperandSelect): boolean => q.fence !== undefined
 
 /** Every membership `q` holds, at any depth: each level's (sql/ast.ts Among). */
 const membershipsIn = (q: OperandSelect): ReadonlyArray<Among> => {

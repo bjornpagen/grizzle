@@ -1,8 +1,10 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import {
+	clauseFree,
 	type Among,
 	type Expr,
+	type Fence,
 	type FromItem,
 	type FromSource,
 	type OperandSelect,
@@ -15,7 +17,7 @@ import {
 	type Target,
 	targetColumnName
 } from "#compiler/sql/ast.ts"
-import { conjunction, distinctConjuncts, lit, operandSelect, types } from "#compiler/sql/build.ts"
+import { conjunction, distinctConjuncts, operandSelect } from "#compiler/sql/build.ts"
 import { distinctAmong } from "#compiler/sql/identity.ts"
 import { freeRelations } from "#compiler/sql/scope.ts"
 import {
@@ -141,10 +143,7 @@ const simpleTarget = (e: Expr): boolean => {
  */
 export const simpleCore = (q: OperandSelect): SelectCore | undefined => {
 	const body = q.body
-	return q.with === undefined &&
-		q.orderBy.length === 0 &&
-		q.limit === undefined &&
-		q.offset === undefined &&
+	return clauseFree(q) &&
 		body.kind === "core" &&
 		body.distinct === false &&
 		body.groupBy.length === 0 &&
@@ -155,25 +154,20 @@ export const simpleCore = (q: OperandSelect): SelectCore | undefined => {
 }
 
 /**
- * A query fenced by OFFSET 0 where PostgreSQL would pull it up (`simpleCore`), so it is planned apart: through
- * parentheses of no clause (`clauseFree`), the query they hold, which PostgreSQL's parser reads as the query itself
- * (gram.y select_with_parens), `((SELECT … WHERE false))` a set operation that states one arm reads as. The binding
- * fences so every derived table it leaves (sql/bind.ts derivedEntry), and a lowering a derived table its reader's
- * binding alone is to join, which no printing here then pulls up (lower/conservative/context.ts LowerContext apart).
+ * A query fenced by `fence` (sql/ast.ts Fence) where PostgreSQL would pull it up (`simpleCore`), so it is planned
+ * apart: through parentheses of no clause (`clauseFree`), the query they hold, which PostgreSQL's parser reads as the
+ * query itself (gram.y select_with_parens), `((SELECT … WHERE false))` a set operation that states one arm reads as.
+ * A query fenced already takes `fence` in place of its own, so the binding, which fences so every derived table it
+ * leaves (sql/bind.ts derivedEntry), states each by the fence its scope's reader quals need (Binder `#fence`), whatever
+ * fence its lowering stood it apart by: a derived table its reader's binding alone is to join (lower/conservative/
+ * context.ts LowerContext apart), a fenced read (lower/conservative/step fencedRead), a region's item.
  */
-export const fenced = (q: OperandSelect): OperandSelect =>
+export const fenced = (q: OperandSelect, fence: Fence): OperandSelect =>
 	q.body.kind === "select" && clauseFree(q)
-		? { ...q, body: fenced(q.body) }
-		: simpleCore(q) !== undefined
-			? { ...q, offset: lit.int(0, types.bigint) }
+		? { ...q, body: fenced(q.body, fence) }
+		: q.fence !== undefined || simpleCore(q) !== undefined
+			? { ...q, fence }
 			: q
-
-/**
- * Whether a query states no WITH, ORDER BY, LIMIT or OFFSET: in parentheses, one PostgreSQL's parser reads as the query
- * they hold (gram.y select_with_parens).
- */
-export const clauseFree = (q: OperandSelect): boolean =>
-	q.with === undefined && q.orderBy.length === 0 && q.limit === undefined && q.offset === undefined
 
 /**
  * A simple query (`simpleCore`) read through its columns: its core, and its target by each column its query names it

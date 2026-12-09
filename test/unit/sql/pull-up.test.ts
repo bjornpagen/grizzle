@@ -139,8 +139,8 @@ export const everySimpleSubQueryOfAFromListIsPrintedFlattenedIntoItsReaderExactl
 				why: "A sub-query of a VOLATILE target flattened: the call evaluated once per reference to its column, never once per row of the sub-query."
 			},
 			{
-				file: "packages/engine/src/sql/pull-up.ts",
-				original: "\t\tq.orderBy.length === 0 &&\n",
+				file: "packages/engine/src/sql/ast.ts",
+				original: "\tq.orderBy.length === 0 &&\n",
 				replacement: "",
 				why: "A sub-query of its own ORDER BY flattened: the order it states, which PostgreSQL keeps by planning it as one, lost."
 			},

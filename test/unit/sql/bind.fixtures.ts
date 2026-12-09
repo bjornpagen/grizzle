@@ -863,7 +863,7 @@ export const statementOf = (c: BindCase): Select => {
 				...operandSelect(
 					keyedRead([target(col("t", "a")), target(col("t", "b"))], [tRead], whereOf(fixed))
 				),
-				offset: lit.int(0, types.bigint)
+				fence: "barrier"
 			}
 			return select(
 				keyedSet(
@@ -883,7 +883,7 @@ export const statementOf = (c: BindCase): Select => {
 						and([eq(col("t", "a"), col("s", "k")), ...fixed])
 					)
 				),
-				offset: lit.int(0, types.bigint)
+				fence: "barrier"
 			}
 			return select(
 				keyedSet(
@@ -945,7 +945,7 @@ export const statementOf = (c: BindCase): Select => {
 			/** A query fenced by OFFSET 0, which PostgreSQL pushes no qual past. */
 			const fence = (fenced: SelectCore): OperandSelect => ({
 				...operandSelect(fenced),
-				offset: lit.int(0, types.bigint)
+				fence: "barrier"
 			})
 			const roots = setOperation("UNION", [
 				keyedRead(
@@ -1339,13 +1339,7 @@ export const existsFenced = (bound: Select): boolean => {
 	}
 	const test = where.query.body
 	const [first, ...others] = test.kind === "core" ? test.from : []
-	return (
-		others.length === 0 &&
-		first?.kind === "derived" &&
-		first.query.offset?.kind === "literal" &&
-		first.query.offset.value.kind === "int" &&
-		first.query.offset.value.value === 0n
-	)
+	return others.length === 0 && first?.kind === "derived" && first.query.fence === "barrier"
 }
 
 /** The access of the read the bound statement holds at its top, none where it holds no bound read there. */
@@ -2338,7 +2332,7 @@ export const fixedStatement = (c: FixedCase): FixedLevel => {
 						undefined
 					)
 				),
-				offset: lit.int(0, types.bigint)
+				fence: "barrier"
 			}
 			const conjuncts = [eq(col("d", "w"), e), at(types.integer)] as const
 			return {
@@ -2824,7 +2818,7 @@ export const falseOverDerivedStatement = (fenced: boolean): Select => {
 		provedCore(
 			"oneRow",
 			[targetAs(countStar(), "n")],
-			[derived(fenced ? { ...inner, offset: lit.int(0, types.bigint) } : inner, "d", false)],
+			[derived(fenced ? { ...inner, fence: "barrier" } : inner, "d", false)],
 			lit.bool(false)
 		)
 	)
@@ -2850,7 +2844,7 @@ export const fencedTagsStatement = (): Select => {
 								"a tagged read of T"
 							)
 						),
-						offset: lit.int(0, types.bigint)
+						fence: "barrier"
 					},
 					alias,
 					false
@@ -3564,7 +3558,7 @@ export const castChainStatement = (
 					derived(
 						{
 							...operandSelect(keyedRead([targetAs(param(1, eOther), "v")], [], undefined)),
-							offset: lit.int(0, types.bigint)
+							fence: "barrier"
 						},
 						"p",
 						false
@@ -3595,7 +3589,7 @@ export const castChainStatement = (
 		...operandSelect(
 			keyedRead([target(col("t", "a")), targetAs(chain, "x")], [table("app", "t", "t")], undefined)
 		),
-		offset: lit.int(0, types.bigint)
+		fence: "barrier"
 	}
 	return select(
 		keyedSet(
@@ -3728,7 +3722,7 @@ export const throughOutputStatement = (value: ThroughOutput): Select => {
 				eq(col("u", "b"), col("d", "b"))
 			)
 		),
-		offset: lit.int(0, types.bigint)
+		fence: "barrier"
 	}
 	return select(
 		keyedSet(
@@ -3839,7 +3833,7 @@ export const pairStatement = (join: PairJoin): Select => {
 				"two reads of T, the second at the first's b"
 			)
 		),
-		offset: lit.int(0, types.bigint)
+		fence: "barrier"
 	}
 	return select(
 		keyedSet(

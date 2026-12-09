@@ -24,6 +24,7 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { messageMaxBytes } from "#compiler/core/wire.ts"
 import {
+	clauseFree,
 	type AlterDomainAction,
 	type AlterRoleAction,
 	type AlterTableAction,
@@ -49,6 +50,7 @@ import {
 	type DrivenColumn,
 	type Expr,
 	type ForeignKeyColumn,
+	type Fence,
 	type FrameBound,
 	type FromItem,
 	type FromSource,
@@ -1441,10 +1443,7 @@ const passedThrough = (core: SelectCore, named: boolean): SelectCore | undefined
 	const inner = source.query
 	const body = inner.body
 	if (
-		inner.with !== undefined ||
-		inner.orderBy.length > 0 ||
-		inner.limit !== undefined ||
-		inner.offset !== undefined ||
+		!clauseFree(inner) ||
 		body.kind !== "core" ||
 		body.distinct !== false ||
 		body.groupBy.length > 0 ||
@@ -1779,16 +1778,46 @@ const printSelectInline = (select: OperandSelect, reader: "named" | "placed"): s
 		if (select.with !== undefined) {
 			out.line(withInline(select.with))
 		}
+		fenceClause(out, select, "head")
 		out.line(bodyInline(select.body, bodyReader(select, reader)))
 		tailClauses(out, select)
+		fenceClause(out, select, "tail")
 	})
 
 const selectBlock = (out: Lines, select: OperandSelect): void => {
 	if (select.with !== undefined) {
 		withBlock(out, select.with)
 	}
+	fenceClause(out, select, "head")
 	bodyBlock(out, select.body, bodyReader(select, "named"))
 	tailClauses(out, select)
+	fenceClause(out, select, "tail")
+}
+
+/**
+ * Each fence's text (sql/ast.ts Fence), where it stands: `barrier` an OFFSET 0 after the query's tail, `apart` an unread
+ * WITH before its body. A fence stands only on a query PostgreSQL would pull up otherwise, so a barrier's query states no
+ * OFFSET of its own and an apart's no WITH (sql/pull-up.ts simpleCore); one that does is a defect of its fencing.
+ */
+const fenceTexts: {
+	readonly [F in Fence]: { readonly at: "head" | "tail"; readonly text: string }
+} = {
+	barrier: { at: "tail", text: "OFFSET 0" },
+	apart: { at: "head", text: `WITH ${quoteIdent("__apart")} AS (SELECT)` }
+}
+
+/** The query's fence (`fenceTexts`) where it stands at `at`. */
+const fenceClause = (out: Lines, select: OperandSelect, at: "head" | "tail"): void => {
+	const fence = select.fence === undefined ? undefined : fenceTexts[select.fence]
+	if (fence?.at !== at) {
+		return
+	}
+	if ((at === "head" ? select.with : select.offset) !== undefined) {
+		defect(
+			`a ${select.fence ?? ""} fence on a query that states its own ${at === "head" ? "WITH" : "OFFSET"}`
+		)
+	}
+	out.line(fence.text)
 }
 
 const printAssignments = (

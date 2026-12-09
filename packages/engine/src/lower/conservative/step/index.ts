@@ -43,7 +43,7 @@ export const fencedRead = (
 	among: ReadonlyArray<Among>
 ): OperandSelect => ({
 	...operandSelect(withAmong(keyedRead(targets, [input], where), among)),
-	offset: lit.int(0, types.integer)
+	fence: "barrier"
 })
 
 /**

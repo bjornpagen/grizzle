@@ -73,7 +73,7 @@ const statementOf = (c: Case): Select => {
 									...operandSelect(
 										core([targetAs(col("r", "c_a"), "v")], [table("app", "r", "r")], keyed)
 									),
-									offset: lit.int(0, types.bigint)
+									fence: "barrier"
 								},
 								"d",
 								false

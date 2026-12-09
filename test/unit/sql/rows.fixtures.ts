@@ -156,7 +156,7 @@ export const repeats = (s: Source): boolean => s === "operand derived" || s === 
 /** A body's kinds: a set of rows, or an operand whose rows may repeat. */
 export const bodies = ["set", "operand"] as const
 
-/** The bounds a query may take: none, a LIMIT of one or two, an OFFSET past 0, or OFFSET 0, a fence. */
+/** The bounds a query may take: none, a LIMIT of one or two, an OFFSET past 0, or OFFSET 0, a barrier fence (sql/ast.ts Fence). */
 export const bounds = ["none", "LIMIT 1", "LIMIT 2", "OFFSET 1", "OFFSET 0"] as const
 
 /** A bound a query takes. */
@@ -175,7 +175,7 @@ export const bounded = (q: OperandSelect, b: Bound): OperandSelect => {
 		case "OFFSET 1":
 			return { ...q, offset: one }
 		case "OFFSET 0":
-			return { ...q, offset: lit.int(0, types.integer) }
+			return { ...q, fence: "barrier" }
 	}
 }
 

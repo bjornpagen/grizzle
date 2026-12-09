@@ -18,7 +18,6 @@ import {
 	derived,
 	eq,
 	keyedSet,
-	lit,
 	param,
 	select,
 	table,
@@ -185,7 +184,7 @@ export const treeStatement = (c: TreeCase): Select => {
 								"an entry's rows of the CTE"
 							)
 						),
-						offset: lit.int(0, types.bigint)
+						fence: "barrier"
 					},
 					entryAlias(at),
 					e.kind === "perValue" ? e.kind : true

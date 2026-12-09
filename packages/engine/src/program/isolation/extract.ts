@@ -37,6 +37,7 @@ import type { InputField } from "#compiler/core/certificate.ts"
 import type { LiteralValue } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
+	clauseFree,
 	type Among,
 	type Assignment,
 	type CteBody,
@@ -889,6 +890,7 @@ const oneRowOf = (s: Insert): boolean => {
 	return (
 		q.limit === undefined &&
 		q.offset === undefined &&
+		q.fence === undefined &&
 		!isNonEmpty(body.from) &&
 		body.where === undefined &&
 		body.among.length === 0 &&
@@ -958,10 +960,7 @@ const projectionOf = (source: FromSource): Projection | undefined => {
 	const q = source.query
 	const body = q.body
 	if (
-		q.with !== undefined ||
-		q.orderBy.length > 0 ||
-		q.limit !== undefined ||
-		q.offset !== undefined ||
+		!clauseFree(q) ||
 		body.kind !== "core" ||
 		body.where !== undefined ||
 		body.among.length > 0 ||
@@ -1009,18 +1008,13 @@ type Pushed = (core: BodyCore) => ReadonlyArray<Scoped>
 
 const noPush: Pushed = () => []
 
-/** Whether an OFFSET is none or the literal 0, which keeps every row. */
-const keepsEveryRow = (offset: Expr | undefined): boolean =>
-	offset === undefined ||
-	(offset.kind === "literal" && offset.value.kind === "int" && offset.value.value === 0n)
-
 /**
  * Whether a condition over a query's rows is a condition over its cores' rows: its rows are its cores' rows, each row one
- * core's, through its own WITH, no LIMIT, an OFFSET of 0 and a UNION's arms, each such a query or a core (filtersInto);
- * not through an INTERSECT, an EXCEPT, a LIMIT or another OFFSET, which keep or drop a row by others.
+ * core's, through its own WITH, a fence (sql/ast.ts Fence), which skips no row, and a UNION's arms, each such a query or
+ * a core (filtersInto); not through an INTERSECT, an EXCEPT, a LIMIT or an OFFSET, which keep or drop a row by others.
  */
 const filtersThrough = (q: OperandSelect): boolean =>
-	q.limit === undefined && keepsEveryRow(q.offset) && bodyFiltered(q.body)
+	q.limit === undefined && q.offset === undefined && bodyFiltered(q.body)
 
 const bodyFiltered = (body: OperandBody): boolean => {
 	switch (body.kind) {
@@ -1054,7 +1048,15 @@ const coreFiltered = (body: BodyCore): boolean =>
 const namesWithin = (body: BodyCore): ReadonlySet<string> => {
 	const out = new Set<string>()
 	visitSelect(
-		{ kind: "select", with: undefined, body, orderBy: [], limit: undefined, offset: undefined },
+		{
+			kind: "select",
+			with: undefined,
+			body,
+			orderBy: [],
+			limit: undefined,
+			offset: undefined,
+			fence: undefined
+		},
 		{
 			...inertVisitor,
 			fromItem: (item) => {

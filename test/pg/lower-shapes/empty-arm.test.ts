@@ -86,8 +86,7 @@ export const aWorldViewsUnionOfAnArmItsOwnConditionsProveEmptyCarriesNoAdviceFor
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					'\t\tconst dummy = judged && emptyArm(arm, this.#scope instanceof ViewScope ? "postgres" : "binding")\n',
+				original: "\t\tconst dummy = judged && emptyArm(arm, this.#prover)\n",
 				replacement: '\t\tconst dummy = judged && emptyArm(arm, "binding")\n',
 				why: "A world view's arm is judged as the binding proves it, which states what it proves `WHERE false` but never in a view's text: Bounded's second arm, `w > 5 AND w < 3`, is no member and plans no level, where PostgreSQL plans its scan (Law 1: planned at a level grizzle did not name, as world-seeks' openAt with its seek of `no >= 0 AND no < 0` was, lane S-ATTACH's gate gm2 at main 21ce89d8)."
 			}

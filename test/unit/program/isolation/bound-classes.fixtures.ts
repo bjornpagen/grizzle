@@ -95,7 +95,7 @@ const carrierQuery = (carrier: Carrier): OperandSelect => {
 					eq(col("u", "c_id"), col("q", "y"))
 				)
 			),
-			offset: lit.int(0, types.bigint)
+			fence: "barrier" as const
 		}
 		return operandSelect(
 			setOp("UNION", [

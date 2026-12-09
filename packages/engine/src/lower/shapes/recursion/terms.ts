@@ -10,6 +10,7 @@ import {
 	outputNames
 } from "#compiler/lower/conservative/context.ts"
 import type { Expr, OperandSelect, SelectCore, Target } from "#compiler/sql/ast.ts"
+import { clauseFree } from "#compiler/sql/ast.ts"
 import { asColumn, cast, core, sameTypeRef, target } from "#compiler/sql/build.ts"
 
 /**
@@ -41,12 +42,7 @@ type PlainCore = Extract<SelectCore, { readonly distinct: false }>
 
 /** The query's single plain core, when it has one: no DISTINCT, grouping, ordering, bound or WITH. */
 const plainCore = (query: OperandSelect): PlainCore | undefined => {
-	if (
-		query.with !== undefined ||
-		query.orderBy.length > 0 ||
-		query.limit !== undefined ||
-		query.offset !== undefined
-	) {
+	if (!clauseFree(query)) {
 		return undefined
 	}
 	const body = query.body

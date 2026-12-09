@@ -174,6 +174,7 @@ export const executableQueryFrom = (
 		with: undefined,
 		limit: undefined,
 		offset: undefined,
+		fence: undefined,
 		body: provedCore(
 			"keyed",
 			outer,

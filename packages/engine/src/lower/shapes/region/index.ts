@@ -104,8 +104,7 @@ import {
 	operandSelect,
 	select,
 	target,
-	targetAs,
-	types
+	targetAs
 } from "#compiler/sql/build.ts"
 import { withAmong } from "#compiler/sql/identity.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
@@ -1425,7 +1424,7 @@ const chainedSelect = (
 							},
 							among.map((a) => amongColumnsMapped(a, (e) => transformExpr(e, inPlace.hooks)))
 						),
-						offset: lit.int(0, types.integer)
+						fence: "barrier"
 					},
 					alias,
 					lateral
