@@ -166,15 +166,28 @@ const servedOf = (
  * generate and check both compile from the snapshot.json text the draft lays out, so the drafted snapshot and the
  * committed one are one input, and a login compiles to one served file.
  */
+/**
+ * What a login's served compile reads of the installation beside its snapshot, each made once by its caller: the base's
+ * artifacts, the installation's borrow facts over them, which every ChangeSet compiled now through a role is proved over
+ * (program/workload/change.ts installedBorrows), and the declared names of the relations the login's programs read and
+ * write (login.ts workloadReach).
+ */
+interface CompiledOver {
+	readonly artifacts: InstalledArtifacts
+	readonly installation: BorrowInstallation
+	readonly footprint: ReadonlySet<string>
+}
+
 const compileServed = Effect.fn("compileServed")(function* (
 	login: ServedInput,
 	served: ServedSnapshot,
-	artifacts: InstalledArtifacts,
+	over: CompiledOver,
 	changes: ReadonlyMap<string, ServableRole<InstalledSource>>,
 	reads: ReadonlyMap<string, RoleReads>,
 	footprints: ProgramFootprints,
 	clock: ClockSource
 ) {
+	const { artifacts, installation, footprint } = over
 	/** The installation's indexes its snapshot records, the one resolver of every read the login's programs make. */
 	const resolve = snapshotResolver(served, (relation) => artifacts.checked.installedAs(relation))
 	const roles = yield* plannedLoginRoles(
@@ -187,11 +200,10 @@ const compileServed = Effect.fn("compileServed")(function* (
 		resolve,
 		{
 			login: login.login.desc.name,
-			installation: installedBorrows(artifacts, served.derived.borrows.writes),
+			installation,
 			order: served.derived.borrows.order
 		}
 	)
-	const { footprint } = yield* workloadReach(login)
 	return {
 		login: login.login.desc,
 		snapshot: served,
@@ -256,11 +268,25 @@ export const servedEntry = (
 	reads: ReadonlyMap<string, RoleReads>,
 	footprints: ProgramFootprints
 ): Effect.Effect<ServedEntry, ServedRefusal> =>
-	servedOf(login, snapshot).pipe(
-		Effect.flatMap((served) =>
-			compileServed(login, served, artifacts, changes, reads, footprints, transactionClock)
-		),
-		Effect.flatMap(servedEntryOf)
+	Effect.flatMap(
+		Effect.gen(function* () {
+			const served = yield* servedOf(login, snapshot)
+			const { footprint } = yield* Effect.mapError(workloadReach(login), atPlace)
+			return yield* compileServed(
+				login,
+				served,
+				{
+					artifacts,
+					installation: installedBorrows(artifacts, served.derived.borrows.writes),
+					footprint
+				},
+				changes,
+				reads,
+				footprints,
+				transactionClock
+			)
+		}),
+		servedEntryOf
 	)
 
 /**
@@ -375,7 +401,7 @@ export const snapshotCompiler = (input: ServedInput, snapshot: unknown): Snapsho
 			const compiled = yield* compileServed(
 				login,
 				served,
-				over.artifacts,
+				{ artifacts: over.artifacts, installation: over.installation, footprint: reach.footprint },
 				roles,
 				reads,
 				footprints,

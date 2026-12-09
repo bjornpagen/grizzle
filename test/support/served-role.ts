@@ -6,13 +6,12 @@ import { fromEngine } from "#adapter/engine.ts"
 import { type ApplyError, ExecutionFailure, TransportFailure } from "#adapter/errors/execution.ts"
 import { applyOutcome } from "#adapter/outcomes/index.ts"
 import { boundReads, type CompiledEntry } from "#adapter/served/forms.ts"
-import { artifactsUnder, builtLogin, loginRoles, ownLoginOver } from "#adapter/served/login.ts"
+import { snapshotCompiled } from "#adapter/served/compile.ts"
+import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import type { ApplyOutcome } from "#adapter/types/db.ts"
-import { lawsAbove } from "#adapter/witness/keylaw.ts"
-import type { CompileError } from "#compiler/core/errors.ts"
-import { levelChain, type RowDecoder } from "#compiler/plan/common.ts"
-import { servedSnapshot, snapshotResolver } from "#compiler/plan/serve.ts"
+import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
+import { type RowDecoder, transactionClock } from "#compiler/plan/common.ts"
 import type { AnyLoginRole } from "#compiler/types/schema/world.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { snapshotValue } from "#test/support/snapshot-json.ts"
@@ -31,8 +30,8 @@ export class RoleSetupError extends Data.TaggedError("RoleSetupError")<{ readonl
  * login's base owned, the snapshot `installed` reached read over the base's level as that compile reads it, the
  * installation's artifacts planned from what the snapshot records over every relation (adapter/served/login.ts
  * artifactsUnder), its parameters cast to the types the snapshot records the installation installs (ParamSource
- * `recorded`), and the login's roles compiled over
- * them (adapter/served/login.ts loginRoles), its own workload left out. A program the suite compiles through the role
+ * `recorded`), and the login's roles compiled over them, its own workload left out: that compile's own, of the login
+ * with no workload. A program the suite compiles through the role
  * casts a parameter only to a type the installation installs, or is refused as UninstalledDomain where it compiles, so
  * the installation must plan the parameter types of every program the suite runs, as it does where its login serves
  * them as its workload (install-migrate.ts installGenerated).
@@ -48,25 +47,18 @@ export const servedRoleContext = (
 		}
 		const base = yield* fromEngine(login.base.content.owned())
 		const owned = yield* fromEngine(ownLoginOver(login, base))
-		const snapshot = yield* fromEngine(
-			servedSnapshot(
-				snapshotValue(installed.snapshot, installed.installation),
-				levelChain(login.base.desc).length - 1
-			)
-		)
-		const artifacts = yield* fromEngine(
-			artifactsUnder(owned.base, snapshot.codes, snapshot.derived, { kind: "analyzed" }, new Set())
-		)
-		const roles = yield* Effect.mapError(
-			loginRoles(
+		const compiled = yield* Effect.mapError(
+			snapshotCompiled(
 				{ login: { ...login, workload: [] }, owned },
-				artifacts,
-				lawsAbove(snapshot),
-				snapshotResolver(snapshot, (relation) => artifacts.checked.installedAs(relation))
+				snapshotValue(installed.snapshot, installed.installation),
+				transactionClock
 			),
-			(refused) => refused.error
+			(refused) =>
+				isCompileError(refused.error)
+					? refused.error
+					: new RoleSetupError({ what: `the login's compile: ${refused.error._tag}` })
 		)
-		const found = Arr.findFirst(roles, (r) => r.role.name === role.role.name)
+		const found = Arr.findFirst(compiled.roles, (r) => r.role.name === role.role.name)
 		return found._tag === "Some"
 			? found.value
 			: yield* new RoleSetupError({ what: `the login holds no role ${role.role.name}` })
