@@ -44,6 +44,7 @@ import {
 	type RelNode,
 	semiJoinRight,
 	type TakeBound,
+	type Telling,
 	unchosen,
 	type ValidDag,
 	type VarDecl
@@ -814,6 +815,19 @@ export class Ir {
 		discriminant: ReadonlyArray<string>,
 		meta: MetaSpec
 	): RelNode {
+		return this.toldUnion(arms, discriminant, meta, unchosen)
+	}
+
+	/**
+	 * A union of `arms` whose telling columns an analysis chose (ir/rel.ts Telling), as a checked union holds them once
+	 * its rewrites have run; `union` is the one no analysis chose for.
+	 */
+	toldUnion(
+		arms: ReadonlyArray<RelNode>,
+		discriminant: ReadonlyArray<string>,
+		meta: MetaSpec,
+		telling: Telling
+	): RelNode {
 		const [head, ...more] = arms
 		if (head === undefined) {
 			throw new Error("a union of no arms")
@@ -838,7 +852,7 @@ export class Ir {
 			kind: "Union",
 			groups,
 			discriminant,
-			telling: unchosen,
+			telling,
 			heading: groups.length === 1 ? first : common,
 			loc: undefined,
 			meta
