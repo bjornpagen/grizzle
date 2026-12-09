@@ -99,6 +99,27 @@ const capturesAlone = everyNode((node) =>
 		: node
 )
 
+/** Whether a recorded expression is the literal integer 0, the OFFSET of a fence before sql/ast.ts Fence. */
+const literalZero = (e: unknown): boolean =>
+	isPlainRecord(e) &&
+	e["kind"] === "literal" &&
+	isPlainRecord(e["value"]) &&
+	e["value"]["kind"] === "int" &&
+	e["value"]["value"] === 0n
+
+/**
+ * Each query whose OFFSET is the literal 0 is fenced by a barrier, its OFFSET none: before sql/ast.ts Fence, a literal
+ * OFFSET 0 was the one spelling of a fence, which every reader took for none (sql/bind.ts fenceOnly, the isolation
+ * extract's keepsEveryRow), and the barrier prints it as it printed.
+ */
+const offsetZeroIsBarrier = everyNode((node) => {
+	if (node["kind"] !== "select" || !literalZero(node["offset"])) {
+		return node
+	}
+	const { offset: _, ...query } = node
+	return { ...query, fence: "barrier" }
+})
+
 /** meta.json's format at every crossing's pin, this grizzle's (crossing.test.ts). */
 const metaFormat = "14:63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5"
 
@@ -129,6 +150,15 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"c7d50788 made a compute's scale required of round and trunc: a compute of fn round or trunc that states no scale states scale 0 (round(x) = round(x, 0))",
 		step: integralRoundingScale
+	},
+	{
+		pin: "c7d50788add0740a31b3b72790764d24161582c1",
+		from: "14:0c78185b24b3d631c5851a41ddf7be2d8ae33e8d7c0e9a77ec43f919f9412e88",
+		to: "14:73e5ba47a268fea8bf88e6d4e8b676c039e4b0df35151a1697f9b38a9e5de43e",
+		meta: metaFormat,
+		change:
+			"c44d13dc made a query's fence a type of its own (sql/ast.ts Fence): a query whose OFFSET is the literal 0 is fenced by a barrier and states no OFFSET",
+		step: offsetZeroIsBarrier
 	},
 	{
 		pin: "c44d13dc126220f5e0b39b112d11188303a2aafb",
