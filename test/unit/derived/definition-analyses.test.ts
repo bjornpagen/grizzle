@@ -1,46 +1,41 @@
 /**
- * The definitions an installation lowers for its stored relations are annotated through one store, the installation's
- * (physical/derived/definition.ts DefinitionOptions `analyses`, made in physical/derived/objects.ts
- * storedTablesExtension): the installation's definitions are checked in one session, which checks an import they share
- * once, so a sub-DAG two definitions read is annotated once for the installation, where each definition's lowering
- * annotated it again through a store of its own (lower/optimize/pipeline.ts optimizedInput; metis's suite generate, 571
- * definitions, 5,211 annotations of their nodes).
+ * A role's query entries are checked in one session and analyzed through one store (analysis/schema.ts CheckedSchema),
+ * and its world views are lowered through one store (physical/access/world-views.ts roleWorldViews,
+ * physical/derived/definition.ts DefinitionOptions `analyses`): an import two entries read in place is one node of
+ * both, annotated once for the role by the entries' analyses and once by their views' lowerings, where a session of
+ * each entry's own made it a node of each, so each analysis and each lowering annotated it again, every store shared
+ * or not (two entries over a chain eight levels deep, 184 annotations where one entry had 92). An installation's stored
+ * definitions are annotated through a store each (definition.ts lowerDefinition), which this property does not read.
  *
- * The box, exhausted: an installation of a schema whose Item is keyed by a sealed unit's session and a number, and of
- * one or two derived relations W0 and W1, each every row of the top of a chain of 1, 2, 4 or 8 queries over Item, each
- * level two rules reading the level below, one as it stands and one with its k and v swapped, so every rule reads every
- * column of the level below and each W every column of the top: no rewrite of a definition's lowering narrows or
- * rebuilds the chain, which would make its levels nodes of that definition's own. Each W filters the top's v at a bound
- * of its own, so no two are one query. The installation lowers a definition for each level of the chain as well as for
- * each W, each reading the levels below it.
+ * The box, exhausted: a login's role over a schema whose Item is keyed by a sealed unit's session and a number, of one
+ * or two query entries E0 and E1, each every row of the top of a chain of 1, 2, 4 or 8 queries over Item, each level
+ * two rules reading the level below, one as it stands and one with its k and v swapped, so every rule reads every
+ * column of the level below and each entry every column of the top: no rewrite of an entry's lowering narrows or
+ * rebuilds the chain, which would make its levels nodes of that entry's own. Each entry filters the top's v at a bound
+ * of its own, so no two are one query. The chain is no relation of the schema, so each entry reads it in place.
  *
- * Property, counting the calls of logical/props.ts logicalPropsOf while the installation compiles: a second W adds to
- * the installation's annotations what it adds over a chain one level deep, however deep the chain both read. Oracle:
- * specification, a definition annotates its own nodes, never the sub-DAG an earlier definition of its installation
- * annotated. No kill: the chain's levels are stored imports, and a definition reads each stored import it reads by its
- * table (analysis/schema.ts definitionRows; test/unit/physical/upkeep-size.test.ts witnesses it for a fill), so neither
- * W lowers a node of the chain, whether or not the definitions share a store; the shared store serves the live imports
- * a definition reads in place, and a chain of those would grow the upkeeps, each annotated through a store of its own,
- * with its depth.
+ * Property, counting the calls of logical/props.ts logicalPropsOf while the installation compiles: a second entry adds
+ * to the compile's annotations what it adds over a chain one level deep, however deep the chain both read. Oracle:
+ * specification, an entry annotates its own nodes, never the sub-DAG an earlier entry of its role annotated.
  *
  * Features: a chain one level deep, and deeper.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { type CallCounter, callCounting } from "@bjornpagen/testing/calls"
 import { finite, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
+import { login } from "#compiler/program/workload/login.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { relation, schema, sealed, unit } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
-import { derivedBuilder } from "#compiler/schema/relation.ts"
+import { ownLogin } from "#compiler/schema/own.ts"
+import { loginDescOf, roleBuilder as role } from "#compiler/schema/world.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
-import { ownedInput } from "#test/support/policy.ts"
+import { asDrafted, compilation } from "#test/support/migrate/kit.ts"
 
 /** A session's items: the chain's source. */
 const Item = relation("Item", { session: int4, k: int8, v: int8 }, ["session", "k"])
@@ -88,23 +83,29 @@ const atLeast = (top: unknown, j: bigint) =>
 			.find({ session: t["session"], k: t["k"], v: t["v"] })
 	})
 
-/** The case's schema: W0, and W1 where it has two, over the top of a chain of `depth` levels. */
-const schemaOf = (depth: number, reads: 1 | 2) => {
+/** The case's login: one role of E0, and E1 where it has two, over the top of a chain of `depth` levels. */
+const loginOf = (depth: number, entries: 1 | 2) => {
 	const top = chainOf(depth)
-	const first = derivedBuilder("W0", atLeast(top, 0n), [])
-	return reads === 1
-		? schema.extend([Base], "Top", [first], [])
-		: schema.extend([Base], "Top", [first, derivedBuilder("W1", atLeast(top, 1n), [])], [])
+	const reader =
+		entries === 1
+			? role(Base, "reader", { E0: atLeast(top, 0n) })
+			: role(Base, "reader", { E0: atLeast(top, 0n), E1: atLeast(top, 1n) })
+	return succeeded(
+		ownLogin(
+			defined(loginDescOf(login(Base, "server", [reader])), "the case's login describes itself")
+		),
+		"the case's login is owned"
+	)
 }
 
 /** The annotations (logical/props.ts logicalPropsOf) while the case's installation compiles. */
-const annotations = (depth: number, reads: 1 | 2): Effect.Effect<number, never, CallCounter> => {
-	const owned = succeeded(ownedInput(schemaOf(depth, reads)), "the case's schema is owned")
+const annotations = (depth: number, entries: 1 | 2): Effect.Effect<number, never, CallCounter> => {
+	const owned = loginOf(depth, entries)
 	return Effect.map(
 		callCounts(
 			Effect.sync(() =>
 				succeeded(
-					compileInstallation(owned, installOptions(owned)),
+					compilation(Base, { ...asDrafted, logins: [owned] }),
 					"the case's installation compiles"
 				)
 			),
@@ -114,8 +115,9 @@ const annotations = (depth: number, reads: 1 | 2): Effect.Effect<number, never, 
 	)
 }
 
-/** An installation's second stored definition annotates its own nodes alone, the chain it reads beside the first annotated once for the installation. */
-export const anInstallationsSecondDefinitionAnnotatesItsOwnNodesAloneTheChainItReadsBesideTheFirstAnnotatedOnceForTheInstallation =
+/** A role's second query entry annotates its own nodes alone, the chain it reads in place beside the first annotated
+ * once for the role. */
+export const aRolesSecondQueryEntryAnnotatesItsOwnNodesAloneTheChainItReadsInPlaceBesideTheFirstAnnotatedOnceForTheRole =
 	property.exhaust(finite(depthGen), {
 		needs: { calls: callCounting },
 		situations: ["a chain one level deep", "a deeper chain"],
@@ -124,18 +126,43 @@ export const anInstallationsSecondDefinitionAnnotatesItsOwnNodesAloneTheChainItR
 				k.note(depth === 1 ? "a chain one level deep" : "a deeper chain")
 				const shallow = (yield* annotations(1, 2)) - (yield* annotations(1, 1))
 				const deep = (yield* annotations(depth, 2)) - (yield* annotations(depth, 1))
-				assert.ok(shallow > 0, "a second definition annotates its own nodes")
+				assert.ok(shallow > 0, "a second entry annotates its own nodes")
 				assert.equal(
 					deep,
 					shallow,
-					`over a chain ${depth} deep the second W adds the annotations it adds over a chain one level deep`
+					`over a chain ${depth} deep the second entry adds the annotations it adds over a chain one level deep`
 				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "a definition annotates its own nodes, never the sub-DAG an earlier definition of its installation annotated"
+			name: "an entry annotates its own nodes, never the sub-DAG an earlier entry of its role annotated"
 		},
-		box: "an installation of one or two derived relations, each every row of the top of a chain of 1, 2, 4 or 8 queries over Item at a bound of its own, each level two rules reading every column of the level below",
+		box: "a login's role of one or two query entries, each every row of the top of a chain of 1, 2, 4 or 8 queries over Item at a bound of its own, each level two rules reading every column of the level below",
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/physical/access/world-views.ts",
+				original:
+					"\t\t\tlowerWorldView(label, analysis.query, { names, catalog: evidence, role: checked, analyses })\n",
+				replacement:
+					"\t\t\tlowerWorldView(label, analysis.query, { names, catalog: evidence, role: checked, analyses: definitionAnalyses() })\n",
+				why: "Each world view is lowered through a store of its own: the second entry's lowering annotates the chain again, so over a chain eight levels deep it adds the chain's annotations to what it adds over one level; the property fails."
+			},
+			{
+				file: "packages/engine/src/analysis/schema.ts",
+				original:
+					"\t\t\t\t\t\t\t\t\tanalysis: unwrap(analyzeWorld(read.base, e, entrySession, entryAnalyses)),\n",
+				replacement:
+					"\t\t\t\t\t\t\t\t\tanalysis: unwrap(analyzeWorld(read.base, e, entrySession, new SharedAnalyses(queryEvidence, entrySession.closedRoots()))),\n",
+				why: "Each query entry is analyzed through a store of its own: the second entry's analysis annotates the chain again, though the chain is one node of both, so a deeper chain adds more; the property fails."
+			},
+			{
+				file: "packages/engine/src/analysis/schema.ts",
+				original:
+					"\t\t\t\t\t\t\t\t\tanalysis: unwrap(analyzeWorld(read.base, e, entrySession, entryAnalyses)),\n",
+				replacement:
+					"\t\t\t\t\t\t\t\t\tanalysis: unwrap(analyzeWorld(read.base, e, new CheckSession(read.base.patterns), entryAnalyses)),\n",
+				why: "Each query entry is checked in a session of its own, as before: the chain is a node of each entry's own, so both stores share nothing and the second entry annotates the whole chain again in its analysis and in its view's lowering; the property fails."
+			}
+		]
 	})

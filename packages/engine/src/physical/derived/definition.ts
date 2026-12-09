@@ -44,26 +44,30 @@ import {
 	NameSupply
 } from "#compiler/sql/naming.ts"
 
-interface DefinitionOptions {
+/** What a stored definition is lowered under (lowerDefinition). */
+interface StoredDefinitionOptions {
 	readonly names: PhysicalNames
 	/** The installed key constraints the rewrites may rely on, named as ownership installs them. */
 	readonly catalog: EvidenceCatalog
 	/** How the definition reads the derived relations it reads: from a table, or through a definition (ir/derived.ts
 	 * servedQuery). */
 	readonly rows: DerivedRows
+}
+
+interface DefinitionOptions extends StoredDefinitionOptions {
 	/**
-	 * The store the definition is annotated through (definitionAnalyses), one for every definition of the compile that
-	 * lowers it: an installation's stored tables (objects.ts storedTablesExtension) or a role's world views
-	 * (physical/access/world-views.ts roleWorldViews). Their definitions are checked in one session, which checks an
-	 * import they share once (analysis/schema.ts CheckedSchema), so a closed import two of them read is one node of both
-	 * and is annotated once for the compile, where a store for each definition annotated it again for each.
+	 * The store the definition is annotated through (definitionAnalyses). A role's world views share one
+	 * (physical/access/world-views.ts roleWorldViews): their entries are checked in one session and analyzed through one
+	 * store (analysis/schema.ts CheckedSchema), so an import two of them read is one node of both and is annotated once
+	 * for the role, where a store for each view annotated it again for each. A stored definition is annotated through
+	 * one of its own (lowerDefinition).
 	 */
 	readonly analyses: SharedAnalyses
 }
 
 /**
- * The store the definitions of one compile are annotated through (DefinitionOptions `analyses`), under the evidence a
- * view's keys give (logical/annotate.ts queryEvidence), every definition's: made by the compile and dropped with it.
+ * A store definitions are annotated through (DefinitionOptions `analyses`), under the evidence a view's keys give
+ * (logical/annotate.ts queryEvidence): made by the compile that lowers them and dropped with it.
  */
 export const definitionAnalyses = (): SharedAnalyses =>
 	new SharedAnalyses(queryEvidence, () => true)
@@ -282,12 +286,19 @@ export const derivedReading = (
  * - and beside the cast, a collation: a text literal or a computed text value carries the database's default
  *   collation, so every builtin-text column is collated `pg_catalog.pg_c_utf8` explicitly, the closed constant every
  *   collatable column
- *   names. */
+ *   names.
+ *
+ * The definition is annotated through a store of its own (definitionAnalyses): a stored definition reads each stored
+ * relation it imports by its table (analysis/schema.ts CheckedSchema definitionRows), so two of an installation's
+ * definitions share a node only where both read one live import in place, and one store for all of them saved little:
+ * 73 of the 4,404 annotations of pantry's 369 definitions and 81 of the 6,558 of ledger's 550, in no compile time
+ * measured. */
 export const lowerDefinition = (
 	relation: string,
 	query: RowsQuery,
-	options: DefinitionOptions
-): Result.Result<LoweredDefinition, CompileError> => loweredDefinition(relation, query, options)
+	options: StoredDefinitionOptions
+): Result.Result<LoweredDefinition, CompileError> =>
+	loweredDefinition(relation, query, { ...options, analyses: definitionAnalyses() })
 
 /**
  * A query entry's definition lowered as its role's view reads it (lowerDefinition), the one lowering of it: over the

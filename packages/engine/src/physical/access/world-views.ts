@@ -165,7 +165,9 @@ export const roleWorldViews = (input: WorldViewsInput): ReadonlyArray<WorldView>
 	const { names, evidence, checked } = input
 	const role = checked.world.role
 	const entries = worldEntries(checked)
-	/** The one store every view's definition is annotated through (definition.ts DefinitionOptions `analyses`). */
+	/** The one store every view's definition is annotated through (definition.ts DefinitionOptions `analyses`): the
+	 * entries are checked in one session and analyzed through one store (analysis/schema.ts CheckedSchema), so an import
+	 * two of them read is one node, which the views' lowerings annotate once. */
 	const analyses = definitionAnalyses()
 	return entries.map(({ entry, analysis }, at): WorldView => {
 		const viewName = input.views.get(entry.name)

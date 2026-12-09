@@ -1040,20 +1040,37 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					? [{ kind: "whole", name: derived.name, relation: derived, loc: derived.loc }]
 					: []
 			})
-			this.entries = [...Object.values(read.role.relations), ...wholeDerived]
-				.toSorted(byName)
-				.map((e): RoleEntry =>
-					e.kind === "whole"
-						? { kind: "whole", entry: e, relation: read.base.#baseRelation(e.relation.name, e.loc) }
-						: {
-								kind: "world",
-								name: e.name,
-								loc: e.loc,
-								entry: e,
-								analysis: unwrap(analyzeWorld(read.base, e)),
-								deltaKeys: noDeltaKeys()
-							}
-				)
+			{
+				/**
+				 * The one session of the checks of the role's query entries (check/session.ts CheckSession) and the one store
+				 * of their analyses (logical/annotate.ts SharedAnalyses), under the evidence a view's keys give, as the base's
+				 * derived definitions have theirs (below): an import two entries read is checked once for the role, one node
+				 * of both, and annotated once, by their analyses here and by the lowerings of the role's world views through
+				 * the one store those share (physical/access/world-views.ts roleWorldViews), where a session of each entry's
+				 * own made it a node of each and each analysis and each view's lowering annotated it again. They are this
+				 * block's, so no closure the schema keeps holds them past the entries.
+				 */
+				const entrySession = new CheckSession(read.base.patterns)
+				const entryAnalyses = new SharedAnalyses(queryEvidence, entrySession.closedRoots())
+				this.entries = [...Object.values(read.role.relations), ...wholeDerived]
+					.toSorted(byName)
+					.map((e): RoleEntry =>
+						e.kind === "whole"
+							? {
+									kind: "whole",
+									entry: e,
+									relation: read.base.#baseRelation(e.relation.name, e.loc)
+								}
+							: {
+									kind: "world",
+									name: e.name,
+									loc: e.loc,
+									entry: e,
+									analysis: unwrap(analyzeWorld(read.base, e, entrySession, entryAnalyses)),
+									deltaKeys: noDeltaKeys()
+								}
+					)
+			}
 			const reads: Array<{ readonly info: BaseRelation; readonly whole: boolean }> = []
 			for (const e of this.entries) {
 				if (e.kind === "whole") {

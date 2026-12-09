@@ -16,7 +16,7 @@ import {
 import { inheritedKeys } from "#compiler/analysis/logical/derived.ts"
 import { type AdmittedQuery, checkDefinition } from "#compiler/check/index.ts"
 import type { SchemaReading } from "#compiler/check/schema.ts"
-import { CheckSession } from "#compiler/check/session.ts"
+import type { CheckSession } from "#compiler/check/session.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import { type CompileError, derivedRefused, ruleRefused } from "#compiler/core/errors.ts"
 import { declaredFieldName, statedFieldName } from "#compiler/core/field-name.ts"
@@ -51,7 +51,6 @@ import {
 	analyzeLogical,
 	keptNodes,
 	type LogicalAnalysis,
-	queryEvidence,
 	type SharedAnalyses
 } from "#compiler/logical/annotate.ts"
 import { derivedKeyPremise, storedKeyPremise } from "#compiler/logical/props.ts"
@@ -275,29 +274,26 @@ export const shapedDefinition = (
 	)
 
 /**
- * The definition `query` of the relation `relation` shaped (`shapedDefinition`) in a session of its own, analyzed under
- * the evidence a view's keys give (queryEvidence), and its heading declared (declaredHeading).
+ * The definition `query` of the relation `relation` shaped (`shapedDefinition`) in `session`, analyzed through
+ * `analyses`, a store under the evidence a view's keys give (queryEvidence), and its heading declared
+ * (declaredHeading): a role's query entries are checked in one session and analyzed through one store
+ * (analysis/schema.ts CheckedSchema), so an import two of them read is one node of both, annotated once.
  */
 export const analyzedDefinition = (
 	schema: SchemaReading,
 	label: string,
 	query: QueryDesc,
 	relation: string,
-	at: SourceLoc
+	at: SourceLoc,
+	session: CheckSession,
+	analyses: SharedAnalyses
 ): Result.Result<AnalyzedDefinition, CompileError> => {
-	const shaped = shapedDefinition(
-		schema,
-		label,
-		query,
-		relation,
-		at,
-		new CheckSession(schema.patterns)
-	)
+	const shaped = shapedDefinition(schema, label, query, relation, at, session)
 	if (!shaped.ok) {
 		return shaped
 	}
 	const { checked, root, heading } = shaped.value
-	const analyzed = analyzeLogical(checked.dag, queryEvidence, keptNodes([root]))
+	const analyzed = analyzeLogical(checked.dag, analyses, keptNodes([root]))
 	if (!analyzed.ok) {
 		return analyzed
 	}

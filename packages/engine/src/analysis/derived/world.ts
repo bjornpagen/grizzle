@@ -10,6 +10,7 @@ import type { SchemaContainments } from "#compiler/analysis/derived/drawn.ts"
 import { type InheritedKey, inheritedKeys } from "#compiler/analysis/logical/derived.ts"
 import type { AdmittedQuery } from "#compiler/check/index.ts"
 import type { SchemaReading } from "#compiler/check/schema.ts"
+import type { CheckSession } from "#compiler/check/session.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import { type CompileError, ruleRefused } from "#compiler/core/errors.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
@@ -17,6 +18,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import type { ViewRead } from "#compiler/ir/keys.ts"
+import type { SharedAnalyses } from "#compiler/logical/annotate.ts"
 import type { WholeKey } from "#compiler/logical/props.ts"
 
 declare const worldQueryBrand: unique symbol
@@ -92,9 +94,11 @@ const worldKeys = (
  *
  * A query entry is a definition, as a derived relation's is (analyze.ts), installed as a plain view in the role's
  * schema instead of a materialized one (physical/ddl/roles.ts). A role's checked schema analyzes each of its query
- * entries when it is built (analysis/schema.ts): analyzeWorld checks the definition over the base's checked schema, where
- * it may match a context, annotates it under the evidence that keys each Base over a derived relation by its view's
- * keys (logical/annotate.ts queryEvidence), and reads:
+ * entries when it is built (analysis/schema.ts): analyzeWorld checks the definition over the base's checked schema in
+ * `session`, the role's one session of its entries' checks, where it may match a context, annotates it through
+ * `analyses`, the role's one store of their analyses, under the evidence that keys each Base over a derived relation by
+ * its view's keys (logical/annotate.ts queryEvidence), so an import two entries read is one node, annotated once, and
+ * reads:
  *
  * - its heading, the view's columns in canonical order;
  * - its keys (`worldKeys`): the root's minimal candidate keys (analysis/logical/derived.ts inheritedKeys), narrowest
@@ -118,14 +122,18 @@ const worldKeys = (
  */
 export const analyzeWorld = (
 	base: SchemaReading & { readonly containments: SchemaContainments },
-	entry: WorldEntry
+	entry: WorldEntry,
+	session: CheckSession,
+	analyses: SharedAnalyses
 ): Result.Result<WorldAnalysis, CompileError> => {
 	const definition = analyzedDefinition(
 		base,
 		`world ${entry.name}`,
 		entry.query,
 		entry.name,
-		entry.loc
+		entry.loc,
+		session,
+		analyses
 	)
 	if (!definition.ok) {
 		return definition

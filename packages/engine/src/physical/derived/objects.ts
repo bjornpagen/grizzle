@@ -17,12 +17,11 @@ import { fieldColumnType } from "#compiler/ir/physical.ts"
 import type { PhysicalReason } from "#compiler/ir/products.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
-import type { SharedAnalyses } from "#compiler/logical/annotate.ts"
 import type { InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { columnDomains, emptyUse, usedNodes } from "#compiler/physical/ddl/domains.ts"
 import { lowerRow } from "#compiler/physical/ddl/expr.ts"
-import { definitionAnalyses, lowerDefinition } from "#compiler/physical/derived/definition.ts"
+import { lowerDefinition } from "#compiler/physical/derived/definition.ts"
 import {
 	type InstallContribution,
 	type InstallExtension,
@@ -222,8 +221,7 @@ const viewObjects = (
 	b: InstallBuilder,
 	proofs: ProofLaws,
 	a: DerivedRelationAnalysis,
-	lowerKeys: ReadonlyArray<CatalogKey>,
-	analyses: SharedAnalyses
+	lowerKeys: ReadonlyArray<CatalogKey>
 ): ReadonlyArray<CatalogKey> => {
 	const name = a.name
 	b.name(b.names.relationNamed(name))
@@ -247,8 +245,7 @@ const viewObjects = (
 			/** Its upkeep runs in level order at COMMIT, so a lower level's table is current when it reads it, and it reads
 			 * each stored relation it imports by its table, as its upkeep does (analysis/schema.ts CheckedSchema
 			 * definitionRows): its fill, its record and its re-check's refill state its own definition alone. */
-			rows: b.checked.definitionRows(name),
-			analyses
+			rows: b.checked.definitionRows(name)
 		})
 	)
 	const create: CreateStoredTable = {
@@ -475,10 +472,8 @@ export const storedTablesExtension: InstallExtension = {
 		catchRefusal(() => {
 			const proofs = proofLaws(b.model, b.checked)
 			const keys: Array<CatalogKey> = []
-			/** The one store every definition is annotated through (definition.ts DefinitionOptions `analyses`). */
-			const analyses = definitionAnalyses()
 			for (const a of b.checked.derived) {
-				appendAll(keys, viewObjects(b, proofs, a, keys, analyses))
+				appendAll(keys, viewObjects(b, proofs, a, keys))
 			}
 			return noContribution
 		}),

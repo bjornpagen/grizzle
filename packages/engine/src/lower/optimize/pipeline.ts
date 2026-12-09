@@ -127,10 +127,9 @@ export interface OptimizedProgram<
  * correlation explicit, so it is the probe of its parent, partitioned at the parent's columns, as an attachment child's
  * take is (lower/shapes/take/decorrelate.ts), and the restated DAG annotated through `analyses`, under its evidence
  * (logical/annotate.ts): its logical keys, cardinalities and contexts derived, never stated. A compile of one query
- * passes a store of its own; a compile of several whose DAGs share nodes, the definitions of an installation's stored
- * tables or a role's world views (physical/derived/definition.ts DefinitionOptions `analyses`), one store for them
- * all, so a sub-DAG two of them read, a closed import, is annotated once. The conservative artifact keeps the checked
- * DAG.
+ * passes a store of its own; a compile of several whose DAGs share nodes, a role's world views
+ * (physical/derived/definition.ts DefinitionOptions `analyses`), one store for them all, so a sub-DAG two of them
+ * read, a closed import, is annotated once. The conservative artifact keeps the checked DAG.
  *
  * The optimized pipeline: the optimized lowering of a checked query, its passes in a fixed order.
  *
