@@ -365,7 +365,11 @@ const keyedRows = (
  *   PostgreSQL never flattens either: flattened beside its parents' keys, the child was a join PostgreSQL planned as
  *   the child derived whole for each key, with every scan of a many-row table it estimates at one row (edullm's
  *   `versions`, every package's classifications derived for each of 183 heads).
- * - `take`: the take's one form, its probe per parent (R20, take/index.ts takeShape), beside.
+ * - `take`: the take's one form, its probe per parent (R20, take/index.ts takeShape), LATERAL beside the parent keys'
+ *   set and derived again for each of its rows, once a parent key by construction: the set holds each key once, and
+ *   the take reads of its parents its correlation alone, every parent column the child reads (check/checker.ts take),
+ *   each a column of the parent key. No cache of PostgreSQL's stands between them (a memoized loop, a bet on its
+ *   statistics and its cache's size), which would meet every key new.
  */
 export const pipelinedAttachment = (
 	cx: LowerContext,

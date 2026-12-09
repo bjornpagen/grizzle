@@ -883,7 +883,11 @@ export class KeyedLowering {
 			const at = lookups(atom)
 			const inside: ReadonlySet<string> = new Set(atSlot.keys())
 			if (node.kind === "Step") {
-				const r = cx.sourceAs(node, restrictedEnv(emptyEnv, new Map([[node.input, at]])), true)
+				const r = cx.sourcePerValue(
+					node,
+					restrictedEnv(emptyEnv, new Map([[node.input, at]])),
+					true
+				)
 				from.push(r.item)
 				bindAll(atom, (name) => columnIn(r.map, name), type, inside)
 				continue

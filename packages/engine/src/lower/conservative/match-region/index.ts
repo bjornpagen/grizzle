@@ -622,7 +622,7 @@ export const regionParts = (
 	/** An occurrence's source read at the values the region fixes (`atFixedValues`), LATERAL where they read a row. */
 	const readAtValues = (o: Occurrence, correlated: boolean): InputSource => {
 		const held = atFixedValues(o, scope(), regionValues, placedValue)
-		return cx.sourceAs(o.source, held.env, correlated || held.correlated)
+		return cx.sourcePerValue(o.source, held.env, correlated || held.correlated)
 	}
 
 	/**
@@ -663,7 +663,7 @@ export const regionParts = (
 					? readAtValues(o, correlated)
 					: cx
 							.withEvaluations(placedEvaluation(cx, o.source, key, scope(), evaluated, items))
-							.sourceAs(o.source, scope(), correlated)
+							.sourcePerValue(o.source, scope(), correlated)
 		const probe = shared.has(o.source.id)
 			? undefined
 			: withLawColumns(cx, o, read, probeKeys(cx, o))

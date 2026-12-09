@@ -1086,7 +1086,7 @@ const fencedAt = (
 	source: NodeOf<"Base">,
 	equalities: ColumnEqualities
 ): InputSource => {
-	const rows = cx.sourceAs(source, scope, true)
+	const rows = cx.sourcePerValue(source, scope, true)
 	const heading = cx.narrowing.heading(source)
 	const kept = equalitiesOver(cx, heading, rows.map, equalities)
 	return cx.wrapAs(
@@ -1108,7 +1108,7 @@ const readAt = (
 	equalities: ColumnEqualities
 ): InputSource => {
 	const own = freshCtes<RelNode>()
-	const rows = cx.sourceAs(source, restrictedAt(scope, source, equalities, own), true)
+	const rows = cx.sourcePerValue(source, restrictedAt(scope, source, equalities, own), true)
 	const item = rows.item
 	if (item.kind !== "derived") {
 		defect(`a source read at values (${source.kind} ${source.id}) read as a derived table`)

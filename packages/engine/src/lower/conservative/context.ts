@@ -1700,40 +1700,47 @@ export class LowerContext {
 	}
 
 	/**
-	 * source, a LATERAL derived table when `lateral`, as `#lateralOf` reads it; a node whose rows carry columns beside
-	 * its heading (Carrying) read with them, each in its map under its carried name, where the scope reads the node
-	 * whole: a restriction stands on the node as it is lowered (`lower`), which its carried rows would not keep.
+	 * source, a LATERAL derived table when `lateral`, derived again for each row before it, so a reader whose rows
+	 * before it repeat no value it reads derives it once a value (an attachment's child, beside its parent keys' set,
+	 * deliver.ts parentKeysSource); a node whose rows carry columns beside its heading (Carrying) read with them, each
+	 * in its map under its carried name, where the scope reads the node whole: a restriction stands on the node as it is
+	 * lowered (`lower`), which its carried rows would not keep.
 	 */
 	sourceAs(node: RelNode, env: Env, lateral: boolean): InputSource {
 		return this.#sourceOf(node, env, lateral, (query) => query)
+	}
+
+	/** sourceAs, LATERAL where `lateral` as `#lateralOf` reads it: a rule's read at the values of the rows before it. */
+	sourcePerValue(node: RelNode, env: Env, lateral: boolean): InputSource {
+		return this.#sourceOf(node, env, this.#lateralOf(node, lateral), (query) => query)
 	}
 
 	/** sourceAs, its query, the node's lowering or its carried rows, read through `stated`. */
 	#sourceOf(
 		node: RelNode,
 		env: Env,
-		lateral: boolean,
+		lateral: Lateral,
 		stated: (query: OperandSelect) => OperandSelect
 	): InputSource {
 		const origin = { kind: "node", node: node.id } as const
 		const carried = env.restricted.has(node) ? undefined : this.#scope.carrying(node, this, env)
 		const heading = this.narrowing.heading(node)
-		const reads = this.#lateralOf(node, lateral)
 		return carried === undefined
-			? this.wrapAs(stated(this.lower(node, env)), heading, origin, reads)
+			? this.wrapAs(stated(this.lower(node, env)), heading, origin, lateral)
 			: this.#wrapNamed(
 					stated(carried.query),
 					[...outputNames(heading), ...carried.carried],
 					origin,
-					reads
+					lateral
 				)
 	}
 
 	/**
-	 * How a source read LATERAL where `lateral` reads the rows before it (sql/ast.ts Lateral): once for each distinct
-	 * value of what it reads of them (`perValue`) where each is of a type a hash class serves (scalar/registry.ts
-	 * "hashing"), the values PostgreSQL keys its cache by, so rows repeating a value read it once (a take its first k
-	 * once for parents repeating one, lower/shapes/take takeShape); else again for each row.
+	 * How a rule's source read LATERAL where `lateral` reads the rows before it (sql/ast.ts Lateral): once for each
+	 * distinct value of what it reads of them (`perValue`) where each is of a type a hash class serves
+	 * (scalar/registry.ts "hashing"), the values PostgreSQL keys its cache by, so rows repeating a value read it once (a
+	 * take bound at its rows' values its first k once for rows repeating one, lower/shapes/take takeShape); else again for
+	 * each row.
 	 */
 	#lateralOf(node: RelNode, lateral: boolean): Lateral {
 		return lateral && this.#outerColumns(node).every((e) => hasCapability(e.type, "hashing"))

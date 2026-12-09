@@ -3809,7 +3809,7 @@ const levelJoins = (
 	 * unique for the join (get_memoize_path's `inner_unique`; analyzejoins.c innerrel_is_unique, a sub-query of one row
 	 * or distinct at the clause's columns), so none is kept; and no clause reading it calls a VOLATILE function, whose
 	 * calls a cache hit would skip. Each value it reads is of a type a hash class serves (lower/conservative/context.ts
-	 * sourceAs).
+	 * LowerContext sourcePerValue).
 	 */
 	const memoized = (unit: JoinUnit, before: ReadonlySet<number>): boolean => {
 		const own = aliasesAt(unit.places)

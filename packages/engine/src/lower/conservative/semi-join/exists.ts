@@ -132,7 +132,7 @@ export const existenceTest = (
 	)
 	if (feedback) {
 		/** Over the feedback the right side is joined. */
-		const right = cx.sourceAs(node.right, rightEnv, cx.freeRefs(node.right).has(node.left.id))
+		const right = cx.sourcePerValue(node.right, rightEnv, cx.freeRefs(node.right).has(node.left.id))
 		return select(
 			withAmong(
 				cx.setOf(
