@@ -118,6 +118,12 @@ import {
 	type VectorJoin,
 	vectorJoins,
 	vectorJoinStatement,
+	type ReachBound,
+	type ReachCase,
+	type Reached,
+	reachCases,
+	reachedOf,
+	reachStatement,
 	groupJoinStatement,
 	type Valued,
 	boundsBelowTen,
@@ -913,6 +919,92 @@ export const aSetJoinHashesOnlyAnEqualityAHashClassServes = property.exhaust(
 				original: "\tconst hashClasses = levelClasses(innerClauses.filter(hashes), items)\n",
 				replacement: "\tconst hashClasses = levelClasses(innerClauses, items)\n",
 				why: "Every class a hash join's: two scans of T's vectors joined at pgvector's `=` are advised a HASH_JOIN no hash class serves."
+			}
+		]
+	}
+)
+
+/**
+ * How the specification reaches a case's read (ReachCase): equalities of a roster's code or a boolean alone reach a
+ * share of the table no fact bounds, no access path, so the read is whole, a set join's where an earlier item drives
+ * it; equalities holding a key whole reach one row, a key lookup or a key probe, whatever their columns' types; and
+ * equalities binding a column of many values, a seek or a probe at them.
+ */
+const reachSpecified = (c: ReachCase): Reached => {
+	const driven = c.by === "driven"
+	const use = driven ? "join key" : "equality lookup"
+	const requests: Readonly<Record<ReachBound, ReadonlyArray<string>>> = {
+		few: [],
+		many: [`T ${use} b,f fixed 2`],
+		key: ["T key lookup a,f fixed 2"],
+		fewKey: ["Q key lookup c fixed 1"]
+	}
+	return { probe: driven && c.bound !== "few", requests: requests[c.bound] }
+}
+
+/** A case's situation: how its read is bound and by what. */
+const reachSituation = (c: ReachCase) => `${c.bound} bound ${c.by}` as const
+
+/**
+ * A read's equalities reach its rows by one judgement of its declared facts, whether its level fixes their values or an
+ * earlier item's row drives them (sql/bind.ts reachOf, Binder `#oneAccess` and `tableEntry`): a unique key held whole
+ * reaches one row, a key lookup or a key probe, whatever its columns' types; a column of many values a share no fact
+ * bounds below the table, a seek or a probe at them; columns of few values alone (a closed id's code, a boolean:
+ * ir/scalar.ts fewValued) a share as large as a code's, no access path, so the read is whole, and joined by a hash at
+ * the equality an earlier item drives. Over T(a, b, f) keyed by a, f of few values, and Q(c, x) keyed by c, a code,
+ * read beside S at S's columns or at literals: T at f, at b and f, at a and f, and Q at c. Serving's fuzz-c7b1 read
+ * probed OnPs at its GinCompareJsonb alone, a roster's code, 4,444 rows a probe for each of 13,333 parents, where #oneAccess
+ * read the same table whole at a literal of that code; and #oneAccess read Q at its whole key c whole, a key it held but
+ * no column of many values.
+ *
+ * Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ */
+export const aReadsEqualitiesReachItsRowsByOneJudgementWhetherFixedOrDriven = property.exhaust(
+	finite((source) => source.draw(element(reachCases))),
+	{
+		needs: {},
+		situations: [
+			"few bound driven",
+			"many bound driven",
+			"key bound driven",
+			"fewKey bound driven",
+			"few bound fixed",
+			"many bound fixed",
+			"key bound fixed",
+			"fewKey bound fixed"
+		],
+		check: (_, c: Case<ReturnType<typeof reachSituation>>) => (drawn) =>
+			Effect.sync(() => {
+				c.note(reachSituation(drawn))
+				const bound = bindSelect(reachStatement(drawn), new AdviceScope(), catalog)
+				assert.deepEqual(
+					reachedOf(bound),
+					reachSpecified(drawn),
+					`the read reaches its rows as its declared facts bound them\n${printStatement(bound.statement)}`
+				)
+			}),
+		oracle: { kind: "specification", name: "the binding rules" },
+		box: "T at f, b and f, a and f, and Q at its key c, each driven by S or at literals",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					'\t\t\t(range !== undefined || reachOf(table, columnsOf(bindings)) !== "few") &&\n',
+				replacement: "\t\t\ttrue &&\n",
+				why: "A read an earlier item drives at columns of few values alone is a probe: T read at f = s.w for each row of S, a code's share of T each time, fuzz-c7b1's 13,333 probes of 4,444 rows."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\tholdsKey(table, new Set(bound))\n\t\t? "key"\n',
+				replacement: '\tfalse\n\t\t? "key"\n',
+				why: "No equalities hold a key: T at its key a and f is a seek of many rows, never a key lookup, and Q at its key c, a code alone, is read whole."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\tif (reach === "key" && b0 !== undefined) {\n',
+				replacement: '\t\tif (reach === "key" && b0 === undefined) {\n',
+				why: "A read its level fixes at a whole key is no key lookup: Q at its key c, of few values alone, is read whole, and T at a and f a seek of many rows."
 			}
 		]
 	}

@@ -1714,6 +1714,22 @@ const owedDigests = (table: BindTable, written: string, pool: Array<Expr>): void
 const holdsKey = (table: BindTable, bound: ReadonlySet<string>): boolean =>
 	holdsKeyOf(table.keys, (c) => bound.has(c))
 
+/**
+ * What equalities binding the columns `bound` of `table` reach of its rows, by its declared facts alone, never a
+ * measured statistic: one row where they hold a unique key whole (`key`); a share no fact bounds where one of them is a
+ * column of many values (`many`, BindColumn `holds`: a key's, a reference's or any field's of a type of many values);
+ * else a share of the table as large as one of a roster's codes or a boolean's values selects (`few`, ir/scalar.ts
+ * fewValued: a closed id's code or a boolean alone), which bounds no scan, so no read is sought or probed at it. The one
+ * judgement of a read's equalities, fixed (Binder `#oneAccess`) or driven by an earlier item's row (`tableEntry`).
+ */
+type Reach = "key" | "many" | "few"
+const reachOf = (table: BindTable, bound: ReadonlyArray<string>): Reach =>
+	holdsKey(table, new Set(bound))
+		? "key"
+		: bound.some((c) => btreeColumn(table, c)?.holds === "many")
+			? "many"
+			: "few"
+
 /** The request of a read of `table` at `bound`, its installed columns, each a key it binds by equality. */
 const requestOf = (
 	table: BindTable,
@@ -7101,6 +7117,7 @@ class Binder {
 		if (
 			stored !== undefined &&
 			table !== undefined &&
+			(range !== undefined || reachOf(table, columnsOf(bindings)) !== "few") &&
 			[...bindings.map((b) => b.conjunct), ...(range?.conjuncts ?? [])].some(drives)
 		) {
 			return this.probeEntry(
@@ -7633,8 +7650,7 @@ class Binder {
 	): OneAccess {
 		const conjuncts = pools.flat()
 		const equal = new Set(bindings.map((b) => b.column))
-		const holds = (column: string) => btreeColumn(table, column)?.holds
-		const many = bindings.some((b) => holds(b.column) === "many")
+		const reach = reachOf(table, columnsOf(bindings))
 		const [b0, ...bs] = bindings
 		const [r0, ...rs] = [...table.columns.keys()].filter((c) => equal.has(c))
 		const bytesEqual = bindings.filter(
@@ -7655,7 +7671,7 @@ class Binder {
 				type: table.hashRow.type([r0, ...rs])
 			}
 		}
-		if (many && b0 !== undefined && holdsKey(table, equal)) {
+		if (reach === "key" && b0 !== undefined) {
 			return { kind: "seek", eq: [b0, ...bs], keyed: true, equal: "equality lookup" }
 		}
 		const kindOf = (column: string) => table.columns.get(column)?.kind
@@ -7704,7 +7720,7 @@ class Binder {
 		if (ranged !== undefined) {
 			return { kind: "range", eq: bindings, ...ranged }
 		}
-		if (many && b0 !== undefined) {
+		if (reach === "many" && b0 !== undefined) {
 			return { kind: "seek", eq: [b0, ...bs], keyed: false, equal: "equality lookup" }
 		}
 		const network = matched("network")

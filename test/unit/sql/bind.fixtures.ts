@@ -26,6 +26,7 @@ import { levelConditions, nameKey, readConditions, selectColumns } from "#compil
 import {
 	type BindTable,
 	type BindView,
+	type BoundStatement,
 	bindView,
 	type ColumnPgTypes,
 	type ReadCatalog
@@ -325,6 +326,40 @@ const sTable: BindTable = {
 }
 
 /**
+ * Q(c, x), a table keyed by c, a closed id's roster code, of few values, x an integer of many: a key no column of many
+ * values holds.
+ */
+const qTable: BindTable = {
+	relation: "Q",
+	columns: new Map([
+		[
+			"c",
+			{
+				kind: "scalar",
+				column: { kind: "field", field: "c" },
+				types: plain(types.smallint),
+				holds: "few",
+				fixesOrder: true
+			}
+		],
+		[
+			"x",
+			{
+				kind: "scalar",
+				column: { kind: "field", field: "x" },
+				types: plain(types.integer),
+				holds: "many",
+				fixesOrder: true
+			}
+		]
+	]),
+	keys: [["c"]],
+	hashRow: { kind: "none" },
+	digests: new Map(),
+	namedFamilies: new Map()
+}
+
+/**
  * U(p, q, x), a stored derived relation's table of no key: p and q byte strings, which no B-tree entry holds, read
  * together through the hash index over their row, cast to its type `app.u_<columns>` (sql/bind.ts HashRow); x an
  * integer.
@@ -392,7 +427,9 @@ const tablesOnly: ReadCatalog = {
 				? sTable
 				: key === nameKey({ schema: "app", name: "u" })
 					? uTable
-					: undefined,
+					: key === nameKey({ schema: "app", name: "q" })
+						? qTable
+						: undefined,
 	view: () => undefined,
 	fired: () => undefined,
 	domainContains: (sup, sub) =>
@@ -3581,4 +3618,114 @@ export const vectorJoinStatement = (join: VectorJoin): Select => {
 			]
 		}
 	}
+}
+
+/**
+ * What a case binds a read at (ReachCase `bound`): T at f alone, of few values (`few`); T at b, of many values, and f
+ * (`many`); T at its key a and f (`key`); or Q at its key c, a roster's code, of few values alone (`fewKey`).
+ */
+export type ReachBound = "few" | "many" | "key" | "fewKey"
+
+/**
+ * A read bound by equalities (ReachCase `bound`) to an earlier item's row, S's (`driven`), or to literals its level fixes
+ * (`fixed`).
+ */
+export interface ReachCase {
+	readonly by: "driven" | "fixed"
+	readonly bound: ReachBound
+}
+
+/** Every case of a read bound by columns of few values alone, of many, or of a key (ReachCase). */
+export const reachCases: Arr.NonEmptyReadonlyArray<ReachCase> = [
+	{ by: "driven", bound: "few" },
+	{ by: "driven", bound: "many" },
+	{ by: "driven", bound: "key" },
+	{ by: "driven", bound: "fewKey" },
+	{ by: "fixed", bound: "few" },
+	{ by: "fixed", bound: "many" },
+	{ by: "fixed", bound: "key" },
+	{ by: "fixed", bound: "fewKey" }
+]
+
+/** The relation and the columns a case binds (ReachBound), each with the column of S that drives it. */
+const reachBinds = (
+	bound: ReachBound
+): {
+	readonly name: "t" | "q"
+	readonly columns: Arr.NonEmptyReadonlyArray<readonly [string, "k" | "w"]>
+} => {
+	switch (bound) {
+		case "few":
+			return { name: "t", columns: [["f", "w"]] }
+		case "many":
+			return {
+				name: "t",
+				columns: [
+					["b", "k"],
+					["f", "w"]
+				]
+			}
+		case "key":
+			return {
+				name: "t",
+				columns: [
+					["a", "k"],
+					["f", "w"]
+				]
+			}
+		case "fewKey":
+			return { name: "q", columns: [["c", "w"]] }
+	}
+}
+
+/**
+ * The read of a case (ReachCase): T or Q bound at its columns (`reachBinds`), each equated to S's column after it in a
+ * level reading S first (`driven`), or to a literal (`fixed`), 1 for a column of few values, 7 for one of many.
+ */
+export const reachStatement = (c: ReachCase): Select => {
+	const { name, columns } = reachBinds(c.bound)
+	const few = (column: string) => column === "f" || column === "c"
+	return select(
+		keyedSet(
+			[target(col(name, columns[0][0]))],
+			c.by === "driven"
+				? [table("app", "s", "s"), table("app", name, name)]
+				: [table("app", name, name)],
+			whereOf(
+				Arr.map(columns, ([column, driving]) =>
+					eq(
+						col(name, column),
+						c.by === "driven"
+							? col("s", driving)
+							: few(column)
+								? lit.int(1, types.smallint)
+								: lit.int(7, types.integer)
+					)
+				)
+			),
+			`a read of ${name} bound ${c.by} at ${Arr.join(
+				Arr.map(columns, ([column]) => column),
+				" and "
+			)}`
+		)
+	)
+}
+
+/** How a read a case binds reaches its rows (`reachedOf`): a probe's or no probe's, and its index requests. */
+export interface Reached {
+	readonly probe: boolean
+	readonly requests: ReadonlyArray<string>
+}
+
+/** Whether the bound statement reads a stored relation through a probe, and the index requests its plan asks. */
+export const reachedOf = (bound: BoundStatement<Select>): Reached => {
+	let probe = false
+	new Transform({
+		...identityHooks,
+		fromSource: (s) => {
+			probe ||= s.kind === "probe"
+			return s
+		}
+	}).statement(bound.statement)
+	return { probe, requests: requestsOf(bound.plan) }
 }
