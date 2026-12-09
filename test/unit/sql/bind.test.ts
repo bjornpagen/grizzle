@@ -750,10 +750,9 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					"\t\t\t[...owned.map((b) => b.conjunct), ...(ownRange?.conjuncts ?? [])].some(drives)\n",
+				original: "\t\t\t[...owned.map((b) => b.conjunct), ...probed].some(drives)\n",
 				replacement:
-					'\t\t\t[...owned.filter((b) => b.op === "in").map((b) => b.conjunct), ...(ownRange?.conjuncts ?? [])].some(drives)\n',
+					'\t\t\t[...owned.filter((b) => b.op === "in").map((b) => b.conjunct), ...probed].some(drives)\n',
 				why: "A read bound to a column of an item before it is read as a seek of its fixed columns or whole, a join filter where PostgreSQL could read its index at each row before it."
 			},
 			{
@@ -1049,8 +1048,7 @@ export const aReadsEqualitiesReachItsRowsByOneJudgementWhetherFixedOrDriven = pr
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					'\t\t\t(ownRange !== undefined || reachOf(table, columnsOf(owned)) !== "few") &&\n',
+				original: '\t\t\t(isNonEmpty(probed) || reachOf(table, columnsOf(owned)) !== "few") &&\n',
 				replacement: "\t\t\ttrue &&\n",
 				why: "A read an earlier item drives at columns of few values alone is a probe: T read at f = s.w for each row of S, a code's share of T each time, fuzz-c7b1's 13,333 probes of 4,444 rows."
 			},

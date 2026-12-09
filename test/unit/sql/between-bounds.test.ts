@@ -75,8 +75,7 @@ export const eachBoundOfABetweenRangesAKeyWhereItsTermsAreBound = property.exhau
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					"\t\t\t[...owned.map((b) => b.conjunct), ...(ownRange?.conjuncts ?? [])].some(drives)\n",
+				original: "\t\t\t[...owned.map((b) => b.conjunct), ...probed].some(drives)\n",
 				replacement: "\t\t\towned.map((b) => b.conjunct).some(drives)\n",
 				why: "A range an earlier item drives makes no probe: S, which R's x bounds and nothing binds, is read whole, the bound the join's condition."
 			}

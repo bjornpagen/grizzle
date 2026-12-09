@@ -443,9 +443,23 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"an EXISTS's probe of NEQJOINSEL by `tick_0 = ANY ('{1,1,1}')`, its filter the OR of mask 3105's Allen arms, about 22 rows filtered a probe, 124,781 pages past its 30,404 (S-ATTACH-M fz2-find1): a seek whose equalities hold no key now offers its OR's arms with its equalities beside each (sql/bind.ts besideArms), and a membership of one value written three times is its equality (sql/build.ts isIn), so each arm's GiST search answers the equality and the arm",
 				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.2.1.0.1.0.1.0.0.0.1.2.1.0.1.0.1.2.1.0.1.2.1.0.1.0.0.0.1.0.1.0.1.2.1.0.0.1.0.1.2.0.1.0.1.2.1.2.1.2.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.1.0.0.0.0.0.0.4.0.13bx.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.pa8.0.2.1.guu.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.guu.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.guu.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.1.0.pa8.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.2.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.2.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.0"
+				),
+				reason:
+					"read 1's grandchild attachment, a whole derived item hashed with its parent, joins Rel2x0 to Rel0x0 by `r.pointIn(v42, v47)` alone, `range_40 @> bool`, and PostgreSQL 19 read Rel0x0 whole and filtered the containment after joining, a Nested Loop of two Seq Scans, O(n × m), with every table skewed, never vacuumed, counted empty, analyzed and large (lane G-SERVE2's serving run, rotating seed 0xd3055d5c, case 37): an Allen relation an earlier item drives made no probe, only a driven equality or B-tree range did, so the read asked no GiST index. A range column's Allen relation with a term an earlier item drives is now a probe of its GiST index, its equalities first (sql/bind.ts allenOf, ProbePast)",
+				since: "2026-12-09"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t...(ownAllen === undefined ? [] : [ownAllen.conjunct])\n",
+				replacement: "\t\t\t...[]\n",
+				why: "An Allen relation an earlier item drives makes no probe again: read 1's grandchild reads Rel0x0 whole beside Rel2x0 and its Nested Loop filters `range_40 @> bool` after joining, no GiST index asked (the kept case of the driven point containment)."
+			},
 			{
 				file: "packages/engine/src/physical/access/catalog.ts",
 				original: "\t\t\tsessionsKeyed(b.schema)\n",
@@ -509,9 +523,9 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					'\t\t\t\teq: bindings.filter(\n\t\t\t\t\t(b) => b.op === "=" && table.columns.get(b.column)?.column.kind !== "computed"\n\t\t\t\t),\n',
+					'\tbindings.filter((b) => b.op === "=" && table.columns.get(b.column)?.column.kind !== "computed")\n',
 				replacement:
-					'\t\t\t\teq: bindings.filter((b) => table.columns.get(b.column)?.column.kind !== "computed"),\n',
+					'\tbindings.filter((b) => table.columns.get(b.column)?.column.kind !== "computed")\n',
 				why: "A range's read binds a membership through its GiST index, which searches no array: TimestampSortsupport's ToBin read at its Allen relation bound `anyrange_in IN (Green, Green)` as an index condition of the GiST index of (bool, anyrange_in), where PostgreSQL read it in the Index Only Scan's filter (Law 2, the kept case of its ToBin attachment)."
 			},
 			{

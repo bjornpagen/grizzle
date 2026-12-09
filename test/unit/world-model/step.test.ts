@@ -436,10 +436,9 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					'\t\t\t(ownRange !== undefined || reachOf(table, columnsOf(owned)) !== "few") &&\n',
+				original: '\t\t\t(isNonEmpty(probed) || reachOf(table, columnsOf(owned)) !== "few") &&\n',
 				replacement:
-					'\t\t\t(ownRange !== undefined || reachOf(table, columnsOf(bindings)) !== "few") &&\n',
+					'\t\t\t(isNonEmpty(probed) || reachOf(table, columnsOf(bindings)) !== "few") &&\n',
 				why: "A probe decided beside a world view reader's restrictions: the Rooms view's body, bound again under alphaRead1's restriction, makes a probe its installation did not, a third name its installation never minted."
 			},
 			{

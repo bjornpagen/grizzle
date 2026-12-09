@@ -80,8 +80,8 @@ export const aRangesEqualityIsBoundAsAnEquality = property.exhaust(
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					'\t\t\t\teq: bindings.filter(\n\t\t\t\t\t(b) => b.op === "=" && table.columns.get(b.column)?.column.kind !== "computed"\n\t\t\t\t),\n',
-				replacement: '\t\t\t\teq: bindings.filter((b) => b.op === "="),\n',
+					'\tbindings.filter((b) => b.op === "=" && table.columns.get(b.column)?.column.kind !== "computed")\n',
+				replacement: '\tbindings.filter((b) => b.op === "=")\n',
 				why: "A computed key's equality joined a range's Allen relation's GiST request again: the read beside it asks a GiST key of the computed key, an expression, where a GiST index the plan creates keys columns alone: the served oracle's draws' internal error."
 			}
 		]
@@ -135,7 +135,7 @@ export const anAllenDisjunctIsReadByItsDescentWhereTheRangesAtomsRecheckIt = pro
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t\t\t\t?.column === allen.column\n",
+				original: "\t\t\t\t\t\t\t?.column === first.column\n",
 				replacement: "\t\t\t\t\t\t\t?.column !== undefined\n",
 				why: "A NOT of another range's atom rechecks t's descent: R read at (t && $3 AND NOT $3 &< s) OR t -|- $3 is read through t's GiST index arm by arm, the first arm's scan reading every row at t && $3 that the NOT of s then removes, rows no page bound holds."
 			}

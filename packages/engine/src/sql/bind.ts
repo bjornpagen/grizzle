@@ -2217,6 +2217,69 @@ const matchOf = (
 }
 
 /**
+ * A read's Allen access past its equalities (OneAccess `allen`): its range column, the conjunct its index condition
+ * reads, and its rechecks.
+ */
+type AllenMatch = Omit<Extract<OneAccess, { readonly kind: "allen" }>, "kind" | "eq">
+
+/**
+ * The Allen relation of a range column of `written` that `conjuncts` state against a term `at` holds bound before its
+ * scan, beside none of `bindings`, one range_ops' GiST class serves (`servedOperand.allen`), of the least column by
+ * name, with every atom of that column it rechecks (OneAccess `allen` `rechecks`); none where no conjunct states one.
+ * The one judgement of a read's Allen access, a value its level fixes (`#oneAccess`) or an earlier item's row driving a
+ * probe of it (Binder `tableEntry`, `probeEntry`) alike.
+ */
+const allenOf = (
+	table: BindTable,
+	written: string,
+	conjuncts: ReadonlyArray<Expr>,
+	bindings: ReadonlyArray<Binding>,
+	at: (e: Expr) => boolean
+): AllenMatch | undefined => {
+	const kindOf = (column: string) => table.columns.get(column)?.kind
+	const [first] = conjuncts
+		.filter((c) => !bindings.some((b) => b.conjunct === c))
+		.flatMap((c) => {
+			const m = matchOf(c, written, "allen", kindOf, servedOperand.allen)
+			return m !== undefined && at(m.value) ? [{ conjunct: c, column: m.column }] : []
+		})
+		.toSorted((x, y) => compareStrings(x.column, y.column))
+	return first === undefined
+		? undefined
+		: {
+				column: first.column,
+				conjunct: first.conjunct,
+				rechecks: conjuncts.filter(
+					(c) =>
+						matchOf(c.kind === "not" ? c.expr : c, written, "allen", kindOf, isRangeOperator)
+							?.column === first.column
+				)
+			}
+}
+
+/**
+ * The equalities a GiST index holds before a range's Allen relation (btree_gist): every `=` binding's but a computed
+ * key's, which a GiST index the plan creates never keys.
+ */
+const allenEqualities = (
+	table: BindTable,
+	bindings: ReadonlyArray<Binding>
+): ReadonlyArray<Binding> =>
+	bindings.filter((b) => b.op === "=" && table.columns.get(b.column)?.column.kind !== "computed")
+
+/**
+ * What a probe's index search reads past its equalities (Binder `probeEntry`): a range of a B-tree's column, or a range
+ * column's Allen relation with its rechecks of the probe's row and the rows before it, each moved into the probe's
+ * filter beside it (`answered`), so no atom of the range is a join's filter after joining.
+ */
+type ProbePast =
+	| ({ readonly kind: "range" } & Omit<
+			Extract<OneAccess, { readonly kind: "range" }>,
+			"kind" | "eq"
+	  >)
+	| ({ readonly kind: "allen" } & AllenMatch)
+
+/**
  * The index order a level's LIMIT states of the read its ORDER BY orders (sql/ast.ts AccessTag), with that ORDER BY: the
  * level's driving read, which the binding reads it into (LevelAccess `ordered`, `nearest`).
  */
@@ -7279,11 +7342,27 @@ class Binder {
 			!isNonEmpty(restricted) || table === undefined
 				? range
 				: rangedOf(table, written, stated.flat(), owned, before, offered)
+		/**
+		 * The read's Allen relation of a range column with a term bound before its scan (`allenOf`, `before`), which a
+		 * range an earlier item drives makes a probe of as a driven range does, its GiST index's one descent per driving
+		 * row; and its own (`stated`, `owned`), which decides it as `ownRange` does.
+		 */
+		const allen =
+			table === undefined ? undefined : allenOf(table, written, pools.flat(), bindings, before)
+		const ownAllen =
+			!isNonEmpty(restricted) || table === undefined
+				? allen
+				: allenOf(table, written, stated.flat(), owned, before)
+		/** The conjuncts the read's own range or Allen relation reads past its bindings. */
+		const probed = [
+			...(ownRange?.conjuncts ?? []),
+			...(ownAllen === undefined ? [] : [ownAllen.conjunct])
+		]
 		if (
 			stored !== undefined &&
 			table !== undefined &&
-			(ownRange !== undefined || reachOf(table, columnsOf(owned)) !== "few") &&
-			[...owned.map((b) => b.conjunct), ...(ownRange?.conjuncts ?? [])].some(drives)
+			(isNonEmpty(probed) || reachOf(table, columnsOf(owned)) !== "few") &&
+			[...owned.map((b) => b.conjunct), ...probed].some(drives)
 		) {
 			this.#ownRows.set(alias, holdsKey(table, new Set(columnsOf(owned))) ? "one" : "sought")
 			return this.probeEntry(
@@ -7291,7 +7370,17 @@ class Binder {
 				source,
 				{ ...stored, table },
 				bindings,
-				range,
+				allen !== undefined
+					? {
+							kind: "allen",
+							...allen,
+							rechecks: allen.rechecks.filter((c) =>
+								[...freeQualifiersOf(c)].every((a) => a === written || earlier(a) || enclosing(a))
+							)
+						}
+					: range !== undefined
+						? { kind: "range", ...range }
+						: undefined,
 				ons,
 				where,
 				here,
@@ -7874,21 +7963,9 @@ class Binder {
 				return ordered.kind === "ordered" ? { ...ordered, eq: bindings } : ordered
 			}
 		}
-		const allen = matched("allen")
+		const allen = allenOf(table, written, conjuncts, bindings, fixed)
 		if (allen !== undefined) {
-			return {
-				kind: "allen",
-				eq: bindings.filter(
-					(b) => b.op === "=" && table.columns.get(b.column)?.column.kind !== "computed"
-				),
-				column: allen.column,
-				conjunct: allen.conjunct,
-				rechecks: conjuncts.filter(
-					(c) =>
-						matchOf(c.kind === "not" ? c.expr : c, written, "allen", kindOf, isRangeOperator)
-							?.column === allen.column
-				)
-			}
+			return { kind: "allen", eq: allenEqualities(table, bindings), ...allen }
 		}
 		const ranged = rangedOf(table, written, conjuncts, bindings, fixed, offered)
 		if (ranged !== undefined) {
@@ -7905,10 +7982,11 @@ class Binder {
 
 	/**
 	 * A stored table an earlier item binds, as a probe: its access the one index search its scan makes per driving row
-	 * (Served, `searchOf`), a join key's seek at its bindings, or, past bindings that hold no unique key whole, the range
-	 * of `range` after them, every conjunct it takes moved into it, a `=` binding's as the probe's column, any other into
+	 * (Served, `searchOf`), a join key's seek at its bindings, or, past bindings that hold no unique key whole, what `past`
+	 * reads after them (ProbePast): a range column's Allen relation through a GiST index, its equalities first, else a
+	 * B-tree's range; every conjunct it takes moved into it, a `=` binding's as the probe's column, any other into
 	 * its filter, read at its inner alias; under a LEFT JOIN its whole ON moved in, the step's ON then true; a key probe
-	 * where its `=` bindings hold a unique key whole, else every row at them, none for a range alone, which its filter
+	 * where its `=` bindings hold a unique key whole, else every row at them, none for a range or an Allen relation alone, which its filter
 	 * reaches; delivering every column the statement reads of it under its own name, its alias the table's, so every
 	 * reference reads it as it read the table.
 	 */
@@ -7917,7 +7995,7 @@ class Binder {
 		source: Extract<FromSource, { readonly kind: "table" }>,
 		stored: Stored,
 		bindings: ReadonlyArray<Binding>,
-		range: Omit<Extract<OneAccess, { readonly kind: "range" }>, "kind" | "eq"> | undefined,
+		past: ProbePast | undefined,
 		ons: Array<Expr>,
 		where: Array<Expr>,
 		here: Env,
@@ -7941,12 +8019,14 @@ class Binder {
 		)
 		const [b0, ...bs] = bindings
 		const access: Served =
-			range === undefined || keyed
+			past === undefined || keyed
 				? b0 === undefined
 					? defect("a probe binding a column at least or ranging one")
 					: { kind: "seek", eq: [b0, ...bs], keyed, equal: "join key" }
-				: { kind: "range", eq: bindings, ...range }
-		const binds = accessConjuncts(access)
+				: past.kind === "range"
+					? { ...past, eq: bindings }
+					: { ...past, eq: allenEqualities(table, bindings) }
+		const binds = answered(access)
 		for (const c of binds) {
 			take(c)
 		}

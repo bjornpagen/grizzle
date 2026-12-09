@@ -128,8 +128,7 @@ export const everyRoutinePlansAsItsAdviceCarriesInEveryState = property.explore(
 		},
 		{
 			file: "packages/engine/src/sql/bind.ts",
-			original:
-				"\t\t\t[...owned.map((b) => b.conjunct), ...(ownRange?.conjuncts ?? [])].some(drives)\n",
+			original: "\t\t\t[...owned.map((b) => b.conjunct), ...probed].some(drives)\n",
 			replacement: "\t\t\tfalse\n",
 			why: "A keyed read of a second relation printed as a plain join, as before the binder (e3 P1): its binding to the earlier item's column is a join's filter, which no advice makes an index condition (Law 2)."
 		},
