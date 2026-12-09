@@ -86,8 +86,9 @@ export const aFoldReadByAHeadAndByItsAttachmentIsComputedAtTheHeadsKeysSoAReadOf
 		},
 		{
 			file: "packages/engine/src/lower/shapes/region/index.ts",
-			original: "\t\tplan !== undefined && lowered.from.length === lowered.occurrences.length\n",
-			replacement: "\t\tfalse\n",
+			original:
+				"\t\tchainPlan === undefined ? undefined : chainedParts(partsOf(lowered.occurrences), chainPlan)\n",
+			replacement: "\t\tundefined\n",
 			why: "A per-key region reads its relations in its FROM's order, not the chain its declared keys prove: the fold's attempts are read by the child, every stage's, before its stage's sessions bind each, past three times the stage's rows."
 		},
 		{

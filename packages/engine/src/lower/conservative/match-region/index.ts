@@ -431,9 +431,11 @@ const noneFixed: ReadonlySet<VarDecl> = new Set()
  * region holds it: an attachment's parent rows' evaluations, call/index.ts parentEvaluations) whose evaluation key two
  * or more occurrences' field reads share, each occurrence by that key. Its evaluation stands in the region's FROM list,
  * LATERAL, before the first of them, once per binding of what it reads, and each of them reads it
- * (LowerContext.withEvaluations), so a rule that matches several fields of one call calls it once per binding.
+ * (LowerContext.withEvaluations), so a rule that matches several fields of one call calls it once per binding. A
+ * region's lowering decides its form by them before it places its parts (`regionParts`): a region whose FROM holds an
+ * evaluation is placed, never read along its chain (lower/shapes/region), whose steps are its occurrences alone.
  */
-const regionEvaluations = (
+export const regionEvaluations = (
 	cx: LowerContext,
 	node: Region,
 	env: Env
@@ -483,7 +485,7 @@ const regionEvaluations = (
  * does not say which of them it reads, and is refused as MalformedDescription.
  */
 const lowerMatchRegion: NodeLowerer<"MatchRegion"> = (node, cx, env) => {
-	const parts = regionParts(node, cx, env, placementReads)
+	const parts = regionParts(node, cx, env, regionEvaluations(cx, node, env), placementReads)
 	return bindsEveryColumn(cx, node)
 		? wholeSelect(cx, node, parts.from, parts.targets, parts.conditions)
 		: select(cx.setOf(node, parts.targets, parts.from, conjunction(parts.conditions)))
@@ -518,6 +520,7 @@ export const regionParts = (
 	node: Region,
 	cx: LowerContext,
 	env: Env,
+	evaluating: ReadonlyMap<Occurrence, string>,
 	rows: RowReads
 ): RegionParts => {
 	const sites = rows.kind === "chain" ? rows.sites : noRowSites
@@ -564,7 +567,6 @@ export const regionParts = (
 	const from: Array<PlacedOccurrence> = []
 	const items: Array<FromSource> = []
 	const shared = sharedSources(node)
-	const evaluating = regionEvaluations(cx, node, env)
 	/** The attributes of each call's evaluation the region placed, by its evaluation key. */
 	const evaluated = new Map<string, NonEmptyReadonlyArray<Expr>>()
 	/** Each probed occurrence's law columns, by the field each stands for (`probeKeys`). */

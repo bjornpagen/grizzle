@@ -50,6 +50,7 @@ import {
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import {
 	chainReads,
+	regionEvaluations,
 	noRowSites,
 	type PlacedOccurrence,
 	placementReads,
@@ -507,29 +508,45 @@ const regionSelect = (
 			? undefined
 			: heldChain(cx, env, node, chain, chainBound(node, restricted, sites), rowSites, holding)
 	const own = heldSources(node, env, restriction, holding)
+	const scope = atSites(cx, own, sites, holding)
+	/**
+	 * The region's form, decided before its parts are placed: along its chain (chainedSelect), whose steps are its
+	 * occurrences alone, where no call's evaluation stands among its FROM items (match-region regionEvaluations), each
+	 * step read as the chain reads it, a fenced row site at its rows' values and a key set's step at its key set; else as
+	 * its parts place it, each row site still read fenced at its rows' values, never from a set the statement computes at
+	 * its other reads' keys (share/keys.ts rowReading), and no key set, which only the chain defines.
+	 */
+	const evaluating = regionEvaluations(cx, node, scope)
+	const chainPlan = evaluating.size === 0 ? plan : undefined
 	const lowered = regionParts(
 		node,
 		cx,
-		atSites(cx, own, sites, holding),
+		scope,
+		evaluating,
 		plan === undefined
 			? placementReads
 			: chainReads(
-					new Map([
-						...siteReads(cx, plan, rowSites, restriction),
-						...plan.rest.flatMap((s) =>
-							s.read === "keyset" ? [[s.occurrence, s.keySet.site] as const] : []
-						)
-					])
+					chainPlan === undefined
+						? siteReads(cx, rowSites, restriction)
+						: new Map([
+								...siteReads(
+									cx,
+									rowSites.filter(
+										(site) =>
+											chainPlan.rest.find((s) => s.occurrence === site.occurrence)?.read ===
+											"fenced"
+									),
+									restriction
+								),
+								...chainPlan.rest.flatMap((s) =>
+									s.read === "keyset" ? [[s.occurrence, s.keySet.site] as const] : []
+								)
+							])
 				)
 	)
-	/**
-	 * The region at the restriction it holds and the bounds its reader implies (`restrictedParts`); the chain reads its
-	 * occurrences alone, where no call's evaluation stands among them (regionParts).
-	 */
+	/** The region at the restriction it holds and the bounds its reader implies (`restrictedParts`). */
 	const chained =
-		plan !== undefined && lowered.from.length === lowered.occurrences.length
-			? chainedParts(partsOf(lowered.occurrences), plan)
-			: undefined
+		chainPlan === undefined ? undefined : chainedParts(partsOf(lowered.occurrences), chainPlan)
 	const parts = restrictedParts(
 		cx,
 		node,
@@ -553,7 +570,7 @@ const regionSelect = (
 		)
 	}
 	const [first, ...others] = parts.occurrences
-	if (first === undefined || !isNonEmpty(others) || parts.from.length > parts.occurrences.length) {
+	if (first === undefined || !isNonEmpty(others) || evaluating.size > 0) {
 		return select(
 			withAmong(
 				cx.setOf(node, parts.targets, parts.from, conjunction(parts.conditions)),
@@ -1100,16 +1117,12 @@ const siteEqualities = (held: ColumnEqualities, bound: ColumnEqualities): Column
  */
 const siteReads = (
 	cx: LowerContext,
-	plan: HeldChain,
 	sites: ReadonlyArray<ChainSite>,
 	restriction: ColumnEqualities
 ): RowSites =>
 	new Map(
-		sites.flatMap((site) => {
+		sites.map((site) => {
 			const o = site.occurrence
-			if (plan.rest.find((s) => s.occurrence === o)?.read !== "fenced") {
-				return []
-			}
 			const held = site.held.flatMap((h) =>
 				restriction.flatMap((e) =>
 					e.column === h.variable ? [{ column: h.column, value: e.value }] : []
@@ -1133,7 +1146,7 @@ const siteReads = (
 						(node, at) => cx.sourcePerValue(node, at, true)
 					)
 			}
-			return [[o, read] as const]
+			return [o, read] as const
 		})
 	)
 
@@ -1778,7 +1791,8 @@ const restrictedParts = (
  * region's heading at its value) at that value at each occurrence binding it, as a region read at a restriction it
  * holds is (`restrictedParts`). A page's value set is one: the window's region but its driver, chained from the call's
  * values, a value a filter over the region fixes held as its restriction (lower/shapes/page). Undefined where no step
- * of the chain binds a target's variable's class.
+ * of the chain binds a target's variable's class, or where a call's evaluation stands among the region's FROM items
+ * (match-region regionEvaluations), which a chain of its occurrences alone does not read.
  */
 export const chainSelect = (
 	cx: LowerContext,
@@ -1806,7 +1820,11 @@ export const chainSelect = (
 	if (!everyDefined(bound)) {
 		return undefined
 	}
-	const lowered = regionParts(region, cx, env, chainReads(noRowSites))
+	const evaluating = regionEvaluations(cx, region, env)
+	if (evaluating.size > 0) {
+		return undefined
+	}
+	const lowered = regionParts(region, cx, env, evaluating, chainReads(noRowSites))
 	const part = partsOf(lowered.occurrences)
 	const [lead, ...rest] = steps
 	const chained = chainedParts(part, {
