@@ -1484,11 +1484,12 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			const admitDerived = (reads: ReadonlyArray<string>): void => {
 				for (const name of reads) {
 					const r = owned.relations[name]
-					if (r?.kind === "derived" && !begun.has(r)) {
-						begun.add(r)
-						admitDerived(r.reads)
-						admitOwn(r)
+					if (r?.kind !== "derived" || begun.has(r)) {
+						continue
 					}
+					begun.add(r)
+					admitDerived(r.reads)
+					admitOwn(r)
 				}
 			}
 			/**
@@ -1519,15 +1520,18 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 						}
 					: noneReached
 			switch (read.reading.kind) {
-				case "analyzed":
-					/** Level by level, every definition of the level formed in name order, then each admitted in that order. */
-					for (const level of Map.groupBy(namedDerived, (r) => r.desc.level).values()) {
+				case "analyzed": {
+					/** The derived relations level by level, each level's in name order: every definition of a level formed in
+					 * that order, then each admitted in it. */
+					const levels = Map.groupBy(namedDerived, (r) => r.desc.level).values()
+					for (const level of levels) {
 						for (const r of level) {
 							formOfNamed(r)
 						}
 						admitDerived(level.map((r) => r.name))
 					}
 					break
+				}
 				case "reached": {
 					/** The derived relations the top level declares, and each its check statements are over, in level and name
 					 * order: what the schema's own level states, each refused where the schema is read. */

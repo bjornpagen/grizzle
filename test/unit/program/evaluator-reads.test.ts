@@ -35,7 +35,7 @@ import {
 	featuresOf,
 	R,
 	readsCaseGen,
-	readsOf,
+	relationReadsOf,
 	type ReadsCase,
 	type ReadsFeature,
 	readSites,
@@ -111,7 +111,11 @@ export const anEvaluatorReadsExactlyTheRelationsItsSourcesEvaluateEachOnceAndAdm
 				for (const { copies, schema } of schemasOfCopies) {
 					const { first, again } = yield* evaluateCase(c, schema())
 					const at = `${Formatter.format(c)} over ${copies} copies`
-					assert.equal(first.read, readsOf(c), `${at}: each relation it evaluates read once`)
+					assert.equal(
+						first.read,
+						relationReadsOf(c),
+						`${at}: each relation it evaluates read once`
+					)
 					assert.equal(
 						first.formed,
 						admissionsOf(c),
@@ -122,7 +126,7 @@ export const anEvaluatorReadsExactlyTheRelationsItsSourcesEvaluateEachOnceAndAdm
 						admissionsOf(c),
 						`${at}: T's canonical relation and each it evaluates admitted once`
 					)
-					assert.equal(again.read, readsOf(c), `${at}: a second evaluator reads them again`)
+					assert.equal(again.read, relationReadsOf(c), `${at}: a second evaluator reads them again`)
 					assert.equal(again.formed, 0, `${at}: a second evaluator over the value forms none`)
 					assert.equal(again.admitted, 0, `${at}: a second evaluator over the value admits none`)
 				}

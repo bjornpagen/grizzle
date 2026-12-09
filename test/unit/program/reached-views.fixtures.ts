@@ -97,7 +97,7 @@ export interface ViewsCase {
 }
 
 /** The derived relations of a schema of the box, in name order. */
-export const derivedOf = (s: ViewsSchema): ReadonlyArray<string> => {
+const derivedOf = (s: ViewsSchema): ReadonlyArray<string> => {
 	switch (s.kind) {
 		case "copies":
 			return [...Array.from({ length: s.copies }, (_, at) => `D${at + 1}`), "T"]

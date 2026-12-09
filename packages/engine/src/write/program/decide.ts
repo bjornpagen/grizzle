@@ -1000,7 +1000,7 @@ const witnessWriting = (w: RelationInfo["fields"][number]["writing"]): WitnessFi
  * CHECKs of a domain, which state the domain's law. The one reading of a stored relation's CHECKs, a write's
  * witness's; a public row evaluation reads its row checks by their statements (program/evaluate.ts checksOver).
  */
-export const lawChecksOf = (
+const lawChecksOf = (
 	laws: LawModel,
 	relation: Pick<RelationInfo, "ident" | "name" | "fields">
 ): ReadonlyArray<LawCheckData> => {

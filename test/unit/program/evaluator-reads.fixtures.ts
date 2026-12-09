@@ -71,7 +71,7 @@ export type ReadsFeature =
 	| "both read"
 
 /** The relations a case reads, each once an evaluator whatever reads it: R where it evaluates R, D1 where it evaluates D1. */
-export const readsOf = (c: ReadsCase): number =>
+export const relationReadsOf = (c: ReadsCase): number =>
 	(c.stored === "none" ? 0 : 1) + (c.copy === "none" ? 0 : 1)
 
 /**
