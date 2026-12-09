@@ -131,7 +131,8 @@ const refusalGen: Gen<Refused> = weighted<Refused>([
 			error: new MigrateError({
 				reason: new DecoderUnreplicated({
 					schema: source.draw(identifierGen),
-					role: source.draw(identifierGen)
+					role: source.draw(identifierGen),
+					failure: refused
 				})
 			}),
 			found: "DecoderUnreplicated",

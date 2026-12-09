@@ -117,6 +117,7 @@ const DICTIONARY_MINTS = [
 	"test/unit/deps/deps.dictionary.ts",
 	"test/unit/dev/references.dictionary.ts",
 	"test/unit/live/call-error.dictionary.ts",
+	"test/unit/adapter/replication-grant.dictionary.ts",
 	"test/unit/live/values.dictionary.ts",
 	"test/unit/oracle-runner/reference-faults.dictionary.ts",
 	"test/pg/migrate/custom-guard.dictionary.ts",

@@ -671,16 +671,18 @@ export class WalLevelMinimal extends Data.TaggedError("WalLevelMinimal")<{
 }
 
 /**
- * The decoder login `role` of `schema` holds no replication right once the files committed, and the migration identity
+ * The decoder login `role` of `schema` holds no replication right once the files committed: the grant's DO block
+ * (sql/catalog.ts replicationRightBlock) failed with `failure`, the server's refusal, 42501 where the migration identity
  * can grant it neither the REPLICATION attribute, which takes a superuser or a role holding it, nor a membership in
- * Amazon RDS's rds_replication, which takes ADMIN on that role.
+ * Amazon RDS's rds_replication, which takes ADMIN on that role, or the session's failure under it.
  */
 export class DecoderUnreplicated extends Data.TaggedError("DecoderUnreplicated")<{
 	readonly schema: string
 	readonly role: string
+	readonly failure: StatementFailure
 }> {
 	override get message(): string {
-		return `the decoder login ${this.role} of ${this.schema} holds no replication right, and the migration identity can grant none: as a superuser, run ALTER ROLE "${this.role}" REPLICATION; on Amazon RDS, as a member of rds_superuser, run GRANT rds_replication TO "${this.role}" WITH INHERIT TRUE, SET FALSE; then migrate again`
+		return `the decoder login ${this.role} of ${this.schema} holds no replication right, and its grant failed: ${failureText(this.failure)}; as a superuser, run ALTER ROLE "${this.role}" REPLICATION; on Amazon RDS, as a member of rds_superuser, run GRANT rds_replication TO "${this.role}" WITH INHERIT TRUE, SET FALSE; then migrate again`
 	}
 }
 
@@ -1486,6 +1488,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "ProofsUnrecorded":
 			case "NamespaceUnread":
 			case "UninstallRefused":
+			case "DecoderUnreplicated":
 				return serverReport(reason.failure)
 			case "ConnectRefused":
 				return reason.refusal._tag === "StartupRefused"
@@ -1504,7 +1507,6 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "InputRefused":
 			case "ApplyBusy":
 			case "WalLevelMinimal":
-			case "DecoderUnreplicated":
 			case "LedgerUncompiled":
 			case "LedgerDamaged":
 			case "AppliedEdited":

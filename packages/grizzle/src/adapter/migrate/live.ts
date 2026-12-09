@@ -2,6 +2,7 @@ import { Array as Arr, Effect, Option, Result } from "effect"
 import {
 	DecoderUnreplicated,
 	type MigrateError,
+	type StatementFailure,
 	stopped,
 	WalLevelMinimal
 } from "#adapter/migrate/errors.ts"
@@ -115,7 +116,7 @@ export const replicationGivenOf = (attribute: boolean, membership: boolean): C.R
  * Gives the decoder login `decoder` of the schema `schema`'s live source its replication right once its files
  * committed, where it holds none then: in one DO block (sql/catalog.ts replicationRightBlock), which reads whether it
  * holds the right and runs what the migration identity may give (`given`), refused where it may give neither; any
- * refusal is DecoderUnreplicated. Nothing for a schema whose snapshot installs no live source.
+ * refusal, the server's or the session's failure under it, is DecoderUnreplicated carrying it. Nothing for a schema whose snapshot installs no live source.
  */
 export const grantReplicationRight = Effect.fn("grantReplicationRight")(function* (
 	session: MigrationSession,
@@ -126,13 +127,15 @@ export const grantReplicationRight = Effect.fn("grantReplicationRight")(function
 	if (decoder === undefined) {
 		return
 	}
-	const refused = stopped(new DecoderUnreplicated({ schema, role: decoder }))
+	const unreplicated = (failure: StatementFailure) =>
+		stopped(new DecoderUnreplicated({ schema, role: decoder, failure }))
 	const block = C.replicationRightBlock(decoder, given)
 	const answers = yield* Effect.mapError(
 		session.apart([oneShotStatement(emitCatalog(block), [])]),
-		() => refused
+		unreplicated
 	)
-	if (!Arr.every(answers, Result.isSuccess)) {
-		return yield* refused
+	const refused = Arr.findFirst(answers, Result.isFailure)
+	if (Option.isSome(refused)) {
+		return yield* unreplicated(refused.value.failure)
 	}
 })
