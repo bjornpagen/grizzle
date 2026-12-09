@@ -1455,35 +1455,33 @@ const commitDraft = Effect.fn("commitDraft")(function* (
 	}
 })
 
-/** Puts a staged draft's folder in place whole, then its snapshot. */
+/** Puts a staged draft's folder in place whole, then its snapshot, by its kind. */
 const commitSchemaDraft = Effect.fn("commitSchemaDraft")(function* (
 	draft: StagedDraft
 ): Effect.fn.Return<Written, CliError, FileSystem.FileSystem | Path.Path> {
-	const { schema } = draft
-	if (draft.kind === "unchanged") {
-		const unchanged: Written = { kind: "unchanged" }
-		return unchanged
+	const declared = draft.schema.declared
+	switch (draft.kind) {
+		case "unchanged":
+			return { kind: "unchanged" }
+		case "rederived":
+			return {
+				kind: "rederived",
+				snapshotPaths: yield* commitSnapshotFiles(declared, draft.staging, draft.manifest)
+			}
+		case "custom":
+			return {
+				kind: "custom",
+				folder: draft.folder,
+				path: yield* commitFolder(declared, draft.staging, draft.folder.name)
+			}
+		case "drafted":
+			return {
+				kind: "drafted",
+				folder: draft.folder,
+				path: yield* commitFolder(declared, draft.staging, draft.folder.name),
+				snapshotPaths: yield* commitSnapshotFiles(declared, draft.staging, draft.manifest)
+			}
 	}
-	if (draft.kind === "rederived") {
-		const rederived: Written = {
-			kind: "rederived",
-			snapshotPaths: yield* commitSnapshotFiles(schema.declared, draft.staging, draft.manifest)
-		}
-		return rederived
-	}
-	const folder = draft.folder
-	const path = yield* commitFolder(schema.declared, draft.staging, folder.name)
-	if (draft.kind === "custom") {
-		const custom: Written = { kind: "custom", folder, path }
-		return custom
-	}
-	const drafted: Written = {
-		kind: "drafted",
-		folder,
-		path,
-		snapshotPaths: yield* commitSnapshotFiles(schema.declared, draft.staging, draft.manifest)
-	}
-	return drafted
 })
 
 /**
