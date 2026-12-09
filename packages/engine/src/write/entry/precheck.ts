@@ -15,7 +15,7 @@ import { fieldReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { fieldNames, generationOf, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
 import { always } from "#compiler/ir/needs.ts"
 import { witnessFields } from "#compiler/laws/model/uniques.ts"
-import type { Cte, EmittedSql, Expr, FunctionName, Select } from "#compiler/sql/ast.ts"
+import type { Cte, UnprintedSql, Expr, FunctionName, Select } from "#compiler/sql/ast.ts"
 import type { WorldBinding } from "#compiler/sql/bind.ts"
 import {
 	and,
@@ -222,7 +222,7 @@ type InputRead = ReturnType<typeof readInputFields>["read"]
  * and a generated one at its generation expression over the fields it is generated from, each cast into its domain as
  * the write writes it (insert/statement.ts requestedValue), the value PostgreSQL stores. */
 const checkedValue =
-	(w: StatementWriting<EmittedSql>, relation: WrittenRelation, read: InputRead) =>
+	(w: StatementWriting<UnprintedSql>, relation: WrittenRelation, read: InputRead) =>
 	(f: LawField): Expr => {
 		const written = (g: LawField): Expr => {
 			const r = read(g.name)
@@ -296,7 +296,7 @@ const checkedValue =
  * (frontend OutsideWrite): its check refuses any row of its source, with no membership to evaluate, at the start of its
  * stratum. */
 export const buildEntryCheck = (
-	w: StatementWriting<EmittedSql>,
+	w: StatementWriting<UnprintedSql>,
 	input: WriteInput,
 	check: EntryCheck
 ): WriteStatement<EntryCheckResult> => {
@@ -478,7 +478,7 @@ export interface AdmittedFacts {
  * Each carrier is filled in every call, since every write of its action reads it: a slot of no fact fills it empty.
  */
 export const buildEntryAdmission = (
-	w: StatementWriting<EmittedSql>,
+	w: StatementWriting<UnprintedSql>,
 	admitted: NonEmptyReadonlyArray<AdmittedFacts>
 ): WriteStatement<CarrierResult> => {
 	for (const a of admitted) {

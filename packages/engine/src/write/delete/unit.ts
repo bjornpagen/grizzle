@@ -1227,7 +1227,7 @@ export const unitSql = (
 			rows: "facts"
 		}
 	})
-	return taggedRows(supply, ctes, returnings, params, w.binding)
+	return taggedRows(supply, ctes, returnings, params)
 }
 
 /** Every relation a stratum's unit deletes remove rows of: each root, then the relations below them, in order. */

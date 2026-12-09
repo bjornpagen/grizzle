@@ -276,10 +276,10 @@ const counted = (spec: Spec, at: Subject) =>
 /** The form an artifact's read-backs stand in: riding, where it has no statement of a read-back's; alone, every
  * statement a read-back's; or after its writes. */
 const formOf = (artifact: WriteArtifact): Form | "after" => {
-	const readBacks = Array.filter(artifact.steps, (s) => s.kind === "readBack")
+	const readBacks = Array.filter(artifact.statements, (s) => s.step.kind === "readBack")
 	return readBacks.length === 0
 		? "rides"
-		: readBacks.length === artifact.steps.length
+		: readBacks.length === artifact.statements.length
 			? "alone"
 			: "after"
 }

@@ -350,11 +350,11 @@ export const lapsFaultsOf = (drawn: LapsDrawn): ReadonlyArray<string> =>
 
 /**
  * How many times the statements of the case's ChangeSet of the late parts read the stored table of Win (sent.ts
- * storedReads), as each is bound (write/program/artifact.ts FormText `bound`).
+ * storedReads), as each is bound (write/program/artifact.ts ArtifactStatement `bound`).
  */
 export const lateWinReadsOf = (sittings: Sittings): number =>
 	Arr.reduce(
 		Arr.flatMap(compiledOf(lateChangeOf(sittings)), (compiled) => compiled.artifact.statements),
 		0,
-		(n, statement) => n + storedReads(statement.text.bound, "win")
+		(n, statement) => n + storedReads(statement.bound, "win")
 	)

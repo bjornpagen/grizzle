@@ -25,7 +25,7 @@ import type { FlightSetting } from "#compiler/runtime/write/flight.ts"
 import {
 	type ColumnDef,
 	type Cte,
-	type EmittedSql,
+	type UnprintedSql,
 	type Expr,
 	type FromItem,
 	type FromSource,
@@ -588,7 +588,7 @@ export interface CarrierFilling {
  * fill step's held shares). Its one row carries nothing to decode.
  */
 export const buildFillCarriers = (
-	w: StatementWriting<EmittedSql>,
+	w: StatementWriting<UnprintedSql>,
 	fills: NonEmptyReadonlyArray<CarrierFilling>,
 	leading: () => ReadonlyArray<Cte>
 ): WriteStatement<CarrierResult> =>

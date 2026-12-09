@@ -38,7 +38,7 @@ import type { WriteParamSlot } from "#compiler/lower/conservative/types.ts"
 import type {
 	Assignment,
 	Cte,
-	EmittedSql,
+	UnprintedSql,
 	Expr,
 	FromItem,
 	Select,
@@ -68,7 +68,6 @@ import {
 	unionAll,
 	windowOf
 } from "#compiler/sql/build.ts"
-import { emitText, type Emitting } from "#compiler/sql/emit.ts"
 import { assignments } from "#compiler/sql/generation.ts"
 import { internal, namedBody, type NameSupply } from "#compiler/sql/naming.ts"
 import { updateWithCopies } from "#compiler/write/family/copies.ts"
@@ -122,7 +121,7 @@ export interface FamilyPart {
  * (write/program/compile.ts ridingFamily), and the width every arm is padded to. */
 export interface FamilyWriteSql {
 	readonly ast: Select
-	readonly sql: EmittedSql
+	readonly sql: UnprintedSql
 	readonly params: ReadonlyArray<WriteParamSlot>
 	readonly parts: NonEmptyReadonlyArray<FamilyPart>
 	readonly returnings: NonEmptyReadonlyArray<FamilyReturning>
@@ -353,8 +352,7 @@ export const taggedRows = (
 	supply: NameSupply,
 	ctes: Array<Cte>,
 	returnings: NonEmptyReadonlyArray<FamilyReturning>,
-	params: WriteParams,
-	binding: Emitting
+	params: WriteParams
 ): FamilyWriteSql => {
 	const width = maxOf(
 		returnings.map((r) => r.columns.length),
@@ -388,7 +386,7 @@ export const taggedRows = (
 	}
 	return {
 		ast,
-		sql: emitText(ast, supply.map(), binding),
+		sql: { nameMap: supply.map() },
 		params: Object.freeze([...params.slots]),
 		parts: mapNonEmpty(returnings, (r) => ({
 			relation: r.relation,

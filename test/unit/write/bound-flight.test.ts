@@ -1,5 +1,5 @@
 /**
- * A write binds each single statement of its flight once (write/program/artifact.ts UnboundStatement): a single
+ * A write binds each single statement of its flight once (write/program/artifact.ts OwnPlaced): a single
  * statement is placed unbound, the passes over the flight that rewrite a statement after it is placed, staging a
  * member slot two statements read into a carrier (write/program/slot-carriers.ts) and admitting a caller parameter
  * (write/program/admission.ts), rewrite it unbound, and the flight binds it as it settles; the flight whose facts its
@@ -95,9 +95,9 @@ export const aWriteBindsEachSingleStatementOfItsFlightOnceWhereverAPassRewroteIt
 			},
 			{
 				file: "packages/engine/src/write/program/artifact.ts",
-				original: "\tconst sent = boundForm(p.ast, p.names, p.text, binding)\n",
+				original: "\t\t\tconst emitted = emitSelect(p.ast, p.names, binding)\n",
 				replacement:
-					"\tconst sent = (boundForm(p.ast, p.names, p.text, binding), boundForm(p.ast, p.names, p.text, binding))\n",
+					"\t\t\tconst emitted = (emitSelect(p.ast, p.names, binding), emitSelect(p.ast, p.names, binding))\n",
 				why: "A statement is bound once more after it is bound, as each pass that rewrote it bound it at 0a6e28ed: the property fails."
 			}
 		]

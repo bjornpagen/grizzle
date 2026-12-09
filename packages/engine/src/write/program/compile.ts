@@ -39,7 +39,6 @@ import {
 	callerParams,
 	clockedParams,
 	type ProgramArtifacts,
-	type StatementSpec,
 	walkedRows
 } from "#compiler/ir/products.ts"
 import {
@@ -89,14 +88,7 @@ import {
 } from "#compiler/lower/shapes/share/statements.ts"
 import { keyedUnion } from "#compiler/lower/shapes/union/index.ts"
 import { sentHeading, sentSpec, specifiedProgram } from "#compiler/lower/template.ts"
-import type {
-	Cte,
-	Dml,
-	EmittedSql,
-	Select,
-	StatementText,
-	UnprintedSql
-} from "#compiler/sql/ast.ts"
+import type { Cte, Select, StatementText, UnprintedSql } from "#compiler/sql/ast.ts"
 import {
 	AdviceScope,
 	freshNames as startNames,
@@ -201,7 +193,6 @@ import {
 } from "#compiler/write/insert/statement.ts"
 import { admittedFlight } from "#compiler/write/program/admission.ts"
 import {
-	type SettlingStatement,
 	sentFlightOf,
 	type PlacedStatement,
 	type RidingReadBack,
@@ -211,7 +202,6 @@ import {
 	singleStatementSpec,
 	taggedHeading,
 	type WriteArtifact,
-	wholeText,
 	writeStatementSpec
 } from "#compiler/write/program/artifact.ts"
 import { decideBinding, freshLayoutOf } from "#compiler/write/program/decide.ts"
@@ -481,7 +471,7 @@ const heldParts = (
 export interface ArtifactBuilder {
 	/** Each statement placed so far, a read-back's naming its read-back, with its audited AST for the carriers'
 	 * analysis; its length is the position the next statement placed takes. */
-	readonly statements: Array<SettlingStatement>
+	readonly statements: Array<PlacedStatement>
 	/** The installation's codes, which a read-back's placeholders' encoders write a closed id's and a set's values by. */
 	readonly codes: Codebook
 }
@@ -910,21 +900,19 @@ export const placeFamily = (
 				return ridingFamily(sql, riders.readBacks, riders.carries, riders.context)
 		}
 	})()
-	placeSpec(
-		b,
-		step,
-		Object.freeze({
-			sql: ridden.sql.text,
-			plan: ridden.sql.plan,
+	b.statements.push({
+		kind: "own",
+		form: "family",
+		step: Object.freeze(step),
+		spec: Object.freeze({
 			paramSlots: ridden.params,
 			heading: taggedHeading(ridden.width),
 			role: "member"
 		}),
-		ridden.ast,
-		ridden.sql.nameMap,
-		ridden.sql,
-		ridden.riders
-	)
+		ast: ridden.ast,
+		names: ridden.sql.nameMap,
+		riders: ridden.riders
+	})
 }
 
 /**
@@ -1002,51 +990,27 @@ const ridingFamily = (
 			deltaCtes.value,
 			deltaCtes.nameMap,
 			[...placed, ...stashes],
-			names.at,
-			context.binding
+			names.at
 		),
 		riders: placed.map((p) => p.rider)
 	}
 }
 
-/** A statement sent whole placed at the next position: its step, its spec, its audited AST, its text as emitted, `sql`,
- * and the read-backs riding it. */
-const placeSpec = (
-	b: ArtifactBuilder,
-	step: Extract<WriteStep, { readonly kind: "write" | "carrier" | "check" | "familyWrite" }>,
-	spec: StatementSpec<WriteParamSlot>,
-	ast: Dml,
-	nameMap: WriteStatement["sql"]["nameMap"],
-	sql: EmittedSql,
-	riders: ReadonlyArray<RidingReadBack>
-): number => {
-	const position = b.statements.length
-	b.statements.push({
-		kind: "own",
-		spec,
-		ast,
-		text: wholeText(Object.freeze(step), sql),
-		riders,
-		names: nameMap
-	})
-	return position
-}
-
-/** A statement sent whole placed at the next position. */
+/** A statement sent whole, with no read-back riding it, placed at the next position. */
 export const placeStatement = (
 	b: ArtifactBuilder,
 	statement: WriteStatement | PutStatement,
 	step: Extract<WriteStep, { readonly kind: "write" | "carrier" | "check" }>
-): number =>
-	placeSpec(
-		b,
-		step,
-		writeStatementSpec(statement),
-		statement.ast,
-		statement.sql.nameMap,
-		statement.sql,
-		[]
-	)
+): void => {
+	b.statements.push({
+		kind: "own",
+		form: "whole",
+		step: Object.freeze(step),
+		spec: writeStatementSpec(statement),
+		ast: statement.ast,
+		names: statement.sql.nameMap
+	})
+}
 
 /**
  * Which statement admits the caller parameters of a read-back's write, lowered after the statements `b` places so far
@@ -1111,7 +1075,7 @@ interface Lowering {
 	readonly state: ShapeState
 	readonly sharing: StatementSharing
 	/** The context of the statements the program sends alone, each printed. */
-	readonly w: StatementWriting<EmittedSql>
+	readonly w: StatementWriting<UnprintedSql>
 	/**
 	 * The statements of a stratum's single statement's parts the compilation built, which an equal request shares: none
 	 * printed, since the single statement composes them, the one print, and a part reads its shared CTEs, which the single
@@ -1143,7 +1107,7 @@ const optimizedArtifact = (
 } => {
 	const placed = optimizedPlacement(frontend, plan, lowering, options)
 	/** The flight of `statements`, staged and admitted, and its carriers, none of its statements bound since. */
-	const flight = (statements: ReadonlyArray<SettlingStatement>) => {
+	const flight = (statements: ReadonlyArray<PlacedStatement>) => {
 		const staged = withStagedSlots(statements, plan.carriers, plan.declaring)
 		return {
 			statements: admittedFlight(
@@ -1201,9 +1165,9 @@ const optimizedArtifact = (
  * statement a call sends (admission.ts admittedFlight).
  */
 const withBorrows = (
-	placed: ReadonlyArray<SettlingStatement>,
+	placed: ReadonlyArray<PlacedStatement>,
 	borrows: FlightBorrows
-): ReadonlyArray<SettlingStatement> => {
+): ReadonlyArray<PlacedStatement> => {
 	const led: ReadonlyArray<readonly [BorrowStep["statement"], WriteStatement<BorrowResult>]> =
 		borrows.guard === undefined
 			? [["borrow", borrows.borrow]]
@@ -1213,10 +1177,10 @@ const withBorrows = (
 				]
 	const own = led.map(([kind, statement]): PlacedStatement => ({
 		kind: "own",
+		form: "whole",
+		step: Object.freeze({ kind: "borrow", statement: kind }),
 		spec: writeStatementSpec(statement),
 		ast: statement.ast,
-		text: wholeText(Object.freeze({ kind: "borrow", statement: kind }), statement.sql),
-		riders: [],
 		names: statement.sql.nameMap
 	}))
 	return [...own, ...placed]
@@ -1230,20 +1194,15 @@ const withBorrows = (
  * call's lock is held: an internal compiler error, never a program.
  */
 const borrowsLead = (
-	statements: ReadonlyArray<SettlingStatement>
-): ReadonlyArray<SettlingStatement> => {
-	const last = statements.findLastIndex(
-		(p) => p.kind !== "readBack" && p.text.step.kind === "borrow"
-	)
+	statements: ReadonlyArray<PlacedStatement>
+): ReadonlyArray<PlacedStatement> => {
+	const last = statements.findLastIndex((p) => p.kind !== "readBack" && p.step.kind === "borrow")
 	const early = statements
 		.slice(0, Math.max(last, 0))
 		.findIndex(
 			(p) =>
 				p.kind === "readBack" ||
-				!(
-					p.text.step.kind === "borrow" ||
-					(p.text.step.kind === "carrier" && p.text.step.scope.kind === "around")
-				)
+				!(p.step.kind === "borrow" || (p.step.kind === "carrier" && p.step.scope.kind === "around"))
 		)
 	if (early >= 0) {
 		defect(
@@ -1471,8 +1430,7 @@ const optimizedPlacement = (
 	const ridingContext: RidingContext = {
 		frontend,
 		made: plan.made,
-		lower: (read, deltas, start) => lowerRidingReadBack(read, deltas, start, readBackOptions),
-		binding: w.binding
+		lower: (read, deltas, start) => lowerRidingReadBack(read, deltas, start, readBackOptions)
 	}
 	/** The statement `build` builds, placed after the statements so far with the step `step` gives of it. */
 	const placed = <S extends WriteStatement | PutStatement>(
@@ -1480,15 +1438,7 @@ const optimizedPlacement = (
 		step: (statement: S) => Extract<WriteStep, { readonly kind: "write" | "carrier" | "check" }>
 	): void => {
 		const statement = built(build)
-		placeSpec(
-			b,
-			step(statement),
-			writeStatementSpec(statement),
-			statement.ast,
-			statement.sql.nameMap,
-			statement.sql,
-			[]
-		)
+		placeStatement(b, statement, step(statement))
 	}
 	/** A planned write's step, of its statement `filled`. */
 	const writeStep = (
@@ -1692,30 +1642,26 @@ const optimizedPlacement = (
 				const open = openSingleStatement(parts.shares, parts.writes, parts.start)
 				const { riding, riders } = ridingSingle(step.riding, parts.writes, open.end, ridingContext)
 				const single = open.finish(riding)
-				/** Placed unbound, sent by its units, and bound once as the flight settles (artifact.ts UnboundStatement). */
-				const unbound: SettlingStatement = {
-					kind: "unbound",
+				b.statements.push({
+					kind: "own",
+					form: "parted",
+					step: Object.freeze({
+						kind: "single",
+						stratum: step.stratum,
+						parts: mapNonEmpty(parts.writes, (x) => ({
+							action: x.step.action,
+							relation: x.step.relation,
+							result: x.step.result,
+							needs: x.step.needs,
+							width: x.width
+						}))
+					}),
 					spec: singleStatementSpec(single),
 					ast: single.ast,
 					names: single.names,
-					text: Object.freeze({
-						kind: "parted",
-						step: Object.freeze({
-							kind: "single",
-							stratum: step.stratum,
-							parts: mapNonEmpty(parts.writes, (x) => ({
-								action: x.step.action,
-								relation: x.step.relation,
-								result: x.step.result,
-								needs: x.step.needs,
-								width: x.width
-							}))
-						}),
-						units: single.units
-					}),
+					units: single.units,
 					riders
-				}
-				b.statements.push(unbound)
+				})
 				sharing.uncarry(step.shares)
 				break
 			}
@@ -1857,8 +1803,6 @@ interface RidingContext {
 		deltas: DeltasOf,
 		start: NameSupplyStart
 	) => ReadBackProgram<UnprintedSql>
-	/** What the statement is bound under (sql/emit.ts Emitting), its write's. */
-	readonly binding: Emitting
 }
 
 /**
@@ -2248,7 +2192,7 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 	const placed = writeFacts(placementOf(restated.frontend.ir.dag, checks.catalog))
 	const binding = bindingOf(schema, options)
 	/** The statements every lowering below builds, shared where their requests are equal. */
-	const share = new StatementShare<EmittedSql>()
+	const share = new StatementShare<UnprintedSql>()
 	/** A write's described members lower statement by statement, and no CTE policy shares their stages. */
 	const state = new ShapeState(emptyCtePlan, noKeys)
 	/**
@@ -2349,7 +2293,7 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 		immediate: immediateOf(frontend, options.names),
 		kind: "write",
 		context: "transaction",
-		optimized: optimized.specs,
+		optimized: optimized.statements.map((s) => s.spec),
 		certificates: placed.certificates,
 		frontend,
 		choices: chosen.choices,

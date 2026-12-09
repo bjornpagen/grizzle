@@ -1,6 +1,6 @@
 /**
  * A statement as PostgreSQL receives it, read by its structure: the bound AST whose print is the text it is sent as
- * (sql/ast.ts EmittedSql `bound`, a template's statement's; write/program/artifact.ts FormText `bound`, a write
+ * (sql/ast.ts EmittedSql `bound`, a template's statement's; write/program/artifact.ts ArtifactStatement `bound`, a write
  * statement's). What a test asks of the SQL grizzle sends, the reads, fences, set operations and conditions of each
  * level, it asks of this AST, never of the text's spelling.
  */

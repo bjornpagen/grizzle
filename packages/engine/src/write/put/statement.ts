@@ -18,7 +18,7 @@ import { namesOrUnit } from "#compiler/runtime/lower/tree.ts"
 import type {
 	Assignment,
 	Cte,
-	EmittedSql,
+	UnprintedSql,
 	Expr,
 	Insert,
 	Select,
@@ -158,7 +158,7 @@ export type UpdateResult = {
  * The UPDATE reports a same-key pair within its input as the insert protocol does: the statement changes nothing, and
  * the outer SELECT's second arm returns the input's facts at that key with the marker c9 true, the key law, never an
  * abort. */
-export type PutStatement<T extends StatementText = EmittedSql> =
+export type PutStatement<T extends StatementText = UnprintedSql> =
 	| UpsertStatement<T>
 	| UpdateStatement<T>
 
@@ -175,14 +175,14 @@ interface PutOf<R extends PutResult, S extends Returning, T extends StatementTex
 }
 
 /** An upsert: its rows the facts it made present. */
-export type UpsertStatement<T extends StatementText = EmittedSql> = PutOf<
+export type UpsertStatement<T extends StatementText = UnprintedSql> = PutOf<
 	UpsertResult,
 	Extract<Returning, { readonly kind: "added" }>,
 	T
 >
 
 /** An UPDATE ... FROM or a re-placement: its rows the new facts and the old ones. */
-export type UpdateStatement<T extends StatementText = EmittedSql> = PutOf<
+export type UpdateStatement<T extends StatementText = UnprintedSql> = PutOf<
 	UpdateResult,
 	Extract<Returning, { readonly kind: "both" }>,
 	T

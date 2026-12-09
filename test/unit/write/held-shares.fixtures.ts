@@ -130,7 +130,7 @@ export const compiledOf = (drawn: Drawn): Compiled => {
 		steps: compiled.plan.steps,
 		accountReads: Arr.map(compiled.artifact.statements, (s) => ({
 			carrier: s.step.kind === "carrier",
-			reads: storedReads(s.text.bound, "account")
+			reads: storedReads(s.bound, "account")
 		})),
 		faults: Arr.map(
 			compiled.locks.faults,

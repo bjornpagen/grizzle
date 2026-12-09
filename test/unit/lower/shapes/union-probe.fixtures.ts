@@ -209,12 +209,12 @@ interface Sent {
 	readonly text: string
 }
 
-/** Each statement `write` sends, as bound (write/program/artifact.ts FormText `bound`). */
+/** Each statement `write` sends, as bound (write/program/artifact.ts ArtifactStatement `bound`). */
 const writeOf = (write: unknown): ReadonlyArray<Sent> =>
 	Arr.map(
 		succeeded(compileWrite(checking(Written), descOf(write), reality), "the case's write compiles")
 			.artifact.statements,
-		(s) => ({ bound: s.text.bound, text: s.spec.sql })
+		(s) => ({ bound: s.bound, text: s.spec.sql })
 	)
 
 /** Each statement the case sends: its write's, or its read's optimized statement. */

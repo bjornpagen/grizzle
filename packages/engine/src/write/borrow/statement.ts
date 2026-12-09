@@ -66,7 +66,14 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { always } from "#compiler/ir/needs.ts"
 import type { WriteParams } from "#compiler/lower/conservative/context.ts"
 import { borrowedSettings } from "#compiler/runtime/write/steps.ts"
-import type { EmittedSql, Expr, FromItem, Select, SetCore, SetOperand } from "#compiler/sql/ast.ts"
+import type {
+	UnprintedSql,
+	Expr,
+	FromItem,
+	Select,
+	SetCore,
+	SetOperand
+} from "#compiler/sql/ast.ts"
 import {
 	arrayOf,
 	arrays,
@@ -303,7 +310,7 @@ const recordedBorrowQuery = (
  * placeholders they take. Where `recorded`, a guard follows it (`buildGuard`), and it records the locks it took for it.
  */
 export const buildBorrow = (
-	w: StatementWriting<EmittedSql>,
+	w: StatementWriting<UnprintedSql>,
 	arms: () => NonEmptyReadonlyArray<BorrowArm>,
 	recorded: boolean
 ): WriteStatement<BorrowResult> =>
@@ -373,7 +380,7 @@ const borrowedRows = (name: string, alias: string, id: string, exclusive: string
  * recorded ones its borrow's mode admits, the recorded locks read once (`borrowedRows`).
  */
 export const buildGuard = (
-	w: StatementWriting<EmittedSql>,
+	w: StatementWriting<UnprintedSql>,
 	arms: () => NonEmptyReadonlyArray<GuardArm>
 ): WriteStatement<BorrowResult> =>
 	buildStatement(w, ownBuild, (supply: NameSupply, params: WriteParams) => {

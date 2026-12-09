@@ -1012,7 +1012,7 @@ const stagedTwins = (artifact: WriteArtifact): boolean => {
  */
 const realizationsOf = (program: CompiledWrite): ReadonlyArray<WriteOracleFeature> => {
 	const artifact = program.artifact
-	const steps = artifact.steps
+	const steps = Arr.map(artifact.statements, (s) => s.step)
 	const writes = new Map<number, number>()
 	for (const step of steps) {
 		if (step.kind === "write") {
@@ -1389,7 +1389,7 @@ export const runCase = (
 			note("outcome refused at bind")
 		} else {
 			note("outcome invariant-rejected")
-			if (Arr.some(program.artifact.steps, (step) => step.kind === "single")) {
+			if (Arr.some(program.artifact.statements, (s) => s.step.kind === "single")) {
 				note("a single statement refused by a law")
 			}
 			const metKind = Option.flatMap(Arr.head(outcomes), (met) =>

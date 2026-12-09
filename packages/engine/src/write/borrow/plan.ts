@@ -80,7 +80,7 @@ import type { StratumAt } from "#compiler/ir/stratum.ts"
 import { contextSourceOf } from "#compiler/lower/conservative/claims/index.ts"
 import { arraysSource, relationColumns, unchecked } from "#compiler/lower/conservative/context.ts"
 import type { ArraySlot, LockRank, RelationColumn } from "#compiler/lower/conservative/types.ts"
-import type { EmittedSql, Expr, FromItem } from "#compiler/sql/ast.ts"
+import type { UnprintedSql, Expr, FromItem } from "#compiler/sql/ast.ts"
 import {
 	and,
 	arrays,
@@ -113,7 +113,7 @@ import {
 } from "#compiler/write/insert/statement.ts"
 
 /** The write context the borrow statements are built in: a compilation's, each statement printed whole. */
-type WriteContext = StatementWriting<EmittedSql>
+type WriteContext = StatementWriting<UnprintedSql>
 
 /** A unit key field: its name in the unit's heading and its type. */
 export interface UnitKeyField {

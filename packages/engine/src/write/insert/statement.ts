@@ -35,7 +35,7 @@ import {
 import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import {
 	bodyPositionNames,
-	type EmittedSql,
+	type UnprintedSql,
 	type StatementText,
 	type Expr,
 	type FromItem,
@@ -60,7 +60,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
-import { sentText, type Emitting, type TextOf } from "#compiler/sql/emit.ts"
+import { type Emitting, type TextOf, unprintedText } from "#compiler/sql/emit.ts"
 import type { TableGeneration } from "#compiler/sql/generation.ts"
 import {
 	type CarrierName,
@@ -283,10 +283,11 @@ export type WriteResult =
  * kind, and it fixes the input arrays' columns c1 to cn. */
 export interface WriteStatement<
 	R extends WriteResult = WriteResult,
-	T extends StatementText = EmittedSql
+	T extends StatementText = UnprintedSql
 > {
 	readonly role: StatementRole
-	/** The AST; `sql` is its emission where it is sent alone, none where a single statement composes it (StatementWriting). */
+	/** The AST; `sql` its generated names, never printed here: the flight that places it binds it once, as it settles
+	 * (write/program/artifact.ts settledArtifact), and a single statement composes it unprinted (StatementWriting). */
 	readonly ast: Dml
 	readonly sql: T
 	/** Placeholder $n is params[n - 1], in the conservative lowering's slot vocabulary. */
@@ -322,7 +323,7 @@ export type WithSelect = Select & { readonly with: With }
 /** A write statement of facts, a SELECT over the CTE that writes them, which states its RETURNING. */
 export type ModifyingStatement<
 	R extends InsertResult | DeleteResult,
-	T extends StatementText = EmittedSql
+	T extends StatementText = UnprintedSql
 > = WriteStatement<R, T> & {
 	readonly ast: WithSelect
 	readonly returning: Returning
@@ -353,10 +354,11 @@ export interface WriteContext {
 }
 
 /**
- * A write context that builds statements (buildStatement): how it makes their text, printed where a statement is sent
- * alone (sql/emit.ts emitText), none where a stratum's single statement composes it as a part (unprintedText), whose
- * names may read the CTEs the single statement holds, so a print of it apart would read names nothing binds
- * (sql/scope.ts); and the statements the compilation built of that text, which an equal request shares.
+ * A write context that builds statements (buildStatement): how it makes their text, none (sql/emit.ts unprintedText),
+ * since a statement is bound once, as the flight that places it settles (write/program/artifact.ts settledArtifact),
+ * after every pass that rewrites it, and a stratum's single statement composes its parts, whose names may read the
+ * CTEs the single statement holds; and the statements the compilation built of that text, which an equal request
+ * shares.
  */
 export interface StatementWriting<T extends StatementText> extends WriteContext {
 	readonly text: TextOf<T>
@@ -376,7 +378,7 @@ interface WriteContextOptions {
 	/** How a described member's query lowers: the conservative baseline (`dispatchNode`) or an optimized
 	 * dispatch. */
 	readonly dispatch: ConstructorParameters<typeof LowerContext>[3]
-	readonly share: StatementShare<EmittedSql>
+	readonly share: StatementShare<UnprintedSql>
 	readonly generation: (relation: string) => TableGeneration
 	/** The schema's copy hops (WriteContext `copies`). */
 	readonly copies: CopyHops
@@ -390,11 +392,11 @@ interface WriteContextOptions {
 	readonly binding: Emitting
 }
 
-/** The write context of a compilation's statements, each printed, as a statement sent alone is (StatementWriting). */
+/** The write context of a compilation's statements, none printed (StatementWriting). */
 export const writeContext = (
 	dag: ValidDag,
 	options: WriteContextOptions
-): StatementWriting<EmittedSql> => {
+): StatementWriting<UnprintedSql> => {
 	const cx = new LowerContext(
 		dag,
 		unnarrowed,
@@ -411,7 +413,7 @@ export const writeContext = (
 		cx,
 		names: options.names,
 		start: ownStatement,
-		text: sentText(options.binding),
+		text: unprintedText,
 		share: options.share,
 		generation: options.generation,
 		copies: options.copies,

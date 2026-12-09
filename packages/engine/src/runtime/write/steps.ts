@@ -211,12 +211,12 @@ export const writeRows = (
 /** The step of a statement of the write program's own: every step but a read-back's. */
 export type OwnStep = Exclude<WriteStep, { readonly kind: "readBack" }>
 
-/** The step of a statement of the program's own sent whole, its one text: every one but a single statement's, which is
- * sent by its units (parted.ts). */
-export type WholeStep = Exclude<OwnStep, { readonly kind: "single" }>
-
-/** A single statement's step, of a statement sent by its units (parted.ts). */
+/** A stratum's single statement's step, its write actions as the parts of one statement, sent by its units
+ * (parted.ts). */
 export type SingleStep = Extract<WriteStep, { readonly kind: "single" }>
+
+/** The step of a statement of the program's own sent whole: every own step but a single statement's. */
+export type WholeStep = Exclude<OwnStep, SingleStep>
 
 /** The stratum a carrier's statement runs in, none for one around the strata. */
 const scopeStratum = (scope: CarrierScope): StratumAt | undefined => {
@@ -246,9 +246,9 @@ const stratumOf = (step: WriteStep): StratumAt | undefined => {
 }
 
 /**
- * Where a call sends a statement of `step` sent whole: a write's or a check's where its needs hold over the call's
- * inputs (ir/needs.ts holds), any other's in every call. A single statement is sent by its units, where they send it
- * (parted.ts sentUnits), so its step is no WholeStep.
+ * Where a call sends a statement of `step`, sent whole: a write's or a check's where its needs hold over the call's
+ * inputs (ir/needs.ts holds), any other's in every call. A single statement is sent by its units (parted.ts
+ * sentUnits).
  */
 export const sentWhere = (step: WholeStep): Needs => {
 	switch (step.kind) {

@@ -251,14 +251,14 @@ const programOf = (share: Share): ((written: Written) => ReadonlyArray<Sent>) =>
 
 	const reality = writeOver(succeeded(testArtifacts(Budgets, testCompile)))
 
-	/** Each statement `write` sends, as bound (write/program/artifact.ts FormText `bound`). */
+	/** Each statement `write` sends, as bound (write/program/artifact.ts ArtifactStatement `bound`). */
 	const writeOf = (write: unknown): ReadonlyArray<Sent> =>
 		Arr.map(
 			succeeded(
 				compileWrite(checking(Budgets), descOf(write), reality),
 				"the case's write compiles"
 			).artifact.statements,
-			(s) => ({ bound: s.text.bound, text: s.spec.sql })
+			(s) => ({ bound: s.bound, text: s.spec.sql })
 		)
 
 	return (written) => {

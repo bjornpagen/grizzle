@@ -288,9 +288,8 @@ type WriteLabel = {
 	readonly result: WriteStepResult
 }
 
-const statementLabel = (statement: ArtifactStatement): StatementLabel => {
+const statementLabel = (statement: ArtifactStatement, position: number): StatementLabel => {
 	const step = statement.step
-	const position = statement.index
 	switch (step.kind) {
 		case "write":
 			return { kind: "write", position, relation: step.relation, result: step.result }
@@ -375,9 +374,9 @@ export interface ObservedStatement {
 	readonly ast: SqlStatement
 }
 
-const observedStatement = (statement: ArtifactStatement): ObservedStatement => ({
+const observedStatement = (statement: ArtifactStatement, position: number): ObservedStatement => ({
 	sql: statement.spec.sql,
-	label: statementLabel(statement),
+	label: statementLabel(statement, position),
 	ast: statement.ast
 })
 

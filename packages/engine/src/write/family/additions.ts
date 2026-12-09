@@ -808,7 +808,7 @@ export const additionsSql = (
 	if (firstReturning === undefined) {
 		defect("a family additions statement appends or recounts a put owner")
 	}
-	return taggedRows(supply, ctes, [firstReturning, ...restReturnings], params, w.binding)
+	return taggedRows(supply, ctes, [firstReturning, ...restReturnings], params)
 }
 
 /** `rows` with every column `scan` drew beside its own, by the member's key: what the next family's scan reads. */

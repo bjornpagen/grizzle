@@ -56,7 +56,6 @@ import {
 	carrierName,
 	freshNames,
 	namedQuery,
-	type NameMap,
 	NameSupply
 } from "#compiler/sql/naming.ts"
 import { identityHooks, Transform, transformStatement } from "#compiler/sql/transform.ts"
@@ -69,10 +68,12 @@ import {
 	type WriteCarrier
 } from "#compiler/write/carriers/carriers.ts"
 import {
-	type SettlingStatement,
+	type AstRewrite,
+	type OwnPlaced,
+	type PlacedStatement,
+	respecified,
 	resultHeading,
-	rewritten,
-	type UnboundStatement
+	rewritten
 } from "#compiler/write/program/artifact.ts"
 
 /**
@@ -85,17 +86,11 @@ interface StagedSlot {
 	readonly carrier: WriteCarrier
 }
 
-/** A program's statements with its slots staged (see the header), each reader of a staged slot rewritten, unbound till
- * the flight settles (artifact.ts UnboundStatement), and every carrier the program names. */
+/** A program's statements with its slots staged (see the header), each reader of a staged slot rewritten, and every
+ * carrier the program names. */
 export interface StagedSlots {
-	readonly statements: ReadonlyArray<SettlingStatement>
+	readonly statements: ReadonlyArray<PlacedStatement>
 	readonly carriers: ReadonlyArray<WriteCarrier>
-}
-
-/** An own statement as the pass reads and rewrites it: its AST and its placeholders. */
-interface Formed {
-	readonly ast: Dml
-	readonly params: ReadonlyArray<WriteParamSlot>
 }
 
 const sameCheck = (a: ArrayCheck, b: ArrayCheck): boolean =>
@@ -120,14 +115,14 @@ const sameHeading = (a: MemberParamSlot, b: MemberParamSlot): boolean =>
  * slot's heading alike (`sameHeading`), so one carrier holds what each reads.
  */
 const slotReaders = (
-	placed: ReadonlyArray<SettlingStatement>
+	placed: ReadonlyArray<PlacedStatement>
 ): ReadonlyArray<{ readonly first: MemberParamSlot; readonly readers: ReadonlySet<number> }> => {
 	const found = new Map<
 		ParamId,
 		{ readonly first: MemberParamSlot; readonly readers: Set<number> }
 	>()
 	for (const [position, p] of placed.entries()) {
-		if (p.kind === "readBack" || p.text.step.kind === "borrow") {
+		if (p.kind === "readBack" || p.step.kind === "borrow") {
 			continue
 		}
 		for (const slot of p.spec.paramSlots) {
@@ -150,7 +145,7 @@ const slotReaders = (
 /** The slots the program stages, those of a column at least that two statements or more read, each with its carrier,
  * numbered after the program's `known` carriers. */
 const stagedSlots = (
-	placed: ReadonlyArray<SettlingStatement>,
+	placed: ReadonlyArray<PlacedStatement>,
 	known: number,
 	declaring: CarrierDeclaring
 ): ReadonlyArray<StagedSlot> => {
@@ -189,11 +184,10 @@ const stagedSlots = (
 }
 
 /**
- * The fill of a staged slot's carrier (write/carriers/carriers.ts carrierStash), unbound till its flight settles
- * (artifact.ts UnboundStatement): the slot's arrays, one placeholder per carrier column from $1 in the carrier's order,
+ * The fill of a staged slot's carrier (write/carriers/carriers.ts carrierStash): the slot's arrays, one placeholder per carrier column from $1 in the carrier's order,
  * each declared and checked as every reader declares it, read whole.
  */
-const fillOf = (staged: StagedSlot): UnboundStatement => {
+const fillOf = (staged: StagedSlot): OwnPlaced => {
 	const { first, carrier } = staged
 	const supply = new NameSupply(freshNames)
 	const origin = { kind: "param", param: first.slot } as const
@@ -225,7 +219,13 @@ const fillOf = (staged: StagedSlot): UnboundStatement => {
 		columns: carrier.heading.map(() => supply.column(stash))
 	})
 	return {
-		kind: "unbound",
+		kind: "own",
+		form: "whole",
+		step: Object.freeze({
+			kind: "carrier",
+			carriers: [carrier.name] as const,
+			scope: Object.freeze({ kind: "around" })
+		}),
 		spec: Object.freeze({
 			paramSlots: Object.freeze(
 				columns.map((_, index): MemberParamSlot => ({
@@ -242,16 +242,7 @@ const fillOf = (staged: StagedSlot): UnboundStatement => {
 			role: "carrier"
 		}),
 		ast,
-		text: Object.freeze({
-			kind: "whole",
-			step: Object.freeze({
-				kind: "carrier",
-				carriers: [carrier.name] as const,
-				scope: Object.freeze({ kind: "around" })
-			})
-		}),
-		names: supply.map(),
-		riders: []
+		names: supply.map()
 	}
 }
 
@@ -334,15 +325,15 @@ const renumbering = (count: number, moved: ReadonlySet<number>): ((number: numbe
 }
 
 /**
- * `ast` with each FROM item `replace` replaces, and every placeholder of the rest, a value's and an arrays FROM item's
- * count's and columns', numbered by `renumbered` (`renumbering`, or the admission's shift, write/program/admission.ts).
+ * The rewrite of a statement's AST (artifact.ts AstRewrite) that replaces each FROM item `replace` replaces, and numbers
+ * every placeholder of the rest, a value's and an arrays FROM item's count's and columns', by `renumbered`
+ * (`renumbering`, or the admission's shift, write/program/admission.ts).
  */
-export const renumberedStatement = (
-	ast: Dml,
+export const renumberedForm = (
 	renumbered: (number: number) => number,
 	replace: (source: FromSource) => FromSource | undefined
-): Dml =>
-	new Transform({
+): AstRewrite => {
+	const transform = new Transform({
 		...identityHooks,
 		replaceSource: replace,
 		expr: (e) =>
@@ -374,37 +365,35 @@ export const renumberedStatement = (
 					return source
 			}
 		}
-	}).dml(ast)
+	})
+	return { dml: (ast) => transform.dml(ast), select: (ast) => transform.setQuery(ast) }
+}
 
 /**
  * A form read through the carriers of the slots `staged` holds: each FROM item of a staged slot's arrays replaced by the
  * carrier's columns under the item's alias and column names, read through a fresh alias of its own, and every other
- * placeholder numbered again in order; and the names the replacement defines. A placeholder of a staged slot anywhere
+ * placeholder numbered again in order, under the names the replacement defines besides its own; unchanged where it
+ * reads no staged slot. A placeholder of a staged slot anywhere
  * but the FROM item of its arrays, or one FROM item over another slot's arrays besides, is a defect: a statement reads a
  * slot as one source.
  */
-const restaged = (
-	form: Formed,
-	staged: ReadonlyMap<ParamId, StagedSlot>
-): { readonly form: Formed; readonly names: NameMap; readonly reads: ReadonlyArray<ParamId> } => {
-	const slotAt = (number: number): WriteParamSlot | undefined => form.params[number - 1]
+const restaged = (p: OwnPlaced, staged: ReadonlyMap<ParamId, StagedSlot>): OwnPlaced => {
+	const params = p.spec.paramSlots
+	const slotAt = (number: number): WriteParamSlot | undefined => params[number - 1]
 	const stagedAt = (number: number): StagedSlot | undefined => {
 		const slot = slotAt(number)
 		return slot?.kind === "member" ? staged.get(slot.slot) : undefined
 	}
-	const moved = new Set(
-		form.params.flatMap((s) => (stagedAt(s.number) === undefined ? [] : [s.number]))
-	)
+	const moved = new Set(params.flatMap((s) => (stagedAt(s.number) === undefined ? [] : [s.number])))
 	if (moved.size === 0) {
-		return { form, names: [], reads: [] }
+		return p
 	}
-	if (!form.params.every((s, i) => s.number === i + 1)) {
+	if (!params.every((s, i) => s.number === i + 1)) {
 		defect("a statement's placeholder $n is its n-th slot")
 	}
-	const supply = new NameSupply({ relationStart: relationsPast(form.ast), columnStart: 1 })
-	const reads = new Set<ParamId>()
-	const kept = form.params.filter((s) => !moved.has(s.number))
-	const renumbered = renumbering(form.params.length, moved)
+	const supply = new NameSupply({ relationStart: relationsPast(p.ast), columnStart: 1 })
+	const kept = params.filter((s) => !moved.has(s.number))
+	const renumbered = renumbering(params.length, moved)
 	const carried = (source: FromSource): FromSource | undefined => {
 		if (source.kind !== "arrays" || source.source.kind !== "columns") {
 			return undefined
@@ -421,7 +410,6 @@ const restaged = (
 		if (!of.every((s) => s === head) || source.source.ordinal !== undefined) {
 			defect("a FROM item of a staged slot's arrays reads that slot's arrays alone, unordered")
 		}
-		reads.add(head.first.slot)
 		const scan = supply.relation({ kind: "internal", purpose: "staged slot scan" })
 		const fieldOf = (number: number): string => {
 			const slot = slotAt(number)
@@ -457,15 +445,12 @@ const restaged = (
 			false
 		)
 	}
-	const ast = renumberedStatement(form.ast, renumbered, carried)
-	return {
-		form: {
-			ast,
-			params: Object.freeze(kept.map((s) => ({ ...s, number: renumbered(s.number) })))
-		},
-		names: supply.map(),
-		reads: [...reads]
-	}
+	const read = rewritten(p, renumberedForm(renumbered, carried))
+	return respecified(
+		read,
+		[...p.names, ...supply.map()],
+		Object.freeze(kept.map((s) => ({ ...s, number: renumbered(s.number) })))
+	)
 }
 
 /**
@@ -474,7 +459,7 @@ const restaged = (
  * statement that reads it.
  */
 export const withStagedSlots = (
-	placed: ReadonlyArray<SettlingStatement>,
+	placed: ReadonlyArray<PlacedStatement>,
 	carriers: ReadonlyArray<WriteCarrier>,
 	declaring: CarrierDeclaring
 ): StagedSlots => {
@@ -484,15 +469,9 @@ export const withStagedSlots = (
 	}
 	const bySlot = new Map(staged.map((s) => [s.first.slot, s] as const))
 	const carrierSteps = staged.map((s) => fillOf(s))
-	const restagedStatements = placed.map((p): SettlingStatement => {
-		if (p.kind === "readBack" || p.text.step.kind === "borrow") {
-			return p
-		}
-		const own = restaged({ ast: p.ast, params: p.spec.paramSlots }, bySlot)
-		return own.reads.length === 0
-			? p
-			: rewritten(p, own.form.ast, [...p.names, ...own.names], own.form.params, p.text)
-	})
+	const restagedStatements = placed.map((p): PlacedStatement =>
+		p.kind === "readBack" || p.step.kind === "borrow" ? p : restaged(p, bySlot)
+	)
 	return {
 		statements: [...carrierSteps, ...restagedStatements],
 		carriers: [...carriers, ...staged.map((s) => s.carrier)]

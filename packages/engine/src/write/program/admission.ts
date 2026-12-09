@@ -47,20 +47,19 @@ import {
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
 import type { AdmissionParamSlot, DeclaredParamSlot } from "#compiler/lower/conservative/types.ts"
-import { sentWhere, type WholeStep } from "#compiler/runtime/write/steps.ts"
+import { sentWhere } from "#compiler/runtime/write/steps.ts"
 import type { Cte, Dml } from "#compiler/sql/ast.ts"
 import { namesPast, NameSupply } from "#compiler/sql/naming.ts"
 import { ownStatement } from "#compiler/write/insert/statement.ts"
 import {
-	type SettlingStatement,
-	type FormShape,
-	type FormText,
-	type OwnFlight,
-	type UnboundStatement,
-	rewritten
+	type OwnPlaced,
+	type PlacedStatement,
+	respecified,
+	rewritten,
+	type SoloStep
 } from "#compiler/write/program/artifact.ts"
 import type { UnitShape } from "#compiler/write/program/single.ts"
-import { relationsPast, renumberedStatement } from "#compiler/write/program/slot-carriers.ts"
+import { relationsPast, renumberedForm } from "#compiler/write/program/slot-carriers.ts"
 
 /**
  * Where a checked parameter's value may be one its type refuses (see the header): a scalar's in every call, a relation
@@ -85,26 +84,26 @@ const unitSends = (unit: UnitShape): Needs => {
 /** Where a call sends a single statement by its units: wherever one of them sends it (`unitSends`). */
 const unitsSent = (units: ReadonlyArray<UnitShape>): Needs => either(units.map(unitSends))
 
-/** Where a call sends a statement of the program's own: a whole one's by its step, a single statement's by its units. */
-const sentWhereOf = (p: OwnFlight): Needs => {
-	switch (p.text.kind) {
+/** Where a call sends a statement of the program's own: one sent whole by its step, a single statement by its units. */
+const sentWhereOf = (p: OwnPlaced): Needs => {
+	switch (p.form) {
 		case "whole":
-			return sentWhere(p.text.step)
+		case "family":
+			return sentWhere(p.step)
 		case "parted":
-			return unitsSent(p.text.units)
+			return unitsSent(p.units)
 	}
 }
 
-/** `step`, sent whole, sent wherever `needs` holds besides where it is: a write's or a check's needs widened by them; any
- * other step is sent in every call already. */
-const widenedStep = (step: WholeStep, needs: Needs): WholeStep => {
+/** `step` sent wherever `needs` holds besides where it is: a write's or a check's needs widened by them; a carrier's
+ * fill and a borrow statement are sent in every call already. */
+const widenedStep = (step: SoloStep, needs: Needs): SoloStep => {
 	switch (step.kind) {
 		case "write":
 			return { ...step, needs: either([step.needs, needs]) }
 		case "check":
 			return { ...step, needs: either([step.needs, needs]) }
 		case "carrier":
-		case "familyWrite":
 		case "borrow":
 			return step
 	}
@@ -126,27 +125,20 @@ const widenedUnits = (
 	)
 }
 
-/** A form's text sent wherever `needs` holds besides where it is sent: a single statement's by its units
- * (`widenedUnits`), a whole text by its step (`widenedStep`). */
-const widenedText = (text: FormText | FormShape, needs: Needs): FormShape => {
-	switch (text.kind) {
+/** `p` sent wherever `needs` holds besides where it is: its step's needs or its units' widened by them; a family
+ * statement is sent in every call already. */
+const widened = (p: OwnPlaced, needs: Needs): OwnPlaced => {
+	switch (p.form) {
 		case "whole":
-			return Object.freeze({ kind: "whole", step: Object.freeze(widenedStep(text.step, needs)) })
+			return { ...p, step: Object.freeze(widenedStep(p.step, needs)) }
+		case "family":
+			return p
 		case "parted":
-			return Object.freeze({
-				kind: "parted",
-				step: text.step,
-				units: widenedUnits(text.units, needs)
-			})
+			return { ...p, units: widenedUnits(p.units, needs) }
 	}
 }
 
-/** `p` sent wherever `needs` holds besides where it is: its step's needs or its units' widened by them, unbound, as
- * the admission it then carries rewrites it (`admittedFlight`). */
-const widened = (p: OwnFlight, needs: Needs): UnboundStatement =>
-	rewritten(p, p.ast, p.names, p.spec.paramSlots, widenedText(p.text, needs))
-
-/** `ast` with `cte` first among its WITH's entries: a write statement is DML, whose WITH leads it. */
+/** `ast` with `cte` first among its WITH's entries, the WITH that leads a write statement, DML or a query. */
 const leading = (ast: Dml, cte: Cte): Dml =>
 	ast.kind === "select"
 		? withLeading(ast, [cte])
@@ -158,20 +150,10 @@ const leading = (ast: Dml, cte: Cte): Dml =>
 						: { ...ast.with, ctes: [cte, ...ast.with.ctes] }
 			}
 
-/** How a form's text is sent with the admission's unit first, sent with every part: a single statement's, whose units
- * hold its WITH's entries in order, cut from its admitted AST once the flight binds it (artifact.ts
- * UnboundStatement); a whole text as it is. */
-const admittedText = (text: FormText | FormShape): FormShape =>
-	text.kind === "parted"
-		? Object.freeze({
-				kind: "parted",
-				step: text.step,
-				units: extendNonEmpty<UnitShape>(
-					[Object.freeze({ kind: "always", ctes: 1, arms: 0 })],
-					text.units
-				)
-			})
-		: Object.freeze({ kind: "whole", step: text.step })
+/** A single statement's units with the admission's unit first, sent with every part: its units hold its WITH's entries
+ * in order, and the admission's entry leads them. */
+const admittedUnits = (units: NonEmptyReadonlyArray<UnitShape>): NonEmptyReadonlyArray<UnitShape> =>
+	extendNonEmpty<UnitShape>([Object.freeze({ kind: "always", ctes: 1, arms: 0 })], units)
 
 /**
  * The admission placeholder of `slot`, a placeholder the admission's entry allocated (lower/conservative/types.ts
@@ -188,10 +170,10 @@ const admissionSlot = (slot: DeclaredParamSlot): AdmissionParamSlot => {
  * placeholders alone, which allocates no member slot or nested rows.
  */
 const admittedIn = (
-	p: OwnFlight,
+	p: OwnPlaced,
 	cx: LowerContext,
 	carried: NonEmptyReadonlyArray<CallerParamDecl>
-): UnboundStatement => {
+): OwnPlaced => {
 	const supply = new NameSupply({
 		relationStart: Math.max(relationsPast(p.ast), ownStatement.relationStart),
 		columnStart: namesPast(p.names, ownStatement).columnStart
@@ -201,23 +183,21 @@ const admittedIn = (
 	const cte = admissionCte(cx, carried, "admission of the write's parameters")
 	const slots: ReadonlyArray<AdmissionParamSlot> = placeholders.slots.map(admissionSlot)
 	const count = slots.length
-	return rewritten(
-		p,
-		leading(
-			renumberedStatement(
-				p.ast,
-				(number) => number + count,
-				() => undefined
-			),
-			cte
-		),
-		[...p.names, ...supply.map()],
-		Object.freeze([
-			...slots,
-			...p.spec.paramSlots.map((s) => ({ ...s, number: s.number + count }))
-		]),
-		admittedText(p.text)
+	const renumbered = renumberedForm(
+		(number) => number + count,
+		() => undefined
 	)
+	const admitted = respecified(
+		rewritten(p, {
+			dml: (ast) => leading(renumbered.dml(ast), cte),
+			select: (ast) => withLeading(renumbered.select(ast), [cte])
+		}),
+		[...p.names, ...supply.map()],
+		Object.freeze([...slots, ...p.spec.paramSlots.map((s) => ({ ...s, number: s.number + count }))])
+	)
+	return admitted.form === "parted"
+		? { ...admitted, units: admittedUnits(admitted.units) }
+		: admitted
 }
 
 /**
@@ -226,8 +206,8 @@ const admittedIn = (
  * every call sends.
  */
 const readBackAdmitted = (
-	placed: ReadonlyArray<SettlingStatement>
-): ReadonlyArray<SettlingStatement> => {
+	placed: ReadonlyArray<PlacedStatement>
+): ReadonlyArray<PlacedStatement> => {
 	const [lead] = placed
 	if (lead?.kind !== "readBack" || lead.admission !== "own") {
 		defect(
@@ -238,13 +218,13 @@ const readBackAdmitted = (
 }
 
 /** Whether a call sends `p` wherever `exposed` holds over its inputs. */
-const sentWherever = (p: OwnFlight, exposed: Needs): boolean => covers(sentWhereOf(p), exposed)
+const sentWherever = (p: OwnPlaced, exposed: Needs): boolean => covers(sentWhereOf(p), exposed)
 
 /**
  * The position in `flight` of its first statement of its own a call sends wherever `exposed` holds, the end of the lead
  * of a parameter exposed there; none where no statement is.
  */
-const leadEnd = (flight: ReadonlyArray<SettlingStatement>, exposed: Needs): number | undefined => {
+const leadEnd = (flight: ReadonlyArray<PlacedStatement>, exposed: Needs): number | undefined => {
 	const at = flight.findIndex((p) => p.kind !== "readBack" && sentWherever(p, exposed))
 	return at < 0 ? undefined : at
 }
@@ -256,10 +236,10 @@ const leadEnd = (flight: ReadonlyArray<SettlingStatement>, exposed: Needs): numb
  * flight holds no statement of its own and its first read-back admits them (`readBackAdmitted`).
  */
 export const admittedFlight = (
-	placed: ReadonlyArray<SettlingStatement>,
+	placed: ReadonlyArray<PlacedStatement>,
 	cx: LowerContext,
 	params: ReadonlyArray<CallerParamDecl>
-): ReadonlyArray<SettlingStatement> => {
+): ReadonlyArray<PlacedStatement> => {
 	const checked = checkedParams(cx, params)
 	if (!isNonEmpty(checked)) {
 		return placed

@@ -275,24 +275,29 @@ export const aStampedNestingIsOneStatementWritingItsOwnerAndEveryMemberItsHeadSt
 				)
 				const written = succeeded(compiled, "the stamped nesting's insert compiles")
 				assertThat(
-					Arr.flatMap(written.artifact.steps, (step): ReadonlyArray<ReadonlyArray<string>> => {
-						switch (step.kind) {
-							case "write":
-							case "single":
-								return [[step.kind]]
-							case "familyWrite":
-								return [
-									Arr.dedupe(
-										Arr.flatMap(step.parts, (p) => (p.rows === "facts" ? [String(p.relation)] : []))
-									)
-								]
-							case "carrier":
-							case "borrow":
-							case "readBack":
-							case "check":
-								return []
+					Arr.flatMap(
+						written.artifact.statements,
+						({ step }): ReadonlyArray<ReadonlyArray<string>> => {
+							switch (step.kind) {
+								case "write":
+								case "single":
+									return [[step.kind]]
+								case "familyWrite":
+									return [
+										Arr.dedupe(
+											Arr.flatMap(step.parts, (p) =>
+												p.rows === "facts" ? [String(p.relation)] : []
+											)
+										)
+									]
+								case "carrier":
+								case "borrow":
+								case "readBack":
+								case "check":
+									return []
+							}
 						}
-					}),
+					),
 					elementsAre([setOf(nested.relations)]),
 					"one family statement inserts the owner and every member, and no other statement writes"
 				)

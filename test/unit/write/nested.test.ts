@@ -99,7 +99,7 @@ export const aNestedWriteThroughTheProgramWritesOwnersWithTheirFoldedFamiliesAnd
 				const statements = program.artifact.statements
 				const additions = defined(
 					Option.getOrUndefined(
-						Arr.findFirst(
+						Arr.findFirstIndex(
 							statements,
 							(s) => s.step.kind === "familyWrite" && s.step.statement === "additions"
 						)
@@ -107,16 +107,15 @@ export const aNestedWriteThroughTheProgramWritesOwnersWithTheirFoldedFamiliesAnd
 					"the stratum's family additions"
 				)
 				const owner = defined(
-					Arr.findFirst(
-						statements,
-						(s) => s.step.kind === "write" && s.step.relation === "Doc"
-					).pipe((o) => (o._tag === "Some" ? o.value : undefined)),
+					Option.getOrUndefined(
+						Arr.findFirstIndex(
+							statements,
+							(s) => s.step.kind === "write" && s.step.relation === "Doc"
+						)
+					),
 					"the owner's own insert"
 				)
-				assert.ok(
-					additions.index > owner.index,
-					"the stratum's family additions follow its own statements"
-				)
+				assert.ok(additions > owner, "the stratum's family additions follow its own statements")
 				const group = defined(program.binding.groups[0], "the owner's slot group")
 				const [input] = group.inputs
 				const tops = bound.stated.slot(group, input, input.slot)

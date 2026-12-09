@@ -159,7 +159,7 @@ const named = query(Restricted).rule((r) => r.find({ session: r.param("session",
 
 const reality = writeOver(succeeded(testArtifacts(Restricted, testCompile)))
 
-/** A statement the case's write sends: the statement as bound (write/program/artifact.ts FormText `bound`), and its text, its parts assembled. */
+/** A statement the case's write sends: the statement as bound (write/program/artifact.ts ArtifactStatement `bound`), and its text, its parts assembled. */
 interface Sent {
 	readonly bound: SqlStatement
 	readonly text: string
@@ -181,7 +181,7 @@ export const statementsOf = (box: Box): ReadonlyArray<Sent> =>
 			),
 			"the case's write compiles"
 		).artifact.statements,
-		(s) => ({ bound: s.text.bound, text: s.spec.sql })
+		(s) => ({ bound: s.bound, text: s.spec.sql })
 	)
 
 /**

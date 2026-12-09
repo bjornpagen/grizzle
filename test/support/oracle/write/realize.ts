@@ -27,7 +27,7 @@ import type {
 import { roleUpdates } from "#compiler/physical/ddl/roles.ts"
 
 import type { CarrierScope } from "#compiler/runtime/write/steps.ts"
-import type { EmittedSql } from "#compiler/sql/ast.ts"
+import type { UnprintedSql } from "#compiler/sql/ast.ts"
 import { emitText, costChosen } from "#compiler/sql/emit.ts"
 import { emptyNameMap, freshNames } from "#compiler/sql/naming.ts"
 import {
@@ -142,7 +142,7 @@ interface ConservativeWriteOptions {
 	/** The names the members and read-backs read their relations under: reality's own, or a role's views. */
 	readonly reads: PhysicalNames
 	/** The statements the compilation's optimized artifact built, which an equal request shares. */
-	readonly share: StatementShare<EmittedSql>
+	readonly share: StatementShare<UnprintedSql>
 	/** How its carriers are declared, the compiled write's (write/schedule/plan.ts WritePlan `declaring`). */
 	readonly carriers: CarrierDeclaring
 	/** What the write is compiled as, the compiled write's (write/program/compile.ts PrepareWriteOptions `world`): a
@@ -172,7 +172,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 	 * before any statement reads one. */
 	const bound = new Map<ParamId, BoundCarrier>()
 	const boundRows: BoundCarrierOf = (param) => bound.get(param)
-	const w: StatementWriting<EmittedSql> = writeContext(ir.dag, {
+	const w: StatementWriting<UnprintedSql> = writeContext(ir.dag, {
 		binding: costChosen,
 		templates,
 		names: options.names,

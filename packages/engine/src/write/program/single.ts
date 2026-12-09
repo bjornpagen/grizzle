@@ -15,7 +15,6 @@ import { shiftedPart, taggedParts } from "#compiler/lower/parts.ts"
 import type { CutText, Parted, PartedUnit } from "#compiler/runtime/write/parted.ts"
 import type {
 	Cte,
-	EmittedSql,
 	OperandBody,
 	Select,
 	SetArm,
@@ -33,7 +32,6 @@ import {
 	types,
 	unionAll
 } from "#compiler/sql/build.ts"
-import { emitText, type Emitting } from "#compiler/sql/emit.ts"
 import { lexemesOf } from "#compiler/sql/lexer.ts"
 import {
 	internal,
@@ -66,9 +64,9 @@ export interface SharedPart {
 /** One action's write statement as a part of a single statement, with the width of its rows. */
 export interface WritePart {
 	readonly statement:
-		| ModifyingStatement<InsertResult, UnprintedSql>
-		| ModifyingStatement<DeleteResult, UnprintedSql>
-		| PutStatement<UnprintedSql>
+		| ModifyingStatement<InsertResult>
+		| ModifyingStatement<DeleteResult>
+		| PutStatement
 	readonly width: number
 }
 
@@ -108,7 +106,7 @@ export type UnitShape =
 export interface SingleStatement {
 	readonly ast: Select
 	/** The generated names its text holds, which the flight binds it under once, as it settles (artifact.ts
-	 * UnboundStatement), its units cut from the bound query (`partedOf`). */
+	 * settledArtifact), its units cut from the bound query (`partedOf`). */
 	readonly names: NameMap
 	readonly params: ReadonlyArray<WriteParamSlot>
 	/** The widest part's columns, which every row carries after its tag. */
@@ -502,11 +500,10 @@ export const ridingFamilyStatement = (
 	deltas: ReadonlyArray<Cte>,
 	deltaNames: NameMap,
 	riders: ReadonlyArray<{ readonly part: ReadBackPart; readonly tag: number }>,
-	cursor: NameSupplyStart,
-	binding: Emitting
+	cursor: NameSupplyStart
 ): {
 	readonly ast: Select
-	readonly sql: EmittedSql
+	readonly sql: UnprintedSql
 	readonly params: ReadonlyArray<WriteParamSlot>
 	readonly width: number
 } => {
@@ -564,5 +561,5 @@ export const ridingFamilyStatement = (
 			ctes: extendNonEmpty(family.ctes, [...deltas, ...rides.map((r) => r.own)])
 		}
 	}
-	return { ast, sql: emitText(ast, nameMap, binding), params, width }
+	return { ast, sql: { nameMap }, params, width }
 }

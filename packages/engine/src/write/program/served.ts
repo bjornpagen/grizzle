@@ -36,7 +36,7 @@ import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
 import type { ServedReadBack } from "#compiler/served/read.ts"
 import { servedReadBacks } from "#compiler/served/spine.ts"
 import { transactionAdvice } from "#compiler/sql/advice.ts"
-import type { EmittedText, Dml } from "#compiler/sql/ast.ts"
+import type { EmittedText } from "#compiler/sql/ast.ts"
 import type { PlanResolver } from "#compiler/sql/index-ref.ts"
 import { joinPlans, type ReadPlan } from "#compiler/sql/plan.ts"
 import { type Reach, ReachOf } from "#compiler/sql/reach.ts"
@@ -100,18 +100,11 @@ const servedWriteForm = (form: {
 	})
 
 /** A single statement's form as data: its text by its units (write/program/single.ts partedOf), each placeholder's slot
- * as data. A single statement is sent by its units. */
-const servedPartedForm = (form: {
-	readonly ast: Dml
-	readonly params: ReadonlyArray<WriteParamSlot>
-	readonly text: Extract<ArtifactStatement, { readonly kind: "parted" }>["text"]
-}): ServedPartedForm => {
-	const parted = partedOf(
-		form.ast,
-		form.text.bound,
-		form.params.map(servedWriteSlot),
-		form.text.units
-	)
+ * as data. */
+const servedPartedForm = (
+	s: Extract<ArtifactStatement, { readonly kind: "parted" }>
+): ServedPartedForm => {
+	const parted = partedOf(s.ast, s.bound, s.spec.paramSlots.map(servedWriteSlot), s.units)
 	return Object.freeze({ units: mapNonEmpty(parted.units, (unit) => Object.freeze(unit)) })
 }
 
@@ -119,24 +112,18 @@ const servedPartedForm = (form: {
  * runs; a single statement's by its units, any other's whole. */
 const servedStatements = (s: ArtifactStatement): ReadonlyArray<ServedStatement> => {
 	switch (s.kind) {
-		case "readBack":
-			return []
 		case "whole":
-			return [
-				Object.freeze({
-					kind: "whole",
-					step: s.step,
-					form: servedWriteForm({ sql: s.spec.sql, params: s.spec.paramSlots })
-				})
-			]
+			return s.step.kind === "readBack"
+				? []
+				: [
+						Object.freeze({
+							kind: "whole",
+							step: s.step,
+							form: servedWriteForm({ sql: s.spec.sql, params: s.spec.paramSlots })
+						})
+					]
 		case "parted":
-			return [
-				Object.freeze({
-					kind: "parted",
-					step: s.step,
-					form: servedPartedForm({ ast: s.ast, params: s.spec.paramSlots, text: s.text })
-				})
-			]
+			return [Object.freeze({ kind: "parted", step: s.step, form: servedPartedForm(s) })]
 	}
 }
 
@@ -192,7 +179,7 @@ export interface ServableWrite {
  */
 const flightSettings = (artifact: WriteArtifact): ReadonlyArray<FlightSetting> => [
 	...artifact.carriers.flatMap(carrierSettings),
-	...(artifact.steps.some((step) => step.kind === "borrow" && step.statement === "guard")
+	...(artifact.statements.some((s) => s.step.kind === "borrow" && s.step.statement === "guard")
 		? [borrowedSettings.ids, borrowedSettings.exclusive].map((name): FlightSetting => ({
 				name,
 				none: "{}"

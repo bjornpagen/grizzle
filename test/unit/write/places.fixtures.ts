@@ -415,7 +415,7 @@ export const installedAndWritten = (twin: ReturnType<typeof twinOf>) => {
 		installed: installedStatements(compile(twin.schema, asDrafted)),
 		written: {
 			statements: Arr.map(written.artifact.statements, (s) => s.ast),
-			steps: written.artifact.steps
+			steps: Arr.map(written.artifact.statements, (s) => s.step)
 		}
 	}
 }

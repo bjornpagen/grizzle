@@ -1,5 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { Result as EffectResult } from "effect"
+import { Array as Arr, Result as EffectResult } from "effect"
 import { readBacks } from "#adapter/apply/readback.ts"
 import { toResult } from "#adapter/engine.ts"
 import type { PageRuntime } from "#adapter/page/template.ts"
@@ -28,7 +28,7 @@ import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import { writeWorldOf } from "#compiler/program/write-world.ts"
 import { servedSpine } from "#compiler/served/spine.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
-import type { EmittedSql } from "#compiler/sql/ast.ts"
+import type { UnprintedSql } from "#compiler/sql/ast.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
 import { StatementShare } from "#compiler/write/insert/statement.ts"
 import type { WriteArtifact } from "#compiler/write/program/artifact.ts"
@@ -263,7 +263,7 @@ export const conservativeWrite = (
 			names: options.names,
 			reads: options.reads,
 			world: options.world,
-			share: new StatementShare<EmittedSql>(),
+			share: new StatementShare<UnprintedSql>(),
 			carriers: program.plan.declaring
 		}),
 		(write) =>
@@ -276,7 +276,7 @@ export const conservativeWrite = (
 				)
 				return {
 					...program,
-					optimized: artifact.specs,
+					optimized: Arr.map(artifact.statements, (s) => s.spec),
 					certificates: [],
 					artifact
 				}

@@ -782,7 +782,7 @@ export const removalsSql = (
 	if (firstReturning === undefined) {
 		defect("a family removals statement that writes no row")
 	}
-	return taggedRows(supply, ctes, [firstReturning, ...restReturnings], params, w.binding)
+	return taggedRows(supply, ctes, [firstReturning, ...restReturnings], params)
 }
 
 /**

@@ -102,7 +102,7 @@ export const statementsOf = (box: Box): ReadonlyArray<Sent> => {
 			compileWrite(checking(Applications), descOf(write), reality),
 			"the case's write compiles"
 		).artifact.statements,
-		(s) => ({ bound: s.text.bound, text: s.spec.sql })
+		(s) => ({ bound: s.bound, text: s.spec.sql })
 	)
 }
 

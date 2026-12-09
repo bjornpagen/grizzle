@@ -76,7 +76,7 @@ export const anInsertsComputedRecordIsEvaluatedOnceByOneCteOfTheStatementWriting
 				if (c.depth > 0) {
 					assert.deepEqual(
 						Arr.findFirst(
-							Arr.flatMap(written.artifact.steps, (step) =>
+							Arr.flatMap(written.artifact.statements, ({ step }) =>
 								step.kind === "familyWrite"
 									? [
 											Arr.dedupe(
