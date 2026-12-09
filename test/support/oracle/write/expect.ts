@@ -86,6 +86,17 @@ export type Expected =
 			readonly strata: Arr.NonEmptyReadonlyArray<CyclicStratum>
 	  }
 	| {
+			/**
+			 * Equality reads of a text of no byte bound (`undigestedReads`): `grizzle generate` refuses a workload holding
+			 * the ChangeSet as UnrepresentableKey, a key `undigestedText` at one of `reads`, by relation and field; or,
+			 * where some of its strata the keys also order in a cycle (`strata`, none where every stratum orders), with
+			 * UnorderableStratum, the two refusals each the compile's to meet first. Nothing of it runs.
+			 */
+			readonly kind: "undigested"
+			readonly reads: Arr.NonEmptyReadonlyArray<UndigestedRead>
+			readonly strata: ReadonlyArray<CyclicStratum>
+	  }
+	| {
 			readonly kind: "applied"
 			readonly outcome: AppliedOutcome
 			readonly initial: OracleState
@@ -393,7 +404,7 @@ const brokenForeignKeys = (
 ): ReadonlyArray<LawId> => Arr.map(brokenContainments(ctx, containments, state), ([law]) => law)
 
 /** A stratum of a ChangeSet whose writes the keys order in a cycle: its place among the strata, and its order. */
-interface CyclicStratum {
+export interface CyclicStratum {
 	readonly stratum: number
 	readonly order: StratumOrder
 }
@@ -419,7 +430,7 @@ const orderSchemaOf = (group: WGroup): OrderSchema => ({
 })
 
 /** The strata of `c` whose writes the keys order in a cycle (`CyclicStratum`), none where every stratum orders. */
-export const unorderableStrata = (group: WGroup, c: WChangeSet): ReadonlyArray<CyclicStratum> => {
+const unorderableStrata = (group: WGroup, c: WChangeSet): ReadonlyArray<CyclicStratum> => {
 	const schema = orderSchemaOf(group)
 	return Arr.flatMap(c.strata, (members, stratum) => {
 		const order = stratumOrder(
@@ -431,7 +442,7 @@ export const unorderableStrata = (group: WGroup, c: WChangeSet): ReadonlyArray<C
 }
 
 /** An equality read of a text of no byte bound, `field` of `relation`, whose other equalities bind none of its keys. */
-export interface UndigestedRead {
+interface UndigestedRead {
 	readonly relation: string
 	readonly field: string
 }
@@ -445,7 +456,7 @@ export interface UndigestedRead {
  * the settled ruling on keys at PostgreSQL's natural limits): no B-tree entry holds the text, and no digest of it
  * stands beside it in these schemas. So `grizzle generate` refuses a workload holding `c`.
  */
-export const undigestedReads = (group: WGroup, c: WChangeSet): ReadonlyArray<UndigestedRead> => {
+const undigestedReads = (group: WGroup, c: WChangeSet): ReadonlyArray<UndigestedRead> => {
 	/** The reads of `relation` binding `bound` by equality that the index engine refuses. */
 	const refused = (
 		relation: string,
@@ -522,10 +533,36 @@ export const undigestedReads = (group: WGroup, c: WChangeSet): ReadonlyArray<Und
  * in a cycle.
  */
 export const expectChangeSet = (ctx: ExpectContext, facts: WFacts, c: WChangeSet): Expected => {
-	const unorderable = unorderableStrata(ctx.group, c)
+	const refused = compileRefusalOf(ctx.group, c)
+	switch (refused.kind) {
+		case "none":
+			return expectUnder(ctx, facts, c)
+		case "unorderable":
+		case "undigested":
+			return refused
+	}
+}
+
+/**
+ * A ChangeSet's refusal before any of it runs, by its group alone: none; a stratum the keys order in a cycle, refused
+ * as it compiles; or an equality read of a text of no byte bound, refused as generate drafts its workload, beside any
+ * cyclic strata. What expectChangeSet expects of such a ChangeSet, and what a run's installation leaves out of its
+ * workload (index.ts installRun).
+ */
+type CompileRefusal =
+	| { readonly kind: "none" }
+	| Extract<Expected, { readonly kind: "unorderable" | "undigested" }>
+
+/** A ChangeSet's refusal before any of it runs (`CompileRefusal`). */
+export const compileRefusalOf = (group: WGroup, c: WChangeSet): CompileRefusal => {
+	const unorderable = unorderableStrata(group, c)
+	const undigested = undigestedReads(group, c)
+	if (Arr.isReadonlyArrayNonEmpty(undigested)) {
+		return { kind: "undigested", reads: undigested, strata: unorderable }
+	}
 	return Arr.isReadonlyArrayNonEmpty(unorderable)
 		? { kind: "unorderable", strata: unorderable }
-		: expectUnder(ctx, facts, c)
+		: { kind: "none" }
 }
 
 /**

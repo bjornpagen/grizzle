@@ -1,4 +1,5 @@
-import { Array as Arr, Formatter, pipe, Record as Rec, String as Str } from "effect"
+import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
+import { Array as Arr, Formatter, Order, pipe, Record as Rec, String as Str } from "effect"
 import { nameFaultText, parseDeclaredName } from "#compiler/core/identity.ts"
 import { floatLiteral, isIntegerTypmod } from "#compiler/ir/carriers.ts"
 import { type RosterCodec, rosterCodec } from "#compiler/ir/codes.ts"
@@ -7,11 +8,12 @@ import { closedId, Numeric, bool, float8, int4, int8, numeric } from "#compiler/
 import type { AnyRoster } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import {
+	compareDecimal,
 	integerOfDecimal,
 	type NumericTypmod,
 	normalizeNumeric
 } from "#compiler/scalar/values/decimal.ts"
-import { floatText } from "#compiler/scalar/values/float.ts"
+import { compareFloat, floatText } from "#compiler/scalar/values/float.ts"
 import { type CarrierSpec, keyText } from "#compiler/scalar/values/identity.ts"
 import type { ParamValue } from "#compiler/types/core/phantom.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
@@ -78,6 +80,15 @@ const rosterCodes: RosterCodec = (() => {
 		Arr.map(rosterHandles, (handle) => ({ kind: "live", handle }) as const)
 	)
 })()
+
+/** A closed id's code: its handle's position, as the installation codes it (`rosterCodes`). */
+const codeOf = (handle: string): number => {
+	const code = rosterHandles.indexOf(handle)
+	if (code < 0) {
+		throw new Error(`a closed id ${handle} that names no handle of roster ${rosterName}`)
+	}
+	return code
+}
 
 const uuidOf = (n: number): IdValue =>
 	toId(`00000000-0000-4000-8000-${pipe((0x7700 + n).toString(16), Str.padStart(12, "0"))}`)
@@ -165,7 +176,34 @@ interface TypeInfo {
 	 * state reader (state.ts).
 	 */
 	readonly parse: (text: string) => unknown
+	/**
+	 * PostgreSQL's order of the kind's host values, as a result key orders them on the way out of the database: integers
+	 * and decimals by value, texts by code point (C.UTF-8), a uuid by its bytes, false before true, a closed id by its
+	 * code, a double by the float total order (NaN last). A host value of another shape is a defect.
+	 */
+	readonly order: Order.Order<unknown>
 }
+
+/** A host value as the shape its kind holds, `is` its test; any other is a defect of the oracle's facts. */
+const held =
+	<A>(what: string, is: (v: unknown) => v is A) =>
+	(v: unknown): A => {
+		if (is(v)) {
+			return v
+		}
+		throw new TypeError(`a ${what} value that is no ${what}: ${Formatter.format(v)}`)
+	}
+
+const isNumber = (v: unknown): v is number => typeof v === "number"
+const isBigint = (v: unknown): v is bigint => typeof v === "bigint"
+const isString = (v: unknown): v is string => typeof v === "string"
+const isBoolean = (v: unknown): v is boolean => typeof v === "boolean"
+
+/** The order of the values `read` reads, by `order`. */
+const orderOf = <A>(read: (v: unknown) => A, order: Order.Order<A>): Order.Order<unknown> =>
+	Order.mapInput(order, read)
+
+const textOrder = orderOf(held("text", isString), compareCodePoints)
 
 const integerParse = (text: string): unknown => Number.parseInt(text, 10)
 const bigintParse = (text: string): unknown => BigInt(text)
@@ -193,7 +231,8 @@ const numericInfo = (kind: NumericKind, values: ReadonlyArray<string>): TypeInfo
 			: { carrier: "numeric", typmod },
 		values: Arr.map(values, (text) => numericHost(kind, decimal(text))),
 		keyable: true,
-		parse: (text) => numericHost(kind, decimal(text))
+		parse: (text) => numericHost(kind, decimal(text)),
+		order: orderOf(numericDecimal, compareDecimal)
 	}
 }
 
@@ -203,42 +242,48 @@ export const typeInfo: Readonly<Record<TypeKind, TypeInfo>> = {
 		spec: { carrier: "int4" },
 		values: [0, 1, 2, 3],
 		keyable: true,
-		parse: integerParse
+		parse: integerParse,
+		order: orderOf(held("int4", isNumber), Order.Number)
 	},
 	int8: {
 		kind: "int8",
 		spec: { carrier: "int8" },
 		values: [0n, 1n, 2n, 3n],
 		keyable: true,
-		parse: bigintParse
+		parse: bigintParse,
+		order: orderOf(held("int8", isBigint), Order.BigInt)
 	},
 	text: {
 		kind: "text",
 		spec: { carrier: "text" },
 		values: ["", "a", "é", "\u{1F600}"],
 		keyable: true,
-		parse: (text) => text
+		parse: (text) => text,
+		order: textOrder
 	},
 	text6: {
 		kind: "text6",
 		spec: { carrier: "text" },
 		values: ["", "a", "abcd", "\u00e9\u{1F600}cde"],
 		keyable: true,
-		parse: (text) => text
+		parse: (text) => text,
+		order: textOrder
 	},
 	uuid: {
 		kind: "uuid",
 		spec: { carrier: "uuid" },
 		values: [uuidOf(1), uuidOf(2), uuidOf(3), uuidOf(4)],
 		keyable: true,
-		parse: (text) => text
+		parse: (text) => text,
+		order: orderOf(held("uuid", isString), Order.String)
 	},
 	bool: {
 		kind: "bool",
 		spec: { carrier: "bool" },
 		values: [false, true],
 		keyable: true,
-		parse: (text) => text === "true"
+		parse: (text) => text === "true",
+		order: orderOf(held("bool", isBoolean), Order.Boolean)
 	},
 	code: {
 		kind: "code",
@@ -252,7 +297,8 @@ export const typeInfo: Readonly<Record<TypeKind, TypeInfo>> = {
 				throw new Error(`a stored code ${text} that names no live handle of roster ${rosterName}`)
 			}
 			return name
-		}
+		},
+		order: orderOf(held("code", isString), Order.mapInput(Order.Number, codeOf))
 	},
 	"numeric(5, 2)": numericInfo("numeric(5, 2)", ["0.00", "1.50", "-2.25", "10.00"]),
 	"numeric(12, 4)": numericInfo("numeric(12, 4)", ["0.0000", "1.5000", "1.4951", "-2.2549"]),
@@ -272,14 +318,16 @@ export const typeInfo: Readonly<Record<TypeKind, TypeInfo>> = {
 			...toastPair(12, toastLengths[1] ?? 6_000)
 		],
 		keyable: false,
-		parse: (text) => text
+		parse: (text) => text,
+		order: textOrder
 	},
 	float8: {
 		kind: "float8",
 		spec: { carrier: "float8" },
 		values: [0, 1.5, Number.NaN, Number.POSITIVE_INFINITY, -0],
 		keyable: false,
-		parse: floatParse
+		parse: floatParse,
+		order: orderOf(held("float8", isNumber), compareFloat)
 	}
 }
 

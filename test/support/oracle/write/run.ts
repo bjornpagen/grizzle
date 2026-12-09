@@ -522,11 +522,13 @@ const loggedContext = (
 	}
 })
 
-/** One application: its outcome, or its operational failure as a value. */
+/** One application: its outcome, or its operational failure as a value, and its flights judged. */
 interface Applied {
 	readonly outcome: Result.Result<WriteOutcome, ApplyError>
 	/** The flights the attempt sent, which the single-flight property judged. */
 	readonly flights: number
+	/** What the single-flight property found wrong with them (batch.ts batchProblems), each a problem of the case. */
+	readonly flightProblems: ReadonlyArray<string>
 }
 
 /**
@@ -545,34 +547,21 @@ export const applyWith = (
 	changes: ChangeSetValue,
 	params: unknown,
 	perturbation: Perturbation
-): Effect.Effect<Applied, SqlError, Substrate> => {
+): Effect.Effect<Applied, never, Substrate> => {
 	const perturbed = perturbedContext(t.ctx, perturbation)
 	const log: Array<Flight> = []
-	/** The attempt logs its own flights and is held to the single-flight property (see the header). */
-	const once = Effect.suspend(() =>
-		Effect.result(
-			runEntry(loggedContext(perturbed, log, entry.program.immediate), entry, params, changes.reads)
-		).pipe(
-			Effect.flatMap((result) => {
-				const problems = batchProblems(log, result)
-				if (problems.length > 0) {
-					return Effect.die(new Error(`the single-flight property: ${Arr.join(problems, "; ")}`))
-				}
-				return Effect.fromResult(result)
-			})
-		)
-	)
-	return once.pipe(
+	return runEntry(
+		loggedContext(perturbed, log, entry.program.immediate),
+		entry,
+		params,
+		changes.reads
+	).pipe(
 		Effect.result,
-		Effect.flatMap((result): Effect.Effect<Applied, SqlError> => {
-			if (Result.isSuccess(result)) {
-				return Effect.succeed({
-					outcome: Result.succeed(outcomeOf(t.ctx.artifacts.described, result.success)),
-					flights: log.length
-				})
-			}
-			return Effect.succeed({ outcome: Result.fail(result.failure), flights: log.length })
-		})
+		Effect.map((result): Applied => ({
+			outcome: Result.map(result, (outcome) => outcomeOf(t.ctx.artifacts.described, outcome)),
+			flights: log.length,
+			flightProblems: Arr.map(batchProblems(log, result), (p) => `the single-flight property: ${p}`)
+		}))
 	)
 }
 

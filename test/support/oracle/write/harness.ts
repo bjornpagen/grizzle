@@ -6,7 +6,6 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option, Order, Record as Rec, Result } from "effect"
 import { ExecutionFailure } from "#adapter/errors/execution.ts"
 import { ParamRejected } from "#adapter/errors/failures.ts"
-import type { CompiledProgram } from "#adapter/served/forms.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
@@ -76,8 +75,7 @@ import {
 	type DomainRefusal,
 	type Expected,
 	expectChangeSet,
-	type UndigestedRead,
-	undigestedReads,
+	type CyclicStratum,
 	type Violations
 } from "#test/support/oracle/write/expect.ts"
 
@@ -108,6 +106,7 @@ import {
 	intoCandidateKey,
 	holdIn,
 	printGroup,
+	columnOf,
 	relationIn,
 	type WBuiltSchema,
 	type WContainment,
@@ -312,6 +311,30 @@ const identityOf = (group: WGroup, relation: string, fact: unknown): FactTexts =
 
 const printSet = (facts: Iterable<Fact>): string =>
 	`[${Arr.join(Arr.map([...facts], printFact), ", ")}]`
+
+/** Two fact identities are one: their texts, column by column. */
+const identityEquivalence = Arr.makeEquivalence<string>((a, b) => a === b)
+
+/**
+ * Facts of `relation` in its primary key's order, each key column by its kind's (domain.ts TypeInfo order), as a
+ * read-back delivers them: a read-back orders as any query does, by its result key ascending (docs/reads-and-writes.md),
+ * and its rows are facts of its relation, keyed by its primary key.
+ */
+const inKeyOrder = (
+	group: WGroup,
+	relation: string,
+	facts: Iterable<Fact>
+): ReadonlyArray<Fact> => {
+	const r = relationIn(group, relation)
+	return Arr.sort(
+		[...facts],
+		Order.combineAll(
+			Arr.map(r.primaryKey, (field) =>
+				Order.mapInput(typeInfo[columnOf(r, field).kind].order, (fact: Fact) => fact[field])
+			)
+		)
+	)
+}
 
 const sameIdentities = (a: ReadonlyTupleSet<FactTexts>, b: ReadonlyTupleSet<FactTexts>): boolean =>
 	a.size === b.size && Arr.every([...a], (x) => b.has(x))
@@ -630,8 +653,8 @@ const unboundProblems = (
  * UnorderableStratum, naming a cycle of one of them (`holdsCycle`).
  */
 const unorderableProblems = (
-	expected: Extract<Expected, { readonly kind: "unorderable" }>,
-	entry: Result.Result<CompiledProgram, CompileError>
+	strata: Arr.NonEmptyReadonlyArray<CyclicStratum>,
+	entry: Result.Result<unknown, CompileError>
 ): ReadonlyArray<string> => {
 	if (Result.isSuccess(entry)) {
 		return ["the ChangeSet compiles"]
@@ -640,7 +663,7 @@ const unorderableProblems = (
 	if (reason._tag !== "UnorderableStratum") {
 		return [`the ChangeSet does not compile: ${entry.failure.message}`]
 	}
-	return Arr.some(expected.strata, (s) => holdsCycle(s.order, reason.cycle))
+	return Arr.some(strata, (s) => holdsCycle(s.order, reason.cycle))
 		? []
 		: [
 				`refused naming the cycle ${Arr.join(
@@ -651,32 +674,41 @@ const unorderableProblems = (
 }
 
 /**
- * The problems of generate's draft of a workload holding a ChangeSet whose equality reads bind a text of no byte bound
- * (expect.ts undigestedReads): refused as UnrepresentableKey, a request of it `undeclaredDigest` at one of those fields; or,
- * where a stratum's writes the keys also order in a cycle, refused with UnorderableStratum as unorderableProblems
- * judges it, the two refusals each the compile's to meet first.
+ * Generate's draft of a workload holding a ChangeSet whose equality reads bind a text of no byte bound, judged: refused
+ * as UnrepresentableKey, a request of it refused for its digest (`undigestedRequest`) at one of those reads, the relation and the field both; or, where
+ * a stratum's writes the keys also order in a cycle, refused with UnorderableStratum as unorderableProblems judges it,
+ * the two refusals each the compile's to meet first. The refusal observed, as the feature it notes, or the problems.
  */
-const undigestedProblems = (
-	undigested: Arr.NonEmptyReadonlyArray<UndigestedRead>,
-	expected: Expected,
+const undigestedJudged = (
+	expected: Extract<Expected, { readonly kind: "undigested" }>,
 	drafted: Result.Result<void, CompileError>
-): ReadonlyArray<string> => {
+): Result.Result<WriteOracleFeature, ReadonlyArray<string>> => {
 	if (Result.isSuccess(drafted)) {
-		return ["generate drafts the workload"]
+		return Result.fail(["generate drafts the workload"])
 	}
 	const reason = drafted.failure.reason
 	if (reason._tag === "UnrepresentableKey") {
-		return Arr.some(
-			reason.keys,
-			(k) =>
-				k.kind === "undigestedRequest" && Arr.some(undigested, (u) => u.field === k.fault.field)
+		return Arr.some(reason.keys, (k) =>
+			Arr.some(
+				expected.reads,
+				(u) =>
+					k.kind === "undigestedRequest" &&
+					u.relation === k.request.relation &&
+					u.field === k.fault.field
+			)
 		)
-			? []
-			: [`refused naming no undigested equality of the ChangeSet: ${drafted.failure.message}`]
+			? Result.succeed("an equality on an unbounded text refused")
+			: Result.fail([
+					`refused naming no undigested equality of the ChangeSet: ${drafted.failure.message}`
+				])
 	}
-	return expected.kind === "unorderable"
-		? unorderableProblems(expected, Result.fail(drafted.failure))
-		: [`generate refuses the workload otherwise: ${drafted.failure.message}`]
+	if (reason._tag === "UnorderableStratum" && Arr.isReadonlyArrayNonEmpty(expected.strata)) {
+		const refused = unorderableProblems(expected.strata, Result.fail(drafted.failure))
+		return Arr.isReadonlyArrayNonEmpty(refused)
+			? Result.fail(refused)
+			: Result.succeed("an unorderable stratum refused")
+	}
+	return Result.fail([`generate refuses the workload otherwise: ${drafted.failure.message}`])
 }
 
 /** The problems of one side's outcome and committed state against the expectation. */
@@ -699,7 +731,7 @@ export const judgeWrite = (
 			}
 		}
 	}
-	if (expected.kind === "unorderable") {
+	if (expected.kind === "unorderable" || expected.kind === "undigested") {
 		problems.push(`expected the compile to refuse, got ${printOutcome(outcome)}`)
 		return problems
 	}
@@ -757,14 +789,19 @@ export const judgeWrite = (
 			continue
 		}
 		const rows = read.parent.kind === "attached" ? Arr.map(delivered, withoutParent) : delivered
-		const ids = Arr.map(rows, (row) => identityOf(group, read.relation, row))
-		if (identitySetOf(ids).size !== ids.length) {
-			problems.push(`read-back ${read.name} repeats a row: ${printSet(rows)}`)
-		}
-		const expectedFacts = expectedReadFacts(group, c, want, read)
-		if (!sameIdentities(identitySetOf(ids), identitySetOf(expectedFacts.keys()))) {
+		const expectedRows = inKeyOrder(
+			group,
+			read.relation,
+			expectedReadFacts(group, c, want, read).values()
+		)
+		if (
+			!Arr.makeEquivalence(identityEquivalence)(
+				Arr.map(rows, (row) => identityOf(group, read.relation, row)),
+				Arr.map(expectedRows, (row) => identityOf(group, read.relation, row))
+			)
+		) {
 			problems.push(
-				`read-back ${read.name} (${read.source} ${read.relation}): db ${printSet(rows)}, oracle ${printSet(expectedFacts.values())}`
+				`read-back ${read.name} (${read.source} ${read.relation}): db ${printSet(rows)}, oracle in its key's order ${printSet(expectedRows)}`
 			)
 		}
 		if (read.parent.kind === "attached") {
@@ -1062,6 +1099,18 @@ const printExpected = (expected: Expected): string => {
 				Arr.map(expected.strata, (s) => `stratum ${s.stratum}: ${printOrder(s.order)}`),
 				"; "
 			)}`
+		case "undigested":
+			return `UnrepresentableKey, an equality on ${Arr.join(
+				Arr.map(expected.reads, (u) => `${u.relation}.${u.field}`),
+				", "
+			)} undigested${
+				Arr.isReadonlyArrayNonEmpty(expected.strata)
+					? `, or UnorderableStratum, the keys ordering ${Arr.join(
+							Arr.map(expected.strata, (s) => `stratum ${s.stratum}: ${printOrder(s.order)}`),
+							"; "
+						)}`
+					: ""
+			}`
 		case "applied":
 			return expected.outcome.kind
 		case "rejected":
@@ -1199,6 +1248,20 @@ export const offlineCompile = (built: WBuiltSchema): OfflineCompile => {
 		)
 }
 
+/** A case as its failure report heads it: its planted arm where it has one, its group, its drawn facts and its ChangeSet. */
+export const caseHeader = (rc: SettledCase): string =>
+	Arr.join(
+		[
+			...(rc.origin.kind === "planted" ? [`the planted arm "${rc.origin.arm}"`] : []),
+			printGroup(rc.group),
+			"facts:",
+			printFacts(rc.facts),
+			"changes:",
+			printChangeSet(rc.changes)
+		],
+		"\n"
+	)
+
 export const runCase = (
 	t: WriteTarget,
 	rc: SettledCase,
@@ -1221,44 +1284,25 @@ export const runCase = (
 		const c = rc.changes
 		noteIf(rc.dropped, "a read-back refused as crossing statements")
 		const { changes, params } = buildChangeSet(t.value, t.built.relations, group, c)
-		const header = () =>
-			Arr.join(
-				[
-					...(origin.kind === "planted" ? [`the planted arm "${origin.arm}"`] : []),
-					printGroup(group),
-					"facts:",
-					printFacts(drawn),
-					"changes:",
-					printChangeSet(c)
-				],
-				"\n"
-			)
+		const header = () => caseHeader(rc)
 		const expected = expectChangeSet({ group, laws: t.laws }, facts, c)
-		const undigested = undigestedReads(group, c)
-		if (Arr.isReadonlyArrayNonEmpty(undigested)) {
+		if (expected.kind === "undigested") {
 			const drafted = yield* draftedAlone(t.schema, { group, changes: c })
-			const refused = undigestedProblems(undigested, expected, drafted)
-			if (Arr.isReadonlyArrayNonEmpty(refused)) {
+			const judged = undigestedJudged(expected, drafted)
+			if (Result.isFailure(judged)) {
 				return yield* new CaseFailed({
 					report: Arr.join(
-						[
-							header(),
-							`expected: UnrepresentableKey, an equality on ${Arr.join(
-								Arr.map(undigested, (u) => `${u.relation}.${u.field}`),
-								", "
-							)} undigested`,
-							...refused
-						],
+						[header(), `expected: ${printExpected(expected)}`, ...judged.failure],
 						"\n"
 					)
 				})
 			}
-			note("an equality on an unbounded text refused")
+			note(judged.success)
 			return { group, reads: [] }
 		}
 		const entry = programOf(t, changes)
 		if (expected.kind === "unorderable") {
-			const refused = unorderableProblems(expected, entry)
+			const refused = unorderableProblems(expected.strata, entry)
 			if (Arr.isReadonlyArrayNonEmpty(refused)) {
 				return yield* new CaseFailed({
 					report: Arr.join([header(), `expected: ${printExpected(expected)}`, ...refused], "\n")
@@ -1311,7 +1355,7 @@ export const runCase = (
 					note("flight logged")
 				}
 				const judged = Arr.map(
-					judgeWrite(group, c, expected, applied.outcome, state),
+					[...applied.flightProblems, ...judgeWrite(group, c, expected, applied.outcome, state)],
 					(p) => `${artifact}: ${p}`
 				)
 				return {
@@ -1344,6 +1388,7 @@ export const runCase = (
 		const againState = yield* readGroup(t, group)
 		const readAgain = `optimized, read again over its facts stored otherwise (${restored.reordered ? "reordered" : "in their order"}, ${restored.respelled ? "one value respelled" : "no value respelled"}), ${printPerturbation(secondPlan)}`
 		const againProblems = [
+			...again.flightProblems,
 			...judgeWrite(group, c, expected, again.outcome, againState),
 			...agreement(["optimized", optimized.outcome], ["optimized read again", again.outcome])
 		]

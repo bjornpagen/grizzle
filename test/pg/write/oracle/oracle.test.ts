@@ -153,6 +153,19 @@ export const writeOracle = property.explore(perturbedRunGen, {
 	],
 	kills: [
 		{
+			file: "packages/engine/src/physical/indexes/engine.ts",
+			original: "\t\t\trequest,\n\t\t\tfault:\n",
+			replacement: '\t\t\trequest: { ...request, relation: "G0R0" },\n\t\t\tfault:\n',
+			why: "An undigested lookup's refusal names another relation than the one it reads: the write oracle matches the refusal by its relation and its field (harness.ts undigestedJudged, neon-r2 h-write-oracle#b6), where a field alone, the names a..d every relation shares, passed it."
+		},
+		{
+			file: "packages/engine/src/lower/shapes/index.ts",
+			original:
+				"\t\treturn this.deliveredSelect(rel, heading, origin, deliveredOrderOf(ordered, heading))\n",
+			replacement: "\t\treturn this.deliveredSelect(rel, heading, origin, [])\n",
+			why: "A delivered relation, a read-back's among them, sent in no stated order: the write oracle judges each read-back's rows as the sequence of its relation's facts in its key's order (harness.ts inKeyOrder, neon-r2 h-write-oracle#b4), where it compared them as a set and passed it."
+		},
+		{
 			file: "packages/engine/src/write/insert/protocol.ts",
 			original: "\t\tconst checks: ReadonlyArray<Probed> = probed.checks\n",
 			replacement: "\t\tconst checks: ReadonlyArray<Probed> = []\n",

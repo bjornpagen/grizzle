@@ -25,7 +25,8 @@
  * - a keyless witness where the law's witness carries its key;
  * - a witness carrying a key where the law's violation is native and keyless;
  * - a refusal where the change applies, and an applied outcome where the domain or the bind refuses, or where a
- *   stratum's writes the keys order in a cycle, which the compile refuses (expect.ts unorderableStrata);
+ *   stratum's writes the keys order in a cycle, which the compile refuses, or an equality reads a text of no byte
+ *   bound, which generate refuses (expect.ts compileRefusalOf);
  * - a law's refusal where a parameter lies outside its field: the admission, which the first statement a call sends
  *   carries, refuses it as that statement is bound, before any statement runs, so no law of any stratum answers first;
  * - a domain's refusal naming, decided, one of the several laws of the columns it types in the refused relation;
@@ -79,7 +80,7 @@ export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPl
 					const expected = expectChangeSet({ group, laws }, facts, c)
 					/** The state a side commits: the initial one, or none where the compile refuses the ChangeSet. */
 					const state: GroupState =
-						expected.kind === "unorderable"
+						expected.kind === "unorderable" || expected.kind === "undigested"
 							? { relations: new Map() }
 							: { relations: expected.initial.relations }
 					const verdict = (outcome: Result.Result<WriteOutcome, unknown>) =>
@@ -97,6 +98,13 @@ export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPl
 							mutant(
 								"mutant: applied where unorderable",
 								Result.succeed({ kind: "unchanged", reads: {} })
+							)
+							return
+						case "undigested":
+							assert.notDeepEqual(
+								verdict(Result.succeed({ kind: "unchanged", reads: {} })),
+								[],
+								"an applied outcome where generate refuses the workload passed the judge"
 							)
 							return
 						case "applied":

@@ -8,7 +8,7 @@ import { type AmbientSession, ambientFeatures, ambientSessionGen } from "#test/s
 import { type Restorage, restorageGen } from "#test/support/oracle/gen/restorage.ts"
 import { type Perturbation, perturbationGen } from "#test/support/oracle/perturb.ts"
 import { plantedArms, type WChangeSet } from "#test/support/oracle/write/changeset.ts"
-import { undigestedReads, unorderableStrata } from "#test/support/oracle/write/expect.ts"
+import { compileRefusalOf } from "#test/support/oracle/write/expect.ts"
 import {
 	CaseFailed,
 	drawnCase,
@@ -16,6 +16,7 @@ import {
 	plantedCase,
 	plantedCasesGen,
 	type ResolvedCase,
+	caseHeader,
 	runCase,
 	offlineCompile,
 	type SettledCase,
@@ -197,6 +198,7 @@ export const writeSituations = [
 	"facts reordered on a second reading",
 	"a fact respelled on a second reading",
 	"an unorderable stratum refused",
+	"an equality on an unbounded text refused",
 	"an addition a later stratum removes",
 	"a deletion meeting nowhere unordered beside an addition"
 ] as const satisfies ReadonlyArray<WriteOracleFeature>
@@ -228,11 +230,6 @@ const deltaReads = (group: WGroup, reads: WChangeSet["reads"]) =>
 		(r) => ({ group, relation: r.relation })
 	)
 
-const failureReport = (cause: Cause.Cause<unknown>): string => {
-	const error = Cause.squash(cause)
-	return error instanceof CaseFailed ? error.report : failureText(cause)
-}
-
 /**
  * One run: its schema and drawn cases as its space resolved them (`resolved`), the schema installed and opened, its
  * privileges checked, its cases in order (see the header).
@@ -245,12 +242,15 @@ export const runWrite = (
 	Effect.suspend(() =>
 		runResolved(run, resolved, c.note).pipe(
 			Effect.catchCause((cause) => {
+				if (Cause.hasInterruptsOnly(cause)) {
+					return Effect.interrupt
+				}
 				const error = Cause.squash(cause)
 				return error instanceof CaseFailed
 					? Effect.fail(error)
 					: Effect.fail(
 							new CaseFailed({
-								report: `${printSchema(resolved.schema)}\n${failureReport(cause)}`
+								report: `${printSchema(resolved.schema)}\n${failureText(cause)}`
 							})
 						)
 			})
@@ -261,9 +261,8 @@ export const runWrite = (
  * A settled run's schema installed, in the scope, its privileges checked. The installation installs the parameter
  * types of every ChangeSet the run applies (run.ts installTarget), each settled (harness.ts settledCase), so it holds no
  * read-back its compile refuses as crossing statements: a ChangeSet whose stratum the keys order in a cycle is refused
- * as it compiles (expect.ts unorderableStrata), and one that reads a text of no byte bound by equality alone is refused
- * as generate drafts its workload (expect.ts undigestedReads), so its case applies nothing and the installation leaves
- * it out.
+ * as it compiles, and one that reads a text of no byte bound by equality alone is refused as generate drafts its
+ * workload (expect.ts compileRefusalOf), so its case applies nothing and the installation leaves it out.
  */
 export const installRun = (
 	run: WriteRun,
@@ -278,12 +277,7 @@ export const installRun = (
 			settled.schema,
 			run.statistics,
 			run.ambient,
-			Arr.filter(
-				settled.cases,
-				(rc) =>
-					unorderableStrata(rc.group, rc.changes).length === 0 &&
-					undigestedReads(rc.group, rc.changes).length === 0
-			)
+			Arr.filter(settled.cases, (rc) => compileRefusalOf(rc.group, rc.changes).kind === "none")
 		)
 		const privileges = yield* privilegeProblems(installation)
 		if (privileges.length > 0) {
@@ -294,22 +288,37 @@ export const installRun = (
 		return installation
 	})
 
-/** A settled run's cases in order on its writer's Db (`t`, run.ts withTarget). */
+/**
+ * A settled run's cases in order on its writer's Db (`t`, run.ts withTarget). Every way a case fails but an interrupt
+ * fails it as the case it is, named by its place and its header (harness.ts caseHeader): its own CaseFailed's report
+ * already holds the header; a typed error or a defect of its run gets it here, at the case's boundary. An interrupt
+ * stays one.
+ */
 export const runCases = (
 	settled: SettledRun,
 	t: WriteTarget,
 	note: Case<WriteOracleFeature>["note"]
-): Effect.Effect<void, CaseFailed | CompileError | SqlError | TransactionRolledBack, Substrate> =>
+): Effect.Effect<void, CaseFailed, Substrate> =>
 	Effect.gen(function* () {
 		const cases = settled.cases
 		const reads: Array<{ readonly group: WGroup; readonly relation: string }> = []
 		for (const [i, rc] of cases.entries()) {
 			const ran = yield* runCase(t, rc, note).pipe(
-				Effect.mapError((e) =>
-					e instanceof CaseFailed
-						? new CaseFailed({ report: `case ${i + 1} of ${cases.length}:\n${e.report}` })
-						: e
-				)
+				Effect.catchCause((cause) => {
+					if (Cause.hasInterruptsOnly(cause)) {
+						return Effect.interrupt
+					}
+					const error = Cause.squash(cause)
+					return Effect.fail(
+						new CaseFailed({
+							report: `case ${i + 1} of ${cases.length}:\n${
+								error instanceof CaseFailed
+									? error.report
+									: `${caseHeader(rc)}\n${failureText(cause)}`
+							}`
+						})
+					)
+				})
 			)
 			appendAll(reads, deltaReads(ran.group, ran.reads))
 		}
