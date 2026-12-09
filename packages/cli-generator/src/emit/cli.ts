@@ -66,7 +66,12 @@ import { isArray, isObject, type JsonObject } from "#model/json-tree.ts"
 import { formatPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { constantOf } from "#names/constant.ts"
-import { packageImports, rootNamespaceImports, runtimeNamespaces } from "#names/domain.ts"
+import {
+	domainSchemasNamespace,
+	packageImports,
+	rootNamespaceImports,
+	runtimeNamespaces
+} from "#names/domain.ts"
 import type { BodyConstant } from "#names/flatten.ts"
 import { flattenBody, isPositionalBody } from "#names/flatten.ts"
 import {
@@ -1025,11 +1030,9 @@ const flagValue = (key: string) => memberName(key).pipe(Effect.map((name) => mem
 
 /**
  * One alternative's body as the handler builds it before the builder call: `head` piped through
- * `steps` is the effect that yields it, which the handler binds to `parameter`; `domain` names the
- * schemas it reads.
+ * `steps` is the effect that yields it, which the handler binds to `parameter`.
  */
 interface AlternativePlan {
-	readonly domain: readonly Identifier[]
 	readonly head: Expr
 	readonly parameter: string
 	readonly steps: readonly Expr[]
@@ -1079,7 +1082,6 @@ const loadedBody = (
 	required: boolean
 ) =>
 	Effect.map(bodySources(command), (sources): AlternativePlan => ({
-		domain: [],
 		head: fn(builder, obj([...sources, ...bound, ["required", bool(required)]])),
 		parameter: "loaded",
 		steps: []
@@ -1101,8 +1103,14 @@ const byteBound = (alternative: MediaAlternative, context: CommandContext): read
  * its media type declares no schema, so any JSON value passes.
  */
 type BodySchema =
-	| { readonly _tag: "Declared"; readonly key: string; readonly name: Identifier }
+	| { readonly _tag: "Declared"; readonly key: string; readonly reader: Expr }
 	| { readonly _tag: "Undeclared" }
+
+const domainNamespace = fixedIdentifier(domainSchemasNamespace[0])
+
+/** A domain schema's reader, read through the `Domain` namespace every module imports `domain/schemas.ts` under. */
+const domainReader = (name: Identifier): Effect.Effect<Expr, CliEmitError> =>
+	Effect.map(memberName(name), (declared) => member(ident(domainNamespace), declared))
 
 const bodySchemaOf = (
 	alternative: MediaAlternative,
@@ -1117,16 +1125,16 @@ const bodySchemaOf = (
 
 	return name === undefined
 		? Effect.fail(refuse("unresolved-schema", alternative.mediaType))
-		: Effect.map(identifier(name), (declared): BodySchema => ({
+		: Effect.map(domainReader(name), (reader): BodySchema => ({
 				_tag: "Declared",
 				key: schema.key,
-				name: declared
+				reader
 			}))
 }
 
 /** The reader the merged body is asserted by: the domain schema's, or `Read.anything`. */
 const readerOf = (schema: BodySchema): Expr =>
-	schema._tag === "Declared" ? ident(schema.name) : path("Read.anything")
+	schema._tag === "Declared" ? schema.reader : path("Read.anything")
 
 /**
  * The text encoding of an encoded field, from the body's schema; none for a body that declares no
@@ -1235,7 +1243,6 @@ const mergedBody = (
 		)
 
 		return {
-			domain: schema._tag === "Declared" ? [schema.name] : [],
 			head,
 			parameter: "merged",
 			steps: []
@@ -1325,7 +1332,7 @@ const partFlags = (parts: readonly NestedFormPart[]): Expr =>
 
 /**
  * The step that asserts the part values against the body's schema before the request (design
- * 4.5, C2), and the domain name it imports; none for a multipart body that declares no schema.
+ * 4.5, C2); none for a multipart body that declares no schema.
  */
 const formAssertion = (
 	command: PlannedCommand,
@@ -1337,7 +1344,7 @@ const formAssertion = (
 		const { body } = command.operation
 		const key = alternative.schema?.key
 		if (body === undefined || key === undefined) {
-			return { domain: [], steps: [] }
+			return { steps: [] }
 		}
 
 		const schemaName = context.domain.get(key)
@@ -1357,11 +1364,10 @@ const formAssertion = (
 			...(nested.length === 0 ? [] : ([["nested", obj(nested)]] as const)),
 			["repeated", repeatedNames(Arr.filter(parts, (part) => part.nested === undefined))],
 			["required", bool(body.required)],
-			["schema", ident(schemaName)]
+			["schema", yield* domainReader(schemaName)]
 		])
 
 		return {
-			domain: [schemaName],
 			steps: [fn("Effect.flatMap", fn("Serialize.assertFormData", options))]
 		}
 	})
@@ -1487,7 +1493,6 @@ const formBody = (
 			choices.length === 0 ? [] : [fn("Effect.flatMap", fn("Serialize.chooseParts", obj(choices)))]
 
 		return {
-			domain: assertion.domain,
 			head: check ?? values,
 			parameter: "parts",
 			steps: [...(check === undefined ? [] : ordered), ...assertion.steps, ...split]
@@ -1526,7 +1531,6 @@ const positionalBody = (
 		const sources = yield* flagValue(flag.value.identifier)
 
 		return {
-			domain: [],
 			head: fn(
 				"Effect.forEach",
 				sources,
@@ -1632,7 +1636,6 @@ const selectPlan = (
 ) =>
 	Effect.gen(function* select() {
 		const table: Entry[] = []
-		const domain: Identifier[] = []
 		const foreign: Entry[] = []
 		for (const alternative of alternatives) {
 			const built = yield* alternativePlan(command, alternative, required, context)
@@ -1641,10 +1644,6 @@ const selectPlan = (
 				alternative.mediaType,
 				fn(wrapper, str(alternative.mediaType), pipe(built.head, built.steps))
 			])
-			for (const name of built.domain) {
-				domain.push(name)
-			}
-
 			const misplaced = yield* foreignFlags(command, alternative)
 			if (misplaced.length > 0) {
 				foreign.push([alternative.mediaType, obj(misplaced)])
@@ -1668,7 +1667,6 @@ const selectPlan = (
 						["body", member(selected, fixedMemberName("body"))],
 						["contentType", member(selected, fixedMemberName("contentType"))]
 					],
-			domain,
 			head: fn("Input.selectBody", obj(options)),
 			parameter: "selected",
 			steps: []
@@ -1708,7 +1706,6 @@ const bodyPlan = (
 interface CommandParts {
 	/** The api namespace the command calls, its primary's module. */
 	readonly api: Binding
-	readonly domain: readonly Identifier[]
 	readonly statement: Statement
 }
 
@@ -2178,7 +2175,6 @@ const commandStatement = (
 
 		return {
 			api: target.api,
-			domain: Option.match(body, { onNone: () => [], onSome: (plan) => plan.domain }),
 			statement: {
 				_tag: "Const",
 				exported: true,
@@ -2339,11 +2335,6 @@ const moduleImports = (
 		)
 	})
 
-const domainModule = fixedModuleSpecifier("../domain/schemas.ts")
-
-const domainBindings = (names: readonly Identifier[]): readonly Binding[] =>
-	Arr.map(names, (name): Binding => ({ from: domainModule, kind: "Named", name }))
-
 const cliAlias = (group: PlannedGroup): string => `${group.namespace}Cli`
 
 const checkDistinct = (names: readonly string[]) => {
@@ -2362,7 +2353,6 @@ const checkDistinct = (names: readonly string[]) => {
 interface Commands {
 	/** The api namespaces the emitted commands call into, each once. */
 	readonly api: readonly Binding[]
-	readonly domain: readonly Identifier[]
 	readonly emitted: readonly PlannedCommand[]
 	readonly refusals: readonly CliRefusal[]
 	readonly statements: readonly Statement[]
@@ -2398,7 +2388,6 @@ const commandsOf = (
 				Arr.map(parts, (part) => part.api),
 				(left, right) => left.name === right.name && left.from === right.from
 			),
-			domain: Arr.dedupe(Arr.flatMap(parts, (part) => part.domain)),
 			emitted,
 			refusals,
 			statements: Arr.map(parts, (part) => part.statement)
@@ -2459,7 +2448,7 @@ const childBinding = (child: PlannedGroup): Effect.Effect<Binding, CliEmitError>
 
 const groupFile = (group: PlannedGroup, built: Commands, children: readonly PlannedGroup[]) =>
 	Effect.gen(function* file() {
-		const { api, domain, emitted, statements } = built
+		const { api, emitted, statements } = built
 		const commands = Arr.map(emitted, (command) => ident(command.identifier))
 		const modules = yield* Effect.forEach(children, childBinding)
 		const nested = Arr.map(modules, (module) =>
@@ -2479,7 +2468,7 @@ const groupFile = (group: PlannedGroup, built: Commands, children: readonly Plan
 		]
 		yield* checkDistinct(declaredNames(all))
 
-		const imports = yield* moduleImports(all, [...api, ...domainBindings(domain), ...modules])
+		const imports = yield* moduleImports(all, [...api, ...modules])
 		const content = yield* printModule({ imports, statements: all })
 
 		return { content, path: `src/cli/${group.segment}.ts` }
@@ -2570,7 +2559,7 @@ const rootFile = (
 	config: AuthorConfig
 ) =>
 	Effect.gen(function* file() {
-		const { api, domain, emitted, statements } = built
+		const { api, emitted, statements } = built
 		const author = yield* authorCommands(config)
 		const prefix = str(envPrefixOf(config))
 		const commands = Arr.map(emitted, (command) => ident(command.identifier))
@@ -2655,12 +2644,7 @@ const rootFile = (
 		]
 		yield* checkDistinct([...declaredNames(all), ...author.names, ...rootParameters])
 
-		const imports = yield* moduleImports(all, [
-			...api,
-			...rootBindings,
-			...domainBindings(domain),
-			...author.bindings
-		])
+		const imports = yield* moduleImports(all, [...api, ...rootBindings, ...author.bindings])
 		const content = yield* printModule({ imports, statements: all })
 
 		return { content, path: "src/cli/root.ts" }

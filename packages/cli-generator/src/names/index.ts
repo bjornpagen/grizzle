@@ -965,34 +965,6 @@ const planCredentials = (
 	return { flags, names, usesOf }
 }
 
-/**
- * The domain names a module's commands import: the `domain` names of their json, form and
- * multipart bodies.
- */
-const domainNames = (
-	entries: readonly Named[],
-	domain: ReadonlyMap<string, SafeIdentifier>
-): ReadonlySet<string> =>
-	new Set(
-		Arr.flatMap(entries, (entry) =>
-			Arr.flatMap(entry.operation.body?.alternatives ?? [], (alternative) => {
-				const key = alternative.schema?.key
-				if (
-					key === undefined ||
-					(alternative.codec !== "json" &&
-						alternative.codec !== "form" &&
-						alternative.codec !== "multipart")
-				) {
-					return []
-				}
-
-				const name = domain.get(key)
-
-				return name === undefined ? [] : [name]
-			})
-		)
-	)
-
 const rowOf = (flag: DraftFlag) =>
 	flag.source._tag === "Parameter"
 		? { element: "Parameter", row: "PRM-02" as const }
@@ -1066,7 +1038,7 @@ const planFlags = (
 
 /**
  * Command identifiers of one emitted module. The scope reserves the names its module holds (the
- * fixed namespaces, and the root's own names or a group's `group`), the api namespace aliases (its own and those its alias commands call), the imported domain names and
+ * fixed namespaces, and the root's own names or a group's `group`), the api namespace aliases (its own and those its alias commands call) and
  * every command's `<cmd>Meta`, `<cmd>Media`, `<cmd>Security` and `<Cmd>Input`; identifiers compare
  * exactly and a clash renames by suffix (SM-6). Visible names never change.
  */
@@ -1190,26 +1162,28 @@ const depthOf = (node: GroupNode, byTag: ReadonlyMap<string, GroupNode>): number
 /**
  * Every group's api namespace, planned once and unique across all api modules: `Root` is
  * `api/root.ts`, a namespace `N` also claims `NCli`, the alias its `cli/` module is imported under,
- * and neither may be a fixed namespace every cli module imports. Groups take their namespace
- * shallowest first, then by group path (`tag`), so the first group to fold to a name keeps it and
+ * and neither may be a fixed namespace every cli module imports or a name `cli/root.ts` holds. Groups take their
+ * namespace shallowest first, then by group path (`tag`), so the first group to fold to a name keeps it and
  * every later one takes the next free numeric suffix (`Accounts`, `Accounts2`, ...) past the
- * claimed names and the names its importers bind.
+ * claimed names. A cli module reads domain schemas through its one `Domain` namespace, so no domain name binds
+ * beside a namespace.
  */
-const planNamespaces = (
-	nodes: readonly GroupNode[],
-	blockedFor: (node: GroupNode) => (candidate: string) => boolean
-): ReadonlyMap<GroupNode, GroupNamespace> => {
+const planNamespaces = (nodes: readonly GroupNode[]): ReadonlyMap<GroupNode, GroupNamespace> => {
 	const byTag = new Map(Arr.map(nodes, (node) => [node.tag, node] as const))
 	const order = Order.combine(
 		Order.mapInput(Order.Number, (node: GroupNode) => depthOf(node, byTag)),
 		Order.mapInput(Order.String, (node: GroupNode) => node.tag)
 	)
-	const claimed = new Set([rootNamespace, `${rootNamespace}Cli`, ...fixedNamespaces])
+	const claimed = new Set([
+		rootNamespace,
+		`${rootNamespace}Cli`,
+		...fixedNamespaces,
+		...rootModuleNames
+	])
 	const planned = new Map<GroupNode, GroupNamespace>()
 	for (const node of Arr.sort(nodes, order)) {
-		const importers = blockedFor(node)
 		const blocked = (candidate: string): boolean =>
-			claimed.has(candidate) || claimed.has(`${candidate}Cli`) || importers(candidate)
+			claimed.has(candidate) || claimed.has(`${candidate}Cli`)
 		const namespace = namespaceOf(node, blocked)
 		claimed.add(namespace.namespace)
 		claimed.add(`${namespace.namespace}Cli`)
@@ -1221,15 +1195,10 @@ const planNamespaces = (
 
 /**
  * The modules (by container) an alias command calls into: an alias in one container calls its
- * primary's builder in the primary's container (design 4.4). `hosts` maps a primary container to
- * the containers holding its aliases, `targets` the reverse.
+ * primary's builder in the primary's container (design 4.4), so each container maps to the
+ * containers of the primaries its aliases call.
  */
-interface AliasLinks {
-	readonly hosts: ReadonlyMap<string, ReadonlySet<string>>
-	readonly targets: ReadonlyMap<string, ReadonlySet<string>>
-}
-
-const aliasLinks = (entries: readonly Named[]): AliasLinks => {
+const aliasTargets = (entries: readonly Named[]): ReadonlyMap<string, ReadonlySet<string>> => {
 	const primaries = new Map<Operation, string>()
 	for (const entry of entries) {
 		if (entry.alias === undefined) {
@@ -1237,17 +1206,15 @@ const aliasLinks = (entries: readonly Named[]): AliasLinks => {
 		}
 	}
 
-	const hosts = new Map<string, Set<string>>()
 	const targets = new Map<string, Set<string>>()
 	for (const entry of entries) {
 		const primary = primaries.get(entry.operation)
 		if (entry.alias !== undefined && primary !== undefined && primary !== entry.container) {
-			hosts.getOrInsertComputed(primary, () => new Set<string>()).add(entry.container)
 			targets.getOrInsertComputed(entry.container, () => new Set<string>()).add(primary)
 		}
 	}
 
-	return { hosts, targets }
+	return targets
 }
 
 const planGroup = (
@@ -1256,12 +1223,10 @@ const planGroup = (
 	first: Named | undefined,
 	{ base, namespace }: GroupNamespace,
 	foreign: ReadonlySet<string>,
-	domain: ReadonlyMap<string, SafeIdentifier>,
 	drafts: ReadonlyMap<Operation, Draft>,
 	flagPlans: FlagPlans,
 	collector: Collector
 ): PlannedGroup => {
-	const imported = domainNames(entries, domain)
 	if (first !== undefined) {
 		collector.folded(first.operation, "TAG-02", "Tag", first.tagPointer, node.notes)
 		if (namespace !== base) {
@@ -1282,7 +1247,7 @@ const planGroup = (
 	const group: Mutable<PlannedGroup> = {
 		commands: planModule(
 			entries,
-			new Set([...fixedNamespaces, ...groupModuleNames, namespace, ...imported, ...foreign]),
+			new Set([...fixedNamespaces, ...groupModuleNames, namespace, ...foreign]),
 			drafts,
 			flagPlans,
 			collector
@@ -1314,7 +1279,8 @@ const byScheme = Order.mapInput(
  * group's namespace is also imported by every cli module holding one of its aliases, and
  * `cli/root.ts` is offered every api namespace beside its own bindings, so no namespace may take
  * one of the root module's names; a container's aliases also import the api namespaces they call
- * into.
+ * into. Domain schemas are read through the one `Domain` namespace, so their names bind nowhere
+ * a plan's name does.
  */
 export const planNames = (api: Api, options: PlanOptions): Effect.Effect<NamePlan> =>
 	Effect.gen(function* plan() {
@@ -1349,18 +1315,9 @@ export const planNames = (api: Api, options: PlanOptions): Effect.Effect<NamePla
 			byContainer.getOrInsertComputed(entry.container, () => []).push(entry)
 		}
 
-		const imports = (container: string): ReadonlySet<string> =>
-			new Set([
-				...domainNames(byContainer.get(container) ?? [], domain),
-				...(container === root ? rootModuleNames : [])
-			])
-		const links = aliasLinks(finals)
+		const targets = aliasTargets(finals)
 		const firsts = firstUses(finals)
-		const namespacesOf = planNamespaces([...firsts.keys()], (node) => {
-			const importers = Arr.map([node.tag, root, ...(links.hosts.get(node.tag) ?? [])], imports)
-
-			return (candidate) => Arr.some(importers, (names) => names.has(candidate))
-		})
+		const namespacesOf = planNamespaces([...firsts.keys()])
 		const used = Arr.flatMap([...firsts], ([node, first]) => {
 			const namespace = namespacesOf.get(node)
 
@@ -1371,19 +1328,14 @@ export const planNames = (api: Api, options: PlanOptions): Effect.Effect<NamePla
 		)
 		const foreign = (container: string): ReadonlySet<string> =>
 			new Set(
-				Arr.flatMap([...(links.targets.get(container) ?? [])], (target) => {
+				Arr.flatMap([...(targets.get(container) ?? [])], (target) => {
 					const namespace = target === root ? rootNamespace : namespaces.get(target)
 
 					return namespace === undefined ? [] : [namespace]
 				})
 			)
 		const rootEntries = byContainer.get(root) ?? []
-		const rootReserved = new Set([
-			...fixedNamespaces,
-			...rootModuleNames,
-			...domainNames(rootEntries, domain),
-			...foreign(root)
-		])
+		const rootReserved = new Set([...fixedNamespaces, ...rootModuleNames, ...foreign(root)])
 		const flagPlans = makeFlagPlans(collector)
 		const rootCommands = planModule(rootEntries, rootReserved, drafts, flagPlans, collector)
 		const groups = Arr.map(used, ({ first, namespace, node }) =>
@@ -1393,7 +1345,6 @@ export const planNames = (api: Api, options: PlanOptions): Effect.Effect<NamePla
 				first,
 				namespace,
 				foreign(node.tag),
-				domain,
 				drafts,
 				flagPlans,
 				collector

@@ -147,8 +147,9 @@ export const foldLaws = property.explore(foldSpace, {
 
 /**
  * The domain module's export names (names/domain.ts) are design 4.4's: every schema key once, in code-point order, its
- * Pascal fold (Definition for a key with nothing to fold), a fold the cli modules hold (their package imports, runtime
- * namespaces and `cli/root.ts` bindings) or already taken getting the first free numeric suffix from 2, the same
+ * Pascal fold (Definition for a key with nothing to fold), a fold the domain module holds (`Read`, its one import; every
+ * other module reads the exports through its `Domain` namespace) or already taken getting the first free numeric
+ * suffix from 2, the same
  * whatever order the keys come in. Its budget replaces 8 example cases: 8 independent cases, and up to 12 steered while
  * one of its 6 situations is unreached, each reached by its own aimed arm.
  */

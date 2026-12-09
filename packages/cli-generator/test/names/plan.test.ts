@@ -6,10 +6,10 @@
  * operation scope, or skipped with a notice; command names and identifiers are unique in their module and none is a
  * reserved word, a name its module holds (the package imports, runtime namespaces and `cli/root.ts` bindings) or another
  * command's family member; an identifier is suffixed only when its fold is taken and then OPR-06/renamed is reported, a
- * group namespace likewise with TAG-02/renamed, and no namespace is a domain name its own commands import; segments are
- * safe and none is root, servers or security; a command's flags, their negations and its positionals are unique and none
- * reserved; every imported domain name is exported by domain/schemas.ts; and an override matching nothing is reported,
- * a refusal under --strict.
+ * group namespace likewise with TAG-02/renamed; segments are safe and none is root, servers or security; a command's
+ * flags, their negations and its positionals are unique and none reserved; every domain name a body reads is exported
+ * by domain/schemas.ts and the api and cli modules emit whatever the domain names are, a schema named `Root` or a child
+ * group's cli alias among them; and an override matching nothing is reported, a refusal under --strict.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
@@ -24,7 +24,7 @@ import {
 
 /**
  * A drawn API's plan keeps every law. Its budget replaces 49 example cases (plan 45, reserved 4): 49 independent cases,
- * and up to 30 steered while one of its 15 situations is unreached, each reached by its own aimed arm.
+ * and up to 32 steered while one of its 16 situations is unreached, each reached by its own aimed arm.
  */
 export const namePlan = property.explore(planSpace, {
 	needs: {},
@@ -43,6 +43,7 @@ export const namePlan = property.explore(planSpace, {
 		"a skipped operation",
 		"an unmatched override",
 		"a multipart body's schema import",
+		"a body schema named as a module's binding",
 		"a positional and a boolean flag"
 	],
 	check: (_, k: Case<Feature>) => (c) =>
@@ -65,13 +66,12 @@ export const namePlan = property.explore(planSpace, {
 			since: "2026-11-19"
 		}
 	],
-	budget: { floor: 13, steered: 30 },
+	budget: { floor: 13, steered: 32 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/names/index.ts",
-			original:
-				"new Set([...fixedNamespaces, ...groupModuleNames, namespace, ...imported, ...foreign]),",
-			replacement: "new Set([...fixedNamespaces, namespace, ...imported, ...foreign]),",
+			original: "new Set([...fixedNamespaces, ...groupModuleNames, namespace, ...foreign]),",
+			replacement: "new Set([...fixedNamespaces, namespace, ...foreign]),",
 			why: "A group's command keeps the identifier `group`, which its module exports as its group command, so the module declares it twice; the property fails."
 		},
 		{
@@ -96,12 +96,6 @@ export const namePlan = property.explore(planSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/names/index.ts",
-			original: '\t\t\t\t\t\talternative.codec !== "multipart")',
-			replacement: '\t\t\t\t\t\talternative.codec === "multipart")',
-			why: "A group's commands import every body schema but their multipart ones, so a group namespace may take the name of a multipart body's schema its own module imports; the property fails (CATCH's evidence, mutant 6338b80dc2)."
-		},
-		{
-			file: "packages/cli-generator/src/names/index.ts",
 			original: "byName.getOrInsertComputed(entry.container, () => new Map<string, Named[]>())",
 			replacement: "new Map<string, Named[]>()",
 			why: "Commands are tallied by name into a container that was never made, so planning any operation fails; the property fails (CATCH's evidence, mutant eee6e19c02)."
@@ -109,9 +103,9 @@ export const namePlan = property.explore(planSpace, {
 		{
 			file: "packages/cli-generator/src/names/index.ts",
 			original:
-				'\tconst imported = domainNames(entries, domain)\n\tif (first !== undefined) {\n\t\tcollector.folded(first.operation, "TAG-02", "Tag", first.tagPointer, node.notes)',
+				'\tif (first !== undefined) {\n\t\tcollector.folded(first.operation, "TAG-02", "Tag", first.tagPointer, node.notes)',
 			replacement:
-				'\tconst imported = domainNames(entries, domain)\n\tif (first === undefined) {\n\t\tcollector.folded(first.operation, "TAG-02", "Tag", first.tagPointer, node.notes)',
+				'\tif (first === undefined) {\n\t\tcollector.folded(first.operation, "TAG-02", "Tag", first.tagPointer, node.notes)',
 			why: "A group's TAG-02 notices are reported only when it has no first operation, so a renamed namespace goes unnoticed; the property fails (CATCH's evidence, mutant 72955079dd)."
 		}
 	]

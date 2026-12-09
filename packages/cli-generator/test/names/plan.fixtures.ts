@@ -19,6 +19,8 @@ import {
 	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record, Result, String as Str } from "effect"
+import { emitApi } from "#emit/api.ts"
+import { emitCli } from "#emit/cli.ts"
 import { emitDomainSchemas } from "#emit/domain.ts"
 import { decodeAuthorConfig } from "#model/author-config.ts"
 import {
@@ -71,12 +73,17 @@ type PlanCase = Readonly<{
 	strict: boolean
 }>
 
-/** Body schemas: plain objects, ones folding to a tag's namespace or a name a cli module imports, a binary string. */
+/**
+ * Body schemas: plain objects, ones folding to a tag's namespace, a name a cli module imports, the root module's api
+ * namespace or a child group's cli alias, a binary string.
+ */
 const DEFS: Readonly<Record<string, Json>> = {
 	Users: { properties: { url: { type: "string" }, name: { type: "string" } }, type: "object" },
 	Imports: { properties: { file: { format: "binary", type: "string" } }, type: "object" },
 	Schema: { properties: { f0: { type: "string" } }, type: "object" },
 	Command: { properties: { f1: { type: "string" }, verbose: { type: "string" } }, type: "object" },
+	Root: { properties: { f2: { type: "string" } }, type: "object" },
+	UsersCli: { properties: { f3: { type: "string" } }, type: "object" },
 	user_update: {
 		properties: {
 			address: { properties: { city: { type: "string" } }, type: "object" },
@@ -239,7 +246,20 @@ export const planOf = (c: PlanCase) =>
 			)
 		)
 		const domain = yield* emitDomainSchemas(new Map(Record.toEntries(DEFS)), keys, plan.domain)
-		return { plan, domainText: domain.content }
+		const emitted = yield* Effect.result(
+			Effect.all([
+				emitApi({ api, boundOrigins: () => [], plan }),
+				emitCli({ api, config, diagnostics: plan.diagnostics, plan, validationEdits: [] })
+			])
+		)
+		return {
+			plan,
+			domainText: domain.content,
+			emitFailure: Result.match(emitted, {
+				onFailure: (failure) => Option.some(`${failure._tag} ${failure.reason}`),
+				onSuccess: () => Option.none<string>()
+			})
+		}
 	})
 
 const commandsOf = (plan: NamePlan): ReadonlyArray<PlannedCommand> => [
@@ -287,9 +307,9 @@ const imports = (commands: ReadonlyArray<PlannedCommand>, plan: NamePlan): Reado
  */
 export const brokenLawsOf = (
 	c: PlanCase,
-	planned: Readonly<{ plan: NamePlan; domainText: string }>
+	planned: Readonly<{ plan: NamePlan; domainText: string; emitFailure: Option.Option<string> }>
 ): ReadonlyArray<string> => {
-	const { plan, domainText } = planned
+	const { plan, domainText, emitFailure } = planned
 	const commands = commandsOf(plan)
 	const primaries = Arr.filter(commands, (command) => command.alias === undefined)
 	const refusedAt = (pointer: string): boolean =>
@@ -391,7 +411,6 @@ export const brokenLawsOf = (
 		...Arr.flatMap(plan.groups, (g) => {
 			const ns = g.namespace
 			const base = pascalOf(g.name)
-			const own = imports(g.commands, plan)
 			const noticed = Arr.some(
 				plan.diagnostics,
 				(d) =>
@@ -404,7 +423,6 @@ export const brokenLawsOf = (
 				...(fixedNamespaces.has(ns) || ns === "Root" || ns === "RootCli"
 					? [`namespace ${ns} is held`]
 					: []),
-				...(Arr.contains(own, ns) ? [`namespace ${ns} is a domain name its commands import`] : []),
 				...(isSafeFileSegment(g.segment) &&
 				!Arr.contains(["root", "servers", "security"], g.segment)
 					? []
@@ -422,8 +440,12 @@ export const brokenLawsOf = (
 		...(Str.includes(`export const ${name} =`)(domainText)
 			? []
 			: [`domain name ${name} is not exported`]),
-		...(fixedNamespaces.has(name) ? [`domain name ${name} is a fixed namespace`] : [])
+		...(name === "Read" ? [`domain name ${name} is the domain module's import`] : [])
 	])
+	const emitLaws = Option.match(emitFailure, {
+		onNone: () => [],
+		onSome: (failure) => [`the package's api and cli modules do not emit: ${failure}`]
+	})
 	const strayLaws = Arr.flatMap(c.strays, (id) =>
 		Arr.some(
 			plan.diagnostics,
@@ -435,7 +457,7 @@ export const brokenLawsOf = (
 			? []
 			: [`override ${id} matches nothing and is not reported`]
 	)
-	return [...accounting, ...moduleLaws, ...groupLaws, ...domainLaws, ...strayLaws]
+	return [...accounting, ...moduleLaws, ...groupLaws, ...domainLaws, ...emitLaws, ...strayLaws]
 }
 
 const IDS = [
@@ -519,7 +541,17 @@ const operationGen =
 						schema:
 							codec === "binary"
 								? "binary"
-								: inner.draw(element(["Users", "Imports", "Schema", "Command", "user_update"]))
+								: inner.draw(
+										element([
+											"Users",
+											"Imports",
+											"Schema",
+											"Command",
+											"user_update",
+											"Root",
+											"UsersCli"
+										])
+									)
 					}
 				})
 			)
@@ -576,6 +608,7 @@ export type Feature =
 	| "a skipped operation"
 	| "an unmatched override"
 	| "a multipart body's schema import"
+	| "a body schema named as a module's binding"
 	| "a positional and a boolean flag"
 
 export const featuresOf = (plan: NamePlan): ReadonlyArray<Feature> => {
@@ -616,6 +649,19 @@ export const featuresOf = (plan: NamePlan): ReadonlyArray<Feature> => {
 				)
 			),
 			"a multipart body's schema import"
+		),
+		...when(
+			Arr.some(commands, (command) =>
+				Arr.some(command.operation.body?.alternatives ?? [], (a) =>
+					Option.exists(
+						Option.fromUndefinedOr(
+							a.schema === undefined ? undefined : plan.domain.get(a.schema.key)
+						),
+						(name) => name === "Root" || Arr.some(plan.groups, (g) => name === `${g.namespace}Cli`)
+					)
+				)
+			),
+			"a body schema named as a module's binding"
 		),
 		...when(
 			Arr.some(
@@ -735,6 +781,24 @@ export const planSpace: Steered<PlanCase, Feature> = steeredAt(
 				body: Option.some({ codec: "multipart", schema: "Imports" })
 			}
 		]),
+		"a body schema named as a module's binding": (s) => ({
+			...s.draw(
+				fixed([
+					{
+						...get("make-root", "/r", []),
+						method: "POST",
+						body: Option.some({ codec: "json", schema: "Root" })
+					},
+					get("users-list", "/u", ["users"]),
+					{
+						...get("things-make", "/t", ["things"]),
+						method: "POST",
+						body: Option.some({ codec: "json", schema: "UsersCli" })
+					}
+				])
+			),
+			parents: [["users", "things"]]
+		}),
 		"a positional and a boolean flag": fixed([
 			{
 				...get("get-pair", "/parents/{parentId}/things/{itemId}", []),

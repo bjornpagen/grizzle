@@ -14,12 +14,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Option, Order, Result, String as Str } from "effect"
-import {
-	domainIdentifiers,
-	domainNamespace,
-	fixedNamespaces,
-	rootModuleNames
-} from "#names/domain.ts"
+import { domainIdentifiers, domainNamespace } from "#names/domain.ts"
 import {
 	fileSegmentOf,
 	foldIdentifier,
@@ -422,14 +417,10 @@ const pascalOf = (key: string): Option.Option<string> => {
 }
 
 /**
- * Every name the domain module, a cli module or `cli/root.ts` holds besides domain names: the emitter's own lists, read
- * as rosters.
+ * The one name the domain module holds besides its exports, its reader library's namespace: every other module reads
+ * the exports through its own `Domain` namespace, so no other module's names are held.
  */
-const HELD: ReadonlySet<string> = new Set([
-	domainNamespace[0],
-	...fixedNamespaces,
-	...rootModuleNames
-])
+const HELD: ReadonlySet<string> = new Set([domainNamespace[0]])
 
 /** Schema keys: plain and kebab names, keys folding alike, held names, reserved words, unfoldable keys, an inline pointer. */
 const KEY_WORDS: Arr.NonEmptyReadonlyArray<string> = [
@@ -442,6 +433,7 @@ const KEY_WORDS: Arr.NonEmptyReadonlyArray<string> = [
 	"Avatar",
 	"Schema",
 	"read",
+	"Read",
 	"Command",
 	"Option",
 	"Multipart",
@@ -558,7 +550,7 @@ const keyWord = element(KEY_WORDS)
 /** Key lists, aimed at alike folds, held names, reserved words, unfoldable keys, inline pointers and taken suffixes. */
 export const domainSpace: Steered<DomainCase, DomainFeature> = steeredAt(keysGen(keyWord), {
 	"keys folding alike": map(keysGen(keyWord), (keys) => ["user", "User", ...keys]),
-	"a held name": map(keysGen(keyWord), (keys) => [...keys, "Schema", "args"]),
+	"a held name": map(keysGen(keyWord), (keys) => [...keys, "read", "Schema"]),
 	"a reserved word": map(keysGen(keyWord), (keys) => ["Error", "string", ...keys]),
 	"a key with nothing to fold": map(keysGen(keyWord), (keys) => ["_", "$", ...keys]),
 	"an inline pointer key": map(keysGen(keyWord), (keys) => [

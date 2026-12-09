@@ -67,6 +67,7 @@ import { formatPointer } from "#model/pointer.ts"
 import { documentLabel } from "#model/uri.ts"
 import { constantOf } from "#names/constant.ts"
 import type { ConstantValue } from "#names/constant.ts"
+import { domainSchemasNamespace } from "#names/domain.ts"
 import { isPositionalBody } from "#names/flatten.ts"
 import { foldIdentifier, fixedIdentifier, isIdentifier, type Identifier } from "#names/fold.ts"
 import type { SafeIdentifier } from "#names/fold.ts"
@@ -355,7 +356,7 @@ const refusedEntry = (alternatives: readonly MediaAlternative[]): Option.Option<
 }
 
 /** The domain module's namespace in an api module whose event rows check their data against its schemas. */
-const domainNamespace = fixedIdentifier("Domain")
+const domainNamespace = fixedIdentifier(domainSchemasNamespace[0])
 
 /**
  * How an event row's data reads, as the runtime's `EventData` holds it: `text` or `json`, or `{ json }` holding the
@@ -491,7 +492,7 @@ const checksEventData = (operation: Operation): boolean =>
 /** The import of the domain module, as `Domain`, by a module whose event rows check their data. */
 const domainImport: Import = {
 	_tag: "Namespace",
-	from: fixedModuleSpecifier("../domain/schemas.ts"),
+	from: fixedModuleSpecifier(domainSchemasNamespace[1]),
 	name: domainNamespace,
 	typeOnly: false
 }

@@ -24,14 +24,21 @@ export const packageImports: readonly (readonly [string, string])[] = [
 export const domainNamespace = ["Read", "../runtime/read.ts"] as const
 
 /**
- * The runtime namespaces a cli module imports, as [name, module path]: the one list the cli
- * emitter writes its imports from and the names plan reserves from. A body that declares no
- * schema is asserted by the reader library's `Read.anything`.
+ * The one namespace cli and api modules import `domain/schemas.ts` under, as [name, module path]: a body or event is
+ * read by `Domain.<name>`, so no domain export name enters a cli or api module's scope.
+ */
+export const domainSchemasNamespace = ["Domain", "../domain/schemas.ts"] as const
+
+/**
+ * The namespaces a cli module imports from the package's own modules, as [name, module path]: the runtime's and the
+ * domain schemas'. The one list the cli emitter writes its imports from and the names plan reserves from. A body that
+ * declares no schema is asserted by the reader library's `Read.anything`.
  */
 export const runtimeNamespaces: readonly (readonly [string, string])[] = [
 	["Auth", "../runtime/auth.ts"],
 	["BaseUrl", "../runtime/base-url.ts"],
 	["Describe", "../runtime/describe.ts"],
+	domainSchemasNamespace,
 	["Input", "../runtime/input.ts"],
 	["Multipart", "../runtime/multipart.ts"],
 	["Negotiate", "../runtime/negotiate.ts"],
@@ -53,8 +60,8 @@ export const rootNamespaceImports: readonly (readonly [string, string])[] = [
 ]
 
 /**
- * The names every cli module imports besides its domain schemas and api namespaces: every
- * package import and every runtime namespace. No planned module-level name takes one.
+ * The names every cli module imports besides its api namespaces: every package import and every namespace of the
+ * package's own modules. No planned module-level name takes one.
  */
 export const fixedNamespaces: ReadonlySet<string> = new Set([
 	...Arr.map(packageImports, ([name]) => name),
@@ -87,11 +94,11 @@ export const rootModuleNames: ReadonlySet<string> = new Set([
 export const groupModuleNames: ReadonlySet<string> = new Set(["group"])
 
 /**
- * `domain/schemas.ts` imports `domainNamespace`, one of the fixed namespaces; a cli module imports
- * the fixed namespaces beside the domain names it reads, and `cli/root.ts` also its own names.
- * Keywords, predefined types and globals never get here: the fold suffixes them with `_`.
+ * The one name `domain/schemas.ts` holds besides its exports: the `domainNamespace` it imports. Every other module
+ * reads the exports through `domainSchemasNamespace`, so none shares a scope with them. Keywords, predefined types and
+ * globals never get here: the fold suffixes them with `_`.
  */
-const reserved: ReadonlySet<string> = new Set([...fixedNamespaces, ...rootModuleNames])
+const reserved: ReadonlySet<string> = new Set([domainNamespace[0]])
 
 /** The base of a key with no letters or digits to fold. */
 const unnamed = fixedSafeIdentifier("Definition")
@@ -99,9 +106,8 @@ const unnamed = fixedSafeIdentifier("Definition")
 /**
  * The export name of every schema key in `domain/schemas.ts`, the one owner of those names: the
  * names plan imports them and the domain emitter checks Effect's output against them. Keys go in
- * code-point order; each folds to Pascal case, and a fold that is reserved (`Schema`, the fixed
- * cli imports, the `cli/root.ts` names) or already taken gets the first
- * free numeric suffix from 2. The same keys always give the same names, whatever their input
+ * code-point order; each folds to Pascal case, and a fold that is reserved (`Read`, the module's
+ * one import) or already taken gets the first free numeric suffix from 2. The same keys always give the same names, whatever their input
  * order.
  */
 export const domainIdentifiers = (keys: Iterable<string>): ReadonlyMap<string, SafeIdentifier> => {
