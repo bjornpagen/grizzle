@@ -343,6 +343,21 @@ type MembersOf<Vs> = Vs extends ReadonlyArray<infer E> ? E : never
 type Reads<A, B, X, S extends SqlTag, F extends SqlTag> = Every<
 	[Binary<A, B, X, S, F>, Not<RefutedAt<A, B>>]
 >
+/**
+ * The SQL types a quotient's dividend is of: the numeric family's but exact money, which PostgreSQL divides by no
+ * operator, money / money its one quotient of money (scalar/compute/registry.ts cash_div_cash).
+ */
+type DividendSql = Exclude<NumericSql, "exact money">
+/**
+ * What stands opposite a dividend of type (X, S): what stands opposite any first operand (Operand) but exact money,
+ * which meets money (Meets) and divides by no operator, the engine widening money beside it into exact money and
+ * finding no quotient over the two.
+ */
+type Divisor<X, S extends SqlTag> = Exclude<Operand<X, S>, { readonly sql: "exact money" }>
+/** Whether a quotient takes its dividend A and its divisor B (Reads), B no exact money (Divisor). */
+type Divides<A, B, X, S extends SqlTag> = Every<
+	[Reads<A, B, X, S, DividendSql>, Takes<B, Divisor<X, S>>]
+>
 /** Whether a range's subject A, of an SQL type of F and language L, takes both its bounds, values of L. */
 type Bounds<A, Lo, Hi, F extends SqlTag, L> = Every<
 	[TakesFirst<A, F>, Takes<Lo, LiteralOf<L>>, Takes<Hi, LiteralOf<L>>]
@@ -658,21 +673,22 @@ export interface NumApi {
 		Term<PlainHost[ArithmeticSql[S]], PA & P<B>, ComputedOrigin<OA | O<B>>, ArithmeticSql[S]>
 	>
 	/**
-	 * Integer division truncates over the exact integers; money / money is double precision. The divisor is proved
-	 * nonzero, except a float's, whose quotient by zero is the infinity of the dividend's sign, NaN over a zero or NaN
-	 * dividend, whichever zero divides.
+	 * Integer division truncates over the exact integers; money / money is double precision, and exact money, which
+	 * PostgreSQL divides by no operator, stands on neither side (DividendSql, Divisor). The divisor is proved nonzero,
+	 * except a float's, whose quotient by zero is the infinity of the dividend's sign, NaN over a zero or NaN dividend,
+	 * whichever zero divides.
 	 */
-	div<A extends TermBase | FirstValue, X, PA, OA, S extends NumericSql, const B>(
+	div<A extends TermBase | FirstValue, X, PA, OA, S extends DividendSql, const B>(
 		a: A & First<A, [B]> & InputTerm<X, PA, OA, S>,
-		b: Fit<B, NoInfer<Operand<X, S>>> &
-			ValueAt<A, B, X, S, NumericSql> &
+		b: Fit<B, NoInfer<Divisor<X, S>>> &
+			ValueAt<A, B, X, S, DividendSql> &
 			Precondition<
-				Reads<A, B, X, S, NumericSql>,
+				Divides<A, B, X, S>,
 				NonzeroDivisor<S, B>,
 				"a divisor proved nonzero: guard it with Logic.when(Num.nonzero(x), (x) => …, otherwise)"
 			>
 	): Admitted<
-		Reads<A, B, X, S, NumericSql>,
+		Divides<A, B, X, S>,
 		Term<PlainHost[QuotientSql[S]], PA & P<B>, ComputedOrigin<OA | O<B>>, QuotientSql[S]>
 	>
 	/** PostgreSQL has no float or money %; the divisor is proved nonzero. */
