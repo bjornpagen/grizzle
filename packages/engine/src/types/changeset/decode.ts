@@ -14,6 +14,8 @@ export type RowPlace =
 
 /**
  * Why decode refuses a value, as the insert's own admission refuses it, the first refusal its rows meet:
+ * - `RelationRefused`: the relation named is none insertAll takes at its top level (schema/world.ts insertableNamesOf),
+ *   an ordered family's member or a closed relation among them, which only a JavaScript caller names;
  * - `RowsRefused`: the value is no array of rows, which insertAll takes under each relation's name;
  * - `ValueRefused`: the row at `row` is refused at `at` by the codec's fault, as the write refuses a fact: a row of
  *   another shape than its relation's addition (`factShape` at its shape, or at a field it lacks), a NULL
@@ -25,6 +27,7 @@ export type RowPlace =
  * A nested member's field is named as the write names it, by the field alone, at the row whose nesting holds it.
  */
 export type FactsRefused =
+	| { readonly _tag: "RelationRefused" }
 	| { readonly _tag: "RowsRefused" }
 	| {
 			readonly _tag: "ValueRefused"

@@ -21,8 +21,13 @@
  * as the write lays a nesting out (nesting.ts nestedReader, the write's own reader). Only once every row has met its
  * types are the rows' domains judged, so a refusal the write meets is decode's whatever domain another row breaks.
  *
+ * A relation decode is asked for is admitted once, against the relations insertAll takes at its top level
+ * (schema/world.ts insertableNamesOf): any other name, an ordered family's member or a closed relation among them, is
+ * refused (RelationRefused) before any insert compiles.
+ *
  * The decoded rows are the value itself, nothing copied, and what decode read of them is the write's read: decode
- * freezes the array and its rows and records its reads of them (runtime/write/decoded.ts), which a write of the array
+ * freezes the array, its rows and, along the relation's nesting, every array of members and every member, and records
+ * its reads of them (runtime/write/decoded.ts), which a write of the array
  * under equal headings takes instead of reading the rows again, and a ChangeSet that takes the array keeps it as it is.
  * An array a proxy's traps keep from being frozen is not recorded, and is read again as any is. A bytes value's bytes
  * are not read: its digest is the write's, and two bytes values of one digest that differ, a SHA-256 collision, are the
@@ -38,13 +43,19 @@ import { hostRead } from "#compiler/core/host.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import { captureLoc } from "#compiler/core/loc.ts"
 import type { PublicResult } from "#compiler/core/public-result.ts"
-import { isList } from "#compiler/core/record.ts"
+import { isList, isPlainRecord } from "#compiler/core/record.ts"
+import { once } from "#compiler/core/lazy.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
 import { isJudged } from "#compiler/ir/scalar.ts"
 import { parseBuiltSchema } from "#compiler/program/input.ts"
 import { familyInsertsOf } from "#compiler/program/preview.ts"
 import { compiledSchema } from "#compiler/program/schema.ts"
-import { additionSplitter, type NestingLevels } from "#compiler/runtime/write/addition.ts"
+import { insertableNamesOf } from "#compiler/schema/world.ts"
+import {
+	additionSplitter,
+	type NestingLevels,
+	type SplitFamily
+} from "#compiler/runtime/write/addition.ts"
 import { type DecodedInput, recordDecoded } from "#compiler/runtime/write/decoded.ts"
 import { levelNormalizer, nestedReader } from "#compiler/runtime/write/nesting.ts"
 import {
@@ -111,7 +122,7 @@ type RowsDecoder = (
 	rows: ReadonlyArray<unknown>
 ) => Result.Result<
 	DecodedInput,
-	Exclude<FactsRefused, { readonly _tag: "RowsRefused" | "Uncompiled" }>
+	Exclude<FactsRefused, { readonly _tag: "RelationRefused" | "RowsRefused" | "Uncompiled" }>
 >
 
 /**
@@ -154,20 +165,50 @@ const rowsOf = (input: DecodedInput): number => {
 }
 
 /**
- * Freezes an array decode admitted and every row of it, so neither holds anything after decode but what decode read:
- * whether it could, since freezing a proxy runs its traps, which may throw or refuse.
+ * Freezes the rows of a relation decode admitted along its nesting, the families `owned` lists by their owner, `root`
+ * the families its own relation owns: the array and each row, and, of
+ * each row, the array of members at each such family's count field and each member alike, to any depth, so no array
+ * or row of the value holds anything after decode but what decode read. A flat relation's rows nest along none.
+ * Whether it could: freezing a proxy runs its traps, which may throw or refuse, and a caller's getter may answer
+ * another value than the one decode read, which is no array of members.
  */
-const frozen = (rows: ReadonlyArray<unknown>): boolean =>
+const frozenAlong = (
+	owned: ReadonlyMap<StoredRelationName, ReadonlyArray<SplitFamily>>,
+	root: ReadonlyArray<SplitFamily>,
+	rows: ReadonlyArray<unknown>
+): boolean =>
 	hostRead(
 		() => "unfrozen" as const,
 		() => {
-			Object.freeze(rows)
-			for (const row of rows) {
-				Object.freeze(row)
+			const pending: Array<{
+				readonly families: ReadonlyArray<SplitFamily>
+				readonly rows: ReadonlyArray<unknown>
+			}> = [{ families: root, rows }]
+			for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+				Object.freeze(next.rows)
+				for (const row of next.rows) {
+					Object.freeze(row)
+					for (const family of next.families) {
+						const members: unknown = isPlainRecord(row) ? row[family.count] : undefined
+						if (!isList(members)) {
+							return Result.err("unfrozen" as const)
+						}
+						pending.push({
+							families: owned.get(family.member) ?? [],
+							rows: members
+						})
+					}
+				}
 			}
 			return Result.ok("frozen" as const)
 		}
 	).ok
+
+/** A relation's decoder: its rows' (RowsDecoder), and how the rows it admitted are frozen (freezerAlong). */
+interface RelationDecoder {
+	readonly rows: RowsDecoder
+	readonly freeze: (rows: ReadonlyArray<unknown>) => boolean
+}
 
 /**
  * factsDecoder(schema), the shell's (packages/grizzle adapter/public/host.ts), over `answer`, the shell's spelling of a
@@ -186,8 +227,8 @@ export const factsDecoderOver = <S extends AnySchema>(
 			const inserts = familyInsertsOf(schema, state)
 			/** The decoder of `relation`'s rows (RowsDecoder), from its member's input in its families' insert, or the
 			 * CompileError that insert refuses by. */
-			const decoderOf = (relation: string): Result.Result<RowsDecoder, CompileError> =>
-				Result.map(inserts.writeOf([relation]), ({ host }): RowsDecoder => {
+			const decoderOf = (relation: string): Result.Result<RelationDecoder, CompileError> =>
+				Result.map(inserts.writeOf([relation]), ({ host }): RelationDecoder => {
 					const { slot } = defined(
 						host.binding.members.find((m) => m.relation === relation),
 						`the member of ${relation}, a relation its insert inserts at its top level`
@@ -205,11 +246,15 @@ export const factsDecoderOver = <S extends AnySchema>(
 								`the normalizer of ${slot}`
 							).normalize
 							const level = levelOf(normalize, input.slot.heading)
-							return rowsDecoder(
-								normalize.readRow,
-								(read) => domainOf(judge, level, read),
-								(reads) => ({ kind: "flat", plan: normalize.plan, reads })
-							)
+							const flat = new Map<StoredRelationName, ReadonlyArray<SplitFamily>>()
+							return {
+								rows: rowsDecoder(
+									normalize.readRow,
+									(read) => domainOf(judge, level, read),
+									(reads) => ({ kind: "flat", plan: normalize.plan, reads })
+								),
+								freeze: (rows) => frozenAlong(flat, [], rows)
+							}
 						}
 						case "nested": {
 							const { nesting } = input
@@ -227,23 +272,35 @@ export const factsDecoderOver = <S extends AnySchema>(
 									[...levels.members].map(([family, l]) => [family, l.normalize.plan] as const)
 								)
 							}
-							return rowsDecoder(
-								nestedReader(nesting.relation, levels, additionSplitter(nesting.sequences)),
-								(reading) => {
-									for (const { level: at, read } of reading.reads) {
-										const field = domainOf(judge, at, read)
-										if (field !== undefined) {
-											return field
+							const owned = Map.groupBy(nesting.sequences, (f) => f.owner)
+							const root = owned.get(nesting.relation) ?? []
+							return {
+								rows: rowsDecoder(
+									nestedReader(nesting.relation, levels, additionSplitter(nesting.sequences)),
+									(reading) => {
+										for (const { level: at, read } of reading.reads) {
+											const field = domainOf(judge, at, read)
+											if (field !== undefined) {
+												return field
+											}
 										}
-									}
-									return undefined
-								},
-								(readings) => ({ kind: "nested", plans, readings })
-							)
+										return undefined
+									},
+									(readings) => ({ kind: "nested", plans, readings })
+								),
+								freeze: (rows) => frozenAlong(owned, root, rows)
+							}
 						}
 					}
 				})
-			const decoders = new Map<string, Result.Result<RowsDecoder, CompileError>>()
+			/**
+			 * Each relation insertAll takes at its top level, by its name, with its decoder, compiled where it is first
+			 * decoded: the one admission of a name, so a name of no such relation, an ordered family's member or a closed
+			 * relation among them, is refused before any insert compiles (RelationRefused).
+			 */
+			const decoders = new Map<string, () => Result.Result<RelationDecoder, CompileError>>(
+				insertableNamesOf(schema).map((name) => [name, once(() => decoderOf(name))] as const)
+			)
 			/**
 			 * The one site of the fact "rows decode admitted are InsertAllRowsOf<S>[K]": each row is K's addition in S, every
 			 * field the codec's host value of its type inside its domains, which K's decoder, the compiled insert's admission,
@@ -259,22 +316,26 @@ export const factsDecoderOver = <S extends AnySchema>(
 				relation: K,
 				facts: unknown
 			): Result.Result<InsertAllRowsOf<S>[K], FactsRefused> => {
+				const decoder = decoders.get(relation)
+				if (decoder === undefined) {
+					return Result.err({ _tag: "RelationRefused" })
+				}
 				if (!isList(facts)) {
 					return Result.err({ _tag: "RowsRefused" })
 				}
-				const compiled = decoders.getOrInsertComputed(relation, () => decoderOf(relation))
+				const compiled = decoder()
 				if (!compiled.ok) {
 					return Result.err({ _tag: "Uncompiled", error: compiled.error })
 				}
 				const rows: ReadonlyArray<unknown> = facts
-				const input = compiled.value(rows)
+				const input = compiled.value.rows(rows)
 				if (!input.ok) {
 					return input
 				}
 				if (!isRowsOf(relation, rows, rowsOf(input.value))) {
 					defect("decoded rows, every one of them admitted")
 				}
-				if (frozen(rows)) {
+				if (compiled.value.freeze(rows)) {
 					recordDecoded(rows, input.value)
 				}
 				return Result.ok(rows)

@@ -14,6 +14,10 @@
  *   domain CHECK refuses the stored row, the faulted relation's decode refuses at that field, and every other admits;
  * - where neither refuses, every decode admits, its rows the value itself.
  *
+ * A name of no relation insertAll takes at its top level, an ordered family's member, a closed relation or no relation
+ * of the schema, is refused as RelationRefused before any insert compiles, and the rows decode admits are frozen along
+ * their nesting, every array of members and every member.
+ *
  * And a decoder's work is a function of its schema, never of the rows it decodes: the calls of its compile and its
  * decodes to plan a heading, to parse a pattern and to split a relation's nesting, read off V8's call counts
  * (kernel/calls.ts callCounts), are the same over rows of each relation and over twice as many.
@@ -25,7 +29,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Record as Rec, Result } from "effect"
+import { Array as Arr, Effect, Option, Predicate, Record as Rec, Result } from "effect"
 import { factsDecoder, rowEvaluator } from "#adapter/public/host.ts"
 import type { FactsRefused } from "#compiler/types/changeset/decode.ts"
 import type { AnyRelation } from "#compiler/types/schema/relation.ts"
@@ -100,6 +104,8 @@ export const decodeRefusesExactlyWhereTheInsertsOwnAdmissionRefusesAtTheSameFiel
 				const previewed = preview(undecodedRows(c.rows))
 				const note = (refusal: FactsRefused, relation: Top): void => {
 					switch (refusal._tag) {
+						case "RelationRefused":
+							return assert.fail(`decode takes ${relation}, a relation insertAll takes at its top level`)
 						case "RowsRefused":
 							return k.note("rows that are no array")
 						case "Uncompiled":
@@ -150,7 +156,11 @@ export const decodeRefusesExactlyWhereTheInsertsOwnAdmissionRefusesAtTheSameFiel
 							`the faulted relation's decode alone refuses, where the write refuses ${refusal.failure.reason._tag}`
 						)
 					}
-					if (one.refusal._tag === "DomainRefused" || one.refusal._tag === "Uncompiled") {
+					if (
+						one.refusal._tag === "DomainRefused" ||
+						one.refusal._tag === "RelationRefused" ||
+						one.refusal._tag === "Uncompiled"
+					) {
 						return assert.fail(
 							`decode refuses by ${one.refusal._tag} where the write refuses the input`
 						)
@@ -506,3 +516,88 @@ export const decodeKeepsOfANestedRowItsLevelsReadsAndItsNestingsShapeAlone = pro
 		]
 	}
 )
+
+/** The decoder as a JavaScript caller holds it: any text names a relation, which the types leave unchecked. */
+const untyped = Result.getOrThrow(factsDecoder<AnySchema>(Decoded))
+
+/** The relation a row of each nested relation nests its members of, by the count field that holds them. */
+const nestingOf: Readonly<Record<string, Readonly<Record<string, string>>>> = Object.freeze({
+	Owner: Object.freeze({ items: "Item" }),
+	Node: Object.freeze({ children: "Node" })
+})
+
+/** The arrays and rows of `relation`'s rows `rows` along its nesting that are not frozen: the array, each row, and each
+ * row's every array of members and member, to any depth. */
+const unfrozenAlong = (relation: string, rows: unknown): ReadonlyArray<string> => {
+	if (!Arr.isArray(rows)) {
+		return [`${relation}: an array of rows`]
+	}
+	const nested = Rec.get(nestingOf, relation).pipe(Option.getOrElse(() => ({})))
+	return [
+		...(Object.isFrozen(rows) ? [] : [`${relation}'s rows`]),
+		...Arr.flatMap(rows, (row: unknown) => [
+			...(Object.isFrozen(row) ? [] : [`a row of ${relation}`]),
+			...Arr.flatMap(Rec.toEntries(nested), ([count, member]) =>
+				Predicate.isObject(row) ? unfrozenAlong(member, Reflect.get(row, count)) : []
+			)
+		])
+	]
+}
+
+/**
+ * Decode admits a relation by its name once, before any insert compiles, and freezes what it admits along its nesting:
+ * over drawn rows of every top-level relation, each admitted, every relation of the schema insertAll takes at no top
+ * level, and every name of none of them, is refused as RelationRefused, never a defect, whatever the rows; and every
+ * top-level relation's admitted rows are frozen, the array, each row, and each array of members and member to any
+ * depth, an ordered family's items and a tree's children alike.
+ */
+export const decodeRefusesANameInsertAllTakesNotAtItsTopLevelAndFreezesWhatItAdmitsAlongItsNesting =
+	property.explore(doubledGen, {
+		needs: {},
+		budget: { floor: 10, steered: 0 },
+		situations: [],
+		check: () => (drawn) =>
+			Effect.sync(() => {
+				for (const name of Rec.keys(Decoded.relations)) {
+					const taken = Arr.some(tops, (top) => top === name)
+					for (const asked of taken ? [`${name}Absent`] : [name, `${name}Absent`]) {
+						const answer = untyped.decode(asked, drawn.once.Flat)
+						assert.ok(
+							Result.isFailure(answer) && answer.failure._tag === "RelationRefused",
+							`decode refuses ${asked}, a name insertAll takes at no top level`
+						)
+					}
+				}
+				for (const relation of tops) {
+					const rows = undecodedRows(drawn.once)[relation]
+					assert.ok(
+						Result.isSuccess(decoder.decode(relation, rows)),
+						`decode admits ${relation}'s rows`
+					)
+					assert.deepEqual(
+						unfrozenAlong(relation, rows),
+						[],
+						`${relation}'s rows are frozen along their nesting`
+					)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a relation admitted by its name once, its rows frozen along their nesting"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/program/decode.ts",
+				original: "\t\t\t\tconst decoder = decoders.get(relation)",
+				replacement: "\t\t\t\tconst decoder = once(() => decoderOf(relation))",
+				why: "A name of no relation insertAll takes at its top level reaches decode's compile of an insert, which dies of a defect where decode refuses it."
+			},
+			{
+				file: "packages/engine/src/program/decode.ts",
+				original: "\t\t\t\t\t\tpending.push({",
+				replacement: "\t\t\t\t\t\tvoid ({",
+				why: "Decode freezes the array and its rows alone: a nested row's array of members, and every member, stays mutable after decode."
+			}
+		]
+	})

@@ -8,7 +8,8 @@
  * Each array's reads are kept with the headings they were read under, and a write takes them only where its own
  * headings are equal (scalar/values/identity.ts samePlan): codes are an installation's, so a closed id is read alike
  * only under the same roster codes. A write under other headings reads the rows as it reads any. Decode freezes the
- * array and its rows, so neither holds anything after decode but what decode read.
+ * array, its rows and, along a nested relation's sequences, every array of members and every member, so none of them
+ * holds anything after decode but what decode read.
  *
  * The reads are shared by every write that takes them, so a read holds only immutable values but those its write takes
  * again (identity.ts readAgain): a bytes value, the caller's array, checked again where the write takes it, and a set's
@@ -45,7 +46,7 @@ export type DecodedInput =
 /** Each decoded array's reads, by the array. */
 const decoded = new WeakMap<object, DecodedInput>()
 
-/** Records `rows`' reads: what decode read of the array it admitted, frozen with its rows. */
+/** Records `rows`' reads: what decode read of the array it admitted, frozen with its rows along their nesting. */
 export const recordDecoded = (rows: ReadonlyArray<unknown>, input: DecodedInput): void => {
 	decoded.set(rows, input)
 }
