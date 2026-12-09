@@ -451,7 +451,7 @@ type GeneratedIn<C> = {
 
 /**
  * A tree's root fields are caller's fields of its relation, whose heading is C, or key generations (ir/law.ts
- * FieldWriting keyGenerated), a member's own generated over the reads its caller states: the primary key the root
+ * FieldWriting keyGenerated), generated over the reads its caller states and checked so on every node: the primary key the root
  * fields lead (RootThenStart) holds them, so a generated one is a key generation.
  */
 export type TreeRootOf<C, Root> = Root extends readonly [string, ...ReadonlyArray<string>]

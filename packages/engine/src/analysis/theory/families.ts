@@ -202,9 +202,9 @@ const indexOfCount = (index: LawField, count: LawField, loc: SourceLoc): LawFiel
  * which the field classes hold (laws.ts Normalizer.familyPairings), refusing another at the family's statement.
  *
  * Over an owner's key generation (ir/law.ts FieldWriting keyGenerated) the group field holds the owner's digest in one
- * of two forms: a caller field, a plain copy of the owner's key as it is stored, which a nesting fills from its owner;
- * or the member's own key generation (`sameGeneration`), which the member's own reads fill, the member stating them
- * itself, and the axis's foreign key proves it the owner's, digest to digest.
+ * of two forms: a caller field, a plain copy of the owner's key as it is stored; or the member's own key generation
+ * (`sameGeneration`), the member stating its reads itself. A nesting fills either from its owner, and the member's key's
+ * CHECK proves a generation over its own reads, so rows equal at those reads hold one digest wherever they stand.
  */
 const groupOf = (
 	owner: RelationInfo,
@@ -353,8 +353,8 @@ export const treeShape = (
 	const interval = (name: "start" | "end"): LawField =>
 		drawnOfTree(t.fields.find((g) => g.name === name))
 	const start = interval("start")
-	/** A root field is a caller field, or a key generation of the relation, every member's own generated over the
-	 * reads its caller states, the root's by the tree's foreign keys. */
+	/** A root field is a caller field, or a key generation of the relation, the root's generated over the reads its
+	 * caller states and every member's its parent's, its key's CHECK proving it the member's own reads' generation. */
 	const root = mapNonEmpty(s.root, (name) => {
 		const f = relationField(t, name, loc)
 		return f.writing.kind === "caller" || f.writing.kind === "keyGenerated"

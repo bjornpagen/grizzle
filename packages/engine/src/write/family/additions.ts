@@ -326,9 +326,8 @@ export type FreshGroups =
  * (write/family/nesting.ts), so such a member meets a stored row at its key only where its owner already stood with
  * members, whose value the inserted owner's differs from: the conflict is its owner's key's, never a slot the caller
  * named, since grizzle draws the index: a session opened at a key that stands with members is refused at the
- * session's primary key, never its member's. A member whose group field is a key generation over its own fields is
- * keyed by what it states, and names its own key's law: its group may name another stored owner than the one it is
- * nested under, a line off its document's path at the stored document its path names, whose conflict is the line's.
+ * session's primary key, never its member's. A group field that is a key generation is its owner's key too
+ * (analysis/theory/fill.ts generatedAt), its key's CHECK refusing a member whose own reads generate another.
  */
 export type MemberKey =
 	| { readonly kind: "own" }
@@ -355,8 +354,7 @@ export const memberKeyOf = (
 				(k) =>
 					(f.shape.kind === "ordered" && k.name === f.shape.index.field.name) ||
 					f.group.some((g) => g.member.name === k.name)
-			) &&
-			f.group.every((g) => g.member.writing.kind !== "keyGenerated")
+			)
 	)
 	return sequence === undefined
 		? { kind: "own" }

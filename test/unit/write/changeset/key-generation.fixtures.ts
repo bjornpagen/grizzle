@@ -573,9 +573,9 @@ export const nestingFillsFirst = (
 
 /**
  * Node(k, p, label), a tree of itself keyed by (k, d, start), d = `p mod classes` its key generation, its root fields
- * (k, d): a self-family whose members' group holds the relation's own key generation (INTERFACE §3 form a), so each
- * node states its own p and the walk generates its d from it, never copying its parent's; its foreign key and its
- * key's CHECK prove the two agree, the statement's to refuse.
+ * (k, d): a self-family whose members' group holds the relation's own key generation (INTERFACE §3 form a): the root's
+ * d generated from its own p, and every node's its parent's, as a member's group is its owner's key, so its key's CHECK
+ * refuses a node whose own p generates another d, the statement's to refuse.
  */
 const Node = relation.generated(
 	"Node",
@@ -658,8 +658,8 @@ type NodeRow = {
 	readonly next: bigint
 }
 
-/** A tree's rows as the model fills them: the root at start 0, its parent itself, each child a leaf after it, each d
- * generated from the node's own p. */
+/** A tree's rows as the model fills them: the root at start 0, its parent itself, each child a leaf after it, every d
+ * the root's, generated from its p. */
 const treeRows = (t: TreeFact): ReadonlyArray<NodeRow> => [
 	{
 		k: t.k,
@@ -675,7 +675,7 @@ const treeRows = (t: TreeFact): ReadonlyArray<NodeRow> => [
 	},
 	...Arr.map(t.children, (c, i) => ({
 		k: t.k,
-		d: generationOf(c.p),
+		d: generationOf(t.root.p),
 		start: BigInt(i + 1),
 		p: c.p,
 		label: c.label,
@@ -735,9 +735,9 @@ export type TreeKeyFeature =
 /**
  * The tree property over one case: each stratum's nested insert is refused, by Node's primary key, exactly where two of
  * its distinct trees share a filled key, the root's or a node's, and their rows there differ, its witness that key; and
- * where none do, its rows are every distinct tree's, as the model fills them, each node's d generated from its own p,
- * and one row of two trees' that are one row, the stratum's rows a set (two such nodes under roots of other keys are
- * the statement's to refuse, at the tree's foreign key).
+ * where none do, its rows are every distinct tree's, as the model fills them, each node's d its root's, and one row of
+ * two trees' that are one row, the stratum's rows a set (a node whose own p generates another d is the statement's to
+ * refuse, at its key's CHECK).
  */
 export const treeFillsFirst = (
 	strata: ReadonlyArray<ReadonlyArray<TreeFact>>,
@@ -830,7 +830,7 @@ export const treeFillsFirst = (
 			assertThat(
 				held,
 				multisetOf<(typeof held)[number]>(Arr.dedupeWith(Arr.flatMap(trees, treeRows), sameRow)),
-				"each node holds its root's k and the d its own p generates, at its place"
+				"each node holds its root's k and d, at its place"
 			)
 		}
 	})

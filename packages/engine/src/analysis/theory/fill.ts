@@ -383,8 +383,10 @@ const entriesAt = (
  * fill evaluates here: PostgreSQL alone computes it, and a column here that reads it is refused as reading a column no
  * fill that writes it reaches. A key generation (ir/law.ts FieldWriting `keyGenerated`) is a column grizzle writes,
  * which PostgreSQL never computes, so it is laid out at every position: its generation reads caller fields alone, each
- * laid out wherever its row is, and it is generated so even where it is its member's group field, a flat member's own
- * key generation, never copied from its owner (its axis's foreign key and its CHECK prove the two agree).
+ * laid out wherever its row is. Every column `entries` writes is written by its entry, at the generation's place: a
+ * member's group field is its owner's key (rule `owner`), a key generation among them, so a nesting places each member
+ * in the group of the owner it is nested under, and its key's CHECK (laws/model/plan.ts keyGenerationCheck) refuses a
+ * member whose own reads generate another value, a line whose path is not its document's.
  */
 const generatedAt = (
 	relation: LawRelation,
@@ -427,7 +429,7 @@ const generatedAt = (
 		}
 	}
 	for (const [key, entry] of entries) {
-		laid.getOrInsert(key, entry)
+		laid.set(key, entry)
 	}
 	return laid
 }

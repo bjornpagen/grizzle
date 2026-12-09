@@ -115,11 +115,12 @@ export const aNestedInsertOverAKeyGenerationKeysEachOwnerAndItsMembersByTheFille
 	)
 
 /**
- * A nested insert of a tree whose primary key holds a key generation, its root fields among it, generates each node's
- * key generation from the node's own reads (INTERFACE §3 form a): it refuses exactly where two distinct trees of a
- * stratum meet at a filled key, by the tree's primary key, and else every node holds its root's k and its own d.
+ * A nested insert of a tree whose primary key holds a key generation, its root fields among it, generates its root's
+ * key generation from the root's own reads and keys every node by its root's (INTERFACE §3 form a): it refuses exactly
+ * where two distinct trees of a stratum meet at a filled key, by the tree's primary key, and else every node holds its
+ * root's k and d.
  */
-export const aNestedTreeOverAKeyGenerationGeneratesEachNodesKeyFromItsOwnReads = property.explore(
+export const aNestedTreeOverAKeyGenerationKeysEveryNodeByItsRootsGeneration = property.explore(
 	steeredAt(treeCaseGen, {
 		"two trees at one filled key their reads tell apart": treeCollidingGen
 	}),
@@ -134,12 +135,12 @@ export const aNestedTreeOverAKeyGenerationGeneratesEachNodesKeyFromItsOwnReads =
 		check: (_, c: Case<TreeKeyFeature>) => (strata) => treeFillsFirst(strata, c),
 		oracle: {
 			kind: "specification",
-			name: "each node's key filled first: its root's k, p mod 3 of its own p, its pre-order start"
+			name: "each node's key filled first: its root's k, p mod 3 of its root's p, its pre-order start"
 		},
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/write/changeset/key-generation.test.ts#aNestedTreeOverAKeyGenerationGeneratesEachNodesKeyFromItsOwnReads:-:1.2.1.0.0.1.5.1.1.1.0.2.5.1.0.0"
+					"test/unit/write/changeset/key-generation.test.ts#aNestedTreeOverAKeyGenerationKeysEveryNodeByItsRootsGeneration:-:1.2.1.0.0.1.5.1.1.1.0.2.5.1.0.0"
 				),
 				reason:
 					"one node at one filled key under parents of other counts, two rows by the tree's count copy",
@@ -149,9 +150,9 @@ export const aNestedTreeOverAKeyGenerationGeneratesEachNodesKeyFromItsOwnReads =
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/fill.ts",
-				original: "\t\tif (laidOut) {",
-				replacement: "\t\tif (laidOut && !entries.has(columnKey(column))) {",
-				why: "A member's key generation its group holds is copied from its owner, never generated from its own reads: a tree node's d is its root's, whatever its own p (analysis/theory/fill.ts generatedAt)."
+				original: "\t\tlaid.set(key, entry)\n",
+				replacement: "\t\tlaid.getOrInsert(key, entry)\n",
+				why: "A member's key generation its group holds generated from its own reads, never copied from its owner: a node whose p generates another d than its root's stands in another tree's group (analysis/theory/fill.ts generatedAt)."
 			}
 		]
 	}

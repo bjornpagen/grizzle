@@ -30,7 +30,6 @@ import type { LawId } from "#compiler/core/ids.ts"
 import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import {
 	Doc,
-	docLines,
 	Line,
 	type DocRow,
 	docPutAfter,
@@ -39,7 +38,6 @@ import {
 	familyCaseGen,
 	familyRowsOf,
 	groupKey,
-	nodes,
 	setAfter,
 	setCaseGen,
 	setKey,
@@ -389,7 +387,8 @@ type FamilyFeature =
  * A family over a key generation groups its members by the owner's digest, a flat member's its own generation over the
  * path it states and a note's the owner's copied as stored, and a tree's by its root's: inserts nest, a title's put
  * cascades to every copy with each member's CHECK holding, an owner's delete takes its members, and a member whose
- * path's digest is not its owner's is refused by the family's owner axis.
+ * path's digest is not its owner's is refused by its key's CHECK, since it stands in the group of the owner it is nested
+ * under: two documents whose lines' paths cross, each the other's, are refused, never stored with their lines swapped.
  *
  * The box: Doc (package, path, title), keyed by (package, pathDigest), its ordered lines, each stating a path, its own
  * key generation's read, and its ordered notes, which state none and hold the document's digest copied, each member
@@ -404,7 +403,7 @@ type FamilyFeature =
  * first, then its inserts; an insert at a stored or another inserted owner's key that differs from it is refused on
  * that owner's primary key, an exact repeat of a stored document, its groups included, is met and changes nothing, as
  * does a stored document or tree the stratum deletes and inserts again exactly (a row one stratum both adds and deletes
- * stays), and a member whose path's digest is not its owner's is refused on its family's law; otherwise every document,
+ * stays), and a member whose path's digest is not its owner's is refused on its own key; otherwise every document,
  * line, note and node after it is the model's, and after
  * the title put, a stratum of its own, each line and note carries its document's title, each digest the model's.
  */
@@ -564,9 +563,9 @@ export const aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest = proper
 										const lawOf: Readonly<Record<FamilyBreach, LawId>> = {
 											"doc key": names.primaryKeyLaw(Doc),
 											"tree key": names.primaryKeyLaw(TreeNode),
-											"line axis": names.lawOf(docLines),
+											"line axis": names.primaryKeyLaw(Line),
 											"line key": names.primaryKeyLaw(Line),
-											"node axis": names.lawOf(nodes)
+											"node axis": names.primaryKeyLaw(TreeNode)
 										}
 										const named = Arr.map(namedLaws(outcome.refused), names.reported)
 										assert.ok(
@@ -674,7 +673,7 @@ export const aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest = proper
 					"test/pg/write/generated-pk/generated-pk.test.ts#aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest:-:1.0.0.0.0.0.0.1.0.1.0.0.1.0.0.1.0.1.0.0.1.0.0.0.0.1.0.0.1.1.0.1.0.0"
 				),
 				reason:
-					"a tree inserted under root a/x whose grandchild states A/x, a member off its root's path, at start 2, beside a stored tree rooted at A/x with a node at start 2: the grandchild is keyed by the path it states, so it breaks TreeNode's primary key and the node axis at once, and grizzle states the key, which the model never counted, naming the axis alone (census 4's rotating case 141)",
+					"a tree inserted under root a/x whose grandchild states A/x, a member off its root's path, at start 2, beside a stored tree rooted at A/x with a node at start 2: the grandchild stands in its root's group, so its key's CHECK refuses it, TreeNode's primary key, never a stored tree's node it meets by its own path (census 4's rotating case 141)",
 				since: "2026-11-29"
 			},
 			{
@@ -682,7 +681,7 @@ export const aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest = proper
 					"test/pg/write/generated-pk/generated-pk.test.ts#aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest:-:1.0.1.0.0.1.0.0.0.0.1.0.0.0.0.1.1.0.1.1.0.0.0.0"
 				),
 				reason:
-					"a document a/x inserted with a line off its path, A/x, beside a stored document A/x holding a line at index 0: the line's group is a key generation over its own path, so it meets the stored document's line at its key, Line's conflict, which the sequence-member rule (655f1573) named as Doc's primary key with A/x's key, a document the write never stated",
+					"a document a/x inserted with a line off its path, A/x, beside a stored document A/x holding a line at index 0: the line stands in a/x's group, so its key's CHECK refuses it on Line's primary key, never as Doc's key at A/x, a document the write never stated",
 				since: "2026-11-30"
 			},
 			{
@@ -700,21 +699,22 @@ export const aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest = proper
 				reason:
 					"a tree p a/X inserted as its stored root alone, label 5, beside the stored tree whose root holds a child: the inserted root differs from the stored one in its count of children and its interval, so it is refused on TreeNode's key, which the model once called unchanged, comparing a node's path, label and parent alone",
 				since: "2026-12-02"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/generated-pk/generated-pk.test.ts#aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest:-:0.0.2.0.2.0.0.1.1.1.1.0.0.1.1.0.0.1.1.0.2.0.0.0.0"
+				),
+				reason:
+					"documents a/X and a long A/x… inserted together, each with one line stating the other's path: a line generating its own digest stood in the other document's group, so both counts and both axes held and the write was accepted with the lines swapped, where each line breaks its own document's axis",
+				since: "2026-12-09"
 			}
 		],
 		kills: [
 			{
-				file: "packages/engine/src/write/family/additions.ts",
-				original: '\t\t\tf.group.every((g) => g.member.writing.kind !== "keyGenerated")\n',
-				replacement: "\t\t\ttrue\n",
-				why: "A member keyed by a key generation over its own path refused as its owner's key: a line off its document's path meeting a stored document's line is named Doc's primary key, at a document the write never stated."
-			},
-			{
 				file: "packages/engine/src/analysis/theory/fill.ts",
-				original:
-					'\t\tif (field.writing.kind !== "generated" && field.writing.kind !== "keyGenerated") {',
-				replacement: '\t\tif (field.writing.kind !== "generated") {',
-				why: "A member's digest copied instead of generated: the walk lays out no key generation, so a line's or a node's group takes its owner's digest whatever path it states, and one whose path is not its owner's is refused by its own CHECK, not its family's axis."
+				original: "\t\tlaid.set(key, entry)\n",
+				replacement: "\t\tlaid.getOrInsert(key, entry)\n",
+				why: "A member's key generation generated from its own path where its group is its owner's key: a line whose path is another document's stands in that document's group, so two documents whose lines cross are stored with their lines swapped."
 			}
 		]
 	}

@@ -132,7 +132,7 @@ export const SetString = relation.generated(
 	(r) => ({ valueDigest: generated(sha256, Crypto.sha256(r.value)) })
 )
 
-export const docLines = ordered(on(Line, "package", "pathDigest", "at"), fin(Doc, "lines"))
+const docLines = ordered(on(Line, "package", "pathDigest", "at"), fin(Doc, "lines"))
 const docNotes = ordered(on(Note, "package", "pathDigest", "at"), fin(Doc, "notes"))
 const lineTitle = contained(
 	on(Line, "package", "pathDigest", "docTitle"),
@@ -142,7 +142,7 @@ const noteTitle = contained(
 	on(Note, "package", "pathDigest", "docTitle"),
 	on(Doc, "package", "pathDigest", "title")
 )
-export const nodes = tree(on(TreeNode, "parent", "at"), fin(TreeNode, "children"), {
+const nodes = tree(on(TreeNode, "parent", "at"), fin(TreeNode, "children"), {
 	root: ["package", "pathDigest"]
 })
 
@@ -556,7 +556,7 @@ const preorder = (t: TreeRow): ReadonlyArray<PlacedNode> => {
  * Why a family stratum is refused, each the law the model names: a document inserted at a stored key it differs from,
  * a tree inserted at a stored key, or either at another inserted one's, or a tree's member off its root's path at a node
  * of the tree its path names (the owner's primary key, TreeNode's keyed by the path each node states and its start); a line, or a tree's member, whose path's digest is not its
- * owner's (the family's owner axis: the member's own key generation over its own path meets no owner); two inserted
+ * owner's (its own primary key, whose CHECK holds the digest its owner's group gives it equal to its own path's); two inserted
  * lines at one key, their package, the digest of the path each states and their place in their documents, or an
  * inserted line at a stored line's key that differs from it, the lines of a document refused on its key among them
  * (Line's primary key).
@@ -581,7 +581,7 @@ const sameDoc = (a: DocRow, b: DocRow): boolean =>
 /**
  * What a family stratum does (familyCaseGen): its deletions first, then its inserts. An insert at a stored or another
  * inserted owner's key that differs from it is refused on the owner's primary key, and a member whose path's digest is
- * not its owner's on its family's law, two lines at one key on Line's, a document's refused on its key among them, and two tree nodes at one key on TreeNode's, a
+ * not its owner's on its own key, two lines at one key on Line's, a document's refused on its key among them, and two tree nodes at one key on TreeNode's, a
  * member off its root's path at a node of the tree its path names among them (FamilyBreach). An insert that repeats a stored document exactly, its title and
  * its groups, the lines and notes it nests, changes nothing and meets it (docs/reads-and-writes.md "Rows an insertion met"),
  * and so does a tree node equal at every field to the stored node at its key: a tree inserted again as it is stored
