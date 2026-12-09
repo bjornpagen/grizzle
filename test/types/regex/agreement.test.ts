@@ -1,4 +1,4 @@
-import { property } from "@bjornpagen/testing/property"
+import { property, ReplayToken } from "@bjornpagen/testing/property"
 /**
  * The regex agreement (test/types/regex/agreement.ts): over drawn str.regex calls, a literal call typechecks exactly
  * when the engine admits its pattern, the declared classes apart; a finite language within the scan infers exactly its
@@ -40,8 +40,21 @@ export const regex = agreement(
 			kind: "second-implementation",
 			name: "the engine's admission of each pattern, and ECMAScript's acceptance of each member"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken("test/types/regex/agreement.test.ts#regex:-:0.0.1.1.1.0.3.0.1.1.0.e.0"),
+				reason:
+					'str.regex("[a-\u200B]", "u"), a class range up to the zero-width space, which the engine admits: the types refused it as "Range \'a-\\0\' is out of order", the scan\'s stand-in for U+200B being NUL, ASCII\'s first code point, which ArkRegex 0.0.21 orders a range by (rotating seed 0xaf4f867d, case 187, the full suite at 665782f4)',
+				since: "2026-12-09"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/types/fields/source.ts",
+				original: '\treadonly standIn: "\\uDBFF"',
+				replacement: '\treadonly standIn: "\\u0000"',
+				why: "The scan writes the zero-width space as NUL, ASCII's first code point, so ArkRegex reads a class range ending at it as out of order: the types refuse [a-\u200B], which the engine admits; the kept case fails."
+			},
 			{
 				file: "packages/engine/src/types/fields/regex.ts",
 				original: "\t\t\t\t: OnePlaceholderPerRun<regex.infer<N, F>>",

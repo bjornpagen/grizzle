@@ -4,6 +4,7 @@ import type {
 	LanguageCount,
 	Rejected,
 	RewriteSource,
+	TrailUnits,
 	ValidatedSource,
 	ZeroWidthSpace
 } from "#compiler/types/fields/source.ts"
@@ -141,15 +142,30 @@ type Rebuilt<T extends string, Out extends string, R extends PlaceholderRun> = s
 				: `${Out}${RunPlaceholder<R>}`
 		: Restored<T, `${Out}${RunPlaceholder<R>}`>
 
+/** True when the code unit U is a trail surrogate, never otherwise: one of TrailUnits' texts holds it. */
+type IsTrail<U extends string> = TrailUnits extends infer Texts
+	? Texts extends `${string}${U}${string}`
+		? true
+		: never
+	: never
+
 /**
  * Out followed by a member's text with each stand-in written back as the zero-width space it stands for
- * (types/fields/source.ts), one step per stand-in.
+ * (types/fields/source.ts), one step per stand-in: a stand-in followed by a trail is the lead of a code point past the
+ * Basic Multilingual Plane, kept as written.
  */
 type Restored<
 	T extends string,
 	Out extends string
 > = T extends `${infer Before}${ZeroWidthSpace["standIn"]}${infer After}`
-	? Restored<After, `${Out}${Before}${ZeroWidthSpace["marker"]}`>
+	? Restored<
+			After,
+			`${Out}${Before}${After extends `${infer Next}${string}`
+				? [IsTrail<Next>] extends [never]
+					? ZeroWidthSpace["marker"]
+					: ZeroWidthSpace["standIn"]
+				: ZeroWidthSpace["marker"]}`
+		>
 	: `${Out}${T}`
 
 /** Every member of an inferred host type rebuilt. */
