@@ -371,20 +371,23 @@ const listedFragment = (
 	| undefined => ownedEntry(value, "fragment")
 
 /**
- * Each fragment a level lists is the level's as it was built: no statement of the schema, at any of its levels or of
- * another fragment it lists, decides how one of the fragment's relations is written unless it is one of the
- * fragment's own (fragment.ts fragmentReach).
+ * Each fragment a level lists, and each a level below it lists, is the level's as it was built: no statement of the
+ * schema, at any of its levels or of another fragment it lists, decides how one of the fragment's relations is written
+ * unless it is one of the fragment's own (fragment.ts fragmentReach). A level's own fragments are held to its own
+ * statements and every level's below it; a lower level's fragments were held to the statements at and below their
+ * level when it was built, so here to the level's own statements alone.
  */
 const reachesListed = (
 	fragments: ReadonlyArray<FragmentContent>,
 	below: SchemaContent | undefined,
 	statements: ReadonlyArray<LevelStatement>
 ): void => {
-	if (fragments.length === 0) {
-		return
-	}
-	const written: Array<CanonicalStatement> = statements.map((st) => st.canonical)
+	const own: ReadonlyArray<CanonicalStatement> = statements.map((st) => st.canonical)
+	const written: Array<CanonicalStatement> = [...own]
 	for (let at = below; at !== undefined; at = at.below) {
+		for (const f of at.fragments) {
+			fragmentReach(f, own)
+		}
 		appendAll(written, at.canonical)
 	}
 	for (const f of fragments) {
