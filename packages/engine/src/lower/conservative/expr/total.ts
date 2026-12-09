@@ -19,7 +19,7 @@ import {
 	binary32MinExponent,
 	binary32Precision
 } from "#compiler/scalar/values/float.ts"
-import type { Expr, OperandSelect, Select } from "#compiler/sql/ast.ts"
+import type { Expr, FromItem, OperandSelect } from "#compiler/sql/ast.ts"
 import {
 	and,
 	between,
@@ -424,14 +424,54 @@ const isAtom = (e: Expr): boolean =>
 		: e.kind === "column" || e.kind === "param" || e.kind === "literal" || e.kind === "domainValue"
 
 /**
- * The one row of an operation's operands, SELECT a, b, fenced (sql/ast.ts Fence). The fence keeps PostgreSQL's planner from pulling the
- * row up into the subquery that reads it, which would put a copy of each operand at each of its references and plan
- * the copies' own bindings again, so nesting would cost exponential planning time.
+ * The one row of an operation's operands, SELECT a, b FROM <from>, fenced (sql/ast.ts Fence), read as the derived
+ * table __operands(c1, c2, ...), its columns the generated c<n> names every stage's columns take (operand). `from` is
+ * none for a binding's own operands, and the stage before it for a stage that computes from it (exactQuotient). The
+ * fence keeps PostgreSQL's planner from pulling the row up into the subquery that reads it, which would put a copy of
+ * each operand at each of its references and plan the copies' own bindings again, so nesting would cost exponential
+ * planning time.
  */
-const operandRow = (operands: NonEmptyReadonlyArray<Expr>): Select => ({
-	...select(provedCore("oneRow", mapNonEmpty(operands, target), [], [])),
-	fence: "barrier"
-})
+const operandStage = (
+	operands: NonEmptyReadonlyArray<Expr>,
+	from: ReadonlyArray<FromItem>
+): FromItem =>
+	derived(
+		namedQuery(
+			{
+				...select(provedCore("oneRow", mapNonEmpty(operands, target), from, [])),
+				fence: "barrier"
+			},
+			mapNonEmpty(operands, (_, i) => operandName(i))
+		),
+		operandsAlias,
+		false
+	)
+
+/** The name of a stage's `i`th operand (operandStage): its row's generated column c<i + 1>. */
+const operandName = (i: number): string => `c${i + 1}`
+
+/** The `i`th operand of the stage a core reads (operandStage). */
+const operand = (i: number): Expr => col(operandsAlias, operandName(i))
+
+/**
+ * `form` over the operands of the stage `operands` makes from `from` (operandStage), as a one-row scalar subquery, a
+ * binding (isOperandBinding); undefined where `form` is.
+ */
+const boundOver = <F extends Expr | undefined>(
+	operands: NonEmptyReadonlyArray<Expr>,
+	from: ReadonlyArray<FromItem>,
+	form: (operands: NonEmptyReadonlyArray<Expr>) => F
+): F | Expr => {
+	const body = form(mapNonEmpty(operands, (_, i) => operand(i)))
+	return body === undefined
+		? body
+		: {
+				kind: "subquery",
+				query: operandSelect(
+					provedCore("oneRow", [target(body)], [operandStage(operands, from)], [])
+				)
+			}
+}
 
 /**
  * A rendering that names its operands several times, over operands rendered once: inline where every operand is an
@@ -445,27 +485,7 @@ const operandRow = (operands: NonEmptyReadonlyArray<Expr>): Select => ({
 const bindOperands = <F extends Expr | undefined>(
 	sqlArgs: NonEmptyReadonlyArray<Expr>,
 	form: (operands: NonEmptyReadonlyArray<Expr>) => F
-): F | Expr => {
-	if (sqlArgs.every(isAtom)) {
-		return form(sqlArgs)
-	}
-	const names = mapNonEmpty(sqlArgs, (_, i) => `c${i + 1}`)
-	const body = form(mapNonEmpty(names, (name) => col(operandsAlias, name)))
-	if (body === undefined) {
-		return body
-	}
-	return {
-		kind: "subquery",
-		query: operandSelect(
-			provedCore(
-				"oneRow",
-				[target(body)],
-				[derived(namedQuery(operandRow(sqlArgs), names), operandsAlias, false)],
-				[]
-			)
-		)
-	}
-}
+): F | Expr => (sqlArgs.every(isAtom) ? form(sqlArgs) : boundOver(sqlArgs, [], form))
 
 /** Whether a query is an operation's operand binding (bindOperands): a core whose first FROM item is its operand row. */
 export const isOperandBinding = (query: OperandSelect): boolean => {
@@ -546,9 +566,13 @@ export const exactNumeric = (e: Expr, carrier: ExactCarrier): Expr => {
  * call among them, must.
  */
 const roundedOnce = (n: Expr, carrier: "float4" | "float8"): Expr =>
-	bindOperands([n], ([v]) =>
+	bindOperands([n], rounded(carrier))
+
+/** roundToFloat of a bound value (bindOperands, boundOver), its zero the zero of its sign. */
+const rounded =
+	(carrier: "float4" | "float8") =>
+	([v]: NonEmptyReadonlyArray<Expr>): Expr =>
 		roundToFloat(v, carrier, signedZeroOf(v, carrier, floatLit(0, carrier)))
-	)
 
 /**
  * The correctly rounded quotient of two finite floats, the divisor nonzero, from their exact values: the quotient
@@ -556,19 +580,27 @@ const roundedOnce = (n: Expr, carrier: "float4" | "float8"): Expr =>
  * toward its sign where it was inexact (a sticky half unit), then scaled back exactly and rounded once. Every point at
  * which the carrier's rounding changes, a tie among them, is a multiple of 10^(emin - p), so a quotient on one is
  * exact at that scale, and an inexact one and its sticky half unit lie strictly between the same two multiples, where
- * no rounding changes, and round alike. The value rounded is bound once (roundedOnce).
+ * no rounding changes, and round alike. It is computed in stages, each a fenced row the next reads (operandStage): the
+ * operands' exact values, each a double's bits read apart once (sql/build.ts exactNumericOfDouble), which the
+ * division, the remainder and the signs read; the value to round; and its rounding. No stage holds a binding of its
+ * own, so a statement that names the quotient twice, a set of facts grouping by it, prints both alike.
  */
 const exactQuotient = (x: Expr, y: Expr, carrier: "float4" | "float8"): Expr => {
 	const { quotientScale, halfUnit } = thresholds[carrier]
-	const scaled = binary("*", exactNumeric(x, carrier), quotientScale)
-	const divisor = exactNumeric(y, carrier)
+	const dividend = operand(0)
+	const divisor = operand(1)
+	const scaled = binary("*", dividend, quotientScale)
 	const truncated = call("div", [scaled, divisor])
 	const sticky = caseOf(
 		[[eq(call("mod", [scaled, divisor]), numericInteger(0n)), numericInteger(0n)]],
-		binary("*", call("sign", [exactNumeric(x, carrier)]), call("sign", [divisor]))
+		binary("*", call("sign", [dividend]), call("sign", [divisor]))
 	)
 	const doubled = binary("+", binary("*", truncated, numericInteger(2n)), sticky)
-	return roundedOnce(binary("*", doubled, halfUnit), carrier)
+	return boundOver(
+		[binary("*", doubled, halfUnit)],
+		[operandStage([exactNumeric(x, carrier), exactNumeric(y, carrier)], [])],
+		rounded(carrier)
+	)
 }
 
 /**

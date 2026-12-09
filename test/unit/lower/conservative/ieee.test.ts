@@ -71,8 +71,9 @@ export const iEEE754FormsRenderANestedFloatExpressionInSQLWhoseSizeIsLinearInIts
 		kills: [
 			{
 				file: "packages/engine/src/lower/conservative/expr/total.ts",
-				original: "\tif (sqlArgs.every(isAtom)) {\n\t\treturn form(sqlArgs)\n\t}",
-				replacement: "\treturn form(sqlArgs)",
+				original:
+					"): F | Expr => (sqlArgs.every(isAtom) ? form(sqlArgs) : boundOver(sqlArgs, [], form))\n",
+				replacement: "): F | Expr => form(sqlArgs)\n",
 				why: "A guarded form names its compound operands inline, each as often as it reads them; the linear size search fails."
 			}
 		]
