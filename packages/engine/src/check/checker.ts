@@ -266,13 +266,13 @@ interface ParentColumn {
 }
 
 /**
- * A bound value's term in an import's key (ImportTerm): a parameter by its name, a constant by its value and the type
- * its bind entry states, an outer value by the node and the column it is read through, and the rows of a query a
- * relation parameter is bound to by that query's own import's term.
+ * A bound value's term in an import's key (ImportTerm): a parameter by its name, a constant by its value and what its
+ * bind entry states of it (StatedConstant), an outer value by the node and the column it is read through, and the rows
+ * of a query a relation parameter is bound to by that query's own import's term.
  */
 type BoundTerm =
 	| readonly ["param", string]
-	| readonly ["literal", LiteralDesc, Typing]
+	| readonly ["literal", LiteralDesc, StatedConstant]
 	| readonly ["column", NodeId, string]
 	| readonly ["rows", ImportTerm]
 
@@ -429,16 +429,26 @@ interface ParentScope {
 }
 
 /**
- * What an imported query's scalar parameter is bound to: one of the importer's own parameters, a typed constant, or an
- * outer value read through a column of the importer's region. A constant carries the bind entry where it was written:
- * it is admitted at the imported parameter's declared type, and a refusal of it names the bind entry.
+ * What a bind entry states of the constant it binds: its type, with the constant parsed at it where the entry is read
+ * (`statedConstant`), so a constant that is no value of the type is refused there (DomainLiteral), wherever the
+ * parameter is used; or nothing, a bare constant, which each use types.
+ */
+type StatedConstant =
+	| { readonly kind: "typed"; readonly type: ScalarType; readonly literal: TypedLiteral }
+	| { readonly kind: "untyped" }
+
+/**
+ * What an imported query's scalar parameter is bound to: one of the importer's own parameters, a constant, or an
+ * outer value read through a column of the importer's region. A constant carries the bind entry where it was written
+ * and what the entry states of it (StatedConstant): each use admits it at the use's own type (boundConstant), and a
+ * refusal of it names the bind entry.
  */
 type ScalarBinding =
 	| { readonly kind: "param"; readonly cell: ParamCell }
 	| {
 			readonly kind: "literal"
 			readonly value: LiteralDesc
-			readonly stated: Typing
+			readonly stated: StatedConstant
 			readonly loc: SourceLoc
 	  }
 	| ({ readonly kind: "column" } & Outer)
@@ -465,6 +475,19 @@ type BindValue =
 			readonly query: ResolvedQuery
 			readonly values: ReadonlyMap<string, BindValue>
 	  }
+
+/** A bind entry's constant at the type it states (StatedConstant): parsed at it, refused where it is no value of it. */
+const statedConstant = (
+	schema: SchemaReading,
+	value: LiteralDesc,
+	type: ScalarType,
+	loc: SourceLoc,
+	patterns: PatternAutomata
+): StatedConstant => ({
+	kind: "typed",
+	type,
+	literal: schema.literal(value, type, loc, patterns, "stored")
+})
 
 /**
  * A bound constant at a use of `type`: the use's literal, refused when the bind entry states a type the use's is not
@@ -4992,7 +5015,16 @@ class RuleCheck {
 			return {
 				kind: "literal",
 				value: term.value,
-				stated: term.type === undefined ? untyped : typed(this.cx.fieldType(term.type, loc)),
+				stated:
+					term.type === undefined
+						? { kind: "untyped" }
+						: statedConstant(
+								this.cx.schema,
+								term.value,
+								this.cx.fieldType(term.type, loc),
+								loc,
+								this.cx.patterns
+							),
 				loc
 			}
 		}
@@ -5860,18 +5892,24 @@ class RuleCheck {
 			type: c.type,
 			literal: undefined
 		})
-		const literal = (value: LiteralDesc, typing: Typing, at: SourceLoc): TermOut => {
-			const admitted = typing.kind === "typed" ? typing.type : this.cx.bareLiteralType(value, at)
-			const lit = this.cx.schema.literal(value, admitted, at, this.cx.patterns, "stored")
+		/** A literal admitted at `admitted` as `lit`, its head literal `head`. */
+		const parsed = (lit: TypedLiteral, admitted: ScalarType, head: HeadLiteral): TermOut => {
 			const type =
 				lit.kind === "numeric" && isComputedNumeric(admitted)
 					? literalNumeric(lit.value.parts)
 					: admitted
-			const head: HeadLiteral =
+			return { expr: this.cx.emit(literalSpec(lit, type)), type, literal: head }
+		}
+		const literal = (value: LiteralDesc, typing: Typing, at: SourceLoc): TermOut => {
+			const admitted = typing.kind === "typed" ? typing.type : this.cx.bareLiteralType(value, at)
+			const lit = this.cx.schema.literal(value, admitted, at, this.cx.patterns, "stored")
+			return parsed(
+				lit,
+				admitted,
 				typing.kind === "typed"
 					? { kind: "fixed", literal: lit }
 					: { kind: "bare", literal: lit, value, loc: at }
-			return { expr: this.cx.emit(literalSpec(lit, type)), type, literal: head }
+			)
 		}
 		if (h.kind === "var" || h.kind === "parent") {
 			return column(this.#leaf(h, loc))
@@ -5880,7 +5918,7 @@ class RuleCheck {
 			return literal(h.value, this.#literalTermType(h, targetType, loc), loc)
 		}
 		if (h.kind === "param") {
-			return this.#paramTerm(h, loc, column, literal)
+			return this.#paramTerm(h, loc, column, literal, parsed)
 		}
 		if (h.kind === "absent") {
 			return refuse(
@@ -5939,13 +5977,14 @@ class RuleCheck {
 	/**
 	 * A parameter head term, emitted or written at its declared type, at which a written member's column enters its
 	 * field (member.ts checkMemberHeading); an import's parameter bound to a literal is that literal at the type it
-	 * states, else at the parameter's.
+	 * states, as its bind entry parsed it (StatedConstant), else at the parameter's.
 	 */
 	#paramTerm(
 		param: ParamExpr,
 		loc: SourceLoc,
 		column: (c: HeadingColumn) => TermOut,
-		literal: (value: LiteralDesc, typing: Typing, at: SourceLoc) => TermOut
+		literal: (value: LiteralDesc, typing: Typing, at: SourceLoc) => TermOut,
+		parsed: (lit: TypedLiteral, admitted: ScalarType, head: HeadLiteral) => TermOut
 	): TermOut {
 		const resolved = this.cx.resolveParam(param.cell, this.scope, loc)
 		const role: ParamRole = writtenTarget(this.scope.origin) === undefined ? "emit" : "write"
@@ -5960,13 +5999,12 @@ class RuleCheck {
 				}
 			}
 			case "literal":
-				return literal(
-					resolved.value,
-					typed(
-						resolved.stated.kind === "typed" ? resolved.stated.type : this.cx.paramType(param, loc)
-					),
-					resolved.loc
-				)
+				return resolved.stated.kind === "typed"
+					? parsed(resolved.stated.literal, resolved.stated.type, {
+							kind: "fixed",
+							literal: resolved.stated.literal
+						})
+					: literal(resolved.value, typed(this.cx.paramType(param, loc)), resolved.loc)
 			case "column":
 				return column(this.#paramColumn(param.cell, loc))
 		}
