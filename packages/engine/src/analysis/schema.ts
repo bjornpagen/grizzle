@@ -62,7 +62,7 @@ import type { GeneratedRule, LeafName } from "#compiler/core/causes.ts"
 import { type CompileError, malformedBy } from "#compiler/core/errors.ts"
 import { declaredFieldName, type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
-import { type LawId, StoredRelationName } from "#compiler/core/ids.ts"
+import { type LawId, type SchemaFingerprint, StoredRelationName } from "#compiler/core/ids.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { childLoc, labeledChildLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings, mapInput } from "#compiler/core/order.ts"
@@ -999,6 +999,11 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	)
 	/** Each role's reading over this schema (`roleOver`), read once whatever reads it over this base. */
 	readonly #roles = new WeakMap<OwnedRole, Result.Result<CheckedSchema<RoleWorld>, CompileError>>()
+	/** Each lower level's reading within this schema (`roleOver`), by its fingerprint, read once whatever role reads it. */
+	readonly #levels = new Map<
+		SchemaFingerprint,
+		Result.Result<CheckedSchema<RealityWorld>, CompileError>
+	>()
 
 	/**
 	 * Reality holds its stored relations: its rosters and closed relations first, which a generated field's expression
@@ -1677,8 +1682,11 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 * (schema/own.ts isOwnedLevelOf): its own schema's, or an installation's whose lower level it is over
 	 * (physical/install/plan.ts planInstallation), once per role whatever reads it over this schema: generate's workload
 	 * plan reads its world views' types (program/workload/compile.ts planWorkload), its change compile the role itself
-	 * (program/schema.ts roleArtifacts). A role over no level of this schema is a defect of its caller, which admitted
-	 * the role's login over a level of it (physical/install/compile.ts admittedSettings).
+	 * (program/schema.ts roleArtifacts). A role over a lower level is read over that level's reading within this schema
+	 * (RealityReading `within`), never over this one: a level reads only the levels below it, so the role holds exactly
+	 * its own level's rosters, closed relations and derived relations, as it does read over that level alone, and none of
+	 * a level above it. A role over no level of this schema is a defect of its caller, which admitted the role's login
+	 * over a level of it (physical/install/compile.ts admittedSettings).
 	 */
 	roleOver(
 		this: CheckedSchema<RealityWorld>,
@@ -1688,6 +1696,9 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			defect(
 				`the role ${role.name} is over ${role.base.name}, no level of ${this.owned.name}, read over its reading`
 			)
+		}
+		if (role.base.levels.length < this.owned.levels.length) {
+			return Result.flatMap(this.#levelOf(role.base), (level) => level.roleOver(role))
 		}
 		const known = this.#roles.get(role)
 		if (known !== undefined) {
@@ -1704,6 +1715,29 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				})
 		)
 		this.#roles.set(role, read)
+		return read
+	}
+
+	/**
+	 * The reading of `level`, a lower level of this schema, within this schema (RealityReading `within`), read once: it
+	 * serves each closed import this schema serves whose query reads relations of the level alone, as the level's own
+	 * reading serves its own programs' imports, and none that reads a level above it.
+	 */
+	#levelOf(
+		this: CheckedSchema<RealityWorld>,
+		level: Owned
+	): Result.Result<CheckedSchema<RealityWorld>, CompileError> {
+		const known = this.#levels.get(level.fingerprint)
+		if (known !== undefined) {
+			return known
+		}
+		const served = new Set(
+			[...this.#served.keys()].filter((q) =>
+				[...queryUses(q).relations].every((r) => level.relations[r] !== undefined)
+			)
+		)
+		const read = checkedReality(level, served, { kind: "within", installation: this })
+		this.#levels.set(level.fingerprint, read)
 		return read
 	}
 

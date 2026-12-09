@@ -125,6 +125,14 @@ export const aWholeViewsTableIsPlannedUnderOneAliasInEveryCompileThatReadsTheVie
 			{
 				...perModelAlias,
 				why: "A whole view's alias numbered by its relation's place in the law model the compile reads: a login's advice names each whole view's table by a name its body never plans it under, so PostgreSQL matches no atom of it (metis's logins below its configured level, VIEW-ALIAS)."
+			},
+			{
+				file: "packages/engine/src/analysis/schema.ts",
+				original:
+					'\t\tconst read = checkedReality(level, served, { kind: "within", installation: this })',
+				replacement:
+					'\t\tconst read = checkedReality(level, new Set(), { kind: "within", installation: this })',
+				why: "A role over a lower level is read over its level's reading serving no closed import: a served import of the level's own admits no canonical relation for its role, so its login reads the derivation's table nowhere its level admits the import."
 			}
 		]
 	})
