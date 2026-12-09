@@ -104,7 +104,7 @@ const shapePlan = (build: (name: string) => Shape, name: string) =>
 				)
 			)
 		)
-		const login = yield* Effect.fromResult(loadServed(file, shape.login.name))
+		const login = yield* Effect.fromResult(loadServed(file, shape.login.name, { kind: "stems" }))
 		return { drafted, shape, served: servedOf(login) }
 	})
 

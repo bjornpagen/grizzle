@@ -3,10 +3,15 @@ import * as Result from "effect/Result"
 import type { WriteEntry, WriteEntryParts } from "#adapter/apply/compile.ts"
 import { readBacks } from "#adapter/apply/readback.ts"
 import type { BoundReads, HostCall } from "#adapter/apply/run.ts"
+import { faultAt } from "#adapter/connection/config.ts"
 import { contextOver, type TypedContext } from "#adapter/db/claims.ts"
 import { rowOptions, toResult } from "#adapter/engine.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
-import { type CallInputRefused, ServedLoginRefused } from "#adapter/errors/failures.ts"
+import {
+	type CallInputRefused,
+	DbConfigRefused,
+	ServedLoginRefused
+} from "#adapter/errors/failures.ts"
 import { type PageRuntime, pageRuntimeOf } from "#adapter/page/template.ts"
 import { readParams } from "#adapter/reader/params.ts"
 import { type ParamCodecs, paramCodecs } from "#adapter/reader/relations.ts"
@@ -34,6 +39,8 @@ import {
 	memberFactsOf,
 	nominal,
 	recordsReader,
+	roleInSpace,
+	type RoleSpace,
 	rosterCodebook,
 	ServedPatterns
 } from "#compiler/plan/runtime.ts"
@@ -397,9 +404,10 @@ const loadMember = (
 	}
 }
 
-/** One role of the login, loaded under the file's above laws. */
+/** One role of the login, loaded under the file's above laws, the PostgreSQL role it enters `installed`. */
 const loadRole = (
 	role: ServedRoleForm,
+	installed: string,
 	file: ServedFile,
 	codes: Codebook,
 	bind: BindContext,
@@ -413,7 +421,7 @@ const loadRole = (
 		}
 		return {
 			name: role.name,
-			installed: role.installed,
+			installed,
 			contexts: Arr.map(role.contexts, (context) => contextOver(context, context.fields, codes)),
 			wire: role.wire,
 			members,
@@ -425,12 +433,40 @@ const loadRole = (
 const refusedFile = (reason: ServedLoginRefused): OpenError => new OpenError({ reason })
 
 /**
- * The served login a layer serves, loaded from its file as its served login read it (served/json.ts servedFile), for the
- * login named `name`: refused at stage config when the file is another login's; then everything its programs run,
- * rebuilt under the codebook of its own rosters (see the header). A form the file holds that its own compile would not
- * bind is a refusal at stage schema, which `grizzle check` keeps from any committed file.
+ * The PostgreSQL role the installation of role space `roles`, its DbConfig's (connection/config.ts ParsedConnection
+ * `roles`), installs for the stem a served file names, or the DbConfig's refusal at its role prefix, which takes the
+ * role past PostgreSQL's identifier limit (core/identity.ts roleInSpace).
  */
-export const loadServed = (file: ServedFile, name: string): Result.Result<LoadedLogin, OpenError> =>
+const installedRole = (roles: RoleSpace, stem: string): Result.Result<string, OpenError> => {
+	const role = roleInSpace(roles, stem)
+	return role.ok
+		? Result.succeed(role.value)
+		: Result.fail(
+				new OpenError({
+					reason: new DbConfigRefused(
+						faultAt(["DbConfig"], "rolePrefix", {
+							kind: "installedRole",
+							role: role.error.role,
+							limit: role.error.limit
+						})
+					)
+				})
+			)
+}
+
+/**
+ * The served login a layer serves, loaded from its file as its served login read it (served/json.ts servedFile), for the
+ * login named `name`, its roles installed in the role space `roles`, its DbConfig's: refused at stage config when the
+ * file is another login's, or a role it names takes past PostgreSQL's identifier limit under the config's role prefix;
+ * then everything its programs run, rebuilt under the codebook of its own rosters (see the header), each PostgreSQL
+ * role its installed name. A form the file holds that its own compile would not bind is a refusal at stage schema,
+ * which `grizzle check` keeps from any committed file.
+ */
+export const loadServed = (
+	file: ServedFile,
+	name: string,
+	roles: RoleSpace
+): Result.Result<LoadedLogin, OpenError> =>
 	Result.gen(function* () {
 		if (file.login !== name) {
 			return yield* new ServedLoginRefused({ login: name, file: file.login }).pipe(
@@ -438,28 +474,31 @@ export const loadServed = (file: ServedFile, name: string): Result.Result<Loaded
 				Result.fail
 			)
 		}
+		const role = yield* installedRole(roles, file.role)
 		const codes = rosterCodebook(file.rosters)
 		const bind: BindContext = { options: rowOptions, names: codeNames(codes) }
 		const patterns = ServedPatterns.of(file.matchers)
 		const [first, ...rest] = file.roles
-		const loaded = (role: ServedRoleForm) =>
-			Result.mapError(
-				loadRole(role, file, codes, bind, patterns),
-				(reason) => new OpenError({ reason })
+		const loaded = (served: ServedRoleForm) =>
+			Result.flatMap(installedRole(roles, served.installed), (installed) =>
+				Result.mapError(
+					loadRole(served, installed, file, codes, bind, patterns),
+					(reason) => new OpenError({ reason })
+				)
 			)
 		const head = yield* loaded(first)
-		const roles: Arr.NonEmptyArray<LoadedRole> = [head]
-		for (const role of rest) {
-			roles.push(yield* loaded(role))
+		const loadedRoles: Arr.NonEmptyArray<LoadedRole> = [head]
+		for (const served of rest) {
+			loadedRoles.push(yield* loaded(served))
 		}
 		return {
 			login: file.login,
 			base: file.base,
-			role: file.role,
+			role,
 			fingerprint: file.fingerprint,
 			prologue: file.prologue,
 			session: file.session,
-			roles,
+			roles: loadedRoles,
 			tables: file.tables,
 			live: file.live
 		}

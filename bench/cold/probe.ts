@@ -120,7 +120,7 @@ const main = Effect.gen(function* () {
 		if (!read.ok) {
 			throw new Error(`the served file does not read: ${read.error.message}`)
 		}
-		const loaded = loadServed(read.value, "server")
+		const loaded = loadServed(read.value, "server", { kind: "stems" })
 		phases["loadServedMs"] = since(t)
 		if (Result.isFailure(loaded)) {
 			throw new Error(`the served file does not load: ${String(loaded.failure)}`)

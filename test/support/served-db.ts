@@ -421,7 +421,7 @@ const servedOn = (snapshot: unknown, role: AnyLoginRole, ctx: ServedDbContext): 
 			const compiled = yield* Effect.suspend(() =>
 				compileServed(login, snapshot, [workload(role.role, answeredPrograms(programs))])
 			)
-			const loaded = yield* Effect.fromResult(loadServed(compiled.file, login.name))
+			const loaded = yield* Effect.fromResult(loadServed(compiled.file, login.name, { kind: "stems" }))
 			return {
 				members: new Map(
 					Arr.map(

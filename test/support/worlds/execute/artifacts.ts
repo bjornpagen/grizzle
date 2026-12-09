@@ -241,7 +241,7 @@ export const servedMembers = (
 	file: ServedFile,
 	role: string
 ): ReadonlyMap<string, LoadedMember> => {
-	const loaded = loadServed(file, file.login)
+	const loaded = loadServed(file, file.login, { kind: "stems" })
 	if (Result.isFailure(loaded)) {
 		throw new Error("a served file its compile wrote does not load", { cause: loaded.failure })
 	}

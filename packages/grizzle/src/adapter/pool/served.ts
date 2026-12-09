@@ -7,7 +7,6 @@ import * as Result from "effect/Result"
 import type * as Scope from "effect/Scope"
 import {
 	type BlockSettings,
-	connectionRole,
 	faultAt,
 	type ParsedConnection,
 	parseConnection,
@@ -293,39 +292,14 @@ export const parseServedConfig = <L extends AnyLogin>(
 	parsedConfig(config, dbConfig, servedLoginSettings, () => ownSettings(config))
 
 /**
- * `login` as the config's installation installs it: its PostgreSQL role, which every session of its pool logs in as,
- * and each of its roles', which a Db's prologue takes on, the file's stems each under the config's role space
- * (connection/config.ts connectionRole).
- */
-const installedLogin = (
-	config: ParsedDbConfig,
-	login: LoadedLogin
-): Result.Result<LoadedLogin, SettingFault> =>
-	Result.flatMap(connectionRole(config, dbConfig, login.role), (role) =>
-		Result.map(
-			Result.all(
-				Arr.map(login.roles, (r) =>
-					Result.map(connectionRole(config, dbConfig, r.installed), (installed) => ({
-						...r,
-						installed
-					}))
-				)
-			),
-			(roles) => ({ ...login, role, roles })
-		)
-	)
-
-/**
  * Builds the service in the current scope (the layer's) from a parsed config: the served login loaded (see the header),
  * a login a role of which declares a token's context refused without a verify, then the login's pool.
  */
 const makeServedSessions = Effect.fn("makeServedSessions")(function* <L>(
 	config: ParsedDbConfig
 ): Effect.fn.Return<ServedSessions, OpenError, Scope.Scope | LiveOf<L>> {
-	const loaded = yield* Effect.fromResult(loadServed(config.login.file, config.login.name))
-	const login = yield* installedLogin(config, loaded).pipe(
-		Result.mapError(refusedConfig),
-		Effect.fromResult
+	const login = yield* Effect.fromResult(
+		loadServed(config.login.file, config.login.name, config.roles)
 	)
 	const reading = Arr.findFirst(login.roles, (role) =>
 		Arr.some(role.contexts, (context) => context.source.kind === "token")

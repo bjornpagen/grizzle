@@ -59,7 +59,7 @@ const server = login(Edu, "server", [app], {
 })
 
 /** The fixture's login, loaded from its served file as a layer loads it. */
-export const loaded = succeeded(loadServed(compiledServed(server).file, "server"))
+export const loaded = succeeded(loadServed(compiledServed(server).file, "server", { kind: "stems" }))
 
 export const loadedApp = defined(loaded.roles[0], "the role app")
 

@@ -314,7 +314,11 @@ export const servedChanges = (
 		)
 		const entry = yield* servedEntryOf(compiled)
 		const loaded = yield* Effect.fromResult(
-			loadServed(succeeded(servedFile(jsonOf(entry.text)), "the served file"), entry.login)
+			loadServed(
+				succeeded(servedFile(jsonOf(entry.text)), "the served file"),
+				entry.login,
+				{ kind: "stems" }
+			)
 		)
 		return {
 			changes: changesOf(roleNamed(loaded.roles, (r) => r.name, role).members),
@@ -333,7 +337,7 @@ export const committedChanges = (
 	o: Opened,
 	role: ServerWriter
 ): Effect.Effect<ReadonlyMap<string, RoleChange>, OpenError> =>
-	loadServed(o.rig.served.file, o.rig.served.name).pipe(
+	loadServed(o.rig.served.file, o.rig.served.name, { kind: "stems" }).pipe(
 		Effect.fromResult,
 		Effect.map((loaded) => {
 			const served = roleNamed(loaded.roles, (r) => r.name, role)

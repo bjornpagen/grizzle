@@ -49,7 +49,7 @@ const loads = (json: unknown, login: string): boolean => {
 	if (!file.ok) {
 		return false
 	}
-	const read = Answered.try(() => loadServed(file.value, login))
+	const read = Answered.try(() => loadServed(file.value, login, { kind: "stems" }))
 	return Answered.isSuccess(read) && Answered.isSuccess(read.success)
 }
 
