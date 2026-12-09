@@ -79,18 +79,10 @@ const credit = fn("credit", {
 	body: fn.body`SELECT sum(m.score)::integer FROM unnest(marks) AS m`
 })
 /**
- * The seats from `low` to `high`, each with its place from `low`: a row function of values, which reads no store, as a
- * call's array argument unnested with its ordinality.
+ * The seats a pick names, each with its place in the pick, keyed by the pick and the seat: a stored relation whose pick
+ * names no learner's unit, so a pick's seats are its own rows, read at a one-column prefix of its key.
  */
-const seatRange = fn("seat_range", {
-	calls: [],
-	args: { low: i, high: i },
-	returns: rows({ seat: i, place: i }),
-	volatility: "immutable",
-	nullInput: "called",
-	language: "sql",
-	body: fn.body`SELECT g, g - low FROM generate_series(low, high) AS g`
-})
+const Pick = relation("Pick", { pick: i, seat: i, place: i }, ["pick", "seat"])
 const Ledger = schema(
 	"MagicSets",
 	[
@@ -104,8 +96,8 @@ const Ledger = schema(
 		Flag,
 		SeatFlag,
 		Course,
-		credit,
-		seatRange
+		Pick,
+		credit
 	],
 	[
 		key(on(ItemSession, "child", "stage", "n")),
@@ -229,20 +221,21 @@ const gradeRead = query(Ledger).rule((r) => {
 })
 
 /**
- * The open ones of a range of seats, with each one's place and when its flag was set, at the parameters: the seats a row
- * function of the parameters yields, the range from `low` to `high`, beside the flag at the call's code, a boolean
- * every child's seats share, which leads the flags' key (open, seat). A code is a code whatever its source: the
- * parameter of a boolean identifies no seat, so it starts no prefix, and the range leads, each seat's flag then read at
- * the key (cte-policy keyedRegionChain), never every child's open seats, which the key's one-column prefix reads, before
- * the range. Each side keeps a column of its own, so the read is the region's chain, neither side an existence test.
+ * The open ones of a pick's seats, with each one's place and when its flag was set, at the parameters: the pick's seats,
+ * a one-column prefix of its key (pick, seat), beside the flag at the call's code, a boolean every child's seats share,
+ * which leads the flags' key (open, seat). A code is a code whatever its source: the parameter of a boolean identifies
+ * no seat, so it starts no prefix, and the pick leads, each seat's flag then read at the key (cte-policy
+ * keyedRegionChain), never every child's open seats, which the key's one-column prefix reads, before the pick. Both are
+ * stored relations, so the region's chain orders its read (lower/shapes/region regionSelect), and the flag stands first
+ * in it, which leads where the two are ranked alike. Each side keeps a column of its own, so the read is the region's
+ * chain, neither side an existence test.
  */
 const openRead = query(Ledger).rule((r) => {
-	const range = Fn.rows(seatRange, { low: r.param("low", i), high: r.param("high", i) })
-	const { seat, place } = v(range, "range")
 	const { set } = v(SeatFlag, "flag")
+	const { seat, place } = v(Pick, "pick")
 	return r
-		.match(range, { seat, place })
 		.match(SeatFlag, { seat, open: r.param("open", bool), set })
+		.match(Pick, { pick: r.param("pick", i), seat, place })
 		.find({ seat, place, set })
 })
 
@@ -454,7 +447,7 @@ const stageReads = (stages: number) =>
 		literal: { read: literalRead, params: { child: 1 } },
 		slot: { read: slotRead, params: { course: 0, user: userOf(1) } },
 		grade: { read: gradeRead, params: { grade: 0, track: 0, user: userOf(1) } },
-		open: { read: openRead, params: { open: true, low: stages, high: 2 * stages - 1 } },
+		open: { read: openRead, params: { open: true, pick: 1 } },
 		credit: { read: creditRead, params: { sitting: stages } },
 		latest: { read: latestCreditRead, params: { sitting: stages } },
 		gradeUnion: { read: gradeUnionRead, params: { grade: 0, track: 0, user: userOf(1) } },
@@ -571,6 +564,7 @@ export const runStage = (
 				`INSERT INTO ${names.table(Seat)} SELECT c * ${String(c.stages)} + s, c, c + ${String(userOf(0))}, s FROM generate_series(${String(from)}, ${String(to)}) AS g(c), generate_series(0, ${String(c.stages - 1)}) AS t(s)`,
 				`INSERT INTO ${names.table(SeatGrade)} SELECT c * ${String(c.stages)} + s, s, 0 FROM generate_series(${String(from)}, ${String(to)}) AS g(c), generate_series(0, ${String(c.stages - 1)}) AS t(s)`,
 				`INSERT INTO ${names.table(SeatFlag)} SELECT s % 2 = 0, c * ${String(c.stages)} + s, s FROM generate_series(${String(from)}, ${String(to)}) AS g(c), generate_series(0, ${String(c.stages - 1)}) AS t(s)`,
+				`INSERT INTO ${names.table(Pick)} SELECT c, c * ${String(c.stages)} + s, s FROM generate_series(${String(from)}, ${String(to)}) AS g(c), generate_series(0, ${String(c.stages - 1)}) AS t(s)`,
 				`INSERT INTO ${names.table(ItemSession)} SELECT c, n, n % ${String(c.stages)} ${sessions}`,
 				`INSERT INTO ${names.table(Attempt)} SELECT c, n, at ${attempts}`,
 				`INSERT INTO ${names.table(Mark)} SELECT c, n, at, at * 10 ${attempts}`
@@ -584,6 +578,7 @@ export const runStage = (
 				`INSERT INTO ${names.table(Seat)} SELECT c * ${String(c.stages)}, c, c + ${String(userOf(0))}, 0 ${children}`,
 				`INSERT INTO ${names.table(SeatGrade)} SELECT c * ${String(c.stages)}, 0, 0 ${children}`,
 				`INSERT INTO ${names.table(SeatFlag)} SELECT true, c * ${String(c.stages)}, 0 ${children}`,
+				`INSERT INTO ${names.table(Pick)} SELECT c, c * ${String(c.stages)}, 0 ${children}`,
 				`INSERT INTO ${names.table(ItemSession)} SELECT c, 1, 1 % ${String(c.stages)} ${children}`,
 				`INSERT INTO ${names.table(Attempt)} SELECT c, 1, 1 ${children}`,
 				`INSERT INTO ${names.table(Mark)} SELECT c, 1, 1, 10 ${children}`
@@ -600,7 +595,8 @@ export const runStage = (
 				SeatGrade,
 				Flag,
 				SeatFlag,
-				Course
+				Course,
+				Pick
 			] as const,
 			(t) => names.table(t)
 		)
@@ -637,7 +633,7 @@ export const runStage = (
 		/**
 		 * The stage's stored rows: child 1's sitting of stage 0 where the read reaches it, its sessions, their attempts and
 		 * marks; for the slot read, the course, child 1's seats and their grades; for the grade reads, child 1's seats and
-		 * their grades; for the open read, the range of child 1's seats, from `stages` on, and their flags.
+		 * their grades; for the open read, pick 1's seats, child 1's, and their flags.
 		 */
 		const own =
 			by === "slot"

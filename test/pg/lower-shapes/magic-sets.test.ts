@@ -205,10 +205,10 @@ export const aRightSideItsParametersRestrictIsReadAtTheLeftSidesValuesWhereTheLe
 	])
 
 /**
- * The open ones of a range of seats, at the parameters: the flag a parameter holds is a code, a boolean every child's
- * seats share, so it starts no prefix of the flags' key (open, seat), and the range a row function of the parameters
- * yields leads (cte-policy keyedRegionChain), each seat's flag then read at the key, the range's rows alone however many
- * children's seats are open.
+ * The open ones of a pick's seats, at the parameters: the flag a parameter holds is a code, a boolean every child's
+ * seats share, so it starts no prefix of the flags' key (open, seat), and the pick's seats, a one-column prefix of the
+ * pick's key, lead (cte-policy keyedRegionChain), each seat's flag then read at the key, the pick's rows alone however
+ * many children's seats are open.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
@@ -218,7 +218,7 @@ export const aParameterOfACodeStartsNoPrefix = stageProperty("open", boundOracle
 		original: "const codeTyped = (type: ScalarType): boolean => fewValued[baseOf(type).carrier]\n",
 		replacement:
 			"const codeTyped = (type: ScalarType): boolean => fewValued[baseOf(type).carrier] && false\n",
-		why: "A code's value starts a prefix as any value does: the open flag leads the flags' key by one column, which outranks the range a row function yields, and every child's open seats are read first, past three times the range's rows."
+		why: "A code's value starts a prefix as any value does: the open flag holds a one-column prefix of the flags' key as the pick holds one of its own, the flag stands first, so it leads, and every child's open seats are read before the pick, past three times the pick's rows."
 	}
 ])
 
