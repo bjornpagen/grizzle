@@ -164,8 +164,10 @@ export const refusalKept = property.explore(askedRefusals, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/load/read.ts",
-			original: "Effect.fail(new LoadRefusal({ diagnostic, site }))",
-			replacement: "Effect.fail(new LoadRefusal({ diagnostic, site: wholeInput }))",
+			original:
+				"Effect.fail(new LoadRefusal({ diagnostic, reason: new Unloadable({ code }), site }))",
+			replacement:
+				"Effect.fail(new LoadRefusal({ diagnostic, reason: new Unloadable({ code }), site: wholeInput }))",
 			why: "A placed refusal loses its line, column and byte offset; the property fails."
 		}
 	]

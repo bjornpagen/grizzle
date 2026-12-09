@@ -85,6 +85,12 @@ export const refRoot = property.explore(trees, {
 			original: "\t)\n\tstate.cursor += 1\n}\n",
 			replacement: "\t)\n\t{}\n}\n",
 			why: "Opening an object or array leaves the JSON reader on its bracket, so every JSON member file fails to parse; the property fails (CATCH's evidence, mutant 5bda9a6d80)."
+		},
+		{
+			file: "packages/cli-generator/src/load/document-set.ts",
+			original: '!specNamed && refusal.reason._tag === "OutsideRoot"',
+			replacement: "false",
+			why: "A directory link out of the root that is not spec-named is refused as outside-root, where the walk skips it; the property fails."
 		}
 	]
 })

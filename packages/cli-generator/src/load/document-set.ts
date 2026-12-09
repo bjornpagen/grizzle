@@ -12,7 +12,17 @@ import {
 import type { Digest } from "effect/crypto"
 import { loadBytes } from "#load/index.ts"
 import type { Loaded } from "#load/index.ts"
-import { LoadRefusal, readMemberFile, readOperatorFile, sameFile } from "#load/read.ts"
+import {
+	DuplicateUri,
+	LoadRefusal,
+	OutsideRoot,
+	readMemberFile,
+	readOperatorFile,
+	RelativeUri,
+	sameFile,
+	UnreadableRoot,
+	withHint
+} from "#load/read.ts"
 import type { VerifyOpened } from "#load/read.ts"
 import { type DocumentUri, isDocumentUri } from "#model/brands.ts"
 import { advised, documentScope, makeDiagnostic } from "#model/diagnostic.ts"
@@ -43,13 +53,6 @@ export interface DocumentSet {
 	readonly documents: ReadonlyMap<DocumentUri, SetMember>
 }
 
-const messages = {
-	"REF-16/duplicate-uri": "Two documents in the set share a retrieval URI.",
-	"REF-16/outside-root": "A reference-root entry resolves outside the reference root.",
-	"REF-16/relative-uri": "A document's retrieval URI is not an absolute URI.",
-	"REF-16/unreadable-root": "The reference root or one of its entries cannot be read."
-} as const
-
 /** A `--document` value with no `=`, so no `<uri>=<path>` pair. */
 class PairWithoutPath extends Data.TaggedError("PairWithoutPath")<{
 	readonly value: string
@@ -77,18 +80,21 @@ const fileDocument = (path: string): Effect.Effect<string, never, Path.Path> =>
 const pairDocument = (pair: DocumentPair): Effect.Effect<string, never, Path.Path> =>
 	isDocumentUri(pair.uri) ? Effect.succeed(pair.uri) : fileDocument(pair.path)
 
-/** Refuses with `code` under `document`, its hint the offending path. */
+/** A document set's refusal, by its reason. */
+type SetReason = DuplicateUri | OutsideRoot | RelativeUri | UnreadableRoot
+
+/** Refuses for `reason` under `document`, its diagnostic built from the reason, its hint the offending path. */
 const refuseAt = Effect.fnUntraced(function* refuseAt(
-	code: keyof typeof messages,
+	reason: SetReason,
 	document: string,
 	path: string
 ): Effect.fn.Return<never, LoadRefusal> {
 	const diagnostic = yield* makeDiagnostic({
 		advice: advised(path),
-		code,
+		code: reason.code,
 		document,
 		element: "document",
-		message: messages[code],
+		message: reason.message,
 		openapi: "unknown",
 		pointer: "",
 		related: [],
@@ -97,26 +103,16 @@ const refuseAt = Effect.fnUntraced(function* refuseAt(
 		specSection: "https://spec.openapis.org/oas/v3.2.1.html#establishing-the-base-uri"
 	})
 
-	return yield* new LoadRefusal({ diagnostic, site: { kind: "unplaced", pointer: "" } })
+	return yield* new LoadRefusal({ diagnostic, reason, site: { kind: "unplaced", pointer: "" } })
 })
 
-/** Refuses `pair` with `code`, under the document it names (pairDocument). */
-const refusePair = (code: keyof typeof messages, pair: DocumentPair) =>
-	Effect.flatMap(pairDocument(pair), (document) => refuseAt(code, document, pair.path))
+/** Refuses `pair` for `reason`, under the document it names (pairDocument). */
+const refusePair = (reason: SetReason, pair: DocumentPair) =>
+	Effect.flatMap(pairDocument(pair), (document) => refuseAt(reason, document, pair.path))
 
-/** Refuses a reference-root path with `code`, under its `file:` URL: no URI names it. */
-const refusePath = (code: keyof typeof messages, path: string) =>
-	Effect.flatMap(fileDocument(path), (document) => refuseAt(code, document, path))
-
-const withPath = (refusal: LoadRefusal, path: string): Effect.Effect<never, LoadRefusal> =>
-	Effect.fail(
-		new LoadRefusal({
-			diagnostic: { ...refusal.diagnostic, advice: advised(path) },
-			site: refusal.site
-		})
-	)
-
-const withPathOf = (path: string) => (refusal: LoadRefusal) => withPath(refusal, path)
+/** Refuses a reference-root path for `reason`, under its `file:` URL: no URI names it. */
+const refusePath = (reason: SetReason, path: string) =>
+	Effect.flatMap(fileDocument(path), (document) => refuseAt(reason, document, path))
 
 /** Where the entry is read from: a file, by its path, or standard input, which is no file. */
 export type EntrySource =
@@ -215,7 +211,10 @@ const readMember = Effect.fnUntraced(
 
 		return { ...loaded, path: pair.path, sha256 }
 	},
-	(effect, pair) => effect.pipe(Effect.catchTag("LoadRefusal", withPathOf(pair.path)))
+	(effect, pair) =>
+		effect.pipe(
+			Effect.catchTag("LoadRefusal", (refusal) => Effect.fail(withHint(refusal, pair.path)))
+		)
 )
 
 /**
@@ -231,13 +230,13 @@ const loadPair = Effect.fnUntraced(function* loadPair(
 	const uri = Option.liftPredicate(pair.uri, isDocumentUri)
 
 	if (Option.isNone(uri)) {
-		return yield* refusePair("REF-16/relative-uri", pair)
+		return yield* refusePair(new RelativeUri(), pair)
 	}
 
 	const stands = yield* standing(loading, uri.value, pair.path)
 
 	if (stands === "duplicate") {
-		return yield* refusePair("REF-16/duplicate-uri", pair)
+		return yield* refusePair(new DuplicateUri(), pair)
 	}
 
 	if (stands === "member") {
@@ -258,9 +257,9 @@ interface DocumentSetOptions {
 
 const refRootExtensions: ReadonlySet<string> = new Set([".json", ".yaml", ".yml"])
 
-const unreadable = (path: string) => refusePath("REF-16/unreadable-root", path)
+const unreadable = (path: string) => refusePath(new UnreadableRoot(), path)
 
-const outsideRoot = (path: string) => refusePath("REF-16/outside-root", path)
+const outsideRoot = (path: string) => refusePath(new OutsideRoot(), path)
 
 /**
  * Resolves `relative` beneath `root` and returns the real path of the result. The lexical
@@ -403,7 +402,7 @@ const preloadRoot = Effect.fnUntraced(function* preloadRoot(
 						? resolveUnderRoot(realRoot, path.relative(realRoot, entry)).pipe(
 								Effect.matchEffect({
 									onFailure: (refusal) =>
-										!specNamed && refusal.diagnostic.code === "REF-16/outside-root"
+										!specNamed && refusal.reason._tag === "OutsideRoot"
 											? Effect.void
 											: Effect.fail(refusal),
 									onSuccess: (real) =>
