@@ -77,8 +77,9 @@ export interface EquationRow {
 }
 
 /**
- * A drawn equation, `whole = parts` or its negation, the concatenation on either side, and the rows it is read over.
- * Its parts are the concatenation tree's leaves, in order.
+ * A drawn equation, `whole = parts` or its negation, the concatenation on either side of a column whole and first
+ * beside a literal one, which never stands first, and the rows it is read over. Its parts are the concatenation tree's
+ * leaves, in order.
  */
 export interface EquationCase {
 	readonly parts: NonEmptyReadonlyArray<DrawnPart>
@@ -229,11 +230,14 @@ const equationGen =
 			(i) => s.draw(partOf(defined(places[i], "a part's place")))
 		)
 		const parts: NonEmptyReadonlyArray<DrawnPart> = [defined(head, "the first part"), ...tail]
+		const whole: Whole = s.draw(boolean)
+			? { kind: "column" }
+			: { kind: "literal", text: s.draw(textGen) }
 		return {
 			parts,
 			shape,
-			whole: s.draw(boolean) ? { kind: "column" } : { kind: "literal", text: s.draw(textGen) },
-			mirrored: s.draw(boolean),
+			whole,
+			mirrored: whole.kind === "literal" || s.draw(boolean),
 			ne: s.draw(int(0, 3)) === 0,
 			rows: s.draw(array(rowGen(parts), { min: 1, max: 12 }))
 		}

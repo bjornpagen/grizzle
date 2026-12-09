@@ -91,8 +91,7 @@ export const aComparisonOfTextsThatReadNoRowInstallsAndJudgesEachRowByItsValueIn
 		kills: [
 			{
 				file: "packages/engine/src/scalar/compute/typing.ts",
-				original:
-					"\t\t\tthis.opposite(desc.op, whole, this.textWithinBytes(concatBytes([p, ...rest]), here), here),\n",
+				original: "\t\t\tthis.opposite(desc.op, whole, tree.type, here),\n",
 				replacement: "\t\t\tthis.opposite(desc.op, whole, wildcardText, here),\n",
 				why: "An equation's whole is typed opposite any text, not its concatenation's type, so a literal of more bytes than the parts take together is admitted, and a key's selection of '' || '' IN ('Z'), its equality once owned, installs."
 			},

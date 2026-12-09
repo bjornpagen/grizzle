@@ -6,8 +6,9 @@
  *
  * - Property: over equations of two to five parts drawn as concatenation trees of any bracketing (concat-equation.
  *   fixtures.ts), each part a text column, bounded or not, a bare literal, a translation a query refuses or an integer
- *   column, the whole a column or a literal on either side, `=` or `<>`: at each site, the equation compiles exactly
- *   when every part's two-part analogue does, the part at its own place beside a column every site lowers, and a
+ *   column, the whole a column on either side or a literal standing second, `=` or `<>`: at each site, the equation
+ *   compiles exactly when every part's two-part analogue does, the part at its own place beside a column every site
+ *   lowers, and a
  *   refusal is one an analogue gives; where it compiles, the host's value of the lowered equation over drawn rows
  *   (texts of one-, two- and four-byte characters, empty ones and NULL) is its plain meaning, three-valued, and the
  *   reference evaluator's is too where no operand is NULL; and the lowering builds its concatenation, each one it
@@ -161,10 +162,8 @@ export const anEquationWithAConcatenationOfAnyNumberOfPartsCompilesExactlyWhereI
 		kills: [
 			{
 				file: "packages/engine/src/scalar/compute/typing.ts",
-				original:
-					'\tif (desc.kind !== "compute" || desc.fn !== "concat") {\n\t\treturn [{ desc, at, concat, stands }]',
-				replacement:
-					'\tif (desc.kind !== "compute" || desc.fn !== "concat" || at === at) {\n\t\treturn [{ desc, at, concat, stands }]',
+				original: '\t\tif (desc.kind === "compute" && desc.fn === "concat") {\n',
+				replacement: '\t\tif (desc.kind === "compute" && desc.fn === "concat" && at !== at) {\n',
 				why: "Flattening is capped at two parts: a concatenation nested in an equation's side is one part, typed as a term, which a query refuses over a part no type bounds (concat in a query), where every two-part analogue compiles."
 			},
 			{
@@ -194,8 +193,8 @@ export const anEquationWithAConcatenationOfAnyNumberOfPartsCompilesExactlyWhereI
 			{
 				file: "packages/engine/src/scalar/compute/typing.ts",
 				original:
-					'\t\t\t: this.native(this.overload("not", [bool], here), [holds], bool, undefined, here, "not")\n\t}\n\n\t/** A part standing first',
-				replacement: "\t\t\t: holds\n\t}\n\n\t/** A part standing first",
+					'\t\t\t: this.native(this.overload("not", [bool], here), [holds], bool, undefined, here, "not")\n',
+				replacement: "\t\t\t: holds\n",
 				why: "`<>` lowers as `=`, so every inequation means its equation."
 			}
 		]

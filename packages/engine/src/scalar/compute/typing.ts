@@ -1345,40 +1345,6 @@ const argOf = <R extends Refs>(
 	desc.args[i] ??
 	stopTerm(at, { kind: "missing", missing: { kind: "argument", index: i + 1, fn: desc.fn } })
 
-/** A part of a concatenation an equation decides (concatEquation), and where its description states it. */
-interface ConcatPart<R extends Refs> {
-	readonly desc: ExprDesc<Located, R>
-	/** Where the part stands, and where the concatenation it is an operand of stands. */
-	readonly at: SourceLoc
-	readonly concat: SourceLoc
-	/**
-	 * The part's place in its concatenation: its first operand, a term as every operation's first is, or its second, a
-	 * term or a bare literal, which adopts text of no pattern.
-	 */
-	readonly stands: "first" | "second"
-}
-
-/**
- * The parts of `desc`, an operand of the concatenation at `concat` standing at `at` in its place `stands`, in order: a
- * concatenation's are its operands' parts, read through every nested concatenation, so `(a || b) || c` and
- * `a || (b || c)` are both a, b and c, as concatenation is associative; any other term is its one part.
- */
-const concatParts = <R extends Refs>(
-	desc: ExprDesc<Located, R>,
-	at: SourceLoc,
-	concat: SourceLoc,
-	stands: ConcatPart<R>["stands"]
-): NonEmptyReadonlyArray<ConcatPart<R>> => {
-	if (desc.kind !== "compute" || desc.fn !== "concat") {
-		return [{ desc, at, concat, stands }]
-	}
-	const here = childLoc(at, "concat")
-	return concatNonEmpty(
-		concatParts(argOf(desc, 0, here), childLoc(here, 0), here, "first"),
-		concatParts(argOf(desc, 1, here), childLoc(here, 1), here, "second")
-	)
-}
-
 /**
  * A Logic.when guard as its predicate proves it (Typing guardPredicate): a Num.within guard at its two finite ends, the
  * literals' values, and every other as stated.
@@ -2420,10 +2386,18 @@ class Typing<R extends Refs> {
 
 	/** A term: anything but an untyped literal, which takes the type of the term it meets. */
 	term(desc: ExprDesc<Located, R>, at: SourceLoc): Typed {
-		if (desc.kind === "literal" && desc.type === undefined) {
-			return stopTerm(at, { kind: "leadingLiteral" })
-		}
+		this.standsFirst(desc, at)
 		return this.lower(desc, at)
+	}
+
+	/**
+	 * What stands first, an operation's first operand or a comparison's left: a term, never a bare literal, which takes
+	 * the type of the term it meets.
+	 */
+	standsFirst(desc: ExprDesc<Located, R>, at: SourceLoc): void {
+		if (desc.kind === "literal" && desc.type === undefined) {
+			stopTerm(at, { kind: "leadingLiteral" })
+		}
 	}
 
 	/**
@@ -2900,9 +2874,10 @@ class Typing<R extends Refs> {
 
 	/**
 	 * An equation of a text with a concatenation, `t = p1 || … || pn` or its negation, its parts read through every nested
-	 * concatenation (concatParts), so n is at least two: `octet_length(t) = Σ octet_length(pi) AND t = CASE WHEN
-	 * Σ octet_length(pi) > byteaMaxLength THEN '' ELSE p1 || … || pn END`, an equality of t with the parts built in order,
-	 * so a probe that knows the parts reads t by its key, never every t of the rows its other columns find.
+	 * concatenation, each typed as Text.concat types its operands (concatTree), so n is at least two:
+	 * `octet_length(t) = Σ octet_length(pi) AND t = CASE WHEN Σ octet_length(pi) > byteaMaxLength THEN '' ELSE p1 || … ||
+	 * pn END`, an equality of t with the parts built in order, so a probe that knows the parts reads t by its key, never
+	 * every t of the rows its other columns find.
 	 *
 	 * It is total: the concatenation is built only where its bytes, Σ octet_length(pi) summed exactly (exact integers,
 	 * bigint), are within the most bytes one varlena holds (values/fault.ts byteaMaxLength), so textcat never allocates
@@ -2920,7 +2895,8 @@ class Typing<R extends Refs> {
 	 * t is the comparison's operand opposite the concatenation (opposite), a term of its type, text within the bytes its
 	 * parts take together (textWithinBytes, concatBytes), as Text.concat's term is: a bare literal t adopts that type and
 	 * is judged by it where the equation is compiled, so one of more bytes than the parts take is DomainLiteral, as it
-	 * is opposite a concatenation in an IN list of two values or more. Undefined for any other comparison.
+	 * is opposite a concatenation in an IN list of two values or more; standing first, t is a term, as every
+	 * comparison's left is (standsFirst). Undefined for any other comparison.
 	 */
 	concatEquation(
 		desc: Extract<ExprDesc<Located, R>, { readonly kind: "compare" }>,
@@ -2940,13 +2916,14 @@ class Typing<R extends Refs> {
 		}
 		const { whole, cat } = sides
 		const here = childLoc(at, desc.op, "concat")
-		const [first, ...before] = concatParts(argOf(cat, 0, here), childLoc(here, 0), here, "first")
-		const after = concatParts(argOf(cat, 1, here), childLoc(here, 1), here, "second")
-		const p = this.firstPart(first)
-		const rest = mapNonEmpty(concatNonEmpty(before, after), (part) => this.concatPart(part, p))
+		const tree = this.concatTree(cat, childLoc(at, desc.op), undefined)
+		const [p, ...rest] = tree.parts
+		if (whole === desc.left) {
+			this.standsFirst(whole, childLoc(at, desc.op, "left"))
+		}
 		const t = this.textValue(
 			"an equation with a concatenation",
-			this.opposite(desc.op, whole, this.textWithinBytes(concatBytes([p, ...rest]), here), here),
+			this.opposite(desc.op, whole, tree.type, here),
 			here
 		)
 		const bytesOf = (x: Typed): Typed =>
@@ -2997,35 +2974,36 @@ class Typing<R extends Refs> {
 			: this.native(this.overload("not", [bool], here), [holds], bool, undefined, here, "not")
 	}
 
-	/** A part standing first in its concatenation: a text term, as every operation's first operand is. */
-	firstPart(part: ConcatPart<R>): Typed {
-		const a = this.term(part.desc, part.at)
-		return baseOf(a.actual).carrier === "text"
-			? a
-			: stopTerm(part.concat, {
-					kind: "wanted",
-					want: { kind: "text", fn: "concat" },
-					got: typeLabel(a.nominal)
-				})
-	}
-
 	/**
-	 * A part of a concatenation's equation after its first, `first`, typed by its place (ConcatPart): first in its own
-	 * concatenation a text term, second a text term or a bare literal, which adopts text of no pattern opposite `first`,
-	 * as every text meets every other.
+	 * The parts of a concatenation, read through every nested concatenation in order, each typed as Text.concat types
+	 * its operands (texts): a first operand a text term, a second a text term or a bare literal that meets the type of
+	 * its first, a nested concatenation's type its own result's (textWithinBytes), so an equation admits exactly the
+	 * concatenations Text.concat admits, however they nest. `against` is the type a second operand meets, none for a
+	 * first.
 	 */
-	concatPart(part: ConcatPart<R>, first: Typed): Typed {
-		if (part.stands === "first") {
-			return this.firstPart(part)
-		}
-		const b = this.operand(part.desc, first.nominal, "operand", part.at)
-		return baseOf(b.actual).carrier === "text"
-			? b
-			: stopTerm(part.concat, {
-					kind: "wanted",
-					want: { kind: "textOperand", fn: "concat" },
-					got: typeLabel(b.nominal)
+	concatTree(
+		desc: ExprDesc<Located, R>,
+		at: SourceLoc,
+		against: ScalarType | undefined
+	): { readonly type: ScalarType; readonly parts: NonEmptyReadonlyArray<Typed> } {
+		if (desc.kind === "compute" && desc.fn === "concat") {
+			const here = childLoc(at, "concat")
+			const first = this.concatTree(argOf(desc, 0, here), childLoc(here, 0), undefined)
+			const second = this.concatTree(argOf(desc, 1, here), childLoc(here, 1), first.type)
+			const parts = concatNonEmpty(first.parts, second.parts)
+			const type = this.textWithinBytes(concatBytes(parts), here)
+			if (against !== undefined && !meets(against, type)) {
+				return stopTerm(at, {
+					kind: "unlikeOperands",
+					against: typeLabel(against),
+					term: typeLabel(type)
 				})
+			}
+			return { type, parts }
+		}
+		const x =
+			against === undefined ? this.term(desc, at) : this.operand(desc, against, "operand", at)
+		return { type: x.nominal, parts: [this.textValue("concat", x, at)] }
 	}
 
 	/**
