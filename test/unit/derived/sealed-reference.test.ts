@@ -15,8 +15,10 @@
  * content's hints by reference (CountedAttempt), each attempted item's maximum through a stored import of the attempts,
  * each mark of the kind a containment's selection admits and of any kind, each note with its item's maximum and its
  * hints, a note held to no content, each attempt beside package 0's item, and each attempt with its item's maximum
- * through a stored relation of the content alone (AttemptCredit over the stored MaximumOutcome); the package unit sealed
- * or not, and the
+ * through a stored relation of the content alone (AttemptCredit over the stored MaximumOutcome), and each opened
+ * attempt, a stored derived relation of the learner's unit, with its item's maximum, the opened attempts' containment
+ * into Item or into Graded stated on the derived relation itself, and each begun attempt, a live copy of
+ * Attempt read through its definition, with its item's maximum, the containment into Item stated on the live relation; the package unit sealed or not, and the
  * attempts' containment into the content stated or not.
  *
  * The oracle is the rule restated as a model (sealed-reference.fixtures.ts holdingOf): under an unsealed package unit,
@@ -64,6 +66,9 @@ export const aDerivedRelationReadsASealedUnitsRelationsByReferenceExactlyWhereAL
 			"stored attempted items",
 			"stored marked of kind 1",
 			"stored graded",
+			"stored opened credit",
+			"stored opened graded credit",
+			"stored begun credit",
 			"live credit",
 			"live marked of any kind",
 			"live noted",
@@ -120,7 +125,7 @@ export const aDerivedRelationReadsASealedUnitsRelationsByReferenceExactlyWhereAL
 			kind: "specification",
 			name: "the rule restated (sealed-reference.fixtures.ts holdingOf): stored at the learner relation's key, its content read by reference, exactly where the package unit is sealed and every read of content stands at a key a learner's row reaches by a stated containment over every row its read admits"
 		},
-		box: "eleven definitions over a package's content and a learner's rows, the package unit sealed or not, the attempts' containment into the content stated or not",
+		box: "fourteen definitions over a package's content and a learner's rows, the package unit sealed or not, the attempts' containment into the content stated or not",
 		kept: [],
 		kills: [
 			{
@@ -154,6 +159,18 @@ export const aDerivedRelationReadsASealedUnitsRelationsByReferenceExactlyWhereAL
 				original: "\t\t\t\t\tgiven(unit, fields)\n",
 				replacement: "\t\t\t\t\tfalse\n",
 				why: "A reference-only import read at a key its reader reaches taken as unreached: the credit over a copy of Item's rows, a query of the content read in place at the attempt's package and item, live."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/unit.ts",
+				original: "\t\t\treturn held(s.left.relation) &&\n",
+				replacement: "\t\t\treturn stored(s.left.relation) !== undefined &&\n",
+				why: "A containment stated on a derived relation read as no fact: each opened attempt's credit, a stored relation of the learner's unit the schema holds within Item, live for its reference, so an aggregate over it folds across packages (qti-pie's ItemSession within Servable)."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/query.ts",
+				original: "\t\t\t\t\tnamed.set(query, relation)\n",
+				replacement: "",
+				why: "A live derived relation's definition, read in its place, known as no relation: each begun attempt's credit, a copy of Attempt the schema holds within Item, live for its reference, so an aggregate over it folds across packages."
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",

@@ -1752,7 +1752,11 @@ const definedOf = (
 	})
 }
 
-/** The containments one statement states between stored relations (`regionFactsOf`), each a FieldContainment. */
+/**
+ * The containments one statement states (`regionFactsOf`), each a FieldContainment: a `contained` statement's between
+ * any two relations `held` names, stored or derived, a law every committed state holds whatever kind its sides are; a
+ * family's or a tree's between its stored relations.
+ */
 const statedOf = (
 	s: OwnedStatement,
 	stored: (name: string) => RelationInfo | undefined,
@@ -1765,7 +1769,7 @@ const statedOf = (
 					? [{ from: statedFieldName(p.left.field), to: statedFieldName(p.right.field) }]
 					: []
 			)
-			return stored(s.left.relation) !== undefined &&
+			return held(s.left.relation) &&
 				held(s.right.relation) &&
 				isNonEmpty(pairs) &&
 				pairs.length === s.pairs.length
@@ -1817,11 +1821,11 @@ const pairedKey = (c: FieldContainment): string =>
 	[c.from, c.to, ...c.pairs.flatMap((p) => [p.from, p.to])].join("\u0000")
 
 /**
- * The containments `statements` state over the rows of a stored relation its source's selection admits, field by field
- * into a stored relation (`RegionFacts`), and every one they compose to:
+ * The containments `statements` state over the rows of a relation its source's selection admits, field by field into a
+ * relation (`RegionFacts`), and every one they compose to:
  *
- * - a `contained` statement whose source is a stored relation (`stored`) and whose target is a stored or a derived
- *   one, at its pairs of a field on each side, its source's selection its own (FieldContainment `selection`), its
+ * - a `contained` statement whose source and target are each a stored or a derived relation, at its pairs of a field
+ *   on each side, its source's selection its own (FieldContainment `selection`), its
  *   target selecting rows or not, since a row in a selection of `to` is a row of `to`;
  * - a derived relation into each relation every rule of its definition matches at the fields its head delivers there
  *   (`definedOf`), so a containment into a derived relation composes into the relations its definition reads;
@@ -2887,6 +2891,9 @@ export interface UnitFacts {
 	readonly sealed: (unit: string) => boolean
 	readonly containments: ContainmentFacts
 	readonly reachedAt: (relation: string) => ReachedKeys | undefined
+	/** The live derived relation whose definition, read live, is `query`, where it is one (analysis/theory/query.ts
+	 * LiveReading `relationOf`). */
+	readonly readAs: (query: InferredQuery) => string | undefined
 }
 
 /** Keys of sealed units a query reaches at its head (`reachedHeadsOf`), each the unit's name and then the head fields
@@ -3148,6 +3155,34 @@ const unreachedReference = (
 	return unreachedIn(definition, () => false)
 }
 
+/**
+ * The relation a match's source reads by its name (`headReach`): a relation's own name, or the live derived relation
+ * whose definition a query is, read in its place (UnitFacts `readAs`), so a containment stated on a derived relation
+ * reaches through a match of it whether its rows are a table's or its definition's; none for any other source.
+ */
+const namedRelation = (source: InferredSource, units: UnitFacts): string | undefined => {
+	switch (source.kind) {
+		case "relation":
+			return source.name
+		case "query":
+			return units.readAs(source.query)
+		case "self":
+		case "arm":
+		case "split":
+		case "series":
+		case "call":
+		case "callField":
+		case "step":
+		case "param":
+		case "paramOf":
+		case "interior":
+		case "delta":
+		case "context":
+		case "row":
+			return undefined
+	}
+}
+
 /** The sealed unit `relation` sits under, with the fields that hold its key, where it sits under a sealed one. */
 const sealedMemberOf = (units: UnitFacts, relation: string): DeclaredMember | undefined => {
 	const member = units.memberOf(relation)
@@ -3181,13 +3216,14 @@ const headReach = (
 		}
 		for (const m of rule.matches) {
 			const s = m.source
-			if (s.kind === "relation" && sealedMemberOf(units, s.name) === undefined) {
-				const stored = units.reachedAt(s.name)
+			const named = namedRelation(s, units)
+			if (named !== undefined && sealedMemberOf(units, named) === undefined) {
+				const stored = units.reachedAt(named)
 				if (stored !== undefined) {
 					throughHeads(stored, m)
 				}
 				const conditions = rowConditions(m.bindings, knownConditions(rule, relations))
-				for (const c of units.containments.outOf.get(s.name) ?? []) {
+				for (const c of units.containments.outOf.get(named) ?? []) {
 					const target = sealedMemberOf(units, c.to)
 					const vars = target?.fields.map((k) => {
 						const pair = c.pairs.find((p) => p.to === k)
@@ -3202,7 +3238,8 @@ const headReach = (
 						out.add([target.unit, ...vars])
 					}
 				}
-			} else if (s.kind === "query") {
+			}
+			if (s.kind === "query") {
 				throughHeads(reachedHeads(s.query), m)
 			}
 		}

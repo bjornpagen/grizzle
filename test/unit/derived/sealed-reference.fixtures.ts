@@ -111,7 +111,14 @@ type AttemptContainment = "stated" | "unstated"
  * - `noted hints`: each note with its item's hints, the hints' import read at a key no containment reaches;
  * - `constant package`: each attempt with the maximum of package 0's item, read at a package no attempt names;
  * - `graded`: each attempt with its item's graded maximum, a stored relation of the content alone read by reference,
- *   ledger's AttemptCredit over the stored MaximumOutcome.
+ *   ledger's AttemptCredit over the stored MaximumOutcome;
+ * - `opened credit`: each opened attempt, a stored derived relation of the learner's unit, with its item's maximum, the
+ *   schema stating the opened attempts' containment into Item on the derived relation itself (qti-pie's ItemSession
+ *   within Servable);
+ * - `opened graded credit`: the same, the containment stated into Graded, a stored derived relation of the content
+ *   (qti-pie's TestSession within DeliveredTest);
+ * - `begun credit`: each begun attempt, a live derived relation of the learner's rows, a copy of Attempt read in place
+ *   through its definition, with its item's maximum, the containment into Item stated on the live relation itself.
  */
 export type Shape =
 	| "credit"
@@ -125,6 +132,9 @@ export type Shape =
 	| "noted hints"
 	| "constant package"
 	| "graded"
+	| "opened credit"
+	| "opened graded credit"
+	| "begun credit"
 
 const shapes = [
 	"credit",
@@ -137,7 +147,10 @@ const shapes = [
 	"noted",
 	"noted hints",
 	"constant package",
-	"graded"
+	"graded",
+	"opened credit",
+	"opened graded credit",
+	"begun credit"
 ] as const satisfies ReadonlyArray<Shape>
 
 /** A case: a definition, whether the package unit is sealed, and whether the attempts' containment is stated. */
@@ -199,10 +212,74 @@ const gradedOf = (base: ReturnType<typeof baseOf>) =>
 		})
 	)
 
-/** The level of a case's content's stored relation, over its base, and that relation. */
-const contentOf = (base: ReturnType<typeof baseOf>) => {
+/**
+ * Each attempt numbered 1 or more, a definition of the learner's rows alone over `base`: stored in the learner's unit at
+ * the attempt, the attempts an `opened` shape reads, the containment into the content stated on it.
+ */
+const openedOf = (base: ReturnType<typeof baseOf>) =>
+	derived(
+		"Opened",
+		query(base).rule((r) => {
+			const { child, package: p, item: i, n } = v(Attempt, "a")
+			return r
+				.match(Attempt, { child, package: p, item: i, n })
+				.where(r.ge(n, 1))
+				.find({ child, package: p, item: i, n })
+		})
+	)
+
+/**
+ * Each attempt, a copy of Attempt's rows over `base`: live, read in place through its definition, the attempts
+ * `begun credit` reads, the containment into the content stated on it.
+ */
+const begunOf = (base: ReturnType<typeof baseOf>) =>
+	derived(
+		"Begun",
+		query(base).rule((r) => {
+			const { child, package: p, item: i, n } = v(Attempt, "a")
+			return r
+				.match(Attempt, { child, package: p, item: i, n })
+				.find({ child, package: p, item: i, n })
+		})
+	)
+
+/**
+ * The level of a case's content's stored relation, over its base, that relation, and the opened attempts, whose
+ * containment the level states on the derived relation for an `opened` shape: into Item for `opened credit`, into
+ * Graded for `opened graded credit`.
+ */
+const contentOf = (base: ReturnType<typeof baseOf>, shape: Shape) => {
 	const Graded = gradedOf(base)
-	return { level: schema.extend([base], "SealedReferenceContent", [Graded], []), Graded }
+	const Opened = openedOf(base)
+	const Begun = begunOf(base)
+	const stated = (() => {
+		switch (shape) {
+			case "begun credit":
+				return [contained(on(Begun, "package", "item"), on(Item, "package", "item"))]
+			case "opened credit":
+				return [contained(on(Opened, "package", "item"), on(Item, "package", "item"))]
+			case "opened graded credit":
+				return [contained(on(Opened, "package", "item"), on(Graded, "package", "item"))]
+			case "credit":
+			case "copied credit":
+			case "not adaptive":
+			case "counted":
+			case "attempted items":
+			case "marked of kind 1":
+			case "marked of any kind":
+			case "noted":
+			case "noted hints":
+			case "constant package":
+			case "graded":
+				return []
+		}
+	})()
+	return {
+		level: schema.extend([base], "SealedReferenceContent", [Graded, Opened, Begun], stated),
+		Graded,
+		Opened,
+		Begun
+	}
 }
 
 /** The derived relation of shape `shape` over `content`, a level over `base`. */
@@ -359,6 +436,35 @@ const derivedOf = (
 						.find({ child, package: p, item: i, n, max })
 				})
 			)
+		case "opened credit":
+		case "opened graded credit": {
+			const { level, Opened } = content
+			return derived(
+				derivedName,
+				query(level).rule((r) => {
+					const { child, package: p, item: i, n } = v(Opened, "o")
+					const { max } = v(Item, "i")
+					return r
+						.match(Opened, { child, package: p, item: i, n })
+						.match(Item, { package: p, item: i, max })
+						.find({ child, package: p, item: i, n, max })
+				})
+			)
+		}
+		case "begun credit": {
+			const { level, Begun } = content
+			return derived(
+				derivedName,
+				query(level).rule((r) => {
+					const { child, package: p, item: i, n } = v(Begun, "b")
+					const { max } = v(Item, "i")
+					return r
+						.match(Begun, { child, package: p, item: i, n })
+						.match(Item, { package: p, item: i, max })
+						.find({ child, package: p, item: i, n, max })
+				})
+			)
+		}
 		case "graded": {
 			const { level, Graded } = content
 			return derived(
@@ -380,7 +486,7 @@ const derivedOf = (
  * relation. */
 export const referenceSchemaOf = (c: ReferenceCase) => {
 	const base = baseOf(c)
-	const content = contentOf(base)
+	const content = contentOf(base, c.shape)
 	return schema.extend(
 		[content.level],
 		"SealedReferenceTop",
@@ -429,6 +535,9 @@ const readingOf = (shape: Shape): Reading => {
 		case "attempted items":
 			return { reached: "attempts", fields: ["child", "package", "item"], references: ["Item"] }
 		case "marked of kind 1":
+		case "opened credit":
+		case "opened graded credit":
+		case "begun credit":
 			return { reached: "always", fields: attempt, references: ["Item"] }
 		case "marked of any kind":
 		case "constant package":

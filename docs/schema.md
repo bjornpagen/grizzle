@@ -1491,7 +1491,8 @@ A definition that reads relations of a unit sealed at founding beside relations 
 reference, as it reads a closed relation, and stands in the other unit alone: a learner's credit over a package's
 content is stored in the learner's unit. Each such read must stand at a key of the sealed unit that a row of the
 definition's own unit, matched in the same rule, names through a containment the schema states into the sealed unit
-(`contained(on(Attempt, "package", "item"), on(Item, "package", "item"))`), over every row that match admits; a
+(`contained(on(Attempt, "package", "item"), on(Item, "package", "item"))`), over every row that match admits, on a
+stored relation or a derived one alike, its target a relation of the sealed unit or a derived one over it; a
 reference-only query read at such a key counts as read there. A row so contained stands only once its key was founded,
 and the founding transaction wrote every row of the sealed unit there, which no later write changes, so the stored rows
 change only with the writes of their own unit: a later fact of a learner, a regrade's assertion among them, is

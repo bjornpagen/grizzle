@@ -1279,7 +1279,8 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			},
 			memberOf: (relation) => owned.unitOf.get(relation) ?? members.get(relation),
 			sealed: (unit) => foundedAt(owned, unit),
-			containments: this.regionContainments
+			containments: this.regionContainments,
+			readAs: (query) => live.relationOf(query)
 		}
 		const definitions = new Map<string, DerivedDefinition>()
 		this.#definitions = definitions

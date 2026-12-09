@@ -1913,6 +1913,9 @@ export interface LiveReading {
 	/** One rule of a definition as a query of its own, read live, once however many laws read it: an aggregating rule's
 	 * groups (Groups `query`). */
 	readonly rule: (rule: InferredRule) => InferredQuery
+	/** The live derived relation whose definition, read live, is `query`, where the reading read one in its place
+	 * (`relation`): what a containment stated on that relation holds of the query's rows. */
+	readonly relationOf: (query: InferredQuery) => string | undefined
 }
 
 /**
@@ -1970,12 +1973,16 @@ export const liveReading = (
 ): LiveReading => {
 	const known = new WeakMap<InferredQuery, InferredQuery>()
 	const rules = new WeakMap<InferredRule, InferredQuery>()
+	const named = new WeakMap<InferredQuery, string>()
 	const reading: LiveReading = {
 		relation: (relation) => {
 			const r = read(relation)
 			switch (r.kind) {
-				case "live":
-					return { kind: "query", query: reading.query(r.definition), bind: {} }
+				case "live": {
+					const query = reading.query(r.definition)
+					named.set(query, relation)
+					return { kind: "query", query, bind: {} }
+				}
 				case "installed":
 					return { kind: "relation", name: r.name }
 			}
@@ -1998,7 +2005,8 @@ export const liveReading = (
 			const live = reading.query(queryOf([rule], rule.loc))
 			rules.set(rule, live)
 			return live
-		}
+		},
+		relationOf: (query) => named.get(query)
 	}
 	return reading
 }
