@@ -10,7 +10,6 @@ import {
 	rankedOver,
 	type ServedInput
 } from "#adapter/served/login.ts"
-import { noLevelAbove } from "#adapter/witness/keylaw.ts"
 import { noServedTypes } from "#compiler/physical/ddl/domains.ts"
 import {
 	compilingLogin,
@@ -199,11 +198,7 @@ export const ownCompile = (
 			(refused) => refused.error
 		)
 		return yield* Effect.mapError(
-			plannedLoginRoles(login, roles, reads, artifacts, noLevelAbove, transactionClock, resolve, {
-				login: login.desc.name,
-				installation,
-				order
-			}),
+			plannedLoginRoles(login, roles, reads, resolve),
 			(refused) => refused.error
 		)
 	})

@@ -628,7 +628,7 @@ export const rolesOf = (
 	Arr.map(compiled.back.roles, (served) => ({
 		served,
 		compiled: defined(
-			Arr.findFirst(compiled.compiled.roles, (r) => r.role.name === served.name).pipe(
+			Arr.findFirst(compiled.compiled.roles, (r) => r.schema.desc.name === served.name).pipe(
 				Option.getOrUndefined
 			),
 			`the compiled role ${served.name}`

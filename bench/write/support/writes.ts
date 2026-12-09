@@ -66,6 +66,7 @@ import type { Installed } from "#test/support/install-migrate.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { member, openServedDb, type ServedDb } from "#test/support/served-db.ts"
+import { roleContextOf } from "#test/support/served-role.ts"
 import { snapshotValue } from "#test/support/snapshot-json.ts"
 import { testSql } from "#test/support/sql.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
@@ -189,14 +190,14 @@ const servedRoleOf = (
 					: new GateSetupError({ what: `openDb: the login's compile: ${refused.error._tag}` })
 		)
 		const found = Option.getOrUndefined(
-			Arr.findFirst(compiled.roles, (r) => r.role.name === role.role.name)
+			Arr.findFirst(compiled.roles, (r) => r.schema.desc.name === role.role.name)
 		)
 		if (found === undefined) {
 			return yield* new GateSetupError({
 				what: `openDb: the login holds no role ${role.role.name}`
 			})
 		}
-		return found
+		return roleContextOf(compiled, found, transactionClock)
 	})
 
 /** Whether a refusal of opening a served Db is the compile's of the login's own served file, a defect of the setup. */

@@ -377,7 +377,7 @@ const roleOf = (
 	footprints: ProgramFootprints
 ): Result.Result<ServedRoleForm, RefusedProgram> =>
 	Result.gen(function* () {
-		const name = role.role.name
+		const name = role.schema.desc.name
 		const forms = yield* Result.all(
 			Arr.map(role.workload, (member) =>
 				Result.mapError(

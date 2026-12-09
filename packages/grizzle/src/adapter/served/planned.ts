@@ -91,7 +91,7 @@ const membersOf = <A>(
 			const schema = role.artifacts.names.schema
 			const session = { seal: sealQuery(schema), prologue: enterQuery(schema) }
 			const bound = (call: PlannedCall): A => of(graph, session, call)
-			const members = changes.get(role.role.name)?.members
+			const members = changes.get(role.schema.desc.name)?.members
 			const planned = Arr.map(role.workload, (form): readonly [string, A] => {
 				switch (form.kind) {
 					case "read":
@@ -120,7 +120,7 @@ const membersOf = <A>(
 					}
 				}
 			})
-			return [role.role.name, new Map(planned)] as const
+			return [role.schema.desc.name, new Map(planned)] as const
 		})
 	)
 }

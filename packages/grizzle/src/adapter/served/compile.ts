@@ -14,7 +14,6 @@ import {
 	workloadReach
 } from "#adapter/served/login.ts"
 import { type CompiledServed, servedFileOf } from "#adapter/served/project.ts"
-import { lawsAbove } from "#adapter/witness/keylaw.ts"
 import {
 	type BorrowInstallation,
 	type ChangeRefused,
@@ -84,6 +83,8 @@ export interface ServedRefusal {
  */
 export interface SnapshotCompiled extends CompiledServed {
 	readonly changes: ReadonlyMap<string, RoleChanges<InstalledSource>>
+	/** The installation's borrow facts, which a ChangeSet compiled now through a role is proved over (roleContextOf). */
+	readonly installation: BorrowInstallation
 }
 
 const atLogin = (error: CompileError | UnservedMember | UnsourcedLogin): ServedRefusal => ({
@@ -150,6 +151,15 @@ const servedOf = (
 	Effect.mapError(fromEngine(servedFor(login, snapshot)), atLogin)
 
 /**
+ * What a login's served compile reads of the installation beside its snapshot, each made once by its caller: the base's
+ * artifacts, and the declared names of the relations the login's programs read and write (login.ts workloadReach).
+ */
+interface CompiledOver {
+	readonly artifacts: InstalledArtifacts
+	readonly footprint: ReadonlySet<string>
+}
+
+/**
  * The one compile of a login's workload: what `grizzle generate` writes to `migrations/<schema>/served/<login>.json`,
  * what `grizzle check` compiles again and holds the committed file to, byte for byte, and what an application's
  * DbLayer serves. Nothing a login's runtime loads imports it (fallow's adapter-install zone).
@@ -169,44 +179,18 @@ const servedOf = (
  * generate and check both compile from the snapshot.json text the draft lays out, so the drafted snapshot and the
  * committed one are one input, and a login compiles to one served file.
  */
-/**
- * What a login's served compile reads of the installation beside its snapshot, each made once by its caller: the base's
- * artifacts, the installation's borrow facts over them, which every ChangeSet compiled now through a role is proved over
- * (program/workload/change.ts installedBorrows), and the declared names of the relations the login's programs read and
- * write (login.ts workloadReach).
- */
-interface CompiledOver {
-	readonly artifacts: InstalledArtifacts
-	readonly installation: BorrowInstallation
-	readonly footprint: ReadonlySet<string>
-}
-
 const compileServed = Effect.fn("compileServed")(function* (
 	login: ServedInput,
 	served: ServedSnapshot,
 	over: CompiledOver,
 	changes: ReadonlyMap<string, ServableRole<InstalledSource>>,
 	reads: ReadonlyMap<string, RoleReads>,
-	footprints: ProgramFootprints,
-	clock: ClockSource
+	footprints: ProgramFootprints
 ) {
-	const { artifacts, installation, footprint } = over
+	const { artifacts, footprint } = over
 	/** The installation's indexes its snapshot records, the one resolver of every read the login's programs make. */
 	const resolve = snapshotResolver(served, (relation) => artifacts.checked.installedAs(relation))
-	const roles = yield* plannedLoginRoles(
-		login.login,
-		changes,
-		reads,
-		artifacts,
-		lawsAbove(served),
-		clock,
-		resolve,
-		{
-			login: login.login.desc.name,
-			installation,
-			order: served.derived.borrows.order
-		}
-	)
+	const roles = yield* plannedLoginRoles(login.login, changes, reads, resolve)
 	return {
 		login: login.login.desc,
 		snapshot: served,
@@ -294,15 +278,10 @@ export const servedEntry = (
 			return yield* compileServed(
 				login,
 				served,
-				{
-					artifacts,
-					installation: installedBorrows(artifacts, served.derived.borrows.writes),
-					footprint
-				},
+				{ artifacts, footprint },
 				changes,
 				reads,
-				footprints,
-				transactionClock
+				footprints
 			)
 		}),
 		servedEntryOf
@@ -420,13 +399,12 @@ export const snapshotCompiler = (input: ServedInput, snapshot: unknown): Snapsho
 			const compiled = yield* compileServed(
 				login,
 				served,
-				{ artifacts: over.artifacts, installation: over.installation, footprint: reach.footprint },
+				{ artifacts: over.artifacts, footprint: reach.footprint },
 				roles,
 				reads,
-				footprints,
-				clock
+				footprints
 			)
-			return { ...compiled, changes }
+			return { ...compiled, changes, installation: over.installation }
 		})
 	}
 }

@@ -4,14 +4,19 @@ import { hostInputs, inputApplyError, runWrite } from "#adapter/apply/run.ts"
 import { dbChangeFrame, type ServedDbContext } from "#adapter/db/context.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import { type ApplyError, ExecutionFailure, TransportFailure } from "#adapter/errors/execution.ts"
+import { rowOptions } from "#adapter/options.ts"
 import { applyOutcome } from "#adapter/outcomes/index.ts"
-import { snapshotCompiled } from "#adapter/served/compile.ts"
+import { type SnapshotCompiled, snapshotCompiled } from "#adapter/served/compile.ts"
 import { boundReads, type CompiledEntry } from "#adapter/served/forms.ts"
-import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
+import { builtLogin, type LayerRole, ownLoginOver } from "#adapter/served/login.ts"
+import { installationWitness } from "#adapter/served/refusals.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import type { ApplyOutcome } from "#adapter/types/db.ts"
+import { lawsAbove } from "#adapter/witness/keylaw.ts"
 import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
+import { type ClockSource, codeNames, defect, Engine } from "#compiler/plan/common.ts"
 import { type RowDecoder, transactionClock } from "#compiler/plan/common.ts"
+import { templateFor } from "#compiler/plan/read.ts"
 import type { AnyLoginRole } from "#compiler/types/schema/world.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { snapshotValue } from "#test/support/snapshot-json.ts"
@@ -24,6 +29,46 @@ import { snapshotValue } from "#test/support/snapshot-json.ts"
  * A role whose login no login(...) built, or that its login does not hold, is a defect of the suite's setup.
  */
 export class RoleSetupError extends Data.TaggedError("RoleSetupError")<{ readonly what: string }> {}
+
+/**
+ * The compilation context of `role`, a role of the login `compiled` compiled under its snapshot alone, for programs a
+ * test or a bench compiles through it at run time (adapter/served/role.ts RoleContext): its role and artifacts, a query compiled
+ * against them (program/template.ts templateFor), its installation's witness decoding under the laws above the
+ * snapshot's level, the bind context of its codes, `clock`, the resolver its reads reach through and the borrow facts a
+ * ChangeSet compiled now is proved over and ranked under. A served compile's own programs need none of it, so none of it is the compile's.
+ */
+export const roleContextOf = (
+	compiled: SnapshotCompiled,
+	role: LayerRole,
+	clock: ClockSource
+): RoleContext => {
+	const { schema, artifacts } = role
+	const changes = compiled.changes.get(schema.desc.name)
+	if (changes === undefined) {
+		defect(`the change compile of role ${schema.desc.name}, a role of its login`)
+	}
+	return {
+		schema,
+		declared: schema.desc.base.name,
+		role: schema.desc,
+		artifacts,
+		compile: (query, request) =>
+			Engine.map(templateFor(query, schema, artifacts, request, undefined), (template) => ({
+				compiled: template,
+				artifacts
+			})),
+		witness: installationWitness(artifacts, lawsAbove(compiled.snapshot)),
+		bind: { options: rowOptions, names: codeNames(artifacts.names.codes) },
+		clock,
+		resolve: role.resolve,
+		borrows: {
+			login: compiled.login.name,
+			installation: compiled.installation,
+			order: compiled.snapshot.derived.borrows.order,
+			names: changes.names
+		}
+	}
+}
 
 /**
  * `role` as the one compile `grizzle generate` commits reads it (adapter/served/compile.ts snapshotCompiled): its
@@ -58,9 +103,9 @@ export const servedRoleContext = (
 					? refused.error
 					: new RoleSetupError({ what: `the login's compile: ${refused.error._tag}` })
 		)
-		const found = Arr.findFirst(compiled.roles, (r) => r.role.name === role.role.name)
+		const found = Arr.findFirst(compiled.roles, (r) => r.schema.desc.name === role.role.name)
 		return found._tag === "Some"
-			? found.value
+			? roleContextOf(compiled, found.value, transactionClock)
 			: yield* new RoleSetupError({ what: `the login holds no role ${role.role.name}` })
 	})
 
