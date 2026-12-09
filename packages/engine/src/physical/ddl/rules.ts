@@ -3464,7 +3464,7 @@ const tidArray = arrayOf("tid")
  * ids of the netted rows (`addRules`'s nettings) and their tables' tags, the newest first, which each part it calls takes
  * (`partBody`), and the one a netting returns.
  */
-const judgeNames = {
+export const judgeNames = {
 	slot: "__slot",
 	head: "__head",
 	seen: "__seen",

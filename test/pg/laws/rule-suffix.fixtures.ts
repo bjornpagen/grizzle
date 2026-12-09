@@ -16,12 +16,7 @@ import { param, tableCol, types } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { suffixRange } from "#compiler/sql/suffix.ts"
 import { heldTransaction, lawsHold, routineScopes } from "#test/support/advice.ts"
-import {
-	capturedDeltaOf,
-	judgedDeltaReadsOf,
-	judgedPlans,
-	scannedWork
-} from "#test/support/judge.ts"
+import { capturedDeltaOf, judgedStatementsOf, judgeRun, scannedWork } from "#test/support/judge.ts"
 import { type Seat, type SeatTemplate, seatTemplate } from "#test/support/pg/fin/installed.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -119,7 +114,7 @@ const wholeReads = (session: RawSession) =>
 /**
  * The footprint of forbidding `.z<key>`, on a fresh session, in one transaction rolled back: the INSERT, its judge
  * deferred, each judged statement over Forbidden's side of news explained while the delta holds the row, under its
- * routine's advice (judge.ts judgedPlans), then SET CONSTRAINTS ALL IMMEDIATE, which runs the judge, the forbidden
+ * routine's advice (judge.ts judgeRun), then SET CONSTRAINTS ALL IMMEDIATE, which runs the judge, the forbidden
  * suffix ending only a reference of kind 0, and the relations the transaction has read whole.
  */
 const footprintOf = (seat: Seat, key: number) =>
@@ -130,13 +125,14 @@ const footprintOf = (seat: Seat, key: number) =>
 			capturedDeltaOf(seat.installed.installation, "Forbidden", "added"),
 			(d) => d.name
 		)
-		const reads = Arr.filter(judgedDeltaReadsOf(seat.installed.installation), (r) =>
+		const reads = Arr.filter(judgedStatementsOf(seat.installed.installation), (r) =>
 			Option.exists(news, (delta) => r.deltas.has(delta))
 		)
 		assert.ok(reads.length > 0, "a judged statement reads Forbidden's side of news")
-		const probes = Arr.map(reads, (r) => r.statement)
 		/** The routines the probes are judged in, whose plans the laws hold over (Law 2: the range an index condition). */
-		const routines = new Set(Arr.map(reads, (r) => `${r.routine.fn.schema}.${r.routine.fn.name}`))
+		const routines = new Set(
+			Arr.map(reads, (r) => `${r.routine.created.name.schema}.${r.routine.created.name.name}`)
+		)
 		const scopes = Arr.filter(
 			routineScopes(seat.installed.installation),
 			(scope) =>
@@ -149,10 +145,10 @@ const footprintOf = (seat: Seat, key: number) =>
 					`INSERT INTO ${seat.table("Forbidden")} (${seat.column("Forbidden", "suffix")}) VALUES ('.z${key}')`,
 					[]
 				)
-				const plans = yield* judgedPlans(
+				const plans = yield* judgeRun(
 					(sql, params) => held.values(sql, params),
 					seat.installed.installation,
-					probes
+					reads
 				)
 				const rows = Arr.map(plans, ({ plan }) => scannedWork(plan))
 				for (const scope of scopes) {

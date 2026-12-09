@@ -273,9 +273,9 @@ export const aWholeRuleOverAContainedRelationsJoinReadsItOncePerRowItGainedNever
 			},
 			{
 				file: "test/support/judge.ts",
-				original: "\t\tconst plans: Array<JudgePlan<S>> = []\n",
+				original: "\t\tconst plans: Array<JudgePlan<S | GuardStatement>> = []\n",
 				replacement:
-					'\t\tyield* values("SET CONSTRAINTS ALL IMMEDIATE", [])\n\t\tconst plans: Array<JudgePlan<S>> = []\n',
+					'\t\tyield* values("SET CONSTRAINTS ALL IMMEDIATE", [])\n\t\tconst plans: Array<JudgePlan<S | GuardStatement>> = []\n',
 				why: "The judge's statements explained after the judge has run, as every property explained them after SET CONSTRAINTS ALL IMMEDIATE until e8de84026 made the judge consume the rows it reads: its claim emptied the log, so every statement's arguments hold no row and the bound held over none whatever Marks's region read; the measurement is refused, no judged statement reading a delta row."
 			}
 		]

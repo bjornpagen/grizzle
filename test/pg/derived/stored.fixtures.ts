@@ -1120,7 +1120,7 @@ const upkeepOf = (
 ): { readonly units: Option.Option<RoutineQuery>; readonly inserted: RoutineQuery } => {
 	const routines = upkeepFunctionsOf(installation, relation)
 	const [region] = Arr.flatMap(routines, (routine) =>
-		Arr.flatMap(routine.body, (step): ReadonlyArray<RoutineQuery> => {
+		Arr.flatMap(routine.created.body.body, (step): ReadonlyArray<RoutineQuery> => {
 			if (step.kind !== "forQuery" || step.query.body.kind !== "core") {
 				return []
 			}
@@ -1131,7 +1131,7 @@ const upkeepOf = (
 		})
 	)
 	const [inserted] = Arr.flatMap(routines, (routine) =>
-		Arr.flatMap(routine.body, (step): ReadonlyArray<RoutineQuery> =>
+		Arr.flatMap(routine.created.body.body, (step): ReadonlyArray<RoutineQuery> =>
 			step.kind === "modify" &&
 			step.statement.kind === "insert" &&
 			step.statement.source.kind === "query"

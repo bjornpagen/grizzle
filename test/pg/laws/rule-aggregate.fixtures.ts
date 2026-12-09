@@ -30,7 +30,7 @@ import { installMigrated, type Installed } from "#test/support/install-migrate.t
 import { installFullWorld } from "#test/support/installed.ts"
 import {
 	committedJudged,
-	judgedDeltaReadsOf,
+	judgedStatementsOf,
 	judgeRun,
 	judgeStatementsOf,
 	scannedWork
@@ -1565,8 +1565,11 @@ const installedWithinUnits = (
 				defined(builtOf(shape, installed.schema).relations.get("Attempt"), "Attempt")
 			)
 			assert.ok(
-				!Arr.some(judgedDeltaReadsOf(installed.installation), (s) => s.stored.has(attempts)),
-				`${Formatter.format(shape)}: its laws leave ${across.value.free} free and it installs, so no probe folds the aggregate again: no rule's statement reads Attempt, its body's`
+				!Arr.some(
+					judgedStatementsOf(installed.installation),
+					(s) => s.stored.has(attempts) || Option.exists(s.guard, (g) => g.stored.has(attempts))
+				),
+				`${Formatter.format(shape)}: its laws leave ${across.value.free} free and it installs, so no probe folds the aggregate again: no rule's statement nor its guard reads Attempt, its body's`
 			)
 			return Option.some(installed)
 		}
@@ -2075,7 +2078,7 @@ export const runLocality = (d: LocalityCase, note: Case<LocalityFeature>["note"]
 		const done = installed.value
 		if (!Arr.some(shape.laws, (law) => isLaw(shape, law))) {
 			assert.deepEqual(
-				judgedDeltaReadsOf(done.installation),
+				judgedStatementsOf(done.installation),
 				[],
 				`${Formatter.format(d)}: its one key holds the key Read's definition proves, no law, so the judge tests no rule`
 			)

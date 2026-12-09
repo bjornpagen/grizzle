@@ -194,8 +194,14 @@ export const provedEmpty = (
 		: [])
 ]
 
-/** The judge's statements that read `delta`. */
+/** The judge's statements that read `delta`: a rule's test where its guard reads it, as the block reads it there. */
 export const readersOfDelta = (
 	statements: ReadonlyArray<JudgeStatement>,
 	delta: string
-): ReadonlyArray<JudgeStatement> => Arr.filter(statements, (st) => st.deltas.has(delta))
+): ReadonlyArray<JudgeStatement> =>
+	Arr.filter(
+		statements,
+		(st) =>
+			st.deltas.has(delta) ||
+			(st.kind === "rule" && Option.exists(st.guard, (g) => g.deltas.has(delta)))
+	)

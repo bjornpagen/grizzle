@@ -33,8 +33,9 @@ import { succeeded } from "#test/support/assert.ts"
 import {
 	arrayReadOf,
 	capturedDeltasOf,
+	deltaRowTypesOf,
 	type JudgeFunction,
-	judgedDeltaReadsOf,
+	judgedStatementsOf,
 	judgeFunctionsOf
 } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
@@ -175,8 +176,9 @@ type ArrayReads = (source: FromSource | undefined) => Head | undefined
 /** `installation`'s reads of a delta's array in `routine` (`ArrayReads`), each as its delta's table's (`deltaTables`). */
 const arrayReadsIn = (installation: Installation, routine: JudgeFunction): ArrayReads => {
 	const deltas = deltaTables(installation)
+	const rowTypes = deltaRowTypesOf(installation)
 	return (source) => {
-		const read = source === undefined ? undefined : arrayReadOf(installation, routine, source)
+		const read = source === undefined ? undefined : arrayReadOf(rowTypes, routine, source)
 		const table = read === undefined ? undefined : deltas.get(read.delta)
 		return read === undefined || table === undefined
 			? undefined
@@ -456,7 +458,7 @@ const advicesIn = (installation: Installation): ReadonlyMap<string, string> =>
 
 /**
  * Judges the scans of each statement of the judge of `shape`'s installation, the judge's and its parts', where its rules
- * stand (support/judge.ts judgedDeltaReadsOf): each reads only fields its rule binds of its relation (`readFields`), and
+ * stand (support/judge.ts judgedStatementsOf): each reads only fields its rule binds of its relation (`readFields`), and
  * delivers each column it reads to some reference of the statement, reads it in a condition of its own, or keeps it as a
  * stored table's key; and each read an existence test makes, which needs no column but those its seek binds, all of
  * which the seek's index holds, is advised as an index-only scan in the routine that runs it (sql/advice.ts), never as
@@ -467,11 +469,10 @@ export const judged = (shape: Shape, note: (r: Reached) => void): void => {
 	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
 	const read = readFields(shape)
 	const advices = advicesIn(installation)
-	for (const { routine, statement: judgedStatement } of judgedDeltaReadsOf(installation)) {
-		const statement = judgedStatement.query
+	for (const { routine, query: statement } of judgedStatementsOf(installation)) {
 		note(shape.judge === "whole" ? "a whole rule's statement" : "a probe's statement")
 		const references = referencesOf(statement)
-		const name = routine.fn.name
+		const name = routine.created.name.name
 		const advice = defined(advices.get(name), `the advice of ${name}`)
 		const arrays = arrayReadsIn(installation, routine)
 		for (const scan of scansOf(statement, headsOf(statement, arrays), arrays)) {
@@ -679,7 +680,10 @@ export const guarded = (g: Guarded, note: (r: GuardReached) => void): void => {
 	const owned = owning(guardedSchemaOf(g))
 	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
 	const advices = advicesIn(installation)
-	const routines = new Map(Arr.map(judgeFunctionsOf(installation), (f) => [f.fn.name, f] as const))
+	const routines = new Map(
+		Arr.map(judgeFunctionsOf(installation), (f) => [f.created.name.name, f] as const)
+	)
+	const rowTypes = deltaRowTypesOf(installation)
 	/** Bound's and Node's deltas, by their definitions (support/judge.ts capturedDeltasOf), by name. */
 	const relationOfDelta = new Map(
 		Arr.flatMap(
@@ -696,7 +700,7 @@ export const guarded = (g: Guarded, note: (r: GuardReached) => void): void => {
 		return deltasRead(
 			guard.query,
 			(source) =>
-				routine === undefined ? undefined : arrayReadOf(installation, routine, source)?.delta,
+				routine === undefined ? undefined : arrayReadOf(rowTypes, routine, source)?.delta,
 			relationOfDelta
 		)
 	}

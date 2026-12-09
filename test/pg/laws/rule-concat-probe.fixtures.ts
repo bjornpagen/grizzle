@@ -13,12 +13,7 @@ import { contained, derived, on, relation, schema } from "#compiler/public/schem
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, seededTemplate } from "#test/support/install-migrate.ts"
-import {
-	judgedPlans,
-	judgedStatementsOf,
-	scannedRowsOf,
-	scannedTableOf
-} from "#test/support/judge.ts"
+import { judgeRun, judgedStatementsOf, scannedRowsOf, scannedTableOf } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { storedSeed } from "#test/support/stored.ts"
@@ -131,7 +126,7 @@ export type ConcatProbeFeature =
  * row and probes it by its primary key's package alone, as one did when PostgreSQL chose; then, through the
  * captures, `written` variables of package 1, each a reference's scope and name, whose rows the deltas hold until the judge
  * reads them. Each query the judge raises on is explained over them before the judge runs (test/support/judge.ts
- * judgedPlans), and then the judge runs (SET CONSTRAINTS ALL IMMEDIATE) and accepts the lawful state: every scan of Ref
+ * judgeRun), and then the judge runs (SET CONSTRAINTS ALL IMMEDIATE) and accepts the lawful state: every scan of Ref
  * reads, a loop, at most the rows of one package that share an identifier, one, never the package's references,
  * which a probe by its package alone reads, every one at each variable. A variable whose qualified name no reference
  * holds is refused by the containment (23503).
@@ -164,7 +159,7 @@ export const runConcatProbe = (
 		)
 		const most = Number(bounds?.[0])
 		/** The judged queries over the deltas the write stood up, each explained before the judge runs: those it runs. */
-		const judged = yield* judgedPlans(
+		const judged = yield* judgeRun(
 			(sql, params) => connection.queryValues(sql, params),
 			installed.installation,
 			judgedStatementsOf(installed.installation)

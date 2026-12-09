@@ -15,7 +15,7 @@ import { contained, derived, on, relation, schema, unit } from "#compiler/public
 import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { capturedDeltaOf, judgedDeltaReadsOf, raisedRule } from "#test/support/judge.ts"
+import { capturedDeltaOf, judgedStatementsOf } from "#test/support/judge.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { refusalOf } from "#test/support/substrate.ts"
@@ -293,7 +293,7 @@ const judged = (installed: Installed, session: RawSession, where: string) =>
  */
 export const coverage = (installed: Installed) => {
 	const installation = installed.installation
-	const reads = judgedDeltaReadsOf(installation)
+	const reads = judgedStatementsOf(installation)
 	const news = (relation: string) =>
 		capturedDeltaOf(installation, relation, "added").pipe(Option.map((d) => d.name))
 	const laws = lawNamesOf(Regained)
@@ -312,8 +312,8 @@ export const coverage = (installed: Installed) => {
 			Arr.some(
 				reads,
 				(r) =>
-					Option.contains(raisedRule(r.statement), identifierOf(rule.named)) &&
-					r.deltas.has(delta.value)
+					r.rule === identifierOf(rule.named) &&
+					(r.deltas.has(delta.value) || Option.exists(r.guard, (g) => g.deltas.has(delta.value)))
 			)
 		)
 	}

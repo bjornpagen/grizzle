@@ -14,9 +14,9 @@ import {
 	committedJudged,
 	type JudgePlan,
 	judgeRun,
-	type JudgeStatement,
 	judgeStatementsOf,
-	measuredWork
+	measuredWork,
+	type JudgeRunStatement
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -209,8 +209,8 @@ const background = 2048
  * judgeRun), does the same work both times.
  */
 const heldToTheBound = (
-	few: ReadonlyArray<JudgePlan<JudgeStatement>>,
-	many: ReadonlyArray<JudgePlan<JudgeStatement>>,
+	few: ReadonlyArray<JudgePlan<JudgeRunStatement>>,
+	many: ReadonlyArray<JudgePlan<JudgeRunStatement>>,
 	what: string
 ) => {
 	const before = measuredWork(few, "by its rule")

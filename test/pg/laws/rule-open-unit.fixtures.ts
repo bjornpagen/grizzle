@@ -22,12 +22,7 @@ import {
 import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import {
-	foundQueryOf,
-	judgedStatementsOf,
-	raisedRule,
-	rowProbeStatementsOf
-} from "#test/support/judge.ts"
+import { foundQueryOf, judgedStatementsOf, rowProbeStatementsOf } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
@@ -496,7 +491,7 @@ const refused = (
 			)
 		}
 		const raising = [...judgedStatementsOf(installation), ...rowProbeStatementsOf(installation)]
-		return { refusal, raised: Arr.getSomes(Arr.map(raising, raisedRule)) }
+		return { refusal, raised: Arr.map(raising, (s) => s.rule) }
 	})
 
 /**

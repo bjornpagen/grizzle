@@ -2,7 +2,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Formatter, Option } from "effect"
+import { Array as Arr, Formatter } from "effect"
 import { identifierOf } from "#compiler/core/identity.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -13,7 +13,7 @@ import type { Cte, FromItem, FromSource, OperandSelect } from "#compiler/sql/ast
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import type { FixtureSchema } from "#test/support/compile.ts"
-import { judgedStatementsOf, raisedRule } from "#test/support/judge.ts"
+import { judgedStatementsOf } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
 import { tableOfSource } from "#test/support/sql.ts"
 
@@ -204,9 +204,7 @@ export const judgedOverUnits = (c: Roots, note: (r: Reached) => void): void => {
 			rule.rule.kind === "whole" ? [identifierOf(rule.named)] : []
 		)
 	)
-	const statements = Arr.filter(judgedStatementsOf(installation), (s) =>
-		Option.exists(raisedRule(s), (rule) => whole.has(rule))
-	)
+	const statements = Arr.filter(judgedStatementsOf(installation), (s) => whole.has(s.rule))
 	assert.ok(statements.length > 0, `${Formatter.format(c)}: the rule is judged whole`)
 	note(c.arms === 2 ? "roots of two rules" : "roots of three rules")
 	note(c.beside === "once" ? "read again once" : "read again twice")

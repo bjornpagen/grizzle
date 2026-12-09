@@ -26,7 +26,7 @@ import {
 import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { capturedDeltaOf, judgedDeltaReadsOf, raisedRule } from "#test/support/judge.ts"
+import { capturedDeltaOf, judgedStatementsOf } from "#test/support/judge.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
@@ -987,13 +987,18 @@ const uncaptured: ReadonlyArray<Written> = ["Test", "Item"]
  */
 export const coverage = (installed: Installed) => {
 	const installation = installed.installation
-	const reads = judgedDeltaReadsOf(installation)
+	const reads = judgedStatementsOf(installation)
 	for (const [name, read, pruned] of probed) {
 		const rule = ruleNamed(installation, name)
 		const id = identifierOf(rule.named)
-		const its = Arr.filter(reads, (r) => Option.contains(raisedRule(r.statement), id))
+		const its = Arr.filter(reads, (r) => r.rule === id)
+		/** Whether a probe of the rule reads `delta`: its test or its guard. */
 		const readsDelta = (delta: Option.Option<string>) =>
-			Option.isSome(delta) && Arr.some(its, (r) => r.deltas.has(delta.value))
+			Option.isSome(delta) &&
+			Arr.some(
+				its,
+				(r) => r.deltas.has(delta.value) || Option.exists(r.guard, (g) => g.deltas.has(delta.value))
+			)
 		for (const relation of read) {
 			assert.ok(
 				readsDelta(deltaOf(installation, relation, "added")),
@@ -1022,12 +1027,7 @@ export const coverage = (installed: Installed) => {
 	const olds = deltaOf(installation, "W", "removed")
 	assert.ok(
 		Option.isSome(olds) &&
-			Arr.some(
-				reads,
-				(r) =>
-					Option.contains(raisedRule(r.statement), identifierOf(negated.named)) &&
-					r.deltas.has(olds.value)
-			),
+			Arr.some(reads, (r) => r.rule === identifierOf(negated.named) && r.deltas.has(olds.value)),
 		"Negated_within's probes read W's removed rows: a dependence withdrawn unblocks its facts"
 	)
 	for (const relation of closes) {

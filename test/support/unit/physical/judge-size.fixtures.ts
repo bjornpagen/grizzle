@@ -24,7 +24,6 @@ import { succeeded } from "#test/support/assert.ts"
 import type { FixtureSchema } from "#test/support/compile.ts"
 import {
 	type JudgeStatement,
-	judgedDeltaReadsOf,
 	judgedStatementsOf,
 	judgeStatementsOf,
 	upkeepWriteOf
@@ -311,7 +310,7 @@ const nodeReadsOf = (statement: OperandSelect): number => tableReadsOf(statement
 const judgeNodeReads = (statement: JudgeStatement): number => {
 	switch (statement.kind) {
 		case "rule":
-			return nodeReadsOf(statement.statement.query)
+			return nodeReadsOf(statement.query)
 		case "upkeep": {
 			const write = upkeepWriteOf(statement.run)
 			return tableReadsIn((visitor) => visitDml(write, visitor), "node")
@@ -1285,13 +1284,13 @@ export const judgedFolded = (c: Folded, note: (r: FoldedReached) => void): void 
 	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
 	note(c.reader)
 	note(c.width === 2 ? "a union of two rules" : "a union of three rules")
-	const overMark = Arr.filter(judgedDeltaReadsOf(installation), (r) =>
+	const overMark = Arr.filter(judgedStatementsOf(installation), (r) =>
 		Arr.some([...r.deltas], Str.includes("_mark_"))
 	)
 	assert.ok(overMark.length > 0, `${Formatter.format(c)}: a statement over Mark's delta`)
-	for (const { statement } of overMark) {
+	for (const { query } of overMark) {
 		assert.equal(
-			tableReadsOf(statement.query, "mark"),
+			tableReadsOf(query, "mark"),
 			c.width - 1,
 			`${Formatter.format(c)}: a statement over Mark's delta reads Mark once for each rule of the union over it`
 		)

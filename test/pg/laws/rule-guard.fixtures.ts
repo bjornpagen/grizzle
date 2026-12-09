@@ -12,35 +12,18 @@ import {
 } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
-import {
-	type PlanNode,
-	parsePlan,
-	planNodes,
-	rowsRead,
-	scannedRows
-} from "#bench/harness/explain.ts"
+import { type PlanNode, planNodes, rowsRead, scannedRows } from "#bench/harness/explain.ts"
 import { baselineRuleChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
-import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
-import type { OperandSelect, PlStatement } from "#compiler/sql/ast.ts"
-import { derived as derivedTable, lit, simpleSelect, types } from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"
-import { routineAdviceHeld } from "#test/support/advice-held.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
-import { succeeded } from "#test/support/assert.ts"
 import { dataStepOf, refusedByRecheck } from "#test/support/data-step.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import {
-	boundQuery,
-	type JudgeFunction,
-	judgeFunctionsOf,
-	scannedTableOf,
-	storedTablesReadBy
-} from "#test/support/judge.ts"
+import { judgedStatementsOf, judgeRun, scannedTableOf } from "#test/support/judge.ts"
 import { lawIdOf, namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
@@ -489,60 +472,6 @@ const runWithin = (
 	})
 
 /**
- * Each guard of the judge's blocks as the judge runs it (analysis/theory/query.ts probeGuard), with the block that runs
- * it: an existence over its query (sql/build.ts whenExists), or a PERFORM of its query read to its end (whenFound) whose
- * body runs the probe, not a RAISE, each as a query of one row.
- */
-const guardsOf = (
-	installation: Installation
-): ReadonlyArray<{ readonly routine: JudgeFunction; readonly query: OperandSelect }> => {
-	const guards = (
-		routine: JudgeFunction,
-		body: ReadonlyArray<PlStatement>
-	): ReadonlyArray<{ readonly routine: JudgeFunction; readonly query: OperandSelect }> =>
-		Arr.flatMap(body, (s) => {
-			switch (s.kind) {
-				case "if":
-					return Arr.flatMap(s.branches, (b) =>
-						b.condition.kind === "exists" && !b.condition.not
-							? [
-									{
-										routine,
-										query: simpleSelect([{ expr: b.condition, alias: undefined }], [], undefined)
-									}
-								]
-							: []
-					)
-				case "whenFound":
-					return s.body[0].kind === "raise"
-						? []
-						: [
-								{
-									routine,
-									query: simpleSelect(
-										[{ expr: lit.int(1, types.integer), alias: undefined }],
-										[derivedTable(s.query, "found", false)],
-										undefined
-									)
-								}
-							]
-				case "assign":
-				case "case":
-				case "forQuery":
-				case "modify":
-				case "perform":
-				case "raise":
-				case "return":
-				case "returnQuery":
-				case "wholeReads":
-				case "into":
-					return []
-			}
-		})
-	return Arr.flatMap(judgeFunctionsOf(installation), (routine) => guards(routine, routine.body))
-}
-
-/**
  * The scans of a stored relation in `plan` that PostgreSQL planned for every row they match: those no Limit of one row
  * stands over, between them and the plan's root (planner.c preprocess_limit plans a LIMIT 1's input for its first row,
  * a scan of startup cost), where a read planned for every row costs a bitmap of every entry before its first wherever
@@ -586,7 +515,8 @@ const writtenPackages = [1, 2, 3] as const
  * reads it by the package alone (analysis/theory/query.ts probeGuard), every learner's values of the package there.
  * The guard is an existence (sql/build.ts whenExists), and a read of no column stops at its first row
  * (lower/conservative/step headingRead), so it reads one value, the first of the first written package it seeks: each
- * guard over Value explained as the judge runs it (EXPLAIN ANALYZE, `guardsOf`, under its block's advice), before the
+ * guard over Value explained as the judge runs it (EXPLAIN ANALYZE, test/support/judge.ts judgeRun, under its block's
+ * advice), before the
  * judge runs, reads one row
  * of the stored relations and no index entry beside them (`valueWork`) at every population, where a guard read to its
  * every row reads every value of each written package, 600 at 1x and 6,000 at 10x, and its scan of Value stands under
@@ -621,28 +551,17 @@ export const runGuardWork = (
 		]) {
 			yield* connection.query(sql, [])
 		}
-		const guards = Arr.filter(guardsOf(installed.installation), (g) =>
-			storedTablesReadBy(g.routine, g.query).has(value)
+		const run = yield* judgeRun(
+			(sql, params) => connection.queryValues(sql, params),
+			installed.installation,
+			judgedStatementsOf(installed.installation)
+		)
+		const guards = Arr.flatMap(run, (p) =>
+			p.statement.kind === "guard" && p.statement.stored.has(value) ? [p.plan] : []
 		)
 		assert.ok(guards.length > 0, "a guard of the judge reads Value")
-		let read = 0
-		const forEveryRow: Array<ReadonlyArray<PlanNode>> = []
-		for (const guard of guards) {
-			const bound = yield* boundQuery(
-				(sql, params) => connection.queryValues(sql, params),
-				installed.installation,
-				guard.routine,
-				guard.query
-			)
-			yield* connection.queryValues(routineAdviceHeld(guard.routine.fn), [])
-			const [explained] = yield* connection.queryValues(
-				`EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SETTINGS, FORMAT JSON) ${bound.sql}`,
-				bound.params
-			)
-			const plan = succeeded(parsePlan(explained?.[0]), "one EXPLAIN plan").plan
-			read += valueWork(plan)
-			forEveryRow.push(scansForEveryRow(plan))
-		}
+		const read = Arr.reduce(guards, 0, (sum, plan) => sum + valueWork(plan))
+		const forEveryRow = Arr.map(guards, scansForEveryRow)
 		const [judged] = yield* connection.exchange([
 			{ sql: "SET CONSTRAINTS ALL IMMEDIATE", params: [] }
 		])

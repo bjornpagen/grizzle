@@ -17,11 +17,11 @@ import {
 	committedJudged,
 	type JudgePlan,
 	judgeRun,
-	type JudgeStatement,
 	judgeStatementName,
 	judgeStatementsOf,
 	judgeWorkOf,
 	measuredWork,
+	type JudgeRunStatement,
 	upkeepWriteOf
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -551,7 +551,9 @@ const checkedWork = (
 			const routines = new Set(
 				Arr.flatMap(run, (p) =>
 					p.statement.kind === "upkeep" && checked.has(p.statement.relation)
-						? [`${p.statement.routine.fn.schema}.${p.statement.routine.fn.name}`]
+						? [
+								`${p.statement.routine.created.name.schema}.${p.statement.routine.created.name.name}`
+							]
 						: []
 				)
 			)
@@ -571,7 +573,7 @@ const checkedWork = (
 	)
 
 /** Each removal of a checked upkeep in `plans` that reads a table by more than a probe of one row (`overProbes`). */
-const removalsOverProbes = (plans: ReadonlyArray<JudgePlan<JudgeStatement>>) =>
+const removalsOverProbes = (plans: ReadonlyArray<JudgePlan<JudgeRunStatement>>) =>
 	Arr.flatMap(plans, (p) =>
 		p.statement.kind === "upkeep" && upkeepWriteOf(p.statement.run).kind === "delete"
 			? Arr.map(

@@ -7,7 +7,7 @@
  * cast back to the key's type, and S's j is contained in D's k; an S row written probes D at its j.
  *
  * Property: for each form over each key type, every scan of T in every statement the judge runs over the S row,
- * explained with ANALYZE as PL/pgSQL plans it under its advice (test/support/judge.ts judgedPlans), is an index scan
+ * explained with ANALYZE as PL/pgSQL plans it under its advice (test/support/judge.ts judgeRun), is an index scan
  * whose condition reads k, and T holds no index over an expression. The oracle is the plan law: the index and its
  * condition, read off PostgreSQL's own plan.
  *

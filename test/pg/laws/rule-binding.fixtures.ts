@@ -3,7 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
 import { planNodes, rowsTouched } from "#bench/harness/explain.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -20,7 +20,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, seededTemplate } from "#test/support/install-migrate.ts"
-import { judgedPlans, judgedStatementsOf, raisedRule } from "#test/support/judge.ts"
+import { judgedStatementsOf, judgeRun } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { storedSeed } from "#test/support/stored.ts"
@@ -226,7 +226,7 @@ const writtenRows = (b: Binding): number =>
  * One case in its one transaction over a clone of its judgment's and size's template (bindingTemplates), which the
  * case's end rolls back: the case's documents of package 1 written through the captures beside the template's `stored`
  * committed ones of package 2, and ANALYZE where the case draws it; then every statement the judge runs of either rule, explained with
- * ANALYZE as PL/pgSQL plans it over the deltas that hold the rows (test/support/judge.ts judgedPlans), and the judge
+ * ANALYZE as PL/pgSQL plans it over the deltas that hold the rows (test/support/judge.ts judgeRun), and the judge
  * run, which accepts them. Each
  * reads every relation a join of it reads by the columns the rows before it bound, a lookup a row of what the
  * transaction wrote: its rows touched, every row each node of its plan handled over all of its loops, at most its plan's
@@ -257,16 +257,16 @@ export const runBinding = (
 		)
 		const rows = writtenRows(b)
 		const statements = judgedStatementsOf(installed.installation)
-		const judged = yield* judgedPlans(
+		const judged = yield* judgeRun(
 			(sql, params) => connection.queryValues(sql, params),
 			installed.installation,
 			statements
 		)
 		for (const rule of installed.installation.laws.rules) {
 			const identity = identifierOf(rule.named)
-			const read = Arr.filter(statements, (s) => Option.contains(raisedRule(s), identity))
+			const read = Arr.filter(statements, (s) => s.rule === identity)
 			assert.ok(read.length > 0, `the judge tests ${identity}`)
-			const ran = Arr.filter(judged, (p) => Option.contains(raisedRule(p.statement), identity))
+			const ran = Arr.filter(judged, (p) => p.statement.rule === identity)
 			assert.ok(ran.length > 0, `the judge runs a statement of ${identity} over the rows written`)
 			for (const { plan } of ran) {
 				const nodes = Arr.fromIterable(planNodes(plan)).length

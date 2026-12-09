@@ -13,7 +13,7 @@ import { check, derived, relation, schema } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import {
-	judgedPlans,
+	judgeRun,
 	judgedStatementsOf,
 	readWork,
 	scannedTableOf,
@@ -175,12 +175,12 @@ const seatAt = (installed: Installed, unit: number, doc: number): string => {
 
 /**
  * The rows each table's scans read over the judge's statements that read the session's delta, explained with ANALYZE as
- * the judge would run them, each under its routine's advice (judge.ts judgedPlans): by the table each scan names, the
+ * the judge would run them, each under its routine's advice (judge.ts judgeRun): by the table each scan names, the
  * rows it returned and its filters removed over all of its loops (judge.ts scannedWork).
  */
 const rowsReadByTable = (installed: Installed, connection: PgConnection) =>
 	Effect.gen(function* () {
-		const plans = yield* judgedPlans(
+		const plans = yield* judgeRun(
 			(sql, params) => connection.queryValues(sql, params),
 			installed.installation,
 			judgedStatementsOf(installed.installation)
@@ -200,14 +200,14 @@ const rowsReadByTable = (installed: Installed, connection: PgConnection) =>
 
 /**
  * The work of the judge's statements over a load of the population written at once, explained with ANALYZE as the
- * judge would run them while the deltas hold the load (judge.ts judgedPlans): every row their scans of stored
+ * judge would run them while the deltas hold the load (judge.ts judgeRun): every row their scans of stored
  * relations read and their reads of the deltas yield, and every row each scan of a CTE reads, over all of its loops
  * (judge.ts readWork), where a set the statement computes once and joins inside a probe evaluated per written row
  * is scanned whole at each.
  */
 const loadWork = (installed: Installed, connection: PgConnection) =>
 	Effect.map(
-		judgedPlans(
+		judgeRun(
 			(sql, params) => connection.queryValues(sql, params),
 			installed.installation,
 			judgedStatementsOf(installed.installation)

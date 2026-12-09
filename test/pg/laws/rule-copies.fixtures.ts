@@ -11,7 +11,7 @@ import { caseTransaction, fullWorldRole, servedRead, servedRun } from "#test/sup
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, seededTemplate } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
-import { judgedPlans, judgedStatementsOf, readWork } from "#test/support/judge.ts"
+import { judgedStatementsOf, judgeRun, readWork } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { storedSeed } from "#test/support/stored.ts"
@@ -200,7 +200,7 @@ export type CopiesFeature =
  * back: the template's committed sittings, `sittings` of them, sitting n child n's assignment of test n mod 7, each
  * test's limit of each kind, and each fact a rule stands beside; then, through the captures, the budget of sitting 1,
  * its remaining the limits' seconds, and the judge's statements explained over it before the judge runs, each under its
- * routine's advice (test/support/judge.ts judgedPlans, their work judge.ts readWork); then the budget of sitting 2, and
+ * routine's advice (test/support/judge.ts judgeRun, their work judge.ts readWork); then the budget of sitting 2, and
  * the budgets of sittings 3 to `touched`, each explained again.
  * Each copy of the limits a rule reads at its budget's sitting is computed once for each touched sitting and read there
  * by every rule, so the judge's work at k budgets is at most k times its work at one, c * k at every k: it grows with
@@ -226,7 +226,7 @@ export const runCopies = (
 					`INSERT INTO ${names.table(Budget)} SELECT n, n, ${String(seconds)} FROM generate_series(${String(from)}, ${String(to)}) AS g(n)`,
 					[]
 				)
-				const judged = yield* judgedPlans(
+				const judged = yield* judgeRun(
 					(sql, params) => connection.queryValues(sql, params),
 					installed.installation,
 					judgedStatementsOf(installed.installation)

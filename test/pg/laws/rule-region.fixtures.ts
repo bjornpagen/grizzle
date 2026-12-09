@@ -20,7 +20,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { judgedPlans, judgedStatementsOf } from "#test/support/judge.ts"
+import { judgedStatementsOf, judgeRun, type RuleStatement } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
@@ -115,17 +115,22 @@ export const repeatsGen: Gen<Repeats> = (s) => ({
 export type RepeatsFeature = "a probed rule's region" | "a whole rule's region"
 
 /**
- * The rows each judged statement handles at every node of its plan, over all of its loops (rowsTouched), on
- * `connection`: its work.
+ * The rows each of `statements`, the judge's tests of rules, and each guard over one, handles at every node of its plan
+ * over all of its loops (rowsTouched), as the judge runs them on `connection` (test/support/judge.ts judgeRun): its work,
+ * beside the statement.
  */
-const workOf = (installed: Installed, connection: PgConnection) =>
+const workOf = (
+	installed: Installed,
+	connection: PgConnection,
+	statements: ReadonlyArray<RuleStatement>
+) =>
 	Effect.map(
-		judgedPlans(
+		judgeRun(
 			(sql, params) => connection.queryValues(sql, params),
 			installed.installation,
-			judgedStatementsOf(installed.installation)
+			statements
 		),
-		Arr.map((judged) => rowsTouched(judged.plan))
+		Arr.map((judged) => ({ statement: judged.statement, work: rowsTouched(judged.plan) }))
 	)
 
 /**
@@ -167,15 +172,22 @@ export const runRepeats = (
 		for (const sql of written(installed, 0, drawn.rows - 1, drawn.g)) {
 			yield* connection.query(sql, [])
 		}
-		const some = yield* workOf(installed, connection)
+		const statements = judgedStatementsOf(installed.installation)
+		const some = yield* workOf(installed, connection, statements)
 		assert.ok(some.length > 0, "the judge holds a statement for the key")
 		for (const sql of written(installed, drawn.rows, 4 * drawn.rows - 1, drawn.g)) {
 			yield* connection.query(sql, [])
 		}
-		const more = yield* workOf(installed, connection)
+		const more = yield* workOf(installed, connection, statements)
 		assert.ok(
-			Arr.every(Arr.zip(some, more), ([w, m]) => m < 8 * Math.max(w, 1)),
-			`${Formatter.format(drawn)}: each judged statement's work grows with the rows a unit's write derives one fact from no faster than the rows, under eight times for four times as many, ${Formatter.format(some)} for ${drawn.rows} rows and then ${Formatter.format(more)} for ${4 * drawn.rows}`
+			more.length === some.length &&
+				Arr.every(Arr.zip(some, more), ([w, m]) => w.statement === m.statement),
+			`${Formatter.format(drawn)}: the judge runs the same statements, each guard's test where it ran before, over ${drawn.rows} rows and over ${4 * drawn.rows}`
+		)
+		const works = (measured: typeof some) => Arr.map(measured, (m) => m.work)
+		assert.ok(
+			Arr.every(Arr.zip(some, more), ([w, m]) => m.work < 8 * Math.max(w.work, 1)),
+			`${Formatter.format(drawn)}: each judged statement's work grows with the rows a unit's write derives one fact from no faster than the rows, under eight times for four times as many, ${Formatter.format(works(some))} for ${drawn.rows} rows and then ${Formatter.format(works(more))} for ${4 * drawn.rows}`
 		)
 		c.note(drawn.judged === "probed" ? "a probed rule's region" : "a whole rule's region")
 	})

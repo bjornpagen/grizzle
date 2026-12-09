@@ -16,9 +16,9 @@ import { dataStepOf, refusedByRecheck } from "#test/support/data-step.ts"
 import {
 	capturedDeltasOf,
 	foundQueryOf,
-	judgedDeltaReadsOf,
-	judgedPlans,
-	type JudgedStatement,
+	judgedStatementsOf,
+	judgeRun,
+	type RuleStatement,
 	scannedWork
 } from "#test/support/judge.ts"
 import {
@@ -991,10 +991,10 @@ const deltasOf = (seat: Seat, table: Table): ReadonlyArray<Delta> =>
  * Every probe of the judge over `table`'s rows, as the installation creates them: each statement the judge tests a rule
  * by that reads a delta `table`'s capture writes (physical/ddl/rules.ts addRules).
  */
-const probesOn = (seat: Seat, table: Table): ReadonlyArray<JudgedStatement> => {
+const probesOn = (seat: Seat, table: Table): ReadonlyArray<RuleStatement> => {
 	const deltas = deltasOf(seat, table)
-	return Arr.flatMap(judgedDeltaReadsOf(seat.installed.installation), (r) =>
-		Arr.some(deltas, (d) => r.deltas.has(d.name)) ? [r.statement] : []
+	return Arr.filter(judgedStatementsOf(seat.installed.installation), (r) =>
+		Arr.some(deltas, (d) => r.deltas.has(d.name))
 	)
 }
 
@@ -1034,7 +1034,7 @@ const siReadLocks = (session: RawSession) =>
  * on a fresh session, in two transactions rolled back, each writing the chain alike through the
  * captures, which fill the deltas as any served write's do. In the first, each probe of the judge over the table is
  * explained while the deltas hold the chain's rows, before the judge reads and deletes them (test/support/judge.ts
- * judgedPlans); in the second, SET CONSTRAINTS ALL IMMEDIATE runs the judge over them and the SIRead locks the
+ * judgeRun); in the second, SET CONSTRAINTS ALL IMMEDIATE runs the judge over them and the SIRead locks the
  * transaction holds are counted, the judge's alone, no explained read's.
  */
 const footprintOf = (seat: Seat, shape: Shape, k: number, table: Table) =>
@@ -1059,7 +1059,7 @@ const footprintOf = (seat: Seat, shape: Shape, k: number, table: Table) =>
 				return value
 			})
 		const judged = yield* touching(
-			judgedPlans(
+			judgeRun(
 				(sql, params) => session.values(sql, params),
 				seat.installed.installation,
 				probesOn(seat, table)

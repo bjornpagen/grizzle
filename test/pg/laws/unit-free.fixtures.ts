@@ -18,8 +18,8 @@ import {
 	committedJudged,
 	type JudgePlan,
 	judgeRun,
-	type JudgeStatement,
 	judgeStatementsOf,
+	type JudgeRunStatement,
 	scannedWork
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -323,7 +323,7 @@ const touchedWork = (shape: UnitFreeShape, installed: Installed, session: RawSes
 	})
 
 /** Each statement measured: its work (test/support/judge.ts scannedWork). */
-const measured = (plans: ReadonlyArray<JudgePlan<JudgeStatement>>) =>
+const measured = (plans: ReadonlyArray<JudgePlan<JudgeRunStatement>>) =>
 	Arr.map(plans, (p) => ({
 		rows: scannedWork(p.plan)
 	}))

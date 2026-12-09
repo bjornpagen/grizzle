@@ -12,7 +12,7 @@ import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { judgedPlans, judgedStatementsOf, scannedTableOf } from "#test/support/judge.ts"
+import { judgeRun, judgedStatementsOf, scannedTableOf } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
@@ -157,7 +157,7 @@ const population = 64
 
 /**
  * One case in its one transaction, which the case's end rolls back: T's 64 rows written and judged, an S row at a key
- * of T written, and every statement of the judge explained as it would run over that write (judge.ts judgedPlans).
+ * of T written, and every statement of the judge explained as it would run over that write (judge.ts judgeRun).
  * Every scan of T is an index scan of an index over T's columns whose condition reads k, and T holds no index over an
  * expression: the head's identity reads T by its key, as `k` itself, never an expression an index of its own serves.
  */
@@ -193,7 +193,7 @@ export const runIdentity = (
 			0,
 			`${Formatter.format(drawn)}: T holds no index over an expression`
 		)
-		const plans = yield* judgedPlans(
+		const plans = yield* judgeRun(
 			(sql, params) => connection.queryValues(sql, params),
 			installed.installation,
 			judgedStatementsOf(installed.installation)

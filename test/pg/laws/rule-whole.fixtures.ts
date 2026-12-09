@@ -44,10 +44,9 @@ import {
 } from "#test/support/install-migrate.ts"
 import {
 	foundQueryOf,
-	judgedPlans,
-	type JudgedStatement,
 	judgedStatementsOf,
-	raisedRule
+	judgeRun,
+	type RuleStatement
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -1378,15 +1377,13 @@ export const runEquivalence = (
 	})
 
 /** The statements the judge's parts test a whole rule by: each whole rule's statement. */
-const wholeStatementsOf = (installation: Installation): ReadonlyArray<JudgedStatement> => {
+const wholeStatementsOf = (installation: Installation): ReadonlyArray<RuleStatement> => {
 	const whole = new Set<string>(
 		Arr.flatMap(installation.laws.rules, (rule) =>
 			rule.rule.kind === "whole" ? [identifierOf(rule.named)] : []
 		)
 	)
-	return Arr.filter(judgedStatementsOf(installation), (s) =>
-		Option.exists(raisedRule(s), (rule) => whole.has(rule))
-	)
+	return Arr.filter(judgedStatementsOf(installation), (s) => whole.has(s.rule))
 }
 
 /**
@@ -1416,10 +1413,10 @@ export const localityGen =
 
 export type LocalityFeature = "measured with no statistics" | "measured analyzed"
 
-/** Each whole rule's statement's plan, as EXPLAIN ANALYZE runs it, on `connection`. */
+/** Each whole rule's statement's plan and its guard's, as the judge runs them (EXPLAIN ANALYZE), on `connection`. */
 const plansOf = (installed: Installed, connection: PgConnection) =>
 	Effect.map(
-		judgedPlans(
+		judgeRun(
 			(sql, params) => connection.queryValues(sql, params),
 			installed.installation,
 			wholeStatementsOf(installed.installation)
@@ -1465,13 +1462,13 @@ const writtenWhole = ({ node, expr }: Tables, from: number, to: number): Readonl
 ]
 
 /** The judge's run, after every measurement of its statements, which reads and deletes the deltas' rows. */
-const judgeRun = "SET CONSTRAINTS ALL IMMEDIATE"
+const judgeNow = "SET CONSTRAINTS ALL IMMEDIATE"
 
 /**
  * One locality case over two clones, each in one transaction the case's end rolls back: on `stored`'s, beside its
  * template's committed lawful documents (storedTemplates), ANALYZE where the case draws it, and one document written
  * whole, which the captures hold; every whole rule's statement is explained over the deltas that hold its rows
- * (test/support/judge.ts judgedPlans); then the same on `more`'s, beside twice as many. Each must read fewer rows than
+ * (test/support/judge.ts judgeRun); then the same on `more`'s, beside twice as many. Each must read fewer rows than
  * there are documents beside the written one, each three rows of each table, both times: the written document's rows,
  * three of each table, read once per unit of the region or once per fact a negation reads them at, whichever plan
  * PostgreSQL chooses, and never a row of another document, a read of which reads past the written unit's key range into
@@ -1510,7 +1507,7 @@ export const runLocality = (
 			})
 		const first = yield* measured(stored.installed, stored.connection)
 		assert.ok(first.length > 0, "the judge holds a whole rule's statement")
-		yield* stored.connection.query(judgeRun, [])
+		yield* stored.connection.query(judgeNow, [])
 		const again = yield* measured(more.installed, more.connection)
 		const beside = storedSizes.stored
 		assert.ok(
@@ -1533,7 +1530,7 @@ export const runLocality = (
 				`${Formatter.format(locality)}: each node a whole rule's statement runs more than once reads one written unit a run, fewer rows than the ${documents} documents written: ${Formatter.format(reruns)}`
 			)
 		}
-		yield* connection.query(judgeRun, [])
+		yield* connection.query(judgeNow, [])
 		c.note(locality.statistics === "none" ? "measured with no statistics" : "measured analyzed")
 	})
 
@@ -1587,7 +1584,7 @@ export const runCommute = (
 		]
 		for (const [session, doc] of written) {
 			yield* session.begin
-			for (const sql of [...writtenWhole(tables, doc, doc), judgeRun]) {
+			for (const sql of [...writtenWhole(tables, doc, doc), judgeNow]) {
 				yield* session.query(sql, [])
 			}
 			const locked = yield* wholeLocksOn(session, tables)
@@ -1651,7 +1648,7 @@ export const runNarrowed = (
 		}
 		const tag = installed.installation.names.relation("Tag").name
 		const plans = yield* plansOf(installed, connection)
-		yield* connection.query(judgeRun, [])
+		yield* connection.query(judgeNow, [])
 		const loops = Arr.flatMap(plans, (plan) =>
 			Iterator.from(planNodes(plan))
 				.filter((n) => Option.contains(n.relation, tag))

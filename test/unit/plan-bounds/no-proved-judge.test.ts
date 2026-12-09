@@ -26,8 +26,8 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option } from "effect"
-import { judgeStatementsOf, raisedRule } from "#test/support/judge.ts"
+import { Array as Arr, Effect, Formatter } from "effect"
+import { judgeStatementsOf } from "#test/support/judge.ts"
 import {
 	deltasOf,
 	installationOf,
@@ -48,9 +48,7 @@ type Situation =
 
 /** A judge's statement, named for a failure: its rule, or the stored relation whose upkeep it is. */
 const labelOf = (st: ReturnType<typeof judgeStatementsOf>[number]): string =>
-	st.kind === "rule"
-		? `the rule statement of ${Option.getOrElse(raisedRule(st.statement), () => "no rule")}`
-		: `the upkeep of ${st.relation}`
+	st.kind === "rule" ? `the rule statement of ${st.rule}` : `the upkeep of ${st.relation}`
 
 /** No statement of a law's judge reads a delta the declared facts prove empty, and every other delta is read. */
 export const noStatementOfALawsJudgeReadsADeltaTheDeclaredFactsProveEmpty = property.exhaust(

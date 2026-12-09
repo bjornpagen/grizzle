@@ -12,7 +12,7 @@ import type { FromItem, FromSource, OperandSelect } from "#compiler/sql/ast.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import type { FixtureSchema } from "#test/support/compile.ts"
-import { capturedDeltaOf, judgedDeltaReadsOf } from "#test/support/judge.ts"
+import { capturedDeltaOf, judgedStatementsOf } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
 import { tableOfSource } from "#test/support/sql.ts"
 
@@ -186,7 +186,7 @@ export const judgedOnce = (c: Budgets, note: (r: Reached) => void): void => {
 		Option.getOrUndefined(capturedDeltaOf(installation, relation, "added")),
 		`${relation}'s delta of added rows`
 	).name
-	const statements = Arr.filter(judgedDeltaReadsOf(installation), (s) =>
+	const statements = Arr.filter(judgedStatementsOf(installation), (s) =>
 		Arr.some([...s.deltas], (d) => d === over)
 	)
 	assert.ok(statements.length > 0, `the check is judged over ${relation}'s added rows`)
@@ -194,8 +194,8 @@ export const judgedOnce = (c: Budgets, note: (r: Reached) => void): void => {
 		c.kind === "names" ? "read at two columns' names" : c.rules === 2 ? "two rules" : "three rules"
 	)
 	note(c.arms === 2 ? "limits of two arms" : "limits of three arms")
-	for (const { statement } of statements) {
-		const reads = limitReadsOf(statement.query)
+	for (const { query } of statements) {
+		const reads = limitReadsOf(query)
 		assert.ok(
 			reads <= c.arms,
 			`${Formatter.format(c)}: a judge reads Limit ${reads} times, where the limits computed once read it ${c.arms} times`

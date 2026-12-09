@@ -423,7 +423,7 @@ export const localityTemplates = {
  * One locality case over two clones, each in one transaction the case's end rolls back: on `stored`'s, beside its
  * template's committed lawful documents (localityTemplates), ANALYZE where the case draws it, and one document written
  * whole through the captures; each whole rule's statement is explained over the deltas that hold its rows
- * (test/support/judge.ts judgedPlans), before the judge, which runs at the case's end; then the same on `more`'s,
+ * (test/support/judge.ts judgeRun), before the judge, which runs at the case's end; then the same on `more`'s,
  * beside twice as many documents: each reads fewer rows than the documents beside the written one, both times, the
  * written document's tokens alone, never a token of another document. Then, on `more`'s, `written` documents are
  * written whole, and four times as many: every node a statement runs more than once reads fewer rows a run than the

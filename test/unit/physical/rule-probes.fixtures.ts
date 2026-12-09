@@ -11,10 +11,9 @@ import { Num, Type } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
-import type { PlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { testArtifacts, testCompile } from "#test/support/compile.ts"
-import { judgeBodiesOf, judgedStatementsIn, plannedQueryOf } from "#test/support/judge.ts"
+import { judgedStatementsOf } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
 import { probedRule } from "#test/support/probed.ts"
 
@@ -74,21 +73,6 @@ const schemaOf = (shape: Shape) => {
 	return schema.extend([Base], "rule_probes_1", [D], [contained(on(S, "j"), on(D, "k"))])
 }
 
-/** A guarded block of the judge: its probe statements, each printed as PostgreSQL reads it. */
-interface Block {
-	readonly statements: ReadonlyArray<string>
-}
-
-/** The guarded blocks of the judge's body: each IF's branches, a tamper check's holding no probe statement. */
-const blocksOf = (body: ReadonlyArray<PlStatement>): ReadonlyArray<Block> =>
-	Arr.flatMap(body, (s) =>
-		s.kind === "if"
-			? Arr.map(s.branches, (b): Block => ({
-					statements: Arr.map(judgedStatementsIn(b.body), plannedQueryOf)
-				}))
-			: []
-	)
-
 /** The arms of a probe's rows: its meeting part's one match, the union of its rows, or the probe's one row itself. */
 const rowArmsOf = (q: InferredQuery): number => {
 	const stage = q.stage
@@ -127,10 +111,8 @@ export const judged = (shape: Shape, note: (r: Reached) => void): void => {
 			}
 		}
 	}
-	for (const block of blocksOf(judgeBodiesOf(installation))) {
-		assert.ok(
-			block.statements.length <= 1,
-			"the judge: one probe statement in each guarded block, none in a tamper check's"
-		)
-	}
+	assert.ok(
+		judgedStatementsOf(installation).length > 0,
+		"the judge: each of its blocks runs one probe statement, alone or under its guard, which judge.ts judgedStatementsOf refuses any block but"
+	)
 }

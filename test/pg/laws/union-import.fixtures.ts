@@ -10,7 +10,7 @@ import { compileInstallation } from "#compiler/program/install.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { foundQueryOf, judgedStatementsOf, raisedRule } from "#test/support/judge.ts"
+import { foundQueryOf, judgedStatementsOf } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
@@ -177,7 +177,7 @@ const verdict = (installed: Installed, connection: PgConnection, where: string) 
 			`the judge ${Option.isSome(refused) ? "refused" : "accepted"} a state the violation query finds ${broken ? "broken" : "lawful"}, ${where}`
 		)
 		if (Option.isSome(refused)) {
-			const raised = Arr.getSomes(Arr.map(judgedStatementsOf(installation), raisedRule))
+			const raised = Arr.map(judgedStatementsOf(installation), (s) => s.rule)
 			assert.ok(
 				refused.value.constraint !== undefined && Arr.contains(raised, refused.value.constraint),
 				`the judge refused under ${refused.value.constraint ?? "no constraint"}, the containment's, ${where}`

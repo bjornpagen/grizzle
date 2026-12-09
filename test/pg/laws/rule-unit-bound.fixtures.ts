@@ -3,7 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
 import { planNodes, rowsTouched } from "#bench/harness/explain.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -11,7 +11,7 @@ import { query, v } from "#compiler/public/query.ts"
 import { check, derived, relation, schema } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, seededTemplate } from "#test/support/install-migrate.ts"
-import { judgedPlans, judgedStatementsOf, raisedRule } from "#test/support/judge.ts"
+import { judgedStatementsOf, judgeRun } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { storedSeed } from "#test/support/stored.ts"
@@ -142,7 +142,7 @@ const writtenRows = (u: Unit): number => u.nodes + Math.floor((u.nodes - 1) / 2)
  * One case in its one transaction over a clone of its size's template (unitBoundTemplates), which the case's end rolls
  * back: the case's document of package 1 written through the captures beside the template's `stored` committed ones,
  * and ANALYZE where the case draws it; then every statement the judge runs of the check, explained with ANALYZE as PL/pgSQL plans it over the
- * deltas that hold the rows (test/support/judge.ts judgedPlans), and the judge run, which accepts them. The check is
+ * deltas that hold the rows (test/support/judge.ts judgeRun), and the judge run, which accepts them. The check is
  * judged whole over the written unit, so each statement reads the written unit alone: its rows touched, every row each
  * node of its plan handled over all of its loops, at most its plan's nodes times the rows written. A read of Placed at
  * no unit, its union of every package's nodes of kinds 1 and 2, touches every stored document's.
@@ -164,7 +164,7 @@ export const runUnit = (
 		}
 		const rows = writtenRows(u)
 		const statements = judgedStatementsOf(installed.installation)
-		const judged = yield* judgedPlans(
+		const judged = yield* judgeRun(
 			(sql, params) => connection.queryValues(sql, params),
 			installed.installation,
 			statements
@@ -172,7 +172,7 @@ export const runUnit = (
 		const [rule] = installed.installation.laws.rules
 		assert.ok(rule?.rule.kind === "whole", "the check is judged whole over its units")
 		const identity = identifierOf(rule.named)
-		const ran = Arr.filter(judged, (p) => Option.contains(raisedRule(p.statement), identity))
+		const ran = Arr.filter(judged, (p) => p.statement.rule === identity)
 		assert.ok(ran.length > 0, "the judge runs a statement of the check over the unit written")
 		for (const { plan } of ran) {
 			const nodes = Arr.fromIterable(planNodes(plan)).length
