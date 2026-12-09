@@ -9,6 +9,7 @@ Call `cli.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean sn
 ## Findings (verbatim)
 
 1. **`packages/grizzle/src/cli/generate.ts` — `commitSchemaDraft` (lines 1459–1487): non-exhaustive `if` cascade with unchecked fallthrough to `"drafted"`**
+   > **Status:** fixed f63e5008 — commitSchemaDraft is one exhaustive switch (draft.kind) of four cases and no default, the lint's switch-exhaustiveness-check and noImplicitReturns refusing a kind without its case.
 
    - **Why it matters:** Violates exhaustive tag dispatch (SKILL.md Move 6). `commitSchemaDraft` checks `"unchanged"`, `"rederived"`, and `"custom"` with separate `if` guards and falls through into the `"drafted"` path without checking `draft.kind === "drafted"` or proving exhaustiveness with `never`. If a new variant is added to `StagedDraft` that also carries `folder` and `manifest`, `commitSchemaDraft` compiles with no error, runs `commitFolder` and `commitSnapshotFiles`, and silently emits `{ kind: "drafted", ... }` in `Written` / `SchemaGenerateReport`. Even a new variant without those fields only fails with an incidental property error on `draft.folder` or `draft.manifest` rather than an exhaustiveness error on `draft.kind`.
    - **Concrete change:** Replace the `if` cascade, unchecked fallthrough, and four intermediate `const <arm>: Written = ...` bindings with an exhaustive `switch (draft.kind)` ending in a `never` check:
