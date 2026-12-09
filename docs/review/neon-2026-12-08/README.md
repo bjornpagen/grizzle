@@ -147,12 +147,12 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main 7fd497ce: 90 fixed, 21 wrong, 275 open.
+the tables below read the last such line of each finding at main bb7d3788: 95 fixed, 21 wrong, 270 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
 | [borrows.4](borrows.4.md) | N-BORROWS | 6 | 1 | 3 | 2 | 4 | 2 | 0 |
-| [checker.1](checker.1.md) | N-CHECKER | 8 | 4 | 2 | 2 | 2 | 1 | 5 |
+| [checker.1](checker.1.md) | N-CHECKER | 8 | 4 | 2 | 2 | 7 | 1 | 0 |
 | [cli.2](cli.2.md) | N-CLI-GENERATE | 2 | 2 | 0 | 0 | 1 | 0 | 1 |
 | [cli.4](cli.4.md) | N-MIGRATE | 3 | 2 | 1 | 0 | 3 | 0 | 0 |
 | [cli.5](cli.5.md) | N-MIGRATE | 1 | 0 | 1 | 0 | 1 | 0 | 0 |
@@ -221,7 +221,7 @@ the tables below read the last such line of each finding at main 7fd497ce: 90 fi
 |---|---|---|---|---|---|
 | N-BORROWS | borrows.4, seals.2-r2 | 8 | 6 | 2 | 0 |
 | N-CHECKED-SCHEMA | theory-rest.4, theory-rest.5, theory-rest.6 | 20 | 12 | 1 | 7 |
-| N-CHECKER | checker.1 | 8 | 2 | 1 | 5 |
+| N-CHECKER | checker.1 | 8 | 7 | 1 | 0 |
 | N-CLI-GENERATE | cli.2 | 2 | 1 | 0 | 1 |
 | N-CLIGEN-EMIT | cligen.1, cligen.2 | 16 | 2 | 0 | 14 |
 | N-CLIGEN-NORM | cligen.3, cligen.4 | 12 | 1 | 0 | 11 |
@@ -349,7 +349,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [write-plan.4#2](write-plan.4.md) | builtEnd re-implements singleStatement's write-part naming | ACCEPTED | S-WRITE | N-WRITE-PLAN | small | 3 | fixed d03d5e66 |
 | [write-runtime.1#2](write-runtime.1.md) | witnessEvaluation omits key generation expressions | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 3 | wrong |
 | [write-runtime.4#4](write-runtime.4.md) | writeRows rescans every row per part on the write hot path | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 3 | open |
-| [checker.1#4](checker.1.md) | QueryRead duplicates RootRole and splits the closed-import cache by read | ACCEPTED | S-LOWER | N-CHECKER | large | 3 | open |
+| [checker.1#4](checker.1.md) | QueryRead duplicates RootRole and splits the closed-import cache by read | ACCEPTED | S-LOWER | N-CHECKER | large | 3 | fixed 6ded7d6b |
 | [cligen.3#1](cligen.3.md) | Finding bag; buildRule keeps going after headersOf refuses | ACCEPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | open |
 | [cligen.3#2](cligen.3.md) | $ref siblings ignored by flatten and requirementOf | ADAPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | fixed a2301e34 |
 | [deploy-rest.1#2](deploy-rest.1.md) | operations.md contradicts itself on GRANT TEMPORARY ON DATABASE and DBNAME | ADAPTED | S-PLAN | N-SNAPSHOT | large | 3 | open |
@@ -360,10 +360,10 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tests-support.1-r3#3](tests-support.1-r3.md) | Per-parameter re-walk and re-netting overflows subxid cache; block arguments drift | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 3 | open |
 | [borrows.4#4](borrows.4.md) | Synthetic read located by indexOf with a defect fallback | ADAPTED | S-ISO | N-BORROWS | small | 4 | fixed ec2c37ad |
 | [borrows.4#5](borrows.4.md) | Duplicate stored bindings and illegal (op, makes) pairs in writtenRow | ADAPTED | S-ISO | N-BORROWS | small | 4 | fixed ec2c37ad |
-| [checker.1#1](checker.1.md) | ClosedImport SourceLoc leakage, shared mutable maps, ParamUse dedup, NodeFacts duplication | ADAPTED | S-LOWER | N-CHECKER | small | 4 | open |
+| [checker.1#1](checker.1.md) | ClosedImport SourceLoc leakage, shared mutable maps, ParamUse dedup, NodeFacts duplication | ADAPTED | S-LOWER | N-CHECKER | small | 4 | fixed 78bb5834 |
 | [checker.1#5](checker.1.md) | producedColumn one-shot prefix diverges from aggregateColumns fresh-name loop | ADAPTED | S-LOWER | N-CHECKER | small | 4 | fixed b64a72ba |
-| [checker.1#7](checker.1.md) | deltaKeysOf is a module-global WeakMap cache of a derived fact | ACCEPTED | S-MODEL | N-CHECKER | small | 4 | open |
-| [checker.1#8](checker.1.md) | Duplicate LiteralTyping/Typing, groupColumnType/agreedType helpers, vestigial Binding wrapper | ACCEPTED | S-LOWER | N-CHECKER | small | 4 | open |
+| [checker.1#7](checker.1.md) | deltaKeysOf is a module-global WeakMap cache of a derived fact | ACCEPTED | S-MODEL | N-CHECKER | small | 4 | fixed b3f0d86c |
+| [checker.1#8](checker.1.md) | Duplicate LiteralTyping/Typing, groupColumnType/agreedType helpers, vestigial Binding wrapper | ACCEPTED | S-LOWER | N-CHECKER | small | 4 | fixed 8c003f0b |
 | [cli.2#1](cli.2.md) | commitSchemaDraft if-cascade falls through to drafted | ACCEPTED | S-MODEL | N-CLI-GENERATE | small | 4 | fixed f63e5008 |
 | [cli.2#2](cli.2.md) | abandonedSchemas rescanned once per first-draft schema | ACCEPTED | S-MODEL | N-CLI-GENERATE | small | 4 | open |
 | [cli.4#2](cli.4.md) | lockTableHolds runs in the caller after surveyAll | ACCEPTED | S-PLAN | N-MIGRATE | small | 4 | fixed e3c995eb |
@@ -593,7 +593,7 @@ The lanes judge these too; status as above.
 | [borrows.4#2](borrows.4.md) | Unit and key places matched by position, not by field | N-BORROWS | wrong |
 | [borrows.4#6](borrows.4.md) | Derived unit series may hold duplicate units or relations | N-BORROWS | wrong |
 | [checker.1#2](checker.1.md) | rangeFromEnds misses isInstantType on the second endpoint | N-CHECKER | wrong |
-| [checker.1#6](checker.1.md) | boundConstant skips a stated refinement at wider use types | N-CHECKER | open |
+| [checker.1#6](checker.1.md) | boundConstant skips a stated refinement at wider use types | N-CHECKER | fixed 34b1ae6c |
 | [cligen.2#1](cligen.2.md) | heads/apiBindings shadowing and false name-clash refusals | N-CLIGEN-EMIT | fixed 21bf3416 |
 | [deploy-rest.1#1](deploy-rest.1.md) | Call lacked source attachments; only operations.md reviewed | N-SNAPSHOT | open |
 | [deploy-rest.2-r2#7](deploy-rest.2-r2.md) | writingFacts encodes a 4-way partition as three booleans | N-SNAPSHOT | fixed 2d5cb5d0 |
