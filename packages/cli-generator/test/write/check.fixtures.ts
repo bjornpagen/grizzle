@@ -10,7 +10,7 @@ import { Array as Arr, Effect, FileSystem, Order, Path, String as Str } from "ef
 import { checkGeneration, generate } from "#generate.ts"
 import { isDocumentUri } from "#model/brands.ts"
 import { writeFiles } from "#write/index.ts"
-import type { CheckDifference } from "#write/index.ts"
+import type { CheckDifference, WriteRefused } from "#write/index.ts"
 import { manifestFileName } from "#write/manifest.ts"
 
 /**
@@ -96,21 +96,37 @@ export const namesRoot = (text: string, root: string): boolean => Str.includes(r
 /** A fault an output directory carries against a fresh generation, at one of its files where it names one. */
 type Fault =
 	| Readonly<{ kind: "none" }>
-	| Readonly<{ kind: "edited" | "missing"; at: number }>
+	| Readonly<{ kind: "edited" | "missing" | "symlinked"; at: number }>
 	| Readonly<{ kind: "extra" }>
+	| Readonly<{ kind: "outside" }>
 
 /** Every fault, at each of the first eight files a generation writes, the manifest counted among them. */
 export const faults: FiniteSpace<Fault> = finite((source) => {
-	const kind = source.draw(element(["none", "edited", "missing", "extra"] as const))
+	const kind = source.draw(
+		element(["none", "edited", "missing", "symlinked", "extra", "outside"] as const)
+	)
 	switch (kind) {
 		case "none":
 		case "extra":
+		case "outside":
 			return { kind }
 		case "edited":
 		case "missing":
+		case "symlinked":
 			return { kind, at: source.draw(int(0, 7)) }
 	}
 })
+
+/**
+ * What a check of an output directory comes to: the differences it names, or the refusal a write there would meet,
+ * by its reason and the path it names.
+ */
+type Checked =
+	| Readonly<{ kind: "differences"; differences: readonly CheckDifference[] }>
+	| Readonly<{ kind: "refused"; reason: WriteRefused["reason"]; subject: string }>
+
+/** A path a stale manifest lists outside the output directory, beside it under the root, where a file stands. */
+const OUTSIDE = "../outside.txt"
 
 /** The name of an extra file a stale generation left: listed by the manifest, written by no fresh one. */
 const STALE = "api/stale.ts"
@@ -119,16 +135,28 @@ const STALE = "api/stale.ts"
 export type CheckFeature =
 	| "a fresh generation passes"
 	| "an extra file the manifest lists"
+	| "a manifest path outside the output directory"
 	| "a generated file edited"
 	| "a generated file missing"
+	| "a generated file symlinked"
 	| "the manifest edited"
 	| "the manifest missing"
+	| "the manifest symlinked"
 
 /** What a fault leaves an output directory carrying against a fresh generation, and the situation it reaches. */
-type Faulted = Readonly<{ expected: readonly CheckDifference[]; feature: CheckFeature }>
+type Faulted = Readonly<{ expected: Checked; feature: CheckFeature }>
+
+const differences = (found: readonly CheckDifference[]): Checked => ({
+	kind: "differences",
+	differences: found
+})
 
 /** One file a fault names, and the situation it reaches. */
-const faulted = (written: readonly string[], at: number, kind: "edited" | "missing") => {
+const faulted = (
+	written: readonly string[],
+	at: number,
+	kind: "edited" | "missing" | "symlinked"
+) => {
 	const file = defined(written[at % written.length], "the generation wrote a file there")
 	const feature: CheckFeature =
 		file === manifestFileName ? `the manifest ${kind}` : `a generated file ${kind}`
@@ -150,13 +178,16 @@ export const checkedAfter = (root: string, fault: Fault) =>
 		const left = () => {
 			switch (fault.kind) {
 				case "none":
-					return Effect.succeed<Faulted>({ expected: [], feature: "a fresh generation passes" })
+					return Effect.succeed<Faulted>({
+						expected: differences([]),
+						feature: "a fresh generation passes"
+					})
 				case "edited": {
 					const { file, feature } = faulted(written, fault.at, "edited")
 					return Effect.as(
 						fs.writeFileString(path.join(input.outDir, file), "edited\n", { flag: "a" }),
 						{
-							expected: [{ kind: "edited", path: file }],
+							expected: differences([{ kind: "edited", path: file }]),
 							feature
 						} satisfies Faulted
 					)
@@ -164,9 +195,36 @@ export const checkedAfter = (root: string, fault: Fault) =>
 				case "missing": {
 					const { file, feature } = faulted(written, fault.at, "missing")
 					return Effect.as(fs.remove(path.join(input.outDir, file)), {
-						expected: [{ kind: "missing", path: file }],
+						expected: differences([{ kind: "missing", path: file }]),
 						feature
 					} satisfies Faulted)
+				}
+				case "symlinked": {
+					const { file, feature } = faulted(written, fault.at, "symlinked")
+					const target = path.join(input.outDir, file)
+					const moved = path.join(root, "moved-aside")
+					return Effect.as(Effect.andThen(fs.rename(target, moved), fs.symlink(moved, target)), {
+						expected: { kind: "refused", reason: "symlink", subject: file },
+						feature
+					} satisfies Faulted)
+				}
+				case "outside": {
+					const listed = path.join(input.outDir, manifestFileName)
+					return Effect.gen(function* () {
+						const text = yield* fs.readFileString(listed)
+						yield* fs.writeFileString(path.join(input.outDir, OUTSIDE), "outside\n")
+						yield* fs.writeFileString(
+							listed,
+							Str.replace(
+								'"files": [',
+								`"files": [{"path": "${OUTSIDE}", "sha256": "${Str.repeat(64)("0")}", "size": 0}, `
+							)(text)
+						)
+						return {
+							expected: differences([{ kind: "edited", path: manifestFileName }]),
+							feature: "a manifest path outside the output directory"
+						} satisfies Faulted
+					})
 				}
 				case "extra":
 					return Effect.flatMap(
@@ -180,10 +238,10 @@ export const checkedAfter = (root: string, fault: Fault) =>
 							Effect.as(
 								writeFiles(input.outDir, [...kept, { content: "export {}\n", path: STALE }]),
 								{
-									expected: [
+									expected: differences([
 										{ kind: "edited", path: manifestFileName },
 										{ kind: "extra", path: STALE }
-									],
+									]),
 									feature: "an extra file the manifest lists"
 								} satisfies Faulted
 							)
@@ -191,6 +249,15 @@ export const checkedAfter = (root: string, fault: Fault) =>
 			}
 		}
 		const { expected, feature } = yield* left()
-		const found = yield* checkGeneration(input, config)
+		const found = yield* checkGeneration(input, config).pipe(
+			Effect.map(differences),
+			Effect.catchTag("WriteRefused", (refusal) =>
+				Effect.succeed<Checked>({
+					kind: "refused",
+					reason: refusal.reason,
+					subject: refusal.subject
+				})
+			)
+		)
 		return { expected, feature, found }
 	})

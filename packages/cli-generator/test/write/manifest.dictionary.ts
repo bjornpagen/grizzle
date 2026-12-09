@@ -19,6 +19,9 @@ export type EntryFlaw =
 	| "a negative size"
 	| "a size written as text"
 	| "a repeated path"
+	| "a path repeated in capitals"
+	| "a path outside the output directory"
+	| "a reserved path"
 
 /** Every way a manifest text as a whole departs from its shape, and none. */
 export const wholeFlaws = dictionary<WholeFlaw>([
@@ -39,5 +42,8 @@ export const entryFlaws = dictionary<EntryFlaw>([
 	"a fractional size",
 	"a negative size",
 	"a size written as text",
-	"a repeated path"
+	"a repeated path",
+	"a path repeated in capitals",
+	"a path outside the output directory",
+	"a reserved path"
 ])

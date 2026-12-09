@@ -11,14 +11,21 @@ import {
 	Random,
 	Data,
 	Ref,
-	String as Str
+	Result
 } from "effect"
 import type { Digest } from "effect/crypto"
 import { sha256Hex } from "#model/digest.ts"
-import { acquireRunLock, runLockFileName } from "#write/lock.ts"
+import { acquireRunLock } from "#write/lock.ts"
 import type { RunLock, RunLockHeld, RunLockUnavailable } from "#write/lock.ts"
-import type { ManifestEntry } from "#write/manifest.ts"
-import { decodeManifest, manifestFileName, printManifest } from "#write/manifest.ts"
+import type { ManifestEntry, OutputPath, PreviousManifest } from "#write/manifest.ts"
+import {
+	ancestorsOf,
+	decodeManifest,
+	fold,
+	manifestFileName,
+	outputPath,
+	printManifest
+} from "#write/manifest.ts"
 
 /**
  * One generated file: a relative `/`-separated path inside the output directory and its text
@@ -62,61 +69,50 @@ export interface WriteNotice {
 
 type Services = FileSystem.FileSystem | Path.Path | Digest.Digest
 
-const fold = (path: string): string => Str.toLowerCase(Str.normalize("NFC")(path))
-
-const reserved: ReadonlySet<string> = new Set([fold(manifestFileName), fold(runLockFileName)])
-
-const segmentsOf = (path: string): readonly string[] => Str.split("/")(path)
-
-const wellFormed = (path: string): boolean =>
-	path !== "" &&
-	!Str.includes("\\")(path) &&
-	!Str.includes("\u0000")(path) &&
-	Arr.every(segmentsOf(path), (segment) => segment !== "" && segment !== "." && segment !== "..")
-
-const confined = (path: Path.Path, outputDir: string, relative: string): boolean =>
-	wellFormed(relative) && Option.isSome(path.resolveWithin(outputDir, relative))
-
-const ancestorsOf = (path: string): readonly string[] => {
-	const parents = Arr.dropRight(segmentsOf(path), 1)
-
-	return Arr.map(parents, (_, index) => Arr.join(Arr.take(parents, index + 1), "/"))
-}
-
 const refused = (reason: WriteRefused["reason"], subject: string) =>
 	Effect.fail(new WriteRefused({ reason, subject }))
 
-/** The first path of the plan the writer refuses before any mutation, as its refusal. */
-const planFault = (
-	path: Path.Path,
-	outputDir: string,
-	files: readonly GeneratedFile[]
-): Option.Option<WriteRefused> => {
-	const folded = new Set<string>()
+/** A file of the plan, its path an OutputPath. */
+interface PlannedFile {
+	readonly content: string
+	readonly path: OutputPath
+}
 
-	for (const { path: relative } of files) {
+/**
+ * The plan the writer writes, every path an OutputPath, or the first path it refuses before any mutation: one that is
+ * no OutputPath, one another names again (compared folded), or one another's path passes through.
+ */
+const planOf = (
+	files: readonly GeneratedFile[]
+): Result.Result<readonly PlannedFile[], WriteRefused> => {
+	const folded = new Set<string>()
+	const plan: PlannedFile[] = []
+
+	for (const { content, path: relative } of files) {
+		const parsed = outputPath(relative)
 		const key = fold(relative)
 
-		if (!confined(path, outputDir, relative)) {
-			return Option.some(new WriteRefused({ reason: "unsafe-path", subject: relative }))
-		}
-
-		if (reserved.has(key)) {
-			return Option.some(new WriteRefused({ reason: "reserved-path", subject: relative }))
+		if (Result.isFailure(parsed)) {
+			return Result.fail(new WriteRefused({ reason: parsed.failure, subject: relative }))
 		}
 
 		if (folded.has(key)) {
-			return Option.some(new WriteRefused({ reason: "duplicate-path", subject: relative }))
+			return Result.fail(new WriteRefused({ reason: "duplicate-path", subject: relative }))
 		}
 
 		folded.add(key)
+		plan.push({ content, path: parsed.success })
 	}
 
-	return Option.map(
-		Arr.findFirst(files, ({ path: relative }) =>
+	return Option.match(
+		Arr.findFirst(plan, ({ path: relative }) =>
 			Arr.some(ancestorsOf(fold(relative)), (ancestor) => folded.has(ancestor))
 		),
-		(conflicting) => new WriteRefused({ reason: "path-conflict", subject: conflicting.path })
+		{
+			onNone: () => Result.succeed(plan),
+			onSome: (conflicting) =>
+				Result.fail(new WriteRefused({ reason: "path-conflict", subject: conflicting.path }))
+		}
 	)
 }
 
@@ -143,15 +139,34 @@ const probe = (fs: FileSystem.FileSystem, target: string, subject: string) =>
 	)
 
 /**
+ * What stands at a path under the output directory, read without following a symbolic link: nothing, a regular file,
+ * a symbolic link at the path or at one of its ancestors (`at`), or what no file can be written over, an ancestor that
+ * is no directory or a target that is no regular file (`at`).
+ */
+type Found =
+	| Readonly<{ kind: "absent" }>
+	| Readonly<{ kind: "file" }>
+	| Readonly<{ at: string; kind: "conflict" | "symlink" }>
+
+/** What a found type is at `at`: a regular file, a symbolic link, or, as the target, a conflict. */
+const targetFound = (type: FileSystem.File.Type, at: string): Found => {
+	if (type === "File") {
+		return { kind: "file" }
+	}
+
+	return { at, kind: type === "SymbolicLink" ? "symlink" : "conflict" }
+}
+
+/**
  * Walk the existing ancestors of `relative` under `outputDir` (creating the missing ones when
- * `create`), then check the target itself: a symlink anywhere is refused, a non-directory ancestor
- * or a directory at the target is a conflict. Returns the target's type, none when absent.
+ * `create`), then read the target itself, never following a symbolic link: the first symlink or non-directory
+ * ancestor stops the walk at it, a missing ancestor (when not `create`) or target is absent.
  */
 const walk = (
 	outputDir: string,
 	relative: string,
 	create: boolean
-): Effect.Effect<Option.Option<FileSystem.File.Type>, WriteRefused, Services> =>
+): Effect.Effect<Found, WriteRefused, Services> =>
 	Effect.gen(function* step1() {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
@@ -161,34 +176,36 @@ const walk = (
 
 			if (Option.isNone(info)) {
 				if (!create) {
-					return Option.none()
+					return { kind: "absent" }
 				}
 
 				yield* fs
 					.makeDirectory(path.join(outputDir, ancestor))
 					.pipe(Effect.mapError(ioFailure(ancestor)))
-			} else if (info.value.type === "SymbolicLink") {
-				return yield* refused("symlink", ancestor)
 			} else if (info.value.type !== "Directory") {
-				return yield* refused("path-conflict", ancestor)
+				return {
+					at: ancestor,
+					kind: info.value.type === "SymbolicLink" ? "symlink" : "conflict"
+				}
 			}
 		}
 
 		const target = yield* probe(fs, path.join(outputDir, relative), relative)
 
-		return Option.isSome(target) ? Option.some(target.value.type) : Option.none()
+		return Option.match(target, {
+			onNone: (): Found => ({ kind: "absent" }),
+			onSome: (info) => targetFound(info.type, relative)
+		})
 	})
 
-const checkTarget = (outputDir: string, relative: string, create: boolean) =>
-	walk(outputDir, relative, create).pipe(
-		Effect.flatMap((type) => {
-			if (Option.isNone(type) || type.value === "File") {
-				return Effect.void
-			}
+/** A found path a file may be written at, absent or a regular file; a symlink or a conflict is the write's refusal. */
+const writable = (found: Found): Effect.Effect<"absent" | "file", WriteRefused> =>
+	found.kind === "absent" || found.kind === "file"
+		? Effect.succeed(found.kind)
+		: refused(found.kind === "symlink" ? "symlink" : "path-conflict", found.at)
 
-			return refused(type.value === "SymbolicLink" ? "symlink" : "path-conflict", relative)
-		})
-	)
+const checkTarget = (outputDir: string, relative: string, create: boolean) =>
+	walk(outputDir, relative, create).pipe(Effect.flatMap(writable), Effect.asVoid)
 
 /**
  * Check the output directory and create it (one level) when it is absent; true when created here.
@@ -258,7 +275,7 @@ const unreadable: WriteNotice = { path: manifestFileName, reason: "manifest-unre
 const readPrevious = (
 	outputDir: string
 ): Effect.Effect<
-	{ readonly entries: readonly ManifestEntry[]; readonly notices: readonly WriteNotice[] },
+	{ readonly manifest: PreviousManifest; readonly notices: readonly WriteNotice[] },
 	WriteRefused,
 	Services
 > =>
@@ -267,8 +284,9 @@ const readPrevious = (
 		const path = yield* Path.Path
 		const location = path.join(outputDir, manifestFileName)
 		const info = yield* probe(fs, location, manifestFileName)
-		const none = { entries: [], notices: [] }
-		const skipped = { entries: [], notices: [unreadable] }
+		const empty: PreviousManifest = { entries: [], unsafe: [] }
+		const none = { manifest: empty, notices: [] }
+		const skipped = { manifest: empty, notices: [unreadable] }
 
 		if (Option.isNone(info)) {
 			return none
@@ -278,13 +296,13 @@ const readPrevious = (
 			return skipped
 		}
 
-		const entries = yield* fs
+		const manifest = yield* fs
 			.readFileString(location)
 			.pipe(Effect.flatMap(decodeManifest), Effect.option)
 
-		return Option.match(entries, {
+		return Option.match(manifest, {
 			onNone: () => skipped,
-			onSome: (all) => ({ entries: all, notices: [] })
+			onSome: (read) => ({ manifest: read, notices: [] })
 		})
 	})
 
@@ -321,32 +339,17 @@ const checkStale = (
 		const path = yield* Path.Path
 		const notice = (reason: WriteNotice["reason"]) =>
 			Option.some<WriteNotice>({ path: entry.path, reason })
+		const found = yield* walk(outputDir, entry.path, false)
 
-		if (!confined(path, outputDir, entry.path) || reserved.has(fold(entry.path))) {
-			return notice("unsafe-path")
-		}
-
-		const found = yield* walk(outputDir, entry.path, false).pipe(
-			Effect.catchIf(
-				(error) => error.reason === "symlink",
-				() => Effect.succeedSome<FileSystem.File.Type>("SymbolicLink")
-			),
-			Effect.catchIf(
-				(error) => error.reason === "path-conflict",
-				() => Effect.succeedSome<FileSystem.File.Type>("Directory")
-			)
-		)
-
-		if (Option.isNone(found)) {
-			return Option.none()
-		}
-
-		if (found.value === "SymbolicLink") {
-			return notice("symlink")
-		}
-
-		if (found.value !== "File") {
-			return notice("not-regular-file")
+		switch (found.kind) {
+			case "absent":
+				return Option.none()
+			case "symlink":
+				return notice("symlink")
+			case "conflict":
+				return notice("not-regular-file")
+			case "file":
+				break
 		}
 
 		const target = path.join(outputDir, entry.path)
@@ -375,15 +378,29 @@ const staleNotice = (
 		Effect.orElseSucceed(() => Option.some<WriteNotice>({ path: entry.path, reason: "unreadable" }))
 	)
 
+/**
+ * The previous manifest's files this run no longer writes, each removed when unchanged or left with a notice, and each
+ * path that is no OutputPath left untouched with a notice; the notices in path order.
+ */
 const removeStale = (
 	outputDir: string,
-	previous: readonly ManifestEntry[],
+	previous: PreviousManifest,
 	written: ReadonlySet<string>
 ): Effect.Effect<readonly WriteNotice[], never, Services> =>
 	Effect.forEach(
-		Arr.filter(previous, (entry) => !written.has(fold(entry.path))),
+		Arr.filter(previous.entries, (entry) => !written.has(fold(entry.path))),
 		(entry) => staleNotice(outputDir, entry)
-	).pipe(Effect.map(Arr.getSomes))
+	).pipe(
+		Effect.map((stale) =>
+			Arr.sort(
+				[
+					...Arr.getSomes(stale),
+					...Arr.map(previous.unsafe, (path): WriteNotice => ({ path, reason: "unsafe-path" }))
+				],
+				Order.mapInput(Order.String, (notice: WriteNotice) => notice.path)
+			)
+		)
+	)
 
 /**
  * Remove the files this run wrote, last first; run while the lock is still held. The directories
@@ -403,7 +420,7 @@ const undoWrites = (outputDir: string, written: readonly string[]) =>
 
 const writeUnderLock = (
 	outputDir: string,
-	sorted: readonly GeneratedFile[],
+	sorted: readonly PlannedFile[],
 	manifest: string,
 	lock: RunLock,
 	written: Ref.Ref<readonly string[]>
@@ -423,7 +440,7 @@ const writeUnderLock = (
 
 		const stale = yield* removeStale(
 			outputDir,
-			previous.entries,
+			previous.manifest,
 			new Set(Arr.map(sorted, (file) => fold(file.path)))
 		)
 
@@ -436,22 +453,22 @@ const writeUnderLock = (
  * exactly what a write would leave.
  */
 const planned = (
-	files: readonly GeneratedFile[]
+	files: readonly PlannedFile[]
 ): Effect.Effect<
-	{ readonly sorted: readonly GeneratedFile[]; readonly manifest: string },
+	{ readonly sorted: readonly PlannedFile[]; readonly manifest: string },
 	never,
 	Digest.Digest
 > =>
 	Effect.gen(function* plan() {
 		const sorted = Arr.sort(
 			files,
-			Order.mapInput(Order.String, (file: GeneratedFile) => file.path)
+			Order.mapInput(Order.String, (file: PlannedFile) => file.path)
 		)
 		const entries = yield* Effect.forEach(sorted, (file) => {
 			const bytes = encoder.encode(file.content)
 
 			return sha256Hex(bytes).pipe(
-				Effect.map((sha256) => ({ path: file.path, sha256, size: bytes.length }))
+				Effect.map((sha256): ManifestEntry => ({ path: file.path, sha256, size: bytes.length }))
 			)
 		})
 		const manifest = printManifest(entries)
@@ -460,7 +477,7 @@ const planned = (
 
 const writeLocked = (
 	outputDir: string,
-	files: readonly GeneratedFile[],
+	files: readonly PlannedFile[],
 	created: boolean
 ): Effect.Effect<
 	readonly WriteNotice[],
@@ -498,16 +515,10 @@ export const writeFiles = (
 	Services
 > =>
 	Effect.gen(function* step7() {
-		const path = yield* Path.Path
-		const fault = planFault(path, outputDir, files)
-
-		if (Option.isSome(fault)) {
-			return yield* fault.value
-		}
-
+		const plan = yield* Effect.fromResult(planOf(files))
 		const created = yield* ensureOutput(outputDir)
 
-		return yield* Effect.scoped(writeLocked(outputDir, files, created))
+		return yield* Effect.scoped(writeLocked(outputDir, plan, created))
 	})
 
 /**
@@ -522,41 +533,52 @@ export interface CheckDifference {
 }
 
 /**
+ * What one file the run writes departs by: missing where nothing stands, edited where a regular file holds other
+ * bytes. A symlink or a conflict on its path is the refusal a write would meet there, so a check never reads through a
+ * link a write refuses.
+ */
+const departure = (
+	outputDir: string,
+	file: Readonly<{ content: string; path: string }>
+): Effect.Effect<readonly CheckDifference[], WriteRefused, Services> =>
+	Effect.gen(function* differs() {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const found = yield* Effect.flatMap(walk(outputDir, file.path, false), writable)
+
+		if (found === "absent") {
+			return [{ kind: "missing", path: file.path }]
+		}
+
+		const text = yield* fs
+			.readFileString(path.join(outputDir, file.path))
+			.pipe(Effect.mapError(ioFailure(file.path)))
+
+		return text === file.content ? [] : [{ kind: "edited", path: file.path }]
+	})
+
+/**
  * Compares `outputDir` with what writing `files` would leave there (`planned`: the files and their
  * manifest), writing nothing and taking no lock: each file the run writes must hold exactly its
- * bytes, and no file the directory's manifest lists may be one the run no longer writes. The
- * differences come back in path order; none is a passing check.
+ * bytes, and no file the directory's manifest lists may be one the run no longer writes. A path a write would refuse
+ * (a symlink, a conflict) is the check's refusal too, and a manifest path that is no OutputPath is never probed: the
+ * manifest that lists it already departs from the one the run writes. The differences come back in path order; none
+ * is a passing check.
  */
 export const checkFiles = (
 	outputDir: string,
 	files: readonly GeneratedFile[]
 ): Effect.Effect<readonly CheckDifference[], WriteRefused, Services> =>
 	Effect.gen(function* check() {
-		const fs = yield* FileSystem.FileSystem
-		const path = yield* Path.Path
-		const fault = planFault(path, outputDir, files)
-
-		if (Option.isSome(fault)) {
-			return yield* fault.value
-		}
-
-		const { sorted, manifest } = yield* planned(files)
+		const plan = yield* Effect.fromResult(planOf(files))
+		const { sorted, manifest } = yield* planned(plan)
 		const expected = [...sorted, { content: manifest, path: manifestFileName }]
-		const found = yield* Effect.forEach(expected, (file) =>
-			Effect.map(
-				Effect.option(fs.readFileString(path.join(outputDir, file.path))),
-				Option.match({
-					onNone: (): readonly CheckDifference[] => [{ kind: "missing", path: file.path }],
-					onSome: (text): readonly CheckDifference[] =>
-						text === file.content ? [] : [{ kind: "edited", path: file.path }]
-				})
-			)
-		)
+		const found = yield* Effect.forEach(expected, (file) => departure(outputDir, file))
 		const written = new Set(Arr.map(expected, (file) => fold(file.path)))
 		const previous = yield* readPrevious(outputDir)
 		const extra = yield* Effect.filter(
-			Arr.filter(previous.entries, (entry) => !written.has(fold(entry.path))),
-			(entry) => fs.exists(path.join(outputDir, entry.path)).pipe(Effect.orElseSucceed(() => false))
+			Arr.filter(previous.manifest.entries, (entry) => !written.has(fold(entry.path))),
+			(entry) => Effect.map(walk(outputDir, entry.path, false), (at) => at.kind !== "absent")
 		)
 
 		return Arr.sort(

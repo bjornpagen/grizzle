@@ -9,7 +9,9 @@
  *   generation read differently on every machine (metis deleted both reports for it).
  * - checkVerdicts: a fresh generation checks clean; one with a file edited or missing, the manifest among them, or
  *   with an extra file its manifest lists that the run no longer writes, checks with exactly that file named, in path
- *   order, and nothing is written by the check.
+ *   order, and nothing is written by the check; a manifest that lists a path outside the output directory checks as
+ *   an edited manifest, the path never probed; a file the run writes replaced by a symlink to its very text is refused
+ *   as a write there would be, never read through the link.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -88,15 +90,18 @@ export const relocatedAlike = property.exhaust(layouts, {
  * one, the edited or missing file, or the extra file its manifest lists beside the manifest that lists it.
  */
 export const checkVerdicts = property.exhaust(faults, {
-	box: "no fault, an extra listed file, and an edited or a missing file at each of the first eight files a generation writes",
+	box: "no fault, an extra listed file, a manifest path outside the output, and an edited, a missing or a symlinked file at each of the first eight files a generation writes",
 	needs: { dir: Scratch.dir, digest: digestService },
 	situations: [
 		"a fresh generation passes",
 		"an extra file the manifest lists",
+		"a manifest path outside the output directory",
 		"a generated file edited",
 		"a generated file missing",
+		"a generated file symlinked",
 		"the manifest edited",
-		"the manifest missing"
+		"the manifest missing",
+		"the manifest symlinked"
 	] satisfies ReadonlyArray<Reached<CheckFeature>>,
 	check:
 		({ dir, digest }, c: Case<CheckFeature>) =>
@@ -124,21 +129,28 @@ export const checkVerdicts = property.exhaust(faults, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/write/index.ts",
-			original: 'text === file.content ? [] : [{ kind: "edited", path: file.path }]',
-			replacement: "[]",
+			original: 'return text === file.content ? [] : [{ kind: "edited", path: file.path }]',
+			replacement: "return []",
 			why: "A file is taken as the generation's whatever it holds, so an edited file checks clean; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/write/index.ts",
-			original: 'onNone: (): readonly CheckDifference[] => [{ kind: "missing", path: file.path }]',
-			replacement: "onNone: (): readonly CheckDifference[] => []",
+			original: 'return [{ kind: "missing", path: file.path }]',
+			replacement: "return []",
 			why: "A file the run writes may be absent, so a missing file checks clean; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/write/index.ts",
-			original: "Arr.filter(previous.entries, (entry) => !written.has(fold(entry.path)))",
-			replacement: "Arr.filter(previous.entries, () => false)",
+			original: "Arr.filter(previous.manifest.entries, (entry) => !written.has(fold(entry.path)))",
+			replacement: "Arr.filter(previous.manifest.entries, () => false)",
 			why: "A file the output's manifest lists that the run no longer writes goes unnamed, so a stale file checks as part of the generation; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/write/index.ts",
+			original: "const found = yield* Effect.flatMap(walk(outputDir, file.path, false), writable)",
+			replacement:
+				'const found = yield* Effect.map(walk(outputDir, file.path, false), (at) => (at.kind === "absent" ? "absent" : "file"))',
+			why: "A check reads a file the run writes through whatever stands at its path, so a symlink to the file's very text checks clean where a write is refused; the property fails."
 		}
 	]
 })

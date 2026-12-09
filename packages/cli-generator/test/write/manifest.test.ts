@@ -2,7 +2,9 @@
  * The manifest (write/manifest.ts, design 3.6): the writer prints its entries by path whatever order it is handed them
  * in, and a later run reads that text back as the entries it printed, refusing every other text: one that is no JSON,
  * no object of `files` alone, or an entry that is no object of exactly a non-empty `path`, a 64-digit lowercase hex
- * `sha256` and a whole number of bytes for `size`, as malformed, and a path listed twice as a duplicate naming it.
+ * `sha256` and a whole number of bytes for `size`, as malformed, and a path listed twice, compared folded, as a duplicate
+ * naming it. A path that leaves the output directory or names the writer's own manifest or lock reads apart from the
+ * entries, so a later run never touches it.
  *
  * Oracle: design 3.6's manifest, `{"files": [{path, sha256, size}]}` sorted by path.
  */
@@ -35,7 +37,10 @@ export const manifestReadsBack = property.explore(manifestSpace, {
 		"a fractional size",
 		"a negative size",
 		"a size written as text",
-		"a repeated path"
+		"a repeated path",
+		"a path repeated in capitals",
+		"a path outside the output directory",
+		"a reserved path"
 	],
 	check: (resources, k: Case<ManifestFeature>) => (c) =>
 		Effect.gen(function* () {
@@ -94,8 +99,26 @@ export const manifestReadsBack = property.explore(manifestSpace, {
 			file: "packages/cli-generator/src/write/manifest.ts",
 			original:
 				'onSome: (subject) => Effect.fail(new ManifestError({ reason: "duplicate-path", subject }))',
-			replacement: "onSome: () => Effect.succeed(sorted)",
+			replacement: "onSome: () => Effect.succeed(classified(sorted))",
 			why: "A manifest listing one path twice is read, so the stale-file sweep judges that file twice; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/write/manifest.ts",
+			original: "const key = fold(entry.path)",
+			replacement: "const key = entry.path",
+			why: "Paths are compared as written, so a manifest listing one file twice under two cases is read, and the sweep judges the file twice on a case-insensitive file system; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/write/manifest.ts",
+			original: "if (!wellFormed(text)) {",
+			replacement: "if (false) {",
+			why: "A path that leaves the output directory reads as an entry, so a later run probes and removes outside its output; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/write/manifest.ts",
+			original: 'return reserved.has(fold(text))\n\t\t? Result.fail("reserved-path")',
+			replacement: 'return false\n\t\t? Result.fail("reserved-path")',
+			why: "The manifest's own name reads as an entry, so a later run would judge its own manifest a stale file; the property fails."
 		}
 	]
 })

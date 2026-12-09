@@ -43,10 +43,11 @@ export const generatedTwiceAlike = property.explore(generationSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/write/index.ts",
-			original: "Effect.map((sha256) => ({ path: file.path, sha256, size: bytes.length }))",
+			original:
+				"Effect.map((sha256): ManifestEntry => ({ path: file.path, sha256, size: bytes.length }))",
 			replacement:
-				'Effect.map((sha256) => ({ path: outputDir + "/" + file.path, sha256, size: bytes.length }))',
-			why: "The manifest records each file under the output directory's own path, so a package's bytes depend on where it was generated; the property fails."
+				"Effect.map((sha256): ManifestEntry => ({ path: file.path + String(Math.random()), sha256, size: bytes.length }))",
+			why: "The manifest records each file under a path of the run's own, so a package's bytes depend on the run that generated it; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/write/index.ts",

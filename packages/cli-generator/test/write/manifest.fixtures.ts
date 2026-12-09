@@ -4,18 +4,21 @@
  */
 
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
+import { defined } from "@bjornpagen/testing/assert"
 import { word } from "@bjornpagen/testing/dictionary"
 import {
+	array,
 	characterOf,
 	constant,
 	type Gen,
+	map,
 	oneOf,
 	string,
 	uniqueArray,
 	steeredAtList,
 	type Steered
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Order, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Order, Result, String as Str } from "effect"
 import type { Schema } from "effect"
 import { Digest } from "effect/crypto"
 import { sha256Hex } from "#model/digest.ts"
@@ -29,6 +32,8 @@ import {
 	decodeManifest,
 	type ManifestEntry,
 	manifestFileName,
+	outputPath,
+	type PreviousManifest,
 	printManifest
 } from "#write/manifest.ts"
 
@@ -43,7 +48,11 @@ type ManifestCase =
 	| Readonly<{ kind: "whole"; flaw: WholeFlaw; files: ReadonlyArray<File> }>
 	| Readonly<{ kind: "entry"; flaw: EntryFlaw; first: File; others: ReadonlyArray<File> }>
 
-const pathGen: Gen<string> = string(characterOf(["a", "b", "/", "."]), { min: 1, max: 3 })
+/** A path the writer writes: one or two segments of `a` and `b`, so it is an OutputPath and holds a letter. */
+const pathGen: Gen<string> = map(
+	array(string(characterOf(["a", "b"]), { min: 1, max: 2 }), { min: 1, max: 2 }),
+	(segments) => Arr.join(segments, "/")
+)
 
 const contentGen: Gen<string> = string(characterOf(["x", "y", "\n"]), { min: 0, max: 3 })
 
@@ -98,10 +107,15 @@ export const manifestSpace: Steered<ManifestCase, ManifestFeature> = steeredAtLi
 	]
 )
 
+const byPath = Order.mapInput(Order.String, (entry: ManifestEntry) => entry.path)
+
 /** A file's manifest entry, as the writer makes it: its path, its sha256 and its size in bytes. */
 const entryOf = (file: File) =>
 	Effect.map(sha256Hex(file.content), (sha256): ManifestEntry => ({
-		path: file.path,
+		path: defined(
+			Option.getOrUndefined(Result.getSuccess(outputPath(file.path))),
+			"a drawn path is an OutputPath"
+		),
 		sha256,
 		size: file.content.length
 	}))
@@ -134,9 +148,17 @@ const spoiled = (flaw: EntryFlaw, entry: ManifestEntry): Schema.JsonObject => {
 		case "a size written as text":
 			return { path, sha256, size: `${size}` }
 		case "a repeated path":
+		case "a path repeated in capitals":
 			return { path, sha256, size }
+		case "a path outside the output directory":
+			return { path: outsidePath(path), sha256, size }
+		case "a reserved path":
+			return { path: manifestFileName, sha256, size }
 	}
 }
+
+/** A path that leaves the output directory: up one directory, then the drawn path. */
+const outsidePath = (path: string): string => `../${path}`
 
 /** A manifest text whole: the writer's own for `none`, else a JSON text that departs from the shape as the flaw says. */
 const wholeText = (flaw: WholeFlaw, entries: ReadonlyArray<ManifestEntry>): string => {
@@ -165,15 +187,15 @@ const entryText = (
 		files: [
 			spoiled(flaw, first),
 			...Arr.map(others, objectOf),
-			...(flaw === "a repeated path" ? [objectOf(first)] : [])
+			...(flaw === "a repeated path" ? [objectOf(first)] : []),
+			...(flaw === "a path repeated in capitals"
+				? [{ path: Str.toUpperCase(first.path), sha256: first.sha256, size: first.size }]
+				: [])
 		]
 	})
 
 /** What reading a manifest text comes to: its entries in order, or the refusal's reason and subject. */
-type Read = Result.Result<
-	ReadonlyArray<ManifestEntry>,
-	Readonly<{ reason: string; subject: string }>
->
+type Read = Result.Result<PreviousManifest, Readonly<{ reason: string; subject: string }>>
 
 /**
  * What a case comes to: the manifest the writer prints for its files handed in reverse order, and what a later run reads
@@ -189,9 +211,33 @@ const read = (text: string) =>
 		})
 	)
 
-const byPath = Order.mapInput(Order.String, (entry: ManifestEntry) => entry.path)
-
 const malformed: Read = Result.fail({ reason: "malformed", subject: manifestFileName })
+
+/**
+ * What a later run reads from a manifest whose first entry holds the flaw: a path listed twice, compared folded, refused
+ * naming the later in path order (the drawn path, its capitals sorting first); a path that is no OutputPath read apart,
+ * beside the others; any other flaw malformed.
+ */
+const entryRead = (flaw: EntryFlaw, first: string, others: ReadonlyArray<ManifestEntry>): Read => {
+	switch (flaw) {
+		case "a repeated path":
+		case "a path repeated in capitals":
+			return Result.fail({ reason: "duplicate-path", subject: first })
+		case "a path outside the output directory":
+			return Result.succeed({ entries: others, unsafe: [outsidePath(first)] })
+		case "a reserved path":
+			return Result.succeed({ entries: others, unsafe: [manifestFileName] })
+		case "a member beside an entry's three":
+		case "an entry without its size":
+		case "an empty path":
+		case "a sha256 in capitals":
+		case "a sha256 a digit short":
+		case "a fractional size":
+		case "a negative size":
+		case "a size written as text":
+			return malformed
+	}
+}
 
 /**
  * Prints and reads the case's manifest, and states what design 3.6 says of it: the manifest lists its entries by path
@@ -210,7 +256,10 @@ export const outcomesOf = (c: ManifestCase, digest: typeof Digest.Digest.Service
 			}
 			const expected: Outcome = {
 				reversed: printManifest(entries),
-				read: c.flaw === "none" ? Result.succeed(Arr.sort(entries, byPath)) : malformed
+				read:
+					c.flaw === "none"
+						? Result.succeed({ entries: Arr.sort(entries, byPath), unsafe: [] })
+						: malformed
 			}
 			return { actual, expected }
 		}
@@ -223,10 +272,7 @@ export const outcomesOf = (c: ManifestCase, digest: typeof Digest.Digest.Service
 		}
 		const expected: Outcome = {
 			reversed: printManifest(entries),
-			read:
-				c.flaw === "a repeated path"
-					? Result.fail({ reason: "duplicate-path", subject: c.first.path })
-					: malformed
+			read: entryRead(c.flaw, c.first.path, Arr.sort(others, byPath))
 		}
 		return { actual, expected }
 	}).pipe(Effect.provideService(Digest.Digest, digest))
