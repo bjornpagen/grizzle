@@ -81,10 +81,17 @@ const proofsName = (schema: string): ObjectName => objectName(schema, proofsTabl
 
 const headName = (schema: string): ObjectName => objectName(schema, ledgerHeadTableName)
 
-/** The graph identities of the ledger's objects in a snapshot manifest (`InstallBuilder` names the others). */
-const ledgerIdent = (schema: string): string => qualifiedIdent("table", schema, ledgerTableName)
-const ledgerPrivilegesIdent = (schema: string): string =>
-	namedIdent("privileges", `${schema}.${ledgerTableName}`)
+/** The graph identity in a snapshot manifest of the object `name` of `kind`, read off the name its statement creates it
+ * by, as every created object's is (physical/obligations/created.ts createdIdents), so no bookkeeping object's identity
+ * is spelled apart from what creates it. */
+const objectIdent = (kind: "table" | "domain", name: ObjectName): string =>
+	qualifiedIdent(kind, name.schema, name.name)
+
+/** The graph identity of the logins' SELECT on the ledger of `schema` (ledgerPrivilegesObject). */
+const ledgerPrivilegesIdent = (schema: string): string => {
+	const name = ledgerName(schema)
+	return namedIdent("privileges", `${name.schema}.${name.name}`)
+}
 
 const text = (name: string): ColumnDef => ({
 	name,
@@ -280,15 +287,11 @@ export const ledgerTable = (schema: string): CreateTable => ({
 	]
 })
 
-/** One of grizzle's bookkeeping tables, `create`, as an object `ident` of a snapshot manifest, in Setup, PUBLIC holding
- * nothing on it, the enforcement of `of`. */
-const bookkeepingObject = (
-	ident: string,
-	create: CreateTable,
-	of: string
-): PhysicalObject<SqlStatement> => ({
+/** One of grizzle's bookkeeping tables, `create`, as an object of a snapshot manifest (its identity the table it
+ * creates), in Setup, PUBLIC holding nothing on it, the enforcement of `of`. */
+const bookkeepingObject = (create: CreateTable, of: string): PhysicalObject<SqlStatement> => ({
 	kind: "ledger",
-	ident,
+	ident: objectIdent("table", create.table),
 	ddl: [create, revokedFromPublic(["ALL"], { kind: "TABLE", names: [create.table] })],
 	reasons: [{ kind: "enforcement", of }],
 	state: "needed",
@@ -301,28 +304,27 @@ const bookkeepingObject = (
  * before the tables whose names it types (deploy/snapshot/build.ts targetState), and PUBLIC's privileges on it revoked
  * with the installation's (fileNameDomainRevoke).
  */
-export const fileNameDomainObject = (schema: string): PhysicalObject<SqlStatement> => ({
-	kind: "domain",
-	ident: qualifiedIdent("domain", schema, identifierOf(identity.ledgerFileName())),
-	ddl: [fileNameDomainDdl(schema)],
-	reasons: [
-		{
-			kind: "enforcement",
-			of: "the bound of every name the migrations ledger records, a file name's"
-		}
-	],
-	state: "needed",
-	phase: "setup"
-})
+export const fileNameDomainObject = (schema: string): PhysicalObject<SqlStatement> => {
+	const ddl = fileNameDomainDdl(schema)
+	return {
+		kind: "domain",
+		ident: objectIdent("domain", ddl.name),
+		ddl: [ddl],
+		reasons: [
+			{
+				kind: "enforcement",
+				of: "the bound of every name the migrations ledger records, a file name's"
+			}
+		],
+		state: "needed",
+		phase: "setup"
+	}
+}
 
 /** PUBLIC holds nothing on the ledger's file name domain of `schema`: one of the manifest's PUBLIC revokes, which
  * revoke PUBLIC's privileges on every domain of the installation (physical/ddl/roles.ts publicRevokes). */
 export const fileNameDomainRevoke = (schema: string): SqlStatement =>
 	revokedFromPublic(["ALL"], { kind: "DOMAIN", names: [fileNameDomainName(schema)] })
-
-/** The ledger as an object of a snapshot manifest, created in Setup right after the digest domain. */
-const ledgerObject = (schema: string): PhysicalObject<SqlStatement> =>
-	bookkeepingObject(ledgerIdent(schema), ledgerTable(schema), "the migrations ledger")
 
 /** The drift check's proofs' columns in table order: the proof rows statement's columns c1 to c3. */
 export const proofColumns = ["object", "ddl", "description"] as const
@@ -372,13 +374,8 @@ const proofsTable = (schema: string): CreateTable => ({
 	secondary: []
 })
 
-/** The manifest identity of the drift check's proofs of `schema`. */
-export const proofsIdent = (schema: string): string =>
-	qualifiedIdent("table", schema, proofsTableName)
-
-/** The drift check's proofs as an object of a snapshot manifest, created in Setup right after the ledger. */
-const proofsObject = (schema: string): PhysicalObject<SqlStatement> =>
-	bookkeepingObject(proofsIdent(schema), proofsTable(schema), "the drift check's proofs")
+/** The manifest identity of the drift check's proofs of `schema` (bookkeepingObject). */
+export const proofsIdent = (schema: string): string => objectIdent("table", proofsName(schema))
 
 /** Each column of the ledger's head (physical/ddl/ledger.ts ledgerHeadColumns) as its CREATE TABLE makes it, of the
  * type the head's every reader reads it by (physical/ddl/ledger.ts ledgerHeadType). */
@@ -429,13 +426,6 @@ export const headTable = (schema: string): CreateTable => ({
 	]
 })
 
-/** The manifest identity of the ledger's head of `schema`. */
-const headIdent = (schema: string): string => qualifiedIdent("table", schema, ledgerHeadTableName)
-
-/** The ledger's head as an object of a snapshot manifest, created in Setup right after the ledger. */
-const headObject = (schema: string): PhysicalObject<SqlStatement> =>
-	bookkeepingObject(headIdent(schema), headTable(schema), "the migrations ledger's head")
-
 /**
  * One of grizzle's bookkeeping tables: its table's name, in whatever schema the installation is, and in a schema its
  * CREATE TABLE, with its key, and its object of a snapshot manifest (the table and its PUBLIC revoke).
@@ -446,6 +436,18 @@ export interface BookkeepingTable {
 	readonly object: (schema: string) => PhysicalObject<SqlStatement>
 }
 
+/** The bookkeeping table named `name`, `created` in a schema, its object that table's (bookkeepingObject), the
+ * enforcement of `of`. */
+const bookkeepingTable = (
+	name: string,
+	created: (schema: string) => CreateTable,
+	of: string
+): BookkeepingTable => ({
+	name,
+	table: created,
+	object: (schema) => bookkeepingObject(created(schema), of)
+})
+
 /**
  * grizzle's bookkeeping tables, the deployment's own beside an installation's tables, which no schema declares and only
  * a migration makes: the migrations ledger, its head and the drift check's proofs, each created in Setup right after
@@ -454,21 +456,9 @@ export interface BookkeepingTable {
  * entry here. What the ledger alone is (every login reads it, the live source publishes it) is the ledger's.
  */
 export const bookkeepingTables: NonEmptyReadonlyArray<BookkeepingTable> = [
-	{
-		name: ledgerTableName,
-		table: ledgerTable,
-		object: ledgerObject
-	},
-	{
-		name: ledgerHeadTableName,
-		table: headTable,
-		object: headObject
-	},
-	{
-		name: proofsTableName,
-		table: proofsTable,
-		object: proofsObject
-	}
+	bookkeepingTable(ledgerTableName, ledgerTable, "the migrations ledger"),
+	bookkeepingTable(ledgerHeadTableName, headTable, "the migrations ledger's head"),
+	bookkeepingTable(proofsTableName, proofsTable, "the drift check's proofs")
 ]
 
 /** SELECT on the ledger for every login's role, in Publish, the grantees in the order given (login name order); none
@@ -565,31 +555,41 @@ const insertRow = (schema: string, row: "folder" | "file"): Insert => {
 	}
 }
 
-export interface LedgerStatements {
+/**
+ * The statements the apply runner sends in a file's transaction besides the file's own (adapter/migrate/apply.ts
+ * runFile), one record, `S` each: what the runner emits (LedgerStatements) and what the transaction's locks count
+ * (runnerStatements) are read off its one construction (runnerAst), so neither names a statement the other does not.
+ */
+export interface RunnerStatements<S> {
+	/** The lock a migration's transaction takes after its advice, before any statement of its file: the ledger's ACCESS
+	 * EXCLUSIVE. */
+	readonly exclusive: S
 	/** INSERT the folder row if absent: $1 folder, $2 source, $3 target, $4 files, $5 digest of meta.json. */
-	readonly recordFolder: EmittedSql
+	readonly recordFolder: S
+	/** INSERT a file row: $1 folder, $2 ordinal, $3 file, $4 source, $5 target, $6 files, $7 digest of the file. */
+	readonly recordFile: S
 	/**
 	 * UPDATE the rows of a folder resumed under a redraft (deploy/ledger/decide.ts Redraft), in the transaction of the
 	 * file it resumes at: every row of the folder $1 takes the redraft's target $2, and its folder row the digest $3 of
 	 * the redraft's meta.json.
 	 */
-	readonly redraftFolder: EmittedSql
-	/** INSERT a file row: $1 folder, $2 ordinal, $3 file, $4 source, $5 target, $6 files, $7 digest of the file. */
-	readonly recordFile: EmittedSql
+	readonly redraftFolder: S
 	/**
 	 * The ledger's head as the transaction that records a row of the folder $1 leaves it (headTable), its one row
 	 * inserted or replaced: the folder $1, its target $2, complete where $3, the ordinal the transaction records, is $4,
 	 * the folder's last: its last file's, or the folder row's of a folder of no file, never its file count, since a
 	 * reviewer's file may skip ordinals. Every transaction that records a row of the ledger runs it last.
 	 */
-	readonly recordHead: EmittedSql
+	readonly recordHead: S
+}
+
+/** The statements the apply runner, admission and every Db transaction run against a schema's ledger: the runner's
+ * (RunnerStatements), and the rest. */
+export interface LedgerStatements extends RunnerStatements<EmittedSql> {
 	/** Every row as its seven columns in ledgerColumns order, the integers as text, by folder and ordinal. */
 	readonly rows: EmittedSql
 	/** The fence a Db transaction and admission take first (see `snapshotGuardDdl`): the ledger's ACCESS SHARE lock, NOWAIT. */
 	readonly fence: EmittedSql
-	/** The lock a migration's transaction takes after its advice, before any statement of its file: the ledger's ACCESS
-	 * EXCLUSIVE. */
-	readonly exclusive: EmittedSql
 	/**
 	 * A migration file's transaction's first statement: the plan advice $1 its folder's meta.json records of the file
 	 * (deploy/render/folder.ts statedAdvice), its data steps' plans joined, local to the transaction, so each statement of
@@ -694,21 +694,32 @@ const recordHead = (schema: string): Insert => {
 	}
 }
 
-/**
- * The statements the apply runner sends in a file's transaction besides the file's own (adapter/migrate/apply.ts
- * runFile), as the transaction's locks count them (deploy/locks/demand.ts): the ledger's ACCESS EXCLUSIVE first, then
- * the folder's and the file's rows, a redraft's re-record of its folder, and the ledger's head.
- */
+/** The runner's statements of `schema` (RunnerStatements): the ledger's ACCESS EXCLUSIVE, then the folder's and the
+ * file's rows, a redraft's re-record of its folder, and the ledger's head. */
+const runnerAst = (schema: string): RunnerStatements<SqlStatement> => ({
+	exclusive: ledgerLock(schema, "ACCESS EXCLUSIVE", "wait"),
+	recordFolder: insertRow(schema, "folder"),
+	recordFile: insertRow(schema, "file"),
+	redraftFolder: redraftUpdate(schema),
+	recordHead: recordHead(schema)
+})
+
+/** The runner's statements as the transaction's locks count them (deploy/locks/demand.ts): the ledger's ACCESS
+ * EXCLUSIVE first, then every other, the rows, in their order (runnerAst). */
 export const runnerStatements = (
 	schema: string
-): { readonly fence: LockTable; readonly rows: ReadonlyArray<SqlStatement> } => ({
-	fence: ledgerLock(schema, "ACCESS EXCLUSIVE", "wait"),
-	rows: [
-		insertRow(schema, "folder"),
-		insertRow(schema, "file"),
-		redraftUpdate(schema),
-		recordHead(schema)
-	]
+): { readonly exclusive: SqlStatement; readonly rows: ReadonlyArray<SqlStatement> } => {
+	const { exclusive, ...rows } = runnerAst(schema)
+	return { exclusive, rows: Object.values(rows) }
+}
+
+/** The runner's statements emitted (RunnerStatements), each like every other text. */
+const runnerEmitted = (r: RunnerStatements<SqlStatement>): RunnerStatements<EmittedSql> => ({
+	exclusive: emitted(r.exclusive),
+	recordFolder: emitted(r.recordFolder),
+	recordFile: emitted(r.recordFile),
+	redraftFolder: emitted(r.redraftFolder),
+	recordHead: emitted(r.recordHead)
 })
 
 /** The proofs' rows by object, each column named c1 to c3 in proofColumns order. */
@@ -845,8 +856,8 @@ export const enterQuery = (schema: string): Select =>
 		undefined
 	)
 
-/** The statements the apply runner, admission and every Db transaction run against a schema's ledger, emitted like
- * every other text. */
+/** The statements the apply runner, admission and every Db transaction run against a schema's ledger (LedgerStatements),
+ * emitted like every other text. */
 export const ledgerStatements = (schema: string): Result.Result<LedgerStatements, CompileError> =>
 	catchRefusal(() => {
 		const name = ledgerName(schema)
@@ -862,13 +873,9 @@ export const ledgerStatements = (schema: string): Result.Result<LedgerStatements
 		}
 		const enter = enterQuery(schema)
 		return {
-			recordFolder: emitted(insertRow(schema, "folder")),
-			redraftFolder: emitted(redraftUpdate(schema)),
-			recordFile: emitted(insertRow(schema, "file")),
-			recordHead: emitted(recordHead(schema)),
+			...runnerEmitted(runnerAst(schema)),
 			rows: emitted(rows),
 			fence: emitted(ledgerLock(schema, "ACCESS SHARE", "nowait")),
-			exclusive: emitted(ledgerLock(schema, "ACCESS EXCLUSIVE", "wait")),
 			advise: emitted(
 				provedSelect("oneRow", [targetAs(localSetting(adviceSettingName, 1), "c1")], [], undefined)
 			),

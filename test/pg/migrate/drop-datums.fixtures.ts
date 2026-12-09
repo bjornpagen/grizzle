@@ -259,7 +259,7 @@ export const statedTargets = (kind: DropKind, schema: string): ReadonlyArray<str
 
 /**
  * What the lock model states the drop's own statement holds: its file's targets (statedTargets) but those a file of no
- * statement states, the runner's fence and ledger rows (deploy/ledger/ledger.ts runnerStatements), which the case sends
+ * statement states, the runner's ACCESS EXCLUSIVE and ledger rows (deploy/ledger/ledger.ts runnerStatements), which the case sends
  * none of.
  */
 export const droppedTargets = (kind: DropKind, schema: string): ReadonlyArray<string> => {

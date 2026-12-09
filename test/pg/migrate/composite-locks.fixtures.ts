@@ -269,7 +269,7 @@ export const fileTargets = (situation: CompositeSituation, schema: string): Read
 
 /**
  * What the lock model states the statement itself holds: its file's targets (fileTargets) but those a file of no
- * statement states, the runner's fence and ledger rows (deploy/ledger/ledger.ts runnerStatements), which the case sends
+ * statement states, the runner's ACCESS EXCLUSIVE and ledger rows (deploy/ledger/ledger.ts runnerStatements), which the case sends
  * none of.
  */
 export const statementTargets = (

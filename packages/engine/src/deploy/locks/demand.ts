@@ -2767,14 +2767,14 @@ export const fileLockSets = (input: {
 	readonly files: ReadonlyArray<DraftFile>
 }): ReadonlyArray<{ readonly file: DraftFile; readonly locks: ReadonlySet<LockTarget> }> => {
 	const runner = runnerStatements(input.schema)
-	const fence = statementStep(runner.fence)
+	const exclusive = statementStep(runner.exclusive)
 	const rows = runner.rows.map(statementStep)
 	return input.files.map((file) => {
 		const steps = file.drafts.flatMap(draftSteps)
 		const locks = file.transaction
-			? transactionLocks([fence, ...steps, ...rows], input.catalog)
+			? transactionLocks([exclusive, ...steps, ...rows], input.catalog)
 			: largest([
-					transactionLocks([fence, ...rows], input.catalog),
+					transactionLocks([exclusive, ...rows], input.catalog),
 					...steps.map((step) => transactionLocks([step], input.catalog))
 				])
 		return { file, locks }
