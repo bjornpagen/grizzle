@@ -263,9 +263,8 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: "\t\t\t\tconst referencing = referencingPlace(unitKey(place), r)\n",
-					replacement:
-						"\t\t\t\tconst referencing = undefined as ReturnType<typeof referencingPlace>\n",
+					original: "\t\t\t\tconst checked = checkedPlace(unitKey(place), r)\n",
+					replacement: "\t\t\t\tconst checked = undefined\n",
 					why: "A foreign key check of a changed unit's row borrows nothing at the key its referencing fields bind: den's chainClaim, whose ChainEnded write references DenRoot's row at a parameter, refused as a check at no borrowed key."
 				},
 				{
@@ -278,8 +277,9 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: "\t\treturn at >= 0 && r.fields[at] === from.fields[i]?.field\n",
-					replacement: "\t\treturn at >= 0\n",
+					original:
+						"\t\treturn held !== undefined && r.pairs.some((p) => p.to === f.field && p.from === held.field)\n",
+					replacement: "\t\treturn held !== undefined && r.pairs.some((p) => p.to === f.field)\n",
 					why: "A foreign key into a unit's row taken as held wherever its columns reach the unit key, whatever the referencing row holds there: a check of another learner's row, which a delete and an insert there refuse, counted under the writer's own borrow."
 				},
 				{
@@ -337,8 +337,8 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: "\tif (key.every((c) => c !== undefined && held.has(c))) {\n",
-					replacement: "\tif (key.length < 0) {\n",
+					original: "\tif ([...key.values()].every((c) => c !== undefined && held.has(c))) {\n",
+					replacement: "\tif (key.size < 0) {\n",
 					why: "A sealed unit's row read at the unit key the written row's own field holds, from a write outside the unit, faulted as another call's to make true unseen, though the founding's rows there are all committed or none and never change (qti-pie's ledger at hub trunk ae1c5a38: ClosedSnapshot's and LinearPresentations' witnesses over Package-sealed TestMember and TestPart from Learner-unit writes, 10 law faults in 6 members)."
 				}
 			]

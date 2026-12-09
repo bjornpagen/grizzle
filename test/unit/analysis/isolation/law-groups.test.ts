@@ -161,8 +161,10 @@ export const aLawOverTheRowsReferencingTheWrittenRowIsHeldExactlyWhereEveryWrite
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t...(facts?.containments ?? []).map((c): Reference => ({\n",
-				replacement: "\t\t...(facts?.containments ?? []).slice(0, 0).map((c): Reference => ({\n",
+				original:
+					"\t\t...(facts?.containments ?? []).map((c) => ({ relation: c.to, pairs: c.pairs }))\n",
+				replacement:
+					"\t\t...(facts?.containments ?? []).slice(0, 0).map((c) => ({ relation: c.to, pairs: c.pairs }))\n",
 				why: "A containment the judge checks at COMMIT read as no reference: Refs at an Item, which no foreign key installs, are no group, so a delete of an Item faults on Ref ⊆ Item."
 			}
 		]

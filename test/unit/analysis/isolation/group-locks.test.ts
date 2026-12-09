@@ -90,7 +90,7 @@ const installationOf = (c: Case) =>
 				"Seat",
 				facts(
 					[["id"]],
-					[{ relation: "Team", fields: ["team"], columns: ["team"], checked: "immediate" }]
+					[{ relation: "Team", pairs: [{ from: "team", to: "team" }], checked: "immediate" }]
 				)
 			],
 			["Badge", facts([["id"]], [])]
@@ -315,7 +315,7 @@ export const aGroupReadAtAForeignKeyIsHeldUnderTheReferencedRowsUnitExactlyWhere
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\tconst place = unit === undefined ? rowsPlace(at, stated.relation) : unitKey(unit)\n",
+					"\tconst place = unit === undefined ? rowsPlace(at, carried.relation) : unitKey(unit)\n",
 				replacement: "\tconst place = unit === undefined ? undefined : unitKey(unit)\n",
 				why: "A group whose referenced row sits in no declared unit has no lock that holds it: seat's count of Seat at a Team in no unit is refused on its absence though every write of Seat could lock the Team row there, and enrol locks nothing where Seat is grouped."
 			},

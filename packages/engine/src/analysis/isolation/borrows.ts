@@ -115,7 +115,10 @@ import {
 	type ReadFact,
 	type FamilyGroup,
 	type FieldAssigned,
+	type GeneratedLawColumn,
+	type PinnedField,
 	type Reference,
+	type ReferencePair,
 	type RelationFacts,
 	type StoredField,
 	type StatementFacts,
@@ -239,7 +242,18 @@ const groupPlaces = (at: BorrowInstallation, relation: string): ReadonlyArray<Ke
 	const by = at.by(relation)
 	return by?.kind === "served"
 		? by.grouped.flatMap((g): ReadonlyArray<KeyPlace> => {
-				const place = parentPlace(at, relation, { ...g, checked: "immediate" })
+				const place = parentPlace(
+					at,
+					carryReference(
+						at,
+						relation,
+						g.relation,
+						mapNonEmpty(g.fields, (from, i) => ({
+							from,
+							to: defined(g.columns[i], "a grouped reference's column for each of its fields")
+						}))
+					)
+				)
 				return place === undefined ? [] : [place]
 			})
 		: []
@@ -252,16 +266,10 @@ const groupPlaces = (at: BorrowInstallation, relation: string): ReadonlyArray<Ke
  * of no field of that unit's key, a unique key other than a derived unit's primary one among them: such a group has no
  * one row whose lock holds it.
  */
-const parentPlace = (
-	at: BorrowInstallation,
-	relation: string,
-	stated: Reference
-): KeyPlace | undefined => {
-	const unit = at.units.get(stated.relation)
-	const place = unit === undefined ? rowsPlace(at, stated.relation) : unitKey(unit)
-	return place === undefined
-		? undefined
-		: referencingPlace(place, carriedReference(at, relation, stated))
+const parentPlace = (at: BorrowInstallation, carried: CarriedReference): KeyPlace | undefined => {
+	const unit = at.units.get(carried.relation)
+	const place = unit === undefined ? rowsPlace(at, carried.relation) : unitKey(unit)
+	return place === undefined ? undefined : referencingPlace(place, carried)
 }
 
 /**
@@ -298,36 +306,33 @@ const referencedGroups = (
 	relation: string
 ): ReadonlyArray<{ readonly group: GroupRead; readonly place: KeyPlace }> => {
 	const facts = at.relations.get(relation)
-	const keyed = new Map<string, Reference>()
+	const keyed = new Map<string, Pick<Reference, "relation" | "pairs">>()
 	for (const r of [
 		...(facts?.references ?? []),
-		...(facts?.containments ?? []).map((c): Reference => ({
-			relation: c.to,
-			fields: c.pairs.map((p) => p.from),
-			columns: c.pairs.map((p) => p.to),
-			checked: "deferrable"
-		}))
+		...(facts?.containments ?? []).map((c) => ({ relation: c.to, pairs: c.pairs }))
 	]) {
-		keyed.getOrInsert(JSON.stringify([r.relation, r.fields, r.columns]), r)
+		keyed.getOrInsert(JSON.stringify([r.relation, r.pairs]), r)
 	}
 	return [...keyed.values()].flatMap((stated) => {
 		const target = at.relations.get(stated.relation)
-		const [field, ...fields] = stated.fields
-		const [column, ...columns] = stated.columns
-		const place = parentPlace(at, relation, stated)
-		return target === undefined ||
-			keyIn(target, carriedReference(at, relation, stated).columns) === undefined ||
-			field === undefined ||
-			column === undefined ||
-			place === undefined
+		const pairs = stated.pairs
+		if (target === undefined || !isNonEmpty(pairs)) {
+			return []
+		}
+		const carried = carryReference(at, relation, stated.relation, pairs)
+		const place = parentPlace(at, carried)
+		return keyIn(
+			target,
+			carried.pairs.map((p) => p.to)
+		) === undefined || place === undefined
 			? []
 			: [
 					{
 						group: {
 							child: relation,
 							relation: stated.relation,
-							fields: [field, ...fields],
-							columns: [column, ...columns]
+							fields: mapNonEmpty(pairs, (p) => p.from),
+							columns: mapNonEmpty(pairs, (p) => p.to)
 						},
 						place
 					}
@@ -435,6 +440,8 @@ const rowsPlace = (at: BorrowInstallation, relation: string): KeyPlace | undefin
  */
 export interface BorrowInstallation {
 	readonly relations: ReadonlyMap<string, RelationFacts>
+	/** Each relation's law columns generated from one of its fields (RelationFacts `generated`), by column. */
+	readonly generated: ReadonlyMap<string, ReadonlyMap<string, GeneratedLawColumn>>
 	readonly units: ReadonlyMap<string, UnitPlace>
 	readonly made: ReadonlyMap<string, ReadonlySet<Made>>
 	/** Whether some role, or the judge's upkeep of a stored relation, updates or deletes the relation, so a row of it,
@@ -546,6 +553,12 @@ export const borrowInstallation = (
 	)
 	return {
 		relations,
+		generated: new Map(
+			[...relations].map(([relation, facts]) => [
+				relation,
+				new Map(facts.generated.map((g) => [g.column, g] as const))
+			])
+		),
 		units,
 		made,
 		changed,
@@ -2772,13 +2785,36 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		}
 		return false
 	}
+	/**
+	 * The keys at which the check of a foreign key of the rows write `w` of statement `statement` makes finds its
+	 * referenced row, at `through`, its place as the written row's fields hold it (checkedPlace): at each read that finds
+	 * the rows `w` writes (writtenKeys), the key the row it makes (writtenRow) binds there, holding each pinned key field
+	 * at its constant (`pinned`) as an assigned value.
+	 */
+	const checkedSites = (
+		statement: number,
+		w: WriteFact,
+		through: KeyPlace,
+		pinned: ReadonlyArray<FieldAssigned>
+	): ReadonlyArray<KeySite> =>
+		writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
+			const row = writtenRow(
+				at,
+				{ ...w, sets: [...w.sets, ...pinned] },
+				"present",
+				siteOf(member, p),
+				heldBy(through)
+			)
+			const key = writtenKey(p, row, through)
+			return key.kind === "site" ? key.sites : []
+		})
 	for (const [statement, s] of member.statements.entries()) {
 		for (const w of s.writes) {
 			if (w.op !== "insert" && w.op !== "update") {
 				continue
 			}
 			for (const stated of at.relations.get(w.relation)?.references ?? []) {
-				const r = carriedReference(at, w.relation, stated)
+				const r = carryReference(at, w.relation, stated.relation, stated.pairs)
 				const place = at.units.get(r.relation)
 				if (
 					place === undefined ||
@@ -2789,16 +2825,26 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				) {
 					continue
 				}
-				const referencing = referencingPlace(unitKey(place), r)
-				const bound =
-					referencing === undefined
+				const checked = checkedPlace(unitKey(place), r)
+				const sites =
+					checked === undefined
 						? []
-						: writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
-								const row = writtenRow(at, w, "present", siteOf(member, p), heldBy(referencing))
-								const key = writtenKey(p, row, referencing)
-								return key.kind === "site" ? key.sites : []
-							})
-				const sites = isNonEmpty(bound) ? bound : pinnedSites(at, unitKey(place), stated)
+						: checkedSites(
+								statement,
+								w,
+								{
+									lock: checked.lock,
+									fields: mapNonEmpty(checked.fields, (f): UnitField => ({
+										key: f.key,
+										field: f.kind === "carried" ? f.field : pinnedField(f.key)
+									}))
+								},
+								checked.fields.flatMap((f): ReadonlyArray<FieldAssigned> =>
+									f.kind === "pinned"
+										? [{ field: pinnedField(f.key), by: { kind: "bound", binding: f.constant } }]
+										: []
+								)
+							)
 				if (isNonEmpty(sites)) {
 					for (const site of sites) {
 						take(unitKey(place).lock, "shared", site)
@@ -3316,10 +3362,7 @@ const ownedOnly = (at: BorrowInstallation, member: string, family: FamilyGroup):
 		(facts?.references ?? []).some(
 			(r) =>
 				r.relation === family.owner &&
-				family.group.every((g) => {
-					const k = r.columns.indexOf(g.owner)
-					return k >= 0 && r.fields[k] === g.field
-				})
+				family.group.every((g) => r.pairs.some((p) => p.to === g.owner && p.from === g.field))
 		) ||
 		(facts?.triggerLaws ?? []).some((law) =>
 			law.witnesses.some((w) => {
@@ -3648,24 +3691,21 @@ const founds = (at: BorrowInstallation, h: WitnessOccurrence, o: WitnessOccurren
 	if (place === undefined || !at.sealed.has(place.unit)) {
 		return false
 	}
-	const key = place.fields.map((f) => o.fields.get(f.field))
-	const sameKey = (classes: ReadonlyArray<number | undefined>): boolean =>
-		classes.length === key.length && key.every((c, i) => c !== undefined && c === classes[i])
+	const key = new Map(place.fields.map((f) => [f.key, o.fields.get(f.field)] as const))
 	const held = new Set(h.fields.values())
-	if (key.every((c) => c !== undefined && held.has(c))) {
+	if ([...key.values()].every((c) => c !== undefined && held.has(c))) {
 		return true
 	}
 	return (at.relations.get(h.relation)?.references ?? []).some((r) => {
 		const target = at.units.get(r.relation)
 		return (
 			target?.unit === place.unit &&
-			sameKey(
-				target.fields.map((f) => {
-					const k = r.columns.indexOf(f.field)
-					const field = k < 0 ? undefined : r.fields[k]
-					return field === undefined ? undefined : h.fields.get(field)
-				})
-			)
+			target.fields.every((f) => {
+				const c = key.get(f.key)
+				return (
+					c !== undefined && r.pairs.some((p) => p.to === f.field && h.fields.get(p.from) === c)
+				)
+			})
 		)
 	})
 }
@@ -3684,30 +3724,78 @@ const refersTo = (
 		return (
 			r.relation === to.relation &&
 			target !== undefined &&
-			keyIn(target, r.columns) !== undefined &&
-			r.columns.every((column, k) => {
-				const field = r.fields[k]
-				const c = field === undefined ? undefined : from.fields.get(field)
-				return c !== undefined && c === to.fields.get(column)
+			keyIn(
+				target,
+				r.pairs.map((p) => p.to)
+			) !== undefined &&
+			r.pairs.every((p) => {
+				const c = from.fields.get(p.from)
+				return c !== undefined && c === to.fields.get(p.to)
 			})
 		)
 	})
 
 /**
- * A foreign key of `relation` as its rows carry it: each referencing column, and each column of the target it
- * references, a law column PostgreSQL generates from one field of its row (facts.ts GeneratedLawColumn), a selected
- * side's `CASE WHEN φ THEN f END` or `f` itself, read as that field, which it equals wherever PostgreSQL checks the
- * key: a NULL referencing column checks nothing (a selected side's key references its target only where its row is
- * selected), and a referenced row whose law column equals a value holds its field at that value (a selected target's
- * key, a tagged PERIOD foreign key's, is referenced only where its row is selected).
+ * A foreign key as its rows carry it (carryReference), apart from the key as stated (facts.ts Reference): its
+ * referenced relation; each pair with each side read as the field it carries (`pairs`); and each field of the
+ * referenced relation its referenced columns' guards pin (`pins`). A stated key is never read as a carried one, nor a
+ * carried one as stated: neither has the other's fields.
  */
-const carriedReference = (at: BorrowInstallation, relation: string, r: Reference): Reference => {
-	const carried = (of: string, column: string): string =>
-		(at.relations.get(of)?.generated ?? []).find((g) => g.column === column)?.field ?? column
+interface CarriedReference {
+	readonly relation: string
+	readonly pairs: ReadonlyArray<ReferencePair>
+	readonly pins: ReadonlyMap<string, TargetPin>
+}
+
+/**
+ * What the guards of a carried foreign key's referenced law columns hold a field of its target at (CarriedReference
+ * `pins`): `constant`, one constant every guard that pins it pins it at (facts.ts PinnedField), so every row the key
+ * references holds the field there; or `conflict`, two guards pinning it at different constants, which no row holds
+ * both of, so the key references no row and its check binds the field only where a referencing field carries it.
+ */
+type TargetPin =
+	| { readonly kind: "constant"; readonly constant: PinnedField["constant"] }
+	| { readonly kind: "conflict" }
+
+/**
+ * The foreign key from `relation` into `target` at `pairs` as its rows carry it (CarriedReference): each referencing
+ * column, and each column of the target it references, a law column PostgreSQL generates from one field of its row
+ * (facts.ts GeneratedLawColumn), a selected side's `CASE WHEN φ THEN f END` or `f` itself, read as that field, which it
+ * equals wherever PostgreSQL checks the key: a NULL referencing column checks nothing (a selected side's key references
+ * its target only where its row is selected), and a referenced row whose law column equals a value holds its field at
+ * that value (a selected target's key, a tagged PERIOD foreign key's, is referenced only where its row is selected).
+ * And each field the referenced law columns' guards pin, at the constant they pin it at: a referenced row holds a value
+ * there only where its guard holds.
+ */
+const carryReference = (
+	at: BorrowInstallation,
+	relation: string,
+	target: string,
+	pairs: ReadonlyArray<ReferencePair>
+): CarriedReference => {
+	const from = at.generated.get(relation)
+	const to = at.generated.get(target)
+	const pins = new Map<string, TargetPin>()
+	for (const p of pairs) {
+		for (const pin of to?.get(p.to)?.pins ?? []) {
+			const prev = pins.get(pin.field)
+			pins.set(
+				pin.field,
+				prev === undefined ||
+					(prev.kind === "constant" &&
+						canonicalTextOf(prev.constant) === canonicalTextOf(pin.constant))
+					? { kind: "constant", constant: pin.constant }
+					: { kind: "conflict" }
+			)
+		}
+	}
 	return {
-		...r,
-		fields: r.fields.map((f) => carried(relation, f)),
-		columns: r.columns.map((c) => carried(r.relation, c))
+		relation: target,
+		pairs: pairs.map((p) => ({
+			from: from?.get(p.from)?.field ?? p.from,
+			to: to?.get(p.to)?.field ?? p.to
+		})),
+		pins
 	}
 }
 
@@ -3766,63 +3854,96 @@ const writtenRow = (
 }
 
 /**
- * The place `place`, a referenced relation's in its unit, declared or derived (KeyPlace), as a foreign key `r` into it
- * carries it to the referencing relation: each of the unit's key fields at the referencing field that references the
- * column holding it; none where a key field's column is no column the key references. A foreign key check of a changed
- * unit's row, which a delete and an insert at one key in one transaction refuse where it waited on the old row, is held
- * where the write holds that unit at its written row's fields (heldCheck); else the call borrows the unit shared at the
- * key the write's referencing fields bind at this place (memberBorrows), or, where they bind none, at the constants its
- * selected target's guards pin the key at (pinnedSites), so no other call changes the row while the check reads it, and
- * it is a fault only where neither holds a key.
+ * The place `place`, a referenced relation's in its unit, declared or derived (KeyPlace), as a carried foreign key `r`
+ * into it carries it to the referencing relation: each of the unit's key fields at the first referencing field that
+ * references the field holding it; none where some key field is held at a field the key references from none. The
+ * groups of the referencing rows (parentPlace) lie there.
  */
-const referencingPlace = (place: KeyPlace, r: Reference): KeyPlace | undefined => {
-	const fields = place.fields.map((f): UnitField | undefined => {
-		const field = r.fields[r.columns.indexOf(f.field)]
-		return field === undefined ? undefined : { key: f.key, field }
+const referencingPlace = (place: KeyPlace, r: CarriedReference): KeyPlace | undefined => {
+	const fields = wholeOf(place.fields, (f): UnitField | undefined => {
+		const pair = r.pairs.find((p) => p.to === f.field)
+		return pair === undefined ? undefined : { key: f.key, field: pair.from }
 	})
-	const whole = fields.flatMap((f) => (f === undefined ? [] : [f]))
-	return whole.length === fields.length && isNonEmpty(whole)
-		? { lock: place.lock, fields: whole }
-		: undefined
+	return fields === undefined ? undefined : { lock: place.lock, fields }
 }
 
 /**
- * The key a foreign key `r` into a selected target, as stated (its columns law columns, facts.ts GeneratedLawColumn),
- * finds its referenced row at in its unit's place `place`, where its referenced columns' guards pin each of the unit's
- * key fields at a constant (GeneratedLawColumn `pins`): the check finds only a row whose referenced columns hold the
- * referencing row's values, none NULL, so a row every guard holds, at those constants. The call borrows the unit
- * shared there where the written row's referencing fields bind no key (memberBorrows), as drawn-types' tests do,
- * contained in the numbers its Catalog unit holds at the selection's series `'test'` (metis's catalog). None where a
- * key field is pinned by none.
+ * One key field of the place a foreign key's check finds its referenced row at (checkedPlace): `carried`, at the
+ * referencing field that references the field holding it; or `pinned`, at the constant the referenced columns' guards
+ * pin the field holding it at (CarriedReference `pins`), the one value a row the key references holds there.
  */
-const pinnedSites = (
-	at: BorrowInstallation,
+type CheckedField =
+	| { readonly kind: "carried"; readonly key: string; readonly field: string }
+	| {
+			readonly kind: "pinned"
+			readonly key: string
+			readonly constant: PinnedField["constant"]
+	  }
+
+/**
+ * Where the check of a carried foreign key `r` into the place `place` of its referenced relation's unit finds its
+ * referenced row (CheckedField): each of the unit's key fields at the first referencing field that references the
+ * field holding it, else where the referenced columns' guards pin that field, at the constant; none where a key field
+ * is neither, or pinned at two constants and carried by no field. A foreign key check of a changed unit's row, which a delete and an insert at one
+ * key in one transaction refuse where it waited on the old row, is held where the write holds that unit at its written
+ * row's fields (heldCheck); else the call borrows the unit shared at the key the written row binds there, its pinned
+ * fields at their constants (memberBorrows), so no other call changes the row while the check reads it, and it is a
+ * fault only where that binds no key: a composite key one of whose fields the referencing row carries and another a
+ * selected target's guard pins is bound at both.
+ */
+const checkedPlace = (
 	place: KeyPlace,
-	r: Reference
-): ReadonlyArray<KeySite> => {
-	const pins = (at.relations.get(r.relation)?.generated ?? []).flatMap((g) =>
-		r.columns.includes(g.column) ? g.pins : []
-	)
-	const fields = place.fields.flatMap((f): ReadonlyArray<KeyField> => {
-		const pin = pins.find((p) => p.field === f.field)
-		return pin === undefined ? [] : [{ field: f.key, source: pin.constant }]
+	r: CarriedReference
+):
+	| { readonly lock: BorrowLock; readonly fields: NonEmptyReadonlyArray<CheckedField> }
+	| undefined => {
+	const fields = wholeOf(place.fields, (f): CheckedField | undefined => {
+		const pair = r.pairs.find((p) => p.to === f.field)
+		if (pair !== undefined) {
+			return { kind: "carried", key: f.key, field: pair.from }
+		}
+		const pin = r.pins.get(f.field)
+		return pin?.kind === "constant"
+			? { kind: "pinned", key: f.key, constant: pin.constant }
+			: undefined
 	})
-	return isNonEmpty(fields) && fields.length === place.fields.length
-		? [{ kind: "bound", keys: [fields] }]
-		: []
+	return fields === undefined ? undefined : { lock: place.lock, fields }
 }
 
 /**
- * Whether a foreign key `r` of a relation that holds the unit `from` at its fields (writtenPlaces) references `to`, its
- * target's place, at the key the write holds: both of one unit, and each of the unit's key fields the target holds at
- * a column the key references from the column the written relation holds that field at.
+ * The field of the row a write makes that holds a pinned key field `key` of a check's place (CheckedField `pinned`):
+ * a name no relation's field or law column takes, a space standing in neither a declared name (core/identity.ts
+ * parseNameCharacters) nor a law column's identifier, which the row holds at the pinned constant, so the place binds it
+ * as it binds any field the write assigns.
  */
-const heldCheck = (from: UnitPlace, r: Reference, to: UnitPlace): boolean =>
+const pinnedField = (key: string): string => `pinned ${key}`
+
+/**
+ * Whether a carried foreign key `r` of a relation that holds the unit `from` at its fields (writtenPlaces) references
+ * `to`, its target's place, at the key the write holds: both of one unit, and each of the unit's key fields the target
+ * holds at a field the key references from the field the written relation holds that same key field at.
+ */
+const heldCheck = (from: UnitPlace, r: CarriedReference, to: UnitPlace): boolean =>
 	from.unit === to.unit &&
-	to.fields.every((f, i) => {
-		const at = r.columns.indexOf(f.field)
-		return at >= 0 && r.fields[at] === from.fields[i]?.field
+	to.fields.every((f) => {
+		const held = from.fields.find((e) => e.key === f.key)
+		return held !== undefined && r.pairs.some((p) => p.to === f.field && p.from === held.field)
 	})
+
+/**
+ * Each of `xs` as `f` maps it, none where `f` maps one to none: a place whose every key field a mapping holds, or no
+ * place.
+ */
+const wholeOf = <A, B>(
+	xs: NonEmptyReadonlyArray<A>,
+	f: (x: A) => B | undefined
+): NonEmptyReadonlyArray<B> | undefined => {
+	const ys = xs.flatMap((x) => {
+		const y = f(x)
+		return y === undefined ? [] : [y]
+	})
+	return ys.length === xs.length && isNonEmpty(ys) ? ys : undefined
+}
 
 /**
  * The lock kinds the judge borrows at COMMIT (physical/ddl/rules.ts judgeBorrows): each declared unit a stored relation

@@ -161,15 +161,24 @@ export type InsertsFact =
  */
 export interface Reference {
 	readonly relation: string
-	/** The referencing relation's columns, by the same texts, each at the place of the referenced column it holds. */
-	readonly fields: ReadonlyArray<string>
-	readonly columns: ReadonlyArray<string>
+	/**
+	 * Each column of the referencing relation (`from`) with the referenced relation's column it holds (`to`), by the
+	 * same texts, in the order of the referenced key: one pair a column, so neither side is read at the other's index.
+	 * None for a PERIOD key over its range alone, whose check reads its target by overlap at no key.
+	 */
+	readonly pairs: ReadonlyArray<ReferencePair>
 	/**
 	 * When PostgreSQL checks it: `immediate`, at the end of the statement that writes the referencing row, so a row it
 	 * finds was committed before, or written by the call itself, by then; `deferrable`, at COMMIT where a transaction
 	 * defers it, beside the rule judge's triggers.
 	 */
 	readonly checked: "immediate" | "deferrable"
+}
+
+/** One column of a foreign key (Reference `pairs`): the referencing relation's column `from` holds the referenced `to`. */
+export interface ReferencePair {
+	readonly from: string
+	readonly to: string
 }
 
 /**

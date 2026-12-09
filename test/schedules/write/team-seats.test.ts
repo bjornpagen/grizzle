@@ -231,7 +231,7 @@ export const aCountOfAGroupAtAForeignKeyAndAWriteOfItsRowsSerializeAtTheReferenc
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\tconst place = unit === undefined ? rowsPlace(at, stated.relation) : unitKey(unit)\n",
+					"\tconst place = unit === undefined ? rowsPlace(at, carried.relation) : unitKey(unit)\n",
 				replacement: "\tconst place = unit === undefined ? undefined : unitKey(unit)\n",
 				why: "A referenced row in no declared unit given no place: `seat`'s count of the seats of a team in no unit is held by no lock, so generate refuses it (BorrowRefused) and the rig never installs."
 			},

@@ -89,9 +89,9 @@ export const isolationFactsGiveOneFactForEveryRelationAndEveryMemberEachItsBuild
 			},
 			{
 				file: "packages/engine/src/program/isolation/input.ts",
-				original: "\t\t\t\tcolumns: object.targetColumns.map(columnKey)",
+				original: '\t\t\t\t})),\n\t\t\t\tchecked: object.deferrable ? "deferrable" : "immediate"',
 				replacement:
-					'\t\t\t\tcolumns: object.targetColumns.flatMap((c) => (c.kind === "field" ? [c.field.name] : []))',
+					'\t\t\t\t})).filter((p) => !p.to.startsWith("__")),\n\t\t\t\tchecked: object.deferrable ? "deferrable" : "immediate"',
 				why: "A foreign key's law columns left out of its referenced columns, so its check by a selected side's or a family slot's key binds no whole key."
 			},
 			{

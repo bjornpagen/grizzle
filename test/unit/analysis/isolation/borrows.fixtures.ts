@@ -195,8 +195,16 @@ const relationFacts = (rel: Rel, d: Drawn): RelationFacts => ({
 			? [
 					{
 						relation: "L",
-						fields: d.references === "aligned" ? ["k", "n"] : ["n", "k"],
-						columns: ["k", "n"],
+						pairs:
+							d.references === "aligned"
+								? [
+										{ from: "k", to: "k" },
+										{ from: "n", to: "n" }
+									]
+								: [
+										{ from: "n", to: "k" },
+										{ from: "k", to: "n" }
+									],
 						checked: "immediate"
 					}
 				]

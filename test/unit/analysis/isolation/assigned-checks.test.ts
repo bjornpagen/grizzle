@@ -4,11 +4,11 @@
  * value, whatever the row it found held there, so the call borrows the referenced row's changed unit shared at the key
  * the assigned value binds, and a law column generated from an assigned field holds no value the found row's read bound
  * it to. A referenced law column generated from the target's unit field, a selected target's key, holds that field
- * where the check finds its row (carriedReference). Before, the check read the found row's bindings alone, and
+ * where the check finds its row (carryReference). Before, the check read the found row's bindings alone, and
  * referenced a selected target's law column at no unit field, and the put and the insert of a range coverage's Visit,
  * which assign its site from the input, faulted `check` at Rota's unit
  * (test/schedules/laws/races-range-coverage.test.ts, census B13). A referenced law column generated from another field,
- * under a guard that pins the target's unit field at a constant, finds its row at that constant (pinnedSites), where
+ * under a guard that pins the target's unit field at a constant, finds its row at that constant (checkedPlace), where
  * the written row binds no key: before, drawn-types' number issued to a selected series faulted `check`
  * (test/pg/write/drawn-types).
  *
@@ -112,8 +112,7 @@ const relations = (a: Assigned): ReadonlyMap<string, RelationFacts> => {
 				references: [
 					{
 						relation: "Rota",
-						fields: [law ? "__g" : "site"],
-						columns: [target ? "__r" : pinned ? "__n" : "site"],
+						pairs: [{ from: law ? "__g" : "site", to: target ? "__r" : pinned ? "__n" : "site" }],
 						checked: "immediate"
 					}
 				]
@@ -293,15 +292,15 @@ export const aForeignKeyCheckOfAnUpdatedRowReadsTheReferencedRowAtTheValuesTheUp
 			kills: [
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: "\t\tcolumns: r.columns.map((c) => carried(r.relation, c))\n",
-					replacement: "\t\tcolumns: r.columns\n",
+					original: "\t\t\tto: to?.get(p.to)?.field ?? p.to\n",
+					replacement: "\t\t\tto: p.to\n",
 					why: "A foreign key into a selected target's law column references no unit field of the target: the insert of a range coverage's Visit into its open rota (census B13) and the law column's case fault `check`."
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
 					original:
-						'\t\t\t\t\t\t\t\tconst row = writtenRow(at, w, "present", siteOf(member, p), heldBy(referencing))\n',
-					replacement: "\t\t\t\t\t\t\t\tconst row = siteOf(member, p)\n",
+						'\t\t\tconst row = writtenRow(\n\t\t\t\tat,\n\t\t\t\t{ ...w, sets: [...w.sets, ...pinned] },\n\t\t\t\t"present",\n\t\t\t\tsiteOf(member, p),\n\t\t\t\theldBy(through)\n\t\t\t)\n',
+					replacement: "\t\t\tconst row = siteOf(member, p)\n",
 					why: "The check reads the found row's bindings alone, as before (census B13, the put of Visit assigning its site from the input): the assigned parameter's case faults `check`."
 				},
 				{
@@ -312,9 +311,8 @@ export const aForeignKeyCheckOfAnUpdatedRowReadsTheReferencedRowAtTheValuesTheUp
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original:
-						"\t\t\t\tconst sites = isNonEmpty(bound) ? bound : pinnedSites(at, unitKey(place), stated)\n",
-					replacement: "\t\t\t\tconst sites = bound\n",
+					original: "\t\tconst pin = r.pins.get(f.field)\n",
+					replacement: '\t\tconst pin = r.pins.get("")\n',
 					why: "A selected target's law column its guard pins at a site finds its row at no key the written row binds, as before (drawn-types' number issued to a series selected at 'test'): the pinned case faults `check`."
 				}
 			]

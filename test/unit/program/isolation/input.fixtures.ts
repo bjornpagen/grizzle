@@ -332,7 +332,11 @@ export const run = (c: Case, note: (feature: Feature) => void) =>
 			assertThat(
 				Arr.map(
 					facts.references,
-					(r) => `${r.relation}(${Arr.join(Arr.map(r.columns, spelledIn(r.relation)), ",")})`
+					(r) =>
+						`${r.relation}(${Arr.join(
+							Arr.map(r.pairs, (p) => spelledIn(r.relation)(p.to)),
+							","
+						)})`
 				),
 				multisetOf(references.get(name) ?? []),
 				`${name}'s references are every foreign key it holds`
@@ -340,7 +344,7 @@ export const run = (c: Case, note: (feature: Feature) => void) =>
 			/** Whether the relation holds a family's holding reference, the one whose target leads with a law column, its
 			 * owner's guarded key. */
 			const holding = Arr.some(facts.references, (r) =>
-				Option.exists(Arr.head(r.columns), (c) => spelledIn(r.relation)(c) === law)
+				Option.exists(Arr.head(r.pairs), (p) => spelledIn(r.relation)(p.to) === law)
 			)
 			if (holding) {
 				note("a member's reference to its owner")
