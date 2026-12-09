@@ -15,37 +15,12 @@ import type { MemberCell } from "#compiler/runtime/write/draw.ts"
 import type { AdmittedBytes } from "#compiler/scalar/values/bytes.ts"
 
 /**
- * One column of a statement's rows as its placeholder carries it: a text array literal of its texts within the longest
- * string (codec/recordset.ts columnLiteral), or a bytes column's binary bytea[] of its values (codec/bytea.ts). The one
- * site of the fact that a column's cells are of one kind: every row of a statement is in its relation's row layout,
- * whose column is a bytes column in every row or in none, so a column of both is a defect.
- */
-const columnArray = (
-	input: string,
-	column: string,
-	cells: ReadonlyArray<MemberCell>
-): Result.Result<Param, LiteralBound | EncodingFailure> => {
-	const texts: Array<ParamText> = []
-	const values: Array<AdmittedBytes> = []
-	for (const cell of cells) {
-		if (typeof cell === "string") {
-			texts.push(cell)
-		} else {
-			values.push(cell)
-		}
-	}
-	if (values.length === 0) {
-		return columnLiteral(input, column, texts, (text) => text, maxStringLength)
-	}
-	if (texts.length === 0) {
-		return byteaArray(input, column, values)
-	}
-	defect(`a family statement's column ${column} carries one kind of cell`)
-}
-
-/**
- * A column's array of nested rows' cells (write/family/additions.ts RowSource), its encoding chosen by its type: a text
- * column's binary text[] (codec/bytea.ts textArray), any other's as `columnArray` writes it.
+ * A column's array of nested rows' cells (write/family/additions.ts RowSource), its encoding chosen by its type alone,
+ * never by its cells or their count (core/wire.ts Param): a bytes column's binary bytea[] (codec/bytea.ts byteaArray), a
+ * text column's binary text[] (codec/bytea.ts textArray), any other's text array literal within the longest string
+ * (codec/recordset.ts columnLiteral). Every row of a statement is in its relation's row layout, whose column holds a
+ * bytes value in every row where its type is bytes and in none elsewhere (codec/scalar.ts cellOfText), so a cell of the
+ * other kind is a defect.
  */
 export const typedColumnArray = (
 	input: string,
@@ -53,15 +28,23 @@ export const typedColumnArray = (
 	type: ScalarType,
 	cells: ReadonlyArray<MemberCell>
 ): Result.Result<Param, LiteralBound | EncodingFailure> => {
-	if (type.carrier !== "text") {
-		return columnArray(input, column, cells)
+	if (type.carrier === "bytes") {
+		return byteaArray(
+			input,
+			column,
+			cells.map((cell) => bytesCell(input, column, cell))
+		)
 	}
-	const texts: Array<ParamText> = []
-	for (const cell of cells) {
-		if (typeof cell !== "string") {
-			defect(`a text column ${column} of ${input} carrying bytes`)
-		}
-		texts.push(cell)
-	}
-	return textArray(input, column, texts)
+	const texts = cells.map((cell) => textCell(input, column, cell))
+	return type.carrier === "text"
+		? textArray(input, column, texts)
+		: columnLiteral(input, column, texts, (text) => text, maxStringLength)
 }
+
+/** A bytes column's cell: its admitted value. */
+const bytesCell = (input: string, column: string, cell: MemberCell): AdmittedBytes =>
+	typeof cell === "string" ? defect(`a bytes column ${column} of ${input} carrying a text`) : cell
+
+/** A cell of a column of any other type: its parameter text. */
+const textCell = (input: string, column: string, cell: MemberCell): ParamText =>
+	typeof cell === "string" ? cell : defect(`a column ${column} of ${input} carrying bytes`)
