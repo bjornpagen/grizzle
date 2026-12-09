@@ -1402,6 +1402,26 @@ export const derivedDraftOf = (value: unknown): DerivedDraft | undefined =>
 	ownedDesc(value, "derived")
 
 /**
+ * What a declaration of a name means, read once where a statement is built over it or a list holds it: a relation's,
+ * roster's or closed relation's Description, or a derived relation's draft, which the level that declares it places.
+ * Its location is where it was declared.
+ */
+export type DeclaredMeaning =
+	| {
+			readonly kind: "relation"
+			readonly desc: OrdinaryRelationDesc | RosterDesc | AdmittedClosedRelation
+	  }
+	| { readonly kind: "derived"; readonly desc: DerivedDraft }
+
+/** The meaning of a relation, roster, closed relation or derived relation value (relationDescOf, derivedDraftOf). */
+export const declaredMeaningOf = (value: unknown, label: string): DeclaredMeaning => {
+	const draft = derivedDraftOf(value)
+	return draft === undefined
+		? { kind: "relation", desc: relationDescOf(value, label) }
+		: { kind: "derived", desc: draft }
+}
+
+/**
  * The name and kind of anything a statement may name. A relation, a roster or a closed relation has a known heading:
  * its fields' types, its primary key, and the descriptors its fields were built from, which literal contexts read (a
  * closedId field's roster); a generated field's descriptor is its declared type's. A roster's heading is its id, which

@@ -299,37 +299,36 @@ export const composingRelationsIntoASchemaRefusesTwoDeclarationsOfOneNameDifferi
 			kills: [
 				{
 					file: "packages/engine/src/schema/schema.ts",
-					original:
-						"\tif (prior !== undefined && !sameContent(prior.meaning, d.meaning)) {\n\t\tdeclaredTwice(d, prior)",
+					original: "\tif (prior !== undefined && !means(prior, d)) {\n\t\tdeclaredTwice(d, prior)",
 					replacement:
-						"\tif (prior !== undefined && !sameContent(prior.meaning, d.meaning)) {\n\t\tdeclared.delete(d.meaning.name)",
+						"\tif (prior !== undefined && !means(prior, d)) {\n\t\tdeclared.delete(d.desc.name)",
 					why: "A later declaration of a name replaces the earlier (schema/schema.ts declaresFirst)."
 				},
 				{
 					file: "packages/engine/src/schema/schema.ts",
-					original: "\tif (prior !== undefined && !sameContent(prior.meaning, d.meaning)) {",
+					original: "\tif (prior !== undefined && !means(prior, d)) {",
 					replacement: "\tif (prior !== undefined) {",
 					why: "Any repeat of a name refused, identical ones too."
 				},
 				{
 					file: "packages/engine/src/schema/schema.ts",
-					original: "\tif (prior !== undefined && !sameContent(prior.meaning, d.meaning)) {",
-					replacement: "\tif (prior !== undefined && prior.value !== d.value) {",
-					why: "Declarations compared as values, not by meaning."
+					original: "\tif (prior !== undefined && !means(prior, d)) {",
+					replacement: "\tif (prior !== undefined && prior !== d.desc) {",
+					why: "Declarations compared as Descriptions, one object or another, not by meaning."
 				},
 				{
 					file: "packages/engine/src/schema/schema.ts",
 					original:
-						"): boolean => {\n\tconst prior = below.get(d.meaning.name) ?? declared.get(d.meaning.name)",
-					replacement: "): boolean => {\n\tconst prior = declared.get(d.meaning.name)",
+						"): boolean => {\n\tconst prior = below.get(d.desc.name) ?? declared.get(d.desc.name)?.desc",
+					replacement: "): boolean => {\n\tconst prior = declared.get(d.desc.name)?.desc",
 					why: "An extension compares its list with itself alone."
 				},
 				{
 					file: "packages/engine/src/schema/schema.ts",
 					original:
-						'\t\tduplicate: { kind: "relation", name: later.meaning.name, earlier: earlier.meaning.loc }',
+						'\t\tduplicate: { kind: "relation", name: later.desc.name, earlier: earlier.loc }',
 					replacement:
-						'\t\tduplicate: { kind: "relation", name: later.meaning.name, earlier: later.meaning.loc }',
+						'\t\tduplicate: { kind: "relation", name: later.desc.name, earlier: later.desc.loc }',
 					why: "The refusal's earlier location is the later declaration's."
 				},
 				{

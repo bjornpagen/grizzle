@@ -61,7 +61,11 @@ import { registerPredicate, type TermCarrier } from "#compiler/scalar/compute/te
 import { type Described, refusedField, registeredField } from "#compiler/scalar/registry.ts"
 import type { BuiltSchemaContent } from "#compiler/schema/levels.ts"
 import type { CanonicalStatement } from "#compiler/schema/own.ts"
-import type { DerivedDraft, OrdinaryRelationDesc } from "#compiler/schema/relation.ts"
+import type {
+	DeclaredMeaning,
+	DerivedDraft,
+	OrdinaryRelationDesc
+} from "#compiler/schema/relation.ts"
 import type { FragmentContent, FragmentDesc } from "#compiler/schema/schema.ts"
 import type { ExpansionDesc, SelectedDesc } from "#compiler/schema/statements.ts"
 import type { BuiltRoleLevel, WorldDraft } from "#compiler/schema/world.ts"
@@ -229,8 +233,8 @@ export const querySchemaOf = (value: unknown): object | undefined =>
 /**
  * Each kind of owned value: the value a builder returns, at the widest of its public type, the Description it carries,
  * and the content it was built with, read once at its build: the roster a roster's handles type (relation.ts
- * closedBuilder), a statement's canonical form and text (own.ts CanonicalStatement) and the relations it was built over
- * (statements.ts relationsOver), a mirrors' its two containments' and its relations, a schema's content
+ * closedBuilder), a statement's canonical form and text (own.ts CanonicalStatement) and the meaning of each relation it
+ * was built over (statements.ts relationsOver), a mirrors' its two containments' and its relations, a schema's content
  * (levels.ts SchemaContent) and the schema owned once, at its build (BuiltSchemaContent), a fragment's content with its
  * declarations and statements (schema.ts FragmentContent), a role's level and the role owned once, at its build
  * (world.ts BuiltRoleLevel), and nothing for any other kind: a relation's identity
@@ -263,7 +267,7 @@ interface OwnedKinds {
 		readonly desc: StatementDesc
 		readonly content: {
 			readonly canonical: CanonicalStatement
-			readonly over: ReadonlyArray<unknown>
+			readonly over: ReadonlyArray<DeclaredMeaning>
 		}
 	}
 	readonly expansion: {
@@ -271,7 +275,7 @@ interface OwnedKinds {
 		readonly desc: ExpansionDesc
 		readonly content: {
 			readonly canonical: readonly [CanonicalStatement, CanonicalStatement]
-			readonly over: ReadonlyArray<unknown>
+			readonly over: ReadonlyArray<DeclaredMeaning>
 		}
 	}
 	readonly side: { readonly value: AnySide; readonly desc: SideDesc; readonly content: undefined }

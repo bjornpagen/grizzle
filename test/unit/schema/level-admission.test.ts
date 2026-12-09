@@ -98,8 +98,7 @@ export const theRulesALevelsBuildHoldsHoldWhateverTheListsOrderAndTheLevelEachDe
 			},
 			{
 				file: "packages/engine/src/schema/schema.ts",
-				original:
-					"\tif (held.some((f) => sameLevel(f.content.level, level))) {\n\t\treturn false\n\t}\n",
+				original: "\tif (held.some((f) => sameLevel(f.level, level))) {\n\t\treturn false\n\t}\n",
 				replacement: "",
 				why: "A fragment listed again in its level's list is a second fragment, its statements written twice in the level's Description and its listed."
 			},
@@ -118,8 +117,10 @@ export const theRulesALevelsBuildHoldsHoldWhateverTheListsOrderAndTheLevelEachDe
 			},
 			{
 				file: "packages/engine/src/schema/schema.ts",
-				original: "\t\tif (over !== undefined && !isLevelOver(over, baseLevel)) {",
-				replacement: "\t\tif (first && over !== undefined && !isLevelOver(over, baseLevel)) {",
+				original:
+					"\tif (item.writtenOver !== undefined && !isLevelOver(item.writtenOver, base.level)) {",
+				replacement:
+					"\tif (first && item.writtenOver !== undefined && !isLevelOver(item.writtenOver, base.level)) {",
 				why: "A derived definition after an alike one of its name is held to no level, so a definition over another schema is admitted where it stands second and refused where it stands first."
 			},
 			{

@@ -41,6 +41,8 @@ import {
 
 import { canonicalStatementOf } from "#compiler/schema/own.ts"
 import {
+	type DeclaredMeaning,
+	declaredMeaningOf,
 	fieldRoster,
 	finOf,
 	type NamedRelation,
@@ -141,13 +143,15 @@ const isDeclaration = (value: Readonly<Record<string, unknown>>): boolean => {
 }
 
 /**
- * The relations a statement value was built over, each once, in the order met: a side's source or its selection's
- * relation, a mutable's or a check's relation, a family's slots' owner, a fold's step and end. A statement's
- * Description names each by its name alone (ir/desc.ts SideDesc), which a schema reads as its own relation of that
- * name, so the schema's build holds each to the schema's declaration of its name (schema.ts). The walk reads the
- * members the builders froze into the value, and stops at a relation, whose members are its own.
+ * The meaning of each relation a statement value was built over (relation.ts declaredMeaningOf), each relation once, in
+ * the order met: a side's source or its selection's relation, a mutable's or a check's relation, a family's slots'
+ * owner, a fold's step and end. A statement's Description names each by its name alone (ir/desc.ts SideDesc), which a
+ * schema reads as its own relation of that name, so the schema's build holds each meaning to the schema's declaration
+ * of its name (schema.ts statementsDeclared), read here once, where the statement is built, as its builder read the
+ * relation. The walk reads the members the builders froze into the value, and stops at a relation, whose members are
+ * its own.
  */
-const relationsOver = (value: unknown): ReadonlyArray<unknown> => {
+const relationsOver = (value: unknown): ReadonlyArray<DeclaredMeaning> => {
 	const over: Array<unknown> = []
 	const pending: Array<unknown> = [value]
 	for (let at = 0; at < pending.length; at += 1) {
@@ -165,7 +169,7 @@ const relationsOver = (value: unknown): ReadonlyArray<unknown> => {
 			pending.push(inner)
 		}
 	}
-	return Object.freeze(over)
+	return Object.freeze(over.map((relation) => declaredMeaningOf(relation, "statement relation")))
 }
 
 /** A field of a relation whose heading is known, refused when the heading has no field of that name. */
