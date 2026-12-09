@@ -3,8 +3,8 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Effect, Formatter } from "effect"
-import { readWork } from "#bench/harness/explain.ts"
+import { Array as Arr, Effect, Formatter, Option } from "effect"
+import { type PlanNode, planNodes, readWork } from "#bench/harness/explain.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
@@ -256,6 +256,13 @@ const besideControls = (
 /** The first child, and the first stage, stored beside a case's own: past every child and stage a case stores. */
 const besideFirst = 1_000_000
 
+/** The places `plan` scans the stored relation `table` (its unqualified name), a bitmap's heap scan one with its index scan. */
+const scansOf = (plan: PlanNode, table: string): number =>
+	Arr.filter(
+		[...planNodes(plan)],
+		(n) => Option.contains(n.relation, table) && n.nodeType !== "Bitmap Index Scan"
+	).length
+
 /**
  * One case in its one transaction, which the case's end rolls back: the children beside (`besideControls`) stored, then
  * children 1 to `children`, its tables stood in the case's pg_class state, the read of child 1's stage 0 through its
@@ -265,6 +272,11 @@ const besideFirst = 1_000_000
  * at the session's child and stage, the part both its rules' reads share, and each rule scans those held rows once. A
  * union reached by neither read, the statement's CTE derived for every child stored and scanned twice for each session,
  * reads every child's controls, past the bound with ten children stored.
+ *
+ * Both times its plan scans the holds and the pauses at one place each: the union derived once, the session's held
+ * rows, which both rules read. A union each rule reads at its own restriction, one at the child and stage and one at the
+ * child, stage and place, is derived twice for each session, its holds and its pauses each scanned at two places,
+ * though it reads within the bound.
  */
 export const runControls = (
 	installed: Installed,
@@ -287,12 +299,19 @@ export const runControls = (
 			controlRead,
 			"the read of child 1's stage"
 		)
+		const names = namesOf(installed)
 		const bounded = (children: number) =>
 			Effect.map(servedRun(session, read, { sitting: c.stages }), (plan) => {
 				const work = readWork(plan)
 				assert.ok(
 					work <= bound,
 					`${Formatter.format(c)}: the read of child 1's stage beside ${String(children)} children reads ${String(work)} rows, past its bound ${String(bound)}\n${read.statement.sql}`
+				)
+				const scans = Arr.map([Hold, Pause], (t) => scansOf(plan, names.tableIdent(t)))
+				assert.deepEqual(
+					scans,
+					[1, 1],
+					`${Formatter.format(c)}: the read of child 1's stage beside ${String(children)} children scans its holds at ${String(scans[0])} places in its plan and its pauses at ${String(scans[1])}, not one each: a session's union derived more than once\n${read.statement.sql}`
 				)
 			})
 		yield* bounded(c.children)
@@ -380,6 +399,11 @@ const besideScores = (installed: Installed, rows: number): ReadonlyArray<string>
  * rules' reads share, though no key leads with it, and each rule scans those held rows once. The scores reached by
  * neither read, the statement's CTE derived for every stage scored and scanned twice for each probe, read every stage's
  * scores, past the bound once three stages are scored.
+ *
+ * Both times its plan scans the scores and the grades at one place each: the union derived once, the probe's stage's
+ * rows, which both rules read. Scores each rule reads at its own restriction, one at the stage and x and one at the
+ * stage and y, are derived twice for each probe, its scores and its grades each scanned at two places, though it reads
+ * within the bound.
  */
 export const runProbes = (
 	installed: Installed,
@@ -420,6 +444,12 @@ export const runProbes = (
 				assert.ok(
 					work <= bound,
 					`${Formatter.format(c)}: the read of the batch beside ${String(stages)} stages reads ${String(work)} rows, past its bound ${String(bound)}\n${read.statement.sql}`
+				)
+				const scans = Arr.map([Score, Grade], (t) => scansOf(plan, names.tableIdent(t)))
+				assert.deepEqual(
+					scans,
+					[1, 1],
+					`${Formatter.format(c)}: the read of the batch beside ${String(stages)} stages scans its scores at ${String(scans[0])} places in its plan and its grades at ${String(scans[1])}, not one each: a probe's scores derived more than once\n${read.statement.sql}`
 				)
 			})
 		yield* bounded(c.stages)

@@ -23,6 +23,8 @@
  * Oracle: a bound, the read's work (bench/harness/explain.ts readWork) is at most four times what the stage's sessions
  * deliver, and the stage's sitting and sessions, however many children stand beside it, in any pg_class state; and at
  * most four times what the probes' stage holds for each probe, and the probes, however many stages are scored beside it.
+ * And derived once: the plan scans each table of the union at one place, the holds and the pauses, the scores and the
+ * grades, where a union each rule reads at its own restriction scans each at two, within the bound.
  *
  * Features: a read beside a few children and beside many; beside few stages and many; each pg_class state.
  */
@@ -69,7 +71,7 @@ export const aNodeReadAtRestrictionsSharingAKeyPartIsDerivedOncePerRowAtThatPart
 				}),
 		oracle: {
 			kind: "universal",
-			name: "bound: the read's scans read at most four times what the stage's sessions deliver, and its sitting and sessions, beside a few dozen children and beside a few hundred, in any pg_class state"
+			name: "bound: the read's scans read at most four times what the stage's sessions deliver, and its sitting and sessions, beside a few dozen children and beside a few hundred, in any pg_class state; derived once: its plan scans its holds and its pauses at one place each"
 		},
 		kept: [],
 		kills: [
@@ -79,7 +81,7 @@ export const aNodeReadAtRestrictionsSharingAKeyPartIsDerivedOncePerRowAtThatPart
 					"\t\trest.every((r) => r.some((x) => x.column === e.column && x.value === e.value))\n",
 				replacement:
 					"\t\trest.every((r) => r.length === first.length && r.every((x) => first.some((y) => y.column === x.column && y.value === x.value)))\n",
-				why: "A node read at restrictions that differ is reached at none, as before: the union stays the statement's CTE, derived for every child stored and scanned twice for each session."
+				why: "A node read at restrictions that differ shares none of them: each rule reads the union at its own restriction, the child and stage and the child, stage and place, so its plan scans the holds and the pauses at two places each, the union no longer derived once for each session, though the read stays within its bound."
 			}
 		]
 	}
@@ -113,7 +115,7 @@ export const aNodeReadAtRestrictionsSharingAPartNoKeyLeadsWithIsDerivedOncePerRo
 				}),
 		oracle: {
 			kind: "universal",
-			name: "bound: the read's scans read at most four times what the probes' stage holds for each probe, and the probes, beside few stages and beside many, in any pg_class state"
+			name: "bound: the read's scans read at most four times what the probes' stage holds for each probe, and the probes, beside few stages and beside many, in any pg_class state; derived once: its plan scans its scores and its grades at one place each"
 		},
 		kept: [],
 		kills: [
@@ -123,7 +125,7 @@ export const aNodeReadAtRestrictionsSharingAPartNoKeyLeadsWithIsDerivedOncePerRo
 					"\t\trest.every((r) => r.some((x) => x.column === e.column && x.value === e.value))\n",
 				replacement:
 					"\t\trest.every((r) => r.length === first.length && r.every((x) => first.some((y) => y.column === x.column && y.value === x.value)))\n",
-				why: "A node read at restrictions that differ is reached at none, as before: the scores stay the statement's CTE, derived for every stage scored and scanned twice for each probe."
+				why: "A node read at restrictions that differ shares none of them: each rule reads the scores at its own restriction, the stage and x and the stage and y, so its plan scans the scores and the grades at two places each, the scores no longer derived once for each probe at its stage, though the read stays within its bound."
 			}
 		]
 	})
