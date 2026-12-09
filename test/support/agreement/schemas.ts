@@ -126,7 +126,11 @@ import {
 	testArtifacts,
 	testCompile
 } from "#test/support/compile.ts"
-import { admitDomain, rangeDescriptor } from "#test/support/fixtures/descriptors.ts"
+import {
+	admitDomain,
+	fixedRangeDescriptor,
+	rangeDescriptor
+} from "#test/support/fixtures/descriptors.ts"
 import { Id, idKey, idName } from "#test/support/ids.ts"
 import { messageOf } from "#test/support/message.ts"
 import { type Leading, leadingHeadings } from "#test/support/open.ts"
@@ -2526,7 +2530,7 @@ const fieldValue = (
 		case "range":
 			return t.width === undefined
 				? rangeDescriptor(endpointValue(t.endpoint, domains))
-				: rangeDescriptor(endpointValue(t.endpoint, domains), t.width.value)
+				: fixedRangeDescriptor(endpointValue(t.endpoint, domains), t.width.value)
 	}
 }
 
@@ -3178,7 +3182,9 @@ const fieldSource = (t: FieldType, ids: Ids): string => {
 			return `Fi.bit(${ids(t.roster)})`
 		case "range": {
 			const endpoint = t.endpoint.kind === "pg" ? `Fi.${t.endpoint.spelling}` : ids(t.endpoint.name)
-			return `Fi.range(${endpoint}${t.width === undefined ? "" : t.width.host === "bigint" ? `, ${t.width.value}n` : `, ${t.width.value}`})`
+			return t.width === undefined
+				? `Fi.range(${endpoint})`
+				: `Fi.range.fixed(${endpoint}, ${t.width.host === "bigint" ? `${t.width.value}n` : `${t.width.value}`})`
 		}
 	}
 }
@@ -5338,7 +5344,9 @@ const fieldCallSource = (call: FieldCall, ids: Ids): string => {
 		case "domain":
 			return `Fi.domain(Key, "Probe", ${fieldSource(call.base, ids)})`
 		case "range":
-			return `Fi.range(${fieldSource(call.endpoint, ids)}${call.width === "none" ? "" : call.width === "number" ? ", 7" : ", 7n"})`
+			return call.width === "none"
+				? `Fi.range(${fieldSource(call.endpoint, ids)})`
+				: `Fi.range.fixed(${fieldSource(call.endpoint, ids)}, ${call.width === "number" ? "7" : "7n"})`
 		case "numeric":
 			return call.arguments === 1 ? "Fi.numeric(5)" : "Fi.numeric(5, 2)"
 		case "typmod": {
@@ -5383,7 +5391,7 @@ const fieldCallValue = (call: FieldCall, env: Env): unknown => {
 		case "range":
 			return call.width === "none"
 				? rangeDescriptor(fieldValue(call.endpoint, env.rosters, env.domains))
-				: rangeDescriptor(
+				: fixedRangeDescriptor(
 						fieldValue(call.endpoint, env.rosters, env.domains),
 						call.width === "number" ? 7 : 7n
 					)

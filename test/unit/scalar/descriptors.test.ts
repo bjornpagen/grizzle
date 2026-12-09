@@ -46,7 +46,7 @@ import { vector } from "#compiler/scalar/vector.ts"
 import { admitVectorDimensions } from "#compiler/scalar/vector.ts"
 import { admittedClosedId, closedBuilder } from "#compiler/schema/relation.ts"
 import { placeOf, refusalLoc, succeeded, throwsRefused } from "#test/support/assert.ts"
-import { rangeDescriptor } from "#test/support/fixtures/descriptors.ts"
+import { fixedRangeDescriptor, rangeDescriptor } from "#test/support/fixtures/descriptors.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import {
 	descriptorGen,
@@ -362,23 +362,24 @@ export const typmodValidationAdmitsAPositiveRangeWidthOfTheEndpointsBaseTypeAndR
 					const width = passed(d)
 					if (arity === 3) {
 						c.note("refused")
-						throwsRefused(() => rangeDescriptor(endpoint, width, 0), "MalformedDescription")
+						throwsRefused(() => fixedRangeDescriptor(endpoint, width, 0), "MalformedDescription")
 						return
 					}
-					/** An undefined width is the optional width left out: range(endpoint). */
-					const given = arity === 2 ? width : undefined
-					if (given === undefined) {
+					if (arity === 1) {
 						c.note("admitted")
-						assert.equal(rangeOf(scalarOf(rangeDescriptor(endpoint, given)))?.range.width, undefined)
+						assert.equal(rangeOf(scalarOf(rangeDescriptor(endpoint)))?.range.width, undefined)
 					} else if (
-						(typeof given === "number" || typeof given === "bigint") &&
-						admits[carrier](given)
+						(typeof width === "number" || typeof width === "bigint") &&
+						admits[carrier](width)
 					) {
 						c.note("admitted")
-						assert.equal(rangeOf(scalarOf(rangeDescriptor(endpoint, given)))?.range.width, BigInt(given))
+						assert.equal(
+							rangeOf(scalarOf(fixedRangeDescriptor(endpoint, width)))?.range.width,
+							BigInt(width)
+						)
 					} else {
 						c.note("refused")
-						throwsRefused(() => rangeDescriptor(endpoint, given), "MalformedDescription")
+						throwsRefused(() => fixedRangeDescriptor(endpoint, width), "MalformedDescription")
 					}
 				}),
 		oracle: {

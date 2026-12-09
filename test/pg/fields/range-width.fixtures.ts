@@ -31,7 +31,7 @@ const widthFirst = (held: Held, field: string): boolean =>
 	identifierOf(identity.rangeCheck(held, field, { kind: "shape" }))
 
 /** Each relation's fields: its id, its week and its pair. */
-const fieldsOf = () => ({ id: int4, week: range(date, 7), pair: range(int4, 2) })
+const fieldsOf = () => ({ id: int4, week: range.fixed(date, 7), pair: range.fixed(int4, 2) })
 
 const rangeWidthsOf = (name: string) => ({
 	schema: schema(

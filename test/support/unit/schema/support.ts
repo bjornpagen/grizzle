@@ -10,7 +10,11 @@ import type { RowTerm, rowHelpers } from "#compiler/schema/terms.ts"
 import { regexField } from "#compiler/text/field.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import type { AnyClosed } from "#compiler/types/schema/relation.ts"
-import { admitDomain, rangeDescriptor } from "#test/support/fixtures/descriptors.ts"
+import {
+	admitDomain,
+	fixedRangeDescriptor,
+	rangeDescriptor
+} from "#test/support/fixtures/descriptors.ts"
 
 /**
  * Typed Live builders for the schema tests over the real descriptors of packages/engine/src/scalar and str.regex, each taking
@@ -72,6 +76,8 @@ export const bareDomain = (name: string, base: FieldBase): ReturnType<typeof adm
 export const rawClosedId = (roster: AnyClosed) => admittedClosedId(roster)
 
 export const rawRange = rangeDescriptor
+
+export const rawFixedRange = fixedRangeDescriptor
 
 /** A domain predicate bounding char_length(VALUE) above, as Text.charLength(v).le(n) records it. */
 export const charLengthAtMost = (n: number): OpenExpr => ({

@@ -107,11 +107,7 @@ const programOf = (place: DomainPlace): Arr.NonEmptyReadonlyArray<AnySchema> => 
 			return [schema("DomainNested", [relation("Unit", { id: int4, outer: Outer }, ["id"])], [])]
 		case "a range's endpoint":
 			return [
-				schema(
-					"DomainRange",
-					[relation("Unit", { id: int4, during: range(Tick, undefined) }, ["id"])],
-					[]
-				)
+				schema("DomainRange", [relation("Unit", { id: int4, during: range(Tick) }, ["id"])], [])
 			]
 		case "a variant's arm's field":
 			return [

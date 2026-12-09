@@ -10,7 +10,7 @@ import { type CompileError, malformedDescription } from "#compiler/core/errors.t
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { descText, type ExprDesc } from "#compiler/ir/desc.ts"
 import { domainParts } from "#compiler/scalar/domain.ts"
-import { rangeField } from "#compiler/scalar/range.ts"
+import { fixedRangeField, rangeField } from "#compiler/scalar/range.ts"
 import { type Descriptor, defineField, describeField } from "#compiler/scalar/registry.ts"
 
 interface DomainDescriptor extends Descriptor {
@@ -56,12 +56,19 @@ export const domainDescriptor = (
 	...rest: ReadonlyArray<unknown>
 ): DomainDescriptor => admitDomain(name, base, rest)
 
-/**
- * range(endpoint) or range(endpoint, width), as a JavaScript caller calls it (scalar/range.ts rangeField): the
- * descriptor holds the width it was given, as given, and its Description the normalized width.
- */
+/** range(endpoint), as a JavaScript caller calls it, its arguments past the endpoint `rest` (scalar/range.ts rangeField). */
 export const rangeDescriptor = (endpoint: unknown, ...rest: ReadonlyArray<unknown>) =>
-	rangeField(endpoint, rest[0], rest.slice(1))
+	rangeField(endpoint, rest)
+
+/**
+ * range.fixed(endpoint, width), as a JavaScript caller calls it, its arguments past the width `rest` (scalar/range.ts
+ * fixedRangeField): the descriptor holds the width it was given, as given, and its Description the normalized width.
+ */
+export const fixedRangeDescriptor = (
+	endpoint: unknown,
+	width: unknown,
+	...rest: ReadonlyArray<unknown>
+) => fixedRangeField(endpoint, width, rest)
 
 /**
  * Descriptor identity is Description identity: aliases normalize at construction, so two descriptors are the same

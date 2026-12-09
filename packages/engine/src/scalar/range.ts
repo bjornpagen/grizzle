@@ -55,53 +55,66 @@ export const rangeColumn = <A>(carrier: RangeCarrier): Column<RangeValue<A>> =>
 	convertColumn({ carrier })
 
 /**
- * range(endpoint, width?): a bounded half-open extent over an integer or a date endpoint.
+ * A range's endpoint as the admission core reads it: its descriptor, admitted by the one door of range endpoints
+ * (scalar/registry.ts rangeType), which a JavaScript caller can pass anything as, and the range's carrier and column.
  *
- * RangeValue support is a separately admitted capability: an endpoint is a descriptor whose type has the
- * registry's rangeEndpoint capability, which is exactly int4, int8, date and domains over them, aliases
- * included. Every other endpoint is refused with a capability diagnostic naming the endpoint type, the operation and
- * the missing capability: smallint (int4range plus endpoint bounds would be required), numeric, the floats and money.
- * There is no slow mode and no custom range type.
+ * RangeValue support is a separately admitted capability: an endpoint is a descriptor whose type has the registry's
+ * rangeEndpoint capability, which is exactly int4, int8, date and domains over them, aliases included, an instant
+ * never. Every other endpoint is refused with a capability diagnostic naming the endpoint type, the operation and the
+ * missing capability: smallint (int4range plus endpoint bounds would be required), numeric, the floats, money and an
+ * instant. There is no slow mode and no custom range type.
  *
- * The range is of the carrier the registry gives its endpoint's type (scalar/registry.ts rangeType): range4, int4range,
- * over an integer endpoint, range8, int8range, over a bigint one and rangeDate, daterange, over a date; a domain
- * endpoint keeps the base range, and its endpoints are branded. Its SQL name is its carrier's (carrierSql) and its
- * environment its endpoint's (partsEnv), so the descriptor is of the type its endpoint's makes. The optional width fixes
- * the extent's length, upper - lower, a positive value of the endpoint's base type: a JavaScript integer up to int4Max
- * over integer, a bigint up to int8Max over bigint (core/integers.ts), a JavaScript integer count of days over date.
- *
- * The range's column reads range_out's "[start,end)" once and converts each endpoint by its carrier's conversion
- * (scalar/values/convert.ts), its host type A its caller's (public/fields.ts range): over a domain, the branded
- * endpoints, so range(Cents) yields RangeValue<Cents>.
- *
- * The admission core of range: a JavaScript caller can pass anything as the endpoint, as the width and in `extra`, the
- * arguments after it: an undefined width is range(endpoint), one width range(endpoint, width), and more are refused.
- * Every argument is read once, here; the Description holds the width normalized and the descriptor the width as given.
+ * The range is of the carrier the registry gives its endpoint's type: range4, int4range, over an integer endpoint,
+ * range8, int8range, over a bigint one and rangeDate, daterange, over a date; a domain endpoint keeps the base range,
+ * and its endpoints are branded. The range's column reads range_out's "[start,end)" once and converts each endpoint by
+ * its carrier's conversion (scalar/values/convert.ts), its host type A its caller's (public/fields.ts range): over a
+ * domain, the branded endpoints, so range(Cents) yields RangeValue<Cents>.
  */
-export const rangeField = <A, W>(
-	endpoint: unknown,
-	width: W | undefined,
-	extra: ReadonlyArray<unknown>
-) => {
+const rangeEndpoint = <A>(endpoint: unknown, label: string, extra: ReadonlyArray<unknown>) => {
 	if (extra.length > 0) {
-		throw malformedDescription(captureLoc("range", []), "range(endpoint) or range(endpoint, width)")
+		throw malformedDescription(captureLoc(label, []), `${label}: its arguments alone`)
 	}
 	const described = describeFieldOrThrow(endpoint, SourceLoc("range endpoint", []))
-	const loc = captureLoc(`range(${described.sql})`, [])
+	const loc = captureLoc(`${label}(${described.sql})`, [])
 	const { carrier } = orThrow(rangeType(described.scalar, undefined, loc))
-	const given = width === undefined ? undefined : widthOf(carrier, width)
-	const column = rangeColumn<A>(carrier)
+	return { described, carrier, column: rangeColumn<A>(carrier), loc }
+}
+
+/**
+ * range(endpoint): a bounded half-open extent over an integer or a date endpoint (rangeEndpoint), of any width. Its SQL
+ * name is its carrier's (carrierSql) and its environment its endpoint's (partsEnv), so the descriptor is of the type
+ * its endpoint's makes.
+ */
+export const rangeField = <A>(endpoint: unknown, extra: ReadonlyArray<unknown>) => {
+	const { described, carrier, column, loc } = rangeEndpoint<A>(endpoint, "range", extra)
 	return defineField(
 		{},
 		carrierSql[carrier],
-		{
-			kind: "range",
-			endpoint: described.desc,
-			width: given === undefined ? undefined : BigInt(given)
-		},
-		given === undefined
-			? { endpoint: described, column }
-			: { endpoint: described, width: given, column },
+		{ kind: "range", endpoint: described.desc, width: undefined },
+		{ endpoint: described, column },
+		loc,
+		partsEnv([described.scalar])
+	)
+}
+
+/**
+ * range.fixed(endpoint, width): a range over `endpoint` (rangeEndpoint) whose every value is `width` wide, upper -
+ * lower, a positive value of the endpoint's base type: a JavaScript integer up to int4Max over integer, a bigint up to
+ * int8Max over bigint (core/integers.ts), a JavaScript integer count of days over date (widthOf). Every argument is
+ * read once, here; the Description holds the width normalized and the descriptor the width as given.
+ */
+export const fixedRangeField = <A, W>(
+	endpoint: unknown,
+	width: W,
+	extra: ReadonlyArray<unknown>
+) => {
+	const { described, carrier, column, loc } = rangeEndpoint<A>(endpoint, "range.fixed", extra)
+	const given = widthOf(carrier, width)
+	return defineField(
+		{},
+		carrierSql[carrier],
+		{ kind: "range", endpoint: described.desc, width: BigInt(given) },
+		{ endpoint: described, width: given, column },
 		loc,
 		partsEnv([described.scalar])
 	)

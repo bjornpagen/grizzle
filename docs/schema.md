@@ -112,7 +112,7 @@ schema.
 | `closedId(X, { only: [...] })`, `closedId(X, { except: [...] })` | smallint, behind the roster's domain and a CHECK of the subset's codes | the union of the subset's names |
 | `bit(X)`, a set of `X`'s handles                   | bit(n), behind a domain that holds only live handles                | `Bit<typeof X>`, a `ReadonlySet` of its names; `Bit.of(X, [...])`      |
 | `domain(key, name, base, check?)`         | a domain with that CHECK                                            | the base type under the key, `Marked<base, typeof key>`                |
-| `range(T, width?)`, T `int4`, `int8` or `date`     | int4range, int8range or daterange                                   | `{ start, end }`, start included, end excluded                         |
+| `range(T)`, `range.fixed(T, width)`, T `int4`, `int8` or `date` | int4range, int8range or daterange                       | `{ start, end }`, start included, end excluded                         |
 | `vector(n)`                                        | pgvector's vector(n)                                                | `Vector`, a Float32Array                                               |
 | `searchDocument(configuration, [w, text], ...)`, generated | tsvector, a STORED generated column                            | `SearchDocument`, the text PostgreSQL prints for it                    |
 | `tsvector(configuration)`                          | tsvector                                                            | `SearchDocument`, a document a read delivered, written back as it is   |
@@ -220,7 +220,7 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   infinity or unspellable year is stored; it is the type's range, not a rule an outcome names. Dates compare, take
   `min` and `max`, and may stand in a key or index.
 - **Ranges** are over `int4`, `int8` or `date`, or a domain over one; `range(date)` is a range of days.
-  `range(T, width)` fixes `end − start` by a CHECK on the column: a positive `number` over `int4`, a count of days
+  `range(T)` is of any width; `range.fixed(T, width)` fixes `end − start` by a CHECK on the column: a positive `number` over `int4`, a count of days
   over `date`, a positive `bigint` over `int8`. A range of no finite width, empty, unbounded or bounded by `±infinity`,
   is of no fixed width: a direct writer's is refused by a CHECK (23514).
 - **`bytea`** is written and read back whole, nothing more. No key, unique, containment, rule, selection, filter or

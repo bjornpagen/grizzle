@@ -45,7 +45,7 @@ const statements = (t: OracleTemplate): ReadonlyArray<SqlStatement> => [
 	...Arr.map(flight(t.programs.conservative.roots), (s) => s.ast)
 ]
 
-const Shift = relation("Shift", { id: int4, slot: range(int4, 15), at: int4 }, ["id"])
+const Shift = relation("Shift", { id: int4, slot: range.fixed(int4, 15), at: int4 }, ["id"])
 
 const Shifts = schema("Shifts", [Shift, Visit], [])
 

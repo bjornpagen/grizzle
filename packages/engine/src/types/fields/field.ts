@@ -342,16 +342,28 @@ export interface InstantField extends StoredInstantField {
 export type WritingTag = "generated" | "drawn" | "accumulated" | "place"
 
 /**
- * A range's width is upper - lower, a value of the endpoint's base type: over a domain
- * endpoint such as range(Cents, 15n) it is a bare bigint, not a Cents; for every unbranded
- * endpoint that is the endpoint type itself. BaseOf is a conditional type, so the variance is measured rather than
- * annotated: a RangeField is covariant in its endpoint exactly where BaseOf is. Its host is the range of its endpoint's
- * host, Endpoint, and its domain the range of its endpoint's domain, EndpointDomain: over a domain, the domain's
- * domain with the facts it declares, so a range over Cents meets a point of Cents (r.pointIn) as the engine does.
+ * A range's field, range(endpoint)'s, of any width. Its host is the range of its endpoint's host, Endpoint, and its
+ * domain the range of its endpoint's domain, EndpointDomain: over a domain, the domain's domain with the facts it
+ * declares, so a range over Cents meets a point of Cents (r.pointIn) as the engine does.
  */
-export interface RangeField<Endpoint, EndpointDomain>
-	extends Field<RangeValue<Endpoint>, "range", RangeValue<EndpointDomain>>, Unsigned<"range"> {
-	readonly width?: RangeWidthOf<Endpoint>
+export type RangeField<Endpoint, EndpointDomain> = Field<
+	RangeValue<Endpoint>,
+	"range",
+	RangeValue<EndpointDomain>
+> &
+	Unsigned<"range">
+
+/**
+ * A fixed-width range's field, range.fixed(endpoint, width)'s: its width is upper - lower, a value of the endpoint's
+ * base type: over a domain endpoint such as range.fixed(Cents, 15n) it is a bare bigint, not a Cents; for every
+ * unbranded endpoint that is the endpoint type itself. BaseOf is a conditional type, so the variance is measured rather
+ * than annotated: a FixedRangeField is covariant in its endpoint exactly where BaseOf is.
+ */
+export interface FixedRangeField<Endpoint, EndpointDomain> extends RangeField<
+	Endpoint,
+	EndpointDomain
+> {
+	readonly width: RangeWidthOf<Endpoint>
 }
 
 /**

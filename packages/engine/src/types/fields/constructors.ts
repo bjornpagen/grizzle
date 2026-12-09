@@ -36,6 +36,7 @@ import type {
 	NotSearchDocument,
 	NotStoredOnly,
 	RangeEndpointLike,
+	FixedRangeField,
 	RangeField,
 	RangeWidthOf,
 	StoredOnlySql,
@@ -158,15 +159,20 @@ export type NotExactBase<Sql> = [Sql] extends ["exact integer" | "exact money"]
 export type NotInstantBase<B> = NotInstant<DomainOf<B>>
 
 /**
- * A bounded half-open range over an integer or a date endpoint. The width is upper - lower, a
- * positive value of the endpoint's base type, or a count of days over a date, checked at runtime. The range's column
- * converts each endpoint with the endpoint's own column, so range(Cents) delivers Range<Cents> and range(date)
- * Range<CalendarDate>.
+ * A bounded half-open range over an integer or a date endpoint, of any width: range(endpoint). A range whose every
+ * value is one width wide is range.fixed(endpoint, width), its width upper - lower, a positive value of the endpoint's
+ * base type, or a count of days over a date, checked at runtime. The range's column converts each endpoint with the
+ * endpoint's own column, so range(Cents) delivers Range<Cents> and range(date) Range<CalendarDate>.
  */
-export type RangeConstructor = <E extends RangeEndpointLike>(
-	endpoint: E & Columned<Infer<E>> & NoWriting & NotInstantBase<E>,
-	width?: RangeWidthOf<Infer<E>>
-) => RangeField<Infer<E>, DomainOf<E>>
+export interface RangeConstructor {
+	<E extends RangeEndpointLike>(
+		endpoint: E & Columned<Infer<E>> & NoWriting & NotInstantBase<E>
+	): RangeField<Infer<E>, DomainOf<E>>
+	readonly fixed: <E extends RangeEndpointLike>(
+		endpoint: E & Columned<Infer<E>> & NoWriting & NotInstantBase<E>,
+		width: RangeWidthOf<Infer<E>>
+	) => FixedRangeField<Infer<E>, DomainOf<E>>
+}
 
 /**
  * A closed reference: its column is the roster's handles, the roster's tuple of literals, or the subset `subset` states

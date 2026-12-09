@@ -39,7 +39,11 @@ import {
 } from "#compiler/scalar/values/fault.ts"
 import { vector } from "#compiler/scalar/vector.ts"
 import { admittedClosedId, closedBuilder } from "#compiler/schema/relation.ts"
-import { domainDescriptor, rangeDescriptor } from "#test/support/fixtures/descriptors.ts"
+import {
+	domainDescriptor,
+	fixedRangeDescriptor,
+	rangeDescriptor
+} from "#test/support/fixtures/descriptors.ts"
 
 /**
  * Field descriptors as a JavaScript caller writes them, drawn as sketches over PostgreSQL's plain types: every one that
@@ -120,7 +124,7 @@ export const descriptorOf = (sketch: DescriptorSketch): unknown => {
 		case "range":
 			return Option.match(sketch.width, {
 				onNone: () => rangeDescriptor(descriptorOf(sketch.endpoint)),
-				onSome: (width) => rangeDescriptor(descriptorOf(sketch.endpoint), width)
+				onSome: (width) => fixedRangeDescriptor(descriptorOf(sketch.endpoint), width)
 			})
 		case "domain":
 			return domainDescriptor(sketch.name, descriptorOf(sketch.base))

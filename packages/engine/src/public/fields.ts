@@ -23,7 +23,7 @@ import {
 	money as moneyDescriptor,
 	numeric as numericDescriptor
 } from "#compiler/scalar/pg.ts"
-import { rangeField } from "#compiler/scalar/range.ts"
+import { fixedRangeField, rangeField } from "#compiler/scalar/range.ts"
 import { searchDescriptor, storedSearchDescriptor } from "#compiler/scalar/search.ts"
 import { sha256Descriptor } from "#compiler/scalar/sha256.ts"
 import { uuidDescriptor } from "#compiler/scalar/uuid.ts"
@@ -100,6 +100,7 @@ import type {
 	NoWriting,
 	NumericField,
 	PlaceDescriptor,
+	FixedRangeField,
 	RangeField,
 	RangeWidthOf,
 	SubsetHandles,
@@ -179,6 +180,7 @@ export type {
 	PatternField,
 	PlaceDescriptor,
 	PlaceField,
+	FixedRangeField,
 	RangeField,
 	RangeWidthOf,
 	SqlOf,
@@ -362,15 +364,24 @@ export const domain: DomainConstructor = <
 export const mintOf: MintOfConstructor = hostMintOf
 
 /**
- * range(endpoint, width?): PostgreSQL's range over the endpoint the admission core admitted, int4range, int8range or
- * daterange, its column converting endpoints into the endpoint's host type (scalar/range.ts rangeField).
+ * range(endpoint): PostgreSQL's range over the endpoint the admission core admitted, int4range, int8range or daterange,
+ * its column converting endpoints into the endpoint's host type, of any width (scalar/range.ts rangeField);
+ * range.fixed(endpoint, width), one whose every value is `width` wide (fixedRangeField).
  */
-export const range: RangeConstructor = <E extends RangeEndpointLike>(
-	endpoint: E & Columned<Infer<E>> & NoWriting,
-	width: RangeWidthOf<Infer<E>> | undefined,
-	...extra: ReadonlyArray<never>
-): RangeField<Infer<E>, DomainOf<E>> =>
-	rangeField<Infer<E>, RangeWidthOf<Infer<E>>>(endpoint, width, extra)
+export const range: RangeConstructor = Object.assign(
+	<E extends RangeEndpointLike>(
+		endpoint: E & Columned<Infer<E>> & NoWriting,
+		...extra: ReadonlyArray<never>
+	): RangeField<Infer<E>, DomainOf<E>> => rangeField<Infer<E>>(endpoint, extra),
+	{
+		fixed: <E extends RangeEndpointLike>(
+			endpoint: E & Columned<Infer<E>> & NoWriting,
+			width: RangeWidthOf<Infer<E>>,
+			...extra: ReadonlyArray<never>
+		): FixedRangeField<Infer<E>, DomainOf<E>> =>
+			fixedRangeField<Infer<E>, RangeWidthOf<Infer<E>>>(endpoint, width, extra)
+	}
+)
 
 /**
  * closedId(roster, subset?): a reference to the roster the admission core admitted, holding the subset of its handles

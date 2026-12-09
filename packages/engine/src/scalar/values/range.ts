@@ -12,9 +12,9 @@ import type { RangeEndpointCarrier } from "#compiler/ir/scalar.ts"
  * over one of them, whose brand the type parameter carries, or date (daterange, a CalendarDate, the days of its text
  * order, which is the calendar's). There are no unbounded, empty or closed-bound ranges, so the host
  * value is exactly the two endpoints, and the half-open text '[start,end)' is PostgreSQL's canonical range output.
- * An exclusive end equal to the type's maximum is valid. A fixed-width range type, range(endpoint, width),
- * admits only a value whose end - start is that width, a count of days over date, so a grizzle write never reaches the column's width
- * CHECK (physical/range/storage.ts).
+ * An exclusive end equal to the type's maximum is valid. A fixed-width range type, range.fixed(endpoint, width),
+ * admits only a value whose end - start is that width, a count of days over date, so a grizzle write never reaches the
+ * column's width CHECK (physical/range/storage.ts).
  */
 export type RangeValue<E> = { readonly start: E; readonly end: E }
 

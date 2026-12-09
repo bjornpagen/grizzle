@@ -6,7 +6,13 @@ import type { FieldBase } from "#compiler/types/fields/field.ts"
 import type { AnyRoster } from "#compiler/types/schema/relation.ts"
 import { Id } from "#test/support/ids.ts"
 import { plainDescriptors } from "#test/support/unit/scalar/support.ts"
-import { bareDomain, rawClosedId, rawRange, regex } from "#test/support/unit/schema/support.ts"
+import {
+	bareDomain,
+	rawClosedId,
+	rawFixedRange,
+	rawRange,
+	regex
+} from "#test/support/unit/schema/support.ts"
 
 /**
  * A field type as a caller declares it, drawn over a box its bounds define: every one of PostgreSQL's plain types that is a
@@ -182,7 +188,7 @@ export const fieldOf = (
 			return Option.match(s.width, {
 				onNone: () => rawRange(s.endpoint === "bigint" ? int8 : int4),
 				onSome: (width) =>
-					s.endpoint === "bigint" ? rawRange(int8, BigInt(width)) : rawRange(int4, width)
+					s.endpoint === "bigint" ? rawFixedRange(int8, BigInt(width)) : rawFixedRange(int4, width)
 			})
 		case "bits":
 			return bit(Arr.getUnsafe(rosters, s.roster))

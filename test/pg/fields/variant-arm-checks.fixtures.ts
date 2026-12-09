@@ -31,9 +31,9 @@ const armChecksOf = (name: string) => {
 	const Day = variant("Day", One, { it: { value: date } })
 	const Count = variant("Count", One, { it: { value: numeric(5, 0) } })
 	const Part = variant("Part", One, { it: { value: numeric.within(2, 1) } })
-	const Range = variant("Range", One, { it: { value: range(int4, undefined) } })
-	const Pair = variant("Pair", One, { it: { value: range(int4, 2) } })
-	const Held = variant("Held", One, { it: { value: range(Positive, undefined) } })
+	const Range = variant("Range", One, { it: { value: range(int4) } })
+	const Pair = variant("Pair", One, { it: { value: range.fixed(int4, 2) } })
+	const Held = variant("Held", One, { it: { value: range(Positive) } })
 	const Holds = relation(
 		"Holds",
 		{ id: int4, day: Day, count: Count, part: Part, ranged: Range, pair: Pair, held: Held },

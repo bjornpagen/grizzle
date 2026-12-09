@@ -75,7 +75,7 @@ export const placedOf = (place: LawPlace): Placed => {
 		case "another domain's base":
 			return held({ tick: domain(outerKey, "Outer", Tick, undefined, undefined) }, [])
 		case "a range's endpoint":
-			return held({ period: range(Tick, undefined) }, [])
+			return held({ period: range(Tick) }, [])
 		case "a variant's arm's field": {
 			const Mark = variant("Mark", Side, { least: { tick: Tick }, most: {} })
 			return held({ mark: Mark }, [Mark])

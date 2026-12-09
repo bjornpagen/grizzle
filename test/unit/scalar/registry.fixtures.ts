@@ -80,7 +80,11 @@ import {
 	placeDescriptor
 } from "#compiler/schema/relation.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { domainDescriptor, rangeDescriptor } from "#test/support/fixtures/descriptors.ts"
+import {
+	domainDescriptor,
+	fixedRangeDescriptor,
+	rangeDescriptor
+} from "#test/support/fixtures/descriptors.ts"
 import { scalarOf as registryTypeOf, undeclared } from "#test/support/fixtures/ir/scalar.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { referencePatterns } from "#test/support/oracle/reference/evaluate.ts"
@@ -1056,7 +1060,7 @@ const descriptors: Arr.NonEmptyReadonlyArray<object> = [
 	uuidDescriptor,
 	vector(3),
 	rangeDescriptor(int8),
-	rangeDescriptor(int4, 7),
+	fixedRangeDescriptor(int4, 7),
 	admittedClosedId(Kind),
 	str.regex("^a$")
 ]

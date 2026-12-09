@@ -181,13 +181,13 @@ const declaredCarriers: Arr.NonEmptyReadonlyArray<DeclaredCarrier> = [
 	...Arr.map(setWidths, (w) =>
 		declaredOf(`set over ${w} codes`, bit(closedBuilder(`Set${w}`, setHandles(w), "ordered", [])))
 	),
-	declaredOf("int4range", range(int4, undefined)),
-	declaredOf("int8range", range(int8, undefined)),
+	declaredOf("int4range", range(int4)),
+	declaredOf("int8range", range(int8)),
 	declaredOf("vector(3)", vector(3)),
 	declaredOf("vector(16)", vector(16)),
 	domainOf("domain Cents", domain(centsKey, "Cents", int8, undefined, undefined), centsKey),
 	declaredOf("date", date),
-	declaredOf("daterange", range(date, undefined)),
+	declaredOf("daterange", range(date)),
 	declaredOf("unordered closed id", closedId(Mark)),
 	naturalCarrier
 ]
