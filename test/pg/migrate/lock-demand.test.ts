@@ -339,6 +339,14 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 			reason:
 				"B respells R2's key a, contained in the mutable R1, to Bool, undeclared, so the draft drops a and adds Bool at the reviewer's value, 0: a containment into a mutable relation is held by its own row triggers' probes, no foreign key of it installed, and a migration carries a field over a foreign key alone (deploy/diff/diff.ts carryOf), where a carry model that carried over every containment held R2's row at Bool 1 and loaded it, and step 2's structure refused its law check (lane N-DIFF, rotating seed 0x37122e6e, case 81)",
 			since: "2026-12-09"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/migrate/lock-demand.test.ts#statedLocksBoundTheHeld:-:0.0.0.1.1.0.0.0.1.0.1.0.0.1.0.1.0.0.0.0.0.0.0.1.1.1.1.0.0.0.0.0.0.0.0.1.0.0.2.3.0.0.0.0.0.1.k.1.0.0.1.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.6.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.3.0.pa8.0.0.0.0.0.0.0.1"
+			),
+			reason:
+				"B swaps R0's and R1's names and promotes R0's key of c to its primary key: step 2's setup renames each table through an aside name and each key of theirs with it, R1 holding A's R0's two keys under their aside names and R0 A's R1's key under R0's; its validate checks R0's containment in R1 over the stored rows, reading both with every index of each, which a catalog leaving a renamed key's index under no name counts none of: the file held 28 locks past the 27 such a count stated of its transaction as the runner sent it, recording its file's row and the head's, and no more than the 28 it stated of every row the runner may record, as its meta states them, at main c86913fb (lane N-DIFF, a fuzz of that kill at main 5d4b5d27, rotating seed 0xf1b12be7)",
+			since: "2026-12-09"
 		}
 	],
 	kills: [
@@ -364,7 +372,7 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 			file: "packages/engine/src/deploy/locks/demand.ts",
 			original: "\t\t\t\t\tindexes.set(s.to, columns)\n",
 			replacement: "",
-			why: "A key renamed leaves its index under no name the catalog holds once its old one is taken, so a later statement reading the table counts none of it: the kept case's validate, checking Q1's containment in Q0 after its setup renamed their three keys twice each, holds 26 locks past the 25 it counts."
+			why: "A key renamed leaves its index under no name the catalog holds once its old one is taken, so a later statement reading the table counts none of it: the kept case's validate, checking R0's containment in R1 after its setup swapped the two and their keys through aside names, holds 28 locks past the 27 it counts of its transaction as the runner sent it."
 		},
 		{
 			file: "packages/engine/src/deploy/locks/demand.ts",
