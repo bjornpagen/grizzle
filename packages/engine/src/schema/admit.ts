@@ -1,3 +1,4 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
@@ -63,7 +64,9 @@ const admitted = (r: ClosedRelationOf, env: ScalarEnv): AdmittedClosedRelation =
 			}
 		}
 	}
-	return recordAdmitted(r)
+	return recordAdmitted(r, (field) =>
+		defined(types.get(field), "a key field is one of the relation's")
+	)
 }
 
 /**

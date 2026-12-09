@@ -1,3 +1,4 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray,
@@ -5,7 +6,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
 import { type Comparator, compareStrings } from "#compiler/core/order.ts"
-import { compareQuoted, compareQuotedTuples } from "#compiler/core/text.ts"
+import { compareQuoted } from "#compiler/core/text.ts"
 
 declare const setBrand: unique symbol
 
@@ -28,9 +29,6 @@ interface Identified<A, K> {
 
 /** Texts in the order of their canonical texts, JSON string literals: a name's, a handle's. */
 const byQuotedText: Comparator<string> = compareQuoted(compareStrings)
-
-/** Lists of texts in the order of their canonical texts, JSON arrays of string literals: a closed row's key's. */
-const byQuotedTuple: Comparator<ReadonlyArray<string>> = compareQuotedTuples(compareStrings)
 
 /** Members each with its identity, ordered by them, stably: the first given of one identity first among them. */
 const ordered = <A, K>(
@@ -98,14 +96,96 @@ export const nonEmptyNameSet = <N extends string>(
 ): NonEmptyCanonicalSet<N> => nonEmptySetOf(names, (name): string => name, byQuotedText)
 
 /**
- * A set of members told apart by a list of names, `key`, its identity, as a closed relation's rows are by their key's
- * handles: one member of each list, the first given. Whoever builds the members refuses two of one key that differ, as
- * a closed relation refuses two rows of one key and other payloads.
+ * Each of `names` by its place among them in the order of their canonical texts (nameSet), by the list: made where a
+ * set first reads the list and read after, so a roster's handles, which its Roster holds in one frozen list, are
+ * placed once for every closed relation keyed by it.
+ */
+const placesOf = new WeakMap<ReadonlyArray<string>, ReadonlyMap<string, number>>()
+
+const places = (names: ReadonlyArray<string>): ReadonlyMap<string, number> =>
+	placesOf.getOrInsertComputed(
+		names,
+		() => new Map(nameSet(names).map((name, at) => [name, at] as const))
+	)
+
+/**
+ * Members' positions in the order of their places in one list, `placeOf` each member's, below `size`, from `order`,
+ * the positions as the pass before left them: a counting sort's pass, each place's count of members, then each member
+ * after every member of an earlier place and every one `order` puts before it of its own, so the pass is stable and
+ * compares no two members.
+ */
+const byPlace = (
+	order: Int32Array,
+	placeOf: (member: number) => number,
+	size: number
+): Int32Array => {
+	/** Each place's count, then, summed, its first position: one past every member of an earlier place. */
+	const starts = new Int32Array(size + 1)
+	for (const member of order) {
+		const after = placeOf(member) + 1
+		starts[after] = (starts[after] ?? 0) + 1
+	}
+	for (let p = 1; p <= size; p += 1) {
+		starts[p] = (starts[p] ?? 0) + (starts[p - 1] ?? 0)
+	}
+	const next = new Int32Array(order.length)
+	for (const member of order) {
+		const p = placeOf(member)
+		const at = starts[p] ?? 0
+		next[at] = member
+		starts[p] = at + 1
+	}
+	return next
+}
+
+/**
+ * A set of members told apart by a key, one name of each of `among`'s lists in turn, `name(member, at)` its name of the
+ * list at `at` (a key field's roster's handles), as a closed relation's rows are by their key's handles: one member of
+ * each key, the first given. Two keys' canonical texts, JSON arrays of string literals, are in the order of their
+ * names' places among their own lists' names (places), name by name, so the members are put in that order by their
+ * places alone, a pass per list from the last, each a counting sort (byPlace) that keeps the order the pass before
+ * left (a radix sort): no two members are compared, and each key's members stay in the order given. Whoever builds
+ * the members refuses two of one key that differ, as a closed relation refuses two rows of one key and other payloads,
+ * and holds each name its own list's, so a name off its list is a defect.
  */
 export const tupleKeyedSet = <A>(
 	members: ReadonlyArray<A>,
-	key: (member: A) => ReadonlyArray<string>
-): CanonicalSet<A> => setOf(members, key, byQuotedTuple)
+	name: (member: A, at: number) => string,
+	among: NonEmptyReadonlyArray<ReadonlyArray<string>>
+): CanonicalSet<A> => {
+	const placed = mapNonEmpty(among, places)
+	const width = placed.length
+	/** Each member's places, member m's in the list at `at` at m · width + at. */
+	const keys = new Int32Array(members.length * width)
+	/** The members' positions in the order given, which the passes put in their keys' order. */
+	const given = new Int32Array(members.length)
+	for (const [m, member] of members.entries()) {
+		given[m] = m
+		for (const [at, names] of placed.entries()) {
+			keys[m * width + at] = defined(
+				names.get(name(member, at)),
+				"a key's name is one of its own list's names"
+			)
+		}
+	}
+	const order = placed.reduceRight<Int32Array>(
+		(sofar, names, at) => byPlace(sofar, (m) => keys[m * width + at] ?? 0, names.size),
+		given
+	)
+	const kept: Array<A> = []
+	let before: number | undefined = undefined
+	for (const m of order) {
+		const previous = before
+		if (
+			previous === undefined ||
+			placed.some((_, at) => keys[previous * width + at] !== keys[m * width + at])
+		) {
+			kept.push(defined(members[m], "a member at each of its positions"))
+		}
+		before = m
+	}
+	return mintSet(kept)
+}
 
 declare const nonEmptySetBrand: unique symbol
 

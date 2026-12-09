@@ -1159,7 +1159,10 @@ export const admitClosedRelation = (
 	)
 	const facts = closedRows(rows, described, desc.key, label)
 	return {
-		desc: recordAdmitted({ ...desc, rows: facts.rows }),
+		desc: recordAdmitted(
+			{ ...desc, rows: facts.rows },
+			(field) => defined(described[field], "a key field is one of the relation's").scalar
+		),
 		described,
 		written: facts.written
 	}

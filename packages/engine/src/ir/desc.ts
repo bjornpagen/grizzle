@@ -65,7 +65,9 @@ import {
 	type NumericBound,
 	type RosterHandles,
 	type RosterOrder,
+	rosterOf,
 	rosterOrders,
+	type ScalarType,
 	type TextLanguage,
 	languageOctets,
 	naturalName
@@ -4043,17 +4045,43 @@ export const closedRowKey = (
 ): ReadonlyArray<string> =>
 	defined(rowKeyValues(key, row), "an admitted closed relation's key cells are handles")
 
+/** A closed row's key's handle at `at`, its key field's cell there, a handle as closedRowKey's are. */
+const closedKeyHandle = (
+	key: NonEmptyReadonlyArray<string>,
+	row: ClosedRow,
+	at: number
+): string => {
+	const handle = row[defined(key[at], "a key field at each of its places")]
+	return typeof handle === "string"
+		? handle
+		: defect("an admitted closed relation's key cells are handles")
+}
+
 /**
  * The brand's one mint: a closed relation's description its caller admitted (closed.relation()'s admission, or its
- * schema's), frozen, its rows the set of the rows written, one per key, in the order of their keys' canonical texts.
- * The brand is the type alone: a description that crosses a decode is a caller's, and its decode admits it again.
+ * schema's), frozen, its rows the set of the rows written, one per key, in the order of their keys' canonical texts,
+ * read off each key field's roster's handles (core/set.ts tupleKeyedSet), its type `typeOf` the field's (a key field's
+ * a closed id, as closedRelationOver proves). The brand is the type alone: a description that crosses a decode is a
+ * caller's, and its decode admits it again.
  */
-export const recordAdmitted = (desc: WrittenClosedRelation): AdmittedClosedRelation => {
+export const recordAdmitted = (
+	desc: WrittenClosedRelation,
+	typeOf: (field: string) => ScalarType
+): AdmittedClosedRelation => {
 	for (const row of desc.rows) {
 		Object.freeze(row)
 	}
+	const handles = mapNonEmpty(
+		desc.key,
+		(field) =>
+			defined(rosterOf(typeOf(field)), "an admitted closed relation's key fields are closed ids")
+				.handles
+	)
 	return mintAdmitted(
-		Object.freeze({ ...desc, rows: tupleKeyedSet(desc.rows, (row) => closedRowKey(desc.key, row)) })
+		Object.freeze({
+			...desc,
+			rows: tupleKeyedSet(desc.rows, (row, at) => closedKeyHandle(desc.key, row, at), handles)
+		})
 	)
 }
 
