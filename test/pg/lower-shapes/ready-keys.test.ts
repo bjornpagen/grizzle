@@ -12,12 +12,15 @@
  * And a guard of an ops call, the signed-in operator's permission to run its program beside the call's own relations,
  * reads the programs that Clerk user may run at its key: the existence test's right side keyed at the claims' Clerk user,
  * which the claims' chain reaches (share/keys.ts KeyAnalysis rowReading), where metis's ops calls derived every Clerk
- * user's permitted programs whole, 590 pages a call. And the open sittings of the
- * test a call names, the lowest two first (metis's myOpenSittingsOf), derive each sitting's status at the key set the
- * claims' chain reaches, its Clerk user, its person and the person's assignments of the test (share/keys.ts KeyAnalysis
- * #crossing): the test, a constant no key of the assignments leads with, seeds no key set where the claims reach the
- * sittings, where it derived the status at every learner's assignments of the test; and the take sorts the chain's rows,
- * asking no take seek of the assignments, which the chain does not lead with (sql/bind.ts orderedOf), where every learner's assignments of the test in number order were an index no plan read.
+ * user's permitted programs whole, 590 pages a call. And the open sittings of the test a call names, the lowest two
+ * first (metis's myOpenSittingsOf), read each sitting's status as an existence test over the arms its condition keeps,
+ * at the sitting's number, and the take sorts the chain's rows, asking no take seek of the assignments, which the chain
+ * does not lead with (sql/bind.ts orderedOf), where every learner's assignments of the test in number order were an
+ * index no plan read. And the valid sittings of the test a call names, the lowest two with their statuses
+ * (myStatusesOf), derive the status once at the key set the claims' chain reaches, its Clerk user, its person and the
+ * person's assignments of the test (share/keys.ts KeyAnalysis #crossing): the test, a constant no key of the
+ * assignments leads with, seeds no key set where the claims reach the sittings, where metis's myOpenSittingsOf derived
+ * the status at every learner's assignments of the test.
  *
  * On PostgreSQL 19, a ledger in small (ready-keys.fixtures.ts): learners signed in as Clerk users, each learner's
  * assignments, their events, invalidations, reinstatements and grants, a few learners and then a few hundred more, each
@@ -51,9 +54,9 @@
  * (lower/optimize/eliminate R03.containedEquality), so the responses are read at their key's prefix and the workload
  * builds no index over them, where the attempt alone asked one, a B-tree insert on every response.
  *
- * Features: the list, one sitting, the open sittings of a test, the guarded review and a sitting's responses, each
- * beside a few learners and beside many, and each pg_class state; for the workload, beside a few learners and beside
- * many.
+ * Features: the list, one sitting, the open sittings of a test, the guarded review, a sitting's responses and the
+ * sittings of a test with their statuses, each beside a few learners and beside many, and each pg_class state; for the
+ * workload, beside a few learners and beside many.
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { property, ReplayToken } from "@bjornpagen/testing/property"
@@ -76,7 +79,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /** Every read beside a few learners and beside many, and every pg_class state. */
 const situations = [
-	...Arr.flatMap(["list", "guard", "one", "open", "responses"] as const, (read) => [
+	...Arr.flatMap(["list", "guard", "one", "open", "responses", "statuses"] as const, (read) => [
 		`${read}, beside a few learners` as const,
 		`${read}, beside many learners` as const
 	]),
@@ -234,7 +237,7 @@ export const aSignedInLearnersReadsOverLiveViewsReadItsOwnRowsAlone = property.e
 			original:
 				"\t\t\t\t\tif (valuesBind(q.source, columns, this.#fixed) || (held && unitAtValues(region, q))) {\n",
 			replacement: "\t\t\t\t\tif (valuesBind(q.source, columns, this.#fixed) || held) {\n",
-			why: "A constant on a column no key leads with seeds a key set as the claims do: the open sittings' status is derived at every learner's assignments of the test, the key set of the test's assignments alone, where the claims' Clerk user's own reach one."
+			why: "A constant on a column no key leads with seeds a key set as the claims do: the status of a learner's sittings of a test with their statuses is derived at every learner's assignments of the test, the key set of the test's assignments alone, where the claims' Clerk user's own reach one."
 		}
 	]
 })
@@ -269,7 +272,7 @@ const accessKills = [
 	{
 		file: "packages/engine/src/sql/bind.ts",
 		original:
-			'\t\tif (many && b0 !== undefined) {\n\t\t\treturn { kind: "seek", eq: [b0, ...bs], keyed: false, equal: "equality lookup" }\n\t\t}\n',
+			'\t\tif (reach === "many" && b0 !== undefined) {\n\t\t\treturn { kind: "seek", eq: [b0, ...bs], keyed: false, equal: "equality lookup" }\n\t\t}\n',
 		replacement: "",
 		why: "A read whose equalities hold no declared key asks no index: the status read at a sitting's number, and the events at it, are read through no index of theirs, their relation's every row."
 	},

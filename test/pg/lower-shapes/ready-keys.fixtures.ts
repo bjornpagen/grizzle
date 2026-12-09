@@ -407,6 +407,29 @@ const ledgerOf = <const Name extends string>(storage: Storage, name: Name) => {
 		.take(2)
 
 	/**
+	 * The signed-in learner's valid sittings of the test the call names, each with its status, at most two, the lowest
+	 * numbers first: myOpenSittingsOf delivering the status where that read keeps the open ones, so the status union is a
+	 * site of the chain, past the learner's assignments of the test, more rows than one, and the statement derives it once
+	 * at the key set the chain reaches (share/keys.ts KeyAnalysis #crossing), the test a constant of the assignments'
+	 * match on a column no key of theirs leads with.
+	 */
+	const myStatusesOf = query(Ops)
+		.rule((r) => {
+			const { sub: signedIn } = v(Session, "statusedSession")
+			const { number, child: learner } = v(Assignment, "statused")
+			const { status } = v(AssignmentStatus, "statusedStatus")
+			return r
+				.match(Session, { sub: signedIn })
+				.match(ClerkAccount, { clerk: signedIn, person: learner })
+				.match(Assignment, { number, child: learner, test: r.param("test", int8) })
+				.match(AssignmentStatus, { number, status })
+				.match(Valid, { number })
+				.find({ number, status })
+		})
+		.orderBy(["number", "asc"])
+		.take(2)
+
+	/**
 	 * The responses of one round's attempts, as den's scope reads (UNITKEY's class b2): the attempts at the call's round,
 	 * which no key and no index the laws build leads with, and each attempt's responses joined on the attempt alone, whose
 	 * learner the attempt's row holds (lower/optimize/eliminate R03.containedEquality), so each attempt's responses are
@@ -454,7 +477,8 @@ const ledgerOf = <const Name extends string>(storage: Storage, name: Name) => {
 			guard: coachSitting,
 			one: myAssignment,
 			open: myOpenSittingsOf,
-			responses: responsesOf
+			responses: responsesOf,
+			statuses: myStatusesOf
 		}
 	}
 }
@@ -480,7 +504,8 @@ const templateOf = (storage: Storage, name: string, label: string) => {
 			myAssignment: ledger.reads.one,
 			myOpenSittingsOf: ledger.reads.open,
 			coachSitting: ledger.reads.guard,
-			responsesOf: ledger.reads.responses
+			responsesOf: ledger.reads.responses,
+			myStatusesOf: ledger.reads.statuses
 		},
 		contexts: [Session],
 		label,
@@ -528,10 +553,11 @@ export const liveTemplate = templateOf("live", "ready keys live", "ready_keys_li
 /**
  * The read a case explains under the claims: learner 1's list (myAssignments), a coach's review of learner 1's first
  * sitting behind the guard of the signed-in operator's permission (coachSitting), learner 1's first sitting by its number
- * (myAssignment), learner 1's open sittings of its first sitting's test (myOpenSittingsOf), or the responses of learner
- * 1's first sitting's attempts (responsesOf, den's scope read).
+ * (myAssignment), learner 1's open sittings of its first sitting's test (myOpenSittingsOf), the responses of learner
+ * 1's first sitting's attempts (responsesOf, den's scope read), or learner 1's valid sittings of its first sitting's
+ * test with their statuses (myStatusesOf).
  */
-type Read = "list" | "guard" | "one" | "open" | "responses"
+type Read = "list" | "guard" | "one" | "open" | "responses" | "statuses"
 
 /**
  * A case: the learners stored, each with `assignments` assignments of `tests` tests, each sitting's events by its place
@@ -550,7 +576,7 @@ interface ReadyCase {
 }
 
 export const readyGen: Gen<ReadyCase> = (s) => ({
-	read: s.draw(element(["list", "guard", "one", "open", "responses"] as const)),
+	read: s.draw(element(["list", "guard", "one", "open", "responses", "statuses"] as const)),
 	learners: s.draw(int(5, 30)),
 	assignments: s.draw(int(2, 12)),
 	tests: s.draw(int(2, 6)),
@@ -616,7 +642,8 @@ const items = 3
 
 /**
  * A case's bound, twice the rows its read meets at its keys and three more for what it reads once, the claims' Clerk
- * user among them: learner 1's list and its open sittings of a test, `perSitting` for each of its sittings; the guarded
+ * user among them: learner 1's list, its open sittings of a test and its sittings of a test with their statuses,
+ * `perSitting` for each of its sittings; the guarded
  * review, the permission and one sitting; one sitting by its number, the learner's assignments and that sitting; a
  * sitting's responses, its attempts and their responses. A read that derives a view whole, the status, the valid sittings
  * or every Clerk user's permitted programs,
@@ -626,6 +653,7 @@ const boundOf = (c: ReadyCase): number => {
 	switch (c.read) {
 		case "list":
 		case "open":
+		case "statuses":
 			return 2 * (3 + perSitting * c.assignments)
 		case "guard":
 			return 2 * (3 + permission + perSitting)
@@ -650,6 +678,7 @@ const paramsOf = (read: Read): Readonly<Record<string, unknown>> => {
 		case "responses":
 			return { round: 1n }
 		case "open":
+		case "statuses":
 			return { test: 2n }
 	}
 }
@@ -832,7 +861,14 @@ export const workloadGen: Gen<WorkloadCase> = (s) => ({
 export type WorkloadFeature = `beside ${"a few" | "many"} learners`
 
 /** The reads of the workload. */
-const reads = ["list", "guard", "one", "open", "responses"] as const satisfies ReadonlyArray<Read>
+const reads = [
+	"list",
+	"guard",
+	"one",
+	"open",
+	"responses",
+	"statuses"
+] as const satisfies ReadonlyArray<Read>
 
 /**
  * The indexes the workload's access builds over each storage's stored relations, each its table and its columns as the
