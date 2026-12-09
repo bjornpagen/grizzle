@@ -471,10 +471,10 @@ const refused = (what: string): (() => EvalResult) => {
 }
 
 /**
- * Arithmetic over operands of the carrier `c`, the result of `type`, staged once: a date's difference in days, numeric
- * as numeric.c computes it, floats as IEEE 754, money exactly in minor units and money / money as a double, and
- * integers exactly, truncated division and remainder defined where the divisor is not zero. Any other operation of a
- * carrier is no check's, unsupported.
+ * Arithmetic over operands of the carrier `c`, the result of `type`, staged once: numeric as numeric.c computes it,
+ * floats as IEEE 754, money exactly in minor units and money / money as a double, and integers exactly, truncated
+ * division and remainder defined where the divisor is not zero. Any other operation of a carrier is no check's,
+ * unsupported.
  */
 const arithmetic = (
 	fn: "add" | "sub" | "mul" | "div" | "mod",
@@ -482,12 +482,8 @@ const arithmetic = (
 	type: ScalarType
 ): Binary => {
 	switch (c) {
-		case "date": {
-			const days = integerHost(type)
-			return fn === "sub"
-				? (a, b) => Result.ok(days(BigInt(dayNumber(hostOf(c, a)) - dayNumber(hostOf(c, b)))))
-				: refused(`${fn} over date`)
-		}
+		case "date":
+			return refused(`${fn} over date`)
 		case "numeric": {
 			const f = { add: N.add, sub: N.sub, mul: N.mul, div: N.div, mod: N.mod }[fn]
 			return (a, b) => lift(f(hostOf(c, a), hostOf(c, b)))
@@ -637,8 +633,8 @@ type Apply = (args: ReadonlyArray<HostValue>, patterns: PatternReads) => SqlResu
  * double's parse from its decimal text, a decimal's from its text, a bytes value's SHA-256 digest, its bytes read off
  * the hex digest worked out where the value was admitted (scalar/values/bytes.ts AdmittedBytes), and a text's, the
  * digest of its UTF-8 as core/sha256.ts sha256Digest hashes a well-formed text, which every text a check reads is, a
- * date's epoch day, an epoch day's date and a date some days after another by the proleptic Gregorian day count
- * (ir/date.ts), range endpoints, LEAST
+ * date's epoch day, an epoch day's date, a date some days after another and the days between two dates by the
+ * proleptic Gregorian day count (ir/date.ts), range endpoints, LEAST
  * and GREATEST by the type's order, and a set's union, intersection, difference, cardinality, subset and
  * disjointness, and a set with one more handle, over its handles. Each case reads its operands as the host values of
  * the carriers its overload takes (identity.ts hostOf); the IR's typing guarantees them, so another is a defect. `and`,
@@ -860,6 +856,13 @@ const applied = (op: NativeOp, argTypes: ReadonlyArray<ScalarType>, type: Scalar
 					? undefinedAt("fits")
 					: Result.ok(dateOfEpochDay(n))
 			}
+		}
+		case "dateMinus": {
+			const days = integerHost(type)
+			return (args) =>
+				Result.ok(
+					days(BigInt(dayNumber(hostOf("date", a(args))) - dayNumber(hostOf("date", b(args)))))
+				)
 		}
 		case "wall":
 			return refused(

@@ -305,6 +305,7 @@ const exactIn = (
 		case "epochDay":
 		case "dateOfEpochDay":
 		case "datePlus":
+		case "dateMinus":
 		case "regexpCount":
 		case "concat":
 		case "startsWith":

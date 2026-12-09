@@ -221,6 +221,7 @@ const foldAs = <E>(expr: ScalarExpr, column: ColumnValue, rebuild: Rebuild<E>): 
 		case "epochDay":
 		case "dateOfEpochDay":
 		case "datePlus":
+		case "dateMinus":
 		case "regexpCount":
 		case "concat":
 		case "startsWith":

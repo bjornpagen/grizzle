@@ -119,6 +119,7 @@ const evaluationOf = (op: NativeOp): Evaluation => {
 		case "epochDay":
 		case "dateOfEpochDay":
 		case "datePlus":
+		case "dateMinus":
 		case "union":
 		case "intersection":
 		case "difference":
@@ -1016,6 +1017,10 @@ const catalogApply = (
 				? undefinedAt("fits")
 				: Result.succeed(dateText(days))
 		}
+		case "dateMinus":
+			return isString(a) && isString(b)
+				? Result.succeed(daysOfDate(a) - daysOfDate(b))
+				: mismatch(op)
 		case "wall":
 			return declined(op, "database", "PostgreSQL's tzdata alone reads a zone")
 		case "netWithin":

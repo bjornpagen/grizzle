@@ -247,7 +247,7 @@ type CatalogRef =
  * only the difference and the subset test: it sets a set's hole and padding bits, so no scalar operation yields it;
  * right serves only the suffix test, endsWith; strpos only the containment test, contains; btrim's one-operand form serves only the whiteSpace collapse, and regexp_count
  * only a text's UTF-16 code units, utf16Length; datePlus, date + integer, only the date of an epoch day,
- * dateOfEpochDay. canonical serves no scalar operation
+ * dateOfEpochDay; dateMinus, date - date, only a date range's width. canonical serves no scalar operation
  * either: it is the canonical form a set delivers of a non-identity equality type wherever it may take one value of
  * several equal ones (check/merge.ts).
  */
@@ -338,6 +338,7 @@ export type NativeFn =
 	| "epochDay"
 	| "dateOfEpochDay"
 	| "datePlus"
+	| "dateMinus"
 	| "cast"
 	| "canonical"
 
@@ -439,6 +440,7 @@ export const nullRules: { readonly [F in NativeFn]: NullRule } = Object.freeze({
 	epochDay: "strict",
 	dateOfEpochDay: "strict",
 	datePlus: "strict",
+	dateMinus: "strict",
 	cast: "node",
 	canonical: "strict"
 })
@@ -482,7 +484,7 @@ export const computeSpecs: { readonly [F in ComputeFn]: ComputeSpec } = deepFree
 	minScale: { arity: 1, check: false, nodes: ["minScale"] },
 	lower: { arity: 1, check: true, nodes: ["lower"] },
 	upper: { arity: 1, check: true, nodes: ["upper"] },
-	width: { arity: 1, check: true, nodes: ["upper", "lower", "sub"] },
+	width: { arity: 1, check: true, nodes: ["upper", "lower", "sub", "dateMinus"] },
 	charLength: { arity: 1, check: true, nodes: ["charLength"] },
 	octetLength: { arity: 1, check: true, nodes: ["octetLength"] },
 	utf16Length: { arity: 1, check: true, nodes: ["utf16Length"] },
@@ -1894,9 +1896,9 @@ const catalogOverloads = {
 	"greatest:uuid": extreme("greatest", "uuid", opId("uuid_gt")),
 	/**
 	 * date - date, the integer count of days between them, which no two dates a CalendarDate spells overflow: a date
-	 * range's width alone (compute/typing.ts width), since grizzle admits no date arithmetic.
+	 * range's width alone (compute/typing.ts width), an operation of its own, since grizzle admits no date arithmetic.
 	 */
-	date_mi: infix("sub", "-", "date", "int4", total, "value"),
+	date_mi: infix("dateMinus", "-", "date", "int4", total, "value"),
 	date_pli: datePlus,
 	date_eq: comparison("eq", "date"),
 	date_ne: comparison("ne", "date"),

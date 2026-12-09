@@ -1,5 +1,5 @@
 import type { Exact, Fact, FactSource, OperandPremise } from "#compiler/ir/proof.ts"
-import { doubleAtLeast, doubleParts, log2Of } from "#compiler/scalar/compute/cast.ts"
+import { doubleAtLeast, doubleParts, log2Of, toFloat } from "#compiler/scalar/compute/cast.ts"
 import { type Numeric, pow10 } from "#compiler/scalar/values/decimal.ts"
 import {
 	numericMaxFractionDigits,
@@ -431,6 +431,24 @@ export const quotientBounds = (a: Bounds, b: Bounds): Bounds | undefined => {
 	const high = corners.reduce((m, q) => (q > m ? q : m))
 	const digits = Math.max(digitsOfExact(exactOf(low, 0)), digitsOfExact(exactOf(high, 0)))
 	return ofRange(low, high, digits)
+}
+
+/**
+ * The bounds of `a`'s values rounded to the nearest float of `width`, as a conversion into a float rounds them (cast.ts
+ * toFloat): rounding to the nearest keeps every value's order, so each finite end rounds to an end of the image, closed,
+ * or to an infinity past the largest finite float; an infinite end and NaN as `a` holds them, at the float type's
+ * digits and scale, `within`'s.
+ */
+export const floatRounded = (a: Bounds, width: "float4" | "float8", within: Bounds): Bounds => {
+	const rounded = (e: Edge): Edge => {
+		if (e.kind === "infinite") {
+			return e
+		}
+		const { units, scale } = e.value
+		const f = toFloat(units < 0n, units < 0n ? -units : units, pow10(scale), width)
+		return Number.isFinite(f) ? at(exactOfDouble(f), false) : infinite
+	}
+	return bounds(rounded(a.low), rounded(a.high), a.nan, within.digits, within.scale)
 }
 
 /**

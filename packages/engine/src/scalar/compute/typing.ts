@@ -139,6 +139,7 @@ import {
 	ofRange,
 	ofSpecial,
 	pointOf,
+	floatRounded,
 	quotientBounds,
 	quotientSpecials,
 	remainderBounds,
@@ -5117,13 +5118,6 @@ class Typing<R extends Refs> {
 			this.refusedAt("check", at, floatCheck(fn, va))
 		}
 		const operation = `${spelling[fn]}(${nodeText(a0.node)}, ${nodeText(b0.node)})`
-		if (va.carrier === "date") {
-			return stopGap(at, {
-				kind: "noOperation",
-				fn,
-				carriers: [typeLabel(a0.nominal), typeLabel(b0.nominal)]
-			})
-		}
 		if (fn === "div" && exactFamily(va) === "exactInteger") {
 			const a = this.widenExact(a0, "exactInteger", at)
 			const b = this.widenExact(b0, "exactInteger", at)
@@ -5400,7 +5394,11 @@ class Typing<R extends Refs> {
 			at,
 			"lower"
 		)
-		const op = this.overload("sub", [endpoint, endpoint], at)
+		const op = this.overload(
+			endpoint.carrier === "date" ? "dateMinus" : "sub",
+			[endpoint, endpoint],
+			at
+		)
 		const bounds =
 			upper.bounds !== undefined && lower.bounds !== undefined
 				? subBounds(upper.bounds, lower.bounds)
@@ -5455,7 +5453,7 @@ type Conversion =
 	| { readonly kind: "exact" }
 	| { readonly kind: "rounding"; readonly scale: number }
 	| { readonly kind: "significant"; readonly digits: number }
-	| { readonly kind: "intoFloat" }
+	| { readonly kind: "intoFloat"; readonly width: "float4" | "float8" }
 
 /** The fractional digits a rounding conversion into `target` keeps: an integer's none, money's two, a typmod's own. */
 const roundingScale = (target: ScalarType): number => {
@@ -5494,8 +5492,8 @@ const roundingScale = (target: ScalarType): number => {
 
 const conversionOf = (from: ScalarType, to: ScalarType, how: CastHow): Conversion => {
 	const target = baseOf(to)
-	if (isFloat(target)) {
-		return { kind: "intoFloat" }
+	if (target.carrier === "float4" || target.carrier === "float8") {
+		return { kind: "intoFloat", width: target.carrier }
 	}
 	if (how.kind === "coercion") {
 		return { kind: "exact" }
@@ -5562,12 +5560,16 @@ const convertedEnds = (
 /**
  * A cast's result bounds: the target type's, cut to the operand's interval as its conversion moves it; an operand with
  * an infinite edge (a float), which has no finite interval, keeps its own integer and fraction digits within the
- * target's, a conversion moving no magnitude past them; a conversion into a float keeps its target's.
+ * target's, a conversion moving no magnitude past them; a conversion into a float rounds each end to the float's
+ * nearest (bounds.ts floatRounded), cut to the target's ends.
  */
 const castBounds = (a: Bounds, conversion: Conversion, to: ScalarType): Bounds | undefined => {
 	const target = boundsOfType(to)
-	if (target === undefined || conversion.kind === "intoFloat") {
+	if (target === undefined) {
 		return target
+	}
+	if (conversion.kind === "intoFloat") {
+		return refinementsOf(target).reduce(refine, floatRounded(a, conversion.width, target))
 	}
 	const ends = finiteEnds(a)
 	if (ends === undefined) {
