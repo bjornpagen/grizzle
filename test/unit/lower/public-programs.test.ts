@@ -11,8 +11,7 @@
  * lowering.
  *
  * The rewrites this guards: an identity projection redirected onto its input hands its readers an input the demand pass
- * redefined, which states none of the projection's evidence unless it takes it over (lower/optimize/simplify/rules.ts
- * identityProjection). The readers that check that evidence are an option or bare attachment's child, by its card, and
+ * redefined, whose evidence the pass's analysis proves afresh (lower/optimize/simplify/rules.ts identityProjection). The readers that check that evidence are an option or bare attachment's child, by its card, and
  * a take, by the keys that make its order total. And a take whose wide payload is fetched late through a key of its
  * relation binds the rescan at every column of it the narrow stage carries, under every constant its occurrence states,
  * or the fetched rows prove no key its outer order covers (lower/optimize/late-fetch). And a rewrite that fixes a
@@ -266,14 +265,6 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 		box: "takes of the first one to three items over every found column set, filtered or not, ordered by each found column either way; routes with one to three scans of Stop in a child that finds nothing; and takes of the first one to three probes by time and route, ordered again by reading and time",
 		kept: [],
 		kills: [
-			{
-				file: "packages/engine/src/lower/optimize/simplify/rules.ts",
-				original:
-					"\t\treturn collapseInto(cx, cell, node, inputCell, () => {\n\t\t\tcertifyLocal(cx, simplifyRules.identityProjection, [inputCell.id], node.heading, [\n\t\t\t\tinputCell.id\n\t\t\t])\n\t\t})",
-				replacement:
-					"\t\tif (!exclusive(cx, inputCell)) {\n\t\t\treturn false\n\t\t}\n\t\tcertifyLocal(cx, simplifyRules.identityProjection, [inputCell.id], node.heading, [inputCell.id])\n\t\tcx.editor.redirect(cell, inputCell)\n\t\treturn true",
-				why: "An identity projection removed while its input keeps its own metadata, not the projection's evidence, so an option's child over it states no card; the public-programs-planted search fails."
-			},
 			{
 				file: "packages/engine/src/lower/optimize/late-fetch/index.ts",
 				original:

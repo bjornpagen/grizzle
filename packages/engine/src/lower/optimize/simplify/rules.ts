@@ -96,24 +96,17 @@ const toEmpty = (cx: RewriteCx, cell: Cell, node: EditNode): void => {
 }
 
 /**
- * `cell`, whose node is `node`, delivers exactly the rows of `input`: the one way a node is dropped into its input. Only
- * where it is the input's one reference does `input` take over its readers and its evidence, which they were checked
- * against (an attachment's child by its card relative to the parent, an order by its keys: valid DAG) and which an
- * input a rewrite built need not state; with no other reader, no other evidence changes. `certified` records the
- * rewrite's certificate, then. False, changing nothing, where the input is read elsewhere.
+ * `cell` delivers exactly the rows of `input`: the one way a node is dropped into its input. Only
+ * where it is the input's one reference does `input` take over its readers; with no other reader, no other node's
+ * evidence changes, and the pass's analysis (pipeline.ts, annotateQuery) proves `input`'s card and keys afresh before
+ * any reader checks them. `certified` records the rewrite's certificate, then. False, changing nothing, where the input
+ * is read elsewhere.
  */
-const collapseInto = (
-	cx: RewriteCx,
-	cell: Cell,
-	node: EditNode,
-	input: Cell,
-	certified: () => void
-): boolean => {
+const collapseInto = (cx: RewriteCx, cell: Cell, input: Cell, certified: () => void): boolean => {
 	if (!exclusive(cx, input)) {
 		return false
 	}
 	certified()
-	cx.editor.set(input, { ...input.current, meta: node.meta })
 	cx.editor.redirect(cell, input)
 	return true
 }
@@ -133,7 +126,7 @@ const foldFilter: Rule = {
 			return false
 		}
 		if (folded.kind === "value" && folded.value) {
-			return collapseInto(cx, cell, node, node.input, () => {
+			return collapseInto(cx, cell, node.input, () => {
 				certifyLocal(cx, simplifyRules.fold, [node.input.id], node.heading, [cell.id])
 			})
 		}
@@ -300,7 +293,7 @@ const emptyRule: Rule = {
 		) {
 			const { left, right } = node
 			return (
-				collapseInto(cx, cell, node, left, () => {
+				collapseInto(cx, cell, left, () => {
 					certifyLocal(cx, simplifyRules.empty, [right.id], node.heading, [left.id])
 				}) || emptied()
 			)
@@ -420,7 +413,7 @@ const identityProjection: Rule = {
 		if (!sameHeading) {
 			return false
 		}
-		return collapseInto(cx, cell, node, inputCell, () => {
+		return collapseInto(cx, cell, inputCell, () => {
 			certifyLocal(cx, simplifyRules.identityProjection, [inputCell.id], node.heading, [
 				inputCell.id
 			])

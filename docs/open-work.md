@@ -636,14 +636,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   (4,133 cases) found no case it decides. The line is reached (every driven window's chain steps through it), so it
   stays. Witness: a window driven through a containment whose target fields hold no key of the target, where any key
   of the target's heading would claim one row per source row; a case of its own or a unit test of driverOf.
-- **COLLAPSE-META-KILL.** `test/unit/lower/public-programs.test.ts`'s planted-read kill of
-  `lower/optimize/simplify/rules.ts` identityProjection's `collapseInto` (its input keeping its own metadata, not the
-  projection's) survives, and so may the meta copy in `collapseInto` itself (`cx.editor.set(input, { ...meta:
-  node.meta })`): every pass that changes the DAG is analyzed again (`lower/optimize/pipeline.ts` framePass,
-  annotateQuery), which proves every node's claims afresh. A fuzz of test/unit/lower, test/unit/analysis and test/unit/ir
-  with the kill applied (183 properties, 45,074 cases) found nothing. If no rule of a pass reads a cell's card or keys
-  between the copy and the pass's analysis, the copy is dead and goes with the kill; else a planted read whose later
-  rule in the same pass reads the collapsed input's card is its witness.
 - **COPY-ORDER-KILL.** `write/family/copies.ts` `copyOrder`'s order has no witness: reading a copy flow's relations
   in the flow's order, not each after every relation whose copies into it feed a column its own hops carry (`feeds`),
   passes every kept case, `test/pg/write/fill-order/fill-order.test.ts`'s `:-:f` (a put of R0 whose hop into R2 comes
