@@ -32,9 +32,15 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { catchRefusal } from "#compiler/core/canonical.ts"
-import { derivedOf, writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
+import {
+	derivedOf,
+	finishSnapshot,
+	noWorkload,
+	targetState,
+	writeRuntimeSnapshot
+} from "#compiler/deploy/snapshot/build.ts"
 import { servedSnapshot, snapshotResolver } from "#compiler/deploy/snapshot/served.ts"
+import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { jsonOf } from "#test/support/chunked.ts"
@@ -80,7 +86,17 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 				const installation = succeeded(install(requestsOf(sketch)))
 				const text = succeeded(
 					writeRuntimeSnapshot({
-						snapshot: emptySnapshot({ schemaName: "Indexed", schema: installation.names.schema }),
+						snapshot: succeeded(
+							finishSnapshot(
+								succeeded(
+									targetState({
+										installation,
+										workload: noWorkload,
+										checks: lawChecks(installation)
+									})
+								)
+							)
+						),
 						derived: derivedOf(installation)
 					}),
 					"the runtime snapshot writes"

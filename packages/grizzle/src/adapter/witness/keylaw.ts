@@ -167,9 +167,9 @@ export const noLevelAbove: LawsAbove = {
 
 /** The laws above the level a layer serves, as the snapshot it serves records them (`LawsAbove`). */
 export const lawsAbove = (
-	snapshot: Pick<ServedSnapshot, "schemas" | "above" | "constraintToLaw">
+	snapshot: Pick<ServedSnapshot, "base" | "above" | "constraintToLaw">
 ): LawsAbove => ({
-	schemas: snapshot.schemas,
+	schemas: [...snapshot.base, ...Arr.map(snapshot.above, (level) => level.schema)],
 	constraints: snapshot.constraintToLaw,
 	laws: new Map(
 		Arr.flatMap(snapshot.above, (level) =>

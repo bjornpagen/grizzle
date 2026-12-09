@@ -277,20 +277,20 @@ export interface SnapshotFile {
 /**
  * What an application's DbLayer and the Dbs it serves read of the committed snapshot, parsed once where the layer is
  * built from snapshot.json alone (served.ts servedSnapshot): the recorded fingerprint, which every Db's prologue guards
- * the database's ledger with; every level's PostgreSQL schema, the levels above the one the layer serves with the laws
- * each states, and the constraint-to-law map, which name a refusal by a law of a level above a Db's own
- * (witness/keylaw.ts lawsAbove); the installation's codes (codebookOf), its rosters' history, which no schema alone
- * determines; and the installation's derived runtime facts (SnapshotDerived). Nothing else of a snapshot reaches an application: `grizzle generate`, check, drift and migrate read the
- * whole DeploySnapshot, from both its files.
+ * the database's ledger with; the installation's levels, root first, as one sequence split at the level the layer
+ * serves: its base, never empty, the root to the served level, by each one's PostgreSQL schema, and the levels above
+ * it, each with its name, its schema and the laws it states; and the constraint-to-law map, which with the levels above
+ * names a refusal by a law of a level above a Db's own (witness/keylaw.ts lawsAbove); the installation's codes
+ * (codebookOf), its rosters' history, which no schema alone determines; and the installation's derived runtime facts
+ * (SnapshotDerived). Nothing else of a snapshot reaches an application: `grizzle generate`, check, drift and migrate
+ * read the whole DeploySnapshot, from both its files.
  */
 export interface ServedSnapshot {
 	readonly fingerprint: SchemaFingerprint
-	/** Every level's PostgreSQL schema, root first. */
-	readonly schemas: ReadonlyArray<string>
-	/** Every level's recorded fingerprint, root first, which the layer owns its base's levels under, by position. */
-	readonly fingerprints: ReadonlyArray<SchemaFingerprint>
-	/** The levels above the one the layer serves, root first, each by its name with the laws it states. */
-	readonly above: ReadonlyArray<Pick<SnapshotLevel, "name" | "laws">>
+	/** The PostgreSQL schema of each level of the layer's base, the root first and the served level last. */
+	readonly base: NonEmptyReadonlyArray<string>
+	/** The levels above the one the layer serves, in order, each by its name, its schema and the laws it states. */
+	readonly above: ReadonlyArray<Pick<SnapshotLevel, "name" | "schema" | "laws">>
 	readonly constraintToLaw: ConstraintLaws
 	readonly codes: Codebook
 	/** The installation's derived runtime facts, as snapshot.json records them beside its content. */

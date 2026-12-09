@@ -560,10 +560,7 @@ export const servedFileOf = (
 			defect("a compiled login holds a role")
 		}
 		const schema = first.artifacts.names.schema
-		const [root] = snapshot.schemas
-		if (root === undefined) {
-			defect("a served snapshot records its root level")
-		}
+		const [root] = snapshot.base
 		const ledger = yield* toResult(ledgerStatements(schema))
 		const role = yield* toResult(loginStem(login))
 		const roles = yield* Result.all(

@@ -1,3 +1,4 @@
+import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { type Path, Refusal } from "#compiler/core/canonical.ts"
 import { CompileError, formatRefused, malformedArtifact, within } from "#compiler/core/errors.ts"
@@ -10,6 +11,7 @@ import { trusted } from "#compiler/core/trusted.ts"
 import type {
 	ServedSnapshot,
 	SnapshotDerived,
+	SnapshotLevel,
 	SnapshotIndex,
 	SnapshotTables
 } from "#compiler/deploy/snapshot/types.ts"
@@ -155,8 +157,8 @@ const servedDerived = (recorded: unknown): Result.Result<SnapshotDerived, Compil
 /**
  * A snapshot.json decoded once, whatever level is served over it: refused unless it records this grizzle's format
  * (core/format.ts artifactFormat), then trusted as the snapshot `grizzle generate` wrote, whose content is verified
- * where it is drafted, checked and migrated from (readSnapshot): its recorded fingerprint; every level's schema and
- * recorded fingerprint; its constraint-to-law map and its rosters' codes, revived; and the installation's derived
+ * where it is drafted, checked and migrated from (readSnapshot): its recorded fingerprint; every level's schema; its
+ * constraint-to-law map and its rosters' codes, revived; and the installation's derived
  * runtime facts (SnapshotDerived), each closed relation's constants as readers address them, the foreign key graph's
  * cycles and the installed tables and their indexes. Each level's laws stay as recorded, revived only for a level
  * served below it (servedAt). Every member it reads is revived (`revived`), none read as its JSON form: a closed
@@ -164,8 +166,9 @@ const servedDerived = (recorded: unknown): Result.Result<SnapshotDerived, Compil
  * generate's, check's, drift's and migrate's. generate decodes the snapshot its draft lays out once and serves each
  * of its logins over it, each at its own level, so no login decodes it again.
  */
-export interface DecodedSnapshot extends Omit<ServedSnapshot, "above"> {
-	/** Every level as recorded, root first: its name and laws, revived where a level below it is served. */
+export interface DecodedSnapshot extends Omit<ServedSnapshot, "base" | "above"> {
+	/** Every level as recorded, root first, its schema revived: its name and laws, revived where a level below it is
+	 * served. */
 	readonly levels: ReadonlyArray<LevelJson>
 }
 
@@ -182,23 +185,18 @@ export const decodedSnapshot = (json: unknown): Result.Result<DecodedSnapshot, C
 	if (!derived.ok) {
 		return derived
 	}
-	const heads = revived(
-		{
-			fingerprint: served.fingerprint,
-			levels: served.levels.map((l) => ({ schema: l.schema, fingerprint: l.fingerprint }))
-		},
-		[]
-	)
-	if (!heads.ok) {
-		return heads
+	const fingerprint = revived(served.fingerprint, ["fingerprint"])
+	if (!fingerprint.ok) {
+		return fingerprint
 	}
-	const head = trusted<{
-		readonly fingerprint: SchemaFingerprint
-		readonly levels: ReadonlyArray<{
-			readonly schema: string
-			readonly fingerprint: SchemaFingerprint
-		}>
-	}>(heads.value)
+	const levels: Array<LevelJson> = []
+	for (const [i, l] of served.levels.entries()) {
+		const schema = revived(l.schema, ["levels", i, "schema"])
+		if (!schema.ok) {
+			return schema
+		}
+		levels.push({ ...l, schema: trusted<string>(schema.value) })
+	}
 	const constraintToLaw = revived(served.constraintToLaw, ["constraintToLaw"])
 	if (!constraintToLaw.ok) {
 		return constraintToLaw
@@ -212,10 +210,8 @@ export const decodedSnapshot = (json: unknown): Result.Result<DecodedSnapshot, C
 		rosters.push([trusted<HeldName>(name), trusted<RosterCodes>(codes.value)])
 	}
 	return Result.ok({
-		fingerprint: head.fingerprint,
-		schemas: head.levels.map((l) => l.schema),
-		fingerprints: head.levels.map((l) => l.fingerprint),
-		levels: served.levels,
+		fingerprint: trusted<SchemaFingerprint>(fingerprint.value),
+		levels,
 		constraintToLaw: trusted<ConstraintLaws>(constraintToLaw.value),
 		codes: rosterCodebook(rosters),
 		derived: derived.value
@@ -224,15 +220,27 @@ export const decodedSnapshot = (json: unknown): Result.Result<DecodedSnapshot, C
 
 /**
  * The snapshot a layer serves over its level `level` (its base's, the last of the base's own levels), read off the
- * snapshot `decoded`: its members, with the laws of each level above `level`, their canonical tags revived
- * (`fromJson`). The laws of `level` and the levels below it are the layer's own artifacts'.
+ * snapshot `decoded`: its members, the levels split at `level`, the base's by their schemas and each level above with
+ * its name and laws, their canonical tags revived (`fromJson`). The laws of `level` and the levels below it are the
+ * layer's own artifacts'. A `level` the snapshot records no level at is no snapshot of the layer's schema: refused as
+ * MalformedArtifact, so a served snapshot's base is never empty.
  */
 export const servedAt = (
 	decoded: DecodedSnapshot,
 	level: number
 ): Result.Result<ServedSnapshot, CompileError> => {
-	const above: Array<{ readonly name: string; readonly laws: ReadonlyArray<DescribedLaw> }> = []
 	const first = level + 1
+	const base = decoded.levels.slice(0, first).map((l) => l.schema)
+	if (base.length !== first || !isNonEmpty(base)) {
+		return Result.err(
+			malformedArtifact(
+				"snapshot",
+				["levels"],
+				`a snapshot.json that records level ${level} of the schema served: it records ${decoded.levels.length} levels`
+			)
+		)
+	}
+	const above: Array<Pick<SnapshotLevel, "name" | "schema" | "laws">> = []
 	for (const [i, l] of decoded.levels.slice(first).entries()) {
 		const laws = revived(l.laws, ["levels", first + i, "laws"])
 		if (!laws.ok) {
@@ -244,13 +252,13 @@ export const servedAt = (
 		}
 		above.push({
 			name: trusted<string>(name.value),
+			schema: l.schema,
 			laws: trusted<ReadonlyArray<DescribedLaw>>(laws.value)
 		})
 	}
 	return Result.ok({
 		fingerprint: decoded.fingerprint,
-		schemas: decoded.schemas,
-		fingerprints: decoded.fingerprints,
+		base,
 		above,
 		constraintToLaw: decoded.constraintToLaw,
 		codes: decoded.codes,

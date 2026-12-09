@@ -16,9 +16,15 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { derivedOf, writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
+import {
+	derivedOf,
+	finishSnapshot,
+	noWorkload,
+	targetState,
+	writeRuntimeSnapshot
+} from "#compiler/deploy/snapshot/build.ts"
 import { servedSnapshot } from "#compiler/deploy/snapshot/served.ts"
+import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { jsonOf } from "#test/support/chunked.ts"
 import { compiled, declarations, schemaOf } from "#test/support/unit/physical/fin.fixtures.ts"
@@ -42,7 +48,17 @@ export const aSnapshotsDerivedFactsReadBackAreTheFactsWrittenEveryClosedRelation
 				}
 				const text = succeeded(
 					writeRuntimeSnapshot({
-						snapshot: emptySnapshot({ schemaName: "Fin", schema: installation.names.schema }),
+						snapshot: succeeded(
+							finishSnapshot(
+								succeeded(
+									targetState({
+										installation,
+										workload: noWorkload,
+										checks: lawChecks(installation)
+									})
+								)
+							)
+						),
 						derived
 					}),
 					"the runtime snapshot writes"

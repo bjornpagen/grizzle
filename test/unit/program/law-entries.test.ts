@@ -419,7 +419,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 						const baseOwns = new Set(
 							Arr.map(baseArtifacts.constraintLaws, (c) => `${c.owner} ${c.name}`)
 						)
-						const aboveSchema = defined(served.schemas[1], "the level above's schema")
+						const aboveSchema = defined(served.above[0], "the level above").schema
 						const owned = [
 							...Arr.map(Rec.toEntries(served.constraintToLaw.tables), ([owner, constraints]) => ({
 								owner: { table: owner },

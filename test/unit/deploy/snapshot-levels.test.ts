@@ -91,13 +91,17 @@ export const snapshotJsonReadsBackAsTheSnapshotWrittenOfTheSameFingerprintWhatev
 				for (const level of read.levels.keys()) {
 					const served = succeeded(parseSnapshot(snapshotJson(files.snapshot), level))
 					assert.equal(served.fingerprint, read.fingerprint)
-					assert.deepEqual(
-						served.schemas,
-						Arr.map(read.levels, (l) => l.schema)
+					assert.deepEqual<ReadonlyArray<string>>(
+						served.base,
+						Arr.map(read.levels.slice(0, level + 1), (l) => l.schema)
 					)
 					assert.deepEqual(
 						served.above,
-						Arr.map(read.levels.slice(level + 1), (l) => ({ name: l.name, laws: l.laws }))
+						Arr.map(read.levels.slice(level + 1), (l) => ({
+							name: l.name,
+							schema: l.schema,
+							laws: l.laws
+						}))
 					)
 					assert.deepEqual(served.constraintToLaw, read.constraintToLaw)
 					assert.deepEqual(codesOf(served.codes), codesOf(codebookOf(read)))
