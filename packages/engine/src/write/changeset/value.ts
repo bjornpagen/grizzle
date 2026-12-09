@@ -2,15 +2,13 @@ import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
-	type CanonicalObject,
 	canonicalOf,
 	type CanonicalToken,
 	canonicalTokens,
 	canonicalTokensId,
 	compareCanonicalTokens,
 	everyProperty,
-	orThrow,
-	type Outside
+	orThrow
 } from "#compiler/core/canonical.ts"
 import {
 	attachment,
@@ -20,7 +18,7 @@ import {
 	type RowDecoder
 } from "#compiler/core/decoder.ts"
 import type { IdentityDigest } from "#compiler/core/fingerprint.ts"
-import { hostRead } from "#compiler/core/host.ts"
+import { hostRead, isFixed } from "#compiler/core/host.ts"
 import { captureLoc, formatLoc, labeledChildLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import * as Order from "#compiler/core/order.ts"
 import { type Built, builtMark, isBuilt } from "#compiler/core/phantom.ts"
@@ -65,6 +63,7 @@ import { headValueOf } from "#compiler/query/build/terms.ts"
 import { spellRows } from "#compiler/query/build/walk.ts"
 import { termExpr } from "#compiler/scalar/compute/term.ts"
 import { bareEnv } from "#compiler/scalar/registry.ts"
+import { type Bytes, checkBytes } from "#compiler/scalar/values/bytes.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
 import { highestLevel, isLevelOver, type Level } from "#compiler/schema/level.ts"
 import { untypedLiteral } from "#compiler/schema/literal.ts"
@@ -266,8 +265,9 @@ export type MemberInput = ReadonlyArray<unknown> | QueryBase | OrderedBase
  *   concatenated (the codec deduplicates them); query members are deduplicated by their canonical
  *   Description. Members are sorted by relation, operation and kind, so a ChangeSet built in any order of its members
  *   has one Description, and each array member's slot is named by its canonical position, `member[stratum,op,relation]`.
- * - Sealed. Every value is frozen; the facts of an array member are copied and frozen when the member is added, so a
- *   caller mutating its array afterwards changes nothing.
+ * - Sealed. Every value is frozen; the facts of an array member and every value bind closes are owned when they are
+ *   added, copied and frozen to any depth, their vectors and bytes values among them (`owned`), so a caller mutating
+ *   anything it passed afterwards changes nothing; an array decode admitted, frozen with its rows, is held as it is.
  * - Strata. insert, delete and put add to the last stratum; union combines strata position by position, and sequence
  *   concatenates them. An empty stratum is kept, because union aligns strata by position.
  * - Levels. A ChangeSet is built over a schema or a role (`BuiltOver`). Members and read-backs may be written
@@ -1047,24 +1047,158 @@ const requireLevel = (written: Level, over: BuiltOver, label: string): void => {
 	}
 }
 
-const frozenFact = (fact: unknown): unknown =>
-	isPlainRecord(fact) ? Object.freeze({ ...fact }) : fact
+/**
+ * One node of a host value as the owning pass reads it, by its canonical reading (core/canonical.ts canonicalOf): a
+ * value it keeps as it is, a scalar or a value implementing the protocol, each immutable, or a value outside the model,
+ * opaque, which no write admits but a Stream; a vector, the components its reading copied, -0 held as 0; a bytes value,
+ * a copy over a buffer of its own, which the bytes boundary admits (scalar/values/bytes.ts checkBytes); or a container,
+ * a plain record or an array, its members to own and the copy they are owned into.
+ */
+type OwnedNode =
+	| { readonly kind: "kept" }
+	| { readonly kind: "vector"; readonly value: Vector }
+	| { readonly kind: "bytes"; readonly value: Bytes }
+	| OwnedContainer
 
 /**
- * Whether `facts` is fixed already: frozen, every plain record of it frozen too, as an array decode admitted is (frozen
- * with its rows, program/decode.ts frozen), so nothing of it can change after the ChangeSet holds it.
+ * A container the owning pass copies: a plain record, its fields copied into a record of no prototype, its keys being a
+ * caller's, or an array, its items copied in order; each member owned in turn, the copy frozen once it holds them all.
  */
-const fixedFacts = (facts: ReadonlyArray<unknown>): boolean =>
-	Object.isFrozen(facts) && facts.every((fact) => !isPlainRecord(fact) || Object.isFrozen(fact))
+type OwnedContainer =
+	| {
+			readonly kind: "record"
+			readonly members: ReadonlyArray<readonly [string, unknown]>
+			readonly copy: Record<string, unknown>
+	  }
+	| {
+			readonly kind: "array"
+			readonly members: ReadonlyArray<unknown>
+			readonly copy: Array<unknown>
+	  }
 
 /**
- * A member's facts as the ChangeSet holds them, fixed from now on: an array fixed already as it is (fixedFacts), shared
- * by reference, so an array decode admitted keeps the reads decode recorded against it for its write
- * (runtime/write/decoded.ts); any other array copied, each plain record a frozen copy of its fields as they are read
- * now.
+ * The owning pass of every host value a ChangeSet holds, a member's facts and a bound value alike (`owned`): each value
+ * copied and frozen to any depth, its vectors and bytes values among it, so nothing a caller does to its value
+ * afterwards reaches the ChangeSet, its keys or a served file. It walks a value's nesting by a stack of its own, so a
+ * fact nested a hundred thousand deep is owned as one at the top is, and copies a bytes value once by the caller's
+ * array, so a buffer passed at many places, as every fact of a member may hold one, is held once, as its caller holds
+ * it. Its type is the value's, or a copy of a kind every host value it may be admits (types/core/phantom.ts ParamValue
+ * holds each).
  */
-const heldFacts = (facts: ReadonlyArray<unknown>): ReadonlyArray<unknown> =>
-	fixedFacts(facts) ? facts : Object.freeze(facts.map(frozenFact))
+const ownership = (): {
+	readonly value: <V>(value: V) => V | ReadonlyArray<unknown> | Vector | Bytes
+	readonly items: (items: ReadonlyArray<unknown>) => ReadonlyArray<unknown>
+} => {
+	const bytesCopies = new Map<Uint8Array, Bytes>()
+	const nodeOf = (value: unknown): OwnedNode => {
+		if (typeof value !== "object" || value === null) {
+			return { kind: "kept" }
+		}
+		const read = canonicalOf(value)
+		if (typeof read !== "object") {
+			return { kind: "kept" }
+		}
+		switch (read.kind) {
+			case "record":
+				return { kind: "record", members: Object.entries(read.record), copy: { __proto__: null } }
+			case "array":
+				return { kind: "array", members: read.items, copy: [] }
+			case "vector":
+				return { kind: "vector", value: Vector.branded(read.components) }
+			case "outside": {
+				const bytes = checkBytes(value)
+				return bytes.ok
+					? {
+							kind: "bytes",
+							value: bytesCopies.getOrInsertComputed(
+								bytes.value,
+								(caller) => new Uint8Array(caller)
+							)
+						}
+					: { kind: "kept" }
+			}
+			case "floatSpecial":
+			case "tagged":
+				return { kind: "kept" }
+		}
+	}
+	/** A container's copy, its members owned into it, each nested container in turn, by a stack, then frozen. */
+	const filled = (top: OwnedContainer): void => {
+		const pending: Array<{ readonly container: OwnedContainer; next: number }> = [
+			{ container: top, next: 0 }
+		]
+		for (let frame = pending.at(-1); frame !== undefined; frame = pending.at(-1)) {
+			const { container } = frame
+			if (frame.next === container.members.length) {
+				Object.freeze(container.copy)
+				pending.pop()
+				continue
+			}
+			const at = frame.next
+			frame.next += 1
+			const member =
+				container.kind === "record" ? container.members[at]?.[1] : container.members[at]
+			const node = nodeOf(member)
+			const copy =
+				node.kind === "kept"
+					? member
+					: node.kind === "vector" || node.kind === "bytes"
+						? node.value
+						: node.copy
+			if (container.kind === "record") {
+				container.copy[defined(container.members[at], "a field of the record")[0]] = copy
+			} else {
+				container.copy.push(copy)
+			}
+			if (node.kind === "record" || node.kind === "array") {
+				pending.push({ container: node, next: 0 })
+			}
+		}
+	}
+	/** An array of host values owned: its copy, every item owned. */
+	const items = (list: ReadonlyArray<unknown>): ReadonlyArray<unknown> => {
+		const node: OwnedContainer = { kind: "array", members: list, copy: [] }
+		filled(node)
+		return node.copy
+	}
+	return {
+		items,
+		value: <V>(value: V): V | ReadonlyArray<unknown> | Vector | Bytes => {
+			const node = nodeOf(value)
+			switch (node.kind) {
+				case "kept":
+					return value
+				case "vector":
+				case "bytes":
+					return node.value
+				case "array":
+					filled(node)
+					return node.copy
+				case "record": {
+					filled(node)
+					const copy = Object.assign({ __proto__: null }, value, node.copy)
+					Object.freeze(copy)
+					return copy
+				}
+			}
+		}
+	}
+}
+
+/**
+ * A member's facts as the ChangeSet holds them, fixed from now on: an array decode admitted as it is (core/host.ts
+ * isFixed), frozen with its rows by decode and shared by reference, so its write takes the reads decode recorded against
+ * it; any other array owned (`owned`), read once through hostRead, a reading that throws refused by `label`.
+ */
+const heldFacts = (facts: ReadonlyArray<unknown>, label: string): ReadonlyArray<unknown> =>
+	isFixed(facts)
+		? facts
+		: orThrow(
+				hostRead(
+					() => malformed(label, "facts whose reading throws nothing"),
+					() => Result.ok(ownership().items(facts))
+				)
+			)
 
 /**
  * The identity digest of a decoded part of a member's Description: a query, or a field-equality member's fields (ir/desc.ts
@@ -1093,7 +1227,7 @@ const memberState = (
 			kind: "array",
 			op,
 			relation: name,
-			facts: heldFacts(facts),
+			facts: heldFacts(facts, label),
 			slot,
 			desc: enumeratedDesc(op, name, slot, keptLoc(loc))
 		}
@@ -1381,67 +1515,6 @@ const addRead = <
 	return make(label, state.over, scope.strata, [...scope.reads, read], scope.bound)
 }
 
-/** A value as the ChangeSet owns it: a scalar as it is, and an object as `object` owns it by its canonical reading. */
-const owned = <V>(value: V, object: (value: V, read: CanonicalObject | Outside) => V): V => {
-	const read = canonicalOf(value)
-	return typeof read === "object" ? object(value, read) : value
-}
-
-/** A field of a bound fact as the ChangeSet owns it, by its canonical reading: a vector the components it copied. */
-const ownedField = (field: unknown, read: CanonicalObject | Outside): unknown => {
-	switch (read.kind) {
-		case "vector":
-			return Vector.branded(read.components)
-		case "floatSpecial":
-		case "tagged":
-		case "array":
-		case "record":
-		case "outside":
-			return field
-	}
-}
-
-/**
- * A fact of a bound relation's array as the ChangeSet owns it, by its canonical reading: a plain record copied and
- * frozen, each field owned (ownedField); any other value as it is, which no served call holds.
- */
-const ownedFact = (fact: unknown, read: CanonicalObject | Outside): unknown => {
-	switch (read.kind) {
-		case "record":
-			return Object.freeze(
-				Object.fromEntries(
-					Object.entries(read.record).map(([name, field]) => [name, owned(field, ownedField)])
-				)
-			)
-		case "vector":
-		case "floatSpecial":
-		case "tagged":
-		case "array":
-		case "outside":
-			return fact
-	}
-}
-
-/**
- * A bound value as the ChangeSet owns it, by its canonical reading (core/canonical.ts canonicalOf): a vector the
- * components its reading copied, -0 held as 0, so a later write to the caller's buffer reaches neither the value's key
- * nor the value a served file holds; an array of facts frozen, each fact owned (ownedFact); and any other value as it
- * is, each immutable or, a Stream and a vector that is not finite, opaque.
- */
-const ownedBound = (value: ParamValue, read: CanonicalObject | Outside): ParamValue => {
-	switch (read.kind) {
-		case "vector":
-			return Vector.branded(read.components)
-		case "array":
-			return Object.freeze(read.items.map((fact) => owned(fact, ownedFact)))
-		case "floatSpecial":
-		case "tagged":
-		case "record":
-		case "outside":
-			return value
-	}
-}
-
 /** A JavaScript caller's value, read as unknown: grizzle has no NULL. */
 const absent = (value: unknown): boolean => value === undefined || value === null
 
@@ -1472,6 +1545,7 @@ const bindParams = <S, P, W extends string, Rd, Done extends Strata, Last extend
 	params: Readonly<Record<string, ParamValue | Built>>
 ): ChangeSetOf<S, P, W, Rd, never, Done, Last, A> & SchemaMember => {
 	const label = "ChangeSet.bind"
+	const owned = ownership().value
 	const read = orThrow(
 		hostRead(
 			() => malformed(label, "a record of parameter values whose reading throws nothing"),
@@ -1480,9 +1554,7 @@ const bindParams = <S, P, W extends string, Rd, Done extends Strata, Last extend
 					? Result.ok(
 							Object.entries(params).map(([name, value]): readonly [string, BindEntry] => [
 								name,
-								isBuilt(value)
-									? { kind: "rows", value }
-									: { kind: "value", value: owned(value, ownedBound) }
+								isBuilt(value) ? { kind: "rows", value } : { kind: "value", value: owned(value) }
 							])
 						)
 					: Result.err(malformed(label, "a record of parameter values"))

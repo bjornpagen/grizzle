@@ -3,7 +3,8 @@
  * whose binary arrays no Bind message carries is refused from its values' lengths alone (ir/products.ts MessageBound),
  * before any of its bytes is read or copied, and a member that fits is copied once, into its columns' binary arrays,
  * which its every placeholder carries (ir/products.ts KeyedFacts). A case writes a member of facts that all hold one
- * caller's array of 1 MiB in each of their bytes columns, so the caller holds 1 MiB however many facts there are,
+ * caller's array of 1 MiB in each of their bytes columns, so the caller holds 1 MiB however many facts there are, and
+ * the ChangeSet its one copy of it (write/changeset/value.ts ownership),
  * under a transport whose message holds sixteen of them (bytes-memory.fixtures.ts transport), and the bind's allocation
  * is read as the growth of the process's ArrayBuffer memory across it: a copy the bind holds when it returns, an
  * admission's or an array's, is still allocated then, since nothing runs between.
@@ -11,7 +12,7 @@
  * Oracle: the specification: a member whose arrays' bytes, counted from its values' lengths with each statement's own
  * fields and placeholders (runtime/write/transport.ts Transport), pass the transport's longest message is refused, and
  * allocates under one value's length; any other binds, and allocates its arrays' bytes once, within a 1 MiB slack,
- * each of its admitted values the caller's array itself. The memory read bounds what a bind holds from above, so a
+ * each of its admitted values the ChangeSet's one copy itself. The memory read bounds what a bind holds from above, so a
  * collection of an earlier case's garbage meanwhile can hide a copy, never invent one; the admitted values' identity
  * holds whatever the collector does. The slack is no number of its own: it is one value's length, the least a second
  * copy of any one value allocates, so a bind under it copied no value twice.
@@ -41,6 +42,7 @@ import {
 	cases,
 	copied,
 	type Feature,
+	heldBody,
 	Large,
 	notes,
 	One,
@@ -114,13 +116,18 @@ export const aWriteOfLargeBytesValuesRefusesAMemberPastTheMessageFromItsLengthsA
 					if (!normalized.ok || normalized.value.kind !== "normalized") {
 						return assert.fail("a member within the message normalizes")
 					}
+					const owned = heldBody(parsedOf(change).inputs)
+					assert.ok(
+						owned instanceof Uint8Array && owned !== value,
+						"the ChangeSet holds its own copy of the caller's array"
+					)
 					for (const slot of normalized.value.slots.values()) {
 						for (const fact of slot.facts) {
 							for (const field of d.columns === 1 ? ["body"] : ["body", "more"]) {
 								const held = fact[field]
 								assert.ok(
-									isAdmittedBytes(held) && held.bytes === value,
-									"admission holds the caller's array itself, no copy of it"
+									isAdmittedBytes(held) && held.bytes === owned,
+									"admission holds the ChangeSet's one copy itself, for every fact and column, no copy of it"
 								)
 							}
 						}

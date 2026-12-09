@@ -20,6 +20,7 @@
  */
 
 import type { FamilyName } from "#compiler/core/causes.ts"
+import { markFixed } from "#compiler/core/host.ts"
 import { isList } from "#compiler/core/record.ts"
 import { familyKey } from "#compiler/ir/law.ts"
 import type { NestedReading, NestingLevels } from "#compiler/runtime/write/addition.ts"
@@ -46,9 +47,11 @@ export type DecodedInput =
 /** Each decoded array's reads, by the array. */
 const decoded = new WeakMap<object, DecodedInput>()
 
-/** Records `rows`' reads: what decode read of the array it admitted, frozen with its rows along their nesting. */
+/** Records `rows`' reads: what decode read of the array it admitted, frozen with its rows along their nesting, which
+ * it marks fixed (core/host.ts markFixed), so a ChangeSet holds it as it is and its write takes these reads. */
 export const recordDecoded = (rows: ReadonlyArray<unknown>, input: DecodedInput): void => {
 	decoded.set(rows, input)
+	markFixed(rows)
 }
 
 /** The reads recorded of `facts`, where it is an array decode admitted. */

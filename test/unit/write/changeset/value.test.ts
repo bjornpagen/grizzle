@@ -27,7 +27,8 @@
  * The level check is held to the query compiler's own (querySchema against the ChangeSet's schema, a differential) over
  * the fixtures, each root renamed to a dictionary name other than its own, with a relation added or a statement
  * removed, and the role rebuilt or renamed. Bind reads the caller's map once, held to its specification over live maps
- * and hostile ones (a throwing getter, a proxy) as the map or as a fact.
+ * and hostile ones (a throwing getter, a proxy) as the map or as a fact, each fact of a live map bound as a copy of no
+ * prototype, its keys being a caller's.
  *
  * Features: each step kind of the algebra and each planted fault kind (StepFeature); the schema itself, a level, no
  * level, each kind of rename, a relation added, a statement removed, a role rebuilt; a live map, each hostile value as
@@ -47,6 +48,7 @@ import { queryInput } from "#compiler/program/input.ts"
 import { queryOver as query, varsOver as v } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
+import { bareRecord } from "#test/support/assert.ts"
 import { schemaInputOf } from "#test/support/compile.ts"
 import { parsedOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
@@ -273,7 +275,7 @@ export const bindReadsTheCallersMapOnceAMapOrAFactWhoseReadingThrowsIsRefusedALi
 					assert.deepEqual(Rec.fromEntries(parsedOf(bound).values), {
 						task,
 						operator,
-						notes: facts
+						notes: Arr.map(facts, (f) => bareRecord(f))
 					})
 				}),
 			oracle: {
@@ -284,7 +286,7 @@ export const bindReadsTheCallersMapOnceAMapOrAFactWhoseReadingThrowsIsRefusedALi
 			kills: [
 				{
 					file: "packages/engine/src/write/changeset/value.ts",
-					original: '{ kind: "value", value: owned(value, ownedBound) }',
+					original: '{ kind: "value", value: owned(value) }',
 					replacement: '{ kind: "value", value }',
 					why: "bind keeps the caller's values as they are, never the copy it read, so a later write to a live map's array reaches the bound value."
 				}

@@ -18,6 +18,22 @@ export const hostRead = <A, F>(
 	}
 }
 
+/**
+ * The arrays a boundary read once and froze with their rows, each by the array as a handle (factsDecoder's,
+ * runtime/write/decoded.ts recordDecoded): such an array holds after its read nothing but what the read read, so a
+ * holder keeps it as it is, where it owns any other array by a copy (write/changeset/value.ts heldFacts). A registry
+ * of handles: an equal array built elsewhere is none of them.
+ */
+const fixedArrays = new WeakSet<ReadonlyArray<unknown>>()
+
+/** Marks `rows`, an array its boundary read once and froze with its rows, fixed (`fixedArrays`). */
+export const markFixed = (rows: ReadonlyArray<unknown>): void => {
+	fixedArrays.add(rows)
+}
+
+/** Whether `rows` is an array a boundary read once and froze with its rows (`fixedArrays`). */
+export const isFixed = (rows: ReadonlyArray<unknown>): boolean => fixedArrays.has(rows)
+
 declare const callerRecordBrand: unique symbol
 
 /**

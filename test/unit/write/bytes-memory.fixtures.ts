@@ -5,6 +5,7 @@ import type { Need } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { byteaElementBytes, byteaHeaderBytes } from "#compiler/codec/bytea.ts"
+import { isPlainRecord } from "#compiler/core/record.ts"
 import { bytea, int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { inForce, type Transport } from "#compiler/runtime/write/transport.ts"
@@ -75,3 +76,10 @@ export const valueNeed = {
 		return Effect.succeed(value)
 	})
 } as const satisfies Need<unknown>
+
+/** The bytes value the first fact of a ChangeSet's one array member holds at its body, as its inputs hold it. */
+export const heldBody = (inputs: ReadonlyMap<string, ReadonlyArray<unknown>>): unknown => {
+	const [facts] = inputs.values()
+	const fact = facts?.[0]
+	return isPlainRecord(fact) ? fact["body"] : undefined
+}
