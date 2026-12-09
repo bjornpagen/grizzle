@@ -16,12 +16,14 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order, Record, String as Str } from "effect"
-import { maxStringLength, type Path } from "#compiler/core/canonical.ts"
+import { encode, everyProperty, maxStringLength, type Path } from "#compiler/core/canonical.ts"
+import { type DigestDomain, digestDomains } from "#compiler/core/fingerprint.ts"
 import { projectPath, type SourceLoc, sitedLoc } from "#compiler/core/loc.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { messageChunk, Sha256Messages, sha256Hex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
+import { succeeded } from "#test/support/assert.ts"
 import { isList } from "#test/support/list.ts"
 import { Exact, specified, value } from "#test/unit/core/canonical.fixtures.ts"
 
@@ -132,12 +134,23 @@ export const changed = (
 export const partsGen: Gen<readonly [GenValue<typeof contentGen>, Change]> = (source) =>
 	[source.draw(contentGen), source.draw(element(changes))] as const
 
-/** A situation of the domain property: two domains, an empty domain, a domain of two lines. */
-export type DomainFeature = "two domains" | "an empty domain" | "a domain of two lines"
+/** A situation of the domain property: two domains, or one twice. */
+export type DomainFeature = "two domains" | "one domain"
 
-/** A value, two one-line domains and a tail, the second line of a domain of two lines. */
+/** Every domain grizzle digests under, its roster (core/fingerprint.ts digestDomains). */
+export const digestDomainRoster: ReadonlyArray<DigestDomain> = Record.keys(digestDomains)
+
+const [firstDomain, ...otherDomains] = digestDomainRoster
+
+/** One of grizzle's digest domains. */
+const domainOf: Gen<DigestDomain> = element([
+	defined(firstDomain, "a digest domain"),
+	...otherDomains
+])
+
+/** A value and two of grizzle's digest domains, perhaps one. */
 export const domainGen: Gen<
-	readonly [{ readonly [key: string]: string | number | boolean }, string, string, string]
+	readonly [{ readonly [key: string]: string | number | boolean }, DigestDomain, DigestDomain]
 > = (source) =>
 	[
 		source.draw(
@@ -150,9 +163,8 @@ export const domainGen: Gen<
 				Record.fromEntries
 			)
 		),
-		source.draw(string(codePoint(0x20, 0x7e), { min: 1, max: 8 })),
-		source.draw(string(codePoint(0x20, 0x7e), { min: 1, max: 8 })),
-		source.draw(string(codePoint(0x20, 0x7e), { min: 0, max: 4 }))
+		source.draw(domainOf),
+		source.draw(domainOf)
 	] as const
 
 /** The first line of every digest's frame, as the module header specifies it. */
@@ -161,6 +173,14 @@ const formatLine = "grizzle-canonical\n"
 /** The bytes a digest hashes, as the module header specifies them: the frame, then the specified canonical text. */
 export const framedText = (domain: string, text: string): string =>
 	`${formatLine}${domain}\n${text}`
+
+/**
+ * The digest of `value` under a domain of any text, as the module header specifies it: SHA-256 of the frame and the
+ * value's canonical text (core/canonical.ts encode). What a seal of another grizzle was, under a domain no grizzle of
+ * this format digests under (core/fingerprint.ts digestDomains).
+ */
+export const digestUnder = (domain: string, value: unknown): string =>
+	platformDigest(framedText(domain, succeeded(encode(value, everyProperty), "a canonical text")))
 
 /** SHA-256 of a text's UTF-8, its bytes the platform's encoder's, hashed by sha256Hex's bytes path, which no message
  * writer reaches: a second implementation of a digest's writing. */
@@ -202,12 +222,8 @@ export type DigestFeature = "a container" | "a scalar" | "a container shared twi
 
 /** A value of the canonical model drawn as canonical.test.ts draws it, a one-line domain, and whether the value is held
  * twice by one container, which identityDigest digests once. */
-export const digestGen: Gen<readonly [unknown, string, boolean]> = (source) =>
-	[
-		source.draw(value),
-		source.draw(string(codePoint(0x21, 0x7e), { min: 1, max: 8 })),
-		source.draw(boolean)
-	] as const
+export const digestGen: Gen<readonly [unknown, DigestDomain, boolean]> = (source) =>
+	[source.draw(value), source.draw(domainOf), source.draw(boolean)] as const
 
 /**
  * A string's scalars, repeated to 2^20 code units, a length past which a text allocated for each character would pass
@@ -343,13 +359,13 @@ export const pastLongestRecord = (member: string): { readonly [key: string]: str
  * reaches; and the record's canonical text's length in UTF-16 code units, the frame's aside.
  */
 export const streamedDigest = (
-	domain: string,
+	domain: DigestDomain,
 	member: string
 ): { readonly hex: string; readonly units: number } => {
 	const message = new Sha256Messages(messageChunk)
 	const write = (text: string): void => message.out.text(wellFormed(text))
 	const encoded = new TextEncoder().encode(member)
-	write(framedText(domain, ""))
+	write(framedText(digestDomains[domain], ""))
 	const start = message.out.units
 	write("{")
 	for (const [i, key] of pastLongestKeys.entries()) {

@@ -208,7 +208,7 @@ export const labelled = weighted([
 export type Clash = "two nodes" | "two expressions" | "a DAG holding no two of a kind"
 
 /** The digest of the fixture DAG. */
-export const digest = succeeded(dagDigest(dag, "dag", new DagTemplates("derivation")))
+export const digest = succeeded(dagDigest(dag, "share", new DagTemplates("derivation")))
 
 /** A rewrite the digest must not see: the fixture built from an advanced supply, its labels respelled, a location moved. */
 export type Invariance = "a supply advanced" | "labels respelled" | "a location moved"
@@ -446,7 +446,7 @@ export const buildNeed = {
 		const reference = succeeded(
 			dagDigest(
 				build(cents(succeeded(normalizeExprTable(predicate("e3", "e1", "e2")))), makeIdSupply()),
-				"dag",
+				"share",
 				new DagTemplates("derivation")
 			)
 		)

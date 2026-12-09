@@ -154,9 +154,9 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 				why: "A meta.json of another format is read as far as its seal, which refuses the one the format before wrote as a hand edit: generate refuses it at the stage snapshot, and check finds unreadableMeta, whose fix restores it from git, where it is a format this grizzle drafts afresh."
 			},
 			{
-				file: "packages/engine/src/deploy/render/folder.ts",
-				original: `\tdigest(\`meta-\${formatOf.meta}\`, meta, everyProperty)`,
-				replacement: '\tdigest("meta", meta, everyProperty)',
+				file: "packages/engine/src/core/fingerprint.ts",
+				original: `\t"meta-seal": wellFormed(\`meta-\${formatOf.meta}\`)`,
+				replacement: '\t"meta-seal": wellFormed("meta")',
 				why: "The seal is digested under a domain that names no format, as the format before sealed it: that meta.json relabelled with this grizzle's format reads as this format's meta, and generate drafts from it."
 			},
 			{

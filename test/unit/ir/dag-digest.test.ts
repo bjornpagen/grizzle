@@ -120,7 +120,7 @@ export const aKeyWhoseTablesTextPassesItsLimitIsRefusedItsLengthStatedAsATrueLow
 						unnarrowed,
 						limit,
 						new DagTemplates("derivation")
-					).digest(roots, "bound", k.outer)
+					).digest(roots, "share", k.outer)
 					const reason = refused(under, "ResourceBound").reason
 					assertVariant(reason, "_tag", "ResourceBound")
 					assertVariant(
@@ -149,7 +149,7 @@ export const aKeyWhoseTablesTextPassesItsLimitIsRefusedItsLengthStatedAsATrueLow
 						unnarrowed,
 						length,
 						new DagTemplates("derivation")
-					).digest(roots, "bound", k.outer)
+					).digest(roots, "share", k.outer)
 				)
 				c.note("at its limit")
 			}),

@@ -473,8 +473,8 @@ export const traversalsOfGeneratedDAGsHandleAChainOfAnyDepthPastWhatTheCallStack
 				)
 				assert.equal(cells.length, depth + 1)
 				assert.equal(
-					succeeded(dagDigest(finished.dag, "dag", new DagTemplates("derivation"))),
-					succeeded(dagDigest(built, "dag", new DagTemplates("derivation")))
+					succeeded(dagDigest(finished.dag, "share", new DagTemplates("derivation"))),
+					succeeded(dagDigest(built, "share", new DagTemplates("derivation")))
 				)
 				assert.equal(
 					topoOrder(
@@ -605,7 +605,9 @@ export const dagDigestIgnoresAllocationOrderLabelSpellingAndSourceLocations = pr
 								supply[kind]()
 							}
 							assert.equal(
-								succeeded(dagDigest(everyKind(supply).dag, "dag", new DagTemplates("derivation"))),
+								succeeded(
+									dagDigest(everyKind(supply).dag, "share", new DagTemplates("derivation"))
+								),
 								digest
 							)
 							return
@@ -617,8 +619,8 @@ export const dagDigestIgnoresAllocationOrderLabelSpellingAndSourceLocations = pr
 							)
 							validateDag(other)
 							assert.equal(
-								succeeded(dagDigest(other, "dag", new DagTemplates("derivation"))),
-								succeeded(dagDigest(d, "dag", new DagTemplates("derivation")))
+								succeeded(dagDigest(other, "share", new DagTemplates("derivation"))),
+								succeeded(dagDigest(d, "share", new DagTemplates("derivation")))
 							)
 							return
 						}
@@ -631,8 +633,8 @@ export const dagDigestIgnoresAllocationOrderLabelSpellingAndSourceLocations = pr
 								relNode(moved.id, { ...moved, loc: SourceLoc("moved", ["a"]) })
 							)
 							assert.equal(
-								succeeded(dagDigest(withLoc, "dag", new DagTemplates("derivation"))),
-								succeeded(dagDigest(d, "dag", new DagTemplates("derivation")))
+								succeeded(dagDigest(withLoc, "share", new DagTemplates("derivation"))),
+								succeeded(dagDigest(d, "share", new DagTemplates("derivation")))
 							)
 							return
 						}
@@ -666,25 +668,25 @@ export const dagDigestChangesWithAnySemanticChange = property.explore(aimedLabel
 	budget: { floor: 25 },
 	check: (_, c: Case<Change>) => (d) =>
 		Effect.sync(() => {
-			const digest = succeeded(dagDigest(d, "dag", new DagTemplates("derivation")))
+			const digest = succeeded(dagDigest(d, "share", new DagTemplates("derivation")))
 			c.note("another domain")
-			assert.notEqual(
-				succeeded(dagDigest(d, "other-domain", new DagTemplates("derivation"))),
-				digest
-			)
+			assert.notEqual(succeeded(dagDigest(d, "copies", new DagTemplates("derivation"))), digest)
 			const changed = Arr.findFirst(exprsIn(d), (e) =>
 				Option.map(changedLiteral(e), (value) => ({ e, value }))
 			)
 			if (Option.isSome(changed)) {
 				c.note("a literal changed")
 				const edited = replacedExpr(d, changed.value.e, changed.value.value)
-				assert.notEqual(succeeded(dagDigest(edited, "dag", new DagTemplates("derivation"))), digest)
+				assert.notEqual(
+					succeeded(dagDigest(edited, "share", new DagTemplates("derivation"))),
+					digest
+				)
 			}
 			if (new Set(d.roots).size > 1) {
 				c.note("the roots reversed")
 				assert.notEqual(
 					succeeded(
-						dagDigest({ roots: Arr.reverse([...d.roots]) }, "dag", new DagTemplates("derivation"))
+						dagDigest({ roots: Arr.reverse([...d.roots]) }, "share", new DagTemplates("derivation"))
 					),
 					digest
 				)
@@ -698,8 +700,8 @@ export const dagDigestChangesWithAnySemanticChange = property.explore(aimedLabel
 	kills: [
 		{
 			file: "packages/engine/src/ir/dag-digest.ts",
-			original: "\t\treturn Result.flatMap(fingerprintDomain(domain), (line) => {",
-			replacement: '\t\treturn Result.flatMap(fingerprintDomain("dag"), (line) => {',
+			original: "\t\t\twriteFrame(out, domain)",
+			replacement: '\t\t\twriteFrame(out, "share")',
 			why: "The DAG digest ignores its domain; the digest's change property fails on another domain."
 		}
 	]
@@ -765,8 +767,8 @@ export const normalizeDagIgnoresTheAllocationOrderOfARegionsVariablesAndFindsThe
 				}
 				const { dag: d, child, vars } = build(yFirst)
 				assert.equal(
-					succeeded(dagDigest(d, "dag", new DagTemplates("derivation"))),
-					succeeded(dagDigest(reference, "dag", new DagTemplates("derivation")))
+					succeeded(dagDigest(d, "share", new DagTemplates("derivation"))),
+					succeeded(dagDigest(reference, "share", new DagTemplates("derivation")))
 				)
 				assert.equal(
 					succeeded(encode(succeeded(normalizeDag(d)), everyProperty)),
@@ -825,7 +827,7 @@ export const normalizeDagGivesOneDigestToDAGsWhoseDomainPredicatesWereAllocatedD
 								succeeded(
 									dagDigest(
 										build(cents(succeeded(normalizeExprTable(spelled))), supply),
-										"dag",
+										"share",
 										new DagTemplates("derivation")
 									)
 								),

@@ -844,7 +844,7 @@ const fileOrdinal = (name: string): number | undefined => {
  * so a read meta.json is checked by it before anything reads its meta (decodeMeta).
  */
 const metaSeal = (meta: unknown): Result.Result<string, CompileError> =>
-	digest(`meta-${formatOf.meta}`, meta, everyProperty)
+	digest("meta-seal", meta, everyProperty)
 
 /** The text of meta.json: `{ format, meta, seal }`, its format (core/format.ts formatOf) and the meta sealed under it
  * (metaSeal), so a meta.json of another format is refused before its seal is read, and one edited or corrupted outside

@@ -1,11 +1,11 @@
 /** What the properties of dag-digest.test.ts read: its spaces, models and helpers. */
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { codePoint, element, type Gen, int, string } from "@bjornpagen/testing/gen"
+import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Record as Rec } from "effect"
 import { encode, omitSourceLocs } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { digest } from "#compiler/core/fingerprint.ts"
+import { type DigestDomain, digest } from "#compiler/core/fingerprint.ts"
 import { makeIdSupply } from "#compiler/core/ids.ts"
 import { derivationForm, type TableOuterNames } from "#compiler/ir/dag-digest.ts"
 import { normalizeReach } from "#compiler/ir/dag.ts"
@@ -18,20 +18,20 @@ export type DigestFeature = "followed" | "labelled" | "every kind of node" | "a 
 
 /**
  * A DAG to digest every sub-query of, as the IR suites draw them (one of every kind of node, and generated query and
- * recursive cases), how its enclosing nodes are read, and a one-line domain.
+ * recursive cases), how its enclosing nodes are read, and one of the domains grizzle digests sub-queries under.
  */
 export const digestCaseGen: Gen<{
 	readonly dag: RelDag
 	readonly every: boolean
 	readonly outer: TableOuterNames
-	readonly domain: string
+	readonly domain: DigestDomain
 }> = (source) => {
 	const every = source.draw(element([true, false]))
 	return {
 		dag: every ? everyKind(makeIdSupply()).dag : source.draw(generatedDags),
 		every,
 		outer: source.draw(element<TableOuterNames>(["followed", "labelled"])),
-		domain: source.draw(string(codePoint(0x21, 0x7e), { min: 1, max: 8 }))
+		domain: source.draw(element<DigestDomain>(["share", "copies", "copy drivers", "evaluation"]))
 	}
 }
 
@@ -65,7 +65,7 @@ export const tableUnits = (
 export const tableDigest = (
 	dag: RelDag,
 	roots: Roots,
-	domain: string,
+	domain: DigestDomain,
 	outer: TableOuterNames
 ): Result.Result<string, CompileError> =>
 	Result.flatMap(derivationTable(dag, roots, outer), (table) =>

@@ -14,7 +14,7 @@ import {
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { digestCarrying } from "#compiler/core/fingerprint.ts"
+import { type DigestDomain, digestCarrying } from "#compiler/core/fingerprint.ts"
 import {
 	allocatedKinds,
 	ExprId,
@@ -1008,12 +1008,9 @@ export type DagDigest = string & { readonly [dagDigestBrand]: true }
 declare const dagDigestBrand: unique symbol
 const DagDigest = nominal<string, DagDigest>()
 
-/** The domain a canonical relation's digest is taken under (CanonicalDigests). */
-const canonicalDomain = "canonical relation"
-
 /**
  * The canonical forms of closed nodes (analysis/derived/canonical.ts): each node's rows form (ir/dag-digest.ts rowsNode,
- * no key claimed), alpha-equivalent, digested bottom-up under `canonicalDomain`, every closed node below it, one that
+ * no key claimed), alpha-equivalent, digested bottom-up under "canonical relation", every closed node below it, one that
  * reads no outer value (ir/dag.ts nodeScopes), read by its own digest, taken first and once (DagDigests
  * `closedDigest`), so each closed sub-query is digested once however many forms read it, and a form's digest walks its
  * own nodes alone, down to the closed ones: the forms of a DAG cost its size, never its size by its depth. A form is its
@@ -1064,7 +1061,7 @@ export class CanonicalDigests {
 	/** The digest of the closed node `node`, each closed node below it read by its form, taken before it. */
 	#formOf(node: RelNode): Result.Result<DagDigest, CompileError> {
 		return Result.map(
-			this.#digests.closedDigest(node, canonicalDomain, (below) => {
+			this.#digests.closedDigest(node, "canonical relation", (below) => {
 				const form = this.#forms.get(below)
 				return form?.ok === true ? form.value : undefined
 			}),
@@ -1101,7 +1098,7 @@ export const nodeShapes = (narrowing: Narrowing): Fold<RelNode, string> =>
  */
 export const dagDigest = (
 	dag: RelDag,
-	domain: string,
+	domain: DigestDomain,
 	templates: DagTemplates
 ): Result.Result<DagDigest, CompileError> =>
 	Result.map(
@@ -1292,7 +1289,7 @@ export const meaningIdentityWithin = (
 	context: RelDag,
 	narrowing: Narrowing,
 	roots: Roots,
-	domain: string,
+	domain: DigestDomain,
 	stated: StatedFacts
 ): Result.Result<MeaningIdentity, CompileError> =>
 	Result.flatMap(normalizeWithin(context, narrowing, roots), (normal) => {
@@ -1320,7 +1317,7 @@ export const rowsDigestWithin = (
 	context: RelDag,
 	narrowing: Narrowing,
 	roots: Roots,
-	domain: string,
+	domain: DigestDomain,
 	stated: StatedFacts
 ): Result.Result<DagDigest, CompileError> =>
 	Result.flatMap(normalizeWithin(context, narrowing, roots), (normal) =>

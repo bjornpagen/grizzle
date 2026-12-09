@@ -49,8 +49,8 @@ export const aCallersClosedFactsProjectEachClosedReadOnceAndADigestWritingTheirT
 					)
 					const form = { reads: read, rows }
 					assert.equal<string>(
-						succeeded(digestCarrying("stated", form, withoutSourceLocs, stated.texts)),
-						succeeded(digest("stated", form, withoutSourceLocs)),
+						succeeded(digestCarrying("law-check", form, withoutSourceLocs, stated.texts)),
+						succeeded(digest("law-check", form, withoutSourceLocs)),
 						"the digest writing the facts' texts is the digest of the facts read in place"
 					)
 				}),

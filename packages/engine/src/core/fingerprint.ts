@@ -1,9 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import {
-	isWellFormedText,
-	type Utf8Writer,
-	type WellFormedText
-} from "@bjornpagen/grizzle-text/utf8"
+import type { Utf8Writer, WellFormedText } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
 import {
 	type CanonicalContainer,
@@ -19,7 +15,8 @@ import {
 	writeIdentityText,
 	writeOwned
 } from "#compiler/core/canonical.ts"
-import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
+import type { CompileError } from "#compiler/core/errors.ts"
+import { formatOf } from "#compiler/core/format.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { messageChunk, Sha256Messages } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
@@ -31,20 +28,19 @@ import { wellFormed } from "#compiler/core/text.ts"
  * "<canonical format>\n<domain>\n<canonical text>", so a schema and a program with equal content never share a
  * fingerprint, and a change of serializer version changes every fingerprint.
  *
- * SHA-256 over the domain-separated canonical text, as 64 lowercase hex characters. The frame's lines are proved
- * well-formed once, as the module loads (core/text.ts wellFormed), a caller's domain where it is read, and the canonical
- * text's UTF-8 is the canonical writer's (core/canonical.ts writeCanonical), written after the frame into the message
- * and passed to the hash as it is written (framed), so no text of it is built.
+ * SHA-256 over the domain-separated canonical text, as 64 lowercase hex characters. Every domain is one of the
+ * compiler's own (DigestDomain), its line proved well-formed once, as the module loads (core/text.ts wellFormed), and
+ * the canonical text's UTF-8 is the canonical writer's (core/canonical.ts writeCanonical), written after the frame into
+ * the message and passed to the hash as it is written (framed), so no text of it is built.
  */
 export const digest = (
-	domain: string,
+	domain: DigestDomain,
 	value: unknown,
 	options: EncodeOptions
-): Result.Result<string, CompileError> =>
-	Result.flatMap(fingerprintDomain(domain), (line) => {
-		const message = framed(line)
-		return Result.map(writeCanonical(message.out, value, options), () => message.hex())
-	})
+): Result.Result<string, CompileError> => {
+	const message = framed(domain)
+	return Result.map(writeCanonical(message.out, value, options), () => message.hex())
+}
 
 /**
  * `digest`'s digest of `value`, each frozen container `texts` holds written from its text rather than read again
@@ -52,23 +48,14 @@ export const digest = (
  * under `options`, which the caller who holds `texts` writes once for every value that holds the container.
  */
 export const digestCarrying = (
-	domain: string,
+	domain: DigestDomain,
 	value: unknown,
 	options: EncodeOptions,
 	texts: ReadonlyMap<object, WellFormedText>
-): Result.Result<string, CompileError> =>
-	Result.flatMap(fingerprintDomain(domain), (line) => {
-		const message = framed(line)
-		return Result.map(writeCanonicalCarrying(message.out, value, options, texts), () =>
-			message.hex()
-		)
-	})
-
-/** A fingerprint's domain, one line of well-formed text, or MalformedArtifact: the one check of a caller's domain. */
-export const fingerprintDomain = (domain: string): Result.Result<WellFormedText, CompileError> =>
-	domain.length === 0 || domain.includes("\n") || !isWellFormedText(domain)
-		? Result.err(malformedArtifact("fingerprint", [], "a one-line fingerprint domain"))
-		: Result.ok(domain)
+): Result.Result<string, CompileError> => {
+	const message = framed(domain)
+	return Result.map(writeCanonicalCarrying(message.out, value, options, texts), () => message.hex())
+}
 
 declare const identityDigestBrand: unique symbol
 
@@ -168,19 +155,19 @@ export class IdentityDigests {
 	}
 
 	/**
-	 * The digest of `value` framed by `line`, a fingerprint's domain (`digest`'s frame): SHA-256 of the frame, then
-	 * `value`'s identity text, each container it holds written as its token, as `of` writes it.
+	 * The digest of `value` framed by `domain` (`digest`'s frame): SHA-256 of the frame, then `value`'s identity text,
+	 * each container it holds written as its token, as `of` writes it.
 	 */
-	framed(line: WellFormedText, value: unknown): Result.Result<string, CompileError> {
+	framed(domain: DigestDomain, value: unknown): Result.Result<string, CompileError> {
 		const hashed = catchRefusal(() => {
 			const read = containerOf(value)
 			if (read !== undefined) {
 				writeIdentityText(this.#messages.out, read, this.#options, this.#within(), (out) =>
-					writeFrame(out, line)
+					writeFrame(out, domain)
 				)
 				return this.#messages.hex()
 			}
-			writeFrame(this.#messages.out, line)
+			writeFrame(this.#messages.out, domain)
 			unwrap(writeCanonical(this.#messages.out, value, this.#options))
 			return this.#messages.hex()
 		})
@@ -258,32 +245,33 @@ const formatLine = wellFormed(`${canonicalFormat}\n`)
 const newline = wellFormed("\n")
 
 /** A message framed by its domain (`digest`): its frame written, the canonical text to follow. */
-const framed = (domain: WellFormedText): Sha256Messages => {
+const framed = (domain: DigestDomain): Sha256Messages => {
 	const message = new Sha256Messages(messageChunk)
 	writeFrame(message.out, domain)
 	return message
 }
 
 /** A digest's frame written into `out`: the canonical format's line and its domain's (`digest`). */
-export const writeFrame = (out: Utf8Writer, domain: WellFormedText): void => {
+export const writeFrame = (out: Utf8Writer, domain: DigestDomain): void => {
 	out.text(formatLine)
-	out.text(domain)
+	out.text(digestDomains[domain])
 	out.text(newline)
 }
 
 /** SHA-256 of a canonical text framed by its domain (`digest`). */
-const framedDigest = (domain: WellFormedText, text: WellFormedText): string => {
+const framedDigest = (domain: DigestDomain, text: WellFormedText): string => {
 	const message = framed(domain)
 	message.out.text(text)
 	return message.hex()
 }
 
 /**
- * The domains the compiler digests the values it owns under: one-line names, each a fingerprint domain. A constant's
- * domain digests the content its function is named by (ConstantDomain); `read-back-lowering`, what decides a read-back's
- * lowering, the key its program is kept under (write/readback/lower.ts readBackKey).
+ * Every domain grizzle digests under, a closed roster of one-line names (digestDomains), so no digest is framed by a
+ * text no one wrote down and none checks its domain as it digests. A constant's domain digests the content its function
+ * is named by (ConstantDomain); `read-back-lowering`, what decides a read-back's lowering, the key its program is kept
+ * under (write/readback/lower.ts readBackKey); a seal's (SealDomain) is its file's format.
  */
-export type OwnedDomain =
+export type DigestDomain =
 	| "empty-snapshot"
 	| "regex-language"
 	| "domain-definition"
@@ -291,7 +279,32 @@ export type OwnedDomain =
 	| "row-type-definition"
 	| "function-definition"
 	| "read-back-lowering"
+	| "schema"
+	| "roster-handles"
+	| "snapshot"
+	| "drawn"
+	| "generation"
+	| "accumulated"
+	| "scalar-type"
+	| "statement-tokens"
+	| "law-check"
+	| "derived-definition"
+	| "share"
+	| "copies"
+	| "copy drivers"
+	| "canonical relation"
+	| "approximate source"
+	| "read-back"
+	| "evaluation"
 	| ConstantDomain
+	| SealDomain
+
+/**
+ * The domains of a formatted file's seal: a committed snapshot's (deploy/snapshot/read.ts snapshotSeal) and a meta.json's
+ * (deploy/render/folder.ts metaSeal), each its file's format (core/format.ts formatOf), so a seal holds only over a file
+ * written under this grizzle's shape.
+ */
+export type SealDomain = "snapshot-seal" | "meta-seal"
 
 /**
  * The domains of an installed constant's content: a closed relation's or side's string of cells, a roster's names in
@@ -317,20 +330,20 @@ export type ConstantDigest<D extends ConstantDomain = ConstantDomain> = string &
 
 /**
  * The digest of a value the compiler owns under a domain it names, which digests by construction (canonical.ts
- * ownedText): `digest`'s bytes, its domain one of the compiler's own.
+ * ownedText): `digest`'s bytes, its writer the one that cannot refuse.
  */
 export const ownedDigest = (
-	domain: OwnedDomain,
+	domain: DigestDomain,
 	value: unknown,
 	options: EncodeOptions
 ): string => {
-	const message = framed(ownedDomains[domain])
+	const message = framed(domain)
 	writeOwned(message.out, value, options)
 	return message.hex()
 }
 
-/** Each owned domain's text, proved well-formed once, as the module loads: TypeScript holds a domain as a literal. */
-const ownedDomains: { readonly [D in OwnedDomain]: WellFormedText } = {
+/** Each domain's text, proved well-formed once, as the module loads: TypeScript holds a domain as a literal. */
+export const digestDomains: { readonly [D in DigestDomain]: WellFormedText } = {
 	"empty-snapshot": wellFormed("empty-snapshot"),
 	"regex-language": wellFormed("regex-language"),
 	"domain-definition": wellFormed("domain-definition"),
@@ -338,11 +351,30 @@ const ownedDomains: { readonly [D in OwnedDomain]: WellFormedText } = {
 	"row-type-definition": wellFormed("row-type-definition"),
 	"function-definition": wellFormed("function-definition"),
 	"read-back-lowering": wellFormed("read-back-lowering"),
+	schema: wellFormed("schema"),
+	"roster-handles": wellFormed("roster-handles"),
+	snapshot: wellFormed("snapshot"),
+	drawn: wellFormed("drawn"),
+	generation: wellFormed("generation"),
+	accumulated: wellFormed("accumulated"),
+	"scalar-type": wellFormed("scalar-type"),
+	"statement-tokens": wellFormed("statement-tokens"),
+	"law-check": wellFormed("law-check"),
+	"derived-definition": wellFormed("derived-definition"),
+	share: wellFormed("share"),
+	copies: wellFormed("copies"),
+	"copy drivers": wellFormed("copy drivers"),
+	"canonical relation": wellFormed("canonical relation"),
+	"approximate source": wellFormed("approximate source"),
+	"read-back": wellFormed("read-back"),
+	evaluation: wellFormed("evaluation"),
 	"closed-constant": wellFormed("closed-constant"),
 	"roster-names": wellFormed("roster-names"),
 	"roster-live": wellFormed("roster-live"),
 	"library-function": wellFormed("library-function"),
-	"row-function": wellFormed("row-function")
+	"row-function": wellFormed("row-function"),
+	"snapshot-seal": wellFormed(`manifest-${formatOf.snapshot}`),
+	"meta-seal": wellFormed(`meta-${formatOf.meta}`)
 }
 
 declare const rosterDigestBrand: unique symbol
@@ -364,7 +396,7 @@ export const rosterDigest = (handles: ReadonlyArray<string>): RosterDigest => {
 	for (const handle of handles) {
 		lengthFramed += `${handle.length}:${handle}`
 	}
-	return nominal<string, RosterDigest>()(framedDigest(rosterDomain, wellFormed(lengthFramed)))
+	return nominal<string, RosterDigest>()(framedDigest("roster-handles", wellFormed(lengthFramed)))
 }
 
 declare const domainDigestBrand: unique symbol
@@ -400,11 +432,7 @@ export const schemaFingerprint = (
 	identities: IdentityDigests,
 	level: unknown
 ): Result.Result<SchemaFingerprint, CompileError> =>
-	Result.map(identities.framed(schemaDomain, { content: level }), SchemaFingerprint)
-
-/** A schema level's digest domain and a roster's handles', proved well-formed once, as the module loads. */
-const schemaDomain = wellFormed("schema")
-const rosterDomain = wellFormed("roster-handles")
+	Result.map(identities.framed("schema", { content: level }), SchemaFingerprint)
 
 declare const rowTypeDigestBrand: unique symbol
 

@@ -199,15 +199,15 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 				why: "A snapshot of another format is folded back into an unreadable one: check finds unreadableSnapshot, whose fix restores the files from git, and generate refuses at the stage snapshot."
 			},
 			{
-				file: "packages/engine/src/deploy/snapshot/read.ts",
-				original: `\tdigest(\`manifest-\${formatOf.snapshot}\`, value, everyProperty)`,
-				replacement: '\tdigest("manifest", value, everyProperty)',
+				file: "packages/engine/src/core/fingerprint.ts",
+				original: `\t"snapshot-seal": wellFormed(\`manifest-\${formatOf.snapshot}\`),`,
+				replacement: '\t"snapshot-seal": wellFormed("manifest"),',
 				why: "The seal is digested under a domain that names no format, so a manifest.json sealed so reads as this format's record."
 			},
 			{
-				file: "packages/engine/src/deploy/snapshot/read.ts",
-				original: `\tdigest(\`manifest-\${formatOf.snapshot}\`, value, everyProperty)`,
-				replacement: `\tdigest(\`manifest-\${formatOf.snapshot.slice(0, formatOf.snapshot.indexOf(":"))}\`, value, everyProperty)`,
+				file: "packages/engine/src/core/fingerprint.ts",
+				original: `\t"snapshot-seal": wellFormed(\`manifest-\${formatOf.snapshot}\`),`,
+				replacement: `\t"snapshot-seal": wellFormed(\`manifest-\${formatOf.snapshot.slice(0, formatOf.snapshot.indexOf(":"))}\`),`,
 				why: "The seal ignoring the record's shape, its domain this format's number alone: d76a61066's record relabelled with this grizzle's format seals under this format's number, so check trusts it as this format's record."
 			},
 			{

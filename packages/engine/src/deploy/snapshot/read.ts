@@ -3,7 +3,7 @@ import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { catchRefusal, everyProperty, type Json, toJson } from "#compiler/core/canonical.ts"
 import { formatRefused, malformedArtifact, type CompileError } from "#compiler/core/errors.ts"
 import { digest, ownedDigest } from "#compiler/core/fingerprint.ts"
-import { formatKey, formatOf, isFormatOf } from "#compiler/core/format.ts"
+import { formatKey, isFormatOf } from "#compiler/core/format.ts"
 import {
 	SchemaFingerprint as toSchemaFingerprint,
 	type SchemaFingerprint
@@ -75,7 +75,7 @@ export const installedState = (prior: PriorSnapshot): InstallationState => {
  * is refused.
  */
 export const snapshotSeal = (value: unknown): Result.Result<string, CompileError> =>
-	digest(`manifest-${formatOf.snapshot}`, value, everyProperty)
+	digest("snapshot-seal", value, everyProperty)
 
 /**
  * A JSON form's list or record written with tabs, `head` before its first line and `tail` after its last: one item or

@@ -5,7 +5,7 @@
  * - Parts: a schema level's fingerprint changes with its content and with a "loc" member that holds no SourceLoc, and
  *   not with its SourceLocs moved; stripping every SourceLoc leaves it as it was; and a level over a base is the text
  *   of the level encoded whole, the base's text standing for its content among its bases.
- * - Domains: two different one-line domains digest one value apart, and an empty domain or one of two lines is refused.
+ * - Domains: two of grizzle's domains digest one value apart, each one line of its own.
  *
  * Oracle: the fingerprint's specification as a specification: which change of the parts it names must move the digest, and
  * which must not; the level encoded whole as the differential for the level over its base.
@@ -18,7 +18,7 @@ import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, Formatter, Record } from "effect"
+import { Array as Arr, Effect, Formatter, Record, String as Str } from "effect"
 import {
 	canonicalTag,
 	encode,
@@ -30,6 +30,7 @@ import {
 import {
 	digest,
 	digestCarrying,
+	digestDomains,
 	IdentityDigests,
 	identityDigest,
 	schemaFingerprint
@@ -47,6 +48,7 @@ import {
 	chainLevel,
 	containersOf,
 	type DigestFeature,
+	digestDomainRoster,
 	digestGen,
 	type DomainFeature,
 	domainGen,
@@ -116,61 +118,63 @@ export const fingerprintsCoverEveryPartTheSpecificationNamesAndNothingElse = pro
 			{
 				file: "packages/engine/src/core/fingerprint.ts",
 				original:
-					"\tResult.map(identities.framed(schemaDomain, { content: level }), SchemaFingerprint)",
+					'\tResult.map(identities.framed("schema", { content: level }), SchemaFingerprint)',
 				replacement:
-					"\tResult.map(identities.framed(rosterDomain, { content: level }), SchemaFingerprint)",
+					'\tResult.map(identities.framed("roster-handles", { content: level }), SchemaFingerprint)',
 				why: "a level framed under another domain; the parts property's specified fingerprint differs."
 			},
 			{
 				file: "packages/engine/src/core/fingerprint.ts",
 				original:
-					"\tResult.map(identities.framed(schemaDomain, { content: level }), SchemaFingerprint)",
-				replacement: "\tResult.map(identities.framed(schemaDomain, level), SchemaFingerprint)",
+					'\tResult.map(identities.framed("schema", { content: level }), SchemaFingerprint)',
+				replacement: '\tResult.map(identities.framed("schema", level), SchemaFingerprint)',
 				why: "a level's fingerprint hashes the level where its content's record holds it; the specified fingerprint differs."
 			}
 		]
 	}
 )
 
-/** Fingerprints separate their domains, and refuse a domain of no single line. Its budget is its suite's before it was a property (test/unit/core/fingerprint.test.ts at 4ca3036a): 200 runs and 200 steered cases. */
-export const fingerprintsSeparateTheirDomainsAndRefuseADomainOfNoSingleLine = property.explore(
+/** Fingerprints separate their domains, each domain grizzle digests under one line of its own. Its budget is its suite's before it was a property (test/unit/core/fingerprint.test.ts at 4ca3036a): 200 runs and 200 steered cases. */
+export const fingerprintsSeparateTheirDomainsEachDomainOneLineOfItsOwn = property.explore(
 	domainGen,
 	{
 		needs: {},
 		budget: { floor: 50, steered: 200 },
-		situations: ["two domains", "an empty domain", "a domain of two lines"] satisfies ReadonlyArray<
-			Reached<DomainFeature>
-		>,
+		situations: ["two domains", "one domain"] satisfies ReadonlyArray<Reached<DomainFeature>>,
 		check:
 			(_, c: Case<DomainFeature>) =>
-			([value, a, b, tail]) =>
+			([value, a, b]) =>
 				Effect.sync(() => {
-					if (a !== b) {
+					if (a === b) {
+						c.note("one domain")
+					} else {
 						assert.notEqual(
 							succeeded(digest(a, value, everyProperty)),
 							succeeded(digest(b, value, everyProperty))
 						)
 						c.note("two domains")
 					}
-					refused(digest("", value, everyProperty), "MalformedArtifact")
-					c.note("an empty domain")
-					refused(digest(`${a}\n${tail}`, value, everyProperty), "MalformedArtifact")
-					c.note("a domain of two lines")
+					const texts = new Set(Arr.map(digestDomainRoster, (d) => digestDomains[d]))
+					assert.equal(texts.size, digestDomainRoster.length, "no two domains share a text")
+					for (const d of digestDomainRoster) {
+						const text = digestDomains[d]
+						assert.ok(text.length > 0 && !Str.includes("\n")(text), `the domain ${d} is one line`)
+					}
 				}),
 		oracle: { kind: "specification", name: "a one-line domain, separated" },
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/core/fingerprint.ts",
-				original: "\tout.text(formatLine)\n\tout.text(domain)\n",
+				original: "\tout.text(formatLine)\n\tout.text(digestDomains[domain])\n",
 				replacement: "\tout.text(formatLine)\n",
 				why: "the domain left out of the hashed text; the domains property fails."
 			},
 			{
 				file: "packages/engine/src/core/fingerprint.ts",
-				original: '\tdomain.length === 0 || domain.includes("\\n") || !isWellFormedText(domain)',
-				replacement: "\tdomain.length === 0 || !isWellFormedText(domain)",
-				why: "a domain of two lines admitted; the domains property fails."
+				original: '\tshare: wellFormed("share"),',
+				replacement: '\tshare: wellFormed("share\\ncopies"),',
+				why: "a domain of two lines, whose frame could be another domain's followed by a text; the domains property fails."
 			}
 		]
 	}
@@ -190,7 +194,7 @@ export const aDigestIsSHA256OfItsFrameAndTheSpecifiedCanonicalTextAndAnIdentityD
 					const v = shared ? [drawn, drawn] : drawn
 					assert.equal(
 						succeeded(digest(domain, v, everyProperty)),
-						platformDigest(framedText(domain, specified(v))),
+						platformDigest(framedText(digestDomains[domain], specified(v))),
 						"the digest of the framed specified text"
 					)
 					assert.equal<string>(
@@ -216,8 +220,8 @@ export const aDigestIsSHA256OfItsFrameAndTheSpecifiedCanonicalTextAndAnIdentityD
 			},
 			{
 				file: "packages/engine/src/core/fingerprint.ts",
-				original: "\tout.text(domain)\n\tout.text(newline)\n",
-				replacement: "\tout.text(domain)\n",
+				original: "\tout.text(digestDomains[domain])\n\tout.text(newline)\n",
+				replacement: "\tout.text(digestDomains[domain])\n",
 				why: "The frame's domain is not ended by its newline; every digest differs."
 			}
 		]
@@ -233,14 +237,14 @@ export const aDigestAllocatesNoHeapForEachCharacterOfTheStringsItEncodes = prope
 		check: () => (unit) =>
 			Effect.sync(() => {
 				const v = { s: longString(longLength, unit), t: [longString(longLength, unit)] }
-				const allocated = allocatedBy(() => digest("allocation", v, everyProperty))
+				const allocated = allocatedBy(() => digest("share", v, everyProperty))
 				assert.ok(
 					allocated < longLength / 2,
 					`a digest of two strings of ${longLength} code units of ${Formatter.format(unit)} allocates ${allocated} heap bytes`
 				)
 				assert.equal(
-					succeeded(digest("allocation", v, everyProperty), "a digest of two long strings"),
-					platformDigest(framedText("allocation", specified(v))),
+					succeeded(digest("share", v, everyProperty), "a digest of two long strings"),
+					platformDigest(framedText("share", specified(v))),
 					"the digest of the framed specified text, each string past a chunk written in place"
 				)
 			}),
@@ -448,10 +452,10 @@ export const aDigestOverACanonicalTextPastV8sLongestStringIsADigestWhereEncodeWh
 					reason.bound.atLeast > limit,
 					"refused as the text passes it, at what it holds then"
 				)
-				const streamed = streamedDigest("past-longest", member)
+				const streamed = streamedDigest("share", member)
 				assert.ok(streamed.units > maxStringLength, "the record's text is past V8's longest string")
 				assert.equal(
-					succeeded(digest("past-longest", v, everyProperty), "a digest of a text past the bound"),
+					succeeded(digest("share", v, everyProperty), "a digest of a text past the bound"),
 					streamed.hex,
 					"the digest of the framed text, streamed"
 				)

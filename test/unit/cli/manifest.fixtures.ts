@@ -3,14 +3,14 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import { everyProperty, type Json } from "#compiler/core/canonical.ts"
-import { digest } from "#compiler/core/fingerprint.ts"
+import type { Json } from "#compiler/core/canonical.ts"
 import { artifactFormat, formatKey, formatOf, type RecordedFormat } from "#compiler/core/format.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import { joinedSnapshot, sealedValue, snapshotSeal } from "#compiler/deploy/snapshot/read.ts"
 import { decodeFormat } from "#compiler/ir/format-codec.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { chunked } from "#test/support/chunked.ts"
+import { digestUnder } from "#test/unit/core/fingerprint.fixtures.ts"
 
 /**
  * What a case commits beside the first draft's other file: a snapshot.json that records no format, or that records the
@@ -110,10 +110,7 @@ export const editedReport = (manifest: string): string => {
 export const formatlessSealed = (snapshot: string, manifest: string): string =>
 	jsonText({
 		...recordOf(manifest),
-		seal: succeeded(
-			digest("manifest", joinedValue(snapshot, manifest), everyProperty),
-			"the earlier seal"
-		)
+		seal: digestUnder("manifest", joinedValue(snapshot, manifest))
 	})
 
 /** The record `record` with its last edge left out, the last dependency of the last object that has one, an edit no
@@ -192,10 +189,7 @@ const formatDraft = (
 		snapshot: formatted(snapshot, { kind: "recorded", text: jsonText(recorded) }),
 		manifest: jsonText({
 			...recordOf(shaped),
-			seal: succeeded(
-				digest(`manifest-${sealed}`, joinedValue(snapshot, shaped), everyProperty),
-				`format ${sealed}'s seal`
-			)
+			seal: digestUnder(`manifest-${sealed}`, joinedValue(snapshot, shaped))
 		})
 	}
 }

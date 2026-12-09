@@ -4,7 +4,7 @@ import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { nominal } from "#compiler/core/brand.ts"
 import { type EncodeOptions, unwrap } from "#compiler/core/canonical.ts"
 import type { UncheckedDelta, UnitLocalityCondition } from "#compiler/core/causes.ts"
-import { digest } from "#compiler/core/fingerprint.ts"
+import { type DigestDomain, digest } from "#compiler/core/fingerprint.ts"
 import type {
 	ColumnIdent,
 	Identifier,
@@ -74,7 +74,7 @@ const mintRecordedDigest = nominal<string, RecordedDigest>()
 
 /** The digest the snapshot records of `value` under `domain` (RecordedDigest): its failure is a kernel refusal. */
 export const recordedDigest = (
-	domain: string,
+	domain: DigestDomain,
 	value: unknown,
 	options: EncodeOptions
 ): RecordedDigest => mintRecordedDigest(unwrap(digest(domain, value, options)))

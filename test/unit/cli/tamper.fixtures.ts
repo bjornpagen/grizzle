@@ -19,8 +19,7 @@ import { committedInstallations } from "#cli/committed.ts"
 import { type ChainBreak, CliError, type CliStage, type TreeRefused } from "#cli/errors.ts"
 import { checkFiles } from "#cli/files-check.ts"
 import type { refusalText } from "#cli/refusals.ts"
-import { everyProperty, type Json } from "#compiler/core/canonical.ts"
-import { digest } from "#compiler/core/fingerprint.ts"
+import type { Json } from "#compiler/core/canonical.ts"
 import { formatKey, formatOf } from "#compiler/core/format.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
@@ -47,6 +46,7 @@ import {
 	workspace,
 	writeConfig
 } from "#test/support/pg/cli/support.ts"
+import { digestUnder } from "#test/unit/core/fingerprint.fixtures.ts"
 
 export type Kind =
 	| "snapshot of another schema"
@@ -517,7 +517,7 @@ const tamper = (c: Case, dir: string, committed: Committed) =>
 				const text = yield* fs.readFileString(meta)
 				const read = succeeded(decodeMeta(chunked(text)))
 				/** The seal the format before wrote, under the domain `meta`, which names no format. */
-				const seal = succeeded(digest("meta", read, everyProperty), "the earlier seal")
+				const seal = digestUnder("meta", read)
 				const relabelled = c.kind === "meta.json relabelled with this format"
 				yield* fs.writeFileString(
 					meta,

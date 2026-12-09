@@ -23,19 +23,18 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { postorder } from "@bjornpagen/grizzle-text/base/graph"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { Utf8Writer, WellFormedText } from "@bjornpagen/grizzle-text/utf8"
+import type { Utf8Writer } from "@bjornpagen/grizzle-text/utf8"
 import {
 	boundCanonicalText,
 	type CanonicalTemplate,
 	catchRefusal,
 	omitSourceLocs,
 	Refusal,
-	unwrap,
 	writeCanonicalString,
 	writeTemplate
 } from "#compiler/core/canonical.ts"
 import { type CompileError, within } from "#compiler/core/errors.ts"
-import { fingerprintDomain, writeFrame } from "#compiler/core/fingerprint.ts"
+import { type DigestDomain, writeFrame } from "#compiler/core/fingerprint.ts"
 import { ExprId, NodeId, OccurrenceId, ScopeId, VarId } from "#compiler/core/ids.ts"
 import { messageChunk, Sha256Messages } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
@@ -857,7 +856,11 @@ export class DagDigests {
 	}
 
 	/** The digest under `domain` of what `roots` reach, its enclosing nodes read as `outer` says (OuterNames). */
-	digest(roots: Roots, domain: string, outer: OuterNames): Result.Result<string, CompileError> {
+	digest(
+		roots: Roots,
+		domain: DigestDomain,
+		outer: OuterNames
+	): Result.Result<string, CompileError> {
 		return Result.map(this.#framed(roots, domain, outer, this.#nodeTemplate), (d) => d.digest)
 	}
 
@@ -868,7 +871,7 @@ export class DagDigests {
 	 */
 	closedDigest(
 		root: RelNode,
-		domain: string,
+		domain: DigestDomain,
 		closed: (node: RelNode) => string | undefined
 	): Result.Result<string, CompileError> {
 		const templates = this.#templates
@@ -888,7 +891,7 @@ export class DagDigests {
 	 * (`positional`), and those columns in their places' order: what two sub-queries built alike share, and what each
 	 * reads outside.
 	 */
-	positional(roots: Roots, domain: string): Result.Result<PositionalDigest, CompileError> {
+	positional(roots: Roots, domain: DigestDomain): Result.Result<PositionalDigest, CompileError> {
 		return this.#framed(roots, domain, "positional", this.#nodeTemplate)
 	}
 
@@ -896,23 +899,21 @@ export class DagDigests {
 	 * (#digest). */
 	#framed(
 		roots: Roots,
-		domain: string,
+		domain: DigestDomain,
 		outer: OuterNames,
 		template: (node: RelNode) => Template
 	): Result.Result<PositionalDigest, CompileError> {
-		return Result.flatMap(fingerprintDomain(domain), (line) => {
-			const digested = this.#digest(roots, line, outer, template)
-			if (!digested.ok) {
-				this.#messages.discard()
-			}
-			return digested
-		})
+		const digested = this.#digest(roots, domain, outer, template)
+		if (!digested.ok) {
+			this.#messages.discard()
+		}
+		return digested
 	}
 
 	/** The digest of a framed table (digest), refused where its form is, its message then left half written. */
 	#digest(
 		roots: Roots,
-		line: WellFormedText,
+		domain: DigestDomain,
 		outer: OuterNames,
 		nodeTemplate: (node: RelNode) => Template
 	): Result.Result<PositionalDigest, CompileError> {
@@ -948,7 +949,7 @@ export class DagDigests {
 				occurrenceText: () => undefined
 			}
 			const out = this.#messages.out
-			writeFrame(out, line)
+			writeFrame(out, domain)
 			const start = out.units
 			out.ascii('{"exprs":{')
 			for (const [at, index] of nameOrder(exprs.length).entries()) {
@@ -1172,8 +1173,6 @@ export class ShareKeys {
 	readonly #narrowing: Narrowing
 	readonly #sealed: (node: RelNode) => boolean
 	readonly #messages = new Sha256Messages(messageChunk)
-	/** The share domain's frame line. */
-	readonly #line: WellFormedText
 	/** The longest block text a key writes, past which it is refused: V8's longest string in production. */
 	readonly #limit: number
 	/** Each node's key, worked out once. */
@@ -1201,7 +1200,6 @@ export class ShareKeys {
 		this.#narrowing = narrowing
 		this.#limit = limit
 		this.#sealed = sealed
-		this.#line = unwrap(fingerprintDomain("share"))
 	}
 
 	/** A node's template, a source's as its statement reads it (#narrowing). */
@@ -1421,7 +1419,7 @@ export class ShareKeys {
 		const exprs = block.met.flatMap((m) => (m.kind === "expr" ? [m.expr] : []))
 		const deps = exprs.map((expr) => block.deps(expr))
 		const out = this.#messages.out
-		writeFrame(out, this.#line)
+		writeFrame(out, "share")
 		const start = out.units
 		out.ascii('{"exprs":{')
 		for (const [at, index] of nameOrder(exprs.length).entries()) {
