@@ -12,16 +12,23 @@
  * reads it, a statement before that one may fail first, under another law, and a parameter only a statement the
  * runtime leaves out reads, or no statement reads, is never checked.
  *
- * The box: Admit stores two items. Each of its three staged writes is two strata (ChangeSet.sequence): the first
- * inserts the items of the relation parameter `fresh`, none, one that collides with a stored item's key, or one that
- * does not, so the first stratum's statement is not sent, fails or not; the second reads a parameter of Code,
- * ^[a-z]{1,4}$, that no statement of the first reads:
+ * The box: Admit stores two items and a tag. Each of its five staged writes is two strata (ChangeSet.sequence): the
+ * first inserts the items (or tags) of the relation parameter `fresh`, none, one that collides with a stored key, or one
+ * that does not, so the first stratum's statement is not sent, fails or not; the second reads a parameter of Code,
+ * ^[a-z]{1,4}$, that no statement of the first reads. The three writes of items borrow the unit Shelf, whose borrow
+ * statement, sent in every call, leads their flights, so every parameter's lead is that statement; the two writes of
+ * tags, outside every unit, borrow nothing, so a parameter's lead is the first statement of their own sent wherever it
+ * is exposed, or none:
  *
  * - `picked` inserts into Pick each stored item with the scalar parameter `p` as its code;
  * - `listed` inserts into Pick the one fact of the relation parameter `named`, the second stored item with its code;
  * - `guarded` inserts into Pick each item of the relation parameter `named` with `p` as its code, and every case leaves
  *   `named` out, which holds no facts (adapter/reader/params.ts readParams), so the one statement that reads `p` is left
- *   out (runtime/write/steps.ts needs), and where `fresh` is none too, no statement is sent for the write's facts.
+ *   out (runtime/write/steps.ts needs), and where `fresh` is none too, no statement is sent for the write's facts;
+ * - `stamped` inserts the tag `stampId` with `p` as its code, a statement sent in every call, second in its flight, so
+ *   `p` rides the first stratum's statement too;
+ * - `flagged` inserts each tag of `named` with `p` as its code, `named` left out as `guarded` leaves it, so no statement
+ *   is sent wherever `p` is exposed, and the first stratum's is sent besides to admit it.
  *
  * A fourth, `scanned`, is a ChangeSet of reads alone: it reads back the stored items whose code is `p` under the
  * constant false filter, which leaves `p` unread, so its read-back's admission alone holds a placeholder of it.
@@ -29,11 +36,13 @@
  * Each case draws the write, a staged write's first stratum's items, and the code, inside Code or outside it. The oracle
  * restates the pattern and the key: a code outside Code is refused at bind as ParamRejected, a `paramRejected` CallError
  * whose `param` is the parameter's place (`p`, or `named`'s field `code`), whatever the first stratum does, and nothing
- * is written; otherwise a collision is refused by Item's key; otherwise the write answers, Pick holding exactly the facts
- * it names, `guarded` with no items unchanged, and `scanned` unchanged, reading no item back.
+ * is written; otherwise a collision is refused by the key of Item (or Tag); otherwise the write answers, Pick and Tag
+ * holding exactly the facts it names, `guarded` and `flagged` with no items unchanged, and `scanned` unchanged, reading
+ * no item back.
  *
  * Features: a scalar parameter, and a relation parameter's field, read only by a statement after one that fails; a
- * scalar parameter read only by a statement the runtime leaves out where no other statement is sent; a scalar
+ * scalar parameter read only by a statement the runtime leaves out where no other statement is sent; each of those two
+ * of a scalar in a flight holding no statement sent in every call before its own (the writes of tags); a scalar
  * parameter of a ChangeSet of reads alone that no statement reads; each staged write refused by the first stratum's key
  * with its code inside Code, and accepted; scanned answered.
  *
@@ -60,7 +69,9 @@ import {
 	freshId,
 	freshItem,
 	isCode,
+	stampId,
 	stored,
+	storedTag,
 	admitInstall,
 	admitTemplate
 } from "#test/pg/parameters/admission.fixtures.ts"
@@ -96,7 +107,9 @@ import { withLayer } from "#test/support/with-layer.ts"
  *   with `scanned` and its two situations (lane ROWEVAL, 2026-11-27), its eleven situations were
  *   reached in 29 cases, 16 of them steered, and each of its four kills went red; guarded leaving `named` out and its
  *   fifth kill (lane R27-RELPARAM, 2026-12-01) are unjudged here, the property's need refused at 0a6e28ed by the
- *   borrow checker's read of picked outside every unit (census B9)
+ *   borrow checker's read of picked outside every unit (census B9); with `stamped` and `flagged` (lane M-APPLY,
+ *   2026-12-09, whose flights lead with no borrow, so the second and third kills no longer survive on flights whose
+ *   lead is always their first statement), its seventeen situations were reached in 501 cases, 16 of them steered
  * @decision 13 runs and a steered cap of 40, the budget before guarded and the empty first stratum: each turn of the
  *   steered phase aims at a pending situation and draws a case that reaches it, so the phase stops at 16, within the cap
  * @revalidate a change of its space, aims, situations, kept cases or kills, of its label (the floor stream's seed), or
@@ -110,12 +123,18 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 			"a relation parameter's field read only by a statement after one that fails",
 			"a scalar parameter read only by a statement the runtime leaves out, no statement sent for the write's facts",
 			"a scalar parameter of a ChangeSet of reads alone that no statement reads",
+			"a scalar parameter read only by a statement after one that fails, no statement sent in every call before it",
+			"a scalar parameter read only by a statement the runtime leaves out, no statement of the flight sent in every call",
 			"picked refused by the first stratum's key",
 			"picked accepted",
 			"listed refused by the first stratum's key",
 			"listed accepted",
 			"guarded refused by the first stratum's key",
 			"guarded accepted",
+			"stamped refused by the first stratum's key",
+			"stamped accepted",
+			"flagged refused by the first stratum's key",
+			"flagged accepted",
 			"scanned answered"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		budget: { floor: 4, steered: 40 },
@@ -126,17 +145,26 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 					Effect.provideService(
 						Effect.gen(function* () {
 							const s = yield* Substrate
-							const o = yield* openedIn(Admit, { Item: [...stored] }, admitInstall, taken)
+							const o = yield* openedIn(
+								Admit,
+								{ Item: [...stored], Tag: [storedTag] },
+								admitInstall,
+								taken
+							)
 							const names = o.installed.installation.names
 							const table = (r: string) => printObjectName(names.relation(r))
-							/** Each row Pick holds, its item and its code, in code point order. */
-							const written = Effect.map(
-								s.admin.queryValues(
-									`SELECT ${quoteIdent(names.column("Pick", "item"))}::text, ${quoteIdent(names.column("Pick", "code"))}::text FROM ${table("Pick")}`,
-									[]
-								),
-								(rows) => Arr.map(rows, (row) => Arr.join(Arr.map(row, String), " "))
-							)
+							/** Each row of `relation`, its key field `key` and its code. */
+							const rowsOf = (relation: "Pick" | "Tag", key: "item" | "id") =>
+								Effect.map(
+									s.admin.queryValues(
+										`SELECT ${quoteIdent(names.column(relation, key))}::text, ${quoteIdent(names.column(relation, "code"))}::text FROM ${table(relation)}`,
+										[]
+									),
+									(rows) => Arr.map(rows, (row) => Arr.join(Arr.map(row, String), " "))
+								)
+							/** Each row Pick holds, and each Tag holds, its key and its code. */
+							const written = Effect.all({ Pick: rowsOf("Pick", "item"), Tag: rowsOf("Tag", "id") })
+							const untagged = [`${storedTag.id} ${storedTag.code}`]
 							return yield* Effect.gen(function* () {
 								const db = yield* Db.open(o.served.login.roles.app, {})
 								const freshOf = (first: First) =>
@@ -158,10 +186,20 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 														},
 														facts: {}
 													})
-												: db.workload.guarded.once({
-														params: { fresh: freshOf(k.first), p: k.code },
-														facts: {}
-													})
+												: k.write === "guarded"
+													? db.workload.guarded.once({
+															params: { fresh: freshOf(k.first), p: k.code },
+															facts: {}
+														})
+													: k.write === "stamped"
+														? db.workload.stamped.once({
+																params: { fresh: freshOf(k.first), p: k.code },
+																facts: {}
+															})
+														: db.workload.flagged.once({
+																params: { fresh: freshOf(k.first), p: k.code },
+																facts: {}
+															})
 								).pipe(writeAnswerOf, Effect.result)
 								const param: ParamPlace =
 									k.write === "listed"
@@ -177,23 +215,34 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 									assertVariant(refused, "_tag", "paramRejected", "refused at bind")
 									assert.deepEqual(refused.param, param, "the refusal names the parameter's place")
 									const unwritten = yield* written
-									assert.deepEqual(unwritten, [], "nothing is written")
+									assert.deepEqual(unwritten, { Pick: [], Tag: untagged }, "nothing is written")
 									if (k.write === "scanned") {
 										c.note(
 											"a scalar parameter of a ChangeSet of reads alone that no statement reads"
 										)
 										return
 									}
-									if (k.first === "colliding" && k.write !== "guarded") {
+									if (k.first === "colliding" && k.write === "picked") {
+										c.note("a scalar parameter read only by a statement after one that fails")
+									}
+									if (k.first === "colliding" && k.write === "listed") {
 										c.note(
-											k.write === "picked"
-												? "a scalar parameter read only by a statement after one that fails"
-												: "a relation parameter's field read only by a statement after one that fails"
+											"a relation parameter's field read only by a statement after one that fails"
+										)
+									}
+									if (k.first === "colliding" && k.write === "stamped") {
+										c.note(
+											"a scalar parameter read only by a statement after one that fails, no statement sent in every call before it"
 										)
 									}
 									if (k.first === "none" && k.write === "guarded") {
 										c.note(
 											"a scalar parameter read only by a statement the runtime leaves out, no statement sent for the write's facts"
+										)
+									}
+									if (k.first === "none" && k.write === "flagged") {
+										c.note(
+											"a scalar parameter read only by a statement the runtime leaves out, no statement of the flight sent in every call"
 										)
 									}
 									return
@@ -216,7 +265,7 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 										"the constant false reads no item back"
 									)
 									const unwritten = yield* written
-									assert.deepEqual(unwritten, [], "Pick holds nothing")
+									assert.deepEqual(unwritten, { Pick: [], Tag: untagged }, "nothing is written")
 									c.note("scanned answered")
 									return
 								}
@@ -234,15 +283,17 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 									c.note(`${k.write} refused by the first stratum's key`)
 									return
 								}
-								const unchanged = k.write === "guarded" && k.first === "none"
+								const unchanged =
+									(k.write === "guarded" || k.write === "flagged") && k.first === "none"
 								assert.equal(
 									answer._tag,
 									unchanged ? "unchanged" : "accepted",
 									"the write answers what it changed"
 								)
 								const rows = yield* written
+								const freshTag = k.first === "fresh" ? [`${freshId} ${freshItem.code}`] : []
 								assertThat(
-									rows,
+									rows.Pick,
 									multisetOf(
 										k.write === "picked"
 											? Arr.map(
@@ -257,6 +308,17 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 												: []
 									),
 									"Pick holds the facts the write names"
+								)
+								assertThat(
+									rows.Tag,
+									multisetOf(
+										k.write === "stamped"
+											? [...untagged, ...freshTag, `${stampId} ${k.code}`]
+											: k.write === "flagged"
+												? [...untagged, ...freshTag]
+												: untagged
+									),
+									"Tag holds the facts the write names"
 								)
 								if (!unchanged) {
 									c.note(`${k.write} accepted`)
@@ -283,7 +345,7 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 				file: "packages/engine/src/write/program/admission.ts",
 				original: "at <= lead.end ? [lead.param] : []",
 				replacement: "at === lead.end ? [lead.param] : []",
-				why: "A parameter rides only the first statement the flight sends wherever it is exposed, never the statements before it: picked's p rides its second stratum's statement alone, so a code outside Code after a colliding first stratum is refused by Item's key instead."
+				why: "A parameter rides only the first statement the flight sends wherever it is exposed, never the statements before it: stamped's p rides its second stratum's statement alone, so a code outside Code after a colliding first stratum is refused by Tag's key instead."
 			},
 			{
 				file: "packages/engine/src/write/program/admission.ts",
@@ -291,7 +353,7 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 					"const sentWherever = (p: OwnPlaced, exposed: Needs): boolean => covers(sentWhereOf(p), exposed)",
 				replacement:
 					'const sentWherever = (p: OwnPlaced, exposed: Needs): boolean => p.kind === "own" || covers(sentWhereOf(p), exposed)',
-				why: "Every parameter rides the flight's first statement as its needs stand, sent only where the first stratum has items, and no statement is sent besides: guarded with none sends no statement, so a code outside Code is answered unchanged."
+				why: "Every parameter rides the flight's first statement as its needs stand, sent only where the first stratum has items, and no statement is sent besides: flagged with none sends no statement, so a code outside Code is answered unchanged."
 			},
 			{
 				file: "packages/engine/src/lower/conservative/admission.ts",

@@ -26,7 +26,16 @@ const shelf = 1
 
 const Pick = relation("Pick", { item: Id, code: Code }, ["item"])
 
-export const Admit = schema("Admit", [Item, Pick], [unit("Shelf", { shelf: int4 })])
+/**
+ * A tag, outside every unit: a write that reads and writes tags alone borrows no unit, so its flight holds no statement
+ * sent in every call ahead of its own (the borrow of Shelf every write of items leads with).
+ */
+const Tag = relation("Tag", { id: Id, code: Code }, ["id"])
+
+/** The tag `stamped` writes. */
+export const stampId = toId("00000000-0000-4000-8000-000000000004")
+
+export const Admit = schema("Admit", [Item, Pick, Tag], [unit("Shelf", { shelf: int4 })])
 
 /** The first stratum of each staged write: the items of the relation parameter `fresh`. */
 const freshItems = ChangeSet.empty(Admit).insert(
@@ -35,6 +44,16 @@ const freshItems = ChangeSet.empty(Admit).insert(
 		const fresh = r.relation("fresh", { id: Item.fields.id, code: Code })
 		const { id, code } = v(fresh, "fresh")
 		return r.match(fresh, { id, code }).find({ shelf, id, code })
+	})
+)
+
+/** The first stratum of each staged write of tags: the tags of the relation parameter `fresh`. */
+const freshTags = ChangeSet.empty(Admit).insert(
+	Tag,
+	query(Admit).rule((r) => {
+		const fresh = r.relation("fresh", { id: Tag.fields.id, code: Code })
+		const { id, code } = v(fresh, "fresh")
+		return r.match(fresh, { id, code }).find({ id, code })
 	})
 )
 
@@ -81,6 +100,35 @@ const guarded = ChangeSet.sequence(
 )
 
 /**
+ * The one tag `stampId` with the code `p`: its statement is sent in every call, after the first stratum's, which is sent
+ * only where `fresh` holds a fact, so `p`'s lead is the flight's second statement and rides the first besides.
+ */
+const stamped = ChangeSet.sequence(
+	freshTags,
+	ChangeSet.empty(Admit).insert(
+		Tag,
+		query(Admit).rule((r) => r.find({ id: stampId, code: r.param("p", Code) }))
+	)
+)
+
+/**
+ * Each fact of the relation parameter `named`, a tag, with the code `p`, as `guarded` picks items: every case leaves
+ * `named` out, so no statement of the flight is sent wherever `p` is exposed, and its first, the first stratum's, sent
+ * only where `fresh` holds a fact, is sent besides to admit it.
+ */
+const flagged = ChangeSet.sequence(
+	freshTags,
+	ChangeSet.empty(Admit).insert(
+		Tag,
+		query(Admit).rule((r) => {
+			const named = r.relation("named", { id: Tag.fields.id })
+			const { id } = v(named, "named")
+			return r.match(named, { id }).find({ id, code: r.param("p", Code) })
+		})
+	)
+)
+
+/**
  * A ChangeSet of reads alone, which holds no statement of its own: the stored items whose code is `p`, filtered by the
  * constant false, which leaves `p` unread, so its one read-back, the first statement a call sends, admits `p` as its own
  * (lower/conservative/types.ts ReadBackAdmission `own`).
@@ -101,6 +149,9 @@ export const stored = [
 ] as const
 
 export const freshId = toId("00000000-0000-4000-8000-000000000003")
+
+/** The stored tag, under the first stored item's id, so the colliding first stratum collides with it too. */
+export const storedTag = { id: stored[0].id, code: "abc" } as const
 
 /** The first stratum's item that collides with no stored one. */
 export const freshItem = { id: freshId, code: "xyz" } as const
@@ -134,8 +185,8 @@ export const isCode = (text: string): boolean =>
  */
 export type First = "none" | "fresh" | "colliding"
 
-/** A write of two strata, whose first inserts `fresh`. */
-type Staged = "picked" | "listed" | "guarded"
+/** A write of two strata, whose first inserts `fresh`: items, or, for `stamped` and `flagged`, tags. */
+type Staged = "picked" | "listed" | "guarded" | "stamped" | "flagged"
 
 /** A case: a write of two strata after its first stratum's items, or `scanned`, which has no stratum; and its code. */
 type Case =
@@ -143,7 +194,9 @@ type Case =
 	| { readonly write: "scanned"; readonly code: string }
 
 const caseGen: Gen<Case> = (source) => {
-	const write = source.draw(element(["picked", "listed", "guarded", "scanned"] as const))
+	const write = source.draw(
+		element(["picked", "listed", "guarded", "stamped", "flagged", "scanned"] as const)
+	)
 	return write === "scanned"
 		? { write, code: source.draw(textGen) }
 		: {
@@ -171,6 +224,8 @@ export type Feature =
 	| "a relation parameter's field read only by a statement after one that fails"
 	| "a scalar parameter read only by a statement the runtime leaves out, no statement sent for the write's facts"
 	| "a scalar parameter of a ChangeSet of reads alone that no statement reads"
+	| "a scalar parameter read only by a statement after one that fails, no statement sent in every call before it"
+	| "a scalar parameter read only by a statement the runtime leaves out, no statement of the flight sent in every call"
 	| `${Staged} refused by the first stratum's key`
 	| `${Staged} accepted`
 	| "scanned answered"
@@ -194,19 +249,27 @@ export const caseSpace = steeredAt(caseGen, {
 	"a scalar parameter read only by a statement the runtime leaves out, no statement sent for the write's facts":
 		caseAt("guarded", "none", outsideGen),
 	"a scalar parameter of a ChangeSet of reads alone that no statement reads": scannedAt(outsideGen),
+	"a scalar parameter read only by a statement after one that fails, no statement sent in every call before it":
+		caseAt("stamped", "colliding", outsideGen),
+	"a scalar parameter read only by a statement the runtime leaves out, no statement of the flight sent in every call":
+		caseAt("flagged", "none", outsideGen),
 	"picked refused by the first stratum's key": caseAt("picked", "colliding", insideGen),
 	"picked accepted": caseAt("picked", "fresh", insideGen),
 	"listed refused by the first stratum's key": caseAt("listed", "colliding", insideGen),
 	"listed accepted": caseAt("listed", "fresh", insideGen),
 	"guarded refused by the first stratum's key": caseAt("guarded", "colliding", insideGen),
 	"guarded accepted": caseAt("guarded", "fresh", insideGen),
+	"stamped refused by the first stratum's key": caseAt("stamped", "colliding", insideGen),
+	"stamped accepted": caseAt("stamped", "fresh", insideGen),
+	"flagged refused by the first stratum's key": caseAt("flagged", "colliding", insideGen),
+	"flagged accepted": caseAt("flagged", "fresh", insideGen),
 	"scanned answered": scannedAt(insideGen)
 })
 
 /** How the module's fixture is installed: its label and the programs its login's workload holds. */
 export const admitInstall = Object.freeze({
 	label: "admission",
-	programs: { picked, listed, guarded, scanned }
+	programs: { picked, listed, guarded, stamped, flagged, scanned }
 })
 
 /** Admit installed as `grizzle generate` drafts it, once per member: the template every case clones. */
