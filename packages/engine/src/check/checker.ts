@@ -1262,30 +1262,29 @@ interface ImportJournal {
  * A closed import checked once for its compile (check/session.ts closedImports, Checker `#closedImport`): its root, its
  * own stated orders and merges completed over its own DAG (complete.ts), nothing outside it being in its scope, and
  * what its check recorded beside its nodes, which every check that reads it adopts as its own check of it would have
- * recorded it (`#adopt`): the literal head columns, union arms, delivered headings and carried attachments of its own
- * nodes (`#ownNodes`; a closed import it reads is recorded in its own record, which its readers adopt with it), the
- * closed imports it read by their keys, its declarations (DuplicateIdentity), its searches, and its uses of
+ * recorded it (`#adopt`): its own nodes' facts (NodeFacts, `#ownNodes`; a closed import it reads is recorded in its own
+ * record, which its readers adopt with it), the closed imports it read by their keys, its declarations (DuplicateIdentity), its searches, and its uses of
  * the reader's own parameters, which every reader at its key binds by name alike, so the reader's parameters are
  * typed by them (check/params.ts).
  */
 export interface ClosedImport {
 	readonly node: RelNode
-	readonly literals: ReadonlyArray<readonly [RelNode, Map<string, HeadLiteral>]>
-	readonly unions: ReadonlyArray<readonly [RelNode, UnionArms]>
-	readonly delivered: ReadonlyArray<readonly [RelNode, Heading]>
-	readonly attached: ReadonlyArray<readonly [RelNode, ReadonlySet<string>]>
+	readonly facts: NodeFacts
 	readonly imports: ReadonlyArray<readonly [ClosedImportKey, RelNode]>
 	readonly declared: ReadonlyArray<Declared>
 	readonly searches: ReadonlyArray<readonly [SearchKey, RelNode]>
 	readonly uses: ReadonlyArray<ParamUse>
 }
 
-/** What a check recorded beside a closed import's own nodes (Checker `#nodeFacts`), each fact under its node. */
+/**
+ * What a check recorded beside a closed import's own nodes (Checker `#nodeFacts`), each fact under its node: their
+ * literal head columns, union arms, delivered headings and carried attachments.
+ */
 interface NodeFacts {
-	readonly literals: Array<readonly [RelNode, Map<string, HeadLiteral>]>
-	readonly unions: Array<readonly [RelNode, UnionArms]>
-	readonly delivered: Array<readonly [RelNode, Heading]>
-	readonly attached: Array<readonly [RelNode, ReadonlySet<string>]>
+	readonly literals: ReadonlyArray<readonly [RelNode, ReadonlyMap<string, HeadLiteral>]>
+	readonly unions: ReadonlyArray<readonly [RelNode, UnionArms]>
+	readonly delivered: ReadonlyArray<readonly [RelNode, Heading]>
+	readonly attached: ReadonlyArray<readonly [RelNode, ReadonlySet<string>]>
 }
 
 /**
@@ -1306,7 +1305,7 @@ export class Checker {
 	 * The literal head columns of every arm node, for typing a bare one by its position in a union, for discriminants
 	 * and for narrowing a matched union.
 	 */
-	readonly #literals = new Map<RelNode, Map<string, HeadLiteral>>()
+	readonly #literals = new Map<RelNode, ReadonlyMap<string, HeadLiteral>>()
 	/** The arms of every union node, for flattening a further rule and for narrowing a matched union. */
 	readonly #unions = new Map<RelNode, UnionArms>()
 	/**
@@ -3404,16 +3403,13 @@ export class Checker {
 		const standIns =
 			node === built ? undefined : new Map(this.#ownNodes(node).map((n) => [n.id, n] as const))
 		const completed = (n: RelNode): RelNode => standIns?.get(n.id) ?? n
-		const facts: NodeFacts = { literals: [], unions: [], delivered: [], attached: [] }
-		for (const n of nodes) {
-			if (n === built || !this.#importRoots.has(n)) {
-				this.#nodeFacts(n, completed, facts)
-			}
-		}
 		const own = [...this.#searches].slice(searchCount)
 		const imported: ClosedImport = {
 			node,
-			...facts,
+			facts: this.#nodeFacts(
+				nodes.filter((n) => n === built || !this.#importRoots.has(n)),
+				completed
+			),
 			imports: [...reads].map(([key, n]) => [key, completed(n)] as const),
 			declared: checked.declared,
 			searches: [...new Map([...searches, ...own])].map(
@@ -3455,29 +3451,27 @@ export class Checker {
 	}
 
 	/**
-	 * Records what this check recorded beside `node`, a node of a closed import's own, in `facts`, under the node the
-	 * import's completion stands in its place (`completed`).
+	 * What this check recorded beside `nodes`, a closed import's own, each fact under the node the import's completion
+	 * stands in its node's place (`completed`), a union's arms among them.
 	 */
-	#nodeFacts(node: RelNode, completed: (node: RelNode) => RelNode, facts: NodeFacts): void {
-		const at = completed(node)
-		const literals = this.#literals.get(node)
-		if (literals !== undefined) {
-			facts.literals.push([at, literals])
-		}
-		const union = this.#unions.get(node)
-		if (union !== undefined) {
-			facts.unions.push([
-				at,
-				{ arms: mapNonEmpty(union.arms, completed), discriminant: union.discriminant }
-			])
-		}
-		const delivered = this.#delivered.get(node)
-		if (delivered !== undefined) {
-			facts.delivered.push([at, delivered])
-		}
-		const attached = this.#attached.get(node)
-		if (attached !== undefined) {
-			facts.attached.push([at, attached])
+	#nodeFacts(nodes: ReadonlyArray<RelNode>, completed: (node: RelNode) => RelNode): NodeFacts {
+		/** The fact `table` holds for each of `nodes` it holds one for, under its completed node, in their order. */
+		const at = <Fact>(table: ReadonlyMap<RelNode, Fact>): ReadonlyArray<readonly [RelNode, Fact]> =>
+			nodes.flatMap((n) => {
+				const fact = table.get(n)
+				return fact === undefined ? [] : [[completed(n), fact] as const]
+			})
+		return {
+			literals: at(this.#literals),
+			unions: at(this.#unions).map(
+				([n, union]) =>
+					[
+						n,
+						{ arms: mapNonEmpty(union.arms, completed), discriminant: union.discriminant }
+					] as const
+			),
+			delivered: at(this.#delivered),
+			attached: at(this.#attached)
 		}
 	}
 
@@ -3511,16 +3505,16 @@ export class Checker {
 	 * of those it has not read with its own record's, in the compile's table for this check's reading.
 	 */
 	#adoptNodes(imported: ClosedImport): void {
-		for (const [node, literals] of imported.literals) {
+		for (const [node, literals] of imported.facts.literals) {
 			this.#literals.set(node, literals)
 		}
-		for (const [node, union] of imported.unions) {
+		for (const [node, union] of imported.facts.unions) {
 			this.#unions.set(node, union)
 		}
-		for (const [node, delivered] of imported.delivered) {
+		for (const [node, delivered] of imported.facts.delivered) {
 			this.#delivered.set(node, delivered)
 		}
-		for (const [node, attached] of imported.attached) {
+		for (const [node, attached] of imported.facts.attached) {
 			this.#attached.set(node, attached)
 		}
 		for (const [key] of imported.imports) {
@@ -4069,7 +4063,7 @@ export class Checker {
 		return this.#literals.get(node)
 	}
 
-	setLiterals(node: RelNode, literals: Map<string, HeadLiteral>): void {
+	setLiterals(node: RelNode, literals: ReadonlyMap<string, HeadLiteral>): void {
 		if (literals.size > 0) {
 			this.#literals.set(node, literals)
 		}
