@@ -2711,9 +2711,9 @@ const walkSituation = {
  * WalkFilter), a walk at `e = $1` around the points its level excludes b at, from a bound of b or none, beside another
  * filter or none, and one by the arms of an OR, is the UNION ALL of seeks, each its own ORDER BY b, a and LIMIT `$9`,
  * `$9 + $8` past the OFFSET, every condition of the read its own; a DISTINCT level's split takes none, its level's
- * DISTINCT reading every row; a walk no condition bounds beside a filter its scan reads of each entry, `e <> $1` or S's
- * EXISTS, gives way to T read whole; and a walk of no filter, of a filter its partial index holds, from a bound of b, a
- * page's seek, or at an equality, beside a filter, walks, one read. T's scans and requests are each case's
+ * DISTINCT reading every row; a walk no condition bounds beside a filter its scan reads of each entry, `e <> $1`, gives
+ * way to T read whole; and a walk of no filter, of a filter its partial index holds, of S's EXISTS alone, from a bound
+ * of b, a page's seek, or at an equality, beside a filter, walks, one read. T's scans and requests are each case's
  * (bind.fixtures.ts walkReads), and a row of T, each of b, d, e and f 0, 1 or NULL and each placeholder 0, 1 or 2, is
  * in exactly one seek of a split where the level's condition holds it, and in none else.
  *
@@ -2832,6 +2832,12 @@ export const aFilteredTakeWalksEachSeekToItsRowsAndReadsInNoOrderWhereNothingBou
 						"\t\t\tthis.#walkFilter(table, written, pools.flat(), stated.flat(), classes, enclosing)\n",
 					replacement: "\t\t\tfalse\n",
 					why: "A walk no condition bounds is kept beside its filter: T walked whole through (b, a) at `e <> $1` reads every entry the filter rejects before $9 rows are out, as many as the index holds."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: '\t\t\t\tc.kind !== "exists" &&\n',
+					replacement: "",
+					why: "An existence test read as a filter of each entry the walk passes: the take of T beside S's EXISTS alone, whose every plan tests each row T's own conditions admit, gives way to T read whole, its rows sorted above it."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",

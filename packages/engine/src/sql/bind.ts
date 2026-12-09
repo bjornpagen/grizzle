@@ -7138,12 +7138,13 @@ class Binder {
 		 * (`#walkFilter`): such a walk reads every entry the filter rejects before k rows are out, as many as its index
 		 * holds, where the page law holds the take's walk to the rows its own conditions admit, the k it returns where its
 		 * filter tests its own row, 2 × (h + k) pages (test/pg/physical/page-law.ts ownKey, admitted); so the walk is
-		 * refused, and the read is reached as no order shapes it, its rows sorted above it. Read whole, the scan reads at
-		 * most the heap's pages, the bound of a scan asked every row, where its filter tests each row against another
-		 * relation alone; through its partial index (`predicate`), every row it admits and no other; split, each seek
-		 * through its index (TAKE-WALK-OTHER-BOUNDS in docs/open-work.md). A walk its conditions bound keeps its filter:
-		 * read in no order, the range they bound reads each entry the filter rejects as well, and sorts every row it keeps,
-		 * where the walk stops once k rows are out; a page's seek walks.
+		 * refused, and the read is reached as no order shapes it, its rows sorted above it. A walk whose filter is an
+		 * existence test alone walks: it tests the rows its own conditions admit, which the law pays. Read whole, the scan
+		 * reads at most the heap's pages, the bound of a scan asked every row; through its partial index (`predicate`),
+		 * every row it admits and no other; split, each seek through its index (TAKE-WALK-OTHER-BOUNDS in
+		 * docs/open-work.md). A walk its conditions bound keeps its filter: read in no order, the range they bound reads
+		 * each entry the filter rejects as well, and sorts every row it keeps, where the walk stops once k rows are out; a
+		 * page's seek walks.
 		 */
 		const ordered = reach(order)
 		const { access, points, split } =
@@ -7441,12 +7442,13 @@ class Binder {
 
 	/**
 	 * Whether a walk of `table`, written `written`, reads a conjunct of `conjuncts` as a filter of each entry it passes
-	 * (Binder `tableEntry`): a conjunct of the read and values its level fixes alone, those of the relations `enclosing`
-	 * holds, that no partial index of the read's predicate holds (`rowConjuncts` of its own conjuncts `stated`, where the
-	 * binding asks one, `#planning`). A SubPlan's (an EXISTS, Binder `#renamerUnder` `existing`) tests each row against
-	 * another relation's rows, read and discarded alike. A NOT EXISTS is read as one: PostgreSQL makes an anti join of
-	 * some, the walk that join's outer input, each row it passes one it returns, but its query as bound decides which
-	 * (`#anti`), after the read, so the walk gives way to a read the page law holds whatever joins it.
+	 * (Binder `tableEntry`): a conjunct of the read's own row and values its level fixes alone, those of the relations
+	 * `enclosing` holds, that no partial index of the read's predicate holds (`rowConjuncts` of its own conjuncts
+	 * `stated`, where the binding asks one, `#planning`). An existence test (`exists`, an EXISTS or a NOT EXISTS) is no
+	 * such filter: it tests each row the walk reaches against another relation's rows, as a SubPlan of the walk's filter
+	 * (Binder `#renamerUnder` `existing`) or, for some NOT EXISTS, as an anti join whose outer input the walk is
+	 * (`#anti`), and every plan of the read tests each row its own conditions admit, so the walk pays for exactly the
+	 * rows the test must read (test/pg/physical/page-law.ts `admitted`, `ownKey` under a Limit).
 	 */
 	#walkFilter(
 		table: BindTable,
@@ -7459,6 +7461,7 @@ class Binder {
 		const held = this.#planning() ? rowConjuncts(table, written, stated, classes()) : []
 		return conjuncts.some(
 			(c) =>
+				c.kind !== "exists" &&
 				freeQualifiersOf(c).has(written) &&
 				[...freeQualifiersOf(c)].every((a) => a === written || enclosing(a)) &&
 				!held.includes(c)

@@ -3126,8 +3126,8 @@ const pointedWalk = (seeks: number): WalkRead => ({
  * The read of the take under each filter (WalkRead): T walked in b's order through its index (b, a), one read, where no
  * condition is a filter of the walk's entries (`none`), its partial index of `e > a` holding its one (`held`), from a
  * bound of b (`started`) or a page's seek (`paged`), and its index (e, b, a) at `e = $1` (`keyed`), each a filter
- * its index condition starts or fixes; T read whole, a filter of every row, where no condition bounds a walk beside its
- * filter (`unheld`, `exists`, S read at its key for each row); split into a walk of each gap between its points
+ * its index condition starts or fixes, and beside an existence test alone (`exists`, S read at its key for each row it
+ * walks); T read whole, a filter of every row, where no condition bounds a walk beside its filter (`unheld`); split into a walk of each gap between its points
  * (`point`, `points`, `bounded`, `beside`) and of each arm of its OR (`arms`), each taking its own rows; and a DISTINCT
  * level's range of (e, b) split into a seek of each gap, which take none (`distinct`).
  */
@@ -3141,8 +3141,8 @@ export const walkReads: Readonly<Record<WalkFilter, WalkRead>> = {
 	},
 	unheld: { scans: ["seq"], requests: [], seeks: 1, takes: false },
 	exists: {
-		scans: ["index at k", "seq"],
-		requests: ["S key lookup k fixed 1"],
+		scans: ["index at k", "index"],
+		requests: ["S key lookup k fixed 1", "T take seek b,a fixed 0"],
 		seeks: 1,
 		takes: false
 	},
