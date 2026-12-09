@@ -28,7 +28,7 @@ import {
  *
  * An open reads the installation's secret, sends the LISTEN, then checks the slot: one that stands means every change
  * committed from then on is decoded, and its keys fanned out once visible (live/leader.ts), which is the source's
- * specification. A slot that does not stand yet holds the open, since a read begun before the slot stands could miss a change
+ * specification. A slot that does not stand yet, none or one standing invalidated, holds the open, since a read begun before the slot stands could miss a change
  * no slot decodes: it waits for the next `stands` a leader fans out once it holds the slot, the process's own candidacy
  * among them, which the open starts where none runs, and checks again. The LISTEN comes before each check, so a slot
  * made after a check is one whose `stands` the open hears, and the open waits on nothing but that: it checks the slot
@@ -284,9 +284,9 @@ export const fanoutSource = (
 							session,
 							preparedStatement(candidate.source.check, [slot])
 						)
-						const check = slotCheckOf(checked)
-						if (check.kind === "stands") {
-							return check.at
+						const { slot: found } = slotCheckOf(checked)
+						if (found.kind === "stands") {
+							return found.at
 						}
 						yield* Deferred.await(heard)
 						stands.next = Deferred.makeUnsafe<void>()

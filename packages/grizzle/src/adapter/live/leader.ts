@@ -43,6 +43,7 @@ import {
 	type Notification,
 	parseLiveSecret,
 	parseSenderDeadline,
+	parseSlotState,
 	parseSnapshot,
 	parseWalPosition,
 	placement,
@@ -51,6 +52,7 @@ import {
 	sealNonce,
 	sealNonceBytes,
 	type SenderDeadline,
+	type SlotState,
 	type Snapshot,
 	textArrayParam,
 	textParam,
@@ -69,8 +71,8 @@ import type { ServedLive, ServedSession } from "#compiler/plan/serve.ts"
  * Leading, where no slot stands, or one stands invalidated, it fans out `invalidated` of the WAL position its slot check
  * read (live/notify.ts WalPosition), since a slot made now holds no change from before it, so a live read registered
  * over an earlier slot must end, and none registered over the slot it then makes: that slot stands past the position
- * (live/listen.ts heardInvalidation). Then it makes the slot, which fails
- * where an invalidated one still stands. Holding the slot, made or found, it fans out `stands`, which releases every
+ * (live/listen.ts heardInvalidation). Then it drops an invalidated slot, since PostgreSQL makes none of a name one
+ * holds, and makes the slot (making). Holding the slot, made or found, it fans out `stands`, which releases every
  * source waiting for the slot (live/listen.ts), a candidacy that made the slot and ended before it said so among them,
  * since the next one says so; then streams the slot from the position it last confirmed. Each transaction arrives whole at its commit (live/pgoutput.ts, live/changes.ts), and a round takes every
  * transaction that arrived while the round before it ran, so rounds are paced by the stream and the fan-out alone:
@@ -188,6 +190,7 @@ export interface Candidacy {
 	readonly source: Extract<ServedLive, { readonly kind: "source" }>
 	readonly slot: string
 	readonly createSlot: ReplicationCommand
+	readonly dropSlot: ReplicationCommand
 	readonly start: ReplicationCommand
 	readonly tables: LiveTables
 }
@@ -205,30 +208,45 @@ export const secretOf = (
 }
 
 /**
- * What the source's slot check answered (ServedLive `check`): the slot standing at its position, its
- * confirmed_flush_lsn, or none standing, beside the WAL's insert position as the check read it, the position an
- * invalidation names (live/notify.ts WalPosition).
+ * What the source's slot check answered (ServedLive `check`): the slot's state (engine live/replication.ts SlotState),
+ * beside the WAL's insert position as the check read it, the position an invalidation names (live/notify.ts
+ * WalPosition).
  */
-export type SlotCheck =
-	| { readonly kind: "stands"; readonly at: WalPosition }
-	| { readonly kind: "absent"; readonly now: WalPosition }
+export interface SlotCheck {
+	readonly slot: SlotState
+	readonly now: WalPosition
+}
 
 /**
- * The slot check's one row, read as SlotCheck: an empty first cell where no slot stands. PostgreSQL answers grizzle's
- * own statement, so its answer is converted, never refused (core/trusted.ts): an answer of another shape is a defect.
+ * The slot check's one row, read as SlotCheck. PostgreSQL answers grizzle's own statement, so its answer is converted,
+ * never refused (core/trusted.ts): an answer of another shape is a defect.
  */
 export const slotCheckOf = (rows: ReadonlyArray<ReadonlyArray<string>>): SlotCheck => {
-	const [standing, now] = rows[0] ?? []
-	const position = (text: string | undefined): WalPosition => {
-		const read = text === undefined ? undefined : parseWalPosition(text)
-		if (read?.ok !== true) {
-			defect(`the slot check answers WAL positions, not ${String(text)}`)
-		}
-		return read.value
+	const [state, now] = rows[0] ?? []
+	const slot = state === undefined ? undefined : parseSlotState(state)
+	const position = now === undefined ? undefined : parseWalPosition(now)
+	if (slot?.ok !== true || position?.ok !== true) {
+		defect(
+			`the slot check answers a slot's state and a WAL position, not ${String(state)}, ${String(now)}`
+		)
 	}
-	return standing === ""
-		? { kind: "absent", now: position(now) }
-		: { kind: "stands", at: position(standing) }
+	return { slot: slot.value, now: position.value }
+}
+
+/**
+ * The replication commands a leader makes its slot with, by the state its check found it in: none where it stands; it
+ * dropped, then made, where it stands invalidated, since PostgreSQL makes no slot of a name an invalidated one holds;
+ * made where none stands.
+ */
+const making = (running: Candidacy, slot: SlotState): ReadonlyArray<ReplicationCommand> => {
+	switch (slot.kind) {
+		case "stands":
+			return []
+		case "invalidated":
+			return [running.dropSlot, running.createSlot]
+		case "absent":
+			return [running.createSlot]
+	}
 }
 
 /**
@@ -514,7 +532,7 @@ const streamed = (
 				),
 				(rows) => {
 					const check = slotCheckOf(rows)
-					return check.kind === "stands"
+					return check.slot.kind === "stands"
 						? Effect.fail(refused)
 						: Effect.flatMap(fanout(leading, [{ kind: "invalidated", before: check.now }]), () =>
 								Effect.fail(refused)
@@ -527,7 +545,8 @@ const streamed = (
 /**
  * One candidacy (see the header): the lock waited for on its replication connection alone, so a candidacy waiting for
  * the leadership holds one session of the server, then its ordinary session, and its deadline read on the replication
- * connection, the slot made where none stands and `invalidated` fanned out for it, the secret read, `stands`
+ * connection, the slot made where none stands, or dropped and made where it stands invalidated, and `invalidated`
+ * fanned out for it, the secret read, `stands`
  * fanned out, then the stream and its rounds under the deadline, until either fails or the deadline passes.
  */
 export const candidacy = (running: Candidacy): Effect.Effect<never, LeaderReason> =>
@@ -549,9 +568,12 @@ export const candidacy = (running: Candidacy): Effect.Effect<never, LeaderReason
 				secretOf
 			)
 			const leading: Leading = { session, candidacy: running, secret }
-			if (check.kind === "absent") {
+			const commands = making(running, check.slot)
+			if (Arr.isReadonlyArrayNonEmpty(commands)) {
 				yield* fanout(leading, [{ kind: "invalidated", before: check.now }])
-				yield* replication.run(running.createSlot)
+				for (const command of commands) {
+					yield* replication.run(command)
+				}
 			}
 			yield* fanout(leading, [{ kind: "stands" }])
 			const delivered: Delivered = {

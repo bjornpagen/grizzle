@@ -13,7 +13,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { nominal } from "#compiler/core/brand.ts"
 import { isCanonicalNatural } from "#compiler/core/canonical.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
-import type { LiveTextRefused } from "#compiler/live/notify.ts"
+import { type LiveTextRefused, parseWalPosition, type WalPosition } from "#compiler/live/notify.ts"
 
 declare const replicationCommandBrand: unique symbol
 
@@ -61,6 +61,12 @@ export const createSlotTemplate: SlotText = {
 }
 
 /**
+ * DROP_REPLICATION_SLOT <slot>: the installation's slot dropped where it stands invalidated, so the leader makes it
+ * again; it waits for no walsender, since an invalidated slot streams to none, and the leader holds the leadership.
+ */
+export const dropSlotTemplate: SlotText = { before: "DROP_REPLICATION_SLOT ", after: "" }
+
+/**
  * START_REPLICATION SLOT <slot> LOGICAL 0/0 (...): the slot's decoded changes from the position it last confirmed, which
  * 0/0 asks for, over the publication `publication`, in pgoutput's protocol version 1 (streamOptions).
  */
@@ -101,6 +107,37 @@ export const parseSenderDeadline = (
 		})
 	}
 	return Result.ok(millis === 0 ? noDeadline : { kind: "after", millis })
+}
+
+/**
+ * What the live source's slot check reads of the installation's slot (served/forms.ts ServedLive `check`): `stands` at
+ * its position, its confirmed_flush_lsn, where it is not invalidated; `invalidated`, where it stands invalidated, which
+ * its leader drops and makes again; `absent`, where none stands, which its leader makes.
+ */
+export type SlotState =
+	| { readonly kind: "stands"; readonly at: WalPosition }
+	| { readonly kind: "invalidated" }
+	| { readonly kind: "absent" }
+
+/** The check's cell for a slot that does not stand at a position: words no position's decimal digits spell. */
+export const slotStateWords = { invalidated: "invalidated", absent: "absent" } as const
+
+const invalidatedState: SlotState = { kind: "invalidated" }
+const absentState: SlotState = { kind: "absent" }
+
+/**
+ * The slot state the check's cell states (SlotState): `invalidated`, `absent`, or the position the slot stands at, as
+ * program/live.ts positionText writes one; any other text is refused.
+ */
+export const parseSlotState = (cell: string): Result.Result<SlotState, LiveTextRefused> => {
+	switch (cell) {
+		case slotStateWords.invalidated:
+			return Result.ok(invalidatedState)
+		case slotStateWords.absent:
+			return Result.ok(absentState)
+		default:
+			return Result.map(parseWalPosition(cell), (at) => ({ kind: "stands", at }))
+	}
 }
 
 /**

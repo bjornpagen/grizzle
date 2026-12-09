@@ -83,11 +83,13 @@ export {
 } from "#compiler/live/notify.ts"
 export {
 	parseSenderDeadline,
+	parseSlotState,
 	parseSnapshot,
 	type Placement,
 	placement,
 	type ReplicationCommand,
 	type SenderDeadline,
+	type SlotState,
 	type Snapshot,
 	slotCommand
 } from "#compiler/live/replication.ts"

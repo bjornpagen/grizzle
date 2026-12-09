@@ -99,6 +99,7 @@ const makeLiveSource = (
 					source,
 					slot,
 					createSlot: slotCommand(source.createSlot, slot),
+					dropSlot: slotCommand(source.dropSlot, slot),
 					start: slotCommand(source.start, slot),
 					tables: new Map(Rec.toEntries(source.tables))
 				})

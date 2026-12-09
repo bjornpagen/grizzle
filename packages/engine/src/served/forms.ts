@@ -231,8 +231,9 @@ export interface UncoveredRead {
  * since every watch needs the source, a constant read's for the version notice a migration ends it with. The leader is
  * the one process at a time holding `lock`, sent first on the decoder login's replication connection, which takes
  * simple queries alone, each one of this source's texts: `lock`,
- * `senderTimeout`, and `createSlot` and `start` over the slot's name (SlotCommand). It reads its
- * stream's deadline by `senderTimeout`, creates the slot where `check` finds none, streams its decoded changes by
+ * `senderTimeout`, and `createSlot`, `dropSlot` and `start` over the slot's name (SlotCommand). It reads its
+ * stream's deadline by `senderTimeout`, creates the slot where `check` finds none, drops and creates it where `check`
+ * finds it invalidated, streams its decoded changes by
  * `start`, waits until a `snapshot` sees each decoded transaction, and sends the round's sealed batches by `fanout`. A
  * listener reads `secret`, LISTENs by `listen`, and `check`s that the slot stands, each a named prepared statement.
  *
@@ -249,12 +250,15 @@ export interface UncoveredRead {
  * - `lock`: the session-level advisory lock of the leadership, a simple query;
  * - `senderTimeout`: the replication session's wal_sender_timeout in milliseconds, one row where its unit is `ms`
  *   (live/replication.ts parseSenderDeadline), a simple query;
- * - `createSlot`: CREATE_REPLICATION_SLOT of the slot, and `start`: START_REPLICATION of it from the position it last
- *   confirmed, over the publication, each its text around the slot's name;
- * - `check`: the position the slot stands at in the current database, not invalidated, its confirmed_flush_lsn, or an
- *   empty text where none stands, and the WAL's insert position, each its bytes from 0/0 in decimal (live/notify.ts
- *   WalPosition): a listener's source stands on the slot at its position, and a leader that finds none fans out an
- *   invalidation of the insert position, which names every slot that stood at or before it and none made since;
+ * - `createSlot`: CREATE_REPLICATION_SLOT of the slot, `dropSlot`: DROP_REPLICATION_SLOT of it, and `start`:
+ *   START_REPLICATION of it from the position it last confirmed, over the publication, each its text around the slot's
+ *   name;
+ * - `check`: the state of the slot in the current database (live/replication.ts SlotState), the position it stands at
+ *   where it is not invalidated, its confirmed_flush_lsn, else `invalidated`, or `absent` where none stands, and the
+ *   WAL's insert position, each position its bytes from 0/0 in decimal (live/notify.ts WalPosition): a listener's
+ *   source stands on the slot at its position, and a leader that finds it invalidated or absent fans out an
+ *   invalidation of the insert position, which names every slot that stood at or before it and none made since, then
+ *   drops an invalidated one and makes it;
  * - `snapshot`: the statement's snapshot, pg_current_snapshot's text `xmin:xmax:xip,...` of 64-bit transaction ids,
  *   which the leader places each decoded transaction in (live/replication.ts placement);
  * - `fanout`: a notification on the channel for each payload of `$1::text[]`.
@@ -271,6 +275,7 @@ export type ServedLive =
 			readonly lock: EmittedText
 			readonly senderTimeout: EmittedText
 			readonly createSlot: SlotCommand
+			readonly dropSlot: SlotCommand
 			readonly start: SlotCommand
 			readonly secret: Prepared<EmittedText>
 			readonly check: Prepared<EmittedText>

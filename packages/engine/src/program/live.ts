@@ -3,7 +3,12 @@ import type { Identifier } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import type { LiveSource } from "#compiler/live/notify.ts"
-import { createSlotTemplate, startTemplate } from "#compiler/live/replication.ts"
+import {
+	createSlotTemplate,
+	dropSlotTemplate,
+	slotStateWords,
+	startTemplate
+} from "#compiler/live/replication.ts"
 import { ledgerPublishedTables } from "#compiler/physical/ddl/ledger.ts"
 import type { LiveGap, ServedFootprint, ServedLive } from "#compiler/served/forms.ts"
 import { liveSecretColumn } from "#compiler/sql/ast.ts"
@@ -15,6 +20,7 @@ import {
 	catalogCall,
 	asText,
 	type CatalogExpr,
+	caseWhen,
 	cast,
 	coalesce,
 	eq,
@@ -39,18 +45,28 @@ const positionText = (lsn: CatalogExpr): CatalogExpr =>
 	asText(catalogCall("pg_wal_lsn_diff", [lsn, cast(text("0/0"), "pg_lsn")]))
 
 /**
- * The position the slot of `$1::name` stands at in the current database, not invalidated: its confirmed_flush_lsn
- * (positionText), read from pg_replication_slots, which PUBLIC reads, as every catalog view; no row where none stands.
+ * The state of the slot of `$1::name` in the current database (served/forms.ts ServedLive `check`), read from
+ * pg_replication_slots, which PUBLIC reads, as every catalog view: the position it stands at where it is not
+ * invalidated, its confirmed_flush_lsn (positionText), else `invalidated`; no row where none stands.
  */
-const slotPosition = (): CatalogSelect => {
+const slotState = (): CatalogSelect => {
 	const slot = from("pg_replication_slots", "r")
 	return query(
-		[positionText(slot.col("confirmed_flush_lsn"))],
+		[
+			caseWhen(
+				[
+					{
+						when: eq(coalesce([slot.col("invalidation_reason"), text("")]), text("")),
+						result: positionText(slot.col("confirmed_flush_lsn"))
+					}
+				],
+				text(slotStateWords.invalidated)
+			)
+		],
 		[slot.item],
 		and([
 			eq(slot.col("slot_name"), param(1, "name")),
-			eq(slot.col("database"), catalogCall("current_database", [])),
-			eq(coalesce([slot.col("invalidation_reason"), text("")]), text(""))
+			eq(slot.col("database"), catalogCall("current_database", []))
 		])
 	)
 }
@@ -132,11 +148,12 @@ export const servedLiveOf = (
 			)
 		),
 		createSlot: createSlotTemplate,
+		dropSlot: dropSlotTemplate,
 		start: startTemplate(publication),
 		check: preparedRead(
 			query(
 				[
-					coalesce([scalar(slotPosition()), text("")]),
+					coalesce([scalar(slotState()), text(slotStateWords.absent)]),
 					positionText(catalogCall("pg_current_wal_lsn", []))
 				],
 				[],
