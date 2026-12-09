@@ -251,10 +251,9 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 			},
 			{
 				file: "packages/engine/src/check/checker.ts",
-				original:
-					'\t\t\t\t\t"in",\n\t\t\t\t\t[this.#slotExpr(slot), ...values.map((v) => this.cx.textDigest(v, loc))],\n',
-				replacement: '\t\t\t\t\t"or",\n\t\t\t\t\tvalues.map((v) => eq(slot, v)),\n',
-				why: "A membership's digest is a disjunction of equalities again, which binds no column: the read binds t by its membership alone, so the installation refuses it undigestedText though T declares h (a membership)."
+				original: '\t\tif (fn === "in" && x !== undefined && isNonEmpty(values)) {\n',
+				replacement: "\t\tif (false) {\n",
+				why: "A membership states no digest of its values: the read binds t by its membership alone, so the installation refuses it undigestedText though T declares h (a membership). An OR of h's equalities, the membership's other spelling, is no mutant of it: the binding reads one as the other (sql/bind.ts conjunctsOf), one search of T by h's membership."
 			},
 			{
 				file: "packages/engine/src/physical/access/catalog.ts",
