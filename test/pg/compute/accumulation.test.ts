@@ -84,14 +84,12 @@ export const deliversEveryFloatAndMoneySumAndMeanAsTheExactReferenceStatesItInAn
 					Effect.provideService(
 						Effect.gen(function* () {
 							c.noteAll(situationsOf(k))
-							const schema = yield* held.schema("accumulation")
 							for (const [label, desc] of ledgerQueries) {
 								yield* judged(
 									label,
 									ledgerCase(label, desc, k.entries),
 									conservative,
-									k.perturbation,
-									schema
+									k.perturbation
 								)
 							}
 							const side = catalogLowering(labOptions())
@@ -100,8 +98,7 @@ export const deliversEveryFloatAndMoneySumAndMeanAsTheExactReferenceStatesItInAn
 								"R41 running total",
 								oracleCase("R41 running total", Q.running(Q.plainSelfMatch), facts),
 								side,
-								k.perturbation,
-								schema
+								k.perturbation
 							)
 							assert.ok(appliedRules(side.last()).includes("R41"), "R41 rewrote the running total")
 						}).pipe(Effect.provideService(CurrentPerturbation, k.perturbation)),

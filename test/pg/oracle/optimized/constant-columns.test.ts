@@ -38,7 +38,7 @@ import {
 	plainDifferential,
 	printDifferential
 } from "#test/pg/oracle/optimized/support.ts"
-import { namedPlacement, oracleProperty, PropertyFailed } from "#test/support/oracle/runner.ts"
+import { oracleProperty, PropertyFailed } from "#test/support/oracle/runner.ts"
 
 const constantSituations = [...constantColumnsCases, ...passRules] as const satisfies ReadonlyArray<
 	Reached<ConstantColumnsFeature>
@@ -106,11 +106,7 @@ export const aReferenceReadsAParameterInAColumnsPlaceOnlyWhereEveryRowHoldsThatV
 			check: (k: PropertyCase<ConstantColumnsFeature>) => (c: ConstantColumnsCase) =>
 				Effect.gen(function* () {
 					k.note(c)
-					const placement = yield* namedPlacement("constcols")
-					const o = yield* differentialCase(constantColumnsCase(c), {
-						...plainDifferential,
-						placement
-					})
+					const o = yield* differentialCase(constantColumnsCase(c), plainDifferential)
 					for (const rule of passRules) {
 						if (Arr.some(o.certificates, (c) => c.rule === rule)) {
 							k.note(rule)

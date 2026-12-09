@@ -36,7 +36,7 @@ import {
 	plainDifferential,
 	printDifferential
 } from "#test/pg/oracle/optimized/support.ts"
-import { namedPlacement, oracleProperty, PropertyFailed } from "#test/support/oracle/runner.ts"
+import { oracleProperty, PropertyFailed } from "#test/support/oracle/runner.ts"
 
 /**
  * Rows as the set they are: each row's canonical text, sorted, so one set delivered in any order reads alike. A root
@@ -114,8 +114,7 @@ export const twoFactsApartInAZerosSignAreTwoRowsUnderBothLoweringsCountedTwo = o
 		check: (k: PropertyCase<FactSetFeature>) => (c: FactSetCase) =>
 			Effect.gen(function* () {
 				k.note(`${c.observer} over ${c.carrier}`)
-				const placement = yield* namedPlacement("facts")
-				const o = yield* differentialCase(factSetCase(c), { ...plainDifferential, placement })
+				const o = yield* differentialCase(factSetCase(c), plainDifferential)
 				const rows = Arr.flatMap(o.conservative.statements, (s) => s.rows)
 				const expected = deliveredRows(c.observer)
 				const decided = canonicalTextOf(asSet(rows)) === canonicalTextOf(asSet(expected))

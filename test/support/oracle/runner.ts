@@ -33,21 +33,20 @@ import {
 	Data,
 	Effect,
 	Formatter,
-	MutableHashMap,
 	Option,
-	Order,
 	pipe,
 	Record as Rec,
 	Ref,
 	Result,
-	Scope,
+	type Scope,
 	String as Str
 } from "effect"
+import { fromEngine } from "#adapter/engine.ts"
 import { partRuns } from "#adapter/reader/execution.ts"
 import { assembled, cellKindOf, deliveryOf } from "#compiler/codec/delivery.ts"
 import { canonicalTag, catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { identity } from "#compiler/core/identity.ts"
 import { moneyMinorUnits } from "#compiler/ir/carriers.ts"
 import { type Codebook, codecOf, codeOf, type RosterCodec } from "#compiler/ir/codes.ts"
 import { decimalPayload } from "#compiler/ir/decimal.ts"
@@ -69,12 +68,10 @@ import {
 	type SentStatement,
 	type StatementParts
 } from "#compiler/lower/shapes/index.ts"
-import { paramDomainIdentity, servedTypesOf } from "#compiler/physical/ddl/domains.ts"
 import { keyColumns, statementOutput, type StatementRoots } from "#compiler/runtime/lower/tree.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { hexOfText, setText } from "#test/support/closed/bit-text.ts"
 import { filledSql } from "#test/support/compile.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { messageOf } from "#test/support/message.ts"
 import {
 	type Comparison,
@@ -135,11 +132,17 @@ import { statingReference, unobserved } from "#test/support/oracle/reference/eva
 import { noFunctions } from "#test/support/oracle/reference/functions.ts"
 import { renderExpected } from "#test/support/oracle/reference/render.ts"
 import { type DeclineReason, ReferenceUnsupported } from "#test/support/oracle/reference/values.ts"
-import { OracleSeat } from "#test/support/oracle/seat.ts"
+import {
+	OracleSeat,
+	type Refusal,
+	runStaged,
+	type Staged,
+	sqlMessage,
+	staged
+} from "#test/support/oracle/seat.ts"
 import { checkedStatements } from "#test/support/oracle/verify/index.ts"
-import type { PgConnection, PipelineRefused, SqlError } from "#test/support/pg.ts"
+import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import type { WorkerBudgets } from "#test/support/runner.ts"
-import { pgErrorFields } from "#test/support/substrate/errors.ts"
 import {
 	type RolledBack,
 	Substrate,
@@ -150,15 +153,10 @@ import {
 } from "#test/support/substrate/substrate.ts"
 import { outputRows } from "#test/support/wire.ts"
 
-/** A hand-built case with the name its suite reports it by (runLabelledOracle). */
+/** A case with the name its suite reports it by (runLabelledOracle). */
 export interface LabelledCase extends QueryCase {
 	readonly label: string
 }
-
-/** The name an outcome's report opens with: none for a generated case, a hand-built case's label otherwise. */
-type CaseName =
-	| { readonly kind: "unlabelled" }
-	| { readonly kind: "labelled"; readonly label: string }
 
 /** What a lowering lowers: a case, under the physical names of its installation. */
 export interface LoweringInput {
@@ -238,12 +236,73 @@ export const conservative: Lowering = {
 	lower: (input) => Engine.flatMap(conservativeProgram(input), sentConservative)
 }
 
-/** A failure of the harness to run a case: planning, lowering, executing or rendering the reference. */
-class OracleFailure extends Data.TaggedError("OracleFailure")<{
-	readonly stage: "plan" | "lower" | "execute" | "reference"
+/**
+ * The stages of a case's setup, planned on the host and then sent in its reading (runStaged): its installation, its
+ * facts with the settings the first reading runs under, and its facts stored otherwise with the second reading's.
+ */
+type SetupStage = "install" | "facts" | "restored facts"
+
+/** A plan of the case's setup refused on the host, before any statement: its installation's or a stage's facts'. */
+class PlanRefused extends Data.TaggedError("PlanRefused")<{
+	readonly stage: SetupStage
+	readonly refusal: string
+}> {
+	override get message(): string {
+		return `planning the case's ${this.stage} failed: ${this.refusal}`
+	}
+}
+
+/** A statement of the case's setup PostgreSQL refused, at the stage it was staged under, with its text. */
+class SetupRefused extends Data.TaggedError("SetupRefused")<{
+	readonly stage: SetupStage | "reading"
+	readonly refusal: string
+}> {
+	override get message(): string {
+		return `PostgreSQL refused the case's ${this.stage}: ${this.refusal}`
+	}
+}
+
+/** A Lowering the harness could not run: its lowering refused or threw, or PostgreSQL refused its statement. */
+class SideFailed extends Data.TaggedError("SideFailed")<{
 	readonly side: string
-	readonly message: string
-}> {}
+	readonly step: "lower" | "execute"
+	readonly refusal: string
+}> {
+	override get message(): string {
+		return `${this.step} failed on ${this.side}: ${this.refusal}`
+	}
+}
+
+/** The reference could not state the case (ReferenceUnsupported), or PostgreSQL refused to render its rows. */
+class ReferenceFailed extends Data.TaggedError("ReferenceFailed")<{
+	readonly step: "state" | "render"
+	readonly refusal: string
+}> {
+	override get message(): string {
+		return `the reference failed to ${this.step} the case: ${this.refusal}`
+	}
+}
+
+/** A failure of the harness to run a case, never a verdict on a side: its setup's, a Lowering's or the reference's. */
+class OracleFailure extends Data.TaggedError("OracleFailure")<{
+	readonly reason: PlanRefused | SetupRefused | SideFailed | ReferenceFailed
+}> {
+	override get message(): string {
+		return this.reason.message
+	}
+}
+
+/** A refusal of a case's setup statement, at the stage it was staged under (OracleSeat reading, runStaged). */
+const setupRefused = (refusal: Refusal<SetupStage | "reading">): OracleFailure =>
+	new OracleFailure({
+		reason: new SetupRefused({ stage: refusal.stage, refusal: refusal.message })
+	})
+
+const sideFailed = (side: string, step: SideFailed["step"], refusal: string): OracleFailure =>
+	new OracleFailure({ reason: new SideFailed({ side, step, refusal }) })
+
+const referenceFailed = (step: ReferenceFailed["step"], refusal: string): OracleFailure =>
+	new OracleFailure({ reason: new ReferenceFailed({ step, refusal }) })
 
 /** Which side of a comparison a lowered run is: the baseline, or the side judged against it. */
 type SideRole = "left" | "right"
@@ -295,6 +354,22 @@ type SideRun =
 			readonly declines: ReadonlyArray<DeclineReason>
 	  }
 
+/** The lowered runs of a comparison, each with its role: the left side's, and the right's when a Lowering ran it. */
+const loweredSides = (
+	left: LoweredRun,
+	right: SideRun
+): ReadonlyArray<readonly [SideRole, LoweredRun]> => {
+	switch (right.kind) {
+		case "lowered":
+			return [
+				["left", left],
+				["right", right]
+			]
+		case "reference":
+			return [["left", left]]
+	}
+}
+
 /** The reference's statements of a case, and every decline its evaluation met, by reason. */
 interface Stated {
 	readonly statements: ReadonlyArray<ExpectedStatement>
@@ -312,191 +387,30 @@ export interface SecondReading {
 }
 
 export class OracleOutcome extends Data.Class<{
-	/** The case as generated; its facts ran repeated when the perturbation multiplies them. */
+	/** The case as generated; its facts ran repeated when the perturbation it ran under multiplies them. */
 	readonly case: QueryCase
-	/** Its name, which travels beside it. */
-	readonly name: CaseName
+	/** A labelled case's label (runLabelledOracle), which its report opens with; none for an unlabelled one. */
+	readonly name: Option.Option<string>
+	/**
+	 * The perturbation the case ran under: the one drawn, its multiplier 1 when the scaled reference refused it
+	 * (ActiveCase).
+	 */
 	readonly perturbation: Perturbation
 	/** The real installer's plan the case ran on. */
 	readonly plan: RealInstallPlan
 	readonly left: LoweredRun
 	readonly right: SideRun
 	readonly comparison: Comparison
-	/** The second reading every lowered side delivered exactly what it delivered the first time. */
-	readonly again: SecondReading
-}> {}
-
-/**
- * Where a case's schema is installed. Named: under a schema name the test holds, inside the case's own transaction,
- * which rolls the installation back with the rest, so one name serves every case of the test. Installed: once per
- * distinct case schema of the test, committed (Installations), so a case's transaction only loads its facts.
- */
-export type Placement =
-	| { readonly kind: "named"; readonly name: string }
-	| { readonly kind: "installed"; readonly installations: Installations }
-
-export interface RunOptions {
-	/** Where the case's schema is installed: under a unique schema the runner allocates for the case, or a Placement. */
-	readonly schema: { readonly kind: "fresh" } | Placement
-}
-
-/** Setting a case's schema up failed: its plan was refused, or PostgreSQL refused a statement installing it. */
-class InstallationFailed extends Data.TaggedError("InstallationFailed")<{
-	readonly stage: "plan" | "install"
-	readonly message: string
-}> {}
-
-/**
- * The installations of one test: each distinct case schema it meets with each distinct set of types its cases' queries
- * cast their parameters to, installed once and committed under a schema of its own that the substrate allocated in the
- * test's scope, whose finalizer drops the schema's roles and the schema when the test ends. Two case schemas are one
- * when they are structurally equal (Effect's Equal over the GenSchema, from which the plan is derived), and two sets of
- * parameter types are one when they name the same pattern domains and domains (paramTypesKey). An explicit value the
- * test makes (installations) and passes in RunOptions, never a memo.
- *
- * The committed installation runs every statement of its plan, which sets no database default, so the database's
- * settings, the test database's own (test/support/pg.ts testDatabaseSettings), never change.
- */
-export interface Installations {
 	/**
-	 * The plan of `schema`'s installation with the types `params` are cast to, installed and committed the first time the
-	 * test meets the schema with those types.
+	 * The second reading, in which every lowered side delivered exactly what it delivered the first time; none when the
+	 * two sides disagree, which read no second time (runOracle step 5).
 	 */
-	readonly planOf: (
-		schema: GenSchema,
-		params: ReadonlyArray<ParamDecl>
-	) => Effect.Effect<RealInstallPlan, InstallationFailed>
-}
+	readonly again: Option.Option<SecondReading>
+}> {}
 
 /**
- * The plan of `schema`'s installation under the schema `name`, owned by `owner`, installing the types the case's query
- * casts its declared parameters `params` to (install/drafted.ts oraclePlanUnder).
- */
-const planned = (
-	schema: GenSchema,
-	params: ReadonlyArray<ParamDecl>,
-	name: string
-): Effect.Effect<RealInstallPlan, InstallationFailed> => {
-	const plan = oraclePlanUnder(
-		schemaDesc(schema),
-		identity.schema(parsedSchemaName(name)),
-		schemaCodes(schema),
-		params
-	)
-	return plan.ok
-		? Effect.succeed(plan.value)
-		: Effect.fail(new InstallationFailed({ stage: "plan", message: plan.error.message }))
-}
-
-/** A statement of a case's setup, and the stage its refusal is reported under. */
-export interface Staged {
-	readonly stage: string
-	readonly sql: string
-}
-
-/** Each statement under one stage. */
-export const staged = (stage: string, statements: ReadonlyArray<string>): ReadonlyArray<Staged> =>
-	Arr.map(statements, (sql) => ({ stage, sql }))
-
-/**
- * Statements in one flush (PgConnection pipeline), their answers discarded: the first refusal as `failed` reports it, at
- * its statement's stage, with PostgreSQL's message and the statement's text.
- */
-export const runStaged = <E>(
-	session: PgConnection,
-	statements: ReadonlyArray<Staged>,
-	failed: (refusal: { readonly stage: string; readonly message: string }) => E
-): Effect.Effect<void, E> =>
-	session.pipeline(Arr.map(statements, (s) => s.sql)).pipe(
-		Effect.mapError((refused: PipelineRefused) => {
-			const at = elementAt(statements, refused.index, "the refused statement")
-			return failed({ stage: at.stage, message: `${sqlMessage(refused.error)}\n${at.sql}` })
-		}),
-		Effect.asVoid
-	)
-
-/**
- * The types declared parameters `params` are cast to as one key: the identifier of each pattern domain they name and
- * the name of each domain they are typed by, each kind sorted, each once. Two cases of one schema whose keys agree
- * install the same installation.
- */
-const paramTypesKey = (params: ReadonlyArray<ParamDecl>): string => {
-	const types = servedTypesOf("the case's query", params, [])
-	const sortedOnce = (names: ReadonlyArray<string>): string =>
-		Arr.join(Arr.dedupe(Arr.sort(names, Order.String)), " ")
-	return `${sortedOnce(
-		Arr.map(types.patternDomains, (d) => identifierOf(paramDomainIdentity(d.place, d.regex)))
-	)}\n${sortedOnce(Arr.map(types.domains, (c) => c.domain.name))}`
-}
-
-/** A test's Installations, each of its schemas allocated under `label` in the test's scope. */
-const installations = (
-	label: string
-): Effect.Effect<Installations, never, Scope.Scope | OracleSeat> =>
-	Effect.gen(function* () {
-		const scope = yield* Effect.scope
-		const seat = yield* OracleSeat
-		const installed = MutableHashMap.empty<GenSchema, Map<string, RealInstallPlan>>()
-		const install = (schema: GenSchema, params: ReadonlyArray<ParamDecl>, key: string) =>
-			Effect.gen(function* () {
-				const name = yield* Scope.provide(seat.schema(label), scope).pipe(
-					Effect.mapError(
-						(e) => new InstallationFailed({ stage: "install", message: sqlMessage(e) })
-					)
-				)
-				const plan = yield* planned(schema, params, name)
-				yield* runStaged(
-					seat.lasting.connection,
-					staged("install", [
-						...seat.lasting.open,
-						...filledSql(plan.drafted, seat.database),
-						...seat.lasting.close
-					]),
-					({ message }) => new InstallationFailed({ stage: "install", message })
-				)
-				const byTypes = Option.getOrElse(
-					MutableHashMap.get(installed, schema),
-					() => new Map<string, RealInstallPlan>()
-				)
-				byTypes.set(key, plan)
-				MutableHashMap.set(installed, schema, byTypes)
-				return plan
-			})
-		return {
-			planOf: (schema, params) => {
-				const key = paramTypesKey(params)
-				return Option.match(
-					Option.flatMapNullishOr(MutableHashMap.get(installed, schema), (byTypes) =>
-						byTypes.get(key)
-					),
-					{
-						onSome: (plan) => Effect.succeed(plan),
-						onNone: () => install(schema, params, key)
-					}
-				)
-			}
-		}
-	})
-
-/** A test's named placement: a schema name the test holds, allocated under `label` in its scope. */
-export const namedPlacement = (
-	label: string
-): Effect.Effect<Placement, SqlError, Scope.Scope | OracleSeat> =>
-	Effect.gen(function* () {
-		const seat = yield* OracleSeat
-		const name = yield* seat.schema(label)
-		return { kind: "named", name }
-	})
-
-/** A test's installed placement: its Installations, each schema allocated under `label` in its scope. */
-export const installedPlacement = (
-	label: string
-): Effect.Effect<Placement, never, Scope.Scope | OracleSeat> =>
-	Effect.map(installations(label), (i) => ({ kind: "installed", installations: i }))
-
-/**
- * A case's installation as its transaction runs it: the plan its lowerings and facts are planned against, and the
- * statements installing it inside the transaction, none for an installed schema.
+ * A case's installation as its reading runs it: the plan its lowerings and facts are planned against, under a schema
+ * name of the case's own (OracleSeat schema), and the statements installing it.
  */
 export interface CaseInstallation {
 	readonly plan: RealInstallPlan
@@ -504,31 +418,27 @@ export interface CaseInstallation {
 }
 
 /**
- * The installation of a case of `schema` placed by `placement`, installing the types its query casts its declared
- * parameters `params` to (planned).
+ * The installation of a case of `schema` under a schema name of the case's own, installing the types its query casts
+ * its declared parameters `params` to (install/drafted.ts oraclePlanUnder). Its plan sets no database default, so the
+ * database's settings, the test database's own (test/support/pg.ts testDatabaseSettings), never change.
  */
 export const caseInstallation = (
 	schema: GenSchema,
-	params: ReadonlyArray<ParamDecl>,
-	placement: Placement
-): Effect.Effect<CaseInstallation, InstallationFailed, OracleSeat> => {
-	switch (placement.kind) {
-		case "named":
-			return Effect.gen(function* () {
-				const seat = yield* OracleSeat
-				const plan = yield* planned(schema, params, placement.name)
-				return { plan, statements: filledSql(plan.drafted, seat.database) }
-			})
-		case "installed":
-			return Effect.map(placement.installations.planOf(schema, params), (plan) => ({
-				plan,
-				statements: []
-			}))
-	}
-}
-
-/** A unique schema. */
-export const defaultRunOptions: RunOptions = { schema: { kind: "fresh" } }
+	params: ReadonlyArray<ParamDecl>
+): Effect.Effect<CaseInstallation, OracleFailure, OracleSeat> =>
+	Effect.gen(function* () {
+		const seat = yield* OracleSeat
+		const name = yield* seat.schema("oracle")
+		const plan = yield* fromEngine(
+			oraclePlanUnder(schemaDesc(schema), identity.schema(name), schemaCodes(schema), params)
+		).pipe(
+			Effect.mapError(
+				(e) =>
+					new OracleFailure({ reason: new PlanRefused({ stage: "install", refusal: e.message }) })
+			)
+		)
+		return { plan, statements: filledSql(plan.drafted, seat.database) }
+	})
 
 /** A stored value as the loader takes it: its authored value, or its twin spelling (install/literal.ts InputSpelling). */
 export const storedInput = (stored: SpelledValue, type: ScalarType): unknown => {
@@ -589,7 +499,7 @@ interface Conditions {
 export const factSet = (c: QueryCase): FactSet => {
 	const out: Record<string, ReadonlyArray<Readonly<Record<string, unknown>>>> = {}
 	for (const relation of c.schema.relations) {
-		const rows = c.facts[relation.name] ?? []
+		const rows = factsOf(c, relation.name)
 		out[relation.name] = Arr.map(rows, (row) =>
 			Rec.fromEntries(
 				Arr.map(relation.columns, (col, i) => [
@@ -663,24 +573,6 @@ export const inputText = (literal: TypedLiteral, type: ScalarType, codes: Codebo
 	}
 }
 
-const failure = (stage: OracleFailure["stage"], side: string, message: string) =>
-	new OracleFailure({ stage, side, message })
-
-/** A refusal of a case's setup statement: an execution failure of the stage it was staged under. */
-const executeFailure = (refusal: {
-	readonly stage: string
-	readonly message: string
-}): OracleFailure => failure("execute", refusal.stage, refusal.message)
-
-/** A failure of a statement as one line: PostgreSQL's SQLSTATE, message and DETAIL, or the error's own message. */
-export const sqlMessage = (error: unknown): string => {
-	const fields = pgErrorFields(error)
-	if (fields !== undefined) {
-		return `${fields.code}: ${fields.message}${Option.match(fields.detail, { onNone: () => "", onSome: (detail) => ` (${detail})` })}`
-	}
-	return messageOf(error)
-}
-
 /** The text of each placeholder of a statement. */
 const paramValues = (
 	c: QueryCase,
@@ -691,7 +583,7 @@ const paramValues = (
 	for (const slot of statement.params) {
 		const value = slotValue(c, slot)
 		if (value === undefined) {
-			return Result.fail(failure("execute", side, `no value for a ${slot.kind} placeholder`))
+			return Result.fail(sideFailed(side, "execute", `no value for a ${slot.kind} placeholder`))
 		}
 		out.push(value)
 	}
@@ -815,15 +707,15 @@ export const runProgram = (
 		const text = program.statement.sql.text
 		const params = yield* Effect.fromResult(paramValues(c, program.statement, name))
 		const parts = yield* sentRows(session, program, text, params, bound).pipe(
-			Effect.mapError((e) => failure("execute", name, `${sqlMessage(e)}\n${text}`))
+			Effect.mapError((e) => sideFailed(name, "execute", `${sqlMessage(e)}\n${text}`))
 		)
 		const statements: Array<StatementRows> = []
 		for (const { labeled, rows } of parts) {
 			const part = labeled.statement
 			if (part.fused.length > 0) {
-				return yield* failure(
-					"execute",
+				return yield* sideFailed(
 					name,
+					"execute",
 					`${labeled.label}: a fused attachment, whose rows the runner compares none of`
 				)
 			}
@@ -841,6 +733,7 @@ export const runProgram = (
 		return { name, statements }
 	})
 
+/** A Lowering's program of a case under `names`: its refusal, or a throw of its own, a failure of the harness. */
 const lowerSide = (
 	lowering: Lowering,
 	c: QueryCase,
@@ -848,10 +741,10 @@ const lowerSide = (
 ): Effect.Effect<SentProgram, OracleFailure> =>
 	Effect.try({
 		try: () => lowering.lower({ case: c, names }),
-		catch: (e) => failure("lower", lowering.name, messageOf(e))
+		catch: (e) => sideFailed(lowering.name, "lower", messageOf(e))
 	}).pipe(
 		Effect.flatMap((r) =>
-			r.ok ? Effect.succeed(r.value) : Effect.fail(failure("lower", lowering.name, r.error.message))
+			fromEngine(r).pipe(Effect.mapError((e) => sideFailed(lowering.name, "lower", e.message)))
 		)
 	)
 
@@ -860,9 +753,12 @@ const lowerSide = (
  * never from the program it is compared with, so a program that drops, adds or misnames a statement,
  * or types a column differently, is a structural difference of the comparison. A case the evaluator does not evaluate
  * is the ReferenceUnsupported it throws; over facts repeated `multiplier` times, so is one past the scaled reference's
- * rows (evaluate.ts ScaledReference).
+ * rows (evaluate.ts ScaledReference, its refusal `scaledPast`). Anything else it throws is a defect, and stays one.
  */
-const referenceStatements = (c: QueryCase, multiplier: number): Result.Result<Stated, unknown> => {
+const referenceStatements = (
+	c: QueryCase,
+	multiplier: number
+): Result.Result<Stated, ReferenceUnsupported> => {
 	const declines: Array<DeclineReason> = []
 	try {
 		const ref = statingReference(
@@ -883,12 +779,12 @@ const referenceStatements = (c: QueryCase, multiplier: number): Result.Result<St
 		)
 		return Result.succeed({ statements: expectedStatements(ref, c.query.dag.roots[0]), declines })
 	} catch (e) {
-		return Result.fail(e)
+		if (e instanceof ReferenceUnsupported) {
+			return Result.fail(e)
+		}
+		throw e
 	}
 }
-
-const referenceFailure = (e: unknown): OracleFailure =>
-	failure("reference", reference.name, messageOf(e))
 
 /** The reference's run: its statements' rows, spelled by PostgreSQL's output functions at the query's column types. */
 const referenceRun = (
@@ -897,33 +793,123 @@ const referenceRun = (
 	plan: InstallPlan
 ): Effect.Effect<Run, OracleFailure> =>
 	renderExpected(session, plan, expected).pipe(
-		Effect.mapError((e) => failure("reference", reference.name, `rendering: ${sqlMessage(e)}`))
+		Effect.mapError((e) => referenceFailed("render", sqlMessage(e)))
 	)
 
+/** The right side of a case as it runs: the reference's statements, computed on the host, or a Lowering. */
+type RightSide =
+	| { readonly kind: "reference"; readonly stated: Stated }
+	| { readonly kind: "lowering"; readonly lowering: Lowering }
+
 /**
- * Runs `opening` and then the body as one reading of the case (OracleSeat reading): in a transaction of its own, or
- * under a savepoint of the case's transaction, opened in one flush with the opening statements and undone after the
- * body. No statement of it has a deadline: a statement that never ends is a hang, which the case's hang guard (caseHang)
- * reports, cancelling the statement it interrupts (pg.ts), and no verdict rests on how long a statement took.
+ * A case as both sides run it, resolved once, before any SQL: its facts repeated under fresh keys when its perturbation
+ * multiplies them, the perturbation both readings run under, and its right side. The scaled reference completes only so
+ * many region rows, which repeated facts can pass (its refusal `scaledPast`): such a case runs with its facts as
+ * generated and its multiplier 1, for both sides and both readings alike, its outcome naming that perturbation.
  */
-const inRolledBackTransaction = <A, E>(
-	opening: ReadonlyArray<Staged>,
-	body: (session: PgConnection) => Effect.Effect<A, E>
-): Effect.Effect<A, E | OracleFailure, OracleSeat> =>
-	Effect.scoped(
-		Effect.gen(function* () {
-			const seat = yield* OracleSeat
-			const reading = yield* seat.reading
-			const session = reading.connection
-			return yield* runStaged(
-				session,
-				[...Arr.map(reading.open, (sql) => ({ stage: "setup", sql })), ...opening],
-				executeFailure
-			).pipe(
-				Effect.andThen(body(session)),
-				Effect.ensuring(Effect.ignore(session.pipeline(reading.close)))
-			)
+interface ActiveCase {
+	readonly case: QueryCase
+	readonly perturbation: Perturbation
+	readonly right: RightSide
+}
+
+/** The case `input` drawn under `perturbation`, as both sides run it against `right` (ActiveCase). */
+const activeCase = (
+	input: QueryCase,
+	perturbation: Perturbation,
+	right: RunnerSide
+): Effect.Effect<ActiveCase, OracleFailure> => {
+	const multiplied: QueryCase = {
+		...input,
+		facts: multiplyFacts(input.schema, input.facts, perturbation.multiplier)
+	}
+	if (!isReference(right)) {
+		return Effect.succeed({
+			case: multiplied,
+			perturbation,
+			right: { kind: "lowering", lowering: right }
 		})
+	}
+	const stated = referenceStatements(multiplied, perturbation.multiplier)
+	if (Result.isSuccess(stated)) {
+		return Effect.succeed({
+			case: multiplied,
+			perturbation,
+			right: { kind: "reference", stated: stated.success }
+		})
+	}
+	const refusal = stated.failure
+	switch (refusal.refusal.kind) {
+		case "unsupported":
+			return Effect.fail(referenceFailed("state", refusal.message))
+		case "scaledPast":
+			return Effect.fromResult(referenceStatements(input, 1)).pipe(
+				Effect.mapBoth({
+					onFailure: (e) => referenceFailed("state", e.message),
+					onSuccess: (asGenerated): ActiveCase => ({
+						case: input,
+						perturbation: { ...perturbation, multiplier: 1 },
+						right: { kind: "reference", stated: asGenerated }
+					})
+				})
+			)
+	}
+}
+
+/** The right side of a case with what it runs: the reference's statements, or a Lowering with its program. */
+type RightPlan =
+	| { readonly kind: "reference"; readonly stated: Stated }
+	| { readonly kind: "lowered"; readonly lowering: Lowering; readonly program: SentProgram }
+
+/**
+ * What each side's statement is read to: one row past every row the reference states, since a statement that delivers
+ * more has already disagreed with it; every row when two Lowerings meet, which state no count beforehand.
+ */
+const boundOf = (right: RightPlan): RowBound => {
+	switch (right.kind) {
+		case "reference":
+			return {
+				kind: "atMost",
+				rows: Arr.reduce(right.stated.statements, 1, (n, st) => n + st.rows.length)
+			}
+		case "lowered":
+			return everyRow
+	}
+}
+
+/** The right side's run of a case on `session`: the reference's rows rendered, or its Lowering's program run. */
+const rightRun = (
+	session: PgConnection,
+	c: QueryCase,
+	right: RightPlan,
+	plan: RealInstallPlan,
+	bound: RowBound
+): Effect.Effect<SideRun, OracleFailure> => {
+	switch (right.kind) {
+		case "reference":
+			return Effect.map(referenceRun(session, right.stated.statements, plan), (run): SideRun => ({
+				kind: "reference",
+				run,
+				declines: right.stated.declines
+			}))
+		case "lowered":
+			return Effect.map(
+				runProgram(session, c, right.program, right.lowering.name, bound),
+				(run): SideRun => ({ kind: "lowered", run, program: right.program })
+			)
+	}
+}
+
+/** The statements loading a case's facts under its installation's plan, planned on the host under `stage`. */
+const plannedFacts = (
+	plan: RealInstallPlan,
+	c: QueryCase,
+	stage: "facts" | "restored facts"
+): Effect.Effect<ReadonlyArray<string>, OracleFailure> =>
+	fromEngine(factStatements(plan, factSet(c))).pipe(
+		Effect.mapError(
+			(e) => new OracleFailure({ reason: new PlanRefused({ stage, refusal: e.message }) })
+		)
 	)
 
 /**
@@ -932,30 +918,29 @@ const inRolledBackTransaction = <A, E>(
  * runOracle(case, left, right) runs one generated case on PostgreSQL 19 and compares two sides of it:
  *
  * 1. install the case's schema with the real installer, packages/engine/src/physical/install presented as the oracle's
- *    plan (install/real.ts, adopted after test/pg/physical's equivalence check of the two installers), where its
- *    Placement says: under the test's schema name inside the case's transaction, or once for the test, committed
- *    (Installations); and load the facts as typed literal INSERTs (install/load.ts), BEGIN, the installation, the facts,
- *    ANALYZE and the planner settings sent in one flush;
- * 2. lower the query with the left Lowering and run every statement of its program in order, each placeholder filled
- *    from the case's parameter values, a relation parameter as its arrays, and an attachment's parent keys
- *    from the rows its parent statement delivered, capturing each statement's rows as raw
- *    output-function text (install/capture.ts);
+ *    plan (install/real.ts, adopted after test/pg/physical's equivalence check of the two installers), under a schema
+ *    name of the case's own (caseInstallation), and load the facts as typed literal INSERTs (install/load.ts): the
+ *    installation, the facts, ANALYZE and the planner settings sent in one flush with the savepoint the case's reading
+ *    runs under (OracleSeat reading);
+ * 2. lower the query with the left Lowering and run its program's one statement (shapes/index.ts PartedStatement), each
+ *    placeholder filled from the case's parameter values, a relation parameter as its arrays, capturing its rows as raw
+ *    output-function text (install/capture.ts) and dividing them into its parts' runs, each delivered relation's, as
+ *    the runtime divides them (sentRows);
  * 3. do the same with the right side: another Lowering, or the reference evaluator, which derives the statements the
  *    query's delivery defines from the IR alone (one per heading group and per attachment), computes their rows on the
  *    host by definition and spells them by PostgreSQL's output functions at the query's own column types (reference/);
  * 4. compare the two runs statement by statement as raw text sets, and count the rows the right side repeats
- *    (compare.ts);
+ *    (compare.ts); where they disagree the case has its verdict, and reads no second time;
  * 5. read the case a second time against itself, with no reference in the judgment: the first reading's facts and
  *    settings rolled back to a savepoint, the facts stored otherwise through a fresh load (CurrentRestorage: another
  *    storage order, one value in its next twin spelling), and every lowered side run again under the complement of the
- *    first plan's settings (perturb.ts complementOf). An answer is a function of the facts, so where the two sides
- *    agree, a side whose second reading differs from its first fails the case with the verdict InvarianceFailed, never a
- *    harness failure.
+ *    first plan's settings (perturb.ts complementOf). An answer is a function of the facts, so a side whose second
+ *    reading differs from its first fails the case with the verdict InvarianceFailed, never a harness failure.
  *
- * Everything runs in one transaction on one pinned owner session and is rolled back, so a case leaves nothing behind
- * and the next case reuses the schema name, or the installed schema. No statement has a deadline: a mutant whose
- * statement does not terminate is a hang, which the case's hang guard reports, and the mutation tester's own timeout
- * counts.
+ * Everything runs under one savepoint of the case's rolled-back transaction (OracleSeat.rolledBack) and is rolled back
+ * to it, so a case leaves nothing behind. No statement has a deadline: a statement that never ends is a hang, which the
+ * case's hang guard (caseHang) reports, cancelling the statement it interrupts (pg.ts), and the mutation tester's own
+ * timeout counts; no verdict rests on how long a statement took.
  *
  * An oracle property (oracleProperty) draws every case under a plan perturbation drawn with it (perturb.ts), which
  * runOracle applies: the facts repeated under fresh keys, and a subset of planner settings set for the case's
@@ -966,102 +951,51 @@ const inRolledBackTransaction = <A, E>(
 export const runOracle = (
 	input: QueryCase,
 	left: Lowering,
-	right: RunnerSide,
-	options: RunOptions
-): Effect.Effect<OracleOutcome, OracleFailure | InvarianceFailed | SqlError, OracleSeat> =>
-	runNamed(input, { kind: "unlabelled" }, left, right, options)
+	right: RunnerSide
+): Effect.Effect<OracleOutcome, OracleFailure | InvarianceFailed, OracleSeat> =>
+	runNamed(input, Option.none(), left, right)
 
-/** runOracle of a hand-built case its suite names: the outcome's report opens with the case's label. */
+/** runOracle of a case its suite names: the outcome's report opens with the case's label. */
 export const runLabelledOracle = (
 	input: LabelledCase,
 	left: Lowering,
-	right: RunnerSide,
-	options: RunOptions
-): Effect.Effect<OracleOutcome, OracleFailure | InvarianceFailed | SqlError, OracleSeat> =>
-	runNamed(input, { kind: "labelled", label: input.label }, left, right, options)
+	right: RunnerSide
+): Effect.Effect<OracleOutcome, OracleFailure | InvarianceFailed, OracleSeat> =>
+	runNamed(input, Option.some(input.label), left, right)
 
-/** The perturbation's planner settings, for every statement of both sides. */
 const runNamed = (
 	input: QueryCase,
-	name: CaseName,
+	name: Option.Option<string>,
 	left: Lowering,
-	right: RunnerSide,
-	options: RunOptions
-): Effect.Effect<OracleOutcome, OracleFailure | InvarianceFailed | SqlError, OracleSeat> =>
+	right: RunnerSide
+): Effect.Effect<OracleOutcome, OracleFailure | InvarianceFailed, OracleSeat> =>
 	Effect.gen(function* () {
 		const seat = yield* OracleSeat
-		/**
-		 * The case as it runs: its facts repeated under fresh keys when the case's perturbation multiplies them, for
-		 * both sides alike.
-		 */
-		const perturbation = yield* CurrentPerturbation
-		const multiplied: QueryCase = {
-			...input,
-			facts: multiplyFacts(input.schema, input.facts, perturbation.multiplier)
-		}
-		/**
-		 * The reference's statements, computed on the host before any SQL. The evaluator completes only so many region
-		 * rows, which repeated facts can pass: such a case runs with its facts as generated.
-		 */
-		const first = isReference(right)
-			? referenceStatements(multiplied, perturbation.multiplier)
-			: undefined
-		const scaledPast =
-			first !== undefined &&
-			Result.isFailure(first) &&
-			first.failure instanceof ReferenceUnsupported &&
-			perturbation.multiplier > 1
-		const c: QueryCase = scaledPast ? input : multiplied
-		const expected = scaledPast ? referenceStatements(input, 1) : first
-		if (expected !== undefined && Result.isFailure(expected)) {
-			return yield* referenceFailure(expected.failure)
-		}
-		/**
-		 * What each side's statement is read to: one row past every row the reference states, when it states them, since
-		 * a statement that delivers more has already disagreed with it; every row when two lowerings meet, which state no
-		 * count beforehand.
-		 */
-		const bound: RowBound =
-			expected === undefined
-				? everyRow
-				: {
-						kind: "atMost",
-						rows: Arr.reduce(expected.success.statements, 1, (n, st) => n + st.rows.length)
-					}
+		const drawn = yield* CurrentPerturbation
+		const active = yield* activeCase(input, drawn, right)
+		const c = active.case
 		/**
 		 * One full role writes every stored relation (oracleLogin), so the catalog is the one a deployment of the
 		 * schema's whole world gets.
 		 */
-		const placement: Placement =
-			options.schema.kind === "fresh"
-				? {
-						kind: "named",
-						name: yield* Effect.scoped(seat.schema("oracle"))
-					}
-				: options.schema
-		const installation = yield* caseInstallation(c.schema, genParamDecls(c.query), placement).pipe(
-			Effect.mapError((e) =>
-				e.stage === "plan"
-					? failure("plan", "install", e.message)
-					: failure("execute", "install", e.message)
-			)
-		)
+		const installation = yield* caseInstallation(c.schema, genParamDecls(c.query))
 		const plan = installation.plan
-		const facts = factStatements(plan, factSet(c))
-		if (!facts.ok) {
-			return yield* failure("plan", "facts", facts.error.message)
-		}
+		const facts = yield* plannedFacts(plan, c, "facts")
 		const restorage = yield* CurrentRestorage
 		const restoration = restoredCase(c, restorage)
-		const restoredStatements = factStatements(plan, factSet(restoration.case))
-		if (!restoredStatements.ok) {
-			return yield* failure("plan", "facts stored otherwise", restoredStatements.error.message)
-		}
-		const secondPlan = complementOf(perturbation)
+		const restored = yield* plannedFacts(plan, restoration.case, "restored facts")
 		/** The lowerings emit the installation's own physical names, structural text domains included. */
 		const names = plan.installation.names
 		const leftProgram = yield* lowerSide(left, c, names)
-		const rightProgram = isReference(right) ? undefined : yield* lowerSide(right, c, names)
+		const rightPlan: RightPlan =
+			active.right.kind === "reference"
+				? active.right
+				: {
+						kind: "lowered",
+						lowering: active.right.lowering,
+						program: yield* lowerSide(active.right.lowering, c, names)
+					}
+		const bound = boundOf(rightPlan)
 		/**
 		 * Tables filled in this transaction have no statistics, so the planner assumes some thousand rows each and a few
 		 * cross-joined scans estimate billions; the executor sizes its startup of a recursive union or hash aggregate by
@@ -1071,86 +1005,85 @@ const runNamed = (
 		const tables = Arr.map(Rec.values(plan.tables), (t) => printObjectName(t.name))
 		const analyzed = tables.length > 0 ? [`ANALYZE ${Arr.join(tables, ", ")}`] : []
 		/** Storing `statements`, analyzing the tables and setting `under`'s planner settings, all under `stage`. */
-		const stored = (
+		const stored = <S extends SetupStage>(
+			stage: S,
 			statements: ReadonlyArray<string>,
-			under: Perturbation,
-			stage: string
-		): ReadonlyArray<Staged> =>
+			under: Perturbation
+		): ReadonlyArray<Staged<S>> =>
 			staged(stage, [...statements, ...analyzed, ...plannerStatements(under)])
-		return yield* inRolledBackTransaction(
+		return yield* seat.reading(
 			[
 				...staged("install", installation.statements),
-				{ stage: "facts", sql: "SAVEPOINT stored" },
-				...stored(facts.value, perturbation, "facts")
+				...staged("facts", ["SAVEPOINT stored"]),
+				...stored("facts", facts, active.perturbation)
 			],
+			setupRefused,
 			(session) =>
 				Effect.gen(function* () {
-					const leftRun = yield* runProgram(session, c, leftProgram, left.name, bound)
-					const rightRun =
-						rightProgram !== undefined
-							? yield* runProgram(session, c, rightProgram, right.name, bound)
-							: yield* referenceRun(session, expected?.success.statements ?? [], plan)
-					const comparison = compareRuns(leftRun, rightRun)
-					yield* runStaged(
-						session,
-						[
-							{ stage: "facts stored otherwise", sql: "ROLLBACK TO SAVEPOINT stored" },
-							...stored(restoredStatements.value, secondPlan, "facts stored otherwise")
-						],
-						executeFailure
-					)
-					const lowered: ReadonlyArray<{
-						readonly role: SideRole
-						readonly name: string
-						readonly program: SentProgram
-						readonly first: Run
-					}> = [
-						{ role: "left", name: left.name, program: leftProgram, first: leftRun },
-						...(rightProgram === undefined
-							? []
-							: [
-									{
-										role: "right" as const,
-										name: right.name,
-										program: rightProgram,
-										first: rightRun
-									}
-								])
-					]
+					const leftRun: LoweredRun = {
+						kind: "lowered",
+						run: yield* runProgram(session, c, leftProgram, left.name, bound),
+						program: leftProgram
+					}
+					const sideRun = yield* rightRun(session, c, rightPlan, plan, bound)
+					const comparison = compareRuns(leftRun.run, sideRun.run)
+					const outcome = (again: Option.Option<SecondReading>): OracleOutcome =>
+						new OracleOutcome({
+							case: input,
+							name,
+							perturbation: active.perturbation,
+							plan,
+							left: leftRun,
+							right: sideRun,
+							comparison,
+							again
+						})
+					if (!comparison.equal) {
+						return outcome(Option.none())
+					}
 					const second: SecondReading = {
 						reordered: restoration.reordered,
 						respelled: restoration.respelled,
-						plan: secondPlan
+						plan: complementOf(active.perturbation)
 					}
+					yield* runStaged(
+						session,
+						[
+							...staged("restored facts", ["ROLLBACK TO SAVEPOINT stored"]),
+							...stored("restored facts", restored, second.plan)
+						],
+						setupRefused
+					)
 					const order = second.reordered ? "reordered" : "in their order"
 					const spelling = second.respelled ? "one value respelled" : "no value respelled"
-					for (const side of lowered) {
+					for (const [role, side] of loweredSides(leftRun, sideRun)) {
+						const first = side.run
 						const again = yield* runProgram(
 							session,
 							restoration.case,
 							side.program,
-							side.name,
+							first.name,
 							bound
 						)
-						const itself = compareRuns(side.first, again)
-						if (comparison.equal && !itself.equal) {
+						const itself = compareRuns(first, again)
+						if (!itself.equal) {
 							return yield* new InvarianceFailed({
-								role: side.role,
-								side: side.name,
+								role,
+								side: first.name,
 								readings: new Readings({
 									case: input,
-									first: side.first,
+									first,
 									again,
 									comparison: itself,
 									reading: second
 								}),
 								report: Arr.join(
 									[
-										`${side.name}: the facts stored otherwise (${order}, ${spelling}) under another plan deliver otherwise`,
+										`${first.name}: the facts stored otherwise (${order}, ${spelling}) under another plan deliver otherwise`,
 										printOracleCase(input),
-										printPerturbation(secondPlan),
+										printPerturbation(second.plan),
 										printComparison(itself, "the first reading", "the second reading"),
-										printRun(side.first),
+										printRun(first),
 										printRun(again)
 									],
 									"\n"
@@ -1158,19 +1091,7 @@ const runNamed = (
 							})
 						}
 					}
-					return new OracleOutcome({
-						case: input,
-						name,
-						perturbation: scaledPast ? { ...perturbation, multiplier: 1 } : perturbation,
-						plan,
-						left: { kind: "lowered", run: leftRun, program: leftProgram },
-						right:
-							rightProgram === undefined
-								? { kind: "reference", run: rightRun, declines: expected?.success.declines ?? [] }
-								: { kind: "lowered", run: rightRun, program: rightProgram },
-						comparison,
-						again: second
-					})
+					return outcome(Option.some(second))
 				})
 		)
 	})
@@ -1179,20 +1100,21 @@ const runNamed = (
 export const printOracleCase = (c: QueryCase): string => printQueryCase(c)
 
 /**
- * The printable report of an outcome: the case's label where it has one, the case, the comparison, both runs and the
- * right program's SQL.
+ * The printable report of an outcome: the case's label where it has one, the case, the comparison, both runs and each
+ * lowered side's SQL.
  */
 export const printOutcome = (o: OracleOutcome): string =>
 	Arr.join(
 		[
-			...(o.name.kind === "labelled" ? [`case ${o.name.label}`] : []),
+			...Option.match(o.name, { onNone: () => [], onSome: (label) => [`case ${label}`] }),
 			printOracleCase(o.case),
 			printComparison(o.comparison, o.left.run.name, o.right.run.name),
 			printRun(o.left.run),
 			printRun(o.right.run),
-			...(o.right.kind === "lowered"
-				? [`${o.right.run.name} statement:\n${o.right.program.statement.sql.text}`]
-				: [])
+			...Arr.map(
+				loweredSides(o.left, o.right),
+				([, side]) => `${side.run.name} statement:\n${side.program.statement.sql.text}`
+			)
 		],
 		"\n"
 	)
@@ -1599,8 +1521,8 @@ export const killSearched = <S, const F extends string>(
 	})
 
 /**
- * The report of a failed property: its own report, an invariance verdict's, an oracle failure's stage and message, or
- * the cause.
+ * The report of a failed property: its own report, an invariance verdict's, an oracle failure's message (its reason's),
+ * or the cause.
  */
 const reportOf = (cause: Cause.Cause<unknown>): string => {
 	const error = Cause.squash(cause)
@@ -1612,7 +1534,7 @@ const reportOf = (cause: Cause.Cause<unknown>): string => {
 		return error.report
 	}
 	if (error instanceof OracleFailure) {
-		return `${error.stage} failed on ${error.side}: ${error.message}`
+		return error.message
 	}
 	return failureText(cause)
 }

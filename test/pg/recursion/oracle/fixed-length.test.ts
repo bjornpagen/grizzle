@@ -23,12 +23,10 @@ import { defaultGraphLimits, fixedLengthCaseGen } from "#test/support/oracle/gen
 import {
 	comparisonFailed,
 	conservative,
-	defaultRunOptions,
 	oracleProperty,
 	reference,
 	runOracle
 } from "#test/support/oracle/runner.ts"
-import { OracleSeat } from "#test/support/oracle/seat.ts"
 
 /** Fixed-length matches give the same set through joins and recursive CTEs, and the recursive form equals the joins by definition. */
 export const fixedLength = oracleProperty(
@@ -89,23 +87,15 @@ export const fixedLength = oracleProperty(
 		show: Formatter.format,
 		check: (notes: Case<RecursionOracleFeature>) => (c) =>
 			Effect.gen(function* () {
-				const seat = yield* OracleSeat
-				const schema = yield* seat.schema("fixedlength")
 				notes.noteAll(c.features)
 				/** The joins (conservative lowering of the first root) against the recursive CTE (of the second). */
-				const joins = yield* runOracle(c, conservative, recursiveForm, {
-					...defaultRunOptions,
-					schema: { kind: "named", name: schema }
-				})
+				const joins = yield* runOracle(c, conservative, recursiveForm)
 				const cmp = joins.comparison
 				if (!cmp.equal) {
 					return yield* comparisonFailed(joins)
 				}
 				/** The recursive CTE against the joins' answer by definition. */
-				const defined = yield* runOracle(c, recursiveForm, reference, {
-					...defaultRunOptions,
-					schema: { kind: "named", name: schema }
-				})
+				const defined = yield* runOracle(c, recursiveForm, reference)
 				if (!defined.comparison.equal) {
 					return yield* comparisonFailed(defined)
 				}

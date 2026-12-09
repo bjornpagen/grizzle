@@ -36,7 +36,7 @@ import {
 	setBoundary,
 	type ValidFeature
 } from "#test/pg/oracle/optimized/valid-rewrites.fixtures.ts"
-import { namedPlacement, oracleProperty, PropertyFailed } from "#test/support/oracle/runner.ts"
+import { oracleProperty, PropertyFailed } from "#test/support/oracle/runner.ts"
 
 const validSituations = [
 	retainedPrimaryKey,
@@ -102,8 +102,7 @@ export const retainedPrimaryKeyElided = oracleProperty(
 		show: Formatter.format,
 		check: (k: PropertyCase<ValidFeature>) => (c) =>
 			Effect.gen(function* () {
-				const placement = yield* namedPlacement("valid")
-				const o = yield* differentialCase(c, { ...plainDifferential, placement })
+				const o = yield* differentialCase(c, plainDifferential)
 				if (Arr.some(o.certificates, (cert) => cert.rule === "R17.placement")) {
 					k.note("R17.placement")
 				}

@@ -10,7 +10,6 @@ import {
 } from "#test/pg/recursion/admission.fixtures.ts"
 import {
 	conservative,
-	defaultRunOptions,
 	printOutcome,
 	reference,
 	runLabelledOracle
@@ -66,32 +65,24 @@ export const admittedRecursionsOnPostgreSQL19AgreeWithTheReferenceEvaluatorAsRaw
 			(k) =>
 				Effect.flatMap(tx, (held) =>
 					Effect.provideService(
-						Effect.gen(function* () {
-							const seat = yield* OracleSeat
-							const name = yield* seat.schema("admission")
-							return yield* Effect.forEach(
-								recursions,
-								(recursion) =>
-									Effect.gen(function* () {
-										const outcome = yield* runLabelledOracle(
-											caseOfSketch(recursion, k),
-											conservative,
-											reference,
-											{
-												...defaultRunOptions,
-												schema: { kind: "named", name: name }
-											}
-										)
-										assert.equal(outcome.comparison.equal, true, printOutcome(outcome))
-										c.note(
-											Arr.some(outcome.left.run.statements, (st) => st.rows.length > 0)
-												? `${recursion} agreed with rows`
-												: `${recursion} agreed with none`
-										)
-									}),
-								{ discard: true }
-							)
-						}),
+						Effect.forEach(
+							recursions,
+							(recursion) =>
+								Effect.gen(function* () {
+									const outcome = yield* runLabelledOracle(
+										caseOfSketch(recursion, k),
+										conservative,
+										reference
+									)
+									assert.equal(outcome.comparison.equal, true, printOutcome(outcome))
+									c.note(
+										Arr.some(outcome.left.run.statements, (st) => st.rows.length > 0)
+											? `${recursion} agreed with rows`
+											: `${recursion} agreed with none`
+									)
+								}),
+							{ discard: true }
+						),
 						OracleSeat,
 						OracleSeat.rolledBack(held)
 					)

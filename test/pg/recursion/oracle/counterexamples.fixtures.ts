@@ -18,14 +18,11 @@ import {
 } from "#test/support/oracle/gen/recursive.ts"
 import {
 	conservative,
-	defaultRunOptions,
-	type Lowering,
 	type OracleOutcome,
 	oracleProperty,
 	printOutcome,
 	runOracle
 } from "#test/support/oracle/runner.ts"
-import { OracleSeat } from "#test/support/oracle/seat.ts"
 
 /**
  * The diamond 0 -> {1, 2} -> 3 over integer vertices 0, 1, -1, 2 (the first value classes), its edges a pure set,
@@ -101,16 +98,6 @@ export const resultLimits = (
 
 class NotKilled extends Data.TaggedError("NotKilled")<{ readonly message: string }> {}
 
-const run = (c: RecursiveCase, left: Lowering, right: Lowering) =>
-	Effect.gen(function* () {
-		const seat = yield* OracleSeat
-		const schema = yield* seat.schema("counterexample")
-		return yield* runOracle(c, left, right, {
-			...defaultRunOptions,
-			schema: { kind: "named", name: schema }
-		})
-	})
-
 /**
  * A kill population: every case the suite explores tells `mutant` apart from the conservative lowering in the given
  * shape, and is the kind of case the population is about (`about`: a message when it is not), each case's generator
@@ -155,7 +142,7 @@ export const killsEvery = (generator: Gen<RecursiveCase>, kills: Kills) =>
 							message: `outside the population: ${kills.about.otherwise}`
 						})
 					}
-					const outcome = yield* run(c, conservative, forCase(kills.mutant, c))
+					const outcome = yield* runOracle(c, conservative, forCase(kills.mutant, c))
 					if (!kills.shape(outcome)) {
 						return yield* new NotKilled({
 							message: `not killed as expected:\n${printOutcome(outcome)}`

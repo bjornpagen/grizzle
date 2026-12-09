@@ -32,7 +32,6 @@ import {
 } from "#test/pg/oracle/optimized/optimizer.fixtures.ts"
 import { differentialProperty, type OptimizedFeature } from "#test/pg/oracle/optimized/suite.ts"
 import { optimizerGenConfig, queryCaseGen } from "#test/support/oracle/gen/case.ts"
-import { namedPlacement } from "#test/support/oracle/runner.ts"
 
 /** The optimized lowering agrees with the conservative on the optimizer's population, raw text sets, no repeated row. */
 export const optimizer = differentialProperty(
@@ -41,7 +40,6 @@ export const optimizer = differentialProperty(
 		optimizerSituations
 	),
 	Function.identity,
-	namedPlacement("opt"),
 	{
 		situations: optimizerSituations satisfies ReadonlyArray<Reached<OptimizedFeature>>,
 		/**

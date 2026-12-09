@@ -39,12 +39,7 @@ import {
 	queryOf,
 	subplansOf
 } from "#test/pg/compute/float-binding.fixtures.ts"
-import {
-	comparisonFailed,
-	defaultRunOptions,
-	type RunOptions,
-	runLabelledOracle
-} from "#test/support/oracle/runner.ts"
+import { comparisonFailed, runLabelledOracle } from "#test/support/oracle/runner.ts"
 import { OracleSeat } from "#test/support/oracle/seat.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
@@ -92,17 +87,13 @@ export const guardedFloatFormsBindTheirOperandsOncePerRowAndComputeTheReferences
 					Effect.provideService(
 						Effect.gen(function* () {
 							const schema = yield* held.schema("floatbinding")
-							const options: RunOptions = {
-								...defaultRunOptions,
-								schema: { kind: "named", name: schema }
-							}
 							cx.noteAll(featuresOf(k))
 							const desc = queryOf(exprOf(k.term), k.term.width, k.position)
 							const edge = ledgerCase("edge classes", desc, k.edge)
 							const moderate = ledgerCase("moderate values", desc, k.moderate)
 							for (const [lowering, judge] of judged(k.position)) {
 								for (const c of [edge, moderate]) {
-									const outcome = yield* runLabelledOracle(c, lowering, judge, options)
+									const outcome = yield* runLabelledOracle(c, lowering, judge)
 									if (!outcome.comparison.equal) {
 										return yield* comparisonFailed(outcome)
 									}

@@ -1,6 +1,6 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
+import { Array as Arr, Data, Effect, Formatter, Record as Rec } from "effect"
 import { planNodeTypes } from "#bench/harness/explain.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { identity } from "#compiler/core/identity.ts"
@@ -13,7 +13,6 @@ import { emit, costChosen } from "#compiler/sql/emit.ts"
 import { printObjectName, printStatement } from "#compiler/sql/print.ts"
 import { lowerAligned, partStatement, filledSql } from "#test/support/compile.ts"
 import { genCatalog } from "#test/support/evidence.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import { type GenParam, genParamDecls } from "#test/support/oracle/gen/query.ts"
 import { schemaCodes, schemaDesc } from "#test/support/oracle/gen/schema.ts"
@@ -33,7 +32,7 @@ import {
 	type LoweringInput,
 	type SentProgram
 } from "#test/support/oracle/runner.ts"
-import { OracleSeat } from "#test/support/oracle/seat.ts"
+import { OracleSeat, type Refusal, staged } from "#test/support/oracle/seat.ts"
 
 /** The parameter declarations of a case's query, for the lowering's typed placeholders. */
 const caseParams = (c: QueryCase): ReadonlyArray<ParamDecl> =>
@@ -101,66 +100,66 @@ export const optimizedLowering = (name: string): Lowering => ({
 	lower: ({ case: c, names }) => lowerCase(c, names)
 })
 
+/** A statement of explainMain's reading that PostgreSQL refused, at its stage. */
+class ExplainRefused extends Data.TaggedError("ExplainRefused")<Refusal<string>> {}
+
 /**
  * EXPLAIN (FORMAT JSON), without ANALYZE (no trial run at preparation; plan shape only), of a lowering's main part
- * alone (test/support/compile.ts partStatement) over a case installed and loaded in a rolled-back transaction, after
- * ANALYZE of its tables. Only scalar parameters are bound; the plan's node types are returned in depth-first order.
+ * alone (test/support/compile.ts partStatement) over a case installed and loaded in one reading of the case (OracleSeat
+ * reading), after ANALYZE of its tables. Only scalar parameters are bound; the plan's node types are returned in
+ * depth-first order. A statement PostgreSQL refuses is a defect of the test.
  */
 export const explainMain = (c: QueryCase, lowering: Lowering) =>
-	Effect.scoped(
-		Effect.gen(function* () {
-			const seat = yield* OracleSeat
-			const schema = yield* seat.schema("explain")
-			const desc = schemaDesc(c.schema)
-			const codes = schemaCodes(c.schema)
-			const planned = oraclePlanUnder(
-				desc,
-				identity.schema(parsedSchemaName(schema)),
-				codes,
-				genParamDecls(c.query)
-			)
-			if (!planned.ok) {
-				return yield* Effect.die(new Error(planned.error.message))
+	Effect.gen(function* () {
+		const seat = yield* OracleSeat
+		const schema = yield* seat.schema("explain")
+		const codes = schemaCodes(c.schema)
+		const planned = oraclePlanUnder(
+			schemaDesc(c.schema),
+			identity.schema(schema),
+			codes,
+			genParamDecls(c.query)
+		)
+		if (!planned.ok) {
+			return yield* Effect.die(new Error(planned.error.message))
+		}
+		const plan = planned.value
+		const facts = factStatements(plan, factSet(c))
+		if (!facts.ok) {
+			return yield* Effect.die(new Error(facts.error.message))
+		}
+		const lowered = lowering.lower({ case: c, names: plan.installation.names })
+		if (!lowered.ok) {
+			return yield* Effect.die(new Error(lowered.error.message))
+		}
+		const program = lowered.value
+		const params = Arr.map(program.statement.params, (slot) => {
+			const p = slot.kind === "scalar" ? c.query.params[slot.param] : undefined
+			if (p?.kind !== "scalar") {
+				throw new Error(`explainMain binds scalar parameters only, not ${slot.kind}`)
 			}
-			const plan = planned.value
-			const facts = factStatements(plan, factSet(c))
-			if (!facts.ok) {
-				return yield* Effect.die(new Error(facts.error.message))
-			}
-			const lowered = lowering.lower({ case: c, names: plan.installation.names })
-			if (!lowered.ok) {
-				return yield* Effect.die(new Error(lowered.error.message))
-			}
-			const program = lowered.value
-			const params = Arr.map(program.statement.params, (slot) => {
-				const p = slot.kind === "scalar" ? c.query.params[slot.param] : undefined
-				if (p?.kind !== "scalar") {
-					throw new Error(`explainMain binds scalar parameters only, not ${slot.kind}`)
-				}
-				return inputText(p.value, p.type, codes)
-			})
-			const reading = yield* seat.reading
-			const session = reading.connection
-			for (const sql of reading.open) {
-				yield* session.query(sql, [])
-			}
-			return yield* Effect.gen(function* () {
-				for (const sql of [...filledSql(plan.drafted, seat.database), ...facts.value]) {
-					yield* session.query(sql, [])
-				}
-				const tables = Arr.map(Rec.values(plan.tables), (t) => printObjectName(t.name))
-				if (tables.length > 0) {
-					yield* session.query(`ANALYZE ${Arr.join(tables, ", ")}`, [])
-				}
-				const main = printStatement(partStatement(program, program.roots[0].statement.answer))
-				const result = yield* session.query(`EXPLAIN (FORMAT JSON) ${main}`, params)
-				const [record] = result.rows
-				/** The plan's node types, a node before its children (bench/harness/explain.ts planNodeTypes). */
-				const explained = Rec.values(defined(record, "the EXPLAIN row"))[0]
-				return { sql: main, nodes: planNodeTypes(explained) }
-			}).pipe(Effect.ensuring(Effect.ignore(session.pipeline(reading.close))))
+			return inputText(p.value, p.type, codes)
 		})
-	)
+		const tables = Arr.map(Rec.values(plan.tables), (t) => printObjectName(t.name))
+		const main = printStatement(partStatement(program, program.roots[0].statement.answer))
+		return yield* seat
+			.reading(
+				[
+					...staged("install", filledSql(plan.drafted, seat.database)),
+					...staged("facts", facts.value),
+					...staged("analyze", tables.length > 0 ? [`ANALYZE ${Arr.join(tables, ", ")}`] : [])
+				],
+				(refusal) => new ExplainRefused(refusal),
+				(session) =>
+					Effect.map(session.query(`EXPLAIN (FORMAT JSON) ${main}`, params), (result) => {
+						const [record] = result.rows
+						/** The plan's node types, a node before its children (bench/harness/explain.ts planNodeTypes). */
+						const explained = Rec.values(defined(record, "the EXPLAIN row"))[0]
+						return { sql: main, nodes: planNodeTypes(explained) }
+					})
+			)
+			.pipe(Effect.orDie)
+	})
 
 /** The I8 rewrite on the optimized output: each recursion's feedback union made UNION ALL. */
 const unionAll = (body: OperandBody, count: () => void): OperandBody => {

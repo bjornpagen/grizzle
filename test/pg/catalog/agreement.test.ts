@@ -29,12 +29,7 @@ import {
 	rulesOf,
 	selectsNegativeZero
 } from "#test/pg/catalog/agreement.fixtures.ts"
-import {
-	conservative,
-	defaultRunOptions,
-	printOutcome,
-	runLabelledOracle
-} from "#test/support/oracle/runner.ts"
+import { conservative, printOutcome, runLabelledOracle } from "#test/support/oracle/runner.ts"
 import { OracleSeat } from "#test/support/oracle/seat.ts"
 import {
 	appliedRules,
@@ -64,11 +59,7 @@ export const everyCompositionOfTheCatalogAgreesWithItsNativeRewriteWhichAppliesE
 							const outcome = yield* runLabelledOracle(
 								oracleCase(label, descOf(entry), facts),
 								conservative,
-								side,
-								{
-									...defaultRunOptions,
-									schema: { kind: "named", name: yield* held.schema("catalog") }
-								}
+								side
 							)
 							assert.equal(outcome.comparison.equal, true, printOutcome(outcome))
 							const applied = appliedRules(side.last())

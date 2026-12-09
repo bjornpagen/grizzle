@@ -83,7 +83,6 @@ import { succeeded } from "#test/support/assert.ts"
 import { admitGenerated, filledSql, programAsts } from "#test/support/compile.ts"
 import { genCatalog } from "#test/support/evidence.ts"
 import { sentSql } from "#test/support/flight/scripted.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { has, shapeOf } from "#test/support/kernel/shape.ts"
 import { strictReader } from "#test/support/kernel/strict.ts"
 import { correlatedChildUnderNestedAttachment } from "#test/support/key-sets.ts"
@@ -116,7 +115,7 @@ import {
 	PropertyFailed,
 	sentRows
 } from "#test/support/oracle/runner.ts"
-import { OracleSeat } from "#test/support/oracle/seat.ts"
+import { OracleSeat, staged } from "#test/support/oracle/seat.ts"
 import { loweringViolations } from "#test/support/oracle/verify/index.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import { everyColumnCarried } from "#test/support/spine.ts"
@@ -1402,9 +1401,9 @@ export const generatedProperty = (
 	budget: Budget
 ) => {
 	/**
-	 * The case installs, loads and reads under one savepoint of its transaction (OracleSeat's reading), rolled back to
-	 * after it: a rollback that fails leaves the transaction unlike the case found it, a defect of the case, never
-	 * ignored.
+	 * The case installs, loads and reads in one reading of the case (OracleSeat reading), rolled back to after it: a
+	 * statement of the reading PostgreSQL refuses fails the case with its stage, and a rollback that fails leaves the
+	 * transaction unlike the case found it, which fails the case too, never ignored.
 	 *
 	 * Noted only once the case pages: a skipped case never read its -0.
 	 */
@@ -1419,7 +1418,7 @@ export const generatedProperty = (
 			}
 			const query = ordered.query
 			const desc = schemaDesc(o.c.schema)
-			const planned = oraclePlan(desc, identity.schema(parsedSchemaName(schema)), query.params)
+			const planned = oraclePlan(desc, identity.schema(schema), query.params)
 			if (!planned.ok) {
 				return yield* Effect.die(new Error(planned.error.message))
 			}
@@ -1509,61 +1508,52 @@ export const generatedProperty = (
 				spine: everyColumnCarried(query.dag)
 			})
 			const params = hostParams(o, codes)
-			yield* Effect.scoped(
-				Effect.gen(function* () {
-					const reading = yield* seat.reading
-					const session = reading.connection
-					for (const sql of reading.open) {
-						yield* session.query(sql, [])
-					}
-					yield* Effect.addFinalizer(() => Effect.orDie(session.pipeline(reading.close)))
-					for (const sql of filledSql(plan.drafted, seat.database)) {
-						yield* session.query(sql, [])
-					}
-					for (const sql of facts.value) {
-						yield* session.query(sql, [])
-					}
-					const tables = Arr.map(Rec.values(plan.tables), (t) => printObjectName(t.name))
-					if (tables.length > 0) {
-						yield* session.query(`ANALYZE ${Arr.join(tables, ", ")}`, [])
-					}
-					for (const sql of plannerStatements(perturbation)) {
-						yield* session.query(sql, [])
-					}
-					const full = yield* fullResult(session, o, query, template, conservative.value, codes)
-					const read = Arr.reduce(full.attachments, full.rows.length, (sum, children) =>
-						Arr.reduce([...children.values()], sum, (n, rows) => n + rows.length)
-					)
-					assert.ok(
-						read <= answer,
-						`D holds ${read} rows, over the answer's structural bound ${answer}\n${printCase(o)}`
-					)
-					const sizes = o.size
-					/**
-					 * One window per size of D's rows in each walk and in the pages by position, the empty window that ends
-					 * each, and the window at the case's position with the one after it.
-					 */
-					const cost =
-						2 * (Math.ceil(full.rows.length / sizes.forward) + 1) +
-						Math.ceil(full.rows.length / sizes.backward) +
-						1 +
-						2
-					if (cost > requestBound) {
-						c.note("skipped: walk over the request bound")
-						return
-					}
-					yield* checkRuntime(
-						windowReader(runtime, session, params, codes),
-						full,
-						c.note,
-						sizes,
-						o.position
-					)
-					coverage(query, template, full, sizes.forward, c)
-					if (negativeZeroRelation(o)) {
-						c.note("float -0 in a relation parameter")
-					}
-				})
+			const tables = Arr.map(Rec.values(plan.tables), (t) => printObjectName(t.name))
+			yield* seat.reading(
+				[
+					...staged("install", filledSql(plan.drafted, seat.database)),
+					...staged("facts", facts.value),
+					...staged("analyze", tables.length > 0 ? [`ANALYZE ${Arr.join(tables, ", ")}`] : []),
+					...staged("perturbation", plannerStatements(perturbation))
+				],
+				(refusal) =>
+					new PropertyFailed({ report: `${refusal.stage}: ${refusal.message}\n${printCase(o)}` }),
+				(session) =>
+					Effect.gen(function* () {
+						const full = yield* fullResult(session, o, query, template, conservative.value, codes)
+						const read = Arr.reduce(full.attachments, full.rows.length, (sum, children) =>
+							Arr.reduce([...children.values()], sum, (n, rows) => n + rows.length)
+						)
+						assert.ok(
+							read <= answer,
+							`D holds ${read} rows, over the answer's structural bound ${answer}\n${printCase(o)}`
+						)
+						const sizes = o.size
+						/**
+						 * One window per size of D's rows in each walk and in the pages by position, the empty window that ends
+						 * each, and the window at the case's position with the one after it.
+						 */
+						const cost =
+							2 * (Math.ceil(full.rows.length / sizes.forward) + 1) +
+							Math.ceil(full.rows.length / sizes.backward) +
+							1 +
+							2
+						if (cost > requestBound) {
+							c.note("skipped: walk over the request bound")
+							return
+						}
+						yield* checkRuntime(
+							windowReader(runtime, session, params, codes),
+							full,
+							c.note,
+							sizes,
+							o.position
+						)
+						coverage(query, template, full, sizes.forward, c)
+						if (negativeZeroRelation(o)) {
+							c.note("float -0 in a relation parameter")
+						}
+					})
 			)
 		}).pipe(
 			Effect.catchDefect((defect) =>

@@ -30,13 +30,7 @@ import {
 	type StructureFeature,
 	structureSpace
 } from "#test/pg/oracle/reference.fixtures.ts"
-import {
-	conservative,
-	defaultRunOptions,
-	type Lowering,
-	reference,
-	runOracle
-} from "#test/support/oracle/runner.ts"
+import { conservative, type Lowering, reference, runOracle } from "#test/support/oracle/runner.ts"
 import { OracleSeat } from "#test/support/oracle/seat.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
@@ -67,8 +61,6 @@ export const structure = property.explore(structureSpace, {
 			Effect.flatMap(tx, (held) =>
 				Effect.provideService(
 					Effect.gen(function* () {
-						const seat = yield* OracleSeat
-						const name = yield* seat.schema("oracle")
 						const chosen: Array<Offered> = []
 						const lowering: Lowering = {
 							name: planted,
@@ -79,10 +71,7 @@ export const structure = property.explore(structureSpace, {
 									return plant[1].program
 								})
 						}
-						const outcome = yield* runOracle(sketch.case, lowering, reference, {
-							...defaultRunOptions,
-							schema: { kind: "named", name }
-						})
+						const outcome = yield* runOracle(sketch.case, lowering, reference)
 						const [feature, plant] = defined(chosen[0], "the planted lowering's plant")
 						c.note(feature)
 						if (oneColumnParent(sketch.case)) {

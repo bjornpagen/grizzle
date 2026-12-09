@@ -16,13 +16,11 @@ import { aimedAt, denseSituations, stratified } from "#test/pg/oracle/optimized/
 import { differentialProperty, type OptimizedFeature } from "#test/pg/oracle/optimized/suite.ts"
 import { denseQueryCaseGen } from "#test/pg/oracle/support.ts"
 import { defaultGenConfig } from "#test/support/oracle/gen/case.ts"
-import { namedPlacement } from "#test/support/oracle/runner.ts"
 
 /** The optimized lowering agrees with the conservative on generated cases with dense facts, raw text sets, no repeated row. */
 export const dense = differentialProperty(
 	aimedAt(stratified(denseQueryCaseGen(defaultGenConfig)), denseSituations),
 	Function.identity,
-	namedPlacement("dense"),
 	{
 		situations: denseSituations satisfies ReadonlyArray<Reached<OptimizedFeature>>,
 		/**

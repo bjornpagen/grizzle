@@ -12,7 +12,6 @@ import {
 import { isGraphRule, optimizedLoweringWith } from "#test/pg/recursion/graph/support.ts"
 import {
 	conservative,
-	defaultRunOptions,
 	printOutcome,
 	reference,
 	runLabelledOracle
@@ -68,50 +67,39 @@ export const graphSeedPushdownAtTheConstantAndRegionSitesAgainstTheReferenceEach
 			(k) =>
 				Effect.flatMap(tx, (held) =>
 					Effect.provideService(
-						Effect.gen(function* () {
-							const seat = yield* OracleSeat
-							const schema = yield* seat.schema("seedsites")
-							return yield* Effect.forEach(
-								shapes,
-								(shape) =>
-									Effect.gen(function* () {
-										const [labelled, rule] = caseOfSketch(shape, k)
-										const fired: Array<string> = []
-										const optimized = optimizedLoweringWith((features) => {
-											appendAll(fired, Arr.filter(features, isGraphRule))
-										}, "snapshot")
-										const withReference = yield* runLabelledOracle(labelled, optimized, reference, {
-											...defaultRunOptions,
-											schema: { kind: "named", name: schema }
-										})
-										assert.equal(withReference.comparison.equal, true, printOutcome(withReference))
-										const withConservative = yield* runLabelledOracle(
-											labelled,
-											optimized,
-											conservative,
-											{
-												...defaultRunOptions,
-												schema: { kind: "named", name: schema }
-											}
-										)
-										assert.equal(
-											withConservative.comparison.equal,
-											true,
-											printOutcome(withConservative)
-										)
-										assert.ok(
-											fired.includes(rule),
-											`${shape} fired ${Arr.join(Arr.dedupe(fired), ", ")}, not ${rule}`
-										)
-										c.note(
-											defined(withReference.left.run.statements[0], "the statement").rows.length > 0
-												? `${shape} agreed with rows`
-												: `${shape} agreed with none`
-										)
-									}),
-								{ discard: true }
-							)
-						}),
+						Effect.forEach(
+							shapes,
+							(shape) =>
+								Effect.gen(function* () {
+									const [labelled, rule] = caseOfSketch(shape, k)
+									const fired: Array<string> = []
+									const optimized = optimizedLoweringWith((features) => {
+										appendAll(fired, Arr.filter(features, isGraphRule))
+									}, "snapshot")
+									const withReference = yield* runLabelledOracle(labelled, optimized, reference)
+									assert.equal(withReference.comparison.equal, true, printOutcome(withReference))
+									const withConservative = yield* runLabelledOracle(
+										labelled,
+										optimized,
+										conservative
+									)
+									assert.equal(
+										withConservative.comparison.equal,
+										true,
+										printOutcome(withConservative)
+									)
+									assert.ok(
+										fired.includes(rule),
+										`${shape} fired ${Arr.join(Arr.dedupe(fired), ", ")}, not ${rule}`
+									)
+									c.note(
+										defined(withReference.left.run.statements[0], "the statement").rows.length > 0
+											? `${shape} agreed with rows`
+											: `${shape} agreed with none`
+									)
+								}),
+							{ discard: true }
+						),
 						OracleSeat,
 						OracleSeat.rolledBack(held)
 					)

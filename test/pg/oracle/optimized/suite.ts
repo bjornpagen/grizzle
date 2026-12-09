@@ -9,7 +9,7 @@ import type {
 	Kill,
 	Oracle
 } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Record, type Scope } from "effect"
+import { Array as Arr, Effect, Formatter, Record } from "effect"
 import { deliveredRowsKey } from "#compiler/analysis/physical/analyze.ts"
 import { maxStringLength } from "#compiler/core/canonical.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
@@ -54,9 +54,7 @@ import { normalQuery, queryExprs } from "#test/support/oracle/gen/query.ts"
 import { type GenRelation, integers, schemaName } from "#test/support/oracle/gen/schema.ts"
 import { elementAt, nonEmptyList } from "#test/support/oracle/pick.ts"
 import { literalOfValue } from "#test/support/oracle/reference/values.ts"
-import { oracleProperty, type Placement, PropertyFailed } from "#test/support/oracle/runner.ts"
-import { OracleSeat } from "#test/support/oracle/seat.ts"
-import type { SqlError } from "#test/support/pg.ts"
+import { oracleProperty, PropertyFailed } from "#test/support/oracle/runner.ts"
 import { type AggregateSpec, Q } from "#test/support/unit/lower/conservative/fixtures.ts"
 
 /**
@@ -527,12 +525,12 @@ const conservativeSets: Oracle = {
 
 /**
  * One case of the optimized differential (see differential): `c` run through every optimized form beside the
- * conservative baseline under `placement`, its outcome's features noted, and the case failed where the baseline
- * repeats a row, the forms disagree with it, or a key set read without DISTINCT repeats a key.
+ * conservative baseline, its outcome's features noted, and the case failed where the baseline repeats a row, the forms
+ * disagree with it, or a key set read without DISTINCT repeats a key.
  */
-const differentialOf = (c: QueryCase, placement: Placement, k: PropertyCase<OptimizedFeature>) =>
+const differentialOf = (c: QueryCase, k: PropertyCase<OptimizedFeature>) =>
 	Effect.gen(function* () {
-		const o = yield* differentialCase(c, { ...plainDifferential, placement })
+		const o = yield* differentialCase(c, plainDifferential)
 		k.noteAll(outcomeFeatures(o))
 		if (!baselineIsSet(o)) {
 			return yield* new PropertyFailed({
@@ -551,13 +549,12 @@ const differentialOf = (c: QueryCase, placement: Placement, k: PropertyCase<Opti
 
 /**
  * The optimized differential as a property of the runner (runner.ts oracleProperty): `space`'s values, each resolved
- * to its case by `resolve` in the check (so a sketch prints and shrinks as itself), placed by `placing` in the case's
- * own database and run through differentialOf, with `situations` required and `kills`.
+ * to its case by `resolve` in the check (so a sketch prints and shrinks as itself) and run through differentialOf,
+ * with `situations` required and `kills`.
  */
 export const differentialProperty = <S>(
 	space: Space<S> | Steered<S, OptimizedFeature>,
 	resolve: (sketch: S) => QueryCase,
-	placing: Effect.Effect<Placement, SqlError, Scope.Scope | OracleSeat>,
 	spec: {
 		readonly situations: ReadonlyArray<Reached<OptimizedFeature>>
 		readonly kills: ReadonlyArray<Kill>
@@ -575,8 +572,7 @@ export const differentialProperty = <S>(
 			kills: spec.kills,
 			budget: spec.budget,
 			show: Formatter.format,
-			check: (k: PropertyCase<OptimizedFeature>) => (sketch) =>
-				Effect.flatMap(placing, (placement) => differentialOf(resolve(sketch), placement, k))
+			check: (k: PropertyCase<OptimizedFeature>) => (sketch) => differentialOf(resolve(sketch), k)
 		},
 		property.explore
 	)

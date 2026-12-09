@@ -20,7 +20,7 @@ import {
 	plantsOf,
 	typePlantSpace
 } from "#test/pg/oracle/optimized/type-plant.fixtures.ts"
-import { namedPlacement, oracleProperty, PropertyFailed } from "#test/support/oracle/runner.ts"
+import { oracleProperty, PropertyFailed } from "#test/support/oracle/runner.ts"
 
 const plantSituations = ["a part planted"] as const satisfies ReadonlyArray<Reached<PlantFeature>>
 
@@ -68,8 +68,7 @@ export const typePlant = oracleProperty(
 		show: Formatter.format,
 		check: (k: Case<PlantFeature>) => (queryCase) =>
 			Effect.gen(function* () {
-				const placement = yield* namedPlacement("typeplant")
-				const typed = yield* typedPlants(queryCase, { placement }, plantsOf).pipe(
+				const typed = yield* typedPlants(queryCase, plantsOf).pipe(
 					Effect.mapError(
 						(e) => new PropertyFailed({ report: `${e.stage} failed on ${e.side}: ${e.message}` })
 					)

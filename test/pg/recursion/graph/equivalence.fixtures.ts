@@ -35,7 +35,6 @@ import {
 import {
 	comparisonFailed,
 	conservative,
-	defaultRunOptions,
 	type Lowering,
 	oracleProperty,
 	printOutcome,
@@ -43,7 +42,6 @@ import {
 	runOracle,
 	type SentProgram
 } from "#test/support/oracle/runner.ts"
-import { OracleSeat } from "#test/support/oracle/seat.ts"
 
 /** Every feature a graph population notes: its generator's, its optimized programs', and rows. */
 export type GraphFeature = RecursiveFeature | GraphOptimizedFeature | "nonempty"
@@ -246,18 +244,13 @@ export const agreeOn = (population: Population) =>
 			show: Formatter.format,
 			check: (notes: Case<GraphFeature>) => (c) =>
 				Effect.gen(function* () {
-					const seat = yield* OracleSeat
-					const schema = yield* seat.schema("graph")
 					notes.noteAll(c.features)
 					const noted: Array<GraphOptimizedFeature> = []
 					const left = optimizedLoweringWith((fs) => {
 						notes.noteAll(fs)
 						appendAll(noted, fs)
 					}, "snapshot")
-					const outcome = yield* runOracle(hostNormalized(c), left, conservative, {
-						...defaultRunOptions,
-						schema: { kind: "named", name: schema }
-					})
+					const outcome = yield* runOracle(hostNormalized(c), left, conservative)
 					if (!outcome.comparison.equal) {
 						return yield* comparisonFailed(outcome)
 					}

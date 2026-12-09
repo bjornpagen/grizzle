@@ -14,7 +14,6 @@ import {
 } from "#test/pg/recursion/graph/existence.fixtures.ts"
 import {
 	conservative,
-	defaultRunOptions,
 	printOutcome,
 	reference,
 	runLabelledOracle
@@ -71,28 +70,17 @@ export const endpointExistenceDuringDeferredViolationsTheTransactionArtifactOfEa
 				Effect.flatMap(tx, (held) =>
 					Effect.provideService(
 						Effect.gen(function* () {
-							const seat = yield* OracleSeat
-							const schema = yield* seat.schema("deferred")
-
 							const labelled = caseOf(k.query, queries[k.query], k.network, k.person)
 							const outcome = yield* runLabelledOracle(
 								labelled,
 								optimizedIn("transaction"),
-								reference,
-								{
-									...defaultRunOptions,
-									schema: { kind: "named", name: schema }
-								}
+								reference
 							)
 							assert.equal(outcome.comparison.equal, true, printOutcome(outcome))
 							const agreed = yield* runLabelledOracle(
 								labelled,
 								optimizedIn("transaction"),
-								conservative,
-								{
-									...defaultRunOptions,
-									schema: { kind: "named", name: schema }
-								}
+								conservative
 							)
 							assert.equal(agreed.comparison.equal, true, printOutcome(agreed))
 							lacks(certifiedIn(labelled, "transaction"), "R03.elimination")

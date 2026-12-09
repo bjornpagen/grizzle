@@ -26,7 +26,6 @@ import {
 } from "#test/pg/oracle/optimized/per-evaluation.fixtures.ts"
 import { differentialProperty, type OptimizedFeature } from "#test/pg/oracle/optimized/suite.ts"
 import { perEvaluationGenConfig, queryCaseGen } from "#test/support/oracle/gen/case.ts"
-import { namedPlacement } from "#test/support/oracle/runner.ts"
 
 /** The optimized lowering agrees with the conservative on the optimizer's population with per-evaluation shapes, raw text sets, with no repeated row. */
 export const perEvaluation = differentialProperty(
@@ -35,7 +34,6 @@ export const perEvaluation = differentialProperty(
 		perEvaluationRequired
 	),
 	Function.identity,
-	namedPlacement("opte"),
 	{
 		situations: perEvaluationRequired satisfies ReadonlyArray<Reached<OptimizedFeature>>,
 		/**

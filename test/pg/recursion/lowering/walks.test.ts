@@ -20,7 +20,6 @@ import { programAsts } from "#test/support/compile.ts"
 import { featureCount, shapeOf } from "#test/support/kernel/shape.ts"
 import {
 	conservative,
-	defaultRunOptions,
 	printOutcome,
 	reference,
 	runLabelledOracle
@@ -165,19 +164,13 @@ export const theWalksExampleThroughTheOptimizedLoweringDroppingTheHopCountDedupl
 				Effect.flatMap(tx, (held) =>
 					Effect.provideService(
 						Effect.gen(function* () {
-							const seat = yield* OracleSeat
-							const name = yield* seat.schema("reachable")
-
 							const reached = caseOf(
 								"Reachable",
 								reachableBy(walksBelow("Walks", k.bound)),
 								{ person: vertexId(k.start) },
 								k.graph
 							)
-							const outcome = yield* runLabelledOracle(reached, optimized, reference, {
-								...defaultRunOptions,
-								schema: { kind: "named", name: name }
-							})
+							const outcome = yield* runLabelledOracle(reached, optimized, reference)
 							assert.equal(outcome.comparison.equal, true, printOutcome(outcome))
 							const plan = yield* explainMain(reached, optimized)
 							assert.equal(Arr.filter(plan.nodes, (n) => n === "Recursive Union").length, 1)
@@ -270,9 +263,6 @@ export const counterShapesThroughTheOptimizedLoweringEachLowersToTheRecursiveCTE
 				Effect.flatMap(tx, (held) =>
 					Effect.provideService(
 						Effect.gen(function* () {
-							const seat = yield* OracleSeat
-							const name = yield* seat.schema("counters")
-
 							const counted = caseOf("Counter", counterOf(k), { start: vertexId(k.start) }, k.graph)
 							const u = lowerCase(counted, names)
 							if (!u.ok) {
@@ -283,15 +273,9 @@ export const counterShapesThroughTheOptimizedLoweringEachLowersToTheRecursiveCTE
 								featureCount(shapeOf(statement), "with recursive") > 0,
 								"the counter lowers to the recursive CTE"
 							)
-							const outcome = yield* runLabelledOracle(counted, optimized, reference, {
-								...defaultRunOptions,
-								schema: { kind: "named", name: name }
-							})
+							const outcome = yield* runLabelledOracle(counted, optimized, reference)
 							assert.equal(outcome.comparison.equal, true, printOutcome(outcome))
-							const against = yield* runLabelledOracle(counted, optimized, conservative, {
-								...defaultRunOptions,
-								schema: { kind: "named", name: name }
-							})
+							const against = yield* runLabelledOracle(counted, optimized, conservative)
 							assert.equal(against.comparison.equal, true, printOutcome(against))
 							const up = Arr.some(k.arms, (arm) => arm.step > 0)
 							const down = Arr.some(k.arms, (arm) => arm.step < 0)

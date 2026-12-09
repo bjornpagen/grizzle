@@ -3,7 +3,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Data, Effect, Option, Record as Rec } from "effect"
 import { type PlanNode, planNodes } from "#bench/harness/explain.ts"
 import { checkQuery } from "#compiler/check/index.ts"
-import { identity } from "#compiler/core/identity.ts"
+import { identity, type SchemaName } from "#compiler/core/identity.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
@@ -25,7 +25,6 @@ import {
 	filledSql
 } from "#test/support/compile.ts"
 import { genCatalog } from "#test/support/evidence.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { has, shapeOf } from "#test/support/kernel/shape.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import { canonicalFacts, type ValueFacts } from "#test/support/oracle/gen/facts.ts"
@@ -44,7 +43,7 @@ import {
 	type SentProgram,
 	slotValue
 } from "#test/support/oracle/runner.ts"
-import { OracleSeat } from "#test/support/oracle/seat.ts"
+import { OracleSeat, type Refusal, runStaged, staged } from "#test/support/oracle/seat.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
 
@@ -259,57 +258,46 @@ class HarnessFailure extends Data.TaggedError("HarnessFailure")<{ readonly messa
 
 /**
  * The case installed the way the oracle runner installs it (runner.ts runOracle): the real installer's plan under
- * `schema`, with the oracle's login whose full role writes every relation, its tables empty, in one transaction on a
- * pinned owner session that is rolled back. `body` runs inside it, with the installation's physical names and `load`,
- * which writes the facts of a case over the same schema (factStatements), so the body writes its facts as it stands its
- * tables in a pg_class state (test/support/advice.ts standIn).
+ * `schema`, with the oracle's login whose full role writes every relation, its tables empty, in one reading of the case
+ * (OracleSeat reading), undone after it. `body` runs inside it, with the reading's session, the installation's physical
+ * names and `load`, which writes the facts of a case over the same schema (factStatements), so the body writes its
+ * facts as it stands its tables in a pg_class state (test/support/advice.ts standIn).
  */
 export const inInstalledCase = <A, E>(
 	c: QueryCase,
-	schema: string,
+	schema: SchemaName,
 	body: (
 		session: PgConnection,
 		plan: RealInstallPlan,
 		load: (facts: QueryCase) => Effect.Effect<void, HarnessFailure>
 	) => Effect.Effect<A, E>
 ): Effect.Effect<A, E | HarnessFailure, OracleSeat> =>
-	Effect.scoped(
-		Effect.gen(function* () {
-			const seat = yield* OracleSeat
-			const desc = schemaDesc(c.schema)
-			const planned = oraclePlanUnder(
-				desc,
-				identity.schema(parsedSchemaName(schema)),
-				schemaCodes(c.schema),
-				genParamDecls(c.query)
-			)
-			if (!planned.ok) {
-				return yield* new HarnessFailure({ message: planned.error.message })
-			}
-			const plan = planned.value
-			const reading = yield* seat.reading
-			const session = reading.connection
-			const exec = (sql: string) =>
-				session
-					.query(sql, [])
-					.pipe(Effect.mapError((e) => new HarnessFailure({ message: `${String(e)}\n${sql}` })))
-			const load = (facts: QueryCase) => {
-				const statements = factStatements(plan, factSet(facts))
-				return statements.ok
-					? Effect.forEach(statements.value, exec, { discard: true })
-					: Effect.fail(new HarnessFailure({ message: statements.error.message }))
-			}
-			for (const sql of reading.open) {
-				yield* exec(sql)
-			}
-			return yield* Effect.gen(function* () {
-				for (const sql of filledSql(plan.drafted, seat.database)) {
-					yield* exec(sql)
-				}
-				return yield* body(session, plan, load)
-			}).pipe(Effect.ensuring(Effect.ignore(session.pipeline(reading.close))))
-		})
-	)
+	Effect.gen(function* () {
+		const seat = yield* OracleSeat
+		const planned = oraclePlanUnder(
+			schemaDesc(c.schema),
+			identity.schema(schema),
+			schemaCodes(c.schema),
+			genParamDecls(c.query)
+		)
+		if (!planned.ok) {
+			return yield* new HarnessFailure({ message: planned.error.message })
+		}
+		const plan = planned.value
+		const refused = (refusal: Refusal<string>) =>
+			new HarnessFailure({ message: `${refusal.stage}: ${refusal.message}` })
+		return yield* seat.reading(
+			staged("install", filledSql(plan.drafted, seat.database)),
+			refused,
+			(session) =>
+				body(session, plan, (facts) => {
+					const statements = factStatements(plan, factSet(facts))
+					return statements.ok
+						? runStaged(session, staged("facts", statements.value), refused)
+						: Effect.fail(new HarnessFailure({ message: statements.error.message }))
+				})
+		)
+	})
 
 /**
  * The text of each placeholder of a statement, as the oracle runner binds it (runner.ts slotValue): a scalar

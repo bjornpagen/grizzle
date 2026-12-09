@@ -1,5 +1,5 @@
 import { map } from "@bjornpagen/testing/gen"
-import { Array as Arr, Data, Effect } from "effect"
+import { Array as Arr, Data } from "effect"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import { flight } from "#compiler/lower/conservative/types.ts"
 import { partRecursive } from "#test/support/compile.ts"
@@ -14,8 +14,6 @@ import {
 	vertexKinds
 } from "#test/support/oracle/gen/recursive.ts"
 import { schemaCodes } from "#test/support/oracle/gen/schema.ts"
-import { defaultRunOptions, type Lowering, runOracle } from "#test/support/oracle/runner.ts"
-import { OracleSeat } from "#test/support/oracle/seat.ts"
 import {
 	feedbackUnionAll,
 	lowerCase,
@@ -61,16 +59,6 @@ const diamondLimits = (
 }
 
 export class NotKilled extends Data.TaggedError("NotKilled")<{ readonly message: string }> {}
-
-export const run = (c: RecursiveCase, left: Lowering, right: Lowering) =>
-	Effect.gen(function* () {
-		const seat = yield* OracleSeat
-		const schema = yield* seat.schema("mutant")
-		return yield* runOracle(c, left, right, {
-			...defaultRunOptions,
-			schema: { kind: "named", name: schema }
-		})
-	})
 
 /**
  * Physical names for counting a case's sites without an installation. A generated text vertex carries a regex

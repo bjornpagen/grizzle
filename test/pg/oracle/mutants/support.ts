@@ -13,7 +13,6 @@ import {
 	reference,
 	runOracle
 } from "#test/support/oracle/runner.ts"
-import { OracleSeat } from "#test/support/oracle/seat.ts"
 import type { WorkerBudgets } from "#test/support/runner.ts"
 
 /** What a mutant's population reaches against the conservative lowering: a case the mutant rewrote, and one whose conservative run delivered a row. */
@@ -39,9 +38,9 @@ const within = 500
  * otherwise) is never a kill and never a skip: it is recorded with the printed case and fails the property, shrinking
  * included.
  *
- * One mutant's kill population, searched as `id` (runner.ts killSearched) on the case's own substrate under one schema
- * name: its kill search's result (the shrunk kill's outcome has the conservative run on the left, the mutant's on the
- * right) and the harness failures it recorded.
+ * One mutant's kill population, searched as `id` (runner.ts killSearched) on the case's own seat, each witness under
+ * a schema name of its own: its kill search's result (the shrunk kill's outcome has the conservative run on the left,
+ * the mutant's on the right) and the harness failures it recorded.
  */
 export const runMutant = (
 	mutant: Mutant,
@@ -50,8 +49,6 @@ export const runMutant = (
 	services: Context.Context<PgCluster | WorkerBudgets>
 ) =>
 	Effect.gen(function* () {
-		const seat = yield* OracleSeat
-		const schema = yield* seat.schema("mutant")
 		const lowering = mutantLowering(mutant)
 		const harnessErrors: Array<string> = []
 		/** Unperturbed, as the kill populations always ran: a kill's listed shape rests on the facts as drawn. */
@@ -85,10 +82,8 @@ export const runMutant = (
 						Effect.sync(() => {
 							harnessErrors.push(`${String(e)}\n${printOracleCase(c)}`)
 						})
-					const outcome = yield* runOracle(c, conservative, lowering, {
-						schema: { kind: "named", name: schema }
-					}).pipe(
-						Effect.catchTags({ OracleFailure: harnessFailure, SqlError: harnessFailure }),
+					const outcome = yield* runOracle(c, conservative, lowering).pipe(
+						Effect.catchTag("OracleFailure", harnessFailure),
 						Effect.catchIf((verdict) => verdict.role === "left", harnessFailure)
 					)
 					if (outcome === undefined) {
@@ -104,7 +99,7 @@ export const runMutant = (
 			property.explore
 		)
 		return { result, harnessErrors }
-	}).pipe(Effect.scoped)
+	})
 
 /**
  * The I1 mutant against the brute-force reference evaluator on its population, searched as `id`, unperturbed, the
@@ -118,8 +113,6 @@ export const runAgainstReference = (
 	services: Context.Context<PgCluster | WorkerBudgets>
 ) =>
 	Effect.gen(function* () {
-		const seat = yield* OracleSeat
-		const name = yield* seat.schema("oracle")
 		const lowering = mutantLowering(mutant)
 		const harnessErrors: Array<string> = []
 		const result = yield* killSearched(
@@ -142,9 +135,9 @@ export const runAgainstReference = (
 						Effect.sync(() => {
 							harnessErrors.push(`${String(e)}\n${printOracleCase(c)}`)
 						})
-					const outcome = yield* runOracle(c, lowering, reference, {
-						schema: { kind: "named", name }
-					}).pipe(Effect.catchTags({ OracleFailure: harnessFailure, SqlError: harnessFailure }))
+					const outcome = yield* runOracle(c, lowering, reference).pipe(
+						Effect.catchTag("OracleFailure", harnessFailure)
+					)
 					if (outcome !== undefined && !outcome.comparison.equal) {
 						return yield* comparisonFailed(outcome)
 					}
@@ -152,4 +145,4 @@ export const runAgainstReference = (
 			property.explore
 		)
 		return { result, harnessErrors }
-	}).pipe(Effect.scoped)
+	})

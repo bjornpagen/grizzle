@@ -46,13 +46,11 @@ import {
 } from "#test/support/oracle/gen/recursive.ts"
 import {
 	comparisonFailed,
-	defaultRunOptions,
 	oracleProperty,
 	printOutcome,
 	PropertyFailed,
 	runOracle
 } from "#test/support/oracle/runner.ts"
-import { OracleSeat } from "#test/support/oracle/seat.ts"
 
 /** Graph recognition agrees with the conservative lowering on seeded recursive queries of every family and consumer. */
 export const general = agreeOn({
@@ -323,16 +321,11 @@ export const fixedLength = oracleProperty(
 		show: Formatter.format,
 		check: (notes: Case<GraphFeature>) => (c) =>
 			Effect.gen(function* () {
-				const seat = yield* OracleSeat
-				const schema = yield* seat.schema("graphfixed")
 				/** The features each root's lowering noted, the joins' and the recursive relation's. */
 				const noting: Note = (fs) => {
 					notes.noteAll(fs)
 				}
-				const both = yield* runOracle(c, optimizedAt(noting, 0), optimizedAt(noting, 1), {
-					...defaultRunOptions,
-					schema: { kind: "named", name: schema }
-				})
+				const both = yield* runOracle(c, optimizedAt(noting, 0), optimizedAt(noting, 1))
 				const cmp = both.comparison
 				if (!cmp.equal) {
 					return yield* comparisonFailed(both)

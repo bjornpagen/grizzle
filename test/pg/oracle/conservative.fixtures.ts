@@ -2,7 +2,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { aimed, type Gen, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import type { Budget, Case, Kept, Kill } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
 import { ParamId } from "#compiler/core/ids.ts"
 import { DecimalText } from "#compiler/ir/decimal.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
@@ -45,14 +45,12 @@ import { compareOpId } from "#test/support/oracle/gen/ops.ts"
 import { type GenRelation } from "#test/support/oracle/gen/schema.ts"
 import {
 	conservative,
-	defaultRunOptions,
 	oracleProperty,
 	printOutcome,
 	PropertyFailed,
 	reference,
 	runOracle
 } from "#test/support/oracle/runner.ts"
-import { OracleSeat } from "#test/support/oracle/seat.ts"
 import { Q } from "#test/support/unit/lower/conservative/fixtures.ts"
 
 /**
@@ -435,24 +433,18 @@ export const conservativeAgreement = (
 			show: Formatter.format,
 			check: (k: Case<ConservativeFeature>) => (c) =>
 				Effect.gen(function* () {
-					const seat = yield* OracleSeat
-					const schema = yield* seat.schema("oracle")
 					k.noteAll(caseFeatures(c))
-					const options = {
-						...defaultRunOptions,
-						schema: { kind: "named", name: schema }
-					} as const
-					const outcome = yield* runOracle(c, conservative, reference, options)
+					const outcome = yield* runOracle(c, conservative, reference)
 					if (!outcome.comparison.equal) {
 						return yield* new PropertyFailed({ report: printOutcome(outcome) })
 					}
 					if (outcome.right.kind === "reference") {
 						k.noteAll(Arr.map(outcome.right.declines, (reason) => `declined ${reason}` as const))
 					}
-					if (outcome.again.reordered) {
+					if (Option.exists(outcome.again, (again) => again.reordered)) {
 						k.note("facts reordered")
 					}
-					if (outcome.again.respelled) {
+					if (Option.exists(outcome.again, (again) => again.respelled)) {
 						k.note("a fact respelled")
 					}
 					const installation = outcome.plan.installation

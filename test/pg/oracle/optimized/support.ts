@@ -77,17 +77,13 @@ import {
 	caseInstallation,
 	factSet,
 	type Lowering,
-	type Placement,
 	printOracleCase,
 	PropertyFailed,
-	runStaged,
 	type SentProgram,
 	sentRows,
-	slotValue,
-	sqlMessage,
-	staged
+	slotValue
 } from "#test/support/oracle/runner.ts"
-import { OracleSeat } from "#test/support/oracle/seat.ts"
+import { OracleSeat, runStaged, sqlMessage, staged } from "#test/support/oracle/seat.ts"
 import { fusedHeading } from "#test/support/oracle/verify/channels.ts"
 import { loweringViolations } from "#test/support/oracle/verify/index.ts"
 import { type Judged, programJudged, typeProblems } from "#test/support/oracle/verify/types.ts"
@@ -764,13 +760,11 @@ export const orderProblems = (
 	return out
 }
 
-/** The optimized artifact is compiled for `snapshot` against the installation's own catalog. */
+/**
+ * The optimized artifact is compiled for `snapshot` against the installation's own catalog, installed under a schema
+ * name of the case's own inside its rolled-back transaction (runner.ts caseInstallation).
+ */
 export interface DifferentialOptions {
-	/**
-	 * Where the case's schema is installed (runner.ts Placement): under the test's schema name inside the case's
-	 * rolled-back transaction, or once for the test, committed.
-	 */
-	readonly placement: Placement
 	/**
 	 * Further lowerings (mutants of the conservative lowering) run on the same installation and facts and compared
 	 * with the conservative run.
@@ -779,7 +773,7 @@ export interface DifferentialOptions {
 }
 
 /** The plain differential: no other lowering. */
-export const plainDifferential: Omit<DifferentialOptions, "placement"> = { others: [] }
+export const plainDifferential: DifferentialOptions = { others: [] }
 
 /**
  * The optimized run's verdict against the conservative run: it agrees, and nothing of its rows is kept, or it differs,
@@ -851,12 +845,8 @@ const runDifferential = (
 			facts: multiplyFacts(normalized.schema, normalized.facts, perturbation.multiplier)
 		}
 		/** The case's own codes, which its facts, its parameters and every delivered closed id are encoded by. */
-		const installation = yield* caseInstallation(c.schema, paramDecls(c), options.placement).pipe(
-			Effect.mapError((e) =>
-				e.stage === "plan"
-					? failure("plan", "install", e.message)
-					: failure("execute", "install", e.message)
-			)
+		const installation = yield* caseInstallation(c.schema, paramDecls(c)).pipe(
+			Effect.mapError((e) => failure("plan", "install", e.message))
 		)
 		const plan = installation.plan
 		const facts = factStatements(plan, factSet(c))
@@ -909,29 +899,23 @@ const runDifferential = (
 			})
 		}
 		const isOrdered = (root: RelNode) => root.kind === "OrderedResult"
-		return yield* Effect.scoped(
-			Effect.gen(function* () {
-				const reading = yield* seat.reading
-				const session = reading.connection
-				/**
-				 * Statistics for this transaction's own rows (the oracle runner's reason: estimates over empty statistics
-				 * run tiny recursive cases into executor startup costs); rolled back with the rest.
-				 */
-				const tables = Arr.map(Rec.values(plan.tables), (t) => printObjectName(t.name))
-				return yield* Effect.gen(function* () {
-					yield* runStaged(
-						session,
-						[
-							...Arr.map(reading.open, (sql) => ({ stage: "setup", sql })),
-							...staged("install", installation.statements),
-							...staged("facts", [
-								...facts.value,
-								...(tables.length > 0 ? [`ANALYZE ${Arr.join(tables, ", ")}`] : [])
-							]),
-							...staged("perturbation", plannerStatements(perturbation))
-						],
-						(refusal) => failure("execute", refusal.stage, refusal.message)
-					)
+		/**
+		 * Statistics for this transaction's own rows (the oracle runner's reason: estimates over empty statistics run
+		 * tiny recursive cases into executor startup costs); rolled back with the rest.
+		 */
+		const tables = Arr.map(Rec.values(plan.tables), (t) => printObjectName(t.name))
+		return yield* seat.reading(
+			[
+				...staged("install", installation.statements),
+				...staged("facts", [
+					...facts.value,
+					...(tables.length > 0 ? [`ANALYZE ${Arr.join(tables, ", ")}`] : [])
+				]),
+				...staged("perturbation", plannerStatements(perturbation))
+			],
+			(refusal) => failure("execute", refusal.stage, refusal.message),
+			(session) =>
+				Effect.gen(function* () {
 					/**
 					 * The type oracle (oracle/verify/types.ts): every column each artifact delivers is of the type its
 					 * heading states, as PostgreSQL resolves the statement: every conservative statement, and the
@@ -1031,8 +1015,7 @@ const runDifferential = (
 						fusedAttachments,
 						keySetRepeats: repeats
 					} satisfies DifferentialOutcome
-				}).pipe(Effect.ensuring(Effect.ignore(session.pipeline(reading.close))))
-			})
+				})
 		)
 	})
 
@@ -1056,24 +1039,19 @@ export interface TypedPlants {
 
 /**
  * The type oracle (oracle/verify/types.ts) over a case's optimized program, every part as lowered (programJudged), and
- * over each plant `plants` makes of the program, in one rolled-back transaction on one pinned owner session over the
- * case's installation, each judgment under a savepoint of its own, whose rollback drops its probe views. The optimized
- * program is the differential's: compiled for the snapshot context against the installation's own evidence catalog.
+ * over each plant `plants` makes of the program, in one reading of the case (OracleSeat reading) over its installation,
+ * each judgment under a savepoint of its own, whose rollback drops its probe views. The optimized program is the
+ * differential's: compiled for the snapshot context against the installation's own evidence catalog.
  */
 export const typedPlants = (
 	input: QueryCase,
-	options: Pick<DifferentialOptions, "placement">,
 	plants: (program: OptimizedProgram) => ReadonlyArray<TypePlant>
 ): Effect.Effect<TypedPlants, DifferentialFailure, OracleSeat> =>
 	Effect.gen(function* () {
 		const seat = yield* OracleSeat
 		const c = normalizedCase(input)
-		const installation = yield* caseInstallation(c.schema, paramDecls(c), options.placement).pipe(
-			Effect.mapError((e) =>
-				e.stage === "plan"
-					? failure("plan", "install", e.message)
-					: failure("execute", "install", e.message)
-			)
+		const installation = yield* caseInstallation(c.schema, paramDecls(c)).pipe(
+			Effect.mapError((e) => failure("plan", "install", e.message))
 		)
 		const names: PhysicalNames = installation.plan.installation.names
 		const query = logicalQuery(c)
@@ -1093,19 +1071,11 @@ export const typedPlants = (
 					})
 			)
 		)
-		return yield* Effect.scoped(
-			Effect.gen(function* () {
-				const reading = yield* seat.reading
-				const session = reading.connection
-				return yield* Effect.gen(function* () {
-					yield* runStaged(
-						session,
-						[
-							...Arr.map(reading.open, (sql) => ({ stage: "setup", sql })),
-							...staged("install", installation.statements)
-						],
-						(refusal) => failure("execute", refusal.stage, refusal.message)
-					)
+		return yield* seat.reading(
+			staged("install", installation.statements),
+			(refusal) => failure("execute", refusal.stage, refusal.message),
+			(session) =>
+				Effect.gen(function* () {
 					const judge = (judged: ReadonlyArray<Judged>) =>
 						Effect.gen(function* () {
 							yield* runStaged(session, [{ stage: "judge", sql: "SAVEPOINT judged" }], (r) =>
@@ -1129,8 +1099,7 @@ export const typedPlants = (
 						planted.push({ where: p.where, problems: yield* judge(p.judged) })
 					}
 					return { clean, planted }
-				}).pipe(Effect.ensuring(Effect.ignore(session.pipeline(reading.close))))
-			})
+				})
 		)
 	})
 

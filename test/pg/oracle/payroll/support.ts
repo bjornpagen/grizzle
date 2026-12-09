@@ -35,8 +35,8 @@ import {
 } from "#test/support/oracle/gen/payroll.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import { CurrentPerturbation, plannerStatements } from "#test/support/oracle/perturb.ts"
-import { PropertyFailed, sqlMessage } from "#test/support/oracle/runner.ts"
-import { OracleSeat } from "#test/support/oracle/seat.ts"
+import { PropertyFailed } from "#test/support/oracle/runner.ts"
+import { OracleSeat, staged } from "#test/support/oracle/seat.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 
 /**
@@ -280,16 +280,16 @@ const printFacts = (facts: PayrollFacts): string =>
  * installed name, which gives both of a template's artifacts: the conservative lowering, the oracle baseline that
  * deduplicates at every set boundary and rests on no certificate, and the optimized artifact, which rests on the
  * schema's laws as evidence. A case is a generated state (test/support/oracle/gen/payroll.ts) and one parameter binding
- * per program, run in one rolled-back transaction on one pinned owner session:
+ * per program, run in one reading of the case (OracleSeat reading), undone after it:
  *
- * 1. the facts load as typed literal INSERTs, every deferred law judges them at once (SET CONSTRAINTS ALL IMMEDIATE),
- *    so an unlawful state fails as such, and the tables are analyzed;
- * 2. under the case's planner settings, each program's conservative statements run, then its optimized statement, each
+ * 1. in one flush, the facts load as typed literal INSERTs, every deferred law judges them at once (SET CONSTRAINTS ALL
+ *    IMMEDIATE), so an unlawful state fails as such, the tables are analyzed, and the case's planner settings are set;
+ * 2. under those settings, each program's conservative statements run, then its optimized statement, each
  *    divided into its parts' rows as the runtime divides them;
  * 3. the optimized run equals the conservative run relation by relation as raw output-function text sets,
  *    repeats no row, and keeps every ordered delivery's order; a fused attachment is unfused first.
  *
- * Runs every program on one case in one rolled-back transaction; fails with the printable case on a disagreement.
+ * Runs every program on one case in one reading; fails with the printable case on a disagreement.
  *
  * Every deferred law judges the generated state now: the generator's laws are the schema's.
  */
@@ -305,33 +305,20 @@ export const runPayrollCase = (
 		if (!statements.ok) {
 			return yield* fail(`the facts do not load: ${statements.error.message}`)
 		}
-		return yield* Effect.scoped(
-			Effect.gen(function* () {
-				const reading = yield* seat.reading
-				const session = reading.connection
-				const exec = (sql: string, stage: string) =>
-					session
-						.query(sql, [])
-						.pipe(
-							Effect.catch((e) =>
-								fail(
-									`${stage}: ${sqlMessage(e)}\n${Str.slice(0, 2_000)(sql)}\n${printFacts(c.facts)}`
-								)
-							)
-						)
-				for (const sql of reading.open) {
-					yield* exec(sql, "setup")
-				}
-				return yield* Effect.gen(function* () {
-					for (const sql of statements.value) {
-						yield* exec(sql, "facts")
-					}
-					yield* exec("SET CONSTRAINTS ALL IMMEDIATE", "the generated state's laws")
-					const tables = Arr.map(Rec.values(installed.plan.tables), (t) => printObjectName(t.name))
-					yield* exec(`ANALYZE ${Arr.join(tables, ", ")}`, "analyze")
-					for (const sql of plannerStatements(perturbation)) {
-						yield* exec(sql, "perturbation")
-					}
+		const tables = Arr.map(Rec.values(installed.plan.tables), (t) => printObjectName(t.name))
+		return yield* seat.reading(
+			[
+				...staged("facts", statements.value),
+				...staged("the generated state's laws", ["SET CONSTRAINTS ALL IMMEDIATE"]),
+				...staged("analyze", [`ANALYZE ${Arr.join(tables, ", ")}`]),
+				...staged("perturbation", plannerStatements(perturbation))
+			],
+			(refusal) =>
+				new PropertyFailed({
+					report: `${refusal.stage}: ${Str.slice(0, 2_000)(refusal.message)}\n${printFacts(c.facts)}`
+				}),
+			(session) =>
+				Effect.gen(function* () {
 					const outcomes: Array<ProgramOutcome> = []
 					for (const [i, program] of programs.entries()) {
 						const sketch = c.params[i % Math.max(1, c.params.length)] ?? {
@@ -352,7 +339,6 @@ export const runPayrollCase = (
 						outcomes.push(outcome)
 					}
 					return outcomes
-				}).pipe(Effect.ensuring(Effect.ignore(session.pipeline(reading.close))))
-			})
+				})
 		)
 	})

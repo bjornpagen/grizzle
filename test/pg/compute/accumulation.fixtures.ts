@@ -37,7 +37,6 @@ import {
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import { exactDouble } from "#test/support/oracle/reference/aggregate.ts"
 import {
-	defaultRunOptions,
 	type LabelledCase,
 	type Lowering,
 	printOutcome,
@@ -445,22 +444,10 @@ export const accumulationCases = steeredAt(recorded(caseGen, issueLedgers), {
 	})
 })
 
-/**
- * Judges a lowering's delivery of a labelled case against the exact reference, under the case's perturbation, in the
- * schema `schema`.
- */
-export const judged = (
-	label: string,
-	lowered: LabelledCase,
-	side: Lowering,
-	p: Perturbation,
-	schema: string
-) =>
+/** Judges a lowering's delivery of a labelled case against the exact reference, under the case's perturbation. */
+export const judged = (label: string, lowered: LabelledCase, side: Lowering, p: Perturbation) =>
 	Effect.gen(function* () {
-		const outcome = yield* runLabelledOracle(lowered, side, reference, {
-			...defaultRunOptions,
-			schema: { kind: "named", name: schema }
-		})
+		const outcome = yield* runLabelledOracle(lowered, side, reference)
 		assert.equal(
 			outcome.comparison.equal,
 			true,

@@ -34,7 +34,6 @@ import { mutants } from "#test/support/oracle/mutants/mutants.ts"
 import {
 	comparisonFailed,
 	conservativeProgram,
-	defaultRunOptions,
 	type Lowering,
 	type OracleOutcome,
 	oracleProperty,
@@ -43,7 +42,6 @@ import {
 	type RunnerSide,
 	sentConservative
 } from "#test/support/oracle/runner.ts"
-import { OracleSeat } from "#test/support/oracle/seat.ts"
 
 /**
  * Every feature a recursion oracle suite notes: its generator's, and rows.
@@ -85,7 +83,7 @@ export interface EquivalenceSpec {
  * Every case of `generator` agrees between `left` and `right`, as raw text sets, and `left` repeats no row: every
  * statement delivers a set, and recursive UNION collapses repeated complete states. Each case notes its generator's
  * features, and "nonempty" when a statement delivered a row. An oracle property (runner.ts oracleProperty): each case
- * in a database of its own, under a schema name it allocates.
+ * in a database of its own, under a schema name the runner allocates.
  */
 export const recursiveEquivalence = <C extends RecursiveCase>(
 	generator: Gen<C>,
@@ -105,13 +103,8 @@ export const recursiveEquivalence = <C extends RecursiveCase>(
 			show: Formatter.format,
 			check: (notes: Case<RecursionOracleFeature>) => (c) =>
 				Effect.gen(function* () {
-					const seat = yield* OracleSeat
-					const schema = yield* seat.schema("recursion")
 					notes.noteAll(c.features)
-					const outcome = yield* runOracle(c, forCase(left, c), right, {
-						...defaultRunOptions,
-						schema: { kind: "named", name: schema }
-					})
+					const outcome = yield* runOracle(c, forCase(left, c), right)
 					if (!outcome.comparison.equal) {
 						return yield* comparisonFailed(outcome)
 					}

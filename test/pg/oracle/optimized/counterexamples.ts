@@ -11,7 +11,6 @@ import {
 	agrees,
 	baselineIsSet,
 	differentialCase,
-	plainDifferential,
 	printDifferential
 } from "#test/pg/oracle/optimized/support.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
@@ -28,7 +27,7 @@ import {
 } from "#test/support/oracle/mutants/cases.ts"
 import { mutantLowering, mutationSites } from "#test/support/oracle/mutants/index.ts"
 import { mutants } from "#test/support/oracle/mutants/mutants.ts"
-import { namedPlacement, oracleProperty, PropertyFailed } from "#test/support/oracle/runner.ts"
+import { oracleProperty, PropertyFailed } from "#test/support/oracle/runner.ts"
 
 /**
  * What a population's case reaches: a case the mutant rewrote, one on which the mutant was told apart, and a DISTINCT
@@ -122,18 +121,13 @@ const nonReproduction = (population: Population) => {
 			show: Formatter.format,
 			check: (k: PropertyCase<NonReproductionFeature>) => (c) =>
 				Effect.gen(function* () {
-					const placement = yield* namedPlacement("counter")
 					const sites = mutationSites(mutant, c)
 					if (sites.kind === "refused") {
 						return yield* new PropertyFailed({
 							report: `mutant ${mutant.id} refused at ${sites.stage}: ${sites.message}`
 						})
 					}
-					const o = yield* differentialCase(c, {
-						...plainDifferential,
-						placement,
-						others: sites.sites > 0 ? [lowering] : []
-					})
+					const o = yield* differentialCase(c, { others: sites.sites > 0 ? [lowering] : [] })
 					if (Arr.some(o.certificates, (cert) => cert.rule === "R17.placement")) {
 						k.note("R17.placement")
 					}

@@ -22,11 +22,10 @@ import {
 	diamondCases,
 	diamondSituations,
 	NotKilled,
-	run,
 	sites
 } from "#test/pg/recursion/lowering/counterexamples.fixtures.ts"
 import { repeatsStates } from "#test/pg/recursion/oracle/support.ts"
-import { oracleProperty, printOutcome } from "#test/support/oracle/runner.ts"
+import { oracleProperty, printOutcome, runOracle } from "#test/support/oracle/runner.ts"
 import {
 	optimizedFeedbackUnionAll,
 	optimizedLowering
@@ -108,7 +107,11 @@ export const diamondKillsTheOptimizedFeedbackUnionAll = oracleProperty(
 						message: "the mutant found no feedback union to rewrite"
 					})
 				}
-				const outcome = yield* run(c, optimizedLowering("optimized"), optimizedFeedbackUnionAll)
+				const outcome = yield* runOracle(
+					c,
+					optimizedLowering("optimized"),
+					optimizedFeedbackUnionAll
+				)
 				if (!repeatsStates(outcome)) {
 					return yield* new NotKilled({ message: `not killed:\n${printOutcome(outcome)}` })
 				}
