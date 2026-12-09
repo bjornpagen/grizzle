@@ -692,21 +692,26 @@ const extendedChain = (
 				)
 		)
 	/**
-	 * How `o` is bound now (Bound): a stored relation on the longest declared key it holds (boundPrefix), each column
-	 * of a code's type a constant, ranked by how much of a key it holds (KeyHold: wholly, `key`) or the unit key its
-	 * bound fields determine; any other source where
-	 * its bound columns prove it, on the shortest prefix they bind of the stored relations it reads (keyPrefixLength),
-	 * ranked `unit` where they hold every stored relation it reads at one unit's rows (unitBound); a held set whose own
-	 * values bind a declared key of every stored relation each of its arms leads with (`leadOf` `key`), ranked `key`, a row
-	 * of each arm, so it leads a stored relation the values bind at its unit alone and is read first: edullm's
-	 * AttemptValueAt, an attempt's values instant, two rules each at the attempt's key by the call's values, leads the values
-	 * recorded at its instant, each then a seek of (learner, instant), where read after them every value of the learner was
-	 * read at the learner alone; any other source whose seek holds one of its keys by a column of each of its classes
-	 * (MetaSpec logicalKeys, ir/keys.ts heldKey, a fold's grouping columns among them), ranked `key`, at most one row of it at each binding, so it leads a stored relation a
-	 * prefix binds, after which it was derived again for each row of the prefix at the same key: qti-pie's member
-	 * controls read the nearest stated scope of a member, a fold at the member's place, after the stated attempts of every
-	 * scope of its test, and derived it once for each, 350 rows for one session beside a test of 42 members, where read
-	 * first it is one group and the attempts stated at its scope one seek; and below every such, a
+	 * How `o` is bound now (Bound): a stored relation on the longest declared key it holds (boundPrefix), each column of
+	 * a code's type a constant, ranked by how much of a key it holds (KeyHold: wholly, `key`) or the unit key its bound
+	 * fields determine; any other source where its bound columns prove it, a take's partition among them, the columns its
+	 * correlations hold at what the steps before it bind (take/partition.ts, readsChained), each evaluation ranking its
+	 * input's rows at them alone, on the shortest prefix they bind of the stored relations it reads (keyPrefixLength),
+	 * ranked `unit` where they hold every stored relation it reads at one unit's rows (unitBound): a rule's take of three
+	 * rows bound at a relation parameter's rows (take-probe's `bound`), which binds none of its columns, was bound by
+	 * nothing and its region read as its parts place it, the take LATERAL once a value of each row's parent under a
+	 * Memoize, where bound at the parent its partition holds it is a step read at the key set of the parents
+	 * (lower/shapes/region keySetOf); a held set whose own values bind a declared key of every stored relation each of
+	 * its arms leads with (`leadOf` `key`), ranked `key`, a row of each arm, so it leads a stored relation the values
+	 * bind at its unit alone and is read first: edullm's AttemptValueAt, an attempt's values instant, two rules each at
+	 * the attempt's key by the call's values, leads the values recorded at its instant, each then a seek of (learner,
+	 * instant), where read after them every value of the learner was read at the learner alone; any other source whose
+	 * seek or partition holds one of its keys by a column of each of its classes (MetaSpec logicalKeys, ir/keys.ts
+	 * heldKey, a fold's grouping columns among them), ranked `key`, at most one row of it at each binding, so it leads a
+	 * stored relation a prefix binds, after which it was derived again for each row of the prefix at the same key:
+	 * qti-pie's member controls read the nearest stated scope of a member, a fold at the member's place, after the stated
+	 * attempts of every scope of its test, and derived it once for each, 350 rows for one session beside a test of 42
+	 * members, where read first it is one group and the attempts stated at its scope one seek; and below every such, a
 	 * held set (`heldSet`: rows the statement's values restrict, or a closed relation's constant rows) or a row function
 	 * of values, which reads no store and is evaluated per row of what it follows. Only a source that reads nothing of
 	 * the region the chain has not bound is bound at all (readsChained): it is evaluated per row of the steps that bind
@@ -750,30 +755,37 @@ const extendedChain = (
 		if (passedIn(source)) {
 			return { at: seek, bound: { rank: "held", length: 1, derived: false } }
 		}
+		/**
+		 * The columns each evaluation of the source holds at what the steps before it bind: its seek's, and a take's
+		 * partition (take/partition.ts), the columns its correlations hold; a prefix's proof reads them but a code's.
+		 */
+		const partition = source.kind === "Take" ? source.correlation.map((c) => c.column) : []
+		const fixed = [...new Set([...at, ...partition.filter((c) => !code(c))])]
+		const keyed = new Set([...seek, ...partition])
 		if (heldSet(source) && leadOf(source) === "key") {
 			return {
 				at: seek,
-				bound: { rank: "key", length: Math.max(1, keyPrefixLength(source, at)), derived: false }
+				bound: { rank: "key", length: Math.max(1, keyPrefixLength(source, fixed)), derived: false }
 			}
 		}
 		if (
-			source.meta.logicalKeys.some((k) => heldKey(k.choices, (c) => seek.includes(c)) !== undefined)
+			source.meta.logicalKeys.some((k) => heldKey(k.choices, (c) => keyed.has(c)) !== undefined)
 		) {
 			return {
 				at: seek,
 				bound: {
 					rank: "key",
-					length: Math.max(1, keyPrefixLength(source, at)),
+					length: Math.max(1, keyPrefixLength(source, fixed)),
 					derived: !heldSet(source)
 				}
 			}
 		}
-		const length = keyPrefixLength(source, at)
+		const length = keyPrefixLength(source, fixed)
 		if (length > 0) {
 			return {
 				at: seek,
 				bound: {
-					rank: unitBound(source, at) ? "unit" : "prefix",
+					rank: unitBound(source, fixed) ? "unit" : "prefix",
 					length,
 					derived: !heldSet(source)
 				}

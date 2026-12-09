@@ -150,10 +150,11 @@ const takeLowerer =
  * order serving each evaluation by one descent and k entries. An uncorrelated take is evaluated once; a correlated one
  * is read by its consumer as a LATERAL derived table, its correlation in its WHERE, once for each distinct value of the
  * parent columns it reads: an attachment's child beside its parent keys' set, which holds each value once
- * (lower/shapes/attach pipelinedAttachment `take`), and a take a rule binds at the values of its rows once each
- * (sql/ast.ts Lateral `perValue`, memoized where PostgreSQL can key its cache by them), so n distinct parents read at
- * most n × (h + k + 1) pages however many rows carry each, an index of height h descended once each, one leaf more for
- * its k entries and k heap pages for its rows, whatever the relation's size: a cost the plan states, and
+ * (lower/shapes/attach pipelinedAttachment `take`), and a take a rule binds at the key set of the parents its rows
+ * carry, which holds each once (lower/shapes/region keySetOf), or where no key set holds them at the values of its rows
+ * once each (sql/ast.ts Lateral `perValue`, memoized where PostgreSQL can key its cache by them), so n distinct parents
+ * read at most n × (h + k + 1) pages however many rows carry each, an index of height h descended once each, one leaf
+ * more for its k entries and k heap pages for its rows, whatever the relation's size: a cost the plan states, and
  * test/pg/lower-shapes/take-probe.test.ts holds it to. There is no other form: one over every group at once (DISTINCT
  * ON, row_number) reads the whole input, which only a count of the parents against the relation's size could choose, a
  * number no compile knows, and it wins by at most the index's height where the parents cover the relation.

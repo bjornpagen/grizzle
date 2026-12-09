@@ -2,12 +2,12 @@
  * A take(k) has one form, the probe (lower/shapes/take takeShape): each parent's evaluation reads its input ORDER BY
  * the take's completed order LIMIT k, an index on the correlation columns then that order serving it by one descent and
  * k entries, once a distinct parent however many rows carry it (an attachment's child at each of its parent keys or
- * beside their set, which holds each once, lower/optimize/cte-policy attachmentRead; a take a rule binds of at most one
- * row at the key set of the parents its rows carry, joined back to the rows at each, lower/shapes/region keySetOf, and
- * one of more rows memoized at its rows' values, sql/ast.ts Lateral `perValue`), so n parents read n × (h + k + 1)
- * pages of an index of height h at most (each descent's h pages, at most one leaf more for its k entries, k heap pages
- * for its rows), whatever the relation's size. The form over every group at once (DISTINCT ON, row_number) and the
- * parent count that chose it are gone: choosing it needs the relation's size, a number no compile knows.
+ * beside their set, which holds each once, lower/optimize/cte-policy attachmentRead; a take a rule binds at the key set
+ * of the parents its rows carry, joined back to the rows at each, lower/shapes/region keySetOf), so n parents read
+ * n × (h + k + 1) pages of an index of height h at most (each descent's h pages, at most one leaf more for its k
+ * entries, k heap pages for its rows), whatever the relation's size. The form over every group at once
+ * (DISTINCT ON, row_number) and the parent count that chose it are gone: choosing it needs the relation's size, a
+ * number no compile knows.
  *
  * On PostgreSQL 19, parents each with a few children more than k, a few read beside a few hundred no read reaches, or
  * a few, every one read, a fold's heads.
@@ -19,8 +19,8 @@
  *
  * Oracle: a bound, the read's scans of the children read at most n × (h + k + 1) pages, n the distinct parents read, h
  * the probed index's height (pageinspect bt_metap), k the take; a count, each scan of the children runs n times, once a
- * take's evaluation; a plan shape, every take read under no Memoize but a rule's of k = 3; and a second implementation,
- * the bound read's rows PostgreSQL's own take LATERAL to each row of the parameter.
+ * take's evaluation; a plan shape, every take read under no Memoize; and a second implementation, the bound read's rows
+ * PostgreSQL's own take LATERAL to each row of the parameter.
  *
  * Features: the take as an attachment's child, at each parent key and beside its parent keys, and bound to a relation
  * parameter's facts (`bind`); a take of a fold attached to a fold's heads; k = 1 and k = 3; one parent and several;
@@ -44,8 +44,8 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 /**
  * A take read per parent reads at most n × (h + k + 1) pages: one descent of the index on its correlation columns and
  * its order for each distinct parent, however many rows carry it, and its k entries and rows; each scan of the children
- * runs once a distinct parent, under no Memoize but a rule's take of k = 3; a take bound to a relation parameter's rows
- * delivers each row beside its parent's k best children.
+ * runs once a distinct parent, under no Memoize; a take bound to a relation parameter's rows delivers each row beside
+ * its parent's k best children.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
@@ -71,7 +71,7 @@ export const aTakeReadsEachParentByOneDescentAndItsKRows = property.explore(prob
 			}),
 	oracle: {
 		kind: "universal",
-		name: "bound: the read's scans of the children read at most n × (h + k + 1) pages, n the distinct parents read, h the probed index's height, k the take, beside a few hundred parents no read reaches; each runs n times, under no Memoize but a rule's take of k = 3; the bound read's rows PostgreSQL's own take at each row"
+		name: "bound: the read's scans of the children read at most n × (h + k + 1) pages, n the distinct parents read, h the probed index's height, k the take, beside a few hundred parents no read reaches; each runs n times, under no Memoize; the bound read's rows PostgreSQL's own take at each row"
 	},
 	kept: [],
 	kills: [
@@ -82,24 +82,24 @@ export const aTakeReadsEachParentByOneDescentAndItsKRows = property.explore(prob
 			why: "The take reads its every input row: each parent's probe reads all of its children, at least k + 2, each on a heap page of its own, past n × (h + k + 1)."
 		},
 		{
-			file: "packages/engine/src/lower/conservative/context.ts",
+			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 			original:
-				'\t\treturn lateral && this.#outerColumns(node).every((e) => hasCapability(e.type, "hashing"))\n\t\t\t? "perValue"\n\t\t\t: lateral\n',
-			replacement: "\t\treturn lateral\n",
-			why: "A correlated take is read again for each row before it: a parent carried by several rows of the parameter is probed once a row, its k entries and rows read as many times, past n × (h + k + 1) for n distinct parents."
+				'\t\tconst partition = source.kind === "Take" ? source.correlation.map((c) => c.column) : []\n',
+			replacement: "\t\tconst partition: ReadonlyArray<string> = []\n",
+			why: "A rule's take of k = 3, more rows than one and none of its columns bound, is bound by nothing its correlation holds: no chain reads its region, which is read as its parts place it, the take LATERAL once a value of each row's parent, a Memoize between the rows and their takes."
 		},
 		{
 			file: "packages/engine/src/lower/shapes/region/index.ts",
 			original: "\treturn [...bound, ...correlated.values()]\n",
 			replacement: "\treturn bound\n",
-			why: "A rule's take of k = 1 keys no key set at the parent its correlation reads: fenced, it is read LATERAL once a value of each row's parent, a Memoize between the rows and their takes."
+			why: "A rule's take keys no key set at the parent its correlation reads: fenced, it is read LATERAL once a value of each row's parent, a Memoize between the rows and their takes."
 		},
 		{
 			file: "packages/engine/src/lower/shapes/region/index.ts",
 			original:
 				"\t\t\t...correlationOf(region, step.occurrence).flatMap((v) => (v === undefined ? [] : [v]))\n",
 			replacement: "",
-			why: "A rule's take of k = 1, which binds no column, holds one key for each evaluation of its region: read in place, fenced, once a value of each row's parent, a Memoize between the rows and their takes."
+			why: "A rule's take, which binds no column, holds one key for each evaluation of its region: read in place, fenced, once a value of each row's parent, a Memoize between the rows and their takes."
 		},
 		{
 			file: "packages/engine/src/lower/shapes/region/index.ts",
@@ -112,7 +112,7 @@ export const aTakeReadsEachParentByOneDescentAndItsKRows = property.explore(prob
 			file: "packages/engine/src/lower/shapes/region/index.ts",
 			original: "\t\t\tpending = keySet.keys.flatMap((k) =>\n",
 			replacement: "\t\t\tpending = keySet.keys.slice(keySet.keys.length).flatMap((k) =>\n",
-			why: "A key set's takes are joined back to no row: a rule's take of k = 1 delivers every row of the parameter beside every parent's best child, not its own parent's."
+			why: "A key set's takes are joined back to no row: a rule's take delivers every row of the parameter beside every parent's best children, not its own parent's."
 		},
 		{
 			file: "packages/engine/src/lower/conservative/keys.ts",

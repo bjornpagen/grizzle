@@ -362,14 +362,12 @@ const boundModel = (
  * the cluster's bootstrap superuser, the one role pageinspect admits, its pages physical, so the case's uncommitted
  * rows' splits count), k the take: each parent's probe descends the index once, its h pages ending at the leaf of its
  * first entry; its k entries, contiguous in the index and fewer than a leaf holds, reach at most one leaf more; and its
- * k rows stand on k heap pages, whatever the relation's size. Each take is read under no Memoize but a rule's of k = 3:
- * an attachment's at each row of its parent keys' set, which holds each once (lower/optimize/cte-policy
- * attachmentRead), and a rule's of at most one row (k = 1), a step of its region's chain by its empty key (cte-policy
- * keyedRegionChain), at the key set of the parents its rows carry (lower/shapes/region keySetOf); a rule's of k = 3,
- * which no key of its own binds there, is read where its region places it, LATERAL once a value of its parent
- * (sql/ast.ts Lateral `perValue`), a Memoize between the rows and their takes. A take bound to the parameter's rows
- * delivers each row beside its parent's k best children (`boundModel`): each parent's take, read once, joined back to
- * every row carrying it.
+ * k rows stand on k heap pages, whatever the relation's size. Each take is read under no Memoize: an attachment's at
+ * each row of its parent keys' set, which holds each once (lower/optimize/cte-policy attachmentRead), and a rule's, a
+ * step of its region's chain (cte-policy keyedRegionChain) by its empty key at k = 1 and at k = 3 by its partition, the
+ * column its correlation holds at each row's parent, at the key set of the parents its rows carry (lower/shapes/region
+ * keySetOf). A take bound to the parameter's rows delivers each row beside its parent's k best children (`boundModel`):
+ * each parent's take, read once, joined back to every row carrying it.
  */
 export const runTakeProbe = (
 	installed: Installed,
@@ -399,7 +397,7 @@ export const runTakeProbe = (
 			.filter((n) => n.nodeType === "Memoize")
 			.toArray()
 		assert.ok(
-			cached.length === 0 || (c.form === "bound to a relation parameter's facts" && c.k === 3),
+			cached.length === 0,
 			`${Formatter.format(c)}: the read reads its takes through ${String(cached.length)} Memoize nodes, where each is read once a parent\n${read.statement.sql}\n${outline(plan, 0)}`
 		)
 		if (c.form === "bound to a relation parameter's facts") {
