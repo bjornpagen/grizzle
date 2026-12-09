@@ -646,6 +646,16 @@ no configuration lists has no grants and no views, so no file of it can run: `co
 `ServedRefusal` at the role whose error is `UninstalledRole`, naming the login and the role. List the login with the
 role in the configuration's logins and run `grizzle generate`.
 
+**compileServed refuses a write the installation's proofs never saw.** Every served write `grizzle generate` proves is
+proved against the writes the installation's ChangeSets make of each relation, which `snapshot.json` records (a write
+through a query entry counted as a write of its target). A ChangeSet `compileServed` compiles in place of the
+committed ones is proved against the same writes, and is a `ServedRefusal` at the program whose error is
+`UnrecordedWrite`, naming the login, each relation and each write of it (an insert, an update, a deletion), where one
+of its writes would change what any of those proofs read of how another call writes the relation: a law a trigger
+holds reads a row of it another call could then make true or remove unseen. A write no proof reads, of a relation no
+such law reads or already written so by a served ChangeSet, compiles; a relation a role writes by direct SQL takes any
+write. List the ChangeSet in the login's workload and run `grizzle generate`.
+
 **compileServed refuses a read the live source does not serve.** A watch of a read whose table the installation's
 publication leaves out, or whose routing column its live source does not route by, would miss its changes, and a watch
 over an installation with no live source would miss the migration that ends it `stale`, so `compileServed` refuses that

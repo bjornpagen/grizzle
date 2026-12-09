@@ -10,7 +10,7 @@ import type { ServedRefusal } from "#adapter/served/compile.ts"
 import type { CheckFinding } from "#cli/files-check.ts"
 import type { LoginFileKind } from "#cli/files.ts"
 import type { DeclarationRefused } from "#cli/renames.ts"
-import type { WorkloadPlace } from "#compiler/plan/change.ts"
+import type { RelationWrite, WorkloadPlace } from "#compiler/plan/change.ts"
 import type { CompileError, RecordedFormat, Site } from "#compiler/plan/common.ts"
 import {
 	compileReasonText,
@@ -1074,6 +1074,27 @@ const liveGapText = (gap: LiveGap): string => {
 	}
 }
 
+/** A relation write as a refusal names it (UnrecordedWrite): its kind, a whole deletion's equated fields and its `with`. */
+const relationWriteText = (w: RelationWrite): string => {
+	if (w.kind !== "delete") {
+		return w.kind
+	}
+	const d = w.deletion
+	const equaled = (
+		fields: ReadonlyArray<{ readonly field: string; readonly value: string }>
+	): string =>
+		Arr.join(
+			Arr.map(fields, (f) => `${f.field}=${f.value}`),
+			","
+		)
+	return d.kind === "rows"
+		? "delete rows"
+		: `delete ${equaled(d.fields)} with ${Arr.join(
+				Arr.map(d.with, (o) => `${o.relation}(${equaled(o.fields)})`),
+				";"
+			)}`
+}
+
 const servedRefusalText = (error: ServedRefusal["error"]): string => {
 	switch (error._tag) {
 		case "CompileError":
@@ -1086,6 +1107,14 @@ const servedRefusalText = (error: ServedRefusal["error"]): string => {
 			return `program ${error.read.program} of role ${error.read.role} is a live read, and the installation holds no live source to watch it by: run grizzle generate and grizzle migrate with the login's workload`
 		case "UninstalledRole":
 			return `role ${error.role} of login ${error.login} is not installed, so no served file of it can run: list the login with the role in the configuration's logins and run grizzle generate`
+		case "UnrecordedWrite":
+			return `a ChangeSet of login ${error.login} writes what the installation records no served ChangeSet writing, and every served write was proved against the recorded ones alone (${Arr.join(
+				Arr.map(
+					error.relations,
+					(r) => `${r.relation}: ${Arr.join(Arr.map(r.writes, relationWriteText), ", ")}`
+				),
+				"; "
+			)}): list the ChangeSet in the login's workload and run grizzle generate`
 	}
 }
 

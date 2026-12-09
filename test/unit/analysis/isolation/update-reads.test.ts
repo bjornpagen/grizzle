@@ -131,8 +131,10 @@ const ownerAt: UnitPlace = { unit: "Owner", fields: [{ key: "o", field: "o" }] }
 /** The installation: each relation put and deleted, both under Owner(o) or neither under a unit; every privilege. */
 const installationOf = (c: Case) => {
 	const served = new ServedWrites([], new Set())
-	served.member(changeSet([written("put", "Parent"), written("put", "Child")]))
-	served.member(changeSet([written("delete", "Parent"), written("delete", "Child")]))
+	/** Each relation written as itself. */
+	const itself = (relation: string) => ({ relation, deletion: "whole" as const })
+	served.member(changeSet([written("put", "Parent"), written("put", "Child")]), itself)
+	served.member(changeSet([written("delete", "Parent"), written("delete", "Child")]), itself)
 	const all = new Set<TablePrivilege>(["SELECT", "INSERT", "UPDATE", "DELETE"])
 	const relations = ["Child", "Parent"]
 	return borrowInstallation(

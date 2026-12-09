@@ -277,8 +277,10 @@ const installationOf = (c: Case) => {
 		[{ member: { name: "Hold" }, owner: { name: "Claim" } }],
 		new Set()
 	)
-	served.member(changeSet([insertRows("Claim")]))
-	served.member(retireDesc(c))
+	/** Each relation written as itself. */
+	const itself = (relation: string) => ({ relation, deletion: "whole" as const })
+	served.member(changeSet([insertRows("Claim")]), itself)
+	served.member(retireDesc(c), itself)
 	const all = new Set<TablePrivilege>(["SELECT", "INSERT", "UPDATE", "DELETE"])
 	const relations = ["Claim", "Ended", "Hold"]
 	return borrowInstallation(

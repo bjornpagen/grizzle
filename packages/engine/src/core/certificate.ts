@@ -486,6 +486,14 @@ export type ServedDeletion =
 	  }
 
 /**
+ * One write a served ChangeSet makes of a relation, as WrittenBy `served` holds it: an insert of a row, an update of
+ * one, or one of its deletions (ServedDeletion).
+ */
+export type RelationWrite =
+	| { readonly kind: "insert" | "update" }
+	| { readonly kind: "delete"; readonly deletion: ServedDeletion }
+
+/**
  * A field a whole deletion equates to a value its call holds once, by the value's text: `:name` for a parameter, as a
  * statement spells it, and `literal <text>` for a literal, `<text>` its canonical text (core/canonical.ts
  * canonicalTextOf), so two fields of one call equated to one value carry one text.

@@ -10,7 +10,7 @@ import type { Owned, OwnedRole, OwnedWrite } from "#compiler/schema/own.ts"
 import { closedReadsOf, queryUses } from "#compiler/schema/walk.ts"
 
 /** The relation a role's write writes: its relation, or its query entry's target. */
-const writtenBy = (write: OwnedWrite): string => {
+export const writtenBy = (write: OwnedWrite): string => {
 	switch (write.kind) {
 		case "whole":
 			return write.relation.name

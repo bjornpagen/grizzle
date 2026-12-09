@@ -18,11 +18,13 @@ import {
 	type BorrowInstallation,
 	type ChangeRefused,
 	installedBorrows,
+	recordedChanges,
 	runsOn,
 	type RoleChanges,
 	RoleViews,
 	type ServableRole,
 	servableRoles,
+	type UnrecordedWrite,
 	type WorkloadPlace
 } from "#compiler/plan/change.ts"
 import {
@@ -67,11 +69,19 @@ import {
  * The compile of a login's workload refused, at `place`, for `error`: a CompileError, a workload ChangeSet no served
  * file can hold, with every reason (served/unserved.ts UnservedMember), a watched read whose footprint the snapshot's
  * live source does not decode, with every part of it the source does not (served/forms.ts UncoveredRead), or a role
- * the snapshot's installation does not install (deploy/snapshot/served.ts UninstalledRole).
+ * the snapshot's installation does not install (deploy/snapshot/served.ts UninstalledRole), or a ChangeSet compiled from
+ * the snapshot alone whose writes the installation records no served ChangeSet making (program/isolation/borrows.ts
+ * UnrecordedWrite).
  */
 export interface ServedRefusal {
 	readonly place: WorkloadPlace
-	readonly error: CompileError | UnservedMember | UncoveredRead | UnsourcedLogin | UninstalledRole
+	readonly error:
+		| CompileError
+		| UnservedMember
+		| UncoveredRead
+		| UnsourcedLogin
+		| UninstalledRole
+		| UnrecordedWrite
 }
 
 /**
@@ -381,7 +391,26 @@ export const snapshotCompiler = (input: ServedInput, snapshot: unknown): Snapsho
 					error: uninstalled
 				})
 			)
+
 			const named = yield* Effect.mapError(fromEngine(over.named), atPlace)
+			yield* Effect.mapError(
+				fromEngine(
+					recordedChanges(
+						over.artifacts.laws,
+						over.installation,
+						{
+							name: login.login.desc.name,
+							roles: login.login.roles,
+							workload: login.login.workload
+						},
+						named
+					)
+				),
+				(unrecorded): ServedRefusal => ({
+					place: { kind: "program", role: unrecorded.role, program: unrecorded.program },
+					error: unrecorded.error
+				})
+			)
 			const unranked = yield* Effect.mapError(
 				loginChangesOver(login.login, named, over.artifacts, over.installation, clock, over.views),
 				atPlace
@@ -423,7 +452,10 @@ export const snapshotCompiler = (input: ServedInput, snapshot: unknown): Snapsho
  * compiled them), every reading of the clock its clocked reads and ChangeSets
  * make counting from `clock`: its roles, each with its workload's programs compiled, which a test reads beside the file
  * they project (a change form's compiled entry, its put choices among it). A role the snapshot records no install of
- * (SnapshotDerived `roles`) is refused at the role as UninstalledRole; a program that casts a parameter to
+ * (SnapshotDerived `roles`) is refused at the role as UninstalledRole; a ChangeSet that writes beyond the writes the
+ * installation records its served ChangeSets making (SnapshotDerived `borrows`), every member generate proved having
+ * been proved over them, at its role and program as UnrecordedWrite (program/isolation/borrows.ts recordedChanges); a
+ * program that casts a parameter to
  * a type the snapshot's installation does not install is refused at its role and program as UninstalledDomain. The one
  * compile of a SnapshotCompiler of its own.
  */

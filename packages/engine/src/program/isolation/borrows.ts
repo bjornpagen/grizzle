@@ -13,7 +13,8 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
 	type BorrowInstallation,
 	borrowInstallation,
-	type UnitPlace
+	type UnitPlace,
+	unheldWrites
 } from "#compiler/analysis/isolation/borrows.ts"
 import type { LawHolding, RelationFacts, TriggerLaw } from "#compiler/analysis/isolation/facts.ts"
 import type { WitnessOccurrence } from "#compiler/analysis/theory/query.ts"
@@ -24,6 +25,7 @@ import {
 	type GroupedReference,
 	type GroupRead,
 	type InstalledWrite,
+	type RelationWrite,
 	type ServedDeletion,
 	type WrittenBy,
 	writePrivileges
@@ -35,8 +37,10 @@ import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import type { ChangeSetDesc, EqualedDesc } from "#compiler/ir/desc.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import { type LawModel, triggerLawsOver } from "#compiler/laws/model/model.ts"
+import type { NamedLogin } from "#compiler/physical/ddl/names.ts"
 import { checkedRole, grantedPrivileges } from "#compiler/physical/ddl/roles.ts"
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
+import type { ParsedRole } from "#compiler/program/input.ts"
 import { rangeKeyed, relationFacts } from "#compiler/program/isolation/input.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import {
@@ -47,7 +51,9 @@ import {
 	variantsEntries
 } from "#compiler/program/workload/change.ts"
 import { programsOn } from "#compiler/program/workload/roles.ts"
-import type { OwnedUnit } from "#compiler/schema/own.ts"
+import type { ParsedWorkload } from "#compiler/program/workload/value.ts"
+import type { OwnedRole, OwnedUnit } from "#compiler/schema/own.ts"
+import { writtenBy } from "#compiler/schema/reach.ts"
 import type { LockProof } from "#compiler/write/program/compile.ts"
 
 /**
@@ -78,7 +84,7 @@ export const installationWrites = <S extends ParamSource>(
 			const running = parsed === undefined ? [] : programsOn(parsed, login.workload)
 			const changes = running.flatMap((p) => (p.kind === "changeSet" ? [p.desc.changeSet] : []))
 			for (const change of changes) {
-				served.member(change)
+				served.member(change, roleTargets(role.owned))
 			}
 			for (const [relation, held] of grantedPrivileges(artifacts.laws, checked.value.checked)) {
 				const at = writes.getOrInsertComputed(relation, () => new Set<TablePrivilege>())
@@ -122,6 +128,29 @@ const equaledFields = (
 			value: e.kind === "param" ? `:${e.name}` : `literal ${canonicalTextOf(e.value)}`
 		}))
 		.toSorted((a, b) => compareStrings(a.field, b.field))
+
+/**
+ * The relation a name a ChangeSet writes stands for (ServedWrites member), and how a field-equality deletion through it
+ * deletes: `whole`, every row of the relation at its fields' values, through the relation itself; or `rows`, through a
+ * query entry, the rows of its target the entry holds there, never every row at its fields' values.
+ */
+export interface MemberTarget {
+	readonly relation: string
+	readonly deletion: "whole" | "rows"
+}
+
+/**
+ * What each name `role` writes stands for (MemberTarget): a whole entry its relation, a query entry its target
+ * (schema/reach.ts writtenBy); a name the role does not write, none.
+ */
+const roleTargets =
+	(role: OwnedRole) =>
+	(name: string): MemberTarget | undefined => {
+		const write = role.writes.get(name)
+		return write === undefined
+			? undefined
+			: { relation: writtenBy(write), deletion: write.kind === "whole" ? "whole" : "rows" }
+	}
 
 /**
  * Every write the served ChangeSets state of each relation (core/certificate.ts WrittenBy `served`), gathered member by
@@ -172,8 +201,11 @@ export class ServedWrites {
 		return out
 	}
 
-	/** One ChangeSet's writes, its implied family writes among them. */
-	member(change: ChangeSetDesc): void {
+	/**
+	 * One ChangeSet's writes, its implied family writes among them: each member's of the relation `targets` says the
+	 * name it writes stands for (MemberTarget), a member of a name it names none for, which its compile refuses, none.
+	 */
+	member(change: ChangeSetDesc, targets: (name: string) => MemberTarget | undefined): void {
 		const inserts = new Set<string>()
 		const updates = new Set<string>()
 		const rows = new Set<string>()
@@ -182,22 +214,27 @@ export class ServedWrites {
 			readonly fields: NonEmptyReadonlyArray<EqualedField>
 		}> = []
 		for (const m of change.strata.flatMap((st) => st.members)) {
-			const members = this.#membersOf(m.relation)
-			for (const owner of this.#ownerOf.get(m.relation) ?? []) {
+			const target = targets(m.relation)
+			if (target === undefined) {
+				continue
+			}
+			const { relation } = target
+			const members = this.#membersOf(relation)
+			for (const owner of this.#ownerOf.get(relation) ?? []) {
 				updates.add(owner)
 			}
 			switch (m.op) {
 				case "insert":
-					inserts.add(m.relation)
+					inserts.add(relation)
 					for (const r of members) {
 						inserts.add(r)
 					}
 					break
 				case "put":
-					inserts.add(m.relation)
-					updates.add(m.relation)
-					if (this.#rangeKeyed.has(m.relation)) {
-						rows.add(m.relation)
+					inserts.add(relation)
+					updates.add(relation)
+					if (this.#rangeKeyed.has(relation)) {
+						rows.add(relation)
 					}
 					for (const r of members) {
 						inserts.add(r)
@@ -206,11 +243,14 @@ export class ServedWrites {
 					}
 					break
 				case "delete": {
-					const fields = m.member.kind === "equal" ? equaledFields(m.member.fields) : []
+					const fields =
+						m.member.kind === "equal" && target.deletion === "whole"
+							? equaledFields(m.member.fields)
+							: []
 					if (isNonEmpty(fields)) {
-						whole.push({ relation: m.relation, fields })
+						whole.push({ relation, fields })
 					} else {
-						rows.add(m.relation)
+						rows.add(relation)
 					}
 					for (const r of members) {
 						rows.add(r)
@@ -241,8 +281,15 @@ export class ServedWrites {
 		}
 	}
 
+	/** Each relation the served ChangeSets write, in code point order. */
+	relations(): ReadonlyArray<string> {
+		return [...new Set([...this.#inserts, ...this.#updates, ...this.#deletes.keys()])].toSorted(
+			compareStrings
+		)
+	}
+
 	/** How the served ChangeSets write `relation` (WrittenBy `served`), at no group a member reads yet (groupedWrites). */
-	of(relation: string): WrittenBy {
+	of(relation: string): ServedBy {
 		return {
 			kind: "served",
 			inserts: this.#inserts.has(relation),
@@ -251,6 +298,80 @@ export class ServedWrites {
 			grouped: []
 		}
 	}
+}
+
+/** A relation's writes by served ChangeSets alone (WrittenBy `served`). */
+type ServedBy = Extract<WrittenBy, { readonly kind: "served" }>
+
+/** The writes `by` states of its relation (RelationWrite), inserts, updates, then each deletion in its order. */
+const relationWritesOf = (by: ServedBy): ReadonlyArray<RelationWrite> => [
+	...(by.inserts ? [{ kind: "insert" } as const] : []),
+	...(by.updates ? [{ kind: "update" } as const] : []),
+	...by.deletes.map((deletion): RelationWrite => ({ kind: "delete", deletion }))
+]
+
+/**
+ * A ChangeSet compiled from an installation's snapshot alone (adapter/served/compile.ts SnapshotCompiler) whose writes
+ * the installation's recorded writes do not hold: by relation, in code point order, each write of it (RelationWrite)
+ * that would change what a proof reads of how calls write the relation (analysis/isolation/borrows.ts unheldWrites).
+ * Every member generate proved read those writes as every write another call can make (BorrowInstallation `by`), and
+ * so does this one, so a write beyond them would be proved against writers no proof saw. Its remedy is the
+ * configuration's: list the ChangeSet in the login's workload and run grizzle generate.
+ */
+export interface UnrecordedWrite {
+	readonly _tag: "UnrecordedWrite"
+	readonly login: string
+	readonly relations: NonEmptyReadonlyArray<{
+		readonly relation: string
+		readonly writes: NonEmptyReadonlyArray<RelationWrite>
+	}>
+}
+
+/**
+ * Each ChangeSet of `login`'s workload that runs on one of its roles, named under the installation as `named`, as one
+ * whose every write the installation `installation` holds (analysis/isolation/borrows.ts unheldWrites), the
+ * snapshot's, or the first, in role and program order, that writes beyond it (UnrecordedWrite), by its role and
+ * program: so the installation with the ChangeSet served beside every member generate proved is, to every proof, the
+ * installation they were proved over. Its writes are read as generate reads a served member's (ServedWrites), over
+ * `laws`, its login's base's, which holds every family of the relations its login writes (no level states a family
+ * over a lower relation).
+ */
+export const recordedChanges = (
+	laws: LawModel,
+	installation: BorrowInstallation,
+	login: {
+		readonly name: string
+		readonly roles: ReadonlyArray<ParsedRole>
+		readonly workload: ReadonlyArray<ParsedWorkload>
+	},
+	named: NamedLogin
+): Result.Result<
+	void,
+	{ readonly role: string; readonly program: string; readonly error: UnrecordedWrite }
+> => {
+	const ranged = rangeKeyed(laws)
+	for (const role of named.roles) {
+		const parsed = login.roles.find((r) => r.desc.name === role.owned.name)
+		for (const program of parsed === undefined ? [] : programsOn(parsed, login.workload)) {
+			if (program.kind !== "changeSet") {
+				continue
+			}
+			const own = new ServedWrites(laws.families, ranged)
+			own.member(program.desc.changeSet, roleTargets(role.owned))
+			const relations = own.relations().flatMap((relation) => {
+				const writes = unheldWrites(installation, relation, relationWritesOf(own.of(relation)))
+				return isNonEmpty(writes) ? [{ relation, writes }] : []
+			})
+			if (isNonEmpty(relations)) {
+				return Result.err({
+					role: role.owned.name,
+					program: program.name,
+					error: { _tag: "UnrecordedWrite", login: login.name, relations }
+				})
+			}
+		}
+	}
+	return Result.ok(undefined)
 }
 
 /**

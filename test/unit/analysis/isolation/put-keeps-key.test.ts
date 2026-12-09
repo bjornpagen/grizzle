@@ -136,10 +136,12 @@ const insertRecording: MemberDesc = {
 /** The installation: the puts of Object, the inserts of Recording, Object's deletion as drawn; every privilege. */
 const installationOf = (c: Case) => {
 	const served = new ServedWrites([], new Set(c.key === "a range" ? ["Object"] : []))
-	served.member(changeSet([putObject]))
-	served.member(changeSet([insertRecording]))
+	/** Each relation written as itself. */
+	const itself = (relation: string) => ({ relation, deletion: "whole" as const })
+	served.member(changeSet([putObject]), itself)
+	served.member(changeSet([insertRecording]), itself)
 	if (c.deleted) {
-		served.member(changeSet([deleteObject]))
+		served.member(changeSet([deleteObject]), itself)
 	}
 	const law = lawOf(c)
 	const all = new Set<TablePrivilege>(["SELECT", "INSERT", "UPDATE", "DELETE"])
@@ -258,13 +260,13 @@ export const aPutKeepsItsKeySoOnlyADeletionExposesAnOccurrenceReadingTheKeyAlone
 			},
 			{
 				file: "packages/engine/src/program/isolation/borrows.ts",
-				original: "\t\t\t\t\tif (this.#rangeKeyed.has(m.relation)) {\n",
+				original: "\t\t\t\t\tif (this.#rangeKeyed.has(relation)) {\n",
 				replacement: "\t\t\t\t\tif (this.#rangeKeyed.size >= 0) {\n",
 				why: "A put at a key of scalars read as deleting rows of its relation: the row at its key, which it keeps, read as made absent, and the containment into the key faulted as before."
 			},
 			{
 				file: "packages/engine/src/program/isolation/borrows.ts",
-				original: "\t\t\t\t\tif (this.#rangeKeyed.has(m.relation)) {\n",
+				original: "\t\t\t\t\tif (this.#rangeKeyed.has(relation)) {\n",
 				replacement: "\t\t\t\t\tif (this.#rangeKeyed.size < 0) {\n",
 				why: "A put at a key holding a range read as deleting nothing: the rows of its scalars whose range overlaps its own, which it displaces at other values of the key, read as kept."
 			}

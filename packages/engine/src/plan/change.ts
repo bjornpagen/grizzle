@@ -65,8 +65,11 @@ export {
 	borrowFacts,
 	installationWrites,
 	installedBorrows,
-	regroupedChanges
+	recordedChanges,
+	regroupedChanges,
+	type UnrecordedWrite
 } from "#compiler/program/isolation/borrows.ts"
+export type { RelationWrite } from "#compiler/core/certificate.ts"
 export { derivedUnitRelations } from "#compiler/program/isolation/input.ts"
 export {
 	installationOrder,

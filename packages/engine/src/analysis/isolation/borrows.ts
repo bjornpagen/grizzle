@@ -168,6 +168,7 @@ import type {
 	BorrowsAt,
 	MemberAt,
 	OrderEdge,
+	RelationWrite,
 	SealedSweep,
 	ServedDeletion,
 	SweepFacts,
@@ -3590,6 +3591,50 @@ const covered = (
 			)
 		)
 	})
+
+/**
+ * Each of `writes`, writes of `relation` some call makes, that the installation `at`'s writes of it (BorrowInstallation
+ * `by`) do not already hold: the ones whose addition to them changes whether a write the borrows do not hold may make
+ * an occurrence of `relation` in some witness of a law a trigger holds true with the rest of it (`exposed`), the one
+ * verdict any proof reads of how calls write a relation but whether they write it served. A relation written by direct
+ * SQL holds every write, as every proof read it; one `at` holds no write of, none. So each write it holds is one every
+ * member proved over `at` was proved against: `at` with it added is, to every proof, `at`.
+ */
+export const unheldWrites = (
+	at: BorrowInstallation,
+	relation: string,
+	writes: ReadonlyArray<RelationWrite>
+): ReadonlyArray<RelationWrite> => {
+	const by = at.by(relation)
+	if (by === undefined) {
+		return writes
+	}
+	if (by.kind === "direct") {
+		return []
+	}
+	const witnesses = [...at.relations.values()].flatMap((facts) =>
+		facts.triggerLaws.flatMap((law) =>
+			law.witnesses
+				.map(needsOf)
+				.filter((needs) => needs.some((n) => n.occurrence.relation === relation))
+		)
+	)
+	return writes.filter((w) => {
+		const added: WrittenBy = {
+			...by,
+			inserts: by.inserts || w.kind === "insert",
+			updates: by.updates || w.kind === "update",
+			deletes: w.kind === "delete" ? [...by.deletes, w.deletion] : by.deletes
+		}
+		const after: BorrowInstallation = { ...at, by: (r) => (r === relation ? added : at.by(r)) }
+		return witnesses.some((needs) =>
+			needs.some(
+				(n, i) =>
+					n.occurrence.relation === relation && exposed(at, needs, i) !== exposed(after, needs, i)
+			)
+		)
+	})
+}
 
 /** One occurrence of a witness with what it needs of its row: present (`rows`, `present`) or absent (`absent`). */
 interface Need {
