@@ -54,9 +54,9 @@
  * reports it by, is one of them with that id: a refusal's RefusedLaw.id finds its law there.
  *
  * Every reader of one schema value reads one compiled state of it (program/schema.ts compiledSchema): lawsOf,
- * constraintNamesOf, lawsByStatement, rowEvaluator and two insertPreviews of the same value compile its laws once between
- * them, derive its laws once and compile its family inserts once, the count work, never time (kernel/calls.ts
- * callCounts).
+ * constraintNamesOf, lawsByStatement and two insertPreviews of the same value compile its laws once between them,
+ * derive its laws once and compile its family inserts once, and rowEvaluator over it, which reads its checked schema
+ * (program/schema.ts reachedSchema), compiles none, the count work, never time (kernel/calls.ts callCounts).
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -164,7 +164,7 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 				assert.equal(
 					compiles.models,
 					1,
-					"lawsOf, constraintNamesOf, lawsByStatement, rowEvaluator and insertPreview of one schema value compile its laws once"
+					"lawsOf, constraintNamesOf, lawsByStatement and insertPreview of one schema value compile its laws once, rowEvaluator none"
 				)
 				assert.equal(
 					compiles.laws,
@@ -631,10 +631,9 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 			},
 			{
 				file: "packages/engine/src/program/schema.ts",
-				original: "\tconst known = built.get(schema.value)",
-				replacement:
-					"\tconst known: Result.Result<CompiledSchema, CompileError> | undefined = undefined",
-				why: "Each reader of a schema value compiles its law model again, so lawsOf, constraintNamesOf, rowEvaluator and insertPreview of one schema compile its laws four times."
+				original: "\tstateOf(schema).compiled.read(() =>",
+				replacement: "\tnew Lazy<Result.Result<CompiledSchema, CompileError>>().read(() =>",
+				why: "Each reader of a schema value compiles its law model again, so lawsOf, constraintNamesOf, lawsByStatement and insertPreview of one schema compile its laws once each."
 			}
 		]
 	})

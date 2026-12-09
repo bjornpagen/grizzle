@@ -107,14 +107,14 @@ export const theHostEvaluatesARowAsPostgreSQLDoesItsDomainsRefusalItsGeneratedVa
 			},
 			{
 				file: "packages/engine/src/program/evaluate.ts",
-				original: '\t\t\t\ttest.kind === "row"',
-				replacement: '\t\t\t\ttest.kind !== "row"',
+				original: "checksOver(checked, name, relation.fields)",
+				replacement: "[]",
 				why: "A stored relation's row checks are not read from the CHECKs its table holds, so its evaluation judges none of them."
 			},
 			{
 				file: "packages/engine/src/program/evaluate.ts",
-				original: "judgeOf(model.checked.closedTable(), model.checked.patterns)",
-				replacement: "judgeOf(new Map(), model.checked.patterns)",
+				original: "judgeOf(checked.closedTable(), checked.patterns)",
+				replacement: "judgeOf(new Map(), checked.patterns)",
 				why: "The judge reads none of the schema's closed relations, so a closed read is no value of the host's."
 			},
 			{
@@ -132,14 +132,14 @@ export const theHostEvaluatesARowAsPostgreSQLDoesItsDomainsRefusalItsGeneratedVa
 			},
 			{
 				file: "packages/engine/src/program/evaluate.ts",
-				original: '\tif (derived?.desc.kind !== "derived") {',
-				replacement: '\tif (derived?.desc.kind === "derived") {',
+				original: "\t\t\tconst heading = relation.analysis.read.heading",
+				replacement: '\t\t\tconst heading = defect("no analysis of the derived relation")',
 				why: "No derived relation is read as a source, as before a live derived relation was, which the checked schema holds no analysis of."
 			},
 			{
 				file: "packages/engine/src/program/evaluate.ts",
-				original: "\t\treturn relationReading(name, statedFields(closed.heading), [], codes)",
-				replacement: "\t\treturn undefined",
+				original: "\t\t\treturn relationReading(name, statedFields(relation.heading), [], codes)",
+				replacement: '\t\t\treturn defect("no reading of the closed relation")',
 				why: "No closed relation is read as a source, as before: a row of a closed relation or of a selection of one, which RowSource admits, is a defect thrown, a row source of the schema not found."
 			}
 		]

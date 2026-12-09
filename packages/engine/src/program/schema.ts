@@ -1,6 +1,6 @@
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { CheckedSchema, RoleWorld } from "#compiler/analysis/schema.ts"
+import { type CheckedSchema, checkedReality, type RoleWorld } from "#compiler/analysis/schema.ts"
 import { catchCompileError, settled } from "#compiler/core/canonical.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { type HeldName, identifierOf } from "#compiler/core/identity.ts"
@@ -169,32 +169,57 @@ export interface CompiledSchema {
 }
 
 /**
- * The one place program state attaches to a schema value: each built schema value's CompiledSchema, or its CompileError,
- * by the value, made where the value is first read, a built schema being immutable, so every reader of one schema value
- * in a process (insertPreview, factsDecoder, rowEvaluator, lawsOf and its siblings, the schema's artifacts) reads one
- * model, one set of family inserts and one set of laws. A schema value is made in schema/, which names no law model,
- * so the program layer holds its state by the value, as schema/protocol.ts `owned` holds every built value's entry: a
- * WeakMap holds nothing alive and is never enumerated.
+ * What the program layer holds of a built schema value, each part made where it is first read (core/lazy.ts): its
+ * CompiledSchema or its CompileError, which every reader of the value but the host's evaluator reads; and the checked
+ * schema the host's evaluator reads (`reachedSchema`), or its CompileError.
  */
-const built = new WeakMap<object, Result.Result<CompiledSchema, CompileError>>()
+interface BuiltState {
+	readonly compiled: Lazy<Result.Result<CompiledSchema, CompileError>>
+	readonly reached: Lazy<Result.Result<CheckedSchema, CompileError>>
+}
+
+/**
+ * The one place program state attaches to a schema value: each built schema value's BuiltState, by the value, made where
+ * the value is first read, a built schema being immutable, so every reader of one schema value in a process
+ * (insertPreview, factsDecoder, lawsOf and its siblings, the schema's artifacts) reads one model, one set of family
+ * inserts and one set of laws, and every rowEvaluator over it one checked schema. A schema value is made in schema/,
+ * which names no law model, so the program layer holds its state by the value, as schema/protocol.ts `owned` holds
+ * every built value's entry: a WeakMap holds nothing alive and is never enumerated.
+ */
+const built = new WeakMap<object, BuiltState>()
+
+/** The state of a built schema's value (`built`), made where the value is first read. */
+const stateOf = (schema: BuiltSchema): BuiltState =>
+	built.getOrInsertComputed(schema.value, () =>
+		Object.freeze({
+			compiled: new Lazy<Result.Result<CompiledSchema, CompileError>>(),
+			reached: new Lazy<Result.Result<CheckedSchema, CompileError>>()
+		})
+	)
 
 /** The compiled state of a built schema (`built`): the law model, planned, of the Owned the schema's
  * value holds (levels.ts BuiltSchemaContent). */
-export const compiledSchema = (
-	schema: BuiltSchema
-): Result.Result<CompiledSchema, CompileError> => {
-	const known = built.get(schema.value)
-	if (known !== undefined) {
-		return known
-	}
-	const made = Result.map(
-		Result.flatMap(schema.content.owned(), plannedModel),
-		(model): CompiledSchema =>
+export const compiledSchema = (schema: BuiltSchema): Result.Result<CompiledSchema, CompileError> =>
+	stateOf(schema).compiled.read(() =>
+		Result.map(Result.flatMap(schema.content.owned(), plannedModel), (model): CompiledSchema =>
 			Object.freeze({ model, inserts: new Lazy<FamilyInserts>(), laws: new Lazy<SchemaLaws>() })
+		)
 	)
-	built.set(schema.value, made)
-	return made
-}
+
+/**
+ * The checked schema the host's evaluator reads a built schema by (program/evaluate.ts rowEvaluatorOver), held by the
+ * value (`built`), so every evaluator over it reads one: reality's reading of the Owned the value holds, `reached`
+ * (analysis/schema.ts RealityReading), whose derived relations below its top level are each admitted where an
+ * evaluation first reads it, as the law model's admission admits it. Its CompileError where ownership refuses the
+ * schema, every unrepresentable key ownership met at once (core/canonical.ts settled), or where a stored or closed
+ * relation of any level, or a derived relation its top level declares or checks, is refused.
+ */
+export const reachedSchema = (schema: BuiltSchema): Result.Result<CheckedSchema, CompileError> =>
+	stateOf(schema).reached.read(() =>
+		Result.flatMap(schema.content.owned(), (owned) =>
+			settled(owned.unrepresentable, checkedReality(owned, new Set(), { kind: "reached" }))
+		)
+	)
 
 /** The law model of a built schema, the one its compiled state holds (compiledSchema). */
 export const builtLawModel = (schema: BuiltSchema): Result.Result<LawModel, CompileError> =>

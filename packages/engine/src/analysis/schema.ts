@@ -75,6 +75,7 @@ import {
 	type WorldRows
 } from "#compiler/ir/derived.ts"
 import {
+	definitionFields,
 	descText,
 	type ExprDesc,
 	type InferredQuery,
@@ -319,15 +320,25 @@ interface RealityWorld {
 }
 
 /**
- * Where reality reads each relation from: `analyzed` here, each derived relation over the ones before it; or `within`
- * the installation the schema is a level of, every relation of it one of the installation's. A level reads only the
- * levels below it (schema/own.ts), so the installation's reading of each relation of a level, its info, its holding,
- * its canonical relation, its definition and its analysis, is the level's own: a level read within its installation
- * holds the installation's, by reference, held once however many levels read them, where each level analyzed its whole
- * chain again (metis at PIN 2: nine levels, about 60 MB of analysis each, the base's).
+ * Where reality reads each relation from: `analyzed` here, each derived relation over the ones before it; `reached`
+ * here, by the one admission `analyzed` runs, each derived relation its top level declares or checks where the schema
+ * is read and every other where a read first names it (`relation`), over the derived relations it reads, admitted
+ * before it; or `within` the installation the schema is a level of, every relation of it one of the installation's. A
+ * level reads only the levels below it (schema/own.ts), so the installation's reading of each relation of a level, its
+ * info, its holding, its canonical relation, its definition and its analysis, is the level's own: a level read within
+ * its installation holds the installation's, by reference, held once however many levels read them, where each level
+ * analyzed its whole chain again (metis at PIN 2: nine levels, about 60 MB of analysis each, the base's).
+ *
+ * A `reached` reading is the host's evaluator's (program/evaluate.ts rowEvaluatorOver), which reads a few relations of
+ * a schema of hundreds: each relation it admits is named, held and viewed as `analyzed` admits it, its form's name being
+ * the first relation's in level and name order whose definition the form is, whatever order the reads come in
+ * (`nameOf`); only an anonymous canonical relation's placement, where the first definition admitted that imports it reads
+ * it, may differ, which no view reads. Its derived relations, holdings, canonical relations and definitions are those
+ * admitted so far, which no reader of it but `relation` reads.
  */
 export type RealityReading =
 	| { readonly kind: "analyzed" }
+	| { readonly kind: "reached" }
 	| { readonly kind: "within"; readonly installation: CheckedSchema }
 
 /**
@@ -772,6 +783,11 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	/** A derived relation's definition as this schema reads it, checked (`definition`), or its check's refusal: a role's
 	 * where the definition reads a relation the role holds none of, which a read of the relation meets (`relation`). */
 	readonly #definitionOf: (relation: string) => Result.Result<AdmittedQuery, CompileError>
+	/**
+	 * The derived relation `relation` a read first names, admitted there and held (RealityReading `reached`), none where it
+	 * names no derived relation; every other reading holds each relation it reads where it is built, so it admits none.
+	 */
+	readonly #reached: (relation: string) => BaseRelation | undefined
 	/** What this schema's world holds of each stored relation (ir/derived.ts WorldRows): reality's every row, a role's the
 	 * rows of the units its claims bind at its owners' keys (`claimedRows`), computed where a read first needs them. */
 	readonly #world: () => WorldRows
@@ -834,8 +850,9 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	/**
 	 * Reality holds its stored relations: its rosters and closed relations first, which a generated field's expression
 	 * reads, then its ordinary relations, each in name order; then each of its derived relations analyzed in level order
-	 * against the relations held so far: a definition reads only the levels below its own (schema/own.ts), so each Base it
-	 * reads finds its view's keys. A role holds its entries: its whole entries as its base's relations, each query entry
+	 * against the relations held so far (a `reached` reading's over the ones it reads, where it is first read,
+	 * RealityReading): a definition reads only the levels below its own (schema/own.ts), so each Base it reads finds its
+	 * view's keys. A role holds its entries: its whole entries as its base's relations, each query entry
 	 * analyzed against its base, and its base's closed relations.
 	 */
 	constructor(owned: Owned, world: World) {
@@ -939,6 +956,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				const c = read.base.#canonicalNamed.get(relation)
 				return c?.holding.kind === "stored" && c.subject.reads.every(seesWhole)
 			}
+			this.#reached = noneReached
 			this.derived = read.base.derived
 			this.closedReads = read.base.closedReads
 			/** Each stored derived relation the role reads in full (schema/own.ts OwnedRole `wholeDerived`), held as a whole
@@ -1105,6 +1123,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			this.#claimed = () => noClaimed
 			this.writable = new Set(relations.keys())
 			this.#tables = storedTables(canonicalNamed)
+			this.#reached = noneReached
 			return
 		}
 		const ownedRelations = Object.values(owned.relations)
@@ -1131,7 +1150,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		const canonicalNamed = new Map<string, CanonicalRelation>()
 		this.#canonicalNamed = canonicalNamed
 		/** The relations a stored relation's unit-locality reads (storage.ts HoldingInput `known`): the schema's ordinary
-		 * and closed ones, and each stored derived relation of the levels decided so far. */
+		 * and closed ones, and each stored derived relation admitted so far, each one a definition reads before it. */
 		const known = new Map<string, TheoryRelation>(stored.map((r) => [r.name, r] as const))
 		const members = new Map<string, DeclaredMember>()
 		/** What admission reads of the units (storage.ts HoldingInput `units`): each relation's declared unit, an ordinary
@@ -1203,7 +1222,8 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			 * derived relation below it as a relation, and an import its definitions share, a query several of them read, is
 			 * checked once for the schema (check/checker.ts #closedImport), where a session of each definition's own checked it
 			 * again for each. It, the digests, the analyses and the column types below are this block's, the admission of
-			 * the canonical relations, so no closure the schema keeps holds them past it.
+			 * the canonical relations, so no closure the schema keeps holds them past it but a `reached` reading's
+			 * (`#reached`), whose reads go on admitting relations in them.
 			 */
 			const session = new CheckSession(this.patterns)
 			/** The columns of each definition a delta class reads, each checked once (theory/columns.ts knownColumns) in a
@@ -1228,41 +1248,67 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					form: { digest: unwrap(digests.of(root)), shape: formShape(shapes, root) }
 				}
 			}
-			/**
-			 * The first derived relation in level and name order whose definition each canonical form is, its name the form's,
-			 * each level's read where the levels below it are held, which its definitions read.
-			 */
-			const namedForms = new Map<DagDigest, OwnedDerived>()
-			/** Each derived relation's definition and form, read once, a level's where that level's turn comes. */
+			/** Each derived relation's definition and form, read once, where its level's turn or its naming first needs it. */
 			const forms = new Map<OwnedDerived, Formed>()
-			/** The derived level whose forms are read. */
-			let formedLevel = 0
-			const formsAt = (level: number): void => {
-				if (level === formedLevel) {
-					return
-				}
-				formedLevel = level
-				for (const r of namedDerived) {
-					if (r.desc.level !== level) {
-						continue
+			const formOfNamed = (r: OwnedDerived): Formed =>
+				forms.getOrInsertComputed(r, () => formOf(r.desc.query, `derived ${r.name}`))
+			/**
+			 * What a form's digest fixes of a definition `query` reading `reads`, which the description states: the ordinary
+			 * and derived relations it reads, each a Base of it (ir/dag-digest.ts digestedBase) where a closed relation's rows
+			 * are values, and its fields (ir/desc.ts definitionFields), its root's heading, in name order. Definitions of one
+			 * form share it, and so stand at one derived level, the one above the highest it reads (schema/own.ts).
+			 */
+			const peersOf = (reads: ReadonlyArray<string>, query: QueryDesc): string =>
+				JSON.stringify([
+					reads.filter((name) => {
+						const kind = owned.relations[name]?.kind
+						return kind === "relation" || kind === "derived"
+					}),
+					definitionFields(query).toSorted(compareStrings)
+				])
+			/** The derived relations by what their forms share (`peersOf`), each group in level and name order. */
+			const peers = Map.groupBy(namedDerived, (r) => peersOf(r.reads, r.desc.query))
+			/** How many of each group's relations are formed (`nameOf`), a prefix of it. */
+			const formedPeers = new Map<string, number>()
+			/** The first relation of the formed prefix of its group whose definition each canonical form is. */
+			const namedForms = new Map<DagDigest, OwnedDerived>()
+			/**
+			 * The derived relation a canonical form of digest `digest`, a definition `query` reading `reads`, is named by: the
+			 * first in level and name order whose definition it is, none where none's is. Only the relations of its group may
+			 * be the form (`peersOf`), each formed in order until one is, so the name is the one every admission finds,
+			 * whatever order the relations are admitted in: a definition reads the levels below its own alone, so a closed
+			 * import's group stands at its reader's level or below, and the level-by-level admission (`analyzed`) formed it.
+			 */
+			const nameOf = (
+				digest: DagDigest,
+				reads: ReadonlyArray<string>,
+				query: QueryDesc
+			): OwnedDerived | undefined => {
+				const key = peersOf(reads, query)
+				const group = peers.get(key) ?? []
+				let formed = formedPeers.get(key) ?? 0
+				while (!namedForms.has(digest) && formed < group.length) {
+					const r = defined(group[formed], "a relation of its group, within it")
+					const at = formOfNamed(r).form.digest
+					if (!namedForms.has(at)) {
+						namedForms.set(at, r)
 					}
-					const formed = formOf(r.desc.query, `derived ${r.name}`)
-					forms.set(r, formed)
-					if (!namedForms.has(formed.form.digest)) {
-						namedForms.set(formed.form.digest, r)
-					}
+					formed += 1
 				}
+				formedPeers.set(key, formed)
+				return namedForms.get(digest)
 			}
 			/** The subject of the canonical relation of form `digest` and definition `query`: the derived relation's whose
-			 * definition it is where one's is (`namedForms`), its canonical name otherwise, placed where `at` reads it. */
+			 * definition it is where one's is (`nameOf`), its canonical name otherwise, placed where `at` reads it. */
 			const subjectOf = (digest: DagDigest, query: QueryDesc, at: Placement): DerivedSubject => {
-				const named = namedForms.get(digest)
+				const reads = closedReadsOf(query)
+				const named = nameOf(digest, reads, query)
 				return {
 					name: named?.name ?? canonicalName(digest),
 					loc: named?.loc ?? at.loc,
 					ident: identifierOf(identity.view(digest)),
 					level: named?.desc.level ?? at.level,
-					reads: named?.reads ?? closedReadsOf(query),
+					reads: named?.reads ?? reads,
 					query: named?.desc.query ?? query
 				}
 			}
@@ -1390,8 +1436,13 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				const relation = admitted(formed, query, at())
 				return relation.ok ? relation.value : undefined
 			}
-			for (const r of namedDerived) {
-				formsAt(r.desc.level)
+			/**
+			 * The derived relation `r` admitted over the relations it reads, each admitted before it (`admitDerived`): its
+			 * definition's closed imports' canonical relations, each the one admitted before it or its own, read where `r`
+			 * places it; then its own, the one its form was admitted as or its own; held by its name, with the view a Base over
+			 * it reads.
+			 */
+			const admitOwn = (r: OwnedDerived): void => {
 				const at: Placement = { loc: r.loc, level: r.desc.level }
 				const own: Array<CanonicalRelation> = []
 				for (const q of queryUses(r.desc.query).closedImports) {
@@ -1403,7 +1454,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					}
 				}
 				imports.set(r.name, own)
-				const formed = defined(forms.get(r), `the form of derived relation ${r.name}`)
+				const formed = formOfNamed(r)
 				const relation =
 					canonical.get(formed.form.digest) ?? unwrap(admitted(formed, r.desc.query, at))
 				canonicalNamed.set(r.name, relation)
@@ -1425,12 +1476,28 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					true
 				)
 			}
+			/** Each derived relation whose admission began (`admitDerived`): a definition reads only the levels below its own,
+			 * so no admission reaches its own relation again. */
+			const begun = new Set<OwnedDerived>()
+			/** Each derived relation among `reads` admitted, once: the derived relations its definition reads first, each so,
+			 * then itself (`admitOwn`), so every relation its holding and its view read is decided before it. */
+			const admitDerived = (reads: ReadonlyArray<string>): void => {
+				for (const name of reads) {
+					const r = owned.relations[name]
+					if (r?.kind === "derived" && !begun.has(r)) {
+						begun.add(r)
+						admitDerived(r.reads)
+						admitOwn(r)
+					}
+				}
+			}
 			/**
-			 * A closed import of a program reality serves (RealityWorld `served`), admitted after every derived relation,
-			 * whose tables its definition may read: a canonical relation as a definition's import is, at the derived level
+			 * A closed import of a program reality serves (RealityWorld `served`), admitted after every derived relation it
+			 * reads, whose tables its definition may read: a canonical relation as a definition's import is, at the derived level
 			 * above the highest it reads (`servedLevel`), none where no derived relation may have it for its definition.
 			 */
 			const admitServed = (q: QueryDesc): void => {
+				admitDerived(closedReadsOf(q))
 				const formed = formOf(q, "a served program's closed import")
 				importForms.set(q, formed.form.digest)
 				served.set(
@@ -1443,6 +1510,38 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 						level: servedLevel(owned, q)
 					}))
 				)
+			}
+			this.#reached =
+				read.reading.kind === "reached"
+					? (relation) => {
+							admitDerived([relation])
+							return held.get(relation)
+						}
+					: noneReached
+			switch (read.reading.kind) {
+				case "analyzed":
+					/** Level by level, every definition of the level formed in name order, then each admitted in that order. */
+					for (const level of Map.groupBy(namedDerived, (r) => r.desc.level).values()) {
+						for (const r of level) {
+							formOfNamed(r)
+						}
+						admitDerived(level.map((r) => r.name))
+					}
+					break
+				case "reached": {
+					/** The derived relations the top level declares, and each its check statements are over, in level and name
+					 * order: what the schema's own level states, each refused where the schema is read. */
+					const top = owned.levels.length - 1
+					const checked = new Set(
+						owned.statements.flatMap((s, at) =>
+							s.kind === "check" && owned.statementLevels[at] === top ? [s.relation] : []
+						)
+					)
+					admitDerived(
+						namedDerived.flatMap((r) => (r.level === top || checked.has(r.name) ? [r.name] : []))
+					)
+					break
+				}
 			}
 			read.served.forEach(admitServed)
 		}
@@ -2078,7 +2177,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 * reading a relation the role holds none of, is refused here, within the check, never where the lowering reads it.
 	 */
 	relation(name: string, loc: SourceLoc): SchemaRelation {
-		const r = this.#held.get(name) ?? this.#worlds.get(name)
+		const r = this.#held.get(name) ?? this.#worlds.get(name) ?? this.#reached(name)
 		if (r !== undefined) {
 			if (r.kind === "derived") {
 				unwrap(this.#definitionOf(name))
@@ -2235,6 +2334,9 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	}
 }
 
+/** A reading that holds each relation it reads where it is built, so a read admits none (CheckedSchema `#reached`). */
+const noneReached = (): undefined => undefined
+
 /** Whether a derived relation's table serves reality's read of it, by its canonical relation `named` gives: where it is stored. */
 const storedTables =
 	(named: ReadonlyMap<string, CanonicalRelation>) =>
@@ -2262,7 +2364,9 @@ export const checkedSchema = (owned: Owned): Result.Result<CheckedSchema, Compil
 /**
  * The checker's reading of `owned`, every relation and statement of it, admitting `served`, the closed imports of the
  * programs it serves (schema/reach.ts servedImportsOf), each relation read as `reading` says: analyzed here
- * (checkedSchema), or, `owned` a level of an installation, within the installation (RealityReading `within`), the
+ * (checkedSchema); reached here, each derived relation below the top level where a read first names it, the host's
+ * evaluator's (program/schema.ts reachedSchema); or, `owned` a level of an installation, within the installation
+ * (RealityReading `within`), the
  * installation's info, holding, canonical relation, definition and analysis of it, by reference, which are the level's
  * own, so a generate that compiles each level's logins over its own artifacts holds the installation's analysis once
  * (cli/generate.ts).

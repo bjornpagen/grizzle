@@ -57,10 +57,10 @@ export const factsDecoder = <S extends AnySchema>(
 
 /**
  * rowEvaluator(schema): the host's evaluation of rows of the schema's sources, by the one evaluator grizzle judges a
- * refused write's rows by (engine program/evaluate.ts): the schema compiled once, as a Result whose error is its
- * CompileError, then `evaluate.admit(R, row)` holds a row to its relation's domains once and `evaluate(source,
- * admitted)` is its evaluation as a row of any source of its relation, each item its own Result, computed where it is
- * first read.
+ * refused write's rows by (engine program/evaluate.ts): the schema read once, as a Result whose error is its
+ * CompileError, each relation where a source of it is first evaluated, then `evaluate.admit(R, row)` holds a row to its
+ * relation's domains once and `evaluate(source, admitted)` is its evaluation as a row of any source of its relation,
+ * each item its own Result, computed where it is first read.
  */
 export const rowEvaluator = <S extends AnySchema>(
 	schema: S

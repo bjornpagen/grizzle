@@ -998,7 +998,7 @@ const witnessWriting = (w: RelationInfo["fields"][number]["writing"]): WitnessFi
  * Every CHECK of `relation`'s table that states laws (witness.ts LawCheckData): its row CHECKs and its containments into
  * closed relations, the law model's `laws`, each the native object the model names it by, and its ranges' endpoint
  * CHECKs of a domain, which state the domain's law. The one reading of a stored relation's CHECKs, a write's
- * witness's and a public row evaluation's (program/evaluate.ts).
+ * witness's; a public row evaluation reads its row checks by their statements (program/evaluate.ts checksOver).
  */
 export const lawChecksOf = (
 	laws: LawModel,
