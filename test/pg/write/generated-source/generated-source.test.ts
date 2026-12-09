@@ -67,8 +67,8 @@ export const aQuerySourcedWriteIntoGeneratedFieldsAgainstPostgreSQL19AnInsertOrA
 		check:
 			({ fixture }, c: CaseOf<Feature>) =>
 			(k) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(Items, {}, genqueryInstall, taken)
@@ -103,7 +103,6 @@ export const aQuerySourcedWriteIntoGeneratedFieldsAgainstPostgreSQL19AnInsertOrA
 												? writeAnswerOf(db.workload.insertSpot.once({ params, facts: {} }))
 												: writeAnswerOf(db.workload.putSpot.once({ params, facts: {} }))
 									}
-
 									if (Arr.isReadonlyArrayNonEmpty(k.stored)) {
 										const seeded = yield* seed(k.target, k.stored)
 										assert.equal(seeded._tag, "accepted", "the stored rows are lawful")
@@ -164,7 +163,8 @@ export const aQuerySourcedWriteIntoGeneratedFieldsAgainstPostgreSQL19AnInsertOrA
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

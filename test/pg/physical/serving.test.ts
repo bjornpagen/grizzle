@@ -86,10 +86,12 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 		check:
 			({ substrate }, c: Case<ServingFeature | WorkloadFeature>) =>
 			(workload) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(workloadCase(workload, c.note)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				workloadCase(workload, c.note).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "postgresql",
@@ -631,10 +633,12 @@ export const everyDrawnRequestIsServedAndEveryIndexTheEngineCreatesForThemIsNeed
 		check:
 			({ substrate }, c: Case<RequestFeature>) =>
 			(sketch) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(requestCase(sketch, c.note)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				requestCase(sketch, c.note).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "postgresql",

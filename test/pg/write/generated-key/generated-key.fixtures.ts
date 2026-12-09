@@ -1222,14 +1222,10 @@ export const keysCase = (taken: SubstrateCase<Generated>, k: Case, c: PropertyCa
 			assert.deepEqual(beforeRows, sortedStateRows(host, before), "the stored rows are the model's")
 			const stratum = stratumOf(k.writes)
 			const served = yield* serve({ stratum: stratum.changes })
-			const applied = yield* Effect.result(
-				writeAnswerOf(
-					writeOnce(member(served, "stratum"))({
-						params: stratum.params,
-						facts: stratum.facts
-					})
-				)
-			)
+			const applied = yield* writeOnce(member(served, "stratum"))({
+				params: stratum.params,
+				facts: stratum.facts
+			}).pipe(writeAnswerOf, Effect.result)
 			if (Result.isFailure(applied)) {
 				return assert.fail(
 					`a write over keys of generated fields is an outcome: ${applied.failure._tag}: ${applied.failure.message}`

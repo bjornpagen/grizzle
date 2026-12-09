@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Array as Arr, Number as Num } from "effect"
 import { type PhysicalEnv, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
@@ -294,7 +294,7 @@ export const subsetsOf = <A>(items: ReadonlyArray<A>): ReadonlyArray<ReadonlyArr
 		size === 0
 			? [[]]
 			: Arr.flatMap(items, (head, i) =>
-					i >= from && i <= items.length - size
+					Num.between(i, { minimum: from, maximum: items.length - size })
 						? Arr.map(choose(i + 1, size - 1), (rest) => [head, ...rest])
 						: []
 				)

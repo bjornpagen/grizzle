@@ -16,7 +16,7 @@ import {
 	steeredAtList,
 	type Steered
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import * as Brands from "#model/brands.ts"
 import { isJsonPointer } from "#model/pointer.ts"
 
@@ -94,7 +94,7 @@ const codeOf = (char: string): number => Option.getOrElse(Str.codePointAt(0)(cha
 /** Unicode general category Cc: C0, DEL and C1. */
 const isControl = (char: string): boolean => {
 	const code = codeOf(char)
-	return code <= 0x1f || (code >= 0x7f && code <= 0x9f)
+	return code <= 0x1f || Num.between(code, { minimum: 0x7f, maximum: 0x9f })
 }
 
 /** A lone surrogate, category Cs. */
@@ -198,13 +198,13 @@ const isQdtext = (char: string): boolean => {
 		char === "\t" ||
 		code === 0x20 ||
 		code === 0x21 ||
-		(code >= 0x23 && code <= 0x7e && char !== "\\")
+		(Num.between(code, { minimum: 0x23, maximum: 0x7e }) && char !== "\\")
 	)
 }
 
 /** RFC 9110 5.6.4's quoted-pair: a backslash and a tab, a space or a visible ASCII character. */
 const isQuotable = (char: string): boolean =>
-	char === "\t" || (codeOf(char) >= 0x20 && codeOf(char) <= 0x7e)
+	char === "\t" || Num.between(codeOf(char), { minimum: 0x20, maximum: 0x7e })
 
 /** How far a run of `admitted` characters from `from` reaches. */
 const runEnd = (

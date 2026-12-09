@@ -792,9 +792,9 @@ export const actualOf = (sketch: FormSketch) =>
 export const formFeatures = (sketch: FormSketch, model: FormModel): ReadonlyArray<FormFeature> => {
 	const codes = Arr.map(model.findings, ([code, , scope]) => `${code} ${scope}`)
 	const has = (text: string) => Arr.some(codes, (code) => Str.startsWith(text)(code))
-	const rules = Option.getOrElse(
-		Option.map(model.alternative, (found) => found.rules),
-		(): ReadonlyArray<RuleModel> => []
+	const rules = model.alternative.pipe(
+		Option.map((found) => found.rules),
+		Option.getOrElse((): ReadonlyArray<RuleModel> => [])
 	)
 	const tableRows = Arr.flatMap(
 		Arr.filter(rules, (rule: RuleModel) => Option.isNone(rule.serialization)),

@@ -338,49 +338,47 @@ export const expectedOf = (r: Run): Outcome => {
 	})
 	switch (r.kind) {
 		case "upload":
-			return sent(
-				Arr.append(
-					Option.match(r.file, {
-						onNone: (): ReadonlyArray<Compared> => [],
-						onSome: (file): ReadonlyArray<Compared> => [
-							{
-								name: "file",
-								filename: Option.some(FILE_NAME),
-								contentType: Option.some(file.type),
-								declared: [],
-								body: file.bytes
-							}
-						]
-					}),
-					titlePart(r.title)
-				)
+			return r.file.pipe(
+				Option.match({
+					onNone: (): ReadonlyArray<Compared> => [],
+					onSome: (file): ReadonlyArray<Compared> => [
+						{
+							name: "file",
+							filename: Option.some(FILE_NAME),
+							contentType: Option.some(file.type),
+							declared: [],
+							body: file.bytes
+						}
+					]
+				}),
+				Arr.append(titlePart(r.title)),
+				sent
 			)
 		case "document":
-			return sent(
-				Arr.append(
-					Option.match(r.file, {
-						onNone: (): ReadonlyArray<Compared> => [],
-						onSome: (file): ReadonlyArray<Compared> => [
-							{
-								name: "file",
-								filename: Option.some(FILE_NAME),
-								contentType: Option.some("image/png"),
-								declared: Arr.sort(
-									Arr.appendAll(
-										checksumLine(file.checksum),
-										Option.match(file.trace, {
-											onNone: (): HeaderList => [],
-											onSome: (trace): HeaderList => [["X-Trace", trace]]
-										})
-									),
-									byName
+			return r.file.pipe(
+				Option.match({
+					onNone: (): ReadonlyArray<Compared> => [],
+					onSome: (file): ReadonlyArray<Compared> => [
+						{
+							name: "file",
+							filename: Option.some(FILE_NAME),
+							contentType: Option.some("image/png"),
+							declared: Arr.sort(
+								Arr.appendAll(
+									checksumLine(file.checksum),
+									Option.match(file.trace, {
+										onNone: (): HeaderList => [],
+										onSome: (trace): HeaderList => [["X-Trace", trace]]
+									})
 								),
-								body: file.bytes
-							}
-						]
-					}),
-					titlePart(r.title)
-				)
+								byName
+							),
+							body: file.bytes
+						}
+					]
+				}),
+				Arr.append(titlePart(r.title)),
+				sent
 			)
 		case "fault":
 			return { exitCode: 2, connections: 0, parts: [] }
@@ -389,12 +387,13 @@ export const expectedOf = (r: Run): Outcome => {
 
 /** A recorded request's parts, compared as their contract fixes them. */
 export const partsSent = (request: WireRequest): ReadonlyArray<Compared> =>
-	Option.match(
-		boundaryOf(Option.getOrElse(Arr.head(valuesOf(request.headers, "content-type")), () => "")),
-		{
+	Arr.head(valuesOf(request.headers, "content-type")).pipe(
+		Option.getOrElse(() => ""),
+		boundaryOf,
+		Option.match({
 			onNone: () => [],
 			onSome: (boundary) => Arr.sort(Arr.map(partsOf(request.body, boundary), comparedOf), byPart)
-		}
+		})
 	)
 
 /** An empty `204`. */
@@ -493,11 +492,12 @@ export const partsFixture = workerFixture(
 		const built = yield* buildPackage(generated)
 		const commands = yield* Effect.all(
 			Rec.map(POINTERS, (pointer) =>
-				Effect.map(
-					Effect.fromOption(
-						Arr.findFirst(generated.result.report.commandNames, (name) => name.pointer === pointer)
-					),
-					(name) => name.path
+				Arr.findFirst(
+					generated.result.report.commandNames,
+					(name) => name.pointer === pointer
+				).pipe(
+					Effect.fromOption,
+					Effect.map((name) => name.path)
 				)
 			)
 		)

@@ -102,12 +102,13 @@ export const edge: Gen<number> = (source) => {
 
 /** PostgreSQL's answer to one value cast float8 to real alone: the real it stores, or the SQLSTATE it refused it. */
 export const castAlone = (db: CaseSession, x: number) =>
-	Effect.map(
-		Effect.result(db.values("SELECT ($1::text::float8::real)::float8::text", [float8Text(x)])),
-		(rows): number | string =>
+	db.values("SELECT ($1::text::float8::real)::float8::text", [float8Text(x)]).pipe(
+		Effect.result,
+		Effect.map((rows): number | string =>
 			Result.isSuccess(rows)
 				? fromPg(rows.success[0]?.[0])
 				: defined(pgErrorFields(rows.failure), "a server error").code
+		)
 	)
 
 /** A batch of up to `max` values, a case's one recordset. */

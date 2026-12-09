@@ -12,7 +12,7 @@ import type { SpecLine } from "#model/spec-section.ts"
 import { resolve } from "#resolve/index.ts"
 
 /** A Path Item member: a method every line has, or `query`, a 3.2 method. */
-export type Method = "get" | "query"
+type Method = "get" | "query"
 
 /** An entry line and the Path Item's member. */
 export type PathItemCase = Readonly<{ line: SpecLine; method: Method }>
@@ -34,7 +34,7 @@ const versions: Readonly<Record<SpecLine, string>> = {
 }
 
 /** The resolution's outcome: resolved, or refused with its diagnostic's code. */
-export type Outcome = Readonly<{ kind: "resolved" }> | Readonly<{ kind: "refused"; code: string }>
+type Outcome = Readonly<{ kind: "resolved" }> | Readonly<{ kind: "refused"; code: string }>
 
 /**
  * The outcome design 3.3 gives: the resolver walks a Path Item's operations by its line's methods (model/path-item.ts
@@ -49,29 +49,31 @@ export const expectedOf = (c: PathItemCase): Outcome =>
 /** The resolver's outcome over the case's entry and its fragment. */
 export const actualOf = (c: PathItemCase) => {
 	const operation: Json = { responses: { "200": { $ref: "#/nowhere" } } }
-	return Effect.map(
-		Effect.exit(
-			resolve({
-				document: entry,
-				line: c.line,
-				members: [{ document: member, kind: "fragment", value: { P: { [c.method]: operation } } }],
-				value: {
-					info: { title: "t", version: "1" },
-					openapi: versions[c.line],
-					paths: { "/items": { $ref: `${member}#/P` } }
-				}
-			})
-		),
-		(exit): Outcome =>
+	return resolve({
+		document: entry,
+		line: c.line,
+		members: [{ document: member, kind: "fragment", value: { P: { [c.method]: operation } } }],
+		value: {
+			info: { title: "t", version: "1" },
+			openapi: versions[c.line],
+			paths: { "/items": { $ref: `${member}#/P` } }
+		}
+	}).pipe(
+		Effect.exit,
+		Effect.map((exit): Outcome =>
 			Exit.match(exit, {
 				onSuccess: () => ({ kind: "resolved" }),
 				onFailure: (cause) => ({
 					kind: "refused",
-					code: Option.match(Cause.findErrorOption(cause), {
-						onNone: () => "a defect",
-						onSome: (refusal) => refusal.diagnostic.code
-					})
+					code: cause.pipe(
+						Cause.findErrorOption,
+						Option.match({
+							onNone: () => "a defect",
+							onSome: (refusal) => refusal.diagnostic.code
+						})
+					)
 				})
 			})
+		)
 	)
 }

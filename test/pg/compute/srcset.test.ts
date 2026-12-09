@@ -67,8 +67,8 @@ export const aSrcsetsImageCandidatesAndTrailAreTheHtmlStandardsAndSpellTheText =
 		check:
 			({ fixture }, k: Case<SrcsetFeature>) =>
 			(c: SrcsetCase) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(Srcsets, {}, srcsetsInstall, taken)
@@ -155,7 +155,8 @@ export const aSrcsetsImageCandidatesAndTrailAreTheHtmlStandardsAndSpellTheText =
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

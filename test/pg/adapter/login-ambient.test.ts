@@ -280,8 +280,8 @@ export const aLoginUnderHostileDatabaseDefaultsAnswersExactlyAsUnderTheDatabases
 			{
 				file: "packages/grizzle/src/adapter/apply/run.ts",
 				original:
-					'\t\t\trunFramed(session, { ...frame, immediate: nothingImmediate, end: "ROLLBACK" }, [\n',
-				replacement: '\t\t\trunFramed(session, { ...frame, end: "ROLLBACK" }, [\n',
+					'\trunFramed(session, { ...frame, immediate: nothingImmediate, end: "ROLLBACK" }, [\n',
+				replacement: '\trunFramed(session, { ...frame, end: "ROLLBACK" }, [\n',
 				why: "The diagnosis flight sends the SET CONSTRAINTS IMMEDIATE again, which refuses before its witness query answers: the diagnosis dies on a COMMIT's checks where it reads the key the refusal met."
 			}
 		]

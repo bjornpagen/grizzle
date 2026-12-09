@@ -51,11 +51,9 @@ const adviceOf = (staged: StagedStatement): string => String(staged.statement.pa
 
 /** The file a transaction the runner sent records (its file's row, MigrationStage `record`, $3), none for another. */
 export const fileOf = (transaction: ReadonlyArray<StagedStatement>): string | undefined =>
-	Option.getOrUndefined(
-		Option.map(
-			Arr.findFirst(transaction, (s) => s.stage.kind === "record" && s.stage.row === "file"),
-			(s) => String(s.statement.params[2])
-		)
+	Arr.findFirst(transaction, (s) => s.stage.kind === "record" && s.stage.row === "file").pipe(
+		Option.map((s) => String(s.statement.params[2])),
+		Option.getOrUndefined
 	)
 
 /**
@@ -66,15 +64,14 @@ export const fileOf = (transaction: ReadonlyArray<StagedStatement>): string | un
 export const adviceAtLastStatement = (
 	transaction: ReadonlyArray<StagedStatement>
 ): string | undefined =>
-	Option.getOrUndefined(
-		Option.flatMap(
-			Arr.findLastIndex(transaction, (s) => s.stage.kind === "statement"),
-			(at) =>
-				Option.map(
-					Arr.findLast(transaction.slice(0, at), (s) => s.stage.kind === "advice"),
-					adviceOf
-				)
-		)
+	Arr.findLastIndex(transaction, (s) => s.stage.kind === "statement").pipe(
+		Option.flatMap((at) =>
+			Option.map(
+				Arr.findLast(transaction.slice(0, at), (s) => s.stage.kind === "advice"),
+				adviceOf
+			)
+		),
+		Option.getOrUndefined
 	)
 
 /** One statement's scope under the advice `set`, `sql` binding no parameter: what plans it, its atoms to read off its plan. */

@@ -64,154 +64,153 @@ export const recordedDrift = property.exhaust(caseSpace, {
 	check:
 		({ caseSubstrate }, c: Case<RecordedFeature>) =>
 		(kase) =>
-			Effect.provideServiceEffect(
-				Effect.scoped(
-					Effect.gen(function* () {
-						const substrate = yield* Substrate
-						const m = yield* migrated({
-							label: "recorded_drift",
-							schemaName: { kind: "unique" },
-							first: versionOf,
-							later: [],
-							apply: { kind: "noPlaceholders" },
-							declared: () => noDeclarations,
-							observe: noObservation
-						})
-						const installation = m.installation
-						assertThat(
-							plpgsqlKindsOf(installation),
-							setOf<string>(editedKinds),
-							"a source edit picks among every kind of PL/pgSQL function the schema installs"
+			Effect.gen(function* () {
+				const substrate = yield* Substrate
+				const m = yield* migrated({
+					label: "recorded_drift",
+					schemaName: { kind: "unique" },
+					first: versionOf,
+					later: [],
+					apply: { kind: "noPlaceholders" },
+					declared: () => noDeclarations,
+					observe: noObservation
+				})
+				const installation = m.installation
+				assertThat(
+					plpgsqlKindsOf(installation),
+					setOf<string>(editedKinds),
+					"a source edit picks among every kind of PL/pgSQL function the schema installs"
+				)
+				if (holdsControlCharacter(installation)) {
+					c.note("a source holding a control character")
+				}
+				c.note(kase.plant)
+				switch (kase.plant) {
+					case "nothing planted": {
+						yield* m.reapply
+						const held = yield* substrate.admin.queryValues(installedSourcesQuery, [m.schema])
+						const expected = Arr.map(
+							Arr.filter(recordedSources(m.snapshot), (r) => r.function.schema === m.schema),
+							(r) => [r.function.name, r.source]
 						)
-						if (holdsControlCharacter(installation)) {
-							c.note("a source holding a control character")
-						}
-						c.note(kase.plant)
-						switch (kase.plant) {
-							case "nothing planted": {
-								yield* m.reapply
-								const held = yield* substrate.admin.queryValues(installedSourcesQuery, [m.schema])
-								const expected = Arr.map(
-									Arr.filter(recordedSources(m.snapshot), (r) => r.function.schema === m.schema),
-									(r) => [r.function.name, r.source]
-								)
-								assertThat(
-									Arr.map(held, ([name, digest]) => `${String(name)} ${String(digest)}`),
-									multisetOf(Arr.map(expected, ([name, digest]) => `${name} ${digest}`)),
-									"every PL/pgSQL function's source as PostgreSQL stores it digests to the record's"
-								)
-								return
-							}
-							case "a source edited": {
-								c.note(`a source edited: ${kase.kind}`)
-								const edit = editOf(installation, kase.kind)
-								const [definition] = yield* substrate.admin.queryValues(
-									"SELECT pg_catalog.pg_get_functiondef(p.oid)::text FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname = $1::text AND p.proname = $2::text",
-									[edit.function.schema, edit.function.name]
-								)
-								yield* substrate.admin.query(
-									editedDefinition(String(defined(definition?.[0], "the function's definition"))),
-									[]
-								)
-								const failure = yield* refusal(m.reapply)
-								const mismatches = driftedOf(failure)
-								const recorded = Arr.findFirst(
-									recordedSources(m.snapshot),
-									(r) =>
-										r.function.schema === edit.function.schema &&
-										r.function.name === edit.function.name
-								)
-								const held = yield* substrate.admin.queryValues(installedSourcesQuery, [
-									edit.function.schema
-								])
-								const installed = defined(
-									Arr.findFirst(held, ([name]) => name === edit.function.name).pipe(
-										Option.map(([, digest]) => String(digest)),
-										Option.getOrUndefined
-									),
-									"the edited function's installed source digest"
-								)
-								assert.deepEqual(
-									Arr.filter(mismatches, (x) => x.kind === "source"),
-									[
-										{
-											kind: "source",
-											function: edit.function,
-											expected: Option.getOrThrow(recorded).source,
-											installed,
-											definedBy: definingStatement(m.folders, edit.create)
-										}
-									],
-									"the edited function's source mismatch, with both digests and its defining statement"
-								)
-								assert.deepEqual(
-									Arr.filter(mismatches, (x) => x.kind !== "source"),
-									[],
-									"no other fact differs: a source edit leaves the function's header as it was"
-								)
-								return
-							}
-							case "a constant renamed": {
-								const constant = namesConstant(installation)
-								yield* substrate.admin.query(constantPlants.renamed(constant), [])
-								const failure = yield* refusal(m.reapply)
-								const mismatches = driftedOf(failure)
-								assert.ok(
-									names(
-										mismatches,
-										"missing",
-										qualifiedIdent("function", constant.schema, constant.name)
-									),
-									`the renamed constant ${constant.name} is missing`
-								)
-								assert.ok(
-									names(
-										mismatches,
-										"unexpected",
-										qualifiedIdent("function", constant.schema, `${constant.name}_moved`)
-									),
-									`the moved constant ${constant.name}_moved is unexpected`
-								)
-								c.note("a constant missing")
-								c.note("a constant unexpected")
-								return
-							}
-							case "a stray constant": {
-								yield* substrate.admin.query(constantPlants.stray(m.schema), [])
-								const failure = yield* refusal(m.reapply)
-								const mismatches = driftedOf(failure)
-								assert.ok(
-									names(
-										mismatches,
-										"unexpected",
-										qualifiedIdent("function", m.schema, "__stray_constant")
-									),
-									"the stray constant is unexpected"
-								)
-								c.note("a constant unexpected")
-								return
-							}
-							case "a constant's header": {
-								const constant = namesConstant(installation)
-								yield* substrate.admin.query(constantPlants.header(constant), [])
-								const failure = yield* refusal(m.reapply)
-								const mismatches = driftedOf(failure)
-								assert.ok(
-									names(
-										mismatches,
-										"differs",
-										qualifiedIdent("function", constant.schema, constant.name)
-									),
-									`the constant ${constant.name} under another header differs`
-								)
-								c.note("a constant differs")
-								return
-							}
-						}
-					})
-				),
-				Substrate,
-				Effect.map(caseSubstrate, (taken) => taken.substrate)
+						assertThat(
+							Arr.map(held, ([name, digest]) => `${String(name)} ${String(digest)}`),
+							multisetOf(Arr.map(expected, ([name, digest]) => `${name} ${digest}`)),
+							"every PL/pgSQL function's source as PostgreSQL stores it digests to the record's"
+						)
+						return
+					}
+					case "a source edited": {
+						c.note(`a source edited: ${kase.kind}`)
+						const edit = editOf(installation, kase.kind)
+						const [definition] = yield* substrate.admin.queryValues(
+							"SELECT pg_catalog.pg_get_functiondef(p.oid)::text FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname = $1::text AND p.proname = $2::text",
+							[edit.function.schema, edit.function.name]
+						)
+						yield* substrate.admin.query(
+							editedDefinition(String(defined(definition?.[0], "the function's definition"))),
+							[]
+						)
+						const failure = yield* refusal(m.reapply)
+						const mismatches = driftedOf(failure)
+						const recorded = Arr.findFirst(
+							recordedSources(m.snapshot),
+							(r) =>
+								r.function.schema === edit.function.schema && r.function.name === edit.function.name
+						)
+						const held = yield* substrate.admin.queryValues(installedSourcesQuery, [
+							edit.function.schema
+						])
+						const installed = defined(
+							Arr.findFirst(held, ([name]) => name === edit.function.name).pipe(
+								Option.map(([, digest]) => String(digest)),
+								Option.getOrUndefined
+							),
+							"the edited function's installed source digest"
+						)
+						assert.deepEqual(
+							Arr.filter(mismatches, (x) => x.kind === "source"),
+							[
+								{
+									kind: "source",
+									function: edit.function,
+									expected: Option.getOrThrow(recorded).source,
+									installed,
+									definedBy: definingStatement(m.folders, edit.create)
+								}
+							],
+							"the edited function's source mismatch, with both digests and its defining statement"
+						)
+						assert.deepEqual(
+							Arr.filter(mismatches, (x) => x.kind !== "source"),
+							[],
+							"no other fact differs: a source edit leaves the function's header as it was"
+						)
+						return
+					}
+					case "a constant renamed": {
+						const constant = namesConstant(installation)
+						yield* substrate.admin.query(constantPlants.renamed(constant), [])
+						const failure = yield* refusal(m.reapply)
+						const mismatches = driftedOf(failure)
+						assert.ok(
+							names(
+								mismatches,
+								"missing",
+								qualifiedIdent("function", constant.schema, constant.name)
+							),
+							`the renamed constant ${constant.name} is missing`
+						)
+						assert.ok(
+							names(
+								mismatches,
+								"unexpected",
+								qualifiedIdent("function", constant.schema, `${constant.name}_moved`)
+							),
+							`the moved constant ${constant.name}_moved is unexpected`
+						)
+						c.note("a constant missing")
+						c.note("a constant unexpected")
+						return
+					}
+					case "a stray constant": {
+						yield* substrate.admin.query(constantPlants.stray(m.schema), [])
+						const failure = yield* refusal(m.reapply)
+						const mismatches = driftedOf(failure)
+						assert.ok(
+							names(
+								mismatches,
+								"unexpected",
+								qualifiedIdent("function", m.schema, "__stray_constant")
+							),
+							"the stray constant is unexpected"
+						)
+						c.note("a constant unexpected")
+						return
+					}
+					case "a constant's header": {
+						const constant = namesConstant(installation)
+						yield* substrate.admin.query(constantPlants.header(constant), [])
+						const failure = yield* refusal(m.reapply)
+						const mismatches = driftedOf(failure)
+						assert.ok(
+							names(
+								mismatches,
+								"differs",
+								qualifiedIdent("function", constant.schema, constant.name)
+							),
+							`the constant ${constant.name} under another header differs`
+						)
+						c.note("a constant differs")
+						return
+					}
+				}
+			}).pipe(
+				Effect.scoped,
+				Effect.provideServiceEffect(
+					Substrate,
+					Effect.map(caseSubstrate, (taken) => taken.substrate)
+				)
 			),
 	oracle: {
 		kind: "postgresql",

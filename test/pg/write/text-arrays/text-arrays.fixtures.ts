@@ -10,7 +10,7 @@ import {
 	recorded,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Order, String as Str } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -156,7 +156,9 @@ export const features: Arr.NonEmptyReadonlyArray<TextFeature> = [
 /** Whether a text holds a scalar of U+0400 to U+07FF. */
 export const holdsTwoByteRange = (t: string): boolean =>
 	Arr.some(Arr.fromIterable(t), (point) =>
-		Option.exists(Str.codePointAt(0)(point), (code) => code >= 0x04_00 && code <= 0x07_ff)
+		Option.exists(Str.codePointAt(0)(point), (code) =>
+			Num.between(code, { minimum: 0x04_00, maximum: 0x07_ff })
+		)
 	)
 
 /** A text's code points reversed, so a put changes every text but a palindrome's. */

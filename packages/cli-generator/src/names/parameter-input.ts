@@ -24,7 +24,7 @@ export type ParameterInput =
  * What typing a header-shaped value reads of a parameter, or of a part header typed as one
  * (ENC-03): its location, its stored schema, and the serialization facts that decide its input.
  */
-export interface Typed {
+interface Typed {
 	readonly location: Parameter["location"]
 	readonly schema: Parameter["schema"]
 	readonly serialization:

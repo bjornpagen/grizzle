@@ -58,110 +58,109 @@ export const theSetAlgebraOverADraftedBitsDomainComputesEverySetWithItsPaddingBi
 		check:
 			({ substrate }, c: Case<Feature>) =>
 			(d: Drawn) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							const { S, R, Sets, programs } = schemaOf(d)
-							const o = yield* installed(Sets, {}, { label: "setpadding", programs })
-							const s = yield* Substrate
-							const names = namesOf(o.installed)
-							const all = Array.from({ length: d.size }, (_, code) => code)
-							const model = Arr.map(d.rows, (row, id) => {
-								const a = new Set(row.a)
-								const b = new Set(row.b)
-								return {
-									id,
-									a: sorted(row.a),
-									b: sorted(row.b),
-									u: sorted([...row.a, ...row.b]),
-									i: sorted(Arr.filter(row.a, (x) => b.has(x))),
-									d: sorted(Arr.filter(row.a, (x) => !b.has(x))),
-									e: sorted(Arr.filter(all, (x) => !a.has(x))),
-									w: sorted(Arr.filter(all, (to) => d.pairs[row.k * d.size + to] === true))
+				Effect.gen(function* () {
+					const { S, R, Sets, programs } = schemaOf(d)
+					const o = yield* installed(Sets, {}, { label: "setpadding", programs })
+					const s = yield* Substrate
+					const names = namesOf(o.installed)
+					const all = Array.from({ length: d.size }, (_, code) => code)
+					const model = Arr.map(d.rows, (row, id) => {
+						const a = new Set(row.a)
+						const b = new Set(row.b)
+						return {
+							id,
+							a: sorted(row.a),
+							b: sorted(row.b),
+							u: sorted([...row.a, ...row.b]),
+							i: sorted(Arr.filter(row.a, (x) => b.has(x))),
+							d: sorted(Arr.filter(row.a, (x) => !b.has(x))),
+							e: sorted(Arr.filter(all, (x) => !a.has(x))),
+							w: sorted(Arr.filter(all, (to) => d.pairs[row.k * d.size + to] === true))
+						}
+					})
+					yield* Effect.gen(function* () {
+						const db = yield* Db.open(o.served.login.roles.app, {})
+						const outcome = yield* writeAnswerOf(
+							db.workload.write.once({
+								params: {},
+								facts: {
+									insert: {
+										R: Arr.map(d.rows, (row, id) => ({
+											id,
+											k: handleOf(row.k),
+											a: Bit.of(S, Arr.map(row.a, handleOf)),
+											b: Bit.of(S, Arr.map(row.b, handleOf))
+										}))
+									}
 								}
 							})
-							yield* Effect.gen(function* () {
-								const db = yield* Db.open(o.served.login.roles.app, {})
-								const outcome = yield* writeAnswerOf(
-									db.workload.write.once({
-										params: {},
-										facts: {
-											insert: {
-												R: Arr.map(d.rows, (row, id) => ({
-													id,
-													k: handleOf(row.k),
-													a: Bit.of(S, Arr.map(row.a, handleOf)),
-													b: Bit.of(S, Arr.map(row.b, handleOf))
-												}))
-											}
-										}
-									})
-								)
-								assert.equal(
-									outcome._tag,
-									"accepted",
-									`every computed set meets the domain: ${Formatter.format(d)}`
-								)
-								const read = yield* listedRows(db.workload.sets.once({ params: {}, facts: {} }))
-								assertThat(
-									Arr.map(read, (row) => ({
-										id: row.id,
-										u: codesOf(row.u),
-										i: codesOf(row.i),
-										d: codesOf(row.d),
-										e: codesOf(row.e),
-										w: codesOf(row.w),
-										qu: codesOf(row.qu),
-										qd: codesOf(row.qd)
-									})),
-									multisetOf(
-										Arr.map(model, (m) => ({
-											id: m.id,
-											u: m.u,
-											i: m.i,
-											d: m.d,
-											e: m.e,
-											w: m.w,
-											qu: m.u,
-											qd: m.d
-										}))
-									),
-									"every stored and queried set is the model's"
-								)
-							}).pipe(
-								(body) =>
-									Effect.flatMap(Layer.build(o.served.layer), (context) =>
-										Effect.provideContext(body, context)
-									),
-								Effect.scoped
-							)
-							const columns = ["a", "b", "u", "i", "d", "e", "w"] as const
-							const owner = yield* s.session(ownerSession())
-							const stored = yield* owner.values(
-								`SELECT ${Arr.join(
-									Arr.map(columns, (f) => `${names.column(R, f)}::text`),
-									", "
-								)} FROM ${names.table(R)} ORDER BY ${names.column(R, "id")}`,
-								[]
-							)
-							assert.deepEqual(
-								Arr.map(stored, (row) => Arr.map(row, (cell) => String(cell))),
-								Arr.map(model, (m) => Arr.map(columns, (f) => setText(d.size, m[f]))),
-								"every stored set is the model's positional text, its padding 0"
-							)
-							c.note(padFeature(setWidth(d.size) - d.size))
-							if (
-								Arr.some(model, (m) => m.d.length === 0 || m.i.length === 0 || m.e.length === 0)
-							) {
-								c.note("an empty set computed")
-							}
-							if (Arr.some(model, (m) => m.u.length === d.size || m.e.length === d.size)) {
-								c.note("a full set computed")
-							}
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+						)
+						assert.equal(
+							outcome._tag,
+							"accepted",
+							`every computed set meets the domain: ${Formatter.format(d)}`
+						)
+						const read = yield* listedRows(db.workload.sets.once({ params: {}, facts: {} }))
+						assertThat(
+							Arr.map(read, (row) => ({
+								id: row.id,
+								u: codesOf(row.u),
+								i: codesOf(row.i),
+								d: codesOf(row.d),
+								e: codesOf(row.e),
+								w: codesOf(row.w),
+								qu: codesOf(row.qu),
+								qd: codesOf(row.qd)
+							})),
+							multisetOf(
+								Arr.map(model, (m) => ({
+									id: m.id,
+									u: m.u,
+									i: m.i,
+									d: m.d,
+									e: m.e,
+									w: m.w,
+									qu: m.u,
+									qd: m.d
+								}))
+							),
+							"every stored and queried set is the model's"
+						)
+					}).pipe(
+						(body) =>
+							o.served.layer.pipe(
+								Layer.build,
+								Effect.flatMap((context) => Effect.provideContext(body, context))
+							),
+						Effect.scoped
+					)
+					const columns = ["a", "b", "u", "i", "d", "e", "w"] as const
+					const owner = yield* s.session(ownerSession())
+					const stored = yield* owner.values(
+						`SELECT ${Arr.join(
+							Arr.map(columns, (f) => `${names.column(R, f)}::text`),
+							", "
+						)} FROM ${names.table(R)} ORDER BY ${names.column(R, "id")}`,
+						[]
+					)
+					assert.deepEqual(
+						Arr.map(stored, (row) => Arr.map(row, (cell) => String(cell))),
+						Arr.map(model, (m) => Arr.map(columns, (f) => setText(d.size, m[f]))),
+						"every stored set is the model's positional text, its padding 0"
+					)
+					c.note(padFeature(setWidth(d.size) - d.size))
+					if (Arr.some(model, (m) => m.d.length === 0 || m.i.length === 0 || m.e.length === 0)) {
+						c.note("an empty set computed")
+					}
+					if (Arr.some(model, (m) => m.u.length === d.size || m.e.length === d.size)) {
+						c.note("a full set computed")
+					}
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "second-implementation",

@@ -371,11 +371,9 @@ export const modelState = (folders: ReadonlyArray<Folder>): LedgerState => {
 	return {
 		latest: Option.match(Arr.last(complete), { onNone: () => empty, onSome: (f) => f.target }),
 		complete,
-		partial: Option.getOrUndefined(
-			Option.map(
-				Arr.findFirst(recorded, (r) => !r.complete),
-				(r) => r.folder
-			)
+		partial: Arr.findFirst(recorded, (r) => !r.complete).pipe(
+			Option.map((r) => r.folder),
+			Option.getOrUndefined
 		)
 	}
 }

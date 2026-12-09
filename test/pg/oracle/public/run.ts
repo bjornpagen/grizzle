@@ -143,15 +143,18 @@ type Note = Notes<PublicFeature>["note"]
 const sideExit = <A, E, R>(
 	effect: Effect.Effect<A, E, R>
 ): Effect.Effect<Exit.Exit<A, E>, Disagreement, R> =>
-	Effect.flatMap(Effect.exit(effect), (exit) => {
-		if (Exit.isFailure(exit)) {
-			const defect = Cause.findDefect(exit.cause)
-			if (Result.isSuccess(defect) && defect.success instanceof CellDisagreement) {
-				return Effect.fail(new Disagreement({ check: "cell", report: defect.success.report }))
+	effect.pipe(
+		Effect.exit,
+		Effect.flatMap((exit) => {
+			if (Exit.isFailure(exit)) {
+				const defect = Cause.findDefect(exit.cause)
+				if (Result.isSuccess(defect) && defect.success instanceof CellDisagreement) {
+					return Effect.fail(new Disagreement({ check: "cell", report: defect.success.report }))
+				}
 			}
-		}
-		return Effect.succeed(exit)
-	})
+			return Effect.succeed(exit)
+		})
+	)
 
 const describe = (error: unknown): string => {
 	if (
@@ -186,16 +189,19 @@ const servedRefusal = (c: ProgramCase, what: string, error: unknown): Disagreeme
  */
 const ended = (cause: Cause.Cause<unknown>): string =>
 	Cause.hasDies(cause)
-		? `a defect: ${describe(Cause.squash(cause))}\n${Cause.pretty(cause)}`
-		: describe(Cause.squash(cause))
+		? `a defect: ${cause.pipe(Cause.squash, describe)}\n${Cause.pretty(cause)}`
+		: cause.pipe(Cause.squash, describe)
 
 /** A side's rows; its typed failure or defect as a failed answer. */
 const answered = <E>(
 	rows: Effect.Effect<ReadonlyArray<unknown>, E>,
 	shape: Shape
 ): Effect.Effect<Answer, Disagreement> =>
-	Effect.map(sideExit(rows), (exit) =>
-		Exit.isSuccess(exit) ? publicRows(shape, exit.value) : Result.fail(ended(exit.cause))
+	rows.pipe(
+		sideExit,
+		Effect.map((exit) =>
+			Exit.isSuccess(exit) ? publicRows(shape, exit.value) : exit.cause.pipe(ended, Result.fail)
+		)
 	)
 
 interface Sided {
@@ -820,7 +826,12 @@ const refused = (
 	exit: Exit.Exit<unknown, CallError>,
 	expected: CallErrorKind
 ): Effect.Effect<void, Disagreement> => {
-	if (Option.exists(Exit.findErrorOption(exit), (error) => error._tag === expected)) {
+	if (
+		exit.pipe(
+			Exit.findErrorOption,
+			Option.exists((error) => error._tag === expected)
+		)
+	) {
 		return Effect.void
 	}
 	const got = Exit.isSuccess(exit) ? "an answer" : Cause.pretty(exit.cause)
@@ -843,7 +854,7 @@ type Gotten =
 
 const gotten = (shape: Shape, exit: Exit.Exit<ReadValue, CallError>): Gotten => {
 	if (Exit.isFailure(exit)) {
-		return { kind: "answered", output: Result.fail(ended(exit.cause)), got: "failed" }
+		return { kind: "answered", output: exit.cause.pipe(ended, Result.fail), got: "failed" }
 	}
 	if (exit.value.fields.length > 0) {
 		return { kind: "refused" }
@@ -878,7 +889,7 @@ const walk = (
 			}
 			const got: Exit.Exit<ReadValue, CallError> = yield* sideExit(window({ anchor, size }))
 			if (Exit.isFailure(got)) {
-				return Result.fail(ended(got.cause))
+				return got.cause.pipe(ended, Result.fail)
 			}
 			const entries: ReadonlyArray<Entry<DecodedRow>> = [...got.value.entries()]
 			const edge: Option.Option<Entry<DecodedRow>> =
@@ -926,7 +937,7 @@ const pages = (
 				window({ anchor: { kind: "at", position: n * size }, size })
 			)
 			if (Exit.isFailure(got)) {
-				return Result.fail(ended(got.cause))
+				return got.cause.pipe(ended, Result.fail)
 			}
 			const entries: ReadonlyArray<Entry<DecodedRow>> = [...got.value.entries()]
 			if (entries.length === 0) {
@@ -970,16 +981,19 @@ const readBackAnswer = (
 	back: Effect.Effect<WrittenOutcome, CallError>,
 	shape: Shape
 ): Effect.Effect<Answer, Disagreement> =>
-	Effect.map(sideExit(back), (exit): Answer => {
-		if (Exit.isFailure(exit)) {
-			return Result.fail(ended(exit.cause))
-		}
-		const outcome = exit.value
-		const rows = isRecord(outcome.reads) ? outcome.reads[readBackName] : undefined
-		return isList(rows)
-			? publicRows(readBackShape(shape), rows)
-			: Result.fail("an outcome without its read-back")
-	})
+	back.pipe(
+		sideExit,
+		Effect.map((exit): Answer => {
+			if (Exit.isFailure(exit)) {
+				return exit.cause.pipe(ended, Result.fail)
+			}
+			const outcome = exit.value
+			const rows = isRecord(outcome.reads) ? outcome.reads[readBackName] : undefined
+			return isList(rows)
+				? publicRows(readBackShape(shape), rows)
+				: Result.fail("an outcome without its read-back")
+		})
+	)
 
 /** The reference observer that notes each of its declines by its reason (reference/values.ts DeclineReason). */
 const observing = (note: Note): ReferenceObserver => ({
@@ -1115,7 +1129,7 @@ const queryRead = (
 		const result = yield* sideExit(plain.read(params))
 		const execute = Exit.isSuccess(result)
 			? publicRows(shape, [...result.value])
-			: Result.fail(ended(result.cause))
+			: result.cause.pipe(ended, Result.fail)
 		const again = Exit.isSuccess(result) ? publicRows(shape, [...result.value]) : execute
 		/**
 		 * The read's optimized and conservative artifacts, compiled as the served file's compile compiles its query, over
@@ -1282,10 +1296,13 @@ const mixedRead = (
 		})
 		/** A side's rows per heading group; its typed failure or defect as every group's failed answer. */
 		const grouped = <E>(rows: Effect.Effect<ReadonlyArray<unknown>, E>) =>
-			Effect.map(
-				sideExit(rows),
-				(exit): Result.Result<ReadonlyArray<ReadonlyArray<Nested>>, string> =>
-					Exit.isSuccess(exit) ? mixedRows(read.root, exit.value) : Result.fail(ended(exit.cause))
+			rows.pipe(
+				sideExit,
+				Effect.map((exit): Result.Result<ReadonlyArray<ReadonlyArray<Nested>>, string> =>
+					Exit.isSuccess(exit)
+						? mixedRows(read.root, exit.value)
+						: exit.cause.pipe(ended, Result.fail)
+				)
 			)
 		const rows = (calls: ReadCalls) => calls.read({}).pipe(listedRows, grouped)
 		const executed = yield* rows(members.plain(name))
@@ -1350,7 +1367,7 @@ const mixedRead = (
 
 /** A key member's answer: its value's one fact or none, or the failure or defect it died with. */
 const keyed = (shape: Shape, exit: Exit.Exit<ReadValue, CallError>): Answer =>
-	Exit.isSuccess(exit) ? publicRows(shape, [...exit.value]) : Result.fail(ended(exit.cause))
+	Exit.isSuccess(exit) ? publicRows(shape, [...exit.value]) : exit.cause.pipe(ended, Result.fail)
 
 /**
  * A keyed read's second reading: its key member's once and the strict one's over the facts stored otherwise, each

@@ -92,51 +92,51 @@ export const rosterMigrations = property.explore(steered(runGen), {
 	check:
 		({ caseSubstrate }, kase: Case<Feature>) =>
 		(run) =>
-			Effect.provideServiceEffect(
-				Effect.scoped(
-					Effect.gen(function* () {
-						const initial = initialOf(run.installed)
-						const builds: Array<Built> = []
-						const m = yield* migrated({
-							label: "closed_migrations",
-							schemaName: { kind: "unique" },
-							first: (name) => {
-								const b = builtOf(name, initial, liveOf(initial.tier))
-								builds.push(b)
-								return b.version
-							},
-							later: [],
-							apply: { kind: "noPlaceholders" },
-							declared: () => noDeclarations,
-							observe: noObservation
-						})
-						const first = defined(builds[0], "the first version")
-						const substrate = yield* Substrate
-						const writer = yield* substrate.session({
-							...worldSession(m.world(first.writer), claimsOfNoFact),
-							label: "writer"
-						})
-						const sys: System = {
-							m,
-							writer,
-							first,
-							snapshot: m.snapshot,
-							names: m.names,
-							folders: [],
-							drafts: m.folders.length,
-							ids: 0,
-							constants: new Map()
-						}
-						yield* sameAsModel(sys, initial)
-						yield* runProgram(
-							machine(initial),
-							real(sys, (f) => kase.note(f)),
-							run.program
-						)
-					})
-				),
-				Substrate,
-				Effect.map(caseSubstrate, (taken) => taken.substrate)
+			Effect.gen(function* () {
+				const initial = initialOf(run.installed)
+				const builds: Array<Built> = []
+				const m = yield* migrated({
+					label: "closed_migrations",
+					schemaName: { kind: "unique" },
+					first: (name) => {
+						const b = builtOf(name, initial, liveOf(initial.tier))
+						builds.push(b)
+						return b.version
+					},
+					later: [],
+					apply: { kind: "noPlaceholders" },
+					declared: () => noDeclarations,
+					observe: noObservation
+				})
+				const first = defined(builds[0], "the first version")
+				const substrate = yield* Substrate
+				const writer = yield* substrate.session({
+					...worldSession(m.world(first.writer), claimsOfNoFact),
+					label: "writer"
+				})
+				const sys: System = {
+					m,
+					writer,
+					first,
+					snapshot: m.snapshot,
+					names: m.names,
+					folders: [],
+					drafts: m.folders.length,
+					ids: 0,
+					constants: new Map()
+				}
+				yield* sameAsModel(sys, initial)
+				yield* runProgram(
+					machine(initial),
+					real(sys, (f) => kase.note(f)),
+					run.program
+				)
+			}).pipe(
+				Effect.scoped,
+				Effect.provideServiceEffect(
+					Substrate,
+					Effect.map(caseSubstrate, (taken) => taken.substrate)
+				)
 			),
 	oracle: {
 		kind: "postgresql",

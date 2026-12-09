@@ -323,6 +323,9 @@ const namingGen =
 		}
 	}
 
+/** The typed member a case gives a value of another type. */
+type TypedFault = "allowInsecure" | "envPrefix"
+
 /** Which members a case plants a fault in, each one or none. */
 type Faults = Readonly<{
 	binName: Option.Option<"missing" | "invalid" | "not a string">
@@ -330,7 +333,7 @@ type Faults = Readonly<{
 	commands: boolean
 	assertPatterns: boolean
 	extra: boolean
-	typed: Option.Option<"allowInsecure" | "envPrefix">
+	typed: Option.Option<TypedFault>
 	naming: Option.Option<NamingFault>
 	nonStandard: Option.Option<"not a boolean" | "unknown key">
 	tsconfig: Option.Option<"missing" | "unknown key" | "empty extends">
@@ -637,8 +640,10 @@ const caseOf =
 			s.draw(commandsMember(drawnFaults.commands)),
 			s.draw(assertPatternsMember(drawnFaults.assertPatterns)),
 			s.draw(extraMember(drawnFaults.extra)),
-			s.draw(allowInsecureMember(Option.contains(drawnFaults.typed, "allowInsecure"))),
-			s.draw(envPrefixMember(Option.contains(drawnFaults.typed, "envPrefix"))),
+			s.draw(
+				drawnFaults.typed.pipe(Option.contains<TypedFault>("allowInsecure"), allowInsecureMember)
+			),
+			s.draw(drawnFaults.typed.pipe(Option.contains<TypedFault>("envPrefix"), envPrefixMember)),
 			s.draw(namingMember(drawnFaults.naming)),
 			s.draw(nonStandardMember(drawnFaults.nonStandard)),
 			s.draw(plainMembers)

@@ -197,13 +197,14 @@ const inputOf = (sketch: DiagnosticSketch): DiagnosticInput => ({
 	line: Option.getOrUndefined(sketch.line),
 	message: "deepObject value has nested objects",
 	openapi: "3.0.3",
-	operation: Option.getOrUndefined(
-		Option.map(sketch.operation, (operation) =>
+	operation: sketch.operation.pipe(
+		Option.map((operation) =>
 			Option.match(operation.operationId, {
 				onNone: () => ({ method: operation.method, path: operation.path }),
 				onSome: (operationId) => ({ method: operation.method, operationId, path: operation.path })
 			})
-		)
+		),
+		Option.getOrUndefined
 	),
 	pointer: sketch.pointer,
 	related: Option.getOrUndefined(sketch.related),

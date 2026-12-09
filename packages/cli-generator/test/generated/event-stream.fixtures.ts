@@ -22,6 +22,7 @@ import {
 	Effect,
 	FileSystem,
 	Layer,
+	Number as Num,
 	Option,
 	Path,
 	Ref,
@@ -73,23 +74,24 @@ const siteLayer = Layer.effect(Site)(
 		const installed = path.resolve(import.meta.dirname, "../../../../node_modules")
 		yield* fs.symlink(installed, path.join(generated.dir, "node_modules"))
 		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-		const built = yield* Effect.scoped(
-			Effect.flatMap(
-				spawner.spawn(
-					ChildProcess.make(path.join(installed, ".bin", "tsc"), ["-p", "tsconfig.build.json"], {
-						cwd: generated.dir
-					})
-				),
-				(handle) => handle.exitCode
+		const built = yield* spawner
+			.spawn(
+				ChildProcess.make(path.join(installed, ".bin", "tsc"), ["-p", "tsconfig.build.json"], {
+					cwd: generated.dir
+				})
 			)
-		)
+			.pipe(
+				Effect.flatMap((handle) => handle.exitCode),
+				Effect.scoped
+			)
 		if (built !== 0) {
 			return yield* Effect.die(`the generated package does not build: tsc exited ${built}`)
 		}
-		const wire = yield* Effect.fromResult(
-			Result.flatMap(parseJson(spec), (document) =>
+		const wire = yield* parseJson(spec).pipe(
+			Result.flatMap((document) =>
 				Result.mapError(wireDigests(document), (issues) => new WireDigestsUnreadable({ issues }))
-			)
+			),
+			Effect.fromResult
 		)
 		return { bin: path.join(generated.dir, "dist", "src", "bin.js"), dir: generated.dir, wire }
 	})
@@ -151,7 +153,7 @@ const serverLayer = Layer.effect(Server)(
 		yield* HttpServer.serveEffect()(
 			Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
-				yield* Ref.update(count, (seen) => seen + 1)
+				yield* Ref.update(count, Num.increment)
 				yield* Ref.update(wire, (seen) => [
 					...seen,
 					...Option.toArray(Headers.get(request.headers, "grizzle-wire"))
@@ -179,9 +181,9 @@ const serverLayer = Layer.effect(Server)(
 			origin: `http://127.0.0.1:${port}`,
 			requests: Ref.get(count),
 			script: (responses) =>
-				Effect.andThen(
-					Ref.set(queue, responses),
-					Effect.andThen(Ref.set(count, 0), Ref.set(wire, []))
+				queue.pipe(
+					Ref.set(responses),
+					Effect.andThen(count.pipe(Ref.set(0), Effect.andThen(Ref.set(wire, []))))
 				),
 			wire: Ref.get(wire)
 		}
@@ -208,18 +210,21 @@ export const runCli = (args: ReadonlyArray<string>, interruptAt: Option.Option<s
 			)
 			const stdout = yield* Ref.make("")
 			const interrupted = yield* Ref.make(false)
-			const watch = Stream.runForEach(printedChunks(handle.stdout), (text) =>
-				Effect.gen(function* () {
-					const seen = yield* Ref.updateAndGet(stdout, (before) => `${before}${text}`)
-					const due = Option.exists(interruptAt, (marker) => Str.includes(marker)(seen))
-					const already = yield* Ref.getAndSet(interrupted, due)
-					if (due && !already) {
-						yield* handle.kill({ killSignal: "SIGINT" })
-					}
-				})
+			const watch = handle.stdout.pipe(
+				printedChunks,
+				Stream.runForEach((text) =>
+					Effect.gen(function* () {
+						const seen = yield* Ref.updateAndGet(stdout, (before) => `${before}${text}`)
+						const due = Option.exists(interruptAt, (marker) => Str.includes(marker)(seen))
+						const already = yield* Ref.getAndSet(interrupted, due)
+						if (due && !already) {
+							yield* handle.kill({ killSignal: "SIGINT" })
+						}
+					})
+				)
 			)
 			const [, stderr, exitCode] = yield* Effect.all(
-				[watch, Stream.mkString(printedChunks(handle.stderr)), handle.exitCode],
+				[watch, handle.stderr.pipe(printedChunks, Stream.mkString), handle.exitCode],
 				{ concurrency: "unbounded" }
 			)
 			const run: Run = { exitCode, stderr, stdout: yield* Ref.get(stdout) }

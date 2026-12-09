@@ -99,8 +99,12 @@ type Answer =
 const answerOfCall = (
 	write: Effect.Effect<WriteOutcome<Issued>, CallError>
 ): Effect.Effect<Answer, CallError> =>
-	Effect.catchIf(Effect.map(writeAnswerOf(write), answerOf), isInput, (error) =>
-		Effect.succeed<Answer>({ kind: "input", text: error.message })
+	write.pipe(
+		writeAnswerOf,
+		Effect.map(answerOf),
+		Effect.catchIf(isInput, (error) =>
+			Effect.succeed<Answer>({ kind: "input", text: error.message })
+		)
 	)
 
 /** Whether a call's failure is its input's refusal, before any statement. */

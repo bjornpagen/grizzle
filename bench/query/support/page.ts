@@ -121,7 +121,10 @@ export const deliverPage = Effect.fn("deliverPage")(
 		runtime.recorded.length = 0
 		runtime.flights = 0
 		yield* runFramed(runtime.session, readFrame(runtime.prologue, pages.advice), [statement])
-		yield* Effect.mapError(Effect.fromResult(intake.end()), (reason) => new ReadFailure({ reason }))
+		yield* intake.end().pipe(
+			Effect.fromResult,
+			Effect.mapError((reason) => new ReadFailure({ reason }))
+		)
 		const statements = sentStatements(runtime)
 		if (program.delivery.kind !== "concat") {
 			throw new GateSetupError({

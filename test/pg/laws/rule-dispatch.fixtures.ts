@@ -314,9 +314,9 @@ export const runWrites = (
 		/** The sides of olds among them: every relation's whose capture logs the rows it loses (judge.ts capturedDeltaOf). */
 		const olds = new Set(
 			Arr.flatMap([...tables, Documented], (r) =>
-				Arr.map(
-					Option.toArray(capturedDeltaOf(installed.installation, r.name, "removed")),
-					(d) => d.name
+				capturedDeltaOf(installed.installation, r.name, "removed").pipe(
+					Option.toArray,
+					Arr.map((d) => d.name)
 				)
 			)
 		)

@@ -7,6 +7,7 @@ import {
 	DateTime,
 	Effect,
 	Function,
+	Number as Num,
 	Option,
 	pipe,
 	Predicate,
@@ -279,7 +280,7 @@ const scalarParsers: ReadonlyMap<number, (text: string) => unknown> = new Map<
 const parseArray = (text: string, element: (text: string) => unknown): unknown => {
 	let at = Str.startsWith("[")(text)
 		? Str.indexOf("=")(text).pipe(
-				Option.map((i) => i + 1),
+				Option.map(Num.increment),
 				Option.getOrElse(() => 0)
 			)
 		: 0
@@ -800,9 +801,9 @@ export const runAlone = (
 	statement: BatchStatement
 ): Effect.Effect<BatchOutcome, ApartFailure | BatchRefused> =>
 	Effect.flatMap(runApart(session, [statement]), (answers) =>
-		Effect.mapError(
-			Effect.fromResult(sentAnswer(answers, 0)),
-			(failure) => new BatchRefused({ index: 0, failure })
+		sentAnswer(answers, 0).pipe(
+			Effect.fromResult,
+			Effect.mapError((failure) => new BatchRefused({ index: 0, failure }))
 		)
 	)
 

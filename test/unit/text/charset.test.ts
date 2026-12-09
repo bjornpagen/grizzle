@@ -35,7 +35,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num, Order } from "effect"
 
 type CharSetFeature =
 	| "disjoint sets"
@@ -51,7 +51,7 @@ const anchors = [0x1, 0x30, surrogateLo, surrogateHi + 1, 0x10_ffff] as const
 /** A code point near an anchor, the surrogates and NUL among them, which the normalizer clips away. */
 const nearAnchor: Gen<number> = (source) => {
 	const anchor = source.draw(element(anchors))
-	return Math.max(0, Math.min(0x10_ffff, anchor + source.draw(int(-3, 3))))
+	return Num.clamp(anchor + source.draw(int(-3, 3)), { minimum: 0, maximum: 0x10_ffff })
 }
 
 /** Raw intervals, ends in either order, each at most a few. */

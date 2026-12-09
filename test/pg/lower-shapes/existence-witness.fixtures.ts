@@ -4,7 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num, Option } from "effect"
 import { type PlanNode, planNodes, scannedRows } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
 import { natural, int4 } from "#compiler/public/fields.ts"
@@ -151,7 +151,7 @@ const loaded = (session: BenchSession, installed: Installed, c: Witness): StateL
 					`INSERT INTO ${held} SELECT i, i % 7, x FROM generate_series(${from}, ${to}) AS g(i), generate_series(1, ${c.each}) AS h(x)`,
 					`INSERT INTO ${markedTable} SELECT i, i % 7, 1 FROM generate_series(${from}, ${to}) AS g(i) WHERE i % 3 = 0`,
 					...Arr.flatMap(askedKeys(c), (i, at) =>
-						i >= from && i <= to
+						Num.between(i, { minimum: from, maximum: to })
 							? [`INSERT INTO ${asked} VALUES (${i}, ${i % 7}, ${countOf(c, at)})`]
 							: []
 					)

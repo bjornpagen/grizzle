@@ -157,11 +157,14 @@ export const walk = (c: KeyCase, note: (feature: Feature) => void) =>
 				const atDraft = Arr.getUnsafe(drafted, at)
 				const law = keyLawOf(atDraft.plan)
 				assert.ok(
-					Option.exists(refusedFolder(failure), (folder) => folder === atDraft.folder.name),
+					failure.pipe(
+						refusedFolder,
+						Option.exists((folder) => folder === atDraft.folder.name)
+					),
 					`the refusal names the folder of step ${at + 1}, the first whose key the rows repeat: ${failure.message}`
 				)
 				assert.ok(
-					Option.exists(law, (id) => Arr.contains(namedLaws(failure), id)),
+					Option.exists(law, (id) => failure.pipe(namedLaws, Arr.contains(id))),
 					`the refusal names the key law of the folder it refuses: ${failure.message}`
 				)
 				note(

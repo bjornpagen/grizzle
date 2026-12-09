@@ -42,37 +42,37 @@ export const aLibraryLevelsFunctionNamingItsVariantAnswersAlikeUnderEveryApplica
 		check:
 			({ substrate }, _c: Case<never>) =>
 			(k: FunctionsCase) =>
-				Effect.scoped(
+				Effect.gen(function* () {
+					const one = yield* applicationCase("one", k)
+					const two = yield* applicationCase("two", k)
+					assert.deepEqual(
+						[one.code, two.code],
+						["1", "0"],
+						"the application migrated to the library codes b 1, after c, and the fresh one codes it 0"
+					)
+					const made = [`1 b ${k.n}`, `2 c ${k.flag}`, `3 b ${k.n}`, `4 c ${!k.flag}`]
+					const read = [`1 true ${k.n}`, `3 true ${k.n}`, "4 false -"]
+					for (const [application, answers] of [
+						["one", one],
+						["two", two]
+					] as const) {
+						assert.deepEqual(
+							answers.made,
+							made,
+							`the ${application} application's Db reads back each value its functions made and it wrote, as the tagged value it is`
+						)
+						assert.deepEqual(
+							answers.read,
+							read,
+							`the ${application} application's functions read each value of b as b and its integer, and one of c as no b`
+						)
+					}
+				}).pipe(
 					Effect.provideServiceEffect(
-						Effect.gen(function* () {
-							const one = yield* applicationCase("one", k)
-							const two = yield* applicationCase("two", k)
-							assert.deepEqual(
-								[one.code, two.code],
-								["1", "0"],
-								"the application migrated to the library codes b 1, after c, and the fresh one codes it 0"
-							)
-							const made = [`1 b ${k.n}`, `2 c ${k.flag}`, `3 b ${k.n}`, `4 c ${!k.flag}`]
-							const read = [`1 true ${k.n}`, `3 true ${k.n}`, "4 false -"]
-							for (const [application, answers] of [
-								["one", one],
-								["two", two]
-							] as const) {
-								assert.deepEqual(
-									answers.made,
-									made,
-									`the ${application} application's Db reads back each value its functions made and it wrote, as the tagged value it is`
-								)
-								assert.deepEqual(
-									answers.read,
-									read,
-									`the ${application} application's functions read each value of b as b and its integer, and one of c as no b`
-								)
-							}
-						}),
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",
@@ -128,20 +128,20 @@ export const anExactArmIsHeldToItsScaleByItsVariantsDomain = property.exhaust(fi
 	check:
 		({ substrate }, c: Case<ExactArmFeature>) =>
 		(w: ExactArmWrite) =>
-			Effect.scoped(
+			Effect.gen(function* () {
+				const read = yield* exactArmCase(w)
+				assert.deepEqual(
+					Option.getOrUndefined(read),
+					w.read === "refused" ? undefined : [{ tag: "whole", value: w.read }],
+					`${w.by} ${w.value}: ${w.read === "refused" ? "refused" : "admitted, its integer read back"}`
+				)
+				c.note(w.feature)
+			}).pipe(
 				Effect.provideServiceEffect(
-					Effect.gen(function* () {
-						const read = yield* exactArmCase(w)
-						assert.deepEqual(
-							Option.getOrUndefined(read),
-							w.read === "refused" ? undefined : [{ tag: "whole", value: w.read }],
-							`${w.by} ${w.value}: ${w.read === "refused" ? "refused" : "admitted, its integer read back"}`
-						)
-						c.note(w.feature)
-					}),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
-				)
+				),
+				Effect.scoped
 			),
 	oracle: {
 		kind: "specification",

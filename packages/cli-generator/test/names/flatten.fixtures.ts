@@ -439,7 +439,10 @@ const joinWalks = (walks: ReadonlyArray<Walked>): Walked => ({
 })
 
 const foldedName = (name: string): Option.Option<string> =>
-	Option.map(Result.getSuccess(foldKebab(name)), (f) => f.name)
+	foldKebab(name).pipe(
+		Result.getSuccess,
+		Option.map((f) => f.name)
+	)
 
 /** Design 4.5's JSON and form fields: two names deep as dotted flags, deeper objects one JSON flag. */
 const walkFields = (

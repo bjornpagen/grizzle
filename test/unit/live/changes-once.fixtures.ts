@@ -48,4 +48,4 @@ const takenTwice = "a live read's changes are taken once"
 export const diedTakenTwice = (exit: Exit.Exit<unknown>): boolean =>
 	Exit.isFailure(exit) &&
 	Cause.hasDies(exit.cause) &&
-	Str.includes(takenTwice)(Formatter.format(Cause.squash(exit.cause)))
+	exit.cause.pipe(Cause.squash, Formatter.format, Str.includes(takenTwice))

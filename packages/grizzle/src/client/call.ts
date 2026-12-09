@@ -337,11 +337,14 @@ const callsOf = <St, V, Ev extends { readonly _tag: string }, E>(
 	return {
 		watch,
 		once: (input) =>
-			Effect.flatMap(Stream.runHead(watch(input)), (first) =>
-				Option.match(first, {
-					onNone: () => Effect.sync(() => defect("an answer ended before its first value")),
-					onSome: (answered) => Effect.succeed(answered.value)
-				})
+			watch(input).pipe(
+				Stream.runHead,
+				Effect.flatMap((first) =>
+					Option.match(first, {
+						onNone: () => Effect.sync(() => defect("an answer ended before its first value")),
+						onSome: (answered) => Effect.succeed(answered.value)
+					})
+				)
 			)
 	}
 }

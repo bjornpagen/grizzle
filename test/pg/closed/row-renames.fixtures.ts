@@ -492,8 +492,8 @@ export const heldOf = (
 /** Each row Item holds, its id, weight and bonus as text, in id order: as the owner reads the table, or as the reader
  * reads its view. */
 export const rowsOf = (m: Installed, session: RawSession, through: Option.Option<AnyRole>) =>
-	Effect.map(
-		Option.match(through, {
+	through.pipe(
+		Option.match({
 			onNone: () => {
 				const table = m.names.relation("Item")
 				const column = (field: string) => quoteIdent(m.names.column("Item", field))
@@ -510,7 +510,9 @@ export const rowsOf = (m: Installed, session: RawSession, through: Option.Option
 				)
 			}
 		}),
-		(rows): ReadonlyArray<ReadonlyArray<string>> => Arr.map(rows, (row) => Arr.map(row, String))
+		Effect.map((rows): ReadonlyArray<ReadonlyArray<string>> =>
+			Arr.map(rows, (row) => Arr.map(row, String))
+		)
 	)
 
 /**

@@ -54,10 +54,12 @@ export const thePayrollExamplesRacesAtARangePrimaryKeyEveryRaceOfALeaveInsertAnd
 		check:
 			({ substrate }, c: Case<LeaveFeature>) =>
 			(race) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(runRace(race, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				runRace(race, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

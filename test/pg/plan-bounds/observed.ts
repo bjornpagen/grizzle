@@ -323,8 +323,9 @@ const observed = (
 		 * each statement of the call's scope planned through it, fresh, each answering one plan.
 		 */
 		const framed = () =>
-			Effect.scoped(
-				Effect.flatMap(Effect.orDie(pool.lease), (session) =>
+			pool.lease.pipe(
+				Effect.orDie,
+				Effect.flatMap((session) =>
 					Effect.forEach(judged, (j) =>
 						Effect.gen(function* () {
 							const emptied = Arr.isReadonlyArrayNonEmpty(j.settings)
@@ -362,7 +363,8 @@ const observed = (
 							} satisfies Called
 						})
 					)
-				)
+				),
+				Effect.scoped
 			)
 		const calls = yield* framed()
 		yield* atScale(substrate, installed.schema)

@@ -1472,8 +1472,9 @@ export const queryFeatures = (parameter: QueryCase): ReadonlyArray<QueryFeature>
 			Result.isFailure(read) &&
 				parameter.required &&
 				Result.isSuccess(queryModel({ ...parameter, required: false })) &&
-				Option.isNone(
-					Result.getOrElse(queryModel({ ...parameter, required: false }), () => Option.some(""))
+				queryModel({ ...parameter, required: false }).pipe(
+					Result.getOrElse(() => Option.some("")),
+					Option.isNone
 				)
 		],
 		[
@@ -1482,11 +1483,13 @@ export const queryFeatures = (parameter: QueryCase): ReadonlyArray<QueryFeature>
 				isFlat(parameter.value) &&
 				!holdsLone(parameter.name) &&
 				!isBracketed(parameter, parameter.value) &&
-				Option.exists(
-					Result.getOrElse(textsOf(parameter.value), () => Option.none<Texts>()),
-					(texts) =>
-						queryClash(parameter, texts) &&
-						!(parameter.style === "deepObject" && texts.kind === "pairs")
+				textsOf(parameter.value).pipe(
+					Result.getOrElse(() => Option.none<Texts>()),
+					Option.exists(
+						(texts) =>
+							queryClash(parameter, texts) &&
+							!(parameter.style === "deepObject" && texts.kind === "pairs")
+					)
 				)
 		],
 		[
@@ -1754,8 +1757,9 @@ export const cookieFeatures = (parameter: CookieCase): ReadonlyArray<CookieFeatu
 				parameter.required &&
 				shaped &&
 				Result.isSuccess(cookieModel({ ...parameter, required: false })) &&
-				Option.isNone(
-					Result.getOrElse(cookieModel({ ...parameter, required: false }), () => Option.some(""))
+				cookieModel({ ...parameter, required: false }).pipe(
+					Result.getOrElse(() => Option.some("")),
+					Option.isNone
 				)
 		],
 		[
@@ -1765,7 +1769,10 @@ export const cookieFeatures = (parameter: CookieCase): ReadonlyArray<CookieFeatu
 				parameter.style === "form" &&
 				kind !== "scalar" &&
 				isFlat(parameter.value) &&
-				Option.isSome(Result.getOrElse(textsOf(parameter.value), () => Option.none<Texts>()))
+				textsOf(parameter.value).pipe(
+					Result.getOrElse(() => Option.none<Texts>()),
+					Option.isSome
+				)
 		],
 		[
 			"cookie style text refused",
@@ -2314,8 +2321,10 @@ export const bodyBytes = (body: HttpBody.HttpBody): Effect.Effect<Option.Option<
 		case "Uint8Array":
 			return Effect.succeedSome(latin1(body.body))
 		case "Stream":
-			return Effect.map(Stream.runCollect(Stream.orDie(body.stream)), (chunks) =>
-				Option.some(Arr.join(Arr.map(Arr.fromIterable(chunks), latin1), ""))
+			return body.stream.pipe(
+				Stream.orDie,
+				Stream.runCollect,
+				Effect.map((chunks) => Option.some(Arr.join(Arr.map(Arr.fromIterable(chunks), latin1), "")))
 			)
 		case "Empty":
 			return Effect.succeedNone

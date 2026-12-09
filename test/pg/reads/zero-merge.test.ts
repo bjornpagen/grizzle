@@ -52,8 +52,8 @@ export const aFloatsTwoZerosAreOneValueToEveryMergeWhichDeliversPlus0ForEitherAn
 		check:
 			({ fixture }, c: Case<Feature>) =>
 			(s: Sketch) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(Merges, {}, mergesInstall, taken)
@@ -100,7 +100,8 @@ export const aFloatsTwoZerosAreOneValueToEveryMergeWhichDeliversPlus0ForEitherAn
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

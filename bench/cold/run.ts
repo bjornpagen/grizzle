@@ -158,8 +158,8 @@ const sample = Effect.fn("sample")(
 				)
 				return yield* Effect.all(
 					[
-						Stream.mkString(Stream.decodeText(child.stdout)),
-						Stream.mkString(Stream.decodeText(child.stderr)),
+						child.stdout.pipe(Stream.decodeText, Stream.mkString),
+						child.stderr.pipe(Stream.decodeText, Stream.mkString),
 						child.exitCode
 					],
 					{ concurrency: "unbounded" }

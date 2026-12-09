@@ -1,6 +1,7 @@
 /** What the property of series.test.ts reads: its space, its fixture and the brute force it judges by. */
 
 import { type Gen, int } from "@bjornpagen/testing/gen"
+import { Number as EffectNumber } from "effect"
 import { Logic, Num, Type } from "#compiler/public/compute.ts"
 import { domain, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -42,7 +43,7 @@ export const endsGen: Gen<readonly [number, number]> = (source) =>
 	[source.draw(int(-25, 25)), source.draw(int(-25, 25))] as const
 
 /** A parameter held within [-20, 20]. */
-const clamp = (x: number): number => Math.min(Math.max(x, -20), 20)
+const clamp = (x: number): number => EffectNumber.clamp(x, { minimum: -20, maximum: 20 })
 
 /**
  * Each integer from lo to hi, each held within [-20, 20], both included, none where lo lies above hi: generate_series's

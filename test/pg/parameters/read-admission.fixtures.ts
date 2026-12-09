@@ -1,7 +1,7 @@
 /** What the properties of read-admission.test.ts read: its spaces, models and helpers. */
 
 import { codePoint, element, type Gen, oneOf, string } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
@@ -51,11 +51,13 @@ const textGen: Gen<string> = oneOf([
 
 /** Whether a text is one to four ASCII lowercase letters, the language of Code. */
 export const isCode = (text: string): boolean =>
-	text.length >= 1 &&
-	text.length <= 4 &&
+	Num.between(text.length, { minimum: 1, maximum: 4 }) &&
 	Arr.every(
 		upTo(text.length, (i) => i),
-		(i) => Option.exists(Str.charCodeAt(text, i), (unit) => unit >= 0x61 && unit <= 0x7a)
+		(i) =>
+			Option.exists(Str.charCodeAt(text, i), (unit) =>
+				Num.between(unit, { minimum: 0x61, maximum: 0x7a })
+			)
 	)
 
 interface Case {

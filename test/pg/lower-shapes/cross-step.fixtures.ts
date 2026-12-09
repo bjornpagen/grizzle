@@ -3,7 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num } from "effect"
 import { readWork } from "#bench/harness/explain.ts"
 import { Text } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -243,7 +243,7 @@ export const runCross = (
 		yield* standIn(session, storing(c.packages + 1), c.state)
 		const many = yield* explained
 		assert.ok(
-			few <= bound && many <= few,
+			Num.between(few, { minimum: many, maximum: bound }),
 			`${Formatter.format(c)}: the read of the learner's sessions reads ${String(few)} rows beside ${String(c.packages)} packages and ${String(many)} beside ${String(c.packages + c.more)}, its bound ${String(bound)} (the learner's ${String(own)})\n${read.statement.sql}`
 		)
 		k.note(c.packages < 3 ? "beside few packages" : "beside many packages")

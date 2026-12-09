@@ -367,19 +367,14 @@ export const measured = (
 					const once = Effect.gen(function* () {
 						yield* statistics.query("SELECT public.pg_stat_statements_reset(0, $1::oid, 0)", [dbid])
 						const outcome: PlannedOutcome = yield* call.kind === "read"
-							? Effect.as(
-									Effect.orDie(readOnce(calls)({ params: call.params, facts: call.facts })),
-									"succeeds" as const
+							? readOnce(calls)({ params: call.params, facts: call.facts }).pipe(
+									Effect.orDie,
+									Effect.as("succeeds" as const)
 								)
-							: Effect.orDie(
-									Effect.catchIf(
-										Effect.as(
-											writeOnce(calls)({ params: call.params, facts: call.facts }),
-											"succeeds" as const
-										),
-										isRefusal,
-										() => Effect.succeed("refused" as const)
-									)
+							: writeOnce(calls)({ params: call.params, facts: call.facts }).pipe(
+									Effect.as("succeeds" as const),
+									Effect.catchIf(isRefusal, () => Effect.succeed("refused" as const)),
+									Effect.orDie
 								)
 						const rows = yield* statistics.query(
 							"SELECT r.rolname::text, s.toplevel::text, pg_catalog.left(s.query, 120) FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_roles AS r ON r.oid = s.userid WHERE s.dbid = $1::oid AND s.calls > 0",

@@ -122,9 +122,9 @@ const aimOf: { readonly [S in Situation]: Gen<ProgramSketch> } = { ...plantedOf,
 
 /** The drawn sketches, and each situation's aim. */
 export const sketchSpace: Steered<ProgramSketch, Feature> = steeredAt(drawnSketchGen, {
-	arms: aimOf["arms"],
-	take: aimOf["take"],
-	attachment: aimOf["attachment"],
+	arms: aimOf.arms,
+	take: aimOf.take,
+	attachment: aimOf.attachment,
 	"nested attachment": aimOf["nested attachment"],
 	"join of matches": aimOf["join of matches"],
 	"roster match": aimOf["roster match"],
@@ -132,7 +132,7 @@ export const sketchSpace: Steered<ProgramSketch, Feature> = steeredAt(drawnSketc
 	"bind literal": aimOf["bind literal"],
 	"bind param": aimOf["bind param"],
 	"bind parent": aimOf["bind parent"],
-	negation: aimOf["negation"],
+	negation: aimOf.negation,
 	"a negation deciding part of the answer": aimOf["a negation deciding part of the answer"],
 	"aggregate count": aimOf["aggregate count"],
 	"aggregate sum": aimOf["aggregate sum"],

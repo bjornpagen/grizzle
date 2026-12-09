@@ -30,7 +30,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, boolean, element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Result } from "effect"
+import { Array as Arr, Effect, Number as Num, Option, Result } from "effect"
 import { encode, everyProperty } from "#compiler/core/canonical.ts"
 import { opposite } from "#compiler/core/order.ts"
 import { makePassContext } from "#compiler/ir/pass.ts"
@@ -250,7 +250,7 @@ export const r29AndR30PercentilesInterpolatesByPERCENTILECONTExactlyForAFraction
 				(_, c: Case<"rewritten" | "kept">) =>
 				([p, over]) =>
 					Effect.sync(() => {
-						const rewritten = p >= 0 && p <= 1 && over === "score"
+						const rewritten = Num.between(p, { minimum: 0, maximum: 1 }) && over === "score"
 						c.note(rewritten ? "rewritten" : "kept")
 						assert.equal(
 							appliedTo(Q.continuousPercentile(p, over), labOptions()).includes("R30"),

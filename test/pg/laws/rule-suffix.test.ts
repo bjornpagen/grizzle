@@ -53,8 +53,8 @@ export const aForbiddenSuffixIsJudgedByASeekOfItsReferencesBesideAnyNumberOfOthe
 		check:
 			({ fresh }, c: Case<"measured">) =>
 			(l) =>
-				Effect.scoped(
-					Effect.flatMap(fresh, (taken) =>
+				fresh.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const seat = yield* seatIn(taken, RELATIONS, "rule_suffix")
@@ -80,7 +80,8 @@ export const aForbiddenSuffixIsJudgedByASeekOfItsReferencesBesideAnyNumberOfOthe
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "universal",
@@ -146,8 +147,8 @@ export const aSuffixKeysRangeFindsExactlyTheReferencesTheSuffixTestFindsThroughT
 		check:
 			({ fresh }, c: Case<SeekFeature>) =>
 			(seek) =>
-				Effect.scoped(
-					Effect.flatMap(fresh, (taken) =>
+				fresh.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const seat = yield* seatIn(taken, RELATIONS, "rule_suffix")
@@ -156,7 +157,8 @@ export const aSuffixKeysRangeFindsExactlyTheReferencesTheSuffixTestFindsThroughT
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "postgresql",

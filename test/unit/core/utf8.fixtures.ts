@@ -95,10 +95,9 @@ export const readInChunks = (chunks: ReadonlyArray<Uint8Array>): string | undefi
 	const reader = utf8Chunks()
 	const texts = Arr.map(chunks, (chunk) => Option.fromNullishOr(reader.chunk(chunk)))
 	return Arr.every(texts, Option.isSome)
-		? Option.getOrUndefined(
-				Option.map(Option.fromNullishOr(reader.end()), (last) =>
-					Arr.join([...Arr.getSomes(texts), last], "")
-				)
+		? Option.fromNullishOr(reader.end()).pipe(
+				Option.map((last) => Arr.join([...Arr.getSomes(texts), last], "")),
+				Option.getOrUndefined
 			)
 		: undefined
 }

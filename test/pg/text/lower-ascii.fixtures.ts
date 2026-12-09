@@ -18,7 +18,15 @@ import {
 } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case, Resources } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Layer, Option, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	Formatter,
+	Layer,
+	Number as Num,
+	Option,
+	String as Str
+} from "effect"
 import { Db } from "#adapter/public/db.ts"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -48,7 +56,7 @@ import {
 import { fullWorld } from "#test/support/worlds.ts"
 
 /** Whether a code point is an ASCII capital, A to Z: the one character ASCII's case fold changes. */
-const isCapital = (c: number): boolean => c >= 0x41 && c <= 0x5a
+const isCapital = (c: number): boolean => Num.between(c, { minimum: 0x41, maximum: 0x5a })
 
 /** The host's ASCII case fold, code point by code point: each capital its small letter, 0x20 above it. */
 export const asciiFolded = (s: string): string =>
@@ -163,10 +171,10 @@ export const foldFeaturesOf = (s: string): ReadonlyArray<FoldFeature> => {
 		)
 			? ["a letter Unicode lowers kept" as const]
 			: []),
-		...(Arr.some(points, (c) => c >= 0x80 && c <= 0x7ff)
+		...(Arr.some(points, (c) => Num.between(c, { minimum: 0x80, maximum: 0x7ff }))
 			? ["a character of two bytes kept" as const]
 			: []),
-		...(Arr.some(points, (c) => c >= 0x800 && c <= 0xffff)
+		...(Arr.some(points, (c) => Num.between(c, { minimum: 0x800, maximum: 0xffff }))
 			? ["a character of three bytes kept" as const]
 			: []),
 		...(Arr.some(points, (c) => c > 0xffff) ? ["a character of four bytes kept" as const] : []),

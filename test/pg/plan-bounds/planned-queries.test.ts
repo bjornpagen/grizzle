@@ -28,7 +28,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num } from "effect"
 import {
 	measured,
 	type PlannedFeature,
@@ -54,48 +54,48 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 		check:
 			({ substrate }, c: Case<PlannedFeature>) =>
 			(s) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							const calls = yield* measured(s, c.note)
-							for (const call of calls) {
-								const bound = call.bound
-								assert.ok(
-									bound.kind === "bounded",
-									`${call.program} is bounded: ${Formatter.format(bound)}`
-								)
-								for (const [made, outcomes, which] of [
-									[call.first, bound.first, "a session's first call"],
-									[call.warm, bound.warm, "a warm call"]
-								] as const) {
-									const entries = outcomes[made.outcome]
-									/**
-									 * A read that succeeds executes exactly what its bound counts, first or warm: every query its
-									 * bodies reach runs on every call. A write's bound is held as an upper bound: a rule judge's and
-									 * a capture's bodies branch on the rows a call wrote, every branch of which the bound counts.
-									 */
-									const exact = call.kind === "read" && made.outcome === "succeeds"
-									const form = `${which} that ${made.outcome === "succeeds" ? "succeeds" : "is refused"}`
-									const total = Arr.reduce([...made.entries.values()], 0, (sum, n) => sum + n)
+				Effect.gen(function* () {
+					const calls = yield* measured(s, c.note)
+					for (const call of calls) {
+						const bound = call.bound
+						assert.ok(
+							bound.kind === "bounded",
+							`${call.program} is bounded: ${Formatter.format(bound)}`
+						)
+						for (const [made, outcomes, which] of [
+							[call.first, bound.first, "a session's first call"],
+							[call.warm, bound.warm, "a warm call"]
+						] as const) {
+							const entries = outcomes[made.outcome]
+							/**
+							 * A read that succeeds executes exactly what its bound counts, first or warm: every query its
+							 * bodies reach runs on every call. A write's bound is held as an upper bound: a rule judge's and
+							 * a capture's bodies branch on the rows a call wrote, every branch of which the bound counts.
+							 */
+							const exact = call.kind === "read" && made.outcome === "succeeds"
+							const form = `${which} that ${made.outcome === "succeeds" ? "succeeds" : "is refused"}`
+							const total = Num.sumAll(made.entries.values())
+							assert.ok(
+								exact ? total === entries.queries : total <= entries.queries,
+								`${call.program}, ${form}, made ${String(total)} entries past its bound ${String(entries.queries)}: ${Arr.join(made.texts, "; ")}`
+							)
+							for (const user of ["login", "role", "owner"] as const) {
+								for (const level of ["top", "nested"] as const) {
+									const at = made.entries.get(`${user} ${level}`) ?? 0
 									assert.ok(
-										exact ? total === entries.queries : total <= entries.queries,
-										`${call.program}, ${form}, made ${String(total)} entries past its bound ${String(entries.queries)}: ${Arr.join(made.texts, "; ")}`
+										exact ? at === entries.by[user][level] : at <= entries.by[user][level],
+										`${call.program}, ${form}, made ${String(at)} entries as the ${user} at the ${level} level, past its bound ${String(entries.by[user][level])}: ${Arr.join(made.texts, "; ")}`
 									)
-									for (const user of ["login", "role", "owner"] as const) {
-										for (const level of ["top", "nested"] as const) {
-											const at = made.entries.get(`${user} ${level}`) ?? 0
-											assert.ok(
-												exact ? at === entries.by[user][level] : at <= entries.by[user][level],
-												`${call.program}, ${form}, made ${String(at)} entries as the ${user} at the ${level} level, past its bound ${String(entries.by[user][level])}: ${Arr.join(made.texts, "; ")}`
-											)
-										}
-									}
 								}
 							}
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+						}
+					}
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "postgresql",

@@ -1065,9 +1065,9 @@ const footprintOf = (seat: Seat, shape: Shape, k: number, table: Table) =>
 				probesOn(seat, table)
 			)
 		)
-		const locks = yield* touching(
-			Effect.andThen(session.query("SET CONSTRAINTS ALL IMMEDIATE", []), siReadLocks(session))
-		)
+		const locks = yield* session
+			.query("SET CONSTRAINTS ALL IMMEDIATE", [])
+			.pipe(Effect.andThen(siReadLocks(session)), touching)
 		return { rows: Arr.map(judged, (p) => readWork(p.plan)), locks } satisfies Footprint
 	})
 

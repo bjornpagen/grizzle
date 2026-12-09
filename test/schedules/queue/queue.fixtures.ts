@@ -222,20 +222,22 @@ export const runRace = (
 		 * A worker's Db, opened through a DbLayer of its own over the served login, and the context it reads: its pool keeps
 		 * one session.
 		 */
-		const workerDb = Effect.flatMap(Layer.build(served.layer), (context) =>
-			Effect.provideContext(openServed(served.login.roles.worker, {}), context)
+		const workerDb = served.layer.pipe(
+			Layer.build,
+			Effect.flatMap((context) =>
+				Effect.provideContext(openServed(served.login.roles.worker, {}), context)
+			)
 		)
 		const withWorker = <A, E, R>(
 			body: (opened: Effect.Success<typeof workerDb>) => Effect.Effect<A, E, R>
-		) => Effect.scoped(Effect.flatMap(workerDb, body))
+		) => workerDb.pipe(Effect.flatMap(body), Effect.scoped)
 		const env = yield* exploreEnv(s)
 		const names = namesOf(f.installed)
 		/** A worker's actor, named after its Db's first call: the backend its calls hold (grizzleActor). */
 		const worker = (name: string, opened: Effect.Success<typeof workerDb>) =>
-			Effect.andThen(
-				Effect.orDie(writeAnswerOf(opened.db.workload.noop.once({ params: {}, facts: {} }))),
-				grizzleActor(name, opened.ctx.pool)
-			)
+			opened.db.workload.noop
+				.once({ params: {}, facts: {} })
+				.pipe(writeAnswerOf, Effect.orDie, Effect.andThen(grizzleActor(name, opened.ctx.pool)))
 		const work = names.table(Q.QueueWork)
 		const leased = names.table(Q.Leased)
 		const workColumn = (field: "key" | "standing" | "epoch") => names.column(Q.QueueWork, field)
@@ -344,8 +346,8 @@ export const runRace = (
 										},
 										facts: {}
 									})
-									const answer = yield* writeAnswerOf(
-										Effect.catchIf(claim, isTransient, (transient) =>
+									const answer = yield* claim.pipe(
+										Effect.catchIf(isTransient, (transient) =>
 											Effect.suspend(() => {
 												refused.push(transient.reason)
 												return Effect.catchIf(claim, isTransient, (again) =>
@@ -356,7 +358,8 @@ export const runRace = (
 													)
 												)
 											})
-										)
+										),
+										writeAnswerOf
 									)
 									const lostRace = lostRaceOf(answer, seatLaw)
 									if (Option.isNone(lostRace)) {

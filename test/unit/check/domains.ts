@@ -209,5 +209,5 @@ export const domainCaseSpace: Aimed<DomainCase, DomainFeature> = aimed(domainCas
 	"a name every object inherits declared": constant(
 		situationCase["a name every object inherits declared"]
 	),
-	admitted: constant(situationCase["admitted"])
+	admitted: constant(situationCase.admitted)
 })

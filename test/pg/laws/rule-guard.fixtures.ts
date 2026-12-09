@@ -685,9 +685,9 @@ export const runRace = (
 		const [endedP, endedL] =
 			race.first === "publish"
 				? [yield* end(publisher, published), yield* end(learner, wrote)]
-				: yield* Effect.map(
-						Effect.zip(end(learner, wrote), end(publisher, published)),
-						([l, p]) => [p, l] as const
+				: yield* end(learner, wrote).pipe(
+						Effect.zip(end(publisher, published)),
+						Effect.map(([l, p]) => [p, l] as const)
 					)
 		yield* publisher.begin
 		const found = yield* publisher.values(broken, [])

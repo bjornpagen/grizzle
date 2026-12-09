@@ -115,24 +115,19 @@ export const liveIsTheUnion = (
 	Effect.gen(function* () {
 		const printed = () =>
 			`${printCase(drawnSchemaCase.case)}\n${Formatter.format(level)}\n${Formatter.format(shapes)}`
-		const config = yield* Effect.result(
-			Effect.flatMap(
-				resolveConfig(
-					defineConfig({
-						installations: () =>
-							Promise.resolve({
-								schemas: [drawnSchemaCase.laws.schema],
-								logins: [drawnLogin(drawnSchemaCase, shapes)]
-							}),
-						migrations: "migrations",
-						rolePrefixBytes: 0,
-						connection: Effect.succeed(offlineOwner)
+		const config = yield* resolveConfig(
+			defineConfig({
+				installations: () =>
+					Promise.resolve({
+						schemas: [drawnSchemaCase.laws.schema],
+						logins: [drawnLogin(drawnSchemaCase, shapes)]
 					}),
-					file
-				),
-				loadedConfig
-			)
-		)
+				migrations: "migrations",
+				rolePrefixBytes: 0,
+				connection: Effect.succeed(offlineOwner)
+			}),
+			file
+		).pipe(Effect.flatMap(loadedConfig), Effect.result)
 		if (Answered.isFailure(config)) {
 			return
 		}

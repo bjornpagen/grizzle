@@ -41,11 +41,10 @@ export const tickingGen: Gen<Ticking> = (source) => ({
 export const waitingTicks: ChildWork<{ readonly work: number }> = ({ work }, counts) =>
 	Effect.map(
 		counts.sites(
-			Effect.andThen(
-				Effect.flatMap(Effect.service(FileSystem.FileSystem), (fs) =>
-					Effect.orDie(fs.readFileString(fileURLToPath(import.meta.url)))
-				),
-				Effect.sync(() => ticks(work))
+			FileSystem.FileSystem.pipe(
+				Effect.service,
+				Effect.flatMap((fs) => Effect.orDie(fs.readFileString(fileURLToPath(import.meta.url)))),
+				Effect.andThen(Effect.sync(() => ticks(work)))
 			),
 			sites
 		),

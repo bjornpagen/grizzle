@@ -1021,9 +1021,15 @@ const naive = (expr: Expr, row: Row, rows: ClosedRows, marked: ReadonlySet<strin
 		case "Pair.row(tier) ∩ {tier}":
 			return comparable(new Set(Arr.filter([...pairedWith(rows, row.tier)], (h) => h === row.tier)))
 		case 'Weight.at("w", tier)':
-			return Option.getOrUndefined(Option.map(weighed, (x) => BigInt(x.w)))
+			return weighed.pipe(
+				Option.map((x) => BigInt(x.w)),
+				Option.getOrUndefined
+			)
 		case 'Weight.at("v", tier)':
-			return Option.getOrUndefined(Option.map(weighed, (x) => BigInt(x.v)))
+			return weighed.pipe(
+				Option.map((x) => BigInt(x.v)),
+				Option.getOrUndefined
+			)
 	}
 }
 

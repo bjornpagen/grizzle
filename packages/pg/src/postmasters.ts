@@ -112,9 +112,9 @@ export const postmastersOf = (
 				}
 				const cwd = `/proc/${pid}/cwd`
 				const lock = `${cwd}/postmaster.pid`
-				const text = yield* Effect.mapError(
-					whileRunning(fs.readFileString(lock)),
-					(cause) => new Unreadable({ path: lock, cause })
+				const text = yield* fs.readFileString(lock).pipe(
+					whileRunning,
+					Effect.mapError((cause) => new Unreadable({ path: lock, cause }))
 				)
 				if (Option.isNone(text)) {
 					return Option.none()

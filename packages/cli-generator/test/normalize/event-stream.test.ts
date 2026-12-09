@@ -110,9 +110,8 @@ export const eventContract = property.explore(itemSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/event-stream.ts",
-			original:
-				"(node) => ({ at: data.at, schema: isObject(node) && holdsJsonContentSchema(node) })",
-			replacement: "(node) => ({ at: data.at, schema: false })",
+			original: "schema: isObject(node) && holdsJsonContentSchema(node)",
+			replacement: "schema: false",
 			why: "dataOf ignores a branch's `contentSchema`, so JSON data its schema checks is read as JSON no schema checks; the property fails."
 		},
 		{

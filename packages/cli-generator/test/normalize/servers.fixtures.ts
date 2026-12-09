@@ -382,16 +382,19 @@ const written = (
 			return [
 				template,
 				[
-					...Option.toArray(
-						Option.map(variableOf(value.scheme), (variable) => ["scheme", variable] as const)
+					...variableOf(value.scheme).pipe(
+						Option.map((variable) => ["scheme", variable] as const),
+						Option.toArray
 					),
 					...Arr.flatMap(value.labels, (each, index) =>
-						Option.toArray(
-							Option.map(variableOf(each), (variable) => [labelName(index), variable] as const)
+						variableOf(each).pipe(
+							Option.map((variable) => [labelName(index), variable] as const),
+							Option.toArray
 						)
 					),
-					...Option.toArray(
-						Option.map(pathVariable(value.path), (variable) => ["v", variable] as const)
+					...pathVariable(value.path).pipe(
+						Option.map((variable) => ["v", variable] as const),
+						Option.toArray
 					)
 				]
 			]
@@ -399,7 +402,10 @@ const written = (
 		case "relative":
 			return [
 				value.path.kind === "none" ? "/" : value.path.kind === "literal" ? "/v1" : "/{x}",
-				Option.toArray(Option.map(pathVariable(value.path), (variable) => ["x", variable] as const))
+				pathVariable(value.path).pipe(
+					Option.map((variable) => ["x", variable] as const),
+					Option.toArray
+				)
 			]
 		case "schemeless":
 			return ["v1:evil", []]

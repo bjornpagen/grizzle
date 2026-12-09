@@ -117,9 +117,9 @@ const separator = regex("[/\\\\]", "u")
 export const filenameModel = (path: string, part: string): string =>
 	path === "-"
 		? part
-		: Option.getOrElse(
-				Option.filter(Arr.last(Str.split(separator)(path)), Str.isNonEmpty),
-				() => part
+		: Arr.last(Str.split(separator)(path)).pipe(
+				Option.filter(Str.isNonEmpty),
+				Option.getOrElse(() => part)
 			)
 
 /** The situations a run reaches. */

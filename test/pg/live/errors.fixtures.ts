@@ -195,11 +195,9 @@ export const watched = (file: ServedLogin<AnyLogin>, token: string, name: string
 		if (calls.shape !== "list") {
 			return yield* Effect.die(new Error(`the served member ${name} is no live read`))
 		}
-		return yield* Stream.runCollect(
-			Stream.takeUntil(
-				calls.watch(input),
-				(event) => event._tag === "ready" || event._tag === "error"
-			)
+		return yield* calls.watch(input).pipe(
+			Stream.takeUntil((event) => event._tag === "ready" || event._tag === "error"),
+			Stream.runCollect
 		)
 	})
 

@@ -7,6 +7,7 @@ import {
 	Exit,
 	FileSystem,
 	Layer,
+	Number as Num,
 	Option,
 	Order,
 	Path,
@@ -157,14 +158,12 @@ const problemsOf = (
 		onFailure: (problem) => [problem],
 		onSuccess: (g) => [
 			...Option.toArray(placementProblem(g.file, g.gate.gates)),
-			...Option.toArray(
-				Option.map(
-					Arr.findFirst(
-						Arr.getSuccesses(Arr.take(loaded, index)),
-						(h) => h.gate.name === g.gate.name
-					),
-					(clash) => `${g.file} and ${clash.file} are both named ${g.gate.name}`
-				)
+			...Arr.findFirst(
+				Arr.getSuccesses(Arr.take(loaded, index)),
+				(h) => h.gate.name === g.gate.name
+			).pipe(
+				Option.map((clash) => `${g.file} and ${clash.file} are both named ${g.gate.name}`),
+				Option.toArray
 			)
 		]
 	})
@@ -198,7 +197,7 @@ const selects = (g: DiscoveredGate, selectors: ReadonlyArray<string>): boolean =
 	selectors.length === 0 ||
 	Arr.some(selectors, (s) => s === g.gate.name || Arr.some(g.gate.gates, (id) => id === s))
 
-const round = (x: number): number => Math.round(x * 1000) / 1000
+const round = (x: number): number => Num.round(x, 3)
 
 interface RunGateOptions {
 	readonly quick: boolean
@@ -268,7 +267,7 @@ const recordOf = (
 				...named,
 				runPhases: base.runPhases,
 				release: { kind: "leaked", report: Cause.pretty(release.cause) },
-				verdicts: errored(`the release leaked: ${firstLine(Cause.pretty(release.cause))}`),
+				verdicts: errored(`the release leaked: ${release.cause.pipe(Cause.pretty, firstLine)}`),
 				cases: result.cases,
 				problems: []
 			}

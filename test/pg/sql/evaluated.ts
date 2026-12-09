@@ -2,7 +2,7 @@ import { maxOf } from "@bjornpagen/grizzle-text/base/array"
 import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Source } from "@bjornpagen/testing/source"
 import { type Swarm, swarm, weightOf } from "@bjornpagen/testing/swarm"
-import { Array as Arr, Option, Order } from "effect"
+import { Array as Arr, Number as Num, Option, Order } from "effect"
 import type {
 	Expr,
 	FrameBound,
@@ -734,7 +734,7 @@ const aggregateText = (spec: AggregateSpec, values: Arr.NonEmptyReadonlyArray<nu
 		case "count":
 			return String(xs.length)
 		case "sum":
-			return String(Arr.reduce(xs, 0, (a, b) => a + b))
+			return String(Num.sumAll(xs))
 		case "min":
 			return String(Arr.reduce(xs, Number.POSITIVE_INFINITY, (least, x) => Math.min(least, x)))
 		case "max":
@@ -1008,7 +1008,9 @@ export const resolveRelational = (sketch: RelationalSketch): RelationalCase => {
 				const at = Option.getOrThrow(Arr.findFirstIndex(partition, (r) => r.id === row.id))
 				return {
 					row,
-					rows: whereIndex(partition, (i) => i - at >= boundRank(start) && i - at <= boundRank(end))
+					rows: whereIndex(partition, (i) =>
+						Num.between(i - at, { minimum: boundRank(start), maximum: boundRank(end) })
+					)
 				}
 			})
 			const empty = Arr.some(framed, (f) => f.rows.length === 0)

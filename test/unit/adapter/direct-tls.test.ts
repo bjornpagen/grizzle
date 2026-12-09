@@ -107,8 +107,9 @@ export const aNetworkConnectionMeetsTheTlsPolicyOrIsRefusedNamingWhatTheServerLa
 					Effect.gen(function* () {
 						const { profile, lacks } = profiles[name]
 						const server = new DirectServer(profile, "trust", reapWindowAnswer)
-						const exit = yield* Effect.exit(
-							Effect.scoped(sessionOver(server, { kind: "password" }))
+						const exit = yield* sessionOver(server, { kind: "password" }).pipe(
+							Effect.scoped,
+							Effect.exit
 						)
 						yield* server.allClosed
 						if (Option.isNone(lacks)) {
@@ -202,8 +203,9 @@ export const aBearerConnectionSendsExactlyTheOauthbearerInitialResponseAndNothin
 					const secret = `${tokenMark}${bearer.token}`
 					const token = bearer.malformed ? `${secret}\u0001x` : secret
 					const server = new DirectServer(policyServer, bearer.authentication, reapWindowAnswer)
-					const exit = yield* Effect.exit(
-						Effect.scoped(sessionOver(server, { kind: "bearer", token }))
+					const exit = yield* sessionOver(server, { kind: "bearer", token }).pipe(
+						Effect.scoped,
+						Effect.exit
 					)
 					yield* server.allClosed
 					const [connection] = server.accepted
@@ -211,7 +213,7 @@ export const aBearerConnectionSendsExactlyTheOauthbearerInitialResponseAndNothin
 					const failure = failureOf(exit)
 					if (Exit.isFailure(exit)) {
 						assert.ok(
-							!Str.includes(secret)(Cause.pretty(exit.cause)) &&
+							!exit.cause.pipe(Cause.pretty, Str.includes(secret)) &&
 								!Str.includes(secret)(String(Option.getOrUndefined(failure))),
 							"no refusal carries the token, in its text or its rendering"
 						)
@@ -331,11 +333,10 @@ export const aBearerConnectionFetchesItsTokenBeforeItsSocketConnects = property.
 							return Effect.succeed(Redacted.make(`${tokenMark}prefetched`))
 						}
 					}
-					const exit = yield* Effect.exit(
-						Effect.scoped(
-							connectSession({ ...parsedConnection(connection, role), controls: servedSession })
-						)
-					)
+					const exit = yield* connectSession({
+						...parsedConnection(connection, role),
+						controls: servedSession
+					}).pipe(Effect.scoped, Effect.exit)
 					yield* server.allClosed
 					assert.ok(Exit.isSuccess(exit), "the token signs in")
 					assert.deepEqual(

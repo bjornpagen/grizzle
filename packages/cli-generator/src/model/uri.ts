@@ -6,7 +6,10 @@ import { Url } from "effect/http"
  * the result is not a URI, for example a relative path against a `urn:` base.
  */
 export const resolveUri = (reference: string, base: string): Option.Option<string> =>
-	Option.map(Result.getSuccess(Url.fromString(reference, base)), (url) => url.href)
+	Url.fromString(reference, base).pipe(
+		Result.getSuccess,
+		Option.map((url) => url.href)
+	)
 
 /**
  * Splits a URI reference at its first `#` into the resource part and the fragment, `None` when the
@@ -30,7 +33,10 @@ export const stripFragment = (uri: string): string => splitFragment(uri)[0]
  * as.
  */
 export const retrievalBase = (retrieval: string): string =>
-	stripFragment(Option.getOrElse(resolveUri(retrieval, retrieval), () => retrieval))
+	resolveUri(retrieval, retrieval).pipe(
+		Option.getOrElse(() => retrieval),
+		stripFragment
+	)
 
 /**
  * A document's resource as its label reads it, parsed once from its URI by scheme: a `file:` URL by its path's

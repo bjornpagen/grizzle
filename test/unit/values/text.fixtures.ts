@@ -12,7 +12,7 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import type { Need } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Number as Num, Option, String as Str } from "effect"
 import type { TextsId } from "#compiler/core/text.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import { longestHashedText } from "#test/support/kernel/long-keys.ts"
@@ -58,7 +58,8 @@ export type CodePointFeature =
 	| "equal texts"
 
 /** Whether a code unit is a surrogate, half of an astral scalar. */
-const isSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdfff
+const isSurrogate = (unit: number): boolean =>
+	Num.between(unit, { minimum: 0xd800, maximum: 0xdfff })
 
 /** The situation two texts are in where they first differ. */
 export const codePointFeatures = (a: string, b: string): ReadonlyArray<CodePointFeature> => {
@@ -179,7 +180,8 @@ const unitsOf = (text: string): ReadonlyArray<number> =>
 const firstUnit = 0x20
 
 /** Whether a unit stands alone in a well-formed text: no NUL and no surrogate. */
-const plainUnit = (unit: number): boolean => unit >= firstUnit && (unit < 0xd800 || unit > 0xdfff)
+const plainUnit = (unit: number): boolean =>
+	unit >= firstUnit && !Num.between(unit, { minimum: 0xd800, maximum: 0xdfff })
 
 /**
  * Two pieces of two units each that take FNV-1a from `state` to one state, and that state. A piece [c, d] reaches

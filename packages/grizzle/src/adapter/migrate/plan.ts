@@ -167,7 +167,7 @@ export const planApply = (
 	const schema = target.schema
 	const edits = appliedEdits(target, state)
 	if (Arr.isReadonlyArrayNonEmpty(edits)) {
-		return Result.fail(stopped(new AppliedEdited({ schema, edits })))
+		return new AppliedEdited({ schema, edits }).pipe(stopped, Result.fail)
 	}
 	const runs: Array<FolderRun> = []
 	let at = state
@@ -180,8 +180,9 @@ export const planApply = (
 		}
 		switch (decision.kind) {
 			case "refused":
-				return Result.fail(
-					stopped(new FolderRefused({ schema, folder: folder.name, refusal: decision.refusal }))
+				return new FolderRefused({ schema, folder: folder.name, refusal: decision.refusal }).pipe(
+					stopped,
+					Result.fail
 				)
 			case "applied":
 				continue
@@ -204,16 +205,12 @@ export const planApply = (
 	}
 	const known = target.snapshot.fingerprint
 	if (at.latest !== known) {
-		return Result.fail(
-			stopped(
-				new SnapshotUnreached({
-					schema,
-					known,
-					reached: at.latest,
-					by: runs.length === 0 ? "ledger" : "folders"
-				})
-			)
-		)
+		return new SnapshotUnreached({
+			schema,
+			known,
+			reached: at.latest,
+			by: runs.length === 0 ? "ledger" : "folders"
+		}).pipe(stopped, Result.fail)
 	}
 	const markers: Array<UnresolvedMarker> = []
 	for (const r of runs) {
@@ -224,7 +221,7 @@ export const planApply = (
 		}
 	}
 	if (Arr.isReadonlyArrayNonEmpty(markers)) {
-		return Result.fail(stopped(new MarkersUnresolved({ schema, markers })))
+		return new MarkersUnresolved({ schema, markers }).pipe(stopped, Result.fail)
 	}
 	const losses: Array<UnresolvedLoss> = []
 	for (const r of runs) {
@@ -237,7 +234,7 @@ export const planApply = (
 		}
 	}
 	if (Arr.isReadonlyArrayNonEmpty(losses)) {
-		return Result.fail(stopped(new LossesUndecided({ schema, losses })))
+		return new LossesUndecided({ schema, losses }).pipe(stopped, Result.fail)
 	}
 	return Result.succeed({ schema, before: state, runs, after: at.latest })
 }

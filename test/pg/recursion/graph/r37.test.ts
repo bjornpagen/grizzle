@@ -2,7 +2,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num, Option } from "effect"
 import { planNodes } from "#bench/harness/explain.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput, flight } from "#compiler/lower/conservative/types.ts"
@@ -97,7 +97,7 @@ export const r37ARecursiveAttachmentSeededOnceFromTheParentKeysReadsOnlyTheEdges
 							const schema = yield* seat.schema("seededx")
 							const c = caseOf("PageBelow", pageBelow(f.page.length), {}, f)
 							/** The page's closures, every vertex below each of its roots. */
-							const closures = Arr.reduce(f.page, 0, (a, b) => a + b)
+							const closures = Num.sumAll(f.page)
 							yield* inInstalledCase(c, schema, (session, plan, load) =>
 								Effect.gen(function* () {
 									const installation = plan.installation

@@ -22,8 +22,9 @@ export const liveSourceKey = <I>(base: string): Context.Service<I, Subscriptions
  */
 export const liveSourceOf = <I>(base: string): Effect.Effect<Subscriptions, OpenError, I> =>
 	Effect.flatMap(Effect.context<I>(), (context) =>
-		Effect.mapError(
-			Effect.fromOption(Context.getOption(context, liveSourceKey<I>(base))),
-			() => new OpenError({ reason: new LiveSourceMissing({ base }) })
+		context.pipe(
+			Context.getOption(liveSourceKey<I>(base)),
+			Effect.fromOption,
+			Effect.mapError(() => new OpenError({ reason: new LiveSourceMissing({ base }) }))
 		)
 	)

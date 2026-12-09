@@ -3133,7 +3133,7 @@ export const armedStatement = (arms: readonly [OrArm, OrArm]): Select =>
  * membership in ($5, $5) (`placeholders`) or in (0, 0) (`literals`), one value each written twice, which binds as that
  * value's equality (sql/build.ts isIn); or at a's equality with $5 (`key`), T's key, which finds one row at most.
  */
-export type ArmSeek = "equal" | "placeholders" | "literals" | "key"
+type ArmSeek = "equal" | "placeholders" | "literals" | "key"
 
 export const armSeeks: Arr.NonEmptyReadonlyArray<ArmSeek> = [
 	"equal",
@@ -3148,7 +3148,7 @@ export const armSeeks: Arr.NonEmptyReadonlyArray<ArmSeek> = [
  * holding no key (requests.ts undigestedTexts): qti-pie's upkeep of MatchedTitle, LangValue read at its package, path
  * and start beside an OR binding its value.
  */
-export type SoughtArm = "equal" | "above" | "text"
+type SoughtArm = "equal" | "above" | "text"
 
 export const soughtArms: Arr.NonEmptyReadonlyArray<SoughtArm> = ["equal", "above", "text"]
 

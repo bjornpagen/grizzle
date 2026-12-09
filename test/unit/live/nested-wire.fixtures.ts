@@ -113,10 +113,11 @@ export const nestingHolds = (c: NestCase, note: (feature: Feature) => void): Eff
 		)
 		const base = succeeded(served.base.content.owned(), "the login's base")
 		const owned = succeeded(ownLoginOver(served, base), "the login over its base")
-		const compiled = yield* Effect.result(
-			Effect.flatMap(compiledSnapshot(served, base, firstCodebook(rostersOf(base))), (snapshot) =>
+		const compiled = yield* compiledSnapshot(served, base, firstCodebook(rostersOf(base))).pipe(
+			Effect.flatMap((snapshot) =>
 				snapshotCompiled({ login: served, owned }, snapshot, transactionClock)
-			)
+			),
+			Effect.result
 		)
 		if (Answered.isFailure(compiled)) {
 			return

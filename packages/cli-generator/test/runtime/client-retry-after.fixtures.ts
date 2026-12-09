@@ -132,8 +132,9 @@ const scripted = (schedule: Schedule, arrivals: Ref.Ref<ReadonlyArray<number>>) 
 					case "seconds":
 						return Option.some(String(got.retryAfter.seconds))
 					case "date":
-						return Option.some(
-							Headers.formatHttpDate(DateTime.makeUnsafe(now + got.retryAfter.seconds * 1000))
+						return DateTime.makeUnsafe(now + got.retryAfter.seconds * 1000).pipe(
+							Headers.formatHttpDate,
+							Option.some
 						)
 					case "invalid":
 						return Option.some(got.retryAfter.text)

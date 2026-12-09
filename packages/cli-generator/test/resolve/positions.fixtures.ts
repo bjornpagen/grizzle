@@ -41,7 +41,7 @@ const placed = (place: PathItemPlace) => {
 }
 
 /** What the resolver records: each target's `allOf` referrers, and the Path Items of `paths` held elsewhere. */
-export type Recorded = Readonly<{
+type Recorded = Readonly<{
 	allOf: ReadonlyArray<readonly [string, ReadonlyArray<string>]>
 	elsewhere: ReadonlyArray<string>
 }>
@@ -57,31 +57,29 @@ export const expectedOf = (place: PathItemPlace): Recorded => ({
 
 /** The resolver's records over the place's entry and its member. */
 export const actualOf = (place: PathItemPlace) =>
-	Effect.map(
-		Effect.orDie(
-			resolve({
-				document: entry,
-				line: "3.1",
-				members: [{ document: member, kind: "fragment", value: { P: { get: { responses: {} } } } }],
-				value: (() => {
-					const { components, ...rest } = placed(place)
-					return {
-						...rest,
-						components: {
-							...components,
-							schemas: { A: { allOf: [{ $ref: "#/components/schemas/B" }] }, B: { type: "string" } }
-						},
-						info: { title: "t", version: "1" },
-						openapi: "3.1.2"
-					}
-				})()
-			})
-		),
-		(resolution): Recorded => ({
+	resolve({
+		document: entry,
+		line: "3.1",
+		members: [{ document: member, kind: "fragment", value: { P: { get: { responses: {} } } } }],
+		value: (() => {
+			const { components, ...rest } = placed(place)
+			return {
+				...rest,
+				components: {
+					...components,
+					schemas: { A: { allOf: [{ $ref: "#/components/schemas/B" }] }, B: { type: "string" } }
+				},
+				info: { title: "t", version: "1" },
+				openapi: "3.1.2"
+			}
+		})()
+	}).pipe(
+		Effect.orDie,
+		Effect.map((resolution): Recorded => ({
 			allOf: Arr.map(Arr.fromIterable(allOfReferrers(resolution)), ([target, sites]) => [
 				target,
 				Arr.map(sites, (site) => site.pointer)
 			]),
 			elsewhere: Arr.map(resolution.pathItemsElsewhere, (reference) => reference.site.pointer)
-		})
+		}))
 	)

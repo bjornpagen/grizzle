@@ -78,10 +78,13 @@ const homeOf = (op: OperationSketch): JsonPointer => formatPointer(homeTokens(op
 const origin = (pointer: JsonPointer): Origin => ({ document, pointer })
 
 const hintOf = (hint: Hint, pointer: JsonPointer): NamingHint => ({
-	...Option.match(Option.filter(hintGroup(hint), Arr.isReadonlyArrayNonEmpty), {
-		onNone: () => ({}),
-		onSome: (group) => ({ group })
-	}),
+	...hintGroup(hint).pipe(
+		Option.filter(Arr.isReadonlyArrayNonEmpty),
+		Option.match({
+			onNone: () => ({}),
+			onSome: (group) => ({ group })
+		})
+	),
 	...Option.match(hintMethod(hint), {
 		onNone: () => ({}),
 		onSome: (method) => ({ method })
@@ -389,9 +392,9 @@ const expectedNamesOf = (op: OperationSketch): ReadonlyArray<Named> => {
 				return named(aliasGroup, name, from, Option.some(index))
 			}),
 		onNone: () =>
-			Arr.map(
-				Option.getOrElse(op.aliases, () => []),
-				(alias, index) => {
+			op.aliases.pipe(
+				Option.getOrElse(() => []),
+				Arr.map((alias, index) => {
 					const forgeGroup = Option.flatMap(alias.forge, hintGroup)
 					const fernGroup = Option.flatMap(alias.fern, hintGroup)
 					const aliasGroup: Group = Option.isSome(forgeGroup)
@@ -413,7 +416,7 @@ const expectedNamesOf = (op: OperationSketch): ReadonlyArray<Named> => {
 									"operationId"
 								]
 					return named(aliasGroup, name, from, Option.some(index))
-				}
+				})
 			)
 	})
 	return [primary, ...aliases]
@@ -581,8 +584,8 @@ export const featuresOf = (c: ReadonlyArray<OperationSketch>): ReadonlyArray<Fea
 			const dropped =
 				Option.isSome(op.operationId) &&
 				Option.isNone(op.configCommand) &&
-				Option.isNone(Option.flatMap(op.forge, hintMethod)) &&
-				Option.isNone(Option.flatMap(op.fern, hintMethod)) &&
+				op.forge.pipe(Option.flatMap(hintMethod), Option.isNone) &&
+				op.fern.pipe(Option.flatMap(hintMethod), Option.isNone) &&
 				foldOperationId(op.operationId.value, labelOf(group)) !== kebab(op.operationId.value)
 			return [
 				...Arr.flatMap(all, (n): ReadonlyArray<Feature> => [

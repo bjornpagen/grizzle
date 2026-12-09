@@ -496,7 +496,10 @@ export const judgesOf = (shape: Shape, c: Case<Feature>): Judges<never, never> =
 			judgeBefore(before)
 			const states = statesOf(before, m.statements)
 			assert.ok(
-				Arr.some(failed(theorem(Arr.lastNonEmpty(states))), (b) => b.kind === m.breaks),
+				theorem(Arr.lastNonEmpty(states)).pipe(
+					failed,
+					Arr.some((b) => b.kind === m.breaks)
+				),
 				`a ${form} leaves a ${m.breaks}`
 			)
 			const outcome = run(shape, before, m.statements)
@@ -543,7 +546,7 @@ export const judgesOf = (shape: Shape, c: Case<Feature>): Judges<never, never> =
 				(s) =>
 					s.kind === "count" &&
 					s.count <
-						defined(Option.getOrUndefined(Arr.findFirst(before, (f) => f.owner === s.owner)))
+						Arr.findFirst(before, (f) => f.owner === s.owner).pipe(Option.getOrUndefined, defined)
 							.members.length
 			)
 			if (

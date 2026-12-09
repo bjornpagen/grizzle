@@ -74,12 +74,9 @@ export const killedFeature = (search: KillSearch): KilledFeature =>
 	search.judge === "conservative" ? `killed ${search.id}` : "the reference told I1 apart"
 
 const distinctKeys = (run: Run, label: string): ReadonlyArray<string> => [
-	...rowMultiset(
-		Option.match(
-			Arr.findFirst(run.statements, (s) => s.label === label),
-			{ onNone: () => [], onSome: (s) => s.rows }
-		)
-	).keys()
+	...Arr.findFirst(run.statements, (s) => s.label === label)
+		.pipe(Option.match({ onNone: () => [], onSome: (s) => s.rows }), rowMultiset)
+		.keys()
 ]
 
 /**

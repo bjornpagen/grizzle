@@ -93,7 +93,10 @@ export const theClientsEventStreamReaderReadsEveryFramingOfAnEventStreamIntoExac
 				if (drawnStream.bom) {
 					c.note("a leading byte order mark")
 				}
-				const read = yield* Stream.runCollect(sseEvents(Stream.fromIterable(chunksOf(drawnStream))))
+				const read = yield* Stream.fromIterable(chunksOf(drawnStream)).pipe(
+					sseEvents,
+					Stream.runCollect
+				)
 				const expected = Arr.filterMap(drawnStream.blocks, meant)
 				assert.deepEqual(read, expected)
 				assert.deepEqual(reference(drawnStream.text), expected)

@@ -29,7 +29,7 @@ import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite, int, subset } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Number as Num } from "effect"
 import { VectorText } from "#compiler/ir/carriers.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
@@ -142,7 +142,7 @@ export const literalFoldingDecidesBETWEENAndINOverLiteralsINOverVectorsAmongThem
 					d === "undecided" ? d : d === "true" ? "false" : "true"
 				const expected: Decision =
 					form.kind === "between"
-						? form.lo <= form.x && form.x <= form.hi
+						? Num.between(form.x, { minimum: form.lo, maximum: form.hi })
 							? "true"
 							: "false"
 						: form.kind === "in"

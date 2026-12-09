@@ -161,24 +161,28 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 			const idOf = (n: number): IdValue => toId(`00000000-0000-4000-8000-00000000000${n}`)
 			const write = (i: Installation, n: number) =>
 				Effect.flatMap(layerOver(i, i.database), (l) =>
-					Effect.scoped(
-						Effect.flatMap(Db.open(served.roles.writer, {}), (db) =>
+					Db.open(served.roles.writer, {}).pipe(
+						Effect.flatMap((db) =>
 							writeAnswerOf(
 								db.workload.addCustomer.once({
 									params: {},
 									facts: { insert: { Customer: [{ id: idOf(n), name: "ada" }] } }
 								})
 							)
-						)
-					).pipe(withLayer(l))
+						),
+						Effect.scoped,
+						withLayer(l)
+					)
 				)
 			const read = (i: Installation, over: string, n: number) =>
 				Effect.flatMap(layerOver(i, over), (l) =>
-					Effect.scoped(
-						Effect.flatMap(Db.open(served.roles.reader, {}), (db) =>
+					Db.open(served.roles.reader, {}).pipe(
+						Effect.flatMap((db) =>
 							oneOf(db.workload.customer.once({ params: { id: idOf(n) }, facts: {} }))
-						)
-					).pipe(withLayer(l))
+						),
+						Effect.scoped,
+						withLayer(l)
+					)
 				)
 			const wroteFirst = yield* write(first, 1)
 			assert.equal(wroteFirst._tag, "accepted", "the first's writer writes")

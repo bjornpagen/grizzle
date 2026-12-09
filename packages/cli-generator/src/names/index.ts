@@ -1094,21 +1094,19 @@ const planModule = (
 
 		const flags = flagPlans.of(entry, drafts)
 		const claim = (identifier: SafeIdentifier): Option.Option<Claim> =>
-			Option.filter(
-				Option.map(
-					entry.alias === undefined
-						? Option.map(apiNamesOf(identifier, operation, flags.partKeys), (api): CommandRole => ({
-								_tag: "Primary",
-								api
-							}))
-						: Option.some<CommandRole>({ _tag: "Alias", index: entry.alias }),
-					(role): Claim => ({
-						identifier,
-						names: role._tag === "Primary" ? apiNameList(role.api) : [identifier],
-						role
-					})
-				),
-				({ names }) => !Arr.some(names, (name) => taken.has(name))
+			(entry.alias === undefined
+				? Option.map(apiNamesOf(identifier, operation, flags.partKeys), (api): CommandRole => ({
+						_tag: "Primary",
+						api
+					}))
+				: Option.some<CommandRole>({ _tag: "Alias", index: entry.alias })
+			).pipe(
+				Option.map((role): Claim => ({
+					identifier,
+					names: role._tag === "Primary" ? apiNameList(role.api) : [identifier],
+					role
+				})),
+				Option.filter(({ names }) => !Arr.some(names, (name) => taken.has(name)))
 			)
 		const { identifier, names, role } = Option.getOrElse(claim(base.name), () =>
 			suffixedAdmitted(base.name, claim)

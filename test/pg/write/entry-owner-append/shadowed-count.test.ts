@@ -43,8 +43,8 @@ export const aMutableOwnerInsertedThroughAnEntryFieldNamedAsItsCountStoresTheFie
 		check:
 			({ shadow }, k: Case<Feature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(shadow, (taken) =>
+				shadow.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
@@ -56,19 +56,17 @@ export const aMutableOwnerInsertedThroughAnEntryFieldNamedAsItsCountStoresTheFie
 								const members = c === "alone" ? [] : [{ id: 1, o: stated.members }]
 								const applied = yield* Effect.gen(function* () {
 									const db = yield* Db.open(served.login.roles.writer, {})
-									return yield* Effect.result(
-										writeAnswerOf(
-											c === "alone"
-												? db.workload.alone.once({
-														params: {},
-														facts: { insert: { Shadow: [stated] } }
-													})
-												: db.workload.withMember.once({
-														params: {},
-														facts: { insert: { Shadow: [stated], Member: members } }
-													})
-										)
-									)
+									return yield* (
+										c === "alone"
+											? db.workload.alone.once({
+													params: {},
+													facts: { insert: { Shadow: [stated] } }
+												})
+											: db.workload.withMember.once({
+													params: {},
+													facts: { insert: { Shadow: [stated], Member: members } }
+												})
+									).pipe(writeAnswerOf, Effect.result)
 								}).pipe(withLayer(served.layer))
 								k.note(`the owner inserted ${c}`)
 								if (Result.isFailure(applied)) {
@@ -97,7 +95,8 @@ export const aMutableOwnerInsertedThroughAnEntryFieldNamedAsItsCountStoresTheFie
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

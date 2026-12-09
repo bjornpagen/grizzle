@@ -1688,7 +1688,7 @@ const certifiedWithinUnits = (
 			})
 		}
 		const why = `${Formatter.format(shape)}: ${Option.isSome(unheld) ? "its relations in no declared unit, " : ""}its served write refused when its installation is certified`
-		const refusal = yield* failureOf(Effect.fromResult(outcome))
+		const refusal = yield* outcome.pipe(Effect.fromResult, failureOf)
 		assertVariant(refusal, "_tag", "CompileError", why)
 		const { reason } = refusal
 		assertVariant(reason, "_tag", "BorrowRefused", why)

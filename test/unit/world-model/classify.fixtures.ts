@@ -54,7 +54,7 @@ export const pairBase: BaseSpec = {
 }
 
 /** The pair base built as an application builds it, the values its rules match, and its decoded Description. */
-export const pairBuilt = await Effect.runPromise(Effect.orDie(buildBase(pairBase, "Pairs")))
+export const pairBuilt = await buildBase(pairBase, "Pairs").pipe(Effect.orDie, Effect.runPromise)
 
 export const pairSources = sourcesOf(pairBuilt)
 

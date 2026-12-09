@@ -658,14 +658,18 @@ const batchGen =
 			if (Option.isSome(family)) {
 				for (const owner of nth(added, family.value.ref.target, "batch")) {
 					for (const _ of indices(source.draw(int(0, 2)))) {
-						Option.map(draw(Option.some({ at: family.value.at, owner: owner.serial })), (f) =>
-							out.push(f)
+						Option.some({ at: family.value.at, owner: owner.serial }).pipe(
+							draw,
+							Option.map((f) => out.push(f))
 						)
 					}
 				}
 			} else {
 				for (const _ of indices(source.draw(int(0, 3)))) {
-					Option.map(draw(Option.none()), (f) => out.push(f))
+					Option.none().pipe(
+						draw,
+						Option.map((f) => out.push(f))
+					)
 				}
 			}
 			added.push(out)

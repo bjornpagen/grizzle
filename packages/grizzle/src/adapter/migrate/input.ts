@@ -249,7 +249,8 @@ export const parseTarget = (
 	const root = levelsRoot(snapshot.levels)
 	const schema = targetSchema(target)
 	const owner: MetaOwner = { schemaName: root.name, schema }
-	const refuse = (fault: InputFault) => Result.fail(stopped(new InputRefused({ schema, fault })))
+	const refuse = (fault: InputFault) =>
+		new InputRefused({ schema, fault }).pipe(stopped, Result.fail)
 	const names = new Set<string>()
 	const folders: Array<ParsedFolder> = []
 	for (const source of target.folders) {

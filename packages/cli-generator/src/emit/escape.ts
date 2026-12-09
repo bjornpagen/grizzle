@@ -11,7 +11,7 @@ export const lineWidth = 100
  * Code points never left raw in a string literal (R10): controls, format characters (bidi controls
  * included), U+2028, U+2029 and lone surrogates.
  */
-const unsafePattern = regex("^[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Cs}]", "u")
+const unsafePattern: Readonly<RegExp> = regex("^[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Cs}]", "u")
 
 /**
  * The code points a string literal writes as a short escape, each with its escape.

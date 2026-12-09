@@ -55,8 +55,8 @@ export const aQueryEntrysWriteMeetsEveryUniqueObjectOfItsTargetAStoredFactAtAnyU
 		check:
 			({ seats }, cx: Case<OccupantFeature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(seats, (taken) =>
+				seats.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
@@ -82,7 +82,6 @@ export const aQueryEntrysWriteMeetsEveryUniqueObjectOfItsTargetAStoredFactAtAnyU
 									const db = yield* Db.open(served.login.roles.holder, {
 										token: tokenOf({ sub: "u_ann" })
 									})
-
 									const stored = [
 										...Option.match(c.hidden, {
 											onNone: () => [],
@@ -103,14 +102,12 @@ export const aQueryEntrysWriteMeetsEveryUniqueObjectOfItsTargetAStoredFactAtAnyU
 										`SELECT ${columns} FROM ${table} ORDER BY 1`,
 										[]
 									)
-									const applied = yield* Effect.result(
-										writeAnswerOf(
-											db.workload.insertSeat.once({
-												params: {},
-												facts: { insert: { MySeat: [c.submitted] } }
-											})
-										)
-									)
+									const applied = yield* db.workload.insertSeat
+										.once({
+											params: {},
+											facts: { insert: { MySeat: [c.submitted] } }
+										})
+										.pipe(writeAnswerOf, Effect.result)
 									if (Result.isFailure(applied)) {
 										return assert.fail(
 											`ann's insert of ${Formatter.format(c.submitted)} failed with ${applied.failure._tag}: ${applied.failure.message}`
@@ -188,7 +185,8 @@ export const aQueryEntrysWriteMeetsEveryUniqueObjectOfItsTargetAStoredFactAtAnyU
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",
@@ -239,8 +237,8 @@ export const aQueryEntrysInsertMeetingAStoredFactAtARangeKeyInsideTheEntryOrOuts
 		check:
 			({ stays }, cx: Case<StayFeature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(stays, (taken) =>
+				stays.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
@@ -265,14 +263,12 @@ export const aQueryEntrysInsertMeetingAStoredFactAtARangeKeyInsideTheEntryOrOuts
 									const read = `SELECT ${room}::text, lower(${during})::text, upper(${during})::text, ${holder} FROM ${table} ORDER BY 1, 2`
 									const before = yield* owner.values(read, [])
 									const submitted = { room: 1, during: c.submitted }
-									const applied = yield* Effect.result(
-										writeAnswerOf(
-											db.workload.insertStay.once({
-												params: {},
-												facts: { insert: { MyStay: [submitted] } }
-											})
-										)
-									)
+									const applied = yield* db.workload.insertStay
+										.once({
+											params: {},
+											facts: { insert: { MyStay: [submitted] } }
+										})
+										.pipe(writeAnswerOf, Effect.result)
 									if (Result.isFailure(applied)) {
 										return assert.fail(
 											`ann's insert of ${Formatter.format(submitted)} failed with ${applied.failure._tag}: ${applied.failure.message}`
@@ -321,7 +317,8 @@ export const aQueryEntrysInsertMeetingAStoredFactAtARangeKeyInsideTheEntryOrOuts
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

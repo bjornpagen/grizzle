@@ -285,13 +285,11 @@ const resultOfExit = <A>(
 ): Result.Result<A, Failure> =>
 	Exit.isSuccess(exit)
 		? Result.succeed(exit.value)
-		: Result.fail(
-				Option.getOrElse(
-					Arr.findFirst(exit.cause.reasons, (reason) =>
-						reason._tag === "Fail" ? Option.some(failureOf(reason.error)) : Option.none()
-					),
-					() => defect
-				)
+		: Arr.findFirst(exit.cause.reasons, (reason) =>
+				reason._tag === "Fail" ? reason.error.pipe(failureOf, Option.some) : Option.none()
+			).pipe(
+				Option.getOrElse(() => defect),
+				Result.fail
 			)
 
 /** What the module answers for a case. */
@@ -309,10 +307,13 @@ export const actualOf = (c: PointerCase): Effect.Effect<Evaluation> =>
 			: evaluatePointerResult(c.tree, text)
 		const tokensExit = yield* Effect.exit(evaluateTokens(c.tree, c.tokens))
 		const unescapedTokens = yield* Effect.forEach(rawTokensOf(text), (token) =>
-			Effect.map(Effect.exit(unescapeToken(token)), (exit) => ({
-				result: Result.mapError(unescapeTokenResult(token), failureOf),
-				effect: resultOfExit(exit)
-			}))
+			unescapeToken(token).pipe(
+				Effect.exit,
+				Effect.map((exit) => ({
+					result: Result.mapError(unescapeTokenResult(token), failureOf),
+					effect: resultOfExit(exit)
+				}))
+			)
 		)
 		return {
 			parsed: Result.mapError(parsed, failureOf),

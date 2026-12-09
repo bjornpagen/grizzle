@@ -23,7 +23,7 @@ import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, type Gen, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Number as Num } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -173,7 +173,7 @@ export const aWriteWorksOutEachNestedAndFreshValuesCanonicalTextOnceAtItsAdmissi
 				)
 				assert.equal(
 					counting.reads(),
-					nodes.length + Arr.reduce(nodes, 0, (n, attrs) => n + attrs),
+					nodes.length + Num.sumAll(nodes),
 					"one text of each node's kind and each attribute's, worked out at its admission"
 				)
 			}),

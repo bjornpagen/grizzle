@@ -62,11 +62,12 @@ const decodeLocation = (
 			}).pipe(
 				Effect.filterOrFail(isJsonPointer, invalid),
 				Effect.flatMap((pointer) =>
-					Effect.fromResult(
-						Result.mapBoth(parsePointerResult(pointer), {
+					parsePointerResult(pointer).pipe(
+						Result.mapBoth({
 							onFailure: invalid,
 							onSuccess: (tokens): Location => ({ pointer, tokens })
-						})
+						}),
+						Effect.fromResult
 					)
 				)
 			)

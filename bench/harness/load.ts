@@ -1,4 +1,4 @@
-import { Array as Arr, Duration, Effect, Fiber, Schedule } from "effect"
+import { Array as Arr, Duration, Effect, Fiber, Number as Num, Schedule } from "effect"
 import { deadlockRefusal } from "#adapter/errors/execution.ts"
 import type { TransientReason } from "#adapter/errors/failures.ts"
 import { elapsed, type Summary, summarize } from "#bench/cold/stats.ts"
@@ -244,7 +244,7 @@ interface Done {
 	readonly result: OperationResult
 }
 
-const round2 = (x: number): number => Math.round(x * 100) / 100
+const round2 = (x: number): number => Num.round(x, 2)
 
 /** Runs the load: every worker starts at once and runs `operation` until its count or the deadline. */
 export const runLoad = Effect.fn("runLoad")(function* <W, E, R>(
@@ -261,16 +261,14 @@ export const runLoad = Effect.fn("runLoad")(function* <W, E, R>(
 	const fiber =
 		sampler.kind === "none"
 			? undefined
-			: yield* Effect.forkChild(
-					Effect.forever(
-						Effect.andThen(
-							Effect.flatMap(sampleOnce(sampler), (n) => {
-								waiting.push(n)
-								return sampler.onSample(n)
-							}),
-							Effect.sleep(Duration.millis(sampler.intervalMs))
-						)
-					)
+			: yield* sampleOnce(sampler).pipe(
+					Effect.flatMap((n) => {
+						waiting.push(n)
+						return sampler.onSample(n)
+					}),
+					Effect.andThen(Effect.sleep(Duration.millis(sampler.intervalMs))),
+					Effect.forever,
+					Effect.forkChild
 				)
 
 	const start = performance.now()
@@ -359,7 +357,7 @@ export const runLoad = Effect.fn("runLoad")(function* <W, E, R>(
 							samples: waiting.length,
 							intervalMs: sampler.intervalMs,
 							waiting: summarize(waiting),
-							lockWaitSessionMs: Arr.reduce(waiting, 0, (sum, n) => sum + n) * sampler.intervalMs
+							lockWaitSessionMs: Num.sumAll(waiting) * sampler.intervalMs
 						}
 					}
 	} satisfies LoadMeasure

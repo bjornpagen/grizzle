@@ -327,8 +327,9 @@ const sessionRead: CatalogQuery<SessionRow> = {
 	),
 	what: "a role name, nine settings, a loaded library and two privileges",
 	row: ([user, stackDepth, pageBytes, loaded, walLevelText, attribute, membership, ...table]) => {
-		const walLevel = Option.getOrUndefined(
-			Option.flatMap(Option.fromNullishOr(walLevelText), walLevelOf)
+		const walLevel = Option.fromNullishOr(walLevelText).pipe(
+			Option.flatMap(walLevelOf),
+			Option.getOrUndefined
 		)
 		const lockTable = Option.getOrUndefined(lockTableOf(table))
 		const adviceLoaded = booleanCell(loaded)
@@ -374,19 +375,20 @@ export const refusalOf = (
 ): Effect.Effect<ServerError | LockTableExhausted> =>
 	error.sqlstate !== sqlstates.outOfMemory
 		? Effect.succeed(error)
-		: Effect.map(
-				Effect.result(
-					Effect.flatMap(session.apart([oneShotStatement(lockTableRead.sql, [])]), (answers) =>
-						Effect.fromResult(apartRow(lockTableRead, sentAnswer(answers, 0)))
-					)
+		: session.apart([oneShotStatement(lockTableRead.sql, [])]).pipe(
+				Effect.flatMap((answers) =>
+					Effect.fromResult(apartRow(lockTableRead, sentAnswer(answers, 0)))
 				),
-				(read) =>
-					new LockTableExhausted({
-						error,
-						table: Result.isSuccess(read)
-							? { kind: "read", settings: read.success }
-							: { kind: "unread", failure: read.failure }
-					})
+				Effect.result,
+				Effect.map(
+					(read) =>
+						new LockTableExhausted({
+							error,
+							table: Result.isSuccess(read)
+								? { kind: "read", settings: read.success }
+								: { kind: "unread", failure: read.failure }
+						})
+				)
 			)
 
 const namespace = C.from("pg_namespace", "n")
@@ -505,17 +507,15 @@ export const checkTarget = (
 ): Result.Result<Checked, MigrateError> =>
 	Result.flatMap(parseTarget(target, installation), (parsed) =>
 		Result.flatMap(statementsFor(parsed.schema), (statements) =>
-			Result.map(
-				Result.mapError(toResult(proofStatements(parsed.schema)), (error) =>
-					stopped(new LedgerUncompiled({ schema: parsed.schema, error }))
-				),
-				(proofs) => ({
+			toResult(proofStatements(parsed.schema)).pipe(
+				Result.mapError((error) => stopped(new LedgerUncompiled({ schema: parsed.schema, error }))),
+				Result.map((proofs) => ({
 					...parsed,
 					statements,
 					proofs,
 					lock: applyLock(parsed.schema),
 					decoder: decoderRole(parsed.snapshot, installation.roles)
-				})
+				}))
 			)
 		)
 	)
@@ -532,9 +532,10 @@ const checkTargets = (
 		const schemas = Arr.map(targets, (t) => levelsRoot(t.snapshot.levels).schema)
 		const repeated = Arr.findFirst(schemas, (s, i) => schemas.indexOf(s) !== i)
 		if (Option.isSome(repeated)) {
-			return yield* Result.fail(
-				stopped(new InputRefused({ schema: repeated.value, fault: { kind: "repeatedSchema" } }))
-			)
+			return yield* new InputRefused({
+				schema: repeated.value,
+				fault: { kind: "repeatedSchema" }
+			}).pipe(stopped, Result.fail)
 		}
 		const checked: Array<Checked> = []
 		for (const t of targets) {
@@ -640,22 +641,22 @@ const surveySchema = (
 			(failure) => stopped(new OwnerUnread({ schema, failure }))
 		)
 		if (owner !== undefined && owner !== user) {
-			return yield* Result.fail(stopped(new OwnedByAnother({ schema, owner, user })))
+			return yield* new OwnedByAnother({ schema, owner, user }).pipe(stopped, Result.fail)
 		}
 		const taken = yield* Result.mapError(
 			apartRow(lock.take, readAnswer(answers, at, "lock")),
 			(failure) => stopped(new LockUnread({ schema, failure }))
 		)
 		if (!taken) {
-			return yield* Result.fail(stopped(new ApplyBusy({ schema })))
+			return yield* new ApplyBusy({ schema }).pipe(stopped, Result.fail)
 		}
 		const ledger = yield* Result.mapError(
 			ledgerPresence(schema, readAnswer(answers, at, "ledger")),
 			stopped
 		)
-		const proofs = yield* Result.mapError(
-			proofsPresence(readAnswer(answers, at, "proofs")),
-			(failure) => stopped(new LedgerUnread({ schema, failure }))
+		const proofs = yield* readAnswer(answers, at, "proofs").pipe(
+			proofsPresence,
+			Result.mapError((failure) => stopped(new LedgerUnread({ schema, failure })))
 		)
 		return { ledger, proofs }
 	})
@@ -725,16 +726,16 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 		(failure) => stopped(new SurveyFailed({ failure }))
 	)
 	/** The session's role and the server's setting concern no schema. */
-	const { user, stackDepth, blockSize, adviceLoaded, walLevel, given, lockTable } =
-		yield* Effect.fromResult(
-			Result.mapError(apartRow(sessionRead, sentAnswer(answers, 0)), (failure) =>
-				stopped(new RoleUnread({ failure }))
-			)
-		)
-	const own = yield* Effect.fromResult(
-		Result.mapError(apartRows(ownSettingsQuery, sentAnswer(answers, 1)), (failure) =>
-			stopped(new RoleUnread({ failure }))
-		)
+	const { user, stackDepth, blockSize, adviceLoaded, walLevel, given, lockTable } = yield* apartRow(
+		sessionRead,
+		sentAnswer(answers, 0)
+	).pipe(
+		Result.mapError((failure) => stopped(new RoleUnread({ failure }))),
+		Effect.fromResult
+	)
+	const own = yield* apartRows(ownSettingsQuery, sentAnswer(answers, 1)).pipe(
+		Result.mapError((failure) => stopped(new RoleUnread({ failure }))),
+		Effect.fromResult
 	)
 	if (stackTooShallow(stackDepth)) {
 		return yield* stopped(
@@ -788,16 +789,16 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 		const read: LedgerRead =
 			standing.ledger === "absent"
 				? { kind: "absent" }
-				: yield* Effect.fromResult(
-						Result.mapError(installedLedger(c.schema, answer("rows")), stopped)
+				: yield* installedLedger(c.schema, answer("rows")).pipe(
+						Result.mapError(stopped),
+						Effect.fromResult
 					)
 		const proven: Proven =
 			standing.proofs === "absent"
 				? "none"
-				: yield* Effect.fromResult(
-						Result.mapError(anyProofHeld(c.proofs, answer("proofs")), (failure) =>
-							stopped(new LedgerUnread({ schema: c.schema, failure }))
-						)
+				: yield* anyProofHeld(c.proofs, answer("proofs")).pipe(
+						Result.mapError((failure) => stopped(new LedgerUnread({ schema: c.schema, failure }))),
+						Effect.fromResult
 					)
 		const schemaPlan = yield* Effect.fromResult(planSchema(c, read, proven))
 		planned.push(schemaPlan)
@@ -1072,16 +1073,17 @@ const runFile = (
 				}
 				case "CommitRefused":
 				case "CommitLost":
-					return Effect.fail(commitFailed(failure))
+					return failure.pipe(commitFailed, Effect.fail)
 				case "ConnectionLost":
 				case "DriverFailure":
 				case "UnreadableAnswer":
 				case "InputTooLarge":
-					return Effect.fail(
-						stopped(
-							new TransactionFailed({ schema, folder: folder.name, file: file.name, failure })
-						)
-					)
+					return new TransactionFailed({
+						schema,
+						folder: folder.name,
+						file: file.name,
+						failure
+					}).pipe(stopped, Effect.fail)
 			}
 		})
 	}
@@ -1134,10 +1136,14 @@ const runFile = (
 					Effect.forEach(
 						file.statements,
 						(sql, index) =>
-							Effect.flatMap(
-								Effect.mapError(session.apart([oneShotStatement(sql, [])]), statementFailed(index)),
-								(answers) =>
-									Effect.mapError(Effect.fromResult(sentAnswer(answers, 0)), aloneFailed(index))
+							session.apart([oneShotStatement(sql, [])]).pipe(
+								Effect.mapError(statementFailed(index)),
+								Effect.flatMap((answers) =>
+									sentAnswer(answers, 0).pipe(
+										Effect.fromResult,
+										Effect.mapError(aloneFailed(index))
+									)
+								)
 							),
 						{ discard: true }
 					),
@@ -1165,22 +1171,22 @@ const guardedOf = (
 	at: FilePlace,
 	schema: string
 ): Effect.Effect<ReadonlySet<string>, MigrateError> =>
-	Effect.mapError(
-		Effect.flatMap(
-			session.apart([
-				oneShotStatement(guardedTables.sql, [
-					textArrayParam([immutableTriggerName, immutableTruncateTriggerName]),
-					textArrayParam(levels)
-				])
-			]),
-			(answers) =>
-				Effect.map(
-					Effect.fromResult(apartRows(guardedTables, sentAnswer(answers, 0))),
-					(tables) => new Set(tables)
+	session
+		.apart([
+			oneShotStatement(guardedTables.sql, [
+				textArrayParam([immutableTriggerName, immutableTruncateTriggerName]),
+				textArrayParam(levels)
+			])
+		])
+		.pipe(
+			Effect.flatMap((answers) =>
+				apartRows(guardedTables, sentAnswer(answers, 0)).pipe(
+					Effect.fromResult,
+					Effect.map((tables) => new Set(tables))
 				)
-		),
-		(failure) => bracketFailed(schema, at, failure)
-	)
+			),
+			Effect.mapError((failure) => bracketFailed(schema, at, failure))
+		)
 
 /**
  * The re-checks the catalog holds in the installation's levels `levels` where a custom migration's file runs
@@ -1193,26 +1199,27 @@ const rechecksRead = (
 	at: FilePlace,
 	schema: string
 ): Effect.Effect<ReadonlyArray<ObjectName>, MigrateError> =>
-	Effect.mapError(
-		Effect.flatMap(
-			session.apart([
-				oneShotStatement(installedRechecks.sql, [
-					textArrayParam(levels),
-					textParam(dataStepRecheckName)
-				])
-			]),
-			(answers) =>
-				Effect.map(
-					Effect.fromResult(apartRows(installedRechecks, sentAnswer(answers, 0))),
-					(rechecks) =>
+	session
+		.apart([
+			oneShotStatement(installedRechecks.sql, [
+				textArrayParam(levels),
+				textParam(dataStepRecheckName)
+			])
+		])
+		.pipe(
+			Effect.flatMap((answers) =>
+				apartRows(installedRechecks, sentAnswer(answers, 0)).pipe(
+					Effect.fromResult,
+					Effect.map((rechecks) =>
 						Arr.sort(
 							rechecks,
 							Order.mapInput(Order.Number, (r: ObjectName) => levels.indexOf(r.schema))
 						)
+					)
 				)
-		),
-		(failure) => bracketFailed(schema, at, failure)
-	)
+			),
+			Effect.mapError((failure) => bracketFailed(schema, at, failure))
+		)
 
 /**
  * The bracket of a custom migration's transactional file, a data step written by hand, in its one transaction
@@ -1399,7 +1406,7 @@ const driftFailure = (
 		case "ConnectionLost":
 		case "DriverFailure":
 		case "UnreadableAnswer":
-			return Effect.succeed(decidingFailure(failure))
+			return failure.pipe(decidingFailure, Effect.succeed)
 	}
 }
 
@@ -1443,13 +1450,14 @@ const readDrift = Effect.fn("readDrift")(function* (
 		session.apart([ledgerExistsRead(schema), proofsExistRead(schema)]),
 		unchecked
 	)
-	const ledger = yield* Effect.mapError(
-		Effect.fromResult(ledgerPresence(schema, sentAnswer(present, 0))),
-		unchecked
+	const ledger = yield* ledgerPresence(schema, sentAnswer(present, 0)).pipe(
+		Effect.fromResult,
+		Effect.mapError(unchecked)
 	)
-	const proven = yield* Effect.mapError(
-		Effect.fromResult(proofsPresence(sentAnswer(present, 1))),
-		unchecked
+	const proven = yield* sentAnswer(present, 1).pipe(
+		proofsPresence,
+		Effect.fromResult,
+		Effect.mapError(unchecked)
 	)
 	/** The rows of each that exists, apart in front of the check's transaction: the ledger's, then the proofs'. */
 	const ledgerRows = ledger === "installed" ? [ledgerRowsRead(statements)] : []
@@ -1471,9 +1479,9 @@ const readDrift = Effect.fn("readDrift")(function* (
 	const read: LedgerRead =
 		ledger === "absent"
 			? { kind: "absent" }
-			: yield* Effect.mapError(
-					Effect.fromResult(installedLedger(schema, sentAnswer(alone, 0))),
-					unchecked
+			: yield* installedLedger(schema, sentAnswer(alone, 0)).pipe(
+					Effect.fromResult,
+					Effect.mapError(unchecked)
 				)
 	return { verdict, ledger: ledgerStateOf(schema, read) }
 })
@@ -1501,9 +1509,9 @@ const driftAlongside = Effect.fn("driftAlongside")(function* (
 	MigrateError
 > {
 	const unchecked = uncheckedOf(levelsRoot(snapshot.levels).schema)
-	const drift = yield* Effect.mapError(
-		Effect.fromResult(driftCheck(snapshot, session.installation, folders)),
-		unchecked
+	const drift = yield* driftCheck(snapshot, session.installation, folders).pipe(
+		Effect.fromResult,
+		Effect.mapError(unchecked)
 	)
 	const answered = yield* Effect.mapError(
 		session.alongside(
@@ -1514,16 +1522,20 @@ const driftAlongside = Effect.fn("driftAlongside")(function* (
 		),
 		unchecked
 	)
-	const opened = yield* Effect.mapError(Effect.fromResult(answered.framed), (failure) =>
-		failure.pipe(decidingFailure, unchecked)
+	const opened = yield* answered.framed.pipe(
+		Effect.fromResult,
+		Effect.mapError((failure) => failure.pipe(decidingFailure, unchecked))
 	)
-	const made = yield* Effect.mapError(Effect.fromResult(opened.made), unchecked)
-	const second = yield* Effect.catch(Effect.fromResult(made.second), (failure) =>
-		Effect.flatMap(driftFailure(session, made.value.replay, failure), (refused) =>
-			Effect.fail(unchecked(refused))
+	const made = yield* opened.made.pipe(Effect.fromResult, Effect.mapError(unchecked))
+	const second = yield* made.second.pipe(
+		Effect.fromResult,
+		Effect.catch((failure) =>
+			Effect.flatMap(driftFailure(session, made.value.replay, failure), (refused) =>
+				refused.pipe(unchecked, Effect.fail)
+			)
 		)
 	)
-	const verdict = yield* Effect.mapError(Effect.fromResult(made.value.read(second)), unchecked)
+	const verdict = yield* made.value.read(second).pipe(Effect.fromResult, Effect.mapError(unchecked))
 	return { verdict, alone: answered.alone }
 })
 
@@ -1541,17 +1553,17 @@ export const readLedger = Effect.fn("readLedger")(function* (
 			stopped(new LedgerUnread({ schema, failure }))
 		)
 	const present = yield* apart([ledgerExistsRead(schema)])
-	const ledger = yield* Effect.mapError(
-		Effect.fromResult(ledgerPresence(schema, sentAnswer(present, 0))),
-		stopped
+	const ledger = yield* ledgerPresence(schema, sentAnswer(present, 0)).pipe(
+		Effect.fromResult,
+		Effect.mapError(stopped)
 	)
 	if (ledger === "absent") {
 		return ledgerStateOf(schema, { kind: "absent" })
 	}
 	const rows = yield* apart([ledgerRowsRead(statements)])
-	const read = yield* Effect.mapError(
-		Effect.fromResult(installedLedger(schema, sentAnswer(rows, 0))),
-		stopped
+	const read = yield* installedLedger(schema, sentAnswer(rows, 0)).pipe(
+		Effect.fromResult,
+		Effect.mapError(stopped)
 	)
 	return ledgerStateOf(schema, read)
 })

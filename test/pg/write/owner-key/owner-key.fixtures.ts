@@ -1,7 +1,7 @@
 /** What the properties of owner-key.test.ts read: its spaces, models and helpers. */
 
 import { array, element, type Gen, int, subset } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Number as Num, Option } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { accumulated, drawn as drawnField, natural, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -126,7 +126,7 @@ export const ownerCaseGen: Gen<OwnerCase> = (source) => ({
  * each with its payload the sum of its members, as the row check holds it.
  */
 export const storedOf = (sketches: ReadonlyArray<OwnerSketch>): ReadonlyArray<StoredOwner> =>
-	Arr.map(sketches, (s) => ({ ...s, cap: Arr.reduce(s.members, 0, (sum, x) => sum + x) }))
+	Arr.map(sketches, (s) => ({ ...s, cap: Num.sumAll(s.members) }))
 
 /**
  * A requested owner: fresh, its payload 0 as its empty family sums to, or planted from a stored owner the pick selects,
@@ -211,7 +211,7 @@ export const ownerRow = (owner: StoredOwner) => ({
 	id: owner.id,
 	cap: owner.cap,
 	n: BigInt(owner.members.length),
-	end: Arr.reduce(owner.members, 0, (sum, x) => sum + x)
+	end: Num.sumAll(owner.members)
 })
 
 /** Each stored owner's members, numbered across the state so every member key is its own. */

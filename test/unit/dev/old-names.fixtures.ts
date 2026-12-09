@@ -81,11 +81,11 @@ const oldNameAlternation: string = Arr.join(OLD_NAMES, "|")
 
 /** The old spellings any scanned file may not hold, each with what it is. */
 const spellings: ReadonlyArray<readonly [RegExp, string]> = [
-	[regex(`\\b(?:${oldNameAlternation})\\b`, "g"), "a name no entry exports"],
-	[regex(`\\bpg\\.(?:${PG_MEMBERS})\\b`, "g"), "a member of the pg namespace"],
+	[regex.as(`\\b(?:${oldNameAlternation})\\b`, "g"), "a name no entry exports"],
+	[regex.as(`\\bpg\\.(?:${PG_MEMBERS})\\b`, "g"), "a member of the pg namespace"],
 	[regex('\\bpg\\["double precision"\\]', "g"), "a member of the pg namespace"],
 	[
-		regex(
+		regex.as(
 			`\\b(?:g|gRuntime|gCompile|gClient|gDynamic|gHttp|gDomain|Fi|Cp|Sc|Tx)\\.(?:${Arr.join(OLD_EXPORTS, "|")})\\b`,
 			"g"
 		),
@@ -114,7 +114,7 @@ const publicModule = regex(
  * old name read off an entry's namespace, `g.bytes`, is a spelling anywhere, and an old name alone in a code span is the
  * word it is too (`pg`, node-postgres and the pg tier; `span`, the testing library's generator).
  */
-const oldCodeSpan = regex(`\`(?:${Arr.join(OLD_EXPORTS, "|")})[(<][^\`\\n]*\``, "g")
+const oldCodeSpan = regex.as(`\`(?:${Arr.join(OLD_EXPORTS, "|")})[(<][^\`\\n]*\``, "g")
 
 /** A word that tells a name's history, which a document never tells. */
 const history = regex("\\b(?:[Rr]enamed|[Ff]ormerly|[Pp]reviously)\\b", "g")
@@ -133,7 +133,7 @@ const isSource = (file: string): boolean =>
  * (`Bits.of`, `bits(R)`), and a member of the pg namespace; bits alone stays a word, as a cidr's host bits are. A range's
  * and a domain's old names are retired from every text, shown or not (retiredWords).
  */
-const oldWords = regex(`\\bBits\\b|\\bbits\\(|\\bpg\\.(?:${PG_MEMBERS})\\b`, "g")
+const oldWords = regex.as(`\\bBits\\b|\\bbits\\(|\\bpg\\.(?:${PG_MEMBERS})\\b`, "g")
 
 /**
  * The old names of a range and a domain, as any part of a name or a word, in any case: `span`, `spanKey`, `Contract`,
@@ -356,15 +356,17 @@ const scanned = (file: string): boolean =>
 			file === "packages/grizzle/skills/grizzle/SKILL.md"))
 
 /** The cells of oldNameFiles, minted as a dictionary in its door (test/unit/dev/old-names.dictionary.ts). */
-export const oldNameFilesItems = await Effect.runPromise(
-	Effect.map(
-		Effect.forEach(["test", "bench", "docs", "packages", "scripts"], (dir) =>
-			Effect.map(directoryEntries(`${repoRoot}${dir}`), (entries) =>
-				Arr.map(entries, (entry) => `${dir}/${entry}`)
-			)
-		),
-		(listed) => Arr.sort(Arr.filter([...Arr.flatten(listed), ...rootFiles], scanned), Str.Order)
-	)
+export const oldNameFilesItems = await Effect.forEach(
+	["test", "bench", "docs", "packages", "scripts"],
+	(dir) =>
+		Effect.map(directoryEntries(`${repoRoot}${dir}`), (entries) =>
+			Arr.map(entries, (entry) => `${dir}/${entry}`)
+		)
+).pipe(
+	Effect.map((listed) =>
+		Arr.sort(Arr.filter([...Arr.flatten(listed), ...rootFiles], scanned), Str.Order)
+	),
+	Effect.runPromise
 )
 
 /** The names grizzle's entries export, which a document's history words may not stand beside. */

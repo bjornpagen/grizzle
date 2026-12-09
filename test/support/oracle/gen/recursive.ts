@@ -1,6 +1,6 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { array, boolean, constant, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Formatter, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Formatter, Number as Num, Option, Order, Record as Rec } from "effect"
 import { makeIdSupply, ParamId } from "#compiler/core/ids.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
 import type { CodeSlot } from "#compiler/ir/cells.ts"
@@ -345,7 +345,7 @@ export const resolveGraph = (sketch: GraphSketch, limits: GraphLimits): GenGraph
 	const kind = at(limits.kinds, sketch.vertexKind)
 	const vertexType = vertexTypeOf(kind)
 	const cap = Math.min(limits.maxVertices, domainSize(vertexType))
-	const n = Math.max(2, Math.min(cap, Math.max(limits.minVertices, 2 + sketch.size)))
+	const n = Math.max(2, Num.clamp(2 + sketch.size, { minimum: limits.minVertices, maximum: cap }))
 	const keyed =
 		limits.parallel === "always" || limits.parallel === "at the root" || limits.edges === "keyed"
 			? true
@@ -1776,7 +1776,7 @@ const buildConsumer = (
 				builtRoots,
 				nothingInside
 			)
-			const secondPicks = Arr.map(picks, (p) => p + 1)
+			const secondPicks = Arr.map(picks, Num.increment)
 			const second = buildRecursion(q, parts, secondPicks, sketch.filterPick, {
 				origin: false,
 				roots: parts.roots === "param" || parts.roots === "all" ? "param" : "literal",

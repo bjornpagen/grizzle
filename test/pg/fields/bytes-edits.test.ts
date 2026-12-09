@@ -62,164 +62,147 @@ export const countsEachPutOfAnotherValueAndEachExactDelete = property.explore(ca
 		({ fixture }, c: Case<Feature>) =>
 		(d: Drawn) =>
 			Effect.flatMap(fixture, (taken) =>
-				Effect.provideService(
-					Effect.scoped(
-						Effect.gen(function* () {
-							for (const feature of notes(d)) {
-								c.note(feature)
-							}
-							const o = yield* openedIn(Edits, {}, editsInstall, taken)
-							yield* Effect.gen(function* () {
-								const db = yield* Db.open(o.served.login.roles.app, {})
-								if (d.stored.length > 0) {
-									const rows = Arr.map(d.stored, (b, id) => ({ id, body: bodyBytes(b) }))
-									const stage = Arr.flatMap(d.staged, (st, id) =>
-										st.as === "unstaged" ? [] : [{ id, body: bodyBytes(st.body) }]
-									)
-									const stored = yield* writeAnswerOf(
-										db.workload.store.once({
-											params: {},
-											facts: { insert: { Blob: rows, Held: rows, Stage: stage } }
-										})
-									)
-									assert.equal(stored._tag, "accepted", "every stored row is written")
-								}
-								for (const [id, st] of d.staged.entries()) {
-									const staging = yield* writeAnswerOf(
-										db.workload.stage.once({ params: { id }, facts: {} })
-									)
-									if (st.as !== "one byte off" && st.as !== "resized") {
-										assert.equal(
-											staging._tag,
-											"unchanged",
-											`no staged value at ${id} changes its row`
-										)
-									} else {
-										if (staging._tag !== "accepted") {
-											return assert.fail(`the staged value at ${id} is put, not ${staging._tag}`)
-										}
-										assert.equal(
-											defined(
-												Option.getOrUndefined(
-													Arr.findFirst(staging.counts, (n) => n.relation === "Held")
-												),
-												"the held relation's counts"
-											).put,
-											1n,
-											`a described put counts the row at ${id}, whose value its digest says changed`
-										)
-									}
-								}
-								const heldRows = yield* listedRows(
-									db.workload.heldRows.once({ params: {}, facts: {} })
-								)
-								const held = Arr.sort(heldRows, byId)
-								assert.deepEqual(
-									Arr.map(held, (row) => row.id),
-									Arr.map(d.stored, (_, id) => id),
-									"every held row stays"
-								)
-								assert.ok(
-									Arr.every(Arr.zip(held, d.staged), ([row, st]) =>
-										sameBytes(row.body, bodyBytes(st.body))
-									),
-									"each held row holds its staged value, or its own"
-								)
-								const puts = Arr.flatMap(d.edits, (e) =>
-									e.kind === "put" ? [{ id: e.id, body: bodyBytes(e.body) }] : []
-								)
-								const again = restated(d)
-								const stated =
-									again === undefined
-										? puts
-										: [
-												...puts,
-												{
-													id: again.id,
-													body: bodyBytes(
-														d.again === "twice"
-															? again.body
-															: oneOff(again.body, again.body.length - 1)
-													)
-												}
-											]
-								const deletes = Arr.flatMap(d.edits, (e) =>
-									e.kind === "delete" ? [{ id: e.id, body: bodyBytes(e.body) }] : []
-								)
-								const outcome = yield* writeAnswerOf(
-									db.workload.edit.once({
-										params: {},
-										facts: { put: { Blob: stated }, delete: { Blob: deletes } }
-									})
-								)
-								if (again !== undefined && d.again === "one byte off") {
-									assert.equal(
-										outcome._tag,
-										"refused",
-										"two facts at one key one byte apart are refused on the key"
-									)
-									return
-								}
-								const put = Arr.filter(d.edits, (e) => e.kind === "put" && e.as !== "same").length
-								const deleted = Arr.filter(d.edits, (e) => e.kind === "delete" && e.exact).length
-								if (put + deleted === 0) {
-									assert.equal(outcome._tag, "unchanged", "no edit changes a row")
-								} else {
-									if (outcome._tag !== "accepted") {
-										return assert.fail(`the edits are accepted, not ${outcome._tag}`)
-									}
-									const counts = defined(
-										Option.getOrUndefined(
-											Arr.findFirst(outcome.counts, (n) => n.relation === "Blob")
-										),
-										"the edited relation's counts"
-									)
-									assert.deepEqual(
-										{ added: counts.added, deleted: counts.deleted, put: counts.put },
-										{ added: 0n, deleted: BigInt(deleted), put: BigInt(put) },
-										"the counts net each row by its value's digest"
-									)
-								}
-								const expected = Arr.sort(
-									Arr.flatMap(d.edits, (e) => {
-										if (e.kind === "put") {
-											return [{ id: e.id, body: bodyBytes(e.body) }]
-										}
-										const held = {
-											id: e.id,
-											body: bodyBytes(defined(d.stored[e.id], "a stored row"))
-										}
-										return e.kind === "delete" && e.exact ? [] : [held]
-									}),
-									byId
-								)
-								const blobRows = yield* listedRows(
-									db.workload.blobRows.once({ params: {}, facts: {} })
-								)
-								const blobs = Arr.sort(blobRows, byId)
-								assert.deepEqual(
-									Arr.map(blobs, (row) => row.id),
-									Arr.map(expected, (row) => row.id),
-									"the rows the model holds"
-								)
-								assert.ok(
-									Arr.every(Arr.zip(blobs, expected), ([row, model]) =>
-										sameBytes(row.body, model.body)
-									),
-									"each row holds the value the model holds"
-								)
-							}).pipe(
-								(run) =>
-									Effect.flatMap(Layer.build(o.served.layer), (context) =>
-										Effect.provideContext(run, context)
-									),
-								Effect.scoped
+				Effect.gen(function* () {
+					for (const feature of notes(d)) {
+						c.note(feature)
+					}
+					const o = yield* openedIn(Edits, {}, editsInstall, taken)
+					yield* Effect.gen(function* () {
+						const db = yield* Db.open(o.served.login.roles.app, {})
+						if (d.stored.length > 0) {
+							const rows = Arr.map(d.stored, (b, id) => ({ id, body: bodyBytes(b) }))
+							const stage = Arr.flatMap(d.staged, (st, id) =>
+								st.as === "unstaged" ? [] : [{ id, body: bodyBytes(st.body) }]
 							)
-						})
-					),
-					Substrate,
-					taken.substrate
-				)
+							const stored = yield* writeAnswerOf(
+								db.workload.store.once({
+									params: {},
+									facts: { insert: { Blob: rows, Held: rows, Stage: stage } }
+								})
+							)
+							assert.equal(stored._tag, "accepted", "every stored row is written")
+						}
+						for (const [id, st] of d.staged.entries()) {
+							const staging = yield* writeAnswerOf(
+								db.workload.stage.once({ params: { id }, facts: {} })
+							)
+							if (st.as !== "one byte off" && st.as !== "resized") {
+								assert.equal(staging._tag, "unchanged", `no staged value at ${id} changes its row`)
+							} else {
+								if (staging._tag !== "accepted") {
+									return assert.fail(`the staged value at ${id} is put, not ${staging._tag}`)
+								}
+								assert.equal(
+									defined(
+										Option.getOrUndefined(
+											Arr.findFirst(staging.counts, (n) => n.relation === "Held")
+										),
+										"the held relation's counts"
+									).put,
+									1n,
+									`a described put counts the row at ${id}, whose value its digest says changed`
+								)
+							}
+						}
+						const heldRows = yield* listedRows(db.workload.heldRows.once({ params: {}, facts: {} }))
+						const held = Arr.sort(heldRows, byId)
+						assert.deepEqual(
+							Arr.map(held, (row) => row.id),
+							Arr.map(d.stored, (_, id) => id),
+							"every held row stays"
+						)
+						assert.ok(
+							Arr.every(Arr.zip(held, d.staged), ([row, st]) =>
+								sameBytes(row.body, bodyBytes(st.body))
+							),
+							"each held row holds its staged value, or its own"
+						)
+						const puts = Arr.flatMap(d.edits, (e) =>
+							e.kind === "put" ? [{ id: e.id, body: bodyBytes(e.body) }] : []
+						)
+						const again = restated(d)
+						const stated =
+							again === undefined
+								? puts
+								: [
+										...puts,
+										{
+											id: again.id,
+											body: bodyBytes(
+												d.again === "twice" ? again.body : oneOff(again.body, again.body.length - 1)
+											)
+										}
+									]
+						const deletes = Arr.flatMap(d.edits, (e) =>
+							e.kind === "delete" ? [{ id: e.id, body: bodyBytes(e.body) }] : []
+						)
+						const outcome = yield* writeAnswerOf(
+							db.workload.edit.once({
+								params: {},
+								facts: { put: { Blob: stated }, delete: { Blob: deletes } }
+							})
+						)
+						if (again !== undefined && d.again === "one byte off") {
+							assert.equal(
+								outcome._tag,
+								"refused",
+								"two facts at one key one byte apart are refused on the key"
+							)
+							return
+						}
+						const put = Arr.filter(d.edits, (e) => e.kind === "put" && e.as !== "same").length
+						const deleted = Arr.filter(d.edits, (e) => e.kind === "delete" && e.exact).length
+						if (put + deleted === 0) {
+							assert.equal(outcome._tag, "unchanged", "no edit changes a row")
+						} else {
+							if (outcome._tag !== "accepted") {
+								return assert.fail(`the edits are accepted, not ${outcome._tag}`)
+							}
+							const counts = defined(
+								Option.getOrUndefined(Arr.findFirst(outcome.counts, (n) => n.relation === "Blob")),
+								"the edited relation's counts"
+							)
+							assert.deepEqual(
+								{ added: counts.added, deleted: counts.deleted, put: counts.put },
+								{ added: 0n, deleted: BigInt(deleted), put: BigInt(put) },
+								"the counts net each row by its value's digest"
+							)
+						}
+						const expected = Arr.sort(
+							Arr.flatMap(d.edits, (e) => {
+								if (e.kind === "put") {
+									return [{ id: e.id, body: bodyBytes(e.body) }]
+								}
+								const held = {
+									id: e.id,
+									body: bodyBytes(defined(d.stored[e.id], "a stored row"))
+								}
+								return e.kind === "delete" && e.exact ? [] : [held]
+							}),
+							byId
+						)
+						const blobRows = yield* listedRows(db.workload.blobRows.once({ params: {}, facts: {} }))
+						const blobs = Arr.sort(blobRows, byId)
+						assert.deepEqual(
+							Arr.map(blobs, (row) => row.id),
+							Arr.map(expected, (row) => row.id),
+							"the rows the model holds"
+						)
+						assert.ok(
+							Arr.every(Arr.zip(blobs, expected), ([row, model]) =>
+								sameBytes(row.body, model.body)
+							),
+							"each row holds the value the model holds"
+						)
+					}).pipe(
+						(run) =>
+							o.served.layer.pipe(
+								Layer.build,
+								Effect.flatMap((context) => Effect.provideContext(run, context))
+							),
+						Effect.scoped
+					)
+				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
 			),
 	oracle: { kind: "second-implementation", name: "a model of the relation's rows" },
 	kept: [],

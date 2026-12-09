@@ -10,7 +10,7 @@ import { entryListing, srcListing } from "#test/unit/deps/deps.fixtures.ts"
  */
 export const srcModules = dictionary(
 	nonEmpty(
-		await Effect.runPromise(Effect.provide(srcListing, NodeServices.layer)),
+		await srcListing.pipe(Effect.provide(NodeServices.layer), Effect.runPromise),
 		"the src/ modules"
 	)
 )
@@ -21,7 +21,7 @@ export const srcModules = dictionary(
  */
 export const entryPoints = dictionary(
 	nonEmpty(
-		await Effect.runPromise(Effect.provide(entryListing, NodeServices.layer)),
+		await entryListing.pipe(Effect.provide(NodeServices.layer), Effect.runPromise),
 		"the packages' entry points"
 	)
 )

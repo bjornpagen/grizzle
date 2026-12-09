@@ -16,7 +16,7 @@
  * by its canonical payload, and a scalar is no record.
  */
 
-import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Order, Record as Rec, String as Str } from "effect"
 import { trustedJson } from "#compiler/core/trusted.ts"
 import type { ServedFile } from "#compiler/served/forms.ts"
 import { repoRoot } from "#test/support/files.ts"
@@ -36,8 +36,10 @@ const literalValue = (text: string): { readonly value: unknown } | undefined => 
 	if (text === "true" || text === "false") {
 		return { value: text === "true" }
 	}
-	const n = Number(text)
-	return Number.isNaN(n) ? undefined : { value: n }
+	return Num.parse(text).pipe(
+		Option.map((value) => ({ value })),
+		Option.getOrUndefined
+	)
 }
 
 /** A record's type as it is read (see the module's doc): its members' types by name, its index signatures' values. */

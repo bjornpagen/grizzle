@@ -1108,14 +1108,17 @@ interface AccessCondition {
 export const indexAccesses = (plan: PlanNode): ReadonlyArray<AccessCondition> =>
 	planNodes(plan)
 		.flatMap((n) =>
-			Arr.map(Option.toArray(n.index), (index) => ({
-				nodeType: n.nodeType,
-				relation: n.relation,
-				index,
-				indexCond: n.indexCond,
-				orderBy: n.orderBy,
-				filter: n.filter
-			}))
+			n.index.pipe(
+				Option.toArray,
+				Arr.map((index) => ({
+					nodeType: n.nodeType,
+					relation: n.relation,
+					index,
+					indexCond: n.indexCond,
+					orderBy: n.orderBy,
+					filter: n.filter
+				}))
+			)
 		)
 		.toArray()
 

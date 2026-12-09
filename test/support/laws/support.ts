@@ -189,13 +189,17 @@ export const openWriter = <S extends AnySchema>(opened: {
 		servedFixtureServing(opened.installed, server, []),
 		(fixture) => openServedDbOf(fixture, opened.installed, writers.server.roles.app, {})
 	)
-	return Effect.map(
+	return opening.pipe(
 		Effect.catchIf(
-			opening,
 			(failure) => "place" in failure,
 			(refusal) => Effect.die(refusal)
 		),
-		(db) => ({ installed: opened.installed, schema: opened.schema, ctx: db.ctx, served: db })
+		Effect.map((db) => ({
+			installed: opened.installed,
+			schema: opened.schema,
+			ctx: db.ctx,
+			served: db
+		}))
 	)
 }
 
@@ -348,17 +352,16 @@ export const servedWrite = <S extends AnySchema>(
 	const memberOf = (step: StepChange): Effect.Effect<LoadedMember, ServedRefusal> => {
 		const held = compiled.get(step.shape)
 		return held === undefined
-			? Effect.map(
+			? opened.served.load({ step: step.changes }).pipe(
 					Effect.catchIf(
-						opened.served.load({ step: step.changes }),
 						(failure) => failure instanceof OpenError,
 						(failure) => Effect.die(failure)
 					),
-					(served) => {
+					Effect.map((served) => {
 						const member = defined(served.get("step"), "the step's served member")
 						compiled.set(step.shape, member)
 						return member
-					}
+					})
 				)
 			: Effect.succeed(held)
 	}

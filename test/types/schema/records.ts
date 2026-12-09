@@ -136,9 +136,9 @@ const heldOf = (shape: RecordsShape, q: string): ReadonlyArray<Held> => {
 			onNone: () => [],
 			onSome: (c) => [
 				c,
-				...Option.match(
-					Option.flatMap(b.chapters, (ch) => ch.remark),
-					{
+				...b.chapters.pipe(
+					Option.flatMap((ch) => ch.remark),
+					Option.match({
 						onNone: () => [],
 						onSome: (r) => [
 							{
@@ -148,7 +148,7 @@ const heldOf = (shape: RecordsShape, q: string): ReadonlyArray<Held> => {
 								arrays: []
 							}
 						]
-					}
+					})
 				)
 			]
 		})

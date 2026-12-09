@@ -357,10 +357,7 @@ export const inInstallation = <A, E>(
 			}
 			return yield* body
 		}),
-		Effect.orDie(
-			Effect.andThen(
-				bare.query("ROLLBACK TO SAVEPOINT grizzle_installation", []),
-				bare.query("RELEASE SAVEPOINT grizzle_installation", [])
-			)
-		)
+		bare
+			.query("ROLLBACK TO SAVEPOINT grizzle_installation", [])
+			.pipe(Effect.andThen(bare.query("RELEASE SAVEPOINT grizzle_installation", [])), Effect.orDie)
 	)

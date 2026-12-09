@@ -156,8 +156,8 @@ export const nodeListener =
 	(handler: HttpHandler) =>
 	(request: NodeRequest, response: NodeResponse): void => {
 		const closed = new AbortController()
-		const answering = Effect.runFork(
-			Option.match(fetchRequest(request, closed.signal), {
+		const answering = fetchRequest(request, closed.signal).pipe(
+			Option.match({
 				onNone: () => Effect.sync(() => response.destroy()),
 				onSome: (built) =>
 					Effect.flatMap(
@@ -167,7 +167,8 @@ export const nodeListener =
 						}),
 						(answer) => writeAnswer(answer, response)
 					).pipe(Effect.catch(() => Effect.sync(() => response.destroy())))
-			})
+			}),
+			Effect.runFork
 		)
 		response.once("close", () => {
 			closed.abort()

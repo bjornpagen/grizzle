@@ -204,11 +204,12 @@ const besideGen =
 const storedGen: Gen<Pick<OccupantCase, "hidden" | "inside">> = (source) => {
 	const hidden = source.draw(option(valuesGen))
 	const inside = source.draw(
-		option(
-			Option.match(hidden, {
+		hidden.pipe(
+			Option.match({
 				onNone: () => valuesGen,
 				onSome: besideGen
-			})
+			}),
+			option
 		)
 	)
 	return { hidden, inside }

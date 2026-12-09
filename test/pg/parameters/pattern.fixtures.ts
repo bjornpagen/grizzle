@@ -1,7 +1,7 @@
 /** What the properties of pattern.test.ts read: its spaces, models and helpers. */
 
 import { array, codePoint, element, type Gen, oneOf, string } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -47,11 +47,13 @@ const textGen: Gen<string> = oneOf([
 const lowercaseOf =
 	(most: number) =>
 	(text: string): boolean =>
-		text.length >= 1 &&
-		text.length <= most &&
+		Num.between(text.length, { minimum: 1, maximum: most }) &&
 		Arr.every(
 			upTo(text.length, (i) => i),
-			(i) => Option.exists(Str.charCodeAt(text, i), (unit) => unit >= 0x61 && unit <= 0x7a)
+			(i) =>
+				Option.exists(Str.charCodeAt(text, i), (unit) =>
+					Num.between(unit, { minimum: 0x61, maximum: 0x7a })
+				)
 		)
 
 export const isSlug = lowercaseOf(8)

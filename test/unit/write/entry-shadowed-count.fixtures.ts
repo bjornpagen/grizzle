@@ -21,10 +21,10 @@ import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { Id } from "#test/support/ids.ts"
 
 /** Whether Owner is declared mutable inside a unit, or immutable, its families fixed when it is inserted. */
-export type Mutability = "immutable" | "mutable"
+type Mutability = "immutable" | "mutable"
 
 /** What the query entry names Owner's key `o`: `members`, the name of Owner's count, or `key`, a name of its own. */
-export type Naming = "members" | "key"
+type Naming = "members" | "key"
 
 export interface ShadowCase {
 	readonly mutability: Mutability

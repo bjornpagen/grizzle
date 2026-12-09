@@ -70,12 +70,12 @@ export const programJudged = (
 	}
 	const relations = flight(program.roots)
 	return Arr.flatMap(parts.parts, (part, tag) =>
-		Arr.map(
-			Option.toArray(Arr.findFirst(relations, (r) => r.answer === tag)),
-			(relation): Judged => ({
+		Arr.findFirst(relations, (r) => r.answer === tag).pipe(
+			Option.toArray,
+			Arr.map((relation): Judged => ({
 				where: `${where} part ${tag}`,
 				statement: { ...relation, sql: { text: printStatement(part.delivered) } }
-			})
+			}))
 		)
 	)
 }

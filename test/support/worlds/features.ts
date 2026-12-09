@@ -679,13 +679,16 @@ const claimStateOf = (action: Action, actor: Actor, touch: Touch): ClaimState =>
 				return "absent"
 			}
 			const claimedBy = (s: Submitted): ReadonlyArray<Claimed> =>
-				Option.match(entryNamed(s.entry), {
-					onNone: () => [],
-					onSome: (e) => {
-						const classified = classifyEntry(actor.state.install.base, e)
-						return classified.kind === "writable" ? claimedOf(e, classified) : []
-					}
-				})
+				s.entry.pipe(
+					entryNamed,
+					Option.match({
+						onNone: () => [],
+						onSome: (e) => {
+							const classified = classifyEntry(actor.state.install.base, e)
+							return classified.kind === "writable" ? claimedOf(e, classified) : []
+						}
+					})
+				)
 			return Arr.some(touch.submitted, (s) => disagrees(claimedBy(s), facts, s))
 				? "not-matching"
 				: "matching"
@@ -859,9 +862,9 @@ const hidesRaise = (
 		touch.stored,
 		(s) =>
 			membershipOf(actor, touch, s) !== "inside" &&
-			Option.exists(
-				Option.flatMap(target, (f) => Record.get(s.fact, f)),
-				(v) => equalValues(v, value)
+			target.pipe(
+				Option.flatMap((f) => Record.get(s.fact, f)),
+				Option.exists((v) => equalValues(v, value))
 			)
 	)
 }
@@ -1435,13 +1438,14 @@ const readsOf = (
 					? ["read:range"]
 					: []
 				const claims = Arr.flatMap(contextFieldsRead(entry), ({ context, field }) =>
-					Option.toArray(
-						Option.flatMap(Option.fromUndefinedOr(session.facts[context]?.[field]), () =>
+					Option.fromUndefinedOr(session.facts[context]?.[field]).pipe(
+						Option.flatMap(() =>
 							Arr.findFirst(base.contexts, (c) => c.name === context).pipe(
 								Option.flatMap((c) => Arr.findFirst(c.fields, (f) => f.name === field)),
 								Option.flatMap((f) => claimFeature(f.domain))
 							)
-						)
+						),
+						Option.toArray
 					)
 				)
 				return [...path, ...ranges, ...claims]
@@ -1480,11 +1484,9 @@ const claimUnreadOf = (
 		return []
 	}
 	const refused = session.claims.read.refused
-	const entry = Option.getOrUndefined(
-		Option.flatMap(
-			Arr.findFirst(state.install.roles, (r) => r.name === statement.role),
-			(role) => Option.fromUndefinedOr(role.entries[statement.relation])
-		)
+	const entry = Arr.findFirst(state.install.roles, (r) => r.name === statement.role).pipe(
+		Option.flatMap((role) => Option.fromUndefinedOr(role.entries[statement.relation])),
+		Option.getOrUndefined
 	)
 	const negatedOnly =
 		entry?.kind === "query" &&
@@ -1525,11 +1527,9 @@ const claimRefusalsOf = (
 	const statement = action.statement
 	const entry =
 		statement.kind === "select-view"
-			? Option.getOrUndefined(
-					Option.flatMap(
-						Arr.findFirst(state.install.roles, (r) => r.name === statement.role),
-						(role) => Option.fromUndefinedOr(role.entries[statement.relation])
-					)
+			? Arr.findFirst(state.install.roles, (r) => r.name === statement.role).pipe(
+					Option.flatMap((role) => Option.fromUndefinedOr(role.entries[statement.relation])),
+					Option.getOrUndefined
 				)
 			: undefined
 	return Arr.flatMap(
@@ -1643,11 +1643,9 @@ const readBacksOf = (
 	action: Extract<Action, { readonly kind: "apply" }>,
 	observation: Observation
 ): ReadonlyArray<WorldFeature> =>
-	Option.match(
-		Option.flatMap(dbSession(state, action.session), (session) =>
-			roleIn(state.install, session.role)
-		),
-		{
+	dbSession(state, action.session).pipe(
+		Option.flatMap((session) => roleIn(state.install, session.role)),
+		Option.match({
 			onNone: () => [],
 			onSome: (role): ReadonlyArray<WorldFeature> => {
 				const base = state.install.base
@@ -1661,7 +1659,7 @@ const readBacksOf = (
 					? ["readback:undetermined"]
 					: []
 			}
-		}
+		})
 	)
 
 /**
@@ -1976,12 +1974,12 @@ const lawsOf = (
 	const laws = observation.kind === "law-refused" ? observation.laws : [observation.law]
 	return Arr.dedupe(
 		Arr.flatMap(laws, (law) =>
-			Option.toArray(
+			Option.all([lawFamilyOf(state, law), path]).pipe(
 				Option.map(
-					Option.all([lawFamilyOf(state, law), path]),
 					([family, through]): WorldFeature =>
 						`law:${family}:${through}:${observation.witness.kind}`
-				)
+				),
+				Option.toArray
 			)
 		)
 	)

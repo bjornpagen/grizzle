@@ -133,9 +133,9 @@ export const aWaitWhoseWatchCannotArmFails = property.exhaust(
 				const at = path.join(dir, "watched")
 				yield* unwatchable[kind](fs, at)
 				const waiting = yield* Ref.make("")
-				const failure = yield* Effect.ensuring(
-					Effect.flip(entered(fs, waiting, at, "api")),
-					Effect.ignore(fs.chmod(at, 0o700))
+				const failure = yield* entered(fs, waiting, at, "api").pipe(
+					Effect.flip,
+					Effect.ensuring(Effect.ignore(fs.chmod(at, 448)))
 				)
 				assert.ok(
 					Str.startsWith(`watching ${at} for api: `)(failure.reason),

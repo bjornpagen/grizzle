@@ -58,40 +58,41 @@ export const carriesEveryTextAWritesSlotsOrAReadsRelationParameterHoldToPostgreS
 		check:
 			({ fresh }, c: Case<TextFeature>) =>
 			(texts) =>
-				Effect.scoped(
-					Effect.flatMap(fresh, (taken) =>
+				fresh.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(Texts, {}, textsInstall, taken)
 								const s = yield* Substrate
 								yield* Effect.gen(function* () {
 									const db = yield* Db.open(o.served.login.roles.app, {})
-									const bodies = Effect.map(
-										listedRows(db.workload.notes.once({ params: {}, facts: {} })),
-										(rows) => sorted(Arr.map(rows, (row) => row.body))
+									const bodies = db.workload.notes.once({ params: {}, facts: {} }).pipe(
+										listedRows,
+										Effect.map((rows) => sorted(Arr.map(rows, (row) => row.body)))
 									)
-									const values = Effect.map(
-										listedRows(db.workload.recorded.once({ params: {}, facts: {} })),
-										(rows) => sorted(Arr.map(rows, (row) => row.value))
+									const values = db.workload.recorded.once({ params: {}, facts: {} }).pipe(
+										listedRows,
+										Effect.map((rows) => sorted(Arr.map(rows, (row) => row.value)))
 									)
 									/** The texts PostgreSQL reads from the text array literal of `written`, in code unit order. */
 									const literal = (written: ReadonlyArray<string>) =>
-										Effect.map(
-											Effect.orDie(
-												s.admin.queryValues("SELECT pg_catalog.unnest($1::pg_catalog.text[])", [
-													textArrayParam(written)
-												])
-											),
-											(stored) =>
-												sorted(
-													Arr.map(stored, (row) => {
-														const t = defined(row[0], "an unnested element")
-														return typeof t === "string"
-															? t
-															: assert.fail(`a text element, not ${typeof t}`)
-													})
+										s.admin
+											.queryValues("SELECT pg_catalog.unnest($1::pg_catalog.text[])", [
+												textArrayParam(written)
+											])
+											.pipe(
+												Effect.orDie,
+												Effect.map((stored) =>
+													sorted(
+														Arr.map(stored, (row) => {
+															const t = defined(row[0], "an unnested element")
+															return typeof t === "string"
+																? t
+																: assert.fail(`a text element, not ${typeof t}`)
+														})
+													)
 												)
-										)
+											)
 									const rows = Arr.map(texts, (body, i) => ({ id: uuidOf(i + 1), body }))
 									const inserted = yield* writeAnswerOf(
 										db.workload.insertNote.once({ params: {}, facts: { insert: { Note: rows } } })
@@ -185,7 +186,8 @@ export const carriesEveryTextAWritesSlotsOrAReadsRelationParameterHoldToPostgreS
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "second-implementation",

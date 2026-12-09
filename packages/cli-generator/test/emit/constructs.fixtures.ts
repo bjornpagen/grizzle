@@ -1207,8 +1207,9 @@ export const generatedAt = (dir: string, drawnCase: ConstructCase) =>
 		)
 		const { plant } = drawnCase
 		const modules = yield* Effect.forEach(["src/cli/planted.ts", "src/api/planted.ts"], (file) =>
-			Effect.map(Effect.exit(fs.readFileString(path.join(outDir, file))), (read) =>
-				Exit.isSuccess(read) ? read.value : ""
+			fs.readFileString(path.join(outDir, file)).pipe(
+				Effect.exit,
+				Effect.map((read) => (Exit.isSuccess(read) ? read.value : ""))
 			)
 		)
 		const facts: ReadonlyArray<Fact> = Arr.map(

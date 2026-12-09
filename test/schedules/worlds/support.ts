@@ -202,16 +202,14 @@ const raceStated = <C>(spec: WorldRaceSpec<C>) => {
 			({ world }: Resources<typeof needs>, k: Case<WorldRaceFeature>) =>
 			(c: C) => {
 				const race: WorldRace = { ...spec.race(c, k), install: spec.world.install }
-				return Effect.scoped(
-					Effect.flatMap(world, (taken) =>
-						Effect.provideService(
-							Effect.flatMap(templateWorld(taken, Option.some(race.poolSize)), (realized) =>
-								runWorldRace({ race, world: realized, note: k.note })
-							),
-							Substrate,
-							taken.substrate
+				return world.pipe(
+					Effect.flatMap((taken) =>
+						templateWorld(taken, Option.some(race.poolSize)).pipe(
+							Effect.flatMap((realized) => runWorldRace({ race, world: realized, note: k.note })),
+							Effect.provideService(Substrate, taken.substrate)
 						)
-					)
+					),
+					Effect.scoped
 				)
 			},
 		oracle: {

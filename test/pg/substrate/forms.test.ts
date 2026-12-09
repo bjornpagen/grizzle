@@ -153,7 +153,7 @@ export const aCaseOfFreshSubstratesAndAFullPoolDrawsFromItsWorkersOneBudget = pr
 				Effect.gen(function* () {
 					yield* Effect.forEach(
 						Arr.take([firstHeld, secondHeld, thirdHeld, fourthHeld], held),
-						(need) => Effect.scoped(Effect.asVoid(need)),
+						(need) => need.pipe(Effect.asVoid, Effect.scoped),
 						{ discard: true }
 					)
 					const taken = yield* Effect.forEach(
@@ -181,7 +181,9 @@ export const aCaseOfFreshSubstratesAndAFullPoolDrawsFromItsWorkersOneBudget = pr
 						"SELECT current_setting('max_connections')::int4 - current_setting('superuser_reserved_connections')::int4 - current_setting('reserved_connections')::int4",
 						[]
 					)
-					const admitted = Number(Option.getOrThrow(Option.flatMap(Arr.head(answered), Arr.head)))
+					const admitted = Number(
+						Arr.head(answered).pipe(Option.flatMap(Arr.head), Option.getOrThrow)
+					)
 					const { workers } = yield* worker
 					assert.deepEqual(
 						{
@@ -223,9 +225,9 @@ export const aCaseOfFreshSubstratesAndAFullPoolDrawsFromItsWorkersOneBudget = pr
 			},
 			{
 				file: "test/support/substrate/substrate.ts",
-				original: "\t\t\t\t\t\tconnect(cluster, {\n\t\t\t\t\t\t\tdatabase: database.name,\n",
+				original: "\t\t\t\tconnect(cluster, {\n\t\t\t\t\tdatabase: database.name,\n",
 				replacement:
-					"\t\t\t\t\t\tconnect(budgeted(cluster, connectionBudget(1)), {\n\t\t\t\t\t\t\tdatabase: database.name,\n",
+					"\t\t\t\tconnect(budgeted(cluster, connectionBudget(1)), {\n\t\t\t\t\tdatabase: database.name,\n",
 				why: "A worker's held clone draws its reset connection from a budget of its own, as a holder the worker's budget is widened for rather than one it counts, so the member serves more than the worker's budget states; the property fails at one held clone or more."
 			},
 			{
@@ -294,7 +296,7 @@ export const rolledBack = property.exhaust(finite(int(1, 4)), {
 	kills: [
 		{
 			file: "test/support/substrate/substrate.ts",
-			original: "\t\t\t\t\t\t\t{ sql: autovacuumOff(cloneTables), params: [] },\n",
+			original: "\t\t\t\t\t{ sql: autovacuumOff(cloneTables), params: [] },\n",
 			replacement: "",
 			why: "A clone's tables are left to autovacuum, as before: a VACUUM it starts on a table past its thresholds, every earlier case's rows dead and counted, writes the table's sizes into pg_class in place mid-case, and probe-share's judge read 384 rows at two shares against 192 at one under a 16-worker gate; the property fails, the clone's tables visited."
 		},

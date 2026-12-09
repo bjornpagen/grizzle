@@ -28,7 +28,7 @@ type Reading =
 	| "integer parameter"
 	| "list parameter"
 
-export type StoreCase = Readonly<{ reading: Reading; placement: Placement }>
+type StoreCase = Readonly<{ reading: Reading; placement: Placement }>
 
 export const storeSpace: FiniteSpace<StoreCase> = finite((source) => ({
 	reading: source.draw(

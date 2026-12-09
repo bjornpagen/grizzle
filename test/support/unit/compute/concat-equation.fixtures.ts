@@ -9,7 +9,15 @@ import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Formatter, Option, Predicate, Record as Rec, String as Str } from "effect"
+import {
+	Array as Arr,
+	Formatter,
+	Number as Num,
+	Option,
+	Predicate,
+	Record as Rec,
+	String as Str
+} from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -689,7 +697,7 @@ export const termBytes = (c: TermCase): number | undefined => {
 				: textBoundsOf(boundTypes[p.bound])?.bytes
 	)
 	const known = Arr.filter(bytes, Predicate.isNotUndefined)
-	return known.length === bytes.length ? Arr.reduce(known, 0, (sum, b) => sum + b) : undefined
+	return known.length === bytes.length ? Num.sumAll(known) : undefined
 }
 
 /** The term's plain meaning over a row: its parts' texts joined in order, NULL where any is. */

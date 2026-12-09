@@ -250,19 +250,17 @@ export const expectedSet = (load: Pairs, given: ReadonlyArray<DocumentPair>) =>
 
 /** The set the loader makes of the pairs as given, read in the fields the specification states. */
 export const actualSet = (load: Pairs, given: ReadonlyArray<DocumentPair>) =>
-	Effect.map(
-		Effect.exit(
-			makeDocumentSet(given, {
-				entry: {
-					document: fixedDocumentUri(
-						load.entry.kind === "named" ? uriText(load.entry.uri) : unnamedEntry
-					),
-					file: Option.none()
-				},
-				refRoot: Option.none()
-			})
-		),
-		(exit): Made =>
+	makeDocumentSet(given, {
+		entry: {
+			document: fixedDocumentUri(
+				load.entry.kind === "named" ? uriText(load.entry.uri) : unnamedEntry
+			),
+			file: Option.none()
+		},
+		refRoot: Option.none()
+	}).pipe(
+		Effect.exit,
+		Effect.map((exit): Made =>
 			Exit.match(exit, {
 				onSuccess: (set): Made => ({
 					kind: "set",
@@ -275,23 +273,27 @@ export const actualSet = (load: Pairs, given: ReadonlyArray<DocumentPair>) =>
 					}))
 				}),
 				onFailure: (cause): Made =>
-					Option.match(Cause.findErrorOption(cause), {
-						onNone: () => ({
-							kind: "refused",
-							code: "a defect",
-							scope: "",
-							document: "",
-							hint: ""
-						}),
-						onSome: (refusal) => ({
-							kind: "refused",
-							code: refusal.diagnostic.code,
-							scope: refusal.diagnostic.scope,
-							document: String(refusal.diagnostic.document),
-							hint: refusal.diagnostic.hint ?? ""
+					cause.pipe(
+						Cause.findErrorOption,
+						Option.match({
+							onNone: () => ({
+								kind: "refused",
+								code: "a defect",
+								scope: "",
+								document: "",
+								hint: ""
+							}),
+							onSome: (refusal) => ({
+								kind: "refused",
+								code: refusal.diagnostic.code,
+								scope: refusal.diagnostic.scope,
+								document: String(refusal.diagnostic.document),
+								hint: refusal.diagnostic.hint ?? ""
+							})
 						})
-					})
+					)
 			})
+		)
 	)
 
 export type PairsFeature =

@@ -594,7 +594,10 @@ const unsafe = regex("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Cs}]", "u")
 const isOneSafeLine = (value: string): boolean => !unsafe.test(value)
 
 const propertyOf = (pointer: string): string =>
-	Pointers.unescapeToken(Option.getOrElse(Arr.get(Str.split("/")(pointer), 1), () => ""))
+	Arr.get(Str.split("/")(pointer), 1).pipe(
+		Option.getOrElse(() => ""),
+		Pointers.unescapeToken
+	)
 
 type Choice = "deepObjectBrackets" | "deepObjectScalars"
 

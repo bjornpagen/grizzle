@@ -674,10 +674,10 @@ const partOf = (part: Part): Multipart.Part => {
 const bodyRequest = (body: Body, read: Ref.Ref<boolean>) => {
 	const post = HttpClientRequest.post("/items")
 	const streamed = (stream: Stream.Stream<Uint8Array>, media: string, length: number) =>
-		Effect.succeed(HttpClientRequest.setBody(post, HttpBody.stream(stream, media, length)))
+		post.pipe(HttpClientRequest.setBody(HttpBody.stream(stream, media, length)), Effect.succeed)
 	switch (body.kind) {
 		case "text in memory":
-			return Effect.succeed(HttpClientRequest.bodyText(post, textOf(body.text), body.media))
+			return post.pipe(HttpClientRequest.bodyText(textOf(body.text), body.media), Effect.succeed)
 		case "text from a file": {
 			const text = textOf(body.text)
 			return streamed(
@@ -687,18 +687,19 @@ const bodyRequest = (body: Body, read: Ref.Ref<boolean>) => {
 			)
 		}
 		case "stdin":
-			return Effect.succeed(
+			return post.pipe(
 				HttpClientRequest.setBody(
-					post,
 					HttpBody.stream(
-						Stream.fromEffect(Effect.as(Ref.set(read, true), bytes("stdin"))),
+						read.pipe(Ref.set(true), Effect.as(bytes("stdin")), Stream.fromEffect),
 						body.media
 					)
-				)
+				),
+				Effect.succeed
 			)
 		case "binary in memory":
-			return Effect.succeed(
-				HttpClientRequest.bodyUint8Array(post, filled(body.size), "application/octet-stream")
+			return post.pipe(
+				HttpClientRequest.bodyUint8Array(filled(body.size), "application/octet-stream"),
+				Effect.succeed
 			)
 		case "binary from a file":
 			return streamed(Stream.make(filled(body.size)), body.media, body.size)
@@ -921,7 +922,7 @@ export const expectedDecorated = (decorated: Decorated): string => {
 	})
 	return printOf(`GET https://api.example.com/v1/items${query} HTTP/1.1`, [
 		...cookie,
-		...Option.toArray(Option.map(decorated.header, headerShown)),
+		...decorated.header.pipe(Option.map(headerShown), Option.toArray),
 		...FIXED_HEADERS,
 		PRINTED.bearerAuth
 	])
@@ -1145,7 +1146,7 @@ const errorFieldsOf = (parsed: unknown): Option.Option<ErrorFields> =>
 
 /** A JSON error line's error: its text parsed, then read; none when the line is not one. */
 export const errorLineOf = (line: string): Option.Option<ErrorFields> =>
-	Option.flatMap(Result.getSuccess(parseJson(line)), errorFieldsOf)
+	parseJson(line).pipe(Result.getSuccess, Option.flatMap(errorFieldsOf))
 
 /** The placeholders a one-character run emits: its scheme's, and the bare one. */
 const TOKENS: Arr.NonEmptyReadonlyArray<string> = [WRITTEN, BARE]

@@ -227,7 +227,7 @@ export const aLiveAnswerOverTheProtocolsResultsSendsReadyOnlyAfterItsCOMMITAnswe
 					const once = yield* onceOf(calls, input)
 					assert.ok(Exit.isFailure(once), "once fails as its answer did")
 					const onceError = Exit.isFailure(once)
-						? Option.getOrUndefined(Exit.findErrorOption(once))
+						? once.pipe(Exit.findErrorOption, Option.getOrUndefined)
 						: undefined
 					assert.equal(onceError?._tag, expected, "once's error is the answer's")
 				})

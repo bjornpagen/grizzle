@@ -252,8 +252,11 @@ const laidOutIn = (
 	directory: string,
 	entries: ReadonlyArray<string>
 ): Effect.Effect<ReadonlyArray<LaidOutFile>, CliError> =>
-	Effect.mapError(Effect.fromResult(toResult(laidOutFiles(entries))), (broken) =>
-		strayIn(schema, { kind: "brokenParts", directory, file: broken.name })
+	toResult(laidOutFiles(entries)).pipe(
+		Effect.fromResult,
+		Effect.mapError((broken) =>
+			strayIn(schema, { kind: "brokenParts", directory, file: broken.name })
+		)
 	)
 
 const readFolder = Effect.fnUntraced(function* (schema: string, directory: string, name: string) {
@@ -421,7 +424,8 @@ const readSchemaDirectory = Effect.fn("readSchemaTree")(
 	},
 	(effect, schema, directory) =>
 		Effect.catchTags(effect, {
-			PlatformError: (cause) => Effect.fail(cliError(new TreeUnread({ schema, directory, cause }))),
+			PlatformError: (cause) =>
+				new TreeUnread({ schema, directory, cause }).pipe(cliError, Effect.fail),
 			NotUtf8: (cause) => Effect.fail(strayIn(schema, { kind: "notUtf8", file: cause.path }))
 		})
 )
@@ -466,7 +470,7 @@ export const unsplitWithin = (
 		({ file, text }) => {
 			const bytes = textBytes(text)
 			return bytes > bound
-				? Effect.fail(cliError(new FileTooLarge({ schema, file, bytes, bound })))
+				? new FileTooLarge({ schema, file, bytes, bound }).pipe(cliError, Effect.fail)
 				: Effect.void
 		},
 		{ discard: true }
@@ -530,14 +534,14 @@ export const stagingArea = Effect.fn("stagingArea")(
 			)
 		const removed = fs.remove(scratch, { recursive: true, force: true })
 		yield* Effect.addFinalizer(() =>
-			Effect.ignore(Effect.andThen(removed, Effect.forEach(made, emptied, { discard: true })))
+			removed.pipe(Effect.andThen(Effect.forEach(made, emptied, { discard: true })), Effect.ignore)
 		)
 		yield* removed
 		return { directory, scratch }
 	},
 	(effect, schema, directory) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			Effect.fail(cliError(new TreeUnread({ schema, directory, cause })))
+			new TreeUnread({ schema, directory, cause }).pipe(cliError, Effect.fail)
 		)
 )
 
@@ -566,7 +570,7 @@ export const stageFolder = Effect.fn("stageFolder")(
 	},
 	(effect, schema, ...[, folder]) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			Effect.fail(cliError(new FolderUnwritten({ schema, folder: folder.name, cause })))
+			new FolderUnwritten({ schema, folder: folder.name, cause }).pipe(cliError, Effect.fail)
 		)
 )
 
@@ -595,7 +599,7 @@ export const commitFolder = Effect.fn("commitFolder")(
 	},
 	(effect, schema, ...[, name]) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			Effect.fail(cliError(new FolderUnwritten({ schema, folder: name, cause })))
+			new FolderUnwritten({ schema, folder: name, cause }).pipe(cliError, Effect.fail)
 		)
 )
 
@@ -628,7 +632,7 @@ export const stageSnapshotFiles = Effect.fn("stageSnapshotFiles")(
 	},
 	(effect, schema) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			Effect.fail(cliError(new SnapshotUnwritten({ schema, cause })))
+			new SnapshotUnwritten({ schema, cause }).pipe(cliError, Effect.fail)
 		)
 )
 
@@ -666,7 +670,7 @@ export const commitSnapshotFiles = Effect.fn("commitSnapshotFiles")(
 	},
 	(effect, schema) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			Effect.fail(cliError(new SnapshotUnwritten({ schema, cause })))
+			new SnapshotUnwritten({ schema, cause }).pipe(cliError, Effect.fail)
 		)
 )
 
@@ -689,7 +693,7 @@ export const stageLoginFile = Effect.fn("stageLoginFile")(
 	},
 	(effect, schema, kind) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			Effect.fail(cliError(new ServedUnwritten({ schema, kind, cause })))
+			new ServedUnwritten({ schema, kind, cause }).pipe(cliError, Effect.fail)
 		)
 )
 
@@ -734,6 +738,6 @@ export const commitLoginFiles = Effect.fn("commitLoginFiles")(
 	},
 	(effect, schema, kind) =>
 		Effect.catchTag(effect, "PlatformError", (cause) =>
-			Effect.fail(cliError(new ServedUnwritten({ schema, kind, cause })))
+			new ServedUnwritten({ schema, kind, cause }).pipe(cliError, Effect.fail)
 		)
 )

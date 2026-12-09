@@ -1,6 +1,6 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { regex } from "arkregex"
-import { Array as Arr, Option, Record as Rec, Result, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Record as Rec, Result, String as Str } from "effect"
 import type { NodeId, ParamId } from "#compiler/core/ids.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import {
@@ -1893,7 +1893,7 @@ export class Reference {
 		}
 		const fraction = (e: ScalarExpr): number => {
 			const f = this.expr(e, scope)
-			if (typeof f !== "number" || !(f >= 0 && f <= 1)) {
+			if (typeof f !== "number" || !Num.between(f, { minimum: 0, maximum: 1 })) {
 				referenceUnsupported(`a fraction outside 0 to 1 of ${node.id}`)
 			}
 			return f
@@ -2183,12 +2183,9 @@ export class Reference {
 		}
 		return Option.some(
 			Arr.map(node.heading, (c) =>
-				Option.getOrThrowWith(
-					Option.flatMap(
-						Arr.findFirst(node.vars, (d) => d.name === c.name),
-						(v) => Option.fromUndefinedOr(values.get(v))
-					),
-					() => referenceUnsupported(`a value for the variable ${c.name}`)
+				Arr.findFirst(node.vars, (d) => d.name === c.name).pipe(
+					Option.flatMap((v) => Option.fromUndefinedOr(values.get(v))),
+					Option.getOrThrowWith(() => referenceUnsupported(`a value for the variable ${c.name}`))
 				)
 			)
 		)
@@ -2208,8 +2205,8 @@ export class Reference {
 			return Arr.filter(left.rows, (row) => {
 				const tuple = tupleOf(left, row)
 				const rel = this.eval(node.right, bind(scope, [[node.left.id, tuple]]))
-				const found = Option.match(
-					Option.flatMap(matches, (keys) =>
+				const found = matches.pipe(
+					Option.flatMap((keys) =>
 						Option.map(
 							keyOf(plan.pairs, (p) => valueAt(row, p.left)),
 							(probe) => {
@@ -2218,7 +2215,7 @@ export class Reference {
 							}
 						)
 					),
-					{
+					Option.match({
 						onSome: (has) => has,
 						onNone: () =>
 							Arr.some(rel.rows, (r) =>
@@ -2226,7 +2223,7 @@ export class Reference {
 									equal(valueAt(row, p.left), valueAt(r, p.right), p.type)
 								)
 							)
-					}
+					})
 				)
 				return found === keep
 			})

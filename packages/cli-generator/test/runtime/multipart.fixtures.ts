@@ -21,6 +21,7 @@ import {
 import { regex } from "arkregex"
 import {
 	Array as Arr,
+	Number as Num,
 	Option,
 	Predicate,
 	Record as Rec,
@@ -307,9 +308,9 @@ export const readMultipart = (
 				const nested = Arr.findFirstWithIndex(head, (line) =>
 					Option.fromNullishOr(nestedType.exec(line))
 				)
-				return Option.match(
-					Option.map(nested, ([[, kind, inner], at]) => [at, kind, inner] as const),
-					{
+				return nested.pipe(
+					Option.map(([[, kind, inner], at]) => [at, kind, inner] as const),
+					Option.match({
 						onNone: () => Option.some<Section>({ head, body: { kind: "bytes", bytes: rest } }),
 						onSome: ([at, kind, inner]) =>
 							Option.map(readMultipart(rest, inner, false), (sections): Section => ({
@@ -318,7 +319,7 @@ export const readMultipart = (
 								),
 								body: { kind: "nested", sections }
 							}))
-					}
+					})
 				)
 			})
 		)
@@ -956,17 +957,19 @@ export const mixedModel = (mixed: MixedCase): Written => {
 		Option.getOrElse(mixed.maxParts, () => Number.POSITIVE_INFINITY)
 	)
 	if (
-		mixed.bodies.length > most ||
-		mixed.bodies.length < Option.getOrElse(mixed.minParts, () => 0)
+		!Num.between(mixed.bodies.length, {
+			minimum: Option.getOrElse(mixed.minParts, () => 0),
+			maximum: most
+		})
 	) {
 		return { kind: "refused", flag: Option.some("part") }
 	}
 	return {
 		kind: "sections",
 		sections: Arr.map(mixed.bodies, (body, at): Section => {
-			const encoding: Multipart.PartEncoding = Option.getOrElse(
-				Option.orElse(Arr.get(mixed.prefix, at), () => mixed.item),
-				(): Multipart.PartEncoding => ({})
+			const encoding: Multipart.PartEncoding = Arr.get(mixed.prefix, at).pipe(
+				Option.orElse(() => mixed.item),
+				Option.getOrElse((): Multipart.PartEncoding => ({}))
 			)
 			const bytes = Uint8Array.from(Arr.flatMap(body.chunks, (chunk) => Arr.fromIterable(chunk)))
 			const base64 = encoding.contentEncoding === "base64"
@@ -1271,9 +1274,9 @@ export const assertOptions = (form: AssertCase): Serialize.FormSchemaOptions => 
 						part.kind === "nested"
 							? flagOf([
 									part.name,
-									Option.getOrElse(
-										Option.map(Arr.head(part.members), (member) => member.name),
-										() => ""
+									Arr.head(part.members).pipe(
+										Option.map((member) => member.name),
+										Option.getOrElse(() => "")
 									)
 								])
 							: flagOf([part.name])
@@ -1419,7 +1422,10 @@ const leafFailure = (
 	}
 	const value = repeats(leaf.kind)
 		? Arr.map(read, (one) => one.value)
-		: Option.getOrUndefined(Option.map(Arr.head(read), (one) => one.value))
+		: Arr.head(read).pipe(
+				Option.map((one) => one.value),
+				Option.getOrUndefined
+			)
 	return satisfies(leaf.kind, value) ? Option.none() : Option.some([path, true] as const)
 }
 
@@ -1465,7 +1471,10 @@ export const assertModel = (form: AssertCase): Verdict => {
 							[
 								[
 									part.name,
-									...Option.toArray(Option.map(Arr.head(part.members), (member) => member.name))
+									...Arr.head(part.members).pipe(
+										Option.map((member) => member.name),
+										Option.toArray
+									)
 								],
 								false
 							] as const

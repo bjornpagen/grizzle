@@ -73,8 +73,8 @@ export const aTextSplitAtItsLastSeparatorIsTheTextAroundJavaScriptsLastIndexOfAn
 		check:
 			({ fixture }, k: Case<LastSplitFeature>) =>
 			(c: LastSplitCase) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(LastSplits, {}, lastSplitsInstall, taken)
@@ -116,10 +116,10 @@ export const aTextSplitAtItsLastSeparatorIsTheTextAroundJavaScriptsLastIndexOfAn
 									})
 									assert.deepEqual(
 										splitsText(Arr.map(Arr.fromIterable(param), (r) => ({ id: 0, ...r }))),
-										splitsText(
-											Option.toArray(
-												Option.map(lastSplitOf(c.text, separators.slash), (r) => ({ id: 0, ...r }))
-											)
+										lastSplitOf(c.text, separators.slash).pipe(
+											Option.map((r) => ({ id: 0, ...r })),
+											Option.toArray,
+											splitsText
 										),
 										`the split of the parameter ${jsonText(c.text)} at its last slash`
 									)
@@ -153,7 +153,8 @@ export const aTextSplitAtItsLastSeparatorIsTheTextAroundJavaScriptsLastIndexOfAn
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

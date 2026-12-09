@@ -30,7 +30,7 @@ import { constant, element, finite, type Gen, int, weighted } from "@bjornpagen/
 import { type Case, property } from "@bjornpagen/testing/property"
 import { floorSeed } from "@bjornpagen/testing/random"
 import { sample } from "@bjornpagen/testing/source"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Number as Num } from "effect"
 import { decidedDraw, runDecisionsGen } from "#test/support/worlds/drive/suite.ts"
 
 /**
@@ -134,7 +134,7 @@ export const aFreshRunsDrawsAreSpreadAsTheirGeneratorsAsk = property.exhaust(
 						const heavier = Arr.filter(runs, (run) => decidedDraw(run)(heavierGen)).length
 						const [least, most] = binomialBounds(SAMPLES, HEAVY / (HEAVY + 1), MISSED / 2)
 						assert.ok(
-							heavier >= least && heavier <= most,
+							Num.between(heavier, { minimum: least, maximum: most }),
 							`the heavier option is taken ${heavier} times of ${SAMPLES}, where a random search takes it ${least} to ${most} times but once in ${1 / MISSED}`
 						)
 						return
@@ -151,7 +151,7 @@ export const aFreshRunsDrawsAreSpreadAsTheirGeneratorsAsk = property.exhaust(
 						const both = Arr.filter(runs, (run) => decidedDraw(run)(bothHeavierGen)).length
 						const [least, most] = binomialBounds(SAMPLES, (HEAVY / (HEAVY + 1)) ** 2, MISSED / 2)
 						assert.ok(
-							both >= least && both <= most,
+							Num.between(both, { minimum: least, maximum: most }),
 							`two draws in turn both take the heavier option ${both} times of ${SAMPLES}, where a random search's independent draws do ${least} to ${most} times but once in ${1 / MISSED}`
 						)
 						return

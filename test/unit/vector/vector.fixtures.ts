@@ -11,7 +11,7 @@ import {
 	oneOf
 } from "@bjornpagen/testing/gen"
 import { float } from "@bjornpagen/testing/values"
-import { Array as Arr } from "effect"
+import { Array as Arr, Number as Num } from "effect"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { Distance } from "#compiler/public/compute.ts"
 import type { Vector } from "#compiler/public/fields.ts"
@@ -99,7 +99,10 @@ export const verdictOf = (
 	if (!buffer.every(Number.isFinite)) {
 		return { verdict: "vectorNonFinite", norm }
 	}
-	return { verdict: norm >= lowest && norm <= highest ? "admitted" : "vectorNorm", norm }
+	return {
+		verdict: Num.between(norm, { minimum: lowest, maximum: highest }) ? "admitted" : "vectorNorm",
+		norm
+	}
 }
 
 export type DomainFeature =

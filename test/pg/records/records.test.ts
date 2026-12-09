@@ -43,75 +43,75 @@ export const aRowAQueryFoundReadsBackFromItsRecordsExactlyAsTheQueryFoundIt = pr
 		check:
 			({ substrate }, c: Case<RecordsFeature>) =>
 			(cells) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							const { installed: done } = yield* installGenerated(
-								(name) => {
-									const levels = levelsOf(name, cells)
-									return { schema: levels.Den, logins: [levels.server] }
-								},
-								{ ambient: ordinarySession, label: "records" }
-							)
-							const rebuilt = levelsOf(done.schema, cells)
-							const db = yield* openServedDb(done, rebuilt.server.roles.app, {})
-							const programs = Rcd.fromEntries([
-								["items", ChangeSet.empty(rebuilt.Den).insert(Item, [])],
-								...Arr.flatMap(rebuilt.queries, (q, i) => [[`q${i}`, q] as const]),
-								...Arr.flatMap(rebuilt.found, (f, i) => [
-									[`insert${i}`, ChangeSet.empty(rebuilt.Den).insert(f.row, [])] as const
-								]),
-								...Arr.flatMap(rebuilt.reads, (read, i) => [[`read${i}`, read] as const])
-							])
-							const served = yield* db.serve(programs)
-							yield* writeOnce(member(served, "items"))({
-								params: {},
-								facts: { insert: { Item: itemFacts } }
-							})
-							for (const [i, cell] of cells.entries()) {
-								const what = `the records of ${Formatter.format(cell)}`
-								for (const column of cell.columns) {
-									c.note(`stores ${column}`)
-								}
-								if (cell.kind === "find" && cell.literal !== undefined) {
-									c.note(`writes a ${literalKindOf(cell.literal)} literal`)
-								}
-								if (cell.kind === "union") {
-									c.note(`stores a union's ${literalKindOf(cell.literals[0])} literals`)
-								}
-								if (cell.kind === "sum") {
-									c.note("stores a computed numeric")
-								}
-								const found = yield* readOnce(member(served, `q${i}`))({ params: {}, facts: {} })
-								const records = rebuilt.found[i]
-								if (records === undefined) {
-									return assert.fail(`${what}: no records`)
-								}
-								const insert: Readonly<Record<string, ReadonlyArray<unknown>>> = recordsFacts(
-									rebuilt.Den,
-									records
-								)(Arr.map(found, (row, at) => [{ at: BigInt(at) }, row] as const))
-								const rows = insert[records.row.name] ?? []
-								yield* writeOnce(member(served, `insert${i}`))({
-									params: {},
-									facts: { insert: { [records.row.name]: rows } }
-								})
-								for (const [at, row] of found.entries()) {
-									const back = yield* readOnce(member(served, `read${i}`))({
-										params: { at: BigInt(at) },
-										facts: {}
-									})
-									assert.deepEqual(
-										back,
-										[row],
-										`${what}: the row at ${at} reads back as the query found it`
-									)
-								}
-							}
+				Effect.gen(function* () {
+					const { installed: done } = yield* installGenerated(
+						(name) => {
+							const levels = levelsOf(name, cells)
+							return { schema: levels.Den, logins: [levels.server] }
+						},
+						{ ambient: ordinarySession, label: "records" }
+					)
+					const rebuilt = levelsOf(done.schema, cells)
+					const db = yield* openServedDb(done, rebuilt.server.roles.app, {})
+					const programs = Rcd.fromEntries([
+						["items", ChangeSet.empty(rebuilt.Den).insert(Item, [])],
+						...Arr.flatMap(rebuilt.queries, (q, i) => [[`q${i}`, q] as const]),
+						...Arr.flatMap(rebuilt.found, (f, i) => [
+							[`insert${i}`, ChangeSet.empty(rebuilt.Den).insert(f.row, [])] as const
+						]),
+						...Arr.flatMap(rebuilt.reads, (read, i) => [[`read${i}`, read] as const])
+					])
+					const served = yield* db.serve(programs)
+					yield* writeOnce(member(served, "items"))({
+						params: {},
+						facts: { insert: { Item: itemFacts } }
+					})
+					for (const [i, cell] of cells.entries()) {
+						const what = `the records of ${Formatter.format(cell)}`
+						for (const column of cell.columns) {
+							c.note(`stores ${column}`)
+						}
+						if (cell.kind === "find" && cell.literal !== undefined) {
+							c.note(`writes a ${literalKindOf(cell.literal)} literal`)
+						}
+						if (cell.kind === "union") {
+							c.note(`stores a union's ${literalKindOf(cell.literals[0])} literals`)
+						}
+						if (cell.kind === "sum") {
+							c.note("stores a computed numeric")
+						}
+						const found = yield* readOnce(member(served, `q${i}`))({ params: {}, facts: {} })
+						const records = rebuilt.found[i]
+						if (records === undefined) {
+							return assert.fail(`${what}: no records`)
+						}
+						const insert: Readonly<Record<string, ReadonlyArray<unknown>>> = recordsFacts(
+							rebuilt.Den,
+							records
+						)(Arr.map(found, (row, at) => [{ at: BigInt(at) }, row] as const))
+						const rows = insert[records.row.name] ?? []
+						yield* writeOnce(member(served, `insert${i}`))({
+							params: {},
+							facts: { insert: { [records.row.name]: rows } }
 						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+						for (const [at, row] of found.entries()) {
+							const back = yield* readOnce(member(served, `read${i}`))({
+								params: { at: BigInt(at) },
+								facts: {}
+							})
+							assert.deepEqual(
+								back,
+								[row],
+								`${what}: the row at ${at} reads back as the query found it`
+							)
+						}
+					}
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: { kind: "second-implementation", name: "the query's own read of Item" },
 		show: Formatter.format,

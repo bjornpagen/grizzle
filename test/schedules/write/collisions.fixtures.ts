@@ -294,12 +294,12 @@ export const judge = (
 		}
 	}
 	const conflicts = Arr.filter(call, (r) =>
-		Option.match(
-			Option.orElse(rowAt(visible, r), () => rowAt(flight, r)),
-			{
+		rowAt(visible, r).pipe(
+			Option.orElse(() => rowAt(flight, r)),
+			Option.match({
 				onNone: () => false,
 				onSome: (occupant) => !samePayload(occupant, r)
-			}
+			})
 		)
 	)
 	if (Arr.isReadonlyArrayNonEmpty(conflicts)) {
@@ -409,12 +409,9 @@ export const storedSitting = (row: ReadonlyArray<string>): SittingRow => ({
 /** A relation's added count in an accepted outcome, none where it adds none. */
 export const addedTo = (outcome: WriteAnswer<WriteOutcome<unknown>>, relation: string): bigint =>
 	outcome._tag === "accepted"
-		? Option.getOrElse(
-				Option.map(
-					Arr.findFirst(outcome.counts, (c) => c.relation === relation),
-					(c) => c.added
-				),
-				() => 0n
+		? Arr.findFirst(outcome.counts, (c) => c.relation === relation).pipe(
+				Option.map((c) => c.added),
+				Option.getOrElse(() => 0n)
 			)
 		: 0n
 

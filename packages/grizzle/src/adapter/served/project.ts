@@ -397,19 +397,16 @@ const roleOf = (
 		const name = role.role.name
 		const forms = yield* Result.all(
 			Arr.map(role.workload, (member) =>
-				Result.flatMap(
-					Result.mapError(
-						toResult(
-							catchRefusal(() => memberOf(member, footprints, role.artifacts.names, role.resolve))
-						),
-						(error): RefusedProgram => ({
-							_tag: "RefusedProgram",
-							role: name,
-							program: member.name,
-							error
-						})
-					),
-					(served) => served
+				toResult(
+					catchRefusal(() => memberOf(member, footprints, role.artifacts.names, role.resolve))
+				).pipe(
+					Result.mapError((error): RefusedProgram => ({
+						_tag: "RefusedProgram",
+						role: name,
+						program: member.name,
+						error
+					})),
+					Result.flatMap((served) => served)
 				)
 			)
 		)

@@ -871,12 +871,9 @@ const stepped = (
 	const open = (): number => {
 		sit()
 		const n =
-			Option.getOrElse(
-				Option.map(
-					Arr.findLast(m.sessions, (s) => s.child === child && s.item === item),
-					(s) => s.n
-				),
-				() => 0
+			Arr.findLast(m.sessions, (s) => s.child === child && s.item === item).pipe(
+				Option.map((s) => s.n),
+				Option.getOrElse(() => 0)
 			) + 1
 		sql.push(
 			`INSERT INTO ${names.table(ItemSession)} (child, package, item, n, stage) VALUES (${child}, 1, ${item}, ${n}, ${stage})`
@@ -886,12 +883,9 @@ const stepped = (
 	}
 	/** The learner's last item session of the item in the sitting, opened where none stands. */
 	const itemSession = (): number =>
-		Option.getOrElse(
-			Option.map(
-				Arr.findLast(m.sessions, (s) => s.child === child && s.item === item && s.stage === stage),
-				(s) => s.n
-			),
-			open
+		Arr.findLast(m.sessions, (s) => s.child === child && s.item === item && s.stage === stage).pipe(
+			Option.map((s) => s.n),
+			Option.getOrElse(open)
 		)
 	/** An attempt of that item session, at the instant. */
 	const attempt = (): { readonly n: number } => {
@@ -1288,8 +1282,9 @@ const removal = (
 			const endedIn = (x: { readonly child: number; readonly stage: number; readonly k: number }) =>
 				Arr.some(m.ends, (e) => e.child === x.child && e.stage === x.stage && e.k === x.k)
 			const ofChild = Arr.filter(m.suspensions, (x) => x.child === step.child)
-			const row = Option.getOrUndefined(
-				Option.orElse(Arr.findLast(ofChild, endedIn), () => Arr.last(ofChild))
+			const row = Arr.findLast(ofChild, endedIn).pipe(
+				Option.orElse(() => Arr.last(ofChild)),
+				Option.getOrUndefined
 			)
 			return row === undefined
 				? undefined

@@ -118,11 +118,9 @@ const childCounts = (ref: Reference, a: NodeOf<"Attach">): ReadonlyArray<number>
 				a.parent.id,
 				{
 					get: (name: string) =>
-						Option.getOrUndefined(
-							Option.flatMap(
-								Arr.findFirstIndex(parent.heading, (h) => h.name === name),
-								(column) => Option.fromNullishOr(prow[column])
-							)
+						Arr.findFirstIndex(parent.heading, (h) => h.name === name).pipe(
+							Option.flatMap((column) => Option.fromNullishOr(prow[column])),
+							Option.getOrUndefined
 						),
 					has: (name: string) => Arr.some(parent.heading, (h) => h.name === name)
 				}

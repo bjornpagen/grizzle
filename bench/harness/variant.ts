@@ -1,6 +1,15 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { type Equivalence, exact, ordered, set } from "@bjornpagen/testing/oracle"
-import { Array as Arr, Data, Effect, Formatter, Option, type Ordering, Result } from "effect"
+import {
+	Array as Arr,
+	Data,
+	Effect,
+	Formatter,
+	Number as Num,
+	Option,
+	type Ordering,
+	Result
+} from "effect"
 import { type Summary, summarizePhases } from "#bench/cold/stats.ts"
 import {
 	type Explained,
@@ -268,7 +277,7 @@ export const measureVariant = Effect.fn("measureVariant")(function* (
 	const firstClock = new PhaseClock()
 	const firstStart = performance.now()
 	const firstRows = yield* execute(session, spec, firstClock)
-	const firstMs = Math.round((performance.now() - firstStart) * 1000) / 1000
+	const firstMs = Num.round(performance.now() - firstStart, 3)
 	for (let i = 0; i < options.warmup; i++) {
 		yield* execute(session, spec, new PhaseClock())
 	}
@@ -330,7 +339,7 @@ export interface VariantComparison {
 }
 
 const ratio = (a: number, b: number): number =>
-	b === 0 ? (a === 0 ? 1 : Number.POSITIVE_INFINITY) : a / b
+	Num.divide(a, b).pipe(Option.getOrElse(() => (a === 0 ? 1 : Number.POSITIVE_INFINITY)))
 
 const sumP50 = (plans: ReadonlyArray<PlanSummary>, f: (p: PlanSummary) => Summary): number =>
 	Arr.reduce(plans, 0, (sum, p) => sum + f(p).p50)
@@ -344,7 +353,7 @@ const executeP50 = (m: VariantMeasure): number => {
 	return executeMs.p50
 }
 
-const round = (x: number): number => (Number.isFinite(x) ? Math.round(x * 1000) / 1000 : x)
+const round = (x: number): number => (Number.isFinite(x) ? Num.round(x, 3) : x)
 
 export const compareVariants = (
 	left: VariantMeasure,

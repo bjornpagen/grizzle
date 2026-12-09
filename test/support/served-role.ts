@@ -101,17 +101,17 @@ export const runEntry = <R>(
 				inputs.witness
 			)
 		}
-		return yield* Effect.scoped(
-			Effect.flatMap(
-				Effect.mapError(ctx.pool.lease, (reason) => new TransportFailure({ reason })),
-				(session) =>
-					runWrite(
-						session,
-						dbChangeFrame(ctx, entry.program.immediate, entry.program.advice),
-						entry,
-						inputs,
-						reads.success
-					)
-			)
+		return yield* ctx.pool.lease.pipe(
+			Effect.mapError((reason) => new TransportFailure({ reason })),
+			Effect.flatMap((session) =>
+				runWrite(
+					session,
+					dbChangeFrame(ctx, entry.program.immediate, entry.program.advice),
+					entry,
+					inputs,
+					reads.success
+				)
+			),
+			Effect.scoped
 		)
 	})

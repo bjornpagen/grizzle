@@ -74,21 +74,21 @@ const dbClaims = (
 	contexts: ReadonlyArray<TypedContext>,
 	opening: Opening
 ): Effect.Effect<Claims, OpenError> =>
-	Effect.mapError(
-		Effect.flatMap(Effect.fromResult(attestedFacts(contexts, opening.attested)), (attested) => {
+	attestedFacts(contexts, opening.attested).pipe(
+		Effect.fromResult,
+		Effect.flatMap((attested) => {
 			const check = sessions.token
 			if (Option.isNone(opening.token) || check.kind === "none") {
 				return Effect.succeed(claimsOf(noFacts, attested, noExpiry))
 			}
 			return Effect.flatMap(verified(check.verify, opening.token.value), (payload) =>
-				Effect.fromResult(
-					Result.map(tokenFacts(contexts, payload), ({ facts, expiry }) =>
-						claimsOf(facts, attested, expiry)
-					)
+				tokenFacts(contexts, payload).pipe(
+					Result.map(({ facts, expiry }) => claimsOf(facts, attested, expiry)),
+					Effect.fromResult
 				)
 			)
 		}),
-		(reason) => new OpenError({ reason })
+		Effect.mapError((reason) => new OpenError({ reason }))
 	)
 
 /**

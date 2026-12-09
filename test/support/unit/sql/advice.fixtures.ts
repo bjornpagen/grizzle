@@ -3,7 +3,7 @@
 
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import type { IndexMethod } from "#compiler/core/identity.ts"
 import { indexRef, type IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
@@ -214,10 +214,10 @@ export const atomText = (a: Atom): string =>
 /** Whether a code unit stands in a bare word of the advice scanner's (pgpa_scanner.l identifier): a letter or `_`, and
  * past its first a digit or `$` too. */
 const wordUnit = (unit: number, first: boolean): boolean =>
-	(unit >= 0x41 && unit <= 0x5a) ||
-	(unit >= 0x61 && unit <= 0x7a) ||
+	Num.between(unit, { minimum: 0x41, maximum: 0x5a }) ||
+	Num.between(unit, { minimum: 0x61, maximum: 0x7a }) ||
 	unit === 0x5f ||
-	(!first && ((unit >= 0x30 && unit <= 0x39) || unit === 0x24))
+	(!first && (Num.between(unit, { minimum: 0x30, maximum: 0x39 }) || unit === 0x24))
 
 /** A one-unit text's code unit. */
 const unitOf = (ch: string): number => Option.getOrElse(Str.charCodeAt(ch, 0), () => 0)

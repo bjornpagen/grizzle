@@ -293,13 +293,14 @@ export const lineInputOf = (sketch: LineSketch): DiagnosticInput => ({
 	element: sketch.element,
 	message: sketch.message,
 	openapi: "3.1.0",
-	operation: Option.getOrUndefined(
-		Option.map(sketch.operation, (operation) =>
+	operation: sketch.operation.pipe(
+		Option.map((operation) =>
 			Option.match(operation.operationId, {
 				onNone: () => ({ method: operation.method, path: operation.path }),
 				onSome: (operationId) => ({ method: operation.method, operationId, path: operation.path })
 			})
-		)
+		),
+		Option.getOrUndefined
 	),
 	pointer: formatPointer(tokensOf(sketch.place)),
 	scope: sketch.scope,

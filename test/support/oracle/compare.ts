@@ -216,7 +216,7 @@ interface StatementRepeat {
 }
 
 /** A run read past the rows its comparison admits (Extent past): its side, and the delivered rows admitted. */
-export interface PastRun {
+interface PastRun {
 	readonly side: string
 	readonly admitted: number
 }

@@ -336,13 +336,14 @@ const byMemberName = Order.mapInput(Order.String, (declared: Member) => declared
  */
 const objectReading = (node: JsonObject, names: ReadonlyMap<string, Identifier>): Read<Reading> =>
 	Result.flatMap(restOf(node, "additionalProperties", names), (additional) => {
-		const properties = Option.getOrElse(
-			Option.filter(keyword(node, "properties"), isObject),
-			() => ({})
+		const properties = keyword(node, "properties").pipe(
+			Option.filter(isObject),
+			Option.getOrElse(() => ({}))
 		)
-		const required = Arr.filter(
-			Option.getOrElse(Option.filter(keyword(node, "required"), isArray), () => []),
-			Predicate.isString
+		const required = keyword(node, "required").pipe(
+			Option.filter(isArray),
+			Option.getOrElse((): ReadonlyArray<Json> => []),
+			Arr.filter(Predicate.isString)
 		)
 		const others = additional === false ? never : additional
 		const declared = Arr.dedupe([...Record.keys(properties), ...required])
@@ -350,12 +351,16 @@ const objectReading = (node: JsonObject, names: ReadonlyMap<string, Identifier>)
 		return Result.map(
 			Result.all(
 				Arr.map(declared, (name) =>
-					Result.map(
-						Option.match(Record.get(properties, name), {
+					Record.get(properties, name).pipe(
+						Option.match({
 							onNone: () => Result.succeed(others),
 							onSome: (schema) => readingOf(schema, names)
 						}),
-						(reading): Member => ({ name, reading, required: Arr.contains(required, name) })
+						Result.map((reading): Member => ({
+							name,
+							reading,
+							required: Arr.contains(required, name)
+						}))
 					)
 				)
 			),
@@ -374,17 +379,20 @@ const objectReading = (node: JsonObject, names: ReadonlyMap<string, Identifier>)
 /** An array by `prefixItems` and `items`: a tuple where either fixes a position, else its items. */
 const arrayReading = (node: JsonObject, names: ReadonlyMap<string, Identifier>): Read<Reading> =>
 	Result.flatMap(restOf(node, "items", names), (rest) =>
-		Option.match(Option.filter(keyword(node, "prefixItems"), isArray), {
-			onNone: (): Read<Reading> =>
-				Result.succeed(
-					rest === false ? { _tag: "Tuple", prefix: [], rest } : { _tag: "Items", item: rest }
-				),
-			onSome: (items) =>
-				Result.map(
-					Result.all(Arr.map(items, (item) => readingOf(item, names))),
-					(prefix): Reading => ({ _tag: "Tuple", prefix, rest })
-				)
-		})
+		keyword(node, "prefixItems").pipe(
+			Option.filter(isArray),
+			Option.match({
+				onNone: (): Read<Reading> =>
+					Result.succeed(
+						rest === false ? { _tag: "Tuple", prefix: [], rest } : { _tag: "Items", item: rest }
+					),
+				onSome: (items) =>
+					Result.map(
+						Result.all(Arr.map(items, (item) => readingOf(item, names))),
+						(prefix): Reading => ({ _tag: "Tuple", prefix, rest })
+					)
+			})
+		)
 	)
 
 const typeReading = (
@@ -468,8 +476,11 @@ interface Listed {
 
 const listedReadings = (node: JsonObject): Read<ReadonlyArray<Listed>> => {
 	const lists = [
-		...Option.toArray(Option.map(keyword(node, "const"), (value): ReadonlyArray<Json> => [value])),
-		...Option.toArray(Option.filter(keyword(node, "enum"), isArray))
+		...keyword(node, "const").pipe(
+			Option.map((value): ReadonlyArray<Json> => [value]),
+			Option.toArray
+		),
+		...keyword(node, "enum").pipe(Option.filter(isArray), Option.toArray)
 	]
 
 	return Result.all(
@@ -497,11 +508,14 @@ const listReadings = (
 	name: string,
 	names: ReadonlyMap<string, Identifier>
 ): Read<Option.Option<ReadonlyArray<Reading>>> =>
-	Option.match(Option.filter(keyword(node, name), isArray), {
-		onNone: () => Result.succeed(Option.none()),
-		onSome: (schemas) =>
-			Result.map(Result.all(Arr.map(schemas, (schema) => readingOf(schema, names))), Option.some)
-	})
+	keyword(node, name).pipe(
+		Option.filter(isArray),
+		Option.match({
+			onNone: () => Result.succeed(Option.none()),
+			onSome: (schemas) =>
+				Result.map(Result.all(Arr.map(schemas, (schema) => readingOf(schema, names))), Option.some)
+		})
+	)
 
 /**
  * The keywords of one JSON type a schema holds: each limit that holds a number, `uniqueItems: true`, and a
@@ -512,12 +526,14 @@ const keywordReadings = (
 	names: ReadonlyMap<string, Identifier>
 ): Read<ReadonlyArray<Reading>> => {
 	const limits = Arr.flatMap(limitKeywords, (name) =>
-		Option.toArray(
-			Option.map(Option.filter(keyword(node, name), Predicate.isNumber), (limit): Reading => ({
+		keyword(node, name).pipe(
+			Option.filter(Predicate.isNumber),
+			Option.map((limit): Reading => ({
 				_tag: "Limit",
 				keyword: name,
 				limit
-			}))
+			})),
+			Option.toArray
 		)
 	)
 	const unique: ReadonlyArray<Reading> = Option.exists(
@@ -527,15 +543,15 @@ const keywordReadings = (
 		? [{ _tag: "UniqueItems" }]
 		: []
 
-	return Result.map(
-		Option.match(keyword(node, "propertyNames"), {
-			onNone: () => Result.succeed(anything),
+	return keyword(node, "propertyNames").pipe(
+		Option.match({
+			onNone: (): Read<Reading> => Result.succeed(anything),
 			onSome: (schema) =>
 				Result.map(readingOf(schema, names), (keys): Reading =>
 					keys._tag === "Anything" ? anything : { _tag: "PropertyNames", names: keys }
 				)
 		}),
-		(propertyNames) => [...limits, ...unique, propertyNames]
+		Result.map((propertyNames) => [...limits, ...unique, propertyNames])
 	)
 }
 
@@ -565,12 +581,12 @@ const schemaReading = (node: JsonObject, names: ReadonlyMap<string, Identifier>)
 				Arr.every(types, isScalarType) &&
 				Arr.every(listed, ({ values }) => Arr.every(values, (value) => conforms(types, value)))
 		)
-		const reference = yield* Option.match(
-			Option.filter(keyword(node, "$ref"), Predicate.isString),
-			{
+		const reference = yield* keyword(node, "$ref").pipe(
+			Option.filter(Predicate.isString),
+			Option.match({
 				onNone: () => Result.succeed(anything),
 				onSome: (ref) => referenceReading(ref, names)
-			}
+			})
 		)
 		const all = yield* listReadings(node, "allOf", names)
 		const anyOf = yield* listReadings(node, "anyOf", names)
@@ -580,11 +596,22 @@ const schemaReading = (node: JsonObject, names: ReadonlyMap<string, Identifier>)
 
 		return conjoin([
 			...Arr.map(listed, ({ reading }) => reading),
-			...(implied ? [] : Option.toArray(Option.map(typed, ({ reading }) => reading))),
+			...(implied
+				? []
+				: typed.pipe(
+						Option.map(({ reading }) => reading),
+						Option.toArray
+					)),
 			reference,
 			...Option.getOrElse(all, () => []),
-			...Option.toArray(Option.map(anyOf, (readings) => alternatives("anyOf", readings))),
-			...Option.toArray(Option.map(oneOf, (readings) => alternatives("oneOf", readings))),
+			...anyOf.pipe(
+				Option.map((readings) => alternatives("anyOf", readings)),
+				Option.toArray
+			),
+			...oneOf.pipe(
+				Option.map((readings) => alternatives("oneOf", readings)),
+				Option.toArray
+			),
 			...untyped,
 			...keywords
 		])

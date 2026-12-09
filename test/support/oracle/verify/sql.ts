@@ -79,7 +79,7 @@ const upperIdentifier = regex("^(?:_[0-9_]*)?[A-Z][A-Z0-9_]*$")
 const generatedColumnName = regex("^c(?:0|[1-9][0-9]*)$")
 
 /** A decimal literal's text: an optional minus, digits, and a fraction of digits after a point if any. */
-const decimalLiteral = regex("^-?[0-9]+(?:\\.[0-9]+)?$")
+const decimalLiteral: Readonly<RegExp> = regex("^-?[0-9]+(?:\\.[0-9]+)?$")
 
 /**
  * Each rule the audit reports under, by the error its violation is: SQL the discipline forbids is an unsupported

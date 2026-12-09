@@ -1,7 +1,7 @@
 /** What the properties of series.test.ts read: their spaces, the queries they compile and the brute force they judge by. */
 
 import { element, type FiniteSpace, finite, int } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
+import { Array as Arr, Number as EffectNumber } from "effect"
 import { Logic, Num, Time, Type } from "#compiler/public/compute.ts"
 import { domain, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -75,7 +75,9 @@ export const everyElementWithin = (k: ElementCase): boolean => {
 	const range = (low: number, high: number): ReadonlyArray<number> =>
 		Array.from({ length: Math.max(high - low + 1, 0) }, (_, i) => low + i)
 	return Arr.every(range(k.a, k.b), (lo) =>
-		Arr.every(range(k.c, k.d), (hi) => Arr.every(range(lo, hi), (x) => x >= k.l && x <= k.h))
+		Arr.every(range(k.c, k.d), (hi) =>
+			Arr.every(range(lo, hi), (x) => EffectNumber.between(x, { minimum: k.l, maximum: k.h }))
+		)
 	)
 }
 

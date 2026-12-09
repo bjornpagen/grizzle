@@ -49,8 +49,8 @@ export const aSettingThatHoldsNoClaimsDocumentIsRefusedAsAbsentAndNeverReadAsADo
 		check:
 			({ claims }, notes: Case<Setting>) =>
 			(setting) =>
-				Effect.scoped(
-					Effect.flatMap(claims, (taken) =>
+				claims.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								notes.note(setting)
@@ -133,7 +133,8 @@ export const aSettingThatHoldsNoClaimsDocumentIsRefusedAsAbsentAndNeverReadAsADo
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: { kind: "specification", name: "the setting's meaning restated (outcomeOf)" },
 		box: "every standing of the claims setting a reader of a context-reading entry reads under: never set, empty, emptied by its transaction's end, a document of no fact and one naming the stored seat's holder",

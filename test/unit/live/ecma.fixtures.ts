@@ -82,9 +82,9 @@ export const bmpLast = 0xffff
 
 /** Whether `text` ends in a code point past the Basic Multilingual Plane. */
 export const endsAstral = (text: string): boolean =>
-	Option.exists(
-		Option.flatMap(Arr.last(Arr.fromIterable(text)), Str.codePointAt(0)),
-		(cp) => cp > bmpLast
+	Arr.last(Arr.fromIterable(text)).pipe(
+		Option.flatMap(Str.codePointAt(0)),
+		Option.exists((cp) => cp > bmpLast)
 	)
 
 /**

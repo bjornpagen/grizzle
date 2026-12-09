@@ -93,8 +93,8 @@ export const countedSwapWithLast = family(
 					check:
 						({ mutable, immutable }, c: Case<CountedFeature>) =>
 						(sketch) =>
-							Effect.scoped(
-								Effect.flatMap(sketch.standing === "mutable" ? mutable : immutable, (taken) =>
+							(sketch.standing === "mutable" ? mutable : immutable).pipe(
+								Effect.flatMap((taken) =>
 									Effect.provideService(
 										Effect.gen(function* () {
 											const seat = yield* seatIn(taken, ["Owner", "Member"], `swap ${spec.label}`)
@@ -135,12 +135,9 @@ export const countedSwapWithLast = family(
 													message: `swap-with-last's statements leave ${Formatter.format(reached)}, not the reference fold ${Formatter.format(reference)}`
 												})
 											}
-											const host = Result.flatMap(
-												Result.fromOption(
-													Arr.head(change.after),
-													() => "swap-with-last leaves no family"
-												),
-												(fam) => hostFilled(f, fam)
+											const host = Arr.head(change.after).pipe(
+												Result.fromOption(() => "swap-with-last leaves no family"),
+												Result.flatMap((fam) => hostFilled(f, fam))
 											)
 											if (
 												Result.isFailure(host) ||
@@ -244,7 +241,8 @@ export const countedSwapWithLast = family(
 										Substrate,
 										taken.substrate
 									)
-								)
+								),
+								Effect.scoped
 							),
 					oracle: {
 						kind: "second-implementation",

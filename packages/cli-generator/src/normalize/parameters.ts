@@ -1047,14 +1047,16 @@ const read = (
 	const reference = referenceIn(resolution, use)
 	const target = follow(resolution, use)
 
-	return Result.fromOption(
-		Option.map(readAt(resolution, target, readParameter), (node) => ({
+	return readAt(resolution, target, readParameter).pipe(
+		Option.map((node) => ({
 			node,
 			reference,
 			related: reference === undefined ? [] : [target],
 			target
 		})),
-		() => new ParameterNotReadable({ pointer: site.pointer, reason: "not-a-parameter" })
+		Result.fromOption(
+			() => new ParameterNotReadable({ pointer: site.pointer, reason: "not-a-parameter" })
+		)
 	)
 }
 
@@ -1622,9 +1624,9 @@ const schemaMarked = (resolution: Resolution, key: CanonicalKey, seen: Set<strin
 				[
 					follow(resolution, key),
 					...Arr.flatMap(["allOf", "anyOf", "oneOf"] as const, (name) =>
-						Arr.map(
-							Option.getOrElse(node[name], () => []),
-							(_, index) => childKey(key, name, String(index))
+						node[name].pipe(
+							Option.getOrElse(() => []),
+							Arr.map((_, index) => childKey(key, name, String(index)))
 						)
 					)
 				],

@@ -65,7 +65,7 @@ export const aRulesJudgeReadsEachRelationAJoinItReadsHoldsByALookupARowWrittenWi
 			},
 			{
 				file: "test/support/substrate/substrate.ts",
-				original: "\t\t\t\tOption.toArray(Option.map(moved, rebuilt)),",
+				original: "\t\t\t\tmoved.pipe(Option.map(rebuilt), Option.toArray),",
 				replacement: "\t\t\t\tOption.toArray(Option.none<PgStatement>()),",
 				why: "A case's rolled-back rows, dead, stay in Node, Ref and Named, which hold the template's stored documents, as before: each extends the tables and their indexes for every later case on the worker, whose plans the planner prices at their density times every page, so a case's plan follows the cases before it (rule-binding's whole judge read 2,325 rows of a document of 64 nodes in ACCESS3's full run, its replay green); the reset cannot put the clone's standing back, and the property fails."
 			},

@@ -94,14 +94,10 @@ export const aServedChangeSetsSlotsWriteExactlyTheFactsEachCallSuppliesASlotItLe
 											"a ChangeSet with array members loads as a handle taking each call's facts"
 										)
 									}
-									const applied = yield* Effect.result(
-										writeAnswerOf(
-											writeOnce(memberCalls(db, change))({
-												params: {},
-												facts: plantedFacts(c, plant)
-											})
-										)
-									)
+									const applied = yield* writeOnce(memberCalls(db, change))({
+										params: {},
+										facts: plantedFacts(c, plant)
+									}).pipe(writeAnswerOf, Effect.result)
 									const everyRow = (name: string) =>
 										readOnce(memberCalls(db, member(loaded, name)))({ params: {}, facts: {} })
 									const storedItems = yield* everyRow("items")

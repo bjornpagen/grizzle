@@ -97,12 +97,9 @@ export class OracleSeat extends Context.Service<OracleSeat, OracleSeatShape>()(
 			failed: (refusal: Refusal<S | "reading">) => F,
 			body: (session: PgConnection) => Effect.Effect<A, E>
 		): Effect.Effect<A, E | F> =>
-			Effect.onExit(
-				Effect.andThen(
-					runStaged<S | "reading", F>(held.bare, [...readingOpened, ...opening], failed),
-					body(held.bare)
-				),
-				() => runStaged<S | "reading", F>(held.bare, readingUndone, failed)
+			runStaged<S | "reading", F>(held.bare, [...readingOpened, ...opening], failed).pipe(
+				Effect.andThen(body(held.bare)),
+				Effect.onExit(() => runStaged<S | "reading", F>(held.bare, readingUndone, failed))
 			)
 	})
 }

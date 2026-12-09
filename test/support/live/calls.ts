@@ -149,8 +149,8 @@ const inProcessCalls = (
 	Effect.map(Effect.context<DbLayerOf<AnyLogin>>(), (context) => {
 		const served = defined(file.roles[role], `the served role ${role}`)
 		const callsOf = (name: string): Effect.Effect<ServedCalls, CallError> =>
-			Effect.provideContext(
-				Effect.mapBoth(openServed(served, { token }), {
+			openServed(served, { token }).pipe(
+				Effect.mapBoth({
 					onFailure: openCallError,
 					onSuccess: (opened) =>
 						memberCalls(
@@ -161,7 +161,7 @@ const inProcessCalls = (
 							)
 						)
 				}),
-				context
+				Effect.provideContext(context)
 			)
 		return byName(callsOf)
 	})
@@ -184,18 +184,16 @@ const byName = (callsOf: (name: string) => Effect.Effect<ServedCalls, CallError>
 			member.shape === "write" ? member.once(input) : Effect.die(misnamed(name, "a read"))
 		),
 	watch: (name, input) =>
-		Stream.unwrap(
-			Effect.map(callsOf(name), (member): Stream.Stream<LiveValue, CallError> => {
-				switch (member.shape) {
-					case "list":
-						return readiesOf(member.watch(input))
-					case "answeredList":
-						return Stream.die(misnamed(name, "a read at its call's instant, never watched"))
-					case "write":
-						return Stream.die(misnamed(name, "a write"))
-				}
-			})
-		)
+		Effect.map(callsOf(name), (member): Stream.Stream<LiveValue, CallError> => {
+			switch (member.shape) {
+				case "list":
+					return readiesOf(member.watch(input))
+				case "answeredList":
+					return Stream.die(misnamed(name, "a read at its call's instant, never watched"))
+				case "write":
+					return Stream.die(misnamed(name, "a write"))
+			}
+		}).pipe(Stream.unwrap)
 })
 
 /** The wire digest a member's call names in its `grizzle-wire` header: the served file's, as a client holds it. */
@@ -235,8 +233,11 @@ const rawCall =
 				if (body === null) {
 					return Effect.die(new Error("an answer always has a body"))
 				}
-				return Effect.map(Effect.orDie(readStream(body, () => false)), (read) =>
-					Arr.map(read.events, (e): RawEvent => ({ type: e.event, data: e.data }))
+				return readStream(body, () => false).pipe(
+					Effect.orDie,
+					Effect.map((read) =>
+						Arr.map(read.events, (e): RawEvent => ({ type: e.event, data: e.data }))
+					)
 				)
 			}
 		)
@@ -296,10 +297,9 @@ const httpCalls = (
 			const shaped = shapedOf(name)
 			switch (shaped.shape) {
 				case "list":
-					return Stream.provideService(
-						Stream.map(shaped.calls.watch(input), (answered): LiveValue => answered.value),
-						HttpClient.HttpClient,
-						client
+					return shaped.calls.watch(input).pipe(
+						Stream.map((answered): LiveValue => answered.value),
+						Stream.provideService(HttpClient.HttpClient, client)
 					)
 				case "answeredList":
 					return Stream.die(misnamed(name, "a read at its call's instant, never watched"))
@@ -359,15 +359,17 @@ const registeredFrom = <Row extends object>(live: {
 					(batch) =>
 						Option.isNone(batch)
 							? Effect.succeedNone
-							: Effect.flatMap(Ref.get(held), (was) => {
-									const next = fold(was, batch.value)
-									return next._tag === "failed"
-										? Effect.fail(next.error)
-										: Effect.as(
-												Ref.set(held, next),
-												next._tag === "ready" ? Option.some(next.value) : Option.none()
-											)
-								})
+							: held.pipe(
+									Ref.get,
+									Effect.flatMap((was) => {
+										const next = fold(was, batch.value)
+										return next._tag === "failed"
+											? Effect.fail(next.error)
+											: Ref.set(held, next).pipe(
+													Effect.as(next._tag === "ready" ? Option.some(next.value) : Option.none())
+												)
+									})
+								)
 				)
 				return { state: live.state, value: settled.value, turn }
 			}
@@ -388,9 +390,9 @@ export const liveRegistrations = (
 		(context) => (name, input) =>
 			Effect.gen(function* () {
 				const served = defined(file.roles[role], `the served role ${role}`)
-				const opened = yield* Effect.mapError(
-					Effect.provideContext(openServed(served, { token }), context),
-					openCallError
+				const opened = yield* openServed(served, { token }).pipe(
+					Effect.provideContext(context),
+					Effect.mapError(openCallError)
 				)
 				const member = defined(
 					Option.getOrUndefined(Arr.findFirst(opened.role.members, (m) => m.name === name)),

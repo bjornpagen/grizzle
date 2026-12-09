@@ -1,5 +1,5 @@
 import { regex } from "arkregex"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 
 /**
  * The source of packages/text/src/regex/categories.generated.ts: every code point's Unicode General_Category,
@@ -143,7 +143,8 @@ const lowerOf = (point: number): number => {
 }
 
 /** A code point the lowercase of no other is a surrogate, which no text holds. */
-const isSurrogate = (point: number): boolean => point >= 0xd800 && point <= 0xdfff
+const isSurrogate = (point: number): boolean =>
+	Num.between(point, { minimum: 0xd800, maximum: 0xdfff })
 
 /**
  * The simple lowercase mappings of the running Node as one text: runs of code points `start`, `start + stride`, … ,

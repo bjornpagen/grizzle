@@ -96,7 +96,7 @@ export const applyFailed = (error: ApplyError): Effect.Effect<Observation> => {
 		case "CommitUnknown":
 			return Effect.succeed({ kind: "commit-unknown" })
 		case "StaleSnapshot":
-			return Effect.succeed(staleObserved(error.reason))
+			return error.reason.pipe(staleObserved, Effect.succeed)
 		case "AdviceUnloaded":
 			return defect(
 				"a session without pg_plan_advice, which every session of the test cluster loads",
@@ -127,7 +127,7 @@ export const applyFailed = (error: ApplyError): Effect.Effect<Observation> => {
 /** A read's failure. */
 export const readFailed = (error: ReadError): Effect.Effect<Observation> => {
 	if (error._tag === "StaleSnapshot") {
-		return Effect.succeed(staleObserved(error.reason))
+		return error.reason.pipe(staleObserved, Effect.succeed)
 	}
 	if (error._tag === "AdviceUnloaded") {
 		return defect(

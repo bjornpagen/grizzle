@@ -183,14 +183,14 @@ const program = Effect.fn("program")(function* (
 		case "compile": {
 			const run = phaseRun(meter, line.phases)
 			const command = line.command
-			return yield* Effect.ensuring(
-				Effect.flatMap(configAt(line.config, cwd, load, run.phases), ({ loaded, config }) =>
+			return yield* configAt(line.config, cwd, load, run.phases).pipe(
+				Effect.flatMap(({ loaded, config }) =>
 					Effect.flatMap(
 						Effect.promise(() => import("#cli/compile-commands.ts")),
 						(m) => m.compileCommand(command, loaded, config, cwd, node, run.phases)
 					)
 				),
-				Effect.sync(run.done)
+				Effect.ensuring(Effect.sync(run.done))
 			)
 		}
 		case "deploy": {
@@ -230,10 +230,13 @@ const configAt = Effect.fn("configAt")(function* (
 		{ name: "config", of: [] },
 		Effect.flatMap(load(file), (imported) =>
 			Effect.flatMap(resolveConfig(imported.value, imported.file), (resolved) =>
-				Effect.map(Effect.fromResult(readsNothingGenerated(imported, resolved, path)), (held) => ({
-					loaded: imported,
-					config: held
-				}))
+				readsNothingGenerated(imported, resolved, path).pipe(
+					Effect.fromResult,
+					Effect.map((held) => ({
+						loaded: imported,
+						config: held
+					}))
+				)
 			)
 		)
 	)

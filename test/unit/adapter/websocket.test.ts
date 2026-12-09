@@ -134,7 +134,7 @@ export const overAWebSocketAConnectionCarriesNoPasswordAndCancelsOverAWebSocketO
 								wire.farEnd === "splices" ? wire.authentication : "peer",
 								wire.farEnd
 							)
-							const exit = yield* Effect.exit(Effect.scoped(attempt(server, path, wire)))
+							const exit = yield* attempt(server, path, wire).pipe(Effect.scoped, Effect.exit)
 							const accepted = yield* server.allClosed
 							const refusal = refusalOf(exit)
 							for (const one of accepted) {

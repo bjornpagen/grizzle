@@ -43,7 +43,10 @@ export const aWarmReadReadsItsPagesAloneAndAfterAnotherDatabaseResetItsSession =
 		check:
 			({ fixture }, c) =>
 			(feature) =>
-				Effect.scoped(Effect.flatMap(fixture, (taken) => runWarmPages(taken, feature, c))),
+				fixture.pipe(
+					Effect.flatMap((taken) => runWarmPages(taken, feature, c)),
+					Effect.scoped
+				),
 		oracle: {
 			kind: "postgresql",
 			name: "pg_stat_statements' pages and plans of the login's statements around each call of the read"

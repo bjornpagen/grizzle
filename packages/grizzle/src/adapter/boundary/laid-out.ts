@@ -96,11 +96,13 @@ export const readNamed = (
 				: `${name} whole`
 		const listed = yield* fs.readDirectory(directory)
 		const entries = Arr.filter(listed, (e) => isEntryOf(e, name))
-		const files = yield* Effect.mapError(Effect.fromResult(toResult(laidOutFiles(entries))), () =>
-			malformedArtifact(artifact, [], laid)
+		const files = yield* toResult(laidOutFiles(entries)).pipe(
+			Effect.fromResult,
+			Effect.mapError(() => malformedArtifact(artifact, [], laid))
 		)
-		const file = yield* Effect.mapError(Effect.fromOption(Arr.head(files)), () =>
-			malformedArtifact(artifact, [], `${directory} holding ${name}`)
+		const file = yield* Arr.head(files).pipe(
+			Effect.fromOption,
+			Effect.mapError(() => malformedArtifact(artifact, [], `${directory} holding ${name}`))
 		)
 		if (!(yield* isLaidOut(directory, file, layout))) {
 			return yield* Effect.fail(malformedArtifact(artifact, [], `${laid}, each a file`))

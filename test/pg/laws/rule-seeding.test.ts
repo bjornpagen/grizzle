@@ -151,16 +151,14 @@ export const commitExactlyTheTransactionsWhoseStateTheRulesWholeCheckFindsLawful
 				check:
 					({ fresh }, k: Case<EquivalenceFeature>) =>
 					(c) =>
-						Effect.scoped(
-							Effect.flatMap(fresh, (taken) =>
-								Effect.provideService(
-									Effect.flatMap(installedIn(taken, shape), (installed) =>
-										judgeHistory(installed, c, k.note)
-									),
-									Substrate,
-									taken.substrate
+						fresh.pipe(
+							Effect.flatMap((taken) =>
+								installedIn(taken, shape).pipe(
+									Effect.flatMap((installed) => judgeHistory(installed, c, k.note)),
+									Effect.provideService(Substrate, taken.substrate)
 								)
-							)
+							),
+							Effect.scoped
 						),
 				oracle: {
 					kind: "postgresql",
@@ -230,8 +228,8 @@ export const readTheSameRowsAndTakeTheSameSireadLocksBesideHundredsMoreKeys = fa
 							Effect.gen(function* () {
 								/** Each footprint on a clone, its locks named within the clone's schema, which each template names apart. */
 								const footprintsOn = (taken: SeatCase) =>
-									Effect.provideService(
-										Effect.flatMap(installedIn(taken, shape), ({ seat }) =>
+									installedIn(taken, shape).pipe(
+										Effect.flatMap(({ seat }) =>
 											Effect.map(footprints(seat, shape, l.key), (prints) => ({
 												seat,
 												prints: Arr.map(prints, (p) => ({
@@ -243,8 +241,7 @@ export const readTheSameRowsAndTakeTheSameSireadLocksBesideHundredsMoreKeys = fa
 												}))
 											}))
 										),
-										Substrate,
-										taken.substrate
+										Effect.provideService(Substrate, taken.substrate)
 									)
 								const fewTaken = yield* fewClone
 								const manyTaken = yield* manyClone

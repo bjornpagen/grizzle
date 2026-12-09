@@ -11,6 +11,7 @@ import {
 	Effect,
 	FileSystem,
 	Layer,
+	Number as Num,
 	Option,
 	Record as Rec,
 	Redacted,
@@ -103,7 +104,7 @@ const startOf = () => ({ wall: performance.now(), cpu: cpuNow() })
 
 const spentSince = (start: ReturnType<typeof startOf>): Spent => ({
 	wallMs: elapsed(start.wall),
-	cpuMs: Math.round((cpuNow() - start.cpu) * microsPerMilli) / microsPerMilli
+	cpuMs: Num.round(cpuNow() - start.cpu, 3)
 })
 
 /** What a synchronous step spends, with what it made; a step that throws is the phase's failure. */
@@ -193,14 +194,15 @@ const pool: PoolBounds = { max: 1 }
 
 /** A command line's run in process over the configuration, refused unless it ended with status 0. */
 const command = (phase: Phase, argv: ReadonlyArray<string>, cwd: string, load: ConfigLoader) =>
-	Effect.flatMap(
-		timedEffect(runCli(argv, cwd, process.version, load, processMeter)),
-		([report, spent]) =>
+	runCli(argv, cwd, process.version, load, processMeter).pipe(
+		timedEffect,
+		Effect.flatMap(([report, spent]) =>
 			report.code === 0
 				? Effect.succeed(spent)
 				: Effect.fail(
 						new PhaseFailed({ phase, reason: Arr.join([...report.stdout, ...report.stderr], "\n") })
 					)
+		)
 	)
 
 /** Every phase at one scale, in a scratch directory removed when it ends. */
@@ -241,17 +243,11 @@ const measure = Effect.fn("measure")(function* (scale: Scale) {
 		return yield* new PhaseFailed({ phase: "layer", reason: "the configuration lists no schema" })
 	}
 	const text = yield* fs.readFileString(`${directory}/${servedPath(made.web.name)}`)
-	const [, layer] = yield* timedEffect(
-		Effect.scoped(
-			Layer.build(
-				servedSourcedLayer(offlineDecoders, {
-					...offline,
-					login: served<typeof made.web>(trustedJson<unknown>(text), made.web.name),
-					pool
-				})
-			)
-		)
-	)
+	const [, layer] = yield* servedSourcedLayer(offlineDecoders, {
+		...offline,
+		login: served<typeof made.web>(trustedJson<unknown>(text), made.web.name),
+		pool
+	}).pipe(Layer.build, Effect.scoped, timedEffect)
 	const times: Readonly<Record<Phase, Spent>> = {
 		...made.times,
 		generate,

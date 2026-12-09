@@ -1,4 +1,4 @@
-import { Array as Arr, Data, Effect, Record as Rec } from "effect"
+import { Array as Arr, Data, Effect, Number as Num, Record as Rec } from "effect"
 
 /**
  * Phase timing for the performance gates.
@@ -41,7 +41,7 @@ class OverlappingPhase extends Data.TaggedError("OverlappingPhase")<{
 	readonly started: StandardPhase | "take"
 }> {}
 
-const round = (x: number): number => Math.round(x * 1000) / 1000
+const round = (x: number): number => Num.round(x, 3)
 
 export class PhaseClock {
 	#current: Map<StandardPhase, number> = new Map()

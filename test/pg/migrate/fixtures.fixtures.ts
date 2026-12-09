@@ -3,7 +3,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, type Gen, int, steeredAtList } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Layer, Option, Record as Rec } from "effect"
+import { Array as Arr, Effect, Layer, Number as Num, Option, Record as Rec } from "effect"
 import { readLedger } from "#adapter/migrate/apply.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
@@ -324,7 +324,7 @@ export const migrates = (h: History) =>
 		assert.equal(state.partial, undefined)
 		assert.deepEqual(
 			Arr.map(state.complete, (f) => [f.folder, completedFiles(f)]),
-			Arr.map(folders, (f) => [f.name, Arr.map(indices(f.files.length), (k) => k + 1)])
+			Arr.map(folders, (f) => [f.name, Arr.map(indices(f.files.length), Num.increment)])
 		)
 		const again = yield* apply(m, { snapshot, folders }, noFurther)
 		assert.deepEqual(again.applied, [])
@@ -357,10 +357,15 @@ export const migrates = (h: History) =>
 					file.roles[role.role.name],
 					`role ${role.role.name} of the served login`
 				)
-				yield* Effect.scoped(
-					Effect.flatMap(Layer.build(loginLayer), (context) =>
-						Effect.provideContext(Effect.asVoid(Db.open(reached, { token: tokenOf({}) })), context)
-					)
+				yield* loginLayer.pipe(
+					Layer.build,
+					Effect.flatMap((context) =>
+						Db.open(reached, { token: tokenOf({}) }).pipe(
+							Effect.asVoid,
+							Effect.provideContext(context)
+						)
+					),
+					Effect.scoped
 				)
 			}
 		}

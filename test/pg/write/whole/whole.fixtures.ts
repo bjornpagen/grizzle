@@ -566,11 +566,9 @@ export const storedAt = <V>(
 	units: ReadonlyArray<readonly [bigint, V]>,
 	key: bigint
 ): V | undefined =>
-	Option.getOrUndefined(
-		Option.map(
-			Arr.findFirst(units, ([k]) => k === key),
-			([, value]) => value
-		)
+	Arr.findFirst(units, ([k]) => k === key).pipe(
+		Option.map(([, value]) => value),
+		Option.getOrUndefined
 	)
 
 /** A unit's work in a state: none, a delete, an insert (a fresh value, or the stored one again), or a replace (the stored

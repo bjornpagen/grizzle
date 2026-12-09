@@ -77,8 +77,8 @@ export const aClosedOwnerWrittenThroughAClaimsEntryBesideItsMembersWholeIsInstal
 		check:
 			({ filtered }, k: Case<Feature>) =>
 			(c: FilteredCase) =>
-				Effect.scoped(
-					Effect.flatMap(filtered, (taken) =>
+				filtered.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
@@ -100,35 +100,29 @@ export const aClosedOwnerWrittenThroughAClaimsEntryBesideItsMembersWholeIsInstal
 									const ann = { token: tokenOf({ sub: "ann" }) }
 									switch (c.writer) {
 										case "whole":
-											return yield* Effect.result(
-												writeAnswerOf(
-													whole.workload.wholeWrite.once({
-														params: {},
-														facts: { insert: { Owner: [fresh], Member: [member] } }
-													})
-												)
-											)
+											return yield* whole.workload.wholeWrite
+												.once({
+													params: {},
+													facts: { insert: { Owner: [fresh], Member: [member] } }
+												})
+												.pipe(writeAnswerOf, Effect.result)
 										case "entry": {
 											const db = yield* Db.open(served.login.roles.entry, ann)
-											return yield* Effect.result(
-												writeAnswerOf(
-													db.workload.entryWrite.once({
-														params: {},
-														facts: { insert: { MyOwner: [{ o: fresh.o }], Member: [member] } }
-													})
-												)
-											)
+											return yield* db.workload.entryWrite
+												.once({
+													params: {},
+													facts: { insert: { MyOwner: [{ o: fresh.o }], Member: [member] } }
+												})
+												.pipe(writeAnswerOf, Effect.result)
 										}
 										case "stated": {
 											const db = yield* Db.open(served.login.roles.stated, ann)
-											return yield* Effect.result(
-												writeAnswerOf(
-													db.workload.statedWrite.once({
-														params: {},
-														facts: { insert: { MyOwner: [fresh], Member: [member] } }
-													})
-												)
-											)
+											return yield* db.workload.statedWrite
+												.once({
+													params: {},
+													facts: { insert: { MyOwner: [fresh], Member: [member] } }
+												})
+												.pipe(writeAnswerOf, Effect.result)
 										}
 									}
 								}).pipe(withLayer(served.layer))
@@ -216,7 +210,8 @@ export const aClosedOwnerWrittenThroughAClaimsEntryBesideItsMembersWholeIsInstal
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

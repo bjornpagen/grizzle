@@ -156,7 +156,7 @@ export const exactlyKeyTextBytes = property.explore(caseSpace, {
 					assert.equal(
 						stored._tag,
 						"Success",
-						`a text of ${budget} bytes beside ${Formatter.format(c.companions)} in key order ${Formatter.format(key)} is stored: ${stored._tag === "Failure" ? Formatter.format(pgErrorFields(stored.failure)) : ""}`
+						`a text of ${budget} bytes beside ${Formatter.format(c.companions)} in key order ${Formatter.format(key)} is stored: ${stored._tag === "Failure" ? stored.failure.pipe(pgErrorFields, Formatter.format) : ""}`
 					)
 					const probeIndex = Arr.join(
 						[...Arr.map(key, (n) => quoteIdent(installed.names.column("Keyed", n))), "unset"],
@@ -179,7 +179,7 @@ export const exactlyKeyTextBytes = property.explore(caseSpace, {
 					assert.equal(
 						probed._tag,
 						"Success",
-						`a text of ${budget} bytes beside ${Formatter.format(c.companions)} and a NULL, in key order ${Formatter.format(key)}, is stored in an entry that carries the null bitmap: ${probed._tag === "Failure" ? Formatter.format(pgErrorFields(probed.failure)) : ""}`
+						`a text of ${budget} bytes beside ${Formatter.format(c.companions)} and a NULL, in key order ${Formatter.format(key)}, is stored in an entry that carries the null bitmap: ${probed._tag === "Failure" ? probed.failure.pipe(pgErrorFields, Formatter.format) : ""}`
 					)
 					const past = textOf(budget + 1, c.widths, c.last, c.salt + 1)
 					assert.equal(utf8.encode(past).length, budget + 1, "a text one byte past the budget")

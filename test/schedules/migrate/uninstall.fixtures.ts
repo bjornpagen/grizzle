@@ -115,13 +115,11 @@ const race = (
 		)
 		const turnsOf = (a: Actor): Turns => defined(turns[actors.indexOf(a)], `${a}'s turns`)
 		const fibers = yield* Effect.forEach(actors, (a) =>
-			Effect.forkScoped(
-				Effect.exit(
-					Effect.ensuring(
-						Effect.scoped(programs[a](gated(sessions[a], turnsOf(a)))),
-						Queue.offer(turnsOf(a).ready, "done")
-					)
-				)
+			programs[a](gated(sessions[a], turnsOf(a))).pipe(
+				Effect.scoped,
+				Effect.ensuring(Queue.offer(turnsOf(a).ready, "done")),
+				Effect.exit,
+				Effect.forkScoped
 			)
 		)
 		const state = {
@@ -218,12 +216,15 @@ export const uninstallRace = (decisions: ReadonlyArray<number>) =>
 			decisions
 		)
 		const busy = (exit: Exit.Exit<unknown, MigrateError>): boolean =>
-			Option.exists(Exit.findErrorOption(exit), (e) => e.reason._tag === "ApplyBusy")
+			exit.pipe(
+				Exit.findErrorOption,
+				Option.exists((e) => e.reason._tag === "ApplyBusy")
+			)
 		for (const a of ["migrate", "uninstall"] as const) {
 			const ran = raced[a]
 			assert.ok(
 				Exit.isSuccess(ran.exit) || busy(ran.exit),
-				`the ${a} applies or is refused as busy: ${Option.match(Exit.findErrorOption(ran.exit), { onNone: () => "", onSome: (e) => e.message })}`
+				`the ${a} applies or is refused as busy: ${ran.exit.pipe(Exit.findErrorOption, Option.match({ onNone: () => "", onSome: (e) => e.message }))}`
 			)
 			if (Exit.isSuccess(ran.exit)) {
 				assert.ok(
@@ -242,7 +243,7 @@ export const uninstallRace = (decisions: ReadonlyArray<number>) =>
 					: "installed"
 		/** What a command's run was, as a refusal names it. */
 		const described = (ran: Ran<unknown>): string =>
-			`${Option.match(Exit.findErrorOption(ran.exit), { onNone: () => "applied", onSome: (e) => e.reason._tag })} in ${ran.steps} steps`
+			`${ran.exit.pipe(Exit.findErrorOption, Option.match({ onNone: () => "applied", onSome: (e) => e.reason._tag }))} in ${ran.steps} steps`
 		const connection = migrationConnection(substrate, owner.credentials)
 		const roles = yield* installationRoles({ connection, targets: [target] })
 		const [standing] = yield* substrate.admin.queryValues(
@@ -260,10 +261,7 @@ export const uninstallRace = (decisions: ReadonlyArray<number>) =>
 			const drift = yield* Effect.exit(checkDriftOf({ connection, targets: [target] }))
 			assert.ok(
 				Exit.isSuccess(drift),
-				`the installation stands whole, its drift check admitting the catalog (the migrate ${described(raced.migrate)}, the uninstall ${described(raced.uninstall)}): ${Option.match(
-					Exit.findErrorOption(drift),
-					{ onNone: () => "", onSome: (e) => e.message }
-				)}`
+				`the installation stands whole, its drift check admitting the catalog (the migrate ${described(raced.migrate)}, the uninstall ${described(raced.uninstall)}): ${drift.pipe(Exit.findErrorOption, Option.match({ onNone: () => "", onSome: (e) => e.message }))}`
 			)
 		}
 		const reached: RaceFeature = busy(raced.uninstall.exit)

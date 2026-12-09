@@ -12,10 +12,14 @@ export const standingOn = (
 	member: string,
 	input: CallInput
 ): Effect.Effect<void> =>
-	Effect.matchEffect(Stream.runHead(calls.watch(member, input)), {
-		onFailure: (error) => Effect.die(`a watch answers its first value: ${Formatter.format(error)}`),
-		onSuccess: (first) =>
-			Option.isNone(first)
-				? Effect.die(`the watch of ${member} ends with no value and no error`)
-				: Effect.void
-	})
+	calls.watch(member, input).pipe(
+		Stream.runHead,
+		Effect.matchEffect({
+			onFailure: (error) =>
+				Effect.die(`a watch answers its first value: ${Formatter.format(error)}`),
+			onSuccess: (first) =>
+				Option.isNone(first)
+					? Effect.die(`the watch of ${member} ends with no value and no error`)
+					: Effect.void
+		})
+	)

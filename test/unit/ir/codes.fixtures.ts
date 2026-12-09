@@ -256,7 +256,10 @@ export const replay = (history: ReadonlyArray<Command>, c: Case<Situation>) =>
 				const error = reorderRefusal(refused)
 				assert.equal(error.reason._tag, "UnsupportedOperation")
 				assert.equal(
-					Option.getOrUndefined(Option.map(unservedRoster(book, others), (r) => r.closed)),
+					unservedRoster(book, others).pipe(
+						Option.map((r) => r.closed),
+						Option.getOrUndefined
+					),
 					closed,
 					"a reordered roster is unserved"
 				)

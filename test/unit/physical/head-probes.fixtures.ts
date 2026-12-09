@@ -174,10 +174,12 @@ const adviceItem = regex("[A-Z_]+\\([^()]*\\)", "g")
 /** Whether `read`'s routine is advised to read its head through the head's primary key: an index scan of it, or an
  * index-only one, at the read's alias. */
 export const probesItsKey = (read: HeadRead): boolean =>
-	Arr.some(
-		Option.getOrElse(Str.match(adviceItem)(read.advice), () => []),
-		(item) =>
-			(Str.startsWith(`INDEX_SCAN(${read.alias}@`)(item) ||
-				Str.startsWith(`INDEX_ONLY_SCAN(${read.alias}@`)(item)) &&
-			Str.endsWith(` ${read.key})`)(item)
+	Str.match(adviceItem)(read.advice).pipe(
+		Option.getOrElse(() => []),
+		Arr.some(
+			(item) =>
+				(Str.startsWith(`INDEX_SCAN(${read.alias}@`)(item) ||
+					Str.startsWith(`INDEX_ONLY_SCAN(${read.alias}@`)(item)) &&
+				Str.endsWith(` ${read.key})`)(item)
+		)
 	)

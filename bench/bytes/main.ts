@@ -194,11 +194,12 @@ const bench = Effect.gen(function* () {
 const main = Effect.gen(function* () {
 	const source = yield* sourceIdentity
 	const startedAt = yield* DateTime.now
-	const cases = yield* Effect.scoped(
-		Effect.flatMap(Layer.build(Substrate.isolatedLayer), (context) =>
-			Effect.provideContext(bench, context)
-		)
-	).pipe(Effect.ensuring(Effect.orDie(sweep(dropRole))))
+	const cases = yield* Substrate.isolatedLayer.pipe(
+		Layer.build,
+		Effect.flatMap((context) => Effect.provideContext(bench, context)),
+		Effect.scoped,
+		Effect.ensuring(Effect.orDie(sweep(dropRole)))
+	)
 	const identity = yield* runIdentity({
 		benchmark: "bytes",
 		phases: ["deliveredRead"],

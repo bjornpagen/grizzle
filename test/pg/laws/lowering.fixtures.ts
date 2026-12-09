@@ -589,11 +589,9 @@ const plannedSuperkeys = (installation: Installation): ReadonlyArray<ReadonlyArr
 							columns: Arr.map(object.columns, (f) => f.name)
 						})
 					: Option.none()
-		return Option.match(
-			Option.flatMap(placed, (p) =>
-				Option.map(nativeRelation(p.relation), (r) => [r, p.columns] as const)
-			),
-			{
+		return placed.pipe(
+			Option.flatMap((p) => Option.map(nativeRelation(p.relation), (r) => [r, p.columns] as const)),
+			Option.match({
 				onNone: () => [],
 				onSome: ([relation, columns]) => {
 					const declared = declaredKeysOf(installation, relation)
@@ -601,7 +599,7 @@ const plannedSuperkeys = (installation: Installation): ReadonlyArray<ReadonlyArr
 						? []
 						: [Arr.filter(declared, (k) => Arr.every(k.fields, (f) => columns.includes(f)))]
 				}
-			}
+			})
 		)
 	})
 
@@ -777,8 +775,8 @@ const keyJudgement = (
 	const index = refused.moment.kind === "statement" ? refused.moment.index : ops.length
 	const before = sqlAfter(state, Arr.take(ops, index))
 	const op = Arr.get(ops, index)
-	const duplicated = Option.match(
-		Option.flatMap(op, (o) => {
+	const duplicated = op.pipe(
+		Option.flatMap((o) => {
 			if (o.kind === "delete") {
 				return Option.none()
 			}
@@ -797,7 +795,7 @@ const keyJudgement = (
 					)
 			)
 		}),
-		{ onNone: (): Duplicated => ({ keys: [], lowerings: [] }), onSome: (d) => d }
+		Option.match({ onNone: (): Duplicated => ({ keys: [], lowerings: [] }), onSome: (d) => d })
 	)
 	const laws = lawsOf(seat.installed, refused.fields)
 	const named = seat.refusedBy(refused.fields)
@@ -1101,7 +1099,7 @@ const loweredIn = (taken: SubstrateCase<Installed>, shape: Shape, order: Order) 
 				seat: yield* seatOfInstalled(installed, RELATIONS, `lowering_${order}`),
 				write: (facts) =>
 					Effect.map(
-						writeAnswerOf(db.workload.write.once({ params: {}, facts: facts })),
+						db.workload.write.once({ params: {}, facts: facts }).pipe(writeAnswerOf),
 						(outcome): ServedOutcome => {
 							switch (outcome._tag) {
 								case "accepted":

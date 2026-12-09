@@ -33,10 +33,12 @@ export const overTheMembersUnixSocketALoginSignsInWithNoPasswordAndNoTlsAndItsCa
 		check:
 			({ substrate }, c) =>
 			(path) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(runOverSocket(path, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				runOverSocket(path, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

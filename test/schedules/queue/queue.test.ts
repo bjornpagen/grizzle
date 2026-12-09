@@ -64,10 +64,12 @@ export const theWorkQueuesRacesEveryRaceOfTwoWorkersClaimsAndSettlementsIsSerial
 		check:
 			({ substrate }, c: Case<QueueFeature>) =>
 			(race) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(runRace(race, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				runRace(race, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

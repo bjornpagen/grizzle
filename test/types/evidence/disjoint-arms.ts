@@ -40,7 +40,7 @@ const children = [
 	"twice"
 ] as const
 
-export type DisjointChild = (typeof children)[number]
+type DisjointChild = (typeof children)[number]
 
 /** The cells of disjointBox, minted as a dictionary in its door (test/types/evidence/disjoint-arms.dictionary.ts). */
 export const disjointBoxItems: Arr.NonEmptyReadonlyArray<DisjointChild> = nonEmpty(

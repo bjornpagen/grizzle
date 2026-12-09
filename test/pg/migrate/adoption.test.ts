@@ -109,10 +109,12 @@ export const theMigrationIdentityEndsABackendOfALoginItsMigrationCreated = prope
 		check:
 			({ substrate }, c: Case<AdoptionFeature>) =>
 			(doing) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(adoptionCase(doing, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				adoptionCase(doing, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "postgresql",

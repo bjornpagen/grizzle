@@ -2,7 +2,7 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import { array, boolean, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
 import { keep, type Swarm, swarm as swarmOf, weightOf } from "@bjornpagen/testing/swarm"
-import { Array as Arr, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Number as Num, Option, Order, Record as Rec } from "effect"
 import { param, query, v } from "#compiler/public/query.ts"
 import type { Fact as RelationFact } from "#compiler/public/schema.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
@@ -696,7 +696,10 @@ const headValue = (t: HeadTerm, fact: Fact, params: ParamMap): unknown => {
 		case "cast": {
 			const value = numericDecimal(fact[t.column])
 			const [low, high] = typmodRange(t.into)
-			return value.compare(low) >= 0 && value.compare(high) <= 0
+			return Order.isBetween<typeof value>((x, y) => x.compare(y))(value, {
+				minimum: low,
+				maximum: high
+			})
 				? castValue(t.into, value)
 				: castOtherwise(t.into)
 		}
@@ -1288,7 +1291,7 @@ export const resolveChangeSet =
 					op !== "delete" &&
 					Arr.some(relation.columns, (c) => c.kind === "text") &&
 					kept("outsideDomain")
-				if (outside || (m.source >= 5 && m.source <= 7 && kept("projections"))) {
+				if (outside || (Num.between(m.source, { minimum: 5, maximum: 7 }) && kept("projections"))) {
 					out.push({
 						op,
 						relation: relation.name,

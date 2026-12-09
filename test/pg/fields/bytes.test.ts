@@ -69,145 +69,139 @@ export const bytesWrittenAndReadBackWholeStoresEveryDrawnValueExactlySingleOrBat
 			({ fixture }, c: Case<Feature>) =>
 			(d: Drawn) =>
 				Effect.flatMap(fixture, (taken) =>
-					Effect.provideService(
-						Effect.flatMap(Layer.build(Digest.layerWebCrypto), (digests) =>
-							Effect.provideContext(
-								Effect.scoped(
-									Effect.gen(function* () {
-										for (const feature of notes(d)) {
-											c.note(feature)
-										}
-										const o = yield* openedIn(Blobs, {}, blobsInstall, taken)
-										const s = yield* Substrate
-										const names = namesOf(o.installed)
-										const facts = Arr.map(d.values, (x, id) => ({
-											id,
-											shelf: id % d.shelves,
-											body: bodyOf(x)
-										}))
-										const byId = Order.mapInput(
-											Order.Number,
-											(row: { readonly id: number }) => row.id
+					Digest.layerWebCrypto.pipe(
+						Layer.build,
+						Effect.flatMap((digests) =>
+							Effect.gen(function* () {
+								for (const feature of notes(d)) {
+									c.note(feature)
+								}
+								const o = yield* openedIn(Blobs, {}, blobsInstall, taken)
+								const s = yield* Substrate
+								const names = namesOf(o.installed)
+								const facts = Arr.map(d.values, (x, id) => ({
+									id,
+									shelf: id % d.shelves,
+									body: bodyOf(x)
+								}))
+								const byId = Order.mapInput(Order.Number, (row: { readonly id: number }) => row.id)
+								const shelf = 0
+								const kept = Arr.filter(facts, (f) => f.shelf !== shelf)
+								yield* Effect.gen(function* () {
+									const db = yield* Db.open(o.served.login.roles.app, {})
+									const shelved = yield* writeAnswerOf(
+										db.workload.shelve.once({
+											params: {},
+											facts: { insert: { Shelf: upTo(d.shelves, (id) => ({ id })) } }
+										})
+									)
+									assert.equal(shelved._tag, "accepted", "every shelf is written")
+									const batches = d.batched ? [facts] : Arr.map(facts, (fact) => [fact])
+									for (const batch of batches) {
+										const outcome = yield* writeAnswerOf(
+											db.workload.store.once({ params: {}, facts: { insert: { Blob: batch } } })
 										)
-										const shelf = 0
-										const kept = Arr.filter(facts, (f) => f.shelf !== shelf)
-										yield* Effect.gen(function* () {
-											const db = yield* Db.open(o.served.login.roles.app, {})
-											const shelved = yield* writeAnswerOf(
-												db.workload.shelve.once({
-													params: {},
-													facts: { insert: { Shelf: upTo(d.shelves, (id) => ({ id })) } }
-												})
-											)
-											assert.equal(shelved._tag, "accepted", "every shelf is written")
-											const batches = d.batched ? [facts] : Arr.map(facts, (fact) => [fact])
-											for (const batch of batches) {
-												const outcome = yield* writeAnswerOf(
-													db.workload.store.once({ params: {}, facts: { insert: { Blob: batch } } })
+										assert.equal(outcome._tag, "accepted", "every bytes value is written")
+									}
+									const collected = yield* listedRows(
+										db.workload.blobs.once({ params: {}, facts: {} })
+									)
+									const read = Arr.sort(collected, byId)
+									assert.deepEqual(
+										Arr.map(read, (row) => ({ id: row.id, length: row.body.length })),
+										Arr.map(facts, (f) => ({ id: f.id, length: f.body.length })),
+										"every value reads back at its id and the length written"
+									)
+									assert.deepEqual(
+										Arr.flatten(
+											Arr.zipWith(read, facts, (row, f) =>
+												firstDifference(row.body, f.body).pipe(
+													Option.map((at) => ({
+														id: f.id,
+														at
+													})),
+													Option.toArray
 												)
-												assert.equal(outcome._tag, "accepted", "every bytes value is written")
-											}
-											const collected = yield* listedRows(
-												db.workload.blobs.once({ params: {}, facts: {} })
 											)
-											const read = Arr.sort(collected, byId)
-											assert.deepEqual(
-												Arr.map(read, (row) => ({ id: row.id, length: row.body.length })),
-												Arr.map(facts, (f) => ({ id: f.id, length: f.body.length })),
-												"every value reads back at its id and the length written"
-											)
-											assert.deepEqual(
-												Arr.flatten(
-													Arr.zipWith(read, facts, (row, f) =>
-														Option.toArray(
-															Option.map(firstDifference(row.body, f.body), (at) => ({
-																id: f.id,
-																at
-															}))
-														)
-													)
-												),
-												[],
-												"every value reads back as the bytes written: no value departs at any offset"
-											)
-											assert.ok(
-												ownBuffers(Arr.map(read, (row) => row.body)),
-												"every value read back is an array over a buffer of its own"
-											)
-											const ordered = yield* listedRows(
-												db.workload.descending.once({ params: {}, facts: {} })
-											)
-											assert.deepEqual(
-												Arr.map(ordered, (row) => row.id),
-												Arr.reverse(Arr.map(facts, (f) => f.id)),
-												"the ordered read delivers its rows in its order"
-											)
-											assert.ok(
-												Arr.every(Arr.zip(ordered, Arr.reverse(facts)), ([row, f]) =>
-													sameBytes(row.body, f.body)
-												),
-												"the ordered read delivers each value whole"
-											)
-											const onShelves = yield* listedRows(
-												db.workload.onShelf.once({ params: {}, facts: {} })
-											)
-											for (const row of onShelves) {
-												const own = Arr.filter(facts, (f) => f.shelf === row.id)
-												const attached = Arr.sort(row.blobs, byId)
-												assert.equal(attached.length, own.length, "each shelf holds its values")
-												assert.ok(
-													Arr.every(
-														Arr.zip(attached, own),
-														([x, f]) => x.id === f.id && sameBytes(x.body, f.body)
-													),
-													"each attached value reads back whole"
-												)
-											}
-											const deleted = yield* writeAnswerOf(
-												db.workload.clearShelf.once({ params: { shelf }, facts: {} })
-											)
-											if (deleted._tag !== "accepted") {
-												return assert.fail(`the shelf's values are deleted, not ${deleted._tag}`)
-											}
-											assert.equal(
-												defined(
-													Option.getOrUndefined(
-														Arr.findFirst(deleted.counts, (n) => n.relation === "Blob")
-													),
-													"the deleted values' counts"
-												).deleted,
-												BigInt(facts.length - kept.length),
-												"the delete returns every value it removed"
-											)
-										}).pipe(
-											(body) =>
-												Effect.flatMap(Layer.build(o.served.layer), (context) =>
-													Effect.provideContext(body, context)
-												),
-											Effect.scoped
+										),
+										[],
+										"every value reads back as the bytes written: no value departs at any offset"
+									)
+									assert.ok(
+										ownBuffers(Arr.map(read, (row) => row.body)),
+										"every value read back is an array over a buffer of its own"
+									)
+									const ordered = yield* listedRows(
+										db.workload.descending.once({ params: {}, facts: {} })
+									)
+									assert.deepEqual(
+										Arr.map(ordered, (row) => row.id),
+										Arr.reverse(Arr.map(facts, (f) => f.id)),
+										"the ordered read delivers its rows in its order"
+									)
+									assert.ok(
+										Arr.every(Arr.zip(ordered, Arr.reverse(facts)), ([row, f]) =>
+											sameBytes(row.body, f.body)
+										),
+										"the ordered read delivers each value whole"
+									)
+									const onShelves = yield* listedRows(
+										db.workload.onShelf.once({ params: {}, facts: {} })
+									)
+									for (const row of onShelves) {
+										const own = Arr.filter(facts, (f) => f.shelf === row.id)
+										const attached = Arr.sort(row.blobs, byId)
+										assert.equal(attached.length, own.length, "each shelf holds its values")
+										assert.ok(
+											Arr.every(
+												Arr.zip(attached, own),
+												([x, f]) => x.id === f.id && sameBytes(x.body, f.body)
+											),
+											"each attached value reads back whole"
 										)
-										const owner = yield* s.session(ownerSession())
-										const column = names.column(Blob, "body")
-										const stored = yield* owner.values(
-											`SELECT octet_length(${column})::text, encode(sha256(${column}), 'hex') FROM ${names.table(Blob)} ORDER BY ${names.column(Blob, "id")}`,
-											[]
-										)
-										const digest = yield* Digest.Digest
-										const sha256s = yield* Effect.forEach(kept, (f) =>
-											digest.digestHex(Digest.sha256, f.body)
-										)
-										assert.deepEqual(
-											Arr.map(stored, (row) => Arr.map(row, (cell) => String(cell))),
-											Arr.zipWith(kept, sha256s, (f, sha256) => [String(f.body.length), sha256]),
-											"PostgreSQL stores each value's length and bytes exactly"
-										)
-									})
-								),
-								digests
-							)
+									}
+									const deleted = yield* writeAnswerOf(
+										db.workload.clearShelf.once({ params: { shelf }, facts: {} })
+									)
+									if (deleted._tag !== "accepted") {
+										return assert.fail(`the shelf's values are deleted, not ${deleted._tag}`)
+									}
+									assert.equal(
+										defined(
+											Option.getOrUndefined(
+												Arr.findFirst(deleted.counts, (n) => n.relation === "Blob")
+											),
+											"the deleted values' counts"
+										).deleted,
+										BigInt(facts.length - kept.length),
+										"the delete returns every value it removed"
+									)
+								}).pipe(
+									(body) =>
+										o.served.layer.pipe(
+											Layer.build,
+											Effect.flatMap((context) => Effect.provideContext(body, context))
+										),
+									Effect.scoped
+								)
+								const owner = yield* s.session(ownerSession())
+								const column = names.column(Blob, "body")
+								const stored = yield* owner.values(
+									`SELECT octet_length(${column})::text, encode(sha256(${column}), 'hex') FROM ${names.table(Blob)} ORDER BY ${names.column(Blob, "id")}`,
+									[]
+								)
+								const digest = yield* Digest.Digest
+								const sha256s = yield* Effect.forEach(kept, (f) =>
+									digest.digestHex(Digest.sha256, f.body)
+								)
+								assert.deepEqual(
+									Arr.map(stored, (row) => Arr.map(row, (cell) => String(cell))),
+									Arr.zipWith(kept, sha256s, (f, sha256) => [String(f.body.length), sha256]),
+									"PostgreSQL stores each value's length and bytes exactly"
+								)
+							}).pipe(Effect.scoped, Effect.provideContext(digests))
 						),
-						Substrate,
-						taken.substrate
+						Effect.provideService(Substrate, taken.substrate)
 					)
 				),
 		oracle: {

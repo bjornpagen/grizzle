@@ -23,12 +23,12 @@ export const flown = (
 	statement: BatchStatement,
 	advice: Advice
 ): Effect.Effect<ReadonlyArray<BatchOutcome>, ReadError> =>
-	Effect.scoped(
-		Effect.flatMap(
-			Effect.mapError(ctx.pool.lease, (reason) => new ReadFailure({ reason })),
-			(session) =>
-				Effect.mapError(runFramed(session, dbReadFrame(ctx, advice), [statement]), asReadFailure)
-		)
+	ctx.pool.lease.pipe(
+		Effect.mapError((reason) => new ReadFailure({ reason })),
+		Effect.flatMap((session) =>
+			Effect.mapError(runFramed(session, dbReadFrame(ctx, advice), [statement]), asReadFailure)
+		),
+		Effect.scoped
 	)
 
 /**
@@ -49,6 +49,9 @@ export const readThrough = (
 			(reason) => new ReadFailure({ reason })
 		)
 		yield* send(opened.statement, call.advice)
-		yield* Effect.mapError(Effect.fromResult(opened.end()), (reason) => new ReadFailure({ reason }))
+		yield* opened.end().pipe(
+			Effect.fromResult,
+			Effect.mapError((reason) => new ReadFailure({ reason }))
+		)
 		return rows
 	})

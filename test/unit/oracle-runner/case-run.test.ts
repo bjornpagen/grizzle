@@ -54,25 +54,20 @@ export const aGeneratedSuitesCasesAreInterruptedOrHaveEndedAndReleaseWhatTheyHol
 						)
 					const id = `case-run.test.ts#interrupted/${drawnSearch.hangs}`
 					const services = yield* cluster
-					const check = yield* Effect.forkChild(
-						Effect.provide(
-							searchInline(
-								property.explore(int(0, 2 ** 31 - 1), {
-									needs: {},
-									situations: [],
-									check: () => () => Effect.suspend(() => holding(counts.started++)),
-									oracle: {
-										kind: "specification",
-										name: "a search planted to hang one case, interrupted from outside"
-									},
-									kept: [],
-									kills: []
-								}),
-								inlineRun(id, fnv1a32(id))
-							),
-							services
-						)
-					)
+					const check = yield* searchInline(
+						property.explore(int(0, 2 ** 31 - 1), {
+							needs: {},
+							situations: [],
+							check: () => () => Effect.suspend(() => holding(counts.started++)),
+							oracle: {
+								kind: "specification",
+								name: "a search planted to hang one case, interrupted from outside"
+							},
+							kept: [],
+							kills: []
+						}),
+						inlineRun(id, fnv1a32(id))
+					).pipe(Effect.provide(services), Effect.forkChild)
 					yield* Deferred.await(hung)
 					yield* Fiber.interrupt(check)
 					assert.equal(counts.released, counts.started)

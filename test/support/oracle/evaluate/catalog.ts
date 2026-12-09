@@ -4,7 +4,7 @@ import { xsdPattern } from "@bjornpagen/grizzle-text/regex/xsd"
 import { codePoints, compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Option, Result, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Result, String as Str } from "effect"
 import { floatSpecials } from "#compiler/core/canonical.ts"
 import { regexTextMaxBytes } from "#compiler/core/errors.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
@@ -933,7 +933,7 @@ const catalogApply = (
 			if (lo === undefined || hi === undefined) {
 				return unsupported(`BETWEEN over ${c}`)
 			}
-			return Result.succeed(lo >= 0 && hi <= 0)
+			return Result.succeed(Num.between(0, { minimum: hi, maximum: lo }))
 		}
 		case "in": {
 			if (a === undefined || t === undefined) {

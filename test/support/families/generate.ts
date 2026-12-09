@@ -15,7 +15,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { array, type Gen, int, shuffled, type Size } from "@bjornpagen/testing/gen"
 import { swarm, swarmChoice } from "@bjornpagen/testing/swarm"
-import { Array as Arr } from "effect"
+import { Array as Arr, Number as Num } from "effect"
 import type { Families, Family } from "#test/support/families/theorem.ts"
 
 /** The lengths a family's laws branch on, the simplest first. */
@@ -46,7 +46,7 @@ export const familiesGen =
 			}
 		}
 		const counts = source.draw(array(lengthGen, space.owners))
-		const total = Arr.reduce(counts, 0, (sum, count) => sum + count)
+		const total = Num.sumAll(counts)
 		const dealt = source.draw(shuffled(indices(total), { min: total, max: total }))
 		const families: Array<Family> = []
 		let from = 0

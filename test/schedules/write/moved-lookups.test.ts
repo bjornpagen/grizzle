@@ -121,14 +121,12 @@ export const aLockKeyedByALookupIsHeldAtTheKeyItFindsUnderEveryLock = property.e
 								sql: `LOCK TABLE ${names.table(Gate)} IN SHARE MODE`
 							})
 							const fiberW = yield* Effect.forkChild(
-								Effect.result(
-									writeAnswerOf(
-										w.db.workload.heldMove.once({
-											params: {},
-											facts: { put: { Account: [wPut(c.w)] }, insert: { Gate: [{ n: 0 }] } }
-										})
-									)
-								),
+								w.db.workload.heldMove
+									.once({
+										params: {},
+										facts: { put: { Account: [wPut(c.w)] }, insert: { Gate: [{ n: 0 }] } }
+									})
+									.pipe(writeAnswerOf, Effect.result),
 								{ startImmediately: true }
 							)
 							const atGate = yield* waitedOrEnded(
@@ -150,14 +148,12 @@ export const aLockKeyedByALookupIsHeldAtTheKeyItFindsUnderEveryLock = property.e
 									sql: `LOCK TABLE ${names.table(Latch)} IN SHARE MODE`
 								})
 								const fiber = yield* Effect.forkChild(
-									Effect.result(
-										writeAnswerOf(
-											b.db.workload.heldBump.once({
-												params: { clerk: bClerk, n: bN },
-												facts: { insert: { Latch: [{ n: 0 }] } }
-											})
-										)
-									),
+									b.db.workload.heldBump
+										.once({
+											params: { clerk: bClerk, n: bN },
+											facts: { insert: { Latch: [{ n: 0 }] } }
+										})
+										.pipe(writeAnswerOf, Effect.result),
 									{ startImmediately: true }
 								)
 								const atLatch = yield* waitedOrEnded(
@@ -175,11 +171,9 @@ export const aLockKeyedByALookupIsHeldAtTheKeyItFindsUnderEveryLock = property.e
 								return fiber
 							})
 							const fiberB = yield* c.b ? Effect.asSome(startB) : Effect.succeedNone
-							const bumpA = Effect.result(
-								writeAnswerOf(
-									a.db.workload.bump.once({ params: { clerk: aClerk, n: aN }, facts: {} })
-								)
-							)
+							const bumpA = a.db.workload.bump
+								.once({ params: { clerk: aClerk, n: aN }, facts: {} })
+								.pipe(writeAnswerOf, Effect.result)
 							const fiberA = yield* Effect.forkChild(
 								Effect.gen(function* () {
 									const first = yield* bumpA
@@ -201,9 +195,9 @@ export const aLockKeyedByALookupIsHeldAtTheKeyItFindsUnderEveryLock = property.e
 								? yield* waitedOrEnded(s.admin, fiberA, a.actor.backend, b.actor.backend)
 								: "ended"
 							const ranB = yield* Option.isSome(fiberB)
-								? Effect.asSome(
-										Effect.andThen(latch.perform({ _tag: "Commit" }), Fiber.join(fiberB.value))
-									)
+								? latch
+										.perform({ _tag: "Commit" })
+										.pipe(Effect.andThen(Fiber.join(fiberB.value)), Effect.asSome)
 								: Effect.succeedNone
 							const ranA = yield* Fiber.join(fiberA)
 							const table = (sql: string) =>

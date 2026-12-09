@@ -26,7 +26,7 @@ import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Number as Num, String as Str } from "effect"
 import { generatedSchema, type Scale } from "#bench/compile/schema.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
@@ -89,7 +89,7 @@ const callsAt = (scale: Scale) =>
 				(n, [, k]) => n + k
 			)
 		return {
-			closedId: Arr.reduce([...closedIds.values()], 0, (n, k) => n + k),
+			closedId: Num.sumAll(closedIds.values()),
 			cells: callsIn(counted.cells),
 			hex: callsIn(counted.hex)
 		}

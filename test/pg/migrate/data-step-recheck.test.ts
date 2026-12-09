@@ -55,30 +55,27 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 		check:
 			({ substrate }, c: Case<Step>) =>
 			(step) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							c.note(step)
-							const outcome = yield* recheckCase(step)
-							const broken = brokenBy[step]
-							if (broken === undefined) {
-								assert.ok(outcome.applied, `the step applies: ${Arr.join(outcome.refused, ", ")}`)
-								assert.ok(outcome.equal, "Toys holds exactly its definition's rows after the step")
-								return
-							}
-							assert.ok(!outcome.applied, "the step is refused")
-							assert.ok(
-								Arr.some(outcome.refused, (display) => Str.includes(broken)(display)),
-								`the refusal names ${broken}: ${Arr.join(outcome.refused, ", ")}`
-							)
-							assert.ok(
-								outcome.equal,
-								"Toys holds its definition's rows: the refused step rolled back"
-							)
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.gen(function* () {
+					c.note(step)
+					const outcome = yield* recheckCase(step)
+					const broken = brokenBy[step]
+					if (broken === undefined) {
+						assert.ok(outcome.applied, `the step applies: ${Arr.join(outcome.refused, ", ")}`)
+						assert.ok(outcome.equal, "Toys holds exactly its definition's rows after the step")
+						return
+					}
+					assert.ok(!outcome.applied, "the step is refused")
+					assert.ok(
+						Arr.some(outcome.refused, (display) => Str.includes(broken)(display)),
+						`the refusal names ${broken}: ${Arr.join(outcome.refused, ", ")}`
+					)
+					assert.ok(outcome.equal, "Toys holds its definition's rows: the refused step rolled back")
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",
@@ -170,15 +167,15 @@ export const theRecheckRoutineIsPlannedExactlyAsItsAdviceStatesItsRefillReadingI
 		check:
 			({ substrate }, c: Case<RecheckRows>) =>
 			(rows) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							c.note(rows)
-							yield* recheckLawsCase(rows)
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.gen(function* () {
+					c.note(rows)
+					yield* recheckLawsCase(rows)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

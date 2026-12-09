@@ -164,16 +164,18 @@ export const heldRole = <S>(
 	context: Context.Context<S>,
 	names: RoleNames
 ): Result.Result<HeldRole, OpenError> =>
-	Result.fromOption(
-		Option.flatMap(
-			Context.getOption(context, sessionsKey<S>(names.base, names.login)),
-			(sessions) =>
-				Option.map(
-					Arr.findFirst(sessions.login.roles, (r) => r.name === names.role),
-					(loaded) => ({ sessions, role: loaded })
-				)
+	context.pipe(
+		Context.getOption(sessionsKey<S>(names.base, names.login)),
+		Option.flatMap((sessions) =>
+			Option.map(
+				Arr.findFirst(sessions.login.roles, (r) => r.name === names.role),
+				(loaded) => ({ sessions, role: loaded })
+			)
 		),
-		() => new OpenError({ reason: new RoleOutsideLayers({ role: names.role, login: names.login }) })
+		Result.fromOption(
+			() =>
+				new OpenError({ reason: new RoleOutsideLayers({ role: names.role, login: names.login }) })
+		)
 	)
 
 /** The role at `address`, among the layers the context holds, as its login's layer loaded it (heldRole). */
@@ -216,11 +218,9 @@ export const parsedConfig = <E, O>(
 	extras: BlockSettings<E>,
 	own: () => Result.Result<O, SettingFault>
 ): Result.Result<ParsedConnection & E & O, OpenError> =>
-	Result.mapError(
-		Result.flatMap(parseConnection(block, where, extras), (parsed) =>
-			Result.map(own(), (settings) => ({ ...parsed, ...settings }))
-		),
-		refusedConfig
+	parseConnection(block, where, extras).pipe(
+		Result.flatMap((parsed) => Result.map(own(), (settings) => ({ ...parsed, ...settings }))),
+		Result.mapError(refusedConfig)
 	)
 
 /**
@@ -352,8 +352,9 @@ const makeServedSessions = Effect.fn("makeServedSessions")(function* <L>(
 	config: ParsedDbConfig
 ): Effect.fn.Return<ServedSessions, OpenError, Scope.Scope | LiveOf<L>> {
 	const loaded = yield* Effect.fromResult(loadServed(config.login.file, config.login.name))
-	const login = yield* Effect.fromResult(
-		Result.mapError(installedLogin(config, loaded), refusedConfig)
+	const login = yield* installedLogin(config, loaded).pipe(
+		Result.mapError(refusedConfig),
+		Effect.fromResult
 	)
 	const reading = Arr.findFirst(login.roles, (role) =>
 		Arr.some(role.contexts, (context) => context.source.kind === "token")

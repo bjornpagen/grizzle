@@ -7,6 +7,7 @@ import {
 	Effect,
 	Formatter,
 	Match,
+	Number as Num,
 	Option,
 	Order,
 	Predicate,
@@ -295,6 +296,27 @@ export const path = (dotted: string): Expr => {
 /** `fn("a.b", x)`: a call of the fixed path `a.b` (path) on its arguments. */
 export const fn = (dotted: string, ...args: readonly Expr[]): Expr => call(path(dotted), args)
 
+/** `head.pipe(...steps)`, the pipe style the emitted package's gates ask for: `head` alone where no step is piped. */
+export const piped = (head: Expr, steps: readonly Expr[]): Expr =>
+	Arr.isReadonlyArrayEmpty(steps) ? head : call(member(head, fixedMemberName("pipe")), steps)
+
+/**
+ * The dual function at the fixed path `dotted`, given `args`, applied to `head` piped through `steps`: data-first
+ * (`dotted(head, ...args)`) where no step comes before it, the last step of the pipe otherwise, as the pipe style asks.
+ */
+export const applied = (
+	head: Expr,
+	steps: readonly Expr[],
+	dotted: string,
+	args: readonly Expr[]
+): Expr =>
+	Arr.isReadonlyArrayEmpty(steps)
+		? call(path(dotted), Arr.prepend(args, head))
+		: piped(
+				head,
+				Arr.append(steps, Arr.isReadonlyArrayEmpty(args) ? path(dotted) : call(path(dotted), args))
+			)
+
 /**
  * An arrow function without a return type: `(params) => body`.
  */
@@ -430,7 +452,8 @@ const pointWidth = (point: number, char: string): number => {
 	}
 
 	const wide =
-		emojiPattern.test(char) || Arr.some(wideRanges, ([low, high]) => point >= low && point <= high)
+		emojiPattern.test(char) ||
+		Arr.some(wideRanges, ([low, high]) => Num.between(point, { minimum: low, maximum: high }))
 
 	return wide ? 2 : 1
 }
@@ -1403,9 +1426,9 @@ const printTypeAlias = (alias: Extract<Statement, { readonly _tag: "TypeAlias" }
 	const wide = textWidth(line) > lineWidth
 	const layout: Layout = isLongUnion(line, alias.type)
 		? brokenUnion(head, alias.type, 0, alias.name)
-		: Option.match(
-				Option.filter(queriedReference(alias.type), () => wide),
-				{
+		: queriedReference(alias.type).pipe(
+				Option.filter(() => wide),
+				Option.match({
 					onNone: () => ({
 						failure: unbreakable(line, alias.type, alias.name),
 						text: wide ? moved : line
@@ -1414,7 +1437,7 @@ const printTypeAlias = (alias: Extract<Statement, { readonly _tag: "TypeAlias" }
 						failure: Option.none(),
 						text: queriedAlias(head, open, query)
 					})
-				}
+				})
 			)
 
 	return succeedUnless(layout.failure, () => withDoc(alias.doc, layout.text))

@@ -155,7 +155,7 @@ export const fresh = { o: 10, by: "ann" } as const
  * statement where the Member's group holds stored members, read off the members' own rows, and at the commit by the
  * Member's deferred foreign key where it holds none, whether the writer's role sees the owner or not.
  */
-export type Outcome = "accepted" | "statement" | "commit"
+type Outcome = "accepted" | "statement" | "commit"
 
 export const outcomeOf = (target: Target): Outcome => {
 	switch (target) {

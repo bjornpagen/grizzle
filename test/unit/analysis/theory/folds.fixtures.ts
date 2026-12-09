@@ -1,7 +1,7 @@
 /** What the properties of folds.test.ts read: its spaces, models and helpers. */
 
 import { array, type Gen, int } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
+import { Array as Arr, Number as Num } from "effect"
 import type { MonoidName } from "#compiler/ir/desc.ts"
 import { f, on, onWhere, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import {
@@ -133,7 +133,7 @@ export const hiddenLawful = (s: HiddenFoldState): boolean => {
 		case "count":
 			return s.end === s.xs.length
 		case "sum":
-			return s.end === Arr.reduce(s.xs, 0, (a, x) => a + x)
+			return s.end === Num.sumAll(s.xs)
 		case "max":
 			return s.end === Arr.reduce(s.xs, 0, (a, x) => Math.max(a, x))
 	}

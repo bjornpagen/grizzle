@@ -661,7 +661,7 @@ const driver = (input: Queue.Enqueue<string, Cause.Done>): ((event: Event) => vo
 				send(event.sql, event.answer, event.outcome)
 				return
 			case "Abandon":
-				Deferred.doneUnsafe(event.reply, Exit.succeed(abandon(event.outcome)))
+				Deferred.doneUnsafe(event.reply, event.outcome.pipe(abandon, Exit.succeed))
 				return
 			case "Canceled":
 				canceled()
@@ -846,7 +846,7 @@ export const openPsql = Effect.fnUntraced(function* (
 	 * by yet, interrupts psql instead.
 	 */
 	const cancel = (outcome: Outcome, canceler: Canceler): Effect.Effect<void> => {
-		const ended = Effect.ignore(Deferred.await(outcome))
+		const ended = outcome.pipe(Deferred.await, Effect.ignore)
 		switch (canceler._tag) {
 			case "Signal":
 				return Effect.andThen(kill(interrupt), ended)
@@ -861,16 +861,19 @@ export const openPsql = Effect.fnUntraced(function* (
 	 * when psql is running it, it is canceled, and the next statement waits until the cancel has wound down.
 	 */
 	const abandon = (outcome: Outcome, canceler: Canceler): Effect.Effect<void> =>
-		Effect.flatMap(Deferred.isDone(outcome), (answered) =>
-			answered
-				? Effect.void
-				: Effect.flatMap(
-						ask<Abandoned>((reply) => ({ _tag: "Abandon", outcome, reply })),
-						(abandoned) =>
-							abandoned === "running"
-								? Effect.ensuring(cancel(outcome, canceler), tell({ _tag: "Canceled" }))
-								: Effect.void
-					)
+		outcome.pipe(
+			Deferred.isDone,
+			Effect.flatMap((answered) =>
+				answered
+					? Effect.void
+					: Effect.flatMap(
+							ask<Abandoned>((reply) => ({ _tag: "Abandon", outcome, reply })),
+							(abandoned) =>
+								abandoned === "running"
+									? Effect.ensuring(cancel(outcome, canceler), tell({ _tag: "Canceled" }))
+									: Effect.void
+						)
+			)
 		)
 
 	/** Queues one statement and waits for its outcome; `canceler` cancels it if its fiber is interrupted. */

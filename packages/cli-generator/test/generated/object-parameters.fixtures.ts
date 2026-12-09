@@ -514,7 +514,10 @@ const HEADER_PARAMETERS: ReadonlyArray<HeaderParameter> = ["plain", "exploded"]
 /** Each query parameter's expansion in declaration order, for those the case gives. */
 const queryExpansions = (c: QueryCase): ReadonlyArray<Expansion> =>
 	Arr.flatMap(QUERY_PARAMETERS, (parameter) =>
-		Option.toArray(Option.map(c[parameter], (members) => queryExpansion(parameter, members)))
+		c[parameter].pipe(
+			Option.map((members) => queryExpansion(parameter, members)),
+			Option.toArray
+		)
 	)
 
 /** Each header's expansion, none for one the case leaves out. */
@@ -722,7 +725,9 @@ type MemberFacts = Readonly<{
 const memberFacts = (members: ReadonlyArray<Members>): MemberFacts => {
 	const values = Arr.flatMap(members, (object) => Arr.map(object, ([, value]) => value))
 	const parts = Arr.flatMap(members, (object) =>
-		Arr.flatMap(object, ([name, value]) => Arr.prepend(Option.toArray(scalarText(value)), name))
+		Arr.flatMap(object, ([name, value]) =>
+			scalarText(value).pipe(Option.toArray, Arr.prepend(name))
+		)
 	)
 	return {
 		nullMember: Arr.some(values, (value) => value.kind === "null"),
@@ -926,7 +931,10 @@ export const headerFeatures = (c: HeaderCase): ReadonlyArray<HeaderFeature> => {
 	const sent = !Arr.some(Arr.getSomes(Rec.values(headerExpansions(c))), isRefused)
 	const given = Arr.flatMap(HEADER_PARAMETERS, (parameter) => Option.toArray(c[parameter]))
 	const parts = Arr.flatMap(given, (members) =>
-		partsOf(Option.getOrElse(textsOf(members), () => []))
+		textsOf(members).pipe(
+			Option.getOrElse(() => []),
+			partsOf
+		)
 	)
 	const facts = memberFacts(given)
 	return Arr.flatten<ReadonlyArray<ReadonlyArray<HeaderFeature>>>([
@@ -1059,11 +1067,12 @@ export const objectFixture = workerFixture(
 		const built = yield* buildPackage(generated)
 		const commands = yield* Effect.all(
 			Rec.map(POINTERS, (pointer) =>
-				Effect.map(
-					Effect.fromOption(
-						Arr.findFirst(generated.result.report.commandNames, (name) => name.pointer === pointer)
-					),
-					(name) => name.path
+				Arr.findFirst(
+					generated.result.report.commandNames,
+					(name) => name.pointer === pointer
+				).pipe(
+					Effect.fromOption,
+					Effect.map((name) => name.path)
 				)
 			)
 		)

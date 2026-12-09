@@ -79,38 +79,35 @@ export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBo
 				const configured = defined(config.schemas[0], "the configured schema")
 				const compiledSchema = yield* Effect.fromResult(compileSchema(configured))
 				const compiledLogin = defined(compiledSchema.logins[0], "the login")
-				const generated = yield* Effect.result(
-					Effect.flatMap(
-						draftSchema(
-							compiledSchema,
-							emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
-							[],
-							noDeclarations,
-							silentPhases
-						),
-						(draft) =>
-							eachServedFile(compiledSchema, draft, draft.served, silentPhases, Effect.succeed)
-					)
+				const generated = yield* draftSchema(
+					compiledSchema,
+					emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
+					[],
+					noDeclarations,
+					silentPhases
+				).pipe(
+					Effect.flatMap((draft) =>
+						eachServedFile(compiledSchema, draft, draft.served, silentPhases, Effect.succeed)
+					),
+					Effect.result
 				)
 				const codes = firstCodebook(rostersOf(compiledSchema.owned))
-				const compiled = yield* Effect.result(
-					Effect.flatMap(
-						Effect.flatMap(
-							Effect.mapError(workloadReach(compiledLogin), (refused) => refused.error),
-							(reach) =>
-								fromEngine(
-									Engine.flatMap(
-										installBasis(compiledLogin.owned.base, codes, reach.served),
-										(basis) => artifactsOver(basis, boxParams)
-									)
-								)
-						),
-						(artifacts) =>
-							Effect.mapError(
-								loginRoles(compiledLogin, artifacts, noLevelAbove, noInstallation),
-								(refused) => refused.error
+				const compiled = yield* workloadReach(compiledLogin).pipe(
+					Effect.mapError((refused) => refused.error),
+					Effect.flatMap((reach) =>
+						fromEngine(
+							Engine.flatMap(installBasis(compiledLogin.owned.base, codes, reach.served), (basis) =>
+								artifactsOver(basis, boxParams)
 							)
-					)
+						)
+					),
+					Effect.flatMap((artifacts) =>
+						Effect.mapError(
+							loginRoles(compiledLogin, artifacts, noLevelAbove, noInstallation),
+							(refused) => refused.error
+						)
+					),
+					Effect.result
 				)
 				assert.equal(
 					Result.isSuccess(compiled),
@@ -123,17 +120,11 @@ export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBo
 						"generate drafts and serves only what the layer compiles"
 					)
 					const entry = defined(generated.success[0], "the login's served file")
-					const opened = yield* Effect.exit(
-						Effect.scoped(
-							Layer.build(
-								servedSourcedLayer(offlineDecoders, {
-									...offlineConnection,
-									pool: clusterPool,
-									login: served<typeof pairs.login>(jsonOf(entry.text), "server")
-								})
-							)
-						)
-					)
+					const opened = yield* servedSourcedLayer(offlineDecoders, {
+						...offlineConnection,
+						pool: clusterPool,
+						login: served<typeof pairs.login>(jsonOf(entry.text), "server")
+					}).pipe(Layer.build, Effect.scoped, Effect.exit)
 					assert.ok(Exit.isSuccess(opened), "the drafted served file opens the layer")
 					return
 				}

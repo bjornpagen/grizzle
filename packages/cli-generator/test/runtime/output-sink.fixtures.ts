@@ -145,7 +145,7 @@ export const sunkIn = (dir: ScratchDir, sinking: Sinking) =>
 				)
 			)
 			const bytes = sinking.bodyFails
-				? Stream.concat(Stream.take(chunks, 1), Stream.fail("boom" as const))
+				? chunks.pipe(Stream.take(1), Stream.concat(Stream.fail("boom" as const)))
 				: chunks
 			const stdout = () =>
 				Sink.forEachArray((written: ReadonlyArray<string | Uint8Array>) =>
@@ -188,15 +188,18 @@ export const sunkIn = (dir: ScratchDir, sinking: Sinking) =>
 				ended: Exit.match(exit, {
 					onSuccess: () => "written",
 					onFailure: (cause) =>
-						Option.match(Cause.findErrorOption(cause), {
-							onNone: () => "a defect",
-							onSome: (error) =>
-								typeof error === "string"
-									? error
-									: error._tag === "OutputError"
-										? `OutputError ${error.reason}`
-										: error._tag
-						})
+						cause.pipe(
+							Cause.findErrorOption,
+							Option.match({
+								onNone: () => "a defect",
+								onSome: (error) =>
+									typeof error === "string"
+										? error
+										: error._tag === "OutputError"
+											? `OutputError ${error.reason}`
+											: error._tag
+							})
+						)
 				}),
 				stdout: Arr.join(out, ""),
 				pulled: pulled > 0,

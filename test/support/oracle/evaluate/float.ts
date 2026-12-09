@@ -1,3 +1,5 @@
+import { Number as Num, Option } from "effect"
+
 type Width = "float4" | "float8"
 
 const round = (x: number, width: Width): number => (width === "float4" ? Math.fround(x) : x)
@@ -22,13 +24,15 @@ const mul = (a: number, b: number, width: Width): number => round(a * b, width)
 /** A quotient: a / b, and by either zero the infinity of the dividend's sign, NaN over a zero or NaN dividend. */
 const div = (a: number, b: number, width: Width): number =>
 	round(
-		b !== 0
-			? a / b
-			: Number.isNaN(a) || a === 0
-				? Number.NaN
-				: a > 0
-					? Number.POSITIVE_INFINITY
-					: Number.NEGATIVE_INFINITY,
+		Num.divide(a, b).pipe(
+			Option.getOrElse(() =>
+				Number.isNaN(a) || a === 0
+					? Number.NaN
+					: a > 0
+						? Number.POSITIVE_INFINITY
+						: Number.NEGATIVE_INFINITY
+			)
+		),
 		width
 	)
 

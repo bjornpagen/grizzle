@@ -144,7 +144,10 @@ export const aReadAtAnEnclosingSourcesColumnIsBoundToThatSourcesRead = property.
 					? { kind: "placed", statement: 0, at: [stored] }
 					: { kind: "stored", at: [stored] }
 				assert.deepEqual(
-					Option.getOrUndefined(Option.map(a, (b) => b.by)),
+					a.pipe(
+						Option.map((b) => b.by),
+						Option.getOrUndefined
+					),
 					expected,
 					`${c.distinct ? "a DISTINCT driver" : "R"}, W ${c.cte ? "in a CTE" : "in the LATERAL's core"}: W's a`
 				)
@@ -262,7 +265,10 @@ export const anEnclosingColumnCarriesIntoAQueryReadingItCorrelatedOnlyWhatItCarr
 						Arr.findFirst(r.group?.bound ?? [], (b) => b.field === "a")
 					)
 					assert.deepEqual(
-						Option.getOrUndefined(Option.map(a, (b) => b.by)),
+						a.pipe(
+							Option.map((b) => b.by),
+							Option.getOrUndefined
+						),
 						c.driver.bound,
 						`${c.driver.name}, ${c.hop.name}: W's a`
 					)

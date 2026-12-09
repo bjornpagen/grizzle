@@ -751,7 +751,10 @@ const wildMakers = (
 		["verify-not-object", Option.some((draft: Draft) => constant(treeText(draftJson(draft))))]
 	]
 	return Arr.flatMap(makers, ([wild, maker]) =>
-		Arr.map(Arr.fromOption(maker), (m) => [wild, m] as const)
+		maker.pipe(
+			Arr.fromOption,
+			Arr.map((m) => [wild, m] as const)
+		)
 	)
 }
 

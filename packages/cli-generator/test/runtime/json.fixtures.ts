@@ -256,7 +256,7 @@ const spoiledBy = (spoil: Spoil, text: string): Gen<string> => {
 }
 
 /** A case: a drawn value and its text, and, where it is spoiled, how and the text spoiled. */
-export type JsonCase = Readonly<{
+type JsonCase = Readonly<{
 	tree: Tree
 	text: string
 	spoiled: Option.Option<Readonly<{ spoil: Spoil; text: string }>>
@@ -336,7 +336,7 @@ export const held = (value: unknown): Held =>
 			: { kind: "primitive", value }
 
 /** One call of a reviver: the key, the value as it reads (a container by its kind), and the source text it was given. */
-export type Visit = Readonly<{ key: string; value: unknown; source: Option.Option<string> }>
+type Visit = Readonly<{ key: string; value: unknown; source: Option.Option<string> }>
 
 /** The value a reviver's call is told of, a container by its kind. */
 const told = (value: unknown): unknown =>
@@ -578,7 +578,7 @@ export const jsonSpace: Aimed<JsonCase, JsonFeature> = aimed(drawnCase, {
 const SHAPES = ["nested arrays", "nested objects", "escapes", "items", "members"] as const
 
 /** A text of one shape at one length. */
-export type LongCase = Readonly<{ shape: (typeof SHAPES)[number]; length: number }>
+type LongCase = Readonly<{ shape: (typeof SHAPES)[number]; length: number }>
 
 /** Every shape at every length from 1 to 2^17, doubling. */
 export const longSpace: FiniteSpace<LongCase> = finite((source) => ({

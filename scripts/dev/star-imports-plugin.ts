@@ -149,19 +149,19 @@ const valueEdits = (alias: string, read: AnyNode, name: string): ReadonlyArray<E
 	const outer = parentOf(read)
 	const outerMember = Option.flatMap(outer, memberName)
 	if (name === "pg") {
-		return Option.match(
-			Option.flatMap(outer, (node) =>
-				Option.map(
-					Option.flatMap(memberName(node), (member) => Record.get(PG, member)),
-					(now) => ({ node, now })
+		return outer.pipe(
+			Option.flatMap((node) =>
+				memberName(node).pipe(
+					Option.flatMap((member) => Record.get(PG, member)),
+					Option.map((now) => ({ node, now }))
 				)
 			),
-			{
+			Option.match({
 				onNone: (): ReadonlyArray<Edit> => [{ kind: "unread", node: read }],
 				onSome: ({ node, now }): ReadonlyArray<Edit> => [
 					{ kind: "rename", node, text: readOf(alias, now) }
 				]
-			}
+			})
 		)
 	}
 	const renamed = Option.map(Record.get(NAMES, name), (now): Edit => ({
@@ -190,18 +190,18 @@ const typeEdits = (
 ): ReadonlyArray<Edit> => {
 	const outer = parentOf(read)
 	if (read.right.name === "pg") {
-		return Option.match(
-			Option.flatMap(outer, (node) =>
+		return outer.pipe(
+			Option.flatMap((node) =>
 				node.type === "TSQualifiedName"
 					? Option.map(Record.get(PG, node.right.name), (now) => ({ node, now }))
 					: Option.none()
 			),
-			{
+			Option.match({
 				onNone: (): ReadonlyArray<Edit> => [{ kind: "unread", node: read }],
 				onSome: ({ node, now }): ReadonlyArray<Edit> => [
 					{ kind: "rename", node, text: readOf(alias, now) }
 				]
-			}
+			})
 		)
 	}
 	const renamed = Option.map(Record.get(NAMES, read.right.name), (now): Edit => ({

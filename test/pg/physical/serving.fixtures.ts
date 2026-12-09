@@ -16,7 +16,15 @@ import {
 	weighted,
 	steeredAt
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Option, Predicate, Record as Rec, Result } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	Number as Num,
+	Option,
+	Predicate,
+	Record as Rec,
+	Result
+} from "effect"
 import { isCompileError } from "#compiler/core/errors.ts"
 import type { Direction } from "#compiler/core/order.ts"
 import { codeOf } from "#compiler/ir/codes.ts"
@@ -332,7 +340,7 @@ const bindingRows = (
 	}
 	const together =
 		Arr.reduce(Arr.filter(held, keyed), 1, (most, field) =>
-			Math.max(most, Math.min(population.rows, kindValues(field.kind, population)))
+			Num.clamp(kindValues(field.kind, population), { minimum: most, maximum: population.rows })
 		) *
 		Arr.reduce(
 			Arr.filter(held, (field) => !keyed(field)),

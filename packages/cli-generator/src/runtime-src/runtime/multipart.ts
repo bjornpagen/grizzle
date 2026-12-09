@@ -287,10 +287,9 @@ export const positionalParts = (
 	}
 ): readonly LeafPart[] =>
 	Arr.map(bodies, (body, index) => ({
-		...Option.getOrUndefined(
-			Option.orElse(Arr.get(encodings.prefixEncoding ?? [], index), () =>
-				Option.fromUndefinedOr(encodings.itemEncoding)
-			)
+		...Arr.get(encodings.prefixEncoding ?? [], index).pipe(
+			Option.orElse(() => Option.fromUndefinedOr(encodings.itemEncoding)),
+			Option.getOrUndefined
 		),
 		body
 	}))

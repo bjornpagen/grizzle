@@ -168,32 +168,32 @@ export const spawn = (
 		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 		const [file, ...args] = command
 		const failed = (output: string) => new CorpusRunFailed({ id, output, step })
-		const [stdout, stderr, exitCode] = yield* Effect.scoped(
-			Effect.flatMap(
-				spawner.spawn(
-					ChildProcess.make(file, args, {
-						cwd: options.cwd,
-						env: options.env ?? {},
-						extendEnv: options.env === undefined
-					})
-				),
-				(handle) =>
+		const [stdout, stderr, exitCode] = yield* spawner
+			.spawn(
+				ChildProcess.make(file, args, {
+					cwd: options.cwd,
+					env: options.env ?? {},
+					extendEnv: options.env === undefined
+				})
+			)
+			.pipe(
+				Effect.flatMap((handle) =>
 					Effect.all(
 						[
-							Stream.mkString(Stream.decodeText(handle.stdout)),
-							Stream.mkString(Stream.decodeText(handle.stderr)),
+							handle.stdout.pipe(Stream.decodeText, Stream.mkString),
+							handle.stderr.pipe(Stream.decodeText, Stream.mkString),
 							handle.exitCode
 						],
 						{ concurrency: "unbounded" }
 					)
+				),
+				Effect.scoped,
+				Effect.mapError((cause) => failed(String(cause))),
+				Effect.timeoutOrElse({
+					duration: Duration.minutes(10),
+					orElse: () => Effect.fail(failed("timed out after 10 minutes"))
+				})
 			)
-		).pipe(
-			Effect.mapError((cause) => failed(String(cause))),
-			Effect.timeoutOrElse({
-				duration: Duration.minutes(10),
-				orElse: () => Effect.fail(failed("timed out after 10 minutes"))
-			})
-		)
 
 		return exitCode === 0 ? stdout : yield* failed(`exit ${String(exitCode)}\n${stdout}${stderr}`)
 	})
@@ -452,11 +452,11 @@ const runEntry = (entry: CorpusEntry, corpusVersion: number, context: Context) =
 		yield* buildPackage(entry.id, jsonDir, context.build)
 
 		const manifest = yield* fs.readFileString(path.join(jsonDir, "package.json"))
-		const binPaths = Result.match(
-			Result.flatMap(parseJson(manifest), (value) =>
+		const binPaths = parseJson(manifest).pipe(
+			Result.flatMap((value) =>
 				Result.flatMap(members(value), (object) => member(object, "bin", record(string, string)))
 			),
-			{ onFailure: () => [], onSuccess: Record.values }
+			Result.match({ onFailure: () => [], onSuccess: Record.values })
 		)
 		const [binPath] = binPaths
 		if (binPath === undefined || binPaths.length !== 1) {

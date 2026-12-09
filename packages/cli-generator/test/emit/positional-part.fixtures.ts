@@ -13,7 +13,7 @@ import { planNames } from "#names/index.ts"
 import { authorConfigOf, configUri, documentAt, normalizedAt } from "#test/support/normalizing.ts"
 
 /** One case: whether the author config renames the part's flag, and whether its nested level has an item rule. */
-export type PositionalCase = Readonly<{ renamed: boolean; item: boolean }>
+type PositionalCase = Readonly<{ renamed: boolean; item: boolean }>
 
 export const positionalSpace: FiniteSpace<PositionalCase> = finite((source) => ({
 	renamed: source.draw(boolean),
@@ -63,7 +63,7 @@ const configOf = (c: PositionalCase): Readonly<Record<string, Json>> =>
 		: {}
 
 /** The generated api modules' text and the cli modules', by path. */
-export type Generated = Readonly<{
+type Generated = Readonly<{
 	api: ReadonlyArray<readonly [path: string, content: string]>
 	cli: ReadonlyArray<readonly [path: string, content: string]>
 }>

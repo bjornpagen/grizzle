@@ -171,12 +171,11 @@ const writeFootprint = (install: InstallSpec, written: ReadonlyArray<string>): F
 
 /** A role's relation by name; a race naming another is a defect of the race. */
 const entryOf = (install: InstallSpec, role: string, relation: string): EntrySpec =>
-	Option.getOrThrowWith(
-		Option.flatMap(
-			Arr.findFirst(install.roles, (r) => r.name === role),
-			(r) => Record.get(r.entries, relation)
-		),
-		() => new Error(`the race names ${role}.${relation}, which the installation does not hold`)
+	Arr.findFirst(install.roles, (r) => r.name === role).pipe(
+		Option.flatMap((r) => Record.get(r.entries, relation)),
+		Option.getOrThrowWith(
+			() => new Error(`the race names ${role}.${relation}, which the installation does not hold`)
+		)
 	)
 
 /**
@@ -332,13 +331,12 @@ const byTheRace = (
 ): Effect.Effect<Observation> =>
 	Effect.suspend(() => {
 		const life = lives.begin(session, footprint)
-		return Effect.filterOrElse(
-			Effect.ensuring(
-				perform,
-				Effect.sync(() => lives.end(life))
-			),
-			(o) => !isTransient(o) || lives.contended(life),
-			() => byTheRace(lives, session, footprint, perform)
+		return perform.pipe(
+			Effect.ensuring(Effect.sync(() => lives.end(life))),
+			Effect.filterOrElse(
+				(o) => !isTransient(o) || lives.contended(life),
+				() => byTheRace(lives, session, footprint, perform)
+			)
 		)
 	})
 

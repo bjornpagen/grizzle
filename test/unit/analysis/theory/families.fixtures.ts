@@ -426,7 +426,7 @@ export type TheoryRideFeature =
 
 /** The box's axis `axis`. */
 const boxAxis = (axis: AxisKind): AxisRule =>
-	defined(Option.getOrUndefined(Arr.findFirst(boxAxes, (a) => a.axis === axis)))
+	Arr.findFirst(boxAxes, (a) => a.axis === axis).pipe(Option.getOrUndefined, defined)
 
 /** An axis's key pairs, in order. */
 const keyPairs = (a: AxisRule): ReadonlyArray<readonly [TermDesc, TermDesc]> =>

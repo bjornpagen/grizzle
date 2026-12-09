@@ -446,13 +446,11 @@ const versionPlanOf = (
 		const snapshotJson = snapshotValue(snapshot, plan.installation)
 		const compiled = yield* Effect.forEach(spec.logins, (l) =>
 			Effect.flatMap(get(built.logins, l.name, "login"), (value) =>
-				Effect.map(
-					Effect.orDie(
-						Effect.suspend(() =>
-							servedCompilerOf(value, snapshotJson).compileServed(value, value.workload)
-						)
-					),
-					(file) => [l.name, file] as const
+				Effect.suspend(() =>
+					servedCompilerOf(value, snapshotJson).compileServed(value, value.workload)
+				).pipe(
+					Effect.orDie,
+					Effect.map((file) => [l.name, file] as const)
 				)
 			)
 		)
@@ -669,7 +667,10 @@ export const freshOf = (install: InstallSpec): FreshCatalog =>
 		return kept === undefined
 			? Effect.tap(
 					freshCatalog((fresh) =>
-						Effect.map(Effect.orDie(draftedWorld(install, fresh)), (again) => again.plan)
+						draftedWorld(install, fresh).pipe(
+							Effect.orDie,
+							Effect.map((again) => again.plan)
+						)
 					),
 					(image) =>
 						Effect.sync(() => {
@@ -773,8 +774,10 @@ const worldOver = (
 				for (const l of v.spec.logins) {
 					const loginCredentials = yield* get(credentials, l.name, "credentials of")
 					const file = yield* get(v.served, l.name, "served file of")
-					const context = yield* Effect.orDie(
-						Scope.provide(Layer.build(layerOver(v.spec, l.name, loginCredentials, file)), scope)
+					const context = yield* layerOver(v.spec, l.name, loginCredentials, file).pipe(
+						Layer.build,
+						Scope.provide(scope),
+						Effect.orDie
 					)
 					layers[l.name] = { served: file, snapshot: v.snapshotJson, context }
 				}
@@ -828,7 +831,10 @@ const worldOver = (
 			Ref.modify(sessions, (all) => [all.length, [...all, session]])
 
 		const sessionAt = (id: number): Effect.Effect<Option.Option<Session>> =>
-			Effect.map(Ref.get(sessions), (all) => Option.fromNullishOr(all[id]))
+			sessions.pipe(
+				Ref.get,
+				Effect.map((all) => Option.fromNullishOr(all[id]))
+			)
 
 		const setSession = (id: number, session: Session): Effect.Effect<void> =>
 			Ref.update(sessions, (all) => Arr.map(all, (s, i) => (i === id ? session : s)))
@@ -888,9 +894,9 @@ const worldOver = (
 				const file = yield* Option.match(Option.fromUndefinedOr(files.get(key)), {
 					onSome: Effect.succeed,
 					onNone: () =>
-						Effect.tap(
-							Effect.result(unheldServed(current.built.base, installed.declared, reached.login)),
-							(drafted) => Effect.sync(() => files.set(key, drafted))
+						unheldServed(current.built.base, installed.declared, reached.login).pipe(
+							Effect.result,
+							Effect.tap((drafted) => Effect.sync(() => files.set(key, drafted)))
 						)
 				})
 				return {
@@ -957,10 +963,13 @@ const worldOver = (
 						value,
 						reached,
 						held,
-						opening: Effect.mapBoth(Effect.fromResult(target.served), {
-							onFailure: (refusal) => new UnservableRole({ refusal }),
-							onSuccess: (role) => ({ role, snapshot: target.snapshot, context: target.context })
-						})
+						opening: target.served.pipe(
+							Effect.fromResult,
+							Effect.mapBoth({
+								onFailure: (refusal) => new UnservableRole({ refusal }),
+								onSuccess: (role) => ({ role, snapshot: target.snapshot, context: target.context })
+							})
+						)
 					}
 				}
 				const current = state.current
@@ -979,7 +988,7 @@ const worldOver = (
 							credentials,
 							probeSnapshot
 						)
-						const context = yield* Scope.provide(Layer.build(made.layer), scope)
+						const context = yield* made.layer.pipe(Layer.build, Scope.provide(scope))
 						return {
 							role: servedRoleOf(made.served, value.name),
 							snapshot: probeSnapshot,
@@ -1009,22 +1018,25 @@ const worldOver = (
 		): Effect.Effect<Seen> =>
 			Exit.match(exit, {
 				onFailure: (cause) =>
-					Result.match(Cause.findError(cause), {
-						onFailure: (rest) => Effect.failCause(rest),
-						onSuccess: (error) =>
-							error instanceof UnservableRole
-								? Effect.succeed(refusedWith({ kind: "compile-refused" }, error.refusal))
-								: "place" in error
-									? Effect.succeed(
-											refusedWith(
-												{ kind: "open-refused", stage: "schema", verifyCalls: 0 },
-												error.error
+					cause.pipe(
+						Cause.findError,
+						Result.match({
+							onFailure: (rest) => Effect.failCause(rest),
+							onSuccess: (error) =>
+								error instanceof UnservableRole
+									? Effect.succeed(refusedWith({ kind: "compile-refused" }, error.refusal))
+									: "place" in error
+										? Effect.succeed(
+												refusedWith(
+													{ kind: "open-refused", stage: "schema", verifyCalls: 0 },
+													error.error
+												)
 											)
-										)
-									: Effect.map(openRefused(error, verifyCalls), (observation) =>
-											refusedWith(observation, error)
-										)
-					}),
+										: Effect.map(openRefused(error, verifyCalls), (observation) =>
+												refusedWith(observation, error)
+											)
+						})
+					),
 				onSuccess: (o) => openedDb(target, o.ctx, o.snapshot, verifyCalls)
 			})
 
@@ -1047,17 +1059,13 @@ const worldOver = (
 					Effect.die(new Error("a Db opened for a role the installation does not hold")),
 				onSome: ({ role, login }) =>
 					Effect.gen(function* () {
-						yield* Effect.orDie(
-							Effect.scoped(
-								Effect.all(
-									upTo(
-										Option.getOrElse(poolSize, () => 1),
-										() => ctx.pool.lease
-									),
-									{ concurrency: "unbounded" }
-								)
-							)
-						)
+						yield* Effect.all(
+							upTo(
+								Option.getOrElse(poolSize, () => 1),
+								() => ctx.pool.lease
+							),
+							{ concurrency: "unbounded" }
+						).pipe(Effect.scoped, Effect.orDie)
 						const current = state.current
 						const backend = yield* Ref.make(Option.none<number>())
 						const session = yield* mint({
@@ -1086,18 +1094,18 @@ const worldOver = (
 					onSome: (token) => ({ token: token.text })
 				})
 				const before = verified.calls
-				const exit = yield* Effect.exit(
-					Effect.scoped(
-						Effect.flatMap(target.opening, (opening) =>
-							Effect.map(
-								handing(
-									handed,
-									Effect.provideContext(openServed(opening.role, options), opening.context)
-								),
-								(o) => ({ ctx: o.ctx, snapshot: opening.snapshot })
-							)
+				const exit = yield* target.opening.pipe(
+					Effect.flatMap((opening) =>
+						Effect.map(
+							handing(
+								handed,
+								Effect.provideContext(openServed(opening.role, options), opening.context)
+							),
+							(o) => ({ ctx: o.ctx, snapshot: opening.snapshot })
 						)
-					)
+					),
+					Effect.scoped,
+					Effect.exit
 				)
 				const calls = yield* verifyCallsSince(before)
 				return yield* opened(target, exit, calls)
@@ -1246,12 +1254,9 @@ const worldOver = (
 					)
 				}
 				const sessionScope = yield* Scope.fork(owner.value)
-				const writer = yield* Effect.orDie(
-					Scope.provide(
-						substrate.psql({ ...rolePsql(credentials), label: `direct ${login}` }),
-						sessionScope
-					)
-				)
+				const writer = yield* substrate
+					.psql({ ...rolePsql(credentials), label: `direct ${login}` })
+					.pipe(Scope.provide(sessionScope), Effect.orDie)
 				const installation = state.current.installation.names.schema
 				const sealed = yield* Effect.orDie(
 					writer.run(
@@ -1398,7 +1403,7 @@ const worldOver = (
 					}
 					case "open-token": {
 						const target = yield* roleFor({ kind: "own", role: at.role })
-						const served = yield* Effect.orDie(Effect.fromResult(target.served))
+						const served = yield* target.served.pipe(Effect.fromResult, Effect.orDie)
 						return yield* openWild(
 							served,
 							Option.some(value),
@@ -1449,24 +1454,27 @@ const worldOver = (
 				const exit = yield* Effect.exit(
 					handing(
 						handed,
-						Effect.provideContext(
-							Effect.mapError(opening, (cause) => new Thrown({ cause })),
-							context
+						opening.pipe(
+							Effect.mapError((cause) => new Thrown({ cause })),
+							Effect.provideContext(context)
 						)
 					)
 				)
 				const verifyCalls = yield* verifyCallsSince(before)
 				return yield* Exit.match(exit, {
 					onFailure: (cause) =>
-						Result.match(Cause.findError(cause), {
-							onFailure: (rest) => Effect.failCause(rest),
-							onSuccess: (thrown) =>
-								thrown.cause instanceof OpenError
-									? Effect.map(openRefused(thrown.cause, verifyCalls), (observation) =>
-											refusedWith(observation, thrown.cause)
-										)
-									: Effect.die(thrown.cause)
-						}),
+						cause.pipe(
+							Cause.findError,
+							Result.match({
+								onFailure: (rest) => Effect.failCause(rest),
+								onSuccess: (thrown) =>
+									thrown.cause instanceof OpenError
+										? Effect.map(openRefused(thrown.cause, verifyCalls), (observation) =>
+												refusedWith(observation, thrown.cause)
+											)
+										: Effect.die(thrown.cause)
+							})
+						),
 					onSuccess: (opened) => onOpened(opened, verifyCalls)
 				})
 			})
@@ -1512,9 +1520,9 @@ const worldOver = (
 				case "migrate":
 					return migrate(action)
 				case "tamper":
-					return Effect.map(
-						Effect.orDie(tamper(substrate.admin, catalogOf(), action.perturbation)),
-						seen
+					return tamper(substrate.admin, catalogOf(), action.perturbation).pipe(
+						Effect.orDie,
+						Effect.map(seen)
 					)
 				case "drift":
 					return driftRun
@@ -1550,9 +1558,9 @@ const worldOver = (
 						credentials[l.name] = held
 					} else {
 						const planned = yield* get(next.plan.logins, l.name, "planned login")
-						credentials[l.name] = yield* Effect.orDie(
-							Scope.provide(substrate.login(planned.role), scope)
-						)
+						credentials[l.name] = yield* substrate
+							.login(planned.role)
+							.pipe(Scope.provide(scope), Effect.orDie)
 					}
 				}
 				const nextPlan = yield* Effect.orDie(

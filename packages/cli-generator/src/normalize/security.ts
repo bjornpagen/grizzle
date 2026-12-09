@@ -61,7 +61,7 @@ export interface SchemeNormalization {
  * A declared or added scheme that was refused, by where it stands: a spec component, or an author config's
  * `security.add.schemes` entry. A requirement naming it is refused with that site related (SEC-02).
  */
-export interface UnusableScheme {
+interface UnusableScheme {
 	readonly origin: Readonly<{ document: DocumentUri; pointer: JsonPointer }>
 	readonly source: "author-supplied" | "spec"
 }
@@ -334,13 +334,14 @@ const flowsOf = (flows: Read.Members): Option.Option<OAuthFlows> =>
 	Option.map(
 		Option.all(
 			Arr.flatMap(Record.keys(flowRules), (kind) =>
-				Option.toArray(
-					Option.map(Record.get(flows, kind), (json) =>
-						Option.map(
-							Result.getSuccess(flowFields(json)),
-							(flow) => [kind, flowHelp(kind, flow)] as const
+				Record.get(flows, kind).pipe(
+					Option.map((json) =>
+						flowFields(json).pipe(
+							Result.getSuccess,
+							Option.map((flow) => [kind, flowHelp(kind, flow)] as const)
 						)
-					)
+					),
+					Option.toArray
 				)
 			)
 		),
@@ -421,20 +422,24 @@ const isHttpScheme = (scheme: string): scheme is HttpScheme =>
  * An `http` scheme: basic or bearer; any other is refused as unsupported.
  */
 const httpOf = (fields: SchemeFields, pointer: string): Modelling =>
-	Option.match(Option.filter(Option.map(fields.scheme, Str.toLowerCase), isHttpScheme), {
-		onNone: () =>
-			Result.fail([
-				{
-					anchor: "security-scheme-scheme",
-					code: "SSC-17/unsupported-scheme",
-					element: "Security Scheme Object",
-					hint: "Only the basic and bearer http schemes are supported.",
-					message: "The http authentication scheme is not supported.",
-					pointer
-				}
-			]),
-		onSome: (scheme) => Result.succeed({ kind: { scheme, type: "http" }, row: httpRows[scheme] })
-	})
+	fields.scheme.pipe(
+		Option.map(Str.toLowerCase),
+		Option.filter(isHttpScheme),
+		Option.match({
+			onNone: () =>
+				Result.fail([
+					{
+						anchor: "security-scheme-scheme",
+						code: "SSC-17/unsupported-scheme",
+						element: "Security Scheme Object",
+						hint: "Only the basic and bearer http schemes are supported.",
+						message: "The http authentication scheme is not supported.",
+						pointer
+					}
+				]),
+			onSome: (scheme) => Result.succeed({ kind: { scheme, type: "http" }, row: httpRows[scheme] })
+		})
+	)
 
 /**
  * The modelled kind and inventory row of a scheme node, or the findings that refuse it: malformed when the type is
@@ -461,31 +466,35 @@ const kindOf = (fields: SchemeFields, line: SpecLine, pointer: string): Modellin
 	}
 
 	if (fields.type === "oauth2") {
-		const metadata = Option.match(
-			Option.filter(fields.oauth2MetadataUrl, () => line === "3.2"),
-			{
+		const metadata = fields.oauth2MetadataUrl.pipe(
+			Option.filter(() => line === "3.2"),
+			Option.match({
 				onNone: () => ({}),
 				onSome: (url) => ({ oauth2MetadataUrl: stripUnsafeText(url) })
-			}
+			})
 		)
 
-		return Option.match(flowsOf(Option.getOrElse(fields.flows, Record.empty)), {
-			onNone: () => malformed(pointer),
-			onSome: (flows) =>
-				Result.succeed({ kind: { flows, ...metadata, type: "oauth2Token" }, row: "SSC-18" })
-		})
+		return fields.flows.pipe(
+			Option.getOrElse(Record.empty),
+			flowsOf,
+			Option.match({
+				onNone: () => malformed(pointer),
+				onSome: (flows) =>
+					Result.succeed({ kind: { flows, ...metadata, type: "oauth2Token" }, row: "SSC-18" })
+			})
+		)
 	}
 
-	return Option.match(
-		Option.filter(fields.openIdConnectUrl, () => fields.type === "openIdConnect"),
-		{
+	return fields.openIdConnectUrl.pipe(
+		Option.filter(() => fields.type === "openIdConnect"),
+		Option.match({
 			onNone: () => malformed(pointer),
 			onSome: (url) =>
 				Result.succeed({
 					kind: { openIdConnectUrl: stripUnsafeText(url), type: "oidcToken" },
 					row: "SSC-19"
 				})
-		}
+		})
 	)
 }
 
@@ -588,7 +597,7 @@ const requirementNames = (
 	author: AuthorConfigSource | undefined
 ): readonly string[] => {
 	const namesOf = (list: Option.Option<Json>): readonly string[] =>
-		Arr.flatMap(Arr.filter(listOf(list), isObject), Record.keys)
+		Arr.flatMap(list.pipe(listOf, Arr.filter(isObject)), Record.keys)
 	const operations = Arr.flatMap(pathItems(resolution), (item) => operationsOf(resolution, item))
 
 	return [
@@ -889,11 +898,12 @@ const effectiveList = (
 	| { readonly list: readonly Option.Option<Requirement>[]; readonly source: Source }
 	| undefined => {
 	const candidates: readonly Source[] = [
-		...Option.toArray(
-			Option.map(operation, (tokens): Source => ({
+		...operation.pipe(
+			Option.map((tokens): Source => ({
 				pointer: formatPointer([...tokens, "security"]),
 				rows: ["SEC-01", "SEC-04"]
-			}))
+			})),
+			Option.toArray
 		),
 		{ pointer: formatPointer(["security"]), rows: ["SEC-01", "SEC-03"] }
 	]

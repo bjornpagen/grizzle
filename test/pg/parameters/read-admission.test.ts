@@ -96,22 +96,14 @@ export const aReadsParametersAdmittedWhateverItsLogicReadsAgainstPostgreSQL19APa
 									ReadonlyArray<Readonly<Record<string, unknown>>>,
 									CallError
 								> = k.via === "scalar"
-									? yield* Effect.result(
-											listedRows(
-												(k.filter === "false"
-													? db.workload.scalarFalse
-													: db.workload.scalarNone
-												).once({ params: { p: k.code }, facts: {} })
-											)
+									? yield* (k.filter === "false" ? db.workload.scalarFalse : db.workload.scalarNone)
+											.once({ params: { p: k.code }, facts: {} })
+											.pipe(listedRows, Effect.result)
+									: yield* (
+											k.filter === "false" ? db.workload.relationFalse : db.workload.relationNone
 										)
-									: yield* Effect.result(
-											listedRows(
-												(k.filter === "false"
-													? db.workload.relationFalse
-													: db.workload.relationNone
-												).once({ params: { named }, facts: {} })
-											)
-										)
+											.once({ params: { named }, facts: {} })
+											.pipe(listedRows, Effect.result)
 								const param: ParamPlace =
 									k.via === "scalar"
 										? { kind: "scalar", name: "p" }

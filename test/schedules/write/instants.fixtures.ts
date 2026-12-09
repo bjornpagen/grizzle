@@ -139,12 +139,9 @@ export const byStored: Order.Order<Stored> = Order.combine(
 
 export const addedTo = (outcome: WriteAnswer<WriteOutcome<unknown>>): bigint =>
 	outcome._tag === "accepted"
-		? Option.getOrElse(
-				Option.map(
-					Arr.findFirst(outcome.counts, (c) => c.relation === "Log"),
-					(c) => c.added
-				),
-				() => 0n
+		? Arr.findFirst(outcome.counts, (c) => c.relation === "Log").pipe(
+				Option.map((c) => c.added),
+				Option.getOrElse(() => 0n)
 			)
 		: 0n
 

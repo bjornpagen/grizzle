@@ -104,10 +104,12 @@ export const aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseSt
 		check:
 			({ substrate }, c: Case<Feature>) =>
 			(drawn) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(runHistory(drawn, c.note)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				runHistory(drawn, c.note).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",
@@ -291,10 +293,12 @@ export const aProbeOfTheGroupsAWriteTouchedReadsThoseGroupsAloneHoweverManyGroup
 		check:
 			({ substrate }, c: Case<LocalityFeature>) =>
 			(drawn) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(runLocality(drawn, c.note)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				runLocality(drawn, c.note).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "universal",

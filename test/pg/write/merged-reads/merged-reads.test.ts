@@ -70,75 +70,75 @@ export const twoReadBacksOfOneNameOverOneQueryAreOneReadAfterTheWholeChangeSetIt
 		check:
 			({ substrate }, k: Case<Situation>) =>
 			(c) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							k.note(c.composition)
-							k.note(c.inserted)
-							k.note(c.deleted)
-							k.note(c.standing)
-							const s = yield* Substrate
-							const fx = yield* installWrites(build("MergedReads"), "mergedreads", {
-								programs: {},
-								writes: programWrites(build("MergedReads"), {
-									change: changeOf(build("MergedReads"), c)
-								}),
-								logins: () => []
-							})
-							const S = build(fx.installed.declared)
-							const names = namesOf(fx.installed)
-							const column = (field: string) => quoteIdent(names.columnIdent(Item, field))
-							yield* owner(
-								`INSERT INTO ${names.table(Item)} (${column("list")}, ${column("id")}, ${column("n")}) VALUES ${Arr.join(
-									Arr.map(stored, (f) => `(${list}, ${f.id}, ${f.n})`),
-									", "
-								)}`
-							)
-							const change = changeOf(S, c)
-							assert.deepEqual(
-								Arr.map(
-									defined(changeSetDesc(change), "a ChangeSet's Description").reads,
-									(r) => r.name
-								),
-								["standing"],
-								"the two read-backs of standing are one"
-							)
-							const db = yield* openFull(fx, S)
-							const observed = yield* observedChange(db, change, attemptLabel, { kind: "none" })
-							const applied = yield* observed.apply({ list })
-							const outcome = applied.value
-							const model = modelOf(c)
-							const storedFacts = Arr.map(stored, factText)
-							/** Standing over Item reads the state after the change; over the bound parameter, its one
-							 * evaluation, in the call's starting state. */
-							const standing = c.standing === "the state" ? model : storedFacts
-							const reads =
-								outcome.kind === "accepted" || outcome.kind === "no-change"
-									? outcome.reads
-									: assert.fail(`the call commits, not ${outcome.kind}`)
-							assert.equal(
-								outcome.kind,
-								deepEquals(new Set(model), new Set(storedFacts)) ? "no-change" : "accepted",
-								"the call is no change exactly where the whole ChangeSet leaves the stored state"
-							)
-							assertThat(
-								Arr.map(defined(reads["standing"], "standing's rows"), rowText),
-								setOf(standing),
-								"standing's rows are Item's after the whole ChangeSet, or the bound parameter's before it, each fact once"
-							)
-							const after = yield* s.admin.queryValues(
-								`SELECT ${column("id")}::text, ${column("n")}::text FROM ${names.table(Item)}`,
-								[]
-							)
-							assertThat(
-								Arr.map(after, (row) => Arr.join(Arr.map(row, String), " | ")),
-								setOf(model),
-								"the stored state after the call is the model's"
-							)
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.gen(function* () {
+					k.note(c.composition)
+					k.note(c.inserted)
+					k.note(c.deleted)
+					k.note(c.standing)
+					const s = yield* Substrate
+					const fx = yield* installWrites(build("MergedReads"), "mergedreads", {
+						programs: {},
+						writes: programWrites(build("MergedReads"), {
+							change: changeOf(build("MergedReads"), c)
+						}),
+						logins: () => []
+					})
+					const S = build(fx.installed.declared)
+					const names = namesOf(fx.installed)
+					const column = (field: string) => quoteIdent(names.columnIdent(Item, field))
+					yield* owner(
+						`INSERT INTO ${names.table(Item)} (${column("list")}, ${column("id")}, ${column("n")}) VALUES ${Arr.join(
+							Arr.map(stored, (f) => `(${list}, ${f.id}, ${f.n})`),
+							", "
+						)}`
+					)
+					const change = changeOf(S, c)
+					assert.deepEqual(
+						Arr.map(
+							defined(changeSetDesc(change), "a ChangeSet's Description").reads,
+							(r) => r.name
+						),
+						["standing"],
+						"the two read-backs of standing are one"
+					)
+					const db = yield* openFull(fx, S)
+					const observed = yield* observedChange(db, change, attemptLabel, { kind: "none" })
+					const applied = yield* observed.apply({ list })
+					const outcome = applied.value
+					const model = modelOf(c)
+					const storedFacts = Arr.map(stored, factText)
+					/** Standing over Item reads the state after the change; over the bound parameter, its one
+					 * evaluation, in the call's starting state. */
+					const standing = c.standing === "the state" ? model : storedFacts
+					const reads =
+						outcome.kind === "accepted" || outcome.kind === "no-change"
+							? outcome.reads
+							: assert.fail(`the call commits, not ${outcome.kind}`)
+					assert.equal(
+						outcome.kind,
+						deepEquals(new Set(model), new Set(storedFacts)) ? "no-change" : "accepted",
+						"the call is no change exactly where the whole ChangeSet leaves the stored state"
+					)
+					assertThat(
+						Arr.map(defined(reads["standing"], "standing's rows"), rowText),
+						setOf(standing),
+						"standing's rows are Item's after the whole ChangeSet, or the bound parameter's before it, each fact once"
+					)
+					const after = yield* s.admin.queryValues(
+						`SELECT ${column("id")}::text, ${column("n")}::text FROM ${names.table(Item)}`,
+						[]
+					)
+					assertThat(
+						Arr.map(after, (row) => Arr.join(Arr.map(row, String), " | ")),
+						setOf(model),
+						"the stored state after the call is the model's"
+					)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

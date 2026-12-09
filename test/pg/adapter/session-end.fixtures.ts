@@ -86,8 +86,9 @@ export const runEnding = (ending: SessionEndFeature, c: Case<SessionEndFeature>)
 		const closing = yield* Effect.forkChild(Scope.close(sessionScope, Exit.void), {
 			startImmediately: true
 		})
-		yield* until(
-			Effect.map(backendState(pid), (b) => b.state !== "gone" && b.waitEvent === "object")
+		yield* backendState(pid).pipe(
+			Effect.map((b) => b.state !== "gone" && b.waitEvent === "object"),
+			until
 		)
 		if (closing.pollUnsafe() !== undefined) {
 			return yield* new Ended({
@@ -105,12 +106,15 @@ export const runEnding = (ending: SessionEndFeature, c: Case<SessionEndFeature>)
 			}
 			return
 		}
-		const closed = yield* Effect.andThen(Fiber.interrupt(closing), Fiber.await(closing))
+		const closed = yield* closing.pipe(Fiber.interrupt, Effect.andThen(Fiber.await(closing)))
 		yield* holder.query("COMMIT", [])
 		if (!Exit.hasInterrupts(closed)) {
 			return yield* new Ended({
 				message: `the interrupted close ended ${Formatter.format(closed)}`
 			})
 		}
-		yield* until(Effect.map(backendState(pid), (b) => b.state === "gone"))
+		yield* backendState(pid).pipe(
+			Effect.map((b) => b.state === "gone"),
+			until
+		)
 	})

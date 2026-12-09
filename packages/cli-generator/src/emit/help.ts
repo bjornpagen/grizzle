@@ -147,7 +147,10 @@ const choicesOf = (uses: readonly NonStandardUse[]): readonly NonStandardChoice[
  * none and names the empty property.
  */
 const propertyOf = (pointer: string): string =>
-	JsonPointer.unescapeToken(Option.getOrElse(Arr.get(Str.split(pointer, "/"), 1), () => ""))
+	Arr.get(Str.split(pointer, "/"), 1).pipe(
+		Option.getOrElse(() => ""),
+		JsonPointer.unescapeToken
+	)
 
 /**
  * The use sites the author config marked on the form property a body flag writes (design 6.1).

@@ -91,7 +91,7 @@ export const aStoredRelationEqualsItsDefinitionAfterEveryCommitOfEveryWriteOfIts
 		] satisfies ReadonlyArray<Reached<UpkeepFeature>>,
 		check: (installations, c) => (value) =>
 			Effect.flatMap(installations[value.openness], ({ substrate: s, value: installed }) =>
-				Effect.provideService(Effect.scoped(upkeepRun(value, installed, c)), Substrate, s)
+				upkeepRun(value, installed, c).pipe(Effect.scoped, Effect.provideService(Substrate, s))
 			),
 		oracle: {
 			kind: "postgresql",
@@ -187,7 +187,7 @@ export const aStoredRelationsUpkeepCallsAFunctionOncePerDistinctArgumentTupleOfT
 		] satisfies ReadonlyArray<Reached<CallsFeature>>,
 		check: (installations, c) => (value) =>
 			Effect.flatMap(installations[value.openness], ({ substrate: s, value: installed }) =>
-				Effect.provideService(Effect.scoped(callsRun(value, installed, c)), Substrate, s)
+				callsRun(value, installed, c).pipe(Effect.scoped, Effect.provideService(Substrate, s))
 			),
 		oracle: {
 			kind: "specification",
@@ -269,7 +269,7 @@ export const aWatchOfAStoredRelationHearsExactlyTheRouteKeysOfTheRowsEachCommits
 		] satisfies ReadonlyArray<Reached<WatchFeature>>,
 		check: (installations, c) => (value) =>
 			Effect.flatMap(installations[value.openness], ({ substrate: s, value: generated }) =>
-				Effect.provideService(Effect.scoped(watchRun(value, generated, c)), Substrate, s)
+				watchRun(value, generated, c).pipe(Effect.scoped, Effect.provideService(Substrate, s))
 			),
 		oracle: {
 			kind: "postgresql",
@@ -320,7 +320,7 @@ export const aLawOverAStoredRelationIsJudgedOverItsRowsAsTheTransactionLeavesThe
 		] satisfies ReadonlyArray<Reached<LawfulFeature>>,
 		check: (installations, c) => (value) =>
 			Effect.flatMap(installations[value.openness], ({ substrate: s, value: installed }) =>
-				Effect.provideService(Effect.scoped(lawfulRun(value, installed, c)), Substrate, s)
+				lawfulRun(value, installed, c).pipe(Effect.scoped, Effect.provideService(Substrate, s))
 			),
 		oracle: {
 			kind: "specification",
@@ -370,7 +370,10 @@ export const aServedWriteThatBreaksALawOverAStoredRelationIsRefusedNamingTheLaw 
 			({ installation }, c) =>
 			(places) =>
 				Effect.flatMap(installation, ({ substrate: s, value: generated }) =>
-					Effect.provideService(Effect.scoped(servedLawRun(places, generated, c)), Substrate, s)
+					servedLawRun(places, generated, c).pipe(
+						Effect.scoped,
+						Effect.provideService(Substrate, s)
+					)
 				),
 		oracle: {
 			kind: "specification",

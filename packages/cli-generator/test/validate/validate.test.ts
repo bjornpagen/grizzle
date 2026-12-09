@@ -158,12 +158,9 @@ export const versionGate = property.explore(declaredSpace, {
 				c.noteAll(versionFeaturesOf(declared))
 				const service = yield* digest
 				const expected = verdictOf(declared)
-				const validated = yield* Effect.result(
-					Effect.provideService(
-						diagnoseDocument(declaredDocument(declared), specUri),
-						Digest.Digest,
-						service
-					)
+				const validated = yield* diagnoseDocument(declaredDocument(declared), specUri).pipe(
+					Effect.provideService(Digest.Digest, service),
+					Effect.result
 				)
 				if (expected.kind === "selected") {
 					assert.ok(Result.isSuccess(validated), "a supported version is refused")
@@ -261,8 +258,9 @@ export const manifestReads = property.exhaust(manifestSpace, {
 			Effect.gen(function* () {
 				c.note(drawn.kind)
 				const service = yield* digest
-				const checked = yield* Effect.result(
-					Effect.provideService(checkManifest(readerOf(drawn)), Digest.Digest, service)
+				const checked = yield* checkManifest(readerOf(drawn)).pipe(
+					Effect.provideService(Digest.Digest, service),
+					Effect.result
 				)
 				if (drawn.kind === "intact") {
 					const files = yield* allVendoredBytes

@@ -1,5 +1,5 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Number as Num } from "effect"
 import { summarize } from "#bench/cold/stats.ts"
 import {
 	type CaseRecord,
@@ -237,7 +237,7 @@ export default defineGate({
 			 * across the run: its group's stored members, and the members appended to it.
 			 */
 			const plan = Arr.map(options.lengths, (length, i) => {
-				const first = 1 + 4 * Arr.reduce(Arr.take(options.lengths, i), 0, (sum, n) => sum + n)
+				const first = 1 + 4 * Num.sumAll(Arr.take(options.lengths, i))
 				const block = (b: number) => Arr.map(indices(length), (k) => first + b * length + k)
 				return {
 					length,

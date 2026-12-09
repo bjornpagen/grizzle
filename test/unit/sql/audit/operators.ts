@@ -3,7 +3,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import {
 	type AlterTableAction,
@@ -1007,11 +1007,7 @@ const requiredBreakTable = breakTable([
 								: e
 						}
 					})
-				const repeated = Arr.reduce(
-					Arr.filter([...counts.values()], (n) => n > 1),
-					0,
-					(a, n) => a + n
-				)
+				const repeated = Num.sumAll(Arr.filter([...counts.values()], (n) => n > 1))
 				for (let i = 0; i < repeated; i++) {
 					met = 0
 					out.push(site(i))

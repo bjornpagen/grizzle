@@ -33,7 +33,7 @@ interface Rows {
 }
 
 /** A history: each version's rows, the first's first, every one but the last within the law. */
-export interface History {
+interface History {
 	readonly versions: Arr.NonEmptyReadonlyArray<Rows>
 }
 

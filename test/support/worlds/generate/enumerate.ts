@@ -579,10 +579,13 @@ const readActions = (state: ModelState, session: number, scoped: Scoped): Readon
 			const others = Rec.fromEntries(Arr.map(more, (f) => [f.name, lastOf(f)] as const))
 			const shaped = typeof lastOf(keyField) === "string" ? 7 : "seven"
 			return [
-				...Arr.map(Arr.fromOption(unrowed(keyField)), (v): ReadVia => ({
-					kind: "get",
-					key: { [keyField.name]: v, ...others }
-				})),
+				...unrowed(keyField).pipe(
+					Arr.fromOption,
+					Arr.map((v): ReadVia => ({
+						kind: "get",
+						key: { [keyField.name]: v, ...others }
+					}))
+				),
 				{ kind: "get", key: { [keyField.name]: shaped, ...others } }
 			]
 		}
@@ -1003,7 +1006,10 @@ const directClaims = (
 					] as const
 			)
 		)
-	const facts = Arr.map(Option.match(box, { onNone: () => [], onSome: (b) => b.facts }), factsOf)
+	const facts = box.pipe(
+		Option.match({ onNone: () => [], onSome: (b) => b.facts }),
+		Arr.map(factsOf)
+	)
 	/**
 	 * Each context the role reads alone, at each choice of its fields' values, but the one context the box's facts
 	 * already claim alone: a setting that leaves out the other contexts, as a writer may (docs/access.md "Security model"), so a
@@ -1033,9 +1039,9 @@ const directClaims = (
 	 * not read. The box's contexts alone would name a context past its scoped, which `alone` already sets.
 	 */
 	const read = new Set(
-		Arr.map(
-			Option.match(role, { onNone: () => [], onSome: (r) => contextsRead(state.install.base, r) }),
-			(c) => c.name
+		role.pipe(
+			Option.match({ onNone: () => [], onSome: (r) => contextsRead(state.install.base, r) }),
+			Arr.map((c) => c.name)
 		)
 	)
 	const unread = Arr.filter(state.install.base.contexts, (c) => !read.has(c.name)).slice(0, 1)
@@ -1298,11 +1304,14 @@ const directStatements = (
 			const [fact] = eachChoice(r.fields, (f) => valuesFor(f.domain, scoped))
 			return fact === undefined
 				? []
-				: Arr.map(Arr.fromOption(refusedField(r.fields)), ({ at, outside }): DirectStatement => ({
-						kind: "insert",
-						relation: r.name,
-						fact: { ...fact, [at.name]: outside }
-					}))
+				: refusedField(r.fields).pipe(
+						Arr.fromOption,
+						Arr.map(({ at, outside }): DirectStatement => ({
+							kind: "insert",
+							relation: r.name,
+							fact: { ...fact, [at.name]: outside }
+						}))
+					)
 		}),
 		...Arr.flatMap(relations, (r) =>
 			Arr.map(
@@ -1561,13 +1570,13 @@ const migrateActions = (state: ModelState, scope: SmallScope): ReadonlyArray<Act
 	const installs = enumerateInstalls(state.install.base, scope)
 	return [
 		...Arr.map(installs, (to): Action => ({ kind: "migrate", to, how: "complete" })),
-		...Arr.map(
-			Arr.fromOption(Arr.findFirst(installs, (to) => !samePlain(to, draftedFrom(state)))),
-			(to): Action => ({
+		...Arr.findFirst(installs, (to) => !samePlain(to, draftedFrom(state))).pipe(
+			Arr.fromOption,
+			Arr.map((to): Action => ({
 				kind: "migrate",
 				to,
 				how: "half-applied"
-			})
+			}))
 		),
 		{ kind: "migrate", to: state.install, how: "hand-edited" },
 		...Arr.map(plantedKindsOf(state.install.base), (kind): Action => ({

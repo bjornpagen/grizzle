@@ -8,7 +8,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int, subarray } from "@bjornpagen/testing/gen"
-import { Array as Arr, Order } from "effect"
+import { Array as Arr, Number as Num, Order } from "effect"
 import { definerTrigger } from "#compiler/physical/ddl/definer.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { Expr, ObjectName, PlFunction, PlStatement, SqlStatement } from "#compiler/sql/ast.ts"
@@ -327,7 +327,7 @@ interface Modeled {
 	readonly reached: ReadonlySet<Feature>
 }
 
-const sum = (counts: ReadonlyArray<number>): number => Arr.reduce(counts, 0, (a, b) => a + b)
+const sum = (counts: ReadonlyArray<number>): number => Num.sumAll(counts)
 
 /** The pieces of a statement: a PERFORM's query, a RAISE's options'. */
 const stmtPieces = (s: Stmt): number => (s.kind === "perform" ? 1 : s.options.length)

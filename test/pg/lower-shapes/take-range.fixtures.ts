@@ -150,18 +150,21 @@ export const runTakeRange = (
 		)
 		const values = endsOf[c.width](c.rows)
 		const plan = yield* servedRun(session, read, values)
-		const problems = yield* Effect.scoped(
-			Effect.flatMap(
-				superuserClient(clone.cluster, clone.database, "take range heights"),
-				(superuser) =>
-					pageLaw(
-						session,
-						(sql) => Effect.orDie(superuser.query(sql, [])),
-						read,
-						{ label: `over ${c.width}`, values },
-						new Map()
-					)
-			)
+		const problems = yield* superuserClient(
+			clone.cluster,
+			clone.database,
+			"take range heights"
+		).pipe(
+			Effect.flatMap((superuser) =>
+				pageLaw(
+					session,
+					(sql) => Effect.orDie(superuser.query(sql, [])),
+					read,
+					{ label: `over ${c.width}`, values },
+					new Map()
+				)
+			),
+			Effect.scoped
 		)
 		const shown = `${read.statement.sql}\n${outline(plan, 0)}`
 		assert.deepEqual(

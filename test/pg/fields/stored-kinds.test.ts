@@ -70,162 +70,150 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 			({ fixture }, c: Case<StoredFeature>) =>
 			(d: StoredCase) =>
 				Effect.flatMap(fixture, (taken) =>
-					Effect.provideService(
-						Effect.scoped(
-							Effect.gen(function* () {
-								const o = yield* openedIn(Stored, {}, storedInstall, taken)
-								const s = yield* Substrate
-								const owner = yield* s.session(ownerSession())
-								const names = namesOf(o.installed)
-								const column = (
-									r: typeof Delivered | typeof Kept,
-									f: "id" | "at" | "doc" | "amount"
-								): string => names.column(r, f)
-								yield* owner.begin
-								for (const [id, row] of d.rows.entries()) {
-									const texts = documentTexts(row)
-									if (texts.raw === "") {
-										c.note("an empty document")
-									}
-									if (texts.raw !== texts.stored) {
-										c.note("a document out of its one form written")
-									}
-									if (row.at === 9_223_372_036_854_775_807n) {
-										c.note("an instant of bigint's top")
-									}
-									yield* owner.query(
-										`INSERT INTO ${names.table(Delivered)} (${column(Delivered, "id")}, ${column(Delivered, "at")}, ${column(Delivered, "doc")}, ${column(Delivered, "amount")}) VALUES ($1::integer, $2::bigint, $3::text::tsvector, $4::numeric)`,
-										[String(id), String(row.at), texts.raw, amountText(row.amount)]
+					Effect.gen(function* () {
+						const o = yield* openedIn(Stored, {}, storedInstall, taken)
+						const s = yield* Substrate
+						const owner = yield* s.session(ownerSession())
+						const names = namesOf(o.installed)
+						const column = (
+							r: typeof Delivered | typeof Kept,
+							f: "id" | "at" | "doc" | "amount"
+						): string => names.column(r, f)
+						yield* owner.begin
+						for (const [id, row] of d.rows.entries()) {
+							const texts = documentTexts(row)
+							if (texts.raw === "") {
+								c.note("an empty document")
+							}
+							if (texts.raw !== texts.stored) {
+								c.note("a document out of its one form written")
+							}
+							if (row.at === 9223372036854775807n) {
+								c.note("an instant of bigint's top")
+							}
+							yield* owner.query(
+								`INSERT INTO ${names.table(Delivered)} (${column(Delivered, "id")}, ${column(Delivered, "at")}, ${column(Delivered, "doc")}, ${column(Delivered, "amount")}) VALUES ($1::integer, $2::bigint, $3::text::tsvector, $4::numeric)`,
+								[String(id), String(row.at), texts.raw, amountText(row.amount)]
+							)
+						}
+						yield* owner.commit
+						const held = (table: string, r: typeof Delivered | typeof Kept) =>
+							owner.values(
+								`SELECT ${column(r, "id")}::text, ${column(r, "at")}::text, ${column(r, "doc")}::text, trim_scale(${column(r, "amount")})::text FROM ${table} ORDER BY ${column(r, "id")}`,
+								[]
+							)
+						const source = yield* held(names.table(Delivered), Delivered)
+						assert.deepEqual(
+							Arr.map(source, (cells) => cells[2]),
+							Arr.map(d.rows, (row) => documentTexts(row).stored),
+							"PostgreSQL stores each drawn document as the model's one form of it"
+						)
+						const within = new Set(
+							Arr.flatMap(d.rows, (row, id) => (withinKept(row.amount) ? [id] : []))
+						)
+						yield* Effect.gen(function* () {
+							const db = yield* Db.open(o.served.login.roles.app, {})
+							const sourced = yield* listedRows(db.workload.sources.once({ params: {}, facts: {} }))
+							const read = Arr.sort(sourced, byId)
+							const keep = Arr.filter(read, (row) => within.has(row.id))
+							for (const row of read) {
+								const drawn = defined(d.rows[row.id], "a read row's drawn row")
+								if (within.has(row.id)) {
+									c.note(
+										drawn.amount.kind === "special"
+											? "a special amount kept"
+											: "an amount within the bound kept"
 									)
+									continue
 								}
-								yield* owner.commit
-								const held = (table: string, r: typeof Delivered | typeof Kept) =>
-									owner.values(
-										`SELECT ${column(r, "id")}::text, ${column(r, "at")}::text, ${column(r, "doc")}::text, trim_scale(${column(r, "amount")})::text FROM ${table} ORDER BY ${column(r, "id")}`,
-										[]
-									)
-								const source = yield* held(names.table(Delivered), Delivered)
-								assert.deepEqual(
-									Arr.map(source, (cells) => cells[2]),
-									Arr.map(d.rows, (row) => documentTexts(row).stored),
-									"PostgreSQL stores each drawn document as the model's one form of it"
+								c.note("an amount past the bound refused")
+								const refused = yield* Effect.result(
+									db.workload.keep.once({ params: {}, facts: { insert: { Kept: [row] } } })
 								)
-								const within = new Set(
-									Arr.flatMap(d.rows, (row, id) => (withinKept(row.amount) ? [id] : []))
-								)
-								yield* Effect.gen(function* () {
-									const db = yield* Db.open(o.served.login.roles.app, {})
-									const sourced = yield* listedRows(
-										db.workload.sources.once({ params: {}, facts: {} })
-									)
-									const read = Arr.sort(sourced, byId)
-									const keep = Arr.filter(read, (row) => within.has(row.id))
-									for (const row of read) {
-										const drawn = defined(d.rows[row.id], "a read row's drawn row")
-										if (within.has(row.id)) {
-											c.note(
-												drawn.amount.kind === "special"
-													? "a special amount kept"
-													: "an amount within the bound kept"
-											)
-											continue
-										}
-										c.note("an amount past the bound refused")
-										const refused = yield* Effect.result(
-											db.workload.keep.once({ params: {}, facts: { insert: { Kept: [row] } } })
-										)
-										assert.ok(
-											Result.isFailure(refused) &&
-												refused.failure._tag === "input" &&
-												Str.includes("refused: numericBound")(refused.failure.message),
-											"an amount past the bound is refused before any SQL, never rounded"
-										)
-									}
-									if (keep.length > 0) {
-										const kept = yield* writeAnswerOf(
-											db.workload.keep.once({ params: {}, facts: { insert: { Kept: keep } } })
-										)
-										assert.equal(kept._tag, "accepted", "every row within the bound is kept")
-									}
-									const keptRows = yield* listedRows(
-										db.workload.kept.once({ params: {}, facts: {} })
-									)
-									const back = Arr.sort(keptRows, byId)
-									assert.deepEqual(
-										Arr.map(back, (row) => [row.id, row.at, row.doc, row.amount.text]),
-										Arr.map(keep, (row) => [row.id, row.at, row.doc, row.amount.text]),
-										"every kept row reads back as it was read"
-									)
-									const [first, ...others] = keep
-									if (d.rekeyed && first !== undefined && others.length > 0) {
-										c.note("a put of another row's document")
-										const next = (i: number) => defined(keep[(i + 1) % keep.length], "the next row")
-										const rotated = Arr.map(keep, (row, i) => ({ ...row, doc: next(i).doc }))
-										const storedDoc = (row: { readonly id: number }) =>
-											documentTexts(defined(d.rows[row.id], "a kept row's drawn row")).stored
-										const same = Arr.every(keep, (row, i) => storedDoc(row) === storedDoc(next(i)))
-										const put = yield* writeAnswerOf(
-											db.workload.rekeep.once({ params: {}, facts: { put: { Kept: rotated } } })
-										)
-										assert.equal(
-											put._tag,
-											same ? "unchanged" : "accepted",
-											"the put is accepted, or unchanged where every row's document is the next row's, each row then equal to its stored row"
-										)
-										const putRows = yield* listedRows(
-											db.workload.kept.once({ params: {}, facts: {} })
-										)
-										const after = Arr.sort(putRows, byId)
-										assert.deepEqual(
-											Arr.map(after, (row) => [row.id, row.at, row.doc]),
-											Arr.map(rotated, (row) => [row.id, row.at, row.doc]),
-											"each row reads back with the document its put gave it"
-										)
-									}
-									for (const row of read) {
-										const copy = yield* writeAnswerOf(
-											db.workload.copy.once({ params: { id: row.id }, facts: {} })
-										)
-										assert.equal(copy._tag, "accepted", `Copied is filled from Source at ${row.id}`)
-									}
-									const copiedRows = yield* listedRows(
-										db.workload.copied.once({ params: {}, facts: {} })
-									)
-									const copied = Arr.sort(copiedRows, byId)
-									assert.deepEqual(
-										Arr.map(copied, (row) => [row.id, row.at, row.doc]),
-										Arr.map(read, (row) => [row.id, row.at, row.doc]),
-										"a query's copy of Source's instants and documents reads back as Source holds them"
-									)
-								}).pipe(Effect.scoped, withLayer(o.served.layer))
-								const keptHeld = yield* held(names.table(Kept), Kept)
-								if (!d.rekeyed) {
-									assert.deepEqual(
-										keptHeld,
-										Arr.filter(source, (cells) => within.has(Number(cells[0]))),
-										"PostgreSQL holds each kept row's values as Source holds them"
-									)
-								}
-								yield* owner.begin
-								const past = yield* Effect.result(
-									owner.query(
-										`INSERT INTO ${names.table(Kept)} (${column(Kept, "id")}, ${column(Kept, "at")}, ${column(Kept, "doc")}, ${column(Kept, "amount")}) VALUES (-1, 0, ''::tsvector, $1::numeric)`,
-										["1000000"]
-									)
-								)
-								yield* owner.rollback
 								assert.ok(
-									Result.isFailure(past) &&
-										past.failure.reason._tag === "ServerError" &&
-										past.failure.reason.fields.code === "23514",
-									"the column's CHECK refuses a direct writer's amount past the bound"
+									Result.isFailure(refused) &&
+										refused.failure._tag === "input" &&
+										Str.includes("refused: numericBound")(refused.failure.message),
+									"an amount past the bound is refused before any SQL, never rounded"
 								)
-								c.note("a direct writer's amount past the bound refused")
-							})
-						),
-						Substrate,
-						taken.substrate
-					)
+							}
+							if (keep.length > 0) {
+								const kept = yield* writeAnswerOf(
+									db.workload.keep.once({ params: {}, facts: { insert: { Kept: keep } } })
+								)
+								assert.equal(kept._tag, "accepted", "every row within the bound is kept")
+							}
+							const keptRows = yield* listedRows(db.workload.kept.once({ params: {}, facts: {} }))
+							const back = Arr.sort(keptRows, byId)
+							assert.deepEqual(
+								Arr.map(back, (row) => [row.id, row.at, row.doc, row.amount.text]),
+								Arr.map(keep, (row) => [row.id, row.at, row.doc, row.amount.text]),
+								"every kept row reads back as it was read"
+							)
+							const [first, ...others] = keep
+							if (d.rekeyed && first !== undefined && others.length > 0) {
+								c.note("a put of another row's document")
+								const next = (i: number) => defined(keep[(i + 1) % keep.length], "the next row")
+								const rotated = Arr.map(keep, (row, i) => ({ ...row, doc: next(i).doc }))
+								const storedDoc = (row: { readonly id: number }) =>
+									documentTexts(defined(d.rows[row.id], "a kept row's drawn row")).stored
+								const same = Arr.every(keep, (row, i) => storedDoc(row) === storedDoc(next(i)))
+								const put = yield* writeAnswerOf(
+									db.workload.rekeep.once({ params: {}, facts: { put: { Kept: rotated } } })
+								)
+								assert.equal(
+									put._tag,
+									same ? "unchanged" : "accepted",
+									"the put is accepted, or unchanged where every row's document is the next row's, each row then equal to its stored row"
+								)
+								const putRows = yield* listedRows(db.workload.kept.once({ params: {}, facts: {} }))
+								const after = Arr.sort(putRows, byId)
+								assert.deepEqual(
+									Arr.map(after, (row) => [row.id, row.at, row.doc]),
+									Arr.map(rotated, (row) => [row.id, row.at, row.doc]),
+									"each row reads back with the document its put gave it"
+								)
+							}
+							for (const row of read) {
+								const copy = yield* writeAnswerOf(
+									db.workload.copy.once({ params: { id: row.id }, facts: {} })
+								)
+								assert.equal(copy._tag, "accepted", `Copied is filled from Source at ${row.id}`)
+							}
+							const copiedRows = yield* listedRows(
+								db.workload.copied.once({ params: {}, facts: {} })
+							)
+							const copied = Arr.sort(copiedRows, byId)
+							assert.deepEqual(
+								Arr.map(copied, (row) => [row.id, row.at, row.doc]),
+								Arr.map(read, (row) => [row.id, row.at, row.doc]),
+								"a query's copy of Source's instants and documents reads back as Source holds them"
+							)
+						}).pipe(Effect.scoped, withLayer(o.served.layer))
+						const keptHeld = yield* held(names.table(Kept), Kept)
+						if (!d.rekeyed) {
+							assert.deepEqual(
+								keptHeld,
+								Arr.filter(source, (cells) => within.has(Number(cells[0]))),
+								"PostgreSQL holds each kept row's values as Source holds them"
+							)
+						}
+						yield* owner.begin
+						const past = yield* Effect.result(
+							owner.query(
+								`INSERT INTO ${names.table(Kept)} (${column(Kept, "id")}, ${column(Kept, "at")}, ${column(Kept, "doc")}, ${column(Kept, "amount")}) VALUES (-1, 0, ''::tsvector, $1::numeric)`,
+								["1000000"]
+							)
+						)
+						yield* owner.rollback
+						assert.ok(
+							Result.isFailure(past) &&
+								past.failure.reason._tag === "ServerError" &&
+								past.failure.reason.fields.code === "23514",
+							"the column's CHECK refuses a direct writer's amount past the bound"
+						)
+						c.note("a direct writer's amount past the bound refused")
+					}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
 				),
 		oracle: {
 			kind: "second-implementation",

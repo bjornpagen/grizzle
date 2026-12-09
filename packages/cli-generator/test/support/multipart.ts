@@ -47,11 +47,9 @@ export const partsOf = (body: Uint8Array, boundary: string): ReadonlyArray<Part>
 						lines,
 						([name]) => Str.toLowerCase(name) === "content-disposition"
 					)
-					return Option.match(
-						Option.flatMap(disposition, ([, value]) =>
-							Option.fromNullishOr(DISPOSITION_NAME.exec(value))
-						),
-						{
+					return disposition.pipe(
+						Option.flatMap(([, value]) => Option.fromNullishOr(DISPOSITION_NAME.exec(value))),
+						Option.match({
 							onNone: (): ReadonlyArray<Part> => [],
 							onSome: ([, name]): ReadonlyArray<Part> => [
 								{
@@ -71,7 +69,7 @@ export const partsOf = (body: Uint8Array, boundary: string): ReadonlyArray<Part>
 									)
 								}
 							]
-						}
+						})
 					)
 				}
 			})

@@ -356,8 +356,9 @@ export const constantsFixture = workerFixture(
 			authorFiles: []
 		})
 		const built = yield* buildPackage(generated)
-		const command = yield* Effect.fromOption(
-			Option.map(Arr.head(generated.result.report.commandNames), (name) => name.path)
+		const command = yield* Arr.head(generated.result.report.commandNames).pipe(
+			Option.map((name) => name.path),
+			Effect.fromOption
 		)
 		const opened: Readonly<{
 			server: CaptureServer

@@ -1547,9 +1547,9 @@ class QueryResolver {
 			case "semi":
 			case "anti": {
 				const left = this.semiSourced(this.query(s.left))
-				const right = Option.getOrElse(
-					Option.filter(this.shared(s.shared), (b) => b.node !== left.node),
-					() => this.query(s.right)
+				const right = this.shared(s.shared).pipe(
+					Option.filter((b) => b.node !== left.node),
+					Option.getOrElse(() => this.query(s.right))
 				)
 				return this.semi(s.tag === "semi" ? "SemiJoin" : "AntiJoin", left, right, s.on)
 			}

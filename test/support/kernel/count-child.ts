@@ -35,12 +35,15 @@ const windowed = <A, E, R>(
 
 const counts: ChildCounts = {
 	sites: (effect, sites) =>
-		Effect.map(
-			windowed(effect),
-			([value, scripts]) => [value, siteCounts(scripts, sites)] as const
+		effect.pipe(
+			windowed,
+			Effect.map(([value, scripts]) => [value, siteCounts(scripts, sites)] as const)
 		),
 	every: (effect, kept) =>
-		Effect.map(windowed(effect), ([value, scripts]) => [value, keptCounts(scripts, kept)] as const)
+		effect.pipe(
+			windowed,
+			Effect.map(([value, scripts]) => [value, keptCounts(scripts, kept)] as const)
+		)
 }
 
 const [module, name, argument] = process.argv.slice(2)
@@ -54,9 +57,9 @@ const work = loaded[name]
 if (typeof work !== "function") {
 	defect(`${module} exports no work named ${name}`)
 }
-const value = await Effect.runPromise(
-	Effect.scoped(trusted<ChildWork<Json>>(work)(trustedJson<Json>(argument), counts)).pipe(
-		Effect.provide(NodeServices.layer)
-	)
+const value = await trusted<ChildWork<Json>>(work)(trustedJson<Json>(argument), counts).pipe(
+	Effect.scoped,
+	Effect.provide(NodeServices.layer),
+	Effect.runPromise
 )
 process.stdout.write(jsonText(trusted<Json>(value)))

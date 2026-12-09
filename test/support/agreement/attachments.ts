@@ -398,11 +398,9 @@ const parentOf = (source: Source, plan: Plan): Parent => {
 const childOf = (source: Source, plan: Plan, parent: Parent, intent: Intent): Child => {
 	const fields = fieldsOf[plan.child]
 	const plannedTo = (field: string): string | undefined =>
-		Option.getOrUndefined(
-			Option.map(
-				Arr.findFirst(plan.bound, ([f]) => f === field),
-				([, p]) => p
-			)
+		Arr.findFirst(plan.bound, ([f]) => f === field).pipe(
+			Option.map(([, p]) => p),
+			Option.getOrUndefined
 		)
 	const drawn = Arr.flatMap(fields, (field): ReadonlyArray<readonly [string, ChildTerm]> => {
 		const planned = plannedTo(field.name)
@@ -426,11 +424,9 @@ const childOf = (source: Source, plan: Plan, parent: Parent, intent: Intent): Ch
 	const bindings = correlated(source, drawn, fields, parent)
 	const own = Arr.flatMap(bindings, ([f, t]) => (t.kind === "own" ? [f] : []))
 	const kindOf = (f: string): Kind | undefined =>
-		Option.getOrUndefined(
-			Option.map(
-				Arr.findFirst(fields, (g) => g.name === f),
-				(g) => g.kind
-			)
+		Arr.findFirst(fields, (g) => g.name === f).pipe(
+			Option.map((g) => g.kind),
+			Option.getOrUndefined
 		)
 	const comparable = Arr.flatMap(own, (f) =>
 		Arr.flatMap(parent.head, (h) => {

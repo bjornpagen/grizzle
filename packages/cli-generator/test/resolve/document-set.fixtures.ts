@@ -1019,7 +1019,7 @@ export const collisionResolved = (collision: Collision) =>
 		value: openapiOf("3.2", {})
 	}).pipe(
 		Effect.map((resolution) => Arr.fromIterable(resolution.documents.keys())),
-		Effect.catchTag("ResolveRefusal", (error) => Effect.succeed(refusedOf(error)))
+		Effect.catchTag("ResolveRefusal", (error) => error.pipe(refusedOf, Effect.succeed))
 	)
 
 /**

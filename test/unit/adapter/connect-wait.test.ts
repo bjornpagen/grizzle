@@ -54,17 +54,14 @@ const attemptOver = (server: FakeServer, path: Path): Effect.Effect<void, string
 				Effect.mapError((error) => error.message)
 			)
 		case "a Db's lease":
-			return Effect.scoped(
-				Effect.flatMap(
-					makePool({
-						connection,
-						session: servedSession,
-						bounds: { max: 1 },
-						seal: scriptedSeal
-					}),
-					(pool) => Effect.scoped(pool.lease)
-				)
-			).pipe(
+			return makePool({
+				connection,
+				session: servedSession,
+				bounds: { max: 1 },
+				seal: scriptedSeal
+			}).pipe(
+				Effect.flatMap((pool) => Effect.scoped(pool.lease)),
+				Effect.scoped,
 				Effect.asVoid,
 				Effect.mapError((error) => error.message)
 			)

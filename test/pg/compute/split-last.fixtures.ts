@@ -257,7 +257,10 @@ export const splitsText = (
 export const splitsModel = (texts: ReadonlyArray<string>, separator: string) =>
 	splitsText(
 		Arr.flatMap(texts, (text, i) =>
-			Option.toArray(Option.map(lastSplitOf(text, separator), (split) => ({ id: i + 1, ...split })))
+			lastSplitOf(text, separator).pipe(
+				Option.map((split) => ({ id: i + 1, ...split })),
+				Option.toArray
+			)
 		)
 	)
 
@@ -308,7 +311,10 @@ const extensionOf = (extname: Extname, path: string): Option.Option<string> =>
 export const extensionsModel = (extname: Extname, paths: ReadonlyArray<string>) =>
 	textsText(
 		Arr.flatMap(paths, (path, i) =>
-			Option.toArray(Option.map(extensionOf(extname, path), (text) => ({ id: i + 1, text })))
+			extensionOf(extname, path).pipe(
+				Option.map((text) => ({ id: i + 1, text })),
+				Option.toArray
+			)
 		)
 	)
 

@@ -253,8 +253,9 @@ export const aCallWhoseParamsHoldAKeyItsMemberDeclaresNoParameterOfIsRefusedAsIn
 									params: undeclaredParams(c),
 									facts: c.form === "parameter" ? {} : { insert: { Typed: [live] } }
 								}
-								const answered = yield* Effect.result(
-									writeAnswerOf(writeOnce(memberCalls(tapped, change))(input))
+								const answered = yield* writeOnce(memberCalls(tapped, change))(input).pipe(
+									writeAnswerOf,
+									Effect.result
 								)
 								assert.ok(Result.isFailure(answered), `${c.form} admits a params key ${c.key}`)
 								assert.equal(answered.failure._tag, "input", answered.failure.message)

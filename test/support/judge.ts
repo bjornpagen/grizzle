@@ -1178,7 +1178,7 @@ const producedValues = (
  * INTO of a SELECT, `at` its place in its body (each index of the IF branch it stands in, then its own), the
  * `order`-th producer of the installation's (`producersOf`), with the tables it reads.
  */
-export interface ProducerStatement {
+interface ProducerStatement {
 	readonly kind: "producer"
 	readonly producer: Producer["kind"]
 	readonly order: number

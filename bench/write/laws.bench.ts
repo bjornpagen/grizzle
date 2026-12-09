@@ -1,5 +1,5 @@
 import { nonEmpty } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num, Option, Result } from "effect"
 import { summarize } from "#bench/cold/stats.ts"
 import {
 	type CaseRecord,
@@ -505,7 +505,7 @@ const inRound = (round: ReadonlyArray<Timed>, table: Table): number =>
 		() => new GateSetupError({ what: `a round without ${table.name}` })
 	)
 
-const round3 = (x: number): number => Math.round(x * 1000) / 1000
+const round3 = (x: number): number => Num.round(x, 3)
 
 /** The middle of a nonempty list of samples, by nearest rank. */
 const median = (xs: ReadonlyArray<number>): number => summarize(xs).p50
@@ -715,10 +715,13 @@ export default defineGate({
 				yield* exec(truncate)
 				yield* s.superuser("CHECKPOINT")
 				return yield* Effect.forEach(tables, (table) =>
-					Effect.map(timed(exec(loopSql(at, table, options.statements))), (t): Timed => ({
-						table: table.name,
-						ms: t.ms
-					}))
+					exec(loopSql(at, table, options.statements)).pipe(
+						timed,
+						Effect.map((t): Timed => ({
+							table: table.name,
+							ms: t.ms
+						}))
+					)
 				)
 			})
 			yield* round()
@@ -885,7 +888,7 @@ export default defineGate({
 			 */
 			const change = Effect.fn("change")(function* (to: Relation) {
 				const [drop, add, validate] = repointSql(checkedTable, lawName, rowLaw(at.constant(to), to))
-				const swapped = yield* timed(Effect.andThen(exec(drop), exec(add)))
+				const swapped = yield* exec(drop).pipe(Effect.andThen(exec(add)), timed)
 				const validated = yield* timed(exec(validate))
 				const reread = yield* timed(exec(rederive(to)))
 				return { swap: swapped.ms, validate: validated.ms, reread: reread.ms }
@@ -952,14 +955,15 @@ export default defineGate({
 			const ceilingChecks: ReadonlyArray<GateCheck> = Arr.flatMap(
 				[...costs, ...domainCosts],
 				({ c, micros }) =>
-					Option.toArray(
-						Option.map(c.ceiling, (ceiling) =>
+					c.ceiling.pipe(
+						Option.map((ceiling) =>
 							mechanism(
 								`${c.title} costs at most ${round3(ceiling)} µs per one-row INSERT beyond ${c.base.title}`,
 								micros <= ceiling,
 								`${micros} µs`
 							)
-						)
+						),
+						Option.toArray
 					)
 			)
 			return {

@@ -198,9 +198,11 @@ export const installedWrite = (
 export const refusedAtBuild = (install: InstallSpec): boolean =>
 	Arr.some(install.roles, (role) => {
 		const written = writtenOf(install.base, role)
+		const short = written.length < role.write.length
+		const repeated = new Set(Arr.map(written, (w) => w.target)).size < written.length
 		return (
-			written.length < role.write.length ||
-			new Set(Arr.map(written, (w) => w.target)).size < written.length ||
+			short ||
+			repeated ||
 			Arr.some(
 				Rec.values(role.entries),
 				(e) => e.kind === "query" && ruleFaults(install.base, e.rules).length > 0
@@ -764,9 +766,9 @@ const bindingAt = (
 	const rank = Arr.findFirst(bindingRanks, ([, takes]) => takes({ rule, at, members, equated }))
 	return {
 		members,
-		by: Option.getOrElse(
-			Option.map(rank, ([by]) => by),
-			(): Binding => "stored"
+		by: rank.pipe(
+			Option.map(([by]) => by),
+			Option.getOrElse((): Binding => "stored")
 		)
 	}
 }

@@ -83,7 +83,7 @@ const storageCases = [
 ] as const satisfies ReadonlyArray<StorageCase>
 
 /** A schema of the box, by what it is. */
-export type ViewsSchema =
+type ViewsSchema =
 	| { readonly kind: "copies"; readonly copies: 1 | 2 | 3 }
 	| { readonly kind: "canonical"; readonly naming: Naming }
 	| { readonly kind: "reports" }
@@ -91,7 +91,7 @@ export type ViewsSchema =
 	| { readonly kind: "storage"; readonly storage: (typeof storageCases)[number] }
 
 /** A case: a schema of the box, and the order its derived relations are read in, each once. */
-export interface ViewsCase {
+interface ViewsCase {
 	readonly schema: ViewsSchema
 	readonly order: ReadonlyArray<string>
 }

@@ -20,10 +20,10 @@ import { noDeclarations } from "#test/support/migrate/kit.ts"
 
 /** How the writer inserts Owner: whole, through the query entry MyOwner of its fields, or through Renamed, which names
  * them `key` and `author`. */
-export type OwnerPath = "whole" | "entry" | "renamed"
+type OwnerPath = "whole" | "entry" | "renamed"
 
 /** What the call appends to the owner's families in its stratum: Members inserted whole, or Lines nested under a Sheet. */
-export type Appended = "members" | "nested lines"
+type Appended = "members" | "nested lines"
 
 export interface AppendCase {
 	readonly owner: OwnerPath

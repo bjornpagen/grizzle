@@ -28,7 +28,7 @@ import { owning } from "#test/support/policy.ts"
  * those fields, a part of its own beside the readers', so T's netting nets olds from news (physical/ddl/deltas.ts
  * nettable, nettedRemoved), else the readers' part claims T's deltas itself and its capture alone prints its image.
  */
-export interface Shape {
+interface Shape {
 	readonly read: 2 | 3
 	readonly netted: boolean
 }

@@ -406,9 +406,9 @@ const ask = (
  * The prompt reads stdin, so it takes the one stdin claim; `false` when a `-` consumer holds it.
  */
 const claimStdin = (scheme: string): Effect.Effect<boolean, never, StdinClaim> =>
-	Effect.flatMap(Effect.service(StdinClaim), (stdin) =>
-		stdin.claim(`${schemeSlug(scheme)}-file`)
-	).pipe(
+	StdinClaim.pipe(
+		Effect.service,
+		Effect.flatMap((stdin) => stdin.claim(`${schemeSlug(scheme)}-file`)),
 		Effect.as(true),
 		Effect.orElseSucceed(() => false)
 	)
@@ -822,8 +822,9 @@ const strip = (
 	return HttpClientRequest.makeWith(
 		request.method,
 		stripUrlQuery(request.url, queryNames),
-		UrlParams.transform(UrlParams.fromInput(request.urlParams), (params) =>
-			Arr.filter(params, ([name]) => !queryNames.has(name))
+		request.urlParams.pipe(
+			UrlParams.fromInput,
+			UrlParams.transform((params) => Arr.filter(params, ([name]) => !queryNames.has(name)))
 		),
 		request.hash,
 		cookies,
@@ -912,7 +913,7 @@ const attachOne = (
 	}
 
 	if (definition.in === "query") {
-		return Effect.succeed(HttpClientRequest.setUrlParam(request, definition.name, value))
+		return request.pipe(HttpClientRequest.setUrlParam(definition.name, value), Effect.succeed)
 	}
 
 	if (!cookieNameToken.test(definition.name)) {
@@ -982,17 +983,18 @@ const writePlaceholder = (
 	if (definition.kind !== "apiKey") {
 		const prefix = definition.kind === "http" && definition.scheme === "basic" ? "Basic" : "Bearer"
 
-		return Effect.succeed(
-			HttpClientRequest.setHeader(request, "authorization", `${prefix} ${text}`)
+		return request.pipe(
+			HttpClientRequest.setHeader("authorization", `${prefix} ${text}`),
+			Effect.succeed
 		)
 	}
 
 	if (definition.in === "header") {
-		return Effect.succeed(HttpClientRequest.setHeader(request, definition.name, text))
+		return request.pipe(HttpClientRequest.setHeader(definition.name, text), Effect.succeed)
 	}
 
 	if (definition.in === "query") {
-		return Effect.succeed(HttpClientRequest.setUrlParam(request, definition.name, text))
+		return request.pipe(HttpClientRequest.setUrlParam(definition.name, text), Effect.succeed)
 	}
 
 	return Effect.succeed(appendCookie(request, definition.name, text))
@@ -1117,18 +1119,15 @@ export const sensitiveHeaderNames = (
  */
 export const redactedNames = (table: SecurityTable) =>
 	Layer.mergeAll(
-		Layer.effect(Headers.CurrentRedactedNames)(
-			Effect.map(Effect.service(Headers.CurrentRedactedNames), (current) => [
-				...current,
-				...credentialHeaders,
-				...apiKeyNames(table, "header")
-			])
+		Headers.CurrentRedactedNames.pipe(
+			Effect.service,
+			Effect.map((current) => [...current, ...credentialHeaders, ...apiKeyNames(table, "header")]),
+			Layer.effect(Headers.CurrentRedactedNames)
 		),
-		Layer.effect(UrlParams.CurrentRedactedNames)(
-			Effect.map(Effect.service(UrlParams.CurrentRedactedNames), (current) => [
-				...current,
-				...apiKeyNames(table, "query")
-			])
+		UrlParams.CurrentRedactedNames.pipe(
+			Effect.service,
+			Effect.map((current) => [...current, ...apiKeyNames(table, "query")]),
+			Layer.effect(UrlParams.CurrentRedactedNames)
 		)
 	)
 

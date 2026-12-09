@@ -71,9 +71,10 @@ export const anInterruptedWriteRunAWriteRunInterruptedMidCaseLeavesNoSessionOfIt
 									Effect.provideService(CurrentRestorage, restorage)
 								)
 							)
-							const midCase = yield* Effect.raceFirst(
-								Effect.as(Deferred.await(committed), true),
-								Effect.as(Fiber.await(cases), false)
+							const midCase = yield* committed.pipe(
+								Deferred.await,
+								Effect.as(true),
+								Effect.raceFirst(cases.pipe(Fiber.await, Effect.as(false)))
 							)
 							yield* Fiber.interrupt(cases)
 							const opened = Arr.filter(

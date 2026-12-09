@@ -32,7 +32,7 @@ type Slot = "mapping" | "defaultMapping"
  * A JSON body whose schema is `Pet`, `oneOf` its one branch `Cat`, the value naming `Cat` or `CatAlias` (a `$ref` to
  * it); `reached` when the response's `$ref` reaches `CatAlias`, else the response's schema is `Cat`.
  */
-export type MappingSketch = Readonly<{
+type MappingSketch = Readonly<{
 	line: SpecLine
 	layout: Layout
 	form: Form
@@ -190,7 +190,7 @@ type HintModel = Readonly<{
 }>
 
 /** The check codes, each with the document it sits in, and the hint. */
-export type MappingModel = Readonly<{
+type MappingModel = Readonly<{
 	codes: ReadonlyArray<readonly [code: string, document: string]>
 	hint: Option.Option<HintModel>
 }>

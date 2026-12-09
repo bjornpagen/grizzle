@@ -5,15 +5,15 @@ import {
 	arr,
 	arrow,
 	bool,
-	call,
 	fixedMemberName,
 	fixedModuleSpecifier,
 	fixedShebang,
+	applied,
 	fn,
-	member,
 	newExpr,
 	obj,
 	path,
+	piped,
 	printModule,
 	str,
 	typeKeyword,
@@ -62,8 +62,9 @@ const stringParam = (name: string): Param => ({
 	type: typeKeyword("string")
 })
 
-const piped = (head: Expr, ...steps: readonly Expr[]): Expr =>
-	call(member(head, fixedMemberName("pipe")), steps)
+/** `Effect.transposeOption` of `f` over the Option `option`: the effect of its value where present, of none where absent. */
+const eachPresent = (option: Expr, f: Expr): Expr =>
+	applied(option, [fn("Option.map", f)], "Effect.transposeOption", [])
 
 /** A `const` statement: module-local (`constant`) or exported (`exportedConstant`). */
 const declaration =
@@ -125,19 +126,18 @@ const mainModule = (config: AuthorConfig, root: RootShape): Module => {
 				statements: [
 					exportedConstant(
 						"run",
-						piped(
-							args,
+						piped(args, [
 							fn("Effect.flatMap", path("root")),
 							fn(
 								"Effect.flatMap",
 								arrow(
 									[{ name: fixedIdentifier("command") }],
-									piped(runOf(path("command")), formatted(path("command")))
+									piped(runOf(path("command")), [formatted(path("command"))])
 								)
 							),
 							exitForHelp,
 							finalCatch
-						)
+						])
 					)
 				]
 			}
@@ -148,7 +148,7 @@ const mainModule = (config: AuthorConfig, root: RootShape): Module => {
 				statements: [
 					exportedConstant(
 						"run",
-						piped(runOf(path("root")), formatted(path("root")), exitForHelp, finalCatch)
+						piped(runOf(path("root")), [formatted(path("root")), exitForHelp, finalCatch])
 					)
 				]
 			}
@@ -186,18 +186,16 @@ const clientCertificateStatements = (): readonly Statement[] => {
 		[],
 		fn("unreadable", arr([str("cannot read the file named by "), path("name")]))
 	)
-	const whole = piped(
-		fn("Stream.mapError", fn("fs.stream", path("path")), cannotRead),
+	const whole = piped(fn("Stream.mapError", fn("fs.stream", path("path")), cannotRead), [
 		path("Stream.decodeText"),
 		path("Stream.mkString")
-	)
+	])
 	const regularOnly = arrow(
 		[{ name: fixedIdentifier("info") }],
-		piped(
-			fn("Match.value", path("info")),
+		piped(fn("Match.value", path("info")), [
 			fn("Match.when", obj([["type", str("File")]]), arrow([], whole)),
 			fn("Match.orElse", arrow([], fn("Effect.fail", fileNamed([str(" is not a regular file")]))))
-		)
+		])
 	)
 	const certificateFile = arrow(
 		[stringParam("name"), stringParam("path")],
@@ -205,25 +203,20 @@ const clientCertificateStatements = (): readonly Statement[] => {
 			"FileSystem.FileSystem.use",
 			arrow(
 				[{ name: fixedIdentifier("fs") }],
-				piped(
-					fn("Effect.mapError", fn("fs.stat", path("path")), cannotRead),
+				piped(fn("Effect.mapError", fn("fs.stat", path("path")), cannotRead), [
 					fn("Effect.flatMap", regularOnly)
-				)
+				])
 			)
 		)
 	)
 	const files = obj([
 		[
 			"ca",
-			fn(
-				"Effect.transposeOption",
-				fn(
-					"Option.map",
-					path("configured.ca"),
-					arrow(
-						[{ name: fixedIdentifier("ca") }],
-						fn("certificateFile", path("scheme.caEnv"), path("ca"))
-					)
+			eachPresent(
+				path("configured.ca"),
+				arrow(
+					[{ name: fixedIdentifier("ca") }],
+					fn("certificateFile", path("scheme.caEnv"), path("ca"))
 				)
 			)
 		],
@@ -252,8 +245,7 @@ const clientCertificateStatements = (): readonly Statement[] => {
 				type: typeRef(fixedIdentifier("Auth"), [fixedMemberName("MutualTlsScheme")])
 			}
 		],
-		piped(
-			fn("Auth.clientCertificatePaths", path("scheme")),
+		piped(fn("Auth.clientCertificatePaths", path("scheme")), [
 			fn(
 				"Effect.mapError",
 				arrow([], fn("unreadable", arr([str("cannot read the setting "), path("scheme.certEnv")])))
@@ -262,26 +254,21 @@ const clientCertificateStatements = (): readonly Statement[] => {
 				"Effect.flatMap",
 				arrow(
 					[{ name: fixedIdentifier("paths") }],
-					fn(
-						"Effect.transposeOption",
-						fn(
-							"Option.map",
-							path("paths"),
-							arrow([{ name: fixedIdentifier("configured") }], fn("Effect.all", files))
-						)
+					eachPresent(
+						path("paths"),
+						arrow([{ name: fixedIdentifier("configured") }], fn("Effect.all", files))
 					)
 				)
 			),
 			fn("Effect.map", fn("Option.map", init))
-		)
+		])
 	)
 	const perScheme = arrow(
 		[{ name: fixedIdentifier("scheme") }],
-		piped(
-			fn("Match.value", path("scheme")),
+		piped(fn("Match.value", path("scheme")), [
 			fn("Match.when", obj([["kind", str("mutualTLS")]]), path("certificateInit")),
 			fn("Match.orElse", arrow([], path("Effect.succeedNone")))
-		)
+		])
 	)
 	const certificateInits = fn(
 		"Effect.forEach",
@@ -294,14 +281,12 @@ const clientCertificateStatements = (): readonly Statement[] => {
 			path("certificateInits"),
 			arrow([{ name: fixedIdentifier("all") }], fn("Option.firstSomeOf", path("all")))
 		),
-		fn(
-			"Effect.flatMap",
-			arrow(
-				[{ name: fixedIdentifier("tls") }],
-				fn(
-					"Effect.transposeOption",
-					fn(
-						"Option.map",
+		[
+			fn(
+				"Effect.flatMap",
+				arrow(
+					[{ name: fixedIdentifier("tls") }],
+					eachPresent(
 						path("tls"),
 						arrow(
 							[{ name: fixedIdentifier("connect") }],
@@ -317,7 +302,7 @@ const clientCertificateStatements = (): readonly Statement[] => {
 					)
 				)
 			)
-		)
+		]
 	)
 
 	return [
@@ -369,18 +354,16 @@ const transportParts = (config: AuthorConfig, transport: Transport): TransportPa
 			return {
 				certified: path("certified"),
 				layer: (clients) =>
-					piped(
-						clients,
+					piped(clients, [
 						fn("Output.finalCatch", arr([]), obj([["envPrefix", str(envPrefixOf(config))]]))
-					),
+					]),
 				provided: (layer) =>
-					piped(
-						layer,
+					piped(layer, [
 						fn(
 							"Layer.provide",
 							fn("Layer.mergeAll", path("NodeServices.layer"), path("Redact.runCredentialsLayer"))
 						)
-					),
+					]),
 				effectNames: ["Effect", "FileSystem", "Layer", "Match", "Option", "References", "Stream"],
 				beforeMain: [
 					renamed("effect", "Array", "Arr"),
@@ -524,11 +507,9 @@ const binModule = (config: AuthorConfig, transport: Transport): Module => {
 			constant("entry", entry),
 			{
 				_tag: "Expression",
-				value: fn(
-					"NodeRuntime.runMain",
-					fn("Effect.provide", path("run"), path("entry")),
+				value: applied(path("run"), [fn("Effect.provide", path("entry"))], "NodeRuntime.runMain", [
 					obj([["disableErrorReporting", bool(true)]])
-				)
+				])
 			}
 		]
 	}

@@ -54,10 +54,9 @@ export const aProbeOfTheContentRunsOnlyWhereALearnersRowStandsAtItsUnit = proper
 			(learner) =>
 				Effect.gen(function* () {
 					const { substrate, value } = yield* fresh
-					yield* Effect.scoped(
-						Effect.flatMap(substrate.admin.pin, (connection) =>
-							runGuard(value, connection, learner, c)
-						)
+					yield* substrate.admin.pin.pipe(
+						Effect.flatMap((connection) => runGuard(value, connection, learner, c)),
+						Effect.scoped
 					)
 				}),
 		oracle: {
@@ -163,10 +162,9 @@ export const aProbesGuardReadsOneRowOfItsRelationHoweverManyStandAtTheWrittenUni
 			(population) =>
 				Effect.gen(function* () {
 					const { substrate, value } = yield* fresh
-					yield* Effect.scoped(
-						Effect.flatMap(substrate.admin.pin, (connection) =>
-							runGuardWork(value, connection, population, c)
-						)
+					yield* substrate.admin.pin.pipe(
+						Effect.flatMap((connection) => runGuardWork(value, connection, population, c)),
+						Effect.scoped
 					)
 				}).pipe(Effect.scoped),
 		oracle: {

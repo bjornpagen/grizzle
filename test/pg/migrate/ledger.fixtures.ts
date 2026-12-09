@@ -17,7 +17,16 @@ import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { fullSwarm } from "@bjornpagen/testing/swarm"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Formatter, Option, Result, String as Str, Struct } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	Formatter,
+	Number as Num,
+	Option,
+	Result,
+	String as Str,
+	Struct
+} from "effect"
 import { applyLockKey, readLedger, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
 import type {
 	AppliedEdit,
@@ -260,11 +269,12 @@ const expectLedger = (r: System, model: Model, actual: LedgerState) =>
 			actual.partial === undefined
 				? undefined
 				: { folder: actual.partial.folder, done: [...completedFiles(actual.partial)] },
-			Option.getOrUndefined(
-				Option.map(model.partial, (files) => ({
+			model.partial.pipe(
+				Option.map((files) => ({
 					folder: defined(r.gs[model.recorded]).folder.name,
-					done: Arr.map(indices(files), (k) => k + 1)
-				}))
+					done: Arr.map(indices(files), Num.increment)
+				})),
+				Option.getOrUndefined
 			),
 			"the ledger's partial folder"
 		)
@@ -1442,8 +1452,8 @@ export const ledgerSpace = (shape: ChainShape) => {
 			"fail inside a no-transaction file": aims["fail inside a no-transaction file"],
 			"resume a partial folder": aims["resume a partial folder"],
 			"edit an applied file": aims["edit an applied file"],
-			busy: aims["busy"],
-			owner: aims["owner"],
+			busy: aims.busy,
+			owner: aims.owner,
 			"transaction control": aims["transaction control"],
 			"another schema's folders": aims["another schema's folders"],
 			"commit refused": aims["commit refused"],

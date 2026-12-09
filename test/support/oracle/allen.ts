@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Order, type Ordering, String as Str } from "effect"
 import {
 	type AllenEntry,
 	allenAtomCount,
@@ -156,7 +156,7 @@ interface Bound {
 }
 
 /** range_cmp_bounds for finite bounds. */
-const cmpBounds = (b1: Bound, b2: Bound): number => {
+const cmpBounds = (b1: Bound, b2: Bound): Ordering.Ordering => {
 	if (b1.val !== b2.val) {
 		return b1.val < b2.val ? -1 : 1
 	}
@@ -210,12 +210,16 @@ const boundsAdjacent = (upperA: Bound, lowerB: Bound): boolean => {
 const pgOperator: Readonly<Record<string, (r1: Range, r2: Range) => boolean>> = {
 	/** range_overlaps_internal */
 	"&&": (r1, r2) =>
-		(cmpBounds(r1.lower, r2.lower) >= 0 && cmpBounds(r1.lower, r2.upper) <= 0) ||
-		(cmpBounds(r2.lower, r1.lower) >= 0 && cmpBounds(r2.lower, r1.upper) <= 0),
+		Order.isBetween(cmpBounds)(r1.lower, { minimum: r2.lower, maximum: r2.upper }) ||
+		Order.isBetween(cmpBounds)(r2.lower, { minimum: r1.lower, maximum: r1.upper }),
 	/** range_contains_internal */
-	"@>": (r1, r2) => cmpBounds(r1.lower, r2.lower) <= 0 && cmpBounds(r1.upper, r2.upper) >= 0,
+	"@>": (r1, r2) =>
+		Order.isLessThanOrEqualTo(cmpBounds)(r1.lower, r2.lower) &&
+		Order.isGreaterThanOrEqualTo(cmpBounds)(r1.upper, r2.upper),
 	/** range_contained_by_internal */
-	"<@": (r1, r2) => cmpBounds(r2.lower, r1.lower) <= 0 && cmpBounds(r2.upper, r1.upper) >= 0,
+	"<@": (r1, r2) =>
+		Order.isLessThanOrEqualTo(cmpBounds)(r2.lower, r1.lower) &&
+		Order.isGreaterThanOrEqualTo(cmpBounds)(r2.upper, r1.upper),
 	/** range_before_internal */
 	"<<": (r1, r2) => cmpBounds(r1.upper, r2.lower) < 0,
 	/** range_after_internal */

@@ -16,6 +16,7 @@ import {
 	Array as Arr,
 	Effect,
 	Formatter,
+	Number as Num,
 	Option,
 	Order,
 	Redacted,
@@ -256,7 +257,10 @@ const fragmentOf = (echo: Echo): string => {
 	const units = Arr.fromIterable(form)
 	const kept = Arr.take(
 		units,
-		Math.max(1, Math.min(units.length - 1, Math.floor((echo.fragment * units.length) / 1000)))
+		Num.clamp(Math.floor((echo.fragment * units.length) / 1000), {
+			minimum: 1,
+			maximum: Math.max(1, units.length - 1)
+		})
 	)
 	return Option.match(echo.split, {
 		onNone: () => Arr.join(kept, ""),

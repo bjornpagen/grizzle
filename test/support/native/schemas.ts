@@ -1,5 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { Array as Arr, Option, Record as Rec } from "effect"
+import { Array as Arr, Number as Num, Option, Record as Rec } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
 import type {
 	CompareOp,
@@ -234,7 +234,7 @@ export const phiHolds = (phi: Phi, fact: HostFact): boolean => {
 			return fact[phi.field] === phi.value
 		case "between": {
 			const v = numberAt(fact, phi.field)
-			return phi.low <= v && v <= phi.high
+			return Num.between(v, { minimum: phi.low, maximum: phi.high })
 		}
 		case "in":
 			return phi.values.includes(numberAt(fact, phi.field))

@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, type Scope } from "effect"
+import { Array as Arr, Effect, Number as Num, Option, type Scope } from "effect"
 import { type Summary, summarize } from "#bench/cold/stats.ts"
 import {
 	type Explained,
@@ -205,7 +205,7 @@ const deferredEventMemory = Effect.fn("deferredEventMemory")(function* (
 	)
 })
 
-const round = (x: number): number => Math.round(x * 1000) / 1000
+const round = (x: number): number => Num.round(x, 3)
 
 const totalOutput = (e: Explained): number => e.plan.actualRows * e.plan.actualLoops
 
@@ -245,7 +245,7 @@ const run = Effect.fn("run")(function* (
 		>
 	/** The transaction already failed; a ROLLBACK that fails too leaves the session unusable for the next sample. */
 	const abandon = (failed: Failed) =>
-		Effect.as(Effect.orDie(session.values("ROLLBACK", [])), finish(failed.outcome))
+		session.values("ROLLBACK", []).pipe(Effect.orDie, Effect.as(finish(failed.outcome)))
 
 	const begun = yield* attempt(
 		clock.time(

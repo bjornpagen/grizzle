@@ -379,7 +379,7 @@ const readAt = (owner: RawSession, schemaIdent: string, p: Plan, after: boolean)
 	Effect.forEach(p.relations, (r, i) =>
 		Effect.gen(function* () {
 			const table = tableOf(schemaIdent, relationName(i, after, r))
-			const values = (sql: string) => Effect.map(Effect.orDie(owner.values(sql, [])), texts)
+			const values = (sql: string) => owner.values(sql, []).pipe(Effect.orDie, Effect.map(texts))
 			const oid = yield* values(`SELECT '${table}'::regclass::oid::int8::text`)
 			const columns = yield* values(
 				`SELECT a.attname::text FROM pg_catalog.pg_attribute AS a WHERE a.attrelid = '${table}'::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY 1`

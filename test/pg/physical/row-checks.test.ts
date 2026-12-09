@@ -156,33 +156,33 @@ export const aClosedRelationsRowOfEachPrefixIsTheCodesItCompletesThePrefixWith =
 		check:
 			({ substrate2 }, k: Case<(typeof rowRelations)[number]>) =>
 			(relation) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							const substrate = yield* Substrate
-							const owner = yield* substrate.session({
-								...ownerSession(),
-								label: "row reads owner"
-							})
-							const { installed } = yield* installGenerated(rowChecksSchema, {
-								label: "row_reads",
-								ambient: ordinarySession
-							})
-							const read = yield* Effect.forEach(askedCodes, (code) =>
-								Effect.map(owner.values(rowReadSql(installed, relation), [code]), (rows) =>
-									rowText(rows[0]?.[0])
-								)
-							)
-							assert.deepEqual(
-								read,
-								[...modelRowsOf(relation)],
-								`${relation}'s row of each kind and of NULL`
-							)
-							k.note(relation)
-						})
-					),
-					Substrate,
-					Effect.map(substrate2, (taken) => taken.substrate)
+				Effect.gen(function* () {
+					const substrate = yield* Substrate
+					const owner = yield* substrate.session({
+						...ownerSession(),
+						label: "row reads owner"
+					})
+					const { installed } = yield* installGenerated(rowChecksSchema, {
+						label: "row_reads",
+						ambient: ordinarySession
+					})
+					const read = yield* Effect.forEach(askedCodes, (code) =>
+						Effect.map(owner.values(rowReadSql(installed, relation), [code]), (rows) =>
+							rowText(rows[0]?.[0])
+						)
+					)
+					assert.deepEqual(
+						read,
+						[...modelRowsOf(relation)],
+						`${relation}'s row of each kind and of NULL`
+					)
+					k.note(relation)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate2, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

@@ -42,10 +42,12 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 		check:
 			({ substrate }, c: Case<PublicFeature>) =>
 			(resolved) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(publicCase(resolved, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				publicCase(resolved, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "second-implementation",

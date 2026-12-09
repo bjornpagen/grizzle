@@ -70,8 +70,8 @@ export const aParameterRelationsFactsAreStoredWithTheBitsTheyWereWrittenWithByBo
 		check:
 			({ fixture }, c: Case<Feature>) =>
 			(s: Sketch) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(Facts, {}, factsInstall, taken)
@@ -90,7 +90,13 @@ export const aParameterRelationsFactsAreStoredWithTheBitsTheyWereWrittenWithByBo
 								const given = givenOf(s)
 								const first = [{ variable: at.variable, field: 1n, value: s.first }]
 								/** A write's answer, its outcome and no read-back. */
-								const plain = <O extends { readonly _tag: Answer["outcome"] }, E, R>(
+								const plain = <
+									O extends {
+										readonly _tag: Answer["outcome"]
+									},
+									E,
+									R
+								>(
 									write: Effect.Effect<O, E, R>
 								) =>
 									Effect.map(write, (o): Pick<Answer, "outcome" | "reads"> => ({
@@ -150,24 +156,25 @@ export const aParameterRelationsFactsAreStoredWithTheBitsTheyWereWrittenWithByBo
 													}
 												}),
 												() =>
-													Effect.map(
-														writeAnswerOf(
-															db.workload.replaced.once({
-																params: { s: at.s, given: first },
-																facts: {}
-															})
-														),
-														(o): Pick<Answer, "outcome" | "reads"> =>
-															o._tag === "accepted" || o._tag === "unchanged"
-																? {
-																		outcome: o._tag,
-																		reads: [
-																			["added", readBits(o.reads.added)],
-																			["removed", readBits(o.reads.removed)]
-																		]
-																	}
-																: { outcome: o._tag, reads: [] }
-													)
+													db.workload.replaced
+														.once({
+															params: { s: at.s, given: first },
+															facts: {}
+														})
+														.pipe(
+															writeAnswerOf,
+															Effect.map((o): Pick<Answer, "outcome" | "reads"> =>
+																o._tag === "accepted" || o._tag === "unchanged"
+																	? {
+																			outcome: o._tag,
+																			reads: [
+																				["added", readBits(o.reads.added)],
+																				["removed", readBits(o.reads.removed)]
+																			]
+																		}
+																	: { outcome: o._tag, reads: [] }
+															)
+														)
 											)
 									}
 								})()
@@ -190,7 +197,8 @@ export const aParameterRelationsFactsAreStoredWithTheBitsTheyWereWrittenWithByBo
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",
@@ -278,8 +286,8 @@ export const aReadOfAParameterRelationDeliversEachOfItsFactsByBothLoweringsAndAP
 		check:
 			({ fixture }, c: Case<ReadFeature>) =>
 			(s: ReadSketch) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const sub = yield* Substrate
@@ -325,7 +333,8 @@ export const aReadOfAParameterRelationDeliversEachOfItsFactsByBothLoweringsAndAP
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

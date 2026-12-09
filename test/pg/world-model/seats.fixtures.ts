@@ -113,14 +113,10 @@ const counted = (c: SeatsCase, counts: ChildCounts) =>
 
 /** The child's work: its substrate built in the place its case lent it (Substrate.lentLayer), then `counted`. */
 export const seatsCounted: ChildWork<SeatsCase> = (c, counts) =>
-	Effect.orDie(
-		Effect.scoped(
-			Effect.gen(function* () {
-				const substrate = yield* Layer.build(Layer.fresh(Substrate.lentLayer))
-				return yield* Effect.provideContext(counted(c, counts), substrate)
-			})
-		)
-	)
+	Effect.gen(function* () {
+		const substrate = yield* Substrate.lentLayer.pipe(Layer.fresh, Layer.build)
+		return yield* Effect.provideContext(counted(c, counts), substrate)
+	}).pipe(Effect.scoped, Effect.orDie)
 
 /** Where seats.test.ts's counting child finds its work. */
 export const seatsWork = {

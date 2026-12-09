@@ -609,7 +609,10 @@ const outputsOf = (
 ): ReadonlyArray<Framed> =>
 	Arr.appendAll(
 		Arr.map(records, (record): Framed => Result.succeed(record)),
-		Option.toArray(Option.map(failure, (error): Framed => Result.fail(error)))
+		failure.pipe(
+			Option.map((error): Framed => Result.fail(error)),
+			Option.toArray
+		)
 	)
 
 /**

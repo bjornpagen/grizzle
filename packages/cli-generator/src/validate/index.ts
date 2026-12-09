@@ -119,7 +119,7 @@ export const checkManifest = (
  */
 const schemaMembersOf = (bytes: Uint8Array): Option.Option<JsonObject> =>
 	Option.flatMap(Option.fromUndefinedOr(utf8Text(bytes)), (text) =>
-		Option.filter(Option.filter(Result.getSuccess(parseJson(text)), isJson), isObject)
+		parseJson(text).pipe(Result.getSuccess, Option.filter(isJson), Option.filter(isObject))
 	)
 
 /**
@@ -152,7 +152,7 @@ const register = checkManifest(readVendored).pipe(
 	)
 )
 
-const registered = Effect.runSync(Effect.cached(register))
+const registered = register.pipe(Effect.cached, Effect.runSync)
 
 /**
  * Each line compiles through the module that registers its dialect: draft-04 for the 3.0 schema,

@@ -79,7 +79,7 @@ interface Docs {
  * A non-schema use site resolved across its chain: `target` is the chain's end and `via` the intermediate Reference
  * Objects in order; `summary` and `description` are the use-site overrides, nearest first.
  */
-export interface ChainReference extends Docs {
+interface ChainReference extends Docs {
 	readonly kind: Exclude<ReferenceKind, "schema">
 	readonly site: CanonicalKey
 	readonly target: CanonicalKey
@@ -91,7 +91,7 @@ export interface ChainReference extends Docs {
  * OpenAPI document, which is no schema (D-AD12), so nothing is lifted and normalization refuses the site (REF-02,
  * SCH-03). A schema site has no use-site overrides.
  */
-export type SchemaReference = Docs &
+type SchemaReference = Docs &
 	Readonly<{ kind: "schema"; site: CanonicalKey; target: CanonicalKey }> &
 	(Readonly<{ defsKey: string; lift: "defs" }> | Readonly<{ lift: "documentRoot" }>)
 
@@ -111,7 +111,7 @@ interface Settled {
 /**
  * One of the entry document's component schemas: its place and its name.
  */
-export interface ComponentSchema {
+interface ComponentSchema {
 	readonly key: CanonicalKey
 	readonly name: string
 }
@@ -1167,9 +1167,9 @@ class Resolver {
 	pushMappingTargets(place: Place, discriminator: JsonObject): void {
 		const { member } = place
 		const at = childPointer(place.pointer, "discriminator")
-		const mapping = Option.getOrElse(
-			Option.filter(memberOf(discriminator, "mapping"), isObject),
-			(): JsonObject => ({})
+		const mapping = memberOf(discriminator, "mapping").pipe(
+			Option.filter(isObject),
+			Option.getOrElse((): JsonObject => ({}))
 		)
 		const fallback =
 			member.line === "3.2" ? stringMember(discriminator, "defaultMapping") : undefined
@@ -1184,8 +1184,8 @@ class Resolver {
 		pushInOrder(
 			this.stack,
 			Arr.flatMap(values, ([pointer, value]) =>
-				Option.toArray(
-					Option.map(this.mappingNode(member, value), (found): Visit => ({
+				this.mappingNode(member, value).pipe(
+					Option.map((found): Visit => ({
 						base: enclosingBase(found),
 						kind: "schema",
 						member: found.member,
@@ -1193,7 +1193,8 @@ class Resolver {
 						pointer: found.pointer,
 						position: "other",
 						via: { member, pointer }
-					}))
+					})),
+					Option.toArray
 				)
 			)
 		)
@@ -1258,12 +1259,9 @@ class Resolver {
 
 		const booleanSchemas = isSchema && target.member.line !== "3.0"
 
-		return Option.match(
-			Option.filter(
-				nodeAt(target.member.value, target.pointer),
-				(node) => isObject(node) || (booleanSchemas && Predicate.isBoolean(node))
-			),
-			{
+		return nodeAt(target.member.value, target.pointer).pipe(
+			Option.filter((node) => isObject(node) || (booleanSchemas && Predicate.isBoolean(node))),
+			Option.match({
 				onNone: (): Lookup =>
 					missingLookup(
 						{ missing: "unresolvable", target: Option.some(keyAt(target)) },
@@ -1271,7 +1269,7 @@ class Resolver {
 					),
 				onSome: (node) =>
 					this.foundAt(root, target, node, isSchema && Str.startsWith("/")(fragment))
-			}
+			})
 		)
 	}
 
@@ -1709,19 +1707,18 @@ const componentSchemasOf = (
 	document: DocumentUri,
 	value: Json
 ): ReadonlyMap<string, ComponentSchema> => {
-	const schemas = Option.filter(
-		Option.flatMap(memberOf(value, "components"), (components) => memberOf(components, "schemas")),
-		isObject
+	const schemas = memberOf(value, "components").pipe(
+		Option.flatMap((components) => memberOf(components, "schemas")),
+		Option.filter(isObject)
 	)
 
 	return new Map(
-		Arr.map(
-			Option.match(schemas, { onNone: (): readonly string[] => [], onSome: Record.keys }),
-			(name): [string, ComponentSchema] => {
+		schemas.pipe(
+			Option.match({ onNone: (): readonly string[] => [], onSome: Record.keys }),
+			Arr.map((name): [string, ComponentSchema] => {
 				const key = { document, pointer: formatPointer(["components", "schemas", name]) }
-
 				return [keyOf(key), { key, name }]
-			}
+			})
 		)
 	)
 }
@@ -1830,26 +1827,24 @@ const componentByUri = (
 	within: DocumentUri,
 	name: string
 ): Option.Option<CanonicalKey> =>
-	Option.flatMap(
-		Option.flatMap(Option.fromUndefinedOr(resolution.bases.get(within)), (base) =>
-			Option.map(resolveUri(name, base), splitFragment)
-		),
-		([resource, fragment]) =>
+	Option.fromUndefinedOr(resolution.bases.get(within)).pipe(
+		Option.flatMap((base) => Option.map(resolveUri(name, base), splitFragment)),
+		Option.flatMap(([resource, fragment]) =>
 			Option.flatMap(Option.fromUndefinedOr(resolution.resources.get(resource)), (document) =>
-				Option.flatMap(
-					Option.filter(
-						Option.fromUndefinedOr(fragmentPointer(Option.getOrElse(fragment, () => ""))),
-						(pointer) => pointer !== "" || resolution.fragments.has(document)
-					),
-					(pointer) =>
-						Option.as(
-							Option.flatMap(Option.fromUndefinedOr(resolution.documents.get(document)), (value) =>
-								nodeAt(value, pointer)
-							),
-							{ document, pointer }
+				fragment.pipe(
+					Option.getOrElse(() => ""),
+					fragmentPointer,
+					Option.fromUndefinedOr,
+					Option.filter((pointer) => pointer !== "" || resolution.fragments.has(document)),
+					Option.flatMap((pointer) =>
+						Option.fromUndefinedOr(resolution.documents.get(document)).pipe(
+							Option.flatMap((value) => nodeAt(value, pointer)),
+							Option.as({ document, pointer })
 						)
+					)
 				)
 			)
+		)
 	)
 
 /**

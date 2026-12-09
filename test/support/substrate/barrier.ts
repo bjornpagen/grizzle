@@ -179,7 +179,8 @@ export const blockedBefore = <E, A, E2>(
 ): Effect.Effect<LockWait, E | EndedUnblocked> =>
 	Effect.raceFirst(
 		barrier,
-		Effect.flatMap(Fiber.await(call), (exit) =>
-			Effect.fail(new EndedUnblocked({ exit: Formatter.format(exit) }))
+		call.pipe(
+			Fiber.await,
+			Effect.flatMap((exit) => Effect.fail(new EndedUnblocked({ exit: Formatter.format(exit) })))
 		)
 	)

@@ -583,10 +583,9 @@ export const programFlight = <A>(
 		statements: [statement],
 		read: (outcomes) =>
 			Effect.suspend(() =>
-				Effect.fromResult(
-					Result.map(deliveredRows(program, answerRuns(program, outcomes), inputs.params), (rows) =>
-						rows.map((row) => read(row))
-					)
+				deliveredRows(program, answerRuns(program, outcomes), inputs.params).pipe(
+					Result.map((rows) => rows.map((row) => read(row))),
+					Effect.fromResult
 				)
 			)
 	}))

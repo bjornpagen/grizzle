@@ -122,7 +122,7 @@ export const theDeletedHostValidatorsAgainstPostgreSQL19PostgreSQLRefusesExactly
 							c.note(`${lookup.label} admitted alike`)
 							continue
 						}
-						const failure = Option.getOrUndefined(Exit.findErrorOption(ran))
+						const failure = ran.pipe(Exit.findErrorOption, Option.getOrUndefined)
 						const reported = failure === undefined ? undefined : serverErrorOf(failure)
 						if (reported === undefined) {
 							return assert.fail(

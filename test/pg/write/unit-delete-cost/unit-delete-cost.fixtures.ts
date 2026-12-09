@@ -5,7 +5,7 @@ import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { assertThat, atMost, each, where } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num, Option, String as Str } from "effect"
 import { type Explained, type PlanNode, planNodes } from "#bench/harness/explain.ts"
 import { fixtureOf } from "#bench/query/support/kit.ts"
 import {
@@ -168,10 +168,7 @@ export const runDelete = (stored: Stored, generated: Generated, c: Case<DeleteFe
 			const S: Schema = build(fx.installed.declared)
 			const substrate = yield* Substrate
 			const db = yield* openFull(fx, S)
-			for (const pkgs of Arr.chunksOf(
-				Arr.map(indices(stored.packages), (p) => p + 1),
-				10
-			)) {
+			for (const pkgs of Arr.chunksOf(Arr.map(indices(stored.packages), Num.increment), 10)) {
 				const store = yield* observedChange(
 					db,
 					ChangeSet.empty(S).insert(

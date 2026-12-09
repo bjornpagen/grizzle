@@ -29,6 +29,7 @@ import {
 	Effect,
 	Exit,
 	Match,
+	Number as Num,
 	Option,
 	Order,
 	Record,
@@ -1024,9 +1025,13 @@ const readField = (node: Node): Read<Field> => {
 		return unread("field", node)
 	}
 	const optional = node.postfixToken?.kind === SyntaxKind.QuestionToken
+	const annotation = node.type
+	if (annotation === undefined) {
+		return unread("field", node)
+	}
 	return Result.gen(function* () {
 		const key = yield* readKey(node.name)
-		const type = yield* readType(node.type)
+		const type = yield* readType(annotation)
 		return { key, optional, type }
 	})
 }
@@ -1057,7 +1062,10 @@ const readConst = (node: TsStatement): Read<Statement> => {
 			: Option.none()
 	const annotation = declaration.type
 	return Result.gen(function* () {
-		const value = yield* readExpr(Option.getOrElse(asserted, () => initializer))
+		const value = yield* asserted.pipe(
+			Option.getOrElse(() => initializer),
+			readExpr
+		)
 		const type = annotation === undefined ? Option.none() : Option.some(yield* readType(annotation))
 		const statement: ConstStatement = {
 			_tag: "Const",
@@ -1724,8 +1732,7 @@ export const textFeatures = (text: string): ReadonlyArray<Feature> => {
 			Arr.some(
 				lines,
 				(line) =>
-					textWidth(line) >= lineWidth - 5 &&
-					textWidth(line) <= lineWidth &&
+					Num.between(textWidth(line), { minimum: lineWidth - 5, maximum: lineWidth }) &&
 					textWidth(line) !== codePoints(line)
 			),
 			"a wide or zero-width character on a full line"
@@ -2481,10 +2488,13 @@ export const refusalOf = <A>(
 	Exit.match(exit, {
 		onSuccess: () => Option.none(),
 		onFailure: (cause) =>
-			Option.map(Cause.findErrorOption(cause), (error) => ({
-				reason: error.reason._tag,
-				subject: subject ? Option.some(error.subject) : Option.none()
-			}))
+			cause.pipe(
+				Cause.findErrorOption,
+				Option.map((error) => ({
+					reason: error.reason._tag,
+					subject: subject ? Option.some(error.subject) : Option.none()
+				}))
+			)
 	})
 
 /** The syntax diagnostics TypeScript reports for `text`, by code, through the library's one parser process. */

@@ -368,15 +368,18 @@ export const runTakeProbe = (
 		)
 		const schemaName = parsedSchemaName(installed.declared)
 		const indexes = [...new Set(Arr.flatMap(scans, (n) => Option.toArray(n.index)))]
-		const heights = yield* Effect.scoped(
-			Effect.flatMap(
-				superuserClient(clone.cluster, clone.database, "take probe heights"),
-				(superuser) =>
-					heightsOf(
-						(sql) => Effect.orDie(superuser.query(sql, [])),
-						Arr.map(indexes, (index) => `${quoteIdent(schemaName)}.${quoteIdent(index)}`)
-					)
-			)
+		const heights = yield* superuserClient(
+			clone.cluster,
+			clone.database,
+			"take probe heights"
+		).pipe(
+			Effect.flatMap((superuser) =>
+				heightsOf(
+					(sql) => Effect.orDie(superuser.query(sql, [])),
+					Arr.map(indexes, (index) => `${quoteIdent(schemaName)}.${quoteIdent(index)}`)
+				)
+			),
+			Effect.scoped
 		)
 		const height = Arr.reduce([...heights.values()], 0, (most, h) => Math.max(most, h))
 		const pages = Arr.reduce(scans, 0, (sum, n) => sum + ownPages(n, plan))

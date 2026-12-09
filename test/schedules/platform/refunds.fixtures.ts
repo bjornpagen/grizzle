@@ -3,7 +3,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { array, type Gen, int, shuffled, weighted } from "@bjornpagen/testing/gen"
 import { keep, type Swarm, swarm } from "@bjornpagen/testing/swarm"
-import { Array as Arr } from "effect"
+import { Array as Arr, Number as Num } from "effect"
 import {
 	amountOf,
 	beforeOf,
@@ -60,12 +60,12 @@ const maxPrior = 30
  */
 export const refundSketchGen: Gen<RefundSketch> = (source) => {
 	const refunds = source.draw(array(int(1, maxRefund), { min: 2, max: 3 }))
-	const total = Arr.reduce(refunds, 0, (a, b) => a + b)
+	const total = Num.sumAll(refunds)
 	/** What a drawn set of `min` to `max` of the refunds sums to, less `less`. */
 	const setSum =
 		(min: number, max: number, less: number): Gen<number> =>
 		(inner) =>
-			Arr.reduce(inner.draw(shuffled(refunds, { min, max })), 0, (a, b) => a + b) - less
+			Num.sumAll(inner.draw(shuffled(refunds, { min, max }))) - less
 	return {
 		refunds,
 		amount: source.draw(

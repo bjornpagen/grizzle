@@ -3,7 +3,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
 import { aimed, array, element, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect, Number as Num, Order } from "effect"
 import type { ExecutedPlan, ExecutedStatement } from "#adapter/types/db.ts"
 import { planNodes } from "#bench/harness/explain.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
@@ -537,10 +537,8 @@ export const lessonReads = (
 			nodes,
 			(n) => n.node === "Seq Scan" && n.on.kind === "relation" && n.on.relation === "Lesson"
 		),
-		buffers: Arr.reduce(
-			Arr.map(statements, (s) => s.plan.buffers.sharedHit + s.plan.buffers.sharedRead),
-			0,
-			(a, b) => a + b
+		buffers: Num.sumAll(
+			Arr.map(statements, (s) => s.plan.buffers.sharedHit + s.plan.buffers.sharedRead)
 		)
 	}
 }

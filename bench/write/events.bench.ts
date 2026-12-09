@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Formatter } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num } from "effect"
 import {
 	type CaseRecord,
 	defineGate,
@@ -146,7 +146,7 @@ export default defineGate({
 					const tenth = Math.ceil(n / 10)
 					const splitRun = yield* queued(
 						Arr.map(indices(10), (k) =>
-							generated(first + k * tenth, Math.max(0, Math.min(tenth, n - k * tenth)))
+							generated(first + k * tenth, Num.clamp(n - k * tenth, { minimum: 0, maximum: tenth }))
 						)
 					)
 					split.push(splitRun)

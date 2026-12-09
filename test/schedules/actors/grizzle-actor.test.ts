@@ -22,7 +22,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Ref } from "effect"
+import { Array as Arr, Effect, Number as Num, Option, Ref } from "effect"
 import {
 	type ActorFeature,
 	caseGen,
@@ -64,8 +64,9 @@ export const grizzleActorsAGrizzleActorIsTheBackendItsDbsCallsRunOnWhateverSessi
 							/** A Db of the writers' login whose pool leases one session, which the case holds to its end. */
 							const held = Effect.flatMap(openWriter(opened), (db) => db.ctx.pool.lease)
 							/** A Db of the writers' login whose pool leased one session and ended at once. */
-							const departed = Effect.scoped(
-								Effect.flatMap(openWriter(opened), (db) => Effect.scoped(db.ctx.pool.lease))
+							const departed = openWriter(opened).pipe(
+								Effect.flatMap((db) => Effect.scoped(db.ctx.pool.lease)),
+								Effect.scoped
 							)
 							/**
 							 * The writers named so far: each writer's statement is its own text in the case's own database, where
@@ -79,17 +80,17 @@ export const grizzleActorsAGrizzleActorIsTheBackendItsDbsCallsRunOnWhateverSessi
 								}
 								const db = yield* openWriter(opened)
 								const actor = yield* grizzleActor(`w${w}`, db.ctx.pool)
-								const statement = `SELECT 'the statement of writer ${yield* Ref.getAndUpdate(named, (n) => n + 1)}'::text`
+								const statement = `SELECT 'the statement of writer ${yield* Ref.getAndUpdate(named, Num.increment)}'::text`
 								const interrupted =
 									writer.first === "interrupted"
 										? yield* Effect.asSome(interruptedCall(s.admin, db.ctx.pool, actor, statement))
 										: Option.none()
-								const read = yield* Effect.orDie(
-									Effect.scoped(
-										Effect.flatMap(db.ctx.pool.lease, (session) =>
-											Effect.andThen(rowsOn(session, statement, []), actor.backend)
-										)
-									)
+								const read = yield* db.ctx.pool.lease.pipe(
+									Effect.flatMap((session) =>
+										Effect.andThen(rowsOn(session, statement, []), actor.backend)
+									),
+									Effect.scoped,
+									Effect.orDie
 								)
 								const ran = yield* s.admin.queryValues(
 									"SELECT a.pid::text, a.usename::text FROM pg_catalog.pg_stat_activity AS a WHERE a.query = $1::text AND a.backend_type = 'client backend'::text AND a.datname = pg_catalog.current_database()",

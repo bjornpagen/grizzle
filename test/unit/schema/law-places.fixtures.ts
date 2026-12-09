@@ -40,7 +40,7 @@ const tickKey = Symbol("Tick")
 const outerKey = Symbol("Outer")
 
 /** What a place's schema declares: the domain Tick, or the unit Learner, the entry given where the place says. */
-export type Placed =
+type Placed =
 	| { readonly kind: "domain"; readonly schema: AnySchema }
 	| { readonly kind: "unit"; readonly schema: AnySchema }
 

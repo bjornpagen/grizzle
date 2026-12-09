@@ -3142,11 +3142,9 @@ const paramsOf = (
 	)
 
 const outOf = (heading: Heading, uses: Set<Imported>): string | undefined =>
-	Option.getOrUndefined(
-		Option.map(
-			Arr.findFirst(heading, (c) => c.name === "out"),
-			(c) => hostText(c.type, uses, "delivered")
-		)
+	Arr.findFirst(heading, (c) => c.name === "out").pipe(
+		Option.map((c) => hostText(c.type, uses, "delivered")),
+		Option.getOrUndefined
 	)
 
 /** A query of Cells over the case, built by the engine's reading, with the term it built where it built one. */
@@ -3330,9 +3328,9 @@ const verdictOf = (
 	}
 	const words = wordsOf(whole)
 	const met = words !== undefined && Arr.some(reports, (v) => wordsOf(v) === words)
-	return Option.getOrElse(
-		Option.filter(Arr.head(printed), (first) => met || judgedOnceBuilt.has(namedBy(first))),
-		() => whole
+	return Arr.head(printed).pipe(
+		Option.filter((first) => met || judgedOnceBuilt.has(namedBy(first))),
+		Option.getOrElse(() => whole)
 	)
 }
 

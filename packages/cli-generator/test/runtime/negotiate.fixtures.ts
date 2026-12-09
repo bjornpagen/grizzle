@@ -201,14 +201,17 @@ export const requestMediaModel = (
 					return isRange(key) ? refused : { kind: "chosen", value: { contentType: key, key } }
 				},
 				onSome: (value) =>
-					Option.match(
-						Option.flatMap(concreteOf(value), (concrete) =>
+					concreteOf(value).pipe(
+						Option.flatMap((concrete) =>
 							Option.map(mostSpecific(media.request, concrete), (key) => ({
 								contentType: isRange(key) ? concrete[0] : key,
 								key
 							}))
 						),
-						{ onNone: () => refused, onSome: (chosen) => ({ kind: "chosen", value: chosen }) }
+						Option.match({
+							onNone: () => refused,
+							onSome: (chosen) => ({ kind: "chosen", value: chosen })
+						})
 					)
 			})
 	})
@@ -237,23 +240,21 @@ export const acceptModel = (media: NegotiationCase): Negotiated<Option.Option<st
 			}
 		},
 		onSome: (value) =>
-			Option.match(
-				Option.filter(concreteOf(value), (concrete) =>
-					Option.isSome(mostSpecific(declared, concrete))
-				),
-				{
+			concreteOf(value).pipe(
+				Option.filter((concrete) => Option.isSome(mostSpecific(declared, concrete))),
+				Option.match({
 					onNone: () => ({ kind: "refused", flag: "--accept" }),
 					onSome: ([type]) => ({ kind: "chosen", value: Option.some(type) })
-				}
+				})
 			)
 	})
 }
 
 /** The declared key a response's Content-Type dispatches to: the most specific over its essence, none without one or with no key over it. */
 export const dispatchModel = (media: NegotiationCase): Option.Option<string> =>
-	Option.flatMap(
-		Option.flatMap(media.actual, (actual) => concreteOf(essenceOf(actual))),
-		(concrete) => mostSpecific(responseKeys(media), concrete)
+	media.actual.pipe(
+		Option.flatMap((actual) => concreteOf(essenceOf(actual))),
+		Option.flatMap((concrete) => mostSpecific(responseKeys(media), concrete))
 	)
 
 /** The situations a negotiation reaches. */
@@ -334,7 +335,10 @@ export const negotiationFeatures = (media: NegotiationCase): ReadonlyArray<Negot
 					media.request,
 					(key) =>
 						isRange(key) &&
-						Option.isSome(Option.flatMap(concrete, (pair) => specificity(key, pair)))
+						concrete.pipe(
+							Option.flatMap((pair) => specificity(key, pair)),
+							Option.isSome
+						)
 				)
 		],
 		[

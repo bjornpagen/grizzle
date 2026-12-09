@@ -1,6 +1,6 @@
 import { maxOf } from "@bjornpagen/grizzle-text/base/array"
 import { regex } from "arkregex"
-import { Array as Arr, Option, Order, Result, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Order, Result, String as Str } from "effect"
 import { toResult } from "#adapter/engine.ts"
 import type { Delivery } from "#compiler/codec/delivery.ts"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
@@ -63,7 +63,7 @@ const strictFaults = [
 ] as const
 export type StrictFault = (typeof strictFaults)[number] | ValueFault
 
-const isDigit = (code: number): boolean => code >= 0x30 && code <= 0x39
+const isDigit = (code: number): boolean => Num.between(code, { minimum: 0x30, maximum: 0x39 })
 
 /** Whether `text` holds the UTF-16 code unit `code` at `at`; past its end it holds none. */
 const codeIs = (text: string, at: number, code: number): boolean =>
@@ -83,7 +83,7 @@ const digitAt = (text: string, at: number): boolean =>
 const isIntegerText = (text: string): boolean => {
 	const start = codeIs(text, 0, 0x2d) ? 1 : 0
 	const digits = text.length - start
-	if (digits < 1 || digits > 19) {
+	if (!Num.between(digits, { minimum: 1, maximum: 19 })) {
 		return false
 	}
 	for (let i = start; i < text.length; i++) {
@@ -482,7 +482,12 @@ const readBytes = (text: string): Result.Result<Uint8Array<ArrayBuffer>, StrictF
 		return Result.fail("bytesSyntax")
 	}
 	for (let at = 2; at < text.length; at++) {
-		if (!Option.exists(Str.charCodeAt(text, at), (c) => isDigit(c) || (c >= 0x61 && c <= 0x66))) {
+		if (
+			!Option.exists(
+				Str.charCodeAt(text, at),
+				(c) => isDigit(c) || Num.between(c, { minimum: 0x61, maximum: 0x66 })
+			)
+		) {
 			return Result.fail("bytesSyntax")
 		}
 	}
@@ -838,7 +843,10 @@ const strictRow = (
 				if (value === undefined) {
 					return yield* Result.fail(`row ${ord} without bytes column ${m}'s length`)
 				}
-				const expected = Math.max(0, Math.min(chunkLength, value.length - i * chunkLength))
+				const expected = Num.clamp(value.length - i * chunkLength, {
+					minimum: 0,
+					maximum: chunkLength
+				})
 				const chunk = yield* strictBase64url(yield* chunkCell(row, 2 + at))
 				if (chunk.length !== expected) {
 					return yield* Result.fail(

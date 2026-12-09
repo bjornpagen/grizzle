@@ -67,10 +67,12 @@ export const referencesIntoOneRelationsSuperkeysInDifferentOrdersOneUniqueIndexP
 		check:
 			({ substrate }, cx: Case<Feature>) =>
 			(d) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(referencesCase(d, cx.note)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				referencesCase(d, cx.note).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

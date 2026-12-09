@@ -243,11 +243,9 @@ const rowEquivalence = (heading: Heading, keyWidth: number): Equivalence<Row> =>
 		Arr.reduce(heading, Hash.number(row.length), (hash, c, i) =>
 			Hash.combine(
 				hash,
-				Option.match(
-					Option.flatMap(Option.fromUndefinedOr(row[i]), (value) =>
-						Option.fromUndefinedOr(cellIdentity(value, c.type))
-					),
-					{ onNone: () => 0, onSome: identityHash }
+				Option.fromUndefinedOr(row[i]).pipe(
+					Option.flatMap((value) => Option.fromUndefinedOr(cellIdentity(value, c.type))),
+					Option.match({ onNone: () => 0, onSome: identityHash })
 				)
 			)
 		),

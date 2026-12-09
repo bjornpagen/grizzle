@@ -324,11 +324,12 @@ const alternativeOf = Effect.fnUntraced(function* alternativeOf(
 
 	return {
 		findings,
-		value: Option.some(
-			Option.match(contract.success, {
+		value: contract.success.pipe(
+			Option.match({
 				onNone: () => plain,
 				onSome: (events) => ({ ...plain, events })
-			})
+			}),
+			Option.some
 		)
 	}
 })
@@ -404,8 +405,9 @@ const caseOf = Effect.fnUntraced(function* caseOf(
 	const home = follow(resolution, site)
 	const response = yield* objectIn(resolution, home)
 	const content = yield* memberNamesAt(resolution, childKey(home, "content"))
-	const alternatives = yield* Effect.forEach(Option.getOrElse(content, Arr.empty), (mediaType) =>
-		alternativeOf(resolution, home, mediaType)
+	const alternatives = yield* Effect.forEach(
+		content.pipe(Option.getOrElse((): ReadonlyArray<string> => [])),
+		(mediaType) => alternativeOf(resolution, home, mediaType)
 	)
 	const headerNames = yield* memberNamesAt(resolution, childKey(home, "headers"))
 	const headers = yield* headersOf(resolution, Option.getOrElse(headerNames, Arr.empty), home)
@@ -505,8 +507,9 @@ export const normalizeResponses = Effect.fnUntraced(function* normalizeResponses
 ): Effect.fn.Return<NormalizedResponses> {
 	const responses = { document: resolution.document, pointer }
 	const keys = yield* memberNamesAt(resolution, responses)
-	const entries = yield* Effect.forEach(Option.getOrElse(keys, Arr.empty), (text) =>
-		entryOf(resolution, responses, text)
+	const entries = yield* Effect.forEach(
+		keys.pipe(Option.getOrElse((): ReadonlyArray<string> => [])),
+		(text) => entryOf(resolution, responses, text)
 	)
 	const findings = Arr.flatMap(entries, (entry) => entry.findings)
 	const cases = Arr.getSomes(Arr.map(entries, (entry) => entry.value))

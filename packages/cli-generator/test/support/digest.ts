@@ -12,8 +12,9 @@ export const digestService: Need<Digest.Digest["Service"]> = {
 	key: "test/support/digest.ts digestService",
 	budget: cliNeedBudget,
 	runNeeds: [],
-	open: Effect.map(
-		Effect.map(Layer.build(NodeCrypto.layerDigest), Context.get(Digest.Digest)),
-		(digest) => Effect.succeed(digest)
+	open: NodeCrypto.layerDigest.pipe(
+		Layer.build,
+		Effect.map(Context.get(Digest.Digest)),
+		Effect.map((digest) => Effect.succeed(digest))
 	)
 }

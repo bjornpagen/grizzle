@@ -43,7 +43,7 @@ export interface PlannedPositional {
 }
 
 /** A part header of an Encoding rule (ENC-03), typed and serialized as a header parameter is. */
-export type EncodingHeader = EncodingRule["headers"][number]
+type EncodingHeader = EncodingRule["headers"][number]
 
 /**
  * What a multipart part option flag sets on its part: the part's `Content-Type`, one of `choices`,

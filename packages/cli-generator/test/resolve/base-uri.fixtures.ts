@@ -49,15 +49,17 @@ const resourceOf = (url: URL): string => Url.setHash(url, "").href
 
 /** A reference resolved against a base as WHATWG URL resolves it, as the resource it names; none where URL refuses. */
 const resolvedResource = (reference: string, base: string): Option.Option<string> =>
-	Option.map(Result.getSuccess(Url.fromString(reference, base)), resourceOf)
+	Url.fromString(reference, base).pipe(Result.getSuccess, Option.map(resourceOf))
 
 /**
  * A retrieval URI as the resource a document is retrieved as: URL's normal form, fragment cleared; a text URL refuses
  * is kept as written, up to its first `#`, which RFC 3986 section 3.5 makes the fragment's start.
  */
 const retrievedResource = (retrieval: string): string =>
-	Option.getOrElse(Option.map(Result.getSuccess(Url.fromString(retrieval)), resourceOf), () =>
-		Arr.headNonEmpty(Str.split("#")(retrieval))
+	Url.fromString(retrieval).pipe(
+		Result.getSuccess,
+		Option.map(resourceOf),
+		Option.getOrElse(() => Arr.headNonEmpty(Str.split("#")(retrieval)))
 	)
 
 /** One document base case: a line, the URI a document is retrieved from, and its root's `$self`. */

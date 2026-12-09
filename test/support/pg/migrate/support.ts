@@ -118,7 +118,7 @@ export const migrationConnection = (
 		clusterConnection(
 			substrate.cluster,
 			substrate.database,
-			Redacted.make(Redacted.value(credentials.password))
+			credentials.password.pipe(Redacted.value, Redacted.make)
 		),
 		credentials.role
 	)
@@ -138,7 +138,11 @@ export const statementRows = (
 ): Effect.Effect<ReadonlyArray<ReadonlyArray<string>>, StatementFailure> =>
 	Effect.flatMap(
 		session.apart([oneShotStatement(testSql(sql), Arr.map(params, paramText))]),
-		(answers) => Effect.fromResult(Result.map(sentAnswer(answers, 0), (outcome) => outcome.rows))
+		(answers) =>
+			sentAnswer(answers, 0).pipe(
+				Result.map((outcome) => outcome.rows),
+				Effect.fromResult
+			)
 	)
 
 /** What a reviewer decides for a drafted folder (`Decisions`), and an edit of each reviewed file's text
@@ -261,16 +265,19 @@ export const checkedAdmission = (
 
 /** The MigrateError an apply fails with; a success or a defect fails the test. */
 export const refusal = <A>(effect: Effect.Effect<A, MigrateError>): Effect.Effect<MigrateError> =>
-	Effect.map(Effect.exit(effect), (exit) => {
-		if (Exit.isSuccess(exit)) {
-			assert.fail("expected the apply to fail with MigrateError, but it succeeded")
-		}
-		const error = Cause.findError(exit.cause)
-		if (Result.isFailure(error)) {
-			assert.fail(`expected a MigrateError failure, got ${Cause.pretty(exit.cause)}`)
-		}
-		return error.success
-	})
+	effect.pipe(
+		Effect.exit,
+		Effect.map((exit) => {
+			if (Exit.isSuccess(exit)) {
+				assert.fail("expected the apply to fail with MigrateError, but it succeeded")
+			}
+			const error = Cause.findError(exit.cause)
+			if (Result.isFailure(error)) {
+				assert.fail(`expected a MigrateError failure, got ${Cause.pretty(exit.cause)}`)
+			}
+			return error.success
+		})
+	)
 
 /**
  * The laws a migration's refusal names: migrate's reading of the refused constraint through its folder's laws, every

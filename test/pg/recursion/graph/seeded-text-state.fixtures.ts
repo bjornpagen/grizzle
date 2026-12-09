@@ -52,7 +52,7 @@ const word = (s: string): TypedLiteral => ({ kind: "text", value: s })
 const wordOf = (i: number): string => String.fromCharCode(0x61 + i)
 
 /** Where the seed's text comes from: a literal of the query or a parameter. */
-export type SeedText = "literal" | "parameter"
+type SeedText = "literal" | "parameter"
 
 /** A drawn case: a labelled graph over the vertices 0 … n - 1, and the seed text's source. */
 interface Sketch {

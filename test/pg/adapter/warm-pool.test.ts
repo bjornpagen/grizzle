@@ -53,7 +53,10 @@ export const dbOpenPerRequestWithPausesOpensNoSessionTwiceClosesNoneAndPlansEach
 		check:
 			({ fixture }, c: Case<WarmFeature>) =>
 			(visits) =>
-				Effect.scoped(Effect.flatMap(fixture, (taken) => runVisits(taken, visits, c))),
+				fixture.pipe(
+					Effect.flatMap((taken) => runVisits(taken, visits, c)),
+					Effect.scoped
+				),
 		oracle: {
 			kind: "postgresql",
 			name: "the sockets the layer's transport opened and closed, and pg_stat_statements' plans of the clone's statements around each burst"
@@ -106,7 +109,10 @@ export const aPooledSessionItsServerEndedUnheardIsReplacedBeforeACallsFirstState
 		check:
 			({ fixture }, c: Case<ReapFeature>) =>
 			(program) =>
-				Effect.scoped(Effect.flatMap(fixture, (taken) => runReap(taken, program, c))),
+				fixture.pipe(
+					Effect.flatMap((taken) => runReap(taken, program, c)),
+					Effect.scoped
+				),
 		oracle: {
 			kind: "postgresql",
 			name: "the third call's answer, pg_stat_statements' calls of the reap window's read, the login's backends and the proxy's connections"

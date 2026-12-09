@@ -72,108 +72,101 @@ export const aDigestRoundTripsAKeyOverItHoldsAnyPathAndAParameterOfItFindsItsRow
 			({ fixture }, c: Case<Feature>) =>
 			(d: Drawn) =>
 				Effect.flatMap(fixture, (taken) =>
-					Effect.provideService(
-						Effect.scoped(
-							Effect.gen(function* () {
-								for (const feature of notes(d)) {
-									c.note(feature)
-								}
-								const o = yield* openedIn(Digests, {}, digestsInstall, taken)
-								const s = yield* Substrate
-								const names = namesOf(o.installed)
-								const media = Arr.map(d.paths, mediumOf)
-								const byDigest = Order.mapInput(Order.String, (m: { readonly digest: unknown }) =>
-									hexOf(m.digest)
+					Effect.gen(function* () {
+						for (const feature of notes(d)) {
+							c.note(feature)
+						}
+						const o = yield* openedIn(Digests, {}, digestsInstall, taken)
+						const s = yield* Substrate
+						const names = namesOf(o.installed)
+						const media = Arr.map(d.paths, mediumOf)
+						const byDigest = Order.mapInput(Order.String, (m: { readonly digest: unknown }) =>
+							hexOf(m.digest)
+						)
+						yield* Effect.gen(function* () {
+							const db = yield* Db.open(o.served.login.roles.app, {})
+							const batches = d.batched ? [media] : Arr.map(media, (m) => [m])
+							for (const batch of batches) {
+								const outcome = yield* writeAnswerOf(
+									db.workload.store.once({ params: {}, facts: { insert: { Media: batch } } })
 								)
-								yield* Effect.gen(function* () {
-									const db = yield* Db.open(o.served.login.roles.app, {})
-									const batches = d.batched ? [media] : Arr.map(media, (m) => [m])
-									for (const batch of batches) {
-										const outcome = yield* writeAnswerOf(
-											db.workload.store.once({ params: {}, facts: { insert: { Media: batch } } })
-										)
-										assert.equal(outcome._tag, "accepted", "every medium is written at its digest")
-									}
-									const stored = yield* listedRows(
-										db.workload.media.once({ params: {}, facts: {} })
-									)
-									const read = Arr.sort(stored, byDigest)
-									assert.deepEqual(
-										Arr.map(read, (row) => [hexOf(row.digest), row.path, row.size]),
-										Arr.map(Arr.sort(media, byDigest), (m) => [m.digest.toHex(), m.path, m.size]),
-										"every medium reads back at the digest written"
-									)
-									assert.ok(
-										Arr.every(
-											read,
-											(row) =>
-												row.digest instanceof Uint8Array &&
-												row.digest.byteOffset === 0 &&
-												row.digest.byteLength === row.digest.buffer.byteLength
-										),
-										"every digest read back is an array over a buffer of its own"
-									)
-									for (const m of media) {
-										const found = yield* listedRows(
-											db.workload.byDigest.once({ params: { digest: m.digest }, facts: {} })
-										)
-										assert.deepEqual(
-											Arr.map(found, (row) => row.path),
-											[m.path],
-											"a digest parameter finds its medium's path"
-										)
-									}
-									const first = defined(media[0], "a stored medium")
-									const again = yield* writeAnswerOf(
-										db.workload.store.once({
-											params: {},
-											facts: {
-												insert: { Media: [{ ...first, size: first.size + media.length }] }
-											}
-										})
-									)
-									if (again._tag !== "refused") {
-										return assert.fail(`a medium at a stored digest is refused, not ${again._tag}`)
-									}
-									assert.ok(
-										again.witness.kind === "key" && again.witness.relation === "Media",
-										`the refusal names the medium by its key, not ${Formatter.format(again.witness)}`
-									)
-									assert.equal(
-										hexOf(again.witness.values["digest"]),
-										first.digest.toHex(),
-										"the refusal is witnessed by the stored digest's bytes"
-									)
-								}).pipe(
-									(body) =>
-										Effect.flatMap(Layer.build(o.served.layer), (context) =>
-											Effect.provideContext(body, context)
-										),
-									Effect.scoped
-								)
-								const owner = yield* s.session(ownerSession())
-								const digest = names.column(Media, "digest")
-								const path = names.column(Media, "path")
-								const rows = yield* owner.values(
-									`SELECT pg_catalog.encode(${digest}, 'hex'), ${digest} = pg_catalog.sha256(pg_catalog.convert_to(${path}, 'UTF8')), pg_catalog.octet_length(${digest}) = pg_catalog.octet_length(pg_catalog.sha256(''::bytea)) FROM ${names.table(Media)} ORDER BY 1`,
-									[]
+								assert.equal(outcome._tag, "accepted", "every medium is written at its digest")
+							}
+							const stored = yield* listedRows(db.workload.media.once({ params: {}, facts: {} }))
+							const read = Arr.sort(stored, byDigest)
+							assert.deepEqual(
+								Arr.map(read, (row) => [hexOf(row.digest), row.path, row.size]),
+								Arr.map(Arr.sort(media, byDigest), (m) => [m.digest.toHex(), m.path, m.size]),
+								"every medium reads back at the digest written"
+							)
+							assert.ok(
+								Arr.every(
+									read,
+									(row) =>
+										row.digest instanceof Uint8Array &&
+										row.digest.byteOffset === 0 &&
+										row.digest.byteLength === row.digest.buffer.byteLength
+								),
+								"every digest read back is an array over a buffer of its own"
+							)
+							for (const m of media) {
+								const found = yield* listedRows(
+									db.workload.byDigest.once({ params: { digest: m.digest }, facts: {} })
 								)
 								assert.deepEqual(
-									Arr.map(rows, (row) => Arr.map(row, (cell) => String(cell))),
-									Arr.map(
-										Arr.sort(
-											Arr.map(media, (m) => m.digest.toHex()),
-											Order.String
-										),
-										(hex) => [hex, "true", "true"]
-									),
-									"PostgreSQL stores each digest as SHA-256 of its path's UTF-8, of its length"
+									Arr.map(found, (row) => row.path),
+									[m.path],
+									"a digest parameter finds its medium's path"
 								)
-							})
-						),
-						Substrate,
-						taken.substrate
-					)
+							}
+							const first = defined(media[0], "a stored medium")
+							const again = yield* writeAnswerOf(
+								db.workload.store.once({
+									params: {},
+									facts: {
+										insert: { Media: [{ ...first, size: first.size + media.length }] }
+									}
+								})
+							)
+							if (again._tag !== "refused") {
+								return assert.fail(`a medium at a stored digest is refused, not ${again._tag}`)
+							}
+							assert.ok(
+								again.witness.kind === "key" && again.witness.relation === "Media",
+								`the refusal names the medium by its key, not ${Formatter.format(again.witness)}`
+							)
+							assert.equal(
+								hexOf(again.witness.values["digest"]),
+								first.digest.toHex(),
+								"the refusal is witnessed by the stored digest's bytes"
+							)
+						}).pipe(
+							(body) =>
+								o.served.layer.pipe(
+									Layer.build,
+									Effect.flatMap((context) => Effect.provideContext(body, context))
+								),
+							Effect.scoped
+						)
+						const owner = yield* s.session(ownerSession())
+						const digest = names.column(Media, "digest")
+						const path = names.column(Media, "path")
+						const rows = yield* owner.values(
+							`SELECT pg_catalog.encode(${digest}, 'hex'), ${digest} = pg_catalog.sha256(pg_catalog.convert_to(${path}, 'UTF8')), pg_catalog.octet_length(${digest}) = pg_catalog.octet_length(pg_catalog.sha256(''::bytea)) FROM ${names.table(Media)} ORDER BY 1`,
+							[]
+						)
+						assert.deepEqual(
+							Arr.map(rows, (row) => Arr.map(row, (cell) => String(cell))),
+							Arr.map(
+								Arr.sort(
+									Arr.map(media, (m) => m.digest.toHex()),
+									Order.String
+								),
+								(hex) => [hex, "true", "true"]
+							),
+							"PostgreSQL stores each digest as SHA-256 of its path's UTF-8, of its length"
+						)
+					}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
 				),
 		oracle: {
 			kind: "second-implementation",

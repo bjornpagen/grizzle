@@ -437,9 +437,9 @@ export const namingFeatures = (
 	const objects = Arr.filter(elements, (each) => each.kind === "object")
 	const codes = Arr.map(model.notices, ([code, pointer]) => `${code} ${pointer}`)
 	const naming = Option.getOrUndefined(model.naming)
-	const usable = Option.getOrElse(
-		Option.flatMap(model.naming, (value) => value.aliases),
-		() => []
+	const usable = model.naming.pipe(
+		Option.flatMap((value) => value.aliases),
+		Option.getOrElse(() => [])
 	)
 	const facts: ReadonlyArray<readonly [boolean, NamingFeature]> = [
 		[

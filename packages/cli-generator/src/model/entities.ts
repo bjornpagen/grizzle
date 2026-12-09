@@ -303,7 +303,7 @@ export type StatusClass = 1 | 2 | 3 | 4 | 5
 /**
  * The key of a response: a status code (100 to 599), a status class (`2XX` as 2), or `default`.
  */
-export type ResponseKey =
+type ResponseKey =
 	| Readonly<{ _tag: "Code"; code: number }>
 	| Readonly<{ _tag: "Range"; range: StatusClass }>
 	| Readonly<{ _tag: "Default" }>
@@ -375,7 +375,7 @@ export const oauthFlowKinds = [
 ] as const satisfies readonly (keyof OAuthFlows)[]
 
 /** What a security scheme is: the credential it sends and where it sends it. */
-export type SchemeKind =
+type SchemeKind =
 	| Readonly<{ in: "cookie"; name: CookieName; type: "apiKey" }>
 	| Readonly<{ in: "header"; name: HeaderName; type: "apiKey" }>
 	| Readonly<{ in: "query"; name: WireName; type: "apiKey" }>

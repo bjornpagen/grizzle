@@ -150,12 +150,12 @@ const REQUEST: Gen<Request> = weighted<Request>([
 export const requestArgs = (request: Request): ReadonlyArray<string> => {
 	switch (request.kind) {
 		case "get":
-			return Arr.prepend(
-				Option.match(request.trace, {
+			return request.trace.pipe(
+				Option.match({
 					onNone: () => [],
 					onSome: (trace) => [`--x-trace=${trace}`]
 				}),
-				request.id
+				Arr.prepend(request.id)
 			)
 		case "create":
 			switch (request.body.kind) {
@@ -490,11 +490,12 @@ export const printedFixture = workerFixture(
 		const built = yield* buildPackage(generated)
 		const commands = yield* Effect.all(
 			Rec.map(POINTERS, (pointer) =>
-				Effect.map(
-					Effect.fromOption(
-						Arr.findFirst(generated.result.report.commandNames, (name) => name.pointer === pointer)
-					),
-					(name) => name.path
+				Arr.findFirst(
+					generated.result.report.commandNames,
+					(name) => name.pointer === pointer
+				).pipe(
+					Effect.fromOption,
+					Effect.map((name) => name.path)
 				)
 			)
 		)

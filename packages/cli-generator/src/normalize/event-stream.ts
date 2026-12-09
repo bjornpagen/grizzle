@@ -43,7 +43,7 @@ type EventStreamFinding =
 const objectRead =
 	<A>(read: (object: Members) => Result.Result<A, ReadIssues>) =>
 	(node: Json): Option.Option<A> =>
-		Result.getSuccess(Result.flatMap(members(node), read))
+		members(node).pipe(Result.flatMap(read), Result.getSuccess)
 
 /** The lists a union schema names its branches in. */
 const readUnion = objectRead((object) =>
@@ -187,17 +187,19 @@ const schemaAt = (
  * schema with neither is its own one branch.
  */
 const branchesOf = (resolution: Resolution, root: CanonicalKey): ReadonlyArray<CanonicalKey> => {
-	const listed = Option.flatMap(Option.flatMap(nodeOption(resolution, root), readUnion), (found) =>
-		Option.orElse(
-			Option.map(
-				Option.filter(found.oneOf, Arr.isReadonlyArrayNonEmpty),
-				(branches) => ["oneOf", branches.length] as const
-			),
-			() =>
-				Option.map(
-					Option.filter(found.anyOf, Arr.isReadonlyArrayNonEmpty),
-					(branches) => ["anyOf", branches.length] as const
+	const listed = nodeOption(resolution, root).pipe(
+		Option.flatMap(readUnion),
+		Option.flatMap((found) =>
+			found.oneOf.pipe(
+				Option.filter(Arr.isReadonlyArrayNonEmpty),
+				Option.map((branches) => ["oneOf", branches.length] as const),
+				Option.orElse(() =>
+					found.anyOf.pipe(
+						Option.filter(Arr.isReadonlyArrayNonEmpty),
+						Option.map((branches) => ["anyOf", branches.length] as const)
+					)
 				)
+			)
 		)
 	)
 
@@ -229,15 +231,18 @@ const propertyOf = (
  * The one string a schema admits, by `const` or a one-member `enum`.
  */
 const constantOf = (node: Option.Option<Json>): Option.Option<string> =>
-	Option.flatMap(Option.flatMap(node, readConstant), (constant) =>
-		Option.match(constant.const, {
-			onNone: () =>
-				Option.flatMap(
-					Option.filter(constant.enum, (values) => values.length === 1),
-					(values) => Option.flatMap(Arr.head(values), readName)
-				),
-			onSome: readName
-		})
+	node.pipe(
+		Option.flatMap(readConstant),
+		Option.flatMap((constant) =>
+			Option.match(constant.const, {
+				onNone: () =>
+					constant.enum.pipe(
+						Option.filter((values) => values.length === 1),
+						Option.flatMap((values) => Option.flatMap(Arr.head(values), readName))
+					),
+				onSome: readName
+			})
+		)
 	)
 
 /**
@@ -246,20 +251,23 @@ const constantOf = (node: Option.Option<Json>): Option.Option<string> =>
  * its site (schemas.ts schemaKeyAt, which normalize stores as a root of its own), else JSON no schema checks.
  */
 const dataOf = (resolution: Resolution, branch: CanonicalKey): EventData =>
-	Option.match(
-		Option.flatMap(propertyOf(resolution, branch, "data"), (data) =>
-			Option.map(
-				Option.filter(data.node, (node) =>
-					Option.exists(Option.flatten(readContentMediaType(node)), isJsonFamily)
+	propertyOf(resolution, branch, "data").pipe(
+		Option.flatMap((data) =>
+			data.node.pipe(
+				Option.filter((node) =>
+					readContentMediaType(node).pipe(Option.flatten, Option.exists(isJsonFamily))
 				),
-				(node) => ({ at: data.at, schema: isObject(node) && holdsJsonContentSchema(node) })
+				Option.map((node) => ({
+					at: data.at,
+					schema: isObject(node) && holdsJsonContentSchema(node)
+				}))
 			)
 		),
-		{
+		Option.match({
 			onNone: (): EventData => "text",
 			onSome: ({ at, schema }): EventData =>
 				schema ? { json: schemaKeyAt(resolution, childKey(at, "contentSchema")) } : "json"
-		}
+		})
 	)
 
 /** The roles of `x-stream` a branch's data may be text under: every form but a failure with its retry rule. */
@@ -295,11 +303,15 @@ const readBranch = (
 	resolution: Resolution,
 	branch: CanonicalKey
 ): Result.Result<BranchReading, EventStreamFinding> => {
-	const annotation = Option.flatten(Option.flatMap(nodeOption(resolution, branch), readAnnotation))
+	const annotation = nodeOption(resolution, branch).pipe(
+		Option.flatMap(readAnnotation),
+		Option.flatten
+	)
 	const at = childKey(branch, "x-stream")
 	const decoded = Option.map(annotation, (value) => Result.getSuccess(streamRole(value)))
-	const name = constantOf(
-		Option.flatMap(propertyOf(resolution, branch, "event"), (event) => event.node)
+	const name = propertyOf(resolution, branch, "event").pipe(
+		Option.flatMap((event) => event.node),
+		constantOf
 	)
 	const data = dataOf(resolution, branch)
 	if (Option.exists(decoded, Option.isNone)) {

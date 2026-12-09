@@ -3,7 +3,15 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order, Result, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	Formatter,
+	Number as Num,
+	Order,
+	Result,
+	String as Str
+} from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import type { HostCall } from "#adapter/apply/run.ts"
 import { type DrawnShares, drawShares, eachShare, sendsAlone } from "#adapter/apply/shares.ts"
@@ -304,7 +312,7 @@ export const runGrouped = (c: Grouped, k: Case<GroupedFeature>) =>
 			Array.from({ length: c.trees }, (_, i) => i + 1),
 			(root) => ({
 				root: BigInt(root),
-				...nodeOf(root, 0, Math.max(1, Math.min(3, c.members)))
+				...nodeOf(root, 0, Num.clamp(c.members, { minimum: 1, maximum: 3 }))
 			})
 		)
 		const areas = Arr.map(
@@ -324,7 +332,7 @@ export const runGrouped = (c: Grouped, k: Case<GroupedFeature>) =>
 		)
 		/** Each tree's every node, by its start in pre-order (a root's 0), marked `members` times, each mark's value its
 		 * name, as an import states each element's attributes beside its document's tree. */
-		const nodes = treeSize(Math.max(1, Math.min(3, c.members)))
+		const nodes = treeSize(Num.clamp(c.members, { minimum: 1, maximum: 3 }))
 		const marks = Arr.flatMap(trees, (t) =>
 			Arr.flatMap(
 				Array.from({ length: nodes }, (_, start) => start),

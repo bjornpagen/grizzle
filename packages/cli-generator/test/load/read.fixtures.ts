@@ -28,6 +28,7 @@ import {
 	Exit,
 	FileSystem,
 	Formatter,
+	Number as Num,
 	Option,
 	Order,
 	Path,
@@ -203,7 +204,7 @@ export const deliveries: Steered<Delivery, DeliveryFeature> = steeredAt(
  * two bytes or more, at least one byte short of it, so the file has grown past what it reports.
  */
 const reportedOf = (length: number, share: number): number =>
-	Math.max(1, Math.min(length - 1, Math.floor((share * length) / 1000)))
+	Num.clamp(Math.floor((share * length) / 1000), { minimum: 1, maximum: Math.max(1, length - 1) })
 
 /** What a load gives: the format and value it loaded, or the code it refused with and whether the file was opened. */
 type Reading =
@@ -260,15 +261,18 @@ const readingOf = (
 			asked: Arr.dedupe(asked)
 		}),
 		onFailure: (cause): Reading =>
-			Option.match(Cause.findErrorOption(cause), {
-				onNone: () => ({ kind: "refused", code: "a defect", scope: "", opened }),
-				onSome: (refusal) => ({
-					kind: "refused",
-					code: refusal.diagnostic.code,
-					scope: refusal.diagnostic.scope,
-					opened
+			cause.pipe(
+				Cause.findErrorOption,
+				Option.match({
+					onNone: () => ({ kind: "refused", code: "a defect", scope: "", opened }),
+					onSome: (refusal) => ({
+						kind: "refused",
+						code: refusal.diagnostic.code,
+						scope: refusal.diagnostic.scope,
+						opened
+					})
 				})
-			})
+			)
 	})
 
 const info = (size: number, type: FileSystem.File.Type, ino: number): FileSystem.File.Info => ({
@@ -352,7 +356,7 @@ const loadedFrom = (fileSystem: FileSystem.FileSystem) =>
 	)
 
 /** A FIFO made at `path`, by mkfifo. */
-const fifoAt = (path: string) => Effect.asVoid(finished(ChildProcess.make("mkfifo", [path])))
+const fifoAt = (path: string) => ChildProcess.make("mkfifo", [path]).pipe(finished, Effect.asVoid)
 
 /** Lays out what a delivery's carrier names for the loader in `dir`, and the name the loader is given. */
 const laidOut = (dir: ScratchDir, delivery: Delivery, bytes: Uint8Array) =>
@@ -605,12 +609,13 @@ export const actualMember = (dir: ScratchDir, member: Member) =>
 		const seen = yield* Ref.make<Option.Option<readonly [string, number]>>(Option.none())
 		const exit = yield* Effect.exit(
 			readMemberFile(name, document, (opened) =>
-				Effect.andThen(
-					Ref.set(
-						seen,
-						Option.some([opened.type, Number(ByteSize.toBigInt(opened.size))] as const)
-					),
-					member.admitted ? Effect.void : refuse(document, "DOC-14/invalid-json", wholeInput)
+				Ref.set(
+					seen,
+					Option.some([opened.type, Number(ByteSize.toBigInt(opened.size))] as const)
+				).pipe(
+					Effect.andThen(
+						member.admitted ? Effect.void : refuse(document, "DOC-14/invalid-json", wholeInput)
+					)
 				)
 			)
 		)
@@ -625,10 +630,13 @@ export const actualMember = (dir: ScratchDir, member: Member) =>
 			}),
 			onFailure: (cause): MemberReading => ({
 				kind: "refused",
-				code: Option.match(Cause.findErrorOption(cause), {
-					onNone: () => "a defect",
-					onSome: (refusal) => refusal.diagnostic.code
-				}),
+				code: cause.pipe(
+					Cause.findErrorOption,
+					Option.match({
+						onNone: () => "a defect",
+						onSome: (refusal) => refusal.diagnostic.code
+					})
+				),
 				checked: Option.isSome(checked)
 			})
 		})

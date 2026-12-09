@@ -1082,12 +1082,13 @@ const filterNode =
 			const values = Option.flatMap(member(node, keyword), constValues)
 			if (Option.isSome(values)) {
 				rewritten.add(keyword)
-				enumValues = Option.some(
-					Option.match(enumValues, {
+				enumValues = enumValues.pipe(
+					Option.match({
 						onNone: () => values.value,
 						onSome: (current) =>
 							Arr.filter(current, (item) => Arr.some(values.value, (value) => value === item))
-					})
+					}),
+					Option.some
 				)
 			}
 		}

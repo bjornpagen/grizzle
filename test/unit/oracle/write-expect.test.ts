@@ -149,16 +149,12 @@ export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPl
 							}
 							n.note("faithful refusal at bind")
 							assert.deepEqual(
-								verdict(
-									Result.fail(
-										new ExecutionFailure({
-											reason: new ParamRejected({
-												param: { kind: "scalar", name: param },
-												patterns: [{ source: "^.{0,3}$", flags: "su" }]
-											})
-										})
-									)
-								),
+								new ExecutionFailure({
+									reason: new ParamRejected({
+										param: { kind: "scalar", name: param },
+										patterns: [{ source: "^.{0,3}$", flags: "su" }]
+									})
+								}).pipe(Result.fail, verdict),
 								[]
 							)
 							mutant(

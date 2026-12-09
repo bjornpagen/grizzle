@@ -111,22 +111,20 @@ const reader = role(Refined, "reader", wholeEntriesOf(Refined))
  * the parameter's program (test/support/compiled-served.ts compiledInstallation), so its pattern domain is installed
  * (physical/install/plan.ts ParamSource `planned`).
  */
-export const installation = await Effect.runPromise(
-	Effect.map(
-		compiledInstallation(
-			defined(
-				builtLogin(
-					login(Refined, "server", [reader], {
-						workload: [workload(reader, { passedTags: passedTags("the tag alone", "asc") })]
-					})
-				),
-				"the reader's login"
-			),
-			owned,
-			firstCodebook(rostersOf(owned))
+export const installation = await compiledInstallation(
+	defined(
+		builtLogin(
+			login(Refined, "server", [reader], {
+				workload: [workload(reader, { passedTags: passedTags("the tag alone", "asc") })]
+			})
 		),
-		(compiled) => compiled.installation
-	)
+		"the reader's login"
+	),
+	owned,
+	firstCodebook(rostersOf(owned))
+).pipe(
+	Effect.map((compiled) => compiled.installation),
+	Effect.runPromise
 )
 
 export const catalog = installedCatalog(installation)

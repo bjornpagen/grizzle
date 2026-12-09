@@ -14,7 +14,17 @@ import {
 } from "@bjornpagen/testing/gen"
 import { allOf, assertThat, isSortedBy, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case as PropertyCase } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Order, pipe, Result, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	Formatter,
+	Number as Num,
+	Option,
+	Order,
+	pipe,
+	Result,
+	String as Str
+} from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { ChangeSet, type Law } from "#compiler/public/changeset.ts"
 import { Logic, Type } from "#compiler/public/compute.ts"
@@ -299,11 +309,13 @@ const brokenOf = (law: Law): Broken | undefined => {
 
 /** Whether a code is in ^[a-z]{1,8}$: one to eight ASCII lowercase letters. */
 const isCode = (code: string): boolean =>
-	code.length >= 1 &&
-	code.length <= 8 &&
+	Num.between(code.length, { minimum: 1, maximum: 8 }) &&
 	Arr.every(
 		upTo(code.length, (i) => i),
-		(i) => Option.exists(Str.charCodeAt(code, i), (unit) => unit >= 0x61 && unit <= 0x7a)
+		(i) =>
+			Option.exists(Str.charCodeAt(code, i), (unit) =>
+				Num.between(unit, { minimum: 0x61, maximum: 0x7a })
+			)
 	)
 
 /** The laws an account breaks, by the model: each rule restated over its fields alone. */

@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Number as Num, Record as Rec, String as Str } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
 import { isRange } from "#test/support/laws/model.ts"
 import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
@@ -84,7 +84,9 @@ const domainFault = (
 			if (!fits(value, domain.bits)) {
 				return rangeFault
 			}
-			return value >= domain.min && value <= domain.max ? undefined : { kind: "check", domain }
+			return Num.between(value, { minimum: domain.min, maximum: domain.max })
+				? undefined
+				: { kind: "check", domain }
 		case "boolean":
 			return typeof value === "boolean" ? undefined : typeFault
 		case "handle":

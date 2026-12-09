@@ -550,12 +550,12 @@ export const directSql = (
 				const fn = yield* names.function(statement.fn)
 				/** An argument as its parameter's column text (columnText), or its own where no parameter types it. */
 				const argText = (a: HostValue, i: number): string =>
-					Option.match(
-						Option.flatMap(fn.parameters, (parameters) => Arr.get(parameters, i)),
-						{
+					fn.parameters.pipe(
+						Option.flatMap((parameters) => Arr.get(parameters, i)),
+						Option.match({
 							onNone: () => valueText(a),
 							onSome: (domain) => columnText(names.codes, domain, a)
-						}
+						})
 					)
 				const args = Arr.join(
 					Arr.map(statement.args, (a, i) => quoteString(argText(a, i))),

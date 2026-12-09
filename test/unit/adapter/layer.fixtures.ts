@@ -841,7 +841,8 @@ export const configSpace = aimed(configCaseGen, {
 /** A layer, whatever it provides, built in a scope of its own and closed: its exit. */
 export const built = (
 	layer: Layer.Layer<never, OpenError>
-): Effect.Effect<Exit.Exit<unknown, OpenError>> => Effect.exit(Effect.scoped(Layer.build(layer)))
+): Effect.Effect<Exit.Exit<unknown, OpenError>> =>
+	layer.pipe(Layer.build, Effect.scoped, Effect.exit)
 
 /**
  * Variables pg reads into a session that grizzle's client configuration sets itself, that pg's client never uses, or

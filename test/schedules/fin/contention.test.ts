@@ -35,10 +35,11 @@ export const inEveryInterleavingBothGrizzleAppendsAreAcceptedAndStoredAtDistinct
 		check:
 			({ rigged }) =>
 			() =>
-				Effect.scoped(
-					Effect.flatMap(rigged, (taken) =>
+				rigged.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(contentionCase(taken), Substrate, taken.substrate)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

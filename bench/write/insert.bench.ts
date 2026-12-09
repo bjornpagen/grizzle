@@ -272,8 +272,9 @@ export default defineGate({
 					[]
 				)
 				const started = yield* Deferred.make<void>()
-				const fiber = yield* Effect.forkChild(
-					Effect.andThen(Deferred.succeed(started, undefined), apply)
+				const fiber = yield* Deferred.succeed(started, undefined).pipe(
+					Effect.andThen(apply),
+					Effect.forkChild
 				)
 				yield* Deferred.await(started)
 				yield* s.awaitBlockedBy(directPid, role)

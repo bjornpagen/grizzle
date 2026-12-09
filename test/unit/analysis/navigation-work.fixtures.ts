@@ -4,7 +4,7 @@ import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert } from "@bjornpagen/testing/assert"
 import type { CallCounter } from "@bjornpagen/testing/calls"
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Number as Num, String as Str } from "effect"
 import { queryColumns } from "#compiler/analysis/theory/columns.ts"
 import { Navigation, navigateQuery } from "#compiler/analysis/theory/navigate.ts"
 import { buildTheory } from "#compiler/analysis/theory/theory.ts"
@@ -158,7 +158,7 @@ const navigationWork = (c: Chain, depth: number): Effect.Effect<number, never, C
 			),
 			isNavigation
 		),
-		([, counts]) => Arr.reduce([...counts.values()], 0, (sum, n) => sum + n)
+		([, counts]) => Num.sumAll(counts.values())
 	)
 
 /** The identity digests' modules (core/fingerprint.ts), whose calls are the work of digesting what navigation reads. */
@@ -188,7 +188,7 @@ const digestWork = (c: Chain, depth: number): Effect.Effect<number, never, CallC
 			),
 			isDigesting
 		)
-		return Arr.reduce([...counts.values()], 0, (sum, n) => sum + n)
+		return Num.sumAll(counts.values())
 	})
 
 /**

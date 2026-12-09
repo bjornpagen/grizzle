@@ -525,7 +525,7 @@ export const baseNeed = {
 			onFailure: (error) =>
 				NeedFailed.make({
 					need: "test/unit/cli/served.fixtures.ts baseNeed",
-					message: Cause.pretty(Cause.fail(error))
+					message: error.pipe(Cause.fail, Cause.pretty)
 				}),
 			onSuccess: (made) => Effect.succeed(made)
 		})

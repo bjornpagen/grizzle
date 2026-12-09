@@ -831,36 +831,30 @@ export const rewriteCase = (c: RewriteCase, notes: Case<Feature>) =>
 			const conds: Array<string> = []
 			const selected: Array<number> = []
 			for (const [id, item] of c.items.entries()) {
-				const checked = yield* Effect.result(
-					writeAnswerOf(
-						db.workload.insertChecked.once({
-							params: {},
-							facts: { insert: { Checked: [fact(item, id)] } }
-						})
-					)
-				)
+				const checked = yield* db.workload.insertChecked
+					.once({
+						params: {},
+						facts: { insert: { Checked: [fact(item, id)] } }
+					})
+					.pipe(writeAnswerOf, Effect.result)
 				verdict(checked, "Checked", truth(c, item, c.checked) === "true", where("Checked", id))
 				met("a check", c.checked, item)
-				const gen = yield* Effect.result(
-					writeAnswerOf(
-						db.workload.insertGenCond.once({
-							params: {},
-							facts: { insert: { GenCond: [fact(item, id)] } }
-						})
-					)
-				)
+				const gen = yield* db.workload.insertGenCond
+					.once({
+						params: {},
+						facts: { insert: { GenCond: [fact(item, id)] } }
+					})
+					.pipe(writeAnswerOf, Effect.result)
 				verdict(gen, "GenCond", true, where("GenCond", id))
 				conds.push(`${id} ${truth(c, item, c.generated) === "true" ? item.n : item.m}`)
 				met("a generated field", c.generated, item)
 				const inside = c.allowed[item.kind] === true
-				const containedRow = yield* Effect.result(
-					writeAnswerOf(
-						db.workload.insertContained.once({
-							params: {},
-							facts: { insert: { Contained: [fact(item, id)] } }
-						})
-					)
-				)
+				const containedRow = yield* db.workload.insertContained
+					.once({
+						params: {},
+						facts: { insert: { Contained: [fact(item, id)] } }
+					})
+					.pipe(writeAnswerOf, Effect.result)
 				verdict(
 					containedRow,
 					"Contained",
@@ -870,27 +864,23 @@ export const rewriteCase = (c: RewriteCase, notes: Case<Feature>) =>
 				met("a containment's selection", c.contained, item)
 				const k = truth(c, item, c.keyed)
 				const taken = k === "true" && selected.includes(item.n)
-				const keyed = yield* Effect.result(
-					writeAnswerOf(
-						db.workload.insertKeyed.once({
-							params: {},
-							facts: { insert: { Keyed: [fact(item, id)] } }
-						})
-					)
-				)
+				const keyed = yield* db.workload.insertKeyed
+					.once({
+						params: {},
+						facts: { insert: { Keyed: [fact(item, id)] } }
+					})
+					.pipe(writeAnswerOf, Effect.result)
 				verdict(keyed, "Keyed", !taken, where("Keyed", id))
 				if (k === "true" && !taken) {
 					selected.push(item.n)
 				}
 				met("a key's selection", c.keyed, item)
-				const queried = yield* Effect.result(
-					writeAnswerOf(
-						db.workload.insertQueried.once({
-							params: {},
-							facts: { insert: { Queried: [fact(item, id)] } }
-						})
-					)
-				)
+				const queried = yield* db.workload.insertQueried
+					.once({
+						params: {},
+						facts: { insert: { Queried: [fact(item, id)] } }
+					})
+					.pipe(writeAnswerOf, Effect.result)
 				verdict(queried, "Queried", true, where("Queried", id))
 				met("a query's filter", c.queried, item)
 			}

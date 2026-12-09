@@ -51,12 +51,13 @@ export type EdgeFeature = "out of range" | "admitted at the edge"
 
 /** PostgreSQL's answer to one amount cast alone: its money's numeric text, or the SQLSTATE it refused it with. */
 export const castAlone = (db: CaseSession, d: Numeric) =>
-	Effect.map(
-		Effect.result(db.values("SELECT ($1::text::numeric::money)::numeric::text", [d.toString()])),
-		(rows): string =>
+	db.values("SELECT ($1::text::numeric::money)::numeric::text", [d.toString()]).pipe(
+		Effect.result,
+		Effect.map((rows): string =>
 			Result.isSuccess(rows)
 				? String(rows.success[0]?.[0])
 				: defined(pgErrorFields(rows.failure), "a server error").code
+		)
 	)
 
 /** `db` with money's and numerics' locale settings of the C.UTF-8 locale, set in the case's transaction. */

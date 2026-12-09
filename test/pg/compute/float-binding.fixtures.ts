@@ -502,7 +502,12 @@ export const judged = (position: Position): ReadonlyArray<readonly [Lowering, Ru
 const subplansRun = (plan: PlanNode): ReadonlyArray<PlanNode> => {
 	const nodes = Arr.fromIterable(planNodes(plan))
 	const ctes = new Set(
-		Arr.flatMap(nodes, (n) => Option.toArray(Option.map(n.cte, (name) => `CTE ${name}`)))
+		Arr.flatMap(nodes, (n) =>
+			n.cte.pipe(
+				Option.map((name) => `CTE ${name}`),
+				Option.toArray
+			)
+		)
 	)
 	return Arr.filter(
 		nodes,

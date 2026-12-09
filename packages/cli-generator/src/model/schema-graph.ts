@@ -10,7 +10,7 @@ import type { JsonObject } from "#model/json-tree.ts"
  * `not`, `dependentRequired` and `dependentSchemas` are read for their presence: a walk over `$ref`
  * and `allOf` does not decide what they require.
  */
-export interface SchemaKeywords {
+interface SchemaKeywords {
 	readonly additionalProperties: Json | undefined
 	readonly allOf: ReadonlyArray<Json> | undefined
 	readonly anyOf: Json | undefined
@@ -109,7 +109,7 @@ export interface SchemaGraph<K> {
 /**
  * One schema object a walk reached, and its place.
  */
-export interface Located<K> {
+interface Located<K> {
 	readonly at: K
 	readonly keywords: SchemaKeywords
 }
@@ -233,9 +233,9 @@ const keywordsAt = <K>(
 		return Result.fail(Stop.False({ at }))
 	}
 
-	return Result.fromOption(
-		Option.flatMap(value, (json) => Option.flatMap(object(json), keywordsOf)),
-		() => Stop.Unread({ at })
+	return value.pipe(
+		Option.flatMap((json) => Option.flatMap(object(json), keywordsOf)),
+		Result.fromOption(() => Stop.Unread({ at }))
 	)
 }
 

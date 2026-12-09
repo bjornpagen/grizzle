@@ -79,8 +79,9 @@ const headOf = (conn: NetSocket): Effect.Effect<Option.Option<readonly [Head, Bu
 	Effect.callback<Option.Option<readonly [Head, Buffer]>>((resume) => {
 		const received = MutableRef.make(Buffer.alloc(0))
 		const onData = (chunk: Buffer) => {
-			const parsed = parseHead(
-				MutableRef.updateAndGet(received, (buffer) => Buffer.concat([buffer, chunk]))
+			const parsed = received.pipe(
+				MutableRef.updateAndGet((buffer) => Buffer.concat([buffer, chunk])),
+				parseHead
 			)
 			if (parsed.kind === "incomplete") {
 				return
@@ -163,9 +164,9 @@ const serveProxied = (
 		const [head, rest] = read.value
 		heads.push(head)
 		const route = routeOf(head)
-		const upstream = yield* Option.match(
-			Option.flatMap(route, ({ authority }) => Rec.get(targets, authority)),
-			{ onNone: () => Effect.succeedNone, onSome: upstreamOf }
+		const upstream = yield* route.pipe(
+			Option.flatMap(({ authority }) => Rec.get(targets, authority)),
+			Option.match({ onNone: () => Effect.succeedNone, onSome: upstreamOf })
 		)
 		if (Option.isNone(route) || Option.isNone(upstream)) {
 			conn.resume()

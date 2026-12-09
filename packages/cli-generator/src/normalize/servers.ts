@@ -99,15 +99,16 @@ const variableOf = (value: Json): Option.Option<Variable> => {
 
 	const members = Record.get(value, "enum")
 
-	return Option.flatMap(
-		Option.filter(Record.get(value, "default"), Predicate.isString),
-		(fallback) =>
+	return Record.get(value, "default").pipe(
+		Option.filter(Predicate.isString),
+		Option.flatMap((fallback) =>
 			Option.isNone(members)
 				? Option.some({ default: fallback, enum: Option.none() })
 				: Option.map(stringsOf(members.value), (strings) => ({
 						default: fallback,
 						enum: Option.some(strings)
 					}))
+		)
 	)
 }
 
@@ -128,14 +129,17 @@ const rawServerOf = (entry: Json): Option.Option<RawServer> => {
 				Option.all(Record.map(object, variableOf))
 			)
 
-	return Option.flatMap(Option.filter(Record.get(entry, "url"), Predicate.isString), (url) =>
-		Option.isSome(name) && !Predicate.isString(name.value)
-			? Option.none()
-			: Option.map(variables, (read) => ({
-					name: Option.filter(name, Predicate.isString),
-					url,
-					variables: read
-				}))
+	return Record.get(entry, "url").pipe(
+		Option.filter(Predicate.isString),
+		Option.flatMap((url) =>
+			Option.isSome(name) && !Predicate.isString(name.value)
+				? Option.none()
+				: Option.map(variables, (read) => ({
+						name: Option.filter(name, Predicate.isString),
+						url,
+						variables: read
+					}))
+		)
 	)
 }
 

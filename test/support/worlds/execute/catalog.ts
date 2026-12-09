@@ -108,9 +108,9 @@ export const migrationRefused = (
 	}
 	const server = error.server
 	if (error.stage === "statement" && server.by === "server") {
-		return Effect.map(
-			Effect.map(Effect.forEach(refusedIdentities(error, server.error), lawOf), Arr.getSomes),
-			(laws) =>
+		return Effect.forEach(refusedIdentities(error, server.error), lawOf).pipe(
+			Effect.map(Arr.getSomes),
+			Effect.map((laws) =>
 				refusedWith(
 					Arr.isReadonlyArrayNonEmpty(laws)
 						? { kind: "migration-law-refused", laws }
@@ -119,6 +119,7 @@ export const migrationRefused = (
 							: { kind: "refused", sqlstate: sqlStateOf(server.error.sqlstate) },
 					error
 				)
+			)
 		)
 	}
 	return isRefusal(error.stage)

@@ -56,77 +56,64 @@ export const aFamilysBytesMembersReadTheirStoredSuffixInChunksAndWriteEachRePlac
 			({ fixture }, c: Case<Feature>) =>
 			(d: Drawn) =>
 				Effect.flatMap(fixture, (taken) =>
-					Effect.provideService(
-						Effect.scoped(
-							Effect.gen(function* () {
-								for (const feature of notes(d)) {
-									c.note(feature)
-								}
-								const o = yield* openedIn(Files, {}, filesInstall, taken)
-								yield* Effect.gen(function* () {
-									const db = yield* Db.open(o.served.login.roles.app, {})
-									const owner = uuidOf(1)
-									const members = Arr.map(d.values, (x, i) => ({
-										id: uuidOf(100 + i),
-										body: streamBytes(x.length, x.seed)
-									}))
-									const badge = streamBytes(d.values.length + 3, 7)
-									const inserted = yield* writeAnswerOf(
-										db.workload.insertOwner.once({
-											params: {},
-											facts: { insert: { Owner: [{ owner, badge, members }] } }
-										})
+					Effect.gen(function* () {
+						for (const feature of notes(d)) {
+							c.note(feature)
+						}
+						const o = yield* openedIn(Files, {}, filesInstall, taken)
+						yield* Effect.gen(function* () {
+							const db = yield* Db.open(o.served.login.roles.app, {})
+							const owner = uuidOf(1)
+							const members = Arr.map(d.values, (x, i) => ({
+								id: uuidOf(100 + i),
+								body: streamBytes(x.length, x.seed)
+							}))
+							const badge = streamBytes(d.values.length + 3, 7)
+							const inserted = yield* writeAnswerOf(
+								db.workload.insertOwner.once({
+									params: {},
+									facts: { insert: { Owner: [{ owner, badge, members }] } }
+								})
+							)
+							assert.equal(inserted._tag, "accepted", "the owner and its members are written")
+							const owners = yield* listedRows(db.workload.owners.once({ params: {}, facts: {} }))
+							assert.ok(
+								owners.length === 1 && sameBytes(defined(owners[0], "the owner").badge, badge),
+								"the owner's own bytes, admitted with its nested members, read back whole"
+							)
+							const bySlot = Order.mapInput(Order.BigInt, (row: { readonly at: bigint }) => row.at)
+							const readBack = (expected: ReadonlyArray<(typeof members)[number]>) =>
+								Effect.gen(function* () {
+									const collected = yield* listedRows(
+										db.workload.members.once({ params: {}, facts: {} })
 									)
-									assert.equal(inserted._tag, "accepted", "the owner and its members are written")
-									const owners = yield* listedRows(
-										db.workload.owners.once({ params: {}, facts: {} })
-									)
-									assert.ok(
-										owners.length === 1 && sameBytes(defined(owners[0], "the owner").badge, badge),
-										"the owner's own bytes, admitted with its nested members, read back whole"
-									)
-									const bySlot = Order.mapInput(
-										Order.BigInt,
-										(row: { readonly at: bigint }) => row.at
-									)
-									const readBack = (expected: ReadonlyArray<(typeof members)[number]>) =>
-										Effect.gen(function* () {
-											const collected = yield* listedRows(
-												db.workload.members.once({ params: {}, facts: {} })
-											)
-											const rows = Arr.sort(collected, bySlot)
-											assert.equal(rows.length, expected.length, "every member reads back")
-											for (const [i, [row, member]] of Arr.zip(rows, expected).entries()) {
-												assert.equal(row.at, BigInt(i), "a member reads back at its slot")
-												assert.equal(row.id, member.id, "the member at its slot")
-												assert.ok(
-													sameBytes(row.body, member.body),
-													"a member's bytes read back whole"
-												)
-											}
-										})
-									yield* readBack(members)
-									const cut = defined(members[d.cut], "the member deleted")
-									const deleted = yield* writeAnswerOf(
-										db.workload.deleteMember.once({
-											params: {},
-											facts: { delete: { Member: [{ id: cut.id, owner, body: cut.body }] } }
-										})
-									)
-									assert.equal(deleted._tag, "accepted", "the member is deleted")
-									yield* readBack(Arr.filter(members, (m) => m.id !== cut.id))
-								}).pipe(
-									(body) =>
-										Effect.flatMap(Layer.build(o.served.layer), (context) =>
-											Effect.provideContext(body, context)
-										),
-									Effect.scoped
-								)
-							})
-						),
-						Substrate,
-						taken.substrate
-					)
+									const rows = Arr.sort(collected, bySlot)
+									assert.equal(rows.length, expected.length, "every member reads back")
+									for (const [i, [row, member]] of Arr.zip(rows, expected).entries()) {
+										assert.equal(row.at, BigInt(i), "a member reads back at its slot")
+										assert.equal(row.id, member.id, "the member at its slot")
+										assert.ok(sameBytes(row.body, member.body), "a member's bytes read back whole")
+									}
+								})
+							yield* readBack(members)
+							const cut = defined(members[d.cut], "the member deleted")
+							const deleted = yield* writeAnswerOf(
+								db.workload.deleteMember.once({
+									params: {},
+									facts: { delete: { Member: [{ id: cut.id, owner, body: cut.body }] } }
+								})
+							)
+							assert.equal(deleted._tag, "accepted", "the member is deleted")
+							yield* readBack(Arr.filter(members, (m) => m.id !== cut.id))
+						}).pipe(
+							(body) =>
+								o.served.layer.pipe(
+									Layer.build,
+									Effect.flatMap((context) => Effect.provideContext(body, context))
+								),
+							Effect.scoped
+						)
+					}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
 				),
 		oracle: {
 			kind: "second-implementation",

@@ -82,7 +82,7 @@ const edited = (text: string, edit: Edit, at: number): string => {
 				onSome: (p) =>
 					p === 0
 						? text
-						: spliced(chars, p - 1, 1, [nextDigit(Option.getOrThrow(Arr.get(chars, p - 1)))])
+						: spliced(chars, p - 1, 1, [Arr.get(chars, p - 1).pipe(Option.getOrThrow, nextDigit)])
 			})
 	}
 }

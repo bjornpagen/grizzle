@@ -57,10 +57,13 @@ const stringsOf = (value: unknown): Option.Option<ReadonlyArray<string>> =>
 /** The echo bin's stdout read: UTF-8 text of one JSON object with `args`, a list of strings, and `env`, a record of them. */
 const echoedOf = (stdout: Uint8Array): Option.Option<Echoed> =>
 	Option.flatMap(Option.fromNullishOr(utf8Text(stdout)), (text) =>
-		Option.flatMap(Result.getSuccess(parseJson(text)), (value) =>
-			Predicate.isObject(value)
-				? Option.all({ args: stringsOf(value["args"]), env: stringRecordOf(value["env"]) })
-				: Option.none()
+		parseJson(text).pipe(
+			Result.getSuccess,
+			Option.flatMap((value) =>
+				Predicate.isObject(value)
+					? Option.all({ args: stringsOf(value["args"]), env: stringRecordOf(value["env"]) })
+					: Option.none()
+			)
 		)
 	)
 

@@ -203,9 +203,9 @@ export class CorpusManifestUnreadable extends Data.TaggedError("CorpusManifestUn
 
 /** The corpus manifest read from its text, `corpus/corpus.json`'s. */
 export const readCorpus = (text: string): Result.Result<Corpus, CorpusManifestUnreadable> =>
-	Result.mapError(
-		Result.flatMap(parseJson(text), corpusReader),
-		(cause) => new CorpusManifestUnreadable({ cause })
+	parseJson(text).pipe(
+		Result.flatMap(corpusReader),
+		Result.mapError((cause) => new CorpusManifestUnreadable({ cause }))
 	)
 
 /** A spec's bytes, fetched or committed, hash to another sha256 than its entry's. */

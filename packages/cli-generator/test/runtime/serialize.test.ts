@@ -135,14 +135,14 @@ export const pathExpansion = property.explore(pathSpace, {
 				const alone = yield* expanded(built.expand)
 				assert.deepEqual(
 					alone.outcome,
-					outcomeOf(Result.map(pathParameterModel(parameter), Option.some))
+					pathParameterModel(parameter).pipe(Result.map(Option.some), outcomeOf)
 				)
 				keepsSecret(alone)
 			}
 			const whole = yield* expanded(Serialize.path(template, parameters).expand)
 			assert.deepEqual(
 				whole.outcome,
-				outcomeOf(Result.map(pathModel(template, path.parameters), Option.some))
+				pathModel(template, path.parameters).pipe(Result.map(Option.some), outcomeOf)
 			)
 			keepsSecret(whole)
 		}),

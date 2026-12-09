@@ -419,8 +419,9 @@ export const refusalCaseGen =
 	(aim: LoginAim): Gen<RefusalCase> =>
 	(source) => {
 		const [drawn, level, shapes] = source.draw(loginCaseGen(aim))
-		const compiled = Effect.runSync(
-			Effect.option(compiledLogin(drawnLogin(drawn, shapes), drawn.laws.codes))
+		const compiled = compiledLogin(drawnLogin(drawn, shapes), drawn.laws.codes).pipe(
+			Effect.option,
+			Effect.runSync
 		)
 		const roles = Option.match(compiled, {
 			onNone: () => [],

@@ -405,23 +405,21 @@ export const recordOnlyChange: { readonly from: InstallSpec; readonly to: Instal
  * worlds model, every law of it native, does not model. The base's installs keep its relations' mutability, so the laws
  * native over the base are native over each.
  */
-const addedNative: ReadonlyArray<LawSpec> = await Effect.runPromise(
-	Effect.orDie(
+const addedNative: ReadonlyArray<LawSpec> = await Effect.forEach(
+	Arr.filter(nativeLaws(docsBase), (law) => !takenIdentity(docsBase, law)),
+	(law) =>
 		Effect.map(
-			Effect.forEach(
-				Arr.filter(nativeLaws(docsBase), (law) => !takenIdentity(docsBase, law)),
-				(law) =>
-					Effect.map(
-						baseBuild({ ...docsInstall, base: { ...docsBase, laws: [...docsBase.laws, law] } }),
-						(built) => [law, built.base] as const
-					)
-			),
-			(built) =>
-				Arr.flatMap(built, ([law, base]) =>
-					Arr.some(compile(base, asDrafted).laws.rules, (r) => r.rule.kind === "whole") ? [] : [law]
-				)
+			baseBuild({ ...docsInstall, base: { ...docsBase, laws: [...docsBase.laws, law] } }),
+			(built) => [law, built.base] as const
 		)
-	)
+).pipe(
+	Effect.map((built) =>
+		Arr.flatMap(built, ([law, base]) =>
+			Arr.some(compile(base, asDrafted).laws.rules, (r) => r.rule.kind === "whole") ? [] : [law]
+		)
+	),
+	Effect.orDie,
+	Effect.runPromise
 )
 
 /** A migration from one installation over the docs base: to another of its installations, or with one native law added. */
@@ -743,20 +741,20 @@ const borrowsSchema = "worlds_borrows"
  * it.
  */
 export const draftedRefusal = (install: InstallSpec): Effect.Effect<Option.Option<CompileError>> =>
-	Effect.map(
-		Effect.result(
-			Effect.gen(function* () {
-				const built = yield* buildInstall(install, borrowsSchema)
-				return yield* plannedVersion(
-					built.base,
-					built.drafting,
-					borrowsSchema,
-					emptySnapshot({ schemaName: borrowsSchema, schema: borrowsSchema }),
-					{ step: 0, declarations: noDeclarations }
-				)
-			})
-		),
-		(drafted) => (Result.isFailure(drafted) ? Option.some(drafted.failure.refusal) : Option.none())
+	Effect.gen(function* () {
+		const built = yield* buildInstall(install, borrowsSchema)
+		return yield* plannedVersion(
+			built.base,
+			built.drafting,
+			borrowsSchema,
+			emptySnapshot({ schemaName: borrowsSchema, schema: borrowsSchema }),
+			{ step: 0, declarations: noDeclarations }
+		)
+	}).pipe(
+		Effect.result,
+		Effect.map((drafted) =>
+			Result.isFailure(drafted) ? Option.some(drafted.failure.refusal) : Option.none()
+		)
 	)
 
 /**

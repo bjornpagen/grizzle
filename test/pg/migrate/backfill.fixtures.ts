@@ -18,6 +18,7 @@ import {
 	Array as Arr,
 	Effect,
 	Formatter,
+	Number as Num,
 	Option,
 	Order,
 	Record as Rec,
@@ -266,7 +267,7 @@ const familyOf =
 	): Gen<Family> =>
 	(source) => {
 		const drawnCounts = source.draw(counts)
-		const total = Arr.reduce(drawnCounts, 0, (sum, n) => sum + n)
+		const total = Num.sumAll(drawnCounts)
 		const drawnKeys = source.draw(keys(total))
 		const tags = nonEmptyList(
 			Arr.map(drawnCounts, () => source.draw(int(-valueBound, valueBound))),
@@ -1179,7 +1180,7 @@ const sequenceOf =
 	(owners: number, folded: boolean, swarmed: Swarm<Fate>, d: SequenceDraw): Gen<Sequence> =>
 	(source) => {
 		const counts = source.draw(d.counts(owners))
-		const total = Arr.reduce(counts, 0, (sum, n) => sum + n)
+		const total = Num.sumAll(counts)
 		const keys = source.draw(d.keys(total))
 		const fate = source.draw(d.fate(swarmed, owners > 1 && total > 0))
 		const moved = fate === "kept" ? Option.none() : Option.some(source.draw(d.moved(total)))
@@ -1445,7 +1446,10 @@ const rekeyPlaceholder =
 				column === identifierOf(identity.column(parsedName(keyName(at)))) ||
 				column === identifierOf(identity.column(parsedName(groupName(at))))
 		)
-		const field = Option.getOrUndefined(Option.flatMap(j, (at) => Arr.get(r.fields, at)))
+		const field = j.pipe(
+			Option.flatMap((at) => Arr.get(r.fields, at)),
+			Option.getOrUndefined
+		)
 		if (field === undefined) {
 			throw new Error(`the re-key drafts a placeholder of ${column}, no key or group field`)
 		}
@@ -1765,11 +1769,14 @@ export const rekeyed = (r: Rekey) =>
 				})
 			)
 			assert.ok(
-				Option.exists(refusedIn(failure), Str.startsWith(rekeyFolderAt)),
+				failure.pipe(refusedIn, Option.exists(Str.startsWith(rekeyFolderAt))),
 				`the refusal names the re-key's folder, drafted at ${rekeyFolderAt}: ${failure.message}`
 			)
 			assert.ok(
-				Arr.some(migrationRefusedLaws(failure), (law) => laws.has(law)),
+				failure.pipe(
+					migrationRefusedLaws,
+					Arr.some((law) => laws.has(law))
+				),
 				`the refusal names the law of a family whose kept indices the data step broke, or of its fold: ${failure.message}`
 			)
 			return

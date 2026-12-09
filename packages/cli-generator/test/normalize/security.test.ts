@@ -133,7 +133,7 @@ export const securityRules = property.explore(securitySpace, {
 		{
 			file: "packages/cli-generator/src/normalize/security.ts",
 			original:
-				'[\n\t\t...Option.toArray(\n\t\t\tOption.map(operation, (tokens): Source => ({\n\t\t\t\tpointer: formatPointer([...tokens, "security"]),\n\t\t\t\trows: ["SEC-01", "SEC-04"]\n\t\t\t}))\n\t\t),\n\t\t{ pointer: formatPointer(["security"]), rows: ["SEC-01", "SEC-03"] }\n\t]',
+				'[\n\t\t...operation.pipe(\n\t\t\tOption.map((tokens): Source => ({\n\t\t\t\tpointer: formatPointer([...tokens, "security"]),\n\t\t\t\trows: ["SEC-01", "SEC-04"]\n\t\t\t})),\n\t\t\tOption.toArray\n\t\t),\n\t\t{ pointer: formatPointer(["security"]), rows: ["SEC-01", "SEC-03"] }\n\t]',
 			replacement: '[{ pointer: formatPointer(["security"]), rows: ["SEC-01", "SEC-03"] }]',
 			why: "An operation's own `security` is never read, so the root's list (or none) applies where the operation overrides it; the property fails (CATCH's evidence, mutant 0d376bbffa)."
 		},

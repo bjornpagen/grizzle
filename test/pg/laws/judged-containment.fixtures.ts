@@ -236,10 +236,20 @@ const seedGen: Gen<State> = (s) => {
 	return {
 		t: distinct,
 		a: new Map(
-			Arr.flatMap(small, (a) => Option.toArray(Option.map(some(keys), (k) => [a, k] as const)))
+			Arr.flatMap(small, (a) =>
+				some(keys).pipe(
+					Option.map((k) => [a, k] as const),
+					Option.toArray
+				)
+			)
 		),
 		b: new Map(
-			Arr.flatMap(small, (b) => Option.toArray(Option.map(some(named), (n) => [b, n] as const)))
+			Arr.flatMap(small, (b) =>
+				some(named).pipe(
+					Option.map((n) => [b, n] as const),
+					Option.toArray
+				)
+			)
 		),
 		c: new Map(
 			Arr.flatMap(
@@ -259,7 +269,12 @@ const seedGen: Gen<State> = (s) => {
 		),
 		e,
 		f: new Map(
-			Arr.flatMap(small, (f) => Option.toArray(Option.map(some([...e]), (v) => [f, v] as const)))
+			Arr.flatMap(small, (f) =>
+				some([...e]).pipe(
+					Option.map((v) => [f, v] as const),
+					Option.toArray
+				)
+			)
 		)
 	}
 }
@@ -741,11 +756,15 @@ export const measured = (
 				(rows) => String(rows[0]?.[0])
 			)
 		)
-		const heights = yield* Effect.scoped(
-			Effect.flatMap(
-				superuserClient(clone.cluster, clone.database, "judged containment heights"),
-				(superuser) => heightsOf((sql) => Effect.orDie(superuser.query(sql, [])), keyIndexes)
-			)
+		const heights = yield* superuserClient(
+			clone.cluster,
+			clone.database,
+			"judged containment heights"
+		).pipe(
+			Effect.flatMap((superuser) =>
+				heightsOf((sql) => Effect.orDie(superuser.query(sql, [])), keyIndexes)
+			),
+			Effect.scoped
 		)
 		return {
 			test: read(testTable),
@@ -887,6 +906,9 @@ export const standingRead = (
 		return {
 			whole: after.whole - before.whole,
 			indexed: after.indexed - before.indexed,
-			refused: Option.getOrUndefined(Option.map(refusal, (r) => r.code))
+			refused: refusal.pipe(
+				Option.map((r) => r.code),
+				Option.getOrUndefined
+			)
 		} satisfies StandingRead
 	})

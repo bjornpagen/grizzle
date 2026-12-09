@@ -82,7 +82,7 @@ export class ReservedPath extends Data.TaggedError("ReservedPath") {
 }
 
 /** Why a text is no OutputPath. */
-export type PathFault = ReservedPath | UnsafePath
+type PathFault = ReservedPath | UnsafePath
 
 /** A text as an OutputPath, or why it is none. */
 export const outputPath = (text: string): Result.Result<OutputPath, PathFault> => {
@@ -161,8 +161,9 @@ const entryOf = (value: Json): Option.Option<ReadEntry> => {
 /** A manifest's entries read from a JSON value: an object of exactly `files`, a list of entries. */
 const entriesOf = (value: Json): Option.Option<readonly ReadEntry[]> =>
 	isObject(value) && holdsOnly(value, ["files"])
-		? Option.flatMap(Option.filter(Record.get(value, "files"), isArray), (files) =>
-				Option.all(Arr.map(files, entryOf))
+		? Record.get(value, "files").pipe(
+				Option.filter(isArray),
+				Option.flatMap((files) => Option.all(Arr.map(files, entryOf)))
 			)
 		: Option.none()
 
@@ -214,21 +215,22 @@ export const printManifest = (entries: readonly ManifestEntry[]): string =>
  * manifest is the writer's own only where its paths are, and a later run leaves the rest alone.
  */
 export const decodeManifest = (text: string): Effect.Effect<PreviousManifest, ManifestError> =>
-	Option.match(
-		Option.flatMap(Option.filter(Result.getSuccess(parseJson(text)), isJson), entriesOf),
-		{
+	parseJson(text).pipe(
+		Result.getSuccess,
+		Option.filter(isJson),
+		Option.flatMap(entriesOf),
+		Option.match({
 			onNone: () =>
 				Effect.fail(
 					new ManifestError({ reason: new ManifestMalformed(), subject: manifestFileName })
 				),
 			onSome: (entries) => {
 				const sorted = Arr.sort(entries, byPath)
-
 				return Option.match(duplicatePath(sorted), {
 					onNone: () => Effect.succeed(classified(sorted)),
 					onSome: (subject) =>
 						Effect.fail(new ManifestError({ reason: new ManifestRepeatsPath(), subject }))
 				})
 			}
-		}
+		})
 	)

@@ -150,9 +150,9 @@ export const caseGen: Gen<RefusalCase> = (s) => {
 /** The document with the planted operation at its own path. */
 const plantedDocument = (drawnCase: RefusalCase): JsonObject => {
 	const document = documentOf(drawnCase.document)
-	const paths = Option.getOrElse(
-		Option.filter(Record.get<string, Json>(document, "paths"), isObject),
-		(): JsonObject => ({})
+	const paths = Record.get<string, Json>(document, "paths").pipe(
+		Option.filter(isObject),
+		Option.getOrElse((): JsonObject => ({}))
 	)
 	const planted: JsonObject = { [drawnCase.plant.method]: drawnCase.plant.operation }
 	return Record.set<string, Json, string, Json>(

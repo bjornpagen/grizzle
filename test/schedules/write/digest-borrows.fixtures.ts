@@ -92,10 +92,10 @@ export const digests = (name: string) => {
 }
 
 /** W's member: an insert of R, or a put of its p. */
-export type WMember = "add" | "move"
+type WMember = "add" | "move"
 
 /** One case of the box: W's member, and A's delete at the digest of W's new path or at another's. */
-export interface Race {
+interface Race {
 	readonly w: WMember
 	readonly atW: boolean
 }

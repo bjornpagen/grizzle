@@ -142,7 +142,10 @@ export const overAUnixSocketAConnectionSendsItsStartupFirstNoSslRequestAndNoPass
 						Effect.gen(function* () {
 							yield* environmentOf(environment)
 							const server = yield* UnixSocketServer.opened(authentication, port)
-							const exit = yield* Effect.exit(Effect.scoped(attempt(server, path, authentication)))
+							const exit = yield* attempt(server, path, authentication).pipe(
+								Effect.scoped,
+								Effect.exit
+							)
 							const parameters = yield* onlyStartupOrCancel(server)
 							assert.equal(
 								parameters.get("user"),

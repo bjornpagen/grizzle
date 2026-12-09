@@ -930,9 +930,9 @@ export const discriminatorFeatures = (
 	sketch: DiscriminatorSketch,
 	model: DiscriminatorModel
 ): ReadonlyArray<DiscriminatorFeature> => {
-	const branches = Option.getOrElse(
-		Option.map(model.hint, (hint) => hint.branches),
-		() => []
+	const branches = model.hint.pipe(
+		Option.map((hint) => hint.branches),
+		Option.getOrElse(() => [])
 	)
 	const facts: ReadonlyArray<readonly [boolean, DiscriminatorFeature]> = [
 		[

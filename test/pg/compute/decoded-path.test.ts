@@ -59,8 +59,8 @@ export const aTextsDecodedPathIsThePathItsEscapesSpellAsUTF8NoneWhereRFC3986Give
 		check:
 			({ fixture }, k: Case<PathFeature>) =>
 			(c: PathsCase) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(Paths, {}, pathsInstall, taken)
@@ -89,7 +89,8 @@ export const aTextsDecodedPathIsThePathItsEscapesSpellAsUTF8NoneWhereRFC3986Give
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "second-implementation",

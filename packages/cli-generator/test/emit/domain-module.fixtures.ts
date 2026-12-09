@@ -334,14 +334,15 @@ export const featuresOf = (
 			Arr.flatMap(
 				Arr.filter(aliased(key), (target) => readsItself(target)),
 				(target: string) =>
-					Option.toArray(
-						Option.flatMap(Option.fromUndefinedOr(identifiers.get(key)), (alias) =>
+					Option.fromUndefinedOr(identifiers.get(key)).pipe(
+						Option.flatMap((alias) =>
 							Option.map(Option.fromUndefinedOr(identifiers.get(target)), (recursive): Feature =>
 								Order.String(alias, recursive) < 0
 									? "an alias named before its recursive target"
 									: "an alias named after its recursive target"
 							)
-						)
+						),
+						Option.toArray
 					)
 			)
 		),

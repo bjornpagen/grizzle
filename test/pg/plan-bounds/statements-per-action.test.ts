@@ -73,17 +73,17 @@ export const aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding 
 		check:
 			({ substrate }, c: Case<BoundFeature>) =>
 			(s) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						boundCase(
-							s,
-							c.note,
-							(shape, o) => [...statementsPerAction(shape, o), ...borrowArrays(shape, o)],
-							"each call sends what its shape needs"
-						)
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				boundCase(
+					s,
+					c.note,
+					(shape, o) => [...statementsPerAction(shape, o), ...borrowArrays(shape, o)],
+					"each call sends what its shape needs"
+				).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: { kind: "postgresql", name: "the wire: every statement a call executes" },
 		budget: { floor: 2, steered: 8 },

@@ -81,8 +81,9 @@ export const adapterSessionPoolsReleaseWaitsForAnIdleSessionsBackendToExitUntilT
 						const releasing = yield* Effect.forkChild(Scope.close(layerScope, Exit.void), {
 							startImmediately: true
 						})
-						yield* until(
-							Effect.map(backendState(pid), (b) => b.state !== "gone" && b.waitEvent === "object")
+						yield* backendState(pid).pipe(
+							Effect.map((b) => b.state !== "gone" && b.waitEvent === "object"),
+							until
 						)
 						assert.equal(
 							releasing.pollUnsafe(),
@@ -96,13 +97,16 @@ export const adapterSessionPoolsReleaseWaitsForAnIdleSessionsBackendToExitUntilT
 							const left = yield* backendState(pid)
 							assert.equal(left.state, "gone", "no backend is left once the release returns")
 						} else {
-							const released = yield* Effect.andThen(
-								Fiber.interrupt(releasing),
-								Fiber.await(releasing)
+							const released = yield* releasing.pipe(
+								Fiber.interrupt,
+								Effect.andThen(Fiber.await(releasing))
 							)
 							assert.ok(Exit.hasInterrupts(released), "the release ends as its interruption")
 							yield* holder.query("COMMIT", [])
-							yield* until(Effect.map(backendState(pid), (b) => b.state === "gone"))
+							yield* backendState(pid).pipe(
+								Effect.map((b) => b.state === "gone"),
+								until
+							)
 						}
 						assert.equal(
 							session.state(),

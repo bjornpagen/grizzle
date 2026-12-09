@@ -35,10 +35,12 @@ export const aForeignKeyWhoseDeferralAloneChangesIsAlteredInPlaceInPublish = pro
 		check:
 			({ substrate }, cx: Case<Feature>) =>
 			(c) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(walk(c, cx.note)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				walk(c, cx.note).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

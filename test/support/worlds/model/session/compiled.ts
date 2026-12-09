@@ -69,21 +69,17 @@ const compiledOf = (install: InstallSpec): Compiled => {
 	if (known !== undefined) {
 		return known
 	}
-	const compiled = Effect.runSync(
-		Effect.orDie(
-			Effect.gen(function* () {
-				const built = yield* buildInstall(install, compiledSchema)
-				const { plan, generated } = yield* plannedVersion(
-					built.base,
-					built.drafting,
-					compiledSchema,
-					emptySnapshot({ schemaName: compiledSchema, schema: compiledSchema }),
-					{ step: 0, declarations: noDeclarations }
-				)
-				return { built, installation: plan.installation, snapshot: generated.snapshot }
-			})
+	const compiled = Effect.gen(function* () {
+		const built = yield* buildInstall(install, compiledSchema)
+		const { plan, generated } = yield* plannedVersion(
+			built.base,
+			built.drafting,
+			compiledSchema,
+			emptySnapshot({ schemaName: compiledSchema, schema: compiledSchema }),
+			{ step: 0, declarations: noDeclarations }
 		)
-	)
+		return { built, installation: plan.installation, snapshot: generated.snapshot }
+	}).pipe(Effect.orDie, Effect.runSync)
 	compiles.set(install, compiled)
 	return compiled
 }
@@ -95,7 +91,7 @@ const namedOf = (compiled: Compiled, role: string): NamedRole => {
 	if (desc === undefined) {
 		throw new Error(`the worlds model reads role ${role}, which the installation does not build`)
 	}
-	const owned = Effect.runSync(Effect.orDie(fromEngine(ownRole(desc))))
+	const owned = fromEngine(ownRole(desc)).pipe(Effect.orDie, Effect.runSync)
 	return succeeded(namedRole(owned, compiled.installation.names.levels), `role ${role} named`)
 }
 
@@ -385,11 +381,13 @@ const draftedRowSteps = (
 ): ReadonlyArray<ReadonlyArray<RowStep>> => {
 	const before = compiledOf(from)
 	const after = compiledOf(to)
-	const { generated } = Effect.runSync(
-		Effect.orDie(
-			nextVersion(after.built.base, after.built.drafting, compiledSchema, before.snapshot, 1)
-		)
-	)
+	const { generated } = nextVersion(
+		after.built.base,
+		after.built.drafting,
+		compiledSchema,
+		before.snapshot,
+		1
+	).pipe(Effect.orDie, Effect.runSync)
 	const tables = new Map(
 		Arr.flatMap(
 			[

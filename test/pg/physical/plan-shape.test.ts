@@ -67,10 +67,12 @@ export const everyRoutinePlansAsItsAdviceCarriesInEveryState = property.explore(
 	check:
 		({ substrate }, c: Case<PlanShapeFeature>) =>
 		(sketch) =>
-			Effect.provideServiceEffect(
-				Effect.scoped(shapeCase(sketch, c.note)),
-				Substrate,
-				Effect.map(substrate, (taken) => taken.substrate)
+			shapeCase(sketch, c.note).pipe(
+				Effect.scoped,
+				Effect.provideServiceEffect(
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				)
 			),
 	oracle: {
 		kind: "postgresql",

@@ -67,8 +67,8 @@ export const run = Effect.fn("run")(
 		})
 		const [stdout, stderr, status] = yield* Effect.all(
 			[
-				Stream.mkString(Stream.decodeText(handle.stdout)),
-				Stream.mkString(Stream.decodeText(handle.stderr)),
+				handle.stdout.pipe(Stream.decodeText, Stream.mkString),
+				handle.stderr.pipe(Stream.decodeText, Stream.mkString),
 				handle.exitCode
 			],
 			{ concurrency: "unbounded" }

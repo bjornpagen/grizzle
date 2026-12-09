@@ -366,12 +366,9 @@ const generation = (
  * containments, each named or selected by its place in the case's list, so a kept one is the first version's. */
 const schemaOf = (name: string, v: Version): SchemaDesc => {
 	const widthOf = (n: string): Width =>
-		Option.getOrThrowWith(
-			Option.map(
-				Arr.findFirst(v.fields, (h) => h.name === n),
-				(h) => h.width
-			),
-			() => new Error(`a version reads only the fields it holds, not ${n}`)
+		Arr.findFirst(v.fields, (h) => h.name === n).pipe(
+			Option.map((h) => h.width),
+			Option.getOrThrowWith(() => new Error(`a version reads only the fields it holds, not ${n}`))
 		)
 	const declared = ({ width, writing }: Held): FixtureField => {
 		switch (writing.kind) {
@@ -523,10 +520,11 @@ const reached = (c: DropCase): ReadonlyArray<Feature> => {
 	const turned = isFate(c, "generated")
 	/** The generated fields the second version holds, each with the fields its generation reads there. */
 	const kept = Arr.flatMap(generated, (g) =>
-		Option.toArray(
-			Option.flatMap(held(g.name), (h) =>
+		held(g.name).pipe(
+			Option.flatMap((h) =>
 				h.writing.kind === "generated" ? Option.some({ g, now: h.writing.reads }) : Option.none()
-			)
+			),
+			Option.toArray
 		)
 	)
 	const off = (from: (n: string) => boolean) =>

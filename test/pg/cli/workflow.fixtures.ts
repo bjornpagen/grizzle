@@ -762,26 +762,27 @@ const runOpen = (r: Workspace, model: Model) =>
 		const readIn = (decoderOf: ConnectionPassword): Effect.Effect<unknown, OpenError | CallError> =>
 			generated.version === 2
 				? withLayer(
-						Effect.scoped(
-							Effect.flatMap(Db.open(servedV2.roles.reader, {}), (db) =>
+						Db.open(servedV2.roles.reader, {}).pipe(
+							Effect.flatMap((db) =>
 								oneOf(db.workload.customer.once({ params: { id: id(1) }, facts: {} }))
-							)
+							),
+							Effect.scoped
 						),
 						servedSourcedLayer(decoderOf, { ...connection, login: servedV2 })
 					)
 				: withLayer(
-						Effect.scoped(
-							Effect.flatMap(Db.open(servedV1.roles.reader, {}), (db) =>
+						Db.open(servedV1.roles.reader, {}).pipe(
+							Effect.flatMap((db) =>
 								oneOf(db.workload.customer.once({ params: { id: id(1) }, facts: {} }))
-							)
+							),
+							Effect.scoped
 						),
 						servedSourcedLayer(decoderOf, { ...connection, login: servedV1 })
 					)
-		const read: Effect.Effect<unknown, OpenError | CallError> = Effect.scoped(
-			Effect.flatMap(
-				Effect.flatMap(Effect.scope, (scope) => decodersIn(substrate, scope)),
-				readIn
-			)
+		const read: Effect.Effect<unknown, OpenError | CallError> = Effect.scope.pipe(
+			Effect.flatMap((scope) => decodersIn(substrate, scope)),
+			Effect.flatMap(readIn),
+			Effect.scoped
 		)
 		const answered = yield* Effect.result(read)
 		if (answers) {
@@ -1255,10 +1256,13 @@ export const runCommands = (c: Case<CommandKind>, steps: Program<WorkflowParamet
 					if (known !== undefined) {
 						return Effect.succeed(known)
 					}
-					return Effect.tap(Scope.provide(substrate.login(role), scope), (given) =>
-						Effect.sync(() => {
-							logins.set(role, given)
-						})
+					return substrate.login(role).pipe(
+						Scope.provide(scope),
+						Effect.tap((given) =>
+							Effect.sync(() => {
+								logins.set(role, given)
+							})
+						)
 					)
 				})
 			const r: Workspace = {

@@ -172,7 +172,7 @@ export const aReadsRelationInputIsItsDistinctFactsInArraysOfEveryColumnOrderASlo
 				}
 				if (slot !== undefined) {
 					const refusal: EncodingFailure | ReadFailure | undefined = Exit.isFailure(host)
-						? Option.getOrUndefined(Exit.findErrorOption(host))
+						? host.pipe(Exit.findErrorOption, Option.getOrUndefined)
 						: prepared !== undefined && Result.isFailure(prepared)
 							? prepared.failure
 							: undefined

@@ -182,42 +182,38 @@ const uncompiledSchema = (index: number) => (error: CompileError) =>
  * metFirst).
  */
 export const compileSchema = (schema: ConfiguredSchema): Result.Result<CompiledSchema, CliError> =>
-	Result.flatMap(
-		Result.mapError(toResult(schema.built.content.owned()), uncompiledSchema(schema.index)),
-		(owned) =>
-			Result.mapError(
-				Result.map(
-					Result.all(
-						Arr.map(schema.logins, (l) =>
-							Result.mapError(
-								Result.map(
-									Result.flatMap(
-										sameLevel(l.login.base.content, schema.built.content)
-											? Result.succeed(owned)
-											: toResult(l.login.base.content.owned()),
-										(base) => toResult(ownLoginOver(l.login, base))
-									),
-									(o) => ({ login: l.login, owned: o })
-								),
-								(error) =>
-									cliError(
-										new LoginEntryRefused({ index: l.index, fault: { kind: "uncompiled", error } })
-									)
+	toResult(schema.built.content.owned()).pipe(
+		Result.mapError(uncompiledSchema(schema.index)),
+		Result.flatMap((owned) =>
+			Result.all(
+				Arr.map(schema.logins, (l) =>
+					(sameLevel(l.login.base.content, schema.built.content)
+						? Result.succeed(owned)
+						: toResult(l.login.base.content.owned())
+					).pipe(
+						Result.flatMap((base) => toResult(ownLoginOver(l.login, base))),
+						Result.map((o) => ({ login: l.login, owned: o })),
+						Result.mapError((error) =>
+							cliError(
+								new LoginEntryRefused({ index: l.index, fault: { kind: "uncompiled", error } })
 							)
 						)
-					),
-					(logins): CompiledSchema => ({
-						declared: schema.declared,
-						schema: schema.built,
-						owned,
-						logins
-					})
-				),
-				(refused) =>
+					)
+				)
+			).pipe(
+				Result.map((logins): CompiledSchema => ({
+					declared: schema.declared,
+					schema: schema.built,
+					owned,
+					logins
+				})),
+				Result.mapError((refused) =>
 					Arr.isReadonlyArrayNonEmpty(owned.unrepresentable)
 						? uncompiledSchema(schema.index)(unrepresentableKeys(owned.unrepresentable))
 						: refused
+				)
 			)
+		)
 	)
 
 /** The specifier a module in `directory` imports the file `file` by: its relative path, `./` or `../` first, `/` between segments. */
@@ -261,14 +257,10 @@ export const loadedWith = (
 		const ident = identifierOf(installation.success)
 		const clash = Arr.findFirst(schemas, (c) => c.ident === ident)
 		if (Option.isSome(clash)) {
-			return Result.fail(
-				cliError(
-					new SchemaEntryRefused({
-						index: i,
-						fault: { kind: "shared", name: desc.name, other: clash.value.declared, ident }
-					})
-				)
-			)
+			return new SchemaEntryRefused({
+				index: i,
+				fault: { kind: "shared", name: desc.name, other: clash.value.declared, ident }
+			}).pipe(cliError, Result.fail)
 		}
 		schemas.push({
 			index: i,

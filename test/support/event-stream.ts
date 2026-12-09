@@ -140,4 +140,7 @@ export const readStream = (
 	body: ReadableStream<Uint8Array>,
 	enough: (read: StreamRead) => boolean
 ): Effect.Effect<StreamRead, StreamUnread> =>
-	Effect.scoped(Effect.flatMap(openStream(body), (open) => open.until(enough)))
+	openStream(body).pipe(
+		Effect.flatMap((open) => open.until(enough)),
+		Effect.scoped
+	)

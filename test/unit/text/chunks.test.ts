@@ -34,7 +34,7 @@ import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { assert } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Number as Num, String as Str } from "effect"
 import { wellFormed } from "#compiler/core/text.ts"
 import {
 	findMarkers,
@@ -63,7 +63,7 @@ const cutKinds = (text: string, cuts: ReadonlyArray<number>, note: (s: JsonSitua
 	const whole: TextView = text
 	for (const at of cuts) {
 		const before = whole.charCodeAt(at - 1)
-		if (before >= 0xd800 && before <= 0xdbff && at < text.length) {
+		if (Num.between(before, { minimum: 0xd800, maximum: 0xdbff }) && at < text.length) {
 			note("a pair cut between chunks")
 		}
 		if (whole.charAt(at - 1) === "\\") {

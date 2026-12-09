@@ -780,9 +780,9 @@ const driverOf = <E>(
 		run: (session, move) =>
 			Effect.suspend(() => {
 				inFlight.set(session, move)
-				return Effect.ensuring(
-					Effect.tap(move.run, () => settled(session, move)),
-					Effect.sync(() => inFlight.delete(session))
+				return move.run.pipe(
+					Effect.tap(() => settled(session, move)),
+					Effect.ensuring(Effect.sync(() => inFlight.delete(session)))
 				)
 			}),
 		waitOf: (session, move) =>
@@ -900,13 +900,16 @@ const interleavingOf = (
 		Order.mapInput(Order.Number, (victim: { readonly at: number }) => victim.at)
 	)
 	const order = Arr.map(run.order, (m) =>
-		Option.match(Option.map(m.result, outcomeOf), {
-			onNone: () => `${m.session}: ${compact(m.move.label)} (blocked)`,
-			onSome: (outcome) =>
-				Option.isSome(m.waited) && outcome._tag === "Interrupted"
-					? `${m.session}: ${compact(m.move.label)} (blocked, interrupted)`
-					: `${m.session}: ${compact(m.move.label)} -> ${describeStepOutcome(outcome)}`
-		})
+		m.result.pipe(
+			Option.map(outcomeOf),
+			Option.match({
+				onNone: () => `${m.session}: ${compact(m.move.label)} (blocked)`,
+				onSome: (outcome) =>
+					Option.isSome(m.waited) && outcome._tag === "Interrupted"
+						? `${m.session}: ${compact(m.move.label)} (blocked, interrupted)`
+						: `${m.session}: ${compact(m.move.label)} -> ${describeStepOutcome(outcome)}`
+			})
+		)
 	)
 	const ended = Arr.filter(run.order, (m) => Option.isSome(m.ended))
 	const commits = Arr.flatMap(
@@ -923,7 +926,7 @@ const interleavingOf = (
 		Arr.map(txns, (t): readonly [string, TxnResult] => {
 			const ran = Arr.flatMap(
 				Arr.filter(run.order, (m) => m.session === t.session),
-				(m: LibraryMove) => Option.toArray(Option.map(m.result, outcomeOf))
+				(m: LibraryMove) => m.result.pipe(Option.map(outcomeOf), Option.toArray)
 			)
 			const failure = Arr.findFirst(ran, (o) => !isSuccess(o))
 			const rolledBack =
@@ -963,15 +966,16 @@ const interleavingOf = (
 		state,
 		ranges,
 		waits: Arr.flatMap(run.order, (m) =>
-			Option.toArray(
-				Option.map(m.waited, (waited) => ({
+			m.waited.pipe(
+				Option.map((waited) => ({
 					session: m.session,
 					lock: waited.wait.detail.locktype,
 					holders: Arr.map(waited.wait.on, (holder) => ({
 						session: holder,
 						finished: finishedBy(holder, waited.at)
 					}))
-				}))
+				})),
+				Option.toArray
 			)
 		),
 		deadlocks: Arr.map(victims, (m, i) => ({

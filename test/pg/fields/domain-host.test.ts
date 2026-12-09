@@ -55,57 +55,48 @@ export const aDomainsMintedValueRoundTripsAndItsPredicateRefusesTheRest = proper
 		({ fixture }, c: Case<Feature>) =>
 		(holdings: Arr.NonEmptyReadonlyArray<Holding>) =>
 			Effect.flatMap(fixture, (taken) =>
-				Effect.provideService(
-					Effect.scoped(
-						Effect.gen(function* () {
-							for (const feature of notes(holdings)) {
-								c.note(feature)
-							}
-							const o = yield* openedIn(Holdings, {}, holdingsInstall, taken)
-							const facts = Arr.map(holdings, factOf)
-							yield* Effect.gen(function* () {
-								const db = yield* Db.open(o.served.login.roles.app, {})
-								const outcome = yield* writeAnswerOf(
-									db.workload.store.once({ params: {}, facts: { insert: { Held: facts } } })
-								)
-								const read = yield* listedRows(db.workload.held.once({ params: {}, facts: {} }))
-								const stored = Arr.sort(read, byId)
-								if (Arr.some(holdings, (h) => h.amount < 0n)) {
-									assert.equal(
-										outcome._tag,
-										"refused",
-										"Amount's predicate refuses a negative amount"
-									)
-									assertThat(read, isEmpty(), "a refused write stores no holding")
-									return
-								}
-								assert.equal(outcome._tag, "accepted", "every minted holding is written")
-								assert.ok(
-									exactValue.diff(stored, facts),
-									"every holding reads back as written, each value the one its mint was given"
-								)
-								for (const fact of facts) {
-									const found = yield* listedRows(
-										db.workload.byAmount.once({ params: { amount: fact.amount }, facts: {} })
-									)
-									assertThat(
-										Arr.map(found, (row) => row.id),
-										multisetOf(Arr.flatMap(facts, (f) => (f.amount === fact.amount ? [f.id] : []))),
-										"a parameter of Amount finds the ids of its amount"
-									)
-								}
-							}).pipe(
-								(body) =>
-									Effect.flatMap(Layer.build(o.served.layer), (context) =>
-										Effect.provideContext(body, context)
-									),
-								Effect.scoped
+				Effect.gen(function* () {
+					for (const feature of notes(holdings)) {
+						c.note(feature)
+					}
+					const o = yield* openedIn(Holdings, {}, holdingsInstall, taken)
+					const facts = Arr.map(holdings, factOf)
+					yield* Effect.gen(function* () {
+						const db = yield* Db.open(o.served.login.roles.app, {})
+						const outcome = yield* writeAnswerOf(
+							db.workload.store.once({ params: {}, facts: { insert: { Held: facts } } })
+						)
+						const read = yield* listedRows(db.workload.held.once({ params: {}, facts: {} }))
+						const stored = Arr.sort(read, byId)
+						if (Arr.some(holdings, (h) => h.amount < 0n)) {
+							assert.equal(outcome._tag, "refused", "Amount's predicate refuses a negative amount")
+							assertThat(read, isEmpty(), "a refused write stores no holding")
+							return
+						}
+						assert.equal(outcome._tag, "accepted", "every minted holding is written")
+						assert.ok(
+							exactValue.diff(stored, facts),
+							"every holding reads back as written, each value the one its mint was given"
+						)
+						for (const fact of facts) {
+							const found = yield* listedRows(
+								db.workload.byAmount.once({ params: { amount: fact.amount }, facts: {} })
 							)
-						})
-					),
-					Substrate,
-					taken.substrate
-				)
+							assertThat(
+								Arr.map(found, (row) => row.id),
+								multisetOf(Arr.flatMap(facts, (f) => (f.amount === fact.amount ? [f.id] : []))),
+								"a parameter of Amount finds the ids of its amount"
+							)
+						}
+					}).pipe(
+						(body) =>
+							o.served.layer.pipe(
+								Layer.build,
+								Effect.flatMap((context) => Effect.provideContext(body, context))
+							),
+						Effect.scoped
+					)
+				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
 			),
 	oracle: {
 		kind: "specification",

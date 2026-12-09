@@ -18,7 +18,7 @@ import { word } from "@bjornpagen/testing/dictionary"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Record as Rec } from "effect"
+import { Array as Arr, Effect, Number as Num, Record as Rec } from "effect"
 
 import { gateOwner, ownerDirectories } from "#bench/harness/rules.ts"
 
@@ -185,7 +185,10 @@ export const aNodesFigurePrintedAsItsAverageOverItsLoopsIsReadAsTheTotalsWhoseAv
 					k.note("a B-tree's recheck, none whatever it prints")
 					return
 				}
-				assert.ok(t.least <= c.total && c.total <= t.most, `${at}: its own total among them`)
+				assert.ok(
+					Num.between(c.total, { minimum: t.least, maximum: t.most }),
+					`${at}: its own total among them`
+				)
 				assert.ok(!printsAlike(c, t.least - 1) && !printsAlike(c, t.most + 1), `${at}: none past`)
 				assert.ok(printsAlike(c, t.least) || printsAlike(c, t.least + 1), `${at}: its least`)
 				assert.ok(printsAlike(c, t.most) || printsAlike(c, t.most - 1), `${at}: its most`)

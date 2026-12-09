@@ -84,19 +84,25 @@ export const rootMember = (resolution: Resolution, name: string): Option.Option<
  * The entries of a value that is an object, none for anything else or nothing.
  */
 export const entriesOf = (value: Option.Option<Json>): readonly (readonly [string, Json])[] =>
-	Option.match(Option.filter(value, isObject), { onNone: () => [], onSome: Record.toEntries })
+	value.pipe(Option.filter(isObject), Option.match({ onNone: () => [], onSome: Record.toEntries }))
 
 /**
  * The items of a value that is an array, none for anything else or nothing.
  */
 export const listOf = (value: Option.Option<Json>): readonly Json[] =>
-	Option.getOrElse(Option.filter(value, isArray), (): readonly Json[] => [])
+	value.pipe(
+		Option.filter(isArray),
+		Option.getOrElse((): readonly Json[] => [])
+	)
 
 /**
  * The member `name` of a value that is an object, `None` for anything else or nothing.
  */
 export const memberOf = (value: Option.Option<Json>, name: string): Option.Option<Json> =>
-	Option.flatMap(Option.filter(value, isObject), (object) => Record.get(object, name))
+	value.pipe(
+		Option.filter(isObject),
+		Option.flatMap((object) => Record.get(object, name))
+	)
 
 /**
  * Construct the canonical key of `pointer` in the entry document.
@@ -125,11 +131,14 @@ export const locate = (
 					(document) => nodeAt(document, target.pointer)
 				)
 
-	return Option.map(Option.filter(value, isObject), (object) => ({
-		document: target.document,
-		node: object,
-		pointer: target.pointer
-	}))
+	return value.pipe(
+		Option.filter(isObject),
+		Option.map((object) => ({
+			document: target.document,
+			node: object,
+			pointer: target.pointer
+		}))
+	)
 }
 
 /** A path item's member `name`, read from the object that holds it. */
@@ -159,30 +168,30 @@ const pathItemAt = (resolution: Resolution, key: string, value: Json): Option.Op
 	const useTokens = ["paths", key]
 	const use = formatPointer(useTokens)
 
-	return Option.flatMap(
-		Option.filter(
-			locate(resolution, site(resolution, use), value),
-			(located) => located.document === resolution.document
-		),
-		(located) =>
-			Option.map(Result.getSuccess(parsePointerResult(located.pointer)), (tokens): PathItem => {
-				const own = membersAt(located.node, tokens)
-				const beside =
-					located.pointer === use || !isObject(value)
-						? []
-						: Arr.filter(
-								membersAt(value, useTokens),
-								([name]) => name !== "$ref" && !Record.has(located.node, name)
-							)
-
-				return {
-					key,
-					members: new Map([...own, ...beside]),
-					pointer: located.pointer,
-					tokens,
-					use
-				}
-			})
+	return locate(resolution, site(resolution, use), value).pipe(
+		Option.filter((located) => located.document === resolution.document),
+		Option.flatMap((located) =>
+			parsePointerResult(located.pointer).pipe(
+				Result.getSuccess,
+				Option.map((tokens): PathItem => {
+					const own = membersAt(located.node, tokens)
+					const beside =
+						located.pointer === use || !isObject(value)
+							? []
+							: Arr.filter(
+									membersAt(value, useTokens),
+									([name]) => name !== "$ref" && !Record.has(located.node, name)
+								)
+					return {
+						key,
+						members: new Map([...own, ...beside]),
+						pointer: located.pointer,
+						tokens,
+						use
+					}
+				})
+			)
+		)
 	)
 }
 
@@ -202,13 +211,14 @@ export const pathItems = (resolution: Resolution): readonly PathItem[] =>
 export const operationsOf = (resolution: Resolution, item: PathItem): readonly ItemOperation[] => {
 	const member = (name: string): Option.Option<Member> => itemMember(item, name)
 	const fixed = Arr.flatMap(methodMembers(resolution.line), (name) =>
-		Option.toArray(
-			Option.map(member(name), (held) => ({
+		member(name).pipe(
+			Option.map((held) => ({
 				additional: false,
 				method: Str.toUpperCase(name),
 				tokens: [...held.owner, name],
 				value: held.value
-			}))
+			})),
+			Option.toArray
 		)
 	)
 	const extra =
@@ -216,12 +226,15 @@ export const operationsOf = (resolution: Resolution, item: PathItem): readonly I
 			? Option.match(member("additionalOperations"), {
 					onNone: () => [],
 					onSome: (held) =>
-						Arr.map(entriesOf(Option.some(held.value)), ([name, value]) => ({
-							additional: true,
-							method: name,
-							tokens: [...held.owner, "additionalOperations", name],
-							value
-						}))
+						Option.some(held.value).pipe(
+							entriesOf,
+							Arr.map(([name, value]) => ({
+								additional: true,
+								method: name,
+								tokens: [...held.owner, "additionalOperations", name],
+								value
+							}))
+						)
 				})
 			: []
 
@@ -306,9 +319,9 @@ export const toDiagnostic = <Code extends string>(
 		element: rule.element,
 		hint: rule.hint,
 		message: rule.message,
-		openapi: Option.getOrElse(
-			Option.filter(rootMember(resolution, "openapi"), Predicate.isString),
-			() => patchVersion[resolution.line]
+		openapi: rootMember(resolution, "openapi").pipe(
+			Option.filter(Predicate.isString),
+			Option.getOrElse(() => patchVersion[resolution.line])
 		),
 		operation: operation === undefined ? undefined : operationOf(operation),
 		pointer: viaReference ? operation.item.use : finding.pointer,

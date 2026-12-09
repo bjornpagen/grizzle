@@ -116,13 +116,17 @@ const refusedOf = (line: string): ReadonlyArray<Refused> => {
 /** A command's standard output, failing where it fails. */
 const outputOf = Effect.fn("outputOf")(function* (command: string, args: ReadonlyArray<string>) {
 	const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-	const [output, status] = yield* Effect.scoped(
-		Effect.flatMap(spawner.spawn(ChildProcess.make(command, args, { stdin: "ignore" })), (handle) =>
-			Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), handle.exitCode], {
-				concurrency: "unbounded"
-			})
+	const [output, status] = yield* spawner
+		.spawn(ChildProcess.make(command, args, { stdin: "ignore" }))
+		.pipe(
+			Effect.flatMap((handle) =>
+				Effect.all([handle.stdout.pipe(Stream.decodeText, Stream.mkString), handle.exitCode], {
+					concurrency: "unbounded"
+				})
+			),
+			Effect.scoped,
+			Effect.mapError(failureFrom(`${command} could not be run`))
 		)
-	).pipe(Effect.mapError(failureFrom(`${command} could not be run`)))
 	return { output, status: Number(status) }
 })
 
@@ -232,4 +236,4 @@ const main = Effect.gen(function* () {
 	return 0
 })
 
-runDevtool(Effect.scoped(main))
+main.pipe(Effect.scoped, runDevtool)

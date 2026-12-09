@@ -55,9 +55,9 @@ const seenOf = (diagnostic: Diagnostic): Seen => ({
 
 /** What checkGrammar finds in the document of `line` that holds `members`. */
 const grammarOf = (line: SpecLine, members: Members) =>
-	Effect.map(
-		Effect.flatMap(resolvedAt(line, documentAt(line, members), []), checkGrammar),
-		Arr.map(seenOf)
+	resolvedAt(line, documentAt(line, members), []).pipe(
+		Effect.flatMap(checkGrammar),
+		Effect.map(Arr.map(seenOf))
 	)
 
 /** A JSON Pointer from its tokens, each escaped. */
@@ -1835,7 +1835,10 @@ const findable = (node: SchemaNode): boolean =>
 
 export const schemasFeatures = (sketch: SchemasSketch): ReadonlyArray<SchemasFeature> => {
 	const { line } = sketch
-	const childNodes = Option.toArray(Option.map(sketch.child, ([, node]) => node))
+	const childNodes = sketch.child.pipe(
+		Option.map(([, node]) => node),
+		Option.toArray
+	)
 	const read = Arr.filter(
 		[...(ignored(line, sketch.top) ? [] : [sketch.top, ...childNodes]), sketch.media],
 		(node) => !ignored(line, node)
@@ -1990,15 +1993,14 @@ export const entryExpected = (sketch: EntrySketch): ReadonlyArray<readonly [stri
 }
 
 export const entryActual = (sketch: EntrySketch) =>
-	Effect.map(
-		Effect.flatMap(
-			resolvedAt(sketch.line, documentAt(sketch.line, entryDocument(sketch)), []),
-			checkSpecText
-		),
-		Arr.map((diagnostic): readonly [string, string] => [
-			String(diagnostic.pointer),
-			diagnostic.code
-		])
+	resolvedAt(sketch.line, documentAt(sketch.line, entryDocument(sketch)), []).pipe(
+		Effect.flatMap(checkSpecText),
+		Effect.map(
+			Arr.map((diagnostic): readonly [string, string] => [
+				String(diagnostic.pointer),
+				diagnostic.code
+			])
+		)
 	)
 
 export const entryFeatures = (sketch: EntrySketch): ReadonlyArray<EntryFeature> => [

@@ -32,12 +32,12 @@ export const aReadsStatementScansEachRelationAtMostOncePerOccurrenceItsDefinitio
 		check:
 			({ substrate }, c: Case<BoundFeature>) =>
 			(s) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						boundCase(s, c.note, statementSize, "each read scans a relation once per occurrence")
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				boundCase(s, c.note, statementSize, "each read scans a relation once per occurrence").pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "postgresql",

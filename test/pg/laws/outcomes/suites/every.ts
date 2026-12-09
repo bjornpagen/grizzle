@@ -365,14 +365,12 @@ export const everyCase = (
 				const db = yield* Db.open(o.served.login.roles.app, {})
 				if (Arr.isReadonlyArrayNonEmpty(k.stored)) {
 					const storedParts = Arr.flatMap(stored, (st) => partsOf(st.id, st.cell.parts))
-					const storing = yield* Effect.result(
-						writeAnswerOf(
-							db.workload.write.once({
-								params: {},
-								facts: { insert: { Cell: storedCells, Part: storedParts } }
-							})
-						)
-					)
+					const storing = yield* db.workload.write
+						.once({
+							params: {},
+							facts: { insert: { Cell: storedCells, Part: storedParts } }
+						})
+						.pipe(writeAnswerOf, Effect.result)
 					assert.ok(
 						Result.isSuccess(storing) && storing.success._tag === "accepted",
 						"lawful cells are stored"
@@ -384,14 +382,12 @@ export const everyCase = (
 						st.parts === "stated again" ? partsOf(st.id, st.cell.parts) : []
 					)
 				]
-				const applied = yield* Effect.result(
-					writeAnswerOf(
-						db.workload.write.once({
-							params: {},
-							facts: { insert: { Cell: cells, Part: parts } }
-						})
-					)
-				)
+				const applied = yield* db.workload.write
+					.once({
+						params: {},
+						facts: { insert: { Cell: cells, Part: parts } }
+					})
+					.pipe(writeAnswerOf, Effect.result)
 				assert.ok(Result.isSuccess(applied), "the write is an outcome")
 				return applied.success
 			}).pipe(Effect.scoped, withLayer(o.served.layer))

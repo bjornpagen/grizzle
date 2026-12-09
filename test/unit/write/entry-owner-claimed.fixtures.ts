@@ -27,10 +27,10 @@ const Session = context("Session", { sub: Name })
  * (Owner keyed by `by`, its Members grouped by it), or a field its Members copy (Member(o, m, by), `by` accumulated
  * along the family's owner axis from its owner's, `o` and `by` contained in its owner's).
  */
-export type Claimed = "none" | "the group field" | "a copied field"
+type Claimed = "none" | "the group field" | "a copied field"
 
 /** How the writer inserts Owner beside Members whole in one stratum: whole, or through MyOwner. */
-export type OwnerPath = "whole" | "entry"
+type OwnerPath = "whole" | "entry"
 
 export interface ClaimedCase {
 	readonly claimed: Claimed

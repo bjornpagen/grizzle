@@ -164,8 +164,8 @@ export const aWriteNamesItsRowsByTheirTextsAndMeetsEveryOtherFactAtItsKeyGenerat
 			check:
 				({ fixture }, cx: Case<FlatFeature>) =>
 				(c) =>
-					Effect.scoped(
-						Effect.flatMap(fixture, (taken) =>
+					fixture.pipe(
+						Effect.flatMap((taken) =>
 							Effect.provideService(
 								Effect.gen(function* () {
 									const o = yield* openedIn(GeneratedKeys, {}, generatedKeysInstall, taken)
@@ -342,7 +342,8 @@ export const aWriteNamesItsRowsByTheirTextsAndMeetsEveryOtherFactAtItsKeyGenerat
 								Substrate,
 								taken.substrate
 							)
-						)
+						),
+						Effect.scoped
 					),
 			oracle: {
 				kind: "specification",
@@ -429,8 +430,8 @@ export const aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest = proper
 		check:
 			({ fixture }, cx: Case<FamilyFeature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(GeneratedKeys, {}, generatedKeysInstall, taken)
@@ -659,7 +660,8 @@ export const aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest = proper
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",
@@ -763,17 +765,17 @@ export const aSetLikeRelationKeyedByItsValuesDigestsHoldsAndFindsValuesOfAnyLeng
 		check:
 			({ fixture }, cx: Case<SetFeature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(GeneratedKeys, {}, generatedKeysInstall, taken)
 								const names = namesOf(o.installed)
 								return yield* Effect.gen(function* () {
 									const db = yield* Db.open(o.served.login.roles.app, {})
-									const readSet = Effect.map(
-										listedRows(db.workload.setStrings.once({ params: {}, facts: {} })),
-										(rows): ReadonlyArray<ReadonlyArray<string>> =>
+									const readSet = db.workload.setStrings.once({ params: {}, facts: {} }).pipe(
+										listedRows,
+										Effect.map((rows): ReadonlyArray<ReadonlyArray<string>> =>
 											Arr.sort(
 												Arr.map(rows, (r) => [
 													String(r.child),
@@ -784,6 +786,7 @@ export const aSetLikeRelationKeyedByItsValuesDigestsHoldsAndFindsValuesOfAnyLeng
 												]),
 												Arr.makeOrder(Order.String)
 											)
+										)
 									)
 									const stored = [...c.stored.values()]
 									const seeded = yield* writeAnswerOf(
@@ -913,7 +916,8 @@ export const aSetLikeRelationKeyedByItsValuesDigestsHoldsAndFindsValuesOfAnyLeng
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

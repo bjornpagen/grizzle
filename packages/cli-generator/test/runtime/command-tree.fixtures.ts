@@ -523,7 +523,10 @@ const walkSketch = (
 export const treeFeatures = (drawn: Tree): ReadonlyArray<TreeFeature> => {
 	const nodes = walkSketch(drawn.children, [])
 	const bound = Arr.flatMap(nodes, ([path, node]) =>
-		Option.toArray(Option.map(node.binding, (binding) => [path, binding] as const))
+		node.binding.pipe(
+			Option.map((binding) => [path, binding] as const),
+			Option.toArray
+		)
 	)
 	const facts: ReadonlyArray<readonly [boolean, TreeFeature]> = [
 		[
@@ -649,8 +652,8 @@ const byFlagName = Order.mapInput(Order.String, (flag: Readonly<{ name: string }
 /** The document the model expects: every bound command in tree order, its effective servers and its sorted flags. */
 export const expectedDescription = (drawn: Tree): Describe.Description => ({
 	commands: Arr.flatMap(walkSketch(drawn.children, []), ([path, node]) =>
-		Option.toArray(
-			Option.map(node.binding, (binding) => ({
+		node.binding.pipe(
+			Option.map((binding) => ({
 				constants: binding.constants,
 				document: "openapi.json",
 				flags: Arr.sort(
@@ -675,7 +678,8 @@ export const expectedDescription = (drawn: Tree): Describe.Description => ({
 				responses: Record.keys(Record.fromEntries(Arr.map(binding.responses, (key) => [key, 0]))),
 				security: binding.security,
 				servers: Option.getOrElse(binding.servers, () => rootUrls(drawn.servers))
-			}))
+			})),
+			Option.toArray
 		)
 	),
 	describeVersion: 1

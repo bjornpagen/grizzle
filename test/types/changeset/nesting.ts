@@ -1,6 +1,6 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, Number as Num, Record as Rec, String as Str } from "effect"
 import { preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
 import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/types/batch/batch.ts"
 
@@ -61,7 +61,7 @@ const excesses = (members: number): ReadonlyArray<Excess> => [
 ]
 
 /** The chain lengths the box draws, 1 through largestChain. */
-const chainLengths: ReadonlyArray<number> = Arr.map(indices(largestChain), (i) => i + 1)
+const chainLengths: ReadonlyArray<number> = Arr.map(indices(largestChain), Num.increment)
 
 /** Every case of the box: each form, chain length, back edge and excess. */
 const nestingCases: ReadonlyArray<NestingCase> = Arr.flatMap(forms, (form) =>
@@ -122,18 +122,16 @@ const caseBlock = (c: NestingCase, index: number): ReadonlyArray<string> => {
 	const t = (i: number): string => (i === 0 ? `Root${index}` : `T${index}_${i}`)
 	const lines = `L${index}`
 	const parts = `P${index}`
-	const nodes = Arr.map(
-		Arr.map(indices(c.members), (i) => i + 1),
-		(i) =>
-			memberType(
-				c.form,
-				t(i),
-				["label: number", ...stated(c.excess, "node", i)],
-				[
-					`children: ReadonlyArray<${t(i === c.members ? c.back : i + 1)}>`,
-					`n: ReadonlyArray<${lines}>`
-				]
-			)
+	const nodes = Arr.map(Arr.map(indices(c.members), Num.increment), (i) =>
+		memberType(
+			c.form,
+			t(i),
+			["label: number", ...stated(c.excess, "node", i)],
+			[
+				`children: ReadonlyArray<${t(i === c.members ? c.back : i + 1)}>`,
+				`n: ReadonlyArray<${lines}>`
+			]
+		)
 	)
 	return Str.split(
 		`// ${c.form}, T1 … T${c.members}, the last nesting ${c.back === 0 ? "the root" : `T${c.back}`}, ${c.excess.kind === "none" ? "no field beyond its nesting's" : `${c.excess.kind === "node" ? `T${c.excess.member}` : c.excess.kind} stating ${c.excess.field}`}

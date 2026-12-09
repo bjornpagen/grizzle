@@ -63,7 +63,7 @@ export const aStoredCountEqualsItsLiveCountAfterEveryCommitOfEveryWriteOfItsGrou
 			({ counted }, c) =>
 			(drawn) =>
 				Effect.flatMap(counted, ({ substrate, value }) =>
-					Effect.provideService(Effect.scoped(equalRun(drawn, value, c)), Substrate, substrate)
+					equalRun(drawn, value, c).pipe(Effect.scoped, Effect.provideService(Substrate, substrate))
 				),
 		oracle: {
 			kind: "postgresql",

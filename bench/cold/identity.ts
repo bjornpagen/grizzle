@@ -140,16 +140,16 @@ const git = Effect.fn("git")(function* (
 > {
 	const failed = unreadable(`git ${Arr.join(args, " ")} failed`)
 	const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-	const [out, status] = yield* Effect.mapError(
-		Effect.flatMap(
-			spawner.spawn(ChildProcess.make("git", args, { cwd: repoRoot, stderr: "inherit" })),
-			(child) =>
-				Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode], {
+	const [out, status] = yield* spawner
+		.spawn(ChildProcess.make("git", args, { cwd: repoRoot, stderr: "inherit" }))
+		.pipe(
+			Effect.flatMap((child) =>
+				Effect.all([child.stdout.pipe(Stream.decodeText, Stream.mkString), child.exitCode], {
 					concurrency: "unbounded"
 				})
-		),
-		failed
-	)
+			),
+			Effect.mapError(failed)
+		)
 	if (status !== 0) {
 		return yield* failed(`exit ${status}`)
 	}
@@ -318,7 +318,7 @@ export const writeRunRecord = Effect.fn("writeRunRecord")(function* (
 	const fs = yield* FileSystem.FileSystem
 	const benchmark = record.identity.benchmark
 	const outDir = `${repoRoot}/bench/results/${benchmark}`
-	const stamp = Str.replaceAll(":", "")(Str.slice(0, 19)(DateTime.formatIso(startedAt)))
+	const stamp = startedAt.pipe(DateTime.formatIso, Str.slice(0, 19), Str.replaceAll(":", ""))
 	const file = `${outDir}/${benchmark}-${stamp}.json`
 	yield* fs.makeDirectory(outDir, { recursive: true })
 	yield* fs.writeFileString(file, `${jsonDocument(trusted<Json>(record))}\n`)

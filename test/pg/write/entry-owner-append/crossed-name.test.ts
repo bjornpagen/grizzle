@@ -53,8 +53,8 @@ export const anOwnerInsertedThroughAnEntryFieldNamedAsAnotherFieldOfItsTargetIsS
 		check:
 			({ crossed }, k: Case<Feature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(crossed, (taken) =>
+				crossed.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
@@ -68,24 +68,20 @@ export const anOwnerInsertedThroughAnEntryFieldNamedAsAnotherFieldOfItsTargetIsS
 								const applied = yield* Effect.gen(function* () {
 									if (c === "a copied field") {
 										const db = yield* Db.open(served.login.roles.copier, {})
-										return yield* Effect.result(
-											writeAnswerOf(
-												db.workload.copied.once({
-													params: {},
-													facts: { insert: { Labelled: [labelledOwner], Member: members } }
-												})
-											)
-										)
+										return yield* db.workload.copied
+											.once({
+												params: {},
+												facts: { insert: { Labelled: [labelledOwner], Member: members } }
+											})
+											.pipe(writeAnswerOf, Effect.result)
 									}
 									const db = yield* Db.open(served.login.roles.drawer, {})
-									return yield* Effect.result(
-										writeAnswerOf(
-											db.workload.drawn.once({
-												params: {},
-												facts: { insert: { Tallied: [talliedHolder], Item: items } }
-											})
-										)
-									)
+									return yield* db.workload.drawn
+										.once({
+											params: {},
+											facts: { insert: { Tallied: [talliedHolder], Item: items } }
+										})
+										.pipe(writeAnswerOf, Effect.result)
 								}).pipe(withLayer(served.layer))
 								k.note(`the entry's field named as ${c}`)
 								if (Result.isFailure(applied)) {
@@ -142,7 +138,8 @@ export const anOwnerInsertedThroughAnEntryFieldNamedAsAnotherFieldOfItsTargetIsS
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

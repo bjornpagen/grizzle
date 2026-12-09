@@ -79,177 +79,168 @@ export const aVariantRoundTrips = property.explore(space, {
 		({ fixture }, c: Case<VariantFeature>) =>
 		(d: Drawn) =>
 			Effect.flatMap(fixture, (taken) =>
-				Effect.provideService(
-					Effect.scoped(
-						Effect.gen(function* () {
-							const o = yield* openedIn(Variants, {}, variantsInstall, taken)
-							yield* Effect.gen(function* () {
-								const db = yield* Db.open(o.served.login.roles.app, {})
-								const cells = Arr.map(d.cells, (value, id) => ({ id, value }))
-								const outcome = yield* writeAnswerOf(
-									db.workload.cells.once({ params: {}, facts: { insert: { Cell: cells } } })
-								)
-								assert.equal(outcome._tag, "accepted", "every cell is written")
-								const stored = yield* listedRows(
-									db.workload.allCells.once({ params: {}, facts: {} })
-								)
-								assert.deepEqual(
-									Arr.map(stored, (row) => [row.id, row.value, row.kind]),
-									Arr.map(cells, (c) => [c.id, c.value, c.value.tag]),
-									"every cell reads back as written, its generated tag its value's arm"
-								)
-								const sizes = yield* listedRows(db.workload.sizes.once({ params: {}, facts: {} }))
-								assert.deepEqual(
-									Arr.map(sizes, (row) => [row.id, row.size]),
-									Arr.map(cells, (c) => [c.id, sizeOf(c.value)]),
-									"each cell's cases term is its arm's branch over its arm's fields"
-								)
-								const probe = defined(cells[0], "a cell").value
-								const equal = yield* listedRows(
-									db.workload.equalTo.once({ params: { value: probe }, facts: {} })
-								)
-								assert.deepEqual(
-									Arr.map(equal, (row) => row.id),
-									Arr.map(
-										Arr.filter(cells, (c) => compareHeld(c.value, probe) === 0),
-										(c) => c.id
-									),
-									"a variant parameter equals exactly the cells the reference model holds equal"
-								)
-								const made = yield* listedRows(
-									db.workload.made.once({ params: { x: cells.length }, facts: {} })
-								)
-								assert.deepEqual(
-									Arr.map(made, (row) => row.value),
-									[{ tag: "point", x: cells.length, y: 70 }],
-									"a made value is its arm's handle and the fields it was made of"
-								)
-								const named = yield* listedRows(db.workload.named.once({ params: {}, facts: {} }))
-								assert.deepEqual(
-									Arr.map(named, (row) => [row.id, row.text]),
-									Arr.flatMap(cells, (c) => (c.value.tag === "name" ? [[c.id, c.value.text]] : [])),
-									"an arm's source is one row of its fields for each cell of that arm, none for another arm's"
-								)
-								const feedback = yield* listedRows(
-									db.workload.feedback.once({ params: {}, facts: {} })
-								)
-								assert.deepEqual(
-									Arr.map(feedback, (row) => [row.id, Option.map(row.text, (t) => t.text)]),
-									Arr.map(cells, (c) => [
-										c.id,
-										c.value.tag === "name" ? Option.some(c.value.text) : Option.none()
-									]),
-									"a cell's name arm attached as an Option is its one row of that arm, none for another arm's"
-								)
-								assert.deepEqual(
-									Arr.map(feedback, (row) => Option.map(row.text, (t) => t.text)),
-									Arr.map(feedback, (row) => Option.map(Arr.head(row.texts), (t) => t.text)),
-									"an arm attached as an Option is the head of its array form, metis's kept feedback as it read it"
-								)
-								for (const row of feedback) {
-									c.note(
-										Option.isSome(row.text)
-											? "a name attached as an Option"
-											: "another arm attached as none"
-									)
-								}
-								const outOfOrder = yield* writeAnswerOf(
-									db.workload.cells.once({
-										params: {},
-										facts: {
-											insert: { Cell: [{ id: cells.length, value: { tag: "point", x: 2, y: 1 } }] }
-										}
-									})
-								)
-								assert.equal(
-									outOfOrder._tag,
-									"refused",
-									"a point whose x passes its y is refused by its arm's check"
-								)
-								c.note("a point out of its arm's check refused")
-								const table = o.installed.names.relation("Cell")
-								const owner = yield* Substrate.pipe(
-									Effect.flatMap((s) =>
-										s.session({ ...ownerSession(), label: "variant direct writer" })
-									)
-								)
-								const variantName = parsedName("Value")
-								const composite = printObjectName(o.installed.names.variantRow(variantName))
-								const domain = printObjectName(o.installed.names.variantDomain(variantName))
-								const flagless = yield* Effect.result(
-									owner.query(
-										`INSERT INTO ${printObjectName(table)} (${quoteIdent(o.installed.names.column("Cell", "id"))}, ${quoteIdent(o.installed.names.column("Cell", "value"))}) VALUES (${cells.length + 1}, ROW(${flagCode}::int2${Str.repeat(valueAttributes - 1)(", NULL")})::${composite}::${domain})`,
-										[]
-									)
-								)
-								assert.ok(
-									Result.isFailure(flagless) &&
-										flagless.failure.reason._tag === "ServerError" &&
-										flagless.failure.reason.fields.code === sqlstates.checkViolation,
-									"a value of the flag arm without its field, written by SQL alone, is refused by the variant's domain (23514)"
-								)
-								c.note("a value of no whole arm refused to a direct writer")
-								const members = distinctMembers(d.bag)
-								const bagged = yield* writeAnswerOf(
-									db.workload.bag.once({
-										params: {},
-										facts: { insert: { Bag: Arr.map(members, (member) => ({ owner: 1, member })) } }
-									})
-								)
-								assert.equal(bagged._tag, "accepted", "a bag's distinct members are written")
-								const bags = yield* listedRows(db.workload.allBags.once({ params: {}, facts: {} }))
-								assertThat(
-									Arr.map(bags, (row) => row.member),
-									allOf([isSortedBy(Order.make(compareHeld)), multisetOf(members)]),
-									"a bag reads back in its key's order: its tag's code, then its arm's fields"
-								)
-								const first = defined(members[0], "a member")
-								const repeated = yield* writeAnswerOf(
-									db.workload.bag.once({
-										params: {},
-										facts: { insert: { Bag: [{ owner: 1, member: first }] } }
-									})
-								)
-								assert.equal(
-									repeated._tag,
-									"unchanged",
-									"a member the bag holds, written again, meets itself under the key"
-								)
-								const twin = otherZero(first)
-								if (Option.isNone(twin)) {
-									return
-								}
-								const apart = yield* writeAnswerOf(
-									db.workload.bag.once({
-										params: {},
-										facts: {
-											insert: {
-												Bag: [
-													{ owner: 2, member: first },
-													{ owner: 2, member: twin.value }
-												]
-											}
-										}
-									})
-								)
-								assert.equal(
-									apart._tag,
-									"accepted",
-									"a double's two zeros are two members: the key's equality is the variant's identity"
-								)
-								c.note("the two zeros of a double are two members")
-							}).pipe(
-								(body) =>
-									Effect.flatMap(Layer.build(o.served.layer), (context) =>
-										Effect.provideContext(body, context)
-									),
-								Effect.scoped
+				Effect.gen(function* () {
+					const o = yield* openedIn(Variants, {}, variantsInstall, taken)
+					yield* Effect.gen(function* () {
+						const db = yield* Db.open(o.served.login.roles.app, {})
+						const cells = Arr.map(d.cells, (value, id) => ({ id, value }))
+						const outcome = yield* writeAnswerOf(
+							db.workload.cells.once({ params: {}, facts: { insert: { Cell: cells } } })
+						)
+						assert.equal(outcome._tag, "accepted", "every cell is written")
+						const stored = yield* listedRows(db.workload.allCells.once({ params: {}, facts: {} }))
+						assert.deepEqual(
+							Arr.map(stored, (row) => [row.id, row.value, row.kind]),
+							Arr.map(cells, (c) => [c.id, c.value, c.value.tag]),
+							"every cell reads back as written, its generated tag its value's arm"
+						)
+						const sizes = yield* listedRows(db.workload.sizes.once({ params: {}, facts: {} }))
+						assert.deepEqual(
+							Arr.map(sizes, (row) => [row.id, row.size]),
+							Arr.map(cells, (c) => [c.id, sizeOf(c.value)]),
+							"each cell's cases term is its arm's branch over its arm's fields"
+						)
+						const probe = defined(cells[0], "a cell").value
+						const equal = yield* listedRows(
+							db.workload.equalTo.once({ params: { value: probe }, facts: {} })
+						)
+						assert.deepEqual(
+							Arr.map(equal, (row) => row.id),
+							Arr.map(
+								Arr.filter(cells, (c) => compareHeld(c.value, probe) === 0),
+								(c) => c.id
+							),
+							"a variant parameter equals exactly the cells the reference model holds equal"
+						)
+						const made = yield* listedRows(
+							db.workload.made.once({ params: { x: cells.length }, facts: {} })
+						)
+						assert.deepEqual(
+							Arr.map(made, (row) => row.value),
+							[{ tag: "point", x: cells.length, y: 70 }],
+							"a made value is its arm's handle and the fields it was made of"
+						)
+						const named = yield* listedRows(db.workload.named.once({ params: {}, facts: {} }))
+						assert.deepEqual(
+							Arr.map(named, (row) => [row.id, row.text]),
+							Arr.flatMap(cells, (c) => (c.value.tag === "name" ? [[c.id, c.value.text]] : [])),
+							"an arm's source is one row of its fields for each cell of that arm, none for another arm's"
+						)
+						const feedback = yield* listedRows(db.workload.feedback.once({ params: {}, facts: {} }))
+						assert.deepEqual(
+							Arr.map(feedback, (row) => [row.id, Option.map(row.text, (t) => t.text)]),
+							Arr.map(cells, (c) => [
+								c.id,
+								c.value.tag === "name" ? Option.some(c.value.text) : Option.none()
+							]),
+							"a cell's name arm attached as an Option is its one row of that arm, none for another arm's"
+						)
+						assert.deepEqual(
+							Arr.map(feedback, (row) => Option.map(row.text, (t) => t.text)),
+							Arr.map(feedback, (row) => Option.map(Arr.head(row.texts), (t) => t.text)),
+							"an arm attached as an Option is the head of its array form, metis's kept feedback as it read it"
+						)
+						for (const row of feedback) {
+							c.note(
+								Option.isSome(row.text)
+									? "a name attached as an Option"
+									: "another arm attached as none"
 							)
-						})
-					),
-					Substrate,
-					taken.substrate
-				)
+						}
+						const outOfOrder = yield* writeAnswerOf(
+							db.workload.cells.once({
+								params: {},
+								facts: {
+									insert: { Cell: [{ id: cells.length, value: { tag: "point", x: 2, y: 1 } }] }
+								}
+							})
+						)
+						assert.equal(
+							outOfOrder._tag,
+							"refused",
+							"a point whose x passes its y is refused by its arm's check"
+						)
+						c.note("a point out of its arm's check refused")
+						const table = o.installed.names.relation("Cell")
+						const owner = yield* Substrate.pipe(
+							Effect.flatMap((s) =>
+								s.session({ ...ownerSession(), label: "variant direct writer" })
+							)
+						)
+						const variantName = parsedName("Value")
+						const composite = printObjectName(o.installed.names.variantRow(variantName))
+						const domain = printObjectName(o.installed.names.variantDomain(variantName))
+						const flagless = yield* Effect.result(
+							owner.query(
+								`INSERT INTO ${printObjectName(table)} (${quoteIdent(o.installed.names.column("Cell", "id"))}, ${quoteIdent(o.installed.names.column("Cell", "value"))}) VALUES (${cells.length + 1}, ROW(${flagCode}::int2${Str.repeat(valueAttributes - 1)(", NULL")})::${composite}::${domain})`,
+								[]
+							)
+						)
+						assert.ok(
+							Result.isFailure(flagless) &&
+								flagless.failure.reason._tag === "ServerError" &&
+								flagless.failure.reason.fields.code === sqlstates.checkViolation,
+							"a value of the flag arm without its field, written by SQL alone, is refused by the variant's domain (23514)"
+						)
+						c.note("a value of no whole arm refused to a direct writer")
+						const members = distinctMembers(d.bag)
+						const bagged = yield* writeAnswerOf(
+							db.workload.bag.once({
+								params: {},
+								facts: { insert: { Bag: Arr.map(members, (member) => ({ owner: 1, member })) } }
+							})
+						)
+						assert.equal(bagged._tag, "accepted", "a bag's distinct members are written")
+						const bags = yield* listedRows(db.workload.allBags.once({ params: {}, facts: {} }))
+						assertThat(
+							Arr.map(bags, (row) => row.member),
+							allOf([isSortedBy(Order.make(compareHeld)), multisetOf(members)]),
+							"a bag reads back in its key's order: its tag's code, then its arm's fields"
+						)
+						const first = defined(members[0], "a member")
+						const repeated = yield* writeAnswerOf(
+							db.workload.bag.once({
+								params: {},
+								facts: { insert: { Bag: [{ owner: 1, member: first }] } }
+							})
+						)
+						assert.equal(
+							repeated._tag,
+							"unchanged",
+							"a member the bag holds, written again, meets itself under the key"
+						)
+						const twin = otherZero(first)
+						if (Option.isNone(twin)) {
+							return
+						}
+						const apart = yield* writeAnswerOf(
+							db.workload.bag.once({
+								params: {},
+								facts: {
+									insert: {
+										Bag: [
+											{ owner: 2, member: first },
+											{ owner: 2, member: twin.value }
+										]
+									}
+								}
+							})
+						)
+						assert.equal(
+							apart._tag,
+							"accepted",
+							"a double's two zeros are two members: the key's equality is the variant's identity"
+						)
+						c.note("the two zeros of a double are two members")
+					}).pipe(
+						(body) =>
+							o.served.layer.pipe(
+								Layer.build,
+								Effect.flatMap((context) => Effect.provideContext(body, context))
+							),
+						Effect.scoped
+					)
+				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
 			),
 	oracle: { kind: "second-implementation", name: "the values written" },
 	kept: [],
@@ -311,57 +302,49 @@ export const anEmptyRelationOfAVariantAnswersNoRow = property.exhaust(finite(emp
 		({ fixture }, c: Case<EmptyFeature>) =>
 		(e: EmptyRead) =>
 			Effect.flatMap(fixture, (taken) =>
-				Effect.provideService(
-					Effect.scoped(
-						Effect.gen(function* () {
-							const o = yield* openedIn(Variants, {}, variantsInstall, taken)
-							yield* Effect.gen(function* () {
-								const db = yield* Db.open(o.served.login.roles.app, {})
-								const none = { params: {}, facts: {} }
-								const rows: ReadonlyArray<unknown> = yield* (() => {
-									switch (e.read) {
-										case "noLiterals":
-											return listedRows(db.workload.noLiterals.once(none))
-										case "noSomes":
-											return listedRows(db.workload.noSomes.once(none))
-										case "noPicks":
-											return listedRows(db.workload.noPicks.once(none))
-										case "noWides":
-											return listedRows(db.workload.noWides.once(none))
-										case "noReplies":
-											return listedRows(db.workload.noReplies.once(none))
-										case "insertedRemoved":
-											return Effect.map(
-												db.workload.insertedRemoved.once({
-													params: {},
-													facts: {
-														insert: { Cell: [{ id: 0, value: { tag: "flag", value: true } }] }
-													}
-												}),
-												(outcome) => {
-													assert.equal(outcome._tag, "accepted", "the cell is written")
-													return defined(
-														outcome.reads["removed"],
-														"the read-back of what it removed"
-													)
-												}
-											)
-									}
-								})()
-								assert.deepEqual(rows, [], `${e.read} answers no row`)
-								c.note(e.feature)
-							}).pipe(
-								(body) =>
-									Effect.flatMap(Layer.build(o.served.layer), (context) =>
-										Effect.provideContext(body, context)
-									),
-								Effect.scoped
-							)
-						})
-					),
-					Substrate,
-					taken.substrate
-				)
+				Effect.gen(function* () {
+					const o = yield* openedIn(Variants, {}, variantsInstall, taken)
+					yield* Effect.gen(function* () {
+						const db = yield* Db.open(o.served.login.roles.app, {})
+						const none = { params: {}, facts: {} }
+						const rows: ReadonlyArray<unknown> = yield* (() => {
+							switch (e.read) {
+								case "noLiterals":
+									return listedRows(db.workload.noLiterals.once(none))
+								case "noSomes":
+									return listedRows(db.workload.noSomes.once(none))
+								case "noPicks":
+									return listedRows(db.workload.noPicks.once(none))
+								case "noWides":
+									return listedRows(db.workload.noWides.once(none))
+								case "noReplies":
+									return listedRows(db.workload.noReplies.once(none))
+								case "insertedRemoved":
+									return Effect.map(
+										db.workload.insertedRemoved.once({
+											params: {},
+											facts: {
+												insert: { Cell: [{ id: 0, value: { tag: "flag", value: true } }] }
+											}
+										}),
+										(outcome) => {
+											assert.equal(outcome._tag, "accepted", "the cell is written")
+											return defined(outcome.reads.removed, "the read-back of what it removed")
+										}
+									)
+							}
+						})()
+						assert.deepEqual(rows, [], `${e.read} answers no row`)
+						c.note(e.feature)
+					}).pipe(
+						(body) =>
+							o.served.layer.pipe(
+								Layer.build,
+								Effect.flatMap((context) => Effect.provideContext(body, context))
+							),
+						Effect.scoped
+					)
+				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
 			),
 	oracle: {
 		kind: "specification",
@@ -410,108 +393,99 @@ export const aVariantOverASubsetHoldsItsArmsAlone = property.explore(space, {
 		({ fixture }, c: Case<VariantFeature>) =>
 		(d: Drawn) =>
 			Effect.flatMap(fixture, (taken) =>
-				Effect.provideService(
-					Effect.scoped(
-						Effect.gen(function* () {
-							const o = yield* openedIn(Variants, {}, variantsInstall, taken)
-							yield* Effect.gen(function* () {
-								const db = yield* Db.open(o.served.login.roles.app, {})
-								const somes = Arr.map(Arr.getSomes(Arr.map(d.cells, asSome)), (value, id) => ({
-									id,
-									value
-								}))
-								const written = yield* writeAnswerOf(
-									db.workload.somes.once({ params: {}, facts: { insert: { Somes: somes } } })
-								)
-								assert.equal(
-									written._tag,
-									somes.length > 0 ? "accepted" : "unchanged",
-									"every value of the subset's arms is written"
-								)
-								const stored = yield* listedRows(
-									db.workload.allSomes.once({ params: {}, facts: {} })
-								)
-								assert.deepEqual(
-									Arr.map(stored, (row) => [row.id, row.value, row.kind]),
-									Arr.map(somes, (s) => [s.id, s.value, s.value.tag]),
-									"every value reads back as written, its tag generated as a closed id of the subset"
-								)
-								if (somes.length > 0) {
-									c.note("a value of the subset's arms round-trips")
+				Effect.gen(function* () {
+					const o = yield* openedIn(Variants, {}, variantsInstall, taken)
+					yield* Effect.gen(function* () {
+						const db = yield* Db.open(o.served.login.roles.app, {})
+						const somes = Arr.map(Arr.getSomes(Arr.map(d.cells, asSome)), (value, id) => ({
+							id,
+							value
+						}))
+						const written = yield* writeAnswerOf(
+							db.workload.somes.once({ params: {}, facts: { insert: { Somes: somes } } })
+						)
+						assert.equal(
+							written._tag,
+							somes.length > 0 ? "accepted" : "unchanged",
+							"every value of the subset's arms is written"
+						)
+						const stored = yield* listedRows(db.workload.allSomes.once({ params: {}, facts: {} }))
+						assert.deepEqual(
+							Arr.map(stored, (row) => [row.id, row.value, row.kind]),
+							Arr.map(somes, (s) => [s.id, s.value, s.value.tag]),
+							"every value reads back as written, its tag generated as a closed id of the subset"
+						)
+						if (somes.length > 0) {
+							c.note("a value of the subset's arms round-trips")
+						}
+						const outside = Arr.findFirst(d.cells, (h) => Option.isNone(asSome(h)))
+						if (Option.isNone(outside)) {
+							return
+						}
+						const stray = outside.value
+						const input = yield* db.workload.somes
+							.once({
+								params: {},
+								facts: {
+									insert: { Somes: [{ id: somes.length, value: trusted<SomeHeld>(stray) }] }
 								}
-								const outside = Arr.findFirst(d.cells, (h) => Option.isNone(asSome(h)))
-								if (Option.isNone(outside)) {
-									return
-								}
-								const stray = outside.value
-								const input = yield* Effect.result(
-									writeAnswerOf(
-										db.workload.somes.once({
-											params: {},
-											facts: {
-												insert: { Somes: [{ id: somes.length, value: trusted<SomeHeld>(stray) }] }
-											}
-										})
-									)
-								)
-								assert.ok(
-									Result.isFailure(input) && input.failure._tag === "input",
-									`a JavaScript caller's ${stray.tag}, a handle no arm of Some names, is refused at the call's input`
-								)
-								const owner = yield* Substrate.pipe(
-									Effect.flatMap((s) =>
-										s.session({ ...ownerSession(), label: "variant subset direct writer" })
-									)
-								)
-								const someName = parsedName("Some")
-								const composite = printObjectName(o.installed.names.variantRow(someName))
-								const domain = printObjectName(o.installed.names.variantDomain(someName))
-								const cast = yield* Effect.result(
-									owner.query(
-										`SELECT ROW(${kindCode(stray.tag)}::int2${Str.repeat(someAttributes - 1)(", NULL")})::${composite}::${domain}`,
-										[]
-									)
-								)
-								assert.ok(
-									Result.isFailure(cast) &&
-										cast.failure.reason._tag === "ServerError" &&
-										cast.failure.reason.fields.code === sqlstates.checkViolation,
-									`a direct writer's ${stray.tag}, every attribute absent, is refused by Some's domain (23514)`
-								)
-								c.note("a handle outside the subset refused")
-								const pickedName = parsedName("Picked")
-								const picked = (mark: (typeof pickedMarks)[keyof typeof pickedMarks]) =>
-									Effect.result(
-										owner.query(
-											`SELECT ROW(${flagCode}::int2, ${kindCode(mark)}::int2)::${printObjectName(o.installed.names.variantRow(pickedName))}::${printObjectName(o.installed.names.variantDomain(pickedName))}`,
-											[]
-										)
-									)
-								const heldMark = yield* picked(pickedMarks.held)
-								assert.ok(
-									Result.isSuccess(heldMark),
-									"a direct writer's mark of the arm field's subset is a value of Picked"
-								)
-								const outsideMark = yield* picked(pickedMarks.outside)
-								assert.ok(
-									Result.isFailure(outsideMark) &&
-										outsideMark.failure.reason._tag === "ServerError" &&
-										outsideMark.failure.reason.fields.code === sqlstates.checkViolation,
-									"a direct writer's mark outside the arm field's subset is refused by Picked's domain (23514), as a stored column of the subset refuses it"
-								)
-								c.note("an arm field's handle outside its subset refused")
-							}).pipe(
-								(body) =>
-									Effect.flatMap(Layer.build(o.served.layer), (context) =>
-										Effect.provideContext(body, context)
-									),
-								Effect.scoped
+							})
+							.pipe(writeAnswerOf, Effect.result)
+						assert.ok(
+							Result.isFailure(input) && input.failure._tag === "input",
+							`a JavaScript caller's ${stray.tag}, a handle no arm of Some names, is refused at the call's input`
+						)
+						const owner = yield* Substrate.pipe(
+							Effect.flatMap((s) =>
+								s.session({ ...ownerSession(), label: "variant subset direct writer" })
 							)
-						})
-					),
-					Substrate,
-					taken.substrate
-				)
+						)
+						const someName = parsedName("Some")
+						const composite = printObjectName(o.installed.names.variantRow(someName))
+						const domain = printObjectName(o.installed.names.variantDomain(someName))
+						const cast = yield* Effect.result(
+							owner.query(
+								`SELECT ROW(${kindCode(stray.tag)}::int2${Str.repeat(someAttributes - 1)(", NULL")})::${composite}::${domain}`,
+								[]
+							)
+						)
+						assert.ok(
+							Result.isFailure(cast) &&
+								cast.failure.reason._tag === "ServerError" &&
+								cast.failure.reason.fields.code === sqlstates.checkViolation,
+							`a direct writer's ${stray.tag}, every attribute absent, is refused by Some's domain (23514)`
+						)
+						c.note("a handle outside the subset refused")
+						const pickedName = parsedName("Picked")
+						const picked = (mark: (typeof pickedMarks)[keyof typeof pickedMarks]) =>
+							Effect.result(
+								owner.query(
+									`SELECT ROW(${flagCode}::int2, ${kindCode(mark)}::int2)::${printObjectName(o.installed.names.variantRow(pickedName))}::${printObjectName(o.installed.names.variantDomain(pickedName))}`,
+									[]
+								)
+							)
+						const heldMark = yield* picked(pickedMarks.held)
+						assert.ok(
+							Result.isSuccess(heldMark),
+							"a direct writer's mark of the arm field's subset is a value of Picked"
+						)
+						const outsideMark = yield* picked(pickedMarks.outside)
+						assert.ok(
+							Result.isFailure(outsideMark) &&
+								outsideMark.failure.reason._tag === "ServerError" &&
+								outsideMark.failure.reason.fields.code === sqlstates.checkViolation,
+							"a direct writer's mark outside the arm field's subset is refused by Picked's domain (23514), as a stored column of the subset refuses it"
+						)
+						c.note("an arm field's handle outside its subset refused")
+					}).pipe(
+						(body) =>
+							o.served.layer.pipe(
+								Layer.build,
+								Effect.flatMap((context) => Effect.provideContext(body, context))
+							),
+						Effect.scoped
+					)
+				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
 			),
 	oracle: { kind: "specification", name: "the subset as the arms name it" },
 	kept: [],
@@ -557,121 +531,114 @@ export const aVariantsEqualityIsItsIdentity = property.explore(identitySpace, {
 		({ fixture }, c: Case<VariantFeature>) =>
 		(d: Drawn) =>
 			Effect.flatMap(fixture, (taken) =>
-				Effect.provideService(
-					Effect.scoped(
-						Effect.gen(function* () {
-							const o = yield* openedIn(Variants, {}, variantsInstall, taken)
-							yield* Effect.gen(function* () {
-								const db = yield* Db.open(o.served.login.roles.app, {})
-								const cells = Arr.map(d.cells, (value, id) => ({ id, value }))
-								const written = yield* writeAnswerOf(
-									db.workload.cells.once({ params: {}, facts: { insert: { Cell: cells } } })
-								)
-								assert.equal(
-									written._tag,
-									Arr.isReadonlyArrayEmpty(cells) ? "unchanged" : "accepted",
-									"every cell is written"
-								)
-								const partition = partitionOf(d.cells)
-								const groups = yield* listedRows(db.workload.groups.once({ params: {}, facts: {} }))
-								assertThat(
-									Arr.map(groups, (row) => `${identityOf(row.value)} ${row.n}`),
-									multisetOf(Arr.map(Arr.fromIterable(partition), ([key, n]) => `${key} ${n}`)),
-									"GROUP BY a variant groups its cells by their identity"
-								)
-								const images = yield* listedRows(db.workload.images.once({ params: {}, facts: {} }))
-								assert.deepEqual(
-									Arr.map(images, (row) => [row.id, Sha256.toHex(row.image)]),
-									Arr.map(cells, (cell) => [cell.id, imageOf(cell.value)]),
-									"each cell's image is the reference model's"
-								)
-								assert.deepEqual(
-									Arr.map(cells, (cell) => [
-										cell.id,
-										Sha256.toHex(Result.getOrThrow(hostImageOf(cell.value)))
-									]),
-									Arr.map(images, (row) => [row.id, Sha256.toHex(row.image)]),
-									"each cell's image the host computes of its value is PostgreSQL's, byte for byte"
-								)
-								const imaged = yield* writeAnswerOf(
-									db.workload.imaged.once({
-										params: {},
-										facts: {
-											insert: {
-												Imaged: Arr.map(cells, (cell) => ({ owner: cell.id, value: cell.value }))
-											}
-										}
-									})
-								)
-								assert.equal(
-									imaged._tag,
-									cells.length > 0 ? "accepted" : "unchanged",
-									"each cell's value is written by its facts under its image, a key generation"
-								)
-								const stored = yield* listedRows(
-									db.workload.allImaged.once({ params: {}, facts: {} })
-								)
-								assert.deepEqual(
-									Arr.map(stored, (row) => [row.owner, Sha256.toHex(row.image)]),
-									Arr.map(images, (row) => [row.id, Sha256.toHex(row.image)]),
-									"each value written by facts is keyed by the image the write fills on the host, PostgreSQL's own"
-								)
-								const byImage = new Map<string, number>()
-								for (const row of images) {
-									const hex = Sha256.toHex(row.image)
-									byImage.set(hex, (byImage.get(hex) ?? 0) + 1)
+				Effect.gen(function* () {
+					const o = yield* openedIn(Variants, {}, variantsInstall, taken)
+					yield* Effect.gen(function* () {
+						const db = yield* Db.open(o.served.login.roles.app, {})
+						const cells = Arr.map(d.cells, (value, id) => ({ id, value }))
+						const written = yield* writeAnswerOf(
+							db.workload.cells.once({ params: {}, facts: { insert: { Cell: cells } } })
+						)
+						assert.equal(
+							written._tag,
+							Arr.isReadonlyArrayEmpty(cells) ? "unchanged" : "accepted",
+							"every cell is written"
+						)
+						const partition = partitionOf(d.cells)
+						const groups = yield* listedRows(db.workload.groups.once({ params: {}, facts: {} }))
+						assertThat(
+							Arr.map(groups, (row) => `${identityOf(row.value)} ${row.n}`),
+							multisetOf(Arr.map(Arr.fromIterable(partition), ([key, n]) => `${key} ${n}`)),
+							"GROUP BY a variant groups its cells by their identity"
+						)
+						const images = yield* listedRows(db.workload.images.once({ params: {}, facts: {} }))
+						assert.deepEqual(
+							Arr.map(images, (row) => [row.id, Sha256.toHex(row.image)]),
+							Arr.map(cells, (cell) => [cell.id, imageOf(cell.value)]),
+							"each cell's image is the reference model's"
+						)
+						assert.deepEqual(
+							Arr.map(cells, (cell) => [
+								cell.id,
+								Sha256.toHex(Result.getOrThrow(hostImageOf(cell.value)))
+							]),
+							Arr.map(images, (row) => [row.id, Sha256.toHex(row.image)]),
+							"each cell's image the host computes of its value is PostgreSQL's, byte for byte"
+						)
+						const imaged = yield* writeAnswerOf(
+							db.workload.imaged.once({
+								params: {},
+								facts: {
+									insert: {
+										Imaged: Arr.map(cells, (cell) => ({ owner: cell.id, value: cell.value }))
+									}
 								}
-								assert.deepEqual(
-									countsOf(byImage),
-									countsOf(partition),
-									"the images partition the cells as their identity does"
-								)
-								const pairs = yield* listedRows(db.workload.pairs.once({ params: {}, facts: {} }))
-								assert.equal(
-									pairs.length,
-									Arr.reduce(Arr.fromIterable(partition.values()), 0, (n, k) => n + k * k),
-									"a join on the variant pairs exactly the cells of one identity"
-								)
-								const ratios = Arr.filter(d.cells, (h) => h.tag === "ratio")
-								if (
-									Arr.some(ratios, (h) => Object.is(h.value, 0)) &&
-									Arr.some(ratios, (h) => Object.is(h.value, -0))
-								) {
-									c.note("two cells of the two zeros grouped apart")
-								}
-								if (Arr.filter(ratios, (h) => Number.isNaN(h.value)).length > 1) {
-									c.note("two cells of NaN grouped as one")
-								}
-								const [negation] = yield* listedRows(
-									db.workload.negations.once({ params: { x: d.ratio }, facts: {} })
-								)
-								const one = Sha256.equals(
-									defined(negation, "one row").plain,
-									defined(negation, "one row").negated
-								)
-								assert.equal(
-									one,
-									Number.isNaN(d.ratio),
-									"a ratio and its negation are one image exactly where the ratio is NaN"
-								)
-								if (Number.isNaN(d.ratio)) {
-									c.note("a NaN and its negation one image")
-								}
-								if (d.ratio === 0) {
-									c.note("a zero and its negation two images")
-								}
-							}).pipe(
-								(body) =>
-									Effect.flatMap(Layer.build(o.served.layer), (context) =>
-										Effect.provideContext(body, context)
-									),
-								Effect.scoped
-							)
-						})
-					),
-					Substrate,
-					taken.substrate
-				)
+							})
+						)
+						assert.equal(
+							imaged._tag,
+							cells.length > 0 ? "accepted" : "unchanged",
+							"each cell's value is written by its facts under its image, a key generation"
+						)
+						const stored = yield* listedRows(db.workload.allImaged.once({ params: {}, facts: {} }))
+						assert.deepEqual(
+							Arr.map(stored, (row) => [row.owner, Sha256.toHex(row.image)]),
+							Arr.map(images, (row) => [row.id, Sha256.toHex(row.image)]),
+							"each value written by facts is keyed by the image the write fills on the host, PostgreSQL's own"
+						)
+						const byImage = new Map<string, number>()
+						for (const row of images) {
+							const hex = Sha256.toHex(row.image)
+							byImage.set(hex, (byImage.get(hex) ?? 0) + 1)
+						}
+						assert.deepEqual(
+							countsOf(byImage),
+							countsOf(partition),
+							"the images partition the cells as their identity does"
+						)
+						const pairs = yield* listedRows(db.workload.pairs.once({ params: {}, facts: {} }))
+						assert.equal(
+							pairs.length,
+							Arr.reduce(Arr.fromIterable(partition.values()), 0, (n, k) => n + k * k),
+							"a join on the variant pairs exactly the cells of one identity"
+						)
+						const ratios = Arr.filter(d.cells, (h) => h.tag === "ratio")
+						if (
+							Arr.some(ratios, (h) => Object.is(h.value, 0)) &&
+							Arr.some(ratios, (h) => Object.is(h.value, -0))
+						) {
+							c.note("two cells of the two zeros grouped apart")
+						}
+						if (Arr.filter(ratios, (h) => Number.isNaN(h.value)).length > 1) {
+							c.note("two cells of NaN grouped as one")
+						}
+						const [negation] = yield* listedRows(
+							db.workload.negations.once({ params: { x: d.ratio }, facts: {} })
+						)
+						const one = Sha256.equals(
+							defined(negation, "one row").plain,
+							defined(negation, "one row").negated
+						)
+						assert.equal(
+							one,
+							Number.isNaN(d.ratio),
+							"a ratio and its negation are one image exactly where the ratio is NaN"
+						)
+						if (Number.isNaN(d.ratio)) {
+							c.note("a NaN and its negation one image")
+						}
+						if (d.ratio === 0) {
+							c.note("a zero and its negation two images")
+						}
+					}).pipe(
+						(body) =>
+							o.served.layer.pipe(
+								Layer.build,
+								Effect.flatMap((context) => Effect.provideContext(body, context))
+							),
+						Effect.scoped
+					)
+				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
 			),
 	oracle: {
 		kind: "second-implementation",
@@ -731,51 +698,46 @@ export const anExactIntegersImageIsItsValue = property.explore(exactGen, {
 		({ fixture }, c: Case<ExactFeature>) =>
 		(x: bigint) =>
 			Effect.flatMap(fixture, (taken) =>
-				Effect.provideService(
-					Effect.scoped(
-						Effect.gen(function* () {
-							const o = yield* openedIn(Variants, {}, variantsInstall, taken)
-							yield* Effect.gen(function* () {
-								const db = yield* Db.open(o.served.login.roles.app, {})
-								const [wide] = yield* listedRows(
-									db.workload.wideImage.once({ params: { x }, facts: {} })
-								)
-								assert.equal(
-									Sha256.toHex(defined(wide, "one row").image),
-									exactImageOf(x),
-									"an exact integer's image is the digest of its decimal text after its arm's"
-								)
-								if (x < 0n) {
-									c.note("a negative integer")
-								}
-								if (x >= 2n ** 63n || x < -(2n ** 63n)) {
-									c.note("an integer past 2^63")
-								}
-								if (Str.replace("-", "")(x.toString()).length === 825) {
-									c.note("an integer of 825 digits")
-								}
-								if (x < narrowBound && x > -narrowBound) {
-									const [narrow] = yield* listedRows(
-										db.workload.narrowImage.once({ params: { x }, facts: {} })
-									)
-									assert.ok(
-										Sha256.equals(defined(narrow, "one row").image, defined(wide, "one row").image),
-										"one integer takes one image under numeric(30, 0) and numeric(825, 0)"
-									)
-									c.note("one integer at two precisions")
-								}
-							}).pipe(
-								(body) =>
-									Effect.flatMap(Layer.build(o.served.layer), (context) =>
-										Effect.provideContext(body, context)
-									),
-								Effect.scoped
+				Effect.gen(function* () {
+					const o = yield* openedIn(Variants, {}, variantsInstall, taken)
+					yield* Effect.gen(function* () {
+						const db = yield* Db.open(o.served.login.roles.app, {})
+						const [wide] = yield* listedRows(
+							db.workload.wideImage.once({ params: { x }, facts: {} })
+						)
+						assert.equal(
+							Sha256.toHex(defined(wide, "one row").image),
+							exactImageOf(x),
+							"an exact integer's image is the digest of its decimal text after its arm's"
+						)
+						if (x < 0n) {
+							c.note("a negative integer")
+						}
+						if (x >= 2n ** 63n || x < -(2n ** 63n)) {
+							c.note("an integer past 2^63")
+						}
+						if (Str.replace("-", "")(x.toString()).length === 825) {
+							c.note("an integer of 825 digits")
+						}
+						if (x < narrowBound && x > -narrowBound) {
+							const [narrow] = yield* listedRows(
+								db.workload.narrowImage.once({ params: { x }, facts: {} })
 							)
-						})
-					),
-					Substrate,
-					taken.substrate
-				)
+							assert.ok(
+								Sha256.equals(defined(narrow, "one row").image, defined(wide, "one row").image),
+								"one integer takes one image under numeric(30, 0) and numeric(825, 0)"
+							)
+							c.note("one integer at two precisions")
+						}
+					}).pipe(
+						(body) =>
+							o.served.layer.pipe(
+								Layer.build,
+								Effect.flatMap((context) => Effect.provideContext(body, context))
+							),
+						Effect.scoped
+					)
+				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
 			),
 	oracle: {
 		kind: "second-implementation",
@@ -838,68 +800,63 @@ export const aVariantsHostAdmissionIsItsDomain = property.exhaust(finite(replySp
 		({ fixture }, c: Case<ReplyFeature>) =>
 		(reply) =>
 			Effect.flatMap(fixture, (taken) =>
-				Effect.provideService(
-					Effect.scoped(
-						Effect.gen(function* () {
-							const o = yield* openedIn(Variants, {}, variantsInstall, taken)
-							yield* Effect.gen(function* () {
-								const db = yield* Db.open(o.served.login.roles.app, {})
-								const host = evaluator.admit(Replies, { id: 1, reply })
-								const written = yield* writeAnswerOf(
-									db.workload.replies.once({
-										params: {},
-										facts: { insert: { Replies: [{ id: 1, reply }] } }
-									})
-								)
-								assert.equal(
-									written._tag,
-									Result.isSuccess(host) ? "accepted" : "refused",
-									`the host ${Result.isSuccess(host) ? "admits" : "refuses"} ${replyText(reply)}, as the database does`
-								)
-								if (Result.isFailure(host)) {
-									assert.deepEqual(
-										[host.failure._tag, host.failure.field],
-										["DomainRefused", "reply"],
-										"the host refuses a reply outside its domain at its field"
-									)
-									const at = `the database refuses ${replyText(reply)} at its field, naming its variant law`
-									if (written._tag !== "refused") {
-										return assert.fail(`${at}, not ${written._tag}`)
-									}
-									assert.equal(written.refused.kind, "every", at)
-									assert.deepEqual(
-										refusedLaws(written.refused),
-										[
-											derivedLaw({
-												kind: "variant",
-												relation: "Replies",
-												field: "reply",
-												variant: "Reply"
-											})
-										],
-										at
-									)
-									assert.deepEqual(
-										written.witness,
-										{ kind: "key", relation: "Replies", values: { id: 1 } },
-										at
-									)
-								}
-								for (const feature of replyFeatures(reply)) {
-									c.note(feature)
-								}
-							}).pipe(
-								(body) =>
-									Effect.flatMap(Layer.build(o.served.layer), (context) =>
-										Effect.provideContext(body, context)
-									),
-								Effect.scoped
+				Effect.gen(function* () {
+					const o = yield* openedIn(Variants, {}, variantsInstall, taken)
+					yield* Effect.gen(function* () {
+						const db = yield* Db.open(o.served.login.roles.app, {})
+						const host = evaluator.admit(Replies, { id: 1, reply })
+						const written = yield* writeAnswerOf(
+							db.workload.replies.once({
+								params: {},
+								facts: { insert: { Replies: [{ id: 1, reply }] } }
+							})
+						)
+						assert.equal(
+							written._tag,
+							Result.isSuccess(host) ? "accepted" : "refused",
+							`the host ${Result.isSuccess(host) ? "admits" : "refuses"} ${replyText(reply)}, as the database does`
+						)
+						if (Result.isFailure(host)) {
+							assert.deepEqual(
+								[host.failure._tag, host.failure.field],
+								["DomainRefused", "reply"],
+								"the host refuses a reply outside its domain at its field"
 							)
-						})
-					),
-					Substrate,
-					taken.substrate
-				)
+							const at = `the database refuses ${replyText(reply)} at its field, naming its variant law`
+							if (written._tag !== "refused") {
+								return assert.fail(`${at}, not ${written._tag}`)
+							}
+							assert.equal(written.refused.kind, "every", at)
+							assert.deepEqual(
+								refusedLaws(written.refused),
+								[
+									derivedLaw({
+										kind: "variant",
+										relation: "Replies",
+										field: "reply",
+										variant: "Reply"
+									})
+								],
+								at
+							)
+							assert.deepEqual(
+								written.witness,
+								{ kind: "key", relation: "Replies", values: { id: 1 } },
+								at
+							)
+						}
+						for (const feature of replyFeatures(reply)) {
+							c.note(feature)
+						}
+					}).pipe(
+						(body) =>
+							o.served.layer.pipe(
+								Layer.build,
+								Effect.flatMap((context) => Effect.provideContext(body, context))
+							),
+						Effect.scoped
+					)
+				}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
 			),
 	oracle: { kind: "second-implementation", name: "PostgreSQL, the variant's domain's CHECK" },
 	kept: [

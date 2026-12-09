@@ -475,14 +475,12 @@ export const runGen: Steered<Run, Feature>["under"] = (steering) => (source) => 
 	return {
 		installed,
 		program: source.draw(
-			Option.match(
-				Option.flatMap(steering, (pending) =>
-					Arr.findFirst(aimedFeatures, (f) => pending.aimed(f))
-				),
-				{
+			steering.pipe(
+				Option.flatMap((pending) => Arr.findFirst(aimedFeatures, (f) => pending.aimed(f))),
+				Option.match({
 					onNone: () => programGen(initial),
 					onSome: (feature) => aimedProgram(feature, initial)
-				}
+				})
 			)
 		)
 	}

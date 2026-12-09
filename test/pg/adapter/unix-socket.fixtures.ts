@@ -104,8 +104,9 @@ export const runOverSocket = (path: SocketPath, c: Case<SocketPath>) =>
 			]),
 			{ startImmediately: true }
 		)
-		yield* until(
-			Effect.map(backendState(facts.pid), (b) => b.state !== "gone" && b.waitEvent === "advisory")
+		yield* backendState(facts.pid).pipe(
+			Effect.map((b) => b.state !== "gone" && b.waitEvent === "advisory"),
+			until
 		)
 		const end = yield* session.cancel
 		assert.equal(end, "sent", `${path}: the CancelRequest reaches the server over the socket`)

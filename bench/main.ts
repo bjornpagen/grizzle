@@ -102,10 +102,10 @@ type GatesCommand = Extract<BenchCommand, { readonly kind: "gates" }>
  * (test/support/pg.ts freshDatabase).
  */
 /** The sweep, with the initialised cluster read for it as its layer builds. */
-const sweepCluster = Effect.scoped(
-	Effect.flatMap(Layer.build(InitializedCluster.layer), (context) =>
-		Effect.provideContext(sweep(dropRole), context)
-	)
+const sweepCluster = InitializedCluster.layer.pipe(
+	Layer.build,
+	Effect.flatMap((context) => Effect.provideContext(sweep(dropRole), context)),
+	Effect.scoped
 )
 
 const gates = Effect.fn("gates")(function* (command: GatesCommand) {
@@ -225,7 +225,7 @@ const main = Effect.gen(function* () {
 	yield* Effect.flatMap(run(command), setStatus)
 }).pipe(
 	Effect.catchTag("UsageError", (e) => Effect.andThen(Console.error(e.reason), setStatus(2))),
-	Effect.catch((e) => Effect.andThen(Console.error(e), setStatus(1)))
+	Effect.catch((e) => e.pipe(Console.error, Effect.andThen(setStatus(1))))
 )
 
 NodeRuntime.runMain(main.pipe(Effect.provide(NodeServices.layer)))

@@ -78,10 +78,13 @@ export const theLiveSourceOpensUnderItsLayersOwnServicesTheBuildsTraceLeftBehind
 							const name = `watch ${watches.length}`
 							watches.push(name)
 							const reads: Array<Seen> = []
-							const own = Stream.flatMap(Stream.fromEffect(seen), (s) => {
-								reads.push(s)
-								return read
-							})
+							const own = seen.pipe(
+								Stream.fromEffect,
+								Stream.flatMap((s) => {
+									reads.push(s)
+									return read
+								})
+							)
 							const initial = yield* Effect.gen(function* () {
 								const live = yield* registry.register({
 									read: own,
@@ -136,8 +139,8 @@ export const theLiveSourceOpensUnderItsLayersOwnServicesTheBuildsTraceLeftBehind
 			{
 				file: "packages/grizzle/src/adapter/live/subscriptions.ts",
 				original:
-					"\t\t\t\tEffect.forkIn(\n\t\t\t\t\tEffect.updateContext(\n\t\t\t\t\t\trun(generation),\n\t\t\t\t\t\t(_: Context.Context<never>): Context.Context<never> => services\n\t\t\t\t\t),\n\t\t\t\t\tlayer\n\t\t\t\t),",
-				replacement: "\t\t\t\tEffect.forkIn(run(generation), layer),",
+					"\t\t\t\tEffect.updateContext((_: Context.Context<never>): Context.Context<never> => services),\n\t\t\t\tEffect.forkIn(layer),",
+				replacement: "\t\t\t\tEffect.forkIn(layer),",
 				why: "The source is forked under the context of the watch whose registering opened it, as subscriptions.ts did: it opens under that watch's Caller and trace, and every later watch's source is traced under the first watch's request."
 			},
 			{

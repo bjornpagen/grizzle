@@ -102,27 +102,23 @@ export const aParametersPatternNoStoredFieldDeclaresAgainstPostgreSQL19AParamete
 									ReadonlyArray<Readonly<Record<string, unknown>>>,
 									CallError
 								> = k.via === "relation"
-									? yield* Effect.result(
-											listedRows(
-												db.workload.echoed.once({
-													params: {
-														rows: Arr.map(rows, (b, n) => ({ slug: b.slug, code: b.code, n }))
-													},
-													facts: {}
-												})
-											)
-										)
-									: yield* Effect.result(
-											listedRows(
-												db.workload.tagged.once({
-													params: {
-														slug: Arr.headNonEmpty(nonEmpty(rows, "a bound row")).slug,
-														code: Arr.headNonEmpty(nonEmpty(rows, "a bound row")).code
-													},
-													facts: {}
-												})
-											)
-										)
+									? yield* db.workload.echoed
+											.once({
+												params: {
+													rows: Arr.map(rows, (b, n) => ({ slug: b.slug, code: b.code, n }))
+												},
+												facts: {}
+											})
+											.pipe(listedRows, Effect.result)
+									: yield* db.workload.tagged
+											.once({
+												params: {
+													slug: Arr.headNonEmpty(nonEmpty(rows, "a bound row")).slug,
+													code: Arr.headNonEmpty(nonEmpty(rows, "a bound row")).code
+												},
+												facts: {}
+											})
+											.pipe(listedRows, Effect.result)
 								if (!inside) {
 									if (Result.isSuccess(read)) {
 										return assert.fail("a value outside its pattern is refused")

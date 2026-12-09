@@ -1464,12 +1464,13 @@ const educationProperty = (spec: EducationSuite) => {
 							spec,
 							c,
 							pc,
-							Effect.tap(
-								Effect.flatMap(own, (taken) => ownWorld(taken.substrate, pc)),
-								() =>
+							own.pipe(
+								Effect.flatMap((taken) => ownWorld(taken.substrate, pc)),
+								Effect.tap(() =>
 									Effect.sync(() => {
 										noteNaming(pc, c)
 									})
+								)
 							)
 						)
 			})

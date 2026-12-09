@@ -113,7 +113,7 @@ export const timeoutSetting = GlobalFlag.Setting("timeout")({
 /**
  * The operator's `--timeout`, if the root registers the setting and the flag was given.
  */
-const flagTimeout = Effect.map(Effect.serviceOption(timeoutSetting), Option.flatten)
+const flagTimeout = timeoutSetting.pipe(Effect.serviceOption, Effect.map(Option.flatten))
 
 /**
  * The effective `--timeout` in seconds: the flag, then `<envPrefix>_TIMEOUT` read by that explicit
@@ -621,7 +621,7 @@ export const retryUnsafeSetting = GlobalFlag.Setting("retry-unsafe")({
  * Exponential from `retryBackoffMillis`, jittered (design D-AD7): the wait before a retry when
  * the server names none.
  */
-const backoff = Schedule.jittered(Schedule.exponential(Duration.millis(retryBackoffMillis)))
+const backoff = Duration.millis(retryBackoffMillis).pipe(Schedule.exponential, Schedule.jittered)
 
 /**
  * One run's retries, shared by every retry the command makes, whatever failed: how many of
@@ -639,7 +639,10 @@ export interface RetryBudget {
  */
 export const retryBudget: Effect.Effect<RetryBudget> = Effect.gen(function* makeRetryBudget() {
 	const setting = yield* Effect.serviceOption(retriesSetting)
-	const retries = Option.getOrElse(Option.flatten(setting), () => 0)
+	const retries = setting.pipe(
+		Option.flatten,
+		Option.getOrElse(() => 0)
+	)
 	const step = yield* Schedule.toStep(backoff)
 	const left = yield* Ref.make(retries)
 
@@ -782,7 +785,9 @@ const retryCause = <E>(
 		return Effect.succeedNone
 	}
 
-	return Effect.flip(mapClientError(error.value)).pipe(
+	return error.value.pipe(
+		mapClientError,
+		Effect.flip,
 		Effect.map(({ reason }) => (retriedReasons.has(reason) ? Option.some(reason) : Option.none()))
 	)
 }
@@ -811,9 +816,9 @@ export const retryTransform =
 	): HttpClient.HttpClient.With<E | UsageError, R | Scope.Scope | Stdio.Stdio> =>
 		HttpClient.transform(client, (attempt, request) =>
 			Effect.gen(function* retrying() {
-				const unsafe = yield* Effect.map(
-					Effect.serviceOption(retryUnsafeSetting),
-					Option.getOrElse(() => false)
+				const unsafe = yield* retryUnsafeSetting.pipe(
+					Effect.serviceOption,
+					Effect.map(Option.getOrElse(() => false))
 				)
 				const retried =
 					unsafe ||
@@ -892,12 +897,10 @@ const queryOfUri = regex("^(?<head>[^#?]*\\?)(?<query>[^#]*)(?<fragment>.*)$", "
  * lists. A part with no `=` stays as given.
  */
 const redactQueryPart = (part: string, names: readonly (string | RegExp)[]): string =>
-	Option.match(
-		Option.filter(
-			Option.map(Str.indexOf("=")(part), (equals) => Str.slice(0, equals)(part)),
-			(name) => UrlParams.isRedactedName(decodedQueryName(name), names)
-		),
-		{ onNone: () => part, onSome: (name) => `${name}=${redactedValue}` }
+	Str.indexOf("=")(part).pipe(
+		Option.map((equals) => Str.slice(0, equals)(part)),
+		Option.filter((name) => UrlParams.isRedactedName(decodedQueryName(name), names)),
+		Option.match({ onNone: () => part, onSome: (name) => `${name}=${redactedValue}` })
 	)
 
 /**
@@ -1090,9 +1093,9 @@ export const verboseTransform =
 	): HttpClient.HttpClient.With<E, R | Stdio.Stdio> =>
 		HttpClient.transform(client, (send, request) =>
 			Effect.gen(function* verbose() {
-				const on = yield* Effect.map(
-					Effect.serviceOption(verboseSetting),
-					Option.getOrElse(() => false)
+				const on = yield* verboseSetting.pipe(
+					Effect.serviceOption,
+					Effect.map(Option.getOrElse(() => false))
 				)
 				if (!on) {
 					return yield* send

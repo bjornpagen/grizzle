@@ -227,7 +227,7 @@ export const anOwnersPutBesideAChangeOfItsCountedFamilyWritesItsRowOnceWithItsFi
 										`SELECT 1 FROM ${table} WHERE ${key} = ${String(owner)} FOR UPDATE`,
 										[]
 									)
-									const call = yield* Effect.forkChild(Effect.result(apply("rise", facts)))
+									const call = yield* apply("rise", facts).pipe(Effect.result, Effect.forkChild)
 									yield* blockedBefore(
 										s.awaitBlockedBy(direct.pid, done.installed.as(world.server).role),
 										call

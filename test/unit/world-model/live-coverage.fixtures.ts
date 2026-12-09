@@ -227,22 +227,17 @@ export const coveredWhereMigrated = (install: InstallSpec, routing: Routing, c: 
 		if (logins.length > 1) {
 			c.note("two logins")
 		}
-		const config = yield* Effect.orDie(
-			Effect.flatMap(
-				resolveConfig(
-					defineConfig({
-						installations: () => Promise.resolve({ schemas: [built.made.base], logins: logins }),
-						migrations: "migrations",
-						rolePrefixBytes: 0,
-						connection: Effect.succeed(offlineOwner)
-					}),
-					file
-				),
-				loadedConfig
-			)
-		)
+		const config = yield* resolveConfig(
+			defineConfig({
+				installations: () => Promise.resolve({ schemas: [built.made.base], logins: logins }),
+				migrations: "migrations",
+				rolePrefixBytes: 0,
+				connection: Effect.succeed(offlineOwner)
+			}),
+			file
+		).pipe(Effect.flatMap(loadedConfig), Effect.orDie)
 		const configured = defined(config.schemas[0], "the configured schema")
-		const compiled = yield* Effect.orDie(Effect.fromResult(compileSchema(configured)))
+		const compiled = yield* compileSchema(configured).pipe(Effect.fromResult, Effect.orDie)
 		const draft = yield* Effect.orDie(
 			draftSchema(
 				compiled,

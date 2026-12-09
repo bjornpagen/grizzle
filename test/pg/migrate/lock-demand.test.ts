@@ -84,95 +84,89 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 	check:
 		({ substrate }, notes: Case<Feature>) =>
 		(p) =>
-			Effect.provideServiceEffect(
-				Effect.scoped(
-					Effect.gen(function* () {
-						const sub = yield* Substrate
-						const x = yield* sub.schema({ create: false, label: "lock_demand" })
-						const tapped = yield* tappedSession({
-							cluster: sub.cluster,
-							database: sub.database,
-							role: sub.owner.role,
-							password: sub.owner.password
-						})
-						const ran: Array<ProbedTransaction> = []
-						const m = probingSession(
-							tapped.session,
-							{ database: sub.database, roles: { kind: "stems" } },
-							ran
-						)
-						const a = { version: p.path.a, origins: p.origins.a }
-						const b = { version: p.path.b, origins: p.origins.b }
-						const c = { version: p.path.c, origins: p.origins.c }
-						const model = carryChain({ a: p.path.a, b: p.path.b, c: p.path.c }, p.path.facts, {
-							ab: carried(a, b, p.choose),
-							bc: carried(b, c, p.choose),
-							ac: carried(a, c, p.choose)
-						})
-						const steps = yield* Effect.fromResult(drafted([a, b, c], x, p.choose))
-						for (const [i, step] of steps.entries()) {
-							if (step.generated.change === "none") {
-								continue
-							}
-							ran.length = 0
-							yield* apply(m, directory(steps, i), noFurther)
-							if (i === 0) {
-								const loaded = factStatements(
-									planOf(p.path.a, x),
-									factSetOf(p.path.a, model.loaded)
-								)
-								yield* transaction(sub.admin, succeeded(loaded, "A's facts"))
-							}
-							notes.note(i === 0 ? "a fresh install" : migrationOver(model.loaded))
-							const meta = succeeded(
-								readDecodedMeta(step.generated.folder.meta),
-								"the folder's meta"
-							)
-							const previous = installedState(
-								steps[i - 1]?.generated.snapshot ??
-									emptySnapshot({
-										schemaName: levelsRoot(step.generated.snapshot.levels).name,
-										schema: levelsRoot(step.generated.snapshot.levels).schema
-									})
-							)
-							const counted = fileLockSets({
-								schema: levelsRoot(step.generated.snapshot.levels).schema,
-								catalog: migrationCatalog(previous),
-								files: planFiles(step.generated.plan)
+			Effect.gen(function* () {
+				const sub = yield* Substrate
+				const x = yield* sub.schema({ create: false, label: "lock_demand" })
+				const tapped = yield* tappedSession({
+					cluster: sub.cluster,
+					database: sub.database,
+					role: sub.owner.role,
+					password: sub.owner.password
+				})
+				const ran: Array<ProbedTransaction> = []
+				const m = probingSession(
+					tapped.session,
+					{ database: sub.database, roles: { kind: "stems" } },
+					ran
+				)
+				const a = { version: p.path.a, origins: p.origins.a }
+				const b = { version: p.path.b, origins: p.origins.b }
+				const c = { version: p.path.c, origins: p.origins.c }
+				const model = carryChain({ a: p.path.a, b: p.path.b, c: p.path.c }, p.path.facts, {
+					ab: carried(a, b, p.choose),
+					bc: carried(b, c, p.choose),
+					ac: carried(a, c, p.choose)
+				})
+				const steps = yield* Effect.fromResult(drafted([a, b, c], x, p.choose))
+				for (const [i, step] of steps.entries()) {
+					if (step.generated.change === "none") {
+						continue
+					}
+					ran.length = 0
+					yield* apply(m, directory(steps, i), noFurther)
+					if (i === 0) {
+						const loaded = factStatements(planOf(p.path.a, x), factSetOf(p.path.a, model.loaded))
+						yield* transaction(sub.admin, succeeded(loaded, "A's facts"))
+					}
+					notes.note(i === 0 ? "a fresh install" : migrationOver(model.loaded))
+					const meta = succeeded(readDecodedMeta(step.generated.folder.meta), "the folder's meta")
+					const previous = installedState(
+						steps[i - 1]?.generated.snapshot ??
+							emptySnapshot({
+								schemaName: levelsRoot(step.generated.snapshot.levels).name,
+								schema: levelsRoot(step.generated.snapshot.levels).schema
 							})
-							let most = 0
-							let held = 0
-							let spare: ReadonlyArray<string> = []
-							for (const file of step.files) {
-								const stated = statedLocks(meta, file)
-								assert.ok(stated !== undefined, `${file.name} states its locks`)
-								most = Math.max(most, stated)
-								for (const t of Arr.filter(ran, (r) => r.file === file.name)) {
-									held = Math.max(held, t.peak)
-									const set = Arr.findFirst(counted, (f) => f.file.name === file.name)
-									const diff = lockDifference(
-										t.names,
-										t.before,
-										set._tag === "Some" ? Arr.map([...set.value.locks], lockTargetText) : []
-									)
-									if (stated === most) {
-										spare = diff.spare
-									}
-									assert.ok(
-										t.peak <= stated,
-										`${step.generated.folder.name}/${file.name} held ${t.peak} locks, past the ${stated} its meta states; the count missed ${Arr.join(diff.missed, ", ")}`
-									)
-								}
+					)
+					const counted = fileLockSets({
+						schema: levelsRoot(step.generated.snapshot.levels).schema,
+						catalog: migrationCatalog(previous),
+						files: planFiles(step.generated.plan)
+					})
+					let most = 0
+					let held = 0
+					let spare: ReadonlyArray<string> = []
+					for (const file of step.files) {
+						const stated = statedLocks(meta, file)
+						assert.ok(stated !== undefined, `${file.name} states its locks`)
+						most = Math.max(most, stated)
+						for (const t of Arr.filter(ran, (r) => r.file === file.name)) {
+							held = Math.max(held, t.peak)
+							const set = Arr.findFirst(counted, (f) => f.file.name === file.name)
+							const diff = lockDifference(
+								t.names,
+								t.before,
+								set._tag === "Some" ? Arr.map([...set.value.locks], lockTargetText) : []
+							)
+							if (stated === most) {
+								spare = diff.spare
 							}
 							assert.ok(
-								most <= tightness * held,
-								`${step.generated.folder.name} states ${most} locks of a file, past ${tightness} times the ${held} a transaction of it held; that file's count states, past what it held, ${Arr.join(spare, ", ")}`
+								t.peak <= stated,
+								`${step.generated.folder.name}/${file.name} held ${t.peak} locks, past the ${stated} its meta states; the count missed ${Arr.join(diff.missed, ", ")}`
 							)
 						}
-					})
-				),
-				Substrate,
-				Effect.map(substrate, (taken) => taken.substrate)
+					}
+					assert.ok(
+						most <= tightness * held,
+						`${step.generated.folder.name} states ${most} locks of a file, past ${tightness} times the ${held} a transaction of it held; that file's count states, past what it held, ${Arr.join(spare, ", ")}`
+					)
+				}
+			}).pipe(
+				Effect.scoped,
+				Effect.provideServiceEffect(
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				)
 			),
 	oracle: {
 		kind: "specification",

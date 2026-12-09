@@ -91,8 +91,8 @@ export const twoWritersStampingOneClockStampEachChildsInstantsInTheOrderItsCalls
 		check:
 			({ rigged }, k: Case<StampFeature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(rigged, (taken) =>
+				rigged.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const s = yield* Substrate
@@ -266,7 +266,8 @@ export const twoWritersStampingOneClockStampEachChildsInstantsInTheOrderItsCalls
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

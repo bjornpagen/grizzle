@@ -62,8 +62,8 @@ export const aReferencesTargetWithinItsBaseIsRFC3986sTargetWhereNoDotDotClimbsPa
 		check:
 			({ fixture }, k: Case<WithinFeature>) =>
 			(batch) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(Resolutions, {}, resolutionsInstall, taken)
@@ -101,7 +101,8 @@ export const aReferencesTargetWithinItsBaseIsRFC3986sTargetWhereNoDotDotClimbsPa
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "second-implementation",

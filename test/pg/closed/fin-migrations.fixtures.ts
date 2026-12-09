@@ -316,25 +316,26 @@ export const finCase = (h: History, c: Case<FinFeature>) =>
 							(rows) => Arr.map(rows, (row) => [String(row[0]), String(row[1])] as const)
 						)
 					const insert = (r: string, probe: Row) =>
-						Effect.map(
-							Effect.result(
-								owner.query(
-									`INSERT INTO ${table(r)} (${Arr.join(
-										Arr.map(["id", "version", "parent", "at"], (f) => quoteIdent(columnOf(f))),
-										", "
-									)}) VALUES (${id}, 0::smallint, ${probe.parent}::smallint, ${probe.at}::smallint)`,
-									[]
+						owner
+							.query(
+								`INSERT INTO ${table(r)} (${Arr.join(
+									Arr.map(["id", "version", "parent", "at"], (f) => quoteIdent(columnOf(f))),
+									", "
+								)}) VALUES (${id}, 0::smallint, ${probe.parent}::smallint, ${probe.at}::smallint)`,
+								[]
+							)
+							.pipe(
+								Effect.result,
+								Effect.map((result) =>
+									Result.match(result, {
+										onSuccess: () => Option.none<string>(),
+										onFailure: (e) =>
+											Option.some(
+												e.reason._tag === "ServerError" ? e.reason.fields.code : e.reason.message
+											)
+									})
 								)
-							),
-							(result) =>
-								Result.match(result, {
-									onSuccess: () => Option.none<string>(),
-									onFailure: (e) =>
-										Option.some(
-											e.reason._tag === "ServerError" ? e.reason.fields.code : e.reason.message
-										)
-								})
-						)
+							)
 					const verdicts: Array<readonly [Option.Option<string>, Option.Option<string>]> = []
 					for (const probe of defined(h.probes[v], "a version's probes")) {
 						id += 1

@@ -5,6 +5,7 @@ import {
 	Effect,
 	FileSystem,
 	Layer,
+	Number as Num,
 	Order,
 	Redacted,
 	Result,
@@ -69,7 +70,7 @@ export type ProbeResult = {
 	readonly memory: { readonly rssBytes: number; readonly heapUsedBytes: number }
 }
 
-const round = (x: number): number => Math.round(x * 1000) / 1000
+const round = (x: number): number => Num.round(x, 3)
 const since = (start: number): number => round(performance.now() - start)
 
 /** The sample at index i of nonempty samples. */
@@ -89,7 +90,7 @@ const median = (xs: ReadonlyArray<number>): number => {
 /** The run's input, the JSON bench/cold/run.ts writes to the probe's stdin. */
 const readStdin = Effect.gen(function* () {
 	const stdio = yield* Stdio.Stdio
-	return yield* Stream.mkString(Stream.decodeText(stdio.stdin))
+	return yield* stdio.stdin.pipe(Stream.decodeText, Stream.mkString)
 })
 
 const main = Effect.gen(function* () {

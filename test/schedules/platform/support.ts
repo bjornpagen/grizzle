@@ -1892,12 +1892,13 @@ export const raceSuite = <S, const P extends string>(
 			check:
 				({ rigged }, c: Case<RaceFeature<P>>) =>
 				([, run]) =>
-					Effect.scoped(
-						Effect.flatMap(rigged, (taken) =>
+					rigged.pipe(
+						Effect.flatMap((taken) =>
 							Effect.flatMap(racesIn(taken), (installed) =>
 								Effect.provideService(runRace(installed, run, c), Substrate, taken.substrate)
 							)
-						)
+						),
+						Effect.scoped
 					),
 			oracle: {
 				kind: "second-implementation",

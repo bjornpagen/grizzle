@@ -670,11 +670,9 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 							),
 							byId
 						),
-						waiting: Option.getOrUndefined(
-							Option.map(
-								Arr.findFirst(read, (l) => !l.granted),
-								(l) => l.lock
-							)
+						waiting: Arr.findFirst(read, (l) => !l.granted).pipe(
+							Option.map((l) => l.lock),
+							Option.getOrUndefined
 						)
 					}
 				})

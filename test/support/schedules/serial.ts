@@ -283,10 +283,14 @@ export const runSerialRace = <A, E>(
 		const alone = (t: RaceTxn<A>): Effect.Effect<Shown<A>> =>
 			t.kind === "direct"
 				? directAlone(t)
-				: Effect.map(Effect.result(untilAnswered(t.call)), (r): Shown<A> =>
-						Result.isSuccess(r)
-							? { kind: "answered", answer: r.success.answered }
-							: { kind: "failed", what: r.failure._tag }
+				: t.call.pipe(
+						untilAnswered,
+						Effect.result,
+						Effect.map((r): Shown<A> =>
+							Result.isSuccess(r)
+								? { kind: "answered", answer: r.success.answered }
+								: { kind: "failed", what: r.failure._tag }
+						)
 					)
 		const referenceOf = (order: ReadonlyArray<string>): Effect.Effect<Reference<A>, E | SqlError> =>
 			Effect.gen(function* () {
@@ -413,10 +417,14 @@ export const runSerialRace = <A, E>(
 				steps: [
 					{
 						label: t.label,
-						outcome: Effect.map(Effect.result(untilAnswered(t.call)), (r) => {
-							seen.set(t.session, r)
-							return succeeded
-						}),
+						outcome: t.call.pipe(
+							untilAnswered,
+							Effect.result,
+							Effect.map((r) => {
+								seen.set(t.session, r)
+								return succeeded
+							})
+						),
 						footprint: t.footprint
 					}
 				],

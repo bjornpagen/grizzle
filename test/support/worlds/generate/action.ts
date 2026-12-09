@@ -12,7 +12,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { WILD_KINDS } from "@bjornpagen/testing/lsw"
 import type { Source } from "@bjornpagen/testing/source"
-import { Array as Arr, Option, pipe, Record } from "effect"
+import { Array as Arr, Number as Num, Option, pipe, Record } from "effect"
 import { valueText } from "#test/support/laws/model.ts"
 import {
 	fieldsOfSource,
@@ -1197,7 +1197,7 @@ const validShare = (
 		(strata.live.length > 0 ? validity.live : 0) +
 		(strata.stale.length > 0 ? validity.stale : 0) +
 		(strata.wild.length > 0 ? validity.wild : 0)
-	return total === 0 ? (strata.live.length > 0 ? 1 : 0) : offered / total
+	return Num.divide(offered, total).pipe(Option.getOrElse(() => (strata.live.length > 0 ? 1 : 0)))
 }
 
 /** The move that opens a session a session kind can name: a Db for a Db's call, close or interrupt, a direct transaction for a statement or its end. */
@@ -1226,7 +1226,7 @@ export const withOpener = (kind: ActionKind): Arr.NonEmptyReadonlyArray<ActionKi
 /** The live share of the run's validity weights: all of them when none is weighted. */
 const liveShare = (validity: Weights["validity"]): number => {
 	const total = validity.live + validity.stale + validity.wild
-	return total === 0 ? 1 : validity.live / total
+	return Num.divide(validity.live, total).pipe(Option.getOrElse(() => 1))
 }
 
 /** Whether a role does what a Db's call of a kind asks of it: writes something for an apply. */

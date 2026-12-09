@@ -2,7 +2,14 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int, recorded, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, Order, type Ordering as Ord, String as Str } from "effect"
+import {
+	Array as Arr,
+	Number as EffectNumber,
+	Option,
+	Order,
+	type Ordering as Ord,
+	String as Str
+} from "effect"
 import { digestOf } from "#adapter/public/domain.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Logic, Num, Type } from "#compiler/public/compute.ts"
@@ -449,8 +456,7 @@ export const replySpace = recorded(replyGen, keptReplies)
 
 /** Whether a text is a word: one to eight lowercase ASCII letters. */
 const wordAdmits = (text: string): boolean =>
-	text.length >= 1 &&
-	text.length <= 8 &&
+	EffectNumber.between(text.length, { minimum: 1, maximum: 8 }) &&
 	Arr.every(Str.split(text, ""), (ch) => ch >= "a" && ch <= "z")
 
 /** A field's value as a message reads it: -0 apart from 0. */

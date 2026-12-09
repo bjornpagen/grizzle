@@ -149,9 +149,9 @@ const runRead = (
 				runFramed(session, dbReadFrame(ctx, call.advice), [opened.statement]),
 				readFailureOf(ctx)
 			)
-			return yield* Effect.mapError(
-				Effect.fromResult(opened.end()),
-				(reason) => new ReadFailure({ reason })
+			return yield* opened.end().pipe(
+				Effect.fromResult,
+				Effect.mapError((reason) => new ReadFailure({ reason }))
 			)
 		})
 	)

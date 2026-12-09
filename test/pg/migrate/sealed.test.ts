@@ -28,15 +28,15 @@ export const aMigrationThatSealsAUnitFoundsEveryUnitItFindsStoredAndOneThatUnsea
 		check:
 			({ substrate }, c: Case<Turn>) =>
 			(turn) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							c.note(turn)
-							yield* migrateTurn(turn)
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.gen(function* () {
+					c.note(turn)
+					yield* migrateTurn(turn)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

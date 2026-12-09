@@ -171,10 +171,11 @@ const repeatOf = (k: FreshCase): Option.Option<{ readonly appended: InstanceRow 
 				Arr.some(k.rows, (row) =>
 					Arr.some(row.memberOf, (m) => m.family === f && m.owner === owner.id)
 				)
-					? Option.toArray(
-							Option.map(appendedBeside(k.spec, k.rows, f, owner.id), (appended) => ({
+					? appendedBeside(k.spec, k.rows, f, owner.id).pipe(
+							Option.map((appended) => ({
 								appended
-							}))
+							})),
+							Option.toArray
 						)
 					: []
 			)

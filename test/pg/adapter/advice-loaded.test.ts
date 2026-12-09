@@ -40,14 +40,13 @@ export const aSessionWithoutPlanAdviceRunsNothing = property.exhaust(finite(advi
 	check:
 		({ substrate }) =>
 		(x) =>
-			Effect.provideServiceEffect(
-				Effect.scoped(
-					Effect.map(runCase(x), (ran) =>
-						assert.deepEqual(ran, { outcome: expectedOf(x), left: leftOf(x) })
-					)
-				),
-				Substrate,
-				Effect.map(substrate, (taken) => taken.substrate)
+			runCase(x).pipe(
+				Effect.map((ran) => assert.deepEqual(ran, { outcome: expectedOf(x), left: leftOf(x) })),
+				Effect.scoped,
+				Effect.provideServiceEffect(
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				)
 			),
 	oracle: {
 		kind: "specification",

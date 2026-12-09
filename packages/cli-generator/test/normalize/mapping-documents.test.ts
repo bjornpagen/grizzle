@@ -64,8 +64,8 @@ export const mappingDocuments = property.exhaust(finite(mappingSpace), {
 		},
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
-			original: 'fragmentPointer(Option.getOrElse(fragment, () => ""))',
-			replacement: 'fragmentPointer(Option.getOrElse(fragment, () => "#"))',
+			original: 'Option.getOrElse(() => ""),\n\t\t\t\t\tfragmentPointer,',
+			replacement: 'Option.getOrElse(() => "#"),\n\t\t\t\t\tfragmentPointer,',
 			why: "A URI with no fragment names nothing, so a mapping naming a fragment document whole is refused as DSC-03 or DSC-04; the property fails."
 		},
 		{

@@ -90,8 +90,8 @@ export const numericPowerAgainstPostgreSQL19AgreesOnTheValueDisplayScaleAndFailu
 		check:
 			({ evaluator }, c: Case<PowerFeature>) =>
 			(batch) =>
-				Effect.scoped(
-					Effect.flatMap(evaluator, ({ session: db, value: s }) =>
+				evaluator.pipe(
+					Effect.flatMap(({ session: db, value: s }) =>
 						Effect.gen(function* () {
 							let refused = 0
 							const cases: Array<EvalCase> = []
@@ -161,7 +161,8 @@ export const numericPowerAgainstPostgreSQL19AgreesOnTheValueDisplayScaleAndFailu
 								c.note("underflow to zero")
 							}
 						})
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "postgresql",
@@ -204,8 +205,8 @@ export const numericPowerAgainstPostgreSQL19NeverProvesAPowerOverAGuardedBaseTha
 		check:
 			({ evaluator }, c: Case<GuardedFeature>) =>
 			(batch) =>
-				Effect.scoped(
-					Effect.flatMap(evaluator, ({ session: db, value: s }) =>
+				evaluator.pipe(
+					Effect.flatMap(({ session: db, value: s }) =>
 						Effect.gen(function* () {
 							const proved = Arr.flatMap(batch, (g) => {
 								const x = v("x", testPg.computedNumeric)
@@ -262,7 +263,8 @@ export const numericPowerAgainstPostgreSQL19NeverProvesAPowerOverAGuardedBaseTha
 							})
 							assert.deepEqual(failed, [])
 						})
-					)
+					),
+					Effect.scoped
 				),
 		oracle: { kind: "postgresql", name: "power's failure at the guard's ends" },
 		budget: { floor: 1 },
@@ -300,11 +302,10 @@ export const numericPowerAgainstPostgreSQL19NeverProvesAFloatPowerOverBasesOfEve
 		check:
 			({ evaluator }, c: Case<FloatFeature>) =>
 			(batch) =>
-				Effect.scoped(
-					Effect.flatMap(evaluator, ({ session: db, value: s }) =>
+				evaluator.pipe(
+					Effect.flatMap(({ session: db, value: s }) =>
 						Effect.gen(function* () {
 							const expr = floatPowerExpr
-
 							const runs: Array<{
 								readonly pair: FloatPower
 								readonly admitted: boolean
@@ -369,7 +370,8 @@ export const numericPowerAgainstPostgreSQL19NeverProvesAFloatPowerOverBasesOfEve
 							})
 							assert.deepEqual(failed, [])
 						})
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "postgresql",

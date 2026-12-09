@@ -321,14 +321,10 @@ export const runAdmitted = (
 			const executionsIn = (flight: Flight): Flight =>
 				Arr.filter(flight, (q) => forms.has(q.text.name))
 			const facts = Arr.map(indices(c.facts), (i) => wideFact(c.body, i, BigInt(i)))
-			const applied = yield* Effect.result(
-				writeAnswerOf(
-					writeOnce(memberCalls(ctx, loaded))({
-						params: { named: Arr.map(c.named, (code) => ({ code })) },
-						facts: { insert: { Wide: facts } }
-					})
-				)
-			)
+			const applied = yield* writeOnce(memberCalls(ctx, loaded))({
+				params: { named: Arr.map(c.named, (code) => ({ code })) },
+				facts: { insert: { Wide: facts } }
+			}).pipe(writeAnswerOf, Effect.result)
 			const [batched] = Arr.filter(Arr.map(flights, executionsIn), Arr.isReadonlyArrayNonEmpty)
 			const executions = batched ?? []
 			assert.ok(
@@ -394,8 +390,9 @@ export const runAdmitted = (
 			)
 			assert.deepEqual(stored, [["0", "0"]], `${Formatter.format(c)}: nothing is written`)
 			for (const [at, execution] of executions.entries()) {
-				const alone = yield* Effect.scoped(
-					Effect.flatMap(Effect.orDie(db.ctx.pool.lease), (session) =>
+				const alone = yield* db.ctx.pool.lease.pipe(
+					Effect.orDie,
+					Effect.flatMap((session) =>
 						Effect.result(
 							runFramed(
 								session,
@@ -406,7 +403,8 @@ export const runAdmitted = (
 								[execution]
 							)
 						)
-					)
+					),
+					Effect.scoped
 				)
 				if (Result.isSuccess(alone) || alone.failure._tag !== "BatchRefused") {
 					return assert.fail(

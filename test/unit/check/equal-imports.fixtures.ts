@@ -5,7 +5,7 @@
 
 import type { CallCounter } from "@bjornpagen/testing/calls"
 import { element, finite, type Gen, subarray } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Formatter, Order, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num, Order, String as Str } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
@@ -240,7 +240,7 @@ const isDigesting = (file: string): boolean => Str.endsWith("core/fingerprint.ts
 /** The calls of the identity digests' functions while `check` runs: its digesting, counted, never timed. */
 export const digestingOf = (check: () => LogicalQuery): Effect.Effect<number, never, CallCounter> =>
 	Effect.map(everyCallCount(Effect.sync(check), isDigesting), ([, counts]) =>
-		Arr.reduce([...counts.values()], 0, (sum, n) => sum + n)
+		Num.sumAll(counts.values())
 	)
 
 /** The nodes of a checked program's DAG. */

@@ -222,16 +222,16 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 												(events) => rawError(events).kind
 											)
 										}
-										return Effect.map(
-											Effect.provideContext(watched(file, token, "tagged", input), dbContext),
-											(events) => {
+										return watched(file, token, "tagged", input).pipe(
+											Effect.provideContext(dbContext),
+											Effect.map((events) => {
 												const [only, ...more] = events
 												assert.ok(
 													only?._tag === "error" && more.length === 0,
 													`a refused input's watch answers its one error, no reset before it: ${Formatter.format(Arr.map(events, (e) => e._tag))}`
 												)
 												return only.error._tag
-											}
+											})
 										)
 									}
 									case "a stored note's id":

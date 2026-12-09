@@ -218,7 +218,10 @@ const serveConnection = <O extends string, C>(
 					case "complete": {
 						const request: RecordedRequest<O> = { ...parsed.value, origin, connection }
 						const path = pathOf(request.target)
-						const attempt = Option.getOrElse(MutableHashMap.get(session.attempts, path), () => 0)
+						const attempt = session.attempts.pipe(
+							MutableHashMap.get(path),
+							Option.getOrElse(() => 0)
+						)
 						MutableHashMap.set(session.attempts, path, attempt + 1)
 						session.requests.push(request)
 						const scripted = session.script(request, attempt)

@@ -90,7 +90,10 @@ export const aCarrierReadPerRowOfAnotherRelationIsOneFunctionScan = property.exh
 						`EXPLAIN (FORMAT JSON) SELECT t.k, (SELECT pg_catalog.count(*) FROM (${values}) AS q WHERE q."c2" = t.k) FROM ${table} AS t`,
 						[]
 					)
-					const plan = succeeded(Result.mapError(parsePlanTree(rows[0]?.[0]), (f) => f.message))
+					const plan = parsePlanTree(rows[0]?.[0]).pipe(
+						Result.mapError((f) => f.message),
+						succeeded
+					)
 					const perRow = underSubPlans(plan, false)
 					assert.ok(
 						Arr.some(perRow, (n) => n.nodeType === "Function Scan"),
@@ -124,13 +127,15 @@ const readAdvice = "NO_GATHER(r)"
 
 /** The advice PostgreSQL's plan of `cell` answers each supplied atom with, as `<atom> <match>`. */
 const suppliedIn = (cell: unknown): ReadonlyArray<string> =>
-	Arr.map(
-		Option.getOrElse(
-			succeeded(Result.mapError(advisedPlanOf(cell), (f) => f.message)).supplied,
-			Arr.empty<Supplied>
-		),
-		(s) => `${s.atom.text} ${s.feedback.match}`
-	)
+	advisedPlanOf(cell)
+		.pipe(
+			Result.mapError((f) => f.message),
+			succeeded
+		)
+		.supplied.pipe(
+			Option.getOrElse(Arr.empty<Supplied>),
+			Arr.map((s) => `${s.atom.text} ${s.feedback.match}`)
+		)
 
 /**
  * A carrier's read is planned apart under the alias its reader reads it by, so advice naming the read by that alias,

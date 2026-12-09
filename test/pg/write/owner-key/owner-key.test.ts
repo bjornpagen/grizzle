@@ -40,15 +40,14 @@ export const insertsIntoAFamilyOwnersPrimaryKeyAgreeWithTheKeysModelOnDrawnStore
 		check:
 			({ fixture }, cx: Case<OwnerFeature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(Owners, {}, ownersInstall, taken)
 								const names = namesOf(o.installed)
 								return yield* Effect.gen(function* () {
 									const db = yield* Db.open(o.served.login.roles.app, {})
-
 									const stored = storedOf(c.stored)
 									const requested = unique(Arr.map(c.requested, (r) => requestedOf(stored, r)))
 									const members = membersOf(stored)
@@ -169,7 +168,8 @@ export const insertsIntoAFamilyOwnersPrimaryKeyAgreeWithTheKeysModelOnDrawnStore
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "second-implementation",

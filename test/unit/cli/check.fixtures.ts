@@ -309,7 +309,7 @@ export const fsNeed = {
 			onFailure: (error) =>
 				NeedFailed.make({
 					need: "test/unit/cli/check.fixtures.ts fsNeed",
-					message: Cause.pretty(Cause.fail(error))
+					message: error.pipe(Cause.fail, Cause.pretty)
 				}),
 			onSuccess: (made) => Effect.succeed(made)
 		})

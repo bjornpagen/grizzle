@@ -24,10 +24,11 @@ import {
 	Cause,
 	Effect,
 	Exit,
+	Number as Num,
 	Option,
 	Record as Rec,
-	String as Str,
-	Stream
+	Stream,
+	String as Str
 } from "effect"
 import * as Read from "#runtime-src/runtime/read.ts"
 import {
@@ -495,7 +496,10 @@ export const referenceRead = (body: Uint8Array, bound: number): Reading => {
 				}
 				buffers.id = Option.some(text.value)
 			} else if (Option.contains(name, "retry")) {
-				buffers.retry = Option.orElse(Option.flatMap(text, retryDigits), () => buffers.retry)
+				buffers.retry = text.pipe(
+					Option.flatMap(retryDigits),
+					Option.orElse(() => buffers.retry)
+				)
 			}
 		}
 	}
@@ -530,9 +534,9 @@ export const sourceReading = (framed: Framing): Reading => {
 		const id = Option.orElse(event.id, () => lastId)
 		lastId = id
 		events.push({
-			type: Option.getOrElse(
-				Option.filter(event.type, (type) => type !== ""),
-				() => "message"
+			type: event.type.pipe(
+				Option.filter((type) => type !== ""),
+				Option.getOrElse(() => "message")
 			),
 			data: Arr.join(data.value, "\n"),
 			id,
@@ -571,7 +575,9 @@ export const parseFeatures = (
 		],
 		[
 			"character split across chunks",
-			Arr.some(starts, (start) => cutInside(start, (_, at) => at >= 0x80 && at <= 0xbf))
+			Arr.some(starts, (start) =>
+				cutInside(start, (_, at) => Num.between(at, { minimum: 0x80, maximum: 0xbf }))
+			)
 		],
 		["multi-line data", Arr.some(sources, (event) => event.data.length > 1)],
 		["default type", Arr.some(reference.events, (event) => event.type === "message")],

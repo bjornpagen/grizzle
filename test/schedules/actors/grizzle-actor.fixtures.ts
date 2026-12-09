@@ -72,11 +72,14 @@ export const interruptedCall = (
 	Effect.gen(function* () {
 		yield* admin.queryValues(lockStatement, [key])
 		const call = yield* Effect.forkChild(
-			Effect.scoped(Effect.flatMap(pool.lease, (session) => rowsOn(session, lockStatement, [key]))),
+			pool.lease.pipe(
+				Effect.flatMap((session) => rowsOn(session, lockStatement, [key])),
+				Effect.scoped
+			),
 			{ startImmediately: true }
 		)
 		const waited = yield* waitingBackend(admin, actor)
-		yield* Effect.andThen(Fiber.interrupt(call), Fiber.await(call))
+		yield* call.pipe(Fiber.interrupt, Effect.andThen(Fiber.await(call)))
 		yield* admin.queryValues(
 			"SELECT pg_catalog.pg_advisory_unlock(pg_catalog.hashtext($1::text))::text",
 			[key]

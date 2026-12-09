@@ -956,17 +956,13 @@ const windowReader = (
 	}))
 	return (anchor: Anchor, size: number): Effect.Effect<Windowed, ReadError> =>
 		Effect.gen(function* () {
-			const inputs = yield* Effect.fromResult(
-				Result.mapError(
-					executionInputs(paramCodecs(runtime.params, codes), params),
-					(reason) => new ReadFailure({ reason })
-				)
+			const inputs = yield* executionInputs(paramCodecs(runtime.params, codes), params).pipe(
+				Result.mapError((reason) => new ReadFailure({ reason })),
+				Effect.fromResult
 			)
-			const call = yield* Effect.fromResult(
-				Result.mapError(
-					windowCall({ anchor, size }, runtime.anchors),
-					(reason) => new ReadFailure({ reason })
-				)
+			const call = yield* windowCall({ anchor, size }, runtime.anchors).pipe(
+				Result.mapError((reason) => new ReadFailure({ reason })),
+				Effect.fromResult
 			)
 			const program = runtime.artifact.requests[call.variant]
 			const statement = yield* Effect.mapError(
@@ -984,9 +980,9 @@ const windowReader = (
 			for (const row of raw) {
 				intake.take(row)
 			}
-			yield* Effect.mapError(
-				Effect.fromResult(intake.end()),
-				(reason) => new ReadFailure({ reason })
+			yield* intake.end().pipe(
+				Effect.fromResult,
+				Effect.mapError((reason) => new ReadFailure({ reason }))
 			)
 			const sent = partRuns(program.run.parts, raw)
 			const delivery = program.delivery

@@ -204,14 +204,12 @@ const namedByType = (v: Pick<Declarations, "headings">, t: TypeSketch): Readonly
 const returnsAnArgument = (args: FunctionSketch["args"], returns: TypeSketch): string | undefined =>
 	returns.kind === "value"
 		? undefined
-		: Option.getOrUndefined(
-				Option.map(
-					Arr.findFirst(
-						args,
-						(a) => a.type.kind === returns.kind && a.type.heading === returns.heading
-					),
-					(a) => a.name
-				)
+		: Arr.findFirst(
+				args,
+				(a) => a.type.kind === returns.kind && a.type.heading === returns.heading
+			).pipe(
+				Option.map((a) => a.name),
+				Option.getOrUndefined
 			)
 
 /** The headings a signature names: those its arguments and result are rows or a row of, and those their fields name. */

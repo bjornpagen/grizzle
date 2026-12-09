@@ -24,7 +24,7 @@ type ParameterSketch = Readonly<{ refused: boolean; required: boolean }>
  * A document of `line` whose paths each reference one path item, `#/components/pathItems/Shared`, its `get` declaring
  * `parameters`, beside a path item written in place under `/z` that declares the same.
  */
-export type SharedSketch = Readonly<{
+type SharedSketch = Readonly<{
 	line: SpecLine
 	paths: ReadonlyArray<string>
 	inPlace: boolean
@@ -79,7 +79,7 @@ const documentOf = (sketch: SharedSketch): Json =>
 	})
 
 /** An operation by its path and origin pointer; a diagnostic by its code, pointer and the operation it names. */
-export type SharedModel = Readonly<{
+type SharedModel = Readonly<{
 	operations: ReadonlyArray<readonly [path: string, origin: string]>
 	diagnostics: ReadonlyArray<readonly [code: string, pointer: string, operation: string]>
 }>

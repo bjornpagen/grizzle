@@ -70,10 +70,12 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 		check:
 			({ substrate }, c: Case<DeltaFeature>) =>
 			(value) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(deltaRun(value, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				deltaRun(value, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "postgresql",

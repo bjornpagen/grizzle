@@ -811,15 +811,15 @@ const oidsOf = (schemaName: string, names: ReadonlyArray<string>) =>
 		const substrate = yield* Substrate
 		const schemaIdent = identifierOf(identity.schema(parsedSchemaName(schemaName)))
 		return yield* Effect.forEach(names, (name) =>
-			Effect.map(
-				Effect.orDie(
-					substrate.admin.queryValues(
-						`SELECT '${quoteIdent(schemaIdent)}.${quoteIdent(identifierOf(identity.table(parsedName(name))))}'::regclass::oid::int8::text`,
-						[]
-					)
-				),
-				(rows) => defined(texts(rows)[0], `${name}'s OID`)
-			)
+			substrate.admin
+				.queryValues(
+					`SELECT '${quoteIdent(schemaIdent)}.${quoteIdent(identifierOf(identity.table(parsedName(name))))}'::regclass::oid::int8::text`,
+					[]
+				)
+				.pipe(
+					Effect.orDie,
+					Effect.map((rows) => defined(texts(rows)[0], `${name}'s OID`))
+				)
 		)
 	})
 
@@ -828,7 +828,7 @@ const readTables = (oids: ReadonlyArray<string>) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const values = (sql: string) =>
-			Effect.map(Effect.orDie(substrate.admin.queryValues(sql, [])), texts)
+			substrate.admin.queryValues(sql, []).pipe(Effect.orDie, Effect.map(texts))
 		return yield* Effect.forEach(oids, (oid) =>
 			Effect.gen(function* () {
 				const named = yield* values(`SELECT ${oid}::oid::regclass::text`)
@@ -1588,11 +1588,14 @@ export const changeCase = (c: ChangeCase, k: Case<ChangeFeature>) =>
 				...Arr.map(family.folds, (f) => identifierOf(f.law))
 			])
 			assert.ok(
-				Option.exists(refusedIn(failure), Str.endsWith("_step_3")),
+				failure.pipe(refusedIn, Option.exists(Str.endsWith("_step_3"))),
 				`the refusal names the third folder: ${failure.message}`
 			)
 			assert.ok(
-				Arr.some(migrationRefusedLaws(failure), (law) => laws.has(law)),
+				failure.pipe(
+					migrationRefusedLaws,
+					Arr.some((law) => laws.has(law))
+				),
 				`the refusal names the regrouped family's law or its fold's: ${failure.message}`
 			)
 			return

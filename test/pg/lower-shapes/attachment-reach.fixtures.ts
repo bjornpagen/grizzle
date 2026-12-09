@@ -220,7 +220,7 @@ const reachReads = {
 		heldForOne: (): ReadonlyArray<string> => []
 	}
 } as const
-export type ReachRead = keyof typeof reachReads
+type ReachRead = keyof typeof reachReads
 
 /**
  * One case of `which` in its one transaction, which the case's end rolls back: the read sitting's learner and `learners`

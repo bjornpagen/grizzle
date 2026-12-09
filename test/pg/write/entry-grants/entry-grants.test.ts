@@ -53,8 +53,8 @@ export const aWriteThroughAColumnGrantedQueryEntryReadsAndWritesOnlyWhatItsGrant
 		check:
 			({ notes }, c: Case<Write>) =>
 			(write) =>
-				Effect.scoped(
-					Effect.flatMap(notes, (taken) =>
+				notes.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
@@ -80,19 +80,17 @@ export const aWriteThroughAColumnGrantedQueryEntryReadsAndWritesOnlyWhatItsGrant
 									const db = yield* Db.open(served.login.roles.writer, {
 										token: tokenOf({ sub: 1 })
 									})
-									return yield* Effect.result(
-										writeAnswerOf(
-											model.op === "put"
-												? db.workload.put.once({
-														params: {},
-														facts: { put: { MyNote: [model.fact] } }
-													})
-												: db.workload.remove.once({
-														params: {},
-														facts: { delete: { MyNote: [model.fact] } }
-													})
-										)
-									)
+									return yield* (
+										model.op === "put"
+											? db.workload.put.once({
+													params: {},
+													facts: { put: { MyNote: [model.fact] } }
+												})
+											: db.workload.remove.once({
+													params: {},
+													facts: { delete: { MyNote: [model.fact] } }
+												})
+									).pipe(writeAnswerOf, Effect.result)
 								}).pipe(withLayer(served.layer))
 								if (Result.isFailure(applied)) {
 									return assert.fail(
@@ -115,7 +113,8 @@ export const aWriteThroughAColumnGrantedQueryEntryReadsAndWritesOnlyWhatItsGrant
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

@@ -88,8 +88,9 @@ const makeLiveSource = (
 			return Effect.succeed(unsourced)
 		case "source":
 			return Effect.gen(function* () {
-				const decoder = yield* Effect.fromResult(
-					Result.mapError(connectionRole(parsed, liveConfig, source.stem), refusedConfig)
+				const decoder = yield* connectionRole(parsed, liveConfig, source.stem).pipe(
+					Result.mapError(refusedConfig),
+					Effect.fromResult
 				)
 				const slot = liveSlotOf(source.stem, parsed.database)
 				const fanout = yield* fanoutSource({

@@ -53,91 +53,91 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 		check:
 			({ substrate }, c: Case<DataStep>) =>
 			(step) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							c.note(step)
-							if (step === "at a draft's slot") {
-								const d = yield* draftedSlot
-								const drafted = yield* Effect.result(d.migrate)
-								assert.ok(
-									drafted._tag === "Success",
-									"the draft with the data step at its slot applies"
-								)
-								const emptied = yield* d.held
-								assert.deepEqual(emptied, ["00000000"], "the row holds the empty set")
-								yield* Effect.orDie(expectSqlstate(d.ownerUpdate, sqlstates.insufficientPrivilege))
-								return
-							}
-							if (step === "before a roster shrink") {
-								const d = yield* shrinkAfterDataStep
-								const shrunk = yield* Effect.result(d.migrate)
-								assert.ok(shrunk._tag === "Success", "the data step and the removal after it apply")
-								const right = yield* d.held
-								assert.deepEqual(right, ["01000000"], "the row holds Right alone")
-								yield* Effect.orDie(expectSqlstate(d.ownerUpdate, sqlstates.insufficientPrivilege))
-								return
-							}
-							if (step === "before a level drop") {
-								const d = yield* levelDropAfterDataStep
-								const dropped = yield* Effect.result(d.migrate)
-								assert.ok(
-									dropped._tag === "Success",
-									`the data step on the level and the level's drop after it apply: ${dropped._tag === "Failure" ? dropped.failure.message : ""}`
-								)
-								const stands = yield* d.levelStands
-								assert.ok(!stands, "the level is dropped")
-								return
-							}
-							const s = yield* guardedInstall(step)
-							const outcome = yield* Effect.result(s.migrate)
-							switch (step) {
-								case "commits": {
-									assert.ok(outcome._tag === "Success", "the data step applies")
-									const emptied = yield* s.held
-									assert.deepEqual(emptied, ["00000000"], "the row holds the empty set")
-									break
-								}
-								case "fails": {
-									assert.ok(outcome._tag === "Failure", "the failing data step stops the migration")
-									const reason = outcome.failure.reason
-									assert.ok(
-										reason._tag === "StatementFailed" && reason.statement === 2,
-										"at the step's statement that failed"
-									)
-									const kept = yield* s.held
-									assert.deepEqual(kept, ["11000000"], "the row holds its set as before")
-									break
-								}
-								case "refused lifting its guards": {
-									assert.ok(outcome._tag === "Failure", "the refused bracket stops the migration")
-									const reason = outcome.failure.reason
-									assert.ok(
-										reason._tag === "BracketFailed" && reason.failure._tag === "LockTableExhausted",
-										`the refusal is the bracket's, the lock table exhausted: ${outcome.failure.message}`
-									)
-									const kept = yield* s.held
-									assert.deepEqual(kept, ["11000000"], "the row holds its set as before")
-									break
-								}
-								case "alone": {
-									assert.ok(outcome._tag === "Failure", "the guard refuses a statement run alone")
-									const error = outcome.failure
-									assert.ok(
-										error.reason._tag === "GuardedTableUnbracketed" &&
-											error.reason.table === `${s.table.schema}.${s.table.name}`,
-										`the migration names the guarded table: ${error.message}`
-									)
-									const unwritten = yield* s.held
-									assert.deepEqual(unwritten, ["11000000"], "the row holds its set as before")
-									break
-								}
-							}
-							yield* Effect.orDie(expectSqlstate(s.ownerUpdate, sqlstates.insufficientPrivilege))
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.gen(function* () {
+					c.note(step)
+					if (step === "at a draft's slot") {
+						const d = yield* draftedSlot
+						const drafted = yield* Effect.result(d.migrate)
+						assert.ok(
+							drafted._tag === "Success",
+							"the draft with the data step at its slot applies"
+						)
+						const emptied = yield* d.held
+						assert.deepEqual(emptied, ["00000000"], "the row holds the empty set")
+						yield* Effect.orDie(expectSqlstate(d.ownerUpdate, sqlstates.insufficientPrivilege))
+						return
+					}
+					if (step === "before a roster shrink") {
+						const d = yield* shrinkAfterDataStep
+						const shrunk = yield* Effect.result(d.migrate)
+						assert.ok(shrunk._tag === "Success", "the data step and the removal after it apply")
+						const right = yield* d.held
+						assert.deepEqual(right, ["01000000"], "the row holds Right alone")
+						yield* Effect.orDie(expectSqlstate(d.ownerUpdate, sqlstates.insufficientPrivilege))
+						return
+					}
+					if (step === "before a level drop") {
+						const d = yield* levelDropAfterDataStep
+						const dropped = yield* Effect.result(d.migrate)
+						assert.ok(
+							dropped._tag === "Success",
+							`the data step on the level and the level's drop after it apply: ${dropped._tag === "Failure" ? dropped.failure.message : ""}`
+						)
+						const stands = yield* d.levelStands
+						assert.ok(!stands, "the level is dropped")
+						return
+					}
+					const s = yield* guardedInstall(step)
+					const outcome = yield* Effect.result(s.migrate)
+					switch (step) {
+						case "commits": {
+							assert.ok(outcome._tag === "Success", "the data step applies")
+							const emptied = yield* s.held
+							assert.deepEqual(emptied, ["00000000"], "the row holds the empty set")
+							break
+						}
+						case "fails": {
+							assert.ok(outcome._tag === "Failure", "the failing data step stops the migration")
+							const reason = outcome.failure.reason
+							assert.ok(
+								reason._tag === "StatementFailed" && reason.statement === 2,
+								"at the step's statement that failed"
+							)
+							const kept = yield* s.held
+							assert.deepEqual(kept, ["11000000"], "the row holds its set as before")
+							break
+						}
+						case "refused lifting its guards": {
+							assert.ok(outcome._tag === "Failure", "the refused bracket stops the migration")
+							const reason = outcome.failure.reason
+							assert.ok(
+								reason._tag === "BracketFailed" && reason.failure._tag === "LockTableExhausted",
+								`the refusal is the bracket's, the lock table exhausted: ${outcome.failure.message}`
+							)
+							const kept = yield* s.held
+							assert.deepEqual(kept, ["11000000"], "the row holds its set as before")
+							break
+						}
+						case "alone": {
+							assert.ok(outcome._tag === "Failure", "the guard refuses a statement run alone")
+							const error = outcome.failure
+							assert.ok(
+								error.reason._tag === "GuardedTableUnbracketed" &&
+									error.reason.table === `${s.table.schema}.${s.table.name}`,
+								`the migration names the guarded table: ${error.message}`
+							)
+							const unwritten = yield* s.held
+							assert.deepEqual(unwritten, ["11000000"], "the row holds its set as before")
+							break
+						}
+					}
+					yield* Effect.orDie(expectSqlstate(s.ownerUpdate, sqlstates.insufficientPrivilege))
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

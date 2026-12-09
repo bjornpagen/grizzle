@@ -286,7 +286,7 @@ export const queryEntryTotalityAdmitsEveryDefinitionAProgramAdmitsAsAQueryEntryA
 					)
 					assert.ok(isQuery(rebuilt), `${d.name}'s definition is a Query`)
 					const entries: AnyRole = role(gen.value, "entries", { Entry: rebuilt })
-					const entry = defined(Option.getOrUndefined(Rec.get(entries.relations, "Entry")))
+					const entry = Rec.get(entries.relations, "Entry").pipe(Option.getOrUndefined, defined)
 					succeeded(
 						lowerQuery(
 							queryOver(entries).rule((r: RuleValue) => {

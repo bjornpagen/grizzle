@@ -180,7 +180,7 @@ const entryValue = (spec: EntrySpec): unknown => {
 			return queryOver(Reports).rule((rule: RuleValue) => {
 				const vars = varsOver(r.value, "read")
 				const fields: Readonly<Record<string, unknown>> = r.value.fields
-				const field = defined(Option.getOrUndefined(Rec.get(fields, spec.field)))
+				const field = Rec.get(fields, spec.field).pipe(Option.getOrUndefined, defined)
 				return rule
 					.match(r.value, { ...vars, [spec.field]: rule.param(spec.parameter, field) })
 					.find(Rec.filter(vars, (_, f) => f !== spec.field))

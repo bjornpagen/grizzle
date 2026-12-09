@@ -61,8 +61,8 @@ export const streamText = <E, R>(
 		const reader = utf8Chunks()
 		const read = (text: string | undefined): Effect.Effect<string, StreamNotUtf8> =>
 			Effect.mapError(Effect.fromNullishOr(text), (cause) => new StreamNotUtf8({ cause }))
-		return Stream.concat(
-			Stream.mapEffect(bytes, (chunk) => read(reader.chunk(chunk))),
-			Stream.fromEffect(Effect.suspend(() => read(reader.end())))
+		return bytes.pipe(
+			Stream.mapEffect((chunk) => read(reader.chunk(chunk))),
+			Stream.concat(Stream.fromEffect(Effect.suspend(() => read(reader.end()))))
 		)
 	})

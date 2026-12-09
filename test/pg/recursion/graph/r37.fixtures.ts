@@ -2,7 +2,7 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { array, type Gen, int, map, oneOf } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
+import { Array as Arr, Number as Num } from "effect"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { Term } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -171,6 +171,6 @@ const below = (from: Term<number, unknown, unknown, "int4">) =>
  * one. Each such row is an edge of a page root's chain, and each of those edges leads to one vertex below its root, so
  * they number the page's closures: the sum of its chains' depths. The forest's other edges are never read.
  */
-export const pageEdges = (f: Forest): number => Arr.reduce(f.page, 0, (sum, depth) => sum + depth)
+export const pageEdges = (f: Forest): number => Num.sumAll(f.page)
 
 export const pageBelow = (n: number) => page(n).attach("below", (p) => below(p.id), "array")

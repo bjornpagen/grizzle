@@ -33,10 +33,12 @@ export const everySessionGrizzleOpensALoginsAndAnOwnersStartsUnderGenericPlans =
 		check:
 			({ substrate }, c) =>
 			(kind: GenericPlansFeature) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(runGenericPlans(kind, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				runGenericPlans(kind, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

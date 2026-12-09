@@ -2940,7 +2940,10 @@ export const followUpGen =
 			Arr.filter(rows, (r) => membershipIn(r, family)?.owner === row.id).length -
 			(Option.exists(removed, (m) => m.family === family) ? 1 : 0)
 		/** The row the follow-up removes, which no row it appends names as its owner. */
-		const gone = Option.getOrUndefined(Option.map(removed, (m) => m.id))
+		const gone = removed.pipe(
+			Option.map((m) => m.id),
+			Option.getOrUndefined
+		)
 		/** The ordered families of `owner` a member may be appended to: each counted family its member is a member of
 		 * holds a row the follow-up keeps, which the member names as its owner. */
 		const ordered = Arr.filter(orderedOf(owner), (g) =>
@@ -3174,7 +3177,10 @@ export const followUpRows = (
 			if (Option.exists(followUp.removed, (m) => m.id === row.id)) {
 				return []
 			}
-			const moving = Option.getOrUndefined(Option.filter(followUp.moved, (m) => m.id === row.id))
+			const moving = followUp.moved.pipe(
+				Option.filter((m) => m.id === row.id),
+				Option.getOrUndefined
+			)
 			return [
 				{
 					...row,
@@ -3543,7 +3549,10 @@ export const writesVerdict = (spec: FillSpec, writes: ReadonlyArray<SpecWrite>):
 		)
 	}
 	const undrawn = Arr.flatMap(stale, (s) =>
-		Option.toArray(Option.map(undrawnOf(s), (cause) => ({ s, cause })))
+		undrawnOf(s).pipe(
+			Option.map((cause) => ({ s, cause })),
+			Option.toArray
+		)
 	)
 	const undrawnFound = Arr.map(undrawn, ({ cause }) => cause)
 	const undrawnCauses = Arr.dedupeWith(

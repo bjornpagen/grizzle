@@ -58,24 +58,26 @@ const tagOf = (entry: Json): readonly Tag[] => {
 		return []
 	}
 
-	return Option.match(Option.filter(textOf(entry, "name"), Str.isNonEmpty), {
-		onNone: () => [],
-		onSome: (name) => {
-			const described =
-				Option.isSome(textOf(entry, "description")) || Option.isSome(textOf(entry, "summary"))
-			const kind = textOf(entry, "kind")
-			const parent = textOf(entry, "parent")
-
-			return [
-				{
-					...(described ? { docs: objectDocsOf(entry) } : {}),
-					...(Option.isSome(kind) ? { kind: kind.value } : {}),
-					name,
-					...(Option.isSome(parent) ? { parent: parent.value } : {})
-				}
-			]
-		}
-	})
+	return textOf(entry, "name").pipe(
+		Option.filter(Str.isNonEmpty),
+		Option.match({
+			onNone: () => [],
+			onSome: (name) => {
+				const described =
+					Option.isSome(textOf(entry, "description")) || Option.isSome(textOf(entry, "summary"))
+				const kind = textOf(entry, "kind")
+				const parent = textOf(entry, "parent")
+				return [
+					{
+						...(described ? { docs: objectDocsOf(entry) } : {}),
+						...(Option.isSome(kind) ? { kind: kind.value } : {}),
+						name,
+						...(Option.isSome(parent) ? { parent: parent.value } : {})
+					}
+				]
+			}
+		})
+	)
 }
 
 /** The stored definitions by their `$defs` key, in key order. */
@@ -122,10 +124,13 @@ export const normalize = Effect.fn("normalize.normalize")(function* normalize(
 	const api: Api = {
 		documents: Arr.fromIterable(resolution.documents.keys()),
 		entry: resolution.document,
-		info: Option.match(Option.filter(member("info"), isObject), {
-			onNone: () => ({}),
-			onSome: objectDocsOf
-		}),
+		info: member("info").pipe(
+			Option.filter(isObject),
+			Option.match({
+				onNone: () => ({}),
+				onSome: objectDocsOf
+			})
+		),
 		informational,
 		line: resolution.line,
 		openapi,
@@ -139,14 +144,20 @@ export const normalize = Effect.fn("normalize.normalize")(function* normalize(
 		},
 		securitySchemes: schemes.schemes,
 		servers: rootLevel.servers,
-		tags: Option.match(Option.filter(member("tags"), isArray), {
-			onNone: () => [],
-			onSome: (tags) => Arr.flatMap(tags, tagOf)
-		}),
-		webhooks: Option.match(Option.filter(member("webhooks"), isObject), {
-			onNone: () => [],
-			onSome: Record.keys
-		})
+		tags: member("tags").pipe(
+			Option.filter(isArray),
+			Option.match({
+				onNone: () => [],
+				onSome: (tags) => Arr.flatMap(tags, tagOf)
+			})
+		),
+		webhooks: member("webhooks").pipe(
+			Option.filter(isObject),
+			Option.match({
+				onNone: () => [],
+				onSome: Record.keys
+			})
+		)
 	}
 
 	return {

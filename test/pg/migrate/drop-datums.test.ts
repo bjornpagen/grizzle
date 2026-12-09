@@ -68,39 +68,39 @@ export const aDropOfAnOutOfLineDatumHoldsWhatTheLockModelCounts = property.exhau
 		check:
 			({ substrate }, c: Case<DatumKind>) =>
 			(kind) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							c.note(kind)
-							const sub = yield* Substrate
-							const schema = yield* sub.schema({ create: true, label: "drop_datums" })
-							const role = sub.owner.role
-							const tapped = yield* tappedSession({
-								cluster: sub.cluster,
-								database: sub.database,
-								role: sub.owner.role,
-								password: sub.owner.password
-							})
-							const ran: Array<ProbedTransaction> = []
-							const m = probingSession(
-								tapped.session,
-								{ database: sub.database, roles: { kind: "stems" } },
-								ran
-							)
-							yield* m.transaction(Arr.map(printed(createsOf(kind, schema), role), fileStatement))
-							yield* m.transaction(Arr.map(printed([dropOf(kind, schema)], role), fileStatement))
-							const [, probed] = ran
-							assert.ok(probed !== undefined, "the drop's transaction is probed")
-							const diff = lockDifference(probed.names, probed.before, statedTargets(kind, schema))
-							assert.deepEqual(
-								Arr.filter(diff.missed, named),
-								[],
-								`the ${kind}'s drop holds what the lock model counts of it: it held ${Arr.join(Arr.filter(probed.names, named), ", ")}`
-							)
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.gen(function* () {
+					c.note(kind)
+					const sub = yield* Substrate
+					const schema = yield* sub.schema({ create: true, label: "drop_datums" })
+					const role = sub.owner.role
+					const tapped = yield* tappedSession({
+						cluster: sub.cluster,
+						database: sub.database,
+						role: sub.owner.role,
+						password: sub.owner.password
+					})
+					const ran: Array<ProbedTransaction> = []
+					const m = probingSession(
+						tapped.session,
+						{ database: sub.database, roles: { kind: "stems" } },
+						ran
+					)
+					yield* m.transaction(Arr.map(printed(createsOf(kind, schema), role), fileStatement))
+					yield* m.transaction(Arr.map(printed([dropOf(kind, schema)], role), fileStatement))
+					const [, probed] = ran
+					assert.ok(probed !== undefined, "the drop's transaction is probed")
+					const diff = lockDifference(probed.names, probed.before, statedTargets(kind, schema))
+					assert.deepEqual(
+						Arr.filter(diff.missed, named),
+						[],
+						`the ${kind}'s drop holds what the lock model counts of it: it held ${Arr.join(Arr.filter(probed.names, named), ", ")}`
+					)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",
@@ -177,44 +177,44 @@ export const aDropHoldsNoMoreObjectsThanTheLockModelCountsForIt = property.exhau
 		check:
 			({ substrate }, c: Case<DropKind>) =>
 			(kind) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							c.note(kind)
-							const sub = yield* Substrate
-							const schema = yield* sub.schema({ create: true, label: "drop_objects" })
-							const role = sub.owner.role
-							const tapped = yield* tappedSession({
-								cluster: sub.cluster,
-								database: sub.database,
-								role: sub.owner.role,
-								password: sub.owner.password
-							})
-							const ran: Array<ProbedTransaction> = []
-							const m = probingSession(
-								tapped.session,
-								{ database: sub.database, roles: { kind: "stems" } },
-								ran
-							)
-							yield* m.transaction(
-								Arr.map(
-									[...setupOf(kind, schema), ...printed(createsOf(kind, schema), role)],
-									fileStatement
-								)
-							)
-							yield* m.transaction(Arr.map(printed([dropOf(kind, schema)], role), fileStatement))
-							const [, probed] = ran
-							assert.ok(probed !== undefined, "the drop's transaction is probed")
-							const held = heldByTheDrop(probed)
-							const counted = droppedTargets(kind, schema)
-							assert.ok(
-								held.length <= counted.length,
-								`the ${kind}'s drop holds ${String(held.length)} objects, past the ${String(counted.length)} the lock model counts for it: it held ${Arr.join(held, ", ")}; the model counts ${Arr.join(counted, ", ")}`
-							)
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.gen(function* () {
+					c.note(kind)
+					const sub = yield* Substrate
+					const schema = yield* sub.schema({ create: true, label: "drop_objects" })
+					const role = sub.owner.role
+					const tapped = yield* tappedSession({
+						cluster: sub.cluster,
+						database: sub.database,
+						role: sub.owner.role,
+						password: sub.owner.password
+					})
+					const ran: Array<ProbedTransaction> = []
+					const m = probingSession(
+						tapped.session,
+						{ database: sub.database, roles: { kind: "stems" } },
+						ran
+					)
+					yield* m.transaction(
+						Arr.map(
+							[...setupOf(kind, schema), ...printed(createsOf(kind, schema), role)],
+							fileStatement
+						)
+					)
+					yield* m.transaction(Arr.map(printed([dropOf(kind, schema)], role), fileStatement))
+					const [, probed] = ran
+					assert.ok(probed !== undefined, "the drop's transaction is probed")
+					const held = heldByTheDrop(probed)
+					const counted = droppedTargets(kind, schema)
+					assert.ok(
+						held.length <= counted.length,
+						`the ${kind}'s drop holds ${String(held.length)} objects, past the ${String(counted.length)} the lock model counts for it: it held ${Arr.join(held, ", ")}; the model counts ${Arr.join(counted, ", ")}`
+					)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

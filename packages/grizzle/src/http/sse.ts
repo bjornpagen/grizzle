@@ -45,6 +45,9 @@ export const sseStream = <E, R>(
 	events: Stream.Stream<SseEvent, E, R>,
 	heartbeatMs: number
 ): Stream.Stream<Uint8Array, E, R> =>
-	Stream.merge(Stream.map(events, sseBytes), Stream.map(Stream.tick(heartbeatMs), heartbeatBytes), {
-		haltStrategy: "left"
-	})
+	events.pipe(
+		Stream.map(sseBytes),
+		Stream.merge(Stream.map(Stream.tick(heartbeatMs), heartbeatBytes), {
+			haltStrategy: "left"
+		})
+	)

@@ -7,6 +7,7 @@ import {
 	Exit,
 	FileSystem,
 	Layer,
+	Number as Num,
 	Option,
 	Path,
 	Queue,
@@ -131,7 +132,7 @@ export const sendIn = (world: SendWorld) =>
 				columns: Effect.succeed(80),
 				display: () => Effect.void,
 				readInput: Effect.gen(function* () {
-					yield* Ref.update(prompts, (count) => count + 1)
+					yield* Ref.update(prompts, Num.increment)
 					const queue = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>()
 					yield* Queue.offerAll(queue, [key("x", Option.some("x")), key("enter", Option.none())])
 					return queue
@@ -169,13 +170,13 @@ export const sendIn = (world: SendWorld) =>
 						plain: { direct: client, environment: client }
 					}),
 					Layer.succeed(Output.ClientPolicy, { binName: "example", version: "1.2.3" }),
-					Layer.succeed(
-						Output.OutputPath,
-						Option.map(world.output, (target) => path.join(target.dir, target.name))
+					world.output.pipe(
+						Option.map((target) => path.join(target.dir, target.name)),
+						Layer.succeed(Output.OutputPath)
 					),
-					Layer.succeed(
-						Output.Force,
-						Option.exists(world.output, (target) => target.force)
+					world.output.pipe(
+						Option.exists((target) => target.force),
+						Layer.succeed(Output.Force)
 					),
 					Layer.succeed(BaseUrl.baseUrlSetting, Option.none()),
 					Layer.succeed(BaseUrl.serverSetting, world.server),

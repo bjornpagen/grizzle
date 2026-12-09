@@ -62,10 +62,12 @@ export const aServedStatementIsPlannedOnceASessionAndIsOneStatementInEverySessio
 		check:
 			({ substrate }, c) =>
 			(calls) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(runCalls(calls, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				runCalls(calls, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "postgresql",
@@ -103,10 +105,12 @@ export const aLoginBelowARulesLevelHasEachWriteOfATableTheRuleReadsJudgedByIt = 
 		check:
 			({ substrate }, c) =>
 			(below) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(runBelow(below, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				runBelow(below, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

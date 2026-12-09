@@ -145,7 +145,7 @@ export const aCountOfAGroupAtAForeignKeyAndAWriteOfItsRowsSerializeAtTheReferenc
 														insert: { Seat: [{ id: wSeat, crew: wTeam }], Gate: [{ n: 0 }] }
 													}
 												})
-							const fiberW = yield* Effect.forkChild(Effect.result(writeAnswerOf(held)), {
+							const fiberW = yield* Effect.forkChild(held.pipe(writeAnswerOf, Effect.result), {
 								startImmediately: true
 							})
 							const atGate = yield* waitedOrEnded(
@@ -295,19 +295,17 @@ export const anInsertAtATeamNoRowHoldsIsRefusedOnItsContainment = property.exhau
 							yield* rig.replace([
 								`INSERT INTO ${names.table(Team)} (${names.column(Team, "team")}) VALUES (${wTeam})`
 							])
-							const ran = yield* Effect.result(
-								writeAnswerOf(
-									c.member === "seat"
-										? a.db.workload.seat.once({
-												params: { id: aSeat, team: absentTeam },
-												facts: {}
-											})
-										: a.db.workload.enrol.once({
-												params: {},
-												facts: { insert: { Seat: [{ id: aSeat, crew: absentTeam }] } }
-											})
-								)
-							)
+							const ran = yield* (
+								c.member === "seat"
+									? a.db.workload.seat.once({
+											params: { id: aSeat, team: absentTeam },
+											facts: {}
+										})
+									: a.db.workload.enrol.once({
+											params: {},
+											facts: { insert: { Seat: [{ id: aSeat, crew: absentTeam }] } }
+										})
+							).pipe(writeAnswerOf, Effect.result)
 							const rows = yield* s.admin.queryValues(
 								`SELECT count(*)::text FROM ${names.table(Seat)}`,
 								[]

@@ -90,16 +90,19 @@ export const loginRefused = (
 	login: RawSession,
 	served: OpenSource
 ): Effect.Effect<void, Unopened> =>
-	Effect.flatMap(Effect.result(login.values(served.secret.sql, [])), (read) =>
-		Result.isFailure(read) &&
-		read.failure.reason._tag === "ServerError" &&
-		read.failure.reason.fields.code === "42501"
-			? Effect.void
-			: Effect.fail(
-					new Unopened({
-						report: `the login ${login.role}'s read of the secret answered ${Formatter.format(read)}`
-					})
-				)
+	login.values(served.secret.sql, []).pipe(
+		Effect.result,
+		Effect.flatMap((read) =>
+			Result.isFailure(read) &&
+			read.failure.reason._tag === "ServerError" &&
+			read.failure.reason.fields.code === "42501"
+				? Effect.void
+				: Effect.fail(
+						new Unopened({
+							report: `the login ${login.role}'s read of the secret answered ${Formatter.format(read)}`
+						})
+					)
+		)
 	)
 
 export const bounds: LiveBounds = {

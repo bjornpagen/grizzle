@@ -273,20 +273,24 @@ export const harnessCaVariable = "GRIZZLE_TEST_CA"
  * port no member is at fails, naming the members' ports.
  */
 const memberAt = (port: number) =>
-	Effect.flatMap(Effect.orDie(Config.option(Config.String(harnessCaVariable))), (named) => {
-		const read = clusterMemberAt(port)
-		return Option.match(named, {
-			onNone: () => read,
-			onSome: () =>
-				Effect.provideService(
-					read,
-					ConfigProvider.ConfigProvider,
-					ConfigProvider.mapInput(ConfigProvider.fromEnv(), (path) =>
-						path.length === 1 && path[0] === caVariable ? [harnessCaVariable] : path
+	Config.String(harnessCaVariable).pipe(
+		Config.option,
+		Effect.orDie,
+		Effect.flatMap((named) => {
+			const read = clusterMemberAt(port)
+			return Option.match(named, {
+				onNone: () => read,
+				onSome: () =>
+					Effect.provideService(
+						read,
+						ConfigProvider.ConfigProvider,
+						ConfigProvider.mapInput(ConfigProvider.fromEnv(), (path) =>
+							path.length === 1 && path[0] === caVariable ? [harnessCaVariable] : path
+						)
 					)
-				)
+			})
 		})
-	})
+	)
 
 /**
  * The configuration of the spec in `dir`, as its grizzle.config.ts and an in-process run build it: a member
@@ -374,7 +378,7 @@ export const resolvedConfig = (
 	value: unknown,
 	file: string
 ): Effect.Effect<Result.Result<LoadedConfig, CliError>, never, Path.Path> =>
-	Effect.result(Effect.flatMap(resolveConfig(value, file), loadedConfig))
+	resolveConfig(value, file).pipe(Effect.flatMap(loadedConfig), Effect.result)
 
 const text = (lines: ReadonlyArray<string>): string =>
 	lines.length === 0 ? "" : `${Arr.join(lines, "\n")}\n`
@@ -390,12 +394,11 @@ const workspaceConfig: ConfigLoader = (file) =>
 		if (!(yield* Effect.orDie(fs.exists(file)))) {
 			return yield* cliError(new ConfigMissing({ file }))
 		}
-		const config = yield* Effect.orDie(
-			Effect.scoped(
-				Effect.flatMap(Layer.build(NodeChildProcessSpawner.layer), (spawning) =>
-					Effect.provideContext(specConfig(path.dirname(file)), spawning)
-				)
-			)
+		const config = yield* NodeChildProcessSpawner.layer.pipe(
+			Layer.build,
+			Effect.flatMap((spawning) => Effect.provideContext(specConfig(path.dirname(file)), spawning)),
+			Effect.scoped,
+			Effect.orDie
 		)
 		const value = defineConfig(config)
 		const loaded: ConfigFile = { file, value, closure: () => [] }
@@ -535,8 +538,8 @@ export const binWith = (
 			)
 			const [stdout, stderr, status] = yield* Effect.all(
 				[
-					Stream.mkString(Stream.decodeText(handle.stdout)),
-					Stream.mkString(Stream.decodeText(handle.stderr)),
+					handle.stdout.pipe(Stream.decodeText, Stream.mkString),
+					handle.stderr.pipe(Stream.decodeText, Stream.mkString),
 					handle.exitCode
 				],
 				{ concurrency: "unbounded" }

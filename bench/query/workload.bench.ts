@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { Array as Arr, Effect, Number as Num, Option, Record as Rec } from "effect"
 import { summarize } from "#bench/cold/stats.ts"
 import {
 	type CaseRecord,
@@ -320,7 +320,7 @@ export default defineGate({
 							`SELECT ${options.tasks} + g, 1 + g % ${options.accounts}, g % 100, 'new ' || g FROM pg_catalog.generate_series(1, ${options.batch}) AS g`,
 						[]
 					)
-					samples.push(Math.round((performance.now() - start) * 1000) / 1000)
+					samples.push(Num.round(performance.now() - start, 3))
 					yield* owner.rollback
 				}
 				return summarize(samples)

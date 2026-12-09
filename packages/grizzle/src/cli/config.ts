@@ -85,8 +85,9 @@ const onlyKeys = (keys: ReadonlyArray<string>): Result.Result<void, CliError> =>
 	const unknown = Arr.findFirst(keys, (k) => !allowed.includes(k))
 	return Option.isNone(unknown)
 		? Result.void
-		: Result.fail(
-				cliError(new SettingRefused({ fault: { kind: "unknown", setting: unknown.value } }))
+		: new SettingRefused({ fault: { kind: "unknown", setting: unknown.value } }).pipe(
+				cliError,
+				Result.fail
 			)
 }
 
@@ -94,7 +95,7 @@ const onlyKeys = (keys: ReadonlyArray<string>): Result.Result<void, CliError> =>
 export const malformedSetting = (
 	setting: "installations" | "schemas" | "logins" | "migrations" | "rolePrefixBytes"
 ): Result.Result<never, CliError> =>
-	Result.fail(cliError(new SettingRefused({ fault: { kind: "malformed", setting } })))
+	new SettingRefused({ fault: { kind: "malformed", setting } }).pipe(cliError, Result.fail)
 
 const nonempty = (v: unknown): v is string => typeof v === "string" && v.length > 0
 
@@ -118,11 +119,11 @@ const resolveConfigWith = (
 ): Result.Result<ResolvedConfig, CliError> => {
 	const directory = path.dirname(file)
 	if (!Predicate.isObject(value)) {
-		return Result.fail(cliError(new ExportRefused({ file, fault: "notAnObject" })))
+		return new ExportRefused({ file, fault: "notAnObject" }).pipe(cliError, Result.fail)
 	}
 	const typed = definedConfig(value)
 	if (Option.isNone(typed)) {
-		return Result.fail(cliError(new ExportRefused({ file, fault: "notDefined" })))
+		return new ExportRefused({ file, fault: "notDefined" }).pipe(cliError, Result.fail)
 	}
 	const config = typed.value
 	const unreadable = cliError(new ExportRefused({ file, fault: "unreadable" }))
@@ -159,7 +160,7 @@ const resolveConfigWith = (
 		return malformedSetting("rolePrefixBytes")
 	}
 	if (connection === undefined || !Effect.isEffect(passedConnection)) {
-		return Result.fail(cliError(new SettingRefused({ fault: { kind: "unconnected" } })))
+		return new SettingRefused({ fault: { kind: "unconnected" } }).pipe(cliError, Result.fail)
 	}
 	const migrations = path.resolve(directory, migrationsSetting)
 	if (installations === undefined || typeof passedInstallations !== "function") {
@@ -192,10 +193,9 @@ export const readsNothingGenerated = (
 		return relative !== "" && !Str.startsWith("..")(relative) && !path.isAbsolute(relative)
 	})
 	return Arr.isReadonlyArrayNonEmpty(read)
-		? Result.fail(
-				cliError(
-					new ConfigReadsGenerated({ file: loaded.file, migrations: config.migrations, read })
-				)
+		? new ConfigReadsGenerated({ file: loaded.file, migrations: config.migrations, read }).pipe(
+				cliError,
+				Result.fail
 			)
 		: Result.succeed(config)
 }

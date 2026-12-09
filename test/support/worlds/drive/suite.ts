@@ -563,11 +563,9 @@ const chainedOf = (base: BaseSpec, host: HostSchema, reality: HostState): HostSt
 		const [pair] = Arr.flatMap(reaches(relation.fields), (via) =>
 			via.kind === "reach" ? [via] : []
 		)
-		const domain = Option.getOrUndefined(
-			Option.map(
-				Arr.findFirst(relation.fields, (f) => f.name === pair?.from),
-				(f) => f.domain
-			)
+		const domain = Arr.findFirst(relation.fields, (f) => f.name === pair?.from).pipe(
+			Option.map((f) => f.domain),
+			Option.getOrUndefined
 		)
 		const [a, b, c] = domain === undefined ? [] : Arr.dedupeWith(pool(base, domain), sameValue)
 		if (

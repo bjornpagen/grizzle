@@ -62,8 +62,9 @@ const readBack = (request: Serialize.Request, kind: string): Effect.Effect<Read>
 					? { kind: "defect" }
 					: {
 							kind: "refused",
-							flag: Option.flatMap(Cause.findErrorOption(cause), (error) =>
-								Option.fromUndefinedOr(error.flag)
+							flag: cause.pipe(
+								Cause.findErrorOption,
+								Option.flatMap((error) => Option.fromUndefinedOr(error.flag))
 							)
 						}
 			),
@@ -79,18 +80,20 @@ const readBack = (request: Serialize.Request, kind: string): Effect.Effect<Read>
 			if (built.body._tag !== "Stream") {
 				return Effect.succeed<Read>({ kind: "unreadable", contentType, body: built.body._tag })
 			}
-			return Effect.map(Stream.runCollect(Stream.orDie(built.body.stream)), (chunks): Read => {
-				const body = Arr.join(Arr.map(Arr.fromIterable(chunks), latin1), "")
-				return Option.match(
-					Option.flatMap(boundaryOf(contentType, kind), (boundary) =>
-						readMultipart(body, boundary, true)
-					),
-					{
-						onNone: (): Read => ({ kind: "unreadable", contentType, body }),
-						onSome: (sections): Read => ({ kind: "sections", sections })
-					}
-				)
-			})
+			return built.body.stream.pipe(
+				Stream.orDie,
+				Stream.runCollect,
+				Effect.map((chunks): Read => {
+					const body = Arr.join(Arr.map(Arr.fromIterable(chunks), latin1), "")
+					return boundaryOf(contentType, kind).pipe(
+						Option.flatMap((boundary) => readMultipart(body, boundary, true)),
+						Option.match({
+							onNone: (): Read => ({ kind: "unreadable", contentType, body }),
+							onSome: (sections): Read => ({ kind: "sections", sections })
+						})
+					)
+				})
+			)
 		}
 	})
 

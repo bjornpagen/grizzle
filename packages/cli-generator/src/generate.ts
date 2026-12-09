@@ -124,7 +124,7 @@ class StrictRefused extends Data.TaggedError("StrictRefused") {
 }
 
 /** Why nothing was written, by its reason. */
-export type RefusalReason = ConfigRefused | DocumentRefused | StrictRefused
+type RefusalReason = ConfigRefused | DocumentRefused | StrictRefused
 
 /** The tags of the refusal reasons, for a reader of a reason written as its tag (the corpus run's). */
 export const refusalTags = [

@@ -333,7 +333,7 @@ export const theLiveModelsValuesFoldIsAReadsLifecycleAndAWritesOutcomeIsItsValue
 											: failed(cut)
 								]
 					const defected = (fails: () => unknown): Effect.Effect<boolean> =>
-						Effect.map(Effect.exit(Effect.sync(fails)), Exit.hasDies)
+						Effect.sync(fails).pipe(Effect.exit, Effect.map(Exit.hasDies))
 					const afterError = (events: ReadonlyArray<ListEvent<Row>>): Effect.Effect<void> =>
 						Effect.gen(function* () {
 							if (extra.length === 0) {

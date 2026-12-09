@@ -478,8 +478,9 @@ const someOf =
 	(source) =>
 		objectOf(
 			Arr.flatMap(members, ([key, member]) =>
-				Option.toArray(
-					Option.map(option(member)(source), (value): readonly [string, Value] => [key, value])
+				option(member)(source).pipe(
+					Option.map((value): readonly [string, Value] => [key, value]),
+					Option.toArray
 				)
 			)
 		)
@@ -687,11 +688,12 @@ export const jsonFixture = workerFixture(
 		const built = yield* buildPackage(generated)
 		const commands = yield* Effect.all(
 			Rec.map(POINTERS, (pointer) =>
-				Effect.map(
-					Effect.fromOption(
-						Arr.findFirst(generated.result.report.commandNames, (name) => name.pointer === pointer)
-					),
-					(name) => name.path
+				Arr.findFirst(
+					generated.result.report.commandNames,
+					(name) => name.pointer === pointer
+				).pipe(
+					Effect.fromOption,
+					Effect.map((name) => name.path)
 				)
 			)
 		)

@@ -94,8 +94,9 @@ export const servedCompiler = (login: AnyLogin, snapshot: unknown): ServedCompil
 					atLogin(malformedDescription(SourceLoc(caller, []), "a login built by login(...)"))
 				)
 			}
-			return Effect.flatMap(Effect.mapError(fromEngine(over), atLogin), (c) =>
-				c.compiled(workloads, clock)
+			return fromEngine(over).pipe(
+				Effect.mapError(atLogin),
+				Effect.flatMap((c) => c.compiled(workloads, clock))
 			)
 		})
 	const servedLogin = <L extends AnyLogin>(
@@ -107,15 +108,15 @@ export const servedCompiler = (login: AnyLogin, snapshot: unknown): ServedCompil
 		if (own !== login) {
 			defect(`${caller} of a compiler's own login, ${login.name}, not ${own.name}`)
 		}
-		return Effect.map(
-			Effect.flatMap(compiled(caller, workloads, clock), servedEntryOf),
-			(entry) => {
+		return compiled(caller, workloads, clock).pipe(
+			Effect.flatMap(servedEntryOf),
+			Effect.map((entry) => {
 				const read = readJson(entry.text)
 				if (!read.ok) {
 					defect(`the compile's own served file reads as JSON: ${read.error.expected}`)
 				}
 				return served<L>(read.value, own.name)
-			}
+			})
 		)
 	}
 	return {

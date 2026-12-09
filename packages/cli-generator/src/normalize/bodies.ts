@@ -2082,7 +2082,7 @@ const multipartParts = Effect.fnUntraced(function* multipartParts(
 		Effect.map(buildRule(ctx, kind, input), (step) => propertyOutcome(input, step))
 	)
 	const positions = yield* Effect.forEach(prefix, positionOf)
-	const items = yield* Effect.forEach(Option.toArray(item), positionOf)
+	const items = yield* item.pipe(Option.toArray, Effect.forEach(positionOf))
 	const settled = settleParts(home, requirementOf(flat), [...named, ...positions, ...items])
 	if (Result.isFailure(settled)) {
 		return droppedParts([...before, ...settled.failure])
@@ -2774,8 +2774,9 @@ const hintAt = (
 	checkFindings: readonly Diagnostic[]
 ): DiscriminatorHint | undefined => {
 	const root = settle(resolution, site)
-	const node = Option.getOrUndefined(
-		Option.flatMap(nodeOption(resolution, root), (json) => Result.getSuccess(discriminated(json)))
+	const node = nodeOption(resolution, root).pipe(
+		Option.flatMap((json) => Result.getSuccess(discriminated(json))),
+		Option.getOrUndefined
 	)
 	if (node === undefined || discriminatorRefused(checkFindings, root)) {
 		return undefined

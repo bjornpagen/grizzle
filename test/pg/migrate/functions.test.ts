@@ -130,131 +130,129 @@ export const declaredFunctions = property.explore(functionCaseSpace, {
 	check:
 		({ caseSubstrate }, cx: Case<FunctionFeature>) =>
 		(c) =>
-			Effect.provideServiceEffect(
-				Effect.scoped(
-					Effect.gen(function* () {
-						for (const feature of reached(c)) {
-							cx.note(feature)
-						}
-						const second = secondOf(c)
-						const m = yield* migrated({
-							label: "functions",
-							schemaName: { kind: "unique" },
-							first: versionFor(c, c.first),
-							later: [versionFor(c, second)],
-							apply: { kind: "noPlaceholders" },
-							declared: () => noDeclarations,
-							observe: noObservation
-						})
-						const levels = mapNonEmpty(m.installation.names.levels, identifierOf)
-						const schemaName = Arr.lastNonEmpty(levels)
-						const installed = yield* installedFunctions(m.owner, schemaName)
-						const contents = yield* rowTypeContents(m.owner, schemaName)
-						assert.deepEqual(
-							heldBodies(installed),
-							declaredBodies(second, rowTypeNamed(contents)),
-							"every declared function's source, as PostgreSQL stores it, digests to its declared body, each heading it names the name of the row type PostgreSQL holds of its attributes"
-						)
-						const signatures = yield* installedSignatures(m.owner, schemaName)
-						assert.deepEqual<ReadonlyArray<string>>(
-							Arr.map(signatures, rowText),
-							declaredSignatures(second, rowTypeNamed(contents)),
-							"every declared function's signature, as PostgreSQL holds it, is its declared one: whether it returns a set, its result's type and each argument's, a heading's row type the one PostgreSQL holds of the heading's attributes, the attributes of a field of rows an array of the row type its heading holds"
-						)
-						const drafted = Arr.flatMap(
-							defined(m.migrations[1], "the second version's migration").steps,
-							(s) => draftedStatements(s.draft)
-						)
-						const dropped = new Set(
-							Arr.flatMap(drafted, (st) =>
-								st.kind === "dropFunction" && st.name.schema === schemaName ? [st.name.name] : []
-							)
-						)
-						const created = new Set(
-							Arr.flatMap(drafted, (st) =>
-								st.kind === "createDeclaredFunction" && st.name.schema === schemaName
-									? [st.name.name]
-									: []
-							)
-						)
-						assert.deepEqual(
-							touched(fatesIn({ dropped, created }, declaredNames(c.first))),
-							touched(fatesOf(c)),
-							"the second version's migration drops, creates and replaces exactly the functions whose signature or definition it changes"
-						)
-						const executed = yield* publicFunctions(m.owner, schemaName)
-						assert.deepEqual(Arr.map(executed, rowText), [], "PUBLIC executes no declared function")
-						const owners = Arr.dedupe(Arr.map(installed, ([, , owner]) => String(owner)))
-						const minted = identifierOf(
-							identity.functionOwner(identifierOf(Arr.headNonEmpty(m.installation.names.levels)))
-						)
-						assert.ok(
-							Arr.every(owners, (o) => Str.endsWith(minted)(o)),
-							`every declared function is the function owner's: ${Arr.join(owners, ", ")}`
-						)
-						for (const owner of owners) {
-							const privileges = yield* ownerTablePrivileges(m.owner, owner, levels)
-							assert.deepEqual(
-								Arr.map(privileges, rowText),
-								[],
-								"the function owner holds no privilege on any relation of the installation"
-							)
-						}
-						for (const call of callsOf(second)) {
-							const ran = yield* attempt(m.owner, [
-								callOf(schemaName, call.name, call.args, call.rows)
-							])
-							assert.deepEqual(ran, { kind: "committed" }, `the call of ${call.name} runs`)
-						}
-						if (second.kind === "declares") {
-							const peek = yield* attempt(m.owner, [peekCall(schemaName)])
-							assert.ok(
-								peek.kind === "refused" && peek.fields.code === "42501",
-								`peek, which reads N, is refused for its owner's privileges: ${peek.kind === "refused" ? peek.fields.code : "it ran"}`
-							)
-						}
-						const fresh = yield* migrated({
-							label: "functions_fresh",
-							schemaName: { kind: "unique" },
-							first: versionFor(c, second),
-							later: [],
-							apply: { kind: "noPlaceholders" },
-							declared: () => noDeclarations,
-							observe: noObservation
-						})
-						yield* sameCatalog(
-							m.installation,
-							fresh.installation,
-							"the migrated second version against a fresh one"
-						)
-						const plant = c.plant
-						if (plant === "nothing" || second.kind === "none") {
-							yield* m.reapply
-							return
-						}
-						const rowTypes = yield* rowTypesOf(m.owner, schemaName)
-						const functionOwner = defined(
-							owners[0],
-							"the function owner of a version that declares functions"
-						)
-						const rowType = Option.map(Arr.head(rowTypes), ([t]) => String(t))
-						const planted = plantOf(plant, schemaName, functionOwner, rowType)
-						if (Option.isNone(planted)) {
-							yield* m.reapply
-							return
-						}
-						yield* m.owner.query(planted.value, [])
-						const failure = yield* refusal(m.reapply)
-						const mismatches = driftedOf(failure)
-						const lines = Arr.map(mismatches, mismatchLine)
-						assert.ok(
-							Arr.some(mismatches, plantMismatch(plant, schemaName, functionOwner, rowType)),
-							`the drift check names the plant ${plant}: ${Arr.join(lines, "; ")}`
-						)
-					})
-				),
-				Substrate,
-				Effect.map(caseSubstrate, (taken) => taken.substrate)
+			Effect.gen(function* () {
+				for (const feature of reached(c)) {
+					cx.note(feature)
+				}
+				const second = secondOf(c)
+				const m = yield* migrated({
+					label: "functions",
+					schemaName: { kind: "unique" },
+					first: versionFor(c, c.first),
+					later: [versionFor(c, second)],
+					apply: { kind: "noPlaceholders" },
+					declared: () => noDeclarations,
+					observe: noObservation
+				})
+				const levels = mapNonEmpty(m.installation.names.levels, identifierOf)
+				const schemaName = Arr.lastNonEmpty(levels)
+				const installed = yield* installedFunctions(m.owner, schemaName)
+				const contents = yield* rowTypeContents(m.owner, schemaName)
+				assert.deepEqual(
+					heldBodies(installed),
+					declaredBodies(second, rowTypeNamed(contents)),
+					"every declared function's source, as PostgreSQL stores it, digests to its declared body, each heading it names the name of the row type PostgreSQL holds of its attributes"
+				)
+				const signatures = yield* installedSignatures(m.owner, schemaName)
+				assert.deepEqual<ReadonlyArray<string>>(
+					Arr.map(signatures, rowText),
+					declaredSignatures(second, rowTypeNamed(contents)),
+					"every declared function's signature, as PostgreSQL holds it, is its declared one: whether it returns a set, its result's type and each argument's, a heading's row type the one PostgreSQL holds of the heading's attributes, the attributes of a field of rows an array of the row type its heading holds"
+				)
+				const drafted = Arr.flatMap(
+					defined(m.migrations[1], "the second version's migration").steps,
+					(s) => draftedStatements(s.draft)
+				)
+				const dropped = new Set(
+					Arr.flatMap(drafted, (st) =>
+						st.kind === "dropFunction" && st.name.schema === schemaName ? [st.name.name] : []
+					)
+				)
+				const created = new Set(
+					Arr.flatMap(drafted, (st) =>
+						st.kind === "createDeclaredFunction" && st.name.schema === schemaName
+							? [st.name.name]
+							: []
+					)
+				)
+				assert.deepEqual(
+					touched(fatesIn({ dropped, created }, declaredNames(c.first))),
+					touched(fatesOf(c)),
+					"the second version's migration drops, creates and replaces exactly the functions whose signature or definition it changes"
+				)
+				const executed = yield* publicFunctions(m.owner, schemaName)
+				assert.deepEqual(Arr.map(executed, rowText), [], "PUBLIC executes no declared function")
+				const owners = Arr.dedupe(Arr.map(installed, ([, , owner]) => String(owner)))
+				const minted = identifierOf(
+					identity.functionOwner(identifierOf(Arr.headNonEmpty(m.installation.names.levels)))
+				)
+				assert.ok(
+					Arr.every(owners, (o) => Str.endsWith(minted)(o)),
+					`every declared function is the function owner's: ${Arr.join(owners, ", ")}`
+				)
+				for (const owner of owners) {
+					const privileges = yield* ownerTablePrivileges(m.owner, owner, levels)
+					assert.deepEqual(
+						Arr.map(privileges, rowText),
+						[],
+						"the function owner holds no privilege on any relation of the installation"
+					)
+				}
+				for (const call of callsOf(second)) {
+					const ran = yield* attempt(m.owner, [callOf(schemaName, call.name, call.args, call.rows)])
+					assert.deepEqual(ran, { kind: "committed" }, `the call of ${call.name} runs`)
+				}
+				if (second.kind === "declares") {
+					const peek = yield* attempt(m.owner, [peekCall(schemaName)])
+					assert.ok(
+						peek.kind === "refused" && peek.fields.code === "42501",
+						`peek, which reads N, is refused for its owner's privileges: ${peek.kind === "refused" ? peek.fields.code : "it ran"}`
+					)
+				}
+				const fresh = yield* migrated({
+					label: "functions_fresh",
+					schemaName: { kind: "unique" },
+					first: versionFor(c, second),
+					later: [],
+					apply: { kind: "noPlaceholders" },
+					declared: () => noDeclarations,
+					observe: noObservation
+				})
+				yield* sameCatalog(
+					m.installation,
+					fresh.installation,
+					"the migrated second version against a fresh one"
+				)
+				const plant = c.plant
+				if (plant === "nothing" || second.kind === "none") {
+					yield* m.reapply
+					return
+				}
+				const rowTypes = yield* rowTypesOf(m.owner, schemaName)
+				const functionOwner = defined(
+					owners[0],
+					"the function owner of a version that declares functions"
+				)
+				const rowType = Option.map(Arr.head(rowTypes), ([t]) => String(t))
+				const planted = plantOf(plant, schemaName, functionOwner, rowType)
+				if (Option.isNone(planted)) {
+					yield* m.reapply
+					return
+				}
+				yield* m.owner.query(planted.value, [])
+				const failure = yield* refusal(m.reapply)
+				const mismatches = driftedOf(failure)
+				const lines = Arr.map(mismatches, mismatchLine)
+				assert.ok(
+					Arr.some(mismatches, plantMismatch(plant, schemaName, functionOwner, rowType)),
+					`the drift check names the plant ${plant}: ${Arr.join(lines, "; ")}`
+				)
+			}).pipe(
+				Effect.scoped,
+				Effect.provideServiceEffect(
+					Substrate,
+					Effect.map(caseSubstrate, (taken) => taken.substrate)
+				)
 			),
 	oracle: {
 		kind: "postgresql",

@@ -364,7 +364,10 @@ export const walk = (c: WalkCase, note: (feature: Feature) => void) =>
 				const law = ruleLawOf(atPlan)
 				const named = namedLaws(failure)
 				assert.ok(
-					Option.exists(refusedFolder(failure), (folder) => folder === atDraft.folder.name),
+					failure.pipe(
+						refusedFolder,
+						Option.exists((folder) => folder === atDraft.folder.name)
+					),
 					`the refusal names the folder of step ${at + 1}, the first whose rule the rows break: ${failure.message}`
 				)
 				assert.ok(

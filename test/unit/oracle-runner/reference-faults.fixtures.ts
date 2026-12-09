@@ -356,7 +356,7 @@ export const variantIdentities = (
 export type PartitionAggregate = (typeof partitionAggregates)[number]
 
 /** The window's value at each of its rows and the group's one value, each by its identity at its column's type. */
-export interface PartitionValues {
+interface PartitionValues {
 	readonly window: ReadonlyArray<ValueIdentity>
 	readonly group: ReadonlyArray<ValueIdentity>
 }

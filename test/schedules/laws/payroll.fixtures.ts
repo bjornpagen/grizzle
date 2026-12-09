@@ -180,7 +180,7 @@ export const runRace = (
 		const direct = yield* openActors(substrate, {
 			h: { kind: "psql", as: f.installed.world(worlds.hr) }
 		})
-		yield* Effect.orDie(writeAnswerOf(hr.workload.noop.once({ params: {}, facts: {} })))
+		yield* hr.workload.noop.once({ params: {}, facts: {} }).pipe(writeAnswerOf, Effect.orDie)
 		const g = yield* grizzleActor("g", opened.ctx.pool)
 		const env = yield* exploreEnv(substrate)
 		const names = namesOf(f.installed)

@@ -143,11 +143,11 @@ const sent = (p: Prepared) =>
 		const substrate = yield* Substrate
 		switch (p.drawn.door) {
 			case "runner":
-				return yield* Effect.asVoid(
-					Effect.mapError(
-						migrateFolders(p.owner, substrate.database, p.version.snapshot, [p.version.folder]),
-						(e) => e.message
-					)
+				return yield* migrateFolders(p.owner, substrate.database, p.version.snapshot, [
+					p.version.folder
+				]).pipe(
+					Effect.mapError((e) => e.message),
+					Effect.asVoid
 				)
 			case "script": {
 				const connection = yield* Effect.mapError(
@@ -187,7 +187,7 @@ export const walk = (c: ConcurrentCase, note: (feature: Feature) => void) =>
 			yield* gate.query(`CREATE ROLE ${quoteIdent(p.gated)}`, [])
 		}
 		const sending = yield* Effect.forEach(installations, (p) =>
-			Effect.forkChild(Effect.exit(sent(p)))
+			sent(p).pipe(Effect.exit, Effect.forkChild)
 		)
 		/**
 		 * Every installation waits on a lock at once: none moves until the gate rolls back, since each waits on the gate or

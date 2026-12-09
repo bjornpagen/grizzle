@@ -453,8 +453,8 @@ export const shapeCase = (sketch: ShapeSketch, note: (feature: PlanShapeFeature)
 		if (Arr.some(scopes, (scope) => scope.reads.length > 0)) {
 			note("a routine read through an index")
 		}
-		const problems = yield* Effect.scoped(
-			Effect.flatMap(substrate.admin.pin, (pinned) =>
+		const problems = yield* substrate.admin.pin.pipe(
+			Effect.flatMap((pinned) =>
 				heldTransaction({ values: pinned.queryValues }, (session) =>
 					Effect.gen(function* () {
 						for (const [at, r] of sketch.relations.entries()) {
@@ -477,7 +477,8 @@ export const shapeCase = (sketch: ShapeSketch, note: (feature: PlanShapeFeature)
 						return found
 					})
 				)
-			)
+			),
+			Effect.scoped
 		)
 		assert.deepEqual(problems, [], `the plan laws hold over every routine of ${desc.name}`)
 	})

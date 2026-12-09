@@ -564,10 +564,10 @@ export const runRace = (s: InstalledShape, cast: Cast, race: UpkeepRace) =>
 							const fiber = defined(statements.get(i), `s${i}'s statements`)
 							return ending.has(i) || fiber.pollUnsafe() !== undefined
 								? []
-								: [Effect.asVoid(Fiber.await(fiber))]
+								: [fiber.pipe(Fiber.await, Effect.asVoid)]
 						}),
 						...Arr.flatMap([...ending.values()], (f) =>
-							f.pollUnsafe() === undefined ? [Effect.asVoid(Fiber.await(f))] : []
+							f.pollUnsafe() === undefined ? [f.pipe(Fiber.await, Effect.asVoid)] : []
 						)
 					])
 					continue

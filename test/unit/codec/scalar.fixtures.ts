@@ -86,8 +86,9 @@ const lastDay = 3_652_058
 /** A calendar date's text at a count of days past 0001-01-01, by the proleptic Gregorian calendar. */
 const dateAt = (day: number): CalendarDate =>
 	succeeded(
-		toCalendarDate(
-			DateTime.formatIsoDateUtc(DateTime.makeUnsafe({ year: 1, month: 1, day: 1 + day }))
+		DateTime.makeUnsafe({ year: 1, month: 1, day: 1 + day }).pipe(
+			DateTime.formatIsoDateUtc,
+			toCalendarDate
 		),
 		"a calendar date's text"
 	)

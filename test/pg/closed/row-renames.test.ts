@@ -96,164 +96,156 @@ export const aFunctionNamedByItsContentStandsAcrossARosterChangeExactlyWhenItsCo
 		check:
 			({ substrate }, k: Case<RowFeature>) =>
 			(c) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							k.noteAll(notesOf(c))
-							const { m, first } = yield* installFirst("row_renames", (name) =>
-								versionOf(name, c.first, c.bound)
-							)
-							const writer = yield* sessionOf(m, first.writer, "writer")
-							yield* writer.begin
-							for (const [i, code] of c.stored.entries()) {
-								yield* writer.query(insertItem(m, i + 1, code, c.first.handles.length), [])
-							}
-							yield* writer.commit
-							const owner = yield* ownerSessionOf
-							const before = yield* heldOf(m, m.names, owner, c.first.roster, first)
-							const next = yield* draftNext(
-								m,
-								m.snapshot,
-								versionOf(m.declared, c.second, c.bound).version,
-								2,
-								declarationsOf(c)
-							)
-							const failure = yield* Effect.match(applyNext(m, [next]), {
-								onSuccess: () => Option.none(),
-								onFailure: Option.some
-							})
-							if (refusedBy(c)) {
-								assert.ok(
-									Option.isSome(failure),
-									"a migration over a stored row whose weight the new heavy refuses is refused"
-								)
-								assert.equal(
-									serverOf(failure.value).sqlstate,
-									sqlstates.checkViolation,
-									failure.value.message
-								)
-								return
-							}
-							assert.ok(
-								Option.isNone(failure),
-								`the migration applies: ${Option.match(failure, { onNone: () => "", onSome: (e) => e.message })}`
-							)
-							const after = yield* heldOf(
-								m,
-								next.plan.installation.names,
-								owner,
-								c.second.roster,
-								first
-							)
-							for (const caller of everyCaller) {
-								assert.equal(
-									after.called[caller].oid === before.called[caller].oid,
-									keptBy(c, caller),
-									`the ${caller}'s function ${keptBy(c, caller) ? "stands, renamed in place" : "is a new function"}: its content ${keptBy(c, caller) ? "is" : "is not"} the first version's`
-								)
-							}
-							assert.equal(
-								after.heavy === before.heavy,
-								keptBy(c, "heavy"),
-								"heavy stands exactly when its row function does, never added again over it"
-							)
-							assert.equal(
-								after.domain === before.domain,
-								keptBy(c, "domain"),
-								"the roster domain's CHECK stands exactly when its live-codes constant does, never added again over it"
-							)
-							assert.equal(
-								after.bits === before.bits,
-								bitsKeptBy(c),
-								"the roster's bits domain stands, renamed with its roster, exactly when its width does"
-							)
-							assert.equal(
-								after.sets === before.sets,
-								bitsKeptBy(c) && keptBy(c, "sets"),
-								"the bits domain's CHECK stands exactly when its domain and its live-codes constant do, never added again over it"
-							)
-							assert.deepEqual(
-								[after.flags.attnum, after.flags.type],
-								[before.flags.attnum, after.bits],
-								"flags keeps its attribute number and is typed by the bits domain the migration leaves"
-							)
-							assert.equal(
-								before.flags.type,
-								before.bits,
-								"flags is typed by the roster's bits domain"
-							)
-							if (keptBy(c, "wt") && keptBy(c, "bonus") && bitsKeptBy(c)) {
-								assert.equal(
-									after.relfilenode,
-									before.relfilenode,
-									"Item is not rewritten when both its generations' row functions and flags' domain stand"
-								)
-								assert.deepEqual(
-									after.xmins,
-									before.xmins,
-									"no row of Item is updated when both its generations' row functions and flags' domain stand"
-								)
-							}
-							if (keptBy(c, "heavy") && keptBy(c, "domain") && keptBy(c, "sets") && bitsKeptBy(c)) {
-								assertThat(
-									next.statements,
-									not(containsElement(validating)),
-									"the migration validates nothing when heavy, the roster domain's CHECK and the bits domain's CHECK stand"
-								)
-							}
-							const stored = yield* rowsOf(m, owner, Option.none())
-							assert.deepEqual(
-								stored,
-								modelRows(c, false),
-								"every stored row's wt and bonus are the second version's values at its code"
-							)
-							const probed = yield* attempt(writer, [
-								insertItem(m, c.stored.length + 1, c.probe, c.second.handles.length)
-							])
-							if (probeAdmitted(c)) {
-								assert.deepEqual(
-									probed,
-									{ kind: "committed" },
-									"the writer stores a row heavy admits"
-								)
-							} else {
-								k.note("the writer refused by the CHECK")
-								assert.ok(
-									probed.kind === "refused" && probed.fields.code === sqlstates.checkViolation,
-									`the writer's row is refused by heavy: ${probed.kind === "refused" ? probed.fields.code : "it committed"}`
-								)
-							}
-							const reader = yield* sessionOf(m, first.reader, "reader")
-							const read = yield* rowsOf(m, reader, Option.some(first.reader))
-							assert.deepEqual(
-								read,
-								modelRows(c, probeAdmitted(c)),
-								"the reader reads every row through its view, each wt and bonus the model's"
-							)
-							const fresh = yield* installFirst("row_renames_fresh", (name) =>
-								versionOf(name, c.second, c.bound)
-							)
-							const freshHeld = yield* heldOf(
-								fresh.m,
-								fresh.m.names,
-								owner,
-								c.second.roster,
-								fresh.first
-							)
-							assert.deepEqual(
-								Arr.map(everyCaller, (caller) => [caller, after.called[caller].executes]),
-								Arr.map(everyCaller, (caller) => [caller, freshHeld.called[caller].executes]),
-								"the writer's and the reader's EXECUTE on each caller's function is a fresh installation's"
-							)
-							yield* sameCatalog(
-								next.plan.installation,
-								fresh.m.installation,
-								"the migrated second version against a fresh one"
-							)
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.gen(function* () {
+					k.noteAll(notesOf(c))
+					const { m, first } = yield* installFirst("row_renames", (name) =>
+						versionOf(name, c.first, c.bound)
+					)
+					const writer = yield* sessionOf(m, first.writer, "writer")
+					yield* writer.begin
+					for (const [i, code] of c.stored.entries()) {
+						yield* writer.query(insertItem(m, i + 1, code, c.first.handles.length), [])
+					}
+					yield* writer.commit
+					const owner = yield* ownerSessionOf
+					const before = yield* heldOf(m, m.names, owner, c.first.roster, first)
+					const next = yield* draftNext(
+						m,
+						m.snapshot,
+						versionOf(m.declared, c.second, c.bound).version,
+						2,
+						declarationsOf(c)
+					)
+					const failure = yield* Effect.match(applyNext(m, [next]), {
+						onSuccess: () => Option.none(),
+						onFailure: Option.some
+					})
+					if (refusedBy(c)) {
+						assert.ok(
+							Option.isSome(failure),
+							"a migration over a stored row whose weight the new heavy refuses is refused"
+						)
+						assert.equal(
+							serverOf(failure.value).sqlstate,
+							sqlstates.checkViolation,
+							failure.value.message
+						)
+						return
+					}
+					assert.ok(
+						Option.isNone(failure),
+						`the migration applies: ${Option.match(failure, { onNone: () => "", onSome: (e) => e.message })}`
+					)
+					const after = yield* heldOf(
+						m,
+						next.plan.installation.names,
+						owner,
+						c.second.roster,
+						first
+					)
+					for (const caller of everyCaller) {
+						assert.equal(
+							after.called[caller].oid === before.called[caller].oid,
+							keptBy(c, caller),
+							`the ${caller}'s function ${keptBy(c, caller) ? "stands, renamed in place" : "is a new function"}: its content ${keptBy(c, caller) ? "is" : "is not"} the first version's`
+						)
+					}
+					assert.equal(
+						after.heavy === before.heavy,
+						keptBy(c, "heavy"),
+						"heavy stands exactly when its row function does, never added again over it"
+					)
+					assert.equal(
+						after.domain === before.domain,
+						keptBy(c, "domain"),
+						"the roster domain's CHECK stands exactly when its live-codes constant does, never added again over it"
+					)
+					assert.equal(
+						after.bits === before.bits,
+						bitsKeptBy(c),
+						"the roster's bits domain stands, renamed with its roster, exactly when its width does"
+					)
+					assert.equal(
+						after.sets === before.sets,
+						bitsKeptBy(c) && keptBy(c, "sets"),
+						"the bits domain's CHECK stands exactly when its domain and its live-codes constant do, never added again over it"
+					)
+					assert.deepEqual(
+						[after.flags.attnum, after.flags.type],
+						[before.flags.attnum, after.bits],
+						"flags keeps its attribute number and is typed by the bits domain the migration leaves"
+					)
+					assert.equal(before.flags.type, before.bits, "flags is typed by the roster's bits domain")
+					if (keptBy(c, "wt") && keptBy(c, "bonus") && bitsKeptBy(c)) {
+						assert.equal(
+							after.relfilenode,
+							before.relfilenode,
+							"Item is not rewritten when both its generations' row functions and flags' domain stand"
+						)
+						assert.deepEqual(
+							after.xmins,
+							before.xmins,
+							"no row of Item is updated when both its generations' row functions and flags' domain stand"
+						)
+					}
+					if (keptBy(c, "heavy") && keptBy(c, "domain") && keptBy(c, "sets") && bitsKeptBy(c)) {
+						assertThat(
+							next.statements,
+							not(containsElement(validating)),
+							"the migration validates nothing when heavy, the roster domain's CHECK and the bits domain's CHECK stand"
+						)
+					}
+					const stored = yield* rowsOf(m, owner, Option.none())
+					assert.deepEqual(
+						stored,
+						modelRows(c, false),
+						"every stored row's wt and bonus are the second version's values at its code"
+					)
+					const probed = yield* attempt(writer, [
+						insertItem(m, c.stored.length + 1, c.probe, c.second.handles.length)
+					])
+					if (probeAdmitted(c)) {
+						assert.deepEqual(probed, { kind: "committed" }, "the writer stores a row heavy admits")
+					} else {
+						k.note("the writer refused by the CHECK")
+						assert.ok(
+							probed.kind === "refused" && probed.fields.code === sqlstates.checkViolation,
+							`the writer's row is refused by heavy: ${probed.kind === "refused" ? probed.fields.code : "it committed"}`
+						)
+					}
+					const reader = yield* sessionOf(m, first.reader, "reader")
+					const read = yield* rowsOf(m, reader, Option.some(first.reader))
+					assert.deepEqual(
+						read,
+						modelRows(c, probeAdmitted(c)),
+						"the reader reads every row through its view, each wt and bonus the model's"
+					)
+					const fresh = yield* installFirst("row_renames_fresh", (name) =>
+						versionOf(name, c.second, c.bound)
+					)
+					const freshHeld = yield* heldOf(
+						fresh.m,
+						fresh.m.names,
+						owner,
+						c.second.roster,
+						fresh.first
+					)
+					assert.deepEqual(
+						Arr.map(everyCaller, (caller) => [caller, after.called[caller].executes]),
+						Arr.map(everyCaller, (caller) => [caller, freshHeld.called[caller].executes]),
+						"the writer's and the reader's EXECUTE on each caller's function is a fresh installation's"
+					)
+					yield* sameCatalog(
+						next.plan.installation,
+						fresh.m.installation,
+						"the migrated second version against a fresh one"
+					)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "postgresql",

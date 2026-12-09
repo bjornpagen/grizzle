@@ -82,32 +82,34 @@ export const filePart = property.explore(fileSpace, {
 			const capture = (into: Array<Uint8Array>) => () => Sink.forEach(keep(into))
 			const read = Effect.forEach(placed, ([part, at]) =>
 				Effect.flatMap(Multipart.fileBody(part.flag, at), (stream) =>
-					Effect.map(Stream.runCollect(Stream.orDie(stream)), (chunks) =>
-						Arr.join(Arr.map(Arr.fromIterable(chunks), latin1), "")
+					stream.pipe(
+						Stream.orDie,
+						Stream.runCollect,
+						Effect.map((chunks) => Arr.join(Arr.map(Arr.fromIterable(chunks), latin1), ""))
 					)
 				)
 			)
-			const exit = yield* Effect.exit(
-				Output.finalCatch([], { envPrefix: "EXAMPLE" })(read).pipe(
-					Effect.provideServiceEffect(
-						Output.RunRecord,
-						Ref.make<Output.RunRecordState>({ format: run.format })
-					),
-					Effect.provideServiceEffect(RunCredentials, Ref.make<ReadonlyArray<ScrubEntry>>([])),
-					Effect.provideService(
-						Stdio.Stdio,
-						Stdio.make({
-							args: Effect.succeed([]),
-							stdout: capture(stdout),
-							stderr: capture(stderr),
-							stdin: Stream.make(STDIN)
-						})
-					),
-					Effect.provideServiceEffect(
-						Input.StdinClaim,
-						Effect.map(Layer.build(Input.stdinClaimLayer), Context.get(Input.StdinClaim))
-					)
-				)
+			const exit = yield* read.pipe(
+				Output.finalCatch([], { envPrefix: "EXAMPLE" }),
+				Effect.provideServiceEffect(
+					Output.RunRecord,
+					Ref.make<Output.RunRecordState>({ format: run.format })
+				),
+				Effect.provideServiceEffect(RunCredentials, Ref.make<ReadonlyArray<ScrubEntry>>([])),
+				Effect.provideService(
+					Stdio.Stdio,
+					Stdio.make({
+						args: Effect.succeed([]),
+						stdout: capture(stdout),
+						stderr: capture(stderr),
+						stdin: Stream.make(STDIN)
+					})
+				),
+				Effect.provideServiceEffect(
+					Input.StdinClaim,
+					Input.stdinClaimLayer.pipe(Layer.build, Effect.map(Context.get(Input.StdinClaim)))
+				),
+				Effect.exit
 			)
 			const printedOut = latin1(Buffer.concat(stdout))
 			const printedErr = utf8Text(Buffer.concat(stderr))

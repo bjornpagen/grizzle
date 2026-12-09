@@ -763,15 +763,18 @@ const prefixRead = (
 	read: number
 ): Effect.Effect<Sent, SqlError | RawCaptureError> =>
 	Effect.flatMap(captureTexts(session, text, params, { kind: "atMost", rows: read }), (rows) =>
-		Effect.flatMap(Effect.fromResult(sentParts(program, rows)), (parts) => {
-			if (rows.length < read) {
-				return Effect.succeed({ extent: wholeRun, parts })
-			}
-			const delivered = deliveredOf(parts)
-			return delivered > admitted
-				? Effect.succeed({ extent: { kind: "past", admitted }, parts })
-				: prefixRead(session, program, text, params, admitted, read + admitted + 1 - delivered)
-		})
+		sentParts(program, rows).pipe(
+			Effect.fromResult,
+			Effect.flatMap((parts) => {
+				if (rows.length < read) {
+					return Effect.succeed({ extent: wholeRun, parts })
+				}
+				const delivered = deliveredOf(parts)
+				return delivered > admitted
+					? Effect.succeed({ extent: { kind: "past", admitted }, parts })
+					: prefixRead(session, program, text, params, admitted, read + admitted + 1 - delivered)
+			})
+		)
 	)
 
 /**
@@ -788,11 +791,9 @@ export const sentRows = (
 ): Effect.Effect<Sent, SqlError | RawCaptureError> => {
 	switch (admission.kind) {
 		case "every":
-			return Effect.map(
-				Effect.flatMap(captureTexts(session, text, params, everyRow), (rows) =>
-					Effect.fromResult(sentParts(program, rows))
-				),
-				(parts): Sent => ({ extent: wholeRun, parts })
+			return captureTexts(session, text, params, everyRow).pipe(
+				Effect.flatMap((rows) => Effect.fromResult(sentParts(program, rows))),
+				Effect.map((parts): Sent => ({ extent: wholeRun, parts }))
 			)
 		case "atMost":
 			return prefixRead(session, program, text, params, admission.rows, admission.rows + 1)

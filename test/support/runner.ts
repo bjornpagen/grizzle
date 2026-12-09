@@ -108,7 +108,7 @@ const workerBudgets = (
 		on: (member) =>
 			Effect.suspend(() =>
 				Option.getOrElse(Option.fromUndefinedOr(budgets.get(member.name)), () => {
-					const budget = Effect.runSync(Effect.cached(budgetOn(member, worker)))
+					const budget = budgetOn(member, worker).pipe(Effect.cached, Effect.runSync)
 					budgets.set(member.name, budget)
 					return budget
 				})
@@ -174,8 +174,8 @@ const superuserSession =
  * worker draw from.
  */
 export const grizzleCluster: Layer.Layer<PgCluster | WorkerBudgets, never, Platform | WorkerIndex> =
-	Layer.unwrap(
-		Effect.map(WorkerIndex, (worker) => {
+	WorkerIndex.pipe(
+		Effect.map((worker) => {
 			const budgets = workerBudgets(worker)
 			return Layer.merge(
 				PgCluster.layer({
@@ -186,7 +186,8 @@ export const grizzleCluster: Layer.Layer<PgCluster | WorkerBudgets, never, Platf
 				}),
 				Layer.succeed(WorkerBudgets, budgets)
 			)
-		})
+		}),
+		Layer.unwrap
 	)
 
 /**

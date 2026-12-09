@@ -138,12 +138,12 @@ export const validateBaseUrl = (label: string, raw: string): Effect.Effect<strin
 export const parseServerVariable = (
 	raw: string
 ): Effect.Effect<ServerVariableAssignment, UsageError> =>
-	Option.match(
-		Option.filter(Str.indexOf("=")(raw), (at) => at > 0),
-		{
+	Str.indexOf("=")(raw).pipe(
+		Option.filter((at) => at > 0),
+		Option.match({
 			onNone: () => Effect.fail(usage("--server-variable", "expected name=value")),
 			onSome: (at) => Effect.succeed({ name: Str.slice(0, at)(raw), value: Str.slice(at + 1)(raw) })
-		}
+		})
 	)
 
 const serverIndex: Readonly<RegExp> = regex("^\\d+$", "u")

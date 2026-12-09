@@ -72,149 +72,146 @@ export const aStratumsSourcesOfOneOperationOnOneRelationAreOneActionSoAStratumTh
 		check:
 			({ substrate }, k: Case<Situation>) =>
 			(c) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							k.note(c.members)
-							k.note(c.overlap)
-							const s = yield* Substrate
-							const fixture = build("MergedMembers")
-							/** The installation's login's workload holds the case's write, so it holds every index the write reads
-							 * through, Old's notes by their n among them, as generate plans an application's. */
-							const fx = yield* installWrites(fixture, "mergedmembers", {
-								programs: { write: writeOf(fixture, c) },
-								writes: {},
-								logins: () => []
-							})
-							const S = build(fx.installed.declared)
-							const names = namesOf(fx.installed)
-							const column = (r: typeof Moment | typeof Budget | typeof Old, field: string) =>
-								quoteIdent(names.columnIdent(r, field))
-							for (const [child, at] of storedMoments) {
-								yield* ownerTransaction([
-									`SELECT FROM ${names.stampCall(Moment, "at", [`${child}`], at)}`,
-									`INSERT INTO ${names.table(Moment)} (${column(Moment, "child")}, ${column(Moment, "at")}) VALUES (${child}, ${at})`
-								])
-							}
-							yield* owner(
-								`INSERT INTO ${names.table(Old)} (${column(Old, "child")}, ${column(Old, "at")}, ${column(Old, "n")}) VALUES ${Arr.join(
-									Arr.map(storedOld, ([child, at, n]) => `(${child}, ${at}, ${n})`),
+				Effect.gen(function* () {
+					k.note(c.members)
+					k.note(c.overlap)
+					const s = yield* Substrate
+					const fixture = build("MergedMembers")
+					/** The installation's login's workload holds the case's write, so it holds every index the write reads
+					 * through, Old's notes by their n among them, as generate plans an application's. */
+					const fx = yield* installWrites(fixture, "mergedmembers", {
+						programs: { write: writeOf(fixture, c) },
+						writes: {},
+						logins: () => []
+					})
+					const S = build(fx.installed.declared)
+					const names = namesOf(fx.installed)
+					const column = (r: typeof Moment | typeof Budget | typeof Old, field: string) =>
+						quoteIdent(names.columnIdent(r, field))
+					for (const [child, at] of storedMoments) {
+						yield* ownerTransaction([
+							`SELECT FROM ${names.stampCall(Moment, "at", [`${child}`], at)}`,
+							`INSERT INTO ${names.table(Moment)} (${column(Moment, "child")}, ${column(Moment, "at")}) VALUES (${child}, ${at})`
+						])
+					}
+					yield* owner(
+						`INSERT INTO ${names.table(Old)} (${column(Old, "child")}, ${column(Old, "at")}, ${column(Old, "n")}) VALUES ${Arr.join(
+							Arr.map(storedOld, ([child, at, n]) => `(${child}, ${at}, ${n})`),
+							", "
+						)}`,
+						`INSERT INTO ${names.table(Budget)} (${column(Budget, "child")}, ${column(Budget, "k")}, ${column(Budget, "remaining")}, ${column(Budget, "at")}) VALUES (${storedBudget[0]}, ${storedBudget[1]}, ${storedBudget[2]}, ${storedBudget[3]})`
+					)
+					/** A relation's stored rows, each field as text, joined by " | ", sorted. */
+					const rowsOf = (
+						r: typeof Moment | typeof Budget | typeof Old,
+						fields: ReadonlyArray<string>
+					) =>
+						Effect.map(
+							s.admin.queryValues(
+								`SELECT ${Arr.join(
+									Arr.map(fields, (f) => `${column(r, f)}::text`),
 									", "
-								)}`,
-								`INSERT INTO ${names.table(Budget)} (${column(Budget, "child")}, ${column(Budget, "k")}, ${column(Budget, "remaining")}, ${column(Budget, "at")}) VALUES (${storedBudget[0]}, ${storedBudget[1]}, ${storedBudget[2]}, ${storedBudget[3]})`
-							)
-							/** A relation's stored rows, each field as text, joined by " | ", sorted. */
-							const rowsOf = (
-								r: typeof Moment | typeof Budget | typeof Old,
-								fields: ReadonlyArray<string>
-							) =>
-								Effect.map(
-									s.admin.queryValues(
-										`SELECT ${Arr.join(
-											Arr.map(fields, (f) => `${column(r, f)}::text`),
-											", "
-										)} FROM ${names.table(r)}`,
-										[]
-									),
-									(rows) =>
-										Arr.sort(
-											Arr.map(rows, (row) => Arr.join(Arr.map(row, String), " | ")),
-											Order.String
-										)
+								)} FROM ${names.table(r)}`,
+								[]
+							),
+							(rows) =>
+								Arr.sort(
+									Arr.map(rows, (row) => Arr.join(Arr.map(row, String), " | ")),
+									Order.String
 								)
-							const momentsOf = rowsOf(Moment, ["child", "at"])
-							const budgetsOf = rowsOf(Budget, ["child", "k", "remaining", "at"])
-							const oldOf = rowsOf(Old, ["child", "at", "n"])
-							const before = {
-								moments: yield* momentsOf,
-								budgets: yield* budgetsOf,
-								old: yield* oldOf
-							}
-							const db = yield* openFull(fx, S)
-							const observed = yield* observedChange(db, writeOf(S, c), attemptLabel, {
-								kind: "none"
-							})
-							const writes = Arr.filter(
-								observed.statements,
-								(st) =>
-									st.label.kind === "write" ||
-									st.label.kind === "single" ||
-									st.label.kind === "readBack"
-							)
-							const [only, ...more] = writes
-							assert.ok(
-								only !== undefined && more.length === 0 && only.label.kind === "single",
-								`the write is one single statement, not ${Formatter.format(Arr.map(writes, (st) => st.label))}`
-							)
-							assertThat(
-								Arr.map(only.label.parts, (p) => `${p.result.kind} ${p.relation}`),
-								multisetOf(["delete Old", "insert Budget", "insert Moment"]),
-								"the statement writes Moment, Budget and Old once each"
-							)
-							const applied = yield* observed.apply(paramsOf(c))
-							const outcome = applied.value
-							const after = {
-								moments: yield* momentsOf,
-								budgets: yield* budgetsOf,
-								old: yield* oldOf
-							}
-							const model = modelOf(c)
-							if (model.kind === "refused") {
-								assert.ok(
-									outcome.kind === "invariant-rejected",
-									`two facts of one Budget key refuse the call, not ${outcome.kind}`
-								)
-								assert.deepEqual(
-									Arr.map(refusedEntries(outcome.refused), (l) => l.id),
-									[lawNamesOf(S).primaryKeyLaw(Budget)],
-									"the refusal names Budget's primary key's law"
-								)
-								assert.deepEqual(after, before, "a refused call leaves the stored state")
-								return
-							}
-							assert.ok(outcome.kind === "accepted", `the call is accepted, not ${outcome.kind}`)
-							assert.equal(
-								outcome.reads["entered"]?.length,
-								children.length,
-								"the moments it added read back from the statement that adds them"
-							)
-							const fresh = Arr.filter(after.moments, (m) => !before.moments.includes(m))
-							const instants = new Map(
-								Arr.map(fresh, (m) => {
-									const [child, at] = Str.split(m, " | ")
-									return [defined(child, "a moment's child"), defined(at, "a moment's at")] as const
-								})
-							)
-							assertThat(
-								[...instants.keys()],
-								multisetOf(Arr.map(children, String)),
-								`one new moment of each child: ${Formatter.format(fresh)}`
-							)
-							assert.equal(instants.size, fresh.length, "each child's moment is stamped once")
-							assertThat(
-								after.budgets,
-								multisetOf([
-									...before.budgets,
-									...Arr.map(
-										model.budgets,
-										(b) =>
-											`${b.child} | ${b.k} | ${b.remaining} | ${defined(instants.get(String(b.child)), "the child's new moment")}`
-									)
-								]),
-								"Budget holds the stored budget and each fact its sources give once, at its child's new moment"
-							)
-							assert.deepEqual(
-								after.old,
-								Arr.filter(
-									before.old,
-									(o) => !Arr.some(deletedNs, (n) => Str.endsWith(` | ${n}`)(o))
-								),
-								"Old holds its notes but those the deletes name"
-							)
+						)
+					const momentsOf = rowsOf(Moment, ["child", "at"])
+					const budgetsOf = rowsOf(Budget, ["child", "k", "remaining", "at"])
+					const oldOf = rowsOf(Old, ["child", "at", "n"])
+					const before = {
+						moments: yield* momentsOf,
+						budgets: yield* budgetsOf,
+						old: yield* oldOf
+					}
+					const db = yield* openFull(fx, S)
+					const observed = yield* observedChange(db, writeOf(S, c), attemptLabel, {
+						kind: "none"
+					})
+					const writes = Arr.filter(
+						observed.statements,
+						(st) =>
+							st.label.kind === "write" ||
+							st.label.kind === "single" ||
+							st.label.kind === "readBack"
+					)
+					const [only, ...more] = writes
+					assert.ok(
+						only !== undefined && more.length === 0 && only.label.kind === "single",
+						`the write is one single statement, not ${Formatter.format(Arr.map(writes, (st) => st.label))}`
+					)
+					assertThat(
+						Arr.map(only.label.parts, (p) => `${p.result.kind} ${p.relation}`),
+						multisetOf(["delete Old", "insert Budget", "insert Moment"]),
+						"the statement writes Moment, Budget and Old once each"
+					)
+					const applied = yield* observed.apply(paramsOf(c))
+					const outcome = applied.value
+					const after = {
+						moments: yield* momentsOf,
+						budgets: yield* budgetsOf,
+						old: yield* oldOf
+					}
+					const model = modelOf(c)
+					if (model.kind === "refused") {
+						assert.ok(
+							outcome.kind === "invariant-rejected",
+							`two facts of one Budget key refuse the call, not ${outcome.kind}`
+						)
+						assert.deepEqual(
+							Arr.map(refusedEntries(outcome.refused), (l) => l.id),
+							[lawNamesOf(S).primaryKeyLaw(Budget)],
+							"the refusal names Budget's primary key's law"
+						)
+						assert.deepEqual(after, before, "a refused call leaves the stored state")
+						return
+					}
+					assert.ok(outcome.kind === "accepted", `the call is accepted, not ${outcome.kind}`)
+					assert.equal(
+						outcome.reads["entered"]?.length,
+						children.length,
+						"the moments it added read back from the statement that adds them"
+					)
+					const fresh = Arr.filter(after.moments, (m) => !before.moments.includes(m))
+					const instants = new Map(
+						Arr.map(fresh, (m) => {
+							const [child, at] = Str.split(m, " | ")
+							return [defined(child, "a moment's child"), defined(at, "a moment's at")] as const
 						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+					)
+					assertThat(
+						[...instants.keys()],
+						multisetOf(Arr.map(children, String)),
+						`one new moment of each child: ${Formatter.format(fresh)}`
+					)
+					assert.equal(instants.size, fresh.length, "each child's moment is stamped once")
+					assertThat(
+						after.budgets,
+						multisetOf([
+							...before.budgets,
+							...Arr.map(
+								model.budgets,
+								(b) =>
+									`${b.child} | ${b.k} | ${b.remaining} | ${defined(instants.get(String(b.child)), "the child's new moment")}`
+							)
+						]),
+						"Budget holds the stored budget and each fact its sources give once, at its child's new moment"
+					)
+					assert.deepEqual(
+						after.old,
+						Arr.filter(before.old, (o) => !Arr.some(deletedNs, (n) => Str.endsWith(` | ${n}`)(o))),
+						"Old holds its notes but those the deletes name"
+					)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

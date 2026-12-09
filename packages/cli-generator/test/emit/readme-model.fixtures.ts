@@ -78,16 +78,16 @@ const fences = (
 ): ReadonlyArray<Readonly<{ body: ReadonlyArray<string>; sound: boolean }>> =>
 	Arr.getSomes(
 		Arr.map(lines, (line, index) =>
-			Option.map(
-				Option.flatMap(Option.fromNullishOr(fenceOpen.exec(line)), (match) => Arr.get(match, 1)),
-				(marks) => {
+			Option.fromNullishOr(fenceOpen.exec(line)).pipe(
+				Option.flatMap((match) => Arr.get(match, 1)),
+				Option.map((marks) => {
 					const rest = Arr.drop(lines, index + 1)
 					const body = Arr.takeWhile(rest, (inner) => inner !== marks)
 					return {
 						body,
 						sound: body.length < rest.length && !Arr.some(body, Str.startsWith(marks))
 					}
-				}
+				})
 			)
 		)
 	)

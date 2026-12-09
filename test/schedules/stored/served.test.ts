@@ -61,8 +61,8 @@ export const aServedWriteOfAStoredRelationsHolderStandsTheJudgeUpAndKeepsTheStor
 		check:
 			({ rigged }, k: Case<ServedFeature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(rigged, (taken) =>
+				rigged.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const s = yield* Substrate
@@ -129,7 +129,8 @@ export const aServedWriteOfAStoredRelationsHolderStandsTheJudgeUpAndKeepsTheStor
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

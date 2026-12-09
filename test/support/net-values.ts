@@ -5,7 +5,7 @@
  */
 
 import { boolean, type Gen, int, map } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
+import { Array as Arr, Number as Num } from "effect"
 import { admitCidr, admitInet, type Cidr, type Inet } from "#compiler/scalar/values/net.ts"
 import { succeeded } from "#test/support/assert.ts"
 
@@ -19,7 +19,7 @@ const netText =
 		const words = Array.from({ length: v6 ? 8 : 4 }, () => s.draw(int(0, v6 ? 0xffff : 0xff)))
 		const size = v6 ? 16 : 8
 		const kept = Arr.map(words, (w, i) => {
-			const keep = Math.max(0, Math.min(size, bits - i * size))
+			const keep = Num.clamp(bits - i * size, { minimum: 0, maximum: size })
 			return network ? (keep === 0 ? 0 : (w >>> (size - keep)) << (size - keep)) : w
 		})
 		const address = v6

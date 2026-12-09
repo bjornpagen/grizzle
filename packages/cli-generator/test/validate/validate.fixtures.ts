@@ -286,7 +286,10 @@ const unsupported = (text: string, line: Option.Option<SpecLine>): Verdict => ({
 	code: "DOC-02/unsupported-version",
 	message: `The openapi version ${jsonText(text)} is not supported. ${declare}`,
 	openapi: text,
-	specSection: versionSection(Option.getOrElse(line, (): SpecLine => "3.2"))
+	specSection: line.pipe(
+		Option.getOrElse((): SpecLine => "3.2"),
+		versionSection
+	)
 })
 
 export const verdictOf = (declared: Declared): Verdict => {
@@ -424,8 +427,8 @@ export const validateOffline = (
 			)
 			const [stdout, stderr, exitCode] = yield* Effect.all(
 				[
-					Stream.mkString(Stream.decodeText(handle.stdout)),
-					Stream.mkString(Stream.decodeText(handle.stderr)),
+					handle.stdout.pipe(Stream.decodeText, Stream.mkString),
+					handle.stderr.pipe(Stream.decodeText, Stream.mkString),
 					handle.exitCode
 				],
 				{ concurrency: "unbounded" }

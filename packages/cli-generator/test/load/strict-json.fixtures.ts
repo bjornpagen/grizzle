@@ -475,35 +475,37 @@ const document = fixedDocumentUri("file:///suite/openapi.json")
 
 /** What the loader gave, in the oracle's terms. */
 export const actual = (doc: Document, rendered: Rendered) =>
-	Effect.map(
-		Effect.exit(
-			loadBytes(
-				new Uint8Array([
-					...(doc.bom ? [0xef, 0xbb, 0xbf] : []),
-					...encoder.encode(rendered.text),
-					...(doc.badByte ? [0xff] : [])
-				]),
-				{ document }
-			)
-		),
-		(exit): Outcome =>
+	loadBytes(
+		new Uint8Array([
+			...(doc.bom ? [239, 187, 191] : []),
+			...encoder.encode(rendered.text),
+			...(doc.badByte ? [255] : [])
+		]),
+		{ document }
+	).pipe(
+		Effect.exit,
+		Effect.map((exit): Outcome =>
 			Exit.match(exit, {
 				onSuccess: (loaded) => ({ kind: "loaded", value: loaded.value }),
 				onFailure: (cause) =>
-					Option.match(Cause.findErrorOption(cause), {
-						onNone: (): Outcome => ({ kind: "defect" }),
-						onSome: (refusal): Outcome => ({
-							kind: "refused",
-							code: refusal.diagnostic.code,
-							pointer: refusal.diagnostic.pointer,
-							position: Option.all({
-								line: Option.fromUndefinedOr(refusal.diagnostic.line),
-								column: Option.fromUndefinedOr(refusal.diagnostic.column),
-								offset: Option.fromUndefinedOr(refusal.offset)
+					cause.pipe(
+						Cause.findErrorOption,
+						Option.match({
+							onNone: (): Outcome => ({ kind: "defect" }),
+							onSome: (refusal): Outcome => ({
+								kind: "refused",
+								code: refusal.diagnostic.code,
+								pointer: refusal.diagnostic.pointer,
+								position: Option.all({
+									line: Option.fromUndefinedOr(refusal.diagnostic.line),
+									column: Option.fromUndefinedOr(refusal.diagnostic.column),
+									offset: Option.fromUndefinedOr(refusal.offset)
+								})
 							})
 						})
-					})
+					)
 			})
+		)
 	)
 
 export type Feature =
@@ -589,7 +591,7 @@ const flowObject = (members: ReadonlyArray<Member>): string =>
 const yamlTwin = (doc: Document): string => `--- ${flowObject(doc.root)}\n`
 
 /** What a document's load gives that its YAML twin must give too: its value, or an unsafe number's code and pointer. */
-export type TwinOutcome =
+type TwinOutcome =
 	| Readonly<{ kind: "loaded"; value: Json }>
 	| Readonly<{ kind: "refused"; code: string; pointer: string }>
 
@@ -614,18 +616,22 @@ export const twinExpected = (doc: Document, rendered: Rendered): Option.Option<T
 
 /** What loading the YAML twin gave, in the twin's terms. */
 export const twinActual = (doc: Document) =>
-	Effect.map(
-		Effect.exit(loadBytes(encoder.encode(yamlTwin(doc)), { document: twinDocument })),
-		(exit): Option.Option<TwinOutcome> =>
+	loadBytes(encoder.encode(yamlTwin(doc)), { document: twinDocument }).pipe(
+		Effect.exit,
+		Effect.map((exit): Option.Option<TwinOutcome> =>
 			Exit.match(exit, {
 				onSuccess: (loaded) => Option.some({ kind: "loaded", value: loaded.value }),
 				onFailure: (cause) =>
-					Option.map(Cause.findErrorOption(cause), (refusal) => ({
-						kind: "refused",
-						code: refusal.diagnostic.code,
-						pointer: refusal.diagnostic.pointer
-					}))
+					cause.pipe(
+						Cause.findErrorOption,
+						Option.map((refusal) => ({
+							kind: "refused",
+							code: refusal.diagnostic.code,
+							pointer: refusal.diagnostic.pointer
+						}))
+					)
 			})
+		)
 	)
 
 const twinDocument = fixedDocumentUri("file:///suite/openapi.yaml")

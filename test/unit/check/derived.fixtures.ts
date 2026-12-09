@@ -428,9 +428,9 @@ export const inputFeatures = (fields: ReadonlyArray<InputField>): ReadonlyArray<
 	const refusedField = Arr.findFirst(generated, (g) => g.name === expected.field)
 	switch (rule.kind) {
 		case "notRowLocal": {
-			const inputs = Arr.filter(
-				Option.match(refusedField, { onNone: () => [], onSome: (g) => g.items }),
-				(item) => itemInput(item) !== undefined
+			const inputs = refusedField.pipe(
+				Option.match({ onNone: (): ReadonlyArray<Item> => [], onSome: (g) => g.items }),
+				Arr.filter((item) => itemInput(item) !== undefined)
 			)
 			const [first, second] = inputs
 			const nestedFirst =

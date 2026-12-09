@@ -161,9 +161,9 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 								Effect.orDie(Effect.forEach(results, Effect.fromResult, { discard: true }))
 						)
 					)
-					const drifted = yield* Effect.ensuring(
-						Effect.flatMap(plant, () => run("drift")),
-						undo
+					const drifted = yield* plant.pipe(
+						Effect.flatMap(() => run("drift")),
+						Effect.ensuring(undo)
 					)
 					if (changes.length === 0) {
 						assert.equal(drifted.code, 0, `nothing planted: ${drifted.stderr}`)

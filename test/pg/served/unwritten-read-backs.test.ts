@@ -79,14 +79,10 @@ export const aRoleThatWritesNothingRunsTheReadBacksItsLoginServesEachDeliveringE
 					}
 					const { substrate, installed, fixture } = yield* family
 					yield* Effect.provideService(loadMigrated(installed, factsOf(c)), Substrate, substrate)
-					const called = yield* Effect.result(
-						Effect.scoped(
-							Effect.gen(function* () {
-								const db = yield* Db.open(fixture.login.roles.reader, {})
-								return yield* db.workload.family.once({ params: {}, facts: {} })
-							})
-						).pipe(withLayer(fixture.layer))
-					)
+					const called = yield* Effect.gen(function* () {
+						const db = yield* Db.open(fixture.login.roles.reader, {})
+						return yield* db.workload.family.once({ params: {}, facts: {} })
+					}).pipe(Effect.scoped, withLayer(fixture.layer), Effect.result)
 					if (Result.isFailure(called)) {
 						return assert.fail(
 							`the reader's read-back of ${Formatter.format(c)} fails: ${Formatter.format(called.failure)}`
@@ -94,7 +90,7 @@ export const aRoleThatWritesNothingRunsTheReadBacksItsLoginServesEachDeliveringE
 					}
 					const outcome = called.success
 					assert.equal(outcome._tag, "unchanged", "a ChangeSet that writes nothing changes nothing")
-					const rows = isRecord(outcome.reads) ? outcome.reads["family"] : undefined
+					const rows = isRecord(outcome.reads) ? outcome.reads.family : undefined
 					assert.ok(Arr.isArray(rows), "the call reads the family back")
 					unorderedEqual(
 						Arr.map(Arr.isArray(rows) ? rows : [], deliveredOf),

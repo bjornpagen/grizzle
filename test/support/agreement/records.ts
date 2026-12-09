@@ -450,8 +450,8 @@ export const shapeText = (shape: RecordsShape): string => {
 		`(b) => ${Arr.join(
 			[
 				'query(Shelves).rule((r) => { const { book, n, pages } = v(Chapter, "chapter"); return r.match(Chapter, { book, n, pages }).where(r.eq(book, b.id)).find({ book, n, pages }) })',
-				...attachText(
-					Option.map(c.remark, (remark): readonly [string, string, string] => [
+				...c.remark.pipe(
+					Option.map((remark): readonly [string, string, string] => [
 						remark.name,
 						`(c) => ${childText(
 							"Remark",
@@ -463,7 +463,8 @@ export const shapeText = (shape: RecordsShape): string => {
 							["stars"]
 						)}`,
 						`"${remark.delivery}"`
-					])
+					]),
+					attachText
 				)
 			],
 			""
@@ -473,45 +474,50 @@ export const shapeText = (shape: RecordsShape): string => {
 	const booksText = Arr.join(
 		[
 			`query(Shelves).rule((r) => { const { id, kind, pages, at } = v(Book, "book"); return r.match(Book, { id, shelf: s.id, kind, pages, at }).find({ ${head} }) })`,
-			...attachText(
-				Option.map(books.blurb, (b): readonly [string, string, string] => [
+			...books.blurb.pipe(
+				Option.map((b): readonly [string, string, string] => [
 					b.name,
 					`(b) => ${childText("Blurb", "blurb", [["book", "b.id"]], ["words"])}`,
 					`"${b.delivery}"`
-				])
+				]),
+				attachText
 			),
-			...attachText(
-				Option.map(books.spine, (b): readonly [string, string, string] => [
+			...books.spine.pipe(
+				Option.map((b): readonly [string, string, string] => [
 					b.name,
 					`(b) => ${Arr.join(
 						[
 							'query(Shelves).rule((r) => { const { color } = v(Spine, "spine"); return r.match(Spine, { book: b.id, color }).find({ book: b.id, color }) })',
-							...attachText(
-								Option.map(b.ink, (ink): readonly [string, string, string] => [
+							...b.ink.pipe(
+								Option.map((ink): readonly [string, string, string] => [
 									ink.name,
 									`(p) => ${childText("Ink", "ink", [["book", "p.book"]], ["hue"])}`,
 									`"${ink.delivery}"`
-								])
+								]),
+								attachText
 							)
 						],
 						""
 					)}`,
 					`"${b.delivery}"`
-				])
+				]),
+				attachText
 			),
-			...attachText(
-				Option.map(books.paper, (b): readonly [string, string, string] => [
+			...books.paper.pipe(
+				Option.map((b): readonly [string, string, string] => [
 					b.name,
 					`(b) => ${childText("Paper", "paper", [["book", "b.id"]], ["grams"])}`,
 					`"${b.delivery}"`
-				])
+				]),
+				attachText
 			),
-			...attachText(
-				Option.map(books.digital, (b): readonly [string, string, string] => [
+			...books.digital.pipe(
+				Option.map((b): readonly [string, string, string] => [
 					b.name,
 					`(b) => ${childText("Digital", "digital", [["book", "b.id"]], ["bytes"])}`,
 					`"${b.delivery}"`
-				])
+				]),
+				attachText
 			),
 			...attachText(chapters),
 			...(books.descending ? ['.orderBy(["pages", "desc"])'] : [])

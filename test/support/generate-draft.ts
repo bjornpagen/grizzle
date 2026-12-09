@@ -81,10 +81,13 @@ const compilerRefusal = (refusal: CliError): Option.Option<CompileError> => {
  */
 export const asCompiler = <A>(step: Effect.Effect<A, CliError>): Effect.Effect<A, CompileError> =>
 	Effect.catchTag(step, "CliError", (refusal) =>
-		Option.match(compilerRefusal(refusal), {
-			onNone: () => Effect.die(refusal),
-			onSome: Effect.fail
-		})
+		refusal.pipe(
+			compilerRefusal,
+			Option.match({
+				onNone: () => Effect.die(refusal),
+				onSome: Effect.fail
+			})
+		)
 	)
 
 /**

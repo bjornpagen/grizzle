@@ -347,9 +347,9 @@ const carries = (field: string, pairName: string): boolean =>
  * decodes it, is refused when it carries a refused field, but a declared property's own name that is not refused.
  */
 const guardedModel = (value: JsonObject, form: FormCase): Read<string> => {
-	const names = Option.getOrElse(
-		Option.flatMap(form.refused, (byMedia) => Rec.get(byMedia, form.mediaType)),
-		(): ReadonlyArray<string> => []
+	const names = form.refused.pipe(
+		Option.flatMap((byMedia) => Rec.get(byMedia, form.mediaType)),
+		Option.getOrElse((): ReadonlyArray<string> => [])
 	)
 	if (Arr.some(Rec.keys(value), (key) => Arr.contains(names, key))) {
 		return refused
@@ -470,9 +470,9 @@ export const formFeatures = (form: FormCase): ReadonlyArray<FormFeature> => {
 		([name, value, encoding]) => [name, value, encoding, alone(name, value, encoding)] as const
 	)
 	const fine = Arr.every(each, ([, , , one]) => Result.isSuccess(one))
-	const refusedNames = Option.getOrElse(
-		Option.flatMap(form.refused, (byMedia) => Rec.get(byMedia, form.mediaType)),
-		(): ReadonlyArray<string> => []
+	const refusedNames = form.refused.pipe(
+		Option.flatMap((byMedia) => Rec.get(byMedia, form.mediaType)),
+		Option.getOrElse((): ReadonlyArray<string> => [])
 	)
 	const unguarded = Option.match(form.value, {
 		onNone: () => false,

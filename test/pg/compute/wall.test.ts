@@ -101,49 +101,49 @@ export const timeWallOnPostgreSQL19EveryProbesWallClockIsTheTzifReferencesOverTh
 		check:
 			({ substrate }, k: Case<WallFeature>) =>
 			(c: WallCase) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							const generated = yield* installGenerated(
-								(name) => {
-									const w = wallWorld(name, c.zones)
-									return { schema: w.s, logins: [w.world.server] }
-								},
-								{ label: "walls", ambient: ordinarySession }
-							)
-							const built = wallWorld(generated.installed.declared, c.zones)
-							const db = yield* openServedDb(generated.installed, built.world.server.roles.app, {})
-							const served = yield* db.serve(built.programs)
-							const read = yield* zonesRead(c.zones)
-							const probes = Arr.map(c.probes, (p, id) => {
-								const zone = defined(read.get(p.zone), `the file of ${p.zone}`)
-								return { id, zone: p.zone, file: zone, at: instantOf(p.at, zone), spec: p.at }
-							})
-							yield* writeOnce(member(served, "probes"))({
-								params: {},
-								facts: {
-									insert: {
-										Probe: Arr.map(probes, (p) => ({ id: p.id, at: p.at, zone: p.zone }))
-									}
-								}
-							})
-							const walls = yield* readOnce(member(served, "walls"))({ params: {}, facts: {} })
-							const byId = new Map(
-								Arr.map(Arr.fromIterable(walls), (row) => [row["id"], row["wall"]] as const)
-							)
-							for (const p of probes) {
-								const expected = wallMillis(p.file, p.at)
-								k.noteAll(featuresOf(p.file, p.at, expected, p.spec))
-								assert.equal(
-									byId.get(p.id),
-									expected,
-									`the wall clock of ${p.zone} at ${p.at} (${Formatter.format(p.spec)})`
-								)
+				Effect.gen(function* () {
+					const generated = yield* installGenerated(
+						(name) => {
+							const w = wallWorld(name, c.zones)
+							return { schema: w.s, logins: [w.world.server] }
+						},
+						{ label: "walls", ambient: ordinarySession }
+					)
+					const built = wallWorld(generated.installed.declared, c.zones)
+					const db = yield* openServedDb(generated.installed, built.world.server.roles.app, {})
+					const served = yield* db.serve(built.programs)
+					const read = yield* zonesRead(c.zones)
+					const probes = Arr.map(c.probes, (p, id) => {
+						const zone = defined(read.get(p.zone), `the file of ${p.zone}`)
+						return { id, zone: p.zone, file: zone, at: instantOf(p.at, zone), spec: p.at }
+					})
+					yield* writeOnce(member(served, "probes"))({
+						params: {},
+						facts: {
+							insert: {
+								Probe: Arr.map(probes, (p) => ({ id: p.id, at: p.at, zone: p.zone }))
 							}
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+						}
+					})
+					const walls = yield* readOnce(member(served, "walls"))({ params: {}, facts: {} })
+					const byId = new Map(
+						Arr.map(Arr.fromIterable(walls), (row) => [row["id"], row["wall"]] as const)
+					)
+					for (const p of probes) {
+						const expected = wallMillis(p.file, p.at)
+						k.noteAll(featuresOf(p.file, p.at, expected, p.spec))
+						assert.equal(
+							byId.get(p.id),
+							expected,
+							`the wall clock of ${p.zone} at ${p.at} (${Formatter.format(p.spec)})`
+						)
+					}
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "second-implementation",
@@ -214,38 +214,36 @@ export const aZoneRostersMigrationReadsEachHandleAsATimeZoneOneTheServersTzdataL
 				k: Case<"a roster of tzdata's zones installs" | "a roster naming no zone is refused">
 			) =>
 			(c) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							const roster: Arr.NonEmptyReadonlyArray<string> = c.unknown
-								? [c.zone, noZone]
-								: [c.zone]
-							const installed = yield* Effect.exit(
-								installGenerated(
-									(name) => {
-										const w = wallWorld(name, roster)
-										return { schema: w.s, logins: [w.world.server] }
-									},
-									{ ambient: ordinarySession, label: "zoned" }
-								)
-							)
-							if (c.unknown) {
-								k.note("a roster naming no zone is refused")
-								assert.equal(
-									Exit.isFailure(installed)
-										? refusedSqlstate(Cause.squash(installed.cause))
-										: "installed",
-									"22023",
-									`a roster naming ${noZone} is refused by a statement with 22023`
-								)
-								return
-							}
-							k.note("a roster of tzdata's zones installs")
-							assert.ok(Exit.isSuccess(installed), `a roster of ${c.zone} installs`)
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.gen(function* () {
+					const roster: Arr.NonEmptyReadonlyArray<string> = c.unknown ? [c.zone, noZone] : [c.zone]
+					const installed = yield* Effect.exit(
+						installGenerated(
+							(name) => {
+								const w = wallWorld(name, roster)
+								return { schema: w.s, logins: [w.world.server] }
+							},
+							{ ambient: ordinarySession, label: "zoned" }
+						)
+					)
+					if (c.unknown) {
+						k.note("a roster naming no zone is refused")
+						assert.equal(
+							Exit.isFailure(installed)
+								? installed.cause.pipe(Cause.squash, refusedSqlstate)
+								: "installed",
+							"22023",
+							`a roster naming ${noZone} is refused by a statement with 22023`
+						)
+						return
+					}
+					k.note("a roster of tzdata's zones installs")
+					assert.ok(Exit.isSuccess(installed), `a roster of ${c.zone} installs`)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",
@@ -281,73 +279,66 @@ export const timeEpochDayAndDateOfEpochDayOnPostgreSQL19AndTheHostAreHinnantsDay
 		check:
 			({ substrate }, k: Case<DayFeature>) =>
 			(probes) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							const { installed: done } = yield* installGenerated(
-								(name) => {
-									const days = daysSchema(name)
-									return { schema: days.s, logins: [days.world.server] }
-								},
-								{ ambient: ordinarySession, label: "days" }
-							)
-							const built = daysSchema(done.schema)
-							const evaluate = succeeded(rowEvaluator(built.s), "the days schema compiles")
-							const db = yield* openServedDb(done, built.world.server.roles.app, {})
-							const served = yield* db.serve(built.programs)
-							const rows = Arr.map(probes, (p) => ({ day: dateText(BigInt(p.day)), n: p.n }))
-							yield* writeOnce(member(served, "insertDays"))({
-								params: {},
-								facts: { insert: { Days: rows } }
-							})
-							const read = yield* readOnce(member(served, "days"))({ params: {}, facts: {} })
-							const stored = new Map(
-								Arr.map(Arr.fromIterable(read), (row) => [row["day"], row] as const)
-							)
-							for (const [p, row] of Arr.zip(probes, rows)) {
-								const inside = BigInt(p.n) >= firstDay && BigInt(p.n) <= lastDay
-								k.note(p.day < 0 ? "a date before 1970" : "a date of 1970 or after")
-								if (Str.endsWith("-02-29")(row.day)) {
-									k.note("a leap day")
-								}
-								if (!inside) {
-									k.note("an integer epoch day of no date grizzle holds")
-								}
-								const expected = {
-									epoch: BigInt(p.day),
-									back: row.day,
-									ofN: inside ? dateText(BigInt(p.n)) : "1970-01-01"
-								}
-								assert.equal(
-									daysOfDate(row.day),
-									BigInt(p.day),
-									`the reference reads ${row.day} back`
-								)
-								const pgRow = defined(stored.get(row.day), `the stored row of ${row.day}`)
-								assert.deepEqual(
-									{ epoch: BigInt(String(pgRow["epoch"])), back: pgRow["back"], ofN: pgRow["ofN"] },
-									expected,
-									`PostgreSQL's fields of ${row.day} and ${p.n}`
-								)
-								const admitted = succeeded(
-									evaluate.admit(built.Days, row),
-									`${row.day} is admitted`
-								)
-								const host = evaluate(built.Days, admitted).generated
-								assert.deepEqual(
-									{
-										epoch: BigInt(String(succeeded(host.epoch, "the host's epoch day"))),
-										back: succeeded(host.back, "the host's date of it"),
-										ofN: succeeded(host.ofN, "the host's date of the integer")
-									},
-									expected,
-									`the host's fields of ${row.day} and ${p.n}`
-								)
-							}
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.gen(function* () {
+					const { installed: done } = yield* installGenerated(
+						(name) => {
+							const days = daysSchema(name)
+							return { schema: days.s, logins: [days.world.server] }
+						},
+						{ ambient: ordinarySession, label: "days" }
+					)
+					const built = daysSchema(done.schema)
+					const evaluate = succeeded(rowEvaluator(built.s), "the days schema compiles")
+					const db = yield* openServedDb(done, built.world.server.roles.app, {})
+					const served = yield* db.serve(built.programs)
+					const rows = Arr.map(probes, (p) => ({ day: dateText(BigInt(p.day)), n: p.n }))
+					yield* writeOnce(member(served, "insertDays"))({
+						params: {},
+						facts: { insert: { Days: rows } }
+					})
+					const read = yield* readOnce(member(served, "days"))({ params: {}, facts: {} })
+					const stored = new Map(
+						Arr.map(Arr.fromIterable(read), (row) => [row["day"], row] as const)
+					)
+					for (const [p, row] of Arr.zip(probes, rows)) {
+						const inside = BigInt(p.n) >= firstDay && BigInt(p.n) <= lastDay
+						k.note(p.day < 0 ? "a date before 1970" : "a date of 1970 or after")
+						if (Str.endsWith("-02-29")(row.day)) {
+							k.note("a leap day")
+						}
+						if (!inside) {
+							k.note("an integer epoch day of no date grizzle holds")
+						}
+						const expected = {
+							epoch: BigInt(p.day),
+							back: row.day,
+							ofN: inside ? dateText(BigInt(p.n)) : "1970-01-01"
+						}
+						assert.equal(daysOfDate(row.day), BigInt(p.day), `the reference reads ${row.day} back`)
+						const pgRow = defined(stored.get(row.day), `the stored row of ${row.day}`)
+						assert.deepEqual(
+							{ epoch: BigInt(String(pgRow["epoch"])), back: pgRow["back"], ofN: pgRow["ofN"] },
+							expected,
+							`PostgreSQL's fields of ${row.day} and ${p.n}`
+						)
+						const admitted = succeeded(evaluate.admit(built.Days, row), `${row.day} is admitted`)
+						const host = evaluate(built.Days, admitted).generated
+						assert.deepEqual(
+							{
+								epoch: BigInt(String(succeeded(host.epoch, "the host's epoch day"))),
+								back: succeeded(host.back, "the host's date of it"),
+								ofN: succeeded(host.ofN, "the host's date of the integer")
+							},
+							expected,
+							`the host's fields of ${row.day} and ${p.n}`
+						)
+					}
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "second-implementation",

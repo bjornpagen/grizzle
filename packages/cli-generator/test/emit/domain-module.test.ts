@@ -146,7 +146,7 @@ export const domainRefusal = property.explore(plantedGen, {
 	] satisfies ReadonlyArray<Reached<Fault>>,
 	check: (_, k: Case<Fault>) => (planted) =>
 		Effect.map(
-			Effect.exit(emitted(planted.definitions, planted.roots, planted.identifiers)),
+			emitted(planted.definitions, planted.roots, planted.identifiers).pipe(Effect.exit),
 			(exit) => {
 				k.note(planted.fault)
 				const refused = Exit.match(exit, {

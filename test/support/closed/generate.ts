@@ -37,7 +37,7 @@ import {
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, type Gen, int, type Size, subset } from "@bjornpagen/testing/gen"
 import { type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import { type DeclaredName, nameFaultText, parseDeclaredName } from "#compiler/core/identity.ts"
 import type { CodeSlot, RosterCodes } from "#compiler/ir/cells.ts"
 import { type Codebook, rosterCodec, type RosterCodec } from "#compiler/ir/codes.ts"
@@ -487,7 +487,7 @@ export const historiesGen =
 export const patternGen =
 	(closed: DeclaredName, size: number): Gen<RosterState> =>
 	(source) => {
-		if (size < 1 || size > PLAIN.length) {
+		if (!Num.between(size, { minimum: 1, maximum: PLAIN.length })) {
 			throw new Error(`a hole pattern ranges 1 … ${PLAIN.length} codes, not ${size}`)
 		}
 		const mask = source.draw(int(1, 2 ** size - 1))

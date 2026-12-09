@@ -220,7 +220,7 @@ const ranIn = (
 					runCredentialsLayer,
 					Output.runRecordLayer,
 					ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)),
-					CliOutput.layer(Output.formatter(cli)),
+					cli.pipe(Output.formatter, CliOutput.layer),
 					CliOutput.layerPresenter(Output.presenter),
 					CliConfig.layer({ builtIns: Output.builtIns })
 				)
@@ -238,7 +238,9 @@ const ranIn = (
 				Effect.exit
 			)
 			const ran: Ran = {
-				exitCode: Exit.isSuccess(exit) ? 0 : Runtime.getErrorExitCode(Cause.squash(exit.cause)),
+				exitCode: Exit.isSuccess(exit)
+					? 0
+					: exit.cause.pipe(Cause.squash, Runtime.getErrorExitCode),
 				stdout: Arr.join(stdout, ""),
 				stderr: Arr.join(stderr, "")
 			}

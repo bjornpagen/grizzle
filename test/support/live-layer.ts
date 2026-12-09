@@ -105,9 +105,9 @@ export const decodersIn = (
 				if (held !== undefined) {
 					return held
 				}
-				const credentials = yield* Effect.mapError(
-					Scope.provide(substrate.login(role), scope),
-					(cause) => new CredentialError({ cause })
+				const credentials = yield* substrate.login(role).pipe(
+					Scope.provide(scope),
+					Effect.mapError((cause) => new CredentialError({ cause }))
 				)
 				yield* Ref.update(issued, (all) => new Map([...all, [role, credentials.password]]))
 				return credentials.password

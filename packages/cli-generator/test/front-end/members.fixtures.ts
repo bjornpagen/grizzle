@@ -70,7 +70,7 @@ const entryText = jsonText({
 })
 
 /** What the front end gives: resolved, or refused with each document refusal's code and document. */
-export type Outcome =
+type Outcome =
 	| Readonly<{ kind: "resolved" }>
 	| Readonly<{
 			kind: "refused"

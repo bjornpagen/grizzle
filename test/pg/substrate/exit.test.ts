@@ -51,9 +51,17 @@ export const exitsOnceItsScopesClose = property.exhaust(finite(caseGen), {
 						],
 						{ cwd: root, stdin: "ignore", env: lent, extendEnv: true }
 					)
-					const stderr = yield* Effect.forkScoped(Stream.mkString(Stream.decodeText(child.stderr)))
+					const stderr = yield* child.stderr.pipe(
+						Stream.decodeText,
+						Stream.mkString,
+						Effect.forkScoped
+					)
 					/** The child's report, read before its exit is awaited: a leak never lets it exit. */
-					const report = yield* Stream.runHead(Stream.splitLines(Stream.decodeText(child.stdout)))
+					const report = yield* child.stdout.pipe(
+						Stream.decodeText,
+						Stream.splitLines,
+						Stream.runHead
+					)
 					if (Option.isNone(report)) {
 						const said = yield* Fiber.join(stderr)
 						return assert.fail(`the child reports what is open: ${said}`)

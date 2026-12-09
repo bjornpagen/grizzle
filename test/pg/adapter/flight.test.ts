@@ -124,9 +124,9 @@ export const theScriptedSessionAgainstPostgreSQLObservesWhatTheServerObservesFor
 										})
 									)
 									if (interruption.at !== undefined) {
-										const held = yield* Effect.raceFirst(
-											Effect.as(tapped.gate.holding, true),
-											Effect.as(Fiber.await(fiber), false)
+										const held = yield* tapped.gate.holding.pipe(
+											Effect.as(true),
+											Effect.raceFirst(fiber.pipe(Fiber.await, Effect.as(false)))
 										)
 										if (held) {
 											/**

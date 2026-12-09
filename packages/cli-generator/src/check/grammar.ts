@@ -260,7 +260,10 @@ const isReference = (node: JsonObject): boolean =>
  * The value when it is an object other than a Reference Object.
  */
 const ownObject = (value: Option.Option<Json>): Option.Option<JsonObject> =>
-	Option.filter(Option.filter(value, isObject), (object) => !isReference(object))
+	value.pipe(
+		Option.filter(isObject),
+		Option.filter((object) => !isReference(object))
+	)
 
 /**
  * The findings `walk` reports for a value that is there, none for nothing.
@@ -363,16 +366,18 @@ const requiresAt = (
 			)
 		)
 	const within = (member: Place): Answer => requiresAt(resolution, search, member, name, depth + 1)
-	const referenced = Option.toArray(
+	const referenced = (
+		stringMember(place.node, "$ref") === undefined
+			? Option.none()
+			: locate(resolution, { document: place.document, pointer: place.pointer }, place.node)
+	).pipe(
 		Option.filter(
-			stringMember(place.node, "$ref") === undefined
-				? Option.none()
-				: locate(resolution, { document: place.document, pointer: place.pointer }, place.node),
 			(target) => target.document !== place.document || target.pointer !== place.pointer
-		)
+		),
+		Option.toArray
 	)
 	const answer = ((): Answer => {
-		if (Arr.contains(listOf(Record.get(place.node, "required")), name)) {
+		if (Record.get(place.node, "required").pipe(listOf, Arr.contains<Json>(name))) {
 			return settled(true)
 		}
 
@@ -421,7 +426,7 @@ const requires = (resolution: Resolution, search: Search, place: Place, name: st
 
 const composes = (node: JsonObject): boolean =>
 	Arr.some(compositions, (keyword) =>
-		Arr.isReadonlyArrayNonEmpty(listOf(Record.get(node, keyword)))
+		Record.get(node, keyword).pipe(listOf, Arr.isReadonlyArrayNonEmpty)
 	)
 
 /**
@@ -748,7 +753,10 @@ const responseFindings = (
  * `x-` key toward its one required member (D-OC3).
  */
 const extensionsOnly = (resolution: Resolution, responses: Option.Option<Json>): boolean => {
-	const keys = Arr.map(entriesOf(responses), ([code]) => code)
+	const keys = responses.pipe(
+		entriesOf,
+		Arr.map(([code]) => code)
+	)
 
 	return (
 		resolution.line === "3.0" &&
@@ -869,12 +877,12 @@ const items: Items = {
 			}))
 			const extra =
 				resolution.line === "3.2"
-					? Arr.map(
-							entriesOf(Record.get(item, "additionalOperations")),
-							([name, operation]): OperationMember => ({
+					? Record.get(item, "additionalOperations").pipe(
+							entriesOf,
+							Arr.map(([name, operation]): OperationMember => ({
 								node: Option.some(operation),
 								pointer: childPointer(childPointer(pointer, "additionalOperations"), name)
-							})
+							}))
 						)
 					: []
 
@@ -955,10 +963,10 @@ const serverFindings = (
 	const defaultSeverity: CheckRule["severity"] = resolution.line === "3.0" ? "notice" : "refusal"
 	const variables = Arr.flatMap(entriesOf(Record.get(server, "variables")), ([name, variable]) => {
 		const fallback = isObject(variable) ? stringMember(variable, "default") : undefined
-		const members = listOf(
-			Option.flatMap(Option.filter(Option.some(variable), isObject), (object) =>
-				Record.get(object, "enum")
-			)
+		const members = Option.some(variable).pipe(
+			Option.filter(isObject),
+			Option.flatMap((object) => Record.get(object, "enum")),
+			listOf
 		)
 
 		return fallback !== undefined &&
@@ -1097,7 +1105,7 @@ const scopesFinding = (
 
 	return resolution.line === "3.0" &&
 		!takesScopes &&
-		Arr.isReadonlyArrayNonEmpty(listOf(Option.some(scopes)))
+		Option.some(scopes).pipe(listOf, Arr.isReadonlyArrayNonEmpty)
 		? [at("SEC-12/non-empty-scopes", pointer)]
 		: []
 }
@@ -1108,17 +1116,19 @@ const requirementFindings = (
 	pointer: string
 ): Requirement => {
 	const code = resolution.line === "3.2" ? "SEC-10/unresolved-scheme" : "SEC-09/unresolved-scheme"
-	const names = Arr.map(entriesOf(Option.some(alternative)), ([name, scopes]): Requirement => {
-		const place = childPointer(pointer, name)
-
-		return Option.match(schemeNode(resolution, name), {
-			onNone: () => ({ scopes: [], unresolved: [at(code, place)] }),
-			onSome: (scheme) => ({
-				scopes: scopesFinding(resolution, scheme, scopes, place),
-				unresolved: []
+	const names = Option.some(alternative).pipe(
+		entriesOf,
+		Arr.map(([name, scopes]): Requirement => {
+			const place = childPointer(pointer, name)
+			return Option.match(schemeNode(resolution, name), {
+				onNone: () => ({ scopes: [], unresolved: [at(code, place)] }),
+				onSome: (scheme) => ({
+					scopes: scopesFinding(resolution, scheme, scopes, place),
+					unresolved: []
+				})
 			})
 		})
-	})
+	)
 
 	return {
 		scopes: Arr.flatMap(names, (entry) => entry.scopes),

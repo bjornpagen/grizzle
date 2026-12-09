@@ -110,8 +110,8 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 		check:
 			({ rigged }, k: Case<CollisionFeature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(rigged, (taken) =>
+				rigged.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const s = yield* Substrate
@@ -170,17 +170,14 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 									final: ReadonlyArray<ReadonlyArray<string>>
 								): string | undefined => {
 									if (expected.kind === "inserted") {
-										if (
-											!(
-												Result.isSuccess(ran) &&
-												ran.success._tag !== "refused" &&
-												ran.success._tag !== "outsideWorld" &&
-												(expected.rows.length === 0
-													? ran.success._tag === "unchanged" ||
-														addedTo(ran.success, "Sitting") === 0n
-													: addedTo(ran.success, "Sitting") === BigInt(expected.rows.length))
-											)
-										) {
+										if (!(
+											Result.isSuccess(ran) &&
+											ran.success._tag !== "refused" &&
+											ran.success._tag !== "outsideWorld" &&
+											(expected.rows.length === 0
+												? ran.success._tag === "unchanged" || addedTo(ran.success, "Sitting") === 0n
+												: addedTo(ran.success, "Sitting") === BigInt(expected.rows.length))
+										)) {
 											return `${label} adds every free request, ${expected.rows.length}: ${Formatter.format(ran)}`
 										}
 										const at = (requests: ReadonlyArray<Request>) =>
@@ -215,47 +212,35 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 								const held = (form: Form, rows: ReadonlyArray<Request>): Effect.Effect<Ran> =>
 									Effect.result(
 										form === "array"
-											? Effect.map(
-													writeAnswerOf(
-														a.db.workload.held.once({
-															params: {},
-															facts: { insert: { Sitting: requestRows(rows), Gate: [{ n: 0 }] } }
-														})
-													),
-													unread
-												)
-											: Effect.map(
-													writeAnswerOf(
-														a.db.workload.heldRead.once({
-															params: { sittings: requestRows(rows) },
-															facts: { insert: { Gate: [{ n: 0 }] } }
-														})
-													),
-													read
-												)
+											? a.db.workload.held
+													.once({
+														params: {},
+														facts: { insert: { Sitting: requestRows(rows), Gate: [{ n: 0 }] } }
+													})
+													.pipe(writeAnswerOf, Effect.map(unread))
+											: a.db.workload.heldRead
+													.once({
+														params: { sittings: requestRows(rows) },
+														facts: { insert: { Gate: [{ n: 0 }] } }
+													})
+													.pipe(writeAnswerOf, Effect.map(read))
 									)
 								/** B's call, run again after each TransientFailure as an application runs it, its runs counted. */
 								const start = (form: Form, rows: ReadonlyArray<Request>) =>
 									triedUntilAnswered(
 										form === "array"
-											? Effect.map(
-													writeAnswerOf(
-														b.db.workload.start.once({
-															params: {},
-															facts: { insert: { Sitting: requestRows(rows) } }
-														})
-													),
-													unread
-												)
-											: Effect.map(
-													writeAnswerOf(
-														b.db.workload.startRead.once({
-															params: { sittings: requestRows(rows) },
-															facts: {}
-														})
-													),
-													read
-												)
+											? b.db.workload.start
+													.once({
+														params: {},
+														facts: { insert: { Sitting: requestRows(rows) } }
+													})
+													.pipe(writeAnswerOf, Effect.map(unread))
+											: b.db.workload.startRead
+													.once({
+														params: { sittings: requestRows(rows) },
+														facts: {}
+													})
+													.pipe(writeAnswerOf, Effect.map(read))
 									)
 
 								yield* rig.replace(
@@ -348,7 +333,8 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

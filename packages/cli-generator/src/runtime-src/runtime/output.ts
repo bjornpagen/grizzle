@@ -395,14 +395,11 @@ const framers: Readonly<Record<"jsonseq" | "ndjson", Framer>> = {
 const printsAsText = (mediaType: string | undefined): boolean =>
 	isText(mediaType) || (mediaType !== undefined && sequentialCodecOf(mediaType) !== undefined)
 
-const rawRequested = Effect.map(
-	Effect.serviceOption(Raw),
-	Option.getOrElse(() => false)
-)
+const rawRequested = Raw.pipe(Effect.serviceOption, Effect.map(Option.getOrElse(() => false)))
 
-const recordBound = Effect.map(
-	Effect.serviceOption(MaxRecordBytes),
-	Option.getOrElse(() => defaultMaxRecordBytes)
+const recordBound = MaxRecordBytes.pipe(
+	Effect.serviceOption,
+	Effect.map(Option.getOrElse(() => defaultMaxRecordBytes))
 )
 
 /**
@@ -559,11 +556,14 @@ export const readErrorBody = <E, R>(
 	body: Stream.Stream<Uint8Array, E, R>,
 	credentials: readonly ScrubEntry[]
 ): Effect.Effect<string, E | ResponseStreamError, R> =>
-	Effect.flatMap(Stream.mkUint8Array(body), (read) =>
-		Option.match(Option.fromUndefinedOr(utf8Text(read)), {
-			onNone: () => Effect.fail(new ResponseStreamError({ reason: "invalidText" })),
-			onSome: (text) => Effect.succeed(scrubbedAndSanitized(text, credentials))
-		})
+	body.pipe(
+		Stream.mkUint8Array,
+		Effect.flatMap((read) =>
+			Option.match(Option.fromUndefinedOr(utf8Text(read)), {
+				onNone: () => Effect.fail(new ResponseStreamError({ reason: "invalidText" })),
+				onSome: (text) => Effect.succeed(scrubbedAndSanitized(text, credentials))
+			})
+		)
 	)
 
 /**
@@ -813,7 +813,7 @@ const envErrorFormat = Effect.fnUntraced(function* readErrorFormat(envPrefix: st
 /**
  * The operator's `--error-format`, if the root registers the setting and the flag was given.
  */
-const flagErrorFormat = Effect.map(Effect.serviceOption(errorFormatSetting), Option.flatten)
+const flagErrorFormat = errorFormatSetting.pipe(Effect.serviceOption, Effect.map(Option.flatten))
 
 /**
  * Record the run's effective error format (design 7.4 revision 31b): `--error-format`, then
@@ -838,19 +838,21 @@ export const recordRun = Effect.fnUntraced(function* recordRunFormat(envPrefix: 
  * `retryTransform` reads it.
  */
 const recordSent = (request: HttpClientRequest.HttpClientRequest): Effect.Effect<void> =>
-	Effect.flatMap(
-		Effect.serviceOption(RunRecord),
-		Option.match({
-			onNone: () => Effect.void,
-			onSome: (record) =>
-				Ref.update(record, (state) => ({
-					...state,
-					sent: {
-						idempotencyKey: Headers.has(request.headers, "idempotency-key"),
-						method: request.method
-					}
-				}))
-		})
+	RunRecord.pipe(
+		Effect.serviceOption,
+		Effect.flatMap(
+			Option.match({
+				onNone: () => Effect.void,
+				onSome: (record) =>
+					Ref.update(record, (state) => ({
+						...state,
+						sent: {
+							idempotencyKey: Headers.has(request.headers, "idempotency-key"),
+							method: request.method
+						}
+					}))
+			})
+		)
 	)
 
 /**
@@ -888,7 +890,7 @@ const runRendering = Effect.fnUntraced(function* readRendering(envPrefix: string
 })
 
 const recordedCredentials: Effect.Effect<readonly ScrubEntry[], never, RunCredentials> =
-	Effect.flatMap(Effect.service(RunCredentials), Ref.get)
+	RunCredentials.pipe(Effect.service, Effect.flatMap(Ref.get))
 
 /**
  * The fields of the `--error-format json` object (design 7.4), in alphabetical order; an `undefined` field is left out.
@@ -1019,16 +1021,21 @@ const renderCliErrorJson = (
  * `drop` is set. Taking it clears it, so it prints at most once.
  */
 const flushHeldHelp = (drop: boolean): Effect.Effect<void> =>
-	Effect.flatMap(Effect.serviceOption(RunRecord), (record) =>
-		Option.isNone(record)
-			? Effect.void
-			: Effect.flatMap(
-					Ref.modify(record.value, (state): [string | undefined, RunRecordState] => [
-						state.help,
-						{ ...state, help: undefined }
-					]),
-					(help) => (help === undefined || drop ? Effect.void : Console.error(help))
-				)
+	RunRecord.pipe(
+		Effect.serviceOption,
+		Effect.flatMap((record) =>
+			Option.isNone(record)
+				? Effect.void
+				: record.value.pipe(
+						Ref.modify((state): [string | undefined, RunRecordState] => [
+							state.help,
+							{ ...state, help: undefined }
+						]),
+						Effect.flatMap((help) =>
+							help === undefined || drop ? Effect.void : Console.error(help)
+						)
+					)
+		)
 	)
 
 /**
@@ -1069,7 +1076,11 @@ const renderCause = <E>(
 	}
 
 	const line = singleLine(
-		Option.getOrElse(defectMessage(Cause.squash(cause)), () => "unknown failure"),
+		cause.pipe(
+			Cause.squash,
+			defectMessage,
+			Option.getOrElse(() => "unknown failure")
+		),
 		credentials
 	)
 	const rendered = json
@@ -1576,15 +1587,16 @@ const eventPlanOf = (
 	mediaType: string | undefined,
 	stopAt: StopAt
 ): EventPlan => ({
-	contract: Option.getOrElse(
-		Option.flatMap(
-			Option.all([Option.fromUndefinedOr(meta.events), Option.fromUndefinedOr(mediaType)]),
-			([events, key]) =>
-				Option.flatMap(Rec.get(events, matchResponse(meta.media.responses, status)), (byMedia) =>
-					Rec.get(byMedia, key)
-				)
+	contract: Option.all([
+		Option.fromUndefinedOr(meta.events),
+		Option.fromUndefinedOr(mediaType)
+	]).pipe(
+		Option.flatMap(([events, key]) =>
+			Option.flatMap(Rec.get(events, matchResponse(meta.media.responses, status)), (byMedia) =>
+				Rec.get(byMedia, key)
+			)
 		),
-		() => openContract
+		Option.getOrElse(() => openContract)
 	),
 	stopAt
 })
@@ -2220,11 +2232,9 @@ const printDryRun = (
 			scrub
 		)
 
-		yield* toStdout(
-			Stream.concat(
-				line(`${Arr.join(lines, "\n")}\n\n`),
-				endWithNewline(dryRunBody(request, recorded, headerNames))
-			)
+		yield* line(`${Arr.join(lines, "\n")}\n\n`).pipe(
+			Stream.concat(endWithNewline(dryRunBody(request, recorded, headerNames))),
+			toStdout
 		)
 	})
 
@@ -2316,7 +2326,10 @@ export const send =
 			const scrubbed = yield* Ref.updateAndGet(recorded, (entries) => [...entries, ...credentials])
 
 			const { table: security } = yield* Schemes
-			const { origin: baseOrigin } = yield* Effect.orDie(Effect.fromResult(Url.fromString(baseUrl)))
+			const { origin: baseOrigin } = yield* Url.fromString(baseUrl).pipe(
+				Effect.fromResult,
+				Effect.orDie
+			)
 			const gate = {
 				allowUnboundBase: yield* allowCredentialsForBaseUrl,
 				baseOrigin,
@@ -2451,28 +2464,28 @@ export const send =
 			): Stream.Stream<Uint8Array, KnownError, R | Scope.Scope | Stdio.Stdio> =>
 				Stream.catchTags(bytes, {
 					EventFailed: (failed) =>
-						Stream.unwrap(
-							Effect.map(
-								failed.retrySafe
-									? decideRetry(
-											budget,
-											built,
-											label,
-											`the ${failed.event} event`,
-											Option.map(failed.reconnect, (digits) => Duration.millis(Number(digits)))
-										)
-									: Effect.succeed(stopRetrying),
-								(decision) => again(decision, streamEventError(operation, failed, scrubbed))
-							)
+						(failed.retrySafe
+							? decideRetry(
+									budget,
+									built,
+									label,
+									`the ${failed.event} event`,
+									Option.map(failed.reconnect, (digits) => Duration.millis(Number(digits)))
+								)
+							: Effect.succeed(stopRetrying)
+						).pipe(
+							Effect.map((decision) =>
+								again(decision, streamEventError(operation, failed, scrubbed))
+							),
+							Stream.unwrap
 						),
 					ResponseStreamError: (cut) =>
-						Stream.unwrap(
-							Effect.map(
-								reads && cut.reason === "truncated"
-									? decideRetry(budget, built, label, "the cut stream", Option.none())
-									: Effect.succeed(stopRetrying),
-								(decision) => again(decision, cut)
-							)
+						(reads && cut.reason === "truncated"
+							? decideRetry(budget, built, label, "the cut stream", Option.none())
+							: Effect.succeed(stopRetrying)
+						).pipe(
+							Effect.map((decision) => again(decision, cut)),
+							Stream.unwrap
 						)
 				})
 
@@ -2481,8 +2494,9 @@ export const send =
 				Effect.flatMap((ok) =>
 					isBodiless(ok)
 						? Effect.void
-						: Effect.flatMap(framedOf(ok), (framed) =>
-								writeStream(retrying(framed.bytes), framed.binary)
+						: ok.pipe(
+								framedOf,
+								Effect.flatMap((framed) => writeStream(retrying(framed.bytes), framed.binary))
 							)
 				),
 				Effect.provideService(RetryAfterCap, cap),

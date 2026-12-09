@@ -46,19 +46,18 @@ const cites = (file: string): boolean =>
 		Arr.contains(["AGENTS.md", "README.md", "CONTRIBUTING.md", named["SKILL"] ?? ""], file))
 
 /** The cells of citingFiles, minted as a dictionary in its door (test/unit/dev/references.dictionary.ts). */
-export const citingFilesItems = await Effect.runPromise(
-	Effect.map(
-		Effect.forEach(["packages", "test", "docs"], (dir) =>
-			Effect.map(directoryEntries(`${repoRoot}${dir}`), (entries) =>
-				Arr.map(entries, (entry) => `${dir}/${entry}`)
-			)
-		),
-		(listed) =>
-			Arr.sort(
-				Arr.filter([...Arr.flatten(listed), "AGENTS.md", "README.md", "CONTRIBUTING.md"], cites),
-				Str.Order
-			)
+export const citingFilesItems = await Effect.forEach(["packages", "test", "docs"], (dir) =>
+	Effect.map(directoryEntries(`${repoRoot}${dir}`), (entries) =>
+		Arr.map(entries, (entry) => `${dir}/${entry}`)
 	)
+).pipe(
+	Effect.map((listed) =>
+		Arr.sort(
+			Arr.filter([...Arr.flatten(listed), "AGENTS.md", "README.md", "CONTRIBUTING.md"], cites),
+			Str.Order
+		)
+	),
+	Effect.runPromise
 )
 
 /** The 1-based line of `index` in `text`. */
@@ -84,15 +83,17 @@ export const citationProblems = (checkout: string, file: string) =>
 		})
 		const documents = Arr.dedupe(Arr.map(cited, (c) => c.document))
 		const read = yield* Effect.forEach(documents, (document) =>
-			Effect.map(
-				Effect.orElseSucceed(fs.readFileString(path.join(checkout, document)), () => ""),
-				(body) =>
-					[
-						document,
-						Arr.map(Arr.fromIterable(Str.matchAll(headingLine)(body)), (match) =>
-							Str.trim(match[1] ?? "")
-						)
-					] as const
+			fs.readFileString(path.join(checkout, document)).pipe(
+				Effect.orElseSucceed(() => ""),
+				Effect.map(
+					(body) =>
+						[
+							document,
+							Arr.map(Arr.fromIterable(Str.matchAll(headingLine)(body)), (match) =>
+								Str.trim(match[1] ?? "")
+							)
+						] as const
+				)
 			)
 		)
 		const headings = new Map(read)

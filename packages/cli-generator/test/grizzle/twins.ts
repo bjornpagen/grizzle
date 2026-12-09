@@ -94,13 +94,17 @@ class Unreadable extends Data.TaggedError("Unreadable")<{
 
 /** `value` read by `reader`, or Unreadable naming `what` and every place it breaks the reader. */
 export const readValue = <A>(what: string, reader: Reader<A>, value: unknown) =>
-	Effect.mapError(Effect.fromResult(reader(value)), (why) => new Unreadable({ what, why }))
+	reader(value).pipe(
+		Effect.fromResult,
+		Effect.mapError((why) => new Unreadable({ what, why }))
+	)
 
 /** JSON text's value read by `reader`, or Unreadable naming `what`, where the text is no JSON text or breaks the reader. */
 export const readText = <A>(what: string, reader: Reader<A>, text: string) =>
-	Effect.mapError(
-		Effect.fromResult(Result.flatMap(parseJson(text), reader)),
-		(why) => new Unreadable({ what, why })
+	parseJson(text).pipe(
+		Result.flatMap(reader),
+		Effect.fromResult,
+		Effect.mapError((why) => new Unreadable({ what, why }))
 	)
 
 /** A JSON value, as JSON text parses to one. */
@@ -228,10 +232,9 @@ const passwordOf = (cluster: Cluster, role: string): Redacted.Redacted =>
 
 /** Runs `statement` as the cluster's owner in its own database on `member`. */
 const asOwner = (member: Database["member"], statement: string) =>
-	Effect.scoped(
-		Effect.flatMap(pgOwnerSession("eocg grizzle tier owner")(member, member.owner), (session) =>
-			session.query(statement, [])
-		)
+	pgOwnerSession("eocg grizzle tier owner")(member, member.owner).pipe(
+		Effect.flatMap((session) => session.query(statement, [])),
+		Effect.scoped
 	)
 
 /** An empty database, a clone of the cluster's template, as a template: what each twin installs the login into itself. */
@@ -415,7 +418,7 @@ export const called = (
 				body: HttpBody.text(jsonText(body), "application/json")
 			})
 		)
-		const events = yield* Stream.runCollect(Stream.takeUntil(eventsOf(response.stream), last))
+		const events = yield* response.stream.pipe(eventsOf, Stream.takeUntil(last), Stream.runCollect)
 		return Arr.fromIterable(events)
 	})
 
@@ -436,12 +439,13 @@ export const lastOf =
  * safe to make again.
  */
 const written = (twins: Twins, twin: Twin, program: string, body: Json) =>
-	Effect.flatMap(
-		Effect.repeat(called(twins, twin, program, body, ended), { while: endsSafeAgain }),
-		(events) =>
+	called(twins, twin, program, body, ended).pipe(
+		Effect.repeat({ while: endsSafeAgain }),
+		Effect.flatMap((events) =>
 			Arr.some(events, (event) => event.event === "outcome")
 				? Effect.void
 				: Effect.fail(new Unstored({ text: `${program} answers ${Formatter.format(events)}` }))
+		)
 	)
 
 /**
@@ -482,9 +486,9 @@ const servedOverHttp = (handler: gHttp.HttpHandler) =>
 			"starting twin A's server",
 			Layer.build(NodeHttpServer.layerTest)
 		)
-		yield* Effect.provideContext(
-			HttpServer.serveEffect()(HttpEffect.fromWebHandler(handler)),
-			services
+		yield* HttpEffect.fromWebHandler(handler).pipe(
+			HttpServer.serveEffect(),
+			Effect.provideContext(services)
 		)
 		const address = Context.get(services, HttpServer.HttpServer).address
 		return "port" in address

@@ -153,11 +153,9 @@ const readAlone = <Row>(
 	params: Parameters<typeof oneShotStatement>[1],
 	what: NamespaceUnread["what"]
 ): Effect.Effect<ReadonlyArray<Row>, MigrateError> =>
-	Effect.mapError(
-		Effect.flatMap(session.apart([oneShotStatement(query.sql, params)]), (answers) =>
-			Effect.fromResult(apartRows(query, sentAnswer(answers, 0)))
-		),
-		(failure) => stopped(new NamespaceUnread({ what, failure }))
+	session.apart([oneShotStatement(query.sql, params)]).pipe(
+		Effect.flatMap((answers) => Effect.fromResult(apartRows(query, sentAnswer(answers, 0)))),
+		Effect.mapError((failure) => stopped(new NamespaceUnread({ what, failure })))
 	)
 
 /** The installation's roles among the cluster's roles `names` (see the header), each once, in code point order. */
@@ -322,10 +320,9 @@ export const uninstallOnSession = Effect.fn("uninstallOnSession")(function* (
 		(failure) => stopped(new NamespaceUnread({ what: "roles", failure }))
 	)
 	for (const [i, { schema, lock }] of locks.entries()) {
-		const taken = yield* Effect.fromResult(
-			Result.mapError(apartRow(lock.take, sentAnswer(answers, i)), (failure) =>
-				stopped(new LockUnread({ schema, failure }))
-			)
+		const taken = yield* apartRow(lock.take, sentAnswer(answers, i)).pipe(
+			Result.mapError((failure) => stopped(new LockUnread({ schema, failure }))),
+			Effect.fromResult
 		)
 		if (!taken) {
 			return yield* stopped(new ApplyBusy({ schema }))
@@ -333,10 +330,9 @@ export const uninstallOnSession = Effect.fn("uninstallOnSession")(function* (
 	}
 	/** The rows of the read at `at` among `reads`, or the namespace unread. */
 	const readRows = <Row>(query: CatalogQuery<Row>, at: number, what: NamespaceUnread["what"]) =>
-		Effect.fromResult(
-			Result.mapError(apartRows(query, sentAnswer(answers, locks.length + at)), (failure) =>
-				stopped(new NamespaceUnread({ what, failure }))
-			)
+		apartRows(query, sentAnswer(answers, locks.length + at)).pipe(
+			Result.mapError((failure) => stopped(new NamespaceUnread({ what, failure }))),
+			Effect.fromResult
 		)
 	const names = yield* readRows(roleNames, 0, "roles")
 	const publications = yield* readRows(publicationsOf, 1, "publications")
@@ -358,8 +354,8 @@ export const uninstallOnSession = Effect.fn("uninstallOnSession")(function* (
 				Effect.flatMap(
 					failure._tag === "BatchRefused"
 						? refusalOf(session, failure.failure)
-						: Effect.succeed(decidingFailure(failure)),
-					(refusal) => Effect.fail(stopped(new UninstallRefused({ failure: refusal })))
+						: failure.pipe(decidingFailure, Effect.succeed),
+					(refusal) => new UninstallRefused({ failure: refusal }).pipe(stopped, Effect.fail)
 				)
 		)
 	}

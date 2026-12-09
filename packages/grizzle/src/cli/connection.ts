@@ -43,7 +43,7 @@ export const ownerEnvironment: Effect.Effect<void, CliError> = Effect.flatMap(
 	Option.match({
 		onNone: () => Effect.void,
 		onSome: (startupVariable) =>
-			Effect.fail(cliError(new ConnectionEnvironmentRefused({ variable: startupVariable })))
+			new ConnectionEnvironmentRefused({ variable: startupVariable }).pipe(cliError, Effect.fail)
 	})
 )
 
@@ -60,7 +60,10 @@ export const runConnection = (
 		Effect.catchCause((cause) =>
 			Cause.hasInterruptsOnly(cause)
 				? Effect.interrupt
-				: Effect.fail(cliError(new ConnectionFailed({ thrown: thrownOf(Cause.squash(cause)) })))
+				: new ConnectionFailed({ thrown: cause.pipe(Cause.squash, thrownOf) }).pipe(
+						cliError,
+						Effect.fail
+					)
 		),
 		Effect.flatMap((typed) => Effect.fromResult(resolveConnection(typed)))
 	)
@@ -78,14 +81,10 @@ const withinBound = (
 	const bytes = prefixPastBound(connection.roles, bound)
 	return bytes === undefined
 		? Result.succeed(connection)
-		: Result.fail(
-				cliError(
-					new ConnectionRefused({
-						setting: ["connection", "rolePrefix"],
-						rule: { kind: "declaredPrefix", bytes, bound }
-					})
-				)
-			)
+		: new ConnectionRefused({
+				setting: ["connection", "rolePrefix"],
+				rule: { kind: "declaredPrefix", bytes, bound }
+			}).pipe(cliError, Result.fail)
 }
 
 /**

@@ -19,7 +19,7 @@ import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, type Kill, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num, String as Str } from "effect"
 import { Navigation } from "#compiler/analysis/theory/navigate.ts"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import { incrementsDoNotGrow } from "#test/support/growth.ts"
@@ -372,7 +372,7 @@ export const aNavigationDoesTheSameWorkHoweverManyContainmentsItsFactsHold = pro
 								Effect.sync(() => new Navigation(over)),
 								isNavigationModule
 							),
-							([, counts]) => Arr.reduce([...counts.values()], 0, (n, k) => n + k)
+							([, counts]) => Num.sumAll(counts.values())
 						)
 					const own = yield* work(facts)
 					const more = yield* work(withUnrelated(facts, unrelated))
@@ -446,7 +446,7 @@ export const aWholeRulesRegionDoesTheSameWorkHoweverManyContainmentsTheFactsHold
 									Effect.sync(() => wholeRuleOver(t, facts)),
 									isRegionModule
 								)
-								return { rule, calls: Arr.reduce([...counts.values()], 0, (n, k) => n + k) }
+								return { rule, calls: Num.sumAll(counts.values()) }
 							})
 						const own = yield* work(t.regionFacts)
 						const more = yield* work(withUnrelated(t.regionFacts, unrelated))
@@ -516,10 +516,7 @@ export const aWholeRulesRegionMakesEachRuleOnceInWorkLinearInItsOccurrencesHowev
 								Effect.sync(() => wholeRuleOver(t, t.regionFacts)),
 								isRegionModule
 							)
-							calls.set(
-								kinds,
-								Arr.reduce([...counts.values()], 0, (n, k) => n + k)
-							)
+							calls.set(kinds, Num.sumAll(counts.values()))
 						}
 						incrementsDoNotGrow(
 							(kinds) => defined(calls.get(kinds), "the calls of a size counted"),

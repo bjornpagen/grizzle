@@ -83,9 +83,10 @@ export const admittedConnections = (member: TlsMember): Effect.Effect<number, Sq
 				"SELECT current_setting('max_connections')::int4 - current_setting('superuser_reserved_connections')::int4 - current_setting('reserved_connections')::int4",
 				[]
 			)
-			return yield* Option.match(
-				Option.flatMap(Option.flatMap(Arr.head(answered), Arr.head), Option.fromNullishOr),
-				{
+			return yield* Arr.head(answered).pipe(
+				Option.flatMap(Arr.head),
+				Option.flatMap(Option.fromNullishOr),
+				Option.match({
 					onNone: () =>
 						Effect.die(
 							new Error(
@@ -93,7 +94,7 @@ export const admittedConnections = (member: TlsMember): Effect.Effect<number, Sq
 							)
 						),
 					onSome: (admitted) => Effect.succeed(Number(admitted))
-				}
+				})
 			)
 		})
 	)

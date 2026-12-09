@@ -33,7 +33,16 @@ import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { array, codePoint, element, finite, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, FileSystem, Option, Path, Result, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	FileSystem,
+	Number as Num,
+	Option,
+	Path,
+	Result,
+	String as Str
+} from "effect"
 import { migrationLocks } from "#adapter/public/locks.ts"
 import {
 	commitFolder,
@@ -128,12 +137,10 @@ const referenceParts = (text: string, bound: number): ReadonlyArray<string> => {
 			units += Str.length(ch)
 		}
 		const window = Str.slice(0, units)(rest)
-		const cut = Option.getOrElse(
-			Option.orElse(
-				Option.map(Str.lastIndexOf("\n\n")(window), (at) => at + 2),
-				() => Option.map(Str.lastIndexOf("\n")(window), (at) => at + 1)
-			),
-			() => units
+		const cut = Str.lastIndexOf("\n\n")(window).pipe(
+			Option.map((at) => at + 2),
+			Option.orElse(() => Option.map(Str.lastIndexOf("\n")(window), Num.increment)),
+			Option.getOrElse(() => units)
 		)
 		parts.push(Str.slice(0, cut)(rest))
 		rest = Str.slice(cut)(rest)

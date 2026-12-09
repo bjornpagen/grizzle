@@ -676,7 +676,7 @@ export const caseSpace: Steered<WireCase, Feature> = steeredAt(caseGen, {
 const foreignHandle = "unheld"
 
 /** A caller's value off a spec's host values, with the fault the wire's `given` refuses it as and its feature. */
-export interface OffValue {
+interface OffValue {
 	readonly value: unknown
 	readonly fault: WireFaultKind
 	readonly feature: Feature

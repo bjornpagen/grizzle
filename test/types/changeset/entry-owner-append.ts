@@ -21,10 +21,10 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  */
 
 /** How a case's strata are built: successive inserts, or one insertAll each. */
-export type Builder = "insert" | "insertAll"
+type Builder = "insert" | "insertAll"
 
 /** A cell of the box as the types check it: a case of the box and how its strata are built. */
-export interface TypedAppendCase extends AppendCase {
+interface TypedAppendCase extends AppendCase {
 	readonly builder: Builder
 }
 

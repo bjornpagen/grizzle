@@ -64,9 +64,9 @@ class BuilderThrew extends Data.TaggedError("BuilderThrew")<{ readonly cause: un
 
 /** A builder's verdict: admitted with what it recorded, or refused as MalformedDescription. */
 const built = (make: () => { readonly expr: OpenExpr }): Effect.Effect<Verdict> =>
-	Effect.map(
-		Effect.result(Effect.try({ try: make, catch: (cause) => new BuilderThrew({ cause }) })),
-		(made): Verdict => {
+	Effect.try({ try: make, catch: (cause) => new BuilderThrew({ cause }) }).pipe(
+		Effect.result,
+		Effect.map((made): Verdict => {
 			if (Result.isSuccess(made)) {
 				return { kind: "admitted", handles: literalIn(made.success.expr) }
 			}
@@ -76,7 +76,7 @@ const built = (make: () => { readonly expr: OpenExpr }): Effect.Effect<Verdict> 
 				`a refused set is MalformedDescription: ${Formatter.format(thrown)}`
 			)
 			return { kind: "refused" }
-		}
+		})
 	)
 
 /** The verdict of `door` on `set` at the set field `field`, whose roster's handles `members` are drawn against. */

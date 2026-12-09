@@ -1,6 +1,6 @@
 import { indices, maxOf } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Data, Option, Result, String as Str } from "effect"
+import { Array as Arr, Data, Number as Num, Option, Order, Result, String as Str } from "effect"
 import { Numeric, type DecimalParts, type FiniteParts } from "#compiler/scalar/values/decimal.ts"
 import { numericMaxIntegerDigits } from "#compiler/scalar/values/fault.ts"
 import { isqrt } from "#test/support/oracle/evaluate/numeric.ts"
@@ -523,10 +523,10 @@ const pairTriangle = (
 			square(aFrom + h, count - h, yFrom)
 		)
 	}
-	const full = Math.min(
-		var1ndigitpairs,
-		Math.max(0, resNdigitpairs - pairOffset - var2ndigitpairs + 1)
-	)
+	const full = Num.clamp(resNdigitpairs - pairOffset - var2ndigitpairs + 1, {
+		minimum: 0,
+		maximum: var1ndigitpairs
+	})
 	let total = 0n
 	if (full > 0) {
 		const shift = resNdigitpairs - pairOffset - var2ndigitpairs - (full - 1)
@@ -587,7 +587,10 @@ const mulVar = (left: NumVar, right: NumVar, rscale: number, meter: Meter): NumV
 	var1ndigitpairs = Math.min(var1ndigitpairs, resNdigitpairs - pairOffset)
 	var2ndigitpairs = Math.min(var2ndigitpairs, resNdigitpairs - pairOffset)
 	for (let i1 = 0; i1 < var1ndigitpairs; i1++) {
-		meter.work += Math.max(Math.min(var2ndigitpairs, resNdigitpairs - i1 - pairOffset), 0)
+		meter.work += Num.clamp(resNdigitpairs - i1 - pairOffset, {
+			minimum: 0,
+			maximum: var2ndigitpairs
+		})
 	}
 	if (var1ndigits >= bigintTriangleDigits) {
 		const triangle = pairTriangle(
@@ -988,7 +991,7 @@ const estimateLnDweight = (v: NumVar): Estimate => {
 	if (v.neg) {
 		return exactEstimate(0)
 	}
-	if (cmp(v, ZERO_POINT_NINE) >= 0 && cmp(v, ONE_POINT_ONE) <= 0) {
+	if (Order.isBetween(cmp)(v, { minimum: ZERO_POINT_NINE, maximum: ONE_POINT_ONE })) {
 		const x = sub(v, ONE)
 		if (isZero(x)) {
 			return exactEstimate(0)

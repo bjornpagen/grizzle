@@ -37,20 +37,20 @@ export const anArmFieldIsHeldToEveryCheckOfAStoredColumnOfItsType = property.exh
 		check:
 			({ substrate }, c: Case<ArmWriteFeature>) =>
 			(w: ArmWrite) =>
-				Effect.scoped(
+				Effect.gen(function* () {
+					const admitted = yield* armWriteCase(w)
+					assert.equal(
+						admitted,
+						w.admitted,
+						`${w.variant} of ${w.value}: ${w.admitted ? "admitted" : "refused"}, as a stored column of its type`
+					)
+					c.note(w.feature)
+				}).pipe(
 					Effect.provideServiceEffect(
-						Effect.gen(function* () {
-							const admitted = yield* armWriteCase(w)
-							assert.equal(
-								admitted,
-								w.admitted,
-								`${w.variant} of ${w.value}: ${w.admitted ? "admitted" : "refused"}, as a stored column of its type`
-							)
-							c.note(w.feature)
-						}),
 						Substrate,
 						Effect.map(substrate, (taken) => taken.substrate)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

@@ -776,11 +776,9 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 					broken: ReadonlyArray<string>,
 					at: string
 				) =>
-					Effect.map(
-						Effect.result(
-							appliedFacts(member(writes, `${op}${relation}`), { [op]: { [relation]: facts } })
-						),
-						(applied) => verdict(applied, broken, at)
+					appliedFacts(member(writes, `${op}${relation}`), { [op]: { [relation]: facts } }).pipe(
+						Effect.result,
+						Effect.map((applied) => verdict(applied, broken, at))
 					)
 				for (const [id, item] of itemRows) {
 					const broken = Arr.flatMap([0, 1, 2] as const, (j) =>

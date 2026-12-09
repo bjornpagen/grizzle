@@ -1419,8 +1419,8 @@ const drivenOf = (c: PageCase): Option.Option<DrivenWindow> =>
 
 /** The situation a case reaches (`drawnAt`, `featureAt`): its window, driven or refused, from its start. */
 const situationOf = (c: PageCase): PageFeature =>
-	featureAt(
-		Option.match(drivenOf(c), {
+	drivenOf(c).pipe(
+		Option.match({
 			onSome: (window): Drawn => ({ kind: "driven", window, start: c.start }),
 			onNone: (): Drawn => ({
 				kind: "refused",
@@ -1429,7 +1429,8 @@ const situationOf = (c: PageCase): PageFeature =>
 					"a window, driven or refused"
 				)
 			})
-		})
+		}),
+		featureAt
 	)
 
 /** The parameters of a case's window: the status tab's status, rare or common, the student's, the grade's. */
@@ -1857,18 +1858,21 @@ export const runPage = (clone: RolledBack<Generated>, c: PageCase, k: Case<PageF
 					yield* lawsHold(session, page.scope)
 					const read = yield* runWindow(optimized, connection, params, codes, anchor, c.size)
 					const plan = yield* advisedExplain(session, read.sql, textsOfParams(read.params))
-					const budget = yield* Effect.scoped(
-						Effect.flatMap(
-							superuserClient(clone.cluster, clone.database, "page keys heights"),
-							(superuser) =>
-								budgetOfPlan(
-									session,
-									(sql) => Effect.orDie(superuser.query(sql, [])),
-									`the window beside ${String(learners)} learners`,
-									plan,
-									new Set(page.scope.catalog)
-								)
-						)
+					const budget = yield* superuserClient(
+						clone.cluster,
+						clone.database,
+						"page keys heights"
+					).pipe(
+						Effect.flatMap((superuser) =>
+							budgetOfPlan(
+								session,
+								(sql) => Effect.orDie(superuser.query(sql, [])),
+								`the window beside ${String(learners)} learners`,
+								plan,
+								new Set(page.scope.catalog)
+							)
+						),
+						Effect.scoped
 					)
 					assert.deepEqual(
 						budget,

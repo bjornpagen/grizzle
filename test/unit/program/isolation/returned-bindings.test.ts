@@ -189,7 +189,10 @@ export const aWritesReturnedColumnOfAFoundValueBindsItsReaderToTheReadThatFoundI
 						(r) => Arr.findFirst(r.group?.bound ?? [], (b) => b.field === "id")
 					)
 					assert.deepEqual(
-						Option.getOrUndefined(Option.map(id, (b) => b.by)),
+						id.pipe(
+							Option.map((b) => b.by),
+							Option.getOrUndefined
+						),
 						expected,
 						`${s.write} returning ${s.side} ${s.column}, read ${s.path}: R's read binds id`
 					)

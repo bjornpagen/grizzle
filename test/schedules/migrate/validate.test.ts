@@ -130,226 +130,220 @@ export const aMigrationsValidatePhaseOverViolatingRowsEveryKindOfLawRefusesWithI
 		check:
 			({ substrate }) =>
 			(v) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							const [first, second, missing, later] = v.workers
-							const [shared, renamed, fixedName] = v.names
-							const [negative, positive] = v.hours
-							const [negativeAssignment, orphanAssignment] = v.assignments
-							const [desk, coded, laterDesk] = v.desks
-							const x = yield* prepare(tightened, (names) => [
-								`INSERT INTO ${names.table(Worker)} (${workerColumns(names)}) VALUES (${first}, '${shared}'), (${second}, '${shared}')`,
-								`INSERT INTO ${names.table(Assignment)} (${assignmentColumns(names)}) VALUES (${negativeAssignment}, ${first}, true, ${negative}, 1), (${orphanAssignment}, ${missing}, false, ${positive}, ${v.rate})`,
-								`INSERT INTO ${names.table(ValidatedBadge)} (${names.column(ValidatedBadge, "id")}, ${names.column(ValidatedBadge, "desk")}, ${names.column(ValidatedBadge, "issued")}) VALUES (${v.badge}, ${desk}, true)`,
-								`INSERT INTO ${names.table(Desk)} (${deskColumns(names)}) VALUES (${coded}, '${v.code}')`
-							])
-							const { names } = x
-							const worker = names.table(Worker)
-							/** The laws of the tightened version, which is not installed yet. */
-							const next = tightened(x.done.schema)
-							/**
-							 * A table's law by what PostgreSQL names: its constraint or its key's index under the table PostgreSQL
-							 * reports, which the tightened version's laws map to it (a candidate key's unique index fails its build in
-							 * Indexes with 23505).
-							 */
-							const tightenedLaws = constraintLawMap(lawNamesOf(next).model.constraints)
-							const reportsLaw =
-								(id: LawId) =>
-								(server: ServerReport): boolean => {
-									if (server.by !== "server" || server.error.constraint === undefined) {
-										return false
-									}
-									const owner = reportedOwner(server.error, new Set([names.schema]))
-									return (
-										owner !== undefined &&
-										Arr.contains(
-											lawsOfConstraint(tightenedLaws, owner, server.error.constraint) ?? [],
-											id
-										)
-									)
-								}
-							/**
-							 * The narrowed pattern's domain, which types the desk's code and FloorCode's payload in the next version:
-							 * one domain, since a pattern has one domain whatever uses it, and a closed relation has no table to name
-							 * it by, its payload cast to the domain in Publish's validation of its facts, so Desk's column names it.
-							 */
-							const codeDomain = x.nextNames.textDomain(Desk, "code")
-							const floorDomain = codeDomain
-							/** Desk's code's pattern law, which names both of the domain's refusals, over its rows and its payload. */
-							const codeLaw = x.nextNames.patternLaw(Desk, "code")
-							/** The tightened declared domain, which types the assignment's rate in the next version. */
-							const rateDomain = x.nextNames.domain("Rate")
-							if (rateDomain.kind !== "checked") {
-								return assert.fail("the tightened domain Rate checks its predicate")
+				Effect.gen(function* () {
+					const [first, second, missing, later] = v.workers
+					const [shared, renamed, fixedName] = v.names
+					const [negative, positive] = v.hours
+					const [negativeAssignment, orphanAssignment] = v.assignments
+					const [desk, coded, laterDesk] = v.desks
+					const x = yield* prepare(tightened, (names) => [
+						`INSERT INTO ${names.table(Worker)} (${workerColumns(names)}) VALUES (${first}, '${shared}'), (${second}, '${shared}')`,
+						`INSERT INTO ${names.table(Assignment)} (${assignmentColumns(names)}) VALUES (${negativeAssignment}, ${first}, true, ${negative}, 1), (${orphanAssignment}, ${missing}, false, ${positive}, ${v.rate})`,
+						`INSERT INTO ${names.table(ValidatedBadge)} (${names.column(ValidatedBadge, "id")}, ${names.column(ValidatedBadge, "desk")}, ${names.column(ValidatedBadge, "issued")}) VALUES (${v.badge}, ${desk}, true)`,
+						`INSERT INTO ${names.table(Desk)} (${deskColumns(names)}) VALUES (${coded}, '${v.code}')`
+					])
+					const { names } = x
+					const worker = names.table(Worker)
+					/** The laws of the tightened version, which is not installed yet. */
+					const next = tightened(x.done.schema)
+					/**
+					 * A table's law by what PostgreSQL names: its constraint or its key's index under the table PostgreSQL
+					 * reports, which the tightened version's laws map to it (a candidate key's unique index fails its build in
+					 * Indexes with 23505).
+					 */
+					const tightenedLaws = constraintLawMap(lawNamesOf(next).model.constraints)
+					const reportsLaw =
+						(id: LawId) =>
+						(server: ServerReport): boolean => {
+							if (server.by !== "server" || server.error.constraint === undefined) {
+								return false
 							}
-							/**
-							 * The reviewer writes Ground's payload out of the narrowed pattern into Publish's validation of the
-							 * closed facts; restoring the folder as drafted is the fix. The file the edit changes is the one
-							 * validating the closed facts.
-							 */
-							const drafted = x.drafted
-							const payloadFiles = Arr.filter(
-								drafted.files,
-								(file) => narrowedPayload(joined(file.text)) !== joined(file.text)
+							const owner = reportedOwner(server.error, new Set([names.schema]))
+							return (
+								owner !== undefined &&
+								Arr.contains(
+									lawsOfConstraint(tightenedLaws, owner, server.error.constraint) ?? [],
+									id
+								)
 							)
-							assert.equal(
-								payloadFiles.length,
-								1,
-								"Publish validates FloorCode's payloads in one file"
+						}
+					/**
+					 * The narrowed pattern's domain, which types the desk's code and FloorCode's payload in the next version:
+					 * one domain, since a pattern has one domain whatever uses it, and a closed relation has no table to name
+					 * it by, its payload cast to the domain in Publish's validation of its facts, so Desk's column names it.
+					 */
+					const codeDomain = x.nextNames.textDomain(Desk, "code")
+					const floorDomain = codeDomain
+					/** Desk's code's pattern law, which names both of the domain's refusals, over its rows and its payload. */
+					const codeLaw = x.nextNames.patternLaw(Desk, "code")
+					/** The tightened declared domain, which types the assignment's rate in the next version. */
+					const rateDomain = x.nextNames.domain("Rate")
+					if (rateDomain.kind !== "checked") {
+						return assert.fail("the tightened domain Rate checks its predicate")
+					}
+					/**
+					 * The reviewer writes Ground's payload out of the narrowed pattern into Publish's validation of the
+					 * closed facts; restoring the folder as drafted is the fix. The file the edit changes is the one
+					 * validating the closed facts.
+					 */
+					const drafted = x.drafted
+					const payloadFiles = Arr.filter(
+						drafted.files,
+						(file) => narrowedPayload(joined(file.text)) !== joined(file.text)
+					)
+					assert.equal(payloadFiles.length, 1, "Publish validates FloorCode's payloads in one file")
+					const payloadFile = defined(
+						payloadFiles[0],
+						"the file validating FloorCode's payloads"
+					).name
+					/** Whether a refusal is in the file validating the closed facts. */
+					const inPayloadFile = (place: MigrationPlace): boolean =>
+						(place.kind === "file" || place.kind === "statement") && place.file === payloadFile
+					/** The reviewer's data step for each law, which the migration never performs itself. */
+					const fixes: ReadonlyArray<Refusing> = [
+						{
+							law: lawIdOf(next, workerName),
+							over: "rows",
+							reports: reportsLaw(lawIdOf(next, workerName)),
+							fix: rewrittenRow(
+								worker,
+								workerFields(names),
+								{ column: names.column(Worker, "id"), value: `${second}` },
+								{ column: names.column(Worker, "name"), value: `'${renamed}'` }
 							)
-							const payloadFile = defined(
-								payloadFiles[0],
-								"the file validating FloorCode's payloads"
-							).name
-							/** Whether a refusal is in the file validating the closed facts. */
-							const inPayloadFile = (place: MigrationPlace): boolean =>
-								(place.kind === "file" || place.kind === "statement") && place.file === payloadFile
-							/** The reviewer's data step for each law, which the migration never performs itself. */
-							const fixes: ReadonlyArray<Refusing> = [
-								{
-									law: lawIdOf(next, workerName),
-									over: "rows",
-									reports: reportsLaw(lawIdOf(next, workerName)),
-									fix: rewrittenRow(
-										worker,
-										workerFields(names),
-										{ column: names.column(Worker, "id"), value: `${second}` },
-										{ column: names.column(Worker, "name"), value: `'${renamed}'` }
-									)
-								},
-								{
-									law: lawIdOf(next, nonNegative),
-									over: "rows",
-									reports: reportsLaw(lawIdOf(next, nonNegative)),
-									fix: rewrittenRow(
-										names.table(Assignment),
-										assignmentFields(names),
-										{ column: names.column(Assignment, "id"), value: `${negativeAssignment}` },
-										{ column: names.column(Assignment, "hours"), value: `${positive}` }
-									)
-								},
-								{
-									law: lawIdOf(next, assignmentWorker),
-									over: "rows",
-									reports: reportsLaw(lawIdOf(next, assignmentWorker)),
-									fix: `INSERT INTO ${worker} (${workerColumns(names)}) VALUES (${missing}, '${fixedName}')`
-								},
-								{
-									law: lawIdOf(next, issuedDesk),
-									over: "rows",
-									reports: reportsLaw(lawIdOf(next, issuedDesk)),
-									fix: `INSERT INTO ${names.table(Desk)} (${deskColumns(names)}) VALUES (${desk}, 'abc')`
-								},
-								{
-									law: rateDomain.law,
-									over: "rows",
-									reports: (server, place) =>
-										validatedDomainCheck(rateDomain)(server) && !inPayloadFile(place),
-									fix: rewrittenRow(
-										names.table(Assignment),
-										assignmentFields(names),
-										{ column: names.column(Assignment, "id"), value: `${orphanAssignment}` },
-										{ column: names.column(Assignment, "rate"), value: "100" }
-									)
-								},
-								{
-									law: codeLaw,
-									over: "rows",
-									reports: (server, place) =>
-										validatedDomainCheck(codeDomain)(server) && !inPayloadFile(place),
-									fix: rewrittenRow(
-										names.table(Desk),
-										deskFields(names),
-										{ column: names.column(Desk, "id"), value: `${coded}` },
-										{ column: names.column(Desk, "code"), value: "'abc'" }
-									)
+						},
+						{
+							law: lawIdOf(next, nonNegative),
+							over: "rows",
+							reports: reportsLaw(lawIdOf(next, nonNegative)),
+							fix: rewrittenRow(
+								names.table(Assignment),
+								assignmentFields(names),
+								{ column: names.column(Assignment, "id"), value: `${negativeAssignment}` },
+								{ column: names.column(Assignment, "hours"), value: `${positive}` }
+							)
+						},
+						{
+							law: lawIdOf(next, assignmentWorker),
+							over: "rows",
+							reports: reportsLaw(lawIdOf(next, assignmentWorker)),
+							fix: `INSERT INTO ${worker} (${workerColumns(names)}) VALUES (${missing}, '${fixedName}')`
+						},
+						{
+							law: lawIdOf(next, issuedDesk),
+							over: "rows",
+							reports: reportsLaw(lawIdOf(next, issuedDesk)),
+							fix: `INSERT INTO ${names.table(Desk)} (${deskColumns(names)}) VALUES (${desk}, 'abc')`
+						},
+						{
+							law: rateDomain.law,
+							over: "rows",
+							reports: (server, place) =>
+								validatedDomainCheck(rateDomain)(server) && !inPayloadFile(place),
+							fix: rewrittenRow(
+								names.table(Assignment),
+								assignmentFields(names),
+								{ column: names.column(Assignment, "id"), value: `${orphanAssignment}` },
+								{ column: names.column(Assignment, "rate"), value: "100" }
+							)
+						},
+						{
+							law: codeLaw,
+							over: "rows",
+							reports: (server, place) =>
+								validatedDomainCheck(codeDomain)(server) && !inPayloadFile(place),
+							fix: rewrittenRow(
+								names.table(Desk),
+								deskFields(names),
+								{ column: names.column(Desk, "id"), value: `${coded}` },
+								{ column: names.column(Desk, "code"), value: "'abc'" }
+							)
+						}
+					]
+					const payloads = Arr.map(x.target.folders, (f): FolderTexts =>
+						f === drafted
+							? {
+									...f,
+									files: Arr.map(f.files, (file) => ({
+										...file,
+										text: chunked(narrowedPayload(joined(file.text)))
+									}))
 								}
-							]
-							const payloads = Arr.map(x.target.folders, (f): FolderTexts =>
-								f === drafted
-									? {
-											...f,
-											files: Arr.map(f.files, (file) => ({
-												...file,
-												text: chunked(narrowedPayload(joined(file.text)))
-											}))
-										}
-									: f
-							)
-							const payload: Refusing = {
-								law: codeLaw,
-								over: "a payload",
-								reports: (server, place) =>
-									validatedDomainCheck(floorDomain)(server) && inPayloadFile(place),
-								fix: "restore the folder as drafted"
-							}
-							let target: TextTarget = { snapshot: x.target.snapshot, folders: payloads }
-							const refused: Array<string> = []
-							for (let round = 0; round <= fixes.length + 1; round++) {
-								const before = yield* x.contents
-								const result = yield* Effect.result(
-									applyOnSession(x.migrator, [parsedTarget(target)])
+							: f
+					)
+					const payload: Refusing = {
+						law: codeLaw,
+						over: "a payload",
+						reports: (server, place) =>
+							validatedDomainCheck(floorDomain)(server) && inPayloadFile(place),
+						fix: "restore the folder as drafted"
+					}
+					let target: TextTarget = { snapshot: x.target.snapshot, folders: payloads }
+					const refused: Array<string> = []
+					for (let round = 0; round <= fixes.length + 1; round++) {
+						const before = yield* x.contents
+						const result = yield* Effect.result(applyOnSession(x.migrator, [parsedTarget(target)]))
+						if (result._tag === "Success") {
+							break
+						}
+						const e = result.failure
+						const server = e.server
+						const found = Option.getOrThrowWith(
+							Arr.findFirst([...fixes, payload], (f) => f.reports(server, e.place)),
+							() =>
+								new Error(
+									`refused by no law this data violates: ${Formatter.format(server)}: ${e.message}`
 								)
-								if (result._tag === "Success") {
-									break
-								}
-								const e = result.failure
-								const server = e.server
-								const found = Option.getOrThrowWith(
-									Arr.findFirst([...fixes, payload], (f) => f.reports(server, e.place)),
-									() =>
-										new Error(
-											`refused by no law this data violates: ${Formatter.format(server)}: ${e.message}`
-										)
-								)
-								assert.ok(
-									!refused.includes(refusalName(found)),
-									`refused by a law this data violates, once: ${Formatter.format(server)}: ${e.message}`
-								)
-								refused.push(refusalName(found))
-								const contents = yield* x.contents
-								assert.deepEqual(
-									contents,
-									before,
-									`the refusal by ${refusalName(found)} left the rows intact`
-								)
-								if (found === payload) {
-									target = x.target
-								} else {
-									yield* x.dataStep(found.fix)
-								}
-							}
-							assertThat(
-								refused,
-								setOf(Arr.map([...fixes, payload], refusalName)),
-								"every law refused once where the data violates it"
-							)
-							yield* applyOnSession(x.migrator, [parsedTarget(x.target)])
-							const violation = yield* Effect.result(
-								x.owner(
-									`INSERT INTO ${worker} (${workerColumns(names)}) VALUES (${later}, '${shared}')`
-								)
-							)
-							assertThat(
-								violation,
-								where("its ending", endedWith, sqlstates.uniqueViolation),
-								"the candidate key is installed, refusing a second worker at its value with 23505"
-							)
-							const narrowed = yield* Effect.result(
-								x.owner(
-									`INSERT INTO ${names.table(Desk)} (${deskColumns(names)}) VALUES (${laterDesk}, '${v.code}')`
-								)
-							)
-							assertThat(
-								narrowed,
-								where("its ending", endedWith, sqlstates.checkViolation),
-								"the narrowed pattern is installed, its domain's CHECK refusing the code with 23514"
-							)
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+						)
+						assert.ok(
+							!refused.includes(refusalName(found)),
+							`refused by a law this data violates, once: ${Formatter.format(server)}: ${e.message}`
+						)
+						refused.push(refusalName(found))
+						const contents = yield* x.contents
+						assert.deepEqual(
+							contents,
+							before,
+							`the refusal by ${refusalName(found)} left the rows intact`
+						)
+						if (found === payload) {
+							target = x.target
+						} else {
+							yield* x.dataStep(found.fix)
+						}
+					}
+					assertThat(
+						refused,
+						setOf(Arr.map([...fixes, payload], refusalName)),
+						"every law refused once where the data violates it"
+					)
+					yield* applyOnSession(x.migrator, [parsedTarget(x.target)])
+					const violation = yield* Effect.result(
+						x.owner(
+							`INSERT INTO ${worker} (${workerColumns(names)}) VALUES (${later}, '${shared}')`
+						)
+					)
+					assertThat(
+						violation,
+						where("its ending", endedWith, sqlstates.uniqueViolation),
+						"the candidate key is installed, refusing a second worker at its value with 23505"
+					)
+					const narrowed = yield* Effect.result(
+						x.owner(
+							`INSERT INTO ${names.table(Desk)} (${deskColumns(names)}) VALUES (${laterDesk}, '${v.code}')`
+						)
+					)
+					assertThat(
+						narrowed,
+						where("its ending", endedWith, sqlstates.checkViolation),
+						"the narrowed pattern is installed, its domain's CHECK refusing the code with 23514"
+					)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",
@@ -385,108 +379,107 @@ export const aMigrationsValidatePhaseAWriterRacingTheMigrationCannotSlipAViolati
 		check:
 			({ substrate }, c: Case<RacingFeature>) =>
 			([k, order]) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							const x = yield* prepare(staffed, (names) => [
-								`INSERT INTO ${names.table(Worker)} (${workerColumns(names)}) VALUES (${storedWorker}, 'a')`
-							])
-							const { names } = x
-							const fk: ForeignKeyLaw = {
-								laws: constraintLawMap(lawNamesOf(staffed(x.done.schema)).model.constraints),
-								schema: names.schema,
-								refusing: lawIdOf(staffed(x.done.schema), staffing)
-							}
-							const direct = yield* openActors(x.s, {
-								w1: { kind: "raw", as: x.writer },
-								w2: { kind: "raw", as: x.writer }
-							})
-							const pid = yield* Effect.map(
-								Effect.orDie(
-									statementRows(x.migrator, "SELECT pg_catalog.pg_backend_pid()::text", [])
-								),
-								backendOf
-							)
-							const m: GrizzleActor = {
-								name: "m",
-								role: x.s.owner.role,
-								backend: Effect.succeedSome(pid)
-							}
-							const env = yield* exploreEnv(x.s)
-							const assignment = names.table(Assignment)
-							const insertOf = (w: "w1" | "w2") =>
-								`INSERT INTO ${assignment} (${assignmentColumns(names)}) VALUES (${assignmentOf[w]}, ${k[w] === "lawful" ? storedWorker : missingWorker}, true, 8, 1)`
-							const migrated = new Map<"m", Migrated>()
-							const txns: ReadonlyArray<Txn> = [
-								...Arr.map(["w1", "w2"] as const, (w): Txn => ({
-									kind: "direct",
-									begin: beginReadCommittedAction,
-									session: w,
-									steps: [interleaveStep(insertOf(w), everyRelation)],
-									end: "commit",
-									after: undefined
-								})),
+				Effect.gen(function* () {
+					const x = yield* prepare(staffed, (names) => [
+						`INSERT INTO ${names.table(Worker)} (${workerColumns(names)}) VALUES (${storedWorker}, 'a')`
+					])
+					const { names } = x
+					const fk: ForeignKeyLaw = {
+						laws: constraintLawMap(lawNamesOf(staffed(x.done.schema)).model.constraints),
+						schema: names.schema,
+						refusing: lawIdOf(staffed(x.done.schema), staffing)
+					}
+					const direct = yield* openActors(x.s, {
+						w1: { kind: "raw", as: x.writer },
+						w2: { kind: "raw", as: x.writer }
+					})
+					const pid = yield* statementRows(
+						x.migrator,
+						"SELECT pg_catalog.pg_backend_pid()::text",
+						[]
+					).pipe(Effect.orDie, Effect.map(backendOf))
+					const m: GrizzleActor = {
+						name: "m",
+						role: x.s.owner.role,
+						backend: Effect.succeedSome(pid)
+					}
+					const env = yield* exploreEnv(x.s)
+					const assignment = names.table(Assignment)
+					const insertOf = (w: "w1" | "w2") =>
+						`INSERT INTO ${assignment} (${assignmentColumns(names)}) VALUES (${assignmentOf[w]}, ${k[w] === "lawful" ? storedWorker : missingWorker}, true, 8, 1)`
+					const migrated = new Map<"m", Migrated>()
+					const txns: ReadonlyArray<Txn> = [
+						...Arr.map(["w1", "w2"] as const, (w): Txn => ({
+							kind: "direct",
+							begin: beginReadCommittedAction,
+							session: w,
+							steps: [interleaveStep(insertOf(w), everyRelation)],
+							end: "commit",
+							after: undefined
+						})),
+						{
+							kind: "grizzle",
+							session: "m",
+							steps: [
 								{
-									kind: "grizzle",
-									session: "m",
-									steps: [
-										{
-											label: "migrate apply",
-											outcome: Effect.map(
-												Effect.result(applyOnSession(x.migrator, [parsedTarget(x.target)])),
-												(r) => {
-													migrated.set("m", r)
-													return succeededStep
-												}
-											),
-											footprint: everyRelation
-										}
-									],
-									after: undefined
-								}
-							]
-							const ids = (sql: string) =>
-								Effect.map(env.observer.queryValues(sql, []), (rows) =>
-									Arr.map(rows, (row) => String(row[0]))
-								)
-							yield* exploreInterleavings(
-								env,
-								{ direct, grizzle: { m } },
-								{
-									name: "a migration racing two writers",
-									txns,
-									reset: Effect.void,
-									state: { _tag: "Unread" },
-									model: (run) =>
-										Effect.gen(function* () {
-											const stored = {
-												assignments: yield* ids(
-													`SELECT ${names.column(Assignment, "id")}::text FROM ${assignment}`
-												),
-												workers: yield* ids(
-													`SELECT ${names.column(Worker, "id")}::text FROM ${names.table(Worker)}`
-												)
-											}
-											const judged = judgeRacing(
-												k,
-												fk,
-												defined(migrated.get("m"), "the migration's result"),
-												run,
-												stored
-											)
-											if (Result.isFailure(judged)) {
-												return refusedJudgment(judged.failure)
-											}
-											c.noteAll(judged.success)
-											return allowed
+									label: "migrate apply",
+									outcome: applyOnSession(x.migrator, [parsedTarget(x.target)]).pipe(
+										Effect.result,
+										Effect.map((r) => {
+											migrated.set("m", r)
+											return succeededStep
 										})
-								},
-								{ kind: "drawn", nature: racingNature(order, c.observe) }
-							)
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+									),
+									footprint: everyRelation
+								}
+							],
+							after: undefined
+						}
+					]
+					const ids = (sql: string) =>
+						Effect.map(env.observer.queryValues(sql, []), (rows) =>
+							Arr.map(rows, (row) => String(row[0]))
+						)
+					yield* exploreInterleavings(
+						env,
+						{ direct, grizzle: { m } },
+						{
+							name: "a migration racing two writers",
+							txns,
+							reset: Effect.void,
+							state: { _tag: "Unread" },
+							model: (run) =>
+								Effect.gen(function* () {
+									const stored = {
+										assignments: yield* ids(
+											`SELECT ${names.column(Assignment, "id")}::text FROM ${assignment}`
+										),
+										workers: yield* ids(
+											`SELECT ${names.column(Worker, "id")}::text FROM ${names.table(Worker)}`
+										)
+									}
+									const judged = judgeRacing(
+										k,
+										fk,
+										defined(migrated.get("m"), "the migration's result"),
+										run,
+										stored
+									)
+									if (Result.isFailure(judged)) {
+										return refusedJudgment(judged.failure)
+									}
+									c.noteAll(judged.success)
+									return allowed
+								})
+						},
+						{ kind: "drawn", nature: racingNature(order, c.observe) }
+					)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

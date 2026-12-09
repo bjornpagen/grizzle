@@ -277,19 +277,16 @@ const ranWith = <E, R>(
 ) =>
 	Effect.gen(function* () {
 		const services = yield* Layer.build(runServices)
-		const exit = yield* Effect.exit(
-			Effect.provideService(
-				Effect.provideContext(
-					program.pipe(Output.exitForHelp, Output.finalCatch([], { envPrefix: "EXAMPLE" })),
-					services
-				),
-				Console.Console,
-				recording
-			)
+		const exit = yield* program.pipe(
+			Output.exitForHelp,
+			Output.finalCatch([], { envPrefix: "EXAMPLE" }),
+			Effect.provideContext(services),
+			Effect.provideService(Console.Console, recording),
+			Effect.exit
 		)
 		const { printed, sent } = recorded()
 		const ran: Ran = {
-			code: Exit.isSuccess(exit) ? 0 : Runtime.getErrorExitCode(Cause.squash(exit.cause)),
+			code: Exit.isSuccess(exit) ? 0 : exit.cause.pipe(Cause.squash, Runtime.getErrorExitCode),
 			printed: Str.replace(whiteSpace, " ")(Arr.join(printed, "\n")),
 			sent
 		}
@@ -334,7 +331,9 @@ export const numberPartSent = (text: string) =>
 			query: []
 		})
 		const chunks =
-			built.body._tag === "Stream" ? yield* Stream.runCollect(Stream.orDie(built.body.stream)) : []
+			built.body._tag === "Stream"
+				? yield* built.body.stream.pipe(Stream.orDie, Stream.runCollect)
+				: []
 		return yield* chunkText(Buffer.concat(Arr.map(chunks, (chunk) => Buffer.from(chunk))))
 	})
 

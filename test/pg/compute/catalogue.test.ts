@@ -75,8 +75,8 @@ export const theComputeCatalogueAgainstPostgreSQL19AgreesWithPostgreSQLOnTheResu
 			check:
 				({ evaluator }, c: Case<CatalogueFeature>) =>
 				(k) =>
-					Effect.scoped(
-						Effect.flatMap(evaluator, ({ session: db, value: s }) =>
+					evaluator.pipe(
+						Effect.flatMap(({ session: db, value: s }) =>
 							Effect.gen(function* () {
 								const label = labelOf(k)
 								const all = buildCases(k)
@@ -111,7 +111,8 @@ export const theComputeCatalogueAgainstPostgreSQL19AgreesWithPostgreSQLOnTheResu
 									c.note("lcm/numeric past its operands' integer digits")
 								}
 							})
-						)
+						),
+						Effect.scoped
 					),
 			oracle: {
 				kind: "postgresql",

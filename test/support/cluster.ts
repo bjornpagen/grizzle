@@ -80,11 +80,10 @@ const firstMember: Effect.Effect<
 	TlsMember,
 	ClusterFailed | SocketOnlyMember,
 	Platform | Scope.Scope
-> = Effect.flatMap(
-	Effect.flatMap(Effect.flatMap(reachedFamily, familyHeld), (held) =>
-		memberBroughtUp(held, 0, unitSettler)
-	),
-	overTls
+> = reachedFamily.pipe(
+	Effect.flatMap(familyHeld),
+	Effect.flatMap((held) => memberBroughtUp(held, 0, unitSettler)),
+	Effect.flatMap(overTls)
 )
 
 /**
@@ -100,11 +99,11 @@ const firstMember: Effect.Effect<
 export const memberAt = (
 	port: number
 ): Effect.Effect<TlsMember, ClusterFailed | SocketOnlyMember, Platform> =>
-	Effect.flatMap(
-		Effect.scoped(
-			Effect.flatMap(Effect.flatMap(runFamily, familyHeld), (held) => memberAtPort(held, port))
-		),
-		overTls
+	runFamily.pipe(
+		Effect.flatMap(familyHeld),
+		Effect.flatMap((held) => memberAtPort(held, port)),
+		Effect.scoped,
+		Effect.flatMap(overTls)
 	)
 
 /**
@@ -129,17 +128,20 @@ const lentText = regex("^([1-9][0-9]{0,4}):([1-9][0-9]*):([a-z_][a-z0-9_]*)$")
  * budget of its own (a Vitest file, a runner worker, a bench), and a defect for a variable that names no place, which
  * only a broken parent writes.
  */
-export const lentPlace: Effect.Effect<Option.Option<Lent>> = Effect.map(
-	Effect.orDie(Config.option(Config.String(lentVariable))),
-	Option.map((text) => {
-		const parsed = lentText.exec(text)
-		if (parsed === null) {
-			throw new Error(
-				`${lentVariable}=${text} names no place: <port>:<width>:<database> it must be`
-			)
-		}
-		return { port: Number(parsed[1]), width: Number(parsed[2]), database: parsed[3] }
-	})
+export const lentPlace: Effect.Effect<Option.Option<Lent>> = Config.String(lentVariable).pipe(
+	Config.option,
+	Effect.orDie,
+	Effect.map(
+		Option.map((text) => {
+			const parsed = lentText.exec(text)
+			if (parsed === null) {
+				throw new Error(
+					`${lentVariable}=${text} names no place: <port>:<width>:<database> it must be`
+				)
+			}
+			return { port: Number(parsed[1]), width: Number(parsed[2]), database: parsed[3] }
+		})
+	)
 )
 
 /**

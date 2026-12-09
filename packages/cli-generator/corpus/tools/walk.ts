@@ -173,24 +173,30 @@ export const walk = (resolution: Resolution): Effect.Effect<readonly WalkElement
 		owner: Tokens,
 		node: Node
 	): Effect.Effect<readonly WalkElement[], WalkError> =>
-		Effect.forEach(items(node), (entry, index) =>
+		Effect.forEach(node.pipe(items), (entry, index) =>
 			parameter(child(owner, "parameters", String(index)), entry)
 		).pipe(Effect.map(Arr.flatten))
 
 	const servers = (owner: Tokens, node: Node): readonly WalkElement[] =>
 		Arr.flatMap(items(node), (entry, index): readonly WalkElement[] =>
-			Option.match(text(memberOf(entry, "url")), {
-				onNone: () => [],
-				onSome: (url) => [{ ...at(child(owner, "servers", String(index))), kind: "server", url }]
-			})
+			memberOf(entry, "url").pipe(
+				text,
+				Option.match({
+					onNone: () => [],
+					onSome: (url) => [{ ...at(child(owner, "servers", String(index))), kind: "server", url }]
+				})
+			)
 		)
 
 	const security = (owner: Tokens, node: Node): readonly WalkElement[] =>
-		Arr.map(items(node), (entry, index): WalkElement => ({
-			...at(child(owner, "security", String(index))),
-			kind: "securityAlternative",
-			schemes: Arr.sort(isObject(entry) ? Record.keys(entry) : [], Order.String)
-		}))
+		node.pipe(
+			items,
+			Arr.map((entry, index): WalkElement => ({
+				...at(child(owner, "security", String(index))),
+				kind: "securityAlternative",
+				schemes: Arr.sort(isObject(entry) ? Record.keys(entry) : [], Order.String)
+			}))
+		)
 
 	const requestMedia = (
 		owner: Tokens,
@@ -198,11 +204,14 @@ export const walk = (resolution: Resolution): Effect.Effect<readonly WalkElement
 	): Effect.Effect<readonly WalkElement[], WalkError> =>
 		deref(child(owner, "requestBody"), memberOf(node, "requestBody")).pipe(
 			Effect.map((body) =>
-				Arr.map(entries(member(body, "content")), ([mediaType]): WalkElement => ({
-					...at(child(owner, "requestBody", "content", mediaType)),
-					kind: "requestMedia",
-					mediaType
-				}))
+				member(body, "content").pipe(
+					entries,
+					Arr.map(([mediaType]): WalkElement => ({
+						...at(child(owner, "requestBody", "content", mediaType)),
+						kind: "requestMedia",
+						mediaType
+					}))
+				)
 			)
 		)
 
@@ -239,11 +248,14 @@ export const walk = (resolution: Resolution): Effect.Effect<readonly WalkElement
 				},
 				...own,
 				...media,
-				...Arr.map(entries(memberOf(node, "responses")), ([key]): WalkElement => ({
-					...at(child(owner, "responses", key)),
-					key,
-					kind: "response"
-				})),
+				...memberOf(node, "responses").pipe(
+					entries,
+					Arr.map(([key]): WalkElement => ({
+						...at(child(owner, "responses", key)),
+						key,
+						kind: "response"
+					}))
+				),
 				...security(owner, memberOf(node, "security")),
 				...servers(owner, memberOf(node, "servers"))
 			])
@@ -269,7 +281,10 @@ export const walk = (resolution: Resolution): Effect.Effect<readonly WalkElement
 				return parameters(owner, member(item, "parameters")).pipe(
 					Effect.flatMap((shared) =>
 						Effect.forEach(
-							Arr.filter(entries(item), ([method]) => methods.has(method)),
+							item.pipe(
+								entries,
+								Arr.filter(([method]) => methods.has(method))
+							),
 							([method, value]) =>
 								operation(path, child(owner, method), method, value, {
 									parameters: Arr.filter(shared, isParameter),
@@ -288,7 +303,7 @@ export const walk = (resolution: Resolution): Effect.Effect<readonly WalkElement
 			})
 		)
 
-	return Effect.forEach(entries(memberOf(root, "paths")), ([path, node]) =>
+	return Effect.forEach(memberOf(root, "paths").pipe(entries), ([path, node]) =>
 		pathItem(path, child([], "paths", path), node)
 	).pipe(
 		Effect.map((found) =>

@@ -155,7 +155,7 @@ export const readmeGenerated = {
 			onFailure: (error) =>
 				NeedFailed.make({
 					need: "test/types/examples/generates.fixtures.ts readmeGenerated",
-					message: Cause.pretty(Cause.fail(error))
+					message: error.pipe(Cause.fail, Cause.pretty)
 				}),
 			onSuccess: (made) => Effect.succeed(made)
 		})

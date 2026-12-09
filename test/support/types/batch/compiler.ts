@@ -160,15 +160,14 @@ const shownProcess = (fs: FileSystem.FileSystem, pid: number) =>
 
 /** Each process of `pid`'s tree as a stall verdict shows it (shownProcess), itself first. */
 export const shownTree = (fs: FileSystem.FileSystem, pid: number) =>
-	Effect.map(
-		Effect.flatMap(treeOf(fs, pid), (tree) =>
-			Effect.forEach(tree, (each) => shownProcess(fs, each))
-		),
-		Arr.flatten
+	treeOf(fs, pid).pipe(
+		Effect.flatMap((tree) => Effect.forEach(tree, (each) => shownProcess(fs, each))),
+		Effect.map(Arr.flatten)
 	)
 
 /** Everything a command printed on one of its streams. */
-const text = <E>(stream: Stream.Stream<Uint8Array, E>) => Stream.mkString(Stream.decodeText(stream))
+const text = <E>(stream: Stream.Stream<Uint8Array, E>) =>
+	stream.pipe(Stream.decodeText, Stream.mkString)
 
 /**
  * Ends once `pid`'s tree has stood still for a whole `guard.window`, as the testing library judges any work (live.ts
@@ -199,11 +198,13 @@ const guardedRun = (command: string, args: ReadonlyArray<string>, cwd: string, g
 				extendEnv: true,
 				stdin: "ignore"
 			})
-			const stdout = yield* Effect.forkScoped(text(handle.stdout))
-			const stderr = yield* Effect.forkScoped(text(handle.stderr))
-			const ended = yield* Effect.raceFirst(
-				Effect.map(handle.exitCode, (status) => ({ kind: "exited", status }) as const),
-				Effect.map(stalled(handle.pid, guard), (stall) => ({ kind: "stalled", stall }) as const)
+			const stdout = yield* handle.stdout.pipe(text, Effect.forkScoped)
+			const stderr = yield* handle.stderr.pipe(text, Effect.forkScoped)
+			const ended = yield* handle.exitCode.pipe(
+				Effect.map((status) => ({ kind: "exited", status }) as const),
+				Effect.raceFirst(
+					Effect.map(stalled(handle.pid, guard), (stall) => ({ kind: "stalled", stall }) as const)
+				)
 			)
 			switch (ended.kind) {
 				case "exited": {

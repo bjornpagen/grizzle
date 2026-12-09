@@ -81,14 +81,10 @@ const reapedAsRead = (fs: FileSystem.FileSystem) =>
 	Effect.gen(function* () {
 		const pidMax = yield* fs.readFileString("/proc/sys/kernel/pid_max")
 		const pid = Number(Str.trim(pidMax)) + 1
-		const answer = yield* Effect.orDie(
-			Effect.flip(
-				Effect.try({
-					try: () => process.kill(pid, 0),
-					catch: (cause) => new KernelAnswer({ cause })
-				})
-			)
-		)
+		const answer = yield* Effect.try({
+			try: () => process.kill(pid, 0),
+			catch: (cause) => new KernelAnswer({ cause })
+		}).pipe(Effect.flip, Effect.orDie)
 		const exe = `/proc/${pid}/exe`
 		return FileSystem.FileSystem.of({
 			...fs,
@@ -156,7 +152,7 @@ export const caseOf = (root: string, s: Sketch) =>
 				killSignal: "SIGKILL"
 			}
 		)
-		const named = yield* Stream.runHead(Stream.splitLines(Stream.decodeText(child.stdout)))
+		const named = yield* child.stdout.pipe(Stream.decodeText, Stream.splitLines, Stream.runHead)
 		const pid = Number(Option.getOrThrow(named))
 		const holder = s.lock === "naming another process" ? process.pid : pid
 		if (s.lock !== "absent") {

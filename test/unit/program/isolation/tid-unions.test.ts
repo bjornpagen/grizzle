@@ -280,12 +280,10 @@ export const aReadAtAUnionsCtidBindsWhatEveryArmsReadHolds = property.exhaust(
 					(r) => r.relation === "W"
 				)
 				assert.deepEqual<ReadonlyArray<string>>(
-					Arr.map(
-						Arr.sort(
-							Option.match(deleted, { onNone: () => [], onSome: (r) => r.group?.bound ?? [] }),
-							Order.mapInput(Order.String, (b: FieldBinding) => b.field)
-						),
-						(b) => `${b.field} ${bindingText(b.by)}`
+					deleted.pipe(
+						Option.match({ onNone: () => [], onSome: (r) => r.group?.bound ?? [] }),
+						Arr.sortWith((b: FieldBinding) => b.field, Order.String),
+						Arr.map((b) => `${b.field} ${bindingText(b.by)}`)
 					),
 					expected(c),
 					`a ${c.first}, b ${c.second}, ${c.shape}, read ${c.reader}, ${c.joined}: the DELETE's read binds`

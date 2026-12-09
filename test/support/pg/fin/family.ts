@@ -241,12 +241,9 @@ export const familySeatIn = (
 	taken: SeatCase,
 	label: string
 ): Effect.Effect<FamilySeat, SqlError, Scope.Scope> =>
-	Effect.provideService(
-		Effect.flatMap(seatOfInstalled(taken.value, FAMILY_RELATIONS, label), (seat) =>
-			familyOf(shape, seat, label)
-		),
-		Substrate,
-		taken.substrate
+	seatOfInstalled(taken.value, FAMILY_RELATIONS, label).pipe(
+		Effect.flatMap((seat) => familyOf(shape, seat, label)),
+		Effect.provideService(Substrate, taken.substrate)
 	)
 
 /**

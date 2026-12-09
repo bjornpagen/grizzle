@@ -1,5 +1,5 @@
 import { appendAll, maxOf } from "@bjornpagen/grizzle-text/base/array"
-import { Array as Arr } from "effect"
+import { Array as Arr, Number as Num } from "effect"
 import { cellKindOf, deliveryOf, resultWidth } from "#compiler/codec/delivery.ts"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
@@ -114,11 +114,11 @@ const statementSql = (
 	if (used === undefined) {
 		out.push(problem("placeholders", where, "text the lexer reads"))
 	} else {
-		for (const i of Arr.filter([...used], (at) => at < 1 || at > n)) {
+		for (const i of Arr.filter([...used], (at) => !Num.between(at, { minimum: 1, maximum: n }))) {
 			out.push(problem("placeholders", `${where} $${i}`, `a placeholder within $1..$${n}`))
 		}
 		for (const i of Arr.filter(
-			Arr.map([...s.params.keys()], (k) => k + 1),
+			Arr.map([...s.params.keys()], Num.increment),
 			(slot) => !used.has(slot)
 		)) {
 			out.push(problem("placeholders", `${where} $${i}`, "a parameter slot the text uses"))

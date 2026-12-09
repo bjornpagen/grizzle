@@ -49,10 +49,11 @@ export const commitExactlyTheTransactionsWhoseVisitsLieWithinTheirSittingsStartA
 		check:
 			({ fresh }, k: Case<Feature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(fresh, (taken) =>
+				fresh.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(judgeHistory(taken, c, k.note), Substrate, taken.substrate)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

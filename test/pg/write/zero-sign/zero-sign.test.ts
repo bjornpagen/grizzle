@@ -44,8 +44,8 @@ export const aFloatsZerosAreOneKeyAndTwoFactsAWriteOfAFactAtAStoredFactsKeyWhose
 		check:
 			({ fixture }, c: Case<Feature>) =>
 			(s: Sketch) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(Zeros, {}, zerosInstall, taken)
@@ -134,7 +134,8 @@ export const aFloatsZerosAreOneKeyAndTwoFactsAWriteOfAFactAtAStoredFactsKeyWhose
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",
@@ -182,8 +183,8 @@ export const twoFactsAtMinusZeroAndPlusZeroOfAFloatKeyAreOneKeyAPutOfBothIsRefus
 		check:
 			({ fixture }, c: Case<Feature>) =>
 			([a, b]) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(Zeros, {}, zerosInstall, taken)
@@ -219,7 +220,8 @@ export const twoFactsAtMinusZeroAndPlusZeroOfAFloatKeyAreOneKeyAPutOfBothIsRefus
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",
@@ -247,8 +249,8 @@ export const aFloatKeysZerosAreOneKeyToAnAttachmentAParentAtEitherZeroHasTheChil
 		check:
 			({ fixture }, c: Case<Feature>) =>
 			(shape: PlanShape) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(Zeros, {}, zerosInstall, taken)
@@ -286,7 +288,8 @@ export const aFloatKeysZerosAreOneKeyToAnAttachmentAParentAtEitherZeroHasTheChil
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

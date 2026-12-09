@@ -88,12 +88,15 @@ class BuildStepFailed extends Data.TaggedError("BuildStepFailed")<{
 
 /** The generated manifest's bins, the built entries a user's `npx` runs: its `bin` member's paths, read from its text. */
 const binsOf = (text: string): Option.Option<ReadonlyArray<string>> =>
-	Option.flatMap(Result.getSuccess(parseJson(text)), (manifest) =>
-		Predicate.isObject(manifest) && Predicate.isObject(manifest["bin"])
-			? Option.liftPredicate(Rec.values(manifest["bin"]), (paths) =>
-					Arr.every(paths, Predicate.isString)
-				)
-			: Option.none()
+	parseJson(text).pipe(
+		Result.getSuccess,
+		Option.flatMap((manifest) =>
+			Predicate.isObject(manifest) && Predicate.isObject(manifest["bin"])
+				? Option.liftPredicate(Rec.values(manifest["bin"]), (paths) =>
+						Arr.every(paths, Predicate.isString)
+					)
+				: Option.none()
+		)
 	)
 
 /** A generated manifest that is no JSON text, or whose `bin` member is no object of paths. */
@@ -124,14 +127,15 @@ export const workerFixture = <A, E>(
 	key,
 	budget: cliNeedBudget,
 	runNeeds: [],
-	open: Effect.mapBoth(
-		Effect.flatMap(Layer.build(NodeCrypto.layerDigest), (context) =>
+	open: NodeCrypto.layerDigest.pipe(
+		Layer.build,
+		Effect.flatMap((context) =>
 			Effect.provideService(open, Digest.Digest, Context.get(context, Digest.Digest))
 		),
-		{
+		Effect.mapBoth({
 			onFailure: (error) => NeedFailed.make({ need: key, message: Formatter.format(error) }),
 			onSuccess: (opened) => Effect.succeed(opened)
-		}
+		})
 	)
 })
 
@@ -336,14 +340,15 @@ export const runBinOnTerminal = Effect.fn("cliPackage.terminal")(function* (
 	)
 	const shown = yield* Ref.make<ReadonlyArray<Uint8Array>>([])
 	const prompted = yield* Deferred.make<void>()
-	const reading = yield* Effect.forkScoped(
-		Stream.runForEach(handle.stdout, (chunk) =>
+	const reading = yield* handle.stdout.pipe(
+		Stream.runForEach((chunk) =>
 			Ref.update(shown, (chunks) => Arr.append(chunks, chunk)).pipe(
 				Effect.andThen(Deferred.succeed(prompted, undefined))
 			)
-		)
+		),
+		Effect.forkScoped
 	)
-	yield* Effect.forkScoped(Stream.runDrain(handle.stderr))
+	yield* handle.stderr.pipe(Stream.runDrain, Effect.forkScoped)
 	yield* Deferred.await(prompted)
 	yield* Stream.run(Stream.make(new TextEncoder().encode(`${invocation.typed}\r`)), handle.stdin)
 	const exitCode = yield* handle.exitCode

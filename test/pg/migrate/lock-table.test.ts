@@ -236,89 +236,83 @@ export const uninstallLockTable = property.exhaust(finite(int(0, 3)), {
 	check:
 		({ caseSubstrate }) =>
 		(fromEnd) =>
-			Effect.provideServiceEffect(
-				Effect.scoped(
-					Effect.gen(function* () {
-						const substrate = yield* Substrate
-						const held = yield* serverLockTable(substrate.admin)
-						const [locks, connections, autovacuum, workers, senders, prepared] =
-							trusted<readonly [string, string, string, string, string, string]>(held)
-						const allocated = yield* substrate.schema({ create: false, label: "uninstall_locks" })
-						const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
-						const tapped = yield* tappedSession({
-							cluster: substrate.cluster,
-							database: substrate.database,
-							role: substrate.owner.role,
-							password: substrate.owner.password
-						})
-						const m = migrationSession(tapped.session, {
-							database: substrate.database,
-							roles: { kind: "stems" }
-						})
-						const [drafted] = draftChain(
-							[
-								{
-									desc: shopV1,
-									options: {
-										schema: atName(allocated),
-										logins: [],
-										extensions: [],
-										codes: firstCodes
-									},
-									declared: noDeclarations
-								}
-							],
-							fromEmpty
-						)
-						const g = defined(drafted, "the drafted folder")
-						const target = parsedTarget({
-							snapshot: g.snapshot,
-							folders: [reviewedSource(g, kept)]
-						})
-						yield* applyOnSession(m, [target])
-						const relations = () =>
-							substrate.admin.queryValues(
-								"SELECT count(*)::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1",
-								[schema]
-							)
-						const before = yield* relations()
-						const failed = yield* Effect.flip(
-							Effect.scoped(
-								uninstallOnSession(
-									refusingTransaction(m, (statements) =>
-										Math.max(0, statements.length - 1 - fromEnd)
-									),
-									[target]
-								)
-							)
-						)
-						const exhausted = defined(
-							exhaustedOf(failed),
-							`the refusal carries the lock table exhausted: ${failed.message}`
-						)
-						assert.equal(failed.reason._tag, "UninstallRefused", failed.message)
-						assert.equal(exhausted.error, outOfLocks, "the server's report is kept")
-						assert.deepEqual(
-							exhausted.table,
-							{
-								kind: "read",
-								settings: {
-									maxLocksPerTransaction: Number(locks),
-									maxConnections: Number(connections),
-									autovacuumWorkerSlots: Number(autovacuum),
-									maxWorkerProcesses: Number(workers),
-									maxWalSenders: Number(senders),
-									maxPreparedTransactions: Number(prepared)
-								}
+			Effect.gen(function* () {
+				const substrate = yield* Substrate
+				const held = yield* serverLockTable(substrate.admin)
+				const [locks, connections, autovacuum, workers, senders, prepared] =
+					trusted<readonly [string, string, string, string, string, string]>(held)
+				const allocated = yield* substrate.schema({ create: false, label: "uninstall_locks" })
+				const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
+				const tapped = yield* tappedSession({
+					cluster: substrate.cluster,
+					database: substrate.database,
+					role: substrate.owner.role,
+					password: substrate.owner.password
+				})
+				const m = migrationSession(tapped.session, {
+					database: substrate.database,
+					roles: { kind: "stems" }
+				})
+				const [drafted] = draftChain(
+					[
+						{
+							desc: shopV1,
+							options: {
+								schema: atName(allocated),
+								logins: [],
+								extensions: [],
+								codes: firstCodes
 							},
-							"the settings are the server's, read after the rollback"
-						)
-						const after = yield* relations()
-						assert.deepEqual(after, before, "nothing was dropped")
-					})
-				),
-				Substrate,
-				Effect.map(caseSubstrate, (taken) => taken.substrate)
+							declared: noDeclarations
+						}
+					],
+					fromEmpty
+				)
+				const g = defined(drafted, "the drafted folder")
+				const target = parsedTarget({
+					snapshot: g.snapshot,
+					folders: [reviewedSource(g, kept)]
+				})
+				yield* applyOnSession(m, [target])
+				const relations = () =>
+					substrate.admin.queryValues(
+						"SELECT count(*)::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1",
+						[schema]
+					)
+				const before = yield* relations()
+				const failed = yield* uninstallOnSession(
+					refusingTransaction(m, (statements) => Math.max(0, statements.length - 1 - fromEnd)),
+					[target]
+				).pipe(Effect.scoped, Effect.flip)
+				const exhausted = defined(
+					exhaustedOf(failed),
+					`the refusal carries the lock table exhausted: ${failed.message}`
+				)
+				assert.equal(failed.reason._tag, "UninstallRefused", failed.message)
+				assert.equal(exhausted.error, outOfLocks, "the server's report is kept")
+				assert.deepEqual(
+					exhausted.table,
+					{
+						kind: "read",
+						settings: {
+							maxLocksPerTransaction: Number(locks),
+							maxConnections: Number(connections),
+							autovacuumWorkerSlots: Number(autovacuum),
+							maxWorkerProcesses: Number(workers),
+							maxWalSenders: Number(senders),
+							maxPreparedTransactions: Number(prepared)
+						}
+					},
+					"the settings are the server's, read after the rollback"
+				)
+				const after = yield* relations()
+				assert.deepEqual(after, before, "nothing was dropped")
+			}).pipe(
+				Effect.scoped,
+				Effect.provideServiceEffect(
+					Substrate,
+					Effect.map(caseSubstrate, (taken) => taken.substrate)
+				)
 			),
 	oracle: {
 		kind: "specification",
@@ -347,91 +341,89 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 	check:
 		({ caseSubstrate }, c: CaseOf<PreflightFeature>) =>
 		(x) =>
-			Effect.provideServiceEffect(
-				Effect.scoped(
-					Effect.gen(function* () {
-						const substrate = yield* Substrate
-						const allocated = yield* substrate.schema({ create: false, label: "preflight" })
-						const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
-						const tapped = yield* tappedSession({
-							cluster: substrate.cluster,
-							database: substrate.database,
-							role: substrate.owner.role,
-							password: substrate.owner.password
-						})
-						const m = migrationSession(tapped.session, {
-							database: substrate.database,
-							roles: { kind: "stems" }
-						})
-						const over = {
-							schema: atName(allocated),
-							logins: [],
-							extensions: [],
-							codes: firstCodes
-						}
-						const folders: ReadonlyArray<GenerateResult> = draftChain(
-							Arr.map([shopV1, shopV2], (desc) => ({
-								desc,
-								options: over,
-								declared: noDeclarations
-							})),
-							fromEmpty
-						)
-						const sources = Arr.map(folders, (g) => reviewedSource(g, kept))
-						/** The target of the shop's first `n` versions. */
-						const target = (n: number): MigrationTarget =>
-							parsedTarget({
-								snapshot: defined(folders[n - 1], "a drafted folder").snapshot,
-								folders: sources.slice(0, n)
-							})
-						/** The version the case's apply reaches: the first over nothing, the second over the first. */
-						const reached = x.history === "a first install" ? 1 : 2
-						if (x.history === "an installation holding no proof") {
-							yield* applyOnSession(m, [target(1)])
-							const proofs = succeeded(proofStatements(schema))
-							yield* m.transaction([
-								{ stage: proofsStage, statement: oneShotStatement(proofs.clear.text, []) }
-							])
-						}
-						const g = defined(folders[reached - 1], "the reached folder")
-						const source = defined(sources[reached - 1], "the reached folder's source")
-						const meta = succeeded(readDecodedMeta(g.folder.meta))
-						const files = Arr.map(source.files, (f) =>
-							defined(statedLocks(meta, f), `${f.name} states its locks`)
-						)
-						/** Its files' stated locks, and its drift check's replay of every object of its target, none proven. */
-						const largest = Arr.reduce(files, replayLocks(g.snapshot), (most, n) =>
-							Math.max(most, n)
-						)
-						const total = largest + 1
-						const settings = caseSettings(x, total)
-						const held = yield* serverLockTable(substrate.admin)
-						c.note(`${x.at}, ${x.history}`)
-						const relations = () =>
-							substrate.admin.queryValues(
-								"SELECT count(*)::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1",
-								[schema]
-							)
-						const before = yield* relations()
-						const outcome = yield* Effect.result(
-							applyOnSession(answeringLockTable(m, held, settings), [target(reached)])
-						)
-						const after = yield* relations()
-						if (x.at === "the demand") {
-							assert.ok(outcome._tag === "Success", "a table that holds the demand applies")
-							return
-						}
-						assert.ok(outcome._tag === "Failure", "a table one slot short refuses")
-						const reason = outcome.failure.reason
-						assert.ok(reason instanceof LockTableShort, outcome.failure.message)
-						assert.equal(reason.locks, largest, "the largest stated transaction is named")
-						assert.equal(reason.held, 1, "the session's one apply lock is counted")
-						assert.deepEqual(reason.table, settings, "the settings are the survey's")
-						assert.deepEqual(after, before, "nothing ran")
+			Effect.gen(function* () {
+				const substrate = yield* Substrate
+				const allocated = yield* substrate.schema({ create: false, label: "preflight" })
+				const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
+				const tapped = yield* tappedSession({
+					cluster: substrate.cluster,
+					database: substrate.database,
+					role: substrate.owner.role,
+					password: substrate.owner.password
+				})
+				const m = migrationSession(tapped.session, {
+					database: substrate.database,
+					roles: { kind: "stems" }
+				})
+				const over = {
+					schema: atName(allocated),
+					logins: [],
+					extensions: [],
+					codes: firstCodes
+				}
+				const folders: ReadonlyArray<GenerateResult> = draftChain(
+					Arr.map([shopV1, shopV2], (desc) => ({
+						desc,
+						options: over,
+						declared: noDeclarations
+					})),
+					fromEmpty
+				)
+				const sources = Arr.map(folders, (g) => reviewedSource(g, kept))
+				/** The target of the shop's first `n` versions. */
+				const target = (n: number): MigrationTarget =>
+					parsedTarget({
+						snapshot: defined(folders[n - 1], "a drafted folder").snapshot,
+						folders: sources.slice(0, n)
 					})
-				),
-				Substrate,
-				Effect.map(caseSubstrate, (taken) => taken.substrate)
+				/** The version the case's apply reaches: the first over nothing, the second over the first. */
+				const reached = x.history === "a first install" ? 1 : 2
+				if (x.history === "an installation holding no proof") {
+					yield* applyOnSession(m, [target(1)])
+					const proofs = succeeded(proofStatements(schema))
+					yield* m.transaction([
+						{ stage: proofsStage, statement: oneShotStatement(proofs.clear.text, []) }
+					])
+				}
+				const g = defined(folders[reached - 1], "the reached folder")
+				const source = defined(sources[reached - 1], "the reached folder's source")
+				const meta = succeeded(readDecodedMeta(g.folder.meta))
+				const files = Arr.map(source.files, (f) =>
+					defined(statedLocks(meta, f), `${f.name} states its locks`)
+				)
+				/** Its files' stated locks, and its drift check's replay of every object of its target, none proven. */
+				const largest = Arr.reduce(files, replayLocks(g.snapshot), (most, n) => Math.max(most, n))
+				const total = largest + 1
+				const settings = caseSettings(x, total)
+				const held = yield* serverLockTable(substrate.admin)
+				c.note(`${x.at}, ${x.history}`)
+				const relations = () =>
+					substrate.admin.queryValues(
+						"SELECT count(*)::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1",
+						[schema]
+					)
+				const before = yield* relations()
+				const outcome = yield* Effect.result(
+					applyOnSession(answeringLockTable(m, held, settings), [target(reached)])
+				)
+				const after = yield* relations()
+				if (x.at === "the demand") {
+					assert.ok(outcome._tag === "Success", "a table that holds the demand applies")
+					return
+				}
+				assert.ok(outcome._tag === "Failure", "a table one slot short refuses")
+				const reason = outcome.failure.reason
+				assert.ok(reason instanceof LockTableShort, outcome.failure.message)
+				assert.equal(reason.locks, largest, "the largest stated transaction is named")
+				assert.equal(reason.held, 1, "the session's one apply lock is counted")
+				assert.deepEqual(reason.table, settings, "the settings are the survey's")
+				assert.deepEqual(after, before, "nothing ran")
+			}).pipe(
+				Effect.scoped,
+				Effect.provideServiceEffect(
+					Substrate,
+					Effect.map(caseSubstrate, (taken) => taken.substrate)
+				)
 			),
 	oracle: {
 		kind: "specification",

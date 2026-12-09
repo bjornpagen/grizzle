@@ -82,8 +82,10 @@ export const oneFlight = <C extends ServedDbContext>(
 			transport: { kind: "given", transport: tap.transport },
 			pool: { max: 1 }
 		})
-		yield* Effect.orDie(
-			Effect.scoped(Effect.tap(pool.lease, (leased) => rowsOn(leased, "SELECT 'warm'::text", [])))
+		yield* pool.lease.pipe(
+			Effect.tap((leased) => rowsOn(leased, "SELECT 'warm'::text", [])),
+			Effect.scoped,
+			Effect.orDie
 		)
 		const judged = <A, E, R>(
 			label: string,

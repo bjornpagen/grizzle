@@ -42,7 +42,7 @@ const turn = Effect.callback<void>((resume) => {
 const run = (c: ExitCase) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const substrate = yield* Layer.build(Layer.fresh(Substrate.lentLayer))
+			const substrate = yield* Substrate.lentLayer.pipe(Layer.fresh, Layer.build)
 			yield* Effect.provideContext(work(c), substrate)
 		})
 	)
@@ -74,5 +74,5 @@ const exitCase = trustedJson<ExitCase>(
 )
 
 await Effect.runPromise(run(exitCase))
-await Effect.runPromise(Effect.andThen(turn, turn))
+await turn.pipe(Effect.andThen(turn), Effect.runPromise)
 process.stdout.write(`${jsonText(process.getActiveResourcesInfo())}\n`)

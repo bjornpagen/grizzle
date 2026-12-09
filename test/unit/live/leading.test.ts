@@ -71,8 +71,10 @@ export const theLiveLeadershipEndsEveryWaitingReadWithATypedErrorAtAnyEndOfItsCa
 							count.started += 1
 							return Effect.andThen(
 								Queue.offer(started, held),
-								Effect.onExit(Effect.flatMap(Deferred.await(held.end), ended), () =>
-									Deferred.done(held.exited, Exit.void)
+								held.end.pipe(
+									Deferred.await,
+									Effect.flatMap(ended),
+									Effect.onExit(() => Deferred.done(held.exited, Exit.void))
 								)
 							)
 						})
@@ -141,9 +143,9 @@ export const theLiveLeadershipEndsEveryWaitingReadWithATypedErrorAtAnyEndOfItsCa
 				{
 					file: "packages/grizzle/src/adapter/live/listen.ts",
 					original:
-						"\t\t\t\tEffect.exit(\n\t\t\t\t\tEffect.onExit(run, (exit) =>\n\t\t\t\t\t\tEffect.sync(() => {\n\t\t\t\t\t\t\tleadership.running = false\n\t\t\t\t\t\t\tleadership.sink?.lost(new LeaderFailed({ reason: endedBy(exit) }))\n\t\t\t\t\t\t})\n\t\t\t\t\t)",
+						"\t\t\tEffect.onExit((exit) =>\n\t\t\t\tEffect.sync(() => {\n\t\t\t\t\tleadership.running = false\n\t\t\t\t\tleadership.sink?.lost(new LeaderFailed({ reason: endedBy(exit) }))\n\t\t\t\t})\n\t\t\t),\n\t\t\tEffect.exit,",
 					replacement:
-						"\t\t\t\tEffect.catch(run, (reason) =>\n\t\t\t\t\tEffect.sync(() => {\n\t\t\t\t\t\tleadership.running = false\n\t\t\t\t\t\tleadership.sink?.lost(new LeaderFailed({ reason }))\n\t\t\t\t\t})",
+						"\t\t\tEffect.catch((reason) =>\n\t\t\t\tEffect.sync(() => {\n\t\t\t\t\tleadership.running = false\n\t\t\t\t\tleadership.sink?.lost(new LeaderFailed({ reason }))\n\t\t\t\t})\n\t\t\t),",
 					why: "The leadership is given back on a failure alone, as listen.ts did, so a defect leaves the read waiting and no candidacy starts again."
 				}
 			]

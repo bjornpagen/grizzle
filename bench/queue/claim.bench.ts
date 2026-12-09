@@ -5,6 +5,7 @@ import {
 	Effect,
 	Fiber,
 	Formatter,
+	Number as Num,
 	Option,
 	Record as Rec,
 	Result,
@@ -310,7 +311,7 @@ const bump = <K>(counts: Map<K, number>, key: K): void => {
 const tally = <K extends string>(counts: ReadonlyMap<K, number>): string =>
 	Formatter.format(Rec.fromEntries(counts))
 
-const round2 = (x: number): number => Math.round(x * 100) / 100
+const round2 = (x: number): number => Num.round(x, 2)
 
 /** A phase timed over `ms`, and a tail-latency measure over it: absent when nothing was timed. */
 const phaseOf = (name: string, ms: ReadonlyArray<number>): Readonly<Record<string, Summary>> =>
@@ -380,15 +381,18 @@ const storedReads = (statement: number, plan: EstimatedNode): ReadonlyArray<Stor
 		.flatMap((n) =>
 			Option.isSome(n.operation) || n.nodeType === "Bitmap Index Scan"
 				? []
-				: Arr.map(Option.toArray(n.relation), (relation) => ({
-						statement,
-						node: n,
-						relation,
-						bounded:
-							((n.nodeType === "Index Scan" || n.nodeType === "Index Only Scan") &&
-								Option.isSome(n.indexCond)) ||
-							(n.nodeType === "Bitmap Heap Scan" && Option.isSome(n.recheckCond))
-					}))
+				: n.relation.pipe(
+						Option.toArray,
+						Arr.map((relation) => ({
+							statement,
+							node: n,
+							relation,
+							bounded:
+								((n.nodeType === "Index Scan" || n.nodeType === "Index Only Scan") &&
+									Option.isSome(n.indexCond)) ||
+								(n.nodeType === "Bitmap Heap Scan" && Option.isSome(n.recheckCond))
+						}))
+					)
 		)
 		.toArray()
 
@@ -543,14 +547,19 @@ export default defineGate({
 			}
 			/** pick served on `d`, its row read as a Picked (pick returns at most one). */
 			const pickerOf = (d: OpenedDb) =>
-				Effect.map(
-					Effect.orDie(d.serve({ pick: pickOf(Q) })),
-					(served) =>
-						(params: ParamMap): Effect.Effect<Option.Option<Picked>, PickFailed> =>
-							Effect.mapBoth(oneOf(readOnce(member(served, "pick"))({ params, facts: {} })), {
-								onFailure: (error) => new PickFailed({ error }),
-								onSuccess: (row) => Option.map(row, (r) => trusted<Picked>(r))
-							})
+				d.serve({ pick: pickOf(Q) }).pipe(
+					Effect.orDie,
+					Effect.map(
+						(served) =>
+							(params: ParamMap): Effect.Effect<Option.Option<Picked>, PickFailed> =>
+								readOnce(member(served, "pick"))({ params, facts: {} }).pipe(
+									oneOf,
+									Effect.mapBoth({
+										onFailure: (error) => new PickFailed({ error }),
+										onSuccess: (row) => Option.map(row, (r) => trusted<Picked>(r))
+									})
+								)
+					)
 				)
 			/**
 			 * Holder `h`'s claim on `on` from the start key `from` and seat `fromSeat` at `at`, leasing until `expires`, as the
@@ -781,10 +790,11 @@ export default defineGate({
 					}
 				)
 				const lockFiber = sampleLocks
-					? yield* Effect.forkChild(
-							Effect.forever(
-								Effect.andThen(Effect.sleep(Duration.millis(options.lockSampleMs)), lockSample)
-							)
+					? yield* Duration.millis(options.lockSampleMs).pipe(
+							Effect.sleep,
+							Effect.andThen(lockSample),
+							Effect.forever,
+							Effect.forkChild
 						)
 					: undefined
 				const claimers = Effect.ensuring(
@@ -1206,7 +1216,8 @@ export default defineGate({
 					Effect.catch((failure: BaselineFailure) =>
 						Option.match(baselineFailed(failure), {
 							onNone: () => Effect.die(failure.error),
-							onSome: (failed) => Effect.as(Effect.orDie(session.values("ROLLBACK", [])), failed)
+							onSome: (failed) =>
+								session.values("ROLLBACK", []).pipe(Effect.orDie, Effect.as(failed))
 						})
 					)
 				)

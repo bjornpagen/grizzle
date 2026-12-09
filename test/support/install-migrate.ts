@@ -313,7 +313,7 @@ const applyFolders = (
 	snapshot: DeploySnapshot,
 	folders: ReadonlyArray<FolderTexts>
 ): Effect.Effect<void, never, Substrate> =>
-	Effect.asVoid(applied(migrateFolders(owner, database, snapshot, folders)))
+	migrateFolders(owner, database, snapshot, folders).pipe(applied, Effect.asVoid)
 
 /**
  * The decoder login the served files `files` name, each login's by its declared name, as an operator names the role
@@ -984,27 +984,21 @@ export const generatedDrafting = (
 		const desc = yield* fromEngine(schemaDescIn(version.schema))
 		const codes = yield* fromEngine(draftCodes(desc, at.previous, version.declarations))
 		const installations: Installations = { schemas: [version.schema], logins: version.logins }
-		const compiled = yield* asCompiler(
-			Effect.provideService(
-				Effect.gen(function* () {
-					const path = yield* Path.Path
-					const resolved = yield* resolveConfig(
-						defineConfig({
-							installations: () => Promise.resolve(installations),
-							migrations: "migrations",
-							rolePrefixBytes: 0,
-							connection: Effect.succeed(offlineOwner)
-						}),
-						generatedConfig
-					)
-					const config = yield* Effect.fromResult(loadedWith(path, resolved, installations))
-					const configured = defined(config.schemas[0], "the generated schema's configuration")
-					return yield* Effect.fromResult(compileSchema(configured))
+		const compiled = yield* Effect.gen(function* () {
+			const path = yield* Path.Path
+			const resolved = yield* resolveConfig(
+				defineConfig({
+					installations: () => Promise.resolve(installations),
+					migrations: "migrations",
+					rolePrefixBytes: 0,
+					connection: Effect.succeed(offlineOwner)
 				}),
-				Path.Path,
-				paths
+				generatedConfig
 			)
-		)
+			const config = yield* Effect.fromResult(loadedWith(path, resolved, installations))
+			const configured = defined(config.schemas[0], "the generated schema's configuration")
+			return yield* Effect.fromResult(compileSchema(configured))
+		}).pipe(Effect.provideService(Path.Path, paths), asCompiler)
 		return yield* draftedCompiled(compiled, version.schema, codes, at, version.declarations)
 	})
 

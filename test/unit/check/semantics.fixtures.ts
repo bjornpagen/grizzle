@@ -359,7 +359,7 @@ export const takeBoundSpace: Aimed<TakeBound, TakeBoundFeature> = aimed(
 		"the least bound": takeBoundOf["the least bound"],
 		"the greatest bound": takeBoundOf["the greatest bound"],
 		"a bound between": takeBoundOf["a bound between"],
-		zero: takeBoundOf["zero"],
+		zero: takeBoundOf.zero,
 		"a negative integer": takeBoundOf["a negative integer"],
 		"one past the greatest": takeBoundOf["one past the greatest"],
 		"an integer past int4": takeBoundOf["an integer past int4"],
@@ -500,10 +500,10 @@ const memberCaseOf: { readonly [F in (typeof memberSituations)[number]]: MemberC
 
 /** The member cases, aimed at each situation by the member that reaches it. */
 export const memberCaseSpace: Aimed<MemberCase, MemberFeature> = aimed(memberCaseGen, {
-	insert: constant(memberCaseOf["insert"]),
-	put: constant(memberCaseOf["put"]),
-	delete: constant(memberCaseOf["delete"]),
-	admitted: constant(memberCaseOf["admitted"]),
+	insert: constant(memberCaseOf.insert),
+	put: constant(memberCaseOf.put),
+	delete: constant(memberCaseOf.delete),
+	admitted: constant(memberCaseOf.admitted),
 	"an attachment on an arm": constant(memberCaseOf["an attachment on an arm"]),
 	"an attach stage": constant(memberCaseOf["an attach stage"]),
 	"no discriminant": constant(memberCaseOf["no discriminant"]),

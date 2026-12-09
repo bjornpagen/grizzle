@@ -111,7 +111,7 @@ export const aKeyAtAGeneratedFieldIsBorrowedAtTheGeneratedValueTheCallWrites = p
 							}
 							const held =
 								c.w === "add" ? w.db.workload.heldAdd.once(call) : w.db.workload.heldMove.once(call)
-							const fiberW = yield* Effect.forkChild(Effect.result(writeAnswerOf(held)), {
+							const fiberW = yield* Effect.forkChild(held.pipe(writeAnswerOf, Effect.result), {
 								startImmediately: true
 							})
 							const atGate = yield* waitedOrEnded(

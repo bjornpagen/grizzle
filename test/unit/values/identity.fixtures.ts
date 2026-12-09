@@ -18,7 +18,7 @@ import { type Drawn, lsw, type WildKind } from "@bjornpagen/testing/lsw"
 import type { Source } from "@bjornpagen/testing/source"
 import { bigint, double, uuid } from "@bjornpagen/testing/values"
 import { regex } from "arkregex"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Record as Rec, String as Str } from "effect"
 import type { ValueFault } from "#compiler/core/errors.ts"
 import { rosterCodec } from "#compiler/ir/codes.ts"
 import { Sha256 } from "#compiler/public/fields.ts"
@@ -50,7 +50,7 @@ interface Carrier {
 }
 
 const inRange = (value: number, bits: number): boolean =>
-	value >= -(2 ** (bits - 1)) && value <= 2 ** (bits - 1) - 1
+	Num.between(value, { minimum: -(2 ** (bits - 1)), maximum: 2 ** (bits - 1) - 1 })
 
 const smallInteger = (carrier: "int2" | "int4", bits: number): Carrier => ({
 	spec: { carrier },
@@ -276,7 +276,7 @@ export const carriers: Arr.NonEmptyReadonlyArray<Carrier> = [
 				return { fault: "vectorNonFinite" }
 			}
 			const norm = Math.sqrt(value.reduce((sum, x) => sum + x * x, 0))
-			return norm >= cosineNormMin && norm <= cosineNormMax
+			return Num.between(norm, { minimum: cosineNormMin, maximum: cosineNormMax })
 				? { stored: Vector.make(value, 2) }
 				: { fault: "vectorNorm" }
 		}

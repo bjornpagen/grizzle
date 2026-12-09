@@ -251,12 +251,13 @@ const componentFindings = (resolution: Resolution): readonly Finding[] => {
 	const components = rootMember(resolution, "components")
 
 	return Arr.flatMap(componentSections[resolution.line], (section) =>
-		Arr.map(
-			Arr.filter(entriesOf(memberOf(components, section)), ([name]) => !isComponentName(name)),
-			([name]): Finding => ({
+		memberOf(components, section).pipe(
+			entriesOf,
+			Arr.filter(([name]) => !isComponentName(name)),
+			Arr.map(([name]): Finding => ({
 				code: "CMP-13/invalid-key",
 				pointer: childPointer(childPointer("/components", section), name)
-			})
+			}))
 		)
 	)
 }
@@ -398,15 +399,10 @@ const findingsOf = (resolution: Resolution): readonly Finding[] => {
 
 	const operations = Arr.flatMap(items, (item) => operationsOf(resolution, item))
 	const twinsOf = (item: PathItem): readonly string[] =>
-		Arr.map(
-			Arr.filter(
-				Option.getOrElse(
-					Record.get(byTemplate, normalizedTemplate(item.key)),
-					(): readonly PathItem[] => []
-				),
-				(other) => other.use !== item.use
-			),
-			(other) => other.use
+		Record.get(byTemplate, normalizedTemplate(item.key)).pipe(
+			Option.getOrElse((): readonly PathItem[] => []),
+			Arr.filter((other) => other.use !== item.use),
+			Arr.map((other) => other.use)
 		)
 
 	return [

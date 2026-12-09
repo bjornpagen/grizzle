@@ -10,7 +10,7 @@ import {
 	steeredAtList,
 	type Steered
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Number as Num, Option, Order, Record as Rec } from "effect"
 import type { CompileReason } from "#compiler/core/errors.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
@@ -387,7 +387,7 @@ const matched = (c: FoldCase): ReadonlyArray<(relation: RelationName) => Fact | 
 
 /** The host's fold of one group's matched tuples by the case's aggregate, as a canonical text. */
 const folded = (fn: Fn, values: Arr.NonEmptyReadonlyArray<number>): string => {
-	const total = Arr.reduce(values, 0, (a, b) => a + b)
+	const total = Num.sumAll(values)
 	switch (fn) {
 		case "count":
 			return String(values.length)

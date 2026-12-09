@@ -85,10 +85,12 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMI
 		check:
 			({ substrate }, c: Case<InserterFeature>) =>
 			(ic) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(runInserters(ic, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				runInserters(ic, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "second-implementation",
@@ -143,10 +145,12 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMI
 		check:
 			({ substrate }, c: Case<ClaimerFeature>) =>
 			(cc) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(runClaimers(cc, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				runClaimers(cc, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "second-implementation",
@@ -176,10 +180,12 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfAnInserterCallAlon
 		check:
 			({ substrate }, c: Case<AloneFeature>) =>
 			(ac) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(runInserterAlone(ac, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				runInserterAlone(ac, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "second-implementation",
@@ -215,10 +221,12 @@ export const writeRacesJudgedByASerialModelRunsCasesOfPlantedAndDrawnRacesEveryR
 		check:
 			({ substrate }, c: Case<RaceFeature>) =>
 			(rc) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(runRace(rc, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				runRace(rc, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "second-implementation",

@@ -102,15 +102,18 @@ const shownBy = (
 	Exit.match(exit, {
 		onSuccess: () => Effect.succeed("opened" as const),
 		onFailure: (cause) =>
-			Result.match(Cause.findError(cause), {
-				onFailure: (rest) => Effect.failCause(rest),
-				onSuccess: (error) =>
-					Effect.map(openRefused(error, 0), (observation) =>
-						observation.kind === "open-refused"
-							? (`open-refused:${observation.stage}` as const)
-							: observation.kind
-					)
-			})
+			cause.pipe(
+				Cause.findError,
+				Result.match({
+					onFailure: (rest) => Effect.failCause(rest),
+					onSuccess: (error) =>
+						Effect.map(openRefused(error, 0), (observation) =>
+							observation.kind === "open-refused"
+								? (`open-refused:${observation.stage}` as const)
+								: observation.kind
+						)
+				})
+			)
 	})
 
 /**
@@ -163,7 +166,10 @@ export const everyWorldTheExecutorPlansInstallsItsStrangerAndAnOpenBesideARolesO
 							(l) => defined(layers.get(l.name), `the layer of ${l.name}`)
 						)
 						const besides = Arr.reduce(rest, first, (ctx, layer) => Context.merge(ctx, layer))
-						const exit = yield* Effect.exit(Effect.provideContext(openServed(served, {}), besides))
+						const exit = yield* openServed(served, {}).pipe(
+							Effect.provideContext(besides),
+							Effect.exit
+						)
 						const shown = yield* shownBy(exit)
 						const allowed = Arr.map(
 							openBranches(

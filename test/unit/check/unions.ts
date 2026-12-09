@@ -257,12 +257,9 @@ const unionVerdict = (c: UnionCase, indices: Arr.NonEmptyReadonlyArray<number>):
 		const target = new Map<string, ColumnType>()
 		for (const column of heading(g.arms[0] ?? indices[0])) {
 			const types = Arr.map(g.arms, (i) =>
-				Option.getOrElse(
-					Option.map(
-						Arr.findFirst(heading(i), (h) => h.name === column.name),
-						(h) => h.type
-					),
-					() => column.type
+				Arr.findFirst(heading(i), (h) => h.name === column.name).pipe(
+					Option.map((h) => h.type),
+					Option.getOrElse(() => column.type)
 				)
 			)
 			const agreed = commonOf([column.type, ...types])
@@ -331,12 +328,9 @@ const unionVerdict = (c: UnionCase, indices: Arr.NonEmptyReadonlyArray<number>):
 	const tuple = (i: number, columns: ReadonlyArray<string>): string =>
 		Arr.join(
 			Arr.map(columns, (name) =>
-				Option.getOrElse(
-					Option.flatMap(
-						Arr.findFirst(heading(i), (h) => h.name === name),
-						(h) => Option.fromNullishOr(h.literal)
-					),
-					() => ""
+				Arr.findFirst(heading(i), (h) => h.name === name).pipe(
+					Option.flatMap((h) => Option.fromNullishOr(h.literal)),
+					Option.getOrElse(() => "")
 				)
 			),
 			"\u0000"
@@ -378,11 +372,9 @@ const keyedWithin = (s: DrawnSchema, arm: Arm, columns: ReadonlyArray<string>): 
 
 /** The literal an arm states at a column, by its canonical text, or none. */
 const literalAt = (s: DrawnSchema, arm: Arm, column: string): string | undefined =>
-	Option.getOrUndefined(
-		Option.flatMap(
-			Arr.findFirst(headingOf(s, arm), (h) => h.name === column),
-			(h) => Option.fromNullishOr(h.literal)
-		)
+	Arr.findFirst(headingOf(s, arm), (h) => h.name === column).pipe(
+		Option.flatMap((h) => Option.fromNullishOr(h.literal)),
+		Option.getOrUndefined
 	)
 
 /**

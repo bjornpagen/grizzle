@@ -16,7 +16,7 @@ import {
 	map,
 	oneOf
 } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
+import { Array as Arr, Number as Num } from "effect"
 import type { SchemaDesc } from "#compiler/ir/desc.ts"
 import { conservativeMeta, type RelNode, type ValidDag } from "#compiler/ir/rel.ts"
 import { plainType } from "#compiler/scalar/native.ts"
@@ -92,7 +92,7 @@ interface Classed {
 
 const classedGen: Gen<Classed> = (source) => {
 	const sizes = source.draw(array(int(1, 3), { min: 1, max: 12 }))
-	const width = Arr.reduce(sizes, 0, (n, size) => n + size)
+	const width = Num.sumAll(sizes)
 	return {
 		sizes,
 		positions: source.draw(array(int(0, 2 ** 31 - 1), { min: width, max: width })),
@@ -430,7 +430,7 @@ const classedAfter =
 	(first: ReadonlyArray<number>): Gen<Classed> =>
 	(source) => {
 		const sizes = [...first, ...source.draw(array(int(1, 3), { min: 0, max: 12 - first.length }))]
-		const width = Arr.reduce(sizes, 0, (n, size) => n + size)
+		const width = Num.sumAll(sizes)
 		return {
 			sizes,
 			positions: source.draw(array(int(0, 2 ** 31 - 1), { min: width, max: width })),
@@ -450,7 +450,7 @@ const classedAim = (feature: ClassFeature): Gen<Classed> => {
 		case "eight or more classes of several columns":
 			return (source) => {
 				const sizes = source.draw(array(int(2, 3), { min: 8, max: 12 }))
-				const width = Arr.reduce(sizes, 0, (n, size) => n + size)
+				const width = Num.sumAll(sizes)
 				return {
 					sizes,
 					positions: source.draw(array(int(0, 2 ** 31 - 1), { min: width, max: width })),
@@ -465,7 +465,7 @@ const classedAim = (feature: ClassFeature): Gen<Classed> => {
 		case "a projection dropping a class's first column":
 			return (source) => {
 				const rest = source.draw(array(int(1, 3), { min: 0, max: 11 }))
-				const width = Arr.reduce(rest, 0, (n, size) => n + size)
+				const width = Num.sumAll(rest)
 				return {
 					sizes: [2, ...rest],
 					positions: [1, 0, ...source.draw(array(int(2, 2 ** 31 - 1), { min: width, max: width }))],

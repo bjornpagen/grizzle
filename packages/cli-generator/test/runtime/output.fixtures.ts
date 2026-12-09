@@ -99,12 +99,14 @@ const caughtBy = <A, E>(
 					runCredentialsLayer
 				)
 			)
-			const exit = yield* Effect.exit(
-				finalCatch(recorded, { envPrefix: PREFIX })(program).pipe(Effect.provideContext(context))
+			const exit = yield* program.pipe(
+				finalCatch(recorded, { envPrefix: PREFIX }),
+				Effect.provideContext(context),
+				Effect.exit
 			)
 			const caught: Caught = {
 				exit,
-				error: Exit.isFailure(exit) ? Option.some(Cause.squash(exit.cause)) : Option.none(),
+				error: Exit.isFailure(exit) ? exit.cause.pipe(Cause.squash, Option.some) : Option.none(),
 				stderr: Arr.join(err, "")
 			}
 			return caught
@@ -1081,18 +1083,21 @@ export const targetedIn = (dir: ScratchDir, targeting: Targeting) =>
 			)
 			const exists = yield* Effect.orDie(fs.exists(target))
 			const content = exists
-				? yield* Effect.asSome(Effect.orDie(fs.readFileString(target)))
+				? yield* fs.readFileString(target).pipe(Effect.orDie, Effect.asSome)
 				: Option.none()
 			const names = yield* Effect.orDie(fs.readDirectory(dir))
 			const targeted: Targeted = {
 				ended: Exit.match(exit, {
 					onSuccess: () => "written",
 					onFailure: (cause) =>
-						Option.match(Cause.findErrorOption(cause), {
-							onNone: () => "a defect",
-							onSome: (error) =>
-								error._tag === "OutputError" ? `OutputError ${error.reason}` : error._tag
-						})
+						cause.pipe(
+							Cause.findErrorOption,
+							Option.match({
+								onNone: () => "a defect",
+								onSome: (error) =>
+									error._tag === "OutputError" ? `OutputError ${error.reason}` : error._tag
+							})
+						)
 				}),
 				requests: requests.count,
 				target: content,

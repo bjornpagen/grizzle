@@ -253,15 +253,11 @@ export const workSteps: ChildWork<{ readonly dir: string; readonly size: Size }>
 			const text = yield* fs.readFileString(`${directory}/${servedPath("server")}`)
 			const file = served<typeof server>(trustedJson<unknown>(text), "server")
 			const [, layer] = yield* counts.sites(
-				Effect.scoped(
-					Layer.build(
-						servedSourcedLayer(offlineDecoders, {
-							...offlineConnection,
-							pool: clusterPool,
-							login: file
-						})
-					)
-				),
+				servedSourcedLayer(offlineDecoders, {
+					...offlineConnection,
+					pool: clusterPool,
+					login: file
+				}).pipe(Layer.build, Effect.scoped),
 				sites
 			)
 			const steps: Steps = {

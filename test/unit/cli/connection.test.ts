@@ -278,16 +278,11 @@ export const theMigrationsProcessEnvironmentGeneratedRefusesAtStageEnvironmentEx
 			] satisfies ReadonlyArray<Reached<OwnerEnvironmentFeature>>,
 			check: (_, c: Case<OwnerEnvironmentFeature>) => (e) =>
 				Effect.gen(function* () {
-					const result = yield* Effect.scoped(
-						Effect.andThen(
-							processEnvironment(
-								Rec.fromEntries(
-									Arr.map(startupVariableNames, (name) => [name, processValue(e[name])] as const)
-								)
-							),
-							Effect.result(ownerEnvironment)
+					const result = yield* processEnvironment(
+						Rec.fromEntries(
+							Arr.map(startupVariableNames, (name) => [name, processValue(e[name])] as const)
 						)
-					)
+					).pipe(Effect.andThen(Effect.result(ownerEnvironment)), Effect.scoped)
 					if (e.PGREPLICATION.kind !== "text") {
 						succeeded(result, "an environment that sets no PGREPLICATION")
 						c.note(

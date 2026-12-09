@@ -68,12 +68,9 @@ export const rulesOf = (checkout: string) => Effect.map(architectureOf(checkout)
 
 /** The zone fallow classifies `file` (a path in the checkout) into: the first whose glob matches, or none. */
 export const zoneOf = (zones: ReadonlyArray<Zone>, file: string): string =>
-	Option.getOrElse(
-		Option.map(
-			Arr.findFirst(zones, (zone) => Arr.some(zone.patterns, (glob) => matchesGlob(file, glob))),
-			(zone) => zone.name
-		),
-		() => "no zone"
+	Arr.findFirst(zones, (zone) => Arr.some(zone.patterns, (glob) => matchesGlob(file, glob))).pipe(
+		Option.map((zone) => zone.name),
+		Option.getOrElse(() => "no zone")
 	)
 
 /** The DSL's zones: dsl-<zone>, each the part of <zone> the authoring entry loads. */

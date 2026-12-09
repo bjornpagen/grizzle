@@ -190,12 +190,11 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 						const keyed = Option.match(unitText(statement), {
 							onSome: (text): ReadonlyArray<string> => [text],
 							onNone: () =>
-								Arr.map(
+								stated(statement).pipe(
 									Option.getOrThrowWith(
-										stated(statement),
 										() => new Error(`the installation states the case's ${statement.kind}`)
 									),
-									statedText
+									Arr.map(statedText)
 								)
 						})
 						for (const text of keyed) {

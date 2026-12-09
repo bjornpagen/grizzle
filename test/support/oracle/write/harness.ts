@@ -876,14 +876,12 @@ const noteShapes = (group: WGroup, c: WChangeSet, note: Case<WriteOracleFeature>
 		const from = relationIn(group, m.source.from)
 		return Arr.flatMap(Rec.toEntries(m.source.head), ([field, term]) =>
 			term.kind !== "param"
-				? Option.toArray(
-						Option.map(
-							Option.all({
-								to: Arr.findFirst(target.columns, (col) => col.name === field),
-								source: Arr.findFirst(from.columns, (col) => col.name === term.column)
-							}),
-							({ to, source }) => ({ op: m.op, to: to.kind, source: source.kind })
-						)
+				? Option.all({
+						to: Arr.findFirst(target.columns, (col) => col.name === field),
+						source: Arr.findFirst(from.columns, (col) => col.name === term.column)
+					}).pipe(
+						Option.map(({ to, source }) => ({ op: m.op, to: to.kind, source: source.kind })),
+						Option.toArray
 					)
 				: []
 		)

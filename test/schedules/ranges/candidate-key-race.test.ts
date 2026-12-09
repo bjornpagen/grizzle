@@ -74,10 +74,12 @@ export const racesAtARangeCandidateKeyAnApplyBesideDirectWritersEveryRaceOfAnApp
 		check:
 			({ substrate }, c: Case<BookingFeature>) =>
 			(races) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(runRaces(races, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				runRaces(races, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",
@@ -133,10 +135,12 @@ export const anInsertOrAPutInPlaceRacingADirectWriterAtACandidateKeyInsideItsPri
 		check:
 			({ substrate }, c: Case<SeatFeature>) =>
 			(race) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(runSeatRaces(race, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				runSeatRaces(race, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

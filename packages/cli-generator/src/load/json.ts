@@ -14,7 +14,7 @@ import { parseJson } from "#runtime/json.ts"
  * The JSON value of a text, or none where `JSON.parse` refuses it.
  */
 const jsonValueOf = (text: string): Option.Option<Json> =>
-	Option.filter(Result.getSuccess(parseJson(text)), isJson)
+	parseJson(text).pipe(Result.getSuccess, Option.filter(isJson))
 
 /**
  * The key a raw (still escaped) member name denotes. A key's decoding matters only once
@@ -22,9 +22,10 @@ const jsonValueOf = (text: string): Option.Option<Json> =>
  * malformed text the raw spelling stands in.
  */
 const unescapeKey = (raw: string): string =>
-	Option.getOrElse(
-		Option.filter(Result.getSuccess(parseJson(`"${raw}"`)), Predicate.isString),
-		() => raw
+	parseJson(`"${raw}"`).pipe(
+		Result.getSuccess,
+		Option.filter(Predicate.isString),
+		Option.getOrElse(() => raw)
 	)
 
 /** An open object: its mode, its keys so far, whether a key comes next, and the key whose value is being read. */

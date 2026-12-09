@@ -188,7 +188,10 @@ const meaningOf = (api: Api): Json => {
 				Arr.filter(keys, (name) => name !== "origin"),
 				(name): readonly [string, Json] => [
 					name,
-					strip(Option.getOrElse(Rec.get(value, name), () => null))
+					Rec.get(value, name).pipe(
+						Option.getOrElse(() => null),
+						strip
+					)
 				]
 			)
 		)

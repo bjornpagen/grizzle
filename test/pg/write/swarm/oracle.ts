@@ -349,8 +349,8 @@ const familyLaws = (
 	f: number
 ): ReadonlyArray<LawId> => [
 	laws.of(defined(built.families[f], "a family's statement")),
-	...Option.toArray(Option.map(Option.fromNullishOr(built.folds.get(f)), laws.of)),
-	...Option.toArray(Option.map(Option.fromNullishOr(built.ends.get(f)), laws.of)),
+	...Option.fromNullishOr(built.folds.get(f)).pipe(Option.map(laws.of), Option.toArray),
+	...Option.fromNullishOr(built.ends.get(f)).pipe(Option.map(laws.of), Option.toArray),
 	...Arr.flatMap(spec.fill.copies, (c, j) =>
 		c.family === f ? [laws.of(defined(built.copies[j], "a copy's statement"))] : []
 	)

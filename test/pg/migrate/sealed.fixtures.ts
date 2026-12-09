@@ -70,24 +70,27 @@ export const migrateTurn = (turn: Turn) =>
 		const sealLaw = identifierOf(identity.sealLaw("Sheet"))
 		/** Whether `sql`, run alone, is refused by Sheet's seal on `relation`'s table, through the snapshot's map. */
 		const refusedBySeal = (sql: string, relation: "Sheet" | "Cell") =>
-			Effect.map(refusalOf(m.owner.query(sql, [])), (refused) =>
-				Option.exists(refused, (fields) => {
-					const table = m.names.relation(relation).name
-					const laws =
-						fields.constraint === undefined
-							? undefined
-							: lawsOfConstraint(
-									next.snapshot.constraintToLaw,
-									{ kind: "table", name: table },
-									fields.constraint
-								)
-					return (
-						fields.code === "23503" &&
-						Option.getOrUndefined(fields.table) === table &&
-						laws !== undefined &&
-						Arr.contains(laws, sealLaw)
-					)
-				})
+			m.owner.query(sql, []).pipe(
+				refusalOf,
+				Effect.map((refused) =>
+					Option.exists(refused, (fields) => {
+						const table = m.names.relation(relation).name
+						const laws =
+							fields.constraint === undefined
+								? undefined
+								: lawsOfConstraint(
+										next.snapshot.constraintToLaw,
+										{ kind: "table", name: table },
+										fields.constraint
+									)
+						return (
+							fields.code === "23503" &&
+							Option.getOrUndefined(fields.table) === table &&
+							laws !== undefined &&
+							Arr.contains(laws, sealLaw)
+						)
+					})
+				)
 			)
 		const triggers = yield* Effect.map(
 			m.owner.values("SELECT count(*)::text FROM pg_catalog.pg_trigger WHERE tgname = $1::text", [

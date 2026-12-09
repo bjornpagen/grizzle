@@ -1,7 +1,8 @@
 import { registerHooks } from "node:module"
 import { fileURLToPath } from "node:url"
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
+import * as NodePath from "@effect/platform-node/NodePath"
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
-import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Array as Arr, Console, Effect, FileSystem, Path, String as Str } from "effect"
 import type { ConfigFile } from "#cli/config.ts"
 import {
@@ -144,9 +145,15 @@ const main = Effect.gen(function* () {
 /**
  * Runs the command line as the program Node runs, and sets its exit status: the bin's one call (bin.ts), only as the
  * program Node runs, so a module that imports the bin (the dependency audit loads every entry point) runs nothing.
+ * It provides the two services the command line requires, FileSystem and Path, and no more: NodeServices.layer's
+ * child-process spawner imports node:util, whose loading has Node read FORCE_COLOR, a variable outside a draft's
+ * roster (draftInputs.node).
  */
 export const runCommand = (): void =>
-	NodeRuntime.runMain(Effect.provide(main, NodeServices.layer), { disableErrorReporting: true })
+	main.pipe(
+		Effect.provide([NodeFileSystem.layer, NodePath.layer]),
+		NodeRuntime.runMain({ disableErrorReporting: true })
+	)
 
 /**
  * This module run as the program, where the bin (bin.ts) is the command line's one entry point: it runs nothing and

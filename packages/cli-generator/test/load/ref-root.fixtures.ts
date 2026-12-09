@@ -244,7 +244,7 @@ export const laidOut = (dir: ScratchDir, tree: Tree) =>
 			{ discard: true }
 		)
 		yield* fs.writeFileString(path.join(root, "notes.txt"), "not a spec\n")
-		const fifo = (at: string) => Effect.asVoid(finished(ChildProcess.make("mkfifo", [at])))
+		const fifo = (at: string) => ChildProcess.make("mkfifo", [at]).pipe(finished, Effect.asVoid)
 		const hazard = tree.hazard
 		switch (hazard.kind) {
 			case "a link to a member":
@@ -301,7 +301,10 @@ type Loaded =
 
 /** The file URL of a path. */
 const urlOf = (path: Path.Path, at: string) =>
-	Effect.map(Effect.orDie(path.toFileUrl(at)), (url) => url.href)
+	path.toFileUrl(at).pipe(
+		Effect.orDie,
+		Effect.map((url) => url.href)
+	)
 
 /** The pairs a tree's hazard loads beside its root: files outside the root under their own retrieval URIs. */
 const pairsOf = (place: Place, tree: Tree) =>
@@ -450,36 +453,36 @@ const swapping = (place: Place, tree: Tree) =>
 				const target = path.join(place.realRoot, "a.json")
 				return swap(
 					target,
-					Effect.orDie(
-						Effect.andThen(
-							fs.remove(target),
-							fs.symlink(path.join(place.outside, "secret.json"), target)
-						)
-					),
+					fs
+						.remove(target)
+						.pipe(
+							Effect.andThen(fs.symlink(path.join(place.outside, "secret.json"), target)),
+							Effect.orDie
+						),
 					Effect.void
 				)
 			}
 			case "a parent swapped for an outside link at its member's open":
 				return swap(
 					path.join(sub, "b.yaml"),
-					Effect.orDie(
-						Effect.andThen(
-							fs.rename(sub, held),
-							fs.symlink(path.join(place.outside, "evil", "sub"), sub)
-						)
-					),
+					fs
+						.rename(sub, held)
+						.pipe(
+							Effect.andThen(fs.symlink(path.join(place.outside, "evil", "sub"), sub)),
+							Effect.orDie
+						),
 					Effect.void
 				)
 			case "a parent swapped out and back around its member's open":
 				return swap(
 					path.join(sub, "b.yaml"),
-					Effect.orDie(
-						Effect.andThen(
-							fs.rename(sub, held),
-							fs.symlink(path.join(place.outside, "evil", "sub"), sub)
-						)
-					),
-					Effect.orDie(Effect.andThen(fs.remove(sub), fs.rename(held, sub)))
+					fs
+						.rename(sub, held)
+						.pipe(
+							Effect.andThen(fs.symlink(path.join(place.outside, "evil", "sub"), sub)),
+							Effect.orDie
+						),
+					fs.remove(sub).pipe(Effect.andThen(fs.rename(held, sub)), Effect.orDie)
 				)
 			case "none":
 			case "a link to a member":
@@ -523,15 +526,18 @@ export const actualOf = (place: Place, tree: Tree) =>
 		return Exit.match(exit, {
 			onSuccess: (uris): Loaded => ({ kind: "set", uris }),
 			onFailure: (cause): Loaded =>
-				Option.match(Cause.findErrorOption(cause), {
-					onNone: () => ({ kind: "refused", code: "a defect", scope: "", hint: Option.none() }),
-					onSome: (refusal) => ({
-						kind: "refused",
-						code: refusal.diagnostic.code,
-						scope: refusal.diagnostic.scope,
-						hint: Option.fromNullishOr(refusal.diagnostic.hint)
+				cause.pipe(
+					Cause.findErrorOption,
+					Option.match({
+						onNone: () => ({ kind: "refused", code: "a defect", scope: "", hint: Option.none() }),
+						onSome: (refusal) => ({
+							kind: "refused",
+							code: refusal.diagnostic.code,
+							scope: refusal.diagnostic.scope,
+							hint: Option.fromNullishOr(refusal.diagnostic.hint)
+						})
 					})
-				})
+				)
 		})
 	})
 
@@ -605,14 +611,12 @@ export const membersOf = (dir: ScratchDir, entryCase: EntryCase) =>
 					return "https://example.com/other.json"
 			}
 		})()
-		const exit = yield* Effect.exit(
-			Effect.map(
-				makeDocumentSet([{ path: memberPath, uri }], {
-					entry: { document: fixedDocumentUri(entryUri), file: Option.some(entryPath) },
-					refRoot: Option.none()
-				}),
-				(set) => Arr.fromIterable(set.documents.keys())
-			)
+		const exit = yield* makeDocumentSet([{ path: memberPath, uri }], {
+			entry: { document: fixedDocumentUri(entryUri), file: Option.some(entryPath) },
+			refRoot: Option.none()
+		}).pipe(
+			Effect.map((set) => Arr.fromIterable(set.documents.keys())),
+			Effect.exit
 		)
 		const expected =
 			entryCase.uri === "another URI"
@@ -626,14 +630,17 @@ export const membersOf = (dir: ScratchDir, entryCase: EntryCase) =>
 				documents: Arr.map(found, String)
 			}),
 			onFailure: (cause) =>
-				Option.match(Cause.findErrorOption(cause), {
-					onNone: () => ({ kind: "refused", code: "a defect", hint: "" }),
-					onSome: (refusal) => ({
-						kind: "refused",
-						code: refusal.diagnostic.code,
-						hint: refusal.diagnostic.hint ?? ""
+				cause.pipe(
+					Cause.findErrorOption,
+					Option.match({
+						onNone: () => ({ kind: "refused", code: "a defect", hint: "" }),
+						onSome: (refusal) => ({
+							kind: "refused",
+							code: refusal.diagnostic.code,
+							hint: refusal.diagnostic.hint ?? ""
+						})
 					})
-				})
+				)
 		})
 		return { expected, actual }
 	})

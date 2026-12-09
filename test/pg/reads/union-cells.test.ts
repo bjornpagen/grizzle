@@ -45,8 +45,8 @@ export const unionCellsDecodesAUnionsRowsToExactlyTheRecordsItsArmsDecodeToEachR
 		check:
 			({ fixture }, notes: CaseOf<Feature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const s = yield* Substrate
@@ -66,7 +66,6 @@ export const unionCellsDecodesAUnionsRowsToExactlyTheRecordsItsArmsDecodeToEachR
 									opened.server.roles.app,
 									{}
 								)
-
 								yield* inserted(
 									s.admin,
 									Arr.map(c.facts, (fact, id) => ({
@@ -151,7 +150,8 @@ export const unionCellsDecodesAUnionsRowsToExactlyTheRecordsItsArmsDecodeToEachR
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "second-implementation",

@@ -212,7 +212,7 @@ export const runWarmPages = (
 					yield* locker.query("ROLLBACK", [])
 					yield* Fiber.join(call)
 				})
-				const refused = yield* Effect.flip(warmPagesOf(blocked))
+				const refused = yield* blocked.pipe(warmPagesOf, Effect.flip)
 				assert.ok(
 					refused._tag === "NotWarm" && refused.planned > 0n,
 					`the read called while another database's burst reset its session planned again, no warm count: ${Formatter.format(refused)}`

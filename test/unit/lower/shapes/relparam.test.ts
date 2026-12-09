@@ -75,7 +75,7 @@ export const aWritesEnumeratedMembersLowerToArraysAndAnInputOfAnyCountBindsEvery
 							continue
 						}
 						arraysSent += 1
-						const elements = paramArrayElements(Option.getOrThrow(Arr.get(params, i)))
+						const elements = Arr.get(params, i).pipe(Option.getOrThrow, paramArrayElements)
 						assert.equal(elements.length, rows.length, `placeholder ${i + 1} carries every fact`)
 					}
 				}

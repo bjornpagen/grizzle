@@ -68,7 +68,10 @@ const onceAt =
 const streamAt =
 	<A>(instant: Effect.Effect<bigint>, f: (input: unknown) => Stream.Stream<A>) =>
 	(input: unknown): Stream.Stream<A> =>
-		Stream.unwrap(Effect.map(instant, (at) => f(movedInput(input, at))))
+		instant.pipe(
+			Effect.map((at) => f(movedInput(input, at))),
+			Stream.unwrap
+		)
 
 /** A member's calls, each stating the instant `instant` reads (onceAt, streamAt). */
 const movedCalls = (calls: ServedCalls, instant: Effect.Effect<bigint>): ServedCalls => {

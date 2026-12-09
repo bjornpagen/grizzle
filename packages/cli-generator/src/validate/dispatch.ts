@@ -49,11 +49,13 @@ export const versionOf = (
 ): Effect.Effect<DeclaredVersion, UnsupportedOpenApiVersion> => {
 	const declared = declaredOpenapi(document)
 
-	return Effect.fromOption(
-		Option.flatMap(declared, (openapi) =>
+	return declared.pipe(
+		Option.flatMap((openapi) =>
 			Option.map(lineOfVersion(openapi), (line): DeclaredVersion => ({ line, openapi }))
-		)
-	).pipe(Effect.mapError(() => new UnsupportedOpenApiVersion({ openapi: declared })))
+		),
+		Effect.fromOption,
+		Effect.mapError(() => new UnsupportedOpenApiVersion({ openapi: declared }))
+	)
 }
 
 const knownLine = regex("^(?<line>3\\.[012])(?![0-9])", "u")
@@ -70,11 +72,9 @@ export const versionRefusal = (
 	document: DocumentUri
 ): Effect.Effect<Diagnostic> => {
 	const declared = error.openapi
-	const line = Option.getOrElse(
-		Option.flatMap(declared, (openapi) =>
-			Option.fromUndefinedOr(knownLine.exec(openapi)?.groups.line)
-		),
-		(): SpecLine => "3.2"
+	const line = declared.pipe(
+		Option.flatMap((openapi) => Option.fromUndefinedOr(knownLine.exec(openapi)?.groups.line)),
+		Option.getOrElse((): SpecLine => "3.2")
 	)
 
 	return makeDiagnostic({

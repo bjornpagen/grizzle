@@ -247,14 +247,15 @@ const fields: Gen<ReadonlyArray<Field>> = map(
 	),
 	(drawn) =>
 		Arr.flatMap(drawn, ({ joined, sketch }) =>
-			Option.toArray(
-				Option.map(
-					Arr.match(Str.split("/")(joined), { onEmpty: Option.none, onNonEmpty: Option.some }),
-					(segments) => ({
-						segments,
-						sketch
-					})
-				)
+			Arr.match(Str.split("/")(joined), {
+				onEmpty: Option.none<Arr.NonEmptyArray<string>>,
+				onNonEmpty: Option.some
+			}).pipe(
+				Option.map((segments) => ({
+					segments,
+					sketch
+				})),
+				Option.toArray
 			)
 		)
 )
@@ -1018,7 +1019,7 @@ const person: Read.Reader<unknown> = Read.object(
 	false
 )
 
-const claimOf = Effect.map(Layer.build(Input.stdinClaimLayer), Context.get(Input.StdinClaim))
+const claimOf = Input.stdinClaimLayer.pipe(Layer.build, Effect.map(Context.get(Input.StdinClaim)))
 
 /** What the runtime settled on through one entry point, its body text and the secrets the run recorded, or its error. */
 type Observed =

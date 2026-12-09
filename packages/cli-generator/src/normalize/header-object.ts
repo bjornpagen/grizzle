@@ -32,11 +32,14 @@ export const headerMarks = (
 	site: CanonicalKey
 ): Effect.Effect<HeaderMarks> =>
 	Effect.sync(() =>
-		Option.match(Option.filter(nodeOption(resolution, follow(resolution, site)), isObject), {
-			onNone: () => unmarked,
-			onSome: (header) => ({
-				deprecated: isMarked(header, "deprecated"),
-				required: isMarked(header, "required")
+		nodeOption(resolution, follow(resolution, site)).pipe(
+			Option.filter(isObject),
+			Option.match({
+				onNone: () => unmarked,
+				onSome: (header) => ({
+					deprecated: isMarked(header, "deprecated"),
+					required: isMarked(header, "required")
+				})
 			})
-		})
+		)
 	)

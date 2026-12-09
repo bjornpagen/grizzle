@@ -114,8 +114,8 @@ export const pgInetAndPgCidrOnPostgreSQL19GrizzleReadsEveryTextAsPostgreSQLDoesA
 		check:
 			({ campus }, k: Case<ValuesFeature>) =>
 			(texts) =>
-				Effect.scoped(
-					Effect.flatMap(campus, (taken) =>
+				campus.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const generated = taken.value
@@ -226,7 +226,8 @@ export const pgInetAndPgCidrOnPostgreSQL19GrizzleReadsEveryTextAsPostgreSQLDoesA
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",
@@ -306,8 +307,8 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 		check:
 			({ campus }, k: Case<ContextsFeature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(campus, (taken) =>
+				campus.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const generated = taken.value
@@ -498,7 +499,8 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

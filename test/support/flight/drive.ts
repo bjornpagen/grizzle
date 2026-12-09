@@ -82,7 +82,7 @@ export const drive = <A, E>(
 	}
 	const scope = step(Scope.make())
 	try {
-		const clock = step(Effect.provideService(TestClock.make(), Scope.Scope, scope))
+		const clock = TestClock.make().pipe(Effect.provideService(Scope.Scope, scope), step)
 		const fiber = Effect.runFork(call.pipe(Effect.provideService(Clock.Clock, clock)), {
 			scheduler
 		})

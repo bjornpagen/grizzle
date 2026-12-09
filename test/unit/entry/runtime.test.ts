@@ -117,9 +117,9 @@ export const eachRuntimeZoneAllowsByValueOnlyRuntimeZones = property.exhaust(
 				const rule = Arr.findFirst(rules, (r) => r.from === zone)
 				assert.ok(Option.isSome(rule), `${zone} has a rule`)
 				assert.deepEqual(
-					Arr.filter(
-						Option.match(rule, { onNone: () => [], onSome: (r) => r.allow }),
-						(allowed) => !isRuntimeZone(allowed)
+					rule.pipe(
+						Option.match({ onNone: (): ReadonlyArray<string> => [], onSome: (r) => r.allow }),
+						Arr.filter((allowed) => !isRuntimeZone(allowed))
 					),
 					[],
 					`${zone} allows a value import of a zone outside the runtime's`

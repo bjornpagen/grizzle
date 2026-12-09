@@ -172,9 +172,9 @@ export const chainScript =
 			),
 			attempt
 		)
-		return Option.match(
-			Option.flatMap(position, (index) => Arr.get(redirects, index)),
-			{
+		return position.pipe(
+			Option.flatMap((index) => Arr.get(redirects, index)),
+			Option.match({
 				onNone: () => landing,
 				onSome: (next) => ({
 					status: next.status,
@@ -189,6 +189,6 @@ export const chainScript =
 					delay: Duration.zero,
 					body: { kind: "complete", bytes: new Uint8Array(0) }
 				})
-			}
+			})
 		)
 	}

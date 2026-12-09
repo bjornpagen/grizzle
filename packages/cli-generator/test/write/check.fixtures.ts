@@ -61,9 +61,11 @@ const goldenTexts = Effect.gen(function* () {
 
 /** A file URL of an absolute path, as main.ts names a document: its retrieval URI. */
 const documentOf = (absolute: string) =>
-	Effect.map(
-		Effect.flatMap(Path.Path, (path) => path.toFileUrl(absolute)),
-		(url) => defined(isDocumentUri(url.href) ? url.href : undefined, "a file URL is a URI")
+	Path.Path.pipe(
+		Effect.flatMap((path) => path.toFileUrl(absolute)),
+		Effect.map((url) =>
+			defined(isDocumentUri(url.href) ? url.href : undefined, "a file URL is a URI")
+		)
 	)
 
 /** The inputs of one generation under `root`: the golden texts written where the layout puts them. */
@@ -223,10 +225,13 @@ export const checkedAfter = (root: string, fault: Fault) =>
 					const { file, feature } = faulted(written, fault.at, "symlinked")
 					const target = path.join(input.outDir, file)
 					const moved = path.join(root, "moved-aside")
-					return Effect.as(Effect.andThen(fs.rename(target, moved), fs.symlink(moved, target)), {
-						expected: { kind: "refused", reason: "Symlink", subject: file },
-						feature
-					} satisfies Faulted)
+					return fs.rename(target, moved).pipe(
+						Effect.andThen(fs.symlink(moved, target)),
+						Effect.as({
+							expected: { kind: "refused", reason: "Symlink", subject: file },
+							feature
+						} satisfies Faulted)
+					)
 				}
 				case "outside": {
 					const listed = path.join(input.outDir, manifestFileName)

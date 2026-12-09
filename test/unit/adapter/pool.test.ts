@@ -147,7 +147,9 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 					) =>
 						Effect.gen(function* () {
 							const leasing = yield* Effect.forkChild(
-								Effect.scoped(Effect.andThen(pool.lease, Effect.never)).pipe(
+								pool.lease.pipe(
+									Effect.andThen(Effect.never),
+									Effect.scoped,
 									Effect.provideService(Scheduler.MaxOpsBeforeYield, step.ops)
 								),
 								{ startImmediately: true }
@@ -227,7 +229,7 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 								const leases = yield* Effect.forEach(
 									upTo(count, (i) => i + 1),
 									() =>
-										Effect.forkChild(Effect.scoped(Effect.andThen(pool.lease, Effect.never)), {
+										Effect.forkChild(pool.lease.pipe(Effect.andThen(Effect.never), Effect.scoped), {
 											startImmediately: true
 										})
 								)
@@ -312,7 +314,7 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 								}
 								server.next = step.startup
 								const scope = yield* Scope.fork(poolScope)
-								const exit = yield* Effect.exit(Scope.provide(pool.lease, scope))
+								const exit = yield* pool.lease.pipe(Scope.provide(scope), Effect.exit)
 								yield* Scope.close(scope, Exit.void)
 								assert.equal<Startup>(server.next, "ready", "the lease opened a connection")
 								const failure = typedFailureOf(exit)

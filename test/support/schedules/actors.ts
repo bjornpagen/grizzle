@@ -125,20 +125,23 @@ const directActor = <E>(parts: ActorParts<E>): DirectActor => ({
 	perform: (action) => {
 		switch (action._tag) {
 			case "Sql":
-				return settle(
-					Effect.map(parts.sql(action.sql), (result): ScheduleOutcome => ({
+				return parts.sql(action.sql).pipe(
+					Effect.map((result): ScheduleOutcome => ({
 						_tag: "Ok",
 						...result
-					}))
+					})),
+					settle
 				)
 			case "Begin":
-				return settle(Effect.as(parts.begin, done))
+				return parts.begin.pipe(Effect.as(done), settle)
 			case "BeginAs":
-				return settle(Effect.as(Effect.andThen(parts.sql(action.sql), parts.enterClaims), done))
+				return parts
+					.sql(action.sql)
+					.pipe(Effect.andThen(parts.enterClaims), Effect.as(done), settle)
 			case "Commit":
-				return settle(Effect.as(parts.commit, done))
+				return parts.commit.pipe(Effect.as(done), settle)
 			case "Rollback":
-				return settle(Effect.as(parts.rollback, done))
+				return parts.rollback.pipe(Effect.as(done), settle)
 		}
 	}
 })

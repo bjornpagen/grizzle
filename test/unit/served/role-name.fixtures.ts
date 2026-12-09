@@ -308,7 +308,7 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 				return name
 			})
 			for (const r of compiled.success.back.roles) {
-				const parsed = roleSpaceOf(Option.getOrUndefined(space))
+				const parsed = space.pipe(Option.getOrUndefined, roleSpaceOf)
 				const stemmed = parsed.ok ? roleInSpace(parsed.value, r.installed) : parsed
 				assert.ok(
 					stemmed.ok && roleNames.includes(stemmed.value),
@@ -333,7 +333,7 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 		}
 		const [firstSpace, secondSpace] = n.spaces
 		assert.deepEqual(
-			Arr.intersection(namesUnder(firstSpace), namesUnder(secondSpace)),
+			firstSpace.pipe(namesUnder, Arr.intersection(namesUnder(secondSpace))),
 			[],
 			"the two role spaces share no role"
 		)

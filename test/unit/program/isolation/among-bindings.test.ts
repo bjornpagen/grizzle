@@ -175,9 +175,9 @@ const wBindings = (s: Select): ReadonlyMap<string, ReadBinding> => {
 	)
 	return new Map(
 		Arr.flatMap(
-			Option.getOrElse(
-				Option.map(w, (r) => r.group?.bound ?? []),
-				() => []
+			w.pipe(
+				Option.map((r) => r.group?.bound ?? []),
+				Option.getOrElse(() => [])
 			),
 			(b) => (b.field === "a" || b.field === "b" ? [[b.field, b.by] as const] : [])
 		)

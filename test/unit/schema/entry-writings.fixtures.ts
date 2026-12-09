@@ -4,7 +4,7 @@
 export type Writer = "caller" | "generated" | "instant" | "place"
 
 /** What the entry does with x: names it in its head, leaves it out, or binds it to a literal. */
-export type Use = "head" | "omitted" | "literal"
+type Use = "head" | "omitted" | "literal"
 
 export interface Cell {
 	readonly writer: Writer

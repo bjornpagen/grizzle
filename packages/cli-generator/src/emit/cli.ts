@@ -4,6 +4,7 @@ import {
 	Data,
 	Effect,
 	JsonPointer,
+	Number as Num,
 	Option,
 	Order,
 	Predicate,
@@ -25,6 +26,7 @@ import { operationHelp } from "#emit/help.ts"
 import type { HelpBodyField, HelpFlag, HelpPartOption } from "#emit/help.ts"
 import type { EmittedFile } from "#emit/package.ts"
 import {
+	applied,
 	arr,
 	arrow,
 	bool,
@@ -41,6 +43,7 @@ import {
 	num,
 	obj,
 	path,
+	piped,
 	printModule,
 	str,
 	typeKeyword,
@@ -200,9 +203,6 @@ const specifier = (
 ): Effect.Effect<ModuleSpecifier, CliEmitError> =>
 	isModuleSpecifier(value) ? Effect.succeed(value) : Effect.fail(refuse(reason, value))
 
-const pipe = (head: Expr, args: readonly Expr[]): Expr =>
-	args.length === 0 ? head : call(member(head, fixedMemberName("pipe")), args)
-
 const flags = path("flags")
 
 /** A runtime flag's config entry, under the key the names plan holds for it (`runtimeFlagKeys`). */
@@ -239,7 +239,10 @@ const describedBy = (description: string): Option.Option<Expr> => {
  * `Argument.withDescription`), or none when the description has no text.
  */
 const descriptionStep = (combinator: string, description: string): readonly Expr[] =>
-	Option.toArray(Option.map(describedBy(description), (text) => fn(combinator, text)))
+	describedBy(description).pipe(
+		Option.map((text) => fn(combinator, text)),
+		Option.toArray
+	)
 
 /**
  * A secret flag's description argument: `Option.some` of the sanitized description, or
@@ -531,12 +534,12 @@ const bodyField = (operation: Operation, source: BodyFlagSource, store: FieldSto
 	const alternative = Arr.findFirst(operation.body?.alternatives ?? [], (candidate) =>
 		source.media.includes(candidate.mediaType)
 	)
-	const schema = Option.match(
-		Option.flatMap(alternative, (found) => Option.fromUndefinedOr(found.schema)),
-		{
+	const schema = alternative.pipe(
+		Option.flatMap((found) => Option.fromUndefinedOr(found.schema)),
+		Option.match({
 			onNone: () => unknownField,
 			onSome: ({ key }) => fieldSchema(store, key, source.wireName, source.repeated)
-		}
+		})
 	)
 
 	return { alternative, schema }
@@ -614,7 +617,7 @@ const positionalEntry = (positional: PlannedPositional, last: boolean) =>
 			return yield* refuse(new UnsupportedParameter(), subject)
 		}
 
-		const value = pipe(typed.value.head, [
+		const value = piped(typed.value.head, [
 			...typed.value.steps,
 			...(repeated ? [fn("Argument.atLeast", num(1))] : []),
 			...deprecation(parameter, "Input.deprecatedArgument", positional.name),
@@ -730,9 +733,9 @@ const partEncoding = (
 		return Option.none()
 	}
 
-	return Option.flatMap(
-		Option.filter(alternative, ({ codec }) => codec === "multipart"),
-		({ encoding }) =>
+	return alternative.pipe(
+		Option.filter(({ codec }) => codec === "multipart"),
+		Option.flatMap(({ encoding }) =>
 			Option.flatMap(
 				Arr.findFirst(
 					encoding,
@@ -741,6 +744,7 @@ const partEncoding = (
 				),
 				(rule) => Option.fromUndefinedOr(rule.contentEncoding)
 			)
+		)
 	)
 }
 
@@ -837,7 +841,7 @@ const partOptionEntry = (flag: PlannedFlag, source: PartOptionSource) => {
 
 			return [
 				flag.identifier,
-				pipe(fn("Flag.Literals", str(flag.name), choices), [presence(flag)])
+				piped(fn("Flag.Literals", str(flag.name), choices), [presence(flag)])
 			] as const
 		}
 		case "header": {
@@ -848,7 +852,7 @@ const partOptionEntry = (flag: PlannedFlag, source: PartOptionSource) => {
 				...(option.header.deprecated ? [fn("Input.deprecated", str(flag.name))] : [])
 			]
 
-			return [flag.identifier, pipe(head, steps)] as const
+			return [flag.identifier, piped(head, steps)] as const
 		}
 	}
 }
@@ -877,7 +881,7 @@ const secretPartEntry = (
 
 		return [
 			flag.identifier,
-			pipe(fn("Input.secretPartFlag", str(flag.name), description), [presence(flag)])
+			piped(fn("Input.secretPartFlag", str(flag.name), description), [presence(flag)])
 		] as const
 	})
 
@@ -903,7 +907,7 @@ const parameterEntry = (flag: PlannedFlag, source: ParameterSource) => {
 		...descriptionStep("Flag.withDescription", parameterDescription(parameter))
 	]
 
-	return Effect.succeed([flag.identifier, pipe(head, steps)] as const)
+	return Effect.succeed([flag.identifier, piped(head, steps)] as const)
 }
 
 /**
@@ -938,7 +942,7 @@ const bodyEntry = (
 					)
 				]
 
-				return [flag.identifier, pipe(fn("Flag.String", str(flag.name)), steps)] as const
+				return [flag.identifier, piped(fn("Flag.String", str(flag.name)), steps)] as const
 			}
 			case "secret-file": {
 				const { schema } = bodyField(operation, source, context)
@@ -965,7 +969,7 @@ const bodyEntry = (
 					...descriptionStep("Flag.withDescription", description)
 				]
 
-				return [flag.identifier, pipe(head, steps)] as const
+				return [flag.identifier, piped(head, steps)] as const
 			}
 		}
 	})
@@ -1051,11 +1055,9 @@ const loadedBody = (
 const byteBound = (alternative: MediaAlternative, context: CommandContext): readonly Entry[] =>
 	alternative.schema === undefined
 		? []
-		: Option.toArray(
-				Option.map(
-					fieldSchema(context, alternative.schema.key, "", false).maxLength,
-					(bytes): Entry => ["maxBytes", num(bytes)]
-				)
+		: fieldSchema(context, alternative.schema.key, "", false).maxLength.pipe(
+				Option.map((bytes): Entry => ["maxBytes", num(bytes)]),
+				Option.toArray
 			)
 
 /**
@@ -1219,15 +1221,18 @@ const flagValues = (flag: PlannedFlag, name: string) =>
 		const repeated = repeats(flag)
 		const value = yield* flagValue(flag.identifier)
 		if (flag.source._tag === "Body" && flag.source.kind === "json" && !repeated) {
-			return fn(
+			return applied(
+				value,
+				[fn("Option.map", path("Serialize.jsonPart")), path("Option.toArray")],
 				"Effect.succeed",
-				fn("Option.toArray", fn("Option.map", value, path("Serialize.jsonPart")))
+				[]
 			)
 		}
 
-		const list = repeated ? value : fn("Option.toArray", value)
+		/** The steps that make the flag's value a list: none for a repeated flag's, which is one. */
+		const listed = repeated ? [] : [path("Option.toArray")]
 		if (flag.source._tag !== "Body" || flag.source.kind !== "file") {
-			return fn("Effect.succeed", list)
+			return applied(value, listed, "Effect.succeed", [])
 		}
 
 		const source = path("source")
@@ -1236,9 +1241,7 @@ const flagValues = (flag: PlannedFlag, name: string) =>
 			["stream", path("bytes")]
 		])
 
-		return fn(
-			"Effect.forEach",
-			list,
+		return applied(value, listed, "Effect.forEach", [
 			arrow(
 				[{ name: fixedIdentifier("source") }],
 				fn(
@@ -1247,7 +1250,7 @@ const flagValues = (flag: PlannedFlag, name: string) =>
 					arrow([{ name: fixedIdentifier("bytes") }], file)
 				)
 			)
-		)
+		])
 	})
 
 /**
@@ -1614,7 +1617,7 @@ const selectPlan = (
 			const wrapper = isRange(alternative.mediaType) ? "Input.rangeBody" : "Input.exactBody"
 			table.push([
 				alternative.mediaType,
-				fn(wrapper, str(alternative.mediaType), pipe(built.head, built.steps))
+				fn(wrapper, str(alternative.mediaType), piped(built.head, built.steps))
 			])
 			const misplaced = yield* foreignFlags(command, alternative)
 			if (misplaced.length > 0) {
@@ -1657,14 +1660,12 @@ const bodyPlan = (
 			return Effect.succeedNone
 		}
 		case "Single": {
-			return Effect.asSome(
-				Effect.map(
-					alternativePlan(command, selection.alternative, selection.required, context),
-					(plan): BodyPlan => ({
-						...plan,
-						args: [["body", ident(fixedIdentifier(plan.parameter))]]
-					})
-				)
+			return alternativePlan(command, selection.alternative, selection.required, context).pipe(
+				Effect.map((plan): BodyPlan => ({
+					...plan,
+					args: [["body", ident(fixedIdentifier(plan.parameter))]]
+				})),
+				Effect.asSome
 			)
 		}
 		case "Select": {
@@ -1724,15 +1725,14 @@ const partsHelp = (
 			(candidate) => isPositionalBody(candidate) && sourceMedia(flag).includes(candidate.mediaType)
 		),
 		(alternative) =>
-			Option.map(
-				Result.getSuccess(mixedParts(alternative, store.defs)),
-				({ item, prefix }): HelpFlag["source"] => {
+			mixedParts(alternative, store.defs).pipe(
+				Result.getSuccess,
+				Option.map(({ item, prefix }): HelpFlag["source"] => {
 					const types = Arr.map(prefix, (rule) => rule.contentType)
-
 					return item === undefined
 						? { _tag: "Parts", prefix: types }
 						: { _tag: "Parts", item: item.contentType, prefix: types }
-				}
+				})
 			)
 	)
 
@@ -1744,11 +1744,12 @@ const helpFlags = (command: PlannedCommand, store: FieldStore): readonly HelpFla
 	}))
 	const partFlagsOf = Arr.filter(command.flags, isPartFlag)
 	const parts = Arr.flatMap(partFlagsOf, (flag) =>
-		Option.toArray(
-			Option.map(partsHelp(command, flag, store), (source): HelpFlag => ({
+		partsHelp(command, flag, store).pipe(
+			Option.map((source): HelpFlag => ({
 				name: flag.name,
 				source
-			}))
+			})),
+			Option.toArray
 		)
 	)
 	const valued = Arr.filter(command.flags, (flag) => !isWholeBody(flag))
@@ -1761,11 +1762,12 @@ const helpFlags = (command: PlannedCommand, store: FieldStore): readonly HelpFla
 		}
 
 		if (source._tag === "PartOption") {
-			return Option.toArray(
-				Option.map(helpPartOption(command, source), (option): HelpFlag => ({
+			return helpPartOption(command, source).pipe(
+				Option.map((option): HelpFlag => ({
 					name: flag.name,
 					source: { _tag: "PartOption", option, part: source.part }
-				}))
+				})),
+				Option.toArray
 			)
 		}
 
@@ -1919,7 +1921,7 @@ const successStatuses = Arr.range(200, 299)
 const namedSuccesses = (key: ResponseCase["key"]): readonly number[] => {
 	switch (key._tag) {
 		case "Code":
-			return key.code >= 200 && key.code <= 299 ? [key.code] : []
+			return Num.between(key.code, { minimum: 200, maximum: 299 }) ? [key.code] : []
 		case "Range":
 			return key.range === 2 ? successStatuses : []
 		case "Default":
@@ -2148,9 +2150,9 @@ const commandStatement = (
 			? [fn("Effect.provideService", path("Sse.StopPoint"), runtimeFlag("follow"))]
 			: []
 		const handled = Option.match(body, {
-			onNone: () => pipe(built, [send, ...stopPoint]),
+			onNone: () => piped(built, [send, ...stopPoint]),
 			onSome: (plan) =>
-				pipe(plan.head, [
+				piped(plan.head, [
 					...plan.steps,
 					fn("Effect.flatMap", arrow([{ name: fixedIdentifier(plan.parameter) }], built)),
 					send,
@@ -2172,7 +2174,7 @@ const commandStatement = (
 			_tag: "Const",
 			exported: true,
 			name,
-			value: pipe(make, [recording, ...annotationsOf(command, meta, context)])
+			value: piped(make, [recording, ...annotationsOf(command, meta, context)])
 		}
 	})
 
@@ -2514,7 +2516,7 @@ const groupFile = (
 				_tag: "Const",
 				exported: true,
 				name: fixedIdentifier("group"),
-				value: pipe(fn("Command.make", str(headerOf(group).name)), [
+				value: piped(fn("Command.make", str(headerOf(group).name)), [
 					fn("Command.withSubcommands", arr(subcommands))
 				])
 			}
@@ -2643,7 +2645,7 @@ const rootFile = (
 		const subcommands =
 			others.length === 0 ? path("groups") : fn("Arr.appendAll", path("groups"), arr(others))
 		const header = (children: Expr) =>
-			pipe(fn("Command.make", str(config.binName)), [
+			piped(fn("Command.make", str(config.binName)), [
 				fn("Command.withSubcommands", children),
 				fn("Command.withGlobalFlags", settings)
 			])

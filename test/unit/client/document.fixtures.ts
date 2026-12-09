@@ -19,8 +19,8 @@ const clerk = role(Shop, "clerk", wholeEntriesOf(Shop))
 export const Desk = login(Shop, "desk", [clerk], { workload: [workload(Shop, { items })] })
 
 /** Desk's OpenAPI document, as `grizzle generate` writes it, read as data. */
-export const deskDocument: unknown = await Effect.runPromise(
-	Effect.scoped(
-		Effect.map(compiledLogin(Desk, firstCodes), (compiled) => jsonOf(compiled.entry.openapi))
-	)
+export const deskDocument: unknown = await compiledLogin(Desk, firstCodes).pipe(
+	Effect.map((compiled) => jsonOf(compiled.entry.openapi)),
+	Effect.scoped,
+	Effect.runPromise
 )

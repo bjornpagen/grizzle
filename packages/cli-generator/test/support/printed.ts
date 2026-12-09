@@ -40,15 +40,15 @@ export const printedChunks = <E, R>(
 ): Stream.Stream<string, E, R> =>
 	Stream.suspend(() => {
 		const reader = utf8Chunks()
-		return Stream.concat(
-			Stream.map(bytes, (chunk) => defined(reader.chunk(chunk), WHY)),
-			Stream.fromEffect(Effect.sync(() => defined(reader.end(), WHY)))
+		return bytes.pipe(
+			Stream.map((chunk) => defined(reader.chunk(chunk), WHY)),
+			Stream.concat(Stream.fromEffect(Effect.sync(() => defined(reader.end(), WHY))))
 		)
 	})
 
 /** A JSON text's value; none when the text is no JSON text, or spells a number too large for a double. */
 export const printedJson = (text: string): Option.Option<Json> =>
-	Option.filter(Result.getSuccess(parseJson(text)), isJson)
+	parseJson(text).pipe(Result.getSuccess, Option.filter(isJson))
 
 /**
  * The `{"error":{...}}` object `--error-format json` prints, member by member as the runtime's ErrorFields writes them
@@ -103,4 +103,7 @@ const errorLine: Reader<PrintedError> = (value) =>
 
 /** A stderr line's error object when the line is one `--error-format json` prints, none for every other line. */
 export const errorLineOf = (line: string): Option.Option<PrintedError> =>
-	Option.flatMap(Result.getSuccess(parseJson(line)), (value) => Result.getSuccess(errorLine(value)))
+	parseJson(line).pipe(
+		Result.getSuccess,
+		Option.flatMap((value) => Result.getSuccess(errorLine(value)))
+	)

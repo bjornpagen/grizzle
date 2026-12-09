@@ -135,8 +135,10 @@ export const errorBodyWhole = property.explore(aimedBodies, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-			original: "Stream.mkUint8Array(body)",
-			replacement: "Stream.mkUint8Array(Stream.take(body, 1))",
+			original:
+				"): Effect.Effect<string, E | ResponseStreamError, R> =>\n\tbody.pipe(\n\t\tStream.mkUint8Array,",
+			replacement:
+				"): Effect.Effect<string, E | ResponseStreamError, R> =>\n\tStream.take(body, 1).pipe(\n\t\tStream.mkUint8Array,",
 			why: "An error body is its first chunk alone; the property fails."
 		},
 		{
@@ -224,7 +226,8 @@ export const finalCatchOthers = property.exhaust(others, {
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-			original: 'Option.getOrElse(defectMessage(Cause.squash(cause)), () => "unknown failure")',
+			original:
+				'cause.pipe(\n\t\t\tCause.squash,\n\t\t\tdefectMessage,\n\t\t\tOption.getOrElse(() => "unknown failure")\n\t\t)',
 			replacement: '"unknown failure"',
 			why: "A defect's own message is never printed; the property fails."
 		},

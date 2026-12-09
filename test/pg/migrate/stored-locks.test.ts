@@ -111,56 +111,54 @@ export const aStoredTablesStatementHoldsWhatTheLockModelCountsOfItAndNoMore = pr
 		check:
 			({ substrate }, c: Case<StoredSituation>) =>
 			(situation) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							c.note(situation)
-							const sub = yield* Substrate
-							const schema = yield* sub.schema({ create: true, label: "stored_locks" })
-							const tapped = yield* tappedSession({
-								cluster: sub.cluster,
-								database: sub.database,
-								role: sub.owner.role,
-								password: sub.owner.password
-							})
-							const ran: Array<ProbedTransaction> = []
-							const m = probingSession(
-								tapped.session,
-								{ database: sub.database, roles: { kind: "stems" } },
-								ran
-							)
-							yield* m.transaction(
-								Arr.map(
-									printed([...installedOf(situation, schema), ...rowsOf(situation, schema)]),
-									fileStatement
-								)
-							)
-							yield* m.transaction(
-								Arr.map(printed([statementOf(situation, schema)]), fileStatement)
-							)
-							const [, transaction] = ran
-							assert.ok(transaction !== undefined, "the statement's transaction is probed")
-							const held = heldByTheStatement(transaction)
-							const diff = lockDifference(
-								transaction.names,
-								transaction.before,
-								fileTargets(situation, schema)
-							)
-							assert.deepEqual(
-								Arr.filter(diff.missed, named),
-								[],
-								`the ${situation}'s statement holds what the lock model counts of it: it held ${Arr.join(held, ", ")}`
-							)
-							const counted = Arr.filter(statementTargets(situation, schema), (t) => !probed(t))
-							assert.equal(
-								held.length,
-								counted.length,
-								`the ${situation}'s statement holds as many objects as the lock model counts for it: it held ${Arr.join(held, ", ")}; the model counts ${Arr.join(counted, ", ")}`
-							)
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.gen(function* () {
+					c.note(situation)
+					const sub = yield* Substrate
+					const schema = yield* sub.schema({ create: true, label: "stored_locks" })
+					const tapped = yield* tappedSession({
+						cluster: sub.cluster,
+						database: sub.database,
+						role: sub.owner.role,
+						password: sub.owner.password
+					})
+					const ran: Array<ProbedTransaction> = []
+					const m = probingSession(
+						tapped.session,
+						{ database: sub.database, roles: { kind: "stems" } },
+						ran
+					)
+					yield* m.transaction(
+						Arr.map(
+							printed([...installedOf(situation, schema), ...rowsOf(situation, schema)]),
+							fileStatement
+						)
+					)
+					yield* m.transaction(Arr.map(printed([statementOf(situation, schema)]), fileStatement))
+					const [, transaction] = ran
+					assert.ok(transaction !== undefined, "the statement's transaction is probed")
+					const held = heldByTheStatement(transaction)
+					const diff = lockDifference(
+						transaction.names,
+						transaction.before,
+						fileTargets(situation, schema)
+					)
+					assert.deepEqual(
+						Arr.filter(diff.missed, named),
+						[],
+						`the ${situation}'s statement holds what the lock model counts of it: it held ${Arr.join(held, ", ")}`
+					)
+					const counted = Arr.filter(statementTargets(situation, schema), (t) => !probed(t))
+					assert.equal(
+						held.length,
+						counted.length,
+						`the ${situation}'s statement holds as many objects as the lock model counts for it: it held ${Arr.join(held, ", ")}; the model counts ${Arr.join(counted, ", ")}`
+					)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

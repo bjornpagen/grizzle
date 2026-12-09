@@ -323,7 +323,7 @@ interface PreflightCase {
 /** Where a preflight sizes the lock table: at the apply's demand, or one slot of backends short of it. */
 const preflightPlaces = ["the demand", "one below"] as const
 
-export type PreflightPlace = (typeof preflightPlaces)[number]
+type PreflightPlace = (typeof preflightPlaces)[number]
 
 /**
  * What a preflight's apply migrates: a first install of the shop's first version, or an installation of it whose
@@ -332,7 +332,7 @@ export type PreflightPlace = (typeof preflightPlaces)[number]
  */
 const preflightHistories = ["a first install", "an installation holding no proof"] as const
 
-export type PreflightHistory = (typeof preflightHistories)[number]
+type PreflightHistory = (typeof preflightHistories)[number]
 
 /** A preflight's place and history, as its case notes them. */
 export type PreflightFeature = `${PreflightPlace}, ${PreflightHistory}`

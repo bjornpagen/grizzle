@@ -66,8 +66,8 @@ export const noSqlOfASealedSessionStatesItsClaimsSoEveryForgeryIsRefusedAndOnlyT
 		check:
 			({ posts }, notes: Case<Attempt>) =>
 			(attempt) =>
-				Effect.scoped(
-					Effect.flatMap(posts, (taken) =>
+				posts.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								notes.note(attempt)
@@ -198,7 +198,8 @@ export const noSqlOfASealedSessionStatesItsClaimsSoEveryForgeryIsRefusedAndOnlyT
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: { kind: "specification", name: "the claims' meaning restated (outcomeOf)" },
 		box: "every attempt of a sealed session's SQL on its claims: metis's four forgeries of the setting, an entry under a guessed key, a second seal, a kept tag on other claims, claims kept past their transaction, an insert after its transaction ended, and the lawful insert",
@@ -259,8 +260,8 @@ export const aDbTransactionVerifiesItsClaimsOnceAndEachStatementReadsThemOnceHow
 		check:
 			({ posts }) =>
 			(many: number) =>
-				Effect.scoped(
-					Effect.flatMap(posts, (taken) =>
+				posts.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const installed = taken.value
@@ -319,7 +320,8 @@ export const aDbTransactionVerifiesItsClaimsOnceAndEachStatementReadsThemOnceHow
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: { kind: "specification", name: "the session protocol's call counts restated" },
 		box: "one read of one post, then two of two to four posts, each a Db transaction over a pool of one session",

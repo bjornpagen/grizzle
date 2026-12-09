@@ -973,7 +973,7 @@ export const caseSpace: Steered<LoweringCase, Shape> = steeredAtList(
 
 /** A case of the shared box: whether R2 holds a field beyond its key, whether S stands on R2's level or the one above
  * it, and which of the two laws over S's x into R2's id the schema states, at least one. */
-export interface SharedCase {
+interface SharedCase {
 	readonly wide: boolean
 	readonly source: Level
 	readonly stated: boolean

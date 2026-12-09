@@ -1,5 +1,5 @@
 import * as EngineResult from "@bjornpagen/grizzle-text/base/result"
-import { Array as Arr, Order, String as Str } from "effect"
+import { Array as Arr, Number as Num, Order, String as Str } from "effect"
 import { nominal } from "#compiler/core/brand.ts"
 import { maxStringLength } from "#compiler/core/canonical.ts"
 import type { TypeRef, TypeSchema } from "#compiler/core/literal.ts"
@@ -119,9 +119,7 @@ export const pointsOf = (relation: HandClosed<string>): number => {
  * into the first digit, which then lies outside its coordinate.
  */
 const digitOf = (sizes: ReadonlyArray<number>, size: number, i: number, index: number): number => {
-	const quotient = Math.floor(
-		index / Arr.reduce(Arr.drop(sizes, i + 1), 1, (product, later) => product * later)
-	)
+	const quotient = Math.floor(index / Num.multiplyAll(Arr.drop(sizes, i + 1)))
 	return i === 0 ? quotient : quotient % size
 }
 

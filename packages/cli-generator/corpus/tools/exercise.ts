@@ -6,6 +6,7 @@ import {
 	Effect,
 	FileSystem,
 	JsonPointer,
+	Number as Num,
 	Option,
 	Path,
 	Predicate,
@@ -72,7 +73,10 @@ const numberAt = (node: JsonObject, key: string): Option.Option<number> =>
 	Option.filter(Record.get(node, key), Predicate.isNumber)
 
 const listAt = (node: JsonObject, key: string): readonly Json[] =>
-	Option.getOrElse(Option.filter(Record.get(node, key), isArray), () => [])
+	Record.get(node, key).pipe(
+		Option.filter(isArray),
+		Option.getOrElse(() => [])
+	)
 
 /** The schema's first `type` that is not `null`, if it names one. */
 const typeOf = (node: JsonObject): Option.Option<string> =>
@@ -85,15 +89,14 @@ const typeOf = (node: JsonObject): Option.Option<string> =>
 
 /** A number at the schema's lower bound, or zero where it has none. */
 const numberOf = (node: JsonObject): number =>
-	Option.getOrElse(
-		Option.orElse(numberAt(node, "minimum"), () =>
-			Option.map(numberAt(node, "exclusiveMinimum"), (above) => above + 1)
-		),
-		() =>
+	numberAt(node, "minimum").pipe(
+		Option.orElse(() => Option.map(numberAt(node, "exclusiveMinimum"), Num.increment)),
+		Option.getOrElse(() =>
 			Math.min(
 				0,
 				Option.getOrElse(numberAt(node, "maximum"), () => 0)
 			)
+		)
 	)
 
 /**
@@ -180,10 +183,13 @@ const valueOf = (schema: Json, walk: Walk): Effect.Effect<Json, Unbuildable> =>
 		const parts = [schema, ...Arr.filter(listAt(schema, "allOf"), isObject)]
 		const properties = Record.fromEntries(
 			Arr.flatMap(parts, (part) =>
-				Option.match(Option.filter(Record.get(part, "properties"), isObject), {
-					onNone: () => [],
-					onSome: Record.toEntries
-				})
+				Record.get(part, "properties").pipe(
+					Option.filter(isObject),
+					Option.match({
+						onNone: () => [],
+						onSome: Record.toEntries
+					})
+				)
 			)
 		)
 		const required = Arr.dedupe(
@@ -245,7 +251,7 @@ const bodySchemaOf = (value: Json, command: Command): Option.Option<Json> =>
 
 /** The string a constant's JSON text spells, where it spells one. */
 const textOf = (json: string): Option.Option<string> =>
-	Result.getSuccess(Result.flatMap(parseJson(json), string))
+	parseJson(json).pipe(Result.flatMap(string), Result.getSuccess)
 
 /** A constant header as a dry run prints it: its lowercased name and its one value's text. */
 const constantLine = (constant: Command["constants"][number]): string =>
@@ -273,21 +279,19 @@ const textKinds: ReadonlySet<string> = new Set(["integer", "number", "string"])
  * anything, so a metavar is only held to what the specification itself says.
  */
 const metavarOf = (value: Json, flag: Flag): string => {
-	const chain = Option.match(
-		Option.filter(flag.location === "body" ? nodeOf(value, flag.pointer) : Option.none(), isObject),
-		{ onNone: () => [], onSome: (schema) => chainOf(value, schema) }
+	const chain = (flag.location === "body" ? nodeOf(value, flag.pointer) : Option.none()).pipe(
+		Option.filter(isObject),
+		Option.match({ onNone: () => [], onSome: (schema) => chainOf(value, schema) })
 	)
 	const encoded = Arr.some(chain, (schema) =>
 		Arr.some(["contentEncoding", "contentMediaType", "format"], (key) => Record.has(schema, key))
 	)
 	const stated = Arr.findFirst(chain, (schema) => Option.isSome(textAt(schema, "type")))
 
-	return Option.match(
-		Option.filter(
-			Option.flatMap(stated, (schema) => textAt(schema, "type")),
-			(type) => textKinds.has(type) && !encoded
-		),
-		{ onNone: () => "", onSome: (type) => `${type} ` }
+	return stated.pipe(
+		Option.flatMap((schema) => textAt(schema, "type")),
+		Option.filter((type) => textKinds.has(type) && !encoded),
+		Option.match({ onNone: () => "", onSome: (type) => `${type} ` })
 	)
 }
 
@@ -395,9 +399,9 @@ const childrenOf = (commands: readonly Command[], group: readonly string[]): rea
 const rowTextOf = (value: Json, command: Command): Option.Option<string> => {
 	const operation = Option.filter(nodeOf(value, command.pointer), isObject)
 	const summary = Option.flatMap(operation, (node) => textAt(node, "summary"))
-	const sentence = Option.map(
-		Option.flatMap(operation, (node) => textAt(node, "description")),
-		(description) => {
+	const sentence = operation.pipe(
+		Option.flatMap((node) => textAt(node, "description")),
+		Option.map((description) => {
 			const [first] = Str.split("\n")(Str.trim(description))
 			const characters = Array.from(first)
 			const end = Arr.findFirstIndex(
@@ -406,17 +410,16 @@ const rowTextOf = (value: Json, command: Command): Option.Option<string> => {
 					Str.includes(character)(".!?") &&
 					(at + 1 === characters.length || Str.trim(characters[at + 1] ?? "") === "")
 			)
-
 			return Option.match(end, {
 				onNone: () => first,
 				onSome: (at) => Arr.join(Arr.take(characters, at + 1), "")
 			})
-		}
+		})
 	)
 
-	return Option.filter(
-		Option.orElse(summary, () => sentence),
-		Str.isNonEmpty
+	return summary.pipe(
+		Option.orElse(() => sentence),
+		Option.filter(Str.isNonEmpty)
 	)
 }
 

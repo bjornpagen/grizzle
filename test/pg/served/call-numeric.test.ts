@@ -143,10 +143,13 @@ export const aCallOfANumericOfNoTypmodPassesItsValueAsItIsThroughReadsAndWrites 
 											`record writes each call's value: ${Formatter.format(recorded)}`
 										)
 										const read = (name: string) =>
-											Effect.map(Effect.result(readOnce(call(name))(none)), (answered) =>
-												Result.isSuccess(answered)
-													? answered.success
-													: assert.fail(`${name} answers: ${Formatter.format(answered.failure)}`)
+											readOnce(call(name))(none).pipe(
+												Effect.result,
+												Effect.map((answered) =>
+													Result.isSuccess(answered)
+														? answered.success
+														: assert.fail(`${name} answers: ${Formatter.format(answered.failure)}`)
+												)
 											)
 										const identity = (d: Numeric) => d
 										const fromText = yield* read("fromText")

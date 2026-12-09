@@ -70,8 +70,7 @@ export const notebook = (name: string) => {
 
 /** Whether a registration's subscription is marked, none until it is. */
 export const marked = (registration: Registration) =>
-	awaitFact(
-		Effect.map(registration.state, (state) =>
-			state === "marked" ? Option.some(undefined) : Option.none()
-		)
+	registration.state.pipe(
+		Effect.map((state) => (state === "marked" ? Option.some(undefined) : Option.none())),
+		awaitFact
 	)

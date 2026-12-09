@@ -70,14 +70,16 @@ export const aRegisteredLiveReadsChangesAreTakenOnceASecondTakeDiesWhereverItCom
 						}
 						const registry = yield* makeSubscriptions(source)
 						const stored = yield* Ref.make<Row>({ id: 1, v: 0 })
-						const read = Stream.unwrap(
-							Effect.map(Ref.get(stored), (row) =>
+						const read = stored.pipe(
+							Ref.get,
+							Effect.map((row) =>
 								Stream.fromIterable<ListEvent<Row>>([
 									{ _tag: "reset", key: ["id"] },
 									{ _tag: "upsert", row, after: null },
 									{ _tag: "ready" }
 								])
-							)
+							),
+							Stream.unwrap
 						)
 						const keys: ReadonlyArray<RouteKey> = [key]
 						const live = yield* registry.register({
@@ -91,7 +93,7 @@ export const aRegisteredLiveReadsChangesAreTakenOnceASecondTakeDiesWhereverItCom
 						assert.ok(initial._tag === "ready", "the read registers and reads its row")
 						const sink = opened.sink
 						assert.ok(sink !== undefined, "registering opened the source")
-						const secondTake = Effect.exit(Stream.runCollect(Stream.take(live.changes, 1)))
+						const secondTake = live.changes.pipe(Stream.take(1), Stream.runCollect, Effect.exit)
 						const heard = yield* Queue.unbounded<ListEvent<Row>>()
 						const first = (taken: Stream.Stream<ListEvent<Row>>) =>
 							Effect.forkScoped(
@@ -100,11 +102,13 @@ export const aRegisteredLiveReadsChangesAreTakenOnceASecondTakeDiesWhereverItCom
 							)
 						/** The row's value the case writes `n`th, its key then routed. */
 						const write = (n: number) =>
-							Effect.andThen(
-								Ref.set(stored, { id: 1, v: n }),
-								Effect.sync(() => {
-									sink.touched(key)
-								})
+							stored.pipe(
+								Ref.set({ id: 1, v: n }),
+								Effect.andThen(
+									Effect.sync(() => {
+										sink.touched(key)
+									})
+								)
 							)
 						/** The first consumer hears the change to `n`, then its ready. */
 						const hears = (n: number) =>

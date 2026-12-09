@@ -141,8 +141,9 @@ export const aRoleMayExecuteExactlyTheDeclaredFunctionsItsProgramsReachThroughEv
 									for (const [name, calls] of served) {
 										const ran = yield* Effect.result(
 											calls.shape === "write"
-												? Effect.asVoid(
-														writeAnswerOf(writeOnce(calls)({ params: writeParams, facts: {} }))
+												? writeOnce(calls)({ params: writeParams, facts: {} }).pipe(
+														writeAnswerOf,
+														Effect.asVoid
 													)
 												: Effect.asVoid(readOnce(calls)({ params: {}, facts: {} }))
 										)

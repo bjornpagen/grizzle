@@ -41,17 +41,20 @@ export const loadBytes = Effect.fn("load.loadBytes")(function* loadBytes(
 ): Effect.fn.Return<Loaded, LoadRefusal> {
 	const { document } = options
 
-	return yield* Option.match(Option.map(Option.fromUndefinedOr(utf8Text(bytes)), pastMark), {
-		onNone: () => refuse(document, "DOC-14/invalid-encoding", wholeInput),
-		onSome: ([text, base]) =>
-			Str.startsWith("{")(Str.trimStart(text))
-				? parseStrictJson(text, document, base).pipe(
-						Effect.map((value): Loaded => ({ document, format: "json", value }))
-					)
-				: parseStrictYaml(text, document, base).pipe(
-						Effect.map((value): Loaded => ({ document, format: "yaml", value }))
-					)
-	})
+	return yield* Option.fromUndefinedOr(utf8Text(bytes)).pipe(
+		Option.map(pastMark),
+		Option.match({
+			onNone: () => refuse(document, "DOC-14/invalid-encoding", wholeInput),
+			onSome: ([text, base]) =>
+				Str.startsWith("{")(Str.trimStart(text))
+					? parseStrictJson(text, document, base).pipe(
+							Effect.map((value): Loaded => ({ document, format: "json", value }))
+						)
+					: parseStrictYaml(text, document, base).pipe(
+							Effect.map((value): Loaded => ({ document, format: "yaml", value }))
+						)
+		})
+	)
 })
 
 /**

@@ -27,8 +27,9 @@ export const memberSpec: RoleSpec = Option.getOrThrowWith(
  * builds them: no PostgreSQL, so claimsOf is driven on the host alone.
  */
 /** The member role's public value, built through the engine as an application builds it. */
-const memberRole = (await Effect.runPromise(Effect.orDie(buildInstall(docsInstall, docsBase.name))))
-	.roles["member"]
+const memberRole = (
+	await buildInstall(docsInstall, docsBase.name).pipe(Effect.orDie, Effect.runPromise)
+).roles["member"]
 
 export const memberContexts: ReadonlyArray<TypedContext> = (() => {
 	const role = memberRole

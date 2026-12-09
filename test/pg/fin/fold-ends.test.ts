@@ -46,8 +46,8 @@ export const everyFoldsEndThroughGrizzlesApplyOnPostgreSQL19StoresExactlyTheREAD
 		needs: { ...Substrate.oneOf(endsTemplates, Substrate.fresh), compiles: endsCompiles },
 		situations: situations satisfies ReadonlyArray<Reached<Situation>>,
 		check: (ends, c: Case<Situation>) => (sketch) =>
-			Effect.scoped(
-				Effect.flatMap(ends[sketch.kind], (taken) =>
+			ends[sketch.kind].pipe(
+				Effect.flatMap((taken) =>
 					Effect.provideService(
 						Effect.gen(function* () {
 							const s = schemas[sketch.kind]
@@ -132,7 +132,8 @@ export const everyFoldsEndThroughGrizzlesApplyOnPostgreSQL19StoresExactlyTheREAD
 						Substrate,
 						taken.substrate
 					)
-				)
+				),
+				Effect.scoped
 			),
 		oracle: {
 			kind: "specification",

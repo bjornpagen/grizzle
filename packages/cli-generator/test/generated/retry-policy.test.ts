@@ -71,23 +71,23 @@ export const retryPolicy = property.explore(cases, {
 								onNone: () => [],
 								onSome: (retries) => ["--retries", String(retries)]
 							}),
-							Option.match(
-								Option.filter(c.timeout, (timeout) => timeout.from === "the flag"),
-								{
+							c.timeout.pipe(
+								Option.filter((timeout) => timeout.from === "the flag"),
+								Option.match({
 									onNone: () => [],
 									onSome: (timeout) => ["--timeout", String(timeout.seconds)]
-								}
+								})
 							),
 							sendArgs(c.send, file)
 						]),
 						env: {
 							...(c.retriesVariable ? { RETRY_RETRIES: "5" } : {}),
-							...Option.match(
-								Option.filter(c.timeout, (timeout) => timeout.from === "the variable"),
-								{
+							...c.timeout.pipe(
+								Option.filter((timeout) => timeout.from === "the variable"),
+								Option.match({
 									onNone: () => ({}),
 									onSome: (timeout) => ({ RETRY_TIMEOUT: String(timeout.seconds) })
-								}
+								})
 							)
 						},
 						stdin: isOneShot(c.send) ? octetBody() : new Uint8Array(0)

@@ -28,6 +28,7 @@ import {
 	Fiber,
 	FileSystem,
 	Layer,
+	Number as Num,
 	Option,
 	Order,
 	Path,
@@ -267,12 +268,12 @@ const played = (dir: ScratchDir, run: IdleRun) =>
 		const pulls = yield* Ref.make(0)
 		const ended = yield* Ref.make(false)
 		const pieces = yield* Queue.unbounded<string, Cause.Done>()
-		const source = Stream.fromEffectRepeat(
-			Effect.andThen(
-				Ref.update(pulls, (count) => count + 1),
-				Queue.take(pieces)
-			)
-		).pipe(Stream.encodeText)
+		const source = pulls.pipe(
+			Ref.update(Num.increment),
+			Effect.andThen(Queue.take(pieces)),
+			Stream.fromEffectRepeat,
+			Stream.encodeText
+		)
 		const context = yield* Effect.context()
 		const world: SendWorld = {
 			...plainWorld(meta, HttpClientRequest.get("/items")),
@@ -452,7 +453,7 @@ export const idleFeatures = (run: IdleRun): ReadonlyArray<IdleFeature> => {
 	const read = bound.kind === "read" ? bound.seconds : Option.none<number>()
 	const stall = stallOf(run.body, read)
 	const waits = waitsOf(run.body)
-	const total = Arr.reduce(waits, 0, (sum, one) => sum + one)
+	const total = Num.sumAll(waits)
 	const when = (holds: boolean, feature: IdleFeature): ReadonlyArray<IdleFeature> =>
 		holds ? [feature] : []
 	const stalledTo = (to: "stdout" | "file") =>

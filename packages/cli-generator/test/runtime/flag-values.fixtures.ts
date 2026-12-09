@@ -547,7 +547,7 @@ type Ran = Readonly<{
 }>
 
 const exitCode = (exit: Exit.Exit<unknown, unknown>): number =>
-	Exit.isSuccess(exit) ? 0 : Runtime.getErrorExitCode(Cause.squash(exit.cause))
+	Exit.isSuccess(exit) ? 0 : exit.cause.pipe(Cause.squash, Runtime.getErrorExitCode)
 
 const result = "the command result\n"
 
@@ -806,13 +806,16 @@ const messageOf = (failure: unknown): string => {
 }
 
 const settled = <A, E, R>(effect: Effect.Effect<A, E, R>, value: (a: A) => Option.Option<number>) =>
-	Effect.map(Effect.exit(effect), (exit): SettingRead =>
-		Exit.isSuccess(exit)
-			? Option.match(value(exit.value), {
-					onNone: (): SettingRead => ({ kind: "unset" }),
-					onSome: (taken): SettingRead => ({ kind: "taken", value: taken })
-				})
-			: { kind: "refused", message: messageOf(Cause.squash(exit.cause)) }
+	effect.pipe(
+		Effect.exit,
+		Effect.map((exit): SettingRead =>
+			Exit.isSuccess(exit)
+				? Option.match(value(exit.value), {
+						onNone: (): SettingRead => ({ kind: "unset" }),
+						onSome: (taken): SettingRead => ({ kind: "taken", value: taken })
+					})
+				: { kind: "refused", message: exit.cause.pipe(Cause.squash, messageOf) }
+		)
 	)
 
 /** How the runtime reads a setting: the flag's own parse, or the effective value from the drawn variable. */

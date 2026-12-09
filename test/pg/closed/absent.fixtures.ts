@@ -1322,14 +1322,12 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 			for (const [id, item] of c.items.entries()) {
 				const t = truth(w, item, c.contained)
 				const inside = w.allowed[item.kind]?.includes(item.flag) === true
-				const applied = yield* Effect.result(
-					writeAnswerOf(
-						db.workload.insertContained.once({
-							params: {},
-							facts: { insert: { Contained: [itemFact(item, id)] } }
-						})
-					)
-				)
+				const applied = yield* db.workload.insertContained
+					.once({
+						params: {},
+						facts: { insert: { Contained: [itemFact(item, id)] } }
+					})
+					.pipe(writeAnswerOf, Effect.result)
 				lawVerdict(applied, "Contained", t !== "true" || inside, where("Contained", id), "one law")
 				if (!inside) {
 					notes.note(
@@ -1346,14 +1344,12 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 			for (const [id, item] of keyedRows(c).entries()) {
 				const t = truth(w, item, c.keyed)
 				const taken = selected.includes(item.n)
-				const applied = yield* Effect.result(
-					writeAnswerOf(
-						db.workload.insertKeyed.once({
-							params: {},
-							facts: { insert: { Keyed: [itemFact(item, id)] } }
-						})
-					)
-				)
+				const applied = yield* db.workload.insertKeyed
+					.once({
+						params: {},
+						facts: { insert: { Keyed: [itemFact(item, id)] } }
+					})
+					.pipe(writeAnswerOf, Effect.result)
 				lawVerdict(applied, "Keyed", t !== "true" || !taken, where("Keyed", id), "one law")
 				if (taken && t === "true") {
 					notes.note("a key refuses a selected row at a selected row's value")
@@ -1376,18 +1372,16 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 				for (const [id, item] of c.items.entries()) {
 					const value = readOf(w, item, read)
 					const fact = { id, kind: kindOf(item.kind), flag: flagOf(item.flag) }
-					const applied = yield* Effect.result(
-						writeAnswerOf(
-							db.workload.insertGenerated.once({
-								params: {},
-								facts: {
-									insert: Rec.map(built.generatedRelations, (_, relation) =>
-										relation === name ? [fact] : []
-									)
-								}
-							})
-						)
-					)
+					const applied = yield* db.workload.insertGenerated
+						.once({
+							params: {},
+							facts: {
+								insert: Rec.map(built.generatedRelations, (_, relation) =>
+									relation === name ? [fact] : []
+								)
+							}
+						})
+						.pipe(writeAnswerOf, Effect.result)
 					lawVerdict(applied, name, value !== undefined, where(name, id), "one law")
 					if (read.kind === "atOr" || read.kind === "weightOr") {
 						const held =
@@ -1433,43 +1427,35 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 				owner: of
 			})
 			const members = Arr.map(c.items, (item, id) => itemFact(item, id))
-			const together = yield* Effect.result(
-				writeAnswerOf(
-					db.workload.insertOwner.once({
-						params: {},
-						facts: { insert: { Owner: [{ owner: 0, members }] } }
-					})
-				)
-			)
+			const together = yield* db.workload.insertOwner
+				.once({
+					params: {},
+					facts: { insert: { Owner: [{ owner: 0, members }] } }
+				})
+				.pipe(writeAnswerOf, Effect.result)
 			lawVerdict(together, "Member", true, where("Member", 0), "one law")
-			const stored = yield* Effect.result(
-				writeAnswerOf(
-					db.workload.insertOwner.once({
-						params: {},
-						facts: { insert: { Owner: [{ owner: 1, members: [] }] } }
-					})
-				)
-			)
+			const stored = yield* db.workload.insertOwner
+				.once({
+					params: {},
+					facts: { insert: { Owner: [{ owner: 1, members: [] }] } }
+				})
+				.pipe(writeAnswerOf, Effect.result)
 			lawVerdict(stored, "Owner", true, where("Owner", 1), "one law")
 			for (const [i, item] of c.items.entries()) {
-				const one = yield* Effect.result(
-					writeAnswerOf(
-						db.workload.putMember.once({
-							params: {},
-							facts: { put: { Member: [memberFact(item, memberOfLater(i), 1)] } }
-						})
-					)
-				)
+				const one = yield* db.workload.putMember
+					.once({
+						params: {},
+						facts: { put: { Member: [memberFact(item, memberOfLater(i), 1)] } }
+					})
+					.pipe(writeAnswerOf, Effect.result)
 				lawVerdict(one, "Member", true, where("Member", memberOfLater(i)), "one law")
 			}
-			const deleted = yield* Effect.result(
-				writeAnswerOf(
-					db.workload.deleteMember.once({
-						params: {},
-						facts: { delete: { Member: [memberFact(c.items[0], 0, 0)] } }
-					})
-				)
-			)
+			const deleted = yield* db.workload.deleteMember
+				.once({
+					params: {},
+					facts: { delete: { Member: [memberFact(c.items[0], 0, 0)] } }
+				})
+				.pipe(writeAnswerOf, Effect.result)
 			lawVerdict(deleted, "Member", true, where("Member", 0), "one law")
 			for (const item of c.items) {
 				if (item.n > 0 && truth(w, item, c.folded) === "true") {

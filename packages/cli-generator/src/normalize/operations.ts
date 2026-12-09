@@ -156,8 +156,9 @@ const pathItemOf = (item: ItemReading): Option.Option<PathItem> => {
 	const lists = Option.match(parameters, {
 		onNone: () => Option.some(Option.none()),
 		onSome: ({ owner, value }) =>
-			Option.map(Result.getSuccess(Read.array(Read.anything)(value)), (list) =>
-				Option.some({ list, owner: formatPointer(owner) })
+			Read.array(Read.anything)(value).pipe(
+				Result.getSuccess,
+				Option.map((list) => Option.some({ list, owner: formatPointer(owner) }))
 			)
 	})
 

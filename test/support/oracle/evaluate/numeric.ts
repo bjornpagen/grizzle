@@ -1,4 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { Number as Num } from "effect"
 import { fromUnits, type NumericResult } from "#compiler/scalar/compute/numeric.ts"
 import type { Undefined } from "#compiler/scalar/compute/registry.ts"
 import {
@@ -42,7 +43,7 @@ const weightOf = (p: FiniteParts): number => {
 }
 
 const clampScale = (scale: number): number =>
-	Math.min(Math.max(scale, -maxResultScale), maxResultScale)
+	Num.clamp(scale, { minimum: -maxResultScale, maximum: maxResultScale })
 
 /**
  * The oracle's numeric functions beyond the total fragment's arithmetic, over the exact Numeric carrier: rounding,

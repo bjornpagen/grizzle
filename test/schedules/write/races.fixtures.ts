@@ -2114,19 +2114,16 @@ export const runClaimers = (
 				steps: [
 					{
 						label: describeOp(claimerOp(call)),
-						outcome: Effect.map(
-							Effect.result(
-								writeAnswerOf(
-									writeOnce(memberCalls(writers[actor].ctx, change.member))({
-										params: {},
-										facts: claimerFacts(call)
-									})
-								)
-							),
-							(r) => {
+						outcome: writeOnce(memberCalls(writers[actor].ctx, change.member))({
+							params: {},
+							facts: claimerFacts(call)
+						}).pipe(
+							writeAnswerOf,
+							Effect.result,
+							Effect.map((r) => {
 								seen.set(actor, claimerAnswerOf(o.names.reported, r))
 								return succeeded
-							}
+							})
 						),
 						footprint: reaches(["Claim", "Seat", "Gate"])
 					}
@@ -2380,23 +2377,19 @@ export const runInserterAlone = (
 			pool: { max: 1 },
 			session: servedSession
 		})
-		yield* Effect.orDie(
-			Effect.scoped(
-				Effect.flatMap(pool.lease, (leased) => rowsOn(leased, "SELECT 'warm'::text", []))
-			)
+		yield* pool.lease.pipe(
+			Effect.flatMap((leased) => rowsOn(leased, "SELECT 'warm'::text", [])),
+			Effect.scoped,
+			Effect.orDie
 		)
 		const initial: State = { ...emptyState, Badge: ac.initial }
 		yield* o.rig.replace(sql.reset(initial))
 		const op = inserterOp(ac.call)
 		const mark = tap.mark()
-		const result = yield* Effect.result(
-			writeAnswerOf(
-				writeOnce(memberCalls({ ...writer.ctx, pool }, change.member))({
-					params: {},
-					facts: inserterFacts(ac.call)
-				})
-			)
-		)
+		const result = yield* writeOnce(memberCalls({ ...writer.ctx, pool }, change.member))({
+			params: {},
+			facts: inserterFacts(ac.call)
+		}).pipe(writeAnswerOf, Effect.result)
 		const { frontend } = tap.since(mark)
 		const stored = yield* s.superuserRead((rows) => rows(sql.read))
 		const answer = inserterAnswerOf(

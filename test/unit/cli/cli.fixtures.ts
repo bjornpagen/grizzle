@@ -1136,12 +1136,15 @@ export const valueOf = (
 	const schemas = Arr.map(values, (v) => v.schema)
 	const logins = [
 		...Arr.map(s.logins, (i) => at(i).server),
-		...Arr.map(Option.toArray(s.atLimit), (i) =>
-			loginUnderPrefix(
-				defined(s.schemas[i], "the planted login's schema"),
-				s.rolePrefixBytes,
-				0,
-				"steward"
+		...s.atLimit.pipe(
+			Option.toArray,
+			Arr.map((i) =>
+				loginUnderPrefix(
+					defined(s.schemas[i], "the planted login's schema"),
+					s.rolePrefixBytes,
+					0,
+					"steward"
+				)
 			)
 		)
 	]

@@ -455,19 +455,13 @@ export const runReap = (taken: SubstrateCase<Generated>, program: Program, c: Ca
 		)
 		const { proxy, port } = yield* proxyFor(connection.transport.host, connection.transport.port)
 		const { clock, advance } = standingClock()
-		const context = yield* Effect.provideService(
-			Layer.build(
-				sourcedDbLayer(o.installed, {
-					...connection,
-					transport: { ...connection.transport, host: "127.0.0.1", port },
-					pool: { max: 1 },
-					login: o.served.login,
-					verify: testVerify
-				})
-			),
-			Clock.Clock,
-			clock
-		)
+		const context = yield* sourcedDbLayer(o.installed, {
+			...connection,
+			transport: { ...connection.transport, host: "127.0.0.1", port },
+			pool: { max: 1 },
+			login: o.served.login,
+			verify: testVerify
+		}).pipe(Layer.build, Effect.provideService(Clock.Clock, clock))
 		const call = (round: number) =>
 			Effect.provideContext(
 				Effect.gen(function* () {

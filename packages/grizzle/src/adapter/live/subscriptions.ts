@@ -83,7 +83,10 @@ const settled = (
 		}
 		const waiting = Deferred.makeUnsafe<void>()
 		subscription.waiting = waiting
-		return Effect.flatMap(Deferred.await(waiting), () => settled(subscription))
+		return waiting.pipe(
+			Deferred.await,
+			Effect.flatMap(() => settled(subscription))
+		)
 	})
 
 /**
@@ -273,7 +276,7 @@ const expiring = <A>(expiry: Expiry, effect: Effect.Effect<A>, expiredAs: A): Ef
 					? Effect.succeed(expiredAs)
 					: Effect.raceFirst(
 							effect,
-							Effect.as(Effect.sleep(Duration.millis(expiry.epochMillis - now)), expiredAs)
+							Duration.millis(expiry.epochMillis - now).pipe(Effect.sleep, Effect.as(expiredAs))
 						)
 			)
 	}
@@ -308,31 +311,30 @@ export const makeSubscriptions = (
 		 * its services.
 		 */
 		const run = (generation: Generation): Effect.Effect<void> =>
-			Effect.ensuring(
-				Effect.scoped(
-					Effect.raceFirst(
-						Effect.matchEffect(source.open(sinkOf(generation)), {
-							onFailure: (refusal) =>
-								Effect.sync(() => {
-									loseGeneration(generation, sourceError(refusal))
-								}),
-							onSuccess: () =>
-								Effect.flatMap(
-									Effect.sync(() => {
-										openGeneration(generation)
-									}),
-									() => Deferred.await(generation.ended)
-								)
+			source.open(sinkOf(generation)).pipe(
+				Effect.matchEffect({
+					onFailure: (refusal) =>
+						Effect.sync(() => {
+							loseGeneration(generation, sourceError(refusal))
 						}),
-						Deferred.await(generation.ended)
-					)
-				),
-				Effect.sync(() => {
-					loseGeneration(generation, sourceClosed())
-					if (registry.current === generation) {
-						registry.current = undefined
-					}
-				})
+					onSuccess: () =>
+						Effect.flatMap(
+							Effect.sync(() => {
+								openGeneration(generation)
+							}),
+							() => Deferred.await(generation.ended)
+						)
+				}),
+				Effect.raceFirst(Deferred.await(generation.ended)),
+				Effect.scoped,
+				Effect.ensuring(
+					Effect.sync(() => {
+						loseGeneration(generation, sourceClosed())
+						if (registry.current === generation) {
+							registry.current = undefined
+						}
+					})
+				)
 			)
 
 		/** The generation subscriptions register on: the current one, or a new one, its source opening. */
@@ -349,15 +351,10 @@ export const makeSubscriptions = (
 				ended: Deferred.makeUnsafe()
 			}
 			registry.current = generation
-			return Effect.as(
-				Effect.forkIn(
-					Effect.updateContext(
-						run(generation),
-						(_: Context.Context<never>): Context.Context<never> => services
-					),
-					layer
-				),
-				generation
+			return run(generation).pipe(
+				Effect.updateContext((_: Context.Context<never>): Context.Context<never> => services),
+				Effect.forkIn(layer),
+				Effect.as(generation)
 			)
 		})
 
@@ -423,34 +420,34 @@ export const makeSubscriptions = (
 						if (subscription.state.kind === "marked") {
 							subscription.state = cleanState
 						}
-						return Effect.onInterrupt(
-							Effect.flatMap(
-								Stream.runCollect(request.read),
-								(events): Effect.Effect<Ran<Row, E>> => {
-									const after = answer.settle(events)
-									switch (after._tag) {
-										case "ready": {
-											const changes = answer.diff(value, after.value)
-											return Effect.succeed(
-												changes.length > 0
-													? { kind: "changed", changes, value: after.value }
-													: { kind: "unchanged", value: after.value }
-											)
-										}
-										case "failed":
-											return Effect.succeed({ kind: "ended", error: after.error })
-										case "opening":
-										case "provisional":
-											return Effect.sync(() =>
-												defect("a live read's run ended before its ready or its error")
-											)
+						return Effect.flatMap(
+							request.read.pipe(Stream.runCollect),
+							(events): Effect.Effect<Ran<Row, E>> => {
+								const after = answer.settle(events)
+								switch (after._tag) {
+									case "ready": {
+										const changes = answer.diff(value, after.value)
+										return Effect.succeed(
+											changes.length > 0
+												? { kind: "changed", changes, value: after.value }
+												: { kind: "unchanged", value: after.value }
+										)
 									}
+									case "failed":
+										return Effect.succeed({ kind: "ended", error: after.error })
+									case "opening":
+									case "provisional":
+										return Effect.sync(() =>
+											defect("a live read's run ended before its ready or its error")
+										)
 								}
-							),
-							() =>
+							}
+						).pipe(
+							Effect.onInterrupt(() =>
 								Effect.sync(() => {
 									markSubscription(subscription)
 								})
+							)
 						)
 					})
 
@@ -476,10 +473,7 @@ export const makeSubscriptions = (
 						mark.kind === "ended"
 							? Effect.succeed({ kind: "ended", error: mark.error })
 							: Effect.flatMap(
-									Effect.flatMap(
-										Effect.suspend(() => held(holding.value)),
-										rerun
-									),
+									Effect.suspend(() => held(holding.value)).pipe(Effect.flatMap(rerun)),
 									(turn): Effect.Effect<Turn<Row, E>> => {
 										switch (turn.kind) {
 											case "unchanged":
@@ -552,8 +546,8 @@ export const makeSubscriptions = (
 							return Effect.succeedSome(eventsOf({ kind: "ended", error: mark.error }))
 						case "marked":
 							return Effect.flatMap(
-								Effect.flatMap(held(holding.value), (value) =>
-									expiring(request.expiry, rerun(value), expired)
+								held(holding.value).pipe(
+									Effect.flatMap((value) => expiring(request.expiry, rerun(value), expired))
 								),
 								(ran): Effect.Effect<Option.Option<ReadonlyArray<E>>> => {
 									switch (ran.kind) {
@@ -571,9 +565,11 @@ export const makeSubscriptions = (
 					}
 				})
 
-				const turn: Effect.Effect<Option.Option<ReadonlyArray<E>>> = Effect.flatMap(
-					Deferred.await(first),
-					(folded) => (folded._tag === "ready" ? once : Effect.succeedSome([answer.end]))
+				const turn: Effect.Effect<Option.Option<ReadonlyArray<E>>> = first.pipe(
+					Deferred.await,
+					Effect.flatMap((folded) =>
+						folded._tag === "ready" ? once : Effect.succeedSome([answer.end])
+					)
 				)
 				return { initial, changes, turn, state }
 			})

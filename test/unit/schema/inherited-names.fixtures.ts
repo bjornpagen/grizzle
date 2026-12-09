@@ -36,7 +36,7 @@ export const sites = [
 	"a key's field"
 ] as const
 
-export interface NameCase {
+interface NameCase {
 	readonly site: (typeof sites)[number]
 	readonly name: (typeof inheritedNames)[number]
 }

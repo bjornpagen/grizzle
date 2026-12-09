@@ -81,10 +81,11 @@ export const aWriteMeetsAKeyOverGeneratedFieldsAtTheValuesPostgreSQLStoresInside
 		check:
 			({ keys }, c: Case<Feature>) =>
 			(k) =>
-				Effect.scoped(
-					Effect.flatMap(keys, (taken) =>
+				keys.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(keysCase(taken, k, c), Substrate, taken.substrate)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

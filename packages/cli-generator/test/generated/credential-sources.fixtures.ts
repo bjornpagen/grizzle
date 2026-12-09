@@ -514,14 +514,12 @@ export const credentialFixture = workerFixture(
 		const built = yield* buildPackage(generated)
 		const commands = yield* Effect.all(
 			Rec.map(NAMES, (_names, scheme) =>
-				Effect.map(
-					Effect.fromOption(
-						Arr.findFirst(
-							generated.result.report.commandNames,
-							(name) => name.pointer === `/paths/~1s~1${scheme}/get`
-						)
-					),
-					(name) => name.path
+				Arr.findFirst(
+					generated.result.report.commandNames,
+					(name) => name.pointer === `/paths/~1s~1${scheme}/get`
+				).pipe(
+					Effect.fromOption,
+					Effect.map((name) => name.path)
 				)
 			)
 		)

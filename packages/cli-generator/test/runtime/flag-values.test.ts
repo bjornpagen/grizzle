@@ -118,9 +118,9 @@ export const commandLine = property.explore(
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/input.ts",
 				original:
-					"numericGrammar[kind](text)\n\t\t\t? Effect.succeed(text)\n\t\t\t: Effect.fail(asCliError(refuse(numericCause[kind])))",
+					"numericGrammar[kind](text)\n\t\t\t? Effect.succeed(text)\n\t\t\t: refuse(numericCause[kind]).pipe(asCliError, Effect.fail)",
 				replacement:
-					"numericGrammar[kind](text) ? Effect.fail(asCliError(refuse(numericCause[kind]))) : Effect.succeed(text)",
+					"numericGrammar[kind](text) ? refuse(numericCause[kind]).pipe(asCliError, Effect.fail) : Effect.succeed(text)",
 				why: "The numeric check refuses exactly the texts its grammar admits; the property fails (CATCH's evidence, mutant 64edf154da)."
 			},
 			{

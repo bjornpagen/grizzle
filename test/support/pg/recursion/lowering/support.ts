@@ -133,11 +133,9 @@ export const explainMain = (c: QueryCase, lowering: Lowering) =>
 			return yield* Effect.die(new Error(lowered.error.message))
 		}
 		const program = lowered.value
-		const params = yield* Effect.orDie(
-			Effect.fromResult(
-				EffectResult.all(Arr.map(program.statement.params, (slot) => slotValue(c, slot)))
-			)
-		)
+		const params = yield* EffectResult.all(
+			Arr.map(program.statement.params, (slot) => slotValue(c, slot))
+		).pipe(Effect.fromResult, Effect.orDie)
 		const tables = Arr.map(Rec.values(plan.tables), (t) => printObjectName(t.name))
 		const main = printStatement(partStatement(program, program.roots[0].statement.answer))
 		return yield* seat

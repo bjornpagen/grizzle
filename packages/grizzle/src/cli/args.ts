@@ -99,7 +99,7 @@ export type CommandLine =
 
 /** The refusal of a command line that does not parse, for `fault`. */
 const malformed = (fault: ArgumentsRefused["fault"]): Result.Result<never, CliError> =>
-	Result.fail(cliError(new ArgumentsRefused({ fault })))
+	new ArgumentsRefused({ fault }).pipe(cliError, Result.fail)
 
 /** The commands that draft, by generate's flags: generate, and draft-key, which digests its draft's inputs. */
 type DraftingCommand = Extract<CommandName, "generate" | "draft-key">
@@ -229,7 +229,7 @@ const modeOf = (scanned: Scanned): Result.Result<GenerateMode, CliError> =>
 			return malformed({ kind: "unnamedCustom" })
 		}
 		return declares(scanned)
-			? Result.fail(cliError(new DeclarationRefused({ fault: { kind: "custom" } })))
+			? new DeclarationRefused({ fault: { kind: "custom" } }).pipe(cliError, Result.fail)
 			: Result.succeed({ kind: "custom", name: name.value })
 	})
 
@@ -240,7 +240,7 @@ const nameOf = (scanned: Scanned): Result.Result<Option.Option<MigrationName>, C
 		onSome: (name) => {
 			const parsed = parseMigrationName(name)
 			return parsed === undefined
-				? Result.fail(cliError(new MigrationNameRefused({ migration: name })))
+				? new MigrationNameRefused({ migration: name }).pipe(cliError, Result.fail)
 				: Result.succeed(Option.some(parsed))
 		}
 	})

@@ -22,10 +22,10 @@ export const tappedPool = (credentials: Credentials, seal: EmittedText) =>
 			transport: { kind: "given", transport: tap.transport },
 			pool: { max: 1 }
 		})
-		yield* Effect.orDie(
-			Effect.scoped(
-				Effect.flatMap(pool.lease, (session) => rowsOn(session, "SELECT 'warm'::text", []))
-			)
+		yield* pool.lease.pipe(
+			Effect.flatMap((session) => rowsOn(session, "SELECT 'warm'::text", [])),
+			Effect.scoped,
+			Effect.orDie
 		)
 		return { pool, tap }
 	})

@@ -161,11 +161,11 @@ const collect = (
 	decl: CallerParamDecl,
 	stream: Stream.Stream<unknown, unknown>
 ): Effect.Effect<ReadonlyArray<unknown>, ReadFailure> =>
-	Stream.runCollect(
+	stream.pipe(
 		Stream.mapError(
-			stream,
 			() => new ReadFailure({ reason: encodeFailure("factShape", slotPlace(decl.name)) })
-		)
+		),
+		Stream.runCollect
 	)
 
 /**

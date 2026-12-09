@@ -217,7 +217,7 @@ export const phasesNeed = {
 			onFailure: (error) =>
 				NeedFailed.make({
 					need: "test/unit/cli/phases.fixtures.ts phasesNeed",
-					message: Cause.pretty(Cause.fail(error))
+					message: error.pipe(Cause.fail, Cause.pretty)
 				}),
 			onSuccess: (made) => Effect.succeed(made)
 		})

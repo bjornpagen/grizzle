@@ -97,7 +97,10 @@ const under =
 
 /** A read's issues, none when it conformed. */
 const issuesOf = (read: Result.Result<unknown, ReadIssues>): ReadonlyArray<ReadIssue> =>
-	Option.getOrElse(Result.getFailure(read), () => [])
+	read.pipe(
+		Result.getFailure,
+		Option.getOrElse(() => [])
+	)
 
 /** A reader of the values of one JSON type, which `admits` narrows to. */
 const typed =
@@ -269,7 +272,7 @@ export const propertyNames =
 		}
 
 		const issues = Arr.flatMap(Rec.keys(membersOf(value)), (name) =>
-			issuesOf(Result.mapError(reader(name), under(name)))
+			reader(name).pipe(Result.mapError(under(name)), issuesOf)
 		)
 		return Arr.isReadonlyArrayNonEmpty(issues) ? Result.fail(issues) : Result.succeed(value)
 	}
@@ -385,7 +388,7 @@ export const struct = <
 
 			return additional === false
 				? [{ path: [name], refusal: { _tag: "AdditionalProperties" } }]
-				: issuesOf(Result.mapError(additional(value), under(name)))
+				: additional(value).pipe(Result.mapError(under(name)), issuesOf)
 		})
 	)
 
@@ -444,9 +447,11 @@ export const oneOf =
 	(value) => {
 		const reads = Arr.map(alternativesOf(alternatives), (alternative) => alternative(value))
 		const admitting = Arr.getSomes(Arr.map(reads, Result.getSuccess)).length
-		return Result.flatMap(
-			Result.mapError(firstAdmitting(Arr.map(reads, (read) => () => read)), noAlternative),
-			(read) => (admitting === 1 ? Result.succeed(read) : refused({ _tag: "ManyAlternatives" }))
+		return firstAdmitting(Arr.map(reads, (read) => () => read)).pipe(
+			Result.mapError(noAlternative),
+			Result.flatMap((read) =>
+				admitting === 1 ? Result.succeed(read) : refused({ _tag: "ManyAlternatives" })
+			)
 		)
 	}
 

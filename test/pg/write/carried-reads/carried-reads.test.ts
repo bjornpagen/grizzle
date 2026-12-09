@@ -90,60 +90,60 @@ export const aWritesReadBackOfItsOwnDeltaReadsItAsTheWholeWriteLeavesTheStateCar
 		check:
 			({ substrate }, k: Case<Situation>) =>
 			(c) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							k.note(c.grading)
-							k.note(c.recorded)
-							k.note(c.grades)
-							k.note(c.read)
-							const fx = yield* installWrites(build("CarriedReads").schema, "carriedreads", {
-								programs: {},
-								writes: programWrites(build("CarriedReads").schema, {
-									change: changeOf(build("CarriedReads"), c)
-								}),
-								logins: () => []
-							})
-							const b = build(fx.installed.declared)
-							const names = namesOf(fx.installed)
-							const column = (relation: typeof Attempt | typeof Graded, field: string) =>
-								quoteIdent(names.columnIdent(relation, field))
-							yield* owner(
-								`INSERT INTO ${names.table(Attempt)} (${column(Attempt, "child")}, ${column(Attempt, "n")}) VALUES ${Arr.join(
-									Arr.map(storedAttempts, (a) => `(${a.child}, ${a.n})`),
-									", "
-								)}`,
-								`INSERT INTO ${names.table(Graded)} (${column(Graded, "child")}, ${column(Graded, "n")}, ${column(Graded, "score")}) VALUES ${Arr.join(
-									Arr.map(storedGrades, (g) => `(${g.child}, ${g.n}, ${g.score})`),
-									", "
-								)}`
-							)
-							const db = yield* openFull(fx, b.schema)
-							const observed = yield* observedChange(db, changeOf(b, c), attemptLabel, {
-								kind: "none"
-							})
-							const fills = Arr.some(observed.statements, (s) => carrierFills(s.ast).size > 0)
-							assert.ok(
-								!fills || carried(c),
-								"the read-back rides the attempts' statement where it reads no state that statement or a later one writes: no statement of the flight fills a carrier"
-							)
-							k.note(fills ? "carried to the end of the write" : "riding the attempts' statement")
-							const applied = yield* observed.apply({})
-							const outcome = applied.value
-							const reads =
-								outcome.kind === "accepted" || outcome.kind === "no-change"
-									? outcome.reads
-									: assert.fail(`the call commits, not ${outcome.kind}`)
-							const written = reads["written"]
-							assertThat(
-								Arr.map(Arr.isArray(written) ? written : [], rowText),
-								multisetOf(modelOf(c)),
-								"written reads each attempt the call recorded afresh with its grade and status as the whole call leaves them"
-							)
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.gen(function* () {
+					k.note(c.grading)
+					k.note(c.recorded)
+					k.note(c.grades)
+					k.note(c.read)
+					const fx = yield* installWrites(build("CarriedReads").schema, "carriedreads", {
+						programs: {},
+						writes: programWrites(build("CarriedReads").schema, {
+							change: changeOf(build("CarriedReads"), c)
+						}),
+						logins: () => []
+					})
+					const b = build(fx.installed.declared)
+					const names = namesOf(fx.installed)
+					const column = (relation: typeof Attempt | typeof Graded, field: string) =>
+						quoteIdent(names.columnIdent(relation, field))
+					yield* owner(
+						`INSERT INTO ${names.table(Attempt)} (${column(Attempt, "child")}, ${column(Attempt, "n")}) VALUES ${Arr.join(
+							Arr.map(storedAttempts, (a) => `(${a.child}, ${a.n})`),
+							", "
+						)}`,
+						`INSERT INTO ${names.table(Graded)} (${column(Graded, "child")}, ${column(Graded, "n")}, ${column(Graded, "score")}) VALUES ${Arr.join(
+							Arr.map(storedGrades, (g) => `(${g.child}, ${g.n}, ${g.score})`),
+							", "
+						)}`
+					)
+					const db = yield* openFull(fx, b.schema)
+					const observed = yield* observedChange(db, changeOf(b, c), attemptLabel, {
+						kind: "none"
+					})
+					const fills = Arr.some(observed.statements, (s) => carrierFills(s.ast).size > 0)
+					assert.ok(
+						!fills || carried(c),
+						"the read-back rides the attempts' statement where it reads no state that statement or a later one writes: no statement of the flight fills a carrier"
+					)
+					k.note(fills ? "carried to the end of the write" : "riding the attempts' statement")
+					const applied = yield* observed.apply({})
+					const outcome = applied.value
+					const reads =
+						outcome.kind === "accepted" || outcome.kind === "no-change"
+							? outcome.reads
+							: assert.fail(`the call commits, not ${outcome.kind}`)
+					const written = reads["written"]
+					assertThat(
+						Arr.map(Arr.isArray(written) ? written : [], rowText),
+						multisetOf(modelOf(c)),
+						"written reads each attempt the call recorded afresh with its grade and status as the whole call leaves them"
+					)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

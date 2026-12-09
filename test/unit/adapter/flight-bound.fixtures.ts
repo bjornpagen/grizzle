@@ -458,12 +458,10 @@ export const boundCallOf = (
 					readOnly
 				),
 				(both) =>
-					Effect.asVoid(
-						Effect.fromResult(
-							Result.flatMap(both.framed, (opened) =>
-								Result.flatMap(opened.made, (made) => made.second)
-							)
-						)
+					both.framed.pipe(
+						Result.flatMap((opened) => Result.flatMap(opened.made, (made) => made.second)),
+						Effect.fromResult,
+						Effect.asVoid
 					)
 			)
 		case "framed":

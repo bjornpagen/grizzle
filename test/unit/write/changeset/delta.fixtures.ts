@@ -127,11 +127,9 @@ export const entriesOf = <V>(
 export const tagsOf = <T>(tags: ReadonlyArray<T>, identity: FactTexts): T => {
 	const id = modelId(identity)
 	return defined(
-		Option.getOrUndefined(
-			Option.flatMap(
-				Arr.findFirstIndex(universe, (u) => u === id),
-				(at) => Option.fromUndefinedOr(tags[at])
-			)
+		Arr.findFirstIndex(universe, (u) => u === id).pipe(
+			Option.flatMap((at) => Option.fromUndefinedOr(tags[at])),
+			Option.getOrUndefined
 		),
 		`the tags of ${id}`
 	)

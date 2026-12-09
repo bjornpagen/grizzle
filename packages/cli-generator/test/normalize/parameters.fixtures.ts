@@ -1297,10 +1297,13 @@ export const actualOf = (sketch: ParameterSketch) =>
 		const outcome: ParameterModelOutcome["outcome"] = Exit.match(single, {
 			onFailure: (cause) => ({
 				kind: "unreadable",
-				reason: Option.match(Cause.findErrorOption(cause), {
-					onNone: () => "died",
-					onSome: (error) => error.reason
-				})
+				reason: cause.pipe(
+					Cause.findErrorOption,
+					Option.match({
+						onNone: () => "died",
+						onSome: (error) => error.reason
+					})
+				)
 			}),
 			onSuccess: (found): ParameterModelOutcome["outcome"] => {
 				switch (found._tag) {

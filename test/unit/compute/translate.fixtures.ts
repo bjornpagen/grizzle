@@ -19,7 +19,7 @@ import {
 	steeredAt,
 	type Steered
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Formatter, Record as Rec } from "effect"
+import { Array as Arr, Formatter, Number as Num, Record as Rec } from "effect"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { compiledExpr, sqlNull, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
@@ -147,7 +147,8 @@ const translationCase: Gen<TranslationCase> = (source) => ({
 })
 
 /** The ASCII capitals, which lowerAscii lowers, and nothing else. */
-export const isAsciiCapital = (c: number): boolean => c >= 0x41 && c <= 0x5a
+export const isAsciiCapital = (c: number): boolean =>
+	Num.between(c, { minimum: 0x41, maximum: 0x5a })
 
 /** One case of the image search: a family, its pattern and flags, a map over its alphabet, and the texts probed. */
 interface ImageCase {

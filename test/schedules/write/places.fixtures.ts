@@ -214,12 +214,9 @@ export interface Stored {
 
 export const addedTo = (outcome: WriteAnswer<WriteOutcome<unknown>>): bigint =>
 	outcome._tag === "accepted"
-		? Option.getOrElse(
-				Option.map(
-					Arr.findFirst(outcome.counts, (c) => c.relation === "Session"),
-					(c) => c.added
-				),
-				() => 0n
+		? Arr.findFirst(outcome.counts, (c) => c.relation === "Session").pipe(
+				Option.map((c) => c.added),
+				Option.getOrElse(() => 0n)
 			)
 		: 0n
 

@@ -86,16 +86,16 @@ export const aQuerysRecordsReadBackExactlyTheRowsTheQueryDelivered = property.ex
 		check:
 			({ substrate }, notes: Case<RecordsFeature>) =>
 			(c) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.map(attachedCase(c), () => {
-							for (const feature of reached(c)) {
-								notes.note(feature)
-							}
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.map(attachedCase(c), () => {
+					for (const feature of reached(c)) {
+						notes.note(feature)
+					}
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "second-implementation",

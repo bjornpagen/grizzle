@@ -117,14 +117,15 @@ export const proofRowsOf = (
 	statements: ProofStatements
 ): Effect.Effect<ReadonlyArray<ProofRow>, ApartFailure | ServerError> =>
 	Effect.flatMap(m.apart([oneShotStatement(statements.rows.text, [])]), (answers) =>
-		Effect.fromResult(
-			Result.map(sentAnswer(answers, 0), (outcome) =>
+		sentAnswer(answers, 0).pipe(
+			Result.map((outcome) =>
 				Arr.map(outcome.rows, ([object, ddl, description]) => ({
 					object: defined(object, "a proof's object"),
 					ddl: defined(ddl, "a proof's digest"),
 					description: defined(description, "a proof's description")
 				}))
-			)
+			),
+			Effect.fromResult
 		)
 	)
 

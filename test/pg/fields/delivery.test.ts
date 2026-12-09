@@ -64,95 +64,80 @@ export const aDeliveryAtChunkBoundariesReadsBackEveryRowStoredInTheStatementsOrd
 			({ blobs }, c: Case<Feature>) =>
 			(d: Drawn) =>
 				Effect.flatMap(blobs, (taken) =>
-					Effect.provideService(
-						Effect.scoped(
-							Effect.gen(function* () {
-								for (const feature of notes(d)) {
-									c.note(feature)
-								}
-								const o = yield* openedIn(Blobs, {}, blobsInstall, taken)
-								const s = yield* Substrate
-								if (d.rows.length > 0) {
-									yield* Effect.gen(function* () {
-										const db = yield* Db.open(o.served.login.roles.app, {})
-										const outcome = yield* db.workload.write.once({
-											params: {},
-											facts: { insert: { Blob: d.rows } }
-										})
-										assert.equal(outcome._tag, "accepted", "every row is written")
-									}).pipe(
-										(body) =>
-											Effect.flatMap(Layer.build(o.served.layer), (context) =>
-												Effect.provideContext(body, context)
-											),
-										Effect.scoped
-									)
-								}
-								const names = namesOf(o.installed).installation.names
-								const stored = names.relation(Blob.name)
-								const column = (field: string) => names.column(Blob.name, field)
-								const supply = new NameSupply({ relationStart: 0, columnStart: 1 })
-								const r = supply.relation({ kind: "internal", purpose: "stored blobs" })
-								const read = deliveredRows(
-									{
-										kind: "select",
-										with: undefined,
-										body: provedCore(
-											"keyed",
-											Arr.map(["id", "a", "b", "t"], (field) =>
-												targetAs(col(r, column(field)), field)
-											),
-											[table(stored.schema, stored.name, r)],
-											undefined
-										),
-										orderBy: d.ordered ? [desc(col(r, column("id")))] : [],
-										limit: d.limit === undefined ? undefined : lit.int(d.limit, types.bigint),
-										offset: undefined
-									},
-									columns,
-									[],
-									supply,
-									d.chunkLength
-								)
-								const owner = yield* s.session(ownerSession())
-								const values = yield* owner.values(
-									emitText(read, supply.map(), costChosen).text,
-									[]
-								)
-								const answer = Arr.map(values, (row) => Arr.map(row, answered))
-								const delivery = deliveryOfColumns(columns)
-								const strict = strictDelivered(delivery, answer, d.chunkLength)
-								if (Result.isFailure(strict)) {
-									throw new Error(`the answer is no delivery of its columns: ${strict.failure}`)
-								}
-								const library = assembledIn(delivery, outputRows(answer), d.chunkLength)
-								const byId = Order.mapInput(Order.Number, (row: Stored) => row.id)
-								const descending = Arr.reverse(Arr.sort(d.rows, byId))
-								const expected = !d.ordered
-									? d.rows
-									: d.limit === undefined
-										? descending
-										: Arr.take(descending, d.limit)
-								const keyOf = (cells: ReadonlyArray<unknown>): number => Number(cells[0])
-								const got = d.ordered
-									? library
-									: Arr.sort(library, Order.mapInput(Order.Number, keyOf))
-								assert.equal(got.length, expected.length, "one delivered row per row read")
-								for (const [cells, row] of Arr.zip(got, expected)) {
-									const [id, a, b, t] = cells
-									assert.ok(typeof id === "string" && Number(id) === row.id, "the id")
-									assert.ok(a instanceof Uint8Array && sameBytes(a, row.a), "the first bytes value")
-									assert.ok(
-										b instanceof Uint8Array && sameBytes(b, row.b),
-										"the second bytes value"
-									)
-									assert.ok(t === row.t, "the text")
-								}
-							})
-						),
-						Substrate,
-						taken.substrate
-					)
+					Effect.gen(function* () {
+						for (const feature of notes(d)) {
+							c.note(feature)
+						}
+						const o = yield* openedIn(Blobs, {}, blobsInstall, taken)
+						const s = yield* Substrate
+						if (d.rows.length > 0) {
+							yield* Effect.gen(function* () {
+								const db = yield* Db.open(o.served.login.roles.app, {})
+								const outcome = yield* db.workload.write.once({
+									params: {},
+									facts: { insert: { Blob: d.rows } }
+								})
+								assert.equal(outcome._tag, "accepted", "every row is written")
+							}).pipe(
+								(body) =>
+									o.served.layer.pipe(
+										Layer.build,
+										Effect.flatMap((context) => Effect.provideContext(body, context))
+									),
+								Effect.scoped
+							)
+						}
+						const names = namesOf(o.installed).installation.names
+						const stored = names.relation(Blob.name)
+						const column = (field: string) => names.column(Blob.name, field)
+						const supply = new NameSupply({ relationStart: 0, columnStart: 1 })
+						const r = supply.relation({ kind: "internal", purpose: "stored blobs" })
+						const read = deliveredRows(
+							{
+								kind: "select",
+								with: undefined,
+								body: provedCore(
+									"keyed",
+									Arr.map(["id", "a", "b", "t"], (field) => targetAs(col(r, column(field)), field)),
+									[table(stored.schema, stored.name, r)],
+									undefined
+								),
+								orderBy: d.ordered ? [desc(col(r, column("id")))] : [],
+								limit: d.limit === undefined ? undefined : lit.int(d.limit, types.bigint),
+								offset: undefined
+							},
+							columns,
+							[],
+							supply,
+							d.chunkLength
+						)
+						const owner = yield* s.session(ownerSession())
+						const values = yield* owner.values(emitText(read, supply.map(), costChosen).text, [])
+						const answer = Arr.map(values, (row) => Arr.map(row, answered))
+						const delivery = deliveryOfColumns(columns)
+						const strict = strictDelivered(delivery, answer, d.chunkLength)
+						if (Result.isFailure(strict)) {
+							throw new Error(`the answer is no delivery of its columns: ${strict.failure}`)
+						}
+						const library = assembledIn(delivery, outputRows(answer), d.chunkLength)
+						const byId = Order.mapInput(Order.Number, (row: Stored) => row.id)
+						const descending = Arr.reverse(Arr.sort(d.rows, byId))
+						const expected = !d.ordered
+							? d.rows
+							: d.limit === undefined
+								? descending
+								: Arr.take(descending, d.limit)
+						const keyOf = (cells: ReadonlyArray<unknown>): number => Number(cells[0])
+						const got = d.ordered ? library : Arr.sort(library, Order.mapInput(Order.Number, keyOf))
+						assert.equal(got.length, expected.length, "one delivered row per row read")
+						for (const [cells, row] of Arr.zip(got, expected)) {
+							const [id, a, b, t] = cells
+							assert.ok(typeof id === "string" && Number(id) === row.id, "the id")
+							assert.ok(a instanceof Uint8Array && sameBytes(a, row.a), "the first bytes value")
+							assert.ok(b instanceof Uint8Array && sameBytes(b, row.b), "the second bytes value")
+							assert.ok(t === row.t, "the text")
+						}
+					}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
 				),
 		oracle: { kind: "second-implementation", name: "the drawn rows themselves" },
 		kept: [],

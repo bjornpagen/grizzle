@@ -588,15 +588,13 @@ const rebuiltRead = (
 		`the rebuilt query's rows bind\n${printCase(c)}`
 	)
 	note("rebuilt: refused")
-	if (
-		!(
-			read.query.heading.length > 0 &&
-			read.query.attachments.length === 0 &&
-			read.query.delivery.kind === "set" &&
-			read.params.length === 0 &&
-			read.relations.length === 0
-		)
-	) {
+	if (!(
+		read.query.heading.length > 0 &&
+		read.query.attachments.length === 0 &&
+		read.query.delivery.kind === "set" &&
+		read.params.length === 0 &&
+		read.relations.length === 0
+	)) {
 		return
 	}
 	const importing = (source: unknown) => (r: RuleValue) => {

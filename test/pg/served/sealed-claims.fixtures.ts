@@ -96,7 +96,7 @@ export const attempts = [
 export type Attempt = (typeof attempts)[number]
 
 /** What the session's insert meets: the post stored, or a refusal, by its SQLSTATE and, for a claims one, its DETAIL. */
-export type Outcome =
+type Outcome =
 	| { readonly kind: "stored" }
 	| { readonly kind: "refused"; readonly sqlstate: string; readonly detail: string | undefined }
 

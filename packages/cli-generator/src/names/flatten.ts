@@ -287,7 +287,7 @@ const scalarOf = (types: ReadonlyArray<string>): ScalarType | undefined => {
  * What a stored parameter schema's walk declares (design 6.1): an array, with the scalar type its `items` declare (the
  * first `items` among the walk's schemas, walked in turn), or a scalar type; either is none when the walk names none.
  */
-export type ValueShape =
+type ValueShape =
 	| { readonly _tag: "Array"; readonly items: ScalarType | undefined }
 	| { readonly _tag: "Scalar"; readonly type: ScalarType | undefined }
 

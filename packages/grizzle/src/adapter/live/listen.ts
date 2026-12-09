@@ -81,10 +81,13 @@ export interface Leadership {
 const endedBy = (exit: Exit.Exit<never, LeaderReason>): LeaderReason =>
 	Exit.isSuccess(exit)
 		? exit.value
-		: Result.match(Cause.findError(exit.cause), {
-				onSuccess: (reason) => reason,
-				onFailure: (cause) => new LeaderDied({ cause })
-			})
+		: exit.cause.pipe(
+				Cause.findError,
+				Result.match({
+					onSuccess: (reason) => reason,
+					onFailure: (cause) => new LeaderDied({ cause })
+				})
+			)
 
 /**
  * `run`, a candidacy, started in `scope` where none runs, and nothing where one does. The leadership is taken from the
@@ -103,18 +106,16 @@ export const leading = (
 			return Effect.void
 		}
 		leadership.running = true
-		return Effect.asVoid(
-			Effect.forkIn(
-				Effect.exit(
-					Effect.onExit(run, (exit) =>
-						Effect.sync(() => {
-							leadership.running = false
-							leadership.sink?.lost(new LeaderFailed({ reason: endedBy(exit) }))
-						})
-					)
-				),
-				scope
-			)
+		return run.pipe(
+			Effect.onExit((exit) =>
+				Effect.sync(() => {
+					leadership.running = false
+					leadership.sink?.lost(new LeaderFailed({ reason: endedBy(exit) }))
+				})
+			),
+			Effect.exit,
+			Effect.forkIn(scope),
+			Effect.asVoid
 		)
 	})
 
@@ -150,11 +151,12 @@ export const heardInvalidation = (seen: SlotSeen, before: WalPosition): SlotTurn
 			return {
 				seen: {
 					kind: "unchecked",
-					heard: Option.some(
-						Option.match(seen.heard, {
+					heard: seen.heard.pipe(
+						Option.match({
 							onNone: () => before,
 							onSome: (earlier) => (earlier > before ? earlier : before)
-						})
+						}),
+						Option.some
 					)
 				},
 				lost: false

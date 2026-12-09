@@ -5,7 +5,7 @@
  * Every summary keeps its sample count beside nearest-rank percentiles, so a p99 over three samples reads as what it
  * is, the largest of three, and never as a tail measurement. Times are milliseconds rounded to microseconds.
  */
-import { Array as Arr, Order, Record as Rec } from "effect"
+import { Array as Arr, Number as Num, Order, Record as Rec } from "effect"
 export interface Summary {
 	readonly n: number
 	readonly min: number
@@ -16,7 +16,7 @@ export interface Summary {
 	readonly mean: number
 }
 
-const round = (x: number): number => Math.round(x * 1000) / 1000
+const round = (x: number): number => Num.round(x, 3)
 
 /**
  * The nearest-rank percentile of sorted samples: the smallest sample with at least p percent of the samples at or below
@@ -30,7 +30,7 @@ const nearestRank = (sorted: ReadonlyArray<number>, p: number): number => {
 		throw new Error(`nearestRank: percentile ${p} outside (0, 100]`)
 	}
 	const rank = Math.ceil((p / 100) * sorted.length)
-	return sampleAt(sorted, Math.min(sorted.length, Math.max(1, rank)) - 1)
+	return sampleAt(sorted, Num.clamp(rank, { minimum: 1, maximum: sorted.length }) - 1)
 }
 
 /** The sample at index i of nonempty samples. */
@@ -53,7 +53,7 @@ export const summarize = (samples: ReadonlyArray<number>): Summary => {
 		}
 	}
 	const sorted = Arr.sort(samples, Order.Number)
-	const total = Arr.reduce(sorted, 0, (sum, s) => sum + s)
+	const total = Num.sumAll(sorted)
 	return {
 		n: sorted.length,
 		min: round(sampleAt(sorted, 0)),

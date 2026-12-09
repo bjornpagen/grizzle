@@ -311,22 +311,22 @@ export const runSeek = (seat: Seat, seek: Seek, note: (f: SeekFeature) => void) 
 			assert.deepEqual(bySeek, host, `${at}: the range finds the references that end with it`)
 			assert.deepEqual(byTest, host, `${at}: the suffix test finds them too`)
 			yield* seat.session.begin
-			const plan = yield* Effect.ensuring(
-				Effect.andThen(
-					seat.session.query(
-						"SELECT pg_catalog.set_config('pg_plan_advice.advice', $1::text, true)",
-						[`INDEX_SCAN(r1 ${suffixIndex})`]
+			const plan = yield* seat.session
+				.query("SELECT pg_catalog.set_config('pg_plan_advice.advice', $1::text, true)", [
+					`INDEX_SCAN(r1 ${suffixIndex})`
+				])
+				.pipe(
+					Effect.andThen(
+						explainServerStatement(
+							seat.session,
+							`SELECT ${id} FROM ${ref} AS r1 WHERE ${range}`,
+							[suffix],
+							"generic",
+							{ serialize: { kind: "off" }, wal: false, verbose: false }
+						)
 					),
-					explainServerStatement(
-						seat.session,
-						`SELECT ${id} FROM ${ref} AS r1 WHERE ${range}`,
-						[suffix],
-						"generic",
-						{ serialize: { kind: "off" }, wal: false, verbose: false }
-					)
-				),
-				Effect.ignore(seat.session.rollback)
-			)
+					Effect.ensuring(Effect.ignore(seat.session.rollback))
+				)
 			const scans = Arr.filter(Arr.fromIterable(planNodes(plan.plan)), (n) =>
 				Option.isSome(n.relation)
 			)

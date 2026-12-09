@@ -134,10 +134,12 @@ export const aFolderIsCompleteOnceItsLastFileIsRecordedWhicheverOrdinalsItsFiles
 		check:
 			({ substrate }, cx: Case<OrdinalsFeature>) =>
 			(c) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(walkOrdinals(c, cx.note)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				walkOrdinals(c, cx.note).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

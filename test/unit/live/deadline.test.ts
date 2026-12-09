@@ -54,13 +54,9 @@ export const theLeadersStreamDeadlineAStreamEndsWithReplicationSilentExactlyOnce
 									"a timeout of 0 sets no deadline, and any other its milliseconds"
 								)
 								const started = yield* Deferred.make<() => void>()
-								const watched = yield* Effect.forkChild(
-									Effect.flip(
-										deadlined(deadline, (heard) =>
-											Effect.andThen(Deferred.succeed(started, heard), Effect.never)
-										)
-									)
-								)
+								const watched = yield* deadlined(deadline, (heard) =>
+									started.pipe(Deferred.succeed(heard), Effect.andThen(Effect.never))
+								).pipe(Effect.flip, Effect.forkChild)
 								const heard = yield* Deferred.await(started)
 								const standing = (claim: string): void => {
 									assert.equal(watched.pollUnsafe(), undefined, claim)

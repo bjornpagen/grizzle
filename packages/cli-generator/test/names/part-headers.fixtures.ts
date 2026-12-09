@@ -17,7 +17,7 @@ type HeaderType = "boolean" | "integer" | "string" | "string list"
 type HeaderName = "X-Tag" | "2x" | "~"
 
 /** One case: the header's name and its type under each of the two media. */
-export type PartHeaderCase = Readonly<{ name: HeaderName; first: HeaderType; second: HeaderType }>
+type PartHeaderCase = Readonly<{ name: HeaderName; first: HeaderType; second: HeaderType }>
 
 const headerType = element<HeaderType>(["boolean", "integer", "string", "string list"])
 
@@ -62,7 +62,7 @@ const documentOf = (c: PartHeaderCase): Json =>
 	})
 
 /** What the plan gives the header: its flags (name, whether boolean, the media it applies to), refusals and notices. */
-export type PartHeaderPlan = Readonly<{
+type PartHeaderPlan = Readonly<{
 	flags: ReadonlyArray<readonly [name: string, boolean: boolean, media: ReadonlyArray<string>]>
 	refusals: ReadonlyArray<string>
 	notices: ReadonlyArray<string>

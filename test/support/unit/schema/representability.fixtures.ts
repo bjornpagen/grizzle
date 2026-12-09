@@ -13,7 +13,15 @@ import {
 	map,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, Order, pipe, Record as Rec, String as Str } from "effect"
+import {
+	Array as Arr,
+	Number as Num,
+	Option,
+	Order,
+	pipe,
+	Record as Rec,
+	String as Str
+} from "effect"
 import { settled } from "#compiler/core/canonical.ts"
 import { vectorMaxDimensions } from "#compiler/ir/carriers.ts"
 import { type ExprDesc, type FieldDesc, fieldTypes } from "#compiler/ir/desc.ts"
@@ -573,7 +581,7 @@ const holdsAt = (c: LengthForm, length: number): boolean => {
 		case "compare":
 			return c.mirrored ? compares(c.op, c.n, length) : compares(c.op, length, c.n)
 		case "between":
-			return c.low <= length && length <= c.high
+			return Num.between(length, { minimum: c.low, maximum: c.high })
 		case "in":
 			return c.values.includes(length)
 		case "or":

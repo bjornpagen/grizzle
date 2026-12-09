@@ -49,8 +49,8 @@ export const aFullRolesDeclaredContextsAreWhatItsServedDbDecodesFromTheTokenSoAP
 		check:
 			({ sittings }, cx: Case<ContextsFeature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(sittings, (taken) =>
+				sittings.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
@@ -130,7 +130,8 @@ export const aFullRolesDeclaredContextsAreWhatItsServedDbDecodesFromTheTokenSoAP
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

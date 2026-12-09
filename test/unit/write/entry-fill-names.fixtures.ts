@@ -35,7 +35,7 @@ export const contextFieldGen: Gen<ContextFieldName> = element<ContextFieldName>(
 
 /** What the entry's head field writing T's x is named: apart from every context field, or as the session's field is
  * spelt after its context, `Session_<field>`. */
-export type HeadName = "apart" | "after the context's field"
+type HeadName = "apart" | "after the context's field"
 
 /** T(doc, x), open in unit Doc; the entry writes x and fixes doc to the session's field. */
 const T = relation("T", { doc: int4, x: int4 }, ["doc", "x"])

@@ -113,7 +113,7 @@ const byPath = Order.mapInput(Order.String, (entry: ManifestEntry) => entry.path
 const entryOf = (file: File) =>
 	Effect.map(sha256Hex(file.content), (sha256): ManifestEntry => ({
 		path: defined(
-			Option.getOrUndefined(Result.getSuccess(outputPath(file.path))),
+			outputPath(file.path).pipe(Result.getSuccess, Option.getOrUndefined),
 			"a drawn path is an OutputPath"
 		),
 		sha256,

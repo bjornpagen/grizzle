@@ -51,21 +51,19 @@ export const writeOracle = property.explore(perturbedRunGen, {
 	check:
 		({ substrate }, c: Case<WriteOracleFeature>) =>
 		([[w, perturbation, restorage], resolved]) =>
-			Effect.provideServiceEffect(
-				Effect.scoped(
-					runWrite(w, resolved, c).pipe(
-						Effect.provideService(CurrentPerturbation, perturbation),
-						Effect.provideService(CurrentRestorage, restorage)
-					)
-				).pipe(
-					Effect.mapError((e) =>
-						isPerturbed(perturbation)
-							? new CaseFailed({ report: `${e.report}\n${printPerturbation(perturbation)}` })
-							: e
-					)
+			runWrite(w, resolved, c).pipe(
+				Effect.provideService(CurrentPerturbation, perturbation),
+				Effect.provideService(CurrentRestorage, restorage),
+				Effect.scoped,
+				Effect.mapError((e) =>
+					isPerturbed(perturbation)
+						? new CaseFailed({ report: `${e.report}\n${printPerturbation(perturbation)}` })
+						: e
 				),
-				Substrate,
-				Effect.map(substrate, (taken) => taken.substrate)
+				Effect.provideServiceEffect(
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				)
 			),
 	oracle: {
 		kind: "second-implementation",
@@ -224,8 +222,8 @@ export const writeOracle = property.explore(perturbedRunGen, {
 		},
 		{
 			file: "packages/grizzle/src/adapter/apply/run.ts",
-			original: "\t\t\t\t...statements,\n",
-			replacement: "\t\t\t\t...statements.slice(0, -1),\n",
+			original: "\t\t...statements,\n\t\toneShotStatement(unmatched.sql, [])\n",
+			replacement: "\t\t...statements.slice(0, -1),\n\t\toneShotStatement(unmatched.sql, [])\n",
 			why: "The diagnosis of a refusal at COMMIT sends the write's statements before its last one, not through it: its witness query reads a state the write's last statement never reached, so a deferred containment the final state breaks is witnessed by no row or by another, where the expectation is the primary key of a source fact naming no target fact."
 		},
 		{

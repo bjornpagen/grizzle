@@ -220,7 +220,12 @@ const dropCase = (k: Box, c: Case<RoleDropFeature>, own: Scope.Scope) =>
 			observe:
 				k.drop === "migration"
 					? Option.some((i: number) =>
-							i === 0 ? Effect.orDie(Effect.map(opening, (o) => void opened.push(o))) : Effect.void
+							i === 0
+								? opening.pipe(
+										Effect.map((o) => void opened.push(o)),
+										Effect.orDie
+									)
+								: Effect.void
 						)
 					: Option.none()
 		})

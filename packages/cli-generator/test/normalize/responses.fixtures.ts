@@ -11,7 +11,15 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	Number as Num,
+	Option,
+	Order,
+	Record as Rec,
+	String as Str
+} from "effect"
 import type { SpecLine } from "#model/spec-section.ts"
 import { dispatchOrder, normalizeResponses, precedenceOrder } from "#normalize/responses.ts"
 import { documentAt, entryText, lineGen, resolvedAt, token } from "#test/support/normalizing.ts"
@@ -438,7 +446,7 @@ const classify = (text: string): Classified => {
 	}
 	if (threeDigits.test(text)) {
 		const code = Number(text)
-		return code >= 100 && code <= 599
+		return Num.between(code, { minimum: 100, maximum: 599 })
 			? { kind: "case", key: { _tag: "Code", code } }
 			: { kind: "refused", code: "RSS-10/status-out-of-range" }
 	}

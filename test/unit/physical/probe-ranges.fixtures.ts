@@ -157,12 +157,13 @@ export const probeReadsOf = (shape: Shape): ReadonlyArray<ProbeRead> => {
 				alias,
 				equal,
 				ranged,
-				index: Option.getOrUndefined(
-					Option.map(index, (x) => ({
+				index: index.pipe(
+					Option.map((x) => ({
 						name: x.index.name,
 						keys: Arr.map(x.keys, (k) => keyTermText(k.column)),
 						unique: x.unique
-					}))
+					})),
+					Option.getOrUndefined
 				)
 			}
 		})

@@ -67,8 +67,8 @@ export const aTextsPiecesAtASeparatorAreJavaScriptsSplitOfItAndItsRestAfterAPref
 		check:
 			({ fixture }, k: Case<SplitFeature>) =>
 			(c: SplitCase) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(Splits, {}, splitsInstall, taken)
@@ -146,7 +146,8 @@ export const aTextsPiecesAtASeparatorAreJavaScriptsSplitOfItAndItsRestAfterAPref
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

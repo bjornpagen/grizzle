@@ -33,7 +33,7 @@ type Place = "component" | "extension"
  * A requirement in the list `at`, naming by `form` the scheme `key` of `home`, standing at `place`; `both` when the
  * other document holds a scheme `key` there too. The entry's `key` is http bearer, the member's an apiKey header.
  */
-export type SchemeSketch = Readonly<{
+type SchemeSketch = Readonly<{
 	home: Home
 	form: Form
 	place: Place
@@ -116,7 +116,7 @@ const memberOf = (sketch: SchemeSketch): Json =>
 type SchemeModel = readonly [name: string, document: string, pointer: string, type: string]
 
 /** The diagnostic codes, each with its document; the schemes; and the operation's alternatives, each its schemes. */
-export type SchemesModel = Readonly<{
+type SchemesModel = Readonly<{
 	codes: ReadonlyArray<readonly [code: string, document: string]>
 	schemes: ReadonlyArray<SchemeModel>
 	alternatives: Option.Option<ReadonlyArray<ReadonlyArray<string>>>

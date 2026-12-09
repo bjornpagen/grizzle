@@ -411,7 +411,7 @@ const selectionText = (fields: Fields): string =>
 
 /** A case's deleteWhere call, as the program writes it after `ChangeSet.empty(<over>)`. */
 export const callText = (c: DeleteWhereCase): string =>
-	`.deleteWhere({ ${c.subject}: ${selectionText(Option.getOrThrow(fieldsOf(c)))} })`
+	`.deleteWhere({ ${c.subject}: ${fieldsOf(c).pipe(Option.getOrThrow, selectionText)} })`
 
 /** Whether a case's deleteWhere is over the role. */
 export const overText = (c: DeleteWhereCase): string => overOf(c.subject)

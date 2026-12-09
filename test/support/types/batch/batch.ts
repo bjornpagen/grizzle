@@ -251,11 +251,12 @@ const signatureAt = (errors: ReadonlyArray<ErrorDiagnostic>, at: FileLine): Read
 		Arr.dedupe(
 			Arr.filterMap(errors, (e) =>
 				e.file === at.file && e.line === at.line
-					? Result.succeed(
-							Option.match(refusalFragment(e.text), {
+					? refusalFragment(e.text).pipe(
+							Option.match({
 								onNone: () => e.code,
 								onSome: (printed) => `${e.code} ${printed}`
-							})
+							}),
+							Result.succeed
 						)
 					: Result.failVoid
 			)
@@ -530,10 +531,10 @@ const attribute = (
 		const unattributed: Array<string> = []
 		const slot = (owner: Owner): number => (owner.kind === "batch" ? count : owner.at)
 		for (const { diagnostic, lines } of printedOrder(diagnostics, hostAt(dir))) {
-			const named = yield* Effect.option(
-				Effect.flatMap(Effect.fromOption(Option.fromUndefinedOr(diagnostic.fileName)), (name) =>
-					fs.realPath(name)
-				)
+			const named = yield* Option.fromUndefinedOr(diagnostic.fileName).pipe(
+				Effect.fromOption,
+				Effect.flatMap((name) => fs.realPath(name)),
+				Effect.option
 			)
 			const file = Option.flatMap(named, (real) => Option.fromUndefinedOr(files.get(real)))
 			const line = Option.map(Option.fromUndefinedOr(diagnostic.startPosition), (at) => at.line + 1)

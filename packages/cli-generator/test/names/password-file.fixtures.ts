@@ -196,12 +196,9 @@ export const plannedOf = (c: SecretCase) =>
 					: []
 			)
 		)
-		const content = Option.getOrElse(
-			Option.map(
-				Arr.findFirst(output.files, (file) => file.path === "src/cli/logins.ts"),
-				(file) => Str.replaceAll(blanks, " ")(file.content)
-			),
-			() => ""
+		const content = Arr.findFirst(output.files, (file) => file.path === "src/cli/logins.ts").pipe(
+			Option.map((file) => Str.replaceAll(blanks, " ")(file.content)),
+			Option.getOrElse(() => "")
 		)
 		const planned: Planned = {
 			flags: Arr.sort(

@@ -37,8 +37,8 @@ export const anImportOfAQueryMatchingAContextIsReadInTheSessionThatRunsItSoTwoSe
 		check:
 			({ gates }, k: Case<GatesFeature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(gates, (taken) =>
+				gates.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								k.noteAll(featuresOf(c))
@@ -46,14 +46,13 @@ export const anImportOfAQueryMatchingAContextIsReadInTheSessionThatRunsItSoTwoSe
 								const served = yield* servedFixture(m, gatesAt(m.declared).desk)
 								return yield* Effect.gen(function* () {
 									const open = (subject: Subject) =>
-										Effect.flatMap(
-											Effect.result(
-												Db.open(served.login.roles.staff, { token: tokenOf({ sub: subject }) })
-											),
-											(opened) =>
+										Db.open(served.login.roles.staff, { token: tokenOf({ sub: subject }) }).pipe(
+											Effect.result,
+											Effect.flatMap((opened) =>
 												Result.isFailure(opened)
 													? Effect.die(`${subject}'s token was refused: ${opened.failure.message}`)
 													: Effect.succeed(opened.success)
+											)
 										)
 									const first = yield* open(c.first)
 									const second = yield* open(c.second)
@@ -81,7 +80,8 @@ export const anImportOfAQueryMatchingAContextIsReadInTheSessionThatRunsItSoTwoSe
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

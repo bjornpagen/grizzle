@@ -203,10 +203,12 @@ const main = Effect.gen(function* () {
 	yield* Console.log(table(settings, t.total, "self time by function", t.selfFn))
 	yield* Console.log(table(settings, t.total, "inclusive time by function", t.inclusive))
 	yield* Effect.forEach(
-		Option.toArray(settings.callees),
+		settings.callees.pipe(Option.toArray),
 		(c) => Console.log(table(settings, t.total, `callees of ${c}`, t.callees)),
-		{ discard: true }
+		{
+			discard: true
+		}
 	)
 })
 
-runDevtool(Effect.as(main, 0))
+main.pipe(Effect.as(0), runDevtool)

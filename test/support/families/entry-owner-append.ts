@@ -20,13 +20,13 @@ import { Array as Arr } from "effect"
 export type Mutability = "immutable" | "mutable"
 
 /** How the writer inserts Owner: whole, or through the query entry MyOwner, which fixes `by` to the session's sub. */
-export type OwnerPath = "whole" | "entry"
+type OwnerPath = "whole" | "entry"
 
 /** What the write appends to Owner's families: Members inserted whole, or Lines nested under an inserted Sheet. */
-export type Appended = "members" | "nested lines"
+type Appended = "members" | "nested lines"
 
 /** Where the members go: the owner's own stratum, or a stratum after it (ChangeSet.sequence). */
-export type Placement = "together" | "later"
+type Placement = "together" | "later"
 
 export interface AppendCase {
 	readonly mutability: Mutability

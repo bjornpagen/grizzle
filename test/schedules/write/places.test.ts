@@ -106,8 +106,8 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 		check:
 			({ rigged }, k: Case<PlaceFeature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(rigged, (taken) =>
+				rigged.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const s = yield* Substrate
@@ -176,7 +176,6 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 											facts: { insert: { Session: callRows("B", items, c.marks.B) } }
 										})
 										.pipe(writeAnswerOf, triedUntilAnswered)
-
 								const seeded = seededRows(c)
 								yield* rig.replace(
 									seeded.length === 0
@@ -298,7 +297,8 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",
@@ -330,8 +330,8 @@ export const aDeleteOfAPlacesWholeGroupsDeletesTheirHeadsSoEachClearedGroupStamp
 		check:
 			({ rigged }, k: Case<ClearingFeature>) =>
 			(c: Clearing) =>
-				Effect.scoped(
-					Effect.flatMap(rigged, (taken) =>
+				rigged.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								k.noteAll(clearingFeatures(c))
@@ -433,7 +433,8 @@ export const aDeleteOfAPlacesWholeGroupsDeletesTheirHeadsSoEachClearedGroupStamp
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

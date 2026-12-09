@@ -86,4 +86,4 @@ const parseSyntax = Effect.fn("parseSyntax")(function* <I extends SyntaxInput>(
 export const withNativeSyntax = <I extends SyntaxInput, R>(
 	inputs: ReadonlyArray<I>,
 	analyze: (sources: ReadonlyArray<SyntaxSource<I>>) => R
-): R => Effect.runSync(Effect.scoped(Effect.map(parseSyntax(inputs), analyze)))
+): R => parseSyntax(inputs).pipe(Effect.map(analyze), Effect.scoped, Effect.runSync)

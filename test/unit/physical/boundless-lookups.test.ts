@@ -69,9 +69,9 @@ export const aStoredLookupOfOneColumnOfNoByteBoundReadsAHashIndexOnIt = property
 					(st) => st.kind === "createIndex" && st.method === "hash"
 				)
 				/** The composite type of the hash index's row key, none for a key of one column. */
-				const rowType = Option.flatMap(
-					Option.flatMap(indexAt, (at) => Arr.get(statements, at)),
-					(st) =>
+				const rowType = indexAt.pipe(
+					Option.flatMap((at) => Arr.get(statements, at)),
+					Option.flatMap((st) =>
 						st.kind === "createIndex"
 							? Arr.findFirst(st.keys, (k) =>
 									k.key.kind === "expr" &&
@@ -81,6 +81,7 @@ export const aStoredLookupOfOneColumnOfNoByteBoundReadsAHashIndexOnIt = property
 										: Option.none()
 								)
 							: Option.none()
+					)
 				)
 				const typeAt = Option.flatMap(rowType, (name) =>
 					Arr.findFirstIndex(

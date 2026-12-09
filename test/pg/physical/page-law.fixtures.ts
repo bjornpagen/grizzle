@@ -752,7 +752,7 @@ const measuredPages: ReadonlyMap<string, { readonly heap: number; readonly heigh
 	])
 
 /** The catalog the runs are judged over: each index's method, and each relation's pages, partial and GiST indexes. */
-export interface MeasuredCatalog {
+interface MeasuredCatalog {
 	readonly methods: IndexMethods
 	readonly pages: ReadonlyMap<string, RelationPages>
 }

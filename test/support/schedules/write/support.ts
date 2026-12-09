@@ -333,7 +333,10 @@ export const committedChanges = (
 	o: Opened,
 	role: ServerWriter
 ): Effect.Effect<ReadonlyMap<string, RoleChange>, OpenError> =>
-	Effect.map(Effect.fromResult(loadServed(o.rig.served.file, o.rig.served.name)), (loaded) => {
-		const served = roleNamed(loaded.roles, (r) => r.name, role)
-		return changesOf(served.members)
-	})
+	loadServed(o.rig.served.file, o.rig.served.name).pipe(
+		Effect.fromResult,
+		Effect.map((loaded) => {
+			const served = roleNamed(loaded.roles, (r) => r.name, role)
+			return changesOf(served.members)
+		})
+	)

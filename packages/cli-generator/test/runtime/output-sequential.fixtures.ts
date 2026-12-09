@@ -223,13 +223,16 @@ export const writtenIn = (dir: ScratchDir, written: Written) =>
 				ended: Exit.match(exit, {
 					onSuccess: () => "written",
 					onFailure: (cause) =>
-						Option.match(Cause.findErrorOption(cause), {
-							onNone: () => "a defect",
-							onSome: (error) =>
-								error._tag === "ResponseStreamError"
-									? `${error._tag} ${error.reason} ${error.itemIndex ?? -1}`
-									: error._tag
-						})
+						cause.pipe(
+							Cause.findErrorOption,
+							Option.match({
+								onNone: () => "a defect",
+								onSome: (error) =>
+									error._tag === "ResponseStreamError"
+										? `${error._tag} ${error.reason} ${error.itemIndex ?? -1}`
+										: error._tag
+							})
+						)
 				})
 			}
 			return outcome

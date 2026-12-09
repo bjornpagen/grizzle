@@ -1002,7 +1002,7 @@ export const worldGen: Aimed<World, (typeof membershipSituations)[number]> = aim
 })
 
 /** The documents base built as an application builds it, and the values its rules match. */
-const docsBuilt = await Effect.runPromise(Effect.orDie(buildBase(docsBase, "docs")))
+const docsBuilt = await buildBase(docsBase, "docs").pipe(Effect.orDie, Effect.runPromise)
 
 export const docsSources = sourcesOf(docsBuilt)
 

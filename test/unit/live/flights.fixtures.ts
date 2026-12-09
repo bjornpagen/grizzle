@@ -202,9 +202,10 @@ export const answerOf = (
 		events: Stream.Stream<E>,
 		errorOf: (event: E) => CallError | undefined
 	) =>
-		Effect.map(
-			Stream.runCollect(Stream.takeUntil(events, (e) => e._tag === "ready" || e._tag === "end")),
-			(all) => Arr.map(all, (e): Answered => ({ _tag: e._tag, error: errorOf(e) }))
+		events.pipe(
+			Stream.takeUntil((e) => e._tag === "ready" || e._tag === "end"),
+			Stream.runCollect,
+			Effect.map((all) => Arr.map(all, (e): Answered => ({ _tag: e._tag, error: errorOf(e) })))
 		)
 	switch (calls.shape) {
 		case "list":
@@ -223,11 +224,11 @@ export const onceOf = (
 ): Effect.Effect<Exit.Exit<void, CallError>> => {
 	switch (calls.shape) {
 		case "list":
-			return Effect.exit(Effect.asVoid(calls.once(input)))
+			return calls.once(input).pipe(Effect.asVoid, Effect.exit)
 		case "answeredList":
-			return Effect.exit(Effect.asVoid(calls.once(input)))
+			return calls.once(input).pipe(Effect.asVoid, Effect.exit)
 		case "write":
-			return Effect.exit(Effect.asVoid(calls.once(input)))
+			return calls.once(input).pipe(Effect.asVoid, Effect.exit)
 	}
 }
 

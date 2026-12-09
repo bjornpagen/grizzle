@@ -125,12 +125,15 @@ export type Pin = Config.Success<typeof pinConfig>
  * grizzle's PostgreSQL pin, scripts/pg/pin.env parsed once, when this module loads, from the checkout this package
  * lies in: a consumer imports it as `@bjornpagen/grizzle-pg/pin`. A pin that does not parse fails the load.
  */
-export const pin: Pin = await Effect.runPromise(
-	Effect.flatMap(
-		Effect.flatMap(Effect.service(FileSystem.FileSystem), (fs) => fs.readFileString(pinFile)),
-		(text) =>
-			Effect.flatMap(assignments(text), (values) =>
-				pinConfig.parse(ConfigProvider.fromEnvRecord(values))
-			)
-	).pipe(Effect.orDie, Effect.provide(NodeFileSystem.layer))
+export const pin: Pin = await FileSystem.FileSystem.pipe(
+	Effect.service,
+	Effect.flatMap((fs) => fs.readFileString(pinFile)),
+	Effect.flatMap((text) =>
+		Effect.flatMap(assignments(text), (values) =>
+			pinConfig.parse(ConfigProvider.fromEnvRecord(values))
+		)
+	),
+	Effect.orDie,
+	Effect.provide(NodeFileSystem.layer),
+	Effect.runPromise
 )

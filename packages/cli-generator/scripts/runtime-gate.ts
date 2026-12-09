@@ -171,20 +171,22 @@ const run = Effect.fn("runtimeGate.run")(function* (
 	directory: string
 ) {
 	const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-	const [stdout, stderr, exitCode] = yield* Effect.scoped(
-		Effect.flatMap(
-			spawner.spawn(ChildProcess.make(command, [...args], { cwd: directory, extendEnv: true })),
-			(handle) =>
+	const [stdout, stderr, exitCode] = yield* spawner
+		.spawn(ChildProcess.make(command, [...args], { cwd: directory, extendEnv: true }))
+		.pipe(
+			Effect.flatMap((handle) =>
 				Effect.all(
 					[
-						Stream.mkString(Stream.decodeText(handle.stdout)),
-						Stream.mkString(Stream.decodeText(handle.stderr)),
+						handle.stdout.pipe(Stream.decodeText, Stream.mkString),
+						handle.stderr.pipe(Stream.decodeText, Stream.mkString),
 						handle.exitCode
 					],
 					{ concurrency: "unbounded" }
 				)
+			),
+			Effect.scoped,
+			Effect.mapError(() => new RuntimeGateFailure({ detail: `${step} could not run` }))
 		)
-	).pipe(Effect.mapError(() => new RuntimeGateFailure({ detail: `${step} could not run` })))
 	if (exitCode !== 0) {
 		return yield* new RuntimeGateFailure({
 			detail: `${step} exited with ${String(exitCode)}:\n${stdout}${stderr}`

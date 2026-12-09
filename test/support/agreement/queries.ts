@@ -2752,12 +2752,9 @@ class Rendering {
 	/** A scope's v call: over its source, named as its spelling says. */
 	scope(v: Var, arm: RuleSpec): string {
 		const scope = scopeOf(v)
-		const spelling = Option.getOrElse(
-			Option.map(
-				Arr.findFirst(arm.spellings, ([s]) => s === scope),
-				([, s]) => s
-			),
-			(): Spelling => ({ kind: "literal", name: scope })
+		const spelling = Arr.findFirst(arm.spellings, ([s]) => s === scope).pipe(
+			Option.map(([, s]) => s),
+			Option.getOrElse((): Spelling => ({ kind: "literal", name: scope }))
 		)
 		const over = sourceText(v.field.rel, v.copy, arm)
 		switch (spelling.kind) {

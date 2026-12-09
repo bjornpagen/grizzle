@@ -9,7 +9,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { array, boolean, element, type Gen, int, oneOf, weighted } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case, Resources } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Layer } from "effect"
+import { Array as Arr, Effect, Formatter, Layer, Number as Num } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Text } from "#compiler/public/compute.ts"
@@ -221,7 +221,11 @@ export interface SearchCase {
 
 /** `text` with ASCII's small letters made capitals: a term whose case only a fold matches. */
 const capitalized = (text: string): string =>
-	codePointsText(Arr.map(codePoints(text), (c) => (c >= 0x61 && c <= 0x7a ? c - 0x20 : c)))
+	codePointsText(
+		Arr.map(codePoints(text), (c) =>
+			Num.between(c, { minimum: 0x61, maximum: 0x7a }) ? c - 0x20 : c
+		)
+	)
 
 /** A term: a needle for one of the names, its small letters made capitals half the time. */
 const termOf =

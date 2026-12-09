@@ -365,12 +365,9 @@ export const installedScope = (
 	)
 	const scoped = Arr.flatMap(installation.settings.logins, (login) =>
 		Arr.map(login.roles, (r) => {
-			const installedRole = Option.getOrThrowWith(
-				Option.flatMap(
-					Arr.findFirst(installation.worlds, (l) => l.name === login.name),
-					(l) => Arr.findFirst(l.roles, (w) => w.name === r.name)
-				),
-				() => new Error(`the installation names no role ${r.name}`)
+			const installedRole = Arr.findFirst(installation.worlds, (l) => l.name === login.name).pipe(
+				Option.flatMap((l) => Arr.findFirst(l.roles, (w) => w.name === r.name)),
+				Option.getOrThrowWith(() => new Error(`the installation names no role ${r.name}`))
 			)
 			const closedTypes = Arr.flatMap(Rec.values(r.relations), (entry): ReadonlyArray<NamedType> =>
 				entry.kind === "whole" &&

@@ -18,7 +18,7 @@ import {
 	type Steered
 } from "@bjornpagen/testing/gen"
 import { assertThat, fieldsAre, multisetOf } from "@bjornpagen/testing/matcher"
-import { Array as Arr, Option, Order, Record as Rec, Result } from "effect"
+import { Array as Arr, Number as Num, Option, Order, Record as Rec, Result } from "effect"
 import {
 	alterationStatement,
 	type Declarations,
@@ -174,8 +174,10 @@ const tableOf = (i: Installation, relation: string): string => {
 /** The column a field of a relation is installed as. */
 const fieldColumn = (i: Installation, relation: string, field: string): string => {
 	const r = i.laws.theory.relations[relation]
-	return defined(Option.getOrUndefined(Arr.findFirst(r?.fields ?? [], (f) => f.name === field)))
-		.column
+	return Arr.findFirst(r?.fields ?? [], (f) => f.name === field).pipe(
+		Option.getOrUndefined,
+		defined
+	).column
 }
 
 /** The installed column of a family's native column. */
@@ -283,7 +285,7 @@ const ownedBy = (stored: ReadonlyArray<Stored>, owner: number): ReadonlyArray<St
 
 /** The stored member keyed `key`. */
 const memberOf = (stored: ReadonlyArray<Stored>, key: number): Stored =>
-	defined(Option.getOrUndefined(Arr.findFirst(stored, (m) => m.key === key)))
+	Arr.findFirst(stored, (m) => m.key === key).pipe(Option.getOrUndefined, defined)
 
 /**
  * A copy a fold case's family carries, and the value the reference says it holds (rows-first §6 as amended): its
@@ -1712,10 +1714,7 @@ const ownersOf = (count: number): ReadonlyArray<number> => upTo(count, (i) => i)
 
 /** Distinct keys in the order the rows are stored: shuffled, so storage never follows key order. */
 const keysGen = (size: Size): Gen<ReadonlyArray<number>> =>
-	shuffled(
-		Arr.makeBy(30, (i) => i + 1),
-		size
-	)
+	shuffled(Arr.makeBy(30, Num.increment), size)
 
 /**
  * A stamped head a migration adds to stored rows (deploy/diff/diff.ts stampedColumn), a clock or an unordered place:

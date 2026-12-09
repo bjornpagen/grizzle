@@ -98,7 +98,7 @@ const subjects = ["u_ann", "u_bob", "u_cat"] as const
 export type Subject = (typeof subjects)[number]
 
 /** Two sessions open at once, each its own subject's. */
-export interface GatesCase {
+interface GatesCase {
 	readonly first: Subject
 	readonly second: Subject
 }

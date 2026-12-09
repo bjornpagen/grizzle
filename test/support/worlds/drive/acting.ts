@@ -129,9 +129,12 @@ export const witnessesShowTheirOwn: StepCheck = (checked) => {
 		return
 	}
 	const submitted = submittedBy(checked)
-	const held = Option.match(
-		Option.flatMap(sessionOf(seen.action), (session) => sessionRole(seen.before, session)),
-		{ onNone: () => new Set<string>(), onSome: (role) => wholeHeldTexts(seen.before, role) }
+	const held = sessionOf(seen.action).pipe(
+		Option.flatMap((session) => sessionRole(seen.before, session)),
+		Option.match({
+			onNone: () => new Set<string>(),
+			onSome: (role) => wholeHeldTexts(seen.before, role)
+		})
 	)
 	for (const key of o.witness.keys) {
 		for (const [field, value] of Rec.toEntries(key)) {

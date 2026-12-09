@@ -161,7 +161,7 @@ export const presentedOf = (presentation: Presentation) =>
 			const presented: Presented = {
 				stdout: Arr.join(out, ""),
 				stderr: Arr.join(err, ""),
-				exitCode: Exit.isSuccess(exit) ? 0 : Runtime.getErrorExitCode(Cause.squash(exit.cause))
+				exitCode: Exit.isSuccess(exit) ? 0 : exit.cause.pipe(Cause.squash, Runtime.getErrorExitCode)
 			}
 			return presented
 		})
@@ -303,8 +303,12 @@ export const helpExitOf = (exit: HelpExit) => {
 						)
 					})
 				)
-	return Effect.map(Effect.exit(Output.exitForHelp(failure)), (ended) =>
-		Exit.isSuccess(ended) ? 0 : Runtime.getErrorExitCode(Cause.squash(ended.cause))
+	return failure.pipe(
+		Output.exitForHelp,
+		Effect.exit,
+		Effect.map((ended) =>
+			Exit.isSuccess(ended) ? 0 : ended.cause.pipe(Cause.squash, Runtime.getErrorExitCode)
+		)
 	)
 }
 

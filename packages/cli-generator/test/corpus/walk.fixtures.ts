@@ -345,23 +345,23 @@ const parameterElements = (
 	}))
 
 const securityElements = (owner: Tokens, security: Security): ReadonlyArray<WalkElement> =>
-	Arr.map(
-		Option.getOrElse(security, () => []),
-		(schemes, index) => ({
+	security.pipe(
+		Option.getOrElse(() => []),
+		Arr.map((schemes, index) => ({
 			...at(under(owner, "security", String(index))),
 			kind: "securityAlternative",
 			schemes: Arr.sort(schemes, Order.String)
-		})
+		}))
 	)
 
 const serverElements = (owner: Tokens, servers: Servers): ReadonlyArray<WalkElement> =>
-	Arr.map(
-		Option.getOrElse(servers, () => []),
-		(url, index) => ({
+	servers.pipe(
+		Option.getOrElse(() => []),
+		Arr.map((url, index) => ({
 			...at(under(owner, "servers", String(index))),
 			kind: "server",
 			url
-		})
+		}))
 	)
 
 /** RFC 9110 section 5.1: a header's name is case-insensitive; every other location's name is compared as written. */
@@ -406,9 +406,11 @@ const operationElements = (
 				Option.getOrElse(document.security, () => [])
 			)
 		: []
-	const above = Option.orElse(
-		Option.map(item.servers, (servers) => pointersOf(itemOwner, "servers", servers)),
-		() => Option.map(document.servers, (servers) => pointersOf([], "servers", servers))
+	const above = item.servers.pipe(
+		Option.map((servers) => pointersOf(itemOwner, "servers", servers)),
+		Option.orElse(() =>
+			Option.map(document.servers, (servers) => pointersOf([], "servers", servers))
+		)
 	)
 	const servers = Option.isNone(operation.servers) ? Option.getOrElse(above, () => []) : []
 	return [
@@ -421,13 +423,13 @@ const operationElements = (
 			path: item.path
 		},
 		...parameterElements(owner, operation.parameters),
-		...Arr.map(
-			Option.match(operation.body, { onNone: () => [], onSome: (body) => body.media }),
-			(media): WalkElement => ({
+		...operation.body.pipe(
+			Option.match({ onNone: () => [], onSome: (body) => body.media }),
+			Arr.map((media): WalkElement => ({
 				...at(under(owner, "requestBody", "content", media)),
 				kind: "requestMedia",
 				mediaType: media
-			})
+			}))
 		),
 		...Arr.map(operation.responses, (response): WalkElement => ({
 			...at(under(owner, "responses", response.key)),

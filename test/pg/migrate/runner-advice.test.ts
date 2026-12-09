@@ -114,12 +114,13 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 						)
 						/** A scope planned in a transaction of its own under its vehicle's advice, rolled back. */
 						const planned = (scope: LawScope) =>
-							Effect.scoped(
-								Effect.flatMap(s.admin.pin, (pinned) =>
+							s.admin.pin.pipe(
+								Effect.flatMap((pinned) =>
 									heldTransaction({ values: pinned.queryValues }, (session) =>
 										plannedScope(session, scope)
 									)
-								)
+								),
+								Effect.scoped
 							)
 						for (const file of advised) {
 							assert.ok(

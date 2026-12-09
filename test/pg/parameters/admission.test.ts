@@ -142,29 +142,27 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 								const freshOf = (first: First) =>
 									first === "none" ? [] : [first === "colliding" ? collidingItem : freshItem]
 								const named = stored[1].id
-								const applied = yield* Effect.result(
-									writeAnswerOf(
-										k.write === "scanned"
-											? db.workload.scanned.once({ params: { p: k.code }, facts: {} })
-											: k.write === "picked"
-												? db.workload.picked.once({
+								const applied = yield* (
+									k.write === "scanned"
+										? db.workload.scanned.once({ params: { p: k.code }, facts: {} })
+										: k.write === "picked"
+											? db.workload.picked.once({
+													params: { fresh: freshOf(k.first), p: k.code },
+													facts: {}
+												})
+											: k.write === "listed"
+												? db.workload.listed.once({
+														params: {
+															fresh: freshOf(k.first),
+															named: [{ item: named, code: k.code }]
+														},
+														facts: {}
+													})
+												: db.workload.guarded.once({
 														params: { fresh: freshOf(k.first), p: k.code },
 														facts: {}
 													})
-												: k.write === "listed"
-													? db.workload.listed.once({
-															params: {
-																fresh: freshOf(k.first),
-																named: [{ item: named, code: k.code }]
-															},
-															facts: {}
-														})
-													: db.workload.guarded.once({
-															params: { fresh: freshOf(k.first), p: k.code },
-															facts: {}
-														})
-									)
-								)
+								).pipe(writeAnswerOf, Effect.result)
 								const param: ParamPlace =
 									k.write === "listed"
 										? { kind: "field", name: "named", field: "code" }

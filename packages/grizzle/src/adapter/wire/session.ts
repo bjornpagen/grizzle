@@ -105,6 +105,7 @@ import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Formatter from "effect/Formatter"
+import * as Num from "effect/Number"
 import * as Predicate from "effect/Predicate"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
@@ -392,7 +393,7 @@ const codeLacks: ReadonlyMap<string, PolicyLack> = new Map<string, PolicyLack>([
 const alertNumberMark = "SSL alert number "
 
 /** Whether a code unit is an ASCII digit. */
-const isDigitUnit = (unit: number): boolean => unit >= 0x30 && unit <= 0x39
+const isDigitUnit = (unit: number): boolean => Num.between(unit, { minimum: 0x30, maximum: 0x39 })
 
 /**
  * The number of the fatal alert a failed write's message names, the digits after alertNumberMark, read unit by unit;
@@ -1351,9 +1352,9 @@ const isB64Token = (token: string): boolean => {
 			continue
 		}
 		const ordinary =
-			(c >= 0x30 && c <= 0x39) ||
-			(c >= 0x41 && c <= 0x5a) ||
-			(c >= 0x61 && c <= 0x7a) ||
+			Num.between(c, { minimum: 0x30, maximum: 0x39 }) ||
+			Num.between(c, { minimum: 0x41, maximum: 0x5a }) ||
+			Num.between(c, { minimum: 0x61, maximum: 0x7a }) ||
 			c === 0x2d ||
 			c === 0x2e ||
 			c === 0x5f ||

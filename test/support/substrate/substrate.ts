@@ -20,6 +20,7 @@ import {
 	Function,
 	HashSet,
 	Layer,
+	Number as Num,
 	Option,
 	Record as Rec,
 	Redacted,
@@ -470,16 +471,12 @@ const asSuperuser = (
 	database: string,
 	statements: ReadonlyArray<string>
 ): Effect.Effect<void> =>
-	Effect.orDie(
-		Effect.scoped(
-			Effect.gen(function* () {
-				const client = yield* superuserClient(cluster, database, "grizzle-substrate superuser")
-				for (const sql of statements) {
-					yield* client.query(sql, [])
-				}
-			})
-		)
-	)
+	Effect.gen(function* () {
+		const client = yield* superuserClient(cluster, database, "grizzle-substrate superuser")
+		for (const sql of statements) {
+			yield* client.query(sql, [])
+		}
+	}).pipe(Effect.scoped, Effect.orDie)
 
 /**
  * Drops the owner login `role` (SubstrateShape.ownerLogin) as the bootstrap superuser, from `database`: its backends
@@ -649,15 +646,13 @@ const build = Effect.fnUntraced(function* (
 	 * in the substrate's scope, and held for the rest of it: a substrate whose barriers never poll opens none, and a case
 	 * substrate (Substrate.fresh) opened one for every case, though few cases wait on a lock.
 	 */
-	const opened = Scope.provide(
-		Effect.tap(connect(cluster, { database, credentials: owner, label: "observer" }), (made) =>
-			made.query("SET default_transaction_isolation TO 'read committed'", [])
-		),
-		scope
+	const opened = connect(cluster, { database, credentials: owner, label: "observer" }).pipe(
+		Effect.tap((made) => made.query("SET default_transaction_isolation TO 'read committed'", [])),
+		Scope.provide(scope)
 	)
 	const observer = yield* Effect.cached(opened)
 	const allocations = yield* Ref.make(0)
-	const nextAllocation = Ref.getAndUpdate(allocations, (n) => n + 1)
+	const nextAllocation = Ref.getAndUpdate(allocations, Num.increment)
 
 	/** A role finalizer that fails is a leaked cluster-wide role: surface it as a defect rather than hide it. */
 	const registerRoleCleanup = (role: string) =>
@@ -757,8 +752,9 @@ const build = Effect.fnUntraced(function* (
 	/** The drop of everything a schema name the run holds names (heldBy), each in turn. A drop that fails is a defect of
 	 * the run. */
 	const dropped = (name: string): Effect.Effect<void> =>
-		Effect.orDie(
-			Effect.flatMap(heldBy(name), (held) => Effect.forEach(held, dropOf, { discard: true }))
+		heldBy(name).pipe(
+			Effect.flatMap((held) => Effect.forEach(held, dropOf, { discard: true })),
+			Effect.orDie
 		)
 
 	/** A schema name the run holds, everything it names dropped as the scope closes (`dropped`); created as the owner
@@ -1073,14 +1069,22 @@ const templateAllocations = (
 				released: (name, drop) =>
 					Effect.asVoid(
 						Effect.acquireRelease(Ref.update(live, HashSet.add(name)), () =>
-							Effect.andThen(
-								Ref.update(live, HashSet.remove(name)),
-								Effect.flatMap(Ref.get(kept), (k) => (HashSet.has(k, name) ? Effect.void : drop))
+							live.pipe(
+								Ref.update(HashSet.remove(name)),
+								Effect.andThen(
+									kept.pipe(
+										Ref.get,
+										Effect.flatMap((k) => (HashSet.has(k, name) ? Effect.void : drop))
+									)
+								)
 							)
 						)
 					)
 			},
-			keep: Effect.flatMap(Ref.get(live), (held) => Ref.update(kept, HashSet.union(held)))
+			keep: live.pipe(
+				Ref.get,
+				Effect.flatMap((held) => Ref.update(kept, HashSet.union(held)))
+			)
 		})
 	)
 
@@ -1158,7 +1162,7 @@ const builtThenEnded = <A, E, R, E2, R2>(
 	build: Effect.Effect<A, E, R>,
 	ended: Effect.Effect<void, E2, R2>
 ): Effect.Effect<void, E | E2, Exclude<R, Scope.Scope> | R2> =>
-	Effect.andThen(Effect.scoped(build), ended)
+	build.pipe(Effect.scoped, Effect.andThen(ended))
 
 /**
  * A template of an installation over the base template (InstallSpec): its database is built by planning under the
@@ -1190,13 +1194,10 @@ export const installTemplate = <P, T, E1, E2>(
 					const { digest, plan } = yield* planned
 					const cluster = yield* memberBudget(target.member)
 					const failed = sqlNeedFailed(spec.name, `the install in ${target.name}`)
-					yield* Effect.scoped(
-						Effect.mapError(
-							Effect.flatMap(devSession(cluster, "grizzle-template settings"), (settings) =>
-								configureDatabase(settings, target.name)
-							),
-							failed
-						)
+					yield* devSession(cluster, "grizzle-template settings").pipe(
+						Effect.flatMap((settings) => configureDatabase(settings, target.name)),
+						Effect.mapError(failed),
+						Effect.scoped
 					)
 					const admin = yield* Effect.mapError(
 						connect(cluster, {
@@ -1208,16 +1209,20 @@ export const installTemplate = <P, T, E1, E2>(
 					)
 					const { allocations, keep } = yield* templateAllocations(digest, cluster)
 					const spawning = yield* Layer.build(nodeSpawner)
-					const substrate = yield* Effect.mapError(
-						Effect.provideContext(build(cluster, target.name, admin, allocations), spawning),
-						failed
+					const substrate = yield* build(cluster, target.name, admin, allocations).pipe(
+						Effect.provideContext(spawning),
+						Effect.mapError(failed)
 					)
 					yield* Effect.mapError(formerBuildDropped(substrate, digest), failed)
 					yield* needFailedBy(
 						spec.name,
-						Effect.scoped(
-							Effect.andThen(Effect.provideService(spec.install(plan), Substrate, substrate), keep)
-						)
+						spec
+							.install(plan)
+							.pipe(
+								Effect.provideService(Substrate, substrate),
+								Effect.andThen(keep),
+								Effect.scoped
+							)
 					)
 				}),
 				Effect.flatMap(memberBudget(target.member), (cluster) =>
@@ -1225,15 +1230,15 @@ export const installTemplate = <P, T, E1, E2>(
 				)
 			)
 	})
-	const planned = Effect.runSync(
-		Effect.cached(
-			Effect.flatMap(templateDigest(database), (digest) =>
-				Effect.map(needFailedBy(spec.name, spec.plan(templateNames(digest))), (plan) => ({
-					digest,
-					plan
-				}))
-			)
-		)
+	const planned = templateDigest(database).pipe(
+		Effect.flatMap((digest) =>
+			Effect.map(needFailedBy(spec.name, spec.plan(templateNames(digest))), (plan) => ({
+				digest,
+				plan
+			}))
+		),
+		Effect.cached,
+		Effect.runSync
 	)
 	return {
 		database,
@@ -1269,14 +1274,17 @@ const trackedStatementsReset = (
 	cluster: BudgetedCluster,
 	admin: PgConnection
 ): Effect.Effect<void> =>
-	Effect.flatMap(Effect.orDie(admin.queryValues(trackingQuery, [])), (rows) =>
-		Option.match(Arr.head(rows), {
-			onNone: () => Effect.void,
-			onSome: ([oid]) =>
-				asSuperuser(cluster, pgCluster.owner, [
-					`SELECT public.pg_stat_statements_reset(0, ${quoteString(String(oid))}::pg_catalog.oid, 0)`
-				])
-		})
+	admin.queryValues(trackingQuery, []).pipe(
+		Effect.orDie,
+		Effect.flatMap((rows) =>
+			Option.match(Arr.head(rows), {
+				onNone: () => Effect.void,
+				onSome: ([oid]) =>
+					asSuperuser(cluster, pgCluster.owner, [
+						`SELECT public.pg_stat_statements_reset(0, ${quoteString(String(oid))}::pg_catalog.oid, 0)`
+					])
+			})
+		)
 	)
 
 /**
@@ -1306,9 +1314,9 @@ const substrateOver = (
 			failed
 		)
 		yield* Effect.addFinalizer(() => trackedStatementsReset(cluster, admin))
-		return yield* Effect.mapError(
-			Effect.provideContext(build(cluster, taken.name, admin, processAllocations), spawning),
-			failed
+		return yield* build(cluster, taken.name, admin, processAllocations).pipe(
+			Effect.provideContext(spawning),
+			Effect.mapError(failed)
 		)
 	})
 
@@ -1528,9 +1536,9 @@ const rebuilt = (tables: string): PgStatement => bare(`VACUUM (FULL) ${tables}`)
 
 /** The one text an answer of a query of one value holds, none when it holds none. */
 const valueText = (rows: ReadonlyArray<ReadonlyArray<unknown>>): Option.Option<string> =>
-	Option.filter(
-		Option.flatMap(Arr.head(rows), Arr.head),
-		(text): text is string => typeof text === "string"
+	Arr.head(rows).pipe(
+		Option.flatMap(Arr.head),
+		Option.filter((text): text is string => typeof text === "string")
 	)
 
 /** A clone whose relations a reset could not put back as its standing. */
@@ -1554,7 +1562,7 @@ const standingKept = (
 		const moved = valueText(extents)
 		const answers = yield* connection.exchange(
 			Arr.appendAll(
-				Option.toArray(Option.map(moved, rebuilt)),
+				moved.pipe(Option.map(rebuilt), Option.toArray),
 				Arr.make(bare(sizesRestored(standing)), bare(standingQuery))
 			)
 		)
@@ -1585,7 +1593,7 @@ const standingOf = (
 		const held = valueText(tables)
 		const answers = yield* connection.exchange(
 			Arr.appendAll(
-				Option.toArray(Option.map(held, rebuilt)),
+				held.pipe(Option.map(rebuilt), Option.toArray),
 				Arr.make(bare(sizesRestored(template.value)), bare(standingQuery))
 			)
 		)
@@ -1612,78 +1620,72 @@ const heldTransactions = (
 ): Effect.Effect<HeldTransactions, NeedFailed> =>
 	Effect.gen(function* () {
 		const scope = yield* Scope.fork(parent)
-		return yield* Effect.onError(
-			Scope.provide(
-				Effect.gen(function* () {
-					const database = yield* opened.clone
-					const cluster = yield* budgets.on(database.member)
-					const failed = sqlNeedFailed("Substrate.rolledBack", `the connection to ${database.name}`)
-					const connection = yield* Effect.mapError(
-						connect(cluster, {
-							database: database.name,
-							credentials: ownerCredentials(cluster),
-							label: "rolled back"
-						}),
-						failed
-					)
-					const restore = yield* Effect.mapError(
-						connection.queryValues(sequencesRestoreQuery, []),
-						failed
-					)
-					const kept = yield* Effect.mapError(
-						connection.exchange([
-							{ sql: beginReadCommitted, params: [] },
-							{ sql: autovacuumOff(cloneTables), params: [] },
-							{ sql: "COMMIT", params: [] }
-						]),
-						failed
-					)
-					yield* Effect.mapError(Effect.forEach(kept, Effect.fromResult), failed)
-					const tables = yield* Effect.mapError(
-						connection.queryValues(freshTablesQuery, []),
-						failed
-					)
-					const fresh = Option.filter(
-						Option.flatMap(Arr.head(tables), Arr.head),
-						(text): text is string => typeof text === "string"
-					)
-					if (Option.isSome(fresh)) {
-						const every = yield* Effect.mapError(
-							connection.queryValues(emptiedQuery(freshSeeds(fresh.value, "every")), []),
-							failed
-						)
-						yield* Effect.mapError(
-							Option.match(emptiedTables(every), {
-								onNone: () => Effect.void,
-								onSome: (emptied) => madeFresh(connection, emptied)
-							}),
-							failed
-						)
-					}
-					const standing = yield* Effect.mapError(standingOf(connection), (error) =>
-						error instanceof StandingMoved
-							? NeedFailed.make({
-									need: "Substrate.rolledBack",
-									message: `${database.name}: ${error.message}`
-								})
-							: failed(error)
-					)
-					return {
-						scope,
-						connection,
-						cluster,
-						database: database.name,
-						sequences: Option.filter(
-							Option.flatMap(Arr.head(restore), Arr.head),
-							(text): text is string => typeof text === "string"
-						),
-						fresh,
-						standing
-					}
+		return yield* Effect.gen(function* () {
+			const database = yield* opened.clone
+			const cluster = yield* budgets.on(database.member)
+			const failed = sqlNeedFailed("Substrate.rolledBack", `the connection to ${database.name}`)
+			const connection = yield* Effect.mapError(
+				connect(cluster, {
+					database: database.name,
+					credentials: ownerCredentials(cluster),
+					label: "rolled back"
 				}),
-				scope
-			),
-			() => Scope.close(scope, Exit.void)
+				failed
+			)
+			const restore = yield* Effect.mapError(
+				connection.queryValues(sequencesRestoreQuery, []),
+				failed
+			)
+			const kept = yield* Effect.mapError(
+				connection.exchange([
+					{ sql: beginReadCommitted, params: [] },
+					{ sql: autovacuumOff(cloneTables), params: [] },
+					{ sql: "COMMIT", params: [] }
+				]),
+				failed
+			)
+			yield* Effect.mapError(Effect.forEach(kept, Effect.fromResult), failed)
+			const tables = yield* Effect.mapError(connection.queryValues(freshTablesQuery, []), failed)
+			const fresh = Arr.head(tables).pipe(
+				Option.flatMap(Arr.head),
+				Option.filter((text): text is string => typeof text === "string")
+			)
+			if (Option.isSome(fresh)) {
+				const every = yield* Effect.mapError(
+					connection.queryValues(emptiedQuery(freshSeeds(fresh.value, "every")), []),
+					failed
+				)
+				yield* emptiedTables(every).pipe(
+					Option.match({
+						onNone: () => Effect.void,
+						onSome: (emptied) => madeFresh(connection, emptied)
+					}),
+					Effect.mapError(failed)
+				)
+			}
+			const standing = yield* Effect.mapError(standingOf(connection), (error) =>
+				error instanceof StandingMoved
+					? NeedFailed.make({
+							need: "Substrate.rolledBack",
+							message: `${database.name}: ${error.message}`
+						})
+					: failed(error)
+			)
+			return {
+				scope,
+				connection,
+				cluster,
+				database: database.name,
+				sequences: Arr.head(restore).pipe(
+					Option.flatMap(Arr.head),
+					Option.filter((text): text is string => typeof text === "string")
+				),
+				fresh,
+				standing
+			}
+		}).pipe(
+			Scope.provide(scope),
+			Effect.onError(() => Scope.close(scope, Exit.void))
 		)
 	})
 
@@ -1717,12 +1719,12 @@ const undoneAlone =
 	(statements) =>
 		Effect.gen(function* () {
 			const answers = yield* connection.exchange([savepointSet, ...statements, savepointReleased])
-			yield* Effect.orDie(Effect.fromResult(Arr.headNonEmpty(answers)))
+			yield* Arr.headNonEmpty(answers).pipe(Effect.fromResult, Effect.orDie)
 			const ran = Arr.map(statements, (_, index) =>
 				Option.getOrElse(Arr.get(answers, index + 1), () => unanswered)
 			)
 			yield* Arr.every(ran, Result.isSuccess)
-				? Effect.orDie(Effect.fromResult(Arr.lastNonEmpty(answers)))
+				? Arr.lastNonEmpty(answers).pipe(Effect.fromResult, Effect.orDie)
 				: Effect.orDie(connection.query(savepointUndone, []))
 			return ran
 		})
@@ -1744,9 +1746,9 @@ const caseEnd: Arr.NonEmptyReadonlyArray<PgStatement> = [transactionBegan, bare(
 
 /** The first column of an answer's first row as text, none when it has no such text. */
 const firstText = (answer: RawAnswer): Option.Option<string> =>
-	Option.filter(
-		Option.flatMap(Arr.head(answer.rows), Arr.head),
-		(text): text is string => typeof text === "string"
+	Arr.head(answer.rows).pipe(
+		Option.flatMap(Arr.head),
+		Option.filter((text): text is string => typeof text === "string")
 	)
 
 /**
@@ -1774,7 +1776,7 @@ const endedTransaction = (
 					bare(emptiedQuery(freshSeeds(fresh, "written")))
 				)
 				const resets = [
-					...Option.toArray(Option.map(held.sequences, bare)),
+					...held.sequences.pipe(Option.map(bare), Option.toArray),
 					...Option.toArray(written)
 				]
 				const reset = Arr.isReadonlyArrayNonEmpty(resets)
@@ -1782,17 +1784,20 @@ const endedTransaction = (
 							Effect.forEach(answers, Effect.fromResult)
 						)
 					: []
-				yield* Option.match(
-					Option.flatMap(written, () =>
+				yield* written.pipe(
+					Option.flatMap(() =>
 						Option.flatMap(Arr.last(reset), (answer) => emptiedTables(answer.rows))
 					),
-					{ onNone: () => Effect.void, onSome: (emptied) => madeFresh(held.connection, emptied) }
+					Option.match({
+						onNone: () => Effect.void,
+						onSome: (emptied) => madeFresh(held.connection, emptied)
+					})
 				)
 				yield* Option.match(held.standing, {
 					onNone: () => Effect.void,
 					onSome: (standing) => standingKept(held.connection, standing)
 				})
-				return Option.getOrUndefined(Option.flatMap(Arr.head(ended), firstText))
+				return Arr.head(ended).pipe(Option.flatMap(firstText), Option.getOrUndefined)
 			})
 		)
 		if (Result.isSuccess(settled) && settled.success === began) {
@@ -1877,11 +1882,9 @@ const rolledBackCases = <T>(
 						)
 				const failed = sqlNeedFailed(form, `the case's transaction on ${held.database}`)
 				const own = yield* caseSession(held, form)
-				const begun = yield* Effect.mapError(
-					Effect.flatMap(own.exchange(caseStart), (answers) =>
-						Effect.forEach(answers, Effect.fromResult)
-					),
-					failed
+				const begun = yield* own.exchange(caseStart).pipe(
+					Effect.flatMap((answers) => Effect.forEach(answers, Effect.fromResult)),
+					Effect.mapError(failed)
 				)
 				const began = Option.getOrElse(firstText(Arr.lastNonEmpty(begun)), () => "")
 				yield* Effect.addFinalizer(() => endedTransaction(held, own, began, holding))
@@ -1904,9 +1907,9 @@ const rolledBackCases = <T>(
 					},
 					value: bind(binding),
 					schema: (label: string) =>
-						Effect.map(
-							Ref.getAndUpdate(allocations, (n) => n + 1),
-							(n) => uniqueSchemaName(label, n)
+						allocations.pipe(
+							Ref.getAndUpdate(Num.increment),
+							Effect.map((n) => uniqueSchemaName(label, n))
 						)
 				}
 			})

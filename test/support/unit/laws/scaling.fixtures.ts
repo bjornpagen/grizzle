@@ -2,7 +2,7 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Record as Rec } from "effect"
+import { Array as Arr, Effect, Number as Num, Record as Rec } from "effect"
 import { isList, isRecord } from "#compiler/core/record.ts"
 import {
 	derivedOf,
@@ -418,9 +418,9 @@ export const installationOf = (scaledAt: Scaled): Effect.Effect<Installation> =>
 				)
 			})
 		case "worlds":
-			return Effect.map(
-				Effect.orDie(buildInstall(scaledAt.spec, scaledAt.spec.base.name)),
-				(built) => {
+			return buildInstall(scaledAt.spec, scaledAt.spec.base.name).pipe(
+				Effect.orDie,
+				Effect.map((built) => {
 					const owned = owning(built.base)
 					const logins = Arr.map(Rec.values(built.logins), (l) =>
 						succeeded(ownLogin(defined(loginDescOf(l), "a login built by login(...)")))
@@ -433,7 +433,7 @@ export const installationOf = (scaledAt: Scaled): Effect.Effect<Installation> =>
 						firstCodebook(rostersOf(owned))
 					)
 					return succeeded(compileInstallation(owned, options))
-				}
+				})
 			)
 	}
 }
@@ -476,7 +476,7 @@ export const sizesOf = (installation: Installation) => {
 		writeSnapshot({ snapshot, derived: derivedOf(installation), report: reportOf(installation) })
 	)
 	return {
-		total: Arr.reduce(sizes, 0, (n, x) => n + x),
+		total: Num.sumAll(sizes),
 		snapshot: nodes(jsonOf(files.snapshot)) + nodes(jsonOf(files.manifest))
 	}
 }

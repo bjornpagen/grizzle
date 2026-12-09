@@ -149,22 +149,26 @@ export const roundTrip = (dir: string, name: string, fixture: Fixture, n: number
 	Effect.gen(function* () {
 		if (fixture.fixture === "shop") {
 			const s = yield* servedFromFile(dir, name, shopV1(name, fixture.workload).server)
-			const outcome = yield* Effect.scoped(
-				Effect.flatMap(Db.open(s.login.roles.writer, {}), (db) =>
+			const outcome = yield* Db.open(s.login.roles.writer, {}).pipe(
+				Effect.flatMap((db) =>
 					writeAnswerOf(
 						db.workload.addCustomer.once({
 							params: {},
 							facts: { insert: { Customer: [{ id: id(n), name: "ada" }] } }
 						})
 					)
-				)
-			).pipe(withLayer(s.layer))
+				),
+				Effect.scoped,
+				withLayer(s.layer)
+			)
 			assert.equal(outcome._tag, "accepted")
-			const row = yield* Effect.scoped(
-				Effect.flatMap(Db.open(s.login.roles.reader, {}), (db) =>
+			const row = yield* Db.open(s.login.roles.reader, {}).pipe(
+				Effect.flatMap((db) =>
 					oneRowOf(db.workload.customer.once({ params: { id: id(n) }, facts: {} }))
-				)
-			).pipe(withLayer(s.layer))
+				),
+				Effect.scoped,
+				withLayer(s.layer)
+			)
 			assert.deepEqual(
 				Option.map(row, (r) => r.id),
 				Option.some(id(n))
@@ -172,22 +176,26 @@ export const roundTrip = (dir: string, name: string, fixture: Fixture, n: number
 			return
 		}
 		const l = yield* servedFromFile(dir, name, ledger(name).server)
-		const outcome = yield* Effect.scoped(
-			Effect.flatMap(Db.open(l.login.roles.writer, {}), (db) =>
+		const outcome = yield* Db.open(l.login.roles.writer, {}).pipe(
+			Effect.flatMap((db) =>
 				writeAnswerOf(
 					db.workload.addCustomer.once({
 						params: {},
 						facts: { insert: { Customer: [{ id: id(n), name: "ada" }] } }
 					})
 				)
-			)
-		).pipe(withLayer(l.layer))
+			),
+			Effect.scoped,
+			withLayer(l.layer)
+		)
 		assert.equal(outcome._tag, "accepted")
-		const row = yield* Effect.scoped(
-			Effect.flatMap(Db.open(l.login.roles.reader, {}), (db) =>
+		const row = yield* Db.open(l.login.roles.reader, {}).pipe(
+			Effect.flatMap((db) =>
 				oneRowOf(db.workload.customer.once({ params: { id: id(n) }, facts: {} }))
-			)
-		).pipe(withLayer(l.layer))
+			),
+			Effect.scoped,
+			withLayer(l.layer)
+		)
 		assert.deepEqual(
 			Option.map(row, (r) => r.id),
 			Option.some(id(n))

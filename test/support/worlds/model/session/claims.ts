@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Order, Record as Rec, String as Str } from "effect"
 import { valueText } from "#test/support/laws/model.ts"
 import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
 import { roleContexts } from "#test/support/worlds/model/session/state.ts"
@@ -99,7 +99,7 @@ const claimOf = (base: BaseSpec, domain: FieldDomain, value: unknown): ClaimVerd
 				return integer
 			}
 			const n = Number(integer.value)
-			return n >= domain.min && n <= domain.max
+			return Num.between(n, { minimum: domain.min, maximum: domain.max })
 				? integer
 				: { kind: "refined-refused", value: integer.value }
 		}

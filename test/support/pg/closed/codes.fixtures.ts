@@ -74,25 +74,23 @@ export const draftNext = (
 	ordinal: number,
 	declared: Declarations
 ) =>
-	Effect.map(
-		Effect.orDie(
-			generatedDraft(
-				{ schema: version.schema, logins: version.logins, declarations: declared },
-				{
-					installation: identity.schema(parsedSchemaName(m.declared)),
-					previous: fromSnapshot(previous),
-					step: ordinal - 1
-				},
-				{ kind: "values", value: () => "'0'" }
-			)
-		),
-		(drafted): Drafted => ({
+	generatedDraft(
+		{ schema: version.schema, logins: version.logins, declarations: declared },
+		{
+			installation: identity.schema(parsedSchemaName(m.declared)),
+			previous: fromSnapshot(previous),
+			step: ordinal - 1
+		},
+		{ kind: "values", value: () => "'0'" }
+	).pipe(
+		Effect.orDie,
+		Effect.map((drafted): Drafted => ({
 			plan: drafted.plan,
 			snapshot: drafted.snapshot,
 			folder: drafted.folder,
 			statements: planStatements(drafted.generated.plan),
 			codes: codebookOf(drafted.snapshot)
-		})
+		}))
 	)
 
 /** Applies `m`'s folders and then `next` as `m`'s owner login, the runner's MigrateError its failure. */

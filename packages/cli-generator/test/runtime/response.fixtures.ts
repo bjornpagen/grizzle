@@ -376,12 +376,9 @@ export const actualOf = (answer: Answer) =>
 	Effect.gen(function* () {
 		const table = tableOf(answer)
 		const response = responseOf(answer)
-		const exit = yield* Effect.exit(
-			Effect.provideService(
-				classify(table, response, Arr.map(answer.records, entryOf)),
-				UrlParams.CurrentRedactedNames,
-				["access_token", "api_key"]
-			)
+		const exit = yield* classify(table, response, Arr.map(answer.records, entryOf)).pipe(
+			Effect.provideService(UrlParams.CurrentRedactedNames, ["access_token", "api_key"]),
+			Effect.exit
 		)
 		const classified: Classified = {
 			matched: matchResponse(table.responses, answer.status),
@@ -401,29 +398,32 @@ export const actualOf = (answer: Answer) =>
 								locationRedacted: false
 							},
 				onFailure: (cause): Classified["outcome"] =>
-					Option.match(Cause.findErrorOption(cause), {
-						onNone: () => ({
-							kind: "failed",
-							matched: "a defect",
-							status: 0,
-							operation: "",
-							mediaType: Option.none(),
-							requestId: Option.none(),
-							exitCode: 0,
-							locationRedacted: false
-						}),
-						onSome: (error) => ({
-							kind: "failed",
-							matched: error.matched,
-							status: error.status,
-							operation: error.operation,
-							mediaType: Option.fromUndefinedOr(error.mediaType),
-							requestId: Option.fromUndefinedOr(error.requestId),
-							exitCode: Runtime.getErrorExitCode(error),
-							locationRedacted:
-								Str.includes("REDACTED")(error.body) && !Str.includes("=SECRET")(error.body)
+					cause.pipe(
+						Cause.findErrorOption,
+						Option.match({
+							onNone: () => ({
+								kind: "failed",
+								matched: "a defect",
+								status: 0,
+								operation: "",
+								mediaType: Option.none(),
+								requestId: Option.none(),
+								exitCode: 0,
+								locationRedacted: false
+							}),
+							onSome: (error) => ({
+								kind: "failed",
+								matched: error.matched,
+								status: error.status,
+								operation: error.operation,
+								mediaType: Option.fromUndefinedOr(error.mediaType),
+								requestId: Option.fromUndefinedOr(error.requestId),
+								exitCode: Runtime.getErrorExitCode(error),
+								locationRedacted:
+									Str.includes("REDACTED")(error.body) && !Str.includes("=SECRET")(error.body)
+							})
 						})
-					})
+					)
 			})
 		}
 		return classified
@@ -649,38 +649,36 @@ const failedRequest = HttpClientRequest.get("https://api.example.com/users?api_k
 
 /** What the runtime makes of a client failure: its transport reason and whether its URL hid the key, or a defect. */
 export const actualReason = (failure: ClientFailure) =>
-	Effect.map(
-		Effect.exit(
-			Effect.provideService(
-				mapClientError(
-					new HttpClientError.HttpClientError({
-						reason:
-							failure.kind === "transport"
-								? new HttpClientError.TransportError({
-										cause: causeOf(failure.links, failure.cyclic),
-										request: failedRequest
-									})
-								: new HttpClientError.InvalidUrlError({ request: failedRequest })
+	new HttpClientError.HttpClientError({
+		reason:
+			failure.kind === "transport"
+				? new HttpClientError.TransportError({
+						cause: causeOf(failure.links, failure.cyclic),
+						request: failedRequest
 					})
-				),
-				UrlParams.CurrentRedactedNames,
-				["access_token", "api_key"]
-			)
-		),
-		(exit) =>
+				: new HttpClientError.InvalidUrlError({ request: failedRequest })
+	}).pipe(
+		mapClientError,
+		Effect.provideService(UrlParams.CurrentRedactedNames, ["access_token", "api_key"]),
+		Effect.exit,
+		Effect.map((exit) =>
 			Exit.match(exit, {
 				onSuccess: () => "no failure",
 				onFailure: (cause) =>
-					Option.match(Cause.findErrorOption(cause), {
-						onNone: () => "a defect",
-						onSome: (error) =>
-							Str.includes("api_key=REDACTED")(error.url) &&
-							Str.includes("page=2")(error.url) &&
-							!Str.includes("SECRET")(error.url)
-								? error.reason
-								: `${error.reason} with its URL unredacted`
-					})
+					cause.pipe(
+						Cause.findErrorOption,
+						Option.match({
+							onNone: () => "a defect",
+							onSome: (error) =>
+								Str.includes("api_key=REDACTED")(error.url) &&
+								Str.includes("page=2")(error.url) &&
+								!Str.includes("SECRET")(error.url)
+									? error.reason
+									: `${error.reason} with its URL unredacted`
+						})
+					)
 			})
+		)
 	)
 
 export type FailureFeature =

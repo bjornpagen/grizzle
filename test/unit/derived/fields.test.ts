@@ -214,10 +214,9 @@ export const aDomainADerivedFieldIsCastToIsTheSchemasWhetherARelationOrTheCastAl
 				c.note(
 					owned.relations[`Holder${k.target}`] === undefined ? "by the cast alone" : "by a relation"
 				)
-				const desc = defined(
-					Option.getOrUndefined(
-						Arr.findFirst(defined(a.get("T")).heading, (col) => col.name === "c")
-					)
+				const desc = Arr.findFirst(defined(a.get("T")).heading, (col) => col.name === "c").pipe(
+					Option.getOrUndefined,
+					defined
 				).desc
 				assert.deepEqual(desc, declared.desc)
 				const typeOf = scalarOf(field.domain(name, field.bigint, undefined), {})
@@ -316,10 +315,9 @@ export const aVariantColumnADerivedHeadingHoldsIsTheSchemasDeclarationOfTheVaria
 					[leastChecked, mostChecked],
 					"Mark's declaration holds the checks its arms state"
 				)
-				const desc = defined(
-					Option.getOrUndefined(
-						Arr.findFirst(defined(a.get("T")).heading, (col) => col.name === "mark")
-					)
+				const desc = Arr.findFirst(defined(a.get("T")).heading, (col) => col.name === "mark").pipe(
+					Option.getOrUndefined,
+					defined
 				).desc
 				assert.deepEqual(desc, declared, `${k.site}: T.mark is Mark as the schema declares it`)
 			}),

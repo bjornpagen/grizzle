@@ -48,20 +48,20 @@ export const redefinedChecksOverRedrawnColumns = property.explore(aimed(storedGe
 	check:
 		({ substrate }, c: Case<Feature>) =>
 		(stored: Stored) =>
-			Effect.provideServiceEffect(
-				Effect.scoped(
-					Effect.gen(function* () {
-						c.noteAll(featuresOf(stored))
-						const read = yield* migratedOver(stored)
-						assert.deepEqual(
-							read,
-							expectedOf(stored),
-							"each owner holds its count and the sum of its members' y"
-						)
-					})
-				),
-				Substrate,
-				Effect.map(substrate, (taken) => taken.substrate)
+			Effect.gen(function* () {
+				c.noteAll(featuresOf(stored))
+				const read = yield* migratedOver(stored)
+				assert.deepEqual(
+					read,
+					expectedOf(stored),
+					"each owner holds its count and the sum of its members' y"
+				)
+			}).pipe(
+				Effect.scoped,
+				Effect.provideServiceEffect(
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				)
 			),
 	oracle: {
 		kind: "second-implementation",

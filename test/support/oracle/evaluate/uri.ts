@@ -13,7 +13,7 @@
 
 import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 
 /** A reference's components as the oracle reads them: one undefined where the reference states none. */
 interface Parts {
@@ -74,7 +74,7 @@ const mergePaths = (base: Parts, path: string): string =>
 		: `${Str.slice(
 				0,
 				Str.lastIndexOf("/")(base.path).pipe(
-					Option.map((at) => at + 1),
+					Option.map(Num.increment),
 					Option.getOrElse(() => 0)
 				)
 			)(base.path)}${path}`

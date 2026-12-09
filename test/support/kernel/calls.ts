@@ -37,7 +37,10 @@ export const callCounts = <A, E, R, K extends string>(
 	effect: Effect.Effect<A, E, R>,
 	sites: Readonly<Record<K, CountedFunction>>
 ): Effect.Effect<readonly [A, Readonly<Record<K, number>>], E, R | CallCounter> =>
-	Effect.map(counted(effect), ([value, scripts]) => [value, siteCounts(scripts, sites)] as const)
+	effect.pipe(
+		counted,
+		Effect.map(([value, scripts]) => [value, siteCounts(scripts, sites)] as const)
+	)
 
 /**
  * How many times every function of the modules `kept` keeps was called while `effect` ran, with its value: callCounts'
@@ -48,4 +51,7 @@ export const everyCallCount = <A, E, R>(
 	effect: Effect.Effect<A, E, R>,
 	kept: (file: string) => boolean
 ): Effect.Effect<readonly [A, ReadonlyMap<string, number>], E, R | CallCounter> =>
-	Effect.map(counted(effect), ([value, scripts]) => [value, keptCounts(scripts, kept)] as const)
+	effect.pipe(
+		counted,
+		Effect.map(([value, scripts]) => [value, keptCounts(scripts, kept)] as const)
+	)

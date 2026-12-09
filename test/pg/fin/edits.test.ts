@@ -47,8 +47,8 @@ export const countedPutAndDeleteThroughGrizzlesApplyOnPostgreSQL19PutARangeKeyed
 		check:
 			({ fixture }, c: Case<RangeFeature>) =>
 			(sketch) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(RangeEdited, {}, rangedInstall, taken)
@@ -120,7 +120,8 @@ export const countedPutAndDeleteThroughGrizzlesApplyOnPostgreSQL19PutARangeKeyed
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "second-implementation",

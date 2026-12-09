@@ -302,18 +302,12 @@ const hostReads = (dir: ScratchDir, file: ServedFile, text: TextChunks, printed:
 			set(exact)
 		)
 		assert.equal(roleNameOf(login, {}), file.role, `roleNameOf reads the file's role\n${printed()}`)
-		const built = yield* Effect.exit(
-			Effect.scoped(
-				Layer.build(
-					servedSourcedLayer(offlineDecoders, {
-						...offlineConnection,
-						pool: clusterPool,
-						login,
-						verify: testVerify
-					})
-				)
-			)
-		)
+		const built = yield* servedSourcedLayer(offlineDecoders, {
+			...offlineConnection,
+			pool: clusterPool,
+			login,
+			verify: testVerify
+		}).pipe(Layer.build, Effect.scoped, Effect.exit)
 		assert.ok(
 			Exit.isSuccess(built),
 			`the layer over the file a host reads builds and loads it: ${Formatter.format(built)}\n${printed()}`

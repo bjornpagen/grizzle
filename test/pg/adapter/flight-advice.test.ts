@@ -30,22 +30,22 @@ export const aStatementIsPlannedUnderItsTransactionsAdvice = property.exhaust(fi
 	check:
 		({ substrate }, c) =>
 		(x) =>
-			Effect.provideServiceEffect(
-				Effect.scoped(
-					Effect.map(runTiming(x), (ran) => {
-						c.note(x.scan === "seq" ? "read whole" : "read through the key's index")
-						assert.deepEqual(
-							{
-								first: ran.first,
-								scanned: Arr.some(ran.plan, Str.includes(planNodeOf[x.scan]))
-							},
-							{ first: "ran", scanned: true },
-							Arr.join(ran.plan, "\n")
-						)
-					})
-				),
-				Substrate,
-				Effect.map(substrate, (taken) => taken.substrate)
+			Effect.map(runTiming(x), (ran) => {
+				c.note(x.scan === "seq" ? "read whole" : "read through the key's index")
+				assert.deepEqual(
+					{
+						first: ran.first,
+						scanned: Arr.some(ran.plan, Str.includes(planNodeOf[x.scan]))
+					},
+					{ first: "ran", scanned: true },
+					Arr.join(ran.plan, "\n")
+				)
+			}).pipe(
+				Effect.scoped,
+				Effect.provideServiceEffect(
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				)
 			),
 	oracle: {
 		kind: "specification",

@@ -49,8 +49,8 @@ export const aPointReadByTheTextsOfADigestKeyFindsAtMostTheOneReferenceAtThemAnd
 		check:
 			({ fixture }, c: Case<Feature>) =>
 			(s: Sketch) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(Digests, {}, digestsInstall, taken)
@@ -61,8 +61,10 @@ export const aPointReadByTheTextsOfADigestKeyFindsAtMostTheOneReferenceAtThemAnd
 										params: { pkg: s.asked.pkg, path: s.asked.path },
 										facts: {}
 									})
-									const foundRows: ReadonlyArray<{ readonly id: number; readonly note: number }> =
-										Arr.map(Arr.fromIterable(found), (r) => ({ id: r.id, note: r.note }))
+									const foundRows: ReadonlyArray<{
+										readonly id: number
+										readonly note: number
+									}> = Arr.map(Arr.fromIterable(found), (r) => ({ id: r.id, note: r.note }))
 									assert.deepEqual(
 										foundRows,
 										byTextsExpected(s),
@@ -88,7 +90,8 @@ export const aPointReadByTheTextsOfADigestKeyFindsAtMostTheOneReferenceAtThemAnd
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

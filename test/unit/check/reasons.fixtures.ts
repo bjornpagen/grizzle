@@ -301,9 +301,9 @@ export const slotSpace: Aimed<SlotLiteral, LiteralFeature> = aimed(slotGen, {
 	"Qty an import binds": constant(situationLiteral["Qty an import binds"]),
 	"lower-case label compared": constant(situationLiteral["lower-case label compared"]),
 	"lower-case label bound": constant(situationLiteral["lower-case label bound"]),
-	admitted: constant(situationLiteral["admitted"]),
-	DomainLiteral: constant(situationLiteral["DomainLiteral"]),
-	MalformedDescription: constant(situationLiteral["MalformedDescription"])
+	admitted: constant(situationLiteral.admitted),
+	DomainLiteral: constant(situationLiteral.DomainLiteral),
+	MalformedDescription: constant(situationLiteral.MalformedDescription)
 })
 
 /**
@@ -574,7 +574,7 @@ const faultCase: { readonly [F in (typeof faultSituations)[number]]: Gen<FaultSk
 export const faultSpace: Aimed<FaultCase, FaultFeature> = aimed(
 	plantedIn(map(drawnSketchGen, (program): FaultSketch => ({ program, fault: { kind: "drawn" } }))),
 	{
-		live: plantedIn(faultCase["live"]),
+		live: plantedIn(faultCase.live),
 		"wild an attachment binding no parent column": plantedIn(
 			faultCase["wild an attachment binding no parent column"]
 		),

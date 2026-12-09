@@ -102,7 +102,7 @@ const caseOf =
  * case's reality and facts are values of is the built installation's names, so a space builds it, as the check would.
  */
 const builtOf = (install: InstallSpec): Pick<CompileCase, "install" | "built" | "names"> => {
-	const built = Effect.runSync(Effect.orDie(buildInstall(install, install.base.name)))
+	const built = buildInstall(install, install.base.name).pipe(Effect.orDie, Effect.runSync)
 	return { install, built, names: Effect.runSync(namesOfBuilt(install, built, atDeclaredName)) }
 }
 

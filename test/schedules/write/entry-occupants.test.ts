@@ -132,14 +132,12 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyWaitsAtItsKeysBorrowAndAn
 							yield* owner.perform({ _tag: "Begin" })
 							yield* owner.perform({ _tag: "Sql", sql: `LOCK TABLE ${gate} IN SHARE MODE` })
 							const fiberW = yield* Effect.forkChild(
-								Effect.result(
-									writeAnswerOf(
-										w.db.workload.held.once({
-											params: {},
-											facts: { insert: { MySeat: [{ id: wId, team: wTeam }], Gate: [{ n: 0 }] } }
-										})
-									)
-								),
+								w.db.workload.held
+									.once({
+										params: {},
+										facts: { insert: { MySeat: [{ id: wId, team: wTeam }], Gate: [{ n: 0 }] } }
+									})
+									.pipe(writeAnswerOf, Effect.result),
 								{ startImmediately: true }
 							)
 							const atGate = yield* waitedOrEnded(

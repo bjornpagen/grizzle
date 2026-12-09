@@ -58,9 +58,10 @@ const chainStart: DateTime.Utc = DateTime.makeUnsafe(0)
 export const nextTimestamp = (
 	chain: ReadonlyArray<TimestampParts>
 ): Result.Result<FolderTimestamp, CompileError> =>
-	formatTimestamp(
-		Option.match(Arr.last(chain), {
+	Arr.last(chain).pipe(
+		Option.match({
 			onNone: () => chainStart,
 			onSome: (last) => DateTime.add(instantOf(last), timestampResolution)
-		})
+		}),
+		formatTimestamp
 	)

@@ -71,8 +71,8 @@ export const aReadThatEquatesATextOfNoByteBoundWithAValueDeliversItsRuleRowsSeek
 		check:
 			({ fixture }, c: Case<Feature>) =>
 			(s: Sketch) =>
-				Effect.scoped(
-					Effect.flatMap(fixture, (taken) =>
+				fixture.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(Digests, {}, digestReadsInstall, taken)
@@ -168,7 +168,8 @@ export const aReadThatEquatesATextOfNoByteBoundWithAValueDeliversItsRuleRowsSeek
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

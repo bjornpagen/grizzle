@@ -3,7 +3,7 @@
 import * as RegexIr from "@bjornpagen/grizzle-text/regex/ir"
 import { defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int, map, oneOf, shuffled } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import { everyProperty } from "#compiler/core/canonical.ts"
 import { domainDigest } from "#compiler/core/fingerprint.ts"
 import { identity } from "#compiler/core/identity.ts"
@@ -30,7 +30,9 @@ export const loc = SourceLoc("str.regex", ["Content", "relations", "Article", "f
 const hex = (c: number): string => Str.toUpperCase(c.toString(16))
 
 const isAsciiAlnum = (c: number): boolean =>
-	(c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a)
+	Num.between(c, { minimum: 0x30, maximum: 0x39 }) ||
+	Num.between(c, { minimum: 0x41, maximum: 0x5a }) ||
+	Num.between(c, { minimum: 0x61, maximum: 0x7a })
 
 /**
  * The admitted source spelling (scalar/regex/parse.ts) of an ARE the printer (print.ts toAre) wrote, or undefined for any other

@@ -160,27 +160,21 @@ export const draftedAlone = (
 	const programs = {
 		change0: buildChangeSet(built.value, built.relations, changes.group, changes.changes).changes
 	}
-	return Effect.result(
-		Effect.asVoid(
-			generatedHistory(
-				[
-					(name) => {
-						const value = built.rename(name)
-						const writer = role(value, "writer", wholeEntriesOf(value), wholeWritesOf(value))
-						return {
-							schema: value,
-							logins: [
-								login(value, "server", [writer], { workload: [workload(writer, programs)] })
-							],
-							declarations: noDeclarations
-						}
-					}
-				],
-				"wo_alone",
-				noPlaceholders
-			)
-		)
-	)
+	return generatedHistory(
+		[
+			(name) => {
+				const value = built.rename(name)
+				const writer = role(value, "writer", wholeEntriesOf(value), wholeWritesOf(value))
+				return {
+					schema: value,
+					logins: [login(value, "server", [writer], { workload: [workload(writer, programs)] })],
+					declarations: noDeclarations
+				}
+			}
+		],
+		"wo_alone",
+		noPlaceholders
+	).pipe(Effect.asVoid, Effect.result)
 }
 
 /**
@@ -533,15 +527,18 @@ export const applyWith = (
 			})
 		)
 	)
-	return Effect.flatMap(Effect.result(once), (result): Effect.Effect<Applied, SqlError> => {
-		if (Result.isSuccess(result)) {
-			return Effect.succeed({
-				outcome: Result.succeed(outcomeOf(t.ctx.artifacts.described, result.success)),
-				flights: log.length
-			})
-		}
-		return Effect.succeed({ outcome: Result.fail(result.failure), flights: log.length })
-	})
+	return once.pipe(
+		Effect.result,
+		Effect.flatMap((result): Effect.Effect<Applied, SqlError> => {
+			if (Result.isSuccess(result)) {
+				return Effect.succeed({
+					outcome: Result.succeed(outcomeOf(t.ctx.artifacts.described, result.success)),
+					flights: log.length
+				})
+			}
+			return Effect.succeed({ outcome: Result.fail(result.failure), flights: log.length })
+		})
+	)
 }
 
 const isRows = (value: unknown): value is ReadonlyArray<unknown> => Arr.isArray(value)

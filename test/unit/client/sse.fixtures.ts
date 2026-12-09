@@ -41,7 +41,7 @@ const dataPart: Gen<Part> = (source) => {
 		kind: "data",
 		value: drawnValue,
 		spelling: source.draw(
-			element(Option.getOrThrow(Option.liftPredicate(spellings, Arr.isReadonlyArrayNonEmpty)))
+			Option.liftPredicate(spellings, Arr.isReadonlyArrayNonEmpty).pipe(Option.getOrThrow, element)
 		)
 	}
 }
@@ -165,7 +165,7 @@ export const streams: Gen<Drawn> = (source) => {
 		const unended =
 			at === lines.length - 1 && Arr.isReadonlyArrayNonEmpty(tail) && source.draw(boolean)
 		const end = source.draw(
-			element(Option.getOrThrow(Option.liftPredicate(allowed, Arr.isReadonlyArrayNonEmpty)))
+			Option.liftPredicate(allowed, Arr.isReadonlyArrayNonEmpty).pipe(Option.getOrThrow, element)
 		)
 		ends.push(end)
 		if (!unended && end === "\r\n" && line.readsOn) {

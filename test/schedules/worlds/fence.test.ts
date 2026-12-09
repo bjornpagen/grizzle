@@ -22,10 +22,12 @@ export const worldsScheduleTheLedgersFenceADbNeverWaitsOnAMigrationWhichWaitsOnl
 		check:
 			({ substrate }, c: Case<FenceFeature>) =>
 			(fc) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(fenced(fc, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				fenced(fc, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "second-implementation",

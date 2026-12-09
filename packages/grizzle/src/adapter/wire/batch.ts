@@ -402,13 +402,12 @@ const asDb = (
 	refused: (step, failure) =>
 		unadvisedAt(step, failure)
 			? new AdviceUnloaded()
-			: Option.getOrElse(
+			: fenceReason(step, failure).pipe(
 					Option.map(
-						fenceReason(step, failure),
 						(reason): PrologueRefused | StaleSnapshot =>
 							new StaleSnapshot({ reason, snapshot: frame.prologue.snapshot, error: failure })
 					),
-					() => new PrologueRefused({ failure })
+					Option.getOrElse(() => new PrologueRefused({ failure }))
 				)
 })
 
@@ -768,7 +767,10 @@ const answeredPast = (sent: Sent, answered: number): Effect.Effect<void> =>
 	Effect.suspend(() =>
 		answeredIn(sent) > answered
 			? Effect.void
-			: Effect.flatMap(Deferred.await(sent.answer()), () => answeredPast(sent, answered))
+			: sent.answer().pipe(
+					Deferred.await,
+					Effect.flatMap(() => answeredPast(sent, answered))
+				)
 	)
 
 /**
@@ -777,16 +779,19 @@ const answeredPast = (sent: Sent, answered: number): Effect.Effect<void> =>
  * comes.
  */
 const round = (session: Session, sent: Sent, answered: number): Effect.Effect<RoundEnd> =>
-	Effect.raceFirst(
-		Effect.as(Deferred.await(sent.drained), drainedRound),
-		Effect.flatMap(session.cancel, (end): Effect.Effect<RoundEnd> => {
-			switch (end) {
-				case "sent":
-					return Effect.as(answeredPast(sent, answered), answeredRound)
-				case "unreached":
-					return Effect.succeed(unreachedRound)
-			}
-		})
+	sent.drained.pipe(
+		Deferred.await,
+		Effect.as(drainedRound),
+		Effect.raceFirst(
+			Effect.flatMap(session.cancel, (end): Effect.Effect<RoundEnd> => {
+				switch (end) {
+					case "sent":
+						return Effect.as(answeredPast(sent, answered), answeredRound)
+					case "unreached":
+						return Effect.succeed(unreachedRound)
+				}
+			})
+		)
 	)
 
 /** The state after a round: drained; the next round, past every answer so far; or severed, the server unreachable. */
@@ -936,15 +941,18 @@ const execute = (
 	sent: Sent,
 	answered: Deferred.Deferred<void>
 ): Effect.Effect<void> =>
-	Effect.flatMap(Effect.exit(restore(Deferred.await(answered))), (waited) =>
-		Exit.isSuccess(waited)
-			? Effect.void
-			: Effect.sync(() => {
-					session.retire()
-				}).pipe(
-					Effect.andThen(abandon(session, sent)),
-					Effect.andThen(Effect.failCause(waited.cause))
-				)
+	restore(Deferred.await(answered)).pipe(
+		Effect.exit,
+		Effect.flatMap((waited) =>
+			Exit.isSuccess(waited)
+				? Effect.void
+				: Effect.sync(() => {
+						session.retire()
+					}).pipe(
+						Effect.andThen(abandon(session, sent)),
+						Effect.andThen(Effect.failCause(waited.cause))
+					)
+		)
 	)
 
 /** What one statement of a flight of statements apart answered: its outcome, or the server's refusal of it. */
@@ -1013,7 +1021,10 @@ export const rowsAlone = (
 	statement: BatchStatement
 ): Effect.Effect<OutputRows, ApartFailure | ServerError> =>
 	Effect.flatMap(runApart(session, [statement]), (answers) =>
-		Effect.map(Effect.fromResult(sentAnswer(answers, 0)), (outcome) => outcome.rows)
+		sentAnswer(answers, 0).pipe(
+			Effect.fromResult,
+			Effect.map((outcome) => outcome.rows)
+		)
 	)
 
 /**
@@ -1040,8 +1051,11 @@ const drainedThen = <A, E>(
 	sent: Sent,
 	settlement: Effect.Effect<A, E>
 ): Effect.Effect<A, E> =>
-	Effect.flatMap(Effect.exit(restore(Deferred.await(sent.drained))), (waited) =>
-		Exit.isSuccess(waited) ? settlement : interruptedDrain(sent, settlement, waited.cause)
+	restore(Deferred.await(sent.drained)).pipe(
+		Effect.exit,
+		Effect.flatMap((waited) =>
+			Exit.isSuccess(waited) ? settlement : interruptedDrain(sent, settlement, waited.cause)
+		)
 	)
 
 /**
@@ -1084,11 +1098,12 @@ const sendPlan = <P, F>(
 ): Effect.Effect<{ readonly plan: Plan<P, F>; readonly sent: Sent }, InputTooLarge> =>
 	Effect.suspend(() => {
 		const plan = planOf(alone, principal, statements, transaction, carried)
-		return Effect.fromResult(
-			Result.map(send(session, plan.pipeline, lastStatement(plan)), (sent) => ({
+		return send(session, plan.pipeline, lastStatement(plan)).pipe(
+			Result.map((sent) => ({
 				plan,
 				sent
-			}))
+			})),
+			Effect.fromResult
 		)
 	})
 

@@ -102,8 +102,9 @@ export const aRowCheckOverASetAndASetValueHoldsARowExactlyWhenItsFlagsAreDisjoin
 							c.note(situationOf(broken))
 						}).pipe(
 							(body) =>
-								Effect.flatMap(Layer.build(o.served.layer), (context) =>
-									Effect.provideContext(body, context)
+								o.served.layer.pipe(
+									Layer.build,
+									Effect.flatMap((context) => Effect.provideContext(body, context))
 								),
 							Effect.scoped
 						)

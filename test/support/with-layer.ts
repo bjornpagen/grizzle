@@ -21,8 +21,9 @@ export const withLayer = Function.dual<
 		layer: Layer.Layer<ROut, E2, RIn>
 	): Effect.Effect<A, E | E2, Exclude<R, ROut> | RIn> =>
 		Effect.scopedWith((scope) =>
-			Effect.flatMap(Layer.buildWithScope(layer, scope), (context) =>
-				Effect.provideContext(effect, context)
+			layer.pipe(
+				Layer.buildWithScope(scope),
+				Effect.flatMap((context) => Effect.provideContext(effect, context))
 			)
 		)
 )

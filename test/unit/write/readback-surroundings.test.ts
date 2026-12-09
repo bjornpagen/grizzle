@@ -19,7 +19,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { callCounting } from "@bjornpagen/testing/calls"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { Effect, Formatter, Number as Num, String as Str } from "effect"
 import type { ExistenceConstraint } from "#compiler/ir/evidence.ts"
 import { everyCallCount } from "#test/support/kernel/calls.ts"
 import {
@@ -96,7 +96,7 @@ export const aReadBacksSurroundingsDigestNoViewOfItsCatalog = property.exhaust(
 							Effect.sync(() => compiledSketch(d.sketch, over)),
 							isCounted
 						),
-						([, counts]) => Arr.reduce([...counts.values()], 0, (n, k) => n + k)
+						([, counts]) => Num.sumAll(counts.values())
 					)
 				/** Two compiles: the first keeps its programs; the second takes each kept query's digest, at its first comparison. */
 				const warming = Effect.andThen(work(at), work(at))

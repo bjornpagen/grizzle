@@ -348,7 +348,10 @@ export const settleRequests = (
 			reasons.push("unpriced")
 		}
 		const charges = Arr.flatMap(priced, (p) =>
-			Option.toArray(Option.map(p.amount, (amount) => ({ kind: p.kind, amount })))
+			p.amount.pipe(
+				Option.map((amount) => ({ kind: p.kind, amount })),
+				Option.toArray
+			)
 		)
 		const total = Arr.reduce(charges, 0n, (s, c) => s + c.amount)
 		const capped = Option.flatMap(

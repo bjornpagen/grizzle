@@ -3,6 +3,7 @@ import {
 	Duration,
 	Effect,
 	Fiber,
+	Number as Num,
 	Option,
 	Record as Rec,
 	Result,
@@ -76,7 +77,7 @@ import { ConnectionLost, type ServerError, type TransientReason } from "#adapter
 import { paramText } from "#test/support/wire.ts"
 import { type fullWorld, type Writes, writingWorld } from "#test/support/worlds.ts"
 
-const round = (x: number): number => Math.round(x * 1000) / 1000
+const round = (x: number): number => Num.round(x, 3)
 
 /**
  * The shared kit of the write, law, queue and families gates (R12, R33-R35, the queue and families gates).
@@ -736,8 +737,8 @@ const observedSession = <S extends Session>(
 				if (!clean) {
 					return ending("COMMIT", undefined)
 				}
-				Effect.runFork(
-					Effect.match(probe(probeSession(session)), {
+				probe(probeSession(session)).pipe(
+					Effect.match({
 						onSuccess: () => ending("COMMIT", undefined),
 						onFailure: (failure) => {
 							if (failure._tag === "ServerError") {
@@ -746,7 +747,8 @@ const observedSession = <S extends Session>(
 							onAnswer(commitAt, { _tag: "failed" })
 							onEnd()
 						}
-					})
+					}),
+					Effect.runFork
 				)
 			},
 			onCut
@@ -903,9 +905,9 @@ const appliedChange = (
 ): Effect.Effect<ApplyOutcome<unknown>, ApplyError> =>
 	Effect.gen(function* () {
 		const call = change.call
-		const host = yield* Effect.mapError(
-			Effect.fromResult(call.kind === "facts" ? call.call(facts, params) : call.call(params)),
-			inputApplyError
+		const host = yield* (call.kind === "facts" ? call.call(facts, params) : call.call(params)).pipe(
+			Effect.fromResult,
+			Effect.mapError(inputApplyError)
 		)
 		const inputs = yield* Effect.mapError(hostInputs(change.entry, host), inputApplyError)
 		if (inputs.kind === "rejected") {
@@ -914,18 +916,18 @@ const appliedChange = (
 				inputs.witness
 			)
 		}
-		return yield* Effect.scoped(
-			Effect.flatMap(
-				Effect.mapError(ctx.pool.lease, (reason) => new TransportFailure({ reason })),
-				(session) =>
-					runWrite(
-						session,
-						dbChangeFrame(ctx, change.entry.program.immediate, change.entry.program.advice),
-						change.entry,
-						inputs,
-						change.reads
-					)
-			)
+		return yield* ctx.pool.lease.pipe(
+			Effect.mapError((reason) => new TransportFailure({ reason })),
+			Effect.flatMap((session) =>
+				runWrite(
+					session,
+					dbChangeFrame(ctx, change.entry.program.immediate, change.entry.program.advice),
+					change.entry,
+					inputs,
+					change.reads
+				)
+			),
+			Effect.scoped
 		)
 	})
 
@@ -1110,28 +1112,24 @@ export const explainedChange = (
 			}
 		}
 		const parsed = parseChangeSet(changes)
-		yield* Effect.exit(
-			Effect.orDie(
-				Effect.gen(function* () {
-					const compiled = yield* Effect.fromResult(
-						compiledWrite(opened.role, changes, opened.ctx.claims)
-					)
-					const members = yield* opened.load({ change: changes })
-					const loaded = member(members, "change")
-					if (loaded.kind !== "change" || parsed === undefined) {
-						return yield* new GateSetupError({
-							what: "explainedChange: a ChangeSet served as no change"
-						})
-					}
-					return yield* appliedChange(
-						ctx,
-						{ ...variantOf(opened.ctx, loaded.variants), entry: compiled.entry },
-						callFactsOf(parsed),
-						params
-					)
-				})
+		yield* Effect.gen(function* () {
+			const compiled = yield* Effect.fromResult(
+				compiledWrite(opened.role, changes, opened.ctx.claims)
 			)
-		)
+			const members = yield* opened.load({ change: changes })
+			const loaded = member(members, "change")
+			if (loaded.kind !== "change" || parsed === undefined) {
+				return yield* new GateSetupError({
+					what: "explainedChange: a ChangeSet served as no change"
+				})
+			}
+			return yield* appliedChange(
+				ctx,
+				{ ...variantOf(opened.ctx, loaded.variants), entry: compiled.entry },
+				callFactsOf(parsed),
+				params
+			)
+		}).pipe(Effect.orDie, Effect.exit)
 		const methods = yield* Effect.orDie(indexMethods((yield* Substrate).admin.queryValues))
 		return yield* Effect.forEach(plans, (text) =>
 			Effect.fromResult(parsePlan(trustedJson<unknown>(text), methods))
@@ -1332,8 +1330,10 @@ export const sampleRole = Effect.fn("sampleRole")(function* <A, E, R>(
 			waiting.push(Number(locked))
 		}
 	)
-	const fiber = yield* Effect.forkChild(
-		Effect.forever(Effect.andThen(sample, Effect.sleep(Duration.millis(intervalMs))))
+	const fiber = yield* sample.pipe(
+		Effect.andThen(Effect.sleep(Duration.millis(intervalMs))),
+		Effect.forever,
+		Effect.forkChild
 	)
 	const value = yield* effect
 	yield* Fiber.interrupt(fiber)
@@ -1348,7 +1348,7 @@ export const sampleRole = Effect.fn("sampleRole")(function* <A, E, R>(
 			backends: summarize(backends),
 			active: summarize(active),
 			lockWaiting: summarize(waiting),
-			lockWaitSessionMs: Arr.reduce(waiting, 0, (a, b) => a + b) * intervalMs
+			lockWaitSessionMs: Num.sumAll(waiting) * intervalMs
 		}
 	}
 })

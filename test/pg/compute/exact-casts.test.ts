@@ -54,50 +54,45 @@ export const aCastIntoAnExactIntegerOnPostgreSQLAgreesWithTheHostAndXsIntegersMa
 			({ fixture }, c: Case<Feature>) =>
 			(rows) =>
 				Effect.flatMap(fixture, (taken) =>
-					Effect.provideService(
-						Effect.scoped(
-							Effect.gen(function* () {
-								const o = yield* openedIn(ExactCasts, {}, exactCastsInstall, taken)
-								yield* Effect.gen(function* () {
-									const db = yield* Db.open(o.served.login.roles.app, {})
-									const facts = Arr.map(rows, factOf)
-									const written = yield* writeAnswerOf(
-										db.workload.insert.once({ params: {}, facts: { insert: { Digits: facts } } })
-									)
-									assert.equal(written._tag, "accepted", "every row is written")
-									const stored = yield* listedRows(db.workload.all.once({ params: {}, facts: {} }))
-									for (const [id, row] of rows.entries()) {
-										const read = defined(
-											Option.getOrUndefined(Arr.findFirst(stored, (s) => s.id === id)),
-											`row ${id} reads back`
-										)
-										const expected = [parsedOf(row.t), row.n]
-										assert.deepEqual(
-											[read.parsed, read.widened],
-											expected,
-											`${Formatter.format(row.t)} and ${row.n}: PostgreSQL's exact integers are xs:integer's`
-										)
-										const admitted = Result.getOrThrow(evaluator.admit(Digits, factOf(row, id)))
-										const host = evaluator(Digits, admitted).generated
-										assert.deepEqual(
-											[Result.getOrThrow(host.parsed), Result.getOrThrow(host.widened)],
-											expected,
-											`${Formatter.format(row.t)} and ${row.n}: the host's exact integers are PostgreSQL's`
-										)
-										c.noteAll(featuresOf(row))
-									}
-								}).pipe(
-									(body) =>
-										Effect.flatMap(Layer.build(o.served.layer), (context) =>
-											Effect.provideContext(body, context)
-										),
-									Effect.scoped
+					Effect.gen(function* () {
+						const o = yield* openedIn(ExactCasts, {}, exactCastsInstall, taken)
+						yield* Effect.gen(function* () {
+							const db = yield* Db.open(o.served.login.roles.app, {})
+							const facts = Arr.map(rows, factOf)
+							const written = yield* writeAnswerOf(
+								db.workload.insert.once({ params: {}, facts: { insert: { Digits: facts } } })
+							)
+							assert.equal(written._tag, "accepted", "every row is written")
+							const stored = yield* listedRows(db.workload.all.once({ params: {}, facts: {} }))
+							for (const [id, row] of rows.entries()) {
+								const read = defined(
+									Option.getOrUndefined(Arr.findFirst(stored, (s) => s.id === id)),
+									`row ${id} reads back`
 								)
-							})
-						),
-						Substrate,
-						taken.substrate
-					)
+								const expected = [parsedOf(row.t), row.n]
+								assert.deepEqual(
+									[read.parsed, read.widened],
+									expected,
+									`${Formatter.format(row.t)} and ${row.n}: PostgreSQL's exact integers are xs:integer's`
+								)
+								const admitted = Result.getOrThrow(evaluator.admit(Digits, factOf(row, id)))
+								const host = evaluator(Digits, admitted).generated
+								assert.deepEqual(
+									[Result.getOrThrow(host.parsed), Result.getOrThrow(host.widened)],
+									expected,
+									`${Formatter.format(row.t)} and ${row.n}: the host's exact integers are PostgreSQL's`
+								)
+								c.noteAll(featuresOf(row))
+							}
+						}).pipe(
+							(body) =>
+								o.served.layer.pipe(
+									Layer.build,
+									Effect.flatMap((context) => Effect.provideContext(body, context))
+								),
+							Effect.scoped
+						)
+					}).pipe(Effect.scoped, Effect.provideService(Substrate, taken.substrate))
 				),
 		oracle: {
 			kind: "specification",

@@ -23,6 +23,7 @@ import {
 	Exit,
 	FileSystem,
 	Layer,
+	Number as Num,
 	Option,
 	PlatformError,
 	Predicate,
@@ -363,7 +364,10 @@ export const expectedChoice = (drawn: World): Chosen => {
 	const read = (scheme: SchemeName, sources: Sources): Step<Option.Option<string>> => {
 		const flag = NAMES[scheme][1]
 		if (Option.isNone(sources.file)) {
-			return Result.succeed(Option.filter(sources.env, (text) => text !== ""))
+			return sources.env.pipe(
+				Option.filter((text) => text !== ""),
+				Result.succeed
+			)
 		}
 		const file = sources.file.value
 		if (file === "stdin") {
@@ -601,7 +605,7 @@ const key = (name: string, input: Option.Option<string>): Terminal.UserInput => 
 	key: { ctrl: false, meta: false, name, shift: false }
 })
 
-const claimOf = Effect.map(Layer.build(Input.stdinClaimLayer), Context.get(Input.StdinClaim))
+const claimOf = Input.stdinClaimLayer.pipe(Layer.build, Effect.map(Context.get(Input.StdinClaim)))
 
 const fileBytes = (
 	content: FileContent
@@ -680,7 +684,7 @@ export const evaluated = (drawn: World) =>
 					rendered.push(text)
 				}),
 			readInput: Effect.gen(function* () {
-				yield* Ref.update(asked, (count) => count + 1)
+				yield* Ref.update(asked, Num.increment)
 				const queue = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>()
 				const keys = Arr.map(Arr.fromIterable(typed), (char) => key(char, Option.some(char)))
 				yield* Queue.offerAll(
@@ -718,7 +722,10 @@ export const evaluated = (drawn: World) =>
 		}
 		const env = Record.fromEntries(
 			Arr.flatMap(drawn.sources, ([scheme, sources]) =>
-				Option.toArray(Option.map(sources.env, (text) => [NAMES[scheme][0], text] as const))
+				sources.env.pipe(
+					Option.map((text) => [NAMES[scheme][0], text] as const),
+					Option.toArray
+				)
 			)
 		)
 		const run = Arr.reduce(
@@ -1024,12 +1031,12 @@ const isWide = (char: string): boolean => Option.getOrElse(Str.codePointAt(0)(ch
 
 const isControl = (char: string): boolean => {
 	const point = Option.getOrElse(Str.codePointAt(0)(char), () => 0)
-	return point < 0x20 || (point >= 0x7f && point <= 0x9f)
+	return point < 0x20 || Num.between(point, { minimum: 0x7f, maximum: 0x9f })
 }
 
 const isLoneSurrogate = (char: string): boolean => {
 	const point = Option.getOrElse(Str.codePointAt(0)(char), () => 0)
-	return point >= 0xd800 && point <= 0xdfff
+	return Num.between(point, { minimum: 0xd800, maximum: 0xdfff })
 }
 
 const unsafeHeader = (text: string): boolean => {
@@ -1064,10 +1071,10 @@ const isCookieOctets = (text: string): boolean =>
 		const point = Option.getOrElse(Str.codePointAt(0)(char), () => 0)
 		return (
 			point === 0x21 ||
-			(point >= 0x23 && point <= 0x2b) ||
-			(point >= 0x2d && point <= 0x3a) ||
-			(point >= 0x3c && point <= 0x5b) ||
-			(point >= 0x5d && point <= 0x7e)
+			Num.between(point, { minimum: 0x23, maximum: 0x2b }) ||
+			Num.between(point, { minimum: 0x2d, maximum: 0x3a }) ||
+			Num.between(point, { minimum: 0x3c, maximum: 0x5b }) ||
+			Num.between(point, { minimum: 0x5d, maximum: 0x7e })
 		)
 	})
 
@@ -1207,16 +1214,18 @@ export const actualAttached = (drawn: Placement) =>
 			provenance: drawn.gate.provenance
 		})
 		const credentials = Arr.flatMap(drawn.credentials, ([scheme, text]) =>
-			Option.toArray(
-				Option.map(Option.fromNullishOr(TABLE.schemes[scheme]), (definition): Auth.Credential => ({
+			Option.fromNullishOr(TABLE.schemes[scheme]).pipe(
+				Option.map((definition): Auth.Credential => ({
 					definition,
 					scheme,
 					value: Redacted.make(text)
-				}))
+				})),
+				Option.toArray
 			)
 		)
-		const result = yield* Effect.result(
-			Auth.attach(TABLE, { credentials, origins })(staleRequest(drawn))
+		const result = yield* staleRequest(drawn).pipe(
+			Auth.attach(TABLE, { credentials, origins }),
+			Effect.result
 		)
 		const attached: Attached = {
 			origins,
@@ -1230,7 +1239,7 @@ export const actualAttached = (drawn: Placement) =>
 								Predicate.isString(text) ? [[name, text] as const] : []
 							)
 						),
-						params: UrlParams.toRecord(UrlParams.fromInput(result.success.urlParams))
+						params: result.success.urlParams.pipe(UrlParams.fromInput, UrlParams.toRecord)
 					}
 		}
 		return attached
@@ -1878,7 +1887,7 @@ export const actualCalled = (drawn: Call) =>
 			Effect.exit
 		)
 		const failure = Exit.isFailure(exit)
-			? Option.fromNullishOr(Cause.squash(exit.cause))
+			? exit.cause.pipe(Cause.squash, Option.fromNullishOr)
 			: Option.none()
 		const outcome: Called["outcome"] = Option.match(failure, {
 			onNone: () => ({ kind: "ok" }),
@@ -2091,12 +2100,9 @@ export const actualAuth = (drawn: AuthHelp): string => {
 		operation,
 		schemes
 	})
-	return Option.getOrElse(
-		Option.map(
-			Arr.findFirst(help.sections, ([title]) => title === "AUTH"),
-			([, text]) => text
-		),
-		() => ""
+	return Arr.findFirst(help.sections, ([title]) => title === "AUTH").pipe(
+		Option.map(([, text]) => text),
+		Option.getOrElse(() => "")
 	)
 }
 

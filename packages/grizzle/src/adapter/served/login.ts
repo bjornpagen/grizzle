@@ -447,12 +447,13 @@ const compileRoleWorkload = (
 		)
 		for (const program of running) {
 			forms.push(
-				yield* Result.mapError(
-					Result.flatMap(
-						toResult(catchRefusal(() => programForm(role, changes, reads, witness, program))),
-						(form) => form
-					),
-					(error) => new WorkloadRefused({ role: name, program: program.name, error })
+				yield* toResult(
+					catchRefusal(() => programForm(role, changes, reads, witness, program))
+				).pipe(
+					Result.flatMap((form) => form),
+					Result.mapError(
+						(error) => new WorkloadRefused({ role: name, program: program.name, error })
+					)
 				)
 			)
 		}

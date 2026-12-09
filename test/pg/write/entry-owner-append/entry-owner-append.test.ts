@@ -51,8 +51,8 @@ export const anImmutableOwnerInsertedThroughAQueryEntryTakesItsFamiliesAppendsIn
 		check:
 			({ appends }, k: Case<Feature>) =>
 			(c) =>
-				Effect.scoped(
-					Effect.flatMap(appends, (taken) =>
+				appends.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value
@@ -67,52 +67,46 @@ export const anImmutableOwnerInsertedThroughAQueryEntryTakesItsFamiliesAppendsIn
 									switch (c.owner) {
 										case "whole": {
 											const db = yield* Db.open(served.login.roles.whole, {})
-											return yield* Effect.result(
-												writeAnswerOf(
-													c.appended === "members"
-														? db.workload.wholeMembers.once({
-																params: {},
-																facts: { insert: { Owner: [owner], Member: appended } }
-															})
-														: db.workload.wholeLines.once({
-																params: {},
-																facts: { insert: { Owner: [owner], Sheet: sheets } }
-															})
-												)
-											)
+											return yield* (
+												c.appended === "members"
+													? db.workload.wholeMembers.once({
+															params: {},
+															facts: { insert: { Owner: [owner], Member: appended } }
+														})
+													: db.workload.wholeLines.once({
+															params: {},
+															facts: { insert: { Owner: [owner], Sheet: sheets } }
+														})
+											).pipe(writeAnswerOf, Effect.result)
 										}
 										case "entry": {
 											const db = yield* Db.open(served.login.roles.entry, {})
-											return yield* Effect.result(
-												writeAnswerOf(
-													c.appended === "members"
-														? db.workload.entryMembers.once({
-																params: {},
-																facts: { insert: { MyOwner: [owner], Member: appended } }
-															})
-														: db.workload.entryLines.once({
-																params: {},
-																facts: { insert: { MyOwner: [owner], Sheet: sheets } }
-															})
-												)
-											)
+											return yield* (
+												c.appended === "members"
+													? db.workload.entryMembers.once({
+															params: {},
+															facts: { insert: { MyOwner: [owner], Member: appended } }
+														})
+													: db.workload.entryLines.once({
+															params: {},
+															facts: { insert: { MyOwner: [owner], Sheet: sheets } }
+														})
+											).pipe(writeAnswerOf, Effect.result)
 										}
 										case "renamed": {
 											const db = yield* Db.open(served.login.roles.renamed, {})
 											const renamed = [{ key: owner.o, author: owner.by }]
-											return yield* Effect.result(
-												writeAnswerOf(
-													c.appended === "members"
-														? db.workload.renamedMembers.once({
-																params: {},
-																facts: { insert: { Renamed: renamed, Member: appended } }
-															})
-														: db.workload.renamedLines.once({
-																params: {},
-																facts: { insert: { Renamed: renamed, Sheet: sheets } }
-															})
-												)
-											)
+											return yield* (
+												c.appended === "members"
+													? db.workload.renamedMembers.once({
+															params: {},
+															facts: { insert: { Renamed: renamed, Member: appended } }
+														})
+													: db.workload.renamedLines.once({
+															params: {},
+															facts: { insert: { Renamed: renamed, Sheet: sheets } }
+														})
+											).pipe(writeAnswerOf, Effect.result)
 										}
 									}
 								}).pipe(withLayer(served.layer))
@@ -153,7 +147,8 @@ export const anImmutableOwnerInsertedThroughAQueryEntryTakesItsFamiliesAppendsIn
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",

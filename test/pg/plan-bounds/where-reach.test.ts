@@ -33,12 +33,12 @@ export const aBindingStatedByAWhereCarriesEveryColumnItBindsIntoEveryScan = prop
 		check:
 			({ substrate }, c: Case<BoundFeature>) =>
 			(s) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						boundCase(s, c.note, keyedReach, "every scan carries the binding the where states")
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				boundCase(s, c.note, keyedReach, "every scan carries the binding the where states").pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "postgresql",

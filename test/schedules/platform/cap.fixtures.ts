@@ -3,7 +3,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { array, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
 import { fullSwarm, keep, type Swarm, swarm } from "@bjornpagen/testing/swarm"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Number as Num, Option } from "effect"
 import {
 	beforeOf,
 	committedOf,
@@ -49,7 +49,7 @@ const secondCap = 1_000n
 
 const anyCapSketchGen: Gen<CapSketch> = (source) => {
 	const charges = source.draw(array(int(1, maxCharge), { min: 2, max: 4 }))
-	const total = Arr.reduce(charges, 0, (a, b) => a + b)
+	const total = Num.sumAll(charges)
 	return {
 		charges,
 		cap: source.draw(int(0, total - 1)),
@@ -66,7 +66,7 @@ const anyCapSketchGen: Gen<CapSketch> = (source) => {
  */
 const overByOneArm: Gen<CapSketch> = map(anyCapSketchGen, (k): CapSketch => ({
 	...k,
-	cap: Arr.reduce(k.charges, 0, (a, b) => a + b) - 1,
+	cap: Num.sumAll(k.charges) - 1,
 	ops: { "prior spend": 3 }
 }))
 

@@ -4,6 +4,7 @@ import {
 	Data,
 	Effect,
 	Formatter,
+	Number as Num,
 	Option,
 	Predicate,
 	Result,
@@ -91,7 +92,8 @@ const isField = (line: Uint8Array, end: number, name: ReadonlyArray<number>): bo
  * Whether a `retry` value is ASCII digits, at least one.
  */
 const isDigits = (value: Uint8Array): boolean =>
-	value.length > 0 && value.every((byte) => byte >= digitZero && byte <= digitNine)
+	value.length > 0 &&
+	value.every((byte) => Num.between(byte, { minimum: digitZero, maximum: digitNine }))
 
 /**
  * Whether the bytes open with the UTF-8 byte order mark.
@@ -462,13 +464,13 @@ const memberOf = (value: unknown, token: string): Option.Option<unknown> => {
  * Whether the event's data, read as JSON, holds the rule's value at the rule's pointer.
  */
 const saysSafe = (data: string, rule: RetryWhen): boolean =>
-	Option.exists(
-		Option.flatMap(jsonValueOf(data), (json) =>
+	jsonValueOf(data).pipe(
+		Option.flatMap((json) =>
 			Arr.reduce(pointerTokens(rule.pointer), Option.some(json), (found, token) =>
 				Option.flatMap(found, (value) => memberOf(value, token))
 			)
 		),
-		(found) => found === rule.equals
+		Option.exists((found) => found === rule.equals)
 	)
 
 /**

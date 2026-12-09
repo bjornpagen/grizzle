@@ -164,7 +164,10 @@ const collectParam = (
 	decl: CallerParamDecl,
 	stream: Stream.Stream<unknown, unknown>
 ): Effect.Effect<ReadonlyArray<unknown>, EncodingFailure> =>
-	Stream.runCollect(Stream.mapError(stream, () => encodeFailure("factShape", slotPlace(decl.name))))
+	stream.pipe(
+		Stream.mapError(() => encodeFailure("factShape", slotPlace(decl.name))),
+		Stream.runCollect
+	)
 
 /**
  * The values of the declared parameters by name: a ChangeSet.bind value under its private name, else the caller's,
@@ -396,17 +399,16 @@ const unmatchedWitness = (
 	statements: ReadonlyArray<BatchStatement>,
 	unmatched: Unmatched
 ): Effect.Effect<Witness, ApplyError> =>
-	Effect.flatMap(
-		Effect.result(
-			runFramed(session, { ...frame, immediate: nothingImmediate, end: "ROLLBACK" }, [
-				...statements,
-				oneShotStatement(unmatched.sql, [])
-			])
-		),
-		(ran): Effect.Effect<Witness, ApplyError> =>
+	runFramed(session, { ...frame, immediate: nothingImmediate, end: "ROLLBACK" }, [
+		...statements,
+		oneShotStatement(unmatched.sql, [])
+	]).pipe(
+		Effect.result,
+		Effect.flatMap((ran): Effect.Effect<Witness, ApplyError> =>
 			Result.isSuccess(ran)
 				? Effect.succeed(unmatchedKeyOf(unmatched, ran.success))
 				: diagnosisFailure(ran.failure)
+		)
 	)
 
 /** The witness a diagnosis's outcomes name: its last statement's, the witness query's, one row, or none. */
@@ -421,7 +423,7 @@ const unmatchedKeyOf = (unmatched: Unmatched, outcomes: ReadonlyArray<BatchOutco
  * a session without pg_plan_advice fails the call as the write's own flight would (`diagnosedRefusal`).
  */
 const diagnosisFailure = (failure: FlightFailure): Effect.Effect<Witness, ApplyError> =>
-	Effect.as(diagnosedRefusal(failure), unreproduced)
+	failure.pipe(diagnosedRefusal, Effect.as(unreproduced))
 
 /**
  * The statement's refusal a diagnosis flight's failure is (unmatchedWitness, hiddenOccupant): a statement's, as the
@@ -707,26 +709,28 @@ export const runWrite = <R>(
 					? unconfirmed
 					: hiddenOccupant<R>(
 							hidden,
-							Effect.flatMap(
-								Effect.result(
-									runFramed(
-										session,
-										{ ...frame, immediate: nothingImmediate, end: "ROLLBACK" },
-										writes.statements
-									)
-								),
-								(again) =>
+							runFramed(
+								session,
+								{ ...frame, immediate: nothingImmediate, end: "ROLLBACK" },
+								writes.statements
+							).pipe(
+								Effect.result,
+								Effect.flatMap((again) =>
 									Result.isSuccess(again)
 										? Effect.undefined
-										: Effect.map(diagnosedRefusal(again.failure), (refused) =>
-												refused === undefined
-													? undefined
-													: {
-															failure: refused.failure,
-															origin: statementOrigin(sent, refused.index),
-															context
-														}
+										: again.failure.pipe(
+												diagnosedRefusal,
+												Effect.map((refused) =>
+													refused === undefined
+														? undefined
+														: {
+																failure: refused.failure,
+																origin: statementOrigin(sent, refused.index),
+																context
+															}
+												)
 											)
+								)
 							),
 							unconfirmed
 						)
@@ -768,9 +772,9 @@ export const runWrite = <R>(
 				at
 			)
 		}
-		const delivered = yield* Effect.mapError(
-			Effect.fromResult(Result.all(Arr.map(reads.runs.runs, deliveredOf))),
-			(reason) => new ExecutionFailure({ reason })
+		const delivered = yield* Result.all(Arr.map(reads.runs.runs, deliveredOf)).pipe(
+			Effect.fromResult,
+			Effect.mapError((reason) => new ExecutionFailure({ reason }))
 		)
 		const changes = interpretRows(flight.outcome, flight.statements, (i) => raws.get(i) ?? noRows)
 		return applyOutcome.committed(changes.counts, reads.read(readsRow(delivered)))
@@ -1013,15 +1017,13 @@ const sharesAgain = (
 	closing: ReadonlyArray<BatchStatement>
 ): Effect.Effect<FlightsAnswer<SentShare> | undefined, ApplyError> =>
 	Effect.flatMap(
-		Effect.result(
-			runFramedFlights(
-				session,
-				{ ...frame, immediate: nothingImmediate, end: "ROLLBACK" },
-				shareFlights(session, entry, drawn),
-				() => undefined,
-				closing
-			)
-		),
+		runFramedFlights(
+			session,
+			{ ...frame, immediate: nothingImmediate, end: "ROLLBACK" },
+			shareFlights(session, entry, drawn),
+			() => undefined,
+			closing
+		).pipe(Effect.result),
 		(ran): Effect.Effect<FlightsAnswer<SentShare> | undefined, ApplyError> => {
 			if (Result.isSuccess(ran)) {
 				return Effect.succeed(ran.success)
@@ -1083,14 +1085,17 @@ const hiddenShares = (
 				return Effect.undefined
 			}
 			const at = answer.at
-			return Effect.map(diagnosedRefusal(answer.failure), (refused) =>
-				refused === undefined || at === undefined
-					? undefined
-					: {
-							failure: refused.failure,
-							origin: statementOrigin(at.sent, refused.index),
-							context: witnessContext(entry, at.stated)
-						}
+			return answer.failure.pipe(
+				diagnosedRefusal,
+				Effect.map((refused) =>
+					refused === undefined || at === undefined
+						? undefined
+						: {
+								failure: refused.failure,
+								origin: statementOrigin(at.sent, refused.index),
+								context: witnessContext(entry, at.stated)
+							}
+				)
 			)
 		}
 	)

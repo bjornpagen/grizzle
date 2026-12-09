@@ -11,7 +11,7 @@ import {
 	string,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { type Array as Arr, DateTime, Record as Rec, String as Str } from "effect"
+import { type Array as Arr, DateTime, Number as Num, Record as Rec, String as Str } from "effect"
 import { integerRanges } from "#compiler/ir/carriers.ts"
 import { numericTextMaxBytes, type LexicalTarget } from "#compiler/scalar/lexical.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
@@ -323,7 +323,10 @@ const midnight = (year: number, month: number, day: number): DateTime.Utc =>
 const calendarDate = (year: number, month: number, day: number): boolean => {
 	const parts = DateTime.toPartsUtc(midnight(year, month, day))
 	return (
-		year >= 1 && year <= 9999 && parts.year === year && parts.month === month && parts.day === day
+		Num.between(year, { minimum: 1, maximum: 9999 }) &&
+		parts.year === year &&
+		parts.month === month &&
+		parts.day === day
 	)
 }
 
@@ -589,7 +592,7 @@ const countWithin = (low: number, high: number): Gen<number> =>
 			[2, int(Math.max(high - 3, low), high)],
 			[1, int(low, high)]
 		]),
-		(n) => Math.min(Math.max(n, low), high)
+		(n) => Num.clamp(n, { minimum: low, maximum: high })
 	)
 
 /** A count of zeros, most often none, at the edge of a part's `count` digits now and then: how many lead or trail. */

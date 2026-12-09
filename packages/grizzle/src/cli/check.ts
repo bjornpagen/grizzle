@@ -144,7 +144,7 @@ const loginFinding = (
 				])
 	)
 	return Effect.catchTag(stale, "PlatformError", (cause) =>
-		Effect.fail(cliError(new TreeUnread({ schema: schema.declared, directory: path, cause })))
+		new TreeUnread({ schema: schema.declared, directory: path, cause }).pipe(cliError, Effect.fail)
 	)
 }
 

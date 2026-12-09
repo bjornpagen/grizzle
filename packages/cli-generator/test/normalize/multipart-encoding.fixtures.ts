@@ -946,9 +946,9 @@ export const multipartFeatures = (
 ): ReadonlyArray<MultipartFeature> => {
 	const codes = Arr.map(model.findings, ([code, , scope]) => `${code} ${scope}`)
 	const has = (text: string) => Arr.some(codes, (code) => Str.startsWith(text)(code))
-	const rules = Option.getOrElse(
-		Option.map(model.alternative, (found) => found.rules),
-		(): ReadonlyArray<RuleModel> => []
+	const rules = model.alternative.pipe(
+		Option.map((found) => found.rules),
+		Option.getOrElse((): ReadonlyArray<RuleModel> => [])
 	)
 	const conflictsIn = (part: Part) =>
 		Arr.some(

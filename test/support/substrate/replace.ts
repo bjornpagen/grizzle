@@ -111,8 +111,9 @@ export const madeFresh = (
 	connection: Pick<PgConnection, "pipeline">,
 	tables: Arr.NonEmptyReadonlyArray<ObjectName>
 ): Effect.Effect<void, SqlError> =>
-	Effect.asVoid(
-		Effect.mapError(connection.pipeline(freshStatements(tables)), (refused) => refused.error)
+	connection.pipeline(freshStatements(tables)).pipe(
+		Effect.mapError((refused) => refused.error),
+		Effect.asVoid
 	)
 
 /**
@@ -174,10 +175,11 @@ export const replaceRows = (
 	group: ResetGroup,
 	statements: ReadonlyArray<ReplacedStatement>
 ): Effect.Effect<void, SqlError | TransactionRolledBack> =>
-	Effect.scoped(
-		Effect.flatMap(connection.pin, (pinned) =>
+	connection.pin.pipe(
+		Effect.flatMap((pinned) =>
 			Effect.andThen(emptied(pinned, group), insertedOn(pinned, statements))
-		)
+		),
+		Effect.scoped
 	)
 
 /**
@@ -188,7 +190,10 @@ export const inserted = (
 	connection: PgConnection,
 	statements: ReadonlyArray<ReplacedStatement>
 ): Effect.Effect<void, SqlError | TransactionRolledBack> =>
-	Effect.scoped(Effect.flatMap(connection.pin, (pinned) => insertedOn(pinned, statements)))
+	connection.pin.pipe(
+		Effect.flatMap((pinned) => insertedOn(pinned, statements)),
+		Effect.scoped
+	)
 
 /**
  * `statements` between BEGIN ISOLATION LEVEL READ COMMITTED and COMMIT on `pinned`, rolled back when one fails. A COMMIT

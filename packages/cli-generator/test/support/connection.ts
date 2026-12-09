@@ -20,7 +20,7 @@ export const listen = (server: Server): Effect.Effect<number, ListenFailed, Scop
 				resume(Effect.fail(new ListenFailed({ cause })))
 			})
 			server.listen({ host: "127.0.0.1", port: 0 }, () => {
-				resume(Effect.orDie(Effect.fromOption(portOf(server.address()))))
+				resume(portOf(server.address()).pipe(Effect.fromOption, Effect.orDie))
 			})
 		}),
 		() =>
@@ -91,39 +91,35 @@ export const makeSessions = <S>(): Effect.Effect<Sessions<S>> =>
 				conn.on("error", () => {
 					conn.destroy()
 				})
-				Option.match(MutableRef.get(current), {
-					onNone: () => {
-						conn.destroy()
-					},
-					onSome: ({ state, fork }) => {
-						fork(serve(state))
-					}
-				})
+				current.pipe(
+					MutableRef.get,
+					Option.match({
+						onNone: () => {
+							conn.destroy()
+						},
+						onSome: ({ state, fork }) => {
+							fork(serve(state))
+						}
+					})
+				)
 			},
 			observe: (state, run) =>
-				Semaphore.withPermits(
-					lock,
-					1
-				)(
-					Effect.scoped(
-						Effect.gen(function* () {
-							const fibers = yield* FiberSet.make<void>()
-							const fork = yield* FiberSet.runtime(fibers)()
-							yield* Effect.acquireRelease(
-								Effect.sync(() => {
-									MutableRef.set(current, Option.some({ state, fork }))
-								}),
-								() =>
-									Effect.sync(() => {
-										MutableRef.set(current, Option.none())
-									})
-							)
-							const result = yield* run
-							yield* FiberSet.awaitEmpty(fibers)
-							return result
-						})
+				Effect.gen(function* () {
+					const fibers = yield* FiberSet.make<void>()
+					const fork = yield* FiberSet.runtime(fibers)()
+					yield* Effect.acquireRelease(
+						Effect.sync(() => {
+							MutableRef.set(current, Option.some({ state, fork }))
+						}),
+						() =>
+							Effect.sync(() => {
+								MutableRef.set(current, Option.none())
+							})
 					)
-				)
+					const result = yield* run
+					yield* FiberSet.awaitEmpty(fibers)
+					return result
+				}).pipe(Effect.scoped, Semaphore.withPermits(lock, 1))
 		}
 		return sessions
 	})

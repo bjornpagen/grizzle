@@ -26,7 +26,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Number as Num, String as Str } from "effect"
 import { succeeded } from "#test/support/assert.ts"
 
 type CountingFeature =
@@ -98,7 +98,7 @@ export const aCountedRepetitionCostsTheAutomatonNoStateForItsCountsAndAMatcherNo
 							`${label}: ${states} states, past the pattern's ${codePoints(c.xsd).length} code points and two`
 						)
 						const matcher = Matcher.of(nfa)
-						const held = run >= c.least && run <= c.most
+						const held = Num.between(run, { minimum: c.least, maximum: c.most })
 						assert.equal(matcher.matches(Str.repeat(run)(c.letter)), held, label)
 						k.note(held ? "a text the pattern holds" : "a text it does not hold")
 						assert.ok(

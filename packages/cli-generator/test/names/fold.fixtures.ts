@@ -249,7 +249,10 @@ const segmentPattern = regex("^[a-z0-9][a-z0-9-]{0,63}$", "u")
 /** Design 4.4's brands: an ASCII identifier no reserved word; a lowercase segment of at most 64 no device name. */
 const expectedBrandsOf = (c: FoldCase): readonly [identifier: boolean, segment: boolean] => {
 	const input = inputOf(c)
-	const stem = Str.toUpperCase(Option.getOrElse(Arr.head(Str.split(".")(input)), () => ""))
+	const stem = Arr.head(Str.split(".")(input)).pipe(
+		Option.getOrElse(() => ""),
+		Str.toUpperCase
+	)
 	return [
 		identifierPattern.test(input) && !reservedIdentifiers.has(input),
 		segmentPattern.test(input) && !DEVICES.has(stem)

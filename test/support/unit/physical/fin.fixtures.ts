@@ -5,7 +5,7 @@ import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { bigint } from "@bjornpagen/testing/values"
-import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { Array as Arr, Effect, Number as Num, Option, Record as Rec } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { cellsOfLiteral, payloadsOfLiteral } from "#compiler/ir/cells.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
@@ -312,14 +312,10 @@ export const planned = (d: Declaration, c: Case<Planned>) =>
 				Arr.map(d.held, (h) => BigInt(countOf(h))),
 				"each owner's count, every owner listed"
 			)
-			const blocks = Arr.map(d.held, (h) =>
-				Arr.reduce(radicesOf(d.shape, countOf(h)), 1, (a, b) => a * b)
-			)
+			const blocks = Arr.map(d.held, (h) => Num.multiplyAll(radicesOf(d.shape, countOf(h))))
 			assert.deepEqual(
 				payloadsOf(installation.statements, constant.key.bases),
-				Arr.map(blocks, (_, owner) =>
-					BigInt(Arr.reduce(blocks.slice(0, owner), 0, (a, b) => a + b))
-				),
+				Arr.map(blocks, (_, owner) => BigInt(Num.sumAll(blocks.slice(0, owner)))),
 				"each owner's base is the cells of the blocks before it"
 			)
 		}

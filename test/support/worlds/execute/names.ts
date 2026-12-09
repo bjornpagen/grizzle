@@ -64,8 +64,9 @@ export const namesOfBuilt = (
 	built: Built,
 	at: InstalledAt
 ): Effect.Effect<InstalledNames> =>
-	Effect.flatMap(Effect.orDie(fromEngine(ownedInput(built.base))), (owned) =>
-		namesOfBuiltAt(spec, built, at, firstCodebook(rostersOf(owned)))
+	fromEngine(ownedInput(built.base)).pipe(
+		Effect.orDie,
+		Effect.flatMap((owned) => namesOfBuiltAt(spec, built, at, firstCodebook(rostersOf(owned))))
 	)
 
 /**
@@ -306,8 +307,8 @@ export const namesOfBuiltAt = (
  * spec grizzle refuses to build is a defect of its generator here.
  */
 export const installedNames = (spec: InstallSpec): InstalledNames =>
-	Effect.runSync(
-		Effect.orDie(
-			Effect.flatMap(baseBuild(spec), (built) => namesOfBuilt(spec, built, { kind: "declared" }))
-		)
+	baseBuild(spec).pipe(
+		Effect.flatMap((built) => namesOfBuilt(spec, built, { kind: "declared" })),
+		Effect.orDie,
+		Effect.runSync
 	)

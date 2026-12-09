@@ -63,7 +63,7 @@ const population: GenConfig = rewriteGenConfig
  * what they build (runPasses); `compiled`, as the compile's pipeline runs them, each pass's DAG annotated by the
  * compile's analysis (runCompiled).
  */
-export interface Passes {
+interface Passes {
 	readonly run: "bare" | "compiled"
 	readonly passes: ReadonlyArray<FramePass>
 }

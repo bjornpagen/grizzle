@@ -44,10 +44,13 @@ export const anUninstallBesideARunningMigrateLeavesTheInstallationWholeOrGoneInE
 		check:
 			({ substrate }, c: Case<RaceFeature>) =>
 			(decisions) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(Effect.map(uninstallRace(decisions), (reached) => c.note(reached))),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				uninstallRace(decisions).pipe(
+					Effect.map((reached) => c.note(reached)),
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

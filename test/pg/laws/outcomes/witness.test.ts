@@ -54,7 +54,10 @@ export const aRefusedWriteNamesOneLawItsAccountsBreakAndTheKeyOfAnAccountThatBre
 		check:
 			({ accounts }, c: Case<HostFeature>) =>
 			(k) =>
-				Effect.scoped(Effect.flatMap(accounts, (taken) => hostCase(taken, k, c))),
+				accounts.pipe(
+					Effect.flatMap((taken) => hostCase(taken, k, c)),
+					Effect.scoped
+				),
 		oracle: {
 			kind: "specification",
 			name: "each account's rules restated over its drawn fields, and a witness naming an account that breaks the law"
@@ -127,10 +130,11 @@ export const statementTimeNativeViolationsAreRaisedUnderTheirLawsConstraintAndAS
 		check:
 			({ clubs }, c: Case<NativeFeature>) =>
 			(k) =>
-				Effect.scoped(
-					Effect.flatMap(clubs, (taken) =>
+				clubs.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(nativeCase(taken, k, c), Substrate, taken.substrate)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "postgresql",

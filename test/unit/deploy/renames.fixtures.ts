@@ -303,13 +303,11 @@ const faultsOf = (t: Track): Faults => {
 					: Option.none()
 		})
 	)
-	const twice = Option.getOrUndefined(
-		Option.map(
-			Arr.findFirst(renameOps, (op, i) =>
-				Arr.some(Arr.take(renameOps, i), (o) => o.from === op.from)
-			),
-			(op) => op.from
-		)
+	const twice = Arr.findFirst(renameOps, (op, i) =>
+		Arr.some(Arr.take(renameOps, i), (o) => o.from === op.from)
+	).pipe(
+		Option.map((op) => op.from),
+		Option.getOrUndefined
 	)
 	/** The first declared drop that is `unheld` or `kept`, as Misdeclared names it. */
 	const misdropped = (unheld: (d: Name) => boolean, kept: (d: Name) => boolean) =>

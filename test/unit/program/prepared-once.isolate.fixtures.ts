@@ -121,13 +121,12 @@ export const compiledHeap = preparedOnce.entry(
 		answer: trusted<HeapOverCompile>
 	},
 	(drawn) =>
-		Effect.runSync(
-			Effect.map(
-				callCounts(
-					Effect.sync(() => heapOverCompile(changeLoginOf(drawn), drawn[0].length)),
-					cold
-				),
-				([heap]) => heap
-			).pipe(Effect.provideService(CallCounter, processCalls))
+		callCounts(
+			Effect.sync(() => heapOverCompile(changeLoginOf(drawn), drawn[0].length)),
+			cold
+		).pipe(
+			Effect.map(([heap]) => heap),
+			Effect.provideService(CallCounter, processCalls),
+			Effect.runSync
 		)
 )

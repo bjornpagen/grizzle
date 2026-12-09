@@ -235,8 +235,9 @@ export const runWrites = (
 		const sides = Arr.flatMap(installed.installation.statements, (st) =>
 			st.kind === "createJudgeLog" ? Arr.map(st.sides, (side) => side.column) : []
 		)
-		const delta = Option.getOrUndefined(
-			Option.map(capturedDeltaOf(installed.installation, "T", "added"), (d) => d.name)
+		const delta = capturedDeltaOf(installed.installation, "T", "added").pipe(
+			Option.map((d) => d.name),
+			Option.getOrUndefined
 		)
 		assert.ok(
 			delta !== undefined && Arr.contains(sides, delta),

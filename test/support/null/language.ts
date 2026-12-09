@@ -11,7 +11,14 @@ import {
 	type Weighted,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Predicate, Record as Rec, String as Str } from "effect"
+import {
+	Array as Arr,
+	Number as Num,
+	Option,
+	Predicate,
+	Record as Rec,
+	String as Str
+} from "effect"
 import { upTo } from "#test/support/up-to.ts"
 
 /**
@@ -1226,13 +1233,15 @@ const floatArithmetic = (op: "add" | "sub" | "mul" | "div", a: number, b: number
 		case "mul":
 			return a * b
 		case "div":
-			return b !== 0
-				? a / b
-				: Number.isNaN(a) || a === 0
-					? Number.NaN
-					: a > 0
-						? Number.POSITIVE_INFINITY
-						: Number.NEGATIVE_INFINITY
+			return Num.divide(a, b).pipe(
+				Option.getOrElse(() =>
+					Number.isNaN(a) || a === 0
+						? Number.NaN
+						: a > 0
+							? Number.POSITIVE_INFINITY
+							: Number.NEGATIVE_INFINITY
+				)
+			)
 	}
 }
 

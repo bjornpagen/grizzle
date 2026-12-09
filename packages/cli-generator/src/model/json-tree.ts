@@ -69,7 +69,7 @@ export const nodeAt = (root: Json, pointer: string): Option.Option<Json> =>
  */
 export const stringMember = (value: Json, name: string): string | undefined =>
 	isObject(value)
-		? Option.getOrUndefined(Option.filter(Record.get(value, name), Predicate.isString))
+		? Record.get(value, name).pipe(Option.filter(Predicate.isString), Option.getOrUndefined)
 		: undefined
 
 /**

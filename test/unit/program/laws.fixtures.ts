@@ -766,13 +766,11 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 			: []
 	const ofColumn = (table: ObjectName, column: ColumnDef): ReadonlyArray<IdentifiedLaw> =>
 		installed(table)
-			? Option.toArray(
-					Option.map(
-						Option.fromNullishOr(
-							map.generatedOf(admittedIdentifier(table.name), admittedIdentifier(column.name))
-						),
-						(refused) => ({ law: refused.law, id: refused.id })
-					)
+			? Option.fromNullishOr(
+					map.generatedOf(admittedIdentifier(table.name), admittedIdentifier(column.name))
+				).pipe(
+					Option.map((refused) => ({ law: refused.law, id: refused.id })),
+					Option.toArray
 				)
 			: []
 	const created = Arr.flatMap(installation.statements, (s): ReadonlyArray<IdentifiedLaw> => {

@@ -32,10 +32,12 @@ export const aSessionOutsideAnyPoolEndsOnceItsServerHasClosedItItsBackendGoneUnt
 		check:
 			({ substrate }, c) =>
 			(ending) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(runEnding(ending, c)),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				runEnding(ending, c).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

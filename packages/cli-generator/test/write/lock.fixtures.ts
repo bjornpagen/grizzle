@@ -7,7 +7,18 @@ import { failureOf } from "@bjornpagen/testing/assert"
 import { word } from "@bjornpagen/testing/dictionary"
 import { awaitFact } from "@bjornpagen/testing/fact"
 import { boolean, finite, type FiniteSpace, int, subarray } from "@bjornpagen/testing/gen"
-import { Array as Arr, Cause, Effect, Exit, FileSystem, Option, Order, Path, Ref } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Effect,
+	Exit,
+	FileSystem,
+	Number as Num,
+	Option,
+	Order,
+	Path,
+	Ref
+} from "effect"
 import { type Ending, endings } from "#test/write/lock.dictionary.ts"
 import { acquireRunLock, runLockFileName } from "#write/lock.ts"
 
@@ -52,9 +63,11 @@ export const raceOf = (dir: string, claimants: number) =>
 		const path = yield* Path.Path
 		const lockPath = path.join(dir, runLockFileName)
 		const settled = yield* Ref.make(0)
-		const settle = Ref.update(settled, (count) => count + 1)
-		const everyClaimantSettled = awaitFact(
-			Ref.get(settled).pipe(Effect.map(Option.liftPredicate((count) => count === claimants)))
+		const settle = Ref.update(settled, Num.increment)
+		const everyClaimantSettled = settled.pipe(
+			Ref.get,
+			Effect.map(Option.liftPredicate((count) => count === claimants)),
+			awaitFact
 		)
 		const claimant = Effect.scoped(
 			Effect.gen(function* () {
@@ -170,23 +183,19 @@ export const heldOf = (dir: string, c: HoldCase) =>
 		const lockPath = path.join(dir, runLockFileName)
 		yield* Effect.forEach(c.unregistered, (name) => fs.writeFileString(path.join(dir, name), name))
 		const claimed = yield* Ref.make(Option.none<HeldClaim>())
-		const exit = yield* Effect.exit(
-			Effect.scoped(
-				Effect.gen(function* () {
-					const lock = yield* acquireRunLock(dir)
-					yield* Effect.forEach(c.temps, (name) => {
-						const temp = path.join(dir, name)
-						return fs.writeFileString(temp, name).pipe(Effect.andThen(lock.registerTemp(temp)))
-					})
-					if (c.claimedWhileHeld) {
-						const refusal = yield* failureOf(claim(dir))
-						const lockStays = yield* fs.exists(lockPath)
-						yield* Ref.set(claimed, Option.some({ refusal: refusal._tag, lockStays }))
-					}
-					return yield* endWith(c.ending)
-				})
-			)
-		)
+		const exit = yield* Effect.gen(function* () {
+			const lock = yield* acquireRunLock(dir)
+			yield* Effect.forEach(c.temps, (name) => {
+				const temp = path.join(dir, name)
+				return fs.writeFileString(temp, name).pipe(Effect.andThen(lock.registerTemp(temp)))
+			})
+			if (c.claimedWhileHeld) {
+				const refusal = yield* failureOf(claim(dir))
+				const lockStays = yield* fs.exists(lockPath)
+				yield* Ref.set(claimed, Option.some({ refusal: refusal._tag, lockStays }))
+			}
+			return yield* endWith(c.ending)
+		}).pipe(Effect.scoped, Effect.exit)
 		const left = yield* fs.readDirectory(dir)
 		const held: Held = {
 			ending: endingOf(exit),

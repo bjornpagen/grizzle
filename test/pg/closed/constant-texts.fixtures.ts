@@ -516,25 +516,21 @@ export const constantCase = (c: ConstantCase, notes: Case<Feature>) =>
 			const text = textOf(c, c.text)
 			for (const [id, item] of c.items.entries()) {
 				const t = phiTruth(c, c.generated, item)
-				const genCond = yield* Effect.result(
-					writeAnswerOf(
-						db.workload.insertGenCond.once({
-							params: {},
-							facts: { insert: { GenCond: [fact(item, id)] } }
-						})
-					)
-				)
+				const genCond = yield* db.workload.insertGenCond
+					.once({
+						params: {},
+						facts: { insert: { GenCond: [fact(item, id)] } }
+					})
+					.pipe(writeAnswerOf, Effect.result)
 				lawVerdict(genCond, "GenCond", true, where("GenCond", id), "its laws")
 				conds.push(`${id} ${t === "true" ? item.n : item.m}`)
 				notes.note(`a constant ${constTruth(c, c.generated.constant)} in a generated field`)
-				const genText = yield* Effect.result(
-					writeAnswerOf(
-						db.workload.insertGenText.once({
-							params: {},
-							facts: { insert: { GenText: [fact(item, id)] } }
-						})
-					)
-				)
+				const genText = yield* db.workload.insertGenText
+					.once({
+						params: {},
+						facts: { insert: { GenText: [fact(item, id)] } }
+					})
+					.pipe(writeAnswerOf, Effect.result)
 				lawVerdict(genText, "GenText", text !== undefined, where("GenText", id), "its laws")
 				if (text === undefined) {
 					notes.note("a NULL constant text generated, refused by its NOT NULL")
@@ -542,14 +538,12 @@ export const constantCase = (c: ConstantCase, notes: Case<Feature>) =>
 					texts.push(`${id} ${text}`)
 					notes.note("a constant text generated")
 				}
-				const checked = yield* Effect.result(
-					writeAnswerOf(
-						db.workload.insertChecked.once({
-							params: {},
-							facts: { insert: { Checked: [fact(item, id)] } }
-						})
-					)
-				)
+				const checked = yield* db.workload.insertChecked
+					.once({
+						params: {},
+						facts: { insert: { Checked: [fact(item, id)] } }
+					})
+					.pipe(writeAnswerOf, Effect.result)
 				lawVerdict(
 					checked,
 					"Checked",
@@ -559,14 +553,12 @@ export const constantCase = (c: ConstantCase, notes: Case<Feature>) =>
 				)
 				notes.note(`a constant ${constTruth(c, c.checked.constant)} in a row check`)
 				const inside = c.allowed[item.kind] === true
-				const containedRow = yield* Effect.result(
-					writeAnswerOf(
-						db.workload.insertContained.once({
-							params: {},
-							facts: { insert: { Contained: [fact(item, id)] } }
-						})
-					)
-				)
+				const containedRow = yield* db.workload.insertContained
+					.once({
+						params: {},
+						facts: { insert: { Contained: [fact(item, id)] } }
+					})
+					.pipe(writeAnswerOf, Effect.result)
 				lawVerdict(
 					containedRow,
 					"Contained",
@@ -580,14 +572,12 @@ export const constantCase = (c: ConstantCase, notes: Case<Feature>) =>
 			for (const [id, item] of c.items.entries()) {
 				const t = phiTruth(c, c.keyed, item)
 				const taken = t === "true" && selected.includes(item.n)
-				const keyed = yield* Effect.result(
-					writeAnswerOf(
-						db.workload.insertKeyed.once({
-							params: {},
-							facts: { insert: { Keyed: [fact(item, id)] } }
-						})
-					)
-				)
+				const keyed = yield* db.workload.insertKeyed
+					.once({
+						params: {},
+						facts: { insert: { Keyed: [fact(item, id)] } }
+					})
+					.pipe(writeAnswerOf, Effect.result)
 				lawVerdict(keyed, "Keyed", !taken, where("Keyed", id), "its laws")
 				if (t === "true" && !taken) {
 					selected.push(item.n)

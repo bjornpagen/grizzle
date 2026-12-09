@@ -159,17 +159,15 @@ export const probedEntries: Need<Readonly<{ root: string; out: ProbeOutput }>> =
 	key: "test/unit/deps/deps.fixtures.ts probedEntries",
 	budget: probedBudget,
 	runNeeds: [],
-	open: Effect.orDie(
-		Effect.map(
-			Effect.gen(function* () {
-				const dir = yield* Effect.flatten(Checkout.dir.open)
-				const root = `${dir}/`
-				const entries = yield* entryListing
-				const out = yield* probe(root, [...entries, planted])
-				return { root, out }
-			}),
-			(probed) => Effect.succeed(probed)
-		)
+	open: Effect.gen(function* () {
+		const dir = yield* Effect.flatten(Checkout.dir.open)
+		const root = `${dir}/`
+		const entries = yield* entryListing
+		const out = yield* probe(root, [...entries, planted])
+		return { root, out }
+	}).pipe(
+		Effect.map((probed) => Effect.succeed(probed)),
+		Effect.orDie
 	)
 }
 

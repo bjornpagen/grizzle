@@ -401,11 +401,14 @@ export const expectedValue = (doc: YamlDocument): Json =>
 
 /** What loading the document gives: its value, or the code it was refused with. */
 export const loaded = (bytes: Uint8Array) =>
-	Effect.map(Effect.exit(loadBytes(bytes, options)), (exit) =>
-		Exit.match(exit, {
-			onSuccess: (doc) => Option.some(doc.value),
-			onFailure: () => Option.none()
-		})
+	loadBytes(bytes, options).pipe(
+		Effect.exit,
+		Effect.map((exit) =>
+			Exit.match(exit, {
+				onSuccess: (doc) => Option.some(doc.value),
+				onFailure: () => Option.none()
+			})
+		)
 	)
 
 /**
@@ -697,10 +700,10 @@ const offsetAt = (plant: Planted, text: string, column: number): number => {
 	const lines = Str.split("\n")(text)
 	const before = Arr.join(Arr.take(lines, hazardLine(plant) - 1), "\n")
 	const lead = Arr.isReadonlyArrayEmpty(Arr.take(lines, hazardLine(plant) - 1)) ? "" : `${before}\n`
-	const into = Str.slice(
-		0,
-		column - 1
-	)(Option.getOrElse(Arr.get(lines, hazardLine(plant) - 1), () => ""))
+	const into = Arr.get(lines, hazardLine(plant) - 1).pipe(
+		Option.getOrElse(() => ""),
+		Str.slice(0, column - 1)
+	)
 	return (plant.doc.bom ? BOM.length : 0) + encoder.encode(`${lead}${into}`).length
 }
 
@@ -762,20 +765,28 @@ export const expectedRefusal = (plant: Planted, text: string): Refused => {
 
 /** The refusal loading the bytes gives, read in the fields `expected` states; none when they loaded. */
 export const actualRefusal = (bytes: Uint8Array, expected: Refused) =>
-	Effect.map(Effect.exit(loadBytes(bytes, options)), (exit) =>
-		Exit.match(exit, {
-			onSuccess: (): Option.Option<Refused> => Option.none(),
-			onFailure: (cause) =>
-				Option.map(Cause.findErrorOption(cause), (refusal): Refused => ({
-					code: refusal.diagnostic.code,
-					pointer: Option.map(expected.pointer, () => String(refusal.diagnostic.pointer)),
-					line: Option.flatMap(expected.line, () => Option.fromNullishOr(refusal.diagnostic.line)),
-					column: Option.flatMap(expected.column, () =>
-						Option.fromNullishOr(refusal.diagnostic.column)
-					),
-					offset: Option.flatMap(expected.offset, () => Option.fromNullishOr(refusal.offset))
-				}))
-		})
+	loadBytes(bytes, options).pipe(
+		Effect.exit,
+		Effect.map((exit) =>
+			Exit.match(exit, {
+				onSuccess: (): Option.Option<Refused> => Option.none(),
+				onFailure: (cause) =>
+					cause.pipe(
+						Cause.findErrorOption,
+						Option.map((refusal): Refused => ({
+							code: refusal.diagnostic.code,
+							pointer: Option.map(expected.pointer, () => String(refusal.diagnostic.pointer)),
+							line: Option.flatMap(expected.line, () =>
+								Option.fromNullishOr(refusal.diagnostic.line)
+							),
+							column: Option.flatMap(expected.column, () =>
+								Option.fromNullishOr(refusal.diagnostic.column)
+							),
+							offset: Option.flatMap(expected.offset, () => Option.fromNullishOr(refusal.offset))
+						}))
+					)
+			})
+		)
 	)
 
 export type HazardFeature =

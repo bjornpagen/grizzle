@@ -240,11 +240,11 @@ const shapeOf: { readonly [K in EdgeLimit]: Gen<Growth> } = {
 
 /** Each limit, with the shape a case whose turn aims at it draws (aimed). */
 const edgeAims = {
-	depth: shapeOf["depth"],
-	arcs: shapeOf["arcs"],
-	matchStates: shapeOf["matchStates"],
-	matchCells: shapeOf["matchCells"],
-	anchors: shapeOf["anchors"]
+	depth: shapeOf.depth,
+	arcs: shapeOf.arcs,
+	matchStates: shapeOf.matchStates,
+	matchCells: shapeOf.matchCells,
+	anchors: shapeOf.anchors
 } as const satisfies { readonly [S in EdgeFeature]?: Gen<Growth> }
 
 /** A drawn shape, each limit's among them. */

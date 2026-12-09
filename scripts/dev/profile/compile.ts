@@ -7,6 +7,7 @@ import {
 	Console,
 	Effect,
 	FileSystem,
+	Number as Num,
 	Option,
 	Order,
 	pipe,
@@ -183,7 +184,7 @@ const main = Effect.gen(function* () {
 		[...timings],
 		([phase, list]) =>
 			Console.log(
-				`${Str.padEnd(28)(phase)} ${ms(Arr.reduce(list, Number.POSITIVE_INFINITY, (least, x) => Math.min(least, x)))} min ${ms(Arr.reduce(list, 0, (a, b) => a + b) / list.length)} mean`
+				`${Str.padEnd(28)(phase)} ${ms(Arr.reduce(list, Number.POSITIVE_INFINITY, (least, x) => Math.min(least, x)))} min ${ms(Num.sumAll(list) / list.length)} mean`
 			),
 		{ discard: true }
 	)
@@ -197,4 +198,4 @@ const main = Effect.gen(function* () {
 	yield* Console.log(`dumped ${settings.dump.value}`)
 })
 
-runDevtool(Effect.as(Effect.provide(main, Digest.layerWebCrypto), 0))
+main.pipe(Effect.provide(Digest.layerWebCrypto), Effect.as(0), runDevtool)

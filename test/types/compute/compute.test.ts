@@ -329,17 +329,14 @@ export const compute = agreement(
 			},
 			{
 				file: "test/support/agreement/compute.ts",
-				original:
-					"\t\tOption.filter(Arr.head(printed), (first) => met || judgedOnceBuilt.has(namedBy(first))),\n",
-				replacement:
-					"\t\tOption.filter(Arr.head(printed), (first) => judgedOnceBuilt.has(namedBy(first))),\n",
+				original: "\t\tOption.filter((first) => met || judgedOnceBuilt.has(namedBy(first))),\n",
+				replacement: "\t\tOption.filter((first) => judgedOnceBuilt.has(namedBy(first))),\n",
 				why: "The engine's verdict in its own words stands beside a Refusal TypeScript reports after it, though a directive names a Refusal wherever TypeScript prints one: the kept Logic.le(0, Type.literal(Cell.fields.id, toId(\"2.50\"))), which the engine refuses as no uuid as it builds the constant and TypeScript refuses there in those words and at le by FirstTerm, is expected the engine's words alone, and fails."
 			},
 			{
 				file: "test/support/agreement/compute.ts",
-				original:
-					"\t\tOption.filter(Arr.head(printed), (first) => met || judgedOnceBuilt.has(namedBy(first))),\n",
-				replacement: "\t\tOption.filter(Arr.head(printed), () => met),\n",
+				original: "\t\tOption.filter((first) => met || judgedOnceBuilt.has(namedBy(first))),\n",
+				replacement: "\t\tOption.filter(() => met),\n",
 				why: "TypeScript's first Refusal stands for the case only where TypeScript reports the engine's own words too, never for a value its domain refuses, which the engine judges once it has built the case: the kept Logic.in(Type.literal(Cell.fields.divisor, toDivisor(0)), [true]) is expected the boolean's Refusal, which the engine names as it builds in, where TypeScript refuses the divisor at Type.literal by its domain's Refusal and checks no values over its never, and fails."
 			}
 		]

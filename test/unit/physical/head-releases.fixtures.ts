@@ -203,12 +203,13 @@ export const scanOf = (
 	advice: string,
 	alias: string
 ): Option.Option<{ readonly tag: string; readonly index: string | undefined }> =>
-	Arr.findFirst(
-		Option.getOrElse(Str.match(adviceItem)(advice), () => []),
-		(item) =>
+	Str.match(adviceItem)(advice).pipe(
+		Option.getOrElse((): ReadonlyArray<string> => []),
+		Arr.findFirst((item) =>
 			Option.flatMap(Str.match(scanItem)(item), (match) =>
 				match[2] === alias
 					? Option.some({ tag: defined(match[1], "a scan's tag"), index: match[3] })
 					: Option.none()
 			)
+		)
 	)

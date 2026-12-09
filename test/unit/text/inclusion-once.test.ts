@@ -17,7 +17,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { callCounting } from "@bjornpagen/testing/calls"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Number as Num, String as Str } from "effect"
 import { type BoundedLanguage, languageIncludes } from "#compiler/scalar/regex/inclusion.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
 import { everyCallCount } from "#test/support/kernel/calls.ts"
@@ -72,8 +72,7 @@ export const anInclusionJudgmentIsMadeOnceHoweverOftenItsCompileAsksIt = propert
 								}),
 								isRegexModule
 							),
-							([judged, counts]) =>
-								[judged, Arr.reduce([...counts.values()], 0, (n, k) => n + k)] as const
+							([judged, counts]) => [judged, Num.sumAll(counts.values())] as const
 						)
 					yield* work(1)
 					const [once, one] = yield* work(1)

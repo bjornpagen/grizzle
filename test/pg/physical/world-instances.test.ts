@@ -87,12 +87,12 @@ export const aStatementReadingAWorldViewMoreThanOnceReadsEachReadPastItsFirstThr
 						Effect.gen(function* () {
 							const installed = taken.value.installed
 							const at = Formatter.format(c)
-							const reader = Option.getOrThrowWith(
-								Option.flatMap(
-									Arr.findFirst(installed.installation.worlds, (l) => l.name === "server"),
-									(l) => Arr.findFirst(l.roles, (r) => r.name === "reader")
-								),
-								() => new Error("the installation names no reader")
+							const reader = Arr.findFirst(
+								installed.installation.worlds,
+								(l) => l.name === "server"
+							).pipe(
+								Option.flatMap((l) => Arr.findFirst(l.roles, (r) => r.name === "reader")),
+								Option.getOrThrowWith(() => new Error("the installation names no reader"))
 							)
 							assert.equal(
 								Arr.dedupe(Arr.map(reader.instances, (i) => `${i.schema}.${i.name}`)).length,
@@ -121,14 +121,12 @@ export const aStatementReadingAWorldViewMoreThanOnceReadsEachReadPastItsFirstThr
 											name: "pairs" | "triples" | "attached" | "longPairs",
 											of: number
 										) =>
-											Effect.flatMap(
-												Effect.result(
-													readOnce(memberCalls(db, member(loaded.members, name)))({
-														params: { doc: of },
-														facts: {}
-													})
-												),
-												(answered) =>
+											readOnce(memberCalls(db, member(loaded.members, name)))({
+												params: { doc: of },
+												facts: {}
+											}).pipe(
+												Effect.result,
+												Effect.flatMap((answered) =>
 													Result.isFailure(answered)
 														? Effect.sync(() =>
 																assert.fail(
@@ -136,6 +134,7 @@ export const aStatementReadingAWorldViewMoreThanOnceReadsEachReadPastItsFirstThr
 																)
 															)
 														: Effect.succeed(answered.success)
+												)
 											)
 										const places = seenAt(c)
 										const pairs = yield* read("pairs", doc)

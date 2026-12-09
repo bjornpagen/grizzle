@@ -94,8 +94,9 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 					)
 					const read = yield* resolvedConfig(config, `${ws}/${configName}`)
 					const resolved = succeeded(read)
-					const findings = Effect.map(Effect.orDie(check(resolved, ws, silentPhases)), (checks) =>
-						Arr.flatMap(checks, (x) => Arr.map(x.findings, foundOf))
+					const findings = check(resolved, ws, silentPhases).pipe(
+						Effect.orDie,
+						Effect.map((checks) => Arr.flatMap(checks, (x) => Arr.map(x.findings, foundOf)))
 					)
 					const held = yield* cliOver(ws, config, ["check", configName])
 					assert.equal(held.code, 0, held.stderr)

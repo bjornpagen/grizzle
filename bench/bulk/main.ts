@@ -181,7 +181,7 @@ const uuidOf = (kind: number, n: number): string => {
 /** The day the `n`-th row was last modified: one of a release's few hundred days. */
 const dayOf = (n: number): string => {
 	const day = DateTime.makeUnsafe(Date.UTC(2023, 0, 1) + (n % 600) * 86_400_000)
-	return Str.slice(0, 10)(DateTime.formatIso(day))
+	return day.pipe(DateTime.formatIso, Str.slice(0, 10))
 }
 
 /** A node of a framework's outline: its standard and its children, in order. */
@@ -340,9 +340,9 @@ const bench = (scale: Scale) =>
 			),
 			(pids) =>
 				Effect.forEach(pids, (row) =>
-					Effect.map(
-						Effect.orElseSucceed(fs.readFileString(`/proc/${String(row[0])}/stat`), () => ""),
-						(stat) => [String(row[0]), stat === "" ? 0 : processCpuMs(stat)] as const
+					fs.readFileString(`/proc/${String(row[0])}/stat`).pipe(
+						Effect.orElseSucceed(() => ""),
+						Effect.map((stat) => [String(row[0]), stat === "" ? 0 : processCpuMs(stat)] as const)
 					)
 				)
 		)
@@ -430,11 +430,12 @@ const main = Effect.gen(function* () {
 	const scale = quick ? scales.quick : scales.full
 	const source = yield* sourceIdentity
 	const startedAt = yield* DateTime.now
-	const result = yield* Effect.scoped(
-		Effect.flatMap(Layer.build(Substrate.isolatedLayer), (context) =>
-			Effect.provideContext(bench(scale), context)
-		)
-	).pipe(Effect.ensuring(Effect.orDie(sweep(dropRole))))
+	const result = yield* Substrate.isolatedLayer.pipe(
+		Layer.build,
+		Effect.flatMap((context) => Effect.provideContext(bench(scale), context)),
+		Effect.scoped,
+		Effect.ensuring(Effect.orDie(sweep(dropRole)))
+	)
 	yield* Console.info(line(result.measured))
 	const identity = yield* runIdentity({
 		benchmark: "bulk",

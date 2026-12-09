@@ -12,13 +12,13 @@ import { Ir } from "#test/support/fixtures/ir/build.ts"
 import { workModel } from "#test/support/fixtures/ir/work.ts"
 
 /** The kind an arm's match of Task fixes: one of the roster's, or none. */
-export type ArmKind = "Automatic" | "Manual" | "any"
+type ArmKind = "Automatic" | "Manual" | "any"
 
 /** The column of Task the arms deliver: its key, `id`, or `account`, which no key of Task is. */
-export type Delivered = "id" | "account"
+type Delivered = "id" | "account"
 
 /** A case: each arm's kind, and the column both deliver. */
-export interface KeyedCase {
+interface KeyedCase {
 	readonly first: ArmKind
 	readonly second: ArmKind
 	readonly delivered: Delivered

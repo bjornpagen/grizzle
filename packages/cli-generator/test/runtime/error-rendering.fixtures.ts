@@ -305,14 +305,14 @@ export const renderedOf = (failing: Failing) =>
 					Layer.succeed(Output.RunRecord, record)
 				)
 			)
-			const exit = yield* Effect.exit(
-				Output.finalCatch([], { envPrefix: "EXAMPLE" })(failureOf(failing.raised)).pipe(
-					Effect.provideContext(context)
-				)
+			const exit = yield* failureOf(failing.raised).pipe(
+				Output.finalCatch([], { envPrefix: "EXAMPLE" }),
+				Effect.provideContext(context),
+				Effect.exit
 			)
 			return {
 				stderr: Arr.join(err, ""),
-				exitCode: Exit.isSuccess(exit) ? 0 : Runtime.getErrorExitCode(Cause.squash(exit.cause))
+				exitCode: Exit.isSuccess(exit) ? 0 : exit.cause.pipe(Cause.squash, Runtime.getErrorExitCode)
 			}
 		})
 	)
@@ -412,15 +412,18 @@ export const expectedOf = (failing: Failing) => {
 	}
 	const lines = [
 		`Error: ${message}`,
-		...Option.toArray(
+		...capped.pipe(
 			Option.map(
-				capped,
 				(seconds) =>
 					`Retrying stopped: the server's Retry-After of ${seconds} second${seconds === 1 ? "" : "s"} exceeds the --timeout cap.`
-			)
+			),
+			Option.toArray
 		),
 		...(hint ? [RETRY_HINT] : []),
-		...Option.toArray(Option.map(requestId, (id) => `Request ID: ${id}`)),
+		...requestId.pipe(
+			Option.map((id) => `Request ID: ${id}`),
+			Option.toArray
+		),
 		...(body === "" ? [] : [body])
 	]
 	return { stderr: `${Arr.join(lines, "\n")}\n`, exitCode }

@@ -22,7 +22,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { matching } from "@bjornpagen/testing/pattern"
 import { regex } from "arkregex"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Record as Rec, String as Str } from "effect"
 import type { Json } from "#compiler/core/canonical.ts"
 import type { Named } from "#compiler/core/errors.ts"
 import { formatKey, formatOf } from "#compiler/core/format.ts"
@@ -711,10 +711,7 @@ const filesOfGen =
 
 /** Distinct ordinals of 1 to 99, in a drawn order. */
 const ordinalsGen = (size: Size): Gen<ReadonlyArray<number>> =>
-	shuffled(
-		Arr.makeBy(99, (i) => i + 1),
-		size
-	)
+	shuffled(Arr.makeBy(99, Num.increment), size)
 
 /** Names beside meta.json or not, at a drawn place among them. */
 const besideMeta =

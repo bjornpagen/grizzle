@@ -700,7 +700,7 @@ export const committedNeed = {
 			onFailure: (error) =>
 				NeedFailed.make({
 					need: "test/unit/cli/tamper.fixtures.ts committedNeed",
-					message: Cause.pretty(Cause.fail(error))
+					message: error.pipe(Cause.fail, Cause.pretty)
 				}),
 			onSuccess: (made) => Effect.succeed(made)
 		})
@@ -797,7 +797,7 @@ export const decidedNeed = {
 			onFailure: (error) =>
 				NeedFailed.make({
 					need: "test/unit/cli/tamper.fixtures.ts decidedNeed",
-					message: Cause.pretty(Cause.fail(error))
+					message: error.pipe(Cause.fail, Cause.pretty)
 				}),
 			onSuccess: (made) => Effect.succeed(made)
 		})

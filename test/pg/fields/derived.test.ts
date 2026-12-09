@@ -121,99 +121,99 @@ export const generatedFieldsOnPostgreSQL19EveryGeneratedColumnHoldsWhatTheHostEv
 		check:
 			({ substrate2 }, kase: Case<Feature>) =>
 			(run) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							if (holesOf(run.history.state).length > 0) {
-								kase.note("a roster with a hole")
-							}
-							const initial = initialOf(run.history, run.closedRows, run.generated)
-							const declarations = run.history.declarations
-							/**
-							 * The roster's history first; the closed rows, over the last declaration's handles, and the first
-							 * generated fields only at the end.
-							 */
-							const versionOf = (name: string, declaration: Declaration, at: number): Built =>
-								builtOf(
-									name,
-									at === declarations.length - 1
-										? initial
-										: { ...initial, closedRows: noClosedRows, generated: noGenerated },
-									declaration
-								)
-							const substrate = yield* Substrate
-							const declared = yield* substrate.schema({ create: false, label: "fields_derived" })
-							const owner = yield* substrate.session({ ...ownerSession(), label: "owner" })
-							const ambient = yield* ambientOwner(ordinarySession, [
-								identifierOf(identity.schema(parsedSchemaName(declared)))
-							])
-							const builds = Arr.map(declarations, (d, i) => versionOf(declared, d, i))
-							const first = Arr.headNonEmpty(builds)
-							const installed = versionInstallation(
-								first.version,
-								declared,
-								succeeded(
-									draftCodes(first.version.schema, fromEmpty, noDeclarations),
-									"the first version's codes"
-								)
-							)
-							const installing: System = {
-								m: { declared, owner, ownerLogin: ambient.credentials },
-								writer: owner,
-								previous: fromEmpty,
-								names: installed.names,
-								folders: [],
-								drafts: 0
-							}
-							for (const [i, built] of builds.entries()) {
-								const { g, names } = yield* draftNext(
-									installing,
-									built,
-									i === 0
-										? noDeclarations
-										: removedHandles(
-												defined(declarations[i - 1], "the declaration before"),
-												defined(declarations[i], "the version's declaration")
-											)
-								)
-								const folder = reviewedSource(g, kept)
-								yield* applyWith(installing, [folder], g.snapshot)
-								installing.folders.push(folder)
-								installing.previous = fromSnapshot(g.snapshot)
-								installing.names = names
-							}
-							const last = versionInstallation(
-								Arr.lastNonEmpty(builds).version,
-								declared,
-								codebookOf(snapshotOf(installing))
-							)
-							const desk = defined(
-								Arr.findFirst(last.worlds, (l) => l.name === "desk").pipe(Option.getOrUndefined),
-								"the installation's login desk"
-							)
-							const writerRole = defined(
-								Arr.findFirst(desk.roles, (r) => r.name === "writer").pipe(Option.getOrUndefined),
-								"desk's role writer"
-							)
-							const deskLogin = yield* substrate.login(desk.role)
-							const writer = yield* substrate.session({
-								...worldSession(
-									{ login: deskLogin, role: writerRole.role, installation: last.names.schema },
-									claimsOfNoFact
-								),
-								label: "writer"
-							})
-							const sys: System = { ...installing, writer }
-							yield* sameAsModel(sys, initial)
-							yield* runProgram(
-								machine(initial),
-								real(sys, (f) => kase.note(f)),
-								run.program
-							)
-						})
-					),
-					Substrate,
-					Effect.map(substrate2, (taken) => taken.substrate)
+				Effect.gen(function* () {
+					if (holesOf(run.history.state).length > 0) {
+						kase.note("a roster with a hole")
+					}
+					const initial = initialOf(run.history, run.closedRows, run.generated)
+					const declarations = run.history.declarations
+					/**
+					 * The roster's history first; the closed rows, over the last declaration's handles, and the first
+					 * generated fields only at the end.
+					 */
+					const versionOf = (name: string, declaration: Declaration, at: number): Built =>
+						builtOf(
+							name,
+							at === declarations.length - 1
+								? initial
+								: { ...initial, closedRows: noClosedRows, generated: noGenerated },
+							declaration
+						)
+					const substrate = yield* Substrate
+					const declared = yield* substrate.schema({ create: false, label: "fields_derived" })
+					const owner = yield* substrate.session({ ...ownerSession(), label: "owner" })
+					const ambient = yield* ambientOwner(ordinarySession, [
+						identifierOf(identity.schema(parsedSchemaName(declared)))
+					])
+					const builds = Arr.map(declarations, (d, i) => versionOf(declared, d, i))
+					const first = Arr.headNonEmpty(builds)
+					const installed = versionInstallation(
+						first.version,
+						declared,
+						succeeded(
+							draftCodes(first.version.schema, fromEmpty, noDeclarations),
+							"the first version's codes"
+						)
+					)
+					const installing: System = {
+						m: { declared, owner, ownerLogin: ambient.credentials },
+						writer: owner,
+						previous: fromEmpty,
+						names: installed.names,
+						folders: [],
+						drafts: 0
+					}
+					for (const [i, built] of builds.entries()) {
+						const { g, names } = yield* draftNext(
+							installing,
+							built,
+							i === 0
+								? noDeclarations
+								: removedHandles(
+										defined(declarations[i - 1], "the declaration before"),
+										defined(declarations[i], "the version's declaration")
+									)
+						)
+						const folder = reviewedSource(g, kept)
+						yield* applyWith(installing, [folder], g.snapshot)
+						installing.folders.push(folder)
+						installing.previous = fromSnapshot(g.snapshot)
+						installing.names = names
+					}
+					const last = versionInstallation(
+						Arr.lastNonEmpty(builds).version,
+						declared,
+						codebookOf(snapshotOf(installing))
+					)
+					const desk = defined(
+						Arr.findFirst(last.worlds, (l) => l.name === "desk").pipe(Option.getOrUndefined),
+						"the installation's login desk"
+					)
+					const writerRole = defined(
+						Arr.findFirst(desk.roles, (r) => r.name === "writer").pipe(Option.getOrUndefined),
+						"desk's role writer"
+					)
+					const deskLogin = yield* substrate.login(desk.role)
+					const writer = yield* substrate.session({
+						...worldSession(
+							{ login: deskLogin, role: writerRole.role, installation: last.names.schema },
+							claimsOfNoFact
+						),
+						label: "writer"
+					})
+					const sys: System = { ...installing, writer }
+					yield* sameAsModel(sys, initial)
+					yield* runProgram(
+						machine(initial),
+						real(sys, (f) => kase.note(f)),
+						run.program
+					)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate2, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "second-implementation",

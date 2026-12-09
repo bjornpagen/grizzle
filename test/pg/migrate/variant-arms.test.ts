@@ -39,12 +39,12 @@ export const aVariantsArmsGrowByMigrationKeepingEveryStoredValue = property.expl
 	check:
 		({ substrate }, c: Case<ArmsFeature>) =>
 		(k: ArmsCase) =>
-			Effect.scoped(
+			armsCase(k, c).pipe(
 				Effect.provideServiceEffect(
-					armsCase(k, c),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
-				)
+				),
+				Effect.scoped
 			),
 	oracle: {
 		kind: "second-implementation",
@@ -93,12 +93,12 @@ export const aVariantsSubsetWidensAndNarrowsByMigration = property.explore(subse
 	check:
 		({ substrate }, c: Case<SubsetFeature>) =>
 		(k: SubsetCase) =>
-			Effect.scoped(
+			subsetCase(k, c).pipe(
 				Effect.provideServiceEffect(
-					subsetCase(k, c),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
-				)
+				),
+				Effect.scoped
 			),
 	oracle: {
 		kind: "second-implementation",

@@ -185,8 +185,9 @@ export const dbLayerMakeRefusesAtStageConfigExactlyTheProcessEnvironmentsThatSet
 			(_, k: Case<EnvironmentFeature>) =>
 			([d, e]) =>
 				Effect.gen(function* () {
-					const exit = yield* Effect.scoped(
-						Effect.andThen(processEnvironment(processValues(e)), built(DbLayer.make(d.config)))
+					const exit = yield* processEnvironment(processValues(e)).pipe(
+						Effect.andThen(built(DbLayer.make(d.config))),
+						Effect.scoped
 					)
 					const options = e.variables.PGOPTIONS
 					if (e.variables.PGREPLICATION.kind !== "text") {

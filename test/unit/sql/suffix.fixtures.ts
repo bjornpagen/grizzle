@@ -6,7 +6,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { lit, types } from "#compiler/sql/build.ts"
 import { suffixRange } from "#compiler/sql/suffix.ts"
@@ -117,7 +117,7 @@ const compareCodePoints = (a: ReadonlyArray<number>, b: ReadonlyArray<number>): 
  * surrogate and anything past U+10FFFF, which no text holds.
  */
 const chr = (n: number): ReadonlyArray<number> =>
-	n <= 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)
+	n <= 0 || n > 0x10ffff || Num.between(n, { minimum: 0xd800, maximum: 0xdfff })
 		? assert.fail(`chr(${n}): requested character not valid for encoding`)
 		: [n]
 
@@ -208,7 +208,7 @@ const evaluated = (e: Expr): Value => {
 				? when.kind === "bool" && when.value
 				: operand.kind === "int" && when.kind === "int" && operand.value === when.value
 		})
-		return evaluated(Option.match(taken, { onNone: () => e.else, onSome: (w) => w.result }))
+		return taken.pipe(Option.match({ onNone: () => e.else, onSome: (w) => w.result }), evaluated)
 	}
 	return assert.fail(`the range holds no ${e.kind}`)
 }

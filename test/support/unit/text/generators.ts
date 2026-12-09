@@ -13,7 +13,7 @@ import {
 	oneOf,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, pipe, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, pipe, String as Str } from "effect"
 import { pickGen, pickIndex } from "#test/support/pick.ts"
 import { upTo } from "#test/support/up-to.ts"
 
@@ -247,7 +247,7 @@ const spelled =
 		if (spelling === 1 && c <= 0xff) {
 			return `\\x${hex(c, 2)}`
 		}
-		if (spelling === 2 && c <= 0xffff && (c < 0xd800 || c > 0xdfff)) {
+		if (spelling === 2 && c <= 0xffff && !Num.between(c, { minimum: 0xd800, maximum: 0xdfff })) {
 			return `\\u${hex(c, 4)}`
 		}
 		if (spelling === 3) {
@@ -542,11 +542,7 @@ const finiteShape = { chars: 3, repeats: 2, pieces: 3, arms: 3 } as const
 
 /** How many strings `k` distinct code points spell from `min` to `max` times over: each length's k^n. */
 const stringsCounted = (k: number, min: number, max: number): number =>
-	Arr.reduce(
-		upTo(max - min + 1, (i) => k ** (min + i)),
-		0,
-		(sum, n) => sum + n
-	)
+	Num.sumAll(upTo(max - min + 1, (i) => k ** (min + i)))
 
 /**
  * The most members a finite language of the construction holds: every arm at its most, each piece a class of the most

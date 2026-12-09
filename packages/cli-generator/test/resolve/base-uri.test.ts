@@ -67,8 +67,9 @@ export const documentBases = property.exhaust(documentSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/model/uri.ts",
-			original: "Option.getOrElse(resolveUri(retrieval, retrieval), () => retrieval)",
-			replacement: "retrieval",
+			original:
+				"resolveUri(retrieval, retrieval).pipe(\n\t\tOption.getOrElse(() => retrieval),\n\t\tstripFragment\n\t)",
+			replacement: "stripFragment(retrieval)",
 			why: "A retrieval URI is taken as written, its dot segments kept, so one document is two resources; the property fails."
 		}
 	]

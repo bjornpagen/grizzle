@@ -2969,9 +2969,9 @@ const literalConflict = (relation: string, parts: ReadonlyArray<ArrayPart>): boo
 		Option.map(
 			Option.all(
 				Arr.map(keys, (k) =>
-					Option.filter(
-						Option.map(valueAt(fact, k.name), ([, lit]) => lit),
-						isLiteral
+					valueAt(fact, k.name).pipe(
+						Option.map(([, lit]) => lit),
+						Option.filter(isLiteral)
 					)
 				)
 			),

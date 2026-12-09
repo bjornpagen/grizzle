@@ -118,7 +118,7 @@ export const refusalOf = (c: Case) =>
 			Rec.fromEntries(Arr.map(c, (name) => [name, reads[name]] as const))
 		)
 		const exit = yield* Effect.exit(draftOf(configured))
-		return Exit.isFailure(exit) ? Formatter.format(Cause.squash(exit.cause)) : undefined
+		return Exit.isFailure(exit) ? exit.cause.pipe(Cause.squash, Formatter.format) : undefined
 	})
 
 /** The functions that spell a request's label as planning's refusals name it (physical/indexes/engine.ts askedLabel),

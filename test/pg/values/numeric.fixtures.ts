@@ -2,7 +2,7 @@
 
 import { assert, contains, unorderedEqual } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Number as Num, String as Str } from "effect"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import type { ValueFault } from "#compiler/core/errors.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
@@ -38,7 +38,7 @@ const boundary: Gen<Omit<Case, "ord">> = (source) => {
 	const s = source.draw(scale)
 	const sign = source.draw(element(["", "-"]))
 	const extra = source.draw(element(["4", "5", "9", "49", "50"]))
-	const nines = source.draw(int(Math.min(Math.max(1, p - 2), 60), Math.min(p, 60)))
+	const nines = source.draw(int(Num.clamp(p - 2, { minimum: 1, maximum: 60 }), Math.min(p, 60)))
 	return { v: `${sign}${Str.repeat(nines)("9")}${extra}e${-s - extra.length}`, p, s }
 }
 

@@ -488,7 +488,10 @@ const stepFiles = (migrated: Installed): ReadonlyArray<StepFile> => {
 	}
 	return Arr.flatMap(drafted.files, (file): ReadonlyArray<StepFile> => {
 		const steps = Arr.flatMap(file.drafts, (d) =>
-			Arr.map(Option.toArray(draftPlanned(d)), (p) => stepOf(d, p.sql))
+			draftPlanned(d).pipe(
+				Option.toArray,
+				Arr.map((p) => stepOf(d, p.sql))
+			)
 		)
 		if (!Arr.isReadonlyArrayNonEmpty(steps)) {
 			return []

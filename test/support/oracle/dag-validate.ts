@@ -1,7 +1,7 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Option, Record as Rec } from "effect"
+import { Array as Arr, Number as Num, Option, Record as Rec } from "effect"
 import { compileReasonText } from "#compiler/core/errors.ts"
 import { admittedIdentifier } from "#compiler/core/identity.ts"
 import {
@@ -2076,7 +2076,7 @@ class Checker {
 			"a window argument"
 		)
 		const [lo, hi] = windowArity[node.fn]
-		if (node.args.length < lo || node.args.length > hi) {
+		if (!Num.between(node.args.length, { minimum: lo, maximum: hi })) {
 			this.report(
 				"a window function has its arity",
 				path,

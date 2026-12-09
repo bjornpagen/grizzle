@@ -303,7 +303,10 @@ const ruleRefusals = (rule: Rule<ParentColumn>): ReadonlyArray<RefusalReason> =>
 		): ReadonlyArray<{ readonly field: ProgramField; readonly by: Operand<ParentColumn> }> =>
 			Arr.flatMap(pairs, ([side, other]) =>
 				value(other)
-					? Option.toArray(Option.map(fieldOf(side), (field) => ({ field, by: other })))
+					? fieldOf(side).pipe(
+							Option.map((field) => ({ field, by: other })),
+							Option.toArray
+						)
 					: []
 			)
 		const equalities = (cs: ReadonlyArray<Comparison>) =>

@@ -168,9 +168,9 @@ type Ended =
 
 /** The effective timeout in seconds, none for an untimed attempt: no timeout given, or `0`. */
 const timedSeconds = (timeout: Option.Option<Timeout>): Option.Option<number> =>
-	Option.filter(
-		Option.map(timeout, (given) => given.seconds),
-		(seconds) => seconds > 0
+	timeout.pipe(
+		Option.map((given) => given.seconds),
+		Option.filter((seconds) => seconds > 0)
 	)
 
 /** How an answer ends an attempt: a slow answer times out under a timeout, and succeeds when untimed. */
@@ -181,7 +181,7 @@ const endedBy = (answer: Answer, timeout: Option.Option<Timeout>): Ended => {
 		case "status":
 			return answer
 		case "slow":
-			return Option.isSome(timedSeconds(timeout)) ? { kind: "timeout" } : { kind: "success" }
+			return timeout.pipe(timedSeconds, Option.isSome) ? { kind: "timeout" } : { kind: "success" }
 	}
 }
 
@@ -241,7 +241,10 @@ const modelled = (c: Case): Modelled => {
 		const serverDelay = ended.kind === "status" ? ended.retryAfter : Option.none<number>()
 		if (
 			Option.isSome(serverDelay) &&
-			Option.exists(timedSeconds(c.timeout), (seconds) => serverDelay.value > seconds)
+			c.timeout.pipe(
+				timedSeconds,
+				Option.exists((seconds) => serverDelay.value > seconds)
+			)
 		) {
 			return stop(false, serverDelay)
 		}
@@ -799,11 +802,12 @@ export const retryFixture = workerFixture(
 		const built = yield* buildPackage(generated)
 		const commands = yield* Effect.all(
 			Rec.map(POINTERS, (pointer) =>
-				Effect.map(
-					Effect.fromOption(
-						Arr.findFirst(generated.result.report.commandNames, (name) => name.pointer === pointer)
-					),
-					(name) => name.path
+				Arr.findFirst(
+					generated.result.report.commandNames,
+					(name) => name.pointer === pointer
+				).pipe(
+					Effect.fromOption,
+					Effect.map((name) => name.path)
 				)
 			)
 		)

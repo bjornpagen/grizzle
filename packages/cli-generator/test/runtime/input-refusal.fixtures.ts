@@ -259,8 +259,9 @@ export const faults: Steered<Fault, RefusalFeature> = steeredAt(faultGen, {
 
 /** The refusal the body check gives a body holding `fault`, with `items` list items, on the case's own stdin. */
 export const refusalOf = (fault: Fault, items: number) =>
-	Effect.scoped(
-		Effect.flatMap(Layer.build(Layer.mergeAll(stdin, Input.stdinClaimLayer)), (context) =>
+	Layer.mergeAll(stdin, Input.stdinClaimLayer).pipe(
+		Layer.build,
+		Effect.flatMap((context) =>
 			Effect.flip(
 				Input.structuredBody({
 					body: Option.some(jsonText(bodyOf(fault, items))),
@@ -271,7 +272,8 @@ export const refusalOf = (fault: Fault, items: number) =>
 					constants: {}
 				})
 			).pipe(Effect.provideContext(context))
-		)
+		),
+		Effect.scoped
 	)
 
 /** Where a planted fault is, and what the message must say is expected there. */

@@ -956,20 +956,14 @@ class Translation {
 		const foldedColumn = (h: HeadItem, arg: ArgTerm): HeadingColumn =>
 			arg.kind === "var"
 				? declColumn(declOf(arg.var.id))
-				: Option.getOrThrowWith(
-						Option.flatMap(
-							Arr.findFirst(paddings, (p) => p.item === h),
-							(p) => Arr.findFirst(grouped.heading, (c) => c.name === p.column)
-						),
-						() => new Error(`no group column of the padding ${h.name} folds`)
+				: Arr.findFirst(paddings, (p) => p.item === h).pipe(
+						Option.flatMap((p) => Arr.findFirst(grouped.heading, (c) => c.name === p.column)),
+						Option.getOrThrowWith(() => new Error(`no group column of the padding ${h.name} folds`))
 					)
 		const computedColumn = (h: HeadItem): HeadingColumn =>
-			Option.getOrThrowWith(
-				Option.flatMap(
-					Arr.findFirst(keyed, (x) => x.item === h),
-					(k) => Arr.findFirst(grouped.heading, (x) => x.name === k.column)
-				),
-				() => new Error(`no group column of the computed key ${h.name}`)
+			Arr.findFirst(keyed, (x) => x.item === h).pipe(
+				Option.flatMap((k) => Arr.findFirst(grouped.heading, (x) => x.name === k.column)),
+				Option.getOrThrowWith(() => new Error(`no group column of the computed key ${h.name}`))
 			)
 		/** The group key a head item is: its variable's or its computed column, or none for an aggregate. */
 		const keyOf = (h: HeadItem): ReadonlyArray<HeadingColumn> => {

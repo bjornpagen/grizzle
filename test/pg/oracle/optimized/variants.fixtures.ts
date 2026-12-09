@@ -436,7 +436,7 @@ const variantAims: { readonly [S in VariantSituation]: Gen<Sketch> } = {
  */
 export const variantCases: Steered<Sketch, OptimizedFeature> = steeredAt(sketchGen, {
 	"R20.lateral": variantAims["R20.lateral"],
-	nonempty: variantAims["nonempty"],
+	nonempty: variantAims.nonempty,
 	"pipelined attachment": variantAims["pipelined attachment"],
 	"fused attachment": variantAims["fused attachment"],
 	"approximateNearest.indexed": variantAims["approximateNearest.indexed"],

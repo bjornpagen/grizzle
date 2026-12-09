@@ -44,16 +44,16 @@ export const redefinedChecksOverReexpressedFields = property.explore(aimed(store
 	check:
 		({ substrate }, c: Case<Feature>) =>
 		(stored: Stored) =>
-			Effect.provideServiceEffect(
-				Effect.scoped(
-					Effect.gen(function* () {
-						c.noteAll(featuresOf(stored))
-						const read = yield* migratedOver(stored)
-						assert.deepEqual(read, expectedOf(stored), "each row's g is its b")
-					})
-				),
-				Substrate,
-				Effect.map(substrate, (taken) => taken.substrate)
+			Effect.gen(function* () {
+				c.noteAll(featuresOf(stored))
+				const read = yield* migratedOver(stored)
+				assert.deepEqual(read, expectedOf(stored), "each row's g is its b")
+			}).pipe(
+				Effect.scoped,
+				Effect.provideServiceEffect(
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				)
 			),
 	oracle: {
 		kind: "second-implementation",

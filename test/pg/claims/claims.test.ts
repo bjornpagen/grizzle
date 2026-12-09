@@ -134,8 +134,8 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 		check:
 			({ claims }, cx: Case<ClaimsFeature>) =>
 			(c: ClaimsCase) =>
-				Effect.scoped(
-					Effect.flatMap(claims, (taken) =>
+				claims.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const m = taken.value.installed
@@ -203,7 +203,6 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 									tablesOf(c.state, code),
 									"the seeded state is the drawn one"
 								)
-
 								const claimed = claimedOf(c.state, c.claims)
 								const world = worldOf(c.state, claimed)
 								const expectedReads = readsOver(world)
@@ -228,7 +227,11 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 									const readOf = <Row, E, R>(
 										rows: Effect.Effect<Iterable<Row>, E, R>,
 										values: (row: Row) => ReadonlyArray<unknown>
-									) => Effect.map(listedRows(rows), (read) => text(read, values))
+									) =>
+										rows.pipe(
+											listedRows,
+											Effect.map((read) => text(read, values))
+										)
 									const actual: Readonly<Record<string, ReadonlyArray<string>>> = {
 										assignments: yield* readOf(
 											w.assignments.once({ params: {}, facts: {} }),
@@ -351,7 +354,6 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 									if (c.state.grades.length > world.assignments.length) {
 										cx.note("a read of a relation in no unit, whole")
 									}
-
 									const write = c.write
 									const call = (() => {
 										switch (write.kind) {
@@ -527,7 +529,8 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: {
 			kind: "specification",
@@ -642,8 +645,8 @@ export const everyScanOfAMemberUnderAScopeProbesByTheUnitsKey = property.explore
 	check:
 		({ claims }) =>
 		(c: ClaimsCase) =>
-			Effect.scoped(
-				Effect.flatMap(claims, (taken) =>
+			claims.pipe(
+				Effect.flatMap((taken) =>
 					Effect.provideService(
 						Effect.gen(function* () {
 							const m = taken.value.installed
@@ -731,7 +734,8 @@ export const everyScanOfAMemberUnderAScopeProbesByTheUnitsKey = property.explore
 						Substrate,
 						taken.substrate
 					)
-				)
+				),
+				Effect.scoped
 			),
 	oracle: {
 		kind: "postgresql",

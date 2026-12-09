@@ -140,9 +140,9 @@ const readInputs = (
 	params: unknown
 ): Effect.Effect<ExecutionInputs, ReadError> =>
 	Effect.flatMap(hostParams(name, read.params, params), (values) =>
-		Effect.mapError(
-			Effect.fromResult(executionInputs(read.codecs, values)),
-			(reason) => new ReadFailure({ reason })
+		executionInputs(read.codecs, values).pipe(
+			Effect.fromResult,
+			Effect.mapError((reason) => new ReadFailure({ reason }))
 		)
 	)
 
@@ -176,11 +176,10 @@ const refusedRead = (reason: CallInputRefused): ReadFailure => new ReadFailure({
 
 /** A read or key member's input: its parameters, and no facts. */
 const readInput = (input: unknown): Effect.Effect<CallInput, ReadError> =>
-	Effect.mapError(
-		Effect.fromResult(
-			Result.flatMap(callInput(input), (read) => Result.map(noFacts(read.facts), () => read))
-		),
-		refusedRead
+	callInput(input).pipe(
+		Result.flatMap((read) => Result.map(noFacts(read.facts), () => read)),
+		Effect.fromResult,
+		Effect.mapError(refusedRead)
 	)
 
 /** The read member `name`'s call (programCall) from its input. */
@@ -197,9 +196,10 @@ const parseKey =
 	(name: string, read: LoadedRead, fields: ReadonlyArray<string>) =>
 	(input: unknown): Effect.Effect<ParsedRead, ReadError> =>
 		Effect.flatMap(readInput(input), (given) =>
-			Effect.flatMap(
-				Effect.mapError(Effect.fromResult(readKeyValues(fields, given.params)), refusedRead),
-				(values) => programCall(name, read, values)
+			readKeyValues(fields, given.params).pipe(
+				Effect.fromResult,
+				Effect.mapError(refusedRead),
+				Effect.flatMap((values) => programCall(name, read, values))
 			)
 		)
 
@@ -212,18 +212,17 @@ const parseWindow =
 	(name: string, read: LoadedRead, page: LoadedPage) =>
 	(input: unknown): Effect.Effect<ParsedRead, ReadError> =>
 		Effect.gen(function* () {
-			const given = yield* Effect.mapError(
-				Effect.fromResult(
-					Result.flatMap(windowedInput(input), (windowed) =>
-						Result.flatMap(noFacts(windowed.facts), () =>
-							Result.map(windowCall(windowed.window, page.runtime.anchors), (call) => ({
-								params: windowed.params,
-								call
-							}))
-						)
+			const given = yield* windowedInput(input).pipe(
+				Result.flatMap((windowed) =>
+					Result.flatMap(noFacts(windowed.facts), () =>
+						Result.map(windowCall(windowed.window, page.runtime.anchors), (call) => ({
+							params: windowed.params,
+							call
+						}))
 					)
 				),
-				refusedRead
+				Effect.fromResult,
+				Effect.mapError(refusedRead)
 			)
 			const inputs = yield* readInputs(name, read, given.params)
 			const window = given.call
@@ -377,10 +376,10 @@ export const liveRead = (
 				return Option.none()
 			case "constant":
 			case "routed":
-				return Option.some(
-					Effect.flatMap(Effect.mapError(parse(input), readCallError), (parsed) =>
-						registered(ctx, routing, read, liveAnswer, parsed)
-					)
+				return parse(input).pipe(
+					Effect.mapError(readCallError),
+					Effect.flatMap((parsed) => registered(ctx, routing, read, liveAnswer, parsed)),
+					Option.some
 				)
 		}
 	}
@@ -413,18 +412,18 @@ const readCalls = <E>(
 	const refused = (failure: ReadError): Stream.Stream<E> =>
 		Stream.make(answer.error(readCallError(failure)))
 	const live = (parsed: ParsedRead): Stream.Stream<E> =>
-		Stream.unwrap(
-			Effect.map(registered(ctx, routing, read, answer, parsed), (registration) =>
-				Stream.concat(registration.initial, registration.changes)
-			)
+		registered(ctx, routing, read, answer, parsed).pipe(
+			Effect.map((registration) => Stream.concat(registration.initial, registration.changes)),
+			Stream.unwrap
 		)
 	return {
 		watch: (input) =>
-			Stream.unwrap(
-				Effect.match(parse(input), {
-					onFailure: (failure) => Stream.concat(refused(failure), Stream.make(answer.end)),
+			parse(input).pipe(
+				Effect.match({
+					onFailure: (failure) => failure.pipe(refused, Stream.concat(Stream.make(answer.end))),
 					onSuccess: live
-				})
+				}),
+				Stream.unwrap
 			),
 		once: readOnce(callEvents(ctx, answer, parse), answer.settle)
 	}
@@ -441,11 +440,12 @@ const callEvents =
 		parse: (input: unknown) => Effect.Effect<ParsedRead, ReadError>
 	) =>
 	(input: unknown): Stream.Stream<E> =>
-		Stream.unwrap(
-			Effect.match(parse(input), {
+		parse(input).pipe(
+			Effect.match({
 				onFailure: (failure) => Stream.make(events.error(readCallError(failure))),
 				onSuccess: (parsed) => readStream(ctx, parsed.call, events).events
-			})
+			}),
+			Stream.unwrap
 		)
 
 /** A read's once: one call's events (`events`) settled to ready by `settle`, the read's value, or the error that ended them. */
@@ -455,7 +455,7 @@ const readOnce =
 		settle: (events: ReadonlyArray<E>) => ReadState<DecodedRow, Failure>
 	) =>
 	(input: unknown): Effect.Effect<KeyedList<DecodedRow>, Failure> =>
-		Effect.flatMap(Stream.runCollect(events(input)), (collected) => {
+		Effect.flatMap(events(input).pipe(Stream.runCollect), (collected) => {
 			const state = settle(collected)
 			switch (state._tag) {
 				case "ready":
@@ -519,13 +519,14 @@ const writeCalls = (
 	shape: "write",
 	once: write,
 	watch: (input) =>
-		Stream.unwrap(
-			Effect.match(write(input), {
+		write(input).pipe(
+			Effect.match({
 				onFailure: (error): Stream.Stream<WriteEvent<WrittenOutcome>> =>
 					Stream.make({ _tag: "error", error }, { _tag: "end" }),
 				onSuccess: (outcome): Stream.Stream<WriteEvent<WrittenOutcome>> =>
 					Stream.make({ _tag: "outcome", outcome }, { _tag: "end" })
-			})
+			}),
+			Stream.unwrap
 		)
 })
 
@@ -568,20 +569,20 @@ const applyChange = (
 		)
 		const shared = drawn.shared
 		if (shared !== undefined) {
-			return yield* Effect.scoped(
-				Effect.flatMap(lease, (session) =>
+			return yield* lease.pipe(
+				Effect.flatMap((session) =>
 					runWriteShares(session, frame, change.entry, shared, change.reads)
-				)
+				),
+				Effect.scoped
 			)
 		}
 		const inputs = yield* Effect.mapError(hostInputs(change.entry, drawn.whole), inputApplyError)
 		if (inputs.kind === "rejected") {
 			return hostRejection(inputs)
 		}
-		return yield* Effect.scoped(
-			Effect.flatMap(lease, (session) =>
-				runWrite(session, frame, change.entry, inputs, change.reads)
-			)
+		return yield* lease.pipe(
+			Effect.flatMap((session) => runWrite(session, frame, change.entry, inputs, change.reads)),
+			Effect.scoped
 		)
 	})
 
@@ -623,18 +624,22 @@ const writtenOf = (
 export const changeApplication =
 	(ctx: ServedDbContext, change: LoadedChange) =>
 	(input: unknown): Effect.Effect<ApplyOutcome<unknown>, ApplyError> =>
-		Effect.flatMap(
-			Effect.fromResult(Result.mapError(changeInput(change, input), inputApplyError)),
-			(host) => applyChange(ctx, change, host)
+		changeInput(change, input).pipe(
+			Result.mapError(inputApplyError),
+			Effect.fromResult,
+			Effect.flatMap((host) => applyChange(ctx, change, host))
 		)
 
 /** A change member's write: its one application (changeApplication), its outcome or its error. */
 const changeWrite =
 	(ctx: ServedDbContext, change: LoadedChange) =>
 	(input: unknown): Effect.Effect<WrittenOutcome, AnswerFailure<"change">> =>
-		Effect.flatMap(
-			Effect.mapError(changeApplication(ctx, change)(input), applyCallError),
-			(outcome) => Effect.fromResult(writtenOf(outcome))
+		changeApplication(
+			ctx,
+			change
+		)(input).pipe(
+			Effect.mapError(applyCallError),
+			Effect.flatMap((outcome) => Effect.fromResult(writtenOf(outcome)))
 		)
 
 /** The change a Db runs: the one compiled for the fill contexts its claims hold a fact of. */
@@ -720,12 +725,10 @@ export const memberExplains = (
 			return {
 				kind: "change",
 				explain: (input) =>
-					Effect.flatMap(
-						Effect.mapError(
-							Effect.fromResult(changeInput(change, input)),
-							(reason) => new ReadFailure({ reason })
-						),
-						(host) => explainChange(ctx, installed, change, host)
+					changeInput(change, input).pipe(
+						Effect.fromResult,
+						Effect.mapError((reason) => new ReadFailure({ reason })),
+						Effect.flatMap((host) => explainChange(ctx, installed, change, host))
 					)
 			}
 		}

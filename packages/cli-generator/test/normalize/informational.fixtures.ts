@@ -459,9 +459,9 @@ export const actualOf = (sketch: InformationalSketch) =>
 			String(record.origin.pointer)
 		])
 		const evaluated = yield* Effect.forEach(records, ([, pointer]) =>
-			Effect.map(
-				Effect.exit(evaluatePointer(document, pointer)),
-				(exit) => [pointer, Exit.isFailure(exit)] as const
+			evaluatePointer(document, pointer).pipe(
+				Effect.exit,
+				Effect.map((exit) => [pointer, Exit.isFailure(exit)] as const)
 			)
 		)
 		const dangling = Arr.map(

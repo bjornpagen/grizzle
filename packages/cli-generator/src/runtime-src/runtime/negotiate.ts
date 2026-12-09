@@ -105,18 +105,18 @@ export const selectRequestMedia = (
 						: Effect.succeed({ contentType: key, key })
 				},
 				onSome: (value) =>
-					Option.match(
-						Option.flatMap(concreteOf(named(value)), (concrete) =>
+					concreteOf(named(value)).pipe(
+						Option.flatMap((concrete) =>
 							Option.map(matchDeclared(media.request, concrete), (key) => ({
 								contentType: isRange(key) ? concrete.type : key,
 								key
 							}))
 						),
-						{
+						Option.match({
 							onNone: () =>
 								refuse(contentTypeFlagName, "names a media type this operation does not declare"),
 							onSome: Effect.succeed
-						}
+						})
 					)
 			})
 	})
@@ -142,15 +142,13 @@ export const accept = (
 			)
 		},
 		onSome: (value) =>
-			Option.match(
-				Option.filter(concreteOf(named(value)), (concrete) =>
-					Option.isSome(matchDeclared(declared, concrete))
-				),
-				{
+			concreteOf(named(value)).pipe(
+				Option.filter((concrete) => Option.isSome(matchDeclared(declared, concrete))),
+				Option.match({
 					onNone: () =>
 						refuse(acceptFlagName, "names a media type this operation does not declare"),
 					onSome: (concrete) => Effect.succeedSome(concrete.type)
-				}
+				})
 			)
 	})
 }
@@ -163,9 +161,9 @@ export const dispatchResponse = (
 	declared: readonly string[],
 	actual: string | undefined
 ): string | undefined =>
-	Option.getOrUndefined(
-		Option.flatMap(
-			Option.flatMap(Option.map(Option.fromUndefinedOr(actual), essence), concreteOf),
-			(concrete) => matchDeclared(declared, concrete)
-		)
+	Option.fromUndefinedOr(actual).pipe(
+		Option.map(essence),
+		Option.flatMap(concreteOf),
+		Option.flatMap((concrete) => matchDeclared(declared, concrete)),
+		Option.getOrUndefined
 	)

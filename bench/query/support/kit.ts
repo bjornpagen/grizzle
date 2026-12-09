@@ -6,6 +6,7 @@ import {
 	Array as Arr,
 	Data,
 	Effect,
+	Number as Num,
 	Option,
 	Order,
 	Predicate,
@@ -135,7 +136,7 @@ export class GateSetupError extends Data.TaggedError("GateSetupError")<{ readonl
 	}
 }
 
-const round = (x: number): number => Math.round(x * 1000) / 1000
+const round = (x: number): number => Num.round(x, 3)
 
 export interface Fixture<S> {
 	readonly schema: S

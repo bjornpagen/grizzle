@@ -126,13 +126,11 @@ export const entered = (
 			const watchFailed = failed(`watching ${dir} for ${name}`)
 			const armed = yield* Deferred.make<void, CheckerFailed>()
 			yield* Ref.set(waiting, `the watch of ${dir} to arm, for ${name}`)
-			const appeared = yield* Effect.forkScoped(
-				Stream.runHead(
-					Stream.filter(
-						fs.watch(dir, { onReady: () => Deferred.doneUnsafe(armed, Effect.void) }),
-						(event) => event.path === name
-					)
-				).pipe(
+			const appeared = yield* fs
+				.watch(dir, { onReady: () => Deferred.doneUnsafe(armed, Effect.void) })
+				.pipe(
+					Stream.filter((event) => event.path === name),
+					Stream.runHead,
 					Effect.mapError(watchFailed),
 					Effect.catchDefect((defect) => Effect.fail(watchFailed(defect))),
 					Effect.flatMap(
@@ -146,9 +144,9 @@ export const entered = (
 							onSome: () => Effect.void
 						})
 					),
-					Effect.onExit((exit) => Deferred.done(armed, Exit.asVoid(exit)))
+					Effect.onExit((exit) => Deferred.done(armed, Exit.asVoid(exit))),
+					Effect.forkScoped
 				)
-			)
 			yield* Deferred.await(armed)
 			yield* Ref.set(waiting, `${name} to stand in ${dir}, its watch armed`)
 			if (!(yield* Effect.mapError(fs.exists(`${dir}/${name}`), watchFailed))) {
@@ -210,8 +208,9 @@ const serverOf = (root: string, exe: string, parent: Scope.Scope) =>
 			)
 			const pipe = `${dir}/api`
 			const waiting = yield* Ref.make(`the watch of ${dir} to arm, for api`)
-			const ready = yield* Effect.forkScoped(
-				Effect.andThen(entered(fs, waiting, dir, "api"), entered(fs, waiting, pipe, "socket"))
+			const ready = yield* entered(fs, waiting, dir, "api").pipe(
+				Effect.andThen(entered(fs, waiting, pipe, "socket")),
+				Effect.forkScoped
 			)
 			const handle = yield* Effect.mapError(
 				ChildProcess.make(exe, serverArgs(root, pipe), {
@@ -225,10 +224,14 @@ const serverOf = (root: string, exe: string, parent: Scope.Scope) =>
 				}),
 				failed("spawning the server")
 			)
-			const stderr = yield* Effect.forkScoped(Stream.mkString(Stream.decodeText(handle.stderr)))
+			const stderr = yield* handle.stderr.pipe(
+				Stream.decodeText,
+				Stream.mkString,
+				Effect.forkScoped
+			)
 			const spawned: Spawned = { pid: handle.pid, exe, stderr, scope }
 			const ended = yield* Effect.raceAllFirst([
-				Effect.as(Fiber.join(ready), { kind: "ready" as const }),
+				ready.pipe(Fiber.join, Effect.as({ kind: "ready" as const })),
 				Effect.mapBoth(handle.exitCode, {
 					onFailure: failed("waiting on the server"),
 					onSuccess: (code) => ({ kind: "exited" as const, code })
@@ -248,9 +251,10 @@ const serverOf = (root: string, exe: string, parent: Scope.Scope) =>
 					return server
 				}
 				case "exited": {
-					const printed = yield* Effect.timeoutOption(
-						Effect.orElseSucceed(Fiber.join(stderr), () => ""),
-						compilerStallGuard.window
+					const printed = yield* stderr.pipe(
+						Fiber.join,
+						Effect.orElseSucceed(() => ""),
+						Effect.timeoutOption(compilerStallGuard.window)
 					)
 					return yield* new CheckerFailed({
 						reason: `the server exited with ${String(ended.code)} while the worker waited on ${yield* Ref.get(waiting)}, having printed: ${Option.getOrElse(printed, () => "(nothing it closed within a stall window)")}`
@@ -273,8 +277,9 @@ const serverOf = (root: string, exe: string, parent: Scope.Scope) =>
 				}
 			}
 		})
-		return yield* Effect.onError(Scope.provide(scope)(started), (cause) =>
-			Scope.close(scope, Exit.failCause(cause))
+		return yield* started.pipe(
+			Scope.provide(scope),
+			Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause)))
 		)
 	})
 
@@ -289,9 +294,9 @@ const dumped = (server: Spawned) =>
 		const fs = yield* FileSystem.FileSystem
 		const tree = yield* treeOf(fs, server.pid)
 		const tsgo = yield* Effect.filter(tree, (pid) =>
-			Effect.map(
-				Effect.option(fs.readLink(`/proc/${pid}/exe`)),
-				(exe) => Option.isSome(exe) && exe.value === server.exe
+			fs.readLink(`/proc/${pid}/exe`).pipe(
+				Effect.option,
+				Effect.map((exe) => Option.isSome(exe) && exe.value === server.exe)
 			)
 		)
 		for (const pid of tsgo) {
@@ -302,9 +307,10 @@ const dumped = (server: Spawned) =>
 				})
 			)
 		}
-		const goroutines = yield* Effect.timeoutOption(
-			Effect.orElseSucceed(Fiber.join(server.stderr), () => ""),
-			compilerStallGuard.window
+		const goroutines = yield* server.stderr.pipe(
+			Fiber.join,
+			Effect.orElseSucceed(() => ""),
+			Effect.timeoutOption(compilerStallGuard.window)
 		)
 		yield* Scope.close(server.scope, Exit.void)
 		return Option.getOrElse(goroutines, () => "(tsgo printed nothing within a stall window)")
@@ -388,9 +394,11 @@ const heldOf: Ask<number> = (server) =>
 				try: () => gunzipSync(profile),
 				catch: failed("unzipping the heap profile")
 			})
-			const bytes = yield* Effect.mapError(
-				Effect.fromOption(inuseBytes(unzipped)),
-				() => new CheckerFailed({ reason: `the heap profile ${written} counts no inuse_space` })
+			const bytes = yield* inuseBytes(unzipped).pipe(
+				Effect.fromOption,
+				Effect.mapError(
+					() => new CheckerFailed({ reason: `the heap profile ${written} counts no inuse_space` })
+				)
 			)
 			return [bytes, server] as const
 		})
@@ -414,15 +422,18 @@ const askedOn = <A>(
 		const fs = yield* FileSystem.FileSystem
 		const dead: Held = { kind: "dead" }
 		const server = held.kind === "live" ? held.server : yield* serverOf(root, exe, parent)
-		const ended = yield* Effect.raceFirst(
-			Effect.map(Effect.result(ask(server)), (result) => ({
+		const ended = yield* ask(server).pipe(
+			Effect.result,
+			Effect.map((result) => ({
 				kind: "answered" as const,
 				result
 			})),
-			Effect.map(stalled(server.pid, compilerStallGuard), (stall) => ({
-				kind: "stalled" as const,
-				stall
-			}))
+			Effect.raceFirst(
+				Effect.map(stalled(server.pid, compilerStallGuard), (stall) => ({
+					kind: "stalled" as const,
+					stall
+				}))
+			)
 		)
 		switch (ended.kind) {
 			case "answered":
@@ -459,12 +470,10 @@ const askedOn = <A>(
  */
 const closedLive = (held: Held) =>
 	held.kind === "live"
-		? Effect.andThen(
-				Effect.timeoutOption(
-					Effect.ignore(asked("closing the client", () => held.server.api.close())),
-					compilerStallGuard.window
-				),
-				Scope.close(held.server.scope, Exit.void)
+		? asked("closing the client", () => held.server.api.close()).pipe(
+				Effect.ignore,
+				Effect.timeoutOption(compilerStallGuard.window),
+				Effect.andThen(Scope.close(held.server.scope, Exit.void))
 			)
 		: Effect.void
 
@@ -515,10 +524,10 @@ export const WarmChecker: Need<WarmChecker> = {
 			const exe = yield* Effect.mapError(exeOf(root), needFailed)
 			const first = yield* Effect.mapError(serverOf(root, exe, parent), needFailed)
 			const held = yield* SynchronizedRef.make<Held>({ kind: "live", server: first })
-			yield* Effect.addFinalizer(() => Effect.flatMap(SynchronizedRef.get(held), closedLive))
+			yield* Effect.addFinalizer(() => held.pipe(SynchronizedRef.get, Effect.flatMap(closedLive)))
 			const onServer = <A>(what: string, ask: Ask<A>) =>
-				Effect.flatMap(
-					SynchronizedRef.modifyEffect(held, (now) =>
+				held.pipe(
+					SynchronizedRef.modifyEffect((now) =>
 						askedOn(root, exe, parent, now, what, ask).pipe(
 							Effect.catch((error) => {
 								const step: Step<A> = [Result.fail(error), now]
@@ -527,7 +536,7 @@ export const WarmChecker: Need<WarmChecker> = {
 							Effect.provideContext(services)
 						)
 					),
-					(step: Step<A>[0]) => Effect.fromResult(step)
+					Effect.flatMap((step: Step<A>[0]) => Effect.fromResult(step))
 				)
 			const checker: WarmChecker = {
 				check: (dir, files) =>

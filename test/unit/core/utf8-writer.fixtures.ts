@@ -8,7 +8,7 @@ import {
 	type WellFormedText
 } from "@bjornpagen/grizzle-text/utf8"
 import { array, element, type Gen, int, map, oneOf, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 
 const platform = new TextEncoder()
 
@@ -220,7 +220,7 @@ export const featuresOf = (p: Piece, note: (f: WriterFeature) => void): void => 
 	for (const point of pointsOf(p.value)) {
 		if (point >= 0x1_0000) {
 			note("a surrogate pair")
-		} else if (point >= 0xd800 && point <= 0xdfff) {
+		} else if (Num.between(point, { minimum: 0xd800, maximum: 0xdfff })) {
 			note("a lone surrogate escaped")
 		} else if (shortEscaped.has(point) && p.kind === "string") {
 			note("a short escape")

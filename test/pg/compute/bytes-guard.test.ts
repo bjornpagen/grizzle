@@ -19,7 +19,7 @@ import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num } from "effect"
 import { identity } from "#compiler/core/identity.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -121,7 +121,7 @@ export const aGuardOfATextsBytesOnPostgreSQL19AdmitsACastIntoStrBytesExactlyWhen
 									const stored = Arr.flatMap(rows, (row) => {
 										const [text, out] = Arr.map(row, String)
 										const bytes = utf8Length(text ?? "")
-										const held = bytes >= low && bytes <= high
+										const held = Num.between(bytes, { minimum: low, maximum: high })
 										k.note(
 											held
 												? "a text the guard holds, stored"

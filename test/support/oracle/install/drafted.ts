@@ -36,16 +36,12 @@ export const oraclePlanUnder = (
 		Result.flatMap(
 			catchCompileError(() => oracleLogin(desc)),
 			(login) => {
-				const planned = Effect.runSync(
-					Effect.result(
-						describedPlan(
-							admitted,
-							[{ desc: login, stated: declaredTypes("the case's query", params) }],
-							installation,
-							codes
-						)
-					)
-				)
+				const planned = describedPlan(
+					admitted,
+					[{ desc: login, stated: declaredTypes("the case's query", params) }],
+					installation,
+					codes
+				).pipe(Effect.result, Effect.runSync)
 				return EffectResult.isSuccess(planned)
 					? Result.ok(planned.success)
 					: Result.err(planned.failure)

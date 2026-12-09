@@ -74,8 +74,11 @@ export const emitRefusals = property.explore(caseGen, {
 						strict: Exit.match(strict.exit, {
 							onSuccess: () => Option.none<string>(),
 							onFailure: (cause) =>
-								Option.map(Cause.findErrorOption(cause), (error) =>
-									error._tag === "GenerateRefused" ? error.reason._tag : error._tag
+								cause.pipe(
+									Cause.findErrorOption,
+									Option.map((error) =>
+										error._tag === "GenerateRefused" ? error.reason._tag : error._tag
+									)
 								)
 						}),
 						strictWrote: strict.written

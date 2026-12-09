@@ -590,9 +590,9 @@ const pointerOf = (operation: OperationSketch): string =>
 /** The schemes an operation's requirements name, its own or the document's. */
 const schemesOf = (document: DocumentSketch, operation: OperationSketch): ReadonlyArray<string> =>
 	Arr.flatMap(
-		Option.getOrElse(
-			Option.orElse(operation.security, () => document.security),
-			(): ReadonlyArray<Requirement> => []
+		operation.security.pipe(
+			Option.orElse(() => document.security),
+			Option.getOrElse((): ReadonlyArray<Requirement> => [])
 		),
 		(requirement) => Arr.map(requirement, ([scheme]) => scheme)
 	)
@@ -875,8 +875,11 @@ export const unshipped = (dir: string, config: ConfigSketch) =>
 		})
 		const sources = yield* runtimeSources(author.package.name)
 		const missing = yield* Effect.forEach(Record.toEntries(sources), ([key, content]) =>
-			Effect.map(Effect.exit(fs.readFileString(path.join(dir, "src", key))), (read) =>
-				Exit.isSuccess(read) && read.value === content ? Option.none() : Option.some(key)
+			fs.readFileString(path.join(dir, "src", key)).pipe(
+				Effect.exit,
+				Effect.map((read) =>
+					Exit.isSuccess(read) && read.value === content ? Option.none() : Option.some(key)
+				)
 			)
 		)
 		return Arr.getSomes(missing)
@@ -885,18 +888,24 @@ export const unshipped = (dir: string, config: ConfigSketch) =>
 /** What a package's own typecheck reports: nothing when it passes, else tsc's output, or the failure itself when tsc
  * never ran. */
 export const typecheckReport = (generated: Parameters<typeof typecheckPackage>[0]) =>
-	Effect.flatMap(Effect.exit(typecheckPackage(generated)), (checked) =>
-		Exit.match(checked, {
-			onSuccess: () => Effect.succeed(""),
-			onFailure: (cause) =>
-				Option.match(Cause.findErrorOption(cause), {
-					onNone: () => Effect.succeed(Formatter.format(cause)),
-					onSome: (failed) =>
-						failed._tag === "BuildStepFailed"
-							? chunkText(failed.stdout)
-							: Effect.succeed(Formatter.format(failed))
-				})
-		})
+	typecheckPackage(generated).pipe(
+		Effect.exit,
+		Effect.flatMap((checked) =>
+			Exit.match(checked, {
+				onSuccess: () => Effect.succeed(""),
+				onFailure: (cause) =>
+					cause.pipe(
+						Cause.findErrorOption,
+						Option.match({
+							onNone: () => cause.pipe(Formatter.format, Effect.succeed),
+							onSome: (failed) =>
+								failed._tag === "BuildStepFailed"
+									? chunkText(failed.stdout)
+									: failed.pipe(Formatter.format, Effect.succeed)
+						})
+					)
+			})
+		)
 	)
 
 const commandExport = regex("^export const ([A-Za-z0-9_$]+) = Command\\.make\\(", "gmu")
@@ -915,9 +924,9 @@ export const runRecordFindings = (modules: CliModules): ReadonlyArray<string> =>
 		return Arr.flatMap(starts, (match, index) => {
 			const name = match[1] ?? ""
 			const start = match.index
-			const end = Option.getOrElse(
-				Option.map(Arr.get(starts, index + 1), (next) => next.index),
-				() => text.length
+			const end = Arr.get(starts, index + 1).pipe(
+				Option.map((next) => next.index),
+				Option.getOrElse(() => text.length)
 			)
 			const command = Str.slice(start, end)(text)
 			const recorded = Str.indexOf(RUN_RECORD)(command)

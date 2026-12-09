@@ -582,47 +582,47 @@ export const inputSpace = steeredAt<InputCase, InputFeature>(inputCaseGen, {
 	"refused folderName": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["folderName"])
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).folderName)
 	),
 	"refused repeatedFolder": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["repeatedFolder"])
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).repeatedFolder)
 	),
 	"refused metaFormat": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["metaFormat"])
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).metaFormat)
 	),
 	"refused unreadableMeta": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["unreadableMeta"])
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).unreadableMeta)
 	),
 	"refused foreignMeta": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["foreignMeta"])
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).foreignMeta)
 	),
 	"refused repeatedFile": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["repeatedFile"])
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).repeatedFile)
 	),
 	"refused metaAmongFiles": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["metaAmongFiles"])
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).metaAmongFiles)
 	),
 	"refused fileNames": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["fileNames"])
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).fileNames)
 	),
 	"refused transactionControl": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["transactionControl"])
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).transactionControl)
 	)
 })
 

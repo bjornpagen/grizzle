@@ -182,9 +182,9 @@ export const jsonErrors = property.exhaust(finite(word(failures)), {
 						status: Option.flatMap(error, (fields) => fields.status),
 						requestId: Option.flatMap(error, (fields) => fields.requestId),
 						retryAfter: Option.flatMap(error, (fields) => fields.retryAfter),
-						bodyHasMarker: Option.exists(
-							Option.flatMap(error, (fields) => fields.body),
-							Str.includes(MARKER)
+						bodyHasMarker: error.pipe(
+							Option.flatMap((fields) => fields.body),
+							Option.exists(Str.includes(MARKER))
 						)
 					},
 					expectedRendered(failure),

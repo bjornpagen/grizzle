@@ -271,17 +271,22 @@ export const planOf = (c: PlanCase) =>
 			)
 		)
 		const domain = yield* emitDomainSchemas(new Map(Record.toEntries(DEFS)), keys, plan.domain)
-		const emitted = yield* Effect.result(
-			Effect.flatMap(
-				emitCli({ api, config, diagnostics: plan.diagnostics, plan, validationEdits: [] }),
-				(cli) =>
-					emitApi({
-						api,
-						boundOrigins: () => [],
-						plan,
-						refused: Arr.map(cli.refusals, (refusal) => refusal.operation)
-					})
-			)
+		const emitted = yield* emitCli({
+			api,
+			config,
+			diagnostics: plan.diagnostics,
+			plan,
+			validationEdits: []
+		}).pipe(
+			Effect.flatMap((cli) =>
+				emitApi({
+					api,
+					boundOrigins: () => [],
+					plan,
+					refused: Arr.map(cli.refusals, (refusal) => refusal.operation)
+				})
+			),
+			Effect.result
 		)
 		return {
 			plan,

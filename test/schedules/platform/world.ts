@@ -205,10 +205,9 @@ const usageOps = (record: P.UsageRecord): ReadonlyArray<PlatformOp> => [
 ]
 
 const recordCall = (record: P.UsageRecord) => (db: RacesDb) =>
-	Effect.map(
-		writeAnswerOf(db.workload.recordUsage.once({ params: {}, facts: P.usageFacts(record) })),
-		answerOf
-	)
+	db.workload.recordUsage
+		.once({ params: {}, facts: P.usageFacts(record) })
+		.pipe(writeAnswerOf, Effect.map(answerOf))
 
 /**
  * One usage event recorded: the fixture's recordUsage, one ChangeSet; a direct writer inserts the same facts. A request
@@ -238,36 +237,36 @@ export const quotedUsageWrite = (priced: P.UsageRecord, tokens: bigint, label: s
 		grizzle: {
 			kind: "read",
 			read: (db) =>
-				Effect.map(
-					listedRows(
-						db.workload.quote.once({
-							params: {
-								model: ids.model,
-								now: instants(pricedAt(window)),
-								usage: [{ kind: "input", tokens: P.toTokens(tokens) }]
-							},
-							facts: {}
-						})
-					),
-					(rows) => {
-						const charges = Arr.map(rows, (row) => ({
-							event: priced.event.id,
-							kind: row.kind,
+				db.workload.quote
+					.once({
+						params: {
 							model: ids.model,
-							priced: instants(pricedAt(window)),
-							tokens: row.tokens,
-							amount: P.toMicros(row.amount),
-							credited: P.toMicros(0n)
-						}))
-						const total = Arr.reduce(charges, 0n, (sum: bigint, c) => sum + c.amount)
-						const record: P.UsageRecord = {
-							...priced,
-							charges,
-							total: { ...priced.total, amount: P.toMicros(total) }
-						}
-						return { apply: recordCall(record), ops: usageOps(record) }
-					}
-				)
+							now: instants(pricedAt(window)),
+							usage: [{ kind: "input", tokens: P.toTokens(tokens) }]
+						},
+						facts: {}
+					})
+					.pipe(
+						listedRows,
+						Effect.map((rows) => {
+							const charges = Arr.map(rows, (row) => ({
+								event: priced.event.id,
+								kind: row.kind,
+								model: ids.model,
+								priced: instants(pricedAt(window)),
+								tokens: row.tokens,
+								amount: P.toMicros(row.amount),
+								credited: P.toMicros(0n)
+							}))
+							const total = Arr.reduce(charges, 0n, (sum: bigint, c) => sum + c.amount)
+							const record: P.UsageRecord = {
+								...priced,
+								charges,
+								total: { ...priced.total, amount: P.toMicros(total) }
+							}
+							return { apply: recordCall(record), ops: usageOps(record) }
+						})
+					)
 		},
 		direct: statementsOf(usageOps(priced))
 	}
@@ -290,12 +289,9 @@ const rateChangeWrite = (kind: WriteKind, label: string, change: P.RateChange): 
 		label,
 		grizzle: stated(
 			(db) =>
-				Effect.map(
-					writeAnswerOf(
-						db.workload.changeRate.once({ params: {}, facts: P.rateChangeFacts(change) })
-					),
-					answerOf
-				),
+				db.workload.changeRate
+					.once({ params: {}, facts: P.rateChangeFacts(change) })
+					.pipe(writeAnswerOf, Effect.map(answerOf)),
 			ops
 		),
 		direct: statementsOf(ops)
@@ -341,12 +337,9 @@ export const capWrite = (from: bigint, to: bigint): Write => ({
 	label: `cap ${from} to ${to}`,
 	grizzle: stated(
 		(db) =>
-			Effect.map(
-				writeAnswerOf(
-					db.workload.setCap.once({ params: {}, facts: { put: { WorkspaceLimit: [limitOf(to)] } } })
-				),
-				answerOf
-			),
+			db.workload.setCap
+				.once({ params: {}, facts: { put: { WorkspaceLimit: [limitOf(to)] } } })
+				.pipe(writeAnswerOf, Effect.map(answerOf)),
 		[putOp("WorkspaceLimit", [limitOf(to)])]
 	),
 	direct: statementsOf([putOp("WorkspaceLimit", [limitOf(to)])])
@@ -365,10 +358,9 @@ export const capsGivenWrite = (caps: ReadonlyArray<Addition<typeof P.WorkspaceLi
 	)}]`,
 	grizzle: stated(
 		(db) =>
-			Effect.map(
-				writeAnswerOf(db.workload.setCaps.once({ params: { caps }, facts: {} })),
-				answerOf
-			),
+			db.workload.setCaps
+				.once({ params: { caps }, facts: {} })
+				.pipe(writeAnswerOf, Effect.map(answerOf)),
 		[putOp("WorkspaceLimit", caps)]
 	),
 	direct: statementsOf([putOp("WorkspaceLimit", caps)])
@@ -386,12 +378,9 @@ export const grantWrite = (
 	label,
 	grizzle: stated(
 		(db) =>
-			Effect.map(
-				writeAnswerOf(
-					db.workload.putGrant.once({ params: {}, facts: { put: { CreditGrant: [to] } } })
-				),
-				answerOf
-			),
+			db.workload.putGrant
+				.once({ params: {}, facts: { put: { CreditGrant: [to] } } })
+				.pipe(writeAnswerOf, Effect.map(answerOf)),
 		[putOp("CreditGrant", [to])]
 	),
 	direct: statementsOf([putOp("CreditGrant", [to])])
@@ -442,12 +431,9 @@ export const refundWrite = (r: Fact<typeof P.Refund>, label: string): Write => {
 		label,
 		grizzle: stated(
 			(db) =>
-				Effect.map(
-					writeAnswerOf(
-						db.workload.refund.once({ params: {}, facts: { insert: { Refund: [r] } } })
-					),
-					answerOf
-				),
+				db.workload.refund
+					.once({ params: {}, facts: { insert: { Refund: [r] } } })
+					.pipe(writeAnswerOf, Effect.map(answerOf)),
 			ops
 		),
 		direct: statementsOf(ops)
@@ -506,38 +492,29 @@ const settlementWrite = (
 
 export const payWrite = (amount: bigint): Write =>
 	settlementWrite("pay", amount, "open", "paid", (db) =>
-		Effect.map(
-			writeAnswerOf(
-				db.workload.payInvoice.once({
-					params: { invoice: ids.invoice, charge: ids.charge },
-					facts: {}
-				})
-			),
-			answerOf
-		)
+		db.workload.payInvoice
+			.once({
+				params: { invoice: ids.invoice, charge: ids.charge },
+				facts: {}
+			})
+			.pipe(writeAnswerOf, Effect.map(answerOf))
 	)
 
 export const disputeWrite = (amount: bigint): Write =>
 	settlementWrite("dispute", amount, "paid", "disputed", (db) =>
-		Effect.map(
-			writeAnswerOf(
-				db.workload.disputeInvoice.once({
-					params: { invoice: ids.invoice, at: settledAt },
-					facts: {}
-				})
-			),
-			answerOf
-		)
+		db.workload.disputeInvoice
+			.once({
+				params: { invoice: ids.invoice, at: settledAt },
+				facts: {}
+			})
+			.pipe(writeAnswerOf, Effect.map(answerOf))
 	)
 
 export const voidWrite = (amount: bigint): Write =>
 	settlementWrite("void", amount, "open", "void", (db) =>
-		Effect.map(
-			writeAnswerOf(
-				db.workload.voidInvoice.once({ params: { invoice: ids.invoice, at: settledAt }, facts: {} })
-			),
-			answerOf
-		)
+		db.workload.voidInvoice
+			.once({ params: { invoice: ids.invoice, at: settledAt }, facts: {} })
+			.pipe(writeAnswerOf, Effect.map(answerOf))
 	)
 
 /**
@@ -557,18 +534,15 @@ export const revokeWrite = (at: bigint, active: RangeV): Write => {
 		label: `the key revoked at ${at}`,
 		grizzle: program(
 			(db) =>
-				Effect.map(
-					writeAnswerOf(
-						db.workload.revokeKey.once({
-							params: {
-								key: ids.key,
-								at: P.toInstant(at)
-							},
-							facts: P.revokeFacts(ids.key, P.toInstant(at), instants(active))
-						})
-					),
-					answerOf
-				),
+				db.workload.revokeKey
+					.once({
+						params: {
+							key: ids.key,
+							at: P.toInstant(at)
+						},
+						facts: P.revokeFacts(ids.key, P.toInstant(at), instants(active))
+					})
+					.pipe(writeAnswerOf, Effect.map(answerOf)),
 			(s) => {
 				const keyActive = Arr.some(
 					rowsIn(s, "ApiKey"),

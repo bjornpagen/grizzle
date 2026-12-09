@@ -239,9 +239,9 @@ const refusedFieldsOf = ({ refused, request }: MediaDeclaration): readonly Refus
 	refused === undefined
 		? []
 		: Arr.flatMap(request, (mediaType) =>
-				Arr.map(
-					Option.getOrElse(Rec.get(refused, mediaType), (): readonly string[] => []),
-					(name) => ({ mediaType, name })
+				Rec.get(refused, mediaType).pipe(
+					Option.getOrElse((): readonly string[] => []),
+					Arr.map((name) => ({ mediaType, name }))
 				)
 			)
 
@@ -285,10 +285,13 @@ const walk = (
 	path: readonly string[],
 	rootServers: readonly string[]
 ): readonly DescribedCommand[] => [
-	...Option.match(Context.getOption(command.annotations, Binding), {
-		onNone: () => [],
-		onSome: (binding) => [entryOf(path, binding, rootServers)]
-	}),
+	...command.annotations.pipe(
+		Context.getOption(Binding),
+		Option.match({
+			onNone: () => [],
+			onSome: (binding) => [entryOf(path, binding, rootServers)]
+		})
+	),
 	...Arr.flatMap(command.subcommands, (group) =>
 		Arr.flatMap(group.commands, (child) => walk(child, [...path, child.name], rootServers))
 	)

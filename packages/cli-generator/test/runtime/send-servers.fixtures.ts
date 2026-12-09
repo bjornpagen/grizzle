@@ -222,7 +222,10 @@ const listOf =
 /** A server entry's literal: its `url` and nothing else. */
 const serverOf = (expression: Expression): Option.Option<Readonly<{ url: string }>> =>
 	Option.flatMap(onlyMembersOf(expression, ["url"]), (members) =>
-		Option.map(Option.flatMap(Record.get(members, "url"), stringOf), (url) => ({ url }))
+		Record.get(members, "url").pipe(
+			Option.flatMap(stringOf),
+			Option.map((url) => ({ url }))
+		)
 	)
 
 /** A servers table's literal: its bound origins, its servers and its default, if any, and nothing else. */
@@ -270,23 +273,21 @@ const ownTableOf =
 	(operationId: OperationId): Option.Option<Option.Option<Table>> =>
 		Option.flatMap(
 			Arr.findFirst(constsOf(tree), ([, initializer]) =>
-				Option.exists(
-					Option.flatMap(
-						Option.flatMap(membersOf(initializer), (members) => Record.get(members, "operationId")),
-						stringOf
-					),
-					(id) => id === operationId
+				membersOf(initializer).pipe(
+					Option.flatMap((members) => Record.get(members, "operationId")),
+					Option.flatMap(stringOf),
+					Option.exists((id) => id === operationId)
 				)
 					? Option.some(initializer)
 					: Option.none()
 			),
 			(meta) =>
-				Option.match(
-					Option.flatMap(membersOf(meta), (members) => Record.get(members, "servers")),
-					{
+				membersOf(meta).pipe(
+					Option.flatMap((members) => Record.get(members, "servers")),
+					Option.match({
 						onNone: () => Option.some(Option.none<Table>()),
 						onSome: (table) => Option.map(tableFrom(table), Option.some)
-					}
+					})
 				)
 		)
 
@@ -306,9 +307,9 @@ export const serversFixture = workerFixture(
 		})
 		const read = <A>(module: string, reader: (tree: SourceFile) => Option.Option<A>) => {
 			const file = path.join(generated.dir, "src/api", module)
-			return Effect.flatMap(
-				Effect.flatMap(fs.readFileString(file), (text) => syntaxOf(file, text, reader)),
-				Effect.fromOption
+			return fs.readFileString(file).pipe(
+				Effect.flatMap((text) => syntaxOf(file, text, reader)),
+				Effect.flatMap(Effect.fromOption)
 			)
 		}
 		const emitted: Emitted = {
@@ -409,7 +410,7 @@ const metaOf = (sendCase: SendCase, emitted: Emitted): Output.OperationMeta => (
 	operationId: sendCase.operation,
 	pathTemplate: OPERATIONS[sendCase.operation].path,
 	security: [["bearerAuth"]],
-	servers: Option.getOrUndefined(Option.map(emitted.own[sendCase.operation], runtimeTable))
+	servers: emitted.own[sendCase.operation].pipe(Option.map(runtimeTable), Option.getOrUndefined)
 })
 
 /**
@@ -427,12 +428,12 @@ export const sentOf = (sendCase: SendCase, emitted: Emitted) => {
 		security,
 		env: { EXAMPLE_BEARER_AUTH: SECRET },
 		reply: (received, url) =>
-			Option.match(
-				Option.filter(sendCase.location, () => received === 1),
-				{
+			sendCase.location.pipe(
+				Option.filter(() => received === 1),
+				Option.match({
 					onNone: () => world.reply(received, url),
 					onSome: (to) => new Response(null, { headers: { location: to }, status: 302 })
-				}
+				})
 			),
 		server: Option.map(sendCase.server, (named) => String(named.index))
 	})
@@ -502,7 +503,7 @@ export const expectedOf = (sendCase: SendCase): Verdict => {
 				? []
 				: [
 						hopTo(`${base.url}${OPERATIONS[sendCase.operation].path}`),
-						...Option.toArray(Option.map(sendCase.location, hopTo))
+						...sendCase.location.pipe(Option.map(hopTo), Option.toArray)
 					],
 		failure: base.kind === "refused" ? Option.some(base.failure) : Option.none()
 	}
@@ -570,15 +571,16 @@ export const sendFeatures = (sendCase: SendCase): ReadonlyArray<SendFeature> => 
 			]
 		}),
 		...(base.kind === "sent"
-			? Option.toArray(
-					Option.map(sendCase.location, (location) =>
+			? sendCase.location.pipe(
+					Option.map((location) =>
 						reach(
 							location,
 							"a redirect within the bound set",
 							"a redirect to an origin only another level binds",
 							"a redirect to an origin no level binds"
 						)
-					)
+					),
+					Option.toArray
 				)
 			: [])
 	]

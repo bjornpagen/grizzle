@@ -78,7 +78,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Number as Num, String as Str } from "effect"
 import { analyzePhysical, type PhysicalEnv, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { ValidDag } from "#compiler/ir/rel.ts"
@@ -768,10 +768,7 @@ export const aNodesStepsReadTheirSourcesOffItsReadingIndexedOnceAffineInItsColum
 							`the ${node.kind}'s step of m targets is live, so the analysis reads its sources`
 						)
 					}
-					counted.set(
-						m,
-						Arr.reduce([...counts.values()], 0, (n, k) => n + k)
-					)
+					counted.set(m, Num.sumAll(counts.values()))
 				}
 				affine(
 					(m) => defined(counted.get(m), `the calls at m = ${m}`),
@@ -840,10 +837,7 @@ export const aNodesPropertiesCostTheSameAtEveryDepthItsInputsDroppedColumnsKeptO
 						defined(analysis.analyzed.props.get(root), "the root's properties, kept").stated
 							.attributes.names.length
 					)
-					counted.set(
-						n,
-						Arr.reduce([...counts.values()], 0, (k, calls) => k + calls)
-					)
+					counted.set(n, Num.sumAll(counts.values()))
 				}
 				assert.equal(
 					new Set(attributes.values()).size,
@@ -915,10 +909,7 @@ export const aProductsKeySearchesReadEachDependencyOnceForAllItsFactorsAffineInT
 						Arr.map(indices(k), () => 1),
 						`the region's factors at k = ${k}, each its alternatives`
 					)
-					counted.set(
-						k,
-						Arr.reduce([...counts.values()], 0, (n, calls) => n + calls)
-					)
+					counted.set(k, Num.sumAll(counts.values()))
 				}
 				affine(
 					(k) => defined(counted.get(k), `the calls at k = ${k}`),
@@ -1226,10 +1217,7 @@ export const aCompilesLaterAnalysisOfASharedSubDagReadsItsRecordAndWalksNoneOfIt
 						first.of(inner).node,
 						"the second query reads the chain's annotation the first recorded"
 					)
-					counted.set(
-						n,
-						Arr.reduce([...counts.values()], 0, (m, k) => m + k)
-					)
+					counted.set(n, Num.sumAll(counts.values()))
 				}
 				const at = (n: number): number => defined(counted.get(n), `the calls at n = ${n}`)
 				assert.equal(at(4 * step), at(2 * step), "the second query's calls at 2n as at n")
@@ -1307,10 +1295,7 @@ export const aVersionOfAnnotatedNodesAnnotatesTheNodesItBuiltAlone = property.ex
 								!Str.endsWith("engine/src/logical/annotate.ts")(file)) ||
 							Arr.some(walks, (module) => Str.endsWith(module)(file))
 					)
-					counted.set(
-						n,
-						Arr.reduce([...counts.values()], 0, (m, k) => m + k)
-					)
+					counted.set(n, Num.sumAll(counts.values()))
 				}
 				const at = (n: number): number => defined(counted.get(n), `the calls at n = ${n}`)
 				assert.equal(at(4 * step), at(2 * step), "the version's calls at 2n as at n")

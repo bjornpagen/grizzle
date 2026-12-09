@@ -10,7 +10,7 @@ import {
 	steeredAtList,
 	type Steered
 } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
+import { Array as Arr, Number as Num } from "effect"
 import type { GuardTest } from "#compiler/core/errors.ts"
 import type { LiteralDesc } from "#compiler/ir/desc.ts"
 import type { OpenExpr } from "#compiler/ir/open.ts"
@@ -69,7 +69,7 @@ const atomFacts = (atom: Atom): ReadonlyArray<Fact> => {
 			return [
 				"finite",
 				...when(atom.low >= 0, "nonnegative"),
-				...when(atom.low > 0 || atom.high < 0, "nonzero")
+				...when(!Num.between(0, { minimum: atom.low, maximum: atom.high }), "nonzero")
 			]
 	}
 }

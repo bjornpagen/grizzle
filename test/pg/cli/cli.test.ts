@@ -80,119 +80,117 @@ export const configurations = property.explore(steeredAt(configGen, refusalAims)
 	check:
 		({ caseSubstrate }, c: Case<CliFeature>) =>
 		(sketch) =>
-			Effect.provideServiceEffect(
-				Effect.scoped(
-					Effect.gen(function* () {
-						const substrate = yield* Substrate
-						c.note(`run by ${sketch.executor}`)
-						c.note(`connected by ${sketch.connection}`)
-						if (sketch.schemas.length > 1) {
-							c.note("several schemas")
-						}
-						if (Arr.some(sketch.schemas, (s) => s.fixture === "ledger")) {
-							c.note("the ledger fixture")
-						}
-						const intruding = sketch.connection === "a role that does not own the schemas"
-						const names = yield* Effect.forEach(sketch.schemas, () =>
-							substrate.schema({ create: intruding, label: "cliconf" })
-						)
-						const specs = Arr.map(sketch.schemas, (f, i): SchemaSpec =>
-							f.fixture === "ledger"
-								? { name: defined(names[i], "a schema name"), fixture: "ledger" }
-								: {
-										name: defined(names[i], "a schema name"),
-										fixture: "shop",
-										version: 1,
-										workload: f.workload
-									}
-						)
-						const intruder = intruding
-							? yield* Effect.asSome(
-									Effect.flatMap(substrate.schema({ create: false, label: "cliother" }), (other) =>
-										substrate.role(other, "intruder")
-									)
-								)
-							: Option.none()
-						const connection: MemberConnection = Option.match(intruder, {
-							onNone: (): MemberConnection => ({
-								...ownerOn(substrate.cluster, substrate.database),
-								as: {
-									kind: "migration identity",
-									password: sketch.connection === "an Effect password" ? "effect" : "owner"
-								}
-							}),
-							onSome: (role): MemberConnection => ({
-								...ownerOn(substrate.cluster, substrate.database),
-								as: { kind: "role", role: role.role, password: Redacted.value(role.password) }
-							})
-						})
-						const ws = yield* workspace("conf")
-						yield* substrate.cluster.budget.within("a command line's run", commandConnections)
-						yield* writeConfig(ws, { schemas: specs, connection })
-						const run = runner(sketch.executor, ws, substrate.cluster.tls.caFile)
-
-						const generateExit = yield* run(["generate", configName])
-						assert.equal(generateExit, 0, "generate")
-						const checkExit = yield* run(["check", configName])
-						assert.equal(checkExit, 0, "check")
-						if (Option.isSome(intruder)) {
-							c.note(`a role that does not own the schemas refused, run by ${sketch.executor}`)
-							const migrateExit = yield* run(["migrate", configName])
-							assert.equal(migrateExit, 1, "migrate as a role that does not own the schemas")
-							if (sketch.executor === "in process") {
-								const config = yield* resolvedConfig(
-									defineConfig(
-										configOf(
-											{ schemas: specs, connection },
-											Effect.succeed(connectionOf(substrate.cluster, connection))
-										)
-									),
-									`${ws}/${configName}`
-								)
-								const resolved = succeeded(config)
-								const intruderConnection = yield* migrationConnection(resolved)
-								const targets = yield* readTargets(resolved)
-								const refused = yield* Effect.flip(migrate(targets, intruderConnection))
-								assert.equal(refused.stage, "owner")
+			Effect.gen(function* () {
+				const substrate = yield* Substrate
+				c.note(`run by ${sketch.executor}`)
+				c.note(`connected by ${sketch.connection}`)
+				if (sketch.schemas.length > 1) {
+					c.note("several schemas")
+				}
+				if (Arr.some(sketch.schemas, (s) => s.fixture === "ledger")) {
+					c.note("the ledger fixture")
+				}
+				const intruding = sketch.connection === "a role that does not own the schemas"
+				const names = yield* Effect.forEach(sketch.schemas, () =>
+					substrate.schema({ create: intruding, label: "cliconf" })
+				)
+				const specs = Arr.map(sketch.schemas, (f, i): SchemaSpec =>
+					f.fixture === "ledger"
+						? { name: defined(names[i], "a schema name"), fixture: "ledger" }
+						: {
+								name: defined(names[i], "a schema name"),
+								fixture: "shop",
+								version: 1,
+								workload: f.workload
 							}
-							for (const name of names) {
-								const catalog = yield* readCatalog(substrate.admin, [name])
-								assert.ok(catalog.kind === "present", `the schema ${name} exists`)
-								assert.deepEqual(catalog.catalog.tables, [], `nothing ran in ${name}`)
-							}
-							return
+				)
+				const intruder = intruding
+					? yield* substrate.schema({ create: false, label: "cliother" }).pipe(
+							Effect.flatMap((other) => substrate.role(other, "intruder")),
+							Effect.asSome
+						)
+					: Option.none()
+				const connection: MemberConnection = Option.match(intruder, {
+					onNone: (): MemberConnection => ({
+						...ownerOn(substrate.cluster, substrate.database),
+						as: {
+							kind: "migration identity",
+							password: sketch.connection === "an Effect password" ? "effect" : "owner"
 						}
-						const migrateExit = yield* run(["migrate", configName])
-						assert.equal(migrateExit, 0, "migrate")
-						const ledgers: Array<LedgerState> = []
-						for (const [i, name] of names.entries()) {
-							const state = yield* ledgerOf(name)
-							const folders = yield* foldersOf(ws, name)
-							assert.deepEqual(
-								Arr.map(state.complete, (f) => f.folder),
-								folders,
-								`${name}'s ledger records its own folders`
-							)
-							assert.equal(state.partial, undefined, `${name}'s ledger records no partial folder`)
-							const files = yield* snapshotFilesOf(ws, name)
-							assert.equal(state.latest, succeeded(readSnapshot(files)).snapshot.fingerprint)
-							yield* roundTrip(ws, name, defined(sketch.schemas[i], "the schema's fixture"), i + 1)
-							ledgers.push(state)
-						}
-						const secondMigrateExit = yield* run(["migrate", configName])
-						assert.equal(secondMigrateExit, 0, "a second migrate")
-						for (const [i, name] of names.entries()) {
-							const ledger = yield* ledgerOf(name)
-							assert.deepEqual(
-								ledger,
-								defined(ledgers[i], `${name}'s ledger after the first migrate`),
-								`the second migrate leaves ${name}'s ledger`
-							)
-						}
+					}),
+					onSome: (role): MemberConnection => ({
+						...ownerOn(substrate.cluster, substrate.database),
+						as: { kind: "role", role: role.role, password: Redacted.value(role.password) }
 					})
-				),
-				Substrate,
-				Effect.map(caseSubstrate, (taken) => taken.substrate)
+				})
+				const ws = yield* workspace("conf")
+				yield* substrate.cluster.budget.within("a command line's run", commandConnections)
+				yield* writeConfig(ws, { schemas: specs, connection })
+				const run = runner(sketch.executor, ws, substrate.cluster.tls.caFile)
+				const generateExit = yield* run(["generate", configName])
+				assert.equal(generateExit, 0, "generate")
+				const checkExit = yield* run(["check", configName])
+				assert.equal(checkExit, 0, "check")
+				if (Option.isSome(intruder)) {
+					c.note(`a role that does not own the schemas refused, run by ${sketch.executor}`)
+					const migrateExit = yield* run(["migrate", configName])
+					assert.equal(migrateExit, 1, "migrate as a role that does not own the schemas")
+					if (sketch.executor === "in process") {
+						const config = yield* resolvedConfig(
+							defineConfig(
+								configOf(
+									{ schemas: specs, connection },
+									Effect.succeed(connectionOf(substrate.cluster, connection))
+								)
+							),
+							`${ws}/${configName}`
+						)
+						const resolved = succeeded(config)
+						const intruderConnection = yield* migrationConnection(resolved)
+						const targets = yield* readTargets(resolved)
+						const refused = yield* Effect.flip(migrate(targets, intruderConnection))
+						assert.equal(refused.stage, "owner")
+					}
+					for (const name of names) {
+						const catalog = yield* readCatalog(substrate.admin, [name])
+						assert.ok(catalog.kind === "present", `the schema ${name} exists`)
+						assert.deepEqual(catalog.catalog.tables, [], `nothing ran in ${name}`)
+					}
+					return
+				}
+				const migrateExit = yield* run(["migrate", configName])
+				assert.equal(migrateExit, 0, "migrate")
+				const ledgers: Array<LedgerState> = []
+				for (const [i, name] of names.entries()) {
+					const state = yield* ledgerOf(name)
+					const folders = yield* foldersOf(ws, name)
+					assert.deepEqual(
+						Arr.map(state.complete, (f) => f.folder),
+						folders,
+						`${name}'s ledger records its own folders`
+					)
+					assert.equal(state.partial, undefined, `${name}'s ledger records no partial folder`)
+					const files = yield* snapshotFilesOf(ws, name)
+					assert.equal(state.latest, succeeded(readSnapshot(files)).snapshot.fingerprint)
+					yield* roundTrip(ws, name, defined(sketch.schemas[i], "the schema's fixture"), i + 1)
+					ledgers.push(state)
+				}
+				const secondMigrateExit = yield* run(["migrate", configName])
+				assert.equal(secondMigrateExit, 0, "a second migrate")
+				for (const [i, name] of names.entries()) {
+					const ledger = yield* ledgerOf(name)
+					assert.deepEqual(
+						ledger,
+						defined(ledgers[i], `${name}'s ledger after the first migrate`),
+						`the second migrate leaves ${name}'s ledger`
+					)
+				}
+			}).pipe(
+				Effect.scoped,
+				Effect.provideServiceEffect(
+					Substrate,
+					Effect.map(caseSubstrate, (taken) => taken.substrate)
+				)
 			),
 	oracle: {
 		kind: "second-implementation",
@@ -203,7 +201,7 @@ export const configurations = property.explore(steeredAt(configGen, refusalAims)
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",
 			original:
-				"\t\tif (owner !== undefined && owner !== user) {\n\t\t\treturn yield* Result.fail(stopped(new OwnedByAnother({ schema, owner, user })))\n\t\t}\n",
+				"\t\tif (owner !== undefined && owner !== user) {\n\t\t\treturn yield* new OwnedByAnother({ schema, owner, user }).pipe(stopped, Result.fail)\n\t\t}\n",
 			replacement: "",
 			why: "migrate's owner stage passes a schema another role owns, so in process the refusal of a role that does not own the schemas comes at a later stage than owner."
 		}

@@ -1074,12 +1074,9 @@ const writtenFields: Arr.NonEmptyReadonlyArray<readonly [object, object]> = [
 
 /** The descriptor a live value's values are of: a written field's (writtenFields), or the descriptor itself. */
 export const valueDescriptor = (value: object): object =>
-	Option.getOrElse(
-		Option.map(
-			Arr.findFirst(writtenFields, ([field]) => field === value),
-			([, type]) => type
-		),
-		() => value
+	Arr.findFirst(writtenFields, ([field]) => field === value).pipe(
+		Option.map(([, type]) => type),
+		Option.getOrElse(() => value)
 	)
 
 /** Whether a live value is a field of a writing of its own (writtenFields). */

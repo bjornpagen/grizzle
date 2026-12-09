@@ -583,7 +583,7 @@ export const baseBuild = (spec: InstallSpec): Effect.Effect<Built, RealizeRefuse
 		Option.match(Option.fromUndefinedOr(baseBuilds.get(spec)), {
 			onSome: (held) => held,
 			onNone: () => {
-				const held = Effect.runSync(Effect.cached(buildInstall(spec, spec.base.name)))
+				const held = buildInstall(spec, spec.base.name).pipe(Effect.cached, Effect.runSync)
 				baseBuilds.set(spec, held)
 				return held
 			}

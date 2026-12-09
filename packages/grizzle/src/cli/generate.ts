@@ -231,7 +231,7 @@ const draftRefused =
 
 /** The refusal of the schema choice a command line makes, for `fault`. */
 const refuseChoice = (fault: SchemaChoiceRefused["fault"]): Result.Result<never, CliError> =>
-	Result.fail(cliError(new SchemaChoiceRefused({ fault })))
+	new SchemaChoiceRefused({ fault }).pipe(cliError, Result.fail)
 
 /**
  * The configured schemas a drafting command line's request applies to (args.ts DraftRequest), read once as generate or
@@ -973,18 +973,17 @@ const renderedFolder = Effect.fn("renderedFolder")(function* (
 	if (planned.change === "none") {
 		return { kind: "none" }
 	}
-	const folder = yield* Effect.flatMap(
-		Effect.mapError(
-			Effect.flatMap(Effect.fromResult(next), (timestamp) =>
-				fromEngine(
-					phased(phases, { name: "render", of: [] }, () =>
-						renderMigration(planned, naming, timestamp)
-					)
+	const folder = yield* next.pipe(
+		Effect.fromResult,
+		Effect.flatMap((timestamp) =>
+			fromEngine(
+				phased(phases, { name: "render", of: [] }, () =>
+					renderMigration(planned, naming, timestamp)
 				)
-			),
-			draftRefused(schema.declared, "draft")
+			)
 		),
-		(rendered) => stagedFolder(schema, staging, rendered.folder)
+		Effect.mapError(draftRefused(schema.declared, "draft")),
+		Effect.flatMap((rendered) => stagedFolder(schema, staging, rendered.folder))
 	)
 	return { kind: "schema", folder }
 })
@@ -1367,14 +1366,13 @@ const draftFor = Effect.fn("draftFor")(function* (
 	const previous = committed.snapshot
 	const mode = options.mode
 	if (mode.kind === "custom") {
-		const folder = yield* Effect.flatMap(
-			Effect.mapError(
-				Effect.flatMap(Effect.fromResult(next), (timestamp) =>
-					fromEngine(customMigration({ snapshot: previous, name: mode.name, timestamp }))
-				),
-				draftRefused(schema.declared, "custom")
+		const folder = yield* next.pipe(
+			Effect.fromResult,
+			Effect.flatMap((timestamp) =>
+				fromEngine(customMigration({ snapshot: previous, name: mode.name, timestamp }))
 			),
-			(made) => stagedFolder(schema, staging, made)
+			Effect.mapError(draftRefused(schema.declared, "custom")),
+			Effect.flatMap((made) => stagedFolder(schema, staging, made))
 		)
 		return {
 			schema,

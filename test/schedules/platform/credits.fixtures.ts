@@ -5,7 +5,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { array, type Gen, int, shuffled, weighted } from "@bjornpagen/testing/gen"
 import { matches, multisetOf } from "@bjornpagen/testing/matcher"
 import { keep, type Swarm, swarm } from "@bjornpagen/testing/swarm"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Number as Num, Option } from "effect"
 import type { Addition } from "#compiler/public/changeset.ts"
 import { Uuid } from "#compiler/public/fields.ts"
 import {
@@ -96,7 +96,7 @@ export const creditSketchGen: Gen<CreditSketch> = (source) => {
 	const charges = source.draw(array(int(1, maxCharge), { min: 2, max: 4 }))
 	const n = charges.length
 	const shortOfSet: Gen<number> = (inner) =>
-		Arr.reduce(inner.draw(shuffled(charges, { min: 2, max: n })), 0, (a, b) => a + b) - 1
+		Num.sumAll(inner.draw(shuffled(charges, { min: 2, max: n }))) - 1
 	return {
 		charges,
 		amounts: [

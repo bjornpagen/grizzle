@@ -28,7 +28,7 @@ import { Id } from "#test/support/ids.ts"
  * contained in it, which places its UNIQUE where another key implies it (laws/model/plan.ts impliedKeysOf,
  * #targetUnique), the only way an object of one key's implies another's.
  */
-export interface RangedKey {
+interface RangedKey {
 	readonly scalars: ReadonlyArray<"id" | "a" | "b">
 	readonly range: boolean
 	readonly selected: boolean

@@ -1105,11 +1105,13 @@ export const makeTap = (cluster: BudgetedCluster): Tap => {
 			}
 			waiting = flight
 			return {
-				holding: Effect.flatMap(Deferred.await(flight.named), (session) =>
-					hold.kind === "after" ? session.gate.holding : Effect.void
+				holding: flight.named.pipe(
+					Deferred.await,
+					Effect.flatMap((session) => (hold.kind === "after" ? session.gate.holding : Effect.void))
 				),
-				window: Effect.map(Deferred.await(flight.named), (session) =>
-					windowOf(session.log.slice(session.from))
+				window: flight.named.pipe(
+					Deferred.await,
+					Effect.map((session) => windowOf(session.log.slice(session.from)))
 				),
 				release: () => {
 					const state = flight.state

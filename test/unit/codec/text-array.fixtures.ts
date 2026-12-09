@@ -10,7 +10,7 @@ import {
 	map,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 
 /** One scalar of a text: an ASCII, Latin-1, two-byte, three-byte or astral one, or one of any plane but NUL. */
 const scalar: Gen<string> = weighted([
@@ -82,7 +82,8 @@ export type TextFeature =
 	| "a text of 53 units or more that holds U+0400 to U+07FF and ends in another scalar"
 
 /** Whether a code point is one of U+0400 to U+07FF. */
-const inTwoByteRange = (code: number): boolean => code >= 0x04_00 && code <= 0x07_ff
+const inTwoByteRange = (code: number): boolean =>
+	Num.between(code, { minimum: 0x04_00, maximum: 0x07_ff })
 
 /** Whether a text ends in a scalar of U+0400 to U+07FF. */
 export const endsTwoByte = (t: string): boolean =>

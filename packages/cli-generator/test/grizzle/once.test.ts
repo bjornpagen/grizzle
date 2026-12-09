@@ -56,6 +56,7 @@ import {
 	Console,
 	Effect,
 	Formatter,
+	Number as Num,
 	Option,
 	Queue,
 	Record as Rec,
@@ -707,7 +708,7 @@ const folded = (fields: ReadonlyArray<string>, printed: ReadonlyArray<Event>, is
 						? Option.some(0)
 						: Option.map(
 								Arr.findFirstIndex(kept, (entry) => Option.isNone(exact.diff(entry.key, after))),
-								(index) => index + 1
+								Num.increment
 							)
 				const inserted = Option.flatMap(at, (index) =>
 					Arr.insertAt(kept, index, { key, row: upsert.row })
@@ -1030,10 +1031,12 @@ export const grizzleOnce = property.explore(
 							)
 						)
 						const lines = yield* Queue.unbounded<string, Cause.Done>()
-						yield* Effect.forkScoped(
-							Stream.runForEach(Stream.splitLines(streamText(handle.stdout)), (line) =>
-								Queue.offer(lines, line)
-							).pipe(Effect.ensuring(Queue.end(lines)))
+						yield* handle.stdout.pipe(
+							streamText,
+							Stream.splitLines,
+							Stream.runForEach((line) => Queue.offer(lines, line)),
+							Effect.ensuring(Queue.end(lines)),
+							Effect.forkScoped
 						)
 						const seen: Array<Event> = []
 						/** The followed CLI's events through its next `ready`, false where its stream ended first. */

@@ -341,9 +341,9 @@ const routeCall = (
 		yield* Effect.fromResult(wireNamed(request, route.member.loaded.wire.digest))
 		const given = yield* Effect.fromResult(authorizationToken(request))
 		const token = yield* Effect.fromResult(openingToken(route.role.held.role, given))
-		const attested = yield* Effect.mapError(
-			Effect.fromResult(openingAttested(attesting, route.role.held.role, request)),
-			openCallError
+		const attested = yield* openingAttested(attesting, route.role.held.role, request).pipe(
+			Effect.fromResult,
+			Effect.mapError(openCallError)
 		)
 		const body = yield* bodyJson(request)
 		const ctx = yield* Effect.mapError(
@@ -351,8 +351,9 @@ const routeCall = (
 			openCallError
 		)
 		const member = route.member
-		const input = yield* Effect.fromResult(
-			Result.mapError(toResult(parseInput(member.loaded.wire.member.input, body)), inputRefused)
+		const input = yield* toResult(parseInput(member.loaded.wire.member.input, body)).pipe(
+			Result.mapError(inputRefused),
+			Effect.fromResult
 		)
 		return framed(memberCalls(ctx, member.loaded), member.slots, input)
 	})
@@ -422,7 +423,7 @@ const answerProgress = (): AnswerProgress => {
 			const next = moved
 			return readReached(read, count)
 				? Effect.void
-				: Effect.andThen(Deferred.await(next), pending(count))
+				: next.pipe(Deferred.await, Effect.andThen(pending(count)))
 		})
 	return {
 		reading: (events) =>
@@ -493,11 +494,13 @@ const answerEvents = (
 				)
 			),
 		onSome: (route) =>
-			Stream.unwrap(
-				Effect.match(Effect.map(routeCall(route, attesting, request), progress.reading), {
+			routeCall(route, attesting, request).pipe(
+				Effect.map(progress.reading),
+				Effect.match({
 					onFailure: (error) => Stream.fromIterable(refusedFrames(route.member.slots.error, error)),
 					onSuccess: (events) => events
-				})
+				}),
+				Stream.unwrap
 			)
 	})
 }
@@ -541,7 +544,7 @@ export const httpAnswers = <const Ls extends readonly [AnyLogin, ...Array<AnyLog
 	config: HttpConfig<Ls>
 ): Effect.Effect<(request: Request) => HttpAnswer, HttpConfigRefused, DbLayerOf<Ls[number]>> =>
 	Effect.gen(function* () {
-		const read = yield* Effect.fromResult(Result.mapError(readConfig(config), refusedSetting))
+		const read = yield* readConfig(config).pipe(Result.mapError(refusedSetting), Effect.fromResult)
 		const context = yield* ownServices<DbLayerOf<Ls[number]>>()
 		const logins = yield* Effect.fromResult(
 			Result.all(
@@ -550,11 +553,9 @@ export const httpAnswers = <const Ls extends readonly [AnyLogin, ...Array<AnyLog
 				)
 			)
 		)
-		const table = yield* Effect.fromResult(
-			Result.mapError(
-				routeTable(logins),
-				(route) => new HttpConfigRefused({ reason: { kind: "route", route } })
-			)
+		const table = yield* routeTable(logins).pipe(
+			Result.mapError((route) => new HttpConfigRefused({ reason: { kind: "route", route } })),
+			Effect.fromResult
 		)
 		const attesting = yield* Effect.fromResult(attestingOf(read, logins))
 		return (request: Request): HttpAnswer => {

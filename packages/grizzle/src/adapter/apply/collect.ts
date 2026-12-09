@@ -43,11 +43,11 @@ export const changeCall = (
 	compiled: CompiledChange,
 	params: unknown
 ): Effect.Effect<HostCall, CallInputRefused> =>
-	Effect.map(
-		Effect.fromResult(readParams(program, compiled.program.params, params)),
-		(read): HostCall => ({
+	readParams(program, compiled.program.params, params).pipe(
+		Effect.fromResult,
+		Effect.map((read): HostCall => ({
 			params: read,
 			bound: compiled.change.values,
 			members: collectInputs(compiled.program.binding.groups, compiled.change.inputs)
-		})
+		}))
 	)

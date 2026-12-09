@@ -875,10 +875,11 @@ const plantedInitials = (env: RaceModel, law: number): ReadonlyArray<CaseSketch>
 		...Arr.map(indices(linked), (k): CaseSketch[number] => [
 			plantedDeletion(env.host, base.t.source.relation, 0, sources.length - k)
 		]),
-		...Option.toArray(
-			Option.map(anchorAt, (at): CaseSketch[number] => [
+		...anchorAt.pipe(
+			Option.map((at): CaseSketch[number] => [
 				plantedDeletion(env.host, base.t.anchor.relation, at, anchors.length)
-			])
+			]),
+			Option.toArray
 		)
 	]
 	return [[], ...each, emptied]

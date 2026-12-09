@@ -42,12 +42,12 @@ export const aReadByAKeyAloneCarriesTheKeyIntoEveryScanThroughEveryDerivation = 
 		check:
 			({ substrate }, c: Case<BoundFeature>) =>
 			(s) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						boundCase(s, c.note, keyedReach, "every scan carries the key the read binds")
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				boundCase(s, c.note, keyedReach, "every scan carries the key the read binds").pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "postgresql",

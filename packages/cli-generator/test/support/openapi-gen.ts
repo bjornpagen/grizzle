@@ -1547,14 +1547,15 @@ const operationOf = (line: Line, operation: OperationSketch): Json =>
 				Arr.isReadonlyArrayNonEmpty(operation.parameters) || Option.isSome(operation.querystring),
 				[
 					...Arr.map(operation.parameters, (parameter) => parameterOf(line, parameter)),
-					...Option.toArray(
-						Option.map(operation.querystring, (querystring) => ({
+					...operation.querystring.pipe(
+						Option.map((querystring) => ({
 							name: "qs",
 							in: "querystring",
 							content: {
 								[querystring.mediaType]: { schema: objectOf(line, querystring.properties, false) }
 							}
-						}))
+						})),
+						Option.toArray
 					)
 				]
 			)

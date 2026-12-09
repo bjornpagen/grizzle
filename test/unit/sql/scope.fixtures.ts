@@ -6,7 +6,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect } from "effect"
+import { Effect, Number as Num } from "effect"
 import type { Cte, FromItem, OperandSelect, Select } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -144,7 +144,7 @@ export const scopeCalls: ChildWork<{ readonly step: number }> = ({ step }, count
 					[],
 					`the ${dimension} statement of ${n} items binds every name it reads`
 				)
-				return Arr.reduce([...called.values()], 0, (sum, k) => sum + k)
+				return Num.sumAll(called.values())
 			})
 		).pipe(Effect.map((calls) => [dimension, calls] as const))
 	)

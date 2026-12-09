@@ -406,9 +406,9 @@ export const actualOf = (body: Body) =>
 			failure: Exit.match(exit, {
 				onSuccess: (): Option.Option<readonly [string, number]> => Option.none(),
 				onFailure: (cause) =>
-					Option.map(
-						Cause.findErrorOption(cause),
-						(error) => [error.reason, error.itemIndex ?? -1] as const
+					cause.pipe(
+						Cause.findErrorOption,
+						Option.map((error) => [error.reason, error.itemIndex ?? -1] as const)
 					)
 			})
 		}
@@ -629,13 +629,17 @@ export const pacedActual = (records: Paced) =>
 		const log = yield* Ref.make<ReadonlyArray<string>>([])
 		const chunks = Arr.map(records, pacedChunk)
 		const body = Stream.paginate(0, (at: number) =>
-			Effect.as(Ref.update(log, Arr.append(`pull ${at}`)), [
-				Option.toArray(Arr.get(chunks, at)),
-				at + 1 < chunks.length ? Option.some(at + 1) : Option.none()
-			] as const)
+			log.pipe(
+				Ref.update(Arr.append(`pull ${at}`)),
+				Effect.as([
+					Option.toArray(Arr.get(chunks, at)),
+					at + 1 < chunks.length ? Option.some(at + 1) : Option.none()
+				] as const)
+			)
 		)
-		yield* Stream.runForEach(jsonSeqRecords(4096)(body), (record) =>
-			Ref.update(log, Arr.append(record))
+		yield* body.pipe(
+			jsonSeqRecords(4096),
+			Stream.runForEach((record) => Ref.update(log, Arr.append(record)))
 		)
 		return yield* Ref.get(log)
 	})

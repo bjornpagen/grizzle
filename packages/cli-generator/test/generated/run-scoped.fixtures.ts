@@ -125,7 +125,10 @@ export const renderedOf = (stderr: string): Rendered => {
 	const lines = Str.split("\n")(stderr)
 	return {
 		jsonKinds: Arr.flatMap(lines, (line) =>
-			Option.toArray(Option.map(errorLineOf(line), (error) => error.kind))
+			errorLineOf(line).pipe(
+				Option.map((error) => error.kind),
+				Option.toArray
+			)
 		),
 		text: Arr.some(lines, (line) => Str.startsWith("Error:")(line) || line === "ERROR")
 	}

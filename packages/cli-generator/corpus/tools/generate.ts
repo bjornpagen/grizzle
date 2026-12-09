@@ -231,9 +231,10 @@ const readText = <A>(
 	reader: Reader<A>,
 	which: GenerationTextUnreadable["text"]
 ): Result.Result<A, GenerationTextUnreadable> =>
-	Result.mapError(
-		Result.flatMap(Result.flatMap(string(text), parseJson), reader),
-		(cause) => new GenerationTextUnreadable({ cause, text: which })
+	string(text).pipe(
+		Result.flatMap(parseJson),
+		Result.flatMap(reader),
+		Result.mapError((cause) => new GenerationTextUnreadable({ cause, text: which }))
 	)
 
 /** The generation a process wrote for `run.ts`, read from its text. */

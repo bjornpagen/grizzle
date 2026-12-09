@@ -197,10 +197,9 @@ const placeholders = (
 	name: string,
 	fill: Fill
 ): Effect.Effect<ReadonlyArray<string>, DifferentialFailure> =>
-	Effect.fromResult(
-		Result.mapError(Result.all(Arr.map(statement.params, fill)), (e) =>
-			failure("execute", name, `${at}: ${e.message}`)
-		)
+	Result.all(Arr.map(statement.params, fill)).pipe(
+		Result.mapError((e) => failure("execute", name, `${at}: ${e.message}`)),
+		Effect.fromResult
 	)
 
 /**
@@ -487,12 +486,9 @@ const childRowsOf = (
 					Arr.findFirst(correlated, (k) => k.child === col.name),
 					{
 						onSome: (carried) =>
-							Result.fromOption(
-								Option.flatMap(
-									Arr.findFirstIndex(parentHeading, (h) => h.name === carried.parent),
-									(at) => Arr.get(parentRow, at)
-								),
-								() => `a correlated parent column ${carried.parent}`
+							Arr.findFirstIndex(parentHeading, (h) => h.name === carried.parent).pipe(
+								Option.flatMap((at) => Arr.get(parentRow, at)),
+								Result.fromOption(() => `a correlated parent column ${carried.parent}`)
 							),
 						onNone: () =>
 							Result.fromNullishOr(

@@ -221,10 +221,9 @@ const atLogin = (error: CompileError): ServedRefusal => ({ place: { kind: "login
 export const compiledServed = <L extends AnyLogin>(login: L): ServedLogin<L> => {
 	const built = defined(builtLogin(login), "a login built by login(...)")
 	const owned = succeeded(built.base.content.owned(), "the login's base")
-	return Effect.runSync(
-		Effect.flatMap(compiledSnapshot(built, owned, firstCodebook(rostersOf(owned))), (snapshot) =>
-			compileServed(login, snapshot, [...built.workload])
-		)
+	return compiledSnapshot(built, owned, firstCodebook(rostersOf(owned))).pipe(
+		Effect.flatMap((snapshot) => compileServed(login, snapshot, [...built.workload])),
+		Effect.runSync
 	)
 }
 
@@ -248,8 +247,8 @@ export const servedInstallation = (
 ): Result.Result<ServedInstallation, CompileError> => {
 	const built = defined(builtLogin(fullWorld(base, programs, []).server), "the full world's login")
 	const owned = succeeded(built.base.content.owned(), "the served workload's base")
-	return Effect.runSync(
-		Effect.match(compiledInstallation(built, owned, firstCodebook(rostersOf(owned))), {
+	return compiledInstallation(built, owned, firstCodebook(rostersOf(owned))).pipe(
+		Effect.match({
 			onFailure: (refusal): Result.Result<ServedInstallation, CompileError> => {
 				if (!(refusal.error instanceof CompileError)) {
 					throw new Error(`a compile refused by a CompileError, not ${refusal.error._tag}`)
@@ -258,7 +257,8 @@ export const servedInstallation = (
 			},
 			onSuccess: ({ installation }): Result.Result<ServedInstallation, CompileError> =>
 				Result.ok({ installation, ...servedAccess(installation) })
-		})
+		}),
+		Effect.runSync
 	)
 }
 

@@ -57,55 +57,51 @@ export const aLiveSourceRemovedAndAddedAgainLeavesItsDecoderLoginHoldingTheRepli
 		check:
 			({ substrate }, c: Case<Applies>) =>
 			(applies) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(
-						Effect.gen(function* () {
-							c.note(applies)
-							const { m } = yield* installFirst("decoder_again", (name) => ({
-								version: versionOf(name, true)
-							}))
-							const removed = yield* draftNext(
-								m,
-								m.snapshot,
-								versionOf(m.declared, false),
-								m.folders.length + 1,
-								noDeclarations
-							)
-							const again = yield* draftNext(
-								m,
-								removed.snapshot,
-								versionOf(m.declared, true),
-								m.folders.length + 2,
-								noDeclarations
-							)
-							if (applies === "two applies") {
-								const first = yield* Effect.result(applyNext(m, [removed]))
-								assert.ok(
-									first._tag === "Success",
-									`the removal applies: ${first._tag === "Failure" ? first.failure.message : ""}`
-								)
-							}
-							const applied = yield* Effect.result(applyNext(m, [removed, again]))
-							assert.ok(
-								applied._tag === "Success",
-								`the live source added again applies, its drift check admitting the catalog: ${applied._tag === "Failure" ? applied.failure.message : ""}`
-							)
-							const decoder = decoderRole(again.snapshot, { kind: "stems" })
-							assert.ok(decoder !== undefined, "the version added again installs a live source")
-							const s = yield* Substrate
-							const [held] = yield* s.admin.queryValues(
-								"SELECT r.rolreplication FROM pg_catalog.pg_roles AS r WHERE r.rolname = $1::text",
-								[decoder]
-							)
-							assert.equal(
-								held?.[0],
-								true,
-								`${decoder} stands again and holds the replication right`
-							)
-						})
-					),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
+				Effect.gen(function* () {
+					c.note(applies)
+					const { m } = yield* installFirst("decoder_again", (name) => ({
+						version: versionOf(name, true)
+					}))
+					const removed = yield* draftNext(
+						m,
+						m.snapshot,
+						versionOf(m.declared, false),
+						m.folders.length + 1,
+						noDeclarations
+					)
+					const again = yield* draftNext(
+						m,
+						removed.snapshot,
+						versionOf(m.declared, true),
+						m.folders.length + 2,
+						noDeclarations
+					)
+					if (applies === "two applies") {
+						const first = yield* Effect.result(applyNext(m, [removed]))
+						assert.ok(
+							first._tag === "Success",
+							`the removal applies: ${first._tag === "Failure" ? first.failure.message : ""}`
+						)
+					}
+					const applied = yield* Effect.result(applyNext(m, [removed, again]))
+					assert.ok(
+						applied._tag === "Success",
+						`the live source added again applies, its drift check admitting the catalog: ${applied._tag === "Failure" ? applied.failure.message : ""}`
+					)
+					const decoder = decoderRole(again.snapshot, { kind: "stems" })
+					assert.ok(decoder !== undefined, "the version added again installs a live source")
+					const s = yield* Substrate
+					const [held] = yield* s.admin.queryValues(
+						"SELECT r.rolreplication FROM pg_catalog.pg_roles AS r WHERE r.rolname = $1::text",
+						[decoder]
+					)
+					assert.equal(held?.[0], true, `${decoder} stands again and holds the replication right`)
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
 				),
 		oracle: {
 			kind: "specification",

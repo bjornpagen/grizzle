@@ -27,12 +27,12 @@ export const noStatementACallSendsDerivesAPublicationFactAgain = property.explor
 	check:
 		({ substrate }, c: Case<BoundFeature>) =>
 		(s) =>
-			Effect.provideServiceEffect(
-				Effect.scoped(
-					boundCase(s, c.note, publicationFacts, "no call derives a publication fact again")
-				),
-				Substrate,
-				Effect.map(substrate, (taken) => taken.substrate)
+			boundCase(s, c.note, publicationFacts, "no call derives a publication fact again").pipe(
+				Effect.scoped,
+				Effect.provideServiceEffect(
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				)
 			),
 	oracle: {
 		kind: "postgresql",

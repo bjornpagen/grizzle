@@ -689,7 +689,10 @@ const worldsOf = (
 	const loc = SourceLoc(`the worlds of ${desc.name}`, [])
 	const unread = new Set(
 		Arr.flatMap(extras.unread, (i) =>
-			Option.toArray(Option.map(Arr.get(schema.relations, i), (r) => r.name))
+			Arr.get(schema.relations, i).pipe(
+				Option.map((r) => r.name),
+				Option.toArray
+			)
 		)
 	)
 	const stored = [
@@ -2467,15 +2470,13 @@ const carriedRow = (
 ): LiteralRow | undefined => {
 	const image = Arr.map(b.columns, (bc): TypedLiteral | undefined => {
 		/** The column of A the field is, where it keeps that column's type, and the row's value in it. */
-		const kept = Option.flatMap(
-			Option.filter(
-				Option.map(columnWas(a, b, bc, renames), (at) => ({
-					at,
-					was: defined(a.columns[at], `column ${at} of ${a.name}`)
-				})),
-				({ was }) => sameType(was, bc)
-			),
-			({ at, was }) => Option.map(Arr.get(row, at), (value) => ({ was, value }))
+		const kept = columnWas(a, b, bc, renames).pipe(
+			Option.map((at) => ({
+				at,
+				was: defined(a.columns[at], `column ${at} of ${a.name}`)
+			})),
+			Option.filter(({ was }) => sameType(was, bc)),
+			Option.flatMap(({ at, was }) => Option.map(Arr.get(row, at), (value) => ({ was, value })))
 		)
 		const handles = rosterOf(bc.type)?.handles
 		if (

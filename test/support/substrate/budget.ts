@@ -131,7 +131,9 @@ export const connectionBudget = (width: number): ConnectionBudget => {
 	const permits = (holder: Holder): Effect.Effect<void, never, Scope.Scope> =>
 		Effect.asVoid(
 			Effect.acquireRelease(
-				Effect.interruptible(Effect.suspend(() => Effect.orDie(Effect.fromResult(draw(holder))))),
+				Effect.interruptible(
+					Effect.suspend(() => draw(holder).pipe(Effect.fromResult, Effect.orDie))
+				),
 				(entry) =>
 					Effect.sync(() => {
 						live.delete(entry)
@@ -152,8 +154,9 @@ export const connectionBudget = (width: number): ConnectionBudget => {
 				const scope = yield* Effect.scope
 				const own = yield* Scope.fork(scope)
 				yield* Scope.provide(permits({ kind: "session", label }), own)
-				return yield* Effect.onError(Scope.provide(open, own), (cause) =>
-					Scope.close(own, Exit.failCause(cause))
+				return yield* open.pipe(
+					Scope.provide(own),
+					Effect.onError((cause) => Scope.close(own, Exit.failCause(cause)))
 				)
 			}),
 		within: (label, inner) =>

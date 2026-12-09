@@ -503,9 +503,11 @@ export const coverageOf = (
 		const description = yield* Effect.fromResult(readDescription(input.describe)).pipe(
 			Effect.mapError(() => new CoverageInputUnreadable({ input: "describe" }))
 		)
-		const report = yield* Effect.fromResult(
-			Result.flatMap(parseJson(input.report), reportOf(entry))
-		).pipe(Effect.mapError(() => new CoverageInputUnreadable({ input: "report" })))
+		const report = yield* parseJson(input.report).pipe(
+			Result.flatMap(reportOf(entry)),
+			Effect.fromResult,
+			Effect.mapError(() => new CoverageInputUnreadable({ input: "report" }))
+		)
 
 		const labelled = <R extends { readonly document: string }>(records: readonly R[]) =>
 			Arr.map(records, (record) => ({ ...record, document: label(record.document) }))

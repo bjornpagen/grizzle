@@ -76,8 +76,8 @@ export const foldsThroughGrizzlesLoweringCommitTheReferenceFoldAndRefuseEverySin
 		check:
 			({ fold }, c: Case<FoldFeature>) =>
 			(sketch) =>
-				Effect.scoped(
-					Effect.flatMap(fold, (taken) =>
+				fold.pipe(
+					Effect.flatMap((taken) =>
 						Effect.provideService(
 							Effect.gen(function* () {
 								const seat = yield* seatIn(taken, ["Owner", "Member"], SPEC.label)
@@ -121,7 +121,8 @@ export const foldsThroughGrizzlesLoweringCommitTheReferenceFoldAndRefuseEverySin
 							Substrate,
 							taken.substrate
 						)
-					)
+					),
+					Effect.scoped
 				),
 		oracle: ORACLE,
 		budget: foldBudget,

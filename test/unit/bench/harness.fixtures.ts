@@ -312,7 +312,7 @@ export const gatesNeed = {
 			onFailure: (error) =>
 				NeedFailed.make({
 					need: "test/unit/bench/harness.fixtures.ts gatesNeed",
-					message: Cause.pretty(Cause.fail(error))
+					message: error.pipe(Cause.fail, Cause.pretty)
 				}),
 			onSuccess: (made) => Effect.succeed(made)
 		})

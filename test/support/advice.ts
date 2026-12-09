@@ -1026,11 +1026,10 @@ const targetsOf = (top: Json, generated: ReadonlyArray<Atom>): ReadonlyMap<numbe
 				return malformed("a range table entry")
 			}
 			const rti = Option.getOrElse(integerAt(entry, "RTI"), () => malformed("an entry with no RTI"))
-			const alias = aliasName(
-				Option.getOrElse(
-					Option.orElse(textAt(entry, "Alias"), () => textAt(entry, "Eref")),
-					() => malformed(`entry ${rti} with no alias`)
-				)
+			const alias = textAt(entry, "Alias").pipe(
+				Option.orElse(() => textAt(entry, "Eref")),
+				Option.getOrElse(() => malformed(`entry ${rti} with no alias`)),
+				aliasName
 			)
 			const [only, ...others] = named.get(alias) ?? []
 			return [
@@ -1059,13 +1058,12 @@ export const advisedPlanOf = (cell: unknown): Result.Result<AdvisedPlan, Malform
 	reading(() => {
 		const top = topOf(cell)
 		const plan = top["Plan"]
-		const generated = Result.getOrElse(
-			atomsOf(
-				Option.getOrElse(textAt(top, "Generated Plan Advice"), () =>
-					malformed("a plan printed with no generated advice, a cached plan's, which no law reads")
-				)
+		const generated = textAt(top, "Generated Plan Advice").pipe(
+			Option.getOrElse(() =>
+				malformed("a plan printed with no generated advice, a cached plan's, which no law reads")
 			),
-			(e) => malformed(e.message)
+			atomsOf,
+			Result.getOrElse((e) => malformed(e.message))
 		)
 		return {
 			root: isJson(plan)
@@ -2138,7 +2136,10 @@ const capturedPlans = (
 			[]
 		)
 		return yield* Effect.forEach(statements, (statement, at) =>
-			Effect.map(Effect.fromResult(advisedPlanOf(rows[at]?.[0])), (plan) => ({ statement, plan }))
+			advisedPlanOf(rows[at]?.[0]).pipe(
+				Effect.fromResult,
+				Effect.map((plan) => ({ statement, plan }))
+			)
 		)
 	})
 
@@ -2888,11 +2889,9 @@ const scanBudgets: Readonly<Record<string, (facts: BudgetFacts) => ReadonlyArray
 		Option.map(n.heapFetches, (fetched) => rows + fetched + searches)
 	),
 	"Seq Scan": (facts) =>
-		Option.match(
-			Option.flatMap(qualifiedRelation(facts.node), (relation) =>
-				Option.fromNullishOr(facts.pages.get(relation))
-			),
-			{
+		qualifiedRelation(facts.node).pipe(
+			Option.flatMap((relation) => Option.fromNullishOr(facts.pages.get(relation))),
+			Option.match({
 				onNone: () => [" scans a relation of no known pages"],
 				onSome: (pages) =>
 					pastBound(
@@ -2900,7 +2899,7 @@ const scanBudgets: Readonly<Record<string, (facts: BudgetFacts) => ReadonlyArray
 						facts.node.actualLoops * pages,
 						`${facts.node.actualLoops} reads of its ${pages} pages`
 					)
-			}
+			})
 		),
 	"Tid Scan": (facts) =>
 		pastBound(
@@ -2977,11 +2976,12 @@ const indexesOf = (
 ): ReadonlyArray<{ readonly name: string; readonly qualified: string }> => {
 	const schema = Option.orElse(n.schema, () => above)
 	return [
-		...Option.toArray(
-			Option.map(Option.all({ schema, index: n.index }), ({ schema, index }) => ({
+		...Option.all({ schema, index: n.index }).pipe(
+			Option.map(({ schema, index }) => ({
 				name: index,
 				qualified: `${quoteIdent(schema)}.${quoteIdent(index)}`
-			}))
+			})),
+			Option.toArray
 		),
 		...Arr.flatMap(n.children, (c) => indexesOf(c, schema))
 	]

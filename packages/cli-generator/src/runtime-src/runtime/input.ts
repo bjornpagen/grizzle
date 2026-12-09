@@ -181,7 +181,7 @@ export const stdinOrFile = (
 				Effect.flatMap(() => Effect.service(Stdio.Stdio)),
 				Effect.map((stdio) => stdio.stdin)
 			)
-		: Effect.flatMap(Effect.service(FileSystem.FileSystem), openFile)
+		: FileSystem.FileSystem.pipe(Effect.service, Effect.flatMap(openFile))
 
 /**
  * A path read whole, or stdin for `-` under the one stdin claim, failing in `flag`.
@@ -641,7 +641,7 @@ const numericText =
 	(text: string): Effect.Effect<string, CliError.CliError> =>
 		numericGrammar[kind](text)
 			? Effect.succeed(text)
-			: Effect.fail(asCliError(refuse(numericCause[kind])))
+			: refuse(numericCause[kind]).pipe(asCliError, Effect.fail)
 
 /**
  * The flag for an `integer` or `number` parameter or field: its text checked against the JSON
@@ -1128,7 +1128,10 @@ const mergeSources = (
 		const source = yield* sourceOf(options)
 		const flag = Option.match(source, { onNone: () => "body", onSome: (found) => found.flag })
 		const overrides = Arr.flatMap(Rec.toEntries(options.fields), ([pointer, field]) =>
-			Option.toArray(Option.map(supplied(field), (value) => [pointer, value] as const))
+			supplied(field).pipe(
+				Option.map((value) => [pointer, value] as const),
+				Option.toArray
+			)
 		)
 		const guarded =
 			<A>(decode: (text: string) => Effect.Effect<A, InvalidJsonText>) =>
@@ -1138,8 +1141,11 @@ const mergeSources = (
 		const settled = (merged: Merged) => ({ merged, parse })
 		const assert = (text: string) =>
 			Effect.flatMap(guarded(decodePlain)(text), (value) =>
-				Effect.mapError(Effect.fromResult(options.schema(value)), (issues) =>
-					usage(flag, `the request body does not match its schema${whereRefused(issues)}`)
+				options.schema(value).pipe(
+					Effect.fromResult,
+					Effect.mapError((issues) =>
+						usage(flag, `the request body does not match its schema${whereRefused(issues)}`)
+					)
 				)
 			)
 
@@ -1338,13 +1344,14 @@ export const selectBody = <A extends Choosers<A>>(options: {
 		}
 
 		const foreign: { readonly [key: string]: ForeignFlags | undefined } = options.foreign ?? {}
-		const misplaced = Option.flatMap(
-			Option.flatMap(Rec.get(foreign, key), Option.fromUndefinedOr),
-			(flags) =>
+		const misplaced = Rec.get(foreign, key).pipe(
+			Option.flatMap(Option.fromUndefinedOr),
+			Option.flatMap((flags) =>
 				Option.map(
 					Arr.findFirst(Rec.toEntries(flags), ([, given]) => given),
 					([flag]) => flag
 				)
+			)
 		)
 
 		if (Option.isSome(misplaced)) {

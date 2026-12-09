@@ -246,13 +246,16 @@ export const rangeAndVectorAgreementWithPostgreSQLRefusesWhatPgvectorRefusesByTe
 					const { vectorType } = yield* vectorTypeOf(db)
 					/** PostgreSQL's answer to an input: the SQLSTATE it refused it with, or the value it read. */
 					const answer = (sql: string, text: string) =>
-						Effect.map(Effect.result(db.values(sql, [text])), (rows) =>
-							Result.isSuccess(rows)
-								? { verdict: "admitted" as const, read: oneCellOf(rows.success)[0][0] }
-								: {
-										verdict: defined(pgErrorFields(rows.failure), "a server error").code,
-										read: undefined
-									}
+						db.values(sql, [text]).pipe(
+							Effect.result,
+							Effect.map((rows) =>
+								Result.isSuccess(rows)
+									? { verdict: "admitted" as const, read: oneCellOf(rows.success)[0][0] }
+									: {
+											verdict: defined(pgErrorFields(rows.failure), "a server error").code,
+											read: undefined
+										}
+							)
 						)
 
 					const xs = inputOf(sketch)

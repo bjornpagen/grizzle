@@ -170,41 +170,43 @@ const plannedSince = (
 	installed: Installed,
 	before: ReadonlyMap<string, number>
 ): Effect.Effect<Planned> =>
-	Effect.map(
-		Effect.orDie(
-			statistics.values(
-				"SELECT s.queryid::text, s.plans::int8, s.query FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text AND NOT s.toplevel ORDER BY s.queryid",
-				[substrate.database]
-			)
-		),
-		(rows): Planned => {
-			const texts = Arr.flatMap(rows, (row) => {
-				const plans = Number(row[1])
-				return plans > (before.get(String(row[0])) ?? 0)
-					? [Str.replaceAll(installed.schema, "S")(String(row[2]))]
-					: []
+	statistics
+		.values(
+			"SELECT s.queryid::text, s.plans::int8, s.query FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text AND NOT s.toplevel ORDER BY s.queryid",
+			[substrate.database]
+		)
+		.pipe(
+			Effect.orDie,
+			Effect.map((rows): Planned => {
+				const texts = Arr.flatMap(rows, (row) => {
+					const plans = Number(row[1])
+					return plans > (before.get(String(row[0])) ?? 0)
+						? [Str.replaceAll(installed.schema, "S")(String(row[2]))]
+						: []
+				})
+				return {
+					texts,
+					bytes: Arr.reduce(texts, 0, (sum, t) => sum + new TextEncoder().encode(t).length)
+				}
 			})
-			return {
-				texts,
-				bytes: Arr.reduce(texts, 0, (sum, t) => sum + new TextEncoder().encode(t).length)
-			}
-		}
-	)
+		)
 
 /** The plans of every statement below the client's own the clone's statistics hold now, by query id. */
 const plansNow = (
 	statistics: RawSession,
 	substrate: SubstrateShape
 ): Effect.Effect<ReadonlyMap<string, number>> =>
-	Effect.map(
-		Effect.orDie(
-			statistics.values(
-				"SELECT s.queryid::text, s.plans::int8 FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text AND NOT s.toplevel",
-				[substrate.database]
+	statistics
+		.values(
+			"SELECT s.queryid::text, s.plans::int8 FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text AND NOT s.toplevel",
+			[substrate.database]
+		)
+		.pipe(
+			Effect.orDie,
+			Effect.map(
+				(rows) => new Map(Arr.map(rows, (row) => [String(row[0]), Number(row[1])] as const))
 			)
-		),
-		(rows) => new Map(Arr.map(rows, (row) => [String(row[0]), Number(row[1])] as const))
-	)
+		)
 
 /**
  * The settings that make the clone's sessions count every statement's plans, in functions too (pg_stat_statements:

@@ -232,7 +232,10 @@ const projectionRefusal = (
  * snapshot's live source does not decode is refused, and an answered one, which no change wakes, needs none of it.
  */
 export const servedEntryOf = Effect.fn("servedEntryOf")(function* (compiled: CompiledServed) {
-	const file = yield* Effect.mapError(Effect.fromResult(servedFileOf(compiled)), projectionRefusal)
+	const file = yield* servedFileOf(compiled).pipe(
+		Effect.fromResult,
+		Effect.mapError(projectionRefusal)
+	)
 	const text = yield* Effect.mapError(fromEngine(servedText(file)), atLogin)
 	const openapi = yield* Effect.mapError(fromEngine(openApiText(file)), atLogin)
 	return { login: compiled.login.name, text, openapi }
@@ -252,11 +255,11 @@ export const servedEntry = (
 	reads: ReadonlyMap<string, RoleReads>,
 	footprints: ProgramFootprints
 ): Effect.Effect<ServedEntry, ServedRefusal> =>
-	Effect.flatMap(
-		Effect.flatMap(servedOf(login, snapshot), (served) =>
+	servedOf(login, snapshot).pipe(
+		Effect.flatMap((served) =>
 			compileServed(login, served, artifacts, changes, reads, footprints, transactionClock)
 		),
-		servedEntryOf
+		Effect.flatMap(servedEntryOf)
 	)
 
 /**

@@ -147,8 +147,9 @@ export const compiledOverEachLevel = (
 						"the login over its level"
 					)
 				}
-				const exit = yield* Effect.exit(
-					Effect.flatMap(snapshotCompiled(input, snapshot, transactionClock), servedEntryOf)
+				const exit = yield* snapshotCompiled(input, snapshot, transactionClock).pipe(
+					Effect.flatMap(servedEntryOf),
+					Effect.exit
 				)
 				const compiled = Exit.match(exit, {
 					onSuccess: (): Compiled => ({ kind: "served" }),

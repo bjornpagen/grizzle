@@ -69,7 +69,7 @@ const frames = (): ReadonlyArray<string> => {
 		return ""
 	}
 	Error.captureStackTrace(held, frames)
-	void held.stack
+	Reflect.get(held, "stack")
 	Reflect.set(Error, "prepareStackTrace", formatting)
 	Error.stackTraceLimit = limit
 	return Arr.filter(

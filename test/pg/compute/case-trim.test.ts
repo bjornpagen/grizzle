@@ -24,7 +24,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter } from "effect"
+import { Array as Arr, Effect, Formatter, Number as Num } from "effect"
 import { jsonText } from "#compiler/core/trusted.ts"
 import {
 	type CaseTrimCase,
@@ -101,7 +101,9 @@ export const theHostsLowercaseTableIsPostgreSQL19sOverEveryCodePoint = property.
 			(plane) =>
 				Effect.gen(function* () {
 					const [low, high] = planeBounds(plane)
-					const host = Arr.filter([...unicodeLower], ([point]) => point >= low && point <= high)
+					const host = Arr.filter([...unicodeLower], ([point]) =>
+						Num.between(point, { minimum: low, maximum: high })
+					)
 					k.note(
 						host.length === 0
 							? "a plane none of whose code points lowers"

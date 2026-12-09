@@ -146,12 +146,9 @@ const servedFileOf = (
 	session: DbSession,
 	programs: Readonly<Record<string, unknown>>
 ): Effect.Effect<ServedFile, ServedRefusal | CompileError> =>
-	Effect.flatMap(
-		Effect.mapError(
-			attempt("the workload", () => workload(session.reached.role, answeredPrograms(programs))),
-			(refused) => refused.refusal
-		),
-		(served) =>
+	attempt("the workload", () => workload(session.reached.role, answeredPrograms(programs))).pipe(
+		Effect.mapError((refused) => refused.refusal),
+		Effect.flatMap((served) =>
 			Effect.map(
 				Effect.suspend(() =>
 					servedCompilerOf(session.reached.login, session.snapshot).compileServed(
@@ -161,6 +158,7 @@ const servedFileOf = (
 				),
 				(compiled) => compiled.file
 			)
+		)
 	)
 
 /** A served refusal as the action observes it: a compile's refusal of the program, every text of its error. */
@@ -634,12 +632,10 @@ const readVia = (
 			)
 		case "attach": {
 			const attached = attachedField(names)
-			const childFields = Arr.filter(
-				Arr.map(
-					Option.getOrElse(entryFields(session.base, session.role, via.relation), () => []),
-					(f) => f.field
-				),
-				(f) => f !== via.child
+			const childFields = entryFields(session.base, session.role, via.relation).pipe(
+				Option.getOrElse(() => []),
+				Arr.map((f) => f.field),
+				Arr.filter((f) => f !== via.child)
 			)
 			return Effect.map(
 				built(`the attachment of ${via.relation} to ${relation}`, () =>
