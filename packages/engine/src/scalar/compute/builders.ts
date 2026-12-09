@@ -53,6 +53,7 @@ import {
 	type PlainSql,
 	type PowerSql,
 	plainColumns,
+	type QuotientSql,
 	quotientSql,
 	remainderSql,
 	type SignedSql,
@@ -1578,7 +1579,7 @@ export const compute = Object.freeze({
 		plain(checks.sub(a, b), arithmeticSql[a.sql]),
 	mul: <S extends SignedSql>(a: OfSql<S>, b: unknown) =>
 		plain(checks.mul(a, b), arithmeticSql[a.sql]),
-	div: <S extends NumericSql>(a: OfSql<S>, b: unknown) =>
+	div: <S extends keyof QuotientSql>(a: OfSql<S>, b: unknown) =>
 		plain(checks.div(a, b), quotientSql[a.sql]),
 	mod: <S extends IntegralSql>(a: OfSql<S>, b: unknown) =>
 		plain(checks.mod(a, b), remainderSql[a.sql]),

@@ -116,8 +116,9 @@ export const arithmeticSql = Object.freeze({
 export type ArithmeticSql = typeof arithmeticSql
 
 /**
- * The result of / over each SQL type: integer division truncates over the exact integers, money / money is double
- * precision, numeric and the floats keep theirs.
+ * The result of / over each SQL type it divides: integer division truncates over the exact integers, money / money is
+ * double precision, numeric and the floats keep theirs. Exact money has none, PostgreSQL dividing it by no operator
+ * (scalar/compute/typing.ts overload refuses it as the builder types the call).
  */
 export const quotientSql = Object.freeze({
 	int2: "exact integer",
@@ -127,8 +128,7 @@ export const quotientSql = Object.freeze({
 	float4: "float4",
 	float8: "float8",
 	money: "float8",
-	"exact integer": "exact integer",
-	"exact money": "float8"
+	"exact integer": "exact integer"
 } as const)
 export type QuotientSql = typeof quotientSql
 
