@@ -59,6 +59,8 @@ const keyDictionary = [
 	"Z",
 	"é",
 	"loc",
+	"spelling",
+	"language",
 	"～",
 	"\u{1f600}"
 ] as const
@@ -568,6 +570,9 @@ export type OmittedFeature =
 	| "an undefined property"
 	| "a SourceLoc under loc"
 	| "another value under loc"
+	| "a member its record presents"
+	| "a caller's member named spelling"
+	| "a caller's member named language"
 
 /** A SourceLoc's members as the serializer reads them: a path, a label, and a call site or none. */
 type DrawnLoc = Readonly<{
@@ -592,6 +597,26 @@ type Member =
 	| Readonly<{ kind: "undefined" }>
 	| Readonly<{ kind: "loc"; loc: DrawnLoc }>
 	| Readonly<{ kind: "other"; other: unknown }>
+	| Readonly<{ kind: "presented"; presented: unknown }>
+
+/**
+ * A member a caller names spelling or language, as a closed fact's field is named: a text under spelling, a record of
+ * an analyzed language's shape under language (ir/scalar.ts TextLanguage), or any value, none of which the omission
+ * leaves out by its name.
+ */
+const callerMember = (k: string): Gen<unknown> =>
+	k === "spelling"
+		? weighted<unknown>([
+				[1, string(codePoint(0x20, 0x7e), { min: 0, max: 6 })],
+				[1, value]
+			])
+		: k === "language"
+			? weighted<unknown>([
+					[1, constant({ kind: "every" })],
+					[1, constant({ kind: "refined", key: "dfa:0", check: { kind: "pattern" } })],
+					[1, value]
+				])
+			: value
 
 /**
  * A leaf two drawn values often share: strings that JSON escapes or that a tag reads, strings one of which begins
@@ -813,26 +838,47 @@ export const cycleGen: Gen<
 }
 
 /** Entries of keys beside loc, and the member placed under loc. */
+/**
+ * A caller's member named spelling or language, a closed fact's field's names, in every other case: a text under
+ * spelling, or an analyzed language's shape under language, which the omission must keep, beside the drawn members.
+ */
+const namedLikePresentation: Gen<ReadonlyArray<readonly [string, unknown]>> = weighted<
+	ReadonlyArray<readonly [string, unknown]>
+>([
+	[2, constant([])],
+	[
+		1,
+		map(string(codePoint(0x20, 0x7e), { min: 0, max: 6 }), (text) => [["spelling", text] as const])
+	],
+	[1, map(element(["every", "refined"] as const), (kind) => [["language", { kind }] as const])]
+])
+
 export const omittedGen: Gen<readonly [ReadonlyArray<readonly [string, unknown]>, Member]> = (
 	source
-) =>
-	[
-		source.draw(
-			uniqueArray(
-				keyBesideLoc,
-				(k) =>
-					(source): readonly [string, unknown] => [k, source.draw(value)],
-				{ min: 0, max: 5 }
-			)
-		),
+) => {
+	const drawn = source.draw(
+		uniqueArray(
+			keyBesideLoc,
+			(k) =>
+				(source): readonly [string, unknown] => [k, source.draw(callerMember(k))],
+			{ min: 0, max: 5 }
+		)
+	)
+	const named = Arr.filter(source.draw(namedLikePresentation), ([k]) =>
+		Arr.every(drawn, ([d]) => d !== k)
+	)
+	return [
+		[...drawn, ...named],
 		source.draw(
 			weighted<Member>([
 				[1, constant({ kind: "undefined" })],
 				[1, map(sourceLocGen, (loc) => ({ kind: "loc", loc }))],
-				[1, map(leaf, (other) => ({ kind: "other", other }))]
+				[1, map(leaf, (other) => ({ kind: "other", other }))],
+				[1, map(leaf, (presented) => ({ kind: "presented", presented }))]
 			])
 		)
 	] as const
+}
 
 /** How a value is frozen when it is written. */
 export type Freezing =

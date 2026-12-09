@@ -342,7 +342,7 @@ export const computesTextTermsRefusesEachFaultPlantedInAValidTermByItsReasonAndF
 				 */
 				const forgedRefused = (spelling: string): void => {
 					const error = refused(
-						decodeDesc("expr", read(subject, { pattern: admitted.pattern, spelling })),
+						decodeDesc("expr", read(subject, { ...admitted, spelling })),
 						"MalformedDescription",
 						label
 					)

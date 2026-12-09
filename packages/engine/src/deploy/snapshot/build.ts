@@ -155,7 +155,7 @@ const byKey: Comparator<readonly [string, unknown]> = mapInput(
 /**
  * The fingerprint of a snapshot's content (contentForm, which holds every member of the snapshot but its fingerprint):
  * the digest of every property but what no semantic identity holds (core/canonical.ts omitSourceLocs), a pattern
- * value's spelling among them, so a draft that only spells a pattern again in its language is the snapshot it
+ * value's spelling, which presents it, among them, so a draft that only spells a pattern again in its language is the snapshot it
  * continues, whose described laws keep the spelling the installation holds. It is the content fingerprint a finished
  * snapshot records (finishSnapshot), digested over its content whole. A committed snapshot is trusted by its seal
  * (snapshotSeal), never by its fingerprint.

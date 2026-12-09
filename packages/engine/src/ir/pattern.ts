@@ -18,6 +18,7 @@ import {
 	type RegexDiagnostic,
 	type RegexFlags
 } from "@bjornpagen/grizzle-text/regex/parse"
+import { type Presenting, presentationTag } from "#compiler/core/canonical.ts"
 import type { RegexSpaceMeasure } from "#compiler/core/errors.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { pastCompileSpace } from "#compiler/ir/pattern-space.ts"
@@ -66,15 +67,18 @@ export const ownKey = (ir: RegexNode, known: Known): string => {
 /**
  * A Text.matches pattern as a value: its language, by the key of its own canonical key (ownKey, ir/scalar.ts
  * languageKey), which is its identity, and its spelling, its source in grizzle's pattern grammar under matchFlags, which
- * typing, lowering, evaluation and admission read. The spelling is no part of its semantic identity (core/canonical.ts
- * omitSourceLocs), so two spellings of one language are one law, one check and one query; an installation keeps one
- * spelling of each language it installs. Its one door is admitSpelling, so its spelling is admitted and its key is
- * always its spelling's.
+ * typing, lowering, evaluation and admission read. The spelling presents it (core/canonical.ts presentationTag), no
+ * part of its semantic identity, so two spellings of one language are one law, one check and one query; an
+ * installation keeps one spelling of each language it installs. Its one door is admitSpelling, so its spelling is
+ * admitted, its key is always its spelling's and its spelling is marked as presenting it.
  */
-export interface PatternValue {
+export interface PatternValue extends Presenting<"spelling"> {
 	readonly pattern: RegexKey
 	readonly spelling: string
 }
+
+/** The members of a pattern value that present it: its spelling. */
+const patternPresentation = Object.freeze(["spelling"] as const)
 
 /**
  * Why an admission refuses a pattern, wherever the pattern is read: a construct outside the admitted grammar, with its
@@ -132,7 +136,12 @@ export const patternValueOf = (
 	spelling: string,
 	ir: RegexNode,
 	outcome: DfaOutcome
-): PatternValue => Object.freeze({ pattern: languageKey(ownKey(ir, knownOf(outcome))), spelling })
+): PatternValue =>
+	Object.freeze({
+		pattern: languageKey(ownKey(ir, knownOf(outcome))),
+		spelling,
+		[presentationTag]: patternPresentation
+	})
 
 /**
  * The pattern value of `spelling` admitted alone under matchFlags (admitIr), so its automaton is built only for a

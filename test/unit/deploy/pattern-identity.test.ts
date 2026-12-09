@@ -112,9 +112,8 @@ export const twoSpellingsOfAPatternInstallOneIdentityExactlyWhenTheySpellOneLang
 			},
 			{
 				file: "packages/engine/src/core/canonical.ts",
-				original:
-					'\t\t(value["kind"] === "every" || value["kind"] === "refined")) ||\n\t(key === "spelling" && typeof value === "string")',
-				replacement: '\t\t(value["kind"] === "every" || value["kind"] === "refined"))',
+				original: '\t(key === "loc" && isSourceLoc(value)) || presents(holder, key)',
+				replacement: '\tkey === "loc" && isSourceLoc(value)',
 				why: "Identity by text: a pattern's spelling is part of every identity, so two spellings of one language are two laws, two checks and two derived relations, and every law over the pattern is identified anew."
 			},
 			{

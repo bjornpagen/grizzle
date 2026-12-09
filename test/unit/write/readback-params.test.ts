@@ -233,7 +233,8 @@ const changeOf = (spec: Spec): ChangeSetValue => {
  * lowerings, and the placeholder's type stands in its statement's text, `$n::type`, which the comparison reads.
  */
 const sameButOriginsAndEncoders = sameUnder(
-	(key, value) => nameOrigin(key, value) || (key === "encode" && typeof value === "function")
+	(key, value, holder) =>
+		nameOrigin(key, value, holder) || (key === "encode" && typeof value === "function")
 )
 
 /** What the box's ChangeSets are compiled over: its schema checked, and its artifacts, an object of their own. */

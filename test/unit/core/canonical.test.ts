@@ -24,7 +24,9 @@
  *   direction it arises, MalformedDescription for the caller's value and MalformedArtifact for text read back.
  * - Nesting and cycles: any depth is read and written without the call stack, and a container that holds itself is
  *   refused as a cycle where it meets itself.
- * - Omission: an undefined member is left out, and omitSourceLocs leaves out exactly a SourceLoc under "loc".
+ * - Omission: an undefined member is left out, and omitSourceLocs leaves out exactly a SourceLoc under "loc" and a
+ *   member its record names as presenting it (presentationTag), never a member by its name alone: a caller's member
+ *   named spelling or language, a text or a record of an analyzed language's shape, is kept.
  * - Now: a value is read as it is when it is written, frozen or not, so nothing is remembered.
  * - Comparison: canonicalEquals and sameContent are equality of specified text, and canonicalSortKeyed sorts by it,
  *   refusing a member outside the model at its place.
@@ -63,6 +65,7 @@ import {
 	fromJson,
 	type Json,
 	omitSourceLocs,
+	presentationTag,
 	sameContent,
 	toJson,
 	withoutSourceLocs,
@@ -394,7 +397,7 @@ export const aValueOutsideTheModelIsRefusedAsACycleWhereItMeetsItselfWhenItHolds
 		]
 	})
 
-/** The omitted members leave out an undefined property, and under omitSourceLocs exactly a SourceLoc under loc Its budget is its suite's before it was a property (test/unit/core/canonical.test.ts at 4ca3036a): 300 runs and 300 steered cases. */
+/** The omitted members leave out an undefined property, and under omitSourceLocs exactly a SourceLoc under loc and a member its record presents, never a member by its name alone Its budget is its suite's before it was a property (test/unit/core/canonical.test.ts at 4ca3036a): 300 runs and 300 steered cases. */
 export const theOmittedMembersLeaveOutAnUndefinedPropertyAndUnderOmitSourceLocsExactlyASourceLocUnderLoc =
 	property.explore(omittedGen, {
 		needs: {},
@@ -402,13 +405,24 @@ export const theOmittedMembersLeaveOutAnUndefinedPropertyAndUnderOmitSourceLocsE
 		situations: [
 			"an undefined property",
 			"a SourceLoc under loc",
-			"another value under loc"
+			"another value under loc",
+			"a member its record presents",
+			"a caller's member named spelling",
+			"a caller's member named language"
 		] satisfies ReadonlyArray<Reached<OmittedFeature>>,
 		check:
 			(_, c: Case<OmittedFeature>) =>
 			([entries, member]) =>
 				Effect.sync(() => {
 					const bare = build(entries)
+					c.noteAll([
+						...(Arr.some(entries, ([k]) => k === "spelling")
+							? (["a caller's member named spelling"] as const)
+							: []),
+						...(Arr.some(entries, ([k]) => k === "language")
+							? (["a caller's member named language"] as const)
+							: [])
+					])
 					switch (member.kind) {
 						case "undefined": {
 							const v = build([...entries, ["loc", undefined]])
@@ -436,6 +450,16 @@ export const theOmittedMembersLeaveOutAnUndefinedPropertyAndUnderOmitSourceLocsE
 							c.note("another value under loc")
 							return
 						}
+						case "presented": {
+							const v = Object.assign(build([...entries, ["loc", member.presented]]), {
+								[presentationTag]: ["loc"]
+							})
+							assert.equal<string>(succeeded(encode(v, { omit: omitSourceLocs })), specified(bare))
+							assert.equal<string>(succeeded(encode(v, everyProperty)), specified(v))
+							assert.ok(sameContent(v, bare), "sameContent leaves a presenting member out")
+							c.note("a member its record presents")
+							return
+						}
 					}
 				}),
 		oracle: {
@@ -444,6 +468,19 @@ export const theOmittedMembersLeaveOutAnUndefinedPropertyAndUnderOmitSourceLocsE
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/core/canonical.ts",
+				original: '\t(key === "loc" && isSourceLoc(value)) || presents(holder, key)',
+				replacement:
+					'\t(key === "loc" && isSourceLoc(value)) || presents(holder, key) || (key === "spelling" && typeof value === "string")',
+				why: "A member named spelling holding a text is left out by its name, as a closed fact's text field named spelling was, so two facts differing there were one; the omission property fails at a caller's member named spelling."
+			},
+			{
+				file: "packages/engine/src/core/canonical.ts",
+				original: '\t(key === "loc" && isSourceLoc(value)) || presents(holder, key)',
+				replacement: '\tkey === "loc" && isSourceLoc(value)',
+				why: "A member its record presents is kept in the identity text, so a pattern value's two spellings of one language are two values; the omission property fails at a member its record presents."
+			},
 			{
 				file: "packages/engine/src/core/canonical.ts",
 				original: '\t(key === "loc" && isSourceLoc(value)) ||',

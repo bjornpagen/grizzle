@@ -146,11 +146,33 @@ export type Path = ReadonlyArray<string | number>
 
 /**
  * Whether an object property is left out of the canonical form, for presentation data excluded from semantic
- * identity: a pure function of the member's key and its value as memberOf reads it, never of where the record stands, so
- * a container has one text wherever it stands, whether a traversal writes it, compares it (sameUnder) or digests it by
- * its token (writeIdentityText).
+ * identity: a pure function of the member's key, its value as memberOf reads it and the record that holds it, never of
+ * where the record stands, so a container has one text wherever it stands, whether a traversal writes it, compares it
+ * (sameUnder) or digests it by its token (writeIdentityText).
  */
-export type OmitRule = (key: string, value: unknown) => boolean
+export type OmitRule = (key: string, value: unknown, holder: object) => boolean
+
+/**
+ * The key under which a record names its members that present it, no part of its semantic identity: a pattern value's
+ * spelling (ir/pattern.ts PatternValue). A unique symbol of this module's own, never a registered one, so only the door
+ * that mints such a record marks one, and no member a caller names, a closed fact's field named spelling among them,
+ * is ever left out by its name. A record holding it is a plain record whose members are its string keys' (recordOf).
+ */
+export const presentationTag: unique symbol = Symbol("grizzle/presentation")
+
+/** A record that names its presenting members under presentationTag (`K`). */
+export interface Presenting<K extends string> {
+	readonly [presentationTag]: ReadonlyArray<K>
+}
+
+/** Whether `holder` names `key` among its presenting members (presentationTag). */
+const presents = (holder: object, key: string): boolean => {
+	if (!(presentationTag in holder)) {
+		return false
+	}
+	const keys: unknown = holder[presentationTag]
+	return Array.isArray(keys) && keys.includes(key)
+}
 
 /**
  * A record's member as the canonical form reads it: a stack a builder captured (core/loc.ts CapturedStack) as none, so
@@ -164,17 +186,14 @@ export interface EncodeOptions {
 }
 
 /**
- * SourceLocs are excluded from semantic identity, and so is a text descriptor's analyzed language, a function of the
- * pattern beside it (ir/scalar.ts TextLanguage), and a pattern value's spelling, one of the spellings of the language
- * its key names (ir/pattern.ts PatternValue). By convention they travel under the properties "loc", "language" and
- * "spelling".
+ * What no semantic identity holds: a SourceLoc under the property "loc", and a member its record names as presenting it
+ * (presentationTag), a pattern value's spelling, one of the spellings of the language its key names (ir/pattern.ts
+ * PatternValue). Nothing is left out by its name alone, so no member a caller names, a closed fact's field named
+ * spelling or language among them, is. A text descriptor's analyzed language, a function of the patterns beside it
+ * (ir/scalar.ts TextLanguage), is part of its text, which it tells apart from no other.
  */
-export const omitSourceLocs = (key: string, value: unknown): boolean =>
-	(key === "loc" && isSourceLoc(value)) ||
-	(key === "language" &&
-		isRecord(value) &&
-		(value["kind"] === "every" || value["kind"] === "refined")) ||
-	(key === "spelling" && typeof value === "string")
+export const omitSourceLocs = (key: string, value: unknown, holder: object): boolean =>
+	(key === "loc" && isSourceLoc(value)) || presents(holder, key)
 
 /** Every property in the canonical form: the text of the value as it is. */
 export const everyProperty: EncodeOptions = { omit: () => false }
@@ -473,16 +492,17 @@ const protocolOf = (value: object, tagged: TaggedValue): CanonicalObject | Outsi
 
 /**
  * A plain record read as one, or outside the model where its prototype is neither Object's nor none, or it holds a
- * symbol key.
+ * symbol key other than presentationTag, under which it names the members that present it, read as the omission
+ * reads them.
  */
 const recordOf = (value: Readonly<Record<string, unknown>>): CanonicalObject | Outside => {
 	const proto: unknown = Object.getPrototypeOf(value)
 	if (proto !== Object.prototype && proto !== null) {
 		return outside(value, "a plain object")
 	}
-	return Object.getOwnPropertySymbols(value).length > 0
-		? outside(value, "an object without symbol keys")
-		: { kind: "record", record: value }
+	return Object.getOwnPropertySymbols(value).every((key) => key === presentationTag)
+		? { kind: "record", record: value }
+		: outside(value, "an object without symbol keys")
 }
 
 /**
@@ -616,7 +636,7 @@ const heldMember = (
 	leftOut: OmitRule
 ): unknown => {
 	const member = memberOf(record[key])
-	return member === undefined || leftOut(key, member) ? undefined : member
+	return member === undefined || leftOut(key, member, record) ? undefined : member
 }
 
 /**
@@ -953,7 +973,7 @@ class Walk {
 		}
 		frame.next += 1
 		const child = memberOf(frame.value[key])
-		if (child === undefined || this.#options.omit(key, child)) {
+		if (child === undefined || this.#options.omit(key, child, frame.value)) {
 			return
 		}
 		if (!key.isWellFormed()) {
@@ -1267,7 +1287,7 @@ const readMembers = <T>(
 		const key = keyAt(p.keys, at)
 		const member: unknown = record[key]
 		const child = memberOf(member)
-		if (child === undefined || options.omit(key, child)) {
+		if (child === undefined || options.omit(key, child, record)) {
 			p.reads.push(undefined)
 			p.taken.push(undefined)
 			continue

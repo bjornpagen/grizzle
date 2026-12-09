@@ -316,8 +316,8 @@ export interface RegexRef {
 /**
  * What the text analysis proved of a text descriptor's patterns, which the descriptor carries from where it is admitted
  * (text/refinement.ts textLanguage): every admitted value, a tautology, or a language some admitted value is no member
- * of, by its key and its enforcement. It is a function of the patterns beside it, so it is no part of the descriptor's
- * semantic identity (core/canonical.ts omitSourceLocs).
+ * of, by its key and its enforcement. It is a function of the patterns and the byte bound beside it, so its part of the
+ * descriptor's semantic identity tells it apart from no other descriptor.
  */
 export type TextLanguage =
 	| { readonly kind: "every" }
