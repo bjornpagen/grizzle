@@ -299,14 +299,14 @@ export const aForeignKeyCheckOfAnUpdatedRowReadsTheReferencedRowAtTheValuesTheUp
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
 					original:
-						'\t\t\tconst row = writtenRow(\n\t\t\t\tat,\n\t\t\t\t{ ...w, sets: [...w.sets, ...pinned] },\n\t\t\t\t"present",\n\t\t\t\tsiteOf(member, p),\n\t\t\t\theldBy(through)\n\t\t\t)\n',
+						"\t\t\tconst row = writtenRow(\n\t\t\t\tat,\n\t\t\t\t{ kind: made.kind, sets: [...made.sets, ...pinned] },\n\t\t\t\tsiteOf(member, p),\n\t\t\t\theldBy(through)\n\t\t\t)\n",
 					replacement: "\t\t\tconst row = siteOf(member, p)\n",
 					why: "The check reads the found row's bindings alone, as before (census B13, the put of Visit assigning its site from the input): the assigned parameter's case faults `check`."
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: "\t\t\tassigned.add(g.column)\n",
-					replacement: "",
+					original: "\t\t\tsetFields.has(g.field) ? [g.column] : []\n",
+					replacement: "\t\t\t[]\n",
 					why: "A law column generated from an assigned field keeps the value the found row's read bound it to: the check borrows Site at the stale :old, a key the written row no longer references, and faults nothing."
 				},
 				{

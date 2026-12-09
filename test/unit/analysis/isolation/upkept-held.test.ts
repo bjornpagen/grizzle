@@ -542,14 +542,14 @@ export const aLawsRowItsHoldersServedWritesUpkeepIsHeldAtAUnitsWriteWhereEveryHo
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\t\t\t\t\t\t\t\tconst sites = rowSites(statement, w, makes, through)\n\t\t\t\t\t\t\t\tif (isNonEmpty(sites)) {",
+					"\t\t\t\t\t\t\t\tconst sites = rowSites(statement, w, row, through)\n\t\t\t\t\t\t\t\tif (isNonEmpty(sites)) {",
 				replacement:
-					"\t\t\t\t\t\t\t\tconst sites = rowSites(statement, w, makes, through)\n\t\t\t\t\t\t\t\tif (true) {",
+					"\t\t\t\t\t\t\t\tconst sites = rowSites(statement, w, row, through)\n\t\t\t\t\t\t\t\tif (true) {",
 				why: "A holder's write that binds no key of the unit at its row passes unfaulted: it borrows nothing, yet the write of Mode holds Total by its borrow."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "(m) => stored !== w.relation || m === n.makes",
+				original: "(r) => stored !== w.relation || r.makes === n.makes",
 				replacement: "() => true",
 				why: "A served relation's write of a row the law does not need there borrows the unit too: an insert of Total under a law that needs it absent, which can break nothing at Total, takes Item shared."
 			},

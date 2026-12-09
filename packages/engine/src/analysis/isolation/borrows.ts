@@ -1285,6 +1285,15 @@ interface SiteRead {
 }
 
 /**
+ * A placed read as a SiteRead (siteOf), with its place among its body's reads (`index`, facts.ts ReadAt `read`),
+ * which a stored binding of the row it finds names (writtenRow). A SiteRead writtenRow builds stands at no place of
+ * its own.
+ */
+interface PlacedSite extends SiteRead {
+	readonly index: number
+}
+
+/**
  * The binding a read's field holds where the read binds none of its own: what the row another read of its relation
  * finds holds there, where the read binds each field of a whole declared key to that row's same field (a stored binding
  * at it, facts.ts ReadBinding `stored`). The key holds at most one row at those values, the very row that read finds,
@@ -1376,14 +1385,14 @@ const rebased = (
 	}
 }
 
-/** A placed read as a SiteRead: its fact, and its body's reads. */
-const siteOf = (member: MemberFacts, p: PlacedRead): SiteRead => {
+/** A placed read as a PlacedSite: its fact, its body's reads, and its place among them. */
+const siteOf = (member: MemberFacts, p: PlacedRead): PlacedSite => {
 	const s = member.statements[p.statement]
 	const body = s === undefined ? undefined : bodyAt(s, p.at.cte)
 	if (body === undefined) {
 		defect("a placed read stands in a body of its member's statement")
 	}
-	return { read: p.read, reads: body.reads }
+	return { read: p.read, reads: body.reads, index: p.at.read }
 }
 
 /**
@@ -2713,42 +2722,46 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		fault(f)
 	}
 	/**
-	 * The keys write `w` of statement `statement` binds at `through`, a place as the row it makes `makes` holds it in its
-	 * own fields (writtenRow): at each read that finds the rows it writes (writtenKeys), the key that row's fields bind
-	 * there (writtenKey), but at a read of a CTE where it makes its row present, which finds no row it inserts.
+	 * The keys write `w` of statement `statement` binds at `through`, a place as its row `row` (WrittenRow) holds it in
+	 * its own fields (writtenRow): at each read that finds the rows it writes (writtenKeys), the key that row's fields
+	 * bind there (writtenKey), but at a read of a CTE where the row is one it makes, which finds no row it inserts.
 	 */
 	const rowSites = (
 		statement: number,
 		w: WriteFact,
-		makes: Made,
+		row: WrittenRow,
 		through: KeyPlace
 	): ReadonlyArray<KeySite> =>
 		writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
-			if (makes === "present" && p.at.cte !== undefined) {
+			if (row.kind !== "removed" && p.at.cte !== undefined) {
 				return []
 			}
-			const row = writtenRow(at, w, makes, siteOf(member, p), heldBy(through))
-			const key = writtenKey(p, row, through)
+			const key = writtenKey(p, writtenRow(at, row, siteOf(member, p), heldBy(through)), through)
 			return key.kind === "site" ? key.sites : []
 		})
 	/**
-	 * Whether the call holds the unit `o` sits in at `o`'s key from the row `written` of write `w`, borrowing it shared
-	 * there (WitnessAt `borrowed`), as a foreign key check of a changed unit's row borrows its unit: each of the unit's
-	 * key fields of one class with a field of the written row, at each key that field binds at a read that finds the
-	 * rows `w` writes (`keyedBy`), as the write borrows its own unit (keyOf's sites), a value the call holds or the row a
-	 * held or learned lookup finds. Every writer of `o`'s row there borrows the unit exclusively, so while the call holds
-	 * it no other call makes `o` true there, and the judge's read at COMMIT sees every write of it that committed before.
-	 * The written row is the row the write makes or removes, as its read binds it (writtenRow). So a write of one
-	 * relation of a mirror holds the other's row through the written row's fields, in whatever unit each sits (metis
-	 * admitStudent: EmailHolder under EmailFold(folded), PersonEmail under Person(person), PersonEmail's put moving
-	 * `folded` from the stored row's to :folded; loadPeople: each at its own input's fields). None where no read binds
-	 * the key at a site: a fault, and where the witness ties a reference of `o`'s relation (referencedGroups) whole to
-	 * fields the write binds, the group there is gathered (MemberBorrows `groups`), so the installation's writes of `o`'s
-	 * relation borrow the referenced row's place at the group of each row they make, and the member, compiled again over
-	 * it, holds the law's rows there under the unit it writes (witnessAt's sameUnit over writtenPlaces): races'
+	 * Whether the call holds the unit `o` sits in at `o`'s key from the row `row` of write `w`, the occurrence `written`,
+	 * borrowing it shared there (WitnessAt `borrowed`), as a foreign key check of a changed unit's row borrows its unit:
+	 * each of the unit's key fields of one class with a field of the written row, at each key that field binds at a read
+	 * that finds the rows `w` writes (`keyedBy`), as the write borrows its own unit (keyOf's sites), a value the call
+	 * holds or the row a held or learned lookup finds. Every writer of `o`'s row there borrows the unit exclusively, so
+	 * while the call holds it no other call makes `o` true there, and the judge's read at COMMIT sees every write of it
+	 * that committed before. The written row is the row the write makes or removes, as its read binds it (writtenRow). So
+	 * a write of one relation of a mirror holds the other's row through the written row's fields, in whatever unit each
+	 * sits (metis admitStudent: EmailHolder under EmailFold(folded), PersonEmail under Person(person), PersonEmail's put
+	 * moving `folded` from the stored row's to :folded; loadPeople: each at its own input's fields). None where no read
+	 * binds the key at a site: a fault, and where the witness ties a reference of `o`'s relation (referencedGroups) whole
+	 * to fields the write binds, the group there is gathered (MemberBorrows `groups`), so the installation's writes of
+	 * `o`'s relation borrow the referenced row's place at the group of each row they make, and the member, compiled again
+	 * over it, holds the law's rows there under the unit it writes (witnessAt's sameUnit over writtenPlaces): races'
 	 * Ref(item) ⊆ Item(id), judged at COMMIT, at a delete of an Item.
 	 */
-	const borrowedAt = (w: WriteFact, written: Need, o: WitnessOccurrence): boolean => {
+	const borrowedAt = (
+		w: WriteFact,
+		row: WrittenRow,
+		written: WitnessOccurrence,
+		o: WitnessOccurrence
+	): boolean => {
 		const statement = writtenIn.get(w)
 		if (statement === undefined) {
 			return false
@@ -2756,18 +2769,16 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		/** The place `place` of `o`'s relation as the witness ties it to the written row: each key field at the written
 		 * row's field of one class with `o`'s field holding it; none where one is of no such class. */
 		const tied = (place: KeyPlace): KeyPlace | undefined => {
-			const fields = place.fields.flatMap((f): ReadonlyArray<UnitField> => {
+			const fields = wholeOf(place.fields, (f): UnitField | undefined => {
 				const c = o.fields.get(f.field)
-				const field = [...written.occurrence.fields].find(([, k]) => k === c)?.[0]
-				return c === undefined || field === undefined ? [] : [{ key: f.key, field }]
+				const field = [...written.fields].find(([, k]) => k === c)?.[0]
+				return c === undefined || field === undefined ? undefined : { key: f.key, field }
 			})
-			return isNonEmpty(fields) && fields.length === place.fields.length
-				? { lock: place.lock, fields }
-				: undefined
+			return fields === undefined ? undefined : { lock: place.lock, fields }
 		}
 		/** The keys the write binds at `through`, a place as the written row's fields hold it. */
 		const sitesAt = (through: KeyPlace): ReadonlyArray<KeySite> =>
-			rowSites(statement, w, written.makes, through)
+			rowSites(statement, w, row, through)
 		const own = at.units.get(o.relation)
 		const through = own === undefined ? undefined : tied(unitKey(own))
 		const sites = through === undefined ? [] : sitesAt(through)
@@ -2786,7 +2797,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		return false
 	}
 	/**
-	 * The keys at which the check of a foreign key of the rows write `w` of statement `statement` makes finds its
+	 * The keys at which the check of a foreign key of the rows `made` write `w` of statement `statement` makes finds its
 	 * referenced row, at `through`, its place as the written row's fields hold it (checkedPlace): at each read that finds
 	 * the rows `w` writes (writtenKeys), the key the row it makes (writtenRow) binds there, holding each pinned key field
 	 * at its constant (`pinned`) as an assigned value.
@@ -2794,14 +2805,14 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 	const checkedSites = (
 		statement: number,
 		w: WriteFact,
+		made: MadeRow,
 		through: KeyPlace,
 		pinned: ReadonlyArray<FieldAssigned>
 	): ReadonlyArray<KeySite> =>
 		writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
 			const row = writtenRow(
 				at,
-				{ ...w, sets: [...w.sets, ...pinned] },
-				"present",
+				{ kind: made.kind, sets: [...made.sets, ...pinned] },
 				siteOf(member, p),
 				heldBy(through)
 			)
@@ -2810,7 +2821,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		})
 	for (const [statement, s] of member.statements.entries()) {
 		for (const w of s.writes) {
-			if (w.op !== "insert" && w.op !== "update") {
+			const made = madeRow(w)
+			if (made === undefined) {
 				continue
 			}
 			for (const stated of at.relations.get(w.relation)?.references ?? []) {
@@ -2832,6 +2844,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 						: checkedSites(
 								statement,
 								w,
+								made,
 								{
 									lock: checked.lock,
 									fields: mapNonEmpty(checked.fields, (f): UnitField => ({
@@ -2882,10 +2895,10 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 							if (place === undefined || through === undefined) {
 								continue
 							}
-							for (const makes of madeBy(w.op).filter(
-								(m) => stored !== w.relation || m === n.makes
+							for (const { row } of writtenRows(w).filter(
+								(r) => stored !== w.relation || r.makes === n.makes
 							)) {
-								const sites = rowSites(statement, w, makes, through)
+								const sites = rowSites(statement, w, row, through)
 								if (isNonEmpty(sites)) {
 									for (const site of sites) {
 										take(through.lock, "shared", site)
@@ -3235,7 +3248,12 @@ const gateFaults = (
 const lawFaults = (
 	member: MemberFacts,
 	at: BorrowInstallation,
-	borrowedAt: (w: WriteFact, written: Need, o: WitnessOccurrence) => boolean,
+	borrowedAt: (
+		w: WriteFact,
+		row: WrittenRow,
+		written: WitnessOccurrence,
+		o: WitnessOccurrence
+	) => boolean,
 	unitBorrowed: (w: WriteFact) => boolean
 ): ReadonlyArray<BorrowFault> => {
 	const writes = member.statements.flatMap((s) => s.writes)
@@ -3244,7 +3262,7 @@ const lawFaults = (
 		const inserts = writes.filter((w) => w.op === "insert" && w.relation === q.relation)
 		return (
 			isNonEmpty(inserts) &&
-			inserts.every((w) => borrowedAt(w, { occurrence: q, makes: "present" }, o))
+			inserts.every((w) => writtenRows(w).every(({ row }) => borrowedAt(w, row, q, o)))
 		)
 	}
 	return member.statements.flatMap((s, statement) =>
@@ -3257,9 +3275,10 @@ const lawFaults = (
 						const occurrences = needsOf(witness)
 						const unheld = new Map<string, Map<string, JoinedField>>()
 						for (const [mine, o] of occurrences.entries()) {
+							const row = writtenRows(w).find((r) => r.makes === o.makes)?.row
 							if (
 								o.occurrence.relation !== w.relation ||
-								!made.has(o.makes) ||
+								row === undefined ||
 								(w.op === "update" && !updateMoves(o.occurrence, setBy(w)))
 							) {
 								continue
@@ -3268,7 +3287,7 @@ const lawFaults = (
 								continue
 							}
 							const view = witnessAt(at, law, occurrences, mine, w.op, (other) =>
-								borrowedAt(w, o, other)
+								borrowedAt(w, row, o.occurrence, other)
 							)
 							if (view.passed) {
 								continue
@@ -3800,42 +3819,77 @@ const carryReference = (
 }
 
 /**
- * The row write `w` writes, as the read `site` that finds its rows binds it at `fields` and the fields it binds
- * (memberBorrows' foreign key checks and borrowedAt). The row it removes (`absent`) is the row the read finds. The row
- * it makes (`present`) holds each field the write assigns (WriteFact `sets`) at its assigned value, none where that
- * value is `unbound`, with no law column generated from an assigned field bound to what the read bound it to,
- * since the row holds the assigned values there, not the read's; every other field as the row the read finds holds
- * it. Of the row the read finds, each of `fields` the read does not bind is that row's own (ReadBinding `stored` at the
- * read itself), which the read fixes where it is a point lookup at a key the call holds, a held or learned site; an
- * INSERT finds no row, so the row it makes holds only what it assigns and what its arbitration binds. The read itself,
- * where neither changes a field.
+ * A row a write writes, as writtenRow reads it: `inserted`, the row an INSERT makes, which no read finds, holding what
+ * it assigns (`sets`, WriteFact `sets`) and what its arbitration binds; `updated`, the row an update makes of each row
+ * its read finds, that row with what it assigns; or `removed`, the row its read finds as it finds it, which a delete
+ * removes and an update replaces.
+ */
+type WrittenRow = MadeRow | { readonly kind: "removed" }
+
+/** A row a write makes present (WrittenRow `inserted` or `updated`), with what it assigns there. */
+interface MadeRow {
+	readonly kind: "inserted" | "updated"
+	readonly sets: ReadonlyArray<FieldAssigned>
+}
+
+/**
+ * Each row write `w` writes (WrittenRow) with what it makes of it (seals.ts Made): an insert's row present, a delete's
+ * absent, and an update's both, the row it makes present and the row it finds absent.
+ */
+const writtenRows = (
+	w: WriteFact
+): ReadonlyArray<{ readonly makes: Made; readonly row: WrittenRow }> => {
+	switch (w.op) {
+		case "insert":
+			return [{ makes: "present", row: { kind: "inserted", sets: w.sets } }]
+		case "update":
+			return [
+				{ makes: "present", row: { kind: "updated", sets: w.sets } },
+				{ makes: "absent", row: { kind: "removed" } }
+			]
+		case "delete":
+			return [{ makes: "absent", row: { kind: "removed" } }]
+	}
+}
+
+/** The row write `w` makes present (writtenRows), none for a delete, which makes none. */
+const madeRow = (w: WriteFact): MadeRow | undefined =>
+	writtenRows(w).flatMap(({ row }) => (row.kind === "removed" ? [] : [row]))[0]
+
+/**
+ * The row `row` of a write, as the read `site` that finds its rows binds it at `fields` and the fields it binds
+ * (memberBorrows' foreign key checks and borrowedAt). The row it removes is the row the read finds. The row it makes
+ * holds each field it assigns (MadeRow `sets`) at its assigned value, none where that value is `unbound`, with no law
+ * column generated from an assigned field bound to what the read bound it to, since the row holds the assigned values
+ * there, not the read's; every other field as the row the read finds holds it. Of the row the read finds, each of
+ * `fields` the read does not bind is that row's own (ReadBinding `stored` at the read itself, at its place `index`),
+ * which the read fixes where it is a point lookup at a key the call holds, a held or learned site; an INSERT finds no
+ * row, so the row it makes holds only what it assigns and what its arbitration binds. The read itself, where neither
+ * changes a field.
  */
 const writtenRow = (
 	at: BorrowInstallation,
-	w: WriteFact,
-	makes: Made,
-	site: SiteRead,
+	row: WrittenRow,
+	site: PlacedSite,
 	fields: ReadonlyArray<string>
 ): SiteRead => {
-	const read = site.reads.indexOf(site.read)
-	if (read < 0) {
-		defect("a placed read stands in its body's reads")
-	}
-	const sets = makes === "present" ? w.sets : []
-	const assigned = new Set(sets.map((s) => s.field))
-	for (const g of at.relations.get(w.relation)?.generated ?? []) {
-		if (assigned.has(g.field)) {
-			assigned.add(g.column)
-		}
-	}
+	const sets = row.kind === "removed" ? [] : row.sets
+	const setFields = new Set(sets.map((s) => s.field))
+	const assigned = new Set([
+		...setFields,
+		...(at.relations.get(site.read.relation)?.generated ?? []).flatMap((g) =>
+			setFields.has(g.field) ? [g.column] : []
+		)
+	])
 	const kept = (site.read.group?.bound ?? []).filter((b) => !assigned.has(b.field))
+	const held = new Set([...assigned, ...kept.map((b) => b.field)])
 	const found =
-		w.op === "insert"
+		row.kind === "inserted"
 			? []
-			: fields.flatMap((field): ReadonlyArray<FieldBinding> =>
-					assigned.has(field) || kept.some((b) => b.field === field)
+			: [...new Set(fields)].flatMap((field): ReadonlyArray<FieldBinding> =>
+					held.has(field)
 						? []
-						: [{ field, by: { kind: "stored", at: [{ uses: [], read, field }] } }]
+						: [{ field, by: { kind: "stored", at: [{ uses: [], read: site.index, field }] } }]
 				)
 	if (!isNonEmpty(sets) && !isNonEmpty(found)) {
 		return site

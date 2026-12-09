@@ -399,8 +399,8 @@ export const aMirrorsWriteBorrowsTheOthersUnitSharedAtTheKeyTheWrittenRowsFields
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: '\tconst sets = makes === "present" ? w.sets : []\n',
-				replacement: '\tconst sets = makes === "present" ? w.sets.slice(0, 0) : []\n',
+				original: '\tconst sets = row.kind === "removed" ? [] : row.sets\n',
+				replacement: '\tconst sets = row.kind === "removed" ? [] : row.sets.slice(0, 0)\n',
 				why: "A made row is read as the row the write's read finds: an insert setting the tie to :tie, its arbitration binding no tie, faults the law it holds there."
 			},
 			{
@@ -413,16 +413,15 @@ export const aMirrorsWriteBorrowsTheOthersUnitSharedAtTheKeyTheWrittenRowsFields
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					'\t\t\t\t\t\t: [{ field, by: { kind: "stored", at: [{ uses: [], read, field }] } }]\n',
+					'\t\t\t\t\t\t: [{ field, by: { kind: "stored", at: [{ uses: [], read: site.index, field }] } }]\n',
 				replacement: "\t\t\t\t\t\t: []\n",
 				why: "A found row's own field binds nothing: a delete of A whose read binds no tie, A's row at its whole key under P, faults the law it holds through the found row's f."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					"\t\t\tconst field = [...written.occurrence.fields].find(([, k]) => k === c)?.[0]\n",
+				original: "\t\t\tconst field = [...written.fields].find(([, k]) => k === c)?.[0]\n",
 				replacement:
-					"\t\t\tconst field = [...written.occurrence.fields].find(([f, k]) => k === c && at.units.get(w.relation)?.fields.some((u) => u.field === f))?.[0]\n",
+					"\t\t\tconst field = [...written.fields].find(([f, k]) => k === c && at.units.get(w.relation)?.fields.some((u) => u.field === f))?.[0]\n",
 				why: "Only the written relation's own unit key ties it to the other's unit, as before: no write of either mirror holds the other's row."
 			}
 		]
