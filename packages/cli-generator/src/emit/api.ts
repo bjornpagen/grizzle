@@ -696,7 +696,8 @@ const styledInput = (planned: PlannedParameter): Effect.Effect<StyledInput, ApiE
  * parts are its own builder's, and any other's are its style's, as its location's serializer
  * writes them. An object's value is JSON data, as a `content` parameter's is; the runtime refuses a
  * member that is itself an object or array. A scalar-marked union is one JSON value too (design 6.1
- * Scalar switch).
+ * Scalar switch). Every parameter here is one `buildsParameter` admits: `emitCli` refuses an
+ * operation with any other, and no operation it refused has a builder.
  */
 const parameterParts = (
 	planned: PlannedParameter,
@@ -705,11 +706,6 @@ const parameterParts = (
 	Effect.gen(function* parts() {
 		const { parameter } = planned
 		const { serialization } = parameter
-		const subject = `${parameter.location}:${parameter.wireName}`
-		if (!buildsParameter(parameter)) {
-			return yield* refuse(new UnsupportedParameter(), subject)
-		}
-
 		if (parameter.location === "querystring") {
 			return yield* querystringParts(planned, context.defs)
 		}
