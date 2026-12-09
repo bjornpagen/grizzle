@@ -233,7 +233,7 @@ export const runWrites = (
 		})
 		const session = yield* substrate.session({ ...ownerSession(), label: "delta reads" })
 		const sides = Arr.flatMap(installed.installation.statements, (st) =>
-			st.kind === "createJudgeLog" ? Arr.map(st.sides, (side) => side.column) : []
+			st.kind === "createJudgeRows" ? Arr.map(st.sides, (side) => side.column) : []
 		)
 		const delta = capturedDeltaOf(installed.installation, "T", "added").pipe(
 			Option.map((d) => d.name),
@@ -241,7 +241,7 @@ export const runWrites = (
 		)
 		assert.ok(
 			delta !== undefined && Arr.contains(sides, delta),
-			"the judge's log holds T's side of news, which its rules read"
+			"a judged table's rows hold T's side of news, which its rules read"
 		)
 		const names = namesOf(installed)
 		const values = Arr.flatMap(kinds, (kind) =>

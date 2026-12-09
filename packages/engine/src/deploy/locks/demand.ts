@@ -1046,6 +1046,7 @@ const learn = (
 		case "createLiveSecret":
 			return toasting(catalogOf, madeAnew(catalogOf, s.table), [{ kind: "opaque", toast: "held" }])
 		case "createJudgeLog":
+		case "createJudgeRows":
 			return toasting(catalogOf, madeAnew(catalogOf, s.table), [{ kind: "opaque", toast: "held" }])
 		case "createDomain":
 			widenedDomain(
@@ -2625,6 +2626,9 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 				},
 				true
 			)
+			return
+		case "createJudgeRows":
+			locks.created(s.table)
 			for (const side of s.sides) {
 				locks.add([target("arrayType", named(side.type))])
 				locks.composites(side.type, new Set())

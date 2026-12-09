@@ -1,6 +1,7 @@
 /** The rule judge's PL/pgSQL, as an installation creates it (physical/ddl/rules.ts addRules). */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, Exit, Option, Record as Rec, String as Str } from "effect"
 import {
 	type ExplainOptions,
@@ -148,11 +149,16 @@ const childStatementsOf = (s: PlStatement): ReadonlyArray<PlStatement> => {
 const statementsIn = (body: ReadonlyArray<PlStatement>): ReadonlyArray<PlStatement> =>
 	Arr.flatMap(body, (s) => [s, ...statementsIn(childStatementsOf(s))])
 
+/** A column's line of a printed CREATE TABLE: its quoted name first. */
+const columnLine = regex('^\\s*"([^"]+)" ')
+
 /**
  * What each capture trigger of `installation` compiles as it fires (physical/ddl/rules.ts addCapture): its event, the
  * function it runs, how many transition triggers run that function (PL/pgSQL compiles a trigger function once for each
- * trigger that runs it), and the IFs of its body decided by the event alone, each a test of TG_OP: statements a firing
- * compiles and never runs.
+ * trigger that runs it), the IFs of its body decided by the event alone, each a test of TG_OP: statements a firing
+ * compiles and never runs; and the columns of the relations its INSERTs write that are neither the judge's log's own
+ * (sql/ast.ts judgeLogColumns) nor a side of its own table, one some capture of the table writes, each of which
+ * PostgreSQL plans and forms at every such INSERT (preptlist.c expand_insert_targetlist): another table's sides.
  */
 export const captureFiringsOf = (
 	installation: Installation
@@ -161,25 +167,67 @@ export const captureFiringsOf = (
 	readonly runs: string
 	readonly triggers: number
 	readonly eventTests: number
+	readonly foreign: ReadonlyArray<string>
 }> => {
 	const triggers = Arr.flatMap(installation.statements, (s) =>
 		s.kind === "createTransitionTrigger" ? [s] : []
 	)
 	const captures = functionsNamedBy(installation, (i) => i.kind === "ruleCapture")
-	return Arr.map(triggers, (t) => {
-		const runs = printObjectName(t.function)
-		const created = defined(
+	/**
+	 * Each judge table's columns as its printed CREATE UNLOGGED TABLE declares them, one a line, by its printed name: the
+	 * log's and each table's rows'.
+	 */
+	const columnsOf = new Map(
+		Arr.flatMap(
+			installation.statements,
+			(s): ReadonlyArray<readonly [string, ReadonlyArray<string>]> =>
+				s.kind === "createJudgeLog" || s.kind === "createJudgeRows"
+					? [
+							[
+								printObjectName(s.table),
+								Arr.flatMap(Str.split(printStatement(s), "\n"), (line) => {
+									const declared = columnLine.exec(line)
+									return declared === null ? [] : [declared[1]]
+								})
+							]
+						]
+					: []
+		)
+	)
+	const bodyOf = (runs: string) =>
+		defined(
 			Arr.findFirst(captures, (f) => printObjectName(f.created.name) === runs).pipe(
 				Option.getOrUndefined
 			),
 			`the capture ${runs} a transition trigger runs`
+		).created.body.body
+	/** The INSERTs a capture's body makes, each its relation's printed name and the columns it names. */
+	const insertsOf = (runs: string) =>
+		Arr.flatMap(statementsIn(bodyOf(runs)), (st) =>
+			(st.kind === "into" || st.kind === "modify") && st.statement.kind === "insert"
+				? [{ relation: printObjectName(st.statement.table), named: st.statement.columns }]
+				: []
 		)
+	return Arr.map(triggers, (t) => {
+		const runs = printObjectName(t.function)
+		/** Every column some capture of the table names: its sides, and the log's own. */
+		const own = new Set([
+			...Rec.values(judgeLogColumns),
+			...Arr.flatMap(triggers, (u): ReadonlyArray<string> =>
+				printObjectName(u.table) === printObjectName(t.table)
+					? Arr.flatMap(insertsOf(printObjectName(u.function)), (i) => i.named)
+					: []
+			)
+		])
 		return {
+			foreign: Arr.flatMap(insertsOf(runs), (i) =>
+				Arr.filter(columnsOf.get(i.relation) ?? [], (c) => !own.has(c))
+			),
 			event: t.event,
 			runs,
 			triggers: Arr.filter(triggers, (u) => printObjectName(u.function) === runs).length,
 			eventTests: Arr.filter(
-				statementsIn(created.created.body.body),
+				statementsIn(bodyOf(runs)),
 				(st) => st.kind === "if" && Arr.some(st.branches, (b) => testsEvent(b.condition))
 			).length
 		}
@@ -250,16 +298,19 @@ interface CapturedDelta {
 	readonly columns: ReadonlyArray<string>
 }
 
-/** The judge's log's own columns (sql/ast.ts judgeLogColumns), none a delta's. */
-const logColumns: ReadonlyArray<string> = Rec.values(judgeLogColumns)
-
-/** The deltas `body` logs, at any depth (`statementsIn`): each column of its INSERT into the judge's log not the log's own. */
-const loggedDeltas = (body: ReadonlyArray<PlStatement>): ReadonlyArray<string> =>
+/**
+ * The deltas `body` logs, at any depth (`statementsIn`): each column of its INSERT into a judged table's rows (sql/ast.ts
+ * CreateJudgeRows), one of `rows`, by its printed name.
+ */
+const loggedDeltas = (
+	body: ReadonlyArray<PlStatement>,
+	rows: ReadonlySet<string>
+): ReadonlyArray<string> =>
 	Arr.flatMap(statementsIn(body), (s): ReadonlyArray<string> =>
 		s.kind === "into" &&
 		s.statement.kind === "insert" &&
-		Arr.contains(s.statement.columns, judgeLogColumns.prev)
-			? Arr.filter(s.statement.columns, (c) => !Arr.contains(logColumns, c))
+		rows.has(printObjectName(s.statement.table))
+			? s.statement.columns
 			: []
 	)
 
@@ -285,6 +336,11 @@ export const capturedDeltasOf = (
 	relation: string
 ): ReadonlyArray<CapturedDelta> => {
 	const attributes = deltaRowTypesOf(installation)
+	const rows = new Set(
+		Arr.flatMap(installation.statements, (s) =>
+			s.kind === "createJudgeRows" ? [printObjectName(s.table)] : []
+		)
+	)
 	const captures = new Set<string>(
 		Arr.map(transitionEvents, (event) => identifierOf(identity.ruleCapture(relation, event)))
 	)
@@ -295,7 +351,7 @@ export const capturedDeltasOf = (
 					installation,
 					(i) => i.kind === "ruleCapture" && captures.has(identifierOf(i))
 				),
-				(f) => loggedDeltas(f.created.body.body)
+				(f) => loggedDeltas(f.created.body.body, rows)
 			)
 		),
 		(name) => ({ name, columns: defined(attributes.get(name), `the row type of delta ${name}`) })

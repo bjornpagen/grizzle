@@ -89,7 +89,8 @@ export const thePlannedGraphOutlinesEachBodyOnceAndIdentifiesEachQueryOncePerRel
 							capture: plannedCapture,
 							parts: [],
 							tags: [],
-							tagVariable: judgeNames.tags
+							tagVariable: judgeNames.tags,
+							dispatchVariable: judgeNames.tag
 						})
 					),
 					sites

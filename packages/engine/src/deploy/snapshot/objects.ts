@@ -30,6 +30,7 @@ import {
 	type CreateRowType,
 	type CreateSchema,
 	type CreateJudgeLog,
+	type CreateJudgeRows,
 	type CreateTable,
 	type CreateView,
 	type DomainConstraint,
@@ -205,6 +206,12 @@ export type Installed<O extends AnyObject = ManifestObject> =
 			readonly kind: "ruleLog"
 			readonly object: O
 			readonly create: CreateJudgeLog
+	  }
+	| {
+			/** A judged table's rows of the rule judge (physical/ddl/rules.ts addRules): its CREATE UNLOGGED TABLE and its revoke. */
+			readonly kind: "ruleRows"
+			readonly object: O
+			readonly create: CreateJudgeRows
 	  }
 	| {
 			/** A keyed table (physical/ddl/context.ts KeyedTable), a head's (physical/ddl/stamps.ts) or the sealed sessions'
@@ -549,6 +556,10 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				o.ddl[2]?.kind === "createConstraintTrigger"
 				? { kind: o.kind, object: o, create: s }
 				: malformed("the rule judge's log, its revoke and its trigger")
+		case "ruleRows":
+			return s?.kind === "createJudgeRows" && o.ddl.length === 2 && o.ddl[1]?.kind === "revoke"
+				? { kind: o.kind, object: o, create: s }
+				: malformed("a judged table's rows of the rule judge and its revoke")
 		case "head":
 		case "sessions":
 			return o.ddl.length === 2 && s?.kind === "createTable" && o.ddl[1]?.kind === "revoke"
@@ -578,6 +589,7 @@ export const objectTable = (o: AnyObject): ObjectName | undefined => {
 		case "sessions":
 		case "founding":
 		case "ruleLog":
+		case "ruleRows":
 			return v.create.table
 		case "storedTable":
 			return v.create.name
@@ -758,6 +770,7 @@ export const builtOver = <O extends AnyObject>(
 		case "headStamp":
 		case "founding":
 		case "ruleLog":
+		case "ruleRows":
 		case "validation":
 			return undefined
 	}
@@ -870,6 +883,7 @@ const objectParts = <O extends AnyObject>(
 		case "headStamp":
 		case "founding":
 		case "ruleLog":
+		case "ruleRows":
 		case "validation":
 			return []
 	}

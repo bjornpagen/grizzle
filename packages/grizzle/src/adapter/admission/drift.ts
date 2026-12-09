@@ -1713,6 +1713,7 @@ const inScratch = (
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
 		case "createJudgeLog":
+		case "createJudgeRows":
 		case "createTransitionTrigger":
 		case "createLiveSecret":
 			return [transformStatement(s, hooks)]

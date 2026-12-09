@@ -2152,6 +2152,7 @@ class StatementAuditor {
 			case "createConstraintTrigger":
 			case "createTransitionTrigger":
 			case "createJudgeLog":
+			case "createJudgeRows":
 			case "createPublication":
 			case "dropPublication":
 			case "createLiveSecret":
@@ -2529,9 +2530,12 @@ class StatementAuditor {
 			case "adoptRole":
 				this.ident(statement.role, "role", "role")
 				return
-			case "createJudgeLog": {
+			case "createJudgeLog":
 				this.objectName(statement.table, "relation", "table")
 				this.ident(statement.slot, "constraint", "slot")
+				return
+			case "createJudgeRows": {
+				this.objectName(statement.table, "relation", "table")
 				this.at("sides", () => {
 					for (const [i, side] of statement.sides.entries()) {
 						this.at(i, () => {
@@ -3950,6 +3954,7 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 		case "createConstraintTrigger":
 		case "createTransitionTrigger":
 		case "createJudgeLog":
+		case "createJudgeRows":
 		case "createPublication":
 		case "dropPublication":
 		case "createLiveSecret":

@@ -826,6 +826,8 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 				return ofTable(s.table, s.name)
 			case "createJudgeLog":
 				return ofTable(s.table, s.slot)
+			case "createJudgeRows":
+				return []
 			case "createDomain":
 				return installed(s.name)
 					? Arr.flatMap(s.constraints, (c) =>

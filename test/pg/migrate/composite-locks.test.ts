@@ -12,7 +12,7 @@
  *
  * The lock model counted no composite type's relation for a column of the type, and no type of a column a rewrite makes
  * again: qti-pie pantry's 04-validate.sql (hub 0a786672) stated 2,699 locks, short of 535 objects PostgreSQL 19 held,
- * each the relation of the delta row type a judge log's column is an array of. It counted neither the role nor the
+ * each the relation of the delta row type a judged table's rows' column is an array of. It counted neither the role nor the
  * TOAST relations a rewrite of a table with them holds, nor the NOT NULL constraint of the column a rewrite retypes,
  * which it drops and makes again. And it counted objects PostgreSQL leaves unlocked: an ALTER TYPE … ADD ATTRIBUTE's
  * own type, which opens the type's relation alone, and an added column's table's row type and array type, and its TOAST
@@ -151,7 +151,7 @@ export const aCompositeColumnsStatementHoldsWhatTheLockModelCountsOfItAndNoMore 
 			kind: "specification",
 			name: "PostgreSQL's pg_locks of the backend that runs the statement"
 		},
-		box: "each statement that makes a column of a composite type or of a type reaching one: a table's create, a composite type's create and grown attribute, a column added to a table with TOAST relations and to one without, a table's rewrite, a view's and a stored table's create over a table, a view's over a composite literal, a judge log's create",
+		box: "each statement that makes a column of a composite type or of a type reaching one: a table's create, a composite type's create and grown attribute, a column added to a table with TOAST relations and to one without, a table's rewrite, a view's and a stored table's create over a table, a view's over a composite literal, a judged table's rows' create",
 		kept: [],
 		kills: [
 			{

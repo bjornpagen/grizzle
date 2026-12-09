@@ -16,7 +16,10 @@ const reachedBy = {
 	delete: "a delete capture"
 } as const satisfies Record<string, CaptureReached>
 
-/** Every capture trigger of `shape`'s installation runs a function no other trigger runs, and no IF of it tests TG_OP. */
+/**
+ * Every capture trigger of `shape`'s installation runs a function no other trigger runs, no IF of it tests TG_OP, and
+ * every relation it writes holds the judge's log's own columns and its own table's sides alone.
+ */
 export const eventsCompiledAlone = (
 	shape: Shape,
 	note: (reached: CaptureReached) => void
@@ -29,5 +32,10 @@ export const eventsCompiledAlone = (
 		Arr.filter(firings, (f) => f.triggers !== 1 || f.eventTests !== 0),
 		[],
 		"a capture trigger compiles statements of another event"
+	)
+	assert.deepEqual(
+		Arr.flatMap(firings, (f) => f.foreign),
+		[],
+		"a capture's INSERT plans another table's sides"
 	)
 }

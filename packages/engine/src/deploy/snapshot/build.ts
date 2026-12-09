@@ -680,6 +680,7 @@ const keyIndexOf = (
 		case "headStamp":
 		case "founding":
 		case "ruleLog":
+		case "ruleRows":
 		case "snapshotGuard":
 		case "ruleJudge":
 		case "lawFunction":
@@ -824,6 +825,7 @@ const snapshotTablesOf = (installation: Installation): SnapshotTables => {
 				: { kind: "unordered", keys: mapNonEmpty(keys, (k) => keyOf(k.column)), reasons: recorded }
 		)
 	}
+
 	for (const o of installation.manifest.objects) {
 		for (const { table, name } of o.ddl.flatMap(indexesCreatedBy)) {
 			const on = valueAt(schemas, table.schema, table.name)

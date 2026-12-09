@@ -568,28 +568,32 @@ const headTable = (
 }
 
 /**
- * The rule judge's log as the binding reads it (sql/ast.ts CreateJudgeLog, physical/ddl/rules.ts addRules), a
- * bookkeeping table the judge and the captures read at the tuple ids it links and at each transaction's slot: a slot's
- * transaction and whether its row moved out of it, a head's newest row, each capture's row's link to the one before it, its table's tag, the lock ids its
- * rows borrow and each delta's rows, an array. Each column is one value of a row no read binds but by tuple id or
- * through ON CONFLICT at the slot, which no key of the binding's states.
+ * The rule judge's log and each judged table's rows as the binding reads them (sql/ast.ts CreateJudgeLog,
+ * CreateJudgeRows, physical/ddl/rules.ts addRules), bookkeeping tables the judge and the captures read at the tuple ids
+ * the log links and names and at each transaction's slot: of the log, a slot's transaction and whether its row moved out
+ * of it, a head's newest row, each capture's row's link to the one before it, its table's tag, the lock ids its rows
+ * borrow and the tuple id of its rows; of a table's rows, each delta's rows, an array. Each column is one value of a row
+ * no read binds but by tuple id or through ON CONFLICT at the slot, which no key of the binding's states.
  */
 const judgeLog = (statements: ReadonlyArray<SqlStatement>): ReadonlyMap<NameKey, BindTable> =>
 	new Map(
 		statements.flatMap((s): ReadonlyArray<readonly [NameKey, BindTable]> =>
-			s.kind === "createJudgeLog" ? [[nameKey(s.table), judgeLogTable(s)]] : []
+			s.kind === "createJudgeLog" || s.kind === "createJudgeRows"
+				? [[nameKey(s.table), judgeLogTable(s)]]
+				: []
 		)
 	)
 
 /**
- * The judge's log as the binding reads it (judgeLog): its columns, each of the type its CREATE UNLOGGED TABLE declares
- * it by (sql/ast.ts CreateJudgeLog): a slot's transaction, an xid8; whether its row moved, a boolean; a head's newest
- * row and a capture's link, tuple ids; its table's tag, of the log's `tag`; the lock ids, an int8 array; and each
- * delta's rows, an array of the delta's row type, whose equality is no identity where a column of the row is a
- * float's, so none of them is read as one. Its key none.
+ * The judge's log or a judged table's rows as the binding reads it (judgeLog): its columns, each of the type its CREATE
+ * UNLOGGED TABLE declares it by: of the log (sql/ast.ts CreateJudgeLog), a slot's transaction, an xid8; whether its row
+ * moved, a boolean; a head's newest row, a capture's link and its rows, tuple ids; its table's tag, of the log's `tag`;
+ * the lock ids, an int8 array; of a table's rows (CreateJudgeRows), each delta's rows, an array of the delta's row
+ * type, whose equality is no identity where a column of the row is a float's, so none of them is read as one. Its key
+ * none.
  */
 const judgeLogTable = (
-	s: Extract<SqlStatement, { readonly kind: "createJudgeLog" }>
+	s: Extract<SqlStatement, { readonly kind: "createJudgeLog" | "createJudgeRows" }>
 ): BindTable => {
 	const scalar = (
 		field: string,
@@ -607,31 +611,41 @@ const judgeLogTable = (
 	]
 	return {
 		relation: s.table.name,
-		columns: new Map([
-			scalar(judgeLogColumns.xact, pgTypes.xid8, true),
-			scalar(judgeLogColumns.moved, pgTypes.boolean, true),
-			scalar(judgeLogColumns.last, pgTypes.tid, true),
-			scalar(judgeLogColumns.prev, pgTypes.tid, true),
-			scalar(judgeLogColumns.of, s.tag, true),
-			scalar(
-				judgeLogColumns.locks,
-				{ kind: "builtin", name: "bigint", precision: undefined, scale: undefined, array: true },
-				true
-			),
-			...s.sides.map((side) =>
-				scalar(
-					side.column,
-					{
-						kind: "named",
-						schema: installedTypes(side.type.schema),
-						name: side.type.name,
-						typmod: [],
-						array: true
-					},
-					false
-				)
-			)
-		]),
+		columns: new Map(
+			s.kind === "createJudgeLog"
+				? [
+						scalar(judgeLogColumns.xact, pgTypes.xid8, true),
+						scalar(judgeLogColumns.moved, pgTypes.boolean, true),
+						scalar(judgeLogColumns.last, pgTypes.tid, true),
+						scalar(judgeLogColumns.prev, pgTypes.tid, true),
+						scalar(judgeLogColumns.of, s.tag, true),
+						scalar(
+							judgeLogColumns.locks,
+							{
+								kind: "builtin",
+								name: "bigint",
+								precision: undefined,
+								scale: undefined,
+								array: true
+							},
+							true
+						),
+						scalar(judgeLogColumns.at, pgTypes.tid, true)
+					]
+				: s.sides.map((side) =>
+						scalar(
+							side.column,
+							{
+								kind: "named",
+								schema: installedTypes(side.type.schema),
+								name: side.type.name,
+								typmod: [],
+								array: true
+							},
+							false
+						)
+					)
+		),
 		keys: [],
 		hashRow: { kind: "none" },
 		digests: new Map(),

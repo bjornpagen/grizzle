@@ -548,6 +548,7 @@ export const physicalKinds = [
 	"ruleJudge",
 	"lawFunction",
 	"ruleLog",
+	"ruleRows",
 	"lawTrigger",
 	"immutableGuard",
 	"immutableTrigger",

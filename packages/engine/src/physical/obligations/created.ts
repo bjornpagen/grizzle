@@ -73,6 +73,7 @@ export const createdIdents = (s: SqlStatement): ReadonlyArray<string> => {
 		case "createTable":
 		case "createLiveSecret":
 		case "createJudgeLog":
+		case "createJudgeRows":
 			return [qualifiedIdent("table", s.table.schema, s.table.name)]
 		case "createStoredTable":
 			return [qualifiedIdent("table", s.name.schema, s.name.name)]

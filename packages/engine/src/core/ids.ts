@@ -144,6 +144,8 @@ export type IdentityKind =
 	| "ruleDeltaSelection"
 	| "ruleLog"
 	| "ruleLogSlot"
+	| "ruleRows"
+	| "ruleRowsCleared"
 	| "refusal"
 	| "borrow"
 	| "snapshotGuard"

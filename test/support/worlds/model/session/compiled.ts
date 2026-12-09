@@ -491,6 +491,7 @@ const statementRowSteps = (
 		case "createImmutableGuardTrigger":
 		case "createIndex":
 		case "createJudgeLog":
+		case "createJudgeRows":
 		case "createLiveSecret":
 		case "createPolicy":
 		case "createPublication":

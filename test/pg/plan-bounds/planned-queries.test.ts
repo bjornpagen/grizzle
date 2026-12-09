@@ -126,6 +126,24 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 		kills: [
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
+				original: '\t\t\town.kind === "frame" || reads.field\n',
+				replacement: "\t\t\ttrue\n",
+				why: "Every query that reads a variable is keyed by its function's whole frame, where PostgreSQL jumbles each variable by its datum number and type: two tables' captures' alike log INSERTs, one query id, are counted as two, past an insert of two members' exact count as it ran."
+			},
+			{
+				file: "packages/engine/src/physical/planned/graph.ts",
+				original: 'new Set([\n\t"ctid",\n',
+				replacement: 'new Set([\n\t"__no_system_column",\n',
+				why: "A relation read by its tuple id alone keeps its name, where PostgreSQL jumbles it by its alias: two tables' rows' clearings, one query id, are counted as two, past an insert of two members' exact count as it ran."
+			},
+			{
+				file: "packages/engine/src/physical/planned/graph.ts",
+				original: "\t\t\t? tag < condition.right.value.value\n",
+				replacement: "\t\t\t? undefined\n",
+				why: "The judge's dispatch over a walked tag decides none of its tests, so each tag's walk reaches every table's leaf: a table the call never wrote is cleared, past a write of one member's exact count as it ran beside another the judge reads."
+			},
+			{
+				file: "packages/engine/src/physical/planned/graph.ts",
 				original: "\t\t\t\twalked: walkOutline(outline, event, shape.table)\n",
 				replacement:
 					'\t\t\t\twalked:\n\t\t\t\t\tshape.kind === "capture"\n\t\t\t\t\t\t? { ...walkOutline(outline, event, shape.table), identities: [], raises: [] }\n\t\t\t\t\t\t: walkOutline(outline, event, shape.table)\n',

@@ -69,7 +69,9 @@ const tableOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
 	s.kind === "createTable" ? Option.some(s.table.name) : Option.none()
 
 const judgeLogOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
-	s.kind === "createJudgeLog" ? Option.some(s.table.name) : Option.none()
+	s.kind === "createJudgeLog" || s.kind === "createJudgeRows"
+		? Option.some(s.table.name)
+		: Option.none()
 
 const storedTableOf = (s: SqlStatement | RecordedStatement): Option.Option<string> =>
 	s.kind === "createStoredTable" ? Option.some(s.name.name) : Option.none()
@@ -481,6 +483,7 @@ export const installedScope = (
 				...tablesOf("sessions", tableOf, () => ({ kind: "bookkeeping" })),
 				...tablesOf("founding", tableOf, () => ({ kind: "founding" })),
 				...tablesOf("ruleLog", judgeLogOf, () => ({ kind: "judgeLog" })),
+				...tablesOf("ruleRows", judgeLogOf, () => ({ kind: "judgeLog" })),
 				...tablesOf("liveSecret", liveSecretOf, () => ({ kind: "liveSecret" }))
 			]),
 			functions: new Map<string, InstalledFunction>([

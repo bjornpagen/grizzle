@@ -6,7 +6,7 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { quoteString } from "#compiler/core/text.ts"
-import type { CreateJudgeLog } from "#compiler/sql/ast.ts"
+import type { CreateJudgeLog, CreateJudgeRows } from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { selectionRelations } from "#test/pg/laws/rule-delta-reads.fixtures.ts"
 import { heightsOf } from "#test/support/advice.ts"
@@ -32,12 +32,16 @@ export const loggingGen: Gen<Logging> = (s) => ({
 export type LoggingFeature = "one statement" | "a few statements" | "many statements"
 
 /**
- * The installation's log of the rule judge, printed, the index of its slot's constraint, printed, and the sides it
- * holds (sql/ast.ts CreateJudgeLog).
+ * The installation's log of the rule judge, printed, the index of its slot's constraint, printed, and each judged
+ * table's rows, printed, with the sides they hold (sql/ast.ts CreateJudgeLog, CreateJudgeRows).
  */
 export const logOf = (
 	installed: Installed
-): { readonly table: string; readonly slot: string; readonly sides: ReadonlyArray<string> } => {
+): {
+	readonly table: string
+	readonly slot: string
+	readonly rows: ReadonlyArray<{ readonly table: string; readonly sides: ReadonlyArray<string> }>
+} => {
 	const [log, ...more] = Arr.flatMap(
 		installed.installation.statements,
 		(st): ReadonlyArray<CreateJudgeLog> => (st.kind === "createJudgeLog" ? [st] : [])
@@ -46,9 +50,28 @@ export const logOf = (
 	return {
 		table: printObjectName(log.table),
 		slot: printObjectName({ schema: log.table.schema, name: log.slot }),
-		sides: Arr.map(log.sides, (side) => side.column)
+		rows: Arr.map(
+			Arr.flatMap(installed.installation.statements, (st): ReadonlyArray<CreateJudgeRows> =>
+				st.kind === "createJudgeRows" ? [st] : []
+			),
+			(rows) => ({
+				table: printObjectName(rows.table),
+				sides: Arr.map(rows.sides, (side) => side.column)
+			})
+		)
 	}
 }
+
+/** The rows the transaction inserted, updated and deleted of every judged table's rows so far (`touched`). */
+const rowsTouched = (session: RawSession, log: ReturnType<typeof logOf>) =>
+	Effect.map(
+		Effect.forEach(log.rows, (rows) => touched(session, rows.table)),
+		(each) => ({
+			inserted: Arr.reduce(each, 0, (n, t) => n + t.inserted),
+			updated: Arr.reduce(each, 0, (n, t) => n + t.updated),
+			deleted: Arr.reduce(each, 0, (n, t) => n + t.deleted)
+		})
+	)
 
 /** The rows the transaction inserted, updated and deleted of `table` so far (pg_stat_xact_user_tables). */
 export const touched = (session: RawSession, table: string) =>
@@ -67,11 +90,13 @@ export const touched = (session: RawSession, table: string) =>
 /**
  * One case on a fresh clone, in one session: its transaction's statements, each an INSERT of `rows` rows of T, each of
  * a judged kind, so T's capture logs each statement's rows on T's side of news (physical/ddl/rules.ts logged). Before
- * the judge runs, the log holds one row for each statement and, across them, each row the statements wrote once, and,
+ * the judge runs, the log holds one row for each statement and the judged tables' rows one for each, across them each
+ * row the statements wrote once, and,
  * past the first statement, the transaction's head; the transaction has updated the first capture's row once, moving
  * it out of the slot, and the head once for each statement past the second, and no other row, each capture's row
  * inserted where it stands until the judge claims it. Once the judge has run, at SET CONSTRAINTS ALL IMMEDIATE, the
- * transaction has deleted each row it inserted once, and updated no more: a capture costs its own rows, never a
+ * transaction has deleted each row it inserted once, of the log and of the tables' rows, and updated no more: a
+ * capture costs its own rows, never a
  * rewrite of a row another wrote but the first's one move, so the log's work over s statements of n rows is s rows and
  * s times n elements, where an append of each capture's rows to one row of the transaction's rewrote that row at each,
  * s times s times n elements over the transaction.
@@ -113,17 +138,25 @@ export const runLogging = (
 			{ inserted: k.statements + heads, updated: k.statements - 1, deleted: 0 },
 			`${where}: each capture inserts its one row, past the first the head, and moves the head; the second moves the first's row out of the slot; none rewrites another row`
 		)
-		const [[elements] = []] = yield* session.values(
-			`SELECT COALESCE(sum(${Arr.join(
-				Arr.map(log.sides, (side) => `COALESCE(pg_catalog.cardinality(d.${side}), 0)`),
-				" + "
-			)}), 0)::int8 FROM ${log.table} AS d`,
-			[]
+		const rowsLogged = yield* rowsTouched(session, log)
+		assert.deepEqual(
+			rowsLogged,
+			{ inserted: k.statements, updated: 0, deleted: 0 },
+			`${where}: each capture inserts its one row of its table's rows, and none rewrites one`
+		)
+		const counts = yield* Effect.forEach(log.rows, (rows) =>
+			session.values(
+				`SELECT COALESCE(sum(${Arr.join(
+					Arr.map(rows.sides, (side) => `COALESCE(pg_catalog.cardinality(d.${side}), 0)`),
+					" + "
+				)}), 0)::int8 FROM ${rows.table} AS d`,
+				[]
+			)
 		)
 		assert.equal(
-			Number(elements),
+			Arr.reduce(counts, 0, (n, rows) => n + Number(rows[0]?.[0] ?? 0)),
 			k.statements * k.rows,
-			`${where}: the log holds each row the statements wrote once`
+			`${where}: the judged tables' rows hold each row the statements wrote once`
 		)
 		yield* session.query("SET CONSTRAINTS ALL IMMEDIATE", [])
 		const claimed = yield* touched(session, log.table)
@@ -131,6 +164,12 @@ export const runLogging = (
 			claimed,
 			{ inserted: k.statements + heads, updated: k.statements - 1, deleted: k.statements + heads },
 			`${where}: the judge's claim deletes each row of the log once, the head among them, and nothing rewrites one`
+		)
+		const rowsClaimed = yield* rowsTouched(session, log)
+		assert.deepEqual(
+			rowsClaimed,
+			{ inserted: k.statements, updated: 0, deleted: k.statements },
+			`${where}: the judge deletes each row of the judged tables' rows once, and nothing rewrites one`
 		)
 		yield* session.commit
 	}).pipe(Effect.scoped)

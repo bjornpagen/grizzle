@@ -5,6 +5,7 @@ import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import {
 	type ColumnDef,
 	type CreateJudgeLog,
+	type CreateJudgeRows,
 	type Expr,
 	type FrameBound,
 	type FromItem,
@@ -152,38 +153,40 @@ interface Table {
 
 /**
  * The columns of the rule judge's log (sql/ast.ts CreateJudgeLog): a slot's transaction and whether its row moved out, a
- * head's newest row, a
- * capture's row's link, its table's tag, its lock ids and each side's array, of its delta's row type.
+ * head's newest row, a capture's row's link, its table's tag, its lock ids and its rows' tuple id; or of a judged
+ * table's rows (CreateJudgeRows): each side's array, of its delta's row type.
  */
-const judgeLogColumnsOf = (s: CreateJudgeLog): ReadonlyArray<Column> => {
+const judgeLogColumnsOf = (s: CreateJudgeLog | CreateJudgeRows): ReadonlyArray<Column> => {
 	const column = (name: string, type: TypeRef): Column => ({
 		name,
 		type,
 		generation: { kind: "none" }
 	})
-	return [
-		column(judgeLogColumns.xact, types.xid8),
-		column(judgeLogColumns.moved, types.boolean),
-		column(judgeLogColumns.last, types.tid),
-		column(judgeLogColumns.prev, types.tid),
-		column(judgeLogColumns.of, s.tag),
-		column(judgeLogColumns.locks, {
-			kind: "builtin",
-			name: "bigint",
-			precision: undefined,
-			scale: undefined,
-			array: true
-		}),
-		...Arr.map(s.sides, (side) =>
-			column(side.column, {
-				kind: "named",
-				schema: installedTypes(side.type.schema),
-				name: side.type.name,
-				typmod: [],
-				array: true
-			})
-		)
-	]
+	return s.kind === "createJudgeLog"
+		? [
+				column(judgeLogColumns.xact, types.xid8),
+				column(judgeLogColumns.moved, types.boolean),
+				column(judgeLogColumns.last, types.tid),
+				column(judgeLogColumns.prev, types.tid),
+				column(judgeLogColumns.of, s.tag),
+				column(judgeLogColumns.locks, {
+					kind: "builtin",
+					name: "bigint",
+					precision: undefined,
+					scale: undefined,
+					array: true
+				}),
+				column(judgeLogColumns.at, types.tid)
+			]
+		: Arr.map(s.sides, (side) =>
+				column(side.column, {
+					kind: "named",
+					schema: installedTypes(side.type.schema),
+					name: side.type.name,
+					typmod: [],
+					array: true
+				})
+			)
 }
 
 /** The tables of the schema by name. */
@@ -3812,6 +3815,7 @@ class Model {
 				return
 			}
 			case "createJudgeLog":
+			case "createJudgeRows":
 				if (!this.#ours(s.table)) {
 					return
 				}

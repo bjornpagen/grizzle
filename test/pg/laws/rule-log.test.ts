@@ -66,10 +66,11 @@ export const aCaptureCostsTheLogItsOwnRowsAndTheLogIsInsertOnlyUntilTheJudgeClai
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t...logging.map((side) => variable(side.delta.name))\n",
+				original:
+					'\t\t\tsource: { kind: "values", rows: [mapNonEmpty(logging, (side) => variable(side.delta.name))] }\n',
 				replacement:
-					'\t\t...logging.map((side) => ({ kind: "binary" as const, op: "||" as const, left: variable(side.delta.name), right: variable(side.delta.name), schema: undefined }))\n',
-				why: "Each capture appends its rows to themselves before it logs them, an append's rewrite of rows already held: the log holds each written row twice; the property fails."
+					'\t\t\tsource: { kind: "values", rows: [mapNonEmpty(logging, (side) => ({ kind: "binary" as const, op: "||" as const, left: variable(side.delta.name), right: variable(side.delta.name), schema: undefined }))] }\n',
+				why: "Each capture appends its rows to themselves before it logs them, an append's rewrite of rows already held: its table's rows hold each written row twice; the property fails."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",

@@ -2951,11 +2951,16 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 				`${quoteIdent(judgeLogColumns.prev)} pg_catalog.tid`,
 				`${quoteIdent(judgeLogColumns.of)} ${printType(statement.tag)}`,
 				`${quoteIdent(judgeLogColumns.locks)} pg_catalog.int8[]`,
-				...statement.sides.map(
-					(side) => `${quoteIdent(side.column)} ${printObjectName(side.type)}[]`
-				),
+				`${quoteIdent(judgeLogColumns.at)} pg_catalog.tid`,
 				`CONSTRAINT ${quoteIdent(statement.slot)} UNIQUE (${printIdentList([judgeLogColumns.xact, judgeLogColumns.moved])})`
 			])
+			return out.line(")")
+		case "createJudgeRows":
+			out.line(`CREATE UNLOGGED TABLE ${printObjectName(statement.table)} (`)
+			listed(
+				out.nested(),
+				statement.sides.map((side) => `${quoteIdent(side.column)} ${printObjectName(side.type)}[]`)
+			)
 			return out.line(")")
 		case "createTransitionTrigger": {
 			out.line(`CREATE TRIGGER ${quoteIdent(statement.name)}`)
@@ -3109,6 +3114,7 @@ export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> 
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
 		case "createJudgeLog":
+		case "createJudgeRows":
 		case "createTransitionTrigger":
 		case "createPublication":
 		case "dropPublication":

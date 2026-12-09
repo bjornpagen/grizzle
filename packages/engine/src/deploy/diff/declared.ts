@@ -1959,6 +1959,7 @@ const withColumns = (
 		case "createImmutableGuardTrigger":
 		case "createTransitionTrigger":
 		case "createJudgeLog":
+		case "createJudgeRows":
 		case "createExtension":
 			return s
 		case "createConstraintTrigger": {
@@ -2016,6 +2017,7 @@ const withRoles = (s: WholeStatement, roles: ReadonlyMap<string, string>): Whole
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
 		case "createJudgeLog":
+		case "createJudgeRows":
 		case "createTransitionTrigger":
 		case "createExtension":
 			return s

@@ -2777,10 +2777,10 @@ export const identity = Object.freeze({
 		),
 	/**
 	 * The rule judge's log of an installation, the identity of its root schema (physical/ddl/rules.ts addRules): the
-	 * UNLOGGED table of one row of each capture, each delta's rows its statement wrote in the delta's column, and of each
-	 * transaction's head from its second capture on (sql/ast.ts CreateJudgeLog), named by its deltas' identities in its
-	 * columns' order, so a migration that changes a delta names another log, which no capture of the old declaration
-	 * writes.
+	 * UNLOGGED table of one row of each capture, which names its rows in its table's rows (`ruleRows`), and of each
+	 * transaction's head from its second capture on (sql/ast.ts CreateJudgeLog), named by every delta's identity in its
+	 * order, so a migration that changes a delta, and with it the tags the log's rows hold, names another log, which no
+	 * capture of the old declaration writes.
 	 */
 	ruleLog: (
 		installation: Identity<"schema">,
@@ -2791,6 +2791,39 @@ export const identity = Object.freeze({
 			[installation, ...deltas],
 			["judge", "log"],
 			`the rule judge's log of ${installation.display}`,
+			hashed
+		),
+	/**
+	 * A judged table's rows of the rule judge (physical/ddl/rules.ts addRules, sql/ast.ts CreateJudgeRows): the UNLOGGED
+	 * table of its captures' arrays of the rows each statement wrote and its netting's netted arrays, one column for each
+	 * of its sides, named by its relation and its sides' deltas' identities in its columns' order, so a migration that
+	 * changes a side names other rows, which no capture of the old declaration writes.
+	 */
+	ruleRows: (
+		relation: string,
+		deltas: NonEmptyReadonlyArray<Identity<"ruleDelta">>
+	): Identity<"ruleRows"> =>
+		mint(
+			"ruleRows",
+			deltas,
+			["judge", "rows", ...nameSegments(relation)],
+			`the rule judge's rows of ${relation}`,
+			hashed
+		),
+	/**
+	 * The clearing of a judged table's rows (`ruleRows`, physical/ddl/rules.ts addRules): the function the rule judge
+	 * calls, once phase B is done, for each table it walked, deleting the rows of it at the tuple ids it is given. Named
+	 * as the rows are.
+	 */
+	ruleRowsCleared: (
+		relation: string,
+		deltas: NonEmptyReadonlyArray<Identity<"ruleDelta">>
+	): Identity<"ruleRowsCleared"> =>
+		mint(
+			"ruleRowsCleared",
+			deltas,
+			["judge", "clear", ...nameSegments(relation)],
+			`the clearing of the rule judge's rows of ${relation}`,
 			hashed
 		),
 	/**

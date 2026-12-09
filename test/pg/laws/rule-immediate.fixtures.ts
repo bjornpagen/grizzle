@@ -70,11 +70,14 @@ const oneStatement = (statements: ReadonlyArray<string>): string => {
 			)} ${last}`
 }
 
-/** The rows the judge's log holds (rule-log.fixtures.ts logOf), by its table. */
+/** The rows the judge's log and each judged table's rows hold (rule-log.fixtures.ts logOf), by their tables. */
 const logRows = (session: RawSession, log: ReturnType<typeof logOf>) =>
-	Effect.map(session.values(`SELECT count(*)::int8 FROM ${log.table}`, []), (rows) => [
-		{ table: log.table, rows: Number(rows[0]?.[0]) }
-	])
+	Effect.forEach([log.table, ...Arr.map(log.rows, (rows) => rows.table)], (table) =>
+		Effect.map(session.values(`SELECT count(*)::int8 FROM ${table}`, []), (rows) => ({
+			table,
+			rows: Number(rows[0]?.[0])
+		}))
+	)
 
 /**
  * Stores document 1 whole and lawful, then runs the case's transaction: in immediate mode, SET CONSTRAINTS ALL

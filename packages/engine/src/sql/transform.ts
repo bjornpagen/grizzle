@@ -28,7 +28,7 @@ import type {
 	CreateDomain,
 	CreateExtension,
 	CreateFunction,
-	CreateJudgeLog,
+	CreateJudgeRows,
 	CreateIndex,
 	Cte,
 	CteBody,
@@ -1350,8 +1350,8 @@ export class Transform {
 		}
 	}
 
-	/** The rule judge's log's sides (CreateJudgeLog `sides`), each side's row type by its name. */
-	judgeSides(sides: CreateJudgeLog["sides"]): CreateJudgeLog["sides"] {
+	/** A judged table's rows' sides (CreateJudgeRows `sides`), each side's row type by its name. */
+	judgeSides(sides: CreateJudgeRows["sides"]): CreateJudgeRows["sides"] {
 		return mapNonEmptyKept(sides, (side) => {
 			const type = this.name(side.type, "type")
 			return type === side.type ? side : { ...side, type }
@@ -1614,6 +1614,10 @@ export class Transform {
 					: { ...s, table, function: fn, twin }
 			}
 			case "createJudgeLog": {
+				const table = this.name(s.table, "relation")
+				return table === s.table ? s : { ...s, table }
+			}
+			case "createJudgeRows": {
 				const table = this.name(s.table, "relation")
 				const sides = this.judgeSides(s.sides)
 				return table === s.table && sides === s.sides ? s : { ...s, table, sides }

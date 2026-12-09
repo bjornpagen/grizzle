@@ -122,6 +122,12 @@ export interface PlannedJudge {
 	readonly tags: ReadonlyArray<{ readonly tag: number; readonly table: string }>
 	/** The variable a part reads the transaction's tags in (physical/ddl/rules.ts judgeNames `tags`). */
 	readonly tagVariable: string
+	/**
+	 * The variable the judge's loops over the walked tags dispatch by (physical/ddl/rules.ts judgeNames `tag`,
+	 * `dispatched`): each such loop runs its body once for each table the transaction wrote, at its tag, whose
+	 * `<variable> < <n>` tests that tag decides.
+	 */
+	readonly dispatchVariable: string
 }
 
 /**
@@ -252,7 +258,57 @@ const canonicalLiteral = (value: LiteralValue): LiteralValue => {
 interface FrameReads {
 	variable: boolean
 	row: boolean
+	/** Whether it reads a record's field (`field`), a datum PL/pgSQL makes as its parse first meets it. */
+	field: boolean
+	/** The variables and special records it reads by name (`plVar`, `plSpecial`), each a datum of its function's. */
+	readonly datums: Set<string>
 }
+
+/**
+ * The system columns of every table, each at the one attribute number it holds in all of them (REL_19_0
+ * src/include/access/sysattr.h: ctid -1, xmin -2, cmin -3, xmax -4, cmax -5, tableoid -6), so a read of one jumbles alike
+ * whatever relation it reads (`canonicalPiece`).
+ */
+const systemColumns: ReadonlySet<string> = new Set([
+	"ctid",
+	"xmin",
+	"cmin",
+	"xmax",
+	"cmax",
+	"tableoid"
+])
+
+/** A piece of a body a query states (`canonicalPiece`). */
+type Piece = (t: Transform, named: (alias: string) => boolean) => unknown
+
+/**
+ * What a body's query is keyed by beside the datums its piece reads (`outlineOf` bodyQuery): nothing more; `datum`, the
+ * variable PL/pgSQL builds it over (an assignment's target); or its function's whole `frame`, for a query over a datum
+ * PL/pgSQL numbers as its parse meets it (a CASE's hidden operand).
+ */
+type Own =
+	| { readonly kind: "read" }
+	| { readonly kind: "datum"; readonly variable: string }
+	| { readonly kind: "frame" }
+
+/**
+ * A trigger function's special variables, the datums PL/pgSQL's compile makes after its parameters and before FOUND, in
+ * their order (REL_19_0 src/pl/plpgsql/src/pl_comp.c do_compile, its trigger arm).
+ */
+const triggerDatums: ReadonlyArray<string> = [
+	"new",
+	"old",
+	"tg_name",
+	"tg_when",
+	"tg_level",
+	"tg_op",
+	"tg_relid",
+	"tg_relname",
+	"tg_table_name",
+	"tg_table_schema",
+	"tg_nargs",
+	"tg_argv"
+]
 
 /** The relation a source reads by its alias alone, which is all PostgreSQL jumbles of it (`canonicalPiece`). */
 const unnamed: ObjectName = { schema: "", name: "" }
@@ -262,12 +318,13 @@ const unnamed: ObjectName = { schema: "", name: "" }
  * that is all its jumble holds of it (`unnamed`), and what it reads of its frame, over every expression and FROM source
  * the Transform meets, a sub-query's included. PostgreSQL jumbles a relation by its alias (parsenodes.h RangeTblEntry
  * `eref`) and each column of it by its attribute number (primnodes.h Var `varattno`, its type ignored): so a relation of
- * which the piece reads no column is its alias alone. A relation read under an alias the piece gives two relations, or
+ * which the piece reads no column, or only system columns (`systemColumns`), is its alias alone. A relation read under an alias the piece gives two relations, or
  * with a column of no alias anywhere in the piece, keeps its name. `piece` reads whether a DELETE's own alias is named,
  * to unname its target.
  */
 const canonicalPiece = <A>(
-	piece: (t: Transform, named: (alias: string) => boolean) => A
+	piece: (t: Transform, named: (alias: string) => boolean) => A,
+	datumName: (variable: string) => string
 ): { readonly value: A; readonly reads: FrameReads } => {
 	const columns = new Map<string, Set<string>>()
 	const tables = new Map<string, Set<string>>()
@@ -284,7 +341,7 @@ const canonicalPiece = <A>(
 		new Transform({
 			...identityHooks,
 			expr: (e) => {
-				if (e.kind === "column") {
+				if (e.kind === "column" && !systemColumns.has(e.column)) {
 					if (e.table === undefined) {
 						unqualified = true
 					} else {
@@ -304,7 +361,7 @@ const canonicalPiece = <A>(
 	)
 	/** Whether the piece names a column of `alias`, every alias where it names a column of none. */
 	const isNamed = (alias: string): boolean => unqualified || columns.has(alias)
-	const reads: FrameReads = { variable: false, row: false }
+	const reads: FrameReads = { variable: false, row: false, field: false, datums: new Set() }
 	const t = new Transform({
 		...identityHooks,
 		expr: (e) => {
@@ -313,6 +370,13 @@ const canonicalPiece = <A>(
 			}
 			reads.variable ||=
 				e.kind === "plVar" || e.kind === "param" || e.kind === "plSpecial" || e.kind === "field"
+			reads.field ||= e.kind === "field"
+			if (e.kind === "plVar" || e.kind === "plSpecial") {
+				reads.datums.add(e.name)
+			}
+			if (e.kind === "plVar") {
+				return { ...e, name: datumName(e.name) }
+			}
 			reads.row ||=
 				(e.kind === "plSpecial" && (e.name === "NEW" || e.name === "OLD")) ||
 				(e.kind === "field" && e.record.kind === "plSpecial")
@@ -488,12 +552,18 @@ export const deltaTypeKey = (type: TypeRef): string | undefined =>
 /**
  * Which of the judge's functions a body is, as its tests are decided (`holdsOf`): a rule capture's, whose tests of its
  * slot and head its firing decides; a part's, which reads its deltas netted and tests a table's tag among the
- * transaction's in the variable `tags`, each tag the table of `tagged`; any other's.
+ * transaction's in the variable `tags`, each tag the table of `tagged`; any other's, the judge's among them, whose loops
+ * over the walked tags dispatch by `variable` (`dispatchedAt`), each tag walked where `walked` holds of it: a side of
+ * its table holds rows, so its capture logged one.
  */
 type Within =
 	| { readonly kind: "capture"; readonly capture: PlannedJudge["capture"] }
 	| { readonly kind: "part"; readonly tags: string; readonly tagged: ReadonlyMap<bigint, string> }
-	| { readonly kind: "other" }
+	| {
+			readonly kind: "other"
+			readonly variable: string
+			readonly walked: ReadonlyMap<bigint, PlannedHolds>
+	  }
 
 const holdsOf = (
 	condition: Expr,
@@ -579,22 +649,70 @@ const outlineOf = (
 		printed.params.map((p) => p.type),
 		printed.body.declare.map((d) => [d.name, d.type])
 	]
+	/**
+	 * Each named datum of the function by its datum number, as PL/pgSQL's compile numbers them (REL_19_0
+	 * src/pl/plpgsql/src/pl_comp.c do_compile): its parameters, a trigger's special variables, FOUND, then its
+	 * declarations in order. A query reads a variable as a PARAM_EXTERN Param numbered by its datum (pl_exec.c
+	 * plpgsql_param_ref), which PostgreSQL jumbles by that number and its type (primnodes.h Param), never its name.
+	 */
+	const datums = new Map<string, { readonly dno: number; readonly type: unknown }>(
+		[
+			...printed.params.map((p) => [p.name, p.type] as const),
+			...(printed.returns === "trigger"
+				? triggerDatums.map((name): readonly [string, unknown] => [name, ["special", name]])
+				: []),
+			["found", ["special", "found"]] as const,
+			...printed.body.declare.map((d) => [d.name, d.type] as const)
+		].map(([name, type], dno) => [name.toLowerCase(), { dno, type }] as const)
+	)
+	/** A datum's name in a canonical piece: its number, as PostgreSQL jumbles it; a name no datum holds, itself. */
+	const datumName = (variable: string): string => {
+		const datum = datums.get(variable.toLowerCase())
+		return datum === undefined ? variable : `$${String(datum.dno + 1)}`
+	}
 	let cases = 0
-	/** One query the body plans: its kind and its piece, canonical, under the frame where it reads a variable. */
-	const bodyQuery = (
-		kind: string,
-		piece: (t: Transform, named: (alias: string) => boolean) => unknown,
-		variable: boolean
-	): BodyQuery => {
-		const { value, reads } = canonicalPiece(piece)
-		return new BodyQuery(
-			["plpgsql", kind, ...(variable || reads.variable ? [["frame", frame]] : [])],
-			value,
-			reads.row
-		)
+	/**
+	 * One query the body plans: its kind and its piece, canonical, keyed by each datum it reads, its number and its type,
+	 * and by `own`, the datum PL/pgSQL builds it over where it is one (an assignment's target), as PostgreSQL jumbles
+	 * each (primnodes.h Param), so two functions' alike statements over alike datums are one query. A piece that reads a
+	 * record's field, or a CASE's hidden operand, whose datums PL/pgSQL numbers as its parse meets them, is keyed by the
+	 * function's whole frame.
+	 */
+	const bodyQuery = (kind: string, piece: Piece, own: Own): BodyQuery => {
+		const { value, reads } = canonicalPiece(piece, datumName)
+		const read = [...reads.datums, ...(own.kind === "datum" ? [own.variable] : [])]
+		const keyed =
+			own.kind === "frame" || reads.field
+				? [["frame", frame]]
+				: reads.variable || read.length > 0
+					? [
+							[
+								"datums",
+								[...new Set(read.map((v) => v.toLowerCase()))]
+									.map((v): readonly [string, unknown] => [datumName(v), datums.get(v)?.type ?? v])
+									.toSorted(([a], [b]) => compareStrings(a, b))
+							]
+						]
+					: []
+		return new BodyQuery(["plpgsql", kind, ...keyed], value, reads.row)
 	}
 	/** The outline of statements `list`: each of its IFs, and each run of the statements between them. */
-	const outline = (list: ReadonlyArray<PlStatement>): Outline => {
+	/**
+	 * The tag a judge's loop over the walked tags runs its body at, which decides each of its `<variable> < <n>` tests
+	 * (rules.ts dispatched); none outside such a loop.
+	 */
+	const dispatchedAt = (condition: Expr, tag: bigint | undefined): boolean | undefined =>
+		tag !== undefined &&
+		within.kind === "other" &&
+		condition.kind === "binary" &&
+		condition.op === "<" &&
+		condition.left.kind === "plVar" &&
+		condition.left.name === within.variable &&
+		condition.right.kind === "literal" &&
+		condition.right.value.kind === "int"
+			? tag < condition.right.value.value
+			: undefined
+	const outline = (list: ReadonlyArray<PlStatement>, dispatchTag: bigint | undefined): Outline => {
 		const steps: Array<Run | Branching> = []
 		let queries: Array<BodyQuery> = []
 		let raises: Array<ReadonlyArray<BodyQuery>> = []
@@ -611,17 +729,14 @@ const outlineOf = (
 			kind: string,
 			piece: (t: Transform, named: (alias: string) => boolean) => unknown
 		): void => {
-			queries.push(bodyQuery(kind, piece, false))
+			queries.push(bodyQuery(kind, piece, { kind: "read" }))
 		}
 		/**
-		 * One query PL/pgSQL builds over a variable of its own, under the frame whatever its piece reads: an assignment's,
-		 * to its target's type; FOUND's test; a CASE's test of its hidden operand.
+		 * One query PL/pgSQL builds over a datum of its own, `own`, keyed by it whatever its piece reads: an assignment's,
+		 * to its target; a CASE's test of its hidden operand, under the frame (`bodyQuery`).
 		 */
-		const ownQuery = (
-			kind: string,
-			piece: (t: Transform, named: (alias: string) => boolean) => unknown
-		): void => {
-			queries.push(bodyQuery(kind, piece, true))
+		const ownQuery = (kind: string, own: Own, piece: Piece): void => {
+			queries.push(bodyQuery(kind, piece, own))
 		}
 		const statements = (each: ReadonlyArray<PlStatement>): void => {
 			for (const s of each) {
@@ -630,7 +745,16 @@ const outlineOf = (
 		}
 		const statement = (s: PlStatement): void => {
 			switch (s.kind) {
-				case "if":
+				case "if": {
+					const [only, ...more] = s.branches
+					const taken = more.length > 0 ? undefined : dispatchedAt(only.condition, dispatchTag)
+					if (taken !== undefined) {
+						if (executed(only.condition)) {
+							query("expr", (t) => t.expr(only.condition))
+						}
+						reach.expr(only.condition)
+						return statements(taken ? only.body : s.else)
+					}
 					ended()
 					steps.push({
 						kind: "if",
@@ -640,19 +764,20 @@ const outlineOf = (
 							conditionRun: {
 								kind: "run",
 								queries: executed(branch.condition)
-									? [bodyQuery("expr", (t) => t.expr(branch.condition), false)]
+									? [bodyQuery("expr", (t) => t.expr(branch.condition), { kind: "read" })]
 									: [],
 								raises: [],
 								reach: new ReachOf().expr(branch.condition).reach()
 							},
-							body: outline(branch.body)
+							body: outline(branch.body, dispatchTag)
 						})),
-						else: outline(s.else)
+						else: outline(s.else, dispatchTag)
 					})
 					return
+				}
 				case "assign":
 					if (executed(s.value)) {
-						ownQuery(`assign ${s.target}`, (t) => t.expr(s.value))
+						ownQuery("assign", { kind: "datum", variable: s.target }, (t) => t.expr(s.value))
 					}
 					reach.expr(s.value)
 					return
@@ -662,10 +787,34 @@ const outlineOf = (
 					}
 					reach.expr(s.value)
 					return
-				case "forQuery":
+				case "forQuery": {
 					query("select", (t) => t.setQuery(s.query))
 					reach.setQuery(s.query)
-					return statements(s.body)
+					if (within.kind !== "other" || s.variables[0] !== within.variable) {
+						return statements(s.body)
+					}
+					ended()
+					for (const [tag, holds] of within.walked) {
+						steps.push({
+							kind: "if",
+							branches: [
+								{
+									condition: { kind: "plVar", name: within.variable },
+									holds,
+									conditionRun: {
+										kind: "run",
+										queries: [],
+										raises: [],
+										reach: new ReachOf().reach()
+									},
+									body: outline(s.body, tag)
+								}
+							],
+							else: []
+						})
+					}
+					return
+				}
 				case "perform":
 					query("perform", (t) => t.performQuery(s.query))
 					reach.perform(s.query)
@@ -693,7 +842,7 @@ const outlineOf = (
 					reach.expr(s.operand)
 					for (const when of s.whens) {
 						if (executed(s.operand) || when.values.some(executed)) {
-							ownQuery(`case ${String(at)} when`, (t) => [
+							ownQuery(`case ${String(at)} when`, { kind: "frame" }, (t) => [
 								t.expr(s.operand),
 								when.values.map((v) => t.expr(v))
 							])
@@ -708,7 +857,9 @@ const outlineOf = (
 				case "raise":
 					raises.push(
 						s.using.flatMap((option) =>
-							executed(option.value) ? [bodyQuery("expr", (t) => t.expr(option.value), false)] : []
+							executed(option.value)
+								? [bodyQuery("expr", (t) => t.expr(option.value), { kind: "read" })]
+								: []
 						)
 					)
 					for (const option of s.using) {
@@ -732,7 +883,7 @@ const outlineOf = (
 		ended()
 		return steps
 	}
-	return outline(printed.body.body)
+	return outline(printed.body.body, undefined)
 }
 
 /** What every one of `reaches` reaches, at once. */
@@ -826,7 +977,10 @@ const walkConstant = (c: CreateConstant): Walked => {
 	if (c.language === "sql" || c.body.kind === "param") {
 		return unguarded([], reach)
 	}
-	const { value } = canonicalPiece((t) => t.expr(c.body))
+	const { value } = canonicalPiece(
+		(t) => t.expr(c.body),
+		(variable) => variable
+	)
 	return {
 		identities: [
 			identityOf(["plpgsql", "expr", ["frame", [false, c.params.map((p) => p.type), []]], value])
@@ -976,6 +1130,7 @@ class Indexed {
 				this.shape(s.name)
 				return
 			case "createJudgeLog":
+			case "createJudgeRows":
 				this.shape(s.table)
 				return
 			case "createDomain":
@@ -1154,6 +1309,18 @@ export const plannedGraph = (
 	const deltaTypes = new Map(judge.deltas.map((d) => [d.type, d] as const))
 	const parts = new Set(judge.parts)
 	const tagged = new Map(judge.tags.map((t) => [BigInt(t.tag), t.table] as const))
+	/** Each tag's walk: where a side of its table holds rows (PlannedHolds `rows`), its capture logging one. */
+	const walkedTags = new Map(
+		judge.tags.map((t): readonly [bigint, PlannedHolds] => [
+			BigInt(t.tag),
+			{
+				kind: "or",
+				of: judge.deltas.flatMap((d): ReadonlyArray<PlannedHolds> =>
+					d.table === t.table ? [{ kind: "rows", table: d.table, side: d.side }] : []
+				)
+			}
+		])
+	)
 	const indexed = new Indexed()
 	for (const s of statements) {
 		indexed.statement(s)
@@ -1175,7 +1342,7 @@ export const plannedGraph = (
 				? { kind: "capture", capture: judge.capture }
 				: parts.has(name)
 					? { kind: "part", tags: judge.tagVariable, tagged }
-					: { kind: "other" }
+					: { kind: "other", variable: judge.dispatchVariable, walked: walkedTags }
 		)
 		outlines.set(name, outline)
 		if (fn.returns !== "trigger") {

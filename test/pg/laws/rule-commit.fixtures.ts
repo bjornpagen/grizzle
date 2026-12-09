@@ -46,9 +46,10 @@ type CommitFeature =
 
 class Logged extends Data.TaggedError("Logged")<{ readonly message: string }> {}
 
-/** The installation's log of the rule judge (sql/ast.ts CreateJudgeLog), printed. */
+/** The installation's log of the rule judge (sql/ast.ts CreateJudgeLog) and each judged table's rows (CreateJudgeRows), printed. */
 interface JudgeLog {
 	readonly table: string
+	readonly rows: ReadonlyArray<string>
 }
 
 /** The judge's log `installed` creates, by its one CREATE UNLOGGED TABLE (physical/ddl/rules.ts addRules). */
@@ -64,21 +65,36 @@ const logOf = (installed: Installed) =>
 				message: `the installation creates ${created.length} judge logs, not one`
 			})
 		}
-		return { table: printObjectName(log.table) } satisfies JudgeLog
+		return {
+			table: printObjectName(log.table),
+			rows: Arr.flatMap(installed.installation.statements, (st) =>
+				st.kind === "createJudgeRows" ? [printObjectName(st.table)] : []
+			)
+		} satisfies JudgeLog
 	})
 
 /** One count `sql` reads. */
 const counted = (session: RawSession, sql: string) =>
 	Effect.map(session.values(sql, []), (rows) => Number(rows[0]?.[0]))
 
-/** The rows the transaction sees in the log: its captures' rows, each holding a tag, and its heads, none. */
+/**
+ * The rows the transaction sees in the log: its captures' rows, each holding a tag, and its heads, none; and in the
+ * judged tables' rows: what its captures captured and its nettings netted.
+ */
 const logRows = (session: RawSession, log: JudgeLog) =>
 	Effect.all({
 		captured: counted(
 			session,
 			`SELECT count(*) FROM ${log.table} WHERE ${judgeLogColumns.of} IS NOT NULL`
 		),
-		heads: counted(session, `SELECT count(*) FROM ${log.table} WHERE ${judgeLogColumns.of} IS NULL`)
+		heads: counted(
+			session,
+			`SELECT count(*) FROM ${log.table} WHERE ${judgeLogColumns.of} IS NULL`
+		),
+		rows: Effect.map(
+			Effect.forEach(log.rows, (rows) => counted(session, `SELECT count(*) FROM ${rows}`)),
+			Arr.reduce(0, (n: number, k: number) => n + k)
+		)
 	})
 
 /**
@@ -210,14 +226,14 @@ export const runCommits = (
 				}
 			}
 			const left = yield* logRows(session, log)
-			if (left.captured + left.heads > 0) {
+			if (left.captured + left.heads + left.rows > 0) {
 				return yield* new Logged({
 					message: `the judge left ${Formatter.format(left)} rows in the log, ${where}`
 				})
 			}
 			yield* session.commit
 			const after = yield* logRows(session, log)
-			if (after.captured + after.heads > 0) {
+			if (after.captured + after.heads + after.rows > 0) {
 				return yield* new Logged({
 					message: `the log holds ${Formatter.format(after)} rows after the COMMIT, ${where}`
 				})
@@ -241,7 +257,7 @@ export const runCommits = (
 		}
 		yield* session.rollback
 		const aborted = yield* logRows(session, log)
-		if (aborted.captured + aborted.heads > 0) {
+		if (aborted.captured + aborted.heads + aborted.rows > 0) {
 			return yield* new Logged({
 				message: `the log holds ${Formatter.format(aborted)} rows after a rolled-back unit of document ${k.dropped} in ${Formatter.format(k)}`
 			})

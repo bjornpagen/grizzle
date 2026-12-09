@@ -384,6 +384,7 @@ const dropOrder: { readonly [K in Dropped]: number } = {
 	liveSecret: 14,
 	founding: 14,
 	ruleLog: 14,
+	ruleRows: 14,
 	domain: 15,
 	rowType: 15,
 	constant: 16,
@@ -2278,6 +2279,7 @@ class Differ {
 				}
 				return
 			case "ruleLog":
+			case "ruleRows":
 				if (before === undefined) {
 					this.sql("validate", o.ddl)
 				} else if (!sameRecord(before, o)) {
@@ -3871,6 +3873,7 @@ class Differ {
 				return
 			case "founding":
 			case "ruleLog":
+			case "ruleRows":
 				drop(
 					v.kind,
 					actionOf({ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false })
@@ -5036,6 +5039,7 @@ const grantObjectsOf = (v: Installed<AnyObject>): ReadonlyArray<GrantObject> => 
 		case "ledger":
 		case "founding":
 		case "ruleLog":
+		case "ruleRows":
 			return [{ kind: "TABLE", name: v.create.table }]
 		case "head":
 		case "sessions":

@@ -27,7 +27,8 @@ import { installedTypes } from "#compiler/sql/type-schemas.ts"
  * create, a composite type's create, of an array of one and of a table's row type, and the attribute an ALTER TYPE
  * appends to one, a column added to a table with TOAST relations and to one without, which the alteration makes, a
  * table's rewrite, which makes its every column again in a transient table, a view's and a stored table's create over a
- * table, a view's over a literal of a composite type alone, and the judge log's create (sql/ast.ts CreateJudgeLog).
+ * table, a view's over a literal of a composite type alone, and a judged table's rows' create (sql/ast.ts
+ * CreateJudgeRows).
  */
 export const compositeSituations = [
 	"table",
@@ -39,7 +40,7 @@ export const compositeSituations = [
 	"view",
 	"stored",
 	"cast",
-	"log"
+	"rows"
 ] as const
 export type CompositeSituation = (typeof compositeSituations)[number]
 
@@ -47,7 +48,7 @@ export type CompositeSituation = (typeof compositeSituations)[number]
  * The case's objects in `schema`: a composite type R1, a domain D over it, a composite type R2 that an ALTER TYPE grew
  * by an attribute of R1, a domain E over text, a table T of a column of R2 and one of E, which has TOAST relations, and
  * a table P of an integer column alone, which has none; and the objects the statements make: a table H, a composite
- * type R3, a view V, a stored table S, a view W and a judge log L.
+ * type R3, a view V, a stored table S, a view W and a judged table's rows L.
  */
 const namesIn = (schema: string) => ({
 	r1: { schema, name: "r1" } satisfies ObjectName,
@@ -242,12 +243,10 @@ export const statementOf = (situation: CompositeSituation, schema: string): SqlS
 					provedCore("keyed", [target(lit.text("(1)", typeIn(schema, "r1", false)))], [], undefined)
 				)
 			}
-		case "log":
+		case "rows":
 			return {
-				kind: "createJudgeLog",
+				kind: "createJudgeRows",
 				table: n.l,
-				slot: "l_slot",
-				tag: types.smallint,
 				sides: [{ column: "dr", type: n.r2 }]
 			}
 	}

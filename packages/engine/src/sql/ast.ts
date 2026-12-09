@@ -2241,10 +2241,10 @@ export interface SwapCaptures {
 }
 
 /**
- * The rule judge's log's own columns (CreateJudgeLog): a slot's transaction, and whether the row moved out of the slot;
- * a head's newest row; a capture's row's link
- * to the one before it, its table's tag and the lock ids its rows borrow. No delta's column is so named: a delta's name
- * leads with `__delta_`.
+ * The rule judge's log's columns (CreateJudgeLog): a slot's transaction, and whether the row moved out of the slot; a
+ * head's newest row; a capture's row's link to the one before it, its table's tag, the lock ids its rows borrow and the
+ * tuple id of the row of its table's rows that holds what it captured (CreateJudgeRows). No delta's column is so named: a
+ * delta's name leads with `__delta_`.
  */
 export const judgeLogColumns = {
 	xact: "__xact",
@@ -2252,20 +2252,23 @@ export const judgeLogColumns = {
 	last: "__last",
 	prev: "__prev",
 	of: "__of",
-	locks: "__locks"
+	locks: "__locks",
+	at: "__at"
 } as const
 
 /**
  * CREATE UNLOGGED TABLE <table> (__xact pg_catalog.xid8, __moved boolean, __last pg_catalog.tid, __prev pg_catalog.tid,
- * __of <tag>, __locks pg_catalog.int8[], "<delta>" <delta's row type>[], ..., CONSTRAINT <slot> UNIQUE (__xact,
- * __moved)): the rule judge's log (physical/ddl/rules.ts addRules), which holds a transaction's captures from its first
- * capture to its judge's claim, and none of them past its COMMIT. UNLOGGED: it writes no WAL, and a crash's recovery
- * empties it, losing nothing, since every transaction that wrote a row of it ended unfinished. Every column is NULL
- * where the row holds nothing of it. A row is a capture's or a head:
+ * __of <tag>, __locks pg_catalog.int8[], __at pg_catalog.tid, CONSTRAINT <slot> UNIQUE (__xact, __moved)): the rule
+ * judge's log (physical/ddl/rules.ts addRules), which chains a transaction's captures from its first capture to its
+ * judge's claim, and none of them past its COMMIT. It holds no delta: each capture's rows stand in its own table's rows
+ * (CreateJudgeRows), which `__at` names, so a capture's row is as wide as the log's own columns, whatever the
+ * installation judges. UNLOGGED: it writes no WAL, and a crash's recovery empties it, losing nothing, since every
+ * transaction that wrote a row of it ended unfinished. Every column is NULL where the row holds nothing of it. A row is
+ * a capture's or a head:
  *
  * - a capture's row holds its table's tag (`__of`, the judged table's dense ordinal, `tag` the smallest integer type
- *   that holds their count), the lock ids its rows borrow where its table holds a stored relation's unit, each side's
- *   rows its statement wrote, and the row of the capture before it in the transaction (`__prev`);
+ *   that holds their count), the lock ids its rows borrow where its table holds a stored relation's unit, the tuple id
+ *   of its rows in its table's rows (`__at`), and the row of the capture before it in the transaction (`__prev`);
  * - a head holds no capture's rows, only the tuple id of its transaction's newest row (`__last`).
  *
  * A transaction's slot is its one row at (its 64-bit id, false) under the constraint `slot`: its first capture's row
@@ -2277,6 +2280,19 @@ export interface CreateJudgeLog {
 	readonly table: ObjectName
 	readonly slot: string
 	readonly tag: TypeRef
+}
+
+/**
+ * CREATE UNLOGGED TABLE <table> ("<delta>" <delta's row type>[], ...): a judged table's rows of the rule judge
+ * (physical/ddl/rules.ts addRules), one column for each side of it a rule or an upkeep reads, and nothing else: each
+ * row one capture's arrays of the rows its statement wrote, which its row of the judge's log names by tuple id
+ * (CreateJudgeLog `__at`), or one netting's netted arrays of them. A capture writes its own table's sides alone, so
+ * PostgreSQL plans and forms its row over them, never over another table's. UNLOGGED for the reason the log is, and
+ * no row outlives its transaction's judge, which deletes the rows of each table it walked.
+ */
+export interface CreateJudgeRows {
+	readonly kind: "createJudgeRows"
+	readonly table: ObjectName
 	readonly sides: NonEmptyReadonlyArray<{
 		readonly column: string
 		readonly type: ObjectName
@@ -3089,6 +3105,7 @@ export type Ddl =
 	| CreateImmutableGuardTrigger
 	| CreateConstraintTrigger
 	| CreateJudgeLog
+	| CreateJudgeRows
 	| CreateTransitionTrigger
 	| CreatePublication
 	| DropPublication
@@ -3164,6 +3181,7 @@ export type ManifestStatement =
 					| "createImmutableGuardTrigger"
 					| "createConstraintTrigger"
 					| "createJudgeLog"
+					| "createJudgeRows"
 					| "createTransitionTrigger"
 					| "createPublication"
 					| "createLiveSecret"
