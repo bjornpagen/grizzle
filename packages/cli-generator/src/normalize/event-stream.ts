@@ -85,9 +85,12 @@ const readName = (value: unknown): Option.Option<string> => Result.getSuccess(st
  * with the name of the one event that follows it. Any other member refuses the form.
  */
 type StreamRole =
-	| Readonly<{ retryWhen: RetryWhen; role: "error" }>
-	| Readonly<{ next: string; role: "ready" }>
-	| Readonly<{ role: "end" | "error" | "ready" }>
+	| Readonly<{ _tag: "RetriedError"; retryWhen: RetryWhen }>
+	| Readonly<{ _tag: "ReadyThen"; next: string }>
+	| Readonly<{ _tag: "End" | "Error" | "Ready" }>
+
+/** Each plain role `x-stream` names, by its tag. */
+const plainRoles = { end: "End", error: "Error", ready: "Ready" } as const
 
 /** A failure role's `retryWhen`: the JSON Pointer into its data and the scalar there that says retrying is safe. */
 const retryWhen: Reader<RetryWhen> = (value) =>
@@ -114,6 +117,8 @@ const streamRole: Reader<StreamRole> = union([
 				},
 				false
 			)
+		).pipe(
+			Result.map(({ retryWhen: when }): StreamRole => ({ _tag: "RetriedError", retryWhen: when }))
 		),
 	(value) =>
 		Result.flatMap(members(value), (object) =>
@@ -122,7 +127,7 @@ const streamRole: Reader<StreamRole> = union([
 				{ next: member(object, "next", string), role: member(object, "role", literal("ready")) },
 				false
 			)
-		),
+		).pipe(Result.map(({ next }): StreamRole => ({ _tag: "ReadyThen", next }))),
 	(value) =>
 		Result.flatMap(members(value), (object) =>
 			struct(
@@ -132,7 +137,7 @@ const streamRole: Reader<StreamRole> = union([
 				},
 				false
 			)
-		)
+		).pipe(Result.map(({ role }): StreamRole => ({ _tag: plainRoles[role] })))
 ])
 
 /** Whether two events' data read alike: both text, both JSON no schema checks, or both JSON one schema checks. */
@@ -143,15 +148,27 @@ const sameData = (left: EventData, right: EventData): boolean =>
  * Whether two rows say the same of their event: its data, its role and its retry rule. A union's derived equivalence
  * cannot be used: a row without a retry rule also matches the member that has one, so the two would compare equal.
  */
-const sameRow = (left: StreamEvent, right: StreamEvent): boolean =>
-	sameData(left.data, right.data) &&
-	left.role === right.role &&
-	("retryWhen" in left
-		? "retryWhen" in right &&
-			left.retryWhen.equals === right.retryWhen.equals &&
-			left.retryWhen.pointer === right.retryWhen.pointer
-		: !("retryWhen" in right)) &&
-	("next" in left ? "next" in right && left.next === right.next : !("next" in right))
+const sameRow = (left: StreamEvent, right: StreamEvent): boolean => {
+	if (left._tag !== right._tag || !sameData(left.data, right.data)) {
+		return false
+	}
+
+	switch (left._tag) {
+		case "RetriedError":
+			return (
+				right._tag === "RetriedError" &&
+				left.retryWhen.equals === right.retryWhen.equals &&
+				left.retryWhen.pointer === right.retryWhen.pointer
+			)
+		case "ReadyThen":
+			return right._tag === "ReadyThen" && left.next === right.next
+		case "Item":
+		case "End":
+		case "Error":
+		case "Ready":
+			return true
+	}
+}
 
 /**
  * The schema at a key after its references, and its node.
@@ -246,10 +263,10 @@ const dataOf = (resolution: Resolution, branch: CanonicalKey): EventData =>
 	)
 
 /** The roles of `x-stream` a branch's data may be text under: every form but a failure with its retry rule. */
-type PlainRole = Exclude<StreamRole, { readonly retryWhen: unknown }>
+type PlainRole = Exclude<StreamRole, { readonly _tag: "RetriedError" }>
 
 /** The failure role with its retry rule, which only JSON data carries. */
-type RetryRole = Extract<StreamRole, { readonly retryWhen: unknown }>
+type RetryRole = Extract<StreamRole, { readonly _tag: "RetriedError" }>
 
 /** JSON event data: JSON no schema checks, or JSON its `contentSchema` checks. */
 type JsonData = Exclude<EventData, "text">
@@ -260,12 +277,19 @@ type JsonData = Exclude<EventData, "text">
  */
 type BranchReading =
 	| Readonly<{
+			_tag: "Plain"
 			at: CanonicalKey
 			name: Option.Option<string>
 			data: EventData
 			role: Option.Option<PlainRole>
 	  }>
-	| Readonly<{ at: CanonicalKey; name: Option.Option<string>; data: JsonData; retry: RetryRole }>
+	| Readonly<{
+			_tag: "Retried"
+			at: CanonicalKey
+			name: Option.Option<string>
+			data: JsonData
+			retry: RetryRole
+	  }>
 
 const readBranch = (
 	resolution: Resolution,
@@ -287,39 +311,35 @@ const readBranch = (
 		return Result.fail({ at, code: "MED-18/stream-role-unnamed" })
 	}
 
-	if (Option.isNone(read) || !("retryWhen" in read.value)) {
+	if (Option.isNone(read) || read.value._tag !== "RetriedError") {
 		return Result.succeed({
+			_tag: "Plain",
 			at: branch,
 			name,
 			data,
-			role: Option.filter(read, (role): role is PlainRole => !("retryWhen" in role))
+			role: Option.filter(read, (role): role is PlainRole => role._tag !== "RetriedError")
 		})
 	}
 
 	return data === "text"
 		? Result.fail({ at, code: "MED-18/stream-retry-not-json" })
-		: Result.succeed({ at: branch, name, data, retry: read.value })
+		: Result.succeed({ _tag: "Retried", at: branch, name, data, retry: read.value })
 }
 
 /** The contract's row of a branch read under the name `name`. */
 const rowOf = (name: string, reading: BranchReading): StreamEvent => {
-	if ("retry" in reading) {
-		return {
-			data: reading.data,
-			name,
-			retryWhen: reading.retry.retryWhen,
-			role: reading.retry.role
-		}
+	if (reading._tag === "Retried") {
+		return { _tag: "RetriedError", data: reading.data, name, retryWhen: reading.retry.retryWhen }
 	}
 
 	const { data } = reading
 
 	return Option.match(reading.role, {
-		onNone: () => ({ data, name, role: "item" }),
-		onSome: (role) =>
-			"next" in role
-				? { data, name, next: role.next, role: role.role }
-				: { data, name, role: role.role }
+		onNone: (): StreamEvent => ({ _tag: "Item", data, name }),
+		onSome: (role): StreamEvent =>
+			role._tag === "ReadyThen"
+				? { _tag: "ReadyThen", data, name, next: role.next }
+				: { _tag: role._tag, data, name }
 	})
 }
 
@@ -367,7 +387,7 @@ export const readEventContract = (
 	const events = Arr.dedupeWith(rows, (left, right) => left.name === right.name)
 	const strays = Arr.findFirst(
 		named,
-		([, row]) => "next" in row && !Arr.some(events, (event) => event.name === row.next)
+		([, row]) => row._tag === "ReadyThen" && !Arr.some(events, (event) => event.name === row.next)
 	)
 	if (Option.isSome(strays)) {
 		return Result.fail({

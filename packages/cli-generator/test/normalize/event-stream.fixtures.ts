@@ -345,25 +345,28 @@ const dataOf = (schema: ItemSchema, written: Branch, index: number): Row["data"]
 	}
 }
 
+/** The row each plain `x-stream` role gives. */
+const roleTags = { end: "End", error: "Error", ready: "Ready" } as const
+
 /** A named branch's row. */
 const rowOf = (schema: ItemSchema, written: Branch, index: number, name: string): Row => {
 	const data = dataOf(schema, written, index)
 	switch (written.role.kind) {
 		case "none":
-			return { data, name, role: "item" }
+			return { _tag: "Item", data, name }
 		case "role":
-			return { data, name, role: written.role.role }
+			return { _tag: roleTags[written.role.role], data, name }
 		case "retry":
 			return {
+				_tag: "RetriedError",
 				data: data === "text" ? "json" : data,
 				name,
-				retryWhen: { equals: written.role.equals, pointer: formatPointer(["error", "retry"]) },
-				role: "error"
+				retryWhen: { equals: written.role.equals, pointer: formatPointer(["error", "retry"]) }
 			}
 		case "next":
-			return { data, name, next: written.role.next, role: "ready" }
+			return { _tag: "ReadyThen", data, name, next: written.role.next }
 		case "malformed":
-			return { data, name, role: "item" }
+			return { _tag: "Item", data, name }
 	}
 }
 
@@ -388,13 +391,12 @@ const sameRow = (left: Row, right: Row): boolean =>
 	(typeof left.data === "string" || typeof right.data === "string"
 		? left.data === right.data
 		: left.data.json === right.data.json) &&
-	left.role === right.role &&
-	("retryWhen" in left
-		? "retryWhen" in right &&
-			left.retryWhen.equals === right.retryWhen.equals &&
+	left._tag === right._tag &&
+	(left._tag === "RetriedError" && right._tag === "RetriedError"
+		? left.retryWhen.equals === right.retryWhen.equals &&
 			left.retryWhen.pointer === right.retryWhen.pointer
-		: !("retryWhen" in right)) &&
-	("next" in left ? "next" in right && left.next === right.next : !("next" in right))
+		: true) &&
+	(left._tag === "ReadyThen" && right._tag === "ReadyThen" ? left.next === right.next : true)
 
 /** The specification of the reading, over the generated branches. */
 export const expectedOf = (schema: ItemSchema): Expected => {
@@ -433,7 +435,7 @@ export const expectedOf = (schema: ItemSchema): Expected => {
 	const rows: ReadonlyArray<Row> = Arr.map(named, (each) => each.row)
 	const events = Arr.dedupeWith(rows, (left, right) => left.name === right.name)
 	const stray = Arr.findFirst(named, ({ row }) => {
-		if (!("next" in row)) {
+		if (row._tag !== "ReadyThen") {
 			return false
 		}
 		const { next } = row
@@ -571,7 +573,7 @@ export const readingFeatures = (
 			"retry rule read",
 			expected.kind === "contract" &&
 				Option.exists(expected.contract, (contract) =>
-					Arr.some(contract.events, (event) => "retryWhen" in event)
+					Arr.some(contract.events, (event) => event._tag === "RetriedError")
 				)
 		],
 		[
@@ -592,7 +594,7 @@ export const readingFeatures = (
 			"ready role with its next event",
 			expected.kind === "contract" &&
 				Option.exists(expected.contract, (contract) =>
-					Arr.some(contract.events, (event) => "next" in event)
+					Arr.some(contract.events, (event) => event._tag === "ReadyThen")
 				)
 		],
 		[

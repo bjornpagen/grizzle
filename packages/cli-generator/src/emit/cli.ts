@@ -1978,10 +1978,7 @@ const followsOf = (operation: Operation): boolean =>
 		Arr.filter(operation.responses, (response) => matchesSuccess(response.key)),
 		(response) =>
 			Arr.some(response.alternatives, (alternative) =>
-				Arr.some(
-					alternative.events?.events ?? [],
-					(event) => event.role === "ready" && !("next" in event)
-				)
+				Arr.some(alternative.events?.events ?? [], (event) => event._tag === "Ready")
 			)
 	)
 

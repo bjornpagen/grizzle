@@ -172,7 +172,7 @@ const streamOf = (home: ReadonlyArray<string>): ResponseCase => ({
 			codec: "sse",
 			encoding: [],
 			events: {
-				events: [{ data: "text", name: "tick", role: "item" }],
+				events: [{ _tag: "Item", data: "text", name: "tick" }],
 				otherwise: { _tag: "Closed" }
 			},
 			mediaType: fixedMediaRange("text/event-stream"),

@@ -197,9 +197,28 @@ export type RetryWhen = Readonly<{ equals: string | number | boolean; pointer: J
  * the stream; `error` ends it with a failure, retried only when its JSON data holds `retryWhen`'s value.
  */
 export type StreamEvent =
-	| Readonly<{ data: JsonData; name: string; retryWhen: RetryWhen; role: "error" }>
-	| Readonly<{ data: EventData; name: string; next: string; role: "ready" }>
-	| Readonly<{ data: EventData; name: string; role: "end" | "error" | "item" | "ready" }>
+	| Readonly<{ _tag: "Item"; data: EventData; name: string }>
+	| Readonly<{ _tag: "End"; data: EventData; name: string }>
+	| Readonly<{ _tag: "Error"; data: EventData; name: string }>
+	| Readonly<{ _tag: "RetriedError"; data: JsonData; name: string; retryWhen: RetryWhen }>
+	| Readonly<{ _tag: "Ready"; data: EventData; name: string }>
+	| Readonly<{ _tag: "ReadyThen"; data: EventData; name: string; next: string }>
+
+/** The role the runtime reads an event's row by: an item, the stream's end, a failure, or the initial state's end. */
+export const streamRoleOf = (event: StreamEvent): "end" | "error" | "item" | "ready" => {
+	switch (event._tag) {
+		case "Item":
+			return "item"
+		case "End":
+			return "end"
+		case "Error":
+		case "RetriedError":
+			return "error"
+		case "Ready":
+		case "ReadyThen":
+			return "ready"
+	}
+}
 
 /**
  * What an event of a type the contract does not name is: a violation of a `Closed` contract, whose union names every

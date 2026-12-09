@@ -1229,8 +1229,9 @@ export const grizzleFollowsLiveReadsAlone = property.explore(
 		kills: [
 			{
 				file: "packages/cli-generator/src/emit/cli.ts",
-				original: '\t\t\t\t\t(event) => event.role === "ready" && !("next" in event)',
-				replacement: '\t\t\t\t\t(event) => event.role === "ready"',
+				original: '(alternative.events?.events ?? [], (event) => event._tag === "Ready")',
+				replacement:
+					'(alternative.events?.events ?? [], (event) => event._tag === "Ready" || event._tag === "ReadyThen")',
 				why: "Every command whose stream names a ready offers --follow, an answered read's too, whose stream ends at its ready: answered treated as live; the property fails."
 			}
 		]

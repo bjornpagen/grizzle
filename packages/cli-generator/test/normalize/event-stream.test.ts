@@ -95,9 +95,9 @@ export const eventContract = property.explore(itemSpace, {
 		{
 			file: "packages/cli-generator/src/normalize/event-stream.ts",
 			original:
-				'([, row]) => "next" in row && !Arr.some(events, (event) => event.name === row.next)',
+				'([, row]) => row._tag === "ReadyThen" && !Arr.some(events, (event) => event.name === row.next)',
 			replacement:
-				'([, row]) => "next" in row && !Arr.some(events, (event) => event.name === row.next) && false',
+				'([, row]) => row._tag === "ReadyThen" && !Arr.some(events, (event) => event.name === row.next) && false',
 			why: "A ready role's `next` that names no event of the contract is accepted, so the lifecycle waits for an event that never comes; the property fails."
 		},
 		{

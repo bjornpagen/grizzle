@@ -56,7 +56,7 @@ import {
 	UnsupportedParameter
 } from "#emit/reasons.ts"
 import { defsKeyOf } from "#model/defs-ref.ts"
-import { oauthFlowKinds, responseKeyText } from "#model/entities.ts"
+import { oauthFlowKinds, responseKeyText, streamRoleOf } from "#model/entities.ts"
 import type {
 	Api,
 	EncodingRule,
@@ -391,29 +391,41 @@ const eventDataExpr = (
  * follows it when it has one, its role.
  */
 const eventRowExpr = (event: EventContract["events"][number], data: Expr): Expr =>
-	obj([
-		["data", data],
-		...("retryWhen" in event
-			? ([
-					[
-						"retryWhen",
-						obj([
-							[
-								"equals",
-								typeof event.retryWhen.equals === "string"
-									? str(event.retryWhen.equals)
-									: typeof event.retryWhen.equals === "number"
-										? num(event.retryWhen.equals)
-										: bool(event.retryWhen.equals)
-							],
-							["pointer", str(event.retryWhen.pointer)]
-						])
-					]
-				] as const)
-			: []),
-		...("next" in event ? ([["next", str(event.next)]] as const) : []),
-		["role", str(event.role)]
-	])
+	obj([["data", data], ...eventRowFields(event), ["role", str(streamRoleOf(event))]])
+
+/** The fields an event's row holds by its role beside its data and role: a retry rule, or the one event after it. */
+const eventRowFields = (
+	event: EventContract["events"][number]
+): readonly (readonly [string, Expr])[] => {
+	switch (event._tag) {
+		case "RetriedError": {
+			const { equals, pointer } = event.retryWhen
+			const value =
+				typeof equals === "string"
+					? str(equals)
+					: typeof equals === "number"
+						? num(equals)
+						: bool(equals)
+
+			return [
+				[
+					"retryWhen",
+					obj([
+						["equals", value],
+						["pointer", str(pointer)]
+					])
+				]
+			]
+		}
+		case "ReadyThen":
+			return [["next", str(event.next)]]
+		case "Item":
+		case "End":
+		case "Error":
+		case "Ready":
+			return []
+	}
+}
 
 /**
  * An event contract as the runtime's `EventContract` holds it: its rows by event name, and what other events are.
