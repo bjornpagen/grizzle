@@ -8,7 +8,8 @@ import { formatOf } from "#compiler/core/format.ts"
 /**
  * A committed snapshot's two files as `grizzle check`, `grizzle generate` and `grizzle names` read them: a
  * snapshot.json of another format than this grizzle's (core/format.ts formatOf, the format's number and the record's
- * shape), one that records none, the format before this grizzle's or the one after it, or the number alone, as a draft
+ * shape), one that records none, the format before this grizzle's or the one after it (holding a canonical tag no
+ * reviver of this grizzle's reads among them), or the number alone, as a draft
  * of d76a61066 records it, is check's snapshotFormat finding alone, carrying the format it records and this grizzle's,
  * its fix the installation drafted afresh, and generate and names refuse it at the stage format, writing nothing
  * (cli/committed.ts SnapshotFormat, the one refusal every command reads); a manifest.json sealed under a domain that
@@ -48,18 +49,20 @@ import {
 	formatlessSealed,
 	formatCommits,
 	formatThree,
-	formatted
+	formatted,
+	laterTagged
 } from "#test/unit/cli/manifest.fixtures.ts"
 
 /** A snapshot.json of another format is check's format finding, carrying the formats, which generate and names refuse at the stage format writing nothing; a seal naming no format and a hand edit read as no snapshot; and a record not the compile's is check's finding, which generate writes back drafting no folder. */
 export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEditReadsAsNoSnapshotAndARecordNotTheCompilesIsWrittenBack =
 	property.exhaust(commitSpace, {
-		box: "snapshot.json of no format, of the format before this grizzle's and of the one after it, a draft of format 3, manifest.json under the earlier seal's domain, a record sealed again over an edit, that edit under the draft's seal, snapshot.json's derived facts and manifest.json's report edited under it, and d76a61066's draft, of this format's number and relabelled with this grizzle's format",
+		box: "snapshot.json of no format, of the format before this grizzle's and of the one after it, one of them holding a later format's tag, a draft of format 3, manifest.json under the earlier seal's domain, a record sealed again over an edit, that edit under the draft's seal, snapshot.json's derived facts and manifest.json's report edited under it, and d76a61066's draft, of this format's number and relabelled with this grizzle's format",
 		needs: { baseNeed },
 		situations: [
 			"format none",
 			"the format before",
 			"the format after",
+			"a later format's tag",
 			"a format 3 draft",
 			"a seal naming no format",
 			"a record not the compile's",
@@ -87,6 +90,8 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 							case "the format before":
 							case "the format after":
 								return { snapshot: formatted(snapshot, formatCommits[commit]), manifest }
+							case "a later format's tag":
+								return { snapshot: laterTagged(snapshot), manifest }
 							case "a format 3 draft":
 								return formatThree(snapshot, manifest)
 							case "a seal naming no format":
@@ -119,6 +124,7 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 						commit === "format none" ||
 						commit === "the format before" ||
 						commit === "the format after" ||
+						commit === "a later format's tag" ||
 						commit === "a format 3 draft" ||
 						commit === "a d76a61066 draft"
 					) {
@@ -181,16 +187,25 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/core/format.ts",
-				original: "\trecorded === formatOf[file]",
-				replacement: "\trecorded === formatOf[file] || recorded === artifactFormat",
+				file: "packages/engine/src/core/formatted.ts",
+				original: "\treturn format === formatOf[file]",
+				replacement:
+					"\treturn format === formatOf[file] || format === Number.parseInt(formatOf[file], 10)",
 				why: "A file recording the format's number alone accepted, as format 8 recorded it: d76a61066's draft passes the format check, so check meets it as an unreadable record, whose fix restores it from git, where it is a format this grizzle drafts afresh."
 			},
 			{
-				file: "packages/engine/src/deploy/snapshot/read.ts",
-				original: '\tif (!isFormatOf("snapshot", format)) {',
-				replacement: "\tif (false) {",
+				file: "packages/engine/src/core/formatted.ts",
+				original: "\treturn format === formatOf[file]",
+				replacement: "\treturn true",
 				why: "A snapshot.json that records no format, as an earlier grizzle wrote it, or another, is joined as this grizzle's, so check passes it and generate drafts from it."
+			},
+			{
+				file: "packages/engine/src/ir/format-codec.ts",
+				original:
+					"\tResult.flatMap(parsedJson(text), (json) =>\n\t\tResult.flatMap(formattedValue(file, json), (envelope) =>",
+				replacement:
+					"\tResult.flatMap(decodeFormat(text), (json) =>\n\t\tResult.flatMap(formattedValue(file, json), (envelope) =>",
+				why: "A formatted file revived before its format is read, as snapshot.json and meta.json were before neon-r2 bnd-artifacts#5: one of a later format holding a tag this grizzle has no reviver of is refused as an unreadable canonical text, never by its format, so check finds unreadableSnapshot, whose fix restores it from git, where it is a format this grizzle drafts afresh."
 			},
 			{
 				file: "packages/grizzle/src/cli/committed.ts",

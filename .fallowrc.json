@@ -330,6 +330,7 @@
 					"packages/engine/src/core/digest.ts",
 					"packages/engine/src/core/errors.ts",
 					"packages/engine/src/core/format.ts",
+					"packages/engine/src/core/formatted.ts",
 					"packages/engine/src/core/host.ts",
 					"packages/engine/src/core/integers.ts",
 					"packages/engine/src/core/loc.ts",

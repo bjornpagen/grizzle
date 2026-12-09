@@ -1,8 +1,8 @@
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { type Path, Refusal } from "#compiler/core/canonical.ts"
-import { CompileError, formatRefused, malformedArtifact, within } from "#compiler/core/errors.ts"
-import { formatKey, isFormatOf } from "#compiler/core/format.ts"
+import { CompileError, malformedArtifact, within } from "#compiler/core/errors.ts"
+import { formattedValue } from "#compiler/core/formatted.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
 import type { Identifier, SchemaFingerprint } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -174,13 +174,11 @@ export interface DecodedSnapshot extends Omit<ServedSnapshot, "base" | "above"> 
 
 /** `json`, the JSON value an import of snapshot.json yields, decoded once (DecodedSnapshot). */
 export const decodedSnapshot = (json: unknown): Result.Result<DecodedSnapshot, CompileError> => {
-	if (!isRecord(json)) {
-		return Result.err(malformedArtifact("snapshot", [], "a snapshot.json's JSON form, a record"))
+	const formatted = formattedValue("snapshot", json)
+	if (!formatted.ok) {
+		return formatted
 	}
-	if (!isFormatOf("snapshot", json[formatKey])) {
-		return Result.err(formatRefused("snapshot", json[formatKey]))
-	}
-	const served = trusted<ServedJson>(json)
+	const served = trusted<ServedJson>(formatted.value)
 	const derived = servedDerived(served.derived)
 	if (!derived.ok) {
 		return derived

@@ -8,18 +8,17 @@ import { nominal } from "#compiler/core/brand.ts"
 import { catchRefusal, everyProperty, unwrap } from "#compiler/core/canonical.ts"
 import {
 	type CompileError,
-	formatRefused,
 	malformedArtifact,
 	malformedDescription,
 	unsupported
 } from "#compiler/core/errors.ts"
 import { digest } from "#compiler/core/fingerprint.ts"
-import { formatKey, formatOf, isFormatOf } from "#compiler/core/format.ts"
+import { formatKey, formatOf } from "#compiler/core/format.ts"
+import type { Formatted } from "#compiler/core/formatted.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { int4Max } from "#compiler/core/integers.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareNumbers, mapInput } from "#compiler/core/order.ts"
-import { isRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import {
@@ -41,7 +40,7 @@ import {
 } from "#compiler/deploy/render/markers.ts"
 import { writeJsonText } from "#compiler/deploy/snapshot/read.ts"
 import { daysInMonth } from "#compiler/ir/date.ts"
-import { decodeFormat } from "#compiler/ir/format-codec.ts"
+import { decodeFormatted } from "#compiler/ir/format-codec.ts"
 import type { ConstraintLaws } from "#compiler/ir/products.ts"
 
 export const metaFileName = "meta.json"
@@ -862,17 +861,10 @@ const unsealed = (): CompileError =>
 		"a migration's meta.json whose recorded seal is its meta's: this one was edited by hand"
 	)
 
-/** The meta a revived meta.json holds: `{ format, meta, seal }`, refused at its format where it records another than
- * this grizzle's, or none (core/format.ts formatOf), then the meta trusted once the recorded seal is its own
- * (metaSeal), which is total over any value, its files as generate proved them (RecordedFiles). Anything else is
- * refused before its meta is read. */
-const sealedMeta = (file: unknown): Result.Result<MigrationMeta, CompileError> => {
-	if (!isRecord(file)) {
-		return Result.err(unsealed())
-	}
-	if (!isFormatOf("meta", file[formatKey])) {
-		return Result.err(formatRefused("meta", file[formatKey]))
-	}
+/** The meta a revived meta.json of this grizzle's format holds, `{ format, meta, seal }`: trusted once the recorded seal
+ * is its own (metaSeal), which is total over any value, its files as generate proved them (RecordedFiles), and refused
+ * before its meta is read otherwise. */
+const sealedMeta = (file: Formatted<"meta">): Result.Result<MigrationMeta, CompileError> => {
 	const meta = file["meta"]
 	const computed = metaSeal(meta)
 	return computed.ok && computed.value === file["seal"]
@@ -880,11 +872,12 @@ const sealedMeta = (file: unknown): Result.Result<MigrationMeta, CompileError> =
 		: Result.err(unsealed())
 }
 
-/** A folder's meta.json as writeMeta writes it: its JSON parsed and its canonical tags revived (decodeFormat), then its
- * meta trusted once its format is this grizzle's and its seal holds (sealedMeta). A meta.json of another format, or
- * edited or corrupted outside grizzle, is refused before anything reads its meta. */
+/** A folder's meta.json as writeMeta writes it: its JSON parsed, refused at its format where it records another than
+ * this grizzle's, or none, before any tag of it is revived (ir/format-codec.ts decodeFormatted), then its meta trusted
+ * once its seal holds (sealedMeta). A meta.json of another format, or edited or corrupted outside grizzle, is refused
+ * before anything reads its meta. */
 export const decodeMeta = (text: TextChunks): Result.Result<MigrationMeta, CompileError> =>
-	Result.flatMap(decodeFormat(text), sealedMeta)
+	Result.flatMap(decodeFormatted("meta", text), sealedMeta)
 
 /** A sealed meta (decodeMeta) as its readers read it: what its form alone does not say. A custom migration's one
  * snapshot is its own field; a drafted folder's files read as its decision record (decisionRecord), proved where

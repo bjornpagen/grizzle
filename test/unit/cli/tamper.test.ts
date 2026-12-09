@@ -148,9 +148,9 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 				why: "A lone part is read as its file whole, so a migration file renamed as one is read as the file and nothing is refused."
 			},
 			{
-				file: "packages/engine/src/deploy/render/folder.ts",
-				original: '\tif (!isFormatOf("meta", file[formatKey])) {',
-				replacement: "\tif (false) {",
+				file: "packages/engine/src/core/formatted.ts",
+				original: "\treturn format === formatOf[file]",
+				replacement: "\treturn true",
 				why: "A meta.json of another format is read as far as its seal, which refuses the one the format before wrote as a hand edit: generate refuses it at the stage snapshot, and check finds unreadableMeta, whose fix restores it from git, where it is a format this grizzle drafts afresh."
 			},
 			{

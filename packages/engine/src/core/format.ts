@@ -67,10 +67,6 @@ export const formatOf: { readonly [F in FormattedFile]: string } = {
 	served: `${artifactFormat}:${recordShapes.served}`
 }
 
-/** Whether `file`'s recorded format, as read, is this grizzle's (formatOf). */
-export const isFormatOf = (file: FormattedFile, recorded: unknown): boolean =>
-	recorded === formatOf[file]
-
 /**
  * What a file records of its format, as read and never trusted: none, where it holds no format member, or a value, by
  * its JSON text (`0`, `2`, any value a hand edit left there).
@@ -91,9 +87,8 @@ const purgeAndRegenerate =
 	"purge and regenerate: drop the installation (grizzle uninstall), empty its migrations directory, then run grizzle generate, which drafts the schema afresh in this grizzle's format, and grizzle migrate: no grizzle reads another format's records"
 
 /**
- * Each formatted file's refusal of a format other than this grizzle's, and its fix: the one text the engine's readers
- * refuse by (deploy/snapshot/read.ts joinedSnapshot and served.ts servedSnapshot for a snapshot, deploy/render/folder.ts
- * decodeMeta for a meta.json, served/json.ts servedFile for a served file) and the command line prints
+ * Each formatted file's refusal of a format other than this grizzle's, and its fix: the one text every formatted
+ * file's envelope refuses by (ir/format-codec.ts formattedValue) and the command line prints
  * (the shell's cli/refusals.ts): purge and regenerate. No grizzle converts a committed snapshot or a meta.json of
  * another format: its installation is dropped and drafted afresh by this grizzle; a served file is written again.
  */

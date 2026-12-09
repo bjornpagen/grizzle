@@ -118,9 +118,9 @@ export const snapshotJsonReadsBackAsTheSnapshotWrittenOfTheSameFingerprintWhatev
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/deploy/snapshot/served.ts",
-				original: '\tif (!isFormatOf("snapshot", json[formatKey])) {',
-				replacement: "\tif (false) {",
+				file: "packages/engine/src/core/formatted.ts",
+				original: "\treturn format === formatOf[file]",
+				replacement: "\treturn true",
 				why: "An application serves a snapshot.json of no format, or of another, as this grizzle's."
 			},
 			{

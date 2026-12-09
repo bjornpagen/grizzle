@@ -1,9 +1,10 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { catchRefusal, everyProperty, type Json, toJson } from "#compiler/core/canonical.ts"
-import { formatRefused, malformedArtifact, type CompileError } from "#compiler/core/errors.ts"
+import { malformedArtifact, type CompileError } from "#compiler/core/errors.ts"
 import { digest, ownedDigest } from "#compiler/core/fingerprint.ts"
-import { formatKey, isFormatOf } from "#compiler/core/format.ts"
+import { formatKey } from "#compiler/core/format.ts"
+import type { Formatted } from "#compiler/core/formatted.ts"
 import {
 	SchemaFingerprint as toSchemaFingerprint,
 	type SchemaFingerprint
@@ -159,23 +160,18 @@ const unjoined = (file: string, at: ReadonlyArray<string>, what: string): Compil
  * The JSON form of a whole snapshot from the JSON values of its two files, the layout writeSnapshot writes undone:
  * manifest.json's members and snapshot.json's, which share none, each roster's codes put back into the record of the
  * theory manifest.json holds for it, manifest.json's seal and report and snapshot.json's derived runtime facts set apart
- * from the snapshot. A pair that does not join so, or of another format than this grizzle's, is refused as MalformedArtifact;
- * what joins is trusted only once its seal holds over the whole (the shell's boundary/snapshot.ts).
+ * from the snapshot. snapshot.json is read of this grizzle's format alone (ir/format-codec.ts decodeFormatted). A pair
+ * that does not join so is refused as MalformedArtifact; what joins is trusted only once its seal holds over the whole
+ * (the shell's boundary/snapshot.ts).
  */
 export const joinedSnapshot = (
-	runtime: unknown,
+	runtime: Formatted<"snapshot">,
 	migration: unknown
 ): Result.Result<JoinedSnapshot, CompileError> => {
-	if (!isRecord(runtime)) {
-		return Result.err(unjoined(snapshotFileName, [], "holding an object"))
-	}
 	if (!isRecord(migration)) {
 		return Result.err(unjoined(manifestFileName, [], "holding an object"))
 	}
-	const { [formatKey]: format, rosters, derived, ...served } = runtime
-	if (!isFormatOf("snapshot", format)) {
-		return Result.err(formatRefused("snapshot", format))
-	}
+	const { [formatKey]: _format, rosters, derived, ...served } = runtime
 	const theory = migration["theory"]
 	const relations = isRecord(theory) ? theory["relations"] : undefined
 	if (!isRecord(rosters)) {

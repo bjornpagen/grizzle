@@ -332,9 +332,9 @@ export const aValueOutsideTheModelIsReadAndWrittenNestedToAnyDepthInEveryDirecti
 			},
 			{
 				file: "packages/engine/src/core/canonical.ts",
-				original: "\treturn fromJson(parsed.value, revivers)",
+				original: "\tResult.flatMap(parsedJson(text), (json) => fromJson(json, revivers))",
 				replacement:
-					'\tlet depth = 0\n\tlet deepest = 0\n\tfor (const unit of text.join("")) {\n\t\tdepth += unit === "[" || unit === "{" ? 1 : unit === "]" || unit === "}" ? -1 : 0\n\t\tdeepest = Math.max(deepest, depth)\n\t}\n\tif (deepest > 1000) {\n\t\treturn Result.err(malformedArtifact("canonical", [], "JSON text nested at most 1000 deep"))\n\t}\n\treturn fromJson(parsed.value, revivers)',
+					'\tResult.flatMap(parsedJson(text), (json) => {\n\t\tlet depth = 0\n\t\tlet deepest = 0\n\t\tfor (const unit of text.join("")) {\n\t\t\tdepth += unit === "[" || unit === "{" ? 1 : unit === "]" || unit === "}" ? -1 : 0\n\t\t\tdeepest = Math.max(deepest, depth)\n\t\t}\n\t\treturn deepest > 1000\n\t\t\t? Result.err(malformedArtifact("canonical", [], "JSON text nested at most 1000 deep"))\n\t\t\t: fromJson(json, revivers)\n\t})',
 				why: "decode refuses a text nested more than a thousand brackets deep as a depth; the nesting property fails in its decode direction."
 			}
 		]

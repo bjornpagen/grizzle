@@ -7,14 +7,15 @@ import type { Json } from "#compiler/core/canonical.ts"
 import { artifactFormat, formatKey, formatOf, type RecordedFormat } from "#compiler/core/format.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import { joinedSnapshot, sealedValue, snapshotSeal } from "#compiler/deploy/snapshot/read.ts"
-import { decodeFormat } from "#compiler/ir/format-codec.ts"
+import { decodeFormat, decodeFormatted } from "#compiler/ir/format-codec.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { chunked } from "#test/support/chunked.ts"
 import { digestUnder } from "#test/unit/core/fingerprint.fixtures.ts"
 
 /**
  * What a case commits beside the first draft's other file: a snapshot.json that records no format, or that records the
- * format before this grizzle's or the one after it; both files as a draft of format 3 left them (`formatThree`); a
+ * format before this grizzle's or the one after it, or the one after it holding a canonical tag no reviver of this
+ * grizzle's reads (`a later format's tag`); both files as a draft of format 3 left them (`formatThree`); a
  * manifest.json sealed under a domain that names no format (`manifest`); a record sealed again over an edit no draft
  * reads, so it reads but is not the record the schemas compile to; that edit under the draft's seal, a hand edit;
  * snapshot.json's derived runtime facts or manifest.json's report edited under the draft's seal, each a hand edit of
@@ -27,6 +28,7 @@ const commits = [
 	"format none",
 	"the format before",
 	"the format after",
+	"a later format's tag",
 	"a format 3 draft",
 	"a seal naming no format",
 	"a record not the compile's",
@@ -43,6 +45,7 @@ export const formatCommits = {
 	"format none": { kind: "none" },
 	"the format before": { kind: "recorded", text: String(artifactFormat - 1) },
 	"the format after": { kind: "recorded", text: String(artifactFormat + 1) },
+	"a later format's tag": { kind: "recorded", text: String(artifactFormat + 1) },
 	"a format 3 draft": { kind: "recorded", text: "3" },
 	"a d76a61066 draft": { kind: "recorded", text: String(artifactFormat) }
 } as const satisfies { readonly [C in Commit]?: RecordedFormat }
@@ -66,13 +69,23 @@ export const formatted = (snapshot: string, recorded: RecordedFormat): string =>
 		: jsonText({ ...members, [formatKey]: trustedJson<Json>(recorded.text) })
 }
 
+/**
+ * snapshot.json recording the format after this grizzle's, a member of it a value under a canonical tag no reviver of
+ * this grizzle's reads, as a later format's carrier would be written: refused by its format before any tag is revived.
+ */
+export const laterTagged = (snapshot: string): string =>
+	jsonText({
+		...recordOf(formatted(snapshot, formatCommits["a later format's tag"])),
+		later: "~later:1"
+	})
+
 /** The pair joined: what both files hold whole, the record with the derived facts and the report beside it, which a
  * seal digests (read.ts sealedValue). */
 const joinedValue = (snapshot: string, manifest: string): Readonly<Record<string, unknown>> =>
 	sealedValue(
 		succeeded(
 			joinedSnapshot(
-				succeeded(decodeFormat(chunked(snapshot)), "snapshot.json decodes"),
+				succeeded(decodeFormatted("snapshot", chunked(snapshot)), "snapshot.json decodes"),
 				succeeded(decodeFormat(chunked(manifest)), "manifest.json decodes")
 			),
 			"the pair joins"

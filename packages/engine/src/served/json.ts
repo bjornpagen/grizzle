@@ -14,14 +14,10 @@ import {
 	type TaggedValue,
 	writeArtifactJson
 } from "#compiler/core/canonical.ts"
-import {
-	type CompileError,
-	formatRefused,
-	malformedArtifact,
-	unsupported
-} from "#compiler/core/errors.ts"
+import { type CompileError, malformedArtifact, unsupported } from "#compiler/core/errors.ts"
 import type { RosterDigest } from "#compiler/core/fingerprint.ts"
-import { formatKey, formatOf, isFormatOf } from "#compiler/core/format.ts"
+import { formatKey, formatOf } from "#compiler/core/format.ts"
+import { formattedValue } from "#compiler/core/formatted.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -782,13 +778,16 @@ const revivedOf = <A, E>(result: Result.Result<A, E>, within: Path, text: string
  * `unknown` (the served module's loader declaration), so no program takes a member's type from the file.
  */
 export const servedFile = (json: unknown): Result.Result<ServedFile, CompileError> => {
-	if (!isPlainRecord(json)) {
-		return Result.err(malformedArtifact("served", [], "a served file's JSON form, a record"))
+	const formatted = formattedValue("served", json)
+	if (!formatted.ok) {
+		return formatted
 	}
-	const { [formatKey]: format, [sharedKey]: shared, [rostersKey]: rosters, ...members } = json
-	if (!isFormatOf("served", format)) {
-		return Result.err(formatRefused("served", format))
-	}
+	const {
+		[formatKey]: _format,
+		[sharedKey]: shared,
+		[rostersKey]: rosters,
+		...members
+	} = formatted.value
 	if (!isList(shared)) {
 		return Result.err(
 			malformedArtifact(

@@ -2450,19 +2450,22 @@ export const fromJson = (
 ): Result.Result<unknown, CompileError> => catchRefusal(() => new Revive(revivers).of(value))
 
 /**
- * Parses canonical (or any JSON) text, a file's, held as its chunks and read as JSON.parse reads the text they make
- * (grizzle-text readJson), and restores tagged values.
+ * Parses JSON text, a file's, held as its chunks and read as JSON.parse reads the text they make (grizzle-text
+ * readJson), restoring no tag: refused as MalformedArtifact where it is no JSON.
  */
+export const parsedJson = (text: TextChunks): Result.Result<unknown, CompileError> => {
+	const parsed = readJson(text)
+	return parsed.ok
+		? Result.ok(parsed.value)
+		: Result.err(malformedArtifact("canonical", [], "JSON text"))
+}
+
+/** Parses canonical (or any JSON) text, a file's (parsedJson), and restores tagged values. */
 export const decode = (
 	text: TextChunks,
 	revivers: Revivers
-): Result.Result<unknown, CompileError> => {
-	const parsed = readJson(text)
-	if (!parsed.ok) {
-		return Result.err(malformedArtifact("canonical", [], "JSON text"))
-	}
-	return fromJson(parsed.value, revivers)
-}
+): Result.Result<unknown, CompileError> =>
+	Result.flatMap(parsedJson(text), (json) => fromJson(json, revivers))
 
 /**
  * The canonical text under `options` of a value the compiler owns, which encodes by construction: a decoded or
