@@ -110,7 +110,7 @@ import {
 	type SnapshotLaw,
 	type SnapshotTheory,
 	type SnapshotWriting,
-	writingFacts
+	writingClass
 } from "#compiler/deploy/snapshot/types.ts"
 import type { LawChecks, MigrationCheck, RuleCheck } from "#compiler/deploy/snapshot/violation.ts"
 import {
@@ -4491,7 +4491,7 @@ const noWritings: ReadonlyMap<string, SnapshotWriting> = new Map()
 
 /** Whether a field is a key generation (ir/law.ts FieldWriting keyGenerated), by its record. */
 const isKeyGeneration = (w: SnapshotWriting | undefined): boolean =>
-	w !== undefined && writingFacts[w.kind].keyGeneration
+	w !== undefined && writingClass[w.kind] === "keyGenerated"
 
 /**
  * A table that stands keeps each key generation it holds as it was, refused (UnsupportedOperation) otherwise: a key
@@ -4520,7 +4520,7 @@ const keyGenerationsKept = (
 
 /** Whether a field is grizzle's to write: drawn from the nested arrays, or accumulated on the host. */
 const isDrawn = (w: SnapshotWriting | undefined): boolean =>
-	w !== undefined && writingFacts[w.kind].filled
+	w !== undefined && writingClass[w.kind] === "filled"
 
 /**
  * The field changes of a table with each field the target draws or accumulates otherwise than the previous snapshot

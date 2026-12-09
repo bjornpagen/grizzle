@@ -65,25 +65,24 @@ export type SnapshotWriting =
 	  }
 
 /**
- * What a field written by each kind is to a migration: whether grizzle draws its values again, so its drop loses
- * nothing its caller wrote (`drawnAgain`: every kind but a caller's and an instant, which holds the database's clock at
- * each row's write); whether grizzle writes it from the nested arrays or on the host, by its filler (`filled`: drawn or
- * accumulated); and whether it is a key generation (ir/law.ts FieldWriting keyGenerated).
+ * What a field written by each kind is to a migration, one of four: `retained`, a field whose values only its rows
+ * hold, so its drop loses them (a caller's, and an instant, which holds the database's clock at each row's write);
+ * `derived`, one PostgreSQL or the row's place computes again (a place, a generation); `keyGenerated`, a key
+ * generation (ir/law.ts FieldWriting keyGenerated), computed again as a derived field is, and part of the primary key
+ * every stored row is known by; and `filled`, one grizzle writes from the nested arrays or on the host by its filler
+ * (drawn or accumulated). Every class but `retained` is drawn again, so its drop loses nothing its caller wrote.
  */
-export const writingFacts: {
-	readonly [K in SnapshotWriting["kind"]]: {
-		readonly drawnAgain: boolean
-		readonly filled: boolean
-		readonly keyGeneration: boolean
-	}
-} = {
-	caller: { drawnAgain: false, filled: false, keyGeneration: false },
-	instant: { drawnAgain: false, filled: false, keyGeneration: false },
-	place: { drawnAgain: true, filled: false, keyGeneration: false },
-	generated: { drawnAgain: true, filled: false, keyGeneration: false },
-	keyGenerated: { drawnAgain: true, filled: false, keyGeneration: true },
-	drawn: { drawnAgain: true, filled: true, keyGeneration: false },
-	accumulated: { drawnAgain: true, filled: true, keyGeneration: false }
+export type WritingClass = "retained" | "derived" | "keyGenerated" | "filled"
+
+/** Each writing kind's class (WritingClass). */
+export const writingClass: { readonly [K in SnapshotWriting["kind"]]: WritingClass } = {
+	caller: "retained",
+	instant: "retained",
+	place: "derived",
+	generated: "derived",
+	keyGenerated: "keyGenerated",
+	drawn: "filled",
+	accumulated: "filled"
 }
 
 /** A field of a stored relation as the snapshot records it: its installed column, the digest of its canonical
