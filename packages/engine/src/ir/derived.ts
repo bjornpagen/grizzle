@@ -1,7 +1,7 @@
 import { appendAll, sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { NodeId } from "#compiler/core/ids.ts"
+import type { NodeId, VarId } from "#compiler/core/ids.ts"
 import {
 	assembledDag,
 	CanonicalDigests,
@@ -62,13 +62,174 @@ export interface DerivedRows {
  * claims bind a unit restricts every member of it, each ordinary relation keyed leading with its heading and each
  * stored derived relation it holds, unit-local by its admission, so reading that table at the owner's keys is reading
  * the definition over the world's rows.
+ *
+ * A stored derived table's rows are its definition's over every row, so where the world restricts a relation beneath
+ * it but its own unit's members, a relation of a sealed unit its definition reads by reference among them (ir/unit.ts
+ * StoredUnit `references`), the world holds fewer of its rows than the table does: `tables` gives, by name, the
+ * restrictions of the table's rows beyond its own (`restricted`) that hold exactly the world's, its definition carrying
+ * each restricted relation's unit key to its columns (`carriedRestrictions`), none where nothing beneath it is so
+ * restricted, undefined where its definition carries none, so its rows over the world are its definition's, read in
+ * its place (`tableServes`).
  */
 export interface WorldRows {
 	readonly restricted: ReadonlyMap<string, Restriction>
+	readonly tables: (relation: string) => ReadonlyArray<Restriction> | undefined
 }
 
+/** No restriction: what reality reads every table under. */
+export const noRestrictions: ReadonlyArray<Restriction> = Object.freeze([])
+
 /** Reality's rows: every row of every stored relation. */
-export const realityRows: WorldRows = Object.freeze({ restricted: new Map<string, Restriction>() })
+export const realityRows: WorldRows = Object.freeze({
+	restricted: new Map<string, Restriction>(),
+	tables: () => noRestrictions
+})
+
+/**
+ * Whether the derived relation `relation`'s table serves a read under `rows`: its schema's reading serves it (`rows`
+ * serves), and the world holds a restriction of its rows (WorldRows `tables`). Where the world's rows of it are no
+ * restriction of its table's, a read of it reads its definition over the world's rows in its place (`servedDag`).
+ */
+export const tableServes = (rows: DerivedRows, relation: string): boolean =>
+	rows.serves(relation) && rows.world.tables(relation) !== undefined
+
+/** The restrictions the world reads the stored relation `relation`'s rows under: its own, then its table's beyond it
+ * (WorldRows). */
+const worldRestrictions = (world: WorldRows, relation: string): ReadonlyArray<Restriction> => {
+	const own = world.restricted.get(relation)
+	const beyond = world.tables(relation) ?? noRestrictions
+	return own === undefined ? beyond : [own, ...beyond]
+}
+
+/** The most paths a restricted relation reaches a table's columns along (`carriedRestrictions`), past which the table
+ * is read through its definition. */
+const carriedBound = 64
+
+/** `read` with every field it restricts at the column of the node above that `at` gives it, each restriction once and
+ * at most `carriedBound` of them; undefined where `read` is, where `at` gives a field none, or past the bound. */
+const carriedThrough = (
+	read: ReadonlyArray<Restriction> | undefined,
+	at: (column: string) => string | undefined
+): ReadonlyArray<Restriction> | undefined => {
+	const kept = new Map<string, Restriction>()
+	for (const r of read ?? []) {
+		const lefts = r.on.map((p) => at(p.left))
+		if (lefts.includes(undefined)) {
+			return undefined
+		}
+		const on = mapNonEmpty(r.on, (p, i) => ({
+			left: defined(lefts[i], "a column of each field a carried restriction reads"),
+			right: p.right
+		}))
+		kept.set(JSON.stringify([r.owner.unit, on]), { owner: r.owner, on })
+	}
+	return read === undefined || kept.size > carriedBound ? undefined : [...kept.values()]
+}
+
+/**
+ * The restrictions of the rows of `root`, a checked DAG's node, that the world's reading of each Base beneath it makes,
+ * at `root`'s own columns: what its rows over the world are of its rows over every row, where that is a restriction
+ * (WorldRows `tables`). `world` gives each Base's reading: a live derived relation's definition's root, read in its
+ * place (`definition`), or the restrictions of the rows of the Base's relation the world holds, none where it holds
+ * every row and undefined where what it holds is no restriction of them (`rows`). Each restriction is carried up every
+ * path from its Base to the root, at the column of each node that holds, in every row, the value of the field it
+ * restricts: a region's variable a binding of the field joins, a projection's kept column, a filter's own, a group's
+ * key, so each group's rows are the world's or none is, and a semi-join's, an anti-join's or a difference's left, its
+ * right reading no restricted row. A row of the root is then the world's exactly where each restriction holds at it:
+ * every row it stems from holds each field a restriction reads at the root's column of it. Undefined where a restricted
+ * row reaches the root otherwise: through a constant, a computed column, an aggregate's value, a negation, a take, a
+ * union or any other node, or along more than `carriedBound` paths.
+ */
+export const carriedRestrictions = (
+	root: RelNode,
+	world: {
+		readonly definition: (base: NodeOf<"Base">) => RelNode | undefined
+		readonly rows: (base: NodeOf<"Base">) => ReadonlyArray<Restriction> | undefined
+	}
+): ReadonlyArray<Restriction> | undefined =>
+	new Fold<RelNode, ReadonlyArray<Restriction> | undefined>(function* (node) {
+		switch (node.kind) {
+			case "Base": {
+				const definition = world.definition(node)
+				return definition === undefined ? world.rows(node) : yield definition
+			}
+			case "MatchRegion": {
+				const classOf = regionVarClasses(node)
+				const heading = new Set(node.heading.map((c) => c.name))
+				const columnOf = new Map<VarId, string>()
+				for (const v of node.vars) {
+					if (heading.has(v.name) && !columnOf.has(classOf(v))) {
+						columnOf.set(classOf(v), v.name)
+					}
+				}
+				const read: Array<Restriction> = []
+				for (const o of node.occurrences) {
+					const bound = new Map(o.bindings.map((b) => [b.column, b.var] as const))
+					const carried = carriedThrough(yield o.source, (column) => {
+						const v = bound.get(column)
+						return v === undefined ? undefined : columnOf.get(classOf(v))
+					})
+					if (carried === undefined) {
+						return undefined
+					}
+					appendAll(read, carried)
+				}
+				return carriedThrough(read, (column) => column)
+			}
+			case "ProjectSet": {
+				const kept = new Map<string, string>()
+				for (const o of node.out) {
+					if (
+						o.expr.kind === "column" &&
+						o.expr.column.node === node.input.id &&
+						!kept.has(o.expr.column.name)
+					) {
+						kept.set(o.expr.column.name, o.name)
+					}
+				}
+				return carriedThrough(yield node.input, (column) => kept.get(column))
+			}
+			case "Filter":
+				return yield node.input
+			case "Group": {
+				const keys = new Set(node.keys)
+				return carriedThrough(yield node.input, (column) => (keys.has(column) ? column : undefined))
+			}
+			case "SemiJoin":
+			case "AntiJoin":
+			case "Difference": {
+				const left = yield node.left
+				const right = yield node.right
+				return right?.length === 0 ? left : undefined
+			}
+			case "ApproximateNearest":
+			case "Attach":
+			case "Call":
+			case "Closed":
+			case "Context":
+			case "Delta":
+			case "Forbid":
+			case "InputSet":
+			case "Intersect":
+			case "OrderedResult":
+			case "OrderedSetAggregate":
+			case "Produce":
+			case "Recursive":
+			case "SelfRef":
+			case "Step":
+			case "Take":
+			case "Union":
+			case "Window": {
+				for (const input of edgesOf(node)) {
+					const read = yield input
+					if (read?.length !== 0) {
+						return undefined
+					}
+				}
+				return noRestrictions
+			}
+		}
+	}).of(root)
 
 /**
  * The rows a world holds of one stored relation: those a row of its unit's owner meets at `on`, each pair a field of
@@ -211,7 +372,7 @@ const storedForms = (rows: DerivedRows): ((node: RelNode) => StoredForm | undefi
 		}
 		const digest = forms.of(node)
 		const form = digest.ok ? rows.forms.stored.get(digest.value) : undefined
-		return form !== undefined && rows.serves(form.relation) ? form : undefined
+		return form !== undefined && tableServes(rows, form.relation) ? form : undefined
 	}
 }
 
@@ -232,18 +393,18 @@ const storedForms = (rows: DerivedRows): ((node: RelNode) => StoredForm | undefi
  * so a DAG that reads no derived relation whose table does not serve and no stored form is itself.
  *
  * Every Base it then reads over a stored relation its world restricts (`rows` world), a definition's and a stored form's
- * among them, is read joined with the relation's unit's owner at the fields holding the unit's key: a region of the
- * Base's heading under a label past every label so far, the Base under its own label inside it, its table read as it
- * is, so every reader reads the world's rows of it wherever it stands, a negation's, an aggregate's and a take's among
- * them, and a column reference to the Base names the region. The region's chain starts at the owner, a set the
- * session's claims fix (lower/shapes/share/sites.ts), so the relation is probed at the owner's keys wherever the
- * lowering reads it. Each owner is spliced in once, its own reads read whole: the owner is what the world's rows are
- * the keys of.
+ * among them, is read joined with the owner of each restriction the world reads it under, its own and its table's
+ * beyond it (WorldRows `tables`), at the fields that restriction reads: a region of the Base's heading under a label
+ * past every label so far, the Base under its own label inside it, its table read as it is, so every reader reads the
+ * world's rows of it wherever it stands, a negation's, an aggregate's and a take's among them, and a column reference
+ * to the Base names the region. The region's chain starts at an owner, a set the session's claims fix
+ * (lower/shapes/share/sites.ts), so the relation is probed at the owner's keys wherever the lowering reads it. Each
+ * owner is spliced in once, its own reads read whole: the owner is what the world's rows are the keys of.
  */
 export const servedDag = <R extends Roots>(dag: ValidDag<R>, rows: DerivedRows): ServedDag<R> => {
 	/** Whether the lowering reads `node`, a Base, as its definition. */
 	const replacedBase = (node: NodeOf<"Base">): boolean =>
-		node.relationKind === "derived" && !rows.serves(node.relation)
+		node.relationKind === "derived" && !tableServes(rows, node.relation)
 	const supply = new LabelSupply(dag)
 	const storedFormOf = storedForms(rows)
 	/** Each node read from a stored canonical relation's table in its place, a Base over the table under its label. */
@@ -268,20 +429,22 @@ export const servedDag = <R extends Roots>(dag: ValidDag<R>, rows: DerivedRows):
 	const ownerRoot = (owner: Owning): RelNode =>
 		owners.getOrInsertComputed(owner.unit, () => supply.renamed(owner.dag)(owner.dag.roots[0]))
 	/** Whether the world restricts the relation a Base reads (WorldRows). */
-	const restricts = (relation: string): boolean => rows.world.restricted.has(relation)
+	const restricts = (relation: string): boolean =>
+		worldRestrictions(rows.world, relation).length > 0
 	/** The label of the region each restricted Base is read through, by the Base's label: known before any node is
 	 * rebuilt, as `replaced` is, so a column reference to the Base names the region wherever the fold meets it. */
 	const regionOf = new Map<NodeId, NodeId>()
 	/**
-	 * `node` as its world reads it: a Base over a relation the world restricts read as a region of two occurrences under
-	 * the label `regionOf` gave it, the relation's unit's owner, its head fields bound to the variables of the fields that
-	 * hold the unit's key, and the Base itself, each of its columns bound to a variable of its name; the region's heading
-	 * is the Base's.
+	 * `node` as its world reads it: a Base over a relation the world restricts read as a region under the label
+	 * `regionOf` gave it of an occurrence of each restriction's owner, its head fields bound to the variables of the
+	 * fields the restriction reads, and of the Base itself, each of its columns bound to a variable of its name; the
+	 * region's heading is the Base's.
 	 */
 	const worldBase = (node: RelNode): RelNode => {
-		const restriction = node.kind === "Base" ? rows.world.restricted.get(node.relation) : undefined
+		const restrictions =
+			node.kind === "Base" ? worldRestrictions(rows.world, node.relation) : noRestrictions
 		const label = regionOf.get(node.id)
-		if (restriction === undefined || label === undefined) {
+		if (restrictions.length === 0 || label === undefined) {
 			return node
 		}
 		const vars = node.heading.map((c): VarDecl => ({
@@ -299,12 +462,12 @@ export const servedDag = <R extends Roots>(dag: ValidDag<R>, rows: DerivedRows):
 			scope: supply.scope(),
 			vars,
 			occurrences: [
-				{
+				...restrictions.map((restriction) => ({
 					id: supply.occurrence(),
 					source: ownerRoot(restriction.owner),
 					bindings: restriction.on.map((p) => ({ column: p.right, var: varOf(p.left) })),
 					constants: []
-				},
+				})),
 				{
 					id: supply.occurrence(),
 					source: node,

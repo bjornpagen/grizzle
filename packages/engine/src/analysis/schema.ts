@@ -64,10 +64,12 @@ import { compareStrings, mapInput } from "#compiler/core/order.ts"
 import { CanonicalDigests, type DagDigest, nodeShapes } from "#compiler/ir/dag.ts"
 import {
 	type CanonicalForms,
+	carriedRestrictions,
 	type DerivedRows,
 	formShape,
 	noForms,
 	noneWritten,
+	noRestrictions,
 	type Owning,
 	realityRows,
 	type Restriction,
@@ -360,7 +362,9 @@ type CheckedWorld = RealityWorld | RoleWorld
  * the unit holds restricted to them, each ordinary member (schema/own.ts OwnedUnit members) at the fields that hold the
  * unit's key, and each stored derived relation whose declared unit it is (ir/unit.ts StoredUnit `declared`) at the
  * fields that carry it, unit-local by its admission, so its table at the owner's keys holds its definition's rows over
- * the world. Each field is paired with the owner's head field of the unit's heading at its position.
+ * the world. Each field is paired with the owner's head field of the unit's heading at its position. A stored derived
+ * table that reads a relation so restricted outside its own unit, a member of a sealed unit by reference, is read
+ * under the further restrictions its definition carries (`worldTables`), or through its definition.
  */
 const claimedRows = (role: OwnedRole, base: CheckedSchema): WorldRows => {
 	const restricted = new Map<string, Restriction>()
@@ -397,7 +401,58 @@ const claimedRows = (role: OwnedRole, base: CheckedSchema): WorldRows => {
 			}
 		}
 	}
-	return { restricted }
+	return { restricted, tables: worldTables(base, restricted) }
+}
+
+/**
+ * The restrictions beyond its own (`restricted`) the world reads each stored derived relation's table under, by name
+ * (ir/derived.ts WorldRows `tables`), each worked out where a read first needs it: those its definition as the base
+ * checked it carries to its columns (ir/derived.ts carriedRestrictions), each live derived relation it reads read as
+ * its definition in place, and each stored one by the restrictions the world reads it under, its own and its table's
+ * beyond it. A relation the world restricts by the table's own unit's owner is the table's own restriction where it is
+ * one of the table's holders (ir/unit.ts Unit `holders`), unit-local at that unit, so the table's rows at the owner's
+ * keys are its definition's over that relation's rows there; every other relation the world restricts, a member of a
+ * sealed unit the definition reads by reference (ir/unit.ts StoredUnit `references`), a credit over a package's items
+ * stored at the learner, restricts the table further, at the columns its definition carries the unit's key to, the
+ * credit's package. None for a relation that is no stored derived one, and for every one where the world restricts
+ * nothing.
+ */
+const worldTables = (
+	base: CheckedSchema,
+	restricted: ReadonlyMap<string, Restriction>
+): ((relation: string) => ReadonlyArray<Restriction> | undefined) => {
+	const known = new Map<string, ReadonlyArray<Restriction> | undefined>()
+	const tables = (relation: string): ReadonlyArray<Restriction> | undefined => {
+		if (known.has(relation)) {
+			return known.get(relation)
+		}
+		const holding = base.canonicalNamed(relation)?.holding
+		const own = restricted.get(relation)?.owner.unit
+		const unit = holding?.kind === "stored" ? holding.relation.unit : undefined
+		const holders = new Set(unit?.kind === "unit" ? unit.unit.holders.map((h) => h.relation) : [])
+		const read =
+			holding?.kind !== "stored" || restricted.size === 0
+				? noRestrictions
+				: carriedRestrictions(base.definition(relation).dag.roots[0], {
+						definition: (b) =>
+							b.relationKind === "derived" &&
+							base.canonicalNamed(b.relation)?.holding.kind !== "stored"
+								? base.definition(b.relation).dag.roots[0]
+								: undefined,
+						rows: (b) => {
+							const by = restricted.get(b.relation)
+							const at =
+								by === undefined || (by.owner.unit === own && holders.has(b.relation))
+									? noRestrictions
+									: [by]
+							const beyond = b.relationKind === "derived" ? tables(b.relation) : noRestrictions
+							return beyond === undefined ? undefined : [...at, ...beyond]
+						}
+					})
+		known.set(relation, read)
+		return read
+	}
+	return tables
 }
 
 /** Derived relations in the order a schema checks them: by level, root first, then by name. */

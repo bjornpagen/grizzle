@@ -176,7 +176,11 @@ export const myAssignment = g.query(Sittings).rule((r) => {
   holds it ([Units](schema.md#units)), and every stored derived table the unit holds, unit-local by its admission, so its rows at
   a key are its definition's over the world's. A table keyed otherwise, such as `Grade(number)`, is no member: every
   role reads it whole. A table the schema adds later keyed by `child` joins the world as it joins the lock; none can be
-  left out.
+  left out. A stored derived table of another unit is no member, yet where its definition reads a member by reference
+  ([Derived tables](schema.md#derived-tables)), a learner's credit over the items of a package sealed at founding, its
+  table holds rows the world lacks: a read of it reads the table at the owner's keys of the columns its definition
+  carries the unit's key to, the credit's package, and where it carries the key to none, a negation of the items or a
+  head that projects the package away, reads its definition over the world in its place.
 - **A read is the world's.** `myAssignment` reads `Assignment` and `AssignmentStatus`, a live derived table over the
   student's events, at the student's child: the child is bound nowhere in it, and its every read of a member is a probe
   at the child, inside each derivation too. A count of every `SittingEvent` counts the student's own; a take of the latest

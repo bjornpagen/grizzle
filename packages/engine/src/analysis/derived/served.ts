@@ -12,7 +12,7 @@ import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import type { CheckSession } from "#compiler/check/session.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { CanonicalDigests, nodeScopes, topoOrder } from "#compiler/ir/dag.ts"
-import type { DerivedRows } from "#compiler/ir/derived.ts"
+import { type DerivedRows, tableServes } from "#compiler/ir/derived.ts"
 import type { RelDag } from "#compiler/ir/rel.ts"
 
 /** A served statement's DAG before and after the lowering's reading of its derived relations (ir/derived.ts servedDag),
@@ -35,10 +35,11 @@ export interface ServedCompile {
 /**
  * Holds a served statement to the rule (the header): each closed import of its program that reads no parameter and some
  * relation, and that it still computes after servedDag (a node of `served` under its label that is no Base), is no
- * stored canonical relation's whose table serves the statement. A stored relation's whose holders the statement writes
- * reads its rows as the write left them, never its table, which the write's own COMMIT replaces; a live one's, and a
- * node of no form admission made (an import over a role's query entry, whose rows its claims select), are computed where
- * they stand.
+ * stored canonical relation's whose table serves the statement (ir/derived.ts tableServes). A stored relation's whose
+ * holders the statement writes reads its rows as the write left them, never its table, which the write's own COMMIT
+ * replaces; one whose rows the statement's world holds no restriction of reads its definition over the world; a live
+ * one's, and a node of no form admission made (an import over a role's query entry, whose rows its claims select), are
+ * computed where they stand.
  */
 export const servedDerivations = (s: ServedCompile): void => {
 	const computed = new Set<NodeId>(
@@ -59,7 +60,7 @@ export const servedDerivations = (s: ServedCompile): void => {
 		}
 		const digest = digests.of(node)
 		const relation = digest.ok ? s.schema.formOf(digest.value) : undefined
-		if (relation?.holding.kind === "stored" && s.rows.serves(relation.subject.name)) {
+		if (relation?.holding.kind === "stored" && tableServes(s.rows, relation.subject.name)) {
 			defect(
 				`${s.member} computes ${relation.subject.name}, whose table serves its statement, in its place`
 			)

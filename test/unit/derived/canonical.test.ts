@@ -114,7 +114,7 @@ export const alphaEquivalentSubQueriesNamedOrNotInstallOneTableTheLiveReaderRead
 			{
 				file: "packages/engine/src/ir/derived.ts",
 				original:
-					"\t\treturn form !== undefined && rows.serves(form.relation) ? form : undefined\n",
+					"\t\treturn form !== undefined && tableServes(rows, form.relation) ? form : undefined\n",
 				replacement: "\t\treturn undefined\n",
 				why: "A stored form read where it stands, never from its table: the live relation's read derives the join again at every call."
 			},
