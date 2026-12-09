@@ -536,8 +536,10 @@ holds this section to, member by member:
   the same change, its crossing: one declared, typed step from the format before it to the new one, which carries an
   installed installation's records and data across, run once, explicitly, and recorded like any migration, so the
   crossing is a migration `grizzle migrate` applies in its transactions and the ledger records, and every grizzle
-  after it reads the new format alone. Each crossing is held by the migration fuzzers: an installation at the old
-  format holding data, crossed, has the catalog and rows a fresh install at the new format holding the same data has.
+  after it reads the new format alone. meta.json's shape is fixed: an applied folder is held by its text's digest, so
+  a migration's new facts are derived at migrate time from the snapshot and the folder's own files, never added to
+  meta.json. Each crossing is held by the migration fuzzers: an installation at the old format holding data, crossed,
+  has the catalog and rows a fresh install at the new format holding the same data has.
   A crossing that cannot carry an installation (one whose old records state what the new format cannot) refuses it,
   naming what to migrate first at the old pin, and never drops or rewrites data. The installations this binds are those
   holding valuable data, metis production first, from grizzle 95f9bdfb, its last reinstall; an installation that holds

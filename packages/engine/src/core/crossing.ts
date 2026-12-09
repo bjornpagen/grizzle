@@ -27,9 +27,6 @@ export interface Crossing {
 	readonly from: string
 	/** The format the step's record is of: the next crossing's `from`, or this grizzle's. */
 	readonly to: string
-	/** meta.json's format at that pin, which is this grizzle's: a change of meta.json's shape is no crossing's yet, and
-	 * the roster's test refuses one (crossing.test.ts), since every applied folder's meta.json is read again. */
-	readonly meta: string
 	/** What changed, in words: the commit that moved the shape, and what the step does about it. */
 	readonly change: string
 	/** The record of a committed snapshot at `from` (CrossedRecord), as `to` states it. */
@@ -120,15 +117,20 @@ const offsetZeroIsBarrier = everyNode((node) => {
 	return { ...query, fence: "barrier" }
 })
 
-/** meta.json's format at every crossing's pin, this grizzle's (crossing.test.ts). */
-const metaFormat = "14:63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5"
+/**
+ * meta.json's format, fixed: the one every installation holding data was drafted at, and this grizzle's, which
+ * crossing.test.ts holds core/format.ts formatOf `meta` to. An applied folder is held by the digest of its meta.json's
+ * text, which the ledger records and `grizzle check` and migrate compare every folder's with, so no crossing can write
+ * one again, and no command reads two formats: a migration's new facts are derived at migrate time from the snapshot
+ * and the folder's own files, never added to meta.json.
+ */
+export const metaFormat = "14:63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5"
 
 export const crossings: NonEmptyReadonlyArray<Crossing> = [
 	{
 		pin: "95f9bdfba08bf98724f6552aa61c47d051d5f42b",
 		from: "14:f9e6ff982a0004715a7f40454ea8fa25f1db8d5f29a57c43d4aaa66f93245ffa",
 		to: "14:158171267cd060d3f1ec87fa5cf4dd0f3277d18f190cf0d8d4192f7ddba9e7e2",
-		meta: metaFormat,
 		change:
 			"bd513f8b deleted the compute function rem: a record's compute of fn rem is the compute of fn mod over the same arguments (numeric_mod, the remainder over the integers and numeric alike)",
 		step: remainderIsMod
@@ -137,7 +139,6 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		pin: "bd513f8b9da77e1e109fdde3cbe202e5ccebb99a",
 		from: "14:158171267cd060d3f1ec87fa5cf4dd0f3277d18f190cf0d8d4192f7ddba9e7e2",
 		to: "14:70ae2ca2f836fc5128dce7b4cb9a403eb55c7d35b28a1c4b9ea2c3c92479cc2e",
-		meta: metaFormat,
 		change:
 			"0e8d61fd added the installation's borrow facts to derived.borrows, which generate derives again from its compile: the record is unchanged",
 		step: unchanged
@@ -146,7 +147,6 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		pin: "e57dd178f6972685f6b0e0649ec45f21f4809102",
 		from: "14:70ae2ca2f836fc5128dce7b4cb9a403eb55c7d35b28a1c4b9ea2c3c92479cc2e",
 		to: "14:0c78185b24b3d631c5851a41ddf7be2d8ae33e8d7c0e9a77ec43f919f9412e88",
-		meta: metaFormat,
 		change:
 			"c7d50788 made a compute's scale required of round and trunc: a compute of fn round or trunc that states no scale states scale 0 (round(x) = round(x, 0))",
 		step: integralRoundingScale
@@ -155,7 +155,6 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		pin: "c7d50788add0740a31b3b72790764d24161582c1",
 		from: "14:0c78185b24b3d631c5851a41ddf7be2d8ae33e8d7c0e9a77ec43f919f9412e88",
 		to: "14:73e5ba47a268fea8bf88e6d4e8b676c039e4b0df35151a1697f9b38a9e5de43e",
-		meta: metaFormat,
 		change:
 			"c44d13dc made a query's fence a type of its own (sql/ast.ts Fence): a query whose OFFSET is the literal 0 is fenced by a barrier and states no OFFSET",
 		step: offsetZeroIsBarrier
@@ -164,16 +163,15 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		pin: "c44d13dc126220f5e0b39b112d11188303a2aafb",
 		from: "14:73e5ba47a268fea8bf88e6d4e8b676c039e4b0df35151a1697f9b38a9e5de43e",
 		to: "14:8363cd0dd605be27d76f9d40bf7c2d1dac5f5ae5f48ea96b7a49f63d50bfb89b",
-		meta: metaFormat,
 		change:
 			"lane M-APPLY (iso-borrows#1) gave every rule capture's trigger a twin, the capture of a holder of a stored relation's unit that logs no lock id, which a data step's capture swap runs: a recorded trigger names none, its own function alone",
 		step: capturesAlone
 	}
 ]
 
-/** The crossing from the format `format`, the text a committed snapshot.json records, or none: it is this grizzle's,
- * or one no installation holding data was drafted at. */
-export const crossingFrom = (format: string): CrossingOf => {
+/** The crossing from the format `format`, what a committed snapshot.json's format member holds, or none: it is this
+ * grizzle's, none, or one no installation holding data was drafted at. */
+export const crossingFrom = (format: unknown): CrossingOf => {
 	const at = crossings.findIndex((c) => c.from === format)
 	const first = crossings[at]
 	return first === undefined

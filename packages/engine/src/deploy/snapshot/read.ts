@@ -7,7 +7,6 @@ import {
 	crossed,
 	type Crossing,
 	type CrossedRecord,
-	type CrossingOf,
 	crossingFrom
 } from "#compiler/core/crossing.ts"
 import { malformedArtifact, type CompileError } from "#compiler/core/errors.ts"
@@ -257,13 +256,9 @@ export type DraftedFrom =
  * which the ledger names as the database's snapshot, so the migration drafted from it starts where the database is.
  * Any other format is refused as openSnapshot refuses it.
  */
-/** The crossing of a snapshot.json that records no format text: none. */
-const noCrossing: CrossingOf = { kind: "none" }
-
 export const crossSnapshot = (files: SnapshotFiles): Result.Result<DraftedFrom, CompileError> =>
 	Result.flatMap(parsedFormat(files.snapshot), (json) => {
-		const recorded = isPlainRecord(json) ? json[formatKey] : undefined
-		const crossing = typeof recorded === "string" ? crossingFrom(recorded) : noCrossing
+		const crossing = crossingFrom(isPlainRecord(json) ? json[formatKey] : undefined)
 		if (crossing.kind === "none") {
 			return Result.map(openParsed(json, files.manifest), (committed): DraftedFrom => ({
 				kind: "current",

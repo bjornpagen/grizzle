@@ -555,16 +555,11 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 - **CROSSING-TYPED-LAYOUTS.** A step maps an old record's JSON, and the crossed record is trusted as this format's
   (deploy/snapshot/read.ts crossSnapshot): no type states the old layout. Neon (research/agent-raw/c-format/design):
   a layout type per crossed format, held to its `from` by record-shape, and steps typed from one to the next.
-- **CROSSING-META.** No crossing steps a meta.json: crossing.test.ts refuses any change of its shape. Every applied
-  folder's meta.json is read again by check and migrate, and the ledger records each one's digest, so a meta step needs
-  its own design (applied folders held by their digest alone, or a checkpoint folder), before any meta.json change.
 - **CROSSING-LEDGER-ABI.** A change to the ledger's tables or columns the runner reads or writes (deploy/ledger) cannot
   ride the crossing's ordinary folder: the runner writes the old ledger before and during that folder. None is in
   flight (dca4d587's `started` predates 95f9bdfb). Such a change needs its own crossing step before it lands.
 - **CROSSING-CODEC.** An old pair's seal is checked under its format's domain by this grizzle's canonical writer
   (core/fingerprint.ts snapshotSealAt): a change of the canonical text or its revivers must step the seal too.
-- **CROSSING-COMMAND.** OPEN for Bjorn (Neon finding 4): generate is the one reader of an older format, crossing as it
-  drafts; the alternative is one explicit command that crosses and refuses this grizzle's own format.
 
 ## 2. Test-suite cost with known causes
 

@@ -1,26 +1,27 @@
-import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 /**
  * The crossings of a committed snapshot (core/crossing.ts crossings) are one chain from the oldest format an
  * installation holding data was drafted at to this grizzle's: each crossing steps to the next one's format, the last to
- * this grizzle's (core/format.ts formatOf `snapshot`), and none of them moves meta.json's format, which no crossing
- * steps. So a change of what snapshot.json or manifest.json holds, which moves recordShapes `snapshot`
- * (record-shape.test.ts), leaves the last crossing stepping to a format this grizzle no longer writes until the change
- * adds the crossing from the format it leaves; and a change of meta.json's shape is refused here until one steps it.
+ * this grizzle's (core/format.ts formatOf `snapshot`). So a change of what snapshot.json or manifest.json holds, which
+ * moves recordShapes `snapshot` (record-shape.test.ts), leaves the last crossing stepping to a format this grizzle no
+ * longer writes until the change adds the crossing from the format it leaves. meta.json's format is fixed
+ * (core/crossing.ts metaFormat), since the ledger holds every applied folder by its text's digest: a change of its
+ * shape is refused here. `pnpm check` runs this test (its `formats` task), so no landing breaks the chain.
  *
  * Oracle: core/format.ts formatOf, which record-shape.test.ts holds to the types each file is written from.
  */
+import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { crossings } from "#compiler/core/crossing.ts"
+import { crossings, metaFormat } from "#compiler/core/crossing.ts"
 import { formatOf } from "#compiler/core/format.ts"
 
 /** Each crossing by the format it steps from. */
 const froms = mapNonEmpty(crossings, (c) => c.from)
 
-/** Each crossing steps to the next one's format, the last to this grizzle's, and moves no meta.json's format. */
-export const eachCrossingStepsToTheNextOnesFormatTheLastToThisGrizzlesAndNoneMovesMetaJsonsFormat =
+/** Each crossing steps to the next one's format, the last to this grizzle's, and meta.json's format is the fixed one. */
+export const eachCrossingStepsToTheNextOnesFormatTheLastToThisGrizzlesAndMetaJsonsFormatIsFixed =
 	property.exhaust(
 		finite((source): string => source.draw(element(froms))),
 		{
@@ -39,9 +40,9 @@ export const eachCrossingStepsToTheNextOnesFormatTheLastToThisGrizzlesAndNoneMov
 					)
 					assert.notEqual(crossing.from, crossing.to, "a crossing moves the format")
 					assert.equal(
-						crossing.meta,
 						formatOf.meta,
-						"meta.json's format at the crossing's pin is this grizzle's: no crossing steps a meta.json"
+						metaFormat,
+						"meta.json's format is fixed: the ledger holds every applied folder by its text's digest, so a migration's new facts are derived at migrate time from the snapshot and the folder's own files, never added to meta.json"
 					)
 				}),
 			oracle: {
@@ -61,7 +62,7 @@ export const eachCrossingStepsToTheNextOnesFormatTheLastToThisGrizzlesAndNoneMov
 					file: "packages/engine/src/core/format.ts",
 					original: '\tmeta: "',
 					replacement: '\tmeta: "0',
-					why: "meta.json's shape moved, which no crossing steps: every applied folder's meta.json of an installation is refused by its format."
+					why: "meta.json's shape moved: every applied folder's meta.json of an installation is refused by its format, and the ledger holds its text's digest, so no command can write it again."
 				}
 			]
 		}
