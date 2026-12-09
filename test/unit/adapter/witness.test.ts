@@ -48,7 +48,7 @@ const resolvedWitness =
 	(caseSketch: CaseSketch, level: LawLevel, sketch: ReportSketch) => (source: Source) => {
 		const artifacts = artifactsOf(drawnSchema(source.draw(resolveCase(caseSketch)), level))
 		const refusable = nonEmpty(
-			Arr.filter([...artifacts.derived.schema.relations.values()], (r) =>
+			Arr.filter([...artifacts.checked.relations.values()], (r) =>
 				Arr.every(r.primary.fields, (f) => keyValueGen(artifacts, f) !== undefined)
 			),
 			"the relations a refusal names"
@@ -124,7 +124,7 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 						k.noteAll(lawFeatures(level))
 						const names = artifacts.names
 						const schemaName = names.schema
-						const stored = [...artifacts.derived.schema.relations.values()]
+						const stored = [...artifacts.checked.relations.values()]
 						const relationNames = Arr.map(stored, (r) => r.name)
 						const relationAt = (n: number) =>
 							defined(relationNames[n % relationNames.length], "a relation")
@@ -138,7 +138,7 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 								case "a closed relation":
 									return among(
 										nonEmpty(
-											[...artifacts.derived.schema.closed.keys()],
+											[...artifacts.checked.closed.keys()],
 											"the installation's closed relations"
 										)
 									)

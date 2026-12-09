@@ -62,7 +62,7 @@ export const servedRoleContext = (
 				{ login: { ...login, workload: [] }, owned },
 				artifacts,
 				lawsAbove(snapshot),
-				snapshotResolver(snapshot, (relation) => artifacts.derived.schema.installedAs(relation))
+				snapshotResolver(snapshot, (relation) => artifacts.checked.installedAs(relation))
 			),
 			(refused) => refused.error
 		)

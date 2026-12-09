@@ -111,7 +111,7 @@ export const compiledCase = (drawn: RosterCase): CompiledCase => {
 		artifacts.names.codes.rosters.get(parsedName("Graders")),
 		"the codes of Graders"
 	)
-	const graded = defined(artifacts.derived.schema.relations.get("Graded"), "Graded")
+	const graded = defined(artifacts.checked.relations.get("Graded"), "Graded")
 	const typeOf = (field: string): ScalarType =>
 		defined(
 			Option.getOrUndefined(Arr.findFirst(graded.fields, (f) => f.name === field)),

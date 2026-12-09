@@ -468,7 +468,7 @@ const typedContexts = (
 ): Engine.Result<ReadonlyArray<TypedContext>, CompileError> => {
 	const world = artifacts.world
 	const contexts = world.kind === "role" ? Rec.values(world.named.owned.contexts) : []
-	const checked = artifacts.derived.schema
+	const checked = artifacts.checked
 	return catchRefusal(() =>
 		Arr.map(contexts, (context) =>
 			typedContext(

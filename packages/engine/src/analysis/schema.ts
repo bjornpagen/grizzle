@@ -2187,22 +2187,6 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	}
 }
 
-/** The derived analysis of a checked schema, which read every derived relation's definition when it was built, refusing
- * one no derived relation may have (analyze.ts derivedDefinition), and analyzed each stored one's table: the analyses
- * by name and in creation order's levels, level then name. */
-export interface DerivedAnalysis {
-	readonly schema: CheckedSchema
-	readonly relations: ReadonlyMap<string, DerivedRelationAnalysis>
-	readonly order: ReadonlyArray<DerivedRelationAnalysis>
-}
-
-/** The derived analysis of a checked schema: the analyses it holds, by name and in creation order. */
-export const derivedAnalysis = (schema: CheckedSchema): DerivedAnalysis => ({
-	schema,
-	relations: new Map(schema.derived.map((a) => [a.name, a] as const)),
-	order: schema.derived
-})
-
 /** Whether a derived relation's table serves reality's read of it, by its canonical relation `named` gives: where it is stored. */
 const storedTables =
 	(named: ReadonlyMap<string, CanonicalRelation>) =>

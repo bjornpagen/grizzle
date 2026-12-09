@@ -536,7 +536,7 @@ export const upkeepRun = (
 		/** Each stored relation's heading as a reader reads it, its definition's: its table's columns but those it holds
 		 * beside them, Unshelved's shelf, which its head hides (analysis/derived/storage.ts). */
 		const headingOf = (name: string) => {
-			const relation = opened.analysis.schema.canonicalNamed(name)
+			const relation = opened.checked.canonicalNamed(name)
 			if (relation === undefined) {
 				throw new Error(`no derived relation ${name}`)
 			}

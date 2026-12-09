@@ -45,7 +45,7 @@ export const aRoleWhoseWritesKeepOrReadAStoredCanonicalRelationIsProvedOverItsFa
 				c.note(write)
 				const login = canonicalLoginOf(write)
 				assert.ok(
-					Arr.some(login.artifacts.derived.order, (d) => isCanonicalName(d.name)),
+					Arr.some(login.artifacts.checked.derived, (d) => isCanonicalName(d.name)),
 					"the join is a stored anonymous canonical relation"
 				)
 				assert.deepEqual(

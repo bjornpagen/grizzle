@@ -1,11 +1,6 @@
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import {
-	type CheckedSchema,
-	type DerivedAnalysis,
-	derivedAnalysis,
-	type RoleWorld
-} from "#compiler/analysis/schema.ts"
+import type { CheckedSchema, RoleWorld } from "#compiler/analysis/schema.ts"
 import { catchCompileError, settled } from "#compiler/core/canonical.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { type HeldName, identifierOf } from "#compiler/core/identity.ts"
@@ -89,8 +84,11 @@ export interface SchemaArtifacts<S extends ParamSource = ParamSource> {
 	/** What the artifacts read as: reality, or a role with its checked schema and its installed names. */
 	readonly world: ArtifactsWorld
 	readonly laws: LawModel
-	/** The schema's derived analysis, which its checked schema computed when it was built (`derived.schema`). */
-	readonly derived: DerivedAnalysis
+	/**
+	 * Reality's checked schema, a role's base's for a role: it read every derived relation's definition when it was
+	 * built and holds each stored one's analysis, in creation order (CheckedSchema `derived`).
+	 */
+	readonly checked: CheckedSchema
 	/**
 	 * What its derived relations prove: each one's inherited keys with the unique index its view is installed with,
 	 * which the evidence catalog resolves a view's key to, and the containments each definition draws.
@@ -261,7 +259,6 @@ export const plannedArtifacts = <S extends ParamSource>(
 	CompileError
 > =>
 	Result.map(planInstallation(basis, freshPlanSettings(basis.owned), params), (plan) => {
-		const derived = derivedAnalysis(plan.checked)
 		const artifacts: SchemaArtifacts<S> = {
 			params,
 			owned: plan.owned,
@@ -270,7 +267,7 @@ export const plannedArtifacts = <S extends ParamSource>(
 			reads: plan.names,
 			world: reality,
 			laws: basis.model,
-			derived,
+			checked: plan.checked,
 			views: modelViews(plan.laws),
 			constraintLaws: plan.constraintLaws,
 			theoryLaws: plan.theoryLaws,
@@ -306,7 +303,7 @@ export const roleArtifacts = <S extends ParamSource>(
 	base: SchemaArtifacts<S>
 ): Result.Result<SchemaArtifacts<S>, CompileError> => {
 	const role = named.owned
-	const read = checkedRole(base.derived.schema, named)
+	const read = checkedRole(base.checked, named)
 	if (!read.ok) {
 		return read
 	}
@@ -470,16 +467,14 @@ export const unmatchedOf = (
 export const raisableOf = (
 	artifacts: Pick<
 		SchemaArtifacts,
-		"constraintLaws" | "theoryLaws" | "laws" | "derived" | "names" | "world"
+		"constraintLaws" | "theoryLaws" | "laws" | "checked" | "names" | "world"
 	>,
 	judged: Judged
 ): Raisable => {
 	/** The relations the writes change by their COMMIT: those their statements change, and each stored derived relation
 	 * the judge's phase A keeps from them (laws/model/model.ts changedBy), whose UNIQUE and CHECK refuse there. */
 	const written = changedBy(artifacts.laws.theory.upkeeps, judged.written)
-	const relations = [...artifacts.derived.schema.relations.values()].filter((r) =>
-		written.has(r.name)
-	)
+	const relations = [...artifacts.checked.relations.values()].filter((r) => written.has(r.name))
 	/** The tables the writes change: each changed ordinary relation's and each changed stored derived relation's. */
 	const tables = new Set<string>([
 		...relations.map((r) => r.ident),

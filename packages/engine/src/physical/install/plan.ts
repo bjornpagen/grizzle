@@ -6,7 +6,6 @@ import {
 	sortNonEmpty
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { derivedAnalysis } from "#compiler/analysis/schema.ts"
 import type { CheckedSchema, RealityReading } from "#compiler/analysis/schema.ts"
 import { domainLaw, lawDescription } from "#compiler/analysis/theory/description.ts"
 import { domainLawIdentity } from "#compiler/analysis/theory/theory.ts"
@@ -200,7 +199,7 @@ const artifactObjects = (model: LawModel): ArtifactObjects => {
 		return known
 	}
 	const { checked, owned, theory } = model
-	const derived = derivedAnalysis(checked).order
+	const derived = checked.derived
 	const columns = derived.flatMap((a) =>
 		a.heading.flatMap((c): ReadonlyArray<TextColumnUse> => {
 			const regex = structuralRegex(c.type)

@@ -265,13 +265,13 @@ interface InstalledNames {
 	readonly lawColumns: ReadonlyMap<string, ReadonlyArray<GeneratedLawColumn>>
 }
 
-/** Each installation's InstalledNames, by the objects it is read from: its names, owned schema, laws and derived
- * analysis, which every role over a base holds of the base's (program/schema.ts roleArtifacts). */
+/** Each installation's InstalledNames, by the objects it is read from: its names, owned schema, laws and checked
+ * schema, which every role over a base holds of the base's (program/schema.ts roleArtifacts). */
 const installations = new WeakMap<
 	SchemaArtifacts["names"],
 	WeakMap<
 		SchemaArtifacts["owned"],
-		WeakMap<SchemaArtifacts["laws"], WeakMap<SchemaArtifacts["derived"], InstalledNames>>
+		WeakMap<SchemaArtifacts["laws"], WeakMap<SchemaArtifacts["checked"], InstalledNames>>
 	>
 >()
 
@@ -281,7 +281,7 @@ const installedOf = (artifacts: SchemaArtifacts): InstalledNames =>
 		.getOrInsertComputed(artifacts.names, () => new WeakMap())
 		.getOrInsertComputed(artifacts.owned, () => new WeakMap())
 		.getOrInsertComputed(artifacts.laws, () => new WeakMap())
-		.getOrInsertComputed(artifacts.derived, () => installedNames(artifacts))
+		.getOrInsertComputed(artifacts.checked, () => installedNames(artifacts))
 
 /** An installation's InstalledNames, read from its artifacts. */
 const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
@@ -290,7 +290,7 @@ const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
 		...Object.values(artifacts.owned.relations).flatMap((r) =>
 			r.kind === "relation" ? [r.name] : []
 		),
-		...artifacts.derived.order.map((a) => a.name)
+		...artifacts.checked.derived.map((a) => a.name)
 	])
 	const relations = new TupleMap<Qualified, string>()
 	for (const name of tabled) {
@@ -348,7 +348,7 @@ const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
 			})
 		)
 	}
-	for (const a of artifacts.derived.order) {
+	for (const a of artifacts.checked.derived) {
 		for (const c of a.heading) {
 			columns.set([a.name, names.column(a.name, c.name)], { kind: "field", field: c.name })
 		}

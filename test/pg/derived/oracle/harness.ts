@@ -1,6 +1,5 @@
-import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { Array as Arr, Data, Effect, Order, type Scope } from "effect"
-import { type DerivedAnalysis, derivedAnalysis } from "#compiler/analysis/schema.ts"
+import { Array as Arr, Data, Effect, Option, Order, type Scope } from "effect"
+import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { servedQuery } from "#compiler/ir/derived.ts"
@@ -60,7 +59,8 @@ interface Snapshot {
 
 interface Opened {
 	readonly installed: Installed
-	readonly analysis: DerivedAnalysis
+	/** The installation's checked schema, whose derived analyses (CheckedSchema derived) the oracle reads. */
+	readonly checked: CheckedSchema
 	/** The view of a derived relation, schema-qualified and quoted. */
 	readonly view: (relation: string) => string
 	/** A base table, schema-qualified and quoted. */
@@ -147,7 +147,7 @@ export const derivedTemplate = (
 	})
 
 /**
- * An installation of derived relations opened for the oracle: its derived analysis, each relation's view, table and
+ * An installation of derived relations opened for the oracle: its checked schema, each relation's view, table and
  * columns, and every definition lowered conservatively here, so a lowering failure is the opening's typed failure rather
  * than a defect in the middle of a snapshot.
  */
@@ -155,18 +155,18 @@ export const openedOver = (
 	installed: Installed
 ): Effect.Effect<Opened, OracleFixtureFailed | CompileError> =>
 	Effect.gen(function* () {
-		const analyzed = Result.map(checkedIn(installed.installation.owned), derivedAnalysis)
-		if (!analyzed.ok) {
-			return yield* compileFailed(analyzed.error)
+		const opened = checkedIn(installed.installation.owned)
+		if (!opened.ok) {
+			return yield* compileFailed(opened.error)
 		}
-		const analysis = analyzed.value
+		const checked = opened.value
 		const qualified = (relation: string) => {
 			const name = installed.names.relation(relation)
 			return `${quoteIdent(name.schema)}.${quoteIdent(name.name)}`
 		}
 		/** A relation name the fixture does not declare is a defect of the test that names it. */
 		const heading = (relation: string) => {
-			const r = analysis.relations.get(relation)
+			const r = Option.getOrUndefined(Arr.findFirst(checked.derived, (a) => a.name === relation))
 			if (r === undefined) {
 				throw new OracleFixtureFailed({ message: `no derived relation ${relation}` })
 			}
@@ -175,11 +175,12 @@ export const openedOver = (
 		/** Every definition is lowered here, so a lowering failure fails the installation in the error channel rather
 		 * than as a defect in the middle of a snapshot. */
 		const definitions = new Map<string, Definition>()
-		for (const [relation, r] of analysis.relations) {
+		for (const r of checked.derived) {
+			const relation = r.name
 			/** The definition over the base relations alone, every derived relation it reads through its own definition
 			 * (CheckedSchema expanded), whatever the installation stores: the oracle a stored table is held against. */
 			const program = lowerConservative(
-				conservativeInput(servedQuery(r.query, analysis.schema.expanded())),
+				conservativeInput(servedQuery(r.query, checked.expanded())),
 				{
 					names: installed.names,
 					params: [],
@@ -206,7 +207,7 @@ export const openedOver = (
 		}
 		return {
 			installed,
-			analysis,
+			checked,
 			view: qualified,
 			table: qualified,
 			columns: (relation) =>

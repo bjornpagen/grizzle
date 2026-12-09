@@ -1,7 +1,7 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { viewContainments } from "#compiler/analysis/derived/drawn.ts"
 import { type CatalogKey, theoryCatalog } from "#compiler/analysis/physical/evidence.ts"
-import { type DerivedAnalysis, derivedAnalysis } from "#compiler/analysis/schema.ts"
+import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import type { EvidencedTheory } from "#compiler/analysis/theory/theory.ts"
 import { type EvidenceCatalog, type ExistenceConstraint, strongest } from "#compiler/ir/evidence.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
@@ -61,10 +61,10 @@ export const noViewEvidence: ViewEvidence = { keys: [], containments: [] }
  *   (a coverage or a selected side) proves nothing and is dropped.
  */
 const derivedEvidence = (
-	analysis: DerivedAnalysis,
+	checked: CheckedSchema,
 	existence: ReadonlyArray<ExistenceConstraint>
 ): ViewEvidence => ({
-	keys: analysis.order.flatMap((a) =>
+	keys: checked.derived.flatMap((a) =>
 		a.keys.map((k): CatalogKey => ({
 			relation: a.name,
 			fields: k.fields,
@@ -73,8 +73,8 @@ const derivedEvidence = (
 			constraint: k.index
 		}))
 	),
-	containments: analysis.order.flatMap((a) =>
-		viewContainments(analysis.schema.containments, a.name, a.query.dag.roots[0]).flatMap(
+	containments: checked.derived.flatMap((a) =>
+		viewContainments(checked.containments, a.name, a.query.dag.roots[0]).flatMap(
 			(c): ReadonlyArray<ExistenceConstraint> => {
 				const hops = c.through.map((h) =>
 					existence.filter((e) => e.from.relation === h.relation && e.to.relation === h.target)
@@ -111,7 +111,7 @@ export const modelViews = (model: LawModel): ViewEvidence => {
 	if (known !== undefined) {
 		return known
 	}
-	const views = derivedEvidence(derivedAnalysis(model.checked), model.existence)
+	const views = derivedEvidence(model.checked, model.existence)
 	viewsOfModel.set(model, views)
 	return views
 }

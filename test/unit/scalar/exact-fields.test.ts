@@ -27,7 +27,6 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
-import { derivedAnalysis } from "#compiler/analysis/schema.ts"
 import { compileReasonText } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
@@ -264,11 +263,16 @@ export const noKeyHoldsAnExactFieldWhoseRefusalNamesItsPrecisionAndOneBesideItsK
 								return
 							}
 							case "a derived relation's head": {
-								const analysis = derivedAnalysis(succeeded(checkedIn(derivedLevel(carrier)), shown))
+								const checked = succeeded(checkedIn(derivedLevel(carrier)), shown)
 								const head = defined(
 									Option.getOrUndefined(
 										Arr.findFirst(
-											defined(analysis.relations.get("Summed"), `${shown}: Summed`).heading,
+											defined(
+												Option.getOrUndefined(
+													Arr.findFirst(checked.derived, (r) => r.name === "Summed")
+												),
+												`${shown}: Summed`
+											).heading,
 											(column) => column.name === "x"
 										)
 									),

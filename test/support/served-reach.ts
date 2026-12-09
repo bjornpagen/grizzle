@@ -210,8 +210,8 @@ const memberRosters = (member: ServedMember): ReadonlyArray<string> => {
 }
 
 /** The relations of an installation by their declared names, each with its fields. */
-const relationsOf = (artifacts: Pick<SchemaArtifacts, "derived">, names: ReadonlySet<string>) =>
-	Arr.filter([...artifacts.derived.schema.relations.values()], (r) => names.has(r.name))
+const relationsOf = (artifacts: Pick<SchemaArtifacts, "checked">, names: ReadonlySet<string>) =>
+	Arr.filter([...artifacts.checked.relations.values()], (r) => names.has(r.name))
 
 /**
  * The rosters a served role meets (see the header): its members' decoders and codecs, its contexts' claims, and every
@@ -219,7 +219,7 @@ const relationsOf = (artifacts: Pick<SchemaArtifacts, "derived">, names: Readonl
  */
 export const roleRosters = (
 	role: ServedRoleForm,
-	artifacts: Pick<SchemaArtifacts, "derived">
+	artifacts: Pick<SchemaArtifacts, "checked">
 ): ReadonlySet<string> =>
 	new Set([
 		...Arr.flatMap(role.members, memberRosters),
@@ -341,7 +341,7 @@ const castDomains = (names: SchemaArtifacts["names"], type: ScalarType): Readonl
 export const raisedBy = (
 	artifacts: Pick<
 		SchemaArtifacts,
-		"derived" | "names" | "laws" | "constraintLaws" | "theoryLaws" | "world"
+		"checked" | "names" | "laws" | "constraintLaws" | "theoryLaws" | "world"
 	>,
 	written: ReadonlySet<string>,
 	cast: ReadonlyArray<ScalarType>

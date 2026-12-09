@@ -109,7 +109,7 @@ const entriesSpace = followed(entriesCaseGen, (c) => (source) => {
 		return { compiled, keys: [] }
 	}
 	const artifacts = compiled.value
-	const refusable = Arr.findFirst([...artifacts.derived.schema.relations.values()], (r) =>
+	const refusable = Arr.findFirst([...artifacts.checked.relations.values()], (r) =>
 		Arr.every(r.primary.fields, (f) => keyValueGen(artifacts, f) !== undefined)
 	)
 	return {
@@ -343,7 +343,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 						}
 						k.note(table ? "a table constraint's refusal" : "a domain's refusal")
 					}
-					const refusable = Arr.findFirst([...artifacts.derived.schema.relations.values()], (r) =>
+					const refusable = Arr.findFirst([...artifacts.checked.relations.values()], (r) =>
 						Arr.every(r.primary.fields, (f) => keyValueGen(artifacts, f) !== undefined)
 					)
 					if (Option.isSome(refusable)) {
@@ -372,7 +372,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 							k.note("a statement's raised refusal")
 						}
 					}
-					for (const relation of artifacts.derived.schema.relations.values()) {
+					for (const relation of artifacts.checked.relations.values()) {
 						for (const field of relation.fields) {
 							if (field.writing.kind !== "generated") {
 								continue

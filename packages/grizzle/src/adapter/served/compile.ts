@@ -173,9 +173,7 @@ const compileServed = Effect.fn("compileServed")(function* (
 	clock: ClockSource
 ) {
 	/** The installation's indexes its snapshot records, the one resolver of every read the login's programs make. */
-	const resolve = snapshotResolver(served, (relation) =>
-		artifacts.derived.schema.installedAs(relation)
-	)
+	const resolve = snapshotResolver(served, (relation) => artifacts.checked.installedAs(relation))
 	const roles = yield* plannedLoginRoles(
 		login.login,
 		changes,

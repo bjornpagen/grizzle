@@ -145,7 +145,7 @@ const heldSchema = (shape: Shape) => {
 	const relations = succeeded(
 		testArtifacts(familySchema(shape), testCompile),
 		`the ${shape} family's schema`
-	).derived.schema.relations
+	).checked.relations
 	for (const [relation, field] of rewrittenInPlace(shape)) {
 		const { mutable, primary } = defined(
 			relations.get(relation),

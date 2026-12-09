@@ -173,7 +173,7 @@ export const aReadOfAStoredRelationExplainsOverItsTableAndAnUnnamedTableIsRefuse
 				},
 				{
 					file: "packages/grizzle/src/adapter/served/project.ts",
-					original: "readableOf(first.artifacts.derived.schema.canonical, compiled.footprint)",
+					original: "readableOf(first.artifacts.checked.canonical, compiled.footprint)",
 					replacement: "compiled.footprint",
 					why: "The served file names the tables of the login's footprint alone, its declared relations, so the canonical relation the imported query is stored as has no table in it and small's explain refuses at its decode."
 				},

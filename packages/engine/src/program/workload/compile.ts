@@ -264,7 +264,7 @@ const programPlan = (
 			return Result.map(
 				changeSetIr(
 					program.changeSet,
-					world.kind === "role" ? world.checked : reads.artifacts.derived.schema,
+					world.kind === "role" ? world.checked : reads.artifacts.checked,
 					reads,
 					clock
 				),
@@ -303,7 +303,7 @@ const queryRead = (
 ): Result.Result<AnalyzedQuery, CompileError> =>
 	analyzedQuery(
 		reads.world.kind === "role" ? inlineWorlds(query, reads.world.checked).query : query,
-		reads.artifacts.derived.schema,
+		reads.artifacts.checked,
 		clock
 	)
 
@@ -328,7 +328,7 @@ const plannedRead = (
 	{ readonly read: AnalyzedQuery; readonly checked: CheckedRead | undefined },
 	CompileError
 > => {
-	const base = reads.artifacts.derived.schema
+	const base = reads.artifacts.checked
 	const inlined =
 		reads.world.kind === "role"
 			? inlineWorlds(query, reads.world.checked)
@@ -427,7 +427,7 @@ const workloadReads = (
 	schema.kind === "role"
 		? Result.flatMap(ownBuiltRole(schema.desc, artifacts.owned), (role) =>
 				Result.flatMap(namedRole(role, artifacts.names.levels), () =>
-					Result.map(artifacts.derived.schema.roleOver(role), (checked): WorkloadReads => ({
+					Result.map(artifacts.checked.roleOver(role), (checked): WorkloadReads => ({
 						world: { kind: "role", role, checked },
 						artifacts
 					}))
@@ -755,12 +755,7 @@ const workloadPlans = (
 	if (!reads.ok) {
 		return Result.err(planRefused(reads.error))
 	}
-	const reader = workloadReader(
-		input,
-		workload.value.schema,
-		login.readers,
-		artifacts.derived.schema
-	)
+	const reader = workloadReader(input, workload.value.schema, login.readers, artifacts.checked)
 	const programs: Array<readonly [string, ProgramPlan]> = []
 	for (const [name, program] of Object.entries(workload.value.desc.programs)) {
 		const planned = Result.mapError(
@@ -1063,7 +1058,7 @@ const loginViewTypes = (
 ): Result.Result<ReadonlyArray<ServedTypes>, WorkloadPlanRefused> => {
 	const types: Array<ServedTypes> = []
 	for (const role of login.roles) {
-		const checked = artifacts.derived.schema.roleOver(role)
+		const checked = artifacts.checked.roleOver(role)
 		if (!checked.ok) {
 			return Result.err({ kind: "role", login: login.name, role: role.name, error: checked.error })
 		}

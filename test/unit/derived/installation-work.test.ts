@@ -71,9 +71,9 @@ export const aStoredRelationsKeyProofCostsItsPremisesNeverTheTheorysKeyLawsAgain
 		kills: [
 			{
 				file: "packages/engine/src/physical/derived/objects.ts",
-				original: "\t\t\tconst proofs = proofLaws(b.model, analysis)\n",
+				original: "\t\t\tconst proofs = proofLaws(b.model, b.checked)\n",
 				replacement:
-					"\t\t\tconst proofs = { get constraints() { return proofLaws(b.model, analysis).constraints }, get indexes() { return proofLaws(b.model, analysis).indexes }, get named() { return proofLaws(b.model, analysis).named } }\n",
+					"\t\t\tconst proofs = { get constraints() { return proofLaws(b.model, b.checked).constraints }, get indexes() { return proofLaws(b.model, b.checked).indexes }, get named() { return proofLaws(b.model, b.checked).named } }\n",
 				why: "Each premise resolves against the proofs' index built again: every stored relation's proof indexes every constraint of the law model again, metis's suite installation 14 s of its stored relations."
 			}
 		]

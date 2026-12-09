@@ -1,4 +1,3 @@
-import { derivedAnalysis } from "#compiler/analysis/schema.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
 import { type DagDigest, rooted, rowsDigestWithin, StatedFacts } from "#compiler/ir/dag.ts"
 import { servedQuery } from "#compiler/ir/derived.ts"
@@ -22,7 +21,6 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
  * Each view's meaning, by its derived relation's declared name, in the installation's order of its derived relations.
  */
 export const definitionMeanings = (installation: Installation): ReadonlyMap<string, DagDigest> => {
-	const analysis = derivedAnalysis(installation.checked)
 	const catalog = evidenceCatalog({
 		laws: installation.laws,
 		views: modelViews(installation.laws)
@@ -30,7 +28,7 @@ export const definitionMeanings = (installation: Installation): ReadonlyMap<stri
 	/** The closed facts every definition's meaning reads, each read once for all of them (ir/dag.ts StatedFacts). */
 	const stated = new StatedFacts(installation.checked.closed)
 	return new Map(
-		analysis.order.map((a) => {
+		installation.checked.derived.map((a) => {
 			/** As its fill reads it (physical/derived/objects.ts viewObjects): a lower level's stored relation and each
 			 * stored relation it imports by its table, a live one by its definition, whose meaning is then its own
 			 * (ir/derived.ts servedQuery, analysis/schema.ts CheckedSchema definitionRows). */

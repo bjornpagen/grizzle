@@ -205,9 +205,7 @@ export const rulesFired = (read: unknown): ReadonlyArray<CertificateRule> => {
 	const source = succeeded(
 		Result.flatMap(queryInput(read), (parsed) => querySchema(parsed, undefined))
 	)
-	const checked = succeeded(
-		checkQuery(artifacts.derived.schema, source.desc, checkOptions("query"))
-	)
+	const checked = succeeded(checkQuery(artifacts.checked, source.desc, checkOptions("query")))
 	const ctx = makePassContext({ evidenceContext: "snapshot", catalog: evidenceCatalog(artifacts) })
 	succeeded(
 		Result.flatMap(

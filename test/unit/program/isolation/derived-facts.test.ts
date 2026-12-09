@@ -53,7 +53,7 @@ export const aRoleReadingAStoredDerivedRelationThroughItsWholeViewIsProvedOverIt
 					"the writer reads Rows in full, holding no entry of it"
 				)
 				assert.ok(
-					Arr.some(login.artifacts.derived.order, (d) => d.name === "Rows"),
+					Arr.some(login.artifacts.checked.derived, (d) => d.name === "Rows"),
 					"Rows is stored"
 				)
 				const members = compiledMembers(login)
@@ -101,9 +101,9 @@ export const aRoleReadingAStoredDerivedRelationThroughItsWholeViewIsProvedOverIt
 			{
 				file: "packages/engine/src/program/isolation/member-facts.ts",
 				original:
-					"\tfor (const a of artifacts.derived.order) {\n\t\tfor (const c of a.heading) {\n",
+					"\tfor (const a of artifacts.checked.derived) {\n\t\tfor (const c of a.heading) {\n",
 				replacement:
-					"\tfor (const a of artifacts.derived.order) {\n\t\tfor (const c of a.heading.slice(a.heading.length)) {\n",
+					"\tfor (const a of artifacts.checked.derived) {\n\t\tfor (const c of a.heading.slice(a.heading.length)) {\n",
 				why: "The extractor names no field of a stored derived relation's table, as before: `package = $1`, stated on Rows's read, binds nothing, so the read binds no group and the borrow checker sees a read of a unit binding no unit key (qti-pie's ledger: 118 of its 485 such reads, every read of TestMember, the Declaration and Walk relations); the property fails."
 			}
 		]

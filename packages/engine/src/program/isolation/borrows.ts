@@ -65,7 +65,7 @@ export const installationWrites = <S extends ParamSource>(
 	const served = new ServedWrites(artifacts.laws.families, rangeKeyed(artifacts.laws))
 	for (const login of logins) {
 		for (const role of login.named.roles) {
-			const checked = checkedRole(artifacts.derived.schema, role)
+			const checked = checkedRole(artifacts.checked, role)
 			if (!checked.ok) {
 				return checked
 			}

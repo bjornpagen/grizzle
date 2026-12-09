@@ -221,7 +221,7 @@ const refusalsGen =
 					]
 			}
 		})
-		const relations = Arr.filter([...artifacts.derived.schema.relations.values()], (r) =>
+		const relations = Arr.filter([...artifacts.checked.relations.values()], (r) =>
 			written.has(r.name)
 		)
 		const laws = Arr.flatMap(raised.theoryLaws, (l): ReadonlyArray<Refusal> => {
@@ -347,8 +347,8 @@ const claimsOf = (
 		return []
 	}
 	const { target, held } = shape.entry.value
-	const writes = artifacts.derived.schema.relations.get(target)
-	const heldBy = artifacts.derived.schema.relations.get(held.relation)
+	const writes = artifacts.checked.relations.get(target)
+	const heldBy = artifacts.checked.relations.get(held.relation)
 	const type = Arr.findFirst(heldBy?.fields ?? [], (f) => f.name === held.field).pipe(
 		Option.map((f) => f.type),
 		Option.getOrUndefined

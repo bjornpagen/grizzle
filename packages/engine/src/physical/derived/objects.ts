@@ -5,7 +5,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { DerivedRelationAnalysis } from "#compiler/analysis/derived/analyze.ts"
 import { storedPrimaryKey, storedSecondaryKeys } from "#compiler/analysis/derived/storage.ts"
 import type { CatalogKey } from "#compiler/analysis/physical/evidence.ts"
-import { type DerivedAnalysis, derivedAnalysis } from "#compiler/analysis/schema.ts"
+import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { compareIdentities, type Identity, identity } from "#compiler/core/identity.ts"
@@ -59,10 +59,11 @@ interface ProofLaws {
 	readonly named: ReadonlyMap<LawId, Identity<"law">>
 }
 
-/** The law model's constraints, the derived analysis's inherited keys and the theory's laws, indexed (ProofLaws). */
-const proofLaws = (model: LawModel, analysis: DerivedAnalysis): ProofLaws => {
+/** The law model's constraints, the inherited keys of each stored derived relation `checked` analyzed and the theory's
+ * laws, indexed (ProofLaws). */
+const proofLaws = (model: LawModel, checked: CheckedSchema): ProofLaws => {
 	const indexes = new Map<ConstraintName, ReadonlyArray<Premise>>()
-	for (const r of analysis.relations.values()) {
+	for (const r of checked.derived) {
 		for (const k of r.keys) {
 			if (!indexes.has(k.index)) {
 				indexes.set(k.index, k.proof.premises)
@@ -471,12 +472,11 @@ const viewObjects = (
 export const storedTablesExtension: InstallExtension = {
 	contribute: (b: InstallBuilder): Result.Result<InstallContribution, CompileError> =>
 		catchRefusal(() => {
-			const analysis = derivedAnalysis(b.checked)
-			const proofs = proofLaws(b.model, analysis)
+			const proofs = proofLaws(b.model, b.checked)
 			const keys: Array<CatalogKey> = []
 			/** The one store every definition is annotated through (definition.ts DefinitionOptions `analyses`). */
 			const analyses = definitionAnalyses()
-			for (const a of analysis.order) {
+			for (const a of b.checked.derived) {
 				appendAll(keys, viewObjects(b, proofs, a, keys, analyses))
 			}
 			return noContribution

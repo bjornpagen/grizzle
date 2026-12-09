@@ -109,7 +109,7 @@ export interface CompiledServed {
  * name, so its holders are the footprint's.
  */
 const readableOf = (
-	canonical: SchemaArtifacts["derived"]["schema"]["canonical"],
+	canonical: SchemaArtifacts["checked"]["canonical"],
 	footprint: ReadonlySet<string>
 ): ReadonlySet<string> => {
 	const out = new Set(footprint)
@@ -593,7 +593,7 @@ export const servedFileOf = (
 			above: servedAbove(lawsAbove(snapshot)),
 			tables: tablesOf(
 				snapshot.derived.tables,
-				readableOf(first.artifacts.derived.schema.canonical, compiled.footprint)
+				readableOf(first.artifacts.checked.canonical, compiled.footprint)
 			),
 			roles,
 			records: compiled.records

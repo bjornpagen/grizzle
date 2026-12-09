@@ -6,7 +6,7 @@ import {
 	analyzeDerivedRelation,
 	type DerivedRelationAnalysis
 } from "#compiler/analysis/derived/analyze.ts"
-import type { CheckedSchema, DerivedAnalysis } from "#compiler/analysis/schema.ts"
+import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 
 /**
@@ -15,13 +15,12 @@ import type { CompileError } from "#compiler/core/errors.ts"
  * a property of the analysis reads every relation the box draws, whatever the installation infers of its storage, and
  * meets the first refusal the analysis makes of one. Each is found under its own name, which a reader of it names: two
  * relations of one definition share one canonical relation (analysis/derived/canonical.ts, 8a2fe37d5a), whose analysis
- * is named by the first of them.
+ * is named by the first of them. The map iterates in that order, one entry a relation.
  */
 export const analysesOf = (
 	checked: CheckedSchema
-): Result.Result<DerivedAnalysis, CompileError> => {
-	const order: Array<DerivedRelationAnalysis> = []
-	const named: Array<readonly [string, DerivedRelationAnalysis]> = []
+): Result.Result<ReadonlyMap<string, DerivedRelationAnalysis>, CompileError> => {
+	const named = new Map<string, DerivedRelationAnalysis>()
 	const derived = Arr.flatMap(Rec.values(checked.owned.relations), (r) =>
 		r.kind === "derived" && checked.holdings.has(r.name) ? [r] : []
 	)
@@ -41,8 +40,7 @@ export const analysesOf = (
 		if (!analyzed.ok) {
 			return analyzed
 		}
-		order.push(analyzed.value)
-		named.push([r.name, analyzed.value])
+		named.set(r.name, analyzed.value)
 	}
-	return Result.ok({ schema: checked, relations: new Map(named), order })
+	return Result.ok(named)
 }

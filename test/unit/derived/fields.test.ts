@@ -216,7 +216,7 @@ export const aDomainADerivedFieldIsCastToIsTheSchemasWhetherARelationOrTheCastAl
 				)
 				const desc = defined(
 					Option.getOrUndefined(
-						Arr.findFirst(defined(a.relations.get("T")).heading, (col) => col.name === "c")
+						Arr.findFirst(defined(a.get("T")).heading, (col) => col.name === "c")
 					)
 				).desc
 				assert.deepEqual(desc, declared.desc)
@@ -318,7 +318,7 @@ export const aVariantColumnADerivedHeadingHoldsIsTheSchemasDeclarationOfTheVaria
 				)
 				const desc = defined(
 					Option.getOrUndefined(
-						Arr.findFirst(defined(a.relations.get("T")).heading, (col) => col.name === "mark")
+						Arr.findFirst(defined(a.get("T")).heading, (col) => col.name === "mark")
 					)
 				).desc
 				assert.deepEqual(desc, declared, `${k.site}: T.mark is Mark as the schema declares it`)

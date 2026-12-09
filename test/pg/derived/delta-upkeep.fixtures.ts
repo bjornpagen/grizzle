@@ -593,8 +593,7 @@ export const deltaRun = (
 		const s = yield* Substrate
 		const built = schemaOf(c, "delta_upkeep")
 		const opened = yield* installDerived(built.top, {}, "delta")
-		const stored = (name: string) =>
-			opened.analysis.schema.canonicalNamed(name)?.holding.kind === "stored"
+		const stored = (name: string) => opened.checked.canonicalNamed(name)?.holding.kind === "stored"
 		const upkeeps = opened.installed.installation.laws.theory.upkeeps
 		/** Whether Standing is kept by its checked form, whose lost rule deletes a candidate no other arm derives. */
 		const checkedStanding = Arr.some(

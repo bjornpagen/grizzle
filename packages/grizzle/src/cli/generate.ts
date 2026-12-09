@@ -408,7 +408,7 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 	 * read, its info, holding, canonical relation, definition and analysis of each relation, by reference, where each
 	 * level analyzed its whole chain again (metis at PIN 2: nine levels, about 60 MB of analysis each, the shared base's).
 	 */
-	const within = readingWithin(configuredArtifacts.derived.schema)
+	const within = readingWithin(configuredArtifacts.checked)
 	/**
 	 * Each distinct level below the configured schema's a login stands on, its basis built once from the first such
 	 * login's owned base, before the plan, and read by every login over the same level (sameLevel, the levels' content,

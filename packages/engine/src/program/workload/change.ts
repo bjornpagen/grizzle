@@ -277,7 +277,7 @@ const preparedFrom = <S extends ParamSource>(
 	const world = artifacts.world
 	return Result.map(
 		prepare(
-			world.kind === "role" ? world.checked : artifacts.derived.schema,
+			world.kind === "role" ? world.checked : artifacts.checked,
 			writeOptionsOf(artifacts, { kind: "facts", present: claims }, clock, source)
 		),
 		(prepared): PreparedEntry<S> => ({

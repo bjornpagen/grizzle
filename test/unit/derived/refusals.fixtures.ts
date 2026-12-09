@@ -15,7 +15,7 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import { checkedSchema, derivedAnalysis } from "#compiler/analysis/schema.ts"
+import { checkedSchema } from "#compiler/analysis/schema.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type {
 	ExprDesc,
@@ -209,14 +209,11 @@ export const lawOf = (
 	}
 }
 
-/** What each entry that reads a schema makes of it, in order: ownership, the analysis of derived relations, and the
- * installation, which compiles the laws. */
+/** What each entry that reads a schema makes of it, in order: ownership, the checked schema, which analyzes its
+ * derived relations, and the installation, which compiles the laws. */
 export const entries = (desc: SchemaDesc): ReadonlyArray<Result.Result<unknown, CompileError>> => [
 	ownedInput(desc),
-	Result.map(
-		Result.flatMap(ownedInput(desc), (owned) => checkedSchema(owned)),
-		derivedAnalysis
-	),
+	Result.flatMap(ownedInput(desc), (owned) => checkedSchema(owned)),
 	Result.flatMap(ownedInput(desc), (o) => compileInstallation(o, installOptions(o)))
 ]
 

@@ -142,7 +142,7 @@ export const refusalsOf = (
 export const installationRefusals = (
 	artifacts: Pick<
 		SchemaArtifacts,
-		"names" | "constraintLaws" | "theoryLaws" | "world" | "derived" | "laws"
+		"names" | "constraintLaws" | "theoryLaws" | "world" | "checked" | "laws"
 	>
 ): ServedRefusals =>
 	refusalsOf(
@@ -150,7 +150,7 @@ export const installationRefusals = (
 		{
 			constraintLaws: artifacts.constraintLaws,
 			theoryLaws: artifacts.theoryLaws,
-			relations: [...artifacts.derived.schema.relations.values()],
+			relations: [...artifacts.checked.relations.values()],
 			unmatched: unmatchedOf(artifacts, () => true),
 			rosters: new Set(artifacts.names.codes.rosters.keys()),
 			generatedEntries: artifacts.laws.owned.declared.generated
@@ -170,7 +170,7 @@ export const installationRefusals = (
 export const installationWitness = (
 	artifacts: Pick<
 		SchemaArtifacts,
-		"names" | "constraintLaws" | "theoryLaws" | "world" | "derived" | "laws"
+		"names" | "constraintLaws" | "theoryLaws" | "world" | "checked" | "laws"
 	>,
 	above: LawsAbove
 ): InstallationWitness =>

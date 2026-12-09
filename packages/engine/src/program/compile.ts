@@ -288,7 +288,7 @@ export const compileQuery = (
 ): Result.Result<QueryTemplate, CompileError> => {
 	const { context, artifacts } = options
 	/** The checked schema the query is checked against, its artifacts' own: a role's, over its base, or reality's. */
-	const read = artifacts.world.kind === "role" ? artifacts.world.checked : artifacts.derived.schema
+	const read = artifacts.world.kind === "role" ? artifacts.world.checked : artifacts.checked
 	const { checked: checkedQuery, session } = sourceCheck(read, source, options, planned)
 	if (!checkedQuery.ok) {
 		return checkedQuery
