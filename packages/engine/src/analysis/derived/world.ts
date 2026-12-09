@@ -44,7 +44,11 @@ export interface WorldEntry {
 export interface WorldAnalysis {
 	readonly name: string
 	readonly loc: SourceLoc
-	/** The checked definition, annotated with the base's derived keys, which its role's world alone lowers (WorldQuery). */
+	/** The definition as checked (analyze.ts AnalyzedDefinition `checked`), which its role's world alone lowers
+	 * (WorldQuery), the lowering annotating it after (physical/derived/definition.ts lowerWorldView): as a derived
+	 * relation's (analyze.ts DerivedRelationAnalysis `query`), its nodes are its imports' forms (ir/derived.ts
+	 * storedForms), so its view reads each stored import by its table, where the analysis's restatement of it
+	 * (`analyzed`), each node under the claims it proves, is no import's form (ir/dag-digest.ts rowsNode). */
 	readonly query: WorldQuery
 	/** The definition's heading: the view's columns, in canonical order, each a declared name of the view. */
 	readonly heading: NonEmptyReadonlyArray<DeclaredColumn>
@@ -158,7 +162,7 @@ export const analyzeWorld = (
 	return Result.ok({
 		name: entry.name,
 		loc: entry.loc,
-		query: worldQuery({ ...checked, dag: analyzed.dag }),
+		query: worldQuery(checked),
 		heading: declared,
 		reads: [...reads].toSorted(compareStrings),
 		contexts: [...contexts].toSorted(compareStrings),

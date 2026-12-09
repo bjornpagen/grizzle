@@ -16,16 +16,23 @@
  * 354 KB and its record 2.08 MB (qti-pie pantry), a chain of six imported levels' fill 22 KB and its re-check 250 KB
  * (edullm).
  *
+ * So is a role's query entry over the stack, its world view: it reads each stored relation it imports, at any depth, by
+ * its table, as an upkeep does, the definition lowered as the schema checked it, whose nodes are its imports' forms
+ * (analysis/derived/world.ts WorldAnalysis `query`). It spelled every import in place, the analysis's restatement of
+ * its definition no import's form (ir/dag-digest.ts rowsNode): W's view over four imported levels of fan two held 331
+ * nodes, reading N in place of the top, where over one named derivation it holds 17.
+ *
  * Box: D, stored over the written T joined to the top of a stack of one to four levels of stored derivations, each over
  * every derivation of the level below, one or two of them, and the written N, named or imported, the top computing a
- * declared function's value beside its fields or not, and Linked, live, reading the top across documents under a check
- * (upkeep-size.fixtures.ts).
+ * declared function's value beside its fields or not; Linked, live, reading the top across documents under a check; and
+ * W, a role's query entry, the top's places T holds (upkeep-size.fixtures.ts).
  *
- * Oracle: specification, D's and Small's definitions, the same at every depth, fan and naming, which bound their
+ * Oracle: specification, D's, Small's and W's definitions, the same at every depth, fan and naming, which bound their
  * statements: D's upkeep and Small's judge hold the nodes they hold over one named derivation of a top computing the
  * same, statement by statement, and call none of the top's functions, which the top's own upkeep computes, and every
  * derivation of the stack is stored and upkept; D's fill, its record and its refills hold the nodes they hold over one
- * named derivation, and its fill reads the tables its upkeep reads, T's and the top's.
+ * named derivation, and its fill reads the tables its upkeep reads, T's and the top's; and W's view holds the nodes it
+ * holds over one named derivation, reads those tables and calls none of the top's functions.
  *
  * And the judge's text holds its dispatch over its tags and over its parts as many times at every depth as over one
  * derivation (test/support/judge.ts judgeDispatchesOf): its passes, a stratum's upkeeps each, are one loop over their
@@ -60,7 +67,7 @@ type StackFeature =
 	| `the top computes ${Computes}`
 
 /** D's upkeep and Small's judge hold, statement by statement, the nodes they hold over one named derivation, at every
- * depth, fan and naming, and so do D's fill, its record and its refills. */
+ * depth, fan and naming, and so do D's fill, its record and its refills, and W's view. */
 export const aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsWhateverStoredDerivationsStandBeneathThem =
 	property.exhaust(finite(stackGen), {
 		needs: {},
@@ -115,10 +122,20 @@ export const aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsW
 					one.dispatches,
 					`the judge over ${stack.depth} ${stack.naming} derivations of fan ${stack.fan} holds ${at.dispatches.tags} loops over its tags and ${at.dispatches.parts} over its parts, over one ${one.dispatches.tags} and ${one.dispatches.parts}: its passes are one loop over their bounds, so each stratum adds none`
 				)
+				assert.equal(
+					at.world.nodes,
+					one.world.nodes,
+					`W's view over ${stack.depth} ${stack.naming} derivations of fan ${stack.fan} holds ${at.world.nodes} nodes, over one ${one.world.nodes}: it states W's own definition, the top read as its table`
+				)
 				assert.deepEqual(
-					[at.calls.upkeep, at.calls.judge],
-					[0, 0],
-					"D's upkeep and Small's judge call none of the top's functions: they read the top's computed column from its table"
+					at.world.reads,
+					at.upkeepReads,
+					`W's view over ${stack.depth} ${stack.naming} derivations of fan ${stack.fan} reads ${Arr.join(at.world.reads, ", ")}, where D's upkeep reads ${Arr.join(at.upkeepReads, ", ")}: T and the top, each by its table, and no derivation beneath the top`
+				)
+				assert.deepEqual(
+					[at.calls.upkeep, at.calls.judge, at.calls.world],
+					[0, 0, 0],
+					"D's upkeep, Small's judge and W's view call none of the top's functions: they read the top's computed column from its table"
 				)
 				assert.equal(
 					at.calls.top > 0,
@@ -128,16 +145,16 @@ export const aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsW
 			}),
 		oracle: {
 			kind: "specification",
-			name: "D's and Small's definitions, the same at every depth, fan and naming, whose statements read each stored derivation beneath them as its table"
+			name: "D's, Small's and W's definitions, the same at every depth, fan and naming, whose statements read each stored derivation beneath them as its table"
 		},
-		box: "D and Linked over a stack of one to four levels of stored derivations, each over every derivation of the level below, one or two of them, named or imported, its top computing a call or not",
+		box: "D, Linked and W over a stack of one to four levels of stored derivations, each over every derivation of the level below, one or two of them, named or imported, its top computing a call or not",
 		kept: [
 			{
 				token: ReplayToken(
 					"test/unit/physical/upkeep-size.test.ts#aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsWhateverStoredDerivationsStandBeneathThem:-:3.1.1.0"
 				),
 				reason:
-					"forward_branch_rule's shape: four levels of imported stored queries, each read by both of the level above, as qti-pie's ForwardBranchRule reads targetedBranchRuleRows, commonSectionRows and fixedBackwardRows over the queries beneath them (qti-pie 97d0637e, edullm-bd's slow-query profile): its upkeep spelled them in place, a 253 KB DELETE and a 242 KB INSERT reading qti.node 228 times, 1,875 and 1,231 ms to plan on a fresh session; here D's INSERT held 7,335 nodes where over one named derivation it holds 143, and Small's judge 7,292 where 78; and its fill, its record and its re-check's refill spelled them in place, forward_branch_rule's fill 354 KB and its record 2.08 MB: here D's fill and record held 646 nodes and its refill 665, where 32 and 51",
+					"forward_branch_rule's shape: four levels of imported stored queries, each read by both of the level above, as qti-pie's ForwardBranchRule reads targetedBranchRuleRows, commonSectionRows and fixedBackwardRows over the queries beneath them (qti-pie 97d0637e, edullm-bd's slow-query profile): its upkeep spelled them in place, a 253 KB DELETE and a 242 KB INSERT reading qti.node 228 times, 1,875 and 1,231 ms to plan on a fresh session; here D's INSERT held 7,335 nodes where over one named derivation it holds 143, and Small's judge 7,292 where 78; and its fill, its record and its re-check's refill spelled them in place, forward_branch_rule's fill 354 KB and its record 2.08 MB: here D's fill and record held 646 nodes and its refill 665, where 32 and 51; and a role's world view over them spelled them in place too, W's view 331 nodes reading N where 17",
 				since: "2026-11-26"
 			},
 			{
@@ -145,7 +162,7 @@ export const aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsW
 					"test/unit/physical/upkeep-size.test.ts#aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsWhateverStoredDerivationsStandBeneathThem:-:1.0.1.1"
 				),
 				reason:
-					"test/pg/derived/stored's Programmed as it stood, edullm's WalkPattern: each linked place joined back to an imported query of its document's values' compiles, which admission stores; its upkeep spelled that query in place and called compile beside the join, once per value of every document it kept, where it reads the compiles' table and calls compile never, the stored query's own upkeep calling it once per value new to its document",
+					"test/pg/derived/stored's Programmed as it stood, edullm's WalkPattern: each linked place joined back to an imported query of its document's values' compiles, which admission stores; its upkeep spelled that query in place and called compile beside the join, once per value of every document it kept, where it reads the compiles' table and calls compile never, the stored query's own upkeep calling it once per value new to its document; and a role's world view over the query spelled it in place, W's view 44 nodes calling compile three times where it reads the compiles' table in 18",
 				since: "2026-11-26"
 			}
 		],
@@ -187,6 +204,12 @@ export const aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsW
 				original: "\t\tquery: checked,\n",
 				replacement: "\t\tquery: { ...checked, dag: analyzed.dag },\n",
 				why: "The fill reads its definition as the analysis restated it, each node under the cardinality and evidence context it claims, which a form's rows form keeps (ir/dag-digest.ts rowsNode): no node is its import's form, so the fill, the record and the refill spell every import in place, 646 and 665 nodes; the property fails."
+			},
+			{
+				file: "packages/engine/src/analysis/derived/world.ts",
+				original: "\t\tquery: worldQuery(checked),\n",
+				replacement: "\t\tquery: worldQuery({ ...checked, dag: analyzed.dag }),\n",
+				why: "A world view reads its definition as the analysis restated it, as before: no node is its import's form (ir/dag-digest.ts rowsNode), so W's view over four imported levels of fan two spells every import in place, 331 nodes reading N, where over one named derivation it holds 17; the property fails."
 			}
 		]
 	})
