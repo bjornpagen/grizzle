@@ -478,7 +478,7 @@ export const printedSQLOnPostgreSQL19EvaluatesGeneratedAggregatesWithDISTINCTThe
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: `\t\treturn call.filter === undefined\n\t\t\t? \`\${inCatalog("count")}(*)\`\n\t\t\t: \`\${inCatalog("count")}(*) FILTER (WHERE \${printExpr(call.filter)})\``,
+				original: `\t\treturn call.filter === undefined\n\t\t\t? \`\${inCatalog("count")}(*)\`\n\t\t\t: \`\${inCatalog("count")}(*) FILTER (WHERE \${exprText(call.filter)})\``,
 				replacement: `\t\treturn \`\${inCatalog("count")}(*)\``,
 				why: "count(*)'s FILTER is dropped; the aggregates property fails."
 			}

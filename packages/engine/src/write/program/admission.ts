@@ -35,6 +35,7 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	extendNonEmpty,
 	isNonEmpty,
+	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { always, covers, either, needing, type Needs } from "#compiler/ir/needs.ts"
@@ -137,7 +138,10 @@ const leading = (ast: Dml, ctes: NonEmptyReadonlyArray<Cte>): Dml =>
  * hold its WITH's entries in order, and the admission's lead them. */
 const admittedUnits = (units: SingleUnits, ctes: NonEmptyReadonlyArray<Cte>): SingleUnits => ({
 	...units,
-	leading: [Object.freeze({ kind: "leading", ctes: ctes.length }), ...units.leading]
+	leading: [
+		Object.freeze({ kind: "leading", ctes: mapNonEmpty(ctes, (c) => c.name) }),
+		...units.leading
+	]
 })
 
 /**

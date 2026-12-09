@@ -267,17 +267,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   step) in place of a `statements.find` per lookup, and a ready count per vertex in place of `remaining.find` with
   `every` per placement. The schedule stays byte-identical: `follows` is a Set no reader takes the order of, so equal
   edge sets give the same schedule and the same refusal text.
-- **PARTED-CUT-AT-PRINT.** A single statement's units are cut from its bound query by position and by lexing:
-  `write/program/single.ts` partedOf counts each unit's CTEs past those printed in place (printedUnits, run over the
-  query and then over its bound form, since binding renames every CTE, `sql/naming.ts` AdviceScope, and drops one a
-  held key's membership leaves one reference to), slices the printed blocks by those counts, and finds each unit's
-  placeholders by lexing its printed text (cutTexts, `sql/lexer.ts`). Fix: the binder reports, per CTE it keeps, the
-  CTE of the query it binds, so a unit holds its CTEs by name and is cut from the bound query in one pass; and the
-  printer prints a unit's blocks as a CutText, a hole at each placeholder it prints (`sql/print.ts` prints `$n` at an
-  expression's placeholder, an arrays source's columns and count and a numbered input's subscripts), so no printed text
-  is read again. The units stay byte-identical (runtime/write/parted.ts PartedUnit), which the served files and
-  test/unit/write/parted.test.ts's assembly into the printer's text hold. From neon-r2 write-program#5, whose first
-  piece made the units a record by role.
 - **LAW-MODEL-COMPILE-COST.** qti-pie asks that compiling the law model and building its Qti schema value cost less.
   No profile at main names where the time goes yet.
 

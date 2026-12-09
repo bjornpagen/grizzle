@@ -133,7 +133,7 @@ export const aDbOverAMovedClockReadsEveryReadingAndStampOfACallAsExactlyTheInsta
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: `\t\tcase "moved":\n\t\t\treturn \`(\${printLiteral({ kind: "text", value: "epoch" }, types.text).text}::\${inCatalog("timestamptz")} + \${inCatalog("format")}(\${printLiteral({ kind: "text", value: "%s microseconds" }, types.text).text}, \${printExpr(instant.at)})::\${inCatalog("interval")})\``,
+				original: `\t\tcase "moved":\n\t\t\treturn \`(\${printLiteral({ kind: "text", value: "epoch" }, types.text).text}::\${inCatalog("timestamptz")} + \${inCatalog("format")}(\${printLiteral({ kind: "text", value: "%s microseconds" }, types.text).text}, \${exprText(instant.at)})::\${inCatalog("interval")})\``,
 				replacement: `\t\tcase "moved":\n\t\t\treturn \`\${inCatalog("transaction_timestamp")}()\``,
 				why: "The moved instant reads the transaction's: every reading is the database's own instant, so the take reads back an instant it never stated."
 			},

@@ -32,7 +32,6 @@ import {
 	types,
 	unionAll
 } from "#compiler/sql/build.ts"
-import { lexemesOf } from "#compiler/sql/lexer.ts"
 import {
 	internal,
 	namedBody,
@@ -41,7 +40,7 @@ import {
 	type NameSupplyStart
 } from "#compiler/sql/naming.ts"
 import { inPlaceSites, printedOnce } from "#compiler/sql/print-once.ts"
-import { printArmBlock, printCteBlock } from "#compiler/sql/print.ts"
+import { type CutPrint, printCut } from "#compiler/sql/print.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import type { FamilyWriteSql } from "#compiler/write/family/written.ts"
 import type {
@@ -108,32 +107,33 @@ export interface SingleUnits {
 	readonly riding: ReadonlyArray<RidingUnit>
 }
 
-/** A unit of a single statement sent with every part, ahead of them, of CTEs alone (SingleUnits `leading`). */
+/** A unit of a single statement sent with every part, ahead of them, of CTEs alone (SingleUnits `leading`), each by
+ * the name its statement's builder gave it. */
 export interface LeadingUnit {
 	readonly kind: "leading"
-	readonly ctes: number
+	readonly ctes: NonEmptyReadonlyArray<string>
 }
 
-/** A write action's part of a single statement: its CTEs and its one arm, sent where its needs hold. */
+/** A write action's part of a single statement: its CTEs, by name, and its one arm, sent where its needs hold. */
 export interface PartUnit {
 	readonly kind: "part"
 	readonly needs: Needs
-	readonly ctes: number
+	readonly ctes: NonEmptyReadonlyArray<string>
 }
 
-/** The riding read-backs of a single statement: their deltas' CTEs and their statements', and their arms, one at
- * least, sent with every part. */
+/** The riding read-backs of a single statement: their deltas' CTEs and their statements', by name, and their arms, one
+ * at least, sent with every part. */
 export interface RidingUnit {
 	readonly kind: "riding"
-	readonly ctes: number
+	readonly ctes: NonEmptyReadonlyArray<string>
 	readonly arms: number
 }
 
 /** A unit of a single statement, of any role (SingleUnits). */
-export type UnitShape = LeadingUnit | PartUnit | RidingUnit
+type UnitShape = LeadingUnit | PartUnit | RidingUnit
 
 /** A single statement's units in the order its WITH and its arms hold them. */
-export const unitsInOrder = (units: SingleUnits): NonEmptyReadonlyArray<UnitShape> =>
+const unitsInOrder = (units: SingleUnits): NonEmptyReadonlyArray<UnitShape> =>
 	concatNonEmpty<UnitShape>(units.leading, extendNonEmpty<UnitShape>(units.parts, units.riding))
 
 export interface SingleStatement {
@@ -317,14 +317,16 @@ export const openSingleStatement = (
 		const ast: Select = { ...select(body), with: { recursive: false, ctes } }
 		const read = new Set(riding.read)
 		const units: SingleUnits = {
-			leading: isNonEmpty(shareCtes) ? [{ kind: "leading", ctes: shareCtes.length }] : [],
+			leading: isNonEmpty(shareCtes)
+				? [{ kind: "leading", ctes: mapNonEmpty(shareCtes, (c) => c.name) }]
+				: [],
 			parts: mapNonEmpty(outs, (o, at): PartUnit => ({
 				kind: "part",
 				needs: read.has(at) ? always : o.needs,
-				ctes: o.ctes.length
+				ctes: mapNonEmpty(o.ctes, (c) => c.name)
 			})),
-			riding: isNonEmpty(rides)
-				? [{ kind: "riding", ctes: rideCtes.length, arms: rides.length }]
+			riding: isNonEmpty(rideCtes)
+				? [{ kind: "riding", ctes: mapNonEmpty(rideCtes, (c) => c.name), arms: rides.length }]
 				: []
 		}
 		return { ast, names: nameMap, params, width, units }
@@ -350,46 +352,29 @@ const unitArms = (unit: UnitShape): number => {
 	}
 }
 
-const printedUnits = (
-	ast: Select,
-	units: NonEmptyReadonlyArray<UnitShape>
-): { readonly printed: SqlStatement; readonly units: NonEmptyReadonlyArray<UnitShape> } => {
-	const ctes = ast.with?.ctes ?? []
-	const unitOfCte: Array<number> = []
-	const unitOfArm: Array<number> = []
-	units.forEach((unit, at) => {
-		for (let i = 0; i < unit.ctes; i += 1) {
-			unitOfCte.push(at)
-		}
-		for (let i = 0; i < unitArms(unit); i += 1) {
-			unitOfArm.push(at)
-		}
-	})
-	const sites = inPlaceSites(ast)
-	const arms = ast.body.kind === "setOp" ? ast.body.arms : [ast.body]
-	for (const [name, site] of sites) {
-		const at = ctes.findIndex((c) => c.name === name)
+/**
+ * Where each CTE of a single statement's query `ast` stands among its units (`units`, in order), by the name its
+ * builder gave it, and each arm, by position; a defect where a CTE printed in place in `query` (sql/print-once.ts
+ * inPlaceSites), `ast` or its bound form, whose CTEs `built` names by the builder's names, is read in a unit other than
+ * its own: a part reads only its own CTEs and the shared ones, which are MATERIALIZED, and a riding read-back only its
+ * own and the writes' RETURNING, which write, so a CTE printed in place goes where its one reference stands.
+ */
+const unitsInPlace = (
+	query: Select,
+	built: (name: string) => string,
+	unitOfCte: ReadonlyMap<string, number>,
+	unitOfArm: ReadonlyArray<number>
+): void => {
+	const ctes = query.with?.ctes ?? []
+	const arms = query.body.kind === "setOp" ? query.body.arms : [query.body]
+	for (const [name, site] of inPlaceSites(query)) {
 		const reader =
 			site.kind === "cte"
-				? unitOfCte[site.at]
+				? unitOfCte.get(built(defined(ctes[site.at], "a reading CTE").name))
 				: unitOfArm[arms.findIndex((arm) => readsCte(arm, name))]
-		if (reader !== unitOfCte[at]) {
+		if (reader !== unitOfCte.get(built(name))) {
 			defect(`a single statement's CTE ${name}, printed in place, is read in another unit`)
 		}
-	}
-	const printed = printedOnce(ast)
-	const kept = new Set(
-		(printed.kind === "select" ? printed.with?.ctes : undefined)?.map((c) => c.name)
-	)
-	const counts = units.map(
-		(_, unit) => ctes.filter((c, at) => kept.has(c.name) && unitOfCte[at] === unit).length
-	)
-	return {
-		printed,
-		units: mapNonEmpty(units, (unit, at) => ({
-			...unit,
-			ctes: defined(counts[at], "a unit's count")
-		}))
 	}
 }
 
@@ -416,17 +401,17 @@ const readsCte = (arm: OperandBody, name: string): boolean => {
 }
 
 /**
- * A single statement's text by its units (runtime/write/parted.ts Parted), read off its `ast` as the statement holds
- * it, placeholders `params` and all, after every rewrite of its forms (write/program/slot-carriers.ts), and cut from
- * `bound`, that AST as it was bound (sql/bind.ts), which keeps each CTE and each arm the AST printed once keeps, in
- * order, as the printer prints it, printed once again (sql/print.ts commandsOf): a CTE the binding left one reference
- * to, a held key's membership no longer stated (sql/bind.ts impliedMembership), is printed in place, in its unit, as in
- * the whole. So its units sent together are the whole text byte for byte: each unit's CTEs and arms as the printer
- * prints them in the whole (sql/print.ts printCteBlock, printArmBlock), its placeholders cut out as PostgreSQL's
- * scanner reads the text (sql/lexer.ts), so no `$` inside a literal or a quoted identifier is one. A unit's
- * placeholders are a block of the statement's, after the blocks of the units before it: each part was built as a
- * statement of its own, its placeholders numbered past the earlier parts' (`openSingleStatement`), and a rewrite
- * numbers the placeholders it keeps again in order.
+ * A single statement's text by its units (runtime/write/parted.ts Parted), cut from `bound`, its query `ast` as it was
+ * bound (sql/bind.ts), placeholders `params` and all, after every rewrite of its forms (write/program/slot-carriers.ts),
+ * printed once again (sql/print.ts commandsOf): a CTE the binding left one reference to, a held key's membership no
+ * longer stated (sql/bind.ts impliedMembership), is printed in place, in its unit, as in the whole. A unit holds its
+ * CTEs by the names the statement's builder gave them (UnitShape `ctes`); binding renames every CTE, and binds the
+ * query printed once (sql/print-once.ts printedOnce) keeping its CTEs' order, so the bound CTE at each position is the
+ * one `ast` printed once keeps there. So its units sent together are the whole text byte for byte: each unit's CTEs and
+ * arms as the printer prints them in the whole, cut at its placeholders as the printer prints them (sql/print.ts
+ * printCut), never read again from the text. A unit's placeholders are a block of the statement's, after the blocks of
+ * the units before it: each part was built as a statement of its own, its placeholders numbered past the earlier
+ * parts' (`openSingleStatement`), and a rewrite numbers the placeholders it keeps again in order.
  */
 export const partedOf = <Slot>(
 	ast: Select,
@@ -434,19 +419,29 @@ export const partedOf = <Slot>(
 	params: ReadonlyArray<Slot>,
 	units: SingleUnits
 ): Parted<Slot> => {
-	const once = printedUnits(ast, unitsInOrder(units))
-	if (once.printed.kind !== "select" || once.printed.with === undefined) {
-		defect("a single statement printed once is a SELECT under a WITH: its units' arms read CTEs")
-	}
-	const armsOf = (q: Select) => (q.body.kind === "setOp" ? q.body.arms.length : 1)
+	const inOrder = unitsInOrder(units)
+	const once = printedOnce(ast)
+	const armsOf = (q: SqlStatement) =>
+		q.kind === "select" ? (q.body.kind === "setOp" ? q.body.arms.length : 1) : 0
+	const kept = once.kind === "select" ? (once.with?.ctes ?? []).map((c) => c.name) : []
 	if (
 		bound.with === undefined ||
-		bound.with.ctes.length !== once.printed.with.ctes.length ||
-		armsOf(bound) !== armsOf(once.printed)
+		bound.with.ctes.length !== kept.length ||
+		armsOf(bound) !== armsOf(once)
 	) {
 		defect("a single statement bound keeps each CTE and each arm it keeps printed once")
 	}
-	const { printed, units: own } = printedUnits(bound, once.units)
+	const builtNames = new Map(
+		bound.with.ctes.map((c, at) => [c.name, defined(kept[at], "a kept CTE")] as const)
+	)
+	const built = (name: string): string => defined(builtNames.get(name), "a bound CTE's own name")
+	const unitOfCte = new Map(
+		inOrder.flatMap((unit, at) => unit.ctes.map((name) => [name, at] as const))
+	)
+	const unitOfArm = inOrder.flatMap((unit, at) => Array.from({ length: unitArms(unit) }, () => at))
+	unitsInPlace(ast, (name) => name, unitOfCte, unitOfArm)
+	unitsInPlace(bound, built, unitOfCte, unitOfArm)
+	const printed = printedOnce(bound)
 	if (printed.kind !== "select" || printed.with === undefined) {
 		defect(
 			"a single statement bound and printed once is a SELECT under a WITH: its units' arms read CTEs"
@@ -455,53 +450,51 @@ export const partedOf = <Slot>(
 	const ctes = printed.with.ctes
 	const body = printed.body
 	const arms = body.kind === "setOp" ? body.arms : [body]
-	let cte = 0
 	let arm = 0
 	let placed = 0
 	/**
-	 * A unit's CTEs' text and its arms' texts, `armCount` of them, each with its placeholders cut out: they are one block
-	 * of the statement's, after the blocks of the units before it, read by its CTEs and its arms alike, since a CTE a
-	 * part reads once is printed in its arm (sql/print-once.ts).
+	 * A unit's CTEs' text and its arms' texts, each with its placeholders cut out: they are one block of the statement's,
+	 * after the blocks of the units before it, read by its CTEs and its arms alike, since a CTE a part reads once is
+	 * printed in its arm (sql/print-once.ts).
 	 */
 	const unitTexts = (
-		cteCount: number,
+		at: number,
 		armCount: number
 	): {
 		readonly ctes: CutText
 		readonly arms: ReadonlyArray<CutText>
 		readonly params: ReadonlyArray<Slot>
 	} => {
-		const cteText = ctes
-			.slice(cte, cte + cteCount)
-			.map(printCteBlock)
-			.join(",\n")
-		cte += cteCount
-		const armTexts = arms.slice(arm, arm + armCount).map((a) => {
+		const cores = arms.slice(arm, arm + armCount).map((a) => {
 			if (a.kind !== "core") {
 				defect("a single statement's arm is a core")
 			}
-			return printArmBlock(a)
+			return a
 		})
 		arm += armCount
+		const cut = printCut(
+			ctes.filter((c) => unitOfCte.get(built(c.name)) === at),
+			cores
+		)
 		const from = placed
-		const cut = cutTexts([cteText, ...armTexts], from)
-		placed = from + cut.count
-		const [cteCut, ...armCuts] = cut.texts
+		const holes = cutTexts([cut.ctes, ...cut.arms], from)
+		placed = from + holes.count
+		const [cteCut, ...armCuts] = holes.texts
 		return {
 			ctes: defined(cteCut, "a unit's CTEs' text"),
 			arms: armCuts,
 			params: params.slice(from, placed)
 		}
 	}
-	const parted = mapNonEmpty(own, (unit): PartedUnit<Slot> => {
+	const parted = mapNonEmpty(inOrder, (unit, at): PartedUnit<Slot> => {
 		switch (unit.kind) {
 			case "leading":
 			case "riding": {
-				const texts = unitTexts(unit.ctes, unitArms(unit))
+				const texts = unitTexts(at, unitArms(unit))
 				return { kind: "always", ctes: texts.ctes, arms: texts.arms, params: texts.params }
 			}
 			case "part": {
-				const texts = unitTexts(unit.ctes, 1)
+				const texts = unitTexts(at, 1)
 				return {
 					kind: "part",
 					needs: unit.needs,
@@ -512,41 +505,32 @@ export const partedOf = <Slot>(
 			}
 		}
 	})
-	if (cte !== ctes.length || arm !== arms.length || placed !== params.length) {
+	if (arm !== arms.length || placed !== params.length) {
 		defect("a single statement's units hold its every CTE, arm and placeholder")
 	}
 	return { units: parted }
 }
 
 /**
- * The texts of a unit, its CTEs' and its arms', whose placeholders follow the statement's first `from`, with those cut
- * out (CutText): each hole its placeholder's index among the unit's, and how many the unit holds, its placeholders, read
- * by any of its texts, being the next block of the statement's.
+ * The texts of a unit, its CTEs' and its arms', cut at their placeholders (sql/print.ts CutPrint), which follow the
+ * statement's first `from`, as holes (CutText): each its placeholder's index among the unit's, and how many the unit
+ * holds, its placeholders, read by any of its texts, being the next block of the statement's.
  */
 const cutTexts = (
-	texts: ReadonlyArray<string>,
+	texts: ReadonlyArray<CutPrint>,
 	from: number
 ): { readonly texts: ReadonlyArray<CutText>; readonly count: number } => {
 	const numbers = new Set<number>()
-	const cut = texts.map((text): CutText => {
-		const holes: Array<{ readonly hole: number; readonly after: string }> = []
-		let end = text.length
-		for (const l of lexemesOf(text).lexemes.toReversed()) {
-			if (l.kind !== "param") {
-				continue
+	const cut = texts.map((text): CutText => ({
+		head: text.head,
+		holes: text.placeholders.map(({ number, after }) => {
+			if (number <= from) {
+				defect(`a placeholder $${number} of a single statement's unit after $${from}`)
 			}
-			if (l.index <= from) {
-				defect(`a placeholder $${l.index} of a single statement's unit after $${from}`)
-			}
-			numbers.add(l.index)
-			holes.push({
-				hole: l.index - from - 1,
-				after: text.slice(l.start + `$${l.index}`.length, end)
-			})
-			end = l.start
-		}
-		return { head: text.slice(0, end), holes: holes.toReversed() }
-	})
+			numbers.add(number)
+			return { hole: number - from - 1, after }
+		})
+	}))
 	const count = maxOf([...numbers], from) - from
 	if (numbers.size !== count) {
 		defect(`the placeholders of a single statement's unit after $${from} are a block`)

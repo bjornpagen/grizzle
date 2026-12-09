@@ -177,6 +177,60 @@ export const statementMaxParams = 2 ** 16 - 1
 /** An integer literal of PostgreSQL's integer type, which prints bare. */
 const sqlUnit = "  "
 
+/**
+ * A placeholder as the printer writes it, `$n` before any text leaves it: its number between two NULs, a mark no other
+ * printed text holds, since no identifier and no text value holds NUL (core/text.ts). Every text the printer gives spells
+ * each mark `$n` (`spelledText`, SpelledLines), and a single statement's units are cut at them (`printCut`), so no printed
+ * text is read again for its placeholders.
+ */
+const placeholder = (number: number): string => `\u0000${number}\u0000`
+
+/** `text` with each placeholder's mark spelled `$n`, as PostgreSQL reads a placeholder: its text cut at the marks
+ * (`cutAt`) and joined again, each placeholder `$` and its number. */
+const spelledText = (text: string): string => {
+	if (!text.includes("\u0000")) {
+		return text
+	}
+	const cut = cutAt(text)
+	return cut.placeholders.reduce((out, p) => `${out}$${p.number}${p.after}`, cut.head)
+}
+
+/** Lines into `out`, each with its placeholders spelled (`spelledText`). */
+class SpelledLines implements Lines {
+	readonly #out: Lines
+
+	constructor(out: Lines) {
+		this.#out = out
+	}
+
+	line(text: string): void {
+		this.#out.line(spelledText(text))
+	}
+
+	nested(): Lines {
+		return new SpelledLines(this.#out.nested())
+	}
+}
+
+/**
+ * A printed text cut at its placeholders: `head`, then for each placeholder in the order it is printed its number and
+ * the text after it, up to the next.
+ */
+export interface CutPrint {
+	readonly head: string
+	readonly placeholders: ReadonlyArray<{ readonly number: number; readonly after: string }>
+}
+
+/** `text`, its placeholders marked (`placeholder`), cut at each. */
+const cutAt = (text: string): CutPrint => {
+	const [head = "", ...rest] = text.split("\u0000")
+	const placeholders: Array<{ readonly number: number; readonly after: string }> = []
+	for (let i = 0; i + 1 < rest.length; i += 2) {
+		placeholders.push({ number: Number(rest[i]), after: rest[i + 1] ?? "" })
+	}
+	return { head, placeholders }
+}
+
 /** Where a statement's text is refused: as ResourceBound, for a bound PostgreSQL or V8 sets on it. */
 const statementTextLoc = SourceLoc("SQL statement text", [])
 
@@ -362,7 +416,7 @@ const printInstant = (instant: ClockInstant): string => {
 		case "transaction":
 			return `${inCatalog("transaction_timestamp")}()`
 		case "moved":
-			return `(${printLiteral({ kind: "text", value: "epoch" }, types.text).text}::${inCatalog("timestamptz")} + ${inCatalog("format")}(${printLiteral({ kind: "text", value: "%s microseconds" }, types.text).text}, ${printExpr(instant.at)})::${inCatalog("interval")})`
+			return `(${printLiteral({ kind: "text", value: "epoch" }, types.text).text}::${inCatalog("timestamptz")} + ${inCatalog("format")}(${printLiteral({ kind: "text", value: "%s microseconds" }, types.text).text}, ${exprText(instant.at)})::${inCatalog("interval")})`
 	}
 }
 
@@ -769,7 +823,7 @@ const orderedExpr = (item: OrderItem): Expr =>
 	item.zeroSign === undefined ? item.expr : zeroSignTerm(item.expr, item.zeroSign)
 
 const printOrderItem = (item: OrderItem): string =>
-	directed(printExpr(orderedExpr(item)), item.direction)
+	directed(exprText(orderedExpr(item)), item.direction)
 
 const printOrderBy = (items: ReadonlyArray<OrderItem>): string =>
 	items.map(printOrderItem).join(", ")
@@ -790,7 +844,7 @@ const printFrameBound = (bound: FrameBound): string => {
 const printWindow = (spec: WindowSpec): string => {
 	const parts: Array<string> = []
 	if (spec.partitionBy.length > 0) {
-		parts.push(`PARTITION BY ${spec.partitionBy.map((e) => printExpr(e)).join(", ")}`)
+		parts.push(`PARTITION BY ${spec.partitionBy.map((e) => exprText(e)).join(", ")}`)
 	}
 	if (spec.orderBy.length > 0) {
 		parts.push(`ORDER BY ${printOrderBy(spec.orderBy)}`)
@@ -805,7 +859,7 @@ const printWindow = (spec: WindowSpec): string => {
 
 /** A row of `items`: `ROW(x)` of one item, which parentheses alone would read as `x`, and `(a, b)` of more. */
 const printRow = (items: NonEmptyReadonlyArray<Expr>): string => {
-	const text = items.map((item) => printExpr(item)).join(", ")
+	const text = items.map((item) => exprText(item)).join(", ")
 	return items.length === 1 ? `ROW(${text})` : `(${text})`
 }
 
@@ -826,9 +880,9 @@ const callHead = (call: FunctionCall): string => {
 	if (call.star) {
 		return call.filter === undefined
 			? `${inCatalog("count")}(*)`
-			: `${inCatalog("count")}(*) FILTER (WHERE ${printExpr(call.filter)})`
+			: `${inCatalog("count")}(*) FILTER (WHERE ${exprText(call.filter)})`
 	}
-	let args = call.args.map((arg) => printExpr(arg)).join(", ")
+	let args = call.args.map((arg) => exprText(arg)).join(", ")
 	if (call.distinct) {
 		args = `DISTINCT ${args}`
 	}
@@ -881,7 +935,7 @@ const expr = (e: Expr): Printed => {
 		case "returning":
 			return printedOf(`${e.side}.${quoteIdent(e.column)}`, "atom")
 		case "param":
-			return printedOf(`$${e.slot.number}::${printType(e.type)}`, "cast")
+			return printedOf(`${placeholder(e.slot.number)}::${printType(e.type)}`, "cast")
 		case "clock":
 			return printedOf(`(${clockReading(e.instant, e.unit)})::${printType(e.type)}`, "cast")
 		case "literal":
@@ -906,7 +960,7 @@ const expr = (e: Expr): Printed => {
 		case "equalsAny": {
 			const { self } = binaryLevels("=", e.schema !== undefined)
 			const op = e.schema !== undefined ? `OPERATOR(${quoteIdent(e.schema)}.=)` : "="
-			return printedOf(`${wrapTighter(expr(e.expr), self)} ${op} ANY (${printExpr(e.array)})`, self)
+			return printedOf(`${wrapTighter(expr(e.expr), self)} ${op} ANY (${exprText(e.array)})`, self)
 		}
 		case "negate":
 			return negated(expr(e.expr))
@@ -931,7 +985,7 @@ const expr = (e: Expr): Printed => {
 		}
 		case "inList": {
 			const keyword = e.not ? "NOT IN" : "IN"
-			const list = e.list.map((item) => printExpr(item)).join(", ")
+			const list = e.list.map((item) => exprText(item)).join(", ")
 			return printedOf(`${wrap(expr(e.expr), "other")} ${keyword} (${list})`, "between")
 		}
 		case "exists":
@@ -955,12 +1009,12 @@ const expr = (e: Expr): Printed => {
 		case "case": {
 			const parts = ["CASE"]
 			if (e.operand !== undefined) {
-				parts.push(printExpr(e.operand))
+				parts.push(exprText(e.operand))
 			}
 			for (const branch of e.whens) {
-				parts.push(`WHEN ${printExpr(branch.when)} THEN ${printExpr(branch.result)}`)
+				parts.push(`WHEN ${exprText(branch.when)} THEN ${exprText(branch.result)}`)
 			}
-			parts.push(`ELSE ${printExpr(e.else)}`, "END")
+			parts.push(`ELSE ${exprText(e.else)}`, "END")
 			return printedOf(parts.join(" "), "atom")
 		}
 		case "call":
@@ -968,11 +1022,11 @@ const expr = (e: Expr): Printed => {
 		case "greatest":
 		case "least":
 			return printedOf(
-				`${e.kind === "greatest" ? "GREATEST" : "LEAST"}(${e.args.map((arg) => printExpr(arg)).join(", ")})`,
+				`${e.kind === "greatest" ? "GREATEST" : "LEAST"}(${e.args.map((arg) => exprText(arg)).join(", ")})`,
 				"atom"
 			)
 		case "coalesce":
-			return printedOf(`COALESCE(${e.args.map((arg) => printExpr(arg)).join(", ")})`, "atom")
+			return printedOf(`COALESCE(${e.args.map((arg) => exprText(arg)).join(", ")})`, "atom")
 		case "domainValue":
 			return printedOf("VALUE", "atom")
 		case "user":
@@ -993,11 +1047,11 @@ const expr = (e: Expr): Printed => {
 				"collate"
 			)
 		case "nullif":
-			return printedOf(`NULLIF(${printExpr(e.expr)}, ${printExpr(e.absent)})`, "atom")
+			return printedOf(`NULLIF(${exprText(e.expr)}, ${exprText(e.absent)})`, "atom")
 		case "subscript":
-			return printedOf(`(${printExpr(e.array)})[${printExpr(e.index)}]`, "atom")
+			return printedOf(`(${exprText(e.array)})[${exprText(e.index)}]`, "atom")
 		case "attribute":
-			return printedOf(`(${printExpr(e.record)}).${quoteIdent(e.attribute)}`, "atom")
+			return printedOf(`(${exprText(e.record)}).${quoteIdent(e.attribute)}`, "atom")
 	}
 }
 
@@ -1005,10 +1059,14 @@ const expr = (e: Expr): Printed => {
 const regclassText = (relation: ObjectName): string =>
 	`${quoteString(printObjectName(relation))}${castTo("regclass")}`
 
-export const printExpr = (e: Expr): string => expr(e).text
+/** An expression's text, its placeholders marked (`placeholder`), as every block of the printer holds it. */
+const exprText = (e: Expr): string => expr(e).text
+
+/** An expression's text, as PostgreSQL reads it. */
+export const printExpr = (e: Expr): string => spelledText(exprText(e))
 
 /** A table's CHECK, `CHECK ((<predicate>) IS TRUE)`: a row its predicate leaves false or unknown is refused. */
-const printCheck = (predicate: Expr): string => `CHECK ((${printExpr(predicate)}) IS TRUE)`
+const printCheck = (predicate: Expr): string => `CHECK ((${exprText(predicate)}) IS TRUE)`
 
 /**
  * A domain's CHECK, `CHECK (VALUE IS NULL OR (<predicate>) IS TRUE)`: NULL is a value of every domain, as of every
@@ -1017,12 +1075,12 @@ const printCheck = (predicate: Expr): string => `CHECK ((${printExpr(predicate)}
  * where the predicate is true.
  */
 const printDomainCheck = (constraint: DomainConstraint): string =>
-	`CONSTRAINT ${quoteIdent(constraint.name)} CHECK (VALUE IS NULL OR (${printExpr(domainPredicate(constraint))}) IS TRUE)`
+	`CONSTRAINT ${quoteIdent(constraint.name)} CHECK (VALUE IS NULL OR (${exprText(domainPredicate(constraint))}) IS TRUE)`
 
 const printTarget = (target: Target): string =>
 	target.alias === undefined
-		? printExpr(target.expr)
-		: `${printExpr(target.expr)} AS ${quoteIdent(target.alias)}`
+		? exprText(target.expr)
+		: `${exprText(target.expr)} AS ${quoteIdent(target.alias)}`
 
 /** A select list, a SELECT's or a RETURNING's: refused (ResourceBound, selectList) past PostgreSQL's selectMaxEntries. */
 const printTargets = (targets: ReadonlyArray<Target>): string => {
@@ -1075,8 +1133,8 @@ const arrayOf = (type: TypeRef): string => (type.array ? printType(type) : `${pr
 const printArrayColumn = ({ definition, array, check }: ArrayColumn): string =>
 	printUnnested(
 		check.kind === "domain"
-			? `$${array.number}::${arrayOf(check.domain)}::${arrayOf(definition.type)}`
-			: `$${array.number}::${arrayOf(definition.type)}`,
+			? `${placeholder(array.number)}::${arrayOf(check.domain)}::${arrayOf(definition.type)}`
+			: `${placeholder(array.number)}::${arrayOf(definition.type)}`,
 		definition
 	)
 
@@ -1086,7 +1144,7 @@ const printArrayColumn = ({ definition, array, check }: ArrayColumn): string =>
  * at that row (lower/shapes/share/keyed.ts KeyedLowering carried).
  */
 const printCarriedColumn = ({ definition, array }: CarriedColumn): string =>
-	printUnnested(printExpr(array), definition)
+	printUnnested(exprText(array), definition)
 
 /** One column of rows as arrays: the elements of `elements`, collated and typed as `definition` states. */
 const printUnnested = (elements: string, definition: ColumnDefinition): string => {
@@ -1120,7 +1178,7 @@ const printUnnested = (elements: string, definition: ColumnDefinition): string =
 const printArrays = (source: ArraysSource, alias: string): string => {
 	switch (source.kind) {
 		case "count":
-			return `${inCatalog("generate_series")}(1${castTo("bigint")}, $${source.count.number}${castTo("bigint")}) AS ${quoteIdent(alias)}`
+			return `${inCatalog("generate_series")}(1${castTo("bigint")}, ${placeholder(source.count.number)}${castTo("bigint")}) AS ${quoteIdent(alias)}`
 		case "columns": {
 			const columns = source.columns.map(printArrayColumn)
 			const [first] = source.columns
@@ -1128,7 +1186,7 @@ const printArrays = (source: ArraysSource, alias: string): string => {
 				source.ordinal === undefined
 					? []
 					: [
-							`${inCatalog("generate_subscripts")}($${first.array.number}::${arrayOf(first.definition.type)}, 1) AS ${quoteIdent(source.ordinal)}`
+							`${inCatalog("generate_subscripts")}(${placeholder(first.array.number)}::${arrayOf(first.definition.type)}, 1) AS ${quoteIdent(source.ordinal)}`
 						]
 			return `(SELECT ${[...columns, ...ordinal].join(", ")}) AS ${quoteIdent(alias)}`
 		}
@@ -1166,8 +1224,8 @@ const printSettingRows = (columns: NonEmptyReadonlyArray<CarriedColumn>, alias: 
 	const calls = columns.map(({ definition, array }) => {
 		const elements =
 			definition.collation === undefined
-				? printExpr(array)
-				: `${printExpr(array)} COLLATE ${printObjectName(definition.collation)}`
+				? exprText(array)
+				: `${exprText(array)} COLLATE ${printObjectName(definition.collation)}`
 		return `${inCatalog("unnest")}(${elements})`
 	})
 	const targets = columns.map(({ definition }) => {
@@ -1234,9 +1292,9 @@ const printFromItem = (item: FromItem): string => {
 const printJoinStep = (step: JoinStep): string => {
 	switch (step.kind) {
 		case "on":
-			return `JOIN ${printFromItem(step.source)} ON ${printExpr(stepCondition(step.source, step.on))}`
+			return `JOIN ${printFromItem(step.source)} ON ${exprText(stepCondition(step.source, step.on))}`
 		case "left":
-			return `LEFT JOIN ${printFromItem(step.source)} ON ${printExpr(stepCondition(step.source, step.on))}`
+			return `LEFT JOIN ${printFromItem(step.source)} ON ${exprText(stepCondition(step.source, step.on))}`
 		case "cross":
 			return `CROSS JOIN ${printFromItem(step.source)}`
 	}
@@ -1307,13 +1365,13 @@ const printDriven = (
 ): string => {
 	const read = columns.map((c) => `${quoteIdent(inner)}.${quoteIdent(c.read)}`).join(", ")
 	const where = conjunction(conditions)
-	return `LATERAL (SELECT ${read} FROM ${aliasedTable(table, inner)} ${where === undefined ? "" : `WHERE ${printExpr(where)} `}${tail}) AS ${quoteIdent(alias)}(${printIdentList(mapNonEmpty(columns, (c) => c.as))})`
+	return `LATERAL (SELECT ${read} FROM ${aliasedTable(table, inner)} ${where === undefined ? "" : `WHERE ${exprText(where)} `}${tail}) AS ${quoteIdent(alias)}(${printIdentList(mapNonEmpty(columns, (c) => c.as))})`
 }
 
 const printFrom = (items: ReadonlyArray<FromItem>): string => items.map(printFromItem).join(", ")
 
 const printValuesRows = (rows: ReadonlyArray<ReadonlyArray<Expr>>): string =>
-	`VALUES ${rows.map((row) => `(${row.map((e) => printExpr(e)).join(", ")})`).join(", ")}`
+	`VALUES ${rows.map((row) => `(${row.map((e) => exprText(e)).join(", ")})`).join(", ")}`
 
 /**
  * Whether an expression holds a node of `kinds` anywhere in it, its nested queries' among them.
@@ -1488,13 +1546,13 @@ const coreClauses = (
 	}
 	const where = coreWhere(core)
 	if (where !== undefined) {
-		out.line(`WHERE ${printExpr(where)}`)
+		out.line(`WHERE ${exprText(where)}`)
 	}
 	if (core.groupBy.length > 0) {
 		out.line(`GROUP BY ${core.groupBy.map((e) => clauseItem(e).text).join(", ")}`)
 	}
 	if (core.having !== undefined) {
-		out.line(`HAVING ${printExpr(core.having)}`)
+		out.line(`HAVING ${exprText(core.having)}`)
 	}
 }
 
@@ -1586,10 +1644,10 @@ const tailClauses = (out: Lines, tail: Tail): void => {
 		out.line(`ORDER BY ${order.join(", ")}`)
 	}
 	if (tail.limit !== undefined) {
-		out.line(`LIMIT ${printExpr(tail.limit)}`)
+		out.line(`LIMIT ${exprText(tail.limit)}`)
 	}
 	if (tail.offset !== undefined) {
-		out.line(`OFFSET ${printExpr(tail.offset)}`)
+		out.line(`OFFSET ${exprText(tail.offset)}`)
 	}
 }
 
@@ -1694,17 +1752,23 @@ const withBlock = (out: Lines, w: With): void => {
 }
 
 /**
- * A CTE's text as a statement's top-level WITH block holds it, between that block's `WITH ` or `,` and newline before
- * it and its `,` and newline or its last newline after it (withBlock), so a single statement's units assemble into its
- * text byte for byte (runtime/write/parted.ts assembled).
+ * A single statement's unit as the statement's top-level blocks hold it, cut at its placeholders (CutPrint): `ctes`,
+ * its CTEs' text, each as the top-level WITH block holds it, between that block's `WITH ` or `,` and newline before it
+ * and its `,` and newline or its last newline after it (withBlock), joined by `,` and a newline; and `arms`, each arm's
+ * text as the body block holds it, between the blocks' `UNION ALL` lines (bodyBlock). So the units assemble into the
+ * statement's text byte for byte (runtime/write/parted.ts assembled).
  */
-export const printCteBlock = (cte: Cte): string =>
-	sqlText(statementTextLoc, (out) => cteBlock(out, cte, "", ""))
+export const printCut = (
+	ctes: ReadonlyArray<Cte>,
+	arms: ReadonlyArray<SelectCore>
+): { readonly ctes: CutPrint; readonly arms: ReadonlyArray<CutPrint> } => ({
+	ctes: cutAt(ctes.map((cte) => markedText((out) => cteBlock(out, cte, "", ""))).join(",\n")),
+	arms: arms.map((core) => cutAt(markedText((out) => coreClauses(out, core, "SELECT", "named"))))
+})
 
-/** A set operation's arm as a statement's top-level body block holds it, between the blocks' `UNION ALL` lines
- * (bodyBlock). */
-export const printArmBlock = (core: SelectCore): string =>
-	sqlText(statementTextLoc, (out) => coreClauses(out, core, "SELECT", "named"))
+/** The text `write` writes, its placeholders marked (`placeholder`), refused as sqlText's is. */
+const markedText = (write: (out: Lines) => void): string =>
+	unwrap(textOf(maxStringLength, sqlUnit, statementTextLoc, write))
 
 /** A query on one line, its rows read by name, or by place where `reader` says so (`CoreReader`). */
 const printSelectInline = (select: OperandSelect, reader: "named" | "placed"): string =>
@@ -1726,7 +1790,7 @@ const selectBlock = (out: Lines, select: OperandSelect): void => {
 
 const printAssignments = (
 	set: ReadonlyArray<{ readonly column: string; readonly value: Expr }>
-): string => set.map((a) => `${quoteIdent(a.column)} = ${printExpr(a.value)}`).join(", ")
+): string => set.map((a) => `${quoteIdent(a.column)} = ${exprText(a.value)}`).join(", ")
 
 const returningLine = (out: Lines, returning: ReadonlyArray<Target>): void => {
 	if (returning.length > 0) {
@@ -1736,7 +1800,7 @@ const returningLine = (out: Lines, returning: ReadonlyArray<Target>): void => {
 
 const conflictWhere = (out: Lines, where: Expr | undefined): void => {
 	if (where !== undefined) {
-		out.line(`WHERE ${printExpr(where)}`)
+		out.line(`WHERE ${exprText(where)}`)
 	}
 }
 
@@ -1784,7 +1848,7 @@ const updateBlock = (out: Lines, update: Update): void => {
 	}
 	const where = levelWhere(update.from, update.where)
 	if (where !== undefined) {
-		out.line(`WHERE ${printExpr(where)}`)
+		out.line(`WHERE ${exprText(where)}`)
 	}
 	returningLine(out, update.returning)
 }
@@ -1796,7 +1860,7 @@ const deleteBlock = (out: Lines, del: Delete): void => {
 	}
 	const where = levelWhere(del.using, del.where)
 	if (where !== undefined) {
-		out.line(`WHERE ${printExpr(where)}`)
+		out.line(`WHERE ${exprText(where)}`)
 	}
 	returningLine(out, del.returning)
 }
@@ -1807,7 +1871,7 @@ const mergeActionText = (action: MergeWhen["action"]): string => {
 			return `UPDATE SET ${printAssignments(action.set)}`
 		case "insert": {
 			const columns = printIdentList(action.row.map((a) => a.column))
-			const values = action.row.map((a) => printExpr(a.value)).join(", ")
+			const values = action.row.map((a) => exprText(a.value)).join(", ")
 			return `INSERT (${columns}) VALUES (${values})`
 		}
 		case "insertDefault":
@@ -1820,7 +1884,7 @@ const mergeActionText = (action: MergeWhen["action"]): string => {
 }
 
 const mergeWhenLine = (when: MergeWhen): string => {
-	const condition = when.condition === undefined ? "" : ` AND ${printExpr(when.condition)}`
+	const condition = when.condition === undefined ? "" : ` AND ${exprText(when.condition)}`
 	return `WHEN ${when.match}${condition} THEN ${mergeActionText(when.action)}`
 }
 
@@ -1831,7 +1895,7 @@ const mergeBlock = (out: Lines, merge: Merge): void => {
 			"a MERGE's source bound by a seek of its own: the binding pass puts a bound source in a derived table, since an ON condition of the source alone makes its row not matched rather than unread"
 		)
 	}
-	out.line(`USING ${printFromItem(merge.using)} ON ${printExpr(merge.on)}`)
+	out.line(`USING ${printFromItem(merge.using)} ON ${exprText(merge.on)}`)
 	for (const when of merge.whens) {
 		out.line(mergeWhenLine(when))
 	}
@@ -1875,9 +1939,9 @@ const printGeneration = (g: StoredGeneration): string =>
 const printStoredGeneration = (g: StoredGeneration): string => {
 	switch (g.kind) {
 		case "stored":
-			return printExpr(g.expr)
+			return exprText(g.expr)
 		case "partial":
-			return `CASE WHEN ${printExpr(g.when)} THEN ${printExpr(g.expr)} END`
+			return `CASE WHEN ${exprText(g.when)} THEN ${exprText(g.expr)} END`
 	}
 }
 
@@ -1914,7 +1978,7 @@ const printColumnDef = (column: ColumnDef): string =>
 const printUsing = (using: Using): string => {
 	switch (using.kind) {
 		case "expr":
-			return printExpr(using.expr)
+			return exprText(using.expr)
 		case "placeholder":
 			return placeholderToken
 	}
@@ -1957,7 +2021,7 @@ const printAlterTableAction = (action: AlterTableAction): string => {
 		case "addColumnPlaceholder":
 			return `ADD COLUMN ${columnHead(action.column)} DEFAULT ${placeholderToken} NOT NULL`
 		case "addColumnDefault":
-			return `ADD COLUMN ${columnHead(action.column)} DEFAULT ${printExpr(action.default)} NOT NULL`
+			return `ADD COLUMN ${columnHead(action.column)} DEFAULT ${exprText(action.default)} NOT NULL`
 		case "addColumnUnchecked":
 			return `ADD COLUMN ${columnHead(action.column)}`
 		case "setNotNull":
@@ -2009,7 +2073,7 @@ const printAlterDomainAction = (action: AlterDomainAction): string => {
 /** ASC, the default, prints bare. */
 const printIndexKey = (key: IndexKey): string => {
 	const parts = [
-		key.key.kind === "column" ? quoteIdent(key.key.column) : `(${printExpr(key.key.expr)})`
+		key.key.kind === "column" ? quoteIdent(key.key.column) : `(${exprText(key.key.expr)})`
 	]
 	if (key.collation !== undefined) {
 		parts.push(`COLLATE ${printObjectName(key.collation)}`)
@@ -2115,7 +2179,12 @@ const performLine = (out: Lines, query: PerformQuery): void =>
  * RETURN QUERY's query; a PERFORM's, the SELECT its keyword replaces (pl_exec.c exec_stmt_perform); a probe's,
  * `SELECT 1 FROM (<query>) AS "found"`; and an expression's, `SELECT <expr>` (exec_eval_expr).
  */
-export const printPlannedQuery = (
+export const printPlannedQuery = (query: PlannedQuery): string => spelledText(plannedQuery(query))
+
+/** A planned query (printPlannedQuery), its placeholders marked. */
+type PlannedQuery = Parameters<typeof plannedQuery>[0]
+
+const plannedQuery = (
 	query:
 		| { readonly kind: "query"; readonly query: OperandSelect }
 		| { readonly kind: "perform"; readonly query: PerformQuery }
@@ -2135,7 +2204,7 @@ export const printPlannedQuery = (
 		case "found":
 			return `SELECT 1 FROM ${nestedSelect(query.query, "placed")} AS ${quoteIdent("found")}`
 		case "expr":
-			return `SELECT ${printExpr(query.expr)}`
+			return `SELECT ${exprText(query.expr)}`
 	}
 }
 
@@ -2144,14 +2213,14 @@ const raiseText = (statement: Extract<PlStatement, { readonly kind: "raise" }>):
 	const head = `RAISE EXCEPTION ${quoteString(statement.message)}`
 	return statement.using.length === 0
 		? `${head};`
-		: `${head} USING ${statement.using.map((o) => `${o.option} = ${printExpr(o.value)}`).join(", ")};`
+		: `${head} USING ${statement.using.map((o) => `${o.option} = ${exprText(o.value)}`).join(", ")};`
 }
 
 const plStatement = (out: Lines, statement: PlStatement): void => {
 	switch (statement.kind) {
 		case "if": {
 			for (const [i, branch] of statement.branches.entries()) {
-				out.line(`${i === 0 ? "IF" : "ELSIF"} ${printExpr(branch.condition)} THEN`)
+				out.line(`${i === 0 ? "IF" : "ELSIF"} ${exprText(branch.condition)} THEN`)
 				plStatements(out.nested(), branch.body)
 			}
 			if (statement.else.length > 0) {
@@ -2161,7 +2230,7 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 			return out.line("END IF;")
 		}
 		case "assign":
-			return out.line(`${quoteIdent(statement.target)} := ${printExpr(statement.value)};`)
+			return out.line(`${quoteIdent(statement.target)} := ${exprText(statement.value)};`)
 		case "forQuery":
 			out.line(
 				`FOR ${statement.variables.map(quoteIdent).join(", ")} IN ${printSelectInline(statement.query, "named")} LOOP`
@@ -2194,10 +2263,10 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 		case "wholeReads":
 			return plStatements(out, statement.body)
 		case "case": {
-			out.line(`CASE ${printExpr(statement.operand)}`)
+			out.line(`CASE ${exprText(statement.operand)}`)
 			const arms = out.nested()
 			for (const branch of statement.whens) {
-				arms.line(`WHEN ${branch.values.map((v) => printExpr(v)).join(", ")} THEN`)
+				arms.line(`WHEN ${branch.values.map((v) => exprText(v)).join(", ")} THEN`)
 				plStatements(arms.nested(), branch.body)
 			}
 			return out.line("END CASE;")
@@ -2205,7 +2274,7 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 		case "raise":
 			return out.line(raiseText(statement))
 		case "return":
-			return out.line(`RETURN ${printExpr(statement.value)};`)
+			return out.line(`RETURN ${exprText(statement.value)};`)
 	}
 }
 
@@ -2297,7 +2366,7 @@ const sourceLines = (fn: PlFunction): ReadonlyArray<string> => {
 	if (known !== undefined) {
 		return known
 	}
-	const lines = blockLines(form.body)
+	const lines = blockLines(form.body).map(spelledText)
 	sourceLinesOf.set(form, lines)
 	return lines
 }
@@ -2342,7 +2411,7 @@ const writeConstant = (
 	switch (statement.language) {
 		case "sql":
 			out.line(sqlConstantClauses("strict" in statement && statement.strict))
-			return out.line(`RETURN ${printExpr(statement.body)}`)
+			return out.line(`RETURN ${exprText(statement.body)}`)
 		case "plpgsql":
 			out.line(plannedConstantClauses)
 			return dollarQuoted(out, "AS", {
@@ -2418,7 +2487,7 @@ const createFunctionBlock = (out: Lines, fn: CreateFunction): void => {
 		case "plpgsql":
 			return quotedLines(out, "AS", sourceLines(fn))
 		case "sql":
-			return out.line(`RETURN ${printExpr(fn.body)}`)
+			return out.line(`RETURN ${exprText(fn.body)}`)
 	}
 }
 
@@ -2743,7 +2812,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 		case "createIndex": {
 			const include =
 				statement.include.length > 0 ? ` INCLUDE (${printIdentList(statement.include)})` : ""
-			const where = statement.where === undefined ? "" : ` WHERE ${printExpr(statement.where)}`
+			const where = statement.where === undefined ? "" : ` WHERE ${exprText(statement.where)}`
 			return out.line(
 				`CREATE ${statement.unique ? "UNIQUE " : ""}INDEX ${statement.concurrently ? "CONCURRENTLY " : ""}${quoteIdent(statement.name)} ON ${printObjectName(statement.table)} USING ${statement.method} (${statement.keys.map(printIndexKey).join(", ")})${include}${where}`
 			)
@@ -2768,8 +2837,8 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 				`CREATE POLICY ${quoteIdent(statement.name)} ON ${printObjectName(statement.table)} AS PERMISSIVE FOR ALL TO ${printRole(statement.role)}`
 			)
 			const clauses = out.nested()
-			clauses.line(`USING (${printExpr(statement.filter)})`)
-			return clauses.line(`WITH CHECK (${printExpr(statement.filter)})`)
+			clauses.line(`USING (${exprText(statement.filter)})`)
+			return clauses.line(`WITH CHECK (${exprText(statement.filter)})`)
 		}
 		case "dropPolicy":
 			return out.line(
@@ -2837,7 +2906,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			clauses.line(
 				statement.when === undefined
 					? "FOR EACH ROW"
-					: `FOR EACH ROW WHEN (${printExpr(statement.when)})`
+					: `FOR EACH ROW WHEN (${exprText(statement.when)})`
 			)
 			return clauses.line(`EXECUTE FUNCTION ${printObjectName(statement.function)}()`)
 		}
@@ -2959,7 +3028,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
  */
 export const commandsOf = (given: SqlStatement): NonEmptyReadonlyArray<Command> => {
 	const statement = printedOnce(given)
-	const command: Command = (out) => writeCommand(out, statement)
+	const command: Command = (out) => writeCommand(new SpelledLines(out), statement)
 	switch (statement.kind) {
 		case "alterDefaultPrivileges":
 		case "createExtension":
@@ -3256,7 +3325,7 @@ const executedText = (
 		case "statement":
 			return quoteString(catalogSelectText(command.statement))
 		case "formatted":
-			return printExpr(command.text)
+			return exprText(command.text)
 	}
 }
 
@@ -3269,12 +3338,12 @@ const doStatement = (out: Lines, statement: DoStatement): void => {
 			const using =
 				statement.using.length === 0
 					? ""
-					: ` USING ${statement.using.map((e) => printExpr(e)).join(", ")}`
+					: ` USING ${statement.using.map((e) => exprText(e)).join(", ")}`
 			return out.line(`EXECUTE ${executedText(statement.command)}${into}${using};`)
 		}
 		case "if": {
 			for (const [i, branch] of statement.branches.entries()) {
-				out.line(`${i === 0 ? "IF" : "ELSIF"} ${printExpr(branch.condition)} THEN`)
+				out.line(`${i === 0 ? "IF" : "ELSIF"} ${exprText(branch.condition)} THEN`)
 				doStatements(out.nested(), branch.body)
 			}
 			if (statement.else.length > 0) {
@@ -3347,11 +3416,12 @@ export const printCatalogStatement = (statement: CatalogStatement): string =>
  */
 export const writeDoBlock = (out: Lines, block: PlBlock): void => {
 	assertBlockScoped([], block)
-	dollarQuoted(out, "DO", printedBlock(block))
+	dollarQuoted(new SpelledLines(out), "DO", printedBlock(block))
 }
 
 /** Lines commented out at the printer's indentation unit, written into `out`. */
-export const commented = (out: Lines): Lines => new CommentedLines(out, sqlUnit, "")
+export const commented = (out: Lines): Lines =>
+	new CommentedLines(new SpelledLines(out), sqlUnit, "")
 
 /** The lines `write` writes, the last ending in `;`: each command of a statement of several but its last (writeStatement). */
 const terminated = (out: Lines, write: (out: Lines) => void): void => {
@@ -3364,14 +3434,15 @@ const terminated = (out: Lines, write: (out: Lines) => void): void => {
 
 /** The SQL text `write` writes, refused (ResourceBound, stringLength) past V8's longest string. */
 export const sqlText = (at: SourceLoc, write: (out: Lines) => void): string => {
-	return unwrap(textOf(maxStringLength, sqlUnit, at, write))
+	return unwrap(textOf(maxStringLength, sqlUnit, at, (out) => write(new SpelledLines(out))))
 }
 
 /**
  * The SQL text `write` writes, a file's, as its chunks (core/lines.ts chunkedTextOf), never joined into one string, so
  * no length bounds it: a drafted migration file (deploy/render/sql.ts renderFile), written a chunk at a time.
  */
-export const sqlChunks = (write: (out: Lines) => void): TextChunks => chunkedTextOf(sqlUnit, write)
+export const sqlChunks = (write: (out: Lines) => void): TextChunks =>
+	chunkedTextOf(sqlUnit, (out) => write(new SpelledLines(out)))
 
 /**
  * The text of one statement a driver sends, `write`'s (sqlText): refused (ResourceBound, statementBytes) when its UTF-8

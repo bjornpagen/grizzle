@@ -96,8 +96,8 @@ export const aSingleStatementSentByItsEveryUnitIsItsArtifactsWholeTextByteForByt
 		kills: [
 			{
 				file: "packages/engine/src/write/program/single.ts",
-				original: "const { printed, units: own } = printedUnits(bound, once.units)",
-				replacement: "const { printed, units: own } = { printed: bound, units: once.units }",
+				original: "\tconst printed = printedOnce(bound)\n",
+				replacement: "\tconst printed: SqlStatement = bound\n",
 				why: "The units are cut from the bound statement unprinted, so a CTE the binding left read once, an exact delete's input whose held key's membership it no longer states, stays a CTE in the text sent, which the whole prints in place."
 			}
 		]
