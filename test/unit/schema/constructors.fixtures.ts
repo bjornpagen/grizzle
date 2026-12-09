@@ -119,6 +119,7 @@ export type RelationDefect =
 	| "an empty key"
 	| "an undeclared key field"
 	| "a repeated key field"
+	| "a generated field among the written"
 	| "a fourth argument"
 
 export const relationDefects: Arr.NonEmptyReadonlyArray<RelationDefect> = [
@@ -130,6 +131,7 @@ export const relationDefects: Arr.NonEmptyReadonlyArray<RelationDefect> = [
 	"an empty key",
 	"an undeclared key field",
 	"a repeated key field",
+	"a generated field among the written",
 	"a fourth argument"
 ]
 
@@ -144,6 +146,7 @@ export const relationTags: {
 	"an empty key": "MalformedDescription",
 	"an undeclared key field": "MalformedDescription",
 	"a repeated key field": "Refused",
+	"a generated field among the written": "MalformedDescription",
 	"a fourth argument": "MalformedDescription"
 }
 

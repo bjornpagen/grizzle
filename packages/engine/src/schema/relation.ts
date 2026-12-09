@@ -257,28 +257,6 @@ export const valueTypeOf = (
 	return describedField(value, label)
 }
 
-/** How a field value is written: as drawn(…), accumulated(…), place(…) or instant recorded it, and by its
- * caller otherwise, instant.stored among them. */
-export const writingOf = (value: unknown): Writing => {
-	const recorded = fieldEntryOf(value)
-	switch (recorded?.kind) {
-		case "written":
-			return recorded.writing
-		case "instant":
-			return instantWriting
-		case "slot":
-		case "generated":
-		case undefined:
-			return callerWriting
-	}
-}
-
-/** How a caller's field is written. */
-const callerWriting: Writing = Object.freeze({ kind: "caller" })
-
-/** How the clock's instant is written. */
-const instantWriting: Writing = Object.freeze({ kind: "instant" })
-
 /**
  * drawn(type): a value of `type` grizzle draws from the nested arrays its caller writes, a family's index or count or a
  * tree's start or end: natural, or a domain over an integer (scalar/natural.ts isDrawnType), a consumer's under its key,
@@ -430,14 +408,12 @@ export const slotField = <F extends ClosedIdField<AnyRoster>, Fi>(
 	if (extra.length > 0) {
 		throw malformed("slot", "slot(type, fin(owner, count)): two arguments")
 	}
-	const described = describedField(type, "slot type")
+	const slotType = "a closed id, closedId(roster), whose codes number the slots"
 	if (
-		described.desc.kind !== "closedId" ||
-		fieldEntryOf(type)?.kind === "written" ||
-		fieldEntryOf(type)?.kind === "instant" ||
-		isSlot(type)
+		fieldEntryOf(type) !== undefined ||
+		describedField(type, "slot type").desc.kind !== "closedId"
 	) {
-		throw malformed("slot", "a closed id, closedId(roster), whose codes number the slots")
+		throw malformed("slot", slotType)
 	}
 	const fin = finOf(slots, "slot")
 	if (fin.owner.kind !== "closedRelation") {
@@ -487,9 +463,40 @@ const fieldMap = (
 }
 
 /**
- * Each field of a record of field values, declared with its type and how it is written (writingOf). A slot is a closed
- * relation's key field, so an ordinary relation's is refused.
+ * How an ordinary relation's written field `name` is written, by the entry its builder recorded (FieldEntry): as
+ * drawn(…), accumulated(…) or place(…) recorded it, by the database's clock for the instant, and by its caller for a
+ * field no builder recorded, instant.stored among them. A slot is a closed relation's key field, and a generated field
+ * one relation.generated's callback returns, so a written field that is either is refused.
  */
+export const writingOf = (value: unknown, name: string, label: string): Writing => {
+	const recorded = fieldEntryOf(value)
+	switch (recorded?.kind) {
+		case "written":
+			return recorded.writing
+		case "instant":
+			return instantWriting
+		case undefined:
+			return callerWriting
+		case "slot":
+			throw malformed(
+				label,
+				`fields of an ordinary relation; ${name} is a slot, which only a closed relation's key holds`
+			)
+		case "generated":
+			throw malformed(
+				label,
+				`written fields; ${name} is generated(type, term), which relation.generated's callback returns`
+			)
+	}
+}
+
+/** How a caller's field is written. */
+const callerWriting: Writing = Object.freeze({ kind: "caller" })
+
+/** How the clock's instant is written. */
+const instantWriting: Writing = Object.freeze({ kind: "instant" })
+
+/** Each field of a record of field values, declared with its type and how it is written (writingOf). */
 const writtenDecls = (
 	values: Readonly<Record<string, unknown>>,
 	described: Readonly<Record<string, Described>>,
@@ -497,13 +504,7 @@ const writtenDecls = (
 ): Readonly<Record<string, FieldDecl>> => {
 	const out: Record<string, FieldDecl> = {}
 	for (const [name, field] of Object.entries(described)) {
-		if (isSlot(values[name])) {
-			throw malformed(
-				label,
-				`fields of an ordinary relation; ${name} is a slot, which only a closed relation's key holds`
-			)
-		}
-		out[name] = { type: field.desc, writing: writingOf(values[name]) }
+		out[name] = { type: field.desc, writing: writingOf(values[name], name, label) }
 	}
 	return out
 }

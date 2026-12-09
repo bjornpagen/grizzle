@@ -60,6 +60,7 @@ import {
 	admitRoster,
 	closedBuilder as closed,
 	derivedBuilder,
+	generatedField,
 	relationBuilder as relation,
 	relationDescOf
 } from "#compiler/schema/relation.ts"
@@ -85,7 +86,7 @@ import type { AnyTerm } from "#compiler/types/schema/statements.ts"
 import { faulted, placeOf, refusalLoc, succeeded, throwsRefused } from "#test/support/assert.ts"
 import { Id } from "#test/support/ids.ts"
 import { pickGen, pickIndex } from "#test/support/pick.ts"
-import { descOf, rawClosedId, type Row } from "#test/support/unit/schema/support.ts"
+import { descOf, rawClosedId, rawPg, type Row } from "#test/support/unit/schema/support.ts"
 import {
 	agrees,
 	built,
@@ -202,6 +203,9 @@ export const relationRequiresANonemptyNameBuiltDescriptorsAndANonemptyDistinctPr
 					if (s.defect === "an empty field name") {
 						fields[""] = Id
 					}
+					if (s.defect === "a generated field among the written") {
+						fields["g_planted"] = generatedField(rawPg.integer, rawPg.integer, [])
+					}
 					const primaryKey: Array<string> =
 						s.defect === "an empty key"
 							? []
@@ -267,6 +271,12 @@ export const relationRequiresANonemptyNameBuiltDescriptorsAndANonemptyDistinctPr
 						"\t\t\tprimaryKey: frozenTuple<PrimaryKey>(primaryKey),\n\t\t\tfact: record<[Fields]>(copied),",
 					replacement: "\t\t\tprimaryKey,\n\t\t\tfact: record<[Fields]>(copied),",
 					why: "A relation keeps the caller's primary key array (schema/relation.ts relation)."
+				},
+				{
+					file: "packages/engine/src/schema/relation.ts",
+					original: '\t\tcase "generated":\n\t\t\tthrow malformed(',
+					replacement: '\t\tcase "generated":\n\t\t\treturn callerWriting\n\t\t\tthrow malformed(',
+					why: "A written field generated(type, term) made is the caller's, its generation dropped (schema/relation.ts writingOf)."
 				}
 			]
 		}

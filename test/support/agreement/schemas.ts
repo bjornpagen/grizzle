@@ -6406,8 +6406,9 @@ const publicAssertions = (base: Base, ids: Ids): ReadonlyArray<string> => {
 	const pairs = Arr.map(base.spellings, ([x, y], i) => {
 		const [dx, dy] = [describedAs(plainDescriptors[x]), describedAs(plainDescriptors[y])]
 		const same = dx !== undefined && dy !== undefined && dx.ok && dy.ok && dx.value === dy.value
-		const wy = writingOf(plainDescriptors[y]).kind
-		const assignable = same && (wy === "caller" || writingOf(plainDescriptors[x]).kind === wy)
+		const wy = writingOf(plainDescriptors[y], y, "spelling").kind
+		const assignable =
+			same && (wy === "caller" || writingOf(plainDescriptors[x], x, "spelling").kind === wy)
 		const spelled = (s: PgSpelling) => `Fi.${s}`
 		return expect(
 			`spelling_${i}`,
