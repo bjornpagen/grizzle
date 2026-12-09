@@ -15,7 +15,7 @@ import {
 	type Target,
 	targetColumnName
 } from "#compiler/sql/ast.ts"
-import { conjunction, distinctConjuncts } from "#compiler/sql/build.ts"
+import { conjunction, distinctConjuncts, lit, types } from "#compiler/sql/build.ts"
 import { distinctAmong } from "#compiler/sql/identity.ts"
 import {
 	type AstHooks,
@@ -173,6 +173,27 @@ export const simpleCore = (q: OperandSelect): SelectCore | undefined => {
 		? body
 		: undefined
 }
+
+/**
+ * A query fenced by OFFSET 0 where PostgreSQL would pull it up (`simpleCore`), so it is planned apart: through
+ * parentheses of no clause (`clauseFree`), the query they hold, which PostgreSQL's parser reads as the query itself
+ * (gram.y select_with_parens), `((SELECT … WHERE false))` a set operation that states one arm reads as. The binding
+ * fences so every derived table it leaves (sql/bind.ts derivedEntry), and a lowering a derived table its reader's
+ * binding alone is to join, which no printing here then pulls up (lower/conservative/context.ts LowerContext apart).
+ */
+export const fenced = (q: OperandSelect): OperandSelect =>
+	q.body.kind === "select" && clauseFree(q)
+		? { ...q, body: fenced(q.body) }
+		: simpleCore(q) !== undefined
+			? { ...q, offset: lit.int(0, types.bigint) }
+			: q
+
+/**
+ * Whether a query states no WITH, ORDER BY, LIMIT or OFFSET: in parentheses, one PostgreSQL's parser reads as the query
+ * they hold (gram.y select_with_parens).
+ */
+export const clauseFree = (q: OperandSelect): boolean =>
+	q.with === undefined && q.orderBy.length === 0 && q.limit === undefined && q.offset === undefined
 
 /**
  * A simple query (`simpleCore`) read through its columns: its core, and its target by each column its query names it

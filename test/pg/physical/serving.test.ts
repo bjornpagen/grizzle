@@ -456,7 +456,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				why: "A derived table is bound by its query before its arms are judged: read 0's union of two empty arms states its first arm alone, yet its reader takes it for an append relation, and NO_GATHER(r5) is matched in none of its statements (Law 3, the kept case of an all-empty union over the closed Bool)."
 			},
 			{
-				file: "packages/engine/src/sql/bind.ts",
+				file: "packages/engine/src/sql/pull-up.ts",
 				original: '\tq.body.kind === "select" && clauseFree(q)\n',
 				replacement: '\tq.body.kind === "select" && false\n',
 				why: "A query in parentheses of no clause is no query PostgreSQL pulls up to the fence: read 0's derived table, its union's one arm `((SELECT … WHERE false))`, is bound as a level of its own unfenced, PostgreSQL pulls it up through the parentheses, and NO_GATHER(r5) is matched in none of its statements (Law 3, the kept case of an all-empty union over the closed Bool)."

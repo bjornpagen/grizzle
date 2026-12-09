@@ -122,6 +122,7 @@ import {
 	NameSupply,
 	type NameSupplyStart
 } from "#compiler/sql/naming.ts"
+import { fenced } from "#compiler/sql/pull-up.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 
 /** The SQL expressions of one node's columns, by heading name. */
@@ -1688,18 +1689,44 @@ export class LowerContext {
 	}
 
 	/**
+	 * source, read apart: its query fenced where PostgreSQL would pull it up (sql/pull-up.ts fenced), so no printing
+	 * flattens it into the level that reads it, and that level's binding alone decides how it joins it (sql/bind.ts
+	 * derivedEntry): per row where the rows before it bound the work (EntryRows), after one row at once, after rows an
+	 * index search reached where every stored read of its level reaches its rows through its own indexes (`#reaches`),
+	 * after a whole read only at their keys; else derived once and joined as a set.
+	 */
+	apart(node: RelNode, env: Env): InputSource {
+		return this.#sourceOf(node, env, false, fenced)
+	}
+
+	/**
 	 * source, a LATERAL derived table when `lateral`, as `#lateralOf` reads it; a node whose rows carry columns beside
 	 * its heading (Carrying) read with them, each in its map under its carried name, where the scope reads the node
 	 * whole: a restriction stands on the node as it is lowered (`lower`), which its carried rows would not keep.
 	 */
 	sourceAs(node: RelNode, env: Env, lateral: boolean): InputSource {
+		return this.#sourceOf(node, env, lateral, (query) => query)
+	}
+
+	/** sourceAs, its query, the node's lowering or its carried rows, read through `stated`. */
+	#sourceOf(
+		node: RelNode,
+		env: Env,
+		lateral: boolean,
+		stated: (query: OperandSelect) => OperandSelect
+	): InputSource {
 		const origin = { kind: "node", node: node.id } as const
 		const carried = env.restricted.has(node) ? undefined : this.#scope.carrying(node, this, env)
 		const heading = this.narrowing.heading(node)
 		const reads = this.#lateralOf(node, lateral)
 		return carried === undefined
-			? this.wrapAs(this.lower(node, env), heading, origin, reads)
-			: this.#wrapNamed(carried.query, [...outputNames(heading), ...carried.carried], origin, reads)
+			? this.wrapAs(stated(this.lower(node, env)), heading, origin, reads)
+			: this.#wrapNamed(
+					stated(carried.query),
+					[...outputNames(heading), ...carried.carried],
+					origin,
+					reads
+				)
 	}
 
 	/**

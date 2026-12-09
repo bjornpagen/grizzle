@@ -1,4 +1,4 @@
-/** What attachment-whole.test.ts reads: its schema, its two reads and one case's run of each. */
+/** What attachment-whole.test.ts reads: its schema, its reads and one case's run of each. */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
@@ -29,7 +29,10 @@ const Task = relation("Task", { done: bool, id: int4, weight: int4 }, ["done", "
 /** A board's lanes, one for its done tasks and one for the rest: a key whose one column is of a code's type, a bool. */
 const Lane = relation("Lane", { done: bool, cap: int4 }, ["done"])
 
-const Board = schema("AttachmentWhole", [Task, Lane], [])
+/** A board's shelves, one for its done tasks and one for the rest, as its lanes: a second key of a code's type. */
+const Shelf = relation("Shelf", { done: bool, cap: int4 }, ["done"])
+
+const Board = schema("AttachmentWhole", [Task, Lane, Shelf], [])
 
 /**
  * Every task, each with how many tasks share its state (`peers`): an attachment correlated at `done`, a column of a
@@ -56,10 +59,10 @@ const boardRead = query(Board)
  * Every task, each with its peers, the tasks that share its state (`peers`): the board's attachment with no fold, so
  * its child is a plain read of Task, a query PostgreSQL pulls up into the level it is joined at (prepjointree.c
  * is_simple_subquery) unless a fence keeps it apart. The policy derives it whole as it does the count (attachmentRead
- * `whole`), so the attachment reads it apart (lower/shapes/attach/index.ts, step/index.ts headingRead, its OFFSET 0)
- * and the binding hashes it. Pulled up, the child's Task stood in the parent keys' level, and the binding probed it at
- * each parent's `done` through Task's key, every peer of a state read again for each parent, as serving.test.ts's
- * kept case of G-SERVE2's fuzz-c7b1-hang probed OnPs at each of 13,333 parents.
+ * `whole`), so the attachment reads it apart, fenced by an OFFSET 0 (lower/conservative/context.ts LowerContext apart,
+ * sql/pull-up.ts fenced), and the binding hashes it. Pulled up, the child's Task stood in the parent keys' level, and
+ * the binding probed it at each parent's `done` through Task's key, every peer of a state read again for each parent,
+ * as serving.test.ts's kept case of G-SERVE2's fuzz-c7b1-hang probed OnPs at each of 13,333 parents.
  */
 const peerRead = query(Board)
 	.rule((r) => {
@@ -77,13 +80,15 @@ const peerRead = query(Board)
 	)
 
 /**
- * Every task, each with its lane's cap (`lane`), the greatest of the caps Lane holds at its `done`: an attachment
- * correlated at `done`, a column of a code's type held as a constant, which holds Lane's key wholly, one row whatever
- * its columns' types (lower/optimize/cte-policy KeyHold `whole`), so the policy reads the child for each task at its
- * key (attachmentRead `perKey`), a probe of Lane at `done`. A fold grouped at `done`, as serving.test.ts's kept case
- * counts Rel0x0 at its parent's Bool, so the child's rows are its groups at the key (cte-policy keyPrefixLength) and
- * KeyHold alone reads them per key or whole. Lane derived whole and hashed costs no more: its key's two values hold it
- * to two rows, so either reads O(P) for P tasks, and the plan's shape alone tells them apart.
+ * Every task, each with the caps its lane and its shelf hold at its `done` (`caps`): an attachment correlated at
+ * `done`, a column of a code's type held as a constant, which holds Lane's key and Shelf's wholly, one row each
+ * whatever their columns' types (lower/optimize/cte-policy KeyHold `whole`), so the policy reads the child for each
+ * task at the key (attachmentRead `perKey`), a probe of each at `done`. A union of the two reads, which the binding
+ * reads per row only as the lowering writes it (sql/bind.ts derivedEntry: #reaches proves the rows of a level of stored
+ * reads, never of a set operation), so KeyHold alone reads it per key or whole, where a read of Lane alone derived
+ * whole the binding reads per task at Lane's key by that rule. Lane and Shelf derived whole and hashed cost no more:
+ * their key's two values hold each to two rows, so either reads O(P) for P tasks, and the plan's shape alone tells them
+ * apart.
  */
 const laneRead = query(Board)
 	.rule((r) => {
@@ -91,12 +96,17 @@ const laneRead = query(Board)
 		return r.match(Task, { done, id, weight }).find({ done, id, weight })
 	})
 	.attach(
-		"lane",
+		"caps",
 		(task) =>
-			query(Board).rule((r) => {
-				const { cap } = v(Lane, "lane")
-				return r.match(Lane, { done: task.done, cap }).find({ cap: r.max(cap) })
-			}),
+			query(Board)
+				.rule((r) => {
+					const { cap } = v(Lane, "lane")
+					return r.match(Lane, { done: task.done, cap }).find({ cap })
+				})
+				.rule((r) => {
+					const { cap } = v(Shelf, "shelf")
+					return r.match(Shelf, { done: task.done, cap }).find({ cap })
+				}),
 		"array"
 	)
 
@@ -112,8 +122,8 @@ export const wholeTemplate = fullWorldTemplate({
 })
 
 /**
- * A case: the board's `tasks` tasks, task g done where g is even, its two lanes, and the pg_class state its tables
- * stand in as the load ends (test/support/advice.ts PgClassState).
+ * A case: the board's `tasks` tasks, task g done where g is even, its two lanes and two shelves, and the pg_class state
+ * its tables stand in as the load ends (test/support/advice.ts PgClassState).
  */
 interface WholeCase {
 	readonly tasks: number
@@ -133,8 +143,9 @@ const hashes = (plan: PlanNode): boolean =>
 
 /**
  * The plan of `read`, named `label`, in one case's one transaction, which the case's end rolls back: the board's tasks
- * and its two lanes, the first two units', stored and stood in the case's pg_class state, and the read run under its
- * carried advice once the plan laws hold over it (test/support/advice.ts servedRun), with its statement's text.
+ * and its two lanes and two shelves, the first two units', stored and stood in the case's pg_class state, and the read
+ * run under its carried advice once the plan laws hold over it (test/support/advice.ts servedRun), with its statement's
+ * text.
  */
 const boardPlan = (
 	installed: Installed,
@@ -147,10 +158,11 @@ const boardPlan = (
 		const session = caseTransaction(connection)
 		const task = namesOf(installed).table(Task)
 		const lane = namesOf(installed).table(Lane)
+		const shelf = namesOf(installed).table(Shelf)
 		yield* standIn(
 			session,
 			{
-				tables: [task, lane],
+				tables: [task, lane, shelf],
 				units: c.tasks,
 				load: (from, to) =>
 					Effect.andThen(
@@ -158,10 +170,16 @@ const boardPlan = (
 							`INSERT INTO ${task} SELECT g % 2 = 0, g, g % 7 FROM generate_series(${String(from)}, ${String(to)}) AS g`,
 							[]
 						),
-						Effect.asVoid(
+						Effect.andThen(
 							connection.query(
 								`INSERT INTO ${lane} SELECT g % 2 = 0, g * 10 FROM generate_series(${String(from)}, LEAST(${String(to)}, 2)) AS g`,
 								[]
+							),
+							Effect.asVoid(
+								connection.query(
+									`INSERT INTO ${shelf} SELECT g % 2 = 0, g * 100 FROM generate_series(${String(from)}, LEAST(${String(to)}, 2)) AS g`,
+									[]
+								)
 							)
 						)
 					)
@@ -225,9 +243,9 @@ export const runPeers = (
 	})
 
 /**
- * One case of the read of each task's lane (boardPlan), its child read for each task at Lane's key, joined by no hash:
- * a Hash Join is Lane derived whole and paired with its tasks' `done`, which Law 2 reads as no binding lost (advice.ts
- * LawScope `derived`) and no cost law refuses, Lane two rows.
+ * One case of the read of each task's caps (boardPlan), its child read for each task at Lane's key and Shelf's, joined
+ * by no hash: a Hash Join is the union derived whole and paired with its tasks' `done`, which Law 2 reads as no binding
+ * lost (advice.ts LawScope `derived`) and no cost law refuses, Lane and Shelf two rows each.
  */
 export const runLane = (
 	installed: Installed,
@@ -241,11 +259,11 @@ export const runLane = (
 			connection,
 			c,
 			laneRead,
-			"the read of each task's lane"
+			"the read of each task's caps"
 		)
 		assert.ok(
 			!hashes(plan),
-			`${Formatter.format(c)}: the read of each task's lane joins its child by a hash\n${sql}`
+			`${Formatter.format(c)}: the read of each task's caps joins its child by a hash\n${sql}`
 		)
 		k.note(`its tables ${c.state}`)
 	})

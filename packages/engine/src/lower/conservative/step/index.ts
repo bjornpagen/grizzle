@@ -24,7 +24,8 @@ import { withAmong } from "#compiler/sql/identity.ts"
  * a read of columns PostgreSQL plans apart from the query that reads it: a Step node's (lowerStep, headingRead), and a
  * node read once per row of the items before it, its restriction inside it as outer references (a driven semi-join's
  * left side and a page's rows, lower/shapes/semi-join readPerDrivingRow; a region's fenced steps, lower/shapes/region
- * and share/keyed.ts); a read of no column is `headingRead`'s.
+ * and share/keyed.ts); a read of no column is `headingRead`'s. A node's own query fenced where it stands, no level
+ * read around it, is LowerContext apart's (sql/pull-up.ts fenced).
  *
  *   SELECT r2.c1, r2.c2 FROM (<input>) AS r2(c1, c2) [WHERE <where>] OFFSET 0
  *

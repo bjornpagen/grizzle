@@ -16,24 +16,36 @@
  * property pins the plan's shape, not its cost. Once Law 2 read a child the plan derives whole as no binding lost (main
  * 744775b6), serving.test.ts's kept case of an attachment counted at a boolean key, which Law 2 had refused as Rel0x0
  * hashed by `bool`, passed with KeyHold reading a key of codes as a prefix of constants again: that kill survived it
- * (main d339dead, 2026-12-08), and is the second property's.
+ * (main d339dead, 2026-12-08), and is the second property's. Its child is a union of two such reads: a read of one,
+ * derived whole, the binding reads per parent at its key by its own rule (below), so KeyHold's kill survived a fold of
+ * Lane alone once the child was read apart, and only a union, which that rule reads per parent at no key, is KeyHold's
+ * alone to read per key.
  *
- * A child derived whole is read apart, fenced by an OFFSET 0 (lower/shapes/attach/index.ts, step/index.ts
- * headingRead), so PostgreSQL never pulls it up into the parent keys' level, where the binding joined its stored reads
- * to each key: a plain read of Task, pulled up, was probed at each parent's `done` through Task's key and joined by no
- * hash. The third property is the fence's witness on a small board, as serving.test.ts's kept case of G-SERVE2's
- * fuzz-c7b1-hang (13,333 parents, each probing OnPs on a column of three values) is its witness by a hang.
+ * A child derived whole is read apart, its query fenced by an OFFSET 0 where PostgreSQL would pull it up
+ * (lower/conservative/context.ts LowerContext apart, sql/pull-up.ts fenced), so no printing pulls it up into the parent
+ * keys' level, where the binding joined its stored reads to each key: a plain read of Task, pulled up, was probed at
+ * each parent's `done` through Task's key and joined by no hash. The third property is the fence's witness on a small
+ * board, as serving.test.ts's kept case of G-SERVE2's fuzz-c7b1-hang (13,333 parents, each probing OnPs on a column of
+ * three values) is its witness by a hang. The child read apart is the binding's to join, by its one rule for a derived
+ * table (sql/bind.ts derivedEntry): derived once and hashed, or read per parent where the rows before it bound the work
+ * (EntryRows): after one row at once, after rows an index search reached where every stored read of its level reaches
+ * its rows through its own indexes, after a whole read only where the conjuncts joining it bind a whole key of each
+ * (#reaches). A level of its own around it, as the fence first read every whole child (main 17471421), hid its reads
+ * from that rule, and changed no plan of the README's reads or qti-pie's: a child whose correlation binds every
+ * relation it reads on a key prefix the policy reads per key itself (attachmentRead `perKey`), and the rule reads per
+ * parent a child the policy derives whole only where the policy misses such a binding, as under the second property's
+ * kill.
  *
- * On PostgreSQL 19, a board's tasks and lanes (attachment-whole.fixtures.ts): Task keyed by whether it is done and its
- * number, every task read with how many tasks share its state, an attachment correlated at `done`, a bool, which a read
- * holds as a constant that starts no key prefix (cte-policy KeyHold `none`); Lane keyed by `done` alone, every task
- * read with its lane's cap, a fold of Lane grouped at `done`, an attachment correlated at `done` that holds Lane's key
- * wholly (KeyHold `whole`); every task read with its peers, the same attachment with no fold, its child a plain read
- * of Task; its tables in each pg_class state (test/support/advice.ts PgClassState), each read run under its carried
- * advice once the plan laws hold over it.
+ * On PostgreSQL 19, a board's tasks, lanes and shelves (attachment-whole.fixtures.ts): Task keyed by whether it is
+ * done and its number, every task read with how many tasks share its state, an attachment correlated at `done`, a
+ * bool, which a read holds as a constant that starts no key prefix (cte-policy KeyHold `none`); Lane and Shelf each
+ * keyed by `done` alone, every task read with the caps its lane and its shelf hold, a union of a read of each at
+ * `done`, an attachment correlated at `done` that holds both keys wholly (KeyHold `whole`); every task read with its
+ * peers, the count's attachment with no fold, its child a plain read of Task; its tables in each pg_class state
+ * (test/support/advice.ts PgClassState), each read run under its carried advice once the plan laws hold over it.
  *
  * Oracle: the specification, the plan laws over each read's plan in each pg_class state (test/support/advice.ts
- * lawsHold), the count's child and the peers' joined by a hash and the lane's by none.
+ * lawsHold), the count's child and the peers' joined by a hash and the caps' by none.
  *
  * Features: each pg_class state.
  */
@@ -118,18 +130,18 @@ export const aChildAPullUpWouldMergeIsDerivedWholeApartAndHashedNeverProbedAtEac
 		kills: [
 			{
 				file: "packages/engine/src/lower/shapes/attach/index.ts",
-				original:
-					"\t\t\t\tconst source = cx.wrap(\n\t\t\t\t\theadingRead(child.heading, unfenced.map, unfenced.item, undefined, []),\n\t\t\t\t\tchild.heading,\n\t\t\t\t\torigin\n\t\t\t\t)\n",
-				replacement: "\t\t\t\tconst source = unfenced\n",
+				original: "\t\t\t\tconst source = cx.apart(child, env)\n",
+				replacement: "\t\t\t\tconst source = cx.source(child, env)\n",
 				why: "A child derived whole is read unfenced: each task's peers, a plain read of Task, is pulled up into the tasks' level, and the binding probes Task at each task's `done` through its key, no Hash Join, every peer of a state read again for each task (G-SERVE2's fuzz-c7b1-hang, 13,333 parents probing OnPs)."
 			}
 		]
 	})
 
 /**
- * Every task with its lane's cap, a child that reads a relation whose key is of codes alone, held wholly at its task's,
- * plans as its advice carries, its child probed for each task at its key and joined by no hash, and the plan laws hold
- * over it, in any pg_class state: the plan's shape, which no cost law reads, Lane two rows.
+ * Every task with the caps its lane and its shelf hold, a union of reads of two relations whose keys are of codes
+ * alone, held wholly at its task's, plans as its advice carries, its child probed for each task at their keys and
+ * joined by no hash, and the plan laws hold over it, in any pg_class state: the plan's shape, which no cost law reads,
+ * Lane and Shelf two rows each.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
@@ -146,7 +158,7 @@ export const anAttachmentHoldingAKeyOfCodesWhollyIsProbedAtItsKeyAndJoinedByNoHa
 				}),
 		oracle: {
 			kind: "specification",
-			name: "the plan laws over the read's plan in each pg_class state, its child, keyed by a code alone, probed for each parent at its key and joined by no hash"
+			name: "the plan laws over the read's plan in each pg_class state, its child, a union of two relations keyed by a code alone, probed for each parent at their keys and joined by no hash"
 		},
 		kept: [],
 		kills: [
@@ -154,7 +166,7 @@ export const anAttachmentHoldingAKeyOfCodesWhollyIsProbedAtItsKeyAndJoinedByNoHa
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 				original: "\treturn length === -1\n",
 				replacement: "\treturn length === -1 && key.some((f) => held.bound.has(f))\n",
-				why: "A key held wholly at its parent's codes is a prefix of constants again (KeyHold `none`): each task's lane's cap, a fold of Lane keyed by `done` alone, is derived whole, grouped by `done`, and joined to the tasks by a hash, which Law 2 reads as no binding lost and no cost law refuses, where the policy probes Lane at its key."
+				why: "A key held wholly at its parent's codes is a prefix of constants again (KeyHold `none`): each task's caps, a union of Lane's and Shelf's at `done`, each keyed by `done` alone, is derived whole and joined to the tasks by a hash, which the binding reads per task at no key, a union no level of stored reads (sql/bind.ts #reaches), and Law 2 reads as no binding lost and no cost law refuses, where the policy probes each at its key."
 			}
 		]
 	})

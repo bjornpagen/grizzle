@@ -185,7 +185,7 @@ import {
 	printPlannedQuery,
 	printStatement
 } from "#compiler/sql/print.ts"
-import { simpleCore } from "#compiler/sql/pull-up.ts"
+import { clauseFree, fenced, simpleCore } from "#compiler/sql/pull-up.ts"
 import {
 	type AccessIndexRequest,
 	type AccessUse,
@@ -4226,25 +4226,6 @@ const takenThrough = (
 	const folded = withAmong(projectionFolded(body, fold, targets, conditions), among)
 	return takenThrough(folded, ordered, one) ?? { core: folded, orderBy: ordered }
 }
-
-/**
- * A query fenced by OFFSET 0 where PostgreSQL would pull it up (sql/pull-up.ts simpleCore), so it is planned apart:
- * through parentheses of no clause (`clauseFree`), the query they hold, which PostgreSQL's parser reads as the query
- * itself (gram.y select_with_parens), `((SELECT … WHERE false))` a set operation that states one arm reads as.
- */
-const fenced = (q: OperandSelect): OperandSelect =>
-	q.body.kind === "select" && clauseFree(q)
-		? { ...q, body: fenced(q.body) }
-		: simpleCore(q) !== undefined
-			? { ...q, offset: lit.int(0, types.bigint) }
-			: q
-
-/**
- * Whether a query states no WITH, ORDER BY, LIMIT or OFFSET: in parentheses, one PostgreSQL's parser reads as the query
- * they hold (gram.y select_with_parens).
- */
-const clauseFree = (q: OperandSelect): boolean =>
-	q.with === undefined && q.orderBy.length === 0 && q.limit === undefined && q.offset === undefined
 
 /** The written alias a wrapper takes (`wrapped`): one no lowering writes, whose scope's alias the binding mints. */
 const wrapperAlias = "__wrapped"
