@@ -117,8 +117,8 @@ export interface CarrierColumn extends HeadingColumn {
  *
  *   SELECT pg_catalog.set_config('grizzle.__carrier_<k>_c1', COALESCE(pg_catalog.array_agg("r1"."c1"::uuid),
  *     '{}'::uuid[])::text, true), ... FROM (<member query>) AS "r1"("c1", ...)                        (its fill)
- *   ... FROM (SELECT "u"."c1"::uuid AS "c1", ... FROM ROWS FROM (pg_catalog.unnest(pg_catalog.current_setting(
- *     'grizzle.__carrier_<k>_c1')::text[]), ...) AS "u"("c1", ...)) AS "r9"                          (a reader)
+ *   ... FROM (SELECT "u"."c1"::uuid, ... FROM ROWS FROM (pg_catalog.unnest(pg_catalog.current_setting(
+ *     'grizzle.__carrier_<k>_c1')::text[]), ...) AS "u"("c1", ...) OFFSET 0) AS "r9"("c1", ...)      (a reader)
  *
  * So no statement names an object of the session, and its text and its identity are the program's alone: it is one
  * statement in every session (one queryid, one entry a budget holds), a session plans it once, and no session creates,

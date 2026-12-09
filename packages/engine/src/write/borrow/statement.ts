@@ -40,9 +40,10 @@
  * write/refusal.ts sourcedRefusalGuard):
  *
  *   WITH "r1"("c1", "c2") AS (
- *     SELECT "r2"."c1", "r2"."c2" FROM (SELECT "u"."c1"::bigint AS "c1", "u"."c2"::boolean AS "c2" FROM ROWS FROM (
+ *     SELECT "r2"."c1", "r2"."c2" FROM (SELECT "u"."c1"::bigint, "u"."c2"::boolean FROM ROWS FROM (
  *       pg_catalog.unnest(pg_catalog.current_setting('grizzle.__borrowed')::text[]),
- *       pg_catalog.unnest(pg_catalog.current_setting('grizzle.__borrowed_exclusive')::text[])) AS "u"("c1", "c2")) AS "r2"),
+ *       pg_catalog.unnest(pg_catalog.current_setting('grizzle.__borrowed_exclusive')::text[])) AS "u"("c1", "c2")
+ *       OFFSET 0) AS "r2"("c1", "c2")),
  *   "r3"("c5", "c6", "c7", "c8") AS (
  *     SELECT 4, '40Z01', '<relation>', 'a["LookupMoved","<relation>",[],[]]'
  *     FROM (SELECT <lockId> AS "c1" FROM <its keys' source> [WHERE …]

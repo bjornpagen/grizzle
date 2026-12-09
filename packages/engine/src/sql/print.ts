@@ -559,9 +559,9 @@ const contextClaims = (source: ContextSource): string => {
 /**
  * A context source (sql/ast.ts ContextSource) as a derived table: the claims document as the source reads it, once, as
  * the column "j" of its one row, `inner`, and each column its claim, collated as the column is, over the one row where
- * the document holds the context, fenced by OFFSET 0 so PostgreSQL plans the source apart under its alias, the row its
- * level's one item, whatever it estimates. The document's query calls the refusal function, which is VOLATILE, so
- * PostgreSQL never pulls the row up into the source, and the document stays one InitPlan however many columns are read.
+ * the document holds the context, planned apart under its alias (`plannedApart`), the row its level's one item,
+ * whatever it estimates. The document's query calls the refusal function, which is VOLATILE, so PostgreSQL never pulls
+ * the row up into the source, and the document stays one InitPlan however many columns are read.
  */
 const printContextSource = (source: ContextSource): string => {
 	const row = quoteIdent(source.inner)
@@ -571,7 +571,11 @@ const printContextSource = (source: ContextSource): string => {
 			? read
 			: `${read} COLLATE ${printObjectName(c.column.collation)}`
 	})
-	return `(SELECT ${reads.join(", ")} FROM (SELECT ${contextClaims(source)} AS "j") AS ${row} WHERE ${row}."j" ? ${quoteString(source.context)}${castTo("text")} OFFSET 0) AS ${quoteIdent(source.alias)}(${printIdentList(source.columns.map((c) => c.column.name))})`
+	return plannedApart(
+		`SELECT ${reads.join(", ")} FROM (SELECT ${contextClaims(source)} AS "j") AS ${row} WHERE ${row}."j" ? ${quoteString(source.context)}${castTo("text")}`,
+		source.alias,
+		source.columns.map((c) => c.column.name)
+	)
 }
 
 /** numeric's precision and scale, or bit(n)'s length. */
@@ -1040,6 +1044,16 @@ const printIdentList = (names: ReadonlyArray<string>): string => names.map(quote
 const aliasList = (columns: ReadonlyArray<string>): string =>
 	isNonEmpty(columns) ? `(${printIdentList(columns)})` : ""
 
+/**
+ * A query the binder plans as one item under `alias` (sql/bind.ts), printed in FROM fenced by OFFSET 0, its columns
+ * named `columns`: a query with a LIMIT or OFFSET is no simple sub-query (prepjointree.c is_simple_subquery), so
+ * PostgreSQL plans it apart under its alias, the name the statement's advice targets it by (sql/advice.ts). Pulled up,
+ * its own FROM items would stand in its reader's level under names no advice states: a VALUES list's `*VALUES*`, a
+ * carrier's function scan (`printSettingRows`), a context source's claims row (`printContextSource`).
+ */
+const plannedApart = (query: string, alias: string, columns: ReadonlyArray<string>): string =>
+	`(${query} OFFSET 0) AS ${quoteIdent(alias)}(${printIdentList(columns)})`
+
 /** Whether a type carries a typmod: numeric(p) or numeric(p, s), bit(n), or a named type's, vector(n). */
 const hasTypmod = (type: TypeRef): boolean =>
 	type.kind === "builtin"
@@ -1127,20 +1141,25 @@ const printArrays = (source: ArraysSource, alias: string): string => {
 
 /**
  * A write carrier's rows, or the locks a borrow statement recorded (sql/ast.ts ArraysSource `setting`), every array
- * unnested in lockstep in one function scan, each column typed as its definition states:
+ * unnested in lockstep in one function scan, each column typed as its definition states, planned apart under its alias
+ * (`plannedApart`):
  *
- *   (SELECT "u"."c1"::uuid AS "c1", "u"."c2"::numeric(10, 2) AS "c2"
+ *   (SELECT "u"."c1"::uuid, "u"."c2"::numeric(10, 2)
  *     FROM ROWS FROM (pg_catalog.unnest(pg_catalog.current_setting('grizzle.__carrier_1_c1')::text[]),
- *       pg_catalog.unnest(pg_catalog.current_setting('grizzle.__carrier_1_c2')::text[])) AS "u"("c1", "c2"))
- *     AS "r9"
+ *       pg_catalog.unnest(pg_catalog.current_setting('grizzle.__carrier_1_c2')::text[])) AS "u"("c1", "c2")
+ *     OFFSET 0) AS "r9"("c1", "c2")
  *
  * A function scan reads its calls' rows into a tuplestore once and reads a rescan from it while no parameter of its
  * calls changes (nodeFunctionscan.c), and a carrier's calls read no row's value, so no plan shape, a nested loop's
  * inner side or a SubPlan per row of another, parses a carrier's text more than once a statement, where a select
  * list's unnest under a ProjectSet is evaluated again at every rescan. Every array is read as text[] (sql/carriers.ts
  * carrierReading, write/borrow/statement.ts borrowedText), whose unnest returns no composite a function scan would
- * expand, and the outer select, a simple one PostgreSQL pulls up, casts each element's text into its column's type, its
- * typmod and a set's bit(n) included, a text column's collation stated inside its call.
+ * expand, and the select over the scan casts each element's text into its column's type, its typmod and a set's bit(n)
+ * included, a text column's collation stated inside its call: the scan is never read as the column's own type, since a
+ * function scan expands a composite one, a variant's row (ir/physical.ts sessionTypeRef), into its attributes. Pulled
+ * up, the select would leave the scan in its reader's level as "u", where the reader's advice names the read by its
+ * alias, and would match nothing there (lane R2-JUDGE, a carrier read in a CTE: NO_GATHER(r33@r29) supplied, the plan's
+ * scan u@r29).
  */
 const printSettingRows = (columns: NonEmptyReadonlyArray<CarriedColumn>, alias: string): string => {
 	const scan = quoteIdent("u")
@@ -1153,21 +1172,17 @@ const printSettingRows = (columns: NonEmptyReadonlyArray<CarriedColumn>, alias: 
 	})
 	const targets = columns.map(({ definition }) => {
 		const column = `${scan}.${quoteIdent(definition.name)}`
-		const typed =
-			definition.type.kind === "builtin" && definition.type.name === "text"
-				? column
-				: `${column}::${printType(definition.type)}`
-		return `${typed} AS ${quoteIdent(definition.name)}`
+		return definition.type.kind === "builtin" && definition.type.name === "text"
+			? column
+			: `${column}::${printType(definition.type)}`
 	})
-	const names = columns.map(({ definition }) => quoteIdent(definition.name))
-	return `(SELECT ${targets.join(", ")} FROM ROWS FROM (${calls.join(", ")}) AS ${scan}(${names.join(", ")})) AS ${quoteIdent(alias)}`
+	const names = columns.map(({ definition }) => definition.name)
+	return plannedApart(
+		`SELECT ${targets.join(", ")} FROM ROWS FROM (${calls.join(", ")}) AS ${scan}(${printIdentList(names)})`,
+		alias,
+		names
+	)
 }
-
-/**
- * The fence a VALUES list in FROM prints inside its parentheses (FromSource `values`), so PostgreSQL plans it apart
- * under its alias, never pulling it up as `*VALUES*`.
- */
-const valuesFence = " OFFSET 0"
 
 const printFromItem = (item: FromItem): string => {
 	switch (item.kind) {
@@ -1207,7 +1222,7 @@ const printFromItem = (item: FromItem): string => {
 		case "arrays":
 			return printArrays(item.source, item.alias)
 		case "values":
-			return `(${printValuesRows(item.rows)}${valuesFence}) AS ${quoteIdent(item.alias)}(${printIdentList(item.columns)})`
+			return plannedApart(printValuesRows(item.rows), item.alias, item.columns)
 		case "context":
 			return printContextSource(item)
 		case "joins":

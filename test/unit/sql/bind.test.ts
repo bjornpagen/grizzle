@@ -678,8 +678,10 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: 'const valuesFence = " OFFSET 0"\n',
-				replacement: 'const valuesFence = ""\n',
+				original:
+					"\t\t\treturn plannedApart(printValuesRows(item.rows), item.alias, item.columns)\n",
+				replacement:
+					'\t\t\treturn "(" + printValuesRows(item.rows) + ") AS " + quoteIdent(item.alias) + "(" + printIdentList(item.columns) + ")"\n',
 				why: "A VALUES list in FROM unfenced: PostgreSQL pulls it up into its level as `*VALUES*`, which no advice names, and the join order naming its alias is partially matched (LAWS' Law 1 on ready-keys' guard, JOIN_ORDER(v4@r22 r24@r22))."
 			},
 			{

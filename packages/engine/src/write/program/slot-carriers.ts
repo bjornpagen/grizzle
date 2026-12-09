@@ -14,8 +14,9 @@
  *   SELECT pg_catalog.set_config('grizzle.__carrier_<k>_c1', ...::text, true), ... FROM (SELECT "r1"."c1", "r1"."c2",
  *     ... FROM (SELECT pg_catalog.unnest($1::text[]) AS "c1", ...) AS "r1") AS "r2"(...)   (the carrier filled)
  *   ... every reader, each FROM item of the slot's arrays read from the carrier under its own alias and columns:
- *     (SELECT "r40"."c2", "r40"."c1", ... FROM (SELECT "u"."c1" AS "c1", ... FROM ROWS FROM (pg_catalog.unnest(
- *     pg_catalog.current_setting(...)::text[]), ...) AS "u"("c1", ...)) AS "r40") AS "r8"("c21", "c22", ...)
+ *     (SELECT "r40"."c2", "r40"."c1", ... FROM (SELECT "u"."c1", ... FROM ROWS FROM (pg_catalog.unnest(
+ *     pg_catalog.current_setting(...)::text[]), ...) AS "u"("c1", ...) OFFSET 0) AS "r40"("c1", ...))
+ *     AS "r8"("c21", "c22", ...)
  *
  * Every reader's FROM item declares the slot's whole heading, one element type, collation and check per field
  * (insert/input.ts inputColumns), and the carrier declares each field's column so, its fill binding the slot's arrays as
