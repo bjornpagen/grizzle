@@ -1,28 +1,22 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { DerivedRelationAnalysis } from "#compiler/analysis/derived/analyze.ts"
 import { storedPrimaryKey, storedSecondaryKeys } from "#compiler/analysis/derived/storage.ts"
 import type { CatalogKey } from "#compiler/analysis/physical/evidence.ts"
 import { type DerivedAnalysis, derivedAnalysis } from "#compiler/analysis/schema.ts"
-import type { TheoryLaw } from "#compiler/analysis/theory/laws.ts"
-import type { Theory } from "#compiler/analysis/theory/theory.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import {
-	compareIdentities,
-	type Identity,
-	identifierOf,
-	identity
-} from "#compiler/core/identity.ts"
+import { compareIdentities, type Identity, identity } from "#compiler/core/identity.ts"
 import type { ConstraintName, LawId } from "#compiler/core/ids.ts"
 import type { Premise } from "#compiler/ir/evidence.ts"
-import { fieldNames, isPrimaryKey, type StoredDerivedRelation } from "#compiler/ir/law.ts"
+import type { NativeOf, StoredDerivedRelation } from "#compiler/ir/law.ts"
 import { fieldColumnType } from "#compiler/ir/physical.ts"
+import type { PhysicalReason } from "#compiler/ir/products.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
+import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
 import type { SharedAnalyses } from "#compiler/logical/annotate.ts"
-import { storedKeyPremise } from "#compiler/logical/props.ts"
 import type { InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { columnDomains, emptyUse, usedNodes } from "#compiler/physical/ddl/domains.ts"
@@ -40,7 +34,7 @@ import {
 } from "#compiler/physical/install/extension.ts"
 
 import { noLive } from "#compiler/live/notify.ts"
-import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
+import { enforcement, lawReasons, type Node } from "#compiler/physical/obligations/graph.ts"
 import type {
 	AlterTable,
 	CreateIndex,
@@ -52,76 +46,84 @@ import type {
 import { columnKey } from "#compiler/sql/build.ts"
 
 /**
- * What a derived key's proof is resolved against, each indexed once an installation: every key law of the theory by the
- * constraint the naming door names for it (storedKeyPremise), and every inherited key of a derived relation by its
- * unique index, the first of the relations' keys to name it. A proof's premises are then read by lookup, so the
- * installation's proofs cost their premises, never their premises times the theory's laws.
+ * What a derived key's proof is resolved against, each registered once where its key is: the laws each table constraint
+ * of the law model discharges (LawModel.constraints), a stored relation's primary key and every UNIQUE among them, a
+ * stored derived relation's declared one too; the premises each derived relation's inherited key rests on, by its unique
+ * index, the first of the relations' keys to name it; and each law's identity, by which a proof's laws are ordered. A
+ * proof's premises are then read by lookup, so the installation's proofs cost their premises, never their premises
+ * times the theory's laws.
  */
 interface ProofLaws {
-	readonly keyLaws: ReadonlyMap<ConstraintName, ReadonlyArray<TheoryLaw>>
-	readonly lowerKeys: ReadonlyMap<ConstraintName, ReadonlyArray<Premise>>
+	readonly constraints: ReadonlyMap<ConstraintName, ReadonlyArray<LawId>>
+	readonly indexes: ReadonlyMap<ConstraintName, ReadonlyArray<Premise>>
+	readonly named: ReadonlyMap<LawId, Identity<"law">>
 }
 
-/** The theory's key laws and the derived analysis's inherited keys, indexed (ProofLaws). */
-const proofLaws = (theory: Theory, analysis: DerivedAnalysis): ProofLaws => {
-	const keyLaws = new Map<ConstraintName, Array<TheoryLaw>>()
-	for (const law of theory.laws) {
-		if (law.detail.kind !== "key") {
-			continue
-		}
-		const premise = storedKeyPremise(
-			law.detail.relation,
-			fieldNames(law.detail.key.fields),
-			isPrimaryKey(law.detail.key)
-		)
-		if (premise.kind !== "constraint") {
-			continue
-		}
-		const known = keyLaws.get(premise.constraint)
-		if (known === undefined) {
-			keyLaws.set(premise.constraint, [law])
-		} else {
-			known.push(law)
-		}
-	}
-	const lowerKeys = new Map<ConstraintName, ReadonlyArray<Premise>>()
+/** The law model's constraints, the derived analysis's inherited keys and the theory's laws, indexed (ProofLaws). */
+const proofLaws = (model: LawModel, analysis: DerivedAnalysis): ProofLaws => {
+	const indexes = new Map<ConstraintName, ReadonlyArray<Premise>>()
 	for (const r of analysis.relations.values()) {
 		for (const k of r.keys) {
-			if (!lowerKeys.has(k.index)) {
-				lowerKeys.set(k.index, k.proof.premises)
+			if (!indexes.has(k.index)) {
+				indexes.set(k.index, k.proof.premises)
 			}
 		}
 	}
-	return { keyLaws, lowerKeys }
+	return {
+		constraints: new Map(
+			model.constraints.flatMap((c) =>
+				c.kind === "constraint" ? [[c.name, c.laws.map((l) => l.law)] as const] : []
+			)
+		),
+		indexes,
+		named: new Map(model.theory.laws.map((law) => [law.id, law.named] as const))
+	}
 }
 
 /**
- * The laws a derived key's proof rests on, by their identities and each once: a stored relation's key law for each declared key
- * premise, the constraint the naming door names for it, and for a lower view's unique index the laws its own key's proof
- * rests on. A key resting on no law (a group key, the whole heading of a set) rests on none. The snapshot records them,
- * so dropping a law names the proofs it breaks.
+ * The laws a derived key's proof rests on, by their identities and each once: a law premise's own law; a stored
+ * relation's key constraint's, the laws it discharges; a lower view's unique index's, the laws its own key's proof rests
+ * on; and none of a premise of the query alone, a node or a parameter. A key resting on no law (a group key, the whole
+ * heading of a set) rests on none. Every constraint a premise names is one the installation registers (ProofLaws): one it
+ * does not is a defect, never a proof resting on nothing. The snapshot records them, so dropping a law names the proofs
+ * it breaks.
  */
 const premiseLaws = (index: ProofLaws, premises: ReadonlyArray<Premise>): ReadonlyArray<LawId> => {
-	const laws = new Map<LawId, Identity<"law">>()
+	const laws = new Set<LawId>()
 	const visit = (ps: ReadonlyArray<Premise>): void => {
 		for (const p of ps) {
-			if (p.kind !== "constraint") {
-				continue
-			}
-			if (p.constraintKind === "uniqueIndex") {
-				const lower = index.lowerKeys.get(p.constraint)
-				if (lower !== undefined) {
-					visit(lower)
-				}
-				continue
-			}
-			for (const law of index.keyLaws.get(p.constraint) ?? []) {
-				laws.set(law.id, law.named)
+			switch (p.kind) {
+				case "law":
+					laws.add(p.law)
+					break
+				case "node":
+				case "param":
+					break
+				case "constraint":
+					if (p.constraintKind === "uniqueIndex") {
+						visit(
+							defined(
+								index.indexes.get(p.constraint),
+								`the inherited key ${p.constraint} a derived key's proof rests on, a derived relation's`
+							)
+						)
+						break
+					}
+					for (const law of defined(
+						index.constraints.get(p.constraint),
+						`the key constraint ${p.constraint} a derived key's proof rests on, the law model's`
+					)) {
+						laws.add(law)
+					}
+					break
 			}
 		}
 	}
 	visit(premises)
-	return [...laws].toSorted(([, a], [, b]) => compareIdentities(a, b)).map(([id]) => id)
+	return [...laws]
+		.map((law) => [law, defined(index.named.get(law), `law ${law}, the theory's`)] as const)
+		.toSorted(([, a], [, b]) => compareIdentities(a, b))
+		.map(([id]) => id)
 }
 
 /** A stored derived relation as the theory reads it (ir/law.ts StoredDerivedRelation), its primary key among it. */
@@ -133,9 +135,78 @@ const storedOf = (b: InstallBuilder, name: string): StoredDerivedRelation => {
 	return r
 }
 
+/** A native the law model planned on a stored derived relation (laws/model/plan.ts storedKey, a check over it): a
+ * UNIQUE over its fields, its columns, or a CHECK, its predicate; each with its identity and the laws it discharges. */
+type ConstraintNamed = Extract<NamedNative, { readonly namespace: "constraint" }>["named"]
+
+type StoredNative =
+	| {
+			readonly kind: "unique"
+			readonly named: ConstraintNamed
+			readonly columns: NonEmptyReadonlyArray<string>
+			readonly laws: ReadonlyArray<LawId>
+	  }
+	| {
+			readonly kind: "check"
+			readonly named: ConstraintNamed
+			readonly predicate: NativeOf<"TableCheck">["predicate"]
+			readonly laws: ReadonlyArray<LawId>
+	  }
+
+/** The natives the law model planned on the stored derived relation `name`, in its order. */
+const storedNatives = (b: InstallBuilder, name: string): ReadonlyArray<StoredNative> =>
+	b.natives.flatMap((n): ReadonlyArray<StoredNative> => {
+		if (n.namespace !== "constraint") {
+			return []
+		}
+		const o = n.object
+		switch (o.kind) {
+			case "Unique":
+				return o.relation.kind === "stored" && o.relation.name === name
+					? [
+							{
+								kind: "unique",
+								named: n.named,
+								columns: mapNonEmpty(o.columns, (c) => {
+									if (c.kind !== "field") {
+										defect(
+											`a key over the stored relation ${name} over its fields (laws/model/plan.ts storedKey)`
+										)
+									}
+									return c.field.name
+								}),
+								laws: o.lawIds
+							}
+						]
+					: []
+			case "TableCheck":
+				return o.relation.kind === "stored" && o.relation.name === name
+					? [{ kind: "check", named: n.named, predicate: o.predicate, laws: o.lawIds }]
+					: []
+			default:
+				return []
+		}
+	})
+
+/**
+ * One key of a stored derived relation's table, planned before any of its DDL: its index's name and columns, and the
+ * reasons the object installing it carries: a proven key's proof, or a declared UNIQUE's laws. A declared UNIQUE is
+ * never over a proven key, which is no law (analysis/theory/laws.ts `#key`), and is named by its own identity, a key's
+ * (laws/model/model.ts), never a proven key's derivedKey, so no two plans name one index.
+ */
+interface KeyPlan {
+	readonly constraint: ConstraintName
+	readonly columns: NonEmptyReadonlyArray<string>
+	readonly reasons: ReadonlyArray<PhysicalReason>
+}
+
+/** A key a unique index of its own installs, beside the primary key: its plan, and the identity its index is named by. */
+interface IndexPlan extends KeyPlan {
+	readonly named: ConstraintNamed
+}
+
 /** The stored table, primary key and unique indexes of one derived relation, then the natives the law model planned on
- * it (laws/model/plan.ts storedKey, a check over it): a UNIQUE over a proven key is that key's index, any other a unique
- * index by its law's name, a CHECK its own ALTER TABLE ... ADD CONSTRAINT, each refusing at phase A's insert of a row that
+ * it: a UNIQUE a unique index by its law's name, a CHECK its own ALTER TABLE ... ADD CONSTRAINT, each refusing at phase A's insert of a row that
  * breaks it, the table's one writer. `lowerKeys` are the inherited keys of the lower levels, each the unique index
  * already planned for it. */
 const viewObjects = (
@@ -178,6 +249,11 @@ const viewObjects = (
 		query: lowered.query
 	}
 	const stored = storedOf(b, name)
+	const natives = storedNatives(b, name)
+	/** The reasons of a proven key's index: its proof. */
+	const provenReasons = (premises: ReadonlyArray<Premise>): ReadonlyArray<PhysicalReason> => [
+		{ kind: "proof", premises: premiseLaws(proofs, premises) }
+	]
 	/** Its primary key, led by its unit, as its holding chose it (analysis/derived/storage.ts storedPrimaryKey), and every
 	 * other proven key, each a unique index of its own. */
 	const primary = storedPrimaryKey(a.keys, stored.unit.kind === "unit" ? stored.unit.fields : [])
@@ -187,6 +263,37 @@ const viewObjects = (
 	 * the one name every evidence catalog gives that key's index (laws/model/catalog.ts derivedEvidence, its `index`), or the
 	 * superkey's. */
 	const primaryName = b.name(identity.derivedKey(name, a.ident, primary.named))
+	const primaryIndex = primary.kind === "proven" ? primary.key.index : primaryName
+	const primaryPlan: KeyPlan = {
+		constraint: primaryIndex,
+		columns: keyFields,
+		reasons: provenReasons((primary.kind === "proven" ? primary.key : primary.of).proof.premises)
+	}
+	/** Every other key, planned: each proven secondary key, named at the naming door as every evidence catalog names
+	 * the view's key (laws/model/catalog.ts derivedEvidence), then each declared UNIQUE. */
+	const provenPlans = secondary.map((k): IndexPlan => {
+		const named = identity.derivedKey(name, a.ident, k.fields)
+		const constraint = b.name(named)
+		return {
+			named,
+			constraint,
+			columns: k.fields,
+			reasons: provenReasons(k.proof.premises)
+		}
+	})
+	const declaredPlans = natives.flatMap((n): ReadonlyArray<IndexPlan> =>
+		n.kind === "unique"
+			? [
+					{
+						named: n.named,
+						constraint: b.name(n.named),
+						columns: n.columns,
+						reasons: lawReasons(n.laws)
+					}
+				]
+			: []
+	)
+
 	const primaryKey: PrimaryKey = {
 		kind: "primaryKey",
 		name: primaryName,
@@ -198,7 +305,14 @@ const viewObjects = (
 	const keyed: AlterTable = {
 		kind: "alterTable",
 		table: view,
-		actions: [{ kind: "addConstraint", constraint: primaryKey, notValid: false }]
+		actions: [
+			{ kind: "addConstraint", constraint: primaryKey, notValid: false },
+			...a.heading.flatMap((c) =>
+				keyFields.includes(c.name)
+					? []
+					: [{ kind: "setNotNull", column: b.names.column(name, c.name) } as const]
+			)
+		]
 	}
 	const revoke: Revoke = revokedFromPublic(["ALL"], { kind: "TABLE", names: [view] })
 	const use = emptyUse()
@@ -215,16 +329,7 @@ const viewObjects = (
 			kind: "storedTable",
 			ident: b.qualifiedOf("table", name, b.names.relationNamed(name)),
 			ddl: [create, keyed, revoke],
-			reasons: [
-				enforcement(`derived relation ${name}`),
-				{
-					kind: "proof",
-					premises: premiseLaws(
-						proofs,
-						(primary.kind === "proven" ? primary.key : primary.of).proof.premises
-					)
-				}
-			],
+			reasons: [enforcement(`derived relation ${name}`), ...primaryPlan.reasons],
 			phase: "structure"
 		},
 		[
@@ -237,136 +342,67 @@ const viewObjects = (
 		]
 	)
 
-	/** Each key with the object that installs its index and that index's columns, in their order. */
-	const keys: Array<{
-		readonly key: CatalogKey
-		readonly object: Node<"structure">
-		readonly columns: NonEmptyReadonlyArray<string>
-	}> = [
-		{
-			key: {
-				relation: name,
-				fields: primary.named,
-				ranges: [],
-				kind: "uniqueIndex",
-				constraint: primary.kind === "proven" ? primary.key.index : primaryName
-			},
-			object: viewObject,
-			columns: keyFields
-		}
-	]
-	for (const k of secondary) {
-		/** The one name every evidence catalog gives the view's key (laws/model/catalog.ts derivedEvidence), which
-		 * the derived analysis names. */
-		const named = identity.derivedKey(name, a.ident, k.fields)
-		const index = b.name(named)
-		const statement: CreateIndex = {
-			kind: "createIndex",
-			name: index,
-			table: view,
-			unique: true,
-			method: "btree",
-			keys: mapNonEmpty(k.fields, (f) => columnKey(b.names.column(name, f))),
-			concurrently: false,
-			include: [],
-			where: undefined
-		}
-		const object = b.add(
-			{
-				kind: "uniqueIndex",
-				ident: b.qualifiedOf("index", name, named),
-				ddl: [statement],
-				reasons: [{ kind: "proof", premises: premiseLaws(proofs, k.proof.premises) }],
-				phase: "structure"
-			},
-			[viewObject]
-		)
-		keys.push({
-			key: { relation: name, fields: k.fields, ranges: [], kind: "uniqueIndex", constraint: index },
-			object,
-			columns: k.fields
-		})
-	}
-	for (const n of b.natives) {
-		const o = n.object
-		if (
-			n.namespace !== "constraint" ||
-			(o.kind !== "Unique" && o.kind !== "TableCheck") ||
-			o.relation.kind !== "stored" ||
-			o.relation.name !== name
-		) {
-			continue
-		}
-		const constraint = identifierOf(n.named)
-		if (o.kind === "TableCheck") {
-			b.name(n.named)
-			b.add(
-				{
-					kind: "check",
-					ident: b.constraintOf(name, n.named),
-					ddl: [
-						{
-							kind: "alterTable",
-							table: view,
-							actions: [
-								{
-									kind: "addConstraint",
-									constraint: {
-										kind: "check",
-										name: constraint,
-										predicate: lowerRow(b, stored, o.predicate, `check ${constraint}`)
-									},
-									notValid: false
-								}
-							]
-						}
-					],
-					reasons: o.lawIds.map((law) => ({ kind: "law", law })),
-					phase: "structure"
-				},
-				[viewObject]
-			)
-			continue
-		}
-		if (keys.some((k) => k.key.constraint === constraint)) {
-			continue
-		}
-		b.name(n.named)
-		const indexed = mapNonEmpty(o.columns, (c) => {
-			if (c.kind !== "field") {
-				defect(
-					`a key over the stored relation ${name} over its fields (laws/model/plan.ts storedKey)`
+	/** Each key with the object that installs its index. */
+	const keys: ReadonlyArray<{ readonly plan: KeyPlan; readonly object: Node<"structure"> }> = [
+		{ plan: primaryPlan, object: viewObject },
+		...[...provenPlans, ...declaredPlans].map((plan) => {
+			const statement: CreateIndex = {
+				kind: "createIndex",
+				name: plan.constraint,
+				table: view,
+				unique: true,
+				method: "btree",
+				keys: mapNonEmpty(plan.columns, (f) => columnKey(b.names.column(name, f))),
+				concurrently: false,
+				include: [],
+				where: undefined
+			}
+			return {
+				plan,
+				object: b.add(
+					{
+						kind: "uniqueIndex",
+						ident: b.qualifiedOf("index", name, plan.named),
+						ddl: [statement],
+						reasons: plan.reasons,
+						phase: "structure"
+					},
+					[viewObject]
 				)
 			}
-			return c.field.name
 		})
-		const object = b.add(
+	]
+	for (const n of natives) {
+		if (n.kind !== "check") {
+			continue
+		}
+		const constraint = b.name(n.named)
+		b.add(
 			{
-				kind: "uniqueIndex",
-				ident: b.qualifiedOf("index", name, n.named),
+				kind: "check",
+				ident: b.constraintOf(name, n.named),
 				ddl: [
 					{
-						kind: "createIndex",
-						name: constraint,
+						kind: "alterTable",
 						table: view,
-						unique: true,
-						method: "btree",
-						keys: mapNonEmpty(indexed, (f) => columnKey(b.names.column(name, f))),
-						concurrently: false,
-						include: [],
-						where: undefined
+						actions: [
+							{
+								kind: "addConstraint",
+								constraint: {
+									kind: "check",
+									name: constraint,
+									predicate: lowerRow(b, stored, n.predicate, `check ${constraint}`)
+								},
+								notValid: false
+							}
+						]
 					}
 				],
-				reasons: o.lawIds.map((law) => ({ kind: "law", law })),
+				reasons: lawReasons(n.laws),
 				phase: "structure"
 			},
 			[viewObject]
 		)
-		keys.push({
-			key: { relation: name, fields: indexed, ranges: [], kind: "uniqueIndex", constraint },
-			object,
-			columns: indexed
-		})
 	}
 	b.addIndexedView({
 		relation: name,
@@ -375,11 +411,17 @@ const viewObjects = (
 		fields: new Map(fields),
 		uniqueIndexes: keys.map((k) => ({
 			object: k.object,
-			name: k.key.constraint,
-			columns: k.columns
+			name: k.plan.constraint,
+			columns: k.plan.columns
 		}))
 	})
-	return keys.map((k) => k.key)
+	return keys.map((k): CatalogKey => ({
+		relation: name,
+		fields: k.plan.columns,
+		ranges: [],
+		kind: "uniqueIndex",
+		constraint: k.plan.constraint
+	}))
 }
 
 /** The installer extension every installation runs last, after its caller's (physical/install/compile.ts), which adds
@@ -395,8 +437,9 @@ const viewObjects = (
  *   AS <definition> WITH NO DATA`, the definition being the compiler's ordinary lowering of the query
  *   (`lowerDefinition`), so each column has the type the definition delivers; then `ALTER TABLE <relation> ADD
  *   CONSTRAINT <key> PRIMARY KEY (<cols>)` over its narrowest inherited key, the full heading when no narrower key is
- *   proven, the fields carrying its declared unit first (analysis/derived/storage.ts storedPrimaryKey), which marks each of them NOT NULL, as no
- *   derived column is NULL; then `REVOKE ALL ON TABLE <relation> FROM PUBLIC` at once, so PUBLIC never holds a
+ *   proven, the fields carrying its declared unit first (analysis/derived/storage.ts storedPrimaryKey), which marks each of them NOT NULL,
+ *   and `ALTER COLUMN <column> SET NOT NULL` of every other column, as no derived column is NULL, so the catalog holds
+ *   every column NOT NULL as a base table's; then `REVOKE ALL ON TABLE <relation> FROM PUBLIC` at once, so PUBLIC never holds a
  *   privilege on it. It is created after the tables, roster domains, constants and lower stored relations its
  *   definition reads and after the domains its columns are typed by. WITH NO DATA makes creation cost nothing; the
  *   migration that creates the table fills it in Structure, once every row it reads is written (deploy/diff/diff.ts
@@ -415,14 +458,14 @@ const viewObjects = (
  * No role holds INSERT, UPDATE, DELETE or TRUNCATE on a stored table: only the judge's upkeep writes it, SECURITY
  * DEFINER, as its owner.
  *
- * Each object's reason is the enforcement of its declaration, the derived relation, and the proof of the key its
- * index rests on: the stored table's its primary key's, a unique index's its own. No law names a derived relation, so
- * none carries a law reason. */
+ * Each object's reason is the enforcement of its declaration, the derived relation, the proof of the key its index
+ * rests on, the stored table's its primary key's, a unique index's its own; a UNIQUE or CHECK a law states of its fields
+ * (laws/model/plan.ts storedKey) carries the laws it discharges. */
 export const storedTablesExtension: InstallExtension = {
 	contribute: (b: InstallBuilder): Result.Result<InstallContribution, CompileError> =>
 		catchRefusal(() => {
 			const analysis = derivedAnalysis(b.checked)
-			const proofs = proofLaws(b.model.theory, analysis)
+			const proofs = proofLaws(b.model, analysis)
 			const keys: Array<CatalogKey> = []
 			/** The one store every definition is annotated through (definition.ts DefinitionOptions `analyses`). */
 			const analyses = definitionAnalyses()

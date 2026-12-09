@@ -109,7 +109,7 @@ export type Installed<O extends AnyObject = ManifestObject> =
 	  }
 	| {
 			/** A stored derived relation's table, one object (physical/derived/objects.ts): its CREATE TABLE AS, its primary
-			 * key's ALTER TABLE ... ADD CONSTRAINT, then its revoke. */
+			 * key's ALTER TABLE ... ADD CONSTRAINT with every other column's SET NOT NULL, then its revoke. */
 			readonly kind: "storedTable"
 			readonly object: O
 			readonly create: CreateStoredTable
@@ -362,11 +362,11 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 			return s?.kind === "createStoredTable" &&
 				action?.kind === "addConstraint" &&
 				action.constraint.kind === "primaryKey" &&
-				more.length === 0 &&
+				more.every((a) => a.kind === "setNotNull") &&
 				revokes.every((r) => r.kind === "revoke")
 				? { kind: o.kind, object: o, create: s, primaryKey: action.constraint }
 				: malformed(
-						"a stored table's CREATE TABLE AS, its primary key's ALTER TABLE ... ADD CONSTRAINT, then its revokes"
+						"a stored table's CREATE TABLE AS, its primary key's ALTER TABLE ... ADD CONSTRAINT and its other columns' SET NOT NULL, then its revokes"
 					)
 		}
 		case "index":
