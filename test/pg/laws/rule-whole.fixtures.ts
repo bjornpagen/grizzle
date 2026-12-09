@@ -1413,7 +1413,7 @@ export const localityGen =
 
 type LocalityFeature = "measured with no statistics" | "measured analyzed"
 
-/** Each whole rule's statement's plan and its guard's, as the judge runs them (EXPLAIN ANALYZE), on `connection`. */
+/** Each whole rule's statement's plan and its guard's, as the judge runs them (EXPLAIN ANALYZE), on `connection`; not the claims of the producers that feed them. */
 const plansOf = (installed: Installed, connection: PgConnection) =>
 	Effect.map(
 		judgeRun(
@@ -1421,7 +1421,7 @@ const plansOf = (installed: Installed, connection: PgConnection) =>
 			installed.installation,
 			wholeStatementsOf(installed.installation)
 		),
-		Arr.map((judged) => judged.plan)
+		Arr.flatMap((judged) => (judged.statement.kind === "producer" ? [] : [judged.plan]))
 	)
 
 /** The rows each whole rule's statement reads of the stored tables, as EXPLAIN ANALYZE counts them, on `connection`. */

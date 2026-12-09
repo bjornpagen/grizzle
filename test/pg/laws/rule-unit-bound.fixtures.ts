@@ -172,7 +172,10 @@ export const runUnit = (
 		const [rule] = installed.installation.laws.rules
 		assert.ok(rule?.rule.kind === "whole", "the check is judged whole over its units")
 		const identity = identifierOf(rule.named)
-		const ran = Arr.filter(judged, (p) => p.statement.rule === identity)
+		const ran = Arr.filter(
+			judged,
+			(p) => p.statement.kind !== "producer" && p.statement.rule === identity
+		)
 		assert.ok(ran.length > 0, "the judge runs a statement of the check over the unit written")
 		for (const { plan } of ran) {
 			const nodes = Arr.fromIterable(planNodes(plan)).length

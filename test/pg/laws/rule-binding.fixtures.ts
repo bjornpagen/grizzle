@@ -266,7 +266,10 @@ export const runBinding = (
 			const identity = identifierOf(rule.named)
 			const read = Arr.filter(statements, (s) => s.rule === identity)
 			assert.ok(read.length > 0, `the judge tests ${identity}`)
-			const ran = Arr.filter(judged, (p) => p.statement.rule === identity)
+			const ran = Arr.filter(
+				judged,
+				(p) => p.statement.kind !== "producer" && p.statement.rule === identity
+			)
 			assert.ok(ran.length > 0, `the judge runs a statement of ${identity} over the rows written`)
 			for (const { plan } of ran) {
 				const nodes = Arr.fromIterable(planNodes(plan)).length

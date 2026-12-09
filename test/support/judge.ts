@@ -3,12 +3,13 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Exit, Option, Record as Rec, String as Str } from "effect"
 import {
-	indexMethods,
+	type ExplainOptions,
+	explainServerStatement,
 	type PlanNode,
-	parsePlan,
 	readWork,
 	storedScan
 } from "#bench/harness/explain.ts"
+import type { BenchSession } from "#bench/harness/session.ts"
 import {
 	type Identity,
 	identifierOf,
@@ -41,15 +42,12 @@ import {
 } from "#compiler/sql/print.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { routineAdviceHeld } from "#test/support/advice-held.ts"
-import { succeeded } from "#test/support/assert.ts"
+import type { SqlError } from "#test/support/pg.ts"
 import { tableOfSource } from "#test/support/sql.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 
-/** A test session's read of rows: a statement and its parameters, its rows positional. */
-type Values<E> = (
-	sql: string,
-	params: ReadonlyArray<unknown>
-) => Effect.Effect<ReadonlyArray<ReadonlyArray<unknown>>, E>
+/** A test session's read of rows: a statement and its parameters, its rows positional (bench/harness/session.ts). */
+type Values = BenchSession["values"]
 
 /**
  * A PL/pgSQL function of the judge's (`judgeFunctionsOf`, `upkeepFunctionsOf`): its CREATE FUNCTION as the installation
@@ -619,8 +617,11 @@ interface UpkeepStatement {
  */
 export type JudgeStatement = RuleStatement | UpkeepStatement
 
-/** A statement a run of the judge's explains (`judgeRun`): one of its statements over the deltas, or a rule's guard. */
-export type JudgeRunStatement = JudgeStatement | GuardStatement
+/**
+ * A statement a run of the judge's explains (`judgeRun`): one of its statements over the deltas, a rule's guard, or a
+ * producer's claim of a delta its blocks read (`ProducerStatement`).
+ */
+export type JudgeRunStatement = JudgeStatement | GuardStatement | ProducerStatement
 
 /**
  * Every test of a rule the judge's blocks run (`RuleStatement`), in their blocks' order, each with its guard and the
@@ -706,19 +707,24 @@ export interface JudgePlan<S extends JudgeRunStatement> {
 	readonly plan: PlanNode
 }
 
+/** What every measurement of the judge's statements explains: ANALYZE, BUFFERS, TIMING OFF and SETTINGS. */
+const judgeExplain: ExplainOptions = { serialize: { kind: "off" }, wal: false, verbose: false }
+
 /**
- * One EXPLAIN ANALYZE of `sql` over `params`, its plan, read with the access methods of the database's indexes, read by
- * `values` after it, the two run in that order (bench/harness/explain.ts indexMethods).
+ * One EXPLAIN ANALYZE of `sql` over `params` by the plan the judge runs it by, its generic plan (explain.ts
+ * explainServerStatement, PREPARE and EXPLAIN EXECUTE under genericPlans): PL/pgSQL plans each statement of the judge's
+ * once, its variables parameters, under the force_generic_plan every session of grizzle's runs (physical/ddl/startup.ts
+ * genericPlans), never at their values, where an EXPLAIN of `sql` with `params` bound would plan at them, folding each
+ * as a constant. A plan PostgreSQL answers malformed is a defect.
  */
-const explained = <E>(
-	values: Values<E>,
+const explained = (
+	values: Values,
 	sql: string,
-	params: ReadonlyArray<unknown>
-): Effect.Effect<PlanNode, E> =>
-	Effect.zipWith(
-		values(`EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SETTINGS, FORMAT JSON) ${sql}`, params),
-		indexMethods(values),
-		(rows, methods) => succeeded(parsePlan(rows[0]?.[0], methods), "one EXPLAIN plan").plan
+	params: ReadonlyArray<string>
+): Effect.Effect<PlanNode, SqlError> =>
+	explainServerStatement({ values }, sql, params, "generic", judgeExplain).pipe(
+		Effect.catchTag("MalformedPlan", (malformed) => Effect.die(malformed)),
+		Effect.map((e) => e.plan)
 	)
 
 /**
@@ -776,6 +782,8 @@ const plannedOf = (
 			return { planned: { kind: "found", query: statement.query }, sets: Option.none() }
 		case "guard":
 			return { planned: { kind: "expr", expr: exists(statement.query) }, sets: Option.none() }
+		case "producer":
+			return { planned: { kind: "query", query: statement.query }, sets: Option.none() }
 		case "upkeep": {
 			const run = statement.run
 			switch (run.kind) {
@@ -947,10 +955,10 @@ const undoneRead = (
  * The values of the variables `read` the last undone read left (`undoneRead`), each as text: a value that is none is
  * refused, as no variable of the judge's it reads is NULL.
  */
-const undoneValues = <E>(
-	values: Values<E>,
+const undoneValues = (
+	values: Values,
 	read: Arr.NonEmptyReadonlyArray<string>
-): Effect.Effect<ReadonlyArray<string>, E> =>
+): Effect.Effect<ReadonlyArray<string>, SqlError> =>
 	Effect.map(
 		values(
 			`SELECT ${Arr.join(
@@ -975,9 +983,6 @@ const givenIn = (name: string, type: TypeRef, text: string): PlStatement => ({
 	value: cast(lit.text(text, types.text), type)
 })
 
-/** Whether `text`, the value of an array of the judge's as text, holds a row: every array of the judge's is one, never NULL. */
-const holdsRows = (text: string): boolean => text !== "{}"
-
 /**
  * The tuple ids of the transaction's log rows and their tables' tags as the judge's first walk takes them, as text
  * (physical/ddl/rules.ts walked): its body's statements up to the walk that sets the tags, the slot's read among them,
@@ -987,7 +992,7 @@ const holdsRows = (text: string): boolean => text !== "{}"
  * left out: undone, it would leave the walk the tuple id of a row version its rollback removed, where the row stands
  * at the one it was logged at, which the walk then reads, the same row.
  */
-const walkedOf = <E>(values: Values<E>, judge: JudgeFunction) =>
+const walkedOf = (values: Values, judge: JudgeFunction) =>
 	Effect.gen(function* () {
 		const body = judge.created.body.body
 		const first = defined(
@@ -1024,92 +1029,286 @@ const producersOf = (installation: Installation): ReadonlyArray<Producer> => [
 	)
 ]
 
+/** The walked rows the judge passes a producer (`walkedOf`): the tuple ids and tags of the log rows it walked, as text. */
+interface Walked {
+	readonly tids: string
+	readonly tags: string
+}
+
 /**
- * The values of `variables`, each one `producer` sets, as it sets them where the transaction's log holds what it holds
- * now, as text: the walked rows the judge would pass it (`walkedOf`, `walked`), and for a part the netted rows the
- * judge's dispatch over them logs (physical/ddl/rules.ts markedDue, the FOR over the walked tags that marks each tag's
- * parts due and runs its table's netting), then its body up to the last statement that sets one of them: a netting's
- * claim of its deltas, each netted where it is a side of news (physical/ddl/deltas.ts loggedRows, netted), or a part's
- * claims off the netted rows and its making of its selections (deltas.ts selectionsMade), never a call of a block; run
- * in one block, under the producer's advice, and undone (`undoneRead`): each the rows it holds, the empty array where
- * none stands.
+ * The block a producer's statements run in as the judge runs them (physical/ddl/rules.ts addRules's nettings,
+ * partBody): its variables, its arguments' and declarations' and, for a part, the judge's own its dispatch sets; its
+ * head, each argument given the value the judge passes it (`walked`) and, for a part, the judge's dispatch over the
+ * walked tags (rules.ts markedDue, the FOR that marks each tag's parts due and runs its table's netting); and its body.
  */
-const producedValues = <E>(
-	values: Values<E>,
+const producerBlock = (
 	judge: JudgeFunction,
-	walked: { readonly tids: string; readonly tags: string },
+	walked: Walked,
+	producer: Producer
+): {
+	readonly declared: ReadonlyArray<PlDeclaration>
+	readonly head: ReadonlyArray<PlStatement>
+	readonly body: ReadonlyArray<PlStatement>
+} => {
+	const created = producer.routine.created
+	const own = [
+		...Arr.map(created.params, (p) => ({ name: p.name, type: p.type })),
+		...created.body.declare
+	]
+	const dispatch =
+		producer.kind === "part"
+			? [
+					defined(
+						Arr.findFirst(judge.created.body.body, (s) =>
+							s.kind === "forQuery" && Arr.contains(s.variables, judgeNames.tag)
+								? Option.some(s)
+								: Option.none()
+						).pipe(Option.getOrUndefined),
+						"the judge's dispatch over its first walk's tags"
+					)
+				]
+			: []
+	const declared = [
+		...own,
+		...(producer.kind === "part"
+			? Arr.filter(judge.created.body.declare, (d) => !Arr.some(own, (o) => o.name === d.name))
+			: [])
+	]
+	/** `name`, a variable of the block, set to `text` (`givenIn`). */
+	const given = (name: string, text: string): PlStatement =>
+		givenIn(
+			name,
+			defined(
+				Arr.findFirst(declared, (d) =>
+					d.name === name ? Option.some(d.type) : Option.none()
+				).pipe(Option.getOrUndefined),
+				`the type of ${name}`
+			),
+			text
+		)
+	return {
+		declared,
+		head: [
+			given(judgeNames.tids, walked.tids),
+			given(judgeNames.tags, walked.tags),
+			...(producer.kind === "part"
+				? [
+						given(judgeNames.nettedTids, "{}"),
+						given(judgeNames.nettedTags, "{}"),
+						given(judgeNames.due, "{}")
+					]
+				: []),
+			...dispatch
+		],
+		body: created.body.body
+	}
+}
+
+/**
+ * The values of `variables` as the statements `run` of a producer's block (`producerBlock`) leave them where the
+ * transaction's log holds what it holds now, as text: run after the block's head, in one block, under the producer's
+ * advice, and undone (`undoneRead`).
+ */
+const valuesAfter = (
+	values: Values,
+	judge: JudgeFunction,
+	walked: Walked,
 	producer: Producer,
+	run: ReadonlyArray<PlStatement>,
 	variables: Arr.NonEmptyReadonlyArray<string>
 ) =>
 	Effect.gen(function* () {
-		const created = producer.routine.created
-		const last = defined(
-			Arr.findLastIndex(created.body.body, (s) => Arr.some(variables, (v) => sets([s], v))).pipe(
-				Option.getOrUndefined
-			),
-			`the statement of ${created.name.name} that sets ${Arr.join(variables, ", ")} last`
-		)
-		const declared = [
-			...Arr.map(created.params, (p) => ({ name: p.name, type: p.type })),
-			...created.body.declare
-		]
-		const dispatch =
-			producer.kind === "part"
-				? [
-						defined(
-							Arr.findFirst(judge.created.body.body, (s) =>
-								s.kind === "forQuery" && Arr.contains(s.variables, judgeNames.tag)
-									? Option.some(s)
-									: Option.none()
-							).pipe(Option.getOrUndefined),
-							"the judge's dispatch over its first walk's tags"
-						)
-					]
-				: []
-		const judgeDeclared =
-			producer.kind === "part"
-				? Arr.filter(
-						judge.created.body.declare,
-						(d) => !Arr.some(declared, (o) => o.name === d.name)
-					)
-				: []
-		const all = [...declared, ...judgeDeclared]
-		/** `name`, a variable of the block, set to `text` (`givenIn`). */
-		const given = (name: string, text: string): PlStatement =>
-			givenIn(
-				name,
-				defined(
-					Arr.findFirst(all, (d) => (d.name === name ? Option.some(d.type) : Option.none())).pipe(
-						Option.getOrUndefined
-					),
-					`the type of ${name}`
-				),
-				text
-			)
-		yield* values(routineAdviceHeld(created.name), [])
+		const block = producerBlock(judge, walked, producer)
+		yield* values(routineAdviceHeld(producer.routine.created.name), [])
 		yield* values(
-			undoneRead(
-				created,
-				all,
-				[
-					given(judgeNames.tids, walked.tids),
-					given(judgeNames.tags, walked.tags),
-					...(producer.kind === "part"
-						? [
-								given(judgeNames.nettedTids, "{}"),
-								given(judgeNames.nettedTags, "{}"),
-								given(judgeNames.due, "{}")
-							]
-						: []),
-					...dispatch,
-					...created.body.body.slice(0, last + 1)
-				],
-				variables
-			),
+			undoneRead(producer.routine.created, block.declared, [...block.head, ...run], variables),
 			[]
 		)
 		return yield* undoneValues(values, variables)
 	})
+
+/**
+ * The values of `variables`, each one `producer` sets, as it sets them where the transaction's log holds what it holds
+ * now, as text (`valuesAfter`): its body up to the last statement that sets one of them, a netting's claim of its
+ * deltas, each netted where it is a side of news (physical/ddl/deltas.ts loggedRows, netted), or a part's claims off the
+ * netted rows and its making of its selections (deltas.ts selectionsMade), never a call of a block: each the rows it
+ * holds, the empty array where none stands.
+ */
+const producedValues = (
+	values: Values,
+	judge: JudgeFunction,
+	walked: Walked,
+	producer: Producer,
+	variables: Arr.NonEmptyReadonlyArray<string>
+) => {
+	const body = producer.routine.created.body.body
+	const last = defined(
+		Arr.findLastIndex(body, (s) => Arr.some(variables, (v) => sets([s], v))).pipe(
+			Option.getOrUndefined
+		),
+		`the statement of ${producer.routine.created.name.name} that sets ${Arr.join(variables, ", ")} last`
+	)
+	return valuesAfter(values, judge, walked, producer, body.slice(0, last + 1), variables)
+}
+
+/**
+ * A statement of a producer the judge runs (`Producer`) that reads a stored table, the judge's log among them: a
+ * netting's or a part's claim of a delta from the log's rows (physical/ddl/deltas.ts loggedRows, rules.ts claimsOf), an
+ * INTO of a SELECT, `at` its place in its body (each index of the IF branch it stands in, then its own), the
+ * `order`-th producer of the installation's (`producersOf`), with the tables it reads.
+ */
+export interface ProducerStatement {
+	readonly kind: "producer"
+	readonly producer: Producer["kind"]
+	readonly order: number
+	readonly routine: JudgeFunction
+	readonly at: string
+	readonly query: OperandSelect
+	readonly stored: ReadonlySet<string>
+}
+
+/** The variable a producer's IF's condition is read into (`producerRun`), a name no block of the judge's declares. */
+const conditionHolds = "__gz_condition_holds"
+
+/**
+ * Each producer statement of an installation (`ProducerStatement`), by its producer's order and its place, made once:
+ * the one statement every run of the judge over the installation explains there, as a rule's test is the one its
+ * caller's list holds, so two runs' plans pair by their statements.
+ */
+const producerStatements = new WeakMap<Installation, Map<string, ProducerStatement>>()
+
+const producerStatementOf = (
+	installation: Installation,
+	key: string,
+	make: () => ProducerStatement
+): ProducerStatement => {
+	const made = producerStatements.getOrInsertComputed(installation, () => new Map())
+	return made.getOrInsertComputed(key, make)
+}
+
+/**
+ * Each statement of `producer`, the `order`-th of the installation's, that reads a stored table, as the judge runs it
+ * where the transaction's log holds what it holds now (`ProducerStatement`), explained (EXPLAIN ANALYZE), each variable
+ * it reads the value the producer's statements before it leave (`valuesAfter`), under the producer's advice: its body
+ * before its first call of a block or its RETURN QUERY, walked as the producer runs it, an IF's branch the one whose
+ * condition holds there, read as the IF reads it, or its ELSE. Every statement read this way that reads a stored table
+ * is an INTO of a SELECT or an IF whose condition reads none: any other is refused, as one no measurement would explain.
+ * The selections a part makes over a delta's array and the netting of a side read none, and the one INSERT a netting
+ * logs its netted row by writes the log from its variables alone.
+ */
+const producerRun = (
+	values: Values,
+	installation: Installation,
+	judge: JudgeFunction,
+	walked: Walked,
+	producer: Producer,
+	order: number
+): Effect.Effect<ReadonlyArray<JudgePlan<ProducerStatement>>, SqlError> => {
+	const rowTypes = deltaRowTypesOf(installation)
+	const routine = producer.routine
+	const name = routine.created.name.name
+	const storedBy = (walk: (t: Transform) => unknown): ReadonlySet<string> =>
+		tablesReadBy(walk, rowTypes, routine).stored
+	/** `planned`, bound to the values the statements `before` leave (`valuesAfter`). */
+	const boundAfter = (before: ReadonlyArray<PlStatement>, planned: PlannedQuery) =>
+		Effect.gen(function* () {
+			const names = Arr.map(
+				readVariables((t) => walkedBy(planned, t), routine),
+				(r) => r.name
+			)
+			const texts = Arr.isReadonlyArrayNonEmpty(names)
+				? yield* valuesAfter(values, judge, walked, producer, before, names)
+				: []
+			return boundPlan(planned, routine, new Map(Arr.zip(names, texts)))
+		})
+	/**
+	 * Whether `condition` holds after the statements `before`, read in their block as the IF reads it, so a variable it
+	 * reads may be NULL (a netted row's tuple id where its table's netting logged none).
+	 */
+	const holdsAfter = (before: ReadonlyArray<PlStatement>, condition: Expr) =>
+		Effect.gen(function* () {
+			const block = producerBlock(judge, walked, producer)
+			const read = [conditionHolds] as const
+			yield* values(routineAdviceHeld(routine.created.name), [])
+			yield* values(
+				undoneRead(
+					routine.created,
+					[...block.declared, { name: conditionHolds, type: types.boolean }],
+					[...block.head, ...before, { kind: "assign", target: conditionHolds, value: condition }],
+					read
+				),
+				[]
+			)
+			const [holds] = yield* undoneValues(values, read)
+			return holds === "true"
+		})
+	const walk = (
+		prior: ReadonlyArray<PlStatement>,
+		statements: ReadonlyArray<PlStatement>,
+		place: ReadonlyArray<number>
+	): Effect.Effect<ReadonlyArray<JudgePlan<ProducerStatement>>, SqlError> =>
+		Effect.gen(function* () {
+			const plans: Array<JudgePlan<ProducerStatement>> = []
+			for (const [i, s] of statements.entries()) {
+				const at = [...place, i]
+				const before = [...prior, ...statements.slice(0, i)]
+				const stored = storedBy((t) => t.plStatement(s))
+				if (stored.size === 0) {
+					continue
+				}
+				if (s.kind === "into" && s.statement.kind === "select") {
+					const query = s.statement
+					const planned: PlannedQuery = { kind: "query", query }
+					const bound = yield* boundAfter(before, planned)
+					yield* values(routineAdviceHeld(routine.created.name), [])
+					const plan = yield* explained(values, bound.sql, bound.params)
+					const place = Arr.join(Arr.map(at, String), ".")
+					plans.push({
+						statement: producerStatementOf(installation, `${order}:${place}`, () => ({
+							kind: "producer",
+							producer: producer.kind,
+							order,
+							routine,
+							at: place,
+							query,
+							stored
+						})),
+						plan
+					})
+					continue
+				}
+				if (s.kind !== "if") {
+					return assert.fail(
+						`${name}'s statement ${Arr.join(Arr.map(at, String), ".")}, a ${s.kind}, reads ${Arr.join([...stored], ", ")} where no INTO of a SELECT or an IF's branch does`
+					)
+				}
+				/** The branch the IF runs: the first whose condition holds, read as the IF reads it, else its ELSE. */
+				let taken: { readonly body: ReadonlyArray<PlStatement>; readonly at: number } = {
+					body: s.else,
+					at: s.branches.length
+				}
+				for (const [b, branch] of s.branches.entries()) {
+					assert.ok(
+						storedBy((t) => t.expr(branch.condition)).size === 0,
+						`${name}'s IF at ${Arr.join(Arr.map(at, String), ".")} reads no stored table in its condition`
+					)
+					if (yield* holdsAfter(before, branch.condition)) {
+						taken = { body: branch.body, at: b }
+						break
+					}
+				}
+				for (const p of yield* walk(before, taken.body, [...at, taken.at])) {
+					plans.push(p)
+				}
+			}
+			return plans
+		})
+	const body = routine.created.body.body
+	const end = Arr.findFirstIndex(body, (s) =>
+		Arr.some(statementsIn([s]), (t) => t.kind === "perform" || t.kind === "returnQuery")
+	).pipe(Option.getOrElse(() => body.length))
+	return walk([], body.slice(0, end), [])
+}
 
 /**
  * The values the judge's blocks' arguments hold where the transaction's log holds what it holds now, as text, each read
@@ -1117,11 +1316,14 @@ const producedValues = <E>(
  * passes each block, read before anything runs the judge, SET CONSTRAINTS ALL IMMEDIATE or COMMIT, whose claim empties
  * the log. A write that logs rows, an upkeep's, invalidates them.
  */
-const logValues = <E>(values: Values<E>, installation: Installation) => {
+const logValues = (values: Values, installation: Installation) => {
 	const judge = judgeOf(installation)
 	const producers = producersOf(installation)
-	let walked: { readonly tids: string; readonly tags: string } | undefined
+	let walked: Walked | undefined
 	const read = new Map<string, string>()
+	/** The producers whose values were read since the log last changed, and those of them measured (`producerRuns`). */
+	const produced = new Set<Producer>()
+	const measured = new Set<Producer>()
 	/** The producer that sets `variable`: the first whose body sets it, its netting where it is a delta's. */
 	const producerOf = (variable: string): Producer =>
 		defined(
@@ -1131,7 +1333,7 @@ const logValues = <E>(values: Values<E>, installation: Installation) => {
 			`the netting or part that sets ${variable}`
 		)
 	return {
-		valuesOf: (variables: ReadonlyArray<string>): Effect.Effect<ReadonlyArray<string>, E> =>
+		valuesOf: (variables: ReadonlyArray<string>): Effect.Effect<ReadonlyArray<string>, SqlError> =>
 			Effect.gen(function* () {
 				const missing = Arr.filter(Arr.dedupe(variables), (v) => !read.has(v))
 				if (Arr.isReadonlyArrayNonEmpty(missing)) {
@@ -1140,32 +1342,126 @@ const logValues = <E>(values: Values<E>, installation: Installation) => {
 					const by = Arr.map(missing, (v) => ({ variable: v, producer: producerOf(v) }))
 					for (const producer of producers) {
 						const set = Arr.flatMap(by, (b) => (b.producer === producer ? [b.variable] : []))
-						if (Arr.isReadonlyArrayNonEmpty(set)) {
-							const got = yield* producedValues(values, judge, w, producer, set)
-							for (const [variable, text] of Arr.zip(set, got)) {
-								read.set(variable, text)
-							}
+						if (!Arr.isReadonlyArrayNonEmpty(set)) {
+							continue
+						}
+						const got = yield* producedValues(values, judge, w, producer, set)
+						produced.add(producer)
+						for (const [variable, text] of Arr.zip(set, got)) {
+							read.set(variable, text)
 						}
 					}
 				}
 				return Arr.map(variables, (v) => defined(read.get(v), `the value of ${v}`))
 			}),
+		/**
+		 * Each statement that reads a stored table of every producer whose values were read since the log last changed
+		 * and not yet measured (`producerRun`), explained once, in the installation's order of producers: the claims the
+		 * judge runs before the blocks they feed.
+		 */
+		producerRuns: (): Effect.Effect<ReadonlyArray<JudgePlan<ProducerStatement>>, SqlError> =>
+			Effect.gen(function* () {
+				const plans: Array<JudgePlan<ProducerStatement>> = []
+				for (const [order, producer] of producers.entries()) {
+					if (!produced.has(producer) || measured.has(producer) || walked === undefined) {
+						continue
+					}
+					measured.add(producer)
+					const run = yield* producerRun(values, installation, judge, walked, producer, order)
+					for (const p of run) {
+						plans.push(p)
+					}
+				}
+				return plans
+			}),
 		invalidate: () => {
 			walked = undefined
 			read.clear()
+			produced.clear()
+			measured.clear()
 		}
 	}
 }
 
 /**
+ * The call of the block `routine` its part makes (physical/ddl/rules.ts partBody): the part, and the condition of the
+ * IF it calls the block under, over the selections it passes the block, which the part reads as it runs. Each block is
+ * called by one part, at one IF of one branch whose one statement performs it.
+ */
+const blockCallOf = (
+	installation: Installation,
+	routine: JudgeFunction
+): { readonly part: JudgeFunction; readonly condition: Expr } => {
+	const name = routine.created.name.name
+	const calls = Arr.flatMap(
+		functionsNamedBy(installation, (i) => i.kind === "ruleJudgePart"),
+		(part) =>
+			Arr.flatMap(part.created.body.body, (s) => {
+				const [branch, ...more] = s.kind === "if" && s.else.length === 0 ? s.branches : []
+				const performs = alone(branch?.body ?? [])
+				return branch !== undefined &&
+					more.length === 0 &&
+					performs?.kind === "perform" &&
+					Arr.contains(statementCalls(performs), name)
+					? [{ part, condition: branch.condition }]
+					: []
+			})
+	)
+	const [call, ...others] = calls
+	return defined(
+		call !== undefined && others.length === 0 ? call : undefined,
+		`the one call of ${name}, a block of the judge's, by a part`
+	)
+}
+
+/** The functions a statement calls, by name, at any depth. */
+const statementCalls = (s: PlStatement): ReadonlyArray<string> => {
+	const called: Array<string> = []
+	new Transform({
+		...identityHooks,
+		expr: (x) => {
+			if (x.kind === "call" && x.fn.kind === "qualified") {
+				called.push(x.fn.name)
+			}
+			return x
+		}
+	}).plStatement(s)
+	return called
+}
+
+/**
+ * Whether the judge calls the block of `statement` over the transaction's log as it holds it now: its part's condition
+ * on the call (`blockCallOf`), read as the part reads it, each selection it reads the value the producers set it to
+ * (`logValues`).
+ */
+const calledNow = (
+	values: Values,
+	installation: Installation,
+	log: ReturnType<typeof logValues>,
+	statement: JudgeStatement
+): Effect.Effect<boolean, SqlError> =>
+	Effect.gen(function* () {
+		const { part, condition } = blockCallOf(installation, statement.routine)
+		const planned: PlannedQuery = { kind: "expr", expr: condition }
+		const names = Arr.map(
+			readVariables((t) => walkedBy(planned, t), part),
+			(r) => r.name
+		)
+		const held = yield* log.valuesOf(names)
+		const bound = boundPlan(planned, part, new Map(Arr.zip(names, held)))
+		const [answer] = yield* values(bound.sql, bound.params)
+		return answer?.[0] === true
+	})
+
+/**
  * The rows of the delta `delta` a part of the judge claims from the transaction's log as it holds them now, as text,
  * netted where it is a side of news (`logValues`): what the part passes each block that reads the delta whole.
  */
-export const nettedValue = <E>(
-	values: Values<E>,
+export const nettedValue = (
+	values: Values,
 	installation: Installation,
 	delta: string
-): Effect.Effect<string, E> =>
+): Effect.Effect<string, SqlError> =>
 	Effect.map(logValues(values, installation).valuesOf([delta]), ([netted]) =>
 		defined(netted, `the netted rows of ${delta}`)
 	)
@@ -1178,12 +1474,12 @@ export const nettedValue = <E>(
  * routine's advice (test/support/advice-held.ts routineAdviceHeld), as the judge runs the query, whatever advice its
  * reads of the values ran under.
  */
-export const boundQuery = <E>(
-	values: Values<E>,
+export const boundQuery = (
+	values: Values,
 	installation: Installation,
 	routine: JudgeFunction,
 	query: OperandSelect
-): Effect.Effect<{ readonly sql: string; readonly params: ReadonlyArray<unknown> }, E> =>
+): Effect.Effect<{ readonly sql: string; readonly params: ReadonlyArray<unknown> }, SqlError> =>
 	Effect.gen(function* () {
 		const planned: PlannedQuery = { kind: "query", query }
 		const names = Arr.map(
@@ -1197,21 +1493,16 @@ export const boundQuery = <E>(
 	})
 
 /**
- * Whether the judge runs the block of `statement` over the transaction's log as it holds it now: where an argument of
- * its block holds a row (`logValues`), since a part calls each block where one does (physical/ddl/rules.ts partBody).
- * Read before anything runs the judge, SET CONSTRAINTS ALL IMMEDIATE or COMMIT, whose claim empties the log.
+ * Whether the judge runs the block of `statement` over the transaction's log as it holds it now: its part's own
+ * condition on the call (`calledNow`, physical/ddl/rules.ts partBody). Read before anything runs the judge, SET
+ * CONSTRAINTS ALL IMMEDIATE or COMMIT, whose claim empties the log.
  */
-export const runsNow = <E>(
-	values: Values<E>,
+export const runsNow = (
+	values: Values,
 	installation: Installation,
 	statement: JudgeStatement
-): Effect.Effect<boolean, E> =>
-	Effect.map(
-		logValues(values, installation).valuesOf(
-			Arr.map(statement.routine.created.params, (p) => p.name)
-		),
-		(held) => Arr.some(held, holdsRows)
-	)
+): Effect.Effect<boolean, SqlError> =>
+	calledNow(values, installation, logValues(values, installation), statement)
 
 /**
  * The values `by`, a statement of the judge's block `routine`, sets its variables `variables` to where the transaction's
@@ -1219,8 +1510,8 @@ export const runsNow = <E>(
  * run in one block, under the routine's advice, and undone (`undoneRead`), so the judge's run of it after reads the
  * rows this read did and sets the values it read.
  */
-const setValues = <E>(
-	values: Values<E>,
+const setValues = (
+	values: Values,
 	routine: JudgeFunction,
 	given: ReadonlyArray<Given>,
 	by: PlStatement,
@@ -1245,8 +1536,10 @@ const setValues = <E>(
 
 /**
  * Each of `statements` the judge runs over the transaction's deltas, in their order, explained (EXPLAIN ANALYZE) as it
- * runs it: each statement whose block's arguments hold a row at its turn (physical/ddl/rules.ts partBody), each argument
- * its value as the judge would pass it over the log as it stands then (`logValues`), and each variable of its block it
+ * runs it: each statement whose block its part calls at its turn, by the part's own condition on the call (`calledNow`,
+ * physical/ddl/rules.ts partBody), each argument its value as the judge would pass it over the log as it stands then
+ * (`logValues`), the claims of the producers that set those values explained first, once a state of the log
+ * (`ProducerStatement`, their plans beside the statements'), and each variable of its block it
  * reads the value a statement of the block before it set it to (`setValues`), read before that statement ran, under its
  * block's advice (test/support/advice-held.ts routineAdviceHeld). A rule's test under a guard runs as its block runs it:
  * the guard explained first (`GuardStatement`, its plan beside the statements'), and the test only where the guard's
@@ -1260,24 +1553,27 @@ const setValues = <E>(
  * statements every property makes: one where no explained statement's arguments hold a row is refused, so no bound
  * over the judge's work holds over a log the judge claimed.
  */
-export const judgeRun = <S extends JudgeStatement, E>(
-	values: Values<E>,
+export const judgeRun = <S extends JudgeStatement>(
+	values: Values,
 	installation: Installation,
 	statements: ReadonlyArray<S>
-): Effect.Effect<ReadonlyArray<JudgePlan<S | GuardStatement>>, E> =>
+): Effect.Effect<ReadonlyArray<JudgePlan<S | GuardStatement | ProducerStatement>>, SqlError> =>
 	Effect.gen(function* () {
 		const log = logValues(values, installation)
-		const plans: Array<JudgePlan<S | GuardStatement>> = []
+		const plans: Array<JudgePlan<S | GuardStatement | ProducerStatement>> = []
 		/** The values the statements measured so far set their blocks' variables to, by block and variable. */
 		const set = new Map<string, ReadonlyMap<string, string>>()
 		for (const statement of statements) {
 			const routine = statement.routine
 			const block = printObjectName(routine.created.name)
 			const names = Arr.map(routine.created.params, (p) => p.name)
-			const held = yield* log.valuesOf(names)
-			if (!Arr.some(held, holdsRows)) {
+			if (!(yield* calledNow(values, installation, log, statement))) {
 				continue
 			}
+			for (const p of yield* log.producerRuns()) {
+				plans.push(p)
+			}
+			const held = yield* log.valuesOf(names)
 			const known = new Map([...Arr.zip(names, held), ...(set.get(block) ?? [])])
 			yield* values(routineAdviceHeld(routine.created.name), [])
 			const guard = statement.kind === "rule" ? statement.guard : Option.none()
@@ -1322,18 +1618,18 @@ export const judgeRun = <S extends JudgeStatement, E>(
  * its writes standing after: what a case whose transaction rolls back whole explains itself, before anything runs the
  * judge, SET CONSTRAINTS ALL IMMEDIATE or COMMIT, whose claim empties the log.
  */
-export const upkeepRuns = <E>(
-	values: Values<E>,
+export const upkeepRuns = (
+	values: Values,
 	installation: Installation,
 	relation: string
-): Effect.Effect<ReadonlyArray<PlanNode>, E> =>
+): Effect.Effect<ReadonlyArray<PlanNode>, SqlError> =>
 	Effect.map(
 		judgeRun(
 			values,
 			installation,
 			Arr.filter(upkeepJudgeStatementsOf(installation), (s) => s.relation === relation)
 		),
-		(plans) => Arr.map(plans, (p) => p.plan)
+		(plans) => Arr.flatMap(plans, (p) => (p.statement.kind === "upkeep" ? [p.plan] : []))
 	)
 
 /**
@@ -1409,6 +1705,8 @@ export const judgeStatementName = (statement: JudgeRunStatement, rules: RuleTest
 				case "alike":
 					return "a rule's guard"
 			}
+		case "producer":
+			return `statement ${statement.at} of ${statement.producer} ${statement.order}`
 	}
 }
 
