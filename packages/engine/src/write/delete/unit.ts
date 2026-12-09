@@ -79,7 +79,12 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { factEq, factFieldEq, typedEq } from "#compiler/ir/compare.ts"
 import { type Family, isSequence, type TreeMembers } from "#compiler/ir/family.ts"
-import { type LawField, type RelationInfo, type ColumnKey, columnKeyOf } from "#compiler/ir/law.ts"
+import {
+	type LawField,
+	type RelationInfo,
+	type ColumnKey,
+	fieldColumnKey
+} from "#compiler/ir/law.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
@@ -292,7 +297,7 @@ export const unitSql = (
 			if (rows.kind === "slot") {
 				const shape = slots(relation.name, rows.slot)
 				const columns = rows.slot.heading.map((c) => ({
-					key: columnKeyOf(c.name),
+					key: fieldColumnKey(c),
 					column: w.names.column(relation.name, c.name),
 					type: c.type
 				}))
@@ -314,7 +319,7 @@ export const unitSql = (
 		kind: "key",
 		relation,
 		alias: m,
-		at: (f) => col(n, columnAt(read.shape, columnKeyOf(f.name)))
+		at: (f) => col(n, columnAt(read.shape, fieldColumnKey(f)))
 	})
 	/** Whether the stored row under alias `m` equals the added row of `read` under alias `n` at every column the read states
 	 * beside the key, which the hop to it binds. */
@@ -324,7 +329,7 @@ export const unitSql = (
 		n: string,
 		m: string
 	): ReadonlyArray<Expr> => {
-		const key = new Set(relation.primaryFields.map((f) => columnKeyOf(f.name)))
+		const key = new Set(relation.primaryFields.map((f) => fieldColumnKey(f)))
 		return read.columns
 			.filter((c) => !key.has(c.key))
 			.map((c) =>
@@ -453,7 +458,7 @@ export const unitSql = (
 					where: notExists(
 						reachedRows(w, atAdded(relation, read, n, m), sameAsAdded(relation, read, n, m))
 					),
-					key: ownerKeyOf(family, (f) => col(n, columnAt(read.shape, columnKeyOf(f.name))))
+					key: ownerKeyOf(family, (f) => col(n, columnAt(read.shape, fieldColumnKey(f))))
 				}
 			})
 		])

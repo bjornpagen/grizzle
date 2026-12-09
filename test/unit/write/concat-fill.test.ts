@@ -17,7 +17,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { StoredRelationName } from "#compiler/core/ids.ts"
-import { columnKey, columnKeyOf } from "#compiler/ir/law.ts"
+import { columnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import { fillsWhole, type HostNode } from "#compiler/runtime/write/fill.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { cellAt, cellsOf } from "#test/support/cells.ts"
@@ -39,7 +39,7 @@ export const theHostFillOfAConcatFoldDrawsTheNaiveLeftFoldOfItsSlotsTexts = prop
 				const { family, columns, fill } = defined(fills[c.selected ? 1 : 0])
 				const nesting: HostNode = {
 					relation: StoredRelationName("Owner"),
-					values: cellsOf(columns, "Owner", [[columnKeyOf("id"), uuidOf(0)]]),
+					values: cellsOf(columns, "Owner", [[fieldColumnKey({ name: "id" }), uuidOf(0)]]),
 					texts: [],
 					families: [
 						{
@@ -47,9 +47,9 @@ export const theHostFillOfAConcatFoldDrawsTheNaiveLeftFoldOfItsSlotsTexts = prop
 							members: Arr.map(c.members, (m, i) => ({
 								relation: StoredRelationName("Member"),
 								values: cellsOf(columns, "Member", [
-									[columnKeyOf("id"), uuidOf(i + 1)],
-									[columnKeyOf("piece"), m.piece],
-									[columnKeyOf("flag"), m.flag]
+									[fieldColumnKey({ name: "id" }), uuidOf(i + 1)],
+									[fieldColumnKey({ name: "piece" }), m.piece],
+									[fieldColumnKey({ name: "flag" }), m.flag]
 								]),
 								texts: [],
 								families: []
@@ -85,7 +85,11 @@ export const theHostFillOfAConcatFoldDrawsTheNaiveLeftFoldOfItsSlotsTexts = prop
 				if (c.members.length === 0) {
 					k.note("an empty family")
 				}
-				assert.equal(cellAt(columns, filled, columnKeyOf("joined")), running, "the owner's end")
+				assert.equal(
+					cellAt(columns, filled, fieldColumnKey({ name: "joined" })),
+					running,
+					"the owner's end"
+				)
 			}),
 		oracle: { kind: "second-implementation", name: "a naive left fold of the slots' texts" },
 		box: "families of up to three members, pieces '', 'a' and U+1F600, each selected or not, under a selecting fold and one that does not select",

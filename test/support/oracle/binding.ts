@@ -11,7 +11,7 @@ import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { fieldReads } from "#compiler/ir/expr.ts"
 import { type Family, isSequence } from "#compiler/ir/family.ts"
 import { type FillPosition, layoutKey } from "#compiler/ir/fill.ts"
-import { type ColumnKey, familyKey, type RelationInfo, columnKeyOf } from "#compiler/ir/law.ts"
+import { type ColumnKey, familyKey, type RelationInfo, fieldColumnKey } from "#compiler/ir/law.ts"
 import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { Binding } from "#compiler/runtime/write/binding.ts"
@@ -92,12 +92,12 @@ const judgedAgrees = (frontend: WriteFrontend, binding: Binding): void => {
 		)
 		assertThat(
 			judged.owned.keys(),
-			setOf([...new Set(Arr.map(drawn, ({ field }) => columnKeyOf(field.name)))]),
+			setOf([...new Set(Arr.map(drawn, ({ field }) => fieldColumnKey(field)))]),
 			`${name}'s owned columns`
 		)
 		for (const [key, owned] of judged.owned) {
 			const law = defined(
-				Option.getOrUndefined(Arr.findFirst(drawn, ({ field }) => columnKeyOf(field.name) === key)),
+				Option.getOrUndefined(Arr.findFirst(drawn, ({ field }) => fieldColumnKey(field) === key)),
 				`the family that draws ${name}'s ${key}`
 			)
 			assert.equal(
@@ -146,7 +146,7 @@ const drawnOf = (f: Family): Array<ColumnKey> => {
 			? [field.name]
 			: []
 	)
-	return Arr.map([...counts, ...over], columnKeyOf)
+	return Arr.map([...counts, ...over], (name) => fieldColumnKey({ name }))
 }
 
 /** The fresh fills, against the law model: one per stratum in the call's flight, its appended slots, the counted

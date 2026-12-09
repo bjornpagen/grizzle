@@ -178,8 +178,9 @@ export const aPublishComputingItsPackageFromItsOneParameterStoresWhatInsertAllSt
 			},
 			{
 				file: "packages/engine/src/runtime/write/bind.ts",
-				original: "\t\t\t\t\tconst value = calls.values.get(name) ?? held(columnKeyOf(name))",
-				replacement: "\t\t\t\t\tconst value = held(columnKeyOf(name))",
+				original:
+					"\t\t\t\t\tconst value = calls.values.get(name) ?? held(fieldColumnKey({ name }))",
+				replacement: "\t\t\t\t\tconst value = held(fieldColumnKey({ name }))",
 				why: "The rows the host judges hold none of the fields the call computes, as before main's ruling on QP-PUBFACTS' open witness: no unmarked node's key is whole, and the computed publish's refusal by Marked is witnessed `unreported`, where the stated one's names the node."
 			},
 			{

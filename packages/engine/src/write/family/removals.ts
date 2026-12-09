@@ -60,7 +60,7 @@ import type { FillColumn, GroupStart } from "#compiler/ir/fill.ts"
 import {
 	type ColumnKey,
 	columnKey,
-	columnKeyOf,
+	fieldColumnKey,
 	familyKey,
 	generationOf,
 	type LawField,
@@ -302,14 +302,14 @@ const shapedKey = (
 	shaped: Shaped,
 	r: string
 ): NonEmptyReadonlyArray<Expr> =>
-	mapNonEmpty(relation.primaryFields, (f) => col(r, columnAt(shaped, columnKeyOf(f.name))))
+	mapNonEmpty(relation.primaryFields, (f) => col(r, columnAt(shaped, fieldColumnKey(f))))
 
 /** The primary key of `relation` as the CTE `shaped` holds it, a field and its column each, which a stored row's
  * restriction to the CTE's keys reads (write/probe.ts keyedAmong). */
 const shapedHeld = (relation: RelationInfo, shaped: Shaped): NonEmptyReadonlyArray<HeldKey> =>
 	mapNonEmpty(relation.primaryFields, (field) => ({
 		field,
-		column: columnAt(shaped, columnKeyOf(field.name))
+		column: columnAt(shaped, fieldColumnKey(field))
 	}))
 
 /** The arm of the rows of `shaped`, a CTE keyed by `relation`'s primary key, at that key: it reads no stored table. */
@@ -803,28 +803,28 @@ const leftByPut = (
 	slot: MemberSlot,
 	slotFacts: Shaped
 ): Shaped => {
-	const states = new Set(slot.input.stated.map((c) => columnKeyOf(c.name)))
+	const states = new Set(slot.input.stated.map((c) => fieldColumnKey(c)))
 	/** The slot's facts at the fields it states. */
 	const facts: Shaped = {
 		name: slotFacts.name,
 		columns: new Map([...slotFacts.columns].filter(([key]) => states.has(key)))
 	}
 	const generated = relation.fields.filter(
-		(f) => generationOf(f) !== undefined && !facts.columns.has(columnKeyOf(f.name))
+		(f) => generationOf(f) !== undefined && !facts.columns.has(fieldColumnKey(f))
 	)
 	if (!isNonEmpty(generated)) {
 		return facts
 	}
 	const out = shapedCte(supply, "put root", [
 		...facts.columns.keys(),
-		...generated.map((f) => columnKeyOf(f.name))
+		...generated.map((f) => fieldColumnKey(f))
 	])
 	const r = supply.relation(internal("put fact"))
 	/** The fields the generated fields read that the put keeps, by key: each one grizzle draws or accumulates. */
 	const kept = new Map(
 		withGenerationInputs(generated).flatMap((f) =>
 			f.writing.kind === "drawn" || f.writing.kind === "accumulated"
-				? [[columnKeyOf(f.name), f] as const]
+				? [[fieldColumnKey(f), f] as const]
 				: []
 		)
 	)
@@ -841,7 +841,7 @@ const leftByPut = (
 		const s = supply.relation(internal("put stored root"))
 		return {
 			hops: [
-				{ kind: "key", relation, alias: s, at: (f) => col(r, columnAt(facts, columnKeyOf(f.name))) }
+				{ kind: "key", relation, alias: s, at: (f) => col(r, columnAt(facts, fieldColumnKey(f))) }
 			],
 			read: (key) => {
 				const field = kept.get(key)
@@ -860,7 +860,7 @@ const leftByPut = (
 						...generated.map((field) =>
 							targetAs(
 								scannedValue(w, relation, left.read, { kind: "field", field }),
-								columnAt(out, columnKeyOf(field.name))
+								columnAt(out, fieldColumnKey(field))
 							)
 						)
 					],
@@ -901,7 +901,7 @@ export interface RefillWay {
  * source's equal one read past it.
  */
 const isKeyColumn = (relation: RelationInfo, key: ColumnKey): boolean =>
-	relation.primaryFields.some((f) => columnKeyOf(f.name) === key)
+	relation.primaryFields.some((f) => fieldColumnKey(f) === key)
 
 /**
  * A member relation's rows its refills reach (`RefillWay`), and its puts update in place, as the stratum leaves them:
@@ -963,7 +963,7 @@ const refilled = (
 				alias: atLevel(level),
 				at: (g) =>
 					level === 0
-						? col(root, columnAt(factsOf(way), columnKeyOf(g.owner.name)))
+						? col(root, columnAt(factsOf(way), fieldColumnKey(g.owner)))
 						: col(atLevel(level - 1), w.names.column(family.owner.name, g.owner.name))
 			})),
 			where: undefined,
@@ -971,7 +971,7 @@ const refilled = (
 		}
 	}
 	const stated = new Set(
-		member.puts === undefined ? [] : member.puts.input.stated.map((c) => columnKeyOf(c.name))
+		member.puts === undefined ? [] : member.puts.input.stated.map((c) => fieldColumnKey(c))
 	)
 	const sources = concatNonEmpty(
 		edit.updated.map((u) =>
@@ -1106,7 +1106,7 @@ const readEdit = (
 			? undefined
 			: {
 					facts: slots(name, member.puts),
-					stated: new Set(member.puts.input.stated.map((c) => columnKeyOf(c.name)))
+					stated: new Set(member.puts.input.stated.map((c) => fieldColumnKey(c)))
 				}
 	const deletes = member.deletes === undefined ? undefined : slots(name, member.deletes)
 	const keyFields = relation.primaryFields
@@ -1116,7 +1116,7 @@ const readEdit = (
 				typedEq(
 					f.type,
 					col(s, w.names.column(name, f.name)),
-					col(alias, columnAt(facts, columnKeyOf(f.name))),
+					col(alias, columnAt(facts, fieldColumnKey(f))),
 					w.names
 				)
 			)
@@ -1134,7 +1134,7 @@ const readEdit = (
 		const groups = sameGroups(
 			w,
 			member,
-			(field) => col(p, columnAt(puts, columnKeyOf(field))),
+			(field) => col(p, columnAt(puts, fieldColumnKey({ name: field }))),
 			(field) => col(ps, w.names.column(name, field))
 		)
 		return [
@@ -1145,7 +1145,7 @@ const readEdit = (
 						kind: "key",
 						relation,
 						alias: ps,
-						at: (f) => col(p, columnAt(puts, columnKeyOf(f.name)))
+						at: (f) => col(p, columnAt(puts, fieldColumnKey(f)))
 					}
 				],
 				where: groups === undefined ? undefined : not(groups),
@@ -1186,7 +1186,7 @@ const readEdit = (
 		const groups = sameGroups(
 			w,
 			member,
-			(field) => col(p2, columnAt(puts, columnKeyOf(field))),
+			(field) => col(p2, columnAt(puts, fieldColumnKey({ name: field }))),
 			(field) => col(s2, w.names.column(name, field))
 		)
 		ctes.push(
@@ -1263,7 +1263,7 @@ const deferringFacts = (
 				return []
 			}
 			const keys = mapNonEmpty(family.group, (g) =>
-				col(x, columnAt(d.facts, columnKeyOf(g.owner.name)))
+				col(x, columnAt(d.facts, fieldColumnKey(g.owner)))
 			)
 			return [{ from: cteRefAs(d.facts.name, x), where: undefined, keys }]
 		}
@@ -1275,7 +1275,7 @@ const deferringFacts = (
 			w,
 			member.relation.primaryFields,
 			(f) => col(y, w.names.column(memberName, f.name)),
-			(f) => col(x, columnAt(d.facts, columnKeyOf(f.name)))
+			(f) => col(x, columnAt(d.facts, fieldColumnKey(f)))
 		)
 		const compared = d.as === "inserts" ? d.slot.heading : groupFields
 		const stored = notExists(
@@ -1296,7 +1296,7 @@ const deferringFacts = (
 						typedEq(
 							field.type,
 							col(y, w.names.column(memberName, field.name)),
-							col(x, columnAt(d.facts, columnKeyOf(field.name))),
+							col(x, columnAt(d.facts, fieldColumnKey(field))),
 							w.names
 						)
 					)
@@ -1304,7 +1304,7 @@ const deferringFacts = (
 			)
 		)
 		const keys = mapNonEmpty(family.group, (g) =>
-			col(x, columnAt(d.facts, columnKeyOf(g.member.name)))
+			col(x, columnAt(d.facts, fieldColumnKey(g.member)))
 		)
 		return [{ from: cteRefAs(d.facts.name, x), where: stored, keys }]
 	})
@@ -1354,7 +1354,7 @@ const redraw = (
 	const owner = family.owner
 	const keys = layoutKeys(member.layout)
 	const groupOf = (alias: string, shape: Shaped): ReadonlyArray<Expr> =>
-		family.group.map((g) => col(alias, columnAt(shape, columnKeyOf(g.member.name))))
+		family.group.map((g) => col(alias, columnAt(shape, fieldColumnKey(g.member))))
 
 	const indexKey = columnKey(family.shape.index)
 	const slotOf = (alias: string, shape: Shaped): Expr => col(alias, columnAt(shape, indexKey))
@@ -1367,7 +1367,7 @@ const redraw = (
 	}
 	const memberKeyOf = (alias: string, shape: Shaped): NonEmptyReadonlyArray<Expr> =>
 		mapNonEmpty(member.relation.primaryFields, (f) =>
-			col(alias, columnAt(shape, columnKeyOf(f.name)))
+			col(alias, columnAt(shape, fieldColumnKey(f)))
 		)
 	const storedAtKey = (stored: string, keyExprs: NonEmptyReadonlyArray<Expr>): Expr =>
 		and(
@@ -1400,7 +1400,7 @@ const redraw = (
 	 * of the rows can change. */
 	const heldInputs = (updated: Shaped): ReadonlyArray<HeldInput> =>
 		inputs.flatMap((field) => {
-			const column = updated.columns.get(columnKeyOf(field.name))
+			const column = updated.columns.get(fieldColumnKey(field))
 			return column === undefined ? [] : [{ field, column }]
 		})
 	/** The touched slots of the rows of `updated`, each a member the stratum changes one of `held` of, its stored row
@@ -1481,14 +1481,12 @@ const redraw = (
 		first: supply.column(internal("first changed slot")),
 		recounted: supply.column(internal("recounted here")),
 		fields: new Map(
-			withGenerationInputs(
-				owner.fields.filter((f) => left.some(([k]) => k === columnKeyOf(f.name)))
-			)
+			withGenerationInputs(owner.fields.filter((f) => left.some(([k]) => k === fieldColumnKey(f))))
 				.filter((f) => f.writing.kind !== "generated" && f.name !== family.count.name)
 				.map(
 					(field) =>
 						[
-							columnKeyOf(field.name),
+							fieldColumnKey(field),
 							{ field, column: supply.column(internal("left owner field")) }
 						] as const
 				)
@@ -1560,7 +1558,7 @@ const redraw = (
 		const x = supply.relation(internal("put owner row"))
 		const { from, reached, group } = atGroup(
 			cteRefAs(facts.name, x),
-			mapNonEmpty(family.group, (g) => col(x, columnAt(facts, columnKeyOf(g.owner.name))))
+			mapNonEmpty(family.group, (g) => col(x, columnAt(facts, fieldColumnKey(g.owner))))
 		)
 		return [
 			{
@@ -1658,7 +1656,7 @@ const redraw = (
 	 * the groups (`groups.fields`) the group's column of it, every generated field its generation over them. */
 	const leftAt = (g: string): ScanRead => {
 		const at = new Map([
-			[columnKeyOf(family.count.name), col(g, groups.kept)],
+			[fieldColumnKey(family.count), col(g, groups.kept)],
 			...[...groups.fields].map(([k, f]) => [k, col(g, f.column)] as const)
 		])
 		return (key) => at.get(key)
@@ -1681,7 +1679,7 @@ const redraw = (
 						fieldsEq(
 							w,
 							member.relation.primaryFields,
-							(f) => col(x, columnAt(removed, columnKeyOf(f.name))),
+							(f) => col(x, columnAt(removed, fieldColumnKey(f))),
 							(f) => col(m, w.names.column(name, f.name))
 						)
 					])
@@ -1952,9 +1950,7 @@ const redraw = (
 							at: (u: UpdatedRow) => u.at(columnKey(o.from))
 						}))
 					],
-					key: mapNonEmpty(member.relation.primaryFields, (f) =>
-						columnAt(rows, columnKeyOf(f.name))
-					)
+					key: mapNonEmpty(member.relation.primaryFields, (f) => columnAt(rows, fieldColumnKey(f)))
 				},
 				read.updated.map((u): Overlay<UpdatedRow> => {
 					const x = supply.relation(internal("updated member row"))
@@ -2315,7 +2311,7 @@ const writesOf = (
 							typedEq(
 								f.type,
 								col(t, w.names.column(name, f.name)),
-								col(a, columnAt(written_, columnKeyOf(f.name))),
+								col(a, columnAt(written_, fieldColumnKey(f))),
 								w.names
 							)
 						),
@@ -2520,7 +2516,7 @@ const lastSource = (
 ): MergedSource =>
 	reachedSource(
 		recountArm(w, supply, owner, l),
-		new Map([[columnKeyOf(l.family.count.name), l.last.count], ...l.last.columns])
+		new Map([[fieldColumnKey(l.family.count), l.last.count], ...l.last.columns])
 	)
 
 /**
@@ -2549,7 +2545,7 @@ const recountOf = (
 					[
 						column,
 						{
-							key: columnKeyOf(field.name),
+							key: fieldColumnKey(field),
 							stored: w.names.column(name, field.name),
 							type: field.type,
 							by: [defined(sources[i], "a recounted family's source")],
@@ -2651,7 +2647,7 @@ const ownSettable = (member: EditedMember): ReadonlyArray<RowColumn> =>
  */
 const ownChanging = (member: EditedMember): ReadonlyArray<RowColumn> => {
 	const stated = new Set(
-		member.puts === undefined ? [] : member.puts.input.stated.map((c) => columnKeyOf(c.name))
+		member.puts === undefined ? [] : member.puts.input.stated.map((c) => fieldColumnKey(c))
 	)
 	return ownSettable(member).filter(
 		(c) =>
@@ -3014,7 +3010,7 @@ const mergedRows = (
 ): MergedRows | undefined => {
 	const { relation, settable, own, reinserted, seams, lasts, put } = prep
 	const name = relation.name
-	const pkKeys = mapNonEmpty(relation.primaryFields, (f) => columnKeyOf(f.name))
+	const pkKeys = mapNonEmpty(relation.primaryFields, (f) => fieldColumnKey(f))
 	const ownSources =
 		own === undefined ? [] : [keyedSource(w, supply, relation, own.written, own.written.columns)]
 	const seamSources = seams.map((s) => seamSource(w, supply, relation, s))
@@ -3040,7 +3036,7 @@ const mergedRows = (
 						put.facts,
 						new Map(
 							put.fields.map(
-								(f) => [columnKeyOf(f.name), columnAt(put.facts, columnKeyOf(f.name))] as const
+								(f) => [fieldColumnKey(f), columnAt(put.facts, fieldColumnKey(f))] as const
 							)
 						)
 					)
@@ -3073,7 +3069,7 @@ const mergedRows = (
 	const counted: Array<MergedColumn & { readonly key: ColumnKey }> = []
 	for (const l of lasts) {
 		for (const { field: f } of recountedColumns(name, l)) {
-			const key = columnKeyOf(f.name)
+			const key = fieldColumnKey(f)
 			setAt(key, w.names.column(name, f.name), f.type)
 			if (!counted.some((c) => c.key === key)) {
 				counted.push({ key, column: w.names.column(name, f.name), type: f.type })
@@ -3091,7 +3087,7 @@ const mergedRows = (
 		}
 	}
 	for (const f of put?.fields ?? []) {
-		setAt(columnKeyOf(f.name), w.names.column(name, f.name), f.type)
+		setAt(fieldColumnKey(f), w.names.column(name, f.name), f.type)
 	}
 	if (pkKeys.some((key) => set.has(key))) {
 		defect(`a merged write of ${name} that sets its key`)
@@ -3169,7 +3165,7 @@ const mergedRows = (
 	 * written row's.
 	 */
 	const valueAt = (key: ColumnKey): Expr => {
-		const keyField = relation.primaryFields.find((f) => columnKeyOf(f.name) === key)
+		const keyField = relation.primaryFields.find((f) => fieldColumnKey(f) === key)
 		if (keyField !== undefined) {
 			return storedAt(keyField)
 		}
@@ -3215,7 +3211,7 @@ const mergedRows = (
 					factFieldEq(
 						field.type,
 						col(t, column),
-						sourced(columnKeyOf(field.name), column, field.type, putSources),
+						sourced(fieldColumnKey(field), column, field.type, putSources),
 						w.names
 					)
 				)
@@ -3473,7 +3469,7 @@ const mergedWrite = (
 		const u = supply.relation(internal("folded put updated"))
 		const r = supply.relation(internal("folded put row"))
 		const keyFields = keyFirst(relation)
-		const factKey = (f: LawField): Expr => col(fa, columnAt(folded.facts, columnKeyOf(f.name)))
+		const factKey = (f: LawField): Expr => col(fa, columnAt(folded.facts, fieldColumnKey(f)))
 		const updatedKey = (f: LawField): string =>
 			defined(
 				facts[keyFields.findIndex((g) => g.name === f.name)]?.alias,
@@ -3501,7 +3497,7 @@ const mergedWrite = (
 							[cteRefAs(rows.name, r)],
 							and([
 								...mapNonEmpty(relation.primaryFields, (f) =>
-									typedEq(f.type, col(r, columnAt(rows, columnKeyOf(f.name))), factKey(f), w.names)
+									typedEq(f.type, col(r, columnAt(rows, fieldColumnKey(f))), factKey(f), w.names)
 								),
 								not(col(r, updated))
 							])
@@ -3547,7 +3543,7 @@ const mergedWrite = (
 					typedEq(
 						f.type,
 						col(t2, w.names.column(name, f.name)),
-						col(a2, columnAt(rows, columnKeyOf(f.name))),
+						col(a2, columnAt(rows, fieldColumnKey(f))),
 						w.names
 					)
 				),

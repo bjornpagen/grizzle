@@ -19,7 +19,7 @@ import { deepEquals } from "@bjornpagen/testing/assert"
 import { Array as Arr, Data, Effect, Formatter, Option, Order, Result, String as Str } from "effect"
 import { StoredRelationName } from "#compiler/core/ids.ts"
 import type { FoldPlane } from "#compiler/ir/family.ts"
-import { type ColumnKey, columnKey, columnKeyOf } from "#compiler/ir/law.ts"
+import { type ColumnKey, columnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import {
 	accumulated,
 	Bit,
@@ -1047,10 +1047,10 @@ export const hostFilled = (f: FoldSeat, family: FoldFamily): Result.Result<FoldS
 	const node: HostNode = {
 		relation: StoredRelationName("Owner"),
 		values: cellsOf(columns, "Owner", [
-			[columnKeyOf("id"), family.owner],
+			[fieldColumnKey({ name: "id" }), family.owner],
 			...Option.match(spec.check, {
 				onNone: (): ReadonlyArray<readonly [ColumnKey, unknown]> => [],
-				onSome: () => [[columnKeyOf("k"), spec.carrier.toHost(f.k)] as const]
+				onSome: () => [[fieldColumnKey({ name: "k" }), spec.carrier.toHost(f.k)] as const]
 			})
 		]),
 		texts: [],
@@ -1060,14 +1060,14 @@ export const hostFilled = (f: FoldSeat, family: FoldFamily): Result.Result<FoldS
 				members: Arr.map(family.members, (m) => ({
 					relation: StoredRelationName("Member"),
 					values: cellsOf(columns, "Member", [
-						[columnKeyOf("member"), m.member],
+						[fieldColumnKey({ name: "member" }), m.member],
 						...Option.match(spec.x, {
 							onNone: (): ReadonlyArray<readonly [ColumnKey, unknown]> => [],
-							onSome: (x) => [[columnKeyOf(x), spec.carrier.toHost(m.x)] as const]
+							onSome: (x) => [[fieldColumnKey({ name: x }), spec.carrier.toHost(m.x)] as const]
 						}),
 						...Option.match(spec.selected, {
 							onNone: (): ReadonlyArray<readonly [ColumnKey, unknown]> => [],
-							onSome: () => [[columnKeyOf("on"), m.selected] as const]
+							onSome: () => [[fieldColumnKey({ name: "on" }), m.selected] as const]
 						})
 					]),
 					texts: [],
@@ -1103,7 +1103,7 @@ export const hostFilled = (f: FoldSeat, family: FoldFamily): Result.Result<FoldS
 	const n = family.members.length
 	return Result.succeed({
 		owners: [
-			{ owner: family.owner, count: n, end: planes(filled.value, (p) => columnKeyOf(p.end.name)) }
+			{ owner: family.owner, count: n, end: planes(filled.value, (p) => fieldColumnKey(p.end)) }
 		],
 		rows: Arr.map(owned.members, (row, at): FoldRow => {
 			const m = Arr.getUnsafe(family.members, at)

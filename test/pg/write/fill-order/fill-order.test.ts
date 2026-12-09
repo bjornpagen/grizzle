@@ -150,7 +150,7 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 				file: "packages/engine/src/write/program/decide.ts",
 				original: "\tdrawn: [...groupWritten(fill, family)],\n",
 				replacement:
-					"\tdrawn: [columnKeyOf(family.count.name), ...endColumns(family).map((f) => columnKeyOf(f.name))],\n",
+					"\tdrawn: [fieldColumnKey(family.count), ...endColumns(family).map((f) => fieldColumnKey(f))],\n",
 				why: "A fresh owner's fill draws again its families' counts and ends alone, keeping the walk's generated fields over them: the first insert of the kept `:-:7.0.1…`, ordered members each owning a counted family its g counts, whose member copies g, copies the walk's g, evaluated over the count before the fill drew it, and the containment of the copy in the owner (R2(world, o0, c0, c1) in R1(world, id, v, g)), whose g PostgreSQL generates over the drawn count, refuses it."
 			},
 			{
@@ -162,9 +162,9 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 			{
 				file: "packages/engine/src/write/family/additions.ts",
 				original:
-					'\t\t\t\t[columnKeyOf(g.member.name), col(g1, defined(whole.group[i], "a group column"))] as const\n',
+					'\t\t\t\t[fieldColumnKey(g.member), col(g1, defined(whole.group[i], "a group column"))] as const\n',
 				replacement:
-					"\t\t\t\t[columnKeyOf(g.member.name), stored.at(installed(w, name, columnOf(columnKeyOf(g.member.name))))] as const\n",
+					"\t\t\t\t[fieldColumnKey(g.member), stored.at(installed(w, name, columnOf(fieldColumnKey(g.member))))] as const\n",
 				why: "A whole scan's stored members state their group's fields as the stored row's, which a UNION with the appended rows' carries no binding of: the follow-up of the kept `:-:0.0.0.1.1.1.1…`, a move of R1#4 into R0#1's group, refills R2 at the scan's world, and the borrow rules refuse statement 3 on R2's unit, its world unbound."
 			}
 		]

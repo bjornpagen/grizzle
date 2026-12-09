@@ -25,7 +25,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { columnKey, columnKeyOf } from "#compiler/ir/law.ts"
+import { columnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import { fillsWhole } from "#compiler/runtime/write/fill.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { cellAt } from "#test/support/cells.ts"
@@ -78,11 +78,11 @@ export const theHostFoldExhaustivelyFillsEveryFoldsAccumulatorsAndEndsAsTheRefer
 				const plain = defined(fold, "the family's one fold")
 				const befores = Arr.map(plain.planes, (p) => columnKey(p.before))
 				const afters = Arr.map(plain.planes, (p) => columnKey(p.after))
-				const ends = Arr.map(plain.planes, (p) => columnKeyOf(p.end.name))
+				const ends = Arr.map(plain.planes, (p) => fieldColumnKey(p.end))
 				const members = defined(filled.families[0], "the owner's family").members
 				assert.equal(members.length, c.members.length, "every member is filled")
 				assert.equal(
-					cellAt(fills.columns, filled, columnKeyOf("n")),
+					cellAt(fills.columns, filled, fieldColumnKey({ name: "n" })),
 					BigInt(c.members.length),
 					"the count is drawn"
 				)
@@ -104,7 +104,7 @@ export const theHostFoldExhaustivelyFillsEveryFoldsAccumulatorsAndEndsAsTheRefer
 						"the index is the slot"
 					)
 					assert.equal(
-						cellAt(fills.columns, row, columnKeyOf(fills.family.next)),
+						cellAt(fills.columns, row, fieldColumnKey({ name: fills.family.next })),
 						BigInt(slot + 1 < c.members.length ? slot + 1 : slot),
 						"every member's successor is the slot after it, its own at the last"
 					)

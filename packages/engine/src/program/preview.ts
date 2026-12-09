@@ -35,7 +35,7 @@ import { captureLoc } from "#compiler/core/loc.ts"
 import type { PublicResult } from "#compiler/core/public-result.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
-import { type FieldWriting, columnKeyOf } from "#compiler/ir/law.ts"
+import { type FieldWriting, fieldColumnKey } from "#compiler/ir/law.ts"
 import { modelViews } from "#compiler/laws/model/catalog.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { parseBuiltSchema } from "#compiler/program/input.ts"
@@ -213,7 +213,7 @@ export const previewWriteOf = (frontend: WriteFrontend, host: HostBinding): Prev
 					const writing = previewWriting(f.writing)
 					return writing === undefined
 						? []
-						: [{ name: f.name, at: columns.at(columnKeyOf(f.name)), writing }]
+						: [{ name: f.name, at: columns.at(fieldColumnKey(f)), writing }]
 				})
 			] as const
 		})

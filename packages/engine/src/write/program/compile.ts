@@ -29,7 +29,7 @@ import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import type { ChangeSetDesc } from "#compiler/ir/desc.ts"
 import { isSequence, isTreeOf } from "#compiler/ir/family.ts"
 import { groupStartOf, familyDrawn } from "#compiler/ir/fill.ts"
-import { type ColumnKey, columnKeyOf, familyKey, type RelationInfo } from "#compiler/ir/law.ts"
+import { type ColumnKey, fieldColumnKey, familyKey, type RelationInfo } from "#compiler/ir/law.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { type PhysicalNames, sessionTypeRef } from "#compiler/ir/physical.ts"
 import {
@@ -695,7 +695,7 @@ const familyProgram = (
 				const nestedRows = new Map(
 					[...stratumLayouts(frontend.nested, s)].map(([relation, { nesting, layout: at }]) => {
 						const stamps = nesting.stamps.get(relation) ?? []
-						const stamped = new Set(stamps.map((st) => columnKeyOf(st.field.name)))
+						const stamped = new Set(stamps.map((st) => fieldColumnKey(st.field)))
 						const source: Extract<RowSource, { readonly kind: "nestedRows" }> = {
 							kind: "nestedRows",
 							stratum: s,

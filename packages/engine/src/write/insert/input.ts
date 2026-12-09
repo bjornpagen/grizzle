@@ -7,7 +7,12 @@ import type { ParamId } from "#compiler/core/ids.ts"
 import { type FactColumn, factOperand, factSet } from "#compiler/ir/compare.ts"
 import { contextAdmits } from "#compiler/ir/evidence.ts"
 import { heldKey, type KeyProof } from "#compiler/ir/keys.ts"
-import { type LawField, type RelationInfo, type ColumnKey, columnKeyOf } from "#compiler/ir/law.ts"
+import {
+	type LawField,
+	type RelationInfo,
+	type ColumnKey,
+	fieldColumnKey
+} from "#compiler/ir/law.ts"
 import { always, needing, type Needs } from "#compiler/ir/needs.ts"
 import type { Heading, RelNode } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -202,7 +207,7 @@ export const relationInput = (
 		heading.filter((c) => c.name === f.name).map((c) => ({ field: f, column: c }))
 	)
 	const states = (f: LawField): boolean =>
-		relation.primaryFields.includes(f) || isCarried(f) || walked.has(columnKeyOf(f.name))
+		relation.primaryFields.includes(f) || isCarried(f) || walked.has(fieldColumnKey(f))
 	return Object.freeze({
 		kind: "relation",
 		slot,

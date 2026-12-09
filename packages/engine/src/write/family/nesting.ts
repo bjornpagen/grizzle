@@ -50,7 +50,7 @@ import type { Stamped } from "#compiler/ir/instant.ts"
 import {
 	type ColumnKey,
 	columnKey,
-	columnKeyOf,
+	fieldColumnKey,
 	familyKey,
 	type LawField,
 	type LawRelation,
@@ -274,7 +274,7 @@ const walkedAt = (
 		defect(`the layout of ${relation.name} where a nesting writes its rows`)
 	}
 	return new Set([
-		...relation.primaryFields.map((f) => columnKeyOf(f.name)),
+		...relation.primaryFields.map((f) => fieldColumnKey(f)),
 		...layout.columns.flatMap((c) => (c.writer.kind === "walk" ? [columnKey(c.column)] : []))
 	])
 }
@@ -486,7 +486,7 @@ export const nestingOf = (
 				position: { kind: "member" as const, family: r.family }
 			}))
 		],
-		(name) => new Set((stamps.get(name) ?? []).map((s) => columnKeyOf(s.field.name))),
+		(name) => new Set((stamps.get(name) ?? []).map((s) => fieldColumnKey(s.field))),
 		loc
 	)
 	if (!statement.ok) {
@@ -531,17 +531,17 @@ export const nestingOf = (
 					.map((r) => ({
 						...r,
 						heading: r.heading.filter(
-							(f) => !stampedOf(r.family.member.name).has(columnKeyOf(f.name))
+							(f) => !stampedOf(r.family.member.name).has(fieldColumnKey(f))
 						)
 					}))
 					.toSorted((a, b) => a.depth - b.depth)
 			),
 			start,
-			own: ownHeading(relation, start).filter((f) => !ownStamped.has(columnKeyOf(f.name))),
+			own: ownHeading(relation, start).filter((f) => !ownStamped.has(fieldColumnKey(f))),
 			layouts,
 			top: factHeading(
 				relation.fields.filter(
-					(f) => f.writing.kind !== "generated" && !ownStamped.has(columnKeyOf(f.name))
+					(f) => f.writing.kind !== "generated" && !ownStamped.has(fieldColumnKey(f))
 				)
 			),
 			walked: new Set([...walkedAt(fill, relation, start)].filter((k) => !ownStamped.has(k))),

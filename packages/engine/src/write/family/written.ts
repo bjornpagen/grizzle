@@ -22,7 +22,7 @@ import {
 	type RelationInfo,
 	type ColumnKey,
 	columnKey,
-	columnKeyOf,
+	fieldColumnKey,
 	familyKey
 } from "#compiler/ir/law.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
@@ -322,7 +322,7 @@ const slotFacts = (
 	const facts = shapedCte(
 		supply,
 		"slot fact",
-		heading.map((c) => columnKeyOf(c.name))
+		heading.map((c) => fieldColumnKey(c))
 	)
 	ctes.push(
 		cte(
@@ -333,7 +333,7 @@ const slotFacts = (
 					heading.map((c) =>
 						targetAs(
 							written(w, col(raw, defined(arrayColumn.get(c.name), "a slot's array")), c.type),
-							columnAt(facts, columnKeyOf(c.name))
+							columnAt(facts, fieldColumnKey(c))
 						)
 					),
 					[arrays(arraysSource(slots), raw)],
@@ -529,7 +529,7 @@ export const seamRows = (
 	const name = relation.name
 	const key = columnKey({ kind: "law", column: p.f.next })
 	const shaped = shapedCte(supply, "seam row", [
-		...relation.primaryFields.map((f) => columnKeyOf(f.name)),
+		...relation.primaryFields.map((f) => fieldColumnKey(f)),
 		key
 	])
 	const m = supply.relation(internal("seam member"))
@@ -542,7 +542,7 @@ export const seamRows = (
 					"keyed",
 					[
 						...relation.primaryFields.map((f) =>
-							targetAs(col(m, w.names.column(name, f.name)), columnAt(shaped, columnKeyOf(f.name)))
+							targetAs(col(m, w.names.column(name, f.name)), columnAt(shaped, fieldColumnKey(f)))
 						),
 						targetAs(p.successor(m, g), columnAt(shaped, key))
 					],
@@ -577,7 +577,7 @@ export const keyedSource = (
 					kind: "key",
 					relation,
 					alias: s,
-					at: (f) => col(r, columnAt(shaped, columnKeyOf(f.name)))
+					at: (f) => col(r, columnAt(shaped, fieldColumnKey(f)))
 				}
 			],
 			where: undefined,
@@ -677,7 +677,7 @@ export const seamUpdate = (
 				name: only.shaped.name,
 				keys: mapNonEmpty(member.primaryFields, (f) => ({
 					field: f,
-					column: columnAt(only.shaped, columnKeyOf(f.name))
+					column: columnAt(only.shaped, fieldColumnKey(f))
 				})),
 				sets: [{ column: only.part.next, value: columnAt(only.shaped, only.key) }],
 				region: {
@@ -724,7 +724,7 @@ export const recountedColumns = (
 	{ field: x.family.count, column: x.last.count },
 	...[...x.last.columns].map(([key, column]) => ({
 		field: defined(
-			endColumns(x.family).find((f) => columnKeyOf(f.name) === key),
+			endColumns(x.family).find((f) => fieldColumnKey(f) === key),
 			`the end ${key} of ${owner}`
 		),
 		column

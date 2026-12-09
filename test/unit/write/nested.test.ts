@@ -31,7 +31,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
-import { columnKeyOf } from "#compiler/ir/law.ts"
+import { fieldColumnKey } from "#compiler/ir/law.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
@@ -126,12 +126,12 @@ export const aNestedWriteThroughTheProgramWritesOwnersWithTheirFoldedFamiliesAnd
 						"each owner's own row"
 					)
 					assert.deepEqual(
-						top.filled(columnKeyOf("lines")),
+						top.filled(fieldColumnKey({ name: "lines" })),
 						{ kind: "filled", value: BigInt(doc.lines.length) },
 						"the owner's count, as the write fills it, is its family's length"
 					)
 					assert.deepEqual(
-						top.filled(columnKeyOf("total")),
+						top.filled(fieldColumnKey({ name: "total" })),
 						{ kind: "filled", value: Arr.reduce(doc.lines, 0n, (s, l) => s + l.qty) },
 						"the owner's end, as the write fills it, is its members' sum"
 					)

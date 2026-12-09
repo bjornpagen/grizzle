@@ -19,7 +19,7 @@ import type {
 import type { Split } from "#compiler/ir/cells.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { ExprTable, TypedLiteral } from "#compiler/ir/expr.ts"
-import { type ColumnKey, columnKeyOf } from "#compiler/ir/law.ts"
+import { type ColumnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
@@ -249,7 +249,7 @@ const hostField = (row: JudgedRow, field: Pick<WitnessField, "name" | "writing">
 			return row.stated[field.name]
 		case "drawn":
 		case "accumulated": {
-			const column = row.filled(columnKeyOf(field.name))
+			const column = row.filled(fieldColumnKey(field))
 			return column.kind === "filled" ? column.value : undefined
 		}
 		case "generated":
@@ -861,7 +861,7 @@ export const judgeOf = (table: ClosedTable, patterns: PatternReads): Judge => {
 		const columnValue = (name: string): SqlValue | undefined => {
 			const declared = fields.get(name)
 			if (declared === undefined) {
-				const key = columnKeyOf(name)
+				const key = fieldColumnKey({ name })
 				const type = relation.lawColumns.get(key)
 				const column = row.filled(key)
 				return type === undefined || column.kind === "unfilled"

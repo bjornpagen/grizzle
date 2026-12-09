@@ -24,7 +24,7 @@ import {
 	type LawRelation,
 	type RelationInfo,
 	type TableRelation,
-	columnKeyOf
+	fieldColumnKey
 } from "#compiler/ir/law.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { type Cells, columnIndex } from "#compiler/runtime/write/cells.ts"
@@ -243,7 +243,7 @@ export const familyRows = (
 				index,
 				relation.name,
 				Arr.flatMap(writtenFields(relation), (f) =>
-					supplied.has(f.name) ? [] : [[columnKeyOf(f.name), fact.values.get(f.name)] as const]
+					supplied.has(f.name) ? [] : [[fieldColumnKey(f), fact.values.get(f.name)] as const]
 				)
 			),
 			texts: [],

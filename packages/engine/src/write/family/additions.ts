@@ -92,7 +92,7 @@ import {
 	type RelationInfo,
 	type ColumnKey,
 	columnKey,
-	columnKeyOf,
+	fieldColumnKey,
 	fieldColumn
 } from "#compiler/ir/law.ts"
 import { type FilledRows, walkedRows } from "#compiler/ir/products.ts"
@@ -286,14 +286,14 @@ const statesColumn = (source: RowSource, key: ColumnKey): boolean =>
 	source.kind === "slots"
 		? source.slots.some(
 				({ slot, stamps }) =>
-					slot.input.stated.some((c) => columnKeyOf(c.name) === key) || computes(stamps, key)
+					slot.input.stated.some((c) => fieldColumnKey(c) === key) || computes(stamps, key)
 			)
 		: source.walked.has(key) || computes(source.stamps, key)
 
 /** Whether `stamps` fill the column `key` with the call's value, a computed field, which the call states as its host
  * rows state their fields, one value for all of them (ir/instant.ts Stamp `call`). */
 const computes = (stamps: ReadonlyArray<Stamped>, key: ColumnKey): boolean =>
-	stamps.some((st) => st.stamp.kind === "call" && columnKeyOf(st.field.name) === key)
+	stamps.some((st) => st.stamp.kind === "call" && fieldColumnKey(st.field) === key)
 
 /** A source of the rows of an owner relation the stratum inserts that an additions statement reads an owner copy from
  * (schedule.ts CopySource `held`): one of its slots' stated facts, or the stratum's nested rows of it. */
@@ -440,7 +440,7 @@ interface OwnedColumn {
 const ownedColumns = (member: AppendedMember): ReadonlyMap<ColumnKey, OwnedColumn> => {
 	const owned = new Map<ColumnKey, OwnedColumn>()
 	const claim = (field: LawField, family: Family, held: OwnedColumn["held"]): void => {
-		const key = columnKeyOf(field.name)
+		const key = fieldColumnKey(field)
 		owned.getOrInsertComputed(key, () => ({ field, family, held }))
 	}
 	for (const family of member.owns) {
@@ -846,8 +846,8 @@ const withDrawn = (
 							fieldsEq(
 								w,
 								member.relation.primaryFields,
-								(f) => col(s, columnAt(scan, columnKeyOf(f.name))),
-								(f) => col(a, columnAt(rows, columnKeyOf(f.name)))
+								(f) => col(s, columnAt(scan, fieldColumnKey(f))),
+								(f) => col(a, columnAt(rows, fieldColumnKey(f)))
 							)
 						)
 					],
@@ -894,7 +894,7 @@ const appendedOf = (
 		value: (a: string, key: ColumnKey) => Expr
 	): SetArm => {
 		const a = supply.relation(internal("appended fact"))
-		const pkKeys = new Set(member.relation.primaryFields.map((f) => columnKeyOf(f.name)))
+		const pkKeys = new Set(member.relation.primaryFields.map((f) => fieldColumnKey(f)))
 		/** The stored row at the fact's primary key, which reaches one row, equal to the fact at every other compared column,
 		 * checked over that row (probe.ts Equal). */
 		const repeated = (): Expr =>
@@ -903,7 +903,7 @@ const appendedOf = (
 				supply,
 				name,
 				atFields(w, name, member.relation.primaryFields, (f) =>
-					col(a, columnAt(facts, columnKeyOf(f.name)))
+					col(a, columnAt(facts, fieldColumnKey(f)))
 				),
 				compared
 					.filter((c) => !pkKeys.has(c.key))
@@ -927,7 +927,7 @@ const appendedOf = (
 			`the field ${field.name} of ${name}`
 		)
 		return {
-			key: columnKeyOf(field.name),
+			key: fieldColumnKey(field),
 			column: { kind: "field" as const, field: law },
 			type: field.type
 		}
@@ -937,8 +937,8 @@ const appendedOf = (
 			const owned = ownedColumns(member)
 			const keys = [
 				...new Set([
-					...source.slots[0].slot.heading.map((c) => columnKeyOf(c.name)),
-					...source.slots[0].stamps.map((st) => columnKeyOf(st.field.name)),
+					...source.slots[0].slot.heading.map((c) => fieldColumnKey(c)),
+					...source.slots[0].stamps.map((st) => fieldColumnKey(st.field)),
 					...owned.keys()
 				])
 			]
@@ -958,8 +958,8 @@ const appendedOf = (
 				const facts = slots(name, slot)
 				/** A count or end of the row's own counted family as an insert's row holds it: its slot's, or its start. */
 				const fresh = (a: string, c: OwnedColumn): Expr =>
-					facts.columns.has(columnKeyOf(c.field.name))
-						? col(a, columnAt(facts, columnKeyOf(c.field.name)))
+					facts.columns.has(fieldColumnKey(c.field))
+						? col(a, columnAt(facts, fieldColumnKey(c.field)))
 						: defined(startOf(w.names, c.field), `the start of ${name}'s ${c.field.name}`)
 				/** A count or end of the row's own counted family as its group's last member holds it, read by the probe of
 				 * that member at the row's key: its index plus one, or the column the end is carried from; none where the
@@ -977,7 +977,7 @@ const appendedOf = (
 						of,
 						"last",
 						mapNonEmpty(c.family.group, (g) =>
-							bound(w, of, g.member, col(a, columnAt(facts, columnKeyOf(g.owner.name))))
+							bound(w, of, g.member, col(a, columnAt(facts, fieldColumnKey(g.owner))))
 						),
 						[installed(w, of, c.family.shape.index)],
 						{ read: [column], filter: () => [] }
@@ -1051,7 +1051,7 @@ type NestedReader = (relation: RelationInfo, source: NestedRows) => Shaped
  * taken once in its stratum, by the statement that writes the rows carrying it (ir/instant.ts stampText).
  */
 const sentOf = (source: NestedRows): NestedSent => {
-	const stampedKeys = new Set(source.stamps.map((st) => columnKeyOf(st.field.name)))
+	const stampedKeys = new Set(source.stamps.map((st) => fieldColumnKey(st.field)))
 	const unstamped = (c: RowColumn): boolean => !stampedKeys.has(c.key)
 	const [key, ...keys] = source.layout.key.filter(unstamped)
 	if (key === undefined) {
@@ -1165,7 +1165,7 @@ const stampedSources = (
 	}
 	/** A field of a row of `x`, read as `r`, before its heads stamp it: its row's, or the call's value. */
 	const valueIn = (x: Stamping, r: string, field: string): Expr =>
-		calledIn(x, field) ?? col(r, columnAt(x.rows, columnKeyOf(field)))
+		calledIn(x, field) ?? col(r, columnAt(x.rows, fieldColumnKey({ name: field })))
 	/** The rows of `x`, read as `r`, beside the values of every record they take one of, its one row each. */
 	const withCalls = (x: Stamping, r: string): FromItem => {
 		const called = [
@@ -1241,7 +1241,7 @@ const stampedSources = (
 	const viewOf = (x: Stamping): Shaped => {
 		const view = shapedCte(supply, "stamped rows", [
 			...x.rows.columns.keys(),
-			...x.stamps.map((st) => columnKeyOf(st.field.name))
+			...x.stamps.map((st) => fieldColumnKey(st.field))
 		])
 		const r = supply.relation(internal("stamped row"))
 		const joined = headStamped(x.stamps).map((st) => {
@@ -1285,7 +1285,7 @@ const stampedSources = (
 						[
 							...[...x.rows.columns].map(([k, c]) => targetAs(col(r, c), columnAt(view, k))),
 							...x.stamps.map((st) => {
-								const at = columnAt(view, columnKeyOf(st.field.name))
+								const at = columnAt(view, fieldColumnKey(st.field))
 								if (st.stamp.kind === "call") {
 									return targetAs(
 										defined(calledIn(x, st.field.name), "a computed field's value"),
@@ -1501,7 +1501,7 @@ const appendScan = (
 	const bigint = types.bigint
 	const name = member.relation.name
 	const owner = family.owner
-	const groupKeys = family.group.map((g) => columnKeyOf(g.member.name))
+	const groupKeys = family.group.map((g) => fieldColumnKey(g.member))
 	const memberGroup = (alias: string, shape: Shaped): ReadonlyArray<Expr> =>
 		groupKeys.map((k) => col(alias, columnAt(shape, k)))
 	const index = installed(w, name, family.shape.index)
@@ -1537,9 +1537,7 @@ const appendScan = (
 					)
 				}
 				const n = supply.relation(internal("inserted owner"))
-				const ownerKey = family.group.map((g) =>
-					col(n, columnAt(owners, columnKeyOf(g.owner.name)))
-				)
+				const ownerKey = family.group.map((g) => col(n, columnAt(owners, fieldColumnKey(g.owner))))
 				ctes.push(
 					cte(
 						copies.name,
@@ -1905,7 +1903,7 @@ const appendScan = (
 						const g2 = supply.relation(internal("row group"))
 						const aGroup = memberGroup(a, appended)
 						const aKey = member.relation.primaryFields.map((f) =>
-							col(a, columnAt(appended, columnKeyOf(f.name)))
+							col(a, columnAt(appended, fieldColumnKey(f)))
 						)
 						const kept = col(g2, groups.kept)
 						return select(
@@ -2013,14 +2011,14 @@ const ownerLeft = (
 			return {
 				kind: "subquery",
 				query: simpleSelect(
-					[target(cast(col(p, columnAt(facts, columnKeyOf(f.name))), base))],
+					[target(cast(col(p, columnAt(facts, fieldColumnKey(f))), base))],
 					[cteRefAs(facts.name, p)],
 					sameGroupExprs(
 						w.names,
 						family,
 						keys,
 						p,
-						mapNonEmpty(family.group, (g) => columnAt(facts, columnKeyOf(g.owner.name)))
+						mapNonEmpty(family.group, (g) => columnAt(facts, fieldColumnKey(g.owner)))
 					)
 				)
 			}
@@ -2029,9 +2027,7 @@ const ownerLeft = (
 	}
 	/** The owner's written fields by key, each read as the statement leaves it. */
 	const asLeft: Read = (key) => {
-		const f = owner.fields.find(
-			(x) => x.writing.kind !== "generated" && columnKeyOf(x.name) === key
-		)
+		const f = owner.fields.find((x) => x.writing.kind !== "generated" && fieldColumnKey(x) === key)
 		return f === undefined ? undefined : field(f)
 	}
 	const column = (c: NativeColumn, type: LawField["type"]): Expr => {
@@ -2087,7 +2083,7 @@ const wholeRows = (
 	const name = member.relation.name
 	const owner = family.owner
 	const index = installed(w, name, family.shape.index)
-	const countKey = columnKeyOf(family.count.name)
+	const countKey = fieldColumnKey(family.count)
 	const settledReads = new Map(
 		settled.map(
 			(k) => [k, defined(ownerReads.get(k), `the owner column ${k} a settled copy reads`)] as const
@@ -2099,7 +2095,7 @@ const wholeRows = (
 			[...settledReads.values()]
 				.flatMap((read) => (read.to.kind === "field" ? withGenerationInputs([read.to.field]) : []))
 				.filter((f) => f.writing.kind !== "generated" && f.name !== family.count.name)
-				.map((f) => [columnKeyOf(f.name), f] as const)
+				.map((f) => [fieldColumnKey(f), f] as const)
 		).values()
 	]
 	const whole = {
@@ -2113,7 +2109,7 @@ const wholeRows = (
 		),
 		inputs: new Map(
 			inputs.map(
-				(f) => [columnKeyOf(f.name), supply.column(internal("whole group owner field"))] as const
+				(f) => [fieldColumnKey(f), supply.column(internal("whole group owner field"))] as const
 			)
 		)
 	}
@@ -2143,7 +2139,7 @@ const wholeRows = (
 						...inputs.map((f) =>
 							targetAs(
 								left.field(f),
-								defined(whole.inputs.get(columnKeyOf(f.name)), "an owner field column")
+								defined(whole.inputs.get(fieldColumnKey(f)), "an owner field column")
 							)
 						)
 					],
@@ -2201,7 +2197,7 @@ const wholeRows = (
 		...keys.map((k) => [k, stored.at(installed(w, name, columnOf(k)))] as const),
 		...family.group.map(
 			(g, i) =>
-				[columnKeyOf(g.member.name), col(g1, defined(whole.group[i], "a group column"))] as const
+				[fieldColumnKey(g.member), col(g1, defined(whole.group[i], "a group column"))] as const
 		)
 	])
 	const storedArm = core(
@@ -2215,9 +2211,9 @@ const wholeRows = (
 	)
 	const a = supply.relation(internal("whole appended row"))
 	const g2 = supply.relation(internal("whole appended group"))
-	const aGroup = family.group.map((g) => col(a, columnAt(appended, columnKeyOf(g.member.name))))
+	const aGroup = family.group.map((g) => col(a, columnAt(appended, fieldColumnKey(g.member))))
 	const aKey = member.relation.primaryFields.map((f) =>
-		col(a, columnAt(appended, columnKeyOf(f.name)))
+		col(a, columnAt(appended, fieldColumnKey(f)))
 	)
 	const appendedArm = core(
 		[
@@ -2244,7 +2240,7 @@ const wholeRows = (
 		undefined
 	)
 	const uGroup = mapNonEmpty(family.group, (g) =>
-		col(u.alias, defined(u.columns.get(columnKeyOf(g.member.name)), "a group field column"))
+		col(u.alias, defined(u.columns.get(fieldColumnKey(g.member)), "a group field column"))
 	)
 	/** The group's new count: its stored members and its appended rows, within its count's carrier (drawnCount). */
 	const count = (): Expr => drawnCount(w, family, uGroup, cast(countOver(uGroup), bigint))
@@ -2351,7 +2347,7 @@ const redrawnUpdate = (
 						typedEq(
 							f.type,
 							col(t, w.names.column(name, f.name)),
-							col(s, columnAt(scan, columnKeyOf(f.name))),
+							col(s, columnAt(scan, fieldColumnKey(f))),
 							w.names
 						)
 					),
@@ -2363,7 +2359,7 @@ const redrawnUpdate = (
 						scan.name,
 						mapNonEmpty(relation.primaryFields, (field) => ({
 							field,
-							column: columnAt(scan, columnKeyOf(field.name))
+							column: columnAt(scan, fieldColumnKey(field))
 						}))
 					),
 					or(
@@ -2474,7 +2470,7 @@ const hostDrawnOf = (
 			[
 				...mapNonEmpty(family.group, (g, i) =>
 					targetAs(
-						col(alias, columnAt(shape, columnKeyOf(g.member.name))),
+						col(alias, columnAt(shape, fieldColumnKey(g.member))),
 						defined(sides.group[i], "a side key")
 					)
 				),
@@ -2567,7 +2563,7 @@ const withHostDrawn = (
 	/** A column the family draws as the host drew it, cast to its type's base as the scan casts it. */
 	const drawnAt = (key: ColumnKey): Expr =>
 		cast(hostAt(key), w.cx.baseTypeRef(defined(drawnType.get(key), "a drawn column's type")))
-	const hostGroup = family.group.map((g) => hostAt(columnKeyOf(g.member.name)))
+	const hostGroup = family.group.map((g) => hostAt(fieldColumnKey(g.member)))
 	const columns = [union.slot, union.first, union.count, ...union.columns.values()]
 	const fromScan = provedCore(
 		"keyed",
@@ -2608,7 +2604,7 @@ const candidatesOf = (
 	const a = supply.relation(internal("inserted fact"))
 	const scans = d.scans.map((s) => ({ ...s, alias: supply.relation(internal("inserted scan")) }))
 	const appendedKey = relation.primaryFields.map((f) =>
-		col(a, columnAt(d.appended, columnKeyOf(f.name)))
+		col(a, columnAt(d.appended, fieldColumnKey(f)))
 	)
 	const steps = scans.map((s): JoinStep => ({
 		kind: "on",
@@ -2617,7 +2613,7 @@ const candidatesOf = (
 			mapNonEmpty(relation.primaryFields, (f, i) =>
 				typedEq(
 					f.type,
-					col(s.alias, columnAt(s.scan, columnKeyOf(f.name))),
+					col(s.alias, columnAt(s.scan, fieldColumnKey(f))),
 					defined(appendedKey[i], "a key column"),
 					w.names
 				)
@@ -2649,7 +2645,7 @@ const candidatesOf = (
 					typedEq(
 						g.owner.type,
 						col(s, defined(scanGroup(family, scan)[i], "a scan group column")),
-						col(a, columnAt(d.appended, columnKeyOf(g.owner.name))),
+						col(a, columnAt(d.appended, fieldColumnKey(g.owner))),
 						w.names
 					)
 				),
@@ -2667,8 +2663,8 @@ const candidatesOf = (
 			])
 		}
 		recounted.set(
-			columnKeyOf(family.count.name),
-			fromLast(columnKeyOf(family.count.name), (s) => col(s, scan.count))
+			fieldColumnKey(family.count),
+			fromLast(fieldColumnKey(family.count), (s) => col(s, scan.count))
 		)
 		for (const e of familyEnds(family)) {
 			recounted.set(
@@ -2779,7 +2775,7 @@ const joinedArms = (
 	const keyAt = (alias: string, scan: Scanned) =>
 		mapNonEmpty(relation.primaryFields, (field) => ({
 			field,
-			expr: col(alias, columnAt(scan, columnKeyOf(field.name)))
+			expr: col(alias, columnAt(scan, fieldColumnKey(field)))
 		}))
 	return closed.map(({ family, scan }, k): SourcedArm => {
 		const alias = supply.relation(internal("joined member"))
@@ -2964,7 +2960,7 @@ const appendLasts = (
 				const p = supply.relation(internal("put owner"))
 				return arm(
 					p,
-					family.group.map((g) => col(p, columnAt(facts, columnKeyOf(g.owner.name))))
+					family.group.map((g) => col(p, columnAt(facts, fieldColumnKey(g.owner))))
 				)
 			}
 			/**

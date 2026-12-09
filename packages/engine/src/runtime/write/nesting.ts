@@ -22,7 +22,7 @@ import type { ColumnIdent, StoredRelationName } from "#compiler/core/ids.ts"
 import { compareTextsIds, type TextsId, TextsMap, textsId } from "#compiler/core/text.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { FillAt } from "#compiler/ir/fill.ts"
-import { type ColumnKey, columnKeyOf } from "#compiler/ir/law.ts"
+import { type ColumnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import type { MessageBound } from "#compiler/ir/products.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -267,7 +267,10 @@ export const nestedRows = (
 		const columns = walk.columns(relation)
 		return {
 			normalize: level.normalize,
-			fields: level.normalize.fields.map((name) => ({ name, at: columns.at(columnKeyOf(name)) }))
+			fields: level.normalize.fields.map((name) => ({
+				name,
+				at: columns.at(fieldColumnKey({ name }))
+			}))
 		}
 	}
 	const readLevels = nestingLevels(nesting, member, walk.codes)
@@ -309,7 +312,7 @@ export const nestedRows = (
 	 * carrier's spec. */
 	const shapedField = (c: HeadingColumn) => ({
 		name: c.name,
-		at: own.at(columnKeyOf(c.name)),
+		at: own.at(fieldColumnKey(c)),
 		spec: carrierSpecOf(c.type, walk.codes)
 	})
 	const keyColumns = nesting.primary.map(shapedField)

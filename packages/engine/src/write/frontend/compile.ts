@@ -60,7 +60,7 @@ import { type Computed, type Stamp, type Stamped, stampText } from "#compiler/ir
 import {
 	type ColumnKey,
 	columnKey,
-	columnKeyOf,
+	fieldColumnKey,
 	familyKey,
 	generatedExprs,
 	generationOf,
@@ -1076,7 +1076,7 @@ const heldBy = (column: NativeColumn): ReadonlyArray<ColumnKey> =>
 	column.kind === "law"
 		? [columnKey(column)]
 		: withGenerationInputs([column.field]).flatMap((f) =>
-				f.writing.kind === "generated" ? [] : [columnKeyOf(f.name)]
+				f.writing.kind === "generated" ? [] : [fieldColumnKey(f)]
 			)
 
 /**
@@ -2933,7 +2933,7 @@ const compile = (
 				? g.inputs.flatMap((input) =>
 						writingSlots(input).map((slot): SentSource => ({
 							source: { kind: "slot", slot: slot.slot },
-							holds: slot.input.stated.map((c) => columnKeyOf(c.name)),
+							holds: slot.input.stated.map((c) => fieldColumnKey(c)),
 							stamps:
 								edited.get(slot.slot) ??
 								acted.get(slot.slot) ??
@@ -3074,7 +3074,7 @@ const compile = (
 				(relation) =>
 					new Set(
 						rowsOf(stratum, relation).sent.flatMap((r) =>
-							r.stamps.map((st) => columnKeyOf(st.field.name))
+							r.stamps.map((st) => fieldColumnKey(st.field))
 						)
 					),
 				at
@@ -3284,7 +3284,7 @@ const compile = (
 			const sources: ReadonlyArray<OwnerSourceRead> = statement.includes(owner)
 				? rows.appended.map((r) => ({
 						source: r.source,
-						holds: [...r.holds, ...r.stamps.map((st) => columnKeyOf(st.field.name))]
+						holds: [...r.holds, ...r.stamps.map((st) => fieldColumnKey(st.field))]
 					}))
 				: rows.sent.map((r) => ({ source: r.source, holds: r.holds }))
 			return isNonEmpty(sources) ? { kind: "sources", sources } : { kind: "none" }
@@ -3299,7 +3299,7 @@ const compile = (
 				case "described":
 					return "drawn"
 				case "sources": {
-					const need = [...f.group.map((g) => columnKeyOf(g.owner.name)), ...heldBy(to)]
+					const need = [...f.group.map((g) => fieldColumnKey(g.owner)), ...heldBy(to)]
 					return reading.sources.every((s) => need.every((k) => s.holds.includes(k)))
 						? "held"
 						: "drawn"

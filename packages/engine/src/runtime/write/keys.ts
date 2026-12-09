@@ -5,7 +5,7 @@
 import { carrierSpecOf, paramOfText } from "#compiler/codec/scalar.ts"
 import { type TextsId, textsId } from "#compiler/core/text.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
-import { columnKeyOf } from "#compiler/ir/law.ts"
+import { fieldColumnKey } from "#compiler/ir/law.ts"
 import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import {
 	type Cells,
@@ -51,7 +51,7 @@ export const groupReader = (
 ): ((values: Cells, texts: Texts) => TextsId) => {
 	const fields = family.group.map((g) => {
 		const field = g[side]
-		return { at: columns.at(columnKeyOf(field.name)), spec: carrierSpecOf(field.type, ctx.codes) }
+		return { at: columns.at(fieldColumnKey(field)), spec: carrierSpecOf(field.type, ctx.codes) }
 	})
 	return (values, texts) =>
 		textsId(fields.map((f) => paramOfText(f.spec, textAt(values, texts, f.at, f.spec))))

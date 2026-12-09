@@ -33,7 +33,7 @@ import { Array as Arr, Effect, Record } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
-import { columnKeyOf } from "#compiler/ir/law.ts"
+import { fieldColumnKey } from "#compiler/ir/law.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
 import type { JudgedRow } from "#compiler/runtime/write/witness.ts"
@@ -57,7 +57,7 @@ import {
 
 /** A column of a row the walk filled: its value, or that the write leaves it to its statement. */
 const filledAt = (row: JudgedRow, field: string): unknown => {
-	const filled = row.filled(columnKeyOf(field))
+	const filled = row.filled(fieldColumnKey({ name: field }))
 	return filled.kind === "filled" ? filled.value : "the statement's"
 }
 
@@ -134,7 +134,7 @@ export const aNestedWriteUnderAStampedOwnerBindsEveryMemberWithItsOwnersStampLef
 							{ relation: reason.relation, source: reason.source, later: reason.later },
 							{
 								relation: "M1",
-								source: { relation: "M1", column: columnKeyOf(verdict.source) },
+								source: { relation: "M1", column: fieldColumnKey({ name: verdict.source }) },
 								later: { kind: "stamped" }
 							},
 							"the member's fold reads the column its statement stamps"

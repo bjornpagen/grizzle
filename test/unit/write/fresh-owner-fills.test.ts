@@ -26,7 +26,7 @@ import { Array as Arr, Effect } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
-import { columnKeyOf } from "#compiler/ir/law.ts"
+import { fieldColumnKey } from "#compiler/ir/law.ts"
 import { drawn, natural, int8 } from "#compiler/public/fields.ts"
 import { counted, fin, on, ordered, relation, schema } from "#compiler/public/schema.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
@@ -153,7 +153,9 @@ export const aBindFillsANestedOwnerAgainOnlyWhereItsStratumAppendsAMemberToOneOf
 				)
 				assertThat(
 					Arr.map(stored, (row) =>
-						String(row.values[flight.prepared.columns("Node").at(columnKeyOf("attrs"))])
+						String(
+							row.values[flight.prepared.columns("Node").at(fieldColumnKey({ name: "attrs" }))]
+						)
 					),
 					multisetOf(Arr.map(nodes, (attrs) => String(attrs))),
 					"every node's attrs is its attributes' count"

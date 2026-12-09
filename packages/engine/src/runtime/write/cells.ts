@@ -5,7 +5,7 @@
  * in a map built and copied per row.
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { type ColumnKey, columnKeyOf } from "#compiler/ir/law.ts"
+import { type ColumnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import { admittedText, type CarrierSpec } from "#compiler/scalar/values/identity.ts"
 
 /**
@@ -94,7 +94,7 @@ export const emptyCells = (): Array<unknown> => []
 export const factCells = (columns: Columns, fact: Readonly<Record<string, unknown>>): Cells => {
 	const cells = emptyCells()
 	for (const name of Object.keys(fact)) {
-		cells[columns.at(columnKeyOf(name))] = fact[name]
+		cells[columns.at(fieldColumnKey({ name }))] = fact[name]
 	}
 	return cells
 }

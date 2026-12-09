@@ -51,7 +51,7 @@ import {
 	generatedLaw,
 	type GeneratedLaw,
 	type ColumnKey,
-	columnKeyOf
+	fieldColumnKey
 } from "#compiler/ir/law.ts"
 import { type CombineBuild, type CombineStep, combine, monoidSpecs } from "#compiler/ir/monoid.ts"
 import type { ClosedIndex, ClosedRows, HeadingColumn, IndexedClosed } from "#compiler/ir/rel.ts"
@@ -925,7 +925,7 @@ export const wholeKey = (
 /** A row's key as the walk holds it (`wholeKey`), each field's value admitted at its column's carrier. */
 const keyOf = (row: Row): Readonly<Record<string, KeyHost>> | undefined =>
 	wholeKey(row.layout.relation.keys, (name) => {
-		const column = row.layout.columns.get(columnKeyOf(name))
+		const column = row.layout.columns.get(fieldColumnKey({ name }))
 		const raw = column === undefined ? undefined : row.values[column.at]
 		return column === undefined || raw === undefined
 			? undefined
@@ -1105,7 +1105,7 @@ const fieldOf = (
 	field: string,
 	evaluate: HostEvaluator
 ): Result.Result<unknown, FillRefusal> => {
-	const column = row.layout.columns.get(columnKeyOf(field))
+	const column = row.layout.columns.get(fieldColumnKey({ name: field }))
 	return column === undefined ? Result.ok(undefined) : valueOf(row, column.at, evaluate)
 }
 

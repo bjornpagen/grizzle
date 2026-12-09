@@ -55,7 +55,7 @@ import type { Family } from "#compiler/ir/family.ts"
 import {
 	type ColumnKey,
 	columnKey,
-	columnKeyOf,
+	fieldColumnKey,
 	familyKey,
 	fieldColumn,
 	generationOf,
@@ -110,7 +110,7 @@ const carriedOf = (fired: ReadonlyArray<FiredHop>): ReadonlyArray<Carried> => {
 	const out = new Map<ColumnKey, NativeColumn>()
 	for (const f of fired) {
 		for (const g of f.hop.family.group) {
-			out.set(columnKeyOf(g.owner.name), fieldColumn(g.owner))
+			out.set(fieldColumnKey(g.owner), fieldColumn(g.owner))
 		}
 		for (const c of f.copies) {
 			out.set(columnKey(c.to), c.to)
@@ -166,7 +166,7 @@ export const ownerLeft = (
 	const left = rows(t)
 	/** Each column of the relation a carried column or a generation over the row may read, by key. */
 	const columns = new Map<ColumnKey, NativeColumn>([
-		...relation.fields.map((f) => [columnKeyOf(f.name), fieldColumn(f)] as const),
+		...relation.fields.map((f) => [fieldColumnKey(f), fieldColumn(f)] as const),
 		...carried.map((c) => [c.key, c.column] as const)
 	])
 	/** The stored row's column of `key`, none of a field PostgreSQL generates, which scannedValue generates. */
@@ -217,7 +217,7 @@ const updatedRows =
 	(stored: string): LeftRows => {
 		const b = body(stored)
 		const set = new Map(b.set.map((a) => [a.column, a.value] as const))
-		const field = new Map(relation.fields.map((f) => [columnKeyOf(f.name), f] as const))
+		const field = new Map(relation.fields.map((f) => [fieldColumnKey(f), f] as const))
 		return {
 			at: (key) => {
 				const f = field.get(key)
@@ -319,7 +319,7 @@ const changedOf = (
 			(side === "new" ? left.fresh : left.old).get(key),
 			`the carried column ${key} of ${owner}`
 		)
-	const groupKeys = mapNonEmpty(family.group, (g) => columnKeyOf(g.owner.name))
+	const groupKeys = mapNonEmpty(family.group, (g) => fieldColumnKey(g.owner))
 	const changed = {
 		name: supply.relation(internal("copied owner")),
 		group: mapNonEmpty(groupKeys, () => supply.column(internal("copied owner key"))),

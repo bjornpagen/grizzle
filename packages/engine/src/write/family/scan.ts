@@ -44,7 +44,7 @@ import type { FillColumn } from "#compiler/ir/fill.ts"
 import {
 	type ColumnKey,
 	columnKey,
-	columnKeyOf,
+	fieldColumnKey,
 	generationOf,
 	type LawRelation,
 	type NativeColumn
@@ -135,7 +135,7 @@ export interface Scanned extends Shaped {
 export const scanGroup = (family: Family, rows: Shaped): NonEmptyReadonlyArray<string> =>
 	mapNonEmpty(family.group, (g) =>
 		defined(
-			rows.columns.get(columnKeyOf(g.member.name)),
+			rows.columns.get(fieldColumnKey(g.member)),
 			`the group field ${g.member.name} of ${rows.name}`
 		)
 	)
@@ -240,7 +240,7 @@ const selection = (
 	value: (key: ColumnKey) => Expr
 ): Expr | undefined => {
 	const [first, ...rest] = fold.where.map((c) =>
-		lowering.expression(c, (name) => value(columnKeyOf(name)))
+		lowering.expression(c, (name) => value(fieldColumnKey({ name })))
 	)
 	return first === undefined ? undefined : and([first, ...rest])
 }
@@ -258,10 +258,10 @@ const ownValue =
 			if (held !== undefined) {
 				return held
 			}
-			const field = relation.fields.find((f) => columnKeyOf(f.name) === k)
+			const field = relation.fields.find((f) => fieldColumnKey(f) === k)
 			const generation = field === undefined ? undefined : generationOf(field)
 			if (generation !== undefined) {
-				return lowering.expression(generation, (name) => value(columnKeyOf(name)))
+				return lowering.expression(generation, (name) => value(fieldColumnKey({ name })))
 			}
 			defect(`the column ${k} of ${relation.name}, which a write reads`)
 		}
@@ -744,9 +744,9 @@ const chainsOf = (spec: ScanSpec): ReadonlyArray<Chain> => {
 		if (byKey.has(key)) {
 			return [key]
 		}
-		const field = spec.member.fields.find((f) => columnKeyOf(f.name) === key)
+		const field = spec.member.fields.find((f) => fieldColumnKey(f) === key)
 		return field?.writing.kind === "generated"
-			? field.writing.reads.flatMap((read) => drawnReads(columnKeyOf(read.name)))
+			? field.writing.reads.flatMap((read) => drawnReads(fieldColumnKey(read)))
 			: []
 	}
 	const readsOfColumn = (c: FillColumn): ReadonlyArray<ScanRead> => {
@@ -758,7 +758,7 @@ const chainsOf = (spec: ScanSpec): ReadonlyArray<Chain> => {
 				const met = monoidSpecs[rule.fold.monoid].planes[rule.plane]?.delta === "met"
 				return [
 					...(rule.step.kind === "value" ? [columnKey(rule.step.x)] : []),
-					...fieldReads(rule.fold.where).map(columnKeyOf),
+					...fieldReads(rule.fold.where).map((name) => fieldColumnKey({ name })),
 					...(met ? [columnKey(defined(rule.befores[0], "a fold's first before"))] : [])
 				].flatMap((k) => drawnReads(k).map((to) => ({ to, across: false })))
 			}

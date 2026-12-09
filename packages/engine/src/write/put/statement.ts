@@ -9,7 +9,7 @@ import {
 import type { ConstraintName, StoredRelationName } from "#compiler/core/ids.ts"
 import { factNe, typedEq } from "#compiler/ir/compare.ts"
 import { changesThrough } from "#compiler/ir/copies.ts"
-import { columnKeyOf, fieldNames, type LawField } from "#compiler/ir/law.ts"
+import { fieldColumnKey, fieldNames, type LawField } from "#compiler/ir/law.ts"
 import type { Needs } from "#compiler/ir/needs.ts"
 import type { StatementRole } from "#compiler/ir/products.ts"
 import type { KeySet, Heading } from "#compiler/ir/rel.ts"
@@ -463,16 +463,13 @@ export const buildUpsert = <T extends StatementText>(
 		ctes.push(cte(r2, insert))
 		/** The stored rows its DO UPDATE changes, as it leaves them, whose copies its stored members hold: each payload
 		 * field at the input's value (write/family/copies.ts). The rows it inserts have no members yet. */
-		const payloadAt = new Map(payload.map((f) => [columnKeyOf(f.name), f] as const))
+		const payloadAt = new Map(payload.map((f) => [fieldColumnKey(f), f] as const))
 		ownerCopies(
 			w,
 			supply,
 			ctes,
 			relation,
-			changesThrough(
-				relation,
-				(c) => c.kind === "field" && payloadAt.has(columnKeyOf(c.field.name))
-			),
+			changesThrough(relation, (c) => c.kind === "field" && payloadAt.has(fieldColumnKey(c.field))),
 			[],
 			(t) => ({
 				at: (key) => {

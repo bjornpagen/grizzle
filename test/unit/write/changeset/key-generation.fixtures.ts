@@ -12,7 +12,7 @@ import { bindFrame } from "#adapter/wire/batch.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import { hasProperties } from "#compiler/core/record.ts"
-import { columnKey, columnKeyOf } from "#compiler/ir/law.ts"
+import { columnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import type { LiteralBound, MessageBound } from "#compiler/ir/products.ts"
 import { strataAt } from "#compiler/ir/stratum.ts"
 import { Num } from "#compiler/public/compute.ts"
@@ -547,7 +547,7 @@ export const nestingFillsFirst = (
 				name === Line.name ? lines : []
 			)
 			const field = (row: { readonly values: Cells }, name: string): unknown =>
-				cellAt(columns, { relation: Line.name, values: row.values }, columnKeyOf(name))
+				cellAt(columns, { relation: Line.name, values: row.values }, fieldColumnKey({ name }))
 			const held = Arr.map(rows, (row) => [
 				field(row, "m"),
 				field(row, "b"),
@@ -813,7 +813,7 @@ export const treeFillsFirst = (
 				name === Node.name ? nodes : []
 			)
 			const field = (row: { readonly values: Cells }, name: string): unknown =>
-				cellAt(columns, { relation: Node.name, values: row.values }, columnKeyOf(name))
+				cellAt(columns, { relation: Node.name, values: row.values }, fieldColumnKey({ name }))
 			const held = Arr.map(rows, (row) => ({
 				k: field(row, "k"),
 				d: field(row, "d"),

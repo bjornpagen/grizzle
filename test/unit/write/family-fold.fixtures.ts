@@ -8,7 +8,7 @@ import { StoredRelationName } from "#compiler/core/ids.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import type { FieldDesc, LiteralDesc, MonoidName } from "#compiler/ir/desc.ts"
 import type { Family } from "#compiler/ir/family.ts"
-import { columnKey, columnKeyOf } from "#compiler/ir/law.ts"
+import { columnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import { type ColumnIndex, columnIndex } from "#compiler/runtime/write/cells.ts"
 import {
 	closedLeaf,
@@ -361,7 +361,7 @@ const unitY = succeeded(Vector.from(Float32Array.from([0, 1, 0]), 3), "a unit ve
  */
 export const nestingOf = (c: FoldCase, columns: ColumnIndex): HostNode => ({
 	relation: StoredRelationName("Owner"),
-	values: cellsOf(columns, "Owner", [[columnKeyOf("id"), uuidOf(0)]]),
+	values: cellsOf(columns, "Owner", [[fieldColumnKey({ name: "id" }), uuidOf(0)]]),
 	texts: [],
 	families: [
 		{
@@ -369,17 +369,17 @@ export const nestingOf = (c: FoldCase, columns: ColumnIndex): HostNode => ({
 			members: Arr.map(c.members, (m, i) => ({
 				relation: StoredRelationName("Member"),
 				values: cellsOf(columns, "Member", [
-					[columnKeyOf("id"), uuidOf(i + 1)],
-					[columnKeyOf("flag"), m.flag],
+					[fieldColumnKey({ name: "id" }), uuidOf(i + 1)],
+					[fieldColumnKey({ name: "flag" }), m.flag],
 					...(c.shape.selection === "vectors"
 						? [
-								[columnKeyOf("v"), unitX] as const,
-								[columnKeyOf("w"), m.flag ? unitY : unitX] as const
+								[fieldColumnKey({ name: "v" }), unitX] as const,
+								[fieldColumnKey({ name: "w" }), m.flag ? unitY : unitX] as const
 							]
 						: []),
 					...(c.shape.monoid === "count"
 						? []
-						: [[columnKeyOf("x"), hostOf(c.shape.carrier, m.x)] as const])
+						: [[fieldColumnKey({ name: "x" }), hostOf(c.shape.carrier, m.x)] as const])
 				]),
 				texts: [],
 				families: []

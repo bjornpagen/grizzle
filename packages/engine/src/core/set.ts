@@ -80,13 +80,13 @@ const nonEmptySetOf = <A, K>(
 }
 
 /** A set of names or handles, each its own identity. */
-export const nameSet = (names: ReadonlyArray<string>): CanonicalSet<string> =>
-	setOf(names, (name) => name, byQuotedText)
+export const nameSet = <N extends string>(names: ReadonlyArray<N>): CanonicalSet<N> =>
+	setOf(names, (name): string => name, byQuotedText)
 
 /** A set of at least one name or handle (nameSet). */
-export const nonEmptyNameSet = (
-	names: NonEmptyReadonlyArray<string>
-): NonEmptyCanonicalSet<string> => nonEmptySetOf(names, (name) => name, byQuotedText)
+export const nonEmptyNameSet = <N extends string>(
+	names: NonEmptyReadonlyArray<N>
+): NonEmptyCanonicalSet<N> => nonEmptySetOf(names, (name): string => name, byQuotedText)
 
 /**
  * A set of members told apart by a list of names, `key`, its identity, as a closed relation's rows are by their key's

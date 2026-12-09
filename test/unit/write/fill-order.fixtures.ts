@@ -8,7 +8,7 @@ import { bindFrame } from "#adapter/wire/batch.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
-import { columnKeyOf } from "#compiler/ir/law.ts"
+import { fieldColumnKey } from "#compiler/ir/law.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -693,7 +693,11 @@ export const property = (
 			for (const [name, nested] of byRelation) {
 				/** A nested row's value of a field, at its column's position among its relation's. */
 				const fieldOf = (row: { readonly values: Cells }, field: string): unknown =>
-					cellAt(write.prepared.columns, { relation: name, values: row.values }, columnKeyOf(field))
+					cellAt(
+						write.prepared.columns,
+						{ relation: name, values: row.values },
+						fieldColumnKey({ name: field })
+					)
 				for (const row of nested.values()) {
 					const id = fieldOf(row, "id")
 					const instanceRow = typeof id === "string" ? byUuid.get(id) : undefined

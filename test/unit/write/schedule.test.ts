@@ -30,7 +30,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
-import { columnKeyOf } from "#compiler/ir/law.ts"
+import { fieldColumnKey } from "#compiler/ir/law.ts"
 import { canonicalActionOrder, scheduleStratum } from "#compiler/write/frontend/schedule.ts"
 import {
 	actionOf,
@@ -81,7 +81,7 @@ export const aStratumsScheduleKeepsAnImmediateForeignKeyIntoARelationItReference
 						{
 							from: nameOf(shape, "C"),
 							to: nameOf(shape, "P"),
-							pairs: [{ from: columnKeyOf("p"), to: columnKeyOf("id") }],
+							pairs: [{ from: fieldColumnKey({ name: "p" }), to: fieldColumnKey({ name: "id" }) }],
 							equates: [{ from: "p", to: "id" }]
 						}
 					]

@@ -532,12 +532,22 @@ declare const columnKeyBrand: unique symbol
  */
 export type ColumnKey = string & { readonly [columnKeyBrand]: true }
 
-/** The key of the column of its relation whose text is `text`: a field's name, or a law column's identifier. */
-export const columnKeyOf = nominal<string, ColumnKey>()
+/** The one minter of a ColumnKey, from a column's text: `fieldColumnKey` and `lawColumnKey` alone call it. */
+const columnKeyOf = nominal<string, ColumnKey>()
+
+/**
+ * The key of a field's column: the field's name, of its handle, a heading column or any record that names the field,
+ * never its installed identifier (LawField `column`), which no key holds.
+ */
+export const fieldColumnKey = (field: { readonly name: string }): ColumnKey =>
+	columnKeyOf(field.name)
+
+/** The key of a law column: its identifier, which starts with `__` as no declared name does. */
+const lawColumnKey = (column: ColumnIdent): ColumnKey => columnKeyOf(column)
 
 /** A native column's key, its text (ColumnKey). */
 export const columnKey = (c: NativeColumn): ColumnKey =>
-	columnKeyOf(c.kind === "field" ? c.field.name : c.column)
+	c.kind === "field" ? fieldColumnKey(c.field) : lawColumnKey(c.column)
 
 /** Whether two native columns of one relation are one column: their keys are one. */
 export const sameNativeColumn = (a: NativeColumn, b: NativeColumn): boolean =>
@@ -560,18 +570,18 @@ export type KeyOrder = NonEmptyReadonlyArray<NativeColumn>
 export type KeyColumnSet =
 	| {
 			readonly kind: "scalar"
-			readonly relation: string
-			readonly columns: NonEmptyCanonicalSet<string>
+			readonly relation: StoredRelationName
+			readonly columns: NonEmptyCanonicalSet<ColumnKey>
 	  }
 	| {
 			readonly kind: "range"
-			readonly relation: string
-			readonly range: string
-			readonly scalars: CanonicalSet<string>
+			readonly relation: StoredRelationName
+			readonly range: ColumnKey
+			readonly scalars: CanonicalSet<ColumnKey>
 	  }
 
 /** The KeyColumnSet of a scalar key of `relation` over the columns `order` lists. */
-export const scalarKeySet = (relation: string, order: KeyOrder): KeyColumnSet => ({
+export const scalarKeySet = (relation: StoredRelationName, order: KeyOrder): KeyColumnSet => ({
 	kind: "scalar",
 	relation,
 	columns: nonEmptyNameSet(mapNonEmpty(order, columnKey))
@@ -579,7 +589,7 @@ export const scalarKeySet = (relation: string, order: KeyOrder): KeyColumnSet =>
 
 /** The KeyColumnSet of a range key of `relation` over its scalar columns and its range. */
 export const rangeKeySet = (
-	relation: string,
+	relation: StoredRelationName,
 	scalars: ReadonlyArray<NativeColumn>,
 	range: NativeColumn
 ): KeyColumnSet => ({
@@ -591,7 +601,7 @@ export const rangeKeySet = (
 
 /** The KeyColumnSet of a key ownership declared on `relation`: a range key's over its other fields and its range. */
 const declaredKeySet = (
-	relation: string,
+	relation: StoredRelationName,
 	key: KeyName<"primaryKey" | "key" | "derivedKey">
 ): KeyColumnSet => {
 	const range = key.range
@@ -622,7 +632,7 @@ const sameKey = (a: KeyColumnSet, b: KeyColumnSet): boolean => sameOrder(keyTupl
  * over one set of fields (schema/own.ts distinctKeys).
  */
 export const declaredKeyOf = <Named extends "primaryKey" | "key" | "derivedKey">(
-	relation: LawRelation<Named>,
+	relation: LawRelation<Named> & { readonly name: StoredRelationName },
 	key: KeyColumnSet
 ): KeyName<Named> | undefined =>
 	relation.keyNames.find((k) => sameKey(declaredKeySet(relation.name, k), key))

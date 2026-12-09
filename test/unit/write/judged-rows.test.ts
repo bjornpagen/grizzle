@@ -32,7 +32,7 @@ import { bindFrame } from "#adapter/wire/batch.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
-import { columnKeyOf } from "#compiler/ir/law.ts"
+import { fieldColumnKey } from "#compiler/ir/law.ts"
 import { drawn, natural, int8 } from "#compiler/public/fields.ts"
 import { check, counted, fin, on, relation, schema, tree } from "#compiler/public/schema.ts"
 import { bindWrite, type InsertedRow } from "#compiler/runtime/write/bind.ts"
@@ -230,7 +230,8 @@ export const aRefusedNestedOwnerIsNamedBreakingExactlyTheLawsAndItsWitnessIsExac
 				assert.equal(others.length, 0, "one stratum inserts T")
 				const columns = flight.prepared.columns(tName)
 				const rowOf = ({ values }: InsertedRow): SentRow => {
-					const at = (column: string): unknown => values[columns.at(columnKeyOf(column))]
+					const at = (column: string): unknown =>
+						values[columns.at(fieldColumnKey({ name: column }))]
 					const start = at("start")
 					return {
 						start: typeof start === "bigint" ? start : assert.fail("a sent row's start"),

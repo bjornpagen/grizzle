@@ -29,7 +29,7 @@ import {
 	type FamilyKey,
 	type GeneratedLaw,
 	type ColumnKey,
-	columnKeyOf
+	fieldColumnKey
 } from "#compiler/ir/law.ts"
 import { holds, type NeededInput } from "#compiler/ir/needs.ts"
 import {
@@ -528,7 +528,7 @@ const hostRows = (
 		const stated = Object.freeze(
 			Object.fromEntries(
 				judged.stated.flatMap((name) => {
-					const value = calls.values.get(name) ?? held(columnKeyOf(name))
+					const value = calls.values.get(name) ?? held(fieldColumnKey({ name }))
 					return value === undefined ? [] : [[name, value] as const]
 				})
 			)
@@ -730,7 +730,7 @@ const hostRows = (
 			return { kind: "held", columns: judged.layout.key }
 		}
 		const stated = judged.stated.map((name) => ({
-			key: columnKeyOf(name),
+			key: fieldColumnKey({ name }),
 			type: fieldOf(name).type
 		}))
 		if (!isNonEmpty(stated)) {
@@ -1319,7 +1319,7 @@ const freshOwners = (
 		 * value fills on both sides, which every row of the call holds alike and none the host holds (FreshStratum
 		 * `left`). */
 		const hostGroup = (f: CountedFamily): Grouped => ({
-			group: f.group.filter((g) => !leftOf(f.member).has(columnKeyOf(g.member.name)))
+			group: f.group.filter((g) => !leftOf(f.member).has(fieldColumnKey(g.member)))
 		})
 		/** A counted family's fresh layout, which the binding decided for every family the stratum reaches. */
 		const layoutOf = (f: CountedFamily): LaidLayout =>
@@ -1481,7 +1481,7 @@ const freshOwners = (
 						Object.freeze(
 							Object.fromEntries(
 								Object.entries(fact).map(([name, v]) => {
-									const at = drawnAt.get(columnKeyOf(name))
+									const at = drawnAt.get(fieldColumnKey({ name }))
 									return [name, at === undefined ? v : drawn[at]] as const
 								})
 							)

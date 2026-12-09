@@ -25,7 +25,12 @@ import type { ParamBinary } from "#compiler/core/wire.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type CalendarDate, dayNumber } from "#compiler/ir/date.ts"
 import type { ExprTable, TypedLiteral } from "#compiler/ir/expr.ts"
-import { columnKeyOf, type GeneratedLaw, generatedLaw, type RangeType } from "#compiler/ir/law.ts"
+import {
+	fieldColumnKey,
+	type GeneratedLaw,
+	generatedLaw,
+	type RangeType
+} from "#compiler/ir/law.ts"
 import type {
 	IdentifiedFact,
 	KeyedFacts,
@@ -387,12 +392,15 @@ const factReading: EntryReading<IdentifiedFact> = {
 const rowReading = (columns: Columns): EntryReading<NestedRow> => ({
 	order: (a, b) => compareTextLists(a.identity, b.identity),
 	key: (fields) => {
-		const at = fields.map(({ field, spec }) => ({ at: columns.at(columnKeyOf(field)), spec }))
+		const at = fields.map(({ field, spec }) => ({
+			at: columns.at(fieldColumnKey({ name: field })),
+			spec
+		}))
 		return (row) =>
 			textsId(at.map((c) => keyText(c.spec, textAt(row.values, row.texts, c.at, c.spec))))
 	},
 	value: (field) => {
-		const at = columns.at(columnKeyOf(field))
+		const at = columns.at(fieldColumnKey({ name: field }))
 		return (row) => row.values[at]
 	}
 })

@@ -18,7 +18,7 @@ import {
 	type RelationInfo,
 	type ColumnKey,
 	columnKey,
-	columnKeyOf
+	fieldColumnKey
 } from "#compiler/ir/law.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { lowerLiteral } from "#compiler/lower/conservative/expr/index.ts"
@@ -112,7 +112,7 @@ export const memberFamilies = (
  */
 export const rowLayout = (relation: RelationInfo, families: ReadonlyArray<Family>): RowLayout => {
 	const mine = memberFamilies(relation.name, families)
-	const groups = new Set(mine.flatMap((f) => f.group.map((g) => columnKeyOf(g.member.name))))
+	const groups = new Set(mine.flatMap((f) => f.group.map((g) => fieldColumnKey(g.member))))
 	const of = (column: NativeColumn, type: ScalarType): RowColumn => {
 		const key = columnKey(column)
 		return { column, key, type, settable: !groups.has(key) }

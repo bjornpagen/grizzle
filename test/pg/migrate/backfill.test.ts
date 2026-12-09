@@ -347,9 +347,9 @@ export const keyedForest = property.explore(aimed(forestGen, treeAims), {
 		},
 		{
 			file: "packages/engine/src/write/family/scan.ts",
-			original: "\t\t\trows.columns.get(columnKeyOf(g.member.name)),\n",
+			original: "\t\t\trows.columns.get(fieldColumnKey(g.member)),\n",
 			replacement:
-				"\t\t\trows.columns.get(columnKeyOf((family.group[family.group.length - 1] ?? g).member.name)),\n",
+				"\t\t\trows.columns.get(fieldColumnKey((family.group[family.group.length - 1] ?? g).member)),\n",
 			why: "A scan's rows are grouped by their family's last group field alone, a fold over a tree's siblings partitioned by their parent's start; two trees sharing a start disagree with the pre-order reference."
 		}
 	]

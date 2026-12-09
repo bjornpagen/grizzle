@@ -27,7 +27,7 @@ import {
 import {
 	type ColumnKey,
 	columnKey,
-	columnKeyOf,
+	fieldColumnKey,
 	type FamilyKey,
 	familyKey,
 	type RelationInfo,
@@ -332,10 +332,10 @@ const ownedColumns = (
 			continue
 		}
 		const counted = countedFamily(fill, family)
-		claim(columnKeyOf(family.count.name), { kind: "count", family: counted })
+		claim(fieldColumnKey(family.count), { kind: "count", family: counted })
 		for (const end of endColumns(family)) {
 			if (end.writing.kind === "accumulated") {
-				claim(columnKeyOf(end.name), {
+				claim(fieldColumnKey(end), {
 					kind: "end",
 					family: counted,
 					name: end.name,
@@ -412,7 +412,7 @@ export const freshLayoutOf = (
 	)
 	const keyNames = new Set(member.primaryFields.map((f) => f.name))
 	const fieldColumn = (name: string, type: LaidColumn["type"]): LaidColumn => ({
-		key: columnKeyOf(name),
+		key: fieldColumnKey({ name }),
 		type,
 		column: { kind: "field", field: { name } }
 	})
