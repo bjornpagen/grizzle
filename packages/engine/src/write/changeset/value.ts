@@ -49,7 +49,7 @@ import {
 	type WriteOp
 } from "#compiler/ir/desc.ts"
 import * as S from "#compiler/ir/shape.ts"
-import { inReservedSpace, slotSpelling } from "#compiler/ir/slots.ts"
+import { arraySlot, inReservedSpace } from "#compiler/ir/slots.ts"
 import { schemaInfo } from "#compiler/query/build/heading.ts"
 import { queryOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -465,11 +465,6 @@ const withMember = (
 	}
 	return Object.freeze(stratum.toSpliced(low, 0, m))
 }
-
-/** The slot of a stratum's array members of one op and relation, which are one input (`EnumeratedInput` spells
- * it). */
-export const arraySlot = (stratum: number, op: SlotOp, relation: string): string =>
-	slotSpelling("member", stratum, op, "array", relation)
 
 /**
  * The members insertAll over `relations`, each a top-level relation of the schema and an array, places in its one
