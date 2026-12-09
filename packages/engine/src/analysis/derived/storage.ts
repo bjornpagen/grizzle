@@ -61,6 +61,7 @@ import type { DerivedRelationAnalysis, DerivedSubject } from "#compiler/analysis
 import { foundedAt, frozenAt } from "#compiler/analysis/theory/frozen.ts"
 import { renamedColumns } from "#compiler/analysis/theory/leaves.ts"
 import {
+	type Admitted,
 	type HiddenUnit,
 	storedUnit,
 	type UnitFacts,
@@ -82,7 +83,7 @@ import {
 	type StoredDerivedRelation,
 	type TheoryRelation
 } from "#compiler/ir/law.ts"
-import type { StoredHolding, StoredUnit } from "#compiler/ir/unit.ts"
+import type { FrozenUnit, StoredHolding } from "#compiler/ir/unit.ts"
 import type { Owned } from "#compiler/schema/own.ts"
 
 /**
@@ -123,7 +124,7 @@ export interface HoldingInput {
 	readonly analyze: () => Result.Result<DerivedRelationAnalysis, CompileError>
 	/** How the delta form of a definition, read live, stored at a unit, bounds its upkeep (analysis/theory/upkeep.ts
 	 * deltaBoundOf), over the one delta class its upkeep reads too: read only where its unit bounds no upkeep. */
-	readonly deltaBound: (definition: InferredQuery, unit: StoredUnit) => DeltaBound
+	readonly deltaBound: (admitted: Admitted) => DeltaBound
 	/** Its definition with its head extended by `fields`, each rule of its outermost stages binding them to the variables
 	 * of `vars` (analysis/theory/unit.ts withUnitHeads), where its head hides its unit. */
 	readonly extended: (
@@ -166,7 +167,7 @@ export const derivedHolding = (input: HoldingInput): DerivedHolding => {
 	if (unit.kind === "hidden") {
 		return determinedHolding(input, unit)
 	}
-	return keptHolding(input, unit, input.definition, input.keys, subject.query, input.analyze)
+	return keptHolding(input, unit, input.keys, subject.query, input.analyze)
 }
 
 /**
@@ -229,29 +230,38 @@ const determinedHolding = (input: HoldingInput, hidden: HiddenUnit): DerivedHold
 	if ("condition" in unit) {
 		return live({ kind: "notUnitLocal", lacks: unit })
 	}
-	return unit.kind !== "unit" || !hidden.fields.every((f) => unit.fields.includes(f))
+	return unit.kind !== "admitted" || !hidden.fields.every((f) => unit.stored.fields.includes(f))
 		? live({ kind: "notUnitLocal", lacks: hidden.lacks })
-		: keptHolding(input, unit, extension.definition, [], extension.query, extension.analyze)
+		: keptHolding(input, unit, [], extension.query, extension.analyze)
 }
 
 /**
- * The holding of a definition unit-local at `unit` whose table holds the rows of `rows`, read live as `definition`, its
- * rows proven to have `keys` (none known of an extension's before its analysis), analyzed by `analyze`: stored where its
- * upkeep costs what its delta bounds and its table holds its rows, live for the first it lacks.
+ * The holding of a definition admitted unit-local at its unit (unit.ts Admitted, read live) or frozen at the installation,
+ * whose table holds the rows of `rows`, its rows proven to have `keys` (none known of an extension's before its
+ * analysis), analyzed by `analyze`: stored where its upkeep costs what its delta bounds and its table holds its rows,
+ * live for the first it lacks.
  */
 const keptHolding = (
 	input: HoldingInput,
-	unit: StoredHolding,
-	definition: InferredQuery,
+	held: Admitted | FrozenUnit,
 	keys: ReadonlyArray<ReadonlyArray<string>>,
 	rows: QueryDesc,
 	analyze: () => Result.Result<DerivedRelationAnalysis, CompileError>
 ): DerivedHolding => {
 	const { owned, subject } = input
-	if (unit.kind === "unit" && recursive(definition) && !foundedAt(owned, unit.declared.unit)) {
-		return live({ kind: "recursion", unit: unit.declared.unit, fields: unit.fields })
+	const unit: StoredHolding = held.kind === "admitted" ? held.stored : held
+	if (
+		held.kind === "admitted" &&
+		recursive(held.definition) &&
+		!foundedAt(owned, held.stored.declared.unit)
+	) {
+		return live({
+			kind: "recursion",
+			unit: held.stored.declared.unit,
+			fields: held.stored.fields
+		})
 	}
-	const bound = boundOf(input, unit, definition, keys)
+	const bound = boundOf(input, held, keys)
 	if (bound.kind === "unbounded") {
 		return live(bound.why)
 	}
@@ -272,7 +282,7 @@ const keptHolding = (
 }
 
 /**
- * How the upkeep of a relation admitted at `unit` over `definition` is bounded (`UpkeepBound`): by its unit where it is
+ * How the upkeep of a relation admitted at its unit (`held`) is bounded (`UpkeepBound`): by its unit where it is
  * frozen, having no upkeep, or founded, its one founding write writing every row at a key; else by its count's form
  * where it is a count of one relation's rows at the unit, its groups holding a key `keys` proves (analysis/theory/upkeep.ts
  * countedOf), each written row moving
@@ -283,20 +293,20 @@ const keptHolding = (
  */
 const boundOf = (
 	input: HoldingInput,
-	unit: StoredHolding,
-	definition: InferredQuery,
+	held: Admitted | FrozenUnit,
 	keys: ReadonlyArray<ReadonlyArray<string>>
 ): { readonly kind: UpkeepBound } | { readonly kind: "unbounded"; readonly why: LiveReason } => {
-	if (unit.kind !== "unit" || foundedAt(input.owned, unit.declared.unit)) {
+	if (held.kind !== "admitted" || foundedAt(input.owned, held.stored.declared.unit)) {
 		return { kind: "unit" }
 	}
+	const { definition, stored: unit } = held
 	if (countedOf(definition, input.known, keys) !== undefined) {
 		return { kind: "counted" }
 	}
-	if (deltaBounded(unit, input.known, definition)) {
+	if (deltaBounded(held)) {
 		return { kind: "unit" }
 	}
-	const c = input.deltaBound(definition, unit)
+	const c = input.deltaBound(held)
 	switch (c.kind) {
 		case "checked":
 		case "monotone":
@@ -321,13 +331,10 @@ const boundOf = (
  * each and one row of every other holder for each; or every read of a holder at a declared key of it, a primary key or
  * any other, that the unit's variables bind (unit.ts unitKeyed), so it reads at most one row of each.
  */
-const deltaBounded = (
-	unit: StoredUnit,
-	known: ReadonlyMap<string, TheoryRelation>,
-	definition: InferredQuery
-): boolean =>
-	(unit.fields.length > unit.declared.fields.length && unitRooted(definition, known, unit)) ||
-	unitKeyed(definition, known, unit)
+const deltaBounded = (admitted: Admitted): boolean => {
+	const { fields, declared } = admitted.stored
+	return (fields.length > declared.fields.length && unitRooted(admitted)) || unitKeyed(admitted)
+}
 
 /**
  * Whether `definition` recurses, in its own stages or a query it imports at any depth: a recursion over a unit no

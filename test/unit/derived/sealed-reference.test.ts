@@ -163,7 +163,7 @@ export const aDerivedRelationReadsASealedUnitsRelationsByReferenceExactlyWhereAL
 			},
 			{
 				file: "packages/engine/src/analysis/theory/upkeep.ts",
-				original: "\tif (u.stored.references.includes(relation)) {\n",
+				original: "\tif (u.admitted.stored.references.includes(relation)) {\n",
 				replacement: "\tif (false) {\n",
 				why: "A delta rule read from a reference's writes: each publish's founding rows joined to the learners' attempts by package and item, a read no key of the attempts leads with."
 			}

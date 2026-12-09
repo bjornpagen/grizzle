@@ -1420,16 +1420,15 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					units,
 					keys: definition.read.keys.map((k) => k.fields),
 					analyze: () => analyzeDerivedRelation(this, subject, definition),
-					deltaBound: (admitted, unit) =>
+					deltaBound: (admitted) =>
 						deltaBoundOf({
 							name: subject.name,
-							definition: admitted,
-							heading: headingOf(subject.name, admitted, subject.loc),
+							admitted,
+							heading: headingOf(subject.name, admitted.definition, subject.loc),
 							table:
 								owned.relations[subject.name]?.kind === "derived"
-									? { kind: "table", relation: subject.name, unit: unit.fields }
+									? { kind: "table", relation: subject.name, unit: admitted.stored.fields }
 									: { kind: "none" },
-							stored: unit,
 							known,
 							env: { definition: liveDefinition, columnType, live, loc: subject.loc },
 							proofs: () => ({ kind: "none" }),

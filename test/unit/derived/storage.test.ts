@@ -345,9 +345,9 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: "\t\t\t\t\t\tunit: found.unit,\n\t\t\t\t\t\tfields,\n",
+				original: "\t\t\t\tunit: found.unit,\n\t\t\t\tfields,\n",
 				replacement:
-					"\t\t\t\t\t\tunit: found.unit,\n\t\t\t\t\t\tfields: headNonEmpty(found.unit.holders).fields,\n",
+					"\t\t\t\tunit: found.unit,\n\t\t\t\tfields: headNonEmpty(found.unit.holders).fields,\n",
 				why: "The stored relation's unit fields read off its first holder's key, not its head: a definition that renames them names fields it does not have."
 			},
 			{
@@ -373,16 +373,16 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",
 				original:
-					"\t(unit.fields.length > unit.declared.fields.length && unitRooted(definition, known, unit)) ||\n",
+					"\treturn (fields.length > declared.fields.length && unitRooted(admitted)) || unitKeyed(admitted)\n",
 				replacement:
-					"\t(unit.fields.length >= unit.declared.fields.length && unitRooted(definition, known, unit)) ||\n",
+					"\treturn (fields.length >= declared.fields.length && unitRooted(admitted)) || unitKeyed(admitted)\n",
 				why: "A relation whose unit is no wider than its declared unit stored: its upkeep re-derives the whole unit at every write of it, as edullm's TestAttempt would read a learner's every attempt at each answer."
 			},
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",
 				original:
-					"\t(unit.fields.length > unit.declared.fields.length && unitRooted(definition, known, unit)) ||\n",
-				replacement: "\tunit.fields.length > unit.declared.fields.length ||\n",
+					"\treturn (fields.length > declared.fields.length && unitRooted(admitted)) || unitKeyed(admitted)\n",
+				replacement: "\treturn fields.length > declared.fields.length || unitKeyed(admitted)\n",
 				why: "A unit wider than the declared one admitted whatever it reads: each pair of a place's marks stored, its upkeep at every write of a mark re-deriving every pair of the place, as phase 1's unrooted canonical relations of the ledger ran at every call, 180 to 244 pages for presentedRanges alone."
 			},
 			{
@@ -401,9 +401,9 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
 				original:
-					"\tconst { occurrences, keyedBy, bodies } = unitOccurrences(definition, relations, unit)\n\treturn bodies.every((body) => {\n",
+					"\tconst { occurrences, keyedBy, bodies } = unitOccurrences(admitted)\n\treturn bodies.every((body) => {\n",
 				replacement:
-					"\tconst { occurrences, keyedBy, bodies: each } = unitOccurrences(definition, relations, unit)\n\tconst bodies = each.length === 0 ? each : [{ ...each[0], members: occurrences.map((_, i) => i), unit: each.flatMap((b) => b.unit), imports: each.flatMap((b) => b.imports), rule: { ...each[0].rule, where: each.flatMap((b) => b.rule.where), head: Object.fromEntries(each.flatMap((b, i) => Object.entries(b.rule.head).map(([k, h]) => [k + String(i), h]))) } }]\n\treturn bodies.every((body) => {\n",
+					"\tconst { occurrences, keyedBy, bodies: each } = unitOccurrences(admitted)\n\tconst bodies = each.length === 0 ? each : [{ ...each[0], members: occurrences.map((_, i) => i), unit: each.flatMap((b) => b.unit), imports: each.flatMap((b) => b.imports), rule: { ...each[0].rule, where: each.flatMap((b) => b.rule.where), head: Object.fromEntries(each.flatMap((b, i) => Object.entries(b.rule.head).map(([k, h]) => [k + String(i), h]))) } }]\n\treturn bodies.every((body) => {\n",
 				why: "A union's arms rooted together, as one join: the values of each place's low and high marks kept live for its upkeep, no arm's key binding the other's, as metis's AssignmentStatus, four arms over a sitting's events, went live at every learner."
 			},
 			{
@@ -430,8 +430,8 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",
 				original:
-					'\tif (unit.kind === "unit" && recursive(definition) && !foundedAt(owned, unit.declared.unit)) {\n',
-				replacement: '\tif (unit.kind === "unit" && recursive(definition) && false) {\n',
+					"\t\trecursive(held.definition) &&\n\t\t!foundedAt(owned, held.stored.declared.unit)\n",
+				replacement: "\t\trecursive(held.definition) &&\n\t\tfalse\n",
 				why: "A recursion over a unit no founding write writes whole admitted as any other definition: the places a document reaches along its links stored, though no write's delta keeps a recursion's rows, so its upkeep could only re-derive the document at every write (lane DELTAUP's dispatch refuses it)."
 			},
 			{
@@ -455,16 +455,16 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			},
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",
-				original: '\tif (unit.kind !== "unit" || foundedAt(input.owned, unit.declared.unit)) {\n',
-				replacement: '\tif (unit.kind !== "unit" || true) {\n',
+				original:
+					'\tif (held.kind !== "admitted" || foundedAt(input.owned, held.stored.declared.unit)) {\n',
+				replacement: '\tif (held.kind !== "admitted" || true) {\n',
 				why: "Every declared unit read as sealed at founding: a relation over a unit later writes add to stored at the whole unit, its upkeep re-deriving the unit at each of them."
 			},
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",
 				original:
-					"\t(unit.fields.length > unit.declared.fields.length && unitRooted(definition, known, unit)) ||\n\tunitKeyed(definition, known, unit)\n",
-				replacement:
-					"\t(unit.fields.length > unit.declared.fields.length && unitRooted(definition, known, unit))\n",
+					"\treturn (fields.length > declared.fields.length && unitRooted(admitted)) || unitKeyed(admitted)\n",
+				replacement: "\treturn fields.length > declared.fields.length && unitRooted(admitted)\n",
 				why: "A relation whose unit key holds a key of every relation it reads kept live, though its upkeep reads one row of each at a key: each place no link leaves under the unit of the document and its place, as rewrite-checks' XsView over T1(doc) under its document, is read through its definition by every reader."
 			},
 			{

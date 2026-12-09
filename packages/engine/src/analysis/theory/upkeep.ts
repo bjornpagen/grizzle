@@ -66,6 +66,7 @@ import {
 	type StoredAt
 } from "#compiler/analysis/theory/query.ts"
 import {
+	type Admitted,
 	type HolderSide,
 	holderReads,
 	type RegionFacts,
@@ -96,7 +97,6 @@ import {
 	type StoredDerivedRelation,
 	type TheoryRelation
 } from "#compiler/ir/law.ts"
-import type { StoredUnit } from "#compiler/ir/unit.ts"
 
 /**
  * A stored relation's delta form (see the header): the facts each write gains, one query of a rule for each occurrence of
@@ -166,15 +166,13 @@ type DeltaClass =
 export interface DeltaInput {
 	/** The stored relation's name. */
 	readonly name: string
-	/** The query its table holds, read live. */
-	readonly definition: InferredQuery
+	/** The query its table holds, read live, admitted at its stored unit, walked once (unit.ts Admitted). */
+	readonly admitted: Admitted
 	/** The fields of its heading, each a column of its table. */
 	readonly heading: NonEmptyReadonlyArray<string>
 	/** Where its lost facts are read at the fields a candidate binds (query.ts StoredAt): its table, where a derived
 	 * relation of the schema names it, at its unit's fields. */
 	readonly table: StoredAt
-	/** The stored unit it is admitted at. */
-	readonly stored: StoredUnit
 	/** The ordinary and closed relations of the schema and the stored derived relations of the levels below its own. */
 	readonly known: ReadonlyMap<string, TheoryRelation>
 	readonly env: LiveEnv
@@ -208,8 +206,9 @@ export interface UpkeepInput extends DeltaInput {
 	 * its definition must then be; or by its delta form (`deltaBoundOf`), checked or monotone over closed relations, which
 	 * its class must then be. */
 	readonly bound: UpkeepBound
-	/** That query with each bare literal its heads deliver typed at its table's column (leaves.ts typedHeads). */
-	readonly typed: InferredQuery
+	/** That query with each bare literal its heads deliver typed at its table's column (leaves.ts typedHeads), admitted
+	 * at the same stored unit and walked once (unit.ts Admitted). */
+	readonly typed: Admitted
 	readonly facts: RegionFacts
 }
 
@@ -219,7 +218,7 @@ const bothSides: NonEmptyReadonlyArray<ProbeSide> = ["added", "removed"]
 /** The upkeep of a stored relation (see the header), its form its class's (`classOf`). */
 export const upkeepOf = (u: UpkeepInput): StoredUpkeep => {
 	if (u.bound === "counted") {
-		const shape = countedOf(u.typed, u.known, relationKeyNames(u.relation))
+		const shape = countedOf(u.typed.definition, u.known, relationKeyNames(u.relation))
 		if (shape === undefined) {
 			defect(`stored relation ${u.name}, admitted for its count's form, a count`)
 		}
@@ -231,9 +230,9 @@ export const upkeepOf = (u: UpkeepInput): StoredUpkeep => {
 	}
 	switch (c.kind) {
 		case "founded":
-			return storedUpkeep(u.name, u.typed, u.stored, u.known, u.facts, u.loc, "founded")
+			return storedUpkeep(u.name, u.typed, u.facts, u.loc, "founded")
 		case "other":
-			return storedUpkeep(u.name, u.typed, u.stored, u.known, u.facts, u.loc, "unit")
+			return storedUpkeep(u.name, u.typed, u.facts, u.loc, "unit")
 		case "checked": {
 			const gained = gainedQuery(u, c.arms, bothSides)
 			const [first, ...rest] = c.lost.rules
@@ -251,7 +250,7 @@ export const upkeepOf = (u: UpkeepInput): StoredUpkeep => {
 			if (heldBy(u, c.arms).every((r) => closedIn(u, r))) {
 				return deltaUpkeep(u, gained, { kind: "closed" }, [])
 			}
-			const removed = unitForm(u.typed, u.stored, u.known, u.facts, u.loc, "negative")
+			const removed = unitForm(u.typed, u.facts, u.loc, "negative")
 			return deltaUpkeep(u, gained, removed.form, removed.sides)
 		}
 	}
@@ -265,7 +264,7 @@ export const upkeepOf = (u: UpkeepInput): StoredUpkeep => {
  * names them. No delta rule reads the writes of a relation no write changes.
  */
 const holderIn = (u: DeltaInput, relation: string): boolean => {
-	if (u.stored.references.includes(relation)) {
+	if (u.admitted.stored.references.includes(relation)) {
 		return false
 	}
 	const r = defined(
@@ -343,7 +342,7 @@ const deltaUpkeep = (
 	const { reads, sides, lineage } = capturedSides(u, [...gained.touched, ...lostSides])
 	return Object.freeze({
 		relation: u.name,
-		stored: u.stored,
+		stored: u.admitted.stored,
 		reads,
 		withdrawing: lossSides(lostSides),
 		lineage,
@@ -380,7 +379,7 @@ const capturedSides = (
 	u: UpkeepInput,
 	touched: ReadonlyArray<RegionSide>
 ): Pick<StoredUpkeep, "reads" | "withdrawing" | "lineage" | "sides"> => {
-	const { reads, withdrawing, lineage } = holderReads(u.typed, u.stored, u.known)
+	const { reads, withdrawing, lineage } = holderReads(u.typed)
 	const columnsOf = (relation: string): ReadonlyArray<string> =>
 		[...new Set(reads.flatMap((r) => (r.relation === relation ? r.columns : [])))].toSorted(
 			compareStrings
@@ -437,7 +436,7 @@ const classOf = (u: UpkeepInput): UpkeepClass => {
  * rest of the unit.
  */
 const deltaClassOf = (d: DeltaInput): DeltaClass => {
-	const read = catchRefusal(() => liveArms(d.name, d.definition, d.env))
+	const read = catchRefusal(() => liveArms(d.name, d.admitted.definition, d.env))
 	if (!read.ok) {
 		return { kind: "unread", why: { reason: "arms", detail: read.error.message } }
 	}
@@ -537,8 +536,8 @@ export const deltaBoundOf = (d: DeltaInput): DeltaBound => {
  * engine's to infer, a missing one an internal compiler error (physical/ddl/rules.ts programRequests).
  */
 const unreachedRule = (d: DeltaInput): string | undefined => {
-	const outermost = new Set(outermostRules(d.definition.stage))
-	for (const { rule, close } of ruleClosures(d.definition, d.known, d.stored)) {
+	const outermost = new Set(outermostRules(d.admitted.definition.stage))
+	for (const { rule, close } of ruleClosures(d.admitted)) {
 		if (!outermost.has(rule)) {
 			return "a rule of a query it imports is read beside its own"
 		}
@@ -1042,7 +1041,7 @@ const countedUpkeep = (u: UpkeepInput, shape: CountedShape): StoredUpkeep => {
 	})
 	return Object.freeze({
 		relation: u.name,
-		stored: u.stored,
+		stored: u.admitted.stored,
 		reads,
 		withdrawing,
 		lineage,

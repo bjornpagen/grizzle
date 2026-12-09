@@ -69,10 +69,8 @@ export const anUpkeepReadsAClosedImportAtTheUnitsItsWriteWrote = property.explor
 	kills: [
 		{
 			file: "packages/engine/src/analysis/theory/upkeep.ts",
-			original:
-				'\t\t\treturn storedUpkeep(u.name, u.typed, u.stored, u.known, u.facts, u.loc, "founded")\n',
-			replacement:
-				'\t\t\treturn storedUpkeep(u.name, u.typed, u.stored, u.known, u.facts, u.loc, "unit")\n',
+			original: '\t\t\treturn storedUpkeep(u.name, u.typed, u.facts, u.loc, "founded")\n',
+			replacement: '\t\t\treturn storedUpkeep(u.name, u.typed, u.facts, u.loc, "unit")\n',
 			why: "A founded upkeep kept by the unit form: each founding write's upkeep removes the stale rows at its units before it inserts, a second statement whose probes of the stored relation's key at every unit find nothing, pantry's 8,990 probes at a one-document publish."
 		},
 		{

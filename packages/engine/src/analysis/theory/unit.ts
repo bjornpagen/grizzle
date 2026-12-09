@@ -2234,6 +2234,22 @@ interface UnitFound {
 }
 
 /**
+ * A stored relation's definition admitted unit-local at its stored unit, walked once (`storedUnit`, `admittedUnit`): the
+ * definition, read live, its stored unit, the relations it was walked over, what its walk found (UnitFound) and the
+ * relations it reads apart from those it reads by reference (`storedReads`). Every reader of the admission reads this
+ * one walk (`unitKeyed`, `unitRooted`, `ruleClosures`, `holderReads`, `unitForm`, `storedUpkeep`), each occurrence's
+ * places (RegionRead `beside`, `rooted`) among the walk's own.
+ */
+export interface Admitted {
+	readonly kind: "admitted"
+	readonly definition: InferredQuery
+	readonly stored: StoredUnit
+	readonly relations: ReadonlyMap<string, TheoryRelation>
+	readonly found: UnitFound
+	readonly read: NonEmptyReadonlyArray<HolderRelation>
+}
+
+/**
  * The unit of a query at width `k` over the stored relations it reads, `stored`, where it is unit-local there, its
  * calls read as `calls` admits them: its key's types and holders, every occurrence of a stored relation it reads and
  * how its head delivers the unit; the first condition it lacks where it is not.
@@ -2670,7 +2686,7 @@ export const storedUnit = (
 	unfit: (fn: string) => string | undefined,
 	units: UnitFacts,
 	frozen: FrozenUnit | undefined
-): StoredUnit | FrozenUnit | HiddenUnit | UnitLocality => {
+): Admitted | FrozenUnit | HiddenUnit | UnitLocality => {
 	for (const fn of [...callsOf(definition)].toSorted(compareStrings)) {
 		const why = unfit(fn)
 		if (why !== undefined) {
@@ -2713,15 +2729,17 @@ export const storedUnit = (
 				)
 			})
 			const unreached = unreachedReference(definition, references, units, relations)
-			return unreached !== undefined
-				? { condition: "reference", detail: unreached }
-				: Object.freeze({
-						kind: "unit",
-						unit: found.unit,
-						fields,
-						declared,
-						references: [...references].toSorted(compareStrings)
-					})
+			if (unreached !== undefined) {
+				return { condition: "reference", detail: unreached }
+			}
+			const stored: StoredUnit = Object.freeze({
+				kind: "unit",
+				unit: found.unit,
+				fields,
+				declared,
+				references: [...references].toSorted(compareStrings)
+			})
+			return Object.freeze({ kind: "admitted", definition, stored, relations, found, read: all })
 		}
 		const hidden = delivered.kind === "hidden" ? hiddenAt(definition, found, relations) : undefined
 		if (hidden !== undefined) {
@@ -2949,9 +2967,7 @@ const unreachedReference = (
  * another, each field at a variable of a set or a constant (RegionRead `fixed`): what unitKeyed and unitRooted read.
  */
 const unitOccurrences = (
-	definition: InferredQuery,
-	relations: ReadonlyMap<string, TheoryRelation>,
-	unit: StoredUnit
+	admitted: Admitted
 ): {
 	readonly occurrences: ReadonlyArray<{
 		readonly read: RegionRead
@@ -2960,7 +2976,7 @@ const unitOccurrences = (
 	readonly keyedBy: (read: RegionRead, vars: ReadonlySet<string>) => boolean
 	readonly bodies: ReadonlyArray<RuleRegion>
 } => {
-	const { found } = admittedFound(definition, unit, relations)
+	const { found, relations } = admitted
 	const holders = holdersOf(found.unit)
 	return {
 		bodies: found.bodies,
@@ -2999,12 +3015,8 @@ const unitOccurrences = (
  * (analysis/derived/storage.ts deltaBounded). A key field bound to the unit's variable through an equality, a root's own scope at Scope(root, root),
  * is bound as a unit field is.
  */
-export const unitKeyed = (
-	definition: InferredQuery,
-	relations: ReadonlyMap<string, TheoryRelation>,
-	unit: StoredUnit
-): boolean => {
-	const { occurrences, keyedBy } = unitOccurrences(definition, relations, unit)
+export const unitKeyed = (admitted: Admitted): boolean => {
+	const { occurrences, keyedBy } = unitOccurrences(admitted)
 	return occurrences.every((o) => keyedBy(o.read, o.unitVars))
 }
 
@@ -3018,12 +3030,8 @@ export const unitKeyed = (
  * after each presentation, each presentation's moments read at the sitting and a range), reads one holder's rows for
  * each row of the other at every write: no root, so a stored unit wider than the declared unit bounds nothing.
  */
-export const unitRooted = (
-	definition: InferredQuery,
-	relations: ReadonlyMap<string, TheoryRelation>,
-	unit: StoredUnit
-): boolean => {
-	const { occurrences, keyedBy, bodies } = unitOccurrences(definition, relations, unit)
+export const unitRooted = (admitted: Admitted): boolean => {
+	const { occurrences, keyedBy, bodies } = unitOccurrences(admitted)
 	return bodies.every((body) => {
 		const members = body.members.map((i) =>
 			defined(occurrences[i], "an occurrence of a rule's body")
@@ -3036,7 +3044,7 @@ export const unitRooted = (
 						body,
 						members,
 						new Set([...body.unit, ...Object.values(root.read.bound)]),
-						relations,
+						admitted.relations,
 						keyedBy
 					).unreached.length === 0
 			)
@@ -3050,9 +3058,7 @@ export const unitRooted = (
  * reading of a rule's determinations unitRooted reads too.
  */
 export const ruleClosures = (
-	definition: InferredQuery,
-	relations: ReadonlyMap<string, TheoryRelation>,
-	unit: StoredUnit
+	admitted: Admitted
 ): ReadonlyArray<{
 	readonly rule: InferredRule
 	/** The variables its own sources bind its unit to (RuleRegion `unit`). */
@@ -3063,7 +3069,7 @@ export const ruleClosures = (
 	}>
 	readonly close: (start: ReadonlySet<string>) => RuleClosure
 }> => {
-	const { occurrences, keyedBy, bodies } = unitOccurrences(definition, relations, unit)
+	const { occurrences, keyedBy, bodies } = unitOccurrences(admitted)
 	return bodies.map((body) => {
 		const members = body.members.map((i) =>
 			defined(occurrences[i], "an occurrence of a rule's body")
@@ -3072,7 +3078,7 @@ export const ruleClosures = (
 			rule: body.rule,
 			unit: body.unit,
 			occurrences: members,
-			close: (start) => ruleClosure(body, members, start, relations, keyedBy)
+			close: (start) => ruleClosure(body, members, start, admitted.relations, keyedBy)
 		}
 	})
 }
@@ -3849,24 +3855,15 @@ const topRules = (stage: InferredStage): TopRules => {
  * unit form, or its founded form where its declared unit is founded (`founded`). */
 export const storedUpkeep = (
 	relation: string,
-	definition: InferredQuery,
-	stored: StoredUnit,
-	relations: ReadonlyMap<string, TheoryRelation>,
+	admitted: Admitted,
 	facts: RegionFacts,
 	loc: SourceLoc,
 	kind: (UnitForm | FoundedForm)["kind"]
 ): StoredUpkeep => {
-	const { reads, form, sides, withdrawing, lineage, found } = unitForm(
-		definition,
-		stored,
-		relations,
-		facts,
-		loc,
-		"both"
-	)
+	const { reads, form, sides, withdrawing, lineage } = unitForm(admitted, facts, loc, "both")
 	return Object.freeze({
 		relation,
-		stored,
+		stored: admitted.stored,
 		reads,
 		sides,
 		withdrawing: kind === "unit" ? withdrawing : [],
@@ -3878,7 +3875,7 @@ export const storedUpkeep = (
 						kind,
 						judged: form.judged,
 						definitionOf: form.definitionOf,
-						needs: foundingNeeds(found, topRules(definition.stage), loc)
+						needs: foundingNeeds(admitted.found, topRules(admitted.definition.stage), loc)
 					}),
 		loc
 	})
@@ -3891,24 +3888,21 @@ export const storedUpkeep = (
  * a holder, at both polarities.
  */
 export const unitForm = (
-	definition: InferredQuery,
-	stored: StoredUnit,
-	relations: ReadonlyMap<string, TheoryRelation>,
+	admitted: Admitted,
 	facts: RegionFacts,
 	loc: SourceLoc,
 	polarity: "both" | "negative"
 ): HolderReads & {
 	readonly form: UnitForm
 	readonly sides: ReadonlyArray<RegionSide>
-	readonly found: UnitFound
 } => {
-	const { found, reads, withdrawing, lineage } = upkeepFound(definition, stored, relations)
+	const { reads, withdrawing, lineage } = holderReads(admitted)
 	const { judged, definitionOf, region, sides } = restrictToUnits(
-		definition,
-		found.unit,
-		found.regions,
+		admitted.definition,
+		admitted.found.unit,
+		admitted.found.regions,
 		facts,
-		relations,
+		admitted.relations,
 		loc,
 		{ kind: "upkeep", polarity }
 	)
@@ -3917,8 +3911,7 @@ export const unitForm = (
 		withdrawing,
 		lineage,
 		sides,
-		form: Object.freeze({ kind: "unit", region, judged, definitionOf }),
-		found
+		form: Object.freeze({ kind: "unit", region, judged, definitionOf })
 	}
 }
 
@@ -3938,35 +3931,18 @@ interface HolderReads {
 export type Lineage = ReadonlyMap<string, ReadonlyMap<string, string>>
 
 /**
- * Each read of a holder of a stored relation admitted at `stored` over `definition`, read live (StoredUpkeep `reads`), at
- * both polarities: what a delta form's every statement reads of the deltas (analysis/theory/upkeep.ts); and the sides
- * of its holders' writes that can withdraw a row of it (`withdrawingOf`).
+ * Each read of a holder of a stored relation as its admission walked it (StoredUpkeep `reads`), at both polarities: what
+ * a delta form's every statement reads of the deltas (analysis/theory/upkeep.ts); the sides of its holders' writes that
+ * can withdraw a row of it, read at each read's own (`withdrawingOf`); and its lineage (`lineageOf`).
  */
-export const holderReads = (
-	definition: InferredQuery,
-	stored: StoredUnit,
-	relations: ReadonlyMap<string, TheoryRelation>
-): HolderReads => {
-	const { reads, withdrawing, lineage } = upkeepFound(definition, stored, relations)
-	return { reads, withdrawing, lineage }
-}
-
-/** The definition of a stored relation admitted at `stored` unit-local there, each read of a holder of its unit at
- * both polarities, and the sides of its holders' writes that can withdraw a row of it, read at each read's own
- * (`unitForm`, `holderReads`, `withdrawingOf`). */
-const upkeepFound = (
-	definition: InferredQuery,
-	stored: StoredUnit,
-	relations: ReadonlyMap<string, TheoryRelation>
-): HolderReads & { readonly found: UnitFound } => {
-	const { found, read } = admittedFound(definition, stored, relations)
+export const holderReads = (admitted: Admitted): HolderReads => {
+	const { found, read, stored, relations } = admitted
 	const holders = new Set<string>(read.map((h) => h.name))
 	const [held, ...more] = found.reads.filter((r) => holders.has(r.relation))
 	if (held === undefined) {
 		defect("a stored relation's definition, which reads a holder of its unit")
 	}
 	return {
-		found,
 		reads: mapNonEmpty([held, ...more], (r): RelationRead => ({ ...r, polarity: "both" })),
 		withdrawing: withdrawingOf([held, ...more], relations),
 		lineage:
@@ -4017,14 +3993,16 @@ const lineageOf = (found: UnitFound, read: ReadonlyArray<HolderRelation>): Linea
 	)
 
 /**
- * The definition of a stored relation admitted at `stored`, unit-local there (`unitAt`), and the stored relations it
- * reads apart from those it reads by reference (`storedReads`), every one of which a unit-local definition reads.
+ * A stored relation's definition `definition` admitted at `stored` (Admitted), walked once where the theory reads the
+ * definition anew (analysis/theory/theory.ts, its upkeep's text read live and typed): unit-local there (`unitAt`), as its
+ * admission decided over the same definition (`storedUnit`), over the stored relations it reads apart from those it
+ * reads by reference (`storedReads`), every one of which a unit-local definition reads.
  */
-const admittedFound = (
+export const admittedUnit = (
 	definition: InferredQuery,
 	stored: StoredUnit,
 	relations: ReadonlyMap<string, TheoryRelation>
-): { readonly found: UnitFound; readonly read: NonEmptyReadonlyArray<HolderRelation> } => {
+): Admitted => {
 	const [first, ...rest] = storedReads(definition, relations, new Set(stored.references))
 	if (first === undefined) {
 		defect("a stored relation's definition, which reads a stored relation")
@@ -4034,7 +4012,7 @@ const admittedFound = (
 	if (found instanceof NotLocal) {
 		defect("a stored relation's definition unit-local at its admitted unit")
 	}
-	return { found, read }
+	return Object.freeze({ kind: "admitted", definition, stored, relations, found, read })
 }
 
 /** The ordinary and stored derived relations a query matches or filters by, at any depth, sorted by name, each once

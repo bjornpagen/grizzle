@@ -79,6 +79,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
+	admittedUnit,
 	type RegionFacts,
 	regionFactsOf,
 	type StoredUpkeep
@@ -654,11 +655,10 @@ class Builder {
 							this.checked.owned.relations[c.subject.name]?.kind === "derived"
 								? { kind: "table", relation: c.subject.name, unit: unit.fields }
 								: { kind: "none" },
-						stored: unit,
 						founded: foundedAt(this.checked.owned, unit.declared.unit),
 						bound: c.holding.bound,
-						definition,
-						typed,
+						admitted: admittedUnit(definition, unit, known),
+						typed: admittedUnit(typed, unit, known),
 						known,
 						facts: this.regionFacts,
 						env: {

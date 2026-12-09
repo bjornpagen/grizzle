@@ -191,7 +191,7 @@ export const aCountsUpkeepReadsEachWrittenRowOnceAndOneStoredRowPerGroupHoweverM
 				file: "packages/engine/src/analysis/derived/storage.ts",
 				original: "\tif (countedOf(definition, input.known, keys) !== undefined) {\n",
 				replacement:
-					"\tif (countedOf(definition, input.known, keys) !== undefined && !deltaBounded(unit, input.known, definition)) {\n",
+					"\tif (countedOf(definition, input.known, keys) !== undefined && !deltaBounded(held)) {\n",
 				why: "A count its unit's form bounds kept by that form: KindTally re-derives each kind a write touched, every test of the kind counted again, its INSERT reading the tests the added ones grow."
 			},
 			{

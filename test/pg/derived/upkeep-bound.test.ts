@@ -104,15 +104,16 @@ export const aOneRowWritesJudgeWorkAtCommitIsBoundedByItsDeltaHoweverManyRowsIts
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",
 				original:
-					"\t(unit.fields.length > unit.declared.fields.length && unitRooted(definition, known, unit)) ||\n",
+					"\treturn (fields.length > declared.fields.length && unitRooted(admitted)) || unitKeyed(admitted)\n",
 				replacement:
-					"\t(unit.fields.length >= unit.declared.fields.length && unitRooted(definition, known, unit)) ||\n",
+					"\treturn (fields.length >= declared.fields.length && unitRooted(admitted)) || unitKeyed(admitted)\n",
 				why: "A derived relation is stored at its declared unit's own width: Total is kept at (child), its upkeep re-deriving the learner's every answer at each answer, so its INSERT reads the history the added sessions grow."
 			},
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",
-				original: '\tif (unit.kind !== "unit" || foundedAt(input.owned, unit.declared.unit)) {\n',
-				replacement: '\tif (unit.kind !== "unit" || true) {\n',
+				original:
+					'\tif (held.kind !== "admitted" || foundedAt(input.owned, held.stored.declared.unit)) {\n',
+				replacement: '\tif (held.kind !== "admitted" || true) {\n',
 				why: "Every declared unit counts as sealed, so every unit-local derived relation is kept by a unit form, Tally and Answered at (child) among them, each upkeep reading the learner's whole history at each answer."
 			}
 		]

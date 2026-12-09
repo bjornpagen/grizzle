@@ -7,7 +7,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { liveReading } from "#compiler/analysis/theory/query.ts"
-import { type RegionRead, ruleClosures } from "#compiler/analysis/theory/unit.ts"
+import { admittedUnit, type RegionRead, ruleClosures } from "#compiler/analysis/theory/unit.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import { Num } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -147,12 +147,14 @@ export const closureStated = (
 		return `other ${holding?.kind ?? "no"} holding`
 	}
 	const [rule, ...more] = ruleClosures(
-		liveReading(
-			(relation) => ({ kind: "installed", name: relation }),
-			() => undefined
-		).query(subject.query),
-		checked.relations,
-		holding.relation.unit
+		admittedUnit(
+			liveReading(
+				(relation) => ({ kind: "installed", name: relation }),
+				() => undefined
+			).query(subject.query),
+			holding.relation.unit,
+			checked.relations
+		)
 	)
 	if (rule === undefined || more.length > 0) {
 		return "other not one rule"
