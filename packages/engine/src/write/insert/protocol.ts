@@ -1,8 +1,6 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
-	appendNonEmpty,
-	extendNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -72,8 +70,10 @@ import {
 	keyFirst,
 	keyOrderedSource,
 	type ModifyingStatement,
-	type Proposal,
-	type PutPayload,
+	halfPayload,
+	halfProposal,
+	proposalOf,
+	type PutHalf,
 	requestedValue,
 	returnedColumn,
 	returnedRows,
@@ -110,21 +110,21 @@ import {
 type InsertSpec = {
 	readonly relation: WrittenRelation
 	readonly input: WriteInput
-	/** Which requested facts its INSERT proposes (statement.ts Proposal): an insertion's, by its relation (proposalOf);
-	 * a put's insert half's, by its put's target (write/schedule/plan.ts putOps). */
-	readonly proposes: Proposal
-	/** The instant fields its rows leave out, each stamped by its clock (write/insert/stamp.ts); none for an insert that
-	 * states every one, and for a put's insert half, which states every one. */
-	readonly stamps: ReadonlyArray<Stamped>
 } & (
-	| { readonly of: "insert" }
 	| {
-			/** The action the insert realizes. On a put's insert half a conflict witness is a concurrent commit at the key
+			/** An insertion, proposing as its relation's insertion does (statement.ts proposalOf). */
+			readonly of: "insert"
+			/** The instant fields its rows leave out, each stamped by its clock (write/insert/stamp.ts); none for an insert
+			 * that states every one. */
+			readonly stamps: ReadonlyArray<Stamped>
+	  }
+	| {
+			/** A put's insert half, which states every instant. Its conflict witness is a concurrent commit at the key
 			 * after the put's earlier statements, its deletion or a family owner's UPDATE, or after its own snapshot, which
 			 * raises PutTargetConflict; a same-key pair still raises the key law. */
 			readonly of: "put"
-			/** What its rows find stored at a requested key (statement.ts PutPayload). */
-			readonly payload: PutPayload
+			/** What it proposes and finds stored, by its put's target (statement.ts PutHalf). */
+			readonly half: PutHalf
 	  }
 )
 
@@ -167,10 +167,10 @@ const insertShape = (relation: RelationInfo, stated: Heading): InsertShape => {
 /**
  * Whether an insert realizing `of` writes a met side, the stored facts its insertion met and did not refuse
  * (`delta.met`): an insertion, whatever its relation's key; a put's insert half meets only its own no-change or a
- * concurrent change. The insert statement's Returning is read from it, and so is every plan that asks which statement
- * writes a met side.
+ * concurrent change. The insert statement's Returning is read from it; the plan states the same of its ops
+ * (write/schedule/plan.ts opSides: an insertion's sides are added and met, a put's insert half's added).
  */
-export const writesMet = (of: InsertOf): boolean => of === "insert"
+const writesMet = (of: InsertOf): boolean => of === "insert"
 
 /**
  * The verdict of a stored fact an insert meets at its arbiter key that differs from the requested fact at a field it
@@ -182,8 +182,8 @@ export const writesMet = (of: InsertOf): boolean => of === "insert"
 const occupantVerdict = (insert: {
 	readonly relation: WrittenRelation
 	readonly of: InsertOf
-}): "conflict" | "met" =>
-	insert.of === "insert" && insert.relation.inserts === "race" ? "met" : "conflict"
+}): "met" | "conflict" | "change" =>
+	insert.of === "put" ? "change" : insert.relation.inserts === "race" ? "met" : "conflict"
 
 /**
  * Where a requested fact, read at `requested`, meets the stored rows of `relation` at its arbiter, the primary key: at a
@@ -369,7 +369,8 @@ export const buildInsert = <T extends StatementText>(
 	const guarantees = inputGuarantees(input)
 	const sameKeyCheck = variant === "protocol" && !keyUniqueBy(guarantees.keyUnique)
 	const written = writtenFields(relation)
-	const proposes = spec.proposes
+	const proposes = spec.of === "insert" ? proposalOf(relation) : halfProposal(spec.half, relation)
+	const stamps = spec.of === "insert" ? spec.stamps : []
 	const payload = payloadOf(shape)
 	const meets = writesMet(spec.of)
 	/** Whether the INSERT proposes only the requested facts no stored row meets at the arbiter (statement.ts Proposal
@@ -381,12 +382,8 @@ export const buildInsert = <T extends StatementText>(
 	const withholds = proposes === "unstored"
 	/** The class of a stored fact the insert meets at its arbiter key that differs from the request at a stated field
 	 * (`occupantVerdict`). */
-	const differing =
-		occupantVerdict(spec) === "met"
-			? verdictClass.met
-			: spec.of === "put"
-				? verdictClass.change
-				: verdictClass.conflict
+	const occupant = occupantVerdict(spec)
+	const differing = verdictClass[occupant]
 	/** The written fields the input carries, which the insert reads from it, the ones its facts state and the ones its
 	 * families draw that its slot carries (input.ts RelationInput), and the rest, each written at its start: a fresh
 	 * owner's counts and ends, which a nesting's input and an owner's plain insert carry and no other input does. */
@@ -394,7 +391,7 @@ export const buildInsert = <T extends StatementText>(
 	const carries = (f: LawField): boolean => carried.some((c) => c.name === f.name)
 	/** The instant fields the rows leave out, which the insert stamps and so reads beside the carried ones from the
 	 * stamped input (write/insert/stamp.ts). */
-	const stamped = (f: LawField): boolean => spec.stamps.some((s) => s.field.name === f.name)
+	const stamped = (f: LawField): boolean => stamps.some((s) => s.field.name === f.name)
 	/** The key generations the input leaves out, which its read computes over the fields it carries (input.ts
 	 * keyGeneratedRead), so the insert reads each fact's whole key. */
 	const generations = uncarriedKeyGenerations(relation, written.filter(carries))
@@ -479,7 +476,7 @@ export const buildInsert = <T extends StatementText>(
 		const requested = requestedValue(w, relation, fields, inCol)
 		const retCol = returned.of
 		const column = (f: LawField) => w.names.column(relation.name, f.name)
-		const [firstStamp, ...moreStamps] = spec.stamps
+		const [firstStamp, ...moreStamps] = stamps
 		/** The input's read with the key generations it leaves out (keyGeneratedRead), under `name`. */
 		const generated = (name: string, columns: FieldColumns<string>): readonly [Cte, Cte] =>
 			keyGeneratedRead(w, supply, relation, read.select, carriedInputs, [], { name, columns })
@@ -660,7 +657,7 @@ export const buildInsert = <T extends StatementText>(
 					case "insert":
 						return metClass(stored, [])
 					case "put":
-						switch (spec.payload) {
+						switch (halfPayload(spec.half)) {
 							case "settled":
 								return metClass(stored, [])
 							case "recount":
@@ -817,28 +814,38 @@ export const buildInsert = <T extends StatementText>(
 		const classIs = (n: number): Expr => eq(verdict(cV), integer(n))
 		/** The key law's conflict, witnessed by the key the request states, never by the stored fact it met: at a range
 		 * key, an occupant whose range overlaps the request's (see `buildInsert`). */
-		const conflict: SourcedArm = {
-			from: fromVerdicts,
-			rank: refusalRank.conflict,
-			when: classIs(verdictClass.conflict),
-			refusal: keyLaw(pk, pkLaw, (f) => verdict(requestedKey.of(f)))
+		/** The arm of a stored fact it meets that differs from its request (`occupantVerdict`): an insertion's conflict,
+		 * a put's concurrent change, none for a raced insertion's, which it meets. */
+		const occupantArms = (): ReadonlyArray<SourcedArm> => {
+			switch (occupant) {
+				case "met":
+					return []
+				case "conflict":
+					return [
+						{
+							from: fromVerdicts,
+							rank: refusalRank.conflict,
+							when: classIs(verdictClass.conflict),
+							refusal: keyLaw(pk, pkLaw, (f) => verdict(requestedKey.of(f)))
+						}
+					]
+				case "change":
+					return [
+						{
+							from: fromVerdicts,
+							rank: refusalRank.change,
+							when: classIs(verdictClass.change),
+							refusal: putConflict(verdictAt)
+						}
+					]
+			}
 		}
-		const after: Array<SourcedArm> = []
-		if (spec.of === "put") {
-			after.push({
-				from: fromVerdicts,
-				rank: refusalRank.change,
-				when: classIs(verdictClass.change),
-				refusal: putConflict(verdictAt)
-			})
+		/** The arms the statement refuses by after its INSERT, none where nothing it meets is refused. */
+		const arms = [...before, ...occupantArms()]
+		const guarded = isNonEmpty(arms) ? sourcedRefusalGuard(supply, w.names.schema, arms) : undefined
+		if (guarded !== undefined) {
+			ctes.push(guarded.cte)
 		}
-		/** The arms the statement refuses by after its INSERT, its arbiter key's conflict among them. */
-		const guarded = sourcedRefusalGuard(
-			supply,
-			w.names.schema,
-			extendNonEmpty(appendNonEmpty(before, conflict), after)
-		)
-		ctes.push(guarded.cte)
 		const result: InsertResult = {
 			kind: "insert",
 			relation: relation.name,
@@ -866,7 +873,7 @@ export const buildInsert = <T extends StatementText>(
 					"keyed",
 					outFields.map((f) => returnedColumn(verdictAt(f), f.type, retCol(f))),
 					[cteRef(rv)],
-					conjunction([guarded.guard(), ...inserted])
+					conjunction([...(guarded === undefined ? [] : [guarded.guard()]), ...inserted])
 				),
 				with: { ctes, recursive: false }
 			},

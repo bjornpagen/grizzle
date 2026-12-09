@@ -145,6 +145,26 @@ export type InsertOf = "insert" | "put"
 export type PutPayload = "settled" | "recount"
 
 /**
+ * A put's insert half, by its put's target (write/schedule/plan.ts putOps), each with what it proposes (`Proposal`) and
+ * what it finds stored at a requested key (`PutPayload`):
+ * - `pair`: the DELETE-then-insert pair's, proposing as its relation's insertion does (`proposalOf`), its deletion having
+ *   left at each key only an occupant equal to its fact (`settled`);
+ * - `unstored`: the half of a put whose UPDATE ... FROM wrote every stored occupant it keeps, a split's and an owner's,
+ *   proposing only the facts no stored row holds, each other a row its UPDATE wrote (`settled`);
+ * - `recount`: an owner's whose stratum's family additions write its payload after it, proposing only the facts no
+ *   stored row holds (`recount`).
+ * No other pairing is a put's: every put that proposes every fact has settled its stored occupants first.
+ */
+export type PutHalf = "pair" | "unstored" | "recount"
+
+/** What a put's insert half `half` proposes into `relation` (`PutHalf`). */
+export const halfProposal = (half: PutHalf, relation: RelationInfo): Proposal =>
+	half === "pair" ? proposalOf(relation) : "unstored"
+
+/** What a put's insert half `half` finds stored at a requested key (`PutHalf`). */
+export const halfPayload = (half: PutHalf): PutPayload => (half === "recount" ? "recount" : "settled")
+
+/**
  * Which requested facts an insert statement proposes to its INSERT:
  * - `every`: each one, the arbiter settling a stored row at its key, an insertion's exact repeat or its conflict, a
  *   put's commit after its deletion;

@@ -65,9 +65,9 @@ export const aPutRoutesThroughThePairOnlyTheRowsThatMoveAUniqueValueAndUpdatesEv
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
 				original:
-					'\t\t\tconst update = { op: "updateFrom", inPlace: choice.inPlace } as const\n\t\t\tconst insert = { op: "putInsert", proposes: "unstored", payload: "settled" } as const\n',
+					'\t\t\tconst update = { op: "updateFrom", inPlace: choice.inPlace } as const\n\t\t\tconst insert = { op: "putInsert", half: "unstored" } as const\n',
 				replacement:
-					'\t\t\tconst update = { op: "updateFrom", inPlace: choice.inPlace } as const\n\t\t\tconst insert = { op: "putInsert", proposes: proposalOf(relation), payload: "settled" } as const\n',
+					'\t\t\tconst update = { op: "updateFrom", inPlace: choice.inPlace } as const\n\t\t\tconst insert = { op: "putInsert", half: "pair" } as const\n',
 				why: "The split's insert half proposing every fact put: each row its UPDATE wrote proposed again, met at the arbiter and returned by its DO SELECT, an Insert row and an index probe each where none is due."
 			}
 		]

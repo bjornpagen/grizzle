@@ -56,13 +56,10 @@ import {
 	unproved,
 	type WriteInput
 } from "#compiler/write/insert/input.ts"
-import { writesMet } from "#compiler/write/insert/protocol.ts"
 import {
 	factHeading,
 	keyFirst,
-	type Proposal,
-	proposalOf,
-	type PutPayload,
+	type PutHalf,
 	readHeading
 } from "#compiler/write/insert/statement.ts"
 import type { OutsideProbe } from "#compiler/write/insert/unique.ts"
@@ -122,7 +119,7 @@ type WriteOpStep =
 	| { readonly op: "exactDelete"; readonly except: ReadonlyArray<WriteInput> }
 	| { readonly op: "anchoredDelete"; readonly anchor: DeleteAnchor }
 	| { readonly op: "displace"; readonly differing: NonEmptyReadonlyArray<LawField> }
-	| { readonly op: "putInsert"; readonly proposes: Proposal; readonly payload: PutPayload }
+	| { readonly op: "putInsert"; readonly half: PutHalf }
 	| {
 			readonly op: "upsert"
 			readonly input: RelationInput
@@ -597,8 +594,7 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 			const differing = differingOf(relation)
 			const insert = {
 				op: "putInsert",
-				proposes: proposalOf(relation),
-				payload: "settled"
+				half: "pair"
 			} as const
 			if (differing === undefined) {
 				return [...precheckOf(put), insert]
@@ -621,11 +617,11 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 		case "uniqueSplit": {
 			const displace = { op: "displace", differing: choice.moved } as const
 			const update = { op: "updateFrom", inPlace: choice.inPlace } as const
-			const insert = { op: "putInsert", proposes: "unstored", payload: "settled" } as const
+			const insert = { op: "putInsert", half: "unstored" } as const
 			return admitted([displace, update, insert], [displace, ...precheckOf(put), update, insert])
 		}
 		case "ownerPut": {
-			const insert = { op: "putInsert", proposes: "unstored", payload: "settled" } as const
+			const insert = { op: "putInsert", half: "unstored" } as const
 			switch (choice.payload.kind) {
 				case "none":
 					return [...precheckOf(put), insert]
@@ -640,7 +636,7 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 					return admitted([replace, update, insert], [...precheckOf(put), replace, update, insert])
 				}
 				case "recount":
-					return [...precheckOf(put), { ...insert, payload: "recount" }]
+					return [...precheckOf(put), { op: "putInsert", half: "recount" }]
 			}
 		}
 	}
@@ -1279,7 +1275,7 @@ interface ReadBackPlacement {
 const opSides = (write: PlannedWrite): ReadonlyArray<DeltaSide> => {
 	switch (write.op) {
 		case "insert":
-			return writesMet("insert") ? ["added", "met"] : ["added"]
+			return ["added", "met"]
 		case "putInsert":
 		case "upsert":
 			return ["added"]

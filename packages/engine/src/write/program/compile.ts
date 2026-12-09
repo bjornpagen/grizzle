@@ -193,7 +193,6 @@ import {
 	type InsertResult,
 	type ModifyingStatement,
 	ownStatement,
-	proposalOf,
 	StatementShare,
 	type WriteContext,
 	writeContext,
@@ -2001,13 +2000,7 @@ const buildWriteOp = <T extends StatementText>(
 	const { relation, input } = step
 	switch (step.op) {
 		case "insert":
-			return buildInsert(w, {
-				relation,
-				input,
-				of: "insert",
-				proposes: proposalOf(relation),
-				stamps: step.stamps
-			})
+			return buildInsert(w, { relation, input, of: "insert", stamps: step.stamps })
 		case "exactDelete":
 			return buildExactDelete(w, { relation, input, except: step.except })
 		case "anchoredDelete":
@@ -2015,14 +2008,7 @@ const buildWriteOp = <T extends StatementText>(
 		case "displace":
 			return buildDisplacingDelete(w, { relation, input, differing: step.differing })
 		case "putInsert":
-			return buildInsert(w, {
-				relation,
-				input,
-				of: "put",
-				payload: step.payload,
-				proposes: step.proposes,
-				stamps: []
-			})
+			return buildInsert(w, { relation, input, of: "put", half: step.half })
 		case "upsert":
 			return buildUpsert(w, {
 				relation,

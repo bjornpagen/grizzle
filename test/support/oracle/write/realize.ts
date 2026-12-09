@@ -1,4 +1,5 @@
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { defined } from "@bjornpagen/testing/assert"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr } from "effect"
 import { catchRefusal, Refusal } from "#compiler/core/canonical.ts"
@@ -52,8 +53,9 @@ import {
 	type WriteFrontend,
 	type WrittenRelation
 } from "#compiler/write/frontend/compile.ts"
+import { rowLayout } from "#compiler/write/family/statements.ts"
 import { type FamilyNode, foldedPut } from "#compiler/write/frontend/schedule.ts"
-import { inPlaceOf, payloadOf } from "#compiler/write/frontend/targets.ts"
+import { inPlaceOf, movingFields, payloadOf } from "#compiler/write/frontend/targets.ts"
 import {
 	outsideInput,
 	type RereadInput,
@@ -68,8 +70,7 @@ import {
 	factHeading,
 	type InsertResult,
 	keyFirst,
-	proposalOf,
-	type PutPayload,
+	type PutHalf,
 	readHeading,
 	type StatementShare,
 	writeContext,
@@ -78,7 +79,7 @@ import {
 	type StatementWriting
 } from "#compiler/write/insert/statement.ts"
 import { differingOf } from "#compiler/write/put/choose.ts"
-import { buildUpdateFrom, type PutStatement } from "#compiler/write/put/statement.ts"
+import { buildReplace, buildUpdateFrom, type PutStatement } from "#compiler/write/put/statement.ts"
 import { breachGuard } from "#compiler/write/refusal.ts"
 
 /** Where a carrier around the strata runs: a snapshot's, a delta's. */
@@ -311,16 +312,15 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 			/** The insert protocol for an insertion, stamping the instants its rows leave out, or a put's insert half,
 			 * which states every one, with what it finds stored at a requested key (write/program/compile.ts). */
 			const insert = (
-				spec: { readonly of: "insert" } | { readonly of: "put"; readonly payload: PutPayload }
+				spec: { readonly of: "insert" } | { readonly of: "put"; readonly half: PutHalf }
 			) => {
 				statement(
-					buildInsert(w, {
-						relation,
-						input,
-						...spec,
-						proposes: proposalOf(relation),
-						stamps: spec.of === "insert" ? action.info.stamps : []
-					})
+					buildInsert(
+						w,
+						spec.of === "insert"
+							? { relation, input, of: "insert", stamps: action.info.stamps }
+							: { relation, input, ...spec }
+					)
 				)
 			}
 			switch (action.op) {
@@ -346,6 +346,24 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 						precheck()
 						const set = inPlaceOf(action.info.entry, payload)
 						if (!folded && isNonEmpty(set)) {
+							/** An owner whose rows may move a unique value re-places them first (write/put/choose.ts
+							 * OwnerPayload `replaced`), here wherever its payload decides one, proved or not. */
+							const moved = movingFields(relation, set)
+							if (isNonEmpty(moved)) {
+								statement(
+									buildReplace(w, {
+										relation,
+										input,
+										inPlace: { payload: set },
+										moved,
+										layout: rowLayout(
+											defined(frontend.laws.relations.get(relation.name), "the owner's laws")
+												.relation,
+											frontend.laws.families
+										)
+									})
+								)
+							}
 							statement(buildUpdateFrom(w, { relation, input, inPlace: { payload: set } }))
 						}
 					} else {
@@ -355,7 +373,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 						}
 						precheck()
 					}
-					insert({ of: "put", payload: folded ? "recount" : "settled" })
+					insert({ of: "put", half: folded ? "recount" : "pair" })
 					break
 				}
 			}
