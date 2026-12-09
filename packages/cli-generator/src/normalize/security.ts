@@ -1,3 +1,4 @@
+import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
 	Array as Arr,
 	Effect,
@@ -8,6 +9,7 @@ import {
 	String as Str,
 	UndefinedOr
 } from "effect"
+import { listOf, operationsOf, pathItems, rootMember } from "#check/path-items.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
 import { isCookieName, isHeaderName, isWireName, stripUnsafeText } from "#model/brands.ts"
 import type { DocumentUri, SafeText } from "#model/brands.ts"
@@ -21,6 +23,8 @@ import type { JsonPointer } from "#model/pointer.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { follow, nodeOption } from "#normalize/document-set.ts"
+import { keyOf } from "#resolve/canonical.ts"
+import type { CanonicalKey } from "#resolve/canonical.ts"
 import type { Resolution } from "#resolve/index.ts"
 import { securitySchemeKey } from "#resolve/index.ts"
 import * as Read from "#runtime/read.ts"
@@ -32,6 +36,11 @@ import * as Read from "#runtime/read.ts"
  * holds the pointers of the requirement names check refused as unresolved.
  */
 export interface SchemeNormalization {
+	/**
+	 * Each 3.2 requirement name that reaches a scheme as a URI, to the name of the scheme it reaches
+	 * (`reachedSchemes`).
+	 */
+	readonly byUri: ReadonlyMap<string, string>
 	readonly checkRefused: ReadonlySet<string>
 	readonly diagnostics: readonly Diagnostic[]
 	readonly schemes: readonly SecurityScheme[]
@@ -518,36 +527,122 @@ const modelFields = (name: string, site: Site, node: SchemeFields): Built => {
 	})
 }
 
+/** A scheme's findings, placed in the document that holds the scheme. */
+const inDocument = (document: DocumentUri, built: Built): Built => ({
+	...built,
+	findings: Arr.map(built.findings, (finding) => ({ ...finding, document }))
+})
+
 /**
- * Models one scheme node. An author-supplied scheme is judged by the same rules as a declared one;
- * only the document its findings and origin name differs.
+ * Models one scheme node. An author-supplied scheme, or one in another document of the set, is
+ * judged by the same rules as one the entry declares; only the document its findings and origin
+ * name differs.
  */
-const modelScheme = (name: string, site: Site, fields: SchemeFields): Built => {
-	const built = modelFields(name, site, fields)
+const modelScheme = (name: string, site: Site, fields: SchemeFields): Built =>
+	inDocument(site.document, modelFields(name, site, fields))
 
-	return site.source === "spec"
-		? built
-		: {
-				...built,
-				findings: Arr.map(built.findings, (finding) => ({ ...finding, document: site.document }))
-			}
-}
-
-const buildScheme = (resolution: Resolution, name: string, pointer: JsonPointer): Built => {
-	const target = follow(resolution, { document: resolution.document, pointer })
+/** The spec scheme `name` at `pointer` of `document`, after its `$ref` chain. */
+const buildScheme = (
+	resolution: Resolution,
+	name: string,
+	document: DocumentUri,
+	pointer: JsonPointer
+): Built => {
+	const target = follow(resolution, { document, pointer })
 	const read = Option.flatMap(nodeOption(resolution, target), (json) =>
 		Result.getSuccess(schemeFields(json))
 	)
 
 	return Option.match(read, {
-		onNone: () => invalidScheme(pointer),
+		onNone: () => inDocument(document, invalidScheme(pointer)),
 		onSome: (fields) =>
-			modelScheme(
-				name,
-				{ document: resolution.document, line: resolution.line, pointer, source: "spec" },
-				fields
-			)
+			modelScheme(name, { document, line: resolution.line, pointer, source: "spec" }, fields)
 	})
+}
+
+/**
+ * A scheme a 3.2 requirement name reaches as a URI outside the entry's components (SEC-10): where
+ * it stands in the set and the name it is modelled under.
+ */
+interface Reached {
+	readonly document: DocumentUri
+	readonly name: string
+	readonly pointer: JsonPointer
+}
+
+/** The `<name>` of a key at `/components/securitySchemes/<name>` of its document. */
+const componentToken = (key: CanonicalKey): string | undefined => {
+	const tokens = Result.getOrUndefined(parsePointerResult(key.pointer))
+
+	return tokens?.length === 3 && tokens[0] === "components" && tokens[1] === "securitySchemes"
+		? tokens[2]
+		: undefined
+}
+
+/**
+ * The requirement names of the root list, each operation's list and the author config's
+ * requirement, in that order.
+ */
+const requirementNames = (
+	resolution: Resolution,
+	author: AuthorConfigSource | undefined
+): readonly string[] => {
+	const namesOf = (list: Option.Option<Json>): readonly string[] =>
+		Arr.flatMap(Arr.filter(listOf(list), isObject), Record.keys)
+	const operations = Arr.flatMap(pathItems(resolution), (item) => operationsOf(resolution, item))
+
+	return [
+		...namesOf(rootMember(resolution, "security")),
+		...Arr.flatMap(operations, (operation) => namesOf(Record.get(operation.node, "security"))),
+		...Arr.flatMap(author?.config.security?.add?.requirement ?? [], Record.keys)
+	]
+}
+
+/**
+ * How the requirement names that reach a scheme as 3.2 URIs (`securitySchemeKey`) are read: `byUri`
+ * maps each to the name of the scheme it reaches, and `reached` lists the schemes outside the
+ * entry's components, modelled after the declared ones, each once, in the order the names first
+ * reach it. An entry component is named by its component name, which off 3.2 is the only scheme a
+ * name reaches. Any other scheme takes its own component name when it stands at
+ * `/components/securitySchemes/<name>` of its document and no scheme is declared or added under it,
+ * no requirement writes it and no earlier scheme took it; else the URI as first written, which no
+ * declared scheme's name can be (SEC-10/uri-like-name).
+ */
+const reachedSchemes = (
+	resolution: Resolution,
+	taken: ReadonlySet<string>,
+	written: readonly string[]
+): { readonly byUri: ReadonlyMap<string, string>; readonly reached: readonly Reached[] } => {
+	const used = new Set([...taken, ...written])
+	const byKey = new Map<string, Reached>()
+	const byUri = new Map<string, string>()
+	for (const name of written) {
+		const key = securitySchemeKey(resolution, name)
+		const tokens = Option.flatMap(key, (found) =>
+			Result.getSuccess(parsePointerResult(found.pointer))
+		)
+		if (taken.has(name) || Option.isNone(key) || Option.isNone(tokens)) {
+			continue
+		}
+
+		const own = componentToken(key.value)
+		if (key.value.document === resolution.document && own !== undefined) {
+			byUri.set(name, own)
+			continue
+		}
+
+		const chosen =
+			byKey.get(keyOf(key.value))?.name ?? (own !== undefined && !used.has(own) ? own : name)
+		used.add(chosen)
+		byKey.set(keyOf(key.value), {
+			document: key.value.document,
+			name: chosen,
+			pointer: formatPointer(tokens.value)
+		})
+		byUri.set(name, chosen)
+	}
+
+	return { byUri, reached: Arr.fromIterable(byKey.values()) }
 }
 
 /**
@@ -624,8 +719,10 @@ const unresolvedCodes: ReadonlySet<string> = new Set([
  * recorded for help only; its token acquisition is refused at element scope (D-SEC1), and a scheme
  * whose every flow is refused stays usable (design 10.4). With
  * `author`, the schemes of `security.add` follow the declared ones, marked `author-supplied`; a
- * name that is also declared is refused at document scope and the declared scheme stays.
- * `checkFindings` are the spec-text check findings of the run; a requirement name they refuse as
+ * name that is also declared is refused at document scope and the declared scheme stays. On 3.2
+ * a scheme a requirement names as a URI outside the entry's components, in another document of
+ * the set among them, is modelled after the declared ones (`reachedSchemes`). `checkFindings` are
+ * the spec-text check findings of the run; a requirement name they refuse as
  * unresolved gets no second diagnostic from `normalizeSecurityPolicy`.
  */
 export const normalizeSecuritySchemes = Effect.fnUntraced(function* normalizeSecuritySchemes(
@@ -650,10 +747,20 @@ export const normalizeSecuritySchemes = Effect.fnUntraced(function* normalizeSec
 	const built = Arr.map(names, (name): Built => {
 		const pointer = formatPointer(["components", "securitySchemes", name])
 
-		return refused.has(pointer) ? { findings: [] } : buildScheme(resolution, name, pointer)
+		return refused.has(pointer)
+			? { findings: [] }
+			: buildScheme(resolution, name, resolution.document, pointer)
 	})
+	const uris = reachedSchemes(
+		resolution,
+		new Set([...names, ...Record.keys(author?.config.security?.add?.schemes ?? {})]),
+		requirementNames(resolution, author)
+	)
+	const reached = Arr.map(uris.reached, (scheme) =>
+		buildScheme(resolution, scheme.name, scheme.document, scheme.pointer)
+	)
 	const extra = addedSchemes(new Set(names), author, resolution.line)
-	const all = [...built, ...extra.built]
+	const all = [...built, ...reached, ...extra.built]
 	const diagnostics = yield* Effect.forEach(
 		Arr.flatMap(all, (one) => one.findings),
 		(finding) => toDiagnostic(resolution, finding)
@@ -666,6 +773,7 @@ export const normalizeSecuritySchemes = Effect.fnUntraced(function* normalizeSec
 			: { document: author.configDocument, requirement }
 
 	return {
+		byUri: uris.byUri,
 		checkRefused: new Set(
 			Arr.map(
 				Arr.filter(
@@ -694,6 +802,21 @@ export const normalizeSecuritySchemes = Effect.fnUntraced(function* normalizeSec
 							]
 						]
 					: []
+			),
+			...Arr.flatMap(
+				uris.reached,
+				(scheme, index): readonly (readonly [string, UnusableScheme])[] =>
+					reached[index]?.scheme === undefined
+						? [
+								[
+									scheme.name,
+									{
+										origin: { document: scheme.document, pointer: scheme.pointer },
+										source: "spec"
+									}
+								]
+							]
+						: []
 			),
 			...Arr.flatMap(extra.names, (name, index): readonly (readonly [string, UnusableScheme])[] =>
 				author !== undefined && !names.includes(name) && extra.built[index]?.scheme === undefined
@@ -748,24 +871,6 @@ const lookupOf = (schemes: SchemeNormalization): Lookup => ({
 		)
 	}
 })
-
-/**
- * A 3.2 requirement name that is not a component name resolves as a URI inside the set
- * (`securitySchemeKey`). The result is the component name it reaches, or undefined when it reaches
- * nothing that is a component.
- */
-const uriComponentName = (resolution: Resolution, name: string): string | undefined => {
-	const key = securitySchemeKey(resolution, name)
-	if (Option.isNone(key)) {
-		return undefined
-	}
-
-	const tokens = Result.getOrUndefined(parsePointerResult(key.value.pointer))
-
-	return tokens?.length === 3 && tokens[0] === "components" && tokens[1] === "securitySchemes"
-		? tokens[2]
-		: undefined
-}
 
 interface Source {
 	readonly pointer: JsonPointer
@@ -914,7 +1019,7 @@ const judge = (
 	const reached = new Map<string, SecurityScheme>()
 	for (const [name, scopes] of entries) {
 		const exact = byName.has(name) || unusable.has(name)
-		const resolved = exact ? name : (uriComponentName(resolution, name) ?? name)
+		const resolved = exact ? name : (schemes.byUri.get(name) ?? name)
 		const declared = byName.get(resolved)
 		if (declared !== undefined) {
 			used.push({ scheme: resolved, scopes })

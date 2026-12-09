@@ -1882,7 +1882,7 @@ export const mappingTarget = (
 
 /**
  * The Security Scheme a requirement names: an entry component name, else on 3.2 a URI resolved
- * against the entry's base to a node of the entry (SEC-10).
+ * against the entry's base to a node of any document of the set (SEC-10).
  */
 export const securitySchemeKey = (
 	resolution: Resolution,
@@ -1890,10 +1890,7 @@ export const securitySchemeKey = (
 ): Option.Option<CanonicalKey> =>
 	Option.orElse(componentNamed(resolution, "securitySchemes", name), () =>
 		resolution.line === "3.2"
-			? Option.filter(
-					componentByUri(resolution, resolution.document, name),
-					(key) => key.document === resolution.document
-				)
+			? componentByUri(resolution, resolution.document, name)
 			: Option.none()
 	)
 
