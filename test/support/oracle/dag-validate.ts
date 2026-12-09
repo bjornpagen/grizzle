@@ -3195,11 +3195,6 @@ interface Signature {
 	readonly result: Carrier
 }
 
-/** The exact carrier an exact overload computes in, by what it yields (ir/scalar.ts ExactType). */
-const exactCarriers = { integer: "exactInteger", money: "exactMoney" } as const satisfies Readonly<
-	Record<string, Carrier>
->
-
 /**
  * The operand and result carriers an overload is of, read off the registry: the binary coercion's, its operand's
  * carrier kept; a range-polymorphic overload's by its code at its range carrier; a listed overload's operands, positional
@@ -3247,7 +3242,7 @@ const signatureOf = (op: OpId, args: ReadonlyArray<TableExpr>): Signature | unde
 	const declared =
 		operands.kind === "positional" ? operands.carriers : Arr.map(args, () => operands.element)
 	if (totality.kind === "exact") {
-		const exact = exactCarriers[totality.yields]
+		const exact = native.result
 		return { operands: Arr.map(declared, (c) => [c, exact]), result: exact }
 	}
 	return { operands: Arr.map(declared, (c) => [c]), result: native.result }

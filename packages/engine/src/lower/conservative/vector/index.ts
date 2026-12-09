@@ -230,6 +230,7 @@ export const lowerVectorOp = (
 		case "zoneLibrary":
 		case "epochDay":
 		case "dateOfEpochDay":
+		case "dateOfText":
 		case "canonical":
 		case "searchPart":
 		case "textSearch":

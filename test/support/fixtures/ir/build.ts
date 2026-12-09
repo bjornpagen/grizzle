@@ -546,8 +546,8 @@ export class Ir {
 		const [first] = types
 		const digits = Arr.reduce(types, 1, (sum, t) => sum + (familyDigits(baseOf(t)) ?? 0))
 		const result: ScalarType =
-			native.totality.kind === "exact"
-				? exactType(native.totality.yields === "integer" ? "exactInteger" : "exactMoney", digits)
+			native.result === "exactInteger" || native.result === "exactMoney"
+				? exactType(native.result, digits)
 				: native.result === "numeric"
 					? numericOwnLimits
 					: isPlainCarrier(native.result)

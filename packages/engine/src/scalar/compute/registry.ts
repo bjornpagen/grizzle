@@ -64,8 +64,8 @@ export type IeeeOp = "add" | "sub" | "mul" | "div" | "sqrt" | "round"
  *   the digit bounds every numeric expression has (typing.ts), sign, char_length, octet_length, a bytes value's digest,
  *   range endpoints, widening casts;
  * - `exact`: integer or money arithmetic computed exactly: its value is an exact integer or exact money
- *   (ir/scalar.ts ExactType), never the overflowing native result, so the overload's catalog result is its PostgreSQL
- *   identity only, and SQL rendering computes it over its operands widened into the exact space
+ *   (ir/scalar.ts ExactType), its result, never the overflowing native result, so the overload's catalog entry is its
+ *   PostgreSQL identity only (exactly), and SQL rendering computes it over its operands widened into the exact space
  *   (lower/conservative/expr/total.ts exactForm);
  * - `ieee`: float arithmetic as IEEE 754 defines it but for a quotient by zero: overflow is ±Infinity, underflow the
  *   correctly rounded subnormal or the one zero, and the square root of a negative is NaN; a quotient by zero is the
@@ -81,13 +81,20 @@ export type IeeeOp = "add" | "sub" | "mul" | "div" | "sqrt" | "round"
  */
 type Totality =
 	| { readonly kind: "total" }
-	| { readonly kind: "exact"; readonly yields: "integer" | "money" }
+	| { readonly kind: "exact" }
 	| { readonly kind: "ieee"; readonly op: IeeeOp }
 	| { readonly kind: "requires"; readonly preconditions: NonEmptyReadonlyArray<Precondition> }
 
 const total: Totality = Object.freeze({ kind: "total" })
-const exactInteger: Totality = Object.freeze({ kind: "exact", yields: "integer" })
-const exactMoney: Totality = Object.freeze({ kind: "exact", yields: "money" })
+const exact: Totality = Object.freeze({ kind: "exact" })
+
+/**
+ * An overload of `native`'s PostgreSQL identity, its catalog entry and operands, computed exactly (Totality exact): its
+ * result is the exact family's, `result`, which its typing reads, never the native type the catalog states, which
+ * overflows.
+ */
+const exactly = (native: FixedOverload, result: "exactInteger" | "exactMoney"): FixedOverload =>
+	frozen({ ...native, result, totality: exact })
 const ieee = (op: IeeeOp): Totality => Object.freeze({ kind: "ieee", op })
 const requires = (preconditions: NonEmptyReadonlyArray<Precondition>): Totality =>
 	Object.freeze({ kind: "requires", preconditions: Object.freeze(preconditions) })
@@ -160,6 +167,8 @@ type Owner = "catalog" | "vector"
  * document's configuration and labelled by its weight, `setweight(to_tsvector('<configuration>'::regconfig, x), w)`
  * (searchPart, lower/conservative/search); a date's epoch day is its days after 1970-01-01, `x - '1970-01-01'::date`,
  * and the date of an epoch day the epoch plus its days, `'1970-01-01'::date + n` (dateEpochDay, dateOfEpochDayFrom); a
+ * date's parse is make_date over the text's year, month and day, never the STABLE `text::date` (fromText, sql/lexical.ts
+ * dateOfText); a
  * zone's wall clock at an instant is a call of the installation's library function over the instant and the zone's
  * name, the name read from its roster's names constant by its closed id's code, `<schema>.<wall>(t, (names())[z + 1])`
  * (zoneWall, lower/conservative/expr/index.ts zoneCall); and a match or a rank of a document reads a query's text parsed under the
@@ -193,6 +202,7 @@ type SqlForm =
 				| "utf16Length"
 				| "epochDay"
 				| "dateOfEpochDay"
+				| "dateOfText"
 	  }
 	| { readonly kind: "floatBits"; readonly from: "float4" | "float8" }
 	| { readonly kind: "library"; readonly fn: LibraryFn }
@@ -1613,24 +1623,24 @@ const endpoint = (
  *   of the value by definition; comparisons, hashing and casts are value-based.
  */
 const catalogOverloads = {
-	int2pl: infix("add", "+", "int2", "int2", exactInteger, "value"),
-	int2mi: infix("sub", "-", "int2", "int2", exactInteger, "value"),
-	int2mul: infix("mul", "*", "int2", "int2", exactInteger, "value"),
+	int2pl: exactly(infix("add", "+", "int2", "int2", exact, "value"), "exactInteger"),
+	int2mi: exactly(infix("sub", "-", "int2", "int2", exact, "value"), "exactInteger"),
+	int2mul: exactly(infix("mul", "*", "int2", "int2", exact, "value"), "exactInteger"),
 	int2mod: infix("mod", "%", "int2", "int2", divisor, "value"),
-	int2um: negation("int2", exactInteger),
-	"abs(smallint)": fnCall("abs", "abs", ["int2"], "int2", exactInteger, "value"),
-	int4pl: infix("add", "+", "int4", "int4", exactInteger, "value"),
-	int4mi: infix("sub", "-", "int4", "int4", exactInteger, "value"),
-	int4mul: infix("mul", "*", "int4", "int4", exactInteger, "value"),
+	int2um: exactly(negation("int2", exact), "exactInteger"),
+	"abs(smallint)": exactly(fnCall("abs", "abs", ["int2"], "int2", exact, "value"), "exactInteger"),
+	int4pl: exactly(infix("add", "+", "int4", "int4", exact, "value"), "exactInteger"),
+	int4mi: exactly(infix("sub", "-", "int4", "int4", exact, "value"), "exactInteger"),
+	int4mul: exactly(infix("mul", "*", "int4", "int4", exact, "value"), "exactInteger"),
 	int4mod: infix("mod", "%", "int4", "int4", divisor, "value"),
-	int4um: negation("int4", exactInteger),
-	"abs(integer)": fnCall("abs", "abs", ["int4"], "int4", exactInteger, "value"),
-	int8pl: infix("add", "+", "int8", "int8", exactInteger, "value"),
-	int8mi: infix("sub", "-", "int8", "int8", exactInteger, "value"),
-	int8mul: infix("mul", "*", "int8", "int8", exactInteger, "value"),
+	int4um: exactly(negation("int4", exact), "exactInteger"),
+	"abs(integer)": exactly(fnCall("abs", "abs", ["int4"], "int4", exact, "value"), "exactInteger"),
+	int8pl: exactly(infix("add", "+", "int8", "int8", exact, "value"), "exactInteger"),
+	int8mi: exactly(infix("sub", "-", "int8", "int8", exact, "value"), "exactInteger"),
+	int8mul: exactly(infix("mul", "*", "int8", "int8", exact, "value"), "exactInteger"),
 	int8mod: infix("mod", "%", "int8", "int8", divisor, "value"),
-	int8um: negation("int8", exactInteger),
-	"abs(bigint)": fnCall("abs", "abs", ["int8"], "int8", exactInteger, "value"),
+	int8um: exactly(negation("int8", exact), "exactInteger"),
+	"abs(bigint)": exactly(fnCall("abs", "abs", ["int8"], "int8", exact, "value"), "exactInteger"),
 	numeric_add: infix("add", "+", "numeric", "numeric", total, "value"),
 	numeric_sub: infix("sub", "-", "numeric", "numeric", total, "value"),
 	numeric_mul: infix("mul", "*", "numeric", "numeric", total, "value"),
@@ -1650,8 +1660,8 @@ const catalogOverloads = {
 	float8div: infix("div", "/", "float8", "float8", ieee("div"), "value"),
 	float8um: negation("float8", total),
 	"abs(double precision)": fnCall("abs", "abs", ["float8"], "float8", total, "value"),
-	cash_pl: infix("add", "+", "money", "money", exactMoney, "value"),
-	cash_mi: infix("sub", "-", "money", "money", exactMoney, "value"),
+	cash_pl: exactly(infix("add", "+", "money", "money", exact, "value"), "exactMoney"),
+	cash_mi: exactly(infix("sub", "-", "money", "money", exact, "value"), "exactMoney"),
 	cash_div_cash: infix("div", "/", "money", "float8", divisor, "value"),
 	"div(numeric,numeric)": fnCall(
 		"quot",
@@ -1681,10 +1691,22 @@ const catalogOverloads = {
 	),
 	"ceil(numeric)": fnCall("ceil", "ceil", ["numeric"], "numeric", total, "value"),
 	"floor(numeric)": fnCall("floor", "floor", ["numeric"], "numeric", total, "value"),
-	"gcd(integer,integer)": fnCall("gcd", "gcd", ["int4", "int4"], "int4", exactInteger, "value"),
-	"lcm(integer,integer)": fnCall("lcm", "lcm", ["int4", "int4"], "int4", exactInteger, "value"),
-	"gcd(bigint,bigint)": fnCall("gcd", "gcd", ["int8", "int8"], "int8", exactInteger, "value"),
-	"lcm(bigint,bigint)": fnCall("lcm", "lcm", ["int8", "int8"], "int8", exactInteger, "value"),
+	"gcd(integer,integer)": exactly(
+		fnCall("gcd", "gcd", ["int4", "int4"], "int4", exact, "value"),
+		"exactInteger"
+	),
+	"lcm(integer,integer)": exactly(
+		fnCall("lcm", "lcm", ["int4", "int4"], "int4", exact, "value"),
+		"exactInteger"
+	),
+	"gcd(bigint,bigint)": exactly(
+		fnCall("gcd", "gcd", ["int8", "int8"], "int8", exact, "value"),
+		"exactInteger"
+	),
+	"lcm(bigint,bigint)": exactly(
+		fnCall("lcm", "lcm", ["int8", "int8"], "int8", exact, "value"),
+		"exactInteger"
+	),
 	"gcd(numeric,numeric)": fnCall("gcd", "gcd", ["numeric", "numeric"], "numeric", total, "value"),
 	"lcm(numeric,numeric)": fnCall("lcm", "lcm", ["numeric", "numeric"], "numeric", total, "value"),
 	"power(numeric,numeric)": fnCall(
@@ -2258,7 +2280,8 @@ const fromMoney = <S extends "money" | "exactMoney", T extends "numeric" | "mone
  * A parse, the cast from text into a type with a lexical form (scalar/lexical.ts): PostgreSQL's input function of the
  * target over the text, an I/O conversion whose volatility is its input function's and textout's (nodeFuncs.c
  * check_functions_in_node, CoerceViaIO), IMMUTABLE for int2in, int4in, int8in, numeric_in, float8in and boolin, and
- * for a date make_date over the text's year, month and day, since date_in is STABLE (sql/lexical.ts). It is defined
+ * for a date make_date over the text's year, month and day, its own SQL form (dateOfText), since date_in is STABLE
+ * (sql/lexical.ts). It is defined
  * where the text is a member of the target's lexical form ("lexical"), which the lowering proves by language
  * inclusion.
  */
@@ -2269,10 +2292,9 @@ const fromText = <
 ): CastOpOf<"text", T> =>
 	Object.freeze({
 		...castOp("text", target, requires([lexical("target")]), "immutable", textCast),
-		catalog:
-			target === "date"
-				? dateOfTextCatalog
-				: { kind: "input" as const, target: catalogTypeName[target] }
+		...(target === "date"
+			? { sql: { kind: "dateOfText" } as const, catalog: dateOfTextCatalog }
+			: { catalog: { kind: "input" as const, target: catalogTypeName[target] } })
 	})
 
 /**
@@ -2393,11 +2415,6 @@ const castOverloads = castRows({
 	}
 })
 
-/**
- * Whether a cast node is the parse of a date text, which SQL spells as make_date over the text's parts, never as its
- * catalog cast `text::date`, whose input function is STABLE (sql/lexical.ts dateOfText).
- */
-export const isDateParse = (cast: OpId): boolean => cast === castOverloads.text.date.id
 
 /** Every cast by its source and target carriers, for a lookup by any pair. */
 const castTable: ReadonlyMap<Carrier, ReadonlyMap<Carrier, CastOp>> = (() => {

@@ -321,6 +321,7 @@ const registryForm = (
 				? call(sql.name, args)
 				: undefined
 		case "cast":
+		case "dateOfText":
 			return undefined
 		case "between":
 		case "in":

@@ -104,6 +104,7 @@ export const lowerSearchOp = (
 		case "zoneLibrary":
 		case "epochDay":
 		case "dateOfEpochDay":
+		case "dateOfText":
 		case "canonical":
 			return refuseWith({
 				_tag: "UnsupportedOperation",

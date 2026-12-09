@@ -41,7 +41,7 @@ import { lowerSearchOp } from "#compiler/lower/conservative/search/index.ts"
 import { lowerVectorOp } from "#compiler/lower/conservative/vector/index.ts"
 import { closedLeaf } from "#compiler/runtime/write/fill.ts"
 import { hostOfLiteral } from "#compiler/scalar/compute/literal.ts"
-import { isDateParse, nativeOp } from "#compiler/scalar/compute/registry.ts"
+import { nativeOp } from "#compiler/scalar/compute/registry.ts"
 import { matchAre } from "#compiler/scalar/regex/admit.ts"
 import { moneyFractionDigits } from "#compiler/scalar/values/decimal.ts"
 import { hostOf } from "#compiler/scalar/values/identity.ts"
@@ -212,7 +212,7 @@ export const lowerScalar = (expr: ScalarExpr, site: ScalarSite): Expr => {
 			return lowerLiteral(site.names, expr.value, expr.type)
 		case "cast": {
 			const inner = lower(expr.args[0])
-			if (isDateParse(expr.cast)) {
+			if (nativeOp(expr.cast)?.sql.kind === "dateOfText") {
 				return dateOfText(inner, datePartSlices)
 			}
 			const ieee = ieeeForm(expr, [inner])

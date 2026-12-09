@@ -2533,16 +2533,14 @@ class Typing<R extends Refs> {
 	}
 
 	/**
-	 * The result type of a fixed-result operation: an exact overload's exact type, or an exact carrier's own, bounded by
-	 * its result's digits, which numeric operands always prove (settle); a numeric result a computed numeric of its
-	 * result's bounds; a text result text of no pattern, which every text meets; any other overload's registered result.
+	 * The result type of a fixed-result operation: an exact carrier's, an exact overload's among them (registry.ts
+	 * exactly), bounded by its result's digits, which numeric operands always prove (settle); a numeric result a computed
+	 * numeric of its result's bounds; a text result text of no pattern, which every text meets; any other overload's
+	 * registered result.
 	 */
 	resultType(op: FixedOp, bounds: Bounds | undefined): ScalarType {
 		const digits = (): number =>
 			(bounds ?? stopTerm(this.env.loc, { kind: "exactDigits", fn: op.fn })).digits
-		if (op.totality.kind === "exact") {
-			return exactType(op.totality.yields === "integer" ? "exactInteger" : "exactMoney", digits())
-		}
 		const r = op.result
 		return r === "exactInteger" || r === "exactMoney"
 			? exactType(r, digits())
