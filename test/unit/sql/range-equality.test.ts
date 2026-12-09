@@ -121,16 +121,16 @@ export const anAllenDisjunctIsReadByItsDescentWhereTheRangesAtomsRecheckIt = pro
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					'\t\t\t\t\t\tmatchOf(c.kind === "not" ? c.expr : c, written, "allen", kindOf, isRangeOperator)\n',
-				replacement: '\t\t\t\t\t\tmatchOf(c, written, "allen", kindOf, isRangeOperator)\n',
+					'\t\t\t\t\t\tmatchOf(c.kind === "not" ? c.expr : c, written, "allen", table, isRangeOperator)\n',
+				replacement: '\t\t\t\t\t\tmatchOf(c, written, "allen", table, isRangeOperator)\n',
 				why: "A NOT of the range's atom rechecks no descent: R read at (t && $3 AND NOT $3 &< t) OR t -|- $3 is read whole, though the NOT tests the candidates of t's descent."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					'\t\t\t\t\t\tmatchOf(c.kind === "not" ? c.expr : c, written, "allen", kindOf, isRangeOperator)\n',
+					'\t\t\t\t\t\tmatchOf(c.kind === "not" ? c.expr : c, written, "allen", table, isRangeOperator)\n',
 				replacement:
-					'\t\t\t\t\t\tmatchOf(c.kind === "not" ? c.expr : c, written, "allen", kindOf, servedOperand.allen)\n',
+					'\t\t\t\t\t\tmatchOf(c.kind === "not" ? c.expr : c, written, "allen", table, servedOperand.allen)\n',
 				why: "A recheck is an atom an index serves: R read at (t && $3 AND NOT $3 &< t) OR t -|- $3 is read whole, since range_ops serves no `&<` with the range second, though the atom tests t's candidates whichever operand t is: mask 3358's `A && B AND NOT B &< A`."
 			},
 			{

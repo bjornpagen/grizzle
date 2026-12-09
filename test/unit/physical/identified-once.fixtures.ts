@@ -189,12 +189,7 @@ const statementOf = (s: Stmt): PlStatement => {
 		case "perform":
 			return {
 				kind: "perform",
-				query: {
-					body: core([target(callOf(s.call))], [], undefined),
-					orderBy: [],
-					limit: undefined,
-					offset: undefined
-				}
+				query: core([target(callOf(s.call))], [], undefined)
 			}
 		case "raise":
 			return {

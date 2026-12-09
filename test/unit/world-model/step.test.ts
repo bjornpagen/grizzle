@@ -285,7 +285,7 @@ export const theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumb
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: `\t\t\tconst targets = delivered.map((c, at) => targetAs(col(written, c), \`c\${String(at + 1)}\`))\n\t\t\tthis.#delivered.set(alias, new Map(delivered.map((c, at) => [c, \`c\${String(at + 1)}\`])))\n`,
+					original: `\t\t\tconst targets = delivered.map((c, at) => targetAs(col(written, c), \`c\${String(at + 1)}\`))\n`,
 					replacement: "\t\t\tconst targets = delivered.map((c) => targetAs(col(written, c), c))\n",
 					why: 'A range\'s seeks deliver the table\'s own column names, the level reading them as it read the table: the installation audit refuses the derived table\'s column list, `"id"`, `"plan"`, no generated c<n>.'
 				},

@@ -42,7 +42,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, String as Str } from "effect"
 import { nameKey } from "#compiler/sql/ast.ts"
-import { bindSelect } from "#compiler/sql/bind.ts"
+import { bindSelect, bindStatement, keyedReads } from "#compiler/sql/bind.ts"
 import { col, keyedSet, select, table, target } from "#compiler/sql/build.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import { levelItems, planRequests, scannedItems } from "#compiler/sql/plan.ts"
@@ -84,6 +84,19 @@ import {
 	foldedInputStatement,
 	foldedTrueStatement,
 	literalPointStatement,
+	searchWorldRead,
+	excludedUnionStatement,
+	type FoldedTake,
+	foldedTakeStatement,
+	tidDeleteStatement,
+	joinedGroupsStatement,
+	laterComputedKeyStatement,
+	type WalkShape,
+	walkShapeStatement,
+	seekFilters,
+	sublinkCteStatement,
+	barrierReaderStatement,
+	splitFilterStatement,
 	orArmSearch,
 	orArms,
 	soughtArms,
@@ -598,8 +611,8 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\tconst entries = innerHoisted(this.#fixedLevel(among.entries, where, []), where)\n",
-				replacement: "\t\tconst entries = innerHoisted(among.entries, where)\n",
+					"\t\tconst hoisted = innerHoisted(this.#fixedLevel(entries, where, beside), where)\n",
+				replacement: "\t\tconst hoisted = innerHoisted(entries, where)\n",
 				why: "A reader's conjunct over a column its derived table fixes is pushed into the derived table, a filter over the column its binding fixes: page-keys' email window, the page's bound `number <= $2 AND (number < $2 OR number = $2 AND status > $3)` inside the probe of assignment at (child, number) = r86's, read in the filter of assignment_pk's index scan of the number it binds (Law 2)."
 			},
 			{
@@ -651,15 +664,14 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\t\t\t\t: orderedRequest(table, index, "take seek")\n',
-				replacement: '\t\t\t\t: orderedRequest(table, index, "join key")\n',
+				original: '\t\t\t\t"take seek"\n',
+				replacement: '\t\t\t\t"join key"\n',
 				why: "A probe of a group in its order, or of its last row, asks for a lookup of its group and order columns, each fixed by equality in any order, which an index of its order first and its group after serves: read through it, the probe reads every row of its group and sorts them for each row it is driven by, as replace-cost's counted family read its tags' last index for each tag it appended (10,300, 40,600 and 161,200 rows at 100, 200 and 400 tags, lane REDS5's diagnosis at main 83aaa65f), where the ordered seek reads one row."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					"\tconst leading = equated(false).filter((c) => !order.some((o) => o.column === c))\n",
-				replacement: "\tconst leading = equated(false).filter(() => false)\n",
+				original: "\tconst leading = unfixing.filter((c) => !begun.some((o) => o.column === c))\n",
+				replacement: "\tconst leading = unfixing.filter(() => false)\n",
 				why: "A vector's `=` leads no order: T's group at b and v probed in an order of a asks an ordered seek of b then a, which no index of v serves in that order, PostgreSQL reading v's order before a's and sorting above it for each driving row (serving's ordered probe of a vector's group at main 7c0c7d80)."
 			},
 			{
@@ -1370,15 +1382,17 @@ const assignments = <V>(n: number, domain: ReadonlyArray<V>): ReadonlyArray<Read
 /**
  * A read whose range its level also excludes at points reads the range minus the points, each value in one seek: a
  * level of T at `f = $1 AND b >= $2 [AND b <= $3]` and k of `b <> $n` (sql/bind.ts tableEntry, excludedPoint,
- * pointGaps) is read as the UNION ALL of k + 1 seeks, each an index range alone, no `<>` among its conditions, and for
- * every b, every f and every bound over four values and every point over them and NULL, equal points among them, a
- * row of T is in exactly one seek where its f is $1, its b in the range and at none of the points, every point not
- * NULL, and in none otherwise, as `b <> NULL` holds of no row; a range of no excluded point is one read.
+ * pointGaps) is read as the UNION ALL of k + 1 seeks, each an index range alone, no `<>` among its conditions and every
+ * condition its read's index condition, a gap's bound between two points (a sublink, an InitPlan's Param) among them,
+ * no filter beside it, and for every b, every f and every bound over four values and every point over them and NULL,
+ * equal points among them, a row of T is in exactly one seek where its f is $1, its b in the range and at none of the
+ * points, every point not NULL, and in none otherwise, as `b <> NULL` holds of no row; a range of no excluded point is
+ * one read.
  */
 export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexRangeAlone =
 	property.exhaust(
 		finite((source): ExcludedCase => ({
-			points: source.draw(element([0, 1, 2, 3] as const)),
+			points: source.draw(element([0, 1, 2, 3, 4] as const)),
 			upper: source.draw(element([false, true])),
 			valueFirst: source.draw(element([false, true]))
 		})),
@@ -1389,6 +1403,7 @@ export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexR
 				"one excluded point",
 				"two excluded points",
 				"three excluded points",
+				"four excluded points",
 				"a range of both sides",
 				"a point stated value first"
 			],
@@ -1404,7 +1419,9 @@ export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexR
 								? "one excluded point"
 								: drawn.points === 2
 									? "two excluded points"
-									: "three excluded points"
+									: drawn.points === 3
+										? "three excluded points"
+										: "four excluded points"
 					)
 					if (drawn.upper) {
 						c.note("a range of both sides")
@@ -1419,6 +1436,13 @@ export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexR
 					)
 					for (const seek of seeks) {
 						assert.ok(rangeAlone(seek), `each seek its index range alone\n${shown}`)
+					}
+					for (const filters of seekFilters(bound.statement)) {
+						assert.deepEqual(
+							filters,
+							[],
+							`each seek's conditions its read's index condition\n${shown}`
+						)
 					}
 					const domain = [0, 1, 2, 3]
 					const pointValues: ReadonlyArray<number | undefined> = [...domain, undefined]
@@ -1454,7 +1478,7 @@ export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexR
 				kind: "specification",
 				name: "the range's values but the points, none where a point is NULL, each row of T at its f in one seek"
 			},
-			box: "zero to three excluded points, a range of one side or both, each point stated either way, every b and bound over four values, every point over them and NULL",
+			box: "zero to four excluded points, a range of one side or both, each point stated either way, every b and bound over four values, every point over them and NULL",
 			kept: [],
 			kills: [
 				{
@@ -1485,9 +1509,18 @@ export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexR
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: '\t\t\t: nth([desc(binary("<>", point, point)), asc(point)], at)\n',
-					replacement: "\t\t\t: nth([asc(point)], at)\n",
-					why: "A seek between two points reads up to the next of them ordered NULLs last, not first: under the points 0, 2 and NULL the seek between the first two reads b at 1, a row `b <> NULL` holds of none."
+					original:
+						"\t\t\twhens: [{ when: and([present, eq(rankOf(j, v), lit.int(at, types.integer))]), result: v }],\n",
+					replacement:
+						"\t\t\twhens: [{ when: eq(rankOf(j, v), lit.int(at, types.integer)), result: v }],\n",
+					why: "A seek between two points reads between the points not NULL: under the points 0, 2 and NULL the seek between the first two reads b at 1, a row `b <> NULL` holds of none."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						'\t\t\t\t\t\t\t\twhens: [{ when: binary(k < j ? "<=" : "<", w, v), result: one }],\n',
+					replacement: '\t\t\t\t\t\t\t\twhens: [{ when: binary("<", w, v), result: one }],\n',
+					why: "Equal points take one rank, so no point holds the rank after theirs: under the points 0, 0 and 3 the seek above the second 0 is bounded by NULL, and b at 1 and 2 is read by no seek."
 				}
 			]
 		}
@@ -1898,8 +1931,8 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t\texcludedPoints(stated.flat(), written, b.column, fixed),\n",
-				replacement: "\t\t\t\t\texcludedPoints([], written, b.column, fixed),\n",
+				original: "\t\t\t\t\texcludedPoints(stated.flat(), written, b.column, table, fixed),\n",
+				replacement: "\t\t\t\t\texcludedPoints([], written, b.column, table, fixed),\n",
 				why: "A binding gates no point its level's conditions exclude: `g <> e` at `e = $1`, which the level reads `g <> $1` (Binder #fixedLevel), stays a filter beside g's binding, g read again at each row it reaches."
 			},
 			{
@@ -2099,6 +2132,459 @@ export const aPointTheRangesLiteralBoundHoldsOutSplitsNothing = property.exhaust
 					"\t\tfor (const p of points.filter((q) => q.outside)) {\n\t\t\ttake(p.conjunct, ...foldedText(true, p.conjunct))\n\t\t}\n",
 				replacement: "",
 				why: "A point the range holds out stays the read's filter: `b > 100 AND b <> 0` reads b in its index condition and again in its filter at each row the index finds (Law 2), a check the range already proves."
+			}
+		]
+	}
+)
+
+/**
+ * A split read's filter its seeks take reads the column it names in every seek (sql/bind.ts derivedEntry `columns`): a
+ * level of X at `k >= $1 AND k <> $2` beside `x.<c> + 1 < $3` is two seeks, each filtering the column c, whether c is
+ * `a` or `c1`, a field named as the generated c<n> the seeks deliver another column as.
+ */
+export const aSplitReadsFilterReadsTheColumnItNamesInEverySeek = property.exhaust(
+	finite((source) => source.draw(element(["a", "c1"] as const))),
+	{
+		needs: {},
+		situations: ["a filter of a", "a filter of c1"],
+		check: (_, c: Case<"a filter of a" | "a filter of c1">) => (filtered) =>
+			Effect.sync(() => {
+				const bound = bindSelect(splitFilterStatement(filtered), new AdviceScope(), catalog)
+				const seeks = seeksOf(bound.statement)
+				const shown = `x.${filtered} + 1 < $3\n${printStatement(bound.statement)}`
+				c.note(filtered === "a" ? "a filter of a" : "a filter of c1")
+				assert.equal(seeks.length, 2, shown)
+				for (const seek of seeks) {
+					assert.ok(
+						Arr.some(
+							seek,
+							(e) =>
+								e.kind === "binary" &&
+								e.op === "<" &&
+								e.left.kind === "binary" &&
+								e.left.left.kind === "column" &&
+								e.left.left.column === filtered
+						),
+						`each seek filters ${filtered}\n${shown}`
+					)
+				}
+			}),
+		oracle: { kind: "specification", name: "the filter of the column the statement names" },
+		box: "a filter of X's a, and of X's c1, a field named as a derived table's generated column",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\tconst pushed = pushedThrough(q, alias, c, (column) => names.indexOf(column), folds)\n",
+				replacement:
+					"\tconst pushed = pushedThrough(q, alias, c, (column) => selectColumns(q).indexOf(column), folds)\n",
+				why: "The filter is pushed into the seeks by the names they deliver, c1 for X's a: the filter of X's c1 filters a in every seek, and rows whose c1 + 1 < $3 fails are read."
+			}
+		]
+	}
+)
+
+/**
+ * A world view's read is shaped as its installation bound it, whatever its reader restricts (sql/bind.ts tableEntry
+ * `apart`): a body reading X at a search document's match beside a bound of its a reads the match alone, a fenced level
+ * of its own through X's GIN index, and so does its reader at `w.k = $1`, which keys X but passes no fence, a filter
+ * above the match, never a seek of X that its installed text holds no level for.
+ */
+export const aWorldViewsMatchReadApartIsReadApartUnderEveryRestrictionOfItsReader =
+	property.exhaust(finite(boolean), {
+		needs: {},
+		situations: ["a reader of no restriction", "a reader keying the view's table"],
+		check:
+			(_, c: Case<"a reader of no restriction" | "a reader keying the view's table">) =>
+			(restricted) =>
+				Effect.sync(() => {
+					const read = searchWorldRead(restricted)
+					const bound = bindSelect(read.statement, new AdviceScope(), read.catalog)
+					const shown = printStatement(read.statement)
+					c.note(restricted ? "a reader keying the view's table" : "a reader of no restriction")
+					const scans = Arr.flatMap(bound.plan.levels, (level) =>
+						Arr.map(levelItems(level), (item) => item.scan.kind)
+					)
+					assert.ok(
+						Arr.contains(scans, "bitmap"),
+						`X matched through its GIN index alone\n${shown}`
+					)
+				}),
+		oracle: { kind: "specification", name: "the installed body's levels, a match read apart" },
+		box: "a reader of the view at no condition and at its table's key",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\t\t\tshaping.kind === "search" &&\n',
+				replacement: '\t\t\t\taccess.kind === "search" &&\n',
+				why: "The reader's key equality makes X's read a seek, so the match is not read apart where the installation read it apart: the body bound again mints fewer names than its installation's, an internal compiler error refusing a lawful read."
+			}
+		]
+	})
+
+/**
+ * A world view's reader's qual passes its security barrier exactly where PostgreSQL's leakproofness check passes it
+ * (sql/bind.ts passesBarrier, leakFree; PostgreSQL 19's clauses.c contain_leaked_vars_walker): `w.wa = $1 + 1`, the
+ * view's column bare under the leakproof `=`, binds T's a, and `w.wa + 1 = $1`, the column under int4pl, which pg_proc
+ * holds leaky, stays above the barrier, a filter of the view's scan, so T's read asks no index of a or of a + 1.
+ */
+export const aWorldReadersQualOverAViewColumnUnderALeakyFunctionStaysAboveTheBarrier =
+	property.exhaust(finite(boolean), {
+		needs: {},
+		situations: ["the column bare", "the column under a leaky operator"],
+		check: (_, c: Case<"the column bare" | "the column under a leaky operator">) => (computed) =>
+			Effect.sync(() => {
+				const statement = barrierReaderStatement(computed)
+				const bound = bindSelect(statement, new AdviceScope(), catalog)
+				const shown = printStatement(statement)
+				c.note(computed ? "the column under a leaky operator" : "the column bare")
+				const sought = Arr.map(
+					Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
+					(r) => Arr.map(keysInOrder(r.keys), (k) => keyTermText(k.column))
+				)
+				assert.deepEqual(sought, computed ? [] : [["a"]], shown)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "PostgreSQL 19.0's contain_leaked_vars: a leaky function over a view's column keeps its qual above the barrier"
+		},
+		box: "a reader's equality of the view's column bare and under int4pl",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\tif (operands === undefined || !operands.every(leakFree)) {\n",
+				replacement: "\tif (operands === undefined) {\n",
+				why: "A qual of the view's column under int4pl is pushed past the barrier PostgreSQL keeps it above: T's read in the view's body is planned at the computed key a + 1, an index PostgreSQL never reads it through, and the qual reads every row of the view before a policy filters it."
+			}
+		]
+	})
+
+/**
+ * A sublink binds every FROM item it reads by the name the item is written under (sql/bind.ts walkedFacts, writtenOf),
+ * an unaliased CTE read by its CTE's name, so its conjunct's free qualifiers are its level's alone however the read is
+ * spelled: a take of T at a comparison with a sublink of a CTE at its b is planned the same whether the sublink names
+ * the CTE by an alias or by its name.
+ */
+export const aSublinksCteReadIsBoundByItsWrittenNameHoweverItIsSpelled = property.exhaust(
+	finite(boolean),
+	{
+		needs: {},
+		situations: ["the CTE read by its name", "the CTE read under an alias"],
+		check: (_, c: Case<"the CTE read by its name" | "the CTE read under an alias">) => (aliased) =>
+			Effect.sync(() => {
+				c.note(aliased ? "the CTE read under an alias" : "the CTE read by its name")
+				const plan = (spelled: boolean) =>
+					bindSelect(sublinkCteStatement(spelled), new AdviceScope(), catalog).plan
+				assert.deepEqual(plan(aliased), plan(true), printStatement(sublinkCteStatement(aliased)))
+			}),
+		oracle: {
+			kind: "universal",
+			name: "invariance: a read's plan is the same however its sublink spells a CTE read"
+		},
+		box: "a take of T at a comparison with a sublink of a CTE, the CTE read by its name and under an alias",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\t\tconst written = item.kind === "joins" ? undefined : writtenOf(item)\n',
+				replacement: '\t\t\tconst written = "alias" in item ? item.alias : undefined\n',
+				why: "An unaliased CTE read binds no name in its sublink, so the comparison reads the CTE as a free qualifier: it is no filter of T's walk alone, and the take walks T's (b, a) index past every row the comparison rejects, where the same take spelled with an alias is read in no order."
+			}
+		]
+	}
+)
+
+/**
+ * A take's walk binds nothing past its boundary, the first column of its walked order no `=` binds (sql/bind.ts walkOf,
+ * orderedIndex): `b IN ($1, $2) ORDER BY a, b` walks no index, its membership behind an unbounded a, which PostgreSQL
+ * reads by a skip scan, so it seeks b's values and sorts what they reach; a vector's `=`, whose column has one value in
+ * every row, leads the walk wherever the order names it, `v = $1 ORDER BY a, v` walking (v, a), and the walk's boundary
+ * is the column after it, so `v = $1 AND a > $2 ORDER BY v, a` walks (v, a) from the range's first entry, where reading
+ * the range and sorting it reads every row it matches.
+ */
+export const aTakesWalkBindsNoColumnPastItsBoundaryAndAVectorsEqualityLeadsIt = property.exhaust(
+	finite((source) => source.draw(element(["behind", "led", "named"] as const))),
+	{
+		needs: {},
+		situations: [
+			"a membership behind the order's first column",
+			"a vector's equality leading a range",
+			"a vector's equality the order names late"
+		],
+		check:
+			(
+				_,
+				c: Case<
+					| "a membership behind the order's first column"
+					| "a vector's equality leading a range"
+					| "a vector's equality the order names late"
+				>
+			) =>
+			(shape: WalkShape) =>
+				Effect.sync(() => {
+					c.note(
+						shape === "behind"
+							? "a membership behind the order's first column"
+							: shape === "led"
+								? "a vector's equality leading a range"
+								: "a vector's equality the order names late"
+					)
+					const statement = walkShapeStatement(shape)
+					const walks = Arr.map(
+						Arr.filter(
+							planRequests(bindSelect(statement, new AdviceScope(), catalog).plan),
+							(r) => r.use === "take seek"
+						),
+						(r) => Arr.map(keysInOrder(r.keys), (k) => keyTermText(k.column))
+					)
+					assert.deepEqual(walks, shape === "behind" ? [] : [["v", "a"]], printStatement(statement))
+				}),
+		oracle: {
+			kind: "specification",
+			name: "the walk's rule: equalities, then its boundary, nothing bound past it"
+		},
+		box: "a membership behind the order, a vector's equality leading a range, and one the order names late",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\tbound.every((b) => b.op === "=" || b.column === index.boundary)\n',
+				replacement:
+					'\t\tbound.every((b) => b.op === "=" || index.order.some((o) => o.column === b.column))\n',
+				why: "A membership of any column of the walk's order is its index condition: `b IN ($1, $2) ORDER BY a, b` walks (a, b), b behind an unbounded a, a skip scan's descent for each value of a until k rows are out."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\tconst leading = unfixing.filter((c) => !begun.some((o) => o.column === c))\n",
+				replacement:
+					"\tconst leading = unfixing.filter((c) => !stated.some((o) => o.column === c))\n",
+				why: "A vector's equality the order names late leads nothing: `v = $1 ORDER BY a, v` walks (a, v), its `=` behind an unbounded a, read by a skip scan."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\tboundary: walked.find((o) => !unfixing.includes(o.column))?.column\n",
+				replacement: "\t\tboundary: walked[leading.length]?.column\n",
+				why: "The walk's boundary is the vector its `=` binds where the order begins with it: `v = $1 AND a > $2 ORDER BY v, a` ranges a, a key the walk does not start at, so it reads the range and sorts every row it matches."
+			}
+		]
+	}
+)
+
+/**
+ * A read's one computed key of a value no bound sizes is chosen among the equalities bound before its scan alone
+ * (sql/bind.ts withComputedKeys, comparedSideOf, ScanScope): T beside S after it at `t.b::text = $1` and
+ * `t.a::text = s.w::text` is sought at b's text, its level's placeholder, where a's, the least text but equated with
+ * the later S, which binds nothing of T's scan, took the one key and left T read whole beside both as filters.
+ */
+export const aLaterItemsEqualityClaimsNoComputedKeyOfARead = property.exhaust(
+	finite((source) => source.draw(element([0] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => () =>
+			Effect.sync(() => {
+				const statement = laterComputedKeyStatement()
+				const sought = Arr.map(
+					Arr.filter(
+						planRequests(bindSelect(statement, new AdviceScope(), catalog).plan),
+						(r) => r.relation === "T"
+					),
+					(r) => Arr.map(keysInOrder(r.keys), (k) => keyTermText(k.column))
+				)
+				assert.deepEqual(sought, [['("b"::"pg_catalog"."text")']], printStatement(statement))
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the computed key of the equality bound before the scan"
+		},
+		box: "one level of T beside a later S at two computed texts",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\t\t[tier(own, true), tier(own, false), tier(armed, true), tier(armed, false)],\n",
+				replacement:
+					"\t\t\t[[...tier(own, true), ...tier(own, false)], [...tier(armed, true), ...tier(armed, false)]],\n",
+				why: "The later S's equality claims T's one unsized computed key, a's the least text: b's equality is a filter, and T is read whole at every row beside both."
+			}
+		]
+	}
+)
+
+/**
+ * A derived table's level reads an inner join's ON as it reads its WHERE (sql/bind.ts derivedEntry `pools`), as a
+ * stored read's does: T joined to S's groups at `g.k = t.b` reads each row's one group, S sought at its key, whether
+ * the join states the condition in its ON or the level in its WHERE, where the ON's was a hash join of every group.
+ */
+export const aDerivedTablesJoinConditionBindsItWhereverTheFromStatesIt = property.exhaust(
+	finite(boolean),
+	{
+		needs: {},
+		situations: ["the condition in the level's WHERE", "the condition in the join's ON"],
+		check:
+			(_, c: Case<"the condition in the level's WHERE" | "the condition in the join's ON">) =>
+			(inOn) =>
+				Effect.sync(() => {
+					c.note(inOn ? "the condition in the join's ON" : "the condition in the level's WHERE")
+					const statement = joinedGroupsStatement(inOn)
+					const sought = Arr.map(
+						planRequests(bindSelect(statement, new AdviceScope(), catalog).plan),
+						(r) => [r.relation, ...Arr.map(keysInOrder(r.keys), (k) => keyTermText(k.column))]
+					)
+					assert.deepEqual(sought, [["S", "k"]], printStatement(statement))
+				}),
+		oracle: {
+			kind: "specification",
+			name: "each row's group read at its key, the condition stated anywhere"
+		},
+		box: "T joined to S's groups, the condition in the WHERE and in the ON",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\tconst pools = entry.join === "left" ? [ons] : [where, ons]\n',
+				replacement: '\t\tconst pools = entry.join === "left" ? [ons] : [where]\n',
+				why: "An inner join's ON is no condition of its derived table's level: the groups joined ON g.k = t.b are derived whole and hashed, every group of S, where the same condition in the WHERE reads each row's one group at S's key."
+			}
+		]
+	}
+)
+
+/**
+ * A write's target its condition states at a tuple id is read at that tid alone (sql/bind.ts written `atTid`): a DELETE
+ * of T at `t.ctid = $1`, an upkeep's removal of a stale row, is planned as a TID scan of T, one heap fetch, never
+ * through an index or whole.
+ */
+export const aWritesTargetAtATupleIdIsReadByItsTid = property.exhaust(
+	finite((source) => source.draw(element([0] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => () =>
+			Effect.sync(() => {
+				const bound = bindStatement(tidDeleteStatement, new AdviceScope(), catalog, keyedReads)
+				const scans = Arr.flatMap(bound.plan.levels, (level) =>
+					Arr.map(scannedItems(level), (item) => item.scan.kind)
+				)
+				assert.deepEqual(scans, ["tid"], printStatement(bound.statement))
+			}),
+		oracle: { kind: "specification", name: "a write's target read at its tid by a TID scan" },
+		box: "one DELETE of T at a tuple id",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					'\t\t\t\t: where\n\t\t\t\t\t\t.map((c) => bindingOf(c, written, catalogTable))\n\t\t\t\t\t\t.find((b): b is Equality => b?.op === "=" && b.column === tupleId)\n',
+				replacement: "\t\t\t\t: undefined\n",
+				why: "A write's target its condition states at a tuple id is read whole: T is read by a Seq Scan for its one row at $1, where a TID scan fetches it."
+			}
+		]
+	}
+)
+
+/**
+ * A conjunct that excludes every arm of the derived table it reads is no conjunct of its query (sql/bind.ts pushedInto
+ * `noRow`): U beside the UNION of T's a headed 1 and S's k headed 2 at `d.h = 3` compiles, the conjunct its reader's
+ * filter, where pushed in it would leave PostgreSQL a query of no row and no read the advice names.
+ */
+export const aConjunctExcludingEveryArmOfADerivedTableStaysItsReadersFilter = property.exhaust(
+	finite((source) => source.draw(element([0] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => () =>
+			Effect.sync(() => {
+				const bound = bindSelect(excludedUnionStatement(), new AdviceScope(), catalog)
+				const shown = printStatement(bound.statement)
+				assert.ok(Str.includes('WHERE "r2"."h" = 3')(shown), shown)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a conjunct that excludes every arm stays its reader's filter"
+		},
+		box: "one read beside a union its conjunct excludes every arm of",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\treturn pushed === noRow ? undefined : pushed\n",
+				replacement:
+					'\treturn pushed === noRow ? defect("a conjunct excludes every row of the query it reads") : pushed\n',
+				why: "A conjunct that leaves a derived table's query no row is refused as an internal compiler error, where a provably empty read compiles: U beside a union its conjunct excludes every arm of dies in the binding."
+			}
+		]
+	}
+)
+
+/**
+ * A take folds the fenced projection it reads into its own core (sql/bind.ts takenThrough, foldOf): an ordered take of
+ * k of a plain projection, an ordered take of one row of a DISTINCT projection, its DISTINCT dropped (the first row of
+ * any order is a distinct one), and a take of one row in no order of it, each reads T itself at its level, no derived
+ * table, so its LIMIT reaches the stored read it takes, where the fence kept PostgreSQL reading every row behind it.
+ */
+export const aTakeFoldsTheFencedProjectionItReads = property.exhaust(
+	finite((source) => source.draw(element(["ordered", "distinct", "unordered"] as const))),
+	{
+		needs: {},
+		situations: [
+			"an ordered take of k",
+			"an ordered take of one of a DISTINCT",
+			"a take of one in no order"
+		],
+		check:
+			(
+				_,
+				c: Case<
+					| "an ordered take of k"
+					| "an ordered take of one of a DISTINCT"
+					| "a take of one in no order"
+				>
+			) =>
+			(shape: FoldedTake) =>
+				Effect.sync(() => {
+					c.note(
+						shape === "ordered"
+							? "an ordered take of k"
+							: shape === "distinct"
+								? "an ordered take of one of a DISTINCT"
+								: "a take of one in no order"
+					)
+					const bound = bindSelect(foldedTakeStatement(shape), new AdviceScope(), catalog)
+					const body = bound.statement.body
+					const items: ReadonlyArray<string> =
+						body.kind === "core" ? Arr.map(body.from, (item) => item.kind) : [body.kind]
+					assert.deepEqual(items, ["read"], printStatement(bound.statement))
+				}),
+		oracle: {
+			kind: "specification",
+			name: "the take's core reads the stored table its projection reads"
+		},
+		box: "a plain projection under an ordered take of k, a DISTINCT one under ordered and unordered takes of one",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\t\t? takenThrough(text, stated.orderBy, oneRowLimit(limit.expr))\n",
+				replacement: "\t\t\t\t\t? undefined\n",
+				why: "An ordered take's fenced projection stands between its ORDER BY and T's read: PostgreSQL reads every row of T at f and sorts them for the first k."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\tif (one && plain) {\n\t\treturn "oneRow"\n',
+				replacement: "\tif (one) {\n\t\treturn undefined\n",
+				why: "A take of one row keeps the DISTINCT beneath it: T's every row at b is read, made distinct and sorted for the first."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\t\t\t\t: limit !== undefined && stated.orderBy.length === 0 && oneRowLimit(limit)\n",
+				replacement: "\t\t\t\t\t: false\n",
+				why: "A take of one row in no order folds nothing: the DISTINCT beneath its LIMIT 1 reads every row of T at b for its one."
 			}
 		]
 	}
@@ -3179,16 +3665,14 @@ export const aSeekWhoseEqualitiesHoldNoKeyReadsItsOrThroughTheOrsArmsItsEqualiti
 			kills: [
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original:
-						"\t\t\treturn access.keyed ? { arms: () => false, conjuncts: [] } : besideEach()\n",
-					replacement: "\t\t\treturn { arms: () => false, conjuncts: [] }\n",
+					original: "\t\t\t\t: besideEach()\n",
+					replacement: "\t\t\t\t: { arms: () => false, conjuncts: [] }\n",
 					why: "A seek offers no arms: T read at b = $5 beside e = $1 OR e > $3 is one index scan of b, whose filter reads the OR at every row at b = $5, where each arm's search answers b and e (fz2-find1's Index Only Scan by tick_0, the OR of an Allen mask's arms its filter)."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original:
-						"\t\t\treturn access.keyed ? { arms: () => false, conjuncts: [] } : besideEach()\n",
-					replacement: "\t\t\treturn besideEach()\n",
+					original: "\t\t\treturn holdsKey(table, new Set(access.eq.map((b) => b.column)))\n",
+					replacement: "\t\t\treturn false\n",
 					why: "A key lookup offers its arms: T read at a = $5 beside e = $1 OR e > $3 is two seeks of a's key, each reading the one row at a = $5 again, where one lookup finds it."
 				},
 				{
@@ -3382,14 +3866,13 @@ export const aFilteredTakeWalksEachSeekToItsRowsAndReadsInNoOrderWhereNothingBou
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original:
-						'\t\t\treturn c.op !== "=" && c.op !== "<>" && (bounds(left, right) || bounds(right, left))\n',
-					replacement: "\t\t\treturn false\n",
+					original: '\t\t\t\tc.op !== "=" &&\n\t\t\t\tc.op !== "<>" &&\n',
+					replacement: '\t\t\t\tfalse &&\n\t\t\t\tc.op !== "<>" &&\n',
 					why: "A page's seek bounds no walk: the page from `(b, a) > ($2, $3)` beside `e <> $1` reads T whole and sorts every row."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: '\t\treturn r?.key.term === "column" && bounds(r.keyed, r.value)\n',
+					original: "\t\treturn r !== undefined && bounds(r.key, r.value)\n",
 					replacement: "\t\treturn false\n",
 					why: "A bound of the walk's boundary bounds no walk: the take from `b > $2` beside `e <> $1` reads T whole and sorts every row."
 				}

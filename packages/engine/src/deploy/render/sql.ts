@@ -222,19 +222,14 @@ const zoneCheck = (zones: NonEmptyReadonlyArray<string>): PlBlock => {
 		body: [
 			{
 				kind: "perform",
-				query: {
-					body: core(
-						mapNonEmpty(zones, (zone) => ({
-							expr: call("timezone", [lit.text(zone, types.text), epoch]),
-							alias: undefined
-						})),
-						[],
-						undefined
-					),
-					orderBy: [],
-					limit: undefined,
-					offset: undefined
-				}
+				query: core(
+					mapNonEmpty(zones, (zone) => ({
+						expr: call("timezone", [lit.text(zone, types.text), epoch]),
+						alias: undefined
+					})),
+					[],
+					undefined
+				)
 			}
 		]
 	}

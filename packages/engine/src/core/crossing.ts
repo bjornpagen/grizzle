@@ -107,6 +107,41 @@ const offsetZeroIsBarrier = everyNode((node) => {
 	return { ...query, fence: "barrier" }
 })
 
+/**
+ * Each PERFORM's query its one core: before neon-r2 sql-bind#5 a PERFORM held the SELECT its keyword replaces as a body
+ * beside an ORDER BY, a LIMIT and an OFFSET (sql/ast.ts PlStatement `perform`), which every PERFORM grizzle wrote held
+ * empty, so its core is the whole of it; a recorded PERFORM of a tail is no PERFORM a grizzle wrote, refused.
+ */
+const performHoldsItsCore = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> => {
+	const tailed: Array<unknown> = []
+	const stepped = everyNode((node) => {
+		const query = node["query"]
+		if (node["kind"] !== "perform" || !isPlainRecord(query) || !Object.hasOwn(query, "body")) {
+			return node
+		}
+		const orderBy = query["orderBy"]
+		if (
+			!isList(orderBy) ||
+			orderBy.length > 0 ||
+			query["limit"] !== undefined ||
+			query["offset"] !== undefined
+		) {
+			tailed.push(query)
+			return node
+		}
+		return { ...node, query: query["body"] }
+	})(record)
+	return tailed.length > 0
+		? Result.err(
+				malformedArtifact(
+					"snapshot",
+					["perform", "query"],
+					"a PERFORM of one core, no ORDER BY, LIMIT or OFFSET"
+				)
+			)
+		: stepped
+}
+
 /** The member each lock kind names its unit or relation by (core/certificate.ts BorrowLock), by the kind. */
 const lockNamedBy: Readonly<Record<string, string>> = {
 	unit: "unit",
@@ -316,6 +351,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane L-LIFECYCLE3 added the statement kind revokeConnect (sql/ast.ts RevokeConnect), the login's CONNECT revoked right before its drafted DROP ROLE, which moved the record's type and no record: a committed snapshot holds a login's CREATE ROLE, never its drop, so no recorded statement is one",
 		step: unchanged
+	},
+	{
+		pin: "1d51c08b24d452f87007e6a0d5c2d034a2d72298",
+		from: "14:860c55cb06b60ba1477b6f6d0ffb807b22755797dbe4d54db198d8d849ee4a74",
+		to: "14:aa87edaf35c5abd3ab87419b492d31bd74946009a43372e5c98aed99124302a1",
+		change:
+			"lane R2-SQL-BIND (neon-r2 sql-bind#5) made a PERFORM hold its one core, its ORDER BY, LIMIT and OFFSET, which every recorded PERFORM held empty, gone",
+		step: performHoldsItsCore
 	}
 ]
 

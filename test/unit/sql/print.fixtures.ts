@@ -18,7 +18,6 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	Expr,
-	PerformQuery,
 	PlBlock,
 	PlDeclaration,
 	PlFunction,
@@ -102,21 +101,13 @@ const scan: Gen<SelectCore> = (s) =>
 		eq(col("r1", "select"), s.draw(textLiteral))
 	)
 
-/** A PERFORM's query: the scan, limited to one row or not. */
-const performQuery: Gen<PerformQuery> = (s) => ({
-	body: s.draw(scan),
-	orderBy: [],
-	limit: s.draw(boolean) ? lit.int(1, types.integer) : undefined,
-	offset: undefined
-})
-
 /** The options a RAISE may take, in the order it states them. */
 const raiseOptions = ["ERRCODE", "CONSTRAINT", "DETAIL"] as const
 
 /** A statement of one line: an assignment, a PERFORM, a RAISE without options, or a RETURN. */
 const oneLineStatement: Gen<PlStatement> = weighted([
 	[2, (s) => ({ kind: "assign", target: "t", value: s.draw(textLiteral) })],
-	[2, (s) => ({ kind: "perform", query: s.draw(performQuery) })],
+	[2, (s) => ({ kind: "perform", query: s.draw(scan) })],
 	[1, (s) => ({ kind: "raise", message: s.draw(fragmentText), using: [] })],
 	[1, constant<PlStatement>({ kind: "return", value: lit.bool(true) })]
 ])

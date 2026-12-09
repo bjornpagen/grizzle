@@ -15,8 +15,8 @@ import type {
 	Expr,
 	Merge,
 	OperandSelect,
-	PerformQuery,
 	Select,
+	SelectCore,
 	SqlStatement,
 	With
 } from "#compiler/sql/ast.ts"
@@ -168,8 +168,17 @@ export class ReachOf {
 		return this
 	}
 
-	perform(q: PerformQuery): this {
-		return this.query(performedQuery(q))
+	/** A PERFORM's core, as the SELECT PL/pgSQL plans for it, its leading keyword SELECT. */
+	perform(q: SelectCore): this {
+		return this.query({
+			kind: "select",
+			with: undefined,
+			body: q,
+			orderBy: [],
+			limit: undefined,
+			offset: undefined,
+			fence: undefined
+		})
 	}
 
 	/**
@@ -205,14 +214,3 @@ export class ReachOf {
 		}
 	}
 }
-
-/** A PERFORM's query as the SELECT PL/pgSQL plans for it, its leading keyword SELECT. */
-const performedQuery = (q: PerformQuery): OperandSelect => ({
-	kind: "select",
-	with: undefined,
-	body: q.body,
-	orderBy: q.orderBy,
-	limit: q.limit,
-	offset: q.offset,
-	fence: undefined
-})

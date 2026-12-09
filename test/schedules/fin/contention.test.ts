@@ -50,9 +50,8 @@ export const inEveryInterleavingBothGrizzleAppendsAreAcceptedAndStoredAtDistinct
 		kills: [
 			{
 				file: "packages/engine/src/write/borrow/function.ts",
-				original: '\t\t\t\t\t\t\tresult: call("pg_advisory_xact_lock", [atWalk(idsParam)])',
-				replacement:
-					'\t\t\t\t\t\t\tresult: call("pg_advisory_xact_lock_shared", [atWalk(idsParam)])',
+				original: '\t\t\t\t\t\tresult: call("pg_advisory_xact_lock", [atWalk(idsParam)])',
+				replacement: '\t\t\t\t\t\tresult: call("pg_advisory_xact_lock_shared", [atWalk(idsParam)])',
 				why: "The borrow function takes an exclusive borrow's lock shared: both appends hold Owner's unit at owner 0 at once, wait together on the blocker's lock of Member, and after it commits read one count, so one append meets the other's slot and is refused, answering only on a second try."
 			}
 		]

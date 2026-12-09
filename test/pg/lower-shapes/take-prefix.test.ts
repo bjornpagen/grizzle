@@ -64,9 +64,9 @@ export const aTakeOrderedByOneReadsPrefixReadsItsLeadingTieGroupTimesItsJoin = p
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t\t\tif (ref?.table !== written || btreeColumn(table, ref.column) === undefined) {\n\t\t\t\t\tbreak\n",
+					"\t\t\t\tif (ref === undefined || btreeColumn(table, ref.column) === undefined) {\n\t\t\t\t\tbreak\n",
 				replacement:
-					"\t\t\t\tif (ref?.table !== written || btreeColumn(table, ref.column) === undefined) {\n\t\t\t\t\treturn undefined\n",
+					"\t\t\t\tif (ref === undefined || btreeColumn(table, ref.column) === undefined) {\n\t\t\t\t\treturn undefined\n",
 				why: "An ordered read asks its index only for an ORDER BY its read's columns cover whole: the first read is read whole, the product formed and sorted, n + n² rows past (t + 1) × (n + 1)."
 			},
 			{

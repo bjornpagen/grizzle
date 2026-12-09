@@ -10,6 +10,7 @@ import { exactParts } from "#compiler/core/decimal.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
 import type {
+	Delete,
 	Expr,
 	FromItem,
 	FromSource,
@@ -17,7 +18,6 @@ import type {
 	LevelAccess,
 	OperandBody,
 	OperandSelect,
-	OrderItem,
 	ProbedKey,
 	Select,
 	SelectCore
@@ -31,6 +31,7 @@ import {
 	selectColumns
 } from "#compiler/sql/ast.ts"
 import {
+	type BindColumn,
 	type BindTable,
 	type BindView,
 	type BoundStatement,
@@ -439,6 +440,35 @@ const tWhole: BindView = {
 	columns: new Map(Arr.map(["a", "b", "f", "v", "d"], (c) => [c, c] as const))
 }
 
+/**
+ * X(a, c1, k, s) keyed by k: a, c1 and k integers of many values each, one of them a field named as a derived table's
+ * generated column, `c1`; s a search document, which a GIN index serves.
+ */
+const xTable: BindTable = {
+	relation: "X",
+	columns: new Map<string, BindColumn>([
+		...Arr.map(
+			["a", "c1", "k"],
+			(f) =>
+				[
+					f,
+					{
+						kind: "scalar",
+						column: { kind: "field", field: f },
+						types: plain(types.integer),
+						holds: "many",
+						fixesOrder: true
+					}
+				] as const
+		),
+		["s", { kind: "search", column: { kind: "field", field: "s" }, types: plain(types.tsvector) }]
+	]),
+	keys: [["k"]],
+	hashRow: { kind: "none" },
+	digests: new Map(),
+	namedFamilies: new Map()
+}
+
 /** The tables of the catalog alone: what a world view's body is bound over. */
 const tablesOnly: ReadCatalog = {
 	table: (key) =>
@@ -450,7 +480,9 @@ const tablesOnly: ReadCatalog = {
 					? uTable
 					: key === nameKey({ schema: "app", name: "q" })
 						? qTable
-						: undefined,
+						: key === nameKey({ schema: "app", name: "x" })
+							? xTable
+							: undefined,
 	view: () => undefined,
 	fired: () => undefined,
 	domainContains: (sup, sub) =>
@@ -1443,6 +1475,7 @@ export type ExcludedFeature =
 	| "one excluded point"
 	| "two excluded points"
 	| "three excluded points"
+	| "four excluded points"
 	| "a range of both sides"
 	| "a point stated value first"
 
@@ -1451,7 +1484,7 @@ export type ExcludedFeature =
  * excluded points of b, `t.b <> $4`, `t.b <> $5`, ..., each stated value first, `$4 <> t.b`, where `valueFirst`.
  */
 export interface ExcludedCase {
-	readonly points: 0 | 1 | 2 | 3
+	readonly points: 0 | 1 | 2 | 3 | 4
 	readonly upper: boolean
 	readonly valueFirst: boolean
 }
@@ -1530,6 +1563,34 @@ export const seeksOf = (bound: Select): ReadonlyArray<ReadonlyArray<Expr>> => {
 	return item?.kind === "derived" && item.query.body.kind === "setOp"
 		? Arr.map(item.query.body.arms, bodyConditions)
 		: [[...conjunctsIn(body.where), ...levelConditions(body.from)]]
+}
+
+/**
+ * The filters each seek of a bound level of T states beside its read (`excludedStatement` bound, `seeksOf`): every
+ * conjunct of the WHERE of each core of each arm of the UNION ALL its FROM's derived table reads, through the derived
+ * tables each arm reads, none of them a condition of the read's access.
+ */
+export const seekFilters = (bound: Select): ReadonlyArray<ReadonlyArray<Expr>> => {
+	const filters = (q: OperandSelect): ReadonlyArray<Expr> => bodyFilters(q.body)
+	const bodyFilters = (body: OperandBody): ReadonlyArray<Expr> =>
+		body.kind === "select"
+			? filters(body)
+			: body.kind === "setOp"
+				? Arr.flatMap(body.arms, bodyFilters)
+				: [
+						...conjunctsIn(body.where),
+						...Arr.flatMap(body.from, (item) =>
+							item.kind === "derived" ? filters(item.query) : []
+						)
+					]
+	const body = bound.body
+	if (body.kind !== "core") {
+		return []
+	}
+	const [item] = body.from
+	return item?.kind === "derived" && item.query.body.kind === "setOp"
+		? Arr.map(item.query.body.arms, bodyFilters)
+		: [conjunctsIn(body.where)]
 }
 
 /** Whether `e` is the literal `false`, a condition no row meets. */
@@ -1666,9 +1727,7 @@ export type Valued = number | boolean | undefined | ReadonlyArray<number | undef
  * A direct evaluation of what a seek's conditions state of one row of T (its b `b`, its f the value $1 fixes) under the
  * placeholders `params` ($n the n-th, from $1), each column of a function's rows or a VALUES list's the value `rows`
  * holds under its alias: columns, placeholders, integer literals and casts of them, the comparison operators, AND,
- * LEAST and GREATEST of the arguments not NULL, the scalar subquery of the k-th row of a VALUES list in the order its
- * ORDER BY states (`keyOrder`), each value sorted as a record of it, since Array.prototype.sort moves an `undefined`
- * past every element and never hands it to its comparator, a searched CASE, NULLIF, an IN list, and an `= ANY` of an
+ * LEAST and GREATEST of the arguments not NULL, an integer sum, a searched CASE, NULLIF, an IN list, and an `= ANY` of an
  * array, a placeholder's or the ARRAY of the elements of an unnest its WHERE keeps.
  */
 export const evaluated = (
@@ -1714,27 +1773,6 @@ export const evaluated = (
 						? Math.min(acc, v)
 						: Math.max(acc, v)
 		)
-	}
-	if (e.kind === "subquery") {
-		const q = e.query
-		const from = q.body.kind === "core" ? q.body.from[0] : undefined
-		const offset = q.offset === undefined ? 0 : value(q.offset)
-		if (from?.kind !== "values" || typeof offset !== "number") {
-			throw new Error("a subquery of the k-th row of a VALUES list")
-		}
-		const sorted = Arr.sort(
-			Arr.map(from.rows, (row) => ({
-				point: row[0] === undefined ? undefined : value(row[0])
-			})),
-			Order.combineAll(
-				Arr.map(q.orderBy, (item) =>
-					Order.mapInput(keyOrder(item), (r: { readonly point: Valued }) =>
-						evaluated(item.expr, b, params, new Map([...rows, [from.alias, r.point]]))
-					)
-				)
-			)
-		)
-		return sorted[offset]?.point
 	}
 	if (e.kind === "case" && e.operand === undefined) {
 		return Option.match(
@@ -1782,41 +1820,14 @@ export const evaluated = (
 	}
 	const l = value(e.left)
 	const r = value(e.right)
+	if (e.op === "+") {
+		return typeof l === "number" && typeof r === "number" ? l + r : undefined
+	}
 	const compare = comparisons[e.op]
 	if (compare === undefined) {
 		throw new Error(`no operator ${e.op} in a seek`)
 	}
 	return typeof l === "number" && typeof r === "number" ? compare(l, r) : undefined
-}
-
-/**
- * The order an ORDER BY key `item` puts the values of its expression in, PostgreSQL's default for its direction:
- * integers by value and Booleans false first, ascending or descending, NULL (`undefined`) after every value ascending
- * and before every value descending.
- */
-const keyOrder = (item: OrderItem): Order.Order<Valued> => {
-	if (item.zeroSign !== undefined) {
-		throw new Error("no zero-sign key in an order of a VALUES list")
-	}
-	const ascending = item.direction === "ASC"
-	const byValue = ascending ? Order.Number : Order.flip(Order.Number)
-	return Order.make((l, r) => {
-		if (l === undefined || r === undefined) {
-			return l === r ? 0 : (l === undefined) === ascending ? 1 : -1
-		}
-		return byValue(ranked(l), ranked(r))
-	})
-}
-
-/** A key of an order of a VALUES list as a number: an integer itself, a Boolean 0 false and 1 true. */
-const ranked = (v: number | boolean | ReadonlyArray<number | undefined>): number => {
-	if (typeof v === "number") {
-		return v
-	}
-	if (typeof v === "boolean") {
-		return v ? 1 : 0
-	}
-	throw new Error("no array key in an order of a VALUES list")
 }
 
 /**
@@ -2078,6 +2089,29 @@ export const literalPointStatement = (point: 0 | 150): Select =>
 				binary("<>", col("t", "b"), lit.int(point, types.integer))
 			]),
 			"a level of T's ranged b, a literal point excluded"
+		)
+	)
+
+/**
+ * A level of X read at a range of its key k minus a point, `x.k >= $1 AND x.k <> $2`, which the binding splits into the
+ * seeks of the range's two gaps, beside a filter of X's column `filtered`, `x.<filtered> + 1 < $3`, which no seek's
+ * index binds: every seek reads it of the same column.
+ */
+export const splitFilterStatement = (filtered: "a" | "c1"): Select =>
+	select(
+		keyedSet(
+			[target(col("x", "a")), target(col("x", "c1"))],
+			[table("app", "x", "x")],
+			and([
+				binary(">=", col("x", "k"), param(1, types.integer)),
+				binary("<>", col("x", "k"), param(2, types.integer)),
+				binary(
+					"<",
+					binary("+", col("x", filtered), lit.int(1, types.integer)),
+					param(3, types.integer)
+				)
+			]),
+			"a level of X's ranged k, a point excluded, beside a filter of one column"
 		)
 	)
 
@@ -3993,4 +4027,264 @@ export const reachedOf = (bound: BoundStatement<Select>): Reached => {
 		}
 	}).statement(bound.statement)
 	return { probe, requests: requestsOf(bound.plan) }
+}
+
+/**
+ * A read of X's world view, `app.x_world`, whose body reads X at a search document's match beside a bound of its a,
+ * `x.s @@ plainto_tsquery('q') AND x.a > 0`, delivering k and a: read at `w.k = $1` where `restricted`, a leakproof
+ * equality PostgreSQL pushes past the view's barrier onto X's key, else at no condition.
+ */
+export const searchWorldRead = (
+	restricted: boolean
+): { readonly statement: Select; readonly catalog: ReadCatalog } => {
+	const definition = select(
+		keyedSet(
+			[target(col("x", "k")), target(col("x", "a"))],
+			[table("app", "x", "x")],
+			and([
+				binary("@@", col("x", "s"), call("plainto_tsquery", [lit.text("q", types.text)])),
+				binary(">", col("x", "a"), lit.int(0, types.integer))
+			]),
+			"X's world at a match"
+		)
+	)
+	const body = bindView(definition, 1, tablesOnly)
+	const view: BindView = {
+		kind: "world",
+		view: {
+			name: { schema: "app", name: "x_world" },
+			prepared: body.prepared,
+			ordinal: 1,
+			minted: body.minted,
+			columns: ["k", "a"],
+			leaky: new Set(),
+			instance: (k) => ({ name: { schema: "app", name: `x_world__${k}` }, ordinal: k })
+		}
+	}
+	return {
+		statement: select(
+			keyedSet(
+				[target(col("w", "a"))],
+				[table("app", "x_world", "w")],
+				restricted ? eq(col("w", "k"), param(1, types.integer)) : undefined,
+				"a reader of X's world"
+			)
+		),
+		catalog: {
+			...tablesOnly,
+			view: (key) => (key === nameKey({ schema: "app", name: "x_world" }) ? view : undefined)
+		}
+	}
+}
+
+/**
+ * A reader of T's world view at its column wa, which delivers T's a: `w.wa + 1 = $1` where `computed`, the view's
+ * column under int4pl, no leakproof function, else `w.wa = $1 + 1`, the column bare beside a computed placeholder.
+ */
+export const barrierReaderStatement = (computed: boolean): Select => {
+	const wa = col("w", "wa")
+	const one = lit.int(1, types.integer)
+	return select(
+		keyedSet(
+			[target(col("w", "wb"))],
+			[table("app", "t_world", "w")],
+			computed
+				? eq(binary("+", wa, one), param(1, types.integer))
+				: eq(wa, binary("+", param(1, types.integer), one)),
+			"a reader of T's world at wa"
+		)
+	)
+}
+
+/**
+ * A take of T in b's order, `ORDER BY b, a LIMIT $9`, at a comparison of its e with a sublink of the MATERIALIZED CTE
+ * `rv` of S's keys at its b, `t.e > (SELECT rv.k FROM rv WHERE rv.k = t.b)`, the sublink's FROM naming the CTE by an
+ * alias of its own, `rv AS y`, where `aliased`, else by its name alone.
+ */
+export const sublinkCteStatement = (aliased: boolean): Select => {
+	const reader = aliased ? "y" : "rv"
+	const orderBy = [asc(col("t", "b")), asc(col("t", "a"))]
+	return {
+		...select(
+			keyedSet(
+				[target(col("t", "a")), target(col("t", "b"))],
+				[table("app", "t", "t")],
+				binary(">", col("t", "e"), {
+					kind: "subquery",
+					query: operandSelect(
+						core(
+							[target(col(reader, "k"))],
+							[aliased ? cteRefAs("rv", "y") : cteRef("rv")],
+							eq(col(reader, "k"), col("t", "b"))
+						)
+					)
+				}),
+				"a take of T its e's comparison with a sublink of a CTE filters"
+			)
+		),
+		orderBy,
+		limit: orderedLimit("take seek", orderBy, param(9, types.bigint)),
+		with: {
+			recursive: false,
+			ctes: [
+				{
+					name: "rv",
+					materialized: "MATERIALIZED",
+					query: operandSelect(core([target(col("s", "k"))], [table("app", "s", "s")], undefined))
+				}
+			]
+		}
+	}
+}
+
+/**
+ * A take of T, `SELECT a FROM T WHERE <condition> ORDER BY <order> LIMIT $9`, of each walk the take seeks
+ * (`WalkShape`): `b IN ($1, $2) ORDER BY a, b`, a membership behind the order's first column (`behind`);
+ * `v = $1 AND a > $2 ORDER BY v, a`, a vector's equality leading the order before a range of its next column
+ * (`led`); `v = $1 ORDER BY a, v`, a vector's equality the order names after another column (`named`).
+ */
+export type WalkShape = "behind" | "led" | "named"
+
+/** The take of T of the walk `shape` (WalkShape). */
+export const walkShapeStatement = (shape: WalkShape): Select => {
+	const integer = (at: number) => param(at, types.integer)
+	const [where, order] =
+		shape === "behind"
+			? [isIn(col("t", "b"), [integer(1), integer(2)]), ["a", "b"]]
+			: shape === "led"
+				? [and([eq(col("t", "v"), integer(1)), binary(">", col("t", "a"), integer(2))]), ["v", "a"]]
+				: [eq(col("t", "v"), integer(1)), ["a", "v"]]
+	const orderBy = Arr.map(order, (c) => asc(col("t", c)))
+	return {
+		...select(
+			keyedSet([target(col("t", "a"))], [table("app", "t", "t")], where, "a take of T a walk reads")
+		),
+		orderBy,
+		limit: orderedLimit("take seek", orderBy, param(9, types.bigint))
+	}
+}
+
+/**
+ * A level of T beside S after it, `T, S WHERE t.b::text = $1 AND t.a::text = s.w::text`: two computed keys of T whose
+ * values no bound sizes, which a hash index holds one alone, the one of the least text, a's, equated with a column of S,
+ * the later item, and b's with a placeholder its level fixes.
+ */
+export const laterComputedKeyStatement = (): Select =>
+	select(
+		keyedSet(
+			[target(col("t", "a")), target(col("s", "k"))],
+			[table("app", "t", "t"), table("app", "s", "s")],
+			and([
+				eq(cast(col("t", "b"), types.text), param(1, types.text)),
+				eq(cast(col("t", "a"), types.text), cast(col("s", "w"), types.text))
+			]),
+			"T beside S at two computed texts, the least of them equated with S's"
+		)
+	)
+
+/**
+ * A read of T joined to S's groups by S's key, `g.k = t.b`, the groups a derived table PostgreSQL plans apart (its
+ * GROUP BY), the condition stated in the join's ON where `inOn`, `T JOIN (<groups>) AS g ON g.k = t.b`, else in the
+ * level's WHERE: pushed in, it binds S's key whole, so each row of T reads its one group.
+ */
+export const joinedGroupsStatement = (inOn: boolean): Select => {
+	const counted = operandSelect(
+		grouped(
+			core(
+				[target(col("s", "k")), targetAs(countStar(), "n")],
+				[table("app", "s", "s")],
+				undefined
+			),
+			[col("s", "k")]
+		)
+	)
+	const groups = derived(counted, "g", false)
+	const t = table("app", "t", "t")
+	const on = eq(col("g", "k"), col("t", "b"))
+	return select(
+		keyedSet(
+			[target(col("t", "a")), target(col("g", "n"))],
+			inOn
+				? [{ kind: "joins", first: t, steps: [{ kind: "on", source: groups, on }] }]
+				: [t, groups],
+			inOn ? undefined : on,
+			"a read of T joined to S's groups by S's key"
+		)
+	)
+}
+
+/** A DELETE of T at a tuple id `$1`, `DELETE FROM app.t AS t WHERE t.ctid = $1`: an upkeep's removal of one stale row. */
+export const tidDeleteStatement: Delete = {
+	kind: "delete",
+	with: undefined,
+	table: { schema: "app", name: "t" },
+	alias: "t",
+	using: [],
+	where: eq(col("t", "ctid"), param(1, types.tid)),
+	returning: []
+}
+
+/**
+ * A read of U beside the UNION of T's a headed 1 and S's k headed 2, a derived table fenced apart, at `d.h = 3`: a
+ * conjunct that excludes every arm of the query it reads.
+ */
+export const excludedUnionStatement = (): Select => {
+	const arm = (h: number, t: string, c: string) =>
+		keyedSet(
+			[targetAs(col(t, c), "x"), targetAs(lit.int(h, types.integer), "h")],
+			[table("app", t, t)],
+			undefined,
+			`${t}'s ${c} headed ${String(h)}`
+		)
+	const union = {
+		...operandSelect(setOperation("UNION", [arm(1, "t", "a"), arm(2, "s", "k")])),
+		fence: "apart" as const
+	}
+	return select(
+		keyedSet(
+			[target(col("d", "x"))],
+			[table("app", "u", "u"), derived(union, "d", false)],
+			eq(col("d", "h"), lit.int(3, types.integer)),
+			"U beside a union no arm of which its conjunct admits"
+		)
+	)
+}
+
+/** The shape of a take over a fenced projection (`foldedTakeStatement`). */
+export type FoldedTake = "ordered" | "distinct" | "unordered"
+
+/**
+ * A take of T's a through a fenced projection, `SELECT d.a FROM (<projection>) AS d`: an ordered take of k of a plain
+ * projection at f (`ordered`); an ordered take of one row of a DISTINCT projection at b (`distinct`); and a take of one
+ * row in no order of that DISTINCT projection (`unordered`).
+ */
+export const foldedTakeStatement = (shape: FoldedTake): Select => {
+	const inner =
+		shape === "ordered"
+			? keyedSet(
+					[target(col("t", "a")), target(col("t", "b"))],
+					[table("app", "t", "t")],
+					eq(col("t", "f"), param(1, types.smallint)),
+					"T at f"
+				)
+			: distinctCore(
+					[target(col("t", "a"))],
+					[table("app", "t", "t")],
+					eq(col("t", "b"), param(1, types.integer))
+				)
+	const projection = { ...operandSelect(inner), fence: "apart" as const }
+	const orderBy = shape === "unordered" ? [] : [asc(col("d", "a"))]
+	const count = shape === "ordered" ? param(9, types.bigint) : lit.int(1, types.bigint)
+	return {
+		...select(
+			keyedSet(
+				[target(col("d", "a"))],
+				[derived(projection, "d", false)],
+				undefined,
+				"a take of a projection"
+			)
+		),
+		orderBy,
+		limit: shape === "unordered" ? count : orderedLimit("take seek", orderBy, count)
+	}
 }

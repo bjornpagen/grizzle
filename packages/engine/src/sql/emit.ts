@@ -21,6 +21,7 @@ import {
 	bindSelect,
 	bindStatement,
 	type BoundStatement,
+	type CostChosen,
 	costChosenSelect,
 	costChosenStatement,
 	keyedReads,
@@ -126,7 +127,7 @@ const granted = <S extends BoundStatement>(
  * was bound from: the one place an EmittedSql is made, so its text is its bound statement's print.
  */
 const printedOf = <S extends SqlStatement>(
-	bound: BoundStatement<S>,
+	bound: BoundStatement<S> | CostChosen<S>,
 	nameMap: NameMap,
 	source: SqlStatement
 ): EmittedSql<S> => ({

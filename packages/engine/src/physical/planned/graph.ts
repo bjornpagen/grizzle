@@ -816,7 +816,7 @@ const outlineOf = (
 					return
 				}
 				case "perform":
-					query("perform", (t) => t.performQuery(s.query))
+					query("perform", (t) => t.core(s.query))
 					reach.perform(s.query)
 					return
 				case "modify":

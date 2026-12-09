@@ -58,7 +58,6 @@ import type {
 	OperandBody,
 	OperandSelect,
 	OrderItem,
-	PerformQuery,
 	PlBlock,
 	PlDeclaration,
 	PlStatement,
@@ -860,16 +859,6 @@ export class Transform {
 		return { ...s, with: w, body, orderBy, limit, offset }
 	}
 
-	performQuery(q: PerformQuery): PerformQuery {
-		const body = this.core(q.body)
-		const orderBy = this.orderItems(q.orderBy)
-		const limit = q.limit === undefined ? undefined : this.expr(q.limit)
-		const offset = q.offset === undefined ? undefined : this.expr(q.offset)
-		return body === q.body && orderBy === q.orderBy && limit === q.limit && offset === q.offset
-			? q
-			: { body, orderBy, limit, offset }
-	}
-
 	assignments(list: Assignments): Assignments {
 		return mapValues(list, (e) => this.expr(e))
 	}
@@ -1297,7 +1286,7 @@ export class Transform {
 				return query === s.query && body === s.body ? s : { ...s, query, body }
 			}
 			case "perform": {
-				const query = this.performQuery(s.query)
+				const query = this.core(s.query)
 				return query === s.query ? s : { ...s, query }
 			}
 			case "modify": {

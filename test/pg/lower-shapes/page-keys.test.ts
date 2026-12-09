@@ -210,7 +210,7 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 		{
 			file: "packages/engine/src/sql/bind.ts",
 			original:
-				'\t\t\t\t: {\n\t\t\t\t\t\tkind: "ordered",\n\t\t\t\t\t\tfixed: index.fixed,\n\t\t\t\t\t\tleading: index.leading,\n\t\t\t\t\t\torder: [c0, ...cs],\n\t\t\t\t\t\tuse: order.tag.use\n\t\t\t\t\t}\n',
+				'\t\t\t\t: {\n\t\t\t\t\t\tkind: "ordered",\n\t\t\t\t\t\tfixed: index.fixed,\n\t\t\t\t\t\tleading: index.leading,\n\t\t\t\t\t\torder: [c0, ...cs],\n\t\t\t\t\t\tboundary: index.boundary,\n\t\t\t\t\t\tuse: order.tag.use\n\t\t\t\t\t}\n',
 			replacement: "\t\t\t\t: undefined\n",
 			why: "A page seek resolves to the first occurrence holding the order's columns, the assignment, whose status is restricted beside it: no index of the status then the number is asked, and the driver's take of a rare status reads every newer sitting's status first."
 		},

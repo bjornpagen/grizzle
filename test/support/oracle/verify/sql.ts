@@ -1999,7 +1999,15 @@ class StatementAuditor {
 				return
 			case "perform":
 				this.at("query", () => {
-					embeddedSelect({ kind: "select", with: undefined, fence: undefined, ...statement.query })
+					embeddedSelect({
+						kind: "select",
+						with: undefined,
+						body: statement.query,
+						orderBy: [],
+						limit: undefined,
+						offset: undefined,
+						fence: undefined
+					})
 				})
 				return
 			case "wholeReads":

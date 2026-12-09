@@ -82,13 +82,6 @@ export const aOneRowWritesJudgeWorkAtCommitIsBoundedByItsDeltaHoweverManyRowsIts
 		],
 		kills: [
 			{
-				file: "packages/engine/src/sql/bind.ts",
-				original:
-					'\t\t\t\t: where\n\t\t\t\t\t\t.map((c) => bindingOf(c, written, catalogTable))\n\t\t\t\t\t\t.find((b): b is Equality => b?.op === "=" && b.column === tupleId)\n',
-				replacement: "\t\t\t\t: undefined\n",
-				why: "A write's target its condition states at a tuple id read whole: SessionLast's upkeep deletes each stale row of its table by a Seq Scan of it, every learner's row read for each, where a TID scan fetches the one row."
-			},
-			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original: '\t\t\t\twhere: eq(col("r1", "ctid"), col(ids, "c1")),\n',
 				replacement:
@@ -185,12 +178,6 @@ export const aSuccessorsUpkeepReadsOneRowPastTheCutForEachRowBeforeItHoweverMany
 				original: '\tconst dir = fn === "min" ? "asc" : "desc"\n',
 				replacement: '\tconst dir = fn === "min" ? "desc" : "asc"\n',
 				why: "A least fold read by the greatest row past its cut: each presentation's range ends at the sitting's last moment, a range covering every later presentation's."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t\t? takenThrough(text, stated.orderBy, oneRowLimit(limit.expr))\n",
-				replacement: "\t\t\t\t\t? undefined\n",
-				why: "The take's fenced pass-through projections stand between its ORDER BY and Moment's read again: PostgreSQL reads every moment of the session past the item and sorts them for the one past the cut, 24 rows where 8 bound the upkeep, growing with the session."
 			}
 		]
 	})
@@ -260,25 +247,6 @@ export const aFoldThatDerivesOneFactAtAUnitReadsOneRowOfItAtItsUpkeepHoweverMany
 				original: "\t\tconst witnessed = oneWitness(navigated)\n",
 				replacement: "\t\tconst witnessed = undefined\n",
 				why: "A rule deriving one fact at a unit read by all its rows: a sitting with an unsuspended visit re-derived from every visit of the sitting at each write, 18 pages at enter on the helper's sd6 row, where its first witness derives it."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t\t? takenThrough(text, stated.orderBy, oneRowLimit(limit.expr))\n",
-				replacement: "\t\t\t\t\t? undefined\n",
-				why: "The take's fenced pass-through projections stand between its ORDER BY and Moment's read again: PostgreSQL reads every moment of the session and sorts them for the last, 23 rows where 7 bound Latest's upkeep, growing with the session."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original: '\tif (one && plain) {\n\t\treturn "oneRow"\n',
-				replacement: "\tif (one) {\n\t\treturn undefined\n",
-				why: "A take of one row keeps the DISTINCT beneath it: Unmoved's witness reads every shown item of the session, each probed against Moment, and sorts their one distinct session for the first, 22 rows where 6 bound its upkeep, growing with the session, where the first unmoved item in Shown's key order is the witness."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original:
-					"\t\t\t\t\t: limit !== undefined && stated.orderBy.length === 0 && oneRowLimit(limit)\n",
-				replacement: "\t\t\t\t\t: false\n",
-				why: "A take of one row whose order is cut to no key folds nothing: Unmoved's witness, its pinned head's order cut away (logical/order.ts keyedPrefix), keeps the DISTINCT beneath its LIMIT 1, and its upkeep reads every shown item of the session, 23 rows where 7 bound it (GATE's census of main 1cb0ad04)."
 			}
 		]
 	})

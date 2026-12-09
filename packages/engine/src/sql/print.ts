@@ -77,7 +77,6 @@ import {
 	type OrderItem,
 	type PackConstant,
 	type PackLayout,
-	type PerformQuery,
 	type PlBlock,
 	type PlDeclaration,
 	type PlFunction,
@@ -2204,14 +2203,9 @@ const printAlterRoleAction = (action: AlterRoleAction): string => {
 	}
 }
 
-/** `PERFORM` in place of the query's leading SELECT keyword, through the same core and tail clauses, on one line. */
-const performLine = (out: Lines, query: PerformQuery): void =>
-	out.line(
-		`${inlineText((row) => {
-			coreClauses(row, query.body, "PERFORM", bodyReader(query, "placed"))
-			tailClauses(row, query)
-		})};`
-	)
+/** `PERFORM` in place of the core's leading SELECT keyword, through the same core clauses, on one line. */
+const performLine = (out: Lines, query: SelectCore): void =>
+	out.line(`${inlineText((row) => coreClauses(row, query, "PERFORM", "placed"))};`)
 
 /**
  * The query a PL/pgSQL statement hands the planner, as the statement prints it (sql/bind.ts plannedOf): a FOR's and a
@@ -2226,7 +2220,7 @@ type PlannedQuery = Parameters<typeof plannedQuery>[0]
 const plannedQuery = (
 	query:
 		| { readonly kind: "query"; readonly query: OperandSelect }
-		| { readonly kind: "perform"; readonly query: PerformQuery }
+		| { readonly kind: "perform"; readonly query: SelectCore }
 		| { readonly kind: "found"; readonly query: OperandSelect }
 		| { readonly kind: "expr"; readonly expr: Expr }
 ): string => {
@@ -2235,10 +2229,7 @@ const plannedQuery = (
 			return printSelectInline(query.query, "named")
 		case "perform": {
 			const performed = query.query
-			return inlineText((row) => {
-				coreClauses(row, performed.body, "SELECT", bodyReader(performed, "placed"))
-				tailClauses(row, performed)
-			})
+			return inlineText((row) => coreClauses(row, performed, "SELECT", "placed"))
 		}
 		case "found":
 			return `SELECT 1 FROM ${nestedSelect(query.query, "placed")} AS ${quoteIdent("found")}`

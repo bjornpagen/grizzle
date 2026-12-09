@@ -209,8 +209,8 @@ export const aRefusedInsertReadsItsTableAtTheWrittenRowsKeyAloneAtEverySizeInEve
 			kills: [
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\tconst driven = this.#drivenOrder(entries, where, here, order)\n",
-					replacement: "\t\tconst driven = entries\n",
+					original: "\t\t\tordered: this.#drivenOrder(hoisted, where, here, order),\n",
+					replacement: "\t\t\tordered: hoisted,\n",
 					why: "A level's entries bound in FROM order: the standing check's child, written before the delta's unnest, has no earlier item to drive it, so it is read whole and a nested loop filters it at the key, every row of the child a probe; the property fails at its first case."
 				}
 			]

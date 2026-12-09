@@ -80,9 +80,8 @@ export const aRangeOfAComputedKeyIsARangeOfItsIndex = property.exhaust(
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					"\tbindingOf(c, alias, table)?.computed ?? rangeSideOf(c, alias, table)?.key.computed\n",
-				replacement: "\tbindingOf(c, alias, table)?.computed\n",
+				original: "\treturn r?.key.computed === undefined\n",
+				replacement: "\treturn true\n",
 				why: "A range of a computed key adds no column of it to the table: the read ranges none, the range of the lower bound a filter of the read whole."
 			},
 			{
@@ -114,9 +113,11 @@ export const aRangeOfAComputedKeyIsARangeOfItsIndex = property.exhaust(
 				why: "An arm's key no bound sizes is none of the table's: a text's case fold fixed, or the key fixed, is a filter of the read whole, every row of R read, where a hash index on the fold and the key's B-tree serve its arms, a seek of each."
 			},
 			{
-				file: "packages/engine/src/sql/requests.ts",
-				original: "\tconst [least] = [keys.conjuncts, keys.arms].flatMap((of) =>\n",
-				replacement: "\tconst [least] = [[...keys.conjuncts, ...keys.arms]].flatMap((of) =>\n",
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\t\t[tier(own, true), tier(own, false), tier(armed, true), tier(armed, false)],\n",
+				replacement:
+					"\t\t\t[[...tier(own, true), ...tier(own, false), ...tier(armed, true), ...tier(armed, false)]],\n",
 				why: "An arm's key no bound sizes displaces its conjuncts': a text's upper case fixed beside an OR of its case fold fixed or a range's lower bound ranged holds the case fold, the least by its text, the upper case's equality a filter, and reads its arms, the fold's lookup and a B-tree range of the lower bound, where the upper case's lookup alone reads the rows the AND admits."
 			},
 			{

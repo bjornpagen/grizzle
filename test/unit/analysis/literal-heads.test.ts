@@ -69,13 +69,6 @@ export const aColumnARulesHeadFixesAtALiteralCompilesWhereverANavigatedRuleReads
 			],
 			kills: [
 				{
-					file: "packages/engine/src/sql/bind.ts",
-					original: "\treturn pushed === noRow ? undefined : pushed\n",
-					replacement:
-						'\treturn pushed === noRow ? defect("a conjunct excludes every row of the query it reads") : pushed\n',
-					why: "A conjunct that leaves a derived table's query no row is refused as an internal compiler error, as 67474b5f refused it, where a provably empty read compiles: the literal-headed column read at another literal through a join dies in the binding; the property fails."
-				},
-				{
 					file: "packages/engine/src/analysis/theory/leaves.ts",
 					original: "\tisBare(e) ? typedAs(e, columns(column)) : e\n",
 					replacement: "\te\n",

@@ -2637,14 +2637,6 @@ export interface RaiseOption {
 	readonly value: Expr
 }
 
-/** A PERFORM's query: the SELECT whose leading keyword PERFORM replaces, so it has no WITH and its body is one core. */
-export interface PerformQuery {
-	readonly body: SelectCore
-	readonly orderBy: ReadonlyArray<OrderItem>
-	readonly limit: Expr | undefined
-	readonly offset: Expr | undefined
-}
-
 export type PlStatement =
 	| {
 			readonly kind: "if"
@@ -2662,7 +2654,14 @@ export type PlStatement =
 			readonly query: Select
 			readonly body: ReadonlyArray<PlStatement>
 	  }
-	| { readonly kind: "perform"; readonly query: PerformQuery }
+	| {
+			/**
+			 * A PERFORM of one core, the SELECT whose leading keyword PERFORM replaces: no WITH and no tail, which no
+			 * PERFORM grizzle states holds.
+			 */
+			readonly kind: "perform"
+			readonly query: SelectCore
+	  }
 	| {
 			/**
 			 * PERFORM 1 FROM (<query>) AS "found"; IF FOUND THEN <body> END IF: the query read whole and what a row of it

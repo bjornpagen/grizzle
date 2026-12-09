@@ -71,28 +71,23 @@ const atWalk = (array: FunctionParam): Expr => ({
  */
 const lockAt = (): PlStatement => ({
 	kind: "perform",
-	query: {
-		body: core(
-			[
-				target({
-					kind: "case",
-					operand: undefined,
-					whens: [
-						{
-							when: atWalk(exclusiveParam),
-							result: call("pg_advisory_xact_lock", [atWalk(idsParam)])
-						}
-					],
-					else: call("pg_advisory_xact_lock_shared", [atWalk(idsParam)])
-				})
-			],
-			[],
-			undefined
-		),
-		orderBy: [],
-		limit: undefined,
-		offset: undefined
-	}
+	query: core(
+		[
+			target({
+				kind: "case",
+				operand: undefined,
+				whens: [
+					{
+						when: atWalk(exclusiveParam),
+						result: call("pg_advisory_xact_lock", [atWalk(idsParam)])
+					}
+				],
+				else: call("pg_advisory_xact_lock_shared", [atWalk(idsParam)])
+			})
+		],
+		[],
+		undefined
+	)
 })
 
 /** The borrow function's DDL: its CREATE FUNCTION, then the REVOKE EXECUTE ... FROM PUBLIC that follows it at once. */

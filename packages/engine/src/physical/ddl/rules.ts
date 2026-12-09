@@ -1083,24 +1083,19 @@ const partBody = (
 /** PERFORM <fn>(<args>): a call of a function of the judge, the value it returns discarded. */
 const performed = (fn: ObjectName, args: ReadonlyArray<Expr>): PlStatement => ({
 	kind: "perform",
-	query: {
-		body: core(
-			[
-				{
-					expr: qualifiedCall(
-						{ kind: "qualified", schema: fn.schema, name: fn.name, volatility: "VOLATILE" },
-						args
-					),
-					alias: undefined
-				}
-			],
-			[],
-			undefined
-		),
-		orderBy: [],
-		limit: undefined,
-		offset: undefined
-	}
+	query: core(
+		[
+			{
+				expr: qualifiedCall(
+					{ kind: "qualified", schema: fn.schema, name: fn.name, volatility: "VOLATILE" },
+					args
+				),
+				alias: undefined
+			}
+		],
+		[],
+		undefined
+	)
 })
 
 /**
@@ -3779,16 +3774,11 @@ export const addRules = (
 		return [
 			{
 				kind: "perform",
-				query: {
-					body: core(
-						[{ expr: col(alias, defined(borrowed, "the borrow's column")), alias: undefined }],
-						[derived(namedQuery(taken, columns), alias, false)],
-						undefined
-					),
-					orderBy: [],
-					limit: undefined,
-					offset: undefined
-				}
+				query: core(
+					[{ expr: col(alias, defined(borrowed, "the borrow's column")), alias: undefined }],
+					[derived(namedQuery(taken, columns), alias, false)],
+					undefined
+				)
 			}
 		]
 	})()

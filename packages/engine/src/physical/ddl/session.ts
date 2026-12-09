@@ -432,24 +432,19 @@ export const claimsEntryDdl = (schema: string): readonly [PlFunction, Revoke] =>
 					),
 					{
 						kind: "perform",
-						query: {
-							body: core(
-								[
-									target(
-										call("set_config", [
-											lit.text(claimsSettingName, types.text),
-											binary("||", tagOf(key, document), document),
-											lit.bool(true)
-										])
-									)
-								],
-								[],
-								undefined
-							),
-							orderBy: [],
-							limit: undefined,
-							offset: undefined
-						}
+						query: core(
+							[
+								target(
+									call("set_config", [
+										lit.text(claimsSettingName, types.text),
+										binary("||", tagOf(key, document), document),
+										lit.bool(true)
+									])
+								)
+							],
+							[],
+							undefined
+						)
 					}
 				]
 			}
