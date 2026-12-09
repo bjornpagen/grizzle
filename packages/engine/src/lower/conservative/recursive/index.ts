@@ -53,6 +53,8 @@ const nonPositive = (node: RelNode): Blocking | undefined => {
 		case "AntiJoin":
 		case "Difference":
 			return { inputs: [node.right], what: "a negation of the feedback" }
+		case "MarkJoin":
+			return { inputs: [node.right], what: "a mark of the feedback, false where it holds no row" }
 		case "Intersect":
 			return { inputs: [node.left, node.right], what: "an intersection with the feedback" }
 		case "Produce":

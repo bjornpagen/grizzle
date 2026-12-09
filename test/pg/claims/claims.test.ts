@@ -754,7 +754,7 @@ export const everyScanOfAMemberUnderAScopeProbesByTheUnitsKey = property.explore
 	kills: [
 		{
 			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-			original: '\tif (node.kind === "AntiJoin") {\n\t\treturn true\n\t}\n',
+			original: '\tif (node.kind !== "SemiJoin") {\n\t\treturn true\n\t}\n',
 			replacement: "",
 			why: "An anti-join's right side read as a set wherever it is restricted where the test is evaluated, however the left side is bound: the student's eventless holds the events' world as a CTE and meets each assignment in a hash anti-join on (child, number), its child, bound in the assignment's index condition, read again in the join's."
 		},

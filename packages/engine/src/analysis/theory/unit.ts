@@ -1021,6 +1021,18 @@ const ruleBody = (r: InferredRule, at: At, aggregates: boolean, w: Walk): RuleBo
 }
 
 /**
+ * Whether a head term reads an existence at any depth of it, a mark of each row (r.exists, ir/rel.ts MarkJoin): a write
+ * of the existence's source turns a stored row's mark at the keys its bindings correlate, which no upkeep of a stored
+ * relation states yet, so a definition that marks one is read live, never stored stale.
+ */
+const marksExistence = (h: InferredHead): boolean =>
+	h.kind !== "aggregate" && h.kind !== "producer" && readsExistence(h)
+
+/** Whether an expression is an existence or holds one at any depth of it. */
+const readsExistence = (e: InferredExpr): boolean =>
+	e.kind === "exists" || exprChildren(e).some((c) => readsExistence(c.term))
+
+/**
  * A rule walked (`ruleBody`). An aggregating rule's matches are read at both polarities and its head delivers its unit,
  * so its groups lie inside one unit. The unit it binds, from a stored relation it matches or a query that delivers one,
  * is what the restricting pass binds the region at (`restrictedRule`): the unit is bound once, by the outermost rule that
@@ -1031,6 +1043,12 @@ const ruleBody = (r: InferredRule, at: At, aggregates: boolean, w: Walk): RuleBo
 const walkedRule = (r: InferredRule, outer: At, w: Walk): WalkedRule | NotLocal => {
 	if (r.interiors.length > 0 || r.attach.length > 0) {
 		return lacking("shape", "a rule nests or attaches a query")
+	}
+	if (Object.values(r.head).some(marksExistence)) {
+		return lacking(
+			"shape",
+			"a rule's head marks an existence (r.exists), whose rows a write of its source changes at a key no upkeep states"
+		)
 	}
 	const aggregates = Object.values(r.head).some((h) => h.kind === "aggregate")
 	const rooted = ruleRooted(r, outer, aggregates, w)

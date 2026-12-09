@@ -107,12 +107,12 @@ const none: ReadonlySet<FieldName> = new Set()
 
 /**
  * The columns of `node`'s heading its rows carry from a declared key of a relation it reads: a stored relation's
- * primary key and keys, a view's proven keys, a fold's grouping keys; through a region, each variable an occurrence binds
- * at such a column of its source; through a projection, each output that copies such a column of its input; through a
- * node keeping its input's rows (a filter, a step, a take, an ordered result, an existence test's or a set difference's
- * left side, an intersection's left side, an attachment's parent), its input's; through a union, those every arm
- * carries. Every other column, a computed value, a value column of a source, an aggregate, carries none: a set the
- * statement holds, a call's rows, a window's, a recursion's and a produced fact's columns among them.
+ * primary key and keys, a view's proven keys, a fold's grouping keys; through a region, each variable an occurrence
+ * binds at such a column of its source; through a projection, each output that copies such a column of its input;
+ * through a node keeping its input's rows (a filter, a step, a take, an ordered result, an existence test's, a mark's
+ * or a set difference's left side, an intersection's left side, an attachment's parent), its input's; through a union,
+ * those every arm carries. Every other column, a computed value, a value column of a source, an aggregate, carries
+ * none: a set the statement holds, a call's rows, a window's, a recursion's and a produced fact's columns among them.
  */
 export const keyCarried = (node: RelNode): ReadonlySet<FieldName> => {
 	const known = carriedOf.get(node)
@@ -157,6 +157,7 @@ export const keyCarried = (node: RelNode): ReadonlySet<FieldName> => {
 				return kept(node.input)
 			case "SemiJoin":
 			case "AntiJoin":
+			case "MarkJoin":
 			case "Intersect":
 			case "Difference":
 				return kept(node.left)

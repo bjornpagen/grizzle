@@ -748,15 +748,16 @@ export const noLevelStatesAMembershipOrAnEqualityTwiceNorOneALevelUnderItInItsFr
 				{
 					file: "packages/engine/src/lower/conservative/context.ts",
 					original:
-						'\tif (\n\t\tnode.kind === "AntiJoin" ||\n\t\t(node.kind === "SemiJoin" && semiJoinDriven(node) === undefined)\n\t) {\n',
+						'\tif (\n\t\tnode.kind === "AntiJoin" ||\n\t\t(node.kind === "MarkJoin" && column !== node.mark) ||\n\t\t(node.kind === "SemiJoin" && semiJoinDriven(node) === undefined)\n\t) {\n',
 					replacement: "\tif (false) {\n",
 					why: "What an existence test's left side holds counts for nothing above the test: a reader of the test restates the values its left side is read at, and the property fails."
 				},
 				{
 					file: "packages/engine/src/lower/conservative/context.ts",
 					original:
-						'\tif (\n\t\tnode.kind === "AntiJoin" ||\n\t\t(node.kind === "SemiJoin" && semiJoinDriven(node) === undefined)\n\t) {\n',
-					replacement: '\tif (node.kind === "SemiJoin" && semiJoinDriven(node) === undefined) {\n',
+						'\tif (\n\t\tnode.kind === "AntiJoin" ||\n\t\t(node.kind === "MarkJoin" && column !== node.mark) ||\n\t\t(node.kind === "SemiJoin" && semiJoinDriven(node) === undefined)\n\t) {\n',
+					replacement:
+						'\tif (\n\t\t(node.kind === "MarkJoin" && column !== node.mark) ||\n\t\t(node.kind === "SemiJoin" && semiJoinDriven(node) === undefined)\n\t) {\n',
 					why: "What an anti-join's left side holds counts for nothing above it: the rule of the union that negates a scan, its left side C read at the union's keys, has them restated by its arm, and the property fails."
 				},
 				{

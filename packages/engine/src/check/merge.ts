@@ -196,6 +196,7 @@ export const declaredKeys = (
 		case "ProjectSet":
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Union":
 		case "Intersect":
 		case "Difference":

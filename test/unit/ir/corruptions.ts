@@ -297,6 +297,7 @@ const evaluatedOver = (
 			return { input: n.input, exprs: n.fractions }
 		case "Call":
 		case "AntiJoin":
+		case "MarkJoin":
 		case "ApproximateNearest":
 		case "Attach":
 		case "Base":
@@ -702,6 +703,7 @@ const typedFirstColumn = (dag: DagTable, n: TableNode): boolean => {
 		case "Window":
 			return (nodeAt(dag, n.input)?.heading.length ?? 0) > 0
 		case "AntiJoin":
+		case "MarkJoin":
 		case "ApproximateNearest":
 		case "Attach":
 		case "Difference":
@@ -1161,7 +1163,7 @@ const kinds: ReadonlyArray<DagCorruption> = [
 			})
 	},
 	{
-		rule: "a semi- or anti-join's condition is boolean, over its two sides alone",
+		rule: "a semi-, anti- or mark join's condition is boolean, over its two sides alone",
 		from: "wild",
 		weight: 1,
 		/**
@@ -1579,6 +1581,7 @@ const orders: ReadonlyArray<DagCorruption> = [
 					}
 					case "Call":
 					case "AntiJoin":
+					case "MarkJoin":
 					case "ApproximateNearest":
 					case "Base":
 					case "Closed":

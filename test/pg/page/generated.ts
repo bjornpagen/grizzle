@@ -344,6 +344,7 @@ const rowsBounds = (
 				return rows(n.input)
 			case "SemiJoin":
 			case "AntiJoin":
+			case "MarkJoin":
 			case "Difference":
 				return rows(n.left)
 			case "Intersect":

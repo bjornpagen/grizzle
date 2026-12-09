@@ -127,6 +127,7 @@ export class KeyAnalysis {
 				return this.keys(node.input)
 			case "SemiJoin":
 			case "AntiJoin":
+			case "MarkJoin":
 				return this.keys(node.left)
 			case "Attach":
 				return this.keys(node.parent)

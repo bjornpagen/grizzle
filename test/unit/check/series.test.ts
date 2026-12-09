@@ -58,9 +58,9 @@ export const aSeriesElementIsReadWithinItsEndsACastOfItCompilesExactlyWhereEvery
 			{
 				file: "packages/engine/src/check/checker.ts",
 				original:
-					"\t\treturn this.cx.env(node, loc, this.#leaf, this.scope, this.#paramColumn, reads, held)\n",
+					"\t\treturn this.cx.env(node, loc, this.#leaf, this.scope, this.#paramColumn, reads, held, marks)\n",
 				replacement:
-					"\t\treturn this.cx.env(node, loc, this.#leaf, this.scope, this.#paramColumn, reads, [])\n",
+					"\t\treturn this.cx.env(node, loc, this.#leaf, this.scope, this.#paramColumn, reads, [], marks)\n",
 				why: "No term of the rule reads a series' element within its ends, so it is any exact integer of its digits, and its every cast into a domain is refused, where every element fits it."
 			}
 		]

@@ -25,6 +25,7 @@ import { forbidLowering } from "#compiler/lower/conservative/forbid/index.ts"
 import { groupLowering } from "#compiler/lower/conservative/group/index.ts"
 import { inputSetLowering } from "#compiler/lower/conservative/input-set/index.ts"
 import { intersectLowering } from "#compiler/lower/conservative/intersect/index.ts"
+import { markJoinLowering } from "#compiler/lower/conservative/mark-join/index.ts"
 import { matchRegionLowering } from "#compiler/lower/conservative/match-region/index.ts"
 import { orderedResultLowering } from "#compiler/lower/conservative/ordered-result/index.ts"
 import { orderedSetAggregateLowering } from "#compiler/lower/conservative/ordered-set-aggregate/index.ts"
@@ -60,6 +61,7 @@ export const conservativeLowerers: Lowerers<RelKind> = {
 	...projectSetLowering,
 	...semiJoinLowering,
 	...antiJoinLowering,
+	...markJoinLowering,
 	...unionLowering,
 	...intersectLowering,
 	...differenceLowering,

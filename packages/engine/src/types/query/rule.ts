@@ -993,6 +993,55 @@ type RuleNot = <
 	Stating<NegationStates<R, B>>
 
 /**
+ * Rule.exists: whether a source of the schema of the rule it is called on (Rule) holds a fact at the bindings, a total
+ * bool term, bound as a negation's are (RuleNot). It is a value of the head, `find({ child, extended:
+ * r.exists(SittingExtended, { child }) })`, or a filter where a predicate stands, its Logic.not the negation r.not is.
+ */
+type RuleExists = <
+	S,
+	Params,
+	Sole,
+	Facts,
+	Cx,
+	R extends Matchable,
+	K,
+	RN,
+	C,
+	PK,
+	BT,
+	const B extends Partial<
+		NegatedBindings<
+			ShownHeading<R, OrdinaryKind<K, BT>, ShownHeadingOf<HeadingIn<R>, C, EachInstanceOf<RN, C>>>,
+			ShownCarriers<R, OrdinaryKind<K, BT>, ShownHeadingOf<HeadingIn<R>, C, EachInstanceOf<RN, C>>>
+		>
+	>
+>(
+	this: Rule<S, Params, Sole, Facts, Cx, string>,
+	relation: R & SourceShows<K, RN, C, PK, BT> & ShownMatch<S, R, OrdinaryKind<K, BT>, RN>,
+	bindings: B &
+		NoExcess<
+			B,
+			ShownHeading<R, OrdinaryKind<K, BT>, ShownHeadingOf<HeadingIn<R>, C, EachInstanceOf<RN, C>>>
+		> &
+		NegatedCarriers<
+			B,
+			ShownCarriers<R, OrdinaryKind<K, BT>, ShownHeadingOf<HeadingIn<R>, C, EachInstanceOf<RN, C>>>
+		> &
+		DeadConstants<
+			B,
+			ShownHeading<R, OrdinaryKind<K, BT>, ShownHeadingOf<HeadingIn<R>, C, EachInstanceOf<RN, C>>>,
+			ShownCarriers<R, OrdinaryKind<K, BT>, ShownHeadingOf<HeadingIn<R>, C, EachInstanceOf<RN, C>>>
+		>
+) => Term<
+	boolean,
+	ShownSourceParams<R, OrdinaryKind<K, BT>> & ParamsOfValues<B>,
+	ComputedOrigin<never>,
+	"bool"
+> &
+	ReadsContexts<ShownSourceContexts<R, OrdinaryKind<K, BT>>> &
+	ReadsRelations<ShownSourceRelations<R, OrdinaryKind<K, BT>, RN>>
+
+/**
  * The rule builder a query arm receives. Every method threads its parameter map: a rule's parameters are the
  * intersection of what its matches, predicates and head use, so they are inferred from their uses. The sole-match
  * state and the rule's facts feed the evidence approximation of ../evidence/evidence.ts. The runtime rule is the builder
@@ -1172,6 +1221,8 @@ export interface Rule<
 	 * stands only as a rule's filter, alone or in a conjunction that does (Negating).
 	 */
 	readonly not: RuleNot
+	/** Whether a source holds a fact at the bindings, a total bool term of the head or a filter (RuleExists). */
+	readonly exists: RuleExists
 
 	/**
 	 * The second range may be a parameter of the first range's type: a window is a range parameter.

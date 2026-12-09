@@ -80,6 +80,7 @@ import {
 	registerTerm,
 	type ScalarTerm,
 	type TermCarrier,
+	termHolds,
 	termOf,
 	typedTermOf
 } from "#compiler/scalar/compute/term.ts"
@@ -354,7 +355,7 @@ class Call {
 				)
 			}
 			return {
-				real: booleanHolds(term.expr, !negated),
+				real: termHolds(term.expr, !negated),
 				ph: booleanHolds(this.placeholder(term.typing.type), !negated)
 			}
 		}

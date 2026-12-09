@@ -381,7 +381,7 @@ const boundOccurrence = (o: OccurrenceOver<Cell, ScalarExpr, VarDecl>): boolean 
 
 /**
  * Whether a relation's rows are a bound set: a relation parameter, a context's at most one fact, a region with a bound
- * occurrence, or a filter, projection or semi-join of a bound set.
+ * occurrence, or a filter, projection, semi-join or mark join of a bound set.
  */
 const boundRows = (cell: Cell): boolean => {
 	const node = cell.current
@@ -396,6 +396,8 @@ const boundRows = (cell: Cell): boolean => {
 			return boundRows(node.input)
 		case "SemiJoin":
 			return boundRows(node.left) || boundRows(node.right)
+		case "MarkJoin":
+			return boundRows(node.left)
 		case "Base":
 		case "Closed":
 		case "Delta":
@@ -442,7 +444,8 @@ const boundRegion = (
 
 /**
  * Whether a consumer of `cell` keeps only its rows matching a bound set: a semi-join against a bound set over it, or
- * a semi-join, filter or projection whose own readers all do (restrictedAbove, which answers the consumer's).
+ * a semi-join, filter, projection or mark join's left whose own readers all do (restrictedAbove, which answers the
+ * consumer's).
  *
  * @yields each consumer whose own readers' answer it reads (restrictedAbove's), that answer sent back
  */
@@ -454,6 +457,8 @@ function* restricts(consumer: Cell, cell: Cell): Generator<Cell, boolean, boolea
 		case "Filter":
 		case "ProjectSet":
 			return yield consumer
+		case "MarkJoin":
+			return n.left === cell && n.right !== cell && (yield consumer)
 		case "Base":
 		case "Closed":
 		case "Context":

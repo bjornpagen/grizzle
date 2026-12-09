@@ -280,6 +280,8 @@ const printBody = (n: RelNode, printer: ExprPrinter): string => {
 		case "SemiJoin":
 		case "AntiJoin":
 			return `${n.kind} ${n.left.id} ${n.right.id} on${list(Arr.map(n.on, e))}`
+		case "MarkJoin":
+			return `${n.kind} ${n.left.id} ${n.right.id} on${list(Arr.map(n.on, e))} mark ${n.mark}`
 		case "Union":
 			return `Union ${Arr.join(
 				Arr.map(

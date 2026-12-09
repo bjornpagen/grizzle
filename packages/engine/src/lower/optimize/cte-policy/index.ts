@@ -30,6 +30,7 @@ import {
 	emptiedBy,
 	inputsOf,
 	keptRowsOf,
+	type ExistenceTest,
 	type NodeOf,
 	type Occurrence,
 	regionLocals,
@@ -139,7 +140,8 @@ export const ownCost = (node: RelNode): CostClass =>
 		? "expensive"
 		: (node.kind === "MatchRegion" && node.occurrences.length > 1) ||
 			  node.kind === "SemiJoin" ||
-			  node.kind === "AntiJoin"
+			  node.kind === "AntiJoin" ||
+			  node.kind === "MarkJoin"
 			? "join"
 			: "scan"
 
@@ -1044,6 +1046,7 @@ const heldWhole = (
 						: undefined
 			}
 			case "AntiJoin":
+			case "MarkJoin":
 			case "ApproximateNearest":
 			case "Call":
 			case "Closed":
@@ -1225,6 +1228,7 @@ const keyPrefixLengthOf = (node: RelNode, columns: ReadonlyArray<FieldName>): nu
 			)
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 			return Math.min(
 				keyPrefixLength(node.left, columns),
 				keyPrefixLength(
@@ -1478,6 +1482,7 @@ export const restrictedByValues = (node: RelNode): boolean => {
 			case "SemiJoin":
 				return restrictedByValues(node.left) || semiJoinDriven(node) !== undefined
 			case "AntiJoin":
+			case "MarkJoin":
 			case "Difference":
 				return restrictedByValues(node.left)
 			case "Filter":
@@ -1705,12 +1710,12 @@ export const semiJoinDriven = (
  * which the Owner's document then binds to a whole key (C3, test/pg/plan-bounds/key-reach, keyed-reach and where-reach),
  * where the right side drove and the Owner was read per DISTINCT document of every row at that column.
  */
-const leftLeads = (node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">): boolean => {
+const leftLeads = (node: ExistenceTest): boolean => {
 	const own = leadOf(node.left)
 	if (own === undefined) {
 		return false
 	}
-	if (node.kind === "AntiJoin") {
+	if (node.kind !== "SemiJoin") {
 		return true
 	}
 	const right = leadOf(node.right)
@@ -1759,9 +1764,7 @@ const leftLeads = (node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">): boolean => {
  * document, deriving the walk again for each, where at the keys the walk is derived once for the unit, and the roots
  * read beside it at the expressions' keys.
  */
-export const rightAtLeft = (
-	node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">
-): RightAtLeft | undefined => {
+export const rightAtLeft = (node: ExistenceTest): RightAtLeft | undefined => {
 	const on = pairsOf(node.on, node.left.id, node.right.id)
 	if (isNonEmpty(on) && setAround(node)) {
 		return { at: "keys", pairs: on }
@@ -1784,7 +1787,7 @@ export const rightAtLeft = (
  * Whether an existence test's right side holds a set at the row (`holdsAtRow`) and reads a row of a query around the
  * test, none of its own left side's (rightAtLeft): a WITH that reads that row wherever the right side stands.
  */
-const setAround = (node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">): boolean => {
+const setAround = (node: ExistenceTest): boolean => {
 	const outside = outsideOf(node.right)
 	return outside.size > 0 && !outside.has(node.left.id) && holdsAtRow(node.right)
 }
@@ -1797,14 +1800,16 @@ export interface RightAtLeft {
 
 /**
  * Whether an existence test is read at its left side's keys (`rightAtLeft` keys) wherever it is lowered as a test: an
- * anti-join, or a semi-join its right side does not drive (`semiJoinDriven`, which reads its left side per right-side
+ * anti-join, a mark join, or a semi-join its right side does not drive (`semiJoinDriven`, which reads its left side per right-side
  * key instead). Its left side is held once, a MATERIALIZED CTE of the test's own (semi-join/exists.ts atLeftKeys), a
  * fence no condition over the test's rows crosses, so the test holds a restriction of its rows inside that CTE
  * (context.ts restrictsInside), its left side's rows those the restriction keeps before the right side is read at
  * their keys.
  */
-export const heldAtLeftKeys = (node: RelNode): node is NodeOf<"SemiJoin"> | NodeOf<"AntiJoin"> =>
-	(node.kind === "AntiJoin" || (node.kind === "SemiJoin" && semiJoinDriven(node) === undefined)) &&
+export const heldAtLeftKeys = (node: RelNode): node is ExistenceTest =>
+	(node.kind === "AntiJoin" ||
+		node.kind === "MarkJoin" ||
+		(node.kind === "SemiJoin" && semiJoinDriven(node) === undefined)) &&
 	rightAtLeft(node)?.at === "keys"
 
 /**
@@ -1821,7 +1826,7 @@ export const heldAtLeftKeys = (node: RelNode): node is NodeOf<"SemiJoin"> | Node
  * their DISTINCT keys (lower/shapes/region heldChain), at each row of its working table, both CTEs inside the EXISTS
  * (seed 0x61837f8b, case 457).
  */
-export const rightAtRow = (node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">): boolean =>
+export const rightAtRow = (node: ExistenceTest): boolean =>
 	(node.kind === "SemiJoin" && semiJoinDriven(node) !== undefined) ||
 	rightAtLeft(node) !== undefined ||
 	!holdsAtRow(node.right)
@@ -1883,6 +1888,7 @@ export const computedApart = (node: RelNode): boolean => {
 			return computedApart(node.input)
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 			return computedApart(node.left)
 		case "MatchRegion":
 			return node.occurrences.some((o) => computedApart(o.source))
@@ -1968,6 +1974,7 @@ const leadOfNode = (node: RelNode): Rank | undefined => {
 				leadOf(node.left) ?? (semiJoinDriven(node) === undefined ? undefined : leadOf(node.right))
 			)
 		case "AntiJoin":
+		case "MarkJoin":
 			return leadOf(node.left)
 		case "Attach":
 			return leadOf(node.parent)
@@ -2019,6 +2026,7 @@ export const rowsBound = (node: RelNode): Rank | undefined => {
 		}
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 			return rowsBound(node.left)
 		case "Attach":
 			return rowsBound(node.parent)
@@ -2303,7 +2311,7 @@ const statementScope: CteDecision["scope"] = { kind: "statement" }
 export const filteredRegion = (node: RelNode): NodeOf<"MatchRegion"> | undefined =>
 	node.kind === "MatchRegion"
 		? node
-		: node.kind === "AntiJoin" || node.kind === "SemiJoin"
+		: node.kind === "AntiJoin" || node.kind === "SemiJoin" || node.kind === "MarkJoin"
 			? filteredRegion(node.left)
 			: undefined
 

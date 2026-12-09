@@ -24,6 +24,7 @@ import {
 	type FrameBound,
 	type Heading,
 	inputsOf,
+	type ExistenceTest,
 	type NodeOf,
 	type Occurrence,
 	type OrderKey,
@@ -974,7 +975,7 @@ export interface ExistencePlan {
 }
 
 const planExistence = (
-	node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">,
+	node: ExistenceTest,
 	left: Layout,
 	right: Layout
 ): Option.Option<ExistencePlan> =>
@@ -1657,6 +1658,7 @@ export class Reference {
 			}
 			case "SemiJoin":
 			case "AntiJoin":
+			case "MarkJoin":
 				return this.existence(node, scope)
 			case "Union":
 				return Arr.flatMap(node.groups, (g) =>
@@ -2194,9 +2196,33 @@ export class Reference {
 		)
 	}
 
-	existence(node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">, scope: Bindings): ReadonlyArray<Row> {
+	/**
+	 * An existence test's rows: a semi-join's left rows some right row meets, an anti-join's those none meets, and a mark
+	 * join's every left row, each under its heading, its mark whether one meets it.
+	 */
+	existence(node: ExistenceTest, scope: Bindings): ReadonlyArray<Row> {
 		const left = this.eval(node.left, scope)
-		const keep = node.kind === "SemiJoin"
+		const found = this.#found(node, left, scope)
+		if (node.kind !== "MarkJoin") {
+			const keep = node.kind === "SemiJoin"
+			return Arr.filter(left.rows, (row) => found(row) === keep)
+		}
+		const columns = Arr.map(node.heading, (c) =>
+			c.name === node.mark ? Option.none() : Option.some(columnIndex(left, c.name, node.id))
+		)
+		return Arr.map(left.rows, (row) => {
+			const mark = found(row)
+			return Arr.map(columns, (at) =>
+				Option.match(at, {
+					onNone: () => mark,
+					onSome: (i) => defined(row[i], `${node.id}: a left row's value at ${i}`)
+				})
+			)
+		})
+	}
+
+	/** Whether some right row of an existence test meets each left row of `left` under its condition. */
+	#found(node: ExistenceTest, left: RelationValue, scope: Bindings): (row: Row) => boolean {
 		const planned = this.existencePlan(node, left)
 		if (Option.isSome(planned)) {
 			const plan = planned.value
@@ -2205,7 +2231,7 @@ export class Reference {
 						existenceKeys(right.rows, plan, this.identities)
 					)
 				: Option.none()
-			return Arr.filter(left.rows, (row) => {
+			return (row) => {
 				const tuple = tupleOf(left, row)
 				const rel = this.eval(node.right, bind(scope, [[node.left.id, tuple]]))
 				const found = matches.pipe(
@@ -2228,28 +2254,24 @@ export class Reference {
 							)
 					})
 				)
-				return found === keep
-			})
+				return found
+			}
 		}
-		return Arr.filter(left.rows, (row) => {
+		return (row) => {
 			const tuple = tupleOf(left, row)
 			const right = this.eval(node.right, bind(scope, [[node.left.id, tuple]]))
-			const found = Arr.some(right.rows, (r) => {
+			return Arr.some(right.rows, (r) => {
 				const both = bind(scope, [
 					[node.left.id, tuple],
 					[node.right.id, tupleOf(right, r)]
 				])
 				return Arr.every(node.on, (conjunct) => this.truth(conjunct, both))
 			})
-			return found === keep
-		})
+		}
 	}
 
 	/** The column positions of an existence test (planExistence), or none when its condition is more than pairs. */
-	existencePlan(
-		node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">,
-		left: Layout
-	): Option.Option<ExistencePlan> {
+	existencePlan(node: ExistenceTest, left: Layout): Option.Option<ExistencePlan> {
 		return planExistence(node, left, layoutOf(node.right.heading))
 	}
 

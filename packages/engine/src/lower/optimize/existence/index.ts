@@ -16,6 +16,7 @@ import {
 	exprsOf,
 	type Heading,
 	keptRefs,
+	keptRowsOf,
 	type KindOver,
 	mapNode,
 	type OccurrenceOver,
@@ -349,7 +350,8 @@ const restOf = (region: Region, e: Existential): ReadonlyArray<Occurrence> =>
  * names. A filter keeps its input's rows by its predicate's conjuncts, each a restriction alone, which an occurrence
  * leaving the region may take with it; a semi- or an anti-join keeps its left side's by its condition (rel.ts
  * conditionOf), one test of each row against its right side's rows, so none of its conjuncts leaves it (`whole`,
- * ownConditions). The cell it keeps the rows of, the conjuncts it keeps them by, and whether they are one test.
+ * ownConditions). A mark join keeps every row of its left side beside a mark, under a heading of its own (rel.ts
+ * keptRowsOf), so it restricts none. The cell it keeps the rows of, the conjuncts it keeps them by, and whether they are one test.
  */
 interface Restriction {
 	readonly input: Cell
@@ -363,7 +365,7 @@ const restrictionOf = (node: Cell["current"]): Restriction | undefined => {
 		return { input: node.input, conditions: conjuncts(node.pred), whole: false }
 	}
 	const condition = conditionOf(node)
-	return condition === undefined
+	return condition === undefined || keptRowsOf(node) === undefined
 		? undefined
 		: { input: condition.left, conditions: condition.on, whole: true }
 }

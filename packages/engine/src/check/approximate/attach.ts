@@ -43,7 +43,8 @@ const searchesOnCorrelation = (start: RelNode, column: string): ReadonlySet<RelN
 /**
  * Where a correlation column `name` of `node` comes from, the next steps of its trace: the input column a projection
  * carries it from, every arm of a group that has it, both sides of an intersection, the input whose rows a node keeps
- * (rel.ts keptRowsOf); none at a search or a node that binds or computes it.
+ * (rel.ts keptRowsOf), a mark join's left side; none at a search or a node that binds or computes it, a mark among
+ * them.
  */
 const correlationSteps = (
 	node: RelNode,
@@ -78,6 +79,8 @@ const correlationSteps = (
 		case "Difference": {
 			return [[defined(keptRowsOf(node), "a node that keeps its input's rows").input, name]]
 		}
+		case "MarkJoin":
+			return name === node.mark ? [] : [[node.left, name]]
 		case "ApproximateNearest":
 		case "Base":
 		case "Closed":
@@ -189,6 +192,7 @@ const pipelinedReason = (node: RelNode, top: boolean): string | undefined => {
 		case "Filter":
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Intersect":
 		case "Difference":
 		case "ProjectSet":

@@ -183,6 +183,7 @@ const shapeDispatch = (facts: ShapeFacts): NodeDispatch => {
 				return input(node, cx, env)
 			case "Call":
 			case "AntiJoin":
+			case "MarkJoin":
 			case "ApproximateNearest":
 			case "Attach":
 			case "Base":

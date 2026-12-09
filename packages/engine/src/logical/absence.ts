@@ -103,6 +103,7 @@ const completeRead = (
 		case "Filter":
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Union":
 		case "Intersect":
 		case "Difference":
@@ -161,8 +162,9 @@ const projectedFields = <T>(
  * Every Absence `node`'s rows hold, inputs first: an anti-join's of its left side, and its own where its right side is
  * a complete read of a relation (`completeRead`) and its condition is column pairs alone (logical/join-condition.ts
  * onlyPairsOf), each holding a field of it, as a theta conjunct leaves a fact at the row's columns that fails it; a
- * filter's, a step's, a semi-join's and a take's of their input's rows, some of them; and a projection's of its
- * input's, each whose every column it copies, under the copy's name. Every other node holds none.
+ * filter's, a step's, a semi-join's and a take's of their input's rows, some of them; a mark join's of its left
+ * side's, every one; and a projection's of its input's, each whose every column it copies, under the copy's name.
+ * Every other node holds none.
  */
 export const absencesOf = (node: RelNode): ReadonlyArray<Absence> => {
 	switch (node.kind) {
@@ -181,6 +183,7 @@ export const absencesOf = (node: RelNode): ReadonlyArray<Absence> => {
 			return [...absencesOf(node.left), ...own]
 		}
 		case "SemiJoin":
+		case "MarkJoin":
 			return absencesOf(node.left)
 		case "Filter":
 		case "Step":

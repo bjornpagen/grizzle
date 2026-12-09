@@ -145,6 +145,11 @@ const passages: {
 		),
 	SemiJoin: (node, columns) => into(node.left, columns),
 	AntiJoin: (node, columns) => into(node.left, columns),
+	MarkJoin: (node, columns) =>
+		into(
+			node.left,
+			columns.filter((c) => c !== node.mark)
+		),
 	Union: (node, columns) => ({
 		held: [],
 		through: unionArms(node.groups).map((arm) => ({ node: arm, columns }))

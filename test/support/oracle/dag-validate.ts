@@ -118,6 +118,7 @@ import {
 import * as S from "#compiler/ir/shape.ts"
 import { countOverload } from "#compiler/scalar/aggregate.ts"
 import { compatible, meets } from "#compiler/scalar/compute/types.ts"
+import { plainType } from "#compiler/scalar/native.ts"
 import { definedness } from "#test/support/compute.ts"
 import { toTable } from "#test/support/dag.ts"
 import { nativeProofHolds, operationProofHolds, proofCovers } from "#test/support/oracle/proof.ts"
@@ -161,7 +162,7 @@ export type DagRule =
 	| "an approximate search is sealed and scored by a double precision column"
 	| "a take's bound is positive"
 	| "set operation inputs have equal headings"
-	| "a semi- or anti-join's condition is boolean, over its two sides alone"
+	| "a semi-, anti- or mark join's condition is boolean, over its two sides alone"
 	| "a producer has its arity"
 	| "a closed row has the heading's width"
 	| "closed facts are distinct under native equality"
@@ -280,6 +281,7 @@ const namesOf = (
 		case "ProjectSet":
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Union":
 		case "Intersect":
 		case "Difference":
@@ -550,7 +552,7 @@ const outerOf = (
 	const perRow: ReadonlyArray<{ readonly input: NodeId; readonly rows: ReadonlyArray<NodeId> }> =
 		node.kind === "Attach"
 			? [{ input: node.child, rows: spineNodes(table, node.parent) }]
-			: node.kind === "SemiJoin" || node.kind === "AntiJoin"
+			: node.kind === "SemiJoin" || node.kind === "AntiJoin" || node.kind === "MarkJoin"
 				? [{ input: node.right, rows: [node.left] }]
 				: []
 	const binds = (rows: ReadonlyArray<NodeId>, id: NodeId): boolean =>
@@ -821,7 +823,7 @@ class Checker {
 	 */
 	checkSemiJoinRights(computed: ReadonlyMap<NodeId, Recomputed>): void {
 		for (const node of Rec.values(this.table.nodes)) {
-			if (node.kind !== "SemiJoin") {
+			if (node.kind !== "SemiJoin" && node.kind !== "MarkJoin") {
 				continue
 			}
 			const read = computed.get(node.right)?.outer.get(node.left)
@@ -1442,8 +1444,18 @@ class Checker {
 			}
 			case "SemiJoin":
 			case "AntiJoin":
-				this.checkCondition(node, path)
+				this.checkCondition(node, path, this.headingOf(node.left))
 				return
+			case "MarkJoin": {
+				/** Its left side's heading, then its mark, a bool. */
+				const left = this.headingOf(node.left)
+				this.checkCondition(
+					node,
+					path,
+					left === undefined ? undefined : [...left, { name: node.mark, type: plainType("bool") }]
+				)
+				return
+			}
 			case "Union":
 				this.checkUnion(node, path, heading)
 				return
@@ -1745,11 +1757,12 @@ class Checker {
 	 * reference does, and an equality of two of them is an overload the registry holds as every operation is.
 	 */
 	checkCondition(
-		node: TableOf<"SemiJoin" | "AntiJoin">,
-		path: ReadonlyArray<string | number>
+		node: TableOf<"SemiJoin" | "AntiJoin" | "MarkJoin">,
+		path: ReadonlyArray<string | number>,
+		heading: Heading | undefined
 	): void {
-		this.requireHeading(node, this.headingOf(node.left), "its left input")
-		const rule = "a semi- or anti-join's condition is boolean, over its two sides alone"
+		this.requireHeading(node, heading, "its left input")
+		const rule = "a semi-, anti- or mark join's condition is boolean, over its two sides alone"
 		if (node.on.length > 0 && node.left === node.right) {
 			this.report(rule, [...path, "right"], `a right input other than its left, ${node.left}`)
 		}
@@ -2774,6 +2787,17 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 	),
 	AntiJoin: S.structStated(
 		{ ...common, left: nodeIdShape, right: nodeIdShape, on: S.array(exprIdShape) },
+		commonStated,
+		{}
+	),
+	MarkJoin: S.structStated(
+		{
+			...common,
+			left: nodeIdShape,
+			right: nodeIdShape,
+			on: S.array(exprIdShape),
+			mark: fieldNameShape
+		},
 		commonStated,
 		{}
 	),

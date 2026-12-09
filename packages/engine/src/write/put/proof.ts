@@ -226,6 +226,7 @@ const provesKeys = (
 			case "Filter":
 			case "SemiJoin":
 			case "AntiJoin":
+			case "MarkJoin":
 			case "Intersect":
 			case "Difference":
 			case "Take":

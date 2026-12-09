@@ -167,6 +167,7 @@ type EveryKindKey =
 	| "ProjectSet"
 	| "SemiJoin"
 	| "AntiJoin"
+	| "MarkJoin"
 	| "Union"
 	| "Intersect"
 	| "Difference"
@@ -374,6 +375,32 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 			)
 		],
 		heading: accountAmount,
+		loc: undefined,
+		meta: conservativeMeta
+	})
+	/** A mark join on a pair: each account amount beside whether the input set holds its account. */
+	const mark = b.node({
+		kind: "MarkJoin",
+		left: project,
+		right: defined(
+			semiJoinRight(builtSides, project, inputIds),
+			"the input set reads nothing, so none of the projection"
+		),
+		on: [
+			pairConjunct(
+				(spec) => x.spec(spec),
+				project,
+				statedFieldName("account"),
+				inputIds,
+				statedFieldName("id")
+			)
+		],
+		mark: statedFieldName("held"),
+		heading: heading(
+			["account", scalarTypes.uuid],
+			["amount", scalarTypes.int8],
+			["held", scalarTypes.bool]
+		),
 		loc: undefined,
 		meta: conservativeMeta
 	})
@@ -948,6 +975,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		ProjectSet: project,
 		SemiJoin: semi,
 		AntiJoin: anti,
+		MarkJoin: mark,
 		Union: union,
 		Intersect: intersect,
 		Difference: difference,

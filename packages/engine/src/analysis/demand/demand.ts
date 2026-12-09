@@ -16,7 +16,7 @@
  *   by an outer reference; each occurrence's source then needs the columns bound to live variables and the columns
  *   its constants fix. A column bound to a dead variable is an existential witness;
  * - a SemiJoin or AntiJoin needs its left side's demanded and correlated columns and only the correlated columns of
- *   its right side, whose witness payload is not a contribution;
+ *   its right side, whose witness payload is not a contribution; a MarkJoin the same, but its mark, which it makes;
  * - a single-heading Union needs from each arm what its readers need of the union, and its literal discriminant;
  * - a Group needs its complete bound tuple B whatever its readers need, because B is the contribution identity:
  *   a fold over fewer columns folds another set;
@@ -215,6 +215,11 @@ export const readerNeeds = <R extends RefKinds & { readonly expr: ScalarExpr }>(
 		case "AntiJoin":
 			return new Set([
 				...(reader.left === input.node ? demanded : []),
+				...exprColumns(reader.on, input.label)
+			])
+		case "MarkJoin":
+			return new Set([
+				...(reader.left === input.node ? [...demanded].filter((c) => c !== reader.mark) : []),
 				...exprColumns(reader.on, input.label)
 			])
 		case "Union":

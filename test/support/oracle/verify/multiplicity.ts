@@ -220,6 +220,7 @@ export const observingEdges = (
 			case "Produce":
 			case "SemiJoin":
 			case "AntiJoin":
+			case "MarkJoin":
 			case "Union":
 			case "Intersect":
 			case "Difference":

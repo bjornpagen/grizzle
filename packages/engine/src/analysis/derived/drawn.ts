@@ -283,7 +283,7 @@ const boundColumns = (
  * occurrence's source binds, its row's (every binding of a region is a row of each occurrence, and a variable equals
  * every column its class binds); a projection's columns that read an input column as it stands (a column it computes
  * or casts draws nothing); the rows a node keeps of its input or its left side as they stand (a filter, a step, a take,
- * an ordered result, an existence test, a set difference) or of either side (an intersection); a fold's grouping
+ * an ordered result, an existence test or mark, a set difference) or of either side (an intersection); a fold's grouping
  * columns, its input's; and a union's columns that every arm draws from one relation at one field, since each row of the
  * union is a row of some arm. Every other node draws nothing: a view read by its table, a closed relation's values, the
  * statement's sets.
@@ -324,6 +324,7 @@ const drawsOf = (node: RelNode, drawing: Drawing): ReadonlyArray<Draw> => {
 			return drawn(node.input, drawing)
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Difference":
 			return drawn(node.left, drawing)
 		case "Intersect":

@@ -399,6 +399,7 @@ const spineOf = (node: RelNode): Spine | undefined => {
 		case "Context":
 		case "InputSet":
 		case "Delta":
+		case "MarkJoin":
 		case "Step":
 		case "Take":
 		case "Group":

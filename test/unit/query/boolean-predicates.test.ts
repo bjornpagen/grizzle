@@ -78,7 +78,7 @@ export const aBooleanTermWhereAPredicateStandsIsTheDescriptionOfItsEqualityWithT
 				},
 				{
 					file: "packages/engine/src/scalar/compute/builders.ts",
-					original: "\t\t\t\treal: booleanHolds(term.expr, !negated),\n",
+					original: "\t\t\t\treal: termHolds(term.expr, !negated),\n",
 					replacement: "\t\t\t\treal: term.expr,\n",
 					why: "Logic's connectives, negation and conditional hold a bare boolean, and Logic.not of it states the term itself: a second Description, and under not the opposite predicate."
 				}

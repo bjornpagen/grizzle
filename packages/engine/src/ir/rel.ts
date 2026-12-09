@@ -44,6 +44,7 @@ export const relKinds = [
 	"ProjectSet",
 	"SemiJoin",
 	"AntiJoin",
+	"MarkJoin",
 	"Union",
 	"Intersect",
 	"Difference",
@@ -889,6 +890,24 @@ export interface AntiJoin<R extends RefKinds> extends NodeCommon<R> {
 }
 
 /**
+ * The rows of `left`, each once and as it is, beside one more column, `mark`, a total bool: true where some row of
+ * `right` meets the row as a semi-join's condition does (SemiJoin), false where none does. It is an existence read as a
+ * value, `r.exists(source, bindings)` in a head (check/checker.ts), never a filter: it drops no row, so no fact of
+ * `right` holds of a left row, and it carries none of right's dependencies onto left's columns, which a semi-join's
+ * kept rows earn (ir/keys.ts pairedKeeps); its own fact is that the left columns its condition reads determine `mark`
+ * (logical/props.ts). Its right side is a semi-join's (SemiJoinRight): one relation per evaluation, read through the
+ * same index request an EXISTS is (sql/requests.ts), so an unserved probe is the missed index the plan refuses. It
+ * costs an EXISTS's work for each left row.
+ */
+export interface MarkJoin<R extends RefKinds> extends NodeCommon<R> {
+	readonly kind: "MarkJoin"
+	readonly left: R["node"]
+	readonly right: SemiJoinRight<R["node"]>
+	readonly on: ReadonlyArray<R["expr"]>
+	readonly mark: FieldName
+}
+
+/**
  * The columns a union's keys tell its arms apart by (logical/props.ts chosenTelling). Every builder leaves them
  * unchosen, and the union's first logical analysis chooses them: the fewest columns every arm fixes to one literal, the
  * first in heading order, that tell every two arms apart. It restates the union with them (logical/annotate.ts), so the
@@ -1344,7 +1363,7 @@ export interface Call<R extends RefKinds> extends NodeCommon<R> {
 
 /**
  * The closed relational node family over one form of reference (RefKinds): one plain parametric union, so every form
- * of a DAG (live, stated, tabled, edited, folded) has the same 24 kinds with the same fields.
+ * of a DAG (live, stated, tabled, edited, folded) has the same kinds with the same fields.
  */
 export type NodeOver<R extends RefKinds> =
 	| Base<R>
@@ -1357,6 +1376,7 @@ export type NodeOver<R extends RefKinds> =
 	| ProjectSet<R>
 	| SemiJoin<R>
 	| AntiJoin<R>
+	| MarkJoin<R>
 	| Union<R>
 	| Intersect<R>
 	| Difference<R>
@@ -1411,6 +1431,13 @@ export interface Identified {
  */
 export type RelNode = NodeOver<LiveRefs> & Identified
 export type NodeOf<K extends RelKind> = Extract<RelNode, { readonly kind: K }>
+
+/**
+ * A node that tests each row of its left side for a row of its right side meeting it under its condition
+ * (conditionOf): a semi-join keeps the rows some right row meets, an anti-join the rows none meets, and a mark join
+ * keeps every row beside whether one does. Each is one EXISTS a left row (lower/conservative/semi-join/exists.ts).
+ */
+export type ExistenceTest = NodeOf<"SemiJoin"> | NodeOf<"AntiJoin"> | NodeOf<"MarkJoin">
 
 /**
  * The classes of a match region's variables under its equalities: each variable's class, named by the least variable id
@@ -1607,7 +1634,8 @@ export function* mapNode<R extends RefKinds, S extends RefKinds>(
 			const out = n.out.map((o) => ({ name: o.name, expr: m.expr(o.expr) }))
 			return { ...n, input, out, meta: m.meta(n.meta) }
 		}
-		case "SemiJoin": {
+		case "SemiJoin":
+		case "MarkJoin": {
 			const left: S["node"] = yield n.left
 			const right: S["node"] = yield n.right
 			const on = n.on.map((e) => m.expr(e))
@@ -1770,7 +1798,8 @@ export function* replacedEdges<R extends RefKinds, A>(
 			const input: A = yield n.input
 			return { ...n, input }
 		}
-		case "SemiJoin": {
+		case "SemiJoin":
+		case "MarkJoin": {
 			const left: A = yield n.left
 			const right: A = yield n.right
 			return { ...n, left, right: keptRight(right) }
@@ -1861,6 +1890,7 @@ export const edgesOf = <N>(n: NodeOver<EdgeRefs<N>>): ReadonlyArray<N> => {
 			return [n.input]
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Intersect":
 		case "Difference":
 			return [n.left, n.right]
@@ -1940,7 +1970,10 @@ export const exprsOf = <E>(n: NodeOver<ExprRefs<E>>): ReadonlyArray<E> => {
 	return rows !== undefined ? rows.exprs : (conditionOf(n)?.on ?? noScopeExprs)
 }
 
-/** A semi- or anti-join's two sides and its condition's conjuncts, each over those sides' columns alone (SemiJoin). */
+/**
+ * A semi-, anti- or mark join's two sides and its condition's conjuncts, each over those sides' columns alone
+ * (SemiJoin).
+ */
 export interface Condition<N, E> {
 	readonly left: N
 	readonly right: N
@@ -1948,12 +1981,13 @@ export interface Condition<N, E> {
 }
 
 /**
- * The condition a semi- or anti-join holds over its two sides, with them; none for a kind that holds no such condition.
+ * The condition a semi-, anti- or mark join holds over its two sides, with them; none for a kind that holds no such
+ * condition.
  * Each conjunct reads columns of the two sides alone: the one constructor refuses any other (dag.ts relNode), so a
  * conjunct's column of neither side is no node's.
  */
 export const conditionOf = <N, E>(n: NodeOver<EdgeExprRefs<N, E>>): Condition<N, E> | undefined =>
-	n.kind === "SemiJoin" || n.kind === "AntiJoin"
+	n.kind === "SemiJoin" || n.kind === "AntiJoin" || n.kind === "MarkJoin"
 		? { left: n.left, right: n.right, on: n.on }
 		: undefined
 
@@ -1989,6 +2023,7 @@ export const rowExprsOf = <N, E>(n: NodeOver<EdgeExprRefs<N, E>>): RowExprs<N, E
 		case "Call":
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Union":
 		case "Intersect":
 		case "Difference":
@@ -2057,6 +2092,7 @@ export const fieldParams = (n: NodeOver<RefKinds>): ReadonlyArray<ParamId> => {
 		case "ProjectSet":
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Union":
 		case "Intersect":
 		case "Difference":
@@ -2099,6 +2135,7 @@ export const scopeExprs = <E>(n: NodeOver<ExprRefs<E>>): ReadonlyArray<E> => {
 		case "ProjectSet":
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Union":
 		case "Intersect":
 		case "Difference":
@@ -2148,6 +2185,7 @@ export const emptiedBy = <N>(
 		case "Intersect":
 			return empty(n.left) || empty(n.right) ? [n.left, n.right] : undefined
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Difference":
 			return empty(n.left) ? [n.left] : undefined
 		case "Union": {
@@ -2213,6 +2251,7 @@ export const keptRowsOf = <N>(n: NodeOver<EdgeRefs<N>>): KeptRows<N> | undefined
 		case "Delta":
 		case "MatchRegion":
 		case "ProjectSet":
+		case "MarkJoin":
 		case "Union":
 		case "Group":
 		case "Produce":

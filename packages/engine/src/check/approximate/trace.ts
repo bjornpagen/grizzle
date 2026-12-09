@@ -127,6 +127,7 @@ const anchorKeys = (source: RelNode): ReadonlyArray<KeySet> => {
 		case "ProjectSet":
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Union":
 		case "Intersect":
 		case "Difference":
@@ -266,6 +267,8 @@ const sourceShape = (kind: RelKind): string => {
 			return "a navigation step of a rule's probe"
 		case "Call":
 			return "a declared function's rows, which no index of a table orders"
+		case "MarkJoin":
+			return "a rule whose head marks an existence, a column no stored vector's index orders by"
 		case "Base":
 		case "Closed":
 		case "Context":
@@ -358,6 +361,7 @@ const toRegion = (
 			case "Intersect":
 			case "Difference":
 			case "Union":
+			case "MarkJoin":
 			case "Group":
 			case "Produce":
 			case "Recursive":

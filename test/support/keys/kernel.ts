@@ -217,6 +217,7 @@ export class KeyKernel {
 					return this.#hidden(n.input)
 				case "SemiJoin":
 				case "AntiJoin":
+				case "MarkJoin":
 				case "Difference":
 					return this.#hidden(n.left)
 				case "ApproximateNearest":
@@ -703,6 +704,7 @@ export class KeyKernel {
 				return all(n.input, true)
 			case "SemiJoin":
 			case "AntiJoin":
+			case "MarkJoin":
 			case "Difference":
 				return all(n.left, true)
 			case "Intersect": {
@@ -2035,6 +2037,8 @@ const drawnScans = (
 		}
 		case "AntiJoin":
 			return drawnScans(node.left, at)
+		case "MarkJoin":
+			return at.has(node.mark) ? [] : drawnScans(node.left, at)
 		case "MatchRegion":
 			return Arr.flatMap(node.occurrences, (o): ReadonlyArray<DrawnScan> => {
 				if (o.source.kind !== "Base") {
@@ -2147,6 +2151,8 @@ const drawnOccurrence = (
 		case "SemiJoin":
 		case "AntiJoin":
 			return drawnOccurrence(node.left, at, accepts)
+		case "MarkJoin":
+			return !at.has(node.mark) && drawnOccurrence(node.left, at, accepts)
 		case "MatchRegion":
 			return Arr.some(node.occurrences, (o) => accepts(o) && bindsAt(o, at))
 		case "Base":
@@ -2208,6 +2214,8 @@ const excludedAt = (
 			return excludedAt(node.input, source, at)
 		case "SemiJoin":
 			return excludedAt(node.left, source, at)
+		case "MarkJoin":
+			return !at.has(node.mark) && excludedAt(node.left, source, at)
 		case "Base":
 		case "Closed":
 		case "Context":
@@ -2328,6 +2336,7 @@ const namedColumnOf = (node: RelNode, e: ScalarExpr): FieldName | undefined => {
 			return namedColumnOf(node.input, e)
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 			return namedColumnOf(node.left, e)
 		case "MatchRegion": {
 			const named = (k: ScalarExpr): boolean =>

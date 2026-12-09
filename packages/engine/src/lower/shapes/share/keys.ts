@@ -460,7 +460,7 @@ export class KeyAnalysis {
 	/**
 	 * The keys `reader` reads `node` at where its own readers read it at `above`, one arm of its key set (#readBy); a
 	 * region's crossing to the `wanted` columns alone where given, the columns every read restricts, so no occurrence
-	 * joins in for a column the union drops.
+	 * joins in for a column the union drops; a mark join's left at them but its mark, which the join makes.
 	 */
 	#readUnder(
 		reader: RelNode,
@@ -486,7 +486,8 @@ export class KeyAnalysis {
 			case "Difference":
 				return reader.left === node ? above : whole
 			case "SemiJoin":
-			case "AntiJoin": {
+			case "AntiJoin":
+			case "MarkJoin": {
 				if (reader.left !== node) {
 					return reader.right === node
 						? this.#atLeftRows(
@@ -498,7 +499,9 @@ export class KeyAnalysis {
 							)
 						: whole
 				}
-				return above
+				return reader.kind === "MarkJoin"
+					? renamed(above, (column) => (column === reader.mark ? undefined : column))
+					: above
 			}
 			case "Attach":
 				return reader.child === node && attachmentRead(reader).kind === "whole"
@@ -1256,6 +1259,7 @@ export class Lookups {
 					return node.occurrences.every((o) => this.readByLookup(o.source))
 				case "SemiJoin":
 				case "AntiJoin":
+				case "MarkJoin":
 					return this.readByLookup(node.left) && this.readByLookup(node.right)
 				case "ApproximateNearest":
 				case "Attach":
@@ -1392,6 +1396,7 @@ const structurallyBound = (
 		case "Intersect":
 			return [...inner(node.left), ...inner(node.right)]
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Difference":
 			return [...inner(node.left)]
 		case "Filter":
@@ -1495,6 +1500,7 @@ const rowsWithin = (node: RelNode): RelNode | undefined => {
 		case "Forbid":
 		case "Group":
 		case "InputSet":
+		case "MarkJoin":
 		case "MatchRegion":
 		case "OrderedResult":
 		case "OrderedSetAggregate":
@@ -2017,7 +2023,13 @@ export const restrictionWalk = <V>(
 				return
 			case "SemiJoin":
 			case "AntiJoin":
-				deliver(at, at.left, equalities, false)
+			case "MarkJoin":
+				deliver(
+					at,
+					at.left,
+					equalities.filter((e) => at.left.heading.some((c) => c.name === e.column)),
+					false
+				)
 				if (rightAtRow(at)) {
 					deliver(
 						at,
@@ -2503,6 +2515,7 @@ export const keyPlan = (statement: {
 				case "SelfRef":
 				case "SemiJoin":
 				case "AntiJoin":
+				case "MarkJoin":
 				case "Take":
 				case "Union":
 				case "Window":

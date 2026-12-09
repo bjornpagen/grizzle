@@ -378,6 +378,7 @@ const entryOf = (node: RelNode): Entry => {
 			}
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 			return { exprs: [], over: [], perRow: [{ input: node.right, rows: [node.left.id] }] }
 		case "Call":
 			return { exprs: scopeExprs(node), over: [], perRow: [] }

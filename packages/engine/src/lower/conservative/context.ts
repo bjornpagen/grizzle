@@ -278,7 +278,7 @@ const holdsEntry = (env: Env, node: RelNode, column: FieldName, value: ColumnVal
 /**
  * The inputs of `node` whose rows hold its own at `column`, each with the column it has there, whose lowering reads
  * the input in `node`'s own scope (LowerContext source), so what the input holds there `node` holds: a filter's and a
- * step's input by the same name, an existence test's left side, which it reads so (semi-join/exists.ts existenceTest),
+ * step's input by the same name, an existence test's left side at its every column but a mark, which it reads so (semi-join/exists.ts existenceTest),
  * a take's at a column of its partition alone (take/partition.ts inPartition), and a projection's at a column it reads
  * as it stands. None else: a semi-join's left side is read again at its own walk where its right side drives it
  * (cte-policy semiJoinDriven, lower/shapes/semi-join drivenSemiJoin), which restricts it in a scope of its own, as an
@@ -293,6 +293,7 @@ const heldThrough = (
 	}
 	if (
 		node.kind === "AntiJoin" ||
+		(node.kind === "MarkJoin" && column !== node.mark) ||
 		(node.kind === "SemiJoin" && semiJoinDriven(node) === undefined)
 	) {
 		return [{ input: node.left, column }]
@@ -442,6 +443,7 @@ const condensingKinds: { readonly [K in RelKind]: boolean } = {
 	ProjectSet: false,
 	SemiJoin: false,
 	AntiJoin: false,
+	MarkJoin: false,
 	Union: false,
 	Intersect: false,
 	Difference: false,
@@ -1135,6 +1137,7 @@ const spineBelow = (node: RelNode): ReadonlyArray<RelNode> => {
 			return [node.input]
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 			return [node.left]
 		case "MatchRegion":
 		case "Base":

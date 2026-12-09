@@ -24,6 +24,7 @@ const kindCertificates = (
 	switch (node.kind) {
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 			return !a.of(node.right).observed ? [existenceCertificate(a, node)] : []
 		case "Recursive":
 			return !a.of(node.base).observed && !a.of(node.step).observed

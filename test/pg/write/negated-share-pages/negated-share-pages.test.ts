@@ -73,8 +73,9 @@ export const aDerivedRelationAnAntiJoinKeepsReadsOnlyTheCallsKeysWhateverTheTabl
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
 				original:
-					'\t\t\t\tcase "SemiJoin":\n\t\t\t\tcase "AntiJoin":\n\t\t\t\t\treturn this.readByLookup(node.left) && this.readByLookup(node.right)\n',
-				replacement: '\t\t\t\tcase "SemiJoin":\n\t\t\t\tcase "AntiJoin":\n\t\t\t\t\treturn false\n',
+					'\t\t\t\tcase "SemiJoin":\n\t\t\t\tcase "AntiJoin":\n\t\t\t\tcase "MarkJoin":\n\t\t\t\t\treturn this.readByLookup(node.left) && this.readByLookup(node.right)\n',
+				replacement:
+					'\t\t\t\tcase "SemiJoin":\n\t\t\t\tcase "AntiJoin":\n\t\t\t\tcase "MarkJoin":\n\t\t\t\t\treturn false\n',
 				why: "An existence test is never read at keys by an index lookup: the part holding the pending applications computes them whole, a scan of every demand, its pages growing with the table."
 			}
 		]

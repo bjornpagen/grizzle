@@ -150,6 +150,15 @@ const step = (cx: RewriteCx, reach: Reach): ReadonlyMap<NodeId, Heading> => {
 				const names = new Set(below.map((c) => c.name))
 				return { ...node, heading: restrict(node.heading, (n) => names.has(n)) }
 			}
+			case "MarkJoin": {
+				const below = delivered(node.left)
+				if (below.length + 1 === node.heading.length) {
+					return undefined
+				}
+				settled(node.left)
+				const names = new Set([...below.map((c) => c.name), node.mark])
+				return { ...node, heading: restrict(node.heading, (n) => names.has(n)) }
+			}
 			case "Union": {
 				const [group, ...others] = node.groups
 				if (others.length > 0) {

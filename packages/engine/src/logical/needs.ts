@@ -14,7 +14,7 @@ import { type RelNode, unionArms } from "#compiler/ir/rel.ts"
  * - a stored or derived relation, a context and a delta nothing the call states, a closed relation of no row never;
  * - a declared function's call nothing, since a function may return rows where its rows arguments hold none;
  * - a match region every occurrence it joins, a semi-join and an intersection both sides;
- * - a union any arm, an anti-join and a difference their left side;
+ * - a union any arm, an anti-join, a mark join and a difference their left side;
  * - a filter, a step, a projection, a take, an order, a window, a producer, an approximate search, a fold and an
  *   attachment their input's (its parent's), since none of them makes a row of no input row: a fold with no key groups
  *   its rows by a constant column its input carries (lower/conservative/group), so an empty input is no group;
@@ -63,6 +63,7 @@ export const needsOf = (node: RelNode): Needs => {
 			case "Union":
 				return either(unionArms(n.groups).map(of))
 			case "AntiJoin":
+			case "MarkJoin":
 			case "Difference":
 				return of(n.left)
 			case "Filter":

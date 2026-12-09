@@ -190,6 +190,7 @@ const reads = (node: RelNode, r: Restriction): ReadonlyArray<readonly [RelNode, 
 			]
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 			return [
 				[node.left, onHeading(r, node.left.heading)],
 				[

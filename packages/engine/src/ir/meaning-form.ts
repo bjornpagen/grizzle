@@ -266,6 +266,19 @@ const nodeForm = (node: TableNode, n: FormNames): object => {
 			const { kind, id, heading, meta: _meta, loc: _loc, left, right, on, ...rest } = node
 			return { ...nothing(rest), kind, id, heading: n.heading(heading), left, right, on }
 		}
+		case "MarkJoin": {
+			const { kind, id, heading, meta: _meta, loc: _loc, left, right, on, mark, ...rest } = node
+			return {
+				...nothing(rest),
+				kind,
+				id,
+				heading: n.heading(heading),
+				left,
+				right,
+				on,
+				mark: n.column(mark)
+			}
+		}
 		case "Union": {
 			const {
 				kind,

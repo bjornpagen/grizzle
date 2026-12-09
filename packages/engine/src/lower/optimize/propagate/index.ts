@@ -444,6 +444,7 @@ const valuesOf = (
 			break
 		}
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Difference":
 		case "Intersect":
 			carry(node.left, undefined)
@@ -651,11 +652,11 @@ const statedValues = (ed: DagEditor, order: ReadonlyArray<Cell>, producers: Prod
  * - A filter keeps its input as it is kept, and at each column a conjunct equates with a value.
  * - A projection keeps its input at each column an output it is kept at copies; a fold and an ordered-set aggregate at
  *   their grouping keys, a window at its partition, each a whole group or partition; a step, an ordered result, a union's
- *   arm, an intersection's sides, a set difference's sides, a semi- or anti-join's left and an attachment's parent as it
- *   is kept.
+ *   arm, an intersection's sides, a set difference's sides, a semi-, anti- or mark join's left (but its mark, which it
+ *   makes) and an attachment's parent as it is kept.
  * - A region keeps each occurrence's source at the columns its constants fix at a value and those bound to a variable
  *   whose class holds one (classValues), its kept variables among them.
- * - A semi- or anti-join keeps its right at each column paired with a left column kept or held at a value: a left row's
+ * - A semi-, anti- or mark join keeps its right at each column paired with a left column kept or held at a value: a left row's
  *   verdict reads the right rows at its pair values alone; a semi-join keeps its left at each column paired with a right
  *   column holding one; an attachment keeps its child at each correlated column whose parent column is so kept, a parent
  *   row's attachment reading the child at it.
@@ -722,7 +723,8 @@ const keptBy = (
 			return node.occurrences.flatMap((o) => (o.source === input ? [kept_.get(o.id) ?? none] : []))
 		}
 		case "SemiJoin":
-		case "AntiJoin": {
+		case "AntiJoin":
+		case "MarkJoin": {
 			const out: Array<Values> = []
 			const pairs = pairsOf(node.on, node.left.id, node.right.id)
 			if (node.left === input) {
@@ -730,7 +732,7 @@ const keptBy = (
 				out.push(
 					heldValues(
 						[
-							...kept,
+							...at(input.current.heading.map((c) => c.name)),
 							...pairs.flatMap((p) => {
 								const value = right.get(p.right)
 								return value === undefined ? [] : [[p.left, value] as const]
@@ -1044,7 +1046,7 @@ const propagate =
  * place would leave a comparison of one side to the value and no pair.
  */
 const keptPair = (node: EditNode, e: ScalarExpr): boolean =>
-	(node.kind === "SemiJoin" || node.kind === "AntiJoin") &&
+	(node.kind === "SemiJoin" || node.kind === "AntiJoin" || node.kind === "MarkJoin") &&
 	node.on.includes(e) &&
 	pairOf(e, node.left.id, node.right.id) !== undefined
 

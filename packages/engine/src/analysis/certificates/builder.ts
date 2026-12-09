@@ -113,8 +113,8 @@ export const existenceCertificate = (
 	analysis: PhysicalAnalysis,
 	node: RelNode
 ): Result.Result<Certificate<MultiplicityRule>, CompileError> => {
-	if (node.kind !== "SemiJoin" && node.kind !== "AntiJoin") {
-		return refuse(node, "a semi- or anti-join")
+	if (node.kind !== "SemiJoin" && node.kind !== "AntiJoin" && node.kind !== "MarkJoin") {
+		return refuse(node, "a semi-, anti- or mark join")
 	}
 	if (analysis.of(node.right).observed) {
 		return refuse(node, "a right side whose repeats no consumer observes")

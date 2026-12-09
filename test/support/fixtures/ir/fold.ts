@@ -27,6 +27,7 @@ const sourceKeys = (source: RelNode): ReadonlyArray<KeySet> => {
 		case "ProjectSet":
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Union":
 		case "Intersect":
 		case "Difference":
@@ -74,6 +75,7 @@ const regionUnder = (input: RelNode): RelNode => {
 			return passesThrough(input) ? regionUnder(input.input) : input
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 			return regionUnder(input.left)
 		case "Call":
 		case "Base":
@@ -153,6 +155,7 @@ export const keyedFoldInput = (
 		case "ProjectSet":
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Union":
 		case "Intersect":
 		case "Difference":

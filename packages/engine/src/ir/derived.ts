@@ -198,6 +198,7 @@ export const carriedRestrictions = (
 			}
 			case "SemiJoin":
 			case "AntiJoin":
+			case "MarkJoin":
 			case "Difference": {
 				const left = yield node.left
 				const right = yield node.right
@@ -291,6 +292,8 @@ export const claimedColumn = (
 		case "AntiJoin":
 		case "Difference":
 			return claimedColumn(world, unit, node.left, column)
+		case "MarkJoin":
+			return column !== node.mark && claimedColumn(world, unit, node.left, column)
 		case "ApproximateNearest":
 		case "Attach":
 		case "Call":

@@ -37,7 +37,7 @@ import type {
 } from "#compiler/analysis/physical/props.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import { castIdentity, castInjective, comparedValue } from "#compiler/ir/injective.ts"
-import { pairsOf } from "#compiler/logical/join-condition.ts"
+import { conditionColumns, pairsOf } from "#compiler/logical/join-condition.ts"
 
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
@@ -563,7 +563,8 @@ const finish = (node: RelNode, cx: RuleContext, draft: Draft): PhysicalProps => 
 /**
  * Why a node's rows hold no two equal facts under identity equality where no native key of its whole heading says so
  * (PhysicalProps facts): a relation parameter's facts, a set by their identity under every realization (DraftDedup);
- * a filter, a semi- or anti-join, a bound, a step or an ordering of such rows, which keeps some of them as they are; a
+ * a filter, a semi- or anti-join, a bound, a step or an ordering of such rows, which keeps some of them as they are, or
+ * a mark join of them, which keeps each beside its mark; a
  * projection copying every column of such rows but those the rows hold fixed at one value their equality names alone
  * (ir/scalar.ts equalityIsIdentity), such as a column a filter fixes at a parameter whose value the projection reads in
  * its place (lower/optimize/propagate); and a region whose every occurrence reads such rows and binds or
@@ -583,6 +584,7 @@ const factsOf = (node: RelNode, cx: RuleContext): Justification | undefined => {
 			return cx.props(node.input).facts
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 			return cx.props(node.left).facts
 		case "ProjectSet": {
 			const input = node.input
@@ -910,6 +912,24 @@ const semiProps = (
 	})
 }
 
+/**
+ * A mark join keeps the left's keys, multiplicity and fixed columns, and fixes nothing from the right, whose rows meet
+ * only some left rows. Its mark is a function of the left columns its condition reads, the right side one relation per
+ * evaluation (ir/rel.ts SemiJoinRight): those columns determine it, so a projection that drops the left's key but keeps
+ * them keeps a key with the mark beside it.
+ */
+const markProps = (node: NodeOf<"MarkJoin">, cx: RuleContext): PhysicalProps => {
+	const left = cx.props(node.left)
+	const s = extendSame(node, left)
+	s.fds.imply(conditionColumns(node.on, node.left.id), [node.mark], ownPremise(node))
+	return finish(node, cx, {
+		fds: s.fds,
+		fixed: s.fixed,
+		maxCard: left.maxCard,
+		dedup: placed
+	})
+}
+
 const fixFromRight = (node: NodeOf<"SemiJoin">, cx: RuleContext, s: FixedState): void => {
 	const right = cx.props(node.right)
 	for (const pair of pairsOf(node.on, node.left.id, node.right.id)) {
@@ -1055,7 +1075,8 @@ const callProps = (node: NodeOf<"Call">, cx: RuleContext): PhysicalProps =>
  *   matching right row). Unbound key columns lose the key.
  * - Filter keeps its input's keys and can fix key components. ProjectSet keeps a key whose every column
  *   is copied, equal to a copied column, fixed, or injectively represented (injective.ts).
- * - SemiJoin and AntiJoin keep the left's keys and multiplicity. Intersect and Difference, in their set
+ * - SemiJoin and AntiJoin keep the left's keys and multiplicity, and MarkJoin too, the left columns its condition
+ *   reads determining its mark. Intersect and Difference, in their set
  *   forms, establish the whole heading; in an ALL form they keep a unique side's keys.
  * - Union: a candidate is a key when it is a key of every arm and every two arms are told apart by a literal both
  *   fix on one of its columns, which every arm carries at the union's type, so the arms' coerced rows are pairwise
@@ -1119,6 +1140,8 @@ export const physicalPropsOf = (node: RelNode, cx: RuleContext): PhysicalProps =
 		case "SemiJoin":
 		case "AntiJoin":
 			return semiProps(node, cx)
+		case "MarkJoin":
+			return markProps(node, cx)
 		case "Intersect":
 		case "Difference": {
 			const left = cx.props(node.left)

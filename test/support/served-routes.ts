@@ -92,6 +92,7 @@ const climbsOf = (node: RelNode): ReadonlyArray<readonly [RelNode, Climb]> => {
 			]
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 			return [
 				climb(node.left, same),
 				climb(node.right, (column) =>

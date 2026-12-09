@@ -231,6 +231,7 @@ const consumerEdges = (node: RelNode, env: ClassifyEnv): ReadonlyArray<ConsumerE
 			return [pass(node.input, "input")]
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 			return [pass(node.left, "left"), ignore(node.right, "right")]
 		case "Union":
 			return node.groups.flatMap((g) => g.arms.map((a) => pass(a, "arm")))

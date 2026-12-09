@@ -51,6 +51,7 @@ export const elisionKinds: ReadonlyArray<RelKind> = [
 	"ProjectSet",
 	"SemiJoin",
 	"AntiJoin",
+	"MarkJoin",
 	"Union",
 	"Take",
 	"Produce",

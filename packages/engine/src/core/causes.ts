@@ -239,7 +239,8 @@ export type KeyFault =
  * - `negation`: a negation, or an existence, is not correlated at the unit;
  * - `aggregate`: an aggregate's groups do not hold the unit;
  * - `recursion`: a recursion's seeds deliver no unit, or a step does not carry it from self into its head;
- * - `shape`: it orders, takes, attaches, approximates or nests a query, or reads a source no unit holds;
+ * - `shape`: it orders, takes, attaches, approximates or nests a query, reads a source no unit holds, or marks an
+ *   existence in a head;
  * - `hidden`: its head does not deliver its unit, so its rows cannot be replaced by unit;
  * - `noUnit`: it reads no stored relation;
  * - `call`: it calls a declared function that is not immutable, or one whose body calls one that is not, or passes a

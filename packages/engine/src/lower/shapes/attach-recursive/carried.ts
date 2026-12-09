@@ -75,6 +75,8 @@ export const carriedFrom = (
 			case "SemiJoin":
 			case "AntiJoin":
 				return walk(at.left, column)
+			case "MarkJoin":
+				return column !== at.mark && walk(at.left, column)
 			case "ProjectSet": {
 				const e = at.out.find((o) => o.name === column)?.expr
 				return (

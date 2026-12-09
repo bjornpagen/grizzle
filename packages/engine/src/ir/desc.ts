@@ -576,10 +576,13 @@ export type ExprDesc<L = Located, R extends Refs = Spelled> =
 	  }
 	| {
 			/**
-			 * A relational existence, which grizzle writes and no author does: whether `source` holds a fact at `bindings`,
-			 * the positive twin of `absent`, a rule-level filter as it is. The checker reads it as a SemiJoin of the rule's
-			 * region (ir/rel.ts), whose right side reads nothing of the region but the columns `bindings` correlates, and
-			 * every lowering prints it EXISTS, which PostgreSQL plans as a semi-join.
+			 * A relational existence, `r.exists(source, bindings)`: whether `source` holds a fact at `bindings`, a total
+			 * bool, true or false and never absent, the positive twin of `absent`. Where a predicate stands, a rule-level
+			 * filter, alone or in a top-level conjunction, the checker reads it as a SemiJoin of the rule's region, and
+			 * `Logic.not` of it is `absent` (scalar/compute/term.ts heldPredicate); as a head term's value, at any depth of
+			 * the term, a MarkJoin's mark (ir/rel.ts), each region row once beside it. Either way its right side reads
+			 * nothing of the region but the columns `bindings` correlates, and every lowering prints it EXISTS. Like a call,
+			 * it is read in SQL alone: no domain predicate, row check or generated field holds one.
 			 */
 			readonly kind: "exists"
 			readonly source: SourceDesc<L, R>
@@ -3380,6 +3383,10 @@ const exprCases = {
 		source: S.ref("a source", () => sourceDescShape),
 		bindings: bindingsDescShape
 	}),
+	exists: S.struct({
+		source: S.ref("a source", () => sourceDescShape),
+		bindings: bindingsDescShape
+	}),
 	closedAt: S.struct({
 		relation: name,
 		field: name,
@@ -3403,12 +3410,12 @@ const exprCases = {
 } as const
 
 /**
- * The kinds of a Description grizzle writes and no author does: a relational existence and a retyped term (ExprDesc
- * `exists`, `retype`), and a navigation's step (SourceDesc `step`). A decode is the door of a caller's Description, so
+ * The kinds of a Description grizzle writes and no author does: a retyped term (ExprDesc `retype`) and a navigation's
+ * step (SourceDesc `step`). A decode is the door of a caller's Description, so
  * it decodes none of them: each decoder of an expression or a source decodes its union without them, named here, so an
  * author's kind no case decodes is a compile error, never a Description refused as malformed.
  */
-type EngineWritten = { readonly kind: "exists" | "retype" | "step" }
+type EngineWritten = { readonly kind: "retype" | "step" }
 
 /**
  * An expression as the decoder reads it, before it parses a connective or a parameter: an and or or of any number of

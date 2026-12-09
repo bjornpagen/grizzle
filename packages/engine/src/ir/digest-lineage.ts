@@ -43,6 +43,7 @@ const lineageOf = (
 			return of(node.input)
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 			return of(node.left)
 		case "ProjectSet": {
 			const input = of(node.input)

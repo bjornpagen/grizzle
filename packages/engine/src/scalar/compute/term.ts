@@ -347,8 +347,8 @@ export const heldPredicate = (value: unknown): OpenExpr | undefined => {
 
 /**
  * The negation of what `value` states where a predicate stands: a predicate's NOT, or a term's equality with false
- * (booleanHolds), so `Logic.not(flag)` is the Description an equality of the boolean with false is; undefined where it
- * is neither.
+ * (booleanHolds), so `Logic.not(flag)` is the Description an equality of the boolean with false is, an existence's its
+ * negation (termHolds); undefined where it is neither.
  */
 export const negatedPredicate = (value: unknown): OpenExpr | undefined => {
 	const entry = registeredOf(value)
@@ -370,4 +370,19 @@ const heldBoolean = (
 ): OpenExpr | undefined =>
 	entry.kind === "typed" && baseOf(entry.scalarType).carrier !== "bool"
 		? undefined
-		: booleanHolds(entry.expr, value)
+		: termHolds(entry.expr, value)
+
+/**
+ * A boolean term `expr` where a predicate stands, holding where its value is `value`: its equality with the value
+ * (booleanHolds), but an existence's (r.exists, ir/desc.ts ExprDesc `exists`), which is the relational filter itself
+ * where it holds and its negation, `absent` of the same source and bindings, where it fails, so `r.where(r.exists(S,
+ * b))` is the semi-join a filter is and `Logic.not(r.exists(S, b))` the anti-join r.not(S, b) is, one Description each.
+ * Every builder that reads a term as a predicate reads it so (heldPredicate, negatedPredicate, scalar/compute/builders.ts
+ * Call predicate).
+ */
+export const termHolds = (expr: OpenExpr, value: boolean): OpenExpr =>
+	expr.kind !== "exists"
+		? booleanHolds(expr, value)
+		: value
+			? expr
+			: { kind: "absent", source: expr.source, bindings: expr.bindings }

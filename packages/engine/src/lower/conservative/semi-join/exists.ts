@@ -7,7 +7,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
-import type { ColumnPair, NodeOf, RelNode } from "#compiler/ir/rel.ts"
+import type { ColumnPair, ExistenceTest, NodeOf, RelNode } from "#compiler/ir/rel.ts"
 import { pairOf } from "#compiler/logical/join-condition.ts"
 import { disjuncts } from "#compiler/logical/props.ts"
 import {
@@ -64,8 +64,8 @@ import { withAmong } from "#compiler/sql/identity.ts"
 const one = [target(lit.int(1, types.integer))] as const
 
 /**
- * The existence test shared by SemiJoin and AntiJoin: the left input filtered by EXISTS or NOT EXISTS
- * over the right input under its condition (existenceOf).
+ * The existence test shared by SemiJoin, AntiJoin and MarkJoin: the left input filtered by EXISTS or NOT EXISTS over
+ * the right input under its condition (existenceOf), or every left row beside that EXISTS as its mark (testedSet).
  *
  * Inside a recursive step, a right side that reads the feedback cannot sit in EXISTS: PostgreSQL refuses a recursive
  * reference inside a subquery expression (42P19). A semi-join is positive and monotone in its right
@@ -100,16 +100,15 @@ const one = [target(lit.int(1, types.integer))] as const
 export const existenceTest = (
 	cx: LowerContext,
 	env: Env,
-	node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">,
+	node: ExistenceTest,
 	place: AtLeft
 ): Select => {
-	const negated = node.kind === "AntiJoin"
 	const feedback = cx.readsFeedback(node.right)
-	if (feedback && negated) {
+	if (feedback && node.kind !== "SemiJoin") {
 		return refuseStep(
 			"UnsupportedOperation",
 			nodeLabel(node),
-			"positive linear feedback: an anti-join whose negated side reads the feedback"
+			`positive linear feedback: ${node.kind === "AntiJoin" ? "an anti-join whose negated side" : "a mark join whose marked side"} reads the feedback`
 		)
 	}
 	const at = feedback || readsWhole(cx.options.subject) ? undefined : rightAtLeft(node)
@@ -119,7 +118,6 @@ export const existenceTest = (
 	const left = cx.source(node.left, env)
 	/** The right side sees the left's columns too: it may be correlated with them through outer references. */
 	const rightEnv = extendEnv(env, [[node.left.id, left.map]])
-	const targets = headingTargets(node.heading, left.map)
 	/**
 	 * The restriction a reader placed on a test its lowering holds at its left side's keys elsewhere (context.ts
 	 * restrictsInside), kept here over the left side's rows, which this lowering reads whole or joins to the feedback.
@@ -137,7 +135,7 @@ export const existenceTest = (
 			withAmong(
 				cx.setOf(
 					node,
-					targets,
+					headingTargets(node.heading, left.map),
 					[left.item, right.item],
 					conjunction([
 						...conditionAt(cx, env, node, left.map, right.map, node.on, noPair),
@@ -195,14 +193,44 @@ export const existenceTest = (
 	}
 	return select(
 		withAmong(
-			cx.setOf(
+			testedSet(
+				cx,
 				node,
-				targets,
+				left.map,
 				[left.item],
-				conjunction([existenceOf(cx, env, node, left.map, witness), ...kept.conditions])
+				existenceOf(cx, env, node, left.map, witness),
+				kept.conditions
 			),
 			kept.among
 		)
+	)
+}
+
+/**
+ * The set an existence test delivers over its left side's rows `from`, read through `left`, its test `test` and the
+ * conditions `kept` beside it: a semi- or anti-join keeps the rows its test holds of, the test in its WHERE; a mark join
+ * keeps every row and delivers its test as the row's mark, an EXISTS among its targets, false where no right row meets
+ * the row, never NULL, since every column its condition compares is NOT NULL.
+ */
+const testedSet = (
+	cx: LowerContext,
+	node: ExistenceTest,
+	left: ColumnMap,
+	from: ReadonlyArray<FromSource>,
+	test: Expr,
+	kept: ReadonlyArray<Expr>
+): ReturnType<LowerContext["setOf"]> => {
+	if (node.kind !== "MarkJoin") {
+		return cx.setOf(node, headingTargets(node.heading, left), from, conjunction([test, ...kept]))
+	}
+	const targets = node.heading.map((c) =>
+		target(c.name === node.mark ? test : columnIn(left, c.name))
+	)
+	return cx.setOf(
+		node,
+		defined(isNonEmpty(targets) ? targets : undefined, "a mark join's heading holds its mark"),
+		from,
+		conjunction(kept)
 	)
 }
 
@@ -248,7 +276,7 @@ export const existenceTest = (
 const atLeftKeys = (
 	cx: LowerContext,
 	env: Env,
-	node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">,
+	node: ExistenceTest,
 	pairs: NonEmptyReadonlyArray<ColumnPair>,
 	place: AtLeft
 ): Select => {
@@ -321,14 +349,7 @@ const atLeftKeys = (
 		)
 	}
 	return withLeading(
-		select(
-			cx.setOf(
-				node,
-				headingTargets(node.heading, l.map),
-				[l.item],
-				existenceOf(cx, env, node, l.map, witness)
-			)
-		),
+		select(testedSet(cx, node, l.map, [l.item], existenceOf(cx, env, node, l.map, witness), [])),
 		table.ctes
 	)
 }
@@ -424,7 +445,7 @@ interface LeftKeys {
 const perKey = (
 	cx: LowerContext,
 	env: Env,
-	node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">,
+	node: ExistenceTest,
 	pairs: NonEmptyReadonlyArray<ColumnPair>,
 	place: AtLeft,
 	keys: LeftKeys
@@ -486,7 +507,7 @@ const perKey = (
 const conditionAt = (
 	cx: LowerContext,
 	env: Env,
-	node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">,
+	node: ExistenceTest,
 	left: ColumnMap,
 	right: ColumnMap,
 	parts: ReadonlyArray<ScalarExpr>,
@@ -583,7 +604,7 @@ export type Witness = (
 export const existenceOf = (
 	cx: LowerContext,
 	env: Env,
-	node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">,
+	node: ExistenceTest,
 	left: ColumnMap,
 	witness: Witness
 ): Expr => {
@@ -593,6 +614,9 @@ export const existenceOf = (
 			conditionAt(inside, env, node, left, right, parts, held)
 	if (node.kind === "AntiJoin") {
 		return notExists(witness(over(node.on)))
+	}
+	if (node.kind === "MarkJoin") {
+		return exists(witness(over(node.on)))
 	}
 	const split = splitOf(node)
 	if (split === undefined) {

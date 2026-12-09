@@ -122,6 +122,8 @@ const originOf = (
 		case "Intersect":
 		case "Difference":
 			return originOf(node.left, column, path)
+		case "MarkJoin":
+			return column === node.mark ? undefined : originOf(node.left, column, path)
 		case "Attach":
 			return node.parent.heading.some((c) => c.name === column)
 				? originOf(node.parent, column, path)

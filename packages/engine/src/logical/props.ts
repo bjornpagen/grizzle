@@ -1107,6 +1107,7 @@ const keptInputOf = <P>(reading: NodeOver<ValueRefs<P>>): P | undefined => {
 			return reading.input
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Difference":
 		case "Intersect":
 			return reading.left
@@ -2147,6 +2148,7 @@ const factFieldsOf = (node: RelNode, reading: PropsReading): FactFields => {
 		case "Step":
 		case "SemiJoin":
 		case "AntiJoin":
+		case "MarkJoin":
 		case "Difference":
 		case "Intersect":
 		case "ApproximateNearest":
@@ -3264,6 +3266,18 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 		}
 		case "ProjectSet":
 			return projectProps(subject, reading)
+		case "MarkJoin": {
+			/**
+			 * Every left row once, as it is, beside its mark: the left's dependencies, and none of the right's, whose rows
+			 * meet only the rows marked true. The mark is no column of the left, so no provenance names it.
+			 */
+			const left = reading.left
+			return finish(
+				subject,
+				carried(left, sameName, rowsKeep),
+				keptRest(reading, left, strongest([left.context, reading.right.context]))
+			)
+		}
 		case "SemiJoin":
 		case "AntiJoin":
 		case "Difference": {

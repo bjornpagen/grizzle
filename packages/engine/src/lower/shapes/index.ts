@@ -62,6 +62,7 @@ import {
 	parentFixed,
 	type RowKeys
 } from "#compiler/lower/conservative/keys.ts"
+import { lowerMarkJoinAt } from "#compiler/lower/conservative/mark-join/index.ts"
 import { lowerSemiJoinAt } from "#compiler/lower/conservative/semi-join/index.ts"
 import { orderItemsOf, orderSegmentsOf } from "#compiler/lower/conservative/take/order.ts"
 import {
@@ -720,6 +721,7 @@ const optimizedLowerers = (
 	ProjectSet: realized(facts, conservativeLowerers.ProjectSet),
 	SemiJoin: semiJoinShape(facts),
 	AntiJoin: realized(facts, lowerAntiJoinAt(atRowWalk)),
+	MarkJoin: realized(facts, lowerMarkJoinAt(atRowWalk)),
 	Union: unionLowerer(facts),
 	Intersect: conservativeLowerers.Intersect,
 	Difference: conservativeLowerers.Difference,

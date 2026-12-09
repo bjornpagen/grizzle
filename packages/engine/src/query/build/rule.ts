@@ -62,12 +62,15 @@ import {
 } from "#compiler/query/build/state.ts"
 import * as T from "#compiler/query/build/terms.ts"
 import { spellRule } from "#compiler/query/build/walk.ts"
+import { scalarTerm } from "#compiler/scalar/compute/builders.ts"
+import { plainColumns } from "#compiler/scalar/compute/tables.ts"
 import {
 	type PredicateValue,
 	predicateValue,
 	type TermCarrier,
 	type Typing
 } from "#compiler/scalar/compute/term.ts"
+import { plainType } from "#compiler/scalar/native.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
 import { malformed, builderRefusal, requireName } from "#compiler/schema/protocol.ts"
 import { headRecord, record } from "#compiler/schema/record.ts"
@@ -626,6 +629,32 @@ const ruleValue = <S, Params, Sole, Facts, Cx, Rl>(
 				source: info.desc,
 				bindings: bindingsDesc(bindings, info.heading, label, T.negationPairing)
 			})
+		},
+		/**
+		 * Whether the source holds a fact at the bindings: a bool term over the existence (ir/desc.ts ExprDesc `exists`),
+		 * bound as a negation's bindings are, which the head reads as a mark and a filter as a semi-join.
+		 */
+		exists: (source, bindings) => {
+			hostArguments("r.exists", [source, bindings])
+			if (T.isTerm(source) || (hasProperties(source) && "predicate" in source)) {
+				throw malformed(
+					"r.exists",
+					"a relation and bindings: r.exists asks whether a source holds a fact; a scalar test is a comparison"
+				)
+			}
+			requireActive(ctx, "r.exists")
+			const info = sourceInfo(source, "r.exists", ctx.schema.env)
+			const label = `r.exists(${info.label})`
+			checkScope(info, ctx, label)
+			return scalarTerm(
+				{
+					kind: "exists",
+					source: info.desc,
+					bindings: bindingsDesc(bindings, info.heading, label, T.negationPairing)
+				},
+				plainType("bool"),
+				{ column: plainColumns.bool, sql: "bool" }
+			)
 		},
 		allen: (left, mask, right) =>
 			guarded("r.allen", [left, mask, right], () => T.allen(left, mask, right)),
