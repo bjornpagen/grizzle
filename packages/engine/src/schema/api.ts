@@ -205,8 +205,8 @@ import type {
  * every key a call writes.
  *
  * Each of relation, relation.generated and closed.unordered is one view of its builder under a naming (ir/desc.ts
- * RelationNaming, RosterNaming), the root's declared and derivedName's derived, so a derived name's builder types
- * exactly as the root's does.
+ * RelationNaming, RosterNaming), the root's declared and derivedName's or derivedRoster's derived, so a derived name's
+ * builder types exactly as the root's does.
  */
 const ordinaryRelationNamed =
 	(naming: RelationNaming) =>
@@ -409,23 +409,22 @@ export const closed: {
 })
 
 /**
- * What derivedName(naming) builds with: relation, relation.generated and closed.unordered of the package root, each
- * typed exactly as the root's, the name kept as its literal type, the schema type's key, under a derived naming.
+ * What derivedName(naming) builds with: relation and relation.generated of the package root, each typed exactly as the
+ * root's, the name kept as its literal type, the schema type's key, under the derived naming its stem and path state.
  */
 export interface DerivedNamer {
 	readonly relation: typeof ordinaryRelation
 	readonly generated: typeof generated
-	readonly unordered: typeof unorderedRoster
 }
 
 /**
- * derivedName({ stem, path }): the builders of a library that derives its relations' and rosters' names, such as den's
+ * derivedName({ stem, path }): the relation builders of a library that derives its relations' names, such as den's
  * from a flow's names. Each name stays readable and of any length, the schema type's key, and is refused for nothing but
  * its characters and a collision in its schema's namespace, where it meets every name that converts alike, a declared
- * one's or a derived one's. What it installs is never named by its conversion: a relation's table and whole view, and a
- * roster's domain and whole view, are hashed over the name, which the namespace keeps unique, each within PostgreSQL's
- * identifier at any length, a relation's spelled after `stem` and `path` (core/identity.ts identity.derivedTable,
- * identity.derivedWholeView, identity.derivedRosterDomain). A user's ordinary relation stays declared (relation(...)).
+ * one's or a derived one's. What it installs is never named by its conversion: a relation's table and whole view are
+ * hashed over the name, which the namespace keeps unique, each within PostgreSQL's identifier at any length, spelled
+ * after `stem` and `path` (core/identity.ts identity.derivedTable, identity.derivedWholeView). A user's ordinary
+ * relation stays declared (relation(...)).
  */
 export const derivedName = (
 	naming: DerivedNamingInput,
@@ -434,10 +433,16 @@ export const derivedName = (
 	const admitted = admitDerivedNaming(naming, extra)
 	return Object.freeze({
 		relation: ordinaryRelationNamed(admitted),
-		generated: generatedNamed(admitted),
-		unordered: unorderedRosterNamed(derivedRosterNaming)
+		generated: generatedNamed(admitted)
 	})
 }
+
+/**
+ * derivedRoster(name, handles): closed.unordered of a library that derives its rosters' names, typed exactly as the
+ * root's: its name readable and of any length, refused as derivedName's are, its domain and whole view hashed over the
+ * name alone (core/identity.ts identity.derivedRosterDomain), so it takes no stem or path.
+ */
+export const derivedRoster: typeof unorderedRoster = unorderedRosterNamed(derivedRosterNaming)
 
 /**
  * schema(name, relations, statements). The relations are a list, each relation carrying its own name, which the value

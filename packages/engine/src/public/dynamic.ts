@@ -51,11 +51,12 @@ import type {
  * - `records(stem, query, owner, ownerKey, { names })`: a query's records, as the root's (program/records.ts, its one
  *   builder), their stem any string and the names they state a run-time record of attachment paths to relation names,
  *   typed GeneratedRecords: every relation one of any name and every law a statement.
- * - `derivedName({ stem, path })`: relation, relation.generated and closed.unordered under a derived naming, as the
- *   root's derivedName, each typed as the door's own.
+ * - `derivedName({ stem, path })`: relation and relation.generated under a derived naming, as the root's derivedName,
+ *   each typed as the door's own.
+ * - `derivedRoster(name, handles)`: closed.unordered under the derived roster naming, as the root's derivedRoster.
  *
  * Each of relation, relation.generated and closed.unordered is one view of its builder under a naming (ir/desc.ts
- * RelationNaming, RosterNaming), the door's declared and derivedName's derived.
+ * RelationNaming, RosterNaming), the door's declared and derivedName's or derivedRoster's derived.
  */
 
 /** relation(name, fields, primaryKey) under `naming`: an ordinary relation of a name known only at run time. */
@@ -165,10 +166,10 @@ export const records = (
 	)
 
 /**
- * derivedName({ stem, path }): the root's derivedName at the door, for a library that derives its relations' and
- * rosters' names from data known only at run time: relation, relation.generated and closed.unordered, each typed as the
- * door's own, each name readable at any length and refused for nothing but its characters and a collision, what it
- * installs hashed over it (schema/api.ts derivedName).
+ * derivedName({ stem, path }): the root's derivedName at the door, for a library that derives its relations' names
+ * from data known only at run time: relation and relation.generated, each typed as the door's own, each name readable
+ * at any length and refused for nothing but its characters and a collision, what it installs hashed over it
+ * (schema/api.ts derivedName).
  */
 export const derivedName = (
 	naming: DerivedNamingInput,
@@ -176,12 +177,16 @@ export const derivedName = (
 ): {
 	readonly relation: typeof ordinaryRelation
 	readonly generated: typeof generated
-	readonly unordered: typeof unorderedRoster
 } => {
 	const admitted = admitDerivedNaming(naming, extra)
 	return Object.freeze({
 		relation: ordinaryRelationNamed(admitted),
-		generated: generatedNamed(admitted),
-		unordered: unorderedRosterNamed(derivedRosterNaming)
+		generated: generatedNamed(admitted)
 	})
 }
+
+/**
+ * derivedRoster(name, handles): the root's derivedRoster at the door, closed.unordered of a name known only at run time
+ * under the derived roster naming, its domain and whole view hashed over the name alone (schema/api.ts derivedRoster).
+ */
+export const derivedRoster: typeof unorderedRoster = unorderedRosterNamed(derivedRosterNaming)

@@ -164,14 +164,16 @@ export const aDerivedNameIsReadableAtAnyLengthAndEveryIdentifierItsLevelInstalls
 			},
 			{
 				file: "packages/engine/src/public/dynamic.ts",
-				original: "\t\tunordered: unorderedRosterNamed(derivedRosterNaming)",
-				replacement: "\t\tunordered: unorderedRosterNamed(declaredNaming)",
-				why: "derivedName's roster is declared: its domain readable, and one past the bound refused where it is built."
+				original:
+					"export const derivedRoster: typeof unorderedRoster = unorderedRosterNamed(derivedRosterNaming)",
+				replacement:
+					"export const derivedRoster: typeof unorderedRoster = unorderedRosterNamed(declaredNaming)",
+				why: "derivedRoster's roster is declared: its domain readable, and one past the bound refused where it is built."
 			},
 			{
 				file: "packages/engine/src/public/dynamic.ts",
-				original: "\t\tgenerated: generatedNamed(admitted),",
-				replacement: "\t\tgenerated: generatedNamed(declaredNaming),",
+				original: "\t\tgenerated: generatedNamed(admitted)\n",
+				replacement: "\t\tgenerated: generatedNamed(declaredNaming)\n",
 				why: "derivedName's generated relation is declared: its table readable, and one past the bound refused where it is built."
 			},
 			{

@@ -1,8 +1,8 @@
 import { dictionary } from "@bjornpagen/testing/dictionary"
 
 /**
- * The dynamic door's constructors (public/dynamic.ts), each by the callee a caller writes, derivedName's builders among
- * them: the door's own roster is the domain, never cases a person chose.
+ * The dynamic door's constructors (public/dynamic.ts), each by the callee a caller writes, derivedName's builders and
+ * derivedRoster among them: the door's own roster is the domain, never cases a person chose.
  */
 export const doorConstructors = dictionary([
 	"relation",
@@ -12,5 +12,5 @@ export const doorConstructors = dictionary([
 	"closed.relation",
 	"derivedName.relation",
 	"derivedName.generated",
-	"derivedName.unordered"
+	"derivedRoster"
 ] as const)

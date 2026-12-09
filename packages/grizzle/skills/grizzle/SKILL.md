@@ -1185,8 +1185,9 @@ and no fix line follows it.
   whose rows are the query's own type through its own decoder; never restate the columns, and name no relation of your
   own the stem and a suffix. A derived name is admitted at any length, never cut short, its table and whole view
   hashed over the name and spelled after the stem and its path; never state names only to shorten them. A library
-  that derives its own relations' and rosters' names builds them with `derivedName({ stem, path })` (the root's, or
-  the dynamic door's for names read at run time), whose `relation`, `generated` and `unordered` type as the root's:
+  that derives its own relations' names builds them with `derivedName({ stem, path })`, and its rosters' with
+  `derivedRoster(name, handles)` (the root's, or the dynamic door's for names read at run time), whose `relation` and
+  `generated`, and the roster, type as the root's:
   each name readable at any length, what it installs hashed over it; its test holds every identifier
   `installedIdentifiersOf(schema)` (`@bjornpagen/grizzle/compile`) lists to 63 bytes. A name stated in records' options,
   `{ names: { "<path>": "<Name>" } }`, is a declared name, readable, refused past 63 bytes. Records' relations are

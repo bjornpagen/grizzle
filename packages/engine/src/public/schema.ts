@@ -43,6 +43,7 @@ export {
 	counted,
 	type DerivedNamer,
 	derivedName,
+	derivedRoster,
 	fin,
 	fold,
 	fn,

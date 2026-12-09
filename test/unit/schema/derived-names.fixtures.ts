@@ -2,7 +2,7 @@
  * What the properties of derived-names.test.ts read: the words den spells its derived names from a flow's names with,
  * capitalized, so a name of several words is their concatenation at any length and names compose into each other
  * (`EssayItem` then `Input` is `Essay` then `ItemInput`); a level of drawn relations, generated relations and rosters,
- * each derived through the dynamic door's derivedName or declared through its constructors, every relation over the
+ * each derived through the dynamic door's derivedName or derivedRoster, or declared through its constructors, every relation over the
  * level's first roster by a closed id and a set where it holds one; two names that convert alike, one spelled as its
  * words and one as its conversion; and the schema and query of records whose stem and path a derived relation of den's
  * names shares.
@@ -11,7 +11,7 @@ import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { array, element, type Gen, map, uniqueArray } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
 import { conversionOf, maxIdentifierBytes } from "#compiler/core/identity.ts"
-import { closed, derivedName, relation } from "#compiler/public/dynamic.ts"
+import { closed, derivedName, derivedRoster, relation } from "#compiler/public/dynamic.ts"
 import { bit, closedId, generated, int4 } from "#compiler/public/fields.ts"
 import { relation as rootRelation, schema } from "#compiler/public/schema.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
@@ -144,11 +144,9 @@ const rosterFields = (roster: AnyRoster | undefined): Readonly<Record<string, Fi
 /** The handles every drawn roster introduces. */
 const handles = ["a", "b"] as const
 
-/** A drawn roster, through the door: derived by derivedName(...).unordered, or declared by closed.unordered. */
+/** A drawn roster, through the door: derived by derivedRoster, or declared by closed.unordered. */
 const rosterOf = (d: Drawn): AnyRoster =>
-	d.naming === "derived"
-		? derivedName({ stem: d.stem, path: d.path }).unordered(d.name, handles)
-		: closed.unordered(d.name, handles)
+	d.naming === "derived" ? derivedRoster(d.name, handles) : closed.unordered(d.name, handles)
 
 /**
  * A drawn relation over `roster`, through the door: derived by derivedName's relation or generated, or declared by the

@@ -447,7 +447,7 @@ whole views is hashed over its own, `__` and its own, `_` and a digest. A login'
 stem, under the installation's role prefix: take it from `roleNameOf(login or role, roleSpace(connection.rolePrefix))`, a schema's or a
 role's schema from `schemaNameOf(schema or role)`, and a schema's schema of whole views from `wholeSchemaNameOf`,
 never spell one. A relation or roster whose name a library derives is the exception, records' own among them: its
-table or domain and its whole view are hashed over its name (Records of a query, `derivedName`), whatever its
+table or domain and its whole view are hashed over its name (Records of a query, `derivedName`, `derivedRoster`), whatever its
 length.
 Refused: two names that convert to one, a conversion over 63 bytes (a login's or role's with its schema's,
 and with the role prefix, which `migrate`, `DbLayer.make` and `roleNameOf` refuse before they connect), and a schema
