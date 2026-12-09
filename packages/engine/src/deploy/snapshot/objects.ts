@@ -69,14 +69,6 @@ export function refuseObject(ident: string, what: string): never {
 	throw new Refusal(malformedArtifact("snapshot", ["objects", ident], what))
 }
 
-/**
- * A snapshot's record of the law `law` that is not the form `what` states: a malformed snapshot. A function declaration,
- * so that control flow knows a call never returns.
- */
-export function refuseLaw(law: string, what: string): never {
-	throw new Refusal(malformedArtifact("snapshot", ["laws", law], what))
-}
-
 /** An installed object read once with the statement that defines it, by its kind: the diff reads each object through
  * this view, the compile's and the committed record's alike (AnyObject), so every object's form is checked here, once,
  * and no rule probes a statement list again. An object whose statements are not its kind's form is a defect of the

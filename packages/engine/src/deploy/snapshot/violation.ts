@@ -1,7 +1,6 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { unwrap } from "#compiler/core/canonical.ts"
 import type { LawId } from "#compiler/core/ids.ts"
-import { refuseLaw } from "#compiler/deploy/snapshot/objects.ts"
 import {
 	type DagDigest,
 	type MeaningIdentity,
@@ -69,7 +68,7 @@ const violationQuery = (
 		main.role.kind !== "main" ||
 		main.params.length > 0
 	) {
-		return refuseLaw(law, "a violation query of one parameterless statement")
+		defect(`the violation query of the law ${law} lowers to one parameterless statement`)
 	}
 	return main.ast
 }
@@ -78,8 +77,8 @@ const violationQuery = (
  * A law that reads closed relations only, as the migration that installs them discharges it: once, by its violation
  * query over the rows the migration states, which must return nothing, and never again, since no write changes a
  * closed relation. `digest` is the check's identity, the law's own: the digest of what its violation DAG asks of the
- * rows it reads, as it reads them (ir/dag.ts meaningIdentityWithin), the closed rows it reads and the definitions of the
- * derived relations it reads among them, never its SQL nor its own columns' names, so a change of the law, of the rows
+ * rows it reads, every derived relation read through its definition (meaningOf, ir/dag.ts meaningIdentityWithin), the
+ * closed rows it reads and the definitions of the derived relations it reads among them, never its SQL nor its own columns' names, so a change of the law, of the rows
  * it reads or of a definition it reads is a new check, and a change of how it lowers, rewrites or analyzes, or of the
  * names its builder gives its columns, is none. `digestUnder` is that digest as another installation names what the
  * check reads (ir/dag.ts MeaningIdentity under): the digest the previous snapshot recorded of this very check, where a
@@ -95,52 +94,80 @@ export interface MigrationCheck {
 }
 
 /**
- * The stored columns a law's violation DAG `reads` reads, each as `installation` installs it: of each stored relation
+ * The stored columns a law's violation DAG `meaning` reads, each as `installation` installs it: of each stored relation
  * a Base of it reads, the columns of its heading as its statement reads it, which the last prune narrowed to those the
- * law binds and the relation's primary key (readsOf). A derived relation is read by its definition, never its view,
- * and a closed relation by its facts, so these are every stored value the law's verdict depends on.
+ * law binds and the relation's primary key (readsOf). `meaning` reads every derived relation by its definition, at any
+ * depth (meaningOf), and a closed relation by its facts, so these are every stored value the law's verdict depends on,
+ * a stored derived relation's base columns among them; a Base of a derived relation left in it is a defect. A world's
+ * Base reads the session's claims, no stored value.
  */
 const storedColumnsRead = (
 	installation: Installation,
-	reads: ConservativeInput
-): ReadonlySet<StoredColumnKey> =>
-	new Set(
-		topoOrder(reads.dag).flatMap((node) => {
-			if (node.kind !== "Base" || node.relationKind !== "relation") {
+	meaning: ConservativeInput
+): ReadonlySet<StoredColumnKey> => {
+	/** The stored columns a node of the meaning reads itself: a Base's, by what it reads. */
+	const columnsOf = (node: RelNode): ReadonlyArray<StoredColumnKey> => {
+		if (node.kind !== "Base") {
+			return []
+		}
+		switch (node.relationKind) {
+			case "world":
 				return []
-			}
-			const table = nameKey(installation.names.relation(node.relation))
-			return reads.narrowing
-				.heading(node)
-				.map((column) =>
-					storedColumnKey(table, installation.names.column(node.relation, column.name))
+			case "derived":
+				return defect(
+					`the meaning of a law reads the derived relation ${node.relation} by its definition`
 				)
-		})
-	)
+			case "relation": {
+				const table = nameKey(installation.names.relation(node.relation))
+				return meaning.narrowing
+					.heading(node)
+					.map((column) =>
+						storedColumnKey(table, installation.names.column(node.relation, column.name))
+					)
+			}
+		}
+	}
+	return new Set(topoOrder(meaning.dag).flatMap(columnsOf))
+}
 
-/**
- * The violation DAG of `law` as it reads its relations (`readsOf`), the stored columns it reads (storedColumnsRead) and
- * the identity of what it asks.
- */
-const readsAndIdentity = (
-	installation: Installation,
-	violations: TheoryViolations,
-	stated: StatedFacts,
-	law: LawId
-): {
-	readonly reads: ConservativeInput
-	readonly columns: ReadonlySet<StoredColumnKey>
-	readonly identity: MeaningIdentity
-} => {
+/** The violation DAG of `law` (Forbid), as the theory's violation queries read its relations: each stored relation's
+ * table serving the read. */
+const violationOf = (violations: TheoryViolations, law: LawId): RelNode => {
 	const violation = violations.forbids.get(law)
 	if (violation === undefined) {
 		defect(`the violation queries hold the law ${law} of the theory`)
 	}
-	const reads = readsOf(installation, violation)
-	const identity = unwrap(
-		meaningIdentityWithin(reads.dag, reads.narrowing, [reads.root], "law-check", stated)
+	return violation
+}
+
+/**
+ * What the law's violation `violation` asks of stored rows: its DAG with every derived relation it reads, at any depth,
+ * a stored one's among them, read through its definition (analysis/schema.ts CheckedSchema expanded, ir/derived.ts
+ * servedDag), as it reads its relations (`readsOf`). So a law over a stored derived relation reads the columns its
+ * definition reads, and its identity digests the definition: a migration that rewrites a column below it, or changes
+ * the definition, checks the law again (deploy/diff/diff.ts heldBefore), as it creates the stored relation's table
+ * again, which no judge trigger sees.
+ */
+const meaningOf = (installation: Installation, violation: RelNode): ConservativeInput =>
+	readsOf(
+		installation,
+		servedDag(rooted([violation]), installation.checked.expanded()).of(violation)
 	)
-	return { reads, columns: storedColumnsRead(installation, reads), identity }
+
+/** The stored columns a law's meaning reads (storedColumnsRead) and the identity of what it asks. */
+const readsAndIdentity = (
+	installation: Installation,
+	stated: StatedFacts,
+	violation: RelNode
+): {
+	readonly columns: ReadonlySet<StoredColumnKey>
+	readonly identity: MeaningIdentity
+} => {
+	const meaning = meaningOf(installation, violation)
+	const identity = unwrap(
+		meaningIdentityWithin(meaning.dag, meaning.narrowing, [meaning.root], "law-check", stated)
+	)
+	return { columns: storedColumnsRead(installation, meaning), identity }
 }
 
 /** The check of a law over closed relations alone: its violation DAG as it reads them, lowered, and its identity. */
@@ -150,10 +177,11 @@ const checkOf = (
 	stated: StatedFacts,
 	law: LawId
 ): MigrationCheck => {
-	const { reads, columns, identity } = readsAndIdentity(installation, violations, stated, law)
+	const violation = violationOf(violations, law)
+	const { columns, identity } = readsAndIdentity(installation, stated, violation)
 	return {
 		law,
-		query: violationQuery(installation, law, reads),
+		query: violationQuery(installation, law, readsOf(installation, violation)),
 		digest: identity.digest,
 		digestUnder: identity.under,
 		reads: columns
@@ -212,7 +240,11 @@ export const lawChecks = (installation: Installation): LawChecks => {
 			checkOf(installation, violations, stated, law)
 		),
 		rules: installation.laws.rules.map((r): RuleCheck => {
-			const { columns, identity } = readsAndIdentity(installation, violations, stated, r.law.id)
+			const { columns, identity } = readsAndIdentity(
+				installation,
+				stated,
+				violationOf(violations, r.law.id)
+			)
 			return {
 				law: r.law.id,
 				check: defined(
@@ -256,16 +288,12 @@ export interface DefinedCheck {
  */
 export const definedRuleChecks = (installation: Installation): ReadonlyArray<DefinedCheck> => {
 	const violations = violationsOf(installation)
-	const definitions = installation.checked.expanded()
-	return installation.laws.rules.map((r): DefinedCheck => {
-		const violation = violations.forbids.get(r.law.id)
-		if (violation === undefined) {
-			defect(`the violation queries hold the law ${r.law.id} of the theory`)
-		}
-		const served = servedDag(rooted([violation]), definitions).of(violation)
-		return {
-			law: r.law.id,
-			query: violationQuery(installation, r.law.id, readsOf(installation, served))
-		}
-	})
+	return installation.laws.rules.map((r): DefinedCheck => ({
+		law: r.law.id,
+		query: violationQuery(
+			installation,
+			r.law.id,
+			meaningOf(installation, violationOf(violations, r.law.id))
+		)
+	}))
 }

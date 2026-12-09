@@ -20,6 +20,7 @@ import { query, v } from "#compiler/public/query.ts"
 import {
 	check,
 	closed,
+	contained,
 	counted,
 	derived,
 	fin,
@@ -38,15 +39,16 @@ import { asDrafted, draftChain, fromEmpty, noDeclarations } from "#test/support/
  * tier; Plain, Xs' `x`, T1's caller field; Unsigned, Hs' `h`, T2's generated sign of its text; Bounded, Totals' `total`,
  * O's sum of its members' amounts; Kept, Kepts' `kept`, O's generated copy of a total of at least 0, which the backfill
  * computes again on each row it draws `total` again on (diff.ts generatedOver, a revalued column) and which the
- * backfill's own re-check reads nothing of, as it reads Bounded. Each derived relation a rule reads is live, so the rule
- * is judged over a query: Gs, Xs and Hs deliver no document, so their heads hide the unit
- * (analysis/derived/storage.ts), and Totals and Kepts read O, in no unit.
+ * backfill's own re-check reads nothing of, as it reads Bounded; Viewed, XsView's `g` contained in G, a rule over the
+ * stored XsView, which reads T1's `g` through XsView's definition (snapshot/violation.ts meaningOf). Each derived
+ * relation the checks read is live, so each check is judged over a query: Gs, Xs and Hs deliver no document, so their
+ * heads hide the unit (analysis/derived/storage.ts), and Totals and Kepts read O, in no unit.
  */
-const laws = ["Capped", "Plain", "Unsigned", "Bounded", "Kept"] as const
+const laws = ["Capped", "Plain", "Unsigned", "Bounded", "Kept", "Viewed"] as const
 type Law = (typeof laws)[number]
 
 /**
- * A stored derived relation of the schema: XsView over T1, each document's amount, unit-local in the unit Document,
+ * A stored derived relation of the schema: XsView over T1, each document's amount and `g`, unit-local in the unit Document,
  * which the installation stores. None stands over O, whose `total` its fold rewrites in place, which no stored relation
  * reads.
  */
@@ -55,28 +57,39 @@ type View = (typeof views)[number]
 
 /**
  * What the second version changes: nothing; a cap of the closed Cap, which T1's `g` reads by C.at (`cap`); T2's `h`
- * generation, the sign it tests for (`generation`); or the field O's fold sums (`fold`), so the backfill draws every
- * `total` again, and PostgreSQL computes every `kept` again over it.
+ * generation, the sign it tests for (`generation`); the field O's fold sums (`fold`), so the backfill draws every
+ * `total` again, and PostgreSQL computes every `kept` again over it; or XsView's definition, the least amount it
+ * selects (`view`).
  */
-const changes = ["none", "cap", "generation", "fold"] as const
+const changes = ["none", "cap", "generation", "fold", "view"] as const
 export type Change = (typeof changes)[number]
 
 export const changeGen: Gen<Change> = (s) => s.draw(element(changes))
 
 /**
+ * The rules the first migration checks: Viewed alone, whose every row starts at XsView's stored table, which a check's
+ * start reads as standing (physical/ddl/rules.ts EveryRowStarts), where each other's starts at a table the migration
+ * creates empty.
+ */
+export const checkedFirst: ReadonlyArray<Law> = ["Viewed"]
+
+/**
  * The rules a change's migration checks again, by the schema's own reads: each rule that reads a column whose values the
- * migration writes again, and no other, Plain reading T1's `x` beside the `g` a cap rewrites.
+ * migration writes again, through a stored relation's definition among them, and each rule over a stored relation whose
+ * definition changes, and no other, Plain reading T1's `x` beside the `g` a cap rewrites.
  */
 export const checkedBy = (change: Change): ReadonlyArray<Law> => {
 	switch (change) {
 		case "none":
 			return []
 		case "cap":
-			return ["Capped"]
+			return ["Capped", "Viewed"]
 		case "generation":
 			return ["Unsigned"]
 		case "fold":
 			return ["Bounded", "Kept"]
+		case "view":
+			return ["Viewed"]
 	}
 }
 
@@ -88,6 +101,7 @@ export const recreatedBy = (change: Change): ReadonlyArray<View> => {
 		case "fold":
 			return []
 		case "cap":
+		case "view":
 			return ["XsView"]
 	}
 }
@@ -102,9 +116,9 @@ const Signed = str.bytes(4, str.regex("^[-+]?[0-9]$", "u"))
  * T2, each document's signed text `s` and `h`, generated, whether `s` starts with a minus; O, each owner's counted
  * members M, `total`, the sum of their `x`, and `kept`, generated, its total where at least 0; T1 and T2 in the unit
  * Document, keyed by the document; and over them, at level 1, Gs, Xs, Hs, Totals and Kepts, each the column of its rule,
- * Capped, Plain, Unsigned, Bounded and Kept, each live, and
- * XsView, stored. The second version holds the case's change: Cap's high cap 30 where it was 20, `h` testing for a plus, or the
- * fold summing `y`.
+ * Capped, Plain, Unsigned, Bounded and Kept, each live, and XsView, stored, each document's amount of at least 0 and its
+ * `g`, whose `g` Viewed holds contained in G. The second version holds the case's change: Cap's high cap 30 where it was
+ * 20, `h` testing for a plus, the fold summing `y`, or XsView selecting each amount of at least -5.
  */
 const schemaOf = (change: Change, version: "first" | "second") => {
 	const changed = (c: Change): boolean => version === "second" && change === c
@@ -132,11 +146,12 @@ const schemaOf = (change: Change, version: "first" | "second") => {
 		["id"],
 		(r) => ({ kept: generated(int8, Logic.cond(Logic.ge(r.total, 0n), r.total, 0n)) })
 	)
+	const G = relation("G", { g: int4 }, ["g"])
 	const M = relation("M", { member: int4, o: int4, x: int8, y: int8 }, ["member"])
 	const members = counted(on(M, "o"), fin(O, "n"))
 	const Base = schema(
 		"rewrite_checks",
-		[T1, T2, O, M, Tier, Cap],
+		[T1, T2, O, M, G, Tier, Cap],
 		[
 			unit("Document", { doc: int4 }),
 			members,
@@ -167,9 +182,13 @@ const schemaOf = (change: Change, version: "first" | "second") => {
 	/** Each document's amount of at least 0, a selection of T1's rows, so XsView is no copy of them
 	 * (analysis/derived/storage.ts copiedRelation) and is stored. */
 	const xs = query(Base).rule((r) => {
-		const { doc, x } = v(T1, "t")
-		return r.match(T1, { doc, x }).where(r.ge(x, 0)).find({ doc, x })
+		const { doc, x, g } = v(T1, "t")
+		return r
+			.match(T1, { doc, x, g })
+			.where(r.ge(x, changed("view") ? -5 : 0))
+			.find({ doc, x, g })
 	})
+	const XsView = derived("XsView", xs)
 	const Totals = derived(
 		"Totals",
 		query(Base).rule((r) => {
@@ -187,21 +206,32 @@ const schemaOf = (change: Change, version: "first" | "second") => {
 	return schema.extend(
 		[Base],
 		"rewrite_checks_1",
-		[Gs, Xs, Hs, Totals, Kepts, derived("XsView", xs)],
+		[Gs, Xs, Hs, Totals, Kepts, XsView],
 		[
 			check("Capped", Gs, (d) => d.le(d.g, 25)),
 			check("Plain", Xs, (d) => d.ge(d.x, 0)),
 			check("Unsigned", Hs, (d) => d.not(d.h)),
 			check("Bounded", Totals, (d) => d.le(d.total, 1000n)),
-			check("Kept", Kepts, (d) => d.le(d.kept, 1000n))
+			check("Kept", Kepts, (d) => d.le(d.kept, 1000n)),
+			contained(on(XsView, "g"), on(G, "g"))
 		]
 	)
 }
 
-/** The law a check's identifier names, by its stem: its own name's. */
+/** The stem of each law's identifier: a check's its own name's, the containment's its two sides'. */
+const stems: { readonly [L in Law]: string } = {
+	Capped: "check_capped",
+	Plain: "check_plain",
+	Unsigned: "check_unsigned",
+	Bounded: "check_bounded",
+	Kept: "check_kept",
+	Viewed: "xs_view_in_g"
+}
+
+/** The law a check's identifier names, by its stem. */
 const lawOf = (id: string): Law =>
 	Option.getOrThrowWith(
-		Arr.findFirst(laws, (law) => Str.includes(`check_${Str.toLowerCase(law)}`)(id)),
+		Arr.findFirst(laws, (law) => Str.includes(stems[law])(id)),
 		() => new Error(`a law of the schema, not ${id}`)
 	)
 
