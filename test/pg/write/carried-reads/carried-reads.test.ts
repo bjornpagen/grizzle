@@ -170,9 +170,8 @@ export const aWritesReadBackOfItsOwnDeltaReadsItAsTheWholeWriteLeavesTheStateCar
 			},
 			{
 				file: "packages/engine/src/write/program/compile.ts",
-				original:
-					"\t\t\t\tquery: carriedStash(returned.has(cte.cte) ? cte : undefined, c.carrier, stashed),\n",
-				replacement: "\t\t\t\tquery: carriedStash(undefined, c.carrier, stashed),\n",
+				original: '\t\t\t\td.kind === "returned" ? d.name : undefined,\n',
+				replacement: "\t\t\t\tundefined,\n",
 				why: "A carried side's carrier its statement fills with no row: the read-back after the writes reads the delta empty."
 			}
 		]

@@ -174,11 +174,8 @@ export type PlanStep =
 			readonly stratum: StratumAt
 			readonly shares: ReadonlyArray<CarriedShare>
 			readonly writes: NonEmptyReadonlyArray<PlannedWrite>
-			/** The read-backs riding the statement, evaluated in it over its writes' RETURNING (`placeReadBacks`). */
-			readonly readBacks: ReadonlyArray<ReadBack>
-			/** The delta sides it makes whole that a read-back after the last stratum reads, each filled into its carrier
-			 * inside the statement from its writes' RETURNING (`placeReadBacks`). */
-			readonly carries: ReadonlyArray<CarriedSide>
+			/** What rides the statement, over its writes' RETURNING (`placeReadBacks`). */
+			readonly riding: PlannedRiding
 	  }
 	| { readonly kind: "readBack"; readonly read: ReadBack }
 	| {
@@ -196,13 +193,28 @@ export type PlanStep =
 			readonly kind: "family"
 			readonly stratum: StratumAt
 			readonly node: FamilyNode
-			/** The read-backs riding the statement, evaluated in it over its inserts' RETURNING: a stamped nesting's
-			 * root's, which its family statement inserts (`placeReadBacks`), none for any other. */
+			/** What rides the statement, over its inserts' RETURNING: a stamped nesting's root's read-backs, which its family
+			 * statement inserts, and the added side of that root a read-back after the last stratum reads
+			 * (`placeReadBacks`); nothing for any other. */
+			readonly riding: PlannedRiding
+	  }
+
+/**
+ * What rides a single statement or a family statement (PlanStep `single`, `family`): `none`, nothing, or `riding`, the
+ * read-backs evaluated in it over its writes' RETURNING, and the delta sides it makes whole that a read-back after the
+ * last stratum reads, each filled into its carrier inside the statement from its writes' RETURNING, one of them at
+ * least (`placeReadBacks`).
+ */
+export type PlannedRiding =
+	| { readonly kind: "none" }
+	| {
+			readonly kind: "riding"
 			readonly readBacks: ReadonlyArray<ReadBack>
-			/** The added side of a stamped nesting's root it inserts that a read-back after the last stratum reads, filled
-			 * into its carrier inside the statement from its insert's RETURNING (`placeReadBacks`); none for any other. */
 			readonly carries: ReadonlyArray<CarriedSide>
 	  }
+
+/** Nothing riding a statement. */
+const unridden: PlannedRiding = Object.freeze({ kind: "none" })
 
 /** An action a stratum's admission admits (PlanStep `admit`, entry/precheck.ts buildEntryAdmission): the relation it
  * writes, `input`, which its prechecks read, the checks they make, none for a write held to nothing, and the carrier of
@@ -739,10 +751,7 @@ const familyStepsOf = (
 		for (const c of due) {
 			checked.add(c)
 		}
-		return [
-			...due.flatMap(checkSteps),
-			{ kind: "family", stratum, node: f.node, readBacks: [], carries: [] }
-		]
+		return [...due.flatMap(checkSteps), { kind: "family", stratum, node: f.node, riding: unridden }]
 	}
 }
 
@@ -1163,18 +1172,18 @@ const ridden = (
 	riders: ReadonlyArray<ReadBack>,
 	carries: ReadonlyArray<CarriedSide>
 ): PlanStep => {
+	const riding: PlannedRiding = { kind: "riding", readBacks: riders, carries }
 	switch (step.kind) {
 		case "single":
 		case "family":
-			return { ...step, readBacks: riders, carries }
+			return { ...step, riding }
 		case "write":
 			return {
 				kind: "single",
 				stratum: step.action.stratum,
 				shares: [],
 				writes: [step],
-				readBacks: riders,
-				carries
+				riding
 			}
 	}
 }
@@ -1592,8 +1601,8 @@ const settledFills = (
  * excepts no addition (that takes an addition to its own relation), and no member needs a carrier, because every
  * member reads the stratum's starting state, which is the single statement's own snapshot. Its actions are then
  * sibling data-modifying CTEs of one statement, its shared sub-queries CTEs they read, and its rows each action's rows
- * behind an action tag (`singleStatement`). Both realizations evaluate every member once against the stratum's starting
- * state, so final states, outcomes and reads are the same. */
+ * behind an action tag (`openSingleStatement`). Both realizations evaluate every member once against the stratum's
+ * starting state, so final states, outcomes and reads are the same. */
 export const planWrite = (
 	frontend: WriteFrontend,
 	chosen: ChosenTargets,
@@ -1731,8 +1740,7 @@ export const planWrite = (
 					writes: mapNonEmpty(realization.writes, ({ draft, step }) =>
 						plannedWrite(draft, step, sourceInput(draft.action, evidence), [])
 					),
-					readBacks: [],
-					carries: []
+					riding: unridden
 				})
 				appendAll(strata, family.flatMap(familyStep))
 				break

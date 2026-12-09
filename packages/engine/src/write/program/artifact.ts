@@ -223,8 +223,8 @@ export type PlacedStatement = {
 export type OwnPlaced = Extract<PlacedStatement, { readonly kind: "own" }>
 
 /**
- * A statement of the program's own not yet bound: a single statement, placed so (single.ts singleStatement), or one a
- * pass over the flight rewrote after it was placed (slot-carriers.ts withStagedSlots, admission.ts admittedFlight).
+ * A statement of the program's own not yet bound: a single statement, placed so (single.ts openSingleStatement), or one
+ * a pass over the flight rewrote after it was placed (slot-carriers.ts withStagedSlots, admission.ts admittedFlight).
  * It holds what a placed statement does but its text and plan, which binding its AST makes, and how its text is sent,
  * unbound (FormShape). The passes rewrite it again as they find it, and the flight binds it once, as it settles
  * (`settledArtifact`): a statement is bound where it is placed or as its flight settles, never twice, and never

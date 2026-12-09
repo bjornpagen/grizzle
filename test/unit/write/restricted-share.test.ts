@@ -132,8 +132,9 @@ export const aWritesSingleStatementIsTheOnePrintOfThePartsItComposes = property.
 		kills: [
 			{
 				file: "packages/engine/src/write/program/compile.ts",
-				original: "\t\t\t\t\t\t\t{ ...w, start, text: unprintedText, share: lowering.parts },\n",
-				replacement: "\t\t\t\t\t\t\t{ ...w, start, share: lowering.parts },\n",
+				original:
+					"\t\t\t\t\t\t\t{ ...w, start: names.at, text: unprintedText, share: lowering.parts },\n",
+				replacement: "\t\t\t\t\t\t\t{ ...w, start: names.at, share: lowering.parts },\n",
 				why: "A single statement's parts printed as its writes are built, texts nothing sends, which read the CTEs only the single statement binds: the scope check refuses one that reads a shared sub-query, and the prints outnumber the statements sent."
 			}
 		]

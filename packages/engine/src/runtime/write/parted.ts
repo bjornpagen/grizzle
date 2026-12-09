@@ -1,7 +1,7 @@
 /**
- * A single statement sent by its parts (write/program/single.ts singleStatement): its text as units, each printed by the
- * engine where the write compiles, so a call sends exactly the parts its inputs may give rows, and no other part's
- * text, placeholder or trigger.
+ * A single statement sent by its parts (write/program/single.ts openSingleStatement): its text as units, each printed
+ * by the engine where the write compiles, so a call sends exactly the parts its inputs may give rows, and no other
+ * part's text, placeholder or trigger.
  *
  * A single statement is one WITH of sibling CTEs and one UNION ALL of tagged arms:
  *

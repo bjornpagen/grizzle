@@ -140,7 +140,8 @@ const returnedSideOf = (
  *   "r9"("c20", "c21") AS (SELECT "r2"."c4", "r2"."c5" FROM "r2")
  *
  * Every column of a write statement's RETURNING is a stored column, so it has the relation's type exactly and the CTE
- * casts nothing. None where the statement returns no rows of that side, whose delta is the empty relation (`deltaIn`).
+ * casts nothing. None where the statement returns no rows of that side, whose delta is the empty relation
+ * (write/program/compile.ts RidingDelta `empty`).
  */
 export const deltaCte = (
 	statement:
@@ -168,18 +169,6 @@ export const deltaCte = (
 		)
 	}
 }
-
-/** What a read-back riding `statement` reads of the delta `named`: its CTE, or the empty relation where the statement
- * returns no rows of its side (`deltaCte`). */
-export const deltaIn = (
-	statement:
-		| ModifyingStatement<InsertResult | DeleteResult, StatementText>
-		| PutStatement<StatementText>,
-	named: DeltaCteName
-): DeltaHeld =>
-	returnedSideOf(statement, named.side) === undefined
-		? { kind: "empty" }
-		: { kind: "cte", cte: named.cte, heading: named.heading }
 
 /**
  * The fill of `carrier`, a carried side's (write/schedule/plan.ts CarriedSide), from the delta CTE `named` of the one

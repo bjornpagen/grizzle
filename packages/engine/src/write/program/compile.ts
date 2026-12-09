@@ -106,11 +106,10 @@ import type {
 import {
 	AdviceScope,
 	freshNames as startNames,
-	type NameMap,
-	NameSupply,
+	NameCursor,
+	type NameSupply,
 	type NameSupplyStart,
 	namedQuery,
-	namesPast,
 	emptyNameMap
 } from "#compiler/sql/naming.ts"
 import {
@@ -184,7 +183,8 @@ import {
 	type SlotGroup,
 	stratumLayouts,
 	transactionEvidence,
-	type WriteFrontend
+	type WriteFrontend,
+	type WrittenRelation
 } from "#compiler/write/frontend/compile.ts"
 import type { EntryClaims } from "#compiler/write/frontend/entry.ts"
 import type { PlainRefill } from "#compiler/write/frontend/refill.ts"
@@ -225,13 +225,12 @@ import { decideBinding, freshLayoutOf } from "#compiler/write/program/decide.ts"
 import { insertOnly } from "#compiler/write/program/insert-only.ts"
 import {
 	freshNames,
-	noRiding,
+	openSingleStatement,
 	type ReadBackPart,
 	type Riding,
 	ridingFamilyStatement,
 	type SharedPart,
-	type SingleStatement,
-	singleStatement
+	type WritePart
 } from "#compiler/write/program/single.ts"
 import { withStagedSlots } from "#compiler/write/program/slot-carriers.ts"
 import {
@@ -249,7 +248,6 @@ import {
 	deltaAfter,
 	deltaCte,
 	deltaCteName,
-	deltaIn,
 	deltaTarget,
 	emptyDelta,
 	familyAddedCte
@@ -265,6 +263,7 @@ import {
 	type ActionCheck,
 	type CarriedSide,
 	type PlannedCheck,
+	type PlannedRiding,
 	type PlannedWrite,
 	planWrite,
 	type WritePlan
@@ -887,13 +886,8 @@ const familyProgram = (
  * The read-backs riding a family statement: `none`, or `riding`, its read-backs with what lowers them (`ridingFamily`).
  */
 export type FamilyRiders =
-	| { readonly kind: "none" }
-	| {
-			readonly kind: "riding"
-			readonly readBacks: ReadonlyArray<ReadBack>
-			readonly carries: ReadonlyArray<CarriedSide>
-			readonly context: RidingContext
-	  }
+	| Extract<PlannedRiding, { readonly kind: "none" }>
+	| (Extract<PlannedRiding, { readonly kind: "riding" }> & { readonly context: RidingContext })
 
 /**
  * Places the family statement of `node` in `stratum`, after the statements placed so far, with the read-backs `riders`
@@ -911,10 +905,14 @@ export const placeFamily = (
 		"a family statement the schedule placed, built once"
 	)
 	const { step, sql } = placement
-	const ridden =
-		riders.kind === "riding"
-			? ridingFamily(sql, riders.readBacks, riders.carries, riders.context)
-			: { ast: sql.ast, sql: sql.sql, params: sql.params, width: sql.width, riders: [] }
+	const ridden = ((): ReturnType<typeof ridingFamily> => {
+		switch (riders.kind) {
+			case "none":
+				return { ast: sql.ast, sql: sql.sql, params: sql.params, width: sql.width, riders: [] }
+			case "riding":
+				return ridingFamily(sql, riders.readBacks, riders.carries, riders.context)
+		}
+	})()
 	placeSpec(
 		b,
 		step,
@@ -945,7 +943,7 @@ export const placeFamily = (
  * the read-backs' (write/readback/deltas.ts carriedStash), a carried side of no CTE filled with no row. Each read-back is lowered
  * over those deltas, named past them and past every earlier read-back's, and is one part of the statement after the
  * family's parts, its rows behind its tag, every arm padded to the widest, as a single statement's riders are
- * (write/program/single.ts singleStatement). A read-back's statement rides in its first form.
+ * (write/program/single.ts openSingleStatement). A read-back's statement rides in its first form.
  */
 const ridingFamily = (
 	sql: FamilyWriteSql,
@@ -956,29 +954,30 @@ const ridingFamily = (
 	readonly riders: ReadonlyArray<RidingReadBack>
 } => {
 	const { frontend } = context
-	const start = namesPast(sql.sql.nameMap, ownStatement)
+	const names = new NameCursor(ownStatement)
+	names.pass(sql.sql.nameMap)
 	const named = new Map(
 		frontend.deltas.flatMap((d) => (d.kind === "relation" ? [[d.relation.name, d] as const] : []))
 	)
 	const targetOf = (relation: string): string => deltaTarget(frontend.deltaEntries, relation)
-	const supply = new NameSupply(start)
 	const written = new Set<string>(sql.returnings.map((r) => r.relation))
 	/** Each inserted relation's added side the read-backs name, a CTE over its insert's RETURNING. */
 	const added = new Map<string, DeltaCteName>()
-	const deltaCtes = sql.returnings.flatMap((r) => {
-		const delta = named.get(r.relation)
-		const read =
-			readBacks.some((x) =>
-				x.deltas.some((d) => targetOf(d.relation) === r.relation && d.side === "added")
-			) || carries.some((c) => c.relation === r.relation && c.side === "added")
-		if (delta === undefined || !read || r.result.kind !== "insert" || r.rows !== "facts") {
-			return []
-		}
-		const cte = deltaCteName(delta.relation, "added", supply)
-		added.set(r.relation, cte)
-		return [familyAddedCte(r, r.result, cte)]
-	})
-	const deltaNames: NameMap = supply.map()
+	const deltaCtes = names.named((supply) =>
+		sql.returnings.flatMap((r) => {
+			const delta = named.get(r.relation)
+			const read =
+				readBacks.some((x) =>
+					x.deltas.some((d) => targetOf(d.relation) === r.relation && d.side === "added")
+				) || carries.some((c) => c.relation === r.relation && c.side === "added")
+			if (delta === undefined || !read || r.result.kind !== "insert" || r.rows !== "facts") {
+				return []
+			}
+			const cte = deltaCteName(delta.relation, "added", supply)
+			added.set(r.relation, cte)
+			return [familyAddedCte(r, r.result, cte)]
+		})
+	)
 	const held = (target: string, side: DeltaSide): DeltaHeld | undefined => {
 		const cte = side === "added" ? added.get(target) : undefined
 		if (cte !== undefined) {
@@ -988,37 +987,28 @@ const ridingFamily = (
 	}
 	const deltas: DeltasOf = (relation, side) =>
 		deltaSourceIn(relation, frontend.deltaEntries, (target) => held(target, side))
-	const lowered = ridersOver(
-		readBacks,
-		deltas,
-		context,
-		namesPast(deltaNames, start),
-		sql.parts.length
-	)
-	const placed = lowered.placed
-	let cursor = lowered.cursor
+	const placed = ridersOver(readBacks, deltas, context, names, sql.parts.length)
 	/** Each carried side's fill, a part of no row after the read-backs', over its CTE, or of no row where none is. */
 	const stashes = carries.map((c, at) => {
-		const stashSupply = new NameSupply(cursor)
-		const query = carriedStash(
-			c.side === "added" ? added.get(c.relation) : undefined,
-			c.carrier,
-			carriedNames(c.carrier, stashSupply)
+		const stash = names.named((supply) =>
+			carriedStash(
+				c.side === "added" ? added.get(c.relation) : undefined,
+				c.carrier,
+				carriedNames(c.carrier, supply)
+			)
 		)
-		const nameMap = stashSupply.map()
-		cursor = namesPast(nameMap, cursor)
 		return {
-			part: { query, params: [], nameMap, width: 0 },
+			part: { query: stash.value, params: [], nameMap: stash.nameMap, width: 0 },
 			tag: sql.parts.length + readBacks.length + at
 		}
 	})
 	return {
 		...ridingFamilyStatement(
 			sql,
-			deltaCtes,
-			deltaNames,
+			deltaCtes.value,
+			deltaCtes.nameMap,
 			[...placed, ...stashes],
-			cursor,
+			names.at,
 			context.binding
 		),
 		riders: placed.map((p) => p.rider)
@@ -1474,6 +1464,13 @@ const optimizedPlacement = (
 		bound: lowering.bound,
 		analyses: new SharedAnalyses(transactionEvidence(frontend.laws), () => true)
 	}
+	/** What a read-back riding a statement reads beside it: every riding read-back lowered under `readBackOptions`. */
+	const ridingContext: RidingContext = {
+		frontend,
+		made: plan.made,
+		lower: (read, deltas, start) => lowerRidingReadBack(read, deltas, start, readBackOptions),
+		binding: w.binding
+	}
 	/** The statement `build` builds, placed after the statements so far with the step `step` gives of it. */
 	const placed = <S extends WriteStatement | PutStatement>(
 		build: () => S,
@@ -1530,28 +1527,18 @@ const optimizedPlacement = (
 				)
 				break
 			}
-			case "family":
-				placeFamily(
-					b,
-					families,
-					step.stratum,
-					step.node,
-					isNonEmpty(step.readBacks) || isNonEmpty(step.carries)
-						? {
-								kind: "riding",
-								readBacks: step.readBacks,
-								carries: step.carries,
-								context: {
-									frontend,
-									made: plan.made,
-									lower: (read, deltas, start) =>
-										lowerRidingReadBack(read, deltas, start, readBackOptions),
-									binding: w.binding
-								}
-							}
-						: { kind: "none" }
-				)
+			case "family": {
+				const { riding } = step
+				switch (riding.kind) {
+					case "none":
+						placeFamily(b, families, step.stratum, step.node, riding)
+						break
+					case "riding":
+						placeFamily(b, families, step.stratum, step.node, { ...riding, context: ridingContext })
+						break
+				}
 				break
+			}
 			case "fill": {
 				const { fills, held } = step
 				/** The relations whose types the members' fills cast into, each once. */
@@ -1627,27 +1614,27 @@ const optimizedPlacement = (
 				/** The shared sub-queries and the writes, each a statement of its own whose names start past the parts
 				 * before it, and where the names after them start. */
 				const buildParts = (): BuiltParts => {
-					let start = ownStatement
+					const names = new NameCursor(ownStatement)
 					const shares: Array<SharedPart> = []
 					sharing.clearEvaluations()
 					/** A part of its own, of `width` columns, its query `lower`'s in a statement whose names start past the
-					 * parts before it: the CTE every part after it reads it from. */
-					const part = (width: number, lower: () => Select) => {
-						const supply = new NameSupply(start)
+					 * parts before it, at `start`: the CTE every part after it reads it from. */
+					const part = (width: number, lower: (start: NameSupplyStart) => Select) => {
 						const placeholders = new WriteParams()
-						w.cx.beginWriteStatement(supply, placeholders)
-						const query = lower()
-						const params = [...placeholders.slots]
-						const names = freshNames(namesPast(supply.map(), ownStatement), width)
-						start = names.next
-						shares.push({
-							name: names.relation,
-							columns: names.columns,
-							query,
-							params,
-							nameMap: [...supply.map(), ...names.nameMap]
+						const start = names.at
+						const lowered = names.named((supply) => {
+							w.cx.beginWriteStatement(supply, placeholders)
+							return lower(start)
 						})
-						return { kind: "enclosing", name: names.relation, columns: names.columns } as const
+						const own = freshNames(names, width)
+						shares.push({
+							name: own.relation,
+							columns: own.columns,
+							query: lowered.value,
+							params: [...placeholders.slots],
+							nameMap: [...lowered.nameMap, ...own.nameMap]
+						})
+						return { kind: "enclosing", name: own.relation, columns: own.columns } as const
 					}
 					for (const held of heldParts(sharing.index, w.cx, step.shares, step.writes)) {
 						switch (held.kind) {
@@ -1663,7 +1650,7 @@ const optimizedPlacement = (
 								const { share } = held
 								const heading = share.node.heading.map((c) => ({ name: c.name, type: c.type }))
 								/** A shared sub-query's CTE lowers its own copies rather than reading itself. */
-								const source = part(heading.length, () => {
+								const source = part(heading.length, (start) => {
 									const filling = { ...w, start, cx: w.cx.withDispatch(sharing.filling(share)) }
 									return memberRows(filling, heading, share.node)
 								})
@@ -1672,44 +1659,33 @@ const optimizedPlacement = (
 							}
 						}
 					}
-					const writes = mapNonEmpty(step.writes, (planned) => {
+					const writes = mapNonEmpty(step.writes, (planned): BuiltWrite => {
 						const statement = buildWriteOp(
-							{ ...w, start, text: unprintedText, share: lowering.parts },
+							{ ...w, start: names.at, text: unprintedText, share: lowering.parts },
 							planned
 						)
-						start = namesPast(statement.sql.nameMap, ownStatement)
-						return { step: writeStep(planned, statement), statement }
+						names.pass(statement.sql.nameMap)
+						return {
+							step: writeStep(planned, statement),
+							relation: planned.relation,
+							statement,
+							width: resultHeading(statement.result).length
+						}
 					})
 					sharing.clearEvaluations()
-					return { shares, writes, start }
+					return { shares, writes, start: names.at }
 				}
-				const { single, writes, riders } =
-					isNonEmpty(step.readBacks) || isNonEmpty(step.carries)
-						? ridingSingle(step.readBacks, step.carries, built(buildParts), {
-								frontend,
-								made: plan.made,
-								lower: (read, deltas, start) =>
-									lowerRidingReadBack(read, deltas, start, readBackOptions),
-								binding: w.binding
-							})
-						: (() => {
-								const parts = built(buildParts)
-								return {
-									single: singleOf(parts, noRiding),
-									writes: parts.writes,
-									riders: []
-								}
-							})()
+				const parts = built(buildParts)
+				const open = openSingleStatement(parts.shares, parts.writes, parts.start)
+				const { riding, riders } = ridingSingle(step.riding, parts.writes, open.end, ridingContext)
+				const single = open.finish(riding)
 				/** Placed unbound, sent by its units, and bound once as the flight settles (artifact.ts UnboundStatement). */
 				const unbound: SettlingStatement = {
 					kind: "unbound",
 					step: Object.freeze({
 						kind: "single",
 						stratum: step.stratum,
-						parts: mapNonEmpty(writes, (x) => ({
-							step: x.step,
-							width: resultHeading(x.step.result).length
-						}))
+						parts: mapNonEmpty(parts.writes, (x) => ({ step: x.step, width: x.width }))
 					}),
 					spec: singleStatementSpec(single),
 					ast: single.ast,
@@ -1774,39 +1750,19 @@ const optimizedPlacement = (
 	return { builder: b, families }
 }
 
-/** A single statement's parts as its build makes them: its shared sub-queries, its writes, each with its step, and where
- * the names after them start (singleStatement `start`). */
-interface BuiltParts {
-	readonly shares: ReadonlyArray<SharedPart>
-	readonly writes: NonEmptyReadonlyArray<{
-		readonly step: Extract<WriteStep, { readonly kind: "write" }>
-		readonly statement:
-			| ModifyingStatement<InsertResult, UnprintedSql>
-			| ModifyingStatement<DeleteResult, UnprintedSql>
-			| PutStatement<UnprintedSql>
-	}>
-	readonly start: NameSupplyStart
+/** A write of a single statement as its build makes it: its part (WritePart), its step, and the relation it writes. */
+interface BuiltWrite extends WritePart {
+	readonly step: Extract<WriteStep, { readonly kind: "write" }>
+	readonly relation: WrittenRelation
 }
 
-/** The single statement of `built`'s parts, `riding` riding it, unbound (single.ts SingleStatement). */
-const singleOf = (built: BuiltParts, riding: Riding): SingleStatement =>
-	singleStatement(
-		built.shares,
-		mapNonEmpty(built.writes, (x) => ({
-			statement: x.statement,
-			width: resultHeading(x.step.result).length
-		})),
-		riding,
-		built.start
-	)
-
-/** Where the names of the single statement of `built`'s parts end: past its parts' names and each write part's own CTE
- * (single.ts singleStatement). */
-const builtEnd = (built: BuiltParts): NameSupplyStart =>
-	built.writes.reduce(
-		(at, x) => freshNames(at, resultHeading(x.step.result).length).next,
-		built.start
-	)
+/** A single statement's parts as its build makes them: its shared sub-queries, its writes, and where the names after
+ * them start (openSingleStatement `start`). */
+interface BuiltParts {
+	readonly shares: ReadonlyArray<SharedPart>
+	readonly writes: NonEmptyReadonlyArray<BuiltWrite>
+	readonly start: NameSupplyStart
+}
 
 /**
  * A read-back's statement as a part of the statement it rides, the names its part adds drawn from `supply`, and the
@@ -1818,48 +1774,36 @@ const ridingPartOf = (
 	statement: SentStatement<DeclaredParamSlot, UnprintedSql>,
 	width: number,
 	supply: NameSupply
-): { readonly part: ReadBackPart; readonly shape: TaggedPart } => {
-	const nameMap = (): NameMap => [...statement.sql.nameMap, ...supply.map()]
+): { readonly query: Select; readonly width: number; readonly shape: TaggedPart } => {
 	if (!isPlainQuery(statement.ast)) {
-		return {
-			part: { query: statement.ast, params: statement.params, nameMap: nameMap(), width },
-			shape: { kind: "rows", width }
-		}
+		return { query: statement.ast, width, shape: { kind: "rows", width } }
 	}
 	const { query, columns, shape } = partQuery(statement.ast, supply)
-	return {
-		part: { query, params: statement.params, nameMap: nameMap(), width: columns.length },
-		shape
-	}
+	return { query, width: columns.length, shape }
 }
 
 /**
- * The read-backs `readBacks` lowered over `deltas` to ride one statement, in order from `start`: each named past every
+ * The read-backs `readBacks` lowered over `deltas` to ride one statement, in order from `names`: each named past every
  * name before it, its part's names past its statement's (`ridingPartOf`), its rows behind its tag, `firstTag` and
- * on, one for each read-back; and the names' end past the last.
+ * on, one for each read-back; `names` moved past the last.
  */
 const ridersOver = (
 	readBacks: ReadonlyArray<ReadBack>,
 	deltas: DeltasOf,
 	context: RidingContext,
-	start: NameSupplyStart,
+	names: NameCursor,
 	firstTag: number
-): {
-	readonly placed: ReadonlyArray<{
-		readonly rider: RidingReadBack
-		readonly part: ReadBackPart
-		readonly tag: number
-	}>
-	readonly cursor: NameSupplyStart
-} => {
-	let cursor = start
-	const placed = readBacks.map((read, at) => {
-		const program = context.lower(read, deltas, cursor)
+): ReadonlyArray<{
+	readonly rider: RidingReadBack
+	readonly part: ReadBackPart
+	readonly tag: number
+}> =>
+	readBacks.map((read, at) => {
+		const program = context.lower(read, deltas, names.at)
 		const statement = program.statement
-		cursor = namesPast(statement.sql.nameMap, cursor)
+		names.pass(statement.sql.nameMap)
 		const width = sentHeading(program.parts, program.roots).length
-		const own = ridingPartOf(statement, width, new NameSupply(cursor))
-		cursor = namesPast(own.part.nameMap, cursor)
+		const own = names.named((supply) => ridingPartOf(statement, width, supply))
 		const tag = firstTag + at
 		const rider: RidingReadBack = Object.freeze({
 			name: read.name,
@@ -1870,14 +1814,18 @@ const ridersOver = (
 				roots: program.roots
 			}),
 			tag,
-			part: own.shape
+			part: own.value.shape
 		})
-		return { rider, part: own.part, tag }
+		const part: ReadBackPart = {
+			query: own.value.query,
+			params: statement.params,
+			nameMap: [...statement.sql.nameMap, ...own.nameMap],
+			width: own.value.width
+		}
+		return { rider, part, tag }
 	})
-	return { placed, cursor }
-}
 
-/** What riding a single statement reads beside its parts: the write's front end, the sides of the deltas some statement
+/** What riding a statement reads beside its parts: the write's front end, the sides of the deltas some statement
  * makes, and how a read-back lowers over the deltas and naming start it is given, composed into the statement it rides,
  * never printed apart (write/readback/lower.ts lowerRidingReadBack). */
 interface RidingContext {
@@ -1893,122 +1841,128 @@ interface RidingContext {
 }
 
 /**
- * The single statement of `built`'s parts with the read-backs `readBacks` riding it and the sides `carries` carried out
- * of it (write/schedule/plan.ts placeReadBacks), its writes as the build made them, and each riding read-back with where
- * its rows stand among the statement's.
+ * One side of a relation's delta a single statement names a CTE of, for a read-back riding it or a side carried out of
+ * it: `returned`, the CTE over the RETURNING of its write at `at` among the statement's (write/readback/deltas.ts
+ * deltaCte), or `empty`, where that write returns no rows of the side, whose delta is the empty relation.
+ */
+type RidingDelta =
+	| {
+			readonly kind: "returned"
+			readonly name: DeltaCteName
+			readonly at: number
+			readonly cte: Cte
+	  }
+	| { readonly kind: "empty"; readonly name: DeltaCteName }
+
+/**
+ * What rides the single statement of the writes `writes`, its names starting at `end`, past its writes' parts
+ * (openSingleStatement): nothing, or the read-backs `readBacks` and the sides `carries` carried out of it
+ * (write/schedule/plan.ts PlannedRiding), and each riding read-back with where its rows stand among the statement's.
  *
  * Every delta a riding read-back names of a relation the statement writes, and every side it carries, is one CTE of the
  * statement over that write's RETURNING (write/readback/deltas.ts deltaCte), named once past every name the parts
- * define; a delta of a relation no statement writes is the empty relation. Each carried side's carrier is filled from
- * its CTE by a part of no row after the read-backs' (write/readback/deltas.ts carriedStash), named past them too; a side
- * the write returns no rows of fills it with no row. Each read-back is lowered over those deltas, its statement named
- * past them and past every earlier read-back's (lower/conservative/types.ts ReadBackLowering start), and its statement
- * is one part of the statement after the writes' parts, in order, the names its part adds past all of those
- * (`ridingPartOf`).
+ * define, in the order of the statement's writes, then of their sides (`deltaSides`); a delta of a relation no
+ * statement writes is the empty relation. Each carried side's carrier is filled from its CTE by a part of no row after
+ * the read-backs' (write/readback/deltas.ts carriedStash), named past them too; a side the write returns no rows of
+ * fills it with no row. Each read-back is lowered over those deltas, its statement named past them and past every
+ * earlier read-back's (lower/conservative/types.ts ReadBackLowering start), and its statement is one part of the
+ * statement after the writes' parts, in order, the names its part adds past all of those (`ridingPartOf`). None rides a
+ * statement of no read-back and no carried side.
  */
 const ridingSingle = (
+	planned: PlannedRiding,
+	writes: NonEmptyReadonlyArray<BuiltWrite>,
+	end: NameSupplyStart,
+	context: RidingContext
+): { readonly riding: Riding; readonly riders: ReadonlyArray<RidingReadBack> } => {
+	switch (planned.kind) {
+		case "none":
+			return { riding: { deltas: [], read: [], nameMap: [], parts: [] }, riders: [] }
+		case "riding":
+			return riddenSingle(planned.readBacks, planned.carries, writes, end, context)
+	}
+}
+
+/** What rides a single statement of read-backs `readBacks` and carried sides `carries` (`ridingSingle`). */
+const riddenSingle = (
 	readBacks: ReadonlyArray<ReadBack>,
 	carries: ReadonlyArray<CarriedSide>,
-	built: BuiltParts,
+	writes: NonEmptyReadonlyArray<BuiltWrite>,
+	end: NameSupplyStart,
 	context: RidingContext
-): {
-	readonly single: SingleStatement
-	readonly writes: BuiltParts["writes"]
-	readonly riders: ReadonlyArray<RidingReadBack>
-} => {
+): { readonly riding: Riding; readonly riders: ReadonlyArray<RidingReadBack> } => {
 	const { frontend } = context
-	const start = builtEnd(built)
-	const named = new Map(
-		frontend.deltas.flatMap((d) => (d.kind === "relation" ? [[d.relation.name, d] as const] : []))
-	)
-	const targetOf = (relation: string): string => deltaTarget(frontend.deltaEntries, relation)
-	const supply = new NameSupply(start)
-	/** Each delta a riding read-back names of a relation the statement writes, by relation and side, in the order of
-	 * the statement's writes. */
-	const names = new Map<string, Map<DeltaSide, DeltaCteName>>()
-	for (const x of built.writes) {
-		const relation = x.step.relation
-		const delta = named.get(relation)
-		const sides = new Set([
-			...readBacks.flatMap((read) =>
-				read.deltas.flatMap((d) => (targetOf(d.relation) === relation ? [d.side] : []))
-			),
-			...carries.flatMap((c) => (c.relation === relation ? [c.side] : []))
-		])
-		if (delta === undefined || sides.size === 0) {
-			continue
+	/** The sides of each relation's delta the riders read or carry, by the relation the statement writes. */
+	const needed = new Map<string, Set<DeltaSide>>()
+	for (const read of readBacks) {
+		for (const d of read.deltas) {
+			needed
+				.getOrInsertComputed(deltaTarget(frontend.deltaEntries, d.relation), () => new Set())
+				.add(d.side)
 		}
-		const own = new Map<DeltaSide, DeltaCteName>()
-		for (const side of deltaSides.filter((s) => sides.has(s))) {
-			own.set(side, deltaCteName(delta.relation, side, supply))
-		}
-		names.set(relation, own)
 	}
-	const deltaNames: NameMap = supply.map()
-	const statementOf = (relation: string) =>
-		defined(
-			built.writes.find((x) => x.step.relation === relation),
-			`the write of ${relation} in the statement a read-back rides`
-		).statement
+	for (const c of carries) {
+		needed.getOrInsertComputed(c.relation, () => new Set()).add(c.side)
+	}
+	const names = new NameCursor(end)
+	/** Each delta side the statement names a CTE of, by relation and side, in the order of its writes. */
+	const named = names.named((supply) =>
+		writes.flatMap((x, at) => {
+			const sides = needed.get(x.relation.name)
+			return deltaSides
+				.filter((side) => sides?.has(side) === true)
+				.map((side): RidingDelta => {
+					const name = deltaCteName(x.relation, side, supply)
+					const cte = deltaCte(x.statement, name)
+					return cte === undefined ? { kind: "empty", name } : { kind: "returned", name, at, cte }
+				})
+		})
+	)
+	/** Each named side, by its relation, then its side. */
+	const byRelation = new Map<string, Map<DeltaSide, RidingDelta>>()
+	for (const d of named.value) {
+		byRelation.getOrInsertComputed(d.name.relation.name, () => new Map()).set(d.name.side, d)
+	}
+	const sideOf = (relation: string, side: DeltaSide): RidingDelta | undefined =>
+		byRelation.get(relation)?.get(side)
 	const held = (target: string, side: DeltaSide): DeltaHeld | undefined => {
-		const cte = names.get(target)?.get(side)
-		return cte === undefined
-			? emptyDelta(context.made, target, side)
-			: deltaIn(statementOf(target), cte)
+		const d = sideOf(target, side)
+		if (d === undefined) {
+			return emptyDelta(context.made, target, side)
+		}
+		switch (d.kind) {
+			case "returned":
+				return { kind: "cte", cte: d.name.cte, heading: d.name.heading }
+			case "empty":
+				return { kind: "empty" }
+		}
 	}
 	const deltas: DeltasOf = (relation, side) =>
 		deltaSourceIn(relation, frontend.deltaEntries, (target) => held(target, side))
-	const lowered = ridersOver(
-		readBacks,
-		deltas,
-		context,
-		namesPast(deltaNames, start),
-		built.writes.length
-	)
-	const placed = lowered.placed
-	let cursor = lowered.cursor
-	/** Each carried side's fill's names, past every read-back's. */
-	const stashNames = carries.map((c) => {
-		const stashSupply = new NameSupply(cursor)
-		const stashed = carriedNames(c.carrier, stashSupply)
-		const nameMap = stashSupply.map()
-		cursor = namesPast(nameMap, cursor)
-		return { names: stashed, nameMap }
-	})
-	const riding = (): Riding => {
-		const read = [...names].flatMap(([relation, sides]) => {
-			const at = built.writes.findIndex((x) => x.step.relation === relation)
-			const statement = statementOf(relation)
-			return [...sides.values()].flatMap((cte) => {
-				const one = deltaCte(statement, cte)
-				return one === undefined ? [] : [{ cte: one, at }]
-			})
-		})
-		const returned = new Set(read.map((d) => d.cte.name))
-		/** Each carried side's fill, a part of no row after the read-backs'. */
-		const stashes = carries.map((c, i): ReadBackPart => {
-			const cte = defined(
-				names.get(c.relation)?.get(c.side),
-				`the delta CTE of a side carried out of the statement`
+	const placed = ridersOver(readBacks, deltas, context, names, writes.length)
+	/** Each carried side's fill, a part of no row after the read-backs', over its CTE or of no row. */
+	const stashes = carries.map((c): ReadBackPart => {
+		const d = defined(
+			sideOf(c.relation, c.side),
+			"the delta CTE of a side carried out of the statement"
+		)
+		const stash = names.named((supply) =>
+			carriedStash(
+				d.kind === "returned" ? d.name : undefined,
+				c.carrier,
+				carriedNames(c.carrier, supply)
 			)
-			const { names: stashed, nameMap } = defined(stashNames[i], "a carried side's fill names")
-			return {
-				query: carriedStash(returned.has(cte.cte) ? cte : undefined, c.carrier, stashed),
-				params: [],
-				nameMap,
-				width: 0
-			}
-		})
-		return {
-			deltas: read.map((d) => d.cte),
-			read: [...new Set(read.map((d) => d.at))],
-			nameMap: deltaNames,
-			parts: [...placed.map((p) => p.part), ...stashes]
-		}
-	}
+		)
+		return { query: stash.value, params: [], nameMap: stash.nameMap, width: 0 }
+	})
+	const returned = named.value.flatMap((d) => (d.kind === "returned" ? [d] : []))
 	return {
-		single: singleOf(built, riding()),
-		writes: built.writes,
+		riding: {
+			deltas: returned.map((d) => d.cte),
+			read: [...new Set(returned.map((d) => d.at))],
+			nameMap: named.nameMap,
+			parts: [...placed.map((p) => p.part), ...stashes]
+		},
 		riders: placed.map((p) => p.rider)
 	}
 }

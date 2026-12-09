@@ -38,20 +38,18 @@ import { lexemesOf } from "#compiler/sql/lexer.ts"
 import {
 	internal,
 	namedBody,
+	NameCursor,
 	type NameMap,
-	namesPast,
-	NameSupply,
 	type NameSupplyStart
 } from "#compiler/sql/naming.ts"
 import { inPlaceSites, printedOnce } from "#compiler/sql/print-once.ts"
 import { printArmBlock, printCteBlock } from "#compiler/sql/print.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import type { FamilyWriteSql } from "#compiler/write/family/written.ts"
-import {
-	type DeleteResult,
-	type InsertResult,
-	type ModifyingStatement,
-	ownStatement
+import type {
+	DeleteResult,
+	InsertResult,
+	ModifyingStatement
 } from "#compiler/write/insert/statement.ts"
 import type { PutStatement } from "#compiler/write/put/statement.ts"
 
@@ -98,14 +96,6 @@ export interface Riding {
 	readonly parts: ReadonlyArray<ReadBackPart>
 }
 
-/** A single statement no read-back rides and no side is carried out of. */
-export const noRiding: Riding = Object.freeze({
-	deltas: [],
-	read: [],
-	nameMap: [],
-	parts: []
-})
-
 /**
  * A unit of a single statement (runtime/write/parted.ts), as many of its WITH's CTEs and of its body's arms as it holds,
  * in order: its shared sub-queries, every call's, with no arm; a write action's part, its CTEs and its one arm, sent
@@ -127,26 +117,35 @@ export interface SingleStatement {
 	readonly units: NonEmptyReadonlyArray<UnitShape>
 }
 
-/** Fresh names at `start`: `count` columns and, first, one relation; and the start past them. */
+/** Fresh names at `cursor`: one relation, then `count` columns, the cursor moved past them. */
 export const freshNames = (
-	start: NameSupplyStart,
+	cursor: NameCursor,
 	count: number
 ): {
 	readonly relation: string
 	readonly columns: ReadonlyArray<string>
 	readonly nameMap: NameMap
-	readonly next: NameSupplyStart
 } => {
-	const supply = new NameSupply(start)
-	const relation = supply.relation(internal("single statement part"))
-	const columns = Array.from({ length: count }, () =>
-		supply.column(internal("single statement column"))
-	)
-	return { relation, columns, nameMap: supply.map(), next: namesPast(supply.map(), ownStatement) }
+	const { value, nameMap } = cursor.named((supply) => ({
+		relation: supply.relation(internal("single statement part")),
+		columns: Array.from({ length: count }, () => supply.column(internal("single statement column")))
+	}))
+	return { relation: value.relation, columns: value.columns, nameMap }
+}
+
+/**
+ * A single statement whose writes' parts are named and whose riders are not yet (`openSingleStatement`): where the
+ * names past its writes' parts start, which the deltas and read-backs riding it name from, and the statement with them
+ * riding it.
+ */
+export interface OpenSingleStatement {
+	readonly end: NameSupplyStart
+	readonly finish: (riding: Riding) => SingleStatement
 }
 
 /** The single statement of the shared sub-queries `shares` and the write parts `writes`, whose generated names start at
- * `start`, past every part's: a stratum's write actions as one statement, the single-statement realization.
+ * `start`, past every part's, opened: its writes' parts named, its riders named past them as it finishes. It is a
+ * stratum's write actions as one statement, the single-statement realization.
  * Where one snapshot suffices, the stratum's statements are writes of distinct relations whose members all read the
  * stratum's starting state, so they need not be sequential: each is a part of one statement, its CTEs siblings of the
  * others' under one WITH, every member read at the statement's snapshot, which is that starting state. Each part is
@@ -180,25 +179,24 @@ export const freshNames = (
  * the last stratum is a delta CTE too, and its carrier's fill a part after the read-backs' that delivers no row
  * (write/carriers/carriers.ts ridingStash), whose arm PostgreSQL reads to its end all the same. A write whose RETURNING a
  * delta reads is sent whatever its needs. */
-export const singleStatement = (
+export const openSingleStatement = (
 	shares: ReadonlyArray<SharedPart>,
 	writes: NonEmptyReadonlyArray<WritePart>,
-	riding: Riding,
 	start: NameSupplyStart
-): SingleStatement => {
+): OpenSingleStatement => {
 	const shareCtes: Array<Cte> = []
-	const params: Array<WriteParamSlot> = []
-	const nameMap: Array<NameMap[number]> = []
-	let next = start
+	const ownParams: Array<WriteParamSlot> = []
+	const ownNames: Array<NameMap[number]> = []
+	const names = new NameCursor(start)
 	for (const part of shares) {
-		const shift = shiftedPart(part.query, part.params, params.length)
+		const shift = shiftedPart(part.query, part.params, ownParams.length)
 		shareCtes.push({
 			name: part.name,
 			materialized: "MATERIALIZED",
 			query: namedBody(shift.query, part.columns)
 		})
-		appendAll(params, shift.params)
-		appendAll(nameMap, part.nameMap)
+		appendAll(ownParams, shift.params)
+		appendAll(ownNames, part.nameMap)
 	}
 	const outs = mapNonEmpty(writes, (part) => {
 		const statement = part.statement
@@ -206,13 +204,12 @@ export const singleStatement = (
 		const { query: body, params: partParams } = shiftedPart(
 			statement.ast,
 			statement.params,
-			params.length
+			ownParams.length
 		)
-		appendAll(params, partParams)
-		appendAll(nameMap, statement.sql.nameMap)
-		const out = freshNames(next, part.width)
-		next = out.next
-		appendAll(nameMap, out.nameMap)
+		appendAll(ownParams, partParams)
+		appendAll(ownNames, statement.sql.nameMap)
+		const out = freshNames(names, part.width)
+		appendAll(ownNames, out.nameMap)
 		const own: Cte = {
 			name: out.relation,
 			materialized: undefined,
@@ -225,52 +222,58 @@ export const singleStatement = (
 			needs: statement.needs
 		}
 	})
-	appendAll(nameMap, riding.nameMap)
-	const ridden = riding.parts.map((part) => {
-		const shift = shiftedPart(part.query, part.params, params.length)
-		appendAll(params, shift.params)
-		appendAll(nameMap, part.nameMap)
-		return { query: shift.query, width: part.width }
-	})
-	next = namesPast(nameMap, next)
-	const rides = ridden.map((part) => {
-		const out = freshNames(next, part.width)
-		next = out.next
-		appendAll(nameMap, out.nameMap)
-		const own: Cte = {
-			name: out.relation,
-			materialized: undefined,
-			query: namedBody(part.query, out.columns)
-		}
-		const ctes: NonEmptyReadonlyArray<Cte> = [own]
-		return { name: out.relation, columns: out.columns, ctes }
-	})
-	const rideCtes = [...riding.deltas, ...rides.flatMap((r) => r.ctes)]
-	const ctes = concatNonEmpty(
-		shareCtes,
-		extendNonEmpty(
-			flatMapNonEmpty(outs, (o) => o.ctes),
-			rideCtes
+	const end = names.at
+	const finish = (riding: Riding): SingleStatement => {
+		const params: Array<WriteParamSlot> = [...ownParams]
+		const nameMap: Array<NameMap[number]> = [...ownNames]
+		const riders = new NameCursor(end)
+		appendAll(nameMap, riding.nameMap)
+		const ridden = riding.parts.map((part) => {
+			const shift = shiftedPart(part.query, part.params, params.length)
+			appendAll(params, shift.params)
+			appendAll(nameMap, part.nameMap)
+			return { query: shift.query, width: part.width }
+		})
+		riders.pass(nameMap)
+		const rides = ridden.map((part) => {
+			const out = freshNames(riders, part.width)
+			appendAll(nameMap, out.nameMap)
+			const own: Cte = {
+				name: out.relation,
+				materialized: undefined,
+				query: namedBody(part.query, out.columns)
+			}
+			const ctes: NonEmptyReadonlyArray<Cte> = [own]
+			return { name: out.relation, columns: out.columns, ctes }
+		})
+		const rideCtes = [...riding.deltas, ...rides.flatMap((r) => r.ctes)]
+		const ctes = concatNonEmpty(
+			shareCtes,
+			extendNonEmpty(
+				flatMapNonEmpty(outs, (o) => o.ctes),
+				rideCtes
+			)
 		)
-	)
-	const { body, width } = taggedParts(extendNonEmpty(outs, rides))
-	const ast: Select = { ...select(body), with: { recursive: false, ctes } }
-	const read = new Set(riding.read)
-	const parts = mapNonEmpty(outs, (o, at): UnitShape => ({
-		kind: "part",
-		needs: read.has(at) ? always : o.needs,
-		ctes: o.ctes.length
-	}))
-	const units = concatNonEmpty(
-		isNonEmpty(shareCtes) ? [{ kind: "always" as const, ctes: shareCtes.length, arms: 0 }] : [],
-		extendNonEmpty(
-			parts,
-			isNonEmpty(rideCtes)
-				? [{ kind: "always" as const, ctes: rideCtes.length, arms: rides.length }]
-				: []
+		const { body, width } = taggedParts(extendNonEmpty(outs, rides))
+		const ast: Select = { ...select(body), with: { recursive: false, ctes } }
+		const read = new Set(riding.read)
+		const parts = mapNonEmpty(outs, (o, at): UnitShape => ({
+			kind: "part",
+			needs: read.has(at) ? always : o.needs,
+			ctes: o.ctes.length
+		}))
+		const units = concatNonEmpty(
+			isNonEmpty(shareCtes) ? [{ kind: "always" as const, ctes: shareCtes.length, arms: 0 }] : [],
+			extendNonEmpty(
+				parts,
+				isNonEmpty(rideCtes)
+					? [{ kind: "always" as const, ctes: rideCtes.length, arms: rides.length }]
+					: []
+			)
 		)
-	)
-	return { ast, names: nameMap, params, width, units }
+		return { ast, names: nameMap, params, width, units }
+	}
+	return { end, finish }
 }
 
 /**
@@ -354,8 +357,8 @@ const readsCte = (arm: OperandBody, name: string): boolean => {
  * prints them in the whole (sql/print.ts printCteBlock, printArmBlock), its placeholders cut out as PostgreSQL's
  * scanner reads the text (sql/lexer.ts), so no `$` inside a literal or a quoted identifier is one. A unit's
  * placeholders are a block of the statement's, after the blocks of the units before it: each part was built as a
- * statement of its own, its placeholders numbered past the earlier parts' (`singleStatement`), and a rewrite numbers
- * the placeholders it keeps again in order.
+ * statement of its own, its placeholders numbered past the earlier parts' (`openSingleStatement`), and a rewrite
+ * numbers the placeholders it keeps again in order.
  */
 export const partedOf = <Slot>(
 	ast: SqlStatement,
@@ -491,7 +494,8 @@ const cutTexts = (
  * named by `deltaNames`, after its own CTEs; then each rider's statement, a carried side's fill among them, whole as one
  * CTE, its placeholders numbered past the statement's and every earlier rider's, its
  * names past `cursor`; and its rows behind `tag`, an arm after the family's, every arm padded with empty texts to the
- * widest, the family's tags and its riders' integers alike, as a single statement's riders ride it (`singleStatement`).
+ * widest, the family's tags and its riders' integers alike, as a single statement's riders ride it
+ * (`openSingleStatement`).
  */
 export const ridingFamilyStatement = (
 	family: FamilyWriteSql,
@@ -509,16 +513,15 @@ export const ridingFamilyStatement = (
 	const width = maxOf([family.width, ...riders.map((r) => r.part.width)], 0)
 	const params: Array<WriteParamSlot> = [...family.params]
 	const nameMap: Array<NameMap[number]> = [...family.sql.nameMap, ...deltaNames]
-	let next = cursor
+	const names = new NameCursor(cursor)
 	const pad = (count: number): ReadonlyArray<Target> =>
 		Array.from({ length: count }, () => target(lit.text("", types.text)))
 	const rides = riders.map(({ part, tag }) => {
 		const shifted = shiftedPart(part.query, part.params, params.length)
 		appendAll(params, shifted.params)
 		appendAll(nameMap, part.nameMap)
-		next = namesPast(nameMap, next)
-		const out = freshNames(next, part.width)
-		next = out.next
+		names.pass(nameMap)
+		const out = freshNames(names, part.width)
 		appendAll(nameMap, out.nameMap)
 		const own: Cte = {
 			name: out.relation,

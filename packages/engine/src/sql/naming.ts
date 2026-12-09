@@ -175,6 +175,38 @@ export class NameSupply {
 	}
 }
 
+/**
+ * Where the next part of a statement composed of parts names from (write/program/single.ts): past every name of every
+ * part named so far, which it only ever moves past, so no part's names start below an earlier part's and none is
+ * defined twice. Local mutable state owned by one statement's composition.
+ */
+export class NameCursor {
+	#at: NameSupplyStart
+
+	constructor(start: NameSupplyStart) {
+		this.#at = start
+	}
+
+	/** Where the next part names from. */
+	get at(): NameSupplyStart {
+		return this.#at
+	}
+
+	/** Moves past every generated name `map` holds, a part's named from `at`. */
+	pass(map: NameMap): void {
+		this.#at = namesPast(map, this.#at)
+	}
+
+	/** What `name` makes of a supply at the cursor, and the names it drew, which the cursor moves past. */
+	named<T>(name: (supply: NameSupply) => T): { readonly value: T; readonly nameMap: NameMap } {
+		const supply = new NameSupply(this.#at)
+		const value = name(supply)
+		const nameMap = supply.map()
+		this.pass(nameMap)
+		return { value, nameMap }
+	}
+}
+
 declare const aliasBrand: unique symbol
 
 /**
