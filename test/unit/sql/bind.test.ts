@@ -63,6 +63,7 @@ import {
 	armHeld,
 	armParams,
 	armRows,
+	armSeeks,
 	type BindFeature,
 	bindAims,
 	bindCaseGen,
@@ -84,6 +85,9 @@ import {
 	literalPointStatement,
 	orArmSearch,
 	orArms,
+	soughtArms,
+	soughtHeld,
+	soughtStatement,
 	ownEqualities,
 	ownEqualityPredicate,
 	ownEqualityStatement,
@@ -2774,6 +2778,125 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 		}
 	)
 
+/** Each first seek of a read of T beside its OR (bind.fixtures.ts ArmSeek), as a situation. */
+const armSeekSituation = {
+	equal: "a seek at an equality of a column of many values, no key",
+	placeholders: "a seek at a membership of one placeholder written twice",
+	literals: "a seek at a membership of one literal written twice",
+	key: "a key lookup"
+} as const
+
+/**
+ * A seek whose equalities hold no key reads its OR through the OR's arms, its equalities beside each (sql/bind.ts
+ * besideArms): each arm's index search answers the seek's equalities and the arm alike, where a seek of the equalities
+ * alone reads the OR again in a filter of every row its equalities find (S-ATTACH-M fz2-find1: an Index Only Scan by
+ * `tick_0 = ANY ('{1,1,1}')`, its filter the OR of an Allen mask's arms, about 22 rows filtered a probe). A membership
+ * of one placeholder or one literal written twice is that value's equality (sql/build.ts isIn), the seek the arms stand
+ * beside. A key lookup, which finds one row at most, keeps its OR a filter. Over T read at b = $5, b IN ($5, $5) or
+ * b IN (0, 0) beside an OR of two arms, each e = $n or e > $n: T's items are an index scan of each arm binding b and e;
+ * at a = $5 one index scan of a; and a row of T, each of its columns 0, 1 or NULL and each placeholder 0 or 1, is in
+ * exactly one seek where the read holds it, and in none else.
+ *
+ * The box is exhausted: its 16 seeks and ordered pairs of arms.
+ */
+export const aSeekWhoseEqualitiesHoldNoKeyReadsItsOrThroughTheOrsArmsItsEqualitiesBesideEach =
+	property.exhaust(
+		finite(
+			(source) =>
+				[
+					source.draw(element(armSeeks)),
+					[source.draw(element(soughtArms)), source.draw(element(soughtArms))] as const
+				] as const
+		),
+		{
+			needs: {},
+			situations: [
+				"a seek at an equality of a column of many values, no key",
+				"a seek at a membership of one placeholder written twice",
+				"a seek at a membership of one literal written twice",
+				"a key lookup"
+			],
+			check:
+				(_, c: Case<(typeof armSeekSituation)[keyof typeof armSeekSituation]>) =>
+				([seek, arms]) =>
+					Effect.sync(() => {
+						c.note(armSeekSituation[seek])
+						const bound = bindSelect(soughtStatement(seek, arms), new AdviceScope(), catalog)
+						const printed = printStatement(bound.statement)
+						const items = Arr.flatMap(bound.plan.levels, scannedItems)
+						const reads = Arr.flatMap(items, (item): ReadonlyArray<ArmedRead> => {
+							switch (item.scan.kind) {
+								case "index":
+								case "bitmap":
+									return [{ kind: item.scan.kind, bound: item.scan.bound }]
+								case "seq":
+								case "tid":
+								case "catalog":
+									return [{ kind: item.scan.kind, bound: [] }]
+								case "rows":
+									return []
+							}
+						})
+						assert.deepEqual(
+							reads,
+							seek === "key"
+								? [{ kind: "index", bound: ["a"] }]
+								: [
+										{ kind: "index", bound: ["b", "e"] },
+										{ kind: "index", bound: ["b", "e"] }
+									],
+							`T's read ${seek === "key" ? "is its key's lookup" : "is a UNION ALL of its arms"}\n${printed}`
+						)
+						const seeks = seeksOf(bound.statement)
+						const condition = soughtHeld(seek, arms)
+						for (const row of armRows) {
+							for (const params of armParams) {
+								for (const five of [0, 1]) {
+									const at = [...params, five]
+									const held = Arr.filter(seeks, (s) =>
+										Arr.every(s, (x) => armHeld(x, row, at) === true)
+									).length
+									assert.equal(
+										held,
+										armHeld(condition, row, at) === true ? 1 : 0,
+										`${Formatter.format(row)} under ${Arr.join(Arr.map(at, String), ", ")}: in ${String(held)} seeks\n${printed}`
+									)
+								}
+							}
+						}
+					}),
+			oracle: {
+				kind: "postgresql",
+				name: "PostgreSQL 19's match of an index path to each arm of an OR (indxpath.c generate_bitmap_or_paths) and its IN list of one value (parse_expr.c transformAExprIn)"
+			},
+			box: "T read at b = $5, b IN ($5, $5), b IN (0, 0) or a = $5 beside an OR of two arms, each e = $n or e > $n",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						"\t\t\treturn access.keyed ? { arms: () => false, conjuncts: [] } : besideEach()\n",
+					replacement: "\t\t\treturn { arms: () => false, conjuncts: [] }\n",
+					why: "A seek offers no arms: T read at b = $5 beside e = $1 OR e > $3 is one index scan of b, whose filter reads the OR at every row at b = $5, where each arm's search answers b and e (fz2-find1's Index Only Scan by tick_0, the OR of an Allen mask's arms its filter)."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						"\t\t\treturn access.keyed ? { arms: () => false, conjuncts: [] } : besideEach()\n",
+					replacement: "\t\t\treturn besideEach()\n",
+					why: "A key lookup offers its arms: T read at a = $5 beside e = $1 OR e > $3 is two seeks of a's key, each reading the one row at a = $5 again, where one lookup finds it."
+				},
+				{
+					file: "packages/engine/src/sql/build.ts",
+					original:
+						'\t\t\t...distinctConjuncts(items, (e) => e.kind !== "literal" && e.kind !== "param").slice(1)\n',
+					replacement: "\t\t\t...items.slice(1)\n",
+					why: "A membership keeps every item: T read at b IN ($5, $5) beside e = $1 OR e > $3 binds b's membership, which no seek's arms stand beside, and its OR is a filter of every row the membership finds."
+				}
+			]
+		}
+	)
+
 /** Each filter of the take (bind.fixtures.ts WalkFilter), as a situation. */
 const walkSituation = {
 	none: "a take walked whole, no condition its filter",
@@ -2909,8 +3032,9 @@ export const aFilteredTakeWalksEachSeekToItsRowsAndReadsInNoOrderWhereNothingBou
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\t\t\tarms: (c) => exprFacts(c).columns.some((x) => x.table === written),\n",
-					replacement: "\t\t\t\tarms: () => false,\n",
+					original:
+						"\t\tarms: (c: Expr) => exprFacts(c).columns.some((x) => x.table === written),\n",
+					replacement: "\t\tarms: () => false,\n",
 					why: "A walk's OR stays its filter: the walk at `e = $1` tests `b = $2 OR f = $3` at each entry and passes every entry the OR rejects before $9 rows are out."
 				},
 				{

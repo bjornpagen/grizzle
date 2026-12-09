@@ -2935,6 +2935,68 @@ export const armedStatement = (arms: readonly [OrArm, OrArm]): Select =>
 		)
 	)
 
+/**
+ * How a read of T beside an OR of e's arms, `e = $1` or `e > $1` then `e = $3` or `e > $3` (`soughtArms`), seeks T
+ * first (sql/bind.ts besideArms): at b's equality with $5 (`equal`), b a column of many values and no key, or at b's
+ * membership in ($5, $5) (`placeholders`) or in (0, 0) (`literals`), one value each written twice, which binds as that
+ * value's equality (sql/build.ts isIn); or at a's equality with $5 (`key`), T's key, which finds one row at most.
+ */
+export type ArmSeek = "equal" | "placeholders" | "literals" | "key"
+
+export const armSeeks: Arr.NonEmptyReadonlyArray<ArmSeek> = [
+	"equal",
+	"placeholders",
+	"literals",
+	"key"
+]
+
+/** An arm of `soughtStatement`'s OR: e's equality with its placeholder (`equal`), or e above it (`above`). */
+export type SoughtArm = "equal" | "above"
+
+export const soughtArms: Arr.NonEmptyReadonlyArray<SoughtArm> = ["equal", "above"]
+
+/** T's OR of e's `arms`, the first at $1, the second at $3. */
+const soughtCondition = (arms: readonly [SoughtArm, SoughtArm]): Expr =>
+	or(
+		Arr.map([arms[0], arms[1]] as const, (arm, at) =>
+			arm === "equal"
+				? eq(col("t", "e"), param(1 + 2 * at, types.integer))
+				: binary(">", col("t", "e"), param(1 + 2 * at, types.integer))
+		)
+	)
+
+/** The seek `seek` states, as written (`written`), or as the equality it binds as. */
+const seekOf = (seek: ArmSeek, written: boolean): Expr => {
+	const five = param(5, types.integer)
+	switch (seek) {
+		case "equal":
+			return eq(col("t", "b"), five)
+		case "placeholders":
+			return written ? isIn(col("t", "b"), [five, five]) : eq(col("t", "b"), five)
+		case "literals":
+			return written
+				? isIn(col("t", "b"), [lit.int(0, types.integer), lit.int(0, types.integer)])
+				: eq(col("t", "b"), lit.int(0, types.integer))
+		case "key":
+			return eq(col("t", "a"), five)
+	}
+}
+
+/** T read at `seek` beside its OR of e's `arms` (`ArmSeek`, `soughtCondition`). */
+export const soughtStatement = (seek: ArmSeek, arms: readonly [SoughtArm, SoughtArm]): Select =>
+	select(
+		keyedSet(
+			[target(col("t", "a"))],
+			[table("app", "t", "t")],
+			and([seekOf(seek, true), soughtCondition(arms)]),
+			"a read of T at a seek beside an OR of two arms"
+		)
+	)
+
+/** `soughtStatement`'s condition, its seek the equality it binds as, which `armHeld` reads. */
+export const soughtHeld = (seek: ArmSeek, arms: readonly [SoughtArm, SoughtArm]): Expr =>
+	and([seekOf(seek, false), soughtCondition(arms)])
+
 /** A row of T an OR's seeks are judged over (`armHeld`): each column's value, SQL's NULL where it holds none. */
 type ArmRow = Readonly<Partial<Record<string, number>>>
 

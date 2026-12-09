@@ -131,20 +131,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   column's identity states its family's law by the law's identity parts, so only the law's own objects follow its
   spelling.
 
-- **EXISTS-SEEK-ARMS.** An EXISTS read whose B-tree equality seek finds many rows reads its OR of Allen arms as a
-  filter of each of them (S-ATTACH-M fz2-find1: serving's Index Only Scan of NEQJOINSEL by `tick_0 = ANY
-  ('{1,1,1}')`, its filter the OR of mask 3105's arms, about 22 rows filtered a probe, 124,781 pages past 30,404), where
-  each arm's GiST search would answer the equality and the arm (sql/bind.ts Binder `#armed`). Two causes: `besideArms`
-  offers no arms beside a seek whose equalities hold no unique key, and a membership of one value written three times
-  (`r.in(v, [1, 1, 1])`) binds as a membership, which no GiST index searches, where it is that value's equality
-  (sql/build.ts isIn keeps every item; `between` dedupes its bounds by text). The rule: the access that answers every
-  conjunct of a read by its index, a GiST arm's rechecks paid as its candidates (test/pg/physical/page-law.ts), wins
-  over one that leaves an OR a filter of each row it finds. A draft of both edits is
-  ~/.cache/grizzle/S-LOWER2-tmp/fz2-draft.keep.patch; isIn's every caller (physical/closed, physical/numeric,
-  physical/ddl library and deltas, text/membership, lower/conservative/expr total and ops, and three test fixtures)
-  then states its items' opacity, and `test/unit/sql/bind.fixtures.ts`'s `listed` case (an IN of one column written
-  twice) becomes `chained`'s. Witness: the token ~/.cache/grizzle/S-ATTACH-M-tmp/fz2-find1.tok, red at main.
-
 ### Slower writes and migrations
 
 - **FK-MUTABLE-TARGETS.** Four kinds of containment still land as PostgreSQL foreign keys into a target a write changes

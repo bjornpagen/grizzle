@@ -400,11 +400,20 @@ const atPoints = (
 }
 
 /**
- * `expr IN (items)`: the equality with an item of one (`atPoints`), as PostgreSQL parses and stores `expr IN (item)`
- * (parse_expr.c transformAExprIn), and an IN list of more.
+ * `expr IN (items)`, its items the points it holds: a literal or a placeholder, one value an evaluation, held once by
+ * its text (`distinctConjuncts`), every other item as often as it is written (a VOLATILE call's evaluations may
+ * differ), so a list of one value written twice is that value's equality (`atPoints`), as PostgreSQL parses and stores
+ * `expr IN (item)` (parse_expr.c transformAExprIn), and an IN list of more.
  */
 export const isIn = (expr: Expr, items: NonEmptyReadonlyArray<Expr>): Expr =>
-	atPoints(expr, items, (list) => ({ kind: "inList", expr, list, not: false }))
+	atPoints(
+		expr,
+		[
+			items[0],
+			...distinctConjuncts(items, (e) => e.kind !== "literal" && e.kind !== "param").slice(1)
+		],
+		(list) => ({ kind: "inList", expr, list, not: false })
+	)
 
 /**
  * `expr BETWEEN low AND high`, its bounds the range's points: one where they are one expression (`distinctConjuncts`,

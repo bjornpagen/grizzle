@@ -2931,14 +2931,22 @@ const accessConjuncts = (access: OneAccess): ReadonlyArray<Expr> => {
  * would read again in a filter at each entry its condition finds (Law 2), its index's conditions beside each arm
  * (`accessConjuncts`), so each seek reads the column once, by the range and its arm; a walk's ORs that read the read, a
  * filter of each entry the walk passes, which reads every entry the OR rejects before k rows are out, past the
- * 2 × (h + k) pages a take's walk is held to (test/pg/physical/page-law.ts), its equalities beside each arm; none of
- * any other access, whose OR stays a filter.
+ * 2 × (h + k) pages a take's walk is held to (test/pg/physical/page-law.ts), its equalities beside each arm; a seek's
+ * ORs that read the read where its equalities hold no unique key (`keyed` false), a filter of each of the many rows
+ * its equalities find, its equalities beside each arm, so each arm's search answers them and the arm alike, where the
+ * seek's search answered its equalities alone; none of a key lookup, which finds one row at most, nor of any other
+ * access, whose OR stays a filter.
  */
 const besideArms = (
 	table: BindTable,
 	written: string,
 	access: OneAccess
 ): { readonly arms: (c: Expr) => boolean; readonly conjuncts: ReadonlyArray<Expr> } => {
+	/** Every OR that reads the read, its arms each beside the access's own conditions: a walk's, a seek's of many rows. */
+	const besideEach = () => ({
+		arms: (c: Expr) => exprFacts(c).columns.some((x) => x.table === written),
+		conjuncts: accessConjuncts(access)
+	})
 	switch (access.kind) {
 		case "whole":
 			return { arms: () => true, conjuncts: [] }
@@ -2950,11 +2958,9 @@ const besideArms = (
 			}
 		}
 		case "ordered":
-			return {
-				arms: (c) => exprFacts(c).columns.some((x) => x.table === written),
-				conjuncts: accessConjuncts(access)
-			}
+			return besideEach()
 		case "seek":
+			return access.keyed ? { arms: () => false, conjuncts: [] } : besideEach()
 		case "row":
 		case "nearest":
 		case "allen":
