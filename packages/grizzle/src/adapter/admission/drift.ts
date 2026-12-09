@@ -2025,7 +2025,7 @@ export const proofsHeldRead = (statements: ProofStatements): BatchStatement =>
 	oneShotStatement(proofsHeldQuery(statements).sql, [])
 
 /** Whether a schema's proofs' table holds a proof, from its read's answer (proofsHeldRead). */
-export const proofsHeld = (
+export const anyProofHeld = (
 	statements: ProofStatements,
 	held: ApartAnswer
 ): Result.Result<"none" | "held", ServerError | CatalogRowRefused> =>

@@ -10,7 +10,7 @@ import {
 	type ProofRow,
 	proofRowsRead,
 	proofsExistRead,
-	proofsHeld,
+	anyProofHeld,
 	proofsHeldRead,
 	proofsPresence,
 	type ReplayRange
@@ -794,7 +794,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 			standing.proofs === "absent"
 				? "none"
 				: yield* Effect.fromResult(
-						Result.mapError(proofsHeld(c.proofs, answer("proofs")), (failure) =>
+						Result.mapError(anyProofHeld(c.proofs, answer("proofs")), (failure) =>
 							stopped(new LedgerUnread({ schema: c.schema, failure }))
 						)
 					)
