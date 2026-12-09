@@ -10,6 +10,7 @@ import { TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { NodeId, OccurrenceId, ParamId } from "#compiler/core/ids.ts"
+import { compareStrings } from "#compiler/core/order.ts"
 import { type NodeScope, type OuterRefs, relNode } from "#compiler/ir/dag.ts"
 import { type EvidenceContext, type Premise, strongest } from "#compiler/ir/evidence.ts"
 import {
@@ -716,6 +717,10 @@ const namesAt = (
  * by, then each further one a step gives it, until none adds a name. A step that carries an input's column carries each
  * name the input fixes it to, by a step like it over the input's derivation of that name; an equality carries each name
  * of its other column. So the names are every value the node's steps fix the column to, in any order of its steps.
+ * Each name rests on the derivation the step that gives it offers it by, the first's too (Fixing firstDerivation): the
+ * steps before the step and then the step, over the input's derivation of that name alone where it carries an input's
+ * column, never on everything the step's row reaches beside it, so a name rests on the same steps whichever step of
+ * the node's reached the column first.
  */
 const fixedOver = (
 	props: Table,
@@ -761,13 +766,8 @@ export const fixedNameKey = (name: FixedName): string => {
  * offer of a name the column holds is found in one lookup, where it was compared with every name held.
  */
 class HeldNames {
-	readonly list: Array<NamedValue>
-	readonly #keys: Set<string>
-
-	constructor(first: ReadonlyArray<NamedValue>) {
-		this.list = [...first]
-		this.#keys = new Set(first.map((v) => fixedNameKey(v.name)))
-	}
+	readonly list: Array<NamedValue> = []
+	readonly #keys = new Set<string>()
 
 	has(name: FixedName): boolean {
 		return this.#keys.has(fixedNameKey(name))
@@ -841,6 +841,15 @@ class Fixing {
 			added.push({ name, derivation: implication([], [...before.steps, this.#stepAt(i)]) })
 		}
 		return added
+	}
+
+	/**
+	 * The derivation of the step's first offer, where the step reached the column first and its closure names the column
+	 * by that offer's name: the steps before the step and then the step, as every later offer's is, so the name rests on
+	 * what gives it alone, never on what the step's row reaches beside it.
+	 */
+	firstDerivation(): Implication {
+		return implication([], [...this.#beforeAt(0).steps, this.#stepAt(0)])
 	}
 
 	/** How many offers the step has made. */
@@ -933,10 +942,11 @@ export const fixedNamesOf = (props: Props): FixedNames => {
 /**
  * The names of each column a node's closure of nothing `reached` reaches (fixedOver), worked out semi-naively: each
  * step that fixes a reached column from reached determinants is a Fixing, made once, its source worked out once; each
- * round makes every step's fresh offers, in the node's step order, its names added after the step's offers are read,
- * until a round adds none. A step's offers once made add nothing again, so the names are those every round re-reading
- * every step's every offer gave, in the same order, where each round worked out every step's source and made every
- * offer again.
+ * column's first name, the one its closure names it by, is the first offer of the step that reached it, given in the
+ * order the closure reached the columns, so an equality's copies its other column's first name; each round makes every
+ * step's fresh offers, in the node's step order, its names added after the step's offers are read, until a round adds
+ * none. A step's offers once made add nothing again, so the names are those every round re-reading every step's every
+ * offer gave, in the same order, where each round worked out every step's source and made every offer again.
  */
 export class FixedNames {
 	readonly names: ReadonlyMap<string, ReadonlyArray<NamedValue>>
@@ -950,26 +960,36 @@ export class FixedNames {
 	constructor(props: Table, reached: Closure<FixedName>) {
 		const names = new Map<string, HeldNames>()
 		for (const p of reached.sequence) {
-			const first = reached.named.get(p)
-			names.set(
-				attributeAt(props.stated.attributes, p),
-				new HeldNames(
-					first === undefined ? [] : [{ name: first, derivation: derivation(reached, [p]) }]
-				)
-			)
+			names.set(attributeAt(props.stated.attributes, p), new HeldNames())
 		}
 		const namesOf = (c: string): ReadonlyArray<NamedValue> => names.get(c)?.list ?? []
-		const fixings: Array<Fixing> = []
-		for (const { row, targets } of props.sources) {
+		/** Each row's steps, at the row's index: the row that reached a named column gives it its first name. */
+		const byRow = new Map<number, ReadonlyArray<Fixing>>()
+		for (const [i, { row, targets }] of props.sources.entries()) {
 			if (!subsetOf(row.from, reached.reached)) {
 				continue
 			}
+			const steps: Array<Fixing> = []
 			for (const { column, source } of targets) {
 				const held = names.get(column)
 				if (held !== undefined) {
-					fixings.push(fixingOf(props, reached, row, column, held, namesOf, source))
+					steps.push(fixingOf(props, reached, row, column, held, namesOf, source))
 				}
 			}
+			byRow.set(i, steps)
+		}
+		const fixings = [...byRow.values()].flat()
+		for (const [k, p] of reached.sequence.entries()) {
+			const first = reached.named.get(p)
+			if (first === undefined) {
+				continue
+			}
+			const column = attributeAt(props.stated.attributes, p)
+			const reaching = defined(
+				byRow.get((reached.steps[k] ?? 0) - 1)?.find((f) => f.column === column),
+				"the step that reached a named column fixes it"
+			)
+			reaching.held.add([{ name: first, derivation: reaching.firstDerivation() }])
 		}
 		let made = 0
 		let rounds = 0
@@ -1280,20 +1300,24 @@ const stepSource = (
 }
 
 /**
- * The names every arm of a union fixes `column` to, in the first arm's order, each with every arm's derivation of it:
- * a shared name is one value in every arm, so the union's column holds it in every row.
+ * The names every arm of a union fixes `column` to, in the order of their identities (fixedNameKey), each with every
+ * arm's derivation of it: a shared name is one value in every arm, so the union's column holds it in every row. An
+ * arm's names are a set, whatever order its steps gave them in, so the first, which names the union's column, is the
+ * same in any order of the arms and of their steps.
  */
 const commonNames = (
 	arms: NonEmptyReadonlyArray<Fixes>,
 	column: string
 ): ReadonlyArray<{ readonly name: FixedName; readonly arms: NonEmptyReadonlyArray<Implication> }> =>
-	fixedNames(arms[0], column).flatMap((v) => {
-		const derivations = everyArm(
-			arms,
-			(a) => fixedNames(a, column).find((x) => fixedEqual(x.name, v.name))?.derivation
-		)
-		return derivations === undefined ? [] : [{ name: v.name, arms: derivations }]
-	})
+	fixedNames(arms[0], column)
+		.flatMap((v) => {
+			const derivations = everyArm(
+				arms,
+				(a) => fixedNames(a, column).find((x) => fixedEqual(x.name, v.name))?.derivation
+			)
+			return derivations === undefined ? [] : [{ name: v.name, arms: derivations }]
+		})
+		.toSorted((a, b) => compareStrings(fixedNameKey(a.name), fixedNameKey(b.name)))
 
 /**
  * Where a step reads the name of the value it fixes `column` to at a node: a literal, a parameter or an outer column of
