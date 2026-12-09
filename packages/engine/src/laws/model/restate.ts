@@ -1,5 +1,5 @@
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import {
 	type LawIdentity,
 	mentions,
@@ -23,7 +23,15 @@ import type {
 } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { LawField, TheoryRelation } from "#compiler/ir/law.ts"
-import { armAt, baseOf, rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
+import {
+	armAt,
+	baseOf,
+	handlesInOrder,
+	membersInRosterOrder,
+	rosterOf,
+	type RosterOrder,
+	type ScalarType
+} from "#compiler/ir/scalar.ts"
 import { type LawModel, lawColumnStatement } from "#compiler/laws/model/model.ts"
 import type { LawColumnPlan } from "#compiler/laws/model/plan.ts"
 import { languagePattern, predicateSource } from "#compiler/scalar/compute/predicate-source.ts"
@@ -45,6 +53,45 @@ export interface PreviousNames {
 	readonly field: (relation: string, field: string) => string | undefined
 	readonly handle: (roster: string, handle: string) => string | undefined
 }
+
+/**
+ * How a statement is restated: under the previous snapshot's names (PreviousNames), each list of a roster's handles in
+ * the roster's order (ir/scalar.ts handlesInOrder) again, `order` the target's order of each roster by its name. An
+ * ordered roster's order is its codes', which a rename keeps; an unordered roster's is its handles' names', which a
+ * rename moves, so such a list restated is held in its previous names' order, as the previous snapshot holds it.
+ */
+interface Restating extends PreviousNames {
+	readonly order: (roster: string) => RosterOrder
+}
+
+/** `handles`, a list of the roster `roster`'s handles in its order, by their previous names, in its order again
+ * (Restating); none where one is new. */
+const previousHandles = (
+	roster: string,
+	handles: ReadonlyArray<string>,
+	names: Restating
+): ReadonlyArray<string> | undefined => {
+	const was = each(handles, (h) => names.handle(roster, h))
+	return was === undefined ? undefined : handlesInOrder(names.order(roster), was)
+}
+
+/** Restating under `names`, each roster's order read off the target's theory, whose closed relation of a roster holds
+ * its one field, a closed id of it, typed by its Roster. */
+const restating = (names: PreviousNames, target: Target): Restating => ({
+	relation: (relation) => names.relation(relation),
+	field: (relation, field) => names.field(relation, field),
+	handle: (roster, handle) => names.handle(roster, handle),
+	order: (roster) =>
+		defined(
+			rosterOf(
+				defined(
+					target.theory.relations[roster],
+					"a roster a statement reads is a relation of its theory"
+				).primary.fields[0].type
+			),
+			"a roster's field is a closed id of it"
+		).order
+})
 
 /**
  * What the target's statements are restated in: its theory, whose relations type the fields of a stored relation and
@@ -84,7 +131,7 @@ const eachNonEmpty = <A, B>(
 const restatedLiteral = (
 	value: TypedLiteral,
 	field: LawField,
-	names: PreviousNames
+	names: Restating
 ): TypedLiteral | undefined => {
 	const roster = handledRoster(fieldHandled(field))
 	if (roster === undefined) {
@@ -96,7 +143,7 @@ const restatedLiteral = (
 			return handle === undefined ? undefined : { ...value, handle }
 		}
 		case "handles": {
-			const handles = each(value.handles, (h) => names.handle(roster, h))
+			const handles = previousHandles(roster, value.handles, names)
 			return handles === undefined ? undefined : { ...value, handles }
 		}
 		case "bool":
@@ -121,14 +168,15 @@ const restatedLiteral = (
 /**
  * How a value names handles, in the target's names: as a handle of a roster or a set over it (`roster`: a closed id's,
  * a set's, a variant's tag's), or as a value of a variant (`variant`), whose tag is a handle of the variant's `roster`
- * and whose arms its handles name, `field` how the field `name` of the arm `handle` names them, none where no arm of
- * that handle holds such a field.
+ * and whose `arms` its handles name, in the roster's order, `field` how the field `name` of the arm `handle` names
+ * them, none where no arm of that handle holds such a field.
  */
 type Handled =
 	| { readonly kind: "roster"; readonly roster: string }
 	| {
 			readonly kind: "variant"
 			readonly roster: string
+			readonly arms: ReadonlyArray<string>
 			readonly field: (handle: string, name: string) => Handled | undefined
 	  }
 
@@ -184,6 +232,7 @@ const descHandled = (t: FieldDesc): Handled | undefined => {
 			return {
 				kind: "variant",
 				roster: t.roster,
+				arms: t.arms.map((arm) => arm.handle),
 				field: (handle, name) => {
 					const field = armFields(t, handle)?.find((f) => f.name === name)
 					return field === undefined ? undefined : descHandled(field.desc)
@@ -230,6 +279,7 @@ const typeHandled = (t: ScalarType): Handled | undefined => {
 	return {
 		kind: "variant",
 		roster: variant.roster.closed,
+		arms: variant.arms.map((arm) => arm.handle),
 		field: (handle, name) => {
 			const field = armAt(variant, handle)?.fields.find((f) => f.name === name)
 			return field === undefined ? undefined : typeHandled(field.type)
@@ -353,7 +403,7 @@ const firstRoster = (es: ReadonlyArray<ExprDesc>, scope: Scope): string | undefi
 const restatedValue = (
 	value: LiteralDesc,
 	roster: string | undefined,
-	names: PreviousNames
+	names: Restating
 ): LiteralDesc | undefined => {
 	if (roster === undefined) {
 		return value
@@ -362,7 +412,7 @@ const restatedValue = (
 		return names.handle(roster, value)
 	}
 	if (typeof value === "object" && "handles" in value) {
-		const handles = each(value.handles, (h) => names.handle(roster, h))
+		const handles = previousHandles(roster, value.handles, names)
 		return handles === undefined ? undefined : { handles }
 	}
 	return value
@@ -371,9 +421,15 @@ const restatedValue = (
 /** A field descriptor as the previous snapshot spells it: each roster by its previous name, a variant's arms by their
  * handles' previous names, a domain's predicate and a variant arm's check each restated over its VALUE (restatedExpr,
  * valueScope); none where a roster or a handle is new. */
-const restatedType = (t: FieldDesc, names: PreviousNames): FieldDesc | undefined => {
+const restatedType = (t: FieldDesc, names: Restating): FieldDesc | undefined => {
 	switch (t.kind) {
-		case "closedId":
+		case "closedId": {
+			const roster = names.relation(t.roster)
+			const only = previousHandles(t.roster, t.only ?? [], names)
+			return roster === undefined || only === undefined
+				? undefined
+				: { ...t, roster, only: isNonEmpty(only) ? only : undefined }
+		}
 		case "bit": {
 			const roster = names.relation(t.roster)
 			return roster === undefined ? undefined : { ...t, roster }
@@ -409,7 +465,13 @@ const restatedType = (t: FieldDesc, names: PreviousNames): FieldDesc | undefined
 					? undefined
 					: { handle, fields, check }
 			})
-			return roster === undefined || arms === undefined ? undefined : { ...t, roster, arms }
+			return roster === undefined || arms === undefined
+				? undefined
+				: {
+						...t,
+						roster,
+						arms: membersInRosterOrder(names.order(t.roster), arms, (arm) => arm.handle)
+					}
 		}
 		case "pg":
 		case "numeric":
@@ -445,7 +507,7 @@ const restatedOp = (
 	op: VariantOpDesc,
 	args: ReadonlyArray<ExprDesc>,
 	scope: Scope,
-	names: PreviousNames
+	names: Restating
 ): VariantOpDesc | undefined => {
 	switch (op.kind) {
 		case "tag":
@@ -466,6 +528,135 @@ const restatedOp = (
 }
 
 /**
+ * An arm of a cases (schema/variant.ts variantCases): its handle, its branch, and whether its handler gave a term,
+ * which a conditional on the tag's equality to the handle selects, or a JavaScript value, a literal, which a
+ * conditional on its inequality selects as the other branch.
+ */
+interface CasesArm {
+	readonly handle: string
+	readonly branch: ExprDesc
+	readonly term: boolean
+}
+
+/** A cases over `subject`, a value of the variant whose tag is a handle of `roster`: an arm for each of the variant's,
+ * in its roster's order. */
+interface Cases {
+	readonly subject: ExprDesc
+	readonly roster: string
+	readonly arms: ReadonlyArray<CasesArm>
+}
+
+/**
+ * The conditional a cases over `subject` is, as variantCases folds its arms in their order: the last arm whose branch
+ * is a term innermost, and each other arm, the first outermost, a conditional on whether the subject's tag is its
+ * handle, a term's, or is not, a value's. A cases' arms are in its variant's roster's order, which an unordered
+ * roster's handles' names give, so a rename that reorders them folds another conditional.
+ */
+const foldedCases = (subject: ExprDesc, arms: ReadonlyArray<CasesArm>): ExprDesc => {
+	const at = arms.findLastIndex((arm) => arm.term)
+	const tag: ExprDesc = { kind: "variant", op: { kind: "tag" }, args: [subject] }
+	return arms.toSpliced(at, 1).reduceRight<ExprDesc>((folded, arm) => {
+		const pred: ExprDesc = {
+			kind: "compare",
+			op: arm.term ? "eq" : "ne",
+			left: tag,
+			right: { kind: "literal", value: arm.handle }
+		}
+		return arm.term
+			? { kind: "cond", pred, onTrue: arm.branch, onFalse: folded }
+			: { kind: "cond", pred, onTrue: folded, onFalse: arm.branch }
+	}, defined(arms[at], "a cases holds an arm whose branch is a term").branch)
+}
+
+/** One conditional of a cases' fold (foldedCases): the subject whose tag it compares, its arm, and the conditional it
+ * holds within; none for any other expression. */
+const casesLink = (
+	e: ExprDesc
+):
+	| { readonly subject: ExprDesc; readonly arm: CasesArm; readonly within: ExprDesc }
+	| undefined => {
+	if (e.kind !== "cond" || e.pred.kind !== "compare") {
+		return undefined
+	}
+	const { op, left, right } = e.pred
+	const term = op === "eq"
+	const [subject, ...rest] = left.kind === "variant" && left.op.kind === "tag" ? left.args : []
+	return subject === undefined ||
+		rest.length > 0 ||
+		(op !== "eq" && op !== "ne") ||
+		right.kind !== "literal" ||
+		right.type !== undefined ||
+		typeof right.value !== "string"
+		? undefined
+		: {
+				subject,
+				arm: { handle: right.value, branch: term ? e.onTrue : e.onFalse, term },
+				within: term ? e.onFalse : e.onTrue
+			}
+}
+
+/**
+ * `e` as a cases (Cases): the conditional variantCases folds of a cases over a value of a variant (foldedCases), its
+ * subject's tag compared with each arm's handle but the innermost's, each once, in the variant's arms' order; none for
+ * any other expression, which the conditionals it holds state as they stand.
+ */
+const casesOf = (e: ExprDesc, scope: Scope): Cases | undefined => {
+	const head = casesLink(e)
+	const variant = head === undefined ? undefined : subjectVariant([head.subject], scope)
+	if (head === undefined || variant === undefined) {
+		return undefined
+	}
+	const subject = ownedText(head.subject, withoutSourceLocs)
+	const links = new Map<string, CasesArm>()
+	let within = e
+	for (const handle of variant.arms) {
+		const link = links.size < variant.arms.length - 1 ? casesLink(within) : undefined
+		if (link?.arm.handle !== handle) {
+			continue
+		}
+		if (ownedText(link.subject, withoutSourceLocs) !== subject) {
+			return undefined
+		}
+		links.set(handle, link.arm)
+		within = link.within
+	}
+	const arms = variant.arms.map(
+		(handle) => links.get(handle) ?? { handle, branch: within, term: true }
+	)
+	return links.size > 0 &&
+		links.size === variant.arms.length - 1 &&
+		arms.findLastIndex((arm) => arm.term) === arms.findIndex((arm) => !links.has(arm.handle))
+		? { subject: head.subject, roster: variant.roster, arms }
+		: undefined
+}
+
+/**
+ * A cases as the previous snapshot spells it: its subject and each arm's branch restated, a branch's literal typed by
+ * `roster` as a conditional's branch is, and each arm by its handle's previous name, its arms in the roster's order
+ * again (Restating), so a cases over an unordered roster, whose arms a rename reorders, folds as the previous
+ * snapshot's did. None where a handle or a name it reads is new.
+ */
+const restatedCases = (
+	cases: Cases,
+	roster: string | undefined,
+	scope: Scope,
+	names: Restating
+): ExprDesc | undefined => {
+	const subject = restatedExpr(cases.subject, rosterIn(cases.subject, scope), scope, names)
+	const arms = each(cases.arms, (arm) => {
+		const handle = names.handle(cases.roster, arm.handle)
+		const branch = restatedExpr(arm.branch, roster, scope, names)
+		return handle === undefined || branch === undefined ? undefined : { ...arm, handle, branch }
+	})
+	return subject === undefined || arms === undefined
+		? undefined
+		: foldedCases(
+				subject,
+				membersInRosterOrder(names.order(cases.roster), arms, (arm) => arm.handle)
+			)
+}
+
+/**
  * A predicate as the previous snapshot spells it: each field of its relation by its previous name, each roster and
  * closed relation by its previous name, each variant operation's arm by its handle's previous name, and each literal
  * that meets a closed id or a set as its roster's previous handles, a literal's roster read off what it meets
@@ -478,7 +669,7 @@ const restatedExpr = (
 	e: ExprDesc,
 	expected: string | undefined,
 	scope: Scope,
-	names: PreviousNames
+	names: Restating
 ): ExprDesc | undefined => {
 	const sub = (x: ExprDesc, roster: string | undefined): ExprDesc | undefined =>
 		restatedExpr(x, roster, scope, names)
@@ -549,6 +740,10 @@ const restatedExpr = (
 		}
 		case "cond": {
 			const roster = expected ?? rosterIn(e, scope)
+			const cases = casesOf(e, scope)
+			if (cases !== undefined) {
+				return restatedCases(cases, roster, scope, names)
+			}
 			const pred = own(e.pred)
 			const onTrue = sub(e.onTrue, roster)
 			const onFalse = sub(e.onFalse, roster)
@@ -648,7 +843,7 @@ const restatedConjuncts = (
 	handled: (name: string) => Handled | undefined,
 	heading: ReadonlyArray<string>,
 	predicates: ReadonlyArray<ExprDesc>,
-	names: PreviousNames,
+	names: Restating,
 	target: Target
 ): ReadonlyArray<SpelledConjunct> | undefined => {
 	const restated = restatedSelection(relation, handled, predicates, names, target)
@@ -707,7 +902,7 @@ const restatedSelection = (
 	relation: string,
 	handled: (name: string) => Handled | undefined,
 	predicates: ReadonlyArray<ExprDesc>,
-	names: PreviousNames,
+	names: Restating,
 	target: Target
 ): ReadonlyArray<ExprDesc> | undefined => {
 	const scope: Scope = {
@@ -739,12 +934,12 @@ export interface RestatingSpelling extends Spelling {
  * itself incomplete, and a statement spelled by it is none the previous snapshot states, which its reader discards.
  */
 class PreviousSpelling implements RestatingSpelling {
-	readonly #names: PreviousNames
+	readonly #names: Restating
 	readonly #target: Target
 	#complete = true
 
 	constructor(names: PreviousNames, target: Target) {
-		this.#names = names
+		this.#names = restating(names, target)
 		this.#target = target
 	}
 

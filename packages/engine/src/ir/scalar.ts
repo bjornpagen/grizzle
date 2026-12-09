@@ -503,13 +503,24 @@ const rosterTags = {
 export const handlesInOrder = (
 	order: RosterOrder,
 	handles: ReadonlyArray<string>
-): ReadonlyArray<string> => {
+): ReadonlyArray<string> => membersInRosterOrder(order, handles, (handle) => handle)
+
+/**
+ * Members each of one handle of a roster, `handle` its, in the roster's order (handlesInOrder) of their handles: a
+ * variant's arms, an ordered roster's as given, in its handles' declared order, an unordered roster's in its handles'
+ * code-unit order.
+ */
+export const membersInRosterOrder = <A>(
+	order: RosterOrder,
+	members: ReadonlyArray<A>,
+	handle: (member: A) => string
+): ReadonlyArray<A> => {
 	switch (order) {
 		case "ordered":
-			return handles
+			return members
 		case "unordered":
 		case "zones":
-			return handles.toSorted(compareStrings)
+			return members.toSorted((x, y) => compareStrings(handle(x), handle(y)))
 	}
 }
 

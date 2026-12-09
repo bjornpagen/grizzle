@@ -17,7 +17,8 @@
  * value of a variant over it, a closed relation keyed by the roster, and a containment of its rows selected by each
  * variant operation; the laws' and the rule draft's too over a live derived relation of its rows joined to the closed
  * relation's, and a containment of those a literal, a closed read, a set's membership, a tag, cases and a make
- * select, a rule over a query.
+ * select, a rule over a query; the laws' over the roster ordered and unordered, whose handles' names order its arms,
+ * its subsets and its cases, so a rename may reorder them.
  *
  * And a rule whose check a declared handle rename only renames runs no check again: a rule's check is identified by its
  * form (ir/meaning-form.ts), which under the previous snapshot's names holds each handle as that installation names it,
@@ -34,6 +35,7 @@ import type { SqlStatement } from "#compiler/sql/ast.ts"
 import {
 	type RenamingFeature,
 	renamedDraft,
+	orderedRenamingGen,
 	renamingGen,
 	renamingNotes,
 	restatedLaws
@@ -56,7 +58,7 @@ const touchesADomainOrAConstraint = (st: SqlStatement): boolean =>
 
 /** A declared rename of a roster's handles re-points, re-adds and validates no domain's CHECK and reads no stored row. */
 export const aDeclaredHandleRenameTouchesNoDomainAndValidatesNothing = property.exhaust(
-	finite(renamingGen),
+	finite(orderedRenamingGen),
 	{
 		needs: {},
 		situations: ["renamed", "swapped", "renamed to a fresh name"] satisfies ReadonlyArray<
@@ -95,7 +97,7 @@ export const aDeclaredHandleRenameTouchesNoDomainAndValidatesNothing = property.
  * form under the previous snapshot's names is the form that installation recorded, so the draft runs no check again.
  */
 export const aRuleCheckAHandleRenameOnlyRenamesRunsNoViolationQuery = property.exhaust(
-	finite(renamingGen),
+	finite(orderedRenamingGen),
 	{
 		needs: {},
 		situations: ["renamed", "swapped", "renamed to a fresh name"] satisfies ReadonlyArray<
@@ -242,9 +244,12 @@ export const aRuleCheckAHandleRenameOnlyRenamesRunsNoViolationQuery = property.e
 export const aLawAHandleRenameOnlyRenamesRestatesToTheFirstInstallationsIdentifier =
 	property.exhaust(finite(renamingGen), {
 		needs: {},
-		situations: ["renamed", "swapped", "renamed to a fresh name"] satisfies ReadonlyArray<
-			Reached<RenamingFeature>
-		>,
+		situations: [
+			"renamed",
+			"swapped",
+			"renamed to a fresh name",
+			"over an unordered roster"
+		] satisfies ReadonlyArray<Reached<RenamingFeature>>,
 		check: (_, c: Case<RenamingFeature>) => (r) =>
 			Effect.sync(() => {
 				c.noteAll(renamingNotes(r))
@@ -252,18 +257,18 @@ export const aLawAHandleRenameOnlyRenamesRestatesToTheFirstInstallationsIdentifi
 				assert.deepEqual(
 					restated,
 					first,
-					`the laws of the schema whose handles are renamed to ${Arr.join(r.to, ", ")}, restated, are the first schema's`
+					`the laws of the schema whose ${r.order} roster's handles are renamed to ${Arr.join(r.to, ", ")}, restated, are the first schema's`
 				)
 			}),
 		oracle: {
 			kind: "specification",
 			name: "laws/model/restate.ts restatedLaw: a law whose statement a declaration only renames is the law the previous snapshot states"
 		},
-		box: "every injective rename of a roster's three handles onto themselves and a fresh name, over a relation holding a code of it, a set of it and a value of a variant over it, and a containment of its rows selected by each variant operation, and a live derived relation of its rows, a containment of those a literal, a tag and cases select",
+		box: "every injective rename of a roster's three handles onto themselves and a fresh name, the roster ordered and unordered, over a relation holding a code of it, a set of it and a value of a variant over it, and a containment of its rows selected by each variant operation, and a live derived relation of its rows, a containment of those a literal, a tag and cases select",
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/deploy/handle-renames.test.ts#aLawAHandleRenameOnlyRenamesRestatesToTheFirstInstallationsIdentifier@small-stack:-:0.0.1"
+					"test/unit/deploy/handle-renames.test.ts#aLawAHandleRenameOnlyRenamesRestatesToTheFirstInstallationsIdentifier@small-stack:-:0.0.1.0"
 				),
 				reason:
 					"c renamed to a fresh name d: the selection's cases read arm c's field by its handle, and the arm check of the variant its make makes holds a code apart from c, each kept as the target names it, so the containment restated to a law the first installation never stated (Neon laws.4 #1, red before its fix, green at it)",
@@ -304,6 +309,41 @@ export const aLawAHandleRenameOnlyRenamesRestatesToTheFirstInstallationsIdentifi
 				original: '\tif (base.carrier !== "variant") {\n',
 				replacement: '\tif (base.carrier !== "variant" || roster === undefined) {\n',
 				why: "A live derived relation's head's variant typed by nothing: the literal D's selection holds its tag apart from keeps the target's handle and its cases read the arms by the target's handles, so a rename of the handles restates D's containment to another law."
+			},
+			{
+				file: "packages/engine/src/laws/model/restate.ts",
+				original:
+					"\treturn was === undefined ? undefined : handlesInOrder(names.order(roster), was)\n",
+				replacement: '\treturn was === undefined ? undefined : handlesInOrder("ordered", was)\n',
+				why: "A list of an unordered roster's handles restated keeps the order the target's names give it: a swap of b's and c's names restates arm c's code among b and c with its handles in another order than the previous snapshot's, so the make restates to another variant, a law the first installation never stated."
+			},
+			{
+				file: "packages/engine/src/laws/model/restate.ts",
+				original: "\t\t\tconst only = previousHandles(t.roster, t.only ?? [], names)\n",
+				replacement: "\t\t\tconst only = t.only ?? []\n",
+				why: "A closed id's subset kept as the target names it: arm c's code among b and c holds a renamed b or c by its new name, so the make restates to another variant, a law the first installation never stated."
+			},
+			{
+				file: "packages/engine/src/laws/model/restate.ts",
+				original:
+					"\t\t\t\t\t\tarms: membersInRosterOrder(names.order(t.roster), arms, (arm) => arm.handle)\n",
+				replacement: "\t\t\t\t\t\tarms\n",
+				why: "A variant's arms restated keep the order the target's names give them: over the unordered roster, a rename that reorders the handles restates the make's variant with its arms in another order than the previous snapshot's, another variant."
+			},
+			{
+				file: "packages/engine/src/laws/model/restate.ts",
+				original:
+					"\t\t\t\tmembersInRosterOrder(names.order(cases.roster), arms, (arm) => arm.handle)\n",
+				replacement: "\t\t\t\tarms\n",
+				why: "A cases restated folds its arms in the order the target's names give them: over the unordered roster, a rename that reorders the handles restates the selection's cases to another conditional than the previous snapshot's fold, a law the first installation never stated."
+			},
+			{
+				file: "packages/engine/src/laws/model/restate.ts",
+				original:
+					"\t\t\t\tarm: { handle: right.value, branch: term ? e.onTrue : e.onFalse, term },\n",
+				replacement:
+					"\t\t\t\tarm: { handle: right.value, branch: term ? e.onFalse : e.onTrue, term },\n",
+				why: "A conditional of a cases read with its arm's branch where its rest stands: the selection's cases refolds to another conditional than the previous snapshot's, a law the first installation never stated."
 			}
 		]
 	})

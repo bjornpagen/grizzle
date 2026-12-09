@@ -1,6 +1,6 @@
 /** What handle-renames.test.ts reads: its space of handle renames and the draft of each. */
 
-import { shuffled, type Gen } from "@bjornpagen/testing/gen"
+import { constant, element, shuffled, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
@@ -41,9 +41,10 @@ type Handle = (typeof handles)[number]
 const fresh = "d"
 
 /**
- * The schema over the roster spelled `spelled`, code order kept: W, a closed relation keyed by a code of it, a weight
- * and a code among a and c for each handle; T holding one code of it, a set of it and a value of a variant over it,
- * whose arm a holds an integer and a code its check holds apart from c, b nothing and c an integer; and a containment
+ * The schema over the roster spelled `spelled`, code order kept, ordered as `order` says: W, a closed relation keyed by
+ * a code of it, a weight and a code among a and c for each handle; T holding one code of it, a set of it and a value
+ * of a variant over it, whose arm a holds an integer and a code its check holds apart from c, b nothing and c an
+ * integer and a code among b and c; and a containment
  * of the rows of T whose variant's tag is not b, whose arm's integer by cases is not negative and whose value is not
  * the one a make of a and b makes, into U, so its selection reads each variant operation. Where it `derives`, over it
  * D, a live derived relation of T's facts, its set among them, joined to W's by their code, and a containment of the
@@ -55,13 +56,20 @@ const fresh = "d"
  * Each handle is typed as the first schema spells it and spelled at run time as `spelled` names it (`at`), so each
  * schema states what the first does, under the renaming's names.
  */
-const schemaOf = (spelled: ReadonlyArray<string>, derives: boolean) => {
+const schemaOf = (spelled: ReadonlyArray<string>, order: Ordering, derives: boolean) => {
 	const at = <H extends Handle>(h: H): H => trusted<H>(spelled[handles.indexOf(h)])
-	const Kind = closed.ordered("Kind", trusted<typeof handles>(spelled))
+	const Kind =
+		order === "ordered"
+			? closed.ordered("Kind", trusted<typeof handles>(spelled))
+			: closed.unordered("Kind", trusted<typeof handles>(spelled))
 	const V = variant(
 		"V",
 		Kind,
-		{ [at("a")]: { n: int4, k: closedId(Kind) }, [at("b")]: {}, [at("c")]: { m: int4 } },
+		{
+			[at("a")]: { n: int4, k: closedId(Kind) },
+			[at("b")]: {},
+			[at("c")]: { m: int4, j: closedId(Kind, { only: [at("b"), at("c")] }) }
+		},
 		{ [at("a")]: (arm) => arm.ne(arm.k, at("c")) }
 	)
 	const W = closed.relation(
@@ -149,14 +157,34 @@ const schemaOf = (spelled: ReadonlyArray<string>, derives: boolean) => {
 	)
 }
 
-/** A rename of the roster's handles: each handle's name after it, an injective map onto the handles and `fresh`. */
+/**
+ * How the roster orders its handles: by its codes, which a rename keeps, so a list of its handles stands in one order
+ * under either names, or by its handles' names, which a rename moves, so it may reorder one.
+ */
+type Ordering = "ordered" | "unordered"
+
+/**
+ * A rename of the roster's handles: each handle's name after it, an injective map onto the handles and `fresh`, over
+ * the roster ordered as `order` says.
+ */
 interface HandleRenaming {
 	readonly to: ReadonlyArray<string>
+	readonly order: Ordering
 }
 
-export const renamingGen: Gen<HandleRenaming> = (source) => ({
-	to: source.draw(shuffled([...handles, fresh], { min: handles.length, max: handles.length }))
-})
+/** Every rename of the roster's handles over the roster ordered as `orders` draws, drawn after the rename. */
+const renamingsOver =
+	(orders: Gen<Ordering>): Gen<HandleRenaming> =>
+	(source) => ({
+		to: source.draw(shuffled([...handles, fresh], { min: handles.length, max: handles.length })),
+		order: source.draw(orders)
+	})
+
+/** Every rename of the roster's handles, over the roster ordered and unordered; the simplest ordered. */
+export const renamingGen: Gen<HandleRenaming> = renamingsOver(element(["ordered", "unordered"]))
+
+/** Every rename of the roster's handles over the ordered roster. */
+export const orderedRenamingGen: Gen<HandleRenaming> = renamingsOver(constant("ordered"))
 
 /** The renaming's handle declarations, each handle whose name moves. */
 const declarationsOf = (r: HandleRenaming): Declarations => ({
@@ -176,8 +204,15 @@ const declarationsOf = (r: HandleRenaming): Declarations => ({
 	drops: []
 })
 
-/** How a renaming moves the roster's names: none, a swap of two handles' names, or a rename to a fresh one. */
-export type RenamingFeature = "renamed" | "swapped" | "renamed to a fresh name"
+/**
+ * How a renaming moves the roster's names: none, a swap of two handles' names, or a rename to a fresh one; and whether
+ * the roster is unordered, its handles ordered by their names.
+ */
+export type RenamingFeature =
+	| "renamed"
+	| "swapped"
+	| "renamed to a fresh name"
+	| "over an unordered roster"
 
 /** The features of a renaming. */
 export const renamingNotes = (r: HandleRenaming): ReadonlyArray<RenamingFeature> => {
@@ -187,7 +222,8 @@ export const renamingNotes = (r: HandleRenaming): ReadonlyArray<RenamingFeature>
 		...(Arr.some(handles, (h, i) => r.to[i] !== h && Arr.contains(handles, r.to[i] ?? h))
 			? (["swapped"] as const)
 			: []),
-		...(Arr.contains(r.to, fresh) ? (["renamed to a fresh name"] as const) : [])
+		...(Arr.contains(r.to, fresh) ? (["renamed to a fresh name"] as const) : []),
+		...(r.order === "unordered" ? (["over an unordered roster"] as const) : [])
 	]
 }
 
@@ -197,7 +233,7 @@ export const renamingNotes = (r: HandleRenaming): ReadonlyArray<RenamingFeature>
  * it; each with D where it `derives` (schemaOf).
  */
 const renamedOver = (r: HandleRenaming, derives: boolean) => {
-	const installed = compile(schemaOf(handles, derives), asDrafted)
+	const installed = compile(schemaOf(handles, r.order, derives), asDrafted)
 	const { snapshot } = succeeded(
 		generate({
 			installation: installed,
@@ -209,6 +245,7 @@ const renamedOver = (r: HandleRenaming, derives: boolean) => {
 	)
 	const second = schemaOf(
 		Arr.map(handles, (h, i) => r.to[i] ?? h),
+		r.order,
 		derives
 	)
 	const declared = declarationsOf(r)
