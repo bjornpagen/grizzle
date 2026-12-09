@@ -6,7 +6,7 @@ import {
 	unclocked
 } from "#compiler/ir/desc.ts"
 import type { Owned, OwnedRole, OwnedWrite } from "#compiler/schema/own.ts"
-import { closedImportsOf, queryUses, readsOf } from "#compiler/schema/walk.ts"
+import { closedImportsOf, closedReadsOf, queryUses } from "#compiler/schema/walk.ts"
 
 /** The relation a role's write writes: its relation, or its query entry's target. */
 const writtenBy = (write: OwnedWrite): string => {
@@ -109,7 +109,7 @@ export const servedImportsOf = (programs: ReadonlyArray<RoleProgram>): ReadonlyS
 	for (const { role, program } of programs) {
 		for (const query of programQueries(program)) {
 			for (const imported of closedImportsOf(query)) {
-				if (!out.has(imported) && readsOf(imported).every((r) => baseSpelled(role, r))) {
+				if (!out.has(imported) && closedReadsOf(imported).every((r) => baseSpelled(role, r))) {
 					out.add(imported)
 				}
 			}

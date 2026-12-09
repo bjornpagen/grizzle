@@ -6,7 +6,10 @@
  * A closed relation (a roster or `closed.relation`) is frozen at the installation: a migration alone writes its rows,
  * founding the installation, and no program writes them. A derived relation is frozen at the installation where every
  * relation its definition reads, at any depth, is, so its rows change only with a migration. An ordinary relation is
- * frozen at no key here.
+ * frozen at no key here. A definition that matches a context reads the claims of the session that runs it, which no
+ * migration founds, so it is frozen nowhere: it is no closed import and no derived definition (schema/walk.ts Reads), and
+ * the reads a definition is asked at are a closed one's (closedReadsOf), relations alone, its context reads an internal
+ * compiler error there.
  */
 
 import type { FrozenUnit } from "#compiler/ir/unit.ts"

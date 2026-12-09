@@ -1,3 +1,5 @@
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
 	type BindMapDesc,
@@ -333,19 +335,62 @@ export const approximates = (q: QueryDesc): boolean => stageApproximates(q.stage
 /** Whether a query's delivered heading carries an attachment: a role's query entry, a flat view, does not. */
 export const attachesHeading = (q: QueryDesc): boolean => stageAttaches(q.stage)
 
-/** The relations `query` reads by name at any depth, through every query it imports, in name order. */
-export const readsOf = (query: QueryDesc): ReadonlyArray<string> =>
-	[...queryUses(query).relations].toSorted(compareStrings)
+/**
+ * What a query reads at any depth, through every query it imports: the relations it names, in name order, and the
+ * contexts it matches. A query that matches none (`schema`) reads relations of the schema's alone, so its rows are the
+ * installation's; one that matches a context (`session`) reads the claims of the session that runs it, an input no
+ * installation holds, however closed the relations beside it. The one fact the closed imports (`closedImportsOf`), the
+ * canonical relations they admit (analysis/schema.ts) and the key a relation is frozen at (analysis/theory/frozen.ts)
+ * read.
+ */
+type Reads =
+	| { readonly kind: "schema"; readonly relations: ReadonlyArray<string> }
+	| {
+			readonly kind: "session"
+			readonly relations: ReadonlyArray<string>
+			readonly contexts: NonEmptyReadonlyArray<string>
+	  }
+
+/** What `query` reads (`Reads`). */
+const readsOf = (query: QueryDesc): Reads => {
+	const uses = queryUses(query)
+	const relations = [...uses.relations].toSorted(compareStrings)
+	const contexts = [...uses.contexts.keys()].toSorted(compareStrings)
+	return isNonEmpty(contexts)
+		? { kind: "session", relations, contexts }
+		: { kind: "schema", relations }
+}
 
 /**
- * The queries `query` imports under an empty bind map, at any depth, each Description object once, every query one
- * imports before it: each such import of a match or a negation, in every stage, interior stage and attachment of it and
- * of every query it imports, and each query a bind map or a call binds rows to under an empty bind map of its own. Such
- * an import reads no parameter of its reader and no outer value, so its rows are a relation of the schema's alone, a
- * canonical relation's (the header); an import under a bind map reads its reader's values and is walked for the closed
- * imports inside it.
+ * The relations a closed import `query` reads (`closedImportsOf`), its rows the schema's alone: a canonical relation's
+ * definition, which an installation holds or freezes (analysis/theory/frozen.ts frozenAt). One that matches a context is
+ * no closed import, so its reaching here is an internal compiler error.
+ */
+export const closedReadsOf = (query: QueryDesc): ReadonlyArray<string> => {
+	const reads = readsOf(query)
+	switch (reads.kind) {
+		case "schema":
+			return reads.relations
+		case "session":
+			return defect(
+				`a closed import matches no context, which no installation holds, yet this one matches ${reads.contexts.join(", ")}`
+			)
+	}
+}
+
+/**
+ * The queries `query` imports under an empty bind map that read relations of the schema's alone (`Reads` `schema`), at
+ * any depth, each Description object once, every query one imports before it: each such import of a match or a
+ * negation, in every stage, interior stage and attachment of it and of every query it imports, and each query a bind
+ * map or a call binds rows to under an empty bind map of its own. Such an import reads no parameter of its reader, no
+ * outer value and no session's claims, so its rows are a relation of the schema's alone, a canonical relation's (the
+ * header); an import under a bind map reads its reader's values, and one that matches a context, at any depth, its
+ * session's claims, and each is walked for the closed imports inside it.
  */
 export const closedImportsOf = (query: QueryDesc): ReadonlyArray<QueryDesc> => {
+	/** Whether `q` imported under `bind` is a closed import: bound to nothing, and reading the schema alone. */
+	const readsAlone = (q: QueryDesc, bind: BindMapDesc): boolean =>
+		Object.keys(bind).length === 0 && readsOf(q).kind === "schema"
 	const out: Array<QueryDesc> = []
 	const seen = new Set<QueryDesc>()
 	const imported = (q: QueryDesc, closed: boolean): void => {
@@ -360,14 +405,14 @@ export const closedImportsOf = (query: QueryDesc): ReadonlyArray<QueryDesc> => {
 	}
 	const bound = (term: BindTermDesc | CallArgDesc): void => {
 		if (term.kind === "rows") {
-			imported(term.query, Object.keys(term.bind).length === 0)
+			imported(term.query, readsAlone(term.query, term.bind))
 		}
 	}
 	const source = (s: SourceDesc): SourceDesc => {
 		switch (s.kind) {
 			case "query":
 			case "step":
-				imported(s.query, s.kind === "query" && Object.keys(s.bind).length === 0)
+				imported(s.query, s.kind === "query" && readsAlone(s.query, s.bind))
 				Object.values(s.bind).forEach(bound)
 				return s
 			case "call":

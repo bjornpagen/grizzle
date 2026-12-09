@@ -145,7 +145,7 @@ import {
 } from "#compiler/schema/own.ts"
 import { writesOf } from "#compiler/schema/reach.ts"
 import { claimsFilter } from "#compiler/schema/scope.ts"
-import { closedImportsOf, readsOf } from "#compiler/schema/walk.ts"
+import { closedImportsOf, closedReadsOf } from "#compiler/schema/walk.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
 
 /** A canonical form (analysis/derived/canonical.ts): its digest and its root's form shape (ir/derived.ts formShape). */
@@ -169,7 +169,7 @@ interface Placement {
 /** The derived level of a served program's closed import `query`: one above the highest derived level of the relations
  * it reads, 1 over ordinary and closed relations alone, as a derived relation's definition's is. */
 const servedLevel = (owned: Owned, query: QueryDesc): number =>
-	readsOf(query).reduce((most, name) => {
+	closedReadsOf(query).reduce((most, name) => {
 		const r = owned.relations[name]
 		return Math.max(most, r?.kind === "derived" ? r.desc.level + 1 : 1)
 	}, 1)
@@ -1221,7 +1221,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					loc: named?.loc ?? at.loc,
 					ident: identifierOf(identity.view(digest)),
 					level: named?.desc.level ?? at.level,
-					reads: named?.reads ?? readsOf(query),
+					reads: named?.reads ?? closedReadsOf(query),
 					query: named?.desc.query ?? query
 				}
 			}

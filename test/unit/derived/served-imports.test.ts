@@ -101,7 +101,7 @@ export const aServedProgramsClosedDerivationIsReadFromTheTableAdmissionStoresItI
 			{
 				file: "packages/engine/src/schema/reach.ts",
 				original:
-					"\t\t\t\tif (!out.has(imported) && readsOf(imported).every((r) => baseSpelled(role, r))) {\n",
+					"\t\t\t\tif (!out.has(imported) && closedReadsOf(imported).every((r) => baseSpelled(role, r))) {\n",
 				replacement: "\t\t\t\tif (false) {\n",
 				why: "No served program's closed import admitted: every take, answer and finish derives its lesson's roots over every package's content at every call."
 			},
