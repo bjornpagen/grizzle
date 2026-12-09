@@ -141,9 +141,10 @@ export const judgedGeneration = (field: Pick<WitnessField, "writing">): ExprTabl
 
 /**
  * How a CHECK of a table that states laws judges a row: its row predicate (`CHECK ((p) IS TRUE)`); its containment into
- * a closed relation, its guard's conjuncts, its pairs, each a field of the row with the field of the closed side it
- * meets, unless one reads a law column, which the host leaves unjudged, and the side's key and payload fields and rows;
- * or a range field's endpoint at a domain's level.
+ * a closed relation, its guard's conjuncts and its pairs, each a field of the row with the field of the closed side it
+ * meets, with the side's key and payload fields and rows, unless one reads a law column, which the host leaves
+ * unjudged; or a range field's endpoint at a domain's level. Each reads the row's fields through the row's one reading
+ * (RowReading), a generated field at the value PostgreSQL generates from the row.
  */
 export type CheckTest =
 	| { readonly kind: "row"; readonly predicate: ExprTable }
@@ -157,13 +158,13 @@ export type CheckTest =
 							readonly source: HeadingColumn
 							readonly target: HeadingColumn
 						}>
+						readonly side: {
+							readonly key: NonEmptyReadonlyArray<string>
+							readonly payload: ReadonlyArray<string>
+							readonly rows: ReadonlyArray<Split<TypedLiteral>>
+						}
 				  }
 				| { readonly kind: "law" }
-			readonly side: {
-				readonly key: NonEmptyReadonlyArray<string>
-				readonly payload: ReadonlyArray<string>
-				readonly rows: ReadonlyArray<Split<TypedLiteral>>
-			}
 	  }
 	| { readonly kind: "endpoint"; readonly field: string; readonly level: ScalarType }
 
@@ -792,6 +793,11 @@ export interface JudgedTable {
 export interface RowReading {
 	/** What `expr` is over the row, its columns the row's kept values. */
 	readonly evaluate: (expr: ExprTable) => Evaluated
+	/**
+	 * What the row's declared field `field` holds: a field the row states or its write fills, a generated field's
+	 * value as PostgreSQL generates it from the row, NULL included; unknown where the host holds none.
+	 */
+	readonly field: (field: string) => Evaluated
 	/** What PostgreSQL generates of the row's generated field `field`, NULL included, evaluated once and kept. */
 	readonly generated: (field: string) => Evaluated
 }
@@ -892,7 +898,15 @@ export const judgeOf = (table: ClosedTable, patterns: PatternReads): Judge => {
 		}
 		const evaluate = (expr: ExprTable): Evaluated =>
 			evaluatedOf(compiledExpr(expr)(leaves, patterns))
-		return { evaluate, generated }
+		const field = (name: string): Evaluated => {
+			const value = column(name)
+			return value === undefined
+				? { kind: "unknown", stop: { kind: "unsupported", what: `the field ${name}` } }
+				: value === sqlNull
+					? nullEvaluated
+					: { kind: "value", value }
+		}
+		return { evaluate, field, generated }
 	}
 	return {
 		reading,
@@ -928,26 +942,6 @@ export const prepareWitness = (
 		groups,
 		slots
 	})
-}
-
-/**
- * A stated row's field as a domain's CHECK reads it: the host's value of a field the ChangeSet states or its write
- * fills, and a generated field's value as PostgreSQL generates it from the row, NULL included, which every domain
- * admits; none where the host does not hold or cannot evaluate it.
- */
-const domainValue = (
-	judge: Judge,
-	relation: WitnessTable,
-	row: JudgedRow,
-	field: WitnessField
-): Evaluated => {
-	if (judgedGeneration(field) !== undefined) {
-		return judge.reading(relation, row).generated(field.name)
-	}
-	const host = hostField(row, field)
-	return host === undefined
-		? { kind: "unknown", stop: { kind: "unsupported", what: `the field ${field.name}` } }
-		: { kind: "value", value: evaluatedValue(field.type, host) }
 }
 
 /** A row CHECK's verdict, as `CHECK ((p) IS TRUE)` judges it: FALSE and NULL break it. */
@@ -1000,19 +994,20 @@ const closedContainment = (
 	if (test.pairs.kind === "law") {
 		return "unjudged"
 	}
+	const { side } = test.pairs
 	const sources: Array<{ readonly value: HostValue; readonly target: HeadingColumn }> = []
 	for (const pair of test.pairs.pairs) {
-		const raw = hostField(row, fieldOf(relation, pair.source.name))
-		if (raw === undefined) {
+		const source = reading.field(pair.source.name)
+		if (source.kind !== "value") {
 			return "unjudged"
 		}
-		sources.push({ value: evaluatedValue(pair.source.type, raw), target: pair.target })
+		sources.push({ value: source.value, target: pair.target })
 	}
 	const cellAt = (name: string, cells: Split<TypedLiteral>): TypedLiteral | undefined => {
-		const k = test.side.key.indexOf(name)
-		return k >= 0 ? cells.key[k] : cells.payload[test.side.payload.indexOf(name)]
+		const k = side.key.indexOf(name)
+		return k >= 0 ? cells.key[k] : cells.payload[side.payload.indexOf(name)]
 	}
-	for (const cells of test.side.rows) {
+	for (const cells of side.rows) {
 		const meets = sources.every(({ value, target }) => {
 			const cell = cellAt(target.name, cells)
 			return (
@@ -1089,15 +1084,17 @@ const verdictOf = (
 			return (row) => checked(judge.reading(relation, row).evaluate(test.predicate))
 		case "closed":
 			return (row) => closedContainment(judge, relation, test, row)
-		case "endpoint": {
-			const field = fieldOf(relation, test.field)
-			return (row) =>
-				firstBreak(
-					endpointsOf(hostField(row, field)).map((endpoint) =>
-						breaksLevel(judge, hostOf(test.level.carrier, endpoint), test.level)
-					)
-				)
-		}
+		case "endpoint":
+			return (row) => {
+				const value = judge.reading(relation, row).field(test.field)
+				return value.kind === "value"
+					? firstBreak(
+							endpointsOf(value.value).map((endpoint) =>
+								breaksLevel(judge, hostOf(test.level.carrier, endpoint), test.level)
+							)
+						)
+					: "unjudged"
+			}
 	}
 }
 
@@ -1227,7 +1224,7 @@ interface RefuserJudge {
 /**
  * How the host judges a stated row of `relation` against a refusing domain, `refuser`, whose uses are the columns it
  * types in the tables the statement writes: each of the row's columns among them at the level of its type its law states (levelStates), a
- * generated field at the value PostgreSQL generates into its domain from the row (domainValue). The row breaks the
+ * generated field at the value PostgreSQL generates into its domain from the row (RowReading field). The row breaks the
  * domain where one of them breaks. Where the host judges every one of them, the refusal names `every` law of those
  * that break, each once, in the domain's order of its uses, each refused by the domain's CHECK; where it leaves one unjudged, which the row may break too,
  * the laws of the one object, which the classifier names.
@@ -1252,7 +1249,7 @@ const domainRow = (
 			if (!levelStates(level, at.use.law.described)) {
 				return []
 			}
-			const value = domainValue(judge, relation, row, field)
+			const value = judge.reading(relation, row).field(field.name)
 			const verdict: Verdict =
 				value.kind === "value"
 					? breaksLevel(judge, value.value, level)

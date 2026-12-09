@@ -1041,13 +1041,16 @@ const lawChecksOf = (
 						guard: object.guard.map((g) => predicateTable(g.predicate)),
 						pairs:
 							fields.length === pairs.length && isNonEmpty(fields)
-								? { kind: "fields", pairs: fields }
-								: { kind: "law" },
-						side: {
-							key: object.side.key,
-							payload: object.side.payload,
-							rows: [...object.side.rows.values()]
-						}
+								? {
+										kind: "fields",
+										pairs: fields,
+										side: {
+											key: object.side.key,
+											payload: object.side.payload,
+											rows: [...object.side.rows.values()]
+										}
+									}
+								: { kind: "law" }
 					}
 				}
 				case "PrimaryKey":
