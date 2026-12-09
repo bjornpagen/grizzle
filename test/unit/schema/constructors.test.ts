@@ -1207,7 +1207,7 @@ export const schemaAndSchemaExtendExtendsUnderItsOwnNameAndComputesDerivedLevels
 						if (s.defect === "two bases") {
 							const error = throwsRefused(tower, "Refused")
 							assert.equal(
-								error.reason._tag === "Refused" ? error.reason.refusal : error.reason._tag,
+								error.reason.refusal,
 								"schema.extend takes one base: a level over several bases is not built yet"
 							)
 							return
@@ -1217,7 +1217,7 @@ export const schemaAndSchemaExtendExtendsUnderItsOwnNameAndComputesDerivedLevels
 							 * such before what it reads (schema/schema.ts admitExtend), as the types refuse it. */
 							const error = throwsRefused(tower, "Refused")
 							assert.equal(
-								error.reason._tag === "Refused" ? error.reason.refusal : error.reason._tag,
+								error.reason.refusal,
 								"a derived definition is a query over a level of the schema it extends"
 							)
 							return

@@ -65,7 +65,7 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 				if (!builds(c)) {
 					const { reason } = throwsRefused(() => schemaOf(c), "Refused", caseText(c))
 					assert.equal(
-						reason._tag === "Refused" ? reason.refusal : undefined,
+						reason.refusal,
 						"a series' relation is keyed by one field alone, the series' numbers, of a type grizzle draws: natural or a domain over an integer",
 						"series(S)'s refusal"
 					)
@@ -108,7 +108,7 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 				}
 				if (!owns(c)) {
 					const { reason } = refused(owned, "MalformedDescription", caseText(c))
-					if (c.kind === "member" && reason._tag === "MalformedDescription") {
+					if (c.kind === "member") {
 						assert.deepEqual(
 							reason.what,
 							{ kind: "prose", sentence: emptyUnitRefusal },

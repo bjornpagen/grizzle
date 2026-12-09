@@ -45,7 +45,7 @@ import type { ServedFile } from "#compiler/served/forms.ts"
 import { servedFile, servedText } from "#compiler/served/json.ts"
 import type { UnservedMember } from "#compiler/served/unserved.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
-import { artifactRefusal, failed } from "#test/support/assert.ts"
+import { failed, refused } from "#test/support/assert.ts"
 import { joined, jsonOf } from "#test/support/chunked.ts"
 import { documentDimensions, Search, scoredDocuments } from "#test/support/fixtures/api/search.ts"
 import { offlineDecoders, servedSourcedLayer } from "#test/support/live-layer.ts"
@@ -231,9 +231,11 @@ const unreadAt = (
 	what: string,
 	printed: () => string
 ): ReadonlyArray<string | number> => {
-	const refusal = artifactRefusal(
-		failed(servedFile(json), `${what} does not read back\n${printed()}`)
-	)
+	const refusal = refused(
+		servedFile(json),
+		"MalformedArtifact",
+		`${what} does not read back\n${printed()}`
+	).reason
 	assert.equal(
 		refusal.artifact,
 		"served",

@@ -1856,9 +1856,7 @@ export const judgeClocked = (c: Clocked): void => {
 						"a place added over rows its new key would not keep apart"
 					).reason
 		assert.deepEqual(
-			reason._tag === "InstantRefused" || reason._tag === "PlaceRefused"
-				? { relation: reason.relation, field: reason.field, rule: reason.rule }
-				: reason,
+			{ relation: reason.relation, field: reason.field, rule: reason.rule },
 			{
 				relation: "SignIn",
 				field,

@@ -43,7 +43,7 @@ import { numericMaxIntegerDigits } from "#compiler/scalar/values/fault.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { fieldDescOf } from "#compiler/schema/field-desc.ts"
 import { printStatement } from "#compiler/sql/print.ts"
-import { refused, refusedKeys, succeeded } from "#test/support/assert.ts"
+import { refused, succeeded } from "#test/support/assert.ts"
 import { undeclared } from "#test/support/fixtures/ir/scalar.ts"
 import { checkedIn, ownedInput } from "#test/support/policy.ts"
 import { codecOf } from "#test/support/unit/codec/support.ts"
@@ -243,9 +243,8 @@ export const noKeyHoldsAnExactFieldWhoseRefusalNamesItsPrecisionAndOneBesideItsK
 									shown
 								)
 								const reason = error.reason
-								assert.ok(reason._tag === "UnrepresentableKey", `${shown}: an unrepresentable key`)
 								assert.deepEqual(
-									Arr.map(refusedKeys(error), (k) => k.fault),
+									Arr.map(reason.keys, (k) => k.fault),
 									[{ kind: "exactValue", field: "x", ...keyFaultOf[carrier] }],
 									`${shown}: the one fault names the exact field`
 								)

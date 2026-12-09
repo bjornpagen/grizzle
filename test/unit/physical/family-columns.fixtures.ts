@@ -266,9 +266,7 @@ const treeEntryRefused = (r: Resolved, k: Case<FamilyFeature>): void => {
 		`a clerk writing ${first} through a query entry`
 	)
 	assert.deepEqual(
-		error.reason._tag === "RoleRefused"
-			? { role: error.reason.role, rule: error.reason.rule }
-			: undefined,
+		{ role: error.reason.role, rule: error.reason.rule },
 		{
 			role: "clerk",
 			rule: {

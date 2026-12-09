@@ -43,9 +43,8 @@ export const aDeclaredFunctionsClosedIdIsOfItsWholeRoster = property.exhaust(
 				c.note("a subset's closed id refused")
 				const error = refused(owned, "Refused", `a closed id of a subset as ${k.place} is refused`)
 				assert.ok(
-					error.reason._tag === "Refused" &&
-						error.reason.refusal ===
-							"a declared function's closed id is of its whole roster: no function's body is a value of a subset",
+					error.reason.refusal ===
+						"a declared function's closed id is of its whole roster: no function's body is a value of a subset",
 					`a closed id of a subset as ${k.place} is refused by its rule: ${error.message}`
 				)
 			}),

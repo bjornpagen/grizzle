@@ -46,10 +46,7 @@ export const theRulesALevelsBuildHoldsHoldWhateverTheListsOrderAndTheLevelEachDe
 					case "a unit at an extension over a lower fragment's relation":
 					case "a fragment at an extension whose statement decides a lower fragment's relation": {
 						const error = throwsRefused(build, "FragmentRefused")
-						assert.equal(
-							error.reason._tag === "FragmentRefused" ? error.reason.relation : undefined,
-							"Task"
-						)
+						assert.equal(error.reason.relation, "Task")
 						return
 					}
 					case "a fragment listed twice in one level": {
@@ -68,7 +65,7 @@ export const theRulesALevelsBuildHoldsHoldWhateverTheListsOrderAndTheLevelEachDe
 					case "a foreign derived definition before an alike one": {
 						const error = throwsRefused(build, "Refused")
 						assert.equal(
-							error.reason._tag === "Refused" ? error.reason.refusal : undefined,
+							error.reason.refusal,
 							"a derived definition is a query over a level of the schema it extends"
 						)
 						return

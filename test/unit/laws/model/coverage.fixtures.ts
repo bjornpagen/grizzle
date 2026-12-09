@@ -117,7 +117,7 @@ export const checkShape = (s: Shape): void => {
 	if (!s.keyed) {
 		const reason = refused(result, "UnsupportedLawFamily").reason
 		assert.deepEqual(
-			reason._tag === "UnsupportedLawFamily" ? reason.capability : undefined,
+			reason.capability,
 			{
 				kind: "prose",
 				sentence:

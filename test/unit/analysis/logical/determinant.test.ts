@@ -115,8 +115,7 @@ export const aNodesRowExpressionsReadItsInputAloneOneThatReadsAnyOtherNodeIsRefu
 				const at = refusalLoc(error).path
 				assert.equal(at[0], "nodes", "refused at a node")
 				assert.ok(
-					error.reason._tag === "MalformedDescription" &&
-						error.reason.what.kind === "prose" &&
+					error.reason.what.kind === "prose" &&
 						Str.includes(`not ${read.node}`)(error.reason.what.sentence),
 					`the refusal names ${read.node}, the node read: ${error.message}`
 				)

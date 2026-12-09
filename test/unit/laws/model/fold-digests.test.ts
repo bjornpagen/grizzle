@@ -25,7 +25,7 @@ import { assertThat } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import type { LawModel } from "#compiler/laws/model/model.ts"
-import { refused, refusedKeys, succeeded } from "#test/support/assert.ts"
+import { refused, succeeded } from "#test/support/assert.ts"
 import type { ModelValue } from "#test/support/oracle/evaluate/catalog.ts"
 import {
 	accepts,
@@ -197,7 +197,7 @@ export const aConcatFoldsAxesCarryItsTextsOrTheDigestsItsSidesNameInTheirPlacesA
 						return
 					}
 					case "unbounded": {
-						const keys = refusedKeys(refused(compiled, "UnrepresentableKey", `${shape} is refused`))
+						const keys = refused(compiled, "UnrepresentableKey", `${shape} is refused`).reason.keys
 						assert.ok(
 							Arr.every(keys, (k) => k.fault.kind === "foldAccumulator"),
 							`${shape} is refused for its fold's unbounded running text, not ${Arr.join(

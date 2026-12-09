@@ -364,7 +364,7 @@ export const checkShape = (s: Shape): void => {
 	if (refusedFold(s)) {
 		const e = refused(compiledModel(schemaOf(s)), "Refused")
 		assert.equal(
-			e.reason._tag === "Refused" ? e.reason.refusal : undefined,
+			e.reason.refusal,
 			"the monoid admits the step value's type: sum an exact number, or and twos a set, max an ordered value with a least one, concat a text"
 		)
 		return

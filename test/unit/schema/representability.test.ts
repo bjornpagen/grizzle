@@ -51,7 +51,7 @@ import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
 import { keyBuilder, onBuilder } from "#compiler/schema/statements.ts"
 import { textLookup } from "#compiler/text/refinement.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
-import { refused, refusedKey, refusedKeys, succeeded } from "#test/support/assert.ts"
+import { refused, refusedKey, succeeded } from "#test/support/assert.ts"
 import { textDesc } from "#test/support/fixtures/ir/desc.ts"
 import { Id } from "#test/support/ids.ts"
 import { pickGen, pickIndex } from "#test/support/pick.ts"
@@ -366,7 +366,7 @@ export const aSelectedKeyOverATextOfNoByteBoundIsRefusedAsUnrepresentableKeyNami
 		check: (_, c: Case<"the text alone" | "the text beside companions">) => (g) =>
 			Effect.sync(() => {
 				c.note(g.companions.length === 0 ? "the text alone" : "the text beside companions")
-				const keys = refusedKeys(refused(installed(guardedTextSchemaOf(g)), "UnrepresentableKey"))
+				const keys = refused(installed(guardedTextSchemaOf(g)), "UnrepresentableKey").reason.keys
 				assert.ok(
 					Arr.every(keys, (k) => k.fault.kind === "unboundedText"),
 					"the selected key is refused for its text of no byte bound"

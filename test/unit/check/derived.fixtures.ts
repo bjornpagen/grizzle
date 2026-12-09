@@ -121,9 +121,6 @@ export const judged = (desc: SchemaDesc, expected: Expected, why: string): void 
 		}
 		case "generated": {
 			const reason = refused(result, "GeneratedRefused", why).reason
-			if (reason._tag !== "GeneratedRefused") {
-				return assert.fail(`${why}: a GeneratedRefused`)
-			}
 			assert.deepEqual(
 				{ relation: reason.relation, field: reason.field, rule: reason.rule, at: reason.at.path },
 				{
@@ -138,9 +135,6 @@ export const judged = (desc: SchemaDesc, expected: Expected, why: string): void 
 		}
 		case "malformed": {
 			const reason = refused(result, "MalformedDescription", why).reason
-			if (reason._tag !== "MalformedDescription") {
-				return assert.fail(`${why}: a MalformedDescription`)
-			}
 			assert.deepEqual(reason.at.path, [...relationPath(desc), expected.field], why)
 			return
 		}

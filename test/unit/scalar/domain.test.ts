@@ -132,10 +132,7 @@ export const domainIdentityIsADomainOverItsBaseAndItsOwnBrandOneIdentityPerEqual
 							assert.equal(ran, false)
 							const mintedRule: Refused = mintedRefusal
 							for (const thrown of refusals) {
-								assert.equal(
-									thrown.reason._tag === "Refused" ? thrown.reason.refusal : undefined,
-									mintedRule
-								)
+								assert.equal(thrown.reason.refusal, mintedRule)
 							}
 							return
 						}
@@ -390,7 +387,7 @@ export const aMintTakesOnlyItsModulesOwnKeyAndReturnsEveryValueAsItIs = property
 				const thrown = throwsRefused(() => admitHostKey(key, "mintOf key"), "Refused")
 				const rule: Refused =
 					"a host's key is a unique symbol: its module's own Symbol(name), never a registered one, which any module reads"
-				assert.equal(thrown.reason._tag === "Refused" ? thrown.reason.refusal : undefined, rule)
+				assert.equal(thrown.reason.refusal, rule)
 				return
 			}
 			throwsRefused(() => admitHostKey(key, "mintOf key"), "MalformedDescription")

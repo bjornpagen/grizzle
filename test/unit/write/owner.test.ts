@@ -83,7 +83,7 @@ export const anOwnerOfCountedFamiliesReadFromAQueryIsRefusedBesideAnInsertOrPutO
 						"a put of an entry beside a whole delete of its ledgers"
 					)
 					assert.equal(
-						named.reason._tag === "Refused" ? named.reason.refusal : undefined,
+						named.reason.refusal,
 						"a stratum puts no row its deletes remove whole: a delete of a tree or of a family's owner removes every row nested under it, so put in another stratum (ChangeSet.sequence), or insert the rows again whole",
 						"the refusal is the whole delete's named Refusal"
 					)
@@ -106,9 +106,6 @@ export const anOwnerOfCountedFamiliesReadFromAQueryIsRefusedBesideAnInsertOrPutO
 					"QueriedOwnerAppend",
 					"an owner a query states may be inserted at its starts, which the check refuses"
 				).reason
-				if (reason._tag !== "QueriedOwnerAppend") {
-					return assert.fail("a QueriedOwnerAppend")
-				}
 				const write = Arr.findFirst(
 					defined(descOf(value).strata[at], "the refused stratum").members,
 					(m) => m.op === op && m.relation === "Ledger"

@@ -68,7 +68,7 @@ export const aChangeSetTakenOverALevelIsTheEmptyChangeSetOverThatLevelUnionedWit
 						`a program over ${c.program} taken over ${c.over}, of which ${c.program} is no level`
 					)
 					assert.equal(
-						refused.reason._tag === "Refused" ? refused.reason.refusal : undefined,
+						refused.reason.refusal,
 						"ChangeSet.over takes a ChangeSet over one of its target's levels",
 						`the refusal of ${c.program}'s program over ${c.over} names ChangeSet.over's rule`
 					)

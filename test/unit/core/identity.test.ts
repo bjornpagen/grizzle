@@ -265,9 +265,6 @@ export const theNamingDoorAdmitsDistinctHashedIdentitiesAndRefusesTwoDistinctIde
 						display: `a twin of ${original.display}`
 					}
 					const reason = refused(censusOf([...minted, forged]), "DigestCollision").reason
-					if (reason._tag !== "DigestCollision") {
-						return assert.fail(`a DigestCollision, not ${reason._tag}`)
-					}
 					assert.equal(reason.identifier, original.identifier)
 					assert.deepEqual(
 						[reason.display, reason.otherDisplay],
@@ -277,9 +274,6 @@ export const theNamingDoorAdmitsDistinctHashedIdentitiesAndRefusesTwoDistinctIde
 						contentCensus(Arr.map([...minted, forged], keyed)),
 						"DigestCollision"
 					).reason
-					if (content._tag !== "DigestCollision") {
-						return assert.fail(`a DigestCollision of content keys, not ${content._tag}`)
-					}
 					assert.deepEqual(
 						[content.identifier, content.display, content.otherDisplay],
 						[original.identifier, original.display, forged.display]

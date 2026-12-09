@@ -72,13 +72,11 @@ export const aChangeSetWritesAnInstantAsTheSchemasLawsMakeItStampingWhatItLeaves
 					return
 				}
 				const reason = refused(compiled, "InstantRefused", `${c.name} is refused`).reason
-				if (reason._tag === "InstantRefused") {
-					assert.deepEqual(
-						{ relation: reason.relation, field: reason.field, rule: reason.rule },
-						{ relation: c.verdict.relation, field: c.verdict.field, rule: c.verdict.rule },
-						`${c.name}'s refusal names its field and its rule`
-					)
-				}
+				assert.deepEqual(
+					{ relation: reason.relation, field: reason.field, rule: reason.rule },
+					{ relation: c.verdict.relation, field: c.verdict.field, rule: c.verdict.rule },
+					`${c.name}'s refusal names its field and its rule`
+				)
 			}),
 		oracle: {
 			kind: "specification",

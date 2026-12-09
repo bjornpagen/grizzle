@@ -23,7 +23,7 @@ import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
-import { refused, refusedKey, refusedKeys, succeeded } from "#test/support/assert.ts"
+import { refused, refusedKey, succeeded } from "#test/support/assert.ts"
 import {
 	btreeTupleBytes,
 	datumOf,
@@ -84,7 +84,7 @@ export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachS
 				)
 				switch (verdict.kind) {
 					case "undigested": {
-						const keys = refusedKeys(refused(installed, "UnrepresentableKey"))
+						const keys = refused(installed, "UnrepresentableKey").reason.keys
 						unorderedEqual(
 							Arr.flatMap(keys, (k) => (k.fault.kind === "undigestedText" ? [k.fault.field] : [])),
 							verdict.fields,

@@ -90,13 +90,11 @@ export const aPlaceStandsLastInItsPrimaryKeyAfterItsGroupUnorderedOrOrderedByAno
 					return
 				}
 				const reason = refused(built, "PlaceRefused", "the case is refused").reason
-				if (reason._tag === "PlaceRefused") {
-					assert.deepEqual(
-						{ relation: reason.relation, field: reason.field, rule: reason.rule },
-						{ relation: "Session", field: "n", rule: refusal },
-						"the case's refusal names its place and its rule"
-					)
-				}
+				assert.deepEqual(
+					{ relation: reason.relation, field: reason.field, rule: reason.rule },
+					{ relation: "Session", field: "n", rule: refusal },
+					"the case's refusal names its place and its rule"
+				)
 			}),
 		oracle: {
 			kind: "specification",
@@ -212,13 +210,11 @@ export const aChangeSetStampsAPlaceItsInsertLeavesOutAndWritesItsRelationByInser
 					return
 				}
 				const reason = refused(compiled, "PlaceRefused", `${c.name} is refused`).reason
-				if (reason._tag === "PlaceRefused") {
-					assert.deepEqual(
-						{ relation: reason.relation, field: reason.field, rule: reason.rule },
-						{ relation: c.verdict.relation, field: "n", rule: c.verdict.rule },
-						`${c.name}'s refusal names its place and its rule`
-					)
-				}
+				assert.deepEqual(
+					{ relation: reason.relation, field: reason.field, rule: reason.rule },
+					{ relation: c.verdict.relation, field: "n", rule: c.verdict.rule },
+					`${c.name}'s refusal names its place and its rule`
+				)
 			}),
 		oracle: {
 			kind: "specification",

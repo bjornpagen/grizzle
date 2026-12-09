@@ -133,7 +133,7 @@ export const contextAdmissionAdmitsAContextOfScalarClaimsItsCallerStatesAndRefus
 						() => admitContext("Claims", fields, options, []),
 						"ContextRefused"
 					)
-					assert.deepEqual(e.reason._tag === "ContextRefused" ? e.reason.rule : undefined, {
+					assert.deepEqual(e.reason.rule, {
 						kind: "claimType",
 						field: defined(c.fields[refusedAt.value]).name
 					})
@@ -381,10 +381,7 @@ export const loginAdmissionRefusesEachLoginAtItsFirstRoleBreakingALoginRuleByTha
 						case "refused": {
 							k.note(outcome.rule.kind)
 							const e = throwsRefused(attempt, "LoginRefused")
-							assert.deepEqual(
-								e.reason._tag === "LoginRefused" ? e.reason.rule : undefined,
-								outcome.rule
-							)
+							assert.deepEqual(e.reason.rule, outcome.rule)
 							break
 						}
 					}

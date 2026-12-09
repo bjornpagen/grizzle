@@ -18,7 +18,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { ledgerState } from "#compiler/deploy/ledger/ledger.ts"
-import { artifactRefusal, refused, succeeded } from "#test/support/assert.ts"
+import { refused, succeeded } from "#test/support/assert.ts"
 import {
 	empty,
 	type LedgerFeature,
@@ -42,7 +42,7 @@ export const theLedgersStateIsTheModelsForEveryLedgerAnApplyLeavesInAnyRowOrderA
 					assert.deepEqual(succeeded(read), modelState(l.folders))
 					return
 				}
-				const refusal = artifactRefusal(refused(read, "MalformedArtifact"))
+				const refusal = refused(read, "MalformedArtifact").reason
 				assert.deepEqual(
 					[refusal.artifact, refusal.at],
 					["ledger", [defined(l.folders[d.folder], "the damaged folder").name]],

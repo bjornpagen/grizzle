@@ -187,7 +187,7 @@ export const namedScopesARulesTwoScopesOfTwoNamesCompileOneRelationsAndAFieldOfA
 					return
 				}
 				const reason = refused(built, "DuplicateIdentity").reason
-				if (reason._tag !== "DuplicateIdentity" || reason.duplicate.kind !== "scope") {
+				if (reason.duplicate.kind !== "scope") {
 					return assert.fail("a DuplicateIdentity of a scope")
 				}
 				assert.equal(reason.duplicate.name, name)

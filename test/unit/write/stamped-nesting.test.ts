@@ -129,17 +129,15 @@ export const aNestedWriteUnderAStampedOwnerBindsEveryMemberWithItsOwnersStampLef
 						"UnfillableField",
 						"the fold that reads the stamp"
 					).reason
-					if (reason._tag === "UnfillableField") {
-						assert.deepEqual(
-							{ relation: reason.relation, source: reason.source, later: reason.later },
-							{
-								relation: "M1",
-								source: { relation: "M1", column: fieldColumnKey({ name: verdict.source }) },
-								later: { kind: "stamped" }
-							},
-							"the member's fold reads the column its statement stamps"
-						)
-					}
+					assert.deepEqual(
+						{ relation: reason.relation, source: reason.source, later: reason.later },
+						{
+							relation: "M1",
+							source: { relation: "M1", column: fieldColumnKey({ name: verdict.source }) },
+							later: { kind: "stamped" }
+						},
+						"the member's fold reads the column its statement stamps"
+					)
 					return
 				}
 				const program = succeeded(compiled, "the write compiles")

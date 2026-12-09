@@ -196,10 +196,7 @@ export const workloadSchemaProgramsRefusesAProgramTheCheckerRefusesNamingTheProg
 					"Refused",
 					"a program over another schema"
 				)
-				assert.equal(
-					r.reason._tag === "Refused" ? r.reason.refusal : undefined,
-					"the relation is not in this query's schema"
-				)
+				assert.equal(r.reason.refusal, "the relation is not in this query's schema")
 				assert.deepEqual(
 					refusalLoc(r).path.slice(0, 2),
 					["programs", name],

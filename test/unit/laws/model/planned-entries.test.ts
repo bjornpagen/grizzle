@@ -34,7 +34,7 @@ import { relationBuilder as relation } from "#compiler/schema/relation.ts"
 import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
 import { containedBuilder, onBuilder } from "#compiler/schema/statements.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
-import { refused, refusedKeys, succeeded } from "#test/support/assert.ts"
+import { refused, succeeded } from "#test/support/assert.ts"
 import { Id } from "#test/support/ids.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import {
@@ -142,7 +142,7 @@ export const theLawModelsPlannedBTreeIndexesFitTheirEntriesOrEveryOneThatOutgrow
 					}
 					return
 				}
-				const keys = refusedKeys(refused(compiled, "UnrepresentableKey"))
+				const keys = refused(compiled, "UnrepresentableKey").reason.keys
 				assert.deepEqual(
 					Arr.map(keys, (k) => ({ key: k.key, fault: k.fault })),
 					Arr.map(failing, (index) => ({

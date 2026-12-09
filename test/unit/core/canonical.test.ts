@@ -70,7 +70,7 @@ import {
 } from "#compiler/core/canonical.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
-import { artifactRefusal, refusalLoc, refused, succeeded } from "#test/support/assert.ts"
+import { refusalLoc, refused, succeeded } from "#test/support/assert.ts"
 import { isList } from "#test/support/list.ts"
 import {
 	build,
@@ -266,7 +266,7 @@ export const aValueOutsideTheModelIsRefusedAtItsPathInTheDirectionItArisesAndNev
 							...plant.extra
 						])
 					} else {
-						const malformed = artifactRefusal(refused(result, "MalformedArtifact"))
+						const malformed = refused(result, "MalformedArtifact").reason
 						assert.deepEqual(
 							[malformed.artifact, malformed.at],
 							["canonical", [...path, ...plant.extra]]
@@ -366,9 +366,7 @@ export const aValueOutsideTheModelIsRefusedAsACycleWhereItMeetsItselfWhenItHolds
 							)
 							return
 						case "fromJson": {
-							const malformed = artifactRefusal(
-								refused(fromJson(root, revivers), "MalformedArtifact")
-							)
+							const malformed = refused(fromJson(root, revivers), "MalformedArtifact").reason
 							assert.equal(malformed.artifact, "canonical")
 							sameSequence(malformed.at, where, "the refusal's path")
 						}

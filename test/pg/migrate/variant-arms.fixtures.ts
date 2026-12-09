@@ -578,8 +578,7 @@ const refusedAfterSecond = (
 		)
 		const error = refused(drafted, "UnsupportedOperation", `${what} is drafted`)
 		assert.ok(
-			error.reason._tag === "UnsupportedOperation" &&
-				error.reason.capability.kind === "prose" &&
+			error.reason.capability.kind === "prose" &&
 				error.reason.capability.sentence === variantRearranged,
 			`${what} is refused as a variant's arms rearranged, naming the custom migration`
 		)

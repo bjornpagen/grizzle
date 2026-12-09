@@ -30,7 +30,7 @@ import type { KeyFault } from "#compiler/core/causes.ts"
 import { bytea, natural } from "#compiler/public/fields.ts"
 import { keyTextBytes, str } from "#compiler/public/text.ts"
 import { indexMaxKeys } from "#compiler/schema/representability.ts"
-import { refused, refusedKeys, succeeded } from "#test/support/assert.ts"
+import { refused, succeeded } from "#test/support/assert.ts"
 import { upTo } from "#test/support/up-to.ts"
 import {
 	installCase,
@@ -71,7 +71,7 @@ export const everyUnrepresentableKeyOfASchemaIsRefusedAtOnceInTheOrderItsChecksM
 						c.note("a later refusal alone")
 						return
 					case "keys": {
-						const keys = refusedKeys(refused(compiled, "UnrepresentableKey", "the keys met"))
+						const keys = refused(compiled, "UnrepresentableKey", "the keys met").reason.keys
 						unorderedEqual(
 							Arr.map(keys, (k) => shown({ subject: k.subject, fault: k.fault.kind })),
 							Arr.map(verdict.keys, shown),
@@ -221,7 +221,7 @@ export const keyTextBytessRefusalNamesEveryFieldThatFaultsAndMoreFieldsThanAnInd
 				}
 				assert.deepEqual<ReadonlyArray<KeyFault>>(
 					Arr.map(
-						refusedKeys(refused(budget, "UnrepresentableKey", "fields that fault")),
+						refused(budget, "UnrepresentableKey", "fields that fault").reason.keys,
 						(k) => k.fault
 					),
 					faults,

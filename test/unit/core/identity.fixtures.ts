@@ -190,9 +190,6 @@ export const collides = (
 	display: string
 ): void => {
 	const reason = refused(census.admit(temporary), "DigestCollision").reason
-	if (reason._tag !== "DigestCollision") {
-		return assert.fail(`a DigestCollision, not ${reason._tag}`)
-	}
 	assert.equal(reason.identifier, temporary.identifier)
 	assert.deepEqual([reason.display, reason.otherDisplay], [display, temporary.display])
 }

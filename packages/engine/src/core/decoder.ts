@@ -1,4 +1,4 @@
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { Defect, defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Option } from "effect"
 import { nominal } from "#compiler/core/brand.ts"
@@ -351,7 +351,7 @@ const childLawText: { readonly [L in ChildLaw]: string } = {
  * proof says it cannot, so it is a defect, never a refusal, and the read dies with it. It names the attachment, the law
  * and how many children the row held, never a first of several taken silently.
  */
-export class UnlawfulDelivery extends Error {
+export class UnlawfulDelivery extends Defect {
 	readonly _tag = "UnlawfulDelivery" as const
 	readonly attachment: string
 	readonly law: ChildLaw
@@ -363,7 +363,13 @@ export class UnlawfulDelivery extends Error {
 		readonly children: number
 	}) {
 		super(
-			`grizzle internal invariant: a row holds ${fields.children} children under the attachment ${fields.attachment}, which its law allows ${childLawText[fields.law]}`
+			[
+				{
+					at: [],
+					what: `a row holds ${fields.children} children under the attachment ${fields.attachment}, which its law allows ${childLawText[fields.law]}`
+				}
+			],
+			[]
 		)
 		this.attachment = fields.attachment
 		this.law = fields.law

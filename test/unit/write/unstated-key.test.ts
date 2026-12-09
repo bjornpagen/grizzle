@@ -119,9 +119,6 @@ export const aWriteThatNamesRowsByAPrimaryKeyRefusesAPutOrADeleteWhosePrimaryKey
 					return
 				}
 				const reason = refused(compiled, "UnstatedKey", "a key holds the index").reason
-				if (reason._tag !== "UnstatedKey") {
-					return assert.fail("an UnstatedKey")
-				}
 				assert.deepEqual(
 					{ op: reason.op, relation: reason.relation, unstated: reason.unstated },
 					{ op: box.op, relation: "Member", unstated: ["at"] },

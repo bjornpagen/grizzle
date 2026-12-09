@@ -1,5 +1,6 @@
 /** What the properties of validate.test.ts read: its spaces, models and helpers. */
 
+import { Defect } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, deepEquals, nonEmpty } from "@bjornpagen/testing/assert"
 import { constant, type Gen, map, oneOf, weighted } from "@bjornpagen/testing/gen"
@@ -109,15 +110,12 @@ export type DagFeature =
 	| `node ${RelKind}`
 	| `variant ${LiveVariantPlace}`
 
-/** The prefix of every defect's message (core/invariant.ts defect). */
-const defectPrefix = "grizzle internal invariant: "
-
 /** What grizzle's own code meets running `f`: its value, or the defect it raises, as the defect's message. */
 const answered = <A>(f: () => A): Result.Result<A, string> => {
 	try {
 		return Result.ok(f())
 	} catch (caught) {
-		if (Error.isError(caught) && Str.startsWith(defectPrefix)(caught.message)) {
+		if (caught instanceof Defect) {
 			return Result.err(caught.message)
 		}
 		throw caught

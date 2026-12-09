@@ -807,10 +807,7 @@ export const scopeAndStructureRefusesADescriptionNamingWhatNoLevelDeclaresOrBrea
 						refused(owned, expected)
 					} else {
 						const e = refused(owned, "Refused")
-						assert.equal(
-							e.reason._tag === "Refused" ? e.reason.refusal : undefined,
-							expected.refused
-						)
+						assert.equal(e.reason.refusal, expected.refused)
 					}
 				}),
 			oracle: { kind: "specification", name: "each structural rule's documented reason" },

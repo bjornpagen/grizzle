@@ -151,9 +151,6 @@ export const everyBuilderOfADeclaredNameBuildsOneWithinTheLimitAndRefusesOnePast
 						"IdentifierTooLong",
 						`${builder} ${declared}`
 					)
-					if (reason._tag !== "IdentifierTooLong") {
-						return assert.fail(`${builder} ${declared} is refused as IdentifierTooLong`)
-					}
 					assert.deepEqual(
 						[reason.identifier, reason.bytes, reason.limit],
 						[converted, bytes, maxIdentifierBytes],
@@ -276,9 +273,6 @@ export const aClosedIdFieldIsAdmittedExactlyWhenItsDecodedColumnFitsAndRefusedWh
 							)
 						if (closedField && bytes > closedIdFieldBytes) {
 							const { reason } = throwsRefused(build, "DecodedColumnTooLong", field)
-							if (reason._tag !== "DecodedColumnTooLong") {
-								return assert.fail(`${field} is refused as DecodedColumnTooLong`)
-							}
 							assert.deepEqual(
 								[reason.relation, reason.field, reason.conversion, reason.bytes, reason.limit],
 								["Swatch", field, field, bytes, closedIdFieldBytes],

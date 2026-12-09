@@ -63,13 +63,11 @@ export const anInstantIsAClockOrAReferenceByTheContainmentsThatCarryItAClockOuts
 						"InstantRefused",
 						`the clock ${model.relation}.at, ${model.rule}`
 					).reason
-					if (reason._tag === "InstantRefused") {
-						assert.deepEqual(
-							{ relation: reason.relation, field: reason.field, rule: reason.rule.kind },
-							{ relation: model.relation, field: "at", rule: model.rule },
-							`the first clock refused, by relation name: ${Formatter.format(c)}`
-						)
-					}
+					assert.deepEqual(
+						{ relation: reason.relation, field: reason.field, rule: reason.rule.kind },
+						{ relation: model.relation, field: "at", rule: model.rule },
+						`the first clock refused, by relation name: ${Formatter.format(c)}`
+					)
 					k.note(
 						model.rule === "childless"
 							? "a clock first in its key, refused"

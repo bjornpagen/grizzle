@@ -1,7 +1,8 @@
+import { Defect, type MetDefect } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { assertionFailed, type Why } from "@bjornpagen/testing/assert"
-import { Result, String as Str } from "effect"
+import { Result } from "effect"
 import {
 	type CompileError,
 	type CompileReason,
@@ -19,15 +20,17 @@ import { messageOf } from "#test/support/message.ts"
  * - `succeeded`: a Result's success, unwrapped, a failure described by its fields (a CompileError's reason, location and
  *   capability); a Result is the engine's (core/result.ts) or Effect's, which the shell's own steps answer (AnyResult);
  * - `failed`: a Result's failure, unwrapped;
- * - `refused`: a Result's failure of one typed reason, unwrapped; the reason is a refusal's specification, its prose is not;
- * - `refusedAt`: a Result's failure whose named field holds one value of its literal union, unwrapped, for an error
- *   whose domain is a field other than `reason` (a CliError's stage, a getter of its reason);
+ * - `refused`: a Result's failure of one typed reason, unwrapped and typed by that reason, so its fields read without a
+ *   second check (`refused(r, "MalformedArtifact").reason.at`); the reason is a refusal's specification, its prose is
+ *   not;
+ * - `refusedAt`: a Result's failure whose named field holds one value of its literal union, unwrapped and typed by it,
+ *   for an error whose domain is a field other than `reason` (a CliError's stage, a getter of its reason);
  * - `refusalLoc` and `placeOf`: where a CompileError refused, and that location's place, its label and path, which
- *   two refusals at one place share whatever call site each was built at; `artifactRefusal`: a MalformedArtifact's
- *   reason;
- * - `throwsRefused`: the CompileError a builder throws on a malformed call, of one typed reason;
- * - `throwsDefect`: the defect a thunk raises (core/invariant.ts), a bug in grizzle and never a refusal, returning what
- *   it names;
+ *   two refusals at one place share whatever call site each was built at; `refusedKey`: the one key an
+ *   UnrepresentableKey refusal names;
+ * - `throwsRefused`: the CompileError a builder throws on a malformed call, of one typed reason, typed by it;
+ * - `throwsDefect`: the Defect a thunk raises (@bjornpagen/grizzle-text/base/invariant), a bug in grizzle and never a
+ *   refusal, returning every invariant it met broken;
  * - `faulted`: a Result's failure that is one fault of a string-literal fault vocabulary;
  * - `bareRecord`: a record as the row decoders deliver it, with no prototype.
  */
@@ -65,16 +68,16 @@ export function succeeded<A, E>(result: AnyResult<A, E>, ...why: Why): A {
 }
 
 /**
- * The failure of `result`, unwrapped, when it satisfies `holds`: a success, or a failure that does not, fails the
- * assertion as `operator`, expecting `wanted`.
+ * The failure of `result`, unwrapped and narrowed by `holds`, when it satisfies it: a success, or a failure that does
+ * not, fails the assertion as `operator`, expecting `wanted`.
  */
-const failureWhere = <E>(
+const failureWhere = <E, F extends E>(
 	result: AnyResult<unknown, E>,
-	holds: (failure: E) => boolean,
+	holds: (failure: E) => failure is F,
 	wanted: string,
 	operator: string,
 	why: Why
-): E => {
+): F => {
 	const read = engineResult(result)
 	if (read.ok) {
 		return assertionFailed(why, read.value, wanted, operator, `Expected ${wanted}, got a success.`)
@@ -93,44 +96,31 @@ const failureWhere = <E>(
 
 /** The failure of `result`, unwrapped: a success fails the assertion. */
 export function failed<E>(result: AnyResult<unknown, E>, ...why: Why): E {
-	return failureWhere(result, () => true, "a failure", "failed", why)
+	return failureWhere(result, (_failure): _failure is E => true, "a failure", "failed", why)
+}
+
+/** A failure of E whose reason is of the tag T, typed by that reason. */
+type RefusalOf<E extends { readonly reason: { readonly _tag: string } }, T> = E & {
+	readonly reason: Extract<E["reason"], { readonly _tag: T }>
 }
 
 /**
- * The failure of `result`, unwrapped, when its reason's tag is `tag`: a success, or a failure of another reason, fails
- * the assertion. The tag is typed by the failure's own reason (a CompileError's is CompileReasonTag), so a misspelt
- * reason is a compile error; what else the refusal states is checked on the failure's reason, never through its prose.
+ * The failure of `result`, unwrapped and typed by its reason, when its reason's tag is `tag`: a success, or a failure
+ * of another reason, fails the assertion. The tag is typed by the failure's own reason (a CompileError's is
+ * CompileReasonTag), so a misspelt reason is a compile error; what else the refusal states is checked on the failure's
+ * reason, never through its prose.
  */
-export function refused<E extends { readonly reason: { readonly _tag: string } }>(
-	result: AnyResult<unknown, E>,
-	tag: NoInfer<E["reason"]["_tag"]>,
-	...why: Why
-): E {
+export function refused<
+	E extends { readonly reason: { readonly _tag: string } },
+	const T extends E["reason"]["_tag"]
+>(result: AnyResult<unknown, E>, tag: T, ...why: Why): RefusalOf<E, T> {
 	return failureWhere(
 		result,
-		(failure) => failure.reason._tag === tag,
+		(failure): failure is RefusalOf<E, T> => failure.reason._tag === tag,
 		`a refusal for ${tag}`,
 		"refused",
 		why
 	)
-}
-
-/** A CompileError's reason when it is a MalformedArtifact: what grizzle read back, and where in it; any other fails. */
-export function artifactRefusal(
-	error: CompileError,
-	...why: Why
-): Extract<CompileReason, { readonly _tag: "MalformedArtifact" }> {
-	const reason = error.reason
-	if (reason._tag !== "MalformedArtifact") {
-		return assertionFailed(
-			why,
-			reason,
-			"a MalformedArtifact",
-			"artifactRefusal",
-			`Expected a MalformedArtifact, got ${reason._tag}.`
-		)
-	}
-	return reason
 }
 
 /**
@@ -153,27 +143,14 @@ export function refusalLoc(error: CompileError, ...why: Why): SourceLoc {
 }
 
 /**
- * The keys an UnrepresentableKey refusal names, in the order the compile met them: a refusal of any other reason fails
+ * The one key an UnrepresentableKey refusal names (`refused(r, "UnrepresentableKey")`): a refusal of several keys fails
  * the assertion.
  */
-export function refusedKeys(error: CompileError, ...why: Why): NonEmptyReadonlyArray<KeyRefusal> {
-	const reason = error.reason
-	if (reason._tag !== "UnrepresentableKey") {
-		return assertionFailed(
-			why,
-			reason,
-			"an UnrepresentableKey",
-			"refusedKeys",
-			`Expected an UnrepresentableKey, got ${reason._tag}.`
-		)
-	}
-	return reason.keys
-}
-
-/** The one key an UnrepresentableKey refusal names: a refusal of any other reason, or of several keys, fails the
- * assertion. */
-export function refusedKey(error: CompileError, ...why: Why): KeyRefusal {
-	const keys = refusedKeys(error, ...why)
+export function refusedKey(
+	error: { readonly reason: Extract<CompileReason, { readonly _tag: "UnrepresentableKey" }> },
+	...why: Why
+): KeyRefusal {
+	const keys = error.reason.keys
 	if (keys.length !== 1) {
 		return assertionFailed(
 			why,
@@ -204,20 +181,20 @@ export type LiteralFields<E> = {
 }[keyof E]
 
 /**
- * The failure of `result`, unwrapped, when its field `field` holds `value`: a success, or a failure whose field holds
- * another value, fails the assertion. For an error whose domain is a field other than `reason`, such as a CliError's
- * stage: the field must be one of LiteralFields<E> and the value one of its literals, so a wrong field or value is a
- * compile error; the rest of the refusal is checked on the failure returned.
+ * The failure of `result`, unwrapped and typed by `value`, when its field `field` holds `value`: a success, or a
+ * failure whose field holds another value, fails the assertion. For an error whose domain is a field other than
+ * `reason`, such as a CliError's stage: the field must be one of LiteralFields<E> and the value one of its literals, so
+ * a wrong field or value is a compile error; the rest of the refusal is checked on the failure returned.
  */
-export function refusedAt<E, K extends LiteralFields<E>>(
+export function refusedAt<E, K extends LiteralFields<E>, const V extends E[K]>(
 	result: AnyResult<unknown, E>,
 	field: K,
-	value: NoInfer<E[K]>,
+	value: V,
 	...why: Why
-): E {
+): E & { readonly [P in K]: V } {
 	return failureWhere(
 		result,
-		(failure) => failure[field] === value,
+		(failure): failure is E & { readonly [P in K]: V } => failure[field] === value,
 		`a refusal with ${String(field)} ${String(value)}`,
 		"refusedAt",
 		why
@@ -225,16 +202,16 @@ export function refusedAt<E, K extends LiteralFields<E>>(
 }
 
 /**
- * The CompileError `thunk` throws, when its reason's tag is `tag`: for a builder that throws on a malformed call rather
- * than returning a Result. A thunk that returns, throws anything but a CompileError, or throws one of another reason
- * fails the assertion. The tag is a CompileReasonTag, so a misspelt reason is a compile error; what else the refusal
- * states is checked on its reason, never through its prose.
+ * The CompileError `thunk` throws, typed by its reason, when its reason's tag is `tag`: for a builder that throws on a
+ * malformed call rather than returning a Result. A thunk that returns, throws anything but a CompileError, or throws one
+ * of another reason fails the assertion. The tag is a CompileReasonTag, so a misspelt reason is a compile error; what
+ * else the refusal states is checked on its reason, never through its prose.
  */
-export function throwsRefused(
+export function throwsRefused<const T extends CompileReasonTag>(
 	thunk: () => unknown,
-	tag: CompileReasonTag,
+	tag: T,
 	...why: Why
-): CompileError {
+): RefusalOf<CompileError, T> {
 	const wanted = `a CompileError for ${tag}`
 	const outcome = Result.try(thunk)
 	if (Result.isSuccess(outcome)) {
@@ -247,7 +224,7 @@ export function throwsRefused(
 		)
 	}
 	const thrown = outcome.failure
-	if (!isCompileError(thrown) || thrown.reason._tag !== tag) {
+	if (!isCompileError(thrown) || !reasonIs(thrown, tag)) {
 		return assertionFailed(
 			why,
 			thrown,
@@ -259,15 +236,19 @@ export function throwsRefused(
 	return thrown
 }
 
-/** The prefix of every defect's message (core/invariant.ts defect). */
-const defectPrefix = "grizzle internal invariant: "
+/** Whether `error`'s reason is of the tag `tag`, which types it by that reason. */
+const reasonIs = <T extends CompileReasonTag>(
+	error: CompileError,
+	tag: T
+): error is RefusalOf<CompileError, T> => error.reason._tag === tag
 
 /**
- * The defect `thunk` raises (core/invariant.ts defect): an Error whose message is an internal invariant's, what it names
- * returned, the text after the prefix. A thunk that returns, or throws anything else (a CompileError included), fails
- * the assertion: a defect is a bug in grizzle, never a refusal of anyone's input.
+ * The Defect `thunk` raises (@bjornpagen/grizzle-text/base/invariant: defined, invariant, defect, or a compile's
+ * DefectLog), every invariant it met broken returned, each what broke and where. A thunk that returns, or throws
+ * anything else (a CompileError included), fails the assertion: a defect is a bug in grizzle, never a refusal of
+ * anyone's input.
  */
-export function throwsDefect(thunk: () => unknown, ...why: Why): string {
+export function throwsDefect(thunk: () => unknown, ...why: Why): NonEmptyReadonlyArray<MetDefect> {
 	const wanted = "a defect"
 	const outcome = Result.try(thunk)
 	if (Result.isSuccess(outcome)) {
@@ -280,7 +261,7 @@ export function throwsDefect(thunk: () => unknown, ...why: Why): string {
 		)
 	}
 	const thrown = outcome.failure
-	if (!(thrown instanceof Error) || !Str.startsWith(defectPrefix)(thrown.message)) {
+	if (!(thrown instanceof Defect)) {
 		return assertionFailed(
 			why,
 			thrown,
@@ -289,7 +270,7 @@ export function throwsDefect(thunk: () => unknown, ...why: Why): string {
 			`Expected ${wanted}, got: ${messageOf(thrown)}`
 		)
 	}
-	return Str.slice(defectPrefix.length)(thrown.message)
+	return thrown.met
 }
 
 /**
@@ -303,24 +284,13 @@ export function faulted<E extends string>(
 	fault: NoInfer<E>,
 	...why: Why
 ): void {
-	const read = engineResult(result)
-	if (read.ok) {
-		assertionFailed(
-			why,
-			read.value,
-			fault,
-			"faulted",
-			`Expected the fault ${fault}, got a success.`
-		)
-	} else if (read.error !== fault) {
-		assertionFailed(
-			why,
-			read.error,
-			fault,
-			"faulted",
-			`Expected the fault ${fault}, got: ${read.error}`
-		)
-	}
+	failureWhere(
+		result,
+		(failure): failure is E => failure === fault,
+		`the fault ${fault}`,
+		"faulted",
+		why
+	)
 }
 
 /**

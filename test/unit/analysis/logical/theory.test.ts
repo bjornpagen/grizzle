@@ -174,10 +174,7 @@ export const fieldCompatibilityClassesAdmitAContainmentsPairingOfTwoFieldsExactl
 					if (carrierOf(a.desc) !== carrierOf(b.desc)) {
 						c.note("another carrier")
 						const e = refused(result, "Refused")
-						assert.equal(
-							e.reason._tag === "Refused" ? e.reason.refusal : undefined,
-							"the sides' field types differ"
-						)
+						assert.equal(e.reason.refusal, "the sides' field types differ")
 						return
 					}
 					c.note("one carrier")

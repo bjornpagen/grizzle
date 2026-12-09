@@ -74,8 +74,7 @@ export const aClosedMembersCopyOfAMutableOwnersColumnIsRefusedWhenTheSchemaCompi
 						c.note("a closed member of a mutable owner refused")
 						const reason = refused(compiledModel(desc), "UnsupportedLawFamily").reason
 						assert.ok(
-							reason._tag === "UnsupportedLawFamily" &&
-								reason.capability.kind === "prose" &&
+							reason.capability.kind === "prose" &&
 								Str.includes("declare Item mutable")(reason.capability.sentence),
 							"the refusal names the closed member to open"
 						)

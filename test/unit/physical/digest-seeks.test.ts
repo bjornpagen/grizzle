@@ -53,7 +53,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
-import { refused, refusedKeys, succeeded } from "#test/support/assert.ts"
+import { refused, succeeded } from "#test/support/assert.ts"
 import {
 	type AttachedBeside,
 	type AttachedCase,
@@ -117,7 +117,7 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 			Effect.sync(() => {
 				const installed = installDigestCase(s)
 				if (probesS(s)) {
-					const keys = refusedKeys(refused(installed, "UnrepresentableKey"))
+					const keys = refused(installed, "UnrepresentableKey").reason.keys
 					assert.ok(
 						Arr.some(
 							keys,
@@ -135,7 +135,7 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 					return
 				}
 				if (!s.keyed && !s.digest) {
-					const keys = refusedKeys(refused(installed, "UnrepresentableKey"))
+					const keys = refused(installed, "UnrepresentableKey").reason.keys
 					assert.ok(
 						Arr.some(
 							keys,

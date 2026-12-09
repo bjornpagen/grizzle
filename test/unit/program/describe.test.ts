@@ -105,10 +105,7 @@ export const describeQueryQueryFromDescriptionAndLowerQueryCheckADescriptionAgai
 				)
 				succeeded(queryFromDescription(d, Elsewheres), "a schema with the relation")
 				const e = refused(queryFromDescription(d, Work), "Refused", "a schema without the relation")
-				assert.equal(
-					e.reason._tag === "Refused" ? e.reason.refusal : undefined,
-					"the relation is not in this query's schema"
-				)
+				assert.equal(e.reason.refusal, "the relation is not in this query's schema")
 				k.note("elsewhere")
 			}),
 		oracle: {

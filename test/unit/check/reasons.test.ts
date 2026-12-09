@@ -120,9 +120,8 @@ export const aQuerysDomainsAreOneDescriptorPerNameAcrossTheQueryAndItsSchemaANam
 					succeeded(result, "one descriptor per name")
 					return
 				}
-				const reason = refused(result, "DuplicateIdentity").reason
-				const duplicate = reason._tag === "DuplicateIdentity" ? reason.duplicate : undefined
-				const named = duplicate?.kind === "domain" ? duplicate.name : undefined
+				const { duplicate } = refused(result, "DuplicateIdentity").reason
+				const named = duplicate.kind === "domain" ? duplicate.name : undefined
 				assert.ok(
 					named !== undefined && Arr.some(clash, (name) => name === named),
 					`a domain of the names ${Arr.join(clash, ", ")}, not ${Formatter.format(duplicate)}`

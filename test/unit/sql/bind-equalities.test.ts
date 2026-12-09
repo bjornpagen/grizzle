@@ -244,7 +244,7 @@ export const aStatementsEveryMissedIndexIsNamedByItsOneInternalCompilerError = p
 		check: (_, c: Case<"two reads of T, each a missed index">) => (pair) =>
 			Effect.sync(() => {
 				c.note("two reads of T, each a missed index")
-				const what = throwsDefect(
+				const [{ what }] = throwsDefect(
 					() => bindStatement(missedPairStatement(pair), new AdviceScope(), catalog, keyedReads),
 					`${pair.first} at t beside ${pair.second} at t2 is one internal compiler error`
 				)

@@ -214,9 +214,6 @@ export const aKeyGenerationReadsAnInstantItsCallerStatesAndNeverItsClock = prope
 						"GeneratedRefused",
 						"a key generation over the clock"
 					).reason
-					if (reason._tag !== "GeneratedRefused") {
-						return assert.fail(`GeneratedRefused, not ${reason._tag}`)
-					}
 					assert.equal(reason.field, "g", "refused at the key generation")
 					assert.deepEqual<unknown>(
 						reason.rule,
