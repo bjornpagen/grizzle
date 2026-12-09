@@ -16,8 +16,8 @@ import {
 } from "#test/unit/adapter/explain.fixtures.ts"
 
 /**
- * EXPLAIN (FORMAT JSON, VERBOSE) decoding keeps each node's type, estimates and children, names what it reads by the
- * served file, and refuses what the file does not name.
+ * EXPLAIN (GENERIC_PLAN, SUMMARY, MEMORY, FORMAT JSON, VERBOSE) decoding keeps each node's type, estimates and children,
+ * names what it reads by the served file, refuses what the file does not name, and keeps the planning's time and memory.
  *
  * Budget: its rotating stream runs its suite's 300 independent cases from before the conversion
  * (unit/adapter/explain-plan, Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (caseGen), so
@@ -30,7 +30,16 @@ export const eXPLAINFORMATJSONVERBOSEDecodingKeepsEachNodesTypeEstimatesAndChild
 			Effect.sync(() => {
 				const nodes = all(c.root)
 				const installed = trustedJson<ServedTables>(jsonText(installedJson(c.tables)))
-				const decoded = decodePlan(jsonText([{ Plan: printed(c.root, c.bitmap) }]), installed)
+				const decoded = decodePlan(
+					jsonText([
+						{
+							Plan: printed(c.root, c.bitmap),
+							Planning: { "Memory Used": 18, "Memory Allocated": 24 },
+							"Planning Time": 1.5
+						}
+					]),
+					installed
+				)
 				const expected = projected(c, c.root)
 				if (expected === undefined) {
 					assert.ok(Result.isFailure(decoded), "a plan the file does not name is refused")
@@ -39,7 +48,13 @@ export const eXPLAINFORMATJSONVERBOSEDecodingKeepsEachNodesTypeEstimatesAndChild
 						k.note("a temporary table refused")
 					}
 				} else {
-					assert.deepEqual(decoded, Result.succeed(expected))
+					assert.deepEqual(
+						decoded,
+						Result.succeed({
+							planning: { ms: 1.5, memory: { usedKb: 18, allocatedKb: 24 } },
+							plan: expected
+						})
+					)
 					const plans = (plan: Plan): ReadonlyArray<Plan> => [
 						plan,
 						...Arr.flatMap(plan.children, plans)

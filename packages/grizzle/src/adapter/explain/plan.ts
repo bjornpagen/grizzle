@@ -1,19 +1,29 @@
 import { Array as Arr, Option, Record as Rec, Result } from "effect"
-import type { ExecutedPlan, ExecutedStatement, Plan, PlanTarget } from "#adapter/types/db.ts"
+import type {
+	ExecutedPlan,
+	ExecutedStatement,
+	Plan,
+	PlanTarget,
+	StatementPlan,
+	StatementPlanning
+} from "#adapter/types/db.ts"
 import { trustedJson } from "#compiler/plan/runtime.ts"
 import type { ServedTable, ServedTables } from "#compiler/plan/serve.ts"
 
 /**
- * Reading PostgreSQL's EXPLAIN (FORMAT JSON, VERBOSE) as the public Plan, and EXPLAIN (ANALYZE, FORMAT JSON, VERBOSE) as
- * the public ExecutedPlan.
+ * Reading PostgreSQL's EXPLAIN (GENERIC_PLAN, SUMMARY, MEMORY, FORMAT JSON, VERBOSE) as the public Plan, and EXPLAIN
+ * (ANALYZE, ...) of a prepared statement's generic plan as the public ExecutedPlan.
  *
- * Either answers one row of one json column: an array holding one object whose "Plan" is the root node, beside, for an
- * ANALYZE, the statement's "Planning Time" and "Execution Time". Each node has "Node Type", "Startup Cost", "Total
- * Cost", "Plan Rows", "Plan Width" and, when it has children, "Plans"; a node that scans or writes a relation names it
- * ("Relation Name", and under VERBOSE its "Schema"), and a node that reads an index names the index ("Index Name"), whose
- * schema is its table's. An ANALYZE node adds what it did: "Actual Startup Time", "Actual Total Time", "Actual Rows",
- * "Actual Loops", and its buffers, "Shared Hit Blocks" and "Shared Read Blocks", which PostgreSQL 19 reports under
- * ANALYZE unasked. A plan keeps exactly those and drops every other member, so it is one shape across server versions.
+ * Either answers one row of one json column: an array holding one object whose "Plan" is the root node, beside the
+ * planning's "Planning Time" and its "Planning" memory ("Memory Used", "Memory Allocated"), and, for an ANALYZE, the
+ * "Execution Time". Each node has "Node Type", "Startup Cost", "Total Cost", "Plan Rows", "Plan Width" and, when it has
+ * children, "Plans"; a node that scans or writes a relation names it ("Relation Name", and under VERBOSE its "Schema"),
+ * and a node that reads an index names the index ("Index Name"), whose schema is its table's. An ANALYZE node adds what
+ * it did: "Actual Startup Time", "Actual Total Time", "Actual Rows", "Actual Loops", the rows its quals removed ("Rows
+ * Removed by Filter", "by Join Filter", "by Index Recheck", each where the node has the qual), its "Index Searches"
+ * where it reads an index, and its buffers, "Shared Hit Blocks" and "Shared Read Blocks", which PostgreSQL 19 reports
+ * under ANALYZE unasked. A member PostgreSQL prints only where it applies reads as none where it is absent. A plan keeps
+ * exactly those and drops every other member, so it is one shape across server versions.
  *
  * What a node reads is named by the login's served file (served/forms.ts ServedFile tables), never parsed from
  * PostgreSQL's names: its table by schema and name, an index by name among its table's index names, a Bitmap Index
@@ -44,28 +54,51 @@ interface EstimatedNode extends PrintedNode {
 	readonly Plans?: ReadonlyArray<EstimatedNode>
 }
 
-/** A node of an EXPLAIN ANALYZE: an estimated node's members, and what it did. */
+/**
+ * A node of an EXPLAIN ANALYZE: an estimated node's members, and what it did. PostgreSQL prints the rows a filter, a
+ * join filter or an index recheck removed only on a node that has one, and an index's searches only on a node that
+ * reads one (REL_19_0 src/backend/commands/explain.c show_instrumentation_count, show_indexsearches_info).
+ */
 interface ExecutedNode extends PrintedNode {
 	readonly "Actual Startup Time": number
 	readonly "Actual Total Time": number
 	readonly "Actual Rows": number
 	readonly "Actual Loops": number
+	readonly "Rows Removed by Filter"?: number
+	readonly "Rows Removed by Join Filter"?: number
+	readonly "Rows Removed by Index Recheck"?: number
+	readonly "Index Searches"?: number
 	readonly "Shared Hit Blocks": number
 	readonly "Shared Read Blocks": number
 	readonly Plans?: ReadonlyArray<ExecutedNode>
 }
 
-/** EXPLAIN (FORMAT JSON)'s one value: one object holding the root node. */
-type EstimatedAnswer = readonly [{ readonly Plan: EstimatedNode }]
+/** What SUMMARY and MEMORY add beside the root node: the planning's time and the planner's memory, in kilobytes. */
+interface PrintedPlanning {
+	readonly Planning: { readonly "Memory Used": number; readonly "Memory Allocated": number }
+	readonly "Planning Time": number
+}
 
-/** EXPLAIN (ANALYZE, FORMAT JSON)'s one value: one object holding the root node and the statement's times. */
+/** EXPLAIN (GENERIC_PLAN, SUMMARY, MEMORY, FORMAT JSON)'s one value: one object holding the root node and the planning. */
+type EstimatedAnswer = readonly [PrintedPlanning & { readonly Plan: EstimatedNode }]
+
+/** EXPLAIN (ANALYZE, ...)'s one value: one object holding the root node, the planning and the execution's time. */
 type ExecutedAnswer = readonly [
-	{
+	PrintedPlanning & {
 		readonly Plan: ExecutedNode
-		readonly "Planning Time": number
 		readonly "Execution Time": number
 	}
 ]
+
+/** The planning an answer reports. */
+const planningOf = (answer: PrintedPlanning): StatementPlanning =>
+	Object.freeze({
+		ms: answer["Planning Time"],
+		memory: Object.freeze({
+			usedKb: answer.Planning["Memory Used"],
+			allocatedKb: answer.Planning["Memory Allocated"]
+		})
+	})
 
 /** The value of `record` at its own key `key`, none where it holds none. */
 const own = <V>(record: Readonly<Record<string, V>>, key: string): V | undefined =>
@@ -210,7 +243,13 @@ const toExecuted = (
 						startupMs: node["Actual Startup Time"],
 						totalMs: node["Actual Total Time"],
 						rows: node["Actual Rows"],
-						loops: node["Actual Loops"]
+						loops: node["Actual Loops"],
+						removed: Object.freeze({
+							byFilter: node["Rows Removed by Filter"] ?? 0,
+							byJoinFilter: node["Rows Removed by Join Filter"] ?? 0,
+							byRecheck: node["Rows Removed by Index Recheck"] ?? 0
+						}),
+						searches: node["Index Searches"] ?? 0
 					}),
 					buffers: Object.freeze({
 						sharedHit: node["Shared Hit Blocks"],
@@ -222,21 +261,27 @@ const toExecuted = (
 	)
 
 /**
- * The Plan of one EXPLAIN (FORMAT JSON, VERBOSE) answer's first cell, its json text, the only form the driver hands
- * over (every cell is raw text): PostgreSQL's answer to grizzle's own statement, parsed once and trusted, its nodes
- * named by `installed`. An answer with no row, and a plan reading a table or index `installed` does not name, are
- * refused.
+ * The planning and the Plan of one EXPLAIN (GENERIC_PLAN, ...) answer's first cell, its json text, the only form the
+ * driver hands over (every cell is raw text): PostgreSQL's answer to grizzle's own statement, parsed once and trusted,
+ * its nodes named by `installed`. An answer with no row, and a plan reading a table or index `installed` does not
+ * name, are refused.
  */
 export const decodePlan = (
 	cell: string | undefined,
 	installed: ServedTables
-): Result.Result<Plan, string> =>
-	cell === undefined
-		? Result.fail("an EXPLAIN that answered no row")
-		: toPlan(trustedJson<EstimatedAnswer>(cell)[0].Plan, nothing, installed)
+): Result.Result<Omit<StatementPlan, "statement">, string> => {
+	if (cell === undefined) {
+		return Result.fail("an EXPLAIN that answered no row")
+	}
+	const [answer] = trustedJson<EstimatedAnswer>(cell)
+	return Result.map(toPlan(answer.Plan, nothing, installed), (plan) => ({
+		planning: planningOf(answer),
+		plan
+	}))
+}
 
 /**
- * The executed plan and the times of one EXPLAIN (ANALYZE, FORMAT JSON, VERBOSE) answer's first cell, read as
+ * The executed plan, the planning and the execution's time of one EXPLAIN (ANALYZE, ...) answer's first cell, read as
  * decodePlan reads an estimate.
  */
 export const decodeExecuted = (
@@ -248,7 +293,7 @@ export const decodeExecuted = (
 	}
 	const [answer] = trustedJson<ExecutedAnswer>(cell)
 	return Result.map(toExecuted(answer.Plan, nothing, installed), (plan) => ({
-		planningMs: answer["Planning Time"],
+		planning: planningOf(answer),
 		executionMs: answer["Execution Time"],
 		plan
 	}))

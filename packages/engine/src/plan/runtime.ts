@@ -96,12 +96,14 @@ export {
 export { sealNonceBytes } from "#compiler/core/seal.ts"
 export { Cidr, Inet } from "#compiler/scalar/values/net.ts"
 export {
+	deallocated,
 	deferredFired,
-	explainAnalyzeOf,
-	explainOf,
+	estimatedOf,
+	executedOf,
 	type ExplainText,
 	measuredCounters,
-	nothingRecorded
+	nothingRecorded,
+	preparedOf
 } from "#compiler/runtime/explain.ts"
 export {
 	derivedLaw,

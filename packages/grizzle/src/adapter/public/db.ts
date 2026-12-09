@@ -65,6 +65,7 @@ export type {
 	PlanTarget,
 	ReadExplain,
 	StatementPlan,
+	StatementPlanning,
 	TableMeasure,
 	WorkloadHandles
 } from "#adapter/types/db.ts"

@@ -1,35 +1,90 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { binaryArrayText } from "#compiler/codec/bytea.ts"
 import { nominal } from "#compiler/core/brand.ts"
+import type { Param } from "#compiler/core/wire.ts"
 import type { FlightSetting } from "#compiler/runtime/write/flight.ts"
 import type { WriteText } from "#compiler/runtime/write/parted.ts"
 
 declare const explainTextBrand: unique symbol
 
 /**
- * What an explain or a measure sends of its own: a statement's EXPLAIN, the statement's own text, printed or assembled by
- * the engine (runtime/write/parted.ts WriteText), behind a fixed prefix (explainOf, explainAnalyzeOf), the statement
- * that sets what a flight's statements record for later ones to its value over nothing (`nothingRecorded`), or a
- * measure's two (`measuredCounters`, `deferredFired`); minted here alone, so the text an explain or a measure sends is a
- * served statement's or grizzle's own, and nothing a caller wrote.
+ * What an explain or a measure sends of its own: the three statements that explain a statement's generic plan, its text,
+ * printed or assembled by the engine (runtime/write/parted.ts WriteText), prepared (preparedOf), its EXECUTE explained
+ * with a call's values written as literals (estimatedOf, executedOf), and the prepared statement deallocated
+ * (`deallocated`); the statement that sets what a flight's statements record for later ones to its value over nothing
+ * (`nothingRecorded`); or a measure's two (`measuredCounters`, `deferredFired`). Minted here alone, so the text an
+ * explain or a measure sends is a served statement's or grizzle's own, and a call's values only where literalOf writes
+ * them.
  */
 export type ExplainText = string & { readonly [explainTextBrand]: true }
 
 const explained = nominal<string, ExplainText>()
 
 /**
- * The estimate-only plan request of an emitted statement: EXPLAIN (FORMAT JSON, VERBOSE) before its text. VERBOSE has
- * PostgreSQL name the schema of every relation a node scans or writes, which the relation's own name alone leaves
- * ambiguous across an installation's levels.
+ * The name a statement an explain explains is prepared under in its transaction (preparedOf), which no served
+ * statement's name is (core/prepared.ts names each `grizzle_` and its digest).
+ *
+ * @formatConstant the name of the one statement an explain prepares at a time
  */
-export const explainOf = (statement: WriteText): ExplainText =>
-	explained(`EXPLAIN (FORMAT JSON, VERBOSE) ${statement}`)
+const explainedName = "grizzle_explained"
 
 /**
- * The executed plan request of an emitted statement: EXPLAIN (ANALYZE, FORMAT JSON, VERBOSE) before its text, which runs
- * the statement and reports each node's actual times, rows, loops and buffers beside its estimates (explainOf).
+ * The first of the three statements that explain a statement's generic plan: its text prepared under explainedName, its
+ * parameters' types inferred as the protocol's Parse of the served statement infers them. Its EXECUTE is planned as the
+ * served statement's every execution is, PostgreSQL's generic plan of it for no values, since every session runs at
+ * plan_cache_mode force_generic_plan (physical/ddl/startup.ts genericPlans; REL_19_0 src/backend/utils/cache/
+ * plancache.c choose_custom_plan). An EXPLAIN of the text itself plans it for the values its parameters are bound to,
+ * which PostgreSQL folds as constants (postgres.c exec_bind_message marks them PARAM_FLAG_CONST), even under
+ * GENERIC_PLAN, which only admits a text whose parameters are unbound.
  */
-export const explainAnalyzeOf = (statement: WriteText): ExplainText =>
-	explained(`EXPLAIN (ANALYZE, FORMAT JSON, VERBOSE) ${statement}`)
+export const preparedOf = (statement: WriteText): ExplainText =>
+	explained(`PREPARE ${explainedName} AS ${statement}`)
+
+/**
+ * What every EXPLAIN grizzle sends asks for beside the plan: VERBOSE, so PostgreSQL names the schema of every relation
+ * a node scans or writes, which the relation's own name alone leaves ambiguous across an installation's levels;
+ * SUMMARY and MEMORY, so it reports the planning's time and the memory the planner used and allocated; and JSON.
+ */
+const explainOptions = "SUMMARY, MEMORY, FORMAT JSON, VERBOSE"
+
+/**
+ * A value's literal in an EXECUTE: its text as PostgreSQL's input function of the parameter's type reads it, a text
+ * parameter's itself and a binary one's its array's text (codec/bytea.ts binaryArrayText), as an escape string whose
+ * backslashes and quotes are doubled, which reads alike under any standard_conforming_strings, of unknown type, so
+ * PostgreSQL coerces it to the prepared statement's parameter type as its Bind would. The arguments of an EXECUTE are
+ * expressions PostgreSQL evaluates itself, so no parameter of the protocol reaches them (an EXPLAIN EXECUTE refuses
+ * `$1`, "there is no parameter $1").
+ */
+const literalOf = (param: Param): string => {
+	const text = typeof param === "string" ? param : binaryArrayText(param)
+	return `E'${text.replaceAll("\\", "\\\\").replaceAll("'", "''")}'`
+}
+
+/** The EXECUTE of the prepared statement with `params`, each its literal, in placeholder order. */
+const executeOf = (params: ReadonlyArray<Param>): string =>
+	`EXECUTE ${explainedName}${params.length === 0 ? "" : `(${params.map(literalOf).join(", ")})`}`
+
+/**
+ * The second, estimate-only: the EXECUTE of preparedOf's statement with `params` explained, which plans its generic plan
+ * and runs nothing.
+ */
+export const estimatedOf = (params: ReadonlyArray<Param>): ExplainText =>
+	explained(`EXPLAIN (${explainOptions}) ${executeOf(params)}`)
+
+/**
+ * The second, executed: the EXECUTE of preparedOf's statement with `params` under EXPLAIN ANALYZE, which runs its
+ * generic plan and reports each node's actual times, rows, loops, removed rows, index searches and buffers beside its
+ * estimates.
+ */
+export const executedOf = (params: ReadonlyArray<Param>): ExplainText =>
+	explained(`EXPLAIN (ANALYZE, ${explainOptions}) ${executeOf(params)}`)
+
+/**
+ * The last of the three: the prepared statement deallocated, since a session keeps a prepared statement past its
+ * transaction's rollback; one an explain left prepared, refused before this ran, is why its session is retired
+ * (adapter/served/explain.ts).
+ */
+export const deallocated: ExplainText = explained(`DEALLOCATE ${explainedName}`)
 
 /**
  * The statement that sets each of `settings`, the settings a write's flight sets for a later statement of it to read

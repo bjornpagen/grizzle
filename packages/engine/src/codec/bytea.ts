@@ -8,7 +8,7 @@
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { utf8Length, writeUtf8 } from "@bjornpagen/grizzle-text/utf8"
+import { utf8Length, utf8Text, writeUtf8 } from "@bjornpagen/grizzle-text/utf8"
 import { encodeFailure, slotPlace } from "#compiler/codec/fault.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
@@ -186,4 +186,42 @@ export const textArray = (
 		writeUtf8(out, at, wellFormed(defined(texts[i], "each text counted")))
 		return Result.ok(undefined)
 	})
+}
+
+/** An element of an array's text form, double-quoted, its backslashes and quotes escaped (arrayfuncs.c array_out). */
+const quotedElement = (text: string): string =>
+	`"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`
+
+/** A bytea's text form, its hex output (bytea_output hex, every grizzle session's): `\x` and two digits a byte. */
+const byteaText = (bytes: Uint8Array): string => `\\x${bytes.toHex()}`
+
+/**
+ * The text form of a binary parameter this module wrote (`binaryArray`), as PostgreSQL's array input reads it: the
+ * empty array's `{}`, or each element of its one dimension quoted, a bytea's in its hex form and a text's as itself. An
+ * explain that runs a statement's generic plan writes a call's values into its EXECUTE as literals of these texts
+ * (runtime/explain.ts executedOf), since no protocol parameter reaches an EXECUTE.
+ */
+export const binaryArrayText = (param: ParamBinary): string => {
+	const view = new DataView(param.buffer, param.byteOffset, param.byteLength)
+	if (view.getInt32(0) === 0) {
+		return "{}"
+	}
+	const oid = view.getInt32(2 * int32Bytes)
+	const count = view.getInt32(3 * int32Bytes)
+	const elements: Array<string> = []
+	let at = dimensionedFields * int32Bytes
+	for (let i = 0; i < count; i++) {
+		const length = view.getInt32(at)
+		at += int32Bytes
+		const bytes = param.subarray(at, at + length)
+		at += length
+		elements.push(
+			quotedElement(
+				oid === byteaOid
+					? byteaText(bytes)
+					: defined(utf8Text(bytes), "a text[] element this module wrote as its text's UTF-8")
+			)
+		)
+	}
+	return `{${elements.join(",")}}`
 }

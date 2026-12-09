@@ -197,11 +197,11 @@ type ExplainOfProgram<X> = 0 extends 1 & X
 
 /**
  * A served read member's plans for a call's input, as its once takes it: the one statement its once sends, a paged
- * member's for its window's template and anchor, planned by PostgreSQL for those values in one transaction of the Db's
- * role that is rolled back, the read's own, at its level (served/forms.ts ServedRead isolation). `explain` asks
- * for PostgreSQL's estimates alone and runs nothing; `explainAnalyze` runs the statement under EXPLAIN ANALYZE and
- * reports what each node did beside its estimates. Each fails as the member's once fails, with the CallError its read
- * would end in.
+ * member's for its window's template and anchor, its generic plan, the one every session serves it by, under the
+ * call's advice, in one transaction of the Db's role that is rolled back, the read's own, at its level
+ * (served/forms.ts ServedRead isolation). `explain` asks for PostgreSQL's estimates alone and runs nothing;
+ * `explainAnalyze` runs that plan with the call's values under EXPLAIN ANALYZE and reports what each node did beside
+ * its estimates. Each fails as the member's once fails, with the CallError its read would end in.
  */
 export interface ReadExplain<X> extends MeasureOf<X> {
 	explain<const I>(
@@ -231,7 +231,8 @@ export interface MeasureOf<X> {
 
 /**
  * A served change member's plans for a call's input, as its once takes it: the estimates of every statement its once
- * sends, in one transaction of the Db's role at READ COMMITTED that is rolled back, so it writes nothing. A ChangeSet's
+ * sends, each its generic plan under the call's advice, in one transaction of the Db's role at READ COMMITTED that is
+ * rolled back, so it writes nothing. A ChangeSet's
  * statements are never run under EXPLAIN ANALYZE, which would run them. It fails with the CallError a read of its statements would end in.
  */
 export interface ChangeExplain<X> extends MeasureOf<X> {
@@ -347,8 +348,11 @@ export interface Plan {
 
 /**
  * A node of a plan EXPLAIN ANALYZE ran: a Plan's members, then what the node did, its actual time to its first row
- * and to its last in milliseconds, the rows it returned and the loops it ran, each per loop as PostgreSQL averages
- * them, and the shared buffers it found in memory and read in. A node the run never reached ran no loop.
+ * and to its last in milliseconds, the rows it returned and the loops it ran, the rows its filter, its join filter and
+ * its index recheck removed (`removed`), each per loop as PostgreSQL averages them, the searches of an index it began in
+ * all its loops (`searches`, one per descent from the index's root, as PostgreSQL's Index Searches counts them; none for
+ * a node that reads no index), and the shared buffers it found in memory and read in. A node the run never reached ran
+ * no loop. Every row it read is one it returned or one `removed` counts.
  */
 export interface ExecutedPlan extends Omit<Plan, "children"> {
 	readonly actual: {
@@ -356,27 +360,45 @@ export interface ExecutedPlan extends Omit<Plan, "children"> {
 		readonly totalMs: number
 		readonly rows: number
 		readonly loops: number
+		readonly removed: {
+			readonly byFilter: number
+			readonly byJoinFilter: number
+			readonly byRecheck: number
+		}
+		readonly searches: number
 	}
 	readonly buffers: { readonly sharedHit: number; readonly sharedRead: number }
 	readonly children: ReadonlyArray<ExecutedPlan>
 }
 
 /**
+ * The planning of one statement's plan, as PostgreSQL's EXPLAIN (SUMMARY, MEMORY) reports it: its time in milliseconds,
+ * and the memory the planner used and allocated, in kilobytes. An estimate's is a fresh planning of the statement's
+ * generic plan, what a session's first call of it pays; an executed one's is its EXECUTE's, which plans the prepared
+ * statement's generic plan once.
+ */
+export interface StatementPlanning {
+	readonly ms: number
+	readonly memory: { readonly usedKb: number; readonly allocatedKb: number }
+}
+
+/**
  * One statement a member sends, planned: the name its text is prepared under on every session (grizzle_ and its
- * SHA-256 in base32, as pg_prepared_statements and pg_stat_statements show it), and its plan's root node. A
- * statement's plan is PostgreSQL's custom plan for the call's values, which a session plans for the statement's first
- * executions; a session that has run it often may run a generic plan instead.
+ * SHA-256 in base32, as pg_prepared_statements and pg_stat_statements show it), its planning, and its plan's root node.
+ * A statement's plan is its generic plan, PostgreSQL's plan of it for no values, under the call's advice: the plan every
+ * session serves it by, since each runs at plan_cache_mode force_generic_plan, never one for the call's values.
  */
 export interface StatementPlan {
 	readonly statement: string
+	readonly planning: StatementPlanning
 	readonly plan: Plan
 }
 
-/** One statement a read member sends, run under EXPLAIN ANALYZE: its name, its planning and execution times in
- * milliseconds, and its executed plan's root node. */
+/** One statement a read member sends, its generic plan run under EXPLAIN ANALYZE with the call's values: its name, its
+ * planning, its execution time in milliseconds, and its executed plan's root node. */
 export interface ExecutedStatement {
 	readonly statement: string
-	readonly planningMs: number
+	readonly planning: StatementPlanning
 	readonly executionMs: number
 	readonly plan: ExecutedPlan
 }

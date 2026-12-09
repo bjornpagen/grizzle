@@ -232,7 +232,6 @@ export type {
 } from "#compiler/sql/ast.ts"
 export type { TypeSchema } from "#compiler/core/literal.ts"
 export { lit, types } from "#compiler/sql/build.ts"
-export { explainAnalyzeOf, explainOf } from "#compiler/runtime/explain.ts"
 export { costChosen, emit, emitCatalog, emitCommands, emitText } from "#compiler/sql/emit.ts"
 export { differenceShown, escaped } from "#compiler/sql/escape.ts"
 export { looksLikeLiteralPack, printCommentTarget, printObjectName } from "#compiler/sql/print.ts"

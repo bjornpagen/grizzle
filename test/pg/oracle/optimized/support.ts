@@ -42,7 +42,6 @@ import { type FusedAttachment, fusedElement } from "#compiler/runtime/lower/fuse
 
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
-import { explainOf } from "#compiler/runtime/explain.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { admitGenerated } from "#test/support/compile.ts"
 import { installedCatalog } from "#test/support/evidence.ts"
@@ -354,11 +353,15 @@ interface PlanShape {
 	readonly labels: ReadonlyArray<PlanLabelText>
 }
 
+/** The estimate-only EXPLAIN of a statement's text, its parameters bound by the case's values. */
+const explainText = (statement: string): string => `EXPLAIN (FORMAT JSON, VERBOSE) ${statement}`
+
 /**
  * The plan PostgreSQL chooses for each of `statements`, under the settings and with the parameter values the statements
- * run with, planned as a member's explain plans a statement: its own EXPLAIN statement (sql/emit.ts explainOf),
- * estimate-only, sent as a statement of its own, whose one cell the plan reader reads as its nodes' labels
- * (bench/harness/explain.ts planLabels). A statement PostgreSQL refuses to plan fails the case.
+ * run with: its own EXPLAIN (FORMAT JSON, VERBOSE) over the statement's text with the case's values (`explainText`),
+ * the plan PostgreSQL makes for those values, estimate-only, sent as a statement of its own, whose one cell the plan
+ * reader reads as its nodes' labels (bench/harness/explain.ts planLabels). A statement PostgreSQL refuses to plan fails
+ * the case.
  */
 const explainStatements = (
 	session: PgConnection,
@@ -371,7 +374,7 @@ const explainStatements = (
 		for (const [i, statement] of statements.entries()) {
 			const params = yield* placeholders(statement, `statement ${i}`, name, fill)
 			const rows = yield* session
-				.queryValues(explainOf(statement.sql.text), params)
+				.queryValues(explainText(statement.sql.text), params)
 				.pipe(
 					Effect.mapError((e) =>
 						failure("explain", name, `statement ${i}: ${sqlMessage(e)}\n${statement.sql.text}`)

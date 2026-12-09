@@ -29,26 +29,31 @@ import type { Session } from "#adapter/wire/session.ts"
 import type { FlightWrite } from "#compiler/plan/change.ts"
 import {
 	type Advice,
-	explainAnalyzeOf,
-	explainOf,
-	nothingRecorded
+	deallocated,
+	estimatedOf,
+	executedOf,
+	nothingRecorded,
+	preparedOf
 } from "#compiler/plan/runtime.ts"
 import type { ServedTables } from "#compiler/plan/serve.ts"
 
 /**
- * Explaining a served member: the statements it sends for one call, each planned by PostgreSQL over its served text and
- * that call's values, decoded into a typed plan whose nodes name what they read by the login's served file
- * (explain/plan.ts), in one transaction of the Db's role that is rolled back.
+ * Explaining a served member: the statements it sends for one call, each planned by PostgreSQL as every session serves
+ * it, its generic plan under the call's advice, decoded into a typed plan whose nodes name what they read by the login's
+ * served file (explain/plan.ts), in one transaction of the Db's role that is rolled back.
  *
- * Each planned statement is sent as its EXPLAIN, PostgreSQL's unnamed statement over the served statement's text
- * (sql/emit.ts explainOf), with the parameters the application binds to the named prepared statement, and is reported
- * under that statement's name. A carrier's fill, which has no plan of its own, runs as the application runs it, so every
+ * Each explained statement is sent as three (runtime/explain.ts): its served text prepared in the transaction, the
+ * EXPLAIN of its EXECUTE with the call's values as literals, estimate-only or under ANALYZE, which PostgreSQL plans as
+ * the served statement's generic plan, and the prepared statement deallocated; the explain is reported under the served
+ * statement's name. A session keeps a prepared statement past a rollback, so an explain whose flight fails retires its
+ * session, which may hold one. A carrier's fill, which has no plan of its own, runs as the application runs it, so every
  * statement after it plans against the carrier. A statement planned and never run records nothing a later one reads of
- * it, in settings local to the transaction: a guard the locks its borrow statement took, a read-back a delta side a write
- * statement carries out of itself. So before the flight's first statement, every setting its statements set for a later
- * one, as its program records them (runtime/write/flight.ts ServedWrite `settings`), is set to its value over nothing
- * (runtime/explain.ts nothingRecorded), as the plan bounds set them before they plan a flight's statements apart: each
- * statement plans over what a statement that recorded nothing leaves, and a fill, which runs, sets its carrier's again.
+ * it, in settings local to the transaction: a guard the locks its borrow statement took, a read-back a delta side a
+ * write statement carries out of itself. So before the flight's first statement, every setting its statements set for a
+ * later one, as its program records them (runtime/write/flight.ts ServedWrite `settings`), is set to its value over
+ * nothing (runtime/explain.ts nothingRecorded), as the plan bounds set them before they plan a flight's statements
+ * apart: each statement plans over what a statement that recorded nothing leaves, and a fill, which runs, sets its
+ * carrier's again.
  */
 
 /** One statement an explain sends: planned, for the served statement it names, or run as it is. */
@@ -60,9 +65,6 @@ type Explained =
 	  }
 	| { readonly kind: "run"; readonly statement: BatchStatement }
 
-/** How a statement is planned: PostgreSQL's estimates alone, or the statement run under EXPLAIN ANALYZE. */
-type Planning = typeof explainOf
-
 /**
  * The statement setting every setting `program`'s statements set for a later one to its value over nothing, run before
  * them (see the header); none where they set none.
@@ -72,12 +74,30 @@ const recordedNothing = (program: FlightWrite): ReadonlyArray<Explained> =>
 		? [{ kind: "run", statement: oneShotStatement(nothingRecorded(program.settings), []) }]
 		: []
 
-/** The served statement `served` planned by `planning`, under its name. */
-const planned = (served: PreparedStatement, planning: Planning): Explained => ({
-	kind: "planned",
-	statement: oneShotStatement(planning(served.text.sql), served.params),
-	name: served.text.name
-})
+/**
+ * The served statement `served`'s generic plan explained by `explain` with its values, under its name: prepared,
+ * explained, deallocated (see the header).
+ */
+const explainedBy =
+	(explain: typeof estimatedOf) =>
+	(served: PreparedStatement): ReadonlyArray<Explained> => [
+		{ kind: "run", statement: oneShotStatement(preparedOf(served.text.sql), []) },
+		{
+			kind: "planned",
+			statement: oneShotStatement(explain(served.params), []),
+			name: served.text.name
+		},
+		{ kind: "run", statement: oneShotStatement(deallocated, []) }
+	]
+
+/** A served statement's generic plan estimated, running nothing. */
+const planned = explainedBy(estimatedOf)
+
+/** A served statement's generic plan run under EXPLAIN ANALYZE. */
+const analyzed = explainedBy(executedOf)
+
+/** How a served statement is explained: its estimate (`planned`), or its run (`analyzed`). */
+type Planning = typeof planned
 
 /**
  * A read's EXPLAIN in its own read-only transaction, READ COMMITTED READ ONLY as the read runs; a ChangeSet's in a
@@ -127,13 +147,13 @@ const plansOf = Effect.fn("plansOf")(function* <P>(
 ): Effect.fn.Return<ReadonlyArray<P>, ReadError, Scope.Scope> {
 	const session = yield* Effect.mapError(ctx.pool.lease, (reason) => new ReadFailure({ reason }))
 	const statements = yield* Effect.fromResult(made(session))
-	const outcomes = yield* Effect.mapError(
-		runFramed(
-			session,
-			{ ...frame, prologue: ctx.prologue, immediate: nothingImmediate, advice },
-			Arr.map(statements, (e) => e.statement)
-		),
-		asReadFailure
+	const outcomes = yield* runFramed(
+		session,
+		{ ...frame, prologue: ctx.prologue, immediate: nothingImmediate, advice },
+		Arr.map(statements, (e) => e.statement)
+	).pipe(
+		Effect.tapError(() => Effect.sync(() => session.retire())),
+		Effect.mapError(asReadFailure)
 	)
 	return yield* Effect.fromResult(decodedPlans(statements, outcomes, decode))
 }, Effect.scoped)
@@ -142,9 +162,12 @@ const plansOf = Effect.fn("plansOf")(function* <P>(
  * A read call's one statement, the one its once and watch send (reader/stream.ts ReadCall), planned by `planning`: its
  * rows go to an intake no flight reads, since a plan answers its EXPLAIN alone.
  */
-const readStatement = (call: ReadCall, planning: Planning): Effect.Effect<Explained, ReadError> =>
+const readStatement = (
+	call: ReadCall,
+	planning: Planning
+): Effect.Effect<ReadonlyArray<Explained>, ReadError> =>
 	Effect.mapBoth(call.open(unread), {
-		onSuccess: (opened) => planned(opened.statement, planning),
+		onSuccess: (opened) => planning(opened.statement),
 		onFailure: (reason) => new ReadFailure({ reason })
 	})
 
@@ -152,39 +175,41 @@ const readStatement = (call: ReadCall, planning: Planning): Effect.Effect<Explai
 const unread = (): void => undefined
 
 /**
- * A read call's statement, the one its once and watch send, its estimates planned in one rolled-back read-only
- * transaction (see the header).
+ * A read call's statement, the one its once and watch send, its generic plan's estimates in one rolled-back
+ * read-only transaction (see the header).
  */
 export const explainRead = (
 	ctx: ServedDbContext,
 	installed: ServedTables,
 	call: ReadCall
 ): Effect.Effect<ReadonlyArray<StatementPlan>, ReadError> =>
-	Effect.flatMap(readStatement(call, explainOf), (statement) =>
+	Effect.flatMap(readStatement(call, planned), (statements) =>
 		plansOf(
 			ctx,
 			readFrame,
 			call.advice,
-			() => Result.succeed([statement]),
-			(name, cell) => Result.map(decodePlan(cell, installed), (plan) => ({ statement: name, plan }))
+			() => Result.succeed(statements),
+			(name, cell) =>
+				Result.map(decodePlan(cell, installed), (plan) => ({ statement: name, ...plan }))
 		)
 	)
 
 /**
- * A read call's statement run under EXPLAIN ANALYZE in one rolled-back read-only transaction: what each node did beside
- * its estimates, and the statement's planning and execution times.
+ * A read call's statement, its generic plan run under EXPLAIN ANALYZE with the call's values in one rolled-back
+ * read-only transaction (see the header): what each node did beside its estimates, the planning, and the execution's
+ * time.
  */
 export const explainReadAnalyzed = (
 	ctx: ServedDbContext,
 	installed: ServedTables,
 	call: ReadCall
 ): Effect.Effect<ReadonlyArray<ExecutedStatement>, ReadError> =>
-	Effect.flatMap(readStatement(call, explainAnalyzeOf), (statement) =>
+	Effect.flatMap(readStatement(call, analyzed), (statements) =>
 		plansOf(
 			ctx,
 			readFrame,
 			call.advice,
-			() => Result.succeed([statement]),
+			() => Result.succeed(statements),
 			(name, cell) =>
 				Result.map(decodeExecuted(cell, installed), (executed) => ({
 					statement: name,
@@ -222,16 +247,16 @@ export const explainChange = (
 					onFailure: (reason) => new ReadFailure({ reason }),
 					onSuccess: (writes) => [
 						...recordedNothing(entry.program),
-						...Arr.map(Arr.zip(writes.sent, writes.statements), ([sent, statement]): Explained =>
-							sent.part === "fill" ? { kind: "run", statement } : planned(statement, explainOf)
+						...Arr.flatMap(writes.statements, (statement, at): ReadonlyArray<Explained> =>
+							writes.sent[at]?.part === "fill" ? [{ kind: "run", statement }] : planned(statement)
 						),
-						...Arr.map(backs, (s) => planned(s, explainOf))
+						...Arr.flatMap(backs, planned)
 					]
 				}
 			)
 		}
 		return plansOf(ctx, changeFrame, entry.program.advice, explainedOf, (statement, cell) =>
-			Result.map(decodePlan(cell, installed), (plan) => ({ statement, plan }))
+			Result.map(decodePlan(cell, installed), (plan) => ({ statement, ...plan }))
 		)
 	})
 
