@@ -28,6 +28,7 @@
 	"scripts": {
 		"prepare": "effect-tsgo patch",
 		"types": "toolchain-turbo run typecheck --filter=./packages/* --filter=//",
+		"lint": "toolchain-turbo run oxlint --filter=./packages/* --filter=// --continue=dependencies-successful",
 		"check": "toolchain-turbo run typecheck workspace-gate oxlint format dead-code architecture dedupe load runtime-gate benchmark --filter=./packages/* --filter=// --continue=dependencies-successful",
 		"release": "scripts/release.sh",
 		"kills": "scripts/kills.sh",

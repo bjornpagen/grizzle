@@ -1210,7 +1210,7 @@ The repository is a pnpm workspace:
 
 ### Testing
 
-- **Per change:** `pnpm types`, `pnpm oxlint`, `pnpm format`, `pnpm dead-code`, and targeted properties
+- **Per change:** `pnpm types`, `pnpm lint`, `pnpm format`, `pnpm dead-code`, and targeted properties
   (`pnpm test:properties <paths>`).
 - **Full suites:** `pnpm test` (unit + types), `pnpm test:network` (PostgreSQL 19 + concurrency schedules), and
   `pnpm release` (both tiers under the release seed).
