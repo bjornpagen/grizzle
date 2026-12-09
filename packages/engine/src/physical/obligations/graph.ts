@@ -22,6 +22,7 @@ import {
 } from "#compiler/ir/products.ts"
 import {
 	type ObjectName,
+	type OperandSelect,
 	type QualifiedFunctionRef,
 	type SqlStatement,
 	stubBody
@@ -30,6 +31,7 @@ import {
 	type AstHooks,
 	identityHooks,
 	type NameSpace,
+	transformQuery,
 	transformStatement
 } from "#compiler/sql/transform.ts"
 
@@ -147,6 +149,98 @@ const namedIn: Readonly<Record<QualifiedKind, ReadonlyArray<NameSpace>>> = {
 const nameKey = (namespace: NameSpace, schema: string, name: string): string =>
 	`${namespace}\u0000${schema}\u0000${name}`
 
+/** A schema's name as a statement names it, the schema of a name it qualifies, apart from every object's (nameKey). */
+const schemaKey = (schema: string): string => `schema\u0000${schema}`
+
+/**
+ * The names a statement names the object `ident` by (nameKey, schemaKey): a schema's own, an object of a qualified kind's
+ * in each namespace a statement names it in (namedIn), and none for any other, which no statement names by a name of a
+ * schema.
+ */
+export const namesOf = (ident: string): ReadonlyArray<string> => {
+	const parsed = parseIdent(ident)
+	switch (parsed.kind) {
+		case "schema":
+			return [schemaKey(parsed.name)]
+		case "domain":
+		case "type":
+		case "table":
+		case "view":
+		case "index":
+		case "statistics":
+		case "function":
+		case "rowSecurity":
+		case "replicaIdentity":
+			return namedIn[parsed.kind].map((namespace) => nameKey(namespace, parsed.schema, parsed.name))
+		case "extension":
+		case "role":
+		case "membership":
+		case "privileges":
+		case "publication":
+		case "column":
+		case "constraint":
+		case "trigger":
+		case "policy":
+		case "other":
+			return []
+	}
+}
+
+/** The hooks of a walk that hands `named` every name it meets (sql/transform.ts AstHooks), an object's in its namespace
+ * and then its schema's: each object name, each named type and each qualified function. */
+const namingHooks = (named: (name: string) => void): AstHooks => {
+	const object = (namespace: NameSpace, schema: string, name: string): void => {
+		named(nameKey(namespace, schema, name))
+		named(schemaKey(schema))
+	}
+	return {
+		...identityHooks,
+		objectName: (n: ObjectName, namespace: NameSpace): ObjectName => {
+			object(namespace, n.schema, n.name)
+			return n
+		},
+		typeRef: (t: TypeRef): TypeRef => {
+			if (t.kind === "named") {
+				object("type", t.schema, t.name)
+			}
+			return t
+		},
+		functionRef: (f: QualifiedFunctionRef): QualifiedFunctionRef => {
+			object("function", f.schema, f.name)
+			return f
+		}
+	}
+}
+
+/**
+ * Every name `s` names, as PostgreSQL resolves it when it runs it, in the order sql/transform.ts walks them (namesOf's
+ * spelling): an object's name in its namespace, a table's, a view's row type among them, a named type a column, a cast
+ * or a literal names, a qualified function, each followed by its schema's, a PL/pgSQL function by its header alone,
+ * whose body PostgreSQL resolves only as it runs.
+ */
+export const statementNames = (s: SqlStatement): ReadonlyArray<string> => {
+	const names: Array<string> = []
+	transformStatement(
+		s.kind === "createFunction" && s.language === "plpgsql" ? { ...s, body: stubBody } : s,
+		namingHooks((name) => {
+			names.push(name)
+		})
+	)
+	return names
+}
+
+/** Every name a query names, as statementNames spells a statement's. */
+export const queryNames = (q: OperandSelect): ReadonlyArray<string> => {
+	const names: Array<string> = []
+	transformQuery(
+		q,
+		namingHooks((name) => {
+			names.push(name)
+		})
+	)
+	return names
+}
+
 /** An object of a manifest by its identity (the `<kind>:<names>` key) and its statements. */
 interface Stated {
 	readonly ident: string
@@ -161,83 +255,31 @@ interface Edge {
 
 /**
  * The edges of what each object of `of` names among `objects`: `from` each other object of `objects` a statement of
- * `to` names, as PostgreSQL resolves the statement when it runs it, by every name sql/transform.ts walks (an object's
- * name in its namespace, a table's, a view's row type among them, a named type a column, a
- * cast or a literal names, a qualified function) and the schema of each, a PL/pgSQL function by its header alone.
- * PostgreSQL resolves each such name as it creates the object, so each named object is one it is created after,
- * whatever the object's addition states: a table whose CHECK casts a literal to a roster's bits domain, which no column
- * of it is typed by, is created after the domain. The one source of the edges no addition states, which the install
- * order reads (ObligationGraph order) and every manifest records (deploy/snapshot/build.ts targetState).
+ * `to` names (statementNames), as PostgreSQL resolves the statement when it runs it, by each name the object stands
+ * under (namesOf). PostgreSQL resolves each such name as it creates the object, so each named object is one it is
+ * created after, whatever the object's addition states: a table whose CHECK casts a literal to a roster's bits domain,
+ * which no column of it is typed by, is created after the domain. The one source of the edges no addition states, which
+ * the install order reads (ObligationGraph order) and every manifest records (deploy/snapshot/build.ts targetState).
  */
 export const namedEdges = (
 	objects: ReadonlyArray<Stated>,
 	of: ReadonlyArray<Stated>
 ): ReadonlyArray<Edge> => {
-	const schemas = new Map<string, string>()
 	const byName = new Map<string, string>()
 	for (const o of objects) {
-		const ident = parseIdent(o.ident)
-		switch (ident.kind) {
-			case "schema":
-				schemas.set(ident.name, o.ident)
-				break
-			case "domain":
-			case "type":
-			case "table":
-			case "view":
-			case "index":
-			case "statistics":
-			case "function":
-			case "rowSecurity":
-			case "replicaIdentity":
-				for (const namespace of namedIn[ident.kind]) {
-					byName.set(nameKey(namespace, ident.schema, ident.name), o.ident)
-				}
-				break
-			case "extension":
-			case "role":
-			case "membership":
-			case "privileges":
-			case "publication":
-			case "column":
-			case "constraint":
-			case "trigger":
-			case "policy":
-			case "other":
-				break
+		for (const name of namesOf(o.ident)) {
+			byName.set(name, o.ident)
 		}
 	}
 	return of.flatMap((o) => {
 		const from = new Set<string>()
-		const named = (namespace: NameSpace, schema: string, name: string): void => {
-			for (const ident of [byName.get(nameKey(namespace, schema, name)), schemas.get(schema)]) {
+		for (const s of o.ddl) {
+			for (const name of statementNames(s)) {
+				const ident = byName.get(name)
 				if (ident !== undefined && ident !== o.ident) {
 					from.add(ident)
 				}
 			}
-		}
-		const hooks: AstHooks = {
-			...identityHooks,
-			objectName: (n: ObjectName, namespace: NameSpace): ObjectName => {
-				named(namespace, n.schema, n.name)
-				return n
-			},
-			typeRef: (t: TypeRef): TypeRef => {
-				if (t.kind === "named") {
-					named("type", t.schema, t.name)
-				}
-				return t
-			},
-			functionRef: (f: QualifiedFunctionRef): QualifiedFunctionRef => {
-				named("function", f.schema, f.name)
-				return f
-			}
-		}
-		for (const s of o.ddl) {
-			transformStatement(
-				s.kind === "createFunction" && s.language === "plpgsql" ? { ...s, body: stubBody } : s,
-				hooks
-			)
 		}
 		return [...from].map((f) => ({ from: f, to: o.ident }))
 	})

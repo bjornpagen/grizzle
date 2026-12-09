@@ -257,11 +257,12 @@ deploy.
   ones, replaces and validates every CHECK that reads them, gives every generated field that reads them its new
   expression (`SET EXPRESSION`), and drops the old ones `RESTRICT`, so PostgreSQL refuses a migration that missed a
   reader. `SET EXPRESSION` checks every constraint over its field against the new values in its own statement, so a
-  CHECK, key or unique index over the field that the target defines otherwise, or that reads a field the backfill
-  draws again, is dropped before it and added again after it. A rule over closed relations alone, new or with changed closed rows, runs as its violation query at the start
-  of the migration's first file, refusing the migration before it changes anything. A key holding slots reads its
-  owners' counts, never its slot roster's size: a changed count replaces its counts' and rows' constants and its
-  owners' bases where they move, and a grown or renamed slot roster replaces none.
+  CHECK, key or unique index over the field that the target defines otherwise, or that reads a field the backfill draws
+  again, is dropped before it and added again after it. A rule over closed relations alone, new or with changed closed
+  rows, runs as its violation query in the migration's first file, once the schema and the constants it reads stand,
+  refusing the migration in that file's transaction, so nothing it changed stands. A key holding slots reads its owners'
+  counts, never its slot roster's size: a changed count replaces its counts' and rows' constants and its owners' bases
+  where they move, and a grown or renamed slot roster replaces none.
 - **A family added to stored rows is backfilled** by SQL over those rows, in the migration that adds it: each member's
   index in its member key's order, each count, each fold's running values in index order, and a tree's intervals. So
   is every value whose filler changes: a fold that steps over another field, a copy that reads another field, a family

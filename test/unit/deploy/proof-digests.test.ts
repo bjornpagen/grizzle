@@ -280,7 +280,7 @@ export const theReplayCreatesEveryObjectAStatementNamesBeforeIt = property.exhau
 		kills: [
 			{
 				file: "packages/engine/src/physical/obligations/graph.ts",
-				original: '\t\t\t\t\tnamed("type", t.schema, t.name)\n',
+				original: '\t\t\t\tobject("type", t.schema, t.name)\n',
 				replacement: "",
 				why: "An object is created after no type a cast or a literal of its statements names, so a table whose CHECK casts to a set's domain, which no column of it is typed by, is replayed without the domain, and PostgreSQL refuses the cast (42704): S7's drift check on qti's attribute."
 			}

@@ -222,7 +222,7 @@ export const aLibraryFunctionIsInstalledExactlyWhereAPersistentExpressionCallsIt
 				},
 				{
 					file: "packages/engine/src/physical/obligations/graph.ts",
-					original: '\t\t\t\tnamed("function", f.schema, f.name)\n',
+					original: '\t\t\tobject("function", f.schema, f.name)\n',
 					replacement: "",
 					why: "A declared domain that calls the function does not wait for it, so a migration may drop the function before it."
 				}

@@ -63,9 +63,10 @@ const alteredIn = (
 
 /**
  * Every catalog object `s` creates that the drift check describes, by its manifest identity, every statement kind
- * decided here, so a new kind is a type error until it is.
+ * decided here, so a new kind is a type error until it is: what the rules here hold, and what a migration's step that
+ * names an object waits for (deploy/diff/diff.ts namedOrder).
  */
-const createdIdents = (s: SqlStatement): ReadonlyArray<string> => {
+export const createdIdents = (s: SqlStatement): ReadonlyArray<string> => {
 	switch (s.kind) {
 		case "createSchema":
 			return [namedIdent("schema", s.name)]

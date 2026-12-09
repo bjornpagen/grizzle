@@ -307,7 +307,7 @@ export const driftReplaysTheDomainAnUnprovenTablesCastNames = property.exhaust(
 		kills: [
 			{
 				file: "packages/engine/src/physical/obligations/graph.ts",
-				original: '\t\t\t\t\tnamed("type", t.schema, t.name)\n',
+				original: '\t\t\t\tobject("type", t.schema, t.name)\n',
 				replacement: "",
 				why: "An object is created after no type a cast or a literal of its statements names, so the unproven table is replayed without the bits domain its cast names, and PostgreSQL refuses the replay (42704): S7's drift check on qti's attribute."
 			}

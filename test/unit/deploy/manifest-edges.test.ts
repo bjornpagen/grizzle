@@ -114,7 +114,7 @@ export const everyObjectAStatementNamesIsOneItsEdgesCreateItAfter = property.exp
 	kills: [
 		{
 			file: "packages/engine/src/physical/obligations/graph.ts",
-			original: '\t\t\t\t\tnamed("type", t.schema, t.name)\n',
+			original: '\t\t\t\tobject("type", t.schema, t.name)\n',
 			replacement: "",
 			why: "No edge runs from a type a cast or a literal names, so a table whose CHECK casts to a set's bits domain, which no column of it is typed by, is created after no edge of the domain, and every reader of the edges (the replay among them) may build the table without it."
 		}

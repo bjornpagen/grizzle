@@ -139,7 +139,15 @@ import { type InlineSubcommand, notInline, wholeTable } from "#compiler/physical
 import { fillStatement } from "#compiler/physical/derived/objects.ts"
 import { targetKey, touchedTargets } from "#compiler/physical/install/comments.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { namedIdent, parseIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
+import { createdIdents } from "#compiler/physical/obligations/created.ts"
+import {
+	namedIdent,
+	namesOf,
+	parseIdent,
+	qualifiedIdent,
+	queryNames,
+	statementNames
+} from "#compiler/physical/obligations/graph.ts"
 import { rostersOf, type SealedUnit } from "#compiler/schema/own.ts"
 import {
 	addedColumn,
@@ -609,6 +617,111 @@ interface Target {
 
 /** The run order of the steps: by slot, then (the sort being stable) as drafted. */
 const stepOrder: Comparator<Step> = mapInput(compareNumbers, (s: Step) => slots.indexOf(s.slot))
+
+/** The statement kinds that take an object away, each of which names what it takes, never what it needs: what it drops
+ * stands already or, under IF EXISTS before a rerun's concurrent build, may not. */
+const removals: ReadonlySet<SqlStatement["kind"]> = new Set([
+	"drop",
+	"dropIndex",
+	"dropFunction",
+	"dropTrigger",
+	"dropPolicy",
+	"dropPublication"
+])
+
+/** What a draft names, as PostgreSQL resolves it when the step runs (graph.ts statementNames, queryNames): its
+ * statements' names but a removal's, a law's violation query's, a fill's table and its schema; a roster's zones, each
+ * read as a time zone, name none. */
+const namedBy = (d: Draft): ReadonlyArray<string> => {
+	switch (d.kind) {
+		case "statement":
+		case "alteration":
+		case "loss":
+		case "confirm":
+			return draftedStatements(d).flatMap((s) => (removals.has(s.kind) ? [] : statementNames(s)))
+		case "violation":
+			return queryNames(d.query)
+		case "fill":
+			return [
+				...namesOf(qualifiedIdent("table", d.table.schema, d.table.name)),
+				...namesOf(namedIdent("schema", d.table.schema))
+			]
+		case "zones":
+			return []
+	}
+}
+
+/** What a draft creates, by each name it stands under (graph.ts namesOf): each object its statements create
+ * (physical/obligations/created.ts createdIdents). */
+const createdBy = (d: Draft): ReadonlyArray<string> =>
+	draftedStatements(d).flatMap((s) => createdIdents(s).flatMap(namesOf))
+
+/**
+ * `steps`, in run order (stepOrder), each after every step that creates what it names (namedBy, createdBy): a law's
+ * check over closed relations alone, drafted first in Setup, runs once the constants its query calls stand, and the
+ * schema they lie in, which a fresh installation's Setup creates after it. A name the previous installation holds
+ * (`held`, graph.ts namesOf) stands from the start; a step that names any other waits for the first step that creates
+ * it, if one does. The steps keep their order but where one waits, in Kahn's order with the first ready step taking each
+ * place: a plan whose every step names only what stands before it keeps its order, and a step that waits runs just after
+ * the last step it waits for. A wait on a step of a later slot, which no place in its own slot meets, is an internal
+ * compiler error, and so is a cycle of waits.
+ */
+const namedOrder = (steps: ReadonlyArray<Step>, held: ReadonlySet<string>): ReadonlyArray<Step> => {
+	const creators = new Map<string, number>()
+	steps.forEach((step, at) => {
+		for (const name of createdBy(step.draft)) {
+			if (!creators.has(name)) {
+				creators.set(name, at)
+			}
+		}
+	})
+	/** Each step's count of the steps it waits for that are not yet placed, and the steps that wait for it. */
+	const waits = steps.map(() => 0)
+	const readers = steps.map((): Array<number> => [])
+	steps.forEach((step, at) => {
+		const on = new Set<number>()
+		for (const name of namedBy(step.draft)) {
+			const creator = creators.get(name)
+			if (creator === undefined || creator === at || held.has(name)) {
+				continue
+			}
+			const by = defined(steps[creator], "the step that creates a name")
+			if (creator > at && by.slot !== step.slot) {
+				defect(
+					`a step of ${step.slot} names what a step of the later ${by.slot} creates first, so no place in its slot runs it after`
+				)
+			}
+			on.add(creator)
+		}
+		for (const creator of on) {
+			defined(readers[creator], "the steps that wait for a step").push(at)
+		}
+		waits[at] = on.size
+	})
+	const order: Array<Step> = []
+	/** The steps the scan passed while they waited and that wait for none since, in their order. */
+	const ready: Array<number> = []
+	let next = 0
+	while (order.length < steps.length) {
+		while (ready.length === 0 && next < steps.length && waits[next] !== 0) {
+			next += 1
+		}
+		const at = ready.shift() ?? next
+		if (at === next) {
+			next += 1
+		}
+		order.push(steps[at] ?? defect("the steps' waits close a cycle"))
+		for (const reader of defined(readers[at], "the steps that wait for a step")) {
+			const left = defined(waits[reader], "a step's waits") - 1
+			waits[reader] = left
+			if (left === 0 && reader < next) {
+				const after = ready.findIndex((r) => r > reader)
+				ready.splice(after === -1 ? ready.length : after, 0, reader)
+			}
+		}
+	}
+	return order
+}
 
 const roleDefaultText = (s: SqlStatement) => canonicalTextOf(s)
 
@@ -1594,12 +1707,18 @@ class Differ {
 		return { steps: this.orderedSteps(), swaps: this.swaps, keptViews: this.keptViews() }
 	}
 
+	/** The plan's steps in run order (stepOrder), each after every step that creates what it names, every name the
+	 * previous installation holds standing from the start (namedOrder). */
 	orderedSteps(): ReadonlyArray<Step> {
-		return this.drafted().toSorted(stepOrder)
+		return namedOrder(
+			this.drafted().toSorted(stepOrder),
+			new Set([...this.prev.keys()].flatMap(namesOf))
+		)
 	}
 
-	/** The checks of the laws that read closed relations alone (violation.ts MigrationCheck), first in Setup, so they run
-	 * in the transaction of the folder's first change and a violation leaves the catalog and the ledger as they were:
+	/** The checks of the laws that read closed relations alone (violation.ts MigrationCheck), first in Setup, each run
+	 * once the constants and the schema its query names stand (namedOrder), so they run in the transaction of the
+	 * folder's first change and a violation leaves the catalog and the ledger as they were:
 	 * each law's violation query over the rows the target states, raising with the law's identity when it returns a
 	 * row. A law is checked exactly when the previous snapshot does not record its check as it is, so a law that is new,
 	 * or whose rows changed, is checked once, and a regenerate checks nothing. */
@@ -5146,7 +5265,8 @@ const worldChangesOf = (
  * - A closed relation's rows: its constant is content-addressed, so a change is a new constant (Setup) and each table
  *   CHECK that reads it is re-pointed, NOT VALID (structure) then validated (validate), the old one dropped RESTRICT. A
  *   law that reads closed relations alone is discharged by the migration that states them: its violation query runs
- *   first in Setup, raising with the law's identity when the rows break it (migrationChecks).
+ *   first in Setup, once the constants and the schema it names stand, raising with the law's identity when the rows
+ *   break it (migrationChecks).
  * - Changing a domain predicate: the domain's one constraint replaced in place under its name, dropped and added NOT
  *   VALID (structure), then validated (validate). A text pattern's domain is named by its pattern, so changing a
  *   field's pattern changes its type to the new pattern's domain, which holds the old one's values: a conversion by
