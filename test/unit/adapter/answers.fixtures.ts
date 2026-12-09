@@ -318,7 +318,7 @@ export const unionWindowProgram = compiledPageRuntime({
 }).artifact.requests.first
 
 /** A union window case: the ids each heading group holds, the window's size, and what is planted in group 0's answer. */
-export interface UnionCase {
+interface UnionCase {
 	readonly ids: ReadonlyArray<number>
 	readonly high: ReadonlyArray<boolean>
 	readonly size: number
