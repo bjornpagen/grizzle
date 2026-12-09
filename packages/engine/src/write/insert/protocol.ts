@@ -486,7 +486,7 @@ export const buildInsert = <T extends StatementText>(
 		const [firstStamp, ...moreStamps] = spec.stamps
 		/** The input's read with the key generations it leaves out (keyGeneratedRead), under `name`. */
 		const generated = (name: string, columns: FieldColumns<string>): readonly [Cte, Cte] =>
-			keyGeneratedRead(w, supply, relation, read.select, carriedInputs, { name, columns })
+			keyGeneratedRead(w, supply, relation, read.select, carriedInputs, [], { name, columns })
 		/** The fields the read holds before any stamp: the carried ones and the key generations computed over them. */
 		const readFields = [...carriedFields, ...generations]
 		const readCtes = ((): [Cte, ...Array<Cte>] => {

@@ -23,7 +23,6 @@ import type {
 	Delete,
 	Expr,
 	FromItem,
-	OperandSelect,
 	StatementText
 } from "#compiler/sql/ast.ts"
 import {
@@ -34,10 +33,7 @@ import {
 	cte,
 	cteRef,
 	operandSelect,
-	provedCore,
-	select,
 	setOp,
-	target,
 	targetAs
 } from "#compiler/sql/build.ts"
 import { internal, namedBody, type NameSupply } from "#compiler/sql/naming.ts"
@@ -47,6 +43,7 @@ import { statedKey } from "#compiler/write/family/keyset.ts"
 import {
 	inputNeeds,
 	inputSharing,
+	keyGeneratedRead,
 	readOperand,
 	uncarriedKeyGenerations,
 	type WriteInput
@@ -61,7 +58,6 @@ import {
 	keyFirst,
 	type ModifyingStatement,
 	ownBuild,
-	requestedValue,
 	returnedColumn,
 	returnedRows,
 	type WriteContext,
@@ -275,10 +271,7 @@ const buildDelete = <T extends StatementText>(
 			{ r2, r3, returned },
 			{
 				leading: isNonEmpty(generations)
-					? keyGeneratedLeading(w, supply, relation, {
-							body: operandSelect(body),
-							compared: comparedInputs,
-							signs,
+					? keyGeneratedRead(w, supply, relation, operandSelect(body), comparedInputs, signs, {
 							name: r1,
 							columns: inputs
 						})
@@ -326,53 +319,6 @@ const collidingAtKey = (
 			col(held, range.column)
 		)
 	)
-}
-
-/**
- * A deletion's input with the key generations its facts leave out (input.ts uncarriedKeyGenerations), as two CTEs: the
- * read `body` under a name of its own, its compared columns then its zero signs, and `name` reading it again beside each
- * key generation over the compared fields it reads (insert/statement.ts requestedValue), so the deletion reaches its
- * target at its whole primary key. The second reads the first's every column, a set's whole heading, so it is keyed.
- */
-const keyGeneratedLeading = (
-	w: WriteContext,
-	supply: NameSupply,
-	relation: RelationInfo,
-	read: {
-		readonly body: OperandSelect
-		readonly compared: FieldColumns<string>
-		readonly signs: ReadonlyArray<string>
-		readonly name: string
-		readonly columns: FieldColumns<string>
-	}
-): ReadonlyArray<Cte> => {
-	const scanned = supply.relation(internal("compared input"))
-	const value = requestedValue(
-		w,
-		relation,
-		read.compared.pairs.map((p) => p.field),
-		(f) => col(scanned, read.compared.of(f))
-	)
-	return [
-		cte(scanned, namedBody(read.body, [...read.compared.columns, ...read.signs])),
-		cte(
-			read.name,
-			namedBody(
-				select(
-					provedCore(
-						"keyed",
-						[
-							...read.columns.pairs.map((p) => target(value(p.field))),
-							...read.signs.map((c) => target(col(scanned, c)))
-						],
-						[cteRef(scanned)],
-						undefined
-					)
-				),
-				[...read.columns.columns, ...read.signs]
-			)
-		)
-	]
 }
 
 /** Exact deletions and the deletion a put implies.

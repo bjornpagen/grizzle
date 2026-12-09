@@ -34,6 +34,7 @@ import type {
 	Expr,
 	FromItem,
 	OperandCore,
+	OperandSelect,
 	Select,
 	SetCore,
 	StatementText,
@@ -509,36 +510,41 @@ export const uncarriedKeyGenerations = (
 
 /**
  * An input's read `read` with the key generations it leaves out, `generations`, as two CTEs: the read under a name of
- * its own, its columns `carried`, and `into.name` reading it again beside each key generation, its generation over the
- * carried fields it reads (statement.ts requestedValue), the value the host fills on a slot's facts and the key's CHECK
- * holds, so every statement over the input reads each fact's whole key, its key generations among it, as it reads a
- * slot's. The second reads the first's every column, a set's whole heading, so it is keyed.
+ * its own, its columns `carried` then the columns `passed`, and `into.name` reading it again beside each key
+ * generation, its generation over the carried fields it reads (statement.ts requestedValue), the value the host fills
+ * on a slot's facts and the key's CHECK holds, then each passed column as it is, an exact deletion's zero signs
+ * (`readOperand`), so every statement over the input reads each fact's whole key, its key generations among it, as it
+ * reads a slot's. The second reads the first's every column, a set's whole heading, so it is keyed.
  */
 export const keyGeneratedRead = (
 	w: WriteContext,
 	supply: NameSupply,
 	relation: RelationInfo,
-	read: Select,
+	read: Select | OperandSelect,
 	carried: FieldColumns<string>,
+	passed: ReadonlyArray<string>,
 	into: { readonly name: string; readonly columns: FieldColumns<string> }
 ): readonly [Cte, Cte] => {
 	const scanned = supply.relation({ kind: "internal", purpose: "carried input" })
 	const fields = carried.pairs.map((p) => p.field)
 	const value = requestedValue(w, relation, fields, (f) => col(scanned, carried.of(f)))
 	return [
-		cte(scanned, namedBody(read, namesOrUnit(carried.columns))),
+		cte(scanned, namedBody(read, namesOrUnit([...carried.columns, ...passed]))),
 		cte(
 			into.name,
 			namedBody(
 				select(
 					provedCore(
 						"keyed",
-						into.columns.pairs.map((p) => target(value(p.field))),
+						[
+							...into.columns.pairs.map((p) => target(value(p.field))),
+							...passed.map((c) => target(col(scanned, c)))
+						],
 						[cteRef(scanned)],
 						undefined
 					)
 				),
-				into.columns.columns
+				[...into.columns.columns, ...passed]
 			)
 		)
 	]

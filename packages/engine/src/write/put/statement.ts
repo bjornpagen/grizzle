@@ -250,7 +250,7 @@ const putHead = (w: WriteContext, spec: PutSpec, supply: NameSupply, at: string)
 	const inCol = (f: LawField): Expr => col(r1, inputs.of(f))
 	const ctes: [Cte, ...Array<Cte>] = isNonEmpty(generations)
 		? [
-				...keyGeneratedRead(w, supply, relation, read.select, carriedInputs, {
+				...keyGeneratedRead(w, supply, relation, read.select, carriedInputs, [], {
 					name: r1,
 					columns: inputs
 				})
