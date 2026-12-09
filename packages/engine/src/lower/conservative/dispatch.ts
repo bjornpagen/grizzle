@@ -40,7 +40,6 @@ import { takeLowering } from "#compiler/lower/conservative/take/index.ts"
 import { unionLowering } from "#compiler/lower/conservative/union/index.ts"
 import { approximateNearestLowering } from "#compiler/lower/conservative/vector/index.ts"
 import { windowLowering } from "#compiler/lower/conservative/window/index.ts"
-import { copyClassesOf } from "#compiler/lower/optimize/cte-policy/index.ts"
 import type { OperandSelect } from "#compiler/sql/ast.ts"
 
 /**
@@ -161,17 +160,16 @@ const sharedOf = (cx: LowerContext, root: RelNode, outer: Frames): ReadonlySet<R
 	const holdable = (n: RelNode): boolean =>
 		defined(open.get(n), "the open recursions of a node in the postorder").size === 0 &&
 		[...cx.scopeOf(n).outer.keys()].every((id) => !inside.has(id))
-	const classOf = copyClassesOf(cx.dag, cx.narrowing)
 	/** Each class's copies the walk meets, and the copy it meets last, consumers first, past every copy's consumers. */
 	const copies = new Map<RelNode, Array<RelNode>>()
 	for (const node of order) {
-		copies.getOrInsertComputed(classOf(node), () => []).push(node)
+		copies.getOrInsertComputed(cx.copyFirst(node), () => []).push(node)
 	}
-	const lowered = new Map<RelNode, Lowerings>([[classOf(root), "once"]])
+	const lowered = new Map<RelNode, Lowerings>([[cx.copyFirst(root), "once"]])
 	const shared = new Set<RelNode>()
 	for (const node of order.toReversed()) {
-		const all = defined(copies.get(classOf(node)), "a node's class among the walk's")
-		const counted = lowered.get(classOf(node))
+		const all = defined(copies.get(cx.copyFirst(node)), "a node's class among the walk's")
+		const counted = lowered.get(cx.copyFirst(node))
 		if (node !== all[0] || counted === undefined || all.some((c) => readOutside(c))) {
 			continue
 		}
@@ -183,7 +181,7 @@ const sharedOf = (cx: LowerContext, root: RelNode, outer: Frames): ReadonlySet<R
 		}
 		const times = shares ? "once" : counted
 		for (const input of loweredInputs(node)) {
-			lowered.set(classOf(input), lowered.has(classOf(input)) ? "many" : times)
+			lowered.set(cx.copyFirst(input), lowered.has(cx.copyFirst(input)) ? "many" : times)
 		}
 	}
 	return shared
@@ -217,13 +215,8 @@ const owned = (node: RelNode, cx: LowerContext, env: Env, frame: ShareFrame): Op
  * use, its body lowered where `home`'s root was.
  */
 const sharedRead = (node: RelNode, cx: LowerContext, home: ShareFrame): OperandSelect =>
-	cteAtFirstUse(
-		cx,
-		node,
-		home.table,
-		copyClassesOf(cx.dag, cx.narrowing)(node),
-		"MATERIALIZED",
-		() => owned(node, home.cx.withSharing(home), home.env, home)
+	cteAtFirstUse(cx, node, home.table, cx.copyFirst(node), "MATERIALIZED", () =>
+		owned(node, home.cx.withSharing(home), home.env, home)
 	)
 
 /**

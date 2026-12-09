@@ -64,7 +64,11 @@ import type {
 	RelationParamSlot,
 	ScalarParamSlot
 } from "#compiler/lower/conservative/types.ts"
-import { heldAtLeftKeys, semiJoinDriven } from "#compiler/lower/optimize/cte-policy/index.ts"
+import {
+	copyClassesOf,
+	heldAtLeftKeys,
+	semiJoinDriven
+} from "#compiler/lower/optimize/cte-policy/index.ts"
 import { inPartition } from "#compiler/lower/shapes/take/partition.ts"
 import { columnType, namedColumn } from "#compiler/runtime/lower/columns.ts"
 import { namesOrUnit } from "#compiler/runtime/lower/tree.ts"
@@ -917,6 +921,8 @@ interface Shared {
 	readonly evaluationKeys: Lazy<EvaluationKeys>
 	/** What the lowering asks of the DAG about a node beside the node (dag-index.ts DagIndex), made at the first question. */
 	readonly index: Lazy<DagIndex>
+	/** Each node's class of copies' first node (cte-policy copyClassesOf), worked out at the first question. */
+	readonly copies: Lazy<(node: RelNode) => RelNode>
 	/** How many nodes the builds of `index` visited, summed over every build. */
 	indexVisits: number
 }
@@ -1234,6 +1240,7 @@ export class LowerContext {
 			fieldNumbers: new FieldNumbers(),
 			evaluationKeys: new Lazy(),
 			index: new Lazy(),
+			copies: new Lazy(),
 			indexVisits: 0
 		}
 		this.#scope = {
@@ -1818,6 +1825,14 @@ export class LowerContext {
 			(e): e is Extract<ScalarExpr, { readonly kind: "column" }> =>
 				e.kind === "column" && !labels.has(e.column.node)
 		)
+	}
+
+	/**
+	 * The first node of `node`'s class of copies (cte-policy copyClassesOf, rule 3d), over the DAG whole as its sources
+	 * are read through the narrowing, worked out once for the lowering at the first question.
+	 */
+	copyFirst(node: RelNode): RelNode {
+		return this.#shared.copies.read(() => copyClassesOf(this.dag, this.narrowing))(node)
 	}
 
 	/**

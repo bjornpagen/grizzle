@@ -2296,30 +2296,28 @@ const copyClasses = (
 const behindItsBoundary = (): Realization => "distinct"
 const everyRowsASet = (): string => "set"
 
-/** Each DAG's classes' first nodes behind their set boundaries by its narrowing (copyClassesOf), while both live. */
-const firstsOf = new WeakMap<Narrowing, WeakMap<ValidDag, (node: RelNode) => RelNode>>()
-
 /**
  * Each node's class of copies' first node (copyClasses, rule 3d), over `dag` whole, its sources read through `narrowing`
  * (ir/narrowing.ts Narrowing), every node standing behind its set boundary, so every copy of a share key delivers its
  * one set: the classes a lowering that shares no node by the policy reads (lower/conservative dispatch), so a copy is
- * one shared node under one definition of the classes wherever a statement is printed.
+ * one shared node under one definition of the classes wherever a statement is printed. Worked out once for the
+ * lowering that asks it (lower/conservative/context.ts LowerContext copyFirst).
  */
-export const copyClassesOf = (dag: ValidDag, narrowing: Narrowing): ((node: RelNode) => RelNode) =>
-	firstsOf
-		.getOrInsertComputed(narrowing, () => new WeakMap())
-		.getOrInsertComputed(dag, () => {
-			const d = analyzeDemand(dag, noPins)
-			return copyClasses(
-				d,
-				nodesByLabel(dag),
-				narrowing,
-				nodeScopes(),
-				feedbackReadsOf(nodeGraph, d.order),
-				behindItsBoundary,
-				everyRowsASet
-			).first
-		})
+export const copyClassesOf = (
+	dag: ValidDag,
+	narrowing: Narrowing
+): ((node: RelNode) => RelNode) => {
+	const d = analyzeDemand(dag, noPins)
+	return copyClasses(
+		d,
+		nodesByLabel(dag),
+		narrowing,
+		nodeScopes(),
+		feedbackReadsOf(nodeGraph, d.order),
+		behindItsBoundary,
+		everyRowsASet
+	).first
+}
 
 const cteRule = (strategy: Exclude<CteDecision["strategy"], "inline">): CertificateRule =>
 	`cte.${strategy}`
