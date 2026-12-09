@@ -1,0 +1,124 @@
+/**
+ * A comparison of a term with itself, whose result the term's type decides on every row, is refused where the author
+ * spells it (core/causes.ts Malformation selfComparison, query/build/self-comparison.ts selfComparison, which r.find's
+ * spelling reads of each term of the rule it spells, walk.ts spellExpr): an eq, ne, lt, le, gt or ge of one term, a
+ * between whose argument is its low or high bound, and an r.allen of one range under any mask; a comparison of two
+ * terms is admitted. A closed relation's payload at one key is one term, and so is a strict operation over it.
+ * serving's drawn r.allen(v2, before, v2) held no row and scanned every page of its relation, and main ruled
+ * it refused, payload reads with it (2026-12-02).
+ *
+ * Oracle: the model of self-comparisons.fixtures.ts (expected): refused exactly where the operands are one term, the
+ * same variable, parameter, payload read or compute of one term, its refusal stating what the type decides.
+ *
+ * Features: refused by a variable, by a parameter, by a compute term, by a payload read, by an operation over a payload
+ * read and by a range; refused under r.or; admitted, two terms.
+ */
+
+import { assert } from "@bjornpagen/testing/assert"
+import { type Reached } from "@bjornpagen/testing/features"
+import { element, finite } from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
+import { Effect } from "effect"
+import {
+	type Comparison,
+	comparisons,
+	expected,
+	outcomeOf
+} from "#test/unit/check/self-comparisons.fixtures.ts"
+
+type Feature =
+	| "refused, one variable"
+	| "refused, one parameter"
+	| "refused, one compute term"
+	| "refused, one payload read"
+	| "refused, one operation over a payload read"
+	| "refused, one range"
+	| "refused, under r.or"
+	| "admitted, two terms"
+
+const [first, ...rest] = comparisons
+const box: ReadonlyArray<Comparison> & Readonly<{ 0: Comparison }> =
+	first === undefined ? assert.fail("the box holds a comparison") : [first, ...rest]
+
+/** The term a refused case compares with itself. */
+const selfTerm = (c: Comparison): string => (c.kind === "between" ? String(c.arg) : String(c.left))
+
+/** A comparison of a term with itself is refused, exactly where its operands are one term, stating what its type decides. */
+export const aComparisonOfATermWithItselfIsRefusedExactlyWhereItsOperandsAreOneTerm =
+	property.exhaust(
+		finite((source) => source.draw(element(box))),
+		{
+			needs: {},
+			situations: [
+				"refused, one variable",
+				"refused, one parameter",
+				"refused, one compute term",
+				"refused, one payload read",
+				"refused, one operation over a payload read",
+				"refused, one range",
+				"refused, under r.or",
+				"admitted, two terms"
+			] satisfies ReadonlyArray<Reached<Feature>>,
+			check: (_, c: Case<Feature>) => (comparison) =>
+				Effect.sync(() => {
+					const model = expected(comparison)
+					if (model === "admitted") {
+						c.note("admitted, two terms")
+					} else {
+						const term = selfTerm(comparison)
+						c.note(
+							comparison.kind === "allen"
+								? "refused, one range"
+								: term === "p"
+									? "refused, one parameter"
+									: term === "x + 1"
+										? "refused, one compute term"
+										: term === "c"
+											? "refused, one payload read"
+											: term === "c + 1"
+												? "refused, one operation over a payload read"
+												: "refused, one variable"
+						)
+						if (comparison.placed === "under or") {
+							c.note("refused, under r.or")
+						}
+					}
+					assert.equal(outcomeOf(comparison), model)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "a comparison refused exactly where its operands are one term, with what the type decides of it"
+			},
+			box: "R(id, a, b, s, t, k) beside C(k, v), a payload at k0 of K(k0, k1): each eq, ne, lt, le, gt and ge of x, y, p, x + 1, C.at(v, k) or C.at(v, k) + 1 with those or 1; each between of one of them and two of those or 1; each r.allen of s, t or w with one of them under before, equals or intersects; each a conjunct of the where or a disjunct under r.or",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/query/build/walk.ts",
+					original: "\tconst what = selfComparison(spelled)\n",
+					replacement: "\tconst what = undefined\n",
+					why: "A self-comparison is admitted: r.eq(x, x), true of every row, and r.allen(s, before, s), false of every row, compile as filters."
+				},
+				{
+					file: "packages/engine/src/query/build/self-comparison.ts",
+					original: '\t\t\treturn b.kind === "param" && a.name === b.name\n',
+					replacement: "\t\t\treturn false\n",
+					why: "A parameter is no term with itself: r.lt(p, p), false of every value, is admitted."
+				},
+				{
+					file: "packages/engine/src/core/causes.ts",
+					original:
+						'\tc.kind === "compare" ? selfCompares[c.op] : c.relations.includes("equals")\n',
+					replacement: '\tc.kind === "compare" ? selfCompares[c.op] : false\n',
+					why: "An r.allen of a range with itself under intersects, which holds equals and so every row, is refused as false of every row."
+				},
+				{
+					file: "packages/engine/src/query/build/self-comparison.ts",
+					original:
+						'\t\tcase "call":\n\t\tcase "absent":\n\t\tcase "exists":\n\t\t\treturn false\n',
+					replacement:
+						'\t\tcase "call":\n\t\tcase "absent":\n\t\tcase "exists":\n\t\tcase "closedAt":\n\t\t\treturn false\n',
+					why: "A closed relation's payload is no term with itself: r.eq(C.at(v, k), C.at(v, k)), true of every row, is admitted."
+				}
+			]
+		}
+	)

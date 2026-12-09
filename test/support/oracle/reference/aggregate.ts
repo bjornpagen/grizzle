@@ -1,4 +1,5 @@
 import type * as Engine from "@bjornpagen/grizzle-text/base/result"
+import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr } from "effect"
 import type { AggregateFn } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -191,7 +192,7 @@ const sum = (values: Arr.NonEmptyReadonlyArray<Value>, type: ScalarType): Value 
 		case "cidr":
 		case "vector":
 		case "tsvector":
-			referenceUnsupported(`sum over ${carrier}`)
+			return assert.fail(`sum over ${carrier}, which no sum overload takes`)
 	}
 }
 
@@ -230,7 +231,7 @@ const avg = (values: Arr.NonEmptyReadonlyArray<Value>, type: ScalarType): Value 
 		case "cidr":
 		case "vector":
 		case "tsvector":
-			referenceUnsupported(`avg over ${carrier}`)
+			return assert.fail(`avg over ${carrier}, which no avg overload takes`)
 	}
 }
 
@@ -271,6 +272,18 @@ const extreme = (
 }
 
 /**
+ * What one aggregate is asked: count(*) the number of contributions, at least one (a group is never empty); any other
+ * its argument values, one per contribution and never none, at its argument's type.
+ */
+type AggregateRequest =
+	| { readonly fn: "count"; readonly count: number }
+	| {
+			readonly fn: Exclude<AggregateFn, "count">
+			readonly values: Arr.NonEmptyReadonlyArray<Value>
+			readonly argType: ScalarType
+	  }
+
+/**
  * Aggregates of the reference evaluator: each a function of its contributions, one per distinct bound tuple, in any
  * order, as grizzle defines and lowers it (scalar/aggregate.ts), over one group's keyed rows.
  *
@@ -289,23 +302,14 @@ const extreme = (
  * group's set of distinct complete bound tuples, never its rows: the caller passes one argument value per distinct
  * tuple, so equal values of different tuples each contribute. A group is never empty: an empty input creates no group.
  *
- * One aggregate over the argument values of a group's distinct bound tuples; `argType` is the argument's type, and
- * count(*) takes no argument and receives one value per tuple.
+ * One aggregate over a group's distinct bound tuples (AggregateRequest): count(*) by how many contribute, every other
+ * over their argument values, never none, at the argument's type.
  */
-export const aggregate = (
-	fn: AggregateFn,
-	values: ReadonlyArray<Value>,
-	argType: ScalarType | undefined
-): Value => {
-	if (!Arr.isReadonlyArrayNonEmpty(values)) {
-		referenceUnsupported("an aggregate over an empty group")
+export const aggregate = (request: AggregateRequest): Value => {
+	if (request.fn === "count") {
+		return BigInt(request.count)
 	}
-	if (fn === "count") {
-		return BigInt(values.length)
-	}
-	if (argType === undefined) {
-		referenceUnsupported(`${fn} without an argument`)
-	}
+	const { fn, values, argType } = request
 	const isBool = baseOf(argType).carrier === "bool"
 	switch (fn) {
 		case "sum":

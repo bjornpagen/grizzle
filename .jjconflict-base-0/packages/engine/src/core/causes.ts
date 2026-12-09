@@ -1,0 +1,2395 @@
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { AllenRelation } from "#compiler/core/allen.ts"
+import type { CompileReason } from "#compiler/core/errors.ts"
+import type { FunctionVolatility } from "#compiler/core/function.ts"
+import type { EntryRole } from "#compiler/core/identity.ts"
+import type { LawId } from "#compiler/core/ids.ts"
+import type { MonoidName, WritingKind } from "#compiler/core/writings.ts"
+
+/** The list of a recursive definition an arm belongs to. */
+export type RecursionArm = "base" | "rec"
+
+/**
+ * How an arm's column fails to convert exactly to its declared state column (check/recursion/state.ts conversion):
+ * - `anotherType`: another identity: carrier, domain, closed roster or vector dimensions;
+ * - `anotherTypmod`: another numeric typmod than the declared one: a typmod cast rounds;
+ * - `unprovedRefinement`: a declared text refinement the arm does not already carry: only a checked narrowing would
+ *   establish it.
+ */
+export type InexactConversion = "anotherType" | "anotherTypmod" | "unprovedRefinement"
+
+type Names = ReadonlyArray<string>
+
+/**
+ * How an arm's head differs from its recursion's declared state (RecursionRefusal armHead): it delivers none of the
+ * state columns `missing`, it delivers the columns `extra` the state does not declare, or both; never neither, which is
+ * a head that is exactly the state.
+ */
+export type HeadDiscrepancy =
+	| { readonly kind: "missing"; readonly missing: NonEmptyReadonlyArray<string> }
+	| { readonly kind: "extra"; readonly extra: NonEmptyReadonlyArray<string> }
+	| {
+			readonly kind: "both"
+			readonly missing: NonEmptyReadonlyArray<string>
+			readonly extra: NonEmptyReadonlyArray<string>
+	  }
+
+/** What a head discrepancy states the arm delivers, as an armHead refusal says it. */
+const discrepancyText = (d: HeadDiscrepancy): string => {
+	const missing = (names: Names): string => `it does not deliver ${list(names)}`
+	const extra = (names: Names): string =>
+		`it delivers ${list(names)}, which the row does not declare`
+	switch (d.kind) {
+		case "missing":
+			return missing(d.missing)
+		case "extra":
+			return extra(d.extra)
+		case "both":
+			return `${missing(d.missing)} and ${extra(d.extra)}`
+	}
+}
+
+/**
+ * Why recursion admission refused a definition (check/recursion), at the arm or clause that causes it. These are the
+ * causes of a RecursionRefused CompileError (core/errors.ts): each member names the rule that refused and the facts
+ * the refusal states, and its text is the refusal's sentence. Every field holds a declared name, a type label or a
+ * number the description states, never a parameter value.
+ *
+ * - `armHead`: an arm whose head is not exactly the declared row (scan.ts): `missing` and `extra`, not both empty.
+ * - `armAttachment`: an attachment made on an arm (scan.ts).
+ * - `baseSelf`: a self source in a base arm (scan.ts).
+ * - `nestedSelf`: a self source inside a stage nested in an arm (scan.ts).
+ * - `approximateSource`: an approximate stage below an arm (scan.ts).
+ * - `nonlinearFeedback`: a recursive arm reading self `selfReads` times, at least two (scan.ts).
+ * - `selfNegation`: r.not(self) in a recursive arm (scan.ts).
+ * - `selfExistence`: an existence of self, which grizzle writes and no author does, in a recursive arm (scan.ts).
+ * - `recursiveAggregation`: an aggregate, or r.pack, over self in a recursive arm (scan.ts).
+ * - `recursiveStep`: a recursive arm that reads self and, at any depth of a source it matches or negates, the
+ *   recursion `inner` (scan.ts).
+ * - `unionStep`: a recursive arm that reads self and, at any depth of a source it matches or negates, a union of
+ *   `rules` rules (scan.ts).
+ * - `unhashableState`: a state column whose type has no hash operator class (state.ts).
+ * - `stateHeading`: arms delivering another heading than the state (state.ts conform).
+ * - `inexactConversion`: a state column an arm delivers at a type that converts inexactly to the declared one
+ *   (state.ts conform).
+ * - `unnamedOrigin`: a correlation column of an attached recursion that names no parent variable (origin.ts).
+ * - `unboundedState`: a state column computed from its own component with no admitted bound (termination.ts).
+ * - `carrierOverflow`: a counter whose next value, `from` + `delta`, leaves its carrier's range min..max before its
+ *   bound is checked (termination.ts).
+ */
+export type RecursionRefusal =
+	| {
+			readonly kind: "armHead"
+			readonly recursion: string
+			readonly arm: RecursionArm
+			readonly row: Names
+			readonly discrepancy: HeadDiscrepancy
+	  }
+	| {
+			readonly kind: "armAttachment"
+			readonly recursion: string
+			readonly arm: RecursionArm
+	  }
+	| { readonly kind: "baseSelf"; readonly recursion: string }
+	| { readonly kind: "nestedSelf"; readonly recursion: string }
+	| { readonly kind: "approximateSource"; readonly recursion: string }
+	| {
+			readonly kind: "nonlinearFeedback"
+			readonly recursion: string
+			readonly selfReads: number
+	  }
+	| { readonly kind: "selfNegation"; readonly recursion: string }
+	| { readonly kind: "selfExistence"; readonly recursion: string }
+	| {
+			readonly kind: "recursiveAggregation"
+			readonly recursion: string
+			readonly fold: "count" | "sum" | "mean" | "min" | "max" | "pack"
+	  }
+	| { readonly kind: "recursiveStep"; readonly recursion: string; readonly inner: string }
+	| { readonly kind: "unionStep"; readonly recursion: string; readonly rules: number }
+	| {
+			readonly kind: "unhashableState"
+			readonly recursion: string
+			readonly column: string
+			readonly type: string
+	  }
+	| {
+			readonly kind: "stateHeading"
+			readonly recursion: string
+			readonly arm: RecursionArm
+			readonly state: Names
+			readonly heading: Names
+	  }
+	| {
+			readonly kind: "inexactConversion"
+			readonly recursion: string
+			readonly arm: RecursionArm
+			readonly column: string
+			readonly delivered: string
+			readonly declared: string
+			readonly conversion: InexactConversion
+	  }
+	| {
+			readonly kind: "unnamedOrigin"
+			readonly recursion: string
+			readonly column: string
+	  }
+	| {
+			readonly kind: "unboundedState"
+			readonly recursion: string
+			readonly column: string
+			readonly reads: Names
+	  }
+	| {
+			readonly kind: "carrierOverflow"
+			readonly recursion: string
+			readonly column: string
+			readonly type: string
+			readonly from: bigint
+			readonly delta: bigint
+			readonly min: bigint
+			readonly max: bigint
+	  }
+
+/** More columns, `count`, than PostgreSQL admits in one index, `limit` (INDEX_MAX_KEYS). */
+export interface ColumnsFault {
+	readonly kind: "columns"
+	readonly count: number
+	readonly limit: number
+}
+
+/** A text field, `field`, whose pattern proves no byte bound, the one datum with no bound. */
+export interface UnboundedTextFault {
+	readonly kind: "unboundedText"
+	readonly field: string
+}
+
+/** A bytes field, `field`, which is stored only, with no equality. */
+export interface StorageOnlyFault {
+	readonly kind: "storageOnly"
+	readonly field: string
+}
+
+/**
+ * An exact field of any size, `type` (ir/desc.ts FieldDesc exact), numeric of no typmod at numeric's own limit, whose
+ * widest value no index entry holds: its fix is `precision`, the types of a declared precision that hold its values
+ * (schema/representability.ts exactKeyFault).
+ */
+export interface ExactValueFault {
+	readonly kind: "exactValue"
+	readonly field: string
+	readonly type: string
+	readonly precision: string
+}
+
+/**
+ * An entry that can reach `bytes` in some order of its columns, above the B-tree limit `limit` (BTMaxItemSize,
+ * schema/representability.ts btreeEntryBytes), and the bytes each of its columns' datums is counted at, in index order:
+ * a text's is the byte bound its pattern and domain prove.
+ */
+export interface BtreeEntryFault {
+	readonly kind: "btreeEntry"
+	readonly bytes: number
+	readonly limit: number
+	readonly datums: ReadonlyArray<{ readonly field: string; readonly bytes: number }>
+}
+
+/** More than one range field, `fields`, which no native lowering serves. */
+export interface RangesFault {
+	readonly kind: "ranges"
+	readonly fields: Names
+}
+
+/**
+ * A GiST entry that can reach `bytes`, above the limit `limit` of a GiST entry, a quarter of a GiST page
+ * (schema/representability.ts gistMaxItemSize).
+ */
+export interface GistEntryFault {
+	readonly kind: "gistEntry"
+	readonly bytes: number
+	readonly limit: number
+}
+
+/** A GiST entry's scalar field, `field`, of a family no GiST operator class serves. */
+export interface GistOperatorClassFault {
+	readonly kind: "gistOperatorClass"
+	readonly field: string
+}
+
+/**
+ * A primary key that is the range `field` alone: a primary key WITHOUT OVERLAPS needs a scalar field beside its range,
+ * so only a candidate key can be that range alone.
+ */
+export interface RangeAloneFault {
+	readonly kind: "rangeAlone"
+	readonly field: string
+}
+
+/**
+ * A lookup's B-tree entry that can reach `bytes`, above the B-tree limit `limit`, past every equality it leaves out as
+ * a filter, for the columns it reads in their order or matches a prefix of, which only an index holding them serves and
+ * a byte bound or a precision shrinks: each with its role and the bytes its datum is counted at
+ * (schema/representability.ts sizedBy).
+ */
+export interface OrderedColumnsFault {
+	readonly kind: "orderedColumns"
+	readonly bytes: number
+	readonly limit: number
+	readonly columns: NonEmptyReadonlyArray<{
+		readonly field: string
+		readonly role: Exclude<EntryRole, "equality">
+		readonly bytes: number
+	}>
+}
+
+/** Why a B-tree entry over bounded datums is none (schema/representability.ts btreeEntry). */
+export type BtreeFault = ColumnsFault | BtreeEntryFault
+
+/** Why a GiST entry over bounded datums is none (schema/representability.ts gistEntry). */
+export type GistFault = ColumnsFault | GistOperatorClassFault | GistEntryFault
+
+/**
+ * Why a key over fields has no representable index entry (schema/representability.ts keyLayout): its datums, then its
+ * B-tree's and, for a range key, its GiST entry's faults.
+ */
+export type KeyFault =
+	| BtreeFault
+	| GistFault
+	| UnboundedTextFault
+	| StorageOnlyFault
+	| ExactValueFault
+	| RangesFault
+
+/** Why a declared key has no representable index entry (schema/own.ts ownKey): a key's, or a primary key's range alone. */
+export type DeclaredKeyFault = KeyFault | RangeAloneFault
+
+/**
+ * Why a derived relation's inherited key has no unique index entry (analysis/derived/keys.ts derivedKeyLayout): a
+ * B-tree's alone, its range fields ordered datums of it (schema/representability.ts btreeKeyLayout).
+ */
+export type InheritedKeyFault = Exclude<
+	KeyFault,
+	RangesFault | GistOperatorClassFault | GistEntryFault
+>
+
+/**
+ * Why an index the law model plans has no representable entry (laws/model/plan.ts): a key's, but a bytes field's,
+ * which no law column is.
+ */
+export type LawIndexFault = Exclude<KeyFault, StorageOnlyFault>
+
+/**
+ * Why a lookup's index holds none of its columns (schema/representability.ts lookupEntry): its B-tree's or its GiST
+ * entry's, a column of no bound it reads in its order, matches a prefix of or ranges, or B-tree columns it so reads that
+ * overfill the entry (`orderedColumns`).
+ */
+export type LookupFault = BtreeFault | GistFault | UnboundedTextFault | OrderedColumnsFault
+
+/**
+ * Why a lookup that binds a text of no byte bound, `field`, by equality, binding no digest of it, has no index that
+ * finds its rows (physical/indexes/engine.ts refusedUndigested), the index only filtering the text beside the columns
+ * it holds, reading every row they find:
+ * - `undeclaredDigest`: the text's relation declares no digest of it;
+ * - `unreachedDigest`: it declares `digest`, which the read's lineage does not carry to the text it binds.
+ */
+export type DigestFault =
+	| { readonly kind: "undeclaredDigest"; readonly field: string }
+	| { readonly kind: "unreachedDigest"; readonly field: string; readonly digest: string }
+
+/** A fold's running values, the before and after of its step and its end, by the fields that hold them. */
+export interface RunningFields {
+	readonly before: string
+	readonly after: string
+	readonly end: string
+}
+
+/**
+ * Why a fold's running value, its `accumulator`, cannot ride its family's axes as itself, the axis's UNIQUE passing the
+ * B-tree limit `limit` (laws/model/plan.ts FamilyPlanner #unboundedFold): the fold is the author's declaration, so the
+ * fault names the bound its folded fields declare (ir/family.ts FoldCarrier):
+ * - `precision`: a numeric of no precision, its widest value `bytes` with the axes' other columns; its fix a precision;
+ * - `boundedText`: a text whose byte bound passes what the entry leaves it, its widest value `bytes` with the axes'
+ *   other columns;
+ * - `unboundedText`: a text of no byte bound;
+ * a text's fix a byte bound of at most `largest`, the most bytes a text holds as itself beside the axes' other columns,
+ * or its running values carried by their SHA-256 digests, generated fields over the fields `running` names.
+ */
+export type FoldFault =
+	| {
+			readonly kind: "precision"
+			readonly accumulator: string
+			readonly bytes: number
+			readonly limit: number
+	  }
+	| {
+			readonly kind: "boundedText"
+			readonly accumulator: string
+			readonly bytes: number
+			readonly limit: number
+			readonly largest: number
+			readonly running: RunningFields
+	  }
+	| {
+			readonly kind: "unboundedText"
+			readonly accumulator: string
+			readonly limit: number
+			readonly largest: number
+			readonly running: RunningFields
+	  }
+
+/**
+ * The conditions of unit-locality (analysis/theory/unit.ts), each a way a query's facts can leave one unit, which a
+ * derived relation's definition must meet for the installation to store it (analysis/derived/storage.ts LiveReason
+ * `notUnitLocal`):
+ * - `unitKey`: a relation it reads leads its primary key with no fields of the unit's types;
+ * - `split`: a match binds a relation's unit fields to other variables than its rule's unit, or to none;
+ * - `negation`: a negation, or an existence, is not correlated at the unit;
+ * - `aggregate`: an aggregate's groups do not hold the unit;
+ * - `recursion`: a recursion's seeds deliver no unit, or a step does not carry it from self into its head;
+ * - `shape`: it orders, takes, attaches, approximates or nests a query, reads a source no unit holds, or marks an
+ *   existence in a head;
+ * - `hidden`: its head does not deliver its unit, so its rows cannot be replaced by unit;
+ * - `noUnit`: it reads no stored relation;
+ * - `call`: it calls a declared function that is not immutable, or one whose body calls one that is not, or passes a
+ *   call rows;
+ * - `borrow`: a relation it reads sits in no declared unit, two sit in two, or the declared unit's key is wider than its
+ *   own unit's, so no one exclusive borrow covers every write its rows follow;
+ * - `reference`: it reads a relation of a sealed unit at a key no row of its own unit it matches reaches by a
+ *   containment the schema states, so a later founding there could change its rows at a unit no write touched.
+ */
+export type UnitLocalityCondition =
+	| "unitKey"
+	| "split"
+	| "negation"
+	| "aggregate"
+	| "recursion"
+	| "shape"
+	| "hidden"
+	| "noUnit"
+	| "call"
+	| "borrow"
+	| "reference"
+
+/**
+ * Why a definition's delta form bounds no upkeep (analysis/theory/upkeep.ts deltaBoundOf), the first condition it lacks,
+ * and where:
+ *
+ * - `arms`: the probes cannot read it as arms (analysis/theory/query.ts liveArms): it folds, recurses, attaches, orders
+ *   or takes;
+ * - `match`: an arm matches what no table holds, a definition of several rules or a fold's groups, read as a query;
+ * - `negation`: an arm negates a query, which no probe of one relation's key reads;
+ * - `unreached`: a rule is no outermost rule of it, an import's, or a read of a holder its head's variables reach by no
+ *   key nor seek, an existence test of one occurrence at one index descent whose changed rows name their facts by keys
+ *   (analysis/theory/unit.ts StepBy `seek`), so a fact lost cannot be checked at the fact by one probe of each;
+ * - `loss`: a fact a write may withdraw leaves a field of its heading free (analysis/theory/query.ts lostFacts), and its
+ *   arms negate, so a served write may withdraw it;
+ * - `open`: its delta form unchecked, `unreached` or `loss`, its arms negating nothing, so a closed form would be
+ *   monotone, but a relation it holds is open or stored, so a served write removes a row of it, whose facts its upkeep
+ *   could find only across the unit (ledger's UnsettledSitting over its two stored imports).
+ */
+export type UncheckedDelta =
+	| { readonly reason: "arms"; readonly refusal: CompileReason }
+	| { readonly reason: "match" }
+	| { readonly reason: "negation" }
+	| { readonly reason: "unreached"; readonly unreached: UnreachedRule }
+	| { readonly reason: "loss" }
+	| { readonly reason: "open"; readonly relation: string }
+
+/**
+ * Where a rule of a definition is unreached by keys from its head (UncheckedDelta `unreached`,
+ * analysis/theory/upkeep.ts unreachedRule): a rule of a query it imports read beside its own (`imported`); a holder,
+ * `relation`, its head reaches by no key (`unkeyed`), or by a successor or a probe (`step`, `by`); or a seek of
+ * `relation` at the fields `at` whose changed rows name their facts by no key, the head variable `variable` bound by no
+ * key from them (`seek`).
+ */
+export type UnreachedRule =
+	| { readonly kind: "imported" }
+	| { readonly kind: "unkeyed"; readonly relation: string }
+	| { readonly kind: "step"; readonly relation: string; readonly by: "successor" | "probe" }
+	| {
+			readonly kind: "seek"
+			readonly relation: string
+			readonly at: ReadonlyArray<string>
+			readonly variable: string
+	  }
+
+/** Where a rule is unreached by keys from its head, as a delta form's reason names it. */
+export const unreachedRuleText = (u: UnreachedRule): string => {
+	switch (u.kind) {
+		case "imported":
+			return "a rule of a query it imports is read beside its own"
+		case "unkeyed":
+			return `its head reaches ${u.relation} by no key`
+		case "step":
+			return `its head reaches ${u.relation} by a ${u.by}, not a key`
+		case "seek":
+			return `a row of ${u.relation} its head reaches by a seek at (${u.at.join(", ")}) names its facts by no key: ${u.variable} is bound by no key from them`
+	}
+}
+
+/**
+ * Why a call of a declared function is no fit for a stored relation's definition (analysis/derived/storage.ts
+ * unfitCall): the schema declares it nowhere (`undeclared`); it is not immutable, but `volatility` (`volatile`); or a
+ * function its body calls at any depth, `callee`, is not (`calls`).
+ */
+export type CallUnfit =
+	| { readonly kind: "undeclared" }
+	| { readonly kind: "volatile"; readonly volatility: Exclude<FunctionVolatility, "immutable"> }
+	| {
+			readonly kind: "calls"
+			readonly callee: string
+			readonly volatility: Exclude<FunctionVolatility, "immutable">
+	  }
+
+/** Why a call is no fit for a stored relation's definition, the clause after the function's name. */
+const callUnfitText = (u: CallUnfit): string => {
+	switch (u.kind) {
+		case "undeclared":
+			return "which this schema declares nowhere"
+		case "volatile":
+			return `which is ${u.volatility}`
+		case "calls":
+			return `whose body calls ${u.callee}, which is ${u.volatility}`
+	}
+}
+
+/**
+ * A condition of unit-locality a query lacks, and where: the first the walk met (analysis/theory/unit.ts), by its
+ * `condition` (UnitLocalityCondition), each with the facts that name where:
+ * - `unitKey`: `relation`'s primary key holds fewer than `fields` fields (`fewer`), or does not lead with `fields`
+ *   fields of the types `first`'s does (`unlike`);
+ * - `split`: the match `read` binds its unit field `field` to nothing or to no variable (`field`, `bound`), a rule's
+ *   matches bind their unit fields to different variables (`matches`), or a union's rule reads no stored relation
+ *   beside one that reads a unit (`union`);
+ * - `negation`: a negation or an existence (`form`) of a relation or a query (`of`) is not correlated at the unit;
+ * - `recursion`: it reads self outside a recursion's step (`self`), its seeds deliver no unit at its row's fields
+ *   (`seeds`), or its step does not carry the unit from self into its head (`step`);
+ * - `shape`: it reads a call of `fn` as a source (`callSource`), a query under a bind map (`bindMap`), a source of kind
+ *   `source` (`source`), a query of a `stage` stage (`stage`), or a rule nests or attaches a query (`nests`);
+ * - `hidden`: an aggregate reads a query whose head hides its unit (`aggregate`), a rule reads one beside another read
+ *   of a unit (`beside`), or its head delivers no field that holds its unit (`head`);
+ * - `noUnit`: it reads no stored relation (`stored`), or no relation a write changes (`changed`);
+ * - `call`: its call of `fn` passes rows or a relation's existence (`passes`), or it calls `fn`, which is no fit
+ *   (`unfit`, CallUnfit);
+ * - `borrow`: `relation` sits in no declared unit (`unitless`), in `unit` where the first holder, `holder`, sits in
+ *   `holderUnit` (`apart`), or the declared unit `unit`'s key `fields` is wider than its own, `own` (`wider`);
+ * - `reference`: it reads `relation` of the sealed unit `unit` at `fields` where no relation of its own unit it
+ *   matches holds that key by a containment the schema states.
+ */
+export type UnitLocality =
+	| {
+			readonly condition: "unitKey"
+			readonly relation: string
+			readonly fields: number
+			readonly key: { readonly kind: "fewer" } | { readonly kind: "unlike"; readonly first: string }
+	  }
+	| {
+			readonly condition: "split"
+			readonly split:
+				| {
+						readonly kind: "field"
+						readonly read: string
+						readonly field: string
+						readonly bound: "nothing" | "constant"
+				  }
+				| { readonly kind: "matches" }
+				| { readonly kind: "union" }
+	  }
+	| {
+			readonly condition: "negation"
+			readonly form: "negation" | "existence"
+			readonly of:
+				| { readonly kind: "relation"; readonly relation: string }
+				| { readonly kind: "query" }
+	  }
+	| { readonly condition: "aggregate" }
+	| { readonly condition: "recursion"; readonly recursion: "self" | "seeds" | "step" }
+	| {
+			readonly condition: "shape"
+			readonly shape:
+				| { readonly kind: "callSource"; readonly fn: string }
+				| { readonly kind: "bindMap" }
+				| { readonly kind: "source"; readonly source: string }
+				| { readonly kind: "stage"; readonly stage: string }
+				| { readonly kind: "nests" }
+	  }
+	| { readonly condition: "hidden"; readonly hidden: "aggregate" | "beside" | "head" }
+	| { readonly condition: "noUnit"; readonly reads: "stored" | "changed" }
+	| {
+			readonly condition: "call"
+			readonly fn: string
+			readonly call:
+				| { readonly kind: "passes" }
+				| { readonly kind: "unfit"; readonly unfit: CallUnfit }
+	  }
+	| {
+			readonly condition: "borrow"
+			readonly borrow:
+				| { readonly kind: "unitless"; readonly relation: string }
+				| {
+						readonly kind: "apart"
+						readonly relation: string
+						readonly unit: string
+						readonly holder: string
+						readonly holderUnit: string
+				  }
+				| {
+						readonly kind: "wider"
+						readonly unit: string
+						readonly fields: ReadonlyArray<string>
+						readonly own: ReadonlyArray<string>
+				  }
+	  }
+	| {
+			readonly condition: "reference"
+			readonly relation: string
+			readonly unit: string
+			readonly fields: ReadonlyArray<string>
+	  }
+
+/** Where a query lacks a condition of unit-locality, as manifest.json's report and a live relation's reason state it. */
+export const unitLocalityText = (l: UnitLocality): string => {
+	switch (l.condition) {
+		case "unitKey":
+			return l.key.kind === "fewer"
+				? `${l.relation}'s primary key holds fewer than ${l.fields} fields`
+				: `${l.relation}'s primary key does not lead with ${l.fields} field${l.fields === 1 ? "" : "s"} of the types ${l.key.first}'s does`
+		case "split":
+			switch (l.split.kind) {
+				case "field":
+					return `${l.split.read} binds its unit field ${l.split.field} to ${l.split.bound === "nothing" ? "nothing" : "no variable"}, so it reads beyond one unit`
+				case "matches":
+					return "a rule's matches bind their unit fields to different variables"
+				case "union":
+					return "a union's rule reads no stored relation beside one that reads a unit"
+			}
+		case "negation": {
+			const what = l.of.kind === "relation" ? `of ${l.of.relation}` : "of a query"
+			return `${l.form === "negation" ? "a negation" : "an existence"} ${what} is not correlated at the unit`
+		}
+		case "aggregate":
+			return "an aggregate's groups do not hold the unit"
+		case "recursion":
+			switch (l.recursion) {
+				case "self":
+					return "it reads self outside a recursion's step"
+				case "seeds":
+					return "a recursion's seeds deliver no unit at its row's fields"
+				case "step":
+					return "a recursion's step does not carry the unit from self into its head"
+			}
+		case "shape":
+			switch (l.shape.kind) {
+				case "callSource":
+					return `it reads a call of ${l.shape.fn} as a source, which no unit holds`
+				case "bindMap":
+					return "it reads a query under a bind map"
+				case "source":
+					return `it reads a ${l.shape.source} source, which no unit holds`
+				case "stage":
+					return `it reads a query of an ${l.shape.stage} stage`
+				case "nests":
+					return "a rule nests or attaches a query"
+			}
+		case "hidden":
+			switch (l.hidden) {
+				case "aggregate":
+					return "an aggregate reads a query whose head hides its unit"
+				case "beside":
+					return "a rule reads a query whose head hides its unit beside another read of a unit"
+				case "head":
+					return "its head delivers no field that holds its unit"
+			}
+		case "noUnit":
+			return l.reads === "stored"
+				? "it reads no stored relation"
+				: "it reads no relation a write changes"
+		case "call":
+			return l.call.kind === "passes"
+				? `its call of ${l.fn} passes rows or a relation's existence, which no binding holds`
+				: `it calls ${l.fn}, ${callUnfitText(l.call.unfit)}`
+		case "borrow":
+			switch (l.borrow.kind) {
+				case "unitless":
+					return `${l.borrow.relation} sits in no declared unit, so no borrow covers a write of its rows`
+				case "apart":
+					return `${l.borrow.relation} sits in unit ${l.borrow.unit} and ${l.borrow.holder} in ${l.borrow.holderUnit}, two borrows`
+				case "wider":
+					return `unit ${l.borrow.unit}'s key (${l.borrow.fields.join(", ")}) is wider than its own (${l.borrow.own.join(", ")}), so its rows at one unit read several of ${l.borrow.unit}'s`
+			}
+		case "reference":
+			return `it reads ${l.relation} of sealed unit ${l.unit} at (${l.fields.join(", ")}) where no relation of its own unit it matches holds that key by a containment the schema states`
+	}
+}
+
+/**
+ * Why the installation reads a derived relation through its definition, never a table of its own
+ * (analysis/derived/storage.ts):
+ *
+ * - `notUnitLocal`: its definition lacks a condition of unit-locality (`lacks`, the first analysis/theory/unit.ts
+ *   storedUnit met): a fact of it may join rows of several units, which two writers may write at once, each blind to the
+ *   other's, so no upkeep at one written unit could keep it exact;
+ * - `unboundedUpkeep`: its upkeep at a written unit would re-derive its whole declared unit (`unit`), a delta of one row
+ *   reading every row of the unit: its unit's key (`fields`) is no wider than the declared unit's, that unit is not
+ *   sealed, so no write is known to write the whole unit (analysis/theory/frozen.ts foundedAt), and its delta form bounds
+ *   no upkeep, checked or monotone over closed relations, which would read what a served write gains and withdraws by
+ *   keys whatever the unit (`delta`, why not, UncheckedDelta);
+ * - `recursion`: its definition recurses over its declared unit (`unit`, its unit's key `fields`), which no one write
+ *   founds whole, so its upkeep at a written unit would derive the recursion again over every row of the unit, which no
+ *   delta rule keeps;
+ * - `unrepresentable`: its table could not hold its rows: derived analysis refused its heading or its keys, for
+ *   `refusal`, a refusal its definition's reading never meets;
+ * - `copy`: its rows are one relation's own (`relation`), projected onto a key of it, no condition stated, so a table of
+ *   them would be a second copy of that relation's, which no reader reads more cheaply than the relation's key index,
+ *   and its upkeep would cost every write of the relation for no reader's gain.
+ */
+export type LiveReason =
+	| { readonly kind: "notUnitLocal"; readonly lacks: UnitLocality }
+	| {
+			readonly kind: "unboundedUpkeep"
+			readonly unit: string
+			readonly fields: NonEmptyReadonlyArray<string>
+			readonly delta: UncheckedDelta
+	  }
+	| {
+			readonly kind: "recursion"
+			readonly unit: string
+			readonly fields: NonEmptyReadonlyArray<string>
+	  }
+	| { readonly kind: "unrepresentable"; readonly refusal: CompileReason }
+	| { readonly kind: "copy"; readonly relation: string }
+
+/**
+ * A declaration a column's type names by its name that the schema holds none of: a domain or a variant, which a field
+ * of the type holds as the schema declares it (schema/field-desc.ts declaredDescOf).
+ */
+export interface Undeclared {
+	readonly kind: "domain" | "variant"
+	readonly name: string
+}
+
+/**
+ * Why derived analysis refused a derived relation (analysis/derived), the cause of a DerivedRefused CompileError
+ * (core/errors.ts):
+ * - `undeclared`: a field whose type is a domain or a variant the schema declares nowhere.
+ * - `inheritedKey`: an inherited key narrower than the heading whose unique index entry is unrepresentable.
+ * - `wholeHeading`: the whole heading, the one key when no narrower key is proven, whose unique index entry is
+ *   unrepresentable.
+ * - `oneFact`: a definition of at most one fact none of whose fields is a representable one-column key; `fault` is
+ *   the first field's.
+ * - `unitKey`: the primary key a stored table installs, its unit's fields `unit` and then its narrowest proven key's
+ *   others, which no proven key holds, whose unique index entry is unrepresentable though each part's is.
+ */
+export type DerivedRefusal =
+	| {
+			readonly kind: "undeclared"
+			readonly relation: string
+			readonly field: string
+			readonly declaration: Undeclared
+	  }
+	| {
+			readonly kind: "inheritedKey"
+			readonly relation: string
+			readonly key: Names
+			readonly fault: InheritedKeyFault
+	  }
+	| {
+			readonly kind: "wholeHeading"
+			readonly relation: string
+			readonly key: Names
+			readonly fault: InheritedKeyFault
+	  }
+	| {
+			readonly kind: "oneFact"
+			readonly relation: string
+			readonly fields: readonly [string, ...Array<string>]
+			readonly fault: InheritedKeyFault
+	  }
+	| {
+			readonly kind: "unitKey"
+			readonly relation: string
+			readonly key: Names
+			readonly unit: Names
+			readonly fault: InheritedKeyFault
+	  }
+
+/** Why a query entry listed in a role's `write` is not writable (schema/entry.ts writableEntry). */
+export type WritabilityReason =
+	| { readonly kind: "notOneArm" }
+	| { readonly kind: "headNotBareVariable"; readonly field: string }
+	| { readonly kind: "noSupplyingOccurrence"; readonly candidates: number }
+	| { readonly kind: "headFieldsShareAField"; readonly fields: ReadonlyArray<string> }
+	| { readonly kind: "fieldNotFixed"; readonly field: string }
+	| { readonly kind: "fixesWrittenField"; readonly field: string }
+	| { readonly kind: "bindingNotVariableOrLiteral"; readonly field: string }
+	| { readonly kind: "filterReadsFamily"; readonly field: string }
+	| { readonly kind: "keyHoldsFamily"; readonly field: string }
+	| { readonly kind: "keyHoldsGeneration"; readonly field: string }
+
+/** What a role relation a write list names is: an ordinary, closed or derived whole entry, or a query entry. */
+export type EntryKind = "relation" | "closed" | "derived" | "query"
+
+/**
+ * A rule of a role a description breaks (schema/world.ts admitRole at the builder, schema/own.ts ownRole at
+ * ownership), the rule of a RoleRefused CompileError. A whole entry's rules and a query entry's base, which the types
+ * name too, are Refused (core/refusals.ts):
+ * - `entryOrdered`: a query entry that is an Ordered, not a Query.
+ * - `entryParameters`: a query entry that reads the parameters `parameters`.
+ * - `entryOutsideBase`: a query entry that reads `relation`, which the base lacks.
+ * - `entryAttaches`: a query entry that attaches a nested relation.
+ * - `entryApproximate`: a query entry that searches approximately.
+ * - `entryContext`: a query entry that matches `context`, which the role does not declare: a role's Db holds facts of
+ *   its declared contexts alone.
+ * - `writeOutside`: writes naming `name`, no relation of the role.
+ * - `writeKind`: writes naming a closed or derived whole entry.
+ * - `writeUnwritable`: writes naming a query entry the writable-entry analysis refuses, for `why`.
+ * - `writeTwice`: two written entries, `entries`, that both write the base relation `relation`, so each relation is
+ *   written under one mode; the two by name in code point order, as a role's writes are checked (ir/desc.ts
+ *   writtenNames).
+ * - `writeClosed`: writes taking `entry`, which writes `relation`, a closed relation, to `write`: its facts are
+ *   inserted, never changed or deleted, so a role writes it by `insert`, where it holds no DELETE or UPDATE.
+ */
+export type RoleRule =
+	| { readonly kind: "entryOrdered"; readonly entry: string }
+	| { readonly kind: "entryParameters"; readonly entry: string; readonly parameters: Names }
+	| { readonly kind: "entryOutsideBase"; readonly entry: string; readonly relation: string }
+	| { readonly kind: "entryAttaches"; readonly entry: string }
+	| { readonly kind: "entryApproximate"; readonly entry: string }
+	| { readonly kind: "entryContext"; readonly entry: string; readonly context: string }
+	| { readonly kind: "writeOutside"; readonly name: string }
+	| { readonly kind: "writeKind"; readonly name: string; readonly entryKind: "closed" | "derived" }
+	| { readonly kind: "writeUnwritable"; readonly entry: string; readonly why: WritabilityReason }
+	| {
+			readonly kind: "writeTwice"
+			readonly relation: string
+			readonly entries: readonly [string, string]
+	  }
+	| { readonly kind: "writeClosed"; readonly entry: string; readonly relation: string }
+
+/**
+ * A rule of a login a description breaks (schema/world.ts loginBuilder at the builder, schema/own.ts ownLogin at
+ * ownership), the rule of a LoginRefused CompileError:
+ * - `roleBase`: a role over another base than the login's `base`.
+ * - `roleName`: a role named as its login.
+ * - `roleTwice`: a role already in the login `login`.
+ * - `workloadOver`: a workload over `schema`, which is neither the login's `base`, nor a level of it, nor one of its
+ *   roles (program/workload/login.ts).
+ * - `programTwice`: two programs named `program` across the login's workloads, which a Db reaches by name.
+ */
+export type LoginRule =
+	| { readonly kind: "roleBase"; readonly role: string; readonly base: string }
+	| { readonly kind: "roleName"; readonly role: string }
+	| { readonly kind: "roleTwice"; readonly role: string; readonly login: string }
+	| { readonly kind: "workloadOver"; readonly schema: string; readonly base: string }
+	| { readonly kind: "programTwice"; readonly program: string }
+
+/**
+ * A rule of a role's scope a description breaks (schema/scope.ts ownerOf, schema/own.ts ownRole), the rule of a
+ * ScopeRefused CompileError:
+ * - `owner`: an owner that is no query reading the role's contexts and, from them, ordinary relations down an index,
+ *   for `why`: `heading`, no rules stage of one head, the same fields in every arm, each a variable; `source`, a match of
+ *   something but a context or an ordinary relation, a term but a variable or a literal, a filter reading a relation, or
+ *   an interior or an attachment; `noContext`, an arm reading no context; `undetermined`, a relation read at no key
+ *   prefix the contexts and the rows before it bind, or a head variable they do not bind.
+ * - `noUnit`: an owner keyed by `unit`, which no level of the schema declares.
+ * - `unit`: an owner of unit `unit` whose head `fields` is not its heading: an owner names keys of its unit.
+ * - `unitType`: an owner whose head field `field` is bound at another type than unit `unit` keys it by.
+ */
+export type ScopeRule =
+	| {
+			readonly kind: "owner"
+			readonly why: "heading" | "source" | "noContext" | "undetermined"
+	  }
+	| { readonly kind: "noUnit"; readonly unit: string }
+	| { readonly kind: "unit"; readonly unit: string; readonly fields: Names }
+	| { readonly kind: "unitType"; readonly unit: string; readonly field: string }
+
+/**
+ * A rule of a context's claims a description breaks (schema/world.ts admitContext), the rule of a ContextRefused
+ * CompileError: `claimType`, a field whose descriptor is no claim type: text, uuid, boolean, an integer type, a
+ * domain over one, or a closed handle.
+ */
+export type ClaimRule = { readonly kind: "claimType"; readonly field: string }
+
+const list = (names: ReadonlyArray<string>): string => names.join(", ")
+
+const conversionText = (conversion: InexactConversion, declared: string): string => {
+	switch (conversion) {
+		case "anotherType":
+			return `another type than the declared ${declared}`
+		case "anotherTypmod":
+			return `another numeric typmod than the declared ${declared}, and a typmod cast rounds`
+		case "unprovedRefinement":
+			return `text not known to match the declared ${declared}, which only a checked narrowing would establish`
+	}
+}
+
+/** A recursion refusal's capability. */
+export const recursionRefusalText = (cause: RecursionRefusal): string => {
+	switch (cause.kind) {
+		case "armHead":
+			return `recursion: a ${cause.arm} arm of ${cause.recursion} whose head is exactly the declared state (${list(cause.row)}); ${discrepancyText(cause.discrepancy)}, and a recursion is never a union of different headings because feedback identity is the complete state tuple`
+		case "armAttachment":
+			return `recursion: an attachment on a ${cause.arm} arm of ${cause.recursion}: an attachment is no part of the state the fixed point deduplicates; attach to the completed recursion instead`
+		case "baseSelf":
+			return `recursion: a self source in a base arm of ${cause.recursion}; the base is nonrecursive, and self is a source only of the definition's recursive arms`
+		case "nestedSelf":
+			return `recursion: a self source of ${cause.recursion} inside a stage nested in its arm; self is a source only of its own definition's recursive arms, so feedback never flows through another relation, and mutual recursion is not admitted`
+		case "approximateSource":
+			return `recursion: approximate source feeding ${cause.recursion}: approximate candidates are not a complete relation, and they never enter recursive feedback`
+		case "nonlinearFeedback":
+			return `recursion: nonlinear feedback: a recursive arm of ${cause.recursion} reads self ${cause.selfReads} times; PostgreSQL's recursive term admits one self-reference, and a nonlinear self-join has no admitted transformation into one`
+		case "selfNegation":
+			return `recursion: negation of the current relation: r.not(self) in a recursive arm of ${cause.recursion} is not monotone in the feedback; negate a fixed external relation or an earlier completed recursion instead`
+		case "selfExistence":
+			return `recursion: an existence of the current relation in a recursive arm of ${cause.recursion}: a recursive arm reads self through its one match, and PostgreSQL admits no recursive reference inside a subquery expression`
+		case "recursiveAggregation":
+			return `recursion: recursive aggregation: ${cause.fold === "pack" ? "r.pack" : cause.fold} over self in a recursive arm of ${cause.recursion} would fold one working-table batch, not the fixed point; precompute independent aggregates before feedback or aggregate the completed recursion afterward`
+		case "recursiveStep":
+			return `recursion: a recursive arm of ${cause.recursion} reads the recursion ${cause.inner}, which PostgreSQL computes once as a relation with no index, so the step would read all of it for every row it extends; carry ${cause.inner}'s state as columns of ${cause.recursion}'s own walk`
+		case "unionStep":
+			return `recursion: a recursive arm of ${cause.recursion} reads a union of ${cause.rules} rules, which PostgreSQL deduplicates before any join reaches it, so the step would read every rule whole for every row it extends; match each rule's relations in a recursive arm of its own`
+		case "unhashableState":
+			return `hashing: ${cause.type} state column ${cause.column} of recursive relation ${cause.recursion} has no hash operator class, and PostgreSQL deduplicates a recursive UNION only by hashing`
+		case "stateHeading":
+			return `recursion: ${cause.arm} arms of ${cause.recursion} delivering exactly the state (${list(cause.state)}), not (${list(cause.heading)})`
+		case "inexactConversion":
+			return `recursion: state column ${cause.column} of ${cause.recursion} delivered by its ${cause.arm} arm${cause.arm === "base" ? "s" : ""} as ${cause.delivered}, ${conversionText(cause.conversion, cause.declared)}; cast it to the declared representation with Type.cast, since a recursive column is never widened silently`
+		case "unnamedOrigin":
+			return `recursion: the attachment correlation column ${cause.column} of ${cause.recursion} names no parent variable its arms read, so the recursive arms cannot carry it in the state`
+		case "unboundedState":
+			return `recursion: unbounded computed state: state column ${cause.column} of ${cause.recursion} is computed from the current ${list(cause.reads)} with no admitted bound, so it can take a new value on every iteration however finite the graph is; keep the state to carrier values, or advance an integer counter by a literal step under a filter bounding its current value, such as r.lt(${cause.column}, n)`
+		case "carrierOverflow":
+			return `recursion: carrier overflow: state column ${cause.column} of ${cause.recursion} advances by ${cause.delta} from ${cause.from}, which the bound admits, to ${cause.from + cause.delta}, outside ${cause.type}'s range ${cause.min}..${cause.max}; the next value may not overflow before its bound is checked`
+	}
+}
+
+/**
+ * The fix a key past its index entry takes (docs/limits.md "Keys and indexes"): grizzle never holds a key's column by a digest of
+ * its own, so the author bounds the field or keys by a digest the schema declares.
+ */
+const keyFix =
+	"declare a byte bound (str.bytes(n)) or a precision, or key by an explicit digest field you declare (e.g. a generated Crypto.sha256(x))"
+
+/** A fold refusal's fix: the bound its folded fields declare, a numeric's precision, or a text's byte bound or digests. */
+const foldFixText = (fault: FoldFault): string => {
+	switch (fault.kind) {
+		case "precision":
+			return "declare its precision, numeric(p, s), on the fields the fold steps and ends in"
+		case "boundedText":
+		case "unboundedText": {
+			const { before, after, end } = fault.running
+			return `declare a byte bound of at most ${fault.largest} bytes, the most a text holds as itself beside the axes' other columns, str.bytes(${fault.largest}), on the fields the fold steps and ends in; or carry its running values by their SHA-256 digests: declare generated fields Crypto.sha256(row.${before}), Crypto.sha256(row.${after}) and Crypto.sha256(row.${end}), and name them in the fold where ${before}, ${after} and ${end} stand`
+		}
+	}
+}
+
+/** What could carry a refused fold's axes past the B-tree limit: its widest value, or a text of no byte bound. */
+const foldWidestText = (fault: FoldFault): string =>
+	fault.kind === "unboundedText"
+		? "a text of no byte bound"
+		: `its widest value, ${fault.bytes} bytes with the axes' other columns,`
+
+/** A fold fault's text after the fold's name, naming its fix (`foldFixText`). */
+export const foldFaultText = (name: string, fault: FoldFault): string =>
+	`${name}: its running value ${fault.accumulator} rides the family's axes as itself, and ${foldWidestText(fault)} could pass PostgreSQL's ${fault.limit}-byte B-tree limit there; ${foldFixText(fault)}`
+
+/** Every fault of an index entry a refusal names: a declared key's, a lookup's and an undigested equality's. */
+export type IndexFault = DeclaredKeyFault | LookupFault | DigestFault
+
+/**
+ * An index fault's text after the key's or index's name: the one text of each fault, a declared key's, an inherited
+ * one's, a planned or created index's alike, an entry past its bound naming the fix (`keyFix`).
+ */
+export const keyFaultText = (name: string, fault: IndexFault): string => {
+	switch (fault.kind) {
+		case "columns":
+			return `${name}: it has ${fault.count} fields, above PostgreSQL's limit of ${fault.limit} columns in one index (INDEX_MAX_KEYS)`
+		case "unboundedText":
+			return `${name}: field ${fault.field} is text whose pattern proves no byte bound, which no B-tree entry holds; ${keyFix}`
+		case "undeclaredDigest":
+			return `${name}: field ${fault.field} is text whose pattern proves no byte bound, which no B-tree entry holds, and the read binds it by equality, so no index finds its rows by it; declare a byte bound (str.bytes(n)), or a digest of it, a generated Crypto.sha256(row.${fault.field}) field, which every read that binds ${fault.field} by equality seeks by, rechecking ${fault.field} on the rows of its digest`
+		case "unreachedDigest":
+			return `${name}: field ${fault.field} is text whose pattern proves no byte bound, which no B-tree entry holds, and the read binds it by equality but not its digest ${fault.digest}: grizzle states ${fault.digest}'s equality wherever a rule equates ${fault.field} with a value, a constant, a parameter, another match's column, a term of its other values or a negation's correlation, carried by lineage through every query whose head copies ${fault.field}, and this read reaches ${fault.field} where no such equality stands: through a head that computes the text rather than copying it, a union an arm of which delivers another text, or an attachment's correlation with its parent; deliver ${fault.field} as its relation stores it, or declare a byte bound (str.bytes(n))`
+		case "storageOnly":
+			return `${name}: field ${fault.field} is bytea, which is stored only, with no equality, so no key or index holds it`
+		case "exactValue":
+			return `${name}: field ${fault.field} is ${fault.type} of any size, up to numeric's own limit, whose widest value no index entry holds; declare its precision: ${fault.precision}`
+		case "btreeEntry":
+			return `${name}: its B-tree entry can reach ${fault.bytes} bytes in some order of its columns, above PostgreSQL's ${fault.limit}-byte limit (${fault.datums.map((d) => `${d.field} ${d.bytes} bytes`).join(", ")}); ${keyFix}`
+		case "orderedColumns":
+			return `${name}: its B-tree entry can reach ${fault.bytes} bytes, above PostgreSQL's ${fault.limit}-byte limit, past every equality it leaves out as a filter, for the columns it reads in their order or matches a prefix of (${fault.columns.map((c) => `${c.field} ${c.bytes} bytes, ${c.role === "order" ? "read in its order" : "a prefix matched"}`).join("; ")}); a byte bound (str.bytes(n)) or a precision on them that fits the entry admits it`
+		case "ranges":
+			return `${name}: a key with more than one range field (${fault.fields.join(", ")}) has no native lowering`
+		case "gistEntry":
+			return `${name}: its GiST entry can reach ${fault.bytes} bytes, above the ${fault.limit}-byte limit of a GiST entry, a quarter of a page, so a root split's downlinks fit one page; ${keyFix}`
+		case "gistOperatorClass":
+			return `${name}: field ${fault.field} has no btree_gist operator class`
+		case "rangeAlone":
+			return `${name}: it is the range ${fault.field} alone, which a primary key WITHOUT OVERLAPS never is; only a candidate key can be`
+	}
+}
+
+/** A derived refusal's capability. */
+export const derivedRefusalText = (cause: DerivedRefusal): string => {
+	switch (cause.kind) {
+		case "undeclared":
+			return `a ${cause.declaration.kind} the schema declares; ${cause.declaration.name} is none`
+		case "inheritedKey":
+			return keyFaultText(
+				`inherited key (${list(cause.key)}) of derived relation ${cause.relation}`,
+				cause.fault
+			)
+		case "wholeHeading":
+			return keyFaultText(
+				`the whole heading (${list(cause.key)}) of derived relation ${cause.relation}, which proves no narrower key`,
+				cause.fault
+			)
+		case "oneFact": {
+			const [first] = cause.fields
+			return `derived relation ${cause.relation} holds at most one fact, so any one of its fields (${list(cause.fields)}) is a key, but none has a representable unique index entry: ${keyFaultText(`inherited key (${first}) of derived relation ${cause.relation}`, cause.fault)}`
+		}
+		case "unitKey":
+			return keyFaultText(
+				`the primary key (${list(cause.key)}) of derived relation ${cause.relation}, its unit's fields (${list(cause.unit)}) beside its narrowest key, which none of its keys holds`,
+				cause.fault
+			)
+	}
+}
+
+/** A refused write entry's reason in words. */
+const unwritableText = (reason: WritabilityReason): string => {
+	switch (reason.kind) {
+		case "notOneArm":
+			return "its definition is not one arm of one rule"
+		case "headNotBareVariable":
+			return `its head field ${reason.field} is not a bare variable`
+		case "noSupplyingOccurrence":
+			return reason.candidates === 0
+				? "no occurrence of an ordinary relation supplies every head field"
+				: `${reason.candidates} occurrences of ordinary relations supply its head fields, not exactly one`
+		case "headFieldsShareAField":
+			return `its head fields ${reason.fields.join(", ")} share one field of the written relation`
+		case "fieldNotFixed":
+			return `the written relation's field ${reason.field} is neither in the head nor fixed to a literal or a context field`
+		case "fixesWrittenField":
+			return `the written relation's field ${reason.field} is written by grizzle or the database, never by a write's facts, so neither a literal nor a context field fixes it: leave it out of the occurrence, or bind it to a head variable`
+		case "bindingNotVariableOrLiteral":
+			return `the written relation's field ${reason.field} is bound to neither a variable nor a literal`
+		case "keyHoldsFamily":
+			return `a key of the written relation holds its field ${reason.field}, which its family draws: no fact through the entry states it, so no write names or probes that key`
+		case "keyHoldsGeneration":
+			return `the written relation's primary key holds its key generation ${reason.field}, which grizzle writes from its reads: a fact through the entry would state it, so this cut writes such a relation whole, never through an entry`
+		case "filterReadsFamily":
+			return `its filter reads the written relation's field ${reason.field}, which its family draws: the owner's membership would move with member writes no write through the entry states, and no policy can judge the owner at its insert`
+	}
+}
+
+const entryKindText: Readonly<Record<EntryKind, string>> = {
+	relation: "an ordinary relation",
+	closed: "a closed relation",
+	derived: "a derived relation",
+	query: "a query entry"
+}
+
+/** A role rule's sentence. */
+export const roleRuleText = (rule: RoleRule): string => {
+	switch (rule.kind) {
+		case "entryOrdered":
+			return `a query entry that is a Query, not an Ordered: take closes an order into a set; ${rule.entry} is an Ordered`
+		case "entryParameters":
+			return `a query entry that reads no parameter; ${rule.entry} reads ${list(rule.parameters)}`
+		case "entryOutsideBase":
+			return `a query entry over the base; ${rule.entry} reads ${rule.relation}, which the base lacks`
+		case "entryAttaches":
+			return `a query entry of one flat heading; ${rule.entry} attaches`
+		case "entryApproximate":
+			return `a query entry that searches nothing approximately; ${rule.entry} does`
+		case "entryContext":
+			return `a query entry matching only the contexts the role declares; ${rule.entry} matches ${rule.context}, which it does not declare`
+		case "writeOutside":
+			return `writes of the role's relations; ${rule.name} is none of them`
+		case "writeKind":
+			return `writes of ordinary relations and query entries; ${rule.name} is ${entryKindText[rule.entryKind]}`
+		case "writeUnwritable":
+			return `a writable query entry ${rule.entry}; ${unwritableText(rule.why)}`
+		case "writeTwice":
+			return `one writable entry per base relation; ${rule.entries[0]} and ${rule.entries[1]} both write ${rule.relation}`
+		case "writeClosed":
+			return `writes by write of open relations, each declared mutable inside a unit; ${rule.entry === rule.relation ? rule.relation : `${rule.entry} writes ${rule.relation}, which`} is closed, its facts inserted and never changed or deleted: write it by insert`
+	}
+}
+
+/** A login rule's sentence. */
+export const loginRuleText = (rule: LoginRule): string => {
+	switch (rule.kind) {
+		case "roleBase":
+			return `roles over the login's base ${rule.base}; ${rule.role} is not`
+		case "roleName":
+			return `a role named apart from its login; ${rule.role} is not`
+		case "roleTwice":
+			return `a role in exactly one login; ${rule.role} is in login ${rule.login}`
+		case "workloadOver":
+			return `a workload over the login's base ${rule.base}, a level of it, or one of its roles; one is over ${rule.schema}`
+		case "programTwice":
+			return `programs of distinct names across the login's workloads; two are named ${rule.program}`
+	}
+}
+
+/**
+ * Why a generated field's expression is refused: it reads generated field `read` (itself among them), which no
+ * generation expression reads, as PostgreSQL's never does; it reads an input beyond its own row, `input` the description
+ * kind of the first in expression order; its type `expression` is not the field's declared `declared` (each a type
+ * label) but for what the column's domain checks, with no implicit cast, or shares no value with it (`disjoint`); or it is
+ * stable, which PostgreSQL never stores (`stable`).
+ */
+export type GeneratedRule =
+	| { readonly kind: "readsGenerated"; readonly read: string }
+	| {
+			readonly kind: "notRowLocal"
+			readonly input: "var" | "param" | "parent" | "value" | "absent" | "exists" | "call"
+	  }
+	| { readonly kind: "type"; readonly declared: string; readonly expression: string }
+	| { readonly kind: "disjoint"; readonly declared: string; readonly expression: string }
+	| { readonly kind: "stable" }
+	| {
+			readonly kind: "keyReadsUnwritten"
+			readonly read: string
+			readonly writing: Extract<WritingKind, "drawn" | "accumulated" | "place" | "instant">
+	  }
+
+/** What each input beyond a row is, in a generated field's refusal. */
+const rowInputWords: {
+	readonly [I in Extract<GeneratedRule, { readonly kind: "notRowLocal" }>["input"]]: string
+} = {
+	var: "a query variable",
+	param: "a parameter",
+	parent: "a parent column",
+	value: "a domain's value",
+	absent: "a relational negation",
+	exists: "a relational existence",
+	call: "a declared function's call, which PostgreSQL alone evaluates"
+}
+
+/** A generated field rule's sentence. */
+export const generatedRuleText = (rule: GeneratedRule): string => {
+	switch (rule.kind) {
+		case "readsGenerated":
+			return `reads ${rule.read}, a generated field; a generation expression reads its row's other fields, never a generated one`
+		case "notRowLocal":
+			return `reads ${rowInputWords[rule.input]}; a generation expression reads its own row and closed relations only`
+		case "type":
+			return `its expression is ${rule.expression}, not its declared ${rule.declared}: a generation expression is of its column's type, but for the pattern and byte bound its column's domain checks, with no implicit cast`
+		case "disjoint":
+			return `its expression is ${rule.expression}, of which no value is its declared ${rule.declared}: its column's domain would refuse every row, so none could ever be written`
+		case "stable":
+			return "its expression is stable, reading a setting of its session, as a conversion to money reads lc_monetary; PostgreSQL stores a generated column only by an immutable expression"
+		case "keyReadsUnwritten":
+			return `is in its relation's primary key and reads ${rule.read}, a ${rule.writing} field; a key generation reads its row's caller fields alone, the heads a put, a delete or a get states its key by`
+	}
+}
+
+/**
+ * Why an instant is refused (ir/instant.ts): a clock, an instant no containment carries, outside its relation's primary
+ * key, where no child orders it (`clockOutsideKey`), or first in it, its child no field (`childless`); an insert that
+ * stamps a clock at a child holding an instant `stamped` it also stamps (`childStamped`); a write that adds rows states a clock, which the database's clock
+ * alone stamps (`clockStated`); a put or a delete leaves an instant of its rows out, which only an insert stamps, where it
+ * states every instant from a stored one, a term of instant's type (`unstated`); an insert leaves out a reference that no one clock stamps (`unstampable`), or one
+ * whose clock `clock` its statement does not stamp (`clockUnstamped`); or one call would stamp the clock `clock` in more
+ * than one statement, each reading its own head, in two strata or in a stratum of several statements (`stampedApart`);
+ * or a migration adds a clock to a table that holds rows under a primary key, `key`, that does not hold the old one,
+ * `held`, beside the clock, so the one instant every stored row takes would not keep them apart (`addedOverRows`).
+ */
+export type InstantRule =
+	| { readonly kind: "clockOutsideKey" }
+	| { readonly kind: "childless" }
+	| { readonly kind: "childStamped"; readonly stamped: string }
+	| { readonly kind: "clockStated"; readonly op: "insert" | "put" }
+	| { readonly kind: "unstated"; readonly op: "put" | "delete" }
+	| { readonly kind: "unstampable" }
+	| { readonly kind: "clockUnstamped"; readonly clock: string }
+	| {
+			readonly kind: "stampedApart"
+			readonly clock: string
+			readonly apart: "strata" | "statements"
+	  }
+	| {
+			readonly kind: "addedOverRows"
+			readonly key: NonEmptyReadonlyArray<string>
+			readonly held: NonEmptyReadonlyArray<string>
+	  }
+
+/**
+ * Why a place is refused (ir/instant.ts PlaceHead): as the schema declares it, outside its relation's primary key
+ * (`outsideKey`), first in it, its group no field (`groupless`), or before another of its fields (`notLast`); ordered by
+ * a field, no key of its relation within its
+ * group and that field, `key` the one that would order each group's stored rows (`byUnkeyed`). As a write writes it: a
+ * put or a delete writes its relation's rows (`written`); its group holds a field the same insert stamps, `stamped`
+ * (`groupStamped`); or one call would stamp it in more than one statement, each reading its own head, in two strata or
+ * in a stratum of several statements (`stampedApart`). As a migration adds it to a table holding rows, unordered, where
+ * the new primary key `key` does not hold the old one, `held`, so 0 on every stored row would meet at it
+ * (`addedOverRows`).
+ */
+export type PlaceRule =
+	| { readonly kind: "outsideKey" }
+	| { readonly kind: "groupless" }
+	| { readonly kind: "notLast" }
+	| { readonly kind: "byUnkeyed"; readonly key: NonEmptyReadonlyArray<string> }
+	| { readonly kind: "written"; readonly op: "put" | "delete" }
+	| { readonly kind: "groupStamped"; readonly stamped: string }
+	| { readonly kind: "stampedApart"; readonly apart: "strata" | "statements" }
+	| {
+			readonly kind: "addedOverRows"
+			readonly key: NonEmptyReadonlyArray<string>
+			readonly held: NonEmptyReadonlyArray<string>
+	  }
+
+/** When a stratum is one statement, as the refusal of a stamp its statements would read apart says
+ * (write/schedule/plan.ts realizationOf). */
+const oneStatement =
+	"a stratum is one statement only where each table it writes takes one operation of one statement and none is written through a query entry, so write a put or a delete of a table it inserts, and any write of statements of its own, in another stratum (ChangeSet.sequence)"
+
+/** A place rule's sentence. */
+export const placeRuleText = (rule: PlaceRule): string => {
+	switch (rule.kind) {
+		case "outsideKey":
+			return "a place stands last in its relation's primary key, whose fields before it are the group it numbers"
+		case "groupless":
+			return "a place stands in its relation's primary key after its group, at least one field: a place first in its key would number every row of its relation as one group, which every writer meets"
+		case "notLast":
+			return "a place stands last in its relation's primary key, so the key is its group and its place, one row at each place"
+		case "byUnkeyed":
+			return `a place.by(field)'s group and field hold a key of its relation, so a migration that adds the place orders each group's stored rows totally, and none is within (${rule.key.join(", ")}): declare that key, or declare the place unordered`
+		case "written":
+			return `a place's relation is written by inserts alone, which keep each group's places gapless from 0, and ${rule.op === "put" ? "a put would state a place" : "a delete would leave a gap"}: write the relation by insert`
+		case "groupStamped":
+			return `a place's group is stated, never stamped by the same insert, and ${rule.stamped} is: state it from a stored value, or stamp it in an earlier stratum`
+		case "stampedApart":
+			return `one call stamps a place in one statement, whose every row in a group shares one place, and this one would stamp it ${rule.apart === "strata" ? "in two strata: stamp it in one stratum" : `in a stratum of several statements: ${oneStatement}`}`
+		case "addedOverRows":
+			return `an unordered place a migration adds to a table that holds rows is 0 on every stored row, which keeps them apart at the new primary key only where it holds the old one, and (${rule.key.join(", ")}) does not hold (${rule.held.join(", ")}): declare it place.by(field), a field that orders each group's stored rows, or add it under the old key's fields`
+	}
+}
+
+/** An instant rule's sentence. */
+export const instantRuleText = (rule: InstantRule): string => {
+	switch (rule.kind) {
+		case "clockOutsideKey":
+			return "a clock, an instant no containment carries into another relation's, stands in its relation's primary key, whose fields before it are the child it orders"
+		case "childless":
+			return "a clock stands in its relation's primary key after its child, at least one field: an instant first in its key would order every row of its relation as one child, which every writer meets and no shard splits"
+		case "childStamped":
+			return `a clock's child is stated, never stamped by the same insert, and ${rule.stamped} is: state it from a stored instant, or stamp it in an earlier stratum`
+		case "clockStated":
+			return `a clock is stamped by the database's clock alone, and ${rule.op === "insert" ? "an insert" : "a put"} states it: leave it out of the insert's rows, which stamps it`
+		case "unstated":
+			return `${rule.op === "put" ? "a put" : "a delete"} states every instant of its rows from a stored instant, which only a query's term of an instant field holds, never a row a caller passes: write it from a query`
+		case "unstampable":
+			return "a reference an insert leaves out is stamped by the one clock its containments reach, at a child they carry its row to, and this one's reach none, or two: state it from a stored instant"
+		case "clockUnstamped":
+			return `a reference an insert leaves out takes the instant its statement stamps ${rule.clock} with, and no insert of that stratum stamps ${rule.clock}: insert it in the same stratum, or state the reference from a stored instant`
+		case "stampedApart":
+			return `one call stamps ${rule.clock} in one statement, whose every row at a child shares one instant, and this one would stamp it ${rule.apart === "strata" ? "in two strata: stamp it in one stratum, and read it back as a stored instant after" : `in a stratum of several statements: ${oneStatement}, and read the stamp back there as a stored instant`}`
+		case "addedOverRows":
+			return `a clock a migration adds to a table that holds rows takes the migration's one instant on every stored row, which keeps them apart at the new primary key only where it holds the old one beside the clock, and (${rule.key.join(", ")}) does not hold (${rule.held.join(", ")}): add the clock under the old key's fields, or re-key the table in a migration of its own`
+	}
+}
+
+/** Why an owner is refused, in a scope rule's sentence. */
+const ownerBreakText: {
+	readonly [W in Extract<ScopeRule, { readonly kind: "owner" }>["why"]]: string
+} = {
+	heading: "its rules find no one head, the same fields in every arm, each by a variable",
+	source:
+		"it matches something but a context or an ordinary relation, binds a term but a variable or a literal, filters by a relation, or nests an interior or an attachment",
+	noContext: "an arm of it reads no context",
+	undetermined:
+		"it reads a relation at no key prefix the contexts and the rows before it bind, or finds a value they do not bind"
+}
+
+/** A scope rule's sentence. */
+export const scopeRuleText = (rule: ScopeRule): string => {
+	switch (rule.kind) {
+		case "owner":
+			return `an owner read from the role's contexts and, from them, down an index; ${ownerBreakText[rule.why]}`
+		case "noUnit":
+			return `an owner of a unit the schema declares; no level declares unit ${rule.unit}`
+		case "unit":
+			return `an owner whose head is its unit's heading, the keys it names; (${rule.fields.join(", ")}) is not unit ${rule.unit}'s`
+		case "unitType":
+			return `an owner whose head holds unit ${rule.unit}'s keys; its field ${rule.field} is bound at another type than ${rule.unit} keys by`
+	}
+}
+
+/** A claim rule's sentence. */
+export const claimRuleText = (rule: ClaimRule): string =>
+	`a claim of text, uuid, bool, int2, int4 or int8, a domain over one, or a closed handle; field ${rule.field} is none`
+
+/**
+ * A family by its slots, as the compiler holds it and a refusal names it: its owner relation and its count field,
+ * fin(owner, count). One count counts one family, so the two name it (ir/law.ts familyKey keys it).
+ */
+export interface FamilyName {
+	readonly owner: string
+	readonly count: string
+}
+
+/** fin(O, n), as a refusal spells a family. */
+const familyNameText = (f: FamilyName): string => `${f.owner}.${f.count}`
+
+/**
+ * Where an UnfillableField's column reads its source: along a family's owner axis (its owner's column), its predecessor
+ * axis (the member before it), its last axis (its owner's last member's), or its own row (a fold's step value or
+ * selection, or a generated field it reads).
+ */
+export type FillAxis = "owner" | "predecessor" | "last" | "row"
+
+/**
+ * Why a column's source is filled only after the column, so no write can fill the column (ir/fill.ts):
+ * - `afterMembers`: its owner fills the source only after its members: a fold's end, a copy along a last axis, or a
+ *   column read from one;
+ * - `countedFill`: the counted family `family` fills the source on its own, after the nested write that writes the row
+ *   and apart from every other family, so only that family's own members and ends may read it;
+ * - `cycle`: the source reads the column back through its row's own columns, so no order fills either;
+ * - `unreached`: no fill that writes the column writes the source: a column of another family the row belongs to;
+ * - `stamped`: the write's statement stamps the source, as it writes the row, after the host fills the column: a place
+ *   or a clock its insert leaves out, a member's field its group carries from one, or a generated field over one, which
+ *   no row the host fills holds;
+ * - `claimed`: the query entry writing the source's row fixes it to a claim, which the write's statement reads from the
+ *   claims as it writes the row, after the host fills the column, or a generated field over one, which no row the host
+ *   fills holds.
+ */
+export type FilledLater =
+	| { readonly kind: "afterMembers" }
+	| { readonly kind: "countedFill"; readonly family: FamilyName }
+	| { readonly kind: "cycle" }
+	| { readonly kind: "unreached" }
+	| { readonly kind: "stamped" }
+	| { readonly kind: "claimed" }
+
+/** Why a column's source is filled after it, as its refusal's clause. */
+const filledLaterText = (later: FilledLater): string => {
+	switch (later.kind) {
+		case "afterMembers":
+			return "a column its owner fills only after its members, a fold's end, a copy along a last axis or one read from them: copy a column the owner fills before its members"
+		case "countedFill":
+			return `a column the counted family ${familyNameText(later.family)} fills on its own, after the nested write and apart from every other family's fill: read it only from that family's own members and ends`
+		case "cycle":
+			return "a column that reads it back through the row's own columns, so no order fills either"
+		case "unreached":
+			return "a column no fill that writes it reaches, another family's: read a column of this family or of the row's caller"
+		case "stamped":
+			return "a column the write's statement stamps as it writes the row, after the host fills this one, which no row the host fills holds: read a column the caller states, or write the row from a stored one"
+		case "claimed":
+			return "a column the query entry writing its row fixes to a claim, which the write's statement reads from the claims as it writes the row, after the host fills this one: read a column the entry's head states, or write the row whole"
+	}
+}
+
+/** An UnfillableField's sentence: the column, the source it reads along its axis of its family, and why it is later. */
+export const unfillableText = (fill: {
+	readonly relation: string
+	readonly field: string
+	readonly law: LawId
+	readonly axis: FillAxis
+	readonly family: FamilyName
+	readonly source: { readonly relation: string; readonly column: string }
+	readonly later: FilledLater
+}): string =>
+	`${fill.relation}.${fill.field}, filled by law ${fill.law}, reads ${fill.source.relation}'s ${fill.source.column} ${fill.axis === "row" ? "on its own row" : `along the ${fill.axis} axis`} of ${familyNameText(fill.family)}, ${filledLaterText(fill.later)}`
+
+/**
+ * Why no write fills a relation's rows, or removes them whole (analysis/theory/fill.ts):
+ * - `nestingCycle`: the sequences `families` nest each other in a cycle, an ordered family over its own relation among
+ *   them, so every row of the cycle is nested under another and none is written first;
+ * - `unitCycle`: the families `families`, ordered or counted, nest relations in a cycle below `root`, a relation that
+ *   owns a family and is no family's member, whose delete removes every row nested under its rows through every family:
+ *   a row the cycle nests may be nested again under a row the delete reaches, or under another unit's, so the rows
+ *   below a deleted row are no set of whole groups, and no owner-by-owner removal takes them.
+ */
+export type UnwritableCause =
+	| { readonly kind: "nestingCycle"; readonly families: ReadonlyArray<FamilyName> }
+	| {
+			readonly kind: "unitCycle"
+			readonly root: string
+			readonly families: ReadonlyArray<FamilyName>
+	  }
+
+/** An UnwritableRelation's sentence. */
+export const unwritableRelationText = (relation: string, cause: UnwritableCause): string => {
+	const families = cause.families.map(familyNameText).join(", ")
+	switch (cause.kind) {
+		case "nestingCycle":
+			return `no write fills ${relation}: the sequences ${families} nest each other in a cycle, so every row of them is nested under another and none is written first`
+		case "unitCycle":
+			return `no delete removes ${relation}'s rows whole: the families ${families} nest relations below ${cause.root} in a cycle, so a row a delete of ${cause.root} reaches may be nested again under another of its rows or another unit's, and the rows below are no set of whole groups`
+	}
+}
+
+/** A column of a relation, as a refusal names it. */
+export interface ColumnName {
+	readonly relation: string
+	readonly column: string
+}
+
+/**
+ * A column a write changes on rows already stored: a field of a relation it puts, one its caller writes or one
+ * generated from them (`put`); a column an edit of a family the relation owns draws on the owner, the family's count or
+ * a column its last axis carries, a fold's end or a last copy (`owner`); or a column an edit of a family the relation is
+ * a member of draws again on its members, an index or a copy along the owner or the predecessor axis (`member`).
+ */
+export interface ChangedColumn extends ColumnName {
+	readonly by: "put" | "owner" | "member"
+}
+
+/**
+ * A value a family draws from a column of its member's row only when that row is written: a fold's step or selection
+ * (`fold`), a predecessor copy (`predecessor`), a last copy on its owner (`last`), a tree node's copy of its parent's
+ * (`tree`), or a member's copy of its owner's column where an ordered edit re-places the owner's row, which no cascade
+ * follows (`owner`). `column` is the column the value is drawn into, on `relation`.
+ */
+export interface DerivedReader extends ColumnName {
+	readonly kind: "fold" | "predecessor" | "last" | "tree" | "owner"
+	readonly family: FamilyName
+}
+
+/** A derived value, as a refusal names it. */
+const derivedReaderText = (reader: DerivedReader): string => {
+	const at = `${reader.relation}.${reader.column}`
+	const family = familyNameText(reader.family)
+	switch (reader.kind) {
+		case "fold":
+			return `the fold over ${family}, whose end is ${at},`
+		case "predecessor":
+			return `the predecessor copy ${at} of ${family}`
+		case "last":
+			return `the last copy ${at} of ${family}`
+		case "tree":
+			return `the copy ${at} of each node's parent along the tree ${family}`
+		case "owner":
+			return `the copy ${at} of its owner's along ${family}, whose owner an ordered edit deletes and inserts again,`
+	}
+}
+
+/**
+ * Why grizzle cannot draw again a value a change leaves stale: the change is a put whose rows a query states, which the
+ * host never sees (`query`), or such a put's cascade carries its change into rows of `relation`, which a refill
+ * rewrites, drawing each row as the ChangeSet leaves it (`queryCascade`); the refills the change needs reach a family
+ * they refill again, `refills` in the order each reaches the next, so no order of them draws every value once
+ * (`cycle`); the refill would change the rows of `relation`, which is immutable: the family's members, which it updates
+ * in place, or its owner, whose family is fixed when it is inserted (`immutable`); or the value is one of the tree
+ * `tree`'s, a node's copy of its parent's, a sibling's predecessor copy or fold, or a parent's end or last copy, which
+ * grizzle draws only when the node is written (`tree`); the value reads what the refill of `refill` itself changes, an
+ * owner's end or last copy or a member's predecessor copy or fold, which grizzle does not refill again in turn
+ * (`chained`); or the value is one of `family`'s, which a family member's put or delete reaches through an owner axis,
+ * or an edit's or an append's recount of its owner reaches beyond its own family's members' copies (`edit`). Or no
+ * statement of the stratum draws it: a plain relation's put reaches it by a cascade through the rows of `relation`, a
+ * member the stratum puts or deletes too (`passed`); a member's write reaches it on rows of `relation`, which the
+ * stratum puts or deletes too (`rewritten`); or it is reached from the edits of both `relations`, and a member is
+ * refilled in the statement of one edited relation (`edits`).
+ */
+export type StaleCause =
+	| { readonly kind: "query" }
+	| { readonly kind: "queryCascade"; readonly relation: string }
+	| { readonly kind: "cycle"; readonly refills: NonEmptyReadonlyArray<FamilyName> }
+	| { readonly kind: "immutable"; readonly relation: string }
+	| { readonly kind: "tree"; readonly tree: FamilyName }
+	| { readonly kind: "chained"; readonly refill: FamilyName }
+	| { readonly kind: "edit"; readonly family: FamilyName }
+	| { readonly kind: "passed"; readonly relation: string }
+	| { readonly kind: "rewritten"; readonly relation: string }
+	| { readonly kind: "edits"; readonly relations: readonly [string, string] }
+
+/**
+ * What a StaleDerivedRead's change does to the value `reader` and why grizzle cannot draw it again, of a write of
+ * `member`: the value reads the change, or, of a put from a query whose cascade reaches rows a refill rewrites
+ * (`queryCascade`), `reader` is the value of the refill that rewrites them.
+ */
+const staleCauseText = (member: string, reader: DerivedReader, cause: StaleCause): string => {
+	const value = derivedReaderText(reader)
+	const reads = `${value} reads it, a value grizzle draws again by refilling its family's groups, and`
+	switch (cause.kind) {
+		case "query":
+			return `${reads} a query states the put's rows, which grizzle never sees, so it cannot draw that value again: put ${member} from an array`
+		case "queryCascade":
+			return `the refill of ${value} rewrites rows of ${cause.relation}, a relation the cascade reaches too, drawing each as the ChangeSet leaves it, and a query states the put's rows, which grizzle never sees, so it cannot draw the value the cascade carries into them: put ${member} from an array`
+		case "cycle":
+			return `${reads} refilling it reaches the families ${cause.refills.map(familyNameText).join(", then ")} and the first again, so no order of the refills draws each value once`
+		case "immutable":
+			return `${reads} refilling it would update rows of the immutable ${cause.relation} in place: declare mutable(${cause.relation}), or change the column in a schema whose family reads it from a column fixed once its row is written`
+		case "tree":
+			return `${reads} it is a value of the tree ${familyNameText(cause.tree)}, which grizzle draws only when the node is written and never again on a stored tree`
+		case "chained":
+			return `${reads} it reads what the refill of ${familyNameText(cause.refill)} itself changes, which grizzle does not refill again in turn`
+		case "edit":
+			return `${reads} it is a value of ${familyNameText(cause.family)}, which a family member's own write reaches through an owner axis or its owner's recount, and grizzle refills only a plain relation's put that way`
+		case "passed":
+			return `${reads} the cascade passes the rows of ${cause.relation}, which the stratum also puts or deletes, and grizzle refills a value along members its stratum neither puts nor deletes: put or delete ${cause.relation} in a ChangeSet of its own`
+		case "rewritten":
+			return `${reads} the refill rewrites rows of ${cause.relation}, which the stratum also puts or deletes, and grizzle refills a member's rows only where its stratum neither puts nor deletes them: put or delete ${cause.relation} in a ChangeSet of its own`
+		case "edits":
+			return `${reads} an edit of ${cause.relations[1]} reaches it as well as one of ${cause.relations[0]}, and grizzle refills a member in the statement of one edited relation: write the edits of ${cause.relations[0]} and ${cause.relations[1]} in ChangeSets of their own`
+	}
+}
+
+/** A StaleDerivedRead's sentence: the change, the cascade that carries it on, and what it does to the value `reader`. */
+export const staleDerivedReadText = (read: {
+	readonly op: "insert" | "put" | "delete"
+	readonly member: string
+	readonly changed: ChangedColumn
+	readonly copies: ReadonlyArray<ColumnName>
+	readonly reader: DerivedReader
+	readonly cause: StaleCause
+}): string => {
+	const write =
+		read.op === "insert"
+			? `an insert into ${read.member}`
+			: read.op === "put"
+				? `a put of ${read.member}`
+				: `a delete of ${read.member}`
+	const changed = `${read.changed.relation}.${read.changed.column}`
+	const how =
+		read.changed.by === "put"
+			? `${write} changes ${changed} on rows already stored`
+			: read.changed.by === "owner"
+				? `${write} edits a family ${read.changed.relation} owns, which changes ${changed} on rows already stored`
+				: `${write} edits a family ${read.changed.relation} is a member of, which draws ${changed} again on rows already stored`
+	const carried = read.copies
+		.map((c) => `, which ${c.relation}.${c.column} copies by cascade`)
+		.join("")
+	return `${how}${carried}; ${staleCauseText(read.member, read.reader, read.cause)}`
+}
+
+/** How a field is written other than accumulated (WritingKind), as a fold's refusal names an accumulator's. */
+export type UnaccumulatedWriting = Exclude<WritingKind, "accumulated">
+
+/**
+ * A running value a fold's side names (analysis/theory/families.ts RunningValue): a field of `relation` holding the
+ * value itself (`value`), or `digest`, the SHA-256 digest of `field`, a generated field of `relation`.
+ */
+export type RunningValueName =
+	| { readonly kind: "value"; readonly relation: string; readonly field: string }
+	| {
+			readonly kind: "digest"
+			readonly relation: string
+			readonly field: string
+			readonly digest: string
+	  }
+
+/**
+ * Why a fold's fields are not its monoid's, a rule only the engine names (check/fold.ts foldRule,
+ * analysis/theory/families.ts carrierOf):
+ * - `stepNamed`: a fold of `monoid`, which steps by one, whose step side names `value` after its group;
+ * - `stepUnnamed`: a fold of `monoid`, which steps by a value, whose step side names none;
+ * - `pairs`: a fold whose step names `pairs` (before, after) pairs, neither none nor one per plane of `planes`;
+ * - `endCarrier`: a fold whose end `end` is of `type`, a carrier `monoid` does not admit;
+ * - `accumulatorWriting`: an accumulator `field` written by `writing`, not accumulated;
+ * - `accumulatorStart`: an accumulator `field` that starts elsewhere than its monoid's identity;
+ * - `unalike`: a plane whose `before`, `after` and `end` name its running value and its digest unalike.
+ */
+export type FoldRule =
+	| { readonly kind: "stepNamed"; readonly monoid: MonoidName; readonly value: string }
+	| { readonly kind: "stepUnnamed"; readonly monoid: MonoidName }
+	| {
+			readonly kind: "pairs"
+			readonly monoid: MonoidName
+			readonly planes: number
+			readonly pairs: number
+	  }
+	| {
+			readonly kind: "endCarrier"
+			readonly monoid: MonoidName
+			readonly end: string
+			readonly type: string
+	  }
+	| {
+			readonly kind: "accumulatorWriting"
+			readonly field: string
+			readonly writing: UnaccumulatedWriting
+	  }
+	| { readonly kind: "accumulatorStart"; readonly field: string }
+	| {
+			readonly kind: "unalike"
+			readonly before: RunningValueName
+			readonly after: RunningValueName
+			readonly end: RunningValueName
+	  }
+
+/** A running value as a fold's refusal names it. */
+const runningValueText = (v: RunningValueName): string =>
+	v.kind === "digest"
+		? `${v.relation}.${v.digest} (the digest of ${v.field})`
+		: `${v.relation}.${v.field}`
+
+/** A fold rule's sentence: what the fold names, against its monoid's rule. */
+const foldRuleText = (rule: FoldRule): string => {
+	switch (rule.kind) {
+		case "stepNamed":
+			return `a ${rule.monoid} fold steps by one, so its step side names no value after its group; it names ${rule.value}`
+		case "stepUnnamed":
+			return `a ${rule.monoid} fold steps by a value: its step side names it after its group`
+		case "pairs":
+			return `a ${rule.monoid} fold's step names no accumulator or one (before, after) pair per plane, ${rule.planes}; it names ${rule.pairs}`
+		case "endCarrier":
+			return `a ${rule.monoid} fold's end of a carrier it admits; ${rule.end} is ${rule.type}`
+		case "accumulatorWriting":
+			return `a fold's accumulator is an accumulated field, filled on the host, or a text's SHA-256 digest, a generated field Crypto.sha256(row.v) over the accumulated v; ${rule.field} is written by ${rule.writing}`
+		case "accumulatorStart":
+			return `a fold's accumulator starts at its monoid's identity; ${rule.field} starts elsewhere`
+		case "unalike":
+			return `a fold's sides name a plane's before, after and end alike, each its running value or each its SHA-256 digest, since its axes pair a digest only with a digest; they name ${runningValueText(rule.before)}, ${runningValueText(rule.after)} and ${runningValueText(rule.end)}`
+	}
+}
+
+/** A column a variable is bound to, at the occurrence `at` that binds it, of `type` (a type label). */
+export interface BoundColumn {
+	readonly at: string
+	readonly column: string
+	readonly type: string
+}
+
+/**
+ * Where a bare literal meets a term whose type does not hold it as written: a comparison with the term
+ * (`comparison`), a side's selection on `relation`.`field` (`selection`), or a typed slot it is compared at, a match's
+ * binding or a predicate's operand (`slot`, scalar/compute/evaluate.ts admitLiteral).
+ */
+export type LiteralPlace =
+	| { readonly kind: "comparison" }
+	| { readonly kind: "selection"; readonly relation: string; readonly field: string }
+	| { readonly kind: "slot" }
+
+/**
+ * Why a bare literal is no value of the type it meets as written (scalar/compute/literal.ts oppositeLiteralProblem):
+ * it has more digits than the type holds (`digits`), or lies outside it otherwise, an infinity or NaN (`outside`).
+ */
+export type LiteralOutsideFault = "digits" | "outside"
+
+/**
+ * A bare literal `literal`, as its value is shown, opposite a term of `type`, which does not hold it as written
+ * (LiteralOutsideFault): a comparison reads it as written, never rounded.
+ */
+export interface LiteralOutside {
+	readonly literal: string
+	readonly type: string
+	readonly fault: LiteralOutsideFault
+}
+
+/** Where a literal meets a term of `type` that does not hold it as written: a literal refusal's opening. */
+const literalPlaceText = (place: LiteralPlace, type: string): string => {
+	switch (place.kind) {
+		case "comparison":
+			return `a literal compared with ${type}`
+		case "selection":
+			return `a selection on ${place.relation}.${place.field}`
+		case "slot":
+			return `a literal of ${type}`
+	}
+}
+
+/** Why `type` does not hold a literal as written: the clause after a literal refusal's place. */
+const literalOutsideText = (outside: LiteralOutside): string => {
+	switch (outside.fault) {
+		case "digits":
+			return `${outside.literal} has more digits than ${outside.type} holds, which a comparison reads as written, never rounded`
+		case "outside":
+			return `${outside.literal} is no value of ${outside.type}`
+	}
+}
+
+/**
+ * Why no literal discriminant tells a union's arms of different headings apart (MissingDiscriminant): no field the
+ * arms share is bound to a literal in every head (`unbound`); or the shared literal fields, `fields`, hold literals
+ * alike between arms of different headings (`alike`).
+ */
+export type DiscriminantFault =
+	| { readonly kind: "unbound" }
+	| { readonly kind: "alike"; readonly fields: NonEmptyReadonlyArray<string> }
+
+/** A missing discriminant's sentence: the discriminant a union of headings needs. */
+export const discriminantFaultText = (fault: DiscriminantFault): string => {
+	switch (fault.kind) {
+		case "unbound":
+			return "a literal discriminant: arms of different headings share fields bound to a literal in every head"
+		case "alike":
+			return `discriminant literals (${fault.fields.join(", ")}) that differ between arms of different headings`
+	}
+}
+
+/**
+ * How a value of a member column is written into a field of another type (HeadingMismatch `type`): an exact value of
+ * `carrier` as it is into an exact field of its carrier, into any other only by Type.cast under a guard that proves
+ * it fits (`exact`); a computed numeric only by such a cast (`computedNumeric`); a value into or out of a domain only by
+ * Type.cast (`domain`); any other value only by Type.cast into the field's type (`cast`).
+ */
+export type MemberWriting =
+	| { readonly kind: "exact"; readonly carrier: string }
+	| { readonly kind: "computedNumeric" }
+	| { readonly kind: "domain" }
+	| { readonly kind: "cast" }
+
+/** The one way a member column's value is written into a field of another type, as its refusal names it. */
+const memberWritingText = (w: MemberWriting): string => {
+	switch (w.kind) {
+		case "exact":
+			return `an exact value is written as it is into an exact field of its carrier, ${w.carrier}, and into any other field only by Type.cast under a guard that proves it fits`
+		case "computedNumeric":
+			return "a computed numeric is written into a field only by Type.cast under a guard that proves it fits"
+		case "domain":
+			return "a value re-enters a domain only by Type.cast"
+		case "cast":
+			return "a value is written into a field of another type only by Type.cast"
+	}
+}
+
+/**
+ * Why a ChangeSet member's query is not its relation's heading (DescribedHeadingMismatch), of `relation`:
+ * - `attachment`: an attachment `attachment` on its result, which adds a field the heading lacks;
+ * - `headings`: its arms deliver `headings` headings, where a member has one;
+ * - `fields`: its head delivers the fields `delivered`, not `expected`, the fields a member writes, in heading order,
+ *   `heading` whether those are its relation's `whole` heading or its `written` fields, those grizzle or PostgreSQL
+ *   writes omitted;
+ * - `type`: its column `column` delivers `delivered`, not `declared`, the field's type (each a type label), which a
+ *   value of it is written into only as `writing` states (MemberWriting).
+ */
+export type HeadingMismatch =
+	| { readonly kind: "attachment"; readonly relation: string; readonly attachment: string }
+	| { readonly kind: "headings"; readonly relation: string; readonly headings: number }
+	| {
+			readonly kind: "fields"
+			readonly relation: string
+			readonly expected: ReadonlyArray<string>
+			readonly heading: "whole" | "written"
+			readonly delivered: ReadonlyArray<string>
+	  }
+	| {
+			readonly kind: "type"
+			readonly relation: string
+			readonly column: string
+			readonly declared: string
+			readonly delivered: string
+			readonly writing: MemberWriting
+	  }
+
+/** A member's heading mismatch's sentence: the heading a member of its relation delivers, against what it delivers. */
+export const headingMismatchText = (m: HeadingMismatch): string => {
+	switch (m.kind) {
+		case "attachment":
+			return `a member head of ${m.relation}'s heading; attachment ${m.attachment} adds a field`
+		case "headings":
+			return `a member of ${m.relation} with one heading; its arms deliver ${m.headings} headings`
+		case "fields":
+			return `a member head of ${m.relation}'s heading (${m.expected.join(", ")}${m.heading === "written" ? ", the fields grizzle or PostgreSQL writes omitted" : ""}), not (${m.delivered.join(", ")})`
+		case "type":
+			return `a member column ${m.column} of ${m.relation}'s type ${m.declared}, not ${m.delivered}; ${memberWritingText(m.writing)}`
+	}
+}
+
+/**
+ * What makes a description malformed (MalformedDescription), each with the facts its sentence names:
+ * - `prose`: a rule in its own words, `sentence`, whose facts no field holds yet;
+ * - `incomparableBinding`: a variable bound to `columns`, no one of whose types guarantees the others'
+ *   (check/checker.ts settle);
+ * - `widerDelivery`: a query delivering `field` of relation parameter `parameter` at `delivered`, which `declared`, the
+ *   field's declared type, does not hold every value of (check/checker.ts deliversHeading);
+ * - `literalOutside`: a bare literal at `place` its term's type does not hold as written;
+ * - `fold`: a fold's fields that are not its monoid's (FoldRule);
+ * - `vacuousArm`: a rule arm that matches `relation` (its match at `match`) and negates it (its where's conjunct at
+ *   `negation`), every negated field of `fields` bound to the term the match binds it to, the same variable or a literal
+ *   of one text: the matched fact is a negated one, so the arm holds no row (check/checker.ts RuleCheck #vacuous);
+ * - `secondDigest`: a stored relation `relation` declaring two SHA-256 digests of its text field `text`, `digests` in
+ *   declared order: a text has one declared digest, which every read binding it seeks by (ir/law.ts textDigestsOf);
+ * - `selfComparison`: a comparison of `term` with itself (SelfComparison), whose result its type decides on every row,
+ *   every term a value on every row (query/build/self-comparison.ts selfComparison, read where query/build/walk.ts
+ *   spellExpr spells what its author wrote, so of none grizzle writes).
+ */
+export type Malformation =
+	| { readonly kind: "prose"; readonly sentence: string }
+	| {
+			readonly kind: "incomparableBinding"
+			readonly variable: string
+			readonly columns: ReadonlyArray<BoundColumn>
+	  }
+	| {
+			readonly kind: "widerDelivery"
+			readonly parameter: string
+			readonly field: string
+			readonly declared: string
+			readonly delivered: string
+	  }
+	| {
+			readonly kind: "literalOutside"
+			readonly place: LiteralPlace
+			readonly outside: LiteralOutside
+	  }
+	| { readonly kind: "fold"; readonly rule: FoldRule }
+	| {
+			readonly kind: "vacuousArm"
+			readonly relation: string
+			readonly match: number
+			readonly negation: number
+			readonly fields: ReadonlyArray<string>
+	  }
+	| {
+			readonly kind: "secondDigest"
+			readonly relation: string
+			readonly text: string
+			readonly digests: readonly [string, string]
+	  }
+	| {
+			readonly kind: "selfComparison"
+			readonly term: string
+			readonly comparison: SelfComparison
+	  }
+
+/**
+ * A comparison of a term with itself (Malformation selfComparison), each by what decides what its type gives of it
+ * (selfHolds):
+ * - `compare`: an eq, ne, lt, le, gt or ge, `op`, of the term with itself, which holds of every value or of none, every
+ *   value equal to itself;
+ * - `between`: a between whose argument is its `low` bound, its `high` bound or `both`, each of which the argument lies
+ *   at, so the between states the other bound alone, or holds of every value;
+ * - `allen`: an r.allen of a range with itself under the mask of `relations`, which holds of every row where they hold
+ *   equals and of none where they do not, since a nonempty range relates to itself as equals alone.
+ */
+export type SelfComparison =
+	| { readonly kind: "compare"; readonly op: "eq" | "ne" | "lt" | "le" | "gt" | "ge" }
+	| { readonly kind: "between"; readonly bound: "low" | "high" | "both" }
+	| { readonly kind: "allen"; readonly relations: ReadonlyArray<AllenRelation> }
+
+/** What eq, ne, lt, le, gt and ge each give of a value and itself. */
+const selfCompares: {
+	readonly [Op in Extract<SelfComparison, { readonly kind: "compare" }>["op"]]: boolean
+} = {
+	eq: true,
+	ne: false,
+	lt: false,
+	le: true,
+	gt: false,
+	ge: true
+}
+
+/** Whether a comparison or an r.allen of a term with itself holds of every value (true) or of none (false). */
+const selfHolds = (c: Extract<SelfComparison, { readonly kind: "compare" | "allen" }>): boolean =>
+	c.kind === "compare" ? selfCompares[c.op] : c.relations.includes("equals")
+
+/** A self-comparison's sentence (Malformation selfComparison), at `term`. */
+const selfComparisonText = (term: string, c: SelfComparison): string => {
+	const remedy = `compare ${term} with another term, or delete the comparison`
+	/** What a comparison true of every value of `term`, or false of every one, states of a row. */
+	const decided = (holds: boolean): string => `${holds ? "true" : "false"} of every row: ${remedy}`
+	switch (c.kind) {
+		case "compare":
+			return `a comparison of two terms; ${c.op} compares ${term} with itself, each value equal to itself, so it is ${decided(selfHolds(c))}`
+		case "between":
+			return c.bound === "both"
+				? `a between of a term and two other bounds; ${term} is its own low and high bound, which it lies at, so it is ${decided(true)}`
+				: `a between of a term and two other bounds; ${term} is its own ${c.bound} bound, which it lies at, so the between states its ${c.bound === "low" ? "high" : "low"} bound alone: state that bound alone, or ${remedy}`
+		case "allen":
+			return `an r.allen of two ranges; it relates ${term} to itself under ${c.relations.join(" | ")}, and a nonempty range relates to itself as equals alone, so it is ${decided(selfHolds(c))}`
+	}
+}
+
+/** A malformation's sentence. */
+export const malformationText = (m: Malformation): string => {
+	switch (m.kind) {
+		case "prose":
+			return m.sentence
+		case "incomparableBinding":
+			return `variable ${m.variable} bound to columns no one of whose types guarantees the others' (${m.columns.map((c) => `${c.at}'s ${c.column} of ${c.type}`).join(", ")}): bind it at one type, or Type.cast a column to another's`
+		case "widerDelivery":
+			return `a query delivering ${m.field} of ${m.declared} for relation parameter ${m.parameter}; it delivers ${m.delivered}, which ${m.declared} does not hold every value of: deliver ${m.field} at ${m.declared}, or declare the field at the type the query delivers`
+		case "literalOutside":
+			return `${literalPlaceText(m.place, m.outside.type)}: ${literalOutsideText(m.outside)}`
+		case "fold":
+			return foldRuleText(m.rule)
+		case "vacuousArm": {
+			const fields = m.fields.length === 0 ? "no field" : m.fields.join(", ")
+			return `a rule arm that negates a fact it matches: match ${m.match} reads ${m.relation} and where ${m.negation} negates ${m.relation} at the terms the match binds (${fields}), so every row the match reads is a fact the negation refuses and the arm holds none; delete the arm, or bind a negated field to a term the match does not bind it to`
+		}
+		case "secondDigest":
+			return `one declared SHA-256 digest of each text field of ${m.relation}; ${m.text} has two, ${m.digests[0]} and ${m.digests[1]}: declare one, and key or read by it`
+		case "selfComparison":
+			return selfComparisonText(m.term, m.comparison)
+	}
+}
+
+/**
+ * The bytes a concatenation's operands' patterns bound its result within: none, where an operand's pattern bounds no
+ * length (`unbounded`), or `bytes` (`bounded`).
+ */
+export type ConcatBound =
+	| { readonly kind: "unbounded" }
+	| { readonly kind: "bounded"; readonly bytes: number }
+
+/**
+ * What a compile does not support (UnsupportedOperation), each with the facts its sentence names:
+ * - `prose`: an operation in its own words, `sentence`, whose facts no field holds yet;
+ * - `unboundedResolve`: resolveReference in a query over texts whose patterns bound its target, a concatenation, at
+ *   `bound`, past `limit`, the bytes PostgreSQL builds a value of (scalar/compute/typing.ts resolveReference): a read
+ *   never fails on a value, so it is resolved in a domain predicate, row check or generated field;
+ * - `migration`: a change a migration's draft does not make (DraftRefusal);
+ * - `lowering`: what a lowering does not emit (LoweringGap).
+ */
+export type UnsupportedCapability =
+	| { readonly kind: "prose"; readonly sentence: string }
+	| { readonly kind: "unboundedResolve"; readonly limit: number; readonly bound: ConcatBound }
+	| { readonly kind: "migration"; readonly migration: DraftRefusal }
+	| { readonly kind: "lowering"; readonly gap: LoweringGap }
+
+/**
+ * What a lowering does not emit (UnsupportedCapability `lowering`), by what it meets:
+ * - `memberSlot`, `nestedRows`, `boundParam`, `filterRow`, `delta`: a member slot `slot` of `relation`, a stratum's
+ *   nested rows of `relation`, the relation parameter `param` bound to a query, a write filter's row, or the delta side
+ *   `side` of `relation`, outside the write statement or program that holds them;
+ * - `hostOrder`: a take over a union of several headings ordered again by `column`, of a type the host never compares;
+ * - `sharedOrder`: `consumer` over a union with no completed total order over the fields every arm shares;
+ * - `groupArm`, `unionArm`: attachments on the arm `arm` of a heading group of several arms, or of a union of several
+ *   arms whose facts may come from several;
+ * - `heterogeneous`: the heterogeneous union `union` delivered through a `through` node, or attached (`attached`);
+ * - `rounding`: an IEEE 754 rounding into `carrier`;
+ * - `operation`: no lowering of the operation `op` over `operands` operands;
+ * - `zoneOperand`: a zone's closed id as `op`'s last operand;
+ * - `occurrenceOrder`: no order of a region's occurrences in which every correlated source follows what it reads;
+ * - `composition`: a public composition where the `rule` rewrite's `node` stands, which the conservative lowering
+ *   never applies;
+ * - `range`: a range operation `op` outside the Allen operators, pointIn, range comparisons and Range.lower, upper and
+ *   width;
+ * - `feedback`: feedback that is not positive and linear in the step of `recursive`, `what` it does to `self`;
+ * - `stateHashing`: a recursion's state column `column` of `type`, which has no hash operator class;
+ * - `feedbackReferences`, `feedbackOutside`: several feedback references in the step of `recursive`, or one outside a
+ *   subquery expression;
+ * - `feedbackJoin`: an anti-join's negated side or a mark join's marked side reading the feedback (`join`);
+ * - `search`: `op`, no full text search operation of the catalogue (`catalogue`) or over a search document
+ *   (`document`); `tsvector`: the tsvector operator `op`;
+ * - `vector`: `op`, no pgvector operation of the catalogue (`catalogue`), one over `carriers` where vectors stand
+ *   (`operands`), operands of unlike dimension counts (`dimensions`), the pgvector function or operator `name` of
+ *   another owner (`function`, `operator`), or the vector operation `op` of another SQL (`sql`).
+ */
+export type LoweringGap =
+	| { readonly kind: "memberSlot"; readonly slot: string; readonly relation: string }
+	| { readonly kind: "nestedRows"; readonly relation: string; readonly stratum: number }
+	| { readonly kind: "boundParam"; readonly param: string }
+	| { readonly kind: "filterRow" }
+	| { readonly kind: "delta"; readonly side: string; readonly relation: string }
+	| { readonly kind: "hostOrder"; readonly column: string }
+	| { readonly kind: "sharedOrder"; readonly consumer: string }
+	| { readonly kind: "groupArm"; readonly arm: string }
+	| { readonly kind: "unionArm"; readonly arm: string }
+	| {
+			readonly kind: "heterogeneous"
+			readonly union: string
+			readonly by:
+				| { readonly kind: "through"; readonly through: string }
+				| { readonly kind: "attached" }
+	  }
+	| { readonly kind: "rounding"; readonly carrier: string }
+	| { readonly kind: "operation"; readonly op: string; readonly operands: number }
+	| { readonly kind: "zoneOperand"; readonly op: string }
+	| { readonly kind: "occurrenceOrder" }
+	| {
+			readonly kind: "composition"
+			readonly rule: string
+			readonly node: "ordered-set aggregate" | "window node"
+	  }
+	| { readonly kind: "range"; readonly op: string }
+	| {
+			readonly kind: "feedback"
+			readonly recursive: string
+			readonly what: string
+			readonly self: string
+	  }
+	| { readonly kind: "stateHashing"; readonly type: string; readonly column: string }
+	| { readonly kind: "feedbackReferences"; readonly recursive: string }
+	| { readonly kind: "feedbackOutside"; readonly recursive: string }
+	| { readonly kind: "feedbackJoin"; readonly join: "anti" | "mark" }
+	| { readonly kind: "search"; readonly op: string; readonly over: "catalogue" | "document" }
+	| { readonly kind: "tsvector"; readonly op: string }
+	| {
+			readonly kind: "vector"
+			readonly vector:
+				| { readonly kind: "catalogue"; readonly op: string }
+				| {
+						readonly kind: "operands"
+						readonly op: string
+						readonly carriers: ReadonlyArray<string>
+				  }
+				| { readonly kind: "dimensions" }
+				| { readonly kind: "function"; readonly name: string }
+				| { readonly kind: "operator"; readonly name: string }
+				| { readonly kind: "sql"; readonly op: string }
+	  }
+
+/** What a lowering does not emit, as its refusal names it. */
+const loweringGapText = (g: LoweringGap): string => {
+	switch (g.kind) {
+		case "memberSlot":
+			return `the member slot ${g.slot} of ${g.relation} outside a write statement that fills it`
+		case "nestedRows":
+			return `the nested rows of ${g.relation} in stratum ${g.stratum} outside a write statement that fills them`
+		case "boundParam":
+			return `relation parameter ${g.param} bound to a query outside a write program that holds its rows`
+		case "filterRow":
+			return "a write filter's row outside the membership that names its values"
+		case "delta":
+			return `delta.${g.side}(${g.relation}) outside a write program that supplies its delta relation`
+		case "hostOrder":
+			return `ordering: a take over a union of several headings ordered again compares two rows of one heading group by ${g.column}, of a type the host never compares; retain a key of the union in each arm's find`
+		case "sharedOrder":
+			return `ordering: ${g.consumer} needs a completed total order over the fields common to every arm; no key of the union lies within them, so retain a key in each arm's find`
+		case "groupArm":
+			return `attachments on the arm ${g.arm} of a heading group of several arms`
+		case "unionArm":
+			return `attachments on the arm ${g.arm} of a union of several arms, whose facts may come from several arms`
+		case "heterogeneous":
+			return g.by.kind === "through"
+				? `delivering the heterogeneous union ${g.union} through ${g.by.through}: each heading group is one statement, and only attachments, filters below one uncorrelated take, and one ordered result above them apply per group`
+				: `an attached heterogeneous union ${g.union} delivered per heading group; one attachment statement delivers one heading`
+		case "rounding":
+			return `an IEEE 754 rounding into ${g.carrier}`
+		case "operation":
+			return `a lowering for the operation ${g.op} over ${g.operands} operand(s)`
+		case "zoneOperand":
+			return `a zone's closed id as ${g.op}'s last operand`
+		case "occurrenceOrder":
+			return "an order of the region's occurrences in which every correlated source follows what it reads"
+		case "composition":
+			return `a public composition, not the ${g.rule} rewrite's ${g.node}; the conservative lowering applies no rewrite`
+		case "range":
+			return `a range operation ${g.op}: ranges admit the Allen range operators, pointIn, range comparisons, and Range.lower, upper and width`
+		case "feedback":
+			return `positive linear feedback in the step of ${g.recursive}: ${g.what} ${g.self}; precompute independent aggregates before feedback or aggregate the completed result afterward`
+		case "stateHashing":
+			return `hashing: ${g.type} state column ${g.column} has no hash operator class, and a recursive UNION deduplicates only by hashing`
+		case "feedbackReferences":
+			return `a single feedback reference in the step of ${g.recursive}: factor a nonlinear self-join or several transition arms to one feedback scan`
+		case "feedbackOutside":
+			return `a feedback reference of ${g.recursive} outside a subquery expression, which PostgreSQL refuses`
+		case "feedbackJoin":
+			return `positive linear feedback: ${g.join === "anti" ? "an anti-join whose negated side" : "a mark join whose marked side"} reads the feedback`
+		case "search":
+			return g.over === "catalogue"
+				? `a full text search operation of the scalar catalogue; ${g.op} is not one`
+				: `a full text search operation over a search document; ${g.op} is none`
+		case "tsvector":
+			return `the tsvector operator ${g.op}`
+		case "vector":
+			switch (g.vector.kind) {
+				case "catalogue":
+					return `a pgvector operation of the scalar catalogue; ${g.vector.op} is not one`
+				case "operands":
+					return `a pgvector operation over vector operands; ${g.vector.op} meets ${g.vector.carriers.join(", ")}`
+				case "dimensions":
+					return "vectorDistance: the operands of a vector operation share one dimension count"
+				case "function":
+					return `the pgvector function ${g.vector.name}`
+				case "operator":
+					return `the vector operator ${g.vector.name}`
+				case "sql":
+					return `the vector operation ${g.vector.op}`
+			}
+	}
+}
+
+/**
+ * What a backfill draws anew on a relation that may hold rows (DraftRefusal `backfill`): the counts and ends of the
+ * family `family` (`family`), the place `relation`.`field` (`place`), or the column `table`.`column` a containment
+ * carries from `source`.`value` (`carried`).
+ */
+export type BackfillDrawn =
+	| { readonly kind: "family"; readonly family: FamilyName }
+	| { readonly kind: "place"; readonly relation: string; readonly field: string }
+	| {
+			readonly kind: "carried"
+			readonly table: string
+			readonly column: string
+			readonly source: string
+			readonly value: string
+	  }
+
+/**
+ * Why no backfill draws a drawn column of stored rows (DraftRefusal `backfill`): the member's stored rows have no
+ * key the snapshot records (`unkeyed`) or the key they were distinct by is gone (`keyGone`); the family's index is drawn
+ * anew while a fold keeps its stored accumulators (`indexAnew`); no order draws the columns, each derivation of a
+ * `cycle` reading a column the next draws, each step the cells it draws and the one it reads (`cycle`); or a tree's
+ * pre-order `intervals` are drawn anew, which the stored rows determine only by intervals the migration keeps
+ * (`intervals`).
+ */
+export type BackfillWhy =
+	| { readonly kind: "unkeyed"; readonly member: string }
+	| { readonly kind: "keyGone"; readonly member: string }
+	| { readonly kind: "indexAnew" }
+	| {
+			readonly kind: "cycle"
+			readonly cycle: ReadonlyArray<{
+				readonly draws: ReadonlyArray<string>
+				readonly reading: string
+			}>
+	  }
+	| { readonly kind: "intervals"; readonly intervals: NonEmptyReadonlyArray<string> }
+
+/** What a backfill draws, and why it cannot, as a draft's refusal names it. */
+const backfillText = (drawn: BackfillDrawn, why: BackfillWhy): string => {
+	const what = ((): string => {
+		switch (drawn.kind) {
+			case "family":
+				return `the family ${drawn.family.owner}.${drawn.family.count} added to relations that may hold rows`
+			case "place":
+				return `the place ${drawn.relation}.${drawn.field} added to a relation that may hold rows`
+			case "carried":
+				return `${drawn.table}.${drawn.column}, which a containment carries from ${drawn.source}.${drawn.value}, added to a table that may hold rows`
+		}
+	})()
+	const reason = ((): string => {
+		switch (why.kind) {
+			case "unkeyed":
+				return `${why.member}'s stored rows have no key the snapshot records`
+			case "keyGone":
+				return `the key ${why.member}'s stored rows were distinct by is gone`
+			case "indexAnew":
+				return "its index is drawn anew while a fold keeps its stored accumulators"
+			case "cycle":
+				return `no order draws its columns, each derivation of a cycle reading a column the next draws: ${why.cycle.map((w) => `${w.draws.join(", ")} drawn reading ${w.reading}`).join("; ")}`
+			case "intervals":
+				return `its rows' pre-order intervals, ${why.intervals.join(", ")}, drawn anew: the stored rows alone determine a tree only by an installed tree's intervals the migration keeps`
+		}
+	})()
+	return `backfilling ${what}: ${reason}`
+}
+
+/**
+ * A change a migration's draft does not make (UnsupportedCapability `migration`): the installed schema, the migration
+ * identity or an extension's schema changed (`installedSchema`); the installed schema, its ledger or the rule judge
+ * removed (`removing`); a login and a role exchanging one name (`loginRoleExchange`); a variant's arms changed
+ * otherwise than in place (`variantRearranged`); a domain's base type changed (`domainBase`); the key generation
+ * `column` of a standing table changed (`keyGeneration`); a backfill of drawn columns no rule draws (`backfill`); two
+ * decisions of a draft, the `decided` and the `other`, each its site's role in its file, spelled alike as `spelled`
+ * (`decisionsAlike`); or a column of `table` past its `limit` attribute numbers, `attnums` counting the dropped ones
+ * (`attributes`).
+ */
+export type DraftRefusal =
+	| { readonly kind: "installedSchema" }
+	| { readonly kind: "removing"; readonly object: "schema" | "ledger" | "judge" }
+	| { readonly kind: "loginRoleExchange" }
+	| { readonly kind: "variantRearranged" }
+	| { readonly kind: "domainBase" }
+	| { readonly kind: "keyGeneration"; readonly column: string }
+	| { readonly kind: "backfill"; readonly drawn: BackfillDrawn; readonly why: BackfillWhy }
+	| {
+			readonly kind: "decisionsAlike"
+			readonly decided: { readonly role: string; readonly file: string }
+			readonly other: { readonly role: string; readonly file: string }
+			readonly spelled: string
+	  }
+	| {
+			readonly kind: "attributes"
+			readonly table: string
+			readonly limit: number
+			readonly attnums: number
+	  }
+
+/** A change a draft does not make, as its refusal names it. */
+const draftRefusalText = (m: DraftRefusal): string => {
+	switch (m.kind) {
+		case "installedSchema":
+			return "changing the installed schema, the migration identity or an extension's schema: a new installation"
+		case "removing":
+			switch (m.object) {
+				case "schema":
+					return "removing the installed schema"
+				case "ledger":
+					return "removing the installed schema's ledger"
+				case "judge":
+					return "removing the rule judge, which every installation holds"
+			}
+		case "loginRoleExchange":
+			return "a login and a role exchanging one name, which no statement turns into each other: rename one of them"
+		case "variantRearranged":
+			return "a variant's arms changed otherwise than in place: an arm of a code past every arm's (appended to its roster or taken into its subset), an arm of no field taken in or left out, or a field appended to the arm of its greatest code migrate in place; an arm with fields left out of the subset or taken in below an arm's code, and a field removed, retyped or added to another arm, rewrite every stored value: a custom migration"
+		case "domainBase":
+			return "changing the base type of a domain, which changes the type of every column it types: a custom migration"
+		case "keyGeneration":
+			return `migrate: the key generation ${m.column} of a table that stands, declared, dropped or generated otherwise; a key generation is part of the primary key every stored row is known by, so it changes only with a table created afresh`
+		case "backfill":
+			return backfillText(m.drawn, m.why)
+		case "decisionsAlike":
+			return `a draft whose decisions read apart: ${m.decided.role} in ${m.decided.file} and ${m.other.role} in ${m.other.file} are spelled alike (${m.spelled}), so the reviewed SQL cannot tell the two decisions apart; make the changes in two migrations`
+		case "attributes":
+			return `a column of ${m.table} past its ${m.limit} attribute numbers, ${m.attnums} counting the dropped columns', which PostgreSQL never reuses: recreate the table`
+	}
+}
+
+/** What a compile does not support, as its sentence. */
+export const unsupportedCapabilityText = (c: UnsupportedCapability): string => {
+	switch (c.kind) {
+		case "prose":
+			return c.sentence
+		case "migration":
+			return draftRefusalText(c.migration)
+		case "lowering":
+			return loweringGapText(c.gap)
+		case "unboundedResolve":
+			return `resolveReference in a query over texts whose patterns bound the target within ${c.limit} bytes: its target is built by concatenation, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${c.bound.kind === "unbounded" ? "an operand's pattern bounds no length" : `the operands' patterns bound it at ${c.bound.bytes} bytes`}, so bound them, or resolve in a domain predicate, row check or generated field`
+	}
+}
+
+/**
+ * The repair of a law over an aggregate whose probes range a unit (LawCapability aggregateAcrossUnits): group within
+ * the unit, adding its fields to the grouping, where the groups themselves cross the units (`groupWithinUnit`); or
+ * bind the unit's fields in the law, read at `terms`, which leave them free (`bindUnit`).
+ */
+export type UnitRemedy =
+	| { readonly kind: "groupWithinUnit" }
+	| { readonly kind: "bindUnit"; readonly terms: Names }
+
+/** A law's side as a refusal names it: its relation and its terms, each as its author wrote it. */
+export interface SideLabel {
+	readonly relation: string
+	readonly terms: ReadonlyArray<string>
+}
+
+/** A side as a refusal spells it: `R(t1, t2)`. */
+const sideLabelText = (side: SideLabel): string => `${side.relation}(${side.terms.join(", ")})`
+
+/**
+ * A read beyond a definition's own row (DefinitionObstacle `foreign`): a negation below a disjunction, a negation or a
+ * scalar expression (`absent`), an existence there (`exists`), a parameter (`param`), a parent's column (`parent`), or
+ * a domain's VALUE (`value`).
+ */
+export type ForeignRead = "absent" | "exists" | "param" | "parent" | "value"
+
+/** What each read beyond a definition's own row reads, in a refusal's words. */
+const foreignReadWords: { readonly [F in ForeignRead]: string } = {
+	absent: "negates a relation below a disjunction, a negation or a scalar expression",
+	exists: "reads a relation's existence below a disjunction, a negation or a scalar expression",
+	param: "reads a parameter",
+	parent: "reads a parent's column",
+	value: "reads a domain's VALUE"
+}
+
+/**
+ * A source a definition matches or negates that no live reading of one stored relation's rows holds (DefinitionObstacle
+ * `source`): an imported query that binds parameters (`boundQuery`), a navigation step, a relation parameter, a
+ * context, a declared function's rows, a text's split or a series, which only a unit-local rule reads, or an interior,
+ * self, delta or row source (`other`).
+ */
+export type UnreadSource =
+	| { readonly kind: "boundQuery" }
+	| { readonly kind: "step" }
+	| { readonly kind: "param" }
+	| { readonly kind: "context" }
+	| { readonly kind: "call" }
+	| { readonly kind: "split" }
+	| { readonly kind: "series" }
+	| { readonly kind: "other"; readonly source: "interior" | "self" | "delta" | "row" }
+
+/** A source a definition `verb`s, in a refusal's words. */
+const definitionSourceText = (verb: "matches" | "negates", source: UnreadSource): string => {
+	switch (source.kind) {
+		case "boundQuery":
+			return `${verb} an imported query that binds parameters`
+		case "step":
+			return `${verb} a navigation step`
+		case "param":
+			return `${verb} a relation parameter`
+		case "context":
+			return `${verb} a context`
+		case "call":
+			return `${verb} a declared function's rows`
+		case "split":
+			return `${verb} a text's split, which only a unit-local rule reads`
+		case "series":
+			return `${verb} a series, which only a unit-local rule reads`
+		case "other":
+			return `${verb} a ${source.source} source`
+	}
+}
+
+/**
+ * Whose definition derives none of a field a definition binds (DefinitionObstacle `underived`): the one it matches
+ * (`matched`), or the one it negates, the derived relation `relation` or a query (`negated`).
+ */
+export type UnderivedBy =
+	| { readonly kind: "matched" }
+	| {
+			readonly kind: "negated"
+			readonly of:
+				| { readonly kind: "relation"; readonly relation: string }
+				| { readonly kind: "query" }
+	  }
+
+/**
+ * What keeps a derived relation's definition from joining, selecting and projecting stored relations
+ * (LawCapability `derivedRule`, analysis/theory/query.ts Flattener): it derives no fact (`noFact`); it nests a stage
+ * (`nests`); an arm matches no stored relation (`unmatched`); it binds `field`, which the definition it matches or
+ * negates derives none of (`underived`, UnderivedBy); it reads beyond its own row (`foreign`, ForeignRead); or it matches or negates (`verb`) a
+ * source no live reading holds (`source`, UnreadSource).
+ */
+export type DefinitionObstacle =
+	| { readonly kind: "noFact" }
+	| { readonly kind: "nests" }
+	| { readonly kind: "unmatched" }
+	| { readonly kind: "underived"; readonly field: string; readonly by: UnderivedBy }
+	| { readonly kind: "foreign"; readonly read: ForeignRead }
+	| {
+			readonly kind: "source"
+			readonly verb: "matches" | "negates"
+			readonly source: UnreadSource
+	  }
+
+/** What a definition does that keeps it from joining, selecting and projecting stored relations. */
+const definitionObstacleText = (o: DefinitionObstacle): string => {
+	switch (o.kind) {
+		case "noFact":
+			return "derives no fact"
+		case "nests":
+			return "nests a stage"
+		case "unmatched":
+			return "matches no stored relation"
+		case "underived":
+			return o.by.kind === "matched"
+				? `binds ${o.field}, which the definition it matches derives none of`
+				: `binds ${o.field}, which ${o.by.of.kind === "relation" ? `the derived relation ${o.by.of.relation}` : "a query"} it negates derives none of`
+		case "foreign":
+			return foreignReadWords[o.read]
+		case "source":
+			return definitionSourceText(o.verb, o.source)
+	}
+}
+
+/**
+ * A law family a compile does not support (UnsupportedLawFamily), each with the facts its sentence names:
+ * - `aggregateAcrossUnits`: a rule over `relation`, which reads an aggregate grouped by `grouping` whose probes would
+ *   fold again every row across the units of `unit.relation`, keyed by `unit.fields`, and its repair (UnitRemedy)
+ *   (analysis/theory/query.ts refuseAggregatesAcrossUnits);
+ * - `storedKey`: a key over the stored derived relation `relation` whose `side`, over every row or `selected`, holds a
+ *   term or a range: a key over one holds its scalar fields over every row;
+ * - `coverageRanges`: a coverage law that pairs `ranges` range fields, where one pairs one;
+ * - `derivedRule`: a rule over the derived relation `relation`, whose definition does not join, select and project
+ *   stored relations (DefinitionObstacle);
+ * - `wideRow`: a row of `relation`, its fields and law columns, that can take `bytes` bytes, past one heap tuple's
+ *   `limit` (MaxHeapTupleSize);
+ * - `predTerm`: a containment into a closed relation whose `side` has a pred term, where it reads fields alone;
+ * - `selection`: a containment into a closed relation whose side `select(relation, ...)` selects by another predicate
+ *   than conjunctions of field = literal;
+ * - `openTarget`: a containment from the closed relation `from` into the open `to`;
+ * - `coverageIntoClosed`: a coverage law into `to`, a closed relation, where it goes into a range-keyed stored one;
+ * - `openKeyed`: a containment into the closed relation `to`, whose side (`fields`) is keyed by `field`, which is
+ *   open-typed, where a closed id keys it;
+ * - `rosterApart`: a containment into a closed relation whose key field meets `from`.`field`, no closed id of `roster`;
+ * - `unkeyedTarget`: a containment into `side`, which contains no key of `target` and is no side the rule judge holds;
+ * - `ungroupedCoverage`: a coverage law from `from` into `to` that pairs only ranges;
+ * - `unkeyedCoverage`: a coverage target with no `WITHOUT OVERLAPS` key over its range;
+ * - `closedCopies`: the closed member `member`'s copy of `owner`.`column` along the owner axis of `family`, `owner`
+ *   mutable, so the copy would change on a closed row;
+ * - `familyColumn`: the family `family`'s axis carrying the law column `column`, neither a field nor its family's drawn
+ *   column;
+ * - `axisTwice`: the `axis` axis of the family `family`, whose foreign key references `column` twice.
+ */
+export type LawCapability =
+	| {
+			readonly kind: "aggregateAcrossUnits"
+			readonly relation: string
+			readonly grouping: Names
+			readonly unit: { readonly relation: string; readonly fields: Names }
+			readonly remedy: UnitRemedy
+	  }
+	| {
+			readonly kind: "storedKey"
+			readonly relation: string
+			readonly side: SideLabel
+			readonly selected: "whole" | "selected"
+	  }
+	| { readonly kind: "coverageRanges"; readonly ranges: number }
+	| {
+			readonly kind: "derivedRule"
+			readonly relation: string
+			readonly definition: DefinitionObstacle
+	  }
+	| {
+			readonly kind: "wideRow"
+			readonly relation: string
+			readonly limit: number
+			readonly bytes: number
+	  }
+	| { readonly kind: "predTerm"; readonly side: SideLabel }
+	| { readonly kind: "selection"; readonly relation: string }
+	| { readonly kind: "openTarget"; readonly from: string; readonly to: string }
+	| { readonly kind: "coverageIntoClosed"; readonly to: string }
+	| {
+			readonly kind: "openKeyed"
+			readonly to: string
+			readonly fields: ReadonlyArray<string>
+			readonly field: string
+	  }
+	| {
+			readonly kind: "rosterApart"
+			readonly from: string
+			readonly field: string
+			readonly roster: string
+	  }
+	| { readonly kind: "unkeyedTarget"; readonly target: string; readonly side: SideLabel }
+	| { readonly kind: "ungroupedCoverage"; readonly from: string; readonly to: string }
+	| { readonly kind: "unkeyedCoverage" }
+	| {
+			readonly kind: "closedCopies"
+			readonly member: string
+			readonly owner: string
+			readonly column: string
+			readonly family: string
+	  }
+	| { readonly kind: "familyColumn"; readonly family: string; readonly column: string }
+	| {
+			readonly kind: "axisTwice"
+			readonly axis: string
+			readonly family: string
+			readonly column: string
+	  }
+
+/** A law family a compile does not support, as its sentence. */
+export const lawCapabilityText = (c: LawCapability): string => {
+	const intoClosed = "a containment into a closed relation"
+	switch (c.kind) {
+		case "storedKey":
+			return `a key over the stored derived relation ${c.relation} over its scalar fields, over every row: ${c.selected === "selected" ? "selected " : ""}${sideLabelText(c.side)} is not`
+		case "coverageRanges":
+			return `a coverage law pairs one range field; this one pairs ${c.ranges}`
+		case "derivedRule":
+			return `a rule over a derived relation whose definition joins, selects and projects stored relations; ${c.relation}'s definition ${definitionObstacleText(c.definition)}`
+		case "wideRow":
+			return `a relation whose fields and law columns fit one heap tuple of ${c.limit} bytes (MaxHeapTupleSize), every fixed-width column held inline; a row of ${c.relation} can take ${c.bytes}: carry fewer copies or selections on it, or move fields to a relation of their own`
+		case "predTerm":
+			return `${intoClosed} over fields; ${sideLabelText(c.side)} has a pred term`
+		case "selection":
+			return `${intoClosed} whose sides select by conjunctions of field = literal; select(${c.relation}, ...) selects by another predicate`
+		case "openTarget":
+			return `a containment into a closed relation, or between closed ones; ${c.from}'s rows into the open ${c.to} would require rows of an open relation: state those rows as a closed relation`
+		case "coverageIntoClosed":
+			return `a coverage law into a range-keyed stored relation; ${c.to} is closed`
+		case "openKeyed":
+			return `${intoClosed} whose side is keyed by closed ids, each a code its column's roster domain keeps in range; ${c.to}(${c.fields.join(", ")}) is keyed by ${c.field}, which is open-typed`
+		case "rosterApart":
+			return `${intoClosed} whose key fields each meet a field of their roster's type; ${c.from}.${c.field} is no closed id of ${c.roster}`
+		case "unkeyedTarget":
+			return `a containment into a side that contains a key of ${c.target}, or one the rule judge holds: unit-local, over immutable relations, its sides of field terms selected by comparisons; ${sideLabelText(c.side)} contains no key among its terms and the fields its selection fixes, over a selection within its own, and the containment is not unit-local`
+		case "ungroupedCoverage":
+			return `coverage grouped by at least one scalar field; ${c.from} into ${c.to} pairs only ranges, an ungrouped range law`
+		case "unkeyedCoverage":
+			return "a coverage target needs a `WITHOUT OVERLAPS` key over its range; coalesce the ranges, or key them"
+		case "closedCopies":
+			return `a closed member's copies of a closed owner's columns alone; ${c.member}, closed, copies ${c.owner}.${c.column} along the owner axis of ${c.family}, and ${c.owner} is mutable, so the copy would change on a closed row: declare ${c.member} mutable in ${c.owner}'s unit`
+		case "familyColumn":
+			return `a family axis carrying fields and its family's drawn columns; ${c.family} carries the law column ${c.column}, which is neither`
+		case "axisTwice":
+			return `a family axis whose foreign key references each column once; the ${c.axis} axis of ${c.family} carries ${c.column} twice`
+		case "aggregateAcrossUnits": {
+			const grouping = c.grouping.join(", ")
+			const fields = c.unit.fields.join(", ")
+			const unit = c.unit.relation
+			switch (c.remedy.kind) {
+				case "groupWithinUnit":
+					return `a rule judged by its probes over an aggregate whose groups lie inside one unit; ${c.relation} reads an aggregate grouped by (${grouping}), whose groups do not hold ${unit}'s unit fields (${fields}), so a write would fold again every row of a group that crosses ${unit}'s units, its work growing with them however few rows it wrote: group within a unit, adding the unit's fields (${fields}) to the grouping`
+				case "bindUnit":
+					return `a rule judged by its probes over an aggregate read inside one unit; ${c.relation} is read at (${c.remedy.terms.join(", ")}), which leaves ${unit}'s unit fields (${fields}) free in its aggregate grouped by (${grouping}), so each probe would fold again every group at its terms across ${unit}'s units, its work growing with them however few rows a write wrote: bind the unit's fields (${fields}) in the law`
+			}
+		}
+	}
+}

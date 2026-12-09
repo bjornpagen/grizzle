@@ -1,0 +1,40 @@
+import * as Result from "@bjornpagen/grizzle-text/base/result"
+import type { ValueFault } from "#compiler/core/errors.ts"
+import { int2Max, int2Min, int4Max, int4Min, int8Max, int8Min } from "#compiler/core/integers.ts"
+
+const checkNumber = (
+	value: unknown,
+	min: number,
+	max: number
+): Result.Result<number, ValueFault> => {
+	if (typeof value !== "number" || !Number.isInteger(value)) {
+		return Result.err("integerType")
+	}
+	if (value < min || value > max) {
+		return Result.err("integerRange")
+	}
+	return Result.ok(value === 0 ? 0 : value)
+}
+
+export const toInt2 = (value: unknown): Result.Result<number, ValueFault> =>
+	checkNumber(value, int2Min, int2Max)
+
+/**
+ * Integer host values of int2, int4 and int8.
+ *
+ * smallint and integer fit exactly in a JavaScript number and travel as one: an integer number in the type's signed
+ * range (core/integers.ts int2Min through int4Max), -0 as 0. bigint always travels as a JavaScript bigint in the signed 64-bit range; a number is never a bigint
+ * value, because the host type is bigint.
+ */
+export const toInt4 = (value: unknown): Result.Result<number, ValueFault> =>
+	checkNumber(value, int4Min, int4Max)
+
+export const toInt8 = (value: unknown): Result.Result<bigint, ValueFault> => {
+	if (typeof value !== "bigint") {
+		return Result.err("integerType")
+	}
+	if (value < int8Min || value > int8Max) {
+		return Result.err("integerRange")
+	}
+	return Result.ok(value)
+}

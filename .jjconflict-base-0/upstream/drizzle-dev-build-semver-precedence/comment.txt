@@ -1,0 +1,16 @@
+DRAFT: a comment on github.com/drizzle-team/drizzle-orm/issues/6694. Not posted.
+
+Confirming the second comment's prediction now that rc.6 is out: on the live registry, with pnpm 12.21.0 and no
+lockfile, each of these resolves to the August branch build, not rc.6:
+
+    >=1.0.0-rc.6   1.0.0-rc.5-ab785fc
+    ^1.0.0-rc.6    1.0.0-rc.5-ab785fc
+    ^1.0.0-rc.5    1.0.0-rc.5-ab785fc
+
+(`pnpm install --lockfile-only` in a fresh project whose package.json states only that range.) 1.0.0-rc.5-ab785fc was
+published 2026-08-11, rc.6 on 2026-11-20. Because `5-ab785fc` is an alphanumeric identifier, it outranks every numbered
+rc, so this holds for every future rc until 1.0.0, and pinning the exact version stays the only workaround.
+
+For new builds: a version no ordinary range admits, `0.0.0-<branch>.<sha>` (or `0.0.0-dev.<sha>`), published under a
+dist-tag only (`npm publish --tag <branch>`), keeps them installable by tag and out of every `^1.0.0-rc.*` range. That
+leaves the builds already published, which only unpublishing takes out of pnpm's resolution.

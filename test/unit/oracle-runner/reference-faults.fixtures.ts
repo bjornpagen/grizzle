@@ -19,6 +19,8 @@ import {
 	headingOrder,
 	type orderedSetFns,
 	type RelNode,
+	seriesArguments,
+	seriesHeading,
 	unchosen,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
@@ -228,6 +230,41 @@ export const faultOutcome = (fault: FaultFeature): Outcome => {
 				meta: conservativeMeta
 			})
 			return outcomeAt(q, root, relationParam(x, one(1n)))
+		}
+		case "a sum over a carrier no sum takes": {
+			const q = new Q()
+			const input = q.closed(
+				"Words",
+				[{ name: statedFieldName("w"), type: T.text }],
+				[[{ kind: "text", value: "a" }]]
+			)
+			const root = q.group(
+				input,
+				["w"],
+				[],
+				[{ name: "total", fn: "sum", op: "sum(text)", args: ["w"], type: T.text }],
+				conservativeMeta
+			)
+			return outcomeAt(q, root, {})
+		}
+		case "a series of one end": {
+			const q = new Q()
+			const root = q.node({
+				kind: "Call",
+				function: { kind: "series" },
+				args: [
+					{
+						kind: "value",
+						name: seriesArguments.low,
+						expr: q.lit({ kind: "int", value: 1n }, int8Type),
+						type: int8Type
+					}
+				],
+				heading: [{ name: statedFieldName(seriesHeading.at), type: int8Type }],
+				loc: undefined,
+				meta: conservativeMeta
+			})
+			return outcomeAt(q, root, {})
 		}
 	}
 }

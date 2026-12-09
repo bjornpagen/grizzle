@@ -154,9 +154,23 @@ export const theLogicalAnalysissClaimsHoldOnTheFactsDeliveredTypesOverCasesRoote
 				reason:
 					"a union's key told its arms apart at R1's key c, one arm reading R1 at a = 1 and the other an intersection of R1 at a = 0 with another read, and the key kernel, reading no scan through an intersection, refused the sound proof",
 				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/analysis/logical/evidence.test.ts#theLogicalAnalysissClaimsHoldOnTheFactsDeliveredTypesOverCasesRootedAtAttachmentsUnderEveryContext:0:2.0.1.0.2.4.5.0.0.7.0.0.0.0.0.0.1.0.0.0.0.0.1.0.2.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.6.9.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.9.9.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.a.8.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.1"
+				),
+				reason:
+					"a recursion's SelfRef, evaluated once per step and reading no outer tuple, was labelled correlated, evaluated under more than one outer tuple, as the reference's evaluations counted its relations by object identity (neon-r2 h-reference#a7)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
+			{
+				file: "test/support/oracle/reference/evaluations.ts",
+				original: "\t\treturn (this.#byNode.get(node)?.size ?? 0) > 1",
+				replacement: "\t\treturn this.of(node).length > 1",
+				why: "A node is labelled correlated by how many relations its evaluations made again, as before neon-r2 h-reference#a7, so a recursion's SelfRef, one relation per step and no outer tuple read, is claimed correlated."
+			},
 			{
 				file: "packages/engine/src/ir/expr.ts",
 				original: `\t\t\treturn inRange(literal.value, range) ? undefined : \`\${literal.value} lies outside \${carrier}\``,

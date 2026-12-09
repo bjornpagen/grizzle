@@ -359,7 +359,7 @@ export const indexIdentity = (v: Value, type: ScalarType): ValueIdentity | undef
  * canonical zero (check/merge.ts), so the rows such a merge meets are identical, while a parameter relation's two facts
  * that differ in a zero's sign alone stay two rows, as every lowering delivers them.
  */
-const memberIdentity = (v: Value, type: ScalarType): ValueIdentity => {
+export const memberIdentity = (v: Value, type: ScalarType): ValueIdentity => {
 	const identity = valueIdentity(v, type)
 	const { carrier } = baseOf(type)
 	return (carrier === "float4" || carrier === "float8") && typeof v === "number"

@@ -1,0 +1,212 @@
+{
+	"slice": "ir-rel-expr",
+	"status": "stop",
+	"usd": 1.19,
+	"findings": [
+		{
+			"n": 1,
+			"title": "canonical form and Text.matches patterns ride the generic op arm",
+			"location": "packages/engine/src/ir/expr.ts :: pgTypeOf, canonicalIds; scalar/compute/registry.ts :: canonicalSpec",
+			"verdict": "PROVED",
+			"evidence": "Proved part: registry.ts::canonicalSpec builds the canonical op (`x + 0::real|double precision`, SqlForm canonical, catalog float4pl/float8pl) at `type: expr.type`, a domain where the term is one (float domains exist: test/pg/fields/variant.fixtures.ts ReplyScore over float8); expr.ts::pgTypeOf types every op by commonPgType(args, type), which keeps the domain when the operand's pgType is it (a domain column's pgType is its type). PostgreSQL types float4pl/float8pl by its fixed result, the base, so pgType claims a domain the SQL drops, contradicting pgTypeOf's own JSDoc (a native operator with a fixed result type is typed by that result, never a domain). Readers of pgType: lower/conservative/union/arms.ts deliveredType (decides which arm columns stand bare) and lower/shapes/share/keyed.ts:789 (a slot's declared type). Disproved parts: canonicalIds is no ad hoc magic string: it is a registered FixedOverload with its own SqlForm `canonical`, dispatched exhaustively by every lowering's SqlForm switch (lower/conservative/expr/ops.ts:374, total.ts:354, evaluate.ts:862), like the library forms; canonicalPeeled's `arg !== undefined` is an arity artefact (finding 5's). The pattern literal is not only a direct match operand: typing.ts patternOperand builds a Logic.cond of pattern literals, so Neon's two-operand `match` kind does not fit; no builder puts a pattern literal outside a match, and identityValueOf's defect is unreached.",
+			"disposition": "Land",
+			"files": ["packages/engine/src/ir/expr.ts", "packages/engine/src/scalar/compute/registry.ts"],
+			"fix": "Type an op's PostgreSQL type by its overload's result rule as the registry states it (a common-type operation, least/greatest, keeps a shared domain; every fixed-result overload, canonical among them, is typed by its result's base), so pgTypeOf reads that rule and commonPgType stops applying to every op; this deletes the blanket op case of commonPgType."
+		},
+		{
+			"n": 2,
+			"title": "scalar call stores its volatility twice, one copy admitting volatile",
+			"location": "packages/engine/src/ir/expr.ts :: ExprSpecOver call, CalledFunction, ownEffects; ir/scalar-shape.ts :: calledFunctionFields, tableExprShape",
+			"verdict": "PROVED",
+			"evidence": "Proved part: a scalar `call` holds function.volatility (FunctionVolatility, core/function.ts, admits volatile) and its own volatility (Volatility). scalar/compute/typing.ts:3860-3865 writes both (the function's, and `stable ? stable : immutable`) after refusing a volatile function; ownEffects reads only spec.volatility, and no reader of a scalar call reads function.volatility (the one `function.volatility` read, ir/dag-digest.ts:396 callsVolatile, is the relational Call's). scalar-shape.ts decodes a call through calledFunctionShape (volatility literalsShape(functionVolatilities)) and common's volatility independently, so a call of function.volatility `volatile` with volatility `immutable` decodes. Two owners of one fact, one unchecked and admitting a state scalar expressions forbid. Disproved part: the own-vs-transitive overwrite in builtExpr is documented (ScalarExpr JSDoc: a spec's effects read again are claims no weaker than its own, so a rebuild derives the same) and only ever errs to stable; no rewrite was found that replaces a stable argument by an immutable one under an immutable parent.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/ir/expr.ts",
+				"packages/engine/src/ir/scalar-shape.ts",
+				"packages/engine/src/scalar/compute/typing.ts"
+			],
+			"fix": "Give a scalar call a scalar CalledFunction whose volatility is Volatility (immutable or stable, a volatile one unrepresentable at the type and the decoder) and drop the call arm's own volatility field, ownEffects reading spec.function.volatility; this deletes the second copy and the decoder's independent field."
+		},
+		{
+			"n": 3,
+			"title": "scalar type and arm decoders admit or drop fields their types forbid",
+			"location": "packages/engine/src/ir/scalar-shape.ts :: WireScalarType, narrowDomain, variantArmShape, rosterParts, tableExprShape",
+			"verdict": "PROVED",
+			"evidence": "scalar-shape.ts::narrowDomain's guard lists caps, typmod, text, roster, only, range, digits, bound and variant, never configuration, and rebuilds the domain without it: a domain descriptor carrying a text search configuration decodes, the field silently dropped, against its own JSDoc (a domain's descriptor holds its carrier and the domain alone) and narrow's (decoding is idempotent). variantArmShape decodes arm.check with the raw exprTableShape and nothing calls predicateProblems on it, though narrowDomain re-checks a domain's predicate on decode and expr.ts::kindProblems has a `variant` case written for arm checks; arm field types go through unrestricted scalarTypeShape. rosterParts checks Roster.closed with declaredNameShape (parseDeclaredName, length-limited by maxIdentifierBytes) while Roster.closed is HeldName = DeclaredName | DerivedName (core/identity.ts: a derived name has any length), so a Roster over a long library-derived name is refused on re-decode. tableExprShape's call leaves params.length against args.length unchecked. Not proved: the Roster.handles non-empty mismatch and the zones check (no reachable state shown).",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/ir/scalar-shape.ts",
+				"packages/engine/src/ir/expr.ts",
+				"packages/engine/src/ir/scalar.ts"
+			],
+			"fix": "Decode a scalar type by a domain-or-plain dispatch and then a per-carrier tagged shape whose every arm declares only its own fields (deleting WireScalarType's optional bag and narrowDomain/narrowPlain's exclusion cascades), check each arm check through predicateProblems over its variant, and check Roster.closed by the HeldName rule its type states."
+		},
+		{
+			"n": 4,
+			"title": "DeclaredType equals ScalarType; str.pattern enters from wildcard text",
+			"location": "packages/engine/src/ir/scalar.ts :: DeclaredType, DomainBase, ArmField, enteredType, entersColumn",
+			"verdict": "OPEN",
+			"evidence": "True: DomainableType = PlainType minus Exact, Bits, Bytes, Digest, Search and Variant, and DeclaredType adds exactly those back with DomainBase, so DeclaredType = PlainType | DomainTypes = ScalarType (scalar.ts:895); its JSDoc's exclusions (an exact value at numeric's own limit, no computed narrower bound) are data invariants that builders and narrowDomain's runtime numeric-bound guard hold, not the type. Disproved: the str.pattern soundness gap. text/field.ts str.pattern is a closed relation's text only (any other relation refuses it), each value admitted at compile (check/closed.ts), and a closed relation takes no runtime write, so entersColumn(pattern, wildcard) admits nothing unjudged.",
+			"disposition": "Owner decision",
+			"files": [
+				"packages/engine/src/ir/scalar.ts",
+				"packages/engine/src/ir/scalar-shape.ts",
+				"packages/engine/src/scalar/registry.ts"
+			],
+			"options": "(a) Make DeclaredType genuinely narrower: declared numeric and declared exact values get arms of their own (numeric at numeric's own limits, exactInteger/exactMoney at their declared digits) distinct from computed results, so DomainBase and ArmField exclude computed bounds and forbidden carriers by type; costs new arms threaded through every carrier switch and the wire format, and conversions where a declared type meets a computed one. (b) Delete the DeclaredType and DomainBase aliases in favour of ScalarType, stating the invariants where the builders and the decoder (finding 3) hold them; costs the documentation the aliases carry and keeps the runtime guards."
+		},
+		{
+			"n": 5,
+			"title": "op/cast arms share a kind without a discriminant; variant ops have open arity",
+			"location": "packages/engine/src/ir/expr.ts :: ExprSpecOver op, cast, variant; ir/scalar-shape.ts :: tableExprShape",
+			"verdict": "PROVED",
+			"evidence": "ExprSpecOver has four `op` arms (plain, native, proof, patterns) and three `cast` arms told apart by which optional property is present, so readers probe properties instead of dispatching: lower/conservative/expr/index.ts:242 (`\"patterns\" in expr`), lower/conservative/expr/total.ts:720 (`\"native\" in expr`), scalar/regex/patterns.ts:367 (`\"patterns\" in e`); scalar-shape.ts::tableExprShape decodes op and cast by a backtracking S.unionShape of normalized structs. The variant arm types args as ReadonlyArray and nonNull as `strict | arm` for every VariantOp though tag, digest and field take one argument and only field is `arm`: lower/conservative/expr/variant.ts::lowerVariant and scalar/compute/evaluate.ts::variantExpr guard with defined(args[0], ...) six times.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/ir/expr.ts",
+				"packages/engine/src/ir/scalar-shape.ts",
+				"packages/engine/src/lower/conservative/expr/index.ts",
+				"packages/engine/src/lower/conservative/expr/total.ts",
+				"packages/engine/src/lower/conservative/expr/variant.ts",
+				"packages/engine/src/scalar/compute/evaluate.ts",
+				"packages/engine/src/scalar/regex/patterns.ts"
+			],
+			"fix": "Give op and cast one tagged sub-field naming their form (defined, native with its proof, proved with its OperationProof, a match with its PatternTable) and the variant arm a per-VariantOp shape (tag/digest/field over readonly [arg], field alone `arm`, make over its fields), mirrored by tagged decoders; this deletes the `in` probes, the backtracking unions and the defined(args[0]) guards."
+		},
+		{
+			"n": 6,
+			"title": "Call arguments by name, aggregate filter on every function",
+			"location": "packages/engine/src/ir/rel.ts :: Call, CallArg, splitArguments, seriesArguments, armArgument, AggregateSpecOver, Window",
+			"verdict": "PROVED",
+			"evidence": "Call holds every kind's arguments as one ReadonlyArray<CallArg> keyed by parameter name, though series, arm and the splits take fixed value arguments: lower/conservative/call/index.ts::lowerSeries (`node.args.find((x) => x.name === name)`, defect unless a value) and ::lowerArm (find by armArgument, defect unless a value, defect unless a variant) re-find and re-narrow what check/checker.ts:2577-2638 and 2867 built by those names. AggregateSpecOver puts `filter: E | undefined` beside every AggregateFn though its JSDoc says only count is filtered (AggregateCallOver already discriminates count); Window likewise carries filter and open args for every WindowFn. Not separately proved: separatorPoint is parsed once at the checker boundary (checker.ts #separator), and rule: string on Window/OrderedSetAggregate shows no drift.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/ir/rel.ts",
+				"packages/engine/src/check/checker.ts",
+				"packages/engine/src/lower/conservative/call/index.ts"
+			],
+			"fix": "Make CallFunction carry its own arguments per kind (series its low and high, arm its value, each split its named texts, declared and field alone a list of CallArg) and move filter onto AggregateCallOver's count arm (and Window's count), deleting splitArguments/seriesArguments/armArgument lookups and the lowerings' find-and-defect guards."
+		},
+		{
+			"n": 7,
+			"title": "one Union for homogeneous and heterogeneous unions; GroupOrders everywhere",
+			"location": "packages/engine/src/ir/rel.ts :: Union, GroupOrders, soleOrder, Take, OrderedResult",
+			"verdict": "OPEN",
+			"evidence": "Union.discriminant is required non-empty with several groups only by the checker (check/checker.ts:1999 refuses it), not by its type; Take and OrderedResult carry GroupOrders, and soleOrder defects on more than one group, read at 4 sites (lower/conservative/deliver.ts, lower/shapes/index.ts, lower/shapes/page/compile.ts x2), not 'every non-delivery pass'. The design is documented (soleOrder: only a delivery reads a heterogeneous union, ir/dag.ts deliverySpine), and a Take over a heterogeneous union is a delivery form that needs per-group orders.",
+			"disposition": "Owner decision",
+			"files": ["packages/engine/src/ir/rel.ts"],
+			"options": "(a) Split: a homogeneous Union of arms with telling, and a heterogeneous (delivery) union of at least two heading groups with a non-empty discriminant, Take/OrderedResult holding one order except their delivery forms over the heterogeneous union; deletes soleOrder's defect and the unenforced discriminant rule, costs new node kinds or arms threaded through every exhaustive RelKind switch, the digest and the delivery spine. (b) Keep one Union and GroupOrders with the checker's refusal and soleOrder's 4 guarded reads; no churn, the invariant stays a runtime one."
+		},
+		{
+			"n": 8,
+			"title": "SemiJoinRight brand re-minted unchecked; mapRoots casts through nominal",
+			"location": "packages/engine/src/ir/rel.ts :: SemiJoinRight, keptRight, mapNode, replacedEdges, mapRoots",
+			"verdict": "PROVED",
+			"evidence": "rel.ts::mapRoots is `nominal<Roots, R>()(roots.map(f))` for any R extends Roots: nominal (core/brand.ts) is a brand's unchecked mint, used here as a type assertion to an arbitrary subtype, which CONTRIBUTING's code rules refuse (no type assertion but as const; brands each minted by one function); it is sound only for Roots and Rooted, the only instantiations used (ir/dag.ts:691, ir/derived.ts:398, logical/annotate.ts:820-821, 972, 1004). SemiJoinRight encodes a relation between a semi-join's two sides as a unary brand on the right, minted by semiJoinRight's check and then re-minted by keptRight inside every structural map (mapNode rel.ts:1574, replacedEdges rel.ts:1736) over whatever the map yields, cells of EditRefs included, which an editor sets in place: the claim TypeScript cannot keep is kept alive by machinery, against CONTRIBUTING (if TypeScript cannot prove a type claim, use the plainer type it can check). All four constructions (check/checker.ts:4909, 5759; lower/optimize/existence/index.ts:1064, 1210) do call semiJoinRight; no wrong DAG was shown.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/ir/rel.ts",
+				"packages/engine/src/ir/dag.ts",
+				"packages/engine/src/ir/derived.ts",
+				"packages/engine/src/logical/annotate.ts",
+				"packages/engine/src/check/checker.ts",
+				"packages/engine/src/lower/optimize/existence/index.ts"
+			],
+			"fix": "Replace mapRoots by two plain maps, Roots to Roots and Rooted to Rooted (mapNonEmpty), with no nominal; type SemiJoin.right as a plain node and hold its independence where nodes are built (dag.ts relNode, beside its scope checks) or as semiJoinRight's construction-time refusal alone, deleting SemiJoinRight and keptRight."
+		},
+		{
+			"n": 9,
+			"title": "analysis state and sentinels stored in IR nodes",
+			"location": "packages/engine/src/ir/rel.ts :: Attach.judged, Union.telling, viewBase, MetaSpec",
+			"verdict": "DISPROVED",
+			"evidence": "No sentinel: the checker builds an Attach with judged `array` beside delivered `array` (check/checker.ts:2315, 2334), a true claim of what it delivers, which the analysis may narrow (logical/annotate.ts keeps a separate judged DAG); Union.telling's pre-analysis state is its own variant `unchosen` (rel.ts Telling), not a placeholder value; viewBase's primaryKey (the whole heading) and keys [] are valid conservative facts of a set; MetaSpec's logicalKeys are claims re-proved by every analysis (MetaSpec JSDoc, logical/annotate.ts sameClaims). The digest exclusions are deliberate: a claim is no fact of the rows (ir/dag-digest.ts digestedFields, unclaimed). Phase-parameterizing the node type is a preference, not a defect shown.",
+			"disposition": "Drop",
+			"files": []
+		},
+		{
+			"n": 10,
+			"title": "keptRowsOf omits Step, emptiedBy omits Attach and Forbid",
+			"location": "packages/engine/src/ir/rel.ts :: keptRowsOf, deliveredInput, emptiedBy, exprsOf",
+			"verdict": "PROVED",
+			"evidence": "Step is 'its input's rows, unchanged' (rel.ts Step JSDoc), yet keptRowsOf returns undefined for it, though its JSDoc says every node it leaves out computes its rows; the exclusion exists because deliveredInput strips every `every` node as a delivery wrapper and Step is a barrier. Passes compensate with Step special cases beside Filter: lower/conservative/context.ts:288, lower/optimize/prune/index.ts:143, lower/shapes/share/copies.ts:244, lower/shapes/share/keys.ts:957. emptiedBy, 'the one statement of which nodes an empty input leaves no row' that cte-policy provedEmpty reads, returns undefined for Attach and Forbid, whose rows keptRowsOf states are every row of parent and violation, so an empty parent or violation empties them. Disproved part: exprsOf's three-function stitch holds by the switches (no kind holds scope and row expressions or a condition together); the OrderedSetAggregate and Produce cases are conservative, not wrong.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/ir/rel.ts",
+				"packages/engine/src/lower/conservative/context.ts",
+				"packages/engine/src/lower/optimize/prune/index.ts",
+				"packages/engine/src/lower/shapes/share/copies.ts",
+				"packages/engine/src/lower/shapes/share/keys.ts",
+				"packages/engine/src/lower/optimize/simplify/rules.ts",
+				"packages/engine/src/lower/optimize/cte-policy/index.ts"
+			],
+			"fix": "State Step in keptRowsOf as keeping every row, with deliveredInput read from a delivery table of its own (OrderedResult, Attach, Forbid) rather than from keptRowsOf's `every`, and state in emptiedBy every node keptRowsOf says keeps rows of one input (Attach's parent, Forbid's violation), with the simplifier's replacement policy apart; this deletes the passes' Step special cases."
+		},
+		{
+			"n": 11,
+			"title": "one flat RelNode union for every phase",
+			"location": "packages/engine/src/ir/rel.ts :: NodeOver, relKinds",
+			"verdict": "DISPROVED",
+			"evidence": "No pass carries a defect trap for Window, OrderedSetAggregate, Step or Delta (git grep of defect beside those cases: none). The logical analysis runs again over rewritten DAGs (lower/optimize/pipeline.ts lastPruned annotateQuery; catalog and rewrite passes re-annotate), so the same passes legitimately meet the rewrite-produced kinds, and Delta and Step stand in checked DAGs of writes and navigations; a phase partition would split passes that are one.",
+			"disposition": "Drop",
+			"files": []
+		},
+		{
+			"n": 12,
+			"title": "caps stored per type and accepted unchecked by the decoder",
+			"location": "packages/engine/src/ir/scalar.ts :: PlainType caps; ir/scalar-shape.ts :: capabilitySetShape, narrowPlain",
+			"verdict": "PROVED",
+			"evidence": "Every construction derives caps: scalar/registry.ts capabilitiesOf(carrier), closedIdCapabilities(roster) by roster.order, variantCapabilities by whether every arm field hashes, scalar/native.ts:306 and scalar/compute/types.ts:54 from nativeCapabilities[carrier]. scalar-shape.ts accepts any sorted, repeat-free Capability array on any carrier (capabilitySetShape; narrowPlain only requires caps present), so a decoded bytes type claiming ordering or an int4 claiming none passes, and caps enter type identity (samePlain, withinExact). A stored derived fact is fine; its decode never checking it against its derivation is the gap.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/ir/scalar-shape.ts",
+				"packages/engine/src/ir/scalar.ts",
+				"packages/engine/src/scalar/registry.ts"
+			],
+			"fix": "Keep caps the derived field it is but drop it from the wire: the decoder computes it by the one derivation (carrier, roster order, variant fields' hashing) instead of reading it, so a decoded type cannot claim capabilities its carrier lacks; this deletes capabilitySetShape and the wire field."
+		},
+		{
+			"n": 13,
+			"title": "refinement relation split across subsumes, entersColumn and condProblems",
+			"location": "packages/engine/src/ir/scalar.ts :: subsumes, entersColumn; ir/expr.ts :: condProblems",
+			"verdict": "DISPROVED",
+			"evidence": "scalar/compute/typing.ts::conditional (4203) converts both branches to commonType through convert/castNode, which builds a coercion where only, digits or bound widen, so a cond's branches always meet condProblems' typed set, and builtExpr's cast defect fires only where subsumes holds, which these widenings are not. condProblems is read only by a domain predicate's check (expr.ts kindProblems). Storage entry (entersColumn: the column's domain is the judge) and expression subsumption (no node of its own) are two documented relations, not one split.",
+			"disposition": "Drop",
+			"files": []
+		},
+		{
+			"n": 14,
+			"title": "DagBuilder does not track its reservations",
+			"location": "packages/engine/src/ir/builder.ts :: DagBuilder.reserve, define",
+			"verdict": "DISPROVED",
+			"evidence": "Labels are minted fresh by IdSupply, so a duplicate needs a second define of one reservation, which no caller does: check/checker.ts reserve/define (1437-1446) tracks reservations in its own #reserved set and answers reserved(id) to scoping, the region reserves once in its constructor (4241) and defines once (5501), recursion/index.ts reserves at 130 and defines at 152; laws/model/model.ts:1767 reserves a placeholder in a trial builder that is never built. ValidDag's rules are re-checked by test/support/oracle/dag-validate.ts. No reachable duplicate or dangling label was shown.",
+			"disposition": "Drop",
+			"files": []
+		},
+		{
+			"n": 15,
+			"title": "toQueryDescription returns a CompileError channel",
+			"location": "packages/engine/src/ir/describe.ts :: toQueryDescription",
+			"verdict": "DISPROVED",
+			"evidence": "The error arm is real, not impossible: descToJson (ir/desc.ts:4879) is core/canonical.ts transportJson over unknown, whose walk refuses cycles, undefined, values outside the canonical model and, by checkText, any text that is not well-formed Unicode; QueryDesc's string fields do not exclude lone surrogates, and the built path (program/input.ts queryInput, query/build/state.ts publicDesc) reaches it without decodeDesc. (The JSDoc's 'decoded where it entered' is loose for the built path, a wording point.)",
+			"disposition": "Drop",
+			"files": []
+		},
+		{
+			"n": 16,
+			"title": "PassContext's certificate log is a mutable sink in pure passes",
+			"location": "packages/engine/src/ir/pass.ts :: Pass, PassContext, CertificateLog",
+			"verdict": "PROVED",
+			"evidence": "pass.ts documents a pass as 'a pure function from its input to a Result', while run writes ctx.certificates.record (lower/optimize/pipeline.ts:256, 310; dedup/pass.ts:35; demand/frame.ts:301 certify; cte-policy/index.ts:2708; lower/shapes/catalog/rewrite.ts:259), against its own contract and CONTRIBUTING's 'readonly data, values rather than mutable builders'; the shared sink makes pipeline.ts factsOf scan the whole log (all().some(canonicalEquals)) to dedupe. Disproved part: no leak was found: each context is fresh per compilation (pipeline.ts:458, 492), a failed compile discards it, and every certify sits right before its edit commits (existence/index.ts:1194, eliminate/index.ts:326).",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/ir/pass.ts",
+				"packages/engine/src/lower/optimize/pipeline.ts",
+				"packages/engine/src/lower/optimize/dedup/pass.ts",
+				"packages/engine/src/lower/optimize/demand/frame.ts",
+				"packages/engine/src/lower/optimize/cte-policy/index.ts",
+				"packages/engine/src/lower/shapes/catalog/rewrite.ts"
+			],
+			"fix": "Have a pass return its certificates beside its output (a Pass's result holds both) and the pipeline concatenate them as it composes passes, deleting CertificateLog, its record/all and factsOf's dedupe scan."
+		}
+	]
+}

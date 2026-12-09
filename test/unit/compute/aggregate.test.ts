@@ -230,7 +230,7 @@ export const aNumericMeansResultBoundHoldsTheMeanOfItsArgumentsGreatestValuePost
 					N.fromUnits(10n ** BigInt(Math.max(bound.digits + bound.scale, 0)) - 1n, bound.scale),
 					"the argument's greatest value"
 				)
-				const mean = asDecimal(aggregate("avg", [greatest], argType))
+				const mean = asDecimal(aggregate({ fn: "avg", values: [greatest], argType }))
 				succeeded(strictRead(result, mean.text), "the mean within its bound")
 				const p = mean.parts
 				if (p.kind !== "finite" || p.coefficient === 0n) {

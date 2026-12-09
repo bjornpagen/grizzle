@@ -1,0 +1,24 @@
+{
+	"$schema": "../../node_modules/@effect/tsgo/schema.json",
+	"extends": "../../tsconfig.json",
+	"compilerOptions": {
+		"composite": true,
+		"noEmit": false,
+		"emitDeclarationOnly": true,
+		"declarationMap": true,
+		"rootDir": "src",
+		"outDir": "types"
+	},
+	"references": [
+		{
+			"path": "../engine"
+		},
+		{
+			"path": "../openapi"
+		},
+		{
+			"path": "../text"
+		}
+	],
+	"include": ["src"]
+}

@@ -1,0 +1,526 @@
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
+import { isList, isPlainRecord } from "#compiler/core/record.ts"
+import { trusted } from "#compiler/core/trusted.ts"
+
+/**
+ * The crossings of a committed snapshot from a format an installation holding data was drafted at to the next one,
+ * oldest first, the last stepping to this grizzle's own (core/format.ts formatOf `snapshot`, which `to` of the last
+ * states, the unit test crossing.test.ts holding the roster whole). A change of what snapshot.json or manifest.json
+ * holds is a change of their shape (recordShapes `snapshot`), so it adds, in the same change, the crossing from the
+ * format it leaves: the one step that reads that format again, run once, by `grizzle generate` alone
+ * (deploy/snapshot/read.ts crossSnapshot), and never by any reader of this format. So an installation drafted at an
+ * older format is carried, never purged: generate steps its committed record to this format, keeping its stored
+ * fingerprint, which the ledger names as the database's snapshot, and drafts from it the ordinary migration to what the
+ * schema compiles to now, which `grizzle migrate` applies in its transactions and the ledger records like any other.
+ * What the compiler installs differently for the same schema is that migration's, carrying the rows; a crossing only
+ * re-expresses records, and is O(the records).
+ *
+ * The roster starts at grizzle 95f9bdfb, metis production's last reinstall: an installation at an older format holds no
+ * data and is purged and regenerated (core/format.ts formatRefusal).
+ */
+export interface Crossing {
+	/** The grizzle commit that first wrote `from`: the pin an installation at that format was drafted at. */
+	readonly pin: string
+	/** The format a committed snapshot.json of that pin records (core/format.ts formatOf `snapshot` there). */
+	readonly from: string
+	/** The format the step's record is of: the next crossing's `from`, or this grizzle's. */
+	readonly to: string
+	/** What changed, in words: the commit that moved the shape, and what the step does about it. */
+	readonly change: string
+	/** The record of a committed snapshot at `from` (CrossedRecord), as `to` states it. */
+	readonly step: (record: CrossedRecord) => Result.Result<CrossedRecord, CompileError>
+}
+
+/**
+ * What a crossing reads and writes of a committed snapshot: its two files' members, their canonical tags revived, but
+ * snapshot.json's `format` and `derived` and manifest.json's `seal` and `report`. Those are the files' and the
+ * compile's: `grizzle generate` reads none of them of the snapshot it drafts from, and writes them again from its
+ * compile, so no crossing restates them. A step may read the old compile's derived facts (`derived`), as recorded, where
+ * the history a new format records was a derived fact before it, never write them.
+ */
+export interface CrossedRecord {
+	readonly snapshot: Readonly<Record<string, unknown>>
+	readonly manifest: Readonly<Record<string, unknown>>
+	readonly derived: Readonly<Record<string, unknown>>
+}
+
+/** `value` with every plain record `rewrite` takes rewritten, its members and items first: a step's one walk. */
+const rewritten = (
+	value: unknown,
+	rewrite: (record: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>
+): unknown => {
+	if (isList(value)) {
+		return value.map((item) => rewritten(item, rewrite))
+	}
+	if (isPlainRecord(value)) {
+		return rewrite(
+			Object.fromEntries(Object.entries(value).map(([k, v]) => [k, rewritten(v, rewrite)]))
+		)
+	}
+	return value
+}
+
+/** A record's every node rewritten by `rewrite` (rewritten), both files. */
+const everyNode =
+	(rewrite: (node: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>) =>
+	(record: CrossedRecord): Result.Result<CrossedRecord, CompileError> =>
+		Result.ok({
+			snapshot: trusted<CrossedRecord["snapshot"]>(rewritten(record.snapshot, rewrite)),
+			manifest: trusted<CrossedRecord["manifest"]>(rewritten(record.manifest, rewrite)),
+			derived: record.derived
+		})
+
+/** A crossing whose record is the same at both formats: the shape moved only in what it never reads (CrossedRecord), or
+ * in what no committed record holds. */
+const unchanged = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> =>
+	Result.ok(record)
+
+/** Each rule capture's trigger, recorded before it named a twin, names none: it runs its own function alone
+ * (sql/ast.ts TriggerTwin `alone`), as the installation holds it; the migration generate drafts from the crossed
+ * record creates each holder's twin and its trigger again over it. */
+const capturesAlone = everyNode((node) =>
+	node["kind"] === "createTransitionTrigger" && !Object.hasOwn(node, "twin")
+		? { ...node, twin: { kind: "alone" } }
+		: node
+)
+
+/** Whether a recorded expression is the literal integer 0, the OFFSET of a fence before sql/ast.ts Fence. */
+const literalZero = (e: unknown): boolean =>
+	isPlainRecord(e) &&
+	e["kind"] === "literal" &&
+	isPlainRecord(e["value"]) &&
+	e["value"]["kind"] === "int" &&
+	e["value"]["value"] === 0n
+
+/**
+ * Each query whose OFFSET is the literal 0 is fenced by a barrier, its OFFSET none: before sql/ast.ts Fence, a literal
+ * OFFSET 0 was the one spelling of a fence, which every reader took for none (sql/bind.ts fenceOnly, the isolation
+ * extract's keepsEveryRow), and the barrier prints it as it printed.
+ */
+const offsetZeroIsBarrier = everyNode((node) => {
+	if (node["kind"] !== "select" || !literalZero(node["offset"])) {
+		return node
+	}
+	const { offset: _, ...query } = node
+	return { ...query, fence: "barrier" }
+})
+
+/**
+ * Each PERFORM's query its one core: before neon-r2 sql-bind#5 a PERFORM held the SELECT its keyword replaces as a body
+ * beside an ORDER BY, a LIMIT and an OFFSET (sql/ast.ts PlStatement `perform`), which every PERFORM grizzle wrote held
+ * empty, so its core is the whole of it; a recorded PERFORM of a tail is no PERFORM a grizzle wrote, refused.
+ */
+const performHoldsItsCore = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> => {
+	const tailed: Array<unknown> = []
+	const stepped = everyNode((node) => {
+		const query = node["query"]
+		if (node["kind"] !== "perform" || !isPlainRecord(query) || !Object.hasOwn(query, "body")) {
+			return node
+		}
+		const orderBy = query["orderBy"]
+		if (
+			!isList(orderBy) ||
+			orderBy.length > 0 ||
+			query["limit"] !== undefined ||
+			query["offset"] !== undefined
+		) {
+			tailed.push(query)
+			return node
+		}
+		return { ...node, query: query["body"] }
+	})(record)
+	return tailed.length > 0
+		? Result.err(
+				malformedArtifact(
+					"snapshot",
+					["perform", "query"],
+					"a PERFORM of one core, no ORDER BY, LIMIT or OFFSET"
+				)
+			)
+		: stepped
+}
+
+/**
+ * Each clause a recorded statement left unspelled names its state (sql/ast.ts): a CTE's materialization its planner's
+ * (Cte `planner`), a foreign key's deferral NOT DEFERRABLE, and a declared function's null input CALLED ON NULL INPUT,
+ * each what an absent member stood for and printed as.
+ */
+const unspelledClausesNamed = everyNode((node) => {
+	if (Object.hasOwn(node, "recursive") && isList(node["ctes"])) {
+		return {
+			...node,
+			ctes: node["ctes"].map((cte) =>
+				isPlainRecord(cte) && !Object.hasOwn(cte, "materialized")
+					? { ...cte, materialized: "planner" }
+					: cte
+			)
+		}
+	}
+	if (
+		node["kind"] === "foreignKey" &&
+		Object.hasOwn(node, "referencedColumns") &&
+		!Object.hasOwn(node, "deferrable")
+	) {
+		return { ...node, deferrable: "NOT DEFERRABLE" }
+	}
+	return node["kind"] === "createDeclaredFunction" && !Object.hasOwn(node, "nullInput")
+		? { ...node, nullInput: "CALLED ON NULL INPUT" }
+		: node
+})
+
+/** The member each lock kind names its unit or relation by (core/certificate.ts BorrowLock), by the kind. */
+const lockNamedBy: Readonly<Record<string, string>> = {
+	unit: "unit",
+	series: "relation",
+	rows: "relation"
+}
+
+/**
+ * A recorded lock kind's name (analysis/isolation/borrows.ts lockName, `<kind> <unit or relation>`), read by its kind
+ * (`lockNamedBy`), so a lock of one kind holding another's member is refused; none where it names no kind.
+ */
+const recordedLockName = (lock: unknown): string | undefined => {
+	if (!isPlainRecord(lock) || typeof lock["kind"] !== "string") {
+		return undefined
+	}
+	const member = lockNamedBy[lock["kind"]]
+	const named = member === undefined ? undefined : lock[member]
+	return typeof named === "string" ? `${lock["kind"]} ${named}` : undefined
+}
+
+/**
+ * The lock classes of an installation whose lock ids were named by their kinds' ranks (core/certificate.ts
+ * LockClasses): each kind's class its rank, its place in the order the old compile recorded (derived.borrows.order), as
+ * every format from 95f9bdfb's to this crossing's `from` wrote it, a list of BorrowLock records, since `derived` reaches
+ * every step as the oldest crossed format's own, never stepped; each kind by the name the compile numbers its class by
+ * (`recordedLockName`), so the next draft keeps every class, and the numbers the installation's ids held. A record
+ * whose order is no such list is refused: no snapshot of those formats records another.
+ */
+const classesFromRanks = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> => {
+	const borrows = record.derived["borrows"]
+	const order = isPlainRecord(borrows) ? borrows["order"] : undefined
+	const theory = record.manifest["theory"]
+	const refused = malformedArtifact(
+		"snapshot",
+		["derived", "borrows", "order"],
+		"the lock order of BorrowLock records a snapshot of its format records, beside manifest.json's theory"
+	)
+	if (!isList(order) || !isPlainRecord(theory)) {
+		return Result.err(refused)
+	}
+	const locks: Array<{ readonly kind: "live"; readonly handle: string }> = []
+	for (const lock of order) {
+		const handle = recordedLockName(lock)
+		if (handle === undefined) {
+			return Result.err(refused)
+		}
+		locks.push({ kind: "live", handle })
+	}
+	return Result.ok({ ...record, manifest: { ...record.manifest, theory: { ...theory, locks } } })
+}
+
+/**
+ * Each recorded CREATE of the rule judge's log states no delta: before 95ce51b1 the log held each judged table's sides
+ * as columns (CreateJudgeLog `sides`), which each table's rows now hold (sql/ast.ts CreateJudgeRows). The crossed log
+ * keeps its recorded name, which named it by its deltas alone, while this grizzle names its log by its own columns too
+ * (core/identity.ts identity.ruleLog), so the migration generate drafts from the crossed record drops it by that name,
+ * whatever columns it holds, and creates the log and every table's rows anew: the log holds no row past a COMMIT, so
+ * dropping it carries everything.
+ */
+const logWithoutSides = everyNode((node) => {
+	if (node["kind"] !== "createJudgeLog" || !Object.hasOwn(node, "sides")) {
+		return node
+	}
+	const { sides: _, ...log } = node
+	return log
+})
+
+/**
+ * Each recorded level over the one below it: before a level could stand over several bases, the snapshot's levels were
+ * a chain, root first, each level over the one before it, and recorded no bases (deploy/snapshot/types.ts SnapshotLevel
+ * `bases`), so each level's bases are its predecessor's name, the root's none.
+ */
+const levelsOverChain = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> => {
+	const levels = record.snapshot["levels"]
+	if (!isList(levels) || !levels.every(isPlainRecord)) {
+		return Result.err(
+			malformedArtifact(
+				"snapshot",
+				["levels"],
+				"the levels a snapshot of its format records, a chain"
+			)
+		)
+	}
+	const names = levels.map((l) => l["name"])
+	return Result.ok({
+		...record,
+		snapshot: {
+			...record.snapshot,
+			levels: levels.map((l, i) => ({ ...l, bases: i === 0 ? [] : [names[i - 1]] }))
+		}
+	})
+}
+
+/**
+ * Each approximate search's take, a positive integer before a search's take was a take's bound (ir/desc.ts approx
+ * stage TakeDesc), stated as the literal bound of that number; a take no positive safe integer is no take a grizzle
+ * wrote, refused naming the stage.
+ */
+const approxTakeIsBound = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> => {
+	const refused: Array<unknown> = []
+	const stepped = everyNode((node) => {
+		const take = node["take"]
+		if (node["kind"] !== "approx" || isPlainRecord(take)) {
+			return node
+		}
+		if (typeof take !== "number" || !Number.isSafeInteger(take) || take < 1) {
+			refused.push(take)
+			return node
+		}
+		return { ...node, take: { kind: "literal", k: take } }
+	})(record)
+	return refused.length === 0
+		? stepped
+		: Result.err(
+				malformedArtifact(
+					"snapshot",
+					["approx", "take"],
+					"an approximate search's take, a positive integer, before a take's bound"
+				)
+			)
+}
+
+/** Whether a recorded node is an expression's CASE (sql/ast.ts Expr), whose whens are conditions and results, where a
+ * PL/pgSQL CASE statement's (PlStatement `case`) are values and bodies. */
+const expressionCase = (node: Readonly<Record<string, unknown>>): boolean => {
+	const whens = node["whens"]
+	return (
+		node["kind"] === "case" &&
+		isList(whens) &&
+		whens.every((w) => isPlainRecord(w) && Object.hasOwn(w, "when") && Object.hasOwn(w, "result"))
+	)
+}
+
+/**
+ * Each recorded expression CASE over an operand, one kind `case` beside the searched CASE before each state was its own
+ * (sql/ast.ts Expr `simpleCase`, `exhaustiveCase`), by the members it held: an ELSE, a simple CASE; none, an exhaustive
+ * one (a cases' over a closed id). A searched CASE, of no operand and an ELSE, is recorded as it stands; one of neither
+ * operand nor ELSE is none a grizzle wrote, refused.
+ */
+const casesByKind = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> => {
+	const refused: Array<Readonly<Record<string, unknown>>> = []
+	const stepped = everyNode((node) => {
+		if (!expressionCase(node)) {
+			return node
+		}
+		const otherwise = Object.hasOwn(node, "else")
+		if (Object.hasOwn(node, "operand")) {
+			return { ...node, kind: otherwise ? "simpleCase" : "exhaustiveCase" }
+		}
+		if (!otherwise) {
+			refused.push(node)
+		}
+		return node
+	})(record)
+	return refused.length > 0
+		? Result.err(
+				malformedArtifact(
+					"snapshot",
+					["case"],
+					"an expression CASE with an operand, an ELSE or both, as every grizzle wrote one"
+				)
+			)
+		: stepped
+}
+
+/**
+ * meta.json's format, fixed: the one every installation holding data was drafted at, and this grizzle's, which
+ * crossing.test.ts holds core/format.ts formatOf `meta` to. An applied folder is held by the digest of its meta.json's
+ * text, which the ledger records and `grizzle check` and migrate compare every folder's with, so no crossing can write
+ * one again, and no command reads two formats: a migration's new facts are derived at migrate time from the snapshot
+ * and the folder's own files, never added to meta.json.
+ */
+export const metaFormat = "14:63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5"
+
+export const crossings: NonEmptyReadonlyArray<Crossing> = [
+	{
+		pin: "95f9bdfba08bf98724f6552aa61c47d051d5f42b",
+		from: "14:f9e6ff982a0004715a7f40454ea8fa25f1db8d5f29a57c43d4aaa66f93245ffa",
+		to: "14:158171267cd060d3f1ec87fa5cf4dd0f3277d18f190cf0d8d4192f7ddba9e7e2",
+		change:
+			"bd513f8b deleted the compute function rem, which moved the record's type and no record: no committed record holds a compute node, since every position the host evaluates (a generated field, a domain predicate, a row check, a law's selection) refuses rem, and every position read in SQL records the SQL it prints (a call of a builtin) or a digest (a derived relation's meaning, a check's trigger)",
+		step: unchanged
+	},
+	{
+		pin: "bd513f8b9da77e1e109fdde3cbe202e5ccebb99a",
+		from: "14:158171267cd060d3f1ec87fa5cf4dd0f3277d18f190cf0d8d4192f7ddba9e7e2",
+		to: "14:70ae2ca2f836fc5128dce7b4cb9a403eb55c7d35b28a1c4b9ea2c3c92479cc2e",
+		change:
+			"0e8d61fd added the installation's borrow facts to derived.borrows, which generate derives again from its compile: the record is unchanged",
+		step: unchanged
+	},
+	{
+		pin: "e57dd178f6972685f6b0e0649ec45f21f4809102",
+		from: "14:70ae2ca2f836fc5128dce7b4cb9a403eb55c7d35b28a1c4b9ea2c3c92479cc2e",
+		to: "14:0c78185b24b3d631c5851a41ddf7be2d8ae33e8d7c0e9a77ec43f919f9412e88",
+		change:
+			"c7d50788 made a compute's scale required of round and trunc, which moved the record's type and no record: no committed record holds a compute node, since every position the host evaluates (a generated field, a domain predicate, a row check, a law's selection) refuses round and trunc, and every position read in SQL records the SQL it prints (a call of the builtin round or trunc) or a digest (a derived relation's meaning, a check's trigger)",
+		step: unchanged
+	},
+	{
+		pin: "c7d50788add0740a31b3b72790764d24161582c1",
+		from: "14:0c78185b24b3d631c5851a41ddf7be2d8ae33e8d7c0e9a77ec43f919f9412e88",
+		to: "14:73e5ba47a268fea8bf88e6d4e8b676c039e4b0df35151a1697f9b38a9e5de43e",
+		change:
+			"c44d13dc made a query's fence a type of its own (sql/ast.ts Fence): a query whose OFFSET is the literal 0 is fenced by a barrier and states no OFFSET",
+		step: offsetZeroIsBarrier
+	},
+	{
+		pin: "c44d13dc126220f5e0b39b112d11188303a2aafb",
+		from: "14:73e5ba47a268fea8bf88e6d4e8b676c039e4b0df35151a1697f9b38a9e5de43e",
+		to: "14:8363cd0dd605be27d76f9d40bf7c2d1dac5f5ae5f48ea96b7a49f63d50bfb89b",
+		change:
+			"lane M-APPLY (iso-borrows#1) gave every rule capture's trigger a twin, the capture of a holder of a stored relation's unit that logs no lock id, which a data step's capture swap runs: a recorded trigger names none, its own function alone",
+		step: capturesAlone
+	},
+	{
+		pin: "d5698adbafe4438a4d015b9c7747458e9c48bc65",
+		from: "14:8363cd0dd605be27d76f9d40bf7c2d1dac5f5ae5f48ea96b7a49f63d50bfb89b",
+		to: "14:0e068ab731aff1fdb924374c6a61406a7aa58ee94c6a9e8eb0a7cc73ea98012d",
+		change:
+			"lane R3-COMPUTE (pub-compute#7) added the compute functions netContains and netStrictlyContains, network >>= and >>: the record is unchanged",
+		step: unchanged
+	},
+	{
+		pin: "2de03caba9a43198b3bcb7bfdc730257a492b19f",
+		from: "14:0e068ab731aff1fdb924374c6a61406a7aa58ee94c6a9e8eb0a7cc73ea98012d",
+		to: "14:fdf30b0ee87f65eeff7355dff04efc8f89d35af27e07bb9ad3423fb283497c56",
+		change:
+			"95ce51b1 split the rule judge's log: the log holds the chain alone, each judged table's sides stand in its rows (CreateJudgeRows, object kind ruleRows), and CreateJudgeLog states no sides; a recorded log's CREATE drops its sides, and the log, named now by its own columns too, is dropped and created anew by the migration",
+		step: logWithoutSides
+	},
+	{
+		pin: "95ce51b17b0c2bd16ef26432b8b66de515d176a2",
+		from: "14:fdf30b0ee87f65eeff7355dff04efc8f89d35af27e07bb9ad3423fb283497c56",
+		to: "14:f61e9ce72c5cde9fafcaaef0e9a800c767325f31650a452ccfb33f448e8d1863",
+		change:
+			"lane B-LOCKID made a lock kind's class its identity, append-only and recorded in the theory (theory.locks, core/certificate.ts LockClasses), apart from its rank (derived.borrows.order.ranked): each kind's class is its rank in the order the old compile recorded, the number its ids held",
+		step: classesFromRanks
+	},
+	{
+		pin: "f180b7432a540b9189df23bee8bcd3f0130a7b3b",
+		from: "14:f61e9ce72c5cde9fafcaaef0e9a800c767325f31650a452ccfb33f448e8d1863",
+		to: "14:68edfe5a2f983aa76b25d823812e05aaee92831de60fbd10891cb20d298344c3",
+		change:
+			"lane G-WRITE-COLD9 added the builtin json_build_array (sql/ast.ts builtinFunctions), which a refusal's DETAIL calls, which moved the record's type and no record: a committed record names only builtins its grizzle had, and none had json_build_array",
+		step: unchanged
+	},
+	{
+		pin: "83836959d23535a0e4a9340cea46a6001ba02808",
+		from: "14:68edfe5a2f983aa76b25d823812e05aaee92831de60fbd10891cb20d298344c3",
+		to: "14:f7e1676cca5e70442c747445c25ba5870f4aab4c528aba63ffd1e1a056fbc5aa",
+		change:
+			"lane R3-COMPUTE (pub-compute#6) deleted the compute function numeric, Num.numeric, for Type.cast(x, numeric): no committed record holds a compute of fn numeric, since every position the host evaluates, whose Description a record holds, refuses it (computeSpecs check false) and a position read in SQL records its SQL, so the record is unchanged",
+		step: unchanged
+	},
+	{
+		pin: "715632a7fb8b8bb257f565cbac4af70a465a5a76",
+		from: "14:f7e1676cca5e70442c747445c25ba5870f4aab4c528aba63ffd1e1a056fbc5aa",
+		to: "14:54fb12fbd8ef2e730e7a2c66dafee241ed6f680651f7e0507c6b42af9d457e62",
+		change:
+			"lane R3-RANGES-SEARCH (pub-search#5) made an approximate search's take a take's bound, a literal or a parameter (ir/desc.ts approx stage TakeDesc), a stage's positive integer take now its literal bound",
+		step: approxTakeIsBound
+	},
+	{
+		pin: "3d669d8a66f494f323ed21b3aa981d09202cf552",
+		from: "14:54fb12fbd8ef2e730e7a2c66dafee241ed6f680651f7e0507c6b42af9d457e62",
+		to: "14:b6ac3ec17db58610cbd009c865267b3193798e4d2aa84ef6bd2cdb6b486c9f6a",
+		change:
+			"lane S-CASES added the expression kind cases (ir/desc.ts ExprDesc cases), a case analysis of a closed id held in its roster's order, which Variant.cases builds where it folded a conditional of the tag's equalities, which moved the record's type and no record: a recorded conditional fold is a conditional this grizzle reads as it stands, and the next generate compiles each cases anew from the schema, so a CHECK, a generated column or a law that holds one moves once, as any changed term does",
+		step: unchanged
+	},
+	{
+		pin: "ab5b0f9e3ede915fbff4af53b732f50a249ea6c1",
+		from: "14:b6ac3ec17db58610cbd009c865267b3193798e4d2aa84ef6bd2cdb6b486c9f6a",
+		to: "14:860c55cb06b60ba1477b6f6d0ffb807b22755797dbe4d54db198d8d849ee4a74",
+		change:
+			"lane L-LIFECYCLE3 added the statement kind revokeConnect (sql/ast.ts RevokeConnect), the login's CONNECT revoked right before its drafted DROP ROLE, which moved the record's type and no record: a committed snapshot holds a login's CREATE ROLE, never its drop, so no recorded statement is one",
+		step: unchanged
+	},
+	{
+		pin: "1d51c08b24d452f87007e6a0d5c2d034a2d72298",
+		from: "14:860c55cb06b60ba1477b6f6d0ffb807b22755797dbe4d54db198d8d849ee4a74",
+		to: "14:aa87edaf35c5abd3ab87419b492d31bd74946009a43372e5c98aed99124302a1",
+		change:
+			"lane R2-SQL-BIND (neon-r2 sql-bind#5) made a PERFORM hold its one core, its ORDER BY, LIMIT and OFFSET, which every recorded PERFORM held empty, gone",
+		step: performHoldsItsCore
+	},
+	{
+		pin: "630b67e85727a0141992d83b830b2d44d4514a7c",
+		from: "14:aa87edaf35c5abd3ab87419b492d31bd74946009a43372e5c98aed99124302a1",
+		to: "14:57dac79fed8cbcbbdc8e2bca1aae4dfef743b6911d77c960b57c479435938b3f",
+		change:
+			"lane OPT-SQL named each state of three clauses a statement may leave unspelled (sql/ast.ts): a CTE's materialization MATERIALIZED, NOT MATERIALIZED or its planner's, a foreign key's deferral NOT DEFERRABLE or deferrable initially either, and a declared function's null input STRICT or CALLED ON NULL INPUT, where an absent member stood for the second state: each such recorded clause states it",
+		step: unspelledClausesNamed
+	},
+	{
+		pin: "7a01151b36e539f5222c506aa23777e2c97bc0f5",
+		from: "14:57dac79fed8cbcbbdc8e2bca1aae4dfef743b6911d77c960b57c479435938b3f",
+		to: "14:37baea35a8cf35b9d71fa6d7bdcbb0ef8ef315afe2d946012233b1ad2a1ef6ac",
+		change:
+			"lane L-LEVELS2 let a level stand over several bases (schema.extend([a, b, ...])): each recorded level names its bases (SnapshotLevel bases), a recorded chain's each its predecessor",
+		step: levelsOverChain
+	},
+	{
+		pin: "9a268650eed85b060582b9909a4852b14ef87b1d",
+		from: "14:37baea35a8cf35b9d71fa6d7bdcbb0ef8ef315afe2d946012233b1ad2a1ef6ac",
+		to: "14:b15725d6fdc25f9823f497ba8a1138e68906664e4eab4fd910a4ff8cf52f42c2",
+		change:
+			"lane R3-INSTALL branded a login's and a role's names (core/ids.ts LoginName, RoleName), which the snapshot's roles of logins (RoleOfLogin) hold, moving the record's type and no record: a brand has no runtime form, so every recorded login and role name is the same text it was",
+		step: unchanged
+	},
+	{
+		pin: "1be090199249fc93c77a06924b394b296a381f6d",
+		from: "14:b15725d6fdc25f9823f497ba8a1138e68906664e4eab4fd910a4ff8cf52f42c2",
+		to: "14:5fbc6c1dfbb31a754123b89f6cd5991bb85b950686a5e85472f89beaff58a598",
+		change:
+			"lane O-PURGE3-CASE split the SQL expression CASE (sql/ast.ts Expr `case`, its operand and its ELSE each undefined where absent) into its three states, a searched CASE with its ELSE (`case`), a simple CASE with its ELSE (`simpleCase`) and an exhaustive simple CASE with none (`exhaustiveCase`), each recorded CASE over an operand now the kind its ELSE states",
+		step: casesByKind
+	},
+	{
+		pin: "cbbd5dac5d40f1af71a09174b49847c6a233a997",
+		from: "14:5fbc6c1dfbb31a754123b89f6cd5991bb85b950686a5e85472f89beaff58a598",
+		to: "14:ea3a9d9c4c1a54313b5b39bab871e95ee594581f7705ddb3a08ffeab35243f1e",
+		change:
+			"lane O-NULL made C.at total, compiling only at a key its closed relation is proved to hold, so a generated field's term has a value at every row, and deleted the generated field's law (the law kind generated, its identity and its refusal), which moved the record's type and no record: a committed record's laws are its theory's, and no theory law was ever a generated field's, which lawsOf and a served file's key laws alone listed",
+		step: unchanged
+	}
+]
+
+/** The crossing from the format `format`, what a committed snapshot.json's format member holds, or none: it is this
+ * grizzle's, none, or one no installation holding data was drafted at. */
+export const crossingFrom = (format: unknown): CrossingOf => {
+	const at = crossings.findIndex((c) => c.from === format)
+	const first = crossings[at]
+	return first === undefined
+		? { kind: "none" }
+		: { kind: "crossing", chain: [first, ...crossings.slice(at + 1)] }
+}
+
+/** How a snapshot.json's recorded format is reached: by the chain of crossings from it to this grizzle's, oldest first,
+ * or by none. */
+export type CrossingOf =
+	| Readonly<{ kind: "none" }>
+	| Readonly<{ kind: "crossing"; chain: NonEmptyReadonlyArray<Crossing> }>
+
+/** A record stepped through every crossing of `chain`, in order: the record this grizzle's format states. */
+export const crossed = (
+	chain: NonEmptyReadonlyArray<Crossing>,
+	record: CrossedRecord
+): Result.Result<CrossedRecord, CompileError> =>
+	chain.reduce<Result.Result<CrossedRecord, CompileError>>(
+		(at, c) => Result.flatMap(at, c.step),
+		Result.ok(record)
+	)

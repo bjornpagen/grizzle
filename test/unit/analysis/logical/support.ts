@@ -34,6 +34,7 @@ import type { GenFacts, StoredRow } from "#test/support/oracle/gen/facts.ts"
 import { type GenRelation, type GenSchema, relationNamed } from "#test/support/oracle/gen/schema.ts"
 import {
 	noBindings,
+	outerReadsOf,
 	Reference,
 	type ReferenceInput,
 	unobserved
@@ -340,6 +341,11 @@ export const logicalUnsound = (
 			note("claimed one row")
 		}
 		if (ref.evaluations.correlated(node)) {
+			if (!Arr.isReadonlyArrayNonEmpty(outerReadsOf(node))) {
+				return unsound(
+					`${node.id} (${node.kind}) is labelled correlated, evaluated under more than one outer tuple, though it reads no column of one`
+				)
+			}
 			note(`a correlated ${node.kind} evaluated per outer tuple`)
 		}
 		if (node.kind === "Filter" && node.input.meta.card === "one") {

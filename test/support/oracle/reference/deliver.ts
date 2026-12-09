@@ -1,4 +1,5 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr } from "effect"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
@@ -124,10 +125,7 @@ const groupRows = (
 	index: number,
 	take: NodeOf<"Take"> | undefined
 ): { readonly heading: Heading; readonly rows: ReadonlyArray<Row> } => {
-	const group = union.groups[index]
-	if (group === undefined) {
-		referenceUnsupported(`heading group ${index} of ${union.id}`)
-	}
+	const group = defined(union.groups[index], `heading group ${index} of ${union.id}`)
 	const rows = distinctRows(
 		Arr.flatMap(group.arms, (arm) => {
 			const r = ref.eval(arm, noBindings)
@@ -304,7 +302,7 @@ export const expectedStatements = (
 	const covered = new Set<RelNode>()
 	const push = (statement: ExpectedStatement) => {
 		if (Arr.some(out, (s) => s.label === statement.label)) {
-			referenceUnsupported(`two statements labeled ${statement.label}`)
+			assert.fail(`two statements labeled ${statement.label}`)
 		}
 		out.push(statement)
 	}

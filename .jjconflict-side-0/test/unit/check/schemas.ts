@@ -1,0 +1,54 @@
+import {
+	closed,
+	closedRelation,
+	f,
+	ge,
+	literal,
+	relation,
+	type SchemaDesc,
+	value
+} from "#test/support/fixtures/ir/desc.ts"
+
+const Lower = f.regex("^[a-z]+$", "u")
+/** Bounded, so it can be a key field. */
+const Code = f.regex("^[a-z0-9]{1,32}$", "u")
+export const Qty = f.domain("Qty", f.integer, ge(value, literal(0)))
+
+/**
+ * Schemas for the checker's tests: the worked example's Work and a small Lab schema that has
+ * what Work lacks: regex text of different patterns, numeric typmods, a range, and a roster with a closed relation
+ * over it.
+ */
+export const Lab: SchemaDesc = {
+	name: "Lab",
+	relations: [
+		closed.ordered("Color", ["red", "green", "blue"]),
+		closedRelation(
+			"ColorRank",
+			{ color: f.closedId("Color"), rank: f.integer },
+			["color"],
+			[
+				{ color: "red", rank: 1 },
+				{ color: "green", rank: 2 },
+				{ color: "blue", rank: 3 }
+			]
+		),
+		relation(
+			"Item",
+			{
+				id: f.id,
+				label: Lower,
+				qty: Qty,
+				price: f.numeric(10, 2),
+				during: f.range(f.bigint, undefined),
+				color: f.closedId("Color")
+			},
+			["id"]
+		),
+		relation("Tag", { item: f.id, label: Code, note: f.wildcard }, ["item", "label"]),
+		relation("Entry", { entry: f.bigint, item: f.id, amount: f.bigint }, ["entry"]),
+		relation("Wide", { id: f.id, price: f.numeric(12, 4) }, ["id"])
+	],
+	statements: [],
+	bases: []
+}

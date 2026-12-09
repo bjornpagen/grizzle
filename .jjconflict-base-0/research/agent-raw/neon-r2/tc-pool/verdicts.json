@@ -1,0 +1,109 @@
+{
+	"slice": "tc-pool",
+	"status": "partial",
+	"usd": 0.9,
+	"findings": [
+		{
+			"n": 1,
+			"title": "The next unit is held, unrevocable and unwatched, while the last unit's stopped cases drain; a cut unit skips started",
+			"location": "worker.ts :: evaluating, receive, evaluated",
+			"verdict": "PROVED",
+			"evidence": "worker.ts::evaluating shifts the next item off pending (:427) before stopped.drained (:433), and receive's revoke (:184-202) filters only pending, so revoked leaves that unit out. pool.ts's done handler (settle) clears worker.running, and nothing watches again until readying/started, so unstartedOf offers the held unit to a steal, which comes back without it, and a stopped cleanup that never ends hangs the worker unwatched. The cut sub-claim is by design (protocol.ts unsampled; the pool accepts done without started), except that it opens a guard window and drains sessionsSpent/guardDrain. Unchanged at origin/main.",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/testing/src/runner/worker.ts",
+				"vendor/toolchain/packages/testing/src/runner/case.ts"
+			],
+			"fix": "A unit's (and a rerun's) stopped cases are drained as its own last step, inside its guard window and before done or retired, so the pool's watch covers the drain; this deletes the drain before each item in evaluating and the shifted-but-not-started state."
+		},
+		{
+			"n": 2,
+			"title": "An undecodable ToWorker message looks like a disconnect, so the worker exits clean with no cause",
+			"location": "worker.ts :: main, receive",
+			"verdict": "PROVED",
+			"evidence": "worker.ts::main pushes a synthetic {kind:'disconnect'} (:160-162) and returns when decodeUnknownOption(ToWorker) is none (:168-171), so a message that does not decode exits 0 with no failed. pool.ts's exit handler reports the running unit lost as 'exit 0' with no cause, whereas the pool's own FromWorker decode ends a worker as unread and quotes the message. A bad runs message (sent at every ready, wasReady true) respawns workers without bound. Units are not stranded: the exit handler requeues sent and answers the running unit lost. The runValuesOf([]) placeholder cannot be reached in a wrong order (runs is sent once, at ready, and IPC keeps order) but can still be expressed.",
+			"disposition": "Land",
+			"files": ["vendor/toolchain/packages/testing/src/runner/worker.ts"],
+			"fix": "The inbox is a sum {message; payload} | {disconnect}, decoded with decodeUnknownEffect so a failed decode fails receive (failed sent, non-zero exit), and runs is the first message read before the loop, which deletes the mutable runs and its empty placeholder."
+		},
+		{
+			"n": 3,
+			"title": "A retire's warm rerun reports observations under a finished unit's id, which the pool drops; observed goes around FromWorker",
+			"location": "worker.ts :: rerunOf; worker-entry.ts; pool.ts :: observed handler",
+			"verdict": "PROVED",
+			"evidence": "rerunOf opens guardWindow({open, unit: first.unit}) for a unit pool.ts::finish already removed from worker.sent. The pool's observed handler sets ownBy only via Arr.findFirst(worker.sent), so an act seen only in the rerun never reaches Observed.own, which affected.ts::conductSeen reads for 'observing'; run.ts reads pool.observed after pool.retire resolves. worker-entry.ts sends observed with a raw, untyped process.send?.. The LateUses [] fallback is in effect unreachable (case.ts series provides its own LateUses; count/list draw no case). A misused that arrives after done stays in the lateUses map, unread.",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/testing/src/runner/observe.ts",
+				"vendor/toolchain/packages/testing/src/runner/worker.ts",
+				"vendor/toolchain/packages/testing/src/runner/worker-entry.ts",
+				"vendor/toolchain/packages/testing/src/runner/protocol.ts",
+				"vendor/toolchain/packages/testing/src/runner/pool.ts"
+			],
+			"fix": "The guard window is owned by its property ({open; property} | {closed}) and observed carries the property, which the pool keys ownBy by directly (deleting the worker.sent lookup), sent through the one typed FromWorker sender instead of a raw process.send."
+		},
+		{
+			"n": 4,
+			"title": "Run-level helpers' work counts as progress for every unit and worker; processWork(Option.none)",
+			"location": "work.ts :: ownWork, processWork, keptHelpers, helpersLive",
+			"verdict": "OPEN",
+			"evidence": "ownWork and processWork add helpersLive() (each stated helper plus all its descendants) into moving/members, so a shared helper's work for any worker moves every unit's stall leg. keptHelpers' doc chooses this on purpose ('a case whose only progress is a server working for it under load is never judged idle') but cannot tell 'for it' from 'for anyone'. processWork(none) arises only on a failed spawn, which the error event ends at once. The unfiltered refresh against effort's helpersApart gives only a spurious membersChanged (reads as working).",
+			"disposition": "Owner decision",
+			"files": ["vendor/toolchain/packages/testing/src/runner/work.ts"],
+			"options": "(a) Keep crediting any live run helper's movement as progress: a case waiting on a busy shared server is never falsely stalled, but a deadlocked case beside a busy shared helper is never judged stalled (only its CPU/waited legs bound it). (b) Credit only work attributable to the judged worker (its own lineage, its backends by session, carriers): a deadlock is judged in its own window, but a case truly waiting on a shared helper's unattributable work (a compile or language server) under load can be judged stalled, and attribution needs a protocol per helper kind."
+		},
+		{
+			"n": 5,
+			"title": "A worker's per-property state (readied, firsts, holdings) is split, so a retire can go unanswered and retired is sent before the drain and the release",
+			"location": "worker.ts :: noteFirst, retire, rerunOf; pool.ts :: finish, retire",
+			"verdict": "PROVED",
+			"evidence": "pool.ts::finish sets worker.ran from firstEvaluationOf(unit.work) for every finished unit, unsampled included, but worker.ts::evaluated's cut path never calls noteFirst. So after a cut, pool.retire(P) puts a worker whose only unit of P was answered unsampled in retiring and watches it (rerunNext, evaluationBound). The worker's retire finds no firsts entry and sends no retired (:317-319), so the Deferred resolves only when the silent watch kills that healthy worker, and the rerun is reported lost. noteFirst also notes a refused readying (made unchecked), and retire sends retired before cache.release and never drains stopped after rerunOf. Unchanged at origin/main.",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/testing/src/runner/worker.ts",
+				"vendor/toolchain/packages/testing/src/runner/protocol.ts",
+				"vendor/toolchain/packages/testing/src/runner/pool.ts",
+				"vendor/toolchain/packages/testing/src/runner/case.ts"
+			],
+			"fix": "A property on a worker is one record, refused | ready({readied, needs, first: Option<First>}), with First made only from a Done that ran a case and carried in the done message for the pool to record (deleting finish's own firstEvaluationOf guess). Every retire is answered by exactly one retired{property, rerun: Option<Rerun>}, sent after the rerun, its drain and cache.release."
+		},
+		{
+			"n": 6,
+			"title": "judgeOf does not latch; processWork's exit and pid reuse; /proc NaN; started 0 sentinels",
+			"location": "work.ts :: judgeOf, processWork, startedMillis, helpersLive, keptServed",
+			"verdict": "DISPROVED",
+			"evidence": "judgeOf's only caller is live.ts::watchedCase \u2192 answerOf; the first Some makes the answer blocked and the watchdog ends the process, so no later reading follows a verdict. The started-0 sentinel, helpersLive's 0 === 0 and keptServed's pid@0 duplicate tc-runner1.1#1 (ACCEPTED, unfixed; work.ts unchanged at origin/main). The queued-negative leg duplicates tc-runner1.2#1 (ACCEPTED). A worker's exit is settled by the pool's exit event, which interrupts the watch, and an unreaped child keeps its stat as a zombie. A NaN needs a malformed kernel file (d5f3f46). Reading.carried is read only by resources.test.ts, which is true but minor.",
+			"disposition": "Drop",
+			"files": ["vendor/toolchain/packages/testing/src/runner/work.ts"]
+		},
+		{
+			"n": 7,
+			"title": "Process-global ledgers (Waits, ReapedLedger, SessionBackends) leak, underflow or misattribute across units",
+			"location": "work.ts :: waitLeft, ProcessWaits, ReapedLedger, SessionBackends, sessionsSpent",
+			"verdict": "DISPROVED",
+			"evidence": "waitLeft is reached only from leaveWait, which acts only on an id still open and is paired by live.ts::waitingOn's acquireUseRelease, and from live.ts::toldLedger.left, which runs only on waited, sent when open falls to 0 after a matching enter. So open -1 cannot happen, and a wait left open is bounded by standingOf's waited leg. ReapedLedger's loose charge is documented (only for a child no start opened a slot for), and ChildProcess.prototype.spawn is always callable. A session backend's pid is alive while its session is open, and sessionClosed deletes it. sessionsSpent's since-last-count drain is the attribution it states. What holds: ProcessWaits.last is never cleared between units, which affects report text only.",
+			"disposition": "Drop",
+			"files": ["vendor/toolchain/packages/testing/src/runner/work.ts"]
+		},
+		{
+			"n": 8,
+			"title": "The worker's failure report waits behind scope teardown",
+			"location": "worker.ts :: NodeRuntime.runMain",
+			"verdict": "PROVED",
+			"evidence": "worker.ts:453-458 runs Effect.scoped(main).pipe(Effect.catchCause(send failed)), so the cause is sent only after the scope's finalizers (config.services, opened needs, helpers). A finalizer that hangs means failed is never sent, and the pool's failed handler (which appends the cause to worker.output for every later report) never runs. The worker is ended silent if a unit is watched, and hangs unwatched otherwise.",
+			"disposition": "Land",
+			"files": ["vendor/toolchain/packages/testing/src/runner/worker.ts"],
+			"fix": "Report the cause inside the scope, before its finalizers (main.pipe(Effect.tapCause(send failed), Effect.scoped)), deleting the outer catchCause."
+		},
+		{
+			"n": 9,
+			"title": "Every load failure of affected.ts is reported as the TypeScript 7 peer missing",
+			"location": "settle.ts :: affectedModule, HasherUnloaded",
+			"verdict": "PROVED",
+			"evidence": "affectedModule's tryPromise catches every rejection of import('#runner/affected.ts') as HasherUnloaded 'TypeScript 7 ... must be installed'. cli.ts::keyingOf and load map it to {kind:'unkeyed', why}, so a syntax or import error in affected.ts or closure.ts silently downgrades every run to unkeyed instead of failing (why carries only cause.message). The only peer import is closure.ts:21 typescript/ast. Unchanged at origin/main.",
+			"disposition": "Land",
+			"files": ["vendor/toolchain/packages/testing/src/runner/settle.ts"],
+			"fix": "Resolve typescript/ast first (import.meta.resolve): a failure to resolve it alone is HasherUnloaded, and the import of affected.ts has no catch, so any failure to load it is a defect; this deletes the catch-all relabelling."
+		}
+	]
+}
