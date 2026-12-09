@@ -33,13 +33,26 @@ const overs = [
 type Over = (typeof overs)[number]
 
 const values: { readonly [O in Over]: unknown } = {
-	RootWriter: role(Root, "root_writer", wholeEntriesOf(Root), { insert: ["Sitting"] }),
-	GradedWriter: role(Graded, "graded_writer", wholeEntriesOf(Graded), {
-		insert: ["Sitting", "Gradebook"]
+	RootWriter: role(Root, "root_writer", wholeEntriesOf(Root), {
+		writes: { Sitting: "insert" },
+		contexts: [],
+		scope: {}
 	}),
-	SittingWriter: role(Graded, "sitting_writer", { Sitting }, { insert: ["Sitting"] }),
+	GradedWriter: role(Graded, "graded_writer", wholeEntriesOf(Graded), {
+		writes: { Sitting: "insert", Gradebook: "insert" },
+		contexts: [],
+		scope: {}
+	}),
+	SittingWriter: role(
+		Graded,
+		"sitting_writer",
+		{ Sitting },
+		{ writes: { Sitting: "insert" }, contexts: [], scope: {} }
+	),
 	ElsewhereWriter: role(Elsewhere, "elsewhere_writer", wholeEntriesOf(Elsewhere), {
-		insert: ["Note"]
+		writes: { Note: "insert" },
+		contexts: [],
+		scope: {}
 	}),
 	"Root itself": Root,
 	"Graded itself": Graded,

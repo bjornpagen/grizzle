@@ -207,7 +207,13 @@ const cases: readonly [LookupCase, ...ReadonlyArray<LookupCase>] = [
 export const lookupGen: Gen<LookupCase> = (source) => source.draw(element(cases))
 
 /** The admin role, which writes Doc and Note whole. */
-const admin = () => role(Notes, "admin", { Doc, Note }, { write: ["Doc", "Note"] })
+const admin = () =>
+	role(
+		Notes,
+		"admin",
+		{ Doc, Note },
+		{ writes: { Doc: "write", Note: "write" }, contexts: [], scope: {} }
+	)
 
 /** The member's write of its notes under `holding`: an insert or a put of the stated note, or a delete at a key. */
 const notesLogin = (holding: Holding, write: Write) => {
@@ -217,7 +223,7 @@ const notesLogin = (holding: Holding, write: Write) => {
 				Notes,
 				"member",
 				{ Doc, Note, MyNote: myNotes() },
-				{ write: ["MyNote"], contexts: [Session, Tenant] }
+				{ writes: { MyNote: "write" }, contexts: [Session, Tenant], scope: {} }
 			)
 			const note = query(member).rule((r) =>
 				r.find({
@@ -240,7 +246,7 @@ const notesLogin = (holding: Holding, write: Write) => {
 				Notes,
 				"member",
 				{ Doc, MyNote: myNotes() },
-				{ write: ["MyNote"], contexts: [Session, Tenant] }
+				{ writes: { MyNote: "write" }, contexts: [Session, Tenant], scope: {} }
 			)
 			const note = query(member).rule((r) =>
 				r.find({
@@ -263,7 +269,7 @@ const notesLogin = (holding: Holding, write: Write) => {
 				Notes,
 				"member",
 				{ Doc, Note: myNotes() },
-				{ write: ["Note"], contexts: [Session, Tenant] }
+				{ writes: { Note: "write" }, contexts: [Session, Tenant], scope: {} }
 			)
 			const note = query(member).rule((r) =>
 				r.find({
@@ -289,7 +295,12 @@ const notesLogin = (holding: Holding, write: Write) => {
  * whole beside it or the entry alone; the admin inserts visits.
  */
 const seenLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
-	const admin = role(Seen, "admin", { Visit }, { insert: ["Visit"] })
+	const admin = role(
+		Seen,
+		"admin",
+		{ Visit },
+		{ writes: { Visit: "insert" }, contexts: [], scope: {} }
+	)
 	const record = ChangeSet.empty(admin).insert(
 		admin.relations.Visit,
 		query(admin).rule((r) => r.find({ no: r.param("no", int4), seq: r.param("seq", int4) }))
@@ -300,7 +311,7 @@ const seenLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 				Seen,
 				"member",
 				{ Note: SeenNote, Visited: visitedNotes() },
-				{ write: ["Visited"] }
+				{ writes: { Visited: "write" }, contexts: [], scope: {} }
 			)
 			const note = query(member).rule((r) =>
 				r.find({
@@ -316,7 +327,12 @@ const seenLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 			})
 		}
 		case "narrowed": {
-			const member = role(Seen, "member", { Visited: visitedNotes() }, { write: ["Visited"] })
+			const member = role(
+				Seen,
+				"member",
+				{ Visited: visitedNotes() },
+				{ writes: { Visited: "write" }, contexts: [], scope: {} }
+			)
 			const note = query(member).rule((r) =>
 				r.find({
 					doc: r.param("doc", int4),
@@ -335,8 +351,18 @@ const seenLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 
 /** The member's insert of the stated item, Item held and written whole. */
 const itemsLogin = () => {
-	const admin = role(Items, "admin", { Item }, { insert: ["Item"] })
-	const member = role(Items, "member", { Item }, { insert: ["Item"] })
+	const admin = role(
+		Items,
+		"admin",
+		{ Item },
+		{ writes: { Item: "insert" }, contexts: [], scope: {} }
+	)
+	const member = role(
+		Items,
+		"member",
+		{ Item },
+		{ writes: { Item: "insert" }, contexts: [], scope: {} }
+	)
 	const act = ChangeSet.empty(member).insert(
 		member.relations.Item,
 		query(member).rule((r) =>
@@ -358,7 +384,7 @@ const crewsLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 				Crews,
 				"member",
 				{ Team, Item: CrewItem, MyItem: everyItem() },
-				{ write: ["MyItem"] }
+				{ writes: { MyItem: "write" }, contexts: [], scope: {} }
 			)
 			const counted = query(member).rule((r) => {
 				const { id, h } = v(member.relations.MyItem, "item")
@@ -386,7 +412,12 @@ const crewsLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 			return login(Crews, "crews", [member], { workload: [workload(member, { act })] })
 		}
 		case "narrowed": {
-			const member = role(Crews, "member", { Team, MyItem: everyItem() }, { write: ["MyItem"] })
+			const member = role(
+				Crews,
+				"member",
+				{ Team, MyItem: everyItem() },
+				{ writes: { MyItem: "write" }, contexts: [], scope: {} }
+			)
 			const counted = query(member).rule((r) => {
 				const { id, h } = v(member.relations.MyItem, "item")
 				return r
@@ -420,7 +451,12 @@ const crewsLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
  * holds.
  */
 const sharesLogin = (write: Exclude<Write, "insert">) => {
-	const member = role(Shares, "member", { MyDocs: unsharedDocs() }, { write: ["MyDocs"] })
+	const member = role(
+		Shares,
+		"member",
+		{ MyDocs: unsharedDocs() },
+		{ writes: { MyDocs: "write" }, contexts: [], scope: {} }
+	)
 	const doc = query(member).rule((r) =>
 		r.find({ id: r.param("id", int4), org: r.param("org", int4) })
 	)

@@ -168,7 +168,9 @@ const boundStretches = () =>
  */
 export const faultsOf = (drawn: Drawn): ReadonlyArray<string> => {
 	const runner = role(School, "runner", wholeEntriesOf(School), {
-		write: ["Account", "Clock", "Budget", "Stretch"]
+		writes: { Account: "write", Clock: "write", Budget: "write", Stretch: "write" },
+		contexts: [],
+		scope: {}
 	})
 	const parts = partsOf(drawn.sittings)
 	const empty = ChangeSet.empty(School)

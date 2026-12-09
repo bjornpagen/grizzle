@@ -884,7 +884,12 @@ const worldOver = (
 				const [anyRelation] = current.spec.base.relations
 				const whole = yield* get(current.built.relations, anyRelation.name, "relation")
 				const value: BuiltRole = yield* Effect.sync(() =>
-					roleBuilder(current.built.base, name, { [anyRelation.name]: whole })
+					roleBuilder(
+						current.built.base,
+						name,
+						{ [anyRelation.name]: whole },
+						{ writes: {}, contexts: [], scope: {} }
+					)
 				)
 				const reached = yield* reachedUnheld(current.built.base, value)
 				const files = unheldFilesOf(plan)

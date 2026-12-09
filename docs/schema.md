@@ -1184,8 +1184,8 @@ index is the one the window gives it, and a migration that draws a family over s
   the members of each family the removed rows own, the rows those own, and a tree's every node. So no count, index,
   fold end or tree interval ever describes a partial group, and the delete is of open relations alone, its own and every
   one it removes rows of, a closed one refused when the ChangeSet compiles, by name. Its
-  rows may come from a query, as `delete(Node, query(…).find({ package, path }))`. Its write list names every
-  relation it removes rows of. A delete of a tree whose nodes are another family's members is a type error, and so is a
+  rows may come from a query, as `delete(Node, query(…).find({ package, path }))`. Its role writes every
+  relation it removes rows of by `"write"`. A delete of a tree whose nodes are another family's members is a type error, and so is a
   put or a delete of a family's member that owns a sequence, and a put in its stratum of the relation it deletes or of
   one nested under it, before or after the delete or through a union. Refused when the ChangeSet compiles: a delete
   whose nested rows include a member of a family whose owner it does not remove; one through a query entry. Families
@@ -1271,7 +1271,7 @@ stored values first ([Transactions and concurrency](errors-and-concurrency.md#tr
   member the same stratum puts or deletes (cause `passed`), a member's write whose refilled member the same stratum
   puts or deletes (cause `rewritten`), and a member the edits of two relations reach (cause `edits`). Every refill is
   drawn by the write's own statements, in process exactly as in a served file. A role refills only relations it holds
-  whole: the members it rewrites in its `write` list, and every relation the refill's copy write passes among its entries
+  whole: the members it rewrites by `"write"`, and every relation the refill's copy write passes among its entries
   (`OutsideRole`).
 
 ##### A closed owner's family is fixed when the owner is inserted
@@ -1973,10 +1973,14 @@ export const Learner = g.role(
 	Ledger,
 	"learner",
 	{ ...g.wholeEntriesOf(Qti), MySitting: mySittings },
-	{ insert: ["MySitting"], contexts: [Session] }
+	{ writes: { MySitting: "insert" }, contexts: [Session], scope: {} }
 )
 export const LedgerApp = g.login(Ledger, "app", [Learner])
-export const QtiAuthor = g.role(Qti, "author", g.wholeEntriesOf(Qti), g.wholeWritesOf(Qti))
+export const QtiAuthor = g.role(Qti, "author", g.wholeEntriesOf(Qti), {
+	writes: g.wholeWritesOf(Qti),
+	contexts: [],
+	scope: {}
+})
 export const AuthorApp = g.login(Qti, "author_app", [QtiAuthor])
 ```
 
@@ -2134,7 +2138,7 @@ export const JobWorker = g.role(
 	Shop,
 	"jobs",
 	{ ...Jobs.relations, Fee },
-	{ insert: ["JobDone", "Fee"] }
+	{ writes: { JobDone: "insert", Fee: "insert" }, contexts: [], scope: {} }
 )
 export const feeJob = g.ChangeSet.union(finishJob, g.ChangeSet.empty(Shop).insert(Fee, []))
 export const ShopApp = g.login(Shop, "shop", [JobWorker], {

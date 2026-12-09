@@ -93,7 +93,12 @@ export const seatsAt = (name: string) => {
 			.match(Session, { sub: holder })
 			.find({ id, code, grp, lead, team })
 	})
-	const holder = role(base, "holder", { MySeat: mine }, { insert: ["MySeat"], contexts: [Session] })
+	const holder = role(
+		base,
+		"holder",
+		{ MySeat: mine },
+		{ writes: { MySeat: "insert" }, contexts: [Session], scope: {} }
+	)
 	return {
 		base,
 		holder,
@@ -330,7 +335,12 @@ export const staysAt = (name: string) => {
 			.match(Session, { sub: holder })
 			.find({ room, during })
 	})
-	const guest = role(base, "guest", { MyStay: mine }, { insert: ["MyStay"], contexts: [Session] })
+	const guest = role(
+		base,
+		"guest",
+		{ MyStay: mine },
+		{ writes: { MyStay: "insert" }, contexts: [Session], scope: {} }
+	)
 	return {
 		base,
 		guest,

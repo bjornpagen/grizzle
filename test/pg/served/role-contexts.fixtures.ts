@@ -81,8 +81,9 @@ export const sittingsAt = (name: string) => {
 		})
 	)
 	const student = role(base, "student", wholeEntriesOf(base), {
-		...wholeWritesOf(base),
-		contexts: [Session, Acting]
+		writes: wholeWritesOf(base),
+		contexts: [Session, Acting],
+		scope: {}
 	})
 	return {
 		base,

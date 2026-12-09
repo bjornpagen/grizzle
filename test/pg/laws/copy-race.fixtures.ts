@@ -56,8 +56,18 @@ const copyShape = (name: string): Shape => {
 			unit("P", { owner: int8 })
 		]
 	)
-	const joiner = role(base, "joiner", { Owner, Item }, { write: ["Item"] })
-	const setter = role(base, "setter", { Owner, Item }, { write: ["Owner"] })
+	const joiner = role(
+		base,
+		"joiner",
+		{ Owner, Item },
+		{ writes: { Item: "write" }, contexts: [], scope: {} }
+	)
+	const setter = role(
+		base,
+		"setter",
+		{ Owner, Item },
+		{ writes: { Owner: "write" }, contexts: [], scope: {} }
+	)
 	const join = ChangeSet.empty(joiner).insert(joiner.relations.Item, [])
 	const set = ChangeSet.empty(setter).put(setter.relations.Owner, [])
 	return {

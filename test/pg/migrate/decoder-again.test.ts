@@ -40,7 +40,7 @@ const Note = relation("Note", { id: int4 }, ["id"])
 /** The version under `name` whose login `desk` serves a read of Note (`serving`), so it holds a live source, or none. */
 const versionOf = (name: string, serving: boolean): Version => {
 	const base = schema(name, [Note], [])
-	const reader = role(base, "reader", { Note })
+	const reader = role(base, "reader", { Note }, { writes: {}, contexts: [], scope: {} })
 	return {
 		schema: base,
 		logins: [

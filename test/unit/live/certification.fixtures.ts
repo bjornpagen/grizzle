@@ -174,7 +174,11 @@ const sittingRead = (reader: SittingReader, read: SittingRead): unknown => {
 
 /** The sitting shape's reader: every relation of the shape whole, writing nothing. */
 const sittingReader = (shape: ReturnType<typeof sittingShape>) =>
-	role(shape.schema, "reader", wholeEntriesOf(shape.schema))
+	role(shape.schema, "reader", wholeEntriesOf(shape.schema), {
+		writes: {},
+		contexts: [],
+		scope: {}
+	})
 
 type SittingReader = ReturnType<typeof sittingReader>
 
@@ -202,7 +206,9 @@ const logins = (
 			(_, name) => !reads.includes(name) || kept.has(name)
 		)
 		const again = role(fixture.Billing, "billing", wholeEntriesOf(fixture.Billing), {
-			...wholeWritesOf(fixture.Billing)
+			writes: wholeWritesOf(fixture.Billing),
+			contexts: [],
+			scope: {}
 		})
 		return {
 			schema: fixture.Billing,

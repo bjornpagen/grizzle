@@ -203,12 +203,12 @@ const seenEntry = (g: number, relations: number): string =>
 const writesSource = (shape: SchemaShape): string => {
 	switch (shape.writes) {
 		case "wholeWritesOf":
-			return "wholeWritesOf(S)"
+			return "{ writes: wholeWritesOf(S), contexts: [], scope: {} }"
 		case "listed":
-			return `{ insert: ["P", ${Arr.join(
-				Arr.map(indices(shape.relations), (i) => `"R${i}"`),
+			return `{ writes: { P: "insert", ${Arr.join(
+				Arr.map(indices(shape.relations), (i) => `R${i}: "insert"`),
 				", "
-			)}] }`
+			)} }, contexts: [], scope: {} }`
 	}
 }
 

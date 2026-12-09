@@ -253,8 +253,8 @@ const putLogin = () => {
 			mutable(R)
 		]
 	)
-	const admin = role(S, "admin", { T }, { write: ["T"] })
-	const writer = role(S, "writer", { R, T }, { write: ["R"] })
+	const admin = role(S, "admin", { T }, { writes: { T: "write" }, contexts: [], scope: {} })
+	const writer = role(S, "writer", { R, T }, { writes: { R: "write" }, contexts: [], scope: {} })
 	const rows = query(writer).rule((r) =>
 		r.match(R, { b: r.param("b", int4) }).find({ b: r.param("b", int4), p: r.param("p", int4) })
 	)
@@ -285,8 +285,8 @@ const digestLogin = (form: "put" | "insert") => {
 			mutable(R)
 		]
 	)
-	const admin = role(S, "admin", { T }, { write: ["T"] })
-	const writer = role(S, "writer", { R, T }, { write: ["R"] })
+	const admin = role(S, "admin", { T }, { writes: { T: "write" }, contexts: [], scope: {} })
+	const writer = role(S, "writer", { R, T }, { writes: { R: "write" }, contexts: [], scope: {} })
 	const act =
 		form === "put"
 			? ChangeSet.empty(writer).put(

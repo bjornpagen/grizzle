@@ -287,18 +287,19 @@ const appRoleOf = (installed: ReturnType<typeof levelsOf>["installed"]) => {
 			Operator: operator
 		},
 		{
-			insert: [
-				"TestVisit",
-				"TestSuspension",
-				"TestEnd",
-				"TestMoment",
-				"Awaiting",
-				"Scored",
-				"Graded",
-				"Stage",
-				"Admin"
-			],
-			contexts: [OperatorToken]
+			writes: {
+				TestVisit: "insert",
+				TestSuspension: "insert",
+				TestEnd: "insert",
+				TestMoment: "insert",
+				Awaiting: "insert",
+				Scored: "insert",
+				Graded: "insert",
+				Stage: "insert",
+				Admin: "insert"
+			},
+			contexts: [OperatorToken],
+			scope: {}
 		}
 	)
 }

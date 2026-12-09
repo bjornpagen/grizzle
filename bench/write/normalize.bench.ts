@@ -89,7 +89,7 @@ export default defineGate({
 		Effect.gen(function* () {
 			const fx = yield* installWrites(build("Normal"), "benchnormal", {
 				programs: {},
-				writes: { insert: ["Item"] },
+				writes: { Item: "insert" },
 				logins: () => []
 			})
 			const S = build(fx.installed.declared)

@@ -178,6 +178,9 @@ export const entryRole = (built: Shop, holds: Holds, filter: Filter): BuiltRole 
 	const base: AnySchema = built.shop
 	const entry = entryName(holds, filter)
 	const entries: Readonly<Record<string, EntryValue>> = { [entry]: entryOf(built, holds, filter) }
-	const write: ReadonlyArray<string> = [entry]
-	return role(base, roleName(holds, filter), entries, { write })
+	return role(base, roleName(holds, filter), entries, {
+		writes: { [entry]: "write" },
+		contexts: [],
+		scope: {}
+	})
 }

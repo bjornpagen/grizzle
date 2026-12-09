@@ -70,7 +70,11 @@ export const gatesAt = (name: string) => {
 		const { power } = v(powers, "mine")
 		return r.match(powers, { power }).find({ power })
 	})
-	const staff = role(base, "staff", wholeEntriesOf(base), { contexts: [Session] })
+	const staff = role(base, "staff", wholeEntriesOf(base), {
+		writes: {},
+		contexts: [Session],
+		scope: {}
+	})
 	return {
 		base,
 		staff,

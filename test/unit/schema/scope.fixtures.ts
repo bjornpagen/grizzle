@@ -112,7 +112,7 @@ const aliased = query(Base).rule((r) => {
 export const roleOf = (form: ScopeForm) => {
 	const contexts = [Session, LearnerClaim] as const
 	const over = (scope: Readonly<Record<string, DefinitionQuery>>) =>
-		role(Base, "student", wholeEntriesOf(Base), { contexts, scope })
+		role(Base, "student", wholeEntriesOf(Base), { writes: {}, contexts: contexts, scope: scope })
 	switch (form) {
 		case "signIn":
 			return over({ Learner: signIn })
@@ -189,10 +189,11 @@ export const roleOf = (form: ScopeForm) => {
 						return r.match(ClerkAccount, { clerk, child }).find({ clerk, child })
 					})
 				},
-				{ contexts, scope: { Learner: signIn } }
+				{ writes: {}, contexts: contexts, scope: { Learner: signIn } }
 			)
 		case "undeclaredContext":
 			return role(Base, "student", wholeEntriesOf(Base), {
+				writes: {},
 				contexts: [LearnerClaim],
 				scope: { Learner: signIn }
 			})

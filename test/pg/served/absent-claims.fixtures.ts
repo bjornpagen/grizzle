@@ -23,7 +23,12 @@ export const seatsAt = (name: string) => {
 		const { id, holder } = v(Seat, "seat")
 		return r.match(Seat, { id, holder }).match(Session, { sub: holder }).find({ id })
 	})
-	const holder = role(base, "holder", { MySeat: mine }, { contexts: [Session] })
+	const holder = role(
+		base,
+		"holder",
+		{ MySeat: mine },
+		{ writes: {}, contexts: [Session], scope: {} }
+	)
 	return { base, holder, desk: login(base, "desk", [holder]) }
 }
 

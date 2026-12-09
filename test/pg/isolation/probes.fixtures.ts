@@ -74,9 +74,14 @@ const probes = (name: string) => {
 		base,
 		"author",
 		{ MyDoc: docs, MyTag: tags },
-		{ insert: ["MyDoc", "MyTag"], contexts: [Session] }
+		{ writes: { MyDoc: "insert", MyTag: "insert" }, contexts: [Session], scope: {} }
 	)
-	const direct = role(base, "direct", { Doc, Tag }, { write: ["Doc"], insert: ["Tag"] })
+	const direct = role(
+		base,
+		"direct",
+		{ Doc, Tag },
+		{ writes: { Doc: "write", Tag: "insert" }, contexts: [], scope: {} }
+	)
 	return {
 		schema: base,
 		author,

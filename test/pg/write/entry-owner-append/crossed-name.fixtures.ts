@@ -75,13 +75,13 @@ export const crossedAt = (name: string) => {
 		base,
 		"copier",
 		{ Owner, Member, Labelled: labelled },
-		{ insert: ["Labelled"], write: ["Member"] }
+		{ writes: { Labelled: "insert", Member: "write" }, contexts: [], scope: {} }
 	)
 	const drawer = role(
 		base,
 		"drawer",
 		{ Holder, Item, Tallied: tallied },
-		{ insert: ["Tallied", "Item"] }
+		{ writes: { Tallied: "insert", Item: "insert" }, contexts: [], scope: {} }
 	)
 	return {
 		Owner,

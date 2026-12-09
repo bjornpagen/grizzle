@@ -56,7 +56,11 @@ const contended = (name: string) => {
 		mutable(Owner),
 		counted(on(Member, "g"), fin(Owner, "n"))
 	])
-	const app = role(base, "app", relations, { insert: ["Member"], write: ["Owner"] })
+	const app = role(base, "app", relations, {
+		writes: { Member: "insert", Owner: "write" },
+		contexts: [],
+		scope: {}
+	})
 	return {
 		schema: base,
 		app,

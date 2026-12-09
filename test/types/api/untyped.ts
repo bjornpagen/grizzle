@@ -73,7 +73,7 @@ const schemaStatements = list(2, "nesting")
 const levelRelations = list(2, "Bag", "Item")
 const levelStatements = list(3, "bagging")
 const roleEntries = record(2, "Parent")
-const roleWrites = list(3, '"Parent"')
+const roleWrites = record(3, 'Parent: "insert"')
 const loginRoles = list(2, "member")
 const loginWorkloads = list(3, "names")
 const workloadPrograms = record(1, "ids")
@@ -102,7 +102,7 @@ const shapes: { readonly [B in BuilderName]: Shape } = {
 			"Up",
 			jsonText(name),
 			spell(roleEntries),
-			`{ insert: ${spell(roleWrites)} }`
+			`{ writes: ${spell(roleWrites)}, contexts: [], scope: {} }`
 		]
 	},
 	login: {
@@ -239,7 +239,7 @@ export const Labels = derived(
 	})
 )
 export const Up = schema.extend([Root], "Up", [Labels], [])
-export const member = role(Root, "member", { Parent })
+export const member = role(Root, "member", { Parent }, { writes: {}, contexts: [], scope: {} })
 export const ids = query(Root).rule((r) => {
 	const { id } = v(Parent, "parent")
 	return r.match(Parent, { id }).find({ id })

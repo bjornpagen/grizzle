@@ -43,8 +43,20 @@ const Insall = role(
 	"insall",
 	{ ...Work.relations, Manual },
 	{
-		insert: ["Order", "Line", "Pool", "Item"],
-		write: ["Manual", "Budget", "Ticket", "Bin", "Chip", "Node"]
+		writes: {
+			Order: "insert",
+			Line: "insert",
+			Pool: "insert",
+			Item: "insert",
+			Manual: "write",
+			Budget: "write",
+			Ticket: "write",
+			Bin: "write",
+			Chip: "write",
+			Node: "write"
+		},
+		contexts: [],
+		scope: {}
 	}
 )
 

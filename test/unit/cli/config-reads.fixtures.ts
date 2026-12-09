@@ -78,7 +78,7 @@ export const Book = g.schema("Book", [Entry], [])
 import { fee } from "./flows.ts"
 import { Book, Entry } from "./schema.ts"
 
-const Writer = g.role(Book, "writer", g.wholeEntriesOf(Book), { insert: ["Entry"] })
+const Writer = g.role(Book, "writer", g.wholeEntriesOf(Book), { writes: { Entry: "insert" }, contexts: [], scope: {} })
 
 export const App = g.login(Book, "app", [Writer], {
 	workload: [g.workload(Writer, { add: g.ChangeSet.empty(Writer).insert(Entry, []) })]

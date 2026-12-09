@@ -27,6 +27,7 @@ import type { AnyRole, EntryValue } from "#compiler/types/schema/world.ts"
 import { changeSetOver, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import type { PlanStep } from "#compiler/write/schedule/plan.ts"
 import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
+import { writesOf } from "#test/support/role-writes.ts"
 
 const Name = str.regex("^[a-z]{1,8}$")
 
@@ -225,18 +226,30 @@ interface Compiled {
 }
 
 /** A case's writer: a role of `entries`, writing each through it. */
-const writerOf = (base: AnySchema, entries: Readonly<Record<string, EntryValue>>) => {
-	const write: ReadonlyArray<string> = Rec.keys(entries)
-	return role(base, "writer", entries, { write })
-}
+const writerOf = (base: AnySchema, entries: Readonly<Record<string, EntryValue>>) =>
+	role(base, "writer", entries, {
+		writes: writesOf([], Rec.keys(entries)),
+		contexts: [],
+		scope: {}
+	})
 
 /** What the writer's member `change` compiles to (Compiled), beside the admin's record of visits, which makes the fact
  * each filter reads true, and the keeper's writes of flags, which change or delete the row a filter reads. */
 const compiledChange = (base: AnySchema, writer: AnyRole, change: ChangeSetValue): Compiled => {
 	/** Who records visits: the role inserting Visit, so another call can make the fact each filter reads true. */
-	const admin = role(base, "admin", { Visit }, { insert: ["Visit"] })
+	const admin = role(
+		base,
+		"admin",
+		{ Visit },
+		{ writes: { Visit: "insert" }, contexts: [], scope: {} }
+	)
 	/** Who keeps flags: the role writing Flag whole, so another call can change or delete the row a filter reads. */
-	const keeper = role(base, "keeper", { Flag }, { write: ["Flag"] })
+	const keeper = role(
+		base,
+		"keeper",
+		{ Flag },
+		{ writes: { Flag: "write" }, contexts: [], scope: {} }
+	)
 	const record = changeSetOver.empty(admin).insert(Visit, [])
 	const members = compiledMembers(
 		changeLogin(
@@ -353,7 +366,7 @@ export const claimedOf = (input: Input): Compiled => {
 		base,
 		"writer",
 		{ Shelf, Item, Visit },
-		{ write: ["Shelf"], contexts: [Session], scope: { Doc: visited } }
+		{ writes: { Shelf: "write" }, contexts: [Session], scope: { Doc: visited } }
 	)
 	const empty = changeSetOver.empty(writer)
 	return compiledChange(

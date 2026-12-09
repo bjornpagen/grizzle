@@ -141,8 +141,9 @@ const Base = schema(
 /** A role of the box: every relation whole, R and Tag written where it writes. */
 const roleOf = (name: string, writes: boolean) =>
 	role(Base, name, wholeEntriesOf(Base), {
-		insert: writes ? ["Tag"] : [],
-		write: writes ? ["R"] : []
+		writes: writes ? { Tag: "insert", R: "write" } : {},
+		contexts: [],
+		scope: {}
 	})
 
 type BoxRole = ReturnType<typeof roleOf>

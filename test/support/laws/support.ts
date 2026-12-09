@@ -24,6 +24,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import type { IdentifiedLaw } from "#compiler/types/changeset/changeset.ts"
+import type { RoleWrites } from "#compiler/types/schema/world.ts"
 import { type ChangeSetValue, changeSetOver } from "#compiler/write/changeset/value.ts"
 import type { AmbientSession } from "#test/support/ambient.ts"
 import { type ClosedField, closedField, namedText } from "#test/support/closed/stored.ts"
@@ -72,7 +73,7 @@ import { Substrate, type SubstrateTemplate } from "#test/support/substrate/subst
  * and relation.
  */
 const stepWrites = (base: AnySchema): Readonly<Record<string, ChangeSetValue>> => {
-	const writes = wholeWritesOf(base)
+	const writes: RoleWrites = wholeWritesOf(base)
 	const member = (kind: OpKind, relation: string) => {
 		const empty = changeSetOver.empty(base)
 		return [
@@ -83,10 +84,11 @@ const stepWrites = (base: AnySchema): Readonly<Record<string, ChangeSetValue>> =
 			)
 		] as const
 	}
-	return Rec.fromEntries([
-		...Arr.map(writes.insert, (r) => member("insert", r)),
-		...Arr.flatMap(writes.write, (r) => Arr.map(opKinds, (kind) => member(kind, r)))
-	])
+	return Rec.fromEntries(
+		Arr.flatMap(Rec.toEntries(writes), ([r, mode]) =>
+			mode === "insert" ? [member("insert", r)] : Arr.map(opKinds, (kind) => member(kind, r))
+		)
+	)
 }
 
 /**
@@ -110,7 +112,7 @@ const familyWriters = (base: AnySchema) => {
 			r.kind === "closedRelation" ? [] : [[name, r] as const]
 		)
 	)
-	const app = role(base, "app", relations, wholeWritesOf(base))
+	const app = role(base, "app", relations, { writes: wholeWritesOf(base), contexts: [], scope: {} })
 	return {
 		app,
 		server: login(base, "server", [app], { workload: [workload(app, stepWrites(base))] })

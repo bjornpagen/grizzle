@@ -80,7 +80,11 @@ type StampClock = "event" | "mark" | "tick"
 const stampShape = (name: string) => {
 	const relations = { Event, Mark, Slot, Tick } as const
 	const base = schema(name, Rec.values(relations), [unit("Kid", { kid: KidNo }), mutable(Mark)])
-	const writer = role(base, "writer", relations, { insert: ["Event", "Mark", "Slot", "Tick"] })
+	const writer = role(base, "writer", relations, {
+		writes: { Event: "insert", Mark: "insert", Slot: "insert", Tick: "insert" },
+		contexts: [],
+		scope: {}
+	})
 	const mine = writer.relations
 	const at = query(writer).rule((r) =>
 		r.find({

@@ -47,7 +47,8 @@ export const aWorkloadOverARoleHoldsAProgramOverItsBaseToTheRoleRefusingOneItHol
 				const reader = roleBuilder(
 					W.Work,
 					"reader",
-					Rec.fromEntries(Arr.map(held, (name) => [name, entries[name]] as const))
+					Rec.fromEntries(Arr.map(held, (name) => [name, entries[name]] as const)),
+					{ writes: {}, contexts: [], scope: {} }
 				)
 				const built = catchCompileError(() => workload(reader, { accounts: W.accountsByPrefix }))
 				if (held.length === names.length) {

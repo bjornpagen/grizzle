@@ -131,6 +131,7 @@ import { Id, idKey, idName } from "#test/support/ids.ts"
 import { messageOf } from "#test/support/message.ts"
 import { type Leading, leadingHeadings } from "#test/support/open.ts"
 import { checking } from "#test/support/policy.ts"
+import { writesOf } from "#test/support/role-writes.ts"
 import {
 	batchOwned,
 	caseOwned,
@@ -528,13 +529,19 @@ const refusals: { readonly [F in SchemaFault | KeptFault]: Refusing } = {
 		"a schema's members are relations, and fin(O, n) is none"
 	),
 	entryOutsideBase: named("a whole entry is a relation of the base under its own name"),
-	writeRoster: structural(
-		{ tag: "RoleRefused", rule: "writeKind" },
-		"a write list names ordinary relations and query entries only"
+	writeRoster: typed(
+		"a role writes its own ordinary relations and query entries, each by its name",
+		{
+			tag: "RoleRefused",
+			rule: "writeKind"
+		}
 	),
-	writeStranger: structural(
-		{ tag: "RoleRefused", rule: "writeOutside" },
-		"a write list names relations of the role"
+	writeStranger: typed(
+		"a role writes its own ordinary relations and query entries, each by its name",
+		{
+			tag: "RoleRefused",
+			rule: "writeOutside"
+		}
 	),
 	parameterizedDefinition: structural(
 		{ tag: "MalformedDescription" },
@@ -2722,7 +2729,11 @@ const envOf = (base: Base): Env => {
 	const entries = { ...Rec.fromEntries([...rosters]), ...Rec.fromEntries([...relations]) }
 	const described = new Map(
 		Arr.map(base.roles, (r) => {
-			const value = role(level, r.name, entries, { insert: r.insert, write: r.write })
+			const value = role(level, r.name, entries, {
+				writes: writesOf(r.insert, r.write),
+				contexts: [],
+				scope: {}
+			})
 			return [r.name, roleDescOf(value)] as const
 		})
 	)
@@ -3131,6 +3142,16 @@ const probeSchema = (env: Env, statements: ReadonlyArray<Statement>): AnySchema 
 	schema("P", Rec.values(env.members), [...env.statements, ...statements], [])
 
 const quoted = (names: ReadonlyArray<string>): string => Arr.join(Arr.map(names, jsonText), ", ")
+
+/** A role's writes as the program spells them: each name of `insert` by insert, then each of `write` by write. */
+const writesSource = (insert: ReadonlyArray<string>, write: ReadonlyArray<string>): string =>
+	`{ ${Arr.join(
+		[
+			...Arr.map(insert, (name) => `${jsonText(name)}: "insert"`),
+			...Arr.map(write, (name) => `${jsonText(name)}: "write"`)
+		],
+		", "
+	)} }`
 
 /** A field's descriptor as the program spells it. */
 const fieldSource = (t: FieldType, ids: Ids): string => {
@@ -3793,14 +3814,14 @@ const roleProbe = (d: Drawing, base: Base): Probe => {
 	]
 	const planted = d.toward(forms, (f) => plantedBy("roleProbe")(f.fault))
 	const level = base.derived === undefined ? "S" : "Level"
-	const lists = `{ insert: [${quoted(planted.insert)}], write: [${quoted(planted.write)}] }`
+	const lists = `{ writes: ${writesSource(planted.insert, planted.write)}, contexts: [], scope: {} }`
 	return {
 		construct: "roleProbe",
 		refused: planted.fault,
 		text: (ids) =>
 			oneLine(
 				planted.outside
-					? `Sc.role(${ids("S")}, "probe", { ${ordinary[0].name}: ${ids(ordinary[0].name)}, Outside: Sc.relation("Outside", { id: Fi.Id }, ["id"]) })`
+					? `Sc.role(${ids("S")}, "probe", { ${ordinary[0].name}: ${ids(ordinary[0].name)}, Outside: Sc.relation("Outside", { id: Fi.Id }, ["id"]) }, { writes: {}, contexts: [], scope: {} })`
 					: `Sc.role(${ids(level)}, "probe", { ${Arr.join(
 							Arr.map(wholeEntries(base), (name) => `${name}: ${ids(name)}`),
 							", "
@@ -3809,13 +3830,19 @@ const roleProbe = (d: Drawing, base: Base): Probe => {
 		judge: (env) =>
 			building(() =>
 				planted.outside
-					? role(env.schema, "probe", {
-							[ordinary[0].name]: got(env.relations, ordinary[0].name),
-							Outside: relation("Outside", { id: Id }, ["id"], [])
-						})
+					? role(
+							env.schema,
+							"probe",
+							{
+								[ordinary[0].name]: got(env.relations, ordinary[0].name),
+								Outside: relation("Outside", { id: Id }, ["id"], [])
+							},
+							{ writes: {}, contexts: [], scope: {} }
+						)
 					: role(env.level, "probe", env.entries, {
-							insert: planted.insert,
-							write: planted.write
+							writes: writesOf(planted.insert, planted.write),
+							contexts: [],
+							scope: {}
 						})
 			)
 	}
@@ -5777,9 +5804,7 @@ const baseDeclarations = (base: Base, ids: Ids): ReadonlyArray<readonly [string,
 			)} }`
 			return [
 				`role_${r.name}`,
-				Arr.isReadonlyArrayNonEmpty(r.insert) || Arr.isReadonlyArrayNonEmpty(r.write)
-					? `Sc.role(${ids(level)}, ${jsonText(r.name)}, ${entries}, { insert: [${quoted(r.insert)}], write: [${quoted(r.write)}] })`
-					: `Sc.role(${ids(level)}, ${jsonText(r.name)}, ${entries})`
+				`Sc.role(${ids(level)}, ${jsonText(r.name)}, ${entries}, { writes: ${writesSource(r.insert, r.write)}, contexts: [], scope: {} })`
 			] as const
 		})
 	]

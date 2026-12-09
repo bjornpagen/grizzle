@@ -49,7 +49,11 @@ export const recordsLogin = (owner: Owner) => {
 		["key"]
 	)
 	const level = schema.extend([Base], "ArbiterProbesFound", [...found.relations], [...found.rules])
-	const writer = role(level, "writer", wholeEntriesOf(level), wholeWritesOf(level))
+	const writer = role(level, "writer", wholeEntriesOf(level), {
+		writes: wholeWritesOf(level),
+		contexts: [],
+		scope: {}
+	})
 	const add = ChangeSet.empty(writer).insertAll(recordsFacts(writer, found)([]))
 	const value = login(level, "app", [writer], { workload: [workload(writer, { add })] })
 	return changeLogin(value)

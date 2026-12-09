@@ -107,7 +107,14 @@ export const loginOf = (c: ClaimedCase) => {
 		base,
 		"writer",
 		{ Owner, Member, MyOwner: myOwners },
-		{ contexts: [Session], insert: [c.owner === "whole" ? "Owner" : "MyOwner", "Member"] }
+		{
+			writes:
+				c.owner === "whole"
+					? { Owner: "insert", Member: "insert" }
+					: { MyOwner: "insert", Member: "insert" },
+			contexts: [Session],
+			scope: {}
+		}
 	)
 	const write = changeSetOver
 		.empty(writer)

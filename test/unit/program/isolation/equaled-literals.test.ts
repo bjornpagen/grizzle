@@ -77,7 +77,12 @@ const Items = schema("EqualedLiterals", [Item], [unit("Item", { id: int4 }), mut
 
 /** The case's login: one role, its one member deleting Item at the call's id and at the case's literal. */
 const loginOf = (literal: Literal) => {
-	const writer = role(Items, "writer", { Item }, { write: ["Item"] })
+	const writer = role(
+		Items,
+		"writer",
+		{ Item },
+		{ writes: { Item: "write" }, contexts: [], scope: {} }
+	)
 	const empty = ChangeSet.empty(writer)
 	const id = param("id", int4)
 	const clear = (() => {

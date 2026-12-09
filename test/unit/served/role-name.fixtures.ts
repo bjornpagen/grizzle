@@ -241,7 +241,9 @@ const boundNotes: { readonly [B in "at" | "past" | "budget"]: NameFeature } = {
 export const nameCase = (n: Names, c: Case<NameFeature>) =>
 	Effect.gen(function* () {
 		const base = schema(n.schema, [relation("Item", { id: Id }, ["id"])], [])
-		const roles = Arr.map(n.roles, (name) => role(base, name, wholeEntriesOf(base)))
+		const roles = Arr.map(n.roles, (name) =>
+			role(base, name, wholeEntriesOf(base), { writes: {}, contexts: [], scope: {} })
+		)
 		const reader = Arr.headNonEmpty(roles)
 		const items = query(reader).rule((r) => {
 			const { id } = v(reader.relations.Item, "item")

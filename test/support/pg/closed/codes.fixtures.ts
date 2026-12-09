@@ -153,8 +153,13 @@ export const setsOf = (name: string, state: RosterState) => {
 	const Sets = relation("Sets", { id: int4, members: bit(roster) }, ["id"])
 	const declared: Record<string, AnyRelation | AnyClosed> = { [state.closed]: roster, Sets }
 	const base = schema(name, Rec.values(declared), [])
-	const writer = role(base, "writer", { Sets }, { insert: ["Sets"] })
-	const reader = role(base, "reader", { Sets }, { write: [] })
+	const writer = role(
+		base,
+		"writer",
+		{ Sets },
+		{ writes: { Sets: "insert" }, contexts: [], scope: {} }
+	)
+	const reader = role(base, "reader", { Sets }, { writes: {}, contexts: [], scope: {} })
 	const version: Version = { schema: base, logins: [login(base, "desk", [writer, reader])] }
 	return { version, writer, reader }
 }

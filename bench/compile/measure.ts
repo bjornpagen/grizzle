@@ -151,7 +151,7 @@ const build = Effect.fn("build")(function* (scale: Scale) {
 		for (const r of [...ordinary, ...Arr.map(rosters, ({ roster }) => roster)]) {
 			entries[r.name] = r
 		}
-		return role(base, "app", entries, wholeWritesOf(base))
+		return role(base, "app", entries, { writes: wholeWritesOf(base), contexts: [], scope: {} })
 	})
 	const [programs, workloadSpent] = yield* timed("workload", () => workload(app, lookups(ordinary)))
 	const [web, loginSpent] = yield* timed("login", () =>

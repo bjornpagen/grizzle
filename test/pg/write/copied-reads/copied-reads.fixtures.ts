@@ -153,7 +153,7 @@ export const runCopied = (c: CopiedCase) =>
 		Effect.gen(function* () {
 			const fx = yield* installWrites(build("CopiedReads"), "copiedreads", {
 				programs: {},
-				writes: { write: ["Team", "Player", "Roster", "Uniform"] },
+				writes: { Team: "write", Player: "write", Roster: "write", Uniform: "write" },
 				logins: () => []
 			})
 			const S: Schema = build(fx.installed.declared)

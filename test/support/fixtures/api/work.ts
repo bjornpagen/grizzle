@@ -83,9 +83,15 @@ export type WorkNamed<N extends string> = Schema<
  * holding both.
  */
 export const workWorlds = (installed: WorkNamed<string>) => {
-	const reader = role(installed, "reader", wholeEntriesOf(installed))
+	const reader = role(installed, "reader", wholeEntriesOf(installed), {
+		writes: {},
+		contexts: [],
+		scope: {}
+	})
 	const writer = role(installed, "writer", wholeEntriesOf(installed), {
-		write: ["Task", "AutomaticTask", "ManualTask", "TaskNote"]
+		writes: { Task: "write", AutomaticTask: "write", ManualTask: "write", TaskNote: "write" },
+		contexts: [],
+		scope: {}
 	})
 	return { reader, writer, server: login(installed, "server", [reader, writer]) }
 }
@@ -355,7 +361,12 @@ export type PlansNamed<N extends string> = Schema<
 /** Plans' world: a reader of its roster and its subscriptions, in its login; no role holds a closed relation. */
 export const plansWorlds = (installed: PlansNamed<string>) => {
 	const { Tier: tier, Subscription: subscription } = installed.relations
-	const reader = role(installed, "reader", { Tier: tier, Subscription: subscription })
+	const reader = role(
+		installed,
+		"reader",
+		{ Tier: tier, Subscription: subscription },
+		{ writes: {}, contexts: [], scope: {} }
+	)
 	return { reader, server: login(installed, "server", [reader]) }
 }
 

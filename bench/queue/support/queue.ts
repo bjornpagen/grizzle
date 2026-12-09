@@ -80,11 +80,20 @@ type MutableQueue = ReturnType<typeof queueSchema>
  */
 export const queueBenchWorlds = (s: Parameters<typeof fullWorld>[0]) => {
 	const worker = role(s, "worker", heldRelations(s), {
-		insert: ["Done", "Denied"],
-		write: ["Work", "Wanted", "Leased"]
+		writes: { Done: "insert", Denied: "insert", Work: "write", Wanted: "write", Leased: "write" },
+		contexts: [],
+		scope: {}
 	})
-	const enqueuer = role(s, "enqueuer", heldRelations(s), { write: ["Work", "Wanted"] })
-	const operator = role(s, "operator", heldRelations(s), { insert: ["Seat"] })
+	const enqueuer = role(s, "enqueuer", heldRelations(s), {
+		writes: { Work: "write", Wanted: "write" },
+		contexts: [],
+		scope: {}
+	})
+	const operator = role(s, "operator", heldRelations(s), {
+		writes: { Seat: "insert" },
+		contexts: [],
+		scope: {}
+	})
 	return {
 		worker,
 		enqueuer,

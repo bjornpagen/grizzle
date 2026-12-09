@@ -104,7 +104,7 @@ export const marksAt = (name: string) => {
 		const { child, number } = v(Stretch, "stretch")
 		return r.match(Stretch, { child, number }).find({ child, number })
 	})
-	const reader = role(base, "reader", wholeEntriesOf(base), {})
+	const reader = role(base, "reader", wholeEntriesOf(base), { writes: {}, contexts: [], scope: {} })
 	return {
 		Sitting,
 		Extended,

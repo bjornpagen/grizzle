@@ -26,7 +26,7 @@ import { contextDescOf } from "#compiler/schema/world.ts"
 import type { ServedFile, ServedRoleForm } from "#compiler/served/forms.ts"
 import { servedFile } from "#compiler/served/json.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
-import type { AnyContext, EntryValue } from "#compiler/types/schema/world.ts"
+import type { AnyContext, AnyRole, EntryValue } from "#compiler/types/schema/world.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { jsonOf } from "#test/support/chunked.ts"
@@ -41,6 +41,7 @@ import {
 	lawsOf
 } from "#test/support/oracle/public/laws.ts"
 import type { ProgramCase, Root } from "#test/support/oracle/public/program.ts"
+import { writesOf } from "#test/support/role-writes.ts"
 
 /**
  * A login drawn over a generated public schema (test/support/oracle/public) extended by its law level (laws.ts), and
@@ -471,15 +472,16 @@ const roleOf = (drawn: DrawnSchema, shape: RoleShape, place: number) => {
 		onSome: (m) => [m.claims]
 	})
 	const written = Option.isSome(shape.entry) ? [...shape.writes, entryName] : shape.writes
-	const made =
-		written.length === 0
-			? role(value, roleName(place), entries, { contexts })
-			: role(value, roleName(place), entries, { insert: written, contexts })
+	const made: AnyRole = role(value, roleName(place), entries, {
+		writes: writesOf(written, []),
+		contexts,
+		scope: {}
+	})
 	const changes = Arr.map(shape.changes, (change, i) => {
 		const target =
 			change.target.kind === "whole"
 				? relationValue(drawn, change.target.relation)
-				: defined(made.relations[entryName], `role ${roleName(place)}'s entry ${entryName}`)
+				: defined(made.relations[entryName], `the role's entry ${entryName}`)
 		return [`${roleName(place)}change${i}`, changeSetOver.empty(made).insert(target, [])] as const
 	})
 	const reads = Arr.map(shape.reads, (read) => {
@@ -534,7 +536,7 @@ const entryKeyParam = "mineKey"
 const worldReadOf = (
 	drawn: DrawnSchema,
 	shape: RoleShape,
-	made: ReturnType<typeof role>,
+	made: AnyRole,
 	world: WorldRead
 ): ReadonlyArray<unknown> => {
 	switch (world) {
@@ -551,7 +553,7 @@ const worldReadOf = (
 			return Option.match(shape.entry, {
 				onNone: () => [],
 				onSome: (entry) => {
-					const mine = made.relations[entryName]
+					const mine = defined(made.relations[entryName], `the role's entry ${entryName}`)
 					return [
 						queryOver(made).rule((r: RuleValue) => {
 							const fact = varsOver(mine, "fact")

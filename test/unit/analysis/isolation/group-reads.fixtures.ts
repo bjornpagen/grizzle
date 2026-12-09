@@ -65,7 +65,10 @@ const worldOf = (drawn: Drawn) => {
 		case "a scan": {
 			const S = schema("GroupReads", [Source, Written], [])
 			const writer = role(S, "writer", wholeEntriesOf(S), {
-				insert: drawn.held === "racy" ? ["Source", "Written"] : ["Written"]
+				writes:
+					drawn.held === "racy" ? { Source: "insert", Written: "insert" } : { Written: "insert" },
+				contexts: [],
+				scope: {}
 			})
 			const copy = ChangeSet.empty(writer).insert(
 				Written,
@@ -82,7 +85,11 @@ const worldOf = (drawn: Drawn) => {
 				[Note],
 				drawn.held === "racy" ? [] : [unit("Doc", { doc: int4 })]
 			)
-			const writer = role(S, "writer", wholeEntriesOf(S), { insert: ["Note"] })
+			const writer = role(S, "writer", wholeEntriesOf(S), {
+				writes: { Note: "insert" },
+				contexts: [],
+				scope: {}
+			})
 			const copy = ChangeSet.empty(writer).insert(
 				Note,
 				query(writer).rule((r) => {

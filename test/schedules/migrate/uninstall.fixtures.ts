@@ -171,8 +171,13 @@ const Note = relation("Note", { id: Id, n: int4 }, ["id"])
 /** The installation under `name`: Note, and the login `desk` with its roles `scribe`, which writes the notes, and `reader`. */
 const versionOf = (name: string) => {
 	const base = schema(name, [Note], [])
-	const scribe = role(base, "scribe", { Note }, { insert: ["Note"] })
-	const reader = role(base, "reader", { Note })
+	const scribe = role(
+		base,
+		"scribe",
+		{ Note },
+		{ writes: { Note: "insert" }, contexts: [], scope: {} }
+	)
+	const reader = role(base, "reader", { Note }, { writes: {}, contexts: [], scope: {} })
 	return { schema: base, logins: [login(base, "desk", [scribe, reader])] }
 }
 

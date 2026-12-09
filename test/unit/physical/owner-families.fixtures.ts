@@ -30,6 +30,7 @@ import { installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { owning } from "#test/support/policy.ts"
+import { writesUnder } from "#test/support/role-writes.ts"
 
 const Name = str.bytes(64, str.regex("^[a-z_0-9]+$"))
 
@@ -160,7 +161,7 @@ const writerOf = (shape: Shape) => {
 			MyRight: shape.filter === "claim" ? world.myRights : world.firstRights,
 			MyMark: shape.filter === "claim" ? world.myMarks : world.firstMarks
 		},
-		{ contexts: [Session], insert: insertsOf(shape) }
+		{ writes: writesUnder("insert", insertsOf(shape)), contexts: [Session], scope: {} }
 	)
 }
 

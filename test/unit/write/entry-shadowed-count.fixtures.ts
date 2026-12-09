@@ -74,7 +74,7 @@ export const loginOf = (c: ShadowCase) => {
 		base,
 		"writer",
 		{ Owner, Member, Named: named },
-		{ insert: ["Named", "Member"] }
+		{ writes: { Named: "insert", Member: "insert" }, contexts: [], scope: {} }
 	)
 	const write = changeSetOver
 		.empty(writer)

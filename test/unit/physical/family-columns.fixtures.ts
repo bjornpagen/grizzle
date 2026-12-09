@@ -19,6 +19,7 @@ import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf, roleBuilder as role, wholeWritesOf } from "#compiler/schema/world.ts"
 import type { SqlStatement, TableConstraint } from "#compiler/sql/ast.ts"
 import type { AnyRelation } from "#compiler/types/schema/relation.ts"
+import type { RoleWrites } from "#compiler/types/schema/world.ts"
 import { succeeded, throwsRefused } from "#test/support/assert.ts"
 import {
 	admittedFillSpecGen,
@@ -112,21 +113,20 @@ const familiesOf = (r: Resolved) =>
 const relationNamed = (r: Resolved, name: string): AnyRelation =>
 	defined(Option.getOrUndefined(Arr.findFirst(r.relations, (x) => x.name === name)), name)
 
-/** The lists a role over `Families` names `names` under, each written by `entryOf`: an open relation's entry under its
- * write list, a closed one's under its insert list. */
+/** The definition of a role over `Families` writing `names`, each entry named by `entryOf`: an open relation's entry by
+ * write, a closed one's by insert. */
 const listsOver = (
 	Families: ReturnType<typeof familiesOf>,
 	names: ReadonlyArray<string>,
 	entryOf: (name: string) => string
 ) => {
-	const open = wholeWritesOf(Families).write
-	const isOpen = (name: string): boolean => Arr.some(open, (o) => o === name)
+	const whole: RoleWrites = wholeWritesOf(Families)
 	return {
-		insert: Arr.map(
-			Arr.filter(names, (n) => !isOpen(n)),
-			entryOf
+		writes: Rec.fromEntries(
+			Arr.map(names, (n) => [entryOf(n), whole[n] === "write" ? "write" : "insert"] as const)
 		),
-		write: Arr.map(Arr.filter(names, isOpen), entryOf)
+		contexts: [],
+		scope: {}
 	}
 }
 
@@ -176,7 +176,7 @@ const installationOf = (r: Resolved): Installation => {
 					return rule.match(Item, vars).find(vars)
 				})
 			},
-			{ write: [] }
+			{ writes: {}, contexts: [], scope: {} }
 		)
 	const roles = nonEmpty(
 		[

@@ -693,7 +693,11 @@ export type WSchemaValue = ReturnType<typeof schemaOf>
  * The world a generated schema is written in: the full role `writer`, writing every relation, in its login `server`.
  */
 const worldOf = (value: WSchemaValue) => {
-	const writer = role(value, "writer", wholeEntriesOf(value), wholeWritesOf(value))
+	const writer = role(value, "writer", wholeEntriesOf(value), {
+		writes: wholeWritesOf(value),
+		contexts: [],
+		scope: {}
+	})
 	return { writer, server: login(value, "server", [writer]) }
 }
 type WWorld = ReturnType<typeof worldOf>

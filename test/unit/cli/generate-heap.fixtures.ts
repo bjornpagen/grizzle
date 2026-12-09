@@ -61,7 +61,11 @@ export const heapConfig = (c: HeapCase) => {
 		entries[r.name] = r
 	}
 	const logins = upTo(c.logins, (k) => {
-		const app = role(base, `app${String(k)}`, entries, wholeWritesOf(base))
+		const app = role(base, `app${String(k)}`, entries, {
+			writes: wholeWritesOf(base),
+			contexts: [],
+			scope: {}
+		})
 		const over = upTo(c.programs, (j) =>
 			defined(ordinary[(k + j) % ordinary.length], "a relation counted around")
 		)

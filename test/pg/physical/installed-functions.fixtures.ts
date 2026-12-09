@@ -91,8 +91,8 @@ const librarySchemaOf = (use: LibraryUse, name: string) => {
 	return {
 		schema: s,
 		login: login(s, "desk", [
-			role(s, "writer", { R }, { insert: ["R"], write: [] }),
-			role(s, "reader", { R }, { insert: [], write: [] })
+			role(s, "writer", { R }, { writes: { R: "insert" }, contexts: [], scope: {} }),
+			role(s, "reader", { R }, { writes: {}, contexts: [], scope: {} })
 		])
 	}
 }

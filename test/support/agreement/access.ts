@@ -32,7 +32,8 @@ import type {
 	AnyLogin,
 	AnyRole,
 	EntryValue,
-	RoleOptionRecord
+	RoleDefinition,
+	RoleWrites
 } from "#compiler/types/schema/world.ts"
 import {
 	Account,
@@ -296,9 +297,8 @@ const levelNames = ["Tier", "TierInfo", "Account", "Task", ...derivedNames] as c
 type LevelName = (typeof levelNames)[number]
 
 /**
- * The names role refuses in a full role's insert list, the stray after wholeWritesOf's: the roster, the closed
- * relation, and each derived relation. A second copy of a name wholeWritesOf holds is no stray: that list's length is
- * unknown to the types, so they see no repeat in it; the listed kind draws the repeats a list's type shows.
+ * The names role refuses among a full role's writes, the stray beside wholeWritesOf's: the roster, the closed relation,
+ * and each derived relation, none of which a role writes.
  */
 const strayNames = ["Tier", "TierInfo", ...derivedNames] as const
 type StrayName = (typeof strayNames)[number]
@@ -307,20 +307,19 @@ type StrayName = (typeof strayNames)[number]
  * closed, so wholeWritesOf names them under insert. */
 const writableNames = ["Account", "Task"] as const
 
-/** A name of a full role's lists under its mode. */
+/** A name of a full role's writes under its mode. */
 interface ListedName {
 	readonly name: LevelName
 	readonly mode: WriteMode
 }
 
 /**
- * A full role's insert and write lists, as the program spells them: left out, every relation it may write as the level
- * declares it (wholeWritesOf), those and a stray under insert, or drawn names it may write, each under a drawn mode,
- * perhaps one of them twice, and perhaps one more of the level's names under insert: a name its relations' type does
- * not admit under write widens the write list's type to every name it may write, closed ones among them.
+ * A full role's writes, as the program spells them: none, every relation it may write as the level declares it
+ * (wholeWritesOf), those and a stray by insert, or drawn names it may write, each by a drawn mode, each once (a record
+ * holds a name once), and perhaps one more of the level's names by insert.
  */
 type FullWrite =
-	| { readonly kind: "omitted" }
+	| { readonly kind: "none" }
 	| { readonly kind: "every" }
 	| { readonly kind: "every and"; readonly stray: StrayName }
 	| { readonly kind: "listed"; readonly names: ReadonlyArray<ListedName> }
@@ -426,7 +425,7 @@ type AccessNote =
 	| `full ${"admitted" | "refused"}`
 	| `full over ${AccessSpec["level"]} runs its program ${"admitted" | "refused"}`
 	| `full write ${FullWrite["kind"]}`
-	| "full write repeated"
+	| "full write outside"
 	| "full write closed"
 	| `full matches a context ${"admitted" | "refused"}`
 	| `stray ${"admitted" | "refused"}`
@@ -441,14 +440,14 @@ type AccessNote =
 
 const coin = (source: Source, odds: number): boolean => source.draw(int(1, odds)) === 1
 
-const fullWriteKinds = ["omitted", "every", "every and", "listed"] as const satisfies ReadonlyArray<
+const fullWriteKinds = ["none", "every", "every and", "listed"] as const satisfies ReadonlyArray<
 	FullWrite["kind"]
 >
 
 const fullWriteGen: Gen<FullWrite> = (source) => {
 	const kind = source.draw(element(fullWriteKinds))
 	switch (kind) {
-		case "omitted":
+		case "none":
 			return { kind }
 		case "every":
 			return { kind }
@@ -459,13 +458,18 @@ const fullWriteGen: Gen<FullWrite> = (source) => {
 				name,
 				mode: source.draw(element(writeModes))
 			})
+			const drawn = Arr.map(
+				Arr.dedupe(source.draw(array(element(writableNames), { min: 0, max: 2 }))),
+				listed
+			)
+			const more = coin(source, 2) ? [] : [source.draw(element(levelNames))]
 			return {
 				kind,
 				names: [
-					...Arr.map(source.draw(array(element(writableNames), { min: 0, max: 3 })), listed),
-					...(coin(source, 2)
-						? []
-						: [{ name: source.draw(element(levelNames)), mode: "insert" as const }])
+					...drawn,
+					...Arr.flatMap(more, (name): ReadonlyArray<ListedName> =>
+						Arr.some(drawn, (d) => d.name === name) ? [] : [{ name, mode: "insert" }]
+					)
 				]
 			}
 		}
@@ -589,8 +593,9 @@ const builtRole = (spec: AccessSpec, r: RoleSpec): AnyRole => {
 		])
 	)
 	return role(spec.level === "Reports" ? Reports : Work, r.name, entriesOf, {
-		write: [],
-		contexts: contextsOf(declaredOf(r))
+		writes: {},
+		contexts: contextsOf(declaredOf(r)),
+		scope: {}
 	})
 }
 
@@ -601,7 +606,7 @@ const strayVerdictOf = (stray: StraySpec): boolean =>
 			Work,
 			"stray",
 			{ Tier, Account, Task: taskEntry[stray.place][1] },
-			{ contexts: contextsOf(stray.contexts) }
+			{ writes: {}, contexts: contextsOf(stray.contexts), scope: {} }
 		)
 	).ok
 
@@ -640,11 +645,16 @@ const builtClosedProgram = (value: AnyRole): QueryValue => {
 
 /** The derived probe's role, built by role(...) as the program builds it: Tier, then Account and Task as drawn. */
 const derivedRole = (d: DerivedSpec): AnyRole =>
-	role(Reports, "derived", {
-		Tier,
-		...(d.account ? { Account } : {}),
-		...(d.task === "whole" ? { Task } : d.task === "plain" ? { Task: taskPlain } : {})
-	})
+	role(
+		Reports,
+		"derived",
+		{
+			Tier,
+			...(d.account ? { Account } : {}),
+			...(d.task === "whole" ? { Task } : d.task === "plain" ? { Task: taskPlain } : {})
+		},
+		{ writes: {}, contexts: [], scope: {} }
+	)
 
 /**
  * Whether the engine compiles, for the derived probe's role, the program over it matching the drawn derived relation,
@@ -713,10 +723,11 @@ interface AccessVerdict {
 }
 
 /**
- * Why role(...) refuses a full role's lists: a closed relation under write, which it refuses of that name alone
- * (writeClosed); a name twice, each name admitted alone; or another name it refuses.
+ * Why role(...) refuses a full role's writes, the first rule they break as its types read them: a name of no relation
+ * the role writes, which it refuses of that name alone (writeKind, writeOutside); a closed relation by write, which it
+ * refuses of that name alone (writeClosed); or another.
  */
-type FullRefusal = "closed" | "repeat" | "other"
+type FullRefusal = "closed" | "outside" | "other"
 
 /**
  * The engine's reading of a case's full role: refused by role(...), and why, or admitted with the names of its entries
@@ -736,41 +747,37 @@ type FullVerdict =
 			readonly matches: boolean
 	  }
 
-/** A full role's lists as a JavaScript caller passes them, made by the helpers the program calls. */
-type FullLists = RoleOptionRecord<ReadonlyArray<string>, ReadonlyArray<string>>
+/** A full role's definition as a JavaScript caller passes it, its writes made by the helpers the program calls. */
+type FullDefinition = RoleDefinition<RoleWrites, ReadonlyArray<AnyContext>>
 
-/** The names of `listed` under `mode`, in their order. */
-const namesUnder = (listed: ReadonlyArray<ListedName>, mode: WriteMode): ReadonlyArray<string> =>
-	Arr.flatMap(listed, (l) => (l.mode === mode ? [l.name] : []))
+/** The writes of `listed`, each name by its mode. */
+const writesOfListed = (listed: ReadonlyArray<ListedName>): RoleWrites =>
+	Rec.fromEntries(Arr.map(listed, (l) => [l.name, l.mode] as const))
 
-/** A full role's options as a JavaScript caller passes them, its lists made by the helpers the program calls. */
-const fullOptions = (full: FullSpec, level: typeof Work | typeof Reports): FullLists => {
+/** A full role's definition as a JavaScript caller passes it, its writes made by the helpers the program calls. */
+const fullDefinition = (full: FullSpec, level: typeof Work | typeof Reports): FullDefinition => {
 	const contexts = contextsOf(full.contexts)
 	switch (full.write.kind) {
-		case "omitted":
-			return { contexts }
+		case "none":
+			return { writes: {}, contexts, scope: {} }
 		case "every":
-			return { ...wholeWritesOf(level), contexts }
-		case "every and": {
-			const every = wholeWritesOf(level)
-			return { insert: [...every.insert, full.write.stray], write: every.write, contexts }
-		}
-		case "listed":
+			return { writes: wholeWritesOf(level), contexts, scope: {} }
+		case "every and":
 			return {
-				insert: namesUnder(full.write.names, "insert"),
-				write: namesUnder(full.write.names, "write"),
-				contexts
+				writes: { ...wholeWritesOf(level), [full.write.stray]: "insert" },
+				contexts,
+				scope: {}
 			}
+		case "listed":
+			return { writes: writesOfListed(full.write.names), contexts, scope: {} }
 	}
 }
 
-/** Each name of a role's lists under its mode, the insert list's then the write list's. */
-const listedOf = (lists: FullLists): ReadonlyArray<ListedName> =>
-	Arr.flatMap(writeModes, (mode) =>
-		Arr.flatMap(lists[mode] ?? [], (name) =>
-			Arr.flatMap(levelNames, (n): ReadonlyArray<ListedName> =>
-				n === name ? [{ name: n, mode }] : []
-			)
+/** Each name of a role's writes under its mode, as the level names it. */
+const listedOf = (definition: FullDefinition): ReadonlyArray<ListedName> =>
+	Arr.flatMap(Rec.toEntries(definition.writes), ([name, mode]) =>
+		Arr.flatMap(levelNames, (n): ReadonlyArray<ListedName> =>
+			n === name ? [{ name: n, mode }] : []
 		)
 	)
 
@@ -780,32 +787,31 @@ const listedOf = (lists: FullLists): ReadonlyArray<ListedName> =>
  */
 const fullVerdictOf = (spec: AccessSpec): FullVerdict => {
 	const level = spec.level === "Reports" ? Reports : Work
-	const options = fullOptions(spec.full, level)
-	/** role(...) of `lists` over the level's whole entries, then its ownership, which refuses a closed relation under the
-	 * write list by the owned base's closedness (writeClosed), as every compilation of the role owns it. */
-	const admitted = (name: string, lists: FullLists) =>
+	const definition = fullDefinition(spec.full, level)
+	/** role(...) of `given` over the level's whole entries, then its ownership, which refuses a closed relation by write
+	 * by the owned base's closedness (writeClosed), as every compilation of the role owns it. */
+	const admitted = (name: string, given: FullDefinition) =>
 		Result.flatMap(
-			catchCompileError(() => role(level, name, wholeEntriesOf(level), lists)),
+			catchCompileError(() => role(level, name, wholeEntriesOf(level), given)),
 			(value) =>
 				Result.map(
 					ownRole(defined(roleDescOf(value), "role(...) describes every role it builds")),
 					() => value
 				)
 		)
-	const built = admitted("full", options)
+	const built = admitted("full", definition)
 	if (!built.ok) {
-		const alone = (l: ListedName) => admitted("writes", { [l.mode]: [l.name] })
-		const listed = listedOf(options)
-		const closed = Arr.some(listed, (l) => {
-			const one = alone(l)
-			return (
-				!one.ok &&
-				one.error.reason._tag === "RoleRefused" &&
-				one.error.reason.rule.kind === "writeClosed"
-			)
-		})
-		const repeat = Arr.isReadonlyArrayNonEmpty(listed) && Arr.every(listed, (l) => alone(l).ok)
-		return { kind: "refused", why: closed ? "closed" : repeat ? "repeat" : "other" }
+		/** Whether the writes of `l` alone are refused by a rule `rule` names. */
+		const aloneRefused = (l: ListedName, rule: (kind: string) => boolean): boolean => {
+			const one = admitted("writes", { writes: { [l.name]: l.mode }, contexts: [], scope: {} })
+			return !one.ok && one.error.reason._tag === "RoleRefused" && rule(one.error.reason.rule.kind)
+		}
+		const listed = listedOf(definition)
+		const closed = Arr.some(listed, (l) => aloneRefused(l, (kind) => kind === "writeClosed"))
+		const outside = Arr.some(listed, (l) =>
+			aloneRefused(l, (kind) => kind === "writeKind" || kind === "writeOutside")
+		)
+		return { kind: "refused", why: outside ? "outside" : closed ? "closed" : "other" }
 	}
 	const desc = roleDescOf(built.value)
 	if (desc === undefined) {
@@ -824,7 +830,12 @@ const fullVerdictOf = (spec: AccessSpec): FullVerdict => {
 
 /** The builders that take a schema, as a JavaScript caller sees them, taking any base at all. */
 interface SchemaTaking {
-	role(base: unknown, name: string, relations: Readonly<Record<string, EntryValue>>): unknown
+	role(
+		base: unknown,
+		name: string,
+		relations: Readonly<Record<string, EntryValue>>,
+		definition: FullDefinition
+	): unknown
 	login(base: unknown, name: string, roles: readonly [AnyRole], options: readonly []): unknown
 	extend(
 		base: unknown,
@@ -855,9 +866,14 @@ const overVerdictOf = (spec: AccessSpec, first: AnyRole, builder: SchemaTaker): 
 	return catchCompileError(() => {
 		switch (builder) {
 			case "role":
-				return schemaTaking.role(base, "over", { Account })
+				return schemaTaking.role(base, "over", { Account }, { writes: {}, contexts: [], scope: {} })
 			case "login":
-				return schemaTaking.login(base, "over", [role(level, "taken", { Account })], [])
+				return schemaTaking.login(
+					base,
+					"over",
+					[role(level, "taken", { Account }, { writes: {}, contexts: [], scope: {} })],
+					[]
+				)
 			case "schema.extend":
 				return schemaTaking.extend([base], "Over", [], [], [])
 			case "wholeEntriesOf":
@@ -983,8 +999,8 @@ const casesOf =
 			notes.add(`full matches a context ${verdict.full.matches ? "admitted" : "refused"}`)
 		}
 		notes.add(`full write ${spec.full.write.kind}`)
-		if (verdict.full.kind === "refused" && verdict.full.why === "repeat") {
-			notes.add("full write repeated")
+		if (verdict.full.kind === "refused" && verdict.full.why === "outside") {
+			notes.add("full write outside")
 		}
 		if (verdict.full.kind === "refused" && verdict.full.why === "closed") {
 			notes.add("full write closed")
@@ -1012,13 +1028,13 @@ export const accessCases: Steered<AccessCase, AccessNote> = steeredAt(casesOf(sp
 	"verify optional": casesOf(specOf(contextFreeRole))
 })
 
-/** The refusal a full role's lists take when they name a relation twice. */
-const repeatRefusal: Refused =
-	"a role's insert and write lists name each role relation once, in one of them"
+/** The refusal a full role's writes take when they name a relation the role does not write. */
+const outsideRefusal: Refused =
+	"a role writes its own ordinary relations and query entries, each by its name"
 
-/** The refusal a full role's write list takes when it names a closed relation. */
+/** The refusal a full role's writes take when they write a closed relation by write. */
 const closedRefusal: Refused =
-	"a role's write list names open relations, each declared mutable inside a unit: its insert list names a closed one, whose facts are inserted, never changed or deleted"
+	"a role writes by write only open relations, each declared mutable inside a unit: it writes a closed one, whose facts are inserted, never changed or deleted, by insert"
 
 const contextRefusal: Refused =
 	"a program on a Db of a role matches only the contexts the role declares, whose facts its claims hold"
@@ -1043,12 +1059,12 @@ const roleSource = (spec: AccessSpec, r: RoleSpec, i: number): string =>
 	`export const R${i}_${r.name} = role(${spec.level}, ${jsonText(r.name)}, { ${Arr.join(
 		Arr.map(roleEntries(r), ([name, value]) => `${name}: ${value}`),
 		", "
-	)} }, { ${contextsSource(declaredOf(r))} })`
+	)} }, { writes: {}, ${contextsSource(declaredOf(r))}, scope: {} })`
 
 /** The stray role's declaration, in the program: under its directive where role(...) refuses it. */
 const strayLines = (stray: StraySpec, admitted: boolean, i: number): ReadonlyArray<string> => [
 	...(admitted ? [] : [`// @ts-expect-error -- refusal: ${entryContextRefusal}`]),
-	`export const D${i} = role(Work, "d${i}", { Tier: Tier, Account: Account, Task: ${taskEntry[stray.place][0]} }, { ${contextsSource(stray.contexts)} })`
+	`export const D${i} = role(Work, "d${i}", { Tier: Tier, Account: Account, Task: ${taskEntry[stray.place][0]} }, { writes: {}, ${contextsSource(stray.contexts)}, scope: {} })`
 ]
 
 /**
@@ -1096,36 +1112,35 @@ const derivedLines = (d: DerivedSpec, admitted: boolean, i: number): ReadonlyArr
 	const matched = `r.match(${d.reads}, { ${fields} })`
 	const rule = d.branched ? `(${i} >= 0 ? ${matched} : ${derivedReads[d.reads].contexts})` : matched
 	return [
-		`export const G${i} = role(Reports, "g${i}", { ${Arr.join(entries, ", ")} })`,
+		`export const G${i} = role(Reports, "g${i}", { ${Arr.join(entries, ", ")} }, { writes: {}, contexts: [], scope: {} })`,
 		...(admitted ? [] : [`// @ts-expect-error -- refusal: ${derivedRefusal}`]),
 		`export const g${i} = query(G${i}).rule((r) => { const { ${fields} } = v(${d.reads}, "derived"); return ${rule}.find({ ${fields} }) })`
 	]
 }
 
-/** A list of names, in the program. */
-const listSource = (names: ReadonlyArray<string>): string =>
-	`[${Arr.join(Arr.map(names, jsonText), ", ")}]`
-
-/** A full role's options, in the program. */
-const fullOptionsSource = (full: FullSpec, level: AccessSpec["level"]): string => {
+/** A full role's definition, in the program. */
+const fullDefinitionSource = (full: FullSpec, level: AccessSpec["level"]): string => {
 	const contexts = contextsSource(full.contexts)
 	switch (full.write.kind) {
-		case "omitted":
-			return `{ ${contexts} }`
+		case "none":
+			return `{ writes: {}, ${contexts}, scope: {} }`
 		case "every":
-			return `{ ...wholeWritesOf(${level}), ${contexts} }`
+			return `{ writes: wholeWritesOf(${level}), ${contexts}, scope: {} }`
 		case "every and":
-			return `{ insert: [...wholeWritesOf(${level}).insert, ${jsonText(full.write.stray)}], write: wholeWritesOf(${level}).write, ${contexts} }`
+			return `{ writes: { ...wholeWritesOf(${level}), ${full.write.stray}: "insert" }, ${contexts}, scope: {} }`
 		case "listed":
-			return `{ insert: ${listSource(namesUnder(full.write.names, "insert"))}, write: ${listSource(namesUnder(full.write.names, "write"))}, ${contexts} }`
+			return `{ writes: { ${Arr.join(
+				Arr.map(full.write.names, (l) => `${l.name}: ${jsonText(l.mode)}`),
+				", "
+			)} }, ${contexts}, scope: {} }`
 	}
 }
 
 /** The directive a refused full role stands under, by why the engine refuses it. */
 const fullDirective: { readonly [W in FullRefusal]: string } = {
 	closed: `// @ts-expect-error -- refusal: ${closedRefusal}`,
-	repeat: `// @ts-expect-error -- refusal: ${repeatRefusal}`,
-	other: "// @ts-expect-error -- refused: role refuses the full role's lists"
+	outside: `// @ts-expect-error -- refusal: ${outsideRefusal}`,
+	other: "// @ts-expect-error -- refused: role refuses the full role's writes"
 }
 
 /** Names as the union type the program states, never for none. */
@@ -1138,7 +1153,7 @@ const unionOf = (names: ReadonlyArray<string>): string =>
  * relation and the program over its level, each a member of a workload over it, under the engine's verdicts.
  */
 const fullBlock = (spec: AccessSpec, verdict: FullVerdict, i: number): ReadonlyArray<string> => {
-	const declaration = `export const F${i} = role(${spec.level}, "f${i}", wholeEntriesOf(${spec.level}), ${fullOptionsSource(spec.full, spec.level)})`
+	const declaration = `export const F${i} = role(${spec.level}, "f${i}", wholeEntriesOf(${spec.level}), ${fullDefinitionSource(spec.full, spec.level)})`
 	switch (verdict.kind) {
 		case "refused":
 			return [fullDirective[verdict.why], declaration]
@@ -1169,9 +1184,9 @@ const overLines = (
 	const call = (() => {
 		switch (builder) {
 			case "role":
-				return `role(${base}, "b${i}", { Account })`
+				return `role(${base}, "b${i}", { Account }, { writes: {}, contexts: [], scope: {} })`
 			case "login":
-				return `login(${base}, "b${i}", [role(${spec.level}, "c${i}", { Account })])`
+				return `login(${base}, "b${i}", [role(${spec.level}, "c${i}", { Account }, { writes: {}, contexts: [], scope: {} })])`
 			case "schema.extend":
 				return `schema.extend([${base}], "Over", [], [])`
 			case "wholeEntriesOf":
@@ -1321,7 +1336,7 @@ export const accessRequired: Situations<AccessNote> = [
 	"branched derived refused",
 	"declared beyond its relations",
 	...Arr.map(fullWriteKinds, (kind): AccessNote => `full write ${kind}`),
-	"full write repeated",
+	"full write outside",
 	"full write closed",
 	...Arr.flatMap(schemaTakers, (builder): ReadonlyArray<AccessNote> => [
 		`${builder} over a schema admitted`,

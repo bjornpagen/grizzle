@@ -87,7 +87,7 @@ export const copyCostOf = (n: number) =>
 		Effect.gen(function* () {
 			const fx = yield* installWrites(build("CopyCost"), "copycost", {
 				programs: {},
-				writes: { insert: ["Item"], write: ["Owner"] },
+				writes: { Item: "insert", Owner: "write" },
 				logins: () => []
 			})
 			const S: Schema = build(fx.installed.declared)

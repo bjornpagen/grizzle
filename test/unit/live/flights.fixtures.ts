@@ -41,7 +41,7 @@ const Weights = closed.relation(
 
 const Edu = schema("Edu", [Sitting, Kind, Weights], [])
 
-const app = role(Edu, "app", wholeEntriesOf(Edu))
+const app = role(Edu, "app", wholeEntriesOf(Edu), { writes: {}, contexts: [], scope: {} })
 
 const sittingsOf = query(Edu).rule((r) => {
 	const { id, week } = v(Sitting, "sitting")

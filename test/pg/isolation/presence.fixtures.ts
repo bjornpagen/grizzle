@@ -61,7 +61,12 @@ const stretch = 3_000_000n
  */
 const presenceShape = (name: string) => {
 	const base = schema(name, [Presence], [unit("Learner", { child: LearnerId }), mutable(Presence)])
-	const learner = role(base, "learner", { Presence }, { write: ["Presence"] })
+	const learner = role(
+		base,
+		"learner",
+		{ Presence },
+		{ writes: { Presence: "write" }, contexts: [], scope: {} }
+	)
 	const near = query(learner)
 		.rule((r) =>
 			r.find({

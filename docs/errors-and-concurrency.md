@@ -716,7 +716,7 @@ a served call is a served call.
 
 **Referencing content another role writes.** A ChangeSet that inserts rows referencing content another role maintains
 (an author edits questions, a learner's answer names a question) reads that content in its foreign key checks. Content
-that only ever gains rows, written by roles that state `insert` on it, needs nothing more: each check finds a row that
+that only ever gains rows, written by roles that write it by `"insert"`, needs nothing more: each check finds a row that
 never changes, or refuses the call. Content some role deletes or updates sits in a unit ([Removing a unit's
 rows](schema.md#removing-a-units-rows)), and a foreign key check of it is held only where the referencing row sits in
 the same unit, its key leading with the unit's, so the write borrows that key and a removal of the content, which

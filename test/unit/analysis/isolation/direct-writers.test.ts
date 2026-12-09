@@ -75,12 +75,22 @@ const worldOf = (c: Case) => {
 			.match(Visit, c.read === "at no" ? { no: seen } : { seq: seen })
 			.find({ doc, no, seen })
 	})
-	const member = role(Seen, "member", { Note, Visited: visited }, { write: ["Visited"] })
+	const member = role(
+		Seen,
+		"member",
+		{ Note, Visited: visited },
+		{ writes: { Visited: "write" }, contexts: [], scope: {} }
+	)
 	const note = query(member).rule((r) =>
 		r.find({ doc: r.param("doc", int4), no: r.param("no", int4), seen: r.param("seen", int4) })
 	)
-	const admin = role(Seen, "admin", { Visit }, { insert: ["Visit"] })
-	const zed = role(Seen, "zed", { Visit }, { insert: ["Visit"] })
+	const admin = role(
+		Seen,
+		"admin",
+		{ Visit },
+		{ writes: { Visit: "insert" }, contexts: [], scope: {} }
+	)
+	const zed = role(Seen, "zed", { Visit }, { writes: { Visit: "insert" }, contexts: [], scope: {} })
 	const put = workload(member, {
 		act: ChangeSet.empty(member).put(member.relations.Visited, note)
 	})

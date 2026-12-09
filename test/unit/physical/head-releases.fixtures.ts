@@ -87,7 +87,7 @@ const loginOf = (cleared: Cleared) => {
 		base,
 		"clearer",
 		{ Session, Mark, Note },
-		{ write: ["Session", "Mark", "Note"] }
+		{ writes: { Session: "write", Mark: "write", Note: "write" }, contexts: [], scope: {} }
 	)
 	const at = { child: param("child", int4), item: param("item", int4) }
 	const empty = ChangeSet.empty(base)

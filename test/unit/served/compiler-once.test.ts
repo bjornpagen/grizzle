@@ -59,7 +59,12 @@ const Items = schema("CompilerOnce", [Item], [])
 const loginOf = (roles: number) => {
 	const all = nonEmpty(
 		Array.from({ length: roles }, (_, at) =>
-			role(Items, `role${String(at)}`, { Item }, { insert: ["Item"] })
+			role(
+				Items,
+				`role${String(at)}`,
+				{ Item },
+				{ writes: { Item: "insert" }, contexts: [], scope: {} }
+			)
 		),
 		"the login's roles"
 	)

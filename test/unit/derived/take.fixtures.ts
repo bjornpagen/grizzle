@@ -136,7 +136,12 @@ const installed = (s: Sketch): ReadonlyArray<SqlStatement> => {
 		[]
 	)
 	const S = schema("Base", [R], [], [])
-	const reader = role(S, "reader", { R, W: definitionOf(S, R, fields, s.world) }, { write: [] })
+	const reader = role(
+		S,
+		"reader",
+		{ R, W: definitionOf(S, R, fields, s.world) },
+		{ writes: {}, contexts: [], scope: {} }
+	)
 	const app = defined(loginDescOf(login(S, "app", [reader])), "a login built by login(...)")
 	const owned = owning(S)
 	return succeeded(

@@ -48,7 +48,12 @@ export const builtOf = (name: string) => {
 			const { doc, k } = v(Pin, "pin")
 			return r.match(Pin, { doc, k }).find({ doc, k })
 		})
-	const reader = role(base, "reader", { Note, Seen: seen, [longEntry]: seen }, { insert: ["Note"] })
+	const reader = role(
+		base,
+		"reader",
+		{ Note, Seen: seen, [longEntry]: seen },
+		{ writes: { Note: "insert" }, contexts: [], scope: {} }
+	)
 	const Seen = reader.relations.Seen
 	const Long = reader.relations[longEntry]
 	/** Each two places of Seen at document `doc`: Seen read twice in one statement. */

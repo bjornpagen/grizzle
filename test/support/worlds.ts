@@ -4,7 +4,7 @@ import { Array as Arr, Effect, Record as Rec, Redacted, type Scope, String as St
 import { TokenRefused } from "#adapter/errors/failures.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
-import { unclocked } from "#compiler/ir/desc.ts"
+import { unclocked, type WriteMode } from "#compiler/ir/desc.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { login } from "#compiler/program/workload/login.ts"
 import { workload, parseWorkload } from "#compiler/program/workload/value.ts"
@@ -19,10 +19,11 @@ import {
 	role,
 	wholeWritesOf
 } from "#compiler/public/schema.ts"
-import type { DeclaredContexts, RoleRelations } from "#compiler/types/schema/world.ts"
+import type { DeclaredContexts, RoleRelations, RoleWrites } from "#compiler/types/schema/world.ts"
 import { soleWorldOf } from "#test/support/kernel/naming.ts"
 import { loginPassword, type SqlError } from "#test/support/pg.ts"
 import { owning } from "#test/support/policy.ts"
+import { writesOf } from "#test/support/role-writes.ts"
 import type { SubstrateWorld } from "#test/support/substrate/session.ts"
 import { Substrate, type TemplateBinding } from "#test/support/substrate/substrate.ts"
 
@@ -91,14 +92,8 @@ export const fullWorld = <
 	contexts: C
 ) => writingWorld(base, programs, contexts, wholeWritesOf(base))
 
-/** What a role writes: the relations it inserts into (`insert`) and the relations it changes (`write`), its lists. */
-export interface Writes {
-	readonly insert?: ReadonlyArray<string>
-	readonly write?: ReadonlyArray<string>
-}
-
 /**
- * The relations the ChangeSets among `programs` write, as a role's lists (Writes), read off each one's Description as
+ * The relations the ChangeSets among `programs` write, as a role's writes (RoleWrites), read off each one's Description as
  * the write compiler judges a role's writes (write/frontend/compile.ts targetOf, refuseNestedOutsideRole, unitBelow):
  * an insert member's relation inserted into, and every member of an ordered family its nesting reaches, at any depth,
  * whose rows travel nested in order under their owner's; a put's or a delete's relation changed, and a delete of a
@@ -113,7 +108,7 @@ export interface Writes {
 export const programWrites = (
 	base: Reality,
 	programs: Readonly<Record<string, unknown>>
-): Writes => {
+): RoleWrites => {
 	const owned = owning(base)
 	/** Each non-tree family's owner and member; a tree's relation only owns its own family. */
 	const families = Arr.flatMap(owned.statements, ({ statement: s }) =>
@@ -171,22 +166,29 @@ export const programWrites = (
 	)
 }
 
-/** A role's lists of the relations it inserts into and changes: each once, in code point order, a relation changed in
- * the write list alone, which inserts too. */
-const listsOf = (insert: Iterable<string>, write: Iterable<string>): Writes => {
+/** A role's writes of the relations it inserts into and changes: each once, in code point order, a relation changed
+ * written by `write` alone, which inserts too. */
+const listsOf = (insert: Iterable<string>, write: Iterable<string>): RoleWrites => {
 	const changed = new Set(write)
-	return {
-		insert: Arr.sort(
+	return writesOf(
+		Arr.sort(
 			Arr.filter(Arr.dedupe(Arr.fromIterable(insert)), (r) => !changed.has(r)),
 			Str.Order
 		),
-		write: Arr.sort(Arr.fromIterable(changed), Str.Order)
-	}
+		Arr.sort(Arr.fromIterable(changed), Str.Order)
+	)
 }
 
-/** Two roles' lists as one role's (listsOf). */
-export const mergedWrites = (a: Writes, b: Writes): Writes =>
-	listsOf([...(a.insert ?? []), ...(b.insert ?? [])], [...(a.write ?? []), ...(b.write ?? [])])
+/** The names `writes` takes to `mode`. */
+const namesUnder = (writes: RoleWrites, mode: WriteMode): ReadonlyArray<string> =>
+	Arr.flatMap(Rec.toEntries(writes), ([name, m]) => (m === mode ? [name] : []))
+
+/** Two roles' writes as one role's (listsOf). */
+export const mergedWrites = (a: RoleWrites, b: RoleWrites): RoleWrites =>
+	listsOf(
+		[...namesUnder(a, "insert"), ...namesUnder(b, "insert")],
+		[...namesUnder(a, "write"), ...namesUnder(b, "write")]
+	)
 
 /**
  * The world of `base` fullWorld is, but its role writing only `writes`, the relations it inserts into (`insert`) and
@@ -202,7 +204,7 @@ export const writingWorld = <
 	base: B,
 	programs: P,
 	contexts: C,
-	writes: Writes
+	writes: RoleWrites
 ) => {
 	/** Built over any relations, which the role builder checks; the role is then typed by B's own relations (HeldOf). */
 	const reality: Reality = base
@@ -212,7 +214,7 @@ export const writingWorld = <
 	const declared: ReadonlyArray<AnyContext> = contexts
 	const app = trusted<
 		Role<B, "app", RoleRelations<HeldOf<B>>, string, string, DeclaredContexts<C>, C[number]>
-	>(role(reality, "app", relations, { ...writes, contexts: declared }))
+	>(role(reality, "app", relations, { writes, contexts: declared, scope: {} }))
 	return { app, server: login(base, "server", [app], { workload: [workload(app, programs)] }) }
 }
 /** The full world of a schema of B's relations whose login's workload holds P, as fullWorld types it. */

@@ -98,9 +98,14 @@ export const pairsOf = (head: Head) => {
 	})
 	return {
 		schema: Pairs,
-		login: login(Pairs, "server", [role(Pairs, "reader", { Left, Right })], {
-			workload: [workload(Pairs, { pairs })]
-		})
+		login: login(
+			Pairs,
+			"server",
+			[role(Pairs, "reader", { Left, Right }, { writes: {}, contexts: [], scope: {} })],
+			{
+				workload: [workload(Pairs, { pairs })]
+			}
+		)
 	}
 }
 

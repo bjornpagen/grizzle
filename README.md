@@ -95,7 +95,7 @@ export const Member = g.role(
 	Blog,
 	"member",
 	{ Post: orgPosts, MyPost: myPosts },
-	{ insert: ["MyPost"], contexts: [Session, Org] }
+	{ writes: { MyPost: "insert" }, contexts: [Session, Org], scope: {} }
 )
 ```
 
@@ -382,7 +382,7 @@ const callersOrg = g.query(Tracker).rule((r) => {
 })
 
 export const Teammate = g.role(Tracker, "teammate", g.wholeEntriesOf(Tracker), {
-	write: ["Task"],
+	writes: { Task: "write" },
 	contexts: [Org],
 	scope: { Org: callersOrg }
 })
@@ -832,7 +832,11 @@ export const spendByModel = g.query(Reporting).rule((r) => {
 		.find({ model, calls, spend })
 })
 
-export const Analyst = g.role(Reporting, "analyst", g.wholeEntriesOf(Reporting))
+export const Analyst = g.role(Reporting, "analyst", g.wholeEntriesOf(Reporting), {
+	writes: {},
+	contexts: [],
+	scope: {}
+})
 export const UsageApi = g.login(Reporting, "usage_api", [Analyst], {
 	workload: [
 		g.workload(Analyst, {
@@ -1116,7 +1120,9 @@ service credential cannot act as an indexer or background worker:
 
 ```ts
 /** A search indexer reads every post; it writes nothing. */
-export const Indexer = g.login(Blog, "indexer", [g.role(Blog, "crawler", g.wholeEntriesOf(Blog))])
+export const Indexer = g.login(Blog, "indexer", [
+	g.role(Blog, "crawler", g.wholeEntriesOf(Blog), { writes: {}, contexts: [], scope: {} })
+])
 ```
 
 Because `password` (and `bearer`) receive the PostgreSQL role name on every new connection, rotated credentials and

@@ -39,7 +39,7 @@ export const censusLogin = (negated: Negated) => {
 		[Hour],
 		[]
 	)
-	const den = role(base, "den", { Hour }, { insert: ["Hour"] })
+	const den = role(base, "den", { Hour }, { writes: { Hour: "insert" }, contexts: [], scope: {} })
 	const hourOf = query(schema.empty).rule((r) =>
 		r.find({ at: r.param("at", int8), bell: r.param("bell", Name) })
 	)

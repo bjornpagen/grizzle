@@ -455,37 +455,43 @@ export const reportingWorlds = (installed: PayrollNamed<string>) => {
 	 */
 	const entries = Struct.omit(reporting.relations, ["LevyRate", "RunTotal"])
 	const hr = role(reporting, "hr", entries, {
-		insert: [
-			"Employer",
-			"Employee",
-			"ReportsTo",
-			"Approver",
-			"TaxProfile",
-			"Employment",
-			"Assignment",
-			"Salary",
-			"Leave"
-		],
-		write: ["Timesheet"]
+		writes: {
+			Employer: "insert",
+			Employee: "insert",
+			ReportsTo: "insert",
+			Approver: "insert",
+			TaxProfile: "insert",
+			Employment: "insert",
+			Assignment: "insert",
+			Salary: "insert",
+			Leave: "insert",
+			Timesheet: "write"
+		},
+		contexts: [],
+		scope: {}
 	})
 	const clerk = role(reporting, "clerk", entries, {
-		insert: [
-			"PayLine",
-			"OffCycleReason",
-			"Deposit",
-			"LevyLine",
-			"Posting",
-			"Payment",
-			"Voiding",
-			"Reissue"
-		],
-		write: ["PayRun", "Shift"]
+		writes: {
+			PayLine: "insert",
+			OffCycleReason: "insert",
+			Deposit: "insert",
+			LevyLine: "insert",
+			Posting: "insert",
+			Payment: "insert",
+			Voiding: "insert",
+			Reissue: "insert",
+			PayRun: "write",
+			Shift: "write"
+		},
+		contexts: [],
+		scope: {}
 	})
 	const approver = role(reporting, "approver", entries, {
-		insert: ["Approval", "Request"],
-		write: ["PayRun"]
+		writes: { Approval: "insert", Request: "insert", PayRun: "write" },
+		contexts: [],
+		scope: {}
 	})
-	const auditor = role(reporting, "auditor", entries)
+	const auditor = role(reporting, "auditor", entries, { writes: {}, contexts: [], scope: {} })
 	return {
 		Reporting: reporting,
 		hr,

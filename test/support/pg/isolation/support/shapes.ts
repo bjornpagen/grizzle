@@ -32,8 +32,16 @@ export const sittingShape = (name: string, members: "start" | "named", extended:
 		contained(on(Served, "doc", "sitting"), on(Sitting, "doc", "id")),
 		contained(on(Served, "doc", "pool", "size"), on(Pool, "doc", "pool", "size"))
 	])
-	const importer = role(base, "importer", relations, { insert: ["Doc", "Pool"] })
-	const learner = role(base, "learner", relations, { insert: ["Sitting", "Served"] })
+	const importer = role(base, "importer", relations, {
+		writes: { Doc: "insert", Pool: "insert" },
+		contexts: [],
+		scope: {}
+	})
+	const learner = role(base, "learner", relations, {
+		writes: { Sitting: "insert", Served: "insert" },
+		contexts: [],
+		scope: {}
+	})
 	const theirs = importer.relations
 	const mine = learner.relations
 	const docOf = (n: number) => query(importer).rule((r) => r.find({ doc: r.param("doc", Id), n }))

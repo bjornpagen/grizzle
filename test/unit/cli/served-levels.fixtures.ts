@@ -20,11 +20,20 @@ import {
 import { repoRoot } from "#test/support/files.ts"
 
 /** A writer of Work's every writable relation over Work, built for one case: a role is in one login. */
-export const workWriter = () => role(Work, "writer", wholeEntriesOf(Work), wholeWritesOf(Work))
+export const workWriter = () =>
+	role(Work, "writer", wholeEntriesOf(Work), {
+		writes: wholeWritesOf(Work),
+		contexts: [],
+		scope: {}
+	})
 
 /** A writer of Work's every writable relation over Reports, built for one case. */
 export const reportsWriter = () =>
-	role(Reports, "reportsWriter", wholeEntriesOf(Reports), wholeWritesOf(Work))
+	role(Reports, "reportsWriter", wholeEntriesOf(Reports), {
+		writes: wholeWritesOf(Work),
+		contexts: [],
+		scope: {}
+	})
 
 type Writer = ReturnType<typeof workWriter> | ReturnType<typeof reportsWriter>
 

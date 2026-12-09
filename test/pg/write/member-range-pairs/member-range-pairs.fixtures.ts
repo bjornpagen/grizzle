@@ -244,7 +244,7 @@ export const runMemberPairs = (c: MemberPairsCase, noteReached: (f: MemberPairsF
 			const base = build("MemberRangePairs")
 			const fx = yield* installWrites(base, "memberrangepairs", {
 				programs: { load: loadOf(base), write: changeOf(base, c.form, asks[c.ask]) },
-				writes: { write: ["Room", "Stay"] },
+				writes: { Room: "write", Stay: "write" },
 				logins: () => []
 			})
 			const S: Schema = build(fx.installed.declared)

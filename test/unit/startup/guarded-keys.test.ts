@@ -91,9 +91,9 @@ export const guardedKeysAtStartupDecideEachRelationsObjectsBeyondItsPrimaryKeyOn
 			{
 				file: "packages/engine/src/schema/world.ts",
 				original:
-					'\tconst roleName = requireName(name, label, "a role name")\n\tif (extra.length > 0) {\n\t\tthrow malformed(label, "role(base, name, relations, options?): at most four arguments")',
+					'\tconst roleName = requireName(name, label, "a role name")\n\tif (extra.length > 0) {\n\t\tthrow malformed(\n',
 				replacement:
-					'\tconst roleName = requireName(name, label, "a role name")\n\tif (extra.length <= 0) {\n\t\tthrow malformed(label, "role(base, name, relations, options?): at most four arguments")',
+					'\tconst roleName = requireName(name, label, "a role name")\n\tif (extra.length <= 0) {\n\t\tthrow malformed(\n',
 				why: "Operator mutant (comparison) at packages/engine/src/schema/world.ts:302 in admitRole: `>` becomes `<=`; the property fails (lane CATCH, grizzle 0baff5d6)."
 			}
 		]

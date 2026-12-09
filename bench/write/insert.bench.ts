@@ -228,7 +228,7 @@ export default defineGate({
 			const s = yield* Substrate
 			const fx = yield* installWrites(build("Inserts"), "benchinsert", {
 				programs: {},
-				writes: { insert: ["Coded", "Item", "Note", "Tag"] },
+				writes: { Coded: "insert", Item: "insert", Note: "insert", Tag: "insert" },
 				logins: () => []
 			})
 			const S = build(fx.installed.declared)

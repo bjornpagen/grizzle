@@ -193,7 +193,11 @@ export const runProved = (drawn: Drawn, c: Case<GroupWitnessFeature>) =>
 	Effect.gen(function* () {
 		c.note(featureOf(drawn.read))
 		const S = schemaOf(drawn)
-		const writer = role(S, "writer", wholeEntriesOf(S), { insert: ["T"] })
+		const writer = role(S, "writer", wholeEntriesOf(S), {
+			writes: { T: "insert" },
+			contexts: [],
+			scope: {}
+		})
 		const app = login(S, "app", [writer], {
 			workload: [workload(writer, { addT: ChangeSet.empty(writer).insert(T, []) })]
 		})

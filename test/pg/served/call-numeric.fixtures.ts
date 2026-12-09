@@ -101,7 +101,7 @@ export const programsOf = (name: string) => {
  * under no call (a role inserting Source would race that read under READ COMMITTED, refused as unsealed).
  */
 const numericWorld = (s: ReturnType<typeof numericSchema>, name: string) =>
-	writingWorld(s, programsOf(name), [], { insert: ["Held", "Written"] })
+	writingWorld(s, programsOf(name), [], { Held: "insert", Written: "insert" })
 
 /** The installation of the case's schema as a template, which every case clones. */
 export const numericTemplate: SubstrateTemplate<Generated> = generatedTemplate({

@@ -75,7 +75,7 @@ const shapeBlock = (holds: Holds, filter: Filter): ReadonlyArray<string> => {
 		""
 	)} })${filterSource(filter)}.find({ ${fields} })
 })
-export const ${name} = role(shop, ${jsonText(name)}, { ${entry} }, { write: [${jsonText(entry)}] })
+export const ${name} = role(shop, ${jsonText(name)}, { ${entry} }, { writes: { ${entry}: "write" }, contexts: [], scope: {} })
 `,
 		"\n"
 	)

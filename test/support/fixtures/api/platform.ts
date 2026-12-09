@@ -694,7 +694,9 @@ export const platformAt = (name: string) => {
 	const base = platformOf(name)
 	const extended = schema.extend([base], billingOf(name), [DailySpend], [])
 	const billing = role(extended, "billing", wholeEntriesOf(extended), {
-		...wholeWritesOf(extended)
+		writes: wholeWritesOf(extended),
+		contexts: [],
+		scope: {}
 	})
 	return {
 		Platform: base,

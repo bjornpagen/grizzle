@@ -213,7 +213,9 @@ const programsOf = (c: Case, clocked: boolean): Readonly<Record<string, unknown>
 export const compiled = (c: Case, clocked: boolean) =>
 	Effect.gen(function* () {
 		const worker = role(Box, "worker", wholeEntriesOf(Box), {
-			insert: ["Step", "Claim", "Stamp", "Wanted"]
+			writes: { Step: "insert", Claim: "insert", Stamp: "insert", Wanted: "insert" },
+			contexts: [],
+			scope: {}
 		})
 		const app = login(Box, "app", [worker], { workload: [workload(Box, programsOf(c, clocked))] })
 		const proofs = Rec.fromEntries(

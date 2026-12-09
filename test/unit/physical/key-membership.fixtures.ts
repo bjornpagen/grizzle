@@ -47,7 +47,7 @@ const IntT = relation("T", { v: int4, f: float8, b: int4 }, ["v", "f"])
 const loginOf = (c: MembershipCase) => {
 	if (c.lead === "vector") {
 		const base = schema("key_membership", [VectorT], [])
-		const reader = role(base, "reader", { T: VectorT })
+		const reader = role(base, "reader", { T: VectorT }, { writes: {}, contexts: [], scope: {} })
 		const members = Arr.take([new Float32Array([0, 1, 0]), new Float32Array([1, 0, 0])], c.members)
 		const read = query(base).rule((r) => {
 			const { v: x, f: y } = v(VectorT, "t")
@@ -56,7 +56,7 @@ const loginOf = (c: MembershipCase) => {
 		return login(base, "server", [reader], { workload: [workload(reader, { read })] })
 	}
 	const base = schema("key_membership", [IntT], [])
-	const reader = role(base, "reader", { T: IntT })
+	const reader = role(base, "reader", { T: IntT }, { writes: {}, contexts: [], scope: {} })
 	const members = Arr.take([1, 2], c.members)
 	const read = query(base).rule((r) => {
 		const { v: x, f: y } = v(IntT, "t")

@@ -51,7 +51,9 @@ const installationOf = (turn: Turn, keyed: boolean, step: bigint): Installation 
 		keyed ? [contained(on(Item, "list"), on(List, "id"))] : []
 	)
 	const reader =
-		turn.reads === "Item" ? role(base, "reader", { Item }) : role(base, "reader", { Item, List })
+		turn.reads === "Item"
+			? role(base, "reader", { Item }, { writes: {}, contexts: [], scope: {} })
+			: role(base, "reader", { Item, List }, { writes: {}, contexts: [], scope: {} })
 	const desk = succeeded(
 		ownLogin(defined(loginDescOf(login(base, "desk", [reader])), "a login built by login(...)"))
 	)

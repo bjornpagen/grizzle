@@ -106,7 +106,7 @@ export const installedViewOf = (shape: Shape): Effect.Effect<InstalledView, Serv
 		W: queryOver(Top).rule(arm(A, shape.first)).rule(arm(B, shape.second))
 	}
 	const owned = owning(Top)
-	const reader = role(Top, "reader", entries)
+	const reader = role(Top, "reader", entries, { writes: {}, contexts: [], scope: {} })
 	const served = defined(builtLogin(login(Top, "server", [reader], { workload: [] })), "login")
 	return Effect.map(
 		compiledInstallation(served, owned, firstCodebook(rostersOf(owned))),

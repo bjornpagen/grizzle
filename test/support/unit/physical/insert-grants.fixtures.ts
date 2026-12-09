@@ -44,7 +44,12 @@ import type { CteBody, Insert, ObjectName, SqlStatement, Update } from "#compile
 import { type Assignments, assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
-import type { EntryValue } from "#compiler/types/schema/world.ts"
+import type {
+	AnyContext,
+	EntryValue,
+	RoleDefinition,
+	RoleWrites
+} from "#compiler/types/schema/world.ts"
 import { changeSetOver, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import { Id } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
@@ -362,32 +367,24 @@ export const entriesOf = (
 }
 
 /** The options a role states, as a JavaScript caller passes them: its insert and write lists. */
-interface StatedOptions {
-	readonly insert: ReadonlyArray<string>
-	readonly write: ReadonlyArray<string>
-}
-
-/** role(...) as a JavaScript caller sees it, its options any record of lists. */
+/** role(...) as a JavaScript caller sees it, its writes any record of modes. */
 interface RoleTaking {
 	role(
 		base: AnySchema,
 		name: string,
 		entries: Readonly<Record<string, EntryValue>>,
-		...rest:
-			| readonly []
-			| readonly [StatedOptions]
-			| readonly [StatedOptions, unknown, ...ReadonlyArray<unknown>]
+		definition: RoleDefinition<RoleWrites, ReadonlyArray<AnyContext>>,
+		...extra: ReadonlyArray<unknown>
 	): BuiltRole
 }
 
 const roleTaking: RoleTaking = { role }
 
-/** The role `name` writing as `rc` says, each written relation's entry under its mode's list. */
+/** The role `name` writing as `rc` says, each written relation's entry by its mode. */
 export const roleOf = (s: Shops, name: RoleName, rc: RoleCase): BuiltRole => {
 	const { entries, names } = entriesOf(s, rc.writes)
-	const under = (mode: WriteMode): ReadonlyArray<string> =>
-		Arr.flatMap(names, ([t, entry]) => (rc.modes[t] === mode ? [entry] : []))
-	return roleTaking.role(s, name, entries, { insert: under("insert"), write: under("write") })
+	const writes = Rec.fromEntries(Arr.map(names, ([t, entry]) => [entry, rc.modes[t]] as const))
+	return roleTaking.role(s, name, entries, { writes, contexts: [], scope: {} })
 }
 
 /**

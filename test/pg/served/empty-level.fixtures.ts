@@ -56,7 +56,7 @@ const builtOf = (name: string) => {
 	const base = schema(name, [Want], [])
 	const thin = schema.extend([base], `${name}_1`, [], [])
 	const app = schema.extend([thin], `${name}_2`, [fragment([Hour], [])], [])
-	const den = role(app, "den", { Hour }, { insert: ["Hour"] })
+	const den = role(app, "den", { Hour }, { writes: { Hour: "insert" }, contexts: [], scope: {} })
 	const hourOf = query(schema.empty).rule((r) =>
 		r.find({ at: r.param("at", int8), bell: r.param("bell", Name) })
 	)

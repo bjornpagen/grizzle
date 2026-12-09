@@ -53,7 +53,7 @@ const queryOf = (shape: ServedShape, i: number): string => {
 const unitOf = (shape: ServedShape, i: number): string => `export const q${i} = ${queryOf(shape, i)}
 export const k${i} = records("K${i}", q${i}, { run: Id }, ["run"])
 export const L${i} = schema.extend([S], "L${i}", k${i}.relations, k${i}.rules)
-export const R${i} = role(L${i}, "reader${i}", wholeEntriesOf(L${i}))
+export const R${i} = role(L${i}, "reader${i}", wholeEntriesOf(L${i}), { writes: {}, contexts: [], scope: {} })
 export const A${i} = login(L${i}, "app${i}", [R${i}], { workload: [workload(R${i}, { read: recordsQuery(L${i}, k${i}) })] })
 `
 
@@ -102,7 +102,7 @@ export const k${i} = records("K${i}", q${i}, { run: Id }, ["run"])
 			Arr.map(indices(units), (i) => `...k${i}.rules`),
 			", "
 		)}])
-export const R = role(L, "reader", wholeEntriesOf(L))
+export const R = role(L, "reader", wholeEntriesOf(L), { writes: {}, contexts: [], scope: {} })
 export const A = login(L, "app", [R], { workload: [workload(R, { ${Arr.join(
 			Arr.map(indices(units), (i) => `read${i}: recordsQuery(L, k${i})`),
 			", "

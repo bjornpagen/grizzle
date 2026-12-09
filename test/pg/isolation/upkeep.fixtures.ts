@@ -107,7 +107,12 @@ const upkeepShape = (cast: Cast) => (name: string) => {
 	const kept = schema.extend([base], `${name}_1`, [Matched, Tally, Unkeyed], [])
 	const stored = { Matched, Tally, Unkeyed }
 	if (cast === "oneLearner") {
-		const learner = role(kept, "learner", { Answer, Key }, { insert: ["Answer", "Key"] })
+		const learner = role(
+			kept,
+			"learner",
+			{ Answer, Key },
+			{ writes: { Answer: "insert", Key: "insert" }, contexts: [], scope: {} }
+		)
 		const answer = ChangeSet.empty(learner).insert(
 			learner.relations.Answer,
 			query(learner).rule((r) =>
@@ -135,8 +140,18 @@ const upkeepShape = (cast: Cast) => (name: string) => {
 			stored
 		}
 	}
-	const learner = role(kept, "learner", { Answer }, { insert: ["Answer"] })
-	const grader = role(kept, "grader", { Key }, { write: ["Key"] })
+	const learner = role(
+		kept,
+		"learner",
+		{ Answer },
+		{ writes: { Answer: "insert" }, contexts: [], scope: {} }
+	)
+	const grader = role(
+		kept,
+		"grader",
+		{ Key },
+		{ writes: { Key: "write" }, contexts: [], scope: {} }
+	)
 	const answer = ChangeSet.empty(learner).insert(
 		learner.relations.Answer,
 		query(learner).rule((r) =>

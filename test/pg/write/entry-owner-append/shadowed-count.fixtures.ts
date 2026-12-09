@@ -45,7 +45,7 @@ export const shadowAt = (name: string) => {
 		base,
 		"writer",
 		{ Owner, Member, Shadow: shadow },
-		{ insert: ["Shadow", "Member"] }
+		{ writes: { Shadow: "insert", Member: "insert" }, contexts: [], scope: {} }
 	)
 	const owners = ChangeSet.empty(writer).insert(writer.relations.Shadow, [])
 	return {

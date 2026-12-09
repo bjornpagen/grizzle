@@ -45,9 +45,17 @@ export const Thing = relation("Thing", { id: Id }, ["id"])
 export const Other = schema("Other", [Thing], [])
 const Twin = schema("Work", [Account], [])
 
-export const Writer = role(Work, "writer", wholeEntriesOf(Work), wholeWritesOf(Work))
-export const Reader = role(Work, "reader", wholeEntriesOf(Work))
-export const Clerk = role(Work, "clerk", { Account })
+export const Writer = role(Work, "writer", wholeEntriesOf(Work), {
+	writes: wholeWritesOf(Work),
+	contexts: [],
+	scope: {}
+})
+export const Reader = role(Work, "reader", wholeEntriesOf(Work), {
+	writes: {},
+	contexts: [],
+	scope: {}
+})
+export const Clerk = role(Work, "clerk", { Account }, { writes: {}, contexts: [], scope: {} })
 
 export const tasks = query(Work).rule((r) => {
 	const { id, account } = v(Task, "task")

@@ -36,7 +36,7 @@ const installationOf = (readers: number, grown: boolean): Installation => {
 	)
 	const base = schema("Worlds", relations, [unit("Entity", { id: Id })])
 	const roles = Arr.map(relations, (r, at) =>
-		role(base, `reader${String(at + 1)}`, { [r.name]: r })
+		role(base, `reader${String(at + 1)}`, { [r.name]: r }, { writes: {}, contexts: [], scope: {} })
 	)
 	if (!Arr.isArrayNonEmpty(roles)) {
 		return assert.fail("a login of one reader role or more")

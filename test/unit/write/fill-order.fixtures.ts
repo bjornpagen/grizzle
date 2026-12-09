@@ -21,6 +21,7 @@ import { normalizeChangeSet } from "#compiler/runtime/write/normalize.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
 import { roleBuilder as role, wholeWritesOf } from "#compiler/schema/world.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
+import type { RoleWrites } from "#compiler/types/schema/world.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
@@ -480,14 +481,17 @@ export const guards = (spec: FillSpec, note: (situation: FillSituation) => void)
 					continue
 				}
 				const held = Arr.filter(Rec.keys(built.relations), (name) => name !== left)
-				const open = new Set<string>(wholeWritesOf(value).write)
+				const whole: RoleWrites = wholeWritesOf(value)
 				const app = role(
 					value,
 					"refill",
 					Rec.fromEntries(Arr.map(held, (name) => [name, defined(built.relations[name])] as const)),
 					{
-						insert: Arr.filter(held, (name) => !open.has(name)),
-						write: Arr.filter(held, (name) => open.has(name))
+						writes: Rec.fromEntries(
+							Arr.map(held, (name) => [name, whole[name] === "write" ? "write" : "insert"] as const)
+						),
+						contexts: [],
+						scope: {}
 					}
 				)
 				const roleArtifacts = succeeded(testArtifacts(app, testCompile), "the role's artifacts")

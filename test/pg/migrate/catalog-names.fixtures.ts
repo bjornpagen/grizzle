@@ -149,10 +149,16 @@ export const versionOf = (names: Names, name: string): Version => {
 	const level = schema.extend([base], `${name}_1`, [Counts], [])
 	const stored = { [Holder.name]: Holder, Entry }
 	const writer = roleBuilder(level, "writer", stored, {
-		insert: [Holder.name, Entry.name],
-		write: []
+		writes: { [Holder.name]: "insert", [Entry.name]: "insert" },
+		contexts: [],
+		scope: {}
 	})
-	const reader = roleBuilder(level, "reader", { ...stored, [Kind.name]: Kind })
+	const reader = roleBuilder(
+		level,
+		"reader",
+		{ ...stored, [Kind.name]: Kind },
+		{ writes: {}, contexts: [], scope: {} }
+	)
 	return { schema: level, logins: [login(level, "server", [writer, reader])] }
 }
 

@@ -1784,7 +1784,8 @@ interface LevelSubject {
 }
 
 /** A role over Work holding two of its relations, built by `name`. */
-const writerRole = (name: string): FixtureSchema => role(Work, name, { Task, TaskNote })
+const writerRole = (name: string): FixtureSchema =>
+	role(Work, name, { Task, TaskNote }, { writes: {}, contexts: [], scope: {} })
 
 const levelSubjects: Arr.NonEmptyReadonlyArray<LevelSubject> = [
 	{ label: "Work", schema: Work, relation: Account },

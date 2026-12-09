@@ -45,7 +45,7 @@ export const armsAt = (name: string) => {
 		base,
 		"loader",
 		{ ...wholeEntriesOf(base), HistoryAssignment: history },
-		{ insert: ["HistoryAssignment"] }
+		{ writes: { HistoryAssignment: "insert" }, contexts: [], scope: {} }
 	)
 	return {
 		Assignment,

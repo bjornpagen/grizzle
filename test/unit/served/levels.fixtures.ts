@@ -87,24 +87,42 @@ export const installationOf = (c: ProgramCase, level: LawLevel, own: Top): Insta
 			{
 				at: "a login over the installation's first level",
 				login: login(base, "probe0", [
-					role(base, "probe", wholeEntriesOf(base), wholeWritesOf(base))
+					role(base, "probe", wholeEntriesOf(base), {
+						writes: wholeWritesOf(base),
+						contexts: [],
+						scope: {}
+					})
 				])
 			},
 			{
 				at: "a login over a level below a level that declares a roster",
 				login: login(laws, "probe1", [
-					role(laws, "probe", wholeEntriesOf(laws), wholeWritesOf(laws))
+					role(laws, "probe", wholeEntriesOf(laws), {
+						writes: wholeWritesOf(laws),
+						contexts: [],
+						scope: {}
+					})
 				])
 			},
 			{
 				at: "a login over a level of derived relations alone, below a level that declares a roster",
 				login: login(views, "probe2", [
-					role(views, "probe", wholeEntriesOf(views), wholeWritesOf(views))
+					role(views, "probe", wholeEntriesOf(views), {
+						writes: wholeWritesOf(views),
+						contexts: [],
+						scope: {}
+					})
 				])
 			},
 			{
 				at: "a login over the installation's top",
-				login: login(top, "probe3", [role(top, "probe", wholeEntriesOf(top), wholeWritesOf(top))])
+				login: login(top, "probe3", [
+					role(top, "probe", wholeEntriesOf(top), {
+						writes: wholeWritesOf(top),
+						contexts: [],
+						scope: {}
+					})
+				])
 			}
 		],
 		codes: drawn.laws.codes

@@ -137,7 +137,9 @@ const changeOf = (drawn: Drawn) => {
  */
 export const faultsOf = (drawn: Drawn): ReadonlyArray<string> => {
 	const runner = role(School, "runner", wholeEntriesOf(School), {
-		write: ["Account", "Clock", "Budget", "Win"]
+		writes: { Account: "write", Clock: "write", Budget: "write", Win: "write" },
+		contexts: [],
+		scope: {}
 	})
 	return Arr.flatMap(
 		compiledMembers(

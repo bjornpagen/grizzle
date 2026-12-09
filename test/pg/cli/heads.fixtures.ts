@@ -53,7 +53,12 @@ const headsSchema = (name: string, version: HeadsVersion) => {
 			version === "first" ? key(on(Event, "user", "tag")) : key(on(Event, "tag", "user"))
 		]
 	)
-	const writer = role(base, "writer", { Event, Slot }, { insert: ["Event", "Slot"] })
+	const writer = role(
+		base,
+		"writer",
+		{ Event, Slot },
+		{ writes: { Event: "insert", Slot: "insert" }, contexts: [], scope: {} }
+	)
 	const add = ChangeSet.empty(writer)
 		.insert(
 			writer.relations.Event,

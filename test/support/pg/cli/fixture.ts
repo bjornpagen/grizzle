@@ -38,8 +38,12 @@ const Order = relation("Order", { id: Id, customer: Id, cents: int8 }, ["id"])
 export const shopV1 = (name: string, programs: ShopWorkload) => {
 	const Customer = relation("Customer", { id: Id, name: customerName }, ["id"])
 	const s = schema(name, [Customer, Order], [contained(on(Order, "customer"), on(Customer, "id"))])
-	const reader = role(s, "reader", wholeEntriesOf(s))
-	const writer = role(s, "writer", wholeEntriesOf(s), wholeWritesOf(s))
+	const reader = role(s, "reader", wholeEntriesOf(s), { writes: {}, contexts: [], scope: {} })
+	const writer = role(s, "writer", wholeEntriesOf(s), {
+		writes: wholeWritesOf(s),
+		contexts: [],
+		scope: {}
+	})
 	/** A customer by name: an equality lookup on a bounded text field, which drafts `customer__ix__name`. */
 	const customersByName = query(s).rule((r) => {
 		const c = v(Customer, "customer")
@@ -87,8 +91,12 @@ export const shopV1 = (name: string, programs: ShopWorkload) => {
 export const shopV2 = (name: string, programs: ShopWorkload) => {
 	const Customer = relation("Customer", { id: Id, name: customerName, tier: int4 }, ["id"])
 	const s = schema(name, [Customer, Order], [contained(on(Order, "customer"), on(Customer, "id"))])
-	const reader = role(s, "reader", wholeEntriesOf(s))
-	const writer = role(s, "writer", wholeEntriesOf(s), wholeWritesOf(s))
+	const reader = role(s, "reader", wholeEntriesOf(s), { writes: {}, contexts: [], scope: {} })
+	const writer = role(s, "writer", wholeEntriesOf(s), {
+		writes: wholeWritesOf(s),
+		contexts: [],
+		scope: {}
+	})
 	const customersByName = query(s).rule((r) => {
 		const c = v(Customer, "customer")
 		return r
@@ -203,9 +211,11 @@ export const ledger = (name: string) => {
 	})
 	const CustomerSpend = derived("CustomerSpend", spend)
 	const s = schema.extend([base], `${name}_1`, [CustomerSpend], [])
-	const reader = role(s, "reader", wholeEntriesOf(s))
+	const reader = role(s, "reader", wholeEntriesOf(s), { writes: {}, contexts: [], scope: {} })
 	const writer = role(s, "writer", wholeEntriesOf(s), {
-		...wholeWritesOf(s)
+		writes: wholeWritesOf(s),
+		contexts: [],
+		scope: {}
 	})
 	const customersByName = query(s).rule((r) => {
 		const c = v(Customer, "customer")
@@ -278,10 +288,15 @@ export const worlds = (name: string) => {
 		base,
 		"editor",
 		{ Doc, Mine: mine },
-		{ insert: ["Mine"], contexts: [Session] }
+		{ writes: { Mine: "insert" }, contexts: [Session], scope: {} }
 	)
-	const viewer = role(base, "viewer", { Doc })
-	const keeper = role(base, "keeper", { Doc }, { write: ["Doc"] })
+	const viewer = role(base, "viewer", { Doc }, { writes: {}, contexts: [], scope: {} })
+	const keeper = role(
+		base,
+		"keeper",
+		{ Doc },
+		{ writes: { Doc: "write" }, contexts: [], scope: {} }
+	)
 	const keep = ChangeSet.empty(keeper)
 		.put(
 			Doc,

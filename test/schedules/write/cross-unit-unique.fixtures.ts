@@ -24,7 +24,12 @@ export const accounts = (name: string) => {
 		[Account, Gate],
 		[unit("AccountAt", { id: int4 }), mutable(Account), key(on(Account, "handle"))]
 	)
-	const writer = role(base, "writer", { Account, Gate }, { write: ["Account"], insert: ["Gate"] })
+	const writer = role(
+		base,
+		"writer",
+		{ Account, Gate },
+		{ writes: { Account: "write", Gate: "insert" }, contexts: [], scope: {} }
+	)
 	return {
 		schema: base,
 		writer,

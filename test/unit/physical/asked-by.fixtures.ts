@@ -77,7 +77,9 @@ const configuredOf = (
 		const app = login(
 			Base,
 			"app",
-			Arr.map(roles, (name) => role(Base, name, wholeEntriesOf(Base), {})),
+			Arr.map(roles, (name) =>
+				role(Base, name, wholeEntriesOf(Base), { writes: {}, contexts: [], scope: {} })
+			),
 			{ workload: [workload(Base, served)] }
 		)
 		const config = yield* Effect.flatMap(

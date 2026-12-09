@@ -88,8 +88,13 @@ const loginOf = (depth: number, entries: 1 | 2) => {
 	const top = chainOf(depth)
 	const reader =
 		entries === 1
-			? role(Base, "reader", { E0: atLeast(top, 0n) })
-			: role(Base, "reader", { E0: atLeast(top, 0n), E1: atLeast(top, 1n) })
+			? role(Base, "reader", { E0: atLeast(top, 0n) }, { writes: {}, contexts: [], scope: {} })
+			: role(
+					Base,
+					"reader",
+					{ E0: atLeast(top, 0n), E1: atLeast(top, 1n) },
+					{ writes: {}, contexts: [], scope: {} }
+				)
 	return succeeded(
 		ownLogin(
 			defined(loginDescOf(login(Base, "server", [reader])), "the case's login describes itself")

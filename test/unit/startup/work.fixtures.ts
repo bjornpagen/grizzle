@@ -42,6 +42,7 @@ import {
 	offlineConnection,
 	offlineOwner
 } from "#test/support/pg/cli/support.ts"
+import { writesOf } from "#test/support/role-writes.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 /**
@@ -168,7 +169,13 @@ const schemaOf = (size: Size) => {
 /** The login of a size over its built schema: its full roles, and a workload over the first of keyed lookups. */
 const loginOf = (size: Size, base: AnySchema, made: ReturnType<typeof schemaOf>) => {
 	const [first, ...rest] = nonEmptyList(
-		upTo(size.roles, (i) => role(base, `guard${i}`, made.entries, { insert: made.written })),
+		upTo(size.roles, (i) =>
+			role(base, `guard${i}`, made.entries, {
+				writes: writesOf(made.written, []),
+				contexts: [],
+				scope: {}
+			})
+		),
 		"the login's roles"
 	)
 	const programs = workload(

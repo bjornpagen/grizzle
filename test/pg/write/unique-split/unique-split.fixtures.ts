@@ -101,7 +101,7 @@ export const runSplit = (c: SplitCase, noteReached: (f: SplitFeature) => void) =
 		Effect.gen(function* () {
 			const fx = yield* installWrites(build("UniqueSplit"), "uniquesplit", {
 				programs: {},
-				writes: { write: ["Test"] },
+				writes: { Test: "write" },
 				logins: () => []
 			})
 			const S: Schema = build(fx.installed.declared)

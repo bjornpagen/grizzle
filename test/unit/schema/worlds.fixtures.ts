@@ -19,7 +19,7 @@ import type { LoginRule, RoleRule } from "#compiler/core/causes.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
-import { int4, vector } from "#compiler/public/fields.ts"
+import { closedId, int4, vector } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { closed, context, derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import {
@@ -35,6 +35,7 @@ import { admitRole, contextDescOf } from "#compiler/schema/world.ts"
 import { Id } from "#test/support/ids.ts"
 import { buildSchema } from "#test/support/pg/derived/oracle/gen.ts"
 import { pickFrom, pickGen } from "#test/support/pick.ts"
+import { writesOf } from "#test/support/role-writes.ts"
 import {
 	fieldSketchGen,
 	type PlainMember,
@@ -71,6 +72,17 @@ const Bylines = derived(
 export const Reports = schema.extend([Blog], "Reports", [Bylines], [])
 
 const Stray = relation("Stray", { id: Id }, ["id"])
+
+/** Each kind's rank, a closed relation no role holds: every role reads its rows. */
+const Ranks = closed.relation(
+	"Ranks",
+	{ kind: closedId(Kind), rank: int4 },
+	["kind"],
+	[
+		{ kind: "Draft", rank: 0 },
+		{ kind: "Live", rank: 1 }
+	]
+)
 
 export const Other = schema("Other", [Kind, Post, Stray], [])
 
@@ -115,6 +127,7 @@ const ordinaryNames: Arr.NonEmptyReadonlyArray<Ordinary> = nonEmpty(
 type EntrySpec =
 	| { readonly kind: "whole"; readonly relation: BaseName }
 	| { readonly kind: "stray" }
+	| { readonly kind: "closed" }
 	| { readonly kind: "view"; readonly relation: Ordinary; readonly omit: ReadonlyArray<string> }
 	| { readonly kind: "claimed"; readonly relation: Ordinary }
 	| { readonly kind: "over another"; readonly relation: "Kind" | "Post" }
@@ -154,6 +167,8 @@ const entryValue = (spec: EntrySpec): unknown => {
 			return baseRelations[spec.relation]
 		case "stray":
 			return Stray
+		case "closed":
+			return Ranks
 		case "view":
 			return viewOver(spec.relation, spec.omit)
 		case "claimed": {
@@ -233,6 +248,7 @@ const entryDesc = (name: string, spec: EntrySpec): Option.Option<unknown> => {
 				? Option.some({ kind: "whole", name, loc: plantedLoc })
 				: Option.none()
 		case "stray":
+		case "closed":
 		case "over another":
 			return Option.none()
 		case "view":
@@ -306,6 +322,7 @@ type Defect =
 	| { readonly kind: "entryContext"; readonly relation: Ordinary }
 	| { readonly kind: "writeOutside"; readonly name: number }
 	| { readonly kind: "wholeEntryDerived" }
+	| { readonly kind: "wholeEntryClosed" }
 	| { readonly kind: "writeKind" }
 	| { readonly kind: "writeUnwritable"; readonly relation: Ordinary; readonly omit: number }
 	| { readonly kind: "writeTwice"; readonly relation: Ordinary; readonly wholeFirst: boolean }
@@ -343,6 +360,7 @@ const defectGen: Gen<Defect> = weighted<Defect>([
 	[1, (s) => ({ kind: "entryContext", relation: s.draw(ordinaryGen) })],
 	[1, (s) => ({ kind: "writeOutside", name: s.draw(int(0, 9)) })],
 	[1, (): Defect => ({ kind: "wholeEntryDerived" })],
+	[1, (): Defect => ({ kind: "wholeEntryClosed" })],
 	[1, (): Defect => ({ kind: "writeKind" })],
 	[1, (s) => ({ kind: "writeUnwritable", relation: s.draw(ordinaryGen), omit: s.draw(int(1, 7)) })],
 	[1, (s) => ({ kind: "writeTwice", relation: s.draw(ordinaryGen), wholeFirst: s.draw(boolean) })]
@@ -364,6 +382,7 @@ type NamedDefect =
 	| "wholeEntryUndeclared"
 	| "entryOverAnother"
 	| "wholeEntryDerived"
+	| "wholeEntryClosed"
 
 /** What a planted defect breaks: the feature it reaches, and what the refusal states. */
 interface Broken {
@@ -492,6 +511,12 @@ const plant = (healthy: RoleSpec, defect: Defect): RoleCase => {
 				"wholeEntryDerived",
 				"a role holds no derived relation: it reads one through the relations its definition reads"
 			)
+		case "wholeEntryClosed":
+			return named(
+				entered(healthy, "Ranks", { kind: "closed" }),
+				"wholeEntryClosed",
+				"a role holds no closed relation: every role reads its rows"
+			)
 		case "writeKind": {
 			const withEntry = entered(healthy, "Kind", { kind: "whole", relation: "Kind" })
 			return of(
@@ -560,15 +585,16 @@ const stated = (rule: RoleRule): StatedRule =>
 	rule.kind === "writeUnwritable" ? { kind: rule.kind, entry: rule.entry } : rule
 
 /** The role a spec states, through the builder's admission core, as a JavaScript caller reaches it: what it writes
- * under its insert list, every relation of the base closed. */
+ * by insert, every relation of the base closed. */
 export const admitted = (name: string, spec: RoleSpec) =>
 	admitRole(
 		Reports,
 		name,
 		Rec.fromEntries(Arr.map(spec.entries, ([n, entry]) => [n, entryValue(entry)] as const)),
 		{
-			insert: spec.write,
-			contexts: Arr.map(spec.contexts, (c) => contextValues[c])
+			writes: writesOf(spec.write, []),
+			contexts: Arr.map(spec.contexts, (c) => contextValues[c]),
+			scope: {}
 		},
 		[]
 	)

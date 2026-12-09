@@ -6,6 +6,7 @@ import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
+import type { WriteMode } from "#compiler/ir/desc.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -33,7 +34,7 @@ import type { Expr, SqlStatement } from "#compiler/sql/ast.ts"
 import { lit, types } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
-import type { EntryValue } from "#compiler/types/schema/world.ts"
+import type { EntryValue, RoleWrites } from "#compiler/types/schema/world.ts"
 import { Id } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
 
@@ -271,31 +272,28 @@ const queryEntry = (
 
 const written: ReadonlyArray<Written> = ["Store", "Item", "Shelf", "Slot"]
 
-/** A role: Open read whole, and each relation it writes by the entry its write names, under its write list where the
- * schema declares the relation open and under its insert list where it is closed. */
+/** A role: Open read whole, and each relation it writes by the entry its write names, by write where the schema
+ * declares the relation open and by insert where it is closed. */
 export const roleOf = (s: ReturnType<typeof schemaOf>, name: RoleName, w: Writes) => {
-	const open = new Set<string>(wholeWritesOf(s).write)
+	const whole: RoleWrites = wholeWritesOf(s)
 	const entries: Record<string, EntryValue> = { Open: s.relations.Open }
-	const lists: { readonly insert: Array<string>; readonly write: Array<string> } = {
-		insert: [],
-		write: []
-	}
+	const writes: Record<string, WriteMode> = {}
 	for (const t of written) {
 		const write: string = w[t]
 		if (write === "none") {
 			continue
 		}
-		const list = open.has(t) ? lists.write : lists.insert
+		const mode = whole[t] === "write" ? "write" : "insert"
 		if (write === "whole") {
 			entries[t] = s.relations[t]
-			list.push(t)
+			writes[t] = mode
 			continue
 		}
 		const [entry, value] = queryEntry(s, t, write)
 		entries[entry] = value
-		list.push(entry)
+		writes[entry] = mode
 	}
-	return role(s, name, entries, lists)
+	return role(s, name, entries, { writes, contexts: [], scope: {} })
 }
 
 /** A role with every member write dropped: the control its own entries' grants are read from. */

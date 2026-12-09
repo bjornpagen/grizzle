@@ -51,8 +51,19 @@ export const Wherer = role(
 	"wherer",
 	{ ...Work.relations, Manual },
 	{
-		insert: ["Order", "Line"],
-		write: ["Manual", "Budget", "Ticket", "Ledger", "Tag", "Cart", "Entry"]
+		writes: {
+			Order: "insert",
+			Line: "insert",
+			Manual: "write",
+			Budget: "write",
+			Ticket: "write",
+			Ledger: "write",
+			Tag: "write",
+			Cart: "write",
+			Entry: "write"
+		},
+		contexts: [],
+		scope: {}
 	}
 )
 

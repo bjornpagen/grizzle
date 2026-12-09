@@ -150,7 +150,9 @@ interface Compiled {
 /** The case's change compiled as generate compiles it, its login's role `proctor` writing each stored relation. */
 export const compiledOf = (drawn: Drawn): Compiled => {
 	const proctor = role(Views, "proctor", wholeEntriesOf(Views), {
-		write: ["Sitting", "Ended", "Stop", "Proctor", "Stamp"]
+		writes: { Sitting: "write", Ended: "write", Stop: "write", Proctor: "write", Stamp: "write" },
+		contexts: [],
+		scope: {}
 	})
 	const [member, ...rest] = compiledMembers(
 		changeLogin(

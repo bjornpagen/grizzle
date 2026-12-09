@@ -186,6 +186,7 @@ export const roleAdmissionRefusesEveryPlantedBreachOfARolesRulesByThatRuleAtTheB
 			"wholeEntryUndeclared",
 			"entryOverAnother",
 			"wholeEntryDerived",
+			"wholeEntryClosed",
 			"entryOutsideBase",
 			"entryParameters",
 			"entryAttaches",
@@ -230,9 +231,16 @@ export const roleAdmissionRefusesEveryPlantedBreachOfARolesRulesByThatRuleAtTheB
 		kills: [
 			{
 				file: "packages/engine/src/schema/world.ts",
-				original: "\t\tif (draft !== undefined) {\n\t\t\tthrow ruleRefused(\n",
-				replacement: "\t\tif (draft === undefined) {\n\t\t\tthrow ruleRefused(\n",
+				original: '\t\tif (owned?.kind === "derived") {\n\t\t\tthrow ruleRefused(\n',
+				replacement: '\t\tif (owned?.kind !== "derived") {\n\t\t\tthrow ruleRefused(\n',
 				why: "admitRole refuses every whole entry that is no derived relation as one, and admits a derived relation's: the healthy role is refused, and the planted whole entry of Bylines admitted."
+			},
+			{
+				file: "packages/engine/src/schema/world.ts",
+				original: '\t\tif (owned?.kind === "closedRelation") {\n',
+				replacement:
+					'\t\tif (owned?.kind === "closedRelation" && owned.kind !== "closedRelation") {\n',
+				why: "admitRole takes a closed relation's whole entry for a query entry, refusing it as a malformed one rather than by the rule a role holds no closed relation: the planted whole entry of Ranks is refused as MalformedDescription."
 			},
 			{
 				file: "packages/engine/src/schema/own.ts",
@@ -285,7 +293,12 @@ export const queryEntryTotalityAdmitsEveryDefinitionAProgramAdmitsAsAQueryEntryA
 						"the definition rebuilt from its Description"
 					)
 					assert.ok(isQuery(rebuilt), `${d.name}'s definition is a Query`)
-					const entries: AnyRole = role(gen.value, "entries", { Entry: rebuilt })
+					const entries: AnyRole = role(
+						gen.value,
+						"entries",
+						{ Entry: rebuilt },
+						{ writes: {}, contexts: [], scope: {} }
+					)
 					const entry = Rec.get(entries.relations, "Entry").pipe(Option.getOrUndefined, defined)
 					succeeded(
 						lowerQuery(
@@ -345,8 +358,8 @@ export const loginAdmissionRefusesEachLoginAtItsFirstRoleBreakingALoginRuleByTha
 			Effect.sync(() => {
 				const roles = Arr.map(p.roles, (r) =>
 					r.other
-						? role(Other, roleName(r.name), { Post })
-						: role(Reports, roleName(r.name), { Note })
+						? role(Other, roleName(r.name), { Post }, { writes: {}, contexts: [], scope: {} })
+						: role(Reports, roleName(r.name), { Note }, { writes: {}, contexts: [], scope: {} })
 				)
 				const expected = loginOutcomes(p)
 				for (const [i, l] of p.logins.entries()) {

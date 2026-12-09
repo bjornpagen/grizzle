@@ -78,7 +78,7 @@ const prelude = await Effect.runPromise(preludeAt("test/support/programs/anchors
 const anchorHeader: ReadonlyArray<string> = [
 	'export const Item = relation("Item", { id: int4, label: int4 }, ["id"])',
 	'export const Root = schema("Root", [Item], [])',
-	'export const level = role(Root, "level", wholeEntriesOf(Root))',
+	'export const level = role(Root, "level", wholeEntriesOf(Root), { writes: {}, contexts: [], scope: {} })',
 	"export const ranked = paged(",
 	"\tquery(Root)",
 	"\t\t.rule((r) => {",

@@ -379,7 +379,12 @@ const seenWorkload = (c: ProgramCase, stored: Stored, field: ProgramField, shape
 		const fact = varsOver(read, "fact")
 		return r.match(read, fact).find(fact)
 	})
-	const seer = role(built.schema, "seer", { ...wholeEntriesOf(built.schema), [seenName]: seen })
+	const seer = role(
+		built.schema,
+		"seer",
+		{ ...wholeEntriesOf(built.schema), [seenName]: seen },
+		{ writes: {}, contexts: [], scope: {} }
+	)
 	const entry = defined(seer.relations[seenName], `the role's entry ${seenName}`)
 	const keyed = new Set([...Arr.map(stored.primaryKey, (f) => f.name), field.name])
 	const program = queryOver(seer).rule((r: RuleValue) => {

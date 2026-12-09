@@ -47,8 +47,18 @@ const adoptionShape = (name: string): Shape => {
 		[Parent, Child],
 		[contained(on(Child, "parent"), on(Parent, "id")), mutable(Parent), unit("P", { id: int4 })]
 	)
-	const adder = role(base, "adder", { Parent, Child }, { insert: ["Child"] })
-	const keeper = role(base, "keeper", { Parent, Child }, { write: ["Parent"] })
+	const adder = role(
+		base,
+		"adder",
+		{ Parent, Child },
+		{ writes: { Child: "insert" }, contexts: [], scope: {} }
+	)
+	const keeper = role(
+		base,
+		"keeper",
+		{ Parent, Child },
+		{ writes: { Parent: "write" }, contexts: [], scope: {} }
+	)
 	const adopt = ChangeSet.empty(adder).insert(
 		adder.relations.Child,
 		query(adder).rule((r) => r.find({ parent: r.param("parent", int4), k: r.param("k", int4) }))

@@ -76,7 +76,12 @@ const Notes = schema("NamesOnce", [Note], [])
 const loginOf = (roles: number) => {
 	const writers = nonEmpty(
 		Array.from({ length: roles }, (_, at) =>
-			role(Notes, `writer${String(at)}`, { Note }, { insert: ["Note"] })
+			role(
+				Notes,
+				`writer${String(at)}`,
+				{ Note },
+				{ writes: { Note: "insert" }, contexts: [], scope: {} }
+			)
 		),
 		"the login's roles"
 	)

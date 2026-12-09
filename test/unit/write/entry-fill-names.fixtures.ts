@@ -61,7 +61,11 @@ export const statementsOf = (field: ContextFieldName, head: HeadName): ReadonlyA
 			.find({ [headField]: t["x"] })
 	})
 	const entries: Readonly<Record<string, EntryValue>> = { Ts: entry }
-	const writer = role(base, "writer", entries, { write: ["Ts"], contexts: [Session] })
+	const writer = role(base, "writer", entries, {
+		writes: { Ts: "write" },
+		contexts: [Session],
+		scope: {}
+	})
 	const target = defined(writer.relations["Ts"], "the writer's Ts")
 	const change = changeSetOver.empty(writer).insert(target, [])
 	const members = compiledMembers(

@@ -37,8 +37,13 @@ const loginOf = (first: boolean) => {
 	const Stored = schema("Stored", [Item], [])
 	const Tally = relation("Tally", { id: int4 }, ["id"])
 	const Checks = schema.extend([Stored], "Checks", [Tally], [])
-	const Writer = role(Checks, "writer", { Item }, { insert: ["Item"] })
-	const Reader = role(Checks, "reader", { Item })
+	const Writer = role(
+		Checks,
+		"writer",
+		{ Item },
+		{ writes: { Item: "insert" }, contexts: [], scope: {} }
+	)
+	const Reader = role(Checks, "reader", { Item }, { writes: {}, contexts: [], scope: {} })
 	const items = query(Reader).rule((r) => {
 		const { id, n } = v(Item, "item")
 		return r.match(Item, { id, n }).find({ id, n })

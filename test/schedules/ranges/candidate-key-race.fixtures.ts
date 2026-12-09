@@ -65,8 +65,16 @@ const statements = Object.freeze([
  */
 const renamed = (name: string) => {
 	const base = schema(name, Rec.values(relations), statements)
-	const app = role(base, "app", relations, { write: ["Booking", "Seat"] })
-	const direct = role(base, "direct", relations, { write: ["Booking", "Seat"] })
+	const app = role(base, "app", relations, {
+		writes: { Booking: "write", Seat: "write" },
+		contexts: [],
+		scope: {}
+	})
+	const direct = role(base, "direct", relations, {
+		writes: { Booking: "write", Seat: "write" },
+		contexts: [],
+		scope: {}
+	})
 	return {
 		schema: base,
 		app,

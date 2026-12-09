@@ -23,7 +23,12 @@ export const Gate = relation("Gate", { n: int4 }, ["n"])
 /** The schema, the role `writer`, which inserts Log and Gate and nothing else, and its login `server`. */
 export const clocks = (name: string) => {
 	const base = schema(name, [Log, Gate], [])
-	const writer = role(base, "writer", { Log, Gate }, { insert: ["Log", "Gate"] })
+	const writer = role(
+		base,
+		"writer",
+		{ Log, Gate },
+		{ writes: { Log: "insert", Gate: "insert" }, contexts: [], scope: {} }
+	)
 	return {
 		schema: base,
 		writer,

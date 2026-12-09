@@ -162,9 +162,9 @@ export const anInstalledFixturesRoleWritesExactlyTheRelationsItsProgramsWrite = 
 		kills: [
 			{
 				file: "bench/query/support/kit.ts",
-				original: "): Writes => mergedWrites(programWrites(schema, programs), stated)\n",
+				original: "): RoleWrites => mergedWrites(programWrites(schema, programs), stated)\n",
 				replacement:
-					'): Writes => mergedWrites(programWrites(schema, programs), { ...stated, insert: ["Log"] })\n',
+					'): RoleWrites => mergedWrites(programWrites(schema, programs), { ...stated, Log: "insert" })\n',
 				why: "A fixture's role granted an insert into Log beside its programs' writes, as a full world grants every relation, holds a privilege no program writes by."
 			},
 			{

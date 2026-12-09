@@ -210,8 +210,8 @@ export default g.defineConfig({
   an identical replace answers `unchanged`, and the counts are the difference. `deleteWhere({ R: { package:
   param("package", Name) }, … })` deletes each named relation's rows whose fields equal the given parameters or
   literals, as the delete of the query that selects them, so a replace of one package is one deleteWhere record and
-  one insertAll. The role's write list names every
-  relation the delete reaches, every one open: a role deletes nothing its insert list names. Delete a family's other members through their owner, never one by one
+  one insertAll. The role writes every relation the delete reaches by
+  `"write"`, every one open: a role deletes nothing it writes by `"insert"`. Delete a family's other members through their owner, never one by one
   when the owner is closed.
 - `connection` is the migration role's: `driver` (the pg module), `transport` (`kind: "directTls"`, `host`, `port`,
   `open`, which returns a new socket, `ca` and `servername`; TLS is always verify-full, the server certificate chaining
@@ -1066,8 +1066,8 @@ and no fix line follows it.
   login's roles as no drift only with SET FALSE and no ADMIN, and only while the login's effective privileges on the
   installation stay exactly those three: `rds_iam` holds nothing there, so it is no drift, and a membership handing the
   login any privilege or ownership is.
-- A role declares the contexts its `Db`'s facts hold, `role(S, "student", wholeEntriesOf(S), { insert, contexts:
-  [Session, Acting] })`: its `Db` decodes exactly those, each from its one source, a `context(...)` from the token's
+- A role declares the contexts its `Db`'s facts hold, `role(S, "student", wholeEntriesOf(S), { writes,
+  contexts: [Session, Acting], scope: {} })`: its `Db` decodes exactly those, each from its one source, a `context(...)` from the token's
   claims (one of `{ claim: "act" }` from the nested `act` object, no row where the token has none), an
   `attested(...)` from what the server attests (`Db.open`'s `attested`, `httpHandler`'s `attest(request)`), never a
   token's claim: a fact a client must not choose, a request's address from the edge's header among them
@@ -1079,17 +1079,18 @@ and no fix line follows it.
   and `OutsideRole` (`context`) when generate compiles it for a role that does not declare it.
 - A role is over a schema and is no schema itself: `role`, `login`, `schema.extend`, `wholeEntriesOf`,
   `wholeWritesOf`, `writableNamesOf`, `lawsOf` and `lawsByStatement` take a schema, and a role passed to one is a type
-  error; `query`, `ChangeSet.empty` and `workload` take either. A role's `insert` and `write` name each table once
-  between them: a name listed twice is a type error, and `RoleRefused` (`writeTwice`) for a JavaScript caller.
-- A role lists each entry it writes under the mode it writes that table by, least privilege per table: `insert` the
-  entries it only adds to, where it holds INSERT and SELECT and no UPDATE or DELETE, and `write` the open ones it
-  changes, each over a table declared `mutable` inside a unit, where it holds UPDATE and DELETE as well. A closed table
-  under `write` is a type error for a whole entry and `RoleRefused` (`writeClosed`) for any, so a writer that
-  puts one open table beside closed facts in one commit lists the open table under `write` and the rest under
-  `insert`. A direct writer's UPDATE or DELETE of an `insert` entry is 42501, and a ChangeSet that deletes from or puts
-  one, or adds an open one as a member under a mutable owner (which updates the owner's count), is `OutsideRole`
-  (`insert`) when it compiles; a closed member, written by `insert` alone, recounts its mutable owner. A full role is `role(S, name, wholeEntriesOf(S), wholeWritesOf(S))`: every closed table under
-  `insert`, every open one under `write`.
+  error; `query`, `ChangeSet.empty` and `workload` take either. A role's last argument states each of `writes`,
+  `contexts` and `scope`, `{}` or `[]` for none.
+- A role's `writes` take each entry it writes, by name, to the mode it writes that table by, so a table is written one
+  way, least privilege per table: `"insert"` for an entry it only adds to, where it holds INSERT and SELECT and no
+  UPDATE or DELETE, and `"write"` for an open one it changes, over a table declared `mutable` inside a unit, where it
+  holds UPDATE and DELETE as well. A closed table under `"write"` is a type error for a whole entry and `RoleRefused`
+  (`writeClosed`) for any, so a writer that puts one open table beside closed facts in one commit writes the open
+  table by `"write"` and the rest by `"insert"`. A direct writer's UPDATE or DELETE of an `"insert"` entry is 42501,
+  and a ChangeSet that deletes from or puts one, or adds an open one as a member under a mutable owner (which updates
+  the owner's count), is `OutsideRole` (`insert`) when it compiles; a closed member, written by `"insert"` alone,
+  recounts its mutable owner. A full role is `role(S, name, wholeEntriesOf(S), { writes: wholeWritesOf(S), contexts:
+  [], scope: {} })`: every closed table by `"insert"`, every open one by `"write"`.
 - Every write runs READ COMMITTED under the borrows its units give it (docs/schema.md "Units",
   docs/errors-and-concurrency.md "READ COMMITTED writes"): a ChangeSet that writes a unit's rows holds the unit's key
   exclusively from before its first read until it commits, one that only reads them holds it shared, all its locks
@@ -1110,7 +1111,7 @@ and no fix line follows it.
 
   Clear one by changing the schema or the workload, never by a flag: there is none. Borrows whose locks need an order
   that cycles are `LockOrderCycle`: hold one of the keys under another unit. A ChangeSet that references content
-  another role maintains needs nothing where every writer of that content states `insert` on it: each foreign key check
+  another role maintains needs nothing where every writer of that content writes it by `"insert"`: each foreign key check
   finds a row that never changes. Content some role deletes or updates sits in a unit, and the referencing relation
   sits in the same unit, its key leading with the unit's, so a removal waits for every call that references it. A call
   may meet a deadlock, 40P01, a `transient` `CallError` whose `reason` is `Deadlock`; a call whose locks are keyed by
@@ -1127,7 +1128,7 @@ and no fix line follows it.
   holder in a later statement; a reclaim inserts the next attempt from the expired one, read by its whole key. Each is
   proved outside every unit, with no borrow; a claim that searches for its work (the next due item, a count of
   holders, a claimed item's absence) is refused (`borrow`, `absence`). Two raced tables in two statements can be won one and met the other.
-- A role's `write` lists a query entry only when the entry is writable (docs/access.md "Writing through a role"); otherwise
+- A role's `writes` take a query entry only when the entry is writable (docs/access.md "Writing through a role"); otherwise
   `role(...)` is refused as `RoleRefused`, its rule `writeUnwritable` naming the `entry` and the `why`. An entry over a
   family's owner writes the owner as a write of its table does: grizzle draws the owner's counts and ends, so no row
   states them, and a put leaves the family as it is. Its filter reads no field its family draws (a count, an end, an

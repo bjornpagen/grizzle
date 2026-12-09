@@ -13,6 +13,9 @@ export {
 	on,
 	relation,
 	type RelationName,
-	schema
+	role,
+	schema,
+	type WholeEntriesOf,
+	wholeEntriesOf
 } from "#compiler/public/schema.ts"
 export { Id, toId } from "#test/support/ids.ts"

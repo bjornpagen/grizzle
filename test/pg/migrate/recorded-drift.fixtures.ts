@@ -122,7 +122,11 @@ const versionAt = (version: 0 | 1) => (name: string) => {
 		})
 	)
 	const s = schema.extend([Base], `${name}_1`, [Tabbed], [contained(on(Tabbed, "k"), on(T, "k"))])
-	const writer = role(s, "writer", wholeEntriesOf(s), wholeWritesOf(s))
+	const writer = role(s, "writer", wholeEntriesOf(s), {
+		writes: wholeWritesOf(s),
+		contexts: [],
+		scope: {}
+	})
 	return { schema: s, logins: [login(s, "desk", [writer])] }
 }
 

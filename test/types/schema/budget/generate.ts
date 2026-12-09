@@ -86,14 +86,14 @@ const roles = (relations: number): string => `
  * A role over every relation, read as a schema by ChangeSet.empty and query, and one over a Pick of half of them. A
  * role keeps each law whose relations are its entries under their own names, read by name.
  */
-export const Everything = role(S, "everything", wholeEntriesOf(S))
+export const Everything = role(S, "everything", wholeEntriesOf(S), { writes: {}, contexts: [], scope: {} })
 export const overEverything = query(Everything)
 export const emptyEverything = ChangeSet.empty(Everything)
 declare const half: Pick<typeof S.relations, ${Arr.join(
 	Arr.map(indices(Math.floor(relations / 2)), (i) => `"R${i}"`),
 	" | "
 )}>
-export const Half = role(S, "half", half)
+export const Half = role(S, "half", half, { writes: {}, contexts: [], scope: {} })
 export const overHalf = query(Half)
 `
 
@@ -124,7 +124,7 @@ const refusalProbes = (last: number): ReadonlyArray<RefusalProbe> => [
 		label: "stray-entry",
 		why: "a whole entry is a relation of the base under its own name",
 		line: (ns) =>
-			`export const ${ns}strayEntry = role(${ns}S, "stray", { R0: ${ns}R0, Stray: ${ns}Stray })`
+			`export const ${ns}strayEntry = role(${ns}S, "stray", { R0: ${ns}R0, Stray: ${ns}Stray }, { writes: {}, contexts: [], scope: {} })`
 	}
 ]
 

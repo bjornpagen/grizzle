@@ -259,7 +259,12 @@ const next = (
 const worldOf = (name: string, m: Model) => {
 	const Item = relation("Item", { id: Id }, ["id"])
 	const s = schema(name, [Item], [])
-	const roles = new Map(Arr.map(m.roles, (r) => [r, role(s, r, wholeEntriesOf(s))] as const))
+	const roles = new Map(
+		Arr.map(
+			m.roles,
+			(r) => [r, role(s, r, wholeEntriesOf(s), { writes: {}, contexts: [], scope: {} })] as const
+		)
+	)
 	const logins = Arr.map(m.logins, (l) =>
 		login(
 			s,

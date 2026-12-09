@@ -57,7 +57,12 @@ const Runs = schema(
 )
 
 /** A role writing both, whose members put Pay and insert Run, its rows stated by the call. */
-const app = role(Runs, "app", { Run, Pay }, { write: ["Run", "Pay"] })
+const app = role(
+	Runs,
+	"app",
+	{ Run, Pay },
+	{ writes: { Run: "write", Pay: "write" }, contexts: [], scope: {} }
+)
 
 const putPay = ChangeSet.empty(app).put(app.relations.Pay, [])
 const insertRun = ChangeSet.empty(app).insert(app.relations.Run, [])

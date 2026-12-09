@@ -76,13 +76,23 @@ const definitionReads: { readonly [R in Read]: "Account" | "Task" } = {
 const roleOf = (holding: Holding) => {
 	switch (holding) {
 		case "whole":
-			return role(Reports, "whole", { Tier, Account, Task })
+			return role(
+				Reports,
+				"whole",
+				{ Tier, Account, Task },
+				{ writes: {}, contexts: [], scope: {} }
+			)
 		case "entry":
-			return role(Reports, "entry", { Tier, Account, Task: taskPlain })
+			return role(
+				Reports,
+				"entry",
+				{ Tier, Account, Task: taskPlain },
+				{ writes: {}, contexts: [], scope: {} }
+			)
 		case "accounts":
-			return role(Reports, "accounts", { Tier, Account })
+			return role(Reports, "accounts", { Tier, Account }, { writes: {}, contexts: [], scope: {} })
 		case "tasks":
-			return role(Reports, "tasks", { Tier, Task })
+			return role(Reports, "tasks", { Tier, Task }, { writes: {}, contexts: [], scope: {} })
 	}
 }
 

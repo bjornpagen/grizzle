@@ -61,7 +61,12 @@ export const digestLoginOf = ({ primary, declared }: Drawn) => {
 		(row) => ({ h: generated(sha256, Crypto.sha256(row.p)) })
 	)
 	const Digests = schema("LibraryReads", [R, doubled], [])
-	const writer = role(Digests, "writer", { R }, { insert: ["R"] })
+	const writer = role(
+		Digests,
+		"writer",
+		{ R },
+		{ writes: { R: "insert" }, contexts: [], scope: {} }
+	)
 	const add = ChangeSet.empty(writer).insert(
 		writer.relations.R,
 		query(writer).rule((r) => {

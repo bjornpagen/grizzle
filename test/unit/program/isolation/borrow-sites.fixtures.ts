@@ -85,9 +85,24 @@ const sittingValue = (session: (typeof SESSIONS)[number]) => {
 		"path"
 	])
 	const Sitting = schema("Sitting", [TestSession, Node, Attempt], [Learner, Package])
-	const author = role(Sitting, "author", { Node }, { insert: ["Node"] })
-	const enrolment = role(Sitting, "enrolment", { TestSession }, { insert: ["TestSession"] })
-	const learner = role(Sitting, "learner", { TestSession, Node, Attempt }, { insert: ["Attempt"] })
+	const author = role(
+		Sitting,
+		"author",
+		{ Node },
+		{ writes: { Node: "insert" }, contexts: [], scope: {} }
+	)
+	const enrolment = role(
+		Sitting,
+		"enrolment",
+		{ TestSession },
+		{ writes: { TestSession: "insert" }, contexts: [], scope: {} }
+	)
+	const learner = role(
+		Sitting,
+		"learner",
+		{ TestSession, Node, Attempt },
+		{ writes: { Attempt: "insert" }, contexts: [], scope: {} }
+	)
 	const l = learner.relations
 	const answer = ChangeSet.empty(learner).insert(
 		l.Attempt,
@@ -128,18 +143,23 @@ const currentValue = () => {
 		"path"
 	])
 	const Sitting = schema("Current", [TestSession, Current, Node, Attempt], [Learner, Package])
-	const author = role(Sitting, "author", { Node }, { insert: ["Node"] })
+	const author = role(
+		Sitting,
+		"author",
+		{ Node },
+		{ writes: { Node: "insert" }, contexts: [], scope: {} }
+	)
 	const enrolment = role(
 		Sitting,
 		"enrolment",
 		{ TestSession, Current },
-		{ insert: ["TestSession", "Current"] }
+		{ writes: { TestSession: "insert", Current: "insert" }, contexts: [], scope: {} }
 	)
 	const learner = role(
 		Sitting,
 		"learner",
 		{ TestSession, Current, Node, Attempt },
-		{ insert: ["Attempt"] }
+		{ writes: { Attempt: "insert" }, contexts: [], scope: {} }
 	)
 	const l = learner.relations
 	const answer = ChangeSet.empty(learner).insert(
@@ -180,9 +200,24 @@ const anySessionValue = () => {
 		"path"
 	])
 	const Sitting = schema("AnySession", [TestSession, Node, Attempt], [Learner, Package])
-	const author = role(Sitting, "author", { Node }, { insert: ["Node"] })
-	const enrolment = role(Sitting, "enrolment", { TestSession }, { insert: ["TestSession"] })
-	const learner = role(Sitting, "learner", { TestSession, Node, Attempt }, { insert: ["Attempt"] })
+	const author = role(
+		Sitting,
+		"author",
+		{ Node },
+		{ writes: { Node: "insert" }, contexts: [], scope: {} }
+	)
+	const enrolment = role(
+		Sitting,
+		"enrolment",
+		{ TestSession },
+		{ writes: { TestSession: "insert" }, contexts: [], scope: {} }
+	)
+	const learner = role(
+		Sitting,
+		"learner",
+		{ TestSession, Node, Attempt },
+		{ writes: { Attempt: "insert" }, contexts: [], scope: {} }
+	)
 	const l = learner.relations
 	const answer = ChangeSet.empty(learner).insert(
 		l.Attempt,
@@ -216,8 +251,18 @@ const buddyValue = () => {
 		"path"
 	])
 	const Pairs = schema("Buddy", [Buddy, Score, Attempt], [Learner])
-	const enrolment = role(Pairs, "enrolment", { Buddy, Score }, { insert: ["Buddy", "Score"] })
-	const learner = role(Pairs, "learner", { Buddy, Score, Attempt }, { insert: ["Attempt"] })
+	const enrolment = role(
+		Pairs,
+		"enrolment",
+		{ Buddy, Score },
+		{ writes: { Buddy: "insert", Score: "insert" }, contexts: [], scope: {} }
+	)
+	const learner = role(
+		Pairs,
+		"learner",
+		{ Buddy, Score, Attempt },
+		{ writes: { Attempt: "insert" }, contexts: [], scope: {} }
+	)
 	const l = learner.relations
 	const answer = ChangeSet.empty(learner).insert(
 		l.Attempt,
@@ -256,8 +301,16 @@ const grantValue = () => {
 		[Account, Grant, Item, Origin],
 		[contained(on(Origin, "number"), on(Item, "number"))]
 	)
-	const admin = role(Probe, "admin", relations, { insert: ["Account", "Grant", "Item"] })
-	const plain = role(Probe, "plain", relations, { insert: ["Origin"], contexts: [Session] })
+	const admin = role(Probe, "admin", relations, {
+		writes: { Account: "insert", Grant: "insert", Item: "insert" },
+		contexts: [],
+		scope: {}
+	})
+	const plain = role(Probe, "plain", relations, {
+		writes: { Origin: "insert" },
+		contexts: [Session],
+		scope: {}
+	})
 	const p = plain.relations
 	const assignPlain = ChangeSet.empty(plain).insert(
 		p.Origin,

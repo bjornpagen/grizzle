@@ -74,7 +74,11 @@ export const aCountedMembersDeleteFromAnArrayIsServedBorrowingItsUnitsAtTheFacts
 		check: () => (inserts: boolean) =>
 			Effect.gen(function* () {
 				const Shop = shop()
-				const writer = role(Shop, "writer", wholeEntriesOf(Shop), { write: ["Group", "Tag"] })
+				const writer = role(Shop, "writer", wholeEntriesOf(Shop), {
+					writes: { Group: "write", Tag: "write" },
+					contexts: [],
+					scope: {}
+				})
 				const deletes = ChangeSet.empty(writer).delete(Tag, [{ grp: 1, id: 1, payload: 1 }])
 				const program = inserts ? deletes.insert(Tag, [{ grp: 2, id: 2, payload: 2 }]) : deletes
 				const app = login(Shop, "app", [writer], {

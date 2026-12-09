@@ -32,7 +32,7 @@ export const builtOf = (name: string) => {
 			.where(r.ne(no, 0), r.ge(no, 0))
 			.find({ doc, no, v: value })
 	})
-	const reader = role(base, "reader", { Open: open }, {})
+	const reader = role(base, "reader", { Open: open }, { writes: {}, contexts: [], scope: {} })
 	const { Open } = reader.relations
 	/** The items of Open at document `doc`. */
 	const openAt = query(reader).rule((r) => {

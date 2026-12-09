@@ -56,7 +56,7 @@ const worldOf = (base: Schema) => {
 		base,
 		"writer",
 		{ Fruit, Crate, Tray, Ripe: ripe, RipeIds: ripeIds },
-		{ insert: ["Crate", "Tray"], write: ["Fruit"] }
+		{ writes: { Crate: "insert", Tray: "insert", Fruit: "write" }, contexts: [], scope: {} }
 	)
 	return { writer, writers: login(base, "writers", [writer]) }
 }

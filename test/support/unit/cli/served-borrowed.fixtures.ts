@@ -1,9 +1,18 @@
 /** What the properties of served-borrowed.test.ts read: its spaces, models and helpers. */
 
 import { element, type Gen, subarray } from "@bjornpagen/testing/gen"
-import { Array as Arr, Formatter } from "effect"
+import { Array as Arr, Formatter, Record as Rec } from "effect"
 import { query, v } from "#compiler/public/query.ts"
-import { contained, derived, on, relation, schema, wholeWritesOf } from "#compiler/public/schema.ts"
+import {
+	contained,
+	derived,
+	on,
+	relation,
+	type RoleDefinition,
+	type RoleWrites,
+	schema,
+	wholeWritesOf
+} from "#compiler/public/schema.ts"
 import {
 	Budget,
 	Node,
@@ -156,19 +165,19 @@ export const showCase = (c: Case): string => {
 }
 
 /**
- * A role's lists over what `written` writes, as `mode` states them: every name under the insert list, or, writing, each
- * of the box's open relations under the write list and each closed one under the insert list, which no write list names.
+ * A role's definition over what `written` writes, as `mode` states it: every name by insert, or, writing, each of the
+ * box's open relations by write and each closed one by insert, which no role writes by write.
  */
 export const listsOf = (
 	mode: Mode,
 	written: ReadonlyArray<Written>
-): { readonly insert: ReadonlyArray<string>; readonly write: ReadonlyArray<string> } => {
-	const names = Arr.flatMap(written, (w) => w.writes)
-	const open = wholeWritesOf(Box).write
-	return mode === "insert"
-		? { insert: names, write: [] }
-		: {
-				insert: Arr.filter(names, (n) => !Arr.some(open, (o) => o === n)),
-				write: Arr.filter(names, (n) => Arr.some(open, (o) => o === n))
-			}
+): RoleDefinition<RoleWrites, readonly []> => {
+	const whole: RoleWrites = wholeWritesOf(Box)
+	const writes = Rec.fromEntries(
+		Arr.map(
+			Arr.flatMap(written, (w) => w.writes),
+			(n) => [n, mode === "insert" || whole[n] !== "write" ? "insert" : "write"] as const
+		)
+	)
+	return { writes, contexts: [], scope: {} }
 }

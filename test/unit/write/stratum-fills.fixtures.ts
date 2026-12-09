@@ -38,10 +38,15 @@ const writerOf = (name: string) => {
 		base,
 		"writer",
 		{ Account, Person, Mail, Tag },
-		{ insert: ["Person"], write: ["Mail", "Tag"] }
+		{ writes: { Person: "insert", Mail: "write", Tag: "write" }, contexts: [], scope: {} }
 	)
 	/** Who admits callers: the role inserting Account, so another call can make an admitting account true. */
-	const admin = role(base, "admin", { Account }, { insert: ["Account"] })
+	const admin = role(
+		base,
+		"admin",
+		{ Account },
+		{ writes: { Account: "insert" }, contexts: [], scope: {} }
+	)
 	return { base, writer, admin }
 }
 

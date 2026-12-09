@@ -1132,7 +1132,7 @@ const nameUnderPrefix = (e: SchemaEntry, prefixBytes: number, past: number): str
 const loginUnderPrefix = (e: SchemaEntry, prefixBytes: number, past: number, roleName: string) => {
 	const v = built(e)
 	return login(v.schema, nameUnderPrefix(e, prefixBytes, past), [
-		role(v.schema, roleName, v.schema.relations)
+		role(v.schema, roleName, v.schema.relations, { writes: {}, contexts: [], scope: {} })
 	])
 }
 
@@ -1280,7 +1280,9 @@ export const valueOf = (
 		}
 		case "a login named as a role": {
 			const v = at(f.of)
-			const named = login(v.schema, "Reader", [role(v.schema, "auditor", v.schema.relations)])
+			const named = login(v.schema, "Reader", [
+				role(v.schema, "auditor", v.schema.relations, { writes: {}, contexts: [], scope: {} })
+			])
 			return answering({ schemas, logins: [...listed(f.of), named] })
 		}
 		case "a login listed twice":

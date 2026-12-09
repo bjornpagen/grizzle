@@ -66,8 +66,8 @@ const Customer = g.relation(
 )
 const Order = g.relation("Order", { id: Id, customer: Id, cents: g.int8 }, ["id"])
 const shop = g.schema(${jsonText(schemaName)}, [Customer, Order], [g.contained(g.on(Order, "customer"), g.on(Customer, "id"))])
-const reader = g.role(shop, "reader", g.wholeEntriesOf(shop))
-const writer = g.role(shop, "writer", g.wholeEntriesOf(shop), g.wholeWritesOf(shop))
+const reader = g.role(shop, "reader", g.wholeEntriesOf(shop), { writes: {}, contexts: [], scope: {} })
+const writer = g.role(shop, "writer", g.wholeEntriesOf(shop), { writes: g.wholeWritesOf(shop), contexts: [], scope: {} })
 const customersByName = g.query(shop).rule((r) => {
 	const c = g.v(Customer, "customer")
 	return r

@@ -224,7 +224,12 @@ const installedOverQuery = (use: PlainUse): Result.Result<unknown, CompileError>
 	)
 	return installedAs(
 		login(top, "desk", [
-			role(top, "writer", { Item, Doc, Node }, { insert: ["Item", "Doc", "Node"] })
+			role(
+				top,
+				"writer",
+				{ Item, Doc, Node },
+				{ writes: { Item: "insert", Doc: "insert", Node: "insert" }, contexts: [], scope: {} }
+			)
 		])
 	)
 }
@@ -245,7 +250,12 @@ const installedOverUnion = (use: UnionUse): Result.Result<unknown, CompileError>
 	)
 	return installedAs(
 		login(top, "desk", [
-			role(top, "writer", { Item, Doc, Node }, { insert: ["Item", "Doc", "Node"] })
+			role(
+				top,
+				"writer",
+				{ Item, Doc, Node },
+				{ writes: { Item: "insert", Doc: "insert", Node: "insert" }, contexts: [], scope: {} }
+			)
 		])
 	)
 }
@@ -303,7 +313,12 @@ export const installedReaders = (
 		)
 		return installedAs(
 			login(top, "desk", [
-				role(top, "writer", { Item, Doc, Node }, { insert: ["Item", "Doc", "Node"] })
+				role(
+					top,
+					"writer",
+					{ Item, Doc, Node },
+					{ writes: { Item: "insert", Doc: "insert", Node: "insert" }, contexts: [], scope: {} }
+				)
 			])
 		)
 	}
@@ -319,7 +334,12 @@ export const installedReaders = (
 	)
 	return installedAs(
 		login(top, "desk", [
-			role(top, "writer", { Item, Doc, Node }, { insert: ["Item", "Doc", "Node"] })
+			role(
+				top,
+				"writer",
+				{ Item, Doc, Node },
+				{ writes: { Item: "insert", Doc: "insert", Node: "insert" }, contexts: [], scope: {} }
+			)
 		])
 	)
 }
@@ -400,7 +420,7 @@ const Roots = derived(
  * compiled, or the refusal it meets.
  */
 const installedOverWalk = (use: WalkUse): Result.Result<unknown, CompileError> => {
-	const writer = { insert: ["Part", "Level"] }
+	const writer = { writes: { Part: "insert", Level: "insert" }, contexts: [], scope: {} } as const
 	if (use === "a union's literal beside a channel-bound recursive import") {
 		const top = schema.extend(
 			[Parts],
@@ -465,7 +485,11 @@ const installedOverAdmission = (): Result.Result<unknown, CompileError> => {
 				top,
 				"writer",
 				{ Snapshot, SavedOn, SavedFirst },
-				{ insert: ["Snapshot", "SavedOn", "SavedFirst"] }
+				{
+					writes: { Snapshot: "insert", SavedOn: "insert", SavedFirst: "insert" },
+					contexts: [],
+					scope: {}
+				}
 			)
 		])
 	)
@@ -538,7 +562,12 @@ const installedOverGrants = (): Result.Result<unknown, CompileError> => {
 	const top = schema.extend([People], "LiteralHeadsGranted", [Granted], [])
 	return installedAs(
 		login(top, "desk", [
-			role(top, "writer", { Grant, PersonEmail }, { insert: ["Grant"], write: ["PersonEmail"] })
+			role(
+				top,
+				"writer",
+				{ Grant, PersonEmail },
+				{ writes: { Grant: "insert", PersonEmail: "write" }, contexts: [], scope: {} }
+			)
 		])
 	)
 }

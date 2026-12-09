@@ -932,7 +932,12 @@ const builtOf = (spec: SchemaSpec) => {
 		relations[r.name] = relationBuilder(r.name, fields, ["id"], [])
 	}
 	const value = schemaOf(spec.name, relations)
-	return { schema: value, server: login(value, "server", [role(value, "reader", value.relations)]) }
+	return {
+		schema: value,
+		server: login(value, "server", [
+			role(value, "reader", value.relations, { writes: {}, contexts: [], scope: {} })
+		])
+	}
 }
 
 /** The configuration of the model's schemas and their logins, as defineConfig builds it. */

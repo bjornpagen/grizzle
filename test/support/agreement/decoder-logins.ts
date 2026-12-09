@@ -32,7 +32,11 @@ const Shelf = schema("Shelf", [Item, Due], [])
 
 /** The login `name`'s role: every relation of Shelf whole, writing Item. */
 const clerk = (name: string) =>
-	role(Shelf, `${name}Clerk`, wholeEntriesOf(Shelf), { insert: ["Item"] })
+	role(Shelf, `${name}Clerk`, wholeEntriesOf(Shelf), {
+		writes: { Item: "insert" },
+		contexts: [],
+		scope: {}
+	})
 
 const items = query(Shelf).rule((r) => {
 	const { id } = v(Item, "item")

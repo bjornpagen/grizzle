@@ -597,7 +597,9 @@ export const changeTrip = (
 		const built = buildWSchema(schema, "Wo")
 		const { changes } = buildChangeSet(built.value, built.relations, group, c)
 		const writer = role(built.value, "writer", wholeEntriesOf(built.value), {
-			...wholeWritesOf(built.value)
+			writes: wholeWritesOf(built.value),
+			contexts: [],
+			scope: {}
 		})
 		const compiled = yield* Effect.result(
 			compiledLogin(
@@ -675,7 +677,9 @@ export const boundTrip = (
 			note("a vector written after it was bound")
 		}
 		const writer = role(Search, "writer", wholeEntriesOf(Search), {
-			...wholeWritesOf(Search)
+			writes: wholeWritesOf(Search),
+			contexts: [],
+			scope: {}
 		})
 		const compiled = yield* Effect.result(
 			compiledLogin(

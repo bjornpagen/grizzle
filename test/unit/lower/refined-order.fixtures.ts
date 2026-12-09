@@ -148,7 +148,11 @@ export const tagged = Object.freeze({
 const owned = owning(Refined)
 
 /** The reader of Refined whose login's workload serves the parameter's program. */
-const reader = role(Refined, "reader", wholeEntriesOf(Refined))
+const reader = role(Refined, "reader", wholeEntriesOf(Refined), {
+	writes: {},
+	contexts: [],
+	scope: {}
+})
 
 /**
  * The installation the queries are compiled over, as `grizzle generate` compiles it with a login whose workload serves

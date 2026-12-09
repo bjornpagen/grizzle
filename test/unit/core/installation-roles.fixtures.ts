@@ -74,17 +74,21 @@ const declaring = schema("Roles", [Item, doubled], [])
 /** Each schema's login over one role, `writer`, and over two, `writer` and `reader`. */
 const logins = {
 	plain: {
-		1: login(plain, "desk", [role(plain, "writer", wholeEntriesOf(plain))]),
+		1: login(plain, "desk", [
+			role(plain, "writer", wholeEntriesOf(plain), { writes: {}, contexts: [], scope: {} })
+		]),
 		2: login(plain, "desk", [
-			role(plain, "writer", wholeEntriesOf(plain)),
-			role(plain, "reader", wholeEntriesOf(plain))
+			role(plain, "writer", wholeEntriesOf(plain), { writes: {}, contexts: [], scope: {} }),
+			role(plain, "reader", wholeEntriesOf(plain), { writes: {}, contexts: [], scope: {} })
 		])
 	},
 	declaring: {
-		1: login(declaring, "desk", [role(declaring, "writer", wholeEntriesOf(declaring))]),
+		1: login(declaring, "desk", [
+			role(declaring, "writer", wholeEntriesOf(declaring), { writes: {}, contexts: [], scope: {} })
+		]),
 		2: login(declaring, "desk", [
-			role(declaring, "writer", wholeEntriesOf(declaring)),
-			role(declaring, "reader", wholeEntriesOf(declaring))
+			role(declaring, "writer", wholeEntriesOf(declaring), { writes: {}, contexts: [], scope: {} }),
+			role(declaring, "reader", wholeEntriesOf(declaring), { writes: {}, contexts: [], scope: {} })
 		])
 	}
 } as const

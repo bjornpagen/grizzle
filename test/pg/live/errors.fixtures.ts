@@ -58,7 +58,12 @@ export const notebook = (name: string) => {
 			.match(Session, { sub: author })
 			.find({ id, author, body })
 	})
-	const writer = role(base, "writer", { MyNote: mine }, { write: ["MyNote"], contexts: [Session] })
+	const writer = role(
+		base,
+		"writer",
+		{ MyNote: mine },
+		{ writes: { MyNote: "write" }, contexts: [Session], scope: {} }
+	)
 	const { MyNote } = writer.relations
 	const notes = query(writer).rule((r) => {
 		const { id, author, body } = v(MyNote, "mine")
@@ -68,7 +73,11 @@ export const notebook = (name: string) => {
 		const { id, author, body } = v(MyNote, "mine")
 		return r.match(MyNote, { id, author, body }).find({ id, tag: r.param("tag", Tag) })
 	})
-	const direct = role(base, "direct", wholeEntriesOf(base), { write: ["Note"] })
+	const direct = role(base, "direct", wholeEntriesOf(base), {
+		writes: { Note: "write" },
+		contexts: [],
+		scope: {}
+	})
 	return {
 		schema: base,
 		writer,

@@ -196,7 +196,7 @@ const caseLines = (stated: StatedShape, at: number): ReadonlyArray<string> => {
 		`export type Head${at} = Expect<Equals<HeadOf<typeof read${at}>, HeadOf<typeof q${at}>>>`,
 		`export type Immediate${at} = Expect<Equals<ImmediateHeadOf<typeof read${at}>, ImmediateHeadOf<typeof q${at}>>>`,
 		`export const write${at} = (rows: ReadonlyArray<HeadOf<typeof q${at}>>) => ChangeSet.empty(level${at}).insertAll(recordsFacts(level${at}, kept${at})(rows.map((row) => [${ownerValues(shape)}, row] as const)))`,
-		`export const Reader${at} = role(level${at}, "reader", wholeEntriesOf(level${at}))`,
+		`export const Reader${at} = role(level${at}, "reader", wholeEntriesOf(level${at}), { writes: {}, contexts: [], scope: {} })`,
 		`export const App${at} = login(level${at}, "app", [Reader${at}], { workload: [workload(Reader${at}, { read: read${at} })] })`,
 		`const strayNames${at} = { "${shape.books.name}": "Okay", nowhere: "Stray" } as const`,
 		"// @ts-expect-error -- refusal: records' names name only the query's attachments, each by its path",

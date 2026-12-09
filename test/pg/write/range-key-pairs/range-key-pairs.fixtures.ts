@@ -220,7 +220,7 @@ export const runPairs = (c: PairsCase, noteReached: (f: PairsFeature) => void) =
 		Effect.gen(function* () {
 			const fx = yield* installWrites(build("RangeKeyPairs"), "rangekeypairs", {
 				programs: {},
-				writes: { write: ["Stay"] },
+				writes: { Stay: "write" },
 				logins: () => []
 			})
 			const S: Schema = build(fx.installed.declared)

@@ -60,7 +60,12 @@ const above = schema.extend([declaring], "DerivedFacts_2", [], [])
 /** The writer over the declaring level, holding T and U whole, and its login: its one change member reads Rows at a
  * package. */
 const declaringLogin = () => {
-	const writer = role(declaring, "writer", { T, U }, { insert: ["T"] })
+	const writer = role(
+		declaring,
+		"writer",
+		{ T, U },
+		{ writes: { T: "insert" }, contexts: [], scope: {} }
+	)
 	const member = ChangeSet.empty(writer).read("rows", () =>
 		query(declaring).rule((r) => {
 			const { id, xValue, yValue } = v(Rows, "rows")
@@ -75,7 +80,12 @@ const declaringLogin = () => {
 /** The writer over the level above, holding T and U whole, and its login: its one change member reads Rows at a
  * package. */
 const aboveLogin = () => {
-	const writer = role(above, "writer", { T, U }, { insert: ["T"] })
+	const writer = role(
+		above,
+		"writer",
+		{ T, U },
+		{ writes: { T: "insert" }, contexts: [], scope: {} }
+	)
 	const member = ChangeSet.empty(writer).read("rows", () =>
 		query(above).rule((r) => {
 			const { id, xValue, yValue } = v(Rows, "rows")

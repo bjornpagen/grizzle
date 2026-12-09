@@ -76,7 +76,11 @@ export const runRefused = (shape: Shape, c: Case<EveryRefusedFeature>) =>
 	Effect.gen(function* () {
 		c.note(shape.length === 1 ? "one login" : "two logins")
 		const logins = Arr.map(shape, (count, l) => {
-			const writer = role(S, `writer${l}`, wholeEntriesOf(S), { insert: ["T"] })
+			const writer = role(S, `writer${l}`, wholeEntriesOf(S), {
+				writes: { T: "insert" },
+				contexts: [],
+				scope: {}
+			})
 			return login(S, `app${l}`, [writer], {
 				workload: [
 					workload(

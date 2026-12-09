@@ -81,7 +81,12 @@ export const compiledCase = (drawn: RosterCase): CompiledCase => {
 		"id"
 	])
 	const value = schema("Registry", [Graders, Graded], [])
-	const app = role(value, "app", { Graders, Graded }, { insert: ["Graded"] })
+	const app = role(
+		value,
+		"app",
+		{ Graders, Graded },
+		{ writes: { Graded: "insert" }, contexts: [], scope: {} }
+	)
 	const grade = changeSetOver.empty(app).insert(Graded, [])
 	const artifacts = succeeded(testArtifacts(value, testCompile), "the registry's artifacts")
 	const everyHandle = queryOver(value).rule((r: RuleValue) => {

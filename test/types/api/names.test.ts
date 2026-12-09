@@ -17,13 +17,26 @@ import { namesProgram } from "#test/types/api/names.ts"
  * inputs kept.
  */
 export const names = boxAgreement(finite(word(namesBox)), {
-	box: "every constructor that names a relation (relation, relation.generated, closed.ordered, closed.unordered, closed.relation, derived, and the dynamic door's five) by every spelling of its name: a literal, string, a union, a template, a helper's RelationName<N> and a helper's string",
+	box: "every constructor that names a relation (relation, relation.generated, closed.ordered, closed.unordered, closed.relation, derived, and the dynamic door's five) by every spelling of its name: a literal, string, a union, a template, a helper's RelationName<N> and a helper's string, and a full role over a root listing each of the dynamic door's",
 	situations: [],
 	notes: () => [],
 	program: namesProgram,
 	oracle: { kind: "specification", name: "the box's own typing of each name" },
 	kept: [],
 	kills: [
+		{
+			file: "packages/engine/src/types/schema/world.ts",
+			original:
+				"type UnknownNamesHeld<R> = { readonly [name: string]: Exclude<R, UnheldRelation> }",
+			replacement: "type UnknownNamesHeld<R> = { readonly [name: string]: R }",
+			why: "A full role's entries over a schema holding a relation of a name known only at run time keep its closed relations, which wholeEntriesOf drops and no role holds: the type of wholeEntriesOf over a root listing the dynamic door's closed relation holds it; the program fails."
+		},
+		{
+			file: "packages/engine/src/types/schema/world.ts",
+			original: "\t? { readonly [K in keyof Rs]: EntryCheck<Base, never, Rs[K], Declared> }\n",
+			replacement: "\t? { readonly [K in keyof Rs]: EntryCheck<Base, K, Rs[K], Declared> }\n",
+			why: "A role's entries of names known only at run time are held to their names at the types, each a key `string` no relation's literal name is: the full role over a root listing a relation of the dynamic door beside literal ones is refused; the program fails."
+		},
 		{
 			file: "packages/engine/src/types/schema/relation.ts",
 			original:

@@ -55,7 +55,12 @@ const beforeLibrary = (name: string): Version => {
 	const Held = relation("Held", { id: int4, value: Value }, ["id"])
 	const library = schema.extend([rootOf(name)], `${name}_1`, [Kind, Value, Held], [])
 	const app = schema.extend([library], `${name}_2`, [appRelation()], [])
-	const writer = role(app, "writer", { Held }, { insert: ["Held"] })
+	const writer = role(
+		app,
+		"writer",
+		{ Held },
+		{ writes: { Held: "insert" }, contexts: [], scope: {} }
+	)
 	return { schema: app, logins: [login(app, "desk", [writer])] }
 }
 
@@ -114,7 +119,12 @@ END
 	]
 	const library = schema.extend([rootOf(name)], `${name}_1`, [Kind, Value, Held, ...functions], [])
 	const app = schema.extend([library], `${name}_2`, [appRelation()], [])
-	const writer = role(app, "writer", { Held }, { insert: ["Held"] })
+	const writer = role(
+		app,
+		"writer",
+		{ Held },
+		{ writes: { Held: "insert" }, contexts: [], scope: {} }
+	)
 	const programs = {
 		held: ChangeSet.empty(writer).insert(Held, []),
 		all: query(writer).rule((r) => {
@@ -260,7 +270,12 @@ const exactArmOf = (name: string) => {
 		[]
 	)
 	const app = schema.extend([library], `${name}_2`, [appRelation()], [])
-	const writer = role(app, "writer", { Amounts }, { insert: ["Amounts"] })
+	const writer = role(
+		app,
+		"writer",
+		{ Amounts },
+		{ writes: { Amounts: "insert" }, contexts: [], scope: {} }
+	)
 	const programs = {
 		all: query(writer).rule((r) => {
 			const { id, amount } = v(Amounts, "a")

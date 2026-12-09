@@ -40,7 +40,12 @@ const Items = schema("UnitDeletes", [Item], [unit("Item", { id: int4 }), mutable
 
 /** The case's member over its own role, a role sitting in one login: Item deleted as `deletion` says. */
 const writerOf = (deletion: Deletion) => {
-	const writer = role(Items, "writer", { Item }, { write: ["Item"] })
+	const writer = role(
+		Items,
+		"writer",
+		{ Item },
+		{ writes: { Item: "write" }, contexts: [], scope: {} }
+	)
 	const empty = ChangeSet.empty(writer)
 	const { Item: written } = writer.relations
 	const every = query(writer).rule((r) => {

@@ -62,7 +62,11 @@ const shapeAt = (shape: Shape, name: string): GeneratedVersion => {
 	const base = schema(name, [shape === "plain" ? Note : Embedding], [])
 	return {
 		schema: base,
-		logins: [login(base, "server", [role(base, "reader", wholeEntriesOf(base))])],
+		logins: [
+			login(base, "server", [
+				role(base, "reader", wholeEntriesOf(base), { writes: {}, contexts: [], scope: {} })
+			])
+		],
 		declarations: noDeclarations
 	}
 }

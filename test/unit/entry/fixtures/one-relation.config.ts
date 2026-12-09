@@ -10,7 +10,11 @@ import pgDriver from "pg"
 const Slug = g.str.regex("^[a-z0-9-]{1,96}$")
 const Note = g.relation("Note", { slug: Slug, title: g.str.regex("^.{1,200}$", "su") }, ["slug"])
 const Notes = g.schema("Notes", [Note], [])
-const reader = g.role(Notes, "reader", g.wholeEntriesOf(Notes))
+const reader = g.role(Notes, "reader", g.wholeEntriesOf(Notes), {
+	writes: {},
+	contexts: [],
+	scope: {}
+})
 const Web = g.login(Notes, "web", [reader], { workload: [] })
 
 export default g.defineConfig({

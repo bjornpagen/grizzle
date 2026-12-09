@@ -64,7 +64,7 @@ const coached = query(base).rule((r) => {
 
 /** A coach, who writes sessions and their items of the children it is granted. */
 export const coach = role(base, "coach", wholeEntriesOf(base), {
-	write: ["TestSession", "ItemSession"],
+	writes: { TestSession: "write", ItemSession: "write" },
 	contexts: [Session],
 	scope: { Learner: coached }
 })

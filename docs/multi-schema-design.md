@@ -50,7 +50,11 @@ What main refuses today:
 ```ts
 // pantry: unchanged
 export const Qti = g.schema("Qti", { …, NodeKind, Package, Resource, … }, qtiLaws)
-export const Author = g.role(Qti, "author", g.wholeEntriesOf(Qti), { write: g.writableNamesOf(Qti) })
+export const Author = g.role(Qti, "author", g.wholeEntriesOf(Qti), {
+	writes: g.wholeWritesOf(Qti),
+	contexts: [],
+	scope: {}
+})
 export const AuthorApp = g.login(Qti, "author_app", [Author], { workload: [exportWork, importWork] })
 
 // EduLLM: the ledger's names are illustrative
@@ -83,7 +87,7 @@ export const Child = g.role(
 	Ledger,
 	"child",
 	{ ...g.wholeEntriesOf(Qti), Sitting: mySittings, Served: myServed, Answer: myAnswers, Grade: myGrades },
-	{ write: ["Sitting", "Served", "Answer", "Grade"] }
+	{ writes: { Sitting: "write", Served: "write", Answer: "write", Grade: "write" }, contexts: [], scope: {} }
 )
 export const LedgerApp = g.login(Ledger, "app", [Child], { workload: [childWork] })
 

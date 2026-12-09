@@ -131,7 +131,9 @@ export const policedLoginOf = ({ filter, write }: Drawn) => {
 					})
 	const relations = { Account, Grant, Item, T, Holder }
 	const admin = role(Policed, "admin", relations, {
-		insert: ["Account", "Grant", "Item", "Holder"]
+		writes: { Account: "insert", Grant: "insert", Item: "insert", Holder: "insert" },
+		contexts: [],
+		scope: {}
 	})
 	/** The numbers the session's user holds: the writer's scope owner where the filter is `scoped`. */
 	const held = q.rule((r) => {
@@ -139,23 +141,18 @@ export const policedLoginOf = ({ filter, write }: Drawn) => {
 		const { number } = v(Holder, "h")
 		return r.match(Session, { sub }).match(Holder, { clerk: sub, number }).find({ number })
 	})
-	/** `Mine` under the list `write` names, or Item inserted where the write copies the view's numbers. */
-	const lists: {
-		readonly insert: ReadonlyArray<"Mine" | "Item">
-		readonly write: ReadonlyArray<"Mine">
-	} =
+	/** `Mine` by the mode `write` names, or Item inserted where the write copies the view's numbers. */
+	const writes =
 		write === "insert"
-			? { insert: ["Mine"], write: [] }
+			? ({ Mine: "insert" } as const)
 			: write === "copy"
-				? { insert: ["Item"], write: [] }
-				: { insert: [], write: ["Mine"] }
+				? ({ Item: "insert" } as const)
+				: ({ Mine: "write" } as const)
 	const writer = role(
 		Policed,
 		"writer",
 		{ ...relations, Mine: mine },
-		filter === "scoped"
-			? { ...lists, contexts: [Session], scope: { Numbers: held } }
-			: { ...lists, contexts: [Session] }
+		{ writes, contexts: [Session], scope: filter === "scoped" ? { Numbers: held } : {} }
 	)
 	const stated = query(writer).rule((r) =>
 		r.find({

@@ -35,8 +35,8 @@ const programsNamed = (prefix: string): string =>
 /** Login i: its two roles, its two workloads and the login over them. */
 const loginOf = (
 	i: number
-): string => `export const Ra${i} = role(Top, "ra${i}", wholeEntriesOf(Top))
-export const Rb${i} = role(Top, "rb${i}", wholeEntriesOf(Top))
+): string => `export const Ra${i} = role(Top, "ra${i}", wholeEntriesOf(Top), { writes: {}, contexts: [], scope: {} })
+export const Rb${i} = role(Top, "rb${i}", wholeEntriesOf(Top), { writes: {}, contexts: [], scope: {} })
 export const wa${i} = workload(Ra${i}, { ${programsNamed("a")} })
 export const wb${i} = workload(Low, { ${programsNamed("b")} })
 export const L${i} = login(Top, "l${i}", [Ra${i}, Rb${i}], { workload: [wa${i}, wb${i}] })

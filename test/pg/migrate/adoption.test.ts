@@ -43,7 +43,12 @@ const box: Gen<Doing> = (s) => s.draw(element<Doing>(["resting", "acting"]))
 /** The installation under `name`: the login `desk` and its role `scribe`, which writes the notes. */
 const builtOf = (name: string) => {
 	const base = schema(name, [Note], [])
-	const scribe = role(base, "scribe", { Note }, { insert: ["Note"] })
+	const scribe = role(
+		base,
+		"scribe",
+		{ Note },
+		{ writes: { Note: "insert" }, contexts: [], scope: {} }
+	)
 	return { base, scribe, desk: login(base, "desk", [scribe]) }
 }
 

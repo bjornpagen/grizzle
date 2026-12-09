@@ -35,7 +35,7 @@ export const builtOf = (name: string) => {
 		const { k, v: x } = v(Kept, "kept")
 		return r.match(Kept, { k, v: x }).find({ k, v: x })
 	})
-	const viewer = role(top, "viewer", { Seen: rows })
+	const viewer = role(top, "viewer", { Seen: rows }, { writes: {}, contexts: [], scope: {} })
 	/** Every row of the role's query entry. */
 	const seen = query(viewer).rule((r) => {
 		const { k, v: x } = v(viewer.relations.Seen, "seen")

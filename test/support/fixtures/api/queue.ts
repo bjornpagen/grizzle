@@ -134,13 +134,20 @@ export type QueueNamed<N extends string> = Schema<
  */
 export const queueWorlds = (installed: QueueNamed<string>) => {
 	const worker = role(installed, "worker", wholeEntriesOf(installed), {
-		insert: ["Done", "Denied"],
-		write: ["Work", "Wanted", "Leased"]
+		writes: { Done: "insert", Denied: "insert", Work: "write", Wanted: "write", Leased: "write" },
+		contexts: [],
+		scope: {}
 	})
 	const enqueuer = role(installed, "enqueuer", wholeEntriesOf(installed), {
-		write: ["Work", "Wanted"]
+		writes: { Work: "write", Wanted: "write" },
+		contexts: [],
+		scope: {}
 	})
-	const operator = role(installed, "operator", wholeEntriesOf(installed), { insert: ["Seat"] })
+	const operator = role(installed, "operator", wholeEntriesOf(installed), {
+		writes: { Seat: "insert" },
+		contexts: [],
+		scope: {}
+	})
 	const m = installedQueueQueries(installed)
 	return {
 		worker,

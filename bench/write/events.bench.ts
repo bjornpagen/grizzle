@@ -106,7 +106,7 @@ export default defineGate({
 			const s = yield* Substrate
 			const fx = yield* installWrites(build("Events"), "benchevents", {
 				programs: {},
-				writes: { write: ["Member"] },
+				writes: { Member: "write" },
 				logins: () => []
 			})
 			const M = fx.table("Member")

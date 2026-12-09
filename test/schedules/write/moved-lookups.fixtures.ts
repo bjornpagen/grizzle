@@ -39,7 +39,11 @@ export const movedLookups = (name: string) => {
 		base,
 		"writer",
 		{ Account, Need, Gate, Latch },
-		{ insert: ["Need", "Gate", "Latch"], write: ["Account"] }
+		{
+			writes: { Need: "insert", Gate: "insert", Latch: "insert", Account: "write" },
+			contexts: [],
+			scope: {}
+		}
 	)
 	const mine = writer.relations
 	const bump = ChangeSet.empty(writer).insert(

@@ -55,7 +55,12 @@ export const digests = (name: string) => {
 			mutable(R)
 		]
 	)
-	const writer = role(base, "writer", { T, R, Gate }, { write: ["T", "R"], insert: ["Gate"] })
+	const writer = role(
+		base,
+		"writer",
+		{ T, R, Gate },
+		{ writes: { T: "write", R: "write", Gate: "insert" }, contexts: [], scope: {} }
+	)
 	const mine = writer.relations
 	const add = ChangeSet.empty(writer).insert(
 		mine.R,

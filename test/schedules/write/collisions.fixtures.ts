@@ -37,7 +37,12 @@ export const slotKey = key(on(Sitting, "slot"))
  * a query member reads back the sittings it added and the stored sittings it met, every field of each. */
 export const collisions = (name: string) => {
 	const base = schema(name, [Sitting, Gate], [slotKey])
-	const learner = role(base, "learner", { Sitting, Gate }, { insert: ["Sitting", "Gate"] })
+	const learner = role(
+		base,
+		"learner",
+		{ Sitting, Gate },
+		{ writes: { Sitting: "insert", Gate: "insert" }, contexts: [], scope: {} }
+	)
 	/** The sittings a call states as its relation parameter `sittings`, every field. */
 	const given = query(base).rule((r) => {
 		const rows = r.relation("sittings", {

@@ -201,12 +201,17 @@ export const ${value} = make${index}("N${index}")`,
 /**
  * What an admitted case keeps: its relation, listed in a level of its own beside Tag, whose containment reads the
  * root, leaves Tag's inputs its rows. A dynamic door's value keeps no name: its type's name is `string` whatever its
- * call is handed, so no schema's types key on it.
+ * call is handed, so no schema's types key on it; and a root listing it beside Item and Kind holds a full role, whose
+ * entries are wholeEntriesOf the root: the relations of every name, less any closed relation among them, which no role
+ * holds and wholeEntriesOf drops, its type (WholeEntriesOf) holding none.
  */
 const keptLines = (c: NameCase, index: number): ReadonlyArray<string> => {
 	if (doorOf(c.callee) === "dynamic") {
 		return [
-			`export const lost${index}: string extends (typeof c${index})["name"] ? true : false = true`
+			`export const lost${index}: string extends (typeof c${index})["name"] ? true : false = true`,
+			`export const D${index} = schema("D${index}", [Item, Kind, c${index}], [])`,
+			`export const full${index} = role(D${index}, "full", wholeEntriesOf(D${index}), { writes: {}, contexts: [], scope: {} })`,
+			`export const held${index}: [Extract<WholeEntriesOf<typeof D${index}>[string], { readonly kind: "closedRelation" }>] extends [never] ? true : false = true`
 		]
 	}
 	switch (c.spelling) {

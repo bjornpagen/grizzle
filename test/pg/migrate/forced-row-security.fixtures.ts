@@ -67,7 +67,7 @@ const versionOf = (name: string, law: boolean): Version => {
 		base,
 		"writer",
 		{ Mine: mine, Mark },
-		{ insert: ["Mine"], contexts: [Session] }
+		{ writes: { Mine: "insert" }, contexts: [Session], scope: {} }
 	)
 	return { schema: base, logins: [login(base, "desk", [writer])] }
 }

@@ -74,11 +74,15 @@ const revocationShape = (name: string): Shape => {
 		return r.match(Session, { sub }).match(CoachOf, { coach: sub, child }).find({ child })
 	})
 	const coach = role(base, "coach", wholeEntriesOf(base), {
-		insert: ["Note"],
+		writes: { Note: "insert" },
 		contexts: [Session],
 		scope: { Learner: coached }
 	})
-	const staff = role(base, "staff", wholeEntriesOf(base), { write: ["CoachOf"], insert: ["Tag"] })
+	const staff = role(base, "staff", wholeEntriesOf(base), {
+		writes: { CoachOf: "write", Tag: "insert" },
+		contexts: [],
+		scope: {}
+	})
 	const note = ChangeSet.empty(coach).insert(
 		coach.relations.Note,
 		query(coach).rule((r) =>

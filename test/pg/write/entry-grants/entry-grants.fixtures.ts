@@ -26,7 +26,12 @@ export const notesAt = (name: string) => {
 			.match(Session, { sub: author })
 			.find({ id, author, body })
 	})
-	const writer = role(base, "writer", { MyNote: mine }, { write: ["MyNote"], contexts: [Session] })
+	const writer = role(
+		base,
+		"writer",
+		{ MyNote: mine },
+		{ writes: { MyNote: "write" }, contexts: [Session], scope: {} }
+	)
 	return {
 		Note,
 		writer,

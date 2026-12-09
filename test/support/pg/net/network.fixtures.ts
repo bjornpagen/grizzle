@@ -84,8 +84,9 @@ export const campusAt = (name: string) => {
 		return r.match(Network, { id, network }).where(Net.contains(network, heldAddress)).find({ id })
 	})
 	const campus = role(base, "campus", wholeEntriesOf(base), {
-		...wholeWritesOf(base),
-		contexts: [Where, Origin]
+		writes: wholeWritesOf(base),
+		contexts: [Where, Origin],
+		scope: {}
 	})
 	return {
 		base,

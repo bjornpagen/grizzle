@@ -67,8 +67,18 @@ const loginOf = (c: Case) => {
 		[Item, Ref],
 		[unit("Id", { id: int4 }), mutable(Item), contained(on(Ref, "item"), on(Item, "id"))]
 	)
-	const app = role(base, "app", { Item, Ref }, { write: ["Item"], insert: ["Ref"] })
-	const direct = role(base, "direct", { Item, Ref }, { insert: ["Ref"] })
+	const app = role(
+		base,
+		"app",
+		{ Item, Ref },
+		{ writes: { Item: "write", Ref: "insert" }, contexts: [], scope: {} }
+	)
+	const direct = role(
+		base,
+		"direct",
+		{ Item, Ref },
+		{ writes: { Ref: "insert" }, contexts: [], scope: {} }
+	)
 	return login(base, "server", c.refs === "direct" ? [app, direct] : [app], {
 		workload: [
 			workload(app, {

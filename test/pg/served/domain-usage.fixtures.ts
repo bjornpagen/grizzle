@@ -59,7 +59,12 @@ const builtOf = (name: string) => {
 	)
 	const base = schema(name, [Tier, Note], [unit("Notes", { k: int4 }), mutable(Note)])
 	const Desk = context("Desk", { tier: closedId(Tier, undefined) })
-	const writer = role(base, "writer", { Note }, { write: ["Note"], contexts: [Desk] })
+	const writer = role(
+		base,
+		"writer",
+		{ Note },
+		{ writes: { Note: "write" }, contexts: [Desk], scope: {} }
+	)
 	const put = ChangeSet.empty(writer).put(
 		Note,
 		query(writer).rule((q) => {

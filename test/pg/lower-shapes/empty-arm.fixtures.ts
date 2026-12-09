@@ -180,11 +180,16 @@ const builtOf = (name: string) => {
 				.where(r.lt(w, 3))
 				.find({ kind, id, w })
 		})
-	const reader = role(base, "reader", {
-		Emptied: emptied,
-		EmptiedAll: emptiedAll,
-		Bounded: bounded
-	})
+	const reader = role(
+		base,
+		"reader",
+		{
+			Emptied: emptied,
+			EmptiedAll: emptiedAll,
+			Bounded: bounded
+		},
+		{ writes: {}, contexts: [], scope: {} }
+	)
 	const { Emptied, EmptiedAll, Bounded } = reader.relations
 	const emptiedAt = query(reader).rule((r) => {
 		const { kind, w } = v(Emptied, "e")

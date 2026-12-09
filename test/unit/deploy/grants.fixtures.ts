@@ -136,21 +136,33 @@ const built = (
 		const base = schema.extend([root], "Worlds_1", [Listing], [])
 		const reader =
 			v.reads === "A"
-				? role(base, "reader", { A })
+				? role(base, "reader", { A }, { writes: {}, contexts: [], scope: {} })
 				: v.reads === "AB"
-					? role(base, "reader", { A, B })
-					: role(base, "reader", { A, B, C })
+					? role(base, "reader", { A, B }, { writes: {}, contexts: [], scope: {} })
+					: role(base, "reader", { A, B, C }, { writes: {}, contexts: [], scope: {} })
 		const writer =
 			v.writes === "A"
-				? role(base, "writer", { A }, { insert: ["A"] })
+				? role(base, "writer", { A }, { writes: { A: "insert" }, contexts: [], scope: {} })
 				: v.writes === "all"
-					? role(base, "writer", { A, B, C }, { insert: ["A", "B", "C"] })
-					: role(base, "writer", { A, B })
+					? role(
+							base,
+							"writer",
+							{ A, B, C },
+							{ writes: { A: "insert", B: "insert", C: "insert" }, contexts: [], scope: {} }
+						)
+					: role(base, "writer", { A, B }, { writes: {}, contexts: [], scope: {} })
 		const desk = owned(login(base, "desk", [reader, writer]))
 		return {
 			base,
 			logins: v.second
-				? [desk, owned(login(base, "counter", [role(base, "clerk", { B })]))]
+				? [
+						desk,
+						owned(
+							login(base, "counter", [
+								role(base, "clerk", { B }, { writes: {}, contexts: [], scope: {} })
+							])
+						)
+					]
 				: [desk]
 		}
 	}
@@ -163,17 +175,34 @@ const built = (
 		})
 	)
 	const base = schema.extend([root], "Worlds_1", [Listing], [])
-	const reader = v.reads === "A" ? role(base, "reader", { A }) : role(base, "reader", { A, B })
+	const reader =
+		v.reads === "A"
+			? role(base, "reader", { A }, { writes: {}, contexts: [], scope: {} })
+			: role(base, "reader", { A, B }, { writes: {}, contexts: [], scope: {} })
 	const writer =
 		v.writes === "A"
-			? role(base, "writer", { A }, { insert: ["A"] })
+			? role(base, "writer", { A }, { writes: { A: "insert" }, contexts: [], scope: {} })
 			: v.writes === "all"
-				? role(base, "writer", { A, B }, { insert: ["A", "B"] })
-				: role(base, "writer", { A, B })
+				? role(
+						base,
+						"writer",
+						{ A, B },
+						{ writes: { A: "insert", B: "insert" }, contexts: [], scope: {} }
+					)
+				: role(base, "writer", { A, B }, { writes: {}, contexts: [], scope: {} })
 	const desk = owned(login(base, "desk", [reader, writer]))
 	return {
 		base,
-		logins: v.second ? [desk, owned(login(base, "counter", [role(base, "clerk", { B })]))] : [desk]
+		logins: v.second
+			? [
+					desk,
+					owned(
+						login(base, "counter", [
+							role(base, "clerk", { B }, { writes: {}, contexts: [], scope: {} })
+						])
+					)
+				]
+			: [desk]
 	}
 }
 

@@ -70,19 +70,23 @@ export const appendsAt = (name: string) => {
 		const { o, by } = v(Owner, "named")
 		return r.match(Owner, { o, by }).find({ key: o, author: by })
 	})
-	const writerOf = <const P extends OwnerPath, const N extends "Owner" | "MyOwner" | "Renamed">(
-		path: P,
-		owner: N
-	) =>
-		role(
-			base,
-			path,
-			{ Owner, Member, Sheet, Line, MyOwner: myOwners, Renamed: renamed },
-			{ insert: [owner, "Member", "Sheet", "Line"] }
-		)
-	const whole = writerOf("whole", "Owner")
-	const entry = writerOf("entry", "MyOwner")
-	const named = writerOf("renamed", "Renamed")
+	const entries = { Owner, Member, Sheet, Line, MyOwner: myOwners, Renamed: renamed }
+	const members = { Member: "insert", Sheet: "insert", Line: "insert" } as const
+	const whole = role(base, "whole", entries, {
+		writes: { Owner: "insert", ...members },
+		contexts: [],
+		scope: {}
+	})
+	const entry = role(base, "entry", entries, {
+		writes: { MyOwner: "insert", ...members },
+		contexts: [],
+		scope: {}
+	})
+	const named = role(base, "renamed", entries, {
+		writes: { Renamed: "insert", ...members },
+		contexts: [],
+		scope: {}
+	})
 	const wholeOwner = ChangeSet.empty(whole).insert(whole.relations.Owner, [])
 	const entryOwner = ChangeSet.empty(entry).insert(entry.relations.MyOwner, [])
 	const namedOwner = ChangeSet.empty(named).insert(named.relations.Renamed, [])

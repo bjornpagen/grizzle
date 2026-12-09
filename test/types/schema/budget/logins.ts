@@ -107,7 +107,7 @@ export const Top = schema.extend([Base], "LoginScaleQueries", [${Arr.join(
 			Arr.map(read, (m) => `key(on(D${m}, "id"))`),
 			", "
 		)}])
-export const Author = role(Top, "author", wholeEntriesOf(Top), wholeWritesOf(Top))
+export const Author = role(Top, "author", wholeEntriesOf(Top), { writes: wholeWritesOf(Top), contexts: [], scope: {} })
 export const reads = {
 ${Arr.join(Arr.map(read, readSource), ",\n")}
 }

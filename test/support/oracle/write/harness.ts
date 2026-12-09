@@ -1164,12 +1164,11 @@ type OfflineCompile = (changes: unknown) => EngineResult.Result<unknown, Compile
  * context: what settles a case's read-backs before its run is installed (`settledCase`).
  */
 export const offlineCompile = (built: WBuiltSchema): OfflineCompile => {
-	const writer = role(
-		built.value,
-		"writer",
-		wholeEntriesOf(built.value),
-		wholeWritesOf(built.value)
-	)
+	const writer = role(built.value, "writer", wholeEntriesOf(built.value), {
+		writes: wholeWritesOf(built.value),
+		contexts: [],
+		scope: {}
+	})
 	const prepared = EngineResult.flatMap(
 		parseRole(writer, SourceLoc("the write oracle's writer", [])),
 		(input) =>

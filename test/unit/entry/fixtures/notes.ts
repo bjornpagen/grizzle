@@ -28,8 +28,16 @@ export const published = g.query(Notes).rule((r) => {
 		.find({ slug, body })
 })
 
-const reader = g.role(Notes, "reader", g.wholeEntriesOf(Notes))
-const writer = g.role(Notes, "writer", g.wholeEntriesOf(Notes), g.wholeWritesOf(Notes))
+const reader = g.role(Notes, "reader", g.wholeEntriesOf(Notes), {
+	writes: {},
+	contexts: [],
+	scope: {}
+})
+const writer = g.role(Notes, "writer", g.wholeEntriesOf(Notes), {
+	writes: g.wholeWritesOf(Notes),
+	contexts: [],
+	scope: {}
+})
 
 export const Web = g.login(Notes, "web", [reader, writer], {
 	workload: [

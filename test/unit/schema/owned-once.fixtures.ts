@@ -67,8 +67,8 @@ const builtOf = (shape: Shape) => {
 	const schemas: Arr.NonEmptyReadonlyArray<AnySchema> = shape.extended ? [Base, Top] : [Base]
 	const viewer = shape.role
 		? shape.extended
-			? role(Top, "viewer", wholeEntriesOf(Top))
-			: role(Base, "viewer", wholeEntriesOf(Base))
+			? role(Top, "viewer", wholeEntriesOf(Top), { writes: {}, contexts: [], scope: {} })
+			: role(Base, "viewer", wholeEntriesOf(Base), { writes: {}, contexts: [], scope: {} })
 		: undefined
 	const levels: ReadonlyArray<unknown> = [...schemas, ...(viewer === undefined ? [] : [viewer])]
 	for (const level of levels) {

@@ -267,7 +267,11 @@ const schemaAt = (name: string, p: Plan, after: boolean) => {
  */
 const nextVersion = (name: string, p: Plan) => {
 	const value = schemaAt(name, p, true)
-	const reader = role(value, "reader", wholeEntriesOf(value))
+	const reader = role(value, "reader", wholeEntriesOf(value), {
+		writes: {},
+		contexts: [],
+		scope: {}
+	})
 	return { schema: value, login: login(value, "readers", [reader]) }
 }
 

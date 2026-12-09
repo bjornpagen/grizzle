@@ -22,7 +22,12 @@ const Blocked = relation("Blocked", { room: int4, who: int4 }, ["room", "who"])
  */
 const exclusionShape = (name: string) => {
 	const base = schema(name, [Booked, Blocked], [])
-	const desk = role(base, "desk", { Booked, Blocked }, { insert: ["Booked", "Blocked"] })
+	const desk = role(
+		base,
+		"desk",
+		{ Booked, Blocked },
+		{ writes: { Booked: "insert", Blocked: "insert" }, contexts: [], scope: {} }
+	)
 	const mine = desk.relations
 	const book = ChangeSet.empty(desk).insert(
 		mine.Booked,
@@ -67,7 +72,11 @@ const sittingShape = (name: string) => {
 		contained(on(Served, "sitting", "doc"), on(Sitting, "id", "doc")),
 		contained(on(Served, "doc", "pool"), on(Pool, "doc", "pool"))
 	])
-	const learner = role(base, "learner", relations, { insert: ["Pool", "Sitting", "Served"] })
+	const learner = role(base, "learner", relations, {
+		writes: { Pool: "insert", Sitting: "insert", Served: "insert" },
+		contexts: [],
+		scope: {}
+	})
 	const mine = learner.relations
 	const extend = ChangeSet.empty(learner).insert(
 		mine.Pool,
@@ -122,7 +131,12 @@ const Met = relation("Met", { who: int4, friend: int4 }, ["who", "friend"])
  */
 const meetingShape = (name: string) => {
 	const base = schema(name, [Came, Met], [])
-	const visitor = role(base, "visitor", { Came, Met }, { insert: ["Came", "Met"] })
+	const visitor = role(
+		base,
+		"visitor",
+		{ Came, Met },
+		{ writes: { Came: "insert", Met: "insert" }, contexts: [], scope: {} }
+	)
 	const mine = visitor.relations
 	const came = query(visitor).rule((r) => r.find({ who: r.param("who", int4) }))
 	const met = query(visitor).rule((r) =>

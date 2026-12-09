@@ -129,7 +129,12 @@ export const draftedSlot = Effect.gen(function* () {
 			: relation("Other", { id: int4 }, ["id"])
 		const declared: Record<string, AnyRelation | AnyClosed> = { Pair: pair, Sets, Other }
 		const base = schema(name, Rec.values(declared), [])
-		const writer = role(base, "writer", { Sets, Other }, { insert: ["Sets", "Other"] })
+		const writer = role(
+			base,
+			"writer",
+			{ Sets, Other },
+			{ writes: { Sets: "insert", Other: "insert" }, contexts: [], scope: {} }
+		)
 		return { schema: base, logins: [login(base, "desk", [writer])] }
 	}
 	const { m } = yield* installFirst("drafted_guard", (name) => ({
@@ -243,12 +248,22 @@ export const levelDropAfterDataStep = Effect.gen(function* () {
 		const base = rootOf(name)
 		const Sets = relation("Sets", { id: int4, members: bit(pair) }, ["id"])
 		const level = schema.extend([base], `${name}_lv`, [pair, Sets], [])
-		const writer = role(level, "writer", { Sets }, { insert: ["Sets"] })
+		const writer = role(
+			level,
+			"writer",
+			{ Sets },
+			{ writes: { Sets: "insert" }, contexts: [], scope: {} }
+		)
 		return { schema: level, logins: [login(level, "desk", [writer])] }
 	}
 	const rootAlone = (name: string): Version => {
 		const base = rootOf(name)
-		const writer = role(base, "writer", { Note }, { insert: ["Note"] })
+		const writer = role(
+			base,
+			"writer",
+			{ Note },
+			{ writes: { Note: "insert" }, contexts: [], scope: {} }
+		)
 		return { schema: base, logins: [login(base, "desk", [writer])] }
 	}
 	const { m } = yield* installFirst("level_guard", (name) => ({ version: levelled(name) }))

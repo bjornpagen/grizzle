@@ -69,6 +69,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { joined, jsonOf } from "#test/support/chunked.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { offlineOwner } from "#test/support/pg/cli/support.ts"
+import { writesOf } from "#test/support/role-writes.ts"
 import { file } from "#test/support/unit/cli/served-borrowed.fixtures.ts"
 
 const Session = relation("Session", { child: int4, stage: int4, test: int4 }, ["child", "stage"])
@@ -242,8 +243,12 @@ export const everyLoginsWritesAreCertifiedAgainstEveryLawOverTheRelationsTheyWri
 					"writer",
 					{ ...wholeEntriesOf(base), Mine: mine },
 					{
-						insert: [c.through === "entry" ? "Mine" : written.name, Note.name, Aside.name],
-						write: []
+						writes: writesOf(
+							[c.through === "entry" ? "Mine" : written.name, Note.name, Aside.name],
+							[]
+						),
+						contexts: [],
+						scope: {}
 					}
 				)
 				const programs = [
@@ -255,8 +260,9 @@ export const everyLoginsWritesAreCertifiedAgainstEveryLawOverTheRelationsTheyWri
 					})
 				]
 				const loader = role(base, "loader", wholeEntriesOf(base), {
-					insert: [written.name],
-					write: []
+					writes: { [written.name]: "insert" },
+					contexts: [],
+					scope: {}
 				})
 				const load = workload(loader, { load: ChangeSet.empty(loader).insert(written, []) })
 				const note = workload(writer, { note: ChangeSet.empty(writer).insert(Note, []) })

@@ -56,7 +56,12 @@ export const builtOf = (name: string) => {
 				.match(Org, { id: org, plan: open })
 				.find({ doc, org })
 		})
-	const reader = role(base, "reader", { Docs: docs }, { contexts: [Session] })
+	const reader = role(
+		base,
+		"reader",
+		{ Docs: docs },
+		{ writes: {}, contexts: [Session], scope: {} }
+	)
 	const { Docs } = reader.relations
 	/** The organization of Docs at the document `doc`. */
 	const docAt = query(reader).rule((r) => {

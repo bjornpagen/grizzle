@@ -487,6 +487,13 @@ export const judgedHeading = (
 				}
 			)
 		case "query entry":
-			return checkedIn(roleBuilder(Paints, "painter", { Swatch: swatches(fields) }))
+			return checkedIn(
+				roleBuilder(
+					Paints,
+					"painter",
+					{ Swatch: swatches(fields) },
+					{ writes: {}, contexts: [], scope: {} }
+				)
+			)
 	}
 }

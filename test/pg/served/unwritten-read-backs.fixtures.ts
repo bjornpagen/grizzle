@@ -86,7 +86,11 @@ const familyOf = (installed: FamilyNamed<string>) =>
  * packages/data/learning-commons logins.ts).
  */
 export const readerApp = (installed: FamilyNamed<string>) => {
-	const reader = role(installed, "reader", wholeEntriesOf(installed))
+	const reader = role(installed, "reader", wholeEntriesOf(installed), {
+		writes: {},
+		contexts: [],
+		scope: {}
+	})
 	return login(installed, "reader_app", [reader], {
 		workload: [
 			workload(reader, {

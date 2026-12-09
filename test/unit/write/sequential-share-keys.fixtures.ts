@@ -323,7 +323,17 @@ type CaseChange =
 /** The writes `change` compiles to, its login's role `runner` writing each stored relation. */
 const compiledOf = (change: CaseChange) => {
 	const runner = role(School, "runner", wholeEntriesOf(School), {
-		write: ["Account", "Clock", "Budget", "Win", "Stretch", "Bank", "Lap"]
+		writes: {
+			Account: "write",
+			Clock: "write",
+			Budget: "write",
+			Win: "write",
+			Stretch: "write",
+			Bank: "write",
+			Lap: "write"
+		},
+		contexts: [],
+		scope: {}
 	})
 	return Arr.map(
 		compiledMembers(

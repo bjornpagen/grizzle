@@ -104,7 +104,11 @@ export const nestingHolds = (c: NestCase, note: (feature: Feature) => void): Eff
 		const value = built.rename("Nest")
 		const inserted = insertedRelations(spec)
 		const change = insertAll(value, built, inserted)
-		const writer = role(value, "writer", wholeEntriesOf(value), wholeWritesOf(value))
+		const writer = role(value, "writer", wholeEntriesOf(value), {
+			writes: wholeWritesOf(value),
+			contexts: [],
+			scope: {}
+		})
 		const served = defined(
 			builtLogin(
 				login(value, "server", [writer], { workload: [workload(value, { [member]: change })] })

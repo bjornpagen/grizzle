@@ -27,8 +27,13 @@ const Note = relation("Note", { id: Id, n: int4 }, ["id"])
  */
 const builtOf = (name: string) => {
 	const base = schema(name, [Note], [])
-	const scribe = role(base, "scribe", { Note }, { insert: ["Note"] })
-	const reader = role(base, "reader", { Note })
+	const scribe = role(
+		base,
+		"scribe",
+		{ Note },
+		{ writes: { Note: "insert" }, contexts: [], scope: {} }
+	)
+	const reader = role(base, "reader", { Note }, { writes: {}, contexts: [], scope: {} })
 	return { base, scribe, reader, desk: login(base, "desk", [scribe, reader]) }
 }
 
@@ -43,7 +48,12 @@ const firstOf = (name: string): { readonly built: Built; readonly version: Versi
 /** The second version: `desk` with `reader` alone. */
 const secondOf = (name: string): Version => {
 	const base = schema(name, [Note], [])
-	return { schema: base, logins: [login(base, "desk", [role(base, "reader", { Note })])] }
+	return {
+		schema: base,
+		logins: [
+			login(base, "desk", [role(base, "reader", { Note }, { writes: {}, contexts: [], scope: {} })])
+		]
+	}
 }
 
 /** A role of the installation a session acts as. */

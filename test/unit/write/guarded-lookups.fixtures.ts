@@ -76,8 +76,16 @@ export const changeOf = (via: Via): ChangeSetValue =>
  * counter's lookup of `via` is one its write's guard reads again, a relation the counter never writes.
  */
 export const loginOf = (via: Via) => {
-	const counter = role(Shelved, "counter", wholeEntriesOf(Shelved), { insert: ["Seen"] })
-	const shelver = role(Shelved, "shelver", wholeEntriesOf(Shelved), { insert: ["Doc"] })
+	const counter = role(Shelved, "counter", wholeEntriesOf(Shelved), {
+		writes: { Seen: "insert" },
+		contexts: [],
+		scope: {}
+	})
+	const shelver = role(Shelved, "shelver", wholeEntriesOf(Shelved), {
+		writes: { Doc: "insert" },
+		contexts: [],
+		scope: {}
+	})
 	return login(Shelved, "shelves", [counter, shelver], {
 		workload: [
 			workload(counter, {

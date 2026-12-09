@@ -151,9 +151,14 @@ const loginOf = (c: Case): unknown => {
 				S,
 				"writer",
 				{ Owner: OwnerApart, Member: SlotApart },
-				{ write: [OWNER, MEMBER] }
+				{ writes: { [OWNER]: "write", [MEMBER]: "write" }, contexts: [], scope: {} }
 			)
-			const app = role(S, "app", { Member: SlotApart, Note }, { insert: ["Note"] })
+			const app = role(
+				S,
+				"app",
+				{ Member: SlotApart, Note },
+				{ writes: { Note: "insert" }, contexts: [], scope: {} }
+			)
 			const move = ChangeSet.empty(writer).put(writer.relations.Member, [])
 			const copy = ChangeSet.empty(app).insert(
 				app.relations.Note,
@@ -184,7 +189,7 @@ const loginOf = (c: Case): unknown => {
 						S,
 						"app",
 						{ Owner: OwnerApart, Member: SlotApart },
-						{ write: [OWNER, MEMBER] }
+						{ writes: { [OWNER]: "write", [MEMBER]: "write" }, contexts: [], scope: {} }
 					)
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
 					return login(S, "moves_app", [app], { workload: [workload(app, { move })] })
@@ -204,7 +209,7 @@ const loginOf = (c: Case): unknown => {
 						S,
 						"app",
 						{ Owner: OwnerApart, Member: TagApart },
-						{ write: [OWNER, MEMBER] }
+						{ writes: { [OWNER]: "write", [MEMBER]: "write" }, contexts: [], scope: {} }
 					)
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
 					return login(S, "moves_app", [app], { workload: [workload(app, { move })] })
@@ -224,7 +229,7 @@ const loginOf = (c: Case): unknown => {
 						S,
 						"app",
 						{ Owner: OwnerHeld, Member: SlotHeld },
-						{ write: [OWNER, MEMBER] }
+						{ writes: { [OWNER]: "write", [MEMBER]: "write" }, contexts: [], scope: {} }
 					)
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
 					return login(S, "moves_app", [app], { workload: [workload(app, { move })] })
@@ -244,7 +249,7 @@ const loginOf = (c: Case): unknown => {
 						S,
 						"app",
 						{ Owner: OwnerHeld, Member: TagHeld },
-						{ write: [OWNER, MEMBER] }
+						{ writes: { [OWNER]: "write", [MEMBER]: "write" }, contexts: [], scope: {} }
 					)
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
 					return login(S, "moves_app", [app], { workload: [workload(app, { move })] })
@@ -265,7 +270,7 @@ const loginOf = (c: Case): unknown => {
 						S,
 						"app",
 						{ Owner: OwnerTwiceApart, Member: TwiceApart },
-						{ write: [OWNER, MEMBER] }
+						{ writes: { [OWNER]: "write", [MEMBER]: "write" }, contexts: [], scope: {} }
 					)
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
 					return login(S, "moves_app", [app], { workload: [workload(app, { move })] })
@@ -286,7 +291,7 @@ const loginOf = (c: Case): unknown => {
 						S,
 						"app",
 						{ Owner: OwnerTwiceHeld, Member: TwiceHeld },
-						{ write: [OWNER, MEMBER] }
+						{ writes: { [OWNER]: "write", [MEMBER]: "write" }, contexts: [], scope: {} }
 					)
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
 					return login(S, "moves_app", [app], { workload: [workload(app, { move })] })

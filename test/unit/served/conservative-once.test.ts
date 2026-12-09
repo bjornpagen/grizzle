@@ -61,7 +61,7 @@ const Item = relation("Item", { id: int4, n: int4 }, ["id"])
 
 const Items = schema("conservative_once", [Item], [])
 
-const reader = role(Items, "reader", { Item })
+const reader = role(Items, "reader", { Item }, { writes: {}, contexts: [], scope: {} })
 
 /** The role's read of every Item. */
 const items = query(reader).rule((r) => {

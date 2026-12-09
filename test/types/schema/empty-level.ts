@@ -55,7 +55,8 @@ const boxCases: ReadonlyArray<EmptyLevelCase> = [
 	},
 	{
 		what: "a role's query entry over the empty level",
-		statement: 'role(App, "clock", { Tick: query(schema.empty).rule((r) => r.find({ at: 5n })) })',
+		statement:
+			'role(App, "clock", { Tick: query(schema.empty).rule((r) => r.find({ at: 5n })) }, { writes: {}, contexts: [], scope: {} })',
 		verdict: admitted
 	},
 	{
@@ -133,8 +134,8 @@ export const Hour = relation("Hour", { at: int8, bell: Name }, ["at", "bell"])
 export const Base = schema("Base", [Want], [])
 export const Thin = schema.extend([Base], "Thin", [], [])
 export const App = schema.extend([Thin], "App", [fragment([Hour], [])], [])
-export const Den = role(App, "den", { Hour }, { insert: ["Hour"] })
-export const Full = role(App, "full", { Want, Hour }, { insert: ["Want", "Hour"] })
+export const Den = role(App, "den", { Hour }, { writes: { Hour: "insert" }, contexts: [], scope: {} })
+export const Full = role(App, "full", { Want, Hour }, { writes: { Want: "insert", Hour: "insert" }, contexts: [], scope: {} })
 export const hourOf = query(schema.empty).rule((r) => r.find({ at: r.param("at", int8), bell: r.param("bell", Name) }))
 export const wantOf = query(Base).rule((r) => { const { batch, size } = v(Want, "want"); return r.match(Want, { batch, size }).find({ batch, size }) })
 export const thinWant = query(Thin).rule((r) => { const { batch, size } = v(Want, "want"); return r.match(Want, { batch, size }).find({ batch, size }) })

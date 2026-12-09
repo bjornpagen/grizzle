@@ -39,7 +39,12 @@ export const builtOf = (name: string) => {
 			.where(r.not(Session, { barred: no }))
 			.find({ no, v: value })
 	})
-	const visitor = role(base, "visitor", { Mine: mine }, { contexts: [Session] })
+	const visitor = role(
+		base,
+		"visitor",
+		{ Mine: mine },
+		{ writes: {}, contexts: [Session], scope: {} }
+	)
 	const { Mine } = visitor.relations
 	/** The visit of Mine at the number `no`. */
 	const mineAt = query(visitor).rule((r) => {

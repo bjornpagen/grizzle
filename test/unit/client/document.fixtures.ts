@@ -16,9 +16,13 @@ import { firstCodes } from "#test/support/unit/live/openapi.fixtures.ts"
 const Item = relation("Item", { id: Id, n: int4 }, ["id"])
 const Shop = schema("Shop", [Item], [])
 const Session = context("Session", { sub: Id })
-const clerk = role(Shop, "clerk", wholeEntriesOf(Shop))
-const owner = role(Shop, "owner", wholeEntriesOf(Shop), { contexts: [Session] })
-const idle = role(Shop, "idle", wholeEntriesOf(Shop))
+const clerk = role(Shop, "clerk", wholeEntriesOf(Shop), { writes: {}, contexts: [], scope: {} })
+const owner = role(Shop, "owner", wholeEntriesOf(Shop), {
+	writes: {},
+	contexts: [Session],
+	scope: {}
+})
+const idle = role(Shop, "idle", wholeEntriesOf(Shop), { writes: {}, contexts: [], scope: {} })
 /** The clerk's read, `items`: every item, live. */
 export const clerkItems = query(clerk).rule((r) => {
 	const { id, n } = v(clerk.relations.Item, "item")

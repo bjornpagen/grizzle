@@ -1,8 +1,8 @@
 /**
- * Roles that write each relation under the list its mode names, `role(base, name, entries, { insert, write })`
+ * Roles that write each relation by its mode, `role(base, name, entries, { writes, contexts, scope })`
  * (schema/world.ts admitRole, physical/ddl/roles.ts grantedPrivileges, write/program/insert-only.ts), over generated
  * worlds: two roles, each writing each relation whole, through a query entry holding every row, or not at all, each
- * written relation under its insert list or its write list, over a counted family with a fold and an ordered one, each
+ * written relation by insert or by write, over a counted family with a fold and an ordered one, each
  * owner and the counted member mutable or not, and a ChangeSet of drawn members over one of the roles.
  *
  * - **The declaration:** a role names a closed relation under its write list exactly when its ownership refuses it,

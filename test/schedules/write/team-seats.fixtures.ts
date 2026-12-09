@@ -39,7 +39,12 @@ const seats = (squad: boolean) => (name: string) => {
 			contained(on(Seat, "crew"), on(Team, "team"))
 		]
 	)
-	const writer = role(base, "writer", { Team, Seat, Gate }, { insert: ["Team", "Seat", "Gate"] })
+	const writer = role(
+		base,
+		"writer",
+		{ Team, Seat, Gate },
+		{ writes: { Team: "insert", Seat: "insert", Gate: "insert" }, contexts: [], scope: {} }
+	)
 	const mine = writer.relations
 	const counted = query(writer).rule((r) => {
 		const { id } = v(mine.Seat, "seat")

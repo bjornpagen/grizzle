@@ -113,7 +113,7 @@ const probeLines = (site: Site, i: number): ReadonlyArray<string> => {
 			]
 		case "db":
 			return [
-				`export const role${i} = role(S${i}, "r${i}", wholeEntriesOf(S${i}))`,
+				`export const role${i} = role(S${i}, "r${i}", wholeEntriesOf(S${i}), { writes: {}, contexts: [], scope: {} })`,
 				`export const put${i} = ChangeSet.empty(S${i}).insert(Item, [])`,
 				`export const served${i} = workload(S${i}, { put${i} })`,
 				`export declare const db${i}: Db<typeof role${i}, typeof served${i}.programs>`,

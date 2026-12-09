@@ -529,7 +529,7 @@ export const builtOf = (name: string, m: Model, declaration: Declaration): Built
 	const stored: Record<string, AnyRelation> = { R }
 	const declared: Record<string, AnyRelation | AnyClosed> = { Tier, Weight, Pair, ...stored }
 	const base = schema(name, Rec.values(declared), [])
-	const writer = role(base, "writer", stored, { insert: ["R"] })
+	const writer = role(base, "writer", stored, { writes: { R: "insert" }, contexts: [], scope: {} })
 	return { version: { schema: base, logins: [login(base, "desk", [writer])] }, writer }
 }
 

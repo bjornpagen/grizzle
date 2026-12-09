@@ -29,7 +29,12 @@ export const postsAt = (name: string) => {
 		const { id, by } = v(Post, "post")
 		return r.match(Post, { id, by }).match(Session, { sub: by }).find({ id })
 	})
-	const author = role(base, "author", { MyPost: mine }, { insert: ["MyPost"], contexts: [Session] })
+	const author = role(
+		base,
+		"author",
+		{ MyPost: mine },
+		{ writes: { MyPost: "insert" }, contexts: [Session], scope: {} }
+	)
 	/** Every post of the session's subject, through the entry. */
 	const myPosts = query(author).rule((r) => {
 		const { id } = v(author.relations.MyPost, "mine")

@@ -67,7 +67,12 @@ const loginOf = (k: number) => {
 		)
 	)
 	const base = schema("Guarded", [T, U], keys)
-	const writer = role(base, "writer", { T, U }, { insert: ["T", "U"] })
+	const writer = role(
+		base,
+		"writer",
+		{ T, U },
+		{ writes: { T: "insert", U: "insert" }, contexts: [], scope: {} }
+	)
 	const load = ChangeSet.empty(writer).insert(writer.relations.U, []).insert(writer.relations.T, [])
 	return {
 		base,

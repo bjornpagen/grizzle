@@ -103,8 +103,8 @@ const built = (use: Use) => {
 		statements
 	)
 	return login(s, "desk", [
-		role(s, "writer", { Links }, { insert: ["Links"] }),
-		role(s, "reader", { Links }, { write: [] })
+		role(s, "writer", { Links }, { writes: { Links: "insert" }, contexts: [], scope: {} }),
+		role(s, "reader", { Links }, { writes: {}, contexts: [], scope: {} })
 	])
 }
 

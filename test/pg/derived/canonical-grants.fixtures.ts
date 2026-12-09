@@ -44,9 +44,9 @@ export const builtOf = (name: string) => {
 		return r.match(Linked, { doc, at, v: x }).find({ doc, at, v: x })
 	})
 	/** Every relation of the base whole: it sees the join's places and notes whole, and reads Linked in full. */
-	const full = role(top, "full", { Doc, Note, Link })
+	const full = role(top, "full", { Doc, Note, Link }, { writes: {}, contexts: [], scope: {} })
 	/** The places and the links whole, the notes not at all: it sees the join's notes nowhere. */
-	const partial = role(top, "partial", { Doc, Link })
+	const partial = role(top, "partial", { Doc, Link }, { writes: {}, contexts: [], scope: {} })
 	return {
 		schema: top,
 		full,

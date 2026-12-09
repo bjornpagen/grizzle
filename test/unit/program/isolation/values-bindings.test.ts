@@ -193,12 +193,17 @@ const loginOf = (write: Write) => {
 			.match(Doc, { id: doc, org })
 			.find({ no, doc, author: sub })
 	})
-	const admin = role(Notes, "admin", { Doc, Note }, { write: ["Doc", "Note"] })
+	const admin = role(
+		Notes,
+		"admin",
+		{ Doc, Note },
+		{ writes: { Doc: "write", Note: "write" }, contexts: [], scope: {} }
+	)
 	const member = role(
 		Notes,
 		"member",
 		{ Doc, Note, MyNote: myNote },
-		{ insert: [], write: ["MyNote"] as const, contexts: [Session, Tenant] }
+		{ writes: { MyNote: "write" }, contexts: [Session, Tenant], scope: {} }
 	)
 	const stated = query(member).rule((r) =>
 		r.find({

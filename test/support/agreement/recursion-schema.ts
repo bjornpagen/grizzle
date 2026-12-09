@@ -11,4 +11,8 @@ const Kind = closed.ordered("Kind", ["Leaf", "Inner"])
 export const Edge = relation("Edge", { from: Id, to: Id }, ["from", "to"])
 export const Node = relation("Node", { id: Id, rank: int4, kind: closedId(Kind) }, ["id"])
 export const Graph = schema("Graph", [Kind, Edge, Node], [])
-export const Reader = role(Graph, "reader", wholeEntriesOf(Graph))
+export const Reader = role(Graph, "reader", wholeEntriesOf(Graph), {
+	writes: {},
+	contexts: [],
+	scope: {}
+})

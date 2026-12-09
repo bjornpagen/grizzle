@@ -242,7 +242,12 @@ export const taskCalled = query(Work).rule((r) => {
 })
 
 /** A role of Work reading no context, and the login that holds it. */
-const Reader = role(Work, "reader", { Tier, Account, Task })
+const Reader = role(
+	Work,
+	"reader",
+	{ Tier, Account, Task },
+	{ writes: {}, contexts: [], scope: {} }
+)
 export const PlainLogin = login(Work, "plain", [Reader])
 
 /** A program over the base matching Org: an account of the claimed organisation, which a role declaring Org runs. */
@@ -258,5 +263,10 @@ export const accountSession = query(Work).rule((r) => {
 })
 
 /** A role of Work whose Task entry reads Session, which it declares, and the login that holds it. */
-const Member = role(Work, "member", { Tier, Account, Task: taskSession }, { contexts: [Session] })
+const Member = role(
+	Work,
+	"member",
+	{ Tier, Account, Task: taskSession },
+	{ writes: {}, contexts: [Session], scope: {} }
+)
 export const WebLogin = login(Work, "web", [Member])

@@ -54,8 +54,8 @@ export const ${p}Mine = query(${p}).rule((r) => {
 	const { o, by } = v(Owner, "mine")
 	return r.match(Session, { sub: by }).match(Owner, { o, by }).find({ o })
 })
-export const ${p}Whole = role(${p}, "whole", ${entries}, { contexts: [Session], insert: ["Owner", "Member", "Sheet", "Line"] })
-export const ${p}Entry = role(${p}, "entry", ${entries}, { contexts: [Session], insert: ["MyOwner", "Member", "Sheet", "Line"] })
+export const ${p}Whole = role(${p}, "whole", ${entries}, { writes: { Owner: "insert", Member: "insert", Sheet: "insert", Line: "insert" }, contexts: [Session], scope: {} })
+export const ${p}Entry = role(${p}, "entry", ${entries}, { writes: { MyOwner: "insert", Member: "insert", Sheet: "insert", Line: "insert" }, contexts: [Session], scope: {} })
 `,
 		"\n"
 	)

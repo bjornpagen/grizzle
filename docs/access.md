@@ -11,20 +11,19 @@ Three declarations, all in the example:
   bool, the integer types, domains over them, and closed ids, whose claim is a handle's name. An absent claim
   object is no row, and a verified payload that is not an object is refused at stage `token` (`PayloadRefused`),
   whatever contexts the role reads. No rule reads a context, and no ChangeSet writes one.
-- **`role(schema, name, entries, { insert?, write?, contexts?, scope? })`**: what one kind of user sees. An
-  entry is a table of the schema, whole, or a query over it.
-  Each entry the role writes is listed under the mode it writes that table by, each table once across the two lists (a
-  name listed twice is a type error): `insert` the entries it only adds to, where it holds INSERT and SELECT and no
-  UPDATE or DELETE, and `write` the open ones it changes, each over a table declared `mutable` inside a unit, where it
-  holds UPDATE and DELETE as well. A closed table under `write` is a type error for a whole entry and
-  `RoleRefused` (`writeClosed`) for any. So one role puts an open table and inserts into closed ones in one commit,
-  holding UPDATE and DELETE on the open table alone. A ChangeSet of it that deletes from or puts an entry of its
-  `insert` list, or adds an open member of its `insert` list to a mutable owner's family, which updates the owner's
-  count, is `OutsideRole` (`insert`) when it compiles, naming the table and the operation. `contexts` lists the contexts it
-  declares ([Contexts of a role](#contexts-of-a-role)), and `scope` the units its claims bind
-  ([The scope of a role](#the-scope-of-a-role)). A role is no schema: `role`, `login`, `schema.extend`,
-  `wholeEntriesOf`, `wholeWritesOf`, `writableNamesOf`, `lawsOf` and `lawsByStatement` take a schema, and a role
-  passed to one is a type error.
+- **`role(schema, name, entries, { writes, contexts, scope })`**: what one kind of user sees. An entry is a table of
+  the schema, whole, or a query over it. Each member of the last argument is stated, `{}` or `[]` for none. `writes`
+  takes each entry the role writes, by name, to the mode it writes that table by, so a table is written one way:
+  `"insert"` for an entry it only adds to, where it holds INSERT and SELECT and no UPDATE or DELETE, and `"write"` for
+  an open one it changes, over a table declared `mutable` inside a unit, where it holds UPDATE and DELETE as well. A
+  closed table under `"write"` is a type error for a whole entry and `RoleRefused` (`writeClosed`) for any. So one role
+  puts an open table and inserts into closed ones in one commit, holding UPDATE and DELETE on the open table alone. A
+  ChangeSet of it that deletes from or puts an entry it writes by `"insert"`, or adds an open member it writes by
+  `"insert"` to a mutable owner's family, which updates the owner's count, is `OutsideRole` (`insert`) when it
+  compiles, naming the table and the operation. `contexts` lists the contexts it declares ([Contexts of a
+  role](#contexts-of-a-role)), and `scope` the units its claims bind ([The scope of a role](#the-scope-of-a-role)). A
+  role is no schema: `role`, `login`, `schema.extend`, `wholeEntriesOf`, `wholeWritesOf`, `writableNamesOf`, `lawsOf`
+  and `lawsByStatement` take a schema, and a role passed to one is a type error.
 - **`login(schema, name, roles, { workload? })`**: one PostgreSQL user and one pool for some roles of one schema,
   owning their workloads, each over the schema, a schema it extends, or one of the login's roles. Every role is in
   exactly one login, under a name other than the login's, and is reached through it by name, `Web.roles.member`. Two
@@ -39,30 +38,31 @@ Roles:
   role a view evaluates it on included. Its keys are the ones its query provably has.
 - **A role declares no rules**: the schema's rules hold, whoever writes.
 - **A role that writes a family's member** reads what grizzle reads of the owner to fill the family and, when the owner
-  is mutable and the role writes the member in full (a closed member by `insert`, the one way it is written, an open
-  one by `write`), changes that family's drawn count and accumulated ends on it, and nothing else of the owner unless
-  `write` lists the owner too: `role(Credits, "metering", wholeEntriesOf(Credits), { insert: ["Debit"] })` spends
-  grants and edits no grant's amount. An open member under `insert` is only added to: its role holds nothing of the
-  owner beyond its reads, so it adds members only beside their owner's insertion.
+  is mutable and the role writes the member in full (a closed member by `"insert"`, the one way it is written, an open
+  one by `"write"`), changes that family's drawn count and accumulated ends on it, and nothing else of the owner unless
+  it writes the owner by `"write"` too: `role(Credits, "metering", wholeEntriesOf(Credits), { writes: { Debit:
+  "insert" }, contexts: [], scope: {} })` spends grants and edits no grant's amount. An open member written by
+  `"insert"` is only added to: its role holds nothing of the owner beyond its reads, so it adds members only beside
+  their owner's insertion.
 - **A roster among a role's entries has no view:** every query reads its handles as codes.
-- **A full role** is `role(S, name, wholeEntriesOf(S), wholeWritesOf(S))`. `wholeEntriesOf(S)` is every
-  table of every level of `S`, whole, under its own name, except the closed relations, which every role reads and none
-  holds as an entry. `writableNamesOf(S)` names, in the schema's order, every table a role writes whole: all but the
-  rosters, the closed relations and the derived tables. `wholeWritesOf(S)` lists them as `S` declares each: `insert`
-  every closed table, `write` every `mutable` one. Their types are exactly these, so `wholeEntriesOf` never
-  holds a closed relation and `wholeWritesOf` never lists a table its list refuses. A role that holds every table
-  whole, such as `role(Blog, "staff", wholeEntriesOf(Blog))`, also runs every query and ChangeSet over the schema
-  itself, such as `postPage`. So does a role over a higher level for each level below it whose every table, and every
-  table below it, it holds whole: a role over `Ledger` holding `wholeEntriesOf(Qti)` runs every query over `Qti`
+- **A full role** is `role(S, name, wholeEntriesOf(S), { writes: wholeWritesOf(S), contexts: [], scope: {} })`.
+  `wholeEntriesOf(S)` is every table of every level of `S`, whole, under its own name, except the closed relations,
+  which every role reads and none holds as an entry. `writableNamesOf(S)` names, in the schema's order, every table a
+  role writes whole: all but the rosters, the closed relations and the derived tables. `wholeWritesOf(S)` takes each
+  of them to its mode as `S` declares it: `"insert"` every closed table, `"write"` every `mutable` one. Their types are
+  exactly these, so `wholeEntriesOf` never holds a closed relation and `wholeWritesOf` never writes a table by a mode
+  the role refuses. A role that holds every table whole, such as `role(Blog, "staff", wholeEntriesOf(Blog), { writes:
+  {}, contexts: [], scope: {} })`, also runs every query and ChangeSet over the schema itself, such as `postPage`. So
+  does a role over a higher level for each level below it whose every table, and every table below it, it holds whole: a role over `Ledger` holding `wholeEntriesOf(Qti)` runs every query over `Qti`
   ([Levels](schema.md#levels)). A role with a scope runs them over its world, each member of a unit its claims bind at the keys
   they name alone ([The scope of a role](#the-scope-of-a-role)).
 - **`Refused`**, when you build the role, is a whole entry under another name than its table's, or not the schema's
   own, a whole entry of a live derived table, or a query entry over a role or over any schema but the role's and those
   it extends: the rules the type errors name, in their words.
 - **`RoleRefused`**, when you build the role, names the rule it breaks: a query entry reading a table the schema
-  lacks, or with parameters, nested results, vector search or an `orderBy` without `take`; an `insert` or a `write`
-  naming no entry of the role, a roster, a derived table or an unwritable query entry, or two entries over one table
-  across both lists (`writeTwice`); or a `write` naming an entry over a closed table (`writeClosed`).
+  lacks, or with parameters, nested results, vector search or an `orderBy` without `take`; `writes` naming no entry
+  of the role, a roster, a derived table or an unwritable query entry, or two entries over one table (`writeTwice`); or
+  an entry over a closed table written by `"write"` (`writeClosed`).
 
 **Installed names come from the values.** `roleNameOf(Web, roleSpace(connection.rolePrefix))` is a login's PostgreSQL role in the
 installation `connection` names: the one its pool logs in as, a password is set on and `rds_iam` is granted to.
@@ -98,8 +98,8 @@ role, one that declares no token context too, is the `Db`'s expiry, which ends e
 where `exp` is anything else, and `PayloadRefused` where the payload is no object or reading its top level throws.
 
 **Queries for a role are written over the role.** `query(MemberBlog)` and `ChangeSet.empty(MemberBlog)` see only what
-`member` does, write only the entries in its `insert` and `write` lists, an entry of its `insert` list by insertion
-alone, and match only the contexts it declares. Anything else is a
+`member` does, write only the entries its `writes` take, an entry it writes by `"insert"` by insertion alone, and
+match only the contexts it declares. Anything else is a
 type error, and another context, from a caller the types don't reach, is refused before any SQL.
 
 ### Contexts of a role
@@ -112,8 +112,8 @@ without `o` has no `Org` row); an `attested(...)` from the facts the server itse
 declares an attested one. Every query entry of the role, and every program on a `Db` of it, matches only the contexts it
 declares, and nothing else makes a context available:
 
-- **A program over the schema matches them on a full role.** `role(Blog, "staff", wholeEntriesOf(Blog), {
-  ...wholeWritesOf(Blog), contexts: [Session] })` runs every query and ChangeSet over `Blog` itself, those matching
+- **A program over the schema matches them on a full role.** `role(Blog, "staff", wholeEntriesOf(Blog), { writes:
+  wholeWritesOf(Blog), contexts: [Session], scope: {} })` runs every query and ChangeSet over `Blog` itself, those matching
   `Session` among them, so one program serves every role that declares what it matches and needs no copy written over
   each role.
 - **A query entry matching a context the role does not declare** is a type error naming the rule, and
@@ -151,8 +151,8 @@ const learners = g.query(Sittings).rule((r) => {
 })
 
 export const Student = g.role(Sittings, "student", g.wholeEntriesOf(Sittings), {
+	writes: studentWrites,
 	contexts: [Session],
-	insert: studentInsertNames,
 	scope: { Learner: learners }
 })
 
@@ -204,12 +204,12 @@ policy on the claims could hold them.
 
 ### Writing through a role
 
-A query entry in `insert` or `write` is writable when it has one rule, all its columns come straight from one table, every column
+A query entry a role writes is writable when it has one rule, all its columns come straight from one table, every column
 of that table it leaves out, a key column included, is fixed by the query to a constant or a claim, and every other
 match only filters. A field the table's family draws (a count, an end, an index, a tree's start) is the exception: the
 entry holds it among its columns, or leaves it out unfixed. `myPosts` qualifies: its columns come from `Post`, and the
-token fixes `author` and `org`. An `insert` or a `write` naming any other query entry is `RoleRefused` (`writeUnwritable`),
-with the reason.
+token fixes `author` and `org`. Writes naming any other query entry are `RoleRefused` (`writeUnwritable`), with the
+reason.
 
 - **An insert fills the fixed columns.** A row the query could never return (a filter it fails, an absent claim) is
   the error `outsideWorld`.
@@ -281,7 +281,7 @@ it is, read offline from the committed snapshot. PostgreSQL answers:
 | SQLSTATE            | When                                                                                                                                                         |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 42501               | a table outside the role; a row its filter refuses; an UPDATE of a closed table, or a DELETE of one through a role, or an UPDATE through a query entry of a column outside it, in a key or fixed by a claim |
-| 42501               | an UPDATE or a DELETE of a table the role writes only through an entry of its `insert` list, beyond the columns its families' upkeep updates (below) |
+| 42501               | an UPDATE or a DELETE of a table the role writes only through an entry it writes by `"insert"`, beyond the columns its families' upkeep updates (below) |
 | 42501               | `SET ROLE` to another login's role or the owner; `SET SESSION AUTHORIZATION` to anyone but the login; a call of another role's filter or probe function |
 | 22023               | `SET ROLE` or `SET SESSION AUTHORIZATION` to a role that does not exist                                                                                      |
 | 23502               | a NULL in a column, such as one an INSERT leaves out that is not generated (every column a writer supplies is NOT NULL, a family's hidden ones included); a generated field whose term has no value at the row, a closed read at a key its relation holds no row at; each reported by its table and column alone |
@@ -430,20 +430,19 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
   reaches its table through the column's domain, which judges it there.
 - SELECT on the whole view of each table it holds whole and on each of its query entries' views, and on no other view
   and no stored derived table. USAGE on a schema only resolves its names: every view's own grants decide who reads it.
-- On a table it writes through a whole entry of its `insert` list: SELECT and INSERT. Of its `write` list, which names
-  only a mutable table: SELECT, INSERT, UPDATE and DELETE.
+- On a table it writes through a whole entry by `"insert"`: SELECT and INSERT. By `"write"`, which writes only a
+  mutable table: SELECT, INSERT, UPDATE and DELETE.
 - On a table it writes through a query entry: column SELECT on every column and column INSERT on every column but a
-  generated one, with the hidden columns grizzle fills for it; by its `write` list, DELETE and column UPDATE on each of
-  the entry's columns outside every key that its table's family does not draw, no claim fixes directly and PostgreSQL
-  does not generate; by its
-  `insert` list, neither. Never table-level SELECT, INSERT or UPDATE.
+  generated one, with the hidden columns grizzle fills for it; by `"write"`, DELETE and column UPDATE on each of the
+  entry's columns outside every key that its table's family does not draw, no claim fixes directly and PostgreSQL does
+  not generate; by `"insert"`, neither. Never table-level SELECT, INSERT or UPDATE.
 - On the owner of a family whose member it writes, where it writes the owner through no entry: column SELECT on what
   grizzle reads of the owner to fill the family (its key, its count and ends, and the fields its members copy). Where
-  the owner is mutable and the role writes the member in full (a closed member by `insert`, an open one by `write`),
-  column UPDATE on that family's count and ends, the owner's whole `insert` entry among the ways it writes it. Nothing
-  else of the owner unless its `write` lists the owner.
+  the owner is mutable and the role writes the member in full (a closed member by `"insert"`, an open one by
+  `"write"`), column UPDATE on that family's count and ends, the owner's whole entry written by `"insert"` among the
+  ways it writes it. Nothing else of the owner unless it writes the owner by `"write"`.
 - On a member it writes of a mutable owner's family, but a tree's, that it recounts (it writes the member in full, or
-  the owner whole by `write`): column UPDATE on the member's successor, which an append to a group sets on the one
+  the owner whole by `"write"`): column UPDATE on the member's successor, which an append to a group sets on the one
   stored member it follows, unless it holds UPDATE on the member whole.
 - Where an owner it updates copies a column into its family's members: column SELECT on the owner's group key and
   copied columns and on the members' group and copies, and column UPDATE on the members' copies, which its update writes

@@ -171,7 +171,7 @@ const agreeEntries = Object.freeze({
 })
 
 /** The full role over Agree every drawn read goes through, but where a case reads through Reporter. */
-export const Reader = role(Agree, "reader", agreeEntries)
+export const Reader = role(Agree, "reader", agreeEntries, { writes: {}, contexts: [], scope: {} })
 
 export const ItemTones = derived(
 	"ItemTones",
@@ -193,7 +193,11 @@ export const Rollup = schema.extend([Agree], "Rollup", [ItemTones, OwnerCounts],
 
 /** The full role over Rollup, which reads queries over Rollup and over Agree, a level of it: it holds Agree's
  * relations whole, so it reads Rollup's derived relations in full, the stored ItemTones by its table. */
-export const Reporter = role(Rollup, "reporter", agreeEntries)
+export const Reporter = role(Rollup, "reporter", agreeEntries, {
+	writes: {},
+	contexts: [],
+	scope: {}
+})
 
 export const Tones = query(Agree)
 	.rule((r) => {

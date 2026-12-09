@@ -75,7 +75,7 @@ const loginOf = (place: Place) => {
 		S,
 		"writer",
 		{ Moment, Opened, Closed },
-		{ insert: ["Moment", "Opened", "Closed"] }
+		{ writes: { Moment: "insert", Opened: "insert", Closed: "insert" }, contexts: [], scope: {} }
 	)
 	const mine = writer.relations
 	const close = ChangeSet.empty(writer).insert(

@@ -43,18 +43,23 @@ export const filteredAt = (name: string) => {
 		const { o, by } = v(Owner, "stated")
 		return r.match(Session, { sub: by }).match(Owner, { o, by }).find({ o, by })
 	})
-	const whole = role(base, "whole", { Owner, Member }, { insert: ["Owner", "Member"] })
+	const whole = role(
+		base,
+		"whole",
+		{ Owner, Member },
+		{ writes: { Owner: "insert", Member: "insert" }, contexts: [], scope: {} }
+	)
 	const stated = role(
 		base,
 		"stated",
 		{ Owner, Member, MyOwner: statedOwners },
-		{ contexts: [Session], insert: ["MyOwner", "Member"] }
+		{ writes: { MyOwner: "insert", Member: "insert" }, contexts: [Session], scope: {} }
 	)
 	const entry = role(
 		base,
 		"entry",
 		{ Owner, Member, MyOwner: myOwners },
-		{ contexts: [Session], insert: ["MyOwner", "Member"] }
+		{ writes: { MyOwner: "insert", Member: "insert" }, contexts: [Session], scope: {} }
 	)
 	return {
 		Owner,

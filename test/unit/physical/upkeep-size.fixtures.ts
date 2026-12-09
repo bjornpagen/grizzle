@@ -241,7 +241,12 @@ const stackSchemaOf = (stack: Stack) => {
 			.match(top, fieldsOf(at, t["at"], t["doc"]))
 			.find(fieldsOf(at, t["at"], t["doc"]))
 	})
-	return { schema: stacked, desk: login(stacked, "desk", [role(stacked, "reader", { W })]) }
+	return {
+		schema: stacked,
+		desk: login(stacked, "desk", [
+			role(stacked, "reader", { W }, { writes: {}, contexts: [], scope: {} })
+		])
+	}
 }
 
 /** How many nodes a walk of a statement meets (`visit`, by sql/transform.ts's visitor): its expressions, FROM items,

@@ -67,8 +67,17 @@ const loginOf = (members: ReadonlyArray<Program>) => {
 		[unit("Tests", { test: int4 }), mutable(Fluency), mutable(Out), mutable(Out2)]
 	)
 	const top = schema.extend([S], "RowlessCarriersTop", [], [])
-	const admin = role(top, "admin", { Fluency }, { write: ["Fluency"] })
-	const writer = role(top, "writer", wholeEntriesOf(top), { write: ["Out", "Out2"] })
+	const admin = role(
+		top,
+		"admin",
+		{ Fluency },
+		{ writes: { Fluency: "write" }, contexts: [], scope: {} }
+	)
+	const writer = role(top, "writer", wholeEntriesOf(top), {
+		writes: { Out: "write", Out2: "write" },
+		contexts: [],
+		scope: {}
+	})
 	const may = query(top).rule((r) => {
 		const { program } = v(Needs, "needs")
 		return r.match(Needs, { program }).where(r.in(program, members)).find({ program })

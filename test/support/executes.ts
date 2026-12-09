@@ -20,6 +20,7 @@ import {
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { Id, idName } from "#test/support/ids.ts"
+import { writesOf } from "#test/support/role-writes.ts"
 
 /**
  * Worlds for the EXECUTE grants of roles (physical/ddl/roles.ts roleExecutes): rosters, sets over them, a domain,
@@ -354,7 +355,9 @@ export const buildExecutesWorld = (w: ExecutesWorld, name: string) => {
 	const s = schema(name, Rec.values(declared), statements, [])
 	const roles = Arr.map(w.roles, (r) =>
 		role(s, r.name, Rec.fromEntries(Arr.map(r.holds, (n) => [n, relationOf(n)] as const)), {
-			insert: [...r.writes]
+			writes: writesOf(r.writes, []),
+			contexts: [],
+			scope: {}
 		})
 	)
 	return { schema: s, rosters, relations, login: login(s, "desk", roles) }

@@ -94,7 +94,14 @@ export const badgeCode = key(on(Badge, "code"))
 const shared = { Item, Note, Code, Room, Ref, Zed } as const
 const relations = { ...shared, Badge, Gate, Claim, Seat } as const
 /** What `app` writes: the closed Ref by its insert list, every other shared relation, open, by its write list. */
-const writes = { insert: ["Ref"], write: ["Item", "Note", "Code", "Room", "Zed"] } as const
+const writes = {
+	Ref: "insert",
+	Item: "write",
+	Note: "write",
+	Code: "write",
+	Room: "write",
+	Zed: "write"
+} as const
 const statements = [
 	unit("Id", { id: int4 }),
 	unit("Room", { room: int4 }),
@@ -123,12 +130,22 @@ const addBadges = (inserter: Inserter) =>
 
 /** The role `inserter` of the schedule schema `base`: Badge and Gate whole, inserting only. */
 const inserterOf = (base: ReturnType<typeof schedSchema>) =>
-	role(base, "inserter", { Badge, Gate }, { insert: ["Badge", "Gate"] })
+	role(
+		base,
+		"inserter",
+		{ Badge, Gate },
+		{ writes: { Badge: "insert", Gate: "insert" }, contexts: [], scope: {} }
+	)
 type Inserter = ReturnType<typeof inserterOf>
 
 /** The role `claimer` of the schedule schema `base`: Claim, Seat and Gate whole, inserting only. */
 const claimerOf = (base: ReturnType<typeof schedSchema>) =>
-	role(base, "claimer", { Claim, Seat, Gate }, { insert: ["Claim", "Seat", "Gate"] })
+	role(
+		base,
+		"claimer",
+		{ Claim, Seat, Gate },
+		{ writes: { Claim: "insert", Seat: "insert", Gate: "insert" }, contexts: [], scope: {} }
+	)
 type Claimer = ReturnType<typeof claimerOf>
 
 /** A delta side of Claim, read back whole. */
@@ -204,7 +221,7 @@ const schedSchema = (name: string) => schema(name, Rec.values(relations), statem
  */
 const renamedSched = (name: string) => {
 	const base = schedSchema(name)
-	const app = role(base, "app", shared, writes)
+	const app = role(base, "app", shared, { writes, contexts: [], scope: {} })
 	const inserter = inserterOf(base)
 	const claimer = claimerOf(base)
 	return {

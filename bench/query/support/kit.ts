@@ -61,6 +61,7 @@ import { servedSpine } from "#compiler/served/spine.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { Select } from "#compiler/sql/ast.ts"
 import { printStatement } from "#compiler/sql/print.ts"
+import type { RoleWrites } from "#compiler/types/schema/world.ts"
 import type { AnyLogin, AnyRole } from "#compiler/types/schema/world.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import {
@@ -91,7 +92,6 @@ import {
 	type fullWorld,
 	programWrites,
 	mergedWrites,
-	type Writes,
 	writingWorld
 } from "#test/support/worlds.ts"
 
@@ -144,7 +144,7 @@ export interface Fixture<S> {
 	 * What the fixture's role writes, as installFixture installed it: exactly what its programs' ChangeSets write and
 	 * what its gate stated besides (fixtureWrites).
 	 */
-	readonly writes: Writes
+	readonly writes: RoleWrites
 	/**
 	 * The world the fixture is installed with, over its declared schema (test/support/worlds.ts writingWorld), its role
 	 * writing `writes`: the role every raw and runtime session takes on unless a gate names another it installed.
@@ -177,7 +177,7 @@ export interface Fixture<S> {
 export const fixtureOf = <S extends Parameters<typeof fullWorld>[0]>(
 	schema: S,
 	installed: Installed,
-	writes: Writes
+	writes: RoleWrites
 ): Fixture<S> => {
 	const world: FullWorld = writingWorld<
 		Parameters<typeof fullWorld>[0],
@@ -227,8 +227,8 @@ export const fixtureOf = <S extends Parameters<typeof fullWorld>[0]>(
 export const fixtureWrites = (
 	schema: Parameters<typeof fullWorld>[0],
 	programs: Readonly<Record<string, unknown>>,
-	stated: Writes
-): Writes => mergedWrites(programWrites(schema, programs), stated)
+	stated: RoleWrites
+): RoleWrites => mergedWrites(programWrites(schema, programs), stated)
 
 /**
  * The version installFixture installs of `schema` under the allocated name `name`: `schema` rebuilt under that name
@@ -239,7 +239,7 @@ export const fixtureVersion =
 	(
 		schema: Parameters<typeof fullWorld>[0],
 		programs: Readonly<Record<string, unknown>>,
-		writes: Writes,
+		writes: RoleWrites,
 		logins: (name: string) => ReadonlyArray<AnyLogin>
 	) =>
 	(name: string): Version => {
@@ -267,7 +267,7 @@ export const installFixture = Effect.fn("installFixture")(function* <
 	schema: S,
 	programs: Readonly<Record<string, unknown>>,
 	outside: Readonly<Record<string, unknown>>,
-	stated: Writes,
+	stated: RoleWrites,
 	label: string,
 	logins: (name: string) => ReadonlyArray<AnyLogin>
 ): Effect.fn.Return<

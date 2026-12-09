@@ -136,7 +136,7 @@ export const ${ns}S = schema("Gen", [${ns}Kind, ${Arr.join(
 ${statements(ns, declared)}
 ])
 /** A full role reading every relation, which every program over the schema runs on. */
-export const ${ns}Reader = role(${ns}S, "reader", wholeEntriesOf(${ns}S))
+export const ${ns}Reader = role(${ns}S, "reader", wholeEntriesOf(${ns}S), { writes: {}, contexts: [], scope: {} })
 ${Arr.join(
 	Arr.map(blocked, (i) => relationBlock(ns, i, relations)),
 	""

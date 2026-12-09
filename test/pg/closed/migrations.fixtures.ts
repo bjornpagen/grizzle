@@ -90,6 +90,7 @@ import {
 	reviewedSource,
 	type Reviewer
 } from "#test/support/pg/migrate/support.ts"
+import { writesOf } from "#test/support/role-writes.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -352,8 +353,12 @@ export const builtOf = (name: string, m: Model, declaration: Declaration): Built
 	}
 	const declared: Record<string, AnyRelation | AnyClosed> = { Tier, Node, Allowed, Edge, ...stored }
 	const base = schema(name, Rec.values(declared), [law])
-	const writer = role(base, "writer", stored, { insert: Rec.keys(stored) })
-	const reader = role(base, "reader", stored)
+	const writer = role(base, "writer", stored, {
+		writes: writesOf(Rec.keys(stored), []),
+		contexts: [],
+		scope: {}
+	})
+	const reader = role(base, "reader", stored, { writes: {}, contexts: [], scope: {} })
 	return {
 		version: { schema: base, logins: [login(base, "desk", [writer, reader])] },
 		writer,

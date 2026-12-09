@@ -255,7 +255,11 @@ const roleOf = (
 	rc: RoleCase
 ): { readonly role: AnyRole; readonly programs: Readonly<Record<string, unknown>> } => {
 	const { top } = levels
-	const writes = { insert: rc.writes ? (["Item"] as const) : ([] as const) }
+	const writes = {
+		writes: rc.writes ? ({ Item: "insert" } as const) : {},
+		contexts: [],
+		scope: {}
+	}
 	const named = (reading: Reading) => `${rc.name}_${reading}`
 	const programsOver = (entry: unknown) =>
 		Rec.fromEntries(

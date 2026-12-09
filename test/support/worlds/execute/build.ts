@@ -25,7 +25,7 @@ import type { Predicate } from "#compiler/types/core/phantom.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import type { Relation, Roster } from "#compiler/types/schema/relation.ts"
 import type { AnyContext } from "#compiler/types/schema/world.ts"
-import type { EntryValue } from "#compiler/types/schema/world.ts"
+import type { EntryValue, RoleWrites } from "#compiler/types/schema/world.ts"
 import { domainDescriptor as domainField } from "#test/support/fixtures/descriptors.ts"
 import { Id } from "#test/support/ids.ts"
 import { nonEmptyArgumentsOf } from "#test/support/list.ts"
@@ -60,13 +60,7 @@ type BuiltRelation = Relation<
 type BuiltClosed = Roster<string, readonly [string, ...Array<string>], "ordered">
 /** A role built from a spec: its entries and lists are known only at run time, and its type reads no context. */
 export type BuiltRole = ReturnType<
-	typeof role<
-		AnySchema,
-		string,
-		Readonly<Record<string, EntryValue>>,
-		ReadonlyArray<string>,
-		ReadonlyArray<string>
-	>
+	typeof role<AnySchema, string, Readonly<Record<string, EntryValue>>, RoleWrites>
 >
 
 export type BuiltLogin = ReturnType<
@@ -534,9 +528,11 @@ const roleOf = (spec: InstallSpec, made: BuiltBase, r: RoleSpec) =>
 		}
 		const value: BuiltRole = yield* attempt(`role ${r.name}`, () =>
 			role(made.base, r.name, entries, {
-				insert: Arr.filter(r.write, (e) => !open(e)),
-				write: Arr.filter(r.write, open),
-				contexts
+				writes: Rec.fromEntries(
+					Arr.map(r.write, (e) => [e, open(e) ? "write" : "insert"] as const)
+				),
+				contexts,
+				scope: {}
 			})
 		)
 		return value

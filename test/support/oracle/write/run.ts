@@ -164,7 +164,11 @@ export const draftedAlone = (
 		[
 			(name) => {
 				const value = built.rename(name)
-				const writer = role(value, "writer", wholeEntriesOf(value), wholeWritesOf(value))
+				const writer = role(value, "writer", wholeEntriesOf(value), {
+					writes: wholeWritesOf(value),
+					contexts: [],
+					scope: {}
+				})
 				return {
 					schema: value,
 					logins: [login(value, "server", [writer], { workload: [workload(writer, programs)] })],
@@ -242,7 +246,11 @@ export const installTarget = (
 		const { installed: done } = yield* installGenerated(
 			(name) => {
 				const value = built.rename(name)
-				const writer = role(value, "writer", wholeEntriesOf(value), wholeWritesOf(value))
+				const writer = role(value, "writer", wholeEntriesOf(value), {
+					writes: wholeWritesOf(value),
+					contexts: [],
+					scope: {}
+				})
 				return {
 					schema: value,
 					logins: [login(value, "server", [writer], { workload: [workload(writer, programs)] })]

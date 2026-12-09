@@ -228,9 +228,25 @@ export const Twin = schema("Work", [Kind, Task], [])
  * Work's worlds: a writer of every ordinary relation; a clerk of Task, Budget and the families' owners, whose write list
  * leaves out every member relation an owner's insert nests or edits; and a reader that writes none.
  */
-export const Writer = role(Work, "writer", wholeEntriesOf(Work), wholeWritesOf(Work))
-export const Clerk = role(Work, "clerk", wholeEntriesOf(Work), {
-	insert: ["Order", "Pool"],
-	write: ["Task", "Budget", "Cart", "Bin"]
+export const Writer = role(Work, "writer", wholeEntriesOf(Work), {
+	writes: wholeWritesOf(Work),
+	contexts: [],
+	scope: {}
 })
-export const Reader = role(Work, "reader", wholeEntriesOf(Work))
+export const Clerk = role(Work, "clerk", wholeEntriesOf(Work), {
+	writes: {
+		Order: "insert",
+		Pool: "insert",
+		Task: "write",
+		Budget: "write",
+		Cart: "write",
+		Bin: "write"
+	},
+	contexts: [],
+	scope: {}
+})
+export const Reader = role(Work, "reader", wholeEntriesOf(Work), {
+	writes: {},
+	contexts: [],
+	scope: {}
+})

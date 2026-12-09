@@ -35,7 +35,12 @@ export const stored = (name: string) => {
 		})
 	)
 	const top = schema.extend([base], `${name}_top`, [Counted], [])
-	const writer = role(top, "writer", { Doc }, { insert: ["Doc"] })
+	const writer = role(
+		top,
+		"writer",
+		{ Doc },
+		{ writes: { Doc: "insert" }, contexts: [], scope: {} }
+	)
 	return {
 		schema: top,
 		Counted,

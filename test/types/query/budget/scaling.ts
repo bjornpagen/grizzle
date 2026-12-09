@@ -209,7 +209,7 @@ ${Arr.join(
 	",\n"
 )}
 ])
-export const Reader = role(S, "reader", wholeEntriesOf(S))
+export const Reader = role(S, "reader", wholeEntriesOf(S), { writes: {}, contexts: [], scope: {} })
 export const keyed = workload(Reader, { key: R0 })
 export const readAll = (db: DbOf<typeof Reader, typeof keyed.programs>) => db.workload.key.once({ params: { id: toId("00000000-0000-4000-8000-000000000001") }, facts: {} })
 ${Arr.join(
@@ -227,10 +227,10 @@ ${members(shape)}
 				? `export const Ctx = role(S, "ctx", { ...wholeEntriesOf(S), ${Arr.join(
 						Arr.map(indices(shape.contexts), (j) => `InC${j}: inC${j}`),
 						", "
-					)} }, { contexts: [${Arr.join(
+					)} }, { writes: {}, contexts: [${Arr.join(
 						Arr.map(indices(shape.contexts), (j) => `C${j}`),
 						", "
-					)}] })
+					)}], scope: {} })
 ${Arr.join(
 	Arr.map(
 		indices(shape.contexts),

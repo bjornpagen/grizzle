@@ -214,16 +214,21 @@ export const claimsAt = (name: string) => {
 	})
 	const entries = { ...wholeEntriesOf(views), Firsts: firsts }
 	const writes = {
-		insert: ["Assignment", "SittingEvent", "Firsts"],
-		write: ["Invalidation", "TestSession", "Visit", "ItemSession"]
+		Assignment: "insert",
+		SittingEvent: "insert",
+		Firsts: "insert",
+		Invalidation: "write",
+		TestSession: "write",
+		Visit: "write",
+		ItemSession: "write"
 	} as const
 	const student = role(views, "student", entries, {
-		...writes,
+		writes,
 		contexts: [Session],
 		scope: { Learner: learners }
 	})
 	const coach = role(views, "coach", entries, {
-		...writes,
+		writes,
 		contexts: [Session],
 		scope: { Learner: coached }
 	})
@@ -242,7 +247,11 @@ export const claimsAt = (name: string) => {
 		}),
 		present: ChangeSet.empty(coach).insert(coach.relations.Firsts, [])
 	}
-	const staff = role(views, "staff", wholeEntriesOf(views), wholeWritesOf(views))
+	const staff = role(views, "staff", wholeEntriesOf(views), {
+		writes: wholeWritesOf(views),
+		contexts: [],
+		scope: {}
+	})
 	const assignments = query(views).rule((r) => {
 		const { child, number, test } = v(Assignment, "a")
 		return r.match(Assignment, { child, number, test }).find({ child, number, test })

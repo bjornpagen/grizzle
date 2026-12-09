@@ -18,6 +18,7 @@ import type { EntryValue } from "#compiler/types/schema/world.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { Id } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
+import { writesOf } from "#test/support/role-writes.ts"
 
 /**
  * Row security in the fresh installation, over every way two roles write two tables: a table some role writes through
@@ -164,7 +165,7 @@ const roleOf = (name: RoleName, w: { readonly [T in Table]: Write }) => {
 		entries[entry] = value
 		written.push(entry)
 	}
-	return role(Library, name, entries, { insert: written })
+	return role(Library, name, entries, { writes: writesOf(written, []), contexts: [], scope: {} })
 }
 
 const loginsOf = (p: Point): ReadonlyArray<AnyLogin> => {

@@ -99,7 +99,7 @@ export const runSwap = (c: SwapCase, noteReached: (f: SwapFeature) => void) =>
 			const declared = build("OwnerSwap", c.copied)
 			const fx = yield* installWrites(declared, "ownerswap", {
 				programs: {},
-				writes: { write: ["Test", "Item"] },
+				writes: { Test: "write", Item: "write" },
 				logins: () => []
 			})
 			const S: Schema = build(fx.installed.declared, c.copied)

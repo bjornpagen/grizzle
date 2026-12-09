@@ -365,14 +365,14 @@ export type EntryKind = "relation" | "closed" | "derived" | "query"
  * - `entryApproximate`: a query entry that searches approximately.
  * - `entryContext`: a query entry that matches `context`, which the role does not declare: a role's Db holds facts of
  *   its declared contexts alone.
- * - `writeOutside`: an insert or write list naming `name`, no relation of the role.
- * - `writeKind`: an insert or write list naming a closed or derived whole entry.
- * - `writeUnwritable`: an insert or write list naming a query entry the writable-entry analysis refuses, for `why`.
- * - `writeTwice`: two written entries, `entries`, that both write the base relation `relation`, in one list or across
- *   the two, so each relation is written under one mode; the two by name in code point order, as a role's writes are
- *   checked (ir/desc.ts writtenNames).
- * - `writeClosed`: a write list naming `entry`, which writes `relation`, a closed relation: its facts are inserted,
- *   never changed or deleted, so a role names it under `insert`, where it holds no DELETE or UPDATE.
+ * - `writeOutside`: writes naming `name`, no relation of the role.
+ * - `writeKind`: writes naming a closed or derived whole entry.
+ * - `writeUnwritable`: writes naming a query entry the writable-entry analysis refuses, for `why`.
+ * - `writeTwice`: two written entries, `entries`, that both write the base relation `relation`, so each relation is
+ *   written under one mode; the two by name in code point order, as a role's writes are checked (ir/desc.ts
+ *   writtenNames).
+ * - `writeClosed`: writes taking `entry`, which writes `relation`, a closed relation, to `write`: its facts are
+ *   inserted, never changed or deleted, so a role writes it by `insert`, where it holds no DELETE or UPDATE.
  */
 export type RoleRule =
 	| { readonly kind: "entryOrdered"; readonly entry: string }
@@ -623,15 +623,15 @@ export const roleRuleText = (rule: RoleRule): string => {
 		case "entryContext":
 			return `a query entry matching only the contexts the role declares; ${rule.entry} matches ${rule.context}, which it does not declare`
 		case "writeOutside":
-			return `insert and write lists of the role's relations; ${rule.name} is none of them`
+			return `writes of the role's relations; ${rule.name} is none of them`
 		case "writeKind":
-			return `insert and write lists of ordinary relations and query entries; ${rule.name} is ${entryKindText[rule.entryKind]}`
+			return `writes of ordinary relations and query entries; ${rule.name} is ${entryKindText[rule.entryKind]}`
 		case "writeUnwritable":
 			return `a writable query entry ${rule.entry}; ${unwritableText(rule.why)}`
 		case "writeTwice":
 			return `one writable entry per base relation; ${rule.entries[0]} and ${rule.entries[1]} both write ${rule.relation}`
 		case "writeClosed":
-			return `a write list of open relations, each declared mutable inside a unit; ${rule.entry === rule.relation ? rule.relation : `${rule.entry} writes ${rule.relation}, which`} is closed, its facts inserted and never changed or deleted: name it under insert`
+			return `writes by write of open relations, each declared mutable inside a unit; ${rule.entry === rule.relation ? rule.relation : `${rule.entry} writes ${rule.relation}, which`} is closed, its facts inserted and never changed or deleted: write it by insert`
 	}
 }
 

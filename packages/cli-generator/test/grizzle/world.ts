@@ -50,7 +50,7 @@ const everyItem = g.query(Items).rule((r) => {
 })
 
 /** The role the login serves: it reads and writes every item. */
-const App = g.role(Items, "app", { Item }, { write: ["Item"] })
+const App = g.role(Items, "app", { Item }, { writes: { Item: "write" }, contexts: [], scope: {} })
 
 /**
  * The role's members: a set read by an int8 floor, a set read by a name, a key, an ordered read by its windows, a read

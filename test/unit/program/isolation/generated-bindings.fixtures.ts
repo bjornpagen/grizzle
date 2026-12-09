@@ -64,7 +64,12 @@ export const generatedLoginOf = ({ unique, source }: Drawn) => {
 		[R],
 		[unique === "(a, h)" ? key(on(R, "a", "h")) : key(on(R, "h"))]
 	)
-	const writer = role(Digests, "writer", { R }, { insert: ["R"] })
+	const writer = role(
+		Digests,
+		"writer",
+		{ R },
+		{ writes: { R: "insert" }, contexts: [], scope: {} }
+	)
 	const rows =
 		source === "a parameter"
 			? query(writer).rule((r) =>

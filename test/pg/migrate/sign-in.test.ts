@@ -57,7 +57,7 @@ const Note = relation("Note", { id: int4 }, ["id"])
 /** The version under `name`: Note, a reader of it, and the login `desk` holding the reader, serving nothing. */
 const versionOf = (name: string): { readonly version: Version; readonly desk: AnyLogin } => {
 	const base = schema(name, [Note], [])
-	const reader = role(base, "reader", { Note })
+	const reader = role(base, "reader", { Note }, { writes: {}, contexts: [], scope: {} })
 	const desk = login(base, "desk", [reader])
 	return { version: { schema: base, logins: [desk] }, desk }
 }

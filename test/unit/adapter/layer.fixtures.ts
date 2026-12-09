@@ -135,7 +135,9 @@ const Item = relation("Item", { id: Id, owner: Id }, ["id"])
 
 const Shelf = schema("Shelf", [Item], [])
 
-const Plain = login(Shelf, "plain", [role(Shelf, "shelver", { Item })])
+const Plain = login(Shelf, "plain", [
+	role(Shelf, "shelver", { Item }, { writes: {}, contexts: [], scope: {} })
+])
 
 const Session = context("Session", { sub: Id })
 
@@ -145,7 +147,7 @@ const owned = query(Shelf).rule((r) => {
 })
 
 export const Claiming = login(Shelf, "claiming", [
-	role(Shelf, "owner", { Owned: owned }, { contexts: [Session] })
+	role(Shelf, "owner", { Owned: owned }, { writes: {}, contexts: [Session], scope: {} })
 ])
 
 /**

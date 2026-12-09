@@ -61,7 +61,7 @@ export const places = (name: string) => {
 		base,
 		"writer",
 		{ Session, Mark, Gate },
-		{ insert: ["Session", "Mark", "Gate"] }
+		{ writes: { Session: "insert", Mark: "insert", Gate: "insert" }, contexts: [], scope: {} }
 	)
 	return {
 		schema: base,
@@ -306,13 +306,13 @@ export const cleared = (name: string) => {
 		base,
 		"writer",
 		{ Session, Mark, Note },
-		{ insert: ["Session", "Mark", "Note"] }
+		{ writes: { Session: "insert", Mark: "insert", Note: "insert" }, contexts: [], scope: {} }
 	)
 	const clearer = role(
 		base,
 		"clearer",
 		{ Session, Mark, Note },
-		{ write: ["Session", "Mark", "Note"] }
+		{ writes: { Session: "write", Mark: "write", Note: "write" }, contexts: [], scope: {} }
 	)
 	return {
 		schema: base,

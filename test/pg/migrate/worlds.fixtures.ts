@@ -120,14 +120,14 @@ export const versionOf = (name: string, k: Knobs) => {
 		ext,
 		"editor",
 		{ Doc, Mine: mine(), Capped: capped },
-		{ insert: ["Mine"], contexts: [Session, Quota] }
+		{ writes: { Mine: "insert" }, contexts: [Session, Quota], scope: {} }
 	)
 	/** Relations of the base alone, so it holds USAGE on the base's schema of whole views alone. */
-	const viewer = role(ext, "viewer", { Tier, Org })
+	const viewer = role(ext, "viewer", { Tier, Org }, { writes: {}, contexts: [], scope: {} })
 	/** The documents and the extension's tags whole: it holds Tag's whole view beside the documents', one in each level's
 	 * schema of whole views, so the extension's schema of whole views stands, which the viewer, of the base's relations
 	 * alone, holds no USAGE on. */
-	const tally = role(ext, "tally", { Doc, Tag })
+	const tally = role(ext, "tally", { Doc, Tag }, { writes: {}, contexts: [], scope: {} })
 	return {
 		schema: ext,
 		editor,

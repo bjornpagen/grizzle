@@ -57,7 +57,12 @@ export type SessionDomainFeature =
 /** The writer of the notes and its put of them from a relation parameter. */
 const writerOf = (base: ReturnType<typeof firstBase>) => {
 	const Note = base.relations.Note
-	const writer = role(base, "writer", { Note }, { write: ["Note"] })
+	const writer = role(
+		base,
+		"writer",
+		{ Note },
+		{ writes: { Note: "write" }, contexts: [], scope: {} }
+	)
 	const put = ChangeSet.empty(writer).put(
 		Note,
 		query(writer).rule((q) => {
@@ -130,7 +135,11 @@ const secondOf =
 				)
 				return {
 					schema: base,
-					logins: [login(base, "desk", [role(base, "writer", { Note }, { write: ["Note"] })])]
+					logins: [
+						login(base, "desk", [
+							role(base, "writer", { Note }, { writes: { Note: "write" }, contexts: [], scope: {} })
+						])
+					]
 				}
 			}
 			case "retyped": {
@@ -143,7 +152,11 @@ const secondOf =
 				)
 				return {
 					schema: base,
-					logins: [login(base, "desk", [role(base, "writer", { Note }, { write: ["Note"] })])]
+					logins: [
+						login(base, "desk", [
+							role(base, "writer", { Note }, { writes: { Note: "write" }, contexts: [], scope: {} })
+						])
+					]
 				}
 			}
 			case "dropped": {
@@ -155,7 +168,11 @@ const secondOf =
 				)
 				return {
 					schema: base,
-					logins: [login(base, "desk", [role(base, "writer", { Note }, { write: ["Note"] })])]
+					logins: [
+						login(base, "desk", [
+							role(base, "writer", { Note }, { writes: { Note: "write" }, contexts: [], scope: {} })
+						])
+					]
 				}
 			}
 		}

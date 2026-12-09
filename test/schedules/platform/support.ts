@@ -171,8 +171,16 @@ const racesPrograms = {
 
 const racesAt = (name: string) => {
 	const base = P.platformAt(name).Platform
-	const app = role(base, "app", wholeEntriesOf(base), wholeWritesOf(base))
-	const direct = role(base, "direct", wholeEntriesOf(base), wholeWritesOf(base))
+	const app = role(base, "app", wholeEntriesOf(base), {
+		writes: wholeWritesOf(base),
+		contexts: [],
+		scope: {}
+	})
+	const direct = role(base, "direct", wholeEntriesOf(base), {
+		writes: wholeWritesOf(base),
+		contexts: [],
+		scope: {}
+	})
 	return {
 		schema: base,
 		app,

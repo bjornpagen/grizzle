@@ -87,7 +87,11 @@ export const rolesGen: Gen<NonEmptyReadonlyArray<ReadonlyArray<Program>>> = (sou
  */
 export const changeLoginOf = (drawn: NonEmptyReadonlyArray<ReadonlyArray<Program>>) => {
 	const roles = Arr.map(drawn, (_, i) =>
-		role(Levels, `writer${i}`, wholeEntriesOf(Levels), wholeWritesOf(Levels))
+		role(Levels, `writer${i}`, wholeEntriesOf(Levels), {
+			writes: wholeWritesOf(Levels),
+			contexts: [],
+			scope: {}
+		})
 	)
 	const value = login(Levels, "app", roles, {
 		workload: Arr.map(drawn, (held, i) =>
@@ -127,7 +131,11 @@ const plainRead = () =>
  */
 export const footprintsLoginOf = (drawn: NonEmptyReadonlyArray<ReadonlyArray<Program>>) => {
 	const roles = Arr.map(drawn, (_, i) =>
-		role(Levels, `writer${i}`, wholeEntriesOf(Levels), wholeWritesOf(Levels))
+		role(Levels, `writer${i}`, wholeEntriesOf(Levels), {
+			writes: wholeWritesOf(Levels),
+			contexts: [],
+			scope: {}
+		})
 	)
 	const value = login(Levels, "app", roles, {
 		workload: Arr.map(drawn, (held, i) =>

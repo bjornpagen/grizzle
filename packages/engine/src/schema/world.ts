@@ -52,14 +52,14 @@ import {
 	requireName
 } from "#compiler/schema/protocol.ts"
 import { record, roleRelations, wholeEntries } from "#compiler/schema/record.ts"
-import { derivedDraftOf, relationDescOf, valueTypeOf } from "#compiler/schema/relation.ts"
+import { valueTypeOf } from "#compiler/schema/relation.ts"
 import { ownersOf } from "#compiler/schema/scope.ts"
 import { expansionDescOf, statementDescOf } from "#compiler/schema/statements.ts"
 import { loginStem, roleStem } from "#compiler/schema/stem.ts"
 import { attachesHeading, inputTexts, queryUses } from "#compiler/schema/walk.ts"
 import type { InsertableNameOf } from "#compiler/types/changeset/changeset.ts"
 import type { AnyWorkload } from "#compiler/types/db/workload.ts"
-import type { AnyDerived, DefinitionQuery } from "#compiler/types/derived/derived.ts"
+import type { DefinitionQuery } from "#compiler/types/derived/derived.ts"
 import type { AnyRelation, AnyRoster } from "#compiler/types/schema/relation.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import type {
@@ -67,6 +67,7 @@ import type {
 	AnyLoginRole,
 	AnyRole,
 	Context,
+	AnyContext,
 	ContextField,
 	ContextOptions,
 	EntryValue,
@@ -74,14 +75,15 @@ import type {
 	Login,
 	LoginOptions,
 	Role,
-	RoleOptionRecord,
-	RoleOptions,
+	RoleDefinition,
 	RoleRelations,
+	RoleWrites,
 	SourceOf,
 	WholeEntriesOf,
 	WholeWritesOf,
 	World,
-	WritableNameOf
+	WritableNameOf,
+	WrittenUnder
 } from "#compiler/types/schema/world.ts"
 
 export const contextDescOf = (value: unknown): ContextDesc | undefined =>
@@ -373,24 +375,30 @@ const namesOf = (value: unknown): ReadonlyArray<string> => {
 	return desc === undefined ? [] : statementNames(desc)
 }
 
-const nameList = (value: unknown, label: string, what: string): ReadonlyArray<string> => {
-	if (value === undefined) {
-		return []
+/**
+ * A role's writing, as its caller's `writes` record states it: each role relation it writes by name to its mode, the
+ * names of each mode in the record's order (ir/desc.ts RoleWriting).
+ */
+const roleWriting = (value: unknown, label: string): RoleWriting => {
+	if (!isPlainRecord(value)) {
+		throw malformed(label, 'a record of role relation names, each to "insert" or "write"')
 	}
-	if (!isList(value)) {
-		throw malformed(label, `${what}: a list of role relation names`)
-	}
-	return value.map((item) => requireName(item, label, what))
+	const writes = Object.entries(value).map(([name, mode]) => {
+		if (mode !== "insert" && mode !== "write") {
+			throw malformed(`${label} ${name}`, '"insert" or "write"')
+		}
+		return { name, mode }
+	})
+	const under = (mode: WriteMode): ReadonlyArray<string> =>
+		writes.flatMap((w) => (w.mode === mode ? [w.name] : []))
+	return { insert: under("insert"), write: under("write") }
 }
 
 /**
  * The contexts a role declares, as its caller lists them: each a context context(...) built, in the list's order, a
- * context listed twice one declaration, two of one name that differ DuplicateIdentity; none when the list is left out.
+ * context listed twice one declaration, two of one name that differ DuplicateIdentity.
  */
 const declaredContexts = (value: unknown, label: string): ReadonlyArray<ContextDesc> => {
-	if (value === undefined) {
-		return []
-	}
 	if (!isList(value)) {
 		throw malformed(label, "a list of contexts built by context(...)")
 	}
@@ -415,18 +423,9 @@ const declaredContexts = (value: unknown, label: string): ReadonlyArray<ContextD
 }
 
 /**
- * What a whole entry, or the base's relation it names, is: its Description, which it carries from its build, a derived
- * relation's its definition's, whose name and content identify it.
- */
-const wholeOf = (value: unknown, label: string): { readonly name: string } => {
-	const derived = ownedEntry(value, "derived")
-	return derived === undefined ? relationDescOf(value, label) : derived.desc
-}
-
-/**
  * The units a role's `scope` binds (schema/scope.ts), as its caller keys them: a record of each unit's owner by the
  * unit's name, each a query built over a level of the base, in unit name order, as ownersOf admits them, refused as
- * ScopeRefused for the rule its first broken owner breaks; none when the record is left out.
+ * ScopeRefused for the rule its first broken owner breaks.
  */
 const scopeOwners = (
 	base: { readonly desc: SchemaDesc; readonly content: SchemaContent },
@@ -434,9 +433,6 @@ const scopeOwners = (
 	label: string,
 	role: string
 ): ReadonlyArray<ScopeDesc> => {
-	if (value === undefined) {
-		return []
-	}
 	if (!isPlainRecord(value)) {
 		throw malformed(
 			label,
@@ -481,7 +477,7 @@ export const admitRole = (
 	base: unknown,
 	name: unknown,
 	relations: unknown,
-	options: unknown,
+	definition: unknown,
 	extra: ReadonlyArray<unknown>
 ): AdmittedRole => {
 	const baseEntry = ownedEntry(base, "schema")
@@ -492,7 +488,10 @@ export const admitRole = (
 	const label = `role ${baseDesc.name}.${typeof name === "string" ? name : "?"}`
 	const roleName = requireName(name, label, "a role name")
 	if (extra.length > 0) {
-		throw malformed(label, "role(base, name, relations, options?): at most four arguments")
+		throw malformed(
+			label,
+			"role(base, name, relations, { writes, contexts, scope }): four arguments"
+		)
 	}
 	if (!isPlainRecord(relations)) {
 		throw malformed(label, "a record of relations of the base and queries over it")
@@ -502,37 +501,35 @@ export const admitRole = (
 		CompileError.make({ _tag: "RoleRefused", at: builderLoc(at, []), role: roleName, rule })
 	const below = levelRelations(baseDesc)
 	const entries: Array<RoleEntryDesc> = []
-	const kinds = new Map<string, RelationDesc["kind"] | "world">()
+	const kinds = new Map<string, "relation" | "closed" | "world">()
 	for (const [key, value] of Object.entries(relations)) {
 		const at = `${label} relation ${key}`
 		const loc = builderLoc(at, [baseDesc.name, roleName, key])
-		const draft = derivedDraftOf(value)
-		const kind = ownedKind(value)
-		if (draft !== undefined) {
+		const owned = ownedEntryOf(value)
+		if (owned?.kind === "derived") {
 			throw ruleRefused(
 				builderLoc(at, []),
 				"a role holds no derived relation: it reads one through the relations its definition reads"
 			)
 		}
-		if (kind === "relation" || kind === "closed") {
-			const own = wholeOf(value, at)
-			const declared = below.get(key)
+		if (owned?.kind === "closedRelation") {
+			throw ruleRefused(
+				builderLoc(at, []),
+				"a role holds no closed relation: every role reads its rows"
+			)
+		}
+		if (owned?.kind === "relation" || owned?.kind === "closed") {
 			const held = Object.hasOwn(baseEntry.value.relations, key)
-				? baseEntry.value.relations[key]
+				? ownedEntryOf(baseEntry.value.relations[key])
 				: undefined
-			if (
-				own.name !== key ||
-				declared === undefined ||
-				held === undefined ||
-				!sameContent(wholeOf(held, at), own)
-			) {
+			if (owned.desc.name !== key || held === undefined || !sameContent(held.desc, owned.desc)) {
 				throw ruleRefused(
 					builderLoc(at, []),
 					"a whole entry is a relation of the base under its own name"
 				)
 			}
 			entries.push({ kind: "whole", name: key, loc })
-			kinds.set(key, declared.kind)
+			kinds.set(key, owned.kind)
 			continue
 		}
 		const query = queryDescOf(value, at)
@@ -579,19 +576,16 @@ export const admitRole = (
 		entries.push({ kind: "world", name: key, query, loc })
 		kinds.set(key, "world")
 	}
-	if (!isPlainRecord(options) && options !== undefined) {
+	if (
+		!isPlainRecord(definition) ||
+		!sameOrder(Object.keys(definition).toSorted(compareStrings), ["contexts", "scope", "writes"])
+	) {
 		throw malformed(
 			label,
-			"options { insert?, write?, contexts?, scope? }: lists of role relation names, of the contexts the role declares, and of the owners of the units its claims bind"
+			"a definition { writes, contexts, scope }: its role relations written by name to insert or write, the contexts it declares, and the owners of the units its claims bind by unit name"
 		)
 	}
-	const opts = options ?? {}
-	for (const k of Object.keys(opts)) {
-		if (k !== "write" && k !== "insert" && k !== "contexts" && k !== "scope") {
-			throw malformed(label, `options without ${k}`)
-		}
-	}
-	const contexts = declaredContexts(opts["contexts"], `${label} contexts`)
+	const contexts = declaredContexts(definition["contexts"], `${label} contexts`)
 	/** A query of the role, an entry's or an owner's, matching only the contexts the role declares, each by the declared
 	 * Description: `undeclared` refused by the rule `rule` names, another Description as DuplicateIdentity. */
 	const declaredBy = (
@@ -623,7 +617,7 @@ export const admitRole = (
 			roleRefused(`${label} relation ${e.name}`, { kind: "entryContext", entry: e.name, context })
 		)
 	}
-	const scope = scopeOwners(baseEntry, opts["scope"], `${label} scope`, roleName)
+	const scope = scopeOwners(baseEntry, definition["scope"], `${label} scope`, roleName)
 	for (const { unit, owner } of scope) {
 		declaredBy(owner, builderLoc(`${label} scope ${unit}`, []), (context) =>
 			CompileError.make({
@@ -634,12 +628,9 @@ export const admitRole = (
 			})
 		)
 	}
-	const writing: RoleWriting = {
-		insert: nameList(opts["insert"], `${label} insert`, "an insert list"),
-		write: nameList(opts["write"], `${label} write`, "a write list")
-	}
+	const writing = roleWriting(definition["writes"], `${label} writes`)
 	const targets = new Map<string, string>()
-	/** The base relation `relation` written by `entry` under `mode`, once across both lists. */
+	/** The base relation `relation` written by `entry` under `mode`, by one entry of the role's writes. */
 	const target = (relation: string, entry: string, mode: WriteMode): void => {
 		const prior = targets.get(relation)
 		if (prior !== undefined) {
@@ -660,12 +651,8 @@ export const admitRole = (
 			target(w, w, mode)
 			continue
 		}
-		if (kind !== "world") {
-			throw roleRefused(`${label} ${mode}`, {
-				kind: "writeKind",
-				name: w,
-				entryKind: kind === "closedRelation" ? "closed" : kind
-			})
+		if (kind === "closed") {
+			throw roleRefused(`${label} ${mode}`, { kind: "writeKind", name: w, entryKind: kind })
 		}
 		const entry = entries.find((e) => e.name === w)
 		if (entry === undefined || entry.kind === "whole") {
@@ -716,13 +703,14 @@ const world = <const K extends string, Q extends DefinitionQuery>(
 	})
 }
 
-/** Whether an entry value is a relation of the base, whole: a value the relation builders made. */
-const isWhole = (value: EntryValue): value is AnyRelation | AnyRoster | AnyDerived => {
+/** Whether an admitted entry value is a relation of the base, whole: a value the relation builders made. */
+const isWhole = (value: EntryValue): value is AnyRelation | AnyRoster => {
 	const kind = ownedKind(value)
-	return kind === "relation" || kind === "closed" || kind === "derived"
+	return kind === "relation" || kind === "closed"
 }
 
-const noNames: readonly [] = Object.freeze([] as const)
+/** Whether an admitted entry value is a query entry: a value a query builder made. */
+const isQueryEntry = (value: EntryValue): value is DefinitionQuery => ownedKind(value) === "query"
 
 /**
  * context, role and login: the world builders.
@@ -731,20 +719,21 @@ const noNames: readonly [] = Object.freeze([] as const)
  *   a query over any schema matches, though a program on a Db of a role matches only the contexts the role declares,
  *   whose facts the Db's claims hold. Its fields are claims of scalar types (ir/desc.ts contextFieldAdmits);
  *   `claim` names the nested claim object they are read from.
- * - `role(base, name, relations, options?)`: a schema whose relations are defined over `base`. A whole entry is a
- *   relation of the base, itself, under its own name; a query entry is a query over the base, admitted as a definition: a Query built over the base or one of its levels, reading no
- *   parameter, attaching nothing, approximating nothing, and naming only the base's relations. The
- *   value holds each query entry as its world relation (World), which v mints variables over and a rule matches by its
- *   name. `insert` and `write` name the role relations it writes, each a whole ordinary relation or a query entry the writable-entry analysis (entry.ts) admits, at most one per base relation across the two lists
- *   (writeTwice), each written under its list's mode (ir/desc.ts WriteMode): by `insert` the role only adds facts,
- *   holding INSERT and SELECT on what the entry writes and no DELETE or UPDATE, so a program of the role that deletes
- *   or updates there is refused (RoleAccess insert); by `write` it changes an open relation, one declared mutable
- *   inside a unit, holding DELETE and UPDATE there as well. A closed relation under `write` is ownership's to refuse
- *   (schema/own.ts ownRole, writeClosed), by the one closedness the owned base states (OwnedRelation `mutable`); the
- *   types refuse a whole entry of one (types/schema/world.ts WritesOpen). `contexts` names the contexts
- *   the role declares, the facts its Db's claims hold: each query entry matches only those (entryContext), and so does
- *   each program on the role (check/checker.ts, OutsideRole context). The role keeps the base's statements whose every
- *   relation is a whole entry.
+ * - `role(base, name, relations, { writes, contexts, scope })`: relations defined over `base`. A whole entry is a
+ *   relation of the base, itself, under its own name; a query entry is a query over the base, admitted as a
+ *   definition: a Query built over the base or one of its levels, reading no parameter, attaching nothing,
+ *   approximating nothing, and naming only the base's relations. A derived or a closed relation is no entry. The value
+ *   holds each query entry as its world relation (World), which v mints variables over and a rule matches by its name.
+ *   `writes` takes each role relation it writes, a whole ordinary relation or a query entry the writable-entry analysis
+ *   (entry.ts) admits, to its mode (ir/desc.ts WriteMode), at most one entry per base relation (writeTwice): by
+ *   `insert` the role only adds facts, holding INSERT and SELECT on what the entry writes and no DELETE or UPDATE, so a
+ *   program of the role that deletes or updates there is refused (RoleAccess insert); by `write` it changes an open
+ *   relation, one declared mutable inside a unit, holding DELETE and UPDATE there as well. A closed relation under
+ *   `write` is ownership's to refuse (schema/own.ts ownRole, writeClosed), by the one closedness the owned base states
+ *   (OwnedRelation `mutable`); the types refuse a whole entry of one (types/schema/world.ts WritesOpen). `contexts`
+ *   names the contexts the role declares, the facts its Db's claims hold: each query entry matches only those
+ *   (entryContext), and so does each program on the role (check/checker.ts, OutsideRole context); `scope` the owners of
+ *   the units its claims bind. The role keeps the base's statements whose every relation is a whole entry.
  * - `login(base, name, roles, { workload? })`: one credential and one pool for roles over `base`, and the workloads it
  *   owns. Every role is in exactly one login, which the builder records (loginOfRole); role and login names are distinct
  *   within the login. Each role is reached through the login by its name, `Web.roles.member`, which Db.open takes.
@@ -754,24 +743,30 @@ const noNames: readonly [] = Object.freeze([] as const)
  * its types, its operations all total) are the checker's (check/index.ts checkDefinition), which every
  * compilation of the role runs.
  *
- * role(base, name, relations, options?). The value holds the base, the role relations (each query entry as its world
- * relation), the base's statements whose every relation is a whole entry, and frozen copies of the insert and write
- * lists, each empty where it is left out.
+ * role(base, name, relations, { writes, contexts, scope }). The value holds the base, the role relations (each query
+ * entry as its world relation), the base's statements whose every relation is a whole entry, and frozen lists of the
+ * names its writes take under insert and under write, each in the record's order.
  */
 export const roleBuilder = <
 	Base extends AnySchema,
 	const Name extends string,
 	const Rs extends Readonly<Record<string, EntryValue>>,
-	const I extends ReadonlyArray<string> = readonly [],
-	const W extends ReadonlyArray<string> = readonly []
+	const W extends RoleWrites
 >(
 	base: Base,
 	name: Name,
 	relations: Rs,
-	...rest: RoleOptions<I, W> | readonly [RoleOptionRecord<I, W>, unknown, ...ReadonlyArray<unknown>]
-): Role<Base, Name, RoleRelations<Rs>, I[number], W[number], never> => {
-	const [options, ...extra] = rest
-	const admitted = admitRole(base, name, relations, options, extra)
+	definition: RoleDefinition<W, ReadonlyArray<AnyContext>>,
+	...extra: ReadonlyArray<unknown>
+): Role<
+	Base,
+	Name,
+	RoleRelations<Rs>,
+	WrittenUnder<W, "insert">,
+	WrittenUnder<W, "write">,
+	never
+> => {
+	const admitted = admitRole(base, name, relations, definition, extra)
 	const drafts = new Map(
 		admitted.desc.relations.flatMap((e) =>
 			e.kind === "world"
@@ -784,7 +779,7 @@ export const roleBuilder = <
 			return value
 		}
 		const draft = drafts.get(key)
-		if (draft === undefined) {
+		if (draft === undefined || !isQueryEntry(value)) {
 			throw malformed(`role ${name}`, `the query entry ${key}`)
 		}
 		return world(key, value, draft)
@@ -801,14 +796,26 @@ export const roleBuilder = <
 			base,
 			relations: relationsValue,
 			statements: Object.freeze([...base.statements, ...base.listed].filter(kept)),
-			insert: options?.insert === undefined ? noNames : frozenTuple(options.insert),
-			write: options?.write === undefined ? noNames : frozenTuple(options.write)
+			insert: writtenUnder(definition.writes, "insert"),
+			write: writtenUnder(definition.writes, "write")
 		},
 		desc: admitted.desc,
 		content: admitted.level
 	})
 	recordStem(value, roleStem(admitted.desc))
 	return value
+}
+
+/**
+ * The names a role's writes take under `mode`, in the record's order: the one site of the fact "a name W maps to
+ * `mode` is one WrittenUnder<W, mode> holds", which admitRole read the record by, a correlation no TypeScript type ties.
+ */
+const writtenUnder = <W extends RoleWrites, Mode extends WriteMode>(
+	writes: W,
+	mode: Mode
+): ReadonlyArray<WrittenUnder<W, Mode>> => {
+	const under = (name: string): name is WrittenUnder<W, Mode> => writes[name] === mode
+	return Object.freeze(Object.keys(writes).filter(under))
 }
 
 /**
@@ -860,11 +867,11 @@ export const writableNamesOf = <Base extends AnySchema>(
 	Object.freeze(ordinaryNames<Base>(schemaRelations(base, "writableNamesOf")))
 
 /**
- * wholeWritesOf(base): the options of a role that writes every whole entry it may as the base declares its relation,
- * writableNamesOf(base) split, each list in its order: `insert` names each closed relation, whose facts are inserted and
- * never changed or deleted, and `write` each open one, declared mutable inside a unit. `role(base, name,
- * wholeEntriesOf(base), wholeWritesOf(base))` writes every relation of its base, holding DELETE and UPDATE on the open
- * ones alone.
+ * wholeWritesOf(base): the writes of a role that writes every whole entry it may as the base declares its relation,
+ * each name of writableNamesOf(base) in its order: each closed relation by `insert`, whose facts are inserted and never
+ * changed or deleted, and each open one, declared mutable inside a unit, by `write`. `role(base, name,
+ * wholeEntriesOf(base), { writes: wholeWritesOf(base), contexts: [], scope: {} })` writes every relation of its base,
+ * holding DELETE and UPDATE on the open ones alone.
  */
 export const wholeWritesOf = <Base extends AnySchema>(base: Base): WholeWritesOf<Base> => {
 	/** The relations the base's mutable statements name, every level's, its listed fragments' among them, as
@@ -874,18 +881,22 @@ export const wholeWritesOf = <Base extends AnySchema>(base: Base): WholeWritesOf
 			level.statements.flatMap((s) => (s.kind === "mutable" ? [s.relation] : []))
 		)
 	)
-	type Written = WholeWritesOf<Base>
+	const writes: RoleWrites = Object.freeze(
+		Object.fromEntries(
+			ordinaryNames<Base>(base.relations).map((name): readonly [string, WriteMode] => [
+				name,
+				open.has(name) ? "write" : "insert"
+			])
+		)
+	)
 	/** The one site of the fact "a name the base's mutable statements name is one MutableNameOf<Base> holds": the
 	 * statements the value holds are the ones Base's type states, read at run time, a correlation no TypeScript type
 	 * ties. */
-	const isOpen = (name: WritableNameOf<Base>): name is Written["write"][number] => open.has(name)
-	const isClosed = (name: WritableNameOf<Base>): name is Written["insert"][number] =>
-		!open.has(name)
-	const names = ordinaryNames<Base>(base.relations)
-	return Object.freeze({
-		insert: Object.freeze(names.filter(isClosed)),
-		write: Object.freeze(names.filter(isOpen))
-	})
+	const isWholeWrites = (given: RoleWrites): given is WholeWritesOf<Base> => given === writes
+	if (!isWholeWrites(writes)) {
+		return defect("wholeWritesOf: its record")
+	}
+	return writes
 }
 
 /**

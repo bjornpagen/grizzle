@@ -174,14 +174,14 @@ import type {
 	ContextField,
 	ContextOptions,
 	DeclaredContexts,
-	DistinctWrites,
 	EntriesCheck,
 	EntryValue,
 	Role,
-	RoleOptionRecord,
+	RoleDefinition,
 	RoleRelations,
-	WritableKeys,
-	WritesOpen
+	RoleWrites,
+	WritesChecked,
+	WrittenUnder
 } from "#compiler/types/schema/world.ts"
 
 /**
@@ -979,33 +979,32 @@ export const attested = <
 ): Context<Name, Fields, "attested"> => attestedBuilder<Name, Fields>(name, fields)
 
 /**
- * Relations defined over the base, a schema: whole relations of the base, each under its own name, and queries over
- * it. `insert` names the role relations it only adds to and `write` the open ones it changes, each relation once
- * between them, and `contexts` the contexts the role declares: the facts its Db's claims hold, the only contexts its
- * query entries and its programs match, a program over the base among them. A repeat across the two lists is read
- * against the options object beside them, as login reads its workloads' shared names, so the call's diagnostic names
- * the refusal. An entry, or a member of a list, typed `any` is refused (MembersTyped).
+ * role(base, name, relations, { writes, contexts, scope }): relations defined over the base, a schema: whole relations
+ * of the base, each under its own name, and queries over it; and its definition, every member stated
+ * (RoleDefinition): `writes`, each role relation it writes by name to `insert`, where it only adds facts, or `write`,
+ * an open relation it changes, so a relation is written one way; `contexts`, the contexts the role declares, the facts
+ * its Db's claims hold, the only contexts its query entries and its programs match, a program over the base among
+ * them; and `scope`, the owners of the units its claims bind, by unit name. An entry, or a member of a list, typed
+ * `any` is refused (MembersTyped).
  */
 export const role = <
 	Base extends AnySchema,
 	const Name extends string,
 	const Rs extends Readonly<Record<string, EntryValue>>,
-	const I extends ReadonlyArray<WritableKeys<Rs>> = readonly [],
-	const W extends ReadonlyArray<WritableKeys<Rs>> = readonly [],
-	const C extends ReadonlyArray<AnyContext> = readonly []
+	const W extends RoleWrites,
+	const C extends ReadonlyArray<AnyContext>
 >(
 	base: Base,
 	name: Name,
 	relations: Rs & EntriesCheck<Base, Rs, DeclaredContexts<C>> & MembersTyped<Rs>,
-	...options:
-		| readonly []
-		| readonly [
-				options: RoleOptionRecord<I, W, C> &
-					DistinctWrites<I, W> &
-					WritesOpen<Base, Rs, W[number]> &
-					MembersTyped<I> &
-					MembersTyped<W> &
-					MembersTyped<C>
-		  ]
-): Role<Base, Name, RoleRelations<Rs>, I[number], W[number], DeclaredContexts<C>, C[number]> =>
-	roleBuilder<Base, Name, Rs, I, W>(base, name, relations, ...options)
+	definition: RoleDefinition<W & WritesChecked<Base, Rs, W>, C & MembersTyped<C>>,
+	...extra: ReadonlyArray<never>
+): Role<
+	Base,
+	Name,
+	RoleRelations<Rs>,
+	WrittenUnder<W, "insert">,
+	WrittenUnder<W, "write">,
+	DeclaredContexts<C>,
+	C[number]
+> => roleBuilder<Base, Name, Rs, W>(base, name, relations, definition, ...extra)

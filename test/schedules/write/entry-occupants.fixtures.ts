@@ -29,7 +29,7 @@ export const seats = (name: string) => {
 		base,
 		"holder",
 		{ MySeat: mine, Gate },
-		{ insert: ["MySeat", "Gate"], contexts: [Session] }
+		{ writes: { MySeat: "insert", Gate: "insert" }, contexts: [Session], scope: {} }
 	)
 	const MySeat = holder.relations.MySeat
 	return {

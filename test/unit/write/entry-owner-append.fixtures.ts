@@ -67,8 +67,12 @@ export const loginOf = (c: AppendCase) => {
 		"writer",
 		{ Owner, Member, Sheet, Line, MyOwner: myOwners },
 		{
+			writes:
+				c.owner === "whole"
+					? { Owner: "insert", Member: "insert", Sheet: "insert", Line: "insert" }
+					: { MyOwner: "insert", Member: "insert", Sheet: "insert", Line: "insert" },
 			contexts: [Session],
-			insert: [c.owner === "whole" ? "Owner" : "MyOwner", "Member", "Sheet", "Line"]
+			scope: {}
 		}
 	)
 	const owners = changeSetOver

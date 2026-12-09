@@ -36,7 +36,11 @@ const sheetsShape = (name: string, sealedUnit: boolean) => {
 	const relations = { Sheet, Cover, Cell, Note } as const
 	const declared = unit("Sheet", { sheet: int4 })
 	const base = schema(name, [Sheet, Cover, Cell, Note], [sealedUnit ? sealed(declared) : declared])
-	const writer = role(base, "writer", relations, { insert: ["Sheet", "Cover", "Cell", "Note"] })
+	const writer = role(base, "writer", relations, {
+		writes: { Sheet: "insert", Cover: "insert", Cell: "insert", Note: "insert" },
+		contexts: [],
+		scope: {}
+	})
 	const mine = writer.relations
 	const found = ChangeSet.empty(writer)
 		.insert(

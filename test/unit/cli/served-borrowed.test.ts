@@ -102,7 +102,11 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 			Effect.gen(function* () {
 				notes.note(c.mode === "insert" ? "an insert role" : "a write role")
 				const writer = role(Box, "writer", wholeEntriesOf(Box), listsOf(c.mode, c.writes))
-				const reader = role(Box, "reader", wholeEntriesOf(Box))
+				const reader = role(Box, "reader", wholeEntriesOf(Box), {
+					writes: {},
+					contexts: [],
+					scope: {}
+				})
 				const programs = Rec.fromEntries(
 					Arr.map(
 						c.inserts,
@@ -271,12 +275,13 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 					}
 				}
 				/** A role no configuration lists, made for each login it is composed into: a role is in one login. */
-				const visitor = () => role(Box, "visitor", wholeEntriesOf(Box))
+				const visitor = () =>
+					role(Box, "visitor", wholeEntriesOf(Box), { writes: {}, contexts: [], scope: {} })
 				for (const composed of [
 					login(Box, "composing", [visitor()]),
 					login(Box, "app", [
 						role(Box, "writer", wholeEntriesOf(Box), listsOf(c.mode, c.writes)),
-						role(Box, "reader", wholeEntriesOf(Box)),
+						role(Box, "reader", wholeEntriesOf(Box), { writes: {}, contexts: [], scope: {} }),
 						visitor()
 					])
 				]) {

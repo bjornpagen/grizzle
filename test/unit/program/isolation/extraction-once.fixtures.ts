@@ -52,9 +52,21 @@ export const drawnGen: Gen<Drawn> = (source) => ({
  * where drawn, compiled with no database over the artifacts its served file compiles over.
  */
 export const fencedLoginOf = (drawn: Drawn) => {
-	const writer = role(Fenced, "writer", stored, { insert: ["Gate"] })
-	const publisher = role(Fenced, "publisher", stored, { insert: ["Pub"] })
-	const learner = role(Fenced, "learner", stored, { insert: ["Seen"] })
+	const writer = role(Fenced, "writer", stored, {
+		writes: { Gate: "insert" },
+		contexts: [],
+		scope: {}
+	})
+	const publisher = role(Fenced, "publisher", stored, {
+		writes: { Pub: "insert" },
+		contexts: [],
+		scope: {}
+	})
+	const learner = role(Fenced, "learner", stored, {
+		writes: { Seen: "insert" },
+		contexts: [],
+		scope: {}
+	})
 	const p = publisher.relations
 	const proposed = query(publisher).rule((r) =>
 		r.find({ v: r.param("v", int4), s: r.param("s", int4) })

@@ -86,7 +86,11 @@ const builtOf = (shape: RecordsShape) => {
 		[...kept.relations, ...aside.relations],
 		[...kept.rules, ...aside.rules]
 	)
-	const keeper = role(level, "keeper", wholeEntriesOf(level))
+	const keeper = role(level, "keeper", wholeEntriesOf(level), {
+		writes: {},
+		contexts: [],
+		scope: {}
+	})
 	const keeping = login(level, "keeping", [keeper], {
 		workload: [workload(keeper, { back: recordsQuery(keeper, kept) })]
 	})

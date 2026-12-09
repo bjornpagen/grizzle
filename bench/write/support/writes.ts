@@ -74,8 +74,9 @@ import type { RawSession } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 import { ConnectionLost, type ServerError, type TransientReason } from "#adapter/errors/failures.ts"
+import type { RoleWrites } from "#compiler/types/schema/world.ts"
 import { paramText } from "#test/support/wire.ts"
-import { type fullWorld, type Writes, writingWorld } from "#test/support/worlds.ts"
+import { type fullWorld, writingWorld } from "#test/support/worlds.ts"
 
 const round = (x: number): number => Num.round(x, 3)
 
@@ -139,7 +140,7 @@ export const installWrites = <S extends Parameters<typeof fullWorld>[0]>(
 	label: string,
 	options: {
 		readonly programs: Readonly<Record<string, unknown>>
-		readonly writes: Writes
+		readonly writes: RoleWrites
 		readonly logins: (name: string) => ReadonlyArray<AnyLogin>
 	}
 ): Effect.Effect<

@@ -213,7 +213,7 @@ export const builtOf = (name: string) => {
 		top,
 		"author",
 		{ ...wholeEntriesOf(top), Named: named, Opened: opened },
-		{ contexts: [Session], scope: { Package: granted } }
+		{ writes: {}, contexts: [Session], scope: { Package: granted } }
 	)
 	const { Named, Opened } = author.relations
 	const programs = {

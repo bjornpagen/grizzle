@@ -1,15 +1,15 @@
 import type { RowDecoder } from "#compiler/core/decoder.ts"
 import type { Built, Phantom, phantom } from "#compiler/core/phantom.ts"
-import type { ContextFactSource, ContextFactSourceKind } from "#compiler/ir/desc.ts"
+import type { ContextFactSource, ContextFactSourceKind, WriteMode } from "#compiler/ir/desc.ts"
 import type {
 	Carriers,
 	Headed,
 	Invariant,
 	IsOneLiteral,
+	MembersTyped,
 	Origin,
 	PhantomOf,
-	Refusal,
-	Repeats
+	Refusal
 } from "#compiler/types/core/phantom.ts"
 import type { AnyWorkload, Workload } from "#compiler/types/db/workload.ts"
 import type {
@@ -117,14 +117,14 @@ export interface AnyWorld extends Built, Headed<Carriers> {
  *   plain view, whose fields are its definition's heading and whose keys are those its definition's evidence proves,
  *   as a derived relation's are. The role keeps the base's laws among its whole entries. A role holding every relation
  *   of its base whole is a full role: its base is among its levels (LevelsOf), so programs over the base run on it;
- *   its entries are wholeEntriesOf(base) (WholeEntriesOf). `insert` names the role relations it only adds to and
- *   `write` the open ones it changes, each relation once between them (DistinctWrites), every one it may write whole
- *   being writableNamesOf(base) (WritableNameOf), which wholeWritesOf(base) splits by how the base declares each
- *   (WholeWritesOf).
+ *   its entries are wholeEntriesOf(base) (WholeEntriesOf). Its `writes` take each role relation it writes by name to
+ *   `insert`, where it only adds facts, or `write`, where it changes an open relation (RoleDefinition), every one it
+ *   may write whole being writableNamesOf(base) (WritableNameOf), which wholeWritesOf(base) takes each by how the base
+ *   declares it (WholeWritesOf).
  * - A login is one credential and one pool for roles over one base. DbLayer.make takes one; Db.open opens a role of
  *   the layer's login.
  *
- * Which contexts a role declares is a phantom, the names of its options' `contexts` (DeclaredContexts), the only ones
+ * Which contexts a role declares is a phantom, the names of its definition's `contexts` (DeclaredContexts), the only ones
  * its query entries' definitions (EntriesCheck) and its programs (WithinRoleContexts) match, and the contexts
  * themselves (`declared`), so Db.open requires a token exactly when a role declares a token's context (ReadsToken) and
  * the attested facts exactly when it declares an attested one (ReadsAttested), and DbLayer.make a verify exactly when a
@@ -180,15 +180,18 @@ export type WorldWrittenName<W> = W extends { readonly kind: "world"; readonly h
 /** N where it is one literal name (IsOneLiteral), none otherwise. */
 type OneName<N> = IsOneLiteral<N> extends true ? N : never
 
-/** What a role's relation record holds: a relation of the base, whole; or a query over the base, a query entry. */
-export type EntryValue = AnyRelation | AnyRoster | AnyDerived | DefinitionQuery
+/**
+ * What a role's relation record holds: a relation of the base, whole; or a query over the base, a query entry. A derived
+ * or a closed relation is among them only to be refused by its own rule (EntriesCheck), as role refuses it at run time.
+ */
+export type EntryValue = AnyRelation | AnyRoster | AnyDerived | AnyClosedRelation | DefinitionQuery
 
 /**
  * The role relations an entry record makes: a whole entry is the base relation itself; a query entry is the world
  * relation of its key.
  */
 export type RoleRelations<Rs> = {
-	readonly [K in keyof Rs]: Rs[K] extends AnyRelation | AnyRoster | AnyDerived
+	readonly [K in keyof Rs]: Rs[K] extends AnyRelation | AnyRoster
 		? Rs[K]
 		: Rs[K] extends DefinitionQuery
 			? World<K & string, Rs[K]>
@@ -198,14 +201,18 @@ export type RoleRelations<Rs> = {
 type QuerySchema<Q> = Q extends Phantom<{ readonly schema: Invariant<infer QS> }> ? QS : never
 
 /**
- * One entry, checked: a whole entry is a relation of the base under its own name; a query entry is over a level of the
+ * One entry, checked: a whole entry is a relation of the base under its own name, which an entry of a record of names
+ * known only at run time, its key `string`, leaves to role(...) to check at run time (EntriesCheck states no key, never,
+ * which every name holds); a query entry is over a level of the
  * base or over the empty level, a level of every base, admissible as a definition (one flat heading of at least one
  * field, no parameter), and matches only the contexts the role declares, Declared their names (EntryContextsWithin). The
  * empty level is tested only where no level of the base is the entry's, so an entry over a level of it pays nothing for
  * it.
  */
-type EntryCheck<Base, K, V, Declared> = V extends AnyDerived
-	? Refusal<"a role holds no derived relation: it reads one through the relations its definition reads">
+type EntryCheck<Base, K, V, Declared> = V extends UnheldRelation
+	? V extends AnyDerived
+		? Refusal<"a role holds no derived relation: it reads one through the relations its definition reads">
+		: Refusal<"a role holds no closed relation: every role reads its rows">
 	: V extends AnyRelation | AnyRoster
 		? IsRelationOf<Base, V> extends true
 			? [K] extends [NameOf<V>]
@@ -217,9 +224,9 @@ type EntryCheck<Base, K, V, Declared> = V extends AnyDerived
 			: [QuerySchema<V>] extends [EmptyLevel]
 				? DefinitionShape<V> & EntryContextsWithin<ContextsOf<V>, Declared>
 				: Refusal<"a query entry is a query over the role's base">
-export type EntriesCheck<Base, Rs, Declared = never> = {
-	readonly [K in keyof Rs]: EntryCheck<Base, K, Rs[K], Declared>
-}
+export type EntriesCheck<Base, Rs, Declared = never> = string extends keyof Rs
+	? { readonly [K in keyof Rs]: EntryCheck<Base, never, Rs[K], Declared> }
+	: { readonly [K in keyof Rs]: EntryCheck<Base, K, Rs[K], Declared> }
 
 /**
  * A query entry's contexts Cx within the names of the contexts its role declares: a Db of the role holds facts of
@@ -229,7 +236,7 @@ type EntryContextsWithin<Cx, Declared> = [Cx] extends [Declared]
 	? unknown
 	: Refusal<"a role's query entry matches only the contexts the role declares">
 
-/** The names of the contexts a role declares, its options' `contexts`: never for none. */
+/** The names of the contexts a role declares, its definition's `contexts`: never for none. */
 export type DeclaredContexts<C> = C extends ReadonlyArray<infer X> ? NameOf<X> : never
 
 /**
@@ -245,7 +252,7 @@ export type WritableKeys<Rs> = {
 /** Whether a role may write an entry value V, each member of a union its own (WritableKeys). */
 type WritableValue<V> = V extends AnyRelation
 	? true
-	: V extends AnyRoster | AnyDerived
+	: V extends AnyRoster | AnyDerived | AnyClosedRelation
 		? false
 		: true
 
@@ -266,14 +273,21 @@ type UnheldRelation = AnyClosedRelation | AnyDerived
  * checker re-instantiates a mapped type's `as` clause over its whole key set each time it reads one of its properties
  * (tsgo isGenericMappedType), so a record of n relations read at each of its n keys would cost n² conditionals. The
  * keys are the record's text keys alone: a record of unknown names, `{ readonly [name: string]: R }`, has `number` among
- * its keys too, and mapped over them would hold a number index beside its text one.
+ * its keys too, and mapped over them would hold a number index beside its text one. Such a record, a schema's holding a
+ * relation of a name known only at run time, is read once as a whole (UnknownNamesHeld): its relations may be held or
+ * not, so it holds the held ones alone under every name, as wholeEntriesOf returns it.
  */
-export type WholeEntries<Rs> = HeldEntries<Rs, HeldKeys<Rs> & string>
+export type WholeEntries<Rs> = string extends keyof Rs
+	? UnknownNamesHeld<Rs[keyof Rs & string]>
+	: HeldEntries<Rs, HeldKeys<Rs> & string>
+
+/** A record of relations of names known only at run time, R its relations, less the relations no role holds. */
+type UnknownNamesHeld<R> = { readonly [name: string]: Exclude<R, UnheldRelation> }
 
 /** The keys of a record whose relation a role may hold whole: every key but those of the relations no role holds. */
 type HeldKeys<Rs> = { [K in keyof Rs]-?: Rs[K] extends UnheldRelation ? never : K }[keyof Rs]
 
-/** The record Rs at its keys K, each read-only, and optional where Rs states it optional (K is a key of Rs). */
+/** The record Rs at its keys K, each read-only. */
 type HeldEntries<Rs, K extends keyof Rs> = { readonly [P in K]: Rs[P] }
 
 /**
@@ -291,14 +305,13 @@ export type WholeEntriesOf<Base extends AnySchema> = WholeEntries<Base["relation
 export type WritableNameOf<Base extends AnySchema> = WritableKeys<WholeEntriesOf<Base>>
 
 /**
- * The options of a role over Base that writes every whole entry it may as the base declares its relation
- * (wholeWritesOf): `insert` the closed ones, whose facts are inserted and never changed or deleted, and `write` the open
- * ones, each declared mutable inside a unit, the two together WritableNameOf<Base>, each name once.
+ * The writes of a role over Base that writes every whole entry it may as the base declares its relation
+ * (wholeWritesOf): each closed one by `insert`, its facts inserted and never changed or deleted, and each open one,
+ * declared mutable inside a unit, by `write`, the two together WritableNameOf<Base>.
  */
-export interface WholeWritesOf<Base extends AnySchema> {
-	readonly insert: ReadonlyArray<Exclude<WritableNameOf<Base>, MutableNameOf<Base>>>
-	readonly write: ReadonlyArray<Extract<WritableNameOf<Base>, MutableNameOf<Base>>>
-}
+export type WholeWritesOf<Base extends AnySchema> = {
+	readonly [K in Exclude<WritableNameOf<Base>, MutableNameOf<Base>>]: "insert"
+} & { readonly [K in Extract<WritableNameOf<Base>, MutableNameOf<Base>>]: "write" }
 
 /**
  * The highest level of a role's base it holds whole, every relation of that level and of every level below it under its
@@ -469,30 +482,20 @@ export interface Role<
 }
 
 /**
- * A role's insert and write lists name each role relation once, in one of them: a relation named twice is two entries
- * writing one relation, which role refuses at run time too (writeTwice). A repeat the lists' types do not show, at a
- * widened name, a union of names, or in a list of unknown length such as wholeWritesOf's, is role's to refuse at run
- * time.
- */
-export type DistinctWrites<I extends ReadonlyArray<unknown>, W extends ReadonlyArray<unknown>> =
-	Repeats<readonly [...I, ...W]> extends true
-		? Refusal<"a role's insert and write lists name each role relation once, in one of them">
-		: unknown
-
-/**
- * A role's write list names open relations alone, as role refuses at run time too (writeClosed): a whole entry of a
- * relation no mutable statement of Base names is closed, its facts inserted and never changed or deleted,
- * so the insert list names it. A query entry's written relation is the writable-entry analysis's, which its type shows
+ * A role writes by `write` open relations alone, as role refuses at run time too (writeClosed): a whole entry of a
+ * relation no mutable statement of Base names is closed, its facts inserted and never changed or deleted, so the role
+ * writes it by `insert`. A query entry's written relation is the writable-entry analysis's, which its type shows
  * only as its head fields' origins (WorldWrittenName, read where an insert through it meets a family's append), and a
  * base whose statements are generic, holding every Mutable, shows no relation closed: each is role's to refuse at run
  * time.
  */
-export type WritesOpen<Base, Rs, W> =
-	Mutable<unknown> extends StatementsOf<Base>[number]
+export type WritesOpen<Base, Rs, W> = [W] extends [never]
+	? unknown
+	: Mutable<unknown> extends StatementsOf<Base>[number]
 		? unknown
 		: [ClosedWritten<Rs, W, MutableNameOf<Base>>] extends [never]
 			? unknown
-			: Refusal<"a role's write list names open relations, each declared mutable inside a unit: its insert list names a closed one, whose facts are inserted, never changed or deleted">
+			: Refusal<"a role writes by write only open relations, each declared mutable inside a unit: it writes a closed one, whose facts are inserted, never changed or deleted, by insert">
 
 /** The names among N of the entries of Rs whose written relation its type shows closed, none named in Open. */
 type ClosedWritten<Rs, N, Open> = N extends keyof Rs
@@ -504,27 +507,51 @@ type ClosedWritten<Rs, N, Open> = N extends keyof Rs
 /** The base relation an entry value writes, as its type shows it: a whole entry's own. */
 type WholeWritten<V> = V extends AnyRelation ? V : never
 
+/** How a role writes each role relation it writes, by its name (ir/desc.ts WriteMode). */
+export type RoleWrites = Readonly<Record<string, WriteMode>>
+
 /**
- * The arguments after a role's relations: none, or its options, `insert` naming the role relations it only adds to,
- * on each of which it holds INSERT and no DELETE or UPDATE, `write` naming the open ones it changes, each over a
- * relation declared mutable inside a unit, on which it holds INSERT, DELETE and UPDATE, the two naming each relation
- * once between them, and `contexts` the contexts it declares, the facts its Db's claims hold and the only ones its
- * query entries and programs match, each empty when left out.
+ * A role's writes name only role relations it may write (WritableKeys): a whole ordinary relation or a query entry,
+ * never a roster, and none outside the role, which role refuses at run time too (writeKind, writeOutside).
  */
-export type RoleOptions<I, W, C = ReadonlyArray<AnyContext>> =
-	| readonly []
-	| readonly [options: RoleOptionRecord<I, W, C>]
-export type RoleOptionRecord<I, W, C = ReadonlyArray<AnyContext>> = {
-	readonly insert?: I
-	readonly write?: W
-	readonly contexts?: C
-	/**
-	 * The units the role's claims bind (schema/scope.ts), each by its name to its owner: a query over a level of the base
-	 * whose head is that unit's heading, read from the role's contexts down an index. The role's world holds every member
-	 * of each such unit at the keys its owner finds alone, and every read on the role means its evaluation over that
-	 * world.
-	 */
-	readonly scope?: Readonly<Record<string, DefinitionQuery>>
+export type WritesWithin<Rs, W> = [Exclude<keyof W & string, WritableKeys<Rs>>] extends [never]
+	? unknown
+	: Refusal<"a role writes its own ordinary relations and query entries, each by its name">
+
+/**
+ * The verdict on a role's writes W over Base: refused where a member is typed `any` (MembersTyped), else where they
+ * name a relation the role does not write (WritesWithin), else where they write a closed one by write (WritesOpen),
+ * one refusal at a time, so a diagnostic names the first rule the writes break, as role(...) refuses the first; writes
+ * of no relation are read no further.
+ */
+export type WritesChecked<Base, Rs, W> = [keyof W] extends [never]
+	? unknown
+	: unknown extends MembersTyped<W>
+		? unknown extends WritesWithin<Rs, W>
+			? WritesOpen<Base, Rs, WrittenUnder<W, "write">>
+			: WritesWithin<Rs, W>
+		: MembersTyped<W>
+
+/** The names a role's writes W take under `mode`, a name whose mode is not one literal under each. */
+export type WrittenUnder<W, Mode extends WriteMode> = {
+	[K in keyof W]-?: Mode extends W[K] ? K : never
+}[keyof W] &
+	string
+
+/**
+ * How a role is defined beside its relations, every member stated: `writes`, each role relation it writes by its name,
+ * under `insert` where it only adds facts, holding INSERT and no DELETE or UPDATE, or `write` where it changes an open
+ * relation, declared mutable inside a unit, holding INSERT, DELETE and UPDATE, so a relation is written one way; it
+ * writes none of the others. `contexts`, the contexts it declares, the facts its Db's claims hold and the only ones its
+ * query entries and programs match. `scope`, the units its claims bind (schema/scope.ts), each by its name to its
+ * owner: a query over a level of the base whose head is that unit's heading, read from the role's contexts down an
+ * index; the role's world holds every member of each such unit at the keys its owner finds alone, and every read on the
+ * role means its evaluation over that world, and a unit it does not name is bound by nothing.
+ */
+export interface RoleDefinition<W, C> {
+	readonly writes: W
+	readonly contexts: C
+	readonly scope: Readonly<Record<string, DefinitionQuery>>
 }
 
 /**
@@ -550,7 +577,7 @@ type ContextsStated<B> = B extends unknown
 	: never
 
 /**
- * The contexts a role declares, themselves (its options' `contexts`): never when it declares none, and unknown for a role
+ * The contexts a role declares, themselves (its definition's `contexts`): never when it declares none, and unknown for a role
  * whose type does not say, read off its phantom as ContextsReadBy reads the names.
  */
 type DeclaredReadBy<R> = R extends unknown

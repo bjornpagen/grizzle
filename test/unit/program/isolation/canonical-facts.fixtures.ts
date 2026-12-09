@@ -72,7 +72,12 @@ export const canonicalLoginOf = (write: Write) => {
 		[Linked],
 		[contained(on(Linked, "doc", "at"), on(Note, "doc", "at"))]
 	)
-	const writer = role(top, "writer", { Doc, Note, Link }, { insert: ["Doc", "Note", "Link"] })
+	const writer = role(
+		top,
+		"writer",
+		{ Doc, Note, Link },
+		{ writes: { Doc: "insert", Note: "insert", Link: "insert" }, contexts: [], scope: {} }
+	)
 	const member = (() => {
 		switch (write) {
 			case "a place":
