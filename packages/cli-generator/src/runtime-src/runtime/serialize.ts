@@ -1250,12 +1250,11 @@ export interface NestedForm {
 
 /**
  * The one nested level of a part by position (design 6.3, HT:B16, ENC-08, ENC-09): one
- * `multipart/mixed` nested part from the files of the part's repeated file flag `flag`, in order,
- * file `i` under `positions[i]` and every later file under `item`. With no `item` a file beyond
- * the positions has no rule.
+ * `multipart/mixed` nested part from the part's files, in order, file `i` under `positions[i]`
+ * and every later file under `item`. With no `item` a file beyond the positions has no rule, which
+ * `assertFormData` refuses before any request, naming the part's flag; the builder names no flag.
  */
 export interface PositionalForm {
-	readonly flag: string
 	readonly item?: string
 	readonly kind: "mixed"
 	readonly positions: readonly string[]
@@ -1407,8 +1406,8 @@ const nestedPart = (name: string, nesting: NestedForm, fields: FormFields) =>
 /**
  * A part nested by position (design 6.3, HT:B16): the part's files in order, file `i` under
  * `positions[i]` and later files under `item`, as one `multipart/mixed` nested part with no
- * nested names, or nothing when no file is given. A file beyond the positions with no item rule
- * is a `UsageError` naming the flag.
+ * nested names, or nothing when no file is given. A file with no rule (beyond the positions, no
+ * item rule) is a defect: the handler's `assertFormData` refused it, naming the part's flag.
  */
 const positionalParts = (fields: FormFields, name: string, nesting: PositionalForm) =>
 	Effect.gen(function* positional() {
@@ -1417,19 +1416,13 @@ const positionalParts = (fields: FormFields, name: string, nesting: PositionalFo
 			return []
 		}
 
-		const ruled = nesting.item === undefined ? nesting.positions.length : Number.POSITIVE_INFINITY
-		if (values.length > ruled) {
-			return yield* new UsageError({
-				flag: nesting.flag,
-				message: `--${nesting.flag}: this part takes at most ${String(ruled)} file${ruled === 1 ? "" : "s"}`
-			})
-		}
-
 		const leaves: Multipart.LeafPart[] = []
 		for (const [index, value] of values.entries()) {
 			const contentType = nesting.positions[index] ?? nesting.item
 			if (!isFormFile(value) || contentType === undefined) {
-				return yield* Effect.die(new Error("formData: a positional nested part holds a non-file"))
+				return yield* Effect.die(
+					new Error("formData: a positional nested part holds a non-file or a file with no rule")
+				)
 			}
 
 			leaves.push({ body: value.stream, contentType })
@@ -1524,9 +1517,33 @@ export interface FormPartFlags {
  */
 export interface FormSchemaOptions extends FormPartFlags {
 	readonly nested?: Readonly<Record<string, FormPartFlags>>
+	/** Each part nested by position with no item rule, by part name: its flag and the files its positions take. */
+	readonly positional?: Readonly<Record<string, PositionalBound>>
 	readonly required: boolean
 	readonly schema: Reader<unknown>
 }
+
+/** A part nested by position with no item rule: its flag, and how many files its positions take. */
+export interface PositionalBound {
+	readonly files: number
+	readonly flag: string
+}
+
+/** The first part nested by position given more files than its positions take, as a UsageError naming its flag. */
+const positionalOverflow = (
+	fields: FormFields,
+	bounds: Readonly<Record<string, PositionalBound>>
+): Option.Option<UsageError> =>
+	Arr.findFirst(Rec.toEntries(bounds), ([name, { files, flag }]) =>
+		fieldValues(fields, name).length > files
+			? Option.some(
+					new UsageError({
+						flag,
+						message: `--${flag}: this part takes at most ${String(files)} file${files === 1 ? "" : "s"}`
+					})
+				)
+			: Option.none()
+	)
 
 /**
  * A JSON value as `JSON.parse` reads its text back: a `JsonNumber` as its number.
@@ -1654,14 +1671,20 @@ const failingFlag = (options: FormSchemaOptions, failing: ReadonlySet<string | u
  * parts as their typed values, each supplied file part for presence only, never its content (the
  * files of a part nested by position among them), and a by-name nested part as its object (HT:B16).
  * A failure is a `UsageError` naming the first failing part's flag in declared order, a nested
- * part's dotted flag for its nested parts, never a value. An optional body with no value is not
- * asserted; a required one is asserted as `{}`, so a missing required part fails. The values pass
- * through unchanged.
+ * part's dotted flag for its nested parts, never a value. A part nested by position given more
+ * files than its positions take is refused first, naming its flag. An optional body with no value
+ * is not asserted; a required one is asserted as `{}`, so a missing required part fails. The values
+ * pass through unchanged.
  */
 export const assertFormData =
 	(options: FormSchemaOptions) =>
 	(fields: FormFields): Effect.Effect<FormFields, UsageError> =>
 		Effect.gen(function* assertion() {
+			const overflow = positionalOverflow(fields, options.positional ?? {})
+			if (Option.isSome(overflow)) {
+				return yield* overflow.value
+			}
+
 			const seen: Asserted = { files: new Set(), sent: new Set() }
 			const value = assertedObject(fields, options, seen, [])
 			if (seen.sent.size === 0 && !options.required) {

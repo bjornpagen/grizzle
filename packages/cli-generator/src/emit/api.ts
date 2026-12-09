@@ -1544,15 +1544,14 @@ const mixedEncoder = (
 
 /**
  * A nesting part's `Serialize.FormPartEntry` rule: a by-name part's `NestedForm`, its nested
- * parts' names and types, or a by-position part's `PositionalForm`, its flag and position types
+ * parts' names and types, or a by-position part's `PositionalForm`, its position types
  * (HT:B16); none for a part that does not nest.
  */
-const nestingForm = (part: Pick<FormPart, "flag" | "nested" | "positions">): Expr | undefined => {
+const nestingForm = (part: Pick<FormPart, "nested" | "positions">): Expr | undefined => {
 	if (part.positions !== undefined) {
 		const { item, positions } = part.positions
 
 		return obj([
-			["flag", str(part.flag.name)],
 			...(item === undefined ? [] : ([["item", str(item)]] as const)),
 			["kind", str("mixed")],
 			["positions", arr(Arr.map(positions, (type) => str(type)))]

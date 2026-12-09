@@ -1354,9 +1354,27 @@ const formAssertion = (
 		const nested = Arr.flatMap(parts, (part) =>
 			part.nested === undefined ? [] : [[part.name, partFlags(part.nested.parts)] as const]
 		)
+		/**
+		 * A part nested by position with no item rule takes as many files as its positions; the
+		 * assertion refuses one more, naming the part's flag, which only this layer spells.
+		 */
+		const positional = Arr.flatMap(parts, (part) =>
+			part.positions === undefined || part.positions.item !== undefined
+				? []
+				: [
+						[
+							part.name,
+							obj([
+								["files", num(part.positions.positions.length)],
+								["flag", str(part.flag.name)]
+							])
+						] as const
+					]
+		)
 		const options = obj([
 			["flags", obj(Arr.map(parts, (part) => [part.name, str(part.flag.name)] as const))],
 			...(nested.length === 0 ? [] : ([["nested", obj(nested)]] as const)),
+			...(positional.length === 0 ? [] : ([["positional", obj(positional)]] as const)),
 			["repeated", repeatedNames(Arr.filter(parts, (part) => part.nested === undefined))],
 			["required", bool(body.required)],
 			["schema", yield* domainReader(schemaName)]

@@ -106,7 +106,6 @@ type Rule =
 	  }>
 	| Readonly<{
 			kind: "positional"
-			flag: string
 			item: Option.Option<string>
 			positions: ReadonlyArray<string>
 			files: ReadonlyArray<FileValue>
@@ -238,7 +237,6 @@ const ruleSpace: Gen<Rule> = weighted<Rule>([
 		2,
 		(source) => ({
 			kind: "positional",
-			flag: "pages",
 			item: option(element(PART_TYPES))(source),
 			positions: array(element(PART_TYPES), { min: 0, max: 2 })(source),
 			files: array(fileValue, { min: 0, max: 3 })(source)
@@ -420,8 +418,8 @@ const allSections = (reads: ReadonlyArray<Read<Section>>): PartRead =>
  * One declared part's sections (design 6.3): a declared or chosen part one section per value, a chosen part's sent
  * header lines before its type; a part nested by name one multipart section of its members' values in member order
  * (no names under mixed), none when no member has a value; a part nested by position one mixed section of its files,
- * file i under position i and later files under the item rule, none when no file is given, and a refusal naming its
- * flag past the last rule.
+ * file i under position i and later files under the item rule, none when no file is given, and a defect past the last
+ * rule, as the handler's form assertion refused it first.
  */
 const partSections = (name: string, rule: Rule, fault: Fault): PartRead => {
 	switch (rule.kind) {
@@ -494,7 +492,7 @@ const partSections = (name: string, rule: Rule, fault: Fault): PartRead => {
 				return Result.succeed([])
 			}
 			if (Option.isNone(rule.item) && rule.files.length > rule.positions.length) {
-				return Result.fail({ kind: "refused", flag: Option.some(rule.flag) })
+				return Result.fail({ kind: "defect" })
 			}
 			return Result.map(
 				allSections(
@@ -628,12 +626,10 @@ export const formDataInput = (
 							name,
 							Option.match(rule.item, {
 								onNone: () => ({
-									flag: rule.flag,
 									kind: "mixed" as const,
 									positions: rule.positions
 								}),
 								onSome: (item) => ({
-									flag: rule.flag,
 									item,
 									kind: "mixed" as const,
 									positions: rule.positions
@@ -664,6 +660,7 @@ export type FormDataFeature =
 	| "chosen part with header lines"
 	| "nested by name, mixed"
 	| "nested by name, form-data"
+	| "nested by name with an empty member"
 	| "nested by position"
 	| "name escaped"
 	| "file name escaped"
@@ -671,7 +668,7 @@ export type FormDataFeature =
 	| "optional body with no part"
 	| "part value refused"
 	| "header line refused"
-	| "file beyond the positions refused"
+	| "file beyond the positions a defect"
 	| "defect"
 
 /** Every value a form sends, with the rule it is sent under. */
@@ -741,6 +738,17 @@ export const formDataFeatures = (form: FormDataCase): ReadonlyArray<FormDataFeat
 			"nested by name, form-data",
 			sent && Arr.some(sentRules, ([, rule]) => rule.kind === "nested" && rule.form === "form-data")
 		],
+		[
+			"nested by name with an empty member",
+			sent &&
+				Arr.some(
+					sentRules,
+					([, rule]) =>
+						rule.kind === "nested" &&
+						Arr.some(rule.members, ([, , values]) => values.length === 0) &&
+						Arr.some(rule.members, ([, , values]) => values.length > 0)
+				)
+		],
 		["nested by position", sent && Arr.some(sentRules, ([, rule]) => rule.kind === "positional")],
 		["name escaped", sent && Arr.some(sentRules, ([name]) => quoted(name, true) !== name)],
 		[
@@ -771,8 +779,15 @@ export const formDataFeatures = (form: FormDataCase): ReadonlyArray<FormDataFeat
 				)
 		],
 		[
-			"file beyond the positions refused",
-			written.kind === "refused" && Option.isSome(written.flag)
+			"file beyond the positions a defect",
+			written.kind === "defect" &&
+				Arr.some(
+					form.parts,
+					([, rule]) =>
+						rule.kind === "positional" &&
+						Option.isNone(rule.item) &&
+						rule.files.length > rule.positions.length
+				)
 		],
 		["defect", written.kind === "defect"]
 	])
@@ -783,6 +798,23 @@ export const formDataFeatures = (form: FormDataCase): ReadonlyArray<FormDataFeat
  * and one refused, and a positional part with no item rule past its positions.
  */
 export const formDataSpace = steeredAt(formDataDrawn, {
+	"nested by name with an empty member": () => ({
+		parts: [
+			[
+				"form",
+				{
+					kind: "nested",
+					form: "form-data",
+					members: [
+						["x", "text/plain", [{ kind: "text", value: "a" }]],
+						["y", "text/plain", []]
+					]
+				}
+			]
+		],
+		required: true,
+		fault: "none"
+	}),
 	"base64 across chunks": (source) => ({
 		parts: [
 			[
@@ -851,13 +883,12 @@ export const formDataSpace = steeredAt(formDataDrawn, {
 		required: true,
 		fault: "none"
 	}),
-	"file beyond the positions refused": (source) => ({
+	"file beyond the positions a defect": (source) => ({
 		parts: [
 			[
 				"pages",
 				{
 					kind: "positional",
-					flag: "pages",
 					item: Option.none(),
 					positions: ["application/json"],
 					files: array(fileValue, { min: 2, max: 3 })(source)
@@ -1249,6 +1280,11 @@ export const assertOptions = (form: AssertCase): Serialize.FormSchemaOptions => 
 					] as const
 			)
 		),
+		positional: Rec.fromEntries(
+			Arr.flatMap(form.parts, (part) =>
+				part.kind === "pages" ? [[part.name, { files: 1, flag: flagOf([part.name]) }] as const] : []
+			)
+		),
 		repeated: Arr.map(
 			Arr.filter(form.parts, (part) => part.kind !== "nested" && repeats(part.kind)),
 			(part) => part.name
@@ -1397,9 +1433,18 @@ export type Verdict =
  * part, in declared order and a nested part's members before it, fails when required and not given, or given and not
  * matching its schema, but never for holding a file, asserted for presence only; the first failing part's flag is
  * named (a nested part's own flag its first member's), saying the request needs it when it was not given and that it
- * does not match otherwise.
+ * does not match otherwise. Before all of it, a part nested by position (`pages`, one position and no item rule) given
+ * more files than its one position takes is refused, its flag named.
  */
 export const assertModel = (form: AssertCase): Verdict => {
+	const overflow = Arr.findFirst(
+		form.parts,
+		(part) => part.kind === "pages" && part.values.length > 1
+	)
+	if (Option.isSome(overflow)) {
+		const flag = flagOf([overflow.value.name])
+		return { kind: "refused", flag, message: `--${flag}: this part takes at most 1 file` }
+	}
 	const given = (part: AssertPart): boolean =>
 		part.kind === "nested"
 			? Arr.some(part.members, (member) => member.values.length > 0)
@@ -1458,6 +1503,7 @@ export type AssertFeature =
 	| "value not matching refused"
 	| "nested member refused by its flag"
 	| "nested part passed"
+	| "positional file past its position refused"
 	| "keyed part moved"
 	| "keyed part with no value left out"
 
@@ -1520,6 +1566,10 @@ export const assertFeatures = (form: AssertCase): ReadonlyArray<AssertFeature> =
 				)
 		],
 		[
+			"positional file past its position refused",
+			verdict.kind === "refused" && Str.includes("takes at most")(verdict.message)
+		],
+		[
 			"keyed part moved",
 			Arr.some(form.choices, (choice) =>
 				Option.exists(Rec.get(fields, choice.part), Arr.isReadonlyArrayNonEmpty)
@@ -1535,8 +1585,20 @@ export const assertFeatures = (form: AssertCase): ReadonlyArray<AssertFeature> =
 	])
 }
 
-/** A form assertion, aimed at a repeated part of several valid items, which a plain draw reaches rarely. */
+/** A form assertion, aimed at a repeated part of several valid items and a positional part given too many files, which a plain draw reaches rarely. */
 export const assertSpace = steeredAt(assertDrawn, {
+	"positional file past its position refused": (source) => ({
+		parts: [
+			{
+				kind: "pages",
+				name: "pages",
+				optional: boolean(source),
+				values: array(fileValue, { min: 2, max: 3 })(source)
+			}
+		],
+		required: boolean(source),
+		choices: []
+	}),
 	"repeated part asserted whole": (source) => ({
 		parts: [
 			{

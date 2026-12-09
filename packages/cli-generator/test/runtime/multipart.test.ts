@@ -112,6 +112,7 @@ export const formDataBody = property.explore(formDataSpace, {
 		"chosen part with header lines",
 		"nested by name, mixed",
 		"nested by name, form-data",
+		"nested by name with an empty member",
 		"nested by position",
 		"name escaped",
 		"file name escaped",
@@ -119,7 +120,7 @@ export const formDataBody = property.explore(formDataSpace, {
 		"optional body with no part",
 		"part value refused",
 		"header line refused",
-		"file beyond the positions refused",
+		"file beyond the positions a defect",
 		"defect"
 	] satisfies ReadonlyArray<Reached<FormDataFeature>>,
 	check: (_, c: Case<FormDataFeature>) => (form) =>
@@ -189,12 +190,6 @@ export const formDataBody = property.explore(formDataSpace, {
 			replacement:
 				"Stream.succeed(partHead(boundary, kind, part, null)).pipe(Stream.concat(leafBody(part)))",
 			why: "A leaf part's bytes run into the next delimiter with no CRLF before it; the property fails (CATCH's evidence, mutant a75f3a3a01)."
-		},
-		{
-			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
-			original: "if (values.length > ruled) {",
-			replacement: "if (false) {",
-			why: "A file beyond a positional part's rules is written under no type instead of being refused naming its flag; the property fails (CATCH's evidence, mutant fac18650f9)."
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
@@ -295,6 +290,7 @@ export const formAssertion = property.explore(assertSpace, {
 		"value not matching refused",
 		"nested member refused by its flag",
 		"nested part passed",
+		"positional file past its position refused",
 		"keyed part moved",
 		"keyed part with no value left out"
 	] satisfies ReadonlyArray<Reached<AssertFeature>>,
@@ -365,6 +361,13 @@ export const formAssertion = property.explore(assertSpace, {
 	kept: [],
 	budget: { floor: 20, steered: 80 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
+			original:
+				"\t\t\tif (Option.isSome(overflow)) {\n\t\t\t\treturn yield* overflow.value\n\t\t\t}\n",
+			replacement: "",
+			why: "A part nested by position given more files than its positions is not refused by the assertion, so it reaches the builder, which dies, where the operator is told its flag; the property fails (neon-r2 cg-emit#1)."
+		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
 			original:
