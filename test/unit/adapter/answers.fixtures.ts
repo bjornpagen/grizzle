@@ -218,8 +218,10 @@ const blogTemplate = succeeded(compileTemplate(postsWithComments, Blog, testComp
 
 /** The read of each post with its comments, as the reader runs it: its root part and its attachment's. */
 export const program = readProgram(
-	servedSource(blogTemplate.runs.conservative),
-	servedSpine(succeeded(queryInput(postsWithComments)).desc),
+	servedSource(
+		blogTemplate.runs.conservative,
+		servedSpine(succeeded(queryInput(postsWithComments)).desc)
+	),
 	succeeded(codebookFor(schemaInputOf(Blog), firstCodes))
 )
 
@@ -323,8 +325,10 @@ const tagsWithNotes = query(Tagged)
 
 /** The read of each tag with its notes, as the reader runs it: its root part and its attachment's. */
 export const taggedProgram = readProgram(
-	servedSource(succeeded(compileTemplate(tagsWithNotes, Tagged, testCompile)).runs.conservative),
-	servedSpine(succeeded(queryInput(tagsWithNotes)).desc),
+	servedSource(
+		succeeded(compileTemplate(tagsWithNotes, Tagged, testCompile)).runs.conservative,
+		servedSpine(succeeded(queryInput(tagsWithNotes)).desc)
+	),
 	succeeded(codebookFor(schemaInputOf(Tagged), firstCodes))
 )
 

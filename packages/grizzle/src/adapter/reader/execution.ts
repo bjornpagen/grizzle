@@ -51,7 +51,6 @@ import type {
 	ServedRoots,
 	ServedSpec,
 	ServedSentStatement,
-	ServedSpine,
 	ServedTree
 } from "#compiler/plan/serve.ts"
 
@@ -325,16 +324,11 @@ export const outputOf = (statement: LoweredStatement): StatementOutput<ServedFus
 
 /**
  * Where a statement is in its program's tree: delivered, whose whole heading is public, or an attachment under its
- * parent's rows, whose own columns after its parent key are public where the delivered child carries them, in its
- * parent's scope on the delivered spine (none off it).
+ * parent's rows, whose own columns after its parent key are public where the delivered child carries them.
  */
 type Under =
 	| { readonly kind: "root" }
-	| {
-			readonly kind: "attachment"
-			readonly attach: ServedAttach
-			readonly scope: ServedSpine | undefined
-	  }
+	| { readonly kind: "attachment"; readonly attach: ServedAttach }
 
 /** The public columns of a statement's rows and their positions, where `under` places it. */
 const columnsOf = (statement: LoweredStatement, under: Under): ReadonlyMap<string, number> => {
@@ -342,10 +336,10 @@ const columnsOf = (statement: LoweredStatement, under: Under): ReadonlyMap<strin
 	if (under.kind === "root") {
 		return new Map(Arr.map(statement.heading, (column, i) => [column.name, output.own(i)]))
 	}
-	const { attach, scope } = under
+	const { attach } = under
 	return new Map(
 		Arr.flatMap(statement.heading, (column, i) =>
-			carried(attach, scope, column.name) ? [[column.name, output.own(i)] as const] : []
+			carried(attach, column.name) ? [[column.name, output.own(i)] as const] : []
 		)
 	)
 }
@@ -361,23 +355,17 @@ interface Attached {
 }
 
 /**
- * The record of the statement `tree` holds, placed `under`, in its scope on the delivered spine `scope` (none off it),
- * after the records of the attachment statements under it, whose layouts its own holds; an attachment's parent key is
+ * The record of the statement `tree` holds, placed `under`, after the records of the attachment statements under it, whose layouts its own holds; an attachment's parent key is
  * read by its columns' codecs under the installation's codes `codes`.
  *
  * An attachment's child is one statement, so it has one layout and its Rows are heading group 0 (recordRowsOf): the
  * lowering refuses to deliver an attached heterogeneous union per heading group (lower/conservative/deliver.ts), and
  * a fused child is one column.
  */
-const recordOf = (
-	tree: ServedTree<ServedPart>,
-	under: Under,
-	scope: ServedSpine | undefined,
-	codes: Codebook
-): StatementRecord => {
+const recordOf = (tree: ServedTree<ServedPart>, under: Under, codes: Codebook): StatementRecord => {
 	const statement = tree.statement
 	const output = outputOf(statement)
-	const attached = Arr.map(tree.attachments, (child) => attachedOf(child, output, scope, codes))
+	const attached = Arr.map(tree.attachments, (child) => attachedOf(child, output, codes))
 	const attachments = new Map<string, AttachmentLayout>()
 	for (const a of attached) {
 		attachments.set(a.name, { ...a.layout, slot: attachments.size })
@@ -389,7 +377,7 @@ const recordOf = (
 				{
 					columns: new Map(
 						Arr.flatMap(f.layout.columns, ({ column }, i) =>
-							carried(f.attach, scope, column.name) ? [[column.name, i] as const] : []
+							carried(f.attach, column.name) ? [[column.name, i] as const] : []
 						)
 					),
 					attachments: new Map()
@@ -428,22 +416,15 @@ const recordOf = (
 }
 
 /**
- * The attachment `tree` holds under the rows of a statement of output `parent`, in the parent's scope `scope`: its
- * record, its parent key read from the parent's rows and from its own, which lead with it, and its layout.
+ * The attachment `tree` holds under the rows of a statement of output `parent`: its record, its parent key read from the parent's rows and from its own, which lead with it, and its layout.
  */
 const attachedOf = (
 	tree: ServedAttached<ServedPart>,
 	parent: StatementOutput<ServedFused>,
-	scope: ServedSpine | undefined,
 	codes: Codebook
 ): Attached => {
 	const { attach } = tree
-	const record = recordOf(
-		tree,
-		{ kind: "attachment", attach, scope },
-		scope?.under.get(attach.name),
-		codes
-	)
+	const record = recordOf(tree, { kind: "attachment", attach }, codes)
 	const parentKey = keyColumns(tree.statement.role)
 	return {
 		name: attach.name,
@@ -466,16 +447,11 @@ const recordsUnder = (record: StatementRecord): Arr.NonEmptyReadonlyArray<Statem
 ]
 
 /**
- * The records of a program's statements, each run by its `run`, on the delivered spine `spine` (servedSpine), under
- * the installation's codes `codes`: its delivered ones, each with the records of the attachment statements under its
+ * The records of a program's statements, each run by its `run`, under the installation's codes `codes`: its delivered ones, each with the records of the attachment statements under its
  * rows, and all of them in flight order.
  */
-export const programRecords = (
-	roots: ServedRoots<ServedPart>,
-	spine: ServedSpine,
-	codes: Codebook
-): ProgramRecords => {
-	const delivered = Arr.map(roots, (tree) => recordOf(tree, { kind: "root" }, spine, codes))
+export const programRecords = (roots: ServedRoots<ServedPart>, codes: Codebook): ProgramRecords => {
+	const delivered = Arr.map(roots, (tree) => recordOf(tree, { kind: "root" }, codes))
 	return { records: Arr.flatten(Arr.map(delivered, recordsUnder)), delivered }
 }
 

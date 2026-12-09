@@ -126,6 +126,5 @@ export {
 	type ServedSpine,
 	type ServedSentStatement,
 	type ServedSpineAttachment,
-	type ServedTree,
-	servedTree
+	type ServedTree
 } from "#compiler/served/read.ts"

@@ -367,7 +367,7 @@ export const programOf = (query: unknown, level: AnySchema): BoundProgram => {
 		bind: { options: rowOptions, names: codeNames(codes) },
 		layouts: Arr.map(
 			["optimized", "conservative"] as const,
-			(artifact) => readProgram(servedSource(template.runs[artifact]), spine, codes).layouts
+			(artifact) => readProgram(servedSource(template.runs[artifact], spine), codes).layouts
 		)
 	}
 }

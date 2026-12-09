@@ -27,12 +27,7 @@ import {
 	scalarCodec,
 	scalarReader
 } from "#compiler/plan/runtime.ts"
-import type {
-	ServedPage,
-	ServedPageProgram,
-	ServedPageRequest,
-	ServedSpine
-} from "#compiler/plan/serve.ts"
+import type { ServedPage, ServedPageProgram, ServedPageRequest } from "#compiler/plan/serve.ts"
 
 /**
  * The page runtime template of a paged member's ordered query.
@@ -126,15 +121,13 @@ export interface PageRuntime {
 	readonly anchors: ReadonlyArray<ScalarCodec>
 }
 
-/** What a page's runtime is built from: its served form, its read's parameters and spine, and the installation's codes. */
+/** What a page's runtime is built from: its served form, its read's parameters, and the installation's codes. */
 interface PageRuntimeParts {
 	readonly page: ServedPage
 	readonly params: ReadonlyArray<CallerParamDecl>
 	/** The installation's codes, which every value codec, anchor boundary and placeholder encoder of a closed id or a set
 	 * reads. */
 	readonly codes: Codebook
-	/** The delivered spine, whose attachments' children carry the columns their head keys name (engine served/read.ts carried). */
-	readonly spine: ServedSpine
 }
 
 /** The statement of a page program as it runs: its served spec and placeholders, and its parts. */
@@ -202,13 +195,12 @@ interface ArtifactParts {
 	readonly heading: Heading
 	readonly comparators: ReadonlyArray<PageComparator>
 	readonly values: ReadonlyArray<ScalarReader>
-	readonly spine: ServedSpine
 	readonly codes: Codebook
 }
 
 const runArtifact = (page: ServedPage, parts: ArtifactParts): RunArtifact => {
 	const request = <V extends PageVariant>(program: ServedPageRequest<V>): RunProgram<V> => {
-		const { records, delivered } = programRecords(program.program.roots, parts.spine, parts.codes)
+		const { records, delivered } = programRecords(program.program.roots, parts.codes)
 		const delivery = pageDelivery(
 			program.delivery,
 			parts.heading,
@@ -252,7 +244,6 @@ export const pageRuntimeOf = (parts: PageRuntimeParts): PageRuntime => {
 			heading: page.heading,
 			comparators: page.comparators,
 			values,
-			spine: parts.spine,
 			codes: parts.codes
 		}),
 		anchors: Arr.map(page.comparators, (c) => scalarCodec(c.type, parts.codes))

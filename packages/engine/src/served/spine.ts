@@ -75,30 +75,29 @@ export const servedSpine = (desc: QueryDesc): ServedSpine => {
 }
 
 /**
- * How a delivered read-back's statement reaches the server, as the runtime reads it: sent, its program served
- * (servedSource); or riding the write statement at its position, its part at its tag, its parts read only
- * (servedRiddenSource).
+ * How a delivered read-back's statement reaches the server, as the runtime reads it, on its query's delivered spine
+ * `spine`: sent, its program served (servedSource); or riding the write statement at its position, its part at its tag,
+ * its parts read only (servedRiddenSource).
  */
-const servedCarried = (carried: ReadBackCarried): ServedCarried =>
+const servedCarried = (carried: ReadBackCarried, spine: ServedSpine): ServedCarried =>
 	carried.kind === "sent"
-		? { kind: "sent", source: servedSource(carried.run) }
+		? { kind: "sent", source: servedSource(carried.run, spine) }
 		: {
 				kind: "riding",
-				source: servedRiddenSource(carried.run),
+				source: servedRiddenSource(carried.run, spine),
 				statement: carried.statement,
 				tag: carried.tag,
 				part: { kind: carried.part.kind, width: carried.part.width }
 			}
 
 /**
- * A compiled ChangeSet's read-backs as the runtime runs them, in its artifact's order: each its name, its query's
- * delivered spine and its statements as they reach the server.
+ * A compiled ChangeSet's read-backs as the runtime runs them, in its artifact's order: each its name and its statements
+ * as they reach the server, served on its query's delivered spine.
  */
 export const servedReadBacks = (
 	readBacks: ReadonlyArray<ReadBackDelivery>
 ): ReadonlyArray<ServedReadBack> =>
 	readBacks.map((delivery) => ({
 		name: delivery.name,
-		spine: servedSpine(delivery.query),
-		carried: servedCarried(delivery.carried)
+		carried: servedCarried(delivery.carried, servedSpine(delivery.query))
 	}))

@@ -250,7 +250,7 @@ const loadRead = (
 	codes: Codebook,
 	bind: BindContext
 ): Result.Result<LoadedRead, CompileError> => {
-	const program = readProgram(read.source, read.spine, codes)
+	const program = readProgram(read.source, codes)
 	return Result.map(boundReader(read, program.layouts, bind), (reader) => ({
 		params: read.params,
 		codecs: paramCodecs(read.params, codes),
@@ -262,7 +262,7 @@ const loadRead = (
 	}))
 }
 
-/** A paged member's page, loaded over its read's parameters and spine. */
+/** A paged member's page, loaded over its read's parameters. */
 const loadPage = (
 	page: ServedPage,
 	read: ServedRead,
@@ -270,7 +270,7 @@ const loadPage = (
 	bind: BindContext
 ): Result.Result<LoadedPage, CompileError> =>
 	Result.gen(function* () {
-		const runtime = pageRuntimeOf({ page, params: read.params, spine: read.spine, codes })
+		const runtime = pageRuntimeOf({ page, params: read.params, codes })
 		const variant = (v: PageVariant) =>
 			boundReader(read, runtime.artifact.requests[v].layouts, bind)
 		return {

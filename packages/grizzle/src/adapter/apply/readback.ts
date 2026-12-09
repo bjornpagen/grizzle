@@ -93,8 +93,8 @@ export const readsRow = (delivered: ReadonlyArray<ReadonlyArray<Row>>): Row => (
 
 /**
  * The read-backs of a compiled ChangeSet, ready to run, in its artifact's order, under the installation's codes
- * `codes`: each its served statements (engine served/spine.ts servedReadBacks) as the runtime runs them, with its
- * attachments' delivered heads read from its spine. Built once, with the program (served/forms.ts writeEntry) or from
+ * `codes`: each its served statements (engine served/spine.ts servedReadBacks) as the runtime runs them, each
+ * attachment's carried columns served with them. Built once, with the program (served/forms.ts writeEntry) or from
  * its served file, so every application runs them as they are.
  */
 export const readBacks = (served: ReadonlyArray<ServedReadBack>, codes: Codebook): ReadBackRuns => {
@@ -104,12 +104,12 @@ export const readBacks = (served: ReadonlyArray<ServedReadBack>, codes: Codebook
 			? {
 					kind: "sent",
 					name: readBack.name,
-					program: readProgram(carried.source, readBack.spine, codes)
+					program: readProgram(carried.source, codes)
 				}
 			: {
 					kind: "riding",
 					name: readBack.name,
-					program: riddenProgram(carried.source, readBack.spine, codes),
+					program: riddenProgram(carried.source, codes),
 					riding: { statement: carried.statement, tag: carried.tag, part: carried.part }
 				}
 	})

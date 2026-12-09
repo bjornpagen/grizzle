@@ -212,7 +212,7 @@ const compiled = (c: ProgramCase, value: SchemaValue, query: unknown): Compiled 
 		bind: { options: rowOptions, names: codeNames(codes) },
 		layouts: Arr.map(artifactNames, (artifact) => ({
 			artifact,
-			layouts: readProgram(servedSource(template.runs[artifact]), spine, codes).layouts
+			layouts: readProgram(servedSource(template.runs[artifact], spine), codes).layouts
 		}))
 	}
 }

@@ -17,6 +17,7 @@ import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import { queryDescOf } from "#compiler/schema/protocol.ts"
 import type { ServedFile, ServedMember } from "#compiler/served/forms.ts"
 import { servedSource } from "#compiler/served/read.ts"
+import { servedSpine } from "#compiler/served/spine.ts"
 import { readOnce } from "#test/support/calls.ts"
 import {
 	compileTemplateOver,
@@ -192,7 +193,13 @@ export const sidedMembers = (
 						toResult(compileTemplateOver(query, undefined, artifacts, options)),
 						(oracle) => ({
 							...member,
-							read: { ...member.read, source: servedSource(oracle.runs.conservative) }
+							read: {
+								...member.read,
+								source: servedSource(
+									oracle.runs.conservative,
+									servedSpine(queryDescOf(query, "the read's query"))
+								)
+							}
 						})
 					)
 				case "paged":
@@ -213,7 +220,13 @@ export const sidedMembers = (
 						)
 						return {
 							...member,
-							read: { ...member.read, source: servedSource(rows.runs.conservative) },
+							read: {
+								...member.read,
+								source: servedSource(
+									rows.runs.conservative,
+									servedSpine(queryDescOf(query, "the paged read's query"))
+								)
+							},
 							page: baseline.runtime.page
 						}
 					})

@@ -98,8 +98,7 @@ export const boundReads = <R>(
 const readArtifactsOf = (role: RoleContext, rows: ReadTemplate): ReadArtifacts => ({
 	compiled: rows.compiled,
 	program: readProgram(
-		servedSource(rows.compiled.template.run),
-		servedSpine(rows.compiled.desc),
+		servedSource(rows.compiled.template.run, servedSpine(rows.compiled.desc)),
 		role.artifacts.names.codes
 	),
 	codecs: paramCodecs(rows.compiled.template.params, role.artifacts.names.codes)
@@ -242,10 +241,9 @@ interface CompiledPageParts {
  */
 export const compiledPageRuntime = (parts: CompiledPageParts): PageRuntime =>
 	pageRuntimeOf({
-		page: servedPage(parts.page, parts.codes, parts.advice),
+		page: servedPage(parts.page, parts.spine, parts.codes, parts.advice),
 		params: parts.params,
-		codes: parts.codes,
-		spine: parts.spine
+		codes: parts.codes
 	})
 
 /**

@@ -15,19 +15,38 @@ import type { EmittedText } from "#compiler/sql/ast.ts"
  * assignable to its served type over the spec it emitted (EmittedSpec), so the compile path serves it too.
  *
  * What the runtime reads of an attachment, the Attach node of the compiled program it holds no more: its name, the
- * child columns its correlation equates with the parent's, and the delivery the analysis judged.
+ * child columns its correlation equates with the parent's, each with whether the delivered child carries it (servedAttach),
+ * and the delivery the analysis judged.
  */
 export interface ServedAttach {
+	readonly name: string
+	readonly correlation: ReadonlyArray<ServedCorrelation>
+	readonly judged: Delivered
+}
+
+/**
+ * A child column an attachment's correlation equates with the parent's, and whether the delivered child carries it: a
+ * correlation column a head key of the child delivers is carried, one no head key delivers equals the parent's value and
+ * is not part of the delivered child (`carried`). A compiled attachment's correlation holds the child columns alone, so
+ * it is no served one: only servedAttach builds one, from the read's delivered spine.
+ */
+export interface ServedCorrelation {
+	readonly child: string
+	readonly carried: boolean
+}
+
+/** An attachment as the compiler holds it: its name, its correlation's child columns and the delivery it judged. */
+export interface CompiledAttach {
 	readonly name: string
 	readonly correlation: ReadonlyArray<{ readonly child: string }>
 	readonly judged: Delivered
 }
 
 /** An attachment fused into its parent's statement, as the runtime splits its column into children. */
-export interface ServedFused {
+export interface ServedFused<A = ServedAttach> {
 	readonly name: string
 	readonly layout: FusedLayout
-	readonly attach: ServedAttach
+	readonly attach: A
 }
 
 /**
@@ -50,10 +69,10 @@ export interface EmittedSpec {
  * statement's AST and IR left behind: its role (an attachment's with its parent key), the heading of the relation it
  * delivers, its fused attachments, and the position of its rows among the runs of the program's answer.
  */
-export interface ServedPart {
+export interface ServedPart<A = ServedAttach> {
 	readonly role: StatementRole
 	readonly heading: Heading
-	readonly fused: ReadonlyArray<ServedFused>
+	readonly fused: ReadonlyArray<ServedFused<A>>
 	readonly answer: number
 }
 
@@ -66,45 +85,52 @@ export interface ServedSentStatement<Slot, Spec = ServedSpec> {
 	readonly spec: Spec
 }
 
-/** A statement of a program and the attachment statements stitched onto its rows, in emission order. */
-export interface ServedTree<S> {
+/**
+ * A statement of a program and the attachment statements stitched onto its rows, in emission order, each attachment of
+ * kind A: a served one by default, a compiled one (CompiledAttach) where the compiler holds the tree.
+ */
+export interface ServedTree<S, A = ServedAttach> {
 	readonly statement: S
-	readonly attachments: ReadonlyArray<ServedAttached<S>>
+	readonly attachments: ReadonlyArray<ServedAttached<S, A>>
 }
 
 /** An attachment statement under its parent's rows. */
-export interface ServedAttached<S> extends ServedTree<S> {
-	readonly attach: ServedAttach
+export interface ServedAttached<S, A = ServedAttach> extends ServedTree<S, A> {
+	readonly attach: A
 }
 
 /** A program's delivered statements, its main statement or one per heading group, in group order. */
-export type ServedRoots<S> = NonEmptyReadonlyArray<ServedTree<S>>
+export type ServedRoots<S, A = ServedAttach> = NonEmptyReadonlyArray<ServedTree<S, A>>
 
 /**
  * A program as the runtime runs it: the one statement it sends, how its rows divide into parts, and each part's
- * delivered relation, in their tree.
+ * delivered relation, in their tree; over the specs and attachments the compiler made (EmittedSpec, CompiledAttach), the
+ * compiled program servedProgram serves.
  */
-export interface ServedProgram<Slot, Spec = ServedSpec> {
+export interface ServedProgram<Slot, Spec = ServedSpec, A = ServedAttach> {
 	readonly statement: ServedSentStatement<Slot, Spec>
 	readonly parts: PartDivision
-	readonly roots: ServedRoots<ServedPart>
+	readonly roots: ServedRoots<ServedPart<A>, A>
 }
 
 /**
  * A read's artifact as the runtime runs it: its program, every placeholder a declared parameter's, and how its parts'
- * rows are delivered; over the specs the compiler emitted (EmittedSpec), the compiled artifact servedSource serves.
+ * rows are delivered; over the specs and attachments the compiler made, the compiled artifact servedSource serves.
  */
-export interface ServedSource<Spec = ServedSpec> extends ServedProgram<DeclaredParamSlot, Spec> {
+export interface ServedSource<Spec = ServedSpec, A = ServedAttach> extends ServedProgram<
+	DeclaredParamSlot,
+	Spec,
+	A
+> {
 	readonly delivery: ProgramDelivery
 }
 
 /**
- * One read-back of a compiled ChangeSet as the runtime runs it: its name in the ChangeSet's reads, its query's
- * delivered spine, and its statements as they reach the server (`carried`).
+ * One read-back of a compiled ChangeSet as the runtime runs it: its name in the ChangeSet's reads, and its statements
+ * as they reach the server (`carried`), each attachment's carried columns read off its query's delivered spine.
  */
 export interface ServedReadBack {
 	readonly name: string
-	readonly spine: ServedSpine
 	readonly carried: ServedCarried
 }
 
@@ -129,15 +155,16 @@ export type ServedCarried =
  * their tree, and how their rows are delivered. The statement it rides sends its statement, so it has no text,
  * placeholder or form of its own.
  */
-export interface ServedRiddenSource {
+export interface ServedRiddenSource<A = ServedAttach> {
 	readonly delivery: ProgramDelivery
 	readonly parts: PartDivision
-	readonly roots: ServedRoots<ServedPart>
+	readonly roots: ServedRoots<ServedPart<A>, A>
 }
 
 /**
  * The delivered spine of a read, from its root: each delivered attachment by name, its child's head keys, and the
- * delivered attachments under it, which say which correlation columns a child carries (carried).
+ * delivered attachments under it, which say which correlation columns a child carries: what a compiled program is
+ * served on (servedSource), each attachment's carried columns read off it once, none read at run time.
  */
 export interface ServedSpine {
 	readonly under: ReadonlyMap<string, ServedSpineAttachment>
@@ -150,32 +177,40 @@ export interface ServedSpineAttachment extends ServedSpine {
 
 /**
  * Whether an attachment's delivered child carries the child column `column`: every child column but the correlation
- * columns no head key delivers. `scope` is where the attachment is on the delivered spine, none off it.
+ * columns it does not carry (ServedCorrelation `carried`).
+ */
+export const carried = (attach: ServedAttach, column: string): boolean =>
+	!attach.correlation.some((c) => c.child === column && !c.carried)
+
+/** A heading as the runtime reads it: each column's name and type (ir/rel.ts asHeadingColumn). */
+export const servedHeading = (heading: Heading): Heading => heading.map(asHeadingColumn)
+
+/**
+ * An attachment as the runtime reads it, at `scope`, where its parent is on the read's delivered spine (none off it):
+ * its name, the delivery it judged, and its correlation's child columns, each carried where a head key of the
+ * attachment's delivered child delivers it.
  *
  * An attachment delivers its child query's head: the checker adds a correlation column to the child for each parent
  * variable the child reads, delivered under a head key when one delivers that variable and under a fresh name clear of
  * every head key otherwise (check/checker.ts attach). A correlation column no head key delivers equals the parent's
  * value and is not part of the delivered child.
  */
-export const carried = (
-	attach: ServedAttach,
-	scope: ServedSpine | undefined,
-	column: string
-): boolean =>
-	!attach.correlation.some((c) => c.child === column) ||
-	scope?.under.get(attach.name)?.heads.has(column) === true
+const servedAttach = (attach: CompiledAttach, scope: ServedSpine | undefined): ServedAttach => {
+	const heads = scope?.under.get(attach.name)?.heads
+	return {
+		name: attach.name,
+		correlation: attach.correlation.map((c) => ({
+			child: c.child,
+			carried: heads?.has(c.child) === true
+		})),
+		judged: attach.judged
+	}
+}
 
-/** A heading as the runtime reads it: each column's name and type (ir/rel.ts asHeadingColumn). */
-export const servedHeading = (heading: Heading): Heading => heading.map(asHeadingColumn)
-
-/** An attachment as the runtime reads it: its name, its correlation's child columns and the delivery it judged. */
-const servedAttach = (attach: ServedAttach): ServedAttach => ({
-	name: attach.name,
-	correlation: attach.correlation.map((c) => ({ child: c.child })),
-	judged: attach.judged
-})
-
-const servedFused = (fused: ServedFused): ServedFused => ({
+const servedFused = (
+	fused: ServedFused<CompiledAttach>,
+	scope: ServedSpine | undefined
+): ServedFused => ({
 	name: fused.name,
 	layout: {
 		columns: fused.layout.columns.map((c) => ({
@@ -183,7 +218,7 @@ const servedFused = (fused: ServedFused): ServedFused => ({
 			source: c.source
 		}))
 	},
-	attach: servedAttach(fused.attach)
+	attach: servedAttach(fused.attach, scope)
 })
 
 const servedRole = (role: StatementRole): StatementRole => {
@@ -208,11 +243,14 @@ const servedSpec = (spec: EmittedSpec): ServedSpec => ({
 	heading: servedHeading(spec.heading)
 })
 
-/** A delivered relation as the runtime reads its rows (ServedPart). */
-const servedPart = (part: ServedPart): ServedPart => ({
+/** A delivered relation as the runtime reads its rows (ServedPart), its statement at `scope` on the delivered spine. */
+const servedPart = (
+	part: ServedPart<CompiledAttach>,
+	scope: ServedSpine | undefined
+): ServedPart => ({
 	role: servedRole(part.role),
 	heading: servedHeading(part.heading),
-	fused: part.fused.map(servedFused),
+	fused: part.fused.map((f) => servedFused(f, scope)),
 	answer: part.answer
 })
 
@@ -227,40 +265,58 @@ const servedDivision = (parts: PartDivision): PartDivision =>
 		? { kind: "one" }
 		: { kind: "tagged", parts: mapNonEmpty(parts.parts, (p) => ({ kind: p.kind, width: p.width })) }
 
-/** A program's parts in their tree, each as the runtime reads it. */
-const servedParts = (roots: ServedRoots<ServedPart>): ServedRoots<ServedPart> =>
-	mapNonEmpty(roots, (tree) => servedTree(tree, servedPart))
+/** A program's parts in their tree, each as the runtime reads it, on the delivered spine `spine`. */
+const servedParts = (
+	roots: ServedRoots<ServedPart<CompiledAttach>, CompiledAttach>,
+	spine: ServedSpine
+): ServedRoots<ServedPart> => mapNonEmpty(roots, (tree) => servedTree(tree, spine))
 
-/** A program as the runtime runs it (ServedProgram), over the specs the compiler emitted. */
+/**
+ * A program as the runtime runs it (ServedProgram), over the specs and attachments the compiler made, on its read's
+ * delivered spine `spine` (served/spine.ts servedSpine).
+ */
 export const servedProgram = <Slot>(
-	program: ServedProgram<Slot, EmittedSpec>
+	program: ServedProgram<Slot, EmittedSpec, CompiledAttach>,
+	spine: ServedSpine
 ): ServedProgram<Slot> => ({
 	statement: servedStatement(program.statement),
 	parts: servedDivision(program.parts),
-	roots: servedParts(program.roots)
+	roots: servedParts(program.roots, spine)
 })
 
-/** A statement tree, each statement served by `serve` and each attachment as the runtime reads it. */
-export const servedTree = <A, B>(
-	tree: ServedTree<A>,
-	serve: (statement: A) => B
-): ServedTree<B> => ({
-	statement: serve(tree.statement),
-	attachments: tree.attachments.map((attached): ServedAttached<B> => ({
-		...servedTree(attached, serve),
-		attach: servedAttach(attached.attach)
+/**
+ * A statement tree at `scope` on the delivered spine (none off it), each statement and each attachment as the runtime
+ * reads it, an attachment's tree at its own place under the scope.
+ */
+const servedTree = (
+	tree: ServedTree<ServedPart<CompiledAttach>, CompiledAttach>,
+	scope: ServedSpine | undefined
+): ServedTree<ServedPart> => ({
+	statement: servedPart(tree.statement, scope),
+	attachments: tree.attachments.map((attached): ServedAttached<ServedPart> => ({
+		...servedTree(attached, scope?.under.get(attached.attach.name)),
+		attach: servedAttach(attached.attach, scope)
 	}))
 })
 
-/** A read's artifact as the runtime runs it (ServedSource): a template's `run`, or a read-back's, served. */
-export const servedSource = (run: ServedSource<EmittedSpec>): ServedSource => ({
-	...servedProgram(run),
+/**
+ * A read's artifact as the runtime runs it (ServedSource): a template's `run`, or a read-back's, served on its query's
+ * delivered spine `spine`.
+ */
+export const servedSource = (
+	run: ServedSource<EmittedSpec, CompiledAttach>,
+	spine: ServedSpine
+): ServedSource => ({
+	...servedProgram(run, spine),
 	delivery: run.delivery
 })
 
-/** A riding read-back's program as the runtime reads its rows (ServedRiddenSource). */
-export const servedRiddenSource = (run: ServedRiddenSource): ServedRiddenSource => ({
+/** A riding read-back's program as the runtime reads its rows (ServedRiddenSource), on its query's delivered spine. */
+export const servedRiddenSource = (
+	run: ServedRiddenSource<CompiledAttach>,
+	spine: ServedSpine
+): ServedRiddenSource => ({
 	delivery: run.delivery,
 	parts: servedDivision(run.parts),
-	roots: servedParts(run.roots)
+	roots: servedParts(run.roots, spine)
 })

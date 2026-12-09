@@ -56,7 +56,7 @@ import {
 	rowCell,
 	scalarReader
 } from "#compiler/plan/runtime.ts"
-import type { ServedRiddenSource, ServedSource, ServedSpine } from "#compiler/plan/serve.ts"
+import type { ServedRiddenSource, ServedSource } from "#compiler/plan/serve.ts"
 
 /**
  * Running one compiled query template and delivering its public result.
@@ -330,16 +330,12 @@ const emissionOf = (parts: PartDivision, delivery: DeliveryPlan): Emission => {
 }
 
 /**
- * The program of a read source on its delivered spine `spine` (engine served/read.ts servedSpine), under the
+ * The program of a read source, served on its delivered spine (engine served/read.ts servedSource), under the
  * installation's codes `codes`: built once by the compiled read that holds it (reader.ts), from the source a served file
  * carries or the compile serves alike.
  */
-export const readProgram = (
-	source: ServedSource,
-	spine: ServedSpine,
-	codes: Codebook
-): ReadProgram => {
-	const { records, delivered } = programRecords(source.roots, spine, codes)
+export const readProgram = (source: ServedSource, codes: Codebook): ReadProgram => {
+	const { records, delivered } = programRecords(source.roots, codes)
 	const delivery = deliveryPlan(source.delivery, delivered, codes)
 	return {
 		run: runStatement(source.statement, source.parts),
@@ -360,15 +356,11 @@ export interface RiddenProgram extends Pick<ReadProgram, "delivery" | "layouts">
 }
 
 /**
- * The program of a riding read-back's source on its delivered spine `spine`, under the installation's codes `codes`:
+ * The program of a riding read-back's source, under the installation's codes `codes`:
  * its parts' records read as a read's are (programRecords), with no form to send.
  */
-export const riddenProgram = (
-	source: ServedRiddenSource,
-	spine: ServedSpine,
-	codes: Codebook
-): RiddenProgram => {
-	const { delivered } = programRecords(source.roots, spine, codes)
+export const riddenProgram = (source: ServedRiddenSource, codes: Codebook): RiddenProgram => {
+	const { delivered } = programRecords(source.roots, codes)
 	const delivery = deliveryPlan(source.delivery, delivered, codes)
 	return { parts: source.parts, delivery, layouts: deliveredLayouts(delivery) }
 }

@@ -63,7 +63,6 @@ import {
 	type ServedAttach,
 	type ServedPart,
 	type ServedRoots,
-	type ServedSpine,
 	type ServedTree
 } from "#compiler/served/read.ts"
 
@@ -164,27 +163,19 @@ interface TypedLayout {
 /** Where a statement is in its program's tree (adapter reader/execution.ts Under): delivered, or under its parent. */
 type Under =
 	| { readonly kind: "root" }
-	| {
-			readonly kind: "attachment"
-			readonly attach: ServedAttach
-			readonly scope: ServedSpine | undefined
-	  }
+	| { readonly kind: "attachment"; readonly attach: ServedAttach }
 
 /**
- * The typed layout of the statement `tree` holds, placed `under`, in its scope on the delivered spine `scope`: the
- * columns its rows deliver (an attachment's own after its parent key, where its delivered child carries them), its
- * attachment statements' layouts, and each fused attachment's one layout of the columns it carries, as the runtime
- * lays a record out (adapter reader/execution.ts recordOf).
+ * The typed layout of the statement `tree` holds, placed `under`: the columns its rows deliver (an attachment's own after
+ * its parent key, where its delivered child carries them), its attachment statements' layouts, and each fused
+ * attachment's one layout of the columns it carries, as the runtime lays a record out (adapter reader/execution.ts
+ * recordOf).
  */
-const typedLayout = (
-	tree: ServedTree<ServedPart>,
-	under: Under,
-	scope: ServedSpine | undefined
-): TypedLayout => {
+const typedLayout = (tree: ServedTree<ServedPart>, under: Under): TypedLayout => {
 	const statement = tree.statement
 	const columns = new Map(
 		statement.heading
-			.filter((column) => under.kind === "root" || carried(under.attach, under.scope, column.name))
+			.filter((column) => under.kind === "root" || carried(under.attach, column.name))
 			.map((column) => [column.name, column.type] as const)
 	)
 	const attachments = new Map<
@@ -193,13 +184,7 @@ const typedLayout = (
 	>()
 	for (const child of tree.attachments) {
 		attachments.set(child.attach.name, {
-			layouts: [
-				typedLayout(
-					child,
-					{ kind: "attachment", attach: child.attach, scope },
-					scope?.under.get(child.attach.name)
-				)
-			],
+			layouts: [typedLayout(child, { kind: "attachment", attach: child.attach })],
 			proved: child.attach.judged
 		})
 	}
@@ -209,7 +194,7 @@ const typedLayout = (
 				{
 					columns: new Map(
 						fused.layout.columns
-							.filter(({ column }) => carried(fused.attach, scope, column.name))
+							.filter(({ column }) => carried(fused.attach, column.name))
 							.map(({ column }) => [column.name, column.type] as const)
 					),
 					attachments: new Map()
@@ -221,12 +206,9 @@ const typedLayout = (
 	return { columns, attachments }
 }
 
-/** The typed layouts of a program's delivered statements, one per heading group, on its delivered spine. */
-const programLayouts = (
-	roots: ServedRoots<ServedPart>,
-	spine: ServedSpine
-): NonEmptyReadonlyArray<TypedLayout> =>
-	mapNonEmpty(roots, (tree) => typedLayout(tree, { kind: "root" }, spine))
+/** The typed layouts of a program's delivered statements, one per heading group. */
+const programLayouts = (roots: ServedRoots<ServedPart>): NonEmptyReadonlyArray<TypedLayout> =>
+	mapNonEmpty(roots, (tree) => typedLayout(tree, { kind: "root" }))
 
 /** What a decoder's walk reads as it binds: the member it binds for, whose refusals it names. */
 interface Binding {
@@ -518,7 +500,7 @@ const windowKeyOf = (
 
 /** A read's record, over its program's typed layouts. */
 const readRecord = (binding: Binding, read: ServedRead): Bound<WireRecord<ServedLeaf>> =>
-	recordOf(binding, read.decoder, programLayouts(read.source.roots, read.spine))
+	recordOf(binding, read.decoder, programLayouts(read.source.roots))
 
 /** The input a member's slot's facts are admitted by (runtime/write/normalize.ts InputData): the one naming the slot. */
 const inputOfSlot = (change: ServedChange, slot: string): InputData | undefined =>
@@ -577,7 +559,7 @@ const readsOf = (binding: Binding, change: ServedChange): Bound<WireRecord<Serve
 					[
 						readBack.name,
 						{
-							layouts: programLayouts(readBack.carried.source.roots, readBack.spine),
+							layouts: programLayouts(readBack.carried.source.roots),
 							proved: "array"
 						}
 					] as const

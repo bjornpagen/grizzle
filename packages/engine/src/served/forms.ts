@@ -32,12 +32,7 @@ import type { ServedWrite } from "#compiler/runtime/write/flight.ts"
 import type { ArrayMember } from "#compiler/runtime/write/members.ts"
 import type { EntryKey } from "#compiler/runtime/write/witness.ts"
 import type { ServedMatchers } from "#compiler/scalar/regex/matcher.ts"
-import type {
-	ServedProgram,
-	ServedReadBack,
-	ServedSource,
-	ServedSpine
-} from "#compiler/served/read.ts"
+import type { ServedProgram, ServedReadBack, ServedSource } from "#compiler/served/read.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 import type { AboveLaw, RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 import type { ParamValue } from "#compiler/types/core/phantom.ts"
@@ -380,13 +375,13 @@ export type ServedReadLive =
 /**
  * A query or ordered query compiled for a role's rows, as one call reads it: the declared parameters a call supplies,
  * its artifact, which prints a parameter its member binds to
- * the database's clock as the reading itself, its delivered spine, the decoder of its records, the key each of its
- * delivered rows is told apart by, and how it is called, answered or live (ServedReadLive).
+ * the database's clock as the reading itself, served on its delivered spine (served/read.ts ServedCorrelation), the
+ * decoder of its records, the key each of its delivered rows is told apart by, and how it is called, answered or live
+ * (ServedReadLive).
  */
 export interface ServedRead {
 	readonly params: ReadonlyArray<CallerParamDecl>
 	readonly source: ServedSource
-	readonly spine: ServedSpine
 	readonly decoder: DecoderForm
 	readonly key: ServedKey
 	readonly live: ServedReadLive
@@ -433,7 +428,8 @@ export type ServedPageRequest<V extends PageVariant = PageVariant> = {
 
 /**
  * An ordered query's page: its completed order, the comparators a window's anchor key is written by, its delivered
- * heading, and each window variant's statements with their specs emitted. Its parameters and spine are its read's.
+ * heading, and each window variant's statements with their specs emitted, served on its read's delivered spine. Its
+ * parameters are its read's.
  */
 export interface ServedPage {
 	readonly order: CompletedOrder

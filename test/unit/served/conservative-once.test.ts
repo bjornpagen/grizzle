@@ -34,7 +34,9 @@ import { query, v } from "#compiler/public/query.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
 import { answered, paged, workload } from "#compiler/public/workload.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
+import { queryDescOf } from "#compiler/schema/protocol.ts"
 import { servedSource } from "#compiler/served/read.ts"
+import { servedSpine } from "#compiler/served/spine.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
 	compileTemplate,
@@ -108,11 +110,16 @@ const sentOf = (member: LoadedMember | undefined) => {
 	}
 }
 
-/** The conservative lowering of `query` as served, as rows or a page, compiled by `compile`. */
+/** The conservative lowering of `query` as served, as rows or a page, compiled by `compile`, on its delivered spine. */
 const conservativeOf = (
+	query: unknown,
 	compiled: ReturnType<typeof compileTemplate>,
 	what: string
-): ReturnType<typeof servedSource> => servedSource(succeeded(compiled, what).runs.conservative)
+): ReturnType<typeof servedSource> =>
+	servedSource(
+		succeeded(compiled, what).runs.conservative,
+		servedSpine(queryDescOf(query, `${what}'s query`))
+	)
 
 /** Sessions under one snapshot compile a read's conservative members against its role's artifacts made once. */
 export const sessionsUnderOneSnapshotMakeTheirRolesArtifactsOnce = property.exhaust(
@@ -176,10 +183,11 @@ export const sessionsUnderOneSnapshotMakeTheirRolesArtifactsOnce = property.exha
 						const at: TestCompileOptions = { ...own, read: lowered }
 						assert.deepEqual(
 							conservativeOf(
+								read,
 								compileTemplateOver(read, undefined, artifacts, at),
 								`${name} against the role's artifacts`
 							),
-							conservativeOf(compileTemplate(read, undefined, at), `${name} on its own`),
+							conservativeOf(read, compileTemplate(read, undefined, at), `${name} on its own`),
 							`${name}'s conservative ${at.read} lowering against the role's artifacts is its own schema's`
 						)
 					}

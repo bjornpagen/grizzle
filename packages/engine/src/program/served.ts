@@ -30,7 +30,12 @@ import type {
 	ServedRoleForm,
 	ServedVariants
 } from "#compiler/served/forms.ts"
-import { servedHeading, servedProgram, servedSource } from "#compiler/served/read.ts"
+import {
+	type ServedSpine,
+	servedHeading,
+	servedProgram,
+	servedSource
+} from "#compiler/served/read.ts"
 import { servedSpine } from "#compiler/served/spine.ts"
 import { transactionAdvice } from "#compiler/sql/advice.ts"
 import type { PlanResolver } from "#compiler/sql/index-ref.ts"
@@ -53,8 +58,7 @@ export const servedRead = (
 	advice: Advice
 ): ServedRead => ({
 	params: template.params,
-	source: servedSource(template.run),
-	spine: servedSpine(desc),
+	source: servedSource(template.run, servedSpine(desc)),
 	decoder: decoder.form,
 	key,
 	live,
@@ -142,33 +146,46 @@ export const pageKey = (page: ServedPage): ServedKey => ({
 	fields: page.order.keys.map((k) => k.column)
 })
 
-/** A page's program as the runtime runs it: its statement's spec, emitted under the codes `codes`, and its parts. */
+/**
+ * A page's program as the runtime runs it: its statement's spec, emitted under the codes `codes`, and its parts, served
+ * on its read's delivered spine `spine`.
+ */
 const servedPageProgram = <F extends PageFill>(
 	program: PageProgram<F>,
+	spine: ServedSpine,
 	codes: Codebook
 ): ServedPageProgram<F> => {
 	const { statement, parts, roots } = program
-	return servedProgram({
-		statement: {
-			params: statement.params,
-			spec: sentSpec(statement, parts, roots, pageStatementSlotOf(codes))
+	return servedProgram(
+		{
+			statement: {
+				params: statement.params,
+				spec: sentSpec(statement, parts, roots, pageStatementSlotOf(codes))
+			},
+			parts,
+			roots
 		},
-		parts,
-		roots
-	})
+		spine
+	)
 }
 
 /**
  * An ordered query's page, served (served/forms.ts ServedPage): its order, comparators and heading, and each window
- * variant's program with its statement's spec emitted now under the installation's codes `codes`.
+ * variant's program with its statement's spec emitted now under the installation's codes `codes`, on its read's
+ * delivered spine `spine`.
  */
-export const servedPage = (page: PageTemplate, codes: Codebook, advice: Advice): ServedPage => {
+export const servedPage = (
+	page: PageTemplate,
+	spine: ServedSpine,
+	codes: Codebook,
+	advice: Advice
+): ServedPage => {
 	const { requests } = page.artifact
 	const request = <V extends PageVariant>(
 		program: PageRequestProgram<V>
 	): ServedPageRequest<V> => ({
 		...program,
-		program: servedPageProgram(program.program, codes)
+		program: servedPageProgram(program.program, spine, codes)
 	})
 	return {
 		order: page.order,

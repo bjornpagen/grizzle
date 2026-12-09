@@ -149,7 +149,7 @@ export { ServedPatterns } from "#compiler/scalar/regex/matcher.ts"
 export { sameBytes } from "#compiler/scalar/values/bytes.ts"
 export { compareFacts, compareValues } from "#compiler/scalar/values/identity.ts"
 export { servedFile } from "#compiler/served/json.ts"
-export { carried, servedTree } from "#compiler/served/read.ts"
+export { carried } from "#compiler/served/read.ts"
 export {
 	decodeKey,
 	decodeRecord,

@@ -663,9 +663,9 @@ export const deliver = Effect.fn("deliver")(
 				(artifact === "optimized"
 					? compiled.compiled.template
 					: conservativeRunning(compiled.oracle)
-				).run
+				).run,
+				compiled.spine
 			),
-			compiled.spine,
 			codes
 		)
 		const read = unwrap(
