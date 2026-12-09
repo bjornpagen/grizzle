@@ -282,26 +282,21 @@ export type InstalledIndexes = ReadonlyMap<string, ReadonlyMap<string, SnapshotI
 
 /**
  * The indexes snapshot.json records the installation holds (InstalledIndexes), read from the JSON value an import of
- * snapshot.json yields, its derived facts read as servedSnapshot reads them: refused where it records none, as no
- * snapshot.json generate writes does. An index's name is one within its table's schema, and a relation's
- * table or view lives in one schema, so a relation and an index name name one index.
+ * snapshot.json yields, decoded as a served snapshot is (decodedSnapshot): refused unless it records this grizzle's
+ * format, before any member of it is read, and where it records no derived facts, as no snapshot.json generate writes
+ * does. An index's name is one within its table's schema, and a relation's table or view lives in one schema, so a
+ * relation and an index name name one index.
  */
-export const snapshotIndexes = (json: unknown): Result.Result<InstalledIndexes, CompileError> => {
-	if (!isRecord(json)) {
-		return Result.err(underived(["derived"]))
-	}
-	const derived = servedDerived(json["derived"])
-	if (!derived.ok) {
-		return derived
-	}
-	const out = new Map<string, ReadonlyMap<string, SnapshotIndex>>()
-	for (const tables of Object.values(derived.value.tables)) {
-		for (const table of Object.values(tables)) {
-			out.set(table.relation, new Map(Object.entries(table.indexes)))
+export const snapshotIndexes = (json: unknown): Result.Result<InstalledIndexes, CompileError> =>
+	Result.map(decodedSnapshot(json), ({ derived }) => {
+		const out = new Map<string, ReadonlyMap<string, SnapshotIndex>>()
+		for (const tables of Object.values(derived.tables)) {
+			for (const table of Object.values(tables)) {
+				out.set(table.relation, new Map(Object.entries(table.indexes)))
+			}
 		}
-	}
-	return Result.ok(out)
-}
+		return out
+	})
 
 /**
  * The resolver of the installation `snapshot` records (SnapshotDerived `indexSet`, physical/indexes/coverage.ts

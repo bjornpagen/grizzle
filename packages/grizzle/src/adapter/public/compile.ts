@@ -230,8 +230,8 @@ export const realizedQueriesOf = (
  * index serves by its identity, a RefusedLaw's `id`, the workload's access, a derived relation's key by the laws its
  * proof rests on, or the enforcement of a declaration, in words (IndexReason). A served file names an index alone, so
  * a plan carries none of this and a running application pays nothing for it at startup; a caller that wants it passes
- * the snapshot it holds, and nothing is read from a file or kept. A value whose reading throws, or a snapshot.json
- * `grizzle generate` has not written since its indexes joined it, is refused.
+ * the snapshot it holds, and nothing is read from a file or kept. A value whose reading throws, a snapshot.json of
+ * another format, or one `grizzle generate` has not written since its indexes joined it, is refused.
  */
 export const indexesOf = (snapshot: unknown): Result.Result<InstalledIndexes, CompileError> =>
 	readHost(snapshotUnread(), () => toResult(snapshotIndexes(snapshot)))

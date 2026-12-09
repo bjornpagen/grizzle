@@ -15,6 +15,8 @@
  * (an ordinary one at its level's schema, a stored derived one by its table's identifier); each key column a field where the theory records one at that column, the fixture's derived
  * relation's table columns being its fields' own names, and otherwise a law column with the laws its manifest object
  * records; each with a B-tree's direction, or unordered for a range key's GiST, an index whose kind is unordered.
+ * The same snapshot.json recording another format, the format before this grizzle's under the same shape, is refused
+ * by its format before any member of it is read (ArtifactFormat).
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -25,6 +27,7 @@ import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { readSnapshot } from "#adapter/boundary/snapshot.ts"
 import { type SnapshotIndexKey, indexesOf } from "#adapter/public/compile.ts"
+import { artifactFormat, formatKey, recordShapes } from "#compiler/core/format.ts"
 import {
 	derivedOf,
 	finishSnapshot,
@@ -38,7 +41,7 @@ import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf, own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
-import { succeeded } from "#test/support/assert.ts"
+import { refused, succeeded } from "#test/support/assert.ts"
 import { snapshotJson } from "#test/support/snapshot-json.ts"
 import {
 	caseGen,
@@ -146,6 +149,14 @@ export const indexesOfNamesEachIndexsReasonsAndKeyColumnsInOrderAndMappedThrough
 					})
 				)
 				assertThat(actual, setOf(expected), "each index's columns and reasons")
+				refused(
+					indexesOf({
+						...snapshotJson(files.snapshot),
+						[formatKey]: `${artifactFormat - 1}:${recordShapes.snapshot}`
+					}),
+					"ArtifactFormat",
+					"the snapshot.json recording the format before this grizzle's"
+				)
 				if (c.placement === "level") {
 					k.note("a level")
 				}
@@ -169,6 +180,13 @@ export const indexesOfNamesEachIndexsReasonsAndKeyColumnsInOrderAndMappedThrough
 		box: "R at the root or a level, with or without a two-column candidate key, no containment, a whole one or a selected one out of it, and with or without a stored derived relation over it",
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/deploy/snapshot/served.ts",
+				original: "\tResult.map(decodedSnapshot(json), ({ derived }) => {\n",
+				replacement:
+					"\tResult.map(Result.map(servedDerived(trusted<ServedJson>(json).derived), (derived) => ({ derived })), ({ derived }) => {\n",
+				why: "The indexes are read off the snapshot's derived facts with no format gate: a snapshot.json of another format is read as this grizzle's."
+			},
 			{
 				file: "packages/engine/src/deploy/snapshot/build.ts",
 				original:
