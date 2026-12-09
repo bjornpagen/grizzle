@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main f0005fd0: 286 fixed, 40 wrong, 60 open.
+the tables below read the last such line of each finding at main b9df32ba: 286 fixed, 40 wrong, 60 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
