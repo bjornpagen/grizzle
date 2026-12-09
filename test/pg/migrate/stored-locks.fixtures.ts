@@ -5,9 +5,10 @@ import { actionOf, type Draft } from "#compiler/deploy/diff/plan.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import { emptySnapshot, installedState } from "#compiler/deploy/snapshot/read.ts"
-import type { WholeStatement } from "#compiler/deploy/snapshot/recorded.ts"
+import { recordedObject, type WholeStatement } from "#compiler/deploy/snapshot/recorded.ts"
+import { definerTrigger } from "#compiler/physical/ddl/definer.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
-import type { ObjectName, Select } from "#compiler/sql/ast.ts"
+import type { ObjectName, Select, SqlStatement } from "#compiler/sql/ast.ts"
 import {
 	binary,
 	col,
@@ -29,9 +30,18 @@ import { toastText } from "#test/support/oracle/gen/toast.ts"
  * Each statement a migration runs over a stored table (sql/ast.ts CreateStoredTable): its create over a table, its
  * create over another stored table, its fill from another stored table (FillStored) over a row stored out of line, its
  * drop, and a delete of its rows whose own WITH deletes T's, a data-modifying CTE of a data-modifying statement; and,
- * beside them, the validation of a CHECK D holds NOT VALID, over which a domain E types a table U's column.
+ * beside them, the validation of a CHECK D holds NOT VALID, over which a domain E types a table U's column; and a delete
+ * of T's rows whose trigger runs G, a PL/pgSQL function of the installation that deletes W's rows, whose body only its record keeps.
  */
-export const storedSituations = ["create", "stack", "fill", "drop", "cte", "validate"] as const
+export const storedSituations = [
+	"create",
+	"stack",
+	"fill",
+	"drop",
+	"cte",
+	"validate",
+	"trigger"
+] as const
 export type StoredSituation = (typeof storedSituations)[number]
 
 /**
@@ -46,7 +56,9 @@ const namesIn = (schema: string) => ({
 	stored: { schema, name: "s" } satisfies ObjectName,
 	stacked: { schema, name: "s2" } satisfies ObjectName,
 	subdomain: { schema, name: "e" } satisfies ObjectName,
-	typed: { schema, name: "u" } satisfies ObjectName
+	typed: { schema, name: "u" } satisfies ObjectName,
+	written: { schema, name: "w" } satisfies ObjectName,
+	writer: { schema, name: "g" } satisfies ObjectName
 })
 
 /** S's definition: T's rows F holds of, a call PostgreSQL's parse resolves and locks nothing of (parse_func.c). */
@@ -99,7 +111,7 @@ const storedOutOfLine = (schema: string): WholeStatement => ({
 
 /** An object the case installs: the statement that makes it, and the statements that write the rows it holds. */
 interface Installed {
-	readonly made: WholeStatement
+	readonly made: SqlStatement
 	readonly rows: ReadonlyArray<WholeStatement>
 }
 
@@ -217,9 +229,58 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 			]
 		}
 	]
+	const triggered: ReadonlyArray<Installed> = [
+		{
+			made: {
+				kind: "createTable",
+				table: n.written,
+				columns: [{ name: "c", type: types.integer, collation: undefined, generated: undefined }],
+				primaryKey: {
+					kind: "primaryKey",
+					name: "w_pk",
+					columns: [{ column: "c", withoutOverlaps: false }]
+				},
+				secondary: []
+			},
+			rows: []
+		},
+		{
+			made: definerTrigger(
+				n.writer,
+				[],
+				[
+					{
+						kind: "modify",
+						statement: {
+							kind: "delete",
+							with: undefined,
+							table: n.written,
+							alias: "w",
+							using: [],
+							where: undefined,
+							returning: []
+						}
+					}
+				]
+			)[0],
+			rows: []
+		},
+		{
+			made: {
+				kind: "createTransitionTrigger",
+				name: "t_written",
+				table: n.table,
+				event: "delete",
+				function: n.writer
+			},
+			rows: []
+		}
+	]
 	switch (situation) {
 		case "create":
 			return base
+		case "trigger":
+			return [...base, ...triggered]
 		case "validate":
 			return [...base, ...overD]
 		case "stack":
@@ -238,7 +299,7 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 export const installedOf = (
 	situation: StoredSituation,
 	schema: string
-): ReadonlyArray<WholeStatement> => Arr.map(installationOf(situation, schema), (o) => o.made)
+): ReadonlyArray<SqlStatement> => Arr.map(installationOf(situation, schema), (o) => o.made)
 
 /** The rows the installation holds, each object's written after every object is made. */
 export const rowsOf = (situation: StoredSituation, schema: string): ReadonlyArray<WholeStatement> =>
@@ -256,6 +317,16 @@ export const statementOf = (situation: StoredSituation, schema: string): WholeSt
 			return { kind: "fillStored", table: n.stacked, columns: ["c"], query: stackedQuery(schema) }
 		case "drop":
 			return { kind: "drop", object: "TABLE", name: n.stored, ifExists: false }
+		case "trigger":
+			return {
+				kind: "delete",
+				with: undefined,
+				table: n.table,
+				alias: "t",
+				using: [],
+				where: undefined,
+				returning: []
+			}
 		case "validate":
 			return {
 				kind: "alterDomain",
@@ -293,7 +364,7 @@ export const statementOf = (situation: StoredSituation, schema: string): WholeSt
 }
 
 /** Each statement printed as the runner sends it. */
-export const printed = (statements: ReadonlyArray<WholeStatement>): ReadonlyArray<string> =>
+export const printed = (statements: ReadonlyArray<SqlStatement>): ReadonlyArray<string> =>
 	Arr.map(statements, printStatement)
 
 /**
@@ -329,11 +400,14 @@ const statedOf = (
 		manifest: {
 			...empty.manifest,
 			objects: [
-				{
-					kind: "table" as const,
+				recordedObject({
+					kind: "table",
 					ident: `${situation} objects`,
-					ddl: installedOf(situation, schema)
-				}
+					ddl: installedOf(situation, schema),
+					reasons: [],
+					state: "created",
+					phase: "structure"
+				})
 			]
 		}
 	}
@@ -346,7 +420,7 @@ const statedOf = (
 	}
 	const [counted] = fileLockSets({
 		schema,
-		catalog: migrationCatalog(previous, []),
+		catalog: migrationCatalog(previous),
 		files: [file]
 	})
 	return counted === undefined ? [] : Arr.map([...counted.locks], lockTargetText)

@@ -299,7 +299,7 @@ const statedOf = (schema: string, drafts: ReadonlyArray<Draft>): ReadonlyArray<s
 	}
 	const [counted] = fileLockSets({
 		schema,
-		catalog: migrationCatalog(previous, []),
+		catalog: migrationCatalog(previous),
 		files: [file]
 	})
 	return counted === undefined ? [] : Arr.map([...counted.locks], lockTargetText)

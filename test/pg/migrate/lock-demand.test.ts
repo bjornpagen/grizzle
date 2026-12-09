@@ -50,7 +50,6 @@ import {
 	probingSession
 } from "#test/pg/migrate/lock-demand.fixtures.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { installedStatements } from "#test/support/migrate/kit.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import {
@@ -138,7 +137,7 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 							)
 							const counted = fileLockSets({
 								schema: levelsRoot(step.generated.snapshot.levels).schema,
-								catalog: migrationCatalog(previous, installedStatements(step.installation)),
+								catalog: migrationCatalog(previous),
 								files: planFiles(step.generated.plan)
 							})
 							let most = 0
@@ -475,7 +474,7 @@ export const aCommentLocksNothingPastItsCatalog = property.explore(
 						const counted = (of: ReadonlyArray<DraftFile>) =>
 							fileLockSets({
 								schema: levelsRoot(step.generated.snapshot.levels).schema,
-								catalog: migrationCatalog(previous, installedStatements(step.installation)),
+								catalog: migrationCatalog(previous),
 								files: of
 							})
 						const without = counted(uncommented)

@@ -14,6 +14,13 @@ import type {
 } from "#compiler/sql/ast.ts"
 import { declaredBody, stubBody } from "#compiler/sql/ast.ts"
 import { types } from "#compiler/sql/build.ts"
+import {
+	blockNames,
+	exprNames,
+	type FunctionReach,
+	noReach,
+	reachOf
+} from "#compiler/sql/named-objects.ts"
 import { functionSource, printStatement, typeOnSearchPath } from "#compiler/sql/print.ts"
 import { type AstHooks, Transform } from "#compiler/sql/transform.ts"
 
@@ -38,15 +45,18 @@ type HeaderOf<F> = F extends unknown ? Omit<F, "body"> : never
 export type FunctionHeader = HeaderOf<PlFunction>
 
 /**
- * A PL/pgSQL function as a committed snapshot records it: its header, and the digest of the source its body installs as
- * (SourceDigest). Its whole text is in the committed migration file that installed it, and no reader of the snapshot
- * needs it again: a draft compares a body by its digest and drops the function by its header, and the drift check
- * replays the header with a stub body and holds the installed source to the digest.
+ * A PL/pgSQL function as a committed snapshot records it: its header, the digest of the source its body installs as
+ * (SourceDigest), and what its body reaches as it runs (FunctionReach). Its whole text is in the committed migration
+ * file that installed it, and no reader of the snapshot needs it again: a draft compares a body by its digest and drops
+ * the function by its header, the drift check replays the header with a stub body and holds the installed source to the
+ * digest, and the next migration's lock demand counts what a statement that runs it before the migration replaces it
+ * locks of its reach (deploy/locks/demand.ts migrationCatalog).
  */
 export interface RecordedFunction {
 	readonly kind: "recordedFunction"
 	readonly header: FunctionHeader
 	readonly source: SourceDigest
+	readonly reach: FunctionReach
 }
 
 /** A declared function's header: its CREATE OR REPLACE FUNCTION but its body, which its record holds by its digest. */
@@ -86,13 +96,15 @@ export interface RecordedDeclaredFunction {
 export type ConstantHeader = Omit<StubConstant, "kind">
 
 /**
- * A constant as a committed snapshot records it: its header alone, whose name digests its content, so a changed content
- * is another function, which a draft creates beside it and the drift check finds missing by its name. Its body is in
- * the committed migration file that created it, and grizzle never replaces a constant in place.
+ * A constant as a committed snapshot records it: its header, whose name digests its content, so a changed content is
+ * another function, which a draft creates beside it and the drift check finds missing by its name, and what its body
+ * reaches as it runs (FunctionReach), a literal pack's nothing. Its body is in the committed migration file that
+ * created it, and grizzle never replaces a constant in place.
  */
 export interface RecordedConstant {
 	readonly kind: "recordedConstant"
 	readonly header: ConstantHeader
+	readonly reach: FunctionReach
 }
 
 /**
@@ -211,8 +223,15 @@ export const constantHeader = (c: CreateConstant | PackConstant | StubConstant):
 /** An installed statement as its snapshot records it: a PL/pgSQL function and a constant by their headers, the
  * function with its source's digest; every other statement whole. */
 const recordedStatement = (s: SqlStatement): RecordedStatement => {
-	if (s.kind === "createConstant" || s.kind === "packConstant" || s.kind === "stubConstant") {
-		return { kind: "recordedConstant", header: constantHeader(s) }
+	if (s.kind === "createConstant") {
+		return {
+			kind: "recordedConstant",
+			header: constantHeader(s),
+			reach: reachOf(exprNames([s.body]))
+		}
+	}
+	if (s.kind === "packConstant" || s.kind === "stubConstant") {
+		return { kind: "recordedConstant", header: constantHeader(s), reach: noReach }
 	}
 	if (s.kind === "createDeclaredFunction") {
 		return {
@@ -224,7 +243,12 @@ const recordedStatement = (s: SqlStatement): RecordedStatement => {
 	if (s.kind !== "createFunction" || s.language === "sql") {
 		return s
 	}
-	return { kind: "recordedFunction", header: functionHeader(s), source: sourceDigestOf(s) }
+	return {
+		kind: "recordedFunction",
+		header: functionHeader(s),
+		source: sourceDigestOf(s),
+		reach: reachOf(blockNames(s.body))
+	}
 }
 
 /** Each compiled object's record, made once: a PL/pgSQL function's digests its whole source, which a draft compares
@@ -349,8 +373,8 @@ const transformedHeader = (h: FunctionHeader, t: Transform): FunctionHeader => {
 
 /**
  * Recorded statements rebuilt by `hooks` (sql/transform.ts): a header's names and types as a CREATE FUNCTION's, a source's
- * digest kept, since PostgreSQL carries no rename into a function's source text; every other statement as the transform
- * rebuilds it.
+ * digest and a body's reach kept, since PostgreSQL carries no rename into a function's source text; every other
+ * statement as the transform rebuilds it.
  */
 export const transformRecorded = (
 	list: ReadonlyArray<RecordedStatement>,
@@ -383,7 +407,8 @@ export const transformRecorded = (
 					name: t.name(name, "function"),
 					params: params.map((p) => t.functionParam(p)),
 					returns: t.type(returns)
-				}
+				},
+				reach: s.reach
 			}
 		}
 		return recordedStatement(t.statement(s))

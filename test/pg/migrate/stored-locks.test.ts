@@ -30,6 +30,13 @@
  * type, and each such domain's array type: the validation of D's CHECK, over which E types U's column, holds U, its row
  * type, its array type and E's array type, four objects past the count of its file.
  *
+ * The lock model counted what a function of the installation runs by the body the migration's target gives it
+ * (deploy/locks/demand.ts migrationCatalog's `bodies`), a snapshot recording a PL/pgSQL function by its header and its
+ * source's digest alone: a function the target removes counted nothing, and one it changes its new body, though a
+ * statement before the file that replaces it runs the old. A delete of T's rows, whose trigger runs G, which deletes W's rows, holds W
+ * and its key, two objects past the count of its file, where the target holds no G. The record now keeps a body's
+ * reach (deploy/snapshot/recorded.ts RecordedFunction), and a function a statement runs of no known body is a defect.
+ *
  * Each case installs D, T, F and the stored tables its statement runs over in one transaction, T's row stored out of
  * line and S filled from T where it is installed, and commits, then runs its statement in a transaction of its own,
  * reading pg_locks of its backend after it (lock-demand.fixtures.ts probingSession): every object it holds locked is
@@ -159,7 +166,7 @@ export const aStoredTablesStatementHoldsWhatTheLockModelCountsOfItAndNoMore = pr
 			kind: "specification",
 			name: "PostgreSQL's pg_locks of the backend that runs the statement"
 		},
-		box: "each statement a migration runs over a stored table: its create over a table and over a stored table, its fill over a row stored out of line, its drop, and a delete of it whose WITH deletes T's row; and the validation of D's CHECK, over which E types U's column",
+		box: "each statement a migration runs over a stored table: its create over a table and over a stored table, its fill over a row stored out of line, its drop, and a delete of it whose WITH deletes T's row; and the validation of D's CHECK, over which E types U's column; and a delete of T's rows whose trigger runs G, which deletes W's",
 		kept: [],
 		kills: [
 			{
@@ -195,7 +202,7 @@ export const aStoredTablesStatementHoldsWhatTheLockModelCountsOfItAndNoMore = pr
 				why: "A write counts no TOAST relation of its table: the fill of S2 stores T's row out of line, which keeps S2's TOAST table and index locked to the transaction's end, and the model counts neither."
 			},
 			{
-				file: "packages/engine/src/deploy/locks/demand.ts",
+				file: "packages/engine/src/sql/named-objects.ts",
 				original:
 					"\t\twith: (w) => {\n\t\t\tfor (const cte of w.ctes) {\n\t\t\t\tcteWrites(cte.query, into)\n\t\t\t}\n\t\t\treturn w\n\t\t}\n",
 				replacement:
@@ -208,6 +215,14 @@ export const aStoredTablesStatementHoldsWhatTheLockModelCountsOfItAndNoMore = pr
 					"\t\t\t\tfor (const sub of this.#catalog.subdomains.get(key) ?? []) {\n\t\t\t\t\tover(sub)\n\t\t\t\t}\n",
 				replacement: "",
 				why: "A domain's validation reaches no domain over it: the validation of D's CHECK holds U, its row type and array type and E's array type, which the model counts nowhere."
+			},
+			{
+				file: "packages/engine/src/deploy/locks/demand.ts",
+				original:
+					'\t\tcase "recordedFunction":\n\t\t\tcatalogOf.bodies.set(named(s.header.name), s.reach)\n',
+				replacement:
+					'\t\tcase "recordedFunction":\n\t\t\tcatalogOf.bodies.set(named(s.header.name), noReach)\n',
+				why: "A recorded function's body reaches nothing: the delete of T's rows runs G, which deletes W's, and the model counts neither W nor its key."
 			}
 		]
 	}

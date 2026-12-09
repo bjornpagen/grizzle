@@ -1,4 +1,3 @@
-import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
@@ -22,7 +21,6 @@ import {
 	type AlterDomainAction,
 	type AlterTableAction,
 	type ColumnDef,
-	type CteBody,
 	type DomainConstraint,
 	type DropIndex,
 	type Expr,
@@ -32,13 +30,21 @@ import {
 	nameKey,
 	type ObjectName,
 	type OperandSelect,
-	type PlBlock,
-	type PlStatement,
 	type SqlStatement,
 	type TableConstraint,
 	tableConstraints
 } from "#compiler/sql/ast.ts"
 import { domainPredicate } from "#compiler/sql/build.ts"
+import {
+	blockNames,
+	dmlNames,
+	exprNames,
+	type FunctionReach,
+	type Names,
+	noReach,
+	queryNames,
+	reachOf
+} from "#compiler/sql/named-objects.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 
 /**
@@ -305,155 +311,6 @@ const deletedDatum = toastedCatalog
 
 /** The transaction's own id, which every transaction that writes locks in the shared table (xact.c AssignTransactionId). */
 const transactionLock: LockTarget = target("transaction")
-
-/**
- * What a relation's query, body or expression names: the relations it reads, the relations it writes, the functions it
- * calls, the named types it names, whether array or not, and the operators it names of an extension's schema, each by
- * its schema and its symbol.
- */
-interface Names {
-	readonly reads: Array<ObjectName>
-	readonly writes: Array<ObjectName>
-	readonly functions: Array<ObjectName>
-	readonly types: Array<ObjectName>
-	readonly arrays: Array<ObjectName>
-	readonly operators: Array<ObjectName>
-	readonly regclasses: Array<ObjectName>
-}
-
-const noNames = (): Names => ({
-	reads: [],
-	writes: [],
-	functions: [],
-	types: [],
-	arrays: [],
-	operators: [],
-	regclasses: []
-})
-
-/** The writes of a WITH clause's data-modifying CTEs, a query's or a data-modifying statement's. */
-const cteWrites = (body: CteBody, into: Names): void => {
-	switch (body.kind) {
-		case "insert":
-		case "delete":
-			if (typeof body.table !== "string") {
-				into.writes.push(body.table)
-			}
-			return
-		case "update":
-		case "merge":
-			into.writes.push(body.table)
-			return
-		case "select":
-			return
-	}
-}
-
-/** The operator of `schema` and `symbol` an expression names, none where it names pg_catalog's, which is pinned. */
-const extensionOperator = (schema: string | undefined, symbol: string): ReadonlyArray<ObjectName> =>
-	schema === undefined ? [] : [{ schema, name: symbol }]
-
-/** A walk of what a node names, through the AST's one traversal (sql/transform.ts), each name recorded once met. */
-const collector = (into: Names): Transform =>
-	new Transform({
-		...identityHooks,
-		objectName: (name, space) => {
-			if (space === "relation") {
-				into.reads.push(name)
-			} else if (space === "function") {
-				into.functions.push(name)
-			}
-			return name
-		},
-		typeRef: (type) => {
-			if (type.kind === "named") {
-				const name = { schema: type.schema, name: type.name }
-				;(type.array ? into.arrays : into.types).push(name)
-				if (type.typmod.length > 0) {
-					into.functions.push(name)
-				}
-			}
-			return type
-		},
-		functionRef: (fn) => {
-			into.functions.push({ schema: fn.schema, name: fn.name })
-			return fn
-		},
-		expr: (e) => {
-			if (e.kind === "binary") {
-				appendAll(into.operators, extensionOperator(e.schema, e.op))
-			} else if (e.kind === "equalsAny") {
-				appendAll(into.operators, extensionOperator(e.schema, "="))
-			} else if (e.kind === "regclass") {
-				into.regclasses.push(e.relation)
-			}
-			return e
-		},
-		with: (w) => {
-			for (const cte of w.ctes) {
-				cteWrites(cte.query, into)
-			}
-			return w
-		}
-	})
-
-const exprNames = (exprs: ReadonlyArray<Expr>): Names => {
-	const into = noNames()
-	const walk = collector(into)
-	for (const e of exprs) {
-		walk.expr(e)
-	}
-	return into
-}
-
-const queryNames = (query: OperandSelect): Names => {
-	const into = noNames()
-	collector(into).select(query)
-	return into
-}
-
-/** The writes of a PL/pgSQL block's statements, nested ones included. */
-const plWrites = (statements: ReadonlyArray<PlStatement>, into: Names): void => {
-	for (const s of statements) {
-		switch (s.kind) {
-			case "if":
-				for (const b of s.branches) {
-					plWrites(b.body, into)
-				}
-				plWrites(s.else, into)
-				break
-			case "forQuery":
-				plWrites(s.body, into)
-				break
-			case "whenFound":
-			case "wholeReads":
-				plWrites(s.body, into)
-				break
-			case "case":
-				for (const w of s.whens) {
-					plWrites(w.body, into)
-				}
-				break
-			case "modify":
-			case "into":
-				cteWrites(s.statement, into)
-				break
-			case "assign":
-			case "perform":
-			case "raise":
-			case "return":
-			case "returnQuery":
-				break
-		}
-	}
-}
-
-const blockNames = (block: PlBlock): Names => {
-	const into = noNames()
-	collector(into).plBlock(block)
-	plWrites(block.body, into)
-	return into
-}
 
 /**
  * Whether a relation holds a TOAST table, as far as the statements counted know: surely not, perhaps, or surely; and
@@ -765,7 +622,16 @@ export interface LockCatalog {
 	 * place, and which holds no rule.
 	 */
 	readonly stored: Map<string, Names>
-	readonly bodies: Map<string, Names>
+	/**
+	 * What running each function grizzle installs reaches, by its name (FunctionReach): its body's, as the statement
+	 * that creates it holds it or, for a function of the installation before the migration, as its record keeps it
+	 * (deploy/snapshot/recorded.ts RecordedFunction, RecordedConstant), so a statement that runs it before a file
+	 * replaces it counts the body that runs; a declared function's and a literal pack's nothing, a body grizzle reads
+	 * none of.
+	 */
+	readonly bodies: Map<string, FunctionReach>
+	/** The schemas the extensions' objects live in, whose functions run as PostgreSQL's own: nothing a body counts. */
+	readonly extensionSchemas: Set<string>
 	readonly triggers: Map<string, Set<string>>
 	readonly triggerNames: Map<string, Set<string>>
 	/**
@@ -812,6 +678,7 @@ const emptyCatalog = (): LockCatalog => ({
 	views: new Map(),
 	stored: new Map(),
 	bodies: new Map(),
+	extensionSchemas: new Set(),
 	triggers: new Map(),
 	triggerNames: new Map(),
 	constraintTriggers: new Map(),
@@ -1117,14 +984,33 @@ const learn = (
 		case "createFunction":
 			catalogOf.bodies.set(
 				named(s.name),
-				s.language === "plpgsql" ? blockNames(s.body) : exprNames([s.body])
+				reachOf(s.language === "plpgsql" ? blockNames(s.body) : exprNames([s.body]))
 			)
 			return []
 		case "createConstant":
-			catalogOf.bodies.set(named(s.name), exprNames([s.body]))
+			catalogOf.bodies.set(named(s.name), reachOf(exprNames([s.body])))
 			return []
 		case "replaceConstant":
-			catalogOf.bodies.set(named(s.constant.name), exprNames([s.constant.body]))
+			catalogOf.bodies.set(named(s.constant.name), reachOf(exprNames([s.constant.body])))
+			return []
+		case "recordedFunction":
+			catalogOf.bodies.set(named(s.header.name), s.reach)
+			return []
+		case "recordedConstant":
+			catalogOf.bodies.set(named(s.header.name), s.reach)
+			return []
+		case "createDeclaredFunction":
+		case "stubConstant":
+			catalogOf.bodies.set(named(s.name), noReach)
+			return []
+		case "recordedDeclaredFunction":
+			catalogOf.bodies.set(named(s.header.name), noReach)
+			return []
+		case "packConstant":
+			catalogOf.bodies.set(named(s.function), noReach)
+			return []
+		case "createExtension":
+			catalogOf.extensionSchemas.add(s.schema)
 			return []
 		case "createImmutableGuardTrigger": {
 			learnTrigger(catalogOf, s)
@@ -1206,8 +1092,6 @@ const learn = (
 		case "alterDefaultPrivileges":
 		case "alterRole":
 		case "comment":
-		case "createDeclaredFunction":
-		case "createExtension":
 		case "createRole":
 		case "createSchema":
 		case "drop":
@@ -1221,10 +1105,6 @@ const learn = (
 		case "grantRole":
 		case "handOverFunction":
 		case "lockTable":
-		case "packConstant":
-		case "recordedConstant":
-		case "recordedDeclaredFunction":
-		case "recordedFunction":
 		case "fillStored":
 		case "revoke":
 		case "revokeRole":
@@ -1233,7 +1113,6 @@ const learn = (
 		case "update":
 		case "delete":
 		case "merge":
-		case "stubConstant":
 		case "begin":
 		case "commit":
 		case "rollback":
@@ -1367,24 +1246,15 @@ const renamedDomain = (catalogOf: LockCatalog, from: ObjectName, to: ObjectName)
 }
 
 /**
- * The catalog a migration's transactions start from (LockCatalog): every fact of the installation `installed` holds,
- * the previous snapshot's, before any of its files runs, and the body of every function `bodies` creates, the target's,
- * which a statement may run though no file of the migration creates it again (a recorded function holds its header
- * alone). What a file creates is learned as its statements are counted (transactionLocks), so count the files of a
- * migration in their order over one catalog.
+ * The catalog a migration's transactions start from (LockCatalog): every fact the installation `installed` holds, the
+ * previous snapshot's, before any of its files runs, each function's body by what its record keeps of its reach. What a
+ * file creates, a function's new body among it, is learned as its statements are counted (transactionLocks), so count
+ * the files of a migration in their order over one catalog.
  */
-const lockCatalog = (input: {
-	readonly installed: Iterable<SqlStatement | RecordedStatement>
-	readonly bodies: Iterable<SqlStatement>
-}): LockCatalog => {
+const lockCatalog = (installed: Iterable<SqlStatement | RecordedStatement>): LockCatalog => {
 	const catalogOf = emptyCatalog()
-	for (const s of input.installed) {
+	for (const s of installed) {
 		learn(catalogOf, s)
-	}
-	for (const s of input.bodies) {
-		if (s.kind === "createFunction" || s.kind === "createConstant") {
-			learn(catalogOf, s)
-		}
 	}
 	return catalogOf
 }
@@ -1689,7 +1559,7 @@ class Locks {
 		const key = named(name)
 		this.add(this.#toastWritten(key))
 		for (const fn of this.#catalog.triggers.get(key) ?? []) {
-			this.run(fn)
+			this.#ranBody(fn)
 		}
 		for (const other of this.#catalog.references.get(key) ?? []) {
 			const otherName = this.#catalog.names.get(other)
@@ -1699,15 +1569,39 @@ class Locks {
 		}
 	}
 
-	/** A function run: what its body reads, writes and calls, once. */
-	run(fn: string): void {
-		if (this.#ran.has(fn)) {
+	/** A function run: an extension's, which PostgreSQL runs as its own and which locks nothing counted; else its body
+	 * (`#ranBody`). */
+	run(fn: ObjectName): void {
+		if (!this.#catalog.extensionSchemas.has(fn.schema)) {
+			this.#ranBody(named(fn))
+		}
+	}
+
+	/**
+	 * A function of the installation's run, `key`: what its body reads, writes and calls, once (LockCatalog bodies). Every
+	 * function a statement runs is one the installation before the migration holds, or one a statement counted before it
+	 * created, so a body unknown here is a defect, never a count of nothing.
+	 */
+	#ranBody(key: string): void {
+		if (this.#ran.has(key)) {
 			return
 		}
-		this.#ran.add(fn)
-		const body = this.#catalog.bodies.get(fn)
-		if (body !== undefined) {
-			this.names(body, "run")
+		this.#ran.add(key)
+		this.reach(
+			defined(this.#catalog.bodies.get(key), `the body of ${key}, a function a statement runs`)
+		)
+	}
+
+	/** What a query or a body reaches as it runs: each relation it reads or writes, and every function it calls run. */
+	reach(r: FunctionReach): void {
+		for (const read of r.reads) {
+			this.read(read)
+		}
+		for (const w of r.writes) {
+			this.write(w)
+		}
+		for (const f of r.functions) {
+			this.run(f)
 		}
 	}
 
@@ -1744,15 +1638,7 @@ class Locks {
 				}
 				return
 			case "run":
-				for (const r of n.reads) {
-					this.read(r)
-				}
-				for (const w of n.writes) {
-					this.write(w)
-				}
-				for (const f of n.functions) {
-					this.run(named(f))
-				}
+				this.reach(n)
 				return
 		}
 	}
@@ -2644,9 +2530,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 		case "update":
 		case "delete":
 		case "merge": {
-			const into = noNames()
-			collector(into).dml(s)
-			locks.names(into, "run")
+			locks.names(dmlNames(s), "run")
 			if (typeof s.table !== "string") {
 				locks.write(s.table)
 			}
@@ -2876,23 +2760,16 @@ export const fileLockSets = (input: {
 }
 
 /**
- * The catalog a migration from `previous` to the installation whose statements are `target` counts its files over
- * (lockCatalog): the previous snapshot's every recorded statement, and the target's functions' bodies, with the TOAST
- * each table of the previous installation may hold of a column it dropped (droppedToast).
+ * The catalog a migration from `previous` counts its files over (lockCatalog): the previous snapshot's every recorded
+ * statement, with the TOAST each table of the previous installation may hold of a column it dropped (droppedToast).
  */
-export const migrationCatalog = (
-	previous: InstallationState,
-	installing: ReadonlyArray<SqlStatement>
-): LockCatalog =>
+export const migrationCatalog = (previous: InstallationState): LockCatalog =>
 	droppedToast(
-		lockCatalog({
-			installed: [
-				...previous.manifest.objects.flatMap((o) => o.ddl),
-				...previous.manifest.publicRevokes,
-				...previous.manifest.roleDefaults
-			],
-			bodies: installing
-		}),
+		lockCatalog([
+			...previous.manifest.objects.flatMap((o) => o.ddl),
+			...previous.manifest.publicRevokes,
+			...previous.manifest.roleDefaults
+		]),
 		previous
 	)
 
@@ -2932,8 +2809,8 @@ const droppedToast = (catalogOf: LockCatalog, previous: InstallationState): Lock
 export class StandingIndexes {
 	readonly #catalog: LockCatalog
 
-	constructor(previous: InstallationState, installing: ReadonlyArray<SqlStatement>) {
-		this.#catalog = migrationCatalog(previous, installing)
+	constructor(previous: InstallationState) {
+		this.#catalog = migrationCatalog(previous)
 	}
 
 	/** Whether `index` stands now, an index of a table of its schema. */
@@ -2963,5 +2840,5 @@ export class StandingIndexes {
 export const replayLocks = (snapshot: InstallationState): number =>
 	transactionLocks(
 		snapshot.manifest.objects.flatMap((o) => o.ddl.map(statementStep)),
-		lockCatalog({ installed: [], bodies: [] })
+		lockCatalog([])
 	).size

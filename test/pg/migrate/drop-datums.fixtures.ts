@@ -290,7 +290,7 @@ const statedOf = (
 	}
 	const [counted] = fileLockSets({
 		schema,
-		catalog: migrationCatalog(previous, []),
+		catalog: migrationCatalog(previous),
 		files: [file]
 	})
 	return counted === undefined ? [] : Arr.map([...counted.locks], lockTargetText)

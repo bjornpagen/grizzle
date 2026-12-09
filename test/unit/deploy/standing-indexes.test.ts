@@ -84,7 +84,7 @@ export const anIndexStandsExactlyWhileItsTableDoesSoADroppedTablesRenamedAsideOr
 							]
 						}
 					}
-					const standing = new StandingIndexes(previous, [])
+					const standing = new StandingIndexes(previous)
 					for (const statement of statementsOf(situation)) {
 						standing.ran({ kind: "statement", statement })
 					}
