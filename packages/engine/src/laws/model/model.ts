@@ -127,6 +127,7 @@ import type { ConstraintLaws } from "#compiler/ir/products.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import { type DomainInfo, regexRefOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { existenceConstraints } from "#compiler/laws/model/catalog.ts"
+import { type GenerationBasis, generationBases } from "#compiler/laws/model/generation.ts"
 import { keyOf } from "#compiler/laws/model/names.ts"
 import {
 	breaksKey,
@@ -542,6 +543,12 @@ export interface LawModel {
 	 * relationLaws): one per primary key the model seeds, so one per ordinary relation, in the theory's order of primary
 	 * keys, level by level and by relation name within one. */
 	readonly relations: ReadonlyMap<string, RelationLaws>
+	/**
+	 * Each ordinary relation's table's generation, by name, whoever updates it (generation.ts GenerationBasis): its
+	 * stored generated columns with what each reads, and the columns an UPDATE may assign at all, read once here, which
+	 * each compilation's UPDATEs project through their updater (generation.ts generations).
+	 */
+	readonly generations: ReadonlyMap<string, GenerationBasis>
 	/** The checker's reading of the owned schema, whose relation handles the theory's laws read. */
 	readonly checked: CheckedSchema
 	/**
@@ -1500,6 +1507,7 @@ class Specializer {
 			domains,
 			rules,
 			relations: relationLaws(keyed, natives),
+			generations: generationBases(this.theory.relations, natives),
 			checked: this.checked,
 			patterns: lawPatterns(
 				this.checked.stored.filter((r) => this.ordinary.has(r.name)),

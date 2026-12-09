@@ -5,10 +5,16 @@
  * own expression (tables.ts lawColumnGeneration, lowerWrittenRow); and the anchor among the columns the UPDATE's
  * updater may assign.
  */
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { fieldReads, predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
-import { generatedExprs, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
-import type { LawModel } from "#compiler/laws/model/model.ts"
+import {
+	generatedExprs,
+	type LawField,
+	type NativeOf,
+	type RelationInfo,
+	type TheoryRelation
+} from "#compiler/ir/law.ts"
+import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
 import { nameKey, type ObjectName } from "#compiler/sql/ast.ts"
 import {
 	type StoredGenerated,
@@ -19,69 +25,127 @@ import {
 /** An expression's size: the distinct nodes of its tree (ir/expr.ts predicateTable), what a row's evaluation visits. */
 const sizeOf = (expr: ScalarExpr): number => Object.keys(predicateTable(expr).exprs).length
 
-/** The stored relation of the law model's theory named `relation`: every table an UPDATE writes is one. */
-const relationOf = (laws: LawModel, relation: string): RelationInfo => {
-	const r = laws.theory.relations[relation]
-	if (r?.kind !== "relation") {
-		defect(`the table ${relation} an UPDATE writes is a stored relation of the theory`)
+/** The installed columns and the size a read of a column stands for in an installed expression. */
+interface Read {
+	readonly columns: ReadonlyArray<string>
+	readonly size: number
+}
+
+/** Reads `reads` taken together: each column once, their sizes summed beside `size`. */
+const together = (size: number, reads: ReadonlyArray<Read>): Read => ({
+	columns: [...new Set(reads.flatMap((r) => r.columns))],
+	size: reads.reduce((sum, r) => sum + r.size, size)
+})
+
+/**
+ * A field as an installed expression reads it: an assignable field by its column; a generated field by the columns and
+ * size of its own expression, which the installed expression holds in its place, read through the fields its
+ * generation reads (ir/law.ts GenerationWriting `reads`), each a handle the theory resolved.
+ */
+const fieldRead = (field: LawField): Read => {
+	switch (field.writing.kind) {
+		case "generated":
+			return together(sizeOf(field.writing.expr), field.writing.reads.map(fieldRead))
+		case "keyGenerated":
+		case "caller":
+		case "drawn":
+		case "instant":
+		case "place":
+		case "accumulated":
+			return { columns: [field.column], size: 0 }
 	}
-	return r
 }
 
 /**
- * Each stored generated column of `relation`'s table, in its fields' order then its law columns' order, with the
- * installed columns its expression reads and its size: a field or law column read by name, and a generated field
- * read by the columns and size of its own expression, which the installed expression holds in its place.
+ * The generation of one ordinary relation's table, whoever updates it (`generationOf` projects it through an Updater):
+ * its stored generated columns, in its fields' order then its law columns' order, each with the installed columns its
+ * expression reads and its size; and the columns an UPDATE may assign at all, every field but a generated one, which
+ * PostgreSQL computes, and every drawn law column, which only grizzle writes, as a field it draws is.
  */
-const storedGenerated = (laws: LawModel, relation: string): ReadonlyArray<StoredGenerated> => {
-	const info = relationOf(laws, relation)
-	const fields = new Map(info.fields.map((f) => [f.name, f] as const))
-	const lawColumns = laws.natives.flatMap((n) =>
-		n.object.kind === "LawColumn" && n.object.relation.name === relation ? [n.object] : []
-	)
-	/** A law column a generated column reads, by its identifier: a drawn one, as PostgreSQL reads no generated column in
-	 * another's expression. */
-	const lawColumnNames = new Set(lawColumns.map((c): string => c.column))
-	/** The installed columns and the size a read of `name` stands for in an installed expression. */
-	const read = (
-		name: string
-	): { readonly columns: ReadonlyArray<string>; readonly size: number } => {
-		const field = fields.get(name)
-		if (field !== undefined) {
-			return field.writing.kind === "generated"
-				? over([field.writing.expr])
-				: { columns: [field.column], size: 0 }
-		}
-		if (lawColumnNames.has(name)) {
-			return { columns: [name], size: 0 }
-		}
-		defect(`the column ${name} a generated column of ${relation} reads`)
-	}
-	const over = (
-		exprs: ReadonlyArray<ScalarExpr>
-	): { readonly columns: ReadonlyArray<string>; readonly size: number } => {
-		const reads = exprs.flatMap((e) => fieldReads([e])).map(read)
-		return {
-			columns: [...new Set(reads.flatMap((r) => r.columns))],
-			size: exprs.reduce((sum, e) => sum + sizeOf(e), 0) + reads.reduce((sum, r) => sum + r.size, 0)
-		}
-	}
-	const generated = (column: string, exprs: ReadonlyArray<ScalarExpr>): StoredGenerated => {
-		const { columns, size } = over(exprs)
-		return { column, reads: columns, size }
-	}
-	return [
-		...info.fields.flatMap((f) =>
-			f.writing.kind === "generated" ? [generated(f.column, [f.writing.expr])] : []
-		),
-		...lawColumns.flatMap((c) =>
-			c.value.kind === "drawn" ? [] : [generated(c.column, generatedExprs(c.value))]
-		)
-	]
+export interface GenerationBasis {
+	readonly stored: ReadonlyArray<StoredGenerated>
+	readonly assignable: ReadonlySet<string>
 }
 
-/** Whether an UPDATE can assign a field's column at all: every column but a generated one, which PostgreSQL computes. */
-const assignable = (f: LawField): boolean => f.writing.kind !== "generated"
+/**
+ * Each ordinary relation's generation basis (`GenerationBasis`), by name, read once from its fields and the law model's
+ * law columns on its table, as the law model is built (LawModel `generations`). A generated law column's expression
+ * reads its row by name (ir/law.ts generatedExprs): a field, or a drawn law column, as PostgreSQL reads no generated
+ * column in another's expression.
+ */
+export const generationBases = (
+	relations: Readonly<Record<string, TheoryRelation>>,
+	natives: ReadonlyArray<NamedNative>
+): ReadonlyMap<string, GenerationBasis> => {
+	const ordinary = Object.values(relations).flatMap((r) => (r.kind === "relation" ? [r] : []))
+	const lawColumns = new Map(
+		ordinary.map((r) => [r.name, new Array<NativeOf<"LawColumn">>()] as const)
+	)
+	for (const n of natives) {
+		if (n.object.kind === "LawColumn") {
+			defined(
+				lawColumns.get(n.object.relation.name),
+				`the ordinary relation ${n.object.relation.name} a law column is a column of`
+			).push(n.object)
+		}
+	}
+	return new Map(
+		ordinary.map((r) => [r.name, basisOf(r, defined(lawColumns.get(r.name), r.name))] as const)
+	)
+}
+
+/** One relation's generation basis (`generationBases`), its law columns `lawColumns`. */
+const basisOf = (
+	info: RelationInfo,
+	lawColumns: ReadonlyArray<NativeOf<"LawColumn">>
+): GenerationBasis => {
+	const fields = new Map(info.fields.map((f) => [f.name, f] as const))
+	const drawn = new Set<string>(
+		lawColumns.flatMap((c): ReadonlyArray<string> => (c.value.kind === "drawn" ? [c.column] : []))
+	)
+	/** A name a generated law column's expression reads: a field, or a drawn law column, by its column. */
+	const read = (name: string): Read => {
+		const field = fields.get(name)
+		if (field !== undefined) {
+			return fieldRead(field)
+		}
+		if (drawn.has(name)) {
+			return { columns: [name], size: 0 }
+		}
+		defect(`the column ${name} a generated law column of ${info.name} reads`)
+	}
+	const stored = (column: string, of: Read): StoredGenerated => ({
+		column,
+		reads: of.columns,
+		size: of.size
+	})
+	return {
+		stored: [
+			...info.fields.flatMap((f) =>
+				f.writing.kind === "generated" ? [stored(f.column, fieldRead(f))] : []
+			),
+			...lawColumns.flatMap((c) => {
+				if (c.value.kind === "drawn") {
+					return []
+				}
+				const exprs = generatedExprs(c.value)
+				return [
+					stored(
+						c.column,
+						together(
+							exprs.reduce((sum, e) => sum + sizeOf(e), 0),
+							exprs.flatMap((e) => fieldReads([e])).map(read)
+						)
+					)
+				]
+			})
+		],
+		assignable: new Set([
+			...info.fields.flatMap((f) => (f.writing.kind === "generated" ? [] : [f.column])),
+			...drawn
+		])
+	}
+}
 
 /**
  * Who runs a compilation's UPDATEs, and what each may assign: reality, the tables' owner, any assignable column (a
@@ -97,30 +161,18 @@ export type Updater =
 /** Reality, the tables' owner (`Updater`). */
 export const reality: Updater = Object.freeze({ kind: "reality" })
 
-/** The generation of `relation`'s table as `updater`'s UPDATEs meet it. */
+/** The generation of `relation`'s table as `updater`'s UPDATEs meet it: its basis, its assignable columns those
+ * `updater` may assign. */
 const generationOf = (laws: LawModel, updater: Updater, relation: string): TableGeneration => {
-	const info = relationOf(laws, relation)
-	const assigned = new Set(
-		info.fields.flatMap((f): ReadonlyArray<string> =>
-			assignable(f) && (updater.kind === "reality" || updater.updates(relation, f.column))
-				? [f.column]
-				: []
-		)
-	)
-	/** A drawn law column, which only grizzle writes, as a field it draws is. */
-	const drawn = new Set(
-		laws.natives.flatMap((n): ReadonlyArray<string> =>
-			n.object.kind === "LawColumn" &&
-			n.object.relation.name === relation &&
-			n.object.value.kind === "drawn" &&
-			(updater.kind === "reality" || updater.updates(relation, n.object.column))
-				? [n.object.column]
-				: []
-		)
+	const basis = defined(
+		laws.generations.get(relation),
+		`the generation of the table ${relation} an UPDATE writes, a stored relation of the theory`
 	)
 	return tableGeneration(
-		storedGenerated(laws, relation),
-		(column) => assigned.has(column) || drawn.has(column)
+		basis.stored,
+		(column) =>
+			basis.assignable.has(column) &&
+			(updater.kind === "reality" || updater.updates(relation, column))
 	)
 }
 
@@ -131,15 +183,8 @@ export const generations = (
 	updater: Updater
 ): ((relation: string) => TableGeneration) => {
 	const known = new Map<string, TableGeneration>()
-	return (relation) => {
-		const at = known.get(relation)
-		if (at !== undefined) {
-			return at
-		}
-		const generation = generationOf(laws, updater, relation)
-		known.set(relation, generation)
-		return generation
-	}
+	return (relation) =>
+		known.getOrInsertComputed(relation, () => generationOf(laws, updater, relation))
 }
 
 /**
@@ -152,16 +197,14 @@ export const migrationGenerations = (
 	tableOf: (relation: string) => ObjectName
 ): ((table: ObjectName) => TableGeneration) => {
 	const relations = new Map(
-		Object.values(laws.theory.relations).flatMap((r) =>
-			r.kind === "relation" ? [[nameKey(tableOf(r.name)), r.name] as const] : []
-		)
+		[...laws.generations.keys()].map((name) => [nameKey(tableOf(name)), name] as const)
 	)
 	const of = generations(laws, reality)
-	return (table) => {
-		const relation = relations.get(nameKey(table))
-		if (relation === undefined) {
-			defect(`the table ${table.schema}.${table.name} an UPDATE writes is a stored relation's`)
-		}
-		return of(relation)
-	}
+	return (table) =>
+		of(
+			defined(
+				relations.get(nameKey(table)),
+				`the table ${table.schema}.${table.name} an UPDATE writes is a stored relation's`
+			)
+		)
 }
