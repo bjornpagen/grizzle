@@ -1,4 +1,8 @@
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import { resultTextCasts } from "#compiler/codec/scalar.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { ConstraintName, EntryName, LawId } from "#compiler/core/ids.ts"
@@ -21,7 +25,6 @@ import type {
 } from "#compiler/sql/ast.ts"
 import {
 	asc,
-	binary,
 	call,
 	cast,
 	col,
@@ -198,38 +201,35 @@ export interface SourcedArm extends Omit<RefusalArm, "when"> {
 const breachTag = "d"
 
 /** A value as the JSON string of the text its column's codec decodes: money through numeric (codec resultTextCasts). */
-const valueText = (v: RefusedValue): Expr => {
-	const text = resultTextCasts(v.type).reduce<Expr>(
-		(acc, t) => cast(acc, t === "numeric" ? types.numeric : types.text),
-		v.expr
-	)
-	return cast(call("to_jsonb", [text]), types.text)
-}
+const valueText = (v: RefusedValue): Expr =>
+	call("to_jsonb", [
+		resultTextCasts(v.type).reduce<Expr>(
+			(acc, t) => cast(acc, t === "numeric" ? types.numeric : types.text),
+			v.expr
+		)
+	])
 
-const concat = (parts: ReadonlyArray<Expr>): Expr => {
-	const [head, ...rest] = parts
-	if (head === undefined) {
-		return lit.text("", types.text)
-	}
-	return rest.reduce<Expr>((left, right) => binary("||", left, right), head)
-}
-
-/** `<tag>[<components...>,[<field>,...],[<text>,...]]` with the leading components and the fields constant. */
+/**
+ * `<tag>[<components...>,[<field>,...],[<text>,...]]`: its constant text, the tag, the leading components and the
+ * fields, alone where the key holds no value, a literal its readers read as it is (a moved lookup's, write/borrow); else
+ * one `format` call, its template `%s,[%s,...]]`, a `%s` for the constant text and one for each value, and its arguments
+ * that text and the values, each the JSON string to_jsonb writes, which `%s` writes as its text. No name stands in the
+ * template, so none is read as a format directive. A key of k values costs one call and k to_jsonb, never a
+ * concatenation of 2k + 1 texts, and the DETAIL is the text that concatenation wrote.
+ */
 const detailExpr = (
 	tag: string,
 	leading: ReadonlyArray<string>,
 	key: ReadonlyArray<RefusedValue>
 ): Expr => {
-	const head = `${tag}${JSON.stringify([...leading, key.map((v) => v.field)]).slice(0, -1)},[`
-	const parts: Array<Expr> = []
-	let pending = head
-	for (const v of key) {
-		parts.push(lit.text(pending, types.text))
-		parts.push(valueText(v))
-		pending = ","
-	}
-	parts.push(lit.text(key.length === 0 ? `${head}]]` : "]]", types.text))
-	return concat(parts)
+	const constant = `${tag}${JSON.stringify([...leading, key.map((v) => v.field)]).slice(0, -1)}`
+	return isNonEmpty(key)
+		? call("format", [
+				lit.text(`%s,[${key.map(() => "%s").join(",")}]]`, types.text),
+				lit.text(constant, types.text),
+				...key.map(valueText)
+			])
+		: lit.text(`${constant},[]]`, types.text)
 }
 
 /** A law refusal's DETAIL, `k["<relation>",["<field>",...],["<text>",...]]`: the fact of `relation` at `key`. */
@@ -376,8 +376,7 @@ interface RefusalGuardInput {
  *   set no claims reads no world of no facts by mistake. Only a direct writer's claims, hand-set or never set, meet it:
  *   a Db's setting is a claims document by construction, `{}` where it holds no fact (adapter/db/claims.ts).
  *
- * Each DETAIL is composed from builtin operators alone: the constant prefix, then `to_jsonb(<value>::text)::text` per
- * value. JSON string escaping is the escape. readLawDetail and readChangeDetail convert a DETAIL without a check, each
+ * Each DETAIL is one builtin `format` call over the constant text and `to_jsonb(<value>::text)` for each value. JSON string escaping is the escape. readLawDetail and readChangeDetail convert a DETAIL without a check, each
  * under the SQLSTATE that raises it: the runtime reads one only under grizzle's own SQLSTATEs, from grizzle's own
  * statements, so the text is this encoding's, and a 23000 DETAIL under no tag of grizzle's is reported unclassified. */
 export const refusalGuard = (cx: LowerContext, input: RefusalGuardInput): Guarded => {
