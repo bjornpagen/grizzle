@@ -55,14 +55,14 @@ export const fragmentName = (content: SchemaContent): string =>
 	`fragment(${[...content.relations.keys()].join(", ")})`
 
 /**
- * Refuses (FragmentRefused) the first of `statements`, each statement of a schema that lists the fragment of content
- * `fragment`, its levels' and its listed fragments' alike, that is none of the fragment's own statements and decides
- * how one of the fragment's relations is written.
+ * The first of `statements` that is none of the root level `fragment`'s own statements and decides how one of its
+ * relations is written, with that relation; none where no statement does. A fragment's or a root schema's program
+ * means what it means over it only in a schema where none does (levels.ts isLevelOf).
  */
-export const fragmentReach = (
+export const decidingStatement = (
 	fragment: SchemaContent,
 	statements: Iterable<CanonicalStatement>
-): void => {
+): { readonly statement: CanonicalStatement; readonly relation: string } | undefined => {
 	for (const s of statements) {
 		if (fragment.statements.has(s.text)) {
 			continue
@@ -71,13 +71,29 @@ export const fragmentReach = (
 			fragment.relations.has(r)
 		)
 		if (relation !== undefined) {
-			throw CompileError.make({
-				_tag: "FragmentRefused",
-				at: s.form.loc,
-				statement: statementLabel(s.form),
-				relation,
-				fragment: fragmentName(fragment)
-			})
+			return { statement: s, relation }
 		}
+	}
+	return undefined
+}
+
+/**
+ * Refuses (FragmentRefused) the first of `statements`, each statement of a schema that lists the fragment of content
+ * `fragment`, its levels' and its listed fragments' alike, that is none of the fragment's own statements and decides
+ * how one of the fragment's relations is written (`decidingStatement`).
+ */
+export const fragmentReach = (
+	fragment: SchemaContent,
+	statements: Iterable<CanonicalStatement>
+): void => {
+	const decides = decidingStatement(fragment, statements)
+	if (decides !== undefined) {
+		throw CompileError.make({
+			_tag: "FragmentRefused",
+			at: decides.statement.form.loc,
+			statement: statementLabel(decides.statement.form),
+			relation: decides.relation,
+			fragment: fragmentName(fragment)
+		})
 	}
 }
