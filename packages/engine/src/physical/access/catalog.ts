@@ -24,7 +24,6 @@ import { guarantees } from "#compiler/check/refinement/index.ts"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import { identifierOf, identity, parseDeclaredName } from "#compiler/core/identity.ts"
 import type { TypeName, TypeRef } from "#compiler/core/literal.ts"
-import { digestsOf } from "#compiler/ir/law.ts"
 import {
 	baseTypeRef,
 	fieldColumnType,
@@ -342,11 +341,11 @@ const lawCatalogOf = (
 							)
 					}
 				: { kind: "none" }
-		/** Each text field whose digest field holds its SHA-256 (ir/law.ts digestsOf), generated or carried by lineage,
+		/** Each text field whose digest field holds its SHA-256 (ir/law.ts StoredRelationOf `digests`), generated or carried by lineage,
 		 * both by installed name, its digest computed by the library's textDigest, which the digest's generation calls, so
 		 * the installation installs it. */
 		const digests = new Map(
-			[...digestsOf(r)].map(
+			[...r.digests].map(
 				([text, digest]) =>
 					[
 						names.column(relation, text),

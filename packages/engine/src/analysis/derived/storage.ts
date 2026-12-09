@@ -76,7 +76,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import type { InferredQuery, InferredRule, QueryDesc } from "#compiler/ir/desc.ts"
 import { lineageDigests } from "#compiler/ir/digest-lineage.ts"
 import {
-	digestsOf,
+	noDigests,
 	type LawField,
 	type StoredDerivedRelation,
 	type TheoryRelation
@@ -263,7 +263,7 @@ const keptHolding = (
 		analysis: analyzed.value,
 		relation: storedRelationOf(analyzed.value, subject.ident, subject.level, unit, (relation) => {
 			const known = input.known.get(relation)
-			return known === undefined ? new Map() : digestsOf(known)
+			return known === undefined ? noDigests : known.digests
 		}),
 		rows,
 		bound: bound.kind
@@ -485,7 +485,7 @@ export const storedSecondaryKeys = (
  * fields, each named as its table's column (physical/ddl/names.ts viewColumn) and written by its upkeep alone; its
  * primary key led by its unit (`storedPrimaryKey`), and every other proven key, each named by its index; its table
  * `ident`, its level and its admitted unit; and the digests its definition's head carries by lineage from the relations
- * it reads, each relation's by `relationDigests` (ir/law.ts digestsOf), a text of its heading with its digest field.
+ * it reads, each relation's by `relationDigests` (ir/law.ts StoredRelationOf `digests`), a text of its heading with its digest field.
  */
 const storedRelationOf = (
 	a: DerivedRelationAnalysis,

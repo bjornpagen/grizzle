@@ -230,8 +230,8 @@ export const aConcatFoldsAxesCarryItsTextsOrTheDigestsItsSidesNameInTheirPlacesA
 			},
 			{
 				file: "packages/engine/src/ir/law.ts",
-				original: '\t\t\tw.desc.fn !== "sha256" ||\n',
-				replacement: "",
+				original: '\t\t\tw.desc.kind !== "compute" ||\n\t\t\tw.desc.fn !== "sha256"\n',
+				replacement: '\t\t\tw.desc.kind !== "compute"\n',
 				why: "Any generation over a running text stands for it, a lowering among them, which is no digest: its equality proves no equality of the texts, and a fold naming lowerings is admitted; the property fails."
 			},
 			{

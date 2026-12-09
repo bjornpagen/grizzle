@@ -22,7 +22,7 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { tableMaxColumns } from "#compiler/core/page.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
-import { digestsOf } from "#compiler/ir/law.ts"
+import { noDigests } from "#compiler/ir/law.ts"
 import { type LibraryFn, missing } from "#compiler/ir/physical.ts"
 import type { DeployPhase, PhysicalReason } from "#compiler/ir/products.ts"
 import type { KeySet } from "#compiler/ir/rel.ts"
@@ -889,12 +889,12 @@ export class InstallBuilder {
 		return this.#views.get(this.checked.installedAs(relation))
 	}
 
-	/** The digests the stored derived relation `relation`'s head carries by lineage (ir/law.ts digestsOf), each text
+	/** The digests the stored derived relation `relation`'s head carries by lineage (ir/law.ts StoredRelationOf `digests`), each text
 	 * field with its digest field, as its theory states them. */
 	#storedDigests(relation: string): ReadonlyMap<string, string> {
 		const relations = this.model.theory.relations
 		const stored = Object.hasOwn(relations, relation) ? relations[relation] : undefined
-		return stored === undefined ? new Map() : digestsOf(stored)
+		return stored === undefined ? noDigests : stored.digests
 	}
 
 	/** The stored table of the derived relation `relation` (`#viewOf`); none when no extension installs it. */
@@ -1010,7 +1010,7 @@ export class InstallBuilder {
 					c.kind === "field"
 						? stored.fields.findIndex((field) => field.name === c.field)
 						: stored.fields.length + lawOrder.indexOf(c.column),
-				digests: digestsOf(stored),
+				digests: stored.digests,
 				after: (columns) => [
 					this.table(relation),
 					...new Set(

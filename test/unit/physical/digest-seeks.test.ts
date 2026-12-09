@@ -272,13 +272,13 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 			},
 			{
 				file: "packages/engine/src/ir/law.ts",
-				original: '\t\t\tw.desc.fn !== "sha256" ||',
-				replacement: '\t\t\t(w.desc.fn !== "sha256" && w.desc.fn !== "lowerAscii") ||',
+				original: '\t\t\tw.desc.fn !== "sha256"\n',
+				replacement: '\t\t\t(w.desc.fn !== "sha256" && w.desc.fn !== "lowerAscii")\n',
 				why: "A generation of the text that is no digest, T's l = Text.lowerAscii(t), recognized as its digest: the read equates l with the value's SHA-256, a text with a digest, and seeks by no digest, where T declares h."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/context.ts",
-				original: "\t\t\t\tdigests: digestsOf(stored),",
+				original: "\t\t\t\tdigests: stored.digests,",
 				replacement: "\t\t\t\tdigests: new Map(),",
 				why: "A stored relation's index target declares no digest (physical/ddl/context.ts BuiltTarget `digests`), as a lookup read its relation's digests off a model that held no laws of it did: a read that binds T's text by equality and seeks by h, its declared digest, is refused as undigested."
 			},

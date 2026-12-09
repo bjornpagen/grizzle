@@ -97,7 +97,9 @@ import {
 	isRangeField,
 	type KeyName,
 	type LawField,
+	noDigests,
 	type RelationInfo,
+	textDigestsOf,
 	type TheoryRelation
 } from "#compiler/ir/law.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
@@ -1597,6 +1599,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			primaryFields,
 			keyFields: candidates.map((k) => keyedFields(k.fields)),
 			mutable: r.mutable,
+			digests: textDigestsOf(declared),
 			inserts: r.inserts,
 			inPlace: this.#inPlace(r, declared, primaryFields),
 			generated: generatedReadsOf(declared),
@@ -1838,6 +1841,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			primaryFields,
 			keyFields: [],
 			mutable: false,
+			digests: noDigests,
 			level: r.level,
 			loc,
 			rows,

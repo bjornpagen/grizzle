@@ -108,7 +108,7 @@ import {
 	type ScalarExpr,
 	storedColumn
 } from "#compiler/ir/expr.ts"
-import { headingColumns, textDigestsOf } from "#compiler/ir/law.ts"
+import { headingColumns, noDigests } from "#compiler/ir/law.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
 	type AggregateCallOver,
@@ -1235,8 +1235,6 @@ export class Checker {
 	readonly #attached = new Map<RelNode, ReadonlySet<string>>()
 	/** Each node's text digests, by the node, once read (`digestColumns`). */
 	readonly #digests = new Map<RelNode, ReadonlyMap<string, string>>()
-	/** Each stored relation's declared text digests, by its name, once read (`carrying`). */
-	readonly #declaredDigests = new Map<string, ReadonlyMap<string, string>>()
 	/** The domains and contexts the query declares itself, each once (DuplicateIdentity). */
 	readonly #declarations = new DeclarationTable()
 	/**
@@ -3760,7 +3758,7 @@ export class Checker {
 
 	/**
 	 * The text digests `node` delivers by lineage (ir/digest-lineage.ts lineageDigests), each text column by its name with
-	 * the column that is its SHA-256, a stored relation's declared digests (ir/law.ts textDigestsOf) its source's, each
+	 * the column that is its SHA-256, a stored relation's declared digests (ir/law.ts StoredRelationOf `digests`) its source's, each
 	 * node's once for the compile. So a rule that matches a query delivering a text and its digest, a navigation step's
 	 * import among them, states the digest's equality where it states the text's (RuleCheck `#stateDigests`), as it does
 	 * over the stored relation.
@@ -3773,7 +3771,7 @@ export class Checker {
 					return new Map()
 				}
 				const info = this.schema.relation(base.relation, loc)
-				return info.kind === "relation" ? textDigestsOf(info.fields) : new Map()
+				return info.kind === "relation" ? info.digests : noDigests
 			},
 			this.#digests
 		)
@@ -3790,15 +3788,8 @@ export class Checker {
 			query,
 			columns,
 			(relation) => {
-				const known = this.#declaredDigests.get(relation)
-				if (known !== undefined) {
-					return known
-				}
 				const info = this.schema.relation(relation, loc)
-				const found =
-					info.kind === "relation" ? textDigestsOf(info.fields) : new Map<string, string>()
-				this.#declaredDigests.set(relation, found)
-				return found
+				return info.kind === "relation" ? info.digests : noDigests
 			},
 			this.options.session.carrying
 		)

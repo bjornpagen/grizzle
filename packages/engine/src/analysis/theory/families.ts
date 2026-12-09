@@ -48,8 +48,7 @@ import {
 	type LawField,
 	type NativeColumn,
 	type RelationInfo,
-	type TheoryRelation,
-	textDigestsOf
+	type TheoryRelation
 } from "#compiler/ir/law.ts"
 import { monoidSpecs } from "#compiler/ir/monoid.ts"
 import { compatible } from "#compiler/scalar/compute/types.ts"
@@ -901,7 +900,7 @@ type RunningValue =
 
 /** The running value `named`, a field of `r` a fold's side names (RunningValue). */
 const runningValue = (r: RelationInfo, named: LawField, loc: SourceLoc): RunningValue => {
-	const text = [...textDigestsOf(r.fields)].find(([, digest]) => digest === named.name)?.[0]
+	const text = [...r.digests].find(([, digest]) => digest === named.name)?.[0]
 	return text === undefined
 		? { kind: "value", field: named }
 		: { kind: "digest", field: relationField(r, text, loc), digest: named }

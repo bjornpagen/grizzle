@@ -6,7 +6,9 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
+import { unwrap } from "#compiler/core/canonical.ts"
 import type { FamilyName } from "#compiler/core/causes.ts"
+import type { IdentityDigest } from "#compiler/core/fingerprint.ts"
 import type { DeclaredName, Identity, IndexMethod, HeldName } from "#compiler/core/identity.ts"
 import type { ColumnIdent, LawId, RelationIdent, StoredRelationName } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
@@ -123,19 +125,24 @@ export const generationOf = (field: Pick<LawField, "writing">): ScalarExpr | und
 
 /**
  * A relation's declared text digests, each text field by its name with the field that is its SHA-256 (docs/limits.md "Keys and
- * indexes"): a field generated, or key-generated, as sha256 of a text field, or of the very term another text field is
+ * indexes"): a field generated, or key-generated, as sha256 of a text field, or of the very term other text fields are
  * generated as (pantry's Attribute.valueDigest, `Crypto.sha256(value)` over the term its field `value` is generated
- * from), the term compared by its identity without source locations (ir/desc.ts descIdentity). The one reading of a
- * declared digest: the checker states a digest's equality wherever it states its text's (check/checker.ts), the index
- * engine admits a text of no byte bound into a lookup only beside its digest (physical/indexes/engine.ts), and a family's
- * running value reads a digest's text (analysis/theory/families.ts runningValue).
+ * from), every such text field, the term compared by its identity without source locations (ir/desc.ts descIdentity).
+ * Read once, where the checked schema types the relation (analysis/schema.ts), into its `digests`: one pass over its
+ * text fields' generations by their identities, then one over its digests. A typed generation always has an identity, so
+ * one without is a defect (core/canonical.ts unwrap), never a digest left out.
  */
-export const textDigestsOf = (
-	fields: ReadonlyArray<Pick<LawField, "name" | "type" | "writing">>
-): ReadonlyMap<string, string> => {
-	const identity = (desc: unknown): string | undefined => {
-		const id = descIdentity(desc)
-		return id.ok ? String(id.value) : undefined
+export const textDigestsOf = (fields: ReadonlyArray<LawField>): ReadonlyMap<string, string> => {
+	const texts = fields.filter((f) => baseOf(f.type).carrier === "text")
+	const byName = new Map(
+		texts.map((t): readonly [string, ReadonlyArray<LawField>] => [t.name, [t]])
+	)
+	const byTerm = new Map<IdentityDigest, Array<LawField>>()
+	for (const t of texts) {
+		if (t.writing.kind === "generated" || t.writing.kind === "keyGenerated") {
+			const term = unwrap(descIdentity(t.writing.desc))
+			byTerm.set(term, [...(byTerm.get(term) ?? []), t])
+		}
 	}
 	const digests = new Map<string, string>()
 	for (const digest of fields) {
@@ -143,51 +150,27 @@ export const textDigestsOf = (
 		if (
 			(w.kind !== "generated" && w.kind !== "keyGenerated") ||
 			w.desc.kind !== "compute" ||
-			w.desc.fn !== "sha256" ||
-			w.desc.args.length !== 1
+			w.desc.fn !== "sha256"
 		) {
 			continue
 		}
-		const [read] = w.desc.args
-		const term = read === undefined ? undefined : identity(read)
-		const text = fields.find((t) => {
-			if (baseOf(t.type).carrier !== "text") {
-				return false
+		const [read, ...rest] = w.desc.args
+		if (read === undefined || rest.length > 0) {
+			continue
+		}
+		const sources =
+			read.kind === "field" ? byName.get(read.field) : byTerm.get(unwrap(descIdentity(read)))
+		for (const text of sources ?? []) {
+			if (!digests.has(text.name)) {
+				digests.set(text.name, digest.name)
 			}
-			if (read?.kind === "field") {
-				return read.field === t.name
-			}
-			const tw = t.writing
-			return (
-				(tw.kind === "generated" || tw.kind === "keyGenerated") &&
-				term !== undefined &&
-				identity(tw.desc) === term
-			)
-		})
-		if (text !== undefined && !digests.has(text.name)) {
-			digests.set(text.name, digest.name)
 		}
 	}
 	return digests
 }
 
-/**
- * Each text field of a relation the theory reads with the field that holds its SHA-256, one per text: an ordinary
- * relation's generated digests (`textDigestsOf`), a stored derived relation's carried by lineage (StoredDerivedRelation
- * `digests`), a closed relation's none. The one answer of what a text's digest column is, which every read that binds
- * the text binds beside it (sql/bind.ts owedDigests) and index planning seeks by (physical/indexes/engine.ts
- * refusedUndigested).
- */
-export const digestsOf = (relation: TheoryRelation): ReadonlyMap<string, string> => {
-	switch (relation.kind) {
-		case "relation":
-			return textDigestsOf(relation.fields)
-		case "stored":
-			return relation.digests
-		case "closed":
-			return new Map()
-	}
-}
+/** The digests of a relation that declares none: a closed relation's, whose fields no writing generates. */
+export const noDigests: ReadonlyMap<string, string> = new Map()
 
 /**
  * A stored or closed relation, resolved once where the theory types it: its declared name and its fields in declared
@@ -273,6 +256,14 @@ interface StoredRelationOf<
 	/** The handles of each additional candidate key's fields, as `keys` lists them. */
 	readonly keyFields: ReadonlyArray<NonEmptyReadonlyArray<LawField>>
 	readonly mutable: boolean
+	/**
+	 * Each text field of its heading with the field that holds its SHA-256, one per text: an ordinary relation's
+	 * generated digests (`textDigestsOf`), a stored derived relation's carried by lineage (ir/digest-lineage.ts
+	 * lineageDigests), a closed relation's none (`noDigests`). The one answer of what a text's digest column is, which
+	 * every read that binds the text binds beside it (sql/bind.ts owedDigests) and index planning seeks by
+	 * (physical/indexes/engine.ts refusedUndigested).
+	 */
+	readonly digests: ReadonlyMap<string, string>
 	/** The schema level that declares it: 0 for the root schema, n for its n-th extension. */
 	readonly level: number
 	readonly loc: SourceLoc
@@ -411,12 +402,6 @@ export interface StoredDerivedRelation
 	readonly unit: StoredHolding
 	/** How a Base over its table reads it: its heading and its proven keys narrowest first, each resting on its index. */
 	readonly read: ViewRead
-	/**
-	 * Each text field of its heading with the field its definition's every arm delivers the text's SHA-256 under, a
-	 * digest a relation it reads declares, carried by lineage (ir/digest-lineage.ts lineageDigests): its own digests
-	 * (`digestsOf`), as a relation's generated ones are its.
-	 */
-	readonly digests: ReadonlyMap<string, string>
 }
 
 /**
