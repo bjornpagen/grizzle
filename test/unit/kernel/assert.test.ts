@@ -128,9 +128,9 @@ export const theAssertionDoorHoldsThrowsRefusedExactlyForAThunkThatThrowsACompil
 		kills: [
 			{
 				file: "packages/engine/src/core/errors.ts",
-				original: '\tError.isError(value) && "_tag" in value && value._tag === "CompileError"',
-				replacement: '\tError.isError(value) && "_tag" in value && value._tag !== "CompileError"',
-				why: "Operator mutant (comparison) at packages/engine/src/core/errors.ts:1015 in isCompileError: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
+				original: "\tvalue instanceof CompileError",
+				replacement: "\t!(value instanceof CompileError)",
+				why: "Operator mutant (negation) in isCompileError: `value instanceof CompileError` becomes `!(value instanceof CompileError)`; the property fails."
 			}
 		]
 	})

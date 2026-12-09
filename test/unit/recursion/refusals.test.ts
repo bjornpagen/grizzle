@@ -188,8 +188,10 @@ export const armHeadsRefusesAnArmWhoseHeadMissesOrAddsAStateColumnAtThatArmsHead
 								recursion: "Walks",
 								arm,
 								row: ["hops", "node"],
-								missing: head === "missing" ? ["hops"] : [],
-								extra: head === "extra" ? ["more"] : []
+								discrepancy:
+									head === "missing"
+										? { kind: "missing", missing: ["hops"] }
+										: { kind: "extra", extra: ["more"] }
 							})),
 							cause
 						)
@@ -206,8 +208,9 @@ export const armHeadsRefusesAnArmWhoseHeadMissesOrAddsAStateColumnAtThatArmsHead
 			kills: [
 				{
 					file: "packages/engine/src/check/recursion/scan.ts",
-					original: "\t\tif (missing.length > 0 || extra.length > 0) {",
-					replacement: "\t\tif (missing.length > 0) {",
+					original:
+						'\t\t: isNonEmpty(extra)\n\t\t\t? { kind: "extra", extra }\n\t\t\t: undefined\n',
+					replacement: "\t\t: undefined\n",
 					why: "An arm head's extra column admitted; the arm-heads search fails."
 				}
 			]

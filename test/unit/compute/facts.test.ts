@@ -142,11 +142,11 @@ export const aDomainsFactsAreExactlyTheFactsItsProvesDeclaresEachOfWhichItsPredi
 					assert.equal(reason.precondition, needs)
 					if (form !== "conditional" && op.direct && implied.includes(needs)) {
 						c.note(`${needs} refused, its declaration named`)
-						assert.deepEqual(reason.guard.remedy, { kind: "proves", domain: name })
+						assert.deepEqual(reason.guard, { kind: "proves", domain: name })
 						return
 					}
 					c.note(`${needs} refused, its guard named`)
-					assert.equal(reason.guard.remedy.kind, guardKinds[needs])
+					assert.equal(reason.guard.kind, guardKinds[needs])
 				}),
 		oracle: {
 			kind: "specification",

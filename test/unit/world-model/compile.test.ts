@@ -163,9 +163,9 @@ export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsI
 			},
 			{
 				file: "packages/engine/src/core/errors.ts",
-				original: '\tError.isError(value) && "_tag" in value && value._tag === "CompileError"',
+				original: "\tvalue instanceof CompileError",
 				replacement: "\tfalse",
-				why: 'Operator mutant (boolean-return) at packages/engine/src/core/errors.ts:1015 in isCompileError: `Error.isError(value) && "_tag" in value && value._tag === "CompileError"` becomes `false`; the property fails (lane CATCH, grizzle 0baff5d6).'
+				why: "Operator mutant (boolean-return) in isCompileError: `value instanceof CompileError` becomes `false`; the property fails."
 			}
 		]
 	})

@@ -8,13 +8,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { regexDfaMaxStates, regexDfaMaxWork } from "@bjornpagen/grizzle-text/regex/limits"
 import { catchRefusal, Refusal, refuseWith, unwrap } from "#compiler/core/canonical.ts"
 import { clockReadingRange } from "#compiler/core/clock.ts"
-import {
-	CompileError,
-	type Guard,
-	type GuardTest,
-	type PreconditionKind,
-	regexTextMaxBytes
-} from "#compiler/core/errors.ts"
+import { CompileError, type GuardTest, regexTextMaxBytes } from "#compiler/core/errors.ts"
 import { ExprId } from "#compiler/core/ids.ts"
 import { int4Max } from "#compiler/core/integers.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
@@ -368,11 +362,12 @@ const refinementOf = (target: ScalarType): RegexRef | undefined =>
  * The pattern a parse's guard matches its text against: the target's lexical form, every double's decimal text, or
  * every decimal text.
  */
-const parseRemedy: { readonly [F in ParseForm]: "lexicalForm" | "float8Text" | "numericText" } = {
-	target: "lexicalForm",
-	float8Text: "float8Text",
-	numericText: "numericText"
-}
+const parseRemedy: { readonly [F in ParseForm]: Extract<GuardTest, { readonly kind: "matches" }> } =
+	{
+		target: { kind: "matches", pattern: "lexicalForm" },
+		float8Text: { kind: "matches", pattern: "float8Text" },
+		numericText: { kind: "matches", pattern: "numericText", bytes: numericTextMaxBytes }
+	}
 
 /**
  * The remedy of a parse whose operand is not proved a member of its form: Text.matches of the form's pattern
@@ -385,7 +380,7 @@ const lexicalRemedy = (
 	target: ScalarType,
 	patterns: PatternAutomata
 ): GuardTest => {
-	const matches: GuardTest = { kind: "matches", pattern: parseRemedy[form] }
+	const matches = parseRemedy[form]
 	const lexical = parseTargetOf(form, target)
 	const octets = lexical === undefined ? undefined : formOctets(lexical)
 	const regex = regexRefOf(operand.nominal)
@@ -514,81 +509,6 @@ const undeclaredBy = (t: ScalarType, fact: Fact): DomainInfo | undefined =>
 				(c) => c.predicate !== undefined && unprovedFact(c.base, c.predicate, [fact]) === undefined
 			)
 		: undefined
-
-/**
- * The remedy a refusal of `precondition` names: its guard test, and the Logic.when to write over `operand` around
- * `operation`, or the fact to add to a domain's `proves`.
- */
-const guardOf = (
-	precondition: PreconditionKind,
-	remedy: GuardTest,
-	operand: string,
-	operation: string
-): Guard => {
-	const when = (check: string): string =>
-		`Logic.when(${check}, (${operand}) => ${operation}, <your value>)`
-	switch (remedy.kind) {
-		case "proves":
-			return {
-				remedy,
-				text: `domain ${remedy.domain}'s predicate implies it, and a domain's facts are the ones it declares: domain("${remedy.domain}", <base>, <predicate>, { proves: [..., "${precondition}"] })`
-			}
-		case "nonzero":
-			return { remedy, text: when(`Num.nonzero(${operand})`) }
-		case "nonnegative":
-			return { remedy, text: when(`Num.nonnegative(${operand})`) }
-		case "positive":
-			return { remedy, text: when(`Num.positive(${operand})`) }
-		case "isFinite":
-			return { remedy, text: when(`Num.isFinite(${operand})`) }
-		case "within":
-			return {
-				remedy,
-				text: `${when(`Num.within(${operand}, <low>, <high>)`)}, its bounds within which the operation is defined`
-			}
-		case "matches":
-			switch (remedy.pattern) {
-				case "target":
-					return {
-						remedy,
-						text: `a text whose type's pattern lies inside the target's, or ${when(`Text.matches(${operand}, <the target's pattern>)`)}`
-					}
-				case "lexicalForm":
-					return {
-						remedy,
-						text: `a text whose type proves the target's lexical form, str.regex(lexicalForm(<target>).source) or a refinement of it, or ${when(`Text.matches(${operand}, lexicalForm(<target>))`)}`
-					}
-				case "float8Text":
-					return {
-						remedy,
-						text: `a text whose type proves a double's decimal text, str.regex(float8Text.source) or a refinement of it, or ${when(`Text.matches(${operand}, float8Text)`)}`
-					}
-				case "numericText": {
-					const bytes = numericTextMaxBytes
-					const within = `Logic.when(Num.within(Text.octetLength(${operand}), 0, ${bytes}), () => ${operation}, <your value>)`
-					return {
-						remedy,
-						text: `a text whose type proves a decimal text of at most ${bytes} bytes, str.bytes(${bytes}, str.regex(numericText.source)) or a refinement of it, or, where octetLength stands, Logic.when(Text.matches(${operand}, numericText), (${operand}) => ${within}, <your value>)`
-					}
-				}
-			}
-		case "octets":
-			return {
-				remedy,
-				text: `Logic.when(Num.within(Text.octetLength(${operand}), 0, ${remedy.bytes}), () => ${operation}, <your value>)`
-			}
-		case "integral":
-			return {
-				remedy,
-				text: `a value whose type has no fraction digits (an integer, numeric(p, 0) or an exact integer), or the text ${operand} was parsed from cast into the target itself, Logic.when(Text.matches(<text>, lexicalForm(<target>)), (t) => Type.cast(t, <target>), <your value>): no guard bounds ${operand}'s fraction digits, and nothing rounds into the target`
-			}
-		case "typed":
-			return {
-				remedy,
-				text: `a value of the target's type, a parameter its binding checks or a literal its admission judges: no scalar test over ${operand}'s type proves the target's domain`
-			}
-	}
-}
 
 /**
  * The lowering of a typed term where it is compiled: its tape's entries taken in order (typing.ts TapeEntry), each node
@@ -823,12 +743,7 @@ class Lowering<R extends Refs> {
 					operation,
 					precondition: precondition.kind,
 					operand: text,
-					guard: guardOf(
-						precondition.kind,
-						guardTest(precondition, named, target, this.env.patterns),
-						text,
-						operation
-					)
+					guard: guardTest(precondition, named, target, this.env.patterns)
 				})
 			)
 		}

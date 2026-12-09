@@ -3,13 +3,7 @@ import { allenRelations } from "#compiler/core/allen.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
 import type { Malformation } from "#compiler/core/causes.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import {
-	type CompareOp,
-	descText,
-	type ExprDesc,
-	exprChildren,
-	mapExpr
-} from "#compiler/ir/desc.ts"
+import { descText, type ExprDesc, exprChildren, mapExpr } from "#compiler/ir/desc.ts"
 
 /** The one leaf ownParts reads every term an expression holds and every leaf it is as: a variable no rule names. */
 const hole: ExprDesc = { kind: "var", var: "" }
@@ -85,16 +79,6 @@ const oneTerm = (a: ExprDesc, b: ExprDesc): boolean => {
 	}
 }
 
-/** What eq, ne, lt, le, gt and ge each give of a value and itself. */
-const selfHolds: Readonly<Record<CompareOp, boolean>> = {
-	eq: true,
-	ne: false,
-	lt: false,
-	le: true,
-	gt: false,
-	ge: true
-}
-
 /**
  * The closed relations whose payload `e` reads where it may be NULL on a row whose every leaf is a value, each once in
  * name order: a C.at is NULL at a key no fact holds, and so is any operation over a NULL operand but these, which hold a
@@ -163,7 +147,7 @@ export const selfComparison = (e: ExprDesc): Malformation | undefined => {
 			? {
 					kind: "selfComparison",
 					term: termName(e.left),
-					comparison: { kind: "compare", op: e.op, holds: selfHolds[e.op] },
+					comparison: { kind: "compare", op: e.op },
 					unheld: unheldOf(e.left)
 				}
 			: undefined
@@ -188,8 +172,7 @@ export const selfComparison = (e: ExprDesc): Malformation | undefined => {
 					term: termName(e.left),
 					comparison: {
 						kind: "allen",
-						relations: allenRelations.filter((r) => (mask & allenBit(r)) !== 0),
-						holds: (mask & allenBit("equals")) !== 0
+						relations: allenRelations.filter((r) => (mask & allenBit(r)) !== 0)
 					},
 					unheld: unheldOf(e.left)
 				}

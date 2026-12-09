@@ -171,10 +171,7 @@ const counterNarrowing = (
 				operation: `the recursion's ${target.name}, narrowed into ${typeLabel(target.type)}`,
 				precondition: "fits",
 				operand: target.name,
-				guard: {
-					remedy: { kind: "within" },
-					text: `Logic.when(Num.within(${target.name}, <low>, <high>), (${target.name}) => Type.cast(<the step>, <the state field>), <your value>), or a counter seeded by literals and bound by a literal the step's filter compares it with`
-				}
+				guard: { kind: "stateWithin" }
 			})
 		)
 	}

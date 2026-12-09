@@ -128,15 +128,16 @@ export const aFailuresMessageStatesATaggedFailureByItsTagAndEveryFieldDownTheCha
 		kills: [
 			{
 				file: "packages/engine/src/core/errors.ts",
-				original: '\tError.isError(value) && "_tag" in value && value._tag === "CompileError"',
-				replacement: '\tError.isError(value) && "_tag" in value',
-				why: 'Operator mutant (conjunct) at packages/engine/src/core/errors.ts:1015 in isCompileError: `Error.isError(value) && "_tag" in value && value._tag === "CompileError"` becomes `Error.isError(value) && "_tag" in value`; the property fails (lane CATCH, grizzle 0baff5d6).'
+				original: "\tvalue instanceof CompileError",
+				replacement: "\tError.isError(value)",
+				why: "Operator mutant (widening) in isCompileError: `value instanceof CompileError` becomes `Error.isError(value)`, any Error taken for a CompileError; the property fails."
 			}
 		]
 	})
 
 /**
- * A failure's message states an end that is no Error, or an Error of no message, by what it is.
+ * A failure's message states an end that is no Error, or an Error of no message, by what it is: an Error that forges
+ * CompileError's tag among them, which isCompileError does not take for one (neon-r2 repr-errors#8).
  *
  * @limitKind derived
  * @owner test/unit/kernel/message.test.ts's property, its search
@@ -166,6 +167,13 @@ export const aFailuresMessageStatesAnEndThatIsNoErrorOrAnErrorOfNoMessageByWhatI
 					case "empty Error":
 						containsText(messageOf(Object.assign(new Error(), { code: end.code })), end.code)
 						return
+					case "forged CompileError":
+						containsText(
+							messageOf(Object.assign(new Error(), { _tag: "CompileError", code: end.code })),
+							end.code,
+							"an Error that only forges CompileError's tag is stated by its fields, as the Error it is"
+						)
+						return
 				}
 			}),
 		oracle: { kind: "specification", name: "the end's own formatting, in the report" },
@@ -174,9 +182,15 @@ export const aFailuresMessageStatesAnEndThatIsNoErrorOrAnErrorOfNoMessageByWhatI
 		kills: [
 			{
 				file: "packages/engine/src/core/errors.ts",
-				original: '\tError.isError(value) && "_tag" in value && value._tag === "CompileError"',
+				original: "\tvalue instanceof CompileError",
+				replacement: '\tError.isError(value) && "_tag" in value && value._tag === "CompileError"',
+				why: "isCompileError tells a CompileError by its tag again, so an Error that forges the tag with no reason narrows to one, and its report states an empty message where its fields are (neon-r2 repr-errors#8)."
+			},
+			{
+				file: "packages/engine/src/core/errors.ts",
+				original: "\tvalue instanceof CompileError",
 				replacement: "\ttrue",
-				why: 'Operator mutant (boolean-return) at packages/engine/src/core/errors.ts:1015 in isCompileError: `Error.isError(value) && "_tag" in value && value._tag === "CompileError"` becomes `true`; the property fails (lane CATCH, grizzle 0baff5d6).'
+				why: "Operator mutant (boolean-return) in isCompileError: `value instanceof CompileError` becomes `true`; the property fails."
 			}
 		]
 	})

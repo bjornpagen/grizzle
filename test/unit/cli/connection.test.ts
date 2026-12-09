@@ -199,9 +199,9 @@ export const theConfigurationsConnectionGeneratedRefusesAConnectionThatFailsOrDi
 			kills: [
 				{
 					file: "packages/engine/src/core/errors.ts",
-					original: '\tError.isError(value) && "_tag" in value && value._tag === "CompileError"',
-					replacement: '\tError.isError(value) && "_tag" in value',
-					why: 'Operator mutant (conjunct) at packages/engine/src/core/errors.ts:1015 in isCompileError: `Error.isError(value) && "_tag" in value && value._tag === "CompileError"` becomes `Error.isError(value) && "_tag" in value`; the property fails (lane CATCH, grizzle 0baff5d6).'
+					original: "\tvalue instanceof CompileError",
+					replacement: "\tError.isError(value)",
+					why: "Operator mutant (widening) in isCompileError: `value instanceof CompileError` becomes `Error.isError(value)`, any Error taken for a CompileError; the property fails."
 				},
 				{
 					file: "packages/grizzle/src/cli/connection.ts",

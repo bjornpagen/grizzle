@@ -113,9 +113,10 @@ export const aComparisonOfATermWithItselfIsRefusedExactlyWhereItsOperandsAreOneT
 					why: "A parameter is no term with itself: r.lt(p, p), false of every value, is admitted."
 				},
 				{
-					file: "packages/engine/src/query/build/self-comparison.ts",
-					original: '\t\t\t\t\t\tholds: (mask & allenBit("equals")) !== 0\n',
-					replacement: "\t\t\t\t\t\tholds: false\n",
+					file: "packages/engine/src/core/causes.ts",
+					original:
+						'\tc.kind === "compare" ? selfCompares[c.op] : c.relations.includes("equals")\n',
+					replacement: '\tc.kind === "compare" ? selfCompares[c.op] : false\n',
 					why: "An r.allen of a range with itself under intersects, which holds equals and so every row, is refused as false of every row."
 				},
 				{

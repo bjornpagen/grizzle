@@ -18,6 +18,35 @@ export type InexactConversion = "anotherType" | "anotherTypmod" | "unprovedRefin
 type Names = ReadonlyArray<string>
 
 /**
+ * How an arm's head differs from its recursion's declared state (RecursionRefusal armHead): it delivers none of the
+ * state columns `missing`, it delivers the columns `extra` the state does not declare, or both; never neither, which is
+ * a head that is exactly the state.
+ */
+export type HeadDiscrepancy =
+	| { readonly kind: "missing"; readonly missing: NonEmptyReadonlyArray<string> }
+	| { readonly kind: "extra"; readonly extra: NonEmptyReadonlyArray<string> }
+	| {
+			readonly kind: "both"
+			readonly missing: NonEmptyReadonlyArray<string>
+			readonly extra: NonEmptyReadonlyArray<string>
+	  }
+
+/** What a head discrepancy states the arm delivers, as an armHead refusal says it. */
+const discrepancyText = (d: HeadDiscrepancy): string => {
+	const missing = (names: Names): string => `it does not deliver ${list(names)}`
+	const extra = (names: Names): string =>
+		`it delivers ${list(names)}, which the row does not declare`
+	switch (d.kind) {
+		case "missing":
+			return missing(d.missing)
+		case "extra":
+			return extra(d.extra)
+		case "both":
+			return `${missing(d.missing)} and ${extra(d.extra)}`
+	}
+}
+
+/**
  * Why recursion admission refused a definition (check/recursion), at the arm or clause that causes it. These are the
  * causes of a RecursionRefused CompileError (core/errors.ts): each member names the rule that refused and the facts
  * the refusal states, and its text is the refusal's sentence. Every field holds a declared name, a type label or a
@@ -51,8 +80,7 @@ export type RecursionRefusal =
 			readonly recursion: string
 			readonly arm: RecursionArm
 			readonly row: Names
-			readonly missing: Names
-			readonly extra: Names
+			readonly discrepancy: HeadDiscrepancy
 	  }
 	| {
 			readonly kind: "armAttachment"
@@ -421,15 +449,8 @@ const conversionText = (conversion: InexactConversion, declared: string): string
 /** A recursion refusal's capability. */
 export const recursionRefusalText = (cause: RecursionRefusal): string => {
 	switch (cause.kind) {
-		case "armHead": {
-			const parts = [
-				...(cause.missing.length > 0 ? [`it does not deliver ${list(cause.missing)}`] : []),
-				...(cause.extra.length > 0
-					? [`it delivers ${list(cause.extra)}, which the row does not declare`]
-					: [])
-			]
-			return `recursion: a ${cause.arm} arm of ${cause.recursion} whose head is exactly the declared state (${list(cause.row)}); ${parts.join(" and ")}, and a recursion is never a union of different headings because feedback identity is the complete state tuple`
-		}
+		case "armHead":
+			return `recursion: a ${cause.arm} arm of ${cause.recursion} whose head is exactly the declared state (${list(cause.row)}); ${discrepancyText(cause.discrepancy)}, and a recursion is never a union of different headings because feedback identity is the complete state tuple`
 		case "armAttachment":
 			return `recursion: an attachment on a ${cause.arm} arm of ${cause.recursion}: an attachment is no part of the state the fixed point deduplicates; attach to the completed recursion instead`
 		case "baseSelf":
@@ -1259,26 +1280,35 @@ export type Malformation =
 	  }
 
 /**
- * A comparison of a term with itself (Malformation selfComparison), each with what its type decides of it:
- * - `compare`: an eq, ne, lt, le, gt or ge, `op`, of the term with itself, which `holds` of every value or of none, every
+ * A comparison of a term with itself (Malformation selfComparison), each by what decides what its type gives of it
+ * (selfHolds):
+ * - `compare`: an eq, ne, lt, le, gt or ge, `op`, of the term with itself, which holds of every value or of none, every
  *   value equal to itself;
  * - `between`: a between whose argument is its `low` bound, its `high` bound or `both`, each of which the argument lies
  *   at, so the between states the other bound alone, or holds of every value;
- * - `allen`: an r.allen of a range with itself under the mask of `relations`, which `holds` of every row where they hold
+ * - `allen`: an r.allen of a range with itself under the mask of `relations`, which holds of every row where they hold
  *   equals and of none where they do not, since a nonempty range relates to itself as equals alone.
  */
 export type SelfComparison =
-	| {
-			readonly kind: "compare"
-			readonly op: "eq" | "ne" | "lt" | "le" | "gt" | "ge"
-			readonly holds: boolean
-	  }
+	| { readonly kind: "compare"; readonly op: "eq" | "ne" | "lt" | "le" | "gt" | "ge" }
 	| { readonly kind: "between"; readonly bound: "low" | "high" | "both" }
-	| {
-			readonly kind: "allen"
-			readonly relations: ReadonlyArray<AllenRelation>
-			readonly holds: boolean
-	  }
+	| { readonly kind: "allen"; readonly relations: ReadonlyArray<AllenRelation> }
+
+/** What eq, ne, lt, le, gt and ge each give of a value and itself. */
+const selfCompares: {
+	readonly [Op in Extract<SelfComparison, { readonly kind: "compare" }>["op"]]: boolean
+} = {
+	eq: true,
+	ne: false,
+	lt: false,
+	le: true,
+	gt: false,
+	ge: true
+}
+
+/** Whether a comparison or an r.allen of a term with itself holds of every value (true) or of none (false). */
+const selfHolds = (c: Extract<SelfComparison, { readonly kind: "compare" | "allen" }>): boolean =>
+	c.kind === "compare" ? selfCompares[c.op] : c.relations.includes("equals")
 
 /**
  * A self-comparison's sentence (Malformation selfComparison), at `term` which reads the payload of each closed relation
@@ -1306,13 +1336,13 @@ const selfComparisonText = (
 	}
 	switch (c.kind) {
 		case "compare":
-			return `a comparison of two terms; ${c.op} compares ${term} with itself, each value equal to itself, so it is ${decided(c.holds)}`
+			return `a comparison of two terms; ${c.op} compares ${term} with itself, each value equal to itself, so it is ${decided(selfHolds(c))}`
 		case "between":
 			return c.bound === "both"
 				? `a between of a term and two other bounds; ${term} is its own low and high bound, which it lies at, so it is ${decided(true)}`
 				: `a between of a term and two other bounds; ${term} is its own ${c.bound} bound, which it lies at, so the between states its ${c.bound === "low" ? "high" : "low"} bound alone: state that bound alone, or ${remedy}`
 		case "allen":
-			return `an r.allen of two ranges; it relates ${term} to itself under ${c.relations.join(" | ")}, and a nonempty range relates to itself as equals alone, so it is ${decided(c.holds)}`
+			return `an r.allen of two ranges; it relates ${term} to itself under ${c.relations.join(" | ")}, and a nonempty range relates to itself as equals alone, so it is ${decided(selfHolds(c))}`
 	}
 }
 

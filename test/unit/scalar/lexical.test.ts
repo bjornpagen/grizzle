@@ -494,10 +494,10 @@ export const aDecimalsParseIsProvedExactlyWhenTheOperandsLanguageIsInsideDecimal
 						assert.ok(reason._tag === "PartialOperation", `${label}: refused as ${reason._tag}`)
 						assert.equal(reason.precondition, "lexical", label)
 						assert.deepEqual(
-							reason.guard.remedy,
+							reason.guard,
 							language === "included"
 								? { kind: "octets", bytes: numericTextMaxBytes }
-								: { kind: "matches", pattern: "numericText" },
+								: { kind: "matches", pattern: "numericText", bytes: numericTextMaxBytes },
 							label
 						)
 						run.note(

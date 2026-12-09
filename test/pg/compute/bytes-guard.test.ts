@@ -82,7 +82,7 @@ export const aGuardOfATextsBytesOnPostgreSQL19AdmitsACastIntoStrBytesExactlyWhen
 								const reason = compiled.error.reason
 								assert.ok(reason._tag === "PartialOperation", `refused as ${reason._tag}`)
 								assert.equal(reason.precondition, "language")
-								assert.deepEqual(reason.guard.remedy, { kind: "octets", bytes: c.target })
+								assert.deepEqual(reason.guard, { kind: "octets", bytes: c.target })
 								k.note("refused, naming the bound")
 								return
 							}

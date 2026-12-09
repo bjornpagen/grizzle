@@ -309,8 +309,9 @@ export type PreconditionKind =
 /**
  * The test a PartialOperation's guard puts in Logic.when over its operand, which fits the operand's type: over a
  * number, Num.nonzero, Num.nonnegative, Num.positive, Num.isFinite, or Num.within between the bounds
- * the operation is defined within; over a text, Text.matches against the target's pattern, its lexical form, the
- * decimal text of a double (float8Text) or a decimal text (numericText), or a bound on its UTF-8 bytes at the target's
+ * the operation is defined within, a recursion's state column narrowed by its step's cast among them (`stateWithin`,
+ * whose other remedy is a counter a literal bounds); over a text, Text.matches against the target's pattern, its
+ * lexical form, the decimal text of a double (float8Text) or a decimal text of at most `bytes` (numericText), or a bound on its UTF-8 bytes at the target's
  * str.bytes bound or a form's, Num.within(Text.octetLength(x), 0, bytes), where octetLength stands; for an operand's
  * fraction digits, which no guard bounds, a value whose type has none, an integer's, numeric(p, 0)'s or a parse into
  * the integer target itself (`integral`);
@@ -327,27 +328,76 @@ export type GuardTest =
 	| { readonly kind: "positive" }
 	| { readonly kind: "isFinite" }
 	| { readonly kind: "within" }
-	| {
-			readonly kind: "matches"
-			readonly pattern: "target" | "lexicalForm" | "float8Text" | "numericText"
-	  }
+	| { readonly kind: "stateWithin" }
+	| { readonly kind: "matches"; readonly pattern: "target" | "lexicalForm" | "float8Text" }
+	| { readonly kind: "matches"; readonly pattern: "numericText"; readonly bytes: number }
 	| { readonly kind: "octets"; readonly bytes: number }
 	| { readonly kind: "integral" }
 	| { readonly kind: "typed" }
 	| { readonly kind: "proves"; readonly domain: string }
 
-/**
- * The remedy a PartialOperation names: its remedy over the operand, and the sentence that states it, the guard to write
- * or the declaration to add, spelled from that test.
- */
-export interface Guard {
-	readonly remedy: GuardTest
-	readonly text: string
+/** The Logic.when to write over `operand` around `operation`, its test `check`. */
+const whenText = (check: string, operand: string, operation: string): string =>
+	`Logic.when(${check}, (${operand}) => ${operation}, <your value>)`
+
+/** The guard of a text's language a Text.matches remedy writes over `operand` around `operation`, by its pattern. */
+const matchesText = (
+	remedy: Extract<GuardTest, { readonly kind: "matches" }>,
+	operand: string,
+	operation: string
+): string => {
+	const when = (check: string): string => whenText(check, operand, operation)
+	switch (remedy.pattern) {
+		case "target":
+			return `a text whose type's pattern lies inside the target's, or ${when(`Text.matches(${operand}, <the target's pattern>)`)}`
+		case "lexicalForm":
+			return `a text whose type proves the target's lexical form, str.regex(lexicalForm(<target>).source) or a refinement of it, or ${when(`Text.matches(${operand}, lexicalForm(<target>))`)}`
+		case "float8Text":
+			return `a text whose type proves a double's decimal text, str.regex(float8Text.source) or a refinement of it, or ${when(`Text.matches(${operand}, float8Text)`)}`
+		case "numericText": {
+			const within = `Logic.when(Num.within(Text.octetLength(${operand}), 0, ${remedy.bytes}), () => ${operation}, <your value>)`
+			return `a text whose type proves a decimal text of at most ${remedy.bytes} bytes, str.bytes(${remedy.bytes}, str.regex(numericText.source)) or a refinement of it, or, where octetLength stands, Logic.when(Text.matches(${operand}, numericText), (${operand}) => ${within}, <your value>)`
+		}
+	}
 }
 
-/** A remedy's sentence: a declaration to add, or a guard to write. */
-const remedyText = (guard: Guard): string =>
-	guard.remedy.kind === "proves" ? `declare it: ${guard.text}` : `guard it: ${guard.text}`
+/**
+ * What a PartialOperation's remedy, its test `remedy` over `operand` around `operation`, states: the declaration to add
+ * for a fact `precondition` its domain implies (`proves`), the value to use where no guard stands (`integral`,
+ * `typed`), or the guard to write, spelled from the test.
+ */
+const remedyText = (
+	remedy: GuardTest,
+	precondition: PreconditionKind,
+	operand: string,
+	operation: string
+): string => {
+	const when = (check: string): string => whenText(check, operand, operation)
+	switch (remedy.kind) {
+		case "proves":
+			return `declare it: domain ${remedy.domain}'s predicate implies it, and a domain's facts are the ones it declares: domain("${remedy.domain}", <base>, <predicate>, { proves: [..., "${precondition}"] })`
+		case "nonzero":
+			return `guard it: ${when(`Num.nonzero(${operand})`)}`
+		case "nonnegative":
+			return `guard it: ${when(`Num.nonnegative(${operand})`)}`
+		case "positive":
+			return `guard it: ${when(`Num.positive(${operand})`)}`
+		case "isFinite":
+			return `guard it: ${when(`Num.isFinite(${operand})`)}`
+		case "within":
+			return `guard it: ${when(`Num.within(${operand}, <low>, <high>)`)}, its bounds within which the operation is defined`
+		case "stateWithin":
+			return `guard it: ${whenText(`Num.within(${operand}, <low>, <high>)`, operand, "Type.cast(<the step>, <the state field>)")}, or a counter seeded by literals and bound by a literal the step's filter compares it with`
+		case "matches":
+			return `guard it: ${matchesText(remedy, operand, operation)}`
+		case "octets":
+			return `guard it: Logic.when(Num.within(Text.octetLength(${operand}), 0, ${remedy.bytes}), () => ${operation}, <your value>)`
+		case "integral":
+			return `use a value whose type has no fraction digits (an integer, numeric(p, 0) or an exact integer), or the text ${operand} was parsed from cast into the target itself, Logic.when(Text.matches(<text>, lexicalForm(<target>)), (t) => Type.cast(t, <target>), <your value>): no guard bounds ${operand}'s fraction digits, and nothing rounds into the target`
+		case "typed":
+			return `use a value of the target's type, a parameter its binding checks or a literal its admission judges: no scalar test over ${operand}'s type proves the target's domain`
+	}
+}
 
 const preconditionText = (kind: PreconditionKind, operand: string): string => {
 	switch (kind) {
@@ -707,7 +757,7 @@ export type CompileReason =
 			readonly operation: string
 			readonly precondition: PreconditionKind
 			readonly operand: string
-			readonly guard: Guard
+			readonly guard: GuardTest
 	  }
 	| { readonly _tag: "RecursionRefused"; readonly at: SourceLoc; readonly cause: RecursionRefusal }
 	| { readonly _tag: "DerivedRefused"; readonly at: SourceLoc; readonly cause: DerivedRefusal }
@@ -1201,7 +1251,7 @@ export const compileReasonText = (reason: CompileReason): string => {
 		case "ResourceBound":
 			return boundText(reason.bound)
 		case "PartialOperation":
-			return `${reason.operation} is defined only where ${preconditionText(reason.precondition, reason.operand)}, which nothing here proves; ${remedyText(reason.guard)}`
+			return `${reason.operation} is defined only where ${preconditionText(reason.precondition, reason.operand)}, which nothing here proves; ${remedyText(reason.guard, reason.precondition, reason.operand, reason.operation)}`
 		case "RecursionRefused":
 			return recursionRefusalText(reason.cause)
 		case "DerivedRefused":
@@ -1488,9 +1538,12 @@ export const reportedAt = (e: CompileError, at: SourceLoc): CompileError => {
 	}
 }
 
-/** Whether `value` is a CompileError, told by its tag. */
+/**
+ * Whether `value` is a CompileError: an instance of the class, whose one constructor holds its reason, so an Error that
+ * only carries the tag is none.
+ */
 export const isCompileError = (value: unknown): value is CompileError =>
-	Error.isError(value) && "_tag" in value && value._tag === "CompileError"
+	value instanceof CompileError
 
 /** The same refusal found inside the value at `path`: its location's path prefixed by `path`. */
 export const within = (e: CompileError, path: Path): CompileError =>

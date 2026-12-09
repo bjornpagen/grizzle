@@ -206,16 +206,18 @@ export const outcomeOf = (c: Comparison): string => {
 		return `refused otherwise: ${reason._tag}`
 	}
 	const refused = reason.what.comparison
+	/** Whether the sentence states the comparison true of every value, as the type decides it (causes.ts selfHolds). */
+	const holds = Str.includes("so it is true")(malformationText(reason.what)) ? "true" : "false"
 	const unheld =
 		reason.what.unheld.length === 0
 			? ""
 			: `, unheld at ${Arr.join(reason.what.unheld, ", ")}${Str.includes("C.has(k…)")(malformationText(reason.what)) ? ", naming C.has(k…)" : ""}`
 	switch (refused.kind) {
 		case "compare":
-			return `${refused.op} of one term, ${refused.holds ? "true" : "false"}${unheld}`
+			return `${refused.op} of one term, ${holds}${unheld}`
 		case "between":
 			return `between at its ${refused.bound} bound${unheld}`
 		case "allen":
-			return `allen of one range, ${refused.holds ? "true" : "false"}${unheld}`
+			return `allen of one range, ${holds}${unheld}`
 	}
 }

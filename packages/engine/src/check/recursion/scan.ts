@@ -1,4 +1,8 @@
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import { failRecursion } from "#compiler/check/fail.ts"
 import type {
 	ResolvedExpr,
@@ -10,7 +14,7 @@ import type {
 	ResolvedStage
 } from "#compiler/check/params.ts"
 import { entries } from "#compiler/check/scan.ts"
-import type { RecursionArm } from "#compiler/core/causes.ts"
+import type { HeadDiscrepancy, RecursionArm } from "#compiler/core/causes.ts"
 import { childLoc, locBelow, type SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { exprChildren, type QueryStageDesc } from "#compiler/ir/desc.ts"
@@ -282,6 +286,22 @@ const ruleWhole = (rule: ResolvedRule, reads: RelationReads): WholeRead | undefi
 }
 
 /**
+ * How a head differs from the state, by the state columns it does not deliver and the columns it delivers the state
+ * does not declare: none where both are empty, the head exactly the state.
+ */
+const headDiscrepancy = (
+	missing: ReadonlyArray<string>,
+	extra: ReadonlyArray<string>
+): HeadDiscrepancy | undefined =>
+	isNonEmpty(missing)
+		? isNonEmpty(extra)
+			? { kind: "both", missing, extra }
+			: { kind: "missing", missing }
+		: isNonEmpty(extra)
+			? { kind: "extra", extra }
+			: undefined
+
+/**
  * The structural admission of a recursive definition, read from its description before any arm is checked.
  *
  * What makes a recursion admissible or not is visible in the rules the author wrote: how often a recursive arm reads
@@ -324,16 +344,17 @@ export const scanArms = (def: ResolvedRecursive, reads: RelationReads): ScannedA
 	const nested = new Nested(name)
 	const heading = (arm: Arm, list: RecursionArm): void => {
 		const head = Object.keys(arm.rule.head).toSorted(compareStrings)
-		const missing = row.filter((c) => !head.includes(c))
-		const extra = head.filter((c) => !row.includes(c))
-		if (missing.length > 0 || extra.length > 0) {
+		const discrepancy = headDiscrepancy(
+			row.filter((c) => !head.includes(c)),
+			head.filter((c) => !row.includes(c))
+		)
+		if (discrepancy !== undefined) {
 			failRecursion(childLoc(arm.loc, "head"), {
 				kind: "armHead",
 				recursion: name,
 				arm: list,
 				row,
-				missing,
-				extra
+				discrepancy
 			})
 		}
 		const [attached] = arm.rule.attach

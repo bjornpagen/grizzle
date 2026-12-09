@@ -170,12 +170,16 @@ export const taggedSpace: Aimed<TaggedSketch, TaggedFeature> = aimed(
 	}
 )
 
-/** What a case ended with that carries no message: a value that is no Error, or an Error whose message is empty. */
+/**
+ * What a case ended with that carries no message: a value that is no Error, an Error whose message is empty, or one such
+ * Error that forges CompileError's tag, `_tag: "CompileError"` with no reason, which is no CompileError.
+ */
 type End =
 	| { readonly kind: "undefined" }
 	| { readonly kind: "text"; readonly value: string }
 	| { readonly kind: "object"; readonly value: { readonly n: number; readonly w: string } }
 	| { readonly kind: "empty Error"; readonly code: string }
+	| { readonly kind: "forged CompileError"; readonly code: string }
 
 /** An end of `kind`. */
 const endOfKind = (kind: End["kind"]): Gen<End> => {
@@ -191,6 +195,8 @@ const endOfKind = (kind: End["kind"]): Gen<End> => {
 			})
 		case "empty Error":
 			return map(word, (code): End => ({ kind: "empty Error", code }))
+		case "forged CompileError":
+			return map(word, (code): End => ({ kind: "forged CompileError", code }))
 	}
 }
 
@@ -198,15 +204,20 @@ const endGen: Gen<End> = weighted<End>([
 	[1, endOfKind("undefined")],
 	[1, endOfKind("text")],
 	[1, endOfKind("object")],
-	[1, endOfKind("empty Error")]
+	[1, endOfKind("empty Error")],
+	[1, endOfKind("forged CompileError")]
 ])
 
 /** What the end property requires: each kind of end. */
 export type EndFeature = `ended with ${End["kind"]}`
 
-const endKinds = ["undefined", "text", "object", "empty Error"] as const satisfies ReadonlyArray<
-	End["kind"]
->
+const endKinds = [
+	"undefined",
+	"text",
+	"object",
+	"empty Error",
+	"forged CompileError"
+] as const satisfies ReadonlyArray<End["kind"]>
 
 export const endSituations = Arr.map(endKinds, (kind) => `ended with ${kind}` as const)
 
@@ -218,7 +229,8 @@ export const endSpace: Steered<End, EndFeature> = steeredAt(endGen, {
 	"ended with undefined": endOfKind("undefined"),
 	"ended with text": endOfKind("text"),
 	"ended with object": endOfKind("object"),
-	"ended with empty Error": endOfKind("empty Error")
+	"ended with empty Error": endOfKind("empty Error"),
+	"ended with forged CompileError": endOfKind("forged CompileError")
 })
 
 /** A path into a value: words and indices. */

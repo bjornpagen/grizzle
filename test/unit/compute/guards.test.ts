@@ -63,14 +63,14 @@ export const aPartialOperationsRefusalNamesItsPreconditionAndAGuardItsOperandsTy
 						assert.equal(reason.precondition, kind)
 						const carrier = plant.operand.scalar.carrier
 						assert.ok(
-							Arr.contains(writable(carrier), reason.guard.remedy.kind),
-							`a ${reason.guard.remedy.kind} guard is one the scalar catalogue writes over a ${carrier}`
+							Arr.contains(writable(carrier), reason.guard.kind),
+							`a ${reason.guard.kind} guard is one the scalar catalogue writes over a ${carrier}`
 						)
 						c.note(`refused for ${kind}`)
 						if (carrier === "text") {
 							c.note("a text operand's guard")
 						}
-						if (reason.guard.remedy.kind === "typed") {
+						if (reason.guard.kind === "typed") {
 							c.note("a guard no scalar test writes")
 						}
 						const mended = plant.mended
@@ -84,7 +84,7 @@ export const aPartialOperationsRefusalNamesItsPreconditionAndAGuardItsOperandsTy
 								return
 							}
 							case "typed": {
-								assert.equal(reason.guard.remedy.kind, "typed")
+								assert.equal(reason.guard.kind, "typed")
 								succeeded(
 									lowered(kind, mended.term(), plant.operand),
 									`the ${kind} operation over a typed parameter is admitted`
