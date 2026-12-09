@@ -861,17 +861,14 @@ export const aDerivedTableIsReadPerRowExactlyWhereTheConjunctsJoiningItBindAKeyO
 			kills: [
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original:
-						"\t\t\t\t\t(once || this.#bindsKey(perRow.query) || !joining.some(this.#hashes))\n",
-					replacement: "\t\t\t\t\ttrue\n",
+					original: '\t\t\t\t\t(driving === "one" ||\n',
+					replacement: "\t\t\t\t\t(true ||\n",
 					why: "A derived table read per row wherever a conjunct joining it pushes in: S joined to T's groups by b at g.b = s.k reads the groups again at each row of S, every row of T at b each time, where they are derived once and joined by a hash (fuzz-c7b1's 13,333 parents times 4,444 rows)."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original:
-						"\t\t\t\t\tholdsKey(\n\t\t\t\t\t\ttable,\n\t\t\t\t\t\tnew Set(\n\t\t\t\t\t\t\tbtreeBindings(conditions, source.alias, table)\n",
-					replacement:
-						"\t\t\t\t\t((_t: BindTable, b: ReadonlySet<string>) => b.size > 0)(\n\t\t\t\t\t\ttable,\n\t\t\t\t\t\tnew Set(\n\t\t\t\t\t\t\tbtreeBindings(conditions, source.alias, table)\n",
+					original: "\t\t\t\t\tmeets(\n",
+					replacement: "\t\t\t\t\t((_r: Reach) => true)(\n",
 					why: "Any bound column keys a derived table's read: T's groups by b, read at b alone, are read per row of S, where no key of T bounds the rows each read reaches."
 				},
 				{
@@ -967,8 +964,9 @@ export const aSetJoinHashesOnlyAnEqualityAHashClassServes = property.exhaust(
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t\t\t\t(once || this.#bindsKey(perRow.query) || !joining.some(this.#hashes))\n",
-				replacement: "\t\t\t\t\t(once || this.#bindsKey(perRow.query))\n",
+					'\t\t\t\t\t\tthis.#reaches(perRow.query, driving === "sought" ? "many" : "key") ||\n\t\t\t\t\t\t!joining.some(this.#hashes))\n',
+				replacement:
+					'\t\t\t\t\t\tthis.#reaches(perRow.query, driving === "sought" ? "many" : "key"))\n',
 				why: "A derived table no hash could join is derived once and joined as a set: T's groups by v are hashed at pgvector's `=`, which no hash class serves, a HASH_JOIN PostgreSQL fails (serving's kept token 8)."
 			},
 			{
@@ -1100,13 +1098,13 @@ export const aDerivedTableOfTwoReadsIsReadPerRowOnlyWhereBothReachOneRow = prope
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t[...items].every((a) => one.has(a)) &&",
-				replacement: "\t\t\t[...items].some((a) => one.has(a)) &&",
+				original: "\t\t\t[...items].every((a) => reached.has(a)) &&",
+				replacement: "\t\t\t[...items].some((a) => reached.has(a)) &&",
 				why: "One read at a key bounds the pair: u read at b, every row of T at t's b, is read again for each row of S."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\tconst fixed = fixedBy((a) => !items.has(a) || one.has(a))\n",
+				original: "\t\tconst fixed = fixedBy((a) => !items.has(a) || reached.has(a))\n",
 				replacement: "\t\tconst fixed = fixedBy((a) => !items.has(a))\n",
 				why: "No read is keyed by another's column: u at its key a by t's b, one row for each of t's, proves no bound, and the pair is derived whole where it reaches one row per row of S."
 			}
@@ -1115,42 +1113,50 @@ export const aDerivedTableOfTwoReadsIsReadPerRowOnlyWhereBothReachOneRow = prope
 )
 
 /**
- * A derived table every entry before which reads one row at most, a key lookup or a key probe, is read per row at the
- * conjuncts joining it to them (sql/bind.ts Binder derivedEntry `once`): once at most, at that row's values, never its
- * whole rows derived for the one row that joins them. Over S read at its key k = $1 or whole, joined to T's groups by
- * b, no key of T, at g.b = s.w: LATERAL, T sought at b, after the key; derived once and hashed after the whole read.
- * Plan-bounds' key-reach read2 (N-LAWS-REPR's census, red since 58614ef9) read an Owner at its key, then M1's rows at
- * k_0 derived whole beside it, doc unbound, where the Owner's one row bound them at its doc.
+ * A derived table is read per row at the conjuncts joining it to the entries before it where those entries bound the
+ * work (sql/bind.ts Binder derivedEntry, EntryRows): after one row at most, a key lookup or a key probe, at once; after
+ * rows an index search reached, where its query reaches them through its own indexes (`#reaches` at `many`), so its
+ * work per row is the rows it pairs; never after a whole read, which pays every row already and joins by a hash. Over
+ * S read at its key k = $1, at w = $1 or whole, joined to T's groups by b, no key of T: LATERAL, T sought at b, after
+ * the key and after the seek; derived once and hashed after the whole read. Plan-bounds' key-reach read2 (red since
+ * 58614ef9) read an Owner at its key, then M1's rows at k_0 derived whole beside it; edullm's crosswalk (S-PUSH,
+ * fold-probe's derived pairs) read Supports at item = $1, then derived Supports whole, 2,400 rows, and hashed it at
+ * component, a prefix of its key, where per row it read 162.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
-export const aDerivedTableAfterEntriesOfOneRowIsReadPerRow = property.exhaust(
+export const aDerivedTableIsReadPerRowWhereTheEntriesBeforeItBoundItsWork = property.exhaust(
 	finite((source) => source.draw(element(driverReads))),
 	{
 		needs: {},
-		situations: ["key", "whole"],
+		situations: ["key", "seek", "whole"],
 		check: (_, c: Case<DriverRead>) => (driver) =>
 			Effect.sync(() => {
 				c.note(driver)
 				const bound = bindSelect(afterOneRowStatement(driver), new AdviceScope(), catalog)
 				assert.deepEqual(
 					topJoins(bound.statement, bound.plan),
-					driver === "key"
-						? { lateral: [true], where: false, hashed: false }
-						: { lateral: [false], where: true, hashed: true },
+					driver === "whole"
+						? { lateral: [false], where: true, hashed: true }
+						: { lateral: [true], where: false, hashed: false },
 					`the groups are read per row after S's one row, else derived once\n${printStatement(bound.statement)}`
 				)
 			}),
 		oracle: { kind: "specification", name: "the binding rules" },
-		box: "S at its key or whole, joined to T's groups by b",
+		box: "S at its key, sought at w, or whole, joined to T's groups by b",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					"\t\t\t\t\t(once || this.#bindsKey(perRow.query) || !joining.some(this.#hashes))\n",
-				replacement: "\t\t\t\t\t(this.#bindsKey(perRow.query) || !joining.some(this.#hashes))\n",
+				original: '\t\t\t\t\t(driving === "one" ||\n',
+				replacement: "\t\t\t\t\t(false ||\n",
 				why: "A derived table after one row is derived whole: T's groups by b are read entire for S's one row at its key, where that row's w binds them."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: 'this.#reaches(perRow.query, driving === "sought" ? "many" : "key")',
+				replacement: 'this.#reaches(perRow.query, "key")',
+				why: "A derived table after sought rows is derived whole: T's groups by b are read entire for the rows of S at w, where each row's k binds them (the crosswalk's 2,400 rows of Supports for 162)."
 			}
 		]
 	}

@@ -3454,13 +3454,19 @@ interface BoundEntry {
 }
 
 /**
- * Whether a bound entry reads one row at most of what it reads, by a unique key its bindings hold whole: a read through
- * a key lookup (IndexSearch `keyed`), or a probe at its key (ProbeBy `key`).
+ * What a bound entry reads of its relation, by what its plan proves (EntryRows): one row at most, by a unique key its
+ * bindings hold whole, a key lookup (IndexSearch `keyed`) or a probe at its key (ProbeBy `key`); the rows one index
+ * search reaches at its bindings, a seek or a probe of any other reach (`sought`); or every row it holds, whole.
  */
-const readsOneRow = (read: BoundEntry): boolean =>
-	read.source.kind === "probe"
-		? read.source.by.kind === "key"
-		: (read.item.scan.kind === "index" || read.item.scan.kind === "bitmap") && read.item.scan.keyed
+type EntryRows = "one" | "sought" | "whole"
+
+const rowsOf = (read: BoundEntry): EntryRows => {
+	if (read.source.kind === "probe") {
+		return read.source.by.kind === "key" ? "one" : "sought"
+	}
+	const scan = read.item.scan
+	return scan.kind === "index" || scan.kind === "bitmap" ? (scan.keyed ? "one" : "sought") : "whole"
+}
 
 /** A level's FROM, one join chain: its first entry, every other a step, each joined as it states. */
 const fromOf = (entries: ReadonlyArray<BoundEntry>): ReadonlyArray<FromItem> => {
@@ -5771,11 +5777,10 @@ class Binder {
 	readonly #reads: BinderReads
 	readonly #levels: Array<PlanLevel<AccessIndexRequest>> = []
 	/**
-	 * The aliases of the entries bound so far that read one row at most (`readsOneRow`): a key lookup, a key probe. A
-	 * derived table every entry before which is one is read per row at the conjuncts joining it to them (`derivedEntry`):
-	 * once at most, at the row's key, never its whole rows.
+	 * What each entry bound so far reads (`rowsOf`), by its alias, which decides how a derived table after it is read
+	 * (`derivedEntry`).
 	 */
-	readonly #oneRow = new Set<Alias>()
+	readonly #rows = new Map<Alias, EntryRows>()
 	/**
 	 * The type each bound column reference is typed at as written, by its new alias and column (`boundKey`), recorded as
 	 * the renamer reads it (SublinkBinding `renamed`): the statement's typing names its written aliases, and a level's
@@ -6636,9 +6641,7 @@ class Binder {
 				ordering
 			)
 			bound.push(read)
-			if (readsOneRow(read)) {
-				this.#oneRow.add(alias)
-			}
+			this.#rows.set(alias, rowsOf(read))
 			if (read.item.alias !== alias) {
 				viewed.add(read.item.alias)
 			}
@@ -8080,15 +8083,15 @@ class Binder {
 	}
 
 	/**
-	 * Whether a derived table's query, its reader's conjuncts pushed in (`pushedInto`), reaches one row at most for each
-	 * row its reader reads it at: every item of its own level is a stored read whose `=` bindings (`btreeBindings`, of
-	 * its WHERE and its joins' ONs) hold a whole unique key (`holdsKey`) at values that read only what its level fixes,
-	 * a parameter, a literal or a reader's column, or the items already proven so, as a chain's step is read at its
-	 * parent's key. An item of any other kind (a derived table, a CTE's scan, a function's rows) proves no bound, nor
-	 * does an index that merely matches the equalities: a nested loop multiplies the rows each read reaches by the rows
-	 * before it, so no other query is read per row.
+	 * Whether a derived table's query, its reader's conjuncts pushed in (`pushedInto`), reaches each row it is read at
+	 * through its own keys or indexes, `at` (reachOf): every item of its level a stored read whose `=` bindings (of its
+	 * WHERE and its joins' ONs) hold a whole unique key (`key`), or bind one at least of many values or a key (`many`),
+	 * at values that read only what its level fixes, a parameter, a literal or a reader's column, or the items already
+	 * proven so, as a chain's step is read at its parent's key. An item of any other kind (a derived table, a CTE's scan,
+	 * a function's rows) proves nothing. Read per row of a row of its reader, the query at `key` reads one row at most;
+	 * at `many` it reads, through one index search per item, only the rows it pairs with that row.
 	 */
-	#bindsKey(q: OperandSelect): boolean {
+	#reaches(q: OperandSelect, at: Exclude<Reach, "few">): boolean {
 		const body = q.body
 		if (body.kind !== "core") {
 			return false
@@ -8096,34 +8099,36 @@ class Binder {
 		const entries = entriesOf(body.from)
 		const items = writtenAliases(entries)
 		const conditions = [...conjunctsOf(body.where), ...entries.flatMap(onConjuncts)]
-		const one = new Set<string>()
-		const fixed = fixedBy((a) => !items.has(a) || one.has(a))
+		const reached = new Set<string>()
+		const fixed = fixedBy((a) => !items.has(a) || reached.has(a))
+		const meets = (r: Reach): boolean => r === "key" || r === at
 		for (let grew = true; grew;) {
 			grew = false
 			for (const { source } of entries) {
 				const table =
-					source.kind === "table" && !one.has(source.alias)
+					source.kind === "table" && !reached.has(source.alias)
 						? this.#stored(source.table)?.table
 						: undefined
 				if (
 					source.kind === "table" &&
 					table !== undefined &&
-					holdsKey(
-						table,
-						new Set(
+					meets(
+						reachOf(
+							table,
 							btreeBindings(conditions, source.alias, table)
 								.filter((b) => b.op === "=" && fixed(b.value))
 								.map((b) => b.column)
 						)
 					)
 				) {
-					one.add(source.alias)
+					reached.add(source.alias)
 					grew = true
 				}
 			}
 		}
 		return (
-			[...items].every((a) => one.has(a)) && entries.every((e) => writtenOf(e.source) !== undefined)
+			[...items].every((a) => reached.has(a)) &&
+			entries.every((e) => writtenOf(e.source) !== undefined)
 		)
 	}
 
@@ -8132,10 +8137,13 @@ class Binder {
 	 * parameter, a literal or an enclosing level's column, and that its query takes (`pushedInto`), pushed in first; its
 	 * query as PostgreSQL plans it (`#derivedText`) bound as the members of the append relation PostgreSQL pulls up into
 	 * its reader's level (`pulledUnion`), else as a level its alias names, fenced where PostgreSQL would pull it up. The
-	 * table is LATERAL, read per row before it, where the lowering wrote it so or where the conjuncts that also read
-	 * earlier items of its level, pushed in, bind a whole unique key of a stored read of its query (`#bindsKey`), read at
-	 * that key as a probe is, or where a hash class serves none of them (`#hashes`), which no set join could pair, so
-	 * its one read per row is at them, never its whole rows read again for each; and then every conjunct reading
+	 * table is LATERAL, read per row before it, where the lowering wrote it so or where conjuncts that also read earlier
+	 * items of its level push in and the rows before it bound the work (EntryRows, the least bound of the entries before
+	 * it): after entries of one row at most, at once; after entries an index search reached (`sought`), where its query
+	 * reaches each row through its own indexes (`#reaches` at `many`), so the work per row is the rows it pairs, never
+	 * the rows it holds; after any entry read whole, where its query reaches one row per row at its keys (`#reaches` at
+	 * `key`); or where a hash class serves none of the conjuncts (`#hashes`), which no set join could pair, so its one
+	 * read per row is at them, never its whole rows read again for each; and then every conjunct reading
 	 * earlier items is pushed in too: the table's decision, made once over every conjunct before any moves, so no
 	 * conjunct's place among them decides whether it is pushed; one the lowering wrote to be read once a
 	 * value of what it reads (sql/ast.ts Lateral) stays so while it reads only that (`reading`). Otherwise each stays the
@@ -8177,13 +8185,22 @@ class Binder {
 		}
 		const perRow = pushing(earlier)
 		const joining = perRow.pushed.filter((c) => [...qualifiersOf(c)].some(earlier))
-		/** Whether every entry before the table reads one row at most, so it is read once at most per row. */
-		const once = [...here.relations].every(([a, d]) => !earlier(a) || this.#oneRow.has(d.alias))
+		/** What the entries before the table read, the least bound of them (EntryRows): one row, sought rows, or whole. */
+		const before = [...here.relations].flatMap(([a, d]) =>
+			earlier(a) ? [this.#rows.get(d.alias) ?? "whole"] : []
+		)
+		const driving: EntryRows = before.includes("whole")
+			? "whole"
+			: before.includes("sought")
+				? "sought"
+				: "one"
 		const lateral =
 			source.lateral !== false
 				? source.lateral
 				: joining.length > 0 &&
-					(once || this.#bindsKey(perRow.query) || !joining.some(this.#hashes))
+					(driving === "one" ||
+						this.#reaches(perRow.query, driving === "sought" ? "many" : "key") ||
+						!joining.some(this.#hashes))
 		const { query, pushed } = lateral === false ? pushing(() => false) : perRow
 		for (const c of pushed) {
 			pool.splice(pool.indexOf(c), 1)

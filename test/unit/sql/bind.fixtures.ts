@@ -3845,14 +3845,17 @@ export const pairStatement = (join: PairJoin): Select => {
 	)
 }
 
-/** How S is read before T's groups (`afterOneRowStatement`): at its key k (`key`), one row, or whole (`whole`). */
-export type DriverRead = "key" | "whole"
+/**
+ * How S is read before T's groups (`afterOneRowStatement`): at its key k = $1 (`key`), one row; at its w = $1
+ * (`seek`), the rows one index search reaches; or whole (`whole`).
+ */
+export type DriverRead = "key" | "seek" | "whole"
 
 /** Each way S is read before the groups. */
-export const driverReads: Arr.NonEmptyReadonlyArray<DriverRead> = ["key", "whole"]
+export const driverReads: Arr.NonEmptyReadonlyArray<DriverRead> = ["key", "seek", "whole"]
 
 /**
- * A read of S, at its key k = $1 or whole (DriverRead), joined to T's groups by b, no key of T, at g.b = s.w.
+ * A read of S (DriverRead) joined to T's groups by b, no key of T, at g.b = s.w, or at g.b = s.k where S is sought at w.
  */
 export const afterOneRowStatement = (driver: DriverRead): Select => {
 	const groups: OperandSelect = operandSelect(
@@ -3869,10 +3872,14 @@ export const afterOneRowStatement = (driver: DriverRead): Select => {
 		keyedSet(
 			[target(col("g", "n"))],
 			[table("app", "s", "s"), derived(groups, "g", false)],
-			and([
-				eq(col("g", "b"), col("s", "w")),
-				...(driver === "key" ? [eq(col("s", "k"), param(1, types.integer))] : [])
-			]),
+			and(
+				driver === "seek"
+					? [eq(col("g", "b"), col("s", "k")), eq(col("s", "w"), param(1, types.integer))]
+					: [
+							eq(col("g", "b"), col("s", "w")),
+							...(driver === "key" ? [eq(col("s", "k"), param(1, types.integer))] : [])
+						]
+			),
 			"a read of S joined to T's groups by b"
 		)
 	)
