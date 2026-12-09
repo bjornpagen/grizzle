@@ -1,3 +1,4 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import type { CompleteFolder, LedgerState, PartialFolder } from "#compiler/deploy/ledger/ledger.ts"
@@ -28,7 +29,9 @@ export interface FolderToApply {
 
 /**
  * Why a pending folder cannot continue the ledger's chain: the ledger recorded it with other fingerprints than its
- * meta.json names (`moved`); it was started with another number of files than it holds now (`resized`); it was redrafted
+ * meta.json names (`moved`); it was started with another number of files than it holds now (`resized`); its files that
+ * completed are no longer its first files, in its order, by ordinal and name (`reordered`, naming the completed file
+ * and the folder's file at its place, or none past its last); it was redrafted
  * after it started, and its meta.json does not record a file that completed as it ran (`redrafted`), or the file it
  * would resume at runs outside a transaction, so it may have partly run under the draft that started it
  * (`redraftUnverifiable`); another folder is partially applied, and resumes first (`partialFirst`); it sorts before the
@@ -42,6 +45,7 @@ export type FolderRefusal =
 			readonly target: SchemaFingerprint
 	  }
 	| { readonly kind: "resized"; readonly started: number; readonly holds: number }
+	| { readonly kind: "reordered"; readonly completed: string; readonly holds: string }
 	| { readonly kind: "redrafted"; readonly file: string }
 	| { readonly kind: "redraftUnverifiable"; readonly file: string }
 	| { readonly kind: "partialFirst"; readonly partial: string }
@@ -85,6 +89,12 @@ const moved = (recorded: CompleteFolder | PartialFolder): FolderDecision =>
  * (adapter/migrate/plan.ts appliedEdits), so every completed file is the one that ran. Then:
  *
  * - a folder of another source, or of another number of files, is refused;
+ * - so is one whose completed files are not its first files, by ordinal and name: the runner runs a folder's files in
+ *   their order and records each as it completes, so the completed files are always the first of the folder that
+ *   started, and a reviewer who renamed an unfinished file to sort before a completed one asks the folder to run in
+ *   another order than it did. With the completed files its first `k`, the folder resumes at its file `k`, the rest
+ *   run in their order, and the head's count of the files recorded (ledger.ts recordHead) and the ledger's count
+ *   (ledgerState) read one fact;
  * - one whose meta.json is the one the ledger records resumes under the draft that started it;
  * - one whose meta.json is another, a redraft, resumes under the redraft exactly when its meta.json records every
  *   completed file as it ran (RecordedStanding `asWritten`) and the file it resumes at runs in a transaction, and the
@@ -103,18 +113,30 @@ const resumed = (partial: PartialFolder, folder: FolderToApply): FolderDecision 
 	if (partial.files !== folder.files.length) {
 		return refused({ kind: "resized", started: partial.files, holds: folder.files.length })
 	}
-	const done = new Set(partial.completed.map((r) => r.ordinal))
-	const run = folder.files.flatMap((f) => (done.has(f.ordinal) ? [] : [f.ordinal]))
+	/** The folder's first files, one for each completed, which a partial folder holds more of (ledgerState), so its
+	 * same count of files holds each. */
+	const done = folder.files.slice(0, partial.completed.length)
+	const misplaced = partial.completed.findIndex((r, i) => {
+		const f = done[i]
+		return f === undefined || f.ordinal !== r.ordinal || f.name !== r.file
+	})
+	if (misplaced !== -1) {
+		return refused({
+			kind: "reordered",
+			completed: defined(partial.completed[misplaced], "a completed file").file,
+			holds: defined(done[misplaced], "the folder's file at a completed file's place").name
+		})
+	}
+	const rest = folder.files.slice(partial.completed.length)
+	const run = rest.map((f) => f.ordinal)
 	if (partial.meta === folder.metaDigest) {
 		return partial.target === metaTarget(folder.meta) ? { kind: "resume", run } : moved(partial)
 	}
-	const unrecorded = folder.files.find(
-		(f) => done.has(f.ordinal) && f.standing.kind !== "asWritten"
-	)
+	const unrecorded = done.find((f) => f.standing.kind !== "asWritten")
 	if (unrecorded !== undefined) {
 		return refused({ kind: "redrafted", file: unrecorded.name })
 	}
-	const next = folder.files.find((f) => !done.has(f.ordinal))
+	const next = rest[0]
 	return next?.noTransaction === true
 		? refused({ kind: "redraftUnverifiable", file: next.name })
 		: { kind: "redraft", run, record: { meta: folder.metaDigest, target: metaTarget(folder.meta) } }

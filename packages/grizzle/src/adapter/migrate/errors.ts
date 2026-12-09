@@ -750,6 +750,8 @@ export class FolderRefused extends Data.TaggedError("FolderRefused")<{
 				return `folder ${this.folder} was recorded with source ${refusal.source} and target ${refusal.target}, not the fingerprints its meta.json names`
 			case "resized":
 				return `folder ${this.folder} was started with ${refusal.started} files and now holds ${refusal.holds}`
+			case "reordered":
+				return `folder ${this.folder} completed ${refusal.completed}, which is no longer its file at that place (${refusal.holds}): a partial folder resumes only with its completed files first, in the order they ran, so restore the files' names`
 			case "redraftUnverifiable":
 				return `folder ${this.folder} was redrafted after it started, and it would resume at ${refusal.file}, which runs outside a transaction: the ledger cannot tell whether the draft that started the folder ran part of it, so finish the folder under that draft, or settle the catalog by hand`
 			case "redrafted":

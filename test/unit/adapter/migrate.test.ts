@@ -551,9 +551,9 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 			},
 			{
 				file: "packages/engine/src/deploy/ledger/decide.ts",
-				original: '\t\t(f) => done.has(f.ordinal) && f.standing.kind !== "asWritten"',
+				original: '\tconst unrecorded = done.find((f) => f.standing.kind !== "asWritten")',
 				replacement:
-					'\t\t(f) => done.has(f.ordinal) && f.standing.kind !== "asWritten" && folder.meta.kind === "custom"',
+					'\tconst unrecorded = done.find((f) => f.standing.kind !== "asWritten" && folder.meta.kind === "custom")',
 				why: "A redraft whose meta.json does not record a completed file as it ran resumes, unless it is a custom folder's; the plan's property fails."
 			},
 			{
