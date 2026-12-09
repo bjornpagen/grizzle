@@ -297,8 +297,8 @@ export const aKeySetSteppingThroughTheSearchedSlotReadsSlotAsItIsStored = proper
 			{
 				file: "packages/engine/src/lower/shapes/index.ts",
 				original:
-					"\t\t\treturn keyed.atKeys(node, inPlace, cx, env, state.keyScope(cx.atStatementRoot(dispatch)))\n",
-				replacement: "\t\t\treturn keyed.atKeys(node, inPlace, cx, env, state.keyScope(cx))\n",
+					"\t\t\t\t\tenv,\n\t\t\t\t\tstate.keyScope(cx.atStatementRoot(dispatch))\n\t\t\t\t)\n",
+				replacement: "\t\t\t\t\tenv,\n\t\t\t\t\tstate.keyScope(cx)\n\t\t\t\t)\n",
 				why: "An in-place fold's key set is lowered in the scope of the read that first defines it, which reads Slot through the search's ordered stream, so the key set reads that stream again, spliced into the WITH a second time; the in-place shape's lowering fails its audit."
 			},
 			{

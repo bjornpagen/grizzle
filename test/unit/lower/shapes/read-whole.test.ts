@@ -150,9 +150,9 @@ export const aNodeEveryReadComputesWholeIsPrintedOnceForEveryCopyAndAnEmptyRowsA
 			{
 				file: "packages/engine/src/lower/shapes/index.ts",
 				original:
-					"\t\t\t\treturn cteAtFirstUse(cx, node, state.log, decision.copies, materialized, () =>\n",
+					"\t\t\t\treturn cteAtFirstUse(cx, node, state.log, decision.copies, placement.materialized, () =>\n",
 				replacement:
-					"\t\t\t\treturn cteAtFirstUse(cx, node, state.log, node.id, materialized, () =>\n",
+					"\t\t\t\treturn cteAtFirstUse(cx, node, state.log, node.id, placement.materialized, () =>\n",
 				why: "Each copy of one class defines a CTE of its own, though the policy decided one for all: one VALUES list per copy."
 			},
 			{

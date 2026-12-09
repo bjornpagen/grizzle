@@ -44,6 +44,7 @@ import { propagatePass } from "#compiler/lower/optimize/propagate/index.ts"
 import { lastPrune } from "#compiler/lower/optimize/prune/index.ts"
 import { catalogPass } from "#compiler/lower/shapes/catalog/rewrite.ts"
 import {
+	computedOnceAt,
 	OptimizedDelivery,
 	type OptimizedDeliveryProgram,
 	optimizedDispatch,
@@ -57,7 +58,6 @@ import {
 	windowDriver
 } from "#compiler/lower/shapes/page/driver.ts"
 import { noKeys, queryKeys, type StatementKeys } from "#compiler/lower/shapes/share/keyed.ts"
-import { keySetColumns } from "#compiler/lower/shapes/share/keys.ts"
 import { type ShapeFacts, shapeFactsFromPlan } from "#compiler/lower/shapes/share/physical.ts"
 import { everyParentTakes } from "#compiler/lower/shapes/take/decorrelate.ts"
 import type { EmittedSql, StatementText, UnprintedSql } from "#compiler/sql/ast.ts"
@@ -395,14 +395,7 @@ const delivery = <T extends StatementText>(
 		dispatching.dispatch,
 		state.evaluationHolding,
 		dispatching.carrying
-	).withComputedAt((node) => {
-		const keys = p.keys.once.get(node.id) ?? p.keys.inPlace.get(node)
-		return keys !== undefined
-			? keySetColumns(keys)
-			: state.strategy(node) === "materialized"
-				? []
-				: undefined
-	})
+	).withComputedAt((node) => computedOnceAt(state.placement(node)))
 	return new OptimizedDelivery<never, T>(cx, p.facts, state, text)
 }
 

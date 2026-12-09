@@ -103,7 +103,13 @@ import {
 	type KeyScope,
 	type StatementKeys
 } from "#compiler/lower/shapes/share/keyed.ts"
-import { type Keys, Lookups, readAtKeys } from "#compiler/lower/shapes/share/keys.ts"
+import {
+	type Keyed,
+	type Keys,
+	keySetColumns,
+	Lookups,
+	readAtKeys
+} from "#compiler/lower/shapes/share/keys.ts"
 import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import { takeShape } from "#compiler/lower/shapes/take/index.ts"
 import { type DeliveryOrder, deliveryOrder } from "#compiler/lower/shapes/take/order.ts"
@@ -350,15 +356,74 @@ interface HeldCtes {
 	readonly env: Env
 }
 
+/** How a CTE the statement spells is planned: MATERIALIZED, or NOT MATERIALIZED (cte-policy CteStrategy). */
+type CteMaterialization = NonNullable<Cte["materialized"]>
+
 /**
- * What the lowerers of one optimized delivery read and record of its state: the CTE plan's strategy for a node, and the
- * CTEs the statement being lowered defined.
+ * Where a statement places a node's rows, the one decision the CTE plan (cte-policy CtePlan) and the statement's key sets
+ * (share/keyed.ts StatementKeys) make of it, which every reader of the placement reads (the dispatch, the key analysis's
+ * lookups, a region's chain order, the nodes the statement computes once): `inline`, lowered at each read of it, a node
+ * the policy shares as no CTE or every read of which reads it at values (StatementKeys atValues); `atKeys`, a union or
+ * a fold lowered in place at its key set (StatementKeys inPlace); `statement`, a CTE of the statement's own WITH,
+ * computed at its key set where it has one (StatementKeys once); `held`, a CTE of its holder's query (cte-policy
+ * sharedCorrelated), which encloses every read of it. A read of a node that reads a recursion's feedback, or that a
+ * restriction reaches, is lowered where it stands whatever its placement (optimizedDispatch).
+ */
+export type NodePlacement =
+	| { readonly kind: "inline" }
+	| {
+			readonly kind: "atKeys"
+			readonly node: NodeOf<"Union"> | NodeOf<"Group">
+			readonly keys: Keyed
+	  }
+	| {
+			readonly kind: "statement"
+			readonly decision: CteDecision
+			readonly materialized: CteMaterialization
+			readonly keys: Keyed | undefined
+	  }
+	| {
+			readonly kind: "held"
+			readonly decision: CteDecision
+			readonly materialized: CteMaterialization
+			readonly holder: NodeId
+	  }
+
+/** Whether a placement is a CTE the statement computes once and PostgreSQL holds whole: no index reads it. */
+const derivedOnce = (placement: NodePlacement): boolean =>
+	(placement.kind === "statement" || placement.kind === "held") &&
+	placement.materialized === "MATERIALIZED"
+
+/**
+ * The columns of the key set a node's placement computes it once at, none where it is computed once whole, and undefined
+ * where it is not computed once (LowerContext computedAt): a CTE of the statement's at its key set or whole, a held CTE
+ * PostgreSQL holds whole, or a union or a fold in place at its key set.
+ */
+export const computedOnceAt = (placement: NodePlacement): ReadonlyArray<string> | undefined => {
+	switch (placement.kind) {
+		case "atKeys":
+			return keySetColumns(placement.keys)
+		case "statement":
+			return placement.keys === undefined
+				? derivedOnce(placement)
+					? []
+					: undefined
+				: keySetColumns(placement.keys)
+		case "held":
+			return derivedOnce(placement) ? [] : undefined
+		case "inline":
+			return undefined
+	}
+}
+
+/**
+ * What the lowerers of one optimized delivery read and record of its state: where the statement places each node
+ * (NodePlacement), and the CTEs the statement being lowered defined.
  */
 export interface ShapeLog {
 	readonly log: CteLog
-	strategy(node: RelNode): CteStrategy | undefined
-	/** The policy's decision for a node it shares: its strategy and where its CTE stands (cte-policy CteDecision). */
-	decision(node: RelNode): CteDecision | undefined
+	/** Where the statement places a node's rows (NodePlacement). */
+	placement(node: RelNode): NodePlacement
 	/**
 	 * The CTEs `holder`'s query holds while it is lowered (cte-policy `sharedCorrelated`): a region's SELECT or a call's
 	 * evaluation's query, its table made where the holder's lowering begins and read off where it ends; none for a holder
@@ -469,21 +534,25 @@ export class ShapeState implements ShapeLog {
 	 * Which nodes the statement reads by an index lookup at keys (share/keys.ts Lookups): none the policy computes in the
 	 * statement's WITH, a CTE read where it stands.
 	 */
-	readonly #lookups = new Lookups((node) => {
-		const decision = this.cte.decisions[node.id]
-		return (
-			decision?.scope.kind === "statement" &&
-			!this.keys.atValues.has(node.id) &&
-			cteMaterialization(decision.strategy) !== undefined
-		)
-	})
+	readonly #lookups = new Lookups((node) => this.placement(node).kind === "statement")
 
-	strategy(node: RelNode): CteStrategy | undefined {
-		return this.cte.decisions[node.id]?.strategy
-	}
-
-	decision(node: RelNode): CteDecision | undefined {
-		return this.cte.decisions[node.id]
+	placement(node: RelNode): NodePlacement {
+		const shared = this.cte.decisions[node.id]
+		const decision = this.keys.atValues.has(node.id) ? undefined : shared
+		const materialized = decision === undefined ? undefined : cteMaterialization(decision.strategy)
+		if (decision === undefined || materialized === undefined) {
+			const keys = decision === undefined ? this.keys.inPlace.get(node) : undefined
+			return keys !== undefined && readAtKeys(node)
+				? { kind: "atKeys", node, keys }
+				: { kind: "inline" }
+		}
+		const scope = decision.scope
+		switch (scope.kind) {
+			case "statement":
+				return { kind: "statement", decision, materialized, keys: this.keys.once.get(node.id) }
+			case "held":
+				return { kind: "held", decision, materialized, holder: scope.holder }
+		}
 	}
 
 	heldCtes(holder: NodeId): HeldCtes | undefined {
@@ -641,7 +710,7 @@ const optimizedLowerers = (
 	Delta: realized(facts, conservativeLowerers.Delta),
 	MatchRegion: realized(
 		facts,
-		regionLowerer(facts, (n) => state.strategy(n) === "materialized")
+		regionLowerer(facts, (n) => derivedOnce(state.placement(n)))
 	),
 	Filter: realized(facts, conservativeLowerers.Filter),
 	ProjectSet: realized(facts, conservativeLowerers.ProjectSet),
@@ -665,7 +734,7 @@ const optimizedLowerers = (
 	Call: realized(facts, conservativeLowerers.Call)
 })
 
-const cteMaterialization = (strategy: CteStrategy): NonNullable<Cte["materialized"]> | undefined =>
+const cteMaterialization = (strategy: CteStrategy): CteMaterialization | undefined =>
 	strategy === "materialized"
 		? "MATERIALIZED"
 		: strategy === "notMaterialized"
@@ -710,18 +779,12 @@ export const optimizedDispatch = (facts: ShapeFacts, state: ShapeLog): Dispatchi
 		facts.keyedBy
 	)
 	/**
-	 * Whether `node` is lowered where it is read, in the query that reads it: the policy shares it as no CTE
-	 * (CteDecision), every read of it reads it at values (StatementKeys atValues), or a read of it reads a recursion's
-	 * feedback.
+	 * Whether `node` is lowered where it is read, in the query that reads it: its placement is no CTE, or a read of it
+	 * reads a recursion's feedback.
 	 */
 	const loweredInPlace = (node: RelNode, cx: LowerContext): boolean => {
-		const shared = state.decision(node)
-		const decision = shared !== undefined && state.keys.atValues.has(node.id) ? undefined : shared
-		return (
-			decision === undefined ||
-			cteMaterialization(decision.strategy) === undefined ||
-			cx.readsFeedback(node)
-		)
+		const placement = state.placement(node)
+		return placement.kind === "inline" || placement.kind === "atKeys" || cx.readsFeedback(node)
 	}
 	/**
 	 * The region whose held CTEs (cte-policy sharedCorrelated) lead the query `node` is lowered as: its filtered region,
@@ -737,6 +800,17 @@ export const optimizedDispatch = (facts: ShapeFacts, state: ShapeLog): Dispatchi
 			? region
 			: undefined
 	}
+	/**
+	 * `node`'s query lowered where it is read, with the CTEs its holding region holds leading it (`holdingRegion`): every
+	 * read that lowers a holder in its own query opens the holder's table, so each read of a node it holds stands inside
+	 * it.
+	 */
+	const inQuery = (node: RelNode, cx: LowerContext, env: Env): OperandSelect => {
+		const region = holdingRegion(node, cx)
+		return region === undefined
+			? plugIn(node, cx, env)
+			: state.withHeldCtes(region.id, env, () => plugIn(node, cx, env))
+	}
 	const placed: NodeDispatch = (node, cx: LowerContext, env) => {
 		/**
 		 * Whether a restriction reaches the node (share/keys.ts restrictionWalk): it is lowered where it is read, at the
@@ -745,26 +819,25 @@ export const optimizedDispatch = (facts: ShapeFacts, state: ShapeLog): Dispatchi
 		 */
 		const restricted = env.restricted.has(node)
 		if (restricted) {
-			return restrictedRead(cx, node, env, (at, within) => plugIn(node, at, within))
+			return restrictedRead(cx, node, env, (at, within) => inQuery(node, at, within))
 		}
-		const shared = state.decision(node)
-		/** A node every read of which reads it at values is read inline at each (StatementKeys atValues). */
-		const decision = shared !== undefined && state.keys.atValues.has(node.id) ? undefined : shared
-		const materialized = decision === undefined ? undefined : cteMaterialization(decision.strategy)
-		const inPlace = decision === undefined ? state.keys.inPlace.get(node) : undefined
-		if (inPlace !== undefined && readAtKeys(node) && !cx.readsFeedback(node)) {
-			return keyed.atKeys(node, inPlace, cx, env, state.keyScope(cx.atStatementRoot(dispatch)))
+		const placement = state.placement(node)
+		if (cx.readsFeedback(node)) {
+			return inQuery(node, cx, env)
 		}
-		if (decision === undefined || materialized === undefined || cx.readsFeedback(node)) {
-			const region = holdingRegion(node, cx)
-			return region === undefined
-				? plugIn(node, cx, env)
-				: state.withHeldCtes(region.id, env, () => plugIn(node, cx, env))
-		}
-		const scope = decision.scope
-		switch (scope.kind) {
+		switch (placement.kind) {
+			case "inline":
+				return inQuery(node, cx, env)
+			case "atKeys":
+				return keyed.atKeys(
+					placement.node,
+					placement.keys,
+					cx,
+					env,
+					state.keyScope(cx.atStatementRoot(dispatch))
+				)
 			case "statement": {
-				const keys = state.keys.once.get(node.id)
+				const { decision, keys } = placement
 				const statement = cx.atStatementRoot(dispatch)
 				const region = holdingRegion(node, statement)
 				const within = bodyEnv(decision, node, emptyEnv, env)
@@ -772,16 +845,22 @@ export const optimizedDispatch = (facts: ShapeFacts, state: ShapeLog): Dispatchi
 					keys === undefined
 						? plugIn(node, statement, within)
 						: keyed.body(node, keys, state.keyScope(statement), (at) => plugIn(node, at, within))
-				return cteAtFirstUse(cx, node, state.log, decision.copies, materialized, () =>
+				return cteAtFirstUse(cx, node, state.log, decision.copies, placement.materialized, () =>
 					region === undefined ? body() : state.withHeldCtes(region.id, emptyEnv, body)
 				)
 			}
 			case "held": {
-				const held = state.heldCtes(scope.holder)
+				/**
+				 * The holder's table, open where the read stands inside the holder's query, every path that lowers the
+				 * holder in its own query opening it (`inQuery`); none for a read outside it, which no holder dominates and
+				 * which reads the node where it stands (cte-policy holderOf, a call's evaluation holding the reads inside it
+				 * alone).
+				 */
+				const held = state.heldCtes(placement.holder)
 				return held === undefined
-					? plugIn(node, cx, env)
-					: cteAtFirstUse(cx, node, held.table, node.id, materialized, () =>
-							plugIn(node, cx, bodyEnv(decision, node, held.env, env))
+					? inQuery(node, cx, env)
+					: cteAtFirstUse(cx, node, held.table, node.id, placement.materialized, () =>
+							inQuery(node, cx, bodyEnv(placement.decision, node, held.env, env))
 						)
 			}
 		}
