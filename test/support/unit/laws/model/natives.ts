@@ -12,7 +12,8 @@ import {
 	type LawRelation,
 	type NativeColumn,
 	type NativeObject,
-	type NativeOf
+	type NativeOf,
+	reverseColumns
 } from "#compiler/ir/law.ts"
 import { compileLaws, type LawModel } from "#compiler/laws/model/model.ts"
 import { nativeOp } from "#compiler/scalar/compute/registry.ts"
@@ -175,7 +176,7 @@ const columnSet = (
 export const reverseSets = (model: LawModel, relation: string): ReadonlyArray<string> =>
 	Arr.sort(
 		Arr.map(onRelation(model, "ReverseIndex", relation), (r) =>
-			columnSet(model, r.relation, r.columns)
+			columnSet(model, r.relation, reverseColumns(r))
 		),
 		Order.String
 	)
@@ -384,7 +385,9 @@ export const assertWellFormed = (model: LawModel): void => {
 		switch (o.kind) {
 			case "Unique":
 			case "ReverseIndex": {
-				const set = Arr.map(o.columns, (c) => columnText(model, o.relation, c))
+				const set = Arr.map(o.kind === "Unique" ? o.columns : reverseColumns(o), (c) =>
+					columnText(model, o.relation, c)
+				)
 				assert.equal(
 					new Set(set).size,
 					set.length,
@@ -411,7 +414,7 @@ export const assertWellFormed = (model: LawModel): void => {
 				break
 			}
 			case "WithoutOverlaps":
-				for (const c of [o.range, ...o.key.scalars]) {
+				for (const c of [o.key.range, ...o.key.scalars]) {
 					columnText(model, o.relation, c)
 				}
 				break

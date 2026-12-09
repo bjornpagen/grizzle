@@ -3,7 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
-import type { NativeColumn, NativeOf } from "#compiler/ir/law.ts"
+import { type NativeColumn, type NativeOf, reverseColumns } from "#compiler/ir/law.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -168,7 +168,7 @@ export const checkShape = (s: Shape): void => {
 		Arr.some(
 			keys,
 			(k) =>
-				text(model, k.relation, k.range) === targetRange &&
+				text(model, k.relation, k.key.range) === targetRange &&
 				Arr.join(
 					Arr.sort(
 						Arr.map(k.key.scalars, (c) => text(model, k.relation, c)),
@@ -187,7 +187,7 @@ export const checkShape = (s: Shape): void => {
 				o.relation.name === "A" &&
 				Arr.join(
 					Arr.sort(
-						Arr.map(o.columns, (c) => text(model, o.relation, c)),
+						Arr.map(reverseColumns(o), (c) => text(model, o.relation, c)),
 						Order.String
 					),
 					","

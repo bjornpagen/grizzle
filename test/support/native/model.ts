@@ -228,7 +228,7 @@ export const nativeInstallation = (
 							kind: "WithoutOverlaps",
 							timing: "immediate",
 							scalars: Arr.map(o.key.scalars, columnRead),
-							range: columnRead(o.range)
+							range: columnRead(o.key.range)
 						})
 						return Option.none()
 					case "ForeignKey":

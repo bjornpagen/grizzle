@@ -527,7 +527,7 @@ const constraintsOf = (
 			return named(
 				object.key.kind === "primary" ? "pk" : "key",
 				object.relation.name,
-				Arr.map(appendNonEmpty(object.key.scalars, object.range), indexedName)
+				Arr.map(appendNonEmpty(object.key.scalars, object.key.range), indexedName)
 			)
 		case "Unique":
 			return named("key", object.relation.name, Arr.map(object.columns, indexedName))

@@ -20,6 +20,7 @@ import {
 	type NativeColumn,
 	type NativeOf,
 	plainFields,
+	type NativeRangeColumn,
 	type RangeField,
 	type RelationInfo,
 	type RowGuard,
@@ -245,7 +246,7 @@ const projected = (
 const rangeObject = (
 	relation: LawRelation,
 	scalars: ReadonlyArray<NativeColumn>,
-	range: NativeColumn,
+	range: NativeRangeColumn,
 	lawColumns: LawColumns,
 	named: Named
 ): Extract<UniqueObject, { readonly kind: "range" }> | undefined => {
@@ -314,12 +315,12 @@ const uniqueOf = (n: NamedNative, lawColumns: LawColumns): ReadonlyArray<Placed>
 			if (o.key.kind === "primary") {
 				return []
 			}
-			const object = rangeObject(o.relation, o.key.scalars, o.range, lawColumns, named)
+			const object = rangeObject(o.relation, o.key.scalars, o.key.range, lawColumns, named)
 			if (object === undefined) {
 				return []
 			}
 			/** A declared range key is a key of its relation; one over a projected side holds apart only its side's rows. */
-			const declared = o.relation.keyNames.some((k) => k.named === o.named)
+			const declared = o.relation.keyNames.some((k) => k.named === o.key.named)
 			return declared && object.within.length === 0
 				? [{ relation: o.relation, role: "key", object: { ...object, within: [] } }]
 				: [{ relation: o.relation, role: "other", object }]
@@ -400,7 +401,7 @@ const primaryObject = (pk: NamedPrimaryKey): PrimaryKeyObject => {
 		...named,
 		kind: "range",
 		equal: o.key.scalars.map((c) => c.field),
-		range: o.range.field,
+		range: o.key.range.field,
 		within: []
 	}
 }

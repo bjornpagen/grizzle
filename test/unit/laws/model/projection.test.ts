@@ -115,8 +115,9 @@ export const partialProjectionsLowerBy51sRulesEveryDrawnLawInstallsItsDDLGenerat
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: "\t\ttermColumn(relation, term, term === guarded ? side.selection : everyRow)\n",
-				replacement: "\t\ttermColumn(relation, term, side.selection)\n",
+				original:
+					"\treturn (term) => termColumn(relation, term, term === guarded ? side.selection : everyRow)\n",
+				replacement: "\treturn (term) => termColumn(relation, term, side.selection)\n",
 				why: "Every term of a selected side is a law column under its selection (laws/model/plan.ts sideColumns), so a write computes the selection once per term of every side, as qti's interaction_attribute computed its 12 selections over 72 columns, a row-function call each."
 			}
 		]

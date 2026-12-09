@@ -22,6 +22,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
+import { reverseColumns } from "#compiler/ir/law.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
@@ -72,7 +73,7 @@ export const aContainmentsReverseIndexIsABTreeOverTheLongestLeadingBoundedRunTha
 				)
 				assert.equal(reverse.length, 1, "one reverse index")
 				const planned = defined(reverse[0], "the reverse index")
-				const plannedNames = Arr.map(planned.columns, (col) =>
+				const plannedNames = Arr.map(reverseColumns(planned), (col) =>
 					col.kind === "field" ? col.field.name : col.column
 				)
 				const names = columnNames(c)

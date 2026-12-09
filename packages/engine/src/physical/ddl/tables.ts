@@ -21,6 +21,7 @@ import {
 	keyTuple,
 	type NativeColumn,
 	type NativeOf,
+	type NativeRangeColumn,
 	rangeKeySet,
 	scalarKeySet,
 	type TableRelation
@@ -79,7 +80,7 @@ const primaryKeyOf = (b: InstallBuilder, pk: NamedPrimaryKey): PrimaryKey => {
 		columns:
 			o.kind === "PrimaryKey"
 				? keyColumns(b, relation, keyNames(o.columns))
-				: periodKeyColumns(b, relation, o.key.scalars, o.range)
+				: periodKeyColumns(b, relation, o.key.scalars, o.key.range)
 	}
 }
 
@@ -130,7 +131,7 @@ const periodKeyColumns = (
 	b: InstallBuilder,
 	relation: string,
 	scalars: ReadonlyArray<NativeColumn>,
-	range: NativeColumn
+	range: NativeRangeColumn
 ): NonEmptyReadonlyArray<KeyColumn> =>
 	appendNonEmpty(
 		scalars.map((c): KeyColumn => ({
@@ -229,7 +230,7 @@ const periodFkColumns = (
 	b: InstallBuilder,
 	relation: string,
 	columns: ReadonlyArray<NativeColumn>,
-	range: NativeColumn
+	range: NativeRangeColumn
 ): NonEmptyReadonlyArray<ForeignKeyColumn> =>
 	appendNonEmpty(
 		columns.map((c): ForeignKeyColumn => ({ column: nativeColumn(b, relation, c), period: false })),
@@ -547,8 +548,7 @@ const planNatives = (b: InstallBuilder, inline: Inline): ReadonlyArray<NativePla
 			}
 			case "WithoutOverlaps": {
 				/** A range key's scalar columns and its range. */
-				const range = o.range
-				const scalars = o.key.scalars
+				const { scalars, range } = o.key
 				/** A range key over a projected side reads law columns its table adds after its CREATE TABLE, so its
 				 * constraint is its own ALTER TABLE ... ADD CONSTRAINT after them, as an inline one could not name them. */
 				const lawColumns = lawColumnsAmong([...scalars, range])

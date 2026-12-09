@@ -92,9 +92,11 @@ import {
 	fieldColumn,
 	type GeneratedColumnValue,
 	generatedColumnValue,
+	type FieldColumn,
 	generationOf,
 	isRangeField,
 	keyTuple,
+	type LawColumnRef,
 	type LawColumnValue,
 	type LawField,
 	type LawRelation,
@@ -102,9 +104,9 @@ import {
 	type NativeColumn,
 	type NativeObject,
 	type NativeOf,
-	type RangeField,
-	type RangeKeyScalars,
+	type RangeKeySpec,
 	rangeKeySet,
+	reverseColumns,
 	type RelationInfo,
 	type RowGuard,
 	scalarKeySet,
@@ -213,18 +215,11 @@ export type NamedNative =
 	| { readonly object: DomainNative; readonly namespace: "domain" }
 	| { readonly object: NativeOf<"RosterDomain" | "ReverseIndex">; readonly namespace: "unnamed" }
 
-/** A primary key's native object: a PRIMARY KEY, or a primary key WITHOUT OVERLAPS, its range a field. */
+/** A primary key's native object: a PRIMARY KEY, or a primary key WITHOUT OVERLAPS. */
 export type PrimaryNative =
 	| NativeOf<"PrimaryKey">
-	| (Omit<NativeOf<"WithoutOverlaps">, "range" | "key"> & {
-			readonly range: { readonly kind: "field"; readonly field: RangeField }
-			readonly key: {
-				readonly kind: "primary"
-				readonly scalars: NonEmptyReadonlyArray<{
-					readonly kind: "field"
-					readonly field: LawField
-				}>
-			}
+	| (NativeOf<"WithoutOverlaps"> & {
+			readonly key: Extract<RangeKeySpec, { readonly kind: "primary" }>
 	  })
 
 /** A relation's primary key as installed: its native object, named by the identity ownership named it by, and the
@@ -232,7 +227,7 @@ export type PrimaryNative =
 export interface NamedPrimaryKey {
 	readonly object: PrimaryNative
 	readonly namespace: "constraint"
-	readonly named: Identity<"primaryKey" | "key">
+	readonly named: Identity<"primaryKey">
 	readonly owner: RelationIdent
 	readonly described: RecordedLaw
 }
@@ -268,20 +263,13 @@ const primaryNative = (
 	if (plan.kind === "PrimaryKey") {
 		return { ...plan, lawIds }
 	}
-	return {
-		kind: "WithoutOverlaps",
-		relation: plan.relation,
-		range: plan.range,
-		key: plan.key,
-		named: plan.named,
-		lawIds
-	}
+	return { kind: "WithoutOverlaps", relation: plan.relation, key: plan.key, lawIds }
 }
 
 /** A primary key named by the identity ownership named it by. */
 const namedPrimaryKey = (object: PrimaryNative, described: RecordedLaw): NamedPrimaryKey => ({
 	object,
-	named: object.named,
+	named: object.kind === "PrimaryKey" ? object.named : object.key.named,
 	namespace: "constraint",
 	owner: object.relation.ident,
 	described
@@ -659,7 +647,7 @@ const nativeIdentity = (
 		case "Unique":
 			return keyTuple(scalarKeySet(object.relation.name, object.columns))
 		case "WithoutOverlaps":
-			return keyTuple(rangeKeySet(object.relation.name, object.key.scalars, object.range))
+			return keyTuple(rangeKeySet(object.relation.name, object.key.scalars, object.key.range))
 		case "ReverseIndex":
 		case "LawColumn":
 		case "PeriodForeignKey":
@@ -679,7 +667,12 @@ const partsKey = (
 ): string => {
 	switch (object.kind) {
 		case "ReverseIndex":
-			return keyOf(object.kind, object.relation.name, object.method, columnNames(object.columns))
+			return keyOf(
+				object.kind,
+				object.relation.name,
+				object.method,
+				columnNames(reverseColumns(object))
+			)
 		case "LawColumn":
 			return keyOf(object.kind, object.relation.name, object.column)
 		case "PeriodForeignKey":
@@ -1215,7 +1208,9 @@ class Specializer {
 	}
 
 	/** A planned column as its native reads it: a field, or a law column by its identifier. */
-	#column(c: PlannedColumn): NativeColumn {
+	#column<F extends LawField>(
+		c: FieldColumn<F> | Extract<PlannedColumn, { readonly kind: "law" }>
+	): FieldColumn<F> | LawColumnRef {
 		switch (c.kind) {
 			case "field":
 				return c
@@ -1766,21 +1761,13 @@ class Specializer {
 			case "PrimaryKey":
 			case "RosterDomain":
 				return { ...n, lawIds }
-			case "WithoutOverlaps": {
-				const range = this.#column(n.range)
-				const key = this.#rangeKey(n.key)
-				const columns = [...key.scalars, range]
+			case "WithoutOverlaps":
 				return {
 					kind: "WithoutOverlaps",
 					relation: n.relation,
-					range,
-					key,
-					named:
-						n.named ??
-						this.#named(identity.key(n.relation.name, this.#keyNames(n.relation, columns))),
+					key: this.#rangeKey(n.relation, n.key),
 					lawIds
 				}
-			}
 			case "ClosedCheck":
 				return {
 					kind: "ClosedCheck",
@@ -1795,21 +1782,33 @@ class Specializer {
 					lawIds
 				}
 			case "ReverseIndex":
-				return n.method === "hash"
-					? {
-							kind: "ReverseIndex",
-							relation: n.relation,
-							method: n.method,
-							columns: [this.#column(n.columns[0])],
-							lawIds
-						}
-					: {
+				switch (n.method) {
+					case "btree":
+						return {
 							kind: "ReverseIndex",
 							relation: n.relation,
 							method: n.method,
 							columns: mapNonEmpty(n.columns, (c) => this.#column(c)),
 							lawIds
 						}
+					case "gist":
+						return {
+							kind: "ReverseIndex",
+							relation: n.relation,
+							method: n.method,
+							scalars: n.scalars.map((c) => this.#column(c)),
+							range: this.#column(n.range),
+							lawIds
+						}
+					case "hash":
+						return {
+							kind: "ReverseIndex",
+							relation: n.relation,
+							method: n.method,
+							columns: [this.#column(n.columns[0])],
+							lawIds
+						}
+				}
 			case "Unique":
 				return {
 					kind: "Unique",
@@ -1879,13 +1878,26 @@ class Specializer {
 		}
 	}
 
-	/** A planned range key's scalar columns as the native reads them. */
-	#rangeKey(key: PlannedRangeKey): RangeKeyScalars {
+	/**
+	 * A planned range key of `relation` as the native holds it: a primary key's as planned, a candidate key's with its
+	 * columns as the native reads them, a key over a projected side named by its columns at the naming door.
+	 */
+	#rangeKey(relation: RelationInfo, key: PlannedRangeKey): RangeKeySpec {
 		switch (key.kind) {
 			case "primary":
-				return { kind: "primary", scalars: mapNonEmpty(key.scalars, (c) => this.#column(c)) }
-			case "unique":
-				return { kind: "unique", scalars: key.scalars.map((c) => this.#column(c)) }
+				return key
+			case "unique": {
+				const range = this.#column(key.range)
+				const scalars = key.scalars.map((c) => this.#column(c))
+				return {
+					kind: "unique",
+					scalars,
+					range,
+					named:
+						key.named ??
+						this.#named(identity.key(relation.name, this.#keyNames(relation, [...scalars, range])))
+				}
+			}
 		}
 	}
 
@@ -1932,7 +1944,7 @@ class Specializer {
 				)
 			}
 			case "WithoutOverlaps":
-				return constraint(object, object.named)
+				return constraint(object, object.key.named)
 			case "TableCheck":
 				return constraint(
 					object,

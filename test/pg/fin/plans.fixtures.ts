@@ -21,6 +21,7 @@ import {
 	rowsRead
 } from "#bench/harness/explain.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
+import { reverseColumns } from "#compiler/ir/law.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { drawn as drawnField, int4, natural } from "#compiler/public/fields.ts"
@@ -258,7 +259,7 @@ export const closedMemberReverseIndexes: ReadonlyArray<ReadonlyArray<string>> = 
 	)
 	return Arr.flatMap(installation.laws.natives, (n) =>
 		n.object.kind === "ReverseIndex" && n.object.relation.name === "Member"
-			? [Arr.map(n.object.columns, (c) => (c.kind === "field" ? c.field.name : c.column))]
+			? [Arr.map(reverseColumns(n.object), (c) => (c.kind === "field" ? c.field.name : c.column))]
 			: []
 	)
 })()

@@ -34,7 +34,7 @@ import {
 	opposite
 } from "#compiler/core/order.ts"
 import { fewestSharingGroups } from "#compiler/ir/chains.ts"
-import type { LawIndexRequest } from "#compiler/ir/law.ts"
+import { type LawIndexRequest, reverseColumns } from "#compiler/ir/law.ts"
 import {
 	baseTypeRef,
 	fieldColumnType,
@@ -288,13 +288,14 @@ export const reverseRequests = (b: InstallBuilder): ReadonlyArray<AskedIndexRequ
 		if (n.kind !== "ReverseIndex") {
 			return []
 		}
+		const columns = reverseColumns(n)
 		return n.lawIds.map((law: LawId): AskedIndexRequest => ({
 			request: {
 				relation: n.relation.name,
 				keys: {
 					kind: "equality",
 					fixed: [
-						mapNonEmpty(n.columns, (column) => ({
+						mapNonEmpty(columns, (column) => ({
 							column,
 							dir: "asc" as const,
 							opclass: defaultOpclass

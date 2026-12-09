@@ -140,11 +140,15 @@ interface OwnedField {
 	readonly column: ColumnIdent
 }
 
-export interface OwnedKey {
+/** An owned key: its relation's primary key, or a candidate key over it. */
+export type OwnedKey = OwnedKeyOf<true, "primaryKey"> | OwnedKeyOf<false, "key">
+
+/** An owned key (OwnedKey), `Primary` whether it is its relation's primary key. */
+export interface OwnedKeyOf<Primary extends boolean, Named extends "primaryKey" | "key"> {
 	readonly fields: DeclaredKey
-	readonly primary: boolean
+	readonly primary: Primary
 	/** The key's identity at the naming door, a primary key's or a candidate key's over its fields in declared order. */
-	readonly named: Identity<"primaryKey" | "key">
+	readonly named: Identity<Named>
 	/** The constraint identifier, the identity's. */
 	readonly constraint: ConstraintName
 	readonly loc: SourceLoc
@@ -201,7 +205,10 @@ export type OwnedRelation =
 				readonly whole: Identity<"wholeView">
 				readonly fields: Readonly<Record<string, OwnedField>>
 				/** Its primary key, then each key statement's key over it, in statement order. */
-				readonly keys: readonly [OwnedKey, ...ReadonlyArray<OwnedKey>]
+				readonly keys: readonly [
+					OwnedKeyOf<true, "primaryKey">,
+					...ReadonlyArray<OwnedKeyOf<false, "key">>
+				]
 				/** Each row check statement's check over it, in statement order. */
 				readonly checks: ReadonlyArray<OwnedCheck>
 				readonly mutable: boolean
@@ -392,7 +399,7 @@ export interface SidePair {
  * or stored (analysis/derived/analyze.ts provesKey), which ownership, before any definition is analyzed, cannot know.
  */
 export type OwnedKeyLaw =
-	| { readonly kind: "candidate"; readonly key: OwnedKey }
+	| { readonly kind: "candidate"; readonly key: OwnedKeyOf<false, "key"> }
 	| { readonly kind: "projected" }
 
 /**
@@ -455,10 +462,10 @@ export const rostersOf = (owned: Owned): ReadonlyArray<Roster> =>
  * one set hold apart the same rows, whatever order each lists the fields in: they are one law, which one index
  * enforces (ir/law.ts KeyColumnSet), so a second is refused, MalformedDescription at its statement.
  */
-const distinctKeys = (
+const distinctKeys = <Keys extends NonEmptyReadonlyArray<OwnedKey>>(
 	relation: string,
-	keys: NonEmptyReadonlyArray<OwnedKey>
-): NonEmptyReadonlyArray<OwnedKey> => {
+	keys: Keys
+): Keys => {
 	const bySet = new TupleMap<NonEmptyCanonicalSet<string>, OwnedKey>()
 	for (const key of keys) {
 		const set = nonEmptyNameSet(key.fields)
@@ -1199,18 +1206,19 @@ const primaryLayout = (layout: KeyLayout): Result.Result<KeyLayout, KeyFault> =>
 		: Result.ok(layout)
 
 /**
- * The key over `keyFields` of the ordinary relation `name` described by `r`, its identity minted: refused when it names a
- * field `r` lacks; where its index entry is unrepresentable, the key refused in `keys` (UnrepresentableKey), and owned
- * all the same, so ownership goes on to meet every other such key.
+ * The key over `keyFields` of the ordinary relation `name` described by `r`, its primary key or a candidate key as `role`
+ * says, with the identity minted for it: refused when it names a field `r` lacks; where its index entry is
+ * unrepresentable, the key refused in `keys` (UnrepresentableKey), and owned all the same, so ownership goes on to meet
+ * every other such key.
  */
-const ownKey = (
+const ownKey = <Primary extends boolean, Named extends "primaryKey" | "key">(
 	keys: KeyLedger,
 	name: string,
 	r: RelationDesc & { readonly kind: "relation" },
 	keyFields: DeclaredKey,
-	primary: boolean,
+	role: { readonly primary: Primary; readonly named: Identity<Named> },
 	loc: SourceLoc
-): OwnedKey => {
+): OwnedKeyOf<Primary, Named> => {
 	const layout = keyLayout(
 		keyFields.map((field) => {
 			const decl = r.fields[field]
@@ -1231,7 +1239,7 @@ const ownKey = (
 			return { field, desc: decl.type }
 		})
 	)
-	const verdict = primary ? Result.flatMap(layout, primaryLayout) : layout
+	const verdict = role.primary ? Result.flatMap(layout, primaryLayout) : layout
 	if (!verdict.ok) {
 		keys.refuse({
 			at: loc,
@@ -1240,8 +1248,13 @@ const ownKey = (
 			fault: verdict.error
 		})
 	}
-	const named = primary ? identity.primaryKey(name) : identity.key(name, keyFields)
-	return { fields: keyFields, primary, named, constraint: identifierOf(named), loc }
+	return {
+		fields: keyFields,
+		primary: role.primary,
+		named: role.named,
+		constraint: identifierOf(role.named),
+		loc
+	}
 }
 
 /**
@@ -1377,7 +1390,7 @@ const requireRowOnly = (
 
 /** The candidate keys and row checks the statements state over one relation, in statement order. */
 interface RelationLaws {
-	readonly keys: ReadonlyArray<OwnedKey>
+	readonly keys: ReadonlyArray<OwnedKeyOf<false, "key">>
 	readonly checks: ReadonlyArray<OwnedCheck>
 }
 
@@ -2275,7 +2288,14 @@ class Owner {
 							? { kind: "projected" }
 							: {
 									kind: "candidate",
-									key: ownKey(this.#keys, d.side.relation, entry.desc, fields, false, d.loc)
+									key: ownKey(
+										this.#keys,
+										d.side.relation,
+										entry.desc,
+										fields,
+										{ primary: false, named: identity.key(d.side.relation, fields) },
+										d.loc
+									)
 								}
 				}
 			}
@@ -2482,7 +2502,7 @@ class Owner {
 	#ownRelations(
 		statements: ReadonlyArray<OwnedStatement>
 	): Readonly<Record<string, OwnedRelation>> {
-		const keys = new Map<string, Array<OwnedKey>>()
+		const keys = new Map<string, Array<OwnedKeyOf<false, "key">>>()
 		const checks = new Map<string, Array<OwnedCheck>>()
 		const add = <A>(by: Map<string, Array<A>>, relation: string, item: A): void => {
 			by.getOrInsertComputed(relation, () => []).push(item)
@@ -2644,7 +2664,7 @@ class Owner {
 			name,
 			r,
 			r.primaryKey,
-			true,
+			{ primary: true, named: identity.primaryKey(name) },
 			labeledChildLoc(entry.desc.loc, "primaryKey", `primary key of ${name}`)
 		)
 		return {

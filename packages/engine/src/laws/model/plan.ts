@@ -12,7 +12,9 @@ import { familyText, membersSelection } from "#compiler/analysis/theory/families
 import {
 	fieldDatum,
 	fixedSelection,
+	isRangeTerm,
 	type LawDetail,
+	type RangeTerm,
 	type ResolvedConjunct,
 	type ResolvedSelection,
 	type ResolvedSelector,
@@ -52,6 +54,7 @@ import {
 	descText,
 	type ExprDesc,
 	fieldTermsOf,
+	type TermDesc,
 	termText
 } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
@@ -70,13 +73,14 @@ import {
 	type FamilyKey,
 	familyKey,
 	isRangeField,
-	type KeyName,
+	type KeyNameOf,
 	type LawField,
 	type NativeColumn,
 	type RelationInfo,
 	sameNativeColumn,
 	scalarKeySet,
 	type RangeField,
+	type RangeKeySpec,
 	rangeKeySet,
 	type StoredDerivedRelation,
 	type TheoryRelation,
@@ -173,17 +177,33 @@ export type LawColumnPlan =
 export type DrawnStatement = Exclude<LawColumnStatement, { readonly kind: "constant" | "term" }>
 
 /** A column a planned native reads: a field, or a law column. */
-export type PlannedColumn =
-	| { readonly kind: "field"; readonly field: LawField }
-	| { readonly kind: "law"; readonly column: LawColumnPlan }
+export type PlannedColumn = FieldColumn | PlannedLawColumn
+
+/** A law column a planned native reads. */
+interface PlannedLawColumn {
+	readonly kind: "law"
+	readonly column: LawColumnPlan
+}
 
 /**
  * A column a side lowers to (`sideColumns`), which a containment's target is referenced at and a reverse probe reads: a
  * field, or the law column of a term under its side's selection.
  */
-type SideColumn =
-	| { readonly kind: "field"; readonly field: LawField }
-	| { readonly kind: "law"; readonly column: Extract<LawColumnPlan, { readonly kind: "term" }> }
+type SideColumn = FieldColumn | TermLawColumn
+
+/** The law column of a term over a field of type `F` under its side's selection (`termColumn`). */
+interface TermLawColumn<F extends LawField = LawField> {
+	readonly kind: "law"
+	readonly column: Extract<LawColumnPlan, { readonly kind: "term" }> & {
+		readonly term: { readonly column: F }
+	}
+}
+
+/**
+ * The column a planned range key or PERIOD reference compares by overlap (ir/law.ts NativeRangeColumn): a range field, or the
+ * law column of a range term under its side's selection.
+ */
+export type PlannedRangeColumn = FieldColumn<RangeField> | TermLawColumn<RangeField>
 
 /** Whether two selections are one, conjunct for conjunct in order, as a term's law column is known by its selection's
  * conjuncts (laws/model/model.ts lawColumnIdentity). */
@@ -395,7 +415,7 @@ const plannedReverse = (
 const plannedPeriodReverse = (
 	keys: KeyLedger,
 	scalars: ReadonlyArray<PlannedColumn>,
-	range: PlannedColumn,
+	range: PlannedRangeColumn,
 	subject: string,
 	loc: SourceLoc
 ): PlannedReverse => {
@@ -409,17 +429,11 @@ const plannedPeriodReverse = (
 			rangeEntry
 		)
 		if (proved.ok) {
-			return {
-				method: "gist",
-				columns: appendNonEmpty(
-					run.map((b) => b.column),
-					range
-				)
-			}
+			return { method: "gist", scalars: run.map((b) => b.column), range }
 		}
 	}
 	judge(keys, loc, subject, [plannedText(range)], gistEntry([], rangeEntry))
-	return { method: "gist", columns: [range] }
+	return { method: "gist", scalars: [], range }
 }
 
 /**
@@ -429,7 +443,7 @@ const plannedPeriodReverse = (
  */
 const plannedGist = (
 	scalars: ReadonlyArray<PlannedColumn>,
-	range: PlannedColumn
+	range: PlannedRangeColumn
 ): Result.Result<GistEntryBytes, KeyFault> => {
 	if (scalars.length + 1 > indexMaxKeys) {
 		return Result.err({ kind: "columns", limit: indexMaxKeys })
@@ -493,7 +507,7 @@ export type NativePlan =
 			readonly kind: "PrimaryKey"
 			readonly relation: RelationInfo
 			readonly columns: NonEmptyReadonlyArray<LawField>
-			readonly named: Identity<"primaryKey" | "key">
+			readonly named: Identity<"primaryKey">
 	  }
 	| {
 			/**
@@ -552,20 +566,16 @@ export type NativePlan =
 	| {
 			readonly kind: "WithoutOverlaps"
 			readonly relation: RelationInfo
-			readonly range: PlannedColumn
 			readonly key: PlannedRangeKey
-			/** The identity ownership named a declared range key's constraint by; undefined for a key over a projected side,
-			 * which the naming door names by its columns. */
-			readonly named: Identity<"primaryKey" | "key"> | undefined
 	  }
 	| {
 			readonly kind: "PeriodForeignKey"
 			readonly relation: RelationInfo
 			readonly columns: NonEmptyReadonlyArray<PlannedColumn>
-			readonly range: PlannedColumn
+			readonly range: PlannedRangeColumn
 			readonly target: RelationInfo
 			readonly targetColumns: NonEmptyReadonlyArray<PlannedColumn>
-			readonly targetRange: PlannedColumn
+			readonly targetRange: PlannedRangeColumn
 			/** The GiST index its reverse probe reads on its referencing side (`Reversed`). */
 			readonly reverse: PlannedReverse
 	  }
@@ -597,17 +607,32 @@ export const reverseIndexOf = (fk: Reversed): ReverseIndexPlan => ({
 })
 
 /**
- * The index of a reverse probe as planned (ir/law.ts ReverseIndexOn): a B-tree's or a GiST's over a run of its columns
- * chosen to fit its limit, or a hash index's, whose entry is a 4-byte hash code (`plannedReverse`).
+ * The index of a reverse probe as planned (ir/law.ts ReverseIndexOn): a B-tree's over a run of its columns, or a GiST's
+ * over a run of its scalar columns and then its range, chosen to fit its limit, or a hash index's, whose entry is a
+ * 4-byte hash code (`plannedReverse`, `plannedPeriodReverse`).
  */
 export type PlannedReverse =
-	| { readonly method: "btree" | "gist"; readonly columns: NonEmptyReadonlyArray<PlannedColumn> }
+	| { readonly method: "btree"; readonly columns: NonEmptyReadonlyArray<PlannedColumn> }
+	| {
+			readonly method: "gist"
+			readonly scalars: ReadonlyArray<PlannedColumn>
+			readonly range: PlannedRangeColumn
+	  }
 	| { readonly method: "hash"; readonly columns: readonly [PlannedColumn] }
 
-/** A range key's scalar columns as planned (ir/law.ts RangeKeyScalars). */
+/**
+ * A range key as planned (ir/law.ts RangeKeySpec): a primary key's, as the native holds it, or a candidate key's, its
+ * columns law columns where it is over a selected side, named by the identity ownership named it by; a key over a
+ * projected side has none, the naming door naming it by its columns.
+ */
 export type PlannedRangeKey =
-	| { readonly kind: "primary"; readonly scalars: NonEmptyReadonlyArray<PlannedColumn> }
-	| { readonly kind: "unique"; readonly scalars: ReadonlyArray<PlannedColumn> }
+	| Extract<RangeKeySpec, { readonly kind: "primary" }>
+	| {
+			readonly kind: "unique"
+			readonly scalars: ReadonlyArray<PlannedColumn>
+			readonly range: PlannedRangeColumn
+			readonly named: Identity<"key"> | undefined
+	  }
 
 /** The law column natives a list of planned columns reads, each once. */
 const lawColumns = (columns: ReadonlyArray<PlannedColumn>): ReadonlyArray<NativePlan> =>
@@ -630,12 +655,19 @@ const dependencies = (column: LawColumnPlan): ReadonlyArray<NativePlan> =>
  * column per selection its sides read, never one per term, and a write computes each selection once per row where it
  * would compute it once per term.
  */
-const sideColumns = (side: ResolvedSide): NonEmptyReadonlyArray<SideColumn> => {
+const sideColumns = (side: ResolvedSide): NonEmptyReadonlyArray<SideColumn> =>
+	mapNonEmpty(side.terms, sideColumnOf(side))
+
+/** The column a term of a side lowers to (`sideColumns`), a field of type `F`'s or the law column of the term. */
+type TermColumnOf = <F extends LawField>(
+	term: TermDesc & { readonly column: F }
+) => FieldColumn<F> | TermLawColumn<F>
+
+/** The column each term of `side` lowers to (`sideColumns`), its guard chosen once. */
+const sideColumnOf = (side: ResolvedSide): TermColumnOf => {
 	const relation = tableOf(side.rel)
 	const guarded = guardTerm(relation, side.terms)
-	return mapNonEmpty(side.terms, (term) =>
-		termColumn(relation, term, term === guarded ? side.selection : everyRow)
-	)
+	return (term) => termColumn(relation, term, term === guarded ? side.selection : everyRow)
 }
 
 /**
@@ -669,11 +701,11 @@ const keyColumn = (relation: RelationInfo, key: TargetKey, field: LawField): Sid
 }
 
 /** One term of a side over `relation` under `selection` as a column (`sideColumns`). */
-const termColumn = (
+const termColumn = <F extends LawField>(
 	relation: RelationInfo,
-	term: ResolvedTerm,
+	term: TermDesc & { readonly column: F },
 	selection: ResolvedSelection
-): SideColumn =>
+): FieldColumn<F> | TermLawColumn<F> =>
 	term.kind === "field" && selection.conjuncts.length === 0
 		? fieldColumn(term.column)
 		: { kind: "law", column: { kind: "term", relation, term, selection } }
@@ -714,13 +746,8 @@ const storedKey = (d: Extract<LawDetail, { readonly kind: "storedKey" }>): Nativ
 /** A primary key's native object as planned: a PRIMARY KEY, or a primary key WITHOUT OVERLAPS. */
 export type PrimaryKeyPlan =
 	| Extract<NativePlan, { readonly kind: "PrimaryKey" }>
-	| (Omit<Extract<NativePlan, { readonly kind: "WithoutOverlaps" }>, "range" | "key"> & {
-			readonly range: FieldColumn<RangeField>
-			readonly key: {
-				readonly kind: "primary"
-				readonly scalars: NonEmptyReadonlyArray<FieldColumn>
-			}
-			readonly named: Identity<"primaryKey" | "key">
+	| (Extract<NativePlan, { readonly kind: "WithoutOverlaps" }> & {
+			readonly key: Extract<RangeKeySpec, { readonly kind: "primary" }>
 	  })
 
 /**
@@ -730,7 +757,10 @@ export type PrimaryKeyPlan =
  * constraint being no primary key, it refused (KeyFault `rangeAlone`), and it is planned a PRIMARY KEY over the range all
  * the same, so the compile goes on to meet every other unrepresentable key.
  */
-export const primaryKeyPlan = (r: RelationInfo, key: KeyName): PrimaryKeyPlan => {
+export const primaryKeyPlan = (
+	r: RelationInfo,
+	key: KeyNameOf<true, "primaryKey">
+): PrimaryKeyPlan => {
 	const { fields, range, named } = key
 	const scalars = fields.filter((f) => f !== range)
 	if (range === undefined || !isNonEmpty(scalars)) {
@@ -739,9 +769,12 @@ export const primaryKeyPlan = (r: RelationInfo, key: KeyName): PrimaryKeyPlan =>
 	return {
 		kind: "WithoutOverlaps",
 		relation: r,
-		range: fieldColumn(range),
-		key: { kind: "primary", scalars: mapNonEmpty(scalars, (f) => fieldColumn(f)) },
-		named
+		key: {
+			kind: "primary",
+			scalars: mapNonEmpty(scalars, (f) => fieldColumn(f)),
+			range: fieldColumn(range),
+			named
+		}
 	}
 }
 
@@ -1944,8 +1977,8 @@ const rangeTermOf = (
 	keys: KeyLedger,
 	side: ResolvedSide,
 	loc: SourceLoc
-): ResolvedTerm | undefined => {
-	const ranges = side.terms.filter((t) => isRangeField(t.column))
+): RangeTerm | undefined => {
+	const ranges = side.terms.filter(isRangeTerm)
 	if (ranges.length > 1) {
 		judge(
 			keys,
@@ -2467,11 +2500,12 @@ export class Recognizer {
 		d: Extract<TheoryLaw["detail"], { readonly kind: "key" }>,
 		rel: RelationInfo
 	): ReadonlyArray<NativePlan> {
-		const { fields, range, primary, named } = d.key
-		if (primary) {
+		const key = d.key
+		if (key.primary) {
 			const generations = keyGenerationCheck(rel)
-			return [primaryKeyPlan(rel, d.key), ...(generations === undefined ? [] : [generations])]
+			return [primaryKeyPlan(rel, key), ...(generations === undefined ? [] : [generations])]
 		}
+		const { fields, range, named } = key
 		if (range === undefined) {
 			return [{ kind: "Unique", relation: rel, columns: mapNonEmpty(fields, fieldColumn) }]
 		}
@@ -2479,9 +2513,12 @@ export class Recognizer {
 			{
 				kind: "WithoutOverlaps",
 				relation: rel,
-				range: fieldColumn(range),
-				key: { kind: "unique", scalars: fields.filter((f) => f !== range).map(fieldColumn) },
-				named
+				key: {
+					kind: "unique",
+					scalars: fields.filter((f) => f !== range).map(fieldColumn),
+					range: fieldColumn(range),
+					named
+				}
 			}
 		]
 	}
@@ -2497,9 +2534,9 @@ export class Recognizer {
 			judgeEntry(this.keys, columns, subject, loc)
 			return [...lawColumns(columns), { kind: "Unique", relation, columns }]
 		}
-		const at = side.terms.indexOf(range)
-		const rangeColumn = defined(columns[at], `the column of the range term of ${side.relation}`)
-		const scalars = columns.filter((_, i) => i !== at)
+		const column = sideColumnOf(side)
+		const rangeColumn = column(range)
+		const scalars = side.terms.filter((t) => t !== range).map(column)
 		judge(
 			this.keys,
 			loc,
@@ -2512,9 +2549,7 @@ export class Recognizer {
 			{
 				kind: "WithoutOverlaps",
 				relation,
-				range: rangeColumn,
-				key: { kind: "unique", scalars },
-				named: undefined
+				key: { kind: "unique", scalars, range: rangeColumn, named: undefined }
 			}
 		]
 	}
@@ -2771,8 +2806,8 @@ export class Recognizer {
 	#coverage(
 		d: Extract<TheoryLaw["detail"], { readonly kind: "containment" }>,
 		pairing: {
-			readonly from: RangeField
-			readonly to: RangeField
+			readonly from: RangeTerm
+			readonly to: RangeTerm
 			readonly pair: (typeof d.pairs)[number]
 		},
 		loc: SourceLoc
@@ -2791,8 +2826,8 @@ export class Recognizer {
 		}
 		const sourceColumns = sideColumns(from)
 		const targetColumns = sideColumns(to)
-		const sourceRange = defined(sourceColumns[at], "a coverage source's range column")
-		const targetRange = defined(targetColumns[at], "a coverage target's range column")
+		const sourceRange = sideColumnOf(from)(pairing.from)
+		const targetRange = sideColumnOf(to)(pairing.to)
 		const sourceScalars = sourceColumns.filter((_, i) => i !== at)
 		const targetScalars = targetColumns.filter((_, i) => i !== at)
 		if (!isNonEmpty(sourceScalars) || !isNonEmpty(targetScalars)) {
@@ -2804,8 +2839,8 @@ export class Recognizer {
 		}
 		const toKey = rangeKeySet(
 			toRel.name,
-			to.terms.flatMap((t) => (t.column === pairing.to ? [] : [fieldColumn(t.column)])),
-			fieldColumn(pairing.to)
+			to.terms.flatMap((t) => (t.column === pairing.to.column ? [] : [fieldColumn(t.column)])),
+			fieldColumn(pairing.to.column)
 		)
 		const declared =
 			to.selection.conjuncts.length === 0 &&

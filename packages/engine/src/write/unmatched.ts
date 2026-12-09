@@ -30,7 +30,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
  */
 import { appendNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ConstraintName, RelationIdent, StoredRelationName } from "#compiler/core/ids.ts"
-import type { LawField, NativeColumn, TableRelation } from "#compiler/ir/law.ts"
+import type { LawField, NativeColumn, NativeRangeColumn, TableRelation } from "#compiler/ir/law.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { EmittedText, Expr, Select } from "#compiler/sql/ast.ts"
 import {
@@ -78,10 +78,10 @@ export type UnmatchedKey =
 			readonly kind: "PeriodForeignKey"
 			readonly relation: TableRelation
 			readonly columns: ReadonlyArray<NativeColumn>
-			readonly range: NativeColumn
+			readonly range: NativeRangeColumn
 			readonly target: TableRelation
 			readonly targetColumns: ReadonlyArray<NativeColumn>
-			readonly targetRange: NativeColumn
+			readonly targetRange: NativeRangeColumn
 	  }
 
 /** The alias of the unmatched row and of the target rows it is matched against. */

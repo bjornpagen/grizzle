@@ -324,6 +324,11 @@ export interface ContainmentPair {
 /** A term of a declared side, the handle of its field resolved: the field's own value, or its pred. */
 export type ResolvedTerm = TermDesc & { readonly column: LawField }
 
+/** A resolved term over a range field. */
+export type RangeTerm = TermDesc & { readonly column: RangeField }
+
+export const isRangeTerm = (t: ResolvedTerm): t is RangeTerm => isRangeField(t.column)
+
 /** A containment pair with its two terms resolved. */
 interface ResolvedPair {
 	readonly from: ResolvedTerm
@@ -620,11 +625,11 @@ export class KeptLaw {
 	}
 }
 
-/** The range pair of a coverage law: the pair, and the handles of its source and target ranges. */
+/** The range pair of a coverage law: the pair, and its source and target terms, each over a range field. */
 interface RangePair {
 	readonly pair: ResolvedPair
-	readonly from: RangeField
-	readonly to: RangeField
+	readonly from: RangeTerm
+	readonly to: RangeTerm
 }
 
 /**
@@ -1978,9 +1983,9 @@ export class Normalizer {
 		const range =
 			first?.from.kind === "field" &&
 			first.to.kind === "field" &&
-			isRangeField(first.from.column) &&
-			isRangeField(first.to.column)
-				? { pair: first, from: first.from.column, to: first.to.column }
+			isRangeTerm(first.from) &&
+			isRangeTerm(first.to)
+				? { pair: first, from: first.from, to: first.to }
 				: undefined
 		const ride: Ride | undefined =
 			range === undefined ? ridesOf(this.#families.values(), fromSide, toSide, resolved) : undefined
@@ -2770,7 +2775,7 @@ const coverageViolation = (
 		region,
 		b.rangeOp(
 			"range_contains",
-			rangePair.from.type.carrier,
+			rangePair.from.column.type.carrier,
 			b.col(region, packed.out),
 			b.col(region, range.left)
 		)

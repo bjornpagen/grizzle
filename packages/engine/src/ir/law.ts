@@ -1,5 +1,6 @@
 import { sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import {
+	appendNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -234,14 +235,24 @@ export const fieldNames = (fields: ReadonlyArray<LawField>): ReadonlyArray<strin
 	fields.map((f) => f.name)
 
 /**
- * A key ownership declared: the handles of its fields in key order, its range field if it has one (ownership refuses a
- * key of two), whether it is the primary key, and the identity its constraint is named by.
+ * A key ownership declared: the primary key, named by its relation's primary key identity, or a candidate key, named by
+ * its own key identity; a stored derived relation's proven key either way, named by its index's (identity.derivedKey).
  */
-export interface KeyName<Named extends "primaryKey" | "key" | "derivedKey" = "primaryKey" | "key"> {
+export type KeyName<Named extends "primaryKey" | "key" | "derivedKey" = "primaryKey" | "key"> =
+	| KeyNameOf<true, Exclude<Named, "key">>
+	| KeyNameOf<false, Exclude<Named, "primaryKey">>
+
+/**
+ * A key ownership declared (KeyName): the handles of its fields in key order, its range field if it has one (ownership
+ * refuses a key of two), whether it is the primary key, and the identity its constraint or index is named by.
+ */
+export interface KeyNameOf<
+	Primary extends boolean,
+	Named extends "primaryKey" | "key" | "derivedKey"
+> {
 	readonly fields: NonEmptyReadonlyArray<LawField>
 	readonly range: RangeField | undefined
-	readonly primary: boolean
-	/** A declared key's constraint, or a stored derived relation's proven key's index (identity.derivedKey). */
+	readonly primary: Primary
 	readonly named: Identity<Named>
 }
 
@@ -291,8 +302,11 @@ export type Inserts = "repeatable" | "race"
 /** An ordinary relation, the only kind a ChangeSet writes, with its installed table's identifier. */
 export interface RelationInfo extends StoredRelationOf<"relation">, TableRelation {
 	readonly name: StoredRelationName
-	/** The keys ownership declared on it, its primary key first. */
-	readonly keyNames: NonEmptyReadonlyArray<KeyName>
+	/** The keys ownership declared on it, its primary key first, then its candidate keys. */
+	readonly keyNames: readonly [
+		KeyNameOf<true, "primaryKey">,
+		...ReadonlyArray<KeyNameOf<false, "key">>
+	]
 	readonly inserts: Inserts
 	/**
 	 * Whether a write changes its rows in place, as ownership declared it (schema/own.ts): a mutable relation's put
@@ -519,12 +533,24 @@ export interface RowGuard {
 /**
  * A column a native object reads: a field of its relation, or a law column the law model adds to it (`LawColumn`).
  */
-export type NativeColumn = FieldColumn | { readonly kind: "law"; readonly column: ColumnIdent }
+export type NativeColumn = FieldColumn | LawColumnRef
+
+/**
+ * The native column a range key or a PERIOD reference compares by overlap: a range field, or the law column a selected
+ * side's range term is.
+ */
+export type NativeRangeColumn = FieldColumn<RangeField> | LawColumnRef
 
 /** A native column that is a field of its relation, of a field of type `F` (a range key's range column its RangeField). */
 export interface FieldColumn<F extends LawField = LawField> {
 	readonly kind: "field"
 	readonly field: F
+}
+
+/** A native column that is a law column the law model adds to its relation, by its identifier (`LawColumn`). */
+export interface LawColumnRef {
+	readonly kind: "law"
+	readonly column: ColumnIdent
 }
 
 /** The native column a field is. */
@@ -600,7 +626,7 @@ export const scalarKeySet = (relation: StoredRelationName, order: KeyOrder): Key
 export const rangeKeySet = (
 	relation: StoredRelationName,
 	scalars: ReadonlyArray<NativeColumn>,
-	range: NativeColumn
+	range: NativeRangeColumn
 ): KeyColumnSet => ({
 	kind: "range",
 	relation,
@@ -640,10 +666,12 @@ const sameKey = (a: KeyColumnSet, b: KeyColumnSet): boolean => sameOrder(keyTupl
  * The key ownership declared on `relation` whose KeyColumnSet is `key`: one at most, as ownership refuses a second key
  * over one set of fields (schema/own.ts distinctKeys).
  */
-export const declaredKeyOf = <Named extends "primaryKey" | "key" | "derivedKey">(
-	relation: LawRelation<Named> & { readonly name: StoredRelationName },
+export const declaredKeyOf = (
+	relation: LawRelation<"primaryKey" | "key" | "derivedKey"> & {
+		readonly name: StoredRelationName
+	},
 	key: KeyColumnSet
-): KeyName<Named> | undefined =>
+): KeyName<"primaryKey" | "key" | "derivedKey"> | undefined =>
 	relation.keyNames.find((k) => sameKey(declaredKeySet(relation.name, k), key))
 
 /**
@@ -864,7 +892,7 @@ type NativeBody =
 			readonly relation: TableRelation
 			readonly columns: NonEmptyReadonlyArray<LawField>
 			/** The identity ownership named the primary key's constraint by. */
-			readonly named: Identity<"primaryKey" | "key">
+			readonly named: Identity<"primaryKey">
 	  }
 	| {
 			/** A UNIQUE NULLS DISTINCT: a row any of whose columns is null is outside it. */
@@ -942,11 +970,7 @@ type NativeBody =
 	| {
 			readonly kind: "WithoutOverlaps"
 			readonly relation: TableRelation
-			/** The range compared by overlap: a range field, or the law column a selected side's range term is. */
-			readonly range: NativeColumn
-			readonly key: RangeKeyScalars
-			/** The identity ownership named the range key's constraint by. */
-			readonly named: Identity<"primaryKey" | "key">
+			readonly key: RangeKeySpec
 	  }
 	| {
 			/**
@@ -956,11 +980,10 @@ type NativeBody =
 			readonly kind: "PeriodForeignKey"
 			readonly relation: TableRelation
 			readonly columns: ReadonlyArray<NativeColumn>
-			/** The source's range: a range field, or the law column a selected side's range term is. */
-			readonly range: NativeColumn
+			readonly range: NativeRangeColumn
 			readonly target: TableRelation
 			readonly targetColumns: ReadonlyArray<NativeColumn>
-			readonly targetRange: NativeColumn
+			readonly targetRange: NativeRangeColumn
 			readonly deferrable: boolean
 	  }
 	| ({
@@ -971,13 +994,24 @@ type NativeBody =
 
 /**
  * The index a reverse probe reads by its method: a B-tree over a leading run of the referencing columns whose entry is
- * bounded, or a GiST over such a run ending in a PERIOD reference's range, PostgreSQL rechecking the other columns on
- * the rows it finds; or, where no run is bounded, a hash index on one column, whose entry is a 4-byte hash code and
- * which serves the probe's equality on it, PostgreSQL's hash index holding one column.
+ * bounded, or a GiST over such a run of a PERIOD reference's scalar columns and then its range, PostgreSQL rechecking
+ * the other columns on the rows it finds; or, where no run is bounded, a hash index on one column, whose entry is a
+ * 4-byte hash code and which serves the probe's equality on it, PostgreSQL's hash index holding one column.
  */
 type ReverseIndexOn =
-	| { readonly method: "btree" | "gist"; readonly columns: NonEmptyReadonlyArray<NativeColumn> }
+	| { readonly method: "btree"; readonly columns: NonEmptyReadonlyArray<NativeColumn> }
+	| {
+			readonly method: "gist"
+			readonly scalars: ReadonlyArray<NativeColumn>
+			readonly range: NativeRangeColumn
+	  }
 	| { readonly method: "hash"; readonly columns: readonly [NativeColumn] }
+
+/** The columns a reverse index holds, in key order: a GiST's scalar columns, then its range. */
+export const reverseColumns = (
+	index: NativeOf<"ReverseIndex">
+): NonEmptyReadonlyArray<NativeColumn> =>
+	index.method === "gist" ? appendNonEmpty(index.scalars, index.range) : index.columns
 
 /**
  * What a row CHECK enforces: a declared row check, its name and the identity ownership named its constraint by, or a
@@ -988,12 +1022,24 @@ type TableCheckOrigin =
 	| { readonly kind: "generated"; readonly law: LawId }
 
 /**
- * The scalar fields of a range key, compared for equality before its range: a primary key has one at least, since
- * PostgreSQL's PRIMARY KEY needs a column before WITHOUT OVERLAPS (42601); a candidate key may have none.
+ * A range key: its scalar columns, compared for equality before its range, which it compares by overlap, and the
+ * identity its constraint is named by. A primary key's are its own fields, ownership's primary key identity naming it,
+ * with one scalar at least, since PostgreSQL's PRIMARY KEY needs a column before WITHOUT OVERLAPS (42601). A candidate
+ * key may have none, and reads law columns where it is over a selected side, named by its key identity.
  */
-export type RangeKeyScalars =
-	| { readonly kind: "primary"; readonly scalars: NonEmptyReadonlyArray<NativeColumn> }
-	| { readonly kind: "unique"; readonly scalars: ReadonlyArray<NativeColumn> }
+export type RangeKeySpec =
+	| {
+			readonly kind: "primary"
+			readonly scalars: NonEmptyReadonlyArray<FieldColumn>
+			readonly range: FieldColumn<RangeField>
+			readonly named: Identity<"primaryKey">
+	  }
+	| {
+			readonly kind: "unique"
+			readonly scalars: ReadonlyArray<NativeColumn>
+			readonly range: NativeRangeColumn
+			readonly named: Identity<"key">
+	  }
 
 export type NativeObject = { readonly lawIds: NonEmptyReadonlyArray<LawId> } & NativeBody
 

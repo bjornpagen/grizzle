@@ -97,7 +97,7 @@ import {
 	type GenerationWriting,
 	headingColumns,
 	isRangeField,
-	type KeyName,
+	type KeyNameOf,
 	type LawField,
 	noDigests,
 	type RelationInfo,
@@ -137,7 +137,7 @@ import {
 	isOwnedLevelOf,
 	type Owned,
 	type OwnedEntry,
-	type OwnedKey,
+	type OwnedKeyOf,
 	type OwnedRelation,
 	type OwnedRole,
 	type OwnedWorldEntry,
@@ -1712,13 +1712,15 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		 * `unrepresentable`, KeyFault `ranges`), and its first stands as its range, so the compile goes on to meet every
 		 * other unrepresentable key.
 		 */
-		const keyName = (k: OwnedKey): KeyName => {
+		const keyName = <Primary extends boolean, Named extends "primaryKey" | "key">(
+			k: OwnedKeyOf<Primary, Named>
+		): KeyNameOf<Primary, Named> => {
 			const fields = keyedFields(k.fields)
 			const [range] = fields.filter(isRangeField)
 			return { fields, range, primary: k.primary, named: k.named }
 		}
 		const heading = sortNonEmpty(declared, byFieldName)
-		const candidates = r.keys.filter((k) => !k.primary)
+		const [primary, ...candidates] = r.keys
 		const keys = candidates.map((k) => k.fields)
 		const primaryFields = keyedFields(r.desc.primaryKey)
 		return {
@@ -1726,7 +1728,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			name,
 			ident: r.ident,
 			fields: declared,
-			keyNames: mapNonEmpty(r.keys, keyName),
+			keyNames: [keyName(primary), ...candidates.map(keyName)],
 			heading,
 			primaryKey: r.desc.primaryKey,
 			keys,
