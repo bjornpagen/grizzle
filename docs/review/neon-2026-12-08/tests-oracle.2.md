@@ -27,6 +27,8 @@ Call `tests-oracle.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
 
 > **Verdict: REJECTED**. Each side is read to one row past the reference's total (test/support/oracle/runner.ts:1024-1030, test/support/oracle/install/capture.ts:56-61), and compareRuns counts the rows each side repeats as well as the sets (test/support/oracle/compare.ts:309-337). A truncated over-delivery therefore still differs from the reference by pigeonhole; Neon's set-only premise is wrong. At `test/support/oracle/runner.ts:1024`.
 
+> **Status:** fixed with 06d627b2 — the pigeonhole holds wherever result rows are delivered rows, as the verdict reads, and every oracle case's are; it fails only for a part delivering a bytes column, one result row per chunk, which a bounded capture now refuses before its statement runs (runner.ts readable), naming the statement. Witness: test/unit/oracle-runner/bounded-capture.test.ts.
+
 2. **Premature `Scope` closure (use-after-release) of `seat.schema("oracle")` (`test/support/oracle/runner.ts`: `runNamed`)**
    - **Why it matters:** `options.schema.kind === "fresh"` runs `name: yield* Effect.scoped(seat.schema("oracle"))`, which acquires the scoped schema resource and **immediately closes its `Scope`**, executing any release/drop finalizers before `caseInstallation` or `inRolledBackTransaction` ever uses `placement.name`. If `seat.schema` releases a pooled name or drops a schema on scope exit, this is a use-after-release / wasted `CREATE`+`DROP` bug; if it has no cleanup, its signature lies by requiring `Scope`.
    - **Concrete change:** Scope the schema acquisition over the entire case lifecycle in `runNamed` (sharing the scope with `inRolledBackTransaction`):

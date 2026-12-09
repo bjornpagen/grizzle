@@ -205,3 +205,5 @@ Call `tests-oracle.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
     - **What it deletes and prevents:** Deletes `rosterCodecOf`, its `roster === undefined` guard, and its raw `throw new Error`. Makes requesting a roster codec for a non-roster scalar type a compile error.
 
 > **Verdict: REJECTED**. rosterCodecOf (test/support/oracle/runner.ts:606) is reached only for roster-carrier parameter types the generator draws, so its throw reports an impossible generator pairing, a defect, which a thrown Error is for in test support. Narrowing the parameter would move the same check to every caller for no reachable failure. At `test/support/oracle/runner.ts:606`.
+
+> **Status:** wrong — rosterCodecOf is reached only for the roster carriers the generator draws, so its throw names an impossible pairing, a defect, as the verdict reads; nothing changed.
