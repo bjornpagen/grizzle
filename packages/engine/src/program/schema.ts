@@ -75,7 +75,10 @@ import { type UnmatchedQuery, unmatchedQueryOf } from "#compiler/write/unmatched
  * (analysis/derived/world.ts). A program over a role's base runs on the role when the role holds every relation of its
  * base whole (a full role), by the level rule (levelSchema).
  */
-export interface SchemaArtifacts<S extends ParamSource = ParamSource> {
+export interface SchemaArtifacts<
+	S extends ParamSource = ParamSource,
+	W extends ArtifactsWorld = ArtifactsWorld
+> {
 	/**
 	 * Where the types its programs cast their parameters to come from (physical/install/plan.ts ParamSource), the plan's
 	 * own: only artifacts an installation stands behind (InstalledArtifacts) compile a program that runs.
@@ -89,7 +92,7 @@ export interface SchemaArtifacts<S extends ParamSource = ParamSource> {
 	/** The names a query reads its relations under: reality's own, or a role's views (roleReadNames). */
 	readonly reads: PhysicalNames
 	/** What the artifacts read as: reality, or a role with its checked schema and its installed names. */
-	readonly world: ArtifactsWorld
+	readonly world: W
 	readonly laws: LawModel
 	/**
 	 * Reality's checked schema, a role's base's for a role: it read every derived relation's definition when it was
@@ -134,16 +137,37 @@ export type InstalledArtifacts = SchemaArtifacts<InstalledSource>
  * roleWorldViews), computed once with the role's artifacts, which every statement of the role reads them by and the
  * installation creates them from.
  */
-export type ArtifactsWorld =
-	| { readonly kind: "reality" }
-	| {
-			readonly kind: "role"
-			/** The role as its installation names it (physical/ddl/names.ts NamedRole), its owned role its `owned`. */
-			readonly named: NamedRole
-			readonly checked: CheckedSchema<RoleWorld>
-			readonly names: WorldNames
-			readonly views: ReadonlyArray<WorldView>
-	  }
+export type ArtifactsWorld = RealityArtifactsWorld | RoleArtifactsWorld
+
+/** Reality as a compilation reads it: the base's own tables. */
+export interface RealityArtifactsWorld {
+	readonly kind: "reality"
+}
+
+/** A role over its base as a compilation reads it, with its checked schema, its installed names and its world views. */
+export interface RoleArtifactsWorld {
+	readonly kind: "role"
+	/** The role as its installation names it (physical/ddl/names.ts NamedRole), its owned role its `owned`. */
+	readonly named: NamedRole
+	readonly checked: CheckedSchema<RoleWorld>
+	readonly names: WorldNames
+	readonly views: ReadonlyArray<WorldView>
+}
+
+/**
+ * The artifacts of reality, an owned schema over its basis (baseArtifacts, plannedArtifacts): what every role over it
+ * reads through its views (roleArtifacts) and what a write or read over the base itself compiles against.
+ */
+export type RealityArtifacts<S extends ParamSource = ParamSource> = SchemaArtifacts<
+	S,
+	RealityArtifactsWorld
+>
+
+/** The artifacts of a role, its base's read through its views (roleArtifacts): what every program of it compiles over. */
+export type RoleArtifacts<S extends ParamSource = ParamSource> = SchemaArtifacts<
+	S,
+	RoleArtifactsWorld
+>
 
 interface SchemaArtifactOptions {
 	/**
@@ -306,11 +330,11 @@ export const plannedArtifacts = <S extends ParamSource>(
 	basis: PlanBasis,
 	params: S
 ): Result.Result<
-	{ readonly artifacts: SchemaArtifacts<S>; readonly facts: PlannedFacts },
+	{ readonly artifacts: RealityArtifacts<S>; readonly facts: PlannedFacts },
 	CompileError
 > =>
 	Result.map(planInstallation(basis, freshPlanSettings(basis.owned), params), (plan) => {
-		const artifacts: SchemaArtifacts<S> = {
+		const artifacts: RealityArtifacts<S> = {
 			params,
 			owned: plan.owned,
 			fingerprint: plan.owned.fingerprint,
@@ -340,10 +364,10 @@ export const plannedArtifacts = <S extends ParamSource>(
 export const baseArtifacts = <S extends ParamSource>(
 	basis: PlanBasis,
 	params: S
-): Result.Result<SchemaArtifacts<S>, CompileError> =>
+): Result.Result<RealityArtifacts<S>, CompileError> =>
 	Result.map(plannedArtifacts(basis, params), (planned) => planned.artifacts)
 
-const reality: ArtifactsWorld = Object.freeze({ kind: "reality" })
+const reality: RealityArtifactsWorld = Object.freeze({ kind: "reality" })
 
 /**
  * A role's artifacts, the role named under its base's installation (names.ts namedRole): its base's (baseArtifacts),
@@ -351,8 +375,8 @@ const reality: ArtifactsWorld = Object.freeze({ kind: "reality" })
  */
 export const roleArtifacts = <S extends ParamSource>(
 	named: NamedRole,
-	base: SchemaArtifacts<S>
-): Result.Result<SchemaArtifacts<S>, CompileError> => {
+	base: RealityArtifacts<S>
+): Result.Result<RoleArtifacts<S>, CompileError> => {
 	const role = named.owned
 	const read = checkedRole(base.checked, named)
 	if (!read.ok) {
@@ -375,7 +399,7 @@ export const roleArtifacts = <S extends ParamSource>(
 	if (!views.ok) {
 		return views
 	}
-	const artifacts: SchemaArtifacts<S> = {
+	const artifacts: RoleArtifacts<S> = {
 		...base,
 		reads: reads.value,
 		world: { kind: "role", named, checked: read.value.checked, names, views: views.value },

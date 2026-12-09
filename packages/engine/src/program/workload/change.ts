@@ -19,7 +19,12 @@ import type { ParamSource } from "#compiler/physical/install/plan.ts"
 import { levelSchema, type ParsedRole, parseOver } from "#compiler/program/input.ts"
 import type { ExtractNames } from "#compiler/program/isolation/extract.ts"
 import { compiledFacts, extractNames } from "#compiler/program/isolation/member-facts.ts"
-import { roleArtifacts, type SchemaArtifacts } from "#compiler/program/schema.ts"
+import {
+	type RealityArtifacts,
+	type RoleArtifacts,
+	roleArtifacts,
+	type SchemaArtifacts
+} from "#compiler/program/schema.ts"
 import type { PlannedFrontends } from "#compiler/program/workload/planned.ts"
 import { loginRole, programsOn } from "#compiler/program/workload/roles.ts"
 import type { ParsedWorkload, WorkloadProgram } from "#compiler/program/workload/value.ts"
@@ -142,7 +147,7 @@ export interface RoleMembers<S extends ParamSource, E> {
 	readonly input: ParsedRole
 	readonly named: NamedRole
 	/** Its base's artifacts over every relation, read through its views, as its login's (ChangeLogin `artifacts`). */
-	readonly artifacts: SchemaArtifacts<S>
+	readonly artifacts: RoleArtifacts<S>
 	/** The names its statements are read back by (member-facts.ts extractNames), its view's (RoleView). */
 	readonly names: ExtractNames
 	readonly members: ReadonlyMap<string, Variants<E>>
@@ -432,7 +437,7 @@ export interface ChangeLoginInput<S extends ParamSource = ParamSource> {
 	/** Its workloads, as its login admitted them (program/workload/login.ts loginWorkloads). */
 	readonly workload: ReadonlyArray<ParsedWorkload>
 	readonly named: NamedLogin
-	readonly artifacts: SchemaArtifacts<S>
+	readonly artifacts: RealityArtifacts<S>
 	/** Where its change members' readings of the clock count from: the transaction's for every served file `grizzle
 	 * generate` writes, a moved clock's for a test's (ir/clock.ts ClockSource). */
 	readonly clock: ClockSource
@@ -457,7 +462,7 @@ export interface ChangeLogin<S extends ParamSource = ParamSource> extends Change
  * (member-facts.ts extractNames). It reads neither the login's workloads nor its clock.
  */
 export interface RoleView<S extends ParamSource = ParamSource> {
-	readonly artifacts: SchemaArtifacts<S>
+	readonly artifacts: RoleArtifacts<S>
 	readonly names: ExtractNames
 }
 
@@ -469,10 +474,10 @@ export interface RoleView<S extends ParamSource = ParamSource> {
  * SnapshotCompiler), where each compile made every role's again.
  */
 export class RoleViews<S extends ParamSource = ParamSource> {
-	readonly artifacts: SchemaArtifacts<S>
+	readonly artifacts: RealityArtifacts<S>
 	readonly #views = new Map<NamedRole, Result.Result<RoleView<S>, CompileError>>()
 
-	constructor(artifacts: SchemaArtifacts<S>) {
+	constructor(artifacts: RealityArtifacts<S>) {
 		this.artifacts = artifacts
 	}
 
@@ -550,7 +555,7 @@ export const changeRefusals = <A>(answer: Result.Result<A, ChangeRefused>): Read
 export interface RoleBase<S extends ParamSource> {
 	readonly input: ParsedRole
 	readonly named: NamedRole
-	readonly artifacts: SchemaArtifacts<S>
+	readonly artifacts: RoleArtifacts<S>
 	readonly names: ExtractNames
 	readonly programs: ReadonlyArray<{
 		readonly name: string

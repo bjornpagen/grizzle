@@ -37,10 +37,9 @@ import {
 	CompileError,
 	defect,
 	Engine,
-	type InstalledArtifacts,
+	type RealityArtifacts,
 	type InstalledSource,
 	type LoginDesc,
-	malformedDescription,
 	type NamedLogin,
 	namedRole,
 	noServedTypes,
@@ -54,6 +53,7 @@ import {
 	type ParsedRole,
 	parseRole,
 	type QueryDesc,
+	type RoleArtifacts,
 	type SchemaArtifacts,
 	type ServedTypes,
 	silentPhases,
@@ -101,14 +101,6 @@ class WorkloadRefused extends Data.TaggedError("WorkloadRefused")<{
 }
 
 const loc = SourceLoc("login compile", [])
-
-/**
- * The PostgreSQL role a Db of the role the artifacts were compiled for enters, as the artifacts compiled for it name it
- * (physical/ddl/names.ts worldNames); undefined for artifacts of reality. Every session of a login's pool logs in as
- * the login's role, and each of a Db's transactions enters its own role's by its prologue.
- */
-const theoryRole = (artifacts: SchemaArtifacts): string | undefined =>
-	artifacts.world.kind === "role" ? artifacts.world.names.role : undefined
 
 /** A role's refusal of its own, before any program of it compiled. */
 const roleRefused =
@@ -194,7 +186,7 @@ export const builtLogin = (value: unknown): BuiltLogin | undefined => {
 export const artifactsOver = <S extends ParamSource>(
 	basis: PlanBasis,
 	params: S
-): Engine.Result<SchemaArtifacts<S>, CompileError> => baseArtifacts(basis, params)
+): Engine.Result<RealityArtifacts<S>, CompileError> => baseArtifacts(basis, params)
 
 /**
  * The plan's basis of a login's base (physical/install/plan.ts PlanBasis), its law model compiled under the
@@ -241,10 +233,10 @@ export const artifactsUnder = (
 	derived: CompileFacts & Pick<PlannedFacts, "params">,
 	reading: RealityReading,
 	served: ReadonlySet<QueryDesc>
-): Engine.Result<InstalledArtifacts, CompileError> =>
+): Engine.Result<RealityArtifacts<InstalledSource>, CompileError> =>
 	Engine.flatMap(
 		basisUnder(base, codes, derived, reading, served),
-		(basis): Engine.Result<InstalledArtifacts, CompileError> =>
+		(basis): Engine.Result<RealityArtifacts<InstalledSource>, CompileError> =>
 			artifactsOver(basis, { kind: "recorded", installed: derived.params })
 	)
 
@@ -384,10 +376,9 @@ const compileRoleWorkload = (
  * with its codec under the installation's codes: a domain or roster a context names is the base's.
  */
 const typedContexts = (
-	artifacts: SchemaArtifacts
+	artifacts: RoleArtifacts
 ): Engine.Result<ReadonlyArray<TypedContext>, CompileError> => {
-	const world = artifacts.world
-	const contexts = world.kind === "role" ? Rec.values(world.named.owned.contexts) : []
+	const contexts = Rec.values(artifacts.world.named.owned.contexts)
 	const checked = artifacts.checked
 	return catchRefusal(() =>
 		Arr.map(contexts, (context) =>
@@ -409,7 +400,7 @@ export interface LayerRole {
 	/** The role value, parsed where its login was read among it (served/role.ts RoleContext `schema`). */
 	readonly schema: ParsedRole
 	/** The role's artifacts, its base's read through its views, as the login's change compile read them. */
-	readonly artifacts: InstalledArtifacts
+	readonly artifacts: RoleArtifacts<InstalledSource>
 	/** The index each read of the role's programs reaches through, as the snapshot's installation resolves it. */
 	readonly resolve: IndexResolver
 	/** The role's installed PostgreSQL role, which a Db of it enters. */
@@ -436,10 +427,12 @@ const layerRole = (
 	Effect.gen(function* () {
 		const refused = roleRefused(name)
 		const { input, artifacts } = changes
-		const theory = theoryRole(artifacts)
-		if (theory === undefined) {
-			return yield* refused(malformedDescription(loc, "a login's role built by role(...)"))
-		}
+		/**
+		 * The PostgreSQL role a Db of the role enters, as its artifacts name it (physical/ddl/names.ts worldNames): every
+		 * session of a login's pool logs in as the login's role, and each of a Db's transactions enters its own role's
+		 * by its prologue.
+		 */
+		const theory = artifacts.world.names.role
 		const contexts = yield* Effect.mapError(fromEngine(typedContexts(artifacts)), refused)
 		const forms = compileRoleWorkload(input, changes, reads, workload)
 		return { schema: input, artifacts, resolve, theory, contexts, workload: forms }
@@ -475,7 +468,7 @@ export const namedLoginOver = (
 export const loginChangesOver = <S extends ParamSource>(
 	login: LoginInput,
 	named: NamedLogin,
-	artifacts: SchemaArtifacts<S>,
+	artifacts: RealityArtifacts<S>,
 	installation: BorrowInstallation,
 	clock: ClockSource,
 	views: RoleViews<S>
@@ -553,7 +546,7 @@ export const rankedOver = <S extends ParamSource>(
 export const loginReadsOver = (
 	login: LoginInput,
 	roles: ReadonlyMap<string, ServableRole<InstalledSource>>,
-	artifacts: InstalledArtifacts,
+	artifacts: RealityArtifacts<InstalledSource>,
 	clock: ClockSource,
 	readers: RoleReaders
 ): Effect.Effect<ReadonlyMap<string, RoleReads>, WorkloadRefused> =>

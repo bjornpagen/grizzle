@@ -187,6 +187,8 @@ export {
 	type Raisable,
 	raisableOf,
 	roleArtifacts,
+	type RealityArtifacts,
+	type RoleArtifacts,
 	type SchemaArtifacts,
 	unmatchedOf
 } from "#compiler/program/schema.ts"

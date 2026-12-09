@@ -25,7 +25,7 @@ import {
 } from "#compiler/plan/change.ts"
 import {
 	type CompileError,
-	type InstalledArtifacts,
+	type RealityArtifacts,
 	transactionClock
 } from "#compiler/plan/common.ts"
 import { type IndexResolver, RoleReaders } from "#compiler/plan/read.ts"
@@ -149,7 +149,7 @@ export const compileCaseDeadline = 600_000
  */
 export const ownCompile = (
 	input: ServedInput,
-	artifacts: InstalledArtifacts,
+	artifacts: RealityArtifacts<InstalledSource>,
 	resolve: IndexResolver
 ): Effect.Effect<ReadonlyArray<LayerRole>, CompileError> =>
 	Effect.gen(function* () {

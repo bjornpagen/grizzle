@@ -31,7 +31,7 @@ import {
 	type ClockSource,
 	type CompileError,
 	Engine,
-	type InstalledArtifacts,
+	type RealityArtifacts,
 	type InstalledSource,
 	type NamedLogin,
 	once,
@@ -167,7 +167,7 @@ const servedOf = (
  * artifacts, and the declared names of the relations the login's programs read and write (login.ts workloadReach).
  */
 interface CompiledOver {
-	readonly artifacts: InstalledArtifacts
+	readonly artifacts: RealityArtifacts<InstalledSource>
 	readonly footprint: ReadonlySet<string>
 }
 
@@ -278,7 +278,7 @@ export const servedEntryOf = Effect.fn("servedEntryOf")(function* (compiled: Com
 export const servedEntry = (
 	login: ServedInput,
 	snapshot: DecodedSnapshot,
-	artifacts: InstalledArtifacts,
+	artifacts: RealityArtifacts<InstalledSource>,
 	changes: ReadonlyMap<string, ServableRole<InstalledSource>>,
 	reads: ReadonlyMap<string, RoleReads>,
 	footprints: ProgramFootprints
@@ -310,7 +310,7 @@ interface ImportsOver {
 	readonly served: ReadonlySet<QueryDesc>
 	readonly over: Engine.Result<
 		{
-			readonly artifacts: InstalledArtifacts
+			readonly artifacts: RealityArtifacts<InstalledSource>
 			readonly named: Engine.Result<NamedLogin, ChangeRefused>
 			readonly installation: BorrowInstallation
 			readonly views: RoleViews<InstalledSource>

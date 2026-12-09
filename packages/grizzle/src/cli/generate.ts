@@ -80,7 +80,7 @@ import {
 	sameLevel,
 	transactionClock,
 	unrepresentableKeys,
-	type InstalledArtifacts,
+	type RealityArtifacts,
 	type QueryDesc,
 	type SchemaArtifacts,
 	type SchemaContent,
@@ -333,7 +333,7 @@ type StagedDraft = (
  * workloads, by name, the plan's (WorkloadFootprints).
  */
 interface PlannedLogin {
-	readonly artifacts: InstalledArtifacts
+	readonly artifacts: RealityArtifacts<InstalledSource>
 	readonly roles: ReadonlyMap<string, ServableRole<InstalledSource>>
 	readonly reads: ReadonlyMap<string, RoleReads>
 	readonly footprints: ProgramFootprints
@@ -526,7 +526,7 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 			}
 		)
 	)
-	const artifactsOf = (l: (typeof logins)[number]): InstalledArtifacts => {
+	const artifactsOf = (l: (typeof logins)[number]): RealityArtifacts<InstalledSource> => {
 		if (sameLevel(l.login.base.content, schema.schema.content)) {
 			return servedArtifacts
 		}

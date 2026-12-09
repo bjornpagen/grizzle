@@ -13,7 +13,12 @@ import {
 } from "#compiler/lower/shapes/page/compile.ts"
 import { type CheckedRead, readBinding } from "#compiler/program/compile.ts"
 import type { BuiltQuery, ParsedRole } from "#compiler/program/input.ts"
-import { roleArtifacts, type SchemaArtifacts } from "#compiler/program/schema.ts"
+import {
+	type RealityArtifacts,
+	type RoleArtifacts,
+	roleArtifacts,
+	type SchemaArtifacts
+} from "#compiler/program/schema.ts"
 import { pagePlans, readPlans } from "#compiler/program/served.ts"
 import {
 	type CompiledTemplate,
@@ -176,7 +181,7 @@ const readerRoles = new WeakMap<OwnedRole, OwnedRole>()
  */
 interface RoleReader {
 	readonly content: ReaderContent
-	readonly artifacts: () => Result.Result<SchemaArtifacts, CompileError>
+	readonly artifacts: () => Result.Result<RoleArtifacts, CompileError>
 }
 
 /**
@@ -187,10 +192,10 @@ interface RoleReader {
  * SnapshotCompiler).
  */
 export class RoleReaders {
-	readonly #readers = new Map<SchemaArtifacts, Array<RoleReader>>()
+	readonly #readers = new Map<RealityArtifacts, Array<RoleReader>>()
 
 	/** The reader of `role` over its login's artifacts `base`: the one of its content, made at its first role. */
-	readerOf(role: ServableRole, base: SchemaArtifacts): RoleReader {
+	readerOf(role: ServableRole, base: RealityArtifacts): RoleReader {
 		const content = readerContent(role)
 		const readers = this.#readers.getOrInsertComputed(base, () => [])
 		const known = readers.find((r) => sameContent(r.content, content))
@@ -346,7 +351,7 @@ export const loginReads = (
 	workload: ReadonlyArray<ParsedWorkload>,
 	roles: ReadonlyMap<string, ServableRole>,
 	clock: ClockSource,
-	base: SchemaArtifacts,
+	base: RealityArtifacts,
 	compiles: ReadCompiles,
 	login: string,
 	planned: PlannedFrontends

@@ -571,11 +571,8 @@ const servedWorldViews = (
 			)
 			return [...roles]
 				.toSorted(([a], [b]) => compareStrings(a, b))
-				.flatMap(([role, r]): ReadonlyArray<RoleWorldViews> => {
+				.map(([role, r]): RoleWorldViews => {
 					const world = r.artifacts.world
-					if (world.kind !== "role") {
-						return []
-					}
 					/** Each view's instances its programs read, from its second, as far as the next is read. */
 					const instances = world.views.flatMap((view) => {
 						const out: Array<ObjectName> = []
@@ -584,7 +581,7 @@ const servedWorldViews = (
 						}
 						return out
 					})
-					return [{ login, role, views: world.views, instances }]
+					return { login, role, views: world.views, instances }
 				})
 		})
 
