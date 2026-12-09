@@ -291,6 +291,12 @@ const locate = (resolution: Resolution, key: string): Option.Option<Located> => 
 	)
 }
 
+/**
+ * An operation as assembly reads it. `pointer` and `tokens` are where its object stands, the end of its path item's
+ * reference chain, which every use of a shared path item reads alike; `site` is its use site under `/paths` (the path
+ * key, then its method or `additionalOperations` entry), unique to it, which is its origin and where its own refusals
+ * stand.
+ */
 interface RawOperation {
 	readonly additional: boolean
 	readonly fields: OperationFields
@@ -299,6 +305,7 @@ interface RawOperation {
 	readonly node: JsonObject
 	readonly path: PathTemplate
 	readonly pointer: JsonPointer
+	readonly site: JsonPointer
 	readonly tokens: ReadonlyArray<string>
 }
 
@@ -306,7 +313,7 @@ const operationsOfItem = (
 	resolution: Resolution,
 	path: PathTemplate,
 	item: PathItem
-): readonly RawOperation[] => {
+): readonly Omit<RawOperation, "site">[] => {
 	const members = new Set(methodMembers(resolution.line))
 	const fixed = Arr.map(
 		Arr.filter(Record.keys(item.node), (name) => members.has(name)),
@@ -321,7 +328,7 @@ const operationsOfItem = (
 		})
 	)
 
-	return Arr.flatMap([...fixed, ...extra], (entry): readonly RawOperation[] => {
+	return Arr.flatMap([...fixed, ...extra], (entry): readonly Omit<RawOperation, "site">[] => {
 		const tokens = entry.additional
 			? [...item.tokens, "additionalOperations", entry.name]
 			: [...item.tokens, entry.name]
@@ -351,13 +358,12 @@ const operationsOfItem = (
  * An operation's use site under `/paths`: the path key, then the method or its
  * `additionalOperations` entry. Unlike `pointer`, it is unique when path items share a target.
  */
-const useSite = (key: string, raw: RawOperation): string => {
-	const item = childPointer("/paths", key)
-
-	return raw.additional
-		? childPointer(childPointer(item, "additionalOperations"), raw.method)
-		: childPointer(item, Str.toLowerCase(raw.method))
-}
+const useSite = (key: string, raw: Omit<RawOperation, "site">): JsonPointer =>
+	formatPointer(
+		raw.additional
+			? ["paths", key, "additionalOperations", raw.method]
+			: ["paths", key, Str.toLowerCase(raw.method)]
+	)
 
 /**
  * The entry document's operations in canonical order (design 3.7): every operation sits in the
@@ -382,18 +388,15 @@ const rawOperations = (
 			return []
 		}
 
-		return Arr.map(operationsOfItem(resolution, path.value, item.value), (raw) => ({
-			raw,
+		return Arr.map(operationsOfItem(resolution, path.value, item.value), (raw): RawOperation => ({
+			...raw,
 			site: useSite(key, raw)
 		}))
 	})
 
-	return Arr.map(
-		Arr.sort(
-			sited,
-			Order.mapInput(pointerOrder, (entry: { readonly site: string }) => entry.site)
-		),
-		(entry) => entry.raw
+	return Arr.sort(
+		sited,
+		Order.mapInput(pointerOrder, (raw: RawOperation) => raw.site)
 	)
 }
 
@@ -551,34 +554,36 @@ const withFormRules = Effect.fnUntraced(function* withFormRules(
 })
 
 /**
- * One merged entry's outcome, read through the shared cache: a path item parameter is the item's
- * element, not one operation's, so it is read once.
+ * One merged entry's outcome. A path item parameter is the item's element, not one operation's, so it is read once,
+ * through the shared cache by its pointer; an operation's own parameter names its operation, so it is read for each
+ * operation, even where operations share their object through a path item `$ref`.
  */
 const parameterOutcome = Effect.fnUntraced(function* parameterOutcome(
 	shared: Shared,
 	raw: RawOperation,
 	entry: ParameterEntry
 ): Effect.fn.Return<ParameterOutcome, BodyNotReadable | ParameterNotReadable> {
-	const site: ParameterSite =
-		entry.level === "operation"
-			? {
-					nonStandard: shared.context.config.nonStandard,
-					openapi: shared.context.openapi,
-					operation: operationInfo(raw),
-					pointer: entry.pointer
-				}
-			: {
-					nonStandard: shared.context.config.nonStandard,
-					openapi: shared.context.openapi,
-					pointer: entry.pointer
-				}
+	const { nonStandard } = shared.context.config
+	const { openapi } = shared.context
+	const read = (site: ParameterSite) =>
+		Effect.flatMap(normalizeParameter(shared.resolution, site), (normalized) =>
+			withFormRules(shared, site, normalized)
+		)
+	if (entry.level === "operation") {
+		return yield* read({
+			nonStandard,
+			openapi,
+			operation: operationInfo(raw),
+			pointer: entry.pointer
+		})
+	}
+
 	const cached = shared.cache.get(entry.pointer)
 	if (cached !== undefined) {
 		return cached
 	}
 
-	const normalized = yield* normalizeParameter(shared.resolution, site)
-	const outcome = yield* withFormRules(shared, site, normalized)
+	const outcome = yield* read({ nonStandard, openapi, pointer: entry.pointer })
 	shared.cache.set(entry.pointer, outcome)
 
 	return outcome
@@ -943,7 +948,7 @@ const assembleOne = Effect.fnUntraced(function* assembleOne(
 	)
 	const policy = yield* normalizeSecurityPolicy(resolution, shared.schemes, Option.some(raw.tokens))
 	const servers = effectiveServersOf(shared, raw)
-	const site = { operation: operationInfo(raw), pointer: raw.pointer }
+	const site = { operation: operationInfo(raw), pointer: raw.site }
 	const naming = namingOf(raw)
 	const namingNotices = yield* Effect.forEach(naming.notices, (found) =>
 		diagnose(shared, found.code, { operation: site.operation, pointer: found.pointer }, [])
@@ -1001,7 +1006,7 @@ const assembleOne = Effect.fnUntraced(function* assembleOne(
 		key: { method: raw.method, path: raw.path },
 		...(Option.isSome(naming.value) ? { naming: naming.value.value } : {}),
 		...(Option.isSome(operationId) ? { operationId: operationId.value } : {}),
-		origin: { document: resolution.document, pointer: raw.pointer },
+		origin: { document: resolution.document, pointer: raw.site },
 		parameters: parameters.parameters,
 		responses: responses.responses,
 		rows: rowsOf(shared, raw, merged, { body: body.body, declared: policy.policy.declared }),
