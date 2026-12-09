@@ -3176,7 +3176,11 @@ const isInt4Constant = (text: string): boolean => {
 	return BigInt(text) <= integerRanges.int4[1]
 }
 
-/** Words that introduce a statement whose syntax requires bare strings in fixed places, or column NOT NULL. */
+/**
+ * What a statement the text audit reads is: one its first words introduce, whose syntax requires bare strings in fixed
+ * places, or column NOT NULL; any other SQL statement; or a PL/pgSQL body's statements, which its caller does not split
+ * (`TextAuditor.plBody`), read as one, where a RAISE's format, a session table's NOT NULL and a CASE statement stand.
+ */
 type StatementShape =
 	| "createTable"
 	| "alterTable"
@@ -3186,8 +3190,10 @@ type StatementShape =
 	| "do"
 	| "comment"
 	| "other"
+	| "plBody"
 
-const statementShape = (tokens: ReadonlyArray<Token>): StatementShape => {
+/** The shape of a SQL statement a script holds, by its first words (`StatementShape`). */
+const statementShape = (tokens: ReadonlyArray<Token>): Exclude<StatementShape, "plBody"> => {
 	const w = (i: number): string | undefined => {
 		const t = tokens[i]
 		return t?.kind === "word" ? t.upper : undefined
@@ -3350,9 +3356,9 @@ const isSessionTableNotNull = (
 	tokens: ReadonlyArray<Token>,
 	depths: ReadonlyArray<number>,
 	i: number,
-	pl: boolean
+	shape: StatementShape
 ): boolean => {
-	if (!pl || !isWord(tokens[i - 1], "NOT")) {
+	if (shape !== "plBody" || !isWord(tokens[i - 1], "NOT")) {
 		return false
 	}
 	const level = (depths[i] ?? 0) - 1
@@ -3434,19 +3440,61 @@ const parenDepths = (tokens: ReadonlyArray<Token>): ReadonlyArray<number> => {
 }
 
 /**
- * An open CASE: a PL/pgSQL CASE statement or a CASE expression, whether its ELSE was met, where it starts, whether it
- * opens a column's generation `GENERATED ALWAYS AS (CASE`, and how many WHENs it has met.
+ * Where a guarded term stands (`guardedTermsOf`), the one CASE without ELSE a statement prints: a column's partial
+ * generation as CREATE TABLE and ADD COLUMN write it, `GENERATED ALWAYS AS (CASE WHEN φ THEN t END) STORED`, or as ALTER
+ * COLUMN ... SET EXPRESSION AS (CASE WHEN φ THEN t END) re-expresses it, its action the statement's last or followed by
+ * another (sql/print.ts printStoredGeneration).
  */
-interface CaseFrame {
-	readonly statement: boolean
-	readonly elseSeen: boolean
-	readonly start: number
-	readonly generation: boolean
-	readonly whens: number
-}
+type GuardedForm = "generated" | "setExpression"
+
+/**
+ * An open CASE: a PL/pgSQL CASE statement, which END CASE closes; a CASE expression, where it starts and whether its
+ * ELSE was met; or a guarded term's candidate, a CASE opening a generation (`GuardedForm`), at the index of its CASE
+ * token, which keeps the term's shape while its one WHEN is the token after its CASE, a searched CASE's: an ELSE, or a
+ * WHEN anywhere else, a simple CASE's after its operand or a second, makes it a CASE expression.
+ */
+type CaseFrame =
+	| { readonly kind: "statement" }
+	| { readonly kind: "expr"; readonly start: number; readonly elseSeen: boolean }
+	| {
+			readonly kind: "guarded"
+			readonly start: number
+			readonly at: number
+			readonly form: GuardedForm
+	  }
 
 /** The CASEs open at a token, innermost last; each statement starts with none. */
 type OpenCases = ReadonlyArray<CaseFrame>
+
+/** The generation a CASE at `i` opens (`GuardedForm`): one after `GENERATED ALWAYS AS (` or `SET EXPRESSION AS (`. */
+const generationOpened = (tokens: ReadonlyArray<Token>, i: number): Option.Option<GuardedForm> => {
+	if (!isPunct(tokens[i - 1], "(") || !isWord(tokens[i - 2], "AS")) {
+		return Option.none()
+	}
+	if (isWord(tokens[i - 3], "ALWAYS") && isWord(tokens[i - 4], "GENERATED")) {
+		return Option.some("generated")
+	}
+	return isWord(tokens[i - 3], "EXPRESSION") && isWord(tokens[i - 4], "SET")
+		? Option.some("setExpression")
+		: Option.none()
+}
+
+/**
+ * Whether the END at `i` closes a guarded term of form `form`, the generation's parenthesis right after it: a STORED
+ * after that, or for SET EXPRESSION the statement's end or the comma before its next action.
+ */
+const closesGuardedTerm = (tokens: ReadonlyArray<Token>, i: number, form: GuardedForm): boolean => {
+	if (!isPunct(tokens[i + 1], ")")) {
+		return false
+	}
+	const after = tokens[i + 2]
+	switch (form) {
+		case "generated":
+			return isWord(after, "STORED")
+		case "setExpression":
+			return after === undefined || isPunct(after, ",")
+	}
+}
 
 class TextAuditor {
 	readonly violations: Array<SqlViolation> = []
@@ -3476,7 +3524,8 @@ class TextAuditor {
 	}
 
 	/**
-	 * One statement's tokens. `pl` marks a PL/pgSQL body, where SQL statements are not split by the caller.
+	 * One statement's tokens, of shape `shape`: a SQL statement's (`statementShape`), or a PL/pgSQL body's, whose SQL
+	 * statements its caller does not split.
 	 *
 	 * RENAME VALUE '<label>' TO '<label>'.
 	 *
@@ -3491,16 +3540,20 @@ class TextAuditor {
 	 *
 	 * A column wildcard: after SELECT, DISTINCT, ALL, RETURNING, ",", "." or "(" other than count(*).
 	 */
-	statement(tokens: ReadonlyArray<Token>, pl: boolean): void {
-		const shape: StatementShape = pl ? "other" : statementShape(tokens)
+	statement(tokens: ReadonlyArray<Token>, shape: StatementShape): void {
 		const depths = parenDepths(tokens)
 		let cases: OpenCases = []
 		for (const [i, t] of tokens.entries()) {
-			cases = this.token(tokens, depths, i, t, shape, pl, cases)
+			cases = this.token(tokens, depths, i, t, shape, cases)
 		}
 		for (const frame of cases) {
-			if (!frame.statement) {
-				this.report("caseWithoutElse", frame.start, "an unterminated CASE")
+			switch (frame.kind) {
+				case "statement":
+					break
+				case "expr":
+				case "guarded":
+					this.report("caseWithoutElse", frame.start, "an unterminated CASE")
+					break
 			}
 		}
 	}
@@ -3512,14 +3565,13 @@ class TextAuditor {
 		i: number,
 		t: Token,
 		shape: StatementShape,
-		pl: boolean,
 		cases: OpenCases
 	): OpenCases {
 		const prev = tokens[i - 1]
 		const next = tokens[i + 1]
 		switch (t.kind) {
 			case "word":
-				return this.word(tokens, depths, i, t, shape, pl, cases)
+				return this.word(tokens, depths, i, t, shape, cases)
 			case "param":
 				if (!isPunct(next, "::")) {
 					this.report("uncastParam", t.start, `$${t.index} is not cast`)
@@ -3548,7 +3600,7 @@ class TextAuditor {
 					break
 				}
 				if (
-					pl &&
+					shape === "plBody" &&
 					(isWord(prev, "RAISE") ||
 						(prev?.kind === "word" &&
 							raiseLevels.has(prev.upper) &&
@@ -3625,7 +3677,7 @@ class TextAuditor {
 			return
 		}
 		const inner = new TextAuditor(this.base + t.bodyStart, 0)
-		inner.statement(body.tokens, true)
+		inner.statement(body.tokens, "plBody")
 		appendAll(this.violations, inner.violations)
 	}
 
@@ -3642,8 +3694,9 @@ class TextAuditor {
 	 * The CASE of END CASE closes a statement; it opens nothing.
 	 *
 	 * A CASE expression without ELSE yields NULL when no branch matches. The one CASE without ELSE is a law column's
-	 * guarded term, `GENERATED ALWAYS AS (CASE WHEN φ THEN t END) STORED`, whose NULL outside φ is the column's
-	 * design: a key over it holds apart only the rows φ selects, and a reference out of it binds only those.
+	 * guarded term (`GuardedForm`), `GENERATED ALWAYS AS (CASE WHEN φ THEN t END) STORED` or its SET EXPRESSION, a
+	 * searched CASE of one WHEN, whose NULL outside φ is the column's design: a key over it holds apart only the rows φ
+	 * selects, and a reference out of it binds only those. A simple CASE, `CASE x WHEN ...`, is no guarded term.
 	 */
 	word(
 		tokens: ReadonlyArray<Token>,
@@ -3651,7 +3704,6 @@ class TextAuditor {
 		i: number,
 		t: Extract<Token, { kind: "word" }>,
 		shape: StatementShape,
-		pl: boolean,
 		cases: OpenCases
 	): OpenCases {
 		const prev = tokens[i - 1]
@@ -3660,7 +3712,7 @@ class TextAuditor {
 			case "NULL":
 				if (
 					!isColumnNotNull(tokens, depths, i, shape) &&
-					!isSessionTableNotNull(tokens, depths, i, pl) &&
+					!isSessionTableNotNull(tokens, depths, i, shape) &&
 					!isDomainNullTest(tokens, i, shape)
 				) {
 					this.report("null", t.start, "NULL")
@@ -3756,52 +3808,64 @@ class TextAuditor {
 				 * A PL/pgSQL CASE statement starts a statement; inside a CASE expression every CASE is an expression.
 				 */
 				const statement =
-					pl &&
-					Option.match(Arr.last(cases), { onNone: () => true, onSome: (top) => top.statement }) &&
+					shape === "plBody" &&
+					Option.match(Arr.last(cases), {
+						onNone: () => true,
+						onSome: (top) => top.kind === "statement"
+					}) &&
 					(prev === undefined ||
 						isPunct(prev, ";") ||
 						(prev.kind === "word" && statementStarters.has(prev.upper)))
-				const generation =
-					isPunct(prev, "(") &&
-					isWord(tokens[i - 2], "AS") &&
-					isWord(tokens[i - 3], "ALWAYS") &&
-					isWord(tokens[i - 4], "GENERATED")
-				return Arr.append(cases, {
-					statement,
-					elseSeen: false,
-					start: t.start,
-					generation,
-					whens: 0
-				})
+				if (statement) {
+					return Arr.append(cases, { kind: "statement" })
+				}
+				return Arr.append(
+					cases,
+					Option.match(generationOpened(tokens, i), {
+						onNone: (): CaseFrame => ({ kind: "expr", start: t.start, elseSeen: false }),
+						onSome: (f): CaseFrame => ({ kind: "guarded", start: t.start, at: i, form: f })
+					})
+				)
 			}
 			case "WHEN":
 				return Arr.matchRight(cases, {
 					onEmpty: () => cases,
 					onNonEmpty: (outer, top) =>
-						top.statement ? cases : Arr.append(outer, { ...top, whens: top.whens + 1 })
+						top.kind === "guarded" && i !== top.at + 1
+							? Arr.append(outer, { kind: "expr", start: top.start, elseSeen: false })
+							: cases
 				})
 			case "ELSE":
 				return Arr.matchRight(cases, {
 					onEmpty: () => cases,
-					onNonEmpty: (outer, top) =>
-						top.statement ? cases : Arr.append(outer, { ...top, elseSeen: true })
+					onNonEmpty: (outer, top) => {
+						switch (top.kind) {
+							case "statement":
+								return cases
+							case "expr":
+							case "guarded":
+								return Arr.append(outer, { kind: "expr", start: top.start, elseSeen: true })
+						}
+					}
 				})
 			case "END":
 				return Arr.matchRight(cases, {
 					onEmpty: () => cases,
 					onNonEmpty: (outer, top) => {
-						if (top.statement) {
-							return isWord(next, "CASE") ? outer : cases
+						switch (top.kind) {
+							case "statement":
+								return isWord(next, "CASE") ? outer : cases
+							case "expr":
+								if (!top.elseSeen) {
+									this.report("caseWithoutElse", top.start, "a CASE expression without ELSE")
+								}
+								return outer
+							case "guarded":
+								if (!(closesGuardedTerm(tokens, i, top.form) && this.admitsGuardedTerm())) {
+									this.report("caseWithoutElse", top.start, "a CASE expression without ELSE")
+								}
+								return outer
 						}
-						const guardedTerm =
-							top.generation &&
-							top.whens === 1 &&
-							isPunct(next, ")") &&
-							isWord(tokens[i + 2], "STORED")
-						if (!top.elseSeen && !(guardedTerm && this.admitsGuardedTerm())) {
-							this.report("caseWithoutElse", top.start, "a CASE expression without ELSE")
-						}
-						return outer
 					}
 				})
 			default:
@@ -3829,17 +3893,17 @@ export const auditTextViolations = (text: string, guarded: number): ReadonlyArra
 	auditLexedViolations(lex(text), guarded)
 
 /**
- * The guarded terms a statement prints, `GENERATED ALWAYS AS (CASE WHEN φ THEN t END) STORED`: its columns' partial
- * generations (StoredGeneration `partial`), the one CASE without ELSE the text audit admits, and only as many times.
+ * The guarded terms a statement prints (`GuardedForm`): its columns' partial generations (StoredGeneration `partial`),
+ * a CREATE TABLE's, an ALTER TABLE's added columns' and its SET EXPRESSIONs', the one CASE without ELSE the text audit
+ * admits, and only as many times; every other statement declares no column's generation.
  */
 export const guardedTermsOf = (statement: SqlStatement): number => {
 	const partial = (g: StoredGeneration | undefined): number => (g?.kind === "partial" ? 1 : 0)
-	if (statement.kind === "createTable") {
-		return Arr.reduce(statement.columns, 0, (n, c) => n + partial(c.generated))
-	}
-	return statement.kind !== "alterTable"
-		? 0
-		: Arr.reduce(statement.actions, 0, (n, a) => {
+	switch (statement.kind) {
+		case "createTable":
+			return Arr.reduce(statement.columns, 0, (n, c) => n + partial(c.generated))
+		case "alterTable":
+			return Arr.reduce(statement.actions, 0, (n, a) => {
 				switch (a.kind) {
 					case "addColumn":
 					case "addColumnPlaceholder":
@@ -3863,6 +3927,63 @@ export const guardedTermsOf = (statement: SqlStatement): number => {
 						return n
 				}
 			})
+		case "select":
+		case "insert":
+		case "update":
+		case "delete":
+		case "merge":
+		case "begin":
+		case "commit":
+		case "rollback":
+		case "setConstraintsImmediate":
+		case "fillStored":
+		case "createSchema":
+		case "rename":
+		case "replaceConstant":
+		case "renameColumn":
+		case "renameConstraint":
+		case "createDomain":
+		case "alterDomain":
+		case "createIndex":
+		case "dropIndex":
+		case "createStoredTable":
+		case "drop":
+		case "createView":
+		case "createPolicy":
+		case "dropPolicy":
+		case "grantRole":
+		case "revokeRole":
+		case "grantColumns":
+		case "dropFunction":
+		case "dropTrigger":
+		case "createFunction":
+		case "createDeclaredFunction":
+		case "handOverFunction":
+		case "createRowType":
+		case "alterRowType":
+		case "adoptRole":
+		case "endHolders":
+		case "createConstant":
+		case "stubConstant":
+		case "packConstant":
+		case "createImmutableGuardTrigger":
+		case "createConstraintTrigger":
+		case "createTransitionTrigger":
+		case "createJudgeLog":
+		case "createPublication":
+		case "dropPublication":
+		case "createLiveSecret":
+		case "guardBracket":
+		case "createRole":
+		case "alterRole":
+		case "grant":
+		case "revoke":
+		case "alterDefaultPrivileges":
+		case "createExtension":
+		case "lockTable":
+		case "comment":
+			return 0
+	}
 }
 
 /** The text audit of a text's tokens, as lex read them, its statement holding `guarded` guarded terms. */
@@ -3872,7 +3993,7 @@ const auditLexedViolations = (lexed: Lexed, guarded: number): ReadonlyArray<SqlV
 	}
 	const auditor = new TextAuditor(0, guarded)
 	for (const statement of splitStatements(lexed.tokens)) {
-		auditor.statement(statement, false)
+		auditor.statement(statement, statementShape(statement))
 	}
 	return auditor.violations
 }

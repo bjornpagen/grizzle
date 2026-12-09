@@ -23,18 +23,21 @@
  * names an earlier FROM entry away.
  * Its faithful rewrites are admitted and print as declared.
  * Its print, broken at one token, is reported by the text audit as exactly the rule broken.
+ * A partial generation's guarded term, the one CASE without ELSE, is admitted at every site a statement prints one, and
+ * a simple CASE or a second WHEN there is refused.
  *
  * Oracle: the universal laws of a statement (its twin prints alike, the snapshot's codec reads it back, emit prints
  * it, lowering again emits the same text); each break's rule and reason as the operator declares it (a mutation
  * oracle).
  *
  * Features: each source, context, statement kind and shape of the Live population; each required break and rule; each
- * required faithful rewrite; each text break and its rule beside the print's leading words.
+ * required faithful rewrite; each text break and its rule beside the print's leading words; each site of a guarded term
+ * and each way its text is taken.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { steeredAtList } from "@bjornpagen/testing/gen"
+import { element, finite, steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { costChosenStatement } from "#compiler/sql/bind.ts"
@@ -68,6 +71,10 @@ import {
 	type FaithfulFeature,
 	faithfulReaching,
 	faithfulSituations,
+	guardedStatementAt,
+	type GuardedSite,
+	type GuardedText,
+	guardedTextOf,
 	holdsElseLookalike,
 	liveSituations,
 	marksMet,
@@ -503,8 +510,8 @@ export const aPrintedStatementBrokenAtOneTokenIsRefusedByTheTextAuditForExactlyT
 				{
 					file: "test/support/oracle/verify/sql.ts",
 					original:
-						"\t\t\t\t\t\tif (!top.elseSeen && !(guardedTerm && this.admitsGuardedTerm())) {\n",
-					replacement: "\t\t\t\t\t\tif (!top.elseSeen && !guardedTerm) {\n",
+						"\t\t\t\t\t\t\t\tif (!(closesGuardedTerm(tokens, i, top.form) && this.admitsGuardedTerm())) {\n",
+					replacement: "\t\t\t\t\t\t\t\tif (!closesGuardedTerm(tokens, i, top.form)) {\n",
 					why: "A guarded term admitted by its shape alone: a stored generation's CASE whose ELSE went missing prints as a partial generation's does, the text audit admits it, and the property fails."
 				},
 				{
@@ -512,6 +519,73 @@ export const aPrintedStatementBrokenAtOneTokenIsRefusedByTheTextAuditForExactlyT
 					original: "\t\t\tout += text.slice(from, k) + String.fromCharCode(c - 32)",
 					replacement: "\t\t\tout += text.slice(from, k) + String.fromCharCode(c - 31)",
 					why: "Operator mutant (bound) at packages/engine/src/sql/lexer.ts:151 in toUpperAscii: `32` becomes `31`; the property fails (lane CATCH, grizzle 0baff5d6)."
+				}
+			]
+		}
+	)
+
+/** The sites a statement prints a guarded term at, and the ways the text audit takes its text (audit.fixtures.ts). */
+const guardedSites: Arr.NonEmptyReadonlyArray<GuardedSite> = [
+	"a table's column",
+	"an added column",
+	"a SET EXPRESSION",
+	"a SET EXPRESSION before another action"
+]
+const guardedTexts: Arr.NonEmptyReadonlyArray<GuardedText> = [
+	"as printed",
+	"a simple CASE",
+	"a second WHEN"
+]
+
+/**
+ * A partial generation's guarded term is admitted by the text audit at every site a statement prints one, a column's
+ * GENERATED ALWAYS AS (...) STORED or an ALTER COLUMN's SET EXPRESSION AS (...), and a CASE without ELSE that is no
+ * guarded term there, a simple CASE or a searched one of two WHENs, is refused for caseWithoutElse, once for each.
+ */
+export const aPartialGenerationsGuardedTermIsAdmittedWhereverAStatementPrintsItAndASimpleCaseOrASecondWhenThereIsRefused =
+	property.exhaust(
+		finite(
+			(source) => [source.draw(element(guardedSites)), source.draw(element(guardedTexts))] as const
+		),
+		{
+			needs: {},
+			situations: [...guardedSites, ...guardedTexts] satisfies ReadonlyArray<
+				Reached<GuardedSite | GuardedText>
+			>,
+			check:
+				(_, c: Case<GuardedSite | GuardedText>) =>
+				([site, text]) =>
+					Effect.sync(() => {
+						c.note(site)
+						c.note(text)
+						const s = guardedStatementAt(site)
+						const taken = guardedTextOf(printStatement(s), text)
+						assert.deepEqual<ReadonlyArray<string>>(
+							Arr.map(auditTextViolations(taken, guardedTermsOf(s)), (v) => v.rule),
+							text === "as printed"
+								? []
+								: Array.from({ length: guardedTermsOf(s) }, () => "caseWithoutElse"),
+							taken
+						)
+					}),
+			oracle: {
+				kind: "specification",
+				name: "a guarded term's grammar: a searched CASE of one WHEN that closes a column's GENERATED ALWAYS AS (...) STORED or its SET EXPRESSION AS (...), the one CASE without ELSE"
+			},
+			box: "every site a statement prints a guarded term at, by every way of taking its text",
+			kept: [],
+			kills: [
+				{
+					file: "test/support/oracle/verify/sql.ts",
+					original: '\t\t\treturn after === undefined || isPunct(after, ",")\n',
+					replacement: '\t\t\treturn isWord(after, "STORED")\n',
+					why: "A SET EXPRESSION's guarded term closed as a GENERATED one is: the text audit refuses a partial generation's re-expression, which deploy/diff re-expresses a partial law column by, and the property fails."
+				},
+				{
+					file: "test/support/oracle/verify/sql.ts",
+					original: '\t\t\t\t\t\ttop.kind === "guarded" && i !== top.at + 1\n',
+					replacement: '\t\t\t\t\t\ttop.kind === "guarded" && i === top.at\n',
+					why: "A second WHEN left in a guarded term's candidate: a CASE of two WHENs without ELSE passes as the guarded term, and the property fails."
 				}
 			]
 		}
