@@ -265,7 +265,7 @@ const payloadPatterns = (c: GenClosed): ReadonlyArray<RelationDesc> => {
  */
 export const schemaDesc = (schema: GenSchema): SchemaDesc => {
 	const closed: Array<RelationDesc> = Arr.flatMap(schema.closed, (c) => [
-		{ kind: "closed", name: c.name, naming: declaredNaming, handles: c.handles },
+		{ kind: "closed", name: c.name, naming: declaredNaming, handles: c.handles, order: "ordered" },
 		...payloadPatterns(c)
 	])
 	const relations: Array<RelationDesc> = Arr.map(schema.relations, (r) => {

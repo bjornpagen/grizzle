@@ -292,7 +292,8 @@ export const closed = Object.freeze({
 		kind: "closed",
 		name,
 		naming: declaredNaming,
-		handles: nonEmptyList(handles, "a roster's handles")
+		handles: nonEmptyList(handles, "a roster's handles"),
+		order: "ordered"
 	}),
 	unordered: (
 		name: string,

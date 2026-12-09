@@ -1,9 +1,8 @@
 /**
  * A roster's Description crosses the compiler's boundary as data (program/schema.ts parseSchemaInput): a schema's
  * Description that no builder registered, as a worker or a JavaScript author hands it in, is decoded by its shape
- * (ir/desc.ts relationDescShape) into the Description the builders made. A roster's Description is an ordered
- * roster's, its name and handles, or an unordered one's, which states its order too (ir/desc.ts statedRosterOrders), and
- * both decode.
+ * (ir/desc.ts relationDescShape) into the Description the builders made. A roster's Description states its name, its
+ * handles and its order, ordered or unordered, and both decode.
  *
  * The box, exhausted: each roster order, ordered and unordered, with one, two or three handles, alone in its schema or
  * beside a relation holding a closed id of it, each schema's Description as its builder recorded it, which the
@@ -92,9 +91,9 @@ export const aRostersDescriptionOfEitherOrderDecodesAtTheCompilersBoundaryIntoTh
 			kills: [
 				{
 					file: "packages/engine/src/ir/desc.ts",
-					original: "\t\t\t{ ...loc, order: S.literalsShape(statedRosterOrders) }",
-					replacement: "\t\t\tloc",
-					why: "The decoder's roster shape states no order, as it did: an unordered roster's Description, which states its order, is refused as MalformedDescription at its `order`."
+					original: "\t\t\t\torder: S.literalsShape(rosterOrders)\n",
+					replacement: '\t\t\t\torder: S.literalsShape(["unordered", "zones"])\n',
+					why: "The decoder's roster shape admits no ordered roster's order: an ordered roster's Description, which states it, is refused as MalformedDescription at its `order`."
 				}
 			]
 		}

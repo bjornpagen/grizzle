@@ -62,6 +62,7 @@ import {
 	type NumericBound,
 	type RosterHandles,
 	type RosterOrder,
+	rosterOrders,
 	type TextLanguage,
 	languageOctets
 } from "#compiler/ir/scalar.ts"
@@ -1796,13 +1797,7 @@ export type RelationDesc<L = Located> = L &
 				readonly name: string
 				readonly naming: RosterNaming
 				readonly handles: ReadonlyArray<string>
-		  }
-		| {
-				readonly kind: "closed"
-				readonly name: string
-				readonly naming: RosterNaming
-				readonly handles: ReadonlyArray<string>
-				readonly order: StatedRosterOrder
+				readonly order: RosterOrder
 		  }
 		| {
 				readonly kind: "closedRelation"
@@ -1875,26 +1870,12 @@ export const derivedNaming = (stem: string, path: ReadonlyArray<string>): Relati
 /** A closed relation's row: a value of each of its fields. */
 export type ClosedRow = Readonly<Record<string, LiteralDesc>>
 
-/**
- * The orders a roster's Description states: an unordered roster's, whose handles' order is no order of theirs, and a
- * zone roster's, whose handles are time zones. An ordered roster's handles are its order, which it states by stating
- * none (RelationDesc), so its canonical form is its name and handles alone. The Description's type and its decoder
- * (relationDescShape's `closed`) both read this one list.
- */
-const statedRosterOrders = ["unordered", "zones"] as const satisfies ReadonlyArray<RosterOrder>
-type StatedRosterOrder = (typeof statedRosterOrders)[number]
-
-/** A roster's Description: an ordered roster's, or an unordered or zone one's, which states its order. */
+/** A roster's Description: its name, naming, handles and order (ir/scalar.ts RosterOrder), every roster stating it. */
 export type RosterDesc<L = Located> = Extract<RelationDesc<L>, { readonly kind: "closed" }>
-
-/** The order a roster's Description states: an unordered or zone roster's states it, and an ordered one's handles are
- * its order. */
-export const rosterOrderOf = (desc: RosterDesc): RosterOrder =>
-	"order" in desc ? desc.order : "ordered"
 
 /** What a roster's Description declares beside its name: its order and its handles in that order. */
 export const declaredRoster = (desc: RosterDesc): RosterHandles => ({
-	order: rosterOrderOf(desc),
+	order: desc.order,
 	handles: desc.handles
 })
 
@@ -3910,7 +3891,7 @@ const writingShape: S.Shape<Writing> = S.tagged<Writing>()("kind", {
 	place: S.struct({
 		order: S.tagged<PlaceOrderDesc>()("kind", {
 			unordered: S.struct({}),
-			by: S.struct({ by: S.string })
+			by: S.struct({ by: name })
 		})
 	})
 })
@@ -4065,8 +4046,22 @@ const atLeastOneField = "a relation with at least one field"
 
 const primaryKeyShape = S.nonEmptyUniqueStrings("primary key fields")
 
-const keyOverOwnFields =
-	"a primary key over the relation's own fields, each one its caller writes, its family draws or its row generates"
+/**
+ * What a relation's fields hold of one another: a primary key over its own fields, each one its caller writes, its
+ * family draws, its insert stamps or its row generates (keyWriting), and each place ordered by a field, by another field
+ * of the relation (placesOrderedByOther).
+ */
+const ownFieldsHeld =
+	"a primary key over the relation's own fields, each one its caller writes, its family draws or its row generates, and each place.by(field) by another field of the relation, the one that orders the rows a migration that adds the place finds stored"
+
+/** Whether each place of `fields` ordered by a field names another field of them. */
+const placesOrderedByOther = (fields: Readonly<Record<string, FieldDecl>>): boolean =>
+	Object.entries(fields).every(
+		([field, decl]) =>
+			decl.writing.kind !== "place" ||
+			decl.writing.order.kind !== "by" ||
+			(decl.writing.order.by !== field && Object.hasOwn(fields, decl.writing.order.by))
+	)
 
 /** A relation's naming (RelationNaming): declared, or derived at a path of a stem. */
 const relationNamingShape: S.Shape<RelationNaming> = S.tagged<RelationNaming>()("kind", {
@@ -4096,14 +4091,19 @@ const relationDescShape: S.Shape<RelationDesc> = S.tagged<RelationDesc>()("kind"
 				},
 				loc
 			),
-			(r) => r.primaryKey.every((f) => keyWriting(r.fields, f)),
-			keyOverOwnFields
+			(r) => r.primaryKey.every((f) => keyWriting(r.fields, f)) && placesOrderedByOther(r.fields),
+			ownFieldsHeld
 		)
 	),
 	closed: S.located(
 		S.structWith(
-			{ name, naming: rosterNamingShape, handles: S.nonEmptyUniqueStrings("handles") },
-			{ ...loc, order: S.literalsShape(statedRosterOrders) }
+			{
+				name,
+				naming: rosterNamingShape,
+				handles: S.nonEmptyUniqueStrings("handles"),
+				order: S.literalsShape(rosterOrders)
+			},
+			loc
 		)
 	),
 	closedRelation: S.located(
@@ -4623,8 +4623,8 @@ export const relationOver = (
 					),
 					primaryKey: primaryKeyShape
 				}),
-				(r) => r.primaryKey.every((f) => keyWriting(fields, f)),
-				keyOverOwnFields
+				(r) => r.primaryKey.every((f) => keyWriting(fields, f)) && placesOrderedByOther(fields),
+				ownFieldsHeld
 			),
 			{
 				fields: Object.fromEntries(Object.keys(fields).map((field) => [field, true] as const)),

@@ -478,8 +478,20 @@ const plan: RelationDesc = {
 /** One relation of every kind. */
 const relations: ReadonlyArray<RelationDesc> = [
 	{ kind: "relation", name: "Task", naming: declaredNaming, fields, primaryKey: ["id"] },
-	{ kind: "closed", name: "Kind", naming: declaredNaming, handles: ["Automatic", "Manual"] },
-	{ kind: "closed", name: "Tier", naming: declaredNaming, handles: ["Free", "Pro"] },
+	{
+		kind: "closed",
+		name: "Kind",
+		naming: declaredNaming,
+		handles: ["Automatic", "Manual"],
+		order: "ordered"
+	},
+	{
+		kind: "closed",
+		name: "Tier",
+		naming: declaredNaming,
+		handles: ["Free", "Pro"],
+		order: "ordered"
+	},
 	plan,
 	{
 		kind: "closedRelation",
@@ -984,6 +996,7 @@ export type DescRule =
 	| "each order column once"
 	| "a primary key is nonempty and among the fields"
 	| "a primary key is filled by its writer"
+	| "a place is ordered by another field of its relation"
 	| "a name is storable text"
 	| "a closed relation's rows are each of every field, one per key"
 	| "a closed relation is keyed by closed ids"
@@ -1163,6 +1176,30 @@ export const descCorruptions: Arr.NonEmptyReadonlyArray<DescCorruption> = [
 						}
 					]
 				: []
+		}
+	),
+	breaking(
+		"a place is ordered by another field of its relation",
+		kindIs("relation", "fields", "primaryKey"),
+		(part) => {
+			const fields = Reflect.get(part, "fields")
+			const [key] = [Reflect.get(part, "primaryKey")].flat()
+			const keyed =
+				typeof key === "string" && isRecord(fields) ? Reflect.get(fields, key) : undefined
+			if (!isRecord(fields) || !isRecord(keyed)) {
+				return []
+			}
+			const placed = (by: string) => ({
+				...part,
+				fields: {
+					...fields,
+					placed: {
+						type: Reflect.get(keyed, "type"),
+						writing: { kind: "place", order: { kind: "by", by } }
+					}
+				}
+			})
+			return [placed("placed"), placed("noSuchField")]
 		}
 	),
 	breaking(

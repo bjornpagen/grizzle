@@ -9,7 +9,7 @@
  * group the same insert stamps, and a place stamped in two strata, and an insert stating one is refused as no member
  * head holds a field grizzle writes (check/member.ts).
  *
- * The boxes, exhausted: Session(child, item, n, stage, note) with n a place unordered or by `stage`, `when` or `n`, keyed
+ * The boxes, exhausted: Session(child, item, n, stage, note) with n a place unordered or by `stage`, keyed
  * (child, item, n), (child, item, note), (n, child, item) or (child, n, item), beside the keys (child, item, stage),
  * (child, item), (child, note) and (item, stage, note) or none, its verdict README's rule (places.fixtures.ts
  * refusalOf); twins of a group of one or two fields keyed by the group and their order field or the group alone; and a
@@ -63,8 +63,6 @@ export const aPlaceStandsLastInItsPrimaryKeyAfterItsGroupUnorderedOrOrderedByAno
 			"outsideKey",
 			"groupless",
 			"notLast",
-			"byUnknown",
-			"byItself",
 			"byUnkeyed"
 		] satisfies ReadonlyArray<Reached<PlaceSchemaFeature>>,
 		check: (_, k: Case<PlaceSchemaFeature>) => (c) =>
@@ -100,7 +98,7 @@ export const aPlaceStandsLastInItsPrimaryKeyAfterItsGroupUnorderedOrOrderedByAno
 			kind: "specification",
 			name: `the rules of how a schema declares a place, docs/reads-and-writes.md "Places" (places.fixtures.ts refusalOf)`
 		},
-		box: "Session's place n, unordered or by stage, when or n, keyed (child, item, n), (child, item, note), (n, child, item) or (child, n, item), beside keys within or outside its group and stage or none",
+		box: "Session's place n, unordered or by stage, keyed (child, item, n), (child, item, note), (n, child, item) or (child, n, item), beside keys within or outside its group and stage or none",
 		kept: [],
 		kills: [
 			{
@@ -117,15 +115,9 @@ export const aPlaceStandsLastInItsPrimaryKeyAfterItsGroupUnorderedOrOrderedByAno
 			},
 			{
 				file: "packages/engine/src/analysis/theory/instants.ts",
-				original: "\t\t\tif (by.name === field.name) {\n",
-				replacement: "\t\t\tif (false) {\n",
-				why: "A place may be ordered by itself, the column the migration adds, so its case compiles where the rule refuses it."
-			},
-			{
-				file: "packages/engine/src/analysis/theory/instants.ts",
 				original: '\t\tcase "unordered":\n\t\t\treturn placed({ kind: "unordered" })\n',
-				replacement: '\t\tcase "unordered":\n\t\t\treturn refused({ kind: "byUnknown", by: "" })\n',
-				why: "A place that states no order is refused as one ordered by no field, so every unordered case that the rule admits is refused, and the property fails."
+				replacement: '\t\tcase "unordered":\n\t\t\treturn refused({ kind: "notLast" })\n',
+				why: "A place that states no order is refused as one standing before another field of its key, so every unordered case that the rule admits is refused, and the property fails."
 			}
 		]
 	})

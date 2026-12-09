@@ -23,11 +23,12 @@
  *
  * The classifier reads each place too (ir/instant.ts PlaceHead): a field written as one stands last in its relation's
  * primary key after at least one field, its group, else it is refused as PlaceRefused, `outsideKey`, `groupless` or
- * `notLast`; a place ordered `by` a field orders by another field of the relation, a key of which holds no field but the
- * group's and the field's, else it is refused as `byUnknown`, `byItself` or `byUnkeyed`, naming the key the group and
- * the field would be. An unordered place states no order, so it has no such rule.
+ * `notLast`; a place ordered `by` a field, another field of its relation as its Description holds (ir/desc.ts
+ * placesOrderedByOther), orders by a key of the relation that holds no field but the group's and the field's, else it is
+ * refused as `byUnkeyed`, naming the key the group and the field would be. An unordered place states no order, so it has
+ * no such rule.
  */
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
 	isNonEmpty,
@@ -327,13 +328,10 @@ const placeOf = (
 			return placed({ kind: "unordered" })
 		case "by": {
 			const name = w.order.by
-			const by = r.fields.find((f) => f.name === name)
-			if (by === undefined) {
-				return refused({ kind: "byUnknown", by: name })
-			}
-			if (by.name === field.name) {
-				return refused({ kind: "byItself" })
-			}
+			const by = defined(
+				r.fields.find((f) => f.name === name),
+				"a place's Description orders it by another field of its relation"
+			)
 			const within = new Set([...child.map((f) => f.name), by.name])
 			const keyed = relationKeys(r).some(({ fields: k }) => k.every((f) => within.has(f.name)))
 			if (!keyed) {

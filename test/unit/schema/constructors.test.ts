@@ -47,6 +47,7 @@ import {
 } from "#compiler/ir/desc.ts"
 
 import { assert, defined, matchesObject, nonEmpty } from "@bjornpagen/testing/assert"
+import { place } from "#compiler/public/fields.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
@@ -178,9 +179,13 @@ export const relationRequiresANonemptyNameBuiltDescriptorsAndANonemptyDistinctPr
 		{
 			needs: {},
 			budget: { floor: 75, steered: 300 },
-			situations: [...relationDefects, "add a field", "drop a field"] satisfies ReadonlyArray<
-				Reached<RelationDefect | Mutation>
-			>,
+			situations: [
+				...relationDefects,
+				"add a field",
+				"extend the key",
+				"drop a field",
+				"reverse the key"
+			] satisfies ReadonlyArray<Reached<RelationDefect | Mutation>>,
 			check: (_, c: Case<RelationDefect | Mutation>) => (s) =>
 				Effect.sync(() => {
 					c.note(s.defect)
@@ -205,6 +210,12 @@ export const relationRequiresANonemptyNameBuiltDescriptorsAndANonemptyDistinctPr
 					}
 					if (s.defect === "a generated field among the written") {
 						fields["g_planted"] = generatedField(rawPg.integer, rawPg.integer, [])
+					}
+					if (s.defect === "a place ordered by no field of its relation") {
+						fields["g_planted"] = place.by("g_missing")
+					}
+					if (s.defect === "a place ordered by itself") {
+						fields["g_planted"] = place.by("g_planted")
 					}
 					const primaryKey: Array<string> =
 						s.defect === "an empty key"
@@ -277,6 +288,13 @@ export const relationRequiresANonemptyNameBuiltDescriptorsAndANonemptyDistinctPr
 					original: '\t\tcase "generated":\n\t\t\tthrow malformed(',
 					replacement: '\t\tcase "generated":\n\t\t\treturn callerWriting\n\t\t\tthrow malformed(',
 					why: "A written field generated(type, term) made is the caller's, its generation dropped (schema/relation.ts writingOf)."
+				},
+				{
+					file: "packages/engine/src/ir/desc.ts",
+					original:
+						"\t\t\t\t(r) => r.primaryKey.every((f) => keyWriting(fields, f)) && placesOrderedByOther(fields),",
+					replacement: "\t\t\t\t(r) => r.primaryKey.every((f) => keyWriting(fields, f)),",
+					why: "A built relation's place ordered by itself or by no field of its relation is admitted (ir/desc.ts relationOver)."
 				}
 			]
 		}

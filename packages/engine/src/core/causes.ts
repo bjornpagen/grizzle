@@ -732,7 +732,7 @@ export type InstantRule =
 /**
  * Why a place is refused (ir/instant.ts PlaceHead): as the schema declares it, outside its relation's primary key
  * (`outsideKey`), first in it, its group no field (`groupless`), or before another of its fields (`notLast`); ordered by
- * a field, no field of its relation (`byUnknown`) or the place itself (`byItself`), or no key of its relation within its
+ * a field, no key of its relation within its
  * group and that field, `key` the one that would order each group's stored rows (`byUnkeyed`). As a write writes it: a
  * put or a delete writes its relation's rows (`written`); its group holds a field the same insert stamps, `stamped`
  * (`groupStamped`); or one call would stamp it in more than one statement, each reading its own head, in two strata or
@@ -744,8 +744,6 @@ export type PlaceRule =
 	| { readonly kind: "outsideKey" }
 	| { readonly kind: "groupless" }
 	| { readonly kind: "notLast" }
-	| { readonly kind: "byUnknown"; readonly by: string }
-	| { readonly kind: "byItself" }
 	| { readonly kind: "byUnkeyed"; readonly key: NonEmptyReadonlyArray<string> }
 	| { readonly kind: "written"; readonly op: "put" | "delete" }
 	| { readonly kind: "groupStamped"; readonly stamped: string }
@@ -770,10 +768,6 @@ export const placeRuleText = (rule: PlaceRule): string => {
 			return "a place stands in its relation's primary key after its group, at least one field: a place first in its key would number every row of its relation as one group, which every writer meets"
 		case "notLast":
 			return "a place stands last in its relation's primary key, so the key is its group and its place, one row at each place"
-		case "byUnknown":
-			return `a place.by(field) names a field of its relation, the one that orders the rows a migration that adds the place finds stored, and its relation has no field ${rule.by}`
-		case "byItself":
-			return "a place.by(field) names another field of its relation, the one that orders the rows a migration that adds the place finds stored"
 		case "byUnkeyed":
 			return `a place.by(field)'s group and field hold a key of its relation, so a migration that adds the place orders each group's stored rows totally, and none is within (${rule.key.join(", ")}): declare that key, or declare the place unordered`
 		case "written":

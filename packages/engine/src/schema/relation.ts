@@ -39,7 +39,6 @@ import {
 	derivedNaming,
 	recordAdmitted,
 	type RosterDesc,
-	rosterOrderOf,
 	relationOver,
 	type SlotsDesc,
 	type Writing
@@ -329,13 +328,16 @@ const placed = <F extends PlaceField>(value: F, order: PlaceOrderDesc): F => {
  * one argument, the name of another field of its relation.
  */
 const placeBy = (field: unknown, extra: ReadonlyArray<unknown>): PlaceField => {
-	if (extra.length > 0 || typeof field !== "string") {
+	if (extra.length > 0) {
 		throw malformed(
 			"place.by",
 			"place.by(field): one argument, the name of the field that orders the rows a migration that adds the place finds stored"
 		)
 	}
-	return placed(Object.freeze({ ...placeMembers }), { kind: "by", by: field })
+	return placed(Object.freeze({ ...placeMembers }), {
+		kind: "by",
+		by: requireName(field, "place.by", "the name of another field of its relation")
+	})
 }
 
 /**
@@ -932,10 +934,14 @@ export const admitRoster = (
 	}
 	const held = Object.freeze(handlesInOrder(order, listed))
 	const loc = builderLoc(label, [rosterName])
-	const desc: RosterDesc =
-		order === "ordered"
-			? builtNode({ kind: "closed", name: rosterName, naming, handles: held, loc })
-			: builtNode({ kind: "closed", name: rosterName, naming, handles: held, order, loc })
+	const desc: RosterDesc = builtNode({
+		kind: "closed",
+		name: rosterName,
+		naming,
+		handles: held,
+		order,
+		loc
+	})
 	return { desc, declared: rosterName }
 }
 
@@ -1009,7 +1015,7 @@ export const closedRosterOf = (value: unknown, label: string): RosterParts => {
 		? lookAlikeRoster(value, label)
 		: builtRoster(
 				built.desc.name,
-				{ order: rosterOrderOf(built.desc), handles: built.desc.handles },
+				{ order: built.desc.order, handles: built.desc.handles },
 				built.content
 			)
 }
@@ -1583,7 +1589,7 @@ export const namedRelation = (value: unknown, label: string): NamedRelation => {
 				kind: "closed",
 				fields: { id: { kind: "closedId", roster: desc.name, only: undefined } },
 				primaryKey: ["id"],
-				roster: { order: rosterOrderOf(desc), handles: desc.handles },
+				roster: { order: desc.order, handles: desc.handles },
 				descriptors: {}
 			}
 		case "closedRelation":

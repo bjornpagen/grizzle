@@ -460,6 +460,13 @@ export const descriptionsRefusesEverySampleBrokenAtAnySiteOfAnyRuleAndDecodesEve
 					'\tnamed: notOrdered(S.located(S.structWith({ input: stageInput, name }, loc)), "named"),',
 				replacement: "\tnamed: S.located(S.structWith({ input: stageInput, name }, loc)),",
 				why: 'named is admitted over an Ordered; the corruptions property fails at "on an Ordered, only take: no named".'
+			},
+			{
+				file: "packages/engine/src/ir/desc.ts",
+				original:
+					"\t\t\t(r) => r.primaryKey.every((f) => keyWriting(r.fields, f)) && placesOrderedByOther(r.fields),",
+				replacement: "\t\t\t(r) => r.primaryKey.every((f) => keyWriting(r.fields, f)),",
+				why: 'A decoded relation whose place is ordered by itself or by no field of it decodes; the corruptions property fails at "a place is ordered by another field of its relation".'
 			}
 		]
 	})

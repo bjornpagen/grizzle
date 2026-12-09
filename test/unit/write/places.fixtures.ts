@@ -231,9 +231,7 @@ type CaseOrder = { readonly kind: "unordered" } | { readonly kind: "by"; readonl
 
 const orders: readonly [CaseOrder, ...ReadonlyArray<CaseOrder>] = [
 	{ kind: "unordered" },
-	{ kind: "by", by: "stage" },
-	{ kind: "by", by: "when" },
-	{ kind: "by", by: "n" }
+	{ kind: "by", by: "stage" }
 ]
 
 /** A schema's place, as a case declares it: its relation's key, its order, and the keys beside it. */
@@ -287,12 +285,6 @@ export const refusalOf = (c: PlaceSchemaCase): Exclude<PlaceRule, WriteRule> | u
 		return undefined
 	}
 	const by = c.order.by
-	if (!["child", "item", "n", "stage", "note"].includes(by)) {
-		return { kind: "byUnknown", by }
-	}
-	if (by === "n") {
-		return { kind: "byItself" }
-	}
 	const group = c.primaryKey.slice(0, at)
 	const within = new Set<string>([...group, by])
 	const keyed = Arr.some([c.primaryKey, ...keyFields(c.keys)], (k) =>
