@@ -34,12 +34,10 @@ import type { Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { deliversEvery, repeats, type Shape } from "#test/support/fixtures/per-row-reads.ts"
 import {
-	deliversEvery,
 	joinMethodsOf,
 	judgeOf,
-	repeats,
-	type Shape,
 	shapeGen,
 	writtenGen
 } from "#test/unit/lower/per-row-reads.fixtures.ts"
