@@ -26,7 +26,7 @@ import {
 } from "effect"
 import { Digest } from "effect/crypto"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
-import { catalogWorkspace } from "#corpus/tools/workspace.ts"
+import { catalogWorkspace, consumerTsconfig } from "#corpus/tools/workspace.ts"
 import { generate, type GenerateResult } from "#generate.ts"
 import { entryAlone } from "#load/document-set.ts"
 import { type DocumentUri, isDocumentUri } from "#model/brands.ts"
@@ -153,12 +153,15 @@ const documentOf = (file: FixtureFile): Effect.Effect<DocumentUri, FixtureUriRef
 
 /**
  * Generates the fixture through `generate` into `<root>/out`, where `root` is a temporary directory the scope removes,
- * then writes the author's files into the package.
+ * then writes the author's files into the package. `<root>/tsconfig.json` is grizzle's root config
+ * (consumerTsconfig), the base each fixture's author config names (`../tsconfig.json`), so every check of the package
+ * runs under grizzle's options and Effect language service plugin.
  */
 export const generateFixture = Effect.fn("cliPackage.generate")(function* (fixture: Fixture) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const root = yield* fs.makeTempDirectoryScoped({ prefix: "generated-cli-" })
+	yield* consumerTsconfig(root)
 	const inputs = path.join(root, "fixture")
 	const dir = path.join(root, "out")
 	const specPath = yield* writeUnder(inputs, fixture.spec)

@@ -3,6 +3,7 @@ import {
 	Context,
 	Data,
 	Effect,
+	Formatter,
 	Option,
 	Predicate,
 	Result,
@@ -17,7 +18,7 @@ import { lineReader } from "#runtime/lines.ts"
 import type { Reader } from "#runtime/read.ts"
 import { encoder } from "#runtime/redact.ts"
 import { compactJsonText } from "#runtime/sequential.ts"
-import { jsonText, utf8Text } from "#runtime/utf8.ts"
+import { utf8Text } from "#runtime/utf8.ts"
 
 /**
  * One event a `text/event-stream` body dispatched (WHATWG HTML, "Parsing an event stream"): its type, `message` when
@@ -491,9 +492,9 @@ const eventLine = Effect.fnUntraced(function* eventLine(
 			? yield* Effect.fromOption(compactJsonText(event.data)).pipe(
 					Effect.mapError(() => new ResponseStreamError({ itemIndex, reason: "invalidFraming" }))
 				)
-			: jsonText(event.data)
-	const type = event.type === "message" ? "" : `,"event":${jsonText(event.type)}`
-	const id = Option.isSome(event.id) ? `,"id":${jsonText(event.id.value)}` : ""
+			: Formatter.formatJson(event.data)
+	const type = event.type === "message" ? "" : `,"event":${Formatter.formatJson(event.type)}`
+	const id = Option.isSome(event.id) ? `,"id":${Formatter.formatJson(event.id.value)}` : ""
 	const retry = Option.match(event.retry, {
 		onNone: () => "",
 		onSome: (digits) => `,"retry":${digits}`

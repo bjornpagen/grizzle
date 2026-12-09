@@ -146,6 +146,7 @@ const spec = jsonText({
 const configOf = (bound: string): string =>
 	jsonText({
 		package: { name: "body-alternatives", version: "1.0.0" },
+		tsconfig: { extends: "../tsconfig.json" },
 		binName: "alts",
 		envPrefix: "ALTS",
 		acceptedOrigins: [bound],

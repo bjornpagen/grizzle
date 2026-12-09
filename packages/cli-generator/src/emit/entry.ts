@@ -1,4 +1,5 @@
 import { Array as Arr, Effect } from "effect"
+import type { RootShape } from "#emit/cli.ts"
 import type { EmittedFile } from "#emit/package.ts"
 import {
 	arr,
@@ -40,6 +41,15 @@ const named = namedImport(false)
 
 const namedTypes = namedImport(true)
 
+/** An export bound under another name, as Effect's `Array` is bound as `Arr` so it shadows no global. */
+const renamed = (from: string, imported: string, local: string): Import => ({
+	_tag: "Renamed",
+	from: fixedModuleSpecifier(from),
+	imported: fixedIdentifier(imported),
+	local: fixedIdentifier(local),
+	typeOnly: false
+})
+
 const namespace = (from: string, name: string): Import => ({
 	_tag: "Namespace",
 	from: fixedModuleSpecifier(from),
@@ -70,57 +80,78 @@ const constant = declaration(false)
 const exportedConstant = declaration(true)
 
 /**
- * `main.ts` (design 4.1 Lazy root, 14 D5): reads the arguments from `Stdio`, builds the root with
- * `cli/root.ts` `root` (which loads only the groups the arguments select), then `Command.run` over
- * that root with `renderErrors: false` (the final catch is the only renderer), provided with the
- * root's `services` and `CliOutput.layer(Output.formatter(root))`, then `Output.exitForHelp` (help
- * with parse errors exits 2) inside `Output.finalCatch`, which reads `<PREFIX>_ERROR_FORMAT` for a
- * parse-time error. The credentials the handler evaluated reach the catch through
- * `RunCredentials`, so its own list is empty. Configuration is read from the environment alone:
- * no author default stands in for a runtime setting.
+ * `main.ts` (design 4.1 Lazy root, 14 D5): `Command.run` over the root with `renderErrors: false`
+ * (the final catch is the only renderer), its `CliOutput.Formatter` `Output.formatter(root)`, then
+ * `Output.exitForHelp` (help with parse errors exits 2) inside `Output.finalCatch`, which reads
+ * `<PREFIX>_ERROR_FORMAT` for a parse-time error. A `lazy` root is built first, from the arguments
+ * `Stdio` reads, by `cli/root.ts` `root` (which loads only the groups the arguments select); a
+ * `whole` root is `root` itself. It provides no layer: the root's `services` are `bin.ts`'s, the
+ * entry point's. The credentials the handler evaluated reach the catch through `RunCredentials`,
+ * so its own list is empty. Configuration is read from the environment alone: no author default
+ * stands in for a runtime setting.
  */
-const mainModule = (config: AuthorConfig): Module => {
-	const runRoot = fn(
-		"Command.run",
-		path("command"),
-		obj([
-			["renderErrors", bool(false)],
-			["version", str(config.package.version)]
-		])
+const mainModule = (config: AuthorConfig, root: RootShape): Module => {
+	const runOf = (command: Expr) =>
+		fn(
+			"Command.run",
+			command,
+			obj([
+				["renderErrors", bool(false)],
+				["version", str(config.package.version)]
+			])
+		)
+	const formatted = (command: Expr) =>
+		fn("Effect.provideService", path("CliOutput.Formatter"), fn("Output.formatter", command))
+	const exitForHelp = path("Output.exitForHelp")
+	const finalCatch = fn(
+		"Output.finalCatch",
+		arr([]),
+		obj([["envPrefix", str(envPrefixOf(config))]])
 	)
-	const layers = fn(
-		"Layer.mergeAll",
-		path("services"),
-		fn("CliOutput.layer", fn("Output.formatter", path("command")))
-	)
-	const args = fn(
-		"Stdio.Stdio.use",
-		arrow([{ name: fixedIdentifier("stdio") }], path("stdio.args"))
-	)
-	return {
-		imports: [
-			named("effect", ["Effect", "Layer", "Stdio"]),
-			named("effect/cli", ["CliOutput", "Command"]),
-			named("./cli/root.ts", ["root", "services"]),
-			namespace("./runtime/output.ts", "Output")
-		],
-		statements: [
-			exportedConstant(
-				"run",
-				call(member(args, fixedMemberName("pipe")), [
-					fn("Effect.flatMap", path("root")),
-					fn(
-						"Effect.flatMap",
-						arrow(
-							[{ name: fixedIdentifier("command") }],
-							call(member(runRoot, fixedMemberName("pipe")), [fn("Effect.provide", layers)])
-						)
-					),
-					path("Output.exitForHelp"),
-					fn("Output.finalCatch", arr([]), obj([["envPrefix", str(envPrefixOf(config))]]))
-				])
+	const imported = (effect: readonly string[]): Import[] => [
+		named("effect", effect),
+		named("effect/cli", ["CliOutput", "Command"]),
+		named("./cli/root.ts", ["root"]),
+		namespace("./runtime/output.ts", "Output")
+	]
+	switch (root) {
+		case "lazy": {
+			const args = fn(
+				"Stdio.Stdio.use",
+				arrow([{ name: fixedIdentifier("stdio") }], path("stdio.args"))
 			)
-		]
+			return {
+				imports: imported(["Effect", "Stdio"]),
+				statements: [
+					exportedConstant(
+						"run",
+						piped(
+							args,
+							fn("Effect.flatMap", path("root")),
+							fn(
+								"Effect.flatMap",
+								arrow(
+									[{ name: fixedIdentifier("command") }],
+									piped(runOf(path("command")), formatted(path("command")))
+								)
+							),
+							exitForHelp,
+							finalCatch
+						)
+					)
+				]
+			}
+		}
+		case "whole":
+			return {
+				imports: imported(["Effect"]),
+				statements: [
+					exportedConstant(
+						"run",
+						piped(runOf(path("root")), formatted(path("root")), exitForHelp, finalCatch)
+					)
+				]
+			}
 	}
 }
 
@@ -147,7 +178,7 @@ const clientCertificateStatements = (): readonly Statement[] => {
 				type: typeReadonlyArray(typeKeyword("string"))
 			}
 		],
-		newExpr(path("UsageError"), [obj([["message", fn("parts.join", str(""))]])])
+		newExpr(path("UsageError"), [obj([["message", fn("Arr.join", path("parts"), str(""))]])])
 	)
 	const fileNamed = (tail: readonly Expr[]): Expr =>
 		fn("unreadable", arr([str("the file named by "), path("name"), ...tail]))
@@ -254,7 +285,7 @@ const clientCertificateStatements = (): readonly Statement[] => {
 	)
 	const certificateInits = fn(
 		"Effect.forEach",
-		fn("Object.values", path("security.schemes")),
+		fn("Rec.values", path("security.schemes")),
 		perScheme
 	)
 	const certified = piped(
@@ -352,6 +383,8 @@ const transportParts = (config: AuthorConfig, transport: Transport): TransportPa
 					),
 				effectNames: ["Effect", "FileSystem", "Layer", "Match", "Option", "References", "Stream"],
 				beforeMain: [
+					renamed("effect", "Array", "Arr"),
+					renamed("effect", "Record", "Rec"),
 					named("./api/security.ts", ["security"]),
 					named("./domain/errors.ts", ["UsageError"])
 				],
@@ -372,7 +405,8 @@ const transportParts = (config: AuthorConfig, transport: Transport): TransportPa
  * redirects; the runtime's own loop does. With a `mutualTLS` scheme whose files this run
  * configured it also builds the certified pair, whose pools present the certificate to the host and
  * never to a proxy (`clientCertificateStatements`); without one the certified pair is none. Then
- * the client policy (the `User-Agent` name and version), the run-scoped `RunCredentials` and
+ * the client policy (the `User-Agent` name and version), the root's `services` (its servers and
+ * security tables, redacted names and stdin claim), the run-scoped `RunCredentials` and
  * `RunRecord` (the error format and retry-hint record) outside the final catch, the runtime
  * presenter with no second formatter, the runtime's built-in flags (`Output.builtIns`: every
  * effect default but `--wizard`, help and version without `-h`/`-v`), logs to stderr and no trace
@@ -451,6 +485,7 @@ const binModule = (config: AuthorConfig, transport: Transport): Module => {
 		path("NodeServices.layer"),
 		path("transport"),
 		path("clientPolicy"),
+		path("services"),
 		path("Redact.runCredentialsLayer"),
 		path("Output.runRecordLayer"),
 		fn("CliOutput.layerPresenter", path("Output.presenter")),
@@ -470,6 +505,7 @@ const binModule = (config: AuthorConfig, transport: Transport): Module => {
 			named("effect/cli", ["CliConfig", "CliOutput"]),
 			named("effect/http", ["HttpClient"]),
 			...parts.beforeMain,
+			named("./cli/root.ts", ["services"]),
 			named("./main.ts", ["run"]),
 			...parts.afterMain,
 			namespace("./runtime/client.ts", "Client"),
@@ -502,15 +538,17 @@ const binModule = (config: AuthorConfig, transport: Transport): Module => {
  * Emits the generated package's `src/bin.ts` and `src/main.ts` (design 4.1, 4.3), sorted by path.
  * The package version is the `--version` text and the `User-Agent` version; the bin name is the
  * `User-Agent` name. Both print as escaped string literals. `certificates` are the plan's: a
- * command using a `mutualTLS` scheme makes `bin.ts` provide the client certificate.
+ * command using a `mutualTLS` scheme makes `bin.ts` provide the client certificate. `root` is the
+ * shape of the root `cli/root.ts` exports, which `main.ts` runs.
  */
 export const emitEntryFiles = (
 	config: AuthorConfig,
-	certificates: readonly PlannedCertificate[]
+	certificates: readonly PlannedCertificate[],
+	root: RootShape
 ): Effect.Effect<readonly EmittedFile[], PrinterError> =>
 	Effect.all([
 		printModule(binModule(config, transportOf(certificates))),
-		printModule(mainModule(config))
+		printModule(mainModule(config, root))
 	]).pipe(
 		Effect.map(([bin, main]) => [
 			{ content: bin, path: "src/bin.ts" },

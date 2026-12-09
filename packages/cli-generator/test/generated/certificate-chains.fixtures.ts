@@ -52,6 +52,7 @@ const spec = jsonText({
 const configOf = (bound: string): string =>
 	jsonText({
 		package: { name: "mtls-chains", version: "1.0.0" },
+		tsconfig: { extends: "../tsconfig.json" },
 		binName: "mtls",
 		envPrefix: "MTLS",
 		acceptedOrigins: [bound]

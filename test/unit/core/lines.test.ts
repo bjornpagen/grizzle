@@ -196,10 +196,10 @@ export const theTextBoundATextPastJavaScriptsLongestStringIsRefusedWithItsLength
 			kept: [],
 			kills: [
 				{
-					file: "packages/text/src/utf8.ts",
+					file: "packages/text/src/decode.ts",
 					original: "text.isWellFormed()",
 					replacement: "false",
-					why: "Operator mutant 2caaf16d6a at packages/text/src/utf8.ts:25 in isWellFormedText: `text.isWellFormed()` becomes `false`; the property fails (the census, lane TESTPOLICY2)."
+					why: "Operator mutant 2caaf16d6a in isWellFormedText (packages/text/src/decode.ts): `text.isWellFormed()` becomes `false`; the property fails (the census, lane TESTPOLICY2)."
 				}
 			]
 		}

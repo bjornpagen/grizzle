@@ -1,5 +1,5 @@
 /**
- * The one reader of UTF-8 bytes as text (packages/text/src/utf8.ts), whole (utf8Text) and in chunks
+ * The one reader of UTF-8 bytes as text (packages/text/src/decode.ts), whole (utf8Text) and in chunks
  * (utf8Chunks): the text the bytes spell, exactly as they arrived, and nothing for bytes that are no UTF-8.
  *
  * - Property: over drawn texts of a palette of scalars (U+FEFF among them, at the start or after it, an astral scalar,
@@ -89,14 +89,14 @@ export const theOneReaderOfUTF8BytesAsTextReadsWellFormedBytesAsExactlyTheirText
 		],
 		kills: [
 			{
-				file: "packages/text/src/utf8.ts",
+				file: "packages/text/src/decode.ts",
 				original:
 					'const strict = (): TextDecoder => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })',
 				replacement: 'const strict = (): TextDecoder => new TextDecoder("utf-8", { fatal: true })',
 				why: "The decoder strips a leading byte order mark, as a TextDecoder does by default, so a text that begins with U+FEFF reads without it."
 			},
 			{
-				file: "packages/text/src/utf8.ts",
+				file: "packages/text/src/decode.ts",
 				original:
 					'const strict = (): TextDecoder => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })',
 				replacement:

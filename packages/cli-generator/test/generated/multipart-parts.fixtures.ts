@@ -99,6 +99,7 @@ const spec = jsonText({
 const configOf = (bound: string): string =>
 	jsonText({
 		package: { name: "multipart-parts", version: "1.0.0" },
+		tsconfig: { extends: "../tsconfig.json" },
 		binName: "parts",
 		envPrefix: "PARTS",
 		acceptedOrigins: [bound],

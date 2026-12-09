@@ -133,11 +133,22 @@ export type Statement =
 	  }
 	| { readonly _tag: "Expression"; readonly value: Expr }
 
+/**
+ * An import: of names (`Named`), of one name bound under another (`Renamed`, as Effect's `Array` is
+ * bound as `Arr` so no binding shadows a global), or of a namespace.
+ */
 export type Import =
 	| {
 			readonly _tag: "Named"
 			readonly typeOnly: boolean
 			readonly names: readonly Identifier[]
+			readonly from: ModuleSpecifier
+	  }
+	| {
+			readonly _tag: "Renamed"
+			readonly typeOnly: boolean
+			readonly imported: Identifier
+			readonly local: Identifier
 			readonly from: ModuleSpecifier
 	  }
 	| {
@@ -1409,43 +1420,97 @@ const printStatement = (statement: Statement): Effect.Effect<string, PrinterErro
 		TypeAlias: printTypeAlias
 	})
 
+/** A specifier of a named import as it prints: the name it binds, which orders it, and its text. */
+interface ImportSpecifier {
+	readonly local: Identifier
+	readonly text: string
+}
+
+/** An import statement as it prints: a namespace import, or every named specifier of one module and kind. */
+type ImportStatement =
+	| Extract<Import, { readonly _tag: "Namespace" }>
+	| {
+			readonly _tag: "Named"
+			readonly typeOnly: boolean
+			readonly specifiers: readonly ImportSpecifier[]
+			readonly from: ModuleSpecifier
+	  }
+
+/** A renamed import prints among its module's named specifiers, as `imported as local`. */
+const statementOf = (entry: Import): ImportStatement => {
+	switch (entry._tag) {
+		case "Namespace": {
+			return entry
+		}
+
+		case "Named": {
+			return {
+				_tag: "Named",
+				typeOnly: entry.typeOnly,
+				specifiers: Arr.map(entry.names, (name) => ({ local: name, text: name })),
+				from: entry.from
+			}
+		}
+
+		case "Renamed": {
+			return {
+				_tag: "Named",
+				typeOnly: entry.typeOnly,
+				specifiers: [{ local: entry.local, text: `${entry.imported} as ${entry.local}` }],
+				from: entry.from
+			}
+		}
+	}
+}
+
 const importOrder = Order.combineAll([
-	Order.mapInput(Order.Boolean, (entry: Import) => Str.startsWith(".")(entry.from)),
-	Order.mapInput(Order.String, (entry: Import) => entry.from),
-	Order.mapInput(Order.Boolean, (entry: Import) => !entry.typeOnly),
-	Order.mapInput(Order.Boolean, (entry: Import) => entry._tag === "Named"),
-	Order.mapInput(Order.String, (entry: Import) => (entry._tag === "Namespace" ? entry.name : ""))
+	Order.mapInput(Order.Boolean, (entry: ImportStatement) => Str.startsWith(".")(entry.from)),
+	Order.mapInput(Order.String, (entry: ImportStatement) => entry.from),
+	Order.mapInput(Order.Boolean, (entry: ImportStatement) => !entry.typeOnly),
+	Order.mapInput(Order.Boolean, (entry: ImportStatement) => entry._tag === "Named"),
+	Order.mapInput(Order.String, (entry: ImportStatement) =>
+		entry._tag === "Namespace" ? entry.name : ""
+	)
 ])
 
-const importKey = (entry: Import): string =>
+const importKey = (entry: ImportStatement): string =>
 	Arr.join(
 		[entry._tag, String(entry.typeOnly), entry.from, entry._tag === "Namespace" ? entry.name : ""],
 		":"
 	)
 
 /**
- * One statement per specifier and kind: named imports of one kind from one specifier merge.
+ * One statement per specifier and kind: named and renamed imports of one kind from one specifier merge.
  */
-const mergeImports = (imports: readonly Import[]): readonly Import[] => {
-	const merged = new Map<string, Import>()
-	for (const entry of imports) {
+const mergeImports = (imports: readonly Import[]): readonly ImportStatement[] => {
+	const merged = new Map<string, ImportStatement>()
+	for (const entry of Arr.map(imports, statementOf)) {
 		const previous = merged.get(importKey(entry))
-		const earlier = previous?._tag === "Named" ? previous.names : []
-		const next = entry._tag === "Named" ? { ...entry, names: [...earlier, ...entry.names] } : entry
+		const earlier = previous?._tag === "Named" ? previous.specifiers : []
+		const next =
+			entry._tag === "Named" ? { ...entry, specifiers: [...earlier, ...entry.specifiers] } : entry
 		merged.set(importKey(entry), next)
 	}
 
 	return Arr.sort([...merged.values()], importOrder)
 }
 
-const importLine = (entry: Import): string => {
+const byLocal = Order.mapInput(Order.String, (specifier: ImportSpecifier) => specifier.local)
+
+const importLine = (entry: ImportStatement): string => {
 	const kind = entry.typeOnly ? "type " : ""
 	const from = stringLiteral(entry.from)
 	if (entry._tag === "Namespace") {
 		return `import ${kind}* as ${entry.name} from ${from};`
 	}
 
-	const names = Arr.sort(Arr.dedupe(entry.names), Order.String)
+	const names = Arr.map(
+		Arr.sort(
+			Arr.dedupeWith(entry.specifiers, (left, right) => left.text === right.text),
+			byLocal
+		),
+		(specifier) => specifier.text
+	)
 	const line = `import ${kind}{ ${Arr.join(names, ", ")} } from ${from};`
 	if (textWidth(line) <= lineWidth || names.length < 2) {
 		return line

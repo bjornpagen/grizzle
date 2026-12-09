@@ -245,6 +245,7 @@ const apiOf = (c: PlanCase): Api => ({
 const configJsonOf = (c: PlanCase): Json => ({
 	binName: "example",
 	package: { name: "example-cli", version: "1.0.0" },
+	tsconfig: { extends: "../tsconfig.json" },
 	naming: {
 		operations: Record.fromEntries([
 			...Arr.map(c.renames, ([id, command]) => [id, { command }] as const),

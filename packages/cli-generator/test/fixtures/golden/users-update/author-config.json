@@ -12,5 +12,6 @@
     },
     "byPointer": {}
   },
-  "commands": { "module": "./custom/commands.ts", "names": ["login"] }
+  "commands": { "module": "./custom/commands.ts", "names": ["login"] },
+  "tsconfig": { "extends": "../tsconfig.json" }
 }

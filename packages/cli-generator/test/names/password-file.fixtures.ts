@@ -173,6 +173,7 @@ export const plannedOf = (c: SecretCase) =>
 				binName: "pw",
 				envPrefix: "PW",
 				package: { name: "pw-cli", version: "1.0.0" },
+				tsconfig: { extends: "../tsconfig.json" },
 				servers: { accepted: ["https://api.example.com"] }
 			},
 			{ document: configDocument }

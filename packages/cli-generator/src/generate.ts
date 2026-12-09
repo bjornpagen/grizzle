@@ -664,7 +664,8 @@ const generation = (
 			api,
 			config: author.value,
 			diagnostics,
-			plan
+			plan,
+			root: cli.root
 		})
 		const { version } = generatorManifest
 		const documentSha256 = yield* sha256Hex(bytes)

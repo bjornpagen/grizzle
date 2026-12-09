@@ -84,6 +84,7 @@ const spec = jsonText({
 const configOf = (bound: string): string =>
 	jsonText({
 		package: { name: "redirect-chains", version: "1.0.0" },
+		tsconfig: { extends: "../tsconfig.json" },
 		binName: "hops",
 		envPrefix: "HOPS",
 		acceptedOrigins: [bound],

@@ -24,31 +24,31 @@ const catalogOf = (names: ReadonlyArray<string>): Record<string, Json> =>
 	Record.fromEntries(Arr.map(names, (name) => [name, "catalog:"] as const))
 
 /**
- * The generated package's compiler options: strict, with the index and optional-property checks
- * the generator's own code is held to, resolving `.ts` imports, typed against Node only.
+ * The generated package's own compiler options: what its code needs whatever base it extends. It is
+ * a Node ES module program, so NodeNext resolves its imports as Node does and emits ES modules for
+ * its `"type": "module"`; its imports name `.ts` files, so it emits nothing unless built; it is
+ * typed against ESNext and Node only. Every other option, strictness included, and every language
+ * service plugin are the base's (`AuthorConfig["tsconfig"]`).
  */
 const compilerOptions = {
 	allowImportingTsExtensions: true,
-	exactOptionalPropertyTypes: true,
 	lib: ["ESNext"],
-	module: "ESNext",
-	moduleResolution: "Bundler",
+	module: "NodeNext",
+	moduleResolution: "NodeNext",
 	noEmit: true,
-	noUncheckedIndexedAccess: true,
-	skipLibCheck: true,
-	strict: true,
-	target: "ESNext",
 	types: ["node"]
 } as const
 
 /**
- * The build's compiler options: JavaScript into `dist/`, and no declaration files. A generated
- * package is a command, not a library: its manifest exports nothing and its `imports` read types
- * from `src/`, so a declaration file would have no reader, and printing one serializes every
- * inferred schema type, which TypeScript refuses (TS7056) for a large enough request schema.
+ * The build's compiler options: JavaScript into `dist/`, and no declaration files, whatever the base
+ * says. A generated package is a command, not a library: its manifest exports nothing and its
+ * `imports` read types from `src/`, so a declaration file would have no reader, and printing one
+ * serializes every inferred schema type, which TypeScript refuses (TS7056) for a large enough
+ * request schema.
  */
 const buildOptions = {
 	allowImportingTsExtensions: false,
+	declaration: false,
 	noEmit: false,
 	outDir: "dist",
 	rewriteRelativeImportExtensions: true,
@@ -58,8 +58,11 @@ const buildOptions = {
 /**
  * Emits `package.json`, `tsconfig.json` and `tsconfig.build.json` (design 4.2, 4.3; X12), sorted by
  * path. The package names every package it imports or is checked with from its workspace's catalog (cataloged), and
- * admits the Node versions the generator admits. Both tsc scripts run one checker (`--checkers 1`): full checking at under half the default
- * peak memory.
+ * admits the Node versions the generator admits. Its `tsconfig.json` extends the author's base
+ * (`config.tsconfig.extends`) and states only its own options (compilerOptions), so the package is
+ * checked under the consumer's options and language service plugins and declares none of its own.
+ * Both tsc scripts run one checker (`--checkers 1`): full checking at under half the default peak
+ * memory.
  */
 export const emitPackageFiles = (config: AuthorConfig): readonly EmittedFile[] => {
 	const manifest: PackageManifest = {
@@ -80,6 +83,7 @@ export const emitPackageFiles = (config: AuthorConfig): readonly EmittedFile[] =
 	const tsconfig: Json = {
 		compilerOptions,
 		exclude: ["node_modules", "dist"],
+		extends: config.tsconfig.extends,
 		include: ["src"]
 	}
 	const tsconfigBuild: Json = {

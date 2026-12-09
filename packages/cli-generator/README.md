@@ -25,7 +25,8 @@ grizzle writes one OpenAPI 3.2 document per login, `openapi/<login>.json` beside
 	"package": { "name": "acme-app", "version": "1.0.0" },
 	"binName": "acme-app",
 	"envPrefix": "ACME_APP",
-	"acceptedOrigins": ["https://api.acme.example"]
+	"acceptedOrigins": ["https://api.acme.example"],
+	"tsconfig": { "extends": "../tsconfig.json" }
 }
 ```
 
@@ -51,7 +52,7 @@ fallow holds the architecture (the root's `.fallowrc.json`, its `cli-generator` 
 
 ## Generated CLIs
 
-- They run on Node 26 and later. A generated package is a member of a pnpm workspace: it names `effect`, `@effect/platform-node` and `arkregex`, and, to check with, `typescript` and `@types/node`, each as `catalog:`, so the workspace's catalog must hold all five and its lockfile pins everything beneath them; it builds with `tsc` to `dist/`.
+- They run on Node 26 and later. A generated package is a member of a pnpm workspace: it names `effect`, `@effect/platform-node` and `arkregex`, and, to check with, `typescript` and `@types/node`, each as `catalog:`, so the workspace's catalog must hold all five and its lockfile pins everything beneath them; it builds with `tsc` to `dist/`. Its `tsconfig.json` extends the config's `tsconfig.extends`, the workspace's own base, and states only what its code needs (NodeNext resolution, `.ts` imports, ESNext and Node types), so it is checked under the workspace's options and language service plugins and declares none of its own.
 - Requests go through Effect's undici client. The runtime's `Transport` holds one client per way a hop travels, each over its own undici pool that never follows a redirect: `environment` (an `EnvHttpProxyAgent`, routed by the proxy variables) and `direct` (every loopback hop), and the same pair presenting the `mutualTLS` client certificate when the package has such a scheme and the run configured its files. The runtime's own redirect loop picks a hop's client from the hop's URL, so credentials and the certificate reach only bound origins, and the certificate never reaches a proxy.
 - undici sends every RFC 9110 method token as spelled and a body on any method, so the generator refuses only `CONNECT` and a key that is not a token.
 - Preserve HTTP request semantics and wire schemas exactly; command names never imply HTTP verbs. Preserve streaming, bounded memory, cancellation, cleanup and typed failures. Keep credentials, bodies and raw query values out of spans and logs. Generated CLIs keep stdout for the command result and send diagnostics to stderr.

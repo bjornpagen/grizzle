@@ -517,6 +517,7 @@ const digestsOf = (document: string) =>
 const configOf = (url: string): string =>
 	jsonText({
 		package: { name: "gz-eocg", version: "1.0.0" },
+		tsconfig: { extends: "../tsconfig.json" },
 		binName: "gz-eocg",
 		envPrefix: "GZ_EOCG",
 		acceptedOrigins: [url],

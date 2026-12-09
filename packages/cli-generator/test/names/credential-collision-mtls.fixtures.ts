@@ -115,6 +115,7 @@ const configOf = (c: CredentialCase): Json => ({
 	binName: "mtls",
 	...Option.match(c.prefix, { onNone: () => ({}), onSome: (envPrefix) => ({ envPrefix }) }),
 	package: { name: "mtls-cli", version: "1.0.0" },
+	tsconfig: { extends: "../tsconfig.json" },
 	servers: { accepted: ["https://api.example.com"] },
 	...(Arr.isReadonlyArrayEmpty(c.strays) && Arr.every(c.schemes, (s) => Option.isNone(s.env))
 		? {}
@@ -154,7 +155,7 @@ export const actualOf = (c: CredentialCase) =>
 		const resolution = yield* resolve({ members: [], document, line: "3.1", value: documentOf(c) })
 		const { api } = yield* normalize(resolution, { checkFindings: [], config, configDocument })
 		const plan = yield* planNames(api, { config, configDocument, strict: false })
-		const entry = yield* emitEntryFiles(config, plan.certificates)
+		const entry = yield* emitEntryFiles(config, plan.certificates, "lazy")
 		const kept = new Set(Arr.map(expectedKept(c), (s) => s.name))
 		const answer: Answer = {
 			commands: Arr.sort(

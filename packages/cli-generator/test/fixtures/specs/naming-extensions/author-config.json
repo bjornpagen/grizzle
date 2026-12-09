@@ -10,5 +10,8 @@
   "package": {
     "name": "naming-extensions-cli",
     "version": "0.1.0"
+  },
+  "tsconfig": {
+    "extends": "../tsconfig.json"
   }
 }

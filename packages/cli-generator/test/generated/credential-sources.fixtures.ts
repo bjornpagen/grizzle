@@ -138,6 +138,7 @@ const specOf = (origin: string): string =>
 const configOf = (bound: string): string =>
 	jsonText({
 		package: { name: "credential-sources", version: "1.0.0" },
+		tsconfig: { extends: "../tsconfig.json" },
 		binName: "cred",
 		envPrefix: "CRED",
 		acceptedOrigins: [bound],

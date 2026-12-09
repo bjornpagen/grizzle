@@ -66,7 +66,7 @@ const siteLayer = Layer.effect(Site)(
 			spec: { path: "event-stream.json", text: spec },
 			config: {
 				path: "author-config.json",
-				text: '{"binName":"site","envPrefix":"SITE","package":{"name":"site-cli","version":"0.1.0"}}\n'
+				text: '{"binName":"site","envPrefix":"SITE","package":{"name":"site-cli","version":"0.1.0"},"tsconfig":{"extends":"../tsconfig.json"}}\n'
 			},
 			authorFiles: []
 		})

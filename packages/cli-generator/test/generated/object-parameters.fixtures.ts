@@ -213,6 +213,7 @@ const spec = jsonText({
 const configOf = (bound: string): string =>
 	jsonText({
 		package: { name: "object-parameters", version: "1.0.0" },
+		tsconfig: { extends: "../tsconfig.json" },
 		binName: "objects",
 		envPrefix: "OBJECTS",
 		acceptedOrigins: [bound],

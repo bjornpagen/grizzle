@@ -3,5 +3,6 @@
   "binName": "lazy",
   "envPrefix": "LAZY",
   "servers": { "accepted": ["https://api.example.com"] },
-  "commands": { "module": "./custom/commands.ts", "names": ["login"] }
+  "commands": { "module": "./custom/commands.ts", "names": ["login"] },
+  "tsconfig": { "extends": "../tsconfig.json" }
 }

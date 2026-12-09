@@ -189,7 +189,7 @@ export const aStoredTextsLiveReadersHearTheCommitThatWritesItByteForByteALeading
 		],
 		kills: [
 			{
-				file: "packages/text/src/utf8.ts",
+				file: "packages/text/src/decode.ts",
 				original: "{ fatal: true, ignoreBOM: true }",
 				replacement: "{ fatal: true, ignoreBOM: false }",
 				why: "The one decoder strips a leading U+FEFF, as a TextDecoder's defaults do, so a stored text that starts with a byte order mark reaches its live readers without it: the fidelity defect 6a2e40b29 fixed, which the kept case is."

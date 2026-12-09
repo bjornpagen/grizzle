@@ -49,14 +49,21 @@ export const runtimeNamespaces: readonly (readonly [string, string])[] = [
 ]
 
 /**
- * The namespaces `cli/root.ts` imports besides the fixed ones, as [name, module specifier]: the
- * `Groups` runtime namespace and the `Arr` array namespace of the lazy root, and the `Client`
- * runtime namespace whose timeout, retry and verbose settings only the root registers.
+ * The namespaces `cli/root.ts` imports besides the fixed ones, as [name, module specifier]: the `Groups` runtime
+ * namespace of the lazy root, and the `Client` runtime namespace whose timeout, retry and verbose settings only the
+ * root registers.
  */
 export const rootNamespaceImports: readonly (readonly [string, string])[] = [
-	["Arr", "effect/Array"],
 	["Client", "../runtime/client.ts"],
 	["Groups", "../runtime/groups.ts"]
+]
+
+/**
+ * The exports `cli/root.ts` imports under another name, as [name, export, module specifier]: Effect's `Array`, which
+ * the lazy root appends with, from Effect's barrel as `Arr`, so it shadows no global.
+ */
+export const rootRenamedImports: readonly (readonly [string, string, string])[] = [
+	["Arr", "Array", "effect"]
 ]
 
 /**
@@ -69,14 +76,15 @@ export const fixedNamespaces: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The names `cli/root.ts` holds besides the fixed namespaces: its own namespace imports, the
+ * The names `cli/root.ts` holds besides the fixed namespaces: its own namespace and renamed imports, the
  * `services` layer it defines, the `servers` and `security` tables it reads from
  * `api/servers.ts` and `api/security.ts`, the `credentialFiles` settings it mints once for the
- * root and the `Auth` layer, and the lazy root's `table` of group loaders, `root` function and its
- * `args` and `groups` parameters.
+ * root and the `Auth` layer, `root` (with no group to load, the root command itself), and the lazy
+ * root's `table` of group loaders and its `root` function's `args` and `groups` parameters.
  */
 export const rootModuleNames: ReadonlySet<string> = new Set([
 	...Arr.map(rootNamespaceImports, ([name]) => name),
+	...Arr.map(rootRenamedImports, ([name]) => name),
 	"args",
 	"credentialFiles",
 	"groups",

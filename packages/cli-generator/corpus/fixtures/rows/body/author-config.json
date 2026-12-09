@@ -5,5 +5,8 @@
   "package": {
     "name": "body-witness-cli",
     "version": "0.1.0"
+  },
+  "tsconfig": {
+    "extends": "../tsconfig.json"
   }
 }

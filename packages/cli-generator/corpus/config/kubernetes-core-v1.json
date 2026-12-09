@@ -940,5 +940,8 @@
 	"package": {
 		"name": "kubernetes-core-cli",
 		"version": "0.1.0"
+	},
+	"tsconfig": {
+		"extends": "../tsconfig.json"
 	}
 }

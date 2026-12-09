@@ -29,7 +29,7 @@
   },
   "generator": {
     "config": "corpus/config/qti-pie-author-app.json",
-    "configSha256": "1db0484f772616fd4871a6a3429b6ddcb3d618b82f8646138aed1ac64f361b97",
+    "configSha256": "f94bee7f9c480c8539d2ecf406a19a9be5594a907b437f760394fec080bf8cf1",
     "version": "0.0.0"
   },
   "nonStandard": [],

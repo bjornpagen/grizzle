@@ -1109,7 +1109,11 @@ export const invalidKeyActual = (
 		yield* fs.writeFileString(spec, textOf(invalidKeyDocument(sketch)))
 		yield* fs.writeFileString(
 			config,
-			textOf({ binName: "example", package: { name: "example-cli", version: "1.0.0" } })
+			textOf({
+				binName: "example",
+				package: { name: "example-cli", version: "1.0.0" },
+				tsconfig: { extends: "../tsconfig.json" }
+			})
 		)
 		const diagnostics = yield* generate(
 			{

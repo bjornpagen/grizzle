@@ -18,9 +18,11 @@ import { format } from "oxfmt"
 import type { FormatConfig } from "oxfmt"
 import { grizzleCatalog } from "#corpus/tools/workspace.ts"
 import { runtimeSources } from "#emit/runtime.ts"
+import { decodeAuthorConfig } from "#model/author-config.ts"
+import { fixedDocumentUri } from "#model/brands.ts"
 import { parseJson } from "#runtime/json.ts"
 import { typecheckPackage } from "#test/support/cli-package.ts"
-import { BINDING_TAGS, configGen, documentGen } from "#test/support/openapi-gen.ts"
+import { BINDING_TAGS, configGen, configOf, documentGen } from "#test/support/openapi-gen.ts"
 import type {
 	ConfigSketch,
 	AlternativeSketch,
@@ -354,12 +356,22 @@ const withChildGroup = (document: DocumentSketch): DocumentSketch => ({
 })
 
 /**
+ * The document with no group to load: no operation tagged or aliased into one, so every command is the root's own.
+ */
+const ungrouped = (document: DocumentSketch): DocumentSketch => ({
+	...document,
+	operations: Arr.map(document.operations, (operation) => ({ ...operation, tags: [], aliases: [] }))
+})
+
+/**
  * What a steered case adds for each situation still pending, every one but a document's line: an operation holding
  * it (each parameter location and style, each body and response kind, each scheme kind, an alias, a deprecated
  * operation, a group named like a binding, a refused operation, an optional array parameter written by content), a
  * child group, a querystring and a positional multipart/mixed body on 3.2, a webhook on 3.1 and 3.2, or the config's
  * added scheme or non-standard switch. The drawn case keeps everything else, so a steered case still reaches what its
- * plain draw reached, and one case reaches every pending situation it has an arm for, whatever its witnesses drew.
+ * plain draw reached, and one case reaches every pending situation it has an arm for, whatever its witnesses drew; but
+ * the last arm, no group to load, takes every group away, the ones the arms before it added too, so the case that
+ * reaches it misses the group situations still pending, and the next steered case, with it reached, reaches them.
  */
 const ARMS: ReadonlyArray<readonly [Feature, (drawnCase: PackageCase) => PackageCase]> = [
 	["a path parameter", withAdded([BY_ID], [])],
@@ -491,7 +503,8 @@ const ARMS: ReadonlyArray<readonly [Feature, (drawnCase: PackageCase) => Package
 	["a binary response", withAdded([answering("binary-answering", [{ kind: "binary" }])], [])],
 	["a problem response with Retry-After", withAdded([RETRIED], [])],
 	["an operation refused", withAdded([REFUSED], [])],
-	["an optional array parameter by content", withAdded([CONTENT_ARRAY], [])]
+	["an optional array parameter by content", withAdded([CONTENT_ARRAY], [])],
+	["no group to load", documented(ungrouped)]
 ]
 
 /**
@@ -569,6 +582,7 @@ export type Feature =
 	| "a webhook"
 	| "a non-standard switch"
 	| "an operation refused"
+	| "no group to load"
 
 const pointerOf = (operation: OperationSketch): string =>
 	`/paths/${JsonPointer.escapeToken(`/${Arr.join(operation.segments, "/")}`)}/${operation.method}`
@@ -804,7 +818,8 @@ export const featuresOf = (
 		...when(
 			emitted.length < document.operations.length - config.skipped.length,
 			"an operation refused"
-		)
+		),
+		...when(!Arr.isReadonlyArrayNonEmpty(modules.groups), "no group to load")
 	]
 }
 
@@ -847,12 +862,18 @@ export const uncataloged = (dir: string) =>
 		})
 	})
 
-/** Each runtime source the package does not hold byte for byte under src/, by its path. */
-export const unshipped = (dir: string) =>
+/**
+ * Each runtime source the package does not hold byte for byte under src/, by its path: the runtime as it is keyed for
+ * the package the drawn author config names.
+ */
+export const unshipped = (dir: string, config: ConfigSketch) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const sources = yield* runtimeSources
+		const author = yield* decodeAuthorConfig(configOf(config), {
+			document: fixedDocumentUri("file:///fixture/author-config.json")
+		})
+		const sources = yield* runtimeSources(author.package.name)
 		const missing = yield* Effect.forEach(Record.toEntries(sources), ([key, content]) =>
 			Effect.map(Effect.exit(fs.readFileString(path.join(dir, "src", key))), (read) =>
 				Exit.isSuccess(read) && read.value === content ? Option.none() : Option.some(key)
@@ -884,7 +905,9 @@ const RUN_RECORD = "Command.provideEffectDiscard(Output.recordRun("
 
 /**
  * Each operation command, in the root's module and in every group's, that does not record the run (the error format
- * the run renders in) as a step of its own before its first annotation, by module and command.
+ * the run renders in) as a step of its own before its first annotation, by module and command. A module's header is
+ * no operation command: a group's `group`, and the root module's `root` where it is the root command itself (a
+ * package with no group to load).
  */
 export const runRecordFindings = (modules: CliModules): ReadonlyArray<string> =>
 	Arr.flatMap([["root", modules.root] as const, ...modules.groups], ([module, text]) => {
@@ -904,7 +927,8 @@ export const runRecordFindings = (modules: CliModules): ReadonlyArray<string> =>
 				onSome: (at) =>
 					Option.match(annotated, { onNone: () => true, onSome: (first) => at < first })
 			})
-			return name === "group" || before ? [] : [`${module}.${name} does not record the run first`]
+			const header = name === "group" || (module === "root" && name === "root")
+			return header || before ? [] : [`${module}.${name} does not record the run first`]
 		})
 	})
 

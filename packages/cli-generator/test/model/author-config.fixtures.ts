@@ -29,6 +29,7 @@ type Rule =
 	| "invalid-bin-name"
 	| "invalid-field-flag"
 	| "invalid-field-pointer"
+	| "invalid-package-name"
 	| "invalid-version"
 	| "invalid-value"
 	| "missing-bin-name"
@@ -63,8 +64,10 @@ export type Feature =
 	| "an unsupported key"
 	| "an unknown key"
 	| "a missing key"
+	| "an invalid package name"
 	| "an invalid version"
 	| "an invalid value"
+	| "an empty base"
 	| "an invalid field pointer"
 	| "an invalid field flag"
 	| "an alias refused"
@@ -77,6 +80,7 @@ const ruleFeature: Readonly<Record<Rule, Feature>> = {
 	"invalid-bin-name": "an invalid bin name",
 	"invalid-field-flag": "an invalid field flag",
 	"invalid-field-pointer": "an invalid field pointer",
+	"invalid-package-name": "an invalid package name",
 	"invalid-version": "an invalid version",
 	"invalid-value": "an invalid value",
 	"missing-bin-name": "a missing bin name",
@@ -144,6 +148,31 @@ const badVersion = element([
 ])
 
 const badBinName = element(["", "1abc", "-abc", "ab_c", "ab c", "abc\n", "Example"])
+
+/** A package name npm admits for a new package, scoped or not. */
+const packageNameGen = element(["example-cli", "@acme/cli", "a.b_c-1", "0x", "@a-b/c.d"])
+
+/**
+ * Package names the config refuses: a capital, a space, a quote, a backslash, a line break, a lead of `.` or `_`, a
+ * scope with no name or a name with no scope, a scope's name led by `.`, one character past npm's limit.
+ */
+const badPackageName = element([
+	"",
+	"Acme-cli",
+	"acme cli",
+	'acme"cli',
+	"acme\\cli",
+	"acme\ncli",
+	".acme",
+	"_acme",
+	"@acme",
+	"acme/cli",
+	"@acme/.cli",
+	Arr.join(
+		Arr.makeBy(215, () => "a"),
+		""
+	)
+])
 
 /** `commands.module` values that leave the package, or are not `./` and plain segments. */
 const badModule = element([
@@ -297,13 +326,14 @@ const namingGen =
 /** Which members a case plants a fault in, each one or none. */
 type Faults = Readonly<{
 	binName: Option.Option<"missing" | "invalid" | "not a string">
-	pkg: Option.Option<"unknown key" | "missing version" | "invalid version">
+	pkg: Option.Option<"unknown key" | "missing version" | "invalid version" | "invalid name">
 	commands: boolean
 	assertPatterns: boolean
 	extra: boolean
 	typed: Option.Option<"allowInsecure" | "envPrefix">
 	naming: Option.Option<NamingFault>
 	nonStandard: Option.Option<"not a boolean" | "unknown key">
+	tsconfig: Option.Option<"missing" | "unknown key" | "empty extends">
 }>
 
 const noFaults: Faults = {
@@ -314,7 +344,8 @@ const noFaults: Faults = {
 	extra: false,
 	typed: Option.none(),
 	naming: Option.none(),
-	nonStandard: Option.none()
+	nonStandard: Option.none(),
+	tsconfig: Option.none()
 }
 
 /** A fault one time in five. */
@@ -329,13 +360,16 @@ const sometimes: Gen<boolean> = map(rarely(constant(true)), Option.isSome)
 /** Each member's fault drawn on its own, mostly absent. */
 const faultsGen: Gen<Faults> = (s) => ({
 	binName: s.draw(rarely(element(["missing", "invalid", "not a string"]))),
-	pkg: s.draw(rarely(element(["unknown key", "missing version", "invalid version"]))),
+	pkg: s.draw(
+		rarely(element(["unknown key", "missing version", "invalid version", "invalid name"]))
+	),
 	commands: s.draw(sometimes),
 	assertPatterns: s.draw(sometimes),
 	extra: s.draw(sometimes),
 	typed: s.draw(rarely(element(["allowInsecure", "envPrefix"]))),
 	naming: s.draw(rarely(element(["field pointer", "field flag", "alias"]))),
-	nonStandard: s.draw(rarely(element(["not a boolean", "unknown key"])))
+	nonStandard: s.draw(rarely(element(["not a boolean", "unknown key"]))),
+	tsconfig: s.draw(rarely(element(["missing", "unknown key", "empty extends"])))
 })
 
 const binNameMember = (fault: Faults["binName"]): Gen<Member> =>
@@ -361,8 +395,8 @@ const binNameMember = (fault: Faults["binName"]): Gen<Member> =>
 
 const packageMember = (fault: Faults["pkg"]): Gen<Member> =>
 	Option.match(fault, {
-		onNone: (): Gen<Member> =>
-			map(versionGen, (version) => valid("package", { name: "example-cli", version })),
+		onNone: (): Gen<Member> => (s) =>
+			valid("package", { name: s.draw(packageNameGen), version: s.draw(versionGen) }),
 		onSome: (kind): Gen<Member> => {
 			switch (kind) {
 				case "unknown key":
@@ -384,6 +418,45 @@ const packageMember = (fault: Faults["pkg"]): Gen<Member> =>
 							{ name: "x", version },
 							plantSecret(["package", "version"], "invalid-version", version)
 						)
+					)
+				case "invalid name":
+					return map(badPackageName, (name) =>
+						faulty(
+							"package",
+							{ name, version: "1.0.0" },
+							plantSecret(["package", "name"], "invalid-package-name", name)
+						)
+					)
+			}
+		}
+	})
+
+/** The required `tsconfig` member: the base a package extends, by a relative path or a package's; or its fault. */
+const tsconfigMember = (fault: Faults["tsconfig"]): Gen<Member> =>
+	Option.match(fault, {
+		onNone: (): Gen<Member> =>
+			map(element(["../tsconfig.json", "@acme/tsconfig/base.json", "./base.json"]), (base) =>
+				valid("tsconfig", { extends: base })
+			),
+		onSome: (kind): Gen<Member> => {
+			switch (kind) {
+				case "missing":
+					return constant<Member>({
+						key: "tsconfig",
+						value: Option.none(),
+						planted: [plant(["tsconfig"], "missing-key")]
+					})
+				case "unknown key":
+					return constant(
+						faulty(
+							"tsconfig",
+							{ extends: "../tsconfig.json", plugins: [] },
+							plant(["tsconfig", "plugins"], "unknown-key")
+						)
+					)
+				case "empty extends":
+					return constant(
+						faulty("tsconfig", { extends: "" }, plant(["tsconfig", "extends"], "invalid-value"))
 					)
 			}
 		}
@@ -556,7 +629,11 @@ const caseOf =
 	(s) => {
 		const drawnFaults = s.draw(faults)
 		const members = Arr.flatten([
-			[s.draw(binNameMember(drawnFaults.binName)), s.draw(packageMember(drawnFaults.pkg))],
+			[
+				s.draw(binNameMember(drawnFaults.binName)),
+				s.draw(packageMember(drawnFaults.pkg)),
+				s.draw(tsconfigMember(drawnFaults.tsconfig))
+			],
 			s.draw(commandsMember(drawnFaults.commands)),
 			s.draw(assertPatternsMember(drawnFaults.assertPatterns)),
 			s.draw(extraMember(drawnFaults.extra)),
@@ -595,9 +672,14 @@ export const configSpace: Steered<ConfigCase, Feature> = steeredAt(
 		"an unsafe commands module": aimedAt({ commands: true }),
 		"an unsupported key": aimedAt({ assertPatterns: true }),
 		"an unknown key": aimedAt({ extra: true }),
-		"a missing key": aimedAt({ pkg: Option.some("missing version") }),
+		"a missing key": oneOf([
+			aimedAt({ pkg: Option.some("missing version") }),
+			aimedAt({ tsconfig: Option.some("missing") })
+		]),
+		"an invalid package name": aimedAt({ pkg: Option.some("invalid name") }),
 		"an invalid version": aimedAt({ pkg: Option.some("invalid version") }),
 		"an invalid value": aimedAt({ typed: Option.some("allowInsecure") }),
+		"an empty base": aimedAt({ tsconfig: Option.some("empty extends") }),
 		"an invalid field pointer": aimedAt({ naming: Option.some("field pointer") }),
 		"an invalid field flag": aimedAt({ naming: Option.some("field flag") }),
 		"an alias refused": aimedAt({ naming: Option.some("alias") }),
@@ -792,6 +874,10 @@ export const featuresOf = (c: ConfigCase): ReadonlyArray<Feature> => {
 			"an alias refused"
 		),
 		...when(hinted, "a hint naming the folded title"),
+		...when(
+			Arr.some(planted, (p) => Arr.contains(p.at, "tsconfig") && Arr.contains(p.at, "extends")),
+			"an empty base"
+		),
 		...Arr.map(planted, (p) => ruleFeature[p.rule])
 	]
 }

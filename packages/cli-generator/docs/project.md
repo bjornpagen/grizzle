@@ -18,7 +18,7 @@ Each section carries one or more labels:
 - **Model**: the normalized description of an API that sits between input adapters and the emitter.
 - **Trust boundary**: the line the model draws. A value taken from the input specification enters the model only after a `Schema` codec has decoded it into a branded value or a `Schema.Class` entity. Naming, emission and writing read the model only, never the source document, so a reviewer can check by import graph that no emitter reads untrusted input.
 - **Document set**: the files the operator names for one generation run. `$ref` resolution reaches only these files.
-- **Author config**: a JSON file the API author passes to the generator. It holds overrides, accepted servers and origins, extra security schemes and custom commands.
+- **Author config**: a JSON file the API author passes to the generator. It holds overrides, accepted servers and origins, extra security schemes, custom commands and the base tsconfig the generated package extends.
 - **Refusal**: a diagnostic for input the generator will not implement. Its scope says what is omitted: `document` (nothing is generated), `operation` (that operation is omitted) or `element` (that element, such as one parameter or one security scheme, is omitted and the rest is generated). A **notice** records a choice or a loss that does not omit anything.
 - **Corpus**: the pinned public API specifications the project generates against on every change.
 
@@ -62,6 +62,7 @@ A generated package has this layout:
 - `src/runtime/`: the gap-filling modules. They depend on `effect` services only and never name the platform.
 - `src/main.ts`: runs the command, catches the final cause and sets runtime defaults.
 - `src/bin.ts`: the only module that names the platform. It provides platform services, the HTTP client layer and its options, logging, the presenter and the CLI configuration.
+- `tsconfig.json`: extends the author config's `tsconfig.extends`, the consumer's base, and states only what the package's code needs: NodeNext resolution, `.ts` imports, ESNext and Node types. Every other option and every language service plugin is the base's, so the package is checked as the consumer's own code is.
 
 There is one `api/` module and one `cli/` module per tag group. Commands call `api/` builders and execute through the runtime. Generated CLIs never use `HttpApi` or `HttpApiClient` as their transport.
 

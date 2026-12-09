@@ -4,5 +4,8 @@
 	"package": {
 		"name": "qti-pie-author-cli",
 		"version": "0.1.0"
+	},
+	"tsconfig": {
+		"extends": "../tsconfig.json"
 	}
 }

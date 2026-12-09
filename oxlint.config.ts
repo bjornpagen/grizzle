@@ -196,10 +196,10 @@ const NO_ENVIRONMENT = "The engine reads no environment: what it needs is an arg
 const TEXT_DECODER = {
 	name: "TextDecoder",
 	message:
-		"Bytes become text through @bjornpagen/grizzle-text/utf8 alone (utf8Text, utf8Chunks): it refuses bytes that are no UTF-8 and keeps a byte order mark, where a TextDecoder of its own strips a leading U+FEFF and may patch bytes with U+FFFD."
+		"Bytes become text through @bjornpagen/grizzle-text/decode alone (utf8Text, utf8Chunks, which @bjornpagen/grizzle-text/utf8 re-exports): it refuses bytes that are no UTF-8 and keeps a byte order mark, where a TextDecoder of its own strips a leading U+FEFF and may patch bytes with U+FFFD."
 } as const
 
-/** The globals the engine never reads, but the one decoder of bytes into text, which grizzle-text's utf8.ts alone builds. */
+/** The globals the engine never reads, but the one decoder of bytes into text, which grizzle-text's decode.ts alone builds. */
 const ENGINE_GLOBALS = [
 	{ name: "Date", message: NO_CLOCK },
 	{ name: "performance", message: NO_CLOCK },
@@ -218,7 +218,7 @@ const ENGINE_GLOBALS = [
 	{ name: "navigator", message: NO_ENVIRONMENT }
 ] as const
 
-/** The engine's globals and the decoder's, which every module of the engine's packages is refused but utf8.ts. */
+/** The engine's globals and the decoder's, which every module of the engine's packages is refused but decode.ts. */
 const ENGINE_AND_DECODER = [...ENGINE_GLOBALS, TEXT_DECODER] as const
 
 /** Effect Schema's modules, as the effect barrel exports them. */
@@ -399,7 +399,7 @@ const engineImports = (
  * imports and the one decoder of bytes into text; the tiers drop the platform's SDKs, which a test or a bench wires as
  * a caller does, and the README's application drops Effect Schema too; the engine and the packages it shares its bans
  * with (grizzle-openapi, which reads it, and grizzle-text, dependency-free and browser-safe) take the engine's imports
- * and globals, no Effect at run time, no Node module, no clock, randomness or I/O; utf8.ts builds the decoder every
+ * and globals, no Effect at run time, no Node module, no clock, randomness or I/O; decode.ts builds the decoder every
  * other module is refused; the hashing modules import node:crypto; and the public readings of a field import none of a
  * descriptor's other readings.
  */
@@ -516,7 +516,7 @@ const RESTRICTIONS: ReadonlyArray<Restriction> = [
 	},
 	{
 		/** The one decoder of bytes into text: it builds the TextDecoder every other module is refused. */
-		paths: ["packages/text/src/utf8.ts"],
+		paths: ["packages/text/src/decode.ts"],
 		restrictedImports: engineImports("no Node module", []),
 		restrictedGlobals: ENGINE_GLOBALS,
 		restrictedProperties: []
@@ -836,7 +836,7 @@ export default defineConfig(
 			},
 			{
 				/** The one decoder of bytes into text reads a fatal decoder's refusal of malformed bytes, a thrown TypeError, the platform's one signal of it. */
-				files: ["packages/text/src/utf8.ts"],
+				files: ["packages/text/src/decode.ts"],
 				rules: active({ "devtools/no-try": "off" })
 			},
 			{

@@ -957,5 +957,8 @@
 	},
 	"servers": {
 		"accepted": ["https://api.cloudflare.com/client/v4"]
+	},
+	"tsconfig": {
+		"extends": "../tsconfig.json"
 	}
 }

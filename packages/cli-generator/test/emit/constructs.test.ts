@@ -109,7 +109,7 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 				"packages/cli-generator/test/emit/constructs.test.ts#constructs:-:2.3.5.0.0.0.0.0.0.4.5.4.0.0.0.0.0.1.0.0.0.1.0.2.0.0.0.0.0.0.0.1.0.0.0.1.1.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.1.0.0.0.0.0.1.1.0.0.0.0.1.1.0.1.4.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 			),
 			reason:
-				"a 3.2 document whose `Client` tag and `Client` schema both fold past the root's `Client` runtime import to `Client2`, the `pets` group's body reading the schema: cli/pets.ts was offered every api namespace, the `Client` group's among them, so its domain name clashed with that namespace and generation failed with name-clash (the witness of commandsOf's per-module api bindings, lane N-CLIGEN-EMIT, Neon cligen.2 #1)",
+				"a 3.2 document whose `Client` tag and `Client` schema both fold past the root's `Client` runtime import to `Client2`, the `pets` group's body reading the schema: cli/pets.ts was offered every api namespace, the `Client` group's among them, so its domain name clashed with that namespace and generation failed with name-clash (lane N-CLIGEN-EMIT, Neon cligen.2 #1); a cli module now reads domain schemas through its one `Domain` namespace, so no domain name binds beside a namespace",
 			since: "2026-12-08"
 		},
 		{
@@ -128,12 +128,6 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 			original: '\t"3.2": new Set()\n',
 			replacement: '\t"3.2": new Set(["binary", "byte"])\n',
 			why: "A 3.2 `format: binary` or `byte` is spared as if the line read it, so it stays unasserted with no SCH-54 notice; the property fails on its kept case."
-		},
-		{
-			file: "packages/cli-generator/src/emit/cli.ts",
-			original: "Arr.map(parts, (part) => part.api)",
-			replacement: "Arr.map([...context.targets.values()], (target) => target.api)",
-			why: "Every cli module is offered every api module's namespace again, as apiBindings(plan) offered them, so a module whose domain name another group's namespace also folds to sees two bindings of one name and generation fails with name-clash; the kept case fails (lane N-CLIGEN-EMIT, Neon cligen.2 #1)."
 		},
 		{
 			file: "packages/cli-generator/src/names/fold.ts",

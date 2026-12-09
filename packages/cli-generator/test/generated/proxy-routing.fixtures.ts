@@ -298,6 +298,7 @@ const spec = jsonText({
 const configOf = (bound: ReadonlyArray<string>): string =>
 	jsonText({
 		package: { name: "proxy-routing", version: "1.0.0" },
+		tsconfig: { extends: "../tsconfig.json" },
 		binName: "routes",
 		envPrefix: "ROUTES",
 		acceptedOrigins: bound,

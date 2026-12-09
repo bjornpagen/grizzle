@@ -118,6 +118,7 @@ const config = jsonText({
 	binName: "x",
 	envPrefix: "X",
 	package: { name: "x-cli", version: "1.0.0" },
+	tsconfig: { extends: "../tsconfig.json" },
 	servers: { accepted: ACCEPTED }
 })
 

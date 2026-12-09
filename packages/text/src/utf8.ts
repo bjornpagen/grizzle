@@ -1,34 +1,20 @@
 /**
  * UTF-8, the one codec of text and its bytes for grizzle and every program beside it: a well-formed text's bytes
- * (`WellFormedText`, which no lone surrogate is, so its UTF-8 is defined) and a text's byte length, and the one reader
- * of bytes as text (oxlint.config.ts refuses a TextDecoder anywhere else), which spells exactly the text the bytes hold. A
- * malformed sequence is refused, never replaced by U+FFFD (`fatal`), and a byte order mark is a character of the text,
- * never stripped (`ignoreBOM`). U+FEFF is a scalar like any other, which a stored text, a JSON body or a token may begin
- * with, and a TextDecoder's defaults would drop it from the start of every decode, so the text read would be another
- * value than the one the bytes hold. Its one encoder, `writeUtf8`, writes a text's bytes in place, where its caller
- * counted them (`utf8Length`, by the same rule), so a text written into a larger array is copied from nowhere; its one
- * writer of a text piece by piece as bytes, `Utf8Writer`, writes each piece, a JSON value's text among them, by it into
- * one buffer, so no text of the pieces is built. It imports nothing and runs wherever JavaScript does, a browser
- * included: the CLI generator carries it into every package it emits as the generated runtime's UTF-8 codec
- * (packages/cli-generator/src/emit/runtime.ts), where no other module of grizzle-text is.
+ * (`WellFormedText`, which no lone surrogate is, so its UTF-8 is defined) and a text's byte length, and, re-exported,
+ * the one reader of bytes as text (decode.ts), which spells exactly the text the bytes hold. Its one encoder,
+ * `writeUtf8`, writes a text's bytes in place, where its caller counted them (`utf8Length`, by the same rule), so a
+ * text written into a larger array is copied from nowhere; its one writer of a text piece by piece as bytes,
+ * `Utf8Writer`, writes each piece, a JSON value's text among them, by it into one buffer, so no text of the pieces is
+ * built. It runs wherever JavaScript does, a browser included.
  */
 
-declare const wellFormedBrand: unique symbol
+import { isWellFormedText, type WellFormedText } from "#text/decode.ts"
 
-/**
- * A text of Unicode scalar values alone, no lone surrogate: a text UTF-8 writes (`writeUtf8`) and every text a decode
- * of UTF-8 reads (`utf8Text`). Minted only here: by `isWellFormedText`, the one check of a text's form, which a boundary
- * that admits a text, or holds one TypeScript cannot prove, reads; and, unchecked, where the making of a text is its
- * proof: the strict decoder's every text, JSON.stringify's (`jsonText`) and a text written of well-formed pieces
- * (`WellFormedWriter`).
- */
-export type WellFormedText = string & { readonly [wellFormedBrand]: true }
+export { isWellFormedText, utf8Chunks, utf8Text } from "#text/decode.ts"
+export type { Utf8Chunks, WellFormedText } from "#text/decode.ts"
 
-/** Whether a text is well-formed (`WellFormedText`): it holds no lone surrogate. */
-export const isWellFormedText = (text: string): text is WellFormedText => text.isWellFormed()
-
-/** A text well-formed by how it was made (`WellFormedText`): read by the strict decoder, written by JSON.stringify, or
- * written of well-formed pieces. Unchecked: each of its callers is the proof. */
+/** A text well-formed by how it was made (`WellFormedText`): written by JSON.stringify, or written of well-formed
+ * pieces. Unchecked: each of its callers is the proof. */
 const proved: (text: string) => asserts text is WellFormedText = () => undefined
 
 /**
@@ -621,46 +607,5 @@ export class Utf8Writer {
 		grown.set(this.#bytes)
 		this.#bytes = grown
 		this.#pairs = new Uint16Array(buffer, 0, buffer.byteLength >> 1)
-	}
-}
-
-/** A decoder that refuses a malformed sequence and keeps a byte order mark (see the header). */
-const strict = (): TextDecoder => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
-
-/** What `decode` reads, a well-formed text (`proved`), or undefined where it refused the bytes: the TypeError a fatal
- * decoder throws is its one signal. */
-const readWith = (decode: () => string): WellFormedText | undefined => {
-	try {
-		const text = decode()
-		proved(text)
-		return text
-	} catch {
-		return undefined
-	}
-}
-
-/** The decoder of whole texts: a decode that is not streamed starts afresh, so one serves every call. */
-const whole = strict()
-
-/** The text `bytes` spell in UTF-8, every byte read as it is; undefined where they are no UTF-8. */
-export const utf8Text = (bytes: Uint8Array): WellFormedText | undefined =>
-	readWith(() => whole.decode(bytes))
-
-/**
- * A reader of UTF-8 text that arrives in chunks: each chunk's text, a sequence a chunk boundary cuts carried into the
- * next chunk, and the end, which refuses a sequence the last chunk left cut. Where the bytes are cut changes nothing it
- * reads.
- */
-export interface Utf8Chunks {
-	readonly chunk: (bytes: Uint8Array) => WellFormedText | undefined
-	readonly end: () => WellFormedText | undefined
-}
-
-/** A reader of chunked UTF-8 text from its first byte (Utf8Chunks), with a decoder of its own. */
-export const utf8Chunks = (): Utf8Chunks => {
-	const decoder = strict()
-	return {
-		chunk: (bytes) => readWith(() => decoder.decode(bytes, { stream: true })),
-		end: () => readWith(() => decoder.decode())
 	}
 }

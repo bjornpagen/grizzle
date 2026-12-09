@@ -1775,7 +1775,7 @@ export const documentOf = (sketch: DocumentSketch): JsonObject => {
 }
 
 /** An author config: a bin name and package, the servers it accepts, the non-standard switches, scheme environment
- * names and skipped operations. */
+ * names and skipped operations; its package's tsconfig extends the one beside it, `../tsconfig.json`. */
 export type ConfigSketch = Readonly<{
 	binName: string
 	envPrefix: Option.Option<string>
@@ -1821,6 +1821,7 @@ export const configOf = (config: ConfigSketch): JsonObject =>
 		["binName", Option.some(config.binName)],
 		["envPrefix", config.envPrefix],
 		["servers", Option.some({ accepted: config.accepted })],
+		["tsconfig", Option.some({ extends: "../tsconfig.json" })],
 		[
 			"nonStandard",
 			when(

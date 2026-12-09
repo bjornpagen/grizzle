@@ -96,7 +96,8 @@ export const plannedOf = (chain: ChainCase) =>
 			{
 				binName: "chains",
 				envPrefix: "CHAINS",
-				package: { name: "chains-cli", version: "0.1.0" }
+				package: { name: "chains-cli", version: "0.1.0" },
+				tsconfig: { extends: "../tsconfig.json" }
 			},
 			{ document: configDocument }
 		)

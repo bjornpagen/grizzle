@@ -25,8 +25,9 @@ import type { Reader, ReadIssues } from "#runtime/read.ts"
 
 /**
  * The runtime gate: generates the runtime-gate fixture, whose operations reach every module of the generated runtime,
- * into a fresh directory, runs the generated package's own typecheck against the workspace's installed
- * dependencies, and lints its sources with the shared lint's import and property bans, which every process of every
+ * into a fresh directory beside the base its author config extends, grizzle's root tsconfig, runs the generated
+ * package's own typecheck against the workspace's installed dependencies under grizzle's options and Effect language
+ * service plugin, and lints its sources with the shared lint's import and property bans, which every process of every
  * repository holds (the platform's index, Effect's metrics). The emitter writes an import's module as a string, so
  * the repository's own lint never sees what a generated CLI imports. It fails when generation fails, when the
  * generator refuses anything other than token acquisition (which it refuses for every OAuth 2 flow and OpenID
@@ -204,6 +205,17 @@ const main = Effect.gen(function* () {
 			)
 		)
 	const out = path.join(scratch, "cli")
+	yield* fs
+		.writeFileString(
+			path.join(scratch, "tsconfig.json"),
+			jsonText({ extends: path.resolve(ROOT, "tsconfig.json") })
+		)
+		.pipe(
+			Effect.mapError(
+				() =>
+					new RuntimeGateFailure({ detail: "the consumer's base tsconfig could not be written" })
+			)
+		)
 	const refusals = yield* run(
 		"generation",
 		node,

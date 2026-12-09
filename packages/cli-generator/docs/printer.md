@@ -40,8 +40,10 @@ the same commit.
 - Forms: `import { A, B } from "s";`, `import * as N from "s";`, `import type { A } from "s";` and
   `import type * as N from "s";`. Type-only imports use the top-level `type` keyword, never inline
   `type` specifiers (lint `import/consistent-type-specifier-style`).
-- One statement per specifier and kind. Named specifiers are sorted by name in UTF-16 code-unit
-  order. Aliases are not used.
+- One statement per specifier and kind. Named specifiers are sorted by the name they bind in UTF-16
+  code-unit order. A renamed specifier, `Array as Arr`, is used only where a module's export would
+  shadow a global (Effect's `Array` and `Record`, which a module imports from Effect's barrel); it
+  sorts by the name it binds.
 - A named import is flat when its line ends at or before column 100. Otherwise it breaks one name
   per line, `import {`, each name and `,` one level deeper, then `} from "s";`. A named import of
   one name never breaks, however long its line (measured).

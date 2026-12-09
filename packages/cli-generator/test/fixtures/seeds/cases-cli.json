@@ -52,6 +52,9 @@
           "package": {
             "name": "tiny-api-cli",
             "version": "1.0.0"
+          },
+          "tsconfig": {
+            "extends": "../tsconfig.json"
           }
         },
         "args": ["generate", "spec.json", "--config", "c.json", "--out", "out"]

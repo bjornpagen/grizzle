@@ -11,6 +11,7 @@ import {
 	Duration,
 	Effect,
 	FileSystem,
+	Formatter,
 	Layer,
 	Option,
 	Order,
@@ -114,7 +115,7 @@ import {
 } from "#runtime/sequential.ts"
 import type { EventContract, EventFailed, EventTable, StopAt } from "#runtime/sse.ts"
 import { eventStream, hasLifecycle, openContract, readsState, StopPoint } from "#runtime/sse.ts"
-import { jsonText, utf8Chunks, utf8Text } from "#runtime/utf8.ts"
+import { utf8Chunks, utf8Text } from "#runtime/utf8.ts"
 
 /**
  * The default of `--max-record-bytes` (runtime/output.ts MaxRecordBytes): the most UTF-8 bytes one record of a
@@ -909,8 +910,8 @@ interface ErrorFields {
 }
 
 /**
- * One line holding `{"error":{...}}`, keys alphabetical, a field that is `undefined` left out, written by the runtime's
- * one JSON door (`jsonText`). Every string arrives scrubbed and sanitized; the JSON escaping covers the characters
+ * One line holding `{"error":{...}}`, keys alphabetical, a field that is `undefined` left out, written by Effect's
+ * writer of JSON (`Formatter.formatJson`), JSON.stringify's text of a value of strings and numbers. Every string arrives scrubbed and sanitized; the JSON escaping covers the characters
  * sanitizing keeps (design 7.4, C5). `data`, already one compact JSON text, is written as it is, first, so its numbers
  * and key order stay as the server sent them.
  */
@@ -926,7 +927,7 @@ const jsonLine = (fields: ErrorFields): string => {
 		["retryAfter", fields.retryAfter],
 		["status", fields.status]
 	]
-	const text = jsonText(
+	const text = Formatter.formatJson(
 		Rec.fromEntries(
 			Arr.flatMap(members, ([key, value]) => (value === undefined ? [] : [[key, value] as const]))
 		)

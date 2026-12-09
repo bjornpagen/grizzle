@@ -187,6 +187,7 @@ export const featuresOf = (c: NameCase): ReadonlyArray<NamespaceFeature> => {
 /** The author config: the bin, and for a renamed positional its `path:<name>` flag override. */
 const configOf = (c: NameCase): Schema.JsonObject => ({
 	package: { name: "reserved-namespaces", version: "1.0.0" },
+	tsconfig: { extends: "../tsconfig.json" },
 	binName: "rn",
 	envPrefix: "RN",
 	...(c.renamed

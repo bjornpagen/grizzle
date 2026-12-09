@@ -150,8 +150,8 @@ export const readAll = (
 	Stream.mkUint8Array(source.pipe(Stream.mapError(() => new ReadFailed())))
 
 /**
- * Decodes `bytes` as UTF-8 by the runtime's one codec (`#runtime/utf8.ts`, grizzle-text's): bytes that are no UTF-8 fail
- * with `invalid`, and a byte order mark stays a character.
+ * Decodes `bytes` as UTF-8 by the runtime's one decoder (`#runtime/utf8.ts`, grizzle-text's decode.ts): bytes that are
+ * no UTF-8 fail with `invalid`, and a byte order mark stays a character.
  */
 export const decodeUtf8 = (
 	bytes: Uint8Array,
@@ -794,9 +794,9 @@ const parsedJson =
 
 /**
  * The flag for a JSON-valued field: its text parsed with the number-preserving parse `mergeBody`
- * uses (digits past 2^53 stay a `JsonNumber`, objects have no prototype). A text that is not JSON,
- * holds a number that is not finite, or nests deeper than the engine's parse can follow fails the flag with an error
- * that names `--name` and never the text.
+ * uses (digits past 2^53 stay a `JsonNumber`, objects have no prototype). A text that is not JSON
+ * or holds a number that is not finite fails the flag with an error that names `--name` and never
+ * the text.
  */
 export const jsonFlag = (name: string) =>
 	Flag.String(name).pipe(

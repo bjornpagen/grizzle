@@ -99,6 +99,27 @@ const isPackageVersion = (value: unknown): value is PackageVersion =>
 	Predicate.isString(value) && semverPattern.test(value)
 
 /**
+ * A new package's name as npm admits one, each of its parts led by a letter, a digit or `-`: an optional `@scope/`,
+ * then lowercase ASCII letters, digits, `-`, `.` and `_`.
+ */
+const packageNamePattern = regex("^(?:@[a-z0-9-][a-z0-9._-]*/)?[a-z0-9-][a-z0-9._-]*$", "u")
+
+/**
+ * The most characters npm admits in a package's name.
+ */
+const packageNameLimit = 214
+
+/**
+ * A package name as npm admits a new one (`packageNamePattern`, at most `packageNameLimit` characters): what the
+ * generated manifest names and what every service key of the generated runtime begins with (emit/runtime.ts), spliced
+ * into a string literal as written, since the grammar admits no quote, backslash or line terminator.
+ */
+export type PackageName = string & Brand.Brand<"PackageName">
+
+const isPackageName = (value: unknown): value is PackageName =>
+	Predicate.isString(value) && value.length <= packageNameLimit && packageNamePattern.test(value)
+
+/**
  * `commands.module`: a path relative to the package root that stays inside it, `./` then plain
  * segments, no `.`, `..` or empty segment, no absolute path, no backslash.
  */
@@ -224,10 +245,15 @@ export interface AuthorConfig {
 		readonly deepObjectBrackets?: boolean
 		readonly deepObjectScalars?: boolean
 	}
-	readonly package: { readonly name: string; readonly version: PackageVersion }
+	readonly package: { readonly name: PackageName; readonly version: PackageVersion }
 	readonly retrievalUri?: DocumentUri
 	readonly security?: AuthorSecurity
 	readonly servers?: { readonly accepted: ReadonlyArray<string> }
+	/**
+	 * The generated package's `tsconfig.json` `extends`: the consumer's base config, whose compiler
+	 * options and language service plugins the package checks under, declaring none of its own.
+	 */
+	readonly tsconfig: { readonly extends: string }
 }
 
 /**
@@ -253,6 +279,7 @@ const rules = [
 	"invalid-bin-name",
 	"invalid-field-flag",
 	"invalid-field-pointer",
+	"invalid-package-name",
 	"invalid-version",
 	"invalid-value",
 	"missing-bin-name",
@@ -525,7 +552,11 @@ const authorPackage: Reader<AuthorConfig["package"]> = (value) =>
 		struct(
 			object,
 			{
-				name: member(object, "name", nonEmptyText),
+				name: member(
+					object,
+					"name",
+					refine(anything, isPackageName, because("invalid-package-name"))
+				),
 				version: member(
 					object,
 					"version",
@@ -539,6 +570,11 @@ const authorPackage: Reader<AuthorConfig["package"]> = (value) =>
 const servers: Reader<NonNullable<AuthorConfig["servers"]>> = (value) =>
 	Result.flatMap(members(value), (object) =>
 		struct(object, { accepted: member(object, "accepted", array(nonEmptyText)) }, false)
+	)
+
+const tsconfig: Reader<AuthorConfig["tsconfig"]> = (value) =>
+	Result.flatMap(members(value), (object) =>
+		struct(object, { extends: member(object, "extends", nonEmptyText) }, false)
 	)
 
 /**
@@ -578,7 +614,8 @@ const authorConfig: Reader<AuthorConfig> = (value) =>
 					package: member(object, "package", authorPackage),
 					retrievalUri: optionalMember(object, "retrievalUri", documentUri),
 					security: optionalMember(object, "security", security),
-					servers: optionalMember(object, "servers", servers)
+					servers: optionalMember(object, "servers", servers),
+					tsconfig: member(object, "tsconfig", tsconfig)
 				},
 				false
 			),
@@ -593,7 +630,8 @@ const authorConfig: Reader<AuthorConfig> = (value) =>
 				package: read.package,
 				...present("retrievalUri", read.retrievalUri),
 				...present("security", read.security),
-				...present("servers", read.servers)
+				...present("servers", read.servers),
+				tsconfig: read.tsconfig
 			})
 		)
 	)
@@ -604,6 +642,7 @@ const messages: Readonly<Record<Rule, string>> = {
 		"A body field flag must be a kebab name such as foo-bar, with dots between nested segments.",
 	"invalid-field-pointer":
 		"A fields key must be the body field's RFC 6901 pointer from the body root, such as /meta/name.",
+	"invalid-package-name": `package.name must be an npm package name of at most ${String(packageNameLimit)} characters, such as weather-cli or @forecast/weather-cli: lowercase letters, digits, -, . and _.`,
 	"invalid-value": "An author config value is not valid.",
 	"invalid-version": "package.version must be a semver 2.0.0 version such as 1.2.3.",
 	"missing-bin-name": "The author config has no binName.",

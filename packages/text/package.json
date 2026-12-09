@@ -16,6 +16,7 @@
 		"./text": "./src/text.ts",
 		"./uri": "./src/uri.ts",
 		"./utf8": "./src/utf8.ts",
+		"./decode": "./src/decode.ts",
 		"./chunks": "./src/chunks.ts",
 		"./framing": "./src/framing.ts",
 		"./sha256": "./src/sha256.ts",

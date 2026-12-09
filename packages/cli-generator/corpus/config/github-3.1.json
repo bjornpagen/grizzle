@@ -256,5 +256,8 @@
 	},
 	"servers": {
 		"accepted": ["https://api.github.com"]
+	},
+	"tsconfig": {
+		"extends": "../tsconfig.json"
 	}
 }

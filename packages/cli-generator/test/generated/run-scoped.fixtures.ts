@@ -52,6 +52,7 @@ const spec = jsonText({
 const configOf = (bound: string): string =>
 	jsonText({
 		package: { name: "run-scoped", version: "1.0.0" },
+		tsconfig: { extends: "../tsconfig.json" },
 		binName: "runs",
 		envPrefix: "RUNS",
 		acceptedOrigins: [bound],

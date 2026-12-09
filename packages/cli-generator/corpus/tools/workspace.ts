@@ -1,3 +1,4 @@
+import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { Data, Effect, FileSystem, Path, Predicate } from "effect"
 import { parse, stringify } from "yaml"
 
@@ -36,5 +37,19 @@ export const catalogWorkspace = Effect.fn("catalogWorkspace")(function* (dir: st
 	yield* fs.writeFileString(
 		path.join(dir, "pnpm-workspace.yaml"),
 		stringify({ catalogMode: "strict", catalog })
+	)
+})
+
+/**
+ * Writes `<dir>/tsconfig.json`, the base a generated package in `dir` extends by the `../tsconfig.json` its author config
+ * names, as a consumer's workspace holds its own: grizzle's root config, so the package is checked under grizzle's
+ * compiler options and its Effect language service plugin, exactly as grizzle's own code is.
+ */
+export const consumerTsconfig = Effect.fn("consumerTsconfig")(function* (dir: string) {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	yield* fs.writeFileString(
+		path.join(dir, "tsconfig.json"),
+		jsonText({ extends: path.join(workspaceRoot, "tsconfig.json") })
 	)
 })

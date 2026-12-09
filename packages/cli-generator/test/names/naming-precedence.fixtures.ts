@@ -195,6 +195,7 @@ const configJsonOf = (c: ReadonlyArray<OperationSketch>): Json => {
 	return {
 		binName: "example",
 		package: { name: "example-cli", version: "1.0.0" },
+		tsconfig: { extends: "../tsconfig.json" },
 		naming: {
 			operations: Record.fromEntries(
 				Arr.flatMap(keyed, ([op, override]) =>

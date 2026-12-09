@@ -428,6 +428,18 @@ const SPECIFIERS: Arr.NonEmptyReadonlyArray<string> = [
 
 const specifier = map(element(SPECIFIERS), (from) => fixedModuleSpecifier(from))
 
+/** A renamed import, binding its export's name with `_` after it: no other import binds that name, and one export binds one name. */
+const renamedImportGen: Gen<Import> = (s) => {
+	const imported = s.draw(anyName)
+	return {
+		_tag: "Renamed",
+		typeOnly: s.draw(boolean),
+		imported,
+		local: fixedIdentifier(`${imported}_`),
+		from: s.draw(specifier)
+	}
+}
+
 const importGen: Gen<Import> = oneOf<Import>([
 	(s) => ({
 		_tag: "Named",
@@ -440,7 +452,8 @@ const importGen: Gen<Import> = oneOf<Import>([
 		typeOnly: s.draw(boolean),
 		name: s.draw(anyName),
 		from: s.draw(specifier)
-	})
+	}),
+	renamedImportGen
 ])
 
 /** Where an expression sits, which decides the forms the subset allows there. */
@@ -951,12 +964,15 @@ const docOf = (node: Node): Option.Option<JsDocText> =>
 		)
 	)
 
+/** A name an import statement binds, and the export it binds (`*` for a namespace). */
+type ImportName = Readonly<{ imported: string; name: string }>
+
 /** One import statement as printed: its specifier, kind and names in their printed order. */
 type ImportLine = Readonly<{
 	from: string
 	typeOnly: boolean
-	kind: Import["_tag"]
-	names: ReadonlyArray<string>
+	kind: "Named" | "Namespace"
+	names: ReadonlyArray<ImportName>
 }>
 
 const readImport = (node: ImportDeclaration): Read<ImportLine> => {
@@ -973,18 +989,29 @@ const readImport = (node: ImportDeclaration): Read<ImportLine> => {
 	const from = node.moduleSpecifier.text
 	const typeOnly = clause.phaseModifier === SyntaxKind.TypeKeyword
 	if (isNamespaceImport(bindings)) {
-		return Result.succeed({ from, typeOnly, kind: "Namespace", names: [bindings.name.text] })
+		return Result.succeed({
+			from,
+			typeOnly,
+			kind: "Namespace",
+			names: [{ imported: "*", name: bindings.name.text }]
+		})
 	}
 	return isNamedImports(bindings) &&
 		Arr.every(
 			bindings.elements,
-			(binding) => binding.propertyName === undefined && !binding.isTypeOnly
+			(binding) =>
+				(binding.propertyName === undefined || isIdentifier(binding.propertyName)) &&
+				!binding.isTypeOnly
 		)
 		? Result.succeed({
 				from,
 				typeOnly,
 				kind: "Named",
-				names: Arr.map(bindings.elements, (binding) => binding.name.text)
+				names: Arr.map(bindings.elements, (binding) => ({
+					imported:
+						binding.propertyName === undefined ? binding.name.text : binding.propertyName.text,
+					name: binding.name.text
+				}))
 			})
 		: unread("import bindings", bindings)
 }
@@ -1079,13 +1106,20 @@ const readStatement = (node: TsStatement): Read<Statement> => {
 	return readConst(node)
 }
 
-/** A binding an import statement makes. */
-type Binding = Readonly<{ from: string; typeOnly: boolean; kind: Import["_tag"]; name: string }>
+/** A binding an import statement makes: the name it binds and the export it binds there (`*` for a namespace). */
+type Binding = Readonly<{
+	from: string
+	typeOnly: boolean
+	kind: ImportLine["kind"]
+	imported: string
+	name: string
+}>
 
 const byBinding: Order.Order<Binding> = Order.combineAll([
 	Order.mapInput(Order.String, (binding: Binding) => binding.from),
 	Order.mapInput(Order.Boolean, (binding: Binding) => binding.typeOnly),
 	Order.mapInput(Order.String, (binding: Binding) => binding.kind),
+	Order.mapInput(Order.String, (binding: Binding) => binding.imported),
 	Order.mapInput(Order.String, (binding: Binding) => binding.name)
 ])
 
@@ -1117,10 +1151,11 @@ export const readModule = (
 		)
 		const bindings = bindingSet(
 			Arr.flatMap(imports, (line) =>
-				Arr.map(line.names, (name) => ({
+				Arr.map(line.names, ({ imported, name }) => ({
 					from: line.from,
 					typeOnly: line.typeOnly,
 					kind: line.kind,
+					imported,
 					name
 				}))
 			)
@@ -1210,16 +1245,41 @@ const canonicalStatement = (statement: Statement): Statement =>
 export const canonicalModule = (module: Module): Reading => ({
 	shebang: Option.fromUndefinedOr(module.shebang),
 	bindings: bindingSet(
-		Arr.flatMap(module.imports, (entry) =>
-			entry._tag === "Named"
-				? Arr.map(entry.names, (name): Binding => ({
+		Arr.flatMap(module.imports, (entry): ReadonlyArray<Binding> => {
+			switch (entry._tag) {
+				case "Named": {
+					return Arr.map(entry.names, (name) => ({
 						from: entry.from,
 						typeOnly: entry.typeOnly,
 						kind: entry._tag,
+						imported: name,
 						name
 					}))
-				: [{ from: entry.from, typeOnly: entry.typeOnly, kind: entry._tag, name: entry.name }]
-		)
+				}
+				case "Renamed": {
+					return [
+						{
+							from: entry.from,
+							typeOnly: entry.typeOnly,
+							kind: "Named",
+							imported: entry.imported,
+							name: entry.local
+						}
+					]
+				}
+				case "Namespace": {
+					return [
+						{
+							from: entry.from,
+							typeOnly: entry.typeOnly,
+							kind: entry._tag,
+							imported: "*",
+							name: entry.name
+						}
+					]
+				}
+			}
+		})
 	),
 	statements: Arr.map(module.statements, canonicalStatement)
 })
@@ -1347,7 +1407,7 @@ export const importFindings = (imports: ReadonlyArray<ImportLine>): ReadonlyArra
 			Arr.isReadonlyArrayNonEmpty(line.names) &&
 			Arr.some(
 				Arr.zip(line.names, Arr.drop(line.names, 1)),
-				([before, after]) => Order.String(before, after) >= 0
+				([before, after]) => Order.String(before.name, after.name) >= 0
 			)
 				? Option.some(`import ${index + 1}: names not sorted or repeated`)
 				: Option.none()
@@ -1449,6 +1509,7 @@ export type Feature =
 	| "a shebang"
 	| "a type-only import"
 	| "a namespace import"
+	| "a renamed import"
 	| "relative imports after package imports"
 	| "an import broken one name per line"
 	| "a JSDoc over several lines"
@@ -1523,6 +1584,10 @@ export const moduleFeatures = (module: Module): ReadonlyArray<Feature> => {
 		...when(
 			Arr.some(module.imports, (entry) => entry._tag === "Namespace"),
 			"a namespace import"
+		),
+		...when(
+			Arr.some(module.imports, (entry) => entry._tag === "Renamed"),
+			"a renamed import"
 		),
 		...when(
 			Arr.some(froms, isPackageSpecifier) && Arr.some(froms, (from) => !isPackageSpecifier(from)),

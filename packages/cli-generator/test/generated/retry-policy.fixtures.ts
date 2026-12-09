@@ -88,6 +88,7 @@ const spec = jsonText({
 const configOf = (bound: string): string =>
 	jsonText({
 		package: { name: "retry-policy", version: "1.0.0" },
+		tsconfig: { extends: "../tsconfig.json" },
 		binName: "retry",
 		envPrefix: "RETRY",
 		acceptedOrigins: [bound],

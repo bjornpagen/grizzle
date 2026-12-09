@@ -7,5 +7,8 @@
 	},
 	"servers": {
 		"accepted": ["https://discord.com/api/v10"]
+	},
+	"tsconfig": {
+		"extends": "../tsconfig.json"
 	}
 }

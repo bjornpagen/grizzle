@@ -33,12 +33,13 @@ export const lineGen: Gen<SpecLine> = oneOf([
 	constant<SpecLine>("3.2")
 ])
 
-/** An author config with nothing but its names, and with `extra` beside them. */
+/** An author config with nothing but its names and its base tsconfig, and with `extra` beside them. */
 export const authorConfigOf = (extra: Readonly<Record<string, Json>>) =>
 	decodeAuthorConfig(
 		{
 			binName: "example",
 			package: { name: "example-cli", version: "1.0.0" },
+			tsconfig: { extends: "../tsconfig.json" },
 			...extra
 		},
 		{ document: configUri }

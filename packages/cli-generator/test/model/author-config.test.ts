@@ -1,9 +1,10 @@
 /**
  * The author config's reader (design 4.8, D-AD11): a config of every documented key, each optional one present or
  * not, reads to itself, its `security`'s credentials apart from `add`; a config with faults planted in its members (a
- * bin name missing, off its pattern or no string; a package version off semver 2.0.0 or missing; an unknown or
- * unsupported key at any depth; a commands module outside the package; a wrongly typed value; a naming override's
- * field pointer, field flag or alias entry; a non-standard switch; a root that is no object) is refused with exactly
+ * bin name missing, off its pattern or no string; a package name npm refuses; a package version off semver 2.0.0 or
+ * missing; the tsconfig missing, with a key it does not define or an empty `extends`; an unknown or unsupported key
+ * at any depth; a commands module outside the package; a wrongly typed value; a naming override's field pointer,
+ * field flag or alias entry; a non-standard switch; a root that is no object) is refused with exactly
  * one CFG-1 document refusal per fault, at the fault's own pointer, in pointer order, each echoing no value it refuses
  * and hinting the folded title only for a missing bin name.
  */
@@ -21,7 +22,7 @@ import {
 /**
  * A drawn config reads to itself, or is refused exactly as its planted faults say. Its budget replaces 31 example
  * cases (author-config 21, author-config-aliases 5, author-config-non-standard 5): 31 independent cases, and up to 32
- * steered while one of its 16 situations is unreached, each reached by its own aimed arm.
+ * steered while one of its 18 situations is unreached, each reached by its own aimed arm.
  */
 export const authorConfig = property.explore(configSpace, {
 	needs: {},
@@ -33,8 +34,10 @@ export const authorConfig = property.explore(configSpace, {
 		"an unsupported key",
 		"an unknown key",
 		"a missing key",
+		"an invalid package name",
 		"an invalid version",
 		"an invalid value",
+		"an empty base",
 		"an invalid field pointer",
 		"an invalid field flag",
 		"an alias refused",
@@ -111,6 +114,24 @@ export const authorConfig = property.explore(configSpace, {
 			original: 'assertPatterns: optionalMember(object, "assertPatterns", unsupported),',
 			replacement: "",
 			why: "assertPatterns is read as a key the config does not define, so it is refused as unknown where the design names it as unsupported; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/model/author-config.ts",
+			original: 'tsconfig: member(object, "tsconfig", tsconfig)',
+			replacement: 'tsconfig: Result.succeed({ extends: "../tsconfig.json" })',
+			why: "The tsconfig is never read, so a config without one is admitted and every config's base is ../tsconfig.json, whatever it names; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/model/author-config.ts",
+			original: 'extends: member(object, "extends", nonEmptyText)',
+			replacement: 'extends: member(object, "extends", string)',
+			why: "An empty extends is admitted, so a config naming no base reads to a package that extends nothing; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/model/author-config.ts",
+			original: "value.length <= packageNameLimit && packageNamePattern.test(value)",
+			replacement: "value.length > 0",
+			why: "Any package name is admitted, so one with a quote breaks every service key's literal in the generated runtime and one with a capital or a space names a package npm refuses; the property fails."
 		}
 	]
 })

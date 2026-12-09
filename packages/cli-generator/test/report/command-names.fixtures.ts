@@ -399,6 +399,7 @@ const configJson = (c: NamesCase): Json => {
 	return {
 		binName: "example",
 		package: { name: "example-cli", version: "1.0.0" },
+		tsconfig: { extends: "../tsconfig.json" },
 		...(Arr.isReadonlyArrayNonEmpty(overrides)
 			? { naming: { operations: Record.fromEntries(overrides) } }
 			: {}),

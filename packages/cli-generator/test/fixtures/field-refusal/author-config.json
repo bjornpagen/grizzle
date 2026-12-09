@@ -3,5 +3,6 @@
   "binName": "fields",
   "envPrefix": "FIELDS",
   "servers": { "accepted": ["https://api.example.com"] },
-  "nonStandard": { "deepObjectBrackets": true }
+  "nonStandard": { "deepObjectBrackets": true },
+  "tsconfig": { "extends": "../tsconfig.json" }
 }

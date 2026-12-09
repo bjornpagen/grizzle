@@ -198,6 +198,7 @@ const spec = jsonText({
 const configOf = (bound: string, mode: Mode): string =>
 	jsonText({
 		package: { name: "deep-objects", version: "1.0.0" },
+		tsconfig: { extends: "../tsconfig.json" },
 		binName: "charges",
 		envPrefix: "CHARGES",
 		acceptedOrigins: [bound],

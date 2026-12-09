@@ -146,8 +146,8 @@ export const jsonSeqPaced = property.explore(paced, {
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/json.ts",
-			original: "JSON.parse(text)",
-			replacement: 'JSON.parse("")',
+			original: "read(text, false) !== undefined",
+			replacement: "false",
 			why: "The JSON door reads no text as JSON, so no JSON-seq record closes at the LF that completes it and each waits for the next separator; the property fails."
 		}
 	]

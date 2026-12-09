@@ -30,7 +30,7 @@ import type { CorpusEntry } from "#corpus/tools/fetch.ts"
 import { readGeneration, reportFile } from "#corpus/tools/generate.ts"
 import type { GenerationRequest, TwinComparison } from "#corpus/tools/generate.ts"
 import { walk } from "#corpus/tools/walk.ts"
-import { catalogWorkspace, workspaceRoot } from "#corpus/tools/workspace.ts"
+import { catalogWorkspace, consumerTsconfig, workspaceRoot } from "#corpus/tools/workspace.ts"
 import { GenerateRefused, refusalReasons } from "#generate.ts"
 import { loadBytes } from "#load/index.ts"
 import { isDocumentUri } from "#model/brands.ts"
@@ -426,6 +426,7 @@ const runEntry = (entry: CorpusEntry, corpusVersion: number, context: Context) =
 			directory: context.work,
 			prefix: `corpus-${entry.id}-`
 		})
+		yield* consumerTsconfig(scratch)
 		const jsonDir = path.join(scratch, "json")
 		const request = {
 			config: { document: configDocument, path: configPath },

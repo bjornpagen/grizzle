@@ -1,10 +1,12 @@
 /**
  * Emitted packages against the compiler. A generated document and an author config that fits it generate a package, and
- * tsc, run as the package's own typecheck script runs it with the workspace's installed dependencies, reports nothing:
+ * tsc, run as the package's own typecheck script runs it with the workspace's installed dependencies, under the base its
+ * config names, grizzle's root tsconfig with its options and Effect language service plugin, reports nothing:
  * whatever the generator emits for a document it accepts, its domain, api, cli and entry modules type-check against the
  * runtime it ships. Its manifest names every dependency `catalog:`, each one grizzle's catalog holds, so it installs as a
  * member of a strict-catalog workspace, under its lockfile. Every file the printer wrote is an oxfmt fixed point under the options docs/printer.md names; the
- * runtime's sources sit under src/ byte for byte as under src/runtime-src; and the root command module is lazy: it
+ * runtime's sources sit under src/ byte for byte as under src/runtime-src, each service key led by the package's own
+ * name; and the root command module is lazy: it
  * imports no command module and no group's api module statically, every command module is loaded exactly once, by the
  * root's `import()` or by its parent group's import, each entry of the root's table names the group its module's
  * `Command.make` makes, and no entry module holds a top-level await or reads process.argv. Every operation command,
@@ -15,8 +17,9 @@
  * a command. They reach every family the runtime-gate fixture reached: each parameter location (a query object by
  * deepObject and a query array among them), JSON, form, form-data, positional multipart/mixed, JSON Lines, binary and
  * text bodies, SSE, JSON-seq, NDJSON and binary responses, a problem response with Retry-After, and bearer, basic,
- * apiKey in a header, a query and a cookie, OAuth 2, OpenID Connect and mutual TLS. They also reach a child group and a
- * group whose name folds to a binding a command module holds (`Command`, `Effect`, `Groups`, `Arr`, `Client`).
+ * apiKey in a header, a query and a cookie, OAuth 2, OpenID Connect and mutual TLS. They also reach a child group, a
+ * group whose name folds to a binding a command module holds (`Command`, `Effect`, `Groups`, `Arr`, `Client`), and a
+ * package with no group to load, whose root module exports the root command itself and whose main.ts runs it.
  *
  * The compiler is the oracle, so it is checked to refuse: a package with a command whose root services layer has its
  * `BaseUrl.layer` entry cut fails tsc, which names `Servers`, the service the commands require and nothing provides.
@@ -97,7 +100,8 @@ export const emittedPackage = property.explore(packageSpace, {
 		"a deprecated operation",
 		"a webhook",
 		"a non-standard switch",
-		"an operation refused"
+		"an operation refused",
+		"no group to load"
 	] satisfies ReadonlyArray<Reached<Feature>>,
 	check:
 		({ digest }, k: Case<Feature>) =>
@@ -122,7 +126,7 @@ export const emittedPackage = property.explore(packageSpace, {
 					)
 				)
 				const kept = yield* unformatted(generated.dir)
-				const shipped = yield* unshipped(generated.dir)
+				const shipped = yield* unshipped(generated.dir, drawnCase.config)
 				const typecheck = yield* typecheckReport(generated)
 				const foreign = yield* uncataloged(generated.dir)
 				assert.deepEqual(
@@ -182,6 +186,12 @@ export const emittedPackage = property.explore(packageSpace, {
 				'\t\t\treturn mergedBody(command, alternative, required, context, "Input.structuredBody")',
 			replacement: '\t\t\treturn loadedBody(command, "Input.sequentialBody", [], required)',
 			why: "A form body is taken for a verbatim stream, so it is emitted as raw bytes its builder's types refuse; the property fails (CATCH's evidence, mutant eda74e9a4e, which mutated the verbatim test this codec switch replaced)."
+		},
+		{
+			file: "packages/cli-generator/src/emit/cli.ts",
+			original: '\t\tconst shape: RootShape = topLevel.length === 0 ? "whole" : "lazy"',
+			replacement: '\t\tconst shape: RootShape = "lazy"',
+			why: "A package with no group to load gets a lazy root over an empty table, whose loaded groups infer unknown requirements, so tsc refuses its root module; the property fails at no group to load."
 		}
 	]
 })

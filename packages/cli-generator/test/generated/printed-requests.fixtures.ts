@@ -88,6 +88,7 @@ const spec = jsonText({
 const configOf = (bound: string): string =>
 	jsonText({
 		package: { name: "printed-requests", version: "1.0.0" },
+		tsconfig: { extends: "../tsconfig.json" },
 		binName: "om",
 		envPrefix: "OM",
 		acceptedOrigins: [bound],

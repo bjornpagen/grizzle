@@ -26,5 +26,8 @@
 			"https://files.stripe.com/",
 			"https://meter-events.stripe.com/"
 		]
+	},
+	"tsconfig": {
+		"extends": "../tsconfig.json"
 	}
 }

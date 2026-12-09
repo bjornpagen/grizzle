@@ -3,5 +3,6 @@
   "binName": "charges",
   "envPrefix": "CHARGES",
   "servers": { "accepted": ["https://api.example.com"] },
-  "nonStandard": { "deepObjectBrackets": true, "deepObjectScalars": true }
+  "nonStandard": { "deepObjectBrackets": true, "deepObjectScalars": true },
+  "tsconfig": { "extends": "../tsconfig.json" }
 }

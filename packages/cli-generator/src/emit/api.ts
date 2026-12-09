@@ -2020,11 +2020,21 @@ const commandStatements = (
 		}
 
 		const fields = [...body.fields, ...Arr.getSomes(Arr.map(parameters, (part) => part.field))]
-		const builder = typedArrow(
-			fields.length === 0 ? [] : [{ name: fixedIdentifier("input"), type: typeName(inputName) }],
-			fn("request", [str(operation.key.method), obj(parts)]),
-			typeRef(fixedIdentifier("Serialize"), [fixedMemberName("Request")])
-		)
+		const requestType = typeRef(fixedIdentifier("Serialize"), [fixedMemberName("Request")])
+		const built = fn("request", [str(operation.key.method), obj(parts)])
+		/** With no input the builder is the request itself: an Effect is already lazy, so no thunk wraps it. */
+		const builder: Pick<
+			Extract<Statement, { readonly _tag: "Const" }>,
+			"type" | "value"
+		> = fields.length === 0
+			? { type: requestType, value: built }
+			: {
+					value: typedArrow(
+						[{ name: fixedIdentifier("input"), type: typeName(inputName) }],
+						built,
+						requestType
+					)
+				}
 		const requested = operation.body?.alternatives ?? []
 		const refused = refusedEntry(requested)
 		const media = obj([
@@ -2094,7 +2104,7 @@ const commandStatements = (
 				doc: builderDoc,
 				exported: true,
 				name,
-				value: builder
+				...builder
 			},
 			{
 				_tag: "Const",

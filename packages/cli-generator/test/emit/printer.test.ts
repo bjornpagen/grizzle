@@ -58,6 +58,7 @@ export const printedModule = property.explore(moduleSpace, {
 		"a shebang",
 		"a type-only import",
 		"a namespace import",
+		"a renamed import",
 		"relative imports after package imports",
 		"an import broken one name per line",
 		"a JSDoc over several lines",
