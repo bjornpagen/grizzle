@@ -940,7 +940,7 @@ export const aSetJoinHashesOnlyAnEqualityAHashClassServes = property.exhaust(
 	finite((source) => source.draw(element(vectorJoins))),
 	{
 		needs: {},
-		situations: ["groups", "scans"],
+		situations: ["groups", "scans", "money"],
 		check: (_, c: Case<VectorJoin>) => (join) =>
 			Effect.sync(() => {
 				c.note(join)
@@ -950,13 +950,20 @@ export const aSetJoinHashesOnlyAnEqualityAHashClassServes = property.exhaust(
 					join === "groups"
 						? { lateral: [true], where: false, hashed: false }
 						: { lateral: [], where: true, hashed: false },
-					`no hash pairs the vectors: the groups read per row of T at v, the CTE's scans joined by no hash\n${printStatement(bound.statement)}`
+					`no hash pairs a vector or a money: the groups read per row of T at v, the CTE's scans joined by no hash\n${printStatement(bound.statement)}`
 				)
 			}),
 		oracle: { kind: "specification", name: "the binding rules" },
-		box: "T's rows joined to T's groups by its vector v, and two scans of a CTE of its vectors joined by them",
+		box: "T's rows joined to T's groups by its vector v, and two scans of a CTE of its vectors, or of its money m, joined by them",
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					'e.kind === "column" ? this.#boundTypes.get(boundKey(e)) : this.#uncast.typing.typedAt(e)',
+				replacement: "this.#uncast.typing.typedAt(e)",
+				why: "A bound clause typed by the written typing: two scans of T's money read at the aliases the binding minted are typed by no column, judged hashed, and advised a HASH_JOIN money's `=` never takes."
+			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:

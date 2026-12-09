@@ -5700,12 +5700,20 @@ const connective = (values: ReadonlyArray<Fold>, decider: boolean): Fold =>
  * levels in the order the walk meets them; the columns each written alias is read at; the scope, the catalog and how
  * its reads are bound (BoundReads); and whether the statement reads what it reads whole, once (`#whole`).
  */
-/** How a renamer binds each sublink it meets (Renamer): an EXISTS, a scalar sub-query and an ARRAY(...)'s query. */
+/**
+ * How a renamer binds each sublink it meets (Renamer): an EXISTS, a scalar sub-query and an ARRAY(...)'s query; and how
+ * it records each column reference it reads at a relation's new alias (`renamed`), the reference as written and as
+ * read, so what is known of the written column is known of the bound one (Binder `#boundTypes`).
+ */
 interface SublinkBinding {
+	readonly renamed: (written: ColumnExpr, bound: ColumnExpr) => void
 	readonly existing: (q: OperandSelect) => OperandSelect
 	readonly sublink: (q: OperandSelect) => OperandSelect
 	readonly array: (q: OperandSelect) => Select
 }
+
+/** A bound column reference's key among the types the renamer recorded (Binder `#boundTypes`): its alias and column. */
+const boundKey = (e: ColumnExpr): string => `${e.table ?? ""}.${e.column}`
 
 /**
  * The renamer under one env of a binding (Binder `renamer`): each column reference read at its relation's new alias,
@@ -5725,13 +5733,16 @@ class Renamer extends Transform {
 	override readonly expr = (x: Expr): Expr => {
 		if (x.kind === "column") {
 			const declared = x.table === undefined ? undefined : this.#env.relations.get(x.table)
-			return declared === undefined
-				? x
-				: {
-						...x,
-						table: declared.alias,
-						column: declared.columns.get(x.column) ?? x.column
-					}
+			if (declared === undefined) {
+				return x
+			}
+			const bound = {
+				...x,
+				table: declared.alias,
+				column: declared.columns.get(x.column) ?? x.column
+			}
+			this.#binding.renamed(x, bound)
+			return bound
 		}
 		if (x.kind === "access") {
 			return defect(
@@ -5765,6 +5776,12 @@ class Binder {
 	 * once at most, at the row's key, never its whole rows.
 	 */
 	readonly #oneRow = new Set<Alias>()
+	/**
+	 * The type each bound column reference is typed at as written, by its new alias and column (`boundKey`), recorded as
+	 * the renamer reads it (SublinkBinding `renamed`): the statement's typing names its written aliases, and a level's
+	 * plan reads its clauses at the new ones (`#boundHashes`).
+	 */
+	readonly #boundTypes = new Map<string, TypeRef>()
 	#needs: Needs = { named: new Map(), read: new Map() }
 	#whole = false
 	/** Whether an asked binding (BinderReads `asked`) left a PL/pgSQL block of whole reads unbound. */
@@ -6179,7 +6196,13 @@ class Binder {
 				? this.sublink(q, env)
 				: this.query(wrapper(q, false), env, undefined)
 		const array = (q: OperandSelect) => this.setQuery(wrapped(q, false), env, undefined)
-		return new Renamer(env, { existing, sublink, array })
+		const renamed = (written: ColumnExpr, bound: ColumnExpr) => {
+			const type = this.#uncast.typing.typedAt(written)
+			if (type !== undefined) {
+				this.#boundTypes.set(boundKey(bound), type)
+			}
+		}
+		return new Renamer(env, { existing, sublink, array, renamed })
 	}
 
 	/** An expression under `env` (`renamer`). */
@@ -6670,18 +6693,30 @@ class Binder {
 	}
 
 	/**
-	 * Whether a hash class serves the comparison of `c`, an `=` a hash join may then pair its sides by (`levelJoins`,
-	 * `derivedEntry`): an extension's operator, the only one an equality names a schema of (ir/compare.ts
-	 * operatorSchemaOf), is pgvector's vector `=`, which a B-tree orders and no hash class serves; a builtin's serves its
-	 * sides' type where some hash class does (requests.ts unhashedType), each typed as written, and a type the binding
-	 * does not hold, a side under a name its level minted, is judged hashed as every key is. Any other conjunct keys no
-	 * hash join and holds as it stands.
+	 * Whether a hash class serves the comparison of `c`, written as the statement states it, an `=` a hash join may then
+	 * pair its sides by (`derivedEntry`): an extension's operator, the only one an equality names a schema of
+	 * (ir/compare.ts operatorSchemaOf), is pgvector's vector `=`, which a B-tree orders and no hash class serves; a
+	 * builtin's serves its sides' type where some hash class does (requests.ts unhashedType: not money's, a bit
+	 * string's or a tsvector's, whose `=` PostgreSQL marks mergeable and never hashable), each typed as written, a type
+	 * the binding does not hold judged hashed as every key is. Any other conjunct keys no hash join and holds as it stands.
 	 */
-	readonly #hashes = (c: Expr): boolean => {
+	readonly #hashes = (c: Expr): boolean => this.#hashedAt(c, (e) => this.#uncast.typing.typedAt(e))
+
+	/**
+	 * Whether a hash class serves `c`, a clause of a bound level, its columns read at their new aliases (`#hashes`): each
+	 * column side typed as the renamer recorded its written reference (`#boundTypes`), any other side as written.
+	 */
+	readonly #boundHashes = (c: Expr): boolean =>
+		this.#hashedAt(c, (e) =>
+			e.kind === "column" ? this.#boundTypes.get(boundKey(e)) : this.#uncast.typing.typedAt(e)
+		)
+
+	/** Whether a hash class serves `c` (`#hashes`), its sides typed by `typedAt`. */
+	#hashedAt(c: Expr, typedAt: (e: Expr) => TypeRef | undefined): boolean {
 		if (c.kind !== "binary" || c.op !== "=") {
 			return true
 		}
-		const type = this.#uncast.typing.typedAt(c.left) ?? this.#uncast.typing.typedAt(c.right)
+		const type = typedAt(c.left) ?? typedAt(c.right)
 		return (
 			c.schema === undefined && (type === undefined || !unhashedType(type, this.#catalog.namedBase))
 		)
@@ -6710,7 +6745,7 @@ class Binder {
 		this.#levels.push({
 			kind: "joins",
 			name,
-			problem: levelJoins(bound, where, antis, this.#hashes),
+			problem: levelJoins(bound, where, antis, this.#boundHashes),
 			appended: bound.flatMap((b) => b.appended)
 		})
 	}

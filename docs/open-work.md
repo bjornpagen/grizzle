@@ -510,13 +510,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   claimsWithin, heldKey); no failing case is left. Fix: a completed order carries its cover (the heading, a declared
   key, or the KeyClaim it completes over), so a narrowing that drops the cover cannot build the take and the validator
   reads the cover instead of searching for one.
-- **HASH-MINTED-TYPES.** `sql/bind.ts` Binder `#hashes` knows an equality's type only through the statement's typing,
-  which names columns by their written aliases, so levelJoins, which reads a level's clauses under the aliases its
-  binding minted, judges a builtin `=` of a type no hash class serves (money, bit, bit varying: `requests.ts`
-  unhashedTypes) hashed, and could advise a HASH_JOIN PostgreSQL fails. pgvector's `=`, the one extension operator,
-  is judged by its schema and never hashed (serving's kept token 8). No witness yet: a set join of two items at a
-  money or bit column. Fix: the bound level carries each clause's type, or the hash classes are made where the written
-  names stand, so no clause is judged by a name the typing does not hold.
 - **COPY-BACK-INTO-ROOT.** An owner write whose copy flow reaches a relation that copies back into the owner's own
   relation is an internal compiler error, "copy writes of R whose relations copy back into it"
   (`write/family/copies.ts` `copyWrites`), for every producer of an owner write but the removals: the removals

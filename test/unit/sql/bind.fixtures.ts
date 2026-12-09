@@ -3741,13 +3741,15 @@ export const throughOutputStatement = (value: ThroughOutput): Select => {
 }
 
 /**
- * Where a join pairs two items at T's vector v through pgvector's `=`, which no hash class serves: T's rows joined to
- * T's groups by v (`groups`), no key of T holding v; or two scans of a MATERIALIZED CTE of T's v (`scans`).
+ * Where a join pairs two items at a column no hash class serves: T's rows joined to T's groups by v, its vector,
+ * through pgvector's `=` (`groups`), no key of T holding v; two scans of a MATERIALIZED CTE of T's v at that `=`
+ * (`scans`); or two scans of a MATERIALIZED CTE of T's m, its money domain, at the builtin `=` (`money`), which
+ * PostgreSQL marks mergeable and never hashable (pg_operator `oprcanhash` false), read at the aliases the binding mints.
  */
-export type VectorJoin = "groups" | "scans"
+export type VectorJoin = "groups" | "scans" | "money"
 
-/** Each join at a vector. */
-export const vectorJoins: Arr.NonEmptyReadonlyArray<VectorJoin> = ["groups", "scans"]
+/** Each join at a column no hash class serves. */
+export const vectorJoins: Arr.NonEmptyReadonlyArray<VectorJoin> = ["groups", "scans", "money"]
 
 /** pgvector's `=` of `left` and `right`. */
 const vectorEq = (left: Expr, right: Expr): Expr => ({
@@ -3780,43 +3782,30 @@ export const vectorJoinStatement = (join: VectorJoin): Select => {
 			)
 		)
 	}
-	const vectors = definedCte(
-		"t_vectors",
-		["a", "v"],
-		operandSelect(
-			keyedSet(
-				[target(col("t", "a")), target(col("t", "v"))],
-				[table("app", "t", "t")],
-				undefined,
-				"T's vectors by its key"
-			)
+	const column = join === "money" ? "m" : "v"
+	const scanned = operandSelect(
+		keyedSet(
+			[target(col("t", "a")), target(col("t", column))],
+			[table("app", "t", "t")],
+			undefined,
+			`T's ${column} by its key`
 		)
 	)
+	const rows = definedCte("t_scanned", ["a", column], scanned)
 	return {
 		...select(
 			keyedSet(
 				[target(col("l", "a")), target(col("r", "a"))],
-				[definedRefAs(vectors, "l"), definedRefAs(vectors, "r")],
-				vectorEq(col("l", "v"), col("r", "v")),
-				"two scans of T's vectors joined by v"
+				[definedRefAs(rows, "l"), definedRefAs(rows, "r")],
+				join === "money"
+					? eq(col("l", "m"), col("r", "m"))
+					: vectorEq(col("l", "v"), col("r", "v")),
+				`two scans of T's ${column} joined by it`
 			)
 		),
 		with: {
 			recursive: false,
-			ctes: [
-				{
-					name: "t_vectors",
-					materialized: "MATERIALIZED",
-					query: operandSelect(
-						keyedSet(
-							[target(col("t", "a")), target(col("t", "v"))],
-							[table("app", "t", "t")],
-							undefined,
-							"T's vectors by its key"
-						)
-					)
-				}
-			]
+			ctes: [{ name: "t_scanned", materialized: "MATERIALIZED", query: scanned }]
 		}
 	}
 }
