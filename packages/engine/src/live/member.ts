@@ -39,10 +39,10 @@ import {
 	mapShape,
 	mapWitness,
 	type RoleWitness,
+	type WireCall,
 	type WireFacts,
 	type WireField,
 	type WireHeading,
-	type WireInput,
 	type WireKeyColumn,
 	type WireLevel,
 	type WireNamed,
@@ -550,7 +550,7 @@ const factOf = (input: InputData): NonEmptyReadonlyArray<WireLevel<ServedLeaf>> 
 }
 
 /** A change's input: its declared parameters, and each array member's facts, in its members' order. */
-const changeInput = (binding: Binding, change: ServedChange): Bound<WireInput<ServedLeaf>> =>
+const changeInput = (binding: Binding, change: ServedChange): Bound<WireCall<ServedLeaf>> =>
 	Result.map(
 		Result.each(change.members, (member): Bound<WireFacts<ServedLeaf>> => {
 			const input = inputOfSlot(change, member.slot)

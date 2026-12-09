@@ -110,17 +110,19 @@ export type WireFacts<L> = {
 	readonly levels: NonEmptyReadonlyArray<WireLevel<L>>
 }
 
+/** A call's input: its parameters and facts, both always present, `{}` where none. */
+export type WireCall<L> = {
+	readonly kind: "call"
+	readonly params: ReadonlyArray<WireParam<L>>
+	readonly facts: ReadonlyArray<WireFacts<L>>
+}
+
 /**
- * A program's input: a call's parameters and facts, both always present, `{}` where none; or a paged program's
- * parameters and window, its anchor's key read by `key`, the program's key columns in key order, each held by every
- * heading, as a page orders by fields its heading groups share.
+ * A program's input: a call's (WireCall); or a paged read's parameters and window, its anchor's key read by `key`, the
+ * program's key columns in key order, each held by every heading, as a page orders by fields its heading groups share.
  */
 export type WireInput<L> =
-	| {
-			readonly kind: "call"
-			readonly params: ReadonlyArray<WireParam<L>>
-			readonly facts: ReadonlyArray<WireFacts<L>>
-	  }
+	| WireCall<L>
 	| {
 			readonly kind: "window"
 			readonly params: ReadonlyArray<WireParam<L>>
@@ -161,7 +163,7 @@ export type MemberShape<L> =
 	  }
 	| {
 			readonly shape: "write"
-			readonly input: WireInput<L>
+			readonly input: WireCall<L>
 			readonly outcome: WireOutcome<L>
 	  }
 
@@ -215,20 +217,22 @@ const mapParams = <L, M>(
 				: { kind: "relation", heading: mapHeading(p.param.heading, f) }
 	}))
 
+const mapCall = <L, M>(call: WireCall<L>, f: (leaf: L) => M): WireCall<M> => ({
+	kind: "call",
+	params: mapParams(call.params, f),
+	facts: call.facts.map((facts) => ({
+		op: facts.op,
+		relation: facts.relation,
+		levels: mapNonEmpty(facts.levels, (level) => ({
+			headings: mapRecord(level.headings, f),
+			families: level.families
+		}))
+	}))
+})
+
 const mapInput = <L, M>(input: WireInput<L>, f: (leaf: L) => M): WireInput<M> =>
 	input.kind === "call"
-		? {
-				kind: "call",
-				params: mapParams(input.params, f),
-				facts: input.facts.map((facts) => ({
-					op: facts.op,
-					relation: facts.relation,
-					levels: mapNonEmpty(facts.levels, (level) => ({
-						headings: mapRecord(level.headings, f),
-						families: level.families
-					}))
-				}))
-			}
+		? mapCall(input, f)
 		: {
 				kind: "window",
 				params: mapParams(input.params, f),
@@ -244,7 +248,7 @@ export const mapShape = <L, M>(member: MemberShape<L>, f: (leaf: L) => M): Membe
 	member.shape === "write"
 		? {
 				shape: "write",
-				input: mapInput(member.input, f),
+				input: mapCall(member.input, f),
 				outcome: {
 					kind: "change",
 					relations: member.outcome.relations,
