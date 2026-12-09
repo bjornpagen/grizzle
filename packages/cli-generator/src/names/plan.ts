@@ -3,6 +3,7 @@ import { Array as Arr, Effect, Option, Order, Record, Result, String as Str } fr
 import { expression, expressionsOf } from "#check/path-items.ts"
 import type { AuthorConfig, ConfigAlias, OperationOverride } from "#model/author-config.ts"
 import type {
+	EncodingRule,
 	NamingAlias,
 	Operation,
 	Parameter,
@@ -13,7 +14,7 @@ import type { JsonObject } from "#model/json-tree.ts"
 import { escapeToken, formatPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { constantOf } from "#names/constant.ts"
-import { flattenBody, isBooleanSchema, isPositionalBody } from "#names/flatten.ts"
+import { flattenBody, isPositionalBody } from "#names/flatten.ts"
 import type { BodyFlag, BodyFlagKind, SkippedProperty } from "#names/flatten.ts"
 import type { EmptyFold, FoldNote, Folded, SafeFileSegment, SafeIdentifier } from "#names/fold.ts"
 import {
@@ -23,44 +24,51 @@ import {
 	isSafeIdentifier,
 	words
 } from "#names/fold.ts"
+import { parameterInput, sameInput } from "#names/parameter-input.ts"
+import type { ParameterInput } from "#names/parameter-input.ts"
 import { reservedFlagNames } from "#names/reserved.ts"
 import { envName, schemeSlug } from "#runtime-src/runtime/auth.ts"
 import type { MutualTlsScheme, SecurityScheme as RuntimeScheme } from "#runtime-src/runtime/auth.ts"
 
 /**
- * A path parameter as a positional argument; `name` is its metavar.
+ * A path parameter as a positional argument; `name` is its metavar and `input` what the operator
+ * gives for it.
  */
 export interface PlannedPositional {
 	readonly identifier: SafeIdentifier
+	readonly input: ParameterInput
 	readonly name: string
+	readonly parameter: Parameter
 	readonly pointer: string
-	readonly wireName: string
 }
+
+/** A part header of an Encoding rule (ENC-03), typed and serialized as a header parameter is. */
+export type EncodingHeader = EncodingRule["headers"][number]
 
 /**
  * What a multipart part option flag sets on its part: the part's `Content-Type`, one of `choices`,
  * the media types its Encoding `contentType` lists (design 6.3, ENC-10), or the value of its
- * Encoding header `name` (ENC-03).
+ * Encoding `header` (ENC-03), from the first alternative that declares it, given as `input`.
  */
 export type PartOptionKind =
 	| { readonly choices: readonly string[]; readonly kind: "content-type" }
-	| { readonly kind: "header"; readonly name: string }
+	| { readonly header: EncodingHeader; readonly input: ParameterInput; readonly kind: "header" }
 
 /**
- * Where a flag's value goes: a parameter by location and wire name, a body field by its RFC 6901
- * pointer relative to the body root (`""` for `--body` and `--body-file`), for the listed media, or
- * an option of the multipart part at `part` (the part flag's body pointer). `pointer` is what
- * `--describe` reports: the parameter's source pointer, a body field's declaring property schema
- * (`BodyFlag.schemaPointer`, from the first media alternative that has the flag), the request body
- * for `--body` and `--body-file`, or a part option's Encoding Object (a header option's Encoding
- * header).
+ * Where a flag's value goes: a parameter, with what the operator gives for it, a body field by its
+ * RFC 6901 pointer relative to the body root (`""` for `--body` and `--body-file`), for the listed
+ * media, or an option of the multipart part at `part` (the part flag's body pointer). `pointer` is
+ * what `--describe` reports: the parameter's source pointer, a body field's declaring property
+ * schema (`BodyFlag.schemaPointer`, from the first media alternative that has the flag), the
+ * request body for `--body` and `--body-file`, or a part option's Encoding Object (a header
+ * option's Encoding header).
  */
 export type FlagSource =
 	| {
 			readonly _tag: "Parameter"
-			readonly location: Parameter["location"]
+			readonly input: ParameterInput
+			readonly parameter: Parameter
 			readonly pointer: string
-			readonly wireName: string
 	  }
 	| {
 			readonly _tag: "Body"
@@ -823,11 +831,17 @@ export interface DraftFlag {
 }
 
 interface DraftPositional {
+	readonly input: ParameterInput
 	readonly name: string
 	readonly notes: readonly FoldNote[]
+	readonly parameter: Parameter
 	readonly pointer: string
-	readonly wireName: string
 }
+
+/** A parameter's draft: its positional, for a path parameter, or its flag. */
+type DraftParameter =
+	| { readonly _tag: "Flag"; readonly flag: DraftFlag }
+	| { readonly _tag: "Positional"; readonly positional: DraftPositional }
 
 export interface Draft {
 	readonly flags: readonly DraftFlag[]
@@ -835,9 +849,8 @@ export interface Draft {
 }
 
 /**
- * What flag drafting reads: the store's `$defs`, the boolean memo shared across the plan, the
- * credential flags every command must avoid, and the OpenAPI line, which decides whether a
- * read-only body property is offered (S30-31).
+ * What flag drafting reads: the store's `$defs`, the credential flags every command must avoid,
+ * and the OpenAPI line, which decides whether a read-only body property is offered (S30-31).
  */
 export interface DraftContext {
 	readonly collector: Collector
@@ -879,7 +892,7 @@ const draftParameter = (
 	context: DraftContext,
 	parameter: Parameter,
 	keys: readonly string[]
-): Option.Option<DraftFlag | DraftPositional> => {
+): Option.Option<DraftParameter> => {
 	const { operation, site } = subject
 	const { collector } = context
 	const { pointer } = parameter.origin
@@ -910,25 +923,22 @@ const draftParameter = (
 	}
 
 	const { name: flag, notes } = name.success
+	const input = parameterInput(context.defs, context.line, parameter)
 	if (parameter.location === "path") {
-		return Option.some({ name: flag, notes, pointer, wireName: parameter.wireName })
+		return Option.some<DraftParameter>({
+			_tag: "Positional",
+			positional: { input, name: flag, notes, parameter, pointer }
+		})
 	}
 
-	const boolean =
-		parameter.serialization.kind === "style" &&
-		isBooleanSchema(context.defs, context.line, parameter.schema.key)
-	const source: FlagSource = {
-		_tag: "Parameter",
-		location: parameter.location,
-		pointer,
-		wireName: parameter.wireName
-	}
+	const source: FlagSource = { _tag: "Parameter", input, parameter, pointer }
+	const boolean = input._tag === "Boolean"
 
-	return Option.some({ boolean, name: flag, notes, pointer, source })
+	return Option.some<DraftParameter>({
+		_tag: "Flag",
+		flag: { boolean, name: flag, notes, pointer, source }
+	})
 }
-
-const isPositional = (draft: DraftFlag | DraftPositional): draft is DraftPositional =>
-	!("source" in draft)
 
 const draftParameters = (subject: Subject, context: DraftContext, owners: Owners): Draft => {
 	const { operation, site } = subject
@@ -957,23 +967,32 @@ const draftParameters = (subject: Subject, context: DraftContext, owners: Owners
 			continue
 		}
 
-		const drafted = found.value
 		const hint = parameterHint(site, keys[0] ?? `${parameter.location}:${parameter.wireName}`)
-		if (isPositional(drafted)) {
-			if (!Arr.some(positionals, (known) => known.name === drafted.name)) {
-				addOwner(owners, drafted.name, { hint, kind: "positional", pointer: drafted.pointer })
+		switch (found.value._tag) {
+			case "Positional": {
+				const { positional } = found.value
+				if (!Arr.some(positionals, (known) => known.name === positional.name)) {
+					addOwner(owners, positional.name, {
+						hint,
+						kind: "positional",
+						pointer: positional.pointer
+					})
+				}
+
+				positionals.push(positional)
+				break
 			}
+			case "Flag": {
+				const { flag } = found.value
+				flags.push(flag)
 
-			positionals.push(drafted)
-			continue
-		}
-
-		flags.push(drafted)
-
-		const owner: Owner = { hint, kind: "parameter", pointer: drafted.pointer }
-		addOwner(owners, drafted.name, owner)
-		if (drafted.boolean) {
-			addOwner(owners, `no-${drafted.name}`, owner)
+				const owner: Owner = { hint, kind: "parameter", pointer: flag.pointer }
+				addOwner(owners, flag.name, owner)
+				if (flag.boolean) {
+					addOwner(owners, `no-${flag.name}`, owner)
+				}
+				break
+			}
 		}
 	}
 
@@ -1129,10 +1148,8 @@ const draftContentTypes = (
 }
 
 interface DraftedHeader {
-	readonly boolean: boolean
-	readonly header: string
-	/** How the header's value is written: a style's text, or content's document; one flag gives one form. */
-	readonly form: "content" | "style"
+	readonly header: EncodingHeader
+	readonly input: ParameterInput
 	readonly media: string[]
 	readonly notes: readonly FoldNote[]
 	readonly part: string
@@ -1150,8 +1167,9 @@ const headerHint = (site: OverrideSite, part: string, header: string): string =>
 /**
  * One `--<part>-<header>` flag per declared header of each multipart part's Encoding rule (design
  * 6.3, ENC-03): named after the part flag and the header name folded, typed as a header parameter
- * is, so a boolean header is negatable. Alternatives that declare the same header on the same part
- * share it; any other owner of the name collides.
+ * is, so a boolean header is negatable. Alternatives that declare the same header on the same part,
+ * written in one form (a style's text, or content's document) and given as one input, share it;
+ * any other owner of the name collides.
  */
 const draftPartHeaders = (
 	subject: Subject,
@@ -1196,18 +1214,14 @@ const draftPartHeaders = (
 				const name = `${flag.name}-${folded.success.name}`
 				const { pointer } = alternative.origin
 				const owner: Owner = { field: flag.pointer, hint, kind: "body", pointer }
-				const boolean =
-					header.serialization.kind === "style" &&
-					!header.serialization.objectValued &&
-					isBooleanSchema(context.defs, context.line, header.schema.key)
-				const form = header.serialization.kind
+				const input = parameterInput(context.defs, context.line, { ...header, location: "header" })
 				const known = drafted.get(name)
 				if (
 					known !== undefined &&
 					known.part === flag.pointer &&
-					known.header === header.name &&
-					known.boolean === boolean &&
-					known.form === form
+					known.header.name === header.name &&
+					known.header.serialization.kind === header.serialization.kind &&
+					sameInput(known.input, input)
 				) {
 					known.media.push(alternative.mediaType)
 					continue
@@ -1218,14 +1232,13 @@ const draftPartHeaders = (
 					continue
 				}
 
-				if (boolean) {
+				if (input._tag === "Boolean") {
 					addOwner(owners, `no-${name}`, owner)
 				}
 
 				drafted.set(name, {
-					boolean,
-					form,
-					header: header.name,
+					header,
+					input,
 					media: [alternative.mediaType],
 					notes: folded.success.notes,
 					part: flag.pointer,
@@ -1237,14 +1250,14 @@ const draftPartHeaders = (
 	}
 
 	return Arr.map([...drafted], ([name, option]): DraftFlag => ({
-		boolean: option.boolean,
+		boolean: option.input._tag === "Boolean",
 		name,
 		notes: option.notes,
 		pointer: option.pointer,
 		source: {
 			_tag: "PartOption",
 			media: option.media,
-			option: { kind: "header", name: option.header },
+			option: { header: option.header, input: option.input, kind: "header" },
 			part: option.part,
 			pointer: option.rule
 		}
@@ -1430,7 +1443,7 @@ const orderPositionals = (
 	const { operation, site } = subject
 	const order = expressionsOf(operation.key.path)
 	const rank = (positional: DraftPositional): number => {
-		const index = order.indexOf(positional.wireName)
+		const index = order.indexOf(positional.parameter.wireName)
 
 		return index === -1 ? order.length : index
 	}
@@ -1449,7 +1462,7 @@ const orderPositionals = (
 			"Parameter",
 			`The positional ${positional.name} collides.`,
 			{
-				hint: parameterHint(site, `path:${positional.wireName}`),
+				hint: parameterHint(site, `path:${positional.parameter.wireName}`),
 				pointer: positional.pointer,
 				related: [siteOf(operation, first.pointer)]
 			}

@@ -9,8 +9,9 @@
  *   multipart file's bytes. Oracles: the media type's own reading of the body: JSON parsed to the fields given, form
  *   pairs in schema order under the Encoding rules, multipart parts by name with each part's content type and the
  *   file's name and bytes, NDJSON byte for byte and chunked.
- * - Faults, planted one per run: a part flag under the JSON default, `--body` with multipart named, and a media type
- *   the operation does not declare. Oracle: exit 2 and no connection.
+ * - Faults, planted one per run: a part flag under the JSON default, the flag of a part's list header under the JSON
+ *   default, `--body` with multipart named, and a media type the operation does not declare. Oracle: exit 2 and no
+ *   connection.
  *
  * A case draws a focus, a feature or none, and the run aimed at it; while a required feature is still pending, a case
  * aimed at it draws the run made to reach it (body-alternatives.fixtures.ts cases), so each is reached on every run seed.
@@ -99,6 +100,13 @@ export const bodyAlternatives = property.explore(cases, {
 			original: "\t\tif (Option.isSome(misplaced)) {",
 			replacement: "\t\tif (false) {",
 			why: "A body flag of another alternative is dropped silently, so a part flag under the JSON default is sent where it is refused before any connection; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/emit/cli.ts",
+			original: "\t\t\tentries.push([flag.name, yield* gaveFlag(flag)])",
+			replacement:
+				'\t\t\tentries.push([\n\t\t\t\tflag.name,\n\t\t\t\tsource._tag === "Body"\n\t\t\t\t\t? yield* gaveFlag(flag)\n\t\t\t\t\t: fn("Option.isSome", yield* flagValue(flag.identifier))\n\t\t\t])',
+			why: "A part option flag's presence is read as an Option whatever its cardinality, as before cligen.1 #2, so the messages CLI, whose file part's list header flag repeats, fails tsc; the property fails."
 		}
 	]
 })

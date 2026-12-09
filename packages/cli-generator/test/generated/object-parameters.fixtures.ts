@@ -141,7 +141,10 @@ const OBJECT = { type: "object" } as const
 
 const DONE = { "204": { description: "Done." } } as const
 
-/** One GET per path style; a GET with three object query parameters; a GET with two object headers; a JSON body. */
+/**
+ * One GET per path style; a GET with three object query parameters; a GET with two object headers; a JSON body; and a
+ * GET with a `deepObject` boolean, which the scalar switch sends as `name=value` and the CLI takes as JSON.
+ */
 const spec = jsonText({
 	openapi: "3.1.0",
 	info: { title: "Object parameters", version: "1.0.0" },
@@ -188,6 +191,21 @@ const spec = jsonText({
 				responses: DONE
 			}
 		},
+		"/scalars": {
+			get: {
+				operationId: "scalars",
+				parameters: [
+					{
+						in: "query",
+						name: "paid",
+						style: "deepObject",
+						explode: true,
+						schema: { type: "boolean" }
+					}
+				],
+				responses: DONE
+			}
+		},
 		"/emails": {
 			post: {
 				operationId: "emails",
@@ -209,7 +227,7 @@ const spec = jsonText({
 	}
 })
 
-/** The author config, binding the capture server's origin. */
+/** The author config, binding the capture server's origin, with the scalar switch on. */
 const configOf = (bound: string): string =>
 	jsonText({
 		package: { name: "object-parameters", version: "1.0.0" },
@@ -217,7 +235,8 @@ const configOf = (bound: string): string =>
 		binName: "objects",
 		envPrefix: "OBJECTS",
 		acceptedOrigins: [bound],
-		allowInsecure: true
+		allowInsecure: true,
+		nonStandard: { deepObjectScalars: true }
 	})
 
 /** Each operation's pointer, by its operation id. */
@@ -230,6 +249,7 @@ const POINTERS: Readonly<Record<string, string>> = {
 	),
 	query: "/paths/~1query/get",
 	headers: "/paths/~1headers/get",
+	scalars: "/paths/~1scalars/get",
 	emails: "/paths/~1emails/post"
 }
 
@@ -1093,16 +1113,21 @@ export const JSON_INPUTS: Arr.NonEmptyReadonlyArray<readonly [operation: string,
 			["query", "--deep"],
 			["headers", "--x-o"],
 			["headers", "--x-ox"],
+			["scalars", "--paid"],
 			["emails", "--to"]
 		]
 	)
 
-/** What a JSON input's help shows: the help run's exit code and the input's value name. */
+/**
+ * What a JSON input's help shows: the help run's exit code, the input's value name, and whether it offers the input's
+ * `--no-` form, which only a negatable boolean flag parses.
+ */
 export type Shown = Readonly<{
 	operation: string
 	left: string
 	exitCode: number
 	metavar: Option.Option<string>
+	negation: boolean
 }>
 
 /** The help of a JSON input's command, and what its row shows. */
@@ -1114,11 +1139,13 @@ export const shownOf = ({ built, commands }: Opened, operation: string, left: st
 			env: {},
 			stdin: new Uint8Array(0)
 		})
+		const text = printedText(help.stdout)
 		const shown: Shown = {
 			operation,
 			left,
 			exitCode: help.exitCode,
-			metavar: metavarOf(printedText(help.stdout), left)
+			metavar: metavarOf(text, left),
+			negation: Str.startsWith("--")(left) && Str.includes(`--no-${Str.slice(2)(left)}`)(text)
 		}
 		return shown
 	})

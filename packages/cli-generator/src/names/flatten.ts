@@ -17,7 +17,7 @@ import type { MediaAlternative } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { evaluateTokensResult, formatPointer } from "#model/pointer.ts"
-import { flattenSchema } from "#model/schema-graph.ts"
+import { firstLocated, flattenSchema } from "#model/schema-graph.ts"
 import type { FlattenedSchema, SchemaGraph } from "#model/schema-graph.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import type { FoldNote } from "#names/fold.ts"
@@ -161,7 +161,8 @@ const nodeAt = (defs: JsonObject, { key, tokens }: Site): Option.Option<Json> =>
 /**
  * The schema store as one SchemaGraph (model/schema-graph.ts): a place is a `$defs` key and the tokens below it, and
  * a `$ref` names a key by the store's one codec (`defsKeyOf`). Every reading of a stored schema through `$ref` and
- * `allOf` (read-only, password, boolean) walks it by `flattenSchema`, under the line's `$ref` and `nullable` rules.
+ * `allOf` (read-only, password, a parameter's value shape) walks it by `flattenSchema`, under the line's `$ref` and
+ * `nullable` rules.
  */
 const storeGraph = (defs: JsonObject, line: SpecLine): SchemaGraph<Site> => ({
 	child: (at, ...tokens) => ({ key: at.key, tokens: [...at.tokens, ...tokens] }),
@@ -260,17 +261,57 @@ export const isPasswordSchema = (defs: JsonObject, line: SpecLine, key: string):
 	return isPasswordAt(graph, storeSite(key)) || hasPasswordItemsAt(graph, storeSite(key))
 }
 
-/**
- * Whether the stored schema at `key` is a boolean: its walk's declared types are `boolean` (and `null` where the line's
- * `nullable` admits it). A schema the walk cannot read is no boolean.
- */
-export const isBooleanSchema = (defs: JsonObject, line: SpecLine, key: string): boolean => {
-	const { types } = flattenSchema(storeGraph(defs, line), storeSite(key))
+const scalarTypes = ["boolean", "integer", "number", "string"] as const
 
-	return (
-		Arr.contains(types, "boolean") &&
-		Arr.every(types, (type) => type === "boolean" || type === "null")
-	)
+/** A JSON Schema type a parameter value is given as one text of. */
+export type ScalarType = (typeof scalarTypes)[number]
+
+/**
+ * The one type a walk's declared types name beside `null` (which the line's `nullable` may add); none for a list of
+ * several types or an untyped schema.
+ */
+const onlyTypeOf = (types: ReadonlyArray<string>): string | undefined => {
+	const [only, ...more] = Arr.filter(types, (type) => type !== "null")
+
+	return more.length === 0 ? only : undefined
+}
+
+/** The scalar type a walk's declared types name, when their one type is a scalar type. */
+const scalarOf = (types: ReadonlyArray<string>): ScalarType | undefined => {
+	const only = onlyTypeOf(types)
+
+	return Option.getOrUndefined(Arr.findFirst(scalarTypes, (type) => type === only))
+}
+
+/**
+ * What a stored parameter schema's walk declares (design 6.1): an array, with the scalar type its `items` declare (the
+ * first `items` among the walk's schemas, walked in turn), or a scalar type; either is none when the walk names none.
+ */
+export type ValueShape =
+	| { readonly _tag: "Array"; readonly items: ScalarType | undefined }
+	| { readonly _tag: "Scalar"; readonly type: ScalarType | undefined }
+
+/**
+ * The shape of the stored schema at `key`, read through its `$ref` and `allOf` walk under the line's rules, so a type
+ * declared in an `allOf` member, or beside a 3.1 `$ref`, is read where it sits. A schema the walk cannot read names
+ * no type.
+ */
+export const valueShapeOf = (defs: JsonObject, line: SpecLine, key: string): ValueShape => {
+	const graph = storeGraph(defs, line)
+	const { nodes, types } = flattenSchema(graph, storeSite(key))
+	if (onlyTypeOf(types) !== "array") {
+		return { _tag: "Scalar", type: scalarOf(types) }
+	}
+
+	const items = firstLocated(nodes, (keywords) => keywords.items)
+
+	return {
+		_tag: "Array",
+		items:
+			items === undefined
+				? undefined
+				: scalarOf(flattenSchema(graph, graph.child(items.at, "items")).types)
+	}
 }
 /**
  * A property schema and the site of the `properties` entry that declares it.

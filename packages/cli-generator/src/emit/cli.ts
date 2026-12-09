@@ -18,10 +18,7 @@ import {
 	formParts,
 	inputKeys,
 	isRange,
-	isScalarArraySchema,
-	mixedParts,
-	scalarTypeOf,
-	takesJsonContent
+	mixedParts
 } from "#emit/api.ts"
 import type { BodySelection, FormPart, NestedFormPart, PartHeader } from "#emit/api.ts"
 import { operationHelp } from "#emit/help.ts"
@@ -88,8 +85,8 @@ import {
 	rootRenamedImports,
 	runtimeNamespaces
 } from "#names/domain.ts"
-import type { BodyConstant } from "#names/flatten.ts"
-import { flattenBody, isBooleanSchema, isPositionalBody } from "#names/flatten.ts"
+import type { BodyConstant, BodyFlagKind } from "#names/flatten.ts"
+import { flattenBody, isPositionalBody } from "#names/flatten.ts"
 import { fixedIdentifier, foldIdentifier, type Identifier, isIdentifier } from "#names/fold.ts"
 import type {
 	ApiNames,
@@ -99,10 +96,13 @@ import type {
 	PlannedGroup,
 	PlannedPositional
 } from "#names/index.ts"
+import { inputRepeats } from "#names/parameter-input.ts"
+import type { ParameterInput } from "#names/parameter-input.ts"
 import { envPrefixOf, rootNamespace } from "#names/plan.ts"
+import type { FlagSource } from "#names/plan.ts"
 import { removesNonconformingDefault } from "#normalize/schemas.ts"
 import type { SchemaEdit } from "#normalize/schemas.ts"
-import type { FieldEncoding, NumericKind } from "#runtime-src/runtime/input.ts"
+import type { FieldEncoding } from "#runtime-src/runtime/input.ts"
 
 /**
  * What the `cli/` layer is emitted from: the normalized `Api`, its name plan, the author config
@@ -554,80 +554,6 @@ interface CommandContext extends FieldStore {
 	readonly targets: ReadonlyMap<Operation, Target>
 }
 
-const parameterOf = (
-	operation: Operation,
-	location: string,
-	wireName: string
-): Option.Option<Parameter> =>
-	Arr.findFirst(
-		operation.parameters,
-		(parameter) => parameter.location === location && parameter.wireName === wireName
-	)
-
-/** What typing a header-shaped value reads: a parameter, or a part header typed as one (ENC-03). */
-type Typed = Pick<Parameter, "location" | "schema" | "serialization">
-
-/**
- * Whether a styled parameter is an array of scalar items, given once per item (design 6.1). A
- * `content` parameter is one value, whatever its schema.
- */
-const isArrayParameter = (
-	parameter: Pick<Typed, "schema" | "serialization">,
-	context: CommandContext
-) =>
-	Effect.gen(function* scalarArray() {
-		if (parameter.serialization.kind === "content") {
-			return false
-		}
-
-		const array = isScalarArraySchema(context.defs, parameter.schema.key)
-		if (Result.isFailure(array)) {
-			return yield* refuse(new UnresolvedSchema(), array.failure)
-		}
-
-		return array.success
-	})
-
-/**
- * Whether a styled parameter takes JSON (design 6.1): an object, or a union the scalar switch
- * covers (`nonStandardScalars`, design 6.1 Scalar switch). The operator gives it as JSON, which the
- * builder hands to the style serializer. A `content` parameter is one value whatever its schema.
- */
-const isObjectParameter = ({ serialization }: Pick<Typed, "serialization">): boolean =>
-	serialization.kind === "style" &&
-	(serialization.objectValued || serialization.nonStandardScalars !== undefined)
-
-/**
- * Whether a parameter flag takes JSON text: an object parameter, or a JSON content one. Its help
- * names the value json; the callers add that metavar as a step of the flag's one chain.
- */
-const takesJsonText = (parameter: Typed): boolean =>
-	isObjectParameter(parameter) ||
-	(parameter.serialization.kind === "content" &&
-		takesJsonContent(parameter.location, parameter.serialization.mediaType))
-
-/**
- * The numeric kind of an `integer` or `number` parameter, or of its items for an array (design
- * 6.1): the runtime checks the operator's text against that grammar and sends it unchanged. A
- * `content` parameter is one value whatever its schema, so it has none.
- */
-const numericKindOf = (parameter: Typed, context: CommandContext) =>
-	Effect.gen(function* numeric() {
-		let kind: NumericKind | undefined
-		if (parameter.serialization.kind === "style") {
-			const type = scalarTypeOf(context.defs, parameter.schema.key)
-			if (Result.isFailure(type)) {
-				return yield* refuse(new UnresolvedSchema(), type.failure)
-			}
-
-			if (type.success === "integer" || type.success === "number") {
-				kind = type.success
-			}
-		}
-
-		return kind
-	})
-
 const parameterDescription = (parameter: Parameter): string =>
 	parameter.docs.description ?? parameter.docs.summary ?? ""
 
@@ -635,40 +561,55 @@ const parameterDescription = (parameter: Parameter): string =>
 const deprecation = (parameter: Parameter, combinator: string, name: string): readonly Expr[] =>
 	parameter.deprecated ? [fn(combinator, str(name))] : []
 
-const positionalEntry = (
-	operation: Operation,
-	positional: PlannedPositional,
-	last: boolean,
-	context: CommandContext
-) =>
+/**
+ * A positional's constructor and the steps before its count, by its input (design 6.1). The `api/`
+ * builder types a boolean path parameter as `boolean`, and an argument is a string, so a boolean
+ * has none.
+ */
+const argumentHead = (input: ParameterInput, name: string): Option.Option<Head> => {
+	switch (input._tag) {
+		case "Boolean": {
+			return Option.none()
+		}
+		case "Json": {
+			return Option.some({
+				head: fn("Input.jsonArgument", str(name)),
+				steps: [fn("Argument.withMetavar", str("json"))]
+			})
+		}
+		case "Numeric": {
+			return Option.some({
+				head: fn("Input.numericArgument", str(name), str(input.kind)),
+				steps: []
+			})
+		}
+		case "String": {
+			return Option.some({ head: fn("Argument.String", str(name)), steps: [] })
+		}
+	}
+}
+
+/**
+ * A path parameter's argument. One given once per item takes every later argument, so it must be
+ * the last positional.
+ */
+const positionalEntry = (positional: PlannedPositional, last: boolean) =>
 	Effect.gen(function* entry() {
-		const planned = parameterOf(operation, "path", positional.wireName)
-		if (Option.isNone(planned)) {
-			return yield* refuse(new UnplannedParameter(), `path:${positional.wireName}`)
+		const { input, parameter } = positional
+		const subject = `path:${parameter.wireName}`
+		const typed = argumentHead(input, positional.name)
+		if (Option.isNone(typed)) {
+			return yield* refuse(new UnsupportedParameter(), subject)
 		}
 
-		const parameter = planned.value
-		if (isBooleanSchema(context.defs, context.line, parameter.schema.key)) {
-			return yield* refuse(new UnsupportedParameter(), `path:${positional.wireName}`)
+		const repeated = inputRepeats(input)
+		if (repeated && !last) {
+			return yield* refuse(new UnsupportedParameter(), subject)
 		}
 
-		const array = yield* isArrayParameter(parameter, context)
-		if (array && !last) {
-			return yield* refuse(new UnsupportedParameter(), `path:${positional.wireName}`)
-		}
-
-		const object = isObjectParameter(parameter)
-		const numeric = yield* numericKindOf(parameter, context)
-		let head = fn("Argument.String", str(positional.name))
-		if (object) {
-			head = fn("Input.jsonArgument", str(positional.name))
-		} else if (numeric !== undefined) {
-			head = fn("Input.numericArgument", str(positional.name), str(numeric))
-		}
-
-		const value = pipe(head, [
-			...(object ? [fn("Argument.withMetavar", str("json"))] : []),
-			...(array ? [fn("Argument.atLeast", num(1))] : []),
+		const value = pipe(typed.value.head, [
+			...typed.value.steps,
+			...(repeated ? [fn("Argument.atLeast", num(1))] : []),
 			...deprecation(parameter, "Input.deprecatedArgument", positional.name),
 			...descriptionStep("Argument.withDescription", parameterDescription(parameter))
 		])
@@ -685,41 +626,63 @@ const asJsonNumber = fn(
 	arrow([{ name: fixedIdentifier("text") }], newExpr(path("Input.JsonNumber"), [path("text")]))
 )
 
-/** A body field flag's constructor and the steps before its presence wrapper. */
-interface BodyFlagHead {
+/** A flag's or argument's constructor and the steps before its presence wrapper. */
+interface Head {
 	readonly head: Expr
 	readonly steps: readonly Expr[]
 }
 
+/** The kind of a body flag that carries one field, not the whole body or a secret file. */
+type FieldKind = Exclude<BodyFlagKind, "body" | "body-file" | "part" | "secret-file">
+
+/** A numeric field's flag: its text is checked against its grammar and sent as a `JsonNumber`. */
+const numericHead = (flag: PlannedFlag, kind: "integer" | "number"): Head => ({
+	head: fn("Input.numericFlag", str(flag.name), str(kind)),
+	steps: [asJsonNumber]
+})
+
 /**
- * An `integer` or `number` field is checked against the same grammar as an `integer` or `number`
- * parameter (an `int64` one as digits by `Input.int64Flag`), never parsed to a JavaScript number.
- * A JSON-valued field takes JSON text, named in help as an object parameter's is, and a multipart
- * `file` part flag carries a path, or `-` for stdin.
+ * A field flag's constructor and the steps before its presence wrapper, by its kind. An `integer`
+ * or `number` field is checked against the same grammar as an `integer` or `number` parameter (an
+ * `int64` one as digits by `Input.int64Flag`), never parsed to a JavaScript number; an integer the
+ * walk cannot settle a width for is refused. A JSON-valued field takes JSON text, named in help as
+ * an object parameter's is, and a multipart `file` part flag carries a path, or `-` for stdin.
  */
-const bodyFlagHead = (flag: PlannedFlag, kind: string, integer: IntegerWidth): BodyFlagHead => {
-	if (kind === "json") {
-		return {
-			head: fn("Input.jsonFlag", str(flag.name)),
-			steps: [fn("Flag.withMetavar", str("json"))]
+const bodyFlagHead = (
+	flag: PlannedFlag,
+	kind: FieldKind,
+	integer: IntegerWidth
+): Effect.Effect<Head, CliEmitError> => {
+	switch (kind) {
+		case "boolean": {
+			return Effect.succeed({ head: fn("Flag.Boolean", str(flag.name)), steps: [] })
 		}
-	}
-
-	if (kind === "integer" && integer === "int64") {
-		return { head: fn("Input.int64Flag", str(flag.name)), steps: [] }
-	}
-
-	if (kind === "string" || kind === "file") {
-		return { head: fn("Flag.String", str(flag.name)), steps: [] }
-	}
-
-	if (flag.boolean || kind === "boolean") {
-		return { head: fn("Flag.Boolean", str(flag.name)), steps: [] }
-	}
-
-	return {
-		head: fn("Input.numericFlag", str(flag.name), str(kind === "integer" ? "integer" : "number")),
-		steps: [asJsonNumber]
+		case "file":
+		case "string": {
+			return Effect.succeed({ head: fn("Flag.String", str(flag.name)), steps: [] })
+		}
+		case "integer": {
+			switch (integer) {
+				case "int64": {
+					return Effect.succeed({ head: fn("Input.int64Flag", str(flag.name)), steps: [] })
+				}
+				case "safe": {
+					return Effect.succeed(numericHead(flag, "integer"))
+				}
+				case "unsettled": {
+					return Effect.fail(refuse(new UnsupportedFlag(), flag.name))
+				}
+			}
+		}
+		case "json": {
+			return Effect.succeed({
+				head: fn("Input.jsonFlag", str(flag.name)),
+				steps: [fn("Flag.withMetavar", str("json"))]
+			})
+		}
+		case "number": {
+			return Effect.succeed(numericHead(flag, "number"))
+		}
 	}
 }
 
@@ -798,133 +761,89 @@ const fieldDescription = (
 	})
 
 /**
- * A parameter flag's constructor. A `content` parameter's value (any location, `querystring`
- * included) is JSON data under JSON media and form querystring media (design 6.1), decoded the way
- * a non-flattened JSON field flag is, and the operator's string under any other media; a boolean
- * styled parameter is negatable, an object one takes JSON, and an `integer` or `number` one (per
- * item for an array) is checked against its grammar.
+ * A parameter or part header flag's constructor and the steps before its presence wrapper, by its
+ * input (design 6.1): a boolean is negatable, JSON input takes JSON text, named json in help, and a
+ * number (per item for an input given once per item) is checked against its grammar.
  */
-const parameterFlagHead = (
-	flag: PlannedFlag,
-	parameter: Typed,
-	object: boolean,
-	numeric: NumericKind | undefined
-): Expr => {
-	const { location, serialization } = parameter
-	if (serialization.kind === "content") {
-		return takesJsonContent(location, serialization.mediaType)
-			? fn("Input.jsonFlag", str(flag.name))
-			: fn("Flag.String", str(flag.name))
+const inputFlagHead = (flag: PlannedFlag, input: ParameterInput): Head => {
+	switch (input._tag) {
+		case "Boolean": {
+			return { head: fn("Flag.Boolean", str(flag.name)), steps: [] }
+		}
+		case "Json": {
+			return {
+				head: fn("Input.jsonFlag", str(flag.name)),
+				steps: [fn("Flag.withMetavar", str("json"))]
+			}
+		}
+		case "Numeric": {
+			return { head: fn("Input.numericFlag", str(flag.name), str(input.kind)), steps: [] }
+		}
+		case "String": {
+			return { head: fn("Flag.String", str(flag.name)), steps: [] }
+		}
 	}
-
-	if (object) {
-		return fn("Input.jsonFlag", str(flag.name))
-	}
-
-	if (flag.boolean) {
-		return fn("Flag.Boolean", str(flag.name))
-	}
-
-	return numeric === undefined
-		? fn("Flag.String", str(flag.name))
-		: fn("Input.numericFlag", str(flag.name), str(numeric))
 }
-
-type PartOptionSource = Extract<PlannedFlag["source"], { readonly _tag: "PartOption" }>
 
 /**
- * The Encoding header a part header option sets, from the first multipart alternative it applies
- * to.
+ * Whether a flag is given once per value, so its value is a list, empty when absent; every other
+ * flag's value is an Option. A part header repeats when its input does, as a parameter's. Every
+ * flag's entry and every read of its value take its cardinality from here.
  */
-const partHeaderOf = (operation: Operation, source: PartOptionSource) => {
-	const { option } = source
-	const applying = Arr.filter(operation.body?.alternatives ?? [], (alternative) =>
-		source.media.includes(alternative.mediaType)
-	)
-	const rules = Arr.flatMap(applying, (alternative) => alternative.encoding)
-
-	return Option.flatMap(
-		Arr.findFirst(
-			rules,
-			({ target }) => target.kind === "property" && formatPointer([target.name]) === source.part
-		),
-		(rule) =>
-			Arr.findFirst(
-				rule.headers,
-				(header) => option.kind === "header" && header.name === option.name
-			)
-	)
+const repeats = ({ source }: PlannedFlag): boolean => {
+	switch (source._tag) {
+		case "Body": {
+			return source.repeated
+		}
+		case "Parameter": {
+			return inputRepeats(source.input)
+		}
+		case "PartOption": {
+			switch (source.option.kind) {
+				case "content-type": {
+					return false
+				}
+				case "header": {
+					return inputRepeats(source.option.input)
+				}
+			}
+		}
+	}
 }
+
+/** An optional flag's presence step: any number of values when it repeats, else an Option. */
+const presence = (flag: PlannedFlag): Expr =>
+	repeats(flag) ? fn("Flag.atLeast", num(0)) : path("Flag.optional")
+
+type PartOptionSource = Extract<PlannedFlag["source"], { readonly _tag: "PartOption" }>
 
 /**
  * A content type option takes one of the listed values, with no default (ENC-10). A part header
  * option is typed as a header parameter of its schema or content is, and is optional at parse:
  * `Input.partOptions` requires it only when its part is sent (ENC-03).
  */
-const partOptionEntry = (
-	flag: PlannedFlag,
-	source: PartOptionSource,
-	operation: Operation,
-	context: CommandContext
-) =>
-	Effect.gen(function* entry() {
-		if (source.option.kind === "content-type") {
-			const choices = arr(Arr.map(source.option.choices, (choice) => str(choice)))
+const partOptionEntry = (flag: PlannedFlag, source: PartOptionSource) => {
+	const { option } = source
+	switch (option.kind) {
+		case "content-type": {
+			const choices = arr(Arr.map(option.choices, (choice) => str(choice)))
 
 			return [
 				flag.identifier,
-				pipe(fn("Flag.Literals", str(flag.name), choices), [path("Flag.optional")])
+				pipe(fn("Flag.Literals", str(flag.name), choices), [presence(flag)])
 			] as const
 		}
+		case "header": {
+			const { head, steps: carried } = inputFlagHead(flag, option.input)
+			const steps = [
+				...carried,
+				presence(flag),
+				...(option.header.deprecated ? [fn("Input.deprecated", str(flag.name))] : [])
+			]
 
-		const found = partHeaderOf(operation, source)
-		if (Option.isNone(found)) {
-			return yield* refuse(new UnsupportedFlag(), flag.name)
+			return [flag.identifier, pipe(head, steps)] as const
 		}
-
-		const header = found.value
-		const typed: Typed = { ...header, location: "header" }
-		const array = yield* isArrayParameter(typed, context)
-		const object = isObjectParameter(typed)
-		const numeric = yield* numericKindOf(typed, context)
-		const head = parameterFlagHead(flag, typed, object, numeric)
-		const steps = [
-			...(takesJsonText(typed) ? [fn("Flag.withMetavar", str("json"))] : []),
-			array ? fn("Flag.atLeast", num(0)) : path("Flag.optional"),
-			...(header.deprecated ? [fn("Input.deprecated", str(flag.name))] : [])
-		]
-
-		return [flag.identifier, pipe(head, steps)] as const
-	})
-
-/**
- * The flag of a whole-body input: `--body`, `--body-file`, or a positional body's `--part`
- * (HT:B15), repeated and kept in invocation order, each a path or `-`; `undefined` for any other.
- */
-const wholeBodyEntry = (flag: PlannedFlag): Expr | undefined => {
-	const { source } = flag
-	if (source._tag !== "Body") {
-		return undefined
 	}
-
-	if (source.kind === "body") {
-		return path("Input.bodyFlag")
-	}
-
-	if (source.kind === "body-file") {
-		return path("Input.bodyFileFlag")
-	}
-
-	return source.kind === "part"
-		? pipe(fn("Flag.String", str(flag.name)), [
-				fn("Flag.withMetavar", str("path|-")),
-				fn("Flag.atLeast", num(0)),
-				fn(
-					"Flag.withDescription",
-					str("Ordered multipart/mixed part from a file or stdin; repeat in order")
-				)
-			])
-		: undefined
 }
 
 /**
@@ -948,91 +867,117 @@ const secretPartEntry = (
 	Effect.gen(function* secretPart() {
 		const text = yield* fieldDescription(flag, alternative, schema)
 		const description = secretDescription(text)
-		const repeated = flag.source._tag === "Body" && flag.source.repeated
-		const presence = repeated ? fn("Flag.atLeast", num(0)) : path("Flag.optional")
 
 		return [
 			flag.identifier,
-			pipe(fn("Input.secretPartFlag", str(flag.name), description), [presence])
+			pipe(fn("Input.secretPartFlag", str(flag.name), description), [presence(flag)])
 		] as const
 	})
 
+type ParameterSource = Extract<PlannedFlag["source"], { readonly _tag: "Parameter" }>
+
 /**
- * A flag's config entry. A `format: password` property's secret-file flag (design 13.1 R4) is the
- * m3-pw2 helper's, which carries its presence and its help note, after the property's sanitized
- * description when it has one.
+ * A parameter's flag, typed by its input (design 6.1). A required boolean is refused: it has no
+ * call-expression form, since absent would send `false`. A deprecated parameter's notice goes
+ * outside the presence wrapper, which settles whether the operator gave the flag (PRM-07).
  */
-const flagEntry = (flag: PlannedFlag, operation: Operation, context: CommandContext) =>
+const parameterEntry = (flag: PlannedFlag, source: ParameterSource) => {
+	const { input, parameter } = source
+	if (parameter.required && input._tag === "Boolean") {
+		return Effect.fail(refuse(new UnsupportedFlag(), flag.name))
+	}
+
+	const { head, steps: carried } = inputFlagHead(flag, input)
+	const given = parameter.required ? [] : [path("Flag.optional")]
+	const steps = [
+		...carried,
+		...(repeats(flag) ? [fn("Flag.atLeast", num(parameter.required ? 1 : 0))] : given),
+		...deprecation(parameter, "Input.deprecated", flag.name),
+		...descriptionStep("Flag.withDescription", parameterDescription(parameter))
+	]
+
+	return Effect.succeed([flag.identifier, pipe(head, steps)] as const)
+}
+
+/**
+ * A body flag's config entry, by its kind: `--body` and `--body-file`; a positional body's
+ * `--part` (HT:B15), repeated and kept in invocation order, each a path or `-`; a `format:
+ * password` property's secret-file flag (design 13.1 R4), the m3-pw2 helper's, which carries its
+ * presence and its help note after the property's sanitized description when it has one; and a
+ * field's flag, typed by its kind.
+ */
+const bodyEntry = (
+	flag: PlannedFlag,
+	source: BodyFlagSource,
+	operation: Operation,
+	context: CommandContext
+) =>
 	Effect.gen(function* entry() {
-		const { source } = flag
-		const whole = wholeBodyEntry(flag)
-		if (whole !== undefined) {
-			return [flag.identifier, whole] as const
-		}
-
-		if (source._tag === "Parameter") {
-			const planned = parameterOf(operation, source.location, source.wireName)
-			if (Option.isNone(planned)) {
-				return yield* refuse(new UnplannedParameter(), `${source.location}:${source.wireName}`)
+		const { kind } = source
+		switch (kind) {
+			case "body": {
+				return [flag.identifier, path("Input.bodyFlag")] as const
 			}
-
-			const parameter = planned.value
-			/** A `content` parameter is one value, whatever its schema: never negatable, never repeated. */
-			const styled = parameter.serialization.kind === "style"
-			if (styled && parameter.required && flag.boolean) {
-				return yield* refuse(new UnsupportedFlag(), flag.name)
+			case "body-file": {
+				return [flag.identifier, path("Input.bodyFileFlag")] as const
 			}
+			case "part": {
+				const steps = [
+					fn("Flag.withMetavar", str("path|-")),
+					presence(flag),
+					fn(
+						"Flag.withDescription",
+						str("Ordered multipart/mixed part from a file or stdin; repeat in order")
+					)
+				]
 
-			const array = yield* isArrayParameter(parameter, context)
-			const object = isObjectParameter(parameter)
-			const numeric = yield* numericKindOf(parameter, context)
-			const head = parameterFlagHead(flag, parameter, object, numeric)
-			const presence = parameter.required ? [] : [path("Flag.optional")]
-			/**
-			 * A deprecated parameter's notice goes outside the presence wrapper, which settles whether
-			 * the operator gave the flag (PRM-07).
-			 */
-			const steps = [
-				...(takesJsonText(parameter) ? [fn("Flag.withMetavar", str("json"))] : []),
-				...(array ? [fn("Flag.atLeast", num(parameter.required ? 1 : 0))] : presence),
-				...deprecation(parameter, "Input.deprecated", flag.name),
-				...descriptionStep("Flag.withDescription", parameterDescription(parameter))
-			]
+				return [flag.identifier, pipe(fn("Flag.String", str(flag.name)), steps)] as const
+			}
+			case "secret-file": {
+				const { schema } = bodyField(operation, source, context)
+				const description = secretDescription(schema.description)
 
-			return [flag.identifier, pipe(head, steps)] as const
+				return [flag.identifier, fn("Input.secretFileFlag", str(flag.name), description)] as const
+			}
+			case "boolean":
+			case "file":
+			case "integer":
+			case "json":
+			case "number":
+			case "string": {
+				const { alternative, schema } = bodyField(operation, source, context)
+				if (isSecretPart(source, alternative, schema)) {
+					return yield* secretPartEntry(flag, alternative, schema)
+				}
+
+				const description = yield* fieldDescription(flag, alternative, schema)
+				const { head, steps: carried } = yield* bodyFlagHead(flag, kind, schema.integer)
+				const steps = [
+					...carried,
+					presence(flag),
+					...descriptionStep("Flag.withDescription", description)
+				]
+
+				return [flag.identifier, pipe(head, steps)] as const
+			}
 		}
-
-		if (source._tag === "PartOption") {
-			return yield* partOptionEntry(flag, source, operation, context)
-		}
-
-		const { alternative, schema } = bodyField(operation, source, context)
-
-		if (source.kind === "secret-file") {
-			const text = yield* fieldDescription(flag, alternative, schema)
-			const description = secretDescription(text)
-
-			return [flag.identifier, fn("Input.secretFileFlag", str(flag.name), description)] as const
-		}
-
-		if (isSecretPart(source, alternative, schema)) {
-			return yield* secretPartEntry(flag, alternative, schema)
-		}
-
-		if (source.kind === "integer" && schema.integer === "unsettled") {
-			return yield* refuse(new UnsupportedFlag(), flag.name)
-		}
-
-		const description = yield* fieldDescription(flag, alternative, schema)
-		const { head, steps: carried } = bodyFlagHead(flag, source.kind, schema.integer)
-		const steps = [
-			...carried,
-			source.repeated ? fn("Flag.atLeast", num(0)) : path("Flag.optional"),
-			...descriptionStep("Flag.withDescription", description)
-		]
-
-		return [flag.identifier, pipe(head, steps)] as const
 	})
+
+/** A flag's config entry, by where its value goes. */
+const flagEntry = (flag: PlannedFlag, operation: Operation, context: CommandContext) => {
+	const { source } = flag
+	switch (source._tag) {
+		case "Body": {
+			return bodyEntry(flag, source, operation, context)
+		}
+		case "Parameter": {
+			return parameterEntry(flag, source)
+		}
+		case "PartOption": {
+			return Effect.succeed(partOptionEntry(flag, source))
+		}
+	}
+}
 
 const flagValue = (key: string) => memberName(key).pipe(Effect.map((name) => member(flags, name)))
 
@@ -1264,7 +1209,7 @@ const mergedBody = (
  */
 const flagValues = (flag: PlannedFlag, name: string) =>
 	Effect.gen(function* values() {
-		const repeated = flag.source._tag === "Body" && flag.source.repeated
+		const repeated = repeats(flag)
 		const value = yield* flagValue(flag.identifier)
 		if (flag.source._tag === "Body" && flag.source.kind === "json" && !repeated) {
 			return fn(
@@ -1316,14 +1261,11 @@ const partValues = (part: FormPart) =>
 		return fn("Effect.map", fn("Effect.all", obj(members)), path("Serialize.nestedValues"))
 	})
 
-const isRepeatedPart = (flag: PlannedFlag): boolean =>
-	flag.source._tag === "Body" && flag.source.repeated
-
 /** The names of the parts among `parts` whose flag repeats. */
 const repeatedNames = (parts: readonly { readonly flag: PlannedFlag; readonly name: string }[]) =>
 	arr(
 		Arr.map(
-			Arr.filter(parts, (part) => isRepeatedPart(part.flag)),
+			Arr.filter(parts, (part) => repeats(part.flag)),
 			(part) => str(part.name)
 		)
 	)
@@ -1399,9 +1341,11 @@ const formAssertion = (
 	})
 
 /** Whether the operator gave a flag at least once; a repeated flag's value is a list. */
-const gaveFlag = (flag: PlannedFlag, repeated: boolean) =>
+const gaveFlag = (flag: PlannedFlag) =>
 	Effect.map(flagValue(flag.identifier), (value) =>
-		repeated ? fn("Option.isSome", fn("Option.fromIterable", value)) : fn("Option.isSome", value)
+		repeats(flag)
+			? fn("Option.isSome", fn("Option.fromIterable", value))
+			: fn("Option.isSome", value)
 	)
 
 /**
@@ -1409,7 +1353,7 @@ const gaveFlag = (flag: PlannedFlag, repeated: boolean) =>
  * content as a header parameter is, and never required on its own: `Input.partOptions` settles
  * whether the sent part needs it. An array header's flag repeats, and its list is the value.
  */
-const headerValue = (entry: PartHeader, array: boolean) =>
+const headerValue = (entry: PartHeader) =>
 	Effect.gen(function* value() {
 		const { flag, header } = entry
 		const raw = yield* flagValue(flag.identifier)
@@ -1432,7 +1376,7 @@ const headerValue = (entry: PartHeader, array: boolean) =>
 		return fn(
 			"Serialize.header",
 			str(header.name),
-			array ? raw : fn("Option.getOrUndefined", raw),
+			repeats(flag) ? raw : fn("Option.getOrUndefined", raw),
 			options
 		)
 	})
@@ -1447,7 +1391,7 @@ interface KeyedPart {
  * sent part without a required option, before any request, and `Serialize.chooseParts` moves the
  * sent part's values beside its type and header parameters under its key in the builder's form.
  */
-const keyedPart = (part: FormPart, context: CommandContext) =>
+const keyedPart = (part: FormPart) =>
 	Effect.gen(function* keyed() {
 		const { contentType, key } = part
 		if (key === undefined) {
@@ -1465,15 +1409,13 @@ const keyedPart = (part: FormPart, context: CommandContext) =>
 
 		const headers: Expr[] = []
 		for (const entry of part.headers) {
-			const { header } = entry
-			const array = yield* isArrayParameter(header, context)
-			const given = yield* gaveFlag(entry.flag, array)
-			options.push(arr([str(entry.flag.name), given, bool(header.required)]))
-			const value = yield* headerValue(entry, array)
+			const given = yield* gaveFlag(entry.flag)
+			options.push(arr([str(entry.flag.name), given, bool(entry.header.required)]))
+			const value = yield* headerValue(entry)
 			headers.push(value)
 		}
 
-		const sent = yield* gaveFlag(part.flag, isRepeatedPart(part.flag))
+		const sent = yield* gaveFlag(part.flag)
 		const choice = arr([str(part.name), type, ...(headers.length === 0 ? [] : [arr(headers)])])
 
 		return Option.some<KeyedPart>({
@@ -1504,7 +1446,7 @@ const formBody = (
 		for (const part of parts.success) {
 			entries.push([part.name, yield* partValues(part)])
 
-			const keyed = yield* keyedPart(part, context)
+			const keyed = yield* keyedPart(part)
 			if (Option.isSome(keyed)) {
 				checks.push(keyed.value.check)
 				choices.push(keyed.value.choice)
@@ -1597,10 +1539,7 @@ const foreignFlags = (command: PlannedCommand, alternative: MediaAlternative) =>
 				continue
 			}
 
-			const value = yield* flagValue(flag.identifier)
-			const repeated = source._tag === "Body" && source.repeated
-			const given = repeated ? fn("Option.fromIterable", value) : value
-			entries.push([flag.name, fn("Option.isSome", given)])
+			entries.push([flag.name, yield* gaveFlag(flag)])
 		}
 
 		return entries
@@ -1742,26 +1681,28 @@ const helpPartOption = (
 	source: PartOptionSource
 ): Option.Option<HelpPartOption> => {
 	const { option } = source
-	if (option.kind === "content-type") {
-		return Option.some(option)
+	switch (option.kind) {
+		case "content-type": {
+			return Option.some(option)
+		}
+		case "header": {
+			const { header } = option
+
+			return Option.map(
+				Arr.findFirst(
+					command.flags,
+					(flag) => flag.source._tag === "Body" && flag.source.wireName === source.part
+				),
+				(partFlag): HelpPartOption => ({
+					deprecated: header.deprecated,
+					kind: "header",
+					name: header.name,
+					partFlag: partFlag.name,
+					required: header.required
+				})
+			)
+		}
 	}
-
-	const part = Arr.findFirst(
-		command.flags,
-		(flag) => flag.source._tag === "Body" && flag.source.wireName === source.part
-	)
-
-	return Option.zipWith(
-		partHeaderOf(command.operation, source),
-		part,
-		(header, partFlag): HelpPartOption => ({
-			deprecated: header.deprecated,
-			kind: "header",
-			name: header.name,
-			partFlag: partFlag.name,
-			required: header.required
-		})
-	)
 }
 
 /** What help says of `--part`: each position's content type, then every later part's. */
@@ -1790,14 +1731,10 @@ const partsHelp = (
 
 const helpFlags = (command: PlannedCommand, store: FieldStore): readonly HelpFlag[] => {
 	const { operation } = command
-	const positionals = Arr.flatMap(command.positionals, (positional) =>
-		Option.toArray(
-			Option.map(parameterOf(operation, "path", positional.wireName), (parameter): HelpFlag => ({
-				name: positional.name,
-				source: { _tag: "Parameter", negatable: false, parameter }
-			}))
-		)
-	)
+	const positionals = Arr.map(command.positionals, (positional): HelpFlag => ({
+		name: positional.name,
+		source: { _tag: "Parameter", negatable: false, parameter: positional.parameter }
+	}))
 	const partFlagsOf = Arr.filter(command.flags, isPartFlag)
 	const parts = Arr.flatMap(partFlagsOf, (flag) =>
 		Option.toArray(
@@ -1825,15 +1762,12 @@ const helpFlags = (command: PlannedCommand, store: FieldStore): readonly HelpFla
 			)
 		}
 
-		return Option.toArray(
-			Option.map(
-				parameterOf(operation, source.location, source.wireName),
-				(parameter): HelpFlag => ({
-					name: flag.name,
-					source: { _tag: "Parameter", negatable: flag.boolean, parameter }
-				})
-			)
-		)
+		return [
+			{
+				name: flag.name,
+				source: { _tag: "Parameter", negatable: flag.boolean, parameter: source.parameter }
+			}
+		]
 	})
 
 	return [...positionals, ...parts, ...named]
@@ -1933,22 +1867,36 @@ const constantsHelp = (
 		: Option.none()
 }
 
+/** A flag's `--describe` binding: its parameter's, or the body member or part it sets. */
+const sourceBinding = (source: FlagSource): Expr => {
+	switch (source._tag) {
+		case "Body": {
+			return bindingOf("body", source.pointer, source.wireName)
+		}
+		case "Parameter": {
+			const { parameter } = source
+
+			return bindingOf(parameter.location, source.pointer, parameter.wireName)
+		}
+		case "PartOption": {
+			return bindingOf("body", source.pointer, source.part)
+		}
+	}
+}
+
 const describeParameters = (command: PlannedCommand): Expr =>
 	obj([
 		...Arr.map(
 			command.positionals,
 			(positional) =>
-				[positional.name, bindingOf("path", positional.pointer, positional.wireName)] as const
+				[
+					positional.name,
+					bindingOf("path", positional.pointer, positional.parameter.wireName)
+				] as const
 		),
 		...Arr.map(
 			Arr.filter(command.flags, (flag) => !isWholeBody(flag)),
-			(flag) => {
-				const { source } = flag
-				const location = source._tag === "Parameter" ? source.location : "body"
-				const wireName = source._tag === "PartOption" ? source.part : source.wireName
-
-				return [flag.name, bindingOf(location, source.pointer, wireName)] as const
-			}
+			(flag) => [flag.name, sourceBinding(flag.source)] as const
 		)
 	])
 
@@ -2012,7 +1960,7 @@ const configOf = (
 	Effect.gen(function* config() {
 		const { operation } = command
 		const positionals = yield* Effect.forEach(command.positionals, (positional, index) =>
-			positionalEntry(operation, positional, index === command.positionals.length - 1, context)
+			positionalEntry(positional, index === command.positionals.length - 1)
 		)
 		const named = yield* Effect.forEach(command.flags, (flag) =>
 			flagEntry(flag, operation, context)
@@ -2048,22 +1996,22 @@ const parameterInputs = (command: PlannedCommand, context: CommandContext) =>
 
 			const owner =
 				parameter.location === "path"
-					? Option.map(
-							Arr.findFirst(
-								command.positionals,
-								(candidate) => candidate.wireName === parameter.wireName
-							),
-							(positional) => positional.identifier
-						)
-					: Option.map(
-							Arr.findFirst(
-								command.flags,
-								(candidate) =>
-									candidate.source._tag === "Parameter" &&
-									candidate.source.location === parameter.location &&
-									candidate.source.wireName === parameter.wireName
-							),
-							(flag) => flag.identifier
+					? Arr.findFirst(command.positionals, (candidate) => candidate.parameter === parameter)
+					: Arr.findFirst(
+							Arr.flatMap(command.flags, (flag) => {
+								const { source } = flag
+
+								return source._tag === "Parameter"
+									? [
+											{
+												identifier: flag.identifier,
+												input: source.input,
+												parameter: source.parameter
+											}
+										]
+									: []
+							}),
+							(candidate) => candidate.parameter === parameter
 						)
 			if (Option.isNone(owner)) {
 				return yield* refuse(
@@ -2072,8 +2020,8 @@ const parameterInputs = (command: PlannedCommand, context: CommandContext) =>
 				)
 			}
 
-			const value = yield* flagValue(owner.value)
-			const passed = parameter.required || (yield* isArrayParameter(parameter, context))
+			const value = yield* flagValue(owner.value.identifier)
+			const passed = parameter.required || inputRepeats(owner.value.input)
 			entries.push([key, passed ? value : fn("Option.getOrUndefined", value)])
 		}
 

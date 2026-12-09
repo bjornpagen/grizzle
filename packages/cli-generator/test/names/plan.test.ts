@@ -109,8 +109,8 @@ export const namePlan = property.explore(planSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/names/plan.ts",
-			original: 'parameter.serialization.kind === "style"',
-			replacement: 'parameter.serialization.kind === "content"',
+			original: 'const boolean = input._tag === "Boolean"',
+			replacement: "const boolean = false",
 			why: "A style-serialized boolean parameter is planned as a value flag, so its negation is never planned or reserved; the property fails."
 		},
 		{

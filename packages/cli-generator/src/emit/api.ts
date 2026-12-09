@@ -75,8 +75,7 @@ import { documentLabel } from "#model/uri.ts"
 import { constantOf } from "#names/constant.ts"
 import type { ConstantValue } from "#names/constant.ts"
 import { domainSchemasNamespace } from "#names/domain.ts"
-import { isPositionalBody } from "#names/flatten.ts"
-import { isBooleanSchema, isPasswordSchema } from "#names/flatten.ts"
+import { isPasswordSchema, isPositionalBody } from "#names/flatten.ts"
 import { foldIdentifier, fixedIdentifier, type Identifier } from "#names/fold.ts"
 import type { SafeIdentifier } from "#names/fold.ts"
 import type {
@@ -88,9 +87,11 @@ import type {
 	PlannedFlag,
 	PlannedGroup
 } from "#names/index.ts"
+import { formMedia, parameterInput } from "#names/parameter-input.ts"
+import type { ParameterInput } from "#names/parameter-input.ts"
 import { suffixed } from "#names/plan.ts"
 import type { FlagSource, PartOptionKind } from "#names/plan.ts"
-import { isJsonMedia } from "#runtime-src/runtime/serialize.ts"
+import { mediaEssence } from "#runtime-src/runtime/sequential.ts"
 
 /**
  * What the `api/` layer is emitted from: the normalized `Api`, its name plan, the bound origin
@@ -154,8 +155,6 @@ export const inputKeys = (operation: Operation): readonly InputKey[] => {
 	})
 }
 
-const scalarTypes: ReadonlySet<string> = new Set(["boolean", "integer", "number", "string"])
-
 const own = (record: JsonObject, key: string): Json | undefined =>
 	Record.has(record, key) ? record[key] : undefined
 
@@ -192,61 +191,6 @@ const settle = (
 
 	return Result.fail(key)
 }
-
-/** A settled node's own `type` when it is one of the scalar types. */
-const scalarOf = (node: JsonObject): string | undefined => {
-	const type = own(node, "type")
-
-	return Predicate.isString(type) && scalarTypes.has(type) ? type : undefined
-}
-
-/** Whether a parameter value is given once per item, and its scalar `type`, if it has one. */
-interface ScalarValue {
-	readonly array: boolean
-	readonly type: string | undefined
-}
-
-/**
- * How a stored parameter schema's value is given, through its `$ref` chain: whether it is an array,
- * and the scalar `type` of the schema, or of its `items` for an array. A type list, an untyped
- * schema and an array without `items` have no scalar type. The failure is the store key that does
- * not resolve.
- */
-const scalarValueOf = (defs: JsonObject, key: string): Result.Result<ScalarValue, string> =>
-	Result.flatMap(settle(defs, own(defs, key), key), (node): Result.Result<ScalarValue, string> => {
-		if (own(node, "type") !== "array") {
-			return Result.succeed({ array: false, type: scalarOf(node) })
-		}
-
-		const items = own(node, "items")
-
-		return items === undefined
-			? Result.succeed({ array: true, type: undefined })
-			: Result.map(settle(defs, items, key), (item) => ({ array: true, type: scalarOf(item) }))
-	})
-
-/**
- * Whether a stored parameter schema is `type: "array"` whose `items` is a scalar type (design 6.1):
- * the operator gives such a parameter once per item. An array without `items`, or of objects or
- * arrays, is not one. The failure is the store key that does not resolve.
- */
-export const isScalarArraySchema = (
-	defs: JsonObject,
-	key: string
-): Result.Result<boolean, string> =>
-	Result.map(scalarValueOf(defs, key), ({ array, type }) => array && type !== undefined)
-
-/**
- * The scalar `type` of a stored parameter schema through its `$ref` chain, or of its `items` for an
- * array (`"boolean"`, `"integer"`, `"number"` or `"string"`). A 3.1 type list, an untyped schema
- * and an array of objects or arrays have none. The failure is the store key that does not resolve.
- */
-export const scalarTypeOf = (
-	defs: JsonObject,
-	key: string
-): Result.Result<string | undefined, string> =>
-	Result.map(scalarValueOf(defs, key), ({ type }) => type)
-
 const refuse = (reason: ApiEmitError["reason"], subject: string) =>
 	new ApiEmitError({ reason, subject })
 
@@ -300,11 +244,8 @@ const eventTableImport: Import = {
 	typeOnly: true
 }
 
-const essence = (mediaType: string): string =>
-	Str.toLowerCase(Str.trim(Arr.headNonEmpty(Str.split(";")(mediaType))))
-
 /** Whether a media key is a range (`image/*`), under which the operator names the type sent. */
-export const isRange = (mediaType: string): boolean => Str.endsWith("/*")(essence(mediaType))
+export const isRange = (mediaType: string): boolean => Str.endsWith("/*")(mediaEssence(mediaType))
 
 /**
  * How a command's request body is chosen (design 6.6): none; a lone alternative under a concrete
@@ -628,8 +569,6 @@ const locationStyles: Readonly<
 	Record<Exclude<Parameter["location"], "querystring">, ReadonlySet<string>>
 > = { cookie: cookieStyles, header: headerStyles, path: pathStyles, query: queryStyles }
 
-const formMedia = "application/x-www-form-urlencoded"
-
 /**
  * The constructor that writes a `content` parameter in each location that takes one (PRM-15), and
  * the list its call joins.
@@ -654,20 +593,12 @@ export const buildsParameter = (parameter: Parameter): boolean => {
 		return (
 			location === "querystring" ||
 			(contentConstructors[location] !== undefined &&
-				essence(serialization.mediaType) !== formMedia)
+				mediaEssence(serialization.mediaType) !== formMedia)
 		)
 	}
 
 	return location !== "querystring" && locationStyles[location].has(serialization.style)
 }
-
-/**
- * Whether a `content` parameter's value is JSON data: under JSON media, which the runtime writes as
- * compact JSON text, and under form media in `querystring`, whose object the runtime writes as
- * pairs. Under any other media the value is the operator's string, sent as given.
- */
-export const takesJsonContent = (location: Parameter["location"], mediaType: string): boolean =>
-	isJsonMedia(mediaType) || (location === "querystring" && essence(mediaType) === formMedia)
 
 interface ParameterContext {
 	readonly defs: JsonObject
@@ -676,6 +607,26 @@ interface ParameterContext {
 
 /** The type of a JSON value the runtime serializes, `Serialize.Json`. */
 const jsonType = typeRef(fixedIdentifier("Serialize"), [fixedMemberName("Json")])
+
+/**
+ * A styled parameter's value type in its operation's `Input`: JSON data for JSON input, a boolean
+ * for a boolean, a list of the operator's texts for an input given once per item, and the
+ * operator's text for any other.
+ */
+const inputType = (input: ParameterInput): TypeExpr => {
+	switch (input._tag) {
+		case "Boolean": {
+			return typeKeyword("boolean")
+		}
+		case "Json": {
+			return jsonType
+		}
+		case "Numeric":
+		case "String": {
+			return input.repeated ? typeReadonlyArray(typeKeyword("string")) : typeKeyword("string")
+		}
+	}
+}
 
 /** A parameter's field in its operation's `Input` type, optional when the parameter is. */
 const parameterField = (key: string, parameter: Parameter, type: TypeExpr): Field => ({
@@ -702,7 +653,7 @@ const querystringParts = (
 
 		const { mediaType } = serialization
 		const options: (readonly [string, Expr])[] = [["required", bool(parameter.required)]]
-		if (essence(mediaType) === formMedia) {
+		if (mediaEssence(mediaType) === formMedia) {
 			const properties = formProperties(serialization, allOfNodes(defs, serialization.schema.key))
 			options.push(["properties", properties])
 		}
@@ -778,20 +729,7 @@ const parameterParts = (
 			return yield* contentParts(entry)
 		}
 
-		const boolean = isBooleanSchema(defs, line, parameter.schema.key)
-
-		const array = isScalarArraySchema(defs, parameter.schema.key)
-		if (Result.isFailure(array)) {
-			return yield* refuse(new UnresolvedSchema(), array.failure)
-		}
-
-		const scalarType = array.success
-			? typeReadonlyArray(typeKeyword("string"))
-			: typeKeyword(boolean ? "boolean" : "string")
-		const valueType =
-			serialization.objectValued || serialization.nonStandardScalars !== undefined
-				? jsonType
-				: scalarType
+		const valueType = inputType(parameterInput(defs, line, parameter))
 		const constant = constantOf(defs, parameter)
 		const field: Option.Option<Field> = Option.isSome(constant)
 			? Option.none()
@@ -995,7 +933,7 @@ const headersOf = (
 		const flag = optionFlag(
 			context,
 			pointer,
-			(option) => option.kind === "header" && option.name === header.name
+			(option) => option.kind === "header" && option.header.name === header.name
 		)
 		if (Option.isNone(flag)) {
 			return Result.fail(`a flag for header ${header.name} of multipart part ${pointer}`)
@@ -1010,7 +948,7 @@ const headersOf = (
 /** The reason a body's multipart alternative is not one the writer sends, if it is not. */
 const alternativeProblem = (alternative: MediaAlternative): Option.Option<string> => {
 	const { mediaType } = alternative
-	if (isRange(mediaType) || essence(mediaType) !== "multipart/form-data") {
+	if (isRange(mediaType) || mediaEssence(mediaType) !== "multipart/form-data") {
 		return Option.some(`a ${mediaType} request body`)
 	}
 
@@ -1026,7 +964,7 @@ const alternativeProblem = (alternative: MediaAlternative): Option.Option<string
 /** The kind of nested body a part's one Encoding `contentType` names, if the writer nests it. */
 const nestedKind = (contentType: readonly string[]): NestedParts["kind"] | undefined => {
 	const [only, ...more] = contentType
-	const named = only === undefined || more.length > 0 ? undefined : essence(only)
+	const named = only === undefined || more.length > 0 ? undefined : mediaEssence(only)
 	if (named === "multipart/mixed") {
 		return "mixed"
 	}

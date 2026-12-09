@@ -61,11 +61,11 @@ export const contentHelp = property.exhaust(jsonFlags, {
 	kept: [],
 	kills: [
 		{
-			file: "packages/cli-generator/src/emit/cli.ts",
+			file: "packages/cli-generator/src/names/parameter-input.ts",
 			original:
-				'\t(parameter.serialization.kind === "content" &&\n\t\ttakesJsonContent(parameter.location, parameter.serialization.mediaType))',
-			replacement: "\tfalse",
-			why: "Only an object parameter's flag takes json, so --tags, JSON content with an array schema, shows no value name; the property fails."
+				'\t\treturn takesJsonContent(location, serialization.mediaType)\n\t\t\t? { _tag: "Json" }',
+			replacement: '\t\treturn false\n\t\t\t? { _tag: "Json" }',
+			why: "A content parameter under JSON media takes the operator's string, so --tags, JSON content with an array schema, shows no value name; the property fails."
 		}
 	]
 })

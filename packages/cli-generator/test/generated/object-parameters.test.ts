@@ -16,8 +16,8 @@
  * exploded header member name, which the expansion would leave ambiguous; and text that is not JSON for an object
  * parameter or a JSON body field.
  *
- * One package; a check that every object positional and flag, and the JSON body field flag, shows `json` as its value
- * in `--help`; properties per location (the six path styles, the three query parameters, the two headers), each oracle
+ * One package; a check that every object positional and flag, the JSON body field flag, and a `deepObject` boolean
+ * the scalar switch sends, shows `json` as its value in `--help` and offers no `--no-` form; properties per location (the six path styles, the three query parameters, the two headers), each oracle
  * the expansion above computed from the drawn object and compared byte for byte with what reached the capture server;
  * and an exhaustion of text that is not JSON for every kind of JSON input.
  */
@@ -59,9 +59,12 @@ import {
 	shownOf
 } from "#test/generated/object-parameters.fixtures.ts"
 
-/** Each object positional and flag, and the JSON body field flag, shows json as its value in --help. */
+/**
+ * Each object positional and flag, the JSON body field flag, and the scalar switch's boolean flag, shows json as its
+ * value in --help and offers no --no- form, which only a negatable boolean flag parses.
+ */
 export const objectJsonHelp = property.exhaust(finite(word(jsonInputs)), {
-	box: "every JSON input of the box: each path style's positional, the three query flags, the two header flags and the JSON body field flag",
+	box: "every JSON input of the box: each path style's positional, the three query flags, the two header flags, the scalar switch's deepObject boolean flag and the JSON body field flag",
 	needs: { fixture: objectFixture, checkout: Checkout.dir },
 	situations: [],
 	check:
@@ -72,19 +75,28 @@ export const objectJsonHelp = property.exhaust(finite(word(jsonInputs)), {
 				const shown = yield* shownOf(opened, operation, left)
 				assert.deepEqual<Shown>(
 					shown,
-					{ operation, left, exitCode: 0, metavar: Option.some("json") },
-					"each object positional and flag, and the JSON body field flag, takes json"
+					{ operation, left, exitCode: 0, metavar: Option.some("json"), negation: false },
+					"each object positional and flag, the JSON body field flag and the scalar switch's boolean flag take json and offer no --no- form"
 				)
 			}),
-	oracle: { kind: "specification", name: "a JSON input's value is named json in --help" },
+	oracle: {
+		kind: "specification",
+		name: "a JSON input's value is named json in --help, and its help offers no --no- form"
+	},
 	kept: [],
 	kills: [
 		{
-			file: "packages/cli-generator/src/emit/cli.ts",
+			file: "packages/cli-generator/src/names/parameter-input.ts",
 			original:
-				"const takesJsonText = (parameter: Typed): boolean =>\n\tisObjectParameter(parameter) ||",
-			replacement: "const takesJsonText = (parameter: Typed): boolean =>",
+				"\tif (serialization.objectValued || serialization.nonStandardScalars !== undefined) {",
+			replacement: "\tif (serialization.nonStandardScalars !== undefined) {",
 			why: "An object parameter's flag or positional shows no value name, only a JSON content one does; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/names/plan.ts",
+			original: 'const boolean = input._tag === "Boolean"',
+			replacement: 'const boolean = input._tag === "Boolean" || input._tag === "Json"',
+			why: "A JSON parameter is planned negatable, so its help offers a --no- form its JSON flag refuses, as the scalar switch's deepObject boolean was before cligen.1 #3; the property fails."
 		}
 	]
 })

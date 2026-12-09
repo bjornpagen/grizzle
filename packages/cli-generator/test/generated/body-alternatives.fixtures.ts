@@ -43,7 +43,10 @@ const POINTERS: Readonly<Record<Operation, string>> = {
 	events: "/paths/~1events/post"
 }
 
-/** A message, a form of it and its multipart parts; an upload listed multipart first; events as JSON, NDJSON or text. */
+/**
+ * A message, a form of it and its multipart parts, its file part declaring a list header; an upload listed multipart
+ * first; events as JSON, NDJSON or text.
+ */
 const spec = jsonText({
 	openapi: "3.1.0",
 	info: { title: "Body alternatives", version: "1.0.0" },
@@ -98,7 +101,12 @@ const spec = jsonText({
 							schema: { $ref: "#/components/schemas/MessageParts" },
 							encoding: {
 								content: { contentType: "text/plain" },
-								file: { contentType: "application/octet-stream" }
+								file: {
+									contentType: "application/octet-stream",
+									headers: {
+										"X-Labels": { schema: { type: "array", items: { type: "string" } } }
+									}
+								}
 							}
 						}
 					}
@@ -163,6 +171,7 @@ type MessageFields = Readonly<{
 /** A fault planted in a message's run. */
 type Fault =
 	| "a part flag under the JSON default"
+	| "a part header flag under the JSON default"
 	| "--body with multipart named"
 	| "an undeclared media type"
 
@@ -195,6 +204,7 @@ const fields: Gen<MessageFields> = fieldsOf(option(text), someText, someText)
 
 const FAULTS: Arr.NonEmptyReadonlyArray<Fault> = [
 	"a part flag under the JSON default",
+	"a part header flag under the JSON default",
 	"--body with multipart named",
 	"an undeclared media type"
 ]
@@ -306,6 +316,8 @@ const faultArgs = (fault: Fault, file: string): ReadonlyArray<string> => {
 	switch (fault) {
 		case "a part flag under the JSON default":
 			return ["c1", "--file", file]
+		case "a part header flag under the JSON default":
+			return ["c1", "--file-x-labels", "a"]
 		case "--body with multipart named":
 			return ["c1", "--content-type", "multipart/form-data", "--body", "{}"]
 		case "an undeclared media type":
@@ -560,6 +572,7 @@ const caseFor = (focus: AlternativeFeature): Gen<Send> => {
 		case "fault":
 			return planted(element(FAULTS))
 		case "a part flag under the JSON default":
+		case "a part header flag under the JSON default":
 		case "--body with multipart named":
 		case "an undeclared media type":
 			return planted(constant(focus))
@@ -616,6 +629,7 @@ export const cases = steeredAt(unsteered, {
 	"upload by default": caseFor("upload by default"),
 	"events as NDJSON": caseFor("events as NDJSON"),
 	"a part flag under the JSON default": caseFor("a part flag under the JSON default"),
+	"a part header flag under the JSON default": caseFor("a part header flag under the JSON default"),
 	"--body with multipart named": caseFor("--body with multipart named"),
 	"an undeclared media type": caseFor("an undeclared media type"),
 	"JSON named": caseFor("JSON named"),

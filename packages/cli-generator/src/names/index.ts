@@ -1025,27 +1025,33 @@ const planFlags = (
 
 		return {
 			identifier: take(positional.name, positional.pointer, "PRM-02", "Parameter"),
+			input: positional.input,
 			name: positional.name,
-			pointer: positional.pointer,
-			wireName: positional.wireName
+			parameter: positional.parameter,
+			pointer: positional.pointer
 		}
 	})
-	const identifiers = new Map<DraftFlag, SafeIdentifier>()
+	/** A whole-body flag's identifier is its name's fold, held before any other flag takes one. */
+	const wholeIdentifier = (flag: DraftFlag): SafeIdentifier => identifierOf(flag.name, "camel").name
 	for (const flag of Arr.filter(draft.flags, isWholeBodyFlag)) {
-		const identifier = identifierOf(flag.name, "camel").name
-		assigned.add(identifier)
-		identifiers.set(flag, identifier)
+		assigned.add(wholeIdentifier(flag))
 	}
 
-	for (const flag of Arr.filter(draft.flags, (candidate) => !isWholeBodyFlag(candidate))) {
+	/** Any other flag's identifier is taken in flag order, renamed by suffix on a clash. */
+	const flagIdentifier = (flag: DraftFlag): SafeIdentifier => {
+		if (isWholeBodyFlag(flag)) {
+			return wholeIdentifier(flag)
+		}
+
 		const { element, row } = rowOf(flag)
 		collector.folded(entry.operation, row, element, flag.pointer, flag.notes)
-		identifiers.set(flag, take(flag.name, flag.pointer, row, element))
+
+		return take(flag.name, flag.pointer, row, element)
 	}
 
 	const flags = Arr.map(draft.flags, (flag) => ({
 		boolean: flag.boolean,
-		identifier: identifiers.get(flag) ?? identifierOf(flag.name, "camel").name,
+		identifier: flagIdentifier(flag),
 		name: flag.name,
 		source: flag.source
 	}))

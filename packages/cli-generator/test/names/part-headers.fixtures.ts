@@ -10,8 +10,8 @@ import { Array as Arr, Effect, Order, String as Str } from "effect"
 import { planNames } from "#names/index.ts"
 import { authorConfigOf, configUri, documentAt, normalizedAt } from "#test/support/normalizing.ts"
 
-/** A header's schema type under one medium. */
-type HeaderType = "boolean" | "string"
+/** A header's schema type under one medium: a scalar, or a list of strings, given once per item. */
+type HeaderType = "boolean" | "integer" | "string" | "string list"
 
 /** The header's name: a plain one, one led by a digit (the fold prefixes `n`), and one with nothing to fold. */
 type HeaderName = "X-Tag" | "2x" | "~"
@@ -19,7 +19,7 @@ type HeaderName = "X-Tag" | "2x" | "~"
 /** One case: the header's name and its type under each of the two media. */
 export type PartHeaderCase = Readonly<{ name: HeaderName; first: HeaderType; second: HeaderType }>
 
-const headerType = element<HeaderType>(["boolean", "string"])
+const headerType = element<HeaderType>(["boolean", "integer", "string", "string list"])
 
 /** Every header name with every pair of types. */
 export const partHeaderSpace: FiniteSpace<PartHeaderCase> = finite((source) => ({
@@ -30,8 +30,19 @@ export const partHeaderSpace: FiniteSpace<PartHeaderCase> = finite((source) => (
 
 const media = ["multipart/form-data", "multipart/form-data; charset=utf-8"] as const
 
+const schemaOf = (type: HeaderType): Json => {
+	switch (type) {
+		case "boolean":
+		case "integer":
+		case "string":
+			return { type }
+		case "string list":
+			return { items: { type: "string" }, type: "array" }
+	}
+}
+
 const contentOf = (c: PartHeaderCase, type: HeaderType): Json => ({
-	encoding: { doc: { headers: { [c.name]: { schema: { type } } } } },
+	encoding: { doc: { headers: { [c.name]: { schema: schemaOf(type) } } } },
 	schema: { properties: { doc: { format: "binary", type: "string" } }, type: "object" }
 })
 
@@ -91,8 +102,9 @@ export const actualOf = (c: PartHeaderCase) =>
 
 /**
  * Design 4.5 and 6.3's part header flags: a header is the flag `--doc-<its kebab fold>`, boolean when its schema is,
- * one flag for both media only when it is the same flag under each; a header typed differently under the two is two
- * flags of one name, a collision the plan refuses (RQB-03/flag-collision). A fold that adds a prefix is noticed
+ * one flag for both media only when it is the same flag under each, given as one input (a boolean, an integer, a
+ * string, or a string per item); a header typed differently under the two is two flags of one name, a collision the
+ * plan refuses (RQB-03/flag-collision). A fold that adds a prefix is noticed
  * (RQB-03/folded) on a command the plan keeps; a name with nothing to fold is refused (RQB-03/empty-name), never left
  * to the emitter. A refusal refuses the operation, so it keeps no flag.
  */
