@@ -618,27 +618,31 @@ interface Target {
 /** The run order of the steps: by slot, then (the sort being stable) as drafted. */
 const stepOrder: Comparator<Step> = mapInput(compareNumbers, (s: Step) => slots.indexOf(s.slot))
 
-/** The statement kinds that take an object away, each of which names what it takes, never what it needs: what it drops
- * stands already or, under IF EXISTS before a rerun's concurrent build, may not. */
-const removals: ReadonlySet<SqlStatement["kind"]> = new Set([
+/** The statement kinds that take a name away, each of which names what it takes, never what it needs: what it drops
+ * stands already or, under IF EXISTS before a rerun's concurrent build, may not; what it renames stands already (a
+ * declared rename's or an aside's table, which setup.drop renames before every other step, or an index's swap, built
+ * before it), and the name it takes is free for a later step to create again, as the target's new table under a
+ * renamed table's old name is, which the rename that frees the name never waits for. */
+const takers: ReadonlySet<SqlStatement["kind"]> = new Set([
 	"drop",
 	"dropIndex",
 	"dropFunction",
 	"dropTrigger",
 	"dropPolicy",
-	"dropPublication"
+	"dropPublication",
+	"rename"
 ])
 
 /** What a draft names, as PostgreSQL resolves it when the step runs (graph.ts statementNames, queryNames): its
- * statements' names but a removal's, a law's violation query's, a fill's table and its schema; a roster's zones, each
- * read as a time zone, name none. */
+ * statements' names but a removal's or a rename's (takers), a law's violation query's, a fill's table and its schema; a
+ * roster's zones, each read as a time zone, name none. */
 const namedBy = (d: Draft): ReadonlyArray<string> => {
 	switch (d.kind) {
 		case "statement":
 		case "alteration":
 		case "loss":
 		case "confirm":
-			return draftedStatements(d).flatMap((s) => (removals.has(s.kind) ? [] : statementNames(s)))
+			return draftedStatements(d).flatMap((s) => (takers.has(s.kind) ? [] : statementNames(s)))
 		case "violation":
 			return queryNames(d.query)
 		case "fill":
@@ -660,11 +664,12 @@ const createdBy = (d: Draft): ReadonlyArray<string> =>
  * `steps`, in run order (stepOrder), each after every step that creates what it names (namedBy, createdBy): a law's
  * check over closed relations alone, drafted first in Setup, runs once the constants its query calls stand, and the
  * schema they lie in, which a fresh installation's Setup creates after it. A name the previous installation holds
- * (`held`, graph.ts nameKeysOf) stands from the start; a step that names any other waits for the first step that
- * creates it, if one does. The steps keep their order but where one waits, in Kahn's order with the first ready step
- * taking each place: a plan whose every step names only what stands before it keeps its order, and a step that waits
- * runs just after the last step it waits for. A wait on a step of a later slot, which no place in its own slot meets,
- * is an internal compiler error, and so is a cycle of waits.
+ * (`held`, graph.ts nameKeysOf), as the renames setup.drop runs first leave it (DiffInput `previous`), stands from the
+ * start; a step that names any other waits for the first step that creates it, if one does. The steps keep their
+ * order but where one waits, in Kahn's order with the first ready step taking each place: a plan whose every step names
+ * only what stands before it keeps its order, and a step that waits runs just after the last step it waits for. A wait
+ * on a step of a later slot, which no place in its own slot meets, is an internal compiler error, and so is a cycle of
+ * waits.
  */
 const namedOrder = (steps: ReadonlyArray<Step>, held: ReadonlySet<string>): ReadonlyArray<Step> => {
 	const creators = new Map<string, number>()

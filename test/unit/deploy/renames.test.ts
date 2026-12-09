@@ -203,6 +203,14 @@ export const declaredRenamesAndDropsDraftExactlyTheModelsIdentitiesForEveryPairO
 				reason:
 					"metis's RecordedQuestionAwaiting renamed alone to RecordedQuestionUngraded (METIS-DELIVERY-CUTOVER on dfc9f60e): A, at a level above the root, keyed by its number, revision and position and contained in two root relations, renamed to C by a declaration: generate died on an internal error, the manifest installing no a in the root's schema (deploy/diff/declared.ts holderOf), and with the holder found the manifest kept the level's table under its stale name, so the draft created C's table again",
 				since: "2026-11-28"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/deploy/renames.test.ts#declaredRenamesAndDropsDraftExactlyTheModelsIdentitiesForEveryPairOfRenamesDropsAndAdditionsOverThreeNamesRefusingEveryDropNoDeclarationNamesAndEveryDeclarationTheSnapshotsDoNotBearOutByWhatItMisses@small-stack:-:0.0.1.1.4.0"
+				),
+				reason:
+					"A declared rename of relation a to c, then a new a (S-PHYS, main at 9b4582a9, case 38 of 1237): the rename in setup.drop named the old a, whose name the new a's CREATE TABLE in Structure takes again, so the run order (deploy/diff/diff.ts namedOrder) waited the rename on that later step and the draft died on an internal error",
+				since: "2026-12-09"
 			}
 		],
 		kills: [
@@ -226,6 +234,12 @@ export const declaredRenamesAndDropsDraftExactlyTheModelsIdentitiesForEveryPairO
 				replacement:
 					"\t\t\t\tconst to = relations.get(nameKey({ schema: previous.schema, name: parsed.name }))\n",
 				why: "The manifest keeps a level's renamed table under its stale name: renames are looked up in the root's schema alone, so a relation renamed at a level above the root, metis's RecordedQuestionAwaiting, is created again under its new name beside the old table, which is dropped."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original: '\t"dropPublication",\n\t"rename"\n',
+				replacement: '\t"dropPublication"\n',
+				why: "A rename waits for the step that creates the name it frees: a declared rename of relation a to c beside a new a waits on the new a's CREATE TABLE in Structure, and the draft dies on an internal error; within one slot the rename would run after the create, which finds the old a in place."
 			}
 		]
 	})
