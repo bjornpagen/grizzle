@@ -34,7 +34,7 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { FillAxis } from "#compiler/core/causes.ts"
+import type { FillAxis, FilledLater } from "#compiler/core/causes.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import type { LawId, StoredRelationName } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
@@ -357,23 +357,25 @@ const fillingLaw = (
 
 /**
  * The columns of each relation a host fill meets, `walked`, a nesting's walk or a fresh fill (frontend/compile.ts
- * freshFillOf), that the statement writing its rows fills: those its stamps fill, `stamped`, and every generated field
- * reading one of them or another such, which PostgreSQL alone computes as it stores the row; or, refused as
- * UnfillableField (FilledLater `stamped`), the first column the fill draws that reads one, which no row the host fills
- * holds. A member's field its group carries from a stamped field is stamped itself (`carriedStamps`), so the walk reads
- * no stamp through its owner.
+ * freshFillOf), that the statement writing its rows fills: those `left` gives it, each by why no row the host fills
+ * holds it (FilledLater), its stamps' (`stamped`) and, through a query entry, its fields fixed to a claim (`claimed`),
+ * and every generated field reading one of them or another such, which PostgreSQL alone computes as it stores the row;
+ * or, refused as UnfillableField, the first column the fill draws that reads one, by why that one is later. A member's
+ * field its group carries from a stamped field is stamped itself (`carriedStamps`), so the walk reads no stamp through
+ * its owner.
  */
 export const statementFilled = (
 	fill: FillOrder,
 	walked: ReadonlyArray<{ readonly relation: RelationInfo; readonly position: FillPosition }>,
-	stamped: (relation: StoredRelationName) => ReadonlySet<ColumnKey>,
+	left: (relation: StoredRelationName) => ReadonlyMap<ColumnKey, FilledLater>,
 	loc: SourceLoc
 ): Result.Result<ReadonlyMap<StoredRelationName, ReadonlySet<ColumnKey>>, CompileError> => {
-	const filled = new Map<StoredRelationName, Set<ColumnKey>>(
-		walked.map((w) => [w.relation.name, new Set(stamped(w.relation.name))] as const)
+	const filled = new Map<StoredRelationName, Map<ColumnKey, FilledLater>>(
+		walked.map((w) => [w.relation.name, new Map(left(w.relation.name))] as const)
 	)
-	const isFilled = (source: Source): boolean =>
-		filled.get(source.relation)?.has(columnKey(source.column)) === true
+	/** Why the statement fills `source`, none where the host does. */
+	const laterOf = (source: Source): FilledLater | undefined =>
+		filled.get(source.relation)?.get(columnKey(source.column))
 	const layouts = walked.map((w) => ({
 		...w,
 		layout: defined(
@@ -392,12 +394,18 @@ export const statementFilled = (
 				if (own.has(columnKey(column.column))) {
 					continue
 				}
-				const source = stampedSource(column, relation.name, position, isFilled)
+				const source = stampedSource(
+					column,
+					relation.name,
+					position,
+					(s) => laterOf(s) !== undefined
+				)
 				if (source === undefined) {
 					continue
 				}
+				const later = defined(laterOf(source), "why the statement fills a column a fill reads")
 				if (column.rule.kind === "generated") {
-					own.add(columnKey(column.column))
+					own.set(columnKey(column.column), later)
 					grew = true
 					continue
 				}
@@ -412,13 +420,15 @@ export const statementFilled = (
 						axis,
 						family: family.id,
 						source: { relation: source.relation, column: columnKey(source.column) },
-						later: { kind: "stamped" }
+						later
 					})
 				)
 			}
 		}
 	}
-	return Result.ok(filled)
+	return Result.ok(
+		new Map([...filled].map(([relation, own]) => [relation, new Set(own.keys())] as const))
+	)
 }
 
 /**
@@ -486,7 +496,12 @@ export const nestingOf = (
 				position: { kind: "member" as const, family: r.family }
 			}))
 		],
-		(name) => new Set((stamps.get(name) ?? []).map((s) => fieldColumnKey(s.field))),
+		(name) =>
+			new Map(
+				(stamps.get(name) ?? []).map(
+					(s) => [fieldColumnKey(s.field), { kind: "stamped" } satisfies FilledLater] as const
+				)
+			),
 		loc
 	)
 	if (!statement.ok) {

@@ -849,7 +849,10 @@ export type FillAxis = "owner" | "predecessor" | "last" | "row"
  * - `unreached`: no fill that writes the column writes the source: a column of another family the row belongs to;
  * - `stamped`: the write's statement stamps the source, as it writes the row, after the host fills the column: a place
  *   or a clock its insert leaves out, a member's field its group carries from one, or a generated field over one, which
- *   no row the host fills holds.
+ *   no row the host fills holds;
+ * - `claimed`: the query entry writing the source's row fixes it to a claim, which the write's statement reads from the
+ *   claims as it writes the row, after the host fills the column, or a generated field over one, which no row the host
+ *   fills holds.
  */
 export type FilledLater =
 	| { readonly kind: "afterMembers" }
@@ -857,6 +860,7 @@ export type FilledLater =
 	| { readonly kind: "cycle" }
 	| { readonly kind: "unreached" }
 	| { readonly kind: "stamped" }
+	| { readonly kind: "claimed" }
 
 /** Why a column's source is filled after it, as its refusal's clause. */
 const filledLaterText = (later: FilledLater): string => {
@@ -871,6 +875,8 @@ const filledLaterText = (later: FilledLater): string => {
 			return "a column no fill that writes it reaches, another family's: read a column of this family or of the row's caller"
 		case "stamped":
 			return "a column the write's statement stamps as it writes the row, after the host fills this one, which no row the host fills holds: read a column the caller states, or write the row from a stored one"
+		case "claimed":
+			return "a column the query entry writing its row fixes to a claim, which the write's statement reads from the claims as it writes the row, after the host fills this one: read a column the entry's head states, or write the row whole"
 	}
 }
 

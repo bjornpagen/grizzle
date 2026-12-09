@@ -389,7 +389,9 @@ a sequence's copy of a field generated from a counted family's copy reads a colu
 A schema that breaks one is refused with `UnfillableField`, naming the field, the law that fills it, the column it
 reads, the axis it reads it along, and why that column is filled later. A cycle through a generated field is named at
 the column that reads it. A write is refused with it too where the host would read a column the write's statement
-stamps (`stamped`): a member's place carried from its owner's, or a generated field over one ([Places](reads-and-writes.md#places)).
+stamps (`stamped`): a member's place carried from its owner's, or a generated field over one ([Places](reads-and-writes.md#places));
+or one a query entry it writes the row through fixes to a claim (`claimed`), which the statement reads from the claims
+([Writing through a role](access.md#writing-through-a-role)).
 
 ### Variants
 

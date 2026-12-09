@@ -213,12 +213,20 @@ with the reason.
   and a put updates the entry's own columns in place and leaves the family as it is. An insert through it of a closed
   owner takes its families' appends in its stratum as an insert of the table does, its rows carrying the owner's counts
   and ends beside the entry's columns by their names, so an entry naming a column as one of them is
-  `UnsupportedOperation` when the ChangeSet compiles. Its filter may read no field its family draws (a count, an end, an
-  index, a tree's start), and no key of the table may hold one, else the role is `RoleRefused` (`writeUnwritable`) with
-  `why` `filterReadsFamily` or `keyHoldsFamily`, naming the field. A tree's table is keyed by its root fields and its
-  drawn start, so no query entry writes it. A delete through it is `UnsupportedOperation` when the ChangeSet compiles: a
-  delete of an owner that is no family's member removes its rows whole with every row nested under them
-  ([Families](schema.md#families)), which a role does only through a whole entry of the owner.
+  `UnsupportedOperation` when the ChangeSet compiles. grizzle draws a fresh owner's counts from the rows the call
+  states, and those hold no claim: such an insert through an entry that fixes to a claim a column its family groups
+  its members by is `UnsupportedOperation`, and one whose members copy such a column `UnfillableField` (`claimed`). A
+  role writing an owner through an entry whose filter narrows it, and members of its families whose filters admit
+  other owners, members written whole among them, is `UnsupportedOperation` when it installs where the owner is open,
+  or its members hold an accumulated copy of a column of it: one policy holds the role on the owner, and its member
+  writes read the owner's rows under it. Any other closed owner is held to its entry's filter alone, its family fixed
+  when it is inserted, so a member naming a stored owner the filter hides is `refused` as one naming an owner it shows
+  is. The entry's filter may read no field its family draws (a count, an end, an index, a tree's start), and no key of
+  the table may hold one, else the role is `RoleRefused` (`writeUnwritable`) with `why` `filterReadsFamily` or
+  `keyHoldsFamily`, naming the field. A tree's table is keyed by its root fields and its drawn start, so no query entry
+  writes it. A delete through it is `UnsupportedOperation` when the ChangeSet compiles: a delete of an owner that is no
+  family's member removes its rows whole with every row nested under them ([Families](schema.md#families)), which a
+  role does only through a whole entry of the owner.
 - **A collision with a row outside the entry**, by a put or an insert, on a key over the table or over a side of it,
   is `refused` on that rule. The witness is the key you submitted, in the entry's fields, never the other
   row. An error PostgreSQL still raises there is a typed failure, never an outcome.

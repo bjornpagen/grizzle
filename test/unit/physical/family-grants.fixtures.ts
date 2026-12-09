@@ -331,10 +331,13 @@ export const compiled = (mutability: Mutability, writers: ReadonlyArray<Writer>)
 export const narrows = (w: string): boolean => w !== "none" && w !== "whole" && w !== "all"
 
 /** The refusal the rule expects, the role and family it names: a member writer that does not write the owner whole,
- * whose member filter reads neither its group nor a copy, or whose owner entry is narrowed by any filter but the
- * members' translated one (only NorthStores with NorthItems agree). */
+ * whose member filter reads neither its group nor a copy, or whose entry on a mutable owner is narrowed by any filter
+ * but the members' translated one (only NorthStores with NorthItems agree). A closed owner's entry holds the role
+ * alone: no member here holds an accumulated copy of its owner's column (ir/family.ts isCopy), Item's `region` its
+ * caller's. */
 export const expectedRefusals = (
-	writers: ReadonlyArray<Writer>
+	writers: ReadonlyArray<Writer>,
+	mutability: Mutability
 ): ReadonlyArray<{ readonly role: RoleName; readonly family: string }> =>
 	Arr.flatMap(writers, ({ name: r, writes: ws }) =>
 		Arr.flatMap(owners, (o) => {
@@ -345,7 +348,7 @@ export const expectedRefusals = (
 			}
 			const untranslatable = member === "other"
 			const agrees = o === "Store" && own === "copy" && member === "copy"
-			const uncovered = narrows(own) && !agrees
+			const uncovered = mutability[o] && narrows(own) && !agrees
 			return untranslatable || uncovered ? [{ role: r, family: familyOf[o] }] : []
 		})
 	)
@@ -644,6 +647,7 @@ type GrantsFeature =
 	| "an untranslatable member filter refused"
 	| "a narrowed owner entry refused"
 	| "a narrowed owner entry the members' filter agrees with"
+	| "a closed owner's narrowed entry holding it alone"
 	| "a writable entry whose key holds a drawn index refused when declared"
 
 export const features: Arr.NonEmptyReadonlyArray<GrantsFeature> = [
@@ -655,6 +659,7 @@ export const features: Arr.NonEmptyReadonlyArray<GrantsFeature> = [
 	"an untranslatable member filter refused",
 	"a narrowed owner entry refused",
 	"a narrowed owner entry the members' filter agrees with",
+	"a closed owner's narrowed entry holding it alone",
 	"a writable entry whose key holds a drawn index refused when declared"
 ]
 
@@ -682,7 +687,9 @@ export const noteWriters = (
 				c.note(
 					o === "Store" && own === "copy" && member === "copy"
 						? "a narrowed owner entry the members' filter agrees with"
-						: "a narrowed owner entry refused"
+						: mutability[o]
+							? "a narrowed owner entry refused"
+							: "a closed owner's narrowed entry holding it alone"
 				)
 			} else if (member === "joined") {
 				c.note("a member writer whose filter function is translated")

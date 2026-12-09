@@ -47,7 +47,7 @@ import { changesThrough } from "#compiler/ir/copies.ts"
 import { noneWritten } from "#compiler/ir/derived.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
-import type { Family } from "#compiler/ir/family.ts"
+import { type Family, isCopy } from "#compiler/ir/family.ts"
 import { headText, type Instants } from "#compiler/ir/instant.ts"
 import type {
 	ClosedTheoryRelation,
@@ -1494,8 +1494,9 @@ const familyMembership = (ms: NonEmptyReadonlyArray<Membership>): Membership => 
  * The rows of `hold`'s owner O its role's member writes may touch (`familyMembership`), each family's member written
  * through the entry `writerOf` gives it, its membership translated onto O's row (`translated`): what the role's policy on
  * O holds it to where it writes O through no entry of its own, and what its own entry's membership on O must cover
- * (`covers`). One construction serves the installation (`addRole`) and certification, which reads every read of O the
- * role makes under it (program/isolation/member-facts.ts extractNames).
+ * where its member writes read O's rows (`readsOwnerRows`, `covers`). One construction serves the installation
+ * (`addRole`) and certification, which reads every read of O the role makes under it (program/isolation/member-facts.ts
+ * extractNames).
  */
 export const holdMembership = (
 	names: InstallNames,
@@ -1511,9 +1512,27 @@ export const holdMembership = (
 	)
 
 /**
+ * Whether a role's member writes of `hold`'s families read its owner O's stored rows under the role's own policy on O,
+ * which its entry's membership must then cover (`covers`): a mutable O's, whose family reads and count updates match
+ * them, and a closed O's whose families' owner axes copy a column of it into their members (ir/family.ts isCopy), each
+ * member's insert reading its copy off O's row, so one of a stored O the policy hides is refused on the copy's law
+ * beside its family's. A closed O whose families copy none of its columns holds the role by its own policy alone,
+ * whatever rows its families' writes touch: its family is fixed when it is inserted (docs/schema.md "A closed owner's
+ * family is fixed when the owner is inserted"), so the role holds no UPDATE on it, and no stored row of it the policy
+ * hides decides a member write's outcome. A member of an O its stratum inserts, through the entry, whose policy admits
+ * it, is drawn on the host from the call's own rows (runtime/write/bind.ts freshOwners); one of a stored O breaks its
+ * family's law, seen or hidden: its insert refuses it in the statement where its group holds stored members, read off
+ * the member's own rows (write/family/additions.ts joinedArms), and O's deferred foreign key at the commit otherwise,
+ * which PostgreSQL checks under no row security, as it checks a caller's field a containment rides the owner axis with.
+ */
+const readsOwnerRows = (hold: OwnerHold): boolean =>
+	hold.owner.mutable || hold.families.some((f) => f.axes.owner.some((p) => isCopy(f, p.from)))
+
+/**
  * Whether a role's own policy on an owner, its entry's membership `own`, already holds the rows its family writes
  * touch, `family`: every row, or the same predicate, the same set of disjuncts by their structure (Membership). Any
- * other pair is refused, because no policy can state it exactly.
+ * other pair is refused where its member writes read the owner's rows (`readsOwnerRows`), because no policy can state
+ * it exactly.
  * The own policy alone, being narrower, hides owners the role's members name, so its family reads miss them and its
  * count updates match nothing. A second permissive policy ORed beside it is wider than the entry. PostgreSQL grants
  * columns per role per table, not per policy, so the role would read and update its owner entry's columns on owner
@@ -1764,7 +1783,7 @@ const addRole = (
 				entry: `${role.name}'s members of ${owner}'s families`,
 				membership
 			})
-		} else if (!covers(own.membership, membership)) {
+		} else if (readsOwnerRows(hold) && !covers(own.membership, membership)) {
 			refuse(
 				"UnsupportedOperation",
 				role.loc,

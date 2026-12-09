@@ -15,18 +15,22 @@
  * - **The owner rows a member writer reaches:** for a role that writes a member and not its owner, the owner rows its
  *   policy on O admits (every row where O has no row security) are exactly those whose groups its policy on the member
  *   admits: evaluated on the host, each owner row against the member row it is the owner of, which agrees with it at
- *   the group and every copy. A role that also writes O admits at least those. Row security stands on exactly the
- *   tables some writer narrows, a member writer's translated membership among O's writers, one policy per role there.
+ *   the group and every copy. A role that also writes a mutable O admits at least those; one that writes a closed O
+ *   through an entry is held there by that entry alone, its policy the control's, since no member here holds an
+ *   accumulated copy of its owner's column (ir/family.ts isCopy: Item's region is its caller's, which the owner's
+ *   foreign key proves). Row security stands on exactly the tables some writer narrows, a member writer's translated
+ *   membership among O's writers, one policy per role there.
  * - **Refusals:** a world is refused exactly when a role writes a member, not its owner whole, through a filter reading
- *   a field that is neither its group nor a copy, or writes the owner through a narrowed entry whose filter is not the
- *   members' translated; the refusal names the role and the family.
+ *   a field that is neither its group nor a copy, or writes a mutable owner through a narrowed entry whose filter is
+ *   not the members' translated; the refusal names the role and the family.
  * - **The audit naming rule:** every installed statement, a translated policy's included, passes the SQL audit.
  *
  * Oracles: the rule restated over the case, the control installation for the grants the role's own entries make, and a
  * host evaluator of the policies' predicates over literal rows that shares no code with the installer's rendering.
  *
- * Features: each way a member writer's filter is translated or refused, a narrowed owner entry refused, a member writer
- * under its owner's row security, and a writable entry whose key holds a drawn index refused when declared.
+ * Features: each way a member writer's filter is translated or refused, a narrowed owner entry refused or, the owner
+ * closed, holding it alone, a member writer under its owner's row security, and a writable entry whose key holds a
+ * drawn index refused when declared.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -96,7 +100,7 @@ export const aMemberWritersHoldOnItsFamilysOwnerExactColumnGrantsTheOwnerRowsIts
 				})
 				noteWriters(declared, w.mutability, c)
 				const result = compiled(w.mutability, declared)
-				const refusals = expectedRefusals(declared)
+				const refusals = expectedRefusals(declared, w.mutability)
 				if (!result.ok) {
 					assert.equal(result.error.reason._tag, "UnsupportedOperation", result.error.message)
 					assert.ok(
@@ -151,8 +155,13 @@ export const aMemberWritersHoldOnItsFamilysOwnerExactColumnGrantsTheOwnerRowsIts
 					}
 				}
 				const { secured, policies } = security(i)
-				const policyOf = (table: string, role: string): Expr | undefined => {
-					const on = Arr.filter(policies, (p) => p.table === table && p.role === role)
+				const alone = security(ci)
+				const policyOf = (
+					among: typeof policies,
+					table: string,
+					role: string
+				): Expr | undefined => {
+					const on = Arr.filter(among, (p) => p.table === table && p.role === role)
 					assert.ok(on.length <= 1, `at most one policy of ${role} on ${table}`)
 					return on[0]?.filter
 				}
@@ -187,11 +196,19 @@ export const aMemberWritersHoldOnItsFamilysOwnerExactColumnGrantsTheOwnerRowsIts
 						const theory = roleIn(i, r)
 						const truth = lit.bool(true)
 						const ownerPolicy = secured.has(ownerTable)
-							? defined(policyOf(ownerTable, theory), `${r}'s policy on ${o}`)
+							? defined(policyOf(policies, ownerTable, theory), `${r}'s policy on ${o}`)
 							: truth
 						const memberPolicy = secured.has(memberTable)
-							? defined(policyOf(memberTable, theory), `${r}'s policy on ${memberOf[o]}`)
+							? defined(policyOf(policies, memberTable, theory), `${r}'s policy on ${memberOf[o]}`)
 							: truth
+						const controlTable = ci.names.relation(o).name
+						const entryPolicy =
+							own !== "none" && alone.secured.has(controlTable)
+								? defined(
+										policyOf(alone.policies, controlTable, roleIn(ci, r)),
+										`${r}'s policy on ${o} in the control`
+									)
+								: truth
 						for (const row of ownerRows(i, o)) {
 							const owner = evaluate(ownerPolicy, ownerTable, row.owner)
 							const admitted = evaluate(memberPolicy, memberTable, row.member)
@@ -201,10 +218,16 @@ export const aMemberWritersHoldOnItsFamilysOwnerExactColumnGrantsTheOwnerRowsIts
 									admitted,
 									`${r} reaches exactly the ${o} rows whose groups its ${memberOf[o]} policy admits`
 								)
-							} else {
+							} else if (w.mutability[o]) {
 								assert.ok(
 									owner === admitted || owner === "true",
 									`${r}'s own entry on ${o} admits every owner its members name: ${owner} for ${admitted}`
+								)
+							} else {
+								assert.equal(
+									owner,
+									evaluate(entryPolicy, controlTable, row.owner),
+									`${r}'s own entry alone holds it on the closed ${o}, as in the control`
 								)
 							}
 						}

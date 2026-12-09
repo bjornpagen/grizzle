@@ -23,6 +23,7 @@ import { clockParams, sourcedParams } from "#compiler/check/clock.ts"
 import { CheckSession, checkMember, checkReadBack, checkRelation } from "#compiler/check/index.ts"
 import type { MemberColumn, MemberRelation } from "#compiler/check/schema.ts"
 import { catchRefusal, Refusal, refuse, unwrap } from "#compiler/core/canonical.ts"
+import type { FilledLater } from "#compiler/core/causes.ts"
 import { CompileError, ruleRefused } from "#compiler/core/errors.ts"
 import type { IdentityDigest } from "#compiler/core/fingerprint.ts"
 import { EntryName, type LawId, ParamId, type StoredRelationName } from "#compiler/core/ids.ts"
@@ -110,6 +111,7 @@ import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 import { groupBy } from "#compiler/write/defined.ts"
 import { deltaSources, GlueBuilder, QueryMerger, substitute } from "#compiler/write/frontend/dag.ts"
 import {
+	claimedFields,
 	type EntryClaims,
 	entryFacts,
 	entryFillable,
@@ -267,6 +269,9 @@ export interface SlotGroup {
 	readonly inputs: NonEmptyReadonlyArray<EnumeratedInput>
 	/** The facts as the host checks them: the words they are stated in, and their same-key checks. */
 	readonly facts: SlotFacts
+	/** The fields of its relation its query entry fixes to a claim (write/frontend/entry.ts claimedFields), which its
+	 * facts leave to the statement that writes them; none written whole. */
+	readonly claimed: ReadonlyArray<LawField>
 }
 
 /**
@@ -292,6 +297,13 @@ const statedInRelation: StatedIn = Object.freeze({ kind: "relation" })
 
 /** What a slot of facts that nest no member states beside their key and caller's fields: nothing. */
 const noneWalked: ReadonlySet<ColumnKey> = new Set()
+
+/** A column of a sent row a stamp fills, which a fresh fill leaves to the statement that writes the row (FilledLater). */
+const stampedLater: FilledLater = Object.freeze({ kind: "stamped" })
+
+/** A column of a sent row its query entry fixes to a claim, which a fresh fill leaves to the statement that writes the
+ * row, reading it from the claims (FilledLater). */
+const claimedLater: FilledLater = Object.freeze({ kind: "claimed" })
 
 /** A slot of a stratum's edit of one member relation, by the operation its facts take, with the fields its facts leave
  * out that its family statement fills (ir/instant.ts Stamped): a stamped nesting's root's, and an insert's computed
@@ -332,12 +344,13 @@ export interface StratumLayout {
 }
 
 /** A source of a relation's rows its stratum inserts or puts as the host sends it (schedule.ts HeldSource): the column
- * keys it holds, and the fields its rows leave out that a stamp fills (ir/instant.ts Stamped), which the statement that
- * writes them takes. */
+ * keys it holds, and the fields its rows leave out that the statement that writes them takes: those a stamp fills
+ * (ir/instant.ts Stamped), and those its query entry fixes to a claim (SlotGroup `claimed`). */
 interface SentSource {
 	readonly source: HeldSource
 	readonly holds: ReadonlyArray<ColumnKey>
 	readonly stamps: ReadonlyArray<Stamped>
+	readonly claimed: ReadonlyArray<LawField>
 }
 
 /** The sources of a relation's rows a stratum inserts or puts (frontend/compile.ts rowsOf): every one the host sends,
@@ -350,9 +363,9 @@ interface RowsOf {
 /**
  * A stratum's fresh fill as the host leaves it to its statements (frontend/compile.ts freshFillOf, runtime/write/bind.ts
  * freshOwners): the columns of each relation's rows it leaves to the statement that writes them, by relation, their
- * stamps' and the generated fields over them, and each counted family member's key and group fields a stamp fills, the
- * call's one value of each, which its additions statement fills the host's members with (write/family/additions.ts
- * FreshGroups `drawn`).
+ * stamps', those their query entry fixes to a claim and the generated fields over them, and each counted family
+ * member's key and group fields a stamp fills, the call's one value of each, which its additions statement fills the
+ * host's members with (write/family/additions.ts FreshGroups `drawn`).
  */
 export interface FreshFill {
 	readonly left: ReadonlyMap<StoredRelationName, ReadonlySet<ColumnKey>>
@@ -2607,7 +2620,8 @@ const compile = (
 										stated: statedInRelation,
 										host: groupHost(relation, groupInputs, computedStamps(s, relation.name)),
 										generations: keyGenerations(relation.fields)
-									}
+									},
+						claimed: target.kind === "entry" ? claimedFields(target.entry) : []
 					})
 				)
 			}
@@ -2951,7 +2965,8 @@ const compile = (
 	 * their starts, which a put of a stored owner leaves as stored; and the stratum's nested rows of them, holding their
 	 * sent layout (runtime/write/nesting.ts sentLayout). Each with the fields its rows leave out that a stamp fills, which
 	 * the statement that writes them takes: a family edit's slot its edit's, an action's slot its action's (ActionInfo
-	 * `stamps`), a nested insert's own slot and the nested rows their nesting's. The one reading of what each source of a
+	 * `stamps`), a nested insert's own slot and the nested rows their nesting's; and a slot's through a query entry those
+	 * it fixes to a claim (SlotGroup `claimed`), which the statement takes too. The one reading of what each source of a
 	 * stratum's rows holds: an owner copy's (`ownerReadingOf`) and a fresh fill's (`freshFillOf`).
 	 */
 	const rowsOf = (stratum: StratumAt, relation: StoredRelationName): RowsOf => {
@@ -2984,7 +2999,8 @@ const compile = (
 							stamps:
 								edited.get(slot.slot) ??
 								acted.get(slot.slot) ??
-								(input.kind === "nested" ? (input.nesting.stamps.get(relation) ?? []) : [])
+								(input.kind === "nested" ? (input.nesting.stamps.get(relation) ?? []) : []),
+							claimed: g.claimed
 						}))
 					)
 				: []
@@ -2999,7 +3015,8 @@ const compile = (
 							holds: ((sent) => [...sent.key, ...sent.columns].map((c) => c.key))(
 								sentLayout(laid.layout)
 							),
-							stamps: laid.nesting.stamps.get(relation) ?? []
+							stamps: laid.nesting.stamps.get(relation) ?? [],
+							claimed: []
 						}
 					]
 		return {
@@ -3019,10 +3036,11 @@ const compile = (
 	 * Stamp `call`, lower/shapes/catalog/exprs.ts sameExpr), which every row of the call holds, so the host's rows of a call
 	 * are keyed by the rest (write/family/nesting.ts keyedOf), and the statement fills it, the host's members with the
 	 * member's own stamps (FreshFill `stamps`). A group field is held on both sides, which the host matches a member to its
-	 * owner by, or stamped on both by one value, a unit the call's rows share, which it matches by no longer; and every
-	 * column the host draws reads no stamped one, the columns it leaves to the statement being the stamps' and the
-	 * generated fields over them (nesting.ts statementFilled). Refused where the host could not draw a group
-	 * (UnsupportedOperation, UnfillableField).
+	 * owner by, or stamped on both by one value, a unit the call's rows share, which it matches by no longer, never
+	 * fixed to a claim by the query entry its owner is written through, which no row the host holds; and every column
+	 * the host draws reads no stamped or claimed one, the columns it leaves to the statement being the stamps', the
+	 * claims' and the generated fields over them (nesting.ts statementFilled). Refused where the host could not draw a
+	 * group (UnsupportedOperation, UnfillableField).
 	 */
 	const freshFillOf = (stratum: StratumAt): FreshFill => {
 		const reached = families.filter(
@@ -3041,12 +3059,19 @@ const compile = (
 			((a.stamp.computed === b.stamp.computed && a.stamp.from === b.stamp.from) ||
 				sameExpr(valueOf(a.stamp), valueOf(b.stamp)))
 		/** The stamp every one of `sources` fills `field` with, one value of the call, none where every one holds it;
-		 * refused where some hold it and others stamp it, or they stamp it apart. */
+		 * refused where one leaves it to a claim, some hold it and others stamp it, or they stamp it apart. */
 		const agreed = (
 			sources: ReadonlyArray<SentSource>,
 			relation: StoredRelationName,
 			field: string
 		): Stamped | undefined => {
+			if (sources.some((r) => r.claimed.some((c) => c.name === field))) {
+				return refuse(
+					"UnsupportedOperation",
+					at,
+					`the rows of ${relation} that stratum ${stratum} inserts beside a counted family's members through a query entry that fixes ${field} to a claim: the host draws each fresh group from rows that hold its group's fields, so state ${field} in the entry's head, or insert ${relation} whole`
+				)
+			}
 			const [first, ...rest] = sources.map((r) => r.stamps.find((st) => st.field.name === field))
 			if (first === undefined && rest.every((st) => st === undefined)) {
 				return undefined
@@ -3119,10 +3144,11 @@ const compile = (
 				laws.theory.fill,
 				walked,
 				(relation) =>
-					new Set(
-						rowsOf(stratum, relation).sent.flatMap((r) =>
-							r.stamps.map((st) => fieldColumnKey(st.field))
-						)
+					new Map<ColumnKey, FilledLater>(
+						rowsOf(stratum, relation).sent.flatMap((r) => [
+							...r.stamps.map((st) => [fieldColumnKey(st.field), stampedLater] as const),
+							...r.claimed.map((c) => [fieldColumnKey(c), claimedLater] as const)
+						])
 					),
 				at
 			)

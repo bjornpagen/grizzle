@@ -14,6 +14,7 @@ import type {
 	QueryDesc,
 	VarDesc
 } from "#compiler/ir/desc.ts"
+import type { LawField } from "#compiler/ir/law.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
 import type { HostChecks, HostKeyField } from "#compiler/runtime/write/normalize.ts"
 import type { EntryKey, WitnessEntry } from "#compiler/runtime/write/witness.ts"
@@ -42,6 +43,11 @@ const fixedContexts = <Target, F, Literal>(
 	}
 	return out
 }
+
+/** The fields of an entry's target it fixes to a claim, which no fact of the entry states: its fill reads each from its
+ * context as the statement writes the row, so no row the host fills holds one. */
+export const claimedFields = (entry: CheckedEntry): ReadonlyArray<LawField> =>
+	entry.fixed.filter((f) => f.value.kind === "context").map((f) => f.field)
 
 /** Whether every context an entry's fixed fields read holds a fact under `claims`. */
 export const entryFillable = (entry: CheckedEntry, claims: EntryClaims): boolean =>
