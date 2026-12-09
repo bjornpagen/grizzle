@@ -18,6 +18,7 @@ import {
 	LookupMoved,
 	CallInputRefused,
 	ParamRejected,
+	type PayloadRefused,
 	PutTargetConflict,
 	UnseenOccupant,
 	RoleOutsideLayers,
@@ -59,7 +60,7 @@ import type {
 /**
  * Why opening a Db or building a DbLayer failed, on the host, before anything is sent: a DbConfig no connection can
  * use, an environment that sets a connection option grizzle cannot override, or a served file of another login; a role no provided layer serves; a
- * token that is no token68, a token verify refused or threw, a verifier unavailable now, claims that do not decode through the role's contexts, or an `exp` that is no
+ * token that is no token68, a token verify refused or threw, a verifier unavailable now, a verified payload that is no object, claims that do not decode through the role's contexts, or an `exp` that is no
  * NumericDate; attested facts that do not decode through the role's attested contexts; a schema, login, snapshot or
  * option value that does not compile or parse (CompileError), a login whose role name the naming door refuses
  * included.
@@ -73,6 +74,7 @@ export type OpenReason =
 	| TokenMalformed
 	| TokenRefused
 	| VerifierUnavailable
+	| PayloadRefused
 	| ClaimRefused
 	| ExpiryRefused
 	| AttestationRefused
@@ -98,6 +100,7 @@ const openStage = (reason: OpenReason): OpenStage => {
 		case "TokenMalformed":
 		case "TokenRefused":
 		case "VerifierUnavailable":
+		case "PayloadRefused":
 		case "ClaimRefused":
 		case "ExpiryRefused":
 			return "token"

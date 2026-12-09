@@ -661,9 +661,19 @@ export class AttestationRefused extends Data.TaggedError("AttestationRefused")<{
 }
 
 /**
- * The verified payload states an `exp` that is no NumericDate, a finite JSON number of seconds since the epoch, or the
- * payload's top level could not be read for it: the reason of an OpenError at stage `token`. The value is not quoted.
- * A payload without `exp` is a token that never expires (db/claims.ts Expiry).
+ * The payload the layer's verify returned is no object, a list among them, or its top level could not be read: no JWT's
+ * claims set, whatever contexts the role reads. The reason of an OpenError at stage `token`; the payload is not quoted.
+ */
+export class PayloadRefused extends Data.TaggedError("PayloadRefused") {
+	override get message(): string {
+		return "the verified payload is no object"
+	}
+}
+
+/**
+ * The verified payload states an `exp` that is no NumericDate a Db can end at, a JSON number of seconds since the epoch
+ * whose milliseconds are a finite number: the reason of an OpenError at stage `token`. The value is not quoted. A
+ * payload without `exp` is a token that never expires (db/claims.ts Expiry).
  */
 export class ExpiryRefused extends Data.TaggedError("ExpiryRefused") {
 	override get message(): string {

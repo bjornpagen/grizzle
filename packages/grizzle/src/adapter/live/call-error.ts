@@ -102,6 +102,7 @@ const openReading = {
 	TokenMalformed: "tokenRefused",
 	TokenRefused: "tokenRefused",
 	VerifierUnavailable: "unavailable",
+	PayloadRefused: "tokenRefused",
 	ClaimRefused: "tokenRefused",
 	ExpiryRefused: "tokenRefused",
 	AttestationRefused: "failed",

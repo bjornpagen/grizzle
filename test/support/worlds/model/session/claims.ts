@@ -165,8 +165,14 @@ const contextFactOf = (base: BaseSpec, context: ContextSpec, payload: unknown): 
 	return { kind: "fact", fact, refinedRefused }
 }
 
-/** The facts a verified payload holds for the contexts a role reads. */
+/**
+ * The facts a verified payload holds for the contexts a role reads; a payload that is no object is refused, whatever
+ * contexts the role reads.
+ */
 export const payloadFacts = (base: BaseSpec, role: RoleSpec, payload: unknown): TokenVerdict => {
+	if (!isRecord(payload) || Arr.isArray(payload)) {
+		return { kind: "refused", by: "payload" }
+	}
 	const read = roleContexts(role)
 	const facts: Record<string, HostFact> = {}
 	let refinedRefused = false

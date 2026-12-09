@@ -10,6 +10,7 @@ export {
 	DbConfigRefused,
 	ExpiryRefused,
 	LiveSourceMissing,
+	PayloadRefused,
 	RecordsUnserved,
 	RoleOutsideLayers,
 	ServedLoginRefused,

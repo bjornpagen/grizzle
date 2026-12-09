@@ -27,7 +27,19 @@
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { element, finite } from "@bjornpagen/testing/gen"
+import {
+	array,
+	boolean,
+	codePoint,
+	element,
+	finite,
+	type Gen,
+	int,
+	map,
+	oneOf,
+	string,
+	subset
+} from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, Result } from "effect"
 import {
@@ -38,7 +50,7 @@ import {
 	type TypedContext,
 	tokenFacts
 } from "#adapter/db/claims.ts"
-import { ClaimRefused, type ExpiryRefused } from "#adapter/errors/failures.ts"
+import { ClaimRefused, ExpiryRefused, PayloadRefused } from "#adapter/errors/failures.ts"
 import { docsBase } from "#test/support/worlds/model/bases/docs.ts"
 import { claimsText, payloadFacts } from "#test/support/worlds/model/session/claims.ts"
 import {
@@ -74,16 +86,18 @@ export const theHostClaimsDecoderDecodesAVerifysObjectToExactlyTheOwnPropertyFac
 						c.note(`value:${s.kind}`)
 					}
 					const payload = payloadOf(draw)
-					const grizzle: Result.Result<Claims, ClaimRefused | ExpiryRefused> = Result.map(
-						tokenFacts(memberContexts, payload),
-						({ facts, expiry }) => claimsOf(facts, noFacts, expiry)
-					)
+					const grizzle: Result.Result<Claims, PayloadRefused | ClaimRefused | ExpiryRefused> =
+						Result.map(tokenFacts(memberContexts, payload), ({ facts, expiry }) =>
+							claimsOf(facts, noFacts, expiry)
+						)
 					const read = Option.liftThrowable(() => payloadFacts(docsBase, memberSpec, payload))()
 					if (Option.isNone(read)) {
 						c.note("verdict:read-throws")
 						assert.ok(
-							Result.isFailure(grizzle) && grizzle.failure instanceof ClaimRefused,
-							"a payload whose read the model meets throwing is refused as a ClaimRefused"
+							Result.isFailure(grizzle) &&
+								(grizzle.failure instanceof ClaimRefused ||
+									grizzle.failure instanceof PayloadRefused),
+							"a payload whose read the model meets throwing is refused as a ClaimRefused, or as a PayloadRefused where its top level throws"
 						)
 						return
 					}
@@ -199,7 +213,11 @@ const expPayload = (stated: ExpStated): unknown => {
 	}
 }
 
-/** Every verified payload's top-level `exp` is its Db's expiry for every role, one that declares no token context too: none where the payload states none or is no object, the instant of a number of seconds, and ExpiryRefused for any other `exp` or a top level whose read throws. */
+/**
+ * Every verified payload's top-level `exp` is its Db's expiry for every role, one that declares no token context too:
+ * none where the payload states none, the instant of a number of seconds, ExpiryRefused for any other `exp`, and
+ * PayloadRefused for a payload that is no object or whose top level's read throws.
+ */
 export const everyVerifiedPayloadsTopLevelExpIsItsDbsExpiryForARoleThatDeclaresNoTokenContextToo =
 	property.exhaust(
 		finite((source) =>
@@ -224,9 +242,13 @@ export const everyVerifiedPayloadsTopLevelExpIsItsDbsExpiryForARoleThatDeclaresN
 					const read = tokenFacts([], expPayload(stated))
 					switch (stated) {
 						case "absent":
-						case "noObject":
-							assert.ok(Result.isSuccess(read), `a payload whose exp is ${stated} opens`)
+							assert.ok(Result.isSuccess(read), "a payload that states no exp opens")
 							assert.deepEqual(read.success.expiry, { kind: "never" })
+							return
+						case "noObject":
+						case "throws":
+							assert.ok(Result.isFailure(read), `a payload whose exp is ${stated} is refused`)
+							assert.equal(read.failure._tag, "PayloadRefused")
 							return
 						case "seconds":
 							assert.ok(Result.isSuccess(read), "a payload of a NumericDate exp opens")
@@ -237,7 +259,6 @@ export const everyVerifiedPayloadsTopLevelExpIsItsDbsExpiryForARoleThatDeclaresN
 							return
 						case "text":
 						case "nonFinite":
-						case "throws":
 							assert.ok(Result.isFailure(read), `a payload whose exp is ${stated} is refused`)
 							assert.equal(read.failure._tag, "ExpiryRefused")
 							return
@@ -258,3 +279,110 @@ export const everyVerifiedPayloadsTopLevelExpIsItsDbsExpiryForARoleThatDeclaresN
 			]
 		}
 	)
+
+/** What a payload's refusal draws: a payload that is no object under some of the member role's token contexts, or an exp. */
+type Refusal =
+	| {
+			readonly kind: "payload"
+			readonly contexts: ReadonlyArray<(typeof memberContexts)[number]>
+			readonly payload: unknown
+	  }
+	| { readonly kind: "exp"; readonly exp: number }
+
+/** A value a verify may return that is no object: a number, a text, a list, a boolean, null or undefined. */
+const notAnObjectGen: Gen<unknown> = oneOf<unknown>([
+	int(-1000, 1000),
+	string(codePoint(0x61, 0x7a), { min: 0, max: 3 }),
+	array(int(0, 9), { min: 0, max: 2 }),
+	boolean,
+	map(boolean, (isNull) => (isNull ? null : undefined))
+])
+
+const refusalGen: Gen<Refusal> = oneOf<Refusal>([
+	(source) => ({
+		kind: "payload",
+		contexts: source.draw(subset(memberContexts, { min: 0, max: memberContexts.length })),
+		payload: source.draw(notAnObjectGen)
+	}),
+	map(int(1, 999), (k): Refusal => ({ kind: "exp", exp: Number.MAX_VALUE / k }))
+])
+
+type RefusalFeature =
+	| "payload:under no token context"
+	| "payload:under nested claim contexts only"
+	| "payload:under a top-level context"
+	| "exp:past what milliseconds hold"
+
+/**
+ * A verified payload that is no object is refused as PayloadRefused, whatever token contexts the role reads, a role
+ * reading none or only nested claim objects among them; and an `exp` that is a finite number of seconds whose
+ * milliseconds are no finite number is ExpiryRefused, never an expiry at an infinite instant.
+ *
+ * Oracle: RFC 7519's claims set, a JSON object whose NumericDate `exp` the Db ends at (adapter/db/claims.ts Expiry),
+ * restated as the verdict each draw must meet.
+ */
+export const aPayloadThatIsNoObjectAndAnExpPastMillisecondsAreRefusedWhateverContextsTheRoleReads =
+	property.explore(refusalGen, {
+		needs: {},
+		situations: [
+			"payload:under no token context",
+			"payload:under nested claim contexts only",
+			"payload:under a top-level context",
+			"exp:past what milliseconds hold"
+		] satisfies ReadonlyArray<Reached<RefusalFeature>>,
+		check: (_, c: Case<RefusalFeature>) => (refusal) =>
+			Effect.sync(() => {
+				switch (refusal.kind) {
+					case "payload": {
+						const topLevel = Arr.some(
+							refusal.contexts,
+							(context) => context.source.kind === "token" && context.source.claim === undefined
+						)
+						c.note(
+							refusal.contexts.length === 0
+								? "payload:under no token context"
+								: topLevel
+									? "payload:under a top-level context"
+									: "payload:under nested claim contexts only"
+						)
+						const read = tokenFacts(refusal.contexts, refusal.payload)
+						assert.ok(
+							Result.isFailure(read) && read.failure instanceof PayloadRefused,
+							"a payload that is no object is refused as PayloadRefused"
+						)
+						return
+					}
+					case "exp": {
+						c.note("exp:past what milliseconds hold")
+						const read = tokenFacts([], { exp: refusal.exp })
+						assert.ok(
+							Result.isFailure(read) && read.failure instanceof ExpiryRefused,
+							"an exp whose milliseconds are no finite number is refused as ExpiryRefused"
+						)
+						return
+					}
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "RFC 7519's claims set, a JSON object, and a NumericDate exp a Db's expiry holds in finite milliseconds"
+		},
+		budget: { floor: 200, steered: 0 },
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/db/claims.ts",
+				original:
+					"\t\tPredicate.isObject(payload) ? Result.succeed(ownMembers(payload)) : Result.fail(payloadRefused)",
+				replacement:
+					"\t\tPredicate.isObject(payload) ? Result.succeed(ownMembers(payload)) : Result.succeed(new Map())",
+				why: "A payload that is no object reads as one with no members, so a role reading no top-level context opens with no facts and no expiry."
+			},
+			{
+				file: "packages/grizzle/src/adapter/db/claims.ts",
+				original: "\treturn Number.isFinite(epochMillis)",
+				replacement: "\treturn Number.isFinite(exp)",
+				why: "An exp past what milliseconds hold is admitted as an expiry at an infinite instant."
+			}
+		]
+	})

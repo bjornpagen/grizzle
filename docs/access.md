@@ -9,8 +9,8 @@ Three declarations, all in the example:
 - **`context(name, fields, { claim? })`**: a claim of the session token, read by queries as a table of at most one
   row. Its fields, read from the payload's top level or from the nested object `claim` names, are text, uuid,
   bool, the integer types, domains over them, and closed ids, whose claim is a handle's name. An absent claim
-  object is no row, and a payload that is not an object has none; a context read from the top level refuses such a
-  payload at stage `token`. No rule reads a context, and no ChangeSet writes one.
+  object is no row, and a verified payload that is not an object is refused at stage `token` (`PayloadRefused`),
+  whatever contexts the role reads. No rule reads a context, and no ChangeSet writes one.
 - **`role(schema, name, entries, { insert?, write?, contexts?, scope? })`**: what one kind of user sees. An
   entry is a table of the schema, whole, or a query over it.
   Each entry the role writes is listed under the mode it writes that table by, each table once across the two lists (a
@@ -94,8 +94,8 @@ when it declares one its server attests ([Contexts of a role](#contexts-of-a-rol
 decodes the role's token contexts from what it returns, and the `Db` keeps those claims. A `Db` opened without a token,
 or on a layer without `verify`, has no rows of its token contexts. Every verified payload's top-level `exp`, for every
 role, one that declares no token context too, is the `Db`'s expiry, which ends each of its live reads: a NumericDate
-(seconds since the epoch, RFC 7519), none where the payload states no `exp` or is no object, and `ExpiryRefused` at
-stage `token` where `exp` is anything else or reading the payload's top level throws.
+(seconds since the epoch, RFC 7519), or none where the payload states no `exp`; `ExpiryRefused` at stage `token`
+where `exp` is anything else, and `PayloadRefused` where the payload is no object or reading its top level throws.
 
 **Queries for a role are written over the role.** `query(MemberBlog)` and `ChangeSet.empty(MemberBlog)` see only what
 `member` does, write only the entries in its `insert` and `write` lists, an entry of its `insert` list by insertion

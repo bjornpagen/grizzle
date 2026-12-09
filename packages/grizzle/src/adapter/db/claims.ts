@@ -7,7 +7,12 @@ import * as Rec from "effect/Record"
 import * as Result from "effect/Result"
 import * as Str from "effect/String"
 import { readHost } from "#adapter/engine.ts"
-import { AttestationRefused, ClaimRefused, ExpiryRefused } from "#adapter/errors/failures.ts"
+import {
+	AttestationRefused,
+	ClaimRefused,
+	ExpiryRefused,
+	PayloadRefused
+} from "#adapter/errors/failures.ts"
 import type {
 	Codebook,
 	ContextDesc,
@@ -31,12 +36,15 @@ import { defect, jsonText, scalarCodec } from "#compiler/plan/runtime.ts"
  * exactly its context's fields and no key repeats, the one shape PostgreSQL's context source admits (sql/print.ts
  * contextClaims), so a Db's setting is never refused there.
  *
- * A context reads its fields from the payload's own top level, or from the nested claim object its `claim` names. An
- * absent claim object is no fact, and its context has no member. A claim object that is present but no object, a
- * field missing from it, or a value its field's encoder refuses is refused as ClaimRefused, which quotes no claim
- * value. Reading the payload runs the verifier's value, and each object of it is read once (PayloadRead): its top level
- * before any context decodes, and each claim object when the first context naming it reads it, every context that
- * names it then reading the same members; a read that throws refuses the context that made it the same way. A Db
+ * A verified payload is a JWT's claims set, a JSON object: one that is no object, a list among them, or whose top
+ * level's reading throws, is PayloadRefused, whatever contexts the role reads, so no payload a verify returns stands
+ * for a Db with no facts and no expiry. A context reads its fields from the payload's own top level, or from the nested
+ * claim object its `claim` names. An absent claim object is no fact, and its context has no member. A claim object that
+ * is present but no object, a field missing from it, or a value its field's encoder refuses is refused as
+ * ClaimRefused, which quotes no claim value. Reading the payload runs the verifier's value, and each object of it is
+ * read once (PayloadRead): its top level before any context decodes, and each claim object when the first context
+ * naming it reads it, every context that names it then reading the same members; a claim object's read that throws
+ * refuses the context that made it the same way. A Db
  * opened without a token has no facts of its token's contexts, and one whose server attests none no facts of its
  * attested contexts: a Db with neither has the setting `{}`.
  *
@@ -67,8 +75,9 @@ export interface ClaimValue {
 /**
  * When a Db's token stops authorizing it, which ends each of its live reads (live/subscriptions.ts): `never`, for a Db
  * opened without a token or whose verified payload states no `exp`; or `at` the instant its `exp` states, a NumericDate
- * (seconds since the epoch, RFC 7519), in milliseconds since the epoch. The payload's `exp` is read once, with its top
- * level, and an `exp` that is no finite number is ExpiryRefused: no timer of grizzle's own ends a live read.
+ * (seconds since the epoch, RFC 7519), in milliseconds since the epoch, always a finite number. The payload's `exp` is
+ * read once, with its top level, and an `exp` whose milliseconds are no finite number (one that is no number, or a
+ * number of seconds past what milliseconds hold) is ExpiryRefused: no timer of grizzle's own ends a live read.
  */
 export type Expiry =
 	| { readonly kind: "never" }
@@ -166,28 +175,32 @@ const ownMembers = (value: Readonly<Record<string, unknown>>): ReadonlyMap<strin
 const notAnObject = (context: string): ClaimRefused =>
 	new ClaimRefused({ context, fault: { kind: "notAnObject" } })
 
+/** The refusal of a payload that is no object, or whose top level's reading throws. */
+const payloadRefused = new PayloadRefused()
+
 /**
  * The payload's top level, read once (ownMembers): its own enumerable members, so a key named like a prototype member
- * (`constructor`, `__proto__`) is a member like any other, or absent, never the prototype's; none for a payload that is
- * no object or a list, which holds no claim object and is no context's fact.
+ * (`constructor`, `__proto__`) is a member like any other, or absent, never the prototype's; PayloadRefused for a
+ * payload that is no object or a list, or whose reading throws.
  */
-const topLevel = (payload: unknown): Option.Option<ReadonlyMap<string, unknown>> =>
-	Predicate.isObject(payload) ? Option.some(ownMembers(payload)) : Option.none()
+const topLevel = (payload: unknown): Result.Result<ReadonlyMap<string, unknown>, PayloadRefused> =>
+	readHost(payloadRefused, () =>
+		Predicate.isObject(payload) ? Result.succeed(ownMembers(payload)) : Result.fail(payloadRefused)
+	)
 
 /**
  * The payload as its contexts read it, each object of it read once: its top level (topLevel), and each claim object a
  * context names, read when the first context in order reads it and then shared by every context that names it.
  */
 interface PayloadRead {
-	readonly top: Option.Option<ReadonlyMap<string, unknown>>
+	readonly top: ReadonlyMap<string, unknown>
 	readonly claims: Map<string, ReadonlyMap<string, unknown> | undefined>
 }
 
 /**
  * The members a context reads, from the payload as read (PayloadRead): its top level, or the claim object its `claim`
- * names, read once into its own enumerable members; undefined when the claim object is absent, which is no fact. A top
- * level or a claim object that is no object, a list among them, and a claim object whose reading throws, refuse the
- * context.
+ * names, read once into its own enumerable members; undefined when the claim object is absent, which is no fact. A
+ * claim object that is no object, a list among them, or whose reading throws, refuses the context.
  */
 const claimObject = (
 	context: { readonly name: string; readonly claim: string | undefined },
@@ -195,14 +208,12 @@ const claimObject = (
 ): Result.Result<ReadonlyMap<string, unknown> | undefined, ClaimRefused> => {
 	const claim = context.claim
 	if (claim === undefined) {
-		return Option.isSome(payload.top)
-			? Result.succeed(payload.top.value)
-			: Result.fail(notAnObject(context.name))
+		return Result.succeed(payload.top)
 	}
 	if (payload.claims.has(claim)) {
 		return Result.succeed(payload.claims.get(claim))
 	}
-	const found = Option.isSome(payload.top) ? payload.top.value.get(claim) : undefined
+	const found = payload.top.get(claim)
 	if (found === undefined) {
 		payload.claims.set(claim, undefined)
 		return Result.succeed(undefined)
@@ -274,18 +285,20 @@ const objectText = (members: ReadonlyArray<readonly [string, string]>): string =
 	)}}`
 
 /**
- * The expiry the payload's top level states (Expiry): none for a payload that is no object or holds no `exp`, the
- * instant of a finite `exp`, and ExpiryRefused for any other `exp`.
+ * The expiry the payload's top level states (Expiry): none for a payload that holds no `exp`, the instant of an `exp`
+ * that is a number whose milliseconds are finite, and ExpiryRefused for any other `exp`.
  */
-const expiryOf = (
-	top: Option.Option<ReadonlyMap<string, unknown>>
-): Result.Result<Expiry, ExpiryRefused> => {
-	const exp = Option.isSome(top) ? top.value.get("exp") : undefined
+const expiryOf = (top: ReadonlyMap<string, unknown>): Result.Result<Expiry, ExpiryRefused> => {
+	const exp = top.get("exp")
 	if (exp === undefined) {
 		return Result.succeed(neverExpires)
 	}
-	return typeof exp === "number" && Number.isFinite(exp)
-		? Result.succeed({ kind: "at", epochMillis: exp * 1000 })
+	if (typeof exp !== "number") {
+		return Result.fail(new ExpiryRefused())
+	}
+	const epochMillis = exp * 1000
+	return Number.isFinite(epochMillis)
+		? Result.succeed({ kind: "at", epochMillis })
 		: Result.fail(new ExpiryRefused())
 }
 
@@ -307,25 +320,21 @@ const tokenContexts = (
 
 /**
  * The facts `payload` holds of the token contexts among `contexts`, and its expiry (see the header). Its top level is
- * read once, before any context decodes: a read that throws refuses the first token context in order, or the expiry
- * when no context reads the payload. An attested context reads nothing of the payload.
+ * read once, before any context decodes (topLevel). An attested context reads nothing of the payload.
  */
 export const tokenFacts = (
 	contexts: ReadonlyArray<TypedContext>,
 	payload: unknown
 ): Result.Result<
 	{ readonly facts: SourceFacts; readonly expiry: Expiry },
-	ClaimRefused | ExpiryRefused
+	PayloadRefused | ClaimRefused | ExpiryRefused
 > => {
 	const sorted = Arr.sort(
 		tokenContexts(contexts),
 		Order.mapInput(Order.String, (c: { readonly context: TypedContext }) => c.context.name)
 	)
-	const unreadable: ClaimRefused | ExpiryRefused = Arr.isReadonlyArrayNonEmpty(sorted)
-		? notAnObject(Arr.headNonEmpty(sorted).context.name)
-		: new ExpiryRefused()
 	return Result.gen(function* () {
-		const top = yield* readHost(unreadable, () => Result.succeed(topLevel(payload)))
+		const top = yield* topLevel(payload)
 		const read: PayloadRead = { top, claims: new Map() }
 		const members: Array<readonly [string, ReadonlyArray<ClaimValue>]> = []
 		for (const { context, claim } of sorted) {

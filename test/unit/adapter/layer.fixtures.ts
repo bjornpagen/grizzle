@@ -930,8 +930,9 @@ export type EnvironmentFeature =
  * 7235 section 2.1) is OpenError{stage: "token"} whose reason is TokenMalformed, and verify never runs on it; with any
  * other token, the layer's verify runs on it once, and its refusal, or anything it throws instead of returning its Effect, is OpenError{stage:
  * "token"} whose reason is a TokenRefused, the throw its cause; the payload it returns is decoded through the contexts
- * the role reads, Session's one uuid claim `sub` read from the payload's top level, and a payload that is no object,
- * lacks the claim or holds a value its field refuses is ClaimRefused naming the fault, a refused value's by its encoder's own word (uuidSyntax, nullValue). A token whose claims decode
+ * the role reads, Session's one uuid claim `sub` read from the payload's top level: a payload that is no object is
+ * PayloadRefused, and one that lacks the claim or holds a value its field refuses is ClaimRefused naming the fault, a
+ * refused value's by its encoder's own word (uuidSyntax, nullValue). A token whose claims decode
  * opens a Db, though the layer's endpoint, a memory one, ends every connection once TLS is up: whatever the token, the
  * transport opens no socket.
  *
@@ -1012,7 +1013,7 @@ export const tokenSituations: Arr.NonEmptyReadonlyArray<TokenFeature> = [
 	"verify throws a TypeError",
 	"verify throws a RangeError",
 	"verify throws an Error with a cause",
-	"refused notAnObject",
+	"refused a payload that is no object",
 	"refused missing",
 	"refused refused",
 	"claims decoded"
@@ -1083,7 +1084,7 @@ const tokenAt = (feature: TokenFeature): Gen<TokenCase> => {
 			return tokenCaseOf(token68Gen, constant({ kind: "throws", thrown: "a RangeError" }))
 		case "verify throws an Error with a cause":
 			return tokenCaseOf(token68Gen, constant({ kind: "throws", thrown: "an Error with a cause" }))
-		case "refused notAnObject":
+		case "refused a payload that is no object":
 			return tokenCaseOf(token68Gen, returning("no object"))
 		case "refused missing":
 			return tokenCaseOf(token68Gen, returning("no sub"))
@@ -1160,7 +1161,11 @@ type TokenVerdict =
 	| { readonly kind: "TokenMalformed" }
 	| { readonly kind: "TokenRefused" }
 	| { readonly kind: "VerifierUnavailable" }
-	| { readonly kind: "ClaimRefused"; readonly fault: ClaimRefused["fault"] }
+	| { readonly kind: "PayloadRefused" }
+	| {
+			readonly kind: "ClaimRefused"
+			readonly fault: Exclude<ClaimRefused["fault"], { readonly kind: "notAnObject" }>
+	  }
 	| { readonly kind: "opened" }
 
 /** The characters RFC 7235's token68 holds before its `=` padding, as the RFC's ABNF lists them. */
@@ -1214,7 +1219,7 @@ export const tokenVerdict = (c: TokenCase): TokenVerdict => {
 						}
 					}
 				case "no object":
-					return { kind: "ClaimRefused", fault: { kind: "notAnObject" } }
+					return { kind: "PayloadRefused" }
 			}
 		}
 	}
@@ -1225,5 +1230,6 @@ export type TokenFeature =
 	| "verify refuses"
 	| "verify's verifier unavailable"
 	| `verify throws ${Thrown}`
-	| `refused ${ClaimRefused["fault"]["kind"]}`
+	| `refused ${Exclude<ClaimRefused["fault"], { readonly kind: "notAnObject" }>["kind"]}`
+	| "refused a payload that is no object"
 	| "claims decoded"

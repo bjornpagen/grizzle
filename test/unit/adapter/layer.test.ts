@@ -8,6 +8,7 @@ import { startupVariableNames } from "#adapter/connection/environment.ts"
 import { OpenError, type OpenReason } from "#adapter/errors/execution.ts"
 import {
 	ClaimRefused,
+	PayloadRefused,
 	ConnectionEnvironmentRefused,
 	DbConfigRefused,
 	TokenMalformed,
@@ -354,6 +355,11 @@ export const dbLayerMakeJudgesATokenAtStageTokenBeforeAnyConnectionNoToken68ATok
 								assert.ok(error.reason === refusal, "verify's own TokenRefused")
 								k.note("verify refuses")
 							}
+							break
+						case "PayloadRefused":
+							assert.equal(error.stage, "token")
+							assert.ok(error.reason instanceof PayloadRefused, String(error.reason))
+							k.note("refused a payload that is no object")
 							break
 						case "ClaimRefused":
 							assert.equal(error.stage, "token")

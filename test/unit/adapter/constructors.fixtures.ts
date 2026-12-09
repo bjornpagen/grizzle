@@ -123,6 +123,7 @@ const constructors: {
 	OpenError: gRuntime.OpenError,
 	ParamRejected: Failures.ParamRejected,
 	PasswordAsked: Failures.PasswordAsked,
+	PayloadRefused: gRuntime.PayloadRefused,
 	BearerUnoffered: Failures.BearerUnoffered,
 	BearerChannelUnverified: Failures.BearerChannelUnverified,
 	BearerMalformed: Failures.BearerMalformed,
