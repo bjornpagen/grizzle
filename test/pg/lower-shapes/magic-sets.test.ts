@@ -126,9 +126,9 @@ export const anAttachmentWhoseCorrelationALiteralHoldsIsReadAtTheStatementsOneKe
 		{
 			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 			original:
-				"\t\t\treturn read.length === 0 ? columns.length : keyPrefixLength(node.input, read)\n",
+				"\t\t\treturn read.length === 0 ? prefixOf(columns.length) : keyPrefixLength(node.input, read)\n",
 			replacement:
-				"\t\t\treturn read.length === columns.length ? keyPrefixLength(node.input, read) : 0\n",
+				"\t\t\treturn read.length === columns.length ? keyPrefixLength(node.input, read) : noPrefix\n",
 			why: "A column held at a literal is a column no declared-key prefix binds: the attachment's child is co-grouped, derived for every stage of the child, which only the parameter restricts, past three times the stage's rows."
 		},
 		{

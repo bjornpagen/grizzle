@@ -501,16 +501,59 @@ const passedIn = (node: RelNode): boolean =>
 
 /**
  * How an occurrence is bound where a chain reaches it (keyedRegionChain): its `rank`; `length`, the declared-key prefix
- * its read is proved at, a stored relation's longest bound one (boundPrefix), any other source's the shortest of those
- * of the stored relations it reads (keyPrefixLength), one measure for both, 0 for none (a set the statement holds, or a
- * row function, half a column); and `derived`, whether its read derives its rows, a source no stored relation is,
- * which a read at a prefix computes at every row of it, where a stored relation's read is a seek of them.
+ * its read is proved at (PrefixLength), a stored relation's longest bound one (boundPrefix), any other source's the
+ * shortest of those of the stored relations it reads (keyPrefixLength), one measure for both; and `derived`, whether its
+ * read derives its rows, a source no stored relation is, which a read at a prefix computes at every row of it, where a
+ * stored relation's read is a seek of them.
  */
 export interface Bound {
 	readonly rank: Rank
-	readonly length: number
+	readonly length: PrefixLength
 	readonly derived: boolean
 }
+
+/**
+ * How long a declared-key prefix a read is proved at (Bound `length`, keyPrefixLength): `none`, no prefix, which no
+ * chain reads by; `start`, a read that starts a chain with nothing bound (heldSet: a held set, or a row function of
+ * values), below every stored relation a value binds on a declared-key prefix and above none, as a held set read whole
+ * is read once, none of the store's rows; `columns`, that many columns of a declared key, one at least.
+ */
+export type PrefixLength =
+	| { readonly kind: "none" }
+	| { readonly kind: "start" }
+	| { readonly kind: "columns"; readonly count: number }
+
+const noPrefix: PrefixLength = { kind: "none" }
+
+const startPrefix: PrefixLength = { kind: "start" }
+
+/** The prefix of `count` columns of a declared key, none of no column (boundPrefix's measure). */
+const prefixOf = (count: number): PrefixLength =>
+	count > 0 ? { kind: "columns", count } : noPrefix
+
+/** The prefix lengths from the shortest: no prefix, a chain's start, then by their columns. */
+const prefixOrder: Readonly<Record<PrefixLength["kind"], number>> = {
+	none: 0,
+	start: 1,
+	columns: 2
+}
+
+/**
+ * The order of two prefixes (PrefixLength): positive where `a` is the longer, negative where `b` is, 0 where they are
+ * one length.
+ */
+const compareLengths = (a: PrefixLength, b: PrefixLength): number =>
+	a.kind === "columns" && b.kind === "columns"
+		? a.count - b.count
+		: prefixOrder[a.kind] - prefixOrder[b.kind]
+
+/** The shorter of two prefixes. */
+const shorter = (a: PrefixLength, b: PrefixLength): PrefixLength =>
+	compareLengths(a, b) > 0 ? b : a
+
+/** A prefix of one column at least: a read that holds a key, the prefix's own where it has columns. */
+const atLeastOne = (length: PrefixLength): PrefixLength =>
+	length.kind === "columns" ? length : prefixOf(1)
 
 /**
  * Whether `a` leads `b`: the lower rank first, whatever the prefixes' lengths; within a rank, the longer prefix, so a
@@ -524,8 +567,8 @@ export interface Bound {
 const leads = (a: Bound, b: Bound): boolean =>
 	a.rank !== b.rank
 		? rankOrder[a.rank] < rankOrder[b.rank]
-		: a.length !== b.length
-			? a.length > b.length
+		: compareLengths(a.length, b.length) !== 0
+			? compareLengths(a.length, b.length) > 0
 			: !a.derived && b.derived
 
 /**
@@ -632,7 +675,7 @@ export const rootChain = (
 			{
 				occurrence: lead,
 				at: [],
-				bound: { rank: "whole", length: 0, derived: lead.source.kind !== "Base" }
+				bound: { rank: "whole", length: noPrefix, derived: lead.source.kind !== "Base" }
 			}
 		]
 	)
@@ -675,7 +718,7 @@ const extendedChain = (
 ): ReadonlyArray<ChainStep> => {
 	const classOf = regionVarClasses(region)
 	const pending = [...occurrences]
-	const none: Bound = { rank: "prefix", length: 0, derived: false }
+	const none: Bound = { rank: "prefix", length: noPrefix, derived: false }
 	/**
 	 * Whether no equality joins `o` to anything the region reads beside it (Rank `cross`): no variable it binds is one
 	 * class with a variable another occurrence binds, a column the read restricts or a value the region fixes.
@@ -734,7 +777,7 @@ const extendedChain = (
 		const constant = new Set(constants)
 		const seek = [...new Set([...at, ...constants])]
 		if (source.kind === "Base" && seek.length === 0 && equatesNone(o)) {
-			return { at: seek, bound: { rank: "cross", length: 0, derived: false } }
+			return { at: seek, bound: { rank: "cross", length: noPrefix, derived: false } }
 		}
 		if (source.kind === "Base") {
 			const closed = closedUnder(source, new Set(at), constant)
@@ -744,13 +787,13 @@ const extendedChain = (
 				at: seek,
 				bound: {
 					rank: key ? "key" : unit ? "unit" : "prefix",
-					length: boundPrefix(source, closed),
+					length: prefixOf(boundPrefix(source, closed)),
 					derived: false
 				}
 			}
 		}
 		if (passedIn(source)) {
-			return { at: seek, bound: { rank: "held", length: 1, derived: false } }
+			return { at: seek, bound: { rank: "held", length: prefixOf(1), derived: false } }
 		}
 		/**
 		 * The columns each evaluation of the source holds at what the steps before it bind: its seek's, and a take's
@@ -762,7 +805,7 @@ const extendedChain = (
 		if (heldSet(source) && leadOf(source) === "key") {
 			return {
 				at: seek,
-				bound: { rank: "key", length: Math.max(1, keyPrefixLength(source, fixed)), derived: false }
+				bound: { rank: "key", length: atLeastOne(keyPrefixLength(source, fixed)), derived: false }
 			}
 		}
 		if (
@@ -772,13 +815,13 @@ const extendedChain = (
 				at: seek,
 				bound: {
 					rank: "key",
-					length: Math.max(1, keyPrefixLength(source, fixed)),
+					length: atLeastOne(keyPrefixLength(source, fixed)),
 					derived: !heldSet(source)
 				}
 			}
 		}
 		const length = keyPrefixLength(source, fixed)
-		if (length > 0) {
+		if (length.kind !== "none") {
 			return {
 				at: seek,
 				bound: {
@@ -793,7 +836,7 @@ const extendedChain = (
 			bound:
 				heldSet(source) ||
 				(source.kind === "Call" && callArgs(source.function).every((a) => a.kind === "value"))
-					? { rank: "prefix", length: 0.5, derived: false }
+					? { rank: "prefix", length: startPrefix, derived: false }
 					: none
 		}
 	}
@@ -815,7 +858,7 @@ const extendedChain = (
 			}
 			const b = bounds.getOrInsertComputed(o, boundOf)
 			if (
-				(b.bound.length > 0 || (b.bound.rank === "cross" && chain.length > 0)) &&
+				(b.bound.length.kind !== "none" || (b.bound.rank === "cross" && chain.length > 0)) &&
 				(best === undefined || leads(b.bound, best.bound))
 			) {
 				best = { place, ...b }
@@ -1113,7 +1156,7 @@ export const attachmentPrefix = (
 
 /**
  * Whether a chain may start at `node` with nothing bound, below every stored relation a value binds on a declared-key
- * prefix (Bound `{prefix, 0.5}`): a held set, whose rows the statement's own values restrict (restrictedByValues: a
+ * prefix (PrefixLength `start`): a held set, whose rows the statement's own values restrict (restrictedByValues: a
  * delta, the call's input or context, and every node over them at their keys, a carried share's, a statement CTE's or
  * an evaluation's rows among them), a closed relation's rows, a constant of the statement, or a recursion's feedback,
  * the working table of the states its last step found, which PostgreSQL holds and each step reads whole. Each is read
@@ -1139,7 +1182,7 @@ export const heldSet = (node: RelNode): boolean =>
  * leads with, reads every key's rows (read-once's terms, each read by its purpose's value, every package's).
  */
 const keyPrefixBound = (node: RelNode, columns: ReadonlyArray<FieldName>): boolean =>
-	keyPrefixLength(node, columns) > 0
+	keyPrefixLength(node, columns).kind !== "none"
 
 /**
  * The declared-key prefix a read of `node` at `columns` reads every stored relation of its rows at (keyPrefixBound):
@@ -1154,9 +1197,9 @@ const keyPrefixBound = (node: RelNode, columns: ReadonlyArray<FieldName>): boole
  * holds at a value, read from no store, every column held; 0 where some relation is bound on none. A chain compares a
  * derived step with a stored one by it (`leads`), never by how many columns either binds.
  */
-const keyPrefixLength = (node: RelNode, columns: ReadonlyArray<FieldName>): number => {
+const keyPrefixLength = (node: RelNode, columns: ReadonlyArray<FieldName>): PrefixLength => {
 	if (columns.length === 0) {
-		return 0
+		return noPrefix
 	}
 	const known = keyPrefixLengths.getOrInsertComputed(node, () => new Map())
 	const at = JSON.stringify(columns.toSorted(compareStrings))
@@ -1170,21 +1213,21 @@ const keyPrefixLength = (node: RelNode, columns: ReadonlyArray<FieldName>): numb
  * deep was chained again at each read of it at every level above it, where each (node, columns) is now chained once
  * (metis's ForwardBranchRule, regions nested in regions: its chains 490 ms of CPU, 25 ms after).
  */
-const keyPrefixLengths = new WeakMap<RelNode, Map<string, number>>()
+const keyPrefixLengths = new WeakMap<RelNode, Map<string, PrefixLength>>()
 
-const keyPrefixLengthOf = (node: RelNode, columns: ReadonlyArray<FieldName>): number => {
+const keyPrefixLengthOf = (node: RelNode, columns: ReadonlyArray<FieldName>): PrefixLength => {
 	switch (node.kind) {
 		case "InputSet":
 		case "Delta":
 		case "Context":
 		case "Closed":
-			return columns.length
+			return prefixOf(columns.length)
 		case "Base":
-			return boundPrefix(node, closedUnder(node, new Set(columns), new Set()))
+			return prefixOf(boundPrefix(node, closedUnder(node, new Set(columns), new Set())))
 		case "Union": {
 			const [first, ...rest] = unionArms(node.groups)
 			return rest.reduce(
-				(low, arm) => Math.min(low, keyPrefixLength(arm, columns)),
+				(low, arm) => shorter(low, keyPrefixLength(arm, columns)),
 				keyPrefixLength(first, columns)
 			)
 		}
@@ -1200,10 +1243,10 @@ const keyPrefixLengthOf = (node: RelNode, columns: ReadonlyArray<FieldName>): nu
 				if (e?.kind === "column" && e.column.node === node.input.id) {
 					read.push(e.column.name)
 				} else if (e === undefined || e.deps.nodes.length > 0) {
-					return 0
+					return noPrefix
 				}
 			}
-			return read.length === 0 ? columns.length : keyPrefixLength(node.input, read)
+			return read.length === 0 ? prefixOf(columns.length) : keyPrefixLength(node.input, read)
 		}
 		case "Group":
 			return keyPrefixLength(
@@ -1221,7 +1264,7 @@ const keyPrefixLengthOf = (node: RelNode, columns: ReadonlyArray<FieldName>): nu
 		case "SemiJoin":
 		case "AntiJoin":
 		case "MarkJoin":
-			return Math.min(
+			return shorter(
 				keyPrefixLength(node.left, columns),
 				keyPrefixLength(
 					node.right,
@@ -1230,12 +1273,10 @@ const keyPrefixLengthOf = (node: RelNode, columns: ReadonlyArray<FieldName>): nu
 			)
 		case "MatchRegion": {
 			const chain = keyedRegionChain(node, node.occurrences, columns)
-			return chain === undefined
-				? 0
-				: chain.reduce(
-						(low, step) => (step.bound.rank === "cross" ? low : Math.min(low, step.bound.length)),
-						Number.POSITIVE_INFINITY
-					)
+			const [first, ...rest] = chain?.filter((step) => step.bound.rank !== "cross") ?? []
+			return first === undefined
+				? noPrefix
+				: rest.reduce((low, step) => shorter(low, step.bound.length), first.bound.length)
 		}
 		case "Attach":
 			return keyPrefixLength(node.parent, columns)
@@ -1250,7 +1291,7 @@ const keyPrefixLengthOf = (node: RelNode, columns: ReadonlyArray<FieldName>): nu
 		case "Recursive":
 		case "SelfRef":
 		case "Window":
-			return 0
+			return noPrefix
 	}
 }
 
@@ -1942,7 +1983,7 @@ const leadOfNode = (node: RelNode): Rank | undefined => {
 			const [first] = chainSteps(node, node.occurrences, fixedVariables(node))
 			const ranks = [
 				...node.occurrences.flatMap((o) => (heldSet(o.source) ? [leadOf(o.source)] : [])),
-				first === undefined || first.bound.length < 1 ? undefined : first.bound.rank
+				first?.bound.length.kind !== "columns" ? undefined : first.bound.rank
 			].flatMap((r) => (r === undefined ? [] : [r]))
 			return ranks.reduce<Rank | undefined>(
 				(best, r) => (best === undefined || rankOrder[r] < rankOrder[best] ? r : best),
@@ -1958,7 +1999,7 @@ const leadOfNode = (node: RelNode): Rank | undefined => {
 				...fixedVariables(region),
 				...valueEqualities(node)
 			])
-			return first === undefined || first.bound.length < 1 ? leadOf(region) : first.bound.rank
+			return first?.bound.length.kind !== "columns" ? leadOf(region) : first.bound.rank
 		}
 		case "ProjectSet":
 		case "Step":

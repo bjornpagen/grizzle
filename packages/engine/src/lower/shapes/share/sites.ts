@@ -134,7 +134,7 @@ export const chainSites = (
 			o.source.kind !== "Base" &&
 			!heldSet(o.source) &&
 			readsStored(o.source) &&
-			step.bound.length >= 1 &&
+			step.bound.length.kind === "columns" &&
 			(isNonEmpty(columns) || isNonEmpty(held))
 		) {
 			out.push({ occurrence: o, columns, held })
