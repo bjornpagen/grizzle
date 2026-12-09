@@ -29,6 +29,16 @@ import { digitsOfExact, exactOf } from "#compiler/scalar/compute/bounds.ts"
 import { type LowerEnv, lowerPredicate, lowerTerm } from "#compiler/scalar/compute/lower.ts"
 import { firstOperand, nativeOps } from "#compiler/scalar/compute/registry.ts"
 import {
+	type ArithmeticSql,
+	arithmeticSql,
+	type DivisorSql,
+	divisorSql,
+	type QuotientSql,
+	quotientSql,
+	type RemainderSql,
+	remainderSql
+} from "#compiler/scalar/compute/tables.ts"
+import {
 	commonType,
 	exactType,
 	isComputedNumeric,
@@ -38,7 +48,13 @@ import {
 } from "#compiler/scalar/compute/types.ts"
 import { noClosedRelations } from "#compiler/scalar/compute/typing.ts"
 import { type PlainCarrier, plainType } from "#compiler/scalar/native.ts"
-import { bareEnv, numericOwnLimits, scalarTypeOf } from "#compiler/scalar/registry.ts"
+import {
+	bareEnv,
+	carrierSql,
+	numericOwnLimits,
+	scalarTypeOf,
+	type SqlTag
+} from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
@@ -349,21 +365,6 @@ const fieldTypeOf = (desc: FieldDesc): ScalarType | undefined => {
 /** The operations that divide, each defined where its divisor is nonzero, a float's division excepted (IEEE 754). */
 const divisions: ReadonlySet<ComputeFn> = new Set<ComputeFn>(["div", "mod", "quot", "rem"])
 
-/**
- * The operations over an integer or money that compute exactly, delivering an exact integer or exact money; mod keeps
- * its operands' type, since a remainder is smaller than its divisor.
- */
-const exactFns: ReadonlySet<ComputeFn> = new Set<ComputeFn>([
-	"add",
-	"sub",
-	"mul",
-	"neg",
-	"abs",
-	"div",
-	"gcd",
-	"lcm"
-])
-
 const integerCarriers: ReadonlySet<Carrier> = new Set<Carrier>([
 	"int2",
 	"int4",
@@ -381,19 +382,63 @@ const guardable: ReadonlySet<Carrier> = new Set<Carrier>([
 	"numeric"
 ])
 
+/** An operation's result's SQL type by its first operand's, as the engine's result tables state it. */
+type ResultSql =
+	| ArithmeticSql[keyof ArithmeticSql]
+	| QuotientSql[keyof QuotientSql]
+	| RemainderSql[keyof RemainderSql]
+	| DivisorSql[keyof DivisorSql]
+
 /**
- * The type `fn` over a first operand of `carrier` computes, as the generator tracks it: an exact integer or exact money
- * for exact arithmetic over the integers and money (lowerTerm's digits are authoritative), money / money double
- * precision, and otherwise the operand's plain type.
+ * The engine's result table of each operation the generator draws over the numeric family (scalar/compute/tables.ts),
+ * keyed by its first operand's SQL type, as the typed builders and the checker type it
+ * (test/unit/compute/result-tables.test.ts): +, -, * and unary minus and abs exactly over the integers and money, /
+ * truncating over the exact integers, % at its dividend's type, gcd and lcm exactly.
  */
-const resultOf = (fn: ComputeFn, carrier: Carrier, operand: ScalarType): ScalarType =>
-	exactFns.has(fn) && integerCarriers.has(carrier)
-		? exactType("exactInteger", 0)
-		: exactFns.has(fn) && moneyCarriers.has(carrier) && fn !== "div"
-			? exactType("exactMoney", 0)
-			: fn === "div" && carrier === "money"
-				? plainType("float8")
-				: plainOf(carrier, operand)
+const resultTables: { readonly [F in ComputeFn]?: Readonly<Partial<Record<SqlTag, ResultSql>>> } = {
+	add: arithmeticSql,
+	sub: arithmeticSql,
+	mul: arithmeticSql,
+	neg: arithmeticSql,
+	abs: arithmeticSql,
+	div: quotientSql,
+	mod: remainderSql,
+	gcd: divisorSql,
+	lcm: divisorSql
+}
+
+/** The type a result table's SQL type names, as the generator tracks it: an exact value at no digits of its own. */
+const resultType = (sql: ResultSql): ScalarType => {
+	switch (sql) {
+		case "exact integer":
+			return exactType("exactInteger", 0)
+		case "exact money":
+			return exactType("exactMoney", 0)
+		case "numeric":
+			return wideNumericType
+		case "int2":
+		case "int4":
+		case "int8":
+		case "float4":
+		case "float8":
+			return plainType(sql)
+	}
+}
+
+/**
+ * The type `fn` over a first operand of type `first`, its operands meeting at `carrier`, computes, as the generator
+ * tracks it: its result table's entry for the first operand (resultTables; lowerTerm's digits are authoritative), and
+ * otherwise the operands' plain type.
+ */
+const resultOf = (
+	fn: ComputeFn,
+	first: ScalarType,
+	carrier: Carrier,
+	operand: ScalarType
+): ScalarType => {
+	const sql = resultTables[fn]?.[carrierSql[baseOf(first).carrier]]
+	return sql === undefined ? plainOf(carrier, operand) : resultType(sql)
+}
 
 /** The literal of `n` at a numeric-family carrier, as a guard's bound or a divisor spells it. */
 const numberLiteral = (carrier: Carrier, n: number): LiteralDesc => {
@@ -585,7 +630,7 @@ const resolveTerm = (
 								otherwise: arg.desc
 							}
 						: { kind: "compute", fn, args: [arg.desc] }
-			return { desc, type: resultOf(fn, carrier, arg.type), free: false }
+			return { desc, type: resultOf(fn, arg.type, carrier, arg.type), free: false }
 		}
 		case "binary": {
 			const left = resolveTerm(scope, s.left, want)
@@ -614,7 +659,7 @@ const resolveTerm = (
 					? operand
 					: fn === "cosineDistance"
 						? plainType("float8")
-						: resultOf(fn, carrier, operand)
+						: resultOf(fn, left.type, carrier, operand)
 			if (want !== undefined && !meets(type, want)) {
 				return left
 			}

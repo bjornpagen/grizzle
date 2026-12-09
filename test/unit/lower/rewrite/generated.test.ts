@@ -102,9 +102,23 @@ export const eachRewritePassPreservesTheDeliveredResultOnGeneratedCasesEveryPass
 					reason:
 						"a relation parameter's two facts 0 and -0, delivered as two rows, -0 and 0 two values as the reference states them (the census's run at 0ac7bde7, seed 0x1a59507d, case 1005): the comparison reads each stated cell as a set's member (reference/values.ts sameMember)",
 					since: "2026-12-01"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/lower/rewrite/generated.test.ts#eachRewritePassPreservesTheDeliveredResultOnGeneratedCasesEveryPassAloneOnCasesOfThePopulation@small-stack:-:0.1.0.0.0.1.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.1.0.0.0.0.0.0.5.0.0.0.8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.2.d.2.7.0.0.0.0.0.0.0.0.0.1.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1"
+					),
+					reason:
+						"a remainder of LEAST(a, a) by a + a over int4 columns, guarded nonzero with 0 otherwise: the remainder stands at its dividend's type, int4, since 2a0a5a74 (typing.ts narrowedBack), where the generator typed it an exact integer and spelled its otherwise 0n, which the checker refuses as no int4 literal, so the space threw while drawing (bare main 26aa5737, seeds 0x52e2df88 case 3029 and 0x96c3f9d0 case 2336): the generator reads each operation's result type from the engine's result tables (oracle/gen/compute.ts resultTables)",
+					since: "2026-12-09"
 				}
 			],
 			kills: [
+				{
+					file: "test/support/oracle/gen/compute.ts",
+					original: "\tmod: remainderSql,\n",
+					replacement: "\tmod: quotientSql,\n",
+					why: "The generator types a remainder over the integers as a quotient, an exact integer, where the checker types it at its dividend's type: the kept case's otherwise is spelled 0n over int4, and its space throws while drawing."
+				},
 				{
 					file: "test/support/unit/lower/rewrite/support.ts",
 					original: "(key ? equal(a, b, type) : sameMember(a, b, type))",
