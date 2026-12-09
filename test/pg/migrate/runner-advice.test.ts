@@ -6,9 +6,11 @@
  * Property, over the box of runner-advice.fixtures.ts's schema, whose first migration fills its stored Ones by a data
  * step reading T at a constant through T's index on `a`: applied by the runner, each file whose record holds advice
  * runs in a transaction that opens with exactly that advice; the plan laws (test/support/advice.ts, Laws 1-3) hold over
- * its data steps planned under the advice the runner set; and Law 3's rule that each atom is matched in one statement
- * of its scope holds over the rest of the transaction: no row of the ledger the runner sends in it, cost-chosen and
- * named by its table's own name, meets an atom of the file's advice, planned under it.
+ * the data steps of each that runs one, planned under the advice the runner set (a first migration's Setup file runs
+ * none: its advice is its ledger's foreign keys' validation's, deploy/render/advise.ts validationPlan, PostgreSQL's own
+ * query); and Law 3's rule that each atom is matched in one statement of its scope holds over the rest of the
+ * transaction: no row of the ledger the runner sends in it, cost-chosen and named by its table's own name, meets an
+ * atom of the file's advice, planned under it.
  *
  * Oracle: PostgreSQL's own plans under the advice in force, read by the laws' harness, and the transaction the runner
  * sent, read off its session.
@@ -35,6 +37,7 @@ import {
 	rowsScope
 } from "#test/pg/migrate/runner-advice.fixtures.ts"
 import {
+	draftPlanned,
 	fileScope,
 	heldTransaction,
 	type LawScope,
@@ -108,8 +111,13 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 							return advice === undefined ? [] : [advice]
 						})
 						const advised = Arr.filter(g.files, (f) => f.advice !== "")
+						/** The advised files that run a data step (fileScope), every one but a Setup file, whose advice is
+						 * its ledger's foreign keys' validation's alone. */
+						const stepped = Arr.filter(advised, (f) =>
+							Arr.some(f.drafts, (d) => Option.isSome(draftPlanned(d)))
+						)
 						assert.ok(
-							Arr.isReadonlyArrayNonEmpty(advised),
+							Arr.isReadonlyArrayNonEmpty(stepped),
 							`${migration} drafts a file of data steps, its record holding advice`
 						)
 						/** A scope planned in a transaction of its own under its vehicle's advice, rolled back. */
@@ -127,6 +135,14 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 								Arr.contains(opened, file.advice),
 								`the runner opens the transaction of ${file.file.name} with the advice its record holds, ${file.advice}; it opened ${Arr.join(opened, " | ")}`
 							)
+							const rowsPlanned = yield* planned(rowsScope(ledger, file.advice))
+							assert.deepEqual(
+								matchedIn(rowsPlanned),
+								[],
+								`no row of the ledger the runner sends in the transaction of ${file.file.name} meets an atom of its advice, ${file.advice}`
+							)
+						}
+						for (const file of stepped) {
 							const steps = fileScope(file, file.advice)
 							assert.equal(
 								steps.advice,
@@ -141,12 +157,6 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 									Arr.map(steps.statements, (st) => `${st.label}: ${st.sql}`),
 									"\n"
 								)}`
-							)
-							const rowsPlanned = yield* planned(rowsScope(ledger, file.advice))
-							assert.deepEqual(
-								matchedIn(rowsPlanned),
-								[],
-								`no row of the ledger the runner sends in the transaction of ${file.file.name} meets an atom of its advice, ${file.advice}`
 							)
 						}
 						if (migration === "a reviewer's statement among the recorded ones") {

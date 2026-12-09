@@ -1,3 +1,4 @@
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import type { Advice } from "#compiler/core/advice.ts"
 import type { DecoderForm } from "#compiler/core/decoder.ts"
@@ -221,9 +222,9 @@ export interface UncoveredRead {
  * listener reads `secret`, LISTENs by `listen`, and `check`s that the slot stands, each a named prepared statement.
  *
  * - `publication`: the publication's name and the fan-out channel;
- * - `ledger`: the migrations ledger's table in the root's schema, which the publication publishes whole, so a change of
- *   it is a migration applied, which the leader fans out as `:migrated` (live/notify.ts), after which every watch is
- *   stale;
+ * - `ledger`: the migrations ledger's tables in the root's schema, its folders' and its files', which the publication
+ *   publishes whole, so a change of either is a migration applied, which the leader fans out as `:migrated`
+ *   (live/notify.ts), after which every watch is stale;
  * - `stem`: the decoder login's stem, named in the cluster under the installation's role space (core/identity.ts
  *   roleInSpace), and the stem of its replication slot, named in the cluster by the stem and the database it decodes
  *   (core/identity.ts liveSlotOf), which every slot parameter (`$1::name`) is filled with;
@@ -248,7 +249,7 @@ export type ServedLive =
 	| {
 			readonly kind: "source"
 			readonly publication: string
-			readonly ledger: string
+			readonly ledger: NonEmptyReadonlyArray<string>
 			readonly stem: string
 			readonly tables: Readonly<Record<string, ReadonlyArray<string>>>
 			readonly listen: Prepared<EmittedText>

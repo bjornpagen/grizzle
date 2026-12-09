@@ -17,13 +17,14 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
-import {
-	type LedgerRow,
-	type LedgerState,
-	type RecordedFolder
+import type {
+	CompleteFolder,
+	LedgerFileRow,
+	LedgerFolderRow,
+	LedgerState,
+	PartialFolder
 } from "#compiler/deploy/ledger/ledger.ts"
 import { metaFileName } from "#compiler/deploy/render/folder.ts"
-import { folderOrdinal } from "#compiler/physical/ddl/ledger.ts"
 
 interface Folder {
 	readonly name: string
@@ -34,26 +35,24 @@ interface Folder {
 	readonly completed: number
 }
 
-/** A disagreeing row's field. */
-type Disagreement = "source" | "target" | "files"
-
-/** The damage planted into a ledger's rows, by the index of the folder it damages. */
+/**
+ * The damage planted into a ledger's rows, by the index of the folder it damages: its source another than the latest
+ * complete folder's target, its file count below the files the ledger records of it, or its last file's row removed
+ * with a folder after it.
+ */
 type Damage =
 	| { readonly kind: "none" }
-	| { readonly kind: "folder row removed"; readonly folder: number }
+	| { readonly kind: "a broken chain"; readonly folder: number }
+	| { readonly kind: "an over-full folder"; readonly folder: number }
 	| { readonly kind: "partial before another"; readonly folder: number }
-	| {
-			readonly kind: "rows disagree"
-			readonly folder: number
-			readonly row: number
-			readonly field: Disagreement
-	  }
 
 interface Ledger {
 	readonly folders: ReadonlyArray<Folder>
 	readonly damage: Damage
-	/** The order the rows are read in: a permutation of their indices. */
-	readonly order: ReadonlyArray<number>
+	/** The order the folders' rows are read in: a permutation of their indices. */
+	readonly folderOrder: ReadonlyArray<number>
+	/** The order the files' rows are read in: a permutation of their indices. */
+	readonly fileOrder: ReadonlyArray<number>
 }
 
 export type LedgerFeature =
@@ -64,7 +63,6 @@ export type LedgerFeature =
 	| "a partial folder of its folder row alone"
 	| "three complete folders"
 	| Exclude<Damage["kind"], "none">
-	| `a row disagreeing on its ${Disagreement}`
 
 /** The schema's empty snapshot, the latest target before any folder completes. */
 export const empty = SchemaFingerprint(Str.repeat(64)("e"))
@@ -73,7 +71,7 @@ export const empty = SchemaFingerprint(Str.repeat(64)("e"))
 const reached = (n: number): SchemaFingerprint =>
 	SchemaFingerprint(Str.padStart(64, "0")(n.toString(16)))
 
-/** A fingerprint no folder reaches, which a disagreeing row states. */
+/** A fingerprint no folder reaches, which a broken chain's folder states as its source. */
 const stranger = SchemaFingerprint(Str.repeat(64)("f"))
 
 /** A folder's name: its timestamp, `step` seconds into a day, and a name; names sort as the steps do. */
@@ -117,48 +115,63 @@ const linked = (
 	return Arr.map(folders, (f, i) => ({ f, link: defined(links[i], "a folder's link") }))
 }
 
-/** The rows an apply leaves for the folders, folder by folder, the folder row first. */
-const rowsOf = (folders: ReadonlyArray<Folder>): ReadonlyArray<LedgerRow> =>
-	Arr.flatMap(linked(folders), ({ f, link: { source, target } }) => {
-		const row = (ordinal: number, file: string): LedgerRow => ({
+/** A ledger's rows: its folders' and its files'. */
+interface Rows {
+	readonly folders: ReadonlyArray<LedgerFolderRow>
+	readonly files: ReadonlyArray<LedgerFileRow>
+}
+
+/** The name of a folder's file of ordinal `o`. */
+const fileName = (o: number): string => `${Str.padStart(2, "0")(String(o))}-step.sql`
+
+/** The rows an apply leaves for the folders: each folder's row, and a row of each file of it that completed. */
+const rowsOf = (folders: ReadonlyArray<Folder>): Rows => {
+	const each = linked(folders)
+	return {
+		folders: Arr.map(each, ({ f, link: { source, target } }): LedgerFolderRow => ({
 			folder: f.name,
-			ordinal,
-			file,
 			source,
 			target,
 			files: f.ordinals.length,
-			digest: `${f.name}/${file}`
-		})
-		return [
-			row(folderOrdinal, metaFileName),
-			...Arr.map(Arr.take(f.ordinals, f.completed), (o) =>
-				row(o, `${Str.padStart(2, "0")(String(o))}-step.sql`)
+			meta: `${f.name}/${metaFileName}`
+		})),
+		files: Arr.flatMap(each, ({ f }) =>
+			Arr.map(Arr.take(f.ordinals, f.completed), (o): LedgerFileRow => ({
+				folder: f.name,
+				ordinal: o,
+				file: fileName(o),
+				digest: `${f.name}/${fileName(o)}`
+			}))
+		)
+	}
+}
+
+/** A drawn order of each of the rows' lists (Ledger `folderOrder`, `fileOrder`). */
+const ordersGen =
+	(folders: ReadonlyArray<Folder>): Gen<Pick<Ledger, "folderOrder" | "fileOrder">> =>
+	(source) => {
+		const rows = rowsOf(folders)
+		const order = (of: ReadonlyArray<unknown>): ReadonlyArray<number> =>
+			source.draw(
+				shuffled(
+					Arr.map(of, (_, i) => i),
+					{ min: of.length, max: of.length }
+				)
 			)
-		]
-	})
+		return { folderOrder: order(rows.folders), fileOrder: order(rows.files) }
+	}
 
 /** The damage that applies to the folders: a fault and the folder it damages, drawn among those that have one. */
 const damageGen = (folders: ReadonlyArray<Folder>): Gen<Damage> => {
+	const all = Arr.map(folders, (_, i) => i)
 	const withFiles = Arr.flatMap(folders, (f, i) => (f.completed > 0 ? [i] : []))
 	const followed = Arr.filter(withFiles, (i) => i < folders.length - 1)
 	const none: Weighted<Damage> = [3, constant({ kind: "none" })]
-	const removed: ReadonlyArray<Weighted<Damage>> = Arr.isReadonlyArrayNonEmpty(withFiles)
-		? [
-				[1, map(element(withFiles), (folder): Damage => ({ kind: "folder row removed", folder }))],
-				[
-					1,
-					(source): Damage => {
-						const folder = source.draw(element(withFiles))
-						const f = defined(folders[folder], "a folder with files")
-						return {
-							kind: "rows disagree",
-							folder,
-							row: source.draw(int(0, f.completed)),
-							field: source.draw(element(["source", "target", "files"] as const))
-						}
-					}
-				]
-			]
+	const broken: ReadonlyArray<Weighted<Damage>> = Arr.isReadonlyArrayNonEmpty(all)
+		? [[1, map(element(all), (folder): Damage => ({ kind: "a broken chain", folder }))]]
+		: []
+	const overFull: ReadonlyArray<Weighted<Damage>> = Arr.isReadonlyArrayNonEmpty(withFiles)
+		? [[1, map(element(withFiles), (folder): Damage => ({ kind: "an over-full folder", folder }))]]
 		: []
 	const partial: ReadonlyArray<Weighted<Damage>> = Arr.isReadonlyArrayNonEmpty(followed)
 		? [
@@ -168,7 +181,7 @@ const damageGen = (folders: ReadonlyArray<Folder>): Gen<Damage> => {
 				]
 			]
 		: []
-	return weighted([none, ...removed, ...partial])
+	return weighted([none, ...broken, ...overFull, ...partial])
 }
 
 const ledgerGen: Gen<Ledger> = (source) => {
@@ -178,9 +191,7 @@ const ledgerGen: Gen<Ledger> = (source) => {
 		source.draw(folderGen(folderName(step), partial && i === steps.length - 1))
 	)
 	const damage = source.draw(damageGen(folders))
-	const rows = Arr.map(rowsOf(folders), (_, i) => i)
-	const order = source.draw(shuffled(rows, { min: rows.length, max: rows.length }))
-	return { folders, damage, order }
+	return { folders, damage, ...source.draw(ordersGen(folders)) }
 }
 
 /**
@@ -205,12 +216,7 @@ const ledgerOf =
 				source.draw(folderGen(folderName(step), isPartial && i === steps.length - 1))
 			)
 		]
-		const rows = Arr.map(rowsOf(folders), (_, i) => i)
-		return {
-			folders,
-			damage: source.draw(damage(folders)),
-			order: source.draw(shuffled(rows, { min: rows.length, max: rows.length }))
-		}
+		return { folders, damage: source.draw(damage(folders)), ...source.draw(ordersGen(folders)) }
 	}
 
 /** A complete folder of one to three files, custom or drafted. */
@@ -236,15 +242,20 @@ const noDamage = (): Gen<Damage> => constant({ kind: "none" })
 
 /**
  * The ledger that reaches `feature` on every draw (notesOf): no folder; a first folder custom of no file, or of files;
- * a lone folder partial, or partial at its folder row; three folders complete or more; and a first folder of files,
- * complete, damaged by its folder row removed, by its last row removed with a folder after it, or by a row disagreeing
- * on the field.
+ * a lone folder partial, or partial at its folder row; three folders complete or more; a folder of a drawn place whose
+ * source breaks the chain; and a first folder of files, complete, damaged by its file count below its files recorded,
+ * or by its last file's row removed with a folder after it.
  */
 const ledgerAt = (feature: LedgerFeature): Gen<Ledger> => {
 	const drafted = (name: string) => folderGen(name, false)
 	switch (feature) {
 		case "an empty ledger":
-			return constant<Ledger>({ folders: [], damage: { kind: "none" }, order: [] })
+			return constant<Ledger>({
+				folders: [],
+				damage: { kind: "none" },
+				folderOrder: [],
+				fileOrder: []
+			})
 		case "a custom folder of no file":
 			return ledgerOf(
 				(name) => constant<Folder>({ name, custom: true, ordinals: [], completed: 0 }),
@@ -260,33 +271,18 @@ const ledgerAt = (feature: LedgerFeature): Gen<Ledger> => {
 			return ledgerOf(rowAloneGen, { min: 0, max: 0 }, boolean, noDamage)
 		case "three complete folders":
 			return ledgerOf(drafted, { min: 2, max: 3 }, constant(false), noDamage)
-		case "folder row removed":
+		case "a broken chain":
+			return ledgerOf(drafted, { min: 0, max: 3 }, boolean, (folders) =>
+				map(int(0, folders.length - 1), (folder): Damage => ({ kind: "a broken chain", folder }))
+			)
+		case "an over-full folder":
 			return ledgerOf(filesFolderGen(boolean), { min: 0, max: 3 }, boolean, () =>
-				constant({ kind: "folder row removed", folder: 0 })
+				constant({ kind: "an over-full folder", folder: 0 })
 			)
 		case "partial before another":
 			return ledgerOf(filesFolderGen(boolean), { min: 1, max: 3 }, boolean, () =>
 				constant({ kind: "partial before another", folder: 0 })
 			)
-		case "rows disagree":
-		case "a row disagreeing on its source":
-		case "a row disagreeing on its target":
-		case "a row disagreeing on its files": {
-			const field: Disagreement =
-				feature === "a row disagreeing on its target"
-					? "target"
-					: feature === "a row disagreeing on its files"
-						? "files"
-						: "source"
-			return ledgerOf(filesFolderGen(boolean), { min: 0, max: 3 }, boolean, ([first]) =>
-				map(int(0, first.completed), (row): Damage => ({
-					kind: "rows disagree",
-					folder: 0,
-					row,
-					field
-				}))
-			)
-		}
 	}
 }
 
@@ -298,90 +294,82 @@ export const ledgerSpace = aimed(ledgerGen, {
 	"a partial folder": ledgerAt("a partial folder"),
 	"a partial folder of its folder row alone": ledgerAt("a partial folder of its folder row alone"),
 	"three complete folders": ledgerAt("three complete folders"),
-	"folder row removed": ledgerAt("folder row removed"),
-	"partial before another": ledgerAt("partial before another"),
-	"a row disagreeing on its source": ledgerAt("a row disagreeing on its source"),
-	"a row disagreeing on its target": ledgerAt("a row disagreeing on its target"),
-	"a row disagreeing on its files": ledgerAt("a row disagreeing on its files")
+	"a broken chain": ledgerAt("a broken chain"),
+	"an over-full folder": ledgerAt("an over-full folder"),
+	"partial before another": ledgerAt("partial before another")
 })
 
-/** The rows of the folders with the damage planted, read in the drawn order. */
-export const plantedRows = (l: Ledger): ReadonlyArray<LedgerRow> => {
+/** The rows of the folders with the damage planted, each list read in its drawn order. */
+export const plantedRows = (l: Ledger): Rows => {
 	const rows = rowsOf(l.folders)
-	const named = (folder: number): string => defined(l.folders[folder], "a damaged folder").name
-	const damaged = ((): ReadonlyArray<LedgerRow> => {
-		const d = l.damage
+	const d = l.damage
+	const damaged = ((): Rows => {
+		if (d.kind === "none") {
+			return rows
+		}
+		const f = defined(l.folders[d.folder], "a damaged folder")
+		const folderRow = (change: (r: LedgerFolderRow) => LedgerFolderRow): Rows => ({
+			...rows,
+			folders: Arr.map(rows.folders, (r) => (r.folder === f.name ? change(r) : r))
+		})
 		switch (d.kind) {
-			case "none":
-				return rows
-			case "folder row removed":
-				return Arr.filter(
-					rows,
-					(r) => !(r.folder === named(d.folder) && r.ordinal === folderOrdinal)
-				)
+			case "a broken chain":
+				return folderRow((r) => ({ ...r, source: stranger }))
+			case "an over-full folder":
+				return folderRow((r) => ({ ...r, files: f.completed - 1 }))
 			case "partial before another": {
-				const last = Arr.findLastIndex(rows, (r) => r.folder === named(d.folder))
-				return Option.match(last, { onNone: () => rows, onSome: (at) => Arr.remove(rows, at) })
-			}
-			case "rows disagree": {
-				const at = Arr.findFirstIndex(rows, (r) => r.folder === named(d.folder))
-				return Option.match(at, {
+				const last = Arr.findLastIndex(rows.files, (r) => r.folder === f.name)
+				return Option.match(last, {
 					onNone: () => rows,
-					onSome: (first) =>
-						Option.getOrElse(
-							Arr.modify(rows, first + d.row, (r): LedgerRow => {
-								switch (d.field) {
-									case "source":
-										return { ...r, source: stranger }
-									case "target":
-										return { ...r, target: stranger }
-									case "files":
-										return { ...r, files: r.files + 1 }
-								}
-							}),
-							() => rows
-						)
+					onSome: (at) => ({ ...rows, files: Arr.remove(rows.files, at) })
 				})
 			}
 		}
 	})()
-	return Arr.getSomes(Arr.map(l.order, (i) => Arr.get(damaged, i)))
+	const ordered = <R>(order: ReadonlyArray<number>, of: ReadonlyArray<R>): ReadonlyArray<R> =>
+		Arr.getSomes(Arr.map(order, (i) => Arr.get(of, i)))
+	return {
+		folders: ordered(l.folderOrder, damaged.folders),
+		files: ordered(l.fileOrder, damaged.files)
+	}
 }
 
 /** What the model says an undamaged ledger's state is, folder by folder. */
 export const modelState = (folders: ReadonlyArray<Folder>): LedgerState => {
-	const recorded = Arr.map(linked(folders), ({ f, link: { source, target } }) => {
-		const folder: RecordedFolder = {
+	const recorded = Arr.map(linked(folders), ({ f, link: { source, target } }) => ({
+		f,
+		facts: {
 			folder: f.name,
 			source,
 			target,
-			files: f.ordinals.length,
 			meta: `${f.name}/${metaFileName}`,
-			completed: Arr.map(Arr.take(f.ordinals, f.completed), (o) => {
-				const file = `${Str.padStart(2, "0")(String(o))}-step.sql`
-				return { ordinal: o, file, digest: `${f.name}/${file}` }
-			})
+			completed: Arr.map(Arr.take(f.ordinals, f.completed), (o) => ({
+				ordinal: o,
+				file: fileName(o),
+				digest: `${f.name}/${fileName(o)}`
+			}))
 		}
-		return { folder, complete: f.completed === f.ordinals.length }
-	})
-	const complete = Arr.map(
-		Arr.filter(recorded, (r) => r.complete),
-		(r) => r.folder
+	}))
+	const complete = Arr.flatMap(recorded, ({ f, facts }): ReadonlyArray<CompleteFolder> =>
+		f.completed === f.ordinals.length ? [{ ...facts, kind: "complete" }] : []
 	)
-	return {
-		latest: Option.match(Arr.last(complete), { onNone: () => empty, onSome: (f) => f.target }),
-		complete,
-		partial: Arr.findFirst(recorded, (r) => !r.complete).pipe(
-			Option.map((r) => r.folder),
-			Option.getOrUndefined
-		)
-	}
+	const latest = Option.match(Arr.last(complete), { onNone: () => empty, onSome: (c) => c.target })
+	return Option.match(
+		Arr.findFirst(recorded, ({ f }) => f.completed < f.ordinals.length),
+		{
+			onNone: (): LedgerState => ({ kind: "complete", latest, complete }),
+			onSome: ({ f, facts }): LedgerState => {
+				const partial: PartialFolder = { ...facts, kind: "partial", files: f.ordinals.length }
+				return { kind: "partial", latest, complete, partial }
+			}
+		}
+	)
 }
 
 export const notesOf = (l: Ledger): ReadonlyArray<LedgerFeature> => {
 	const d = l.damage
 	if (d.kind !== "none") {
-		return d.kind === "rows disagree" ? [d.kind, `a row disagreeing on its ${d.field}`] : [d.kind]
+		return [d.kind]
 	}
 	const partial = Arr.findFirst(l.folders, (f) => f.completed < f.ordinals.length)
 	return Arr.flatMap(

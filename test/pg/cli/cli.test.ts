@@ -169,7 +169,7 @@ export const configurations = property.explore(steeredAt(configGen, refusalAims)
 						folders,
 						`${name}'s ledger records its own folders`
 					)
-					assert.equal(state.partial, undefined, `${name}'s ledger records no partial folder`)
+					assert.equal(state.kind, "complete", `${name}'s ledger records no partial folder`)
 					const files = yield* snapshotFilesOf(ws, name)
 					assert.equal(state.latest, succeeded(readSnapshot(files)).snapshot.fingerprint)
 					yield* roundTrip(ws, name, defined(sketch.schemas[i], "the schema's fixture"), i + 1)

@@ -20,7 +20,10 @@ import { Array as Arr, Option, pipe, String as Str } from "effect"
 import type { FolderTexts, ParsedTarget } from "#adapter/migrate/input.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
-import type { RecordedFolder } from "#compiler/deploy/ledger/ledger.ts"
+import type {
+	CompleteFolder,
+	PartialFolder as PartialRecord
+} from "#compiler/deploy/ledger/ledger.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import {
 	metaSource,
@@ -1208,15 +1211,17 @@ export const reviewedSource = (c: PlanCase, folder: MigrationFolder, i: number):
 				: leavingLosses
 	)
 
-/** The ledger rows of a parsed folder's first `files` files and its folder row. */
+/** What the ledger records of a folder, complete or partial alike: its folder's row's facts and its files' rows. */
+export type FolderRecord = Omit<CompleteFolder, "kind">
+
+/** The ledger's record of a parsed folder's first `files` files and its folder's row (FolderRecord). */
 export const recordedOf = (
 	folder: ParsedTarget["folders"][number],
 	files: number
-): RecordedFolder => ({
+): FolderRecord => ({
 	folder: folder.name,
 	source: metaSource(folder.meta),
 	target: metaTarget(folder.meta),
-	files: folder.files.length,
 	meta: folder.metaDigest,
 	completed: Arr.map(Arr.take(folder.files, files), (f) => ({
 		ordinal: f.ordinal,
@@ -1251,14 +1256,16 @@ export const partialOf = (c: PlanCase): PartialFolder | undefined => {
 	}
 }
 
-/** The partial folder's rows as its draft records them, from the rows `rows` of the draft that started it. */
-export const underDraft = (p: PartialFolder, rows: RecordedFolder): RecordedFolder => {
-	const files = p.files === "one more" ? rows.files + 1 : rows.files
+/** The partial folder's rows as its draft records them, from the record `rows` of the draft that started it, a folder
+ * of `holds` files. */
+export const underDraft = (p: PartialFolder, rows: FolderRecord, holds: number): PartialRecord => {
+	const files = p.files === "one more" ? holds + 1 : holds
 	const draft = p.draft
 	return draft.kind === "its own"
-		? { ...rows, files }
+		? { ...rows, kind: "partial", files }
 		: {
 				...rows,
+				kind: "partial",
 				files,
 				meta: "the digest of another draft's meta.json",
 				source: draft.source === "another" ? strangerFingerprint : rows.source,

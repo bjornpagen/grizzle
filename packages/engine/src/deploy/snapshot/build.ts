@@ -1107,18 +1107,18 @@ export const derivedFacts = (
 /** The target snapshot's content, built from the compiled installation of the current schema and workload, with the
  * bookkeeping objects added to its manifest (deploy/ledger/ledger.ts fileNameDomainObject, bookkeepingTables): each in
  * Setup, after the digest domain the tables' digest columns name, the ledger's file name domain first, which their
- * names are typed by, then the tables, the migrations ledger first, then the drift check's proofs; PUBLIC's privileges
- * on the file name domain revoked among the installation's PUBLIC revokes (fileNameDomainRevoke); every login's SELECT
- * on the ledger in Publish, and the ledger among the tables of the live source's publication (ledgerPublished), where
- * the installation holds one. */
+ * names are typed by, then the tables, the migrations ledger's folders first, then its files and its head, then the
+ * drift check's proofs; PUBLIC's privileges on the file name domain revoked among the installation's PUBLIC revokes
+ * (fileNameDomainRevoke); every login's SELECT on the ledger's folders in Publish, and the ledger's folders and files
+ * among the tables of the live source's publication (ledgerPublished), where the installation holds one. */
 export const targetState = (input: TargetInput): Result.Result<SnapshotContent, CompileError> =>
 	catchRefusal(() => {
 		const { installation } = input
 		const schema = installation.names.schema
 		const objects: Array<ManifestObject> = []
 		/** Each bookkeeping table follows the installation's digest domain, which its digest columns name, so the first
-		 * Setup file creates it after the domain (deploy/ledger/ledger.ts digestColumn), and the ledger's file name domain,
-		 * which its names' columns name (nameColumn), leads them. */
+		 * Setup file creates it after the domain (deploy/ledger/ledger.ts ColumnKind `digest`), and the ledger's file name
+		 * domain, which its names' columns name (ColumnKind `name`), leads them. */
 		const tables = mapNonEmpty(bookkeepingTables, (b) => b.object(schema))
 		const bookkeeping = [fileNameDomainObject(schema), ...tables]
 		const digestDomain = qualifiedIdent("domain", schema, identifierOf(identity.digestDomain()))

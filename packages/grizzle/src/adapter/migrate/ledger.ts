@@ -17,7 +17,6 @@ import {
 	countParam,
 	emitCatalog,
 	emptyFingerprint,
-	folderOrdinal,
 	ledgerState,
 	ledgerStatements,
 	ledgerTableName,
@@ -28,7 +27,12 @@ import {
 	textParam
 } from "#compiler/plan/migrate.ts"
 import type { Redraft } from "#compiler/plan/migration.ts"
-import type { LedgerRow, LedgerState, LedgerStatements } from "#compiler/plan/serve.ts"
+import type {
+	LedgerFileRow,
+	LedgerFolderRow,
+	LedgerState,
+	LedgerStatements
+} from "#compiler/plan/serve.ts"
 
 const relations = C.from("pg_class", "c")
 const namespaces = C.from("pg_namespace", "n")
@@ -65,14 +69,16 @@ export const tableExists: CatalogQuery<boolean> = {
  * ledger to record in (a custom migration applied before the schema exists) fails at its record with the ledger's
  * absence named, and its transaction rolls back.
  *
- * The statements are ledger/ledger.ts's, emitted like every other text: the rows, the folder and file records, each a
- * parameterized INSERT whose parameters are text, and a redraft's re-record, a parameterized UPDATE.
+ * The statements are ledger/ledger.ts's, emitted like every other text: the rows of its folders and of its files, the
+ * folder and file records, each a parameterized INSERT whose parameters are text, and a redraft's re-record, a
+ * parameterized UPDATE.
  *
- * The ledger is read in two steps: whether its table exists, a catalog read sent with the rest of its step
- * (ledgerExistsRead), then, only where the catalog holds it, its rows (ledgerRowsRead). No statement names a ledger the
- * catalog does not hold, so a schema's first migration meets no refusal of a missing relation (42P01, or 3F000 before
- * the schema exists) and its server logs none: an absent ledger is the catalog's answer (LedgerRead `absent`), never a
- * refusal read as one.
+ * The ledger is read in two steps: whether its folders' table exists, a catalog read sent with the rest of its step
+ * (ledgerExistsRead), then, only where the catalog holds it, its folders' and its files' rows (ledgerRowsRead), the two
+ * tables the Setup of a schema's first migration creates in one transaction. No statement names a ledger the catalog
+ * does not hold, so a schema's first migration meets no refusal of a missing relation (42P01, or 3F000 before the schema
+ * exists) and its server logs none: an absent ledger is the catalog's answer (LedgerRead `absent`), never a refusal read
+ * as one.
  */
 export const statementsFor = (schema: string): Result.Result<LedgerStatements, MigrateError> =>
 	Result.mapError(toResult(ledgerStatements(schema)), (error) =>
@@ -80,40 +86,59 @@ export const statementsFor = (schema: string): Result.Result<LedgerStatements, M
 	)
 
 /**
- * A row of the rows statement, converted: the ledger is grizzle's own table, written only by the apply runner's
- * records, so each text is the one a record wrote and each integer PostgreSQL's output of the one it wrote.
+ * A row of the folders' rows statement (LedgerStatements `folders`), converted: the ledger is grizzle's own tables,
+ * written only by the apply runner's records, so each text is the one a record wrote and each integer PostgreSQL's
+ * output of the one it wrote.
  */
-const ledgerRowOf = (row: ReadonlyArray<OutputText>): LedgerRow => ({
+const folderRowOf = (row: ReadonlyArray<OutputText>): LedgerFolderRow => ({
+	folder: rowText(row, 0),
+	source: SchemaFingerprint(rowText(row, 1)),
+	target: SchemaFingerprint(rowText(row, 2)),
+	files: Number(rowText(row, 3)),
+	meta: rowText(row, 4)
+})
+
+/** A row of the files' rows statement (LedgerStatements `files`), converted as a folder's row is (folderRowOf). */
+const fileRowOf = (row: ReadonlyArray<OutputText>): LedgerFileRow => ({
 	folder: rowText(row, 0),
 	ordinal: Number(rowText(row, 1)),
 	file: rowText(row, 2),
-	source: SchemaFingerprint(rowText(row, 3)),
-	target: SchemaFingerprint(rowText(row, 4)),
-	files: Number(rowText(row, 5)),
-	digest: rowText(row, 6)
+	digest: rowText(row, 3)
 })
 
 /**
- * The ledger's state from the rows statement's rows exactly as the server sent them. The one reading of the ledger's
- * rows: the apply runner's and the drift check's (installedLedger). Rows that are damage no apply leaves behind
- * (ledgerState) are refused.
+ * The ledger's state from its folders' and its files' rows exactly as the server sent them. The one reading of the
+ * ledger's rows: the apply runner's and the drift check's (installedLedger). Rows that are damage no apply leaves
+ * behind (ledgerState) are refused.
  */
 const ledgerOfRows = (
 	schema: string,
-	rows: OutputRows
+	folders: OutputRows,
+	files: OutputRows
 ): Result.Result<LedgerState, LedgerDamaged> =>
 	Result.mapError(
-		toResult(ledgerState(Arr.map(rows, ledgerRowOf), emptyFingerprint(schema))),
+		toResult(
+			ledgerState(
+				Arr.map(folders, folderRowOf),
+				Arr.map(files, fileRowOf),
+				emptyFingerprint(schema)
+			)
+		),
 		(error) => new LedgerDamaged({ schema, error })
 	)
 
-/** The catalog read of whether a schema's ledger table exists (see the header). */
+/** The catalog read of whether a schema's ledger exists, its folders' table (see the header). */
 export const ledgerExistsRead = (schema: string): BatchStatement =>
 	oneShotStatement(tableExists.sql, [textParam(schema), textParam(ledgerTableName)])
 
-/** The read of a schema's ledger rows, sent only where its catalog read found the table (see the header). */
-export const ledgerRowsRead = (statements: LedgerStatements): BatchStatement =>
-	oneShotStatement(statements.rows.text, [])
+/** The reads of a schema's ledger rows, its folders' then its files', sent only where its catalog read found the ledger
+ * (see the header). */
+export const ledgerRowsRead = (
+	statements: LedgerStatements
+): readonly [BatchStatement, BatchStatement] => [
+	oneShotStatement(statements.folders.text, []),
+	oneShotStatement(statements.files.text, [])
+]
 
 /**
  * A schema's ledger as the apply reads it: absent before the schema's first migration, the database holding the
@@ -133,23 +158,26 @@ export const ledgerPresence = (
 		onSuccess: (present) => (present ? "installed" : "absent")
 	})
 
-/** An installed ledger from its rows read's answer (ledgerRowsRead); rows that are damage are refused (ledgerOfRows). */
+/** An installed ledger from its rows reads' answers (ledgerRowsRead), its folders' and its files'; rows that are damage
+ * are refused (ledgerOfRows). */
 export const installedLedger = (
 	schema: string,
-	rows: ApartAnswer
+	[folders, files]: readonly [ApartAnswer, ApartAnswer]
 ): Result.Result<LedgerRead, LedgerUnread | LedgerDamaged> =>
-	Result.isFailure(rows)
-		? Result.fail(new LedgerUnread({ schema, failure: rows.failure }))
-		: Result.map(ledgerOfRows(schema, rows.success.rows), (state): LedgerRead => ({
-				kind: "installed",
-				state
-			}))
+	Result.isFailure(folders)
+		? Result.fail(new LedgerUnread({ schema, failure: folders.failure }))
+		: Result.isFailure(files)
+			? Result.fail(new LedgerUnread({ schema, failure: files.failure }))
+			: Result.map(
+					ledgerOfRows(schema, folders.success.rows, files.success.rows),
+					(state): LedgerRead => ({ kind: "installed", state })
+				)
 
 /** The state a ledger read records: its rows', or, absent, the schema's empty snapshot's, no folder recorded. */
 export const ledgerStateOf = (schema: string, read: LedgerRead): LedgerState => {
 	switch (read.kind) {
 		case "absent":
-			return { latest: emptyFingerprint(schema), complete: [], partial: undefined }
+			return { kind: "complete", latest: emptyFingerprint(schema), complete: [] }
 		case "installed":
 			return read.state
 	}
@@ -165,7 +193,7 @@ export const folderParams = (folder: ParsedFolder): ReadonlyArray<ParamText> => 
 ]
 
 /**
- * A folder's rows re-recorded under its redraft `record` (decide.ts Redraft): $1 folder, $2 the redraft's target, $3
+ * A folder's row re-recorded under its redraft `record` (decide.ts Redraft): $1 folder, $2 the redraft's target, $3
  * the digest of its meta.json.
  */
 export const redraftParams = (folder: ParsedFolder, record: Redraft): ReadonlyArray<ParamText> => [
@@ -174,33 +202,34 @@ export const redraftParams = (folder: ParsedFolder, record: Redraft): ReadonlyAr
 	textParam(record.meta)
 ]
 
-/** The ordinal of a folder's last row: its last file's, its files in ordinal order (input.ts), or the folder row's
- * (folderOrdinal) of a folder of no file. A reviewer's file may skip ordinals (`NN-<words>.sql`, render/folder.ts), so
- * the last is no count of the files. */
-const lastOrdinal = (folder: ParsedFolder): number => folder.files.at(-1)?.ordinal ?? folderOrdinal
+/**
+ * How many of `folder`'s files the ledger records before the runner runs `file`: the files before it in their order
+ * (input.ts), since the runner records a folder's files in their order. A reviewer's file may skip ordinals
+ * (`NN-<words>.sql`, render/folder.ts), so no ordinal counts them.
+ */
+export const filesBefore = (folder: ParsedFolder, file: ParsedFile): number =>
+	Arr.filter(folder.files, (f) => f.ordinal < file.ordinal).length
 
 /**
- * The ledger's head as the transaction recording the row of `ordinal` of `folder` leaves it (LedgerStatements
- * `recordHead`): $1 folder, $2 its target, $3 the ordinal, $4 the folder's last (lastOrdinal), so its folder is complete
- * exactly when the ordinal recorded is its last file's, or is the folder row's of a folder of no file.
+ * The ledger's head as a transaction recording a row of `folder` leaves it (LedgerStatements `recordHead`): $1 folder,
+ * $2 its target, $3 `recorded`, how many of its files the ledger records once the transaction commits, and $4 how many
+ * it holds, so its folder is complete exactly when the ledger records every file of it, the rule the ledger's state
+ * reads it by (ledgerState).
  */
-export const headParams = (folder: ParsedFolder, ordinal: number): ReadonlyArray<ParamText> => [
+export const headParams = (folder: ParsedFolder, recorded: number): ReadonlyArray<ParamText> => [
 	textParam(folder.name),
 	textParam(metaTarget(folder.meta)),
-	countParam(ordinal),
-	countParam(lastOrdinal(folder))
+	countParam(recorded),
+	countParam(folder.files.length)
 ]
 
 /** A file's transaction's advice set (LedgerStatements `advise`): $1 the advice its statements next run under. */
 export const adviceParams = (advice: string): ReadonlyArray<ParamText> => [textParam(advice)]
 
-/** A file's row: $1 folder, $2 ordinal, $3 file, $4 source, $5 target, $6 files, $7 digest of the applied text. */
+/** A file's row: $1 folder, $2 ordinal, $3 file, $4 digest of the applied text. */
 export const fileParams = (folder: ParsedFolder, file: ParsedFile): ReadonlyArray<ParamText> => [
 	textParam(folder.name),
 	countParam(file.ordinal),
 	textParam(file.name),
-	textParam(metaSource(folder.meta)),
-	textParam(metaTarget(folder.meta)),
-	countParam(folder.files.length),
 	textParam(file.digest)
 ]

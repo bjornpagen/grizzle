@@ -129,7 +129,6 @@ export {
 	immutableTruncateTriggerName
 } from "#compiler/physical/ddl/immutable.ts"
 export {
-	folderOrdinal,
 	ledgerTableName,
 	loadedModuleColumns,
 	planAdviceModule,

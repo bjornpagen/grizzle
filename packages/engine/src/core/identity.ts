@@ -70,7 +70,8 @@ export const maxIdentifierBytes = namedatalen - 1
  *   closed id's decoded column `<field>_name` beside it in a view, a login's or role's
  *   `<schema>__<name>` (a role's schema and policies take its role's), a level's schema of its relations' whole views,
  *   `__<schema>`, or a name grizzle fixes (`check` for a domain's
- *   CHECK, the per-schema singletons `__ledger` with its key and checks, its head `__ledger_head` with its key and check,
+ *   CHECK, the per-schema singletons `__ledger` with its key and check, its files `__ledger_files` with their key,
+ *   check and foreign key, its head `__ledger_head` with its key, check and foreign key,
  *   `__refuse`, `__borrow` and
  *   `__snapshot_guard`). The declaration rules make each one-to-one in its
  *   namespace: declared names are compared by their conversions (`DeclaredNamespace`, every namespace of declared
@@ -2152,7 +2153,7 @@ export const identity = Object.freeze({
 			`policy of ${role.display} on ${relation}`,
 			readable(role.identifier)
 		),
-	/** The migrations ledger. */
+	/** The migrations ledger, its folders. */
 	ledger: (): Identity<"ledger"> =>
 		mint("ledger", [], ["ledger"], "the migrations ledger", readable("__ledger")),
 	/** The migrations ledger's primary key. */
@@ -2169,6 +2170,44 @@ export const identity = Object.freeze({
 			readable(`__ledger_${joined(segments)}_check`)
 		)
 	},
+	/** The migrations ledger's files, beside its folders (deploy/ledger/ledger.ts filesTable). */
+	ledgerFiles: (): Identity<"ledgerFiles"> =>
+		mint(
+			"ledgerFiles",
+			[],
+			["ledger", "files"],
+			"the migrations ledger's files",
+			readable("__ledger_files")
+		),
+	/** The migrations ledger's files' primary key. */
+	ledgerFilesKey: (): Identity<"ledgerFilesKey"> =>
+		mint(
+			"ledgerFilesKey",
+			[],
+			["ledger", "files", "pk"],
+			"the migrations ledger's files' key",
+			readable("__ledger_files_pk")
+		),
+	/** One of the migrations ledger's files' CHECKs, by the column it bounds. */
+	ledgerFilesCheck: (column: string): Identity<"ledgerFilesCheck"> => {
+		const segments = nameSegments(column)
+		return mint(
+			"ledgerFilesCheck",
+			[column],
+			["ledger", "files", ...segments, "check"],
+			`the migrations ledger's files' check of ${column}`,
+			readable(`__ledger_files_${joined(segments)}_check`)
+		)
+	},
+	/** The migrations ledger's files' foreign key: each file's folder is a folder of the ledger. */
+	ledgerFilesFolder: (): Identity<"ledgerFilesFolder"> =>
+		mint(
+			"ledgerFilesFolder",
+			[],
+			["ledger", "files", "folder", "fk"],
+			"the migrations ledger's files' folder",
+			readable("__ledger_files_folder_fk")
+		),
 	/** The migrations ledger's head, the one row the snapshot guard reads (deploy/ledger/ledger.ts headTable). */
 	ledgerHead: (): Identity<"ledgerHead"> =>
 		mint(
@@ -2217,6 +2256,15 @@ export const identity = Object.freeze({
 			["ledger", "head", "row", "check"],
 			"the migrations ledger's head's check of its one row",
 			readable("__ledger_head_row_check")
+		),
+	/** The migrations ledger's head's foreign key: its folder is a folder of the ledger. */
+	ledgerHeadFolder: (): Identity<"ledgerHeadFolder"> =>
+		mint(
+			"ledgerHeadFolder",
+			[],
+			["ledger", "head", "folder", "fk"],
+			"the migrations ledger's head's folder",
+			readable("__ledger_head_folder_fk")
 		),
 	/**
 	 * The migrations ledger's file name domain, text of at most a file name's bytes, which every folder's and file's

@@ -1,17 +1,17 @@
 /**
  * The `<schema>.__migrations` ledger's state as `grizzle migrate` reads it (deploy/ledger/ledger.ts ledgerState),
- * generated: the rows any sequence of applies leaves, in any order the rows statement could return them, and the damage
- * no apply leaves.
+ * generated: the rows any sequence of applies leaves, its folders' and its files', each in any order the rows
+ * statements could return them, and the damage no apply leaves.
  *
- * - **The model:** an apply records each folder in name order, the folder row in the transaction of its first file (or
- *   alone for a folder of no file) and each file's row in that file's own transaction, every row carrying the folder's
- *   source, target and file count. A folder is complete exactly when every one of its files has a row, the latest
- *   target is the last complete folder's (the empty snapshot's before any), and only the last folder may be partial,
- *   since a failed apply stops there. A drafted folder reaches a new snapshot; a custom one keeps its source, and one of
- *   no file completes on its folder row alone.
- * - **Planted damage, refused as MalformedArtifact naming the folder:** a folder's file rows without its folder row; a
- *   partial folder that another folder follows; one row of a folder disagreeing with its folder row on the source, the
- *   target or the file count.
+ * - **The model:** an apply records each folder in name order, its folder's row, holding its source, target and file
+ *   count, in the transaction of its first file (or alone for a folder of no file) and each file's row in that file's
+ *   own transaction. A folder is complete exactly when the ledger records as many of its files as its row holds, the
+ *   latest target is the last complete folder's (the empty snapshot's before any), and only the last folder may be
+ *   partial, since a failed apply stops there. A drafted folder reaches a new snapshot; a custom one keeps its source,
+ *   and one of no file completes on its folder's row alone.
+ * - **Planted damage, refused as MalformedArtifact naming the folder:** a folder whose source is not the latest complete
+ *   folder's target (the empty snapshot's for the first); a folder whose row holds fewer files than the ledger records
+ *   of it; a partial folder that another folder follows.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -36,7 +36,8 @@ export const theLedgersStateIsTheModelsForEveryLedgerAnApplyLeavesInAnyRowOrderA
 		check: (_, c: Case<LedgerFeature>) => (l) =>
 			Effect.sync(() => {
 				c.noteAll(notesOf(l))
-				const read = ledgerState(plantedRows(l), empty)
+				const rows = plantedRows(l)
+				const read = ledgerState(rows.folders, rows.files, empty)
 				const d = l.damage
 				if (d.kind === "none") {
 					assert.deepEqual(succeeded(read), modelState(l.folders))
@@ -57,8 +58,8 @@ export const theLedgersStateIsTheModelsForEveryLedgerAnApplyLeavesInAnyRowOrderA
 		kills: [
 			{
 				file: "packages/engine/src/deploy/ledger/ledger.ts",
-				original: "\t\tfor (const [name, list] of [...byFolder.entries()].toSorted(byName)) {",
-				replacement: "\t\tfor (const [name, list] of [...byFolder.entries()]) {",
+				original: "\t\tconst sorted = folders.toSorted(byFolder)\n",
+				replacement: "\t\tconst sorted = folders\n",
 				why: "The folders are read in the order the rows arrived, not by name."
 			}
 		]

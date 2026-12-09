@@ -10,17 +10,25 @@ import {
 	type RouteKey
 } from "#compiler/plan/runtime.ts"
 
-/** The relations of the stream: a routed table, by `g`; a table read whole; and a table no program reads. */
+/** The relations of the stream: a routed table, by `g`; a table read whole; a table no program reads; and the
+ * migrations ledger's tables, its folders' and its files'. */
 export const routedId = 1
 
 export const wholeId = 2
 
 export const unreadId = 3
 
-export const ledgerId = 4
+export const ledgerFoldersId = 4
 
-/** The installed name of the installation's migrations ledger (served/forms.ts ServedLive `ledger`). */
-export const ledger = "__ledger"
+export const ledgerFilesId = 5
+
+/** The installed names of the installation's migrations ledger's tables, its folders' and its files' (served/forms.ts
+ * ServedLive `ledger`). */
+export const ledger = ["__ledger", "__ledger_files"] as const
+
+/** Whether the relation `relation` is a table of the ledger. */
+export const isLedger = (relation: number): boolean =>
+	relation === ledgerFoldersId || relation === ledgerFilesId
 
 /** Every relation's columns: its key `id`, and `g`, the routed table's routed column. */
 const columns = [
@@ -32,7 +40,8 @@ export const relationMessages: ReadonlyArray<Message> = [
 	{ kind: "relation", relation: routedId, name: "routed", columns },
 	{ kind: "relation", relation: wholeId, name: "whole", columns },
 	{ kind: "relation", relation: unreadId, name: "unread", columns },
-	{ kind: "relation", relation: ledgerId, name: ledger, columns }
+	{ kind: "relation", relation: ledgerFoldersId, name: ledger[0], columns },
+	{ kind: "relation", relation: ledgerFilesId, name: ledger[1], columns }
 ]
 
 export const tables: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
@@ -74,7 +83,8 @@ const relationGen: Gen<number> = weighted([
 	[2, constant(routedId)],
 	[1, constant(wholeId)],
 	[1, constant(unreadId)],
-	[1, constant(ledgerId)]
+	[1, constant(ledgerFoldersId)],
+	[1, constant(ledgerFilesId)]
 ])
 
 export const changeGen: Gen<Change> = (source) => {
@@ -148,7 +158,7 @@ export const expectedOf = (change: Change): ReadonlyArray<Notification> => {
 	if (change.relation === unreadId) {
 		return []
 	}
-	if (change.relation === ledgerId) {
+	if (isLedger(change.relation)) {
 		return [{ kind: "migrated" }]
 	}
 	if (change.relation === wholeId) {
@@ -188,4 +198,5 @@ export type Feature =
 	| "an unchanged TOASTed value"
 	| "a change of a whole-read table"
 	| "a change of an unread table"
-	| "a change of the ledger"
+	| "a change of the ledger's folders"
+	| "a change of the ledger's files"

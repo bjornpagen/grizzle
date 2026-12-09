@@ -109,14 +109,15 @@ export interface ExpectedTrigger {
  * authored relation's (`mutable`, the only kind a non-owner role may UPDATE whole; `successors`, each family's
  * successor column ‹s› on it as a member, a family of a mutable owner but a tree: the one column of an immutable
  * relation a non-owner role may UPDATE, which its family statements set on the member an append follows,
- * physical/ddl/roles.ts seamHolds); a stored derived relation's, which only the rule judge's upkeep writes and its views
- * read as their owner; the migrations ledger, which every login reads and the live source publishes; another of
- * grizzle's bookkeeping tables (deploy/ledger/ledger.ts bookkeepingTables); a head's (physical/ddl/stamps.ts), written
- * by its stamp function, a place's (`released`) by the deletes of its whole groups too, a role that deletes from the
- * place's relation holding SELECT and DELETE on it (write/insert/stamp.ts placeReleases); a sealed unit's founding
- * table (physical/ddl/seal.ts), written by its root's founding stamp and read by its members' seal guards; the rule
- * judge's log's (physical/ddl/rules.ts addRules), written and read by its captures and the judge as their definer; or
- * the live source's secret (physical/ddl/live.ts), which the decoder login alone reads.
+ * physical/ddl/roles.ts seamHolds); a stored derived relation's, which only the rule judge's upkeep writes and its
+ * views read as their owner; a table of the migrations ledger, its folders' or its files' (`part`), each of which the
+ * live source publishes, its folders' the one every login reads; another of grizzle's bookkeeping tables
+ * (deploy/ledger/ledger.ts bookkeepingTables); a head's (physical/ddl/stamps.ts), written by its stamp function, a
+ * place's (`released`) by the deletes of its whole groups too, a role that deletes from the place's relation holding
+ * SELECT and DELETE on it (write/insert/stamp.ts placeReleases); a sealed unit's founding table (physical/ddl/seal.ts),
+ * written by its root's founding stamp and read by its members' seal guards; the rule judge's log's
+ * (physical/ddl/rules.ts addRules), written and read by its captures and the judge as their definer; or the live
+ * source's secret (physical/ddl/live.ts), which the decoder login alone reads.
  */
 export type InstalledTable =
 	| {
@@ -125,7 +126,7 @@ export type InstalledTable =
 			readonly successors: ReadonlySet<string>
 	  }
 	| { readonly kind: "stored" }
-	| { readonly kind: "ledger" }
+	| { readonly kind: "ledger"; readonly part: "folders" | "files" }
 	| { readonly kind: "bookkeeping" }
 	| { readonly kind: "head"; readonly released: boolean }
 	| { readonly kind: "founding" }
@@ -169,7 +170,8 @@ export interface ErasureExpectation {
 	/**
 	 * The installation's live source (physical/ddl/live.ts): none, or its decoder login, which holds USAGE on the schema
 	 * and SELECT on the secret (InstalledTable `liveSecret`) and nothing else, and its publication, the one publication
-	 * of a table of the installation, which publishes its footprint tables and, where the ledger stands, the ledger.
+	 * of a table of the installation, which publishes its footprint tables and, where the ledger stands, the ledger's
+	 * folders and files.
 	 */
 	readonly liveSource:
 		| { readonly kind: "none" }
@@ -244,7 +246,7 @@ export type ErasureProblem =
 	| { readonly kind: "unexpectedSequence"; readonly sequence: string }
 	| { readonly kind: "decoderLacks"; readonly object: CatalogObject; readonly privilege: string }
 	| { readonly kind: "strangerPublished"; readonly publication: string; readonly table: string }
-	| { readonly kind: "ledgerUnpublished"; readonly publication: string }
+	| { readonly kind: "ledgerUnpublished"; readonly publication: string; readonly table: string }
 	| { readonly kind: "misowned"; readonly object: CatalogObject; readonly owner: string }
 	| { readonly kind: "rowSecurityUnneeded"; readonly table: string }
 	| { readonly kind: "rowSecurityMissing"; readonly table: string }
@@ -590,9 +592,10 @@ const worldPrivileges = (table: InstalledTable): WorldPrivileges => {
 	}
 }
 
-/** What a login may hold on a table: SELECT on the ledger, which Db.open's admission locks, nothing on any other. */
+/** What a login may hold on a table: SELECT on the ledger's folders, which Db.open's admission locks, nothing on any
+ * other. */
 const loginPrivileges = (table: InstalledTable): ReadonlySet<string> =>
-	table.kind === "ledger" ? allowed.ledger : allowed.none
+	table.kind === "ledger" && table.part === "folders" ? allowed.ledger : allowed.none
 
 /**
  * What a non-owner's grant on a table or a column of it confers: no TRUNCATE, UPDATE only on an authored mutable
@@ -673,7 +676,9 @@ const installedTableProblems = (
 		...unless(!t.forceRowSecurity, { kind: "rowSecurityForced", table: t.name }),
 		...grantProblems(j, own, world.table, loginPrivileges(table)),
 		...grantProblems(j, columns, world.column, allowed.none),
-		...(table.kind === "ledger" ? loginLacks(j, relation, t.grants, "SELECT") : []),
+		...(table.kind === "ledger" && table.part === "folders"
+			? loginLacks(j, relation, t.grants, "SELECT")
+			: []),
 		...unless(table.kind !== "liveSecret" || Arr.some(held, (g) => decoderReads(j, table, g)), {
 			kind: "decoderLacks",
 			object: relation,
@@ -692,9 +697,9 @@ const publishesOf = (
 ): boolean => Option.exists(Option.fromUndefinedOr(j.expect.tables.get(p.table)), published)
 
 /**
- * What the database's publications publish of the installation: only the live source's publication publishes a table
- * of it, and only an authored table, a stored derived relation's or the ledger, never the secret; and where the ledger
- * stands, that publication publishes it, so every migration applied reaches the leader.
+ * What the database's publications publish of the installation: only the live source's publication publishes a table of
+ * it, and only an authored table, a stored derived relation's or a table of the ledger, never the secret; and where a
+ * table of the ledger stands, that publication publishes it, so every migration applied reaches the leader.
  */
 const publicationProblems = (j: Judging): ReadonlyArray<ErasureProblem> => {
 	const source = j.expect.liveSource
@@ -716,20 +721,20 @@ const publicationProblems = (j: Judging): ReadonlyArray<ErasureProblem> => {
 	if (source.kind === "none") {
 		return stranger
 	}
-	const ledgerStands = Arr.some(j.catalog.tables, (t) =>
-		Option.exists(tableOf(j, t), (table) => table.kind === "ledger")
-	)
 	return [
 		...stranger,
-		...unless(
-			!ledgerStands ||
-				Arr.some(
-					j.catalog.publishedTables,
-					(p) =>
-						p.publication === source.publication &&
-						publishesOf(j, p, (table) => table.kind === "ledger")
-				),
-			{ kind: "ledgerUnpublished", publication: source.publication }
+		...Arr.flatMap(j.catalog.tables, (t) =>
+			unless(
+				!Option.exists(tableOf(j, t), (table) => table.kind === "ledger") ||
+					Arr.some(
+						j.catalog.publishedTables,
+						(p) =>
+							p.publication === source.publication &&
+							p.table === t.name &&
+							publishesOf(j, p, (table) => table.kind === "ledger")
+					),
+				{ kind: "ledgerUnpublished", publication: source.publication, table: t.name }
+			)
 		)
 	]
 }

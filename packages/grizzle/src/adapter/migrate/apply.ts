@@ -76,6 +76,7 @@ import { AdviceUnloaded } from "#adapter/errors/execution.ts"
 import {
 	adviceParams,
 	fileParams,
+	filesBefore,
 	folderParams,
 	headParams,
 	installedLedger,
@@ -132,7 +133,6 @@ import {
 	dataStepBracket,
 	dataStepRecheckName,
 	emitCatalog,
-	folderOrdinal,
 	immutableTriggerName,
 	immutableTruncateTriggerName,
 	lawsOfConstraint,
@@ -663,20 +663,24 @@ const surveySchema = (
 
 /**
  * A schema's reads of what stands, in the survey's second step, in the order it sends them: its ledger's rows where the
- * ledger exists, then whether its proofs' table holds a proof where that exists.
+ * ledger exists, its folders' then its files' (ledgerRowsRead), read in the one step under the apply lock every write
+ * of a ledger is made under, so the two reads of one ledger read one state; then whether its proofs' table holds a
+ * proof where that exists.
  */
-type StandingRead = "rows" | "proofs"
+type StandingRead = "folders" | "files" | "proofs"
 
 const standingReads = (standing: Standing): ReadonlyArray<StandingRead> => [
-	...(standing.ledger === "installed" ? (["rows"] as const) : []),
+	...(standing.ledger === "installed" ? (["folders", "files"] as const) : []),
 	...(standing.proofs === "present" ? (["proofs"] as const) : [])
 ]
 
 /** The statement of a schema's read `read` of what stands. */
 const standingStatement = (checked: Checked, read: StandingRead): BatchStatement => {
 	switch (read) {
-		case "rows":
-			return ledgerRowsRead(checked.statements)
+		case "folders":
+			return ledgerRowsRead(checked.statements)[0]
+		case "files":
+			return ledgerRowsRead(checked.statements)[1]
 		case "proofs":
 			return proofsHeldRead(checked.proofs)
 	}
@@ -789,7 +793,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 		const read: LedgerRead =
 			standing.ledger === "absent"
 				? { kind: "absent" }
-				: yield* installedLedger(c.schema, answer("rows")).pipe(
+				: yield* installedLedger(c.schema, [answer("folders"), answer("files")]).pipe(
 						Result.mapError(stopped),
 						Effect.fromResult
 					)
@@ -1008,7 +1012,13 @@ const runFile = (
 			? []
 			: [recordOf("folder", oneShotStatement(statements.recordFolder.text, folderParams(folder)))]),
 		recordOf("file", oneShotStatement(statements.recordFile.text, fileParams(folder, file))),
-		recordOf("head", oneShotStatement(statements.recordHead.text, headParams(folder, file.ordinal)))
+		recordOf(
+			"head",
+			oneShotStatement(
+				statements.recordHead.text,
+				headParams(folder, filesBefore(folder, file) + 1)
+			)
+		)
 	]
 	/** What a refusal of a statement of the file's transaction at `stage` is (FileStage). */
 	const refusedAt = (stage: FileStage, refusal: StatementFailure): MigrateError => {
@@ -1129,7 +1139,7 @@ const runFile = (
 			const folderRow =
 				ledger === "open"
 					? Effect.void
-					: recordFolderRow(session, schema, statements, folder, ledger)
+					: recordFolderRow(session, schema, statements, folder, filesBefore(folder, file), ledger)
 			return Effect.andThen(
 				folderRow,
 				Effect.andThen(
@@ -1285,14 +1295,16 @@ const bracketFailed = (schema: string, at: FilePlace, failure: StatementFailure)
 	stopped(new BracketFailed({ schema, folder: at.folder, file: at.file, failure }))
 
 /**
- * The folder row alone, under the ledger's lock: a folder without files, and a no-transaction file's folder before its
- * first statement runs, so the ledger holds the folder unfinished while its statements run alone and no Db runs then.
+ * The folder's row alone, under the ledger's lock, the ledger recording `recorded` of its files: a folder without files,
+ * none, and a no-transaction file's folder before its first statement runs, the files before it, so the ledger holds the
+ * folder unfinished while its statements run alone and no Db runs then.
  */
 const recordFolderRow = (
 	session: MigrationSession,
 	schema: string,
 	statements: LedgerStatements,
 	folder: ParsedFolder,
+	recorded: number,
 	ledger: LedgerTable
 ): Effect.Effect<void, MigrateError> => {
 	const at: RecordPlace = { kind: "folder", folder: folder.name }
@@ -1302,10 +1314,7 @@ const recordFolderRow = (
 		session.transaction([
 			...fence,
 			recordOf("folder", oneShotStatement(statements.recordFolder.text, folderParams(folder))),
-			recordOf(
-				"head",
-				oneShotStatement(statements.recordHead.text, headParams(folder, folderOrdinal))
-			)
+			recordOf("head", oneShotStatement(statements.recordHead.text, headParams(folder, recorded)))
 		]),
 		(failure: BatchFailure | InputTooLarge) => {
 			switch (failure._tag) {
@@ -1338,7 +1347,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 	let ledger = planned.ledger
 	for (const r of plan.runs) {
 		if (r.folder.files.length === 0) {
-			yield* recordFolderRow(session, plan.schema, statements, r.folder, ledger)
+			yield* recordFolderRow(session, plan.schema, statements, r.folder, 0, ledger)
 			ledger = "installed"
 		}
 		/** A resumed or redrafted folder's row is the ledger's already; a started one's once its first file commits. */
@@ -1459,8 +1468,9 @@ const readDrift = Effect.fn("readDrift")(function* (
 		Effect.fromResult,
 		Effect.mapError(unchecked)
 	)
-	/** The rows of each that exists, apart in front of the check's transaction: the ledger's, then the proofs'. */
-	const ledgerRows = ledger === "installed" ? [ledgerRowsRead(statements)] : []
+	/** The rows of each that exists, apart in front of the check's transaction: the ledger's, its folders' then its
+	 * files', then the proofs'. */
+	const ledgerRows = ledger === "installed" ? ledgerRowsRead(statements) : []
 	const proofRows = proven === "present" ? [proofRowsRead(proofs)] : []
 	/** The proofs the rows read apart hold; no proofs' table holds no proof: everything is unproven, and the replay whole. */
 	const held = (
@@ -1479,7 +1489,7 @@ const readDrift = Effect.fn("readDrift")(function* (
 	const read: LedgerRead =
 		ledger === "absent"
 			? { kind: "absent" }
-			: yield* installedLedger(schema, sentAnswer(alone, 0)).pipe(
+			: yield* installedLedger(schema, [sentAnswer(alone, 0), sentAnswer(alone, 1)]).pipe(
 					Effect.fromResult,
 					Effect.mapError(unchecked)
 				)
@@ -1560,8 +1570,8 @@ export const readLedger = Effect.fn("readLedger")(function* (
 	if (ledger === "absent") {
 		return ledgerStateOf(schema, { kind: "absent" })
 	}
-	const rows = yield* apart([ledgerRowsRead(statements)])
-	const read = yield* installedLedger(schema, sentAnswer(rows, 0)).pipe(
+	const rows = yield* apart(ledgerRowsRead(statements))
+	const read = yield* installedLedger(schema, [sentAnswer(rows, 0), sentAnswer(rows, 1)]).pipe(
 		Effect.fromResult,
 		Effect.mapError(stopped)
 	)

@@ -193,8 +193,8 @@ const changeKeys = (
 
 /**
  * Reads a replication stream's pgoutput messages, one at a time, in order, into its committed transactions (see the
- * header): each Relation message names a relation under `tables`, or the ledger, `ledger`, until another names it again,
- * and each Commit answers the transaction it ends.
+ * header): each Relation message names a relation under `tables`, or a table of the ledger, `ledger`, until another
+ * names it again, and each Commit answers the transaction it ends.
  */
 export interface TransactionReader {
 	readonly read: (
@@ -203,7 +203,10 @@ export interface TransactionReader {
 }
 
 /** A reader of one stream's messages (TransactionReader), from the stream's first message. */
-export const transactionReader = (tables: LiveTables, ledger: string): TransactionReader => {
+export const transactionReader = (
+	tables: LiveTables,
+	ledger: ReadonlyArray<string>
+): TransactionReader => {
 	const relations = new Map<number, RelationRoutes>()
 	const stream: { open: { readonly xid: number; readonly keys: Keys } | undefined } = {
 		open: undefined
@@ -214,7 +217,7 @@ export const transactionReader = (tables: LiveTables, ledger: string): Transacti
 			if (message.kind === "relation") {
 				relations.set(
 					message.relation,
-					message.name === ledger
+					ledger.includes(message.name)
 						? ledgerRoutes
 						: relationRoutes(tables, message.name, message.columns)
 				)

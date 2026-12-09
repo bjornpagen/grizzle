@@ -572,7 +572,10 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 		assert.equal(stopped.stage, "statement", stopped.message)
 		const started = yield* observe(m, schema)
 		assert.deepEqual(
-			Option.fromUndefinedOr(started.ledger.partial).pipe(
+			(started.ledger.kind === "partial"
+				? Option.some(started.ledger.partial)
+				: Option.none()
+			).pipe(
 				Option.map((p) => ({
 					folder: p.folder,
 					files: p.completed.length,
@@ -667,14 +670,15 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 		const after = yield* observe(m, schema)
 		const target = regeneration.g.snapshot.fingerprint
 		const expected: LedgerState = {
+			kind: "complete",
 			latest: target,
 			complete: [
 				...started.ledger.complete,
 				{
+					kind: "complete",
 					folder: held.name,
 					source: regeneration.g.folder.meta.source,
 					target,
-					files: held.files.length,
 					meta: sha256ChunksHex(held.metaText),
 					completed: Arr.map(held.files, (f, i) => ({
 						ordinal: i + 1,
@@ -682,8 +686,7 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 						digest: sha256ChunksHex(f.text)
 					}))
 				}
-			],
-			partial: undefined
+			]
 		}
 		assert.deepEqual(after.ledger, expected, "the ledger records the regeneration whole")
 		const admitted = yield* guardOf(schema, target)

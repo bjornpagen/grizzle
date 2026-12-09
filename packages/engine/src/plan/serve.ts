@@ -5,12 +5,14 @@
  * modules a runtime never loads.
  */
 export {
-	type LedgerRow,
+	type CompleteFolder,
+	type LedgerFileRow,
+	type LedgerFolderRow,
 	ledgerState,
 	type LedgerState,
 	ledgerStatements,
 	type LedgerStatements,
-	type RecordedFolder
+	type PartialFolder
 } from "#compiler/deploy/ledger/ledger.ts"
 export {
 	codebookOf,

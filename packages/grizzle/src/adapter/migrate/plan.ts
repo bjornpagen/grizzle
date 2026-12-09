@@ -23,7 +23,7 @@ import {
 	metaTarget
 } from "#compiler/plan/migrate.ts"
 import type { Redraft } from "#compiler/plan/migration.ts"
-import type { LedgerState, RecordedFolder } from "#compiler/plan/serve.ts"
+import type { CompleteFolder, LedgerState, PartialFolder } from "#compiler/plan/serve.ts"
 
 /**
  * A folder the apply runs: one no apply started, every file of it, or the partially applied one, resumed at the files it
@@ -61,11 +61,11 @@ export interface ApplyPlan {
  * never a complete one.
  */
 const advance = (state: LedgerState, folder: ParsedFolder): LedgerState => {
-	const done: RecordedFolder = {
+	const done: CompleteFolder = {
+		kind: "complete",
 		folder: folder.name,
 		source: metaSource(folder.meta),
 		target: metaTarget(folder.meta),
-		files: folder.files.length,
 		meta: folder.metaDigest,
 		completed: Arr.map(folder.files, (f) => ({
 			ordinal: f.ordinal,
@@ -73,11 +73,7 @@ const advance = (state: LedgerState, folder: ParsedFolder): LedgerState => {
 			digest: f.digest
 		}))
 	}
-	return {
-		latest: metaTarget(folder.meta),
-		complete: [...state.complete, done],
-		partial: undefined
-	}
+	return { kind: "complete", latest: metaTarget(folder.meta), complete: [...state.complete, done] }
 }
 
 /** The applied files of the recorded folders whose texts are no longer the ones that ran. */
@@ -87,7 +83,7 @@ const appliedEdits = (target: ParsedTarget, state: LedgerState): ReadonlyArray<A
 	 * whose file is missing or edited, and what `beyond` finds of the folder's meta.json and of its files beyond its rows.
 	 */
 	const editsOf = (
-		recorded: RecordedFolder,
+		recorded: CompleteFolder | PartialFolder,
 		beyond: (folder: ParsedFolder) => ReadonlyArray<AppliedEdit>
 	): ReadonlyArray<AppliedEdit> => {
 		const found = Arr.findFirst(target.folders, (f) => f.name === recorded.folder)
@@ -107,11 +103,11 @@ const appliedEdits = (target: ParsedTarget, state: LedgerState): ReadonlyArray<A
 		return [...rows, ...beyond(folder)]
 	}
 	/**
-	 * A complete folder's meta.json is the one its folder row records, and it holds no file beyond its rows; the partial
+	 * A complete folder's meta.json is the one its folder's row records, and it holds no file beyond its rows; the partial
 	 * folder's meta.json is its decision's (decide.ts), and its files without a row are the ones it resumes at.
 	 */
 	const completeEdits =
-		(recorded: RecordedFolder) =>
+		(recorded: CompleteFolder) =>
 		(folder: ParsedFolder): ReadonlyArray<AppliedEdit> => {
 			const meta: ReadonlyArray<AppliedEdit> =
 				recorded.meta === folder.metaDigest
@@ -128,7 +124,7 @@ const appliedEdits = (target: ParsedTarget, state: LedgerState): ReadonlyArray<A
 		}
 	return [
 		...Arr.flatMap(state.complete, (recorded) => editsOf(recorded, completeEdits(recorded))),
-		...(state.partial === undefined ? [] : editsOf(state.partial, () => []))
+		...(state.kind === "partial" ? editsOf(state.partial, () => []) : [])
 	]
 }
 

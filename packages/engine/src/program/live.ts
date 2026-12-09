@@ -3,6 +3,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import type { LiveSource } from "#compiler/live/notify.ts"
 import { createSlotTemplate, startTemplate } from "#compiler/live/replication.ts"
+import { ledgerPublishedTables } from "#compiler/physical/ddl/ledger.ts"
 import type { LiveGap, ServedFootprint, ServedLive } from "#compiler/served/forms.ts"
 import { liveSecretColumn } from "#compiler/sql/ast.ts"
 import type { CatalogSelect } from "#compiler/sql/catalog.ts"
@@ -83,8 +84,9 @@ export const readGaps = (
 /**
  * The installation's live source as its served files hold it (served/forms.ts ServedLive), for the installation whose
  * root level's PostgreSQL schema is `root`: none where `source` is none; otherwise its publication and its slot's and
- * decoder login's stem, both identity.liveSource of the root, the migrations ledger's table (identity.ledger), its
- * published tables, and each text its leader and its listeners send, emitted now.
+ * decoder login's stem, both identity.liveSource of the root, the migrations ledger's tables it publishes
+ * (physical/ddl/ledger.ts ledgerPublishedTables), its published tables, and each text its leader and its listeners
+ * send, emitted now.
  */
 export const servedLiveOf = (root: string, source: LiveSource): ServedLive => {
 	if (source.kind === "none") {
@@ -97,7 +99,7 @@ export const servedLiveOf = (root: string, source: LiveSource): ServedLive => {
 	return {
 		kind: "source",
 		publication,
-		ledger: identifierOf(identity.ledger()),
+		ledger: ledgerPublishedTables,
 		stem: publication,
 		tables: source.tables,
 		listen: prepared(emitCatalog({ kind: "listen", channel: publication })),

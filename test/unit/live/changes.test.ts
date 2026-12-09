@@ -1,17 +1,19 @@
 /**
  * The live leader's reading of a replication stream into route keys (packages/grizzle/src/adapter/live/changes.ts):
  * drawn pgoutput messages of one transaction over a routed table, a whole-read table, an unread table and the
- * installation's migrations ledger, read by the transaction reader, against the coverage rule restated over the drawn
- * changes.
+ * installation's migrations ledger's tables, its folders' and its files', read by the transaction reader, against the
+ * coverage rule restated over the drawn changes.
  *
  * - Each change of a routed table is, for each side it carries, the keyed key at that side's value of the routed column
  *   where the side says it, and the table's key where it does not: a NULL, a TOASTed value left unchanged, a column a
  *   key-only old image leaves out, an update's old side with no old image beyond its key. A change of a table read whole
- *   is its table's key; of an unread table, nothing; of the ledger, whatever row it writes, `migrated`, a migration.
+ *   is its table's key; of an unread table, nothing; of either table of the ledger, whatever row it writes, `migrated`,
+ *   a migration.
  *   Oracle: the rule, restated over the drawn change, a second implementation.
  *
  * Features: an insert, an update with a whole old image, one with a key-only image, one with none, a delete, a NULL
- * routed value, an unchanged TOASTed value, a change of a whole-read table, of an unread table, and of the ledger.
+ * routed value, an unchanged TOASTed value, a change of a whole-read table, of an unread table, of the ledger's folders
+ * and of its files.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -28,7 +30,8 @@ import {
 	expectedOf,
 	type Feature,
 	ledger,
-	ledgerId,
+	ledgerFilesId,
+	ledgerFoldersId,
 	messageOf,
 	relationMessages,
 	routedId,
@@ -57,7 +60,8 @@ export const theLiveLeadersReadingOfAReplicationStreamATransactionsKeysAreTheCov
 			"an unchanged TOASTed value",
 			"a change of a whole-read table",
 			"a change of an unread table",
-			"a change of the ledger"
+			"a change of the ledger's folders",
+			"a change of the ledger's files"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			(_, c: Case<Feature>) =>
@@ -92,8 +96,11 @@ export const theLiveLeadersReadingOfAReplicationStreamATransactionsKeysAreTheCov
 						if (change.relation === unreadId) {
 							c.note("a change of an unread table")
 						}
-						if (change.relation === ledgerId) {
-							c.note("a change of the ledger")
+						if (change.relation === ledgerFoldersId) {
+							c.note("a change of the ledger's folders")
+						}
+						if (change.relation === ledgerFilesId) {
+							c.note("a change of the ledger's files")
 						}
 						switch (change.kind) {
 							case "insert":
@@ -131,9 +138,15 @@ export const theLiveLeadersReadingOfAReplicationStreamATransactionsKeysAreTheCov
 			{
 				file: "packages/grizzle/src/adapter/live/changes.ts",
 				original:
-					"\t\t\t\t\tmessage.name === ledger\n\t\t\t\t\t\t? ledgerRoutes\n\t\t\t\t\t\t: relationRoutes(tables, message.name, message.columns)",
+					"\t\t\t\t\tledger.includes(message.name)\n\t\t\t\t\t\t? ledgerRoutes\n\t\t\t\t\t\t: relationRoutes(tables, message.name, message.columns)",
 				replacement: "\t\t\t\t\trelationRoutes(tables, message.name, message.columns)",
 				why: "The ledger is read as a table no program reads, so a migration ends no live read; the change property fails."
+			},
+			{
+				file: "packages/grizzle/src/adapter/live/changes.ts",
+				original: "ledger.includes(message.name)",
+				replacement: "message.name === ledger[0]",
+				why: "Only the ledger's folders are read as the ledger, so a transaction recording a file alone ends no live read; the change property fails."
 			}
 		]
 	})

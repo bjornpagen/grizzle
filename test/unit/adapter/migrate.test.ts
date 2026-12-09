@@ -35,7 +35,7 @@ import {
 	transactionControl
 } from "#adapter/migrate/input.ts"
 import { planApply, runFiles } from "#adapter/migrate/plan.ts"
-import type { LedgerState, RecordedFolder } from "#compiler/deploy/ledger/ledger.ts"
+import type { CompleteFolder, LedgerState } from "#compiler/deploy/ledger/ledger.ts"
 import { metaTarget } from "#compiler/deploy/render/folder.ts"
 import { emptyFingerprint } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
@@ -46,6 +46,7 @@ import {
 	chainOf,
 	holdsDatabaseWide,
 	type ControlFeature,
+	type FolderRecord,
 	gaps,
 	inputSituations,
 	inputSpace,
@@ -284,24 +285,32 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 					i: number,
 					folder: ParsedTarget["folders"][number],
 					files: number
-				): RecordedFolder =>
+				): FolderRecord =>
 					i === moved
 						? { ...recordedOf(folder, files), target: emptyFingerprint(shop) }
 						: recordedOf(folder, files)
-				const state: LedgerState = {
-					latest:
-						c.complete === 0
-							? emptyFingerprint(shop)
-							: metaTarget(defined(ran[c.complete - 1], "the latest complete folder").meta),
-					complete: Arr.map(Arr.take(ran, c.complete), (f, i) => recordedAt(i, f, f.files.length)),
-					partial:
-						partial === undefined
-							? undefined
-							: underDraft(
+				const latest =
+					c.complete === 0
+						? emptyFingerprint(shop)
+						: metaTarget(defined(ran[c.complete - 1], "the latest complete folder").meta)
+				const complete = Arr.map(Arr.take(ran, c.complete), (f, i): CompleteFolder => ({
+					...recordedAt(i, f, f.files.length),
+					kind: "complete"
+				}))
+				const partialFolder = partial === undefined ? undefined : defined(ran[partial.index])
+				const state: LedgerState =
+					partial === undefined || partialFolder === undefined
+						? { kind: "complete", latest, complete }
+						: {
+								kind: "partial",
+								latest,
+								complete,
+								partial: underDraft(
 									partial,
-									recordedAt(partial.index, defined(ran[partial.index]), partial.recorded)
+									recordedAt(partial.index, partialFolder, partial.recorded),
+									partialFolder.files.length
 								)
-				}
+							}
 				/** The edit, resolved: the recorded file it edits, or the complete folder a file is added to. */
 				const recordedFiles = Arr.flatMap(recordedFolders, ({ folder, files }) =>
 					Arr.map(Arr.take(folder.files, files), (f) => ({
@@ -501,7 +510,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 				for (const r of plan.runs) {
 					if (r.kind === "redraft") {
 						k.note(
-							state.partial?.target === r.record.target
+							state.kind === "partial" && state.partial.target === r.record.target
 								? "a partial folder resumed under a redraft of its target"
 								: "a partial folder resumed under a redraft of another target"
 						)
@@ -549,9 +558,9 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/plan.ts",
-				original: "\t\t...(state.partial === undefined ? [] : editsOf(state.partial, () => []))",
+				original: '\t\t...(state.kind === "partial" ? editsOf(state.partial, () => []) : [])',
 				replacement:
-					"\t\t...(state.partial === undefined ? [] : editsOf({ ...state.partial, completed: [] }, () => []))",
+					'\t\t...(state.kind === "partial" ? editsOf({ ...state.partial, completed: [] }, () => []) : [])',
 				why: "The partial folder's completed files are not compared with the texts that ran; the plan's property fails."
 			},
 			{

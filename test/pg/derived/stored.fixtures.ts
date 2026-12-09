@@ -23,6 +23,7 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import { withLeading } from "#compiler/lower/conservative/context.ts"
+import { ledgerPublishedTables } from "#compiler/physical/ddl/ledger.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { admittedIdentifier, notificationText } from "#compiler/plan/runtime.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -818,7 +819,7 @@ export const watchRun = (
 		)
 		const reader = transactionReader(
 			new Map(Arr.map([...tables], ([table, t]) => [table, t.routes] as const)),
-			identifierOf(identity.ledger())
+			ledgerPublishedTables
 		)
 		for (const [step, writes] of c.transactions.entries()) {
 			const before = yield* storedRows(s.admin, tables)

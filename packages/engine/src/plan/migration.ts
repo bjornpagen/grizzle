@@ -19,13 +19,11 @@ export {
 	replayedOver
 } from "#compiler/deploy/admission/proof.ts"
 export {
-	proofColumns,
 	proofsIdent,
 	type ProofStatements,
 	proofStatements
 } from "#compiler/deploy/ledger/ledger.ts"
 export {
-	folderOrdinal,
 	loadedModuleColumns,
 	planAdviceModule,
 	proofsTableName

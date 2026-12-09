@@ -41,14 +41,7 @@ import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { AbandonedSchema } from "#compiler/deploy/diff/plan.ts"
-import {
-	completedFiles,
-	type LedgerColumn,
-	ledgerColumns,
-	ledgerDigests,
-	type LedgerRow,
-	type LedgerState
-} from "#compiler/deploy/ledger/ledger.ts"
+import type { LedgerFileRow, LedgerFolderRow, LedgerState } from "#compiler/deploy/ledger/ledger.ts"
 import { folderName, metaFileName } from "#compiler/deploy/render/folder.ts"
 import { customMigration, type GenerateResult } from "#compiler/deploy/render/generate.ts"
 import {
@@ -62,7 +55,11 @@ import { emptyFingerprint } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { codeOf } from "#compiler/ir/codes.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
-import { folderOrdinal, ledgerTableName, snapshotGuardName } from "#compiler/physical/ddl/ledger.ts"
+import {
+	ledgerFilesTableName,
+	ledgerTableName,
+	snapshotGuardName
+} from "#compiler/physical/ddl/ledger.ts"
 import { catalogExpr } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type InstalledCatalog, readCatalog } from "#test/support/catalog/read.ts"
@@ -151,10 +148,13 @@ export type Feature = (typeof commandKinds)[number]
 
 const statements = (schema: string) => succeeded(statementsFor(schema))
 
-/** The relations a call of the snapshot guard may read, each by its name in the schema: the ledger, its head and their keys. */
+/** The relations a call of the snapshot guard may read, each by its name in the schema: the ledger's folders, its
+ * files, its head and their keys. */
 const guardRelations = [
 	identity.ledger(),
 	identity.ledgerKey(),
+	identity.ledgerFiles(),
+	identity.ledgerFilesKey(),
 	identity.ledgerHead(),
 	identity.ledgerHeadKey()
 ] as const
@@ -245,11 +245,11 @@ const expectGuard = (r: System, model: Model) =>
 		if (atLatest.kind !== "admitted") {
 			return assert.fail(`the guard admits a Db at the latest target, not ${atLatest.sqlstate}`)
 		}
-		const [ledger, ledgerKey, head, headKey] = atLatest.pages
+		const [ledger, ledgerKey, files, filesKey, head, headKey] = atLatest.pages
 		assert.deepEqual(
-			[ledger, ledgerKey, headKey],
-			[0, 0, 0],
-			`the guard reads no page of the ledger, its key or the head's key: a call read ${Arr.join(Arr.map(atLatest.pages, String), ", ")} of the ledger, its key, the head and the head's key`
+			[ledger, ledgerKey, files, filesKey, headKey],
+			[0, 0, 0, 0, 0],
+			`the guard reads no page of the ledger's folders, its files, their keys or the head's key: a call read ${Arr.join(Arr.map(atLatest.pages, String), ", ")} of the folders, their key, the files, their key, the head and the head's key`
 		)
 		assert.ok(
 			head !== undefined && head >= 1 && head <= atLatest.headPages,
@@ -266,9 +266,12 @@ const expectLedger = (r: System, model: Model, actual: LedgerState) =>
 				: defined(r.gs[model.recorded - 1]).snapshot.fingerprint
 		assert.equal(actual.latest, latest, "the ledger's latest target")
 		assert.deepEqual(
-			actual.partial === undefined
-				? undefined
-				: { folder: actual.partial.folder, done: [...completedFiles(actual.partial)] },
+			actual.kind === "partial"
+				? {
+						folder: actual.partial.folder,
+						done: Arr.map(actual.partial.completed, (f) => f.ordinal)
+					}
+				: undefined,
 			model.partial.pipe(
 				Option.map((files) => ({
 					folder: defined(r.gs[model.recorded]).folder.name,
@@ -286,36 +289,62 @@ const expectLedger = (r: System, model: Model, actual: LedgerState) =>
 		yield* expectGuard(r, model)
 	})
 
-/** The ledger key's columns. */
-const folderColumn: LedgerColumn = "folder"
+/** A ledger's rows: its folders' and its files'. */
+interface LedgerRows {
+	readonly folders: ReadonlyArray<LedgerFolderRow>
+	readonly files: ReadonlyArray<LedgerFileRow>
+}
 
-const ordinalColumn: LedgerColumn = "ordinal"
-
-/** Every ledger row a state records: each folder's recorded files with the folder's source, target, file count and
- * additions. */
-const ledgerRows = (state: LedgerState): ReadonlyArray<LedgerRow> =>
-	Arr.flatMap([...state.complete, ...(state.partial === undefined ? [] : [state.partial])], (f) =>
-		Arr.map(
-			[{ ordinal: folderOrdinal, file: metaFileName, digest: f.meta }, ...f.completed],
-			(x): LedgerRow => ({
-				folder: f.folder,
-				ordinal: x.ordinal,
-				file: x.file,
-				source: f.source,
-				target: f.target,
-				files: f.files,
-				digest: x.digest
-			})
+/** Every row a state records, its folders' by folder and its files' by folder and ordinal: each folder's row, with its
+ * file count, every file of it for a complete one, and each file of it recorded. */
+const ledgerRows = (state: LedgerState): LedgerRows => {
+	const folders = [
+		...Arr.map(state.complete, (f) => ({ f, files: f.completed.length })),
+		...(state.kind === "partial" ? [{ f: state.partial, files: state.partial.files }] : [])
+	]
+	return {
+		folders: Arr.map(folders, ({ f, files }): LedgerFolderRow => ({
+			folder: f.folder,
+			source: f.source,
+			target: f.target,
+			files,
+			meta: f.meta
+		})),
+		files: Arr.flatMap(folders, ({ f }) =>
+			Arr.map(f.completed, (x): LedgerFileRow => ({ folder: f.folder, ...x }))
 		)
-	)
+	}
+}
 
 /** A ledger integer cell read strictly: PostgreSQL's output of an integer at least zero. */
 const nonNegativeInteger = regex("^(?:0|[1-9][0-9]*)$")
 
+/** The cells of a row read strictly, by its column names, `what` naming it: each a nonempty text, and each integer
+ * PostgreSQL's output of an integer at least zero. */
+const strictCells = (row: ReadonlyArray<unknown>, columns: ReadonlyArray<string>, what: string) => {
+	const text = (column: string): string => {
+		const cell = row[columns.indexOf(column)]
+		if (typeof cell !== "string" || cell === "") {
+			return assert.fail(`${what}'s ${column} is no nonempty text`)
+		}
+		return cell
+	}
+	const integer = (column: string): number => {
+		const cell = text(column)
+		assert.ok(
+			nonNegativeInteger.test(cell),
+			`${what}'s ${column} is no integer at least zero: ${cell}`
+		)
+		return Number(cell)
+	}
+	return { text, integer }
+}
+
 /**
- * The ledger's rows read strictly, straight from its table, none while it does not exist: every cell a nonempty text,
- * ordinal and files PostgreSQL's output of an integer at least zero. The apply runner converts its rows and trusts them
- * (adapter/migrate/ledger.ts), so what it writes is checked here.
+ * The ledger's rows read strictly, straight from its tables, its folders' by folder and its files' by folder and
+ * ordinal, none while it does not exist: every cell a nonempty text, each digest its hex, and files and ordinal
+ * PostgreSQL's output of an integer at least zero. The apply runner converts its rows and trusts them
+ * (adapter/migrate/ledger.ts), so what it writes is checked here, by reads of this file's own.
  */
 const strictLedgerRows = (r: System) =>
 	Effect.gen(function* () {
@@ -325,45 +354,40 @@ const strictLedgerRows = (r: System) =>
 			[r.schema, ledgerTableName]
 		)
 		if (present.length === 0) {
-			return []
+			return { folders: [], files: [] } satisfies LedgerRows
 		}
-		const rows = yield* substrate.admin.queryValues(
-			`SELECT ${Arr.join(
-				Arr.map(ledgerColumns, (c) =>
-					Arr.contains(ledgerDigests, c)
-						? `pg_catalog.encode(${quoteIdent(c)}, 'hex')`
-						: `${quoteIdent(c)}::text`
-				),
-				", "
-			)} FROM ${quoteIdent(r.schema)}.${quoteIdent(ledgerTableName)} ORDER BY ${quoteIdent(folderColumn)}, ${quoteIdent(ordinalColumn)}`,
+		const table = (name: string): string => `${quoteIdent(r.schema)}.${quoteIdent(name)}`
+		const folderColumns = ["folder", "source", "target", "files", "meta"]
+		const folderRows = yield* substrate.admin.queryValues(
+			`SELECT "folder"::text, pg_catalog.encode("source", 'hex'), pg_catalog.encode("target", 'hex'), "files"::text, pg_catalog.encode("meta", 'hex') FROM ${table(ledgerTableName)} ORDER BY "folder"`,
 			[]
 		)
-		return Arr.map(rows, (row, i): LedgerRow => {
-			const text = (column: LedgerColumn): string => {
-				const cell = row[ledgerColumns.indexOf(column)]
-				if (typeof cell !== "string" || cell === "") {
-					return assert.fail(`ledger row ${i}'s ${column} is no nonempty text`)
+		const fileColumns = ["folder", "ordinal", "file", "digest"]
+		const fileRows = yield* substrate.admin.queryValues(
+			`SELECT "folder"::text, "ordinal"::text, "file"::text, pg_catalog.encode("digest", 'hex') FROM ${table(ledgerFilesTableName)} ORDER BY "folder", "ordinal"`,
+			[]
+		)
+		return {
+			folders: Arr.map(folderRows, (row, i): LedgerFolderRow => {
+				const { text, integer } = strictCells(row, folderColumns, `folder row ${i}`)
+				return {
+					folder: text("folder"),
+					source: SchemaFingerprint(text("source")),
+					target: SchemaFingerprint(text("target")),
+					files: integer("files"),
+					meta: text("meta")
 				}
-				return cell
-			}
-			const integer = (column: LedgerColumn): number => {
-				const cell = text(column)
-				assert.ok(
-					nonNegativeInteger.test(cell),
-					`ledger row ${i}'s ${column} is no integer at least zero: ${cell}`
-				)
-				return Number(cell)
-			}
-			return {
-				folder: text("folder"),
-				ordinal: integer("ordinal"),
-				file: text("file"),
-				source: SchemaFingerprint(text("source")),
-				target: SchemaFingerprint(text("target")),
-				files: integer("files"),
-				digest: text("digest")
-			}
-		})
+			}),
+			files: Arr.map(fileRows, (row, i): LedgerFileRow => {
+				const { text, integer } = strictCells(row, fileColumns, `file row ${i}`)
+				return {
+					folder: text("folder"),
+					ordinal: integer("ordinal"),
+					file: text("file"),
+					digest: text("digest")
+				}
+			})
+		} satisfies LedgerRows
 	})
 
 /** The ledger and the catalog of the schema, read back, the ledger's rows read strictly as the runner reads them. */
@@ -1585,9 +1609,12 @@ export const walkOrdinals = (c: OrdinalsCase, note: (feature: OrdinalsFeature) =
 		const unfinished = stops && recorded.length > 0
 		assert.equal(ledger.latest, snapshot.fingerprint, "the ledger's latest target")
 		assert.deepEqual(
-			ledger.partial === undefined
-				? undefined
-				: { folder: ledger.partial.folder, done: [...completedFiles(ledger.partial)] },
+			ledger.kind === "partial"
+				? {
+						folder: ledger.partial.folder,
+						done: Arr.map(ledger.partial.completed, (f) => f.ordinal)
+					}
+				: undefined,
 			unfinished ? { folder: custom.name, done: [...recorded] } : undefined,
 			"the ledger's partial folder: the custom folder stopped past its first file, its files before the last recorded"
 		)

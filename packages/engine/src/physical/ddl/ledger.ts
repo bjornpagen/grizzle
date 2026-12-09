@@ -1,8 +1,9 @@
 /**
- * What every installation knows of the migrations ledger: its table's name and its folder rows' ordinal, which the
- * snapshot guard reads, and the guard itself. The ledger's own statements and its state are the deploy layer's
- * (deploy/ledger/ledger.ts), which reads these.
+ * What every installation knows of the migrations ledger: its tables' names, its folders' and its files', its head's,
+ * which the snapshot guard reads, and its columns, and the guard itself. The ledger's own statements and its state are
+ * the deploy layer's (deploy/ledger/ledger.ts), which reads these.
  */
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { sha256Octets } from "#compiler/core/digest.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -36,8 +37,23 @@ import {
 } from "#compiler/sql/build.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 
-/** The migrations ledger's table, which the naming door names (identity.ledger). */
+/** The migrations ledger's table of its folders, which the naming door names (identity.ledger). */
 export const ledgerTableName: string = identifierOf(identity.ledger())
+
+/**
+ * The migrations ledger's table of its files, beside its folders, which the naming door names (identity.ledgerFiles):
+ * no Db reads it, so no fence or guard names it (deploy/ledger/ledger.ts filesTable).
+ */
+export const ledgerFilesTableName: string = identifierOf(identity.ledgerFiles())
+
+/**
+ * The migrations ledger's tables the live source publishes, its folders' and its files', in the installed schema: a
+ * change of either is a migration applied (deploy/ledger/ledger.ts ledgerPublished, served/forms.ts ServedLive).
+ */
+export const ledgerPublishedTables: NonEmptyReadonlyArray<string> = [
+	ledgerTableName,
+	ledgerFilesTableName
+]
 
 /**
  * The drift check's proofs' table, beside the ledger in the installed schema, which the naming door names
@@ -71,7 +87,7 @@ export const digestDomainDdl = (schema: string): CreateDomain => {
 
 /**
  * The installation's digest domain of `schema` as a column's type (`digestDomainDdl`), in the schema of the
- * installation's types: every digest column of its bookkeeping is of it (deploy/ledger/ledger.ts digestColumn).
+ * installation's types: every digest column of its bookkeeping is of it (deploy/ledger/ledger.ts ColumnKind `digest`).
  */
 export const digestType = (schema: string): TypeRef =>
 	namedType(installedTypes(schema), identifierOf(identity.digestDomain()), [])
@@ -79,13 +95,10 @@ export const digestType = (schema: string): TypeRef =>
 /**
  * The ledger's file name domain of `schema` as a column's type (deploy/ledger/ledger.ts fileNameDomainDdl), a text, in
  * the schema of the installation's types: every folder's and file's name the ledger and its head record is of it
- * (deploy/ledger/ledger.ts nameColumn).
+ * (deploy/ledger/ledger.ts ColumnKind `name`).
  */
 export const fileNameType = (schema: string): TypeRef =>
 	namedType(installedTypes(schema), identifierOf(identity.ledgerFileName()), [])
-
-/** The ordinal of a folder's row: the one row of its folder that records its source, target and file count. */
-export const folderOrdinal = 0
 
 /**
  * The ledger's head's table, beside the ledger, named by the door (identity.ledgerHead): the derived fact the snapshot
@@ -95,10 +108,13 @@ export const folderOrdinal = 0
 export const ledgerHeadTableName: string = identifierOf(identity.ledgerHead())
 
 /**
- * The ledger's head's columns in table order: its key, `true` alone, which holds it to one row; the latest folder the
- * ledger records; that folder's target; and whether the ledger records every file of it.
+ * The ledger's head's columns past its key, in table order: the latest folder the ledger records; that folder's
+ * target; and whether the ledger records every file of it. A transaction recording a row replaces each of them.
  */
-export const ledgerHeadColumns = ["head", "folder", "target", "complete"] as const
+export const ledgerHeadValueColumns = ["folder", "target", "complete"] as const
+
+/** The ledger's head's columns in table order: its key, `true` alone, which holds it to one row, then its values. */
+export const ledgerHeadColumns = ["head", ...ledgerHeadValueColumns] as const
 
 /** A column of the ledger's head (`ledgerHeadColumns`). */
 export type LedgerHeadColumn = (typeof ledgerHeadColumns)[number]

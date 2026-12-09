@@ -12,7 +12,6 @@ import { Db } from "#adapter/public/db.ts"
 import type { Named } from "#compiler/core/errors.ts"
 import { identity } from "#compiler/core/identity.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
-import { completedFiles } from "#compiler/deploy/ledger/ledger.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
 import type { AnyLogin, AnySchema } from "#compiler/public/schema.ts"
@@ -321,9 +320,9 @@ export const migrates = (h: History) =>
 		/** The ledger, and an apply with nothing pending. */
 		const state = yield* readLedger(m, name, succeeded(statementsFor(name)))
 		assert.equal(state.latest, snapshot.fingerprint)
-		assert.equal(state.partial, undefined)
+		assert.equal(state.kind, "complete")
 		assert.deepEqual(
-			Arr.map(state.complete, (f) => [f.folder, completedFiles(f)]),
+			Arr.map(state.complete, (f) => [f.folder, Arr.map(f.completed, (r) => r.ordinal)]),
 			Arr.map(folders, (f) => [f.name, Arr.map(indices(f.files.length), Num.increment)])
 		)
 		const again = yield* apply(m, { snapshot, folders }, noFurther)

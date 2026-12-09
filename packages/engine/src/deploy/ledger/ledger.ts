@@ -17,11 +17,13 @@ import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import {
 	digestType,
 	fileNameType,
-	folderOrdinal,
 	type LedgerHeadColumn,
+	ledgerFilesTableName,
 	ledgerHeadColumns,
 	ledgerHeadTableName,
 	ledgerHeadType,
+	ledgerHeadValueColumns,
+	ledgerPublishedTables,
 	ledgerTableName,
 	proofsTableName,
 	snapshotGuardName
@@ -29,6 +31,7 @@ import {
 import { claimsEntryName, sessionSealName } from "#compiler/physical/ddl/session.ts"
 import { namedIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import type {
+	AlterTable,
 	ColumnDef,
 	CreateDomain,
 	CreateTable,
@@ -39,8 +42,10 @@ import type {
 	Insert,
 	LockTable,
 	ObjectName,
+	PublishedTable,
 	Select,
 	SqlStatement,
+	Target,
 	Update
 } from "#compiler/sql/ast.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
@@ -73,10 +78,9 @@ import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
 import { adviceSettingName } from "#compiler/sql/print.ts"
 
-/** The folder row's file. */
-const folderFile = "meta.json"
-
 const ledgerName = (schema: string): ObjectName => objectName(schema, ledgerTableName)
+
+const filesName = (schema: string): ObjectName => objectName(schema, ledgerFilesTableName)
 
 const proofsName = (schema: string): ObjectName => objectName(schema, proofsTableName)
 
@@ -94,32 +98,129 @@ const ledgerPrivilegesIdent = (schema: string): string => {
 	return namedIdent("privileges", `${name.schema}.${name.name}`)
 }
 
-const text = (name: string): ColumnDef => ({
-	name,
-	type: types.text,
-	collation: cUtf8Collation,
-	generated: undefined
-})
-
-const integer = (name: string): ColumnDef => ({
-	name,
-	type: types.integer,
-	collation: undefined,
-	generated: undefined
-})
+/** The bytes a digest's text parameter $n spells (sql/build.ts digestOfHex). */
+const digestParam = (n: number): Expr => digestOfHex(param(n, types.text))
 
 /**
- * A SHA-256 digest's column of `schema`'s bookkeeping, typed by the installation's digest domain (core/identity.ts
- * digestDomain, physical/ddl/context.ts), its 32 bytes, as every digest column is. The domain is created in Setup among
- * the installation's domains, and the bookkeeping tables right after it (deploy/snapshot/build.ts targetState); their
- * objects' statements name it, so the manifest's edges hold them after it (physical/obligations/graph.ts namedEdges).
+ * The kind of a column of grizzle's bookkeeping tables: a text, in the ledger's collation; a folder's or a file's name,
+ * of the ledger's file name domain (fileNameDomainDdl); an integer; or a SHA-256 digest, a snapshot's fingerprint or a
+ * text's digest, stored as its 32 bytes under the installation's digest domain (core/identity.ts digestDomain,
+ * physical/ddl/context.ts), written from the hex the shell holds it in and read back as that hex (sql/build.ts
+ * digestOfHex, hexOfDigest). The digest domain is created in Setup among the installation's domains, and the
+ * bookkeeping tables right after it (deploy/snapshot/build.ts targetState); their objects' statements name it, so the
+ * manifest's edges hold them after it (physical/obligations/graph.ts namedEdges).
  */
-const digestColumn = (schema: string, name: string): ColumnDef => ({
-	name,
-	type: digestType(schema),
-	collation: undefined,
-	generated: undefined
-})
+type ColumnKind = "text" | "name" | "integer" | "digest"
+
+/**
+ * What a column of a kind is, read off its kind alone (columnKinds): its CREATE TABLE's column of `schema`, its value
+ * as a read of the rows renders it, a text (`read`), a text a write's arrays hold read as the column's value
+ * (`fromText`), and the parameter $n a write binds it by (`param`).
+ */
+interface KindOfColumn {
+	readonly column: (schema: string, name: string) => ColumnDef
+	readonly read: (value: Expr) => Expr
+	readonly fromText: (text: Expr) => Expr
+	readonly param: (n: number) => Expr
+}
+
+/** Each column kind (ColumnKind): what its CREATE TABLE, its reads and its writes make it, the one record of them. */
+const columnKinds: { readonly [K in ColumnKind]: KindOfColumn } = {
+	text: {
+		column: (_, name) => ({
+			name,
+			type: types.text,
+			collation: cUtf8Collation,
+			generated: undefined
+		}),
+		read: (value) => value,
+		fromText: (text) => text,
+		param: (n) => param(n, types.text)
+	},
+	name: {
+		column: (schema, name) => ({
+			name,
+			type: fileNameType(schema),
+			collation: undefined,
+			generated: undefined
+		}),
+		read: (value) => value,
+		fromText: (text) => text,
+		param: (n) => param(n, types.text)
+	},
+	integer: {
+		column: (_, name) => ({
+			name,
+			type: types.integer,
+			collation: undefined,
+			generated: undefined
+		}),
+		read: (value) => cast(value, types.text),
+		fromText: (text) => cast(text, types.integer),
+		param: (n) => param(n, types.integer)
+	},
+	digest: {
+		column: (schema, name) => ({
+			name,
+			type: digestType(schema),
+			collation: undefined,
+			generated: undefined
+		}),
+		read: hexOfDigest,
+		fromText: digestOfHex,
+		param: digestParam
+	}
+}
+
+/**
+ * A bookkeeping table's columns: in table order (`order`), and each one's kind (`kinds`), keyed by the column, so its
+ * CREATE TABLE, its rows read and its every write are read off this one record, and no write lines its values up with
+ * the columns by position.
+ */
+interface BookkeepingColumns<C extends string> {
+	readonly order: NonEmptyReadonlyArray<C>
+	readonly kinds: { readonly [K in C]: ColumnKind }
+}
+
+/** The CREATE TABLE columns of `columns` in `schema`, in table order. */
+const columnDefs = <C extends string>(
+	schema: string,
+	columns: BookkeepingColumns<C>
+): NonEmptyReadonlyArray<ColumnDef> =>
+	mapNonEmpty(columns.order, (c) => columnKinds[columns.kinds[c]].column(schema, c))
+
+/** A read of `columns` under `alias`, each as its text (KindOfColumn `read`), named c1 to cn in table order. */
+const readColumns = <C extends string>(
+	columns: BookkeepingColumns<C>,
+	alias: string
+): ReadonlyArray<Target> =>
+	columns.order.map((c, i) =>
+		targetAs(columnKinds[columns.kinds[c]].read(col(alias, c)), `c${i + 1}`)
+	)
+
+/** The row a write of `columns` inserts, $1 to $n in table order, each column's parameter (KindOfColumn `param`). */
+const parameterRow = <C extends string>(
+	columns: BookkeepingColumns<C>
+): NonEmptyReadonlyArray<Expr> =>
+	mapNonEmpty(columns.order, (c, i) => columnKinds[columns.kinds[c]].param(i + 1))
+
+/** The ledger's folders' columns (ledgerTable): the rows statement's `folders` columns c1 to c5. */
+const ledgerFolderColumns = {
+	order: ["folder", "source", "target", "files", "meta"],
+	kinds: { folder: "name", source: "digest", target: "digest", files: "integer", meta: "digest" }
+} as const satisfies BookkeepingColumns<string>
+
+/** The ledger's files' columns (filesTable): the rows statement's `files` columns c1 to c4. */
+const ledgerFileColumns = {
+	order: ["folder", "ordinal", "file", "digest"],
+	kinds: { folder: "name", ordinal: "integer", file: "name", digest: "digest" }
+} as const satisfies BookkeepingColumns<string>
+
+/** The drift check's proofs' columns (proofsTable): the proof rows statement's columns c1 to c3. */
+const proofColumns = {
+	order: ["object", "ddl", "description"],
+	kinds: { object: "text", ddl: "digest", description: "digest" }
+} as const satisfies BookkeepingColumns<string>
 
 /** The ledger's file name domain of `schema` (fileNameDomainDdl), in the schema of the installation's types. */
 const fileNameDomainName = (schema: string): ObjectName =>
@@ -128,12 +229,12 @@ const fileNameDomainName = (schema: string): ObjectName =>
 /**
  * The migrations ledger's file name domain in `schema` (core/identity.ts ledgerFileName): text of at most a file name's
  * bytes (deploy/ledger/layout.ts fileNameMaxBytes), compared in the ledger's collation, which every folder's and file's
- * name the ledger and its head record is typed by (nameColumn): each is one entry of a migration folder's directory,
- * which no file system grizzle writes to holds longer. Its CHECK states the bound as data (sql/ast.ts DomainConstraint
- * `octets`), so a row of the ledger or of its head is of a known width, within TOAST_TUPLE_THRESHOLD, and the lock count
- * of a migration reads off the tables' own types that the runner's rows store no value out of line (deploy/locks/demand.ts
- * Locks write). Created in Setup before the tables it types (fileNameDomainObject), PUBLIC holding nothing on it
- * (fileNameDomainRevoke).
+ * name the ledger and its head record is typed by (ColumnKind `name`): each is one entry of a migration folder's
+ * directory, which no file system grizzle writes to holds longer. Its CHECK states the bound as data (sql/ast.ts
+ * DomainConstraint `octets`), so a row of the ledger or of its head is of a known width, within TOAST_TUPLE_THRESHOLD,
+ * and the lock count of a migration reads off the tables' own types that the runner's rows store no value out of line
+ * (deploy/locks/demand.ts Locks write). Created in Setup before the tables it types (fileNameDomainObject), PUBLIC
+ * holding nothing on it (fileNameDomainRevoke).
  */
 export const fileNameDomainDdl = (schema: string): CreateDomain => ({
 	kind: "createDomain",
@@ -150,136 +251,55 @@ export const fileNameDomainDdl = (schema: string): CreateDomain => ({
 	]
 })
 
-/** A folder's or a file's name's column of `schema`'s ledger or its head, typed by the ledger's file name domain
- * (fileNameDomainDdl), whose collation it compares by. */
-const nameColumn = (schema: string, name: string): ColumnDef => ({
-	name,
-	type: fileNameType(schema),
-	collation: undefined,
-	generated: undefined
-})
-
-/** The bytes a digest's text parameter $n spells (sql/build.ts digestOfHex). */
-const digestParam = (n: number): Expr => digestOfHex(param(n, types.text))
-
-/** The ledger's columns in table order: the rows statement's columns c1 to c7. */
-export const ledgerColumns = [
-	"folder",
-	"ordinal",
-	"file",
-	"source",
-	"target",
-	"files",
-	"digest"
-] as const
-export type LedgerColumn = (typeof ledgerColumns)[number]
-
-/**
- * Each ledger column's type: a folder's or a file's name, of the ledger's file name domain (nameColumn), which the rows
- * statement reads as its text; an integer, read as its text; or a SHA-256 digest, a snapshot's fingerprint or a text's
- * digest, stored as its 32 bytes and read as its hex.
- */
-const ledgerColumnTypes: { readonly [C in LedgerColumn]: "name" | "integer" | "digest" } = {
-	folder: "name",
-	ordinal: "integer",
-	file: "name",
-	source: "digest",
-	target: "digest",
-	files: "integer",
-	digest: "digest"
-}
-
-/** A ledger column of `schema` as its type (ledgerColumnTypes) makes it. */
-const ledgerColumn = (schema: string, c: LedgerColumn): ColumnDef => {
-	switch (ledgerColumnTypes[c]) {
-		case "name":
-			return nameColumn(schema, c)
-		case "integer":
-			return integer(c)
-		case "digest":
-			return digestColumn(schema, c)
-	}
-}
-
-/** A ledger column's value as the rows statement reads it: a name as itself, a text of a domain over text, an integer as
- * its text, a digest as its hex. */
-const ledgerText = (c: LedgerColumn, value: Expr): Expr => {
-	switch (ledgerColumnTypes[c]) {
-		case "name":
-			return value
-		case "integer":
-			return cast(value, types.text)
-		case "digest":
-			return hexOfDigest(value)
-	}
-}
-
-/** The ledger's digest columns, each of the installation's digest domain. */
-export const ledgerDigests = ledgerColumns.filter((c) => ledgerColumnTypes[c] === "digest")
-
-/** The migrations ledger `<schema>.<ledger>` (identity.ledger).
+/** The migrations ledger `<schema>.<ledger>` (identity.ledger), its folders, one row each.
  *
  * Each declared schema keeps its own ledger in its own PostgreSQL schema, so two declared schemas in one database each
- * keep their own snapshot and ledger. The ledger is one grizzle-owned table, every column NOT NULL with a
- * primary key, like every table:
+ * keep their own snapshot and ledger. The ledger is two grizzle-owned tables, its folders and its files (filesTable),
+ * every column NOT NULL with a primary key, like every table:
  *
  *   CREATE DOMAIN "<schema>"."__ledger_file_name" AS text COLLATE pg_catalog.pg_c_utf8
  *     CONSTRAINT "check" CHECK (VALUE IS NULL OR (octet_length(VALUE) <= 255) IS TRUE)
  *   CREATE TABLE "<schema>"."<ledger>" (
  *     "folder" "<schema>"."__ledger_file_name" NOT NULL,     -- <timestamp>_<name>
- *     "ordinal" integer NOT NULL,                             -- 0 for the folder, NN for the file NN-<phase>.sql
- *     "file" "<schema>"."__ledger_file_name" NOT NULL,       -- meta.json for the folder, else the file's name
  *     "source" "<schema>"."__sha256" NOT NULL,               -- the folder's source snapshot fingerprint
  *     "target" "<schema>"."__sha256" NOT NULL,               -- the folder's target snapshot fingerprint
  *     "files" integer NOT NULL,                               -- how many SQL files the folder holds
- *     "digest" "<schema>"."__sha256" NOT NULL,               -- SHA-256 of the applied text
- *     CONSTRAINT "<ledger key>" PRIMARY KEY ("folder", "ordinal"),
- *     CONSTRAINT "<ledger check of ordinal>" CHECK (("ordinal" >= 0) IS TRUE),
+ *     "meta" "<schema>"."__sha256" NOT NULL,                 -- SHA-256 of the folder's meta.json
+ *     CONSTRAINT "<ledger key>" PRIMARY KEY ("folder"),
  *     CONSTRAINT "<ledger check of files>" CHECK (("files" >= 0) IS TRUE)
  *   )
  *
  * Each name, a folder's or a file's, is of the ledger's file name domain (fileNameDomainDdl), at most a file name's
  * bytes, so no row of the ledger passes TOAST_TUPLE_THRESHOLD. Each digest, a snapshot's fingerprint or a text's, is its
- * 32 bytes under the installation's digest domain (`digestColumn`), written from the hex the shell holds it in and read
- * back as that hex (sql/build.ts digestOfHex, hexOfDigest).
+ * 32 bytes under the installation's digest domain (ColumnKind `digest`).
  *
- * The ledger holds a folder row (ordinal 0) plus one row per file, and a file's row is inserted inside that file's own
- * transaction, after its statements, so a file is recorded exactly when its effects committed. The folder row is
- * inserted, if absent, in the transaction of the folder's first file (ON CONFLICT DO NOTHING), or alone for a folder
- * with no file, such as an untouched custom migration. A no-transaction file runs each statement alone
- * and its row is inserted in a transaction of its own once the last statement succeeded, so a failure reruns the whole
- * file, which its drafted statements make safe. A folder is applied once every one of its files has a
- * row; the latest applied folder's target is the database's snapshot, and a folder whose source is not
- * that fingerprint fails before any statement runs.
+ * A folder's row is inserted, if absent, in the transaction of the folder's first file (ON CONFLICT DO NOTHING), or
+ * alone for a folder with no file, such as an untouched custom migration, and a file's row in its files (filesTable)
+ * inside that file's own transaction, after its statements, so a file is recorded exactly when its effects committed.
+ * A no-transaction file runs each statement alone and its row is inserted in a transaction of its own once the last
+ * statement succeeded, so a failure reruns the whole file, which its drafted statements make safe. A folder is applied
+ * once every one of its files has a row; the latest applied folder's target is the database's snapshot, and a folder
+ * whose source is not that fingerprint fails before any statement runs.
  *
- * Every row of a folder carries the folder's facts: its source and target and its file count. A row is never deleted,
- * and only one write updates rows: a partial folder resumed under a redraft (deploy/ledger/decide.ts) takes the
- * redraft's target on every row and its meta.json's digest on the folder row, in the transaction of the file it resumes
- * at (redraftFolder), so the ledger records the redraft exactly when that file committed.
+ * A row is never deleted, and only one write updates one: a partial folder resumed under a redraft
+ * (deploy/ledger/decide.ts) takes the redraft's target and its meta.json's digest, in the transaction of the file it
+ * resumes at (redraftFolder), so the ledger records the redraft exactly when that file committed.
  *
  * The ledger is created by the first migration of its schema: the drafted Setup file creates the schema and the
  * ledger, so the first file's row can be recorded in the same transaction. Before that the database holds
  * the schema's empty snapshot (`emptySnapshot`). Its PUBLIC privileges are revoked at once, and every
- * login holds SELECT on it, granted in Publish beside its other grants: the privilege LOCK ... IN ACCESS SHARE MODE
- * needs, which the fence (see `snapshotGuardDdl`) takes as the login, before any role is entered. */
+ * login holds SELECT on its folders, granted in Publish beside its other grants: the privilege LOCK ... IN ACCESS SHARE
+ * MODE needs, which the fence (see `snapshotGuardDdl`) takes as the login, before any role is entered. */
 export const ledgerTable = (schema: string): CreateTable => ({
 	kind: "createTable",
 	table: ledgerName(schema),
-	columns: mapNonEmpty(ledgerColumns, (c) => ledgerColumn(schema, c)),
+	columns: columnDefs(schema, ledgerFolderColumns),
 	primaryKey: {
 		kind: "primaryKey",
 		name: identifierOf(identity.ledgerKey()),
-		columns: [
-			{ column: "folder", withoutOverlaps: false },
-			{ column: "ordinal", withoutOverlaps: false }
-		]
+		columns: [{ column: "folder", withoutOverlaps: false }]
 	},
 	secondary: [
-		{
-			kind: "check",
-			name: identifierOf(identity.ledgerCheck("ordinal")),
-			predicate: ge(tableCol("ordinal"), lit.int(0n, types.integer))
-		},
 		{
 			kind: "check",
 			name: identifierOf(identity.ledgerCheck("files")),
@@ -288,12 +308,81 @@ export const ledgerTable = (schema: string): CreateTable => ({
 	]
 })
 
-/** One of grizzle's bookkeeping tables, `create`, as an object of a snapshot manifest (its identity the table it
- * creates), in Setup, PUBLIC holding nothing on it, the enforcement of `of`. */
-const bookkeepingObject = (create: CreateTable, of: string): PhysicalObject<SqlStatement> => ({
+/**
+ * The migrations ledger's files `<schema>.<ledger files>` (identity.ledgerFiles), beside its folders (ledgerTable): one
+ * row for each file of a folder that completed, every column NOT NULL with a primary key, like every table:
+ *
+ *   CREATE TABLE "<schema>"."<ledger files>" (
+ *     "folder" "<schema>"."__ledger_file_name" NOT NULL,     -- the file's folder
+ *     "ordinal" integer NOT NULL,                             -- NN of the file NN-<words>.sql
+ *     "file" "<schema>"."__ledger_file_name" NOT NULL,       -- the file's name
+ *     "digest" "<schema>"."__sha256" NOT NULL,               -- SHA-256 of the applied text
+ *     CONSTRAINT "<ledger files key>" PRIMARY KEY ("folder", "ordinal"),
+ *     CONSTRAINT "<ledger files check of ordinal>" CHECK (("ordinal" >= 1) IS TRUE)
+ *   )
+ *   ALTER TABLE "<schema>"."<ledger files>" ADD CONSTRAINT "<ledger files folder>"
+ *     FOREIGN KEY ("folder") REFERENCES "<schema>"."<ledger>" ("folder")
+ *
+ * A file's ordinal is one a migration's layout names (deploy/render/folder.ts fileOrdinal), 1 to int4Max. Each row's
+ * folder is a row of the ledger's folders, whose facts, its source, target and file count, no file's row repeats. Its
+ * PUBLIC privileges are revoked at once; no login holds a privilege on it, since no Db reads it, and the fence takes the
+ * folders' lock alone.
+ */
+const filesTable = (schema: string): CreateTable => ({
+	kind: "createTable",
+	table: filesName(schema),
+	columns: columnDefs(schema, ledgerFileColumns),
+	primaryKey: {
+		kind: "primaryKey",
+		name: identifierOf(identity.ledgerFilesKey()),
+		columns: [
+			{ column: "folder", withoutOverlaps: false },
+			{ column: "ordinal", withoutOverlaps: false }
+		]
+	},
+	secondary: [
+		{
+			kind: "check",
+			name: identifierOf(identity.ledgerFilesCheck("ordinal")),
+			predicate: ge(tableCol("ordinal"), lit.int(1n, types.integer))
+		}
+	]
+})
+
+/** The foreign key `name` of the table `of` of `schema`: its `folder` is a folder of the ledger (ledgerTable). */
+const folderReference = (schema: string, of: ObjectName, name: string): AlterTable => ({
+	kind: "alterTable",
+	table: of,
+	actions: [
+		{
+			kind: "addConstraint",
+			constraint: {
+				kind: "foreignKey",
+				name,
+				columns: [{ column: "folder", period: false }],
+				references: ledgerName(schema),
+				referencedColumns: [{ column: "folder", period: false }],
+				deferrable: undefined
+			},
+			notValid: false
+		}
+	]
+})
+
+/** One of grizzle's bookkeeping tables, `create` with its foreign keys `references`, as an object of a snapshot manifest
+ * (its identity the table it creates), in Setup, PUBLIC holding nothing on it, the enforcement of `of`. */
+const bookkeepingObject = (
+	create: CreateTable,
+	references: ReadonlyArray<AlterTable>,
+	of: string
+): PhysicalObject<SqlStatement> => ({
 	kind: "ledger",
 	ident: objectIdent("table", create.table),
-	ddl: [create, revokedFromPublic(["ALL"], { kind: "TABLE", names: [create.table] })],
+	ddl: [
+		create,
+		...references,
+		revokedFromPublic(["ALL"], { kind: "TABLE", names: [create.table] })
+	],
 	reasons: [{ kind: "enforcement", of }],
 	state: "needed",
 	phase: "setup"
@@ -327,18 +416,6 @@ export const fileNameDomainObject = (schema: string): PhysicalObject<SqlStatemen
 export const fileNameDomainRevoke = (schema: string): SqlStatement =>
 	revokedFromPublic(["ALL"], { kind: "DOMAIN", names: [fileNameDomainName(schema)] })
 
-/** The drift check's proofs' columns in table order: the proof rows statement's columns c1 to c3. */
-export const proofColumns = ["object", "ddl", "description"] as const
-
-/** The proofs' digest columns: each a SHA-256 digest of 32 bytes, read and written as its hex. */
-const proofDigests = ["ddl", "description"] as const satisfies ReadonlyArray<
-	(typeof proofColumns)[number]
->
-
-/** Whether a proofs column is a digest's (proofDigests). */
-const isProofDigest = (c: (typeof proofColumns)[number]): boolean =>
-	proofDigests.some((d) => d === c)
-
 /**
  * The drift check's proofs `<schema>.<proofs>` (identity.proofs), beside the ledger: one row for each object of the
  * installation PostgreSQL describes, as the last drift check of a migrate that found no drift left it (adapter/admission
@@ -351,8 +428,8 @@ const isProofDigest = (c: (typeof proofColumns)[number]): boolean =>
  *     CONSTRAINT "<proofs key>" PRIMARY KEY ("object")
  *   )
  *
- * Each digest is its 32 bytes under the installation's digest domain (`digestColumn`), written from the hex the drift
- * check holds it in and read back as that hex.
+ * Each digest is its 32 bytes under the installation's digest domain (ColumnKind `digest`), written from the hex the
+ * drift check holds it in and read back as that hex.
  *
  * A row is a fact about the server, never about the installation's state: the description PostgreSQL gives the object
  * its proof digest names, which digests the object's recorded statements, what it depends on and everything else a
@@ -366,7 +443,7 @@ const isProofDigest = (c: (typeof proofColumns)[number]): boolean =>
 const proofsTable = (schema: string): CreateTable => ({
 	kind: "createTable",
 	table: proofsName(schema),
-	columns: mapNonEmpty(proofColumns, (c) => (isProofDigest(c) ? digestColumn(schema, c) : text(c))),
+	columns: columnDefs(schema, proofColumns),
 	primaryKey: {
 		kind: "primaryKey",
 		name: identifierOf(identity.proofsKey()),
@@ -400,14 +477,16 @@ const headColumn = (schema: string, c: LedgerHeadColumn): ColumnDef => ({
  *     CONSTRAINT "<head key>" PRIMARY KEY ("head"),
  *     CONSTRAINT "<head check>" CHECK (("head") IS TRUE)
  *   )
+ *   ALTER TABLE "<schema>"."<ledger head>" ADD CONSTRAINT "<ledger head folder>"
+ *     FOREIGN KEY ("folder") REFERENCES "<schema>"."<ledger>" ("folder")
  *
- * The apply runner writes it in every transaction that records a row of the ledger, the folder's row alone or a file's
- * (recordHead): the folder that transaction records, its target, and whether the ordinal it records is the folder's
- * last, so the head is the rule of the rows the transaction commits (ledgerState): only the latest folder can be
- * partial, since the runner records folders in name order and each whole before the next. So a Db's guard reads one
- * row of one page, whatever the ledger holds. No Db reads it but through the guard, which reads it as its owner, so no
- * login holds a privilege on it and no fence takes it, and the live source publishes nothing of it, the ledger's own
- * rows saying what a migration did. Its PUBLIC privileges are revoked at once.
+ * The apply runner writes it in every transaction that records a row of the ledger, a folder's or a file's
+ * (recordHead): the folder that transaction records, its target, and whether the ledger then records every file of it,
+ * so the head is the rule of the rows the transaction commits (ledgerState): only the latest folder can be partial,
+ * since the runner records folders in name order and each whole before the next. So a Db's guard reads one row of one
+ * page, whatever the ledger holds. No Db reads it but through the guard, which reads it as its owner, so no login holds
+ * a privilege on it and no fence takes it, and the live source publishes nothing of it, the ledger's own rows saying
+ * what a migration did. Its PUBLIC privileges are revoked at once.
  */
 export const headTable = (schema: string): CreateTable => ({
 	kind: "createTable",
@@ -428,38 +507,53 @@ export const headTable = (schema: string): CreateTable => ({
 })
 
 /**
- * One of grizzle's bookkeeping tables: its table's name, in whatever schema the installation is, and in a schema its
- * CREATE TABLE, with its key, and its object of a snapshot manifest (the table and its PUBLIC revoke).
+ * One of grizzle's bookkeeping tables: its table's name, in whatever schema the installation is, and its object of a
+ * snapshot manifest in a schema (its CREATE TABLE with its key, its foreign keys and its PUBLIC revoke).
  */
 export interface BookkeepingTable {
 	readonly name: string
-	readonly table: (schema: string) => CreateTable
 	readonly object: (schema: string) => PhysicalObject<SqlStatement>
 }
 
-/** The bookkeeping table named `name`, `created` in a schema, its object that table's (bookkeepingObject), the
- * enforcement of `of`. */
+/** The bookkeeping table named `name`, `created` in a schema with its foreign keys `references` there, its object
+ * theirs (bookkeepingObject), the enforcement of `of`. */
 const bookkeepingTable = (
 	name: string,
 	created: (schema: string) => CreateTable,
+	references: (schema: string) => ReadonlyArray<AlterTable>,
 	of: string
 ): BookkeepingTable => ({
 	name,
-	table: created,
-	object: (schema) => bookkeepingObject(created(schema), of)
+	object: (schema) => bookkeepingObject(created(schema), references(schema), of)
 })
 
 /**
  * grizzle's bookkeeping tables, the deployment's own beside an installation's tables, which no schema declares and only
- * a migration makes: the migrations ledger, its head and the drift check's proofs, each created in Setup right after
- * the digest domain. The one roster of them: the snapshot creates each (snapshot/build.ts
- * targetState), and whatever reads an installation's catalog sets each aside by it, so a bookkeeping table is one
- * entry here. What the ledger alone is (every login reads it, the live source publishes it) is the ledger's.
+ * a migration makes: the migrations ledger's folders, its files and its head, each of the latter two's folder one of
+ * the folders, and the drift check's proofs, each created in Setup right after the digest domain. The one roster of
+ * them: the snapshot creates each (snapshot/build.ts targetState), and whatever reads an installation's catalog sets
+ * each aside by it, so a bookkeeping table is one entry here. What the ledger alone is (every login reads its folders,
+ * the live source publishes its folders and files) is the ledger's.
  */
 export const bookkeepingTables: NonEmptyReadonlyArray<BookkeepingTable> = [
-	bookkeepingTable(ledgerTableName, ledgerTable, "the migrations ledger"),
-	bookkeepingTable(ledgerHeadTableName, headTable, "the migrations ledger's head"),
-	bookkeepingTable(proofsTableName, proofsTable, "the drift check's proofs")
+	bookkeepingTable(ledgerTableName, ledgerTable, () => [], "the migrations ledger"),
+	bookkeepingTable(
+		ledgerFilesTableName,
+		filesTable,
+		(schema) => [
+			folderReference(schema, filesName(schema), identifierOf(identity.ledgerFilesFolder()))
+		],
+		"the migrations ledger's files"
+	),
+	bookkeepingTable(
+		ledgerHeadTableName,
+		headTable,
+		(schema) => [
+			folderReference(schema, headName(schema), identifierOf(identity.ledgerHeadFolder()))
+		],
+		"the migrations ledger's head"
+	),
+	bookkeepingTable(proofsTableName, proofsTable, () => [], "the drift check's proofs")
 ]
 
 /** SELECT on the ledger for every login's role, in Publish, the grantees in the order given (login name order); none
@@ -489,12 +583,12 @@ export const ledgerPrivilegesObject = (
 
 /**
  * The installation's live source's publication, read (deploy/snapshot/objects.ts installed): its one CREATE
- * PUBLICATION (physical/ddl/live.ts), with the ledger among the tables it publishes, whole, after its footprint tables.
- * Each file of a migration and each folder inserts its row in its own transaction, so the leader decodes every
- * migration applied, a folder of no file among them, and ends every watch as stale. The ledger's primary key is its
- * replica identity: migrate deletes no row of it, and updates rows only to resume a folder under a redraft
- * (redraftFolder), in the transaction of a file whose row it inserts too, a change of the ledger the leader reads as a
- * migration like any other.
+ * PUBLICATION (physical/ddl/live.ts), with the ledger's folders and files (physical/ddl/ledger.ts
+ * ledgerPublishedTables) among the tables it publishes, whole, after its footprint tables. Each file of a migration
+ * inserts its row in its own transaction, and a folder of no file its folder's row in one, so the leader decodes every
+ * migration applied and ends every watch as stale. Each table's primary key is its replica identity: migrate deletes
+ * no row of either, and updates a folder's row only to resume it under a redraft (redraftFolder), in the transaction of
+ * a file whose row it inserts too, a change of the ledger the leader reads as a migration like any other.
  */
 export const ledgerPublished = (
 	schema: string,
@@ -504,7 +598,13 @@ export const ledgerPublished = (
 	ddl: [
 		{
 			...create,
-			tables: [...create.tables, { table: ledgerName(schema), columns: { kind: "whole" } }]
+			tables: [
+				...create.tables,
+				...ledgerPublishedTables.map((name): PublishedTable => ({
+					table: objectName(schema, name),
+					columns: { kind: "whole" }
+				}))
+			]
 		}
 	]
 })
@@ -513,45 +613,22 @@ const emitted = (statement: SqlStatement): EmittedSql => {
 	return unwrap(emit(statement, emptyNameMap, costChosen))
 }
 
-/** The INSERT of a ledger row: a folder's row (ordinal 0, file meta.json), if absent; or a file's. */
-const insertRow = (schema: string, row: "folder" | "file"): Insert => {
-	let n = 0
-	const next = (type: typeof types.text) => param(++n, type)
-	const digest = () => digestParam(++n)
-	const values: NonEmptyReadonlyArray<Expr> =
-		row === "folder"
-			? [
-					next(types.text),
-					lit.int(BigInt(folderOrdinal), types.integer),
-					lit.text(folderFile, types.text),
-					digest(),
-					digest(),
-					next(types.integer),
-					digest()
-				]
-			: [
-					next(types.text),
-					next(types.integer),
-					next(types.text),
-					digest(),
-					digest(),
-					next(types.integer),
-					digest()
-				]
-	return {
-		kind: "insert",
-		with: undefined,
-		table: ledgerName(schema),
-		alias: undefined,
-		columns: [...ledgerColumns],
-		source: { kind: "values", rows: [values] },
-		onConflict:
-			row === "folder"
-				? { kind: "columns", columns: ["folder", "ordinal"], action: { kind: "doNothing" } }
-				: undefined,
-		returning: []
-	}
-}
+/** The INSERT of one row of `columns` into `into`, $1 to $n in table order (parameterRow), `onConflict` its handling of
+ * a key it repeats. */
+const insertRow = <C extends string>(
+	into: ObjectName,
+	columns: BookkeepingColumns<C>,
+	onConflict: Insert["onConflict"]
+): Insert => ({
+	kind: "insert",
+	with: undefined,
+	table: into,
+	alias: undefined,
+	columns: [...columns.order],
+	source: { kind: "values", rows: [parameterRow(columns)] },
+	onConflict,
+	returning: []
+})
 
 /**
  * The statements the apply runner sends in a file's transaction besides the file's own (adapter/migrate/apply.ts
@@ -562,21 +639,22 @@ export interface RunnerStatements<S> {
 	/** The lock a migration's transaction takes after its advice, before any statement of its file: the ledger's ACCESS
 	 * EXCLUSIVE. */
 	readonly exclusive: S
-	/** INSERT the folder row if absent: $1 folder, $2 source, $3 target, $4 files, $5 digest of meta.json. */
+	/** INSERT the folder's row if absent: $1 folder, $2 source, $3 target, $4 files, $5 digest of meta.json
+	 * (ledgerFolderColumns). */
 	readonly recordFolder: S
-	/** INSERT a file row: $1 folder, $2 ordinal, $3 file, $4 source, $5 target, $6 files, $7 digest of the file. */
+	/** INSERT a file's row: $1 folder, $2 ordinal, $3 file, $4 digest of the file (ledgerFileColumns). */
 	readonly recordFile: S
 	/**
-	 * UPDATE the rows of a folder resumed under a redraft (deploy/ledger/decide.ts Redraft), in the transaction of the
-	 * file it resumes at: every row of the folder $1 takes the redraft's target $2, and its folder row the digest $3 of
-	 * the redraft's meta.json.
+	 * UPDATE the row of a folder resumed under a redraft (deploy/ledger/decide.ts Redraft), in the transaction of the
+	 * file it resumes at: the folder $1 takes the redraft's target $2 and the digest $3 of the redraft's meta.json.
 	 */
 	readonly redraftFolder: S
 	/**
 	 * The ledger's head as the transaction that records a row of the folder $1 leaves it (headTable), its one row
-	 * inserted or replaced: the folder $1, its target $2, complete where $3, the ordinal the transaction records, is $4,
-	 * the folder's last: its last file's, or the folder row's of a folder of no file, never its file count, since a
-	 * reviewer's file may skip ordinals. Every transaction that records a row of the ledger runs it last.
+	 * inserted or replaced: the folder $1, its target $2, complete where $3, how many of the folder's files the ledger
+	 * records once the transaction commits, is $4, the folder's file count: none, of the folder's row alone, or the
+	 * files before the one it records and that one, since the runner records a folder's files in their order. Every
+	 * transaction that records a row of the ledger runs it last.
 	 */
 	readonly recordHead: S
 }
@@ -584,8 +662,10 @@ export interface RunnerStatements<S> {
 /** The statements the apply runner, admission and every Db transaction run against a schema's ledger: the runner's
  * (RunnerStatements), and the rest. */
 export interface LedgerStatements extends RunnerStatements<EmittedSql> {
-	/** Every row as its seven columns in ledgerColumns order, the integers as text, by folder and ordinal. */
-	readonly rows: EmittedSql
+	/** Every folder's row as its columns in ledgerFolderColumns order, each as its text, by folder. */
+	readonly folders: EmittedSql
+	/** Every file's row as its columns in ledgerFileColumns order, each as its text, by folder and ordinal. */
+	readonly files: EmittedSql
 	/** The fence a Db transaction and admission take first (see `snapshotGuardDdl`): the ledger's ACCESS SHARE lock, NOWAIT. */
 	readonly fence: EmittedSql
 	/**
@@ -620,7 +700,7 @@ const ledgerLock = (
 	wait
 })
 
-/** The rows of the folder $1 re-recorded under a redraft (LedgerStatements.redraftFolder). */
+/** The row of the folder $1 re-recorded under a redraft (LedgerStatements.redraftFolder). */
 const redraftUpdate = (schema: string): Update => {
 	const ledger = ledgerTableName
 	return {
@@ -628,32 +708,28 @@ const redraftUpdate = (schema: string): Update => {
 		with: undefined,
 		table: ledgerName(schema),
 		alias: ledger,
-		/** The ledger table generates no column (physical/ddl/ledger.ts). */
+		/** The ledger's folders generate no column (ledgerTable). */
 		set: assignments(ungenerated, ledger, [
 			{ column: "target", value: digestParam(2) },
-			{
-				column: "digest",
-				value: {
-					kind: "case",
-					operand: undefined,
-					whens: [
-						{
-							when: eq(col(ledger, "ordinal"), lit.int(BigInt(folderOrdinal), types.integer)),
-							result: digestParam(3)
-						}
-					],
-					else: col(ledger, "digest")
-				}
-			}
+			{ column: "meta", value: digestParam(3) }
 		]),
 		from: [],
 		where: eq(col(ledger, "folder"), param(1, types.text)),
 		returning: [],
-		region: { kind: "rows", of: "the ledger's rows of the folder $1" }
+		region: { kind: "rows", of: "the ledger's row of the folder $1" }
 	}
 }
 
-/** The ledger's head's one row inserted or replaced (LedgerStatements.recordHead). */
+/** Each column of the ledger's head as the transaction recording a row of the folder $1 writes it (recordHead). */
+const headValues: { readonly [C in LedgerHeadColumn]: Expr } = {
+	head: lit.bool(true),
+	folder: param(1, types.text),
+	target: digestParam(2),
+	complete: eq(param(3, types.integer), param(4, types.integer))
+}
+
+/** The ledger's head's one row inserted or replaced (LedgerStatements.recordHead), every column past its key
+ * (physical/ddl/ledger.ts ledgerHeadValueColumns) replaced. */
 const recordHead = (schema: string): Insert => {
 	const head = ledgerHeadTableName
 	const excluded = (column: string): Expr => ({ kind: "excluded", column })
@@ -663,27 +739,17 @@ const recordHead = (schema: string): Insert => {
 		table: headName(schema),
 		alias: head,
 		columns: [...ledgerHeadColumns],
-		source: {
-			kind: "values",
-			rows: [
-				[
-					lit.bool(true),
-					param(1, types.text),
-					digestParam(2),
-					eq(param(3, types.integer), param(4, types.integer))
-				]
-			]
-		},
+		source: { kind: "values", rows: [mapNonEmpty(ledgerHeadColumns, (c) => headValues[c])] },
 		onConflict: {
 			kind: "columns",
 			columns: ["head"],
 			action: {
 				kind: "doUpdate",
-				set: assignments(ungenerated, head, [
-					{ column: "folder", value: excluded("folder") },
-					{ column: "target", value: excluded("target") },
-					{ column: "complete", value: excluded("complete") }
-				]),
+				set: assignments(
+					ungenerated,
+					head,
+					mapNonEmpty(ledgerHeadValueColumns, (column) => ({ column, value: excluded(column) }))
+				),
 				where: undefined,
 				region: { kind: "rows", of: "the ledger's head" }
 			}
@@ -696,8 +762,12 @@ const recordHead = (schema: string): Insert => {
  * file's rows, a redraft's re-record of its folder, and the ledger's head. */
 const runnerAst = (schema: string): RunnerStatements<SqlStatement> => ({
 	exclusive: ledgerLock(schema, "ACCESS EXCLUSIVE", "wait"),
-	recordFolder: insertRow(schema, "folder"),
-	recordFile: insertRow(schema, "file"),
+	recordFolder: insertRow(ledgerName(schema), ledgerFolderColumns, {
+		kind: "columns",
+		columns: ["folder"],
+		action: { kind: "doNothing" }
+	}),
+	recordFile: insertRow(filesName(schema), ledgerFileColumns, undefined),
 	redraftFolder: redraftUpdate(schema),
 	recordHead: recordHead(schema)
 })
@@ -720,19 +790,21 @@ const runnerEmitted = (r: RunnerStatements<SqlStatement>): RunnerStatements<Emit
 	recordHead: emitted(r.recordHead)
 })
 
-/** The proofs' rows by object, each column named c1 to c3 in proofColumns order. */
-const proofRows = (schema: string): Select => {
-	const proofs = proofsTableName
+/** Every row of `columns` of the table `name`, each column as its text, c1 to cn in table order, by `by`. */
+const rowsRead = <C extends string>(
+	name: ObjectName,
+	columns: BookkeepingColumns<C>,
+	by: NonEmptyReadonlyArray<C>
+): Select => {
+	const alias = name.name
 	return {
 		...provedSelect(
 			"keyed",
-			proofColumns.map((c, i) =>
-				targetAs(isProofDigest(c) ? hexOfDigest(col(proofs, c)) : col(proofs, c), `c${i + 1}`)
-			),
-			[table(schema, proofsTableName, proofs)],
+			readColumns(columns, alias),
+			[table(name.schema, name.name, alias)],
 			undefined
 		),
-		orderBy: [asc(col(proofs, "object"))]
+		orderBy: by.map((c) => asc(col(alias, c)))
 	}
 }
 
@@ -773,13 +845,14 @@ const clearProofs = (schema: string): Delete => ({
 	returning: []
 })
 
-/** The proofs' rows inserted from three text arrays, $1 to $3 in proofColumns order, read in lockstep. */
+/** The proofs' rows inserted from three text arrays, $1 to $3 in proofColumns order, read in lockstep, each element
+ * read as its column's value (KindOfColumn `fromText`). */
 const recordProofs = (schema: string): Insert => {
 	const a1 = "a1"
 	const source = arrays(
 		{
 			kind: "columns",
-			columns: mapNonEmpty(proofColumns, (name, i) => ({
+			columns: mapNonEmpty(proofColumns.order, (name, i) => ({
 				definition: { name, type: types.text, collation: cUtf8Collation },
 				array: { placeholder: "value", number: i + 1 },
 				check: { kind: "base" }
@@ -793,13 +866,13 @@ const recordProofs = (schema: string): Insert => {
 		with: undefined,
 		table: proofsName(schema),
 		alias: undefined,
-		columns: [...proofColumns],
+		columns: [...proofColumns.order],
 		source: {
 			kind: "query",
 			query: provedSelect(
 				"input",
-				proofColumns.map((c) =>
-					targetAs(isProofDigest(c) ? digestOfHex(col(a1, c)) : col(a1, c), c)
+				proofColumns.order.map((c) =>
+					targetAs(columnKinds[proofColumns.kinds[c]].fromText(col(a1, c)), c)
 				),
 				[source],
 				undefined
@@ -857,31 +930,18 @@ export const enterQuery = (schema: string): Select =>
 /** The statements the apply runner, admission and every Db transaction run against a schema's ledger (LedgerStatements),
  * emitted like every other text. */
 export const ledgerStatements = (schema: string): Result.Result<LedgerStatements, CompileError> =>
-	catchRefusal(() => {
-		const name = ledgerName(schema)
-		const ledger = name.name
-		const rows: Select = {
-			...provedSelect(
-				"keyed",
-				ledgerColumns.map((c, i) => targetAs(ledgerText(c, col(ledger, c)), `c${i + 1}`)),
-				[table(name.schema, name.name, ledger)],
-				undefined
-			),
-			orderBy: [asc(col(ledger, "folder")), asc(col(ledger, "ordinal"))]
-		}
-		const enter = enterQuery(schema)
-		return {
-			...runnerEmitted(runnerAst(schema)),
-			rows: emitted(rows),
-			fence: emitted(ledgerLock(schema, "ACCESS SHARE", "nowait")),
-			advise: emitted(
-				provedSelect("oneRow", [targetAs(localSetting(adviceSettingName, 1), "c1")], [], undefined)
-			),
-			guard: emitted(provedSelect("oneRow", [targetAs(guardCall(schema), "c1")], [], undefined)),
-			seal: emitted(sealQuery(schema)),
-			enter: emitted(enter)
-		}
-	})
+	catchRefusal(() => ({
+		...runnerEmitted(runnerAst(schema)),
+		folders: emitted(rowsRead(ledgerName(schema), ledgerFolderColumns, ["folder"])),
+		files: emitted(rowsRead(filesName(schema), ledgerFileColumns, ["folder", "ordinal"])),
+		fence: emitted(ledgerLock(schema, "ACCESS SHARE", "nowait")),
+		advise: emitted(
+			provedSelect("oneRow", [targetAs(localSetting(adviceSettingName, 1), "c1")], [], undefined)
+		),
+		guard: emitted(provedSelect("oneRow", [targetAs(guardCall(schema), "c1")], [], undefined)),
+		seal: emitted(sealQuery(schema)),
+		enter: emitted(enterQuery(schema))
+	}))
 
 /** The statements the drift check reads and migrate writes the drift check's proofs by (proofsTable), emitted like every
  * other text; no Db and no admission runs one. */
@@ -905,126 +965,144 @@ export interface ProofStatements {
 /** The statements of `schema`'s proofs. */
 export const proofStatements = (schema: string): Result.Result<ProofStatements, CompileError> =>
 	catchRefusal(() => ({
-		rows: emitted(proofRows(schema)),
+		rows: emitted(rowsRead(proofsName(schema), proofColumns, ["object"])),
 		held: emitted(proofHeld(schema)),
 		clear: emitted(clearProofs(schema)),
 		record: emitted(recordProofs(schema))
 	}))
 
-/** One ledger row, as the shell converts the rows statement's row: the ledger is grizzle's own table, written only by
- * the apply runner's records, so every text is nonempty and every integer at least zero as written, and read back
- * without a check. */
-export interface LedgerRow {
-	readonly folder: string
-	readonly ordinal: number
-	readonly file: string
-	readonly source: SchemaFingerprint
-	readonly target: SchemaFingerprint
-	readonly files: number
-	readonly digest: string
-}
-
-/** A recorded file row: the SQL file of its ordinal that completed, and the digest of the text that ran. */
-interface RecordedFile {
-	readonly ordinal: number
-	readonly file: string
-	readonly digest: string
-}
-
-/** A folder the ledger records: the fingerprints and file count its folder row states, the digest of the meta.json its
- * folder row records, and its file rows by ordinal, the files that completed: what an apply compares the folder's texts
- * with, so an applied file edited afterwards is refused. */
-export interface RecordedFolder {
+/** A folder's row of the ledger, as the shell converts the rows statement's `folders` row: the ledger is grizzle's own
+ * table, written only by the apply runner's records, so every text is nonempty and every integer at least zero as
+ * written, and read back without a check. */
+export interface LedgerFolderRow {
 	readonly folder: string
 	readonly source: SchemaFingerprint
 	readonly target: SchemaFingerprint
 	readonly files: number
 	readonly meta: string
+}
+
+/** A file's row of the ledger, as the shell converts the rows statement's `files` row, read back without a check as a
+ * folder's row is (LedgerFolderRow): the SQL file of its ordinal that completed, and the digest of the text that ran. */
+export interface LedgerFileRow {
+	readonly folder: string
+	readonly ordinal: number
+	readonly file: string
+	readonly digest: string
+}
+
+/** A recorded file: the SQL file of its ordinal that completed, and the digest of the text that ran. */
+export interface RecordedFile {
+	readonly ordinal: number
+	readonly file: string
+	readonly digest: string
+}
+
+/** What the ledger records of a folder, complete or partial: its fingerprints, the digest of its meta.json, and its
+ * files that completed by ordinal, what an apply compares the folder's texts with, so an applied file edited afterwards
+ * is refused. */
+interface FolderFacts {
+	readonly folder: string
+	readonly source: SchemaFingerprint
+	readonly target: SchemaFingerprint
+	readonly meta: string
 	readonly completed: ReadonlyArray<RecordedFile>
 }
 
-/** The ledger as an apply reads it: the folders every file of which completed, and the one folder a failed apply left
- * with some files completed and some not, which sorts after every complete one. */
-export interface LedgerState {
-	/** The latest complete folder's target, or the schema's empty snapshot when no folder completed. */
-	readonly latest: SchemaFingerprint
-	/** In name order. */
-	readonly complete: ReadonlyArray<RecordedFolder>
-	/** The one a rerun resumes, none when every recorded folder completed. */
-	readonly partial: RecordedFolder | undefined
+/** A folder every file of which completed (FolderFacts). */
+export interface CompleteFolder extends FolderFacts {
+	readonly kind: "complete"
 }
 
-/** The ordinals of a recorded folder's files that completed. */
-export const completedFiles = (f: RecordedFolder): ReadonlyArray<number> =>
-	f.completed.map((r) => r.ordinal)
+/** The folder a failed apply left with fewer of its files completed than it holds, `files` (FolderFacts): the one a
+ * rerun resumes. */
+export interface PartialFolder extends FolderFacts {
+	readonly kind: "partial"
+	readonly files: number
+}
 
-/** Folders by name, in code point order. */
-const byName = ([a]: readonly [string, unknown], [b]: readonly [string, unknown]): number =>
-	compareCodePoints(a, b)
+/** The ledger as an apply reads it: the folders every file of which completed, in name order, and the latest one's
+ * target, or the schema's empty snapshot when none did; and, `partial`, the one folder a failed apply left with some
+ * files completed and some not, which sorts after every complete one. */
+export type LedgerState =
+	| {
+			readonly kind: "complete"
+			readonly latest: SchemaFingerprint
+			readonly complete: ReadonlyArray<CompleteFolder>
+	  }
+	| {
+			readonly kind: "partial"
+			readonly latest: SchemaFingerprint
+			readonly complete: ReadonlyArray<CompleteFolder>
+			readonly partial: PartialFolder
+	  }
 
-/** The ledger's state: which folders completed, the database's latest target, and the partial folder if any. A
- * partial folder that is not the last one, two partial folders, or file rows without their folder row are damage no
- * apply leaves behind, refused as MalformedArtifact. */
+/** Rows by their folder's name, in code point order. */
+const byFolder = (a: { readonly folder: string }, b: { readonly folder: string }): number =>
+	compareCodePoints(a.folder, b.folder)
+
+/** The ledger's state from its folders' and its files' rows: which folders completed, the database's latest target,
+ * and the partial folder if any. The tables' keys hold one row of each folder and of each file of it, its files'
+ * foreign key a row of each file's folder. A folder whose source is not the target of the complete folder before it (the
+ * empty snapshot's for the first), one that records more files than it holds, or a partial folder that another folder
+ * follows, is damage no apply leaves behind, refused as MalformedArtifact. */
 export const ledgerState = (
-	rows: ReadonlyArray<LedgerRow>,
+	folders: ReadonlyArray<LedgerFolderRow>,
+	files: ReadonlyArray<LedgerFileRow>,
 	empty: SchemaFingerprint
 ): Result.Result<LedgerState, CompileError> =>
 	catchRefusal(() => {
-		const byFolder = new Map<string, Array<LedgerRow>>()
-		for (const r of rows) {
-			const list = byFolder.getOrInsertComputed(r.folder, () => [])
-			list.push(r)
-		}
-		const complete: Array<RecordedFolder> = []
-		let partial: RecordedFolder | undefined
-		for (const [name, list] of [...byFolder.entries()].toSorted(byName)) {
-			const head = list.find((r) => r.ordinal === folderOrdinal)
-			if (head === undefined) {
-				throw new Refusal(malformedArtifact("ledger", [name], "the folder row of the folder"))
-			}
-			if (
-				list.some(
-					(r) => r.source !== head.source || r.target !== head.target || r.files !== head.files
-				)
-			) {
+		const filesOf = Map.groupBy(files, (f) => f.folder)
+		const complete: Array<CompleteFolder> = []
+		const sorted = folders.toSorted(byFolder)
+		for (const [at, row] of sorted.entries()) {
+			const latest = complete.at(-1)?.target ?? empty
+			if (row.source !== latest) {
 				throw new Refusal(
 					malformedArtifact(
 						"ledger",
-						[name],
-						"rows that agree on the folder's source, target and file count"
+						[row.folder],
+						"the latest complete folder's target as the folder's source, the empty snapshot's before any"
 					)
 				)
 			}
-			if (partial !== undefined) {
+			const completed = (filesOf.get(row.folder) ?? [])
+				.toSorted(mapInput(compareNumbers, (r: LedgerFileRow) => r.ordinal))
+				.map((r): RecordedFile => ({ ordinal: r.ordinal, file: r.file, digest: r.digest }))
+			const facts: FolderFacts = {
+				folder: row.folder,
+				source: row.source,
+				target: row.target,
+				meta: row.meta,
+				completed
+			}
+			if (completed.length > row.files) {
 				throw new Refusal(
 					malformedArtifact(
 						"ledger",
-						[partial.folder],
-						"the partially applied folder as the last one, and at most one of them"
+						[row.folder],
+						"at most as many recorded files as the folder holds"
 					)
 				)
 			}
-			const folder: RecordedFolder = {
-				folder: name,
-				source: head.source,
-				target: head.target,
-				files: head.files,
-				meta: head.digest,
-				completed: list
-					.filter((r) => r.ordinal !== folderOrdinal)
-					.toSorted(mapInput(compareNumbers, (r: (typeof list)[number]) => r.ordinal))
-					.map((r) => ({ ordinal: r.ordinal, file: r.file, digest: r.digest }))
+			if (completed.length < row.files) {
+				if (at + 1 < sorted.length) {
+					throw new Refusal(
+						malformedArtifact(
+							"ledger",
+							[row.folder],
+							"the partially applied folder as the last one"
+						)
+					)
+				}
+				return {
+					kind: "partial",
+					latest,
+					complete,
+					partial: { ...facts, kind: "partial", files: row.files }
+				}
 			}
-			if (completedFiles(folder).length === head.files) {
-				complete.push(folder)
-			} else {
-				partial = folder
-			}
+			complete.push({ ...facts, kind: "complete" })
 		}
-		const last = complete.at(-1)
-		return {
-			latest: last === undefined ? empty : last.target,
-			complete,
-			partial
-		}
+		return { kind: "complete", latest: complete.at(-1)?.target ?? empty, complete }
 	})

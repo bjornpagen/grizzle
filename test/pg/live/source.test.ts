@@ -35,6 +35,7 @@ import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "
 import { transactionReader } from "#adapter/live/changes.ts"
 import { decodeMessage } from "#adapter/live/pgoutput.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { ledgerPublishedTables } from "#compiler/physical/ddl/ledger.ts"
 import { notificationText } from "#compiler/plan/runtime.ts"
 import { commitLive, worldSurfaces } from "#test/support/live/calls.ts"
 import { commitStatements } from "#test/support/live/direct.ts"
@@ -149,7 +150,7 @@ export const theLiveSourceDecodesEachCommitsTransactionToExactlyItsRowsRouteKeys
 							"SELECT pg_catalog.encode(data, 'hex') FROM pg_catalog.pg_logical_slot_get_binary_changes($1::name, NULL, NULL, 'proto_version', '1', 'publication_names', $2::text)",
 							[slot, `"${publication}"`]
 						)
-						const reader = transactionReader(liveTables(live), identifierOf(identity.ledger()))
+						const reader = transactionReader(liveTables(live), ledgerPublishedTables)
 						const decoded: Array<ReadonlySet<string>> = []
 						for (const [hex] of rows) {
 							const message = decodeMessage(bytesOfHex(String(hex)))

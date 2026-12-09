@@ -96,8 +96,8 @@ export const ledgerMachine = property.explore(ledgerSpace(ledgerShape), {
 		},
 		{
 			file: "packages/engine/src/deploy/ledger/ledger.ts",
-			original: '\tdigest: "digest"\n}',
-			replacement: '\tdigest: "text"\n}',
+			original: 'file: "name", digest: "digest" }',
+			replacement: 'file: "name", digest: "text" }',
 			why: "The hex rendering restored in the ledger: a file's digest is stored as its 64 hex digits, a text, where the ledger stores its 32 bytes, so the ledger's rows read back strictly are no longer the runner's."
 		},
 		{
@@ -116,7 +116,7 @@ export const ledgerMachine = property.explore(ledgerSpace(ledgerShape), {
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",
 			original:
-				'\t\trecordOf("file", oneShotStatement(statements.recordFile.text, fileParams(folder, file))),\n\t\trecordOf("head", oneShotStatement(statements.recordHead.text, headParams(folder, file.ordinal)))\n',
+				'\t\trecordOf("file", oneShotStatement(statements.recordFile.text, fileParams(folder, file))),\n\t\trecordOf(\n\t\t\t"head",\n\t\t\toneShotStatement(\n\t\t\t\tstatements.recordHead.text,\n\t\t\t\theadParams(folder, filesBefore(folder, file) + 1)\n\t\t\t)\n\t\t)\n',
 			replacement:
 				'\t\trecordOf("file", oneShotStatement(statements.recordFile.text, fileParams(folder, file)))\n',
 			why: "A file's transaction records its row and leaves the ledger's head as it stood: a folder's files committed, the guard still reads its head unwritten or the folder before, so it refuses the Db at the target the ledger reached."
@@ -148,15 +148,15 @@ export const aFolderIsCompleteOnceItsLastFileIsRecordedWhicheverOrdinalsItsFiles
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/adapter/migrate/ledger.ts",
-				original: "\tcountParam(lastOrdinal(folder))\n]",
-				replacement: "\tcountParam(folder.files.length)\n]",
-				why: "The head's folder complete where the ordinal recorded is the folder's file count: a folder whose ordinals skip one, recorded whole, stays unfinished in the head, so the guard refuses every Db after it, the ledger reading it complete."
+				file: "packages/grizzle/src/adapter/migrate/apply.ts",
+				original: "headParams(folder, filesBefore(folder, file) + 1)",
+				replacement: "headParams(folder, file.ordinal)",
+				why: "The head counts a file's ordinal as the files the ledger records of its folder: a folder whose ordinals skip one, recorded whole, stays unfinished in the head, so the guard refuses every Db after it, the ledger reading it complete."
 			},
 			{
 				file: "packages/engine/src/deploy/ledger/ledger.ts",
-				original: "\t\t\t\t\teq(param(3, types.integer), param(4, types.integer))\n",
-				replacement: "\t\t\t\t\tlit.bool(true)\n",
+				original: "\tcomplete: eq(param(3, types.integer), param(4, types.integer))\n",
+				replacement: "\tcomplete: lit.bool(true)\n",
 				why: "The head's folder complete at every file's transaction: a folder stopped past its first file reads complete in the head, so the guard admits a Db mid-migration, the ledger holding it partial."
 			}
 		]

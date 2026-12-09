@@ -1,11 +1,7 @@
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
-import {
-	completedFiles,
-	type LedgerState,
-	type RecordedFolder
-} from "#compiler/deploy/ledger/ledger.ts"
+import type { CompleteFolder, LedgerState, PartialFolder } from "#compiler/deploy/ledger/ledger.ts"
 import {
 	metaSource,
 	metaTarget,
@@ -58,8 +54,7 @@ export type FolderRefusal =
 
 /**
  * What a resume under a redraft records of its folder, in the transaction of the file it resumes at (ledger.ts
- * redraftFolder): the SHA-256 of the redraft's meta.json, on the folder row, and the redraft's target, on every row of
- * the folder.
+ * redraftFolder): the SHA-256 of the redraft's meta.json and the redraft's target, on the folder's row.
  */
 export interface Redraft {
 	readonly meta: string
@@ -68,8 +63,8 @@ export interface Redraft {
 
 /**
  * How a pending folder continues the ledger's chain: already applied; started, every file; the partial folder resumed
- * at the files `run` it has not completed, under the draft that started it (`resume`) or under a redraft its ledger rows
- * take (`redraft`); or refused.
+ * at the files `run` it has not completed, under the draft that started it (`resume`) or under a redraft its folder's
+ * row takes (`redraft`); or refused.
  */
 export type FolderDecision =
 	| { readonly kind: "applied" }
@@ -80,8 +75,8 @@ export type FolderDecision =
 
 const refused = (refusal: FolderRefusal): FolderDecision => ({ kind: "refused", refusal })
 
-/** A recorded folder's rows name fingerprints other than the ones its meta.json names. */
-const moved = (recorded: RecordedFolder): FolderDecision =>
+/** A recorded folder's row, complete or partial, names fingerprints other than the ones its meta.json names. */
+const moved = (recorded: CompleteFolder | PartialFolder): FolderDecision =>
 	refused({ kind: "moved", source: recorded.source, target: recorded.target })
 
 /**
@@ -100,14 +95,14 @@ const moved = (recorded: RecordedFolder): FolderDecision =>
  *   which its drafted statements make safe; under a redraft the statements that ran may be another draft's, so the
  *   operator decides: finish the folder under the draft that started it, or settle the catalog by hand.
  */
-const resumed = (partial: RecordedFolder, folder: FolderToApply): FolderDecision => {
+const resumed = (partial: PartialFolder, folder: FolderToApply): FolderDecision => {
 	if (partial.source !== metaSource(folder.meta)) {
 		return moved(partial)
 	}
 	if (partial.files !== folder.files.length) {
 		return refused({ kind: "resized", started: partial.files, holds: folder.files.length })
 	}
-	const done = new Set(completedFiles(partial))
+	const done = new Set(partial.completed.map((r) => r.ordinal))
 	const run = folder.files.flatMap((f) => (done.has(f.ordinal) ? [] : [f.ordinal]))
 	if (partial.meta === folder.metaDigest) {
 		return partial.target === metaTarget(folder.meta) ? { kind: "resume", run } : moved(partial)
@@ -126,7 +121,7 @@ const resumed = (partial: RecordedFolder, folder: FolderToApply): FolderDecision
 
 /**
  * How a pending folder continues the chain the ledger's state `state` records: a complete folder is applied when its
- * rows name its meta.json's fingerprints; the partial folder resumes (resumed); a new folder starts when no folder is
+ * row names its meta.json's fingerprints; the partial folder resumes (resumed); a new folder starts when no folder is
  * partial, when it sorts after every recorded folder, and when its source is the latest target.
  */
 export const decideFolder = (state: LedgerState, folder: FolderToApply): FolderDecision => {
@@ -137,12 +132,10 @@ export const decideFolder = (state: LedgerState, folder: FolderToApply): FolderD
 			? { kind: "applied" }
 			: moved(complete)
 	}
-	const partial = state.partial
-	if (partial !== undefined && partial.folder === folder.name) {
-		return resumed(partial, folder)
-	}
-	if (partial !== undefined) {
-		return refused({ kind: "partialFirst", partial: partial.folder })
+	if (state.kind === "partial") {
+		return state.partial.folder === folder.name
+			? resumed(state.partial, folder)
+			: refused({ kind: "partialFirst", partial: state.partial.folder })
 	}
 	/** Folders apply in name order, which is their creation order: the latest target and the partial
 	 * folder are both read by name, so a new folder that sorts before a recorded one is out of order. */

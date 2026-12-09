@@ -79,9 +79,9 @@ export const redraft = property.explore(aimed(caseGen, aims), {
 		},
 		{
 			file: "packages/grizzle/src/adapter/migrate/plan.ts",
-			original: "\t\t...(state.partial === undefined ? [] : editsOf(state.partial, () => []))",
+			original: '\t\t...(state.kind === "partial" ? editsOf(state.partial, () => []) : [])',
 			replacement:
-				"\t\t...(state.partial === undefined ? [] : editsOf({ ...state.partial, completed: [] }, () => []))",
+				'\t\t...(state.kind === "partial" ? editsOf({ ...state.partial, completed: [] }, () => []) : [])',
 			why: "The partial folder's completed files are not compared with the texts that ran, so a regeneration that changed one resumes where it must be refused at `edited`."
 		},
 		{

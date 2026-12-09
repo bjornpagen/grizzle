@@ -835,7 +835,7 @@ export const parseFolderName = (name: string): ParsedFolderName | undefined => {
 /**
  * A drafted SQL file's ordinal: `NN-<phase>.sql`, or any `NN-<words>.sql` a reviewer adds, NN at least two digits naming
  * an integer from 1 to int4Max, the ledger's integer column the ordinal is recorded in (deploy/ledger/ledger.ts
- * ledgerTable), leading zeros naming the same ordinal. A double reads digits naming at most int4Max exactly, and
+ * filesTable), leading zeros naming the same ordinal. A double reads digits naming at most int4Max exactly, and
  * any naming more as more than int4Max (Infinity past a double's range), so the bound reads off the double they read
  * as.
  */

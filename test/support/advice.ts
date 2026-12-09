@@ -1420,7 +1420,8 @@ export const draftPlanned = (
  * The scope of a migration file's data steps (docs/operations.md "Plan advice"): each as PostgreSQL plans it (`draftPlanned`), with
  * its bound plan (AdvisedFile `drafts`), each read resolved where its step runs (deploy/render/advise.ts boundSteps); its advice what those
  * plans carry, and its vehicle the advice the runner sets (`set`), its transaction's first statement. A file of no data
- * step carries no advice, and has no scope.
+ * step has no scope: its advice, where it holds one, is its foreign keys' validation's (deploy/render/advise.ts
+ * validationPlan), PostgreSQL's own query, which no statement of the file spells.
  */
 export const fileScope = (file: AdvisedFile, set: string): LawScope => {
 	const steps = Arr.flatMap(file.drafts, (d) => Option.toArray(draftPlanned(d)))

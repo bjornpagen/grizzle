@@ -8,7 +8,7 @@ import { bookkeepingTables } from "#compiler/deploy/ledger/ledger.ts"
 import type { RecordedStatement } from "#compiler/deploy/snapshot/recorded.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import type { PhysicalKind } from "#compiler/ir/products.ts"
-import { ledgerTableName } from "#compiler/physical/ddl/ledger.ts"
+import { ledgerFilesTableName, ledgerTableName } from "#compiler/physical/ddl/ledger.ts"
 import { roleView } from "#compiler/physical/ddl/names.ts"
 import { searchPolicySettings } from "#compiler/physical/ddl/roles.ts"
 import { sessionSealName } from "#compiler/physical/ddl/session.ts"
@@ -471,7 +471,11 @@ export const installedScope = (
 				})),
 				...tablesOf("storedTable", storedTableOf, () => ({ kind: "stored" })),
 				...tablesOf("ledger", tableOf, (table) =>
-					table === ledgerTableName ? { kind: "ledger" } : { kind: "bookkeeping" }
+					table === ledgerTableName
+						? { kind: "ledger", part: "folders" }
+						: table === ledgerFilesTableName
+							? { kind: "ledger", part: "files" }
+							: { kind: "bookkeeping" }
 				),
 				...tablesOf("head", tableOf, (table) => ({ kind: "head", released: released.has(table) })),
 				...tablesOf("sessions", tableOf, () => ({ kind: "bookkeeping" })),

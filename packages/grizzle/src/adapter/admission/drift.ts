@@ -2571,7 +2571,7 @@ export const ledgerMismatches = (
 			installed: state.latest
 		})
 	}
-	if (state.partial !== undefined) {
+	if (state.kind === "partial") {
 		out.push({ kind: "unexpected", fact: { kind: "ledgerPartial", folder: state.partial.folder } })
 	}
 	return out

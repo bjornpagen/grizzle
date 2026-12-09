@@ -1224,22 +1224,30 @@ export const soleWorldOf = (
 	return { login: login.role, role: role.role }
 }
 
+/** The names a statement of a bookkeeping table's object declares: a CREATE TABLE's table and each constraint of it, and
+ * each constraint an ALTER TABLE adds, a foreign key. */
+const declaredNames = (s: SqlStatement): ReadonlyArray<string> => {
+	if (s.kind === "createTable") {
+		return [s.table.name, ...Arr.map(tableConstraints(s), (c) => c.name)]
+	}
+	if (s.kind === "alterTable") {
+		return Arr.flatMap(s.actions, (a) => (a.kind === "addConstraint" ? [a.constraint.name] : []))
+	}
+	return []
+}
+
 /**
  * Whether a catalog object of a schema is one of grizzle's bookkeeping objects beside its relations, which no schema
  * declares and only a migration makes: one of its bookkeeping tables (deploy/ledger/ledger.ts bookkeepingTables), the
- * table itself or a constraint its DDL declares, a key's index sharing the key's name; or the ledger's file name domain,
- * which types the tables' names (fileNameDomainDdl). The objects are src's, so one whose DDL changes is still
- * recognized, and one the roster gains is recognized with it.
+ * table itself or a constraint its object's DDL declares (declaredNames), a key's index sharing the key's name; or the
+ * ledger's file name domain, which types the tables' names (fileNameDomainDdl). The objects are src's, so one whose DDL
+ * changes is still recognized, and one the roster gains is recognized with it.
  */
 export const isBookkeepingObject = (schema: string, name: string): boolean =>
 	name === fileNameDomainDdl(schema).name.name ||
-	Arr.some(bookkeepingTables, (b) => {
-		const ddl = b.table(schema)
-		return (
-			name === ddl.table.name ||
-			Arr.some(tableConstraints(ddl), (constraint) => constraint.name === name)
-		)
-	})
+	Arr.some(bookkeepingTables, (b) =>
+		Arr.some(b.object(schema).ddl, (s) => declaredNames(s).includes(name))
+	)
 
 /**
  * The physical names of one declared schema without an installation (productionNames, with the vector extension in
