@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main ef01f7ef: 152 fixed, 26 wrong, 208 open.
+the tables below read the last such line of each finding at main 7fdb52a3: 153 fixed, 26 wrong, 207 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -158,7 +158,7 @@ the tables below read the last such line of each finding at main ef01f7ef: 152 f
 | [cli.5](cli.5.md) | N-MIGRATE | 1 | 0 | 1 | 0 | 1 | 0 | 0 |
 | [cligen.1](cligen.1.md) | N-CLIGEN-EMIT | 8 | 4 | 4 | 0 | 1 | 0 | 7 |
 | [cligen.2](cligen.2.md) | N-CLIGEN-EMIT | 8 | 4 | 3 | 1 | 1 | 0 | 7 |
-| [cligen.3](cligen.3.md) | N-CLIGEN-NORM | 6 | 4 | 2 | 0 | 4 | 0 | 2 |
+| [cligen.3](cligen.3.md) | N-CLIGEN-NORM | 6 | 4 | 2 | 0 | 5 | 0 | 1 |
 | [cligen.4](cligen.4.md) | N-CLIGEN-NORM | 6 | 2 | 4 | 0 | 1 | 0 | 5 |
 | [deploy-diff.1](deploy-diff.1.md) | N-DIFF | 7 | 2 | 5 | 0 | 0 | 0 | 7 |
 | [deploy-rest.1](deploy-rest.1.md) | N-SNAPSHOT | 2 | 0 | 1 | 1 | 0 | 0 | 2 |
@@ -224,7 +224,7 @@ the tables below read the last such line of each finding at main ef01f7ef: 152 f
 | N-CHECKER | checker.1 | 8 | 7 | 1 | 0 |
 | N-CLI-GENERATE | cli.2 | 2 | 1 | 0 | 1 |
 | N-CLIGEN-EMIT | cligen.1, cligen.2 | 16 | 2 | 0 | 14 |
-| N-CLIGEN-NORM | cligen.3, cligen.4 | 12 | 5 | 0 | 7 |
+| N-CLIGEN-NORM | cligen.3, cligen.4 | 12 | 6 | 0 | 6 |
 | N-DIFF | deploy-diff.1, deploy-rest.2 | 15 | 4 | 2 | 9 |
 | N-DOCS | seals.1, served.1 | 8 | 7 | 1 | 0 |
 | N-FIELDS | fields.1 | 5 | 4 | 1 | 0 |
@@ -374,7 +374,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [cligen.2#2](cligen.2.md) | Group tree built by fixed-point loop over flat parent strings | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
 | [cligen.2#4](cligen.2.md) | Mixed error channel and duplicate per-alias refusals | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
 | [cligen.2#7](cligen.2.md) | commandsModule re-validated; refusedDefaultCode is a string literal | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
-| [cligen.3#3](cligen.3.md) | writerOwnedCode filter drops ENC-39 Content-Disposition notice | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
+| [cligen.3#3](cligen.3.md) | writerOwnedCode filter drops ENC-39 Content-Disposition notice | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed 28878faf |
 | [cligen.3#5](cligen.3.md) | memberSchema linear scans and flat index slicing | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
 | [cligen.3#6](cligen.3.md) | TransferResult three optionals instead of a Transfer union | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed a37d2e6b |
 | [cligen.4#1](cligen.4.md) | formParts fails fast while partStyles collects every outcome | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
