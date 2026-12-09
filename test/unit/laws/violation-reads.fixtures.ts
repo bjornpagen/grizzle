@@ -265,23 +265,19 @@ export const versionsOf = (c: MigrationCase): readonly [AnySchema, AnySchema] =>
  * index. */
 export const keyedBy = (step: Step): ReadonlyArray<string> => {
 	const d = step.draft
-	if (d.kind !== "statement") {
-		return []
+	if (d.kind === "statement") {
+		return d.statement.kind === "createTable" ? [tableKey(d.statement.table)] : []
 	}
-	const st = d.statement
-	if (st.kind === "createTable") {
-		return [tableKey(st.table)]
-	}
-	if (st.kind !== "alterTable") {
+	if (d.kind !== "alteration") {
 		return []
 	}
 	return Arr.some(
-		st.actions,
+		d.actions,
 		(a) =>
 			(a.kind === "addConstraintUsingIndex" && a.constraint === "PRIMARY KEY") ||
 			(a.kind === "addConstraint" && a.constraint.kind === "primaryKey")
 	)
-		? [tableKey(st.table)]
+		? [tableKey(d.table)]
 		: []
 }
 
@@ -294,18 +290,18 @@ export const keyedBy = (step: Step): ReadonlyArray<string> => {
  * (SHARE, or SHARE UPDATE EXCLUSIVE concurrently), a function's and a grant take none that does.
  */
 export const blocksReads = (d: Step["draft"]): boolean => {
-	if (d.kind !== "statement") {
-		return false
-	}
-	const st = d.statement
-	if (st.kind === "alterTable") {
+	if (d.kind === "alteration") {
 		return Arr.some(
-			st.actions,
+			d.actions,
 			(a) =>
 				a.kind !== "validateConstraint" &&
 				!(a.kind === "addConstraint" && a.constraint.kind === "foreignKey")
 		)
 	}
+	if (d.kind !== "statement") {
+		return false
+	}
+	const st = d.statement
 	if (st.kind === "dropIndex") {
 		return !st.concurrently
 	}

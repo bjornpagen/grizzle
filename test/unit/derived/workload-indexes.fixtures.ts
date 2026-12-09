@@ -141,17 +141,19 @@ export const draftedWith = (
 export const planned = (
 	g: GenerateResult
 ): ReadonlyArray<{ readonly slot: string; readonly statement: SqlStatement }> =>
-	Arr.flatMap(g.plan.steps, (step) =>
-		step.draft.kind === "statement"
-			? [{ slot: step.slot, statement: step.draft.statement }]
-			: step.draft.kind === "alteration"
-				? [
-						{
-							slot: step.slot,
-							statement: alterationStatement(step.draft.table, step.draft.actions)
-						}
-					]
-				: []
+	Arr.flatMap(
+		g.plan.steps,
+		(step): ReadonlyArray<{ readonly slot: string; readonly statement: SqlStatement }> =>
+			step.draft.kind === "statement"
+				? [{ slot: step.slot, statement: step.draft.statement }]
+				: step.draft.kind === "alteration"
+					? [
+							{
+								slot: step.slot,
+								statement: alterationStatement(step.draft.table, step.draft.actions)
+							}
+						]
+					: []
 	)
 
 /** AccountBudget's table under `over`'s definition of it, as the naming door names it: its canonical form's

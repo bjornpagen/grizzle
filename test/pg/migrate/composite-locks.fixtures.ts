@@ -3,7 +3,7 @@
 
 import { Array as Arr } from "effect"
 import type { TypeRef } from "#compiler/core/literal.ts"
-import type { Draft } from "#compiler/deploy/diff/plan.ts"
+import { actionOf, type Draft } from "#compiler/deploy/diff/plan.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
@@ -265,7 +265,7 @@ export const printed = (statements: ReadonlyArray<WholeStatement>): ReadonlyArra
  * migration from it counts its files (migrationCatalog over the previous snapshot's recorded statements).
  */
 export const fileTargets = (situation: CompositeSituation, schema: string): ReadonlyArray<string> =>
-	statedOf(schema, [{ kind: "statement", statement: statementOf(situation, schema) }])
+	statedOf(schema, [actionOf(statementOf(situation, schema))])
 
 /**
  * What the lock model states the statement itself holds: its file's targets (fileTargets) but those a file of no

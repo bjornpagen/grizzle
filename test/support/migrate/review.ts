@@ -3,6 +3,7 @@ import { Array as Arr, Data, pipe, Result, String as Str } from "effect"
 import { readMeta } from "#adapter/boundary/meta.ts"
 import {
 	type Action,
+	actionOf,
 	alterationStatement,
 	type Confirm,
 	type Draft,
@@ -103,9 +104,9 @@ const actionPlaceholders = (a: Action): ReadonlyArray<Placeholder> => {
 export const draftActions = (d: Draft): ReadonlyArray<Action> => {
 	switch (d.kind) {
 		case "confirm":
-			return Arr.map(d.keep, (statement): Action => ({ kind: "statement", statement }))
+			return Arr.map(d.keep, (statement) => actionOf(statement))
 		case "loss":
-			return [{ kind: "statement", statement: d.statement }]
+			return [actionOf(d.statement)]
 		case "statement":
 		case "alteration":
 		case "fill":

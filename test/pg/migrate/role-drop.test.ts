@@ -54,7 +54,7 @@ export const droppingARoleEndsExactlyTheSessionsThatHoldATemporaryObjectOfItAndL
 		kills: [
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
-				original: '\t\t\tdrop(kind, statement({ kind: "endHolders", roles: [name] }))\n',
+				original: '\t\t\tdrop(kind, actionOf({ kind: "endHolders", roles: [name] }))\n',
 				replacement: "",
 				why: "A migration drops a role while a resting session holds its carrier: PostgreSQL refuses DROP ROLE (2BP01) and the migration rolls back."
 			},

@@ -4,6 +4,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
 import type { TypeRef } from "#compiler/core/literal.ts"
+import { actionOf } from "#compiler/deploy/diff/plan.ts"
 import type {
 	ColumnDef,
 	ForeignKey,
@@ -207,7 +208,7 @@ export const statementsOf = (
 
 const asFile = (name: string, statements: ReadonlyArray<SqlStatement>): ModelFile => ({
 	draft: { name },
-	actions: Arr.map(statements, (statement) => ({ kind: "statement", statement }))
+	actions: Arr.map(statements, (statement) => actionOf(statement))
 })
 
 /** The model's verdict: the case's statements after the setup's, refused with 42804 at a statement or not refused. */

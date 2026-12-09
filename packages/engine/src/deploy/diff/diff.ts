@@ -52,6 +52,7 @@ import {
 import {
 	type AbandonedSchema,
 	type Action,
+	actionOf,
 	alterationPass,
 	alterTablePasses,
 	alterationStatement,
@@ -464,8 +465,6 @@ const relationLoc = (installation: Installation, relation: string): SourceLoc =>
 	defined(installation.laws.theory.relations[relation], `the theory holds the relation ${relation}`)
 		.loc
 
-const statement = (s: SqlStatement): Action => ({ kind: "statement", statement: s })
-
 /** A constraint's ADD, after the DROP of the one it replaces under its name. */
 const replacing = (
 	replace: boolean,
@@ -800,7 +799,7 @@ const fillSteps = (
 ): ReadonlyArray<Step> => {
 	const t = fill.table
 	const fields = mapNonEmpty([fill.first, ...fill.rest], (f) => f)
-	const settled = (s: SqlStatement): Step => ({ slot: "structure.settle", draft: statement(s) })
+	const settled = (s: SqlStatement): Step => ({ slot: "structure.settle", draft: actionOf(s) })
 	return [
 		{
 			slot: "structure.fill",
@@ -837,20 +836,17 @@ const fillSteps = (
 	]
 }
 
-/** A draft's alteration of one table, which a slot that alters each table once merges into the table's one: an ALTER
- * TABLE statement's actions, or an alteration's subcommands; any other draft is none. */
+/** A draft's alteration of one table, which a slot that alters each table once merges into the table's one: an
+ * alteration's subcommands, every ALTER TABLE the plan drafts (plan.ts actionOf); any other draft is none. */
 const alteredBy = (
 	d: Draft
 ):
 	| { readonly table: ObjectName; readonly actions: NonEmptyReadonlyArray<AlterTableAction> }
 	| undefined => {
 	switch (d.kind) {
-		case "statement":
-			return d.statement.kind === "alterTable"
-				? { table: d.statement.table, actions: d.statement.actions }
-				: undefined
 		case "alteration":
 			return { table: d.table, actions: d.actions }
+		case "statement":
 		case "fill":
 		case "violation":
 		case "zones":
@@ -870,7 +866,7 @@ const stepsOf = (
 		case "step":
 			return [d.step]
 		case "created":
-			return [{ slot: "structure", draft: statement(wholeTable(d.table.create, d.table.inline)) }]
+			return [{ slot: "structure", draft: actionOf(wholeTable(d.table.create, d.table.inline)) }]
 		case "alteration": {
 			const beside = d.slot === "structure" ? filled.get(nameKey(d.alteration.table)) : undefined
 			return [
@@ -1434,7 +1430,7 @@ class Differ {
 	/** A statement that keeps its own place in its slot, after the alteration of its table there: a foreign key onto a
 	 * key its slot adds again, which its table's alteration may stand before (constrainedKeys). */
 	apart(slot: Slot, s: SqlStatement): void {
-		this.drafting.push({ kind: "step", step: { slot, draft: statement(s) } })
+		this.drafting.push({ kind: "step", step: { slot, draft: actionOf(s) } })
 	}
 
 	/** The steps drafted so far, each table's alteration at its place with every subcommand drafted until now, then each
@@ -1477,7 +1473,7 @@ class Differ {
 
 	sql(slot: Slot, statements: ReadonlyArray<SqlStatement>): void {
 		for (const s of statements) {
-			this.push(slot, statement(s))
+			this.push(slot, actionOf(s))
 		}
 	}
 
@@ -1578,7 +1574,7 @@ class Differ {
 		const written = this.dataSteps(backfilled.tables)
 		const rechecked = new Set<LawId>()
 		if (isNonEmpty(written)) {
-			this.push("structure.immediate", statement(checkedAtOnce))
+			this.push("structure.immediate", actionOf(checkedAtOnce))
 			this.unguard()
 			for (const law of this.recheck(checks.rules, this.stepWrites(backfilled.columns))) {
 				rechecked.add(law)
@@ -1781,17 +1777,17 @@ class Differ {
 			if (v.kind === "policy") {
 				drops.push({
 					rank: dropOrder.policy,
-					draft: statement({ kind: "dropPolicy", name: v.create.name, table: v.create.table })
+					draft: actionOf({ kind: "dropPolicy", name: v.create.name, table: v.create.table })
 				})
 			} else if (v.kind === "view") {
 				drops.push({
 					rank: dropOrder.view,
-					draft: statement({ kind: "drop", object: "VIEW", name: v.create.name, ifExists: false })
+					draft: actionOf({ kind: "drop", object: "VIEW", name: v.create.name, ifExists: false })
 				})
 			} else if (v.kind === "worldFunction") {
 				drops.push({
 					rank: dropOrder.worldFunction,
-					draft: statement({
+					draft: actionOf({
 						kind: "dropFunction",
 						name: functionNameOf(v.create),
 						ifExists: false
@@ -2767,7 +2763,7 @@ class Differ {
 	keptTable({ table: kept, drops, fields }: KeptPlan): void {
 		const t = kept.create.table
 		const drop = (c: ColumnDef): Action =>
-			statement(alterationStatement(t, [{ kind: "dropColumn", column: c.name }]))
+			actionOf(alterationStatement(t, [{ kind: "dropColumn", column: c.name }]))
 		for (const c of drops.first) {
 			this.push("structure.drop", drop(c))
 		}
@@ -3712,8 +3708,8 @@ class Differ {
 		/** A role's drop: the end of every session that holds a temporary object of it, then its DROP ROLE, which
 		 * PostgreSQL refuses (2BP01) while one stands (sql/ast.ts EndHolders). */
 		const dropRole = (kind: Dropped, name: string): void => {
-			drop(kind, statement({ kind: "endHolders", roles: [name] }))
-			drop(kind, statement({ kind: "drop", object: "ROLE", name, ifExists: false }))
+			drop(kind, actionOf({ kind: "endHolders", roles: [name] }))
+			drop(kind, actionOf({ kind: "drop", object: "ROLE", name, ifExists: false }))
 		}
 		switch (v.kind) {
 			case "schema":
@@ -3724,7 +3720,7 @@ class Differ {
 				}
 				drop(
 					v.kind,
-					statement({ kind: "drop", object: "SCHEMA", name: schemaOf(o), ifExists: false })
+					actionOf({ kind: "drop", object: "SCHEMA", name: schemaOf(o), ifExists: false })
 				)
 				return
 			case "ledger":
@@ -3748,11 +3744,11 @@ class Differ {
 			case "viewSchema":
 				drop(
 					v.kind,
-					statement({ kind: "drop", object: "SCHEMA", name: v.create.name, ifExists: false })
+					actionOf({ kind: "drop", object: "SCHEMA", name: v.create.name, ifExists: false })
 				)
 				return
 			case "rowSecurity":
-				drop(v.kind, statement(alterationStatement(v.table, [{ kind: "disableRowSecurity" }])))
+				drop(v.kind, actionOf(alterationStatement(v.table, [{ kind: "disableRowSecurity" }])))
 				return
 			case "membership":
 				this.sql("publish.grants", [revokeRoleOf(v.grant)])
@@ -3761,34 +3757,34 @@ class Differ {
 				return
 			case "domain":
 			case "storedTable":
-				drop(v.kind, statement(dropObject(v)))
+				drop(v.kind, actionOf(dropObject(v)))
 				return
 			case "constant":
 				drop(
 					v.kind,
-					statement({ kind: "dropFunction", name: constantName(v.create), ifExists: false })
+					actionOf({ kind: "dropFunction", name: constantName(v.create), ifExists: false })
 				)
 				return
 			case "table":
-				drop(v.kind, statement(dropObject(v)))
+				drop(v.kind, actionOf(dropObject(v)))
 				return
 			case "head":
 				drop(
 					v.kind,
-					statement({ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false })
+					actionOf({ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false })
 				)
 				return
 			case "headStamp":
 				drop(
 					v.kind,
-					statement({ kind: "dropFunction", name: functionNameOf(v.stamp), ifExists: false })
+					actionOf({ kind: "dropFunction", name: functionNameOf(v.stamp), ifExists: false })
 				)
 				return
 			case "founding":
 			case "ruleLog":
 				drop(
 					v.kind,
-					statement({ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false })
+					actionOf({ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false })
 				)
 				return
 			case "refusalFunction":
@@ -3798,13 +3794,13 @@ class Differ {
 			case "immutableGuard":
 				drop(
 					v.kind,
-					statement({ kind: "dropFunction", name: functionNameOf(v.create), ifExists: false })
+					actionOf({ kind: "dropFunction", name: functionNameOf(v.create), ifExists: false })
 				)
 				return
 			case "declaredFunction":
 				drop(
 					v.kind,
-					statement({
+					actionOf({
 						kind: "dropFunction",
 						name: functionNameOf(v.create),
 						ifExists: false
@@ -3814,7 +3810,7 @@ class Differ {
 			case "rowType":
 				drop(
 					v.kind,
-					statement({ kind: "drop", object: "TYPE", name: v.create.name, ifExists: false })
+					actionOf({ kind: "drop", object: "TYPE", name: v.create.name, ifExists: false })
 				)
 				return
 			case "functionOwner":
@@ -3823,7 +3819,7 @@ class Differ {
 						this.removal(
 							dropOrder.role,
 							order,
-							statement({ kind: "revoke", privileges: g.privileges, on: g.on, from: g.to })
+							actionOf({ kind: "revoke", privileges: g.privileges, on: g.on, from: g.to })
 						)
 					}
 				}
@@ -3833,7 +3829,7 @@ class Differ {
 			case "lawTrigger":
 				drop(
 					v.kind,
-					statement({
+					actionOf({
 						kind: "dropTrigger",
 						name: v.create.name,
 						table: v.create.table,
@@ -3844,7 +3840,7 @@ class Differ {
 			case "lawColumn":
 				drop(
 					v.kind,
-					statement(alterationStatement(v.table, [{ kind: "dropColumn", column: v.column }]))
+					actionOf(alterationStatement(v.table, [{ kind: "dropColumn", column: v.column }]))
 				)
 				return
 			case "primaryKey":
@@ -3869,7 +3865,7 @@ class Differ {
 			case "index": {
 				const s = v.create
 				const name = objectName(s.table.schema, s.name)
-				drop(v.kind, statement({ kind: "dropIndex", name, concurrently: false, ifExists: false }))
+				drop(v.kind, actionOf({ kind: "dropIndex", name, concurrently: false, ifExists: false }))
 				return
 			}
 			case "role":
@@ -3879,15 +3875,13 @@ class Differ {
 			case "liveSecret":
 				drop(
 					v.kind,
-					statement({ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false })
+					actionOf({ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false })
 				)
 				return
 			case "replicaIdentity":
 				drop(
 					v.kind,
-					statement(
-						alterationStatement(v.table, [{ kind: "replicaIdentity", identity: "default" }])
-					)
+					actionOf(alterationStatement(v.table, [{ kind: "replicaIdentity", identity: "default" }]))
 				)
 				return
 			case "publication":
@@ -4884,7 +4878,7 @@ const replacementDrops = (v: BuiltOver<AnyObject>["part"]): ReadonlyArray<Drop> 
 			return [
 				{
 					rank: dropOrder[v.kind],
-					draft: statement(alterationStatement(v.table, [{ kind: "dropConstraint", name: v.name }]))
+					draft: actionOf(alterationStatement(v.table, [{ kind: "dropConstraint", name: v.name }]))
 				}
 			]
 		case "index":
@@ -4892,7 +4886,7 @@ const replacementDrops = (v: BuiltOver<AnyObject>["part"]): ReadonlyArray<Drop> 
 			return [
 				{
 					rank: dropOrder[v.kind],
-					draft: statement({
+					draft: actionOf({
 						kind: "dropIndex",
 						name: objectName(v.create.table.schema, v.create.name),
 						concurrently: false,
@@ -4904,7 +4898,7 @@ const replacementDrops = (v: BuiltOver<AnyObject>["part"]): ReadonlyArray<Drop> 
 			return [
 				{
 					rank: dropOrder.lawTrigger,
-					draft: statement({
+					draft: actionOf({
 						kind: "dropTrigger",
 						name: v.create.name,
 						table: v.create.table,
@@ -4916,7 +4910,7 @@ const replacementDrops = (v: BuiltOver<AnyObject>["part"]): ReadonlyArray<Drop> 
 			return [
 				{
 					rank: dropOrder.lawColumn,
-					draft: statement(alterationStatement(v.table, [{ kind: "dropColumn", column: v.column }]))
+					draft: actionOf(alterationStatement(v.table, [{ kind: "dropColumn", column: v.column }]))
 				}
 			]
 	}

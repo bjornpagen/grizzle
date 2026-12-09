@@ -1,7 +1,7 @@
 /** What stored-locks.test.ts reads: each statement a migration runs over a stored table, its installation and its count. */
 
 import { Array as Arr } from "effect"
-import type { Draft } from "#compiler/deploy/diff/plan.ts"
+import { actionOf, type Draft } from "#compiler/deploy/diff/plan.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
@@ -207,7 +207,7 @@ export const printed = (statements: ReadonlyArray<WholeStatement>): ReadonlyArra
  * migration from it counts its files (migrationCatalog over the previous snapshot's recorded statements).
  */
 export const fileTargets = (situation: StoredSituation, schema: string): ReadonlyArray<string> =>
-	statedOf(situation, schema, [{ kind: "statement", statement: statementOf(situation, schema) }])
+	statedOf(situation, schema, [actionOf(statementOf(situation, schema))])
 
 /**
  * What the lock model states the statement itself holds: its file's targets (fileTargets) but those a file of no

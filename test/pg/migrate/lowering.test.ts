@@ -61,7 +61,7 @@ export const lowering = property.explore(aimed(caseGen, aims), {
 		{
 			file: "packages/engine/src/deploy/diff/diff.ts",
 			original:
-				'\t\t\tcase "lawTrigger":\n\t\t\t\tdrop(\n\t\t\t\t\tv.kind,\n\t\t\t\t\tstatement({\n\t\t\t\t\t\tkind: "dropTrigger",\n\t\t\t\t\t\tname: v.create.name,\n\t\t\t\t\t\ttable: v.create.table,\n\t\t\t\t\t\tifExists: false\n\t\t\t\t\t})\n\t\t\t\t)',
+				'\t\t\tcase "lawTrigger":\n\t\t\t\tdrop(\n\t\t\t\t\tv.kind,\n\t\t\t\t\tactionOf({\n\t\t\t\t\t\tkind: "dropTrigger",\n\t\t\t\t\t\tname: v.create.name,\n\t\t\t\t\t\ttable: v.create.table,\n\t\t\t\t\t\tifExists: false\n\t\t\t\t\t})\n\t\t\t\t)',
 			replacement: '\t\t\tcase "lawTrigger":',
 			why: "A migration keeps a rule's law triggers when the rule leaves them for foreign keys."
 		}

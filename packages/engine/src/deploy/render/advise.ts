@@ -477,13 +477,10 @@ const validatesByAntiJoin = (actions: ReadonlyArray<AlterTableAction>): boolean 
 			: a.kind === "validateConstraint" && a.validation === "antiJoin"
 	)
 
-/** The actions of a draft's ALTER TABLE, a statement's or an alteration's; none of any other draft. */
+/** The actions of a draft's ALTER TABLE, an alteration's, which every ALTER TABLE a plan drafts is (deploy/diff/plan.ts
+ * Action); none of any other draft. */
 const alterationActions = (draft: Draft): ReadonlyArray<AlterTableAction> =>
-	draft.kind === "alteration"
-		? draft.actions
-		: draft.kind === "statement" && draft.statement.kind === "alterTable"
-			? draft.statement.actions
-			: []
+	draft.kind === "alteration" ? draft.actions : []
 
 /** `draft` as its file writes it, bound under `scope`, its reads where `landing` lands them, each plan handed to
  * `planned` resolved. */

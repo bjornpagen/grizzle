@@ -1,6 +1,6 @@
 import { Array as Arr, Data, Option, Order, Result, String as Str } from "effect"
 import type { TypeRef } from "#compiler/core/literal.ts"
-import type { Action } from "#compiler/deploy/diff/plan.ts"
+import { type Action, actionOf } from "#compiler/deploy/diff/plan.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import {
 	type ColumnDef,
@@ -4223,7 +4223,7 @@ export const installState = (
 		[
 			{
 				draft: { name: "the installation" },
-				actions: Arr.map(statements, (statement): Action => ({ kind: "statement", statement }))
+				actions: Arr.map(statements, (statement) => actionOf(statement))
 			}
 		],
 		noPlaceholder

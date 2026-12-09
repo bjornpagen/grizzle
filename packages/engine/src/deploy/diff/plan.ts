@@ -377,12 +377,14 @@ export const alterationStatements = (
 }
 
 /** One drafted action:
- * - `statement`: one statement, audited and printed by `emit`;
- * - `alteration`: a table's one ALTER TABLE in a slot that alters each table once (TableSlot), its subcommands in
- *   PostgreSQL's pass order (alterationPass), so PostgreSQL rewrites the table at most once for all of them: in its one
- *   phase 3 (tablecmds.c ATRewriteTables at 5896, the rewrite at 5945-6069, fired once per table at 6022), which also
- *   checks every CHECK the statement adds (ATRewriteTable at 6252-6253); then one DROP DEFAULT of each placeholder column (sql/ast.ts addColumnPlaceholder),
- *   after the reviewer's optional UPDATE;
+ * - `statement`: one statement other than an ALTER TABLE, which is an alteration, audited and printed by `emit`;
+ * - `alteration`: an ALTER TABLE of a table, every one a plan drafts (actionOf): a table's one ALTER TABLE in a
+ *   slot that alters each table once (TableSlot), its subcommands in PostgreSQL's pass order (alterationPass), so
+ *   PostgreSQL rewrites the table at most once for all of them: in its one phase 3 (tablecmds.c ATRewriteTables at
+ *   5896, the rewrite at 5945-6069, fired once per table at 6022), which also checks every CHECK the statement adds
+ *   (ATRewriteTable at 6252-6253); elsewhere, one as drafted. Then one DROP DEFAULT of each placeholder column it adds
+ *   (sql/ast.ts addColumnPlaceholder), after the reviewer's optional UPDATE: only a table's one alteration in Structure
+ *   adds one;
  * - `fill`: a table's fill of its set-aside fields (SetAside), in structure.fill, after every table's alteration: one
  *   UPDATE setting each set-aside column to the reviewer's value at its placeholder, under a marker each, the row aliased
  *   "t" and each old column still under its field's name, the last value free to be followed by the FROM and WHERE the
@@ -397,7 +399,7 @@ export const alterationStatements = (
  *   lacks refuses the migration before anything changes (render/sql.ts zoneCheck);
  */
 export type Action =
-	| { readonly kind: "statement"; readonly statement: SqlStatement }
+	| { readonly kind: "statement"; readonly statement: Exclude<SqlStatement, AlterTable> }
 	| {
 			readonly kind: "alteration"
 			readonly table: ObjectName
@@ -415,6 +417,13 @@ export type Action =
 			readonly roster: string
 			readonly zones: NonEmptyReadonlyArray<string>
 	  }
+
+/** A statement as a plan drafts it: an ALTER TABLE as an alteration of its table, any other as itself (Action), so
+ * every ALTER TABLE a plan drafts is one form, which a slot that alters each table once merges (diff.ts alteredBy). */
+export const actionOf = (s: SqlStatement): Action =>
+	s.kind === "alterTable"
+		? { kind: "alteration", table: s.table, actions: s.actions }
+		: { kind: "statement", statement: s }
 
 /** A column's conversion to a new type: in place by its cast, when the new type holds the old one's values (its domains
  * read through, the two are one base type under one collation, so the cast keeps every value and only the laws its
