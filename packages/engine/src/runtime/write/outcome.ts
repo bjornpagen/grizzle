@@ -139,7 +139,8 @@ const changesConverter = (result: WriteStepResult, codes: Codebook): ChangesConv
 		case "upsert":
 			return (row) => [{ tag: "put", fact: factOf(fields, convert(row), 0) }]
 		case "update": {
-			const old = result.old
+			/** The old fact follows the new one in each row (put/statement.ts UpdateResult). */
+			const old = fields.length
 			return (row): ReadonlyArray<RowChange> => {
 				const values = convert(row)
 				return [

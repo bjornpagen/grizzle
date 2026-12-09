@@ -13,7 +13,6 @@ import { type ColumnKey, fieldColumnKey, fieldNames, type LawField } from "#comp
 import type { Needs } from "#compiler/ir/needs.ts"
 import type { StatementRole } from "#compiler/ir/products.ts"
 import type { KeySet, Heading } from "#compiler/ir/rel.ts"
-import { WriteParams } from "#compiler/lower/conservative/context.ts"
 import type { WriteParamSlot } from "#compiler/lower/conservative/types.ts"
 import { namesOrUnit } from "#compiler/runtime/lower/tree.ts"
 import type {
@@ -46,7 +45,7 @@ import {
 	unionAll
 } from "#compiler/sql/build.ts"
 import { assignments } from "#compiler/sql/generation.ts"
-import { internal, namedBody, NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody, type NameSupply } from "#compiler/sql/naming.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
 import { ownerCopies, type UpdateBody, updateWithCopies } from "#compiler/write/family/copies.ts"
 import { written } from "#compiler/write/family/keyset.ts"
@@ -68,6 +67,7 @@ import {
 } from "#compiler/write/insert/input.ts"
 
 import {
+	buildStatement,
 	keyFirst,
 	keyOrderedSource,
 	requestedValue,
@@ -75,6 +75,7 @@ import {
 	type ReturnedColumn,
 	returnedRows,
 	type Returning,
+	ownBuild,
 	type WithSelect,
 	type WriteContext,
 	type StatementWriting,
@@ -88,8 +89,10 @@ import { type RefusalArm, refusalGuard, refusalRank } from "#compiler/write/refu
 
 /** What the rows of a put statement that updates in place mean. A refusal is never a row: a same-key pair within the
  * input and a unique object's refusal raise. */
-export type PutResult =
-	| {
+export type PutResult = UpsertResult | UpdateResult
+
+/** An upsert's rows: each a fact it made present, inserted or updated. */
+export type UpsertResult = {
 			readonly kind: "upsert"
 			readonly relation: StoredRelationName
 			readonly columns: Heading
@@ -105,13 +108,15 @@ export type PutResult =
 			 */
 			readonly unseen: ReadonlyArray<ConstraintName>
 	  }
-	| {
+
+/** An update's rows, a re-placement's among them: each the new fact, positions 0 to fields.length - 1, then the old one
+ * it displaced, positions fields.length to 2 * fields.length - 1, both key first. */
+export type UpdateResult = {
 			readonly kind: "update"
 			readonly relation: StoredRelationName
 			readonly columns: Heading
 			readonly fields: ReadonlyArray<string>
 			readonly key: KeySet
-			readonly old: number
 	  }
 
 /** One put statement, in the shape of `WriteStatement`.
@@ -153,44 +158,35 @@ export type PutResult =
  * The UPDATE reports a same-key pair within its input as the insert protocol does: the statement changes nothing, and
  * the outer SELECT's second arm returns the input's facts at that key with the marker c9 true, the key law, never an
  * abort. */
-export interface PutStatement<T extends StatementText = EmittedSql> {
+export type PutStatement<T extends StatementText = EmittedSql> =
+	| UpsertStatement<T>
+	| UpdateStatement<T>
+
+/** A put statement of result `R` whose rows hold the delta sides `returning` states. */
+interface PutOf<R extends PutResult, S extends Returning, T extends StatementText> {
 	readonly role: StatementRole
 	readonly ast: WithSelect
 	readonly sql: T
 	readonly params: ReadonlyArray<WriteParamSlot>
-	readonly result: PutResult
+	readonly result: R
 	/** What its rows need of the call's inputs (`WriteStatement`). */
 	readonly needs: Needs
-	readonly returning: Returning
+	readonly returning: S
 }
 
-/** Builds one statement with fresh names numbered from the context's start and fresh placeholders, its text the
- * context's (the counterpart of `buildStatement` for the put results). */
-const buildPut = <T extends StatementText>(
-	w: StatementWriting<T>,
-	build: (supply: NameSupply) => {
-		readonly ast: WithSelect
-		readonly result: PutResult
-		readonly needs: Needs
-		readonly returning: Returning
-	}
-): PutStatement<T> => {
-	const supply = new NameSupply(w.start)
-	const placeholders = new WriteParams()
-	w.cx.beginWriteStatement(supply, placeholders)
-	const built = build(supply)
-	const params = [...placeholders.slots]
-	const sql = w.text(built.ast, supply.map())
-	return Object.freeze({
-		role: "member" as const,
-		ast: built.ast,
-		sql,
-		params: Object.freeze(params),
-		result: built.result,
-		needs: built.needs,
-		returning: built.returning
-	})
-}
+/** An upsert: its rows the facts it made present. */
+export type UpsertStatement<T extends StatementText = EmittedSql> = PutOf<
+	UpsertResult,
+	Extract<Returning, { readonly kind: "added" }>,
+	T
+>
+
+/** An UPDATE ... FROM or a re-placement: its rows the new facts and the old ones. */
+export type UpdateStatement<T extends StatementText = EmittedSql> = PutOf<
+	UpdateResult,
+	Extract<Returning, { readonly kind: "both" }>,
+	T
+>
 
 /** A put's spec. A same-key pair within the input raises the law of the relation's primary key. */
 interface PutSpec {
@@ -410,10 +406,10 @@ const putReach = (
 export const buildUpsert = <T extends StatementText>(
 	w: StatementWriting<T>,
 	spec: UpsertSpec
-): PutStatement<T> => {
+): UpsertStatement<T> => {
 	const { relation, input } = spec
 	const at = `put upsert ${relation.name}`
-	return buildPut(w, (supply) => {
+	return buildStatement(w, ownBuild, (supply) => {
 		const head = putHead(w, spec, supply, at)
 		const { all, written, pk, payload, r1, r2, r3, inCol, ctes, column } = head
 		const returned = fieldColumns(all, () => supply.column(internal("returned column")))
@@ -476,7 +472,7 @@ export const buildUpsert = <T extends StatementText>(
 		}
 		ctes.push(cte(r2, insert))
 		const columns = factHeading(all)
-		const result: PutResult = {
+		const result: UpsertResult = {
 			kind: "upsert",
 			relation: relation.name,
 			columns,
@@ -484,7 +480,7 @@ export const buildUpsert = <T extends StatementText>(
 			key: fieldNames(pk),
 			unseen: unseenAt(spec.relation.uniques)
 		}
-		const returning: Returning = {
+		const returning: UpsertStatement["returning"] = {
 			cte: r2,
 			kind: "added",
 			added: { columns: returned, conditions: [] }
@@ -498,6 +494,7 @@ export const buildUpsert = <T extends StatementText>(
 					with: { ctes, recursive: false }
 				},
 				result,
+				role: "member",
 				needs: inputNeeds(input),
 				returning
 			}
@@ -530,7 +527,7 @@ export const buildUpsert = <T extends StatementText>(
 				probe.arms(ownRefusal(relation.name), col(rv, cU), (f) => col(rv, returned.of(f))),
 			text
 		)
-		return { ast, result, needs: inputNeeds(input), returning }
+		return { ast, result, role: "member", needs: inputNeeds(input), returning }
 	})
 }
 
@@ -538,10 +535,10 @@ export const buildUpsert = <T extends StatementText>(
 export const buildUpdateFrom = <T extends StatementText>(
 	w: StatementWriting<T>,
 	spec: PutSpec
-): PutStatement<T> => {
+): UpdateStatement<T> => {
 	const { relation, input } = spec
 	const at = `put update ${relation.name}`
-	return buildPut(w, (supply) => {
+	return buildStatement(w, ownBuild, (supply) => {
 		const head = putHead(w, spec, supply, at)
 		const { all, pk, payload, r1, r2, r3, inCol, ctes, column } = head
 		const check = sameKeyCheck(spec.input, supply, head)
@@ -578,15 +575,15 @@ export const buildUpdateFrom = <T extends StatementText>(
 			[...fresh.pairs, ...old.pairs].map((p) =>
 				returnedColumn(col(alias, p.column), p.field.type, p.column)
 			)
-		const result: PutResult = {
+		const result: UpdateResult = {
 			kind: "update",
 			relation: relation.name,
 			columns: [...factHeading(all), ...factHeading(all)],
 			fields: fieldNames(all),
-			key: fieldNames(pk),
-			old: all.length
+			key: fieldNames(pk)
 		}
 		const shared = {
+			role: "member",
 			needs: inputNeeds(input),
 			returning: {
 				cte: r2,
@@ -664,10 +661,10 @@ interface ReplaceSpec extends PutSpec {
 export const buildReplace = <T extends StatementText>(
 	w: StatementWriting<T>,
 	spec: ReplaceSpec
-): PutStatement<T> => {
+): UpdateStatement<T> => {
 	const { relation, input, moved, layout } = spec
 	const at = `put re-place ${relation.name}`
-	return buildPut(w, (supply) => {
+	return buildStatement(w, ownBuild, (supply) => {
 		const head = putHead(w, spec, supply, at)
 		const { all, pk, payload, r1, r2, r3, inCol, ctes, column } = head
 		const check = sameKeyCheck(input, supply, head)
@@ -857,15 +854,15 @@ export const buildReplace = <T extends StatementText>(
 			[...fresh.pairs, ...old.pairs].map((p) =>
 				returnedColumn(col(alias, p.column), p.field.type, p.column)
 			)
-		const result: PutResult = {
+		const result: UpdateResult = {
 			kind: "update",
 			relation: relation.name,
 			columns: [...factHeading(all), ...factHeading(all)],
 			fields: fieldNames(all),
-			key: fieldNames(pk),
-			old: all.length
+			key: fieldNames(pk)
 		}
 		const shared = {
+			role: "member",
 			needs: inputNeeds(input),
 			returning: {
 				cte: both,

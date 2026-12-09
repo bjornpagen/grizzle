@@ -47,7 +47,7 @@ export type KeyArbiter = Extract<PrimaryKeyObject, { readonly kind: "key" }>
 export type PutChoice = {
 	readonly stratum: StratumAt
 	readonly action: number
-	readonly relation: string
+	readonly relation: StoredRelationName
 } & (
 	| { readonly target: "deleteThenInsert"; readonly reason: PairReason }
 	| {

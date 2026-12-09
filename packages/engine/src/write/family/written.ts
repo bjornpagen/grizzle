@@ -217,8 +217,7 @@ export const updatedResult = (
 		relation: relation.name,
 		columns: [...columns, ...columns],
 		fields: fields.map((f) => f.name),
-		key: keyFieldNames(relation.primary),
-		old: fields.length
+		key: keyFieldNames(relation.primary)
 	}
 }
 

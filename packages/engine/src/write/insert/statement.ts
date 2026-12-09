@@ -415,7 +415,7 @@ export const writeContext = (
 
 /** What a builder builds of one statement: its AST, result, role and skipped input, and for a write of facts its
  * RETURNING. */
-export interface Built<R extends WriteResult> {
+export interface Built<R> {
 	readonly ast: Dml
 	readonly result: R
 	readonly role: StatementRole
@@ -485,7 +485,7 @@ export const ownBuild = { kind: "own" } as const
 /** Builds one statement with fresh single-assignment names, numbering relations from the context's start (r0 for a
  * statement of its own, as the write protocols do), and fresh placeholders, its text the context's (StatementWriting `text`),
  * or takes the statement an equal request built (`sharing`). */
-export const buildStatement = <B extends Built<WriteResult>, T extends StatementText>(
+export const buildStatement = <B extends Built<unknown>, T extends StatementText>(
 	w: StatementWriting<T>,
 	sharing: Sharing<B, T>,
 	build: (supply: NameSupply, params: WriteParams) => B
