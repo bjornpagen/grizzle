@@ -535,9 +535,23 @@ export const aCommentLocksNothingPastItsCatalog = property.explore(
 				reason:
 					"step 2 renames the roster K0 to HTTPRoute and step 3 spells it HttpRoute, one identifier, which the draft holds as one roster: the declarations matched rosters by their exact name, beside the identity they gave relations and fields, and declared --drop HTTPRoute, which the draft refused as a drop of what the schema keeps (lane S-PLAN's fuzz round)",
 				since: "2026-12-07"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/migrate/lock-demand.test.ts#aCommentLocksNothingPastItsCatalog:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.1.1.1.1.1.0.1.1.1.0.0.0.2.0.1.1.0.0.1.2.2.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.8.0.pa8.0.0.0.1.3.0.guu.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"L-CROSS3's census (rotating seed 0x563bfb2c, case 204): a dictionary name taken by a field, then a relation's retype making that field a closed id, whose decoded column, the name and _name, passed PostgreSQL's 63 bytes, so compile refused the generator's own version as DecodedColumnTooLong",
+				since: "2026-12-09"
 			}
 		],
 		kills: [
+			{
+				file: "test/support/pg/migrate-gen/support.ts",
+				original: "\t\treturn decodedColumnsFit(y.schema) ? y : x\n",
+				replacement: "\t\treturn y\n",
+				why: "A rename edit may leave a closed-id field whose decoded column passes PostgreSQL's identifier, so compile refuses the generator's own version as DecodedColumnTooLong (the census case kept above, its field renamed from the dictionary and made a closed id by a relation's retype)."
+			},
 			{
 				file: "test/support/pg/migrate-gen/support.ts",
 				original: "\t\tArr.findFirst(into, (x) => Option.contains(renamed(x), name)),\n",

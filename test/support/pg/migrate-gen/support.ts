@@ -18,9 +18,9 @@ import {
 import type { Named } from "#compiler/core/errors.ts"
 import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import {
+	closedIdFieldBytes,
 	conversionOf as converts,
 	identity,
-	maxIdentifierBytes,
 	nameFaultText,
 	parseDeclaredName
 } from "#compiler/core/identity.ts"
@@ -1282,18 +1282,8 @@ const renamed = (
 			if (!picks.flag) {
 				return renameRelation(t, relation, entry.declared)
 			}
-			/**
-			 * A closed id's field has a decoded column `<field>_name` in each role's view, which fits a name too, so a
-			 * dictionary name too long to take that suffix is no name of one.
-			 */
 			const column = columnOf(relation)
-			const decodedFits =
-				column === undefined ||
-				rosterOf(column.type) === undefined ||
-				Buffer.byteLength(`${conversionOf(entry.declared)}_name`, "utf8") <= maxIdentifierBytes
-			return column === undefined || !decodedFits
-				? t
-				: renameField(t, relation, column.name, entry.declared)
+			return column === undefined ? t : renameField(t, relation, column.name, entry.declared)
 		}
 		case "catalog": {
 			/** A name a PostgreSQL type or function holds: a relation's row type or a closed relation's enum takes it. */
@@ -1404,7 +1394,27 @@ const renamedAll = (
 	edits: ReadonlyArray<RenameEdit>,
 	prefix: string,
 	removed: Removed
-): TracedSchema => Arr.reduce(edits, t, (x, e) => renamed(x, e, prefix, removed))
+): TracedSchema =>
+	Arr.reduce(edits, t, (x, e) => {
+		const y = renamed(x, e, prefix, removed)
+		return decodedColumnsFit(y.schema) ? y : x
+	})
+
+/**
+ * Whether every closed-id field of `schema` leaves room for its decoded column `<field>_name` in each role's view, its
+ * conversion within closedIdFieldBytes (core/identity.ts declareClosedId, the one door of that fit): a rename edit whose
+ * result names a closed-id field past it is no edit of the version, whichever arm made the name (a dictionary name, a
+ * swap, a relation's retype carrying a renamed field), which compile refuses as DecodedColumnTooLong.
+ */
+const decodedColumnsFit = (schema: GenSchema): boolean =>
+	Arr.every(schema.relations, (r) =>
+		Arr.every(
+			r.columns,
+			(c) =>
+				rosterOf(c.type) === undefined ||
+				Buffer.byteLength(conversionOf(c.name), "utf8") <= closedIdFieldBytes
+		)
+	)
 
 /** A version of a path with where its relations' and fields' names came from. */
 export interface TracedVersion {

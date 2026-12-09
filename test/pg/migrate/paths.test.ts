@@ -237,7 +237,7 @@ export const renamedPaths = property.explore(
 			{
 				file: "test/support/pg/migrate-gen/support.ts",
 				original: `\tconst payloadFits = !payloadDeclared || converted(\`\${name}Payload\`) !== undefined\n`,
-				replacement: `\tconst payloadFits =\n\t\t!payloadDeclared ||\n\t\tBuffer.byteLength(conversionOf(\`\${name}Payload\`), "utf8") <= maxIdentifierBytes\n`,
+				replacement: `\tconst payloadFits =\n\t\t!payloadDeclared ||\n\t\tBuffer.byteLength(conversionOf(\`\${name}Payload\`), "utf8") <= closedIdFieldBytes\n`,
 				why: "A roster renamed to a name at the identifier's limit is asked whether its payload relation's name fits by converting that name, which the naming rule refuses, so the generator dies on its own draw (the rotating case 381, seed 0x089c4285)."
 			},
 			{
