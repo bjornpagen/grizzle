@@ -180,9 +180,7 @@ export const renamedDraft = (
 const previousNamesOf = (r: HandleRenaming): PreviousNames => ({
 	relation: (relation) => relation,
 	field: (_, field) => field,
-	handle: (_, handle) => handles[r.to.indexOf(handle)],
-	handleRenames: new Set(Arr.some(handles, (h, i) => r.to[i] !== h) ? ["Kind"] : []),
-	stated: () => true
+	handle: (_, handle) => handles[r.to.indexOf(handle)]
 })
 
 /**

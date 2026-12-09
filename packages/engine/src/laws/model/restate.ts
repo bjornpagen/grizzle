@@ -32,7 +32,7 @@ import { canonicalSelection } from "#compiler/schema/own.ts"
  * each relation and roster, each field of a relation, and each handle of a roster, by its names in the target, its
  * declared rename undone and an alike spelling the previous snapshot holds read as that spelling; none for a name new
  * to the migration, which the previous snapshot either does not hold or holds for something else, a name a rename took
- * away from it. `handleRenames` holds each roster, by its name in the target, a declaration renames a handle of.
+ * away from it.
  *
  * A draft restates the target's laws, law columns and drawn fields under it: what a declaration only renames states
  * exactly what the previous snapshot recorded of it, so the migration keeps it, its columns and their values; anything
@@ -42,9 +42,6 @@ export interface PreviousNames {
 	readonly relation: (relation: string) => string | undefined
 	readonly field: (relation: string, field: string) => string | undefined
 	readonly handle: (roster: string, handle: string) => string | undefined
-	readonly handleRenames: ReadonlySet<string>
-	/** Whether the previous snapshot states the law of an identifier. */
-	readonly stated: (law: Identifier<"law">) => boolean
 }
 
 /** The target theory's relations by name, whose closed relations type the reads a selection makes of them. */
@@ -786,8 +783,8 @@ export const restatedBy = <A>(
 
 /**
  * A law's identifier as the previous snapshot would have named it (PreviousNames): its statement (theory.ts
- * lawStatement) spelled with every relation, field, handle and conjunct it names under its previous name, the one it
- * states (PreviousNames.stated). None where one of them is new to the migration: such a law is new to it.
+ * lawStatement) spelled with every relation, field, handle and conjunct it names under its previous name. None where
+ * one of them is new to the migration: such a law is new to it.
  */
 export const restatedLaw = (
 	law: LawIdentity,

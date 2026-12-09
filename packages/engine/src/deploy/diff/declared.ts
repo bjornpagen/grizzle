@@ -595,7 +595,7 @@ export const applyDeclarations = (
  * the alike spelling the previous snapshot holds it under, unless a rename took that name away; and a relation the
  * snapshots record no record of, a closed relation, which no declaration renames, by its own. A field the same way on
  * its relation's previous record; and a handle by its declared rename's old name, or its own where the previous roster
- * holds it live and no rename took it away. Anything else is new to the migration. The laws it states are its theory's.
+ * holds it live and no rename took it away. Anything else is new to the migration.
  */
 const previousNames = (
 	previous: InstallationState,
@@ -652,14 +652,7 @@ const previousNames = (
 			? h
 			: undefined
 	}
-	const laws = new Set<string>(Object.keys(previous.theory.laws))
-	return {
-		relation,
-		field,
-		handle,
-		handleRenames: new Set(handles.keys()),
-		stated: (law) => laws.has(law)
-	}
+	return { relation, field, handle }
 }
 
 /** Whether a field is grizzle's to write, drawn or accumulated, by its filler (snapshot/types.ts SnapshotWriting). */
