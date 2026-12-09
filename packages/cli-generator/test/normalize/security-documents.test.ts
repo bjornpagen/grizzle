@@ -1,9 +1,10 @@
 /**
  * A 3.2 security requirement name (OpenAPI 3.2, Security Requirement Object; design 6.5): an entry component name,
- * else a URI reference resolved against the entry's base to a Security Scheme Object of any document of the set.
- * Check reports a name that reaches nothing (SEC-10); normalize models a scheme of another document a requirement
- * reaches beside the entry's, named by its component name where that is free and by the URI as written where it is
- * not, and the operation uses it, from the root's list, the operation's or the author config's requirement.
+ * else a URI reference resolved against the entry's base to a Security Scheme Object of any document of the set,
+ * a component or not. Check reports a name that reaches nothing (SEC-10); normalize models any other scheme a
+ * requirement reaches, of another document or of the entry outside its components, beside the entry's components,
+ * named by its component name where it is one and that is free and by the URI as written otherwise, and the operation
+ * uses it, from the root's list, the operation's or the author config's requirement.
  *
  * Oracle: the Security Requirement Object's name rule and design 6.5's scheme model, applied to the drawn set.
  */
@@ -19,7 +20,7 @@ import {
 
 /** A requirement reaches the scheme its name names, in the entry or another document of the set, and uses it. */
 export const securityDocuments = property.exhaust(finite(schemeSpace), {
-	box: "a 3.2 requirement in the root's list, the operation's or the author config's, naming by name, fragment, relative or absolute URI a scheme of the entry or of another document, that document alone holding the name or both",
+	box: "a 3.2 requirement in the root's list, the operation's or the author config's, naming by name, fragment, relative or absolute URI a scheme of the entry or of another document, a component or at /x-keys/key, that document alone holding it there or both",
 	needs: {},
 	situations: [],
 	check: () => (sketch) =>
@@ -33,6 +34,13 @@ export const securityDocuments = property.exhaust(finite(schemeSpace), {
 	},
 	kept: [],
 	kills: [
+		{
+			file: "packages/cli-generator/src/normalize/security.ts",
+			original: "if (taken.has(name) || Option.isNone(key) || Option.isNone(tokens)) {",
+			replacement:
+				"if (taken.has(name) || Option.isNone(key) || Option.isNone(tokens) || (key.value.document === resolution.document && componentToken(key.value) === undefined)) {",
+			why: "A URI to a scheme of the entry outside its components is left unmodelled, as before, so normalize refuses it SEC-10/undeclared-scheme and drops its alternative; the property fails."
+		},
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
 			original: "? componentByUri(resolution, resolution.document, name)",

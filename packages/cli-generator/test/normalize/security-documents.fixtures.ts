@@ -1,4 +1,4 @@
-/** What the property of security-documents.test.ts reads: a 3.2 security requirement naming a scheme `key` of the entry or of another document of the set, by name or by URI. */
+/** What the property of security-documents.test.ts reads: a 3.2 security requirement naming a scheme `key` of the entry or of another document of the set, by name or by URI, a component or standing elsewhere in its document. */
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
@@ -26,13 +26,17 @@ type Form = "name" | "fragment" | "relative" | "absolute"
 /** Where the requirement is listed: the root's `security`, the operation's, or the author config's requirement. */
 type At = "root" | "operation" | "author"
 
+/** Where `key` stands in its document: `/components/securitySchemes/key`, or `/x-keys/key`, no component. */
+type Place = "component" | "extension"
+
 /**
- * A requirement in the list `at`, naming by `form` the scheme `key` of `home`; `both` when the other document holds a
- * scheme `key` too. The entry's `key` is http bearer, the member's an apiKey header.
+ * A requirement in the list `at`, naming by `form` the scheme `key` of `home`, standing at `place`; `both` when the
+ * other document holds a scheme `key` there too. The entry's `key` is http bearer, the member's an apiKey header.
  */
 export type SchemeSketch = Readonly<{
 	home: Home
 	form: Form
+	place: Place
 	both: boolean
 	at: At
 }>
@@ -43,9 +47,10 @@ const fileOf = (home: Home): string => (home === "entry" ? "openapi.json" : "key
 
 const uriOf = (home: Home): string => (home === "entry" ? entryText : memberText)
 
-const pointer = "/components/securitySchemes/key"
+const pointerOf = (sketch: SchemeSketch): string =>
+	sketch.place === "component" ? "/components/securitySchemes/key" : "/x-keys/key"
 
-/** Every home, form and list, the other document holding a `key` or not. */
+/** Every home, form, place and list, the other document holding a `key` or not. */
 export const schemeSpace: Gen<SchemeSketch> = (source) => ({
 	home: oneOf([constant<Home>("entry"), constant<Home>("member")])(source),
 	form: oneOf([
@@ -54,6 +59,7 @@ export const schemeSpace: Gen<SchemeSketch> = (source) => ({
 		constant<Form>("relative"),
 		constant<Form>("absolute")
 	])(source),
+	place: oneOf([constant<Place>("component"), constant<Place>("extension")])(source),
 	both: oneOf([constant(false), constant(true)])(source),
 	at: oneOf([constant<At>("root"), constant<At>("operation"), constant<At>("author")])(source)
 })
@@ -64,11 +70,11 @@ const nameOf = (sketch: SchemeSketch): string => {
 		case "name":
 			return "key"
 		case "fragment":
-			return `#${pointer}`
+			return `#${pointerOf(sketch)}`
 		case "relative":
-			return `${fileOf(sketch.home)}#${pointer}`
+			return `${fileOf(sketch.home)}#${pointerOf(sketch)}`
 		case "absolute":
-			return `${uriOf(sketch.home)}#${pointer}`
+			return `${uriOf(sketch.home)}#${pointerOf(sketch)}`
 	}
 }
 
@@ -78,11 +84,20 @@ const holds = (sketch: SchemeSketch, home: Home): boolean => sketch.home === hom
 /** The list: the requirement, and an anonymous alternative that stays when the requirement is dropped. */
 const listOf = (sketch: SchemeSketch): Json => [{ [nameOf(sketch)]: [] }, {}]
 
+/** The members that place `scheme` as `key` at the sketch's place, when `home` holds it. */
+const placed = (sketch: SchemeSketch, home: Home, scheme: Json): Readonly<Record<string, Json>> => {
+	if (!holds(sketch, home)) {
+		return {}
+	}
+
+	return sketch.place === "component"
+		? { components: { securitySchemes: { key: scheme } } }
+		: { "x-keys": { key: scheme } }
+}
+
 const entryOf = (sketch: SchemeSketch): Json =>
 	documentAt("3.2", {
-		...(holds(sketch, "entry")
-			? { components: { securitySchemes: { key: { scheme: "bearer", type: "http" } } } }
-			: {}),
+		...placed(sketch, "entry", { scheme: "bearer", type: "http" }),
 		...(sketch.at === "root" ? { security: listOf(sketch) } : {}),
 		paths: {
 			"/a": {
@@ -95,9 +110,7 @@ const entryOf = (sketch: SchemeSketch): Json =>
 	})
 
 const memberOf = (sketch: SchemeSketch): Json =>
-	holds(sketch, "member")
-		? { components: { securitySchemes: { key: { in: "header", name: "X-Key", type: "apiKey" } } } }
-		: {}
+	placed(sketch, "member", { in: "header", name: "X-Key", type: "apiKey" })
 
 /** A scheme as the model states it: its name, the document and pointer it stands at, and its type. */
 type SchemeModel = readonly [name: string, document: string, pointer: string, type: string]
@@ -109,10 +122,16 @@ export type SchemesModel = Readonly<{
 	alternatives: Option.Option<ReadonlyArray<ReadonlyArray<string>>>
 }>
 
-/** The scheme the requirement names: a name or a fragment the entry's `key`, a reference the `key` of its document. */
+/**
+ * The scheme the requirement names: a name the entry's component `key`, a fragment the entry's `key` wherever it
+ * stands, a reference the `key` of its document.
+ */
 const targetOf = (sketch: SchemeSketch): Option.Option<Home> => {
 	switch (sketch.form) {
 		case "name":
+			return holds(sketch, "entry") && sketch.place === "component"
+				? Option.some("entry")
+				: Option.none()
 		case "fragment":
 			return holds(sketch, "entry") ? Option.some("entry") : Option.none()
 		case "relative":
@@ -123,19 +142,20 @@ const targetOf = (sketch: SchemeSketch): Option.Option<Home> => {
 
 /**
  * A 3.2 requirement name is an entry component name, else a URI reference resolved against the entry's base to a
- * Security Scheme Object of any document of the set (OpenAPI 3.2, Security Requirement Object). The entry's schemes
- * are modelled by name; a scheme of another document a requirement reaches follows them, named `key` unless the entry
- * declares a `key`, then by the URI as written. The operation uses it; a name that reaches nothing is SEC-10 at check
+ * Security Scheme Object of any document of the set, wherever it stands there (OpenAPI 3.2, Security Requirement
+ * Object). The entry's components are modelled by name; any other scheme a requirement reaches, of another document
+ * or of the entry outside its components, follows them, named `key` when it is a component and the entry declares no
+ * `key`, else by the URI as written. The operation uses it; a name that reaches nothing is SEC-10 at check
  * (SEC-10/undeclared-scheme at normalize for the author's requirement, which check never reads), and its alternative
  * is dropped, the anonymous one kept.
  */
 export const schemesExpected = (sketch: SchemeSketch): SchemesModel => {
-	const declared: ReadonlyArray<SchemeModel> = holds(sketch, "entry")
-		? [["key", entryText, pointer, "http"]]
-		: []
+	const component = sketch.place === "component"
+	const declared: ReadonlyArray<SchemeModel> =
+		holds(sketch, "entry") && component ? [["key", entryText, pointerOf(sketch), "http"]] : []
 	const target = targetOf(sketch)
-	const reached = Option.filter(target, (home) => home === "member")
-	const named = holds(sketch, "entry") ? nameOf(sketch) : "key"
+	const reached = Option.filter(target, (home) => home === "member" || !component)
+	const named = component && !holds(sketch, "entry") ? "key" : nameOf(sketch)
 	const unresolved: ReadonlyArray<readonly [string, string]> =
 		sketch.at === "author"
 			? [["SEC-10/undeclared-scheme", configUri]]
@@ -147,13 +167,15 @@ export const schemesExpected = (sketch: SchemeSketch): SchemesModel => {
 			...declared,
 			...Option.match(reached, {
 				onNone: () => [],
-				onSome: (): ReadonlyArray<SchemeModel> => [[named, memberText, pointer, "apiKey"]]
+				onSome: (home): ReadonlyArray<SchemeModel> => [
+					[named, uriOf(home), pointerOf(sketch), home === "entry" ? "http" : "apiKey"]
+				]
 			})
 		],
 		alternatives: Option.some([
 			...Option.match(target, {
 				onNone: () => [],
-				onSome: (home) => [[home === "member" ? named : "key"]]
+				onSome: () => [[Option.isSome(reached) ? named : "key"]]
 			}),
 			[]
 		])

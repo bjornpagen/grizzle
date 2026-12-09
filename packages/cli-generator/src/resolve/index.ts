@@ -1882,7 +1882,10 @@ export const mappingTarget = (
 
 /**
  * The Security Scheme a requirement names: an entry component name, else on 3.2 a URI resolved
- * against the entry's base to a node of any document of the set (SEC-10).
+ * against the base of the document that holds the requirement to a node of any document of the set
+ * (SEC-10). That document is the entry: the root list is the entry's, an operation is read only
+ * under a Path Item of the entry (a Path Item elsewhere is PTH-10), and the author config's
+ * requirement names the spec's schemes as the entry's own requirement would.
  */
 export const securitySchemeKey = (
 	resolution: Resolution,
