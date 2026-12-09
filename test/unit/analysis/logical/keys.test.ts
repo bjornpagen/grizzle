@@ -471,9 +471,9 @@ export const keysOfAUnionAreClosedUnderTheColumnsEveryArmMakesEqualAndOnlyThose 
 			{
 				file: "packages/engine/src/logical/props.ts",
 				original:
-					"\t\t\tconst there = everyArm(arms, (a) => equalPath(a, c, o))\n\t\t\tconst back = everyArm(arms, (a) => equalPath(a, o, c))",
+					"\t\t\tconst there = everyArm(arms, (a) => armEquality(a, c, o))\n\t\t\tconst back = everyArm(arms, (a) => armEquality(a, o, c))",
 				replacement:
-					"\t\t\tconst there = everyArm(arms, () => equalPath(arms[0], c, o))\n\t\t\tconst back = everyArm(arms, () => equalPath(arms[0], o, c))",
+					"\t\t\tconst there = everyArm(arms, () => armEquality(arms[0], c, o))\n\t\t\tconst back = everyArm(arms, () => armEquality(arms[0], o, c))",
 				why: "Two columns the first arm makes equal are the union's equal columns (logical/props.ts unionProps); the union class keys property fails."
 			}
 		]
@@ -564,7 +564,7 @@ export const theKeyKernelsUnionEqualitiesRefusesAForgedEqualStepWhoseArmsOnlyDet
 							implication: implication(basis.implication.from, [...basis.implication.steps, step])
 						}
 					})
-					/** Each arm's derivation that `from` determines b: a projection step over its input's x and y. */
+					/** Each arm's chain (ArmEquality) that `from` determines b: a projection step over its input's x and y. */
 					const derivations = (from: string) =>
 						Arr.map(arms, ({ input, mapping }) => {
 							const inputProps = defined(analysis.props.get(input), "the node's properties, kept")
@@ -582,10 +582,13 @@ export const theKeyKernelsUnionEqualitiesRefusesAForgedEqualStepWhoseArmsOnlyDet
 											)
 										]
 									: []
-							return implication(
-								[from],
-								[projectionCloses([from], ["b"], implication(["x"], through))]
-							)
+							return {
+								kind: "chain" as const,
+								derivation: implication(
+									[from],
+									[projectionCloses([from], ["b"], implication(["x"], through))]
+								)
+							}
 						})
 					const faults = kernel.check(
 						forged(equalColumns("a", "b", { kind: "arms", arms: derivations("a") })),

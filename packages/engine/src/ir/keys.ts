@@ -110,7 +110,7 @@ export type EqualWitness =
 	| { readonly kind: "sharedColumn"; readonly occurrence: OccurrenceId; readonly column: string }
 	| { readonly kind: "correlatedCopy"; readonly index: number }
 	| { readonly kind: "viewMember" }
-	| { readonly kind: "arms"; readonly arms: NonEmptyReadonlyArray<Implication> }
+	| { readonly kind: "arms"; readonly arms: NonEmptyReadonlyArray<ArmEquality> }
 	| { readonly kind: "closedColumns" }
 	| {
 			readonly kind: "lateralFixed"
@@ -241,6 +241,13 @@ export interface Implication {
  */
 export type Separation = LiteralSeparation | AbsentSeparation | KeyedSeparation
 
+/**
+ * Two derivations that columns are fixed, each from nothing, whose last step fixes its column to a literal: the one fact
+ * literals fix, read apart where the two literals differ (LiteralSeparation, one column in two arms) and alike where they
+ * are one (ArmEquality `fixedAlike`, two columns in one arm).
+ */
+export type LiteralFixes = readonly [Implication, Implication]
+
 /** Two union arms told apart on a column: each fixes it, to literals that differ. */
 export interface LiteralSeparation {
 	readonly kind: "literal"
@@ -248,8 +255,20 @@ export interface LiteralSeparation {
 	readonly arms: readonly [number, number]
 	readonly column: string
 	/** Each arm's derivation that the column is fixed, whose last step fixes it to a literal. */
-	readonly fixed: readonly [Implication, Implication]
+	readonly fixed: LiteralFixes
 }
+
+/**
+ * How one arm of a union makes two columns equal in every row: a chain of equalities from the first to the second
+ * (`chain`), or both fixed to one literal (`fixedAlike`, the first column's derivation, then the second's).
+ */
+export type ArmEquality =
+	| { readonly kind: "chain"; readonly derivation: Implication }
+	| { readonly kind: "fixedAlike"; readonly fixed: LiteralFixes }
+
+/** The derivations an arm's equality rests on (ArmEquality). */
+export const armEqualityParts = (e: ArmEquality): ReadonlyArray<Implication> =>
+	e.kind === "chain" ? [e.derivation] : e.fixed
 
 /**
  * The rows a column is read from (logical/props.ts Provenance): a stored relation's, those of its rows whose fields of
@@ -813,7 +832,7 @@ const carriedBy = (rule: Rule): Carried => {
 	switch (rule.rule) {
 		case "equal":
 			return rule.witness.kind === "arms"
-				? { implications: rule.witness.arms, proofs: [] }
+				? { implications: rule.witness.arms.flatMap(armEqualityParts), proofs: [] }
 				: rule.witness.kind === "lateralFixed"
 					? { implications: [rule.witness.fixed], proofs: [] }
 					: carriesNothing

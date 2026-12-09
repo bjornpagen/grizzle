@@ -7,7 +7,8 @@
  * is the shape.
  *
  * The box, exhausted, over the work model: a union of two arms of Task's ids, each delivering two literals of its
- * own, `fixed` and `side`, `fixed` first in heading order; its telling chosen as `side`, chosen as `fixed`, or unchosen.
+ * own, `fixed` and `side`, `fixed` first in heading order, each arm fixing the two apart, so no arm makes them equal
+ * (logical/props.ts armEquality); its telling chosen as `side`, chosen as `fixed`, or unchosen.
  *
  * Oracle: the rule restated, a specification: keyed by the id and the chosen column, or by the id and `fixed`, the
  * fewest separators kept from the last, where none is chosen. Every proof passes the key kernel.
@@ -67,7 +68,7 @@ export const aUnionKeepsTheTellingColumnsItsFirstAnalysisChose = property.exhaus
 					)
 				}
 				const union = q.toldUnion(
-					[arm("Automatic", "Automatic"), arm("Manual", "Manual")],
+					[arm("Automatic", "Manual"), arm("Manual", "Automatic")],
 					[],
 					conservativeMeta,
 					tellingOf(chosen)

@@ -86,6 +86,14 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 		kept: [
 			{
 				token: ReplayToken(
+					"test/unit/lower/public-programs.test.ts#theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead@small-stack:-:4.1.2.1.2.1.1.1.2.1.0.1.1.1.1.1.0.1.1.0.1.2.1.1.1.0.0.1.2.1.0.1.0.0.1.2.1.0.1.0.1.2.0.1.2.0.1.0.1.1.1.0.0.0.1.1.1.0.3.0.1.c.se.qqz.18px.1.alg.3.ybo.11z.11d3.db7.ds2.1aqq.9kq.dej.8zs.65k.1.7tr.f4z.106w.prf.7ke.xuy.fdr.vsu.179z.1egw.yna.usg.zs9.158c.1.3.do4.0.1bex.f96.1a9y.1114.jm9.7eg.3w.fat.gzq.4x5.eub.4yp.1418.1eew.vru.9qz.gyr.m0z.165f.m30.zh.1ehg.lbb.1dve.1egg.cfv.kyi.4b5.837.2wo.0.3me.riz.ik2.4tp.ne.1egh.mp9.d5t.1aql.ett.dpw.dw.12en.1aok.2i4.llv.xa4.wi6.pbn.zt.wlj.18w9.4rd.swo.10oo.14vg.aip.19uj.13my.1c1j.ae.7cg.61.1hd.1918.3b.bsy.fqr.6sb.1efr.18fp.n6u.ib4.1ch7.ohu.73s.14aw.14cq.2g.fk4.1ehm.c.fd6.sz2.jwa.1eke.u9n.yip.l7y.esb.1.1590.sxw.17zc.cfs.hel.0.0.1.40t.qws.io7.1.42k.19ky.1.nel.0.1.3dy.f37.qji.cw7.zh8.1.1e3z.19pw.7xv.anw.1alz.cym.hso.pwl.oja.1j.1ci3.fzd.7.0.j4x.1ek4.sve.zi7.1d64.8ei.1.12ki.128u.ekr.49l.2.ft.ta3.17gj.16fm.up1.22x.9ox.1dfa.1ego.drz.1d4a.b8u.2v7.j52.1csx.11wj.r4l.16y8.17g6.1433.p9y.1eka.2b7.64m.15im.c9v.9cf.1yu.9.r8k.cny.gp9.6x.zw.65v.si1.181e.1af0.u43.e4.1bir.1ekf.1bqe.u4y.oas.ruq.yit.10o9.1ekc.yoo.6um.1dws.18n9.1n.jxw.11u4.g6i.d5x.12sb.evj.as0.hwj.2.m6d.16xs.a4j.yy0.f2j.ud9.96j.14zb.14kp.gxe.r8l.19cy.1bm1.1.b3w.yh.mig.2r6.2ru.1au3.1cz7.1.1cjw.azq.12ef.1bej.1a98.uaq.8p9.9b8.hzk.112f.hpc.1b7u.6t.13e7.165k.12po.14vs.fbc.1ck9.8gq.1.7bz.lh9.pi4.wuy.itn.11gq.13ki.acs.9tl.ybi.1bfe.xsr.113n.119x.dzi.6tn.174a.0.ma8.m3.bvk.pl.1352.7mx.sme.qxq.88a.dl2.2h4.j3.1eke.43e.ro5.10uu.1b2h.b7b.pay.jl7.z67.7.15yo.1ekf.1ekc.zrg.1ad1.opc.12v2.xq.tvs.8mj.1aau.1dt.1cuu.js7.fmk.1ff.swe.19wu.viz.17n1.tbo.1dfi.1l.4k1.2pz.vf3.vfz.3q2.mus.zay.0.jdk.cco.j6q.w0q.18pi.uvt.bme.hra.1bgb.prt.1di0.36.dr3.1egs.4tb.q04.17by.qtf.0.0.1.5.1.5.2.0.1.0.1.2.1.3.0.2.0.0.3.0.2.1.3.1.3.1.1.3.0.0.4.2.1.0.0.0.0.0"
+				),
+				reason:
+					"a union of two rules each reading DateEq's CharacterLength under a different Arrayoverlap, and a second occurrence of DateEq at Diagonal (a key) equated to it, ordered by InetMerge alone: the union's key (InetMerge) rests on the Diagonal key's rows fixing Arrayoverlap apart (ir/keys.ts KeyedSeparation), and once the existence pass made the second occurrence a semi-join's right, the left column's provenance named only the left's scan, so the annotated union lost the key; a semi-join's left column paired with a right column is read from the right's witnessing row too (logical/props.ts SemiJoin provenance; N-FX)",
+				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
 					"test/unit/lower/public-programs.test.ts#theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead@small-stack:-:4.1.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.1.2.1.0.1.2.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.3.0.0.0.0.0.0.0.0.0.0.0.0.4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.guu.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0"
 				),
 				reason:
@@ -183,6 +191,13 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 		],
 		kills: [
 			{
+				file: "packages/engine/src/logical/props.ts",
+				original:
+					"\t\t\t\t...pairs.flatMap((pair) => (pair.left === c ? provenanceOf(right, pair.right) : []))\n",
+				replacement: "",
+				why: "A semi-join's provenance the left's alone: the kept case's union reads its InetMerge from DateEq's Diagonal key through a semi-join's right, and without that provenance no keyed separation tells its arms apart, so the order by InetMerge covers no key."
+			},
+			{
 				file: "packages/engine/src/lower/optimize/propagate/index.ts",
 				original: "\t\t\t\t\t\t\t\t\t...literalFixings(c, node.input),\n",
 				replacement: "",
@@ -194,12 +209,6 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 					"\t\t\t\t\t\t(e) => fixedNames(a, e.column).length > 0 || fixedNames(b, e.column).length > 0\n",
 				replacement: "\t\t\t\t\t\t() => false\n",
 				why: "A keyed separation read through a column an arm fixes per evaluation: Rel2x0's counts at Bool = $p0_0 and $p0_1, fixed0 apart, keyed by Bool, whose order constant propagation leaves no total order of what the optimized DAG proves; the kept case fails."
-			},
-			{
-				file: "packages/engine/src/logical/props.ts",
-				original: '\tif (node.telling.kind === "chosen") {\n\t\treturn node.telling\n\t}\n',
-				replacement: "",
-				why: "A union's analysis chooses its telling columns again each time: once the self-join removal fixes column2 in each arm of the kept union, column2 is chosen over side0, the union is keyed by (Bool, column2) and (column0, column2), and the order the checker completed on (Bool, side0) is no total order of what the DAG proves."
 			},
 			{
 				file: "packages/engine/src/lower/optimize/late-fetch/index.ts",

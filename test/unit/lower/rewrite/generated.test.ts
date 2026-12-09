@@ -207,6 +207,14 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSim
 		kept: [
 			{
 				token: ReplayToken(
+					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSimplificationAndRelationalRewritesInASnapshotReadFiringEveryRuleFamily@small-stack:-:3.0.0.0.f.1.0.1.3.0.0.2.9.1.1.2.1.0.2.3.4.0.5.0.9.1.c.0.2.0.0.0.2.1.7.0.4.f.3.4.0.9.0.a.2.c.1.a.1.2.3.9.2.7.8.1.e.0.1.2.8.0.5.2.a.2.a.1.c.1.1.0.2.6.0.a.3.a.1.9.3.2.0.d.1.c.0.4.0.3.5.2.e.1.c.2.1.2.1.0.a.3.f.2.2.0.0.2.0.1.f.3.2.0.c.2.2.3.6.3.4.0.b.3.4.e.3.7.1.d.3.3.0.c.3.1.0.e.2.9.1.3.0.4.2.1.2.1.3.0.5.1.7.1.0.4.2.d.2.9.0.d.0.7.6.a.3.8.3.0.3.5.7.0.3.2.3.3.5.5.2.1.7.c.0.9.3.c.1.0.1.c.3.1.4.2.2.3.5.7.3.2.2.7.3.7.0.2.3.a.0.0.5.1.2.8.6.5.3.0.6.8.0.1.3.3.3.1.1.2.1.5.1.7.2.2.6.6.1.1.0.0.3.1.1.0.1.2.0.5.0.0.0.5.2.3.1.0.1.5.1.3.1.5.3.f.2.2.7.1.2.2.1.5.2.8.1.0.3.5.1.d.1.1.6.0.0.3.1.6.7.1.1.4.5.3.1.1.1.1.0.1.2.2.1.0.0.2.2.2.b.7.1.1.0.e.0.6.0.0.1.0.3.7.2.5.1.0.0.6.2.1.7.1.0.1.3.5.3.5.3.4.1.1.0.3.0.0.6.b.1.1.2.1.5.2.6.0.1.0.4.1.3.f.2.0.0.1.0.8.1.0.2.4.5.2.2.2.0.0.3.0.4.0.1.1.5.1.3.1.4.4.4.0.1.5.5.4.0.9.6.b.2.4.4.a.1.9.4.d.1.9.7.9.3.0.0.0.3.d.3.4.5.7.0.4.4.9.3.7.2.9.3.5.7.e.1.9.5.7.2.0.0.5.1.d.3.0.3.a.1.0.6.8.3.3.3.6.2.7.2.d.3.9.2.a.2.1.0.5.2.1.2.1.0.1.1.0.0.0.1.1.1.0.1.0.16.r.0.1.4.5.4.2.2.2.4.5.e.1.3.6.3.1.0.3.b.1.4.4.d.2.9.4.2.0.3.0.b.2.2.2.6.6.e.2.7.7.8.3.3.1.b.2.7.5.a.1.4.7.c.2.5.3.6.0.0.1.2.2.6.5.f.1.2.4.2.2.6.2.0.1.2.2.1.0.6.0.7.1.9.5.3.0.1.5.1.0.1.6.2.2.9.1.4.4.1.0.0.1.3.bbr.u4k.11b6.12la.w2p.916.hnn.2c2.k.2.0.3.1.1.1.2.0.3.0.3.2.2.1.0.1.2.1.2.1.1.1.2.1.1.0.2.0.0.1.2.1.1.3.0.0.2.0.0.0.1.1.1.0.1.1.0.1.1.1"
+				),
+				reason:
+					"an ordered root over a union whose arm projects a constant column three times, the order completed over (x1, x0): simplify's merge of two projections made the copies x0, x1 and x2 three outputs of the literal 0, which no equality pairs, so the union's equality of x1 and x2, a chain in the other arm, held in no form in this one, and the union's key was its whole heading once the compile's analysis annotated the DAG; the arm fixes both to one literal, which the union reads as their equality there (logical/props.ts armEquality, ir/keys.ts ArmEquality fixedAlike; N-FX)",
+				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
 					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSimplificationAndRelationalRewritesInASnapshotReadFiringEveryRuleFamily@small-stack:-:3.0.0.0.1.0.2.1.0.0.1.2.7.0.0.0.0.1.0.0.0.0.0.0.1.b.7.2.2.2.3.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.1.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.1.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.3.0.0.0.0.0.1.0.1.0.3.1.0.1.0.1.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.0.0.1"
 				),
 				reason:
@@ -267,6 +275,12 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSim
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/logical/props.ts",
+				original: '\t\t\tx.name.kind === "literal"\n',
+				replacement: "\t\t\tfalse\n",
+				why: "A union's arm makes two columns equal by a chain alone, never by fixing both to one literal: the kept case's arm of three literals 0 holds x1 and x2 equal in no form, and the order over (x1, x0) covers no key."
+			},
 			{
 				file: "packages/engine/src/lower/optimize/closed/index.ts",
 				original: "\tif (fact !== undefined && more.length === 0) {",

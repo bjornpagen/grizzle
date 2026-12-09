@@ -41,6 +41,7 @@ import {
 } from "#compiler/ir/expr.ts"
 import { Fold } from "#compiler/ir/fold.ts"
 import {
+	type ArmEquality,
 	type AtMostOneWitness,
 	type Dependency,
 	type EqualWitness,
@@ -2463,13 +2464,18 @@ const fixedWitnessShape: S.Shape<FixedWitness> = S.tagged<FixedWitness>()("kind"
 	attachCorrelation: S.struct({ attach: nodeIdShape, index: S.nonNegativeInteger })
 })
 
+const armEqualityShape: S.Shape<ArmEquality> = S.tagged<ArmEquality>()("kind", {
+	chain: S.struct({ derivation: implicationShape }),
+	fixedAlike: S.struct({ fixed: S.pairShape(implicationShape) })
+})
+
 const equalWitnessShape: S.Shape<EqualWitness> = S.tagged<EqualWitness>()("kind", {
 	conjunct: S.struct({ expr: exprIdShape }),
 	regionEquality: S.struct({ index: S.nonNegativeInteger }),
 	sharedColumn: S.struct({ occurrence: occurrenceIdShape, column: S.nonEmptyString }),
 	correlatedCopy: S.struct({ index: S.nonNegativeInteger }),
 	viewMember: S.struct({}),
-	arms: S.struct({ arms: S.nonEmptyArray(implicationShape) }),
+	arms: S.struct({ arms: S.nonEmptyArray(armEqualityShape) }),
 	closedColumns: S.struct({}),
 	lateralFixed: S.struct({
 		occurrence: occurrenceIdShape,

@@ -16,6 +16,7 @@ import { nativeEqualityKey, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Fold } from "#compiler/ir/fold.ts"
 import { comparedValue } from "#compiler/ir/injective.ts"
 import {
+	armEqualityParts,
 	type Dependency,
 	hiddenAttribute,
 	type Implication,
@@ -269,6 +270,21 @@ export class KeyKernel {
 			: undefined
 	}
 
+	/**
+	 * Whether a projection's outputs `x` and `y` compute one expression that is no literal, parameter or outer column: an
+	 * expression is a function of the row it reads (ir/expr.ts Volatility), so the two hold one value at every row.
+	 */
+	#oneExpression(n: NodeOf<"ProjectSet">, x: string, y: string): boolean {
+		const of = (o: string) => Option.getOrUndefined(Arr.findFirst(n.out, (p) => p.name === o))?.expr
+		const ex = of(x)
+		return (
+			ex !== undefined &&
+			ex.id === of(y)?.id &&
+			this.#classify(n, ex).kind === "opaque" &&
+			this.#columnOf(ex, n.input.id) === undefined
+		)
+	}
+
 	#columnOf(e: ScalarExpr, node: NodeId): string | undefined {
 		const value = comparedValue(e)
 		return value.kind === "column" && value.column.node === node ? value.column.name : undefined
@@ -486,7 +502,12 @@ export class KeyKernel {
 		switch (rule.rule) {
 			case "equal":
 				return rule.witness.kind === "arms"
-					? zipped(rule.witness.arms, arms)
+					? Arr.flatMap(rule.witness.arms, (e, i) => {
+							const at = arms[i]
+							return at === undefined
+								? []
+								: Arr.map(armEqualityParts(e), (part): Located => ({ part, at }))
+						})
 					: rule.witness.kind === "lateralFixed"
 						? one(rule.witness.fixed, this.#occurrence(n, rule.witness.occurrence)?.source)
 						: []
@@ -1272,9 +1293,25 @@ export class KeyKernel {
 				}
 				return Arr.flatMap(w.arms, (arm, i) => {
 					const held = arms[i]
-					return held === undefined
-						? [`arm ${i}: no such arm`]
-						: [...checked.implication(arm, held), ...this.#equalChain(arm, held, a, b)]
+					if (held === undefined) {
+						return [`arm ${i}: no such arm`]
+					}
+					if (arm.kind === "chain") {
+						return [
+							...checked.implication(arm.derivation, held),
+							...this.#equalChain(arm.derivation, held, a, b)
+						]
+					}
+					const [fa, fb] = arm.fixed
+					const va = fa.from.length === 0 ? this.#value(fa, held, a) : undefined
+					const vb = fb.from.length === 0 ? this.#value(fb, held, b) : undefined
+					return [
+						...checked.implication(fa, held),
+						...checked.implication(fb, held),
+						...(va?.kind === "literal" && vb?.kind === "literal" && va.key === vb.key
+							? []
+							: [`arm ${i}: ${a} and ${b} not fixed alike to one literal`])
+					]
 				})
 			}
 		}
@@ -1324,7 +1361,7 @@ export class KeyKernel {
 				const cy = copyOf(y)
 				if (cx === undefined || cy === undefined) {
 					const vx = this.#namedValue(n, x)
-					return vx !== undefined && vx === this.#namedValue(n, y)
+					return (vx !== undefined && vx === this.#namedValue(n, y)) || this.#oneExpression(n, x, y)
 						? []
 						: [
 								"an equality through an output copying no input column and holding no parameter or outer column the other holds"
@@ -1745,7 +1782,7 @@ export class KeyKernel {
 						break
 					case "equal":
 						if (r.witness.kind === "arms") {
-							Arr.forEach(r.witness.arms, fromImplication)
+							Arr.forEach(Arr.flatMap(r.witness.arms, armEqualityParts), fromImplication)
 						}
 						if (r.witness.kind === "lateralFixed") {
 							fromImplication(r.witness.fixed)
@@ -1927,7 +1964,8 @@ const drawnFrom = (
  * The scans of Bases every row of `node` reads each column of `at` from, the same scan for every column, at each field
  * `at` maps it to: a region's occurrence of a Base binding each column's variable at its field, or of a node that
  * itself reads them so at the columns bound; a Base read whole at the fields themselves; through the nodes keeping
- * some of their input's rows, a projection's copies and a group's keys.
+ * some of their input's rows, a projection's copies and a group's keys; and a semi-join's right where its condition
+ * pairs every column with a right column, its witnessing row the same at every pair.
  */
 const drawnScans = (
 	node: RelNode,
@@ -1946,7 +1984,17 @@ const drawnScans = (
 		case "Step":
 		case "Take":
 			return drawnScans(node.input, at)
-		case "SemiJoin":
+		case "SemiJoin": {
+			const pairs = pairsOf(node.on, node.left.id, node.right.id)
+			const right = new Map<string, ReadonlyArray<string>>()
+			for (const [column, fields] of at) {
+				for (const pair of Arr.filter(pairs, (p) => p.left === column)) {
+					right.set(pair.right, fields)
+				}
+			}
+			const paired = Arr.every([...at.keys()], (c) => Arr.some(pairs, (p) => p.left === c))
+			return [...drawnScans(node.left, at), ...(paired ? drawnScans(node.right, right) : [])]
+		}
 		case "AntiJoin":
 			return drawnScans(node.left, at)
 		case "MatchRegion":

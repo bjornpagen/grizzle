@@ -862,7 +862,7 @@ type ArmKeysIn<X> = X extends AnyArm ? X["keys"] : never
  */
 type UnionEvidenceOf<First, V, F extends string, Arms> = {
 	readonly keys: UnionKeys<
-		KeyOver<Exclude<F, keyof Alike<First, V>>> | KeysBeside<Arms, Kept<Arms, V>>,
+		KeyOver<Exclude<F, keyof Alike<First, V>>> | KeysBeside<Arms, V, Kept<Arms, V>>,
 		F
 	>
 	readonly card: [Exclude<F, keyof Alike<First, V>>] extends [never]
@@ -941,7 +941,7 @@ type SeparatorsOf<V> = {
  * The separators the engine keeps (logical/props.ts unionProps): of the separators in heading order, code unit order,
  * each dropped from the end while the rest still tell every two arms apart, none where they do not (Agree). Kept from
  * the last (Descending): a separator stays where the separators before it and those kept after it leave two arms that
- * agree on all of them.
+ * agree on all of them. The kept separators in a tuple, in the order kept.
  */
 type Kept<Arms, V> = KeptIn<Arms, Descending<SeparatorsOf<V>, "", readonly []>>
 type KeptIn<Arms, Ds extends ReadonlyArray<string>> =
@@ -954,7 +954,7 @@ type KeptFrom<
 	? Agree<Arms, readonly [...Rest, ...K]> extends true
 		? KeptFrom<Arms, Rest, readonly [...K, C]>
 		: KeptFrom<Arms, Rest, K>
-	: K[number]
+	: K
 
 /**
  * Whether two arms fix the separators Cs to the same literals: each arm's literals at them, a tuple in their order, met
@@ -1008,14 +1008,41 @@ type DescendingFrom<
 			: never
 		: Done
 
-/** One key of each arm, together, with the kept separators T: a key of the union, every such combination. */
-type KeysBeside<Arms, T> = [T] extends [never]
+/**
+ * One key of each arm, together, with the kept separators T, each kept separator or a separator every arm fixes alike
+ * with it (AlikeTo), V every arm's values: a key of the union, every such combination.
+ */
+type KeysBeside<Arms, V, T> = [T] extends [never]
 	? never
 	: CrossOf<{ readonly [I in keyof Arms]: ArmKeysIn<Arms[I]> }, readonly [never]> extends infer C
 		? C extends readonly [infer F]
-			? KeyOver<(F & string) | (T & string)>
+			? CrossOf<
+					{ readonly [I in keyof T]: OneOf<AlikeTo<Arms, SeparatorsOf<V>, T[I]>> },
+					readonly [F]
+				> extends infer D
+				? D extends readonly [infer G]
+					? KeyOver<G & string>
+					: never
+				: never
 			: never
 		: never
+/** Each of U alone, a choice CrossWith takes one of. */
+type OneOf<U> = U extends string ? readonly [U] : never
+/**
+ * The separators among Ss every arm fixes to the literal it fixes S to, S among them: the class an equality of the
+ * union holds S in where its arms fix its columns alike (logical/props.ts armEquality, ir/keys.ts ArmEquality
+ * `fixedAlike`), each a column a key the separator S keeps holds in its place.
+ */
+type AlikeTo<Arms, Ss, S> = Ss extends string
+	? false extends {
+			[I in PlacesOf<Arms>]: SameValue<
+				LiteralAt<ArmValuesIn<Arms[I]>, Ss>,
+				LiteralAt<ArmValuesIn<Arms[I]>, S>
+			>
+		}[PlacesOf<Arms>]
+		? never
+		: Ss
+	: never
 /**
  * Every combination of one key of each arm, each the union of their fields, Ks each arm's keys in a tuple of their own,
  * read once each: a walk of the keys alone, which hold no arm, so binding the rest of them by `infer` instantiates no arm

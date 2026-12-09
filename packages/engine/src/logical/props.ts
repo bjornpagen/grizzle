@@ -27,6 +27,7 @@ import { comparedValue } from "#compiler/ir/injective.ts"
 import { pairsOf } from "#compiler/logical/join-condition.ts"
 
 import {
+	type ArmEquality,
 	armsAgree,
 	atMostOneRow,
 	correlatedVariable,
@@ -3127,14 +3128,22 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 			const left = reading.left
 			const right = reading.right
 			const deps: Array<Dependency> = [...carried(left, sameName, rowsKeep)]
-			if (reading.kind === "SemiJoin") {
-				appendAll(deps, pairedDependencies(pairsOf(reading.on, left.node.id, right.node.id), right))
+			const rest = keptRest(reading, left, strongest([left.context, right.context]))
+			if (reading.kind !== "SemiJoin") {
+				return finish(subject, deps, rest)
 			}
-			return finish(
-				subject,
-				deps,
-				keptRest(reading, left, strongest([left.context, right.context]))
-			)
+			const pairs = pairsOf(reading.on, left.node.id, right.node.id)
+			appendAll(deps, pairedDependencies(pairs, right))
+			/**
+			 * A left column the condition equates to a right column is read from the right's witnessing row too: every left
+			 * row the semi-join keeps agrees there with one row of the right, the same row at every pair, so the right's
+			 * provenance of the column is the left's, beside its own.
+			 */
+			const provenance = (c: string): ReadonlyArray<Provenance> => [
+				...rest.provenance(c),
+				...pairs.flatMap((pair) => (pair.left === c ? provenanceOf(right, pair.right) : []))
+			]
+			return finish(subject, deps, { ...rest, provenance })
 		}
 		case "Intersect": {
 			const left = reading.left
@@ -3991,8 +4000,30 @@ export const chosenTelling = (node: ReadingOf<"Union">): ChosenTelling => {
 }
 
 /**
+ * How the arm `a` makes `c` and `o` equal in every row (ArmEquality): a chain of its equalities from `c` to `o`, or
+ * both fixed to one literal, each by a derivation from nothing naming it (fixedNames), the fact a literal separation
+ * reads apart read alike (ir/keys.ts LiteralFixes).
+ */
+const armEquality = (a: Props, c: string, o: string): ArmEquality | undefined => {
+	const derivation = equalPath(a, c, o)
+	if (derivation !== undefined) {
+		return { kind: "chain", derivation }
+	}
+	for (const x of fixedNames(a, c)) {
+		const y =
+			x.name.kind === "literal"
+				? fixedNames(a, o).find((v) => fixedEqual(v.name, x.name))
+				: undefined
+		if (y !== undefined) {
+			return { kind: "fixedAlike", fixed: [x.derivation, y.derivation] }
+		}
+	}
+	return undefined
+}
+
+/**
  * A union's properties. Columns equal in every row of every arm are equal in every row of the union: its classes are the
- * meet of its arms' classes by equalities alone, each column of one with the class's first column in heading order, both
+ * meet of its arms' classes by equalities alone or by both fixing them to one literal (armEquality), each column of one with the class's first column in heading order, both
  * ways, by every arm's path between them.
  */
 const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
@@ -4017,8 +4048,8 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	}
 	for (const c of all) {
 		const [first, ...others] = all.flatMap((o) => {
-			const there = everyArm(arms, (a) => equalPath(a, c, o))
-			const back = everyArm(arms, (a) => equalPath(a, o, c))
+			const there = everyArm(arms, (a) => armEquality(a, c, o))
+			const back = everyArm(arms, (a) => armEquality(a, o, c))
 			return there === undefined || back === undefined ? [] : [{ o, there, back }]
 		})
 		if (first?.o !== c) {
