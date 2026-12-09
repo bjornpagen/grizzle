@@ -410,6 +410,7 @@ export const rangeEndpointEligibilityAdmitsIntegerBigintAndDomainsOverThemAsInt4
 				c.note(expected)
 				const s = rangeDescriptor(endpoint)
 				assert.equal(scalarOf(s).carrier, expected)
+				assert.equal(s.sql, carrierSql[expected], "the range's SQL name is its carrier's")
 				assert.ok(s.endpoint === endpoint, "the range keeps its endpoint descriptor")
 				assert.deepEqual(descOf(s), {
 					kind: "range",

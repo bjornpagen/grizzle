@@ -1,6 +1,6 @@
 /**
  * Field descriptors as a JavaScript caller builds them: the public domain and range over the admission cores
- * (scalar/domain.ts domainParts, scalar/range.ts rangeParts), every argument unknown, so a test passes what the
+ * (scalar/domain.ts domainParts, scalar/range.ts rangeField), every argument unknown, so a test passes what the
  * public types forbid and meets the refusals the admission cores raise. Each defines its descriptor through the
  * registry (scalar/registry.ts defineField), so the schema builders admit it as a builder-made descriptor.
  */
@@ -10,14 +10,8 @@ import { type CompileError, malformedDescription } from "#compiler/core/errors.t
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { descText, type ExprDesc } from "#compiler/ir/desc.ts"
 import { admitDomainCall, domainParts } from "#compiler/scalar/domain.ts"
-import { rangeColumn, rangeParts } from "#compiler/scalar/range.ts"
-import {
-	bareEnv,
-	carrierSql,
-	type Descriptor,
-	defineField,
-	describeField
-} from "#compiler/scalar/registry.ts"
+import { rangeField } from "#compiler/scalar/range.ts"
+import { type Descriptor, defineField, describeField } from "#compiler/scalar/registry.ts"
 
 interface DomainDescriptor extends Descriptor {
 	readonly name: string
@@ -66,22 +60,11 @@ export const domainCall = (...first: ReadonlyArray<unknown>): typeof domainDescr
 }
 
 /**
- * range(endpoint) or range(endpoint, width), as a JavaScript caller calls it: the descriptor holds the width it was
- * given, as given, and its Description the normalized width. Its column converts endpoints with the admitted
- * endpoint's column.
+ * range(endpoint) or range(endpoint, width), as a JavaScript caller calls it (scalar/range.ts rangeField): the
+ * descriptor holds the width it was given, as given, and its Description the normalized width.
  */
-export const rangeDescriptor = (endpoint: unknown, ...rest: ReadonlyArray<unknown>) => {
-	const parts = rangeParts(endpoint, rest)
-	const column = rangeColumn(parts.endpoint.column)
-	return defineField(
-		{},
-		carrierSql.range4,
-		parts.desc,
-		{ endpoint: parts.endpoint, width: parts.width, column },
-		parts.loc,
-		bareEnv
-	)
-}
+export const rangeDescriptor = (endpoint: unknown, ...rest: ReadonlyArray<unknown>) =>
+	rangeField(endpoint, rest[0], rest.slice(1))
 
 /**
  * Descriptor identity is Description identity: aliases normalize at construction, so two descriptors are the same

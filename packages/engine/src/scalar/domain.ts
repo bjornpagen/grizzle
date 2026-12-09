@@ -9,13 +9,14 @@ import { decodeDesc, type ExprDesc, type FieldDesc, nestedFields } from "#compil
 import { instantName, isInstantType } from "#compiler/ir/instant.ts"
 import type { OpenExpr } from "#compiler/ir/open.ts"
 import { type Fact, factNames } from "#compiler/ir/proof.ts"
-import { naturalName, rosterOf, type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
+import { naturalName, type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
 import { heldPredicate, registerTerm, type TermCarrier } from "#compiler/scalar/compute/term.ts"
 
 import {
 	domainType,
 	type Described,
 	describeFieldOrThrow,
+	partsEnv,
 	type ScalarEnv,
 	type SqlTag
 } from "#compiler/scalar/registry.ts"
@@ -34,15 +35,6 @@ const scalarTerm = (expr: OpenExpr, t: ScalarType, carrier: TermCarrier): Scalar
 		expr,
 		t
 	)
-
-/** The ScalarEnv that re-reads a base's own resolved roster, which a FieldDesc names but does not hold. */
-const baseEnv = (base: ScalarType): ScalarEnv => {
-	const roster = rosterOf(base)
-	return {
-		kind: "builder",
-		roster: (name) => (roster?.closed === name ? roster : undefined)
-	}
-}
 
 const buildPredicate = (predicate: unknown, base: Described, name: string): ExprDesc => {
 	if (typeof predicate !== "function") {
@@ -291,6 +283,6 @@ export const domainParts = (
 		desc: { kind: "domain", name: domain, base: described.desc, facts, predicate: built },
 		predicate: built,
 		loc,
-		env: baseEnv(described.scalar)
+		env: partsEnv([described.scalar])
 	}
 }

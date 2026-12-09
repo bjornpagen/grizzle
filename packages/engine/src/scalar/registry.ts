@@ -64,6 +64,7 @@ import {
 	type Roster,
 	type ScalarType,
 	type RangeCarrier,
+	rosterOf,
 	textInfoOf,
 	typeLabel,
 	type VariantArm,
@@ -604,6 +605,23 @@ export const noRosters: RosterLookup = () => undefined
 
 /** The builder environment of a descriptor outside any schema: no rosters. */
 export const bareEnv: ScalarEnv = Object.freeze({ kind: "builder", roster: noRosters })
+
+/**
+ * The builder environment of a descriptor over parts its builder already described (a domain's base, a range's
+ * endpoint, a variant's arms' fields): it resolves each roster one of their types holds, a closed id's or a set's
+ * (ir/scalar.ts rosterOf), as those parts' own descriptors typed it, and no other, so a descriptor's Description reads
+ * every roster its parts read and the descriptor's type is its parts' over them.
+ */
+export const partsEnv = (parts: ReadonlyArray<ScalarType>): ScalarEnv => {
+	const rosters = new Map<HeldName, Roster>()
+	for (const part of parts) {
+		const roster = rosterOf(part)
+		if (roster !== undefined) {
+			rosters.set(roster.closed, roster)
+		}
+	}
+	return Object.freeze({ kind: "builder", roster: (name: HeldName) => rosters.get(name) })
+}
 
 /** A plain value type of `carrier`: no typmod, refinement or domain. */
 const plainType = (carrier: BareCarrier | IntegerCarrier | "uuid"): DomainBase =>

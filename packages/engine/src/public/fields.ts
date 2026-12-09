@@ -36,8 +36,8 @@ import {
 	money as moneyDescriptor,
 	numeric as numericDescriptor
 } from "#compiler/scalar/pg.ts"
-import { rangeColumn, rangeParts } from "#compiler/scalar/range.ts"
-import { bareEnv, carrierSql, defineField } from "#compiler/scalar/registry.ts"
+import { rangeField } from "#compiler/scalar/range.ts"
+import { carrierSql, defineField } from "#compiler/scalar/registry.ts"
 import type { Described } from "#compiler/scalar/registry.ts"
 import { searchDescriptor, storedSearchDescriptor } from "#compiler/scalar/search.ts"
 import { sha256Descriptor } from "#compiler/scalar/sha256.ts"
@@ -394,26 +394,14 @@ export const mintOf: MintOfConstructor = hostMintOf
 
 /**
  * range(endpoint, width?): PostgreSQL's range over the endpoint the admission core admitted, int4range, int8range or
- * daterange, its column converting endpoints with the endpoint's own.
+ * daterange, its column converting endpoints into the endpoint's host type (scalar/range.ts rangeField).
  */
 export const range: RangeConstructor = <E extends RangeEndpointLike>(
 	endpoint: E & Columned<Infer<E>> & NoWriting,
 	width: RangeWidthOf<Infer<E>> | undefined,
 	...extra: ReadonlyArray<never>
-): RangeField<Infer<E>, DomainOf<E>> => {
-	const parts = rangeParts(endpoint, [width, ...extra])
-	const column = rangeColumn(endpoint.column)
-	return defineField(
-		{},
-		carrierSql.range4,
-		parts.desc,
-		width === undefined
-			? { endpoint: parts.endpoint, column }
-			: { endpoint: parts.endpoint, width, column },
-		parts.loc,
-		bareEnv
-	)
-}
+): RangeField<Infer<E>, DomainOf<E>> =>
+	rangeField<Infer<E>, RangeWidthOf<Infer<E>>>(endpoint, width, extra)
 
 /**
  * A reference to the roster the admission core admitted, holding the subset of its handles `subset` states or every
