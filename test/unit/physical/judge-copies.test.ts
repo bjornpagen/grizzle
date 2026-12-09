@@ -48,8 +48,8 @@ export const aSubQueryEachRuleReadsAtItsOwnRowsValuesIsComputedOnceForEachRowTha
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
-				original: "\t\t\t\t\t: inlined.arms.length > 1\n",
-				replacement: "\t\t\t\t\t: inlined.arms.length > 1 && inlined.arms.length < 1\n",
+				original: "\t\t\t\t\t\tmatched.arms.length > 1\n",
+				replacement: "\t\t\t\t\t\tmatched.arms.length > 1 && matched.arms.length < 1\n",
 				why: "The limits, a definition of several rules each rule matches, are distributed into their arms, a rule for each choice of an arm, where they are one match of the definition whole: no copy is one sub-query of the limits, and a judge over two rules and limits of two arms reads Limit 4 times, past its 2; the property fails."
 			},
 			{

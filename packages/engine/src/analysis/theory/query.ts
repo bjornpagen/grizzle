@@ -78,7 +78,9 @@ import { type GuardedTerm, guardedTerm, naturalType } from "#compiler/scalar/nat
  * arm, and stays one match where it has several (`DefinedMatch`), a union of its arms, never distributed into an arm
  * for each choice of one of its rules. Each negation of such an arm, alone as a filter or inside a conjunction that is
  * one, is read the same way: it negates the arms of a stored or closed relation, of a query or of a derived relation,
- * each an arm of its own that may negate in turn (`Negation`). A rule of a definition that aggregates is one grouped
+ * each an arm of its own that may negate in turn (`Negation`). A variant's arm it matches or negates holds no fact of
+ * its own: it is the conditions it is over its value (`armConditions`), its tag the arm's and each field bound its
+ * value's field, as a plain field's comparisons are. A rule of a definition that aggregates is one grouped
  * match (`GroupedMatch`), read where the law's binding holds its groups inside one unit and refused where they range
  * units (`refuseAggregatesAcrossUnits`). A definition that recurses, orders or takes, approximates, attaches or nests a stage, or
  * negates a query that does, is refused (UnsupportedLawFamily), naming what it does.
@@ -656,7 +658,9 @@ class Flattener {
 		const negated: Array<Negation> = []
 		for (const w of rule.where.flatMap(filtersOf)) {
 			if (w.kind === "absent") {
-				negated.push(this.#negated(relation, w, leaves, rule.loc))
+				const filtered = this.#negated(relation, w, leaves, rule.loc)
+				appendAll(negated, filtered.negated)
+				appendAll(where, filtered.where)
 				continue
 			}
 			const foreign = foreignLeaf(w)
@@ -682,24 +686,33 @@ class Flattener {
 					return this.#refuse(relation, foreign)
 				}
 			}
-			const inlined = this.#source(relation, match.source, "matches")
-			partials =
-				inlined.kind === "stored"
-					? partials.map((p) => ({
-							...p,
-							matches: [
-								...p.matches,
-								{ kind: "stored", relation: inlined.stored, bindings, loc: match.loc }
-							]
-						}))
-					: inlined.arms.length > 1
-						? partials.map((p) => ({
-								...p,
-								matches: [...p.matches, this.#defined(relation, inlined, bindings, match.loc)]
-							}))
-						: partials.flatMap((p) =>
-								inlined.arms.map((arm) => this.#merged(relation, p, arm, bindings))
-							)
+			const matched = this.#source(relation, match.source, "matches")
+			switch (matched.kind) {
+				case "stored":
+					partials = partials.map((p) => ({
+						...p,
+						matches: [
+							...p.matches,
+							{ kind: "stored", relation: matched.stored, bindings, loc: match.loc }
+						]
+					}))
+					break
+				case "arm": {
+					const conditions = armConditions(matched, leaves, bindings)
+					partials = partials.map((p) => ({ ...p, where: [...p.where, ...conditions] }))
+					break
+				}
+				case "inlined":
+					partials =
+						matched.arms.length > 1
+							? partials.map((p) => ({
+									...p,
+									matches: [...p.matches, this.#defined(relation, matched, bindings, match.loc)]
+								}))
+							: partials.flatMap((p) =>
+									matched.arms.map((arm) => this.#merged(relation, p, arm, bindings))
+								)
+			}
 		}
 		return partials.map((partial) => {
 			const p = definedArm(partial)
@@ -768,14 +781,15 @@ class Flattener {
 	 * The negation `w` in a rule of `relation`'s definition, its bindings read through the rule's `leaves`, its source read
 	 * live: of a stored or closed relation, the one arm of its one match; of a derived relation or a query, each arm of its
 	 * definition, each with every negation of its own, which a probe reads with the polarity flipped once more
-	 * (`Polarity`).
+	 * (`Polarity`); of a variant's arm, which holds no fact of its own, the condition that its conditions over its value
+	 * do not all hold (`armConditions`), among the rule's.
 	 */
 	#negated(
 		relation: string,
 		w: Extract<InferredExpr, { readonly kind: "absent" }>,
 		leaves: LeafRewrite,
 		loc: SourceLoc
-	): Negation {
+	): Filtered {
 		for (const e of Object.values(w.bindings)) {
 			const foreign = foreignLeaf(e)
 			if (foreign !== undefined) {
@@ -784,22 +798,40 @@ class Flattener {
 		}
 		const bindings = mapBindings(w.bindings, leaves)
 		const source = this.#source(relation, w.source, "negates")
-		if (source.kind === "stored") {
-			return {
-				source: { kind: "relation", name: source.stored },
-				bindings,
-				arms: [this.#relationArm(source.stored, Object.keys(bindings), loc)]
+		switch (source.kind) {
+			case "stored":
+				return {
+					negated: [
+						{
+							source: { kind: "relation", name: source.stored },
+							bindings,
+							arms: [this.#relationArm(source.stored, Object.keys(bindings), loc)]
+						}
+					],
+					where: []
+				}
+			case "arm":
+				return {
+					negated: [],
+					where: [
+						{
+							kind: "not",
+							arg: connectiveExpr("and", armConditions(source, leaves, bindings))
+						}
+					]
+				}
+			case "inlined": {
+				const negated =
+					w.source.kind === "relation" ? `the derived relation ${w.source.name}` : "a query"
+				this.#derived(
+					relation,
+					source.arms,
+					bindings,
+					(field) => `binds ${field}, which ${negated} it negates derives none of`
+				)
+				return { negated: [{ source: source.source, bindings, arms: source.arms }], where: [] }
 			}
 		}
-		const negated =
-			w.source.kind === "relation" ? `the derived relation ${w.source.name}` : "a query"
-		this.#derived(
-			relation,
-			source.arms,
-			bindings,
-			(field) => `binds ${field}, which ${negated} it negates derives none of`
-		)
-		return { source: source.source, bindings, arms: source.arms }
 	}
 
 	/** The arm of one match of the stored or closed relation `relation`, binding each of `fields` to a variable it derives. */
@@ -832,8 +864,8 @@ class Flattener {
 	/**
 	 * What a source the definition matches or negates (`verb`) is to an arm: a stored or closed relation, which the arm
 	 * reads itself, an imported query whose canonical relation is stored among them, by its name (`storedSource`), as a
-	 * live reading reads it; or a derived relation's definition or an imported query that binds no parameter, live
-	 * (Inlined).
+	 * live reading reads it; a derived relation's definition or an imported query that binds no parameter, live
+	 * (Inlined); or a variant's arm, a function of its value, which holds no fact of its own (ArmRead).
 	 */
 	#source(relation: string, source: InferredSource, verb: "matches" | "negates"): Matched {
 		const stored = storedSource(source, this.env.live.stored)
@@ -871,8 +903,12 @@ class Flattener {
 			case "delta":
 			case "row":
 				return this.#refuse(relation, `${verb} a ${source.kind} source`)
-			case "arm":
-				return this.#refuse(relation, `${verb} a variant's arm, which only a unit-local rule reads`)
+			case "arm": {
+				const foreign = foreignLeaf(source.value)
+				return foreign === undefined
+					? { kind: "arm", value: source.value, handle: source.handle }
+					: this.#refuse(relation, foreign)
+			}
 		}
 	}
 
@@ -889,8 +925,60 @@ class Flattener {
 	}
 }
 
-/** What a match's source is to an arm (Flattener.#source): a stored or closed relation, or a definition (Inlined). */
-type Matched = { readonly kind: "stored"; readonly stored: string } | Inlined
+/**
+ * What a match's source is to an arm (Flattener.#source): a stored or closed relation, a definition (Inlined), or a
+ * variant's arm (ArmRead).
+ */
+type Matched = { readonly kind: "stored"; readonly stored: string } | Inlined | ArmRead
+
+/**
+ * A variant's arm a definition matches or negates, V.arm(value, handle): no fact of its own but a function of `value`, a
+ * term of the rule's scope, one fact of the arm's fields where the value's tag is the arm and none where it is another.
+ * So it is the conditions it is over its value (`armConditions`), as a plain field's comparisons are, which every law
+ * family reads, a unit-local one or not.
+ */
+interface ArmRead {
+	readonly kind: "arm"
+	readonly value: InferredExpr
+	readonly handle: string
+}
+
+/**
+ * The conditions a match of the arm `arm` at `bindings` is, its value read through the rule's `leaves`: the value's tag
+ * is the arm's, `V.tag(value) = handle`, and each field the match binds equals the value's field of that arm,
+ * `term = V.field(value, handle, field)`, which the tag's equality beside it guards. A variable no other match binds is
+ * defined by its equality and replaced by the field (`definedArm`), so it reads the value's field wherever the rule
+ * reads it; a negation's are the condition that these do not all hold (Flattener.#negated).
+ */
+const armConditions = (
+	arm: ArmRead,
+	leaves: LeafRewrite,
+	bindings: InferredBindings
+): NonEmptyReadonlyArray<InferredExpr> => {
+	const value = mapLeaves(arm.value, leaves)
+	return [
+		equal(
+			{ kind: "variant", op: { kind: "tag" }, args: [value] },
+			{ kind: "literal", value: arm.handle }
+		),
+		...Object.entries(bindings).map(([field, term]) =>
+			equal(term, {
+				kind: "variant",
+				op: { kind: "field", handle: arm.handle, field },
+				args: [value]
+			})
+		)
+	]
+}
+
+/**
+ * What a relational filter of a rule is to its arm (Flattener.#negated): the negations it adds, each read by its probes
+ * at the polarity flipped, and the conditions it adds among the rule's, a negated arm's.
+ */
+interface Filtered {
+	readonly negated: ReadonlyArray<Negation>
+	readonly where: ReadonlyArray<InferredExpr>
+}
 
 /**
  * A definition a rule matches or negates, a derived relation's or an imported query's: the query a query reads it as,

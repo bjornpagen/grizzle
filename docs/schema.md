@@ -500,7 +500,9 @@ export const Qti = g.schema("Qti", [BaseType, QtiValue, Single, Multiple], [])
   `V.make("integer", { value: 3 })` does. `r.match(V.arm(value, "string"), { value: text })` is a source, one row of an arm's fields where the value
   holds that arm and none where it holds another, so a rule reads an arm's fields as columns. Its key is its value: an
   arm of a cell a key fixes is at most one row, to the types as to the engine, so an attachment reading it is an
-  Option. A derived relation of that one match is the relation of an arm, which a law may name.
+  Option. A derived relation of that one match is the relation of an arm, which a law may name. A law reads a
+  definition that matches or negates an arm as it reads a plain field's comparisons, whatever relations the definition
+  joins: the arm is its value's tag equal to the arm's and each field bound equal to the value's field.
 - **Arm checks are the type's.** `checks` states at most one predicate per arm, over that arm's fields alone, with
   the row-check helpers. It is printed into the domain's CHECK under the arm's code, so every relation holding the
   variant holds it, with no check of its own.
