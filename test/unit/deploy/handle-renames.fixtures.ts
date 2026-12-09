@@ -1,11 +1,13 @@
 /** What handle-renames.test.ts reads: its space of handle renames and the draft of each. */
 
 import { shuffled, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
+import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
-import { bit, closedId, int4 } from "#compiler/public/fields.ts"
-import { closed, relation, schema } from "#compiler/public/schema.ts"
+import { type PreviousNames, restatedLaw } from "#compiler/laws/model/restate.ts"
+import { bit, closedId, int4, variant } from "#compiler/public/fields.ts"
+import { closed, contained, on, relation, schema, select } from "#compiler/public/schema.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { installedCodes } from "#test/support/compile.ts"
@@ -25,13 +27,56 @@ import { rowStepsOf, statementsOf } from "#test/unit/deploy/renames.fixtures.ts"
 /** The roster's handles in code order, and the name a rename may give a handle beside them. */
 const handles = Object.freeze(["a", "b", "c"] as const)
 
+/** A handle of the roster, as the first schema spells it. */
+type Handle = (typeof handles)[number]
+
 const fresh = "d"
 
-/** The schema over the roster spelled `spelled`, code order kept: a relation holding one code of it and a set of it. */
+/**
+ * The schema over the roster spelled `spelled`, code order kept: T holding one code of it, a set of it and a value of
+ * a variant over it, whose arm a holds an integer and a code its check holds apart from c, b nothing and c an integer;
+ * and a containment of the rows of T whose variant's tag is not b, whose arm's integer by cases is not negative and
+ * whose value is not the one a make of a and b makes, into U, so its selection reads each variant operation.
+ * Each handle is typed as the first schema spells it and spelled at run time as `spelled` names it (`at`), so each
+ * schema states what the first does, under the renaming's names.
+ */
 const schemaOf = (spelled: ReadonlyArray<string>) => {
-	const Kind = closed.ordered("Kind", spelled)
-	const T = relation("T", { id: int4, k: closedId(Kind), s: bit(Kind) }, ["id"])
-	return schema("Renamed", [Kind, T], [])
+	const at = <H extends Handle>(h: H): H => trusted<H>(spelled[handles.indexOf(h)])
+	const Kind = closed.ordered("Kind", trusted<typeof handles>(spelled))
+	const V = variant(
+		"V",
+		Kind,
+		{ [at("a")]: { n: int4, k: closedId(Kind) }, [at("b")]: {}, [at("c")]: { m: int4 } },
+		{ [at("a")]: (arm) => arm.ne(arm.k, at("c")) }
+	)
+	const U = relation("U", { id: int4 }, ["id"])
+	const T = relation("T", { id: int4, k: closedId(Kind), s: bit(Kind), v: V, u: int4 }, ["id"])
+	return schema(
+		"Renamed",
+		[Kind, T, U],
+		[
+			contained(
+				on(
+					select(T, (t) =>
+						t.and([
+							t.ne(V.tag(t.v), at("b")),
+							t.ge(
+								V.cases(t.v, {
+									[at("a")]: (arm) => arm.n,
+									[at("b")]: () => 0,
+									[at("c")]: (arm) => arm.m
+								}),
+								0
+							),
+							t.ne(t.v, V.make(at("a"), { n: 1, k: at("b") }))
+						])
+					),
+					"u"
+				),
+				on(U, "id")
+			)
+		]
+	)
 }
 
 /** A rename of the roster's handles: each handle's name after it, an injective map onto the handles and `fresh`. */
@@ -77,17 +122,11 @@ export const renamingNotes = (r: HandleRenaming): ReadonlyArray<RenamingFeature>
 }
 
 /**
- * The draft from the snapshot of the schema over the handles as declared to the schema over them as the renaming names
- * them, declared, as `grizzle generate --rename` drafts it: its statements and the steps it runs over stored rows.
+ * The first schema's installation and its snapshot, drafted from nothing, and the schema the renaming names compiled
+ * under the codes a draft from that snapshot under its declarations gives it, as `grizzle generate --rename` compiles it.
  */
-export const renamedDraft = (
-	r: HandleRenaming
-): {
-	readonly statements: ReadonlyArray<SqlStatement>
-	readonly rowSteps: ReadonlyArray<string>
-} => {
-	const first = schemaOf(handles)
-	const installed = compile(first, asDrafted)
+const renamedOver = (r: HandleRenaming) => {
+	const installed = compile(schemaOf(handles), asDrafted)
 	const { snapshot } = succeeded(
 		generate({
 			installation: installed,
@@ -101,9 +140,28 @@ export const renamedDraft = (
 	const second = schemaOf(Arr.map(handles, (h, i) => r.to[i] ?? h))
 	const declared = declarationsOf(r)
 	const codes = succeeded(draftCodes(second, fromSnapshot(snapshot), declared))
+	return {
+		installed,
+		snapshot,
+		declared,
+		renamed: compile(second, { ...asDrafted, codes: installedCodes(codes) })
+	}
+}
+
+/**
+ * The draft from the snapshot of the schema over the handles as declared to the schema over them as the renaming names
+ * them, declared, as `grizzle generate --rename` drafts it: its statements and the steps it runs over stored rows.
+ */
+export const renamedDraft = (
+	r: HandleRenaming
+): {
+	readonly statements: ReadonlyArray<SqlStatement>
+	readonly rowSteps: ReadonlyArray<string>
+} => {
+	const { snapshot, declared, renamed } = renamedOver(r)
 	const { plan } = succeeded(
 		generate({
-			installation: compile(second, { ...asDrafted, codes: installedCodes(codes) }),
+			installation: renamed,
 			timestamp: draftedAt(2),
 			previous: fromSnapshot(snapshot),
 			workload: noWorkload,
@@ -112,4 +170,39 @@ export const renamedDraft = (
 		})
 	)
 	return { statements: statementsOf(plan.steps), rowSteps: rowStepsOf(plan.steps) }
+}
+
+/**
+ * How the previous snapshot names what the schema the renaming names holds, as its declarations say (deploy/diff/
+ * declared.ts previousNames): every relation and field by its own name, and a handle of the roster by the handle
+ * whose name the renaming moved to it, none for a name no handle had.
+ */
+const previousNamesOf = (r: HandleRenaming): PreviousNames => ({
+	relation: (relation) => relation,
+	field: (_, field) => field,
+	handle: (_, handle) => handles[r.to.indexOf(handle)],
+	handleRenames: new Set(Arr.some(handles, (h, i) => r.to[i] !== h) ? ["Kind"] : []),
+	stated: () => true
+})
+
+/**
+ * The identifiers of the first schema's laws, and of the laws of the schema the renaming names each restated under
+ * the previous snapshot's names (laws/model/restate.ts restatedLaw), `none` where one does not restate, each sorted.
+ */
+export const restatedLaws = (
+	r: HandleRenaming
+): { readonly first: ReadonlyArray<string>; readonly restated: ReadonlyArray<string> } => {
+	const { installed, renamed } = renamedOver(r)
+	const theory = renamed.laws.theory
+	const names = previousNamesOf(r)
+	return {
+		first: Arr.sort(
+			Arr.map(installed.laws.theory.laws, (law) => law.id),
+			Str.Order
+		),
+		restated: Arr.sort(
+			Arr.map(theory.laws, (law) => restatedLaw(law, names, theory.relations) ?? "none"),
+			Str.Order
+		)
+	}
 }

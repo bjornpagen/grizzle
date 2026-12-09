@@ -12,16 +12,16 @@ import { lawStatement } from "#compiler/analysis/theory/theory.ts"
 import { ownedText, withoutSourceLocs } from "#compiler/core/canonical.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Identifier, LawId } from "#compiler/core/ids.ts"
-import {
-	type ComputeFn,
-	decodeDesc,
-	type ExprDesc,
-	type FieldDesc,
-	type LiteralDesc
+import type {
+	ComputeFn,
+	ExprDesc,
+	FieldDesc,
+	LiteralDesc,
+	VariantFieldDesc,
+	VariantOpDesc
 } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { LawField, TheoryRelation } from "#compiler/ir/law.ts"
-import { rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { lawColumnStatement } from "#compiler/laws/model/model.ts"
 import type { LawColumnPlan } from "#compiler/laws/model/plan.ts"
 import { languagePattern, predicateSource } from "#compiler/scalar/compute/predicate-source.ts"
@@ -76,24 +76,24 @@ const eachNonEmpty = <A, B>(
 	return first === undefined || rest === undefined ? undefined : [first, ...rest]
 }
 
-/** A typed literal of `type` as the previous snapshot spells it: a handle, or a set's handles, by their previous
- * names, none where one is new; any other literal as it is. */
+/** A typed literal of a value of `field` as the previous snapshot spells it: a handle, or a set's handles, of the
+ * field's roster (descHandled) by their previous names, none where one is new; any other literal as it is. */
 const restatedLiteral = (
 	value: TypedLiteral,
-	type: ScalarType,
+	field: LawField,
 	names: PreviousNames
 ): TypedLiteral | undefined => {
-	const roster = rosterOf(type)
+	const roster = handledRoster(fieldHandled(field))
 	if (roster === undefined) {
 		return value
 	}
 	switch (value.kind) {
 		case "handle": {
-			const handle = names.handle(roster.closed, value.handle)
+			const handle = names.handle(roster, value.handle)
 			return handle === undefined ? undefined : { ...value, handle }
 		}
 		case "handles": {
-			const handles = each(value.handles, (h) => names.handle(roster.closed, h))
+			const handles = each(value.handles, (h) => names.handle(roster, h))
 			return handles === undefined ? undefined : { ...value, handles }
 		}
 		case "bool":
@@ -115,32 +115,65 @@ const restatedLiteral = (
 	}
 }
 
-/** What a predicate is restated in: its relation's fields' previous names and the rosters they are over, each by its
- * name in the target, the roster a domain's VALUE is over, and the target's closed relations, whose fields type the
- * terms a closed read meets and yields. */
+/**
+ * How a value names handles, in the target's names: as a handle of a roster or a set over it (`roster`: a closed id's,
+ * a set's, a variant's tag's), or as a value of a variant (`variant`, its descriptor), whose tag is a handle of the
+ * variant's roster and whose arms its handles name, each arm's fields named and typed by the descriptor.
+ */
+type Handled =
+	| { readonly kind: "roster"; readonly roster: string }
+	| { readonly kind: "variant"; readonly variant: VariantFieldDesc }
+
+/** What a predicate is restated in: its relation's fields' previous names and how each names handles (Handled), each
+ * by its name in the target, how its VALUE names them where it is a domain's predicate or a variant arm's check, and
+ * the target's closed relations, whose fields type the terms a closed read meets and yields. */
 interface Scope {
 	readonly field: (name: string) => string | undefined
-	readonly roster: (name: string) => string | undefined
-	readonly value: string | undefined
+	readonly handled: (name: string) => Handled | undefined
+	readonly value: Handled | undefined
 	readonly closed: (relation: string) => TheoryRelation | undefined
 }
 
-/** The roster a field's values are handles of or sets over, by its handle. */
-const fieldRoster = (field: LawField | undefined): string | undefined =>
-	field === undefined ? undefined : rosterOf(field.type)?.closed
+/** The scope of a predicate over a VALUE alone, a domain's predicate or a variant arm's check, which reads no field and
+ * no closed relation (scalar/compute/total.ts domainPredicateTable): its VALUE naming handles as `value` does. */
+const valueScope = (value: Handled | undefined): Scope => ({
+	field: () => undefined,
+	handled: () => undefined,
+	value,
+	closed: () => undefined
+})
+
+/** The roster a value naming handles as `handled` does is a handle of or a set over; none for a variant's value, which
+ * is no handle, and for a value that names none. */
+const handledRoster = (handled: Handled | undefined): string | undefined =>
+	handled?.kind === "roster" ? handled.roster : undefined
+
+/** How a field's values name handles, by its descriptor (descHandled). */
+const fieldHandled = (field: LawField | undefined): Handled | undefined =>
+	field === undefined ? undefined : descHandled(field.desc)
 
 /** The roster of the `at`th key field of a closed relation, which the `at`th term of a read of it meets. */
 const keyRoster = (relation: TheoryRelation, at: number): string | undefined =>
-	fieldRoster(relation.primaryFields[at])
+	handledRoster(fieldHandled(relation.primaryFields[at]))
 
-/** The roster a field descriptor's values are handles of, or sets over: a closed id's or a set's, a domain's base's. */
-const descRoster = (t: FieldDesc): string | undefined => {
+/** The fields of the arm `handle` of a variant, by its descriptor; none where no arm of it has that handle. */
+const armFields = (
+	variant: VariantFieldDesc,
+	handle: string
+): ReadonlyArray<{ readonly name: string; readonly desc: FieldDesc }> | undefined =>
+	variant.arms.find((arm) => arm.handle === handle)?.fields
+
+/** How a field descriptor's values name handles: a closed id's and a set's as their roster's, a domain's as its base's,
+ * a variant's as its values; none for any other descriptor. */
+const descHandled = (t: FieldDesc): Handled | undefined => {
 	switch (t.kind) {
 		case "closedId":
 		case "bit":
-			return t.roster
+			return { kind: "roster", roster: t.roster }
 		case "domain":
-			return descRoster(t.base)
+			return descHandled(t.base)
+		case "variant":
+			return { kind: "variant", variant: t }
 		case "pg":
 		case "numeric":
 		case "exact":
@@ -153,10 +186,12 @@ const descRoster = (t: FieldDesc): string | undefined => {
 		case "range":
 		case "vector":
 		case "search":
-		case "variant":
 			return undefined
 	}
 }
+
+/** The roster a field descriptor's values are handles of or sets over (descHandled). */
+const descRoster = (t: FieldDesc): string | undefined => handledRoster(descHandled(t))
 
 /** The compute functions whose value is over the roster of their arguments': a set's union, intersection, difference
  * and singleton, and a closed id's least and greatest. */
@@ -169,37 +204,41 @@ const rosterFns: ReadonlySet<ComputeFn> = new Set<ComputeFn>([
 	"greatest"
 ])
 
-/** The roster an expression's value is a handle of or a set over, in the target's names, where its typing says: a
- * field's, a typed literal's, a cast's, a domain's VALUE's, a closed relation's field a read yields or the set of its
- * last key field a row read yields, and what a conditional, a guard or a set function yields; none for any other
- * value. */
-const rosterIn = (e: ExprDesc, scope: Scope): string | undefined => {
+/** A roster's handles and sets over it, as a value naming them is Handled. */
+const ofRoster = (roster: string | undefined): Handled | undefined =>
+	roster === undefined ? undefined : { kind: "roster", roster }
+
+/** How an expression's value names handles, in the target's names, where its typing says: a field's, a typed
+ * literal's, a cast's, a VALUE's, a closed relation's field a read yields or the set of its last key field a row read
+ * yields, what a conditional, a guard or a set function yields, and a variant's tag, an arm's field of it and a value
+ * a make makes, each read off its variant's descriptor; none for any other value. */
+const handledIn = (e: ExprDesc, scope: Scope): Handled | undefined => {
 	switch (e.kind) {
 		case "field":
-			return scope.roster(e.field)
+			return scope.handled(e.field)
 		case "value":
 			return scope.value
 		case "literal":
-			return e.type === undefined ? undefined : descRoster(e.type)
+			return e.type === undefined ? undefined : descHandled(e.type)
 		case "cast":
 		case "retype":
-			return descRoster(e.to)
+			return descHandled(e.to)
 		case "guarded":
 		case "base":
-			return rosterIn(e.arg, scope)
+			return handledIn(e.arg, scope)
 		case "cond":
-			return rosterIn(e.onTrue, scope) ?? rosterIn(e.onFalse, scope)
+			return handledIn(e.onTrue, scope) ?? handledIn(e.onFalse, scope)
 		case "when":
-			return rosterIn(e.proved, scope) ?? rosterIn(e.otherwise, scope)
+			return handledIn(e.proved, scope) ?? handledIn(e.otherwise, scope)
 		case "compute":
-			return rosterFns.has(e.fn) ? firstRoster(e.args, scope) : undefined
+			return rosterFns.has(e.fn) ? ofRoster(firstRoster(e.args, scope)) : undefined
 		case "variant":
-			return undefined
+			return opHandled(e.op, e.args, scope)
 		case "closedAt":
-			return fieldRoster(scope.closed(e.relation)?.fields.find((f) => f.name === e.field))
+			return fieldHandled(scope.closed(e.relation)?.fields.find((f) => f.name === e.field))
 		case "closedRow": {
 			const closed = scope.closed(e.relation)
-			return closed === undefined ? undefined : keyRoster(closed, e.args.length)
+			return closed === undefined ? undefined : ofRoster(keyRoster(closed, e.args.length))
 		}
 		case "var":
 		case "parent":
@@ -218,6 +257,47 @@ const rosterIn = (e: ExprDesc, scope: Scope): string | undefined => {
 		case "call":
 			return undefined
 	}
+}
+
+/** The roster an expression's value is a handle of or a set over (handledIn). */
+const rosterIn = (e: ExprDesc, scope: Scope): string | undefined =>
+	handledRoster(handledIn(e, scope))
+
+/** How a variant operation's value names handles: its tag as a handle of its subject's variant's roster, an arm's
+ * field as that field's descriptor in the variant's says, and a make's value as a value of its variant; none for a
+ * digest. */
+const opHandled = (
+	op: VariantOpDesc,
+	args: ReadonlyArray<ExprDesc>,
+	scope: Scope
+): Handled | undefined => {
+	switch (op.kind) {
+		case "tag":
+			return ofRoster(subjectVariant(args, scope)?.roster)
+		case "field": {
+			const variant = subjectVariant(args, scope)
+			const field =
+				variant === undefined
+					? undefined
+					: armFields(variant, op.handle)?.find((f) => f.name === op.field)
+			return field === undefined ? undefined : descHandled(field.desc)
+		}
+		case "make":
+			return descHandled(op.variant)
+		case "digest":
+			return undefined
+	}
+}
+
+/** The variant a variant operation's subject, its one argument, is a value of; none where the scope types it as no
+ * variant's, a derived relation's head's field (restatedSideSelection). */
+const subjectVariant = (
+	args: ReadonlyArray<ExprDesc>,
+	scope: Scope
+): VariantFieldDesc | undefined => {
+	const [subject] = args
+	const handled = subject === undefined ? undefined : handledIn(subject, scope)
+	return handled?.kind === "variant" ? handled.variant : undefined
 }
 
 const firstRoster = (es: ReadonlyArray<ExprDesc>, scope: Scope): string | undefined => {
@@ -251,8 +331,8 @@ const restatedValue = (
 }
 
 /** A field descriptor as the previous snapshot spells it: each roster by its previous name, a variant's arms by their
- * handles' previous names, a domain's predicate restated over its VALUE (restatedExpr); none where a roster or a
- * handle is new. */
+ * handles' previous names, a domain's predicate and a variant arm's check each restated over its VALUE (restatedExpr,
+ * valueScope); none where a roster or a handle is new. */
 const restatedType = (t: FieldDesc, names: PreviousNames): FieldDesc | undefined => {
 	switch (t.kind) {
 		case "closedId":
@@ -266,20 +346,17 @@ const restatedType = (t: FieldDesc, names: PreviousNames): FieldDesc | undefined
 		}
 		case "domain": {
 			const base = restatedType(t.base, names)
-			const scope: Scope = {
-				field: () => undefined,
-				roster: () => undefined,
-				value: descRoster(t.base),
-				closed: () => undefined
-			}
 			const predicate =
-				t.predicate === undefined ? undefined : restatedExpr(t.predicate, undefined, scope, names)
+				t.predicate === undefined
+					? undefined
+					: restatedExpr(t.predicate, undefined, valueScope(descHandled(t.base)), names)
 			return base === undefined || (t.predicate !== undefined && predicate === undefined)
 				? undefined
 				: { ...t, base, predicate }
 		}
 		case "variant": {
 			const roster = names.relation(t.roster)
+			const value = valueScope({ kind: "variant", variant: t })
 			const arms = each(t.arms, (arm) => {
 				const handle = names.handle(t.roster, arm.handle)
 				const fields = each(arm.fields, (f) => {
@@ -287,9 +364,7 @@ const restatedType = (t: FieldDesc, names: PreviousNames): FieldDesc | undefined
 					return desc === undefined ? undefined : { name: f.name, desc }
 				})
 				const check =
-					arm.check === undefined
-						? undefined
-						: restatedArms(arm.check, (h) => names.handle(t.roster, h))
+					arm.check === undefined ? undefined : restatedExpr(arm.check, undefined, value, names)
 				return handle === undefined ||
 					fields === undefined ||
 					(arm.check !== undefined && check === undefined)
@@ -313,13 +388,55 @@ const restatedType = (t: FieldDesc, names: PreviousNames): FieldDesc | undefined
 	}
 }
 
+/** The fields of the arm a make makes, in declared order, each the field its argument at that place is; none where its
+ * descriptor holds no such arm. */
+const madeFields = (
+	op: Extract<VariantOpDesc, { readonly kind: "make" }>
+): ReadonlyArray<{ readonly name: string; readonly desc: FieldDesc }> | undefined => {
+	const made = descHandled(op.variant)
+	return made?.kind === "variant" ? armFields(made.variant, op.handle) : undefined
+}
+
+/**
+ * A variant operation as the previous snapshot spells it: an arm's field by its arm's previous handle in its subject's
+ * variant's roster, and a make by its variant's restated descriptor and its arm's previous handle; a tag and a digest
+ * as they are. A field of a subject the scope types as no variant's, a derived relation's head's, whose handles a
+ * declaration renames nowhere (restatedSideSelection), keeps its handle, as a literal of no roster does
+ * (restatedValue). None where a handle or a roster is new.
+ */
+const restatedOp = (
+	op: VariantOpDesc,
+	args: ReadonlyArray<ExprDesc>,
+	scope: Scope,
+	names: PreviousNames
+): VariantOpDesc | undefined => {
+	switch (op.kind) {
+		case "tag":
+		case "digest":
+			return op
+		case "field": {
+			const variant = subjectVariant(args, scope)
+			const handle = variant === undefined ? op.handle : names.handle(variant.roster, op.handle)
+			return handle === undefined ? undefined : { ...op, handle }
+		}
+		case "make": {
+			const made = descHandled(op.variant)
+			const variant = restatedType(op.variant, names)
+			const handle =
+				made?.kind === "variant" ? names.handle(made.variant.roster, op.handle) : undefined
+			return variant === undefined || handle === undefined ? undefined : { ...op, variant, handle }
+		}
+	}
+}
+
 /**
  * A predicate as the previous snapshot spells it: each field of its relation by its previous name, each roster and
- * closed relation by its previous name, and each literal that meets a closed id or a set as its roster's previous
- * handles, a literal's roster read off what it meets (`expected`, rosterIn), as the checker types it: the other side of
- * a comparison, an IN list's or a range's subject, a conditional's other branch, a set function's other arguments, a
- * cast's target, the key field of a closed relation a read's term meets. None where a name it reads is new to the
- * migration, and for a negation over a source, which no law side's selection states.
+ * closed relation by its previous name, each variant operation's arm by its handle's previous name, and each literal
+ * that meets a closed id or a set as its roster's previous handles, a literal's roster read off what it meets
+ * (`expected`, rosterIn), as the checker types it: the other side of a comparison, an IN list's or a range's subject, a
+ * conditional's other branch, a set function's other arguments, a cast's target, the key field of a closed relation a
+ * read's term meets, the field of its arm a make's argument is. None where a name it reads is new to the migration,
+ * and for a negation over a source, which no law side's selection states.
  */
 const restatedExpr = (
 	e: ExprDesc,
@@ -356,19 +473,14 @@ const restatedExpr = (
 			return type === undefined ? undefined : { ...e, value, type }
 		}
 		case "variant": {
-			const args = each(e.args, own)
-			if (args === undefined) {
-				return undefined
-			}
-			if (e.op.kind !== "make") {
-				return { ...e, args }
-			}
-			const variant = restatedType(e.op.variant, names)
-			const handle =
-				e.op.variant.kind === "variant" ? names.handle(e.op.variant.roster, e.op.handle) : undefined
-			return variant === undefined || handle === undefined
-				? undefined
-				: { ...e, op: { ...e.op, variant, handle }, args }
+			const op = restatedOp(e.op, e.args, scope, names)
+			const fields = e.op.kind === "make" ? madeFields(e.op) : undefined
+			const args = each(e.args, (a, at) => {
+				const field = fields?.[at]
+				const roster = field === undefined ? undefined : descRoster(field.desc)
+				return sub(a, roster ?? rosterIn(a, scope))
+			})
+			return op === undefined || args === undefined ? undefined : { ...e, op, args }
 		}
 		case "compute": {
 			const roster = rosterFns.has(e.fn) ? (expected ?? firstRoster(e.args, scope)) : undefined
@@ -501,10 +613,9 @@ const restatedConjuncts = (
 	names: PreviousNames,
 	relations: Relations
 ): ReadonlyArray<SpelledConjunct> | undefined => {
-	const rosters = new Map(relation.fields.map((f) => [f.name, fieldRoster(f)] as const))
 	const restated = restatedSelection(
 		relation.name,
-		(name) => rosters.get(name),
+		relation.fields,
 		selection.conjuncts.map((c) => c.predicate),
 		names,
 		relations
@@ -525,45 +636,42 @@ const restatedConjuncts = (
 
 /**
  * A side of a rule over a query's conjuncts (analysis/theory/query.ts LawSide) as the previous snapshot spells them,
- * its selection restated as a stored relation's is (restatedSelection): its relation's fields' rosters where it is a
- * stored relation, and none for a derived relation's head, whose handles a declaration renames nowhere. None where a
- * conjunct does not restate.
+ * its selection restated as a stored relation's is (restatedSelection): over its relation's fields where it is a
+ * stored relation, and over none for a derived relation's head, whose handles a declaration renames nowhere. None
+ * where a conjunct does not restate.
  */
 const restatedSideSelection = (
 	side: LawSide,
 	names: PreviousNames,
 	relations: Relations
-): ReadonlyArray<ExprDesc> | undefined => {
-	const stored = relations[side.relation]
-	const rosters = new Map(
-		stored === undefined ? [] : stored.fields.map((f) => [f.name, fieldRoster(f)] as const)
-	)
-	return restatedSelection(
+): ReadonlyArray<ExprDesc> | undefined =>
+	restatedSelection(
 		side.relation,
-		(name) => rosters.get(name),
+		relations[side.relation]?.fields ?? [],
 		side.selection.conjuncts,
 		names,
 		relations
 	)
-}
 
 /**
  * A selection's conjuncts over the relation named `relation` as the previous snapshot spells them: each predicate
- * restated under the previous snapshot's names (restatedExpr), its literals typed by `rosters`, the selection put in
- * canonical form again (schema/own.ts canonicalSelection), since a renamed field or handle may reorder it: the
- * previous snapshot records every selection in that one canonical form, so the selection it states is this one. None
- * where a conjunct does not restate.
+ * restated under the previous snapshot's names (restatedExpr), its literals and its variant operations typed by
+ * `fields`, the relation's, each by its descriptor (descHandled), the selection put in canonical form again
+ * (schema/own.ts canonicalSelection), since a renamed field or handle may reorder it: the previous snapshot records
+ * every selection in that one canonical form, so the selection it states is this one. None where a conjunct does not
+ * restate.
  */
 const restatedSelection = (
 	relation: string,
-	rosters: (field: string) => string | undefined,
+	fields: ReadonlyArray<LawField>,
 	predicates: ReadonlyArray<ExprDesc>,
 	names: PreviousNames,
 	relations: Relations
 ): ReadonlyArray<ExprDesc> | undefined => {
+	const handled = new Map(fields.map((f) => [f.name, descHandled(f.desc)] as const))
 	const scope: Scope = {
 		field: (name) => names.field(relation, name),
-		roster: rosters,
+		handled: (name) => handled.get(name),
 		value: undefined,
 		closed: (name) => {
 			const r = relations[name]
@@ -653,7 +761,7 @@ class PreviousSpelling implements RestatingSpelling {
 	}
 
 	readonly literal = (value: TypedLiteral, at: LawField): TypedLiteral => {
-		const restated = restatedLiteral(value, at.type, this.#names)
+		const restated = restatedLiteral(value, at, this.#names)
 		if (restated === undefined) {
 			this.#complete = false
 			return value
@@ -712,34 +820,3 @@ export const restatedLawColumn = (
 		}
 		return identifierOf(identity.lawColumn(lawColumnStatement(plan, spell, law)))
 	})
-
-/**
- * An arm's check (ir/desc.ts VariantArmDesc `check`) under the history's handle renames: each of its variant's
- * operations naming an arm by its handle names it by the handle it is renamed to, `handle`'s, or by its own where
- * none renames it. A check is plain data, its operations nested at any depth.
- */
-const restatedArms = (
-	check: ExprDesc,
-	handle: (h: string) => string | undefined
-): ExprDesc | undefined => {
-	const walk = (x: unknown): unknown => {
-		if (Array.isArray(x)) {
-			return x.map(walk)
-		}
-		if (typeof x !== "object" || x === null) {
-			return x
-		}
-		const out: Record<string, unknown> = {}
-		for (const [key, value] of Object.entries(x)) {
-			out[key] = walk(value)
-		}
-		const op = out["op"]
-		if (out["kind"] === "variant" && typeof op === "object" && op !== null && "handle" in op) {
-			const own = Reflect.get(op, "handle")
-			out["op"] = { ...op, handle: typeof own === "string" ? (handle(own) ?? own) : own }
-		}
-		return Object.freeze(out)
-	}
-	const restated = decodeDesc("expr", walk(check))
-	return restated.ok ? restated.value : undefined
-}

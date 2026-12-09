@@ -4,22 +4,30 @@
  * by its live codes (physical/ddl/constants.ts rosterConstants), so the rename replaces the names constant alone,
  * which only a view's decoded closed id reads, and re-points, re-adds and validates no domain's CHECK.
  *
+ * And a law whose statement a declared handle rename only renames is the law the previous snapshot states: its
+ * statement restated under the previous snapshot's names (laws/model/restate.ts restatedLaw), each handle a variant
+ * operation of a selection names, its tag's, an arm's field's and a make's, and each literal it meets among them,
+ * by its handle's previous name, is the first installation's statement of it, so the draft reads that installation's
+ * record of the law.
+ *
  * The oracle is a specification: the draft touches no domain, adds, drops and validates no constraint, and runs no step
- * over stored rows. The space: every injective rename of the three handles onto themselves and a fresh name, over a
- * relation holding a code of the roster and a set of it.
+ * over stored rows; the renamed schema's laws restated are the first schema's. The space: every injective rename of
+ * the three handles onto themselves and a fresh name, over a relation holding a code of the roster, a set of it and a
+ * value of a variant over it, and a containment of its rows selected by each variant operation.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import {
 	type RenamingFeature,
 	renamedDraft,
 	renamingGen,
-	renamingNotes
+	renamingNotes,
+	restatedLaws
 } from "#test/unit/deploy/handle-renames.fixtures.ts"
 
 /** Whether a statement touches a domain or a constraint: a domain created or altered, or a table's constraint added,
@@ -60,7 +68,7 @@ export const aDeclaredHandleRenameTouchesNoDomainAndValidatesNothing = property.
 			kind: "specification",
 			name: "a handle rename touches no domain and no constraint and reads no stored row"
 		},
-		box: "every injective rename of a roster's three handles onto themselves and a fresh name, over a relation holding a code of it and a set of it",
+		box: "every injective rename of a roster's three handles onto themselves and a fresh name, over a relation holding a code of it, a set of it and a value of a variant over it, and a containment of its rows selected by each variant operation",
 		kept: [],
 		kills: [
 			{
@@ -72,3 +80,63 @@ export const aDeclaredHandleRenameTouchesNoDomainAndValidatesNothing = property.
 		]
 	}
 )
+
+/**
+ * A law whose statement a declared handle rename only renames restates, under the previous snapshot's names, to the
+ * identifier the first installation states it under: the renamed schema's laws restated are the first schema's.
+ */
+export const aLawAHandleRenameOnlyRenamesRestatesToTheFirstInstallationsIdentifier =
+	property.exhaust(finite(renamingGen), {
+		needs: {},
+		situations: ["renamed", "swapped", "renamed to a fresh name"] satisfies ReadonlyArray<
+			Reached<RenamingFeature>
+		>,
+		check: (_, c: Case<RenamingFeature>) => (r) =>
+			Effect.sync(() => {
+				c.noteAll(renamingNotes(r))
+				const { first, restated } = restatedLaws(r)
+				assert.deepEqual(
+					restated,
+					first,
+					`the laws of the schema whose handles are renamed to ${Arr.join(r.to, ", ")}, restated, are the first schema's`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "laws/model/restate.ts restatedLaw: a law whose statement a declaration only renames is the law the previous snapshot states"
+		},
+		box: "every injective rename of a roster's three handles onto themselves and a fresh name, over a relation holding a code of it, a set of it and a value of a variant over it, and a containment of its rows selected by each variant operation",
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/deploy/handle-renames.test.ts#aLawAHandleRenameOnlyRenamesRestatesToTheFirstInstallationsIdentifier@small-stack:-:0.0.1"
+				),
+				reason:
+					"c renamed to a fresh name d: the selection's cases read arm c's field by its handle, and the arm check of the variant its make makes holds a code apart from c, each kept as the target names it, so the containment restated to a law the first installation never stated (Neon laws.4 #1, red before its fix, green at it)",
+				since: "2026-12-08"
+			}
+		],
+		kills: [
+			{
+				file: "packages/engine/src/laws/model/restate.ts",
+				original:
+					"\t\t\tconst handle = variant === undefined ? op.handle : names.handle(variant.roster, op.handle)\n",
+				replacement: "\t\t\tconst handle = variant === undefined ? op.handle : op.handle\n",
+				why: "An arm's field op keeps the target's handle: a rename of a or c restates the selection's cases to an arm the previous snapshot names otherwise, a law it never stated."
+			},
+			{
+				file: "packages/engine/src/laws/model/restate.ts",
+				original:
+					"\t\t\t\tconst roster = field === undefined ? undefined : descRoster(field.desc)\n",
+				replacement: "\t\t\t\tconst roster = undefined\n",
+				why: "A make's arguments typed by nothing: the code a make gives its arm's closed id field keeps the target's handle, so a rename of b restates the make to another value."
+			},
+			{
+				file: "packages/engine/src/laws/model/restate.ts",
+				original:
+					"\t\t\t\t\tarm.check === undefined ? undefined : restatedExpr(arm.check, undefined, value, names)\n",
+				replacement: "\t\t\t\t\tarm.check === undefined ? undefined : arm.check\n",
+				why: "A variant's arm check kept as the target states it: the handle its arm's field op names and the code it holds apart keep the target's names, so the type a make makes restates to another variant."
+			}
+		]
+	})
