@@ -20,35 +20,37 @@
 /**
  * The CPU a fixture need may spend opening: a unit or types property's (drafts, compiled programs, a served login in a
  * child), and a pg property's need that builds no template (a cluster's services, a private cluster's member, names
- * derived from a template's digest, a fixture's data).
+ * derived from a template's digest, a fixture's data). One need is measured apart from it, test/unit/deploy/rosters'
+ * transitions, whose open drafts every transition of its box and holds a budget of its own there (its `transitionsBudget`):
+ * pooled here, it set this tier at four times the template's, so a template's group donated it and no fixture's open
+ * could fail.
  *
  * @limitKind measured
- * @owner grizzle's tests (every Need of test/unit, test/types and test/support, and test/pg's fixture needs)
+ * @owner grizzle's tests (every Need of test/unit, test/types and test/support but rosters' transitions, and test/pg's
+ *   fixture needs)
  * @unit milliseconds of CPU as the runner's meter reads it (live.ts processWorkNow): the worker's, its descendants' and
  *   its backends'
  * @scope each open of a fixture need on one worker, alone or in its property's group
- * @evidence the record named above: run1.jsonl and run2.jsonl (summary.json's tier `unit`), and run1c.jsonl
- * @observed 2026-11-26 21:26Z to 21:53Z (run1), 21:54Z to 22:17Z (run2) and 22:21Z to 22:33Z (run1c)
- * @environment cassowary, Ubuntu 26.04 (Linux 7.0.0) on an AWS Graviton3 (arm64) instance with 64 logical CPUs and
- *   247 GiB, Node 26.13.1, PostgreSQL 19.0; grizzle 875c04cf2291, toolchain 54e53afbe; load 510 to 650, memory pressure
- *   (some avg10) under 10 at each run's start; four replays at once
- * @workload one readying each, a run, of test/unit/sql/audit's five properties and test/unit/deploy/rosters', in two
- *   runs; of the 17 properties of the unit modules whose needs or cases start the grizzle bin or a served login in a
- *   child, each child under strace (test/unit/cli's tamper, served, served-executes, served-live, served-carriers,
- *   check and draft-key, test/unit/served/file, deploy/variables, analysis/isolation/group-witness and test/unit/deps),
- *   in one; and of test/pg/compute/digest's and derived/stored's, whose fixture needs open beside a template, in two
- * @result the largest open, rosters' one fixture: 38.13 s (run1) and 37.24 s (run2), no backend and no child. The
- *   child-starting modules, measured once: at most 9.29 s (test/unit/deps' runtime need, 0.89 s of the worker and 8.40
- *   s of its child under strace, in 225 s of wall time), every other at most 1.69 s (tamper). unit/sql/audit's
- *   properties open no need (their 11 to 12 s readyings are their module's import); digest's and stored's opens, their
- *   templates' among them, at most 2.37 s. Backends and descendants added at most 40 ms to a unit open but for deps'
- *   child. Not measured: one need's open apart from its property's others, and the unit properties outside these
- *   modules
- * @decision 76.26 s: twice the largest open the meter read (rosters', 38.13 s). An open past it has regressed
+ * @evidence the record named above (summary.json's tier `unit`), and three whole-run reports of the unit and types tiers'
+ *   readyings, each the import and every open of its property (rows' readyingCpu, the worker's own CPU, which bounds
+ *   its opens from above): ~/.cache/toolchain-test/runs/1292640409-698583.json (main's suite, 2,585 properties),
+ *   1603519895-1219167.json (G-SERVE-FUZZ, 1,680) and 2056032358-2130748.json (S-LOWER, 1,658)
+ * @observed 2026-11-26 21:26Z to 22:33Z (the record), 2026-12-08 (the three run reports)
+ * @environment metis-box, Ubuntu 26.04 (Linux 7.0.0) on an AWS Graviton (arm64) instance with 64 logical CPUs and
+ *   about 490 GiB, Node 26, PostgreSQL 19.0, shared by many lanes at once
+ * @workload every property of the unit and types tiers, readied once a run, in each of the three runs; the record's 17
+ *   child-starting properties under strace and test/pg/compute/digest's and derived/stored's fixture needs beside a
+ *   template
+ * @result the largest readying but rosters', its import and opens together: 9.67 s (G-SERVE-FUZZ,
+ *   test/unit/world-model/generate's states), the next 8.88 s (S-LOWER, deploy/attnums under load); the record's
+ *   child-starting opens at most 9.29 s (test/unit/deps' runtime need under strace), every other at most 1.69 s, and
+ *   digest's and stored's opens beside their templates at most 2.37 s. Backends and descendants added at most 40 ms to
+ *   a unit open but for deps' child
+ * @decision 19.34 s: twice the largest readying that holds a fixture open (9.67 s). An open past it has regressed
  * @revalidate a fixture whose open does more (a larger draft, more children), another machine, a Node upgrade, a change
  *   of the runner's meter or of how a child is traced, a property reported unopened over its budget
  */
-export const fixtureNeedBudget = 76_260
+export const fixtureNeedBudget = 19_340
 
 /**
  * The CPU a template's open may spend: its build, its first clone, or the wait on another worker's build

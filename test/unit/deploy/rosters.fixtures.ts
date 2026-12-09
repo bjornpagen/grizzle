@@ -51,7 +51,6 @@ import { installationsOf } from "#compiler/schema/own.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import { hexOfText, setText, setWidth } from "#test/support/closed/bit-text.ts"
 import {
 	closed,
@@ -1022,6 +1021,30 @@ const reached = explored()
 export const boxGen: Gen<Program<Params>> = boxOf(reached)
 
 /**
+ * The CPU the transitions' open may spend (`transitions`): it drafts and judges every transition of the box, alone in
+ * the unit tier in costing more than a fixture's (test/support/budgets.ts fixtureNeedBudget), so it is held here, where
+ * cutting its open is this module's work, never a share of the tier's.
+ *
+ * @limitKind measured
+ * @owner test/unit/deploy/rosters.fixtures.ts (`transitions`)
+ * @unit milliseconds of CPU as the runner's meter reads it (live.ts processWorkNow): the worker's, its descendants' and
+ *   its backends'
+ * @scope the one open of `transitions` on one worker
+ * @evidence ~/.cache/grizzle-release/handoff/NEEDBUDGET/budgets-20261126/ (run1.jsonl, run2.jsonl), and the readyings of
+ *   rosters' property in three whole-run reports (~/.cache/toolchain-test/runs/1292640409-698583.json,
+ *   1603519895-1219167.json and 2056032358-2130748.json, rows' readyingCpu)
+ * @observed 2026-11-26 (the record), 2026-12-08 (the run reports)
+ * @environment metis-box, Ubuntu 26.04 on arm64 in AWS, 64 logical CPUs, shared by many lanes at once
+ * @workload the property's readying, once a run
+ * @result 38.13 s and 37.24 s (the record, no backend and no child); 16.00 s, 14.12 s and 39.94 s (the run reports,
+ *   the last under S-LOWER's load)
+ * @decision 79.89 s: twice the largest the meter or a report read (39.94 s). An open past it has regressed
+ * @revalidate a box of more transitions (a deeper DEPTH, more commands), another machine, a Node upgrade, a change of
+ *   the runner's meter
+ */
+const transitionsBudget = 79_890
+
+/**
  * Every transition the box's programs take, by the prefix it ends (pathKey): from each reached state, at the snapshot
  * its path leaves, each step it can take, drafted and judged once. A program of the box is a reached state's path and
  * one step, and every prefix of that path is a reached state's path, so the 1,043 programs take only the box's
@@ -1031,7 +1054,7 @@ export const boxGen: Gen<Program<Params>> = boxOf(reached)
  */
 export const transitions: Need<ReadonlyMap<string, Stepped>> = {
 	key: "test/unit/deploy/rosters.fixtures.ts transitions",
-	budget: fixtureNeedBudget,
+	budget: transitionsBudget,
 	runNeeds: [],
 	open: Effect.sync(() => {
 		const prepared: Prepared = { pairLaw: lawOfPair(), first: firstSnapshot(), fresh: new Map() }

@@ -26,7 +26,7 @@
 
 import { coreGrammar, extendedGrammar } from "#test/support/unit/analysis/small/plans.ts"
 import { variants } from "#test/support/unit/analysis/small/universe.ts"
-import { exhaustUpTo, searchDepthThree } from "#test/unit/lower/rewrite/universe.fixtures.ts"
+import { exhaustUpTo, searchDepthThree } from "#test/unit/analysis/small/universe.fixtures.ts"
 
 /** The rewrite pipeline over a small closed universe every core query of up to two operators delivers what it delivered before the rewrites. */
 export const theRewritePipelineOverASmallClosedUniverseEveryCoreQueryOfUpToTwoOperatorsDeliversWhatItDeliveredBeforeTheRewrites =
