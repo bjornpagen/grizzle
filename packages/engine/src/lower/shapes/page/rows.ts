@@ -12,7 +12,7 @@ import {
 	type LowerContext
 } from "#compiler/lower/conservative/context.ts"
 
-import { completedOrderItems } from "#compiler/lower/conservative/take/order.ts"
+import { completedOrderItems, orderItemsIn } from "#compiler/lower/conservative/take/order.ts"
 import {
 	comparatorColumn,
 	edgeStart,
@@ -27,6 +27,7 @@ import {
 	seekRanges,
 	type WindowStart
 } from "#compiler/lower/shapes/page/seek.ts"
+import type { DeliveredOrder } from "#compiler/runtime/lower/tree.ts"
 import type { Expr, FromItem, OperandSelect, OrderItem, Select } from "#compiler/sql/ast.ts"
 import {
 	binary,
@@ -360,11 +361,17 @@ interface PositionedGroupSpec {
 	readonly comparators: ReadonlyArray<PageComparator>
 	readonly offset: Expr
 	readonly size: Expr
+	/**
+	 * The order the group's rows are read in, over its own heading: the fetch order where its rows part delivers them,
+	 * which the runtime merges with the other groups' as lists already in that order (runtime/lower/union.ts
+	 * mergeHeadingGroups), and none where its attachments read them.
+	 */
+	readonly order: DeliveredOrder
 }
 
 /**
  * The rows of one heading group that a positioned window of the union holds, its rows part's and its attachments'
- * alike:
+ * alike, in `order`:
  *
  *   SELECT <heading> FROM (<the group's first o+k>) AS r1(...)
  *   WHERE EXISTS (SELECT 1 FROM (SELECT <comparators> FROM (<each group's first o+k, its comparators> UNION ALL ...)
@@ -409,5 +416,8 @@ export const positionedGroupRows = (cx: LowerContext, spec: PositionedGroupSpec)
 			)
 		)
 	)
-	return select(provedCore("keyed", headingTargets(spec.own.heading, kept.map), [kept.item], held))
+	return {
+		...select(provedCore("keyed", headingTargets(spec.own.heading, kept.map), [kept.item], held)),
+		orderBy: orderItemsIn(spec.order, spec.own.heading, kept.map)
+	}
 }

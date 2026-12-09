@@ -82,6 +82,14 @@ export const thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptim
 				reason:
 					"page/generated-optimized: a match over a relation parameter of a real's 0 and -0, two facts whose values tie on every column, which the windows ordered by value alone left in no order, so D's sort tied them (ir/compare.ts factOrderItems)",
 				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/page/generated-optimized.test.ts#thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptimizedArtifact:-:0.1.3.0.1.4.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.9.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.3.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.2.0.1.3.3.1.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.7.0.0.0.0.0.0.0.0.0.0.0.0.9.a.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.1.2.3.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.3.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.1.0.1.0.0.0.1.1.0.0.1.0.0.0.0.0"
+				),
+				reason:
+					"page/generated-optimized: a heterogeneous union of two heading groups windowed by position, a numeric(5,2) relation of one fact, its rows ordered by x0 descending: a positioned window's group rows came in no stated order (rows.ts positionedGroupRows), PostgreSQL answered them ascending, and the runtime, which merges each group's rows as a list already in the fetch order, refused the window as out of its fetch order",
+				since: "2026-12-09"
 			}
 		],
 		[
@@ -116,6 +124,13 @@ export const thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptim
 					'\t\t\t: [{ kind: "zeroSign", direction: comparator.direction, carrier, column, boundary }]',
 				replacement: "\t\t\t: []",
 				why: "A window's seek reads no zero sign, so past a boundary at -0 it starts past every zero and the walk loses the 0 after it; the kept case fails."
+			},
+			{
+				file: "packages/engine/src/lower/shapes/page/compile.ts",
+				original:
+					'\t\t\t\t\tconst order = read === "delivered" ? fetchedOrder(source) : unordered\n',
+				replacement: "\t\t\t\t\tconst order = unordered\n",
+				why: "A positioned window's heading groups deliver their rows of the window in no stated order, which the runtime merges as lists already in the fetch order; a group answered out of that order fails the kept case."
 			}
 		],
 		budget

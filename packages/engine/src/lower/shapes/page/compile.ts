@@ -789,8 +789,10 @@ const requestProgram = <F extends PageFill, S, P>(
 							)
 				case "offset": {
 					const reach = (): Expr => binary("+", start.offset.value(), size())
-					return unorderedRows(
-						positionedGroupRows(cx, {
+					/** Delivered, the group's rows of the window come in the fetch order the runtime merges in. */
+					const order = read === "delivered" ? fetchedOrder(source) : unordered
+					return {
+						query: positionedGroupRows(cx, {
 							groups: mapNonEmpty(sources, (g) => ({
 								rows: () => paged(g, edgeStart, reach),
 								heading: g.heading
@@ -799,9 +801,11 @@ const requestProgram = <F extends PageFill, S, P>(
 							origin,
 							comparators,
 							size: size(),
-							offset: start.offset.value()
-						})
-					)
+							offset: start.offset.value(),
+							order
+						}),
+						order
+					}
 				}
 			}
 		}
