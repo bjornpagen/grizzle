@@ -1289,7 +1289,8 @@ export const prorationFor = query(Platform).rule((r) => {
 					(width) =>
 						Num.div(Num.mul(Num.numeric(Type.base(monthlyPrice)), Num.numeric(overlap)), width),
 					0n
-				)
+				),
+				0
 			)
 		})
 })
@@ -1330,7 +1331,8 @@ export const recognizedIn = query(Platform).rule((r) => {
 					Num.nonzero(Num.numeric(Type.base(Range.width(during, Instant)))),
 					(width) => Num.div(Num.mul(Num.numeric(Type.base(amount)), Num.numeric(overlap)), width),
 					0n
-				)
+				),
+				0
 			)
 		})
 })

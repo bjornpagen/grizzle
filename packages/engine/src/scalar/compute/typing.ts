@@ -4701,15 +4701,7 @@ class Typing<R extends Refs> {
 			case "trunc": {
 				const a = this.term(arg(0), here)
 				this.requireNumeric(a.nominal, desc.fn, here)
-				const bounds = roundedBounds(
-					a.bounds,
-					desc.fn === "round" ? 1 : 0,
-					Math.max(desc.scale ?? 0, 0)
-				)
-				if (desc.scale === undefined) {
-					const op = this.overload(desc.fn, [baseOf(a.nominal)], here)
-					return this.native(op, [a], this.resultType(op, bounds), bounds, here, spelling[desc.fn])
-				}
+				const bounds = roundedBounds(a.bounds, desc.fn === "round" ? 1 : 0, Math.max(desc.scale, 0))
 				const digits = this.literal(desc.scale, plainType("int4"), childLoc(here, "scale"))
 				const op = this.overload(desc.fn, [baseOf(a.nominal), plainType("int4")], here)
 				return this.native(

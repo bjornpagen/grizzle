@@ -5,6 +5,7 @@ import {
 	constant,
 	element,
 	type Gen,
+	int as intIn,
 	oneOf,
 	steeredAtList,
 	type Steered
@@ -60,6 +61,12 @@ export const typeOf = (term: unknown): ScalarType => {
 export const typedAs = (term: unknown, of: { readonly scalar: ScalarType }): boolean => {
 	const t = typedTermOf(term)
 	return t !== undefined && sameScalarType(t.type, of.scalar)
+}
+
+/** A rounding term's scale, as its expression states it; none for any other term. */
+export const scaleOf = (term: ScalarTerm): number | undefined => {
+	const e = term.expr
+	return e.kind === "compute" && (e.fn === "round" || e.fn === "trunc") ? e.scale : undefined
 }
 
 /** The CompileError `f` throws: one that returns, or throws anything else, fails the test. */
@@ -243,15 +250,19 @@ export type BuilderFeature =
 
 /**
  * Where a JavaScript caller's value meets the scalar catalogue: a literal's type and a cast's target, read as descriptors
- * (compute/builders.ts describedField), and a literal's value, read by the registry's literal boundary (Call.literal).
+ * (compute/builders.ts describedField), a literal's value, read by the registry's literal boundary (Call.literal), and
+ * round's and trunc's scale, which each takes, a JavaScript integer (compute/builders.ts scaled).
  */
-type ComputeSite = "literal type" | "cast target" | "literal value"
+type ComputeSite = "literal type" | "cast target" | "literal value" | ScaleSite
+
+/** The sites of a rounding's scale. */
+type ScaleSite = "round scale" | "trunc scale"
 
 export type BoundaryFeature = DrawnFeature<never> | `site ${ComputeSite}`
 
 /**
- * A descriptor (live int8, or wild) at a descriptor site, or a value (a live int8 bigint, or wild) at the literal
- * value.
+ * A descriptor (live int8, or wild) at a descriptor site, a value (a live int8 bigint, or wild) at the literal value, or
+ * a scale (a live integer, or wild) at a rounding's.
  */
 type BoundaryCase = readonly [Drawn<unknown, never>, ComputeSite]
 
@@ -277,19 +288,40 @@ const boundaryCaseGen: Gen<BoundaryCase> = oneOf([
 				})
 			),
 			"literal value"
+		] as const,
+	(source) =>
+		[
+			source.draw(
+				lsw<unknown>({
+					live: intIn(-3, 3),
+					stale: Option.none(),
+					wild: WILD_KINDS
+				})
+			),
+			source.draw(element<ScaleSite>(["round scale", "trunc scale"]))
 		] as const
 ])
 
-/** The live int8 descriptor, or a live int8 bigint at the literal value. */
-const liveAt = (site: ComputeSite): Gen<Drawn<unknown, never>> =>
-	site === "literal value"
-		? (source) => ({ kind: "live", value: source.draw(bigint(int8Min, int8Max)) })
-		: constant<Drawn<unknown, never>>({ kind: "live", value: int8 })
+/** The live int8 descriptor, a live int8 bigint at the literal value, or a live integer at a rounding's scale. */
+const liveAt = (site: ComputeSite): Gen<Drawn<unknown, never>> => {
+	switch (site) {
+		case "literal value":
+			return (source) => ({ kind: "live", value: source.draw(bigint(int8Min, int8Max)) })
+		case "round scale":
+		case "trunc scale":
+			return (source) => ({ kind: "live", value: source.draw(intIn(-3, 3)) })
+		case "literal type":
+		case "cast target":
+			return constant<Drawn<unknown, never>>({ kind: "live", value: int8 })
+	}
+}
 
 const sites = [
 	"literal type",
 	"cast target",
-	"literal value"
+	"literal value",
+	"round scale",
+	"trunc scale"
 ] as const satisfies ReadonlyArray<ComputeSite>
 
 /** A wild value of `kind` at a drawn site. */

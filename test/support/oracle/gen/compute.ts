@@ -620,7 +620,7 @@ const resolveTerm = (
 							kind: "compute",
 							fn,
 							args: [arg.desc],
-							scale: s.scale % 2 === 1 ? s.scale - 1 : undefined
+							scale: s.scale % 2 === 1 ? s.scale - 1 : 0
 						}
 					: fn === "sqrt" && carrier === "numeric"
 						? {

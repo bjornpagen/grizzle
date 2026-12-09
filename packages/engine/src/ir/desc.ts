@@ -517,8 +517,8 @@ export type ExprDesc<L = Located, R extends Refs = Spelled> =
 			readonly kind: "compute"
 			readonly fn: ScaledComputeFn
 			readonly args: ReadonlyArray<ExprDesc<L, R>>
-			/** round(a, scale) and trunc(a, scale); round(a) and trunc(a) state none. */
-			readonly scale: number | undefined
+			/** round(a, scale) and trunc(a, scale): the fractional digits rounded or truncated to, negative left of the point. */
+			readonly scale: number
 	  }
 	| { readonly kind: "cast"; readonly to: FieldDesc; readonly arg: ExprDesc<L, R> }
 	| { readonly kind: "base"; readonly arg: ExprDesc<L, R> }
@@ -3220,7 +3220,7 @@ const computeArgs = {
 	args: S.nonEmptyArray(S.ref("an expression", (): S.Shape<ExprDesc> => exprDescShape))
 } as const
 const unscaledCompute = S.struct(computeArgs)
-const scaledCompute = S.structStated(computeArgs, { scale: S.integer }, {})
+const scaledCompute = S.struct({ ...computeArgs, scale: S.integer })
 /**
  * Each compute function's decoder: round and trunc take a scale, every other function none. Total over ComputeFn,
  * and its type fixes each entry, so a new function is decoded where it is added.

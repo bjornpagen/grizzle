@@ -278,7 +278,7 @@ const render = (t: Term, leaf: ExprDesc): ExprDesc => {
 			return { kind: "compute", fn: t.fn, args: [render(t.left, leaf), render(t.right, leaf)] }
 		case "unary":
 			return t.fn === "round"
-				? { kind: "compute", fn: "round", args: [render(t.arg, leaf)], scale: undefined }
+				? { kind: "compute", fn: "round", args: [render(t.arg, leaf)], scale: 0 }
 				: { kind: "compute", fn: t.fn, args: [render(t.arg, leaf)] }
 		case "cast":
 			return { kind: "cast", to: testPg.integer.desc, arg: render(t.arg, leaf) }

@@ -172,13 +172,21 @@ type Operation =
 	| { readonly form: "unary"; readonly op: "neg" | "abs" | "sign"; readonly sort: Sort }
 	| { readonly form: "tofloat"; readonly sort: "int" | "f4" }
 	| { readonly form: "singleton" }
-	| { readonly form: "rounding"; readonly op: Rounding; readonly scaled: boolean }
+	| { readonly form: "rounding"; readonly op: Rounding }
 
 /**
  * The roundings, which no check, domain or generated field admits, so the host evaluates them nowhere: a case of
  * one holds that a check refuses it and that the host claims no value for it, NULL's alone.
  */
 type Rounding = "round" | "trunc" | "ceil" | "floor"
+
+/** Whether a rounding takes a scale: round and trunc at a scale, ceil and floor at none. */
+const scaled: { readonly [R in Rounding]: boolean } = {
+	round: true,
+	trunc: true,
+	ceil: false,
+	floor: false
+}
 
 /** The sorts each comparison reads, a set's by its equality alone. */
 const sorts: NonEmptyReadonlyArray<Sort> = [
@@ -253,14 +261,10 @@ const operations: NonEmptyReadonlyArray<Operation> = [
 		)
 	),
 	...Arr.map(["int", "f4"] as const, (sort): Operation => ({ form: "tofloat", sort })),
-	...Arr.flatMap(["round", "trunc", "ceil", "floor"] as const, (op): ReadonlyArray<Operation> =>
-		op === "round" || op === "trunc"
-			? [
-					{ form: "rounding", op, scaled: false },
-					{ form: "rounding", op, scaled: true }
-				]
-			: [{ form: "rounding", op, scaled: false }]
-	),
+	...Arr.map(["round", "trunc", "ceil", "floor"] as const, (op): Operation => ({
+		form: "rounding",
+		op
+	})),
 	...Arr.map(["div", "mod"] as const, (op): Operation => ({ form: "divide", op })),
 	...Arr.map(["startsWith", "endsWith"] as const, (op): Operation => ({ form: "affix", op })),
 	...Arr.map(["union", "intersection", "difference"] as const, (op): Operation => ({
@@ -314,7 +318,6 @@ type Expression =
 	| {
 			readonly kind: "rounding"
 			readonly op: Rounding
-			readonly scaled: boolean
 			readonly slot: Slot
 	  }
 
@@ -386,7 +389,7 @@ const expressionOf = ({ operation, slots }: OperatorCase): Expression => {
 		case "singleton":
 			return term({ t: "singleton", a: slotTerm("code", a) })
 		case "rounding":
-			return { kind: "rounding", op: operation.op, scaled: operation.scaled, slot: a }
+			return { kind: "rounding", op: operation.op, slot: a }
 	}
 }
 
@@ -493,14 +496,14 @@ const numericType = probeField("d")
 
 const scaleType = probeField("n")
 
-/** The registry's overload of a rounding, over a numeric and, scaled, an integer scale. */
-const roundingOp = (op: Rounding, scaled: boolean): NativeOp => {
+/** The registry's overload of a rounding, over a numeric and, where it takes one, an integer scale. */
+const roundingOp = (op: Rounding): NativeOp => {
 	const found = Arr.findFirst(
 		nativeOps,
 		(native) =>
 			native.fn === op &&
 			native.operands.kind === "positional" &&
-			native.operands.carriers.length === (scaled ? 2 : 1) &&
+			native.operands.carriers.length === (scaled[op] ? 2 : 1) &&
 			native.operands.carriers[0] === "numeric"
 	)
 	return Option.isSome(found) ? found.value : assert.fail(`the registry holds ${op} over numeric`)
@@ -608,8 +611,8 @@ const roundingSchemas = (
 }
 
 /** A rounding's value in plain SQL, over Pick's numeric at the slot's kind: NULL at k2. */
-const roundingSql = (op: Rounding, scaled: boolean, slot: Slot): string =>
-	`((${op}((SELECT p.d FROM pick p WHERE p.kind = ${slot})${scaled ? ", 1" : ""}) * 10)::bigint)::text`
+const roundingSql = (op: Rounding, slot: Slot): string =>
+	`((${op}((SELECT p.d FROM pick p WHERE p.kind = ${slot})${scaled[op] ? ", 1" : ""}) * 10)::bigint)::text`
 
 /**
  * A rounding of a slot: a check that states it is refused where the host would evaluate it, as UnsupportedOperation;
@@ -623,10 +626,17 @@ const roundingCase = (
 ) =>
 	Effect.gen(function* () {
 		const read: NullTerm = { t: "at", field: "d", key: keyOf(e.slot) }
-		const rounded = (r: Row): unknown =>
-			e.scaled
-				? C[e.op === "round" ? "round" : "trunc"](buildTerm(closed, r, read), 1)
-				: C[e.op](buildTerm(closed, r, read))
+		const rounded = (r: Row): unknown => {
+			const x = buildTerm(closed, r, read)
+			switch (e.op) {
+				case "round":
+				case "trunc":
+					return C[e.op](x, 1)
+				case "ceil":
+				case "floor":
+					return C[e.op](x)
+			}
+		}
 		for (const [position, held] of roundingSchemas(rounded)) {
 			const compiled = testArtifacts(held, testCompile)
 			if (compiled.ok) {
@@ -641,7 +651,7 @@ const roundingCase = (
 			)
 			c.note(`a ${position} refuses a rounding`)
 		}
-		const rounding = roundingOp(e.op, e.scaled)
+		const rounding = roundingOp(e.op)
 		if (rounding.partial) {
 			return assert.fail(`${e.op} is total`)
 		}
@@ -669,7 +679,7 @@ const roundingCase = (
 			{
 				kind: "op",
 				op: rounding.id,
-				args: e.scaled ? [column, scale] : [column],
+				args: scaled[e.op] ? [column, scale] : [column],
 				type: numericType,
 				nonNull: "strict",
 				volatility: "immutable"
@@ -688,10 +698,7 @@ const roundingCase = (
 			},
 			ProgramPatterns.of(tablePatterns(table))
 		)
-		const rows = yield* owner.values(
-			worldSql(world, [[0, row]], [roundingSql(e.op, e.scaled, e.slot)]),
-			[]
-		)
+		const rows = yield* owner.values(worldSql(world, [[0, row]], [roundingSql(e.op, e.slot)]), [])
 		const postgres = parseAnswer("num", rows[0]?.[1])
 		const hostAnswer: Val | string | null = host.ok
 			? fromHost("num", host.value)

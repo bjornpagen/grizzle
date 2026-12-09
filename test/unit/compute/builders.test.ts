@@ -6,7 +6,8 @@
  *   is typed, or refused as MalformedDescription, exactly as the builders' typing rules say, over the whole box.
  *   Oracle: the typing rules as a checker (nominalOf, hostKindOf, the range's own endpoint).
  * - Wild operands: a literal's type, a cast's target and a literal's value build from a descriptor a builder made and
- *   an int8 bigint, and every wild value is refused as MalformedDescription. Oracle: the boundary's specification.
+ *   an int8 bigint, round's and trunc's scale from a JavaScript integer, which each takes, and every other value is
+ *   refused as MalformedDescription, an absent scale among them. Oracle: the boundary's specification.
  *
  * Features: each binary builder typed and refused but an equality, which meets every pair of the box's operands, all of
  * one base carrier, bigint; a conditional typed and refused, each range function typed and refused; live and every wild
@@ -46,6 +47,7 @@ import {
 	otherOf,
 	others,
 	type RangeFn,
+	scaleOf,
 	operandTerms,
 	throws,
 	typedAs,
@@ -227,28 +229,46 @@ export const aJavaScriptCallersOperandsBuildFromADescriptorAndAnInt8LiteralAndRe
 					c.note(drawnFeature(d))
 					c.note(`site ${site}`)
 					const x = passed(d)
-					const build = (): ScalarTerm => {
+					const numeric = v("x", testPg.numeric)
+					/**
+					 * What the site builds, and whether the boundary admits its value: an int8 literal exactly a bigint within
+					 * int8's range (the literal boundary admits any bigint, and building the term refuses one outside the
+					 * range), which the wild kind bigint-for-number draws both of; a scale exactly a JavaScript integer, which
+					 * a wild number may be; and no wild value is a descriptor a builder made.
+					 */
+					const at = (): { readonly build: () => ScalarTerm; readonly admitted: boolean } => {
 						switch (site) {
 							case "literal type":
-								return computeCore.literal(x, 1n)
+								return { build: () => computeCore.literal(x, 1n), admitted: d.kind === "live" }
 							case "cast target":
-								return computeCore.cast(int, x)
+								return { build: () => computeCore.cast(int, x), admitted: d.kind === "live" }
 							case "literal value":
-								return computeCore.literal(testPg.bigint, x)
+								return {
+									build: () => computeCore.literal(testPg.bigint, x),
+									admitted: typeof x === "bigint" && x >= int8Min && x <= int8Max
+								}
+							case "round scale":
+								return {
+									build: () => computeCore.round(numeric, x),
+									admitted: typeof x === "number" && Number.isSafeInteger(x)
+								}
+							case "trunc scale":
+								return {
+									build: () => computeCore.trunc(numeric, x),
+									admitted: typeof x === "number" && Number.isSafeInteger(x)
+								}
 						}
 					}
-					/**
-					 * An int8 literal admits exactly a bigint within int8's range (the literal boundary admits any bigint, and
-					 * building the term refuses one outside the range): the wild kind bigint-for-number draws both. No wild
-					 * value is a descriptor a builder made.
-					 */
-					const admitted =
-						d.kind === "live" ||
-						(site === "literal value" && typeof x === "bigint" && x >= int8Min && x <= int8Max)
-					if (admitted) {
-						assert.equal(typedAs(build(), testPg.bigint), true)
-					} else {
+					const { build, admitted } = at()
+					if (!admitted) {
 						assert.equal(throws(build).reason._tag, "MalformedDescription")
+					} else if (site === "round scale" || site === "trunc scale") {
+						assert.ok(
+							scaleOf(build()) === x,
+							`${site} builds its rounding at the scale it is passed`
+						)
+					} else {
+						assert.equal(typedAs(build(), testPg.bigint), true)
 					}
 				}),
 		oracle: {
@@ -264,6 +284,12 @@ export const aJavaScriptCallersOperandsBuildFromADescriptorAndAnInt8LiteralAndRe
 				replacement:
 					'\t\tcase "int8":\n\t\t\treturn typeof value === "number" ? Result.ok(BigInt(value)) : typeof value === "bigint" ? Result.ok(value) : Result.err("integerType")',
 				why: "A JavaScript number is read as a bigint literal's value; the typing and wild operands properties fail."
+			},
+			{
+				file: "packages/engine/src/scalar/compute/builders.ts",
+				original: `\t\tif (typeof scale !== "number" || !Number.isSafeInteger(scale)) {\n\t\t\treturn malformed(call.loc, \`an integer scale for \${fn}\`)\n\t\t}\n\t\treturn call.finishPlain(\n\t\t\t{ kind: "compute", fn, args: [x.real], scale },\n\t\t\t{ kind: "compute", fn, args: [x.ph], scale }\n\t\t)`,
+				replacement: `\t\tconst digits = scale ?? 0\n\t\tif (typeof digits !== "number" || !Number.isSafeInteger(digits)) {\n\t\t\treturn malformed(call.loc, \`an integer scale for \${fn}\`)\n\t\t}\n\t\treturn call.finishPlain(\n\t\t\t{ kind: "compute", fn, args: [x.real], scale: digits },\n\t\t\t{ kind: "compute", fn, args: [x.ph], scale: digits }\n\t\t)`,
+				why: "An absent scale is read as 0, round(x) and round(x, 0) two spellings of one rounding: the wild undefined at a rounding's scale builds where the boundary refuses it."
 			}
 		]
 	})

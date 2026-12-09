@@ -744,19 +744,20 @@ export interface NumApi {
 		a: A & FirstTerm<A> & InputTerm<X, PA, OA, S>
 	): Admitted<TakesFirst<A, SignedSql>, Term<PlainHost[S], PA, ComputedOrigin<OA>, S>>
 	/**
-	 * round, trunc, ceil, and floor are numeric only; there is no exp, ln, or log. A scale is a JavaScript integer, read
-	 * as it is written (Sc, a number where none is written).
+	 * round, trunc, ceil, and floor are numeric only; there is no exp, ln, or log. round and trunc take their scale, a
+	 * JavaScript integer read as it is written: the fractional digits kept, 0 for an integral value, negative left of the
+	 * point.
 	 */
-	round<A extends TermBase | FirstValue, X, PA, OA, const Sc = number>(
+	round<A extends TermBase | FirstValue, X, PA, OA, const Sc>(
 		a: A & First<A, [Sc]> & InputTerm<X, PA, OA, "numeric">,
-		scale?: Fit<Sc, NoInfer<number>>
+		scale: Fit<Sc, NoInfer<number>>
 	): Admitted<
 		Every<[TakesFirst<A, "numeric">, Takes<Sc, number>]>,
 		Term<Numeric, PA, UnhostedOrigin<OA>, "numeric">
 	>
-	trunc<A extends TermBase | FirstValue, X, PA, OA, const Sc = number>(
+	trunc<A extends TermBase | FirstValue, X, PA, OA, const Sc>(
 		a: A & First<A, [Sc]> & InputTerm<X, PA, OA, "numeric">,
-		scale?: Fit<Sc, NoInfer<number>>
+		scale: Fit<Sc, NoInfer<number>>
 	): Admitted<
 		Every<[TakesFirst<A, "numeric">, Takes<Sc, number>]>,
 		Term<Numeric, PA, UnhostedOrigin<OA>, "numeric">

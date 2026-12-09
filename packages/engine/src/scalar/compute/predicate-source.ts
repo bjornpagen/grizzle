@@ -137,7 +137,7 @@ export const predicateSource = (
 		case "compute":
 			return call(computeSpelling(e.fn), [
 				...e.args.map(go),
-				...("scale" in e && e.scale !== undefined ? [String(e.scale)] : [])
+				...("scale" in e ? [String(e.scale)] : [])
 			])
 		case "cast":
 			return call(spelling.cast, [go(e.arg), fieldSource(e.to)])

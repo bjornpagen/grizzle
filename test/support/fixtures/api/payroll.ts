@@ -667,7 +667,7 @@ export const withholdingFor = query(Payroll).rule((r) => {
 			employeeRate,
 			withheld: Logic.when(
 				Num.within(
-					Num.round(Num.mul(Num.numeric(gross), Type.base(employeeRate))),
+					Num.round(Num.mul(Num.numeric(gross), Type.base(employeeRate)), 0),
 					0n,
 					9223372036854775807n
 				),

@@ -1179,10 +1179,13 @@ const computedOver = (d: Drawing, field: FieldName): TermSpec => {
 		: { kind: "apply", fn, args: [first, otherOperand(d, first, 0)] }
 }
 
-/** A round's or a trunc's scale, half the time, a JavaScript value; no other operation takes one. */
+/**
+ * A round's or a trunc's scale, a JavaScript value: half the time one drawn, else 0, the scale of an integral value; no
+ * other operation takes one.
+ */
 const scaleOf = (d: Drawing, fn: ApplyFn): ReadonlyArray<Operand> =>
-	(fn === "round" || fn === "trunc") && d.from([0, 1]) === 1
-		? [{ kind: "literal", lit: d.from(lits) }]
+	fn === "round" || fn === "trunc"
+		? [d.from([0, 1]) === 1 ? { kind: "literal", lit: d.from(lits) } : literalAt("0")]
 		: []
 
 /**
@@ -2456,9 +2459,9 @@ const applied = (fn: ApplyFn, args: ReadonlyArray<unknown>): unknown => {
 		case "greatest":
 			return b === undefined ? computeCore.greatest(a) : computeCore.greatest(a, b)
 		case "round":
-			return b === undefined ? computeCore.round(a) : computeCore.round(a, b)
+			return computeCore.round(a, b)
 		case "trunc":
-			return b === undefined ? computeCore.trunc(a) : computeCore.trunc(a, b)
+			return computeCore.trunc(a, b)
 		case "translate":
 			return computeCore.translate(a, b, c)
 		case "widthBucket":
@@ -4711,8 +4714,8 @@ const admittedAims: { readonly [F in Exclude<ComputeFeature, "literal first">]: 
 	sqrt: applyAim("sqrt", cellAt("dbl")),
 	ceil: applyAim("ceil", cellAt("dec")),
 	floor: applyAim("floor", cellAt("dec")),
-	round: applyAim("round", cellAt("dec")),
-	trunc: applyAim("trunc", cellAt("dec")),
+	round: applyAim("round", cellAt("dec"), literalAt("0")),
+	trunc: applyAim("trunc", cellAt("dec"), literalAt("0")),
 	minScale: aimAt(
 		termCase(
 			whenOf(tested("isFinite", cellAt("dec")), appliedTo("minScale", subjectRead), cellAt("int"))
@@ -4861,7 +4864,7 @@ const admittedAims: { readonly [F in Exclude<ComputeFeature, "literal first">]: 
 		"other operand"
 	),
 	"computed operand": aimAt(
-		{ kind: "aggregate", fn: "max", of: termAt(appliedTo("round", cellAt("dec"))) },
+		{ kind: "aggregate", fn: "max", of: termAt(appliedTo("round", cellAt("dec"), literalAt("0"))) },
 		"max",
 		"round",
 		"computed operand"
@@ -4888,8 +4891,8 @@ const refusedAims: { readonly [F in Exclude<ComputeFeature, "byte guard" | "dige
 	sqrt: applyAim("sqrt", cellAt("dec")),
 	ceil: applyAim("ceil", cellAt("epoch")),
 	floor: applyAim("floor", cellAt("dbl")),
-	round: applyAim("round", cellAt("word")),
-	trunc: applyAim("trunc", cellAt("big")),
+	round: applyAim("round", cellAt("word"), literalAt("0")),
+	trunc: applyAim("trunc", cellAt("big"), literalAt("0")),
 	minScale: applyAim("minScale", cellAt("dec")),
 	numeric: applyAim("numeric", cellAt("text")),
 	base: applyAim("base", cellAt("tones")),

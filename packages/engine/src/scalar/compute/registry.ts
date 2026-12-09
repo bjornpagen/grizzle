@@ -1654,7 +1654,6 @@ const catalogOverloads = {
 	),
 	"sign(numeric)": fnCall("sign", "sign", ["numeric"], "numeric", total, "value"),
 	"sign(double precision)": fnCall("sign", "sign", ["float8"], "float8", total, "value"),
-	"round(numeric)": fnCall("round", "round", ["numeric"], "numeric", total, "value"),
 	"round(numeric,integer)": fnCall(
 		"round",
 		"round",
@@ -1663,7 +1662,6 @@ const catalogOverloads = {
 		total,
 		"value"
 	),
-	"trunc(numeric)": fnCall("trunc", "trunc", ["numeric"], "numeric", total, "value"),
 	"trunc(numeric,integer)": fnCall(
 		"trunc",
 		"trunc",

@@ -83,12 +83,12 @@ const termOf: {
 	},
 	round: {
 		family: "dec",
-		term: (a) => `Logic.when(Num.isFinite(${a}), (k) => Num.round(k), ${a})`,
+		term: (a) => `Logic.when(Num.isFinite(${a}), (k) => Num.round(k, 0), ${a})`,
 		stored: "numeric(10, 2)"
 	},
 	trunc: {
 		family: "dec",
-		term: (a) => `Logic.when(Num.isFinite(${a}), (k) => Num.trunc(k), ${a})`,
+		term: (a) => `Logic.when(Num.isFinite(${a}), (k) => Num.trunc(k, 0), ${a})`,
 		stored: "numeric(10, 2)"
 	},
 	ceil: {

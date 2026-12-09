@@ -633,22 +633,21 @@ const ternary =
 		return call.finishPlain(real, ph)
 	}
 
-/** round and trunc, with no scale (none given, or undefined) or an integer one. */
+/** round and trunc at a scale, a JavaScript integer: the fractional digits kept, negative left of the point. */
 const scaled =
 	(fn: ScaledComputeFn) =>
-	(a: unknown, scale: ReadonlyArray<unknown>): PlainChecked => {
+	(a: unknown, scale: unknown, extra: ReadonlyArray<unknown>): PlainChecked => {
 		const call = new Call(spelling[fn])
 		const x = call.term(a, `${fn}'s operand`)
-		const [digits, ...extra] = scale
 		if (extra.length > 0) {
-			return malformed(call.loc, `${fn}(x) or ${fn}(x, scale)`)
+			return malformed(call.loc, `${fn}(x, scale)`)
 		}
-		if (digits !== undefined && (typeof digits !== "number" || !Number.isSafeInteger(digits))) {
+		if (typeof scale !== "number" || !Number.isSafeInteger(scale)) {
 			return malformed(call.loc, `an integer scale for ${fn}`)
 		}
 		return call.finishPlain(
-			{ kind: "compute", fn, args: [x.real], scale: digits },
-			{ kind: "compute", fn, args: [x.ph], scale: digits }
+			{ kind: "compute", fn, args: [x.real], scale },
+			{ kind: "compute", fn, args: [x.ph], scale }
 		)
 	}
 
@@ -1587,8 +1586,8 @@ export const compute = Object.freeze({
 	quot: (a: unknown, b: unknown) => plain(checks.quot(a, b), "numeric"),
 	abs: <S extends SignedSql>(a: OfSql<S>) => plain(checks.abs(a, []), arithmeticSql[a.sql]),
 	sign: <S extends SignedSql>(a: OfSql<S>) => plain(checks.sign(a, []), a.sql),
-	round: (a: unknown, ...scale: ReadonlyArray<unknown>) => plain(checks.round(a, scale), "numeric"),
-	trunc: (a: unknown, ...scale: ReadonlyArray<unknown>) => plain(checks.trunc(a, scale), "numeric"),
+	round: (a: unknown, scale: unknown) => plain(checks.round(a, scale, []), "numeric"),
+	trunc: (a: unknown, scale: unknown) => plain(checks.trunc(a, scale, []), "numeric"),
 	ceil: (a: unknown) => plain(checks.ceil(a, []), "numeric"),
 	floor: (a: unknown) => plain(checks.floor(a, []), "numeric"),
 	gcd: <S extends IntegralSql>(a: OfSql<S>, b: unknown) =>
@@ -1731,8 +1730,10 @@ export const computeCore = Object.freeze({
 	quot: (a: unknown, b: unknown) => plainBy(checks.quot(a, b)),
 	abs: (a: unknown, ...extra: ReadonlyArray<unknown>) => plainBy(checks.abs(a, extra)),
 	sign: (a: unknown, ...extra: ReadonlyArray<unknown>) => plainBy(checks.sign(a, extra)),
-	round: (a: unknown, ...scale: ReadonlyArray<unknown>) => plainBy(checks.round(a, scale)),
-	trunc: (a: unknown, ...scale: ReadonlyArray<unknown>) => plainBy(checks.trunc(a, scale)),
+	round: (a: unknown, scale: unknown, ...extra: ReadonlyArray<unknown>) =>
+		plainBy(checks.round(a, scale, extra)),
+	trunc: (a: unknown, scale: unknown, ...extra: ReadonlyArray<unknown>) =>
+		plainBy(checks.trunc(a, scale, extra)),
 	ceil: (a: unknown, ...extra: ReadonlyArray<unknown>) => plainBy(checks.ceil(a, extra)),
 	floor: (a: unknown, ...extra: ReadonlyArray<unknown>) => plainBy(checks.floor(a, extra)),
 	gcd: (a: unknown, b: unknown) => plainBy(checks.gcd(a, b)),

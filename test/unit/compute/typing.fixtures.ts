@@ -573,7 +573,7 @@ const resolveAt = (s: Sketch, family: Family, leaves: Leaves): ExprDesc => {
 				}
 			}
 			return fn === "round" || fn === "trunc"
-				? { kind: "compute", fn, args: resolved, scale: s.scale < 0 ? undefined : s.scale }
+				? { kind: "compute", fn, args: resolved, scale: Math.max(s.scale, 0) }
 				: { kind: "compute", fn, args: resolved }
 		}
 		case "compare":
