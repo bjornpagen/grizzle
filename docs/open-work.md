@@ -659,13 +659,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   seal read of that shape in `sealReads` would witness it.
 - **NAME-CLASH.** Two concepts share the name `ServedInput`: `live/program.ts`'s public `ServedInput<X>` and
   `packages/grizzle/src/adapter/served/login.ts`'s login input `{login, owned}`. One needs a name of its own.
-- **CLUSTER-COLLECT-NOISE.** A run beside other lanes' runs may print "the cluster was not collected before the run
-  (its stale clones and templates stay)", a NeedFailed of the local cluster: psql reading member 0's block size finds
-  no server at its socket (`No such file or directory`, or `server closed the connection unexpectedly`)
-  (`vendor/toolchain/packages/testing/src/runner/run.ts` `collected`). Lane S-MODEL met it in about 20 gate, kill and
-  hunt logs at 50% width; no verdict changed with it, and the run's exit is its verdicts'. Its stale clones and
-  templates stay until a later collection. Not traced: whether the member stopped under the collection or never
-  started. Fix: the collection waits for the member it reads, or reads none the run did not start.
 - **SERVING-NEEDED-BOOLEAN.** `test/pg/physical/serving`'s needed check can call a needed B-tree unneeded: a generated
   range predicate binding a boolean whose name sorts first, with a range after it planned beside the GiST index it
   creates and nothing reordering that index, under a boolean loaded half and half, since btree_gist splits the boolean
