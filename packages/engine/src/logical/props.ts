@@ -4005,9 +4005,9 @@ export const chosenTelling = (node: ReadingOf<"Union">): ChosenTelling => {
  * reads apart read alike (ir/keys.ts LiteralFixes).
  */
 const armEquality = (a: Props, c: string, o: string): ArmEquality | undefined => {
-	const derivation = equalPath(a, c, o)
-	if (derivation !== undefined) {
-		return { kind: "chain", derivation }
+	const path = equalPath(a, c, o)
+	if (path !== undefined) {
+		return { kind: "chain", derivation: path }
 	}
 	for (const x of fixedNames(a, c)) {
 		const y =
