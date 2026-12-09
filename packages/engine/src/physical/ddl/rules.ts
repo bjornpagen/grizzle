@@ -2904,7 +2904,7 @@ export const addRules = (
 			.toSorted(compareStrings)
 			.map((name, at) => [name, at] as const)
 	)
-	const logIdent = identity.ruleLog(installation, [
+	const logIdent = identity.ruleLog(installation, Object.values(judgeLogColumns), [
 		s0.s.delta.ident,
 		...ss.map(({ s: side }) => side.delta.ident)
 	])

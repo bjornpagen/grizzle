@@ -159,6 +159,22 @@ const classesFromRanks = (record: CrossedRecord): Result.Result<CrossedRecord, C
 }
 
 /**
+ * Each recorded CREATE of the rule judge's log states no delta: before 95ce51b1 the log held each judged table's sides
+ * as columns (CreateJudgeLog `sides`), which each table's rows now hold (sql/ast.ts CreateJudgeRows). The crossed log
+ * keeps its recorded name, which named it by its deltas alone, while this grizzle names its log by its own columns too
+ * (core/identity.ts identity.ruleLog), so the migration generate drafts from the crossed record drops it by that name,
+ * whatever columns it holds, and creates the log and every table's rows anew: the log holds no row past a COMMIT, so
+ * dropping it carries everything.
+ */
+const logWithoutSides = everyNode((node) => {
+	if (node["kind"] !== "createJudgeLog" || !Object.hasOwn(node, "sides")) {
+		return node
+	}
+	const { sides: _, ...log } = node
+	return log
+})
+
+/**
  * meta.json's format, fixed: the one every installation holding data was drafted at, and this grizzle's, which
  * crossing.test.ts holds core/format.ts formatOf `meta` to. An applied folder is held by the digest of its meta.json's
  * text, which the ledger records and `grizzle check` and migrate compare every folder's with, so no crossing can write
@@ -219,6 +235,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 	{
 		pin: "2de03caba9a43198b3bcb7bfdc730257a492b19f",
 		from: "14:0e068ab731aff1fdb924374c6a61406a7aa58ee94c6a9e8eb0a7cc73ea98012d",
+		to: "14:fdf30b0ee87f65eeff7355dff04efc8f89d35af27e07bb9ad3423fb283497c56",
+		change:
+			"95ce51b1 split the rule judge's log: the log holds the chain alone, each judged table's sides stand in its rows (CreateJudgeRows, object kind ruleRows), and CreateJudgeLog states no sides; a recorded log's CREATE drops its sides, and the log, named now by its own columns too, is dropped and created anew by the migration",
+		step: logWithoutSides
+	},
+	{
+		pin: "95ce51b17b0c2bd16ef26432b8b66de515d176a2",
+		from: "14:fdf30b0ee87f65eeff7355dff04efc8f89d35af27e07bb9ad3423fb283497c56",
 		to: "14:f61e9ce72c5cde9fafcaaef0e9a800c767325f31650a452ccfb33f448e8d1863",
 		change:
 			"lane B-LOCKID made a lock kind's class its identity, append-only and recorded in the theory (theory.locks, core/certificate.ts LockClasses), apart from its rank (derived.borrows.order.ranked): each kind's class is its rank in the order the old compile recorded, the number its ids held",
