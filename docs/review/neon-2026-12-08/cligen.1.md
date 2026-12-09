@@ -166,6 +166,7 @@ Call `cligen.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a clean
 > **Verdict: ADAPTED** (S-MODEL, small, P4). The placeholder-flag bug is false: nestedPartOf never sets key and leaves headers empty (packages/cli-generator/src/emit/api.ts:1209-1249), and a rule with headers is refused. A Leaf|Nested union would still state that invariant in the type, so keep the representation change at low priority. At `packages/cli-generator/src/emit/api.ts:864`.
 
 7. **Split `CliEmitError` (`emit/cli.ts`) into public `CliEmitError` (`PackageReason` only) and internal `OperationRefusal` (`OperationReason` only).**
+   > **Status:** fixed 3e504f03 — CliEmitError's reason is PackageReason only and an internal OperationRefusal (Data.TaggedError) carries the operation reasons, caught by tag where an operation's outcome is built; isOperationReason and the runtime split are deleted
    - **Defect & why it matters**: `CliEmitError` has `reason: OperationReason | PackageReason` even though its own doc comment states that the three `OperationReason`s always produce a `CliRefusal` and only `PackageReason` fails `emitCli`. That makes `emitCli`'s error channel lie to callers (forcing exhaustive matches over three impossible reasons), lets `refuse` and `specifier` mix package and operation reasons without a type error, and forces a runtime array scan + type predicate (`isOperationReason`) to split them back apart.
    - **Concrete change**:
      ```ts
