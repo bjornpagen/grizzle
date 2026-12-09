@@ -29,7 +29,8 @@ import {
 	type SchemaArtifacts,
 	servedLiveOf,
 	servedSession,
-	writesOf
+	writesOf,
+	type Identifier
 } from "#compiler/plan/common.ts"
 import {
 	memberWire,
@@ -38,7 +39,6 @@ import {
 	servedMatchers,
 	servedMembers,
 	servedRosters,
-	servesRead,
 	type UnservedMember
 } from "#compiler/plan/migration.ts"
 import {
@@ -69,7 +69,8 @@ import {
 	type ServedTables,
 	type ServedVariants,
 	type SnapshotTables,
-	type LiveGap,
+	type ServedLive,
+	type UnsourcedLogin,
 	type RefusedProgram,
 	refusedProgram
 } from "#compiler/plan/serve.ts"
@@ -469,51 +470,52 @@ const readLiveOf = (member: ServedMemberForm): ServedReadLive | undefined => {
 	}
 }
 
-/**
- * What of a read called as `live` says the snapshot's live source `source` does not decode (engine program/live.ts
- * readGaps): an answered read registers no watch, so it needs nothing of it; every live read needs the source itself,
- * for the version notice a migration ends its watch with (adapter/live/changes.ts), so a source that is none is its one
- * gap; a routed read needs its footprint's tables and routing columns besides.
- */
-const gapsOf = (
-	live: ServedReadLive,
-	source: ServedSnapshot["derived"]["live"]
-): ReadonlyArray<LiveGap> => {
-	if (live.kind === "answered") {
-		return []
-	}
-	if (source.kind === "none") {
-		return [{ kind: "source" }]
-	}
-	switch (live.kind) {
-		case "constant":
-			return []
-		case "routed":
-			return readGaps(source, live.footprint)
-	}
+/** A live read of a login, a read's, a key's or a paged read's that is no answered read: its role, its program, its watch. */
+interface LiveRead {
+	readonly role: string
+	readonly program: string
+	readonly live: Exclude<ServedReadLive, { readonly kind: "answered" }>
 }
 
-/**
- * The first live read of `roles`, in role and member order, a read's, a key's or a paged read's, whose watch `source`
- * does not serve (gapsOf), with every part of it the source does not decode; none where it serves each one's.
- */
-const uncoveredOf = (
-	roles: ReadonlyArray<ServedRoleForm>,
-	source: ServedSnapshot["derived"]["live"]
-): RefusedProgram | undefined => {
-	for (const role of roles) {
-		for (const member of role.members) {
+/** Every live read of `roles`, in role and member order: an answered read registers no watch, and is none. */
+const liveReadsOf = (roles: ReadonlyArray<ServedRoleForm>): ReadonlyArray<LiveRead> =>
+	Arr.flatMap(roles, (role) =>
+		Arr.flatMap(role.members, (member): ReadonlyArray<LiveRead> => {
 			const live = readLiveOf(member)
-			if (live === undefined) {
-				continue
-			}
-			const [gap, ...gaps] = gapsOf(live, source)
-			if (gap !== undefined) {
-				return refusedProgram(role.name, member.name)({ _tag: "UncoveredRead", gaps: [gap, ...gaps] })
-			}
+			return live === undefined || live.kind === "answered"
+				? []
+				: [{ role: role.name, program: member.name, live }]
+		})
+	)
+
+/**
+ * The login's live source as its served file holds it, decided from its live reads (liveReadsOf) alone: none where it
+ * has none; where it has one, the installation's source (engine program/live.ts servedLiveOf), whose version notice
+ * ends each of its watches at a migration, a constant read's too, so an installation with no source is the login's
+ * refusal (UnsourcedLogin); and a routed read's footprint the source does not decode, its tables and routing columns
+ * (readGaps), the refusal of the first such read's program (RefusedProgram, UncoveredRead).
+ */
+const loginLive = (
+	reads: ReadonlyArray<LiveRead>,
+	root: Identifier<"schema">,
+	source: ServedSnapshot["derived"]["live"]
+): Result.Result<ServedLive, UnsourcedLogin | RefusedProgram> => {
+	const [first] = reads
+	if (first === undefined) {
+		return Result.succeed({ kind: "none" })
+	}
+	if (source.kind === "none") {
+		return Result.fail({ _tag: "UnsourcedLogin", read: { role: first.role, program: first.program } })
+	}
+	for (const read of reads) {
+		const [gap, ...gaps] = read.live.kind === "routed" ? readGaps(source, read.live.footprint) : []
+		if (gap !== undefined) {
+			return Result.fail(
+				refusedProgram(read.role, read.program)({ _tag: "UncoveredRead", gaps: [gap, ...gaps] })
+			)
 		}
 	}
-	return undefined
+	return Result.succeed(servedLiveOf(root, source))
 }
 
 /**
@@ -523,13 +525,14 @@ const uncoveredOf = (
  * role the naming door refuses is its CompileError, at the login; a program whose projection is refused, a workload
  * ChangeSet no call can serve, a member read through an index the snapshot does not hold, a shape no wire spells, or a
  * live read the snapshot's live source does not serve, a watching login's over a snapshot with no source among them,
- * its RefusedProgram, at the program. A login with no live read, every read of it answered or none at all, holds none and needs none;
- * every other holds the installation's source, whose version notice ends each of its watches at a migration, a
- * constant read's too.
+ * its RefusedProgram, at the program; a live read over an installation with no live source, UnsourcedLogin, at the
+ * login. Its live source is decided from its live reads alone (loginLive): a login with no live read, every read of
+ * it answered or none at all, holds none and needs none; every other holds the installation's source, whose version
+ * notice ends each of its watches at a migration, a constant read's too.
  */
 export const servedFileOf = (
 	compiled: CompiledServed
-): Result.Result<ServedFile, CompileError | RefusedProgram> =>
+): Result.Result<ServedFile, CompileError | RefusedProgram | UnsourcedLogin> =>
 	Result.gen(function* () {
 		const { login, snapshot } = compiled
 		const [first, ...rest] = compiled.roles
@@ -545,11 +548,7 @@ export const servedFileOf = (
 			...Arr.map(rest, (layered) => roleOf(layered, compiled.footprints))
 		])
 		const used = servedRosters(roles)
-		const source = snapshot.derived.live
-		const uncovered = uncoveredOf(roles, source)
-		if (uncovered !== undefined) {
-			return yield* Result.fail(uncovered)
-		}
+		const live = yield* loginLive(liveReadsOf(roles), root, snapshot.derived.live)
 		return {
 			login: login.name,
 			fingerprint: snapshot.fingerprint,
@@ -563,7 +562,7 @@ export const servedFileOf = (
 				enter: prepared(ledger.enter.text)
 			},
 			session: servedSession,
-			live: servesRead(compiled.footprints) ? servedLiveOf(root, source) : { kind: "none" },
+			live,
 			rosters: new Map(
 				Arr.map(
 					Arr.filter([...snapshot.codes.rosters], ([name]) => used.has(name)),

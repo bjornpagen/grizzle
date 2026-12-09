@@ -80,6 +80,7 @@ export {
 	type LiveGap,
 	type ServedLive,
 	type UncoveredRead,
+	type UnsourcedLogin,
 	type ServedKey,
 	type ServedKeyLaws,
 	type MemberForm,

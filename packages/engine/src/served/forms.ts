@@ -193,15 +193,25 @@ export interface SlotCommand {
 }
 
 /**
- * What a read's watch needs that its installation's live source does not give (UncoveredRead): the source itself, which
- * every watch needs for the version notice a migration ends it with; a table it reads that the source does not
- * publish; or a column of a published table it routes the table by that the source does not route it by, so a change
- * there reaches no subscription of the read.
+ * What a read's watch needs that its installation's live source does not give (UncoveredRead): a table it reads that
+ * the source does not publish, or a column of a published table it routes the table by that the source does not route
+ * it by, so a change there reaches no subscription of the read. An installation with no source at all serves no watch:
+ * the login's refusal (UnsourcedLogin), no read's.
  */
 export type LiveGap =
-	| { readonly kind: "source" }
 	| { readonly kind: "table"; readonly table: string }
 	| { readonly kind: "column"; readonly table: string; readonly column: string }
+
+/**
+ * A login with a live read, its first in role and member order `read`, compiled under the snapshot of an installation
+ * with no live source: every watch needs the source, for the version notice a migration ends it with, so no live read
+ * of the login can be served; refused at the login. Only a snapshot of an installation migrated without the login's
+ * workload holds one, since generate builds the installation's source from the same workload.
+ */
+export interface UnsourcedLogin {
+	readonly _tag: "UnsourcedLogin"
+	readonly read: { readonly role: string; readonly program: string }
+}
 
 /**
  * A watchable read of a login whose watch the live source of the snapshot it compiles under does not serve, its `gaps`

@@ -976,8 +976,6 @@ const unservedReasonText = (reason: UnservedReason): string => {
 /** A part of a read the snapshot's live source does not decode, in words. */
 const liveGapText = (gap: LiveGap): string => {
 	switch (gap.kind) {
-		case "source":
-			return "the live source itself, which the installation does not hold"
 		case "table":
 			return `table ${gap.table}`
 		case "column":
@@ -993,6 +991,8 @@ const servedRefusalText = (error: ServedRefusal["error"]): string => {
 			return `a ChangeSet no served file can hold: ${Arr.join(Arr.map(error.reasons, unservedReasonText), "; ")}`
 		case "UncoveredRead":
 			return `a read the installation's live source does not serve, so a watch of it would miss its changes or a migration: ${Arr.join(Arr.map(error.gaps, liveGapText), ", ")}`
+		case "UnsourcedLogin":
+			return `program ${error.read.program} of role ${error.read.role} is a live read, and the installation holds no live source to watch it by: run grizzle generate and grizzle migrate with the login's workload`
 		case "UninstalledRole":
 			return `role ${error.role} of login ${error.login} is not installed, so no served file of it can run: list the login with the role in the configuration's logins and run grizzle generate`
 	}

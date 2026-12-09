@@ -84,15 +84,14 @@ export const readGaps = (
 
 /**
  * The installation's live source as its served files hold it (served/forms.ts ServedLive), for the installation whose
- * root level's PostgreSQL schema is `root`: none where `source` is none; otherwise its publication and its slot's and
- * decoder login's stem, both identity.liveSource of the root, the migrations ledger's tables it publishes
- * (physical/ddl/ledger.ts ledgerPublishedTables), its published tables, and each text its leader and its listeners
- * send, emitted now.
+ * root level's PostgreSQL schema is `root`, a source: its publication and its slot's and decoder login's stem, both
+ * identity.liveSource of the root, the migrations ledger's tables it publishes (physical/ddl/ledger.ts
+ * ledgerPublishedTables), its published tables, and each text its leader and its listeners send, emitted now.
  */
-export const servedLiveOf = (root: Identifier<"schema">, source: LiveSource): ServedLive => {
-	if (source.kind === "none") {
-		return { kind: "none" }
-	}
+export const servedLiveOf = (
+	root: Identifier<"schema">,
+	source: Extract<LiveSource, { readonly kind: "source" }>
+): Extract<ServedLive, { readonly kind: "source" }> => {
 	const publication = identifierOf(identity.liveSource(root))
 	const secret = fromObject({ schema: root, name: identifierOf(identity.liveSecret()) }, "s")
 	const payloads = fromFunction(catalogCall("unnest", [arrayParam(1, "text")]), "p", ["p"], false)
