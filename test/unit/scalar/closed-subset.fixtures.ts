@@ -4,14 +4,17 @@ import { constant, type Gen, int, map, oneOf, shuffled } from "@bjornpagen/testi
 import { Array as Arr, Option } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
 import { identifierOf, identity, parseDeclaredName } from "#compiler/core/identity.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import { codeOf, firstCodebook } from "#compiler/ir/codes.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
+import { wireScalarOf } from "#compiler/live/member.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { type ClosedIdField, type ClosedSubset, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
+import { scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
@@ -205,10 +208,25 @@ export const installedOf = (field: ClosedIdField<typeof Mark, Handle>) => {
 			checkOptions("query")
 		).ok
 	const compared: ReadonlyArray<Handle> = Arr.filter(handles, compares)
+	const rosters = rostersOf(owned)
+	const wire = wireScalarOf(
+		succeeded(
+			scalarTypeOf(
+				described,
+				{
+					kind: "builder",
+					roster: (held) =>
+						Arr.findFirst(rosters, (r) => r.closed === held).pipe(Option.getOrUndefined)
+				},
+				SourceLoc("T's field mark", [])
+			)
+		)
+	)
 	return {
 		described,
 		checks,
 		compared,
+		wire,
 		checkOf: (held: NonEmptyReadonlyArray<Handle>): Expr =>
 			isIn(
 				column,

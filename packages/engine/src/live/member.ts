@@ -76,7 +76,9 @@ export interface ServedLeaf {
 /**
  * The wire spec of a scalar type: its carrier's, a domain's its base's (ir/scalar.ts baseOf), and an integer
  * numeric's, numeric(p, 0), the exact integer's below 10^p, whose host value is a bigint as its field's is
- * (scalar/values/identity.ts CarrierSpec).
+ * (scalar/values/identity.ts CarrierSpec). A closed id's handles are those its values may be, its subset's where it
+ * holds one (CodeType `only`, as the codec's spec reads it, codec/scalar.ts carrierSpecOf), so its schema and its parse
+ * admit no handle its admission refuses.
  */
 export const wireScalarOf = (descriptor: ScalarType): WireScalar => {
 	const type = baseOf(descriptor)
@@ -114,8 +116,9 @@ export const wireScalarOf = (descriptor: ScalarType): WireScalar => {
 		case "exactMoney":
 			return { carrier: type.carrier, digits: type.digits }
 		case "code":
+			return { carrier: "code", handles: type.only ?? type.roster.handles }
 		case "bits":
-			return { carrier: type.carrier, handles: type.roster.handles }
+			return { carrier: "bits", handles: type.roster.handles }
 		case "range4":
 		case "range8":
 		case "rangeDate":

@@ -13,11 +13,14 @@ import { finite } from "@bjornpagen/testing/gen"
  * every handle being the whole roster's closed id; a handle written twice and an `except` of every handle refused by
  * the rule, and every untyped value refused as a malformed description. Each admitted field is installed as a
  * relation's column: a field of a subset has exactly one CHECK, holding its column to its subset's codes in the codes
- * the installation drafted, and a field of every handle has none; and a query equates either to every handle of the
- * roster, since a literal compared with a closed id is any of its roster's, whatever its subset.
+ * the installation drafted, and a field of every handle has none; a query equates either to every handle of the
+ * roster, since a literal compared with a closed id is any of its roster's, whatever its subset; and its served wire
+ * (live/member.ts wireScalarOf) spells exactly its subset's handles, so the JSON a caller sends of a handle outside it
+ * is refused by the wire's parse as `handle`, as its admission refuses the value.
  */
 import { property, type Case } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
+import { parseScalar } from "#compiler/live/wire.ts"
 import { closedId } from "#compiler/public/fields.ts"
 import { closedIdOf } from "#compiler/schema/relation.ts"
 import { throwsRefused } from "#test/support/assert.ts"
@@ -79,6 +82,11 @@ export const aClosedIdsSubsetIsTheOneItsStatementStatesAndItsColumnsCheckHoldsIt
 						)
 						assert.deepEqual(installed.checks, [], "and its column carries no subset CHECK")
 						assert.deepEqual(installed.compared, handles, "and a query equates it to every handle")
+						assert.deepEqual(
+							installed.wire,
+							{ carrier: "code", handles },
+							"and its wire spells every handle"
+						)
 						return
 					}
 					case "subset": {
@@ -102,6 +110,18 @@ export const aClosedIdsSubsetIsTheOneItsStatementStatesAndItsColumnsCheckHoldsIt
 							handles,
 							"a query equates it to every handle of its roster, whatever its subset"
 						)
+						assert.deepEqual(
+							installed.wire,
+							{ carrier: "code", handles: stated.held },
+							"its wire spells its subset's handles alone, in the roster's order"
+						)
+						for (const outside of Arr.filter(handles, (h) => !Arr.contains(stated.held, h))) {
+							assert.deepEqual(
+								parseScalar(installed.wire, outside),
+								{ ok: false, error: "handle" },
+								`the wire's parse refuses ${outside}, a handle outside the subset`
+							)
+						}
 						return
 					}
 				}
@@ -132,6 +152,12 @@ export const aClosedIdsSubsetIsTheOneItsStatementStatesAndItsColumnsCheckHoldsIt
 				original: "\t\t\t: roster.handles.filter((handle) => named.has(handle))",
 				replacement: "\t\t\t: [...named]",
 				why: "An `only` subset is held in the order it is listed: two spellings of one subset describe it apart."
+			},
+			{
+				file: "packages/engine/src/live/member.ts",
+				original: '\t\t\treturn { carrier: "code", handles: type.only ?? type.roster.handles }\n',
+				replacement: '\t\t\treturn { carrier: "code", handles: type.roster.handles }\n',
+				why: "A closed id's wire spells its roster's every handle, as it did, whatever its subset: its schema's enum and its parse admit a handle its admission refuses."
 			},
 			{
 				file: "packages/engine/src/scalar/closed-id.ts",
