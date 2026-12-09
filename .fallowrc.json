@@ -38,6 +38,8 @@
 		// The oxlint plugin the star imports' and PostgreSQL names' codemod (star-imports.sh, which a consumer runs by path
 		// at its repin) loads by path for its rename pass.
 		"scripts/dev/star-imports-plugin.ts",
+		// The plan contract of a navigation change, run by path over two generated folders (its module's doc).
+		"scripts/dev/plan-census.ts",
 		"oxlint.ast.config.ts",
 		// The runner config, which toolchain-test loads by its path at the package root, and the test modules it includes.
 		"test.config.ts",
