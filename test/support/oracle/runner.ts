@@ -69,7 +69,6 @@ import {
 	type StatementParts
 } from "#compiler/lower/shapes/index.ts"
 import { keyColumns, statementOutput, type StatementRoots } from "#compiler/runtime/lower/tree.ts"
-import { printObjectName } from "#compiler/sql/print.ts"
 import { hexOfText, setText } from "#test/support/closed/bit-text.ts"
 import { filledSql } from "#test/support/compile.ts"
 import { messageOf } from "#test/support/message.ts"
@@ -920,7 +919,7 @@ const plannedFacts = (
  * 1. install the case's schema with the real installer, packages/engine/src/physical/install presented as the oracle's
  *    plan (install/real.ts, adopted after test/pg/physical's equivalence check of the two installers), under a schema
  *    name of the case's own (caseInstallation), and load the facts as typed literal INSERTs (install/load.ts): the
- *    installation, the facts, ANALYZE and the planner settings sent in one flush with the savepoint the case's reading
+ *    installation, the facts and the planner settings sent in one flush with the savepoint the case's reading
  *    runs under (OracleSeat reading);
  * 2. lower the query with the left Lowering and run its program's one statement (shapes/index.ts PartedStatement), each
  *    placeholder filled from the case's parameter values, a relation parameter as its arrays, capturing its rows as raw
@@ -996,21 +995,12 @@ const runNamed = (
 						program: yield* lowerSide(active.right.lowering, c, names)
 					}
 		const bound = boundOf(rightPlan)
-		/**
-		 * Tables filled in this transaction have no statistics, so the planner assumes some thousand rows each and a few
-		 * cross-joined scans estimate billions; the executor sizes its startup of a recursive union or hash aggregate by
-		 * that estimate, even for EXPLAIN and a handful of actual rows. ANALYZE sees this transaction's own rows and is
-		 * rolled back with it; results are unchanged.
-		 */
-		const tables = Arr.map(Rec.values(plan.tables), (t) => printObjectName(t.name))
-		const analyzed = tables.length > 0 ? [`ANALYZE ${Arr.join(tables, ", ")}`] : []
-		/** Storing `statements`, analyzing the tables and setting `under`'s planner settings, all under `stage`. */
+		/** Storing `statements` and setting `under`'s planner settings, all under `stage`. */
 		const stored = <S extends SetupStage>(
 			stage: S,
 			statements: ReadonlyArray<string>,
 			under: Perturbation
-		): ReadonlyArray<Staged<S>> =>
-			staged(stage, [...statements, ...analyzed, ...plannerStatements(under)])
+		): ReadonlyArray<Staged<S>> => staged(stage, [...statements, ...plannerStatements(under)])
 		return yield* seat.reading(
 			[
 				...staged("install", installation.statements),
