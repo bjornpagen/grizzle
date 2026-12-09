@@ -190,17 +190,17 @@ export const indexesOfNamesEachIndexsReasonsAndKeyColumnsInOrderAndMappedThrough
 			{
 				file: "packages/engine/src/deploy/snapshot/build.ts",
 				original:
-					"\t\t\t\t\t\tkeys: mapNonEmpty(at.keys, (k) => ({ ...keyOf(k), direction: k.direction })),\n\t\t\t\t\t\treasons\n",
+					"\t\t\t\t\t\tkeys: mapNonEmpty(keys, (k) => ({ ...keyOf(k.column), direction: k.dir })),\n\t\t\t\t\t\treasons: recorded\n",
 				replacement:
-					"\t\t\t\t\t\tkeys: mapNonEmpty(at.keys, (k) => ({ ...keyOf(k), direction: k.direction })),\n\t\t\t\t\t\treasons: reasons.slice(0, 1)\n",
+					"\t\t\t\t\t\tkeys: mapNonEmpty(keys, (k) => ({ ...keyOf(k.column), direction: k.dir })),\n\t\t\t\t\t\treasons: recorded.slice(0, 1)\n",
 				why: "The derived facts record each ordered index with its first reason alone."
 			},
 			{
 				file: "packages/engine/src/deploy/snapshot/build.ts",
 				original:
-					"\t\t\t\t\t\tkeys: mapNonEmpty(at.keys, (k) => ({ ...keyOf(k), direction: k.direction })),\n",
+					"\t\t\t\t\t\tkeys: mapNonEmpty(keys, (k) => ({ ...keyOf(k.column), direction: k.dir })),\n",
 				replacement:
-					"\t\t\t\t\t\tkeys: mapNonEmpty(at.keys, (k) => ({ ...keyOf(k), direction: k.direction })).toReversed(),\n",
+					"\t\t\t\t\t\tkeys: mapNonEmpty(keys, (k) => ({ ...keyOf(k.column), direction: k.dir })).toReversed(),\n",
 				why: "An ordered index's keys are recorded in reverse order."
 			}
 		]

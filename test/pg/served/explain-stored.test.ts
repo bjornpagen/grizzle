@@ -167,9 +167,9 @@ export const aReadOfAStoredRelationExplainsOverItsTableAndAnUnnamedTableIsRefuse
 				{
 					file: "packages/engine/src/deploy/snapshot/build.ts",
 					original:
-						'\t\t\tcase "storedTable":\n\t\t\t\tindex(v.create.name, v.primaryKey.name, constraintKeys(v.primaryKey), o.reasons)\n\t\t\t\tbreak\n',
-					replacement: '\t\t\tcase "storedTable":\n\t\t\t\tbreak\n',
-					why: "A stored table's object adds its primary key itself, and the snapshot gathers no index of it, so the served file names none on Kept's table and each explain of a plan scanning that key refuses at its decode."
+						'\t\tcase "storedTable":\n\t\t\treturn { table: v.create.name, name: v.primaryKey.name }\n',
+					replacement: '\t\tcase "storedTable":\n\t\t\treturn undefined\n',
+					why: "A stored table's object creates no index the snapshot reads its reasons from, so the snapshot's tables refuse its primary key as an index no object creates, an internal compiler error, where the served file named it on Kept's table."
 				},
 				{
 					file: "packages/grizzle/src/adapter/served/project.ts",

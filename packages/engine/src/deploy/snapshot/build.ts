@@ -41,11 +41,7 @@ import {
 	ledgerPrivilegesObject,
 	ledgerPublished
 } from "#compiler/deploy/ledger/ledger.ts"
-import {
-	installed,
-	keyOrCheckDefinition,
-	type ManifestObject
-} from "#compiler/deploy/snapshot/objects.ts"
+import { installed, type ManifestObject } from "#compiler/deploy/snapshot/objects.ts"
 import { jsonValue, nestedValue, snapshotSeal } from "#compiler/deploy/snapshot/read.ts"
 import {
 	type RecordedManifest,
@@ -62,7 +58,6 @@ import type {
 	ManifestJson,
 	SnapshotIndexKey,
 	LawColumnHolds,
-	OrderedSnapshotIndexKey,
 	SnapshotContent,
 	LiveDerived,
 	ProvedCover,
@@ -126,7 +121,6 @@ import {
 import {
 	addedColumn,
 	type AlterTableAction,
-	type CreateIndex,
 	nameKey,
 	type NameKey,
 	type ObjectName,
@@ -139,14 +133,13 @@ import type { ClosedPayload, ConstantFunctions } from "#compiler/sql/constants.t
 import { printExpr } from "#compiler/sql/print.ts"
 import {
 	type AccessIndexRequest,
+	type IndexColumn,
 	type IndexKey,
 	type IndexRows,
 	type KeyTerm,
 	keyTermText,
 	recordedRows
 } from "#compiler/sql/requests.ts"
-import { suffixedColumnOf } from "#compiler/sql/suffix.ts"
-import { inertVisitor, visitExpr } from "#compiler/sql/transform.ts"
 
 /** Entries in the code-unit order of their keys. */
 const byKey: Comparator<readonly [string, unknown]> = mapInput(
@@ -614,34 +607,11 @@ const levelsOf = (installation: Installation): NonEmptyReadonlyArray<SnapshotLev
 	}))
 }
 
-/** An installed table as snapshotTablesOf gathers it: its relation, each field by its column, and its indexes. */
+/** An installed table as snapshotTablesOf gathers it: its relation and its indexes. */
 interface GatheredTable {
 	readonly relation: string
-	readonly fields: ReadonlyMap<string, string>
 	readonly indexes: Map<string, SnapshotIndex>
 }
-
-/**
- * A key of an index's statement: the column it names, or whose suffix key it holds (sql/suffix.ts), or a computed key's
- * expression, by its text and the columns it reads (SnapshotIndexKey).
- */
-type KeyAt =
-	| { readonly held: "column" | "suffix"; readonly column: string }
-	| {
-			readonly held: "computed"
-			readonly text: string
-			readonly columns: NonEmptyReadonlyArray<string>
-	  }
-
-/** An index statement's keys, by whether the index orders them (SnapshotIndex): a B-tree's each with its direction. */
-type KeysAt =
-	| {
-			readonly kind: "ordered"
-			readonly keys: NonEmptyReadonlyArray<
-				KeyAt & { readonly direction: OrderedSnapshotIndexKey["direction"] }
-			>
-	  }
-	| { readonly kind: "unordered"; readonly keys: NonEmptyReadonlyArray<KeyAt> }
 
 /** The record of `entries` in code-unit order of their keys, each value mapped by `value`. */
 const keyOrdered = <A, B>(
@@ -681,109 +651,95 @@ const holdsOf = (plan: LawColumnPlan): LawColumnHolds => {
 	}
 }
 
-/** The keys of a primary key's, a unique key's or a range key's constraint: a B-tree's, each ascending, or a GiST's. */
-const constraintKeys = (constraint: TableConstraint): KeysAt => {
-	switch (constraint.kind) {
+/**
+ * The table and name of the index an installed object makes PostgreSQL hold for a key (objects.ts installed): a created
+ * index's by its CREATE INDEX, a primary key's, a unique key's and an exclusion constraint's by its constraint, as its
+ * table declares it or its own ALTER TABLE adds it, a stored derived relation's key by its table's; none for any other
+ * object.
+ */
+const keyIndexOf = (
+	v: ReturnType<typeof installed>
+): { readonly table: ObjectName; readonly name: string } | undefined => {
+	switch (v.kind) {
+		case "index":
+		case "uniqueIndex":
+			return { table: v.create.table, name: v.create.name }
 		case "primaryKey":
 		case "unique":
-			return constraint.columns.some((c) => c.withoutOverlaps)
-				? {
-						kind: "unordered",
-						keys: mapNonEmpty(constraint.columns, (c) => ({ column: c.column, held: "column" }))
-					}
-				: {
-						kind: "ordered",
-						keys: mapNonEmpty(constraint.columns, (c) => ({
-							column: c.column,
-							held: "column",
-							direction: "asc"
-						}))
-					}
-		case "exclude":
-			return {
-				kind: "unordered",
-				keys: mapNonEmpty(constraint.elements, (e) => ({ column: e.column, held: "column" }))
-			}
+			return { table: v.table, name: v.name }
+		case "storedTable":
+			return { table: v.create.name, name: v.primaryKey.name }
+		case "table":
+		case "constant":
+		case "domain":
+		case "immutableTrigger":
+		case "lawTrigger":
+		case "refusalFunction":
+		case "borrowFunction":
+		case "head":
+		case "headStamp":
+		case "founding":
+		case "ruleLog":
+		case "snapshotGuard":
+		case "ruleJudge":
+		case "lawFunction":
+		case "immutableGuard":
+		case "worldFunction":
+		case "sessions":
+		case "sessionFunction":
+		case "role":
+		case "membership":
+		case "privileges":
+		case "viewSchema":
+		case "view":
+		case "policy":
+		case "rowSecurity":
+		case "replicaIdentity":
+		case "liveSecret":
+		case "publication":
+		case "decoder":
+		case "functionOwner":
+		case "rowType":
+		case "declaredFunction":
+		case "lawColumn":
 		case "check":
 		case "foreignKey":
-			defect(`the constraint ${constraint.name}, which installs no index`)
+		case "ledger":
+		case "schema":
+		case "extension":
+		case "validation":
+			return undefined
 	}
 }
-
-/** The columns an index key's expression reads, each unqualified as CREATE INDEX states it, in the walk's order. */
-const columnsRead = (e: Expr): ReadonlyArray<string> => {
-	const columns: Array<string> = []
-	visitExpr(e, {
-		...inertVisitor,
-		expr: (x) => {
-			if (x.kind === "column") {
-				columns.push(x.column)
-			}
-		}
-	})
-	return columns
-}
-
-/** A CREATE INDEX's key: a column it names, the suffix key of one, or a computed key's expression. */
-const createdKey = (create: CreateIndex, k: CreateIndex["keys"][number]): KeyAt => {
-	if (k.key.kind === "column") {
-		return { column: k.key.column, held: "column" }
-	}
-	const suffixed = suffixedColumnOf(k.key.expr)
-	if (suffixed !== undefined) {
-		return { column: suffixed, held: "suffix" }
-	}
-	const [c0, ...cs] = [...new Set(columnsRead(k.key.expr))]
-	return c0 === undefined
-		? defect(
-				`the index ${create.name} over an expression of no column, which no installation creates`
-			)
-		: { held: "computed", text: printExpr(k.key.expr), columns: [c0, ...cs] }
-}
-
-/** The keys of a CREATE INDEX (createdKey): a B-tree's, each with its direction, or any other method's. */
-const createdKeys = (create: CreateIndex): KeysAt =>
-	create.method === "btree"
-		? {
-				kind: "ordered",
-				keys: mapNonEmpty(create.keys, (k) => ({
-					...createdKey(create, k),
-					direction: k.direction === "ASC" ? "asc" : "desc"
-				}))
-			}
-		: { kind: "unordered", keys: mapNonEmpty(create.keys, (k) => createdKey(create, k)) }
 
 /**
- * Every table the installation installs, as a plan names it (SnapshotTables): each stored
- * relation's table, an authored or a derived one's, under its declared name, by the installation's names
- * (physical/ddl/names.ts InstallNames relation), and on each, every index its manifest installs, read through the one
- * view of a manifest object (objects.ts installed): a created index by its CREATE INDEX, a primary key's, a unique
- * key's and an exclusion constraint's by its constraint, as its table declares it or its own ALTER TABLE adds it. Each
- * index has the reasons the manifest records and its key columns in order, each read from the statement's own column
- * and resolved, never parsed: a field of the relation, a stored relation's own or a derived relation's heading's, by
- * the column the installation's names give it, or a law column by what the law model planned it to hold and the laws
- * its manifest object records. An index on any other table, or over a column neither resolves, is a defect of the
- * installation's compile.
+ * Every table the installation installs, as a plan names it (SnapshotTables): each stored relation's table, an
+ * authored or a derived one's, under its declared name, by the installation's names (physical/ddl/names.ts InstallNames
+ * relation), and on each, every index of the installation's one index set (Installation `indexSet`, the index engine's,
+ * which coverage resolves every read against), by its name: its keys as the set holds them, each column a field of the
+ * relation by its declared name, or a law column by what the law model planned it to hold and the laws its manifest
+ * object records, a suffix key of one or a computed key by its printed expression and the columns it reads; ordered,
+ * each key with its direction, where its method is a B-tree's; and the reasons the manifest records of the object that
+ * creates it (keyIndexOf). So the snapshot states the index set once, where it stated it twice, its tables rebuilt apart
+ * from the DDL beside it. An index the set holds on another table, a column neither resolves, an index no object
+ * creates, or an index the DDL creates on a relation's table that the set does not hold (indexesCreatedBy), is a defect
+ * of the installation's compile.
  */
 const snapshotTablesOf = (installation: Installation): SnapshotTables => {
 	const schemas = new Map<string, Map<string, GatheredTable>>()
-	/** Each stored relation with its fields' names, an ordinary relation's fields and a stored derived relation's
-	 * heading. */
+	/** Each stored relation: every ordinary relation and every stored derived relation. */
 	const relations = [
 		...Object.values(installation.laws.theory.relations).flatMap((t) =>
-			t.kind === "relation" ? [{ relation: t.name, fieldNames: t.fields.map((f) => f.name) }] : []
+			t.kind === "relation" ? [t.name] : []
 		),
-		...installation.checked.derived.map((a) => ({
-			relation: a.name,
-			fieldNames: a.heading.map((c) => c.name)
-		}))
+		...installation.checked.derived.map((a) => a.name)
 	]
-	for (const { relation, fieldNames } of relations) {
-		const table = installation.names.relation(relation)
-		const fields = new Map(
-			fieldNames.map((field) => [installation.names.column(relation, field), field] as const)
-		)
-		setAt(schemas, table.schema, table.name, { relation, fields, indexes: new Map() })
+	/** Each stored relation's table by its relation: the tables the index set's indexes are placed on. */
+	const relationTables = new Map(
+		relations.map((relation) => [relation, installation.names.relation(relation)] as const)
+	)
+	for (const [relation, table] of relationTables) {
+		setAt(schemas, table.schema, table.name, { relation, indexes: new Map() })
 	}
 	const holds = new Map<string, Map<string, LawColumnHolds>>()
 	for (const n of installation.laws.natives) {
@@ -792,6 +748,8 @@ const snapshotTablesOf = (installation: Installation): SnapshotTables => {
 		}
 	}
 	const lawColumns = new Map<NameKey, Map<string, ReadonlyArray<LawId>>>()
+	/** The reasons of each index an object creates, by its table and its name (keyIndexOf). */
+	const reasons = new Map<NameKey, Map<string, ReadonlyArray<PhysicalReason>>>()
 	for (const o of installation.manifest.objects) {
 		const v = installed(o)
 		if (v.kind === "lawColumn") {
@@ -802,113 +760,76 @@ const snapshotTablesOf = (installation: Installation): SnapshotTables => {
 				o.reasons.flatMap((r) => (r.kind === "law" ? [r.law] : []))
 			)
 		}
+		const key = keyIndexOf(v)
+		if (key !== undefined) {
+			setAt(reasons, nameKey(key.table), key.name, o.reasons)
+		}
 	}
-	const index = (
-		table: ObjectName,
-		name: string,
-		at: KeysAt,
-		reasons: ReadonlyArray<PhysicalReason>
-	): void => {
+	/** The index set's indexes on relations' tables: an index of grizzle's own tables (the sessions table's key) is no
+	 * relation's, and no plan names it by a relation (SnapshotTables). */
+	const placed = installation.indexSet.indexes.flatMap((i) => {
+		const table = relationTables.get(i.relation)
+		return table === undefined ? [] : [{ index: i, table }]
+	})
+	for (const { index: i, table } of placed) {
+		const name = i.ref.name.name
 		const on = valueAt(schemas, table.schema, table.name)
 		if (on === undefined) {
 			defect(`the index ${name} is on a relation's table, not ${table.name}`)
 		}
-		const columnOf = (column: string): IndexedColumn => {
-			const field = on.fields.get(column)
-			if (field !== undefined) {
-				return { kind: "field", field }
-			}
-			const held = valueAt(holds, on.relation, column)
-			const laws = valueAt(lawColumns, nameKey(table), column)
-			if (held === undefined || laws === undefined) {
-				defect(`the column ${column} of index ${name}: a field or a law column of ${on.relation}`)
-			}
-			return { kind: "law", holds: held, laws }
+		const recorded = valueAt(reasons, nameKey(table), name)
+		if (recorded === undefined) {
+			defect(
+				`the index ${name} on ${on.relation}'s table, which no object of the installation creates`
+			)
 		}
-		const keyOf = (k: KeyAt): SnapshotIndexKey => {
-			switch (k.held) {
+		const columnOf = (column: IndexColumn): IndexedColumn => {
+			switch (column.kind) {
+				case "field":
+					return { kind: "field", field: column.field }
+				case "law": {
+					const held = valueAt(holds, on.relation, column.column)
+					const laws = valueAt(lawColumns, nameKey(table), column.column)
+					if (held === undefined || laws === undefined) {
+						defect(`the column ${column.column} of index ${name}: a law column of ${on.relation}`)
+					}
+					return { kind: "law", holds: held, laws }
+				}
+			}
+		}
+		const keyOf = (k: KeyTerm): SnapshotIndexKey => {
+			switch (k.kind) {
+				case "field":
+				case "law":
+					return columnOf(k)
 				case "suffix":
-					return { kind: k.held, of: columnOf(k.column) }
-				case "column":
-					return columnOf(k.column)
+					return { kind: k.kind, of: columnOf(k.of) }
 				case "computed":
-					return { kind: k.held, text: k.text, reads: mapNonEmpty(k.columns, columnOf) }
+					return { kind: k.kind, text: printExpr(k.expr), reads: mapNonEmpty(k.reads, columnOf) }
 			}
 		}
+		const [first, ...more] = i.keys
+		if (first === undefined) {
+			defect(`the index ${name} of no key, which no installation creates`)
+		}
+		const keys = [first, ...more] as const
 		on.indexes.set(
 			name,
-			at.kind === "ordered"
+			i.method === "btree"
 				? {
-						kind: at.kind,
-						keys: mapNonEmpty(at.keys, (k) => ({ ...keyOf(k), direction: k.direction })),
-						reasons
+						kind: "ordered",
+						keys: mapNonEmpty(keys, (k) => ({ ...keyOf(k.column), direction: k.dir })),
+						reasons: recorded
 					}
-				: { kind: at.kind, keys: mapNonEmpty(at.keys, keyOf), reasons }
+				: { kind: "unordered", keys: mapNonEmpty(keys, (k) => keyOf(k.column)), reasons: recorded }
 		)
-	}
-	const objects = new Map(installation.manifest.objects.map((o) => [o.ident, o] as const))
-	for (const o of installation.manifest.objects) {
-		const v = installed(o)
-		switch (v.kind) {
-			case "index":
-			case "uniqueIndex":
-				index(v.create.table, v.create.name, createdKeys(v.create), o.reasons)
-				break
-			case "primaryKey":
-			case "unique":
-				index(v.table, v.name, constraintKeys(keyOrCheckDefinition(v, objects)), o.reasons)
-				break
-			case "storedTable":
-				index(v.create.name, v.primaryKey.name, constraintKeys(v.primaryKey), o.reasons)
-				break
-			case "table":
-			case "constant":
-			case "domain":
-			case "immutableTrigger":
-			case "lawTrigger":
-			case "refusalFunction":
-			case "borrowFunction":
-			case "head":
-			case "sessions":
-			case "headStamp":
-			case "founding":
-			case "ruleLog":
-			case "snapshotGuard":
-			case "sessionFunction":
-			case "ruleJudge":
-			case "lawFunction":
-			case "immutableGuard":
-			case "worldFunction":
-			case "role":
-			case "membership":
-			case "privileges":
-			case "viewSchema":
-			case "view":
-			case "policy":
-			case "rowSecurity":
-			case "replicaIdentity":
-			case "liveSecret":
-			case "publication":
-			case "decoder":
-			case "functionOwner":
-			case "rowType":
-			case "declaredFunction":
-			case "lawColumn":
-			case "check":
-			case "foreignKey":
-			case "ledger":
-			case "schema":
-			case "extension":
-			case "validation":
-				break
-		}
 	}
 	for (const o of installation.manifest.objects) {
 		for (const { table, name } of o.ddl.flatMap(indexesCreatedBy)) {
 			const on = valueAt(schemas, table.schema, table.name)
 			if (on !== undefined && !on.indexes.has(name)) {
 				defect(
-					`the index ${name} on ${on.relation}'s table, which the installation creates and its snapshot does not name`
+					`the index ${name} on ${on.relation}'s table, which the installation creates and its index set does not hold`
 				)
 			}
 		}

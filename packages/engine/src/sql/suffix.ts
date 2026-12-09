@@ -82,15 +82,6 @@ export const suffixKeyText = (e: Expr): Expr | undefined => {
 }
 
 /**
- * The column of the table an index is on whose suffix key an index key's expression is, when it is one: an expression
- * that is the suffix key of the unqualified column it reads (`suffixKeyText`).
- */
-export const suffixedColumnOf = (e: Expr): string | undefined => {
-	const text = suffixKeyText(e)
-	return text?.kind === "column" && text.table === undefined ? text.column : undefined
-}
-
-/**
  * The text and suffix of a suffix test as the lowering prints it (lower/conservative/expr/ops.ts textSuffix),
  * `right(text, char_length(suffix)) = suffix`, when `e` is one.
  */

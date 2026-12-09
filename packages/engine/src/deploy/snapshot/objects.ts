@@ -199,7 +199,8 @@ export type Installed<O extends AnyObject = ManifestObject> =
 	| {
 			/**
 			 * The rule judge's log (physical/ddl/rules.ts addRules): its CREATE UNLOGGED TABLE, its revoke and its deferred
-			 * trigger, which runs the judge; its slot's partial UNIQUE index is a unique index of its own.
+			 * trigger, which runs the judge; its slot's UNIQUE is an inline constraint of its CREATE UNLOGGED TABLE
+			 * (sql/ast.ts CreateJudgeLog `slot`), and its table is no relation's, so no snapshot table names it.
 			 */
 			readonly kind: "ruleLog"
 			readonly object: O
