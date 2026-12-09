@@ -86,6 +86,11 @@ const functionsNamedBy = (
 	}))
 }
 
+/** The judge's parts (identity.ruleJudgePart), each a function of its own, which the judge runs where the transaction
+ * wrote one of its deltas. */
+export const judgePartsOf = (installation: Installation): ReadonlyArray<JudgeFunction> =>
+	functionsNamedBy(installation, (i) => i.kind === "ruleJudgePart")
+
 /** The judge's own function (identity.ruleJudge), which its arm's deferred trigger runs. */
 const judgeOf = (installation: Installation): JudgeFunction =>
 	defined(

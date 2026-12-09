@@ -159,6 +159,12 @@ const nettingsOf = (installation: Installation): ReadonlyArray<string> =>
 const capturesOf = (installation: Installation): ReadonlyArray<string> =>
 	Arr.flatMap(installation.identities, (i) => (i.kind === "ruleCapture" ? [identifierOf(i)] : []))
 
+/** `shape`'s installation under its first spelling, its readers named in T's heading's order. */
+export const installedShape = (shape: Shape): Installation => {
+	const owned = owning(schemaOf(shape, readerNames.slice(0, shape.read)))
+	return succeeded(compileInstallation(owned, installOptions(owned)))
+}
+
 /**
  * Installs `shape` under each of its spellings and holds each installation's nettings and captures to the first's,
  * byte for byte: T's image is its heading's, whatever order its readers' rules are named in.

@@ -3055,17 +3055,18 @@ export const addRules = (
 		})
 	)
 	/**
-	 * A part's claims of its deltas (`partBody`): its deltas, its variables, and for each table one of them is a side of,
-	 * in tag order, each of its deltas the part reads. A table two parts or more read (`shared`) is read off its newest
-	 * netted row (`nettings`), its tuple id the first the netted rows' tags place at the table's tag, one heap fetch by
-	 * tuple id of a row the transaction wrote, which takes no predicate lock; a table this part alone reads it claims and
-	 * nets itself from the walked rows (`claimedNetted`). Each where the transaction logged a row of the table; else
-	 * each the empty array. So each delta is claimed and netted once a COMMIT, by the one part that reads it or by its
-	 * table's netting:
+	 * A part's claims of its deltas (`partBody`): its deltas, its variables, and each of its deltas the part reads. Every
+	 * delta of a table two parts or more read (`shared`) is read off the table's newest netted row (`nettings`), its
+	 * tuple id the first the netted rows' tags place at the table's tag, one heap fetch by tuple id of a row the
+	 * transaction wrote, which takes no predicate lock, and the empty array where the transaction logged no row of the
+	 * table, whose tuple id is NULL, so the fetch finds none; all of them in one statement, in tag order, so a part plans
+	 * one statement for its shared deltas however many tables it reads. A table this part alone reads it claims and nets
+	 * itself from the walked rows (`claimedNetted`), where the transaction logged a row of it; else each of its deltas the
+	 * empty array. So each delta is claimed and netted once a COMMIT, by the one part that reads it or by its table's
+	 * netting:
 	 *
-	 *   __netted := __netted_tids[array_position(__netted_tags, <tag>)];
-	 *   IF num_nonnulls(__netted) > 0 THEN SELECT r1.<delta>, ... FROM <log> AS r1 WHERE r1.ctid = __netted
-	 *     INTO <delta>, ...; ELSE <delta> := '{}'; ... END IF;
+	 *   SELECT COALESCE((SELECT r1.<delta> FROM <log> AS r1
+	 *       WHERE r1.ctid = __netted_tids[array_position(__netted_tags, <tag>)]), '{}'), ... INTO <delta>, ...;
 	 *
 	 *   IF <tag> = ANY (__tags) THEN <claimedNetted> ELSE <delta> := '{}'; ... END IF;
 	 */
@@ -3082,70 +3083,71 @@ export const addRules = (
 				target: d.name,
 				value: lit.text("{}", deltaArrayType(b.schema, d))
 			}))
-		const [c0, ...cs] = byTable.flatMap(({ t, deltas }): ReadonlyArray<PlStatement> =>
-			shared(t)
-				? [
-						{
-							kind: "assign",
-							target: judgeNames.netted,
-							value: {
-								kind: "subscript",
-								array: variable(judgeNames.nettedTids),
-								index: call("array_position", [variable(judgeNames.nettedTags), tagLiteral(t)])
-							}
-						},
-						{
-							kind: "if",
-							branches: [
-								{
-									condition: gt(
-										call("num_nonnulls", [variable(judgeNames.netted)]),
-										lit.int(0, types.integer)
-									),
-									body: [
-										{
-											kind: "into",
-											statement: select(
-												provedCore(
-													"oneRow",
-													deltas.map((d) => ({ expr: col("r1", d.name), alias: undefined })),
-													[{ kind: "table", table: log.table, alias: "r1" }],
-													eq(col("r1", "ctid"), variable(judgeNames.netted))
-												)
-											),
-											into: mapNonEmpty(deltas, (d) => d.name)
-										}
-									]
-								}
-							],
-							else: emptied(deltas)
-						}
-					]
+		const sharedDeltas = byTable.flatMap(({ t, deltas }) =>
+			shared(t) ? deltas.map((d) => ({ t, d })) : []
+		)
+		const [first, ...rest] = sharedDeltas
+		const sharedClaim: ReadonlyArray<PlStatement> =
+			first === undefined
+				? []
 				: [
 						{
-							kind: "if",
-							branches: [
-								{
-									condition: {
-										kind: "equalsAny",
-										expr: tagLiteral(t),
-										array: variable(judgeNames.tags),
-										schema: undefined
-									},
-									body: claimedNetted(t, mapNonEmpty(deltas, sideOfDelta))
-								}
-							],
-							else: emptied(deltas)
+							kind: "into",
+							statement: provedSelect(
+								"oneRow",
+								[first, ...rest].map(({ t, d }, i) => ({
+									expr: firstNonNull([
+										{
+											kind: "subquery",
+											query: simpleSelect(
+												[{ expr: col(`r${i + 1}`, d.name), alias: undefined }],
+												[{ kind: "table", table: log.table, alias: `r${i + 1}` }],
+												eq(col(`r${i + 1}`, "ctid"), {
+													kind: "subscript",
+													array: variable(judgeNames.nettedTids),
+													index: call("array_position", [
+														variable(judgeNames.nettedTags),
+														tagLiteral(t)
+													])
+												})
+											)
+										},
+										lit.text("{}", deltaArrayType(b.schema, d))
+									]),
+									alias: undefined
+								})),
+								[],
+								undefined
+							),
+							into: mapNonEmpty([first, ...rest], ({ d }) => d.name)
 						}
 					]
-		)
+		const [c0, ...cs] = [
+			...sharedClaim,
+			...byTable.flatMap(({ t, deltas }): ReadonlyArray<PlStatement> =>
+				shared(t)
+					? []
+					: [
+							{
+								kind: "if",
+								branches: [
+									{
+										condition: {
+											kind: "equalsAny",
+											expr: tagLiteral(t),
+											array: variable(judgeNames.tags),
+											schema: undefined
+										},
+										body: claimedNetted(t, mapNonEmpty(deltas, sideOfDelta))
+									}
+								],
+								else: emptied(deltas)
+							}
+						]
+			)
+		]
 		return {
-			declare: [
-				...part.deltas.map((d) => ({ name: d.name, type: deltaArrayType(b.schema, d) })),
-				...(byTable.some(({ t }) => shared(t))
-					? [{ name: judgeNames.netted, type: types.tid }]
-					: [])
-			],
+			declare: part.deltas.map((d) => ({ name: d.name, type: deltaArrayType(b.schema, d) })),
 			body: [defined(c0, "a part's first claim"), ...cs]
 		}
 	}
