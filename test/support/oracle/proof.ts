@@ -152,8 +152,8 @@ const fractionDigits = (n: Exact): number => {
 
 /**
  * Whether a fact's source gives `fact` of `operand` (FactSource): a literal's value, a domain level of the operand's type
- * that declares it, or the operand's carrier. A guard's fact is the bound domain's reading of the guarded term, judged
- * as stated, as its intervals are.
+ * that declares it, or the operand's carrier. A guard's fact is grounded where the operand has values, not here: the
+ * reference holds it against every value its operand takes where it evaluates the node (evaluate/premises.ts).
  */
 const factGrounded = (operand: ProofOperand, fact: Fact, source: FactSource): boolean => {
 	switch (source.kind) {
@@ -190,8 +190,9 @@ const factGrounded = (operand: ProofOperand, fact: Fact, source: FactSource): bo
  * Whether a premise is true of the operand it names where the node stands, so far as the operand shows it: a checked
  * premise of the operand its `by` names (a literal, a parameter, a written column); a fact by its source (factGrounded);
  * and an interval, a byte bound or a scale of a literal by its own value. A guard's fact, and an interval, a byte bound,
- * a scale or a language of any operand but a literal, are the bound domain's, judged as stated by the arithmetic they
- * support. A premise naming no operand of the node grounds nothing.
+ * a scale or a language of any operand but a literal, are grounded in the values the operand takes: the reference holds
+ * each against every value it evaluates the operand to, over the case's rows and parameters (evaluate/premises.ts), the
+ * oracle's own reading of the value, never the bound domain's. A premise naming no operand of the node grounds nothing.
  */
 const premiseGrounded = (premise: OperandPremise, site: ProofSite): boolean => {
 	const operand = site.operands[premise.operand]

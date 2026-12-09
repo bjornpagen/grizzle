@@ -22,7 +22,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { oneOf, steeredAtList } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import {
 	buildCases,
@@ -119,8 +119,24 @@ export const theComputeCatalogueAgainstPostgreSQL19AgreesWithPostgreSQLOnTheResu
 				name: "each operation's value and type, beside the host and the reference evaluators"
 			},
 			budget: { floor: 1, steered: situations.length },
-			kept: [],
+			kept: [
+				{
+					token: ReplayToken(
+						"test/pg/compute/catalogue.test.ts#theComputeCatalogueAgainstPostgreSQL19AgreesWithPostgreSQLOnTheResultTypeAndValueOfEveryOperationAtEveryBoundaryAndRefusesOnlyWhatTheValuesJustify:1fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003fffffffffffffffffffe0000000000000000000000000000000000000000.af:1.0.0.0.0"
+					),
+					reason:
+						"an exact add over float8 boundaries, whose float sum's interval premise stated the exact sum's bounds, false of the float IEEE 754 rounded it to (2^63, 9223372036854776000): scalar/compute/native.ts ieeeBounds widened an IEEE 754 result's bounds for overflow and underflow alone, never for ordinary rounding, which the reference's premise check (oracle/evaluate/premises.ts, neon-r2 h-oracle-core#3) found (steered seed 0xe79442b2, case 174)",
+					since: "2026-12-09"
+				}
+			],
 			kills: [
+				{
+					file: "packages/engine/src/scalar/compute/native.ts",
+					original:
+						'\treturn rounded === undefined ? e : { kind: "at", value: rounded, open: false }',
+					replacement: "\treturn e",
+					why: "An IEEE 754 result's ends are its exact result's again, never rounded, so an interval premise over a float sum can exclude the float the sum rounds to; the reference's premise check refuses the kept exact add over float8 boundaries."
+				},
 				{
 					file: "packages/engine/src/lower/conservative/expr/total.ts",
 					original:

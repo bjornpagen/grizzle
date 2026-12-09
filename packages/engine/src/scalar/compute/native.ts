@@ -4,7 +4,9 @@ import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import {
 	type Bounds,
 	compareExact,
+	type Edge,
 	exactOf,
+	exactOfDouble,
 	type FactSet,
 	factPremise,
 	hullBounds,
@@ -18,7 +20,11 @@ import {
 import { binary64MinExponent } from "#compiler/scalar/compute/cast.ts"
 import type { IeeeOp, NativeOp } from "#compiler/scalar/compute/registry.ts"
 import { binary64MaxExponent } from "#compiler/scalar/lexical.ts"
-import { binary32MaxExponent, binary32MinExponent } from "#compiler/scalar/values/float.ts"
+import {
+	binary32MaxExponent,
+	binary32MinExponent,
+	decimalToBinary32
+} from "#compiler/scalar/values/float.ts"
 
 /** A float carrier, the result of every IEEE 754 operation and rounding. */
 export type FloatCarrier = "float4" | "float8"
@@ -72,13 +78,47 @@ const ieeeRange: {
 }
 
 /**
+ * An exact value rounded to the nearest value of `carrier`, ties to even, as IEEE 754 rounds every operation's exact
+ * result: a double by Number's correctly rounded reading of its decimal, a real by decimalToBinary32, the negative by
+ * the symmetry of the rounding. None past the carrier's range, where the value rounds to an infinity, which ieeeBounds
+ * admits on its own.
+ */
+const roundedEnd = (x: Exact, carrier: FloatCarrier): Exact | undefined => {
+	const magnitude = x.units < 0n ? -x.units : x.units
+	const rounded =
+		carrier === "float8"
+			? Number(`${magnitude}e${-x.scale}`)
+			: decimalToBinary32(magnitude, -x.scale)
+	return Number.isFinite(rounded) ? exactOfDouble(x.units < 0n ? -rounded : rounded) : undefined
+}
+
+/** An edge at its value rounded into `carrier` (roundedEnd), reached where the rounded value is; an infinity as it is. */
+const roundedEdge = (e: Edge, carrier: FloatCarrier): Edge => {
+	if (e.kind === "infinite") {
+		return e
+	}
+	const rounded = roundedEnd(e.value, carrier)
+	return rounded === undefined ? e : { kind: "at", value: rounded, open: false }
+}
+
+/**
  * The bounds of an IEEE 754 operation's result from those of its exact result, which interval arithmetic computes
  * (typing.ts arithmeticBounds): where the exact result may reach below the least normal value in magnitude, IEEE 754
  * may round it to zero, which the bounds then hold; where it may pass 2^overflow, IEEE 754 may round it to the infinity
- * on that side, which the bounds then reach. Every proof over a float operation's value rests on these, never on the
- * exact result's, so no operand interval claims a value IEEE 754 rounded away.
+ * on that side, which the bounds then reach; and every end rounds as the value does, to its nearest float. Every proof
+ * over a float operation's value rests on these, never on the exact result's, so no operand interval claims a value
+ * IEEE 754 rounded away.
  */
-const ieeeBounds = (b: Bounds, carrier: FloatCarrier): Bounds => {
+const ieeeBounds = (exact: Bounds, carrier: FloatCarrier): Bounds => {
+	/**
+	 * Rounding to nearest is monotone, so the values an exact result in [low, high] rounds to lie in
+	 * [round(low), round(high)]: the interval of the rounded ends, every rounded value inside it, none outside.
+	 */
+	const b: Bounds = {
+		...exact,
+		low: roundedEdge(exact.low, carrier),
+		high: roundedEdge(exact.high, carrier)
+	}
 	const { overflow, underflow } = ieeeRange[carrier]
 	const least = power2(-underflow)
 	const greatest = power2(overflow)

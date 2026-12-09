@@ -57,6 +57,7 @@ import {
 } from "#test/support/oracle/evaluate/integer.ts"
 import * as N from "#test/support/oracle/evaluate/numeric.ts"
 import { power as numericPower } from "#test/support/oracle/evaluate/power.ts"
+import { premiseFault } from "#test/support/oracle/evaluate/premises.ts"
 import { resolvedReference } from "#test/support/oracle/evaluate/uri.ts"
 import { dateText, daysOfDate } from "#test/support/oracle/reference/calendar.ts"
 import { netHolds } from "#test/support/oracle/reference/net.ts"
@@ -281,7 +282,7 @@ export const modelLiteral = (literal: TypedLiteral): ModelValue => {
 export type CatalogResult = Result.Result<ModelValue, CatalogStop>
 
 /** Membership of a text value in a regex refinement, the caller's (reference/evaluate.ts patternMember). */
-type RegexMember = (regex: RegexRef, text: string) => boolean
+type RegexMember = (regex: Pick<RegexRef, "patterns">, text: string) => boolean
 
 /**
  * What an evaluation reads besides its expressions: nothing (a constant expression), or a row's columns and the
@@ -1143,6 +1144,23 @@ const evaluateOver = (root: ScalarExpr, env: EvalEnv, value: CatalogResult): Cat
 		}
 		return Result.succeed({ values, types })
 	}
+	/**
+	 * Every premise of a node's proofs holds of the values its operands take here (premises.ts premiseFault), the
+	 * reference's ground truth of what the bound domain stated; a false one is a defect of the lowering that stamped it.
+	 */
+	const premisesHold = (expr: ScalarExpr, values: ReadonlyArray<ModelValue>): void => {
+		const fault = premiseFault(
+			expr,
+			expr.args,
+			values,
+			env.kind === "row" ? { kind: "member", member: env.regexMember } : { kind: "constant" }
+		)
+		if (fault !== undefined) {
+			throw new Error(
+				`a ${expr.kind} whose proof is false where the reference evaluates it: ${fault}`
+			)
+		}
+	}
 	const run = (expr: ScalarExpr): CatalogResult => {
 		switch (expr.kind) {
 			case "value":
@@ -1171,6 +1189,7 @@ const evaluateOver = (root: ScalarExpr, env: EvalEnv, value: CatalogResult): Cat
 				if (Result.isFailure(v)) {
 					return v
 				}
+				premisesHold(expr, [v.success])
 				return castTo(v.success, operand.type, expr.type)
 			}
 			case "domainCast": {
@@ -1179,6 +1198,7 @@ const evaluateOver = (root: ScalarExpr, env: EvalEnv, value: CatalogResult): Cat
 				if (Result.isFailure(v)) {
 					return v
 				}
+				premisesHold(expr, [v.success])
 				const coerced = castTo(v.success, operand.type, baseOf(expr.type))
 				if (Result.isFailure(coerced)) {
 					return coerced
@@ -1203,9 +1223,10 @@ const evaluateOver = (root: ScalarExpr, env: EvalEnv, value: CatalogResult): Cat
 				if (op.fn === "and" || op.fn === "or") {
 					return connective(op.fn === "or", expr.args)
 				}
-				return Result.flatMap(operands(expr.args), ({ values, types }) =>
-					catalogApply(op, values, types)
-				)
+				return Result.flatMap(operands(expr.args), ({ values, types }) => {
+					premisesHold(expr, values)
+					return catalogApply(op, values, types)
+				})
 			}
 			case "variant":
 				return unsupported(`the variant operation ${expr.op.kind}`)

@@ -220,6 +220,14 @@ export const totalityComputesAGuardsBranchExactlyWhereTheGuardHoldsOverColumnsAn
 				original: "\t\treturn this.conditional(guard.predicate, onTrue, onFalse, at)",
 				replacement: "\t\treturn this.conditional(guard.predicate, onFalse, onTrue, at)",
 				why: "A computeCore.when lowers its branches swapped, so the guard's branch is computed where the guard fails; the guarded forms' property fails."
+			},
+			{
+				file: "packages/engine/src/scalar/compute/bounds.ts",
+				original:
+					'\t\t? { kind: "interval", operand, low: b.low.value, high: b.high.value, nan: b.nan }',
+				replacement:
+					'\t\t? { kind: "interval", operand, low: b.low.value, high: b.low.value, nan: b.nan }',
+				why: "An interval premise is stamped at its low end alone, false of every other value its operand takes, while the arithmetic it supports still holds, so no operation meets a failed precondition: only the reference holding each premise against the operand's values (oracle/evaluate/premises.ts, neon-r2 h-oracle-core#3) refuses it, a guarded cast's interval false of 2.5 (floor stream 0x0b2811e1, case 6); the static kernel took such a premise as stated."
 			}
 		]
 	})

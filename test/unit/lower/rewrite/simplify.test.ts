@@ -34,6 +34,7 @@ import { statedFieldName } from "#compiler/core/field-name.ts"
 import { VectorText } from "#compiler/ir/carriers.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
+import { exactType } from "#compiler/scalar/compute/types.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import {
 	Account,
@@ -239,11 +240,13 @@ export const literalFoldingNeverEvaluatesArithmeticOnTheHostAndKeepsAnEvaluation
 				c.note(`decided ${expected}`)
 				const decision = decide((q, region) => {
 					if (shape.kind === "arithmetic") {
+						/** As the engine types it: int8 arithmetic is exact, compared in the exact space. */
+						const exact = exactType("exactInteger", 20)
 						return q.op(
-							"int8eq",
+							"exact:numeric_eq",
 							[
-								q.op(shape.op, [q.int(1, T.int8), q.int(1, T.int8)], T.int8),
-								q.int(shape.against, T.int8)
+								q.op(shape.op, [q.int(1, T.int8), q.int(1, T.int8)], exact),
+								q.int(shape.against, exact)
 							],
 							T.bool
 						)
