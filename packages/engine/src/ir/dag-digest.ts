@@ -365,18 +365,19 @@ export const derivationForm = (node: TableNode): object => {
 
 /**
  * A node of a normal form as a canonical relation's identity reads it (analysis/derived/canonical.ts): its own fields
- * (digestedFields) with no key a relation claims, a Base's primary key and further keys and every node's logical keys,
- * and its metadata its own (ownMeta). A key is a fact proven of the rows, never part of what they are: a key added to a
- * relation a stored canonical relation reads leaves the form of a definition that states no order, and so its table, as
- * they were, its key indexes migrated and no row filled again. A checked DAG that states an order or a merge is
- * completed under the logical analysis (check/complete.ts completeStated): its nodes keep the cardinality and evidence
- * context the analysis claims, and each stated order its completion, which rests on the keys and decides the rows a
- * take keeps. So a key added can change the form of a definition that orders a take, and its table is filled again: a
- * take of three of T's facts at `b` five, by `at`, is completed by `at` and `doc`, and by nothing once T's key of `b`
- * leaves it one fact at most.
+ * (digestedFields) with no claim of an analysis, no key a relation claims, a Base's primary key and further keys, and
+ * its metadata its own (ownMeta) with none of what an analysis claims of it (rel.ts MetaSpec), its logical keys, its
+ * cardinality and its evidence context, so the form is its definition's alone: an analysis that proves more of a node,
+ * a stronger cardinality or a stricter context, leaves every form, and so every table, as it was. A key is a fact
+ * proven of the rows, never part of what they are: a key added to a relation a stored canonical relation reads leaves
+ * the form of a definition that states no order, its key indexes migrated and no row filled again. A checked DAG that
+ * states an order is completed under the logical analysis (check/complete.ts completeStated): each stated order its
+ * completion, which rests on the keys and decides the rows a take keeps, so a key added can change the form of a
+ * definition that orders a take, and its table is filled again: a take of three of T's facts at `b` five, by `at`, is
+ * completed by `at` and `doc`, and by nothing once T's key of `b` leaves it one fact at most.
  */
 const rowsNode = (node: TableNode): object => {
-	const { logicalKeys: _claimed, ...meta } = ownMeta(node.meta)
+	const { logicalKeys: _claimed, card: _card, context: _context, ...meta } = ownMeta(node.meta)
 	if (node.kind === "Base") {
 		const { primaryKey: _primaryKey, keys: _keys, ...rows } = digestedBase(node)
 		return { ...rows, meta }

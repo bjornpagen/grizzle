@@ -354,9 +354,9 @@ export const noForms: CanonicalForms = Object.freeze({
  * no outer value, whose shape is a stored form's root's and whose digest names that form (CanonicalForms), none for
  * any other. A form reads no parameter, so a node that reads one has a digest no form has. Its digests are its own
  * (ir/dag.ts CanonicalDigests), held by it alone, so they go with the walk that reads them and no served DAG holds them.
- * A form is a checked DAG's (analysis/schema.ts CheckedSchema): a node an analysis restated keeps the cardinality and
- * evidence context it claims in its form (ir/dag-digest.ts rowsNode), so a served DAG is one as checked, annotated
- * after (analysis/derived/analyze.ts DerivedRelationAnalysis `query`).
+ * A form is a checked DAG's (analysis/schema.ts CheckedSchema), its digest none of what an analysis claims of its nodes
+ * (ir/dag-digest.ts rowsNode), and a served DAG is one as checked, annotated after (analysis/derived/analyze.ts
+ * DerivedRelationAnalysis `query`).
  */
 const storedForms = (rows: DerivedRows): ((node: RelNode) => StoredForm | undefined) => {
 	const shapes = nodeShapes(unnarrowed)

@@ -68,8 +68,7 @@ export interface DerivedRelationAnalysis {
 	readonly loc: SourceLoc
 	/** The definition as checked (DerivedDefinition `checked`), its table's: with its unit's heads where its holding
 	 * extends it (storage.ts). What its fill, record, refill and meaning lower, the lowering annotating it after: its
-	 * nodes are its imports' forms (ir/derived.ts storedForms), where the analysis's restatement of it (`analyzed`), each
-	 * node under the claims it proves, is no import's form (ir/dag-digest.ts rowsNode). */
+	 * nodes are its imports' forms (ir/derived.ts storedForms), so each reads each stored import by its table. */
 	readonly query: AdmittedQuery
 	/** The definition's heading: the relation's columns, in canonical order, at least one (an empty heading is
 	 * refused), each a declared name of the view (`declaredHeading`) with its inferred field descriptor. */

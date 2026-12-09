@@ -19,8 +19,8 @@
  * So is a role's query entry over the stack, its world view: it reads each stored relation it imports, at any depth, by
  * its table, as an upkeep does, the definition lowered as the schema checked it, whose nodes are its imports' forms
  * (analysis/derived/world.ts WorldAnalysis `query`). It spelled every import in place, the analysis's restatement of
- * its definition no import's form (ir/dag-digest.ts rowsNode): W's view over four imported levels of fan two held 331
- * nodes, reading N in place of the top, where over one named derivation it holds 17.
+ * its definition, whose nodes' claims a form read, no import's form: W's view over four imported levels of fan two
+ * held 331 nodes, reading N in place of the top, where over one named derivation it holds 17.
  *
  * Box: D, stored over the written T joined to the top of a stack of one to four levels of stored derivations, each over
  * every derivation of the level below, one or two of them, and the written N, named or imported, the top computing a
@@ -198,18 +198,6 @@ export const aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsW
 				original: "\t\t\tforms: formsOf(this.#stored().filter((c) => imported.has(c.digest)))",
 				replacement: "\t\t\tforms: this.#storedForms()",
 				why: "Every stored form is read by its table, the definition's own among them: D's fill reads D's own table, 10 nodes, which nothing filled before it; the property fails."
-			},
-			{
-				file: "packages/engine/src/analysis/derived/analyze.ts",
-				original: "\t\tquery: checked,\n",
-				replacement: "\t\tquery: { ...checked, dag: analyzed.dag },\n",
-				why: "The fill reads its definition as the analysis restated it, each node under the cardinality and evidence context it claims, which a form's rows form keeps (ir/dag-digest.ts rowsNode): no node is its import's form, so the fill, the record and the refill spell every import in place, 646 and 665 nodes; the property fails."
-			},
-			{
-				file: "packages/engine/src/analysis/derived/world.ts",
-				original: "\t\tquery: worldQuery(checked),\n",
-				replacement: "\t\tquery: worldQuery({ ...checked, dag: analyzed.dag }),\n",
-				why: "A world view reads its definition as the analysis restated it, as before: no node is its import's form (ir/dag-digest.ts rowsNode), so W's view over four imported levels of fan two spells every import in place, 331 nodes reading N, where over one named derivation it holds 17; the property fails."
 			}
 		]
 	})

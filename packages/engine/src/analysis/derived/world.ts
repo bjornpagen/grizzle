@@ -47,8 +47,7 @@ export interface WorldAnalysis {
 	/** The definition as checked (analyze.ts AnalyzedDefinition `checked`), which its role's world alone lowers
 	 * (WorldQuery), the lowering annotating it after (physical/derived/definition.ts lowerWorldView): as a derived
 	 * relation's (analyze.ts DerivedRelationAnalysis `query`), its nodes are its imports' forms (ir/derived.ts
-	 * storedForms), so its view reads each stored import by its table, where the analysis's restatement of it
-	 * (`analyzed`), each node under the claims it proves, is no import's form (ir/dag-digest.ts rowsNode). */
+	 * storedForms), so its view reads each stored import by its table. */
 	readonly query: WorldQuery
 	/** The definition's heading: the view's columns, in canonical order, each a declared name of the view. */
 	readonly heading: NonEmptyReadonlyArray<DeclaredColumn>
