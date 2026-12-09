@@ -21,7 +21,7 @@ import { folderName } from "#compiler/deploy/render/folder.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
-import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { LoginDesc, RoleDesc } from "#compiler/ir/desc.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
@@ -900,7 +900,7 @@ export interface GeneratedDraft {
 const generatedConfig = `${repoRoot}app/grizzle.config.ts`
 
 /** The snapshot a draft `at` its step continues: the one before it, or the empty snapshot of `compiled`'s schema. */
-const previousSnapshot = (compiled: CompiledSchema, at: DraftAt): DeploySnapshot =>
+const previousSnapshot = (compiled: CompiledSchema, at: DraftAt): PriorSnapshot =>
 	at.previous.kind === "snapshot"
 		? at.previous.snapshot
 		: emptySnapshot({ schemaName: compiled.declared, schema: identifierOf(at.installation) })

@@ -33,6 +33,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
+import { installedState } from "#compiler/deploy/snapshot/read.ts"
 import {
 	type Change,
 	changeGen,
@@ -112,7 +113,7 @@ export const aChangeOfAViewsMeaningCreatesExactlyThatViewAgainAndPopulatesIt = p
 				if (change === "none" || change === "lowering") {
 					assert.equal(second.steps, 0, `${change}: a change of no installed object drafts no step`)
 				}
-				const before = recordedViews(second.previous)
+				const before = recordedViews(installedState(second.previous))
 				const after = recordedViews(second.snapshot)
 				for (const view of Arr.filter(views, (w) => !recreated.includes(w))) {
 					assert.deepEqual(

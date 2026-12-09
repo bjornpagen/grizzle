@@ -11,6 +11,7 @@ import { textArrayParam } from "#compiler/codec/recordset.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { ProofStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { innerIdent, parseIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import { Logic, Num } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -170,7 +171,7 @@ export const madeEdit = (
 	edit: HandEdit,
 	k: number
 ): Option.Option<MadeEdit> => {
-	const schema = snapshot.schema
+	const schema = levelsRoot(snapshot.levels).schema
 	const objects = snapshot.manifest.objects
 	const parsed = Arr.map(objects, (o) => ({ object: o, ident: parseIdent(o.ident) }))
 	const edits: { readonly [E in HandEdit]: () => ReadonlyArray<MadeEdit> } = {

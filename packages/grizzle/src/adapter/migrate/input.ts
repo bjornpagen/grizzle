@@ -11,6 +11,7 @@ import {
 import type { MigrationText } from "#adapter/wire/batch.ts"
 import type { CompileError } from "#compiler/plan/common.ts"
 import {
+	levelsRoot,
 	isNoTransaction,
 	leadingTokens,
 	orderFolderFiles,
@@ -224,7 +225,7 @@ export const parseTarget = (
 	installation: InstallationNames
 ): Result.Result<ParsedTarget, MigrateError> => {
 	const snapshot = target.snapshot
-	const schema = snapshot.schema
+	const schema = levelsRoot(snapshot.levels).schema
 	const refuse = (fault: InputFault) => Result.fail(stopped(new InputRefused({ schema, fault })))
 	const names = new Set<string>()
 	const folders: Array<ParsedFolder> = []
@@ -242,12 +243,15 @@ export const parseTarget = (
 		if (Result.isFailure(meta)) {
 			return refuse({ kind: "malformedMeta", folder, error: meta.failure })
 		}
-		if (meta.success.schema !== schema || meta.success.schemaName !== snapshot.schemaName) {
+		if (
+			meta.success.schema !== schema ||
+			meta.success.schemaName !== levelsRoot(snapshot.levels).name
+		) {
 			return refuse({
 				kind: "foreignMeta",
 				folder,
 				belongs: { schemaName: meta.success.schemaName, schema: meta.success.schema },
-				schemaName: snapshot.schemaName
+				schemaName: levelsRoot(snapshot.levels).name
 			})
 		}
 		const fileNames = new Set(Arr.map(source.files, (f) => f.name))

@@ -106,7 +106,8 @@ import {
 	sameRecord
 } from "#compiler/deploy/snapshot/recorded.ts"
 import {
-	type DeploySnapshot,
+	type InstallationState,
+	levelsRoot,
 	type SnapshotContent,
 	type SnapshotLaw,
 	type SnapshotTheory,
@@ -193,7 +194,7 @@ import {
 } from "#compiler/sql/transform.ts"
 
 interface DiffInput {
-	readonly previous: DeploySnapshot
+	readonly previous: InstallationState
 	readonly target: SnapshotContent
 	/** The compiled target, for the violation queries of the laws a migration discharges. */
 	readonly installation: Installation
@@ -985,7 +986,7 @@ class Differ {
 
 	constructor(input: DiffInput) {
 		this.input = input
-		this.schema = input.target.schema
+		this.schema = levelsRoot(input.target.levels).schema
 		this.drawn = drawnColumns(input.installation)
 		this.stamped = stampedFieldsOf(input.installation)
 		this.heads = new Map(
@@ -1009,14 +1010,13 @@ class Differ {
 		this.nextParts = partsByTable(this.next.values(), this.next)
 		this.prevDomains = domainsOf(
 			input.previous.manifest,
-			rosterConstantsOf(input.previous.schema, input.rosters)
+			rosterConstantsOf(this.schema, input.rosters)
 		)
 		this.nextDomains = domainsOf(
 			input.target.manifest,
-			rosterConstantsOf(input.target.schema, keptRosters(input.installation.names.codes))
+			rosterConstantsOf(this.schema, keptRosters(input.installation.names.codes))
 		)
 		this.levelSchemas = new Set([
-			input.target.schema,
 			...input.target.levels.map((l) => l.schema),
 			...input.previous.levels.map((l) => l.schema)
 		])
@@ -1629,7 +1629,7 @@ class Differ {
 			}
 			const names = qualifiedIdent(
 				"function",
-				target.schema,
+				levelsRoot(target.levels).schema,
 				identifierOf(rosterConstants(codec).names)
 			)
 			if (!this.prev.has(names)) {
@@ -4784,7 +4784,7 @@ const relationKey = (
 ): NameKey => nameKey(v.kind === "table" ? v.create.table : v.create.name)
 
 /** Each stored table's meaning a snapshot records, by the view's identifier (types.ts SnapshotRelation). */
-const viewMeanings = (snapshot: DeploySnapshot | SnapshotContent): ReadonlyMap<string, string> =>
+const viewMeanings = (snapshot: InstallationState | SnapshotContent): ReadonlyMap<string, string> =>
 	new Map(
 		Object.values(snapshot.theory.relations).flatMap((r) =>
 			r.kind === "derived" ? [[r.ident, r.meaning] as const] : []
@@ -4829,7 +4829,7 @@ const qualifiedNames = (
  * sequences share one namespace, so a qualified name in it is a relation it reads, a type it casts to, or neither; only
  * relation keys are ever looked up. */
 const installedReads = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	schemas: ReadonlySet<string>
 ): ReadonlyMap<NameKey, ReadonlySet<NameKey>> => {
 	const out = new Map<NameKey, Set<NameKey>>()

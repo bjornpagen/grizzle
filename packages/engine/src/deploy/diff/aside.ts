@@ -14,7 +14,7 @@ import {
 	renameRecorded
 } from "#compiler/deploy/snapshot/objects.ts"
 import type { RecordedObject, RecordedStatement } from "#compiler/deploy/snapshot/recorded.ts"
-import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+import type { InstallationState } from "#compiler/deploy/snapshot/types.ts"
 import { innerIdent, parseIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import {
 	type ObjectName,
@@ -109,7 +109,7 @@ const ownedBy = (parts: Parts, temporaries: TemporaryCensus): ReadonlyArray<Asid
 /** A relation of `previous` set aside whole, `to` its aside name: every name it owns in pg_class goes aside with it,
  * under its own aside name (ownedBy). */
 export const relationAside = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	kind: "table",
 	name: ObjectName,
 	cause: AsideCause,
@@ -152,7 +152,7 @@ export const relationAside = (
  * those renames (setAside), so every statement that names a holder or what it owns names it where it stands: its
  * teardown and its drop at the end of the migration. Every taker is then created or renamed into a free name. */
 export const asidesOf = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	target: ReadonlyArray<ManifestObject>,
 	temporaries: TemporaryCensus
 ): ReadonlyArray<Aside> => {
@@ -245,9 +245,9 @@ export const asideStatements = (a: Aside): NonEmptyReadonlyArray<SqlStatement> =
  * dependencies and every other statement that names them, the grants, PUBLIC revokes and role defaults among them
  * (withNames). Its fingerprint stays the committed one, the folder's source. */
 export const setAside = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	asides: ReadonlyArray<Aside>
-): DeploySnapshot => {
+): InstallationState => {
 	if (asides.length === 0) {
 		return previous
 	}
@@ -294,7 +294,7 @@ export interface Renamed {
  * relation's own namespace (inConstraints) first, under its relation's old name, then the relations, their indexes and
  * sequences in the relations' namespace and the types in the types'. Its fingerprint
  * stays the committed one. */
-export const withNames = (previous: DeploySnapshot, names: Renamed): DeploySnapshot => {
+export const withNames = (previous: InstallationState, names: Renamed): InstallationState => {
 	const { relations, types, keys } = names
 	const maps: ReadonlyArray<QualifiedRenames> = [
 		inConstraints(keys),

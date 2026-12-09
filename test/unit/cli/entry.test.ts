@@ -219,9 +219,9 @@ export const aCommandOverTheCommittedFilesAloneLoadsNoneOfTheCompilerAndNeverImp
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
 				original:
-					'import { type DeploySnapshot, levelSchemaOf } from "#compiler/deploy/snapshot/types.ts"',
+					'import { type InstallationState, levelSchemaOf } from "#compiler/deploy/snapshot/types.ts"',
 				replacement:
-					'import { type DeploySnapshot, levelSchemaOf } from "#compiler/deploy/snapshot/types.ts"\nimport "#compiler/deploy/diff/declared.ts"',
+					'import { type InstallationState, levelSchemaOf } from "#compiler/deploy/snapshot/types.ts"\nimport "#compiler/deploy/diff/declared.ts"',
 				why: "The lock demand loads the declared diff again, as it did from 48c44406a, which read a level's schema through it: every command over the committed files loads the draft's renames and 55 modules of the compiler beneath them."
 			},
 			{

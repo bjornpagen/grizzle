@@ -203,7 +203,7 @@ export interface SnapshotLevel {
  * lock count (deploy/locks/demand.ts) each read it here, beside the record, which loads nothing of the compiler.
  */
 export const levelSchemaOf = (
-	snapshot: Pick<DeploySnapshot, "levels">,
+	snapshot: Pick<InstallationState, "levels">,
 	r: DeclaredRelation
 ): Identifier<"schema"> =>
 	defined(snapshot.levels[r.level], `level ${r.level} of the snapshot, which declares ${r.ident}`)
@@ -228,13 +228,12 @@ export const levelSchemaOf = (
  */
 interface SnapshotMembers<M> {
 	/**
-	 * The installation's root's declared name and PostgreSQL schema, which name the installation: its migrations
-	 * directory, its ledger's schema and its empty snapshot's fingerprint, whatever levels stand above the root.
+	 * The installed levels, root first, never none: the root's declared name and PostgreSQL schema name the
+	 * installation (its migrations directory, its ledger's schema, its empty snapshot's fingerprint, SnapshotRoot),
+	 * whatever levels stand above it. Before the first migration nothing is installed, and there is no snapshot of it,
+	 * only the empty one (EmptySnapshot).
 	 */
-	readonly schemaName: string
-	readonly schema: string
-	/** The installed levels, root first; none before the first migration. */
-	readonly levels: ReadonlyArray<SnapshotLevel>
+	readonly levels: NonEmptyReadonlyArray<SnapshotLevel>
 	readonly theory: SnapshotTheory
 	readonly manifest: M
 	readonly constraintToLaw: ConstraintLaws
@@ -277,7 +276,55 @@ export type SnapshotContent = SnapshotMembers<InstallationManifest<SqlStatement>
  * compile to.
  */
 export interface DeploySnapshot extends SnapshotMembers<RecordedManifest> {
+	/** A committed snapshot, which its files record (PriorSnapshot), its kind stated where it is read, never written. */
+	readonly kind: "installed"
 	readonly fingerprint: SchemaFingerprint
+}
+
+/** What names an installation: its root level's declared name and PostgreSQL schema, as its configuration names them. */
+export interface SnapshotRoot {
+	readonly name: string
+	readonly schema: string
+}
+
+/**
+ * A schema's empty snapshot, which a database holds before its first migration and no file records: no level, no
+ * object and no roster, so its codebook is the empty one (build.ts codebookOf); the installation's root by its name
+ * alone, and its fingerprint, which depends on the installed schema identifier alone (read.ts emptyFingerprint), so a
+ * compiler change never orphans a first migration.
+ */
+export interface EmptySnapshot {
+	readonly kind: "empty"
+	readonly root: SnapshotRoot
+	readonly fingerprint: SchemaFingerprint
+}
+
+/** The snapshot a draft starts from: the committed one, or the empty one before the schema's first migration. */
+export type PriorSnapshot = EmptySnapshot | DeploySnapshot
+
+/** The root installed levels name their installation by: the first's declared name and PostgreSQL schema. */
+export const levelsRoot = ([root]: NonEmptyReadonlyArray<SnapshotLevel>): SnapshotRoot => ({
+	name: root.name,
+	schema: root.schema
+})
+
+/** The root a snapshot names its installation by: an installed snapshot's root level's, the empty one's own. */
+export const snapshotRoot = (s: PriorSnapshot): SnapshotRoot => {
+	switch (s.kind) {
+		case "installed":
+			return levelsRoot(s.levels)
+		case "empty":
+			return s.root
+	}
+}
+
+/**
+ * What a database holds of an installation, as a draft reads the snapshot it starts from (read.ts installedState): a
+ * committed snapshot's members, or, before the first migration, nothing, no level among it. Only a draft reads it;
+ * every snapshot a file records holds at least its root (DeploySnapshot).
+ */
+export type InstallationState = Omit<DeploySnapshot, "kind" | "levels"> & {
+	readonly levels: ReadonlyArray<SnapshotLevel>
 }
 
 /**

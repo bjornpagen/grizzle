@@ -16,6 +16,7 @@ import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { accumulated, drawn as drawnField, natural, int4 } from "#compiler/public/fields.ts"
 import { type AnyRelation, schema, select } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -98,7 +99,7 @@ const pathOf = (root: number): string => `path/${root}.xml`
 /** The schema both trees are installed under, by its declared name; and their one table, quoted and qualified. */
 const forest = "Forest"
 export const nodeTable = (snapshot: DeploySnapshot): string =>
-	`${q(snapshot.schema)}.${q(identifierOf(identity.table(parsedName("Node"))))}`
+	`${q(levelsRoot(snapshot.levels).schema)}.${q(identifierOf(identity.table(parsedName("Node"))))}`
 
 /**
  * The stored tree: Node keyed by its document and start, rooted at `doc`, its parent the parent's start, its count

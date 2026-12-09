@@ -9,7 +9,7 @@ import { alterationStatements, type Draft, draftedStatements } from "#compiler/d
 import { runnerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import type { RecordedStatement } from "#compiler/deploy/snapshot/recorded.ts"
-import { type DeploySnapshot, levelSchemaOf } from "#compiler/deploy/snapshot/types.ts"
+import { type InstallationState, levelSchemaOf } from "#compiler/deploy/snapshot/types.ts"
 import { type RowColumn, rowBytes, toastTupleThresholdBytes } from "#compiler/laws/model/rows.ts"
 import { varlenaHeaderBytes } from "#compiler/scalar/values/fault.ts"
 import {
@@ -2843,7 +2843,7 @@ export const fileLockSets = (input: {
  * each table of the previous installation may hold of a column it dropped (droppedToast).
  */
 export const migrationCatalog = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	installing: ReadonlyArray<SqlStatement>
 ): LockCatalog =>
 	droppedToast(
@@ -2864,7 +2864,7 @@ export const migrationCatalog = (
  * table that dropped a column used an attribute number past them (SnapshotHeading attnums), of a column whose type no
  * record keeps, which may have asked the TOAST relations PostgreSQL keeps past its drop. Each such number asks maybe.
  */
-const droppedToast = (catalogOf: LockCatalog, previous: DeploySnapshot): LockCatalog => {
+const droppedToast = (catalogOf: LockCatalog, previous: InstallationState): LockCatalog => {
 	for (const r of Object.values(previous.theory.relations).flatMap((x) =>
 		x.kind === "relation" ? [x] : []
 	)) {
@@ -2894,7 +2894,7 @@ const droppedToast = (catalogOf: LockCatalog, previous: DeploySnapshot): LockCat
 export class StandingIndexes {
 	readonly #catalog: LockCatalog
 
-	constructor(previous: DeploySnapshot, installing: ReadonlyArray<SqlStatement>) {
+	constructor(previous: InstallationState, installing: ReadonlyArray<SqlStatement>) {
 		this.#catalog = migrationCatalog(previous, installing)
 	}
 
@@ -2922,7 +2922,7 @@ export class StandingIndexes {
  * as the check of a schema's first migration does, no object proven yet (adapter/admission/drift.ts): each object's
  * statements as the snapshot records them, a function by its header, created over an empty catalog in install order.
  */
-export const replayLocks = (snapshot: DeploySnapshot): number =>
+export const replayLocks = (snapshot: InstallationState): number =>
 	transactionLocks(
 		snapshot.manifest.objects.flatMap((o) => o.ddl.map(statementStep)),
 		lockCatalog({ installed: [], bodies: [] })

@@ -4,7 +4,7 @@ import { Array as Arr } from "effect"
 import { actionOf, type Draft } from "#compiler/deploy/diff/plan.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
+import { emptySnapshot, installedState } from "#compiler/deploy/snapshot/read.ts"
 import type { WholeStatement } from "#compiler/deploy/snapshot/recorded.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { ObjectName, Select } from "#compiler/sql/ast.ts"
@@ -228,7 +228,7 @@ const statedOf = (
 	schema: string,
 	drafts: ReadonlyArray<Draft>
 ): ReadonlyArray<string> => {
-	const empty = emptySnapshot({ schemaName: schema, schema })
+	const empty = installedState(emptySnapshot({ schemaName: schema, schema }))
 	const previous = {
 		...empty,
 		manifest: {

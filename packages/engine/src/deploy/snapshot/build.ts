@@ -46,12 +46,7 @@ import {
 	keyOrCheckDefinition,
 	type ManifestObject
 } from "#compiler/deploy/snapshot/objects.ts"
-import {
-	emptyFingerprint,
-	jsonValue,
-	nestedValue,
-	snapshotSeal
-} from "#compiler/deploy/snapshot/read.ts"
+import { jsonValue, nestedValue, snapshotSeal } from "#compiler/deploy/snapshot/read.ts"
 import {
 	type RecordedManifest,
 	type RecordedObject,
@@ -62,6 +57,7 @@ import type {
 	CompileFacts,
 	DeploySnapshot,
 	IndexedColumn,
+	InstallationState,
 	SnapshotIndexKey,
 	LawColumnHolds,
 	OrderedSnapshotIndexKey,
@@ -166,9 +162,6 @@ const storedRequest = ({ predicate, ...r }: AccessIndexRequest): StoredIndexRequ
 	})),
 	...(predicate === undefined ? {} : { predicate: predicate.text })
 })
-
-export const isEmptySnapshot = (s: DeploySnapshot): boolean =>
-	s.fingerprint === emptyFingerprint(s.schema)
 
 /** What fills a drawn or accumulated field, as its record digests it: its role and its laws, each by its identifier. */
 export interface FillerForm {
@@ -364,7 +357,7 @@ const theoryOf = (installation: Installation, checks: LawChecks): SnapshotTheory
  * The codebook a snapshot records: each roster's codes, by its declared name (ir/codes.ts rosterCodebook), the closed
  * relation's key in the snapshot's theory, which only a declared name ever is. The empty snapshot holds none.
  */
-export const codebookOf = (snapshot: DeploySnapshot): Codebook =>
+export const codebookOf = (snapshot: Pick<InstallationState, "theory">): Codebook =>
 	rosterCodebook(
 		Object.entries(snapshot.theory.relations).flatMap(([name, r]) =>
 			r.kind === "closed" ? [[trusted<HeldName>(name), r.codes] as const] : []
@@ -372,7 +365,7 @@ export const codebookOf = (snapshot: DeploySnapshot): Codebook =>
 	)
 
 /** The spellings a snapshot records (ir/pattern.ts Spellings), which a draft from it installs their languages by. */
-export const spellingsOf = (snapshot: DeploySnapshot): Spellings =>
+export const spellingsOf = (snapshot: Pick<InstallationState, "theory">): Spellings =>
 	new Map(Object.entries(snapshot.theory.spellings))
 
 /** The columns a migration adds to each table, by its name: each column a subcommand of its plan's alterations and ALTER
@@ -409,9 +402,9 @@ const addedColumns = (plan: MigrationPlan): ReadonlyMap<string, number> => {
  * with. A table past `limit` counting its dropped columns is refused: PostgreSQL never reuses an attribute number, so
  * only recreating the table frees them. A draft's limit is PostgreSQL's (tableMaxColumns).
  */
-export const withAttnums = <S extends Pick<SnapshotContent, "theory" | "schemaName">>(
+export const withAttnums = <S extends Pick<SnapshotContent, "theory" | "levels">>(
 	state: S,
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	plan: MigrationPlan,
 	limit: number
 ): Result.Result<S, CompileError> => {
@@ -430,7 +423,7 @@ export const withAttnums = <S extends Pick<SnapshotContent, "theory" | "schemaNa
 		if (attnums > limit) {
 			return Result.err(
 				unsupported(
-					SourceLoc(`grizzle generate of schema ${state.schemaName}`, [name]),
+					SourceLoc(`grizzle generate of schema ${headNonEmpty(state.levels).name}`, [name]),
 					`a column of ${name} past its ${limit} attribute numbers, ${attnums} counting the dropped columns', which PostgreSQL never reuses: recreate the table`
 				)
 			)
@@ -474,7 +467,7 @@ export const withInstalledViews = <S extends Pick<SnapshotContent, "manifest">>(
  * DomainReading) both follow it, and each roster of the schema continues one previous roster at most.
  */
 export const rosterFates = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	declared: Declarations,
 	rosters: ReadonlyArray<HeldName>
 ): ReadonlyArray<PreviousRoster> => {
@@ -568,7 +561,7 @@ interface TargetInput {
  * domain's (OwnedDeclaredDomain level) or its statement's (Owned statementLevels), and every statement merged into it, read
  * off the installation's theory, so no lower level's schema is owned, checked or given a theory again.
  */
-const levelsOf = (installation: Installation): ReadonlyArray<SnapshotLevel> => {
+const levelsOf = (installation: Installation): NonEmptyReadonlyArray<SnapshotLevel> => {
 	const owned = installation.owned
 	const theory = installation.laws.theory
 	/** The level of each law no statement declares: a primary key's, its relation's; a domain's, its own. */
@@ -599,7 +592,7 @@ const levelsOf = (installation: Installation): ReadonlyArray<SnapshotLevel> => {
 	const stated = Map.groupBy(theory.laws, (law) =>
 		law.statements.reduce((low, s) => Math.min(low, statementLevel(s)), declaredAt(law))
 	)
-	return owned.levels.map((level, i): SnapshotLevel => ({
+	return mapNonEmpty(owned.levels, (level, i): SnapshotLevel => ({
 		name: level.name,
 		schema: identifierOf(defined(installation.names.levels[i], "a level's schema")),
 		fingerprint: level.fingerprint,
@@ -1160,8 +1153,6 @@ export const targetState = (input: TargetInput): Result.Result<SnapshotContent, 
 			}
 		}
 		return {
-			schemaName: headNonEmpty(installation.owned.levels).name,
-			schema,
 			levels: levelsOf(installation),
 			theory: theoryOf(installation, input.checks),
 			manifest: {
@@ -1789,14 +1780,9 @@ const levelsForm = <S>(levels: ReadonlyArray<SnapshotLevel>, units: Units<S>): F
 
 /** The members manifest.json holds besides the manifest, the theory's relations written by `relation`. */
 const membersForm = (
-	c: Pick<
-		DeploySnapshot,
-		"schemaName" | "schema" | "theory" | "logins" | "workload" | "accessPaths"
-	>,
+	c: Pick<DeploySnapshot, "theory" | "logins" | "workload" | "accessPaths">,
 	relation: (r: SnapshotRelation) => SnapshotForm
 ): SnapshotForm => ({
-	schemaName: c.schemaName,
-	schema: c.schema,
 	theory: theoryForm(c.theory, relation),
 	logins: c.logins,
 	workload: valuesForm(c.workload, (programs) => valuesForm(programs, accessForm)),
@@ -1893,6 +1879,7 @@ export const finishSnapshot = (
 ): Result.Result<DeploySnapshot, CompileError> =>
 	Result.map(snapshotFingerprint(contentForm(state, asValues)), (fingerprint) => ({
 		...state,
+		kind: "installed",
 		fingerprint,
 		manifest: recordedManifest(state.manifest)
 	}))

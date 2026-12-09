@@ -21,6 +21,7 @@ import { Array as Arr, Effect } from "effect"
 import { descriptions, driftCheck } from "#adapter/admission/drift.ts"
 import { manifestStatements } from "#compiler/deploy/admission/manifest.ts"
 import { judgedSchemas } from "#compiler/deploy/admission/roles.ts"
+import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { atName } from "#test/support/kernel/naming.ts"
@@ -77,7 +78,12 @@ export const aDriftCheckReadsEachJudgedSchemasDescriptionOnceAFlight = property.
 				)
 				assert.deepEqual(
 					read,
-					[...judgedSchemas(succeeded(manifestStatements(snapshot)).statements, snapshot.schema)],
+					[
+						...judgedSchemas(
+							succeeded(manifestStatements(snapshot)).statements,
+							levelsRoot(snapshot.levels).schema
+						)
+					],
 					"one description a judged schema, in order"
 				)
 			}),

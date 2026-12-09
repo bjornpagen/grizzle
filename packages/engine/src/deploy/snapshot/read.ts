@@ -12,8 +12,10 @@ import { chunkedTextOf, type Lines } from "#compiler/core/lines.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
 import {
-	type DeploySnapshot,
+	type EmptySnapshot,
+	type InstallationState,
 	manifestFileName,
+	type PriorSnapshot,
 	snapshotFileName
 } from "#compiler/deploy/snapshot/types.ts"
 import { noLive } from "#compiler/live/notify.ts"
@@ -25,24 +27,41 @@ export const emptyFingerprint = (schema: string): SchemaFingerprint => {
 	return toSchemaFingerprint(ownedDigest("empty-snapshot", { schema }, everyProperty))
 }
 
-/** The empty snapshot of a schema: no object and no roster, so its codebook is the empty one (codebookOf). Its
- * fingerprint is emptyFingerprint, not the digest of its content. */
+/** The empty snapshot of a schema (EmptySnapshot), its root's declared name `schemaName` and PostgreSQL schema
+ * `schema`: its fingerprint is emptyFingerprint, not the digest of any content. */
 export const emptySnapshot = (input: {
 	readonly schemaName: string
 	readonly schema: string
-}): DeploySnapshot => ({
-	fingerprint: emptyFingerprint(input.schema),
-	schemaName: input.schemaName,
-	schema: input.schema,
-	levels: [],
-	theory: { relations: {}, laws: {}, spellings: {} },
-	manifest: { objects: [], edges: [], roleDefaults: [], publicRevokes: [], comments: [] },
-	constraintToLaw: { tables: {}, domains: {} },
-	logins: {},
-	workload: {},
-	accessPaths: [],
-	live: noLive
+}): EmptySnapshot => ({
+	kind: "empty",
+	root: { name: input.schemaName, schema: input.schema },
+	fingerprint: emptyFingerprint(input.schema)
 })
+
+/**
+ * What a database holds of an installation, as a draft reads the snapshot `prior` it starts from (InstallationState):
+ * a committed snapshot's members; the empty snapshot's, nothing: no level, object, roster or login, so its codebook is
+ * the empty one (codebookOf), under its own fingerprint. A draft reads this once, where it starts, and every reader
+ * after it reads one state alike.
+ */
+export const installedState = (prior: PriorSnapshot): InstallationState => {
+	switch (prior.kind) {
+		case "installed":
+			return prior
+		case "empty":
+			return {
+				fingerprint: prior.fingerprint,
+				levels: [],
+				theory: { relations: {}, laws: {}, spellings: {} },
+				manifest: { objects: [], edges: [], roleDefaults: [], publicRevokes: [], comments: [] },
+				constraintToLaw: { tables: {}, domains: {} },
+				logins: {},
+				workload: {},
+				accessPaths: [],
+				live: noLive
+			}
+	}
+}
 
 /**
  * The seal of a committed snapshot's JSON value, both its files joined whole (joinedSnapshot): its record with the

@@ -37,7 +37,7 @@ import type {
 	PackFault,
 	PackReader
 } from "#compiler/plan/migration.ts"
-import type { DeploySnapshot } from "#compiler/plan/serve.ts"
+import type { PriorSnapshot } from "#compiler/plan/serve.ts"
 
 /**
  * A refusal a finding is of: any of the refusal table's but an edited literal pack's and a snapshot's or a meta.json's
@@ -128,7 +128,7 @@ export interface SchemaCheck {
 	readonly schema: string
 	readonly findings: ReadonlyArray<CheckFinding>
 	/** The committed snapshot, or none when it did not read; and the number of folders. */
-	readonly snapshot: Option.Option<DeploySnapshot>
+	readonly snapshot: Option.Option<PriorSnapshot>
 	readonly folders: number
 }
 

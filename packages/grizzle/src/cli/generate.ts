@@ -82,6 +82,7 @@ import {
 	jsonText,
 	wellFormed
 } from "#compiler/plan/common.ts"
+import { installedState } from "#compiler/plan/migrate.ts"
 import {
 	type AbandonedSchema,
 	planWorkload,
@@ -115,11 +116,10 @@ import type { RoleReads } from "#compiler/plan/read.ts"
 import {
 	type DecodedSnapshot,
 	decodedSnapshot,
-	type DeploySnapshot,
 	derivedHolds,
 	installationsOf,
 	installBasis,
-	isEmptySnapshot,
+	type PriorSnapshot,
 	noWorkload,
 	recordHolds,
 	rosterFates,
@@ -614,20 +614,21 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
  */
 const codesFrom = (
 	schema: CompiledSchema,
-	previous: DeploySnapshot,
+	previous: PriorSnapshot,
 	declared: Declarations
 ): Result.Result<CodesFrom, CliError> => {
 	const rosters = rostersOf(schema.owned)
+	const installed = installedState(previous)
 	return Result.mapBoth(rosterRenames(declared, rosters), {
 		onFailure: cliError,
 		onSuccess: (renames): CodesFrom => ({
 			previous: rosterFates(
-				previous,
+				installed,
 				declared,
 				Arr.map(rosters, (r) => r.closed)
 			),
 			renames,
-			spellings: spellingsOf(previous)
+			spellings: spellingsOf(installed)
 		})
 	})
 }
@@ -641,7 +642,7 @@ const codesFrom = (
  */
 const draftInput = Effect.fn("draftInput")(function* (
 	schema: CompiledSchema,
-	previous: DeploySnapshot,
+	previous: PriorSnapshot,
 	history: CodesFrom,
 	abandoned: ReadonlyArray<AbandonedSchema>,
 	declared: Declarations,
@@ -763,7 +764,7 @@ export const installationUnder = Effect.fn("installationUnder")(function* (
  */
 export const draftSchema = Effect.fn("draftSchema")(function* (
 	schema: CompiledSchema,
-	previous: DeploySnapshot,
+	previous: PriorSnapshot,
 	abandoned: ReadonlyArray<AbandonedSchema>,
 	declared: Declarations,
 	phases: Phases
@@ -783,7 +784,7 @@ export const draftSchema = Effect.fn("draftSchema")(function* (
  */
 export const draftSchemaUnder = Effect.fn("draftSchemaUnder")(function* (
 	schema: CompiledSchema,
-	previous: DeploySnapshot,
+	previous: PriorSnapshot,
 	history: CodesFrom,
 	abandoned: ReadonlyArray<AbandonedSchema>,
 	declared: Declarations,
@@ -848,7 +849,7 @@ export const keptOf = (draft: MigrationDraft): Drafted => ({
  */
 const plannedSchema = Effect.fn("plannedSchema")(function* (
 	schema: CompiledSchema,
-	previous: DeploySnapshot,
+	previous: PriorSnapshot,
 	abandoned: ReadonlyArray<AbandonedSchema>,
 	declared: Declarations,
 	phases: Phases
@@ -1385,7 +1386,7 @@ const draftFor = Effect.fn("draftFor")(function* (
 		plannedSchema(
 			compiled,
 			previous,
-			isEmptySnapshot(previous) ? abandoned : [],
+			previous.kind === "empty" ? abandoned : [],
 			options.declared,
 			options.phases
 		),
@@ -1440,7 +1441,7 @@ const abandonedSchemas = Effect.fn("abandonedSchemas")(
 	> {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const configured = new Set(Arr.map(config.schemas, (s) => s.ident))
+		const configured = new Set<string>(Arr.map(config.schemas, (s) => s.ident))
 		const abandoned: Array<AbandonedSchema> = []
 		for (const entry of listing) {
 			if (

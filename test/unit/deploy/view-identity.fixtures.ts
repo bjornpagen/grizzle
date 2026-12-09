@@ -7,7 +7,11 @@ import { readSnapshot } from "#adapter/boundary/snapshot.ts"
 import { compareIdentities, type Identity, identity } from "#compiler/core/identity.ts"
 import type { Slot, Step } from "#compiler/deploy/diff/plan.ts"
 import { writeSnapshot } from "#compiler/deploy/snapshot/build.ts"
-import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+import type {
+	DeploySnapshot,
+	PriorSnapshot,
+	InstallationState
+} from "#compiler/deploy/snapshot/types.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, key, on, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -144,7 +148,7 @@ const servingOf = (at: ReturnType<typeof versionOf>): CompileOver => ({
 })
 
 /** The stored relation a stored table's name names, by the identifier its derived relation's record gives it. */
-const viewNamed = (snapshot: DeploySnapshot, name: string): View =>
+const viewNamed = (snapshot: Pick<InstallationState, "theory">, name: string): View =>
 	defined(
 		Option.getOrUndefined(
 			Arr.findFirst(views, (view) => snapshot.theory.relations[view]?.ident === name)
@@ -153,7 +157,9 @@ const viewNamed = (snapshot: DeploySnapshot, name: string): View =>
 	)
 
 /** Each stored relation's CREATE TABLE as `snapshot` records it. */
-export const recordedViews = (snapshot: DeploySnapshot): ReadonlyMap<View, CreateStoredTable> =>
+export const recordedViews = (
+	snapshot: Pick<InstallationState, "manifest" | "theory">
+): ReadonlyMap<View, CreateStoredTable> =>
 	new Map(
 		Arr.flatMap(snapshot.manifest.objects, (o) => {
 			const [create] = o.ddl
@@ -227,7 +233,7 @@ export interface ViewDraft {
 	readonly created: ReadonlyArray<ViewStep>
 	readonly filled: ReadonlyArray<ViewStep>
 	readonly steps: number
-	readonly previous: DeploySnapshot
+	readonly previous: PriorSnapshot
 	readonly snapshot: DeploySnapshot
 	readonly identities: ReadonlyMap<View, Identity<"view">>
 	readonly advice: ReadonlyArray<string>
@@ -254,7 +260,7 @@ export const indexOfA = (snapshot: DeploySnapshot): string =>
 	).name
 
 const viewDraft = (
-	previous: DeploySnapshot,
+	previous: PriorSnapshot,
 	snapshot: DeploySnapshot,
 	steps: ReadonlyArray<Step>,
 	identities: ReadonlyMap<View, Identity<"view">>,

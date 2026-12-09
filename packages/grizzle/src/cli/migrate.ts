@@ -12,6 +12,7 @@ import type { CliError } from "#cli/errors.ts"
 import { checkFiles, findingsOf, findingText, targetOf } from "#cli/files-check.ts"
 import { names } from "#cli/names.ts"
 import { type CommandRefused, exitCodes, type Ran, ran, refusedBy } from "#cli/report.ts"
+import { levelsRoot } from "#compiler/plan/migrate.ts"
 
 /**
  * Every committed installation's migration target, read before connecting: its committed snapshot and folders,
@@ -66,7 +67,7 @@ export const drift = Effect.fn("drift")(function* (
 	const targets = yield* readTargets(config)
 	yield* checkDriftOf({ connection, targets })
 	return Arr.map(targets, (t) => ({
-		schema: t.snapshot.schema,
+		schema: levelsRoot(t.snapshot.levels).schema,
 		fingerprint: t.snapshot.fingerprint
 	}))
 })

@@ -51,6 +51,7 @@ import type {
 	TypeSchema
 } from "#compiler/plan/common.ts"
 import {
+	levelsRoot,
 	adviceSettingName,
 	C,
 	CompileError,
@@ -2264,7 +2265,7 @@ export const driftCheck = (
 	folders: ReadonlyArray<DriftFolder>
 ): Result.Result<DriftCheck, CompileError> =>
 	Result.gen(function* () {
-		const schema = snapshot.schema
+		const schema = levelsRoot(snapshot.levels).schema
 		const { objects, statements } = yield* toResult(manifestStatements(snapshot))
 		const sources = recordedSources(snapshot)
 		const schemas = judgedSchemas(statements, schema)

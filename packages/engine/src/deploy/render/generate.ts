@@ -56,10 +56,15 @@ import {
 	withAttnums,
 	withInstalledViews
 } from "#compiler/deploy/snapshot/build.ts"
-import type {
-	DeploySnapshot,
-	SnapshotContent,
-	SnapshotFile
+import { installedState } from "#compiler/deploy/snapshot/read.ts"
+import {
+	type DeploySnapshot,
+	type InstallationState,
+	levelsRoot,
+	type PriorSnapshot,
+	type SnapshotContent,
+	type SnapshotFile,
+	snapshotRoot
 } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { hashedNames } from "#compiler/physical/install/comments.ts"
@@ -68,9 +73,9 @@ import { assertFolderCreatesHeld } from "#compiler/physical/obligations/created.
 
 /** What a schema's draft is drafted from: `grizzle check`'s, and `grizzle generate`'s before it names the folder. */
 export interface DraftInput {
-	/** The previous committed snapshot: the empty snapshot (`emptySnapshot`) before the schema's first
-	 * migration. */
-	readonly previous: DeploySnapshot
+	/** The snapshot the draft starts from: the committed one, or the empty one (`emptySnapshot`) before the schema's
+	 * first migration. */
+	readonly previous: PriorSnapshot
 	/** The current schema's installation, compiled with every extension it needs (derived relations, the workload's
 	 * access paths and statistics), as a fresh install would be. */
 	readonly installation: Installation
@@ -139,8 +144,8 @@ const builtUnder = (
  * before the folder drops it, a stored table its form's change renames among them; and the level schemas of both.
  */
 const folderLaws = (
-	snapshot: DeploySnapshot,
-	previous: DeploySnapshot,
+	snapshot: InstallationState,
+	previous: InstallationState,
 	swaps: ReadonlyArray<Swap>
 ): FolderLaws => {
 	const target = snapshot.constraintToLaw
@@ -189,19 +194,22 @@ export const draftMigration = (input: DraftInput): Result.Result<MigrationDraft,
  */
 export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, CompileError> =>
 	catchRefusal(() => {
-		const { installation, previous } = input
+		const { installation } = input
 		/** The installation's checks, written once: their digests the snapshot records, their queries the diff drafts. */
 		const checks = lawChecks(installation)
 		const state = unwrap(targetState({ installation, workload: input.workload, checks }))
-		if (previous.schema !== installation.names.schema) {
+		const root = snapshotRoot(input.previous)
+		if (root.schema !== installation.names.schema) {
 			throw new Refusal(
 				malformedArtifact(
 					"snapshot",
 					["schema"],
-					`a previous snapshot of the installed schema ${installation.names.schema}; it is of ${previous.schema}`
+					`a previous snapshot of the installed schema ${installation.names.schema}; it is of ${root.schema}`
 				)
 			)
 		}
+		/** What the database holds as the draft starts, read once (snapshot/read.ts installedState). */
+		const previous = installedState(input.previous)
 		const rosters = rosterFates(previous, input.declared, [
 			...installation.names.codes.rosters.keys()
 		])
@@ -292,7 +300,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
  * drafted from, the installed schema, every object of the target installation, and the renames and drops it declares.
  */
 interface FolderInput {
-	readonly previous: DeploySnapshot
+	readonly previous: InstallationState
 	readonly schema: Installation["names"]["schema"]
 	readonly objects: SnapshotContent["manifest"]["objects"]
 	readonly declared: Declarations
@@ -362,8 +370,8 @@ const renderFolder = (
 		const recorded = unwrap(provedRecord(draftedRecord))
 		const meta: DraftedMeta = {
 			kind: "drafted",
-			schemaName: snapshot.schemaName,
-			schema: snapshot.schema,
+			schemaName: levelsRoot(snapshot.levels).name,
+			schema: levelsRoot(snapshot.levels).schema,
 			source: previous.fingerprint,
 			target: snapshot.fingerprint,
 			laws: folderLaws(snapshot, previous, planned.plan.swaps),
@@ -395,7 +403,7 @@ const draftOf = (planned: PlannedDraft): Result.Result<MigrationDraft, CompileEr
 /** The name a draft's folder is named by: the name `--name` gives, or the one derived from its change. */
 const draftName = (
 	naming: FolderNaming,
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	snapshot: DeploySnapshot
 ): MigrationName => {
 	switch (naming.kind) {
@@ -439,18 +447,20 @@ export const generateMigration = (
 /** `grizzle generate --custom` as a pure function: an empty migration for hand-written data steps, whose source and
  * target are both the current snapshot. */
 export const customMigration = (input: {
-	readonly snapshot: DeploySnapshot
+	readonly snapshot: PriorSnapshot
 	readonly name: MigrationName
 	readonly timestamp: FolderTimestamp
 }): Result.Result<MigrationFolder, CompileError> =>
 	catchRefusal(() => {
 		const name = folderName(input.timestamp, input.name)
+		const root = snapshotRoot(input.snapshot)
+		const state = installedState(input.snapshot)
 		const meta: CustomMeta = {
 			kind: "custom",
-			schemaName: input.snapshot.schemaName,
-			schema: input.snapshot.schema,
+			schemaName: root.name,
+			schema: root.schema,
 			snapshot: input.snapshot.fingerprint,
-			laws: folderLaws(input.snapshot, input.snapshot, [])
+			laws: folderLaws(state, state, [])
 		}
 		return { name, meta, metaText: unwrap(writeMeta(meta)), files: [] }
 	})

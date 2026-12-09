@@ -12,8 +12,8 @@ import {
 	spellingsOf,
 	withAttnums
 } from "#compiler/deploy/snapshot/build.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
-import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+import { installedState, emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
+import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noRenames } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -114,18 +114,18 @@ const declaredOf = (m: Model, c: Command): Declarations => {
 }
 
 /** A migration drafted from its previous snapshot to its target. */
-const draft = (previous: DeploySnapshot, m: Model, declared: Declarations): MigrationDraft => {
+const draft = (previous: PriorSnapshot, m: Model, declared: Declarations): MigrationDraft => {
 	const owned = owning(descOf(m))
 	const rosters = rostersOf(owned)
 	const codes = draftCodebook(
 		rosterFates(
-			previous,
+			installedState(previous),
 			declared,
 			Arr.map(rosters, (r) => r.closed)
 		),
 		noRenames,
 		rosters,
-		spellingsOf(previous)
+		spellingsOf(installedState(previous))
 	)
 	if (!codes.ok) {
 		return assert.fail("a schema with no roster drafts its codes")

@@ -1,3 +1,4 @@
+import { lastNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { Array as Arr, Effect, type FileSystem, Option, type Path, Result } from "effect"
 import { readMeta } from "#adapter/boundary/meta.ts"
@@ -20,12 +21,13 @@ import type { CompileError, RecordedFormat } from "#compiler/plan/common.ts"
 import {
 	emptyFingerprint,
 	emptySnapshot,
+	levelsRoot,
 	metaSource,
 	metaTarget,
 	parseFolderName
 } from "#compiler/plan/migrate.ts"
 import type { FolderTimestamp, ReadMeta, TimestampParts } from "#compiler/plan/migration.ts"
-import type { DeploySnapshot, SnapshotFiles } from "#compiler/plan/serve.ts"
+import type { EmptySnapshot, PriorSnapshot, SnapshotFiles } from "#compiler/plan/serve.ts"
 
 /**
  * An installation as its migrations directory names it, nothing compiled: its top level's declared name, which a refusal
@@ -45,7 +47,7 @@ export interface Installation {
  * derived facts; or the snapshot its two files lay out, with the derived runtime facts snapshot.json records.
  */
 export type Committed =
-	| { readonly kind: "empty"; readonly snapshot: DeploySnapshot }
+	| { readonly kind: "empty"; readonly snapshot: EmptySnapshot }
 	| ({ readonly kind: "files" } & CommittedSnapshot)
 
 /**
@@ -73,14 +75,14 @@ export const committedSnapshot = Effect.fn("committedSnapshot")(function* (
 		return empty
 	}
 	const read = yield* committedFiles(schema.declared, tree.directory, tree.snapshotFiles.value)
-	const snapshot = read.snapshot
-	if (snapshot.schema !== schema.ident || snapshot.schemaName !== schema.root) {
+	const root = levelsRoot(read.snapshot.levels)
+	if (root.schema !== schema.ident || root.name !== schema.root) {
 		return yield* cliError(
 			new SnapshotForeign({
 				schema: schema.declared,
 				ident: schema.ident,
 				directory: tree.directory,
-				found: { schemaName: snapshot.schemaName, schema: snapshot.schema }
+				found: { schemaName: root.name, schema: root.schema }
 			})
 		)
 	}
@@ -378,7 +380,7 @@ const wholeChain = Effect.fn("wholeChain")(function* (
 export const continuedChain = Effect.fn("continuedChain")(function* (
 	schema: Installation,
 	tree: SchemaTree,
-	snapshot: DeploySnapshot
+	snapshot: PriorSnapshot
 ): Effect.fn.Return<
 	{
 		readonly timestamps: ReadonlyArray<TimestampParts>
@@ -476,22 +478,22 @@ export const committedInstallations = Effect.fn("committedInstallations")(functi
 		}
 		const files = yield* committedFiles(name, directory, tree.snapshotFiles.value)
 		const snapshot = files.snapshot
-		if (snapshot.schema !== name) {
+		const root = levelsRoot(snapshot.levels)
+		if (root.schema !== name) {
 			return yield* cliError(
 				new SnapshotForeign({
 					schema: name,
 					ident: name,
 					directory,
-					found: { schemaName: snapshot.schemaName, schema: snapshot.schema }
+					found: { schemaName: root.name, schema: root.schema }
 				})
 			)
 		}
-		const top = Arr.last(snapshot.levels)
 		read.push({
 			installation: {
-				declared: Option.isSome(top) ? top.value.name : snapshot.schemaName,
-				root: snapshot.schemaName,
-				ident: name,
+				declared: lastNonEmpty(snapshot.levels).name,
+				root: root.name,
+				ident: root.schema,
 				directory
 			},
 			tree,

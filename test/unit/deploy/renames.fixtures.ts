@@ -18,8 +18,8 @@ import {
 	rosterFates,
 	spellingsOf
 } from "#compiler/deploy/snapshot/build.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
-import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+import { installedState, emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
+import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import type { CodeSlot } from "#compiler/ir/cells.ts"
 import { draftCodebook, reorderRefusal, type RosterRenames } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
@@ -583,7 +583,7 @@ const rosterRenamesOf = (box: Box): RosterRenames =>
 
 /** A subject's draft from `previous`, as `grizzle generate` makes it under `declared`. */
 export const draft = (
-	previous: DeploySnapshot,
+	previous: PriorSnapshot,
 	subject: Subject,
 	declared: Declarations,
 	renames: RosterRenames
@@ -592,13 +592,13 @@ export const draft = (
 	const rosters = rostersOf(owned)
 	const codes = draftCodebook(
 		rosterFates(
-			previous,
+			installedState(previous),
 			declared,
 			Arr.map(rosters, (r) => r.closed)
 		),
 		renames,
 		rosters,
-		spellingsOf(previous)
+		spellingsOf(installedState(previous))
 	)
 	if (!codes.ok) {
 		return Result.fail(reorderRefusal(codes.error))
@@ -696,7 +696,7 @@ const roleOf = (n: Name): string =>
 const judgeTrack = (
 	box: Box,
 	t: Track,
-	previous: DeploySnapshot,
+	previous: PriorSnapshot,
 	snapshot: DeploySnapshot,
 	statements: ReadonlyArray<SqlStatement>
 ): void => {
@@ -754,7 +754,7 @@ const judgeTrack = (
 			return
 		}
 		case "handle": {
-			const was = codebookOf(previous).rosters.get(parsedName("R"))?.codes ?? []
+			const was = codebookOf(installedState(previous)).rosters.get(parsedName("R"))?.codes ?? []
 			const now = codebookOf(snapshot).rosters.get(parsedName("R"))?.codes ?? []
 			for (const op of t.operations) {
 				if (op.kind !== "rename" || !op.declared) {

@@ -8,7 +8,7 @@ import { alterationStatement, type Declarations } from "#compiler/deploy/diff/pl
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
-import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noPreviousRosters } from "#compiler/ir/codes.ts"
 import { noSpellings } from "#compiler/ir/pattern.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
@@ -210,7 +210,7 @@ const declaredOf = (t: Turn): Declarations => ({
 /** The steps' statements, in order, each alteration as the ALTER TABLE it prints as. */
 const statementsOf = (
 	installation: Installation,
-	previous: DeploySnapshot,
+	previous: PriorSnapshot,
 	declared: Declarations
 ) => {
 	const drafted = draftMigration({

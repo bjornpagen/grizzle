@@ -62,7 +62,7 @@ import { findMarkers, placeholderMarker } from "#compiler/deploy/render/markers.
 import { writeSnapshot } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import {
-	type DeploySnapshot,
+	type PriorSnapshot,
 	manifestFileName,
 	snapshotFileName,
 	type SnapshotFiles
@@ -85,6 +85,7 @@ import { compileTestWorkload, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import {
+	fromSnapshot,
 	draftCodes,
 	loginFileFindings,
 	migrationFolders,
@@ -1117,7 +1118,7 @@ const oracleDraft = (
 	abandoned: ReadonlyArray<AbandonedSchema>
 ) => {
 	const b = builtOf(spec)
-	const previous: DeploySnapshot = Option.match(previousText, {
+	const previous: PriorSnapshot = Option.match(previousText, {
 		onNone: () => emptySnapshot({ schemaName: spec.name, schema: identOf(spec.name) }),
 		onSome: (files) => succeeded(readSnapshot(files), "the committed snapshot").snapshot
 	})
@@ -1130,15 +1131,7 @@ const oracleDraft = (
 	)
 	const owned = owning(b.schema)
 	const logins = [succeeded(ownLogin(defined(loginDescOf(b.server), "a login value")))]
-	const codes = succeeded(
-		draftCodes(
-			b.schema,
-			Option.isSome(previousText)
-				? { kind: "snapshot", snapshot: previous }
-				: { kind: "empty", abandoned: [] },
-			declared
-		)
-	)
+	const codes = succeeded(draftCodes(b.schema, fromSnapshot(previous), declared))
 	const installation = succeeded(
 		compileInstallation(
 			owned,

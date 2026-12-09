@@ -38,8 +38,12 @@ import {
 	writeSnapshot
 } from "#compiler/deploy/snapshot/build.ts"
 import { installed } from "#compiler/deploy/snapshot/objects.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
-import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+import { installedState, emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
+import type {
+	DeploySnapshot,
+	PriorSnapshot,
+	InstallationState
+} from "#compiler/deploy/snapshot/types.ts"
 import type { CodeSlot, RosterCodes } from "#compiler/ir/cells.ts"
 import { draftCodebook, firstCodebook, noRenames, reorderRefusal } from "#compiler/ir/codes.ts"
 import type { LiteralDesc } from "#compiler/ir/desc.ts"
@@ -497,11 +501,11 @@ const seenOf = (steps: ReadonlyArray<Step>): Seen => {
  * objects predicts them: each constant the target adds created and its PUBLIC revoke, in Setup, and each it removes
  * dropped, in Publish. */
 const constantsRule = (
-	previous: DeploySnapshot,
+	previous: PriorSnapshot,
 	target: DeploySnapshot,
 	named: ReadonlySet<string>
 ): ReadonlyArray<readonly [Spoken, string]> => {
-	const functions = (s: DeploySnapshot): ReadonlySet<string> =>
+	const functions = (s: Pick<InstallationState, "manifest">): ReadonlySet<string> =>
 		new Set(
 			Arr.flatMap(s.manifest.objects, (o) => {
 				const v = installed(o)
@@ -512,7 +516,7 @@ const constantsRule = (
 				return named.has(name) ? [] : [name]
 			})
 		)
-	const before = functions(previous)
+	const before = functions(installedState(previous))
 	const after = functions(target)
 	return [
 		...Arr.flatMap([...after], (n): ReadonlyArray<readonly [Spoken, string]> =>
@@ -682,13 +686,13 @@ const outOfOrder = (
 /** What the real system answered a step, and the snapshot it stands at after it. */
 interface Stepped {
 	readonly answer: Answer<Refusal>
-	readonly snapshot: DeploySnapshot
+	readonly snapshot: PriorSnapshot
 }
 
 /** A draft as `grizzle generate` makes it: the codes drafted from the previous snapshot's, a reorder refused, the
  * installation compiled under them, and the migration drafted. */
 const drafting = (
-	previous: DeploySnapshot,
+	previous: PriorSnapshot,
 	d: Declaration
 ): Result.Result<
 	{ readonly draft: MigrationDraft; readonly installation: Installation },
@@ -703,13 +707,13 @@ const drafting = (
 	}
 	const codes = draftCodebook(
 		rosterFates(
-			previous,
+			installedState(previous),
 			declared,
 			Arr.map(rosters, (r) => r.closed)
 		),
 		noRenames,
 		rosters,
-		spellingsOf(previous)
+		spellingsOf(installedState(previous))
 	)
 	if (!codes.ok) {
 		return Result.fail(reorderRefusal(codes.error))
@@ -730,7 +734,7 @@ const drafting = (
 	return draft.ok ? Result.succeed({ draft: draft.value, installation }) : Result.fail(draft.error)
 }
 
-const emptyOf = (): DeploySnapshot => emptySnapshot({ schemaName: "Codes", schema: "codes" })
+const emptyOf = (): PriorSnapshot => emptySnapshot({ schemaName: "Codes", schema: "codes" })
 
 /** A fresh installation's snapshot of a declaration: drafted from the empty snapshot under the first codebook. */
 const freshOfDeclaration = (d: Declaration): DeploySnapshot => {
@@ -784,7 +788,7 @@ const lawBroken = (pairLawId: LawId, installation: Installation): boolean => {
 /** One step of the real system from the snapshot it stands at, checked against the model's claim. */
 const judged = (
 	prepared: Prepared,
-	previous: DeploySnapshot,
+	previous: PriorSnapshot,
 	before: Model,
 	after: Model,
 	declared: Declaration,

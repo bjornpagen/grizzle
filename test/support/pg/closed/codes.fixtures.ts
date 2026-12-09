@@ -10,7 +10,7 @@ import { trusted } from "#compiler/core/trusted.ts"
 import { type ParamText } from "#compiler/core/wire.ts"
 import { type Declarations } from "#compiler/deploy/diff/plan.ts"
 import { codebookOf } from "#compiler/deploy/snapshot/build.ts"
-import { type DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+import { type DeploySnapshot, type PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { type Codebook } from "#compiler/ir/codes.ts"
 import { type ScalarType } from "#compiler/ir/scalar.ts"
 import { login } from "#compiler/program/workload/login.ts"
@@ -69,7 +69,7 @@ export interface Drafted {
  */
 export const draftNext = (
 	m: Installed,
-	previous: DeploySnapshot,
+	previous: PriorSnapshot,
 	version: Version,
 	ordinal: number,
 	declared: Declarations

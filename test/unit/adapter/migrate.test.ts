@@ -46,7 +46,6 @@ import {
 	chainOf,
 	holdsDatabaseWide,
 	type ControlFeature,
-	emptyShop,
 	gaps,
 	inputSituations,
 	inputSpace,
@@ -158,10 +157,10 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 					const g = defined(drafts[i], "a version's draft")
 					return source(g.folder, c.reviewed[i] === true ? reviewedText : unedited)
 				})
-				const snapshot = Option.match(Arr.last(drafts), {
-					onNone: () => emptyShop,
-					onSome: (g) => g.snapshot
-				})
+				const snapshot = defined(
+					Arr.last(drafts).pipe(Option.getOrUndefined),
+					"a version's draft"
+				).snapshot
 				const planted = plantedFolders(handed, c.fault)
 				const parsed = parseTarget(
 					{ snapshot, folders: Arr.map(planted.folders, folderSource) },
@@ -197,9 +196,6 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 						files: Arr.map(draftFiles(g), (d, i) => [d.name, i + 1, !d.transaction] as const)
 					}))
 				)
-				if (c.versions === 0) {
-					k.note("the empty snapshot with no folders")
-				}
 				if (Arr.some(c.order, (position, i) => position !== i)) {
 					k.note("folders handed over out of order")
 				}
@@ -342,8 +338,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 							: [])
 					]
 				}))
-				const known: DeploySnapshot =
-					c.known < 0 ? emptyShop : defined(chain[c.known], "the known version").snapshot
+				const known: DeploySnapshot = defined(chain[c.known], "the known version").snapshot
 				/** The model's notes of the partial folder's decision. */
 				const notes: Array<PlanFeature> = []
 				/** Whether a redraft fails to record a completed file of the partial folder as it ran: one ran with a

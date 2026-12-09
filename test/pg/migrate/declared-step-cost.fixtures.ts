@@ -8,6 +8,7 @@ import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { readMeta } from "#adapter/boundary/meta.ts"
 import { advisedSteps } from "#adapter/migrate/apply.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
+import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { splitStatements, statedAdvice } from "#compiler/plan/migration.ts"
 import { natural } from "#compiler/public/fields.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
@@ -122,7 +123,10 @@ export const costAt = ({ shape, state }: Tree, size: number) =>
 			const tree = docTree()
 			yield* Effect.addFinalizer(() =>
 				Effect.orDie(
-					substrate.admin.query(`DROP SCHEMA IF EXISTS "${tree.snapshot.schema}" CASCADE`, [])
+					substrate.admin.query(
+						`DROP SCHEMA IF EXISTS "${levelsRoot(tree.snapshot.levels).schema}" CASCADE`,
+						[]
+					)
 				)
 			)
 			const m = yield* openMigrator(substrate, substrate.owner)
@@ -188,12 +192,18 @@ export const costAt = ({ shape, state }: Tree, size: number) =>
 						continue
 					}
 					if (from === undefined && stepText.includes(unterminated(x.sql))) {
-						const [row] = yield* pinned.queryValues(rowsRead(tree.snapshot.schema), [])
+						const [row] = yield* pinned.queryValues(
+							rowsRead(levelsRoot(tree.snapshot.levels).schema),
+							[]
+						)
 						from = Number(row?.[0])
 					}
 					yield* pinned.query(x.sql, [])
 				}
-				const [row] = yield* pinned.queryValues(rowsRead(tree.snapshot.schema), [])
+				const [row] = yield* pinned.queryValues(
+					rowsRead(levelsRoot(tree.snapshot.levels).schema),
+					[]
+				)
 				return Number(row?.[0]) - defined(from, "the folder holds the declared data step")
 			})
 			const rows = yield* run.pipe(Effect.ensuring(Effect.ignore(pinned.query("ROLLBACK", []))))

@@ -167,8 +167,8 @@ const abandoning = succeeded(
 	})
 )
 
-/** The shop's empty snapshot: no folder applied. */
-export const emptyShop = emptySnapshot({ schemaName: "Shop", schema: shop })
+/** The shop's first version's committed snapshot. */
+export const firstShop = defined(shopChain[0], "the shop's first version").snapshot
 
 /** Whether a file holds a marker grizzle migrate refuses: a placeholder's or a confirm's line, or a placeholder token. */
 export const marked = (text: string): boolean =>
@@ -430,7 +430,7 @@ export type ControlFeature =
 /**
  * The input check before any connection (migrate/input.ts parseTarget): a target of a prefix of the shop's chain, its
  * folders in a drawn order, each reviewed or not, is parsed into its folders in name order, each file at its ordinal
- * with the transaction mode its draft wrote; the empty snapshot with no folder is one target. One fault planted at a
+ * with the transaction mode its draft wrote. One fault planted at a
  * drawn folder is refused at stage input with exactly that fault, at that folder: a name that is no folder name, a
  * folder given twice, a meta.json grizzle did not write or of another schema, a file given twice, meta.json among the
  * files, a file that is not `NN-<phase>.sql` or a second of one ordinal, and a statement controlling its transaction.
@@ -522,20 +522,17 @@ const faultGen: Gen<InputFault> = (source) => {
 }
 
 const inputCaseGen: Gen<InputCase> = (source) => {
-	const versions = source.draw(int(0, shopChain.length))
+	const versions = source.draw(int(1, shopChain.length))
 	return {
 		versions,
 		order: source.draw(shuffled(indices(versions), { min: versions, max: versions })),
 		reviewed: source.draw(array(boolean, { min: versions, max: versions })),
-		fault:
-			versions === 0
-				? { kind: "none" }
-				: source.draw(
-						weighted([
-							[1, constant<InputFault>({ kind: "none" })],
-							[4, faultGen]
-						])
-					)
+		fault: source.draw(
+			weighted([
+				[1, constant<InputFault>({ kind: "none" })],
+				[4, faultGen]
+			])
+		)
 	}
 }
 
@@ -560,21 +557,19 @@ const inputCaseOf =
 
 const noFault = (): Gen<InputFault> => constant({ kind: "none" })
 
-/** The situations the input property must reach: the empty snapshot, an order, a file outside a transaction, each fault. */
+/** The situations the input property must reach: an order, a file outside a transaction, each fault. */
 export const inputSituations: Arr.NonEmptyReadonlyArray<InputFeature> = [
-	"the empty snapshot with no folders",
 	"folders handed over out of order",
 	"a file outside a transaction",
 	...Arr.map(inputFaultKinds, (kind) => `refused ${kind}` as const)
 ]
 
 /**
- * The input cases, aimed at each situation: no version; two versions or more out of name order (a drawn order in name
+ * The input cases, aimed at each situation: two versions or more out of name order (a drawn order in name
  * order reversed), no fault; every version, whose drafts hold the file outside a transaction, no fault; and one version
  * or more with a fault of each kind.
  */
 export const inputSpace = steeredAt<InputCase, InputFeature>(inputCaseGen, {
-	"the empty snapshot with no folders": inputCaseOf(constant(0), false, noFault),
 	"folders handed over out of order": inputCaseOf(int(2, shopChain.length), true, noFault),
 	"a file outside a transaction": inputCaseOf(constant(shopChain.length), false, noFault),
 	"refused folderName": inputCaseOf(
@@ -716,7 +711,6 @@ export const plantedFolders = (
 }
 
 export type InputFeature =
-	| "the empty snapshot with no folders"
 	| "folders handed over out of order"
 	| "a file outside a transaction"
 	| `refused ${InputFaultKind}`
@@ -726,7 +720,7 @@ export type InputFeature =
  *
  * Over drawn targets and ledgers: the shop's chain of three folders, or a schema's first migration beside an abandoned
  * one; which of the chain's folders the target holds, each reviewed or not (markers left, or losses left undecided);
- * the snapshot it knows, the empty one or a version's; a ledger whose first folders completed and whose next is
+ * the version's snapshot it knows; a ledger whose first folders completed and whose next is
  * partial, at any of its files or, drawn apart, at one that runs outside a transaction; and a recorded file edited
  * after it ran, or a file added to a folder that completed. The partial folder's ledger rows record the draft that
  * started it or another one (a redraft since), of its source or of another, its target kept or another, its file count
@@ -763,7 +757,7 @@ interface PlanCase {
 	readonly chain: ChainName
 	readonly held: ReadonlyArray<boolean>
 	readonly reviewed: ReadonlyArray<boolean>
-	/** The known snapshot: the empty one, -1, or a version's. */
+	/** The known snapshot: a version's, by its index. */
 	readonly known: number
 	/** The folders the ledger records complete, the chain's first. */
 	readonly complete: number
@@ -848,7 +842,7 @@ const planCaseGen: Gen<PlanCase> = (source) => {
 		known: source.draw(
 			weighted([
 				[4, constant(length - 1)],
-				[1, int(-1, length - 1)]
+				[1, int(0, length - 1)]
 			])
 		),
 		complete: stop.complete,

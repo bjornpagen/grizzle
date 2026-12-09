@@ -21,8 +21,8 @@ import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { rosterFates, spellingsOf } from "#compiler/deploy/snapshot/build.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
-import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+import { installedState, emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
+import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noRenames, reorderRefusal } from "#compiler/ir/codes.ts"
 import {
 	immutableTriggerName,
@@ -870,7 +870,7 @@ interface Drafted {
 
 /** The version a migration continues: the snapshot it drafts from and the folders the ledger has applied. */
 interface Continued {
-	readonly snapshot: DeploySnapshot
+	readonly snapshot: PriorSnapshot
 	readonly folders: ReadonlyArray<FolderTexts>
 }
 
@@ -882,17 +882,17 @@ interface Continued {
  * or handle that goes is dropped, and one that comes is new.
  */
 const dropsOf = (
-	previous: DeploySnapshot,
+	previous: PriorSnapshot,
 	owned: Owned,
 	logins: ReadonlyArray<string>
 ): Declarations => {
 	const drops: Array<Named> = []
-	for (const login of Rec.keys(previous.logins)) {
+	for (const login of Rec.keys(installedState(previous).logins)) {
 		if (!logins.includes(login)) {
 			drops.push({ kind: "login", login: parsedName(login) })
 		}
 	}
-	for (const [name, r] of Rec.toEntries(previous.theory.relations)) {
+	for (const [name, r] of Rec.toEntries(installedState(previous).theory.relations)) {
 		const now = owned.relations[name]
 		const relation = parsedName(name)
 		if (r.kind === "derived") {
@@ -932,7 +932,7 @@ export const plannedVersion = (
 	declared: AnySchema,
 	logins: ReadonlyArray<AnyLogin>,
 	schema: string,
-	previous: DeploySnapshot,
+	previous: PriorSnapshot,
 	at: { readonly step: number; readonly declarations: Declarations }
 ): Effect.Effect<
 	{ readonly plan: RealInstallPlan; readonly owned: Owned; readonly generated: GenerateResult },
@@ -947,13 +947,13 @@ export const plannedVersion = (
 		const rosters = rostersOf(owned)
 		const drafted = draftCodebook(
 			rosterFates(
-				previous,
+				installedState(previous),
 				noDeclarations,
 				Arr.map(rosters, (r) => r.closed)
 			),
 			noRenames,
 			rosters,
-			spellingsOf(previous)
+			spellingsOf(installedState(previous))
 		)
 		if (!drafted.ok) {
 			return yield* new RealizeRefused({
@@ -1001,7 +1001,7 @@ export const nextVersion = (
 	declared: AnySchema,
 	logins: ReadonlyArray<AnyLogin>,
 	schema: string,
-	previous: DeploySnapshot,
+	previous: PriorSnapshot,
 	step: number
 ): Effect.Effect<
 	{ readonly plan: RealInstallPlan; readonly generated: GenerateResult },
@@ -1087,7 +1087,7 @@ export const draftedPhases = (
  * the schema declared `schema`, of the PostgreSQL schema its identity names (core/identity.ts identity.schema), the
  * installed schema a draft's previous snapshot must be of (deploy/render/generate.ts planMigration).
  */
-const firstSnapshot = (schema: string): DeploySnapshot =>
+const firstSnapshot = (schema: string): PriorSnapshot =>
 	emptySnapshot({
 		schemaName: schema,
 		schema: identifierOf(identity.schema(parsedSchemaName(schema)))

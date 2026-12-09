@@ -38,6 +38,8 @@ import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy
 import { type DraftFile, planFiles } from "#compiler/deploy/phases/files.ts"
 import { readDecodedMeta, statedLocks } from "#compiler/deploy/render/folder.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
+import { installedState } from "#compiler/deploy/snapshot/read.ts"
+import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { targetKey, touchedTargets } from "#compiler/physical/install/comments.ts"
 import {
 	type Feature,
@@ -127,14 +129,15 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 								readDecodedMeta(step.generated.folder.meta),
 								"the folder's meta"
 							)
-							const previous =
+							const previous = installedState(
 								steps[i - 1]?.generated.snapshot ??
-								emptySnapshot({
-									schemaName: step.generated.snapshot.schemaName,
-									schema: step.generated.snapshot.schema
-								})
+									emptySnapshot({
+										schemaName: levelsRoot(step.generated.snapshot.levels).name,
+										schema: levelsRoot(step.generated.snapshot.levels).schema
+									})
+							)
 							const counted = fileLockSets({
-								schema: step.generated.snapshot.schema,
+								schema: levelsRoot(step.generated.snapshot.levels).schema,
 								catalog: migrationCatalog(previous, installedStatements(step.installation)),
 								files: planFiles(step.generated.plan)
 							})
@@ -462,15 +465,16 @@ export const aCommentLocksNothingPastItsCatalog = property.explore(
 									)
 							)
 						}))
-						const previous =
+						const previous = installedState(
 							steps[i - 1]?.generated.snapshot ??
-							emptySnapshot({
-								schemaName: step.generated.snapshot.schemaName,
-								schema: step.generated.snapshot.schema
-							})
+								emptySnapshot({
+									schemaName: levelsRoot(step.generated.snapshot.levels).name,
+									schema: levelsRoot(step.generated.snapshot.levels).schema
+								})
+						)
 						const counted = (of: ReadonlyArray<DraftFile>) =>
 							fileLockSets({
-								schema: step.generated.snapshot.schema,
+								schema: levelsRoot(step.generated.snapshot.levels).schema,
 								catalog: migrationCatalog(previous, installedStatements(step.installation)),
 								files: of
 							})

@@ -108,6 +108,7 @@ export { resolveVariables } from "#compiler/deploy/render/variables.ts"
 export {
 	emptyFingerprint,
 	emptySnapshot,
+	installedState,
 	type JoinedSnapshot,
 	joinedSnapshot,
 	sealedValue,
@@ -115,7 +116,12 @@ export {
 } from "#compiler/deploy/snapshot/read.ts"
 export { decoderLoginOf } from "#compiler/deploy/snapshot/objects.ts"
 export { servedSnapshot } from "#compiler/deploy/snapshot/served.ts"
-export { manifestFileName, snapshotFileName } from "#compiler/deploy/snapshot/types.ts"
+export {
+	levelsRoot,
+	manifestFileName,
+	snapshotFileName,
+	snapshotRoot
+} from "#compiler/deploy/snapshot/types.ts"
 export { lawsOfConstraint } from "#compiler/ir/products.ts"
 export {
 	dataStepBracket,

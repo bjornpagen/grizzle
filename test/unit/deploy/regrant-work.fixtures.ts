@@ -7,7 +7,7 @@ import { Array as Arr, Effect } from "effect"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
-import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+import type { PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noPreviousRosters } from "#compiler/ir/codes.ts"
 import { noSpellings } from "#compiler/ir/pattern.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
@@ -58,7 +58,7 @@ const installationOf = (readers: number, grown: boolean): Installation => {
 }
 
 /** The draft of `installation` over `previous`, nothing declared. */
-const drafted = (installation: Installation, previous: DeploySnapshot) => {
+const drafted = (installation: Installation, previous: PriorSnapshot) => {
 	const draft = draftMigration({
 		previous,
 		installation,

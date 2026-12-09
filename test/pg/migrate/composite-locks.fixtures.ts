@@ -6,7 +6,7 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { actionOf, type Draft } from "#compiler/deploy/diff/plan.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
+import { emptySnapshot, installedState } from "#compiler/deploy/snapshot/read.ts"
 import type { WholeStatement } from "#compiler/deploy/snapshot/recorded.ts"
 import type { ObjectName, Select } from "#compiler/sql/ast.ts"
 import {
@@ -282,7 +282,7 @@ export const statementTargets = (
 
 /** The lock model's targets of one file of `drafts` over the catalog of the installation the statement runs over. */
 const statedOf = (schema: string, drafts: ReadonlyArray<Draft>): ReadonlyArray<string> => {
-	const empty = emptySnapshot({ schemaName: schema, schema })
+	const empty = installedState(emptySnapshot({ schemaName: schema, schema }))
 	const previous = {
 		...empty,
 		manifest: {

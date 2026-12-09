@@ -27,7 +27,10 @@ import type { DeploySnapshot, ServedSnapshot, SnapshotFiles } from "#compiler/pl
 const sealedSnapshot = (joined: JoinedSnapshot): Result.Result<DeploySnapshot, CompileError> =>
 	Result.flatMap(toResult(snapshotSeal(sealedValue(joined))), (computed) =>
 		computed === joined.seal
-			? Result.succeed(trusted<DeploySnapshot>(joined.content))
+			? Result.succeed({
+					...trusted<Omit<DeploySnapshot, "kind">>(joined.content),
+					kind: "installed" as const
+				})
 			: Result.fail(
 					malformedArtifact(
 						"snapshot",

@@ -126,6 +126,7 @@ import { booleanCell, type CatalogQuery } from "#adapter/wire/statement.ts"
 import { reportedOwner } from "#adapter/witness/keylaw.ts"
 import type { EmittedText, LawId, ObjectName, SchemaFingerprint } from "#compiler/plan/common.ts"
 import {
+	levelsRoot,
 	C,
 	dataStepBracket,
 	dataStepRecheckName,
@@ -519,7 +520,7 @@ const checkTargets = (
 	installation: InstallationNames
 ): Result.Result<ReadonlyArray<Checked>, MigrateError> =>
 	Result.gen(function* () {
-		const schemas = Arr.map(targets, (t) => t.snapshot.schema)
+		const schemas = Arr.map(targets, (t) => levelsRoot(t.snapshot.levels).schema)
 		const repeated = Arr.findFirst(schemas, (s, i) => schemas.indexOf(s) !== i)
 		if (Option.isSome(repeated)) {
 			return yield* Result.fail(
@@ -1276,7 +1277,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 		}
 	}
 	return {
-		schemaName: snapshot.schemaName,
+		schemaName: levelsRoot(snapshot.levels).name,
 		schema: plan.schema,
 		before: plan.before.latest,
 		after: plan.after,
@@ -1421,7 +1422,7 @@ const driftAlongside = Effect.fn("driftAlongside")(function* (
 	{ readonly verdict: DriftVerdict; readonly alone: ReadonlyArray<ApartAnswer> },
 	MigrateError
 > {
-	const unchecked = uncheckedOf(snapshot.schema)
+	const unchecked = uncheckedOf(levelsRoot(snapshot.levels).schema)
 	const drift = yield* Effect.mapError(
 		Effect.fromResult(driftCheck(snapshot, session.installation, folders)),
 		unchecked

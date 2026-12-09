@@ -11,6 +11,7 @@ import {
 } from "#adapter/migrate/apply.ts"
 import { type MigrationTarget, parseTarget } from "#adapter/migrate/input.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
+import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { shopV1, shopV2, shopV3, shopV3Declared } from "#test/support/unit/deploy/schemas.ts"
@@ -22,20 +23,19 @@ export const versions = [
 	[shopV3, shopV3Declared]
 ] as const
 
-/** A history of `versions` folders, applied first up to folder `split` (0: none, the empty snapshot), then whole. */
+/** A history of `versions` folders, applied first up to folder `split`, at least the first, then whole. */
 interface History {
 	readonly versions: number
 	readonly split: number
 }
 
-/** Every history of one to three versions, each split at every folder from none to its last. */
+/** Every history of one to three versions, each split at every folder from its first to its last. */
 export const historyGen: Gen<History> = (source) => {
 	const count = source.draw(int(1, versions.length))
-	return { versions: count, split: source.draw(int(0, count)) }
+	return { versions: count, split: source.draw(int(1, count)) }
 }
 
 export type FlightFeature =
-	| "an absent ledger admitted"
 	| "every folder in one apply"
 	| "a no-transaction file"
 	| "the rest of a history after its start"
@@ -119,12 +119,12 @@ export const appliedIn = (
 		assert.equal(
 			window.roundTrips,
 			stepsOf(target, ran, before, c),
-			`${target.snapshot.schema}: round trips of the apply`
+			`${levelsRoot(target.snapshot.levels).schema}: round trips of the apply`
 		)
 		assert.equal(
 			backendCount(window, "E"),
 			0,
-			`${target.snapshot.schema}: no statement of the apply is refused`
+			`${levelsRoot(target.snapshot.levels).schema}: no statement of the apply is refused`
 		)
 		return ran
 	})

@@ -21,7 +21,7 @@ import pgDriver from "pg"
 import { applyMigrations, checkDriftOf } from "#adapter/migrate/apply.ts"
 import type { MigrationTarget } from "#adapter/migrate/input.ts"
 import { parsedConnection } from "#test/support/pg.ts"
-import { emptyShop } from "#test/unit/adapter/migrate.fixtures.ts"
+import { firstShop } from "#test/unit/adapter/migrate.fixtures.ts"
 
 type Entry = "migrate" | "drift"
 
@@ -41,8 +41,8 @@ const nowhere = parsedConnection(
 
 /** One schema's target twice: the parse refuses the second (InputRefused repeatedSchema). */
 const repeated: ReadonlyArray<MigrationTarget> = [
-	{ snapshot: emptyShop, folders: [] },
-	{ snapshot: emptyShop, folders: [] }
+	{ snapshot: firstShop, folders: [] },
+	{ snapshot: firstShop, folders: [] }
 ]
 
 const run = (entry: Entry) => {

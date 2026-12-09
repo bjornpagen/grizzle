@@ -15,7 +15,6 @@ export {
 export {
 	codebookOf,
 	derivedHolds,
-	isEmptySnapshot,
 	noWorkload,
 	recordHolds,
 	rosterFates,
@@ -43,10 +42,12 @@ export { rosterCodebook } from "#compiler/ir/codes.ts"
 export {
 	type CompileFacts,
 	type DeploySnapshot,
+	type EmptySnapshot,
 	type SnapshotIndexKey,
 	type LawColumnHolds,
 	manifestFileName,
 	type OrderedSnapshotIndexKey,
+	type PriorSnapshot,
 	type ServedSnapshot,
 	type SnapshotContent,
 	type SnapshotDerived,

@@ -33,7 +33,7 @@ import {
 	targetState
 } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
-import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import {
 	type Codebook,
@@ -214,7 +214,9 @@ export const fromEmptyBeside = (abandoned: NonEmptyReadonlyArray<AbandonedSchema
 	kind: "empty",
 	abandoned
 })
-export const fromSnapshot = (snapshot: DeploySnapshot): Previous => ({ kind: "snapshot", snapshot })
+/** What a draft continues from a snapshot a test holds (PriorSnapshot): the committed one, or the empty one's start. */
+export const fromSnapshot = (snapshot: PriorSnapshot): Previous =>
+	snapshot.kind === "empty" ? fromEmpty : { kind: "snapshot", snapshot }
 
 /** The entries of a schema's migrations directory that are no migration folder: the snapshot's two files and the
  * directory of each kind of file generate writes per login (cli/files.ts loginFiles), by the names the CLI writes them

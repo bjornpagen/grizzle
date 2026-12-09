@@ -15,12 +15,12 @@
  * - **Property:** each apply's round trips are exactly the steps its report says it ran, and each drift check run
  *   alone after it is three round trips, its transaction framed as one read-write REPEATABLE READ transaction that rolls
  *   back (frameOf, the frame's structure read off its simple queries), the session idle after it; and no backend
- *   ErrorResponse answers any statement of either, the absent ledger of a first install among them.
+ *   ErrorResponse answers any statement of either, the absent ledger of a first apply among them.
  * - **Oracle:** the flight model (stepsOf), the runner's documented steps restated over its own report.
- * - **Box, exhausted:** the shop's histories of one to three versions, each applied first up to a split folder (none at
- *   all: the empty snapshot, with no ledger yet), then whole, then again with nothing pending.
- * - **Features:** an absent ledger admitted, every folder in one apply, a no-transaction file, the rest of a history
- *   after its start, and nothing pending.
+ * - **Box, exhausted:** the shop's histories of one to three versions, each applied first up to a split folder, from
+ *   its first, over a database with no ledger yet, then whole, then again with nothing pending.
+ * - **Features:** every folder in one apply, a no-transaction file, the rest of a history after its start, and nothing
+ *   pending.
  */
 
 import { defined } from "@bjornpagen/testing/assert"
@@ -28,13 +28,9 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { readLedger } from "#adapter/migrate/apply.ts"
 import type { MigrationTarget } from "#adapter/migrate/input.ts"
-import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { migrationSession } from "#adapter/migrate/session.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
-import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import {
 	admittedAlone,
 	appliedIn,
@@ -42,9 +38,8 @@ import {
 	historyGen,
 	versions
 } from "#test/pg/migrate/flights.fixtures.ts"
-import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
-import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { atName } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty } from "#test/support/migrate/kit.ts"
 import { kept, parsedTarget, reviewedSource } from "#test/support/pg/migrate/support.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
@@ -54,7 +49,6 @@ import { tappedSession } from "#test/support/wire-tap.ts"
 export const flights = property.exhaust(finite(historyGen), {
 	needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
 	situations: [
-		"an absent ledger admitted",
 		"every folder in one apply",
 		"a no-transaction file",
 		"the rest of a history after its start",
@@ -69,7 +63,6 @@ export const flights = property.exhaust(finite(historyGen), {
 					const owner = substrate.owner.role
 
 					const allocated = yield* substrate.schema({ create: false, label: "flights" })
-					const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
 					const tapped = yield* tappedSession({
 						cluster: substrate.cluster,
 						database: substrate.database,
@@ -97,29 +90,17 @@ export const flights = property.exhaust(finite(historyGen), {
 					const sources = Arr.map(folders, (g) => reviewedSource(g, kept))
 					const last = defined(folders.at(-1), "the history's last folder")
 					const whole: MigrationTarget = parsedTarget({ snapshot: last.snapshot, folders: sources })
-					const first: MigrationTarget = parsedTarget(
-						history.split === 0
-							? {
-									snapshot: emptySnapshot({ schemaName: last.snapshot.schemaName, schema }),
-									folders: []
-								}
-							: {
-									snapshot: defined(folders[history.split - 1], "the split folder").snapshot,
-									folders: sources.slice(0, history.split)
-								}
-					)
-					/** The ledger stands once a folder is applied: the first apply's folders, none at a split of 0. */
-					const started = history.split > 0 ? "installed" : "absent"
-					yield* appliedIn(tapped, m, first, "absent", c)
-					yield* admittedAlone(tapped, m, first)
-					const ledger = yield* readLedger(m, schema, succeeded(statementsFor(schema)))
-					if (ledger.complete.length === 0 && ledger.partial === undefined) {
-						c.note("an absent ledger admitted")
-					}
-					const rest = yield* appliedIn(tapped, m, whole, started, c)
-					if (rest.applied.length === folders.length) {
+					const first: MigrationTarget = parsedTarget({
+						snapshot: defined(folders[history.split - 1], "the split folder").snapshot,
+						folders: sources.slice(0, history.split)
+					})
+					const opened = yield* appliedIn(tapped, m, first, "absent", c)
+					if (opened.applied.length === folders.length) {
 						c.note("every folder in one apply")
-					} else if (rest.applied.length > 0) {
+					}
+					yield* admittedAlone(tapped, m, first)
+					const rest = yield* appliedIn(tapped, m, whole, "installed", c)
+					if (rest.applied.length > 0) {
 						c.note("the rest of a history after its start")
 					}
 					yield* admittedAlone(tapped, m, whole)

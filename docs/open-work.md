@@ -500,21 +500,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 - **COMPUTED-NUMERIC-TYPE.** A computed numeric written into a plain numeric field is refused when it compiles but
   admitted by the TypeScript types; a computed-numeric SQL tag in the types would refuse it there too.
 
-- **EMPTY-SNAPSHOT-VARIANT (Neon deploy-rest.2-r2 #1, deploy-rest.2-r3 #2, lane N-SNAPSHOT).** A committed snapshot
-  and the empty one before a schema's first migration are one type, DeploySnapshot, so its `levels` may be empty and
-  it repeats its root as `schemaName` and `schema` beside `levels[0]` (theory.schema, the third copy, went at
-  f1354045). The fix: DeploySnapshot's `levels` NonEmpty and `kind: "installed"`, attached where the files are read
-  and where finishSnapshot builds it, never written; `schemaName` and `schema` deleted (the root is `levels[0]`,
-  levelsRoot); the empty snapshot its own variant, EmptySnapshot { kind: "empty", root, fingerprint }; a draft's
-  start a PriorSnapshot (EmptySnapshot | DeploySnapshot), read once at planMigration's entry into what the database
-  holds (InstallationState, the diff's previous, its levels possibly none), and every root read through snapshotRoot
-  or levelsRoot. A draft of this cutover typechecked in the engine and the shell; what stood was the tests that hand an empty snapshot where only a
-  committed one goes (about 25 sites: test/support/migrate/kit.ts fromSnapshot over PriorSnapshot, the deploy
-  fixtures' rosterFates/spellingsOf/codebookOf over installedState) and the migrate input's targets
-  (adapter/migrate/input.ts MigrationTarget), which migrate.test.ts, parse-before-connect.test.ts and flights.test.ts
-  give the empty snapshot though committedInstallations never does: those tests take a committed snapshot, never a
-  widened target. Format change (recordShapes.snapshot; content fingerprints move).
-
 ### Open soundness questions (no failing case)
 
 - **GATE-SOME.** `analysis/isolation/borrows.ts` `gateOf` passes a write after an unowned fact where it reads any one

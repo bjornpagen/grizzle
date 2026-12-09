@@ -40,6 +40,7 @@ import {
 import { phasedEffect } from "#cli/phases.ts"
 import { refusalText } from "#cli/refusals.ts"
 import { type Phases, phased } from "#compiler/plan/common.ts"
+import { installedState } from "#compiler/plan/migrate.ts"
 import {
 	accessDrift,
 	accessDriftText,
@@ -203,7 +204,7 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 		findings.push(finding(schema, kind, where, problem))
 
 	if (Option.isSome(snapshot) && draft !== undefined) {
-		const committedWorkload = snapshot.value.workload
+		const committedWorkload = installedState(snapshot.value).workload
 		if (Result.isFailure(draft)) {
 			const reason = draft.failure.reason
 			if (reason._tag === "RosterReordered") {
@@ -322,12 +323,17 @@ const strayInstallations = (
 	cwd: string,
 	path: Path.Path
 ): ReadonlyArray<SchemaCheck> => {
-	const configured = new Set(Arr.map(config.schemas, (s) => s.ident))
+	const configured = new Set<string>(Arr.map(config.schemas, (s) => s.ident))
 	return Arr.flatMap(listing, ({ name, path: directory }): ReadonlyArray<SchemaCheck> => {
 		if (configured.has(name)) {
 			return []
 		}
-		const stray = { declared: name, root: name, ident: name, directory }
+		const stray = {
+			declared: name,
+			root: name,
+			ident: name,
+			directory
+		}
 		return [
 			{
 				schema: name,

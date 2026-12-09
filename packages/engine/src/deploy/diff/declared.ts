@@ -58,8 +58,9 @@ import {
 } from "#compiler/deploy/snapshot/recorded.ts"
 import {
 	type DeclaredRelation,
-	type DeploySnapshot,
+	type InstallationState,
 	levelSchemaOf,
+	levelsRoot,
 	type SnapshotContent,
 	type SnapshotLaw,
 	type SnapshotRelation,
@@ -118,7 +119,7 @@ import {
  */
 export interface Applied {
 	readonly statements: ReadonlyArray<SqlStatement>
-	readonly previous: DeploySnapshot
+	readonly previous: InstallationState
 }
 
 /** The key a name is told apart by: its kind and its spelling, a login's name by its conversion, which names its role
@@ -262,14 +263,14 @@ const loginIn = (
  * its aside name (loginRenamed).
  */
 export const applyDeclarations = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	target: SnapshotContent,
 	installation: Installation,
 	declarations: Declarations,
 	temporaries: TemporaryCensus,
 	checks: LawChecks
 ): Applied => {
-	const loc = SourceLoc(`grizzle generate of schema ${target.schemaName}`, [])
+	const loc = SourceLoc(`grizzle generate of schema ${levelsRoot(target.levels).name}`, [])
 	/** The refusal of a declaration naming `n`, for `m`. */
 	const refuse = (n: Named, m: Misdeclaration): never => {
 		throw new Refusal(misdeclared(SourceLoc(loc.label, [namedSpelling(n)]), m))
@@ -597,7 +598,7 @@ export const applyDeclarations = (
  * holds it live and no rename took it away. Anything else is new to the migration. The laws it states are its theory's.
  */
 const previousNames = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	after: Readonly<Record<string, SnapshotRelation>>,
 	renamed: ReadonlyMap<string, string>,
 	fields: ReadonlyMap<string, ReadonlyMap<string, string>>,
@@ -703,7 +704,7 @@ const sequencePlaceOf = (
  * each new tree's pre-order (a tree's parent drawn anew is drawn from them, deploy/diff/backfill.ts parentDerivation).
  */
 const sameSequence = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	installation: Installation,
 	relation: string,
 	field: string,
@@ -817,11 +818,11 @@ class PreviousFill implements FillSpelling {
  * as the diff reads the records.
  */
 const restatedWritings = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	target: SnapshotContent,
 	installation: Installation,
 	names: PreviousNames
-): DeploySnapshot => {
+): InstallationState => {
 	const fillers = fillersOf(installation.laws.theory)
 	const laws = previous.levels.flatMap((l) => l.laws)
 	const targets = new Map(
@@ -870,11 +871,11 @@ const restatedWritings = (
  * stands under its own identifier but where a target law holds that identifier, whose record it is not.
  */
 const restatedLaws = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	installation: Installation,
 	names: PreviousNames,
 	checks: LawChecks
-): DeploySnapshot => {
+): InstallationState => {
 	const recorded = previous.theory.laws
 	const theory = installation.laws.theory
 	const checked = new Map<string, Pick<MigrationCheck, "digest" | "digestUnder">>(
@@ -950,14 +951,14 @@ const lawColumnDefinitions = (
  * every edge naming it renamed.
  */
 const pairedConstants = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	installation: Installation,
 	rosters: ReadonlyArray<{
 		readonly from: DeclaredName
 		readonly to: DeclaredName
 		readonly domain: string
 	}>
-): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: DeploySnapshot } => {
+): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: InstallationState } => {
 	if (!isNonEmpty(rosters)) {
 		return { statements: [], previous }
 	}
@@ -1188,11 +1189,11 @@ interface TargetLawColumn {
  * every edge.
  */
 const lawColumnRenames = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	installation: Installation,
 	names: PreviousNames,
 	temporaries: TemporaryCensus
-): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: DeploySnapshot } => {
+): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: InstallationState } => {
 	const laws = new Map(installation.laws.theory.laws.map((l) => [l.id, l] as const))
 	const held = lawColumnDefinitions(previous.manifest.objects)
 	const targetDefinitions = lawColumnDefinitions(installation.manifest.objects)
@@ -1339,7 +1340,7 @@ const lawColumnRenames = (
 
 /** The object of a relation record in a manifest: its table's or its roster domain's, in its level's schema. */
 const holderOf = (
-	snapshot: Pick<DeploySnapshot, "levels"> & {
+	snapshot: Pick<InstallationState, "levels"> & {
 		readonly manifest: { readonly objects: ReadonlyArray<AnyObject> }
 	},
 	r: DeclaredRelation
@@ -1360,7 +1361,7 @@ const holderOf = (
 
 /** The previous snapshot under the checked renames, and their statements. */
 const renamedSnapshot = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	target: SnapshotContent,
 	renamed: ReadonlyMap<string, string>,
 	fields: ReadonlyMap<string, ReadonlyMap<string, string>>,
@@ -1553,10 +1554,10 @@ const heldNames = (kind: AsidePart["kind"], name: string): ReadonlyArray<string>
  * The previous snapshot then names each part as the database holds it (aside.ts withNames).
  */
 const pairedParts = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	target: SnapshotContent,
 	temporaries: TemporaryCensus
-): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: DeploySnapshot } => {
+): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: InstallationState } => {
 	const wasIdent = new Map(previous.manifest.objects.map((o) => [o.ident, o]))
 	const nowIdent = new Map(target.manifest.objects.map((o) => [o.ident, o]))
 	const constraintKind = (c: PartOf<"constraint">): AsidePart["kind"] =>
@@ -1658,13 +1659,13 @@ const pairedParts = (
  * them, and wherever the snapshot's definitions name it as PostgreSQL carries a column's rename (withColumns), its
  * table's definition among them. */
 const columnRenames = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	after: Readonly<Record<string, SnapshotRelation>>,
 	renamed: ReadonlyMap<string, string>,
 	fields: ReadonlyMap<string, ReadonlyMap<string, string>>,
 	anew: ReadonlyMap<string, ReadonlySet<string>>,
 	temporaries: TemporaryCensus
-): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: DeploySnapshot } => {
+): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: InstallationState } => {
 	const statements: Array<SqlStatement> = []
 	/** Each table's renamed columns, by its name key, and each renamed fields' relation's record after the renames. */
 	const tableColumns = new Map<NameKey, ReadonlyMap<string, string>>()
@@ -1731,7 +1732,7 @@ const columnRenames = (
 	}
 	const renamedOn = (table: ObjectName): ReadonlyMap<string, string> | undefined =>
 		tableColumns.get(nameKey(table))
-	const snapshot: DeploySnapshot = {
+	const snapshot: InstallationState = {
 		...previous,
 		manifest: {
 			...previous.manifest,
@@ -2069,11 +2070,11 @@ const withRoles = (s: WholeStatement, roles: ReadonlyMap<string, string>): Whole
  * the target no longer holds, which it drops at the end of the migration under its aside name.
  */
 const loginRenamed = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	target: SnapshotContent,
 	logins: ReadonlyMap<string, HeldLogin>,
 	temporaries: TemporaryCensus
-): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: DeploySnapshot } => {
+): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: InstallationState } => {
 	if (logins.size === 0) {
 		return { statements: [], previous }
 	}
@@ -2157,9 +2158,9 @@ const loginRenamed = (
  * edge, the role defaults, the PUBLIC revokes and the comments.
  */
 const manifestUnderRoles = (
-	manifest: DeploySnapshot["manifest"],
+	manifest: InstallationState["manifest"],
 	roles: ReadonlyMap<string, string>
-): DeploySnapshot["manifest"] => {
+): InstallationState["manifest"] => {
 	const ident = (id: string): string => {
 		const parsed = parseIdent(id)
 		if (parsed.kind !== "role" && parsed.kind !== "privileges" && parsed.kind !== "membership") {
@@ -2212,7 +2213,7 @@ export const declaredWrites = (
 	installation: Installation,
 	declarations: Declarations
 ): ReadonlyArray<WrittenTable> => {
-	const loc = SourceLoc(`grizzle generate of schema ${target.schemaName}`, [])
+	const loc = SourceLoc(`grizzle generate of schema ${levelsRoot(target.levels).name}`, [])
 	const refuse = (written: Named): never => {
 		throw new Refusal(
 			misdeclared(SourceLoc(loc.label, [namedSpelling(written)]), {

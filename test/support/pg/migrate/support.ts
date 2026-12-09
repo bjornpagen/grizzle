@@ -97,6 +97,7 @@ import type { Credentials, RawSession } from "#test/support/substrate/session.ts
 import { ownerSession, Substrate, type SubstrateShape } from "#test/support/substrate/substrate.ts"
 
 import { regex } from "arkregex"
+import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import type { Uuid } from "#compiler/public/fields.ts"
 import { paramText } from "#test/support/wire.ts"
 /** The migration identity's connection to the substrate's database.
@@ -214,7 +215,7 @@ export const apply = (
 	Effect.gen(function* () {
 		const [report] = yield* applyOnSession(session, [parsedTarget(t)])
 		assert.ok(report !== undefined, "the apply reports its one schema")
-		const schema = t.snapshot.schema
+		const schema = levelsRoot(t.snapshot.levels).schema
 		const problems = Option.isNone(further)
 			? []
 			: yield* Effect.mapError(further.value(session, t.snapshot), (failure) =>
@@ -239,15 +240,18 @@ export const checkedAdmission = (
 				readCatalogWith(
 					(sql, params) => harness.queryValues(sql, params),
 					[
-						snapshot.schema,
+						levelsRoot(snapshot.levels).schema,
 						...Arr.filter(
 							Arr.map(snapshot.levels, (l) => l.schema),
-							(s) => s !== snapshot.schema
+							(s) => s !== levelsRoot(snapshot.levels).schema
 						)
 					]
 				)
 			)
-			assert.ok(installed.kind === "present", `the applied schema ${snapshot.schema} is absent`)
+			assert.ok(
+				installed.kind === "present",
+				`the applied schema ${levelsRoot(snapshot.levels).schema} is absent`
+			)
 			return Arr.map(
 				checkInstalled(installed.catalog, installedScope(installation, snapshot)),
 				(problem) => `installed-catalog checker: ${Formatter.format(problem)}`

@@ -17,6 +17,7 @@ import {
 } from "#bench/harness/explain.ts"
 import type { Draft } from "#compiler/deploy/diff/plan.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
+import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { splitStatements, statedAdvice } from "#compiler/plan/migration.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -151,7 +152,10 @@ export const costAt = (shape: Shape, size: number) =>
 			const tree = docTree()
 			yield* Effect.addFinalizer(() =>
 				Effect.orDie(
-					substrate.admin.query(`DROP SCHEMA IF EXISTS ${q(tree.snapshot.schema)} CASCADE`, [])
+					substrate.admin.query(
+						`DROP SCHEMA IF EXISTS ${q(levelsRoot(tree.snapshot.levels).schema)} CASCADE`,
+						[]
+					)
 				)
 			)
 			const m = yield* openMigrator(substrate, substrate.owner)

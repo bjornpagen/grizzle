@@ -16,7 +16,12 @@ import {
 	type MigrationName,
 	updateMigrationName
 } from "#compiler/deploy/render/folder.ts"
-import type { DeploySnapshot, SnapshotField } from "#compiler/deploy/snapshot/types.ts"
+import {
+	type DeploySnapshot,
+	type InstallationState,
+	levelsRoot,
+	type SnapshotField
+} from "#compiler/deploy/snapshot/types.ts"
 import { type GraphIdent, innerIdent, parseIdent } from "#compiler/physical/obligations/graph.ts"
 
 interface Change {
@@ -120,7 +125,7 @@ const inside = (inner: string, outer: string): boolean =>
  * A schema's first migration, from the empty snapshot, is `init`, and a migration whose change names no object is
  * `update`. The name is a MigrationName, as any `--name` is (folder.ts changeMigrationName). */
 export const derivedMigrationName = (
-	previous: DeploySnapshot,
+	previous: InstallationState,
 	next: DeploySnapshot
 ): MigrationName => {
 	if (previous.manifest.objects.length === 0) {
@@ -151,7 +156,7 @@ export const derivedMigrationName = (
 		if (was === undefined || was.ident !== now.ident || now.kind !== "relation") {
 			continue
 		}
-		const column = (c: string) => innerIdent("column", next.schema, now.ident, c)
+		const column = (c: string) => innerIdent("column", levelsRoot(next.levels).schema, now.ident, c)
 		/** A derived relation and a roster store no field of their own: a stored relation that took the name adds every
 		 * field. */
 		const wasFields: ReadonlyArray<SnapshotField> = was.kind === "relation" ? was.fields : []
@@ -179,5 +184,9 @@ export const derivedMigrationName = (
 		return updateMigrationName
 	}
 	const [first] = named
-	return changeMigrationName(first.verb, label(first.ident, next.schema), named.length > 1)
+	return changeMigrationName(
+		first.verb,
+		label(first.ident, levelsRoot(next.levels).schema),
+		named.length > 1
+	)
 }
