@@ -129,6 +129,14 @@ type KeyOver<K extends string> = ReadonlyArray<K>
  * proves it, a Refusal otherwise. Every child may be delivered as an array; an Option needs a child proved at most one
  * per parent, and the one child a child proved exactly one, card "one" including an aggregate child whose group a
  * reflexive self-match on parent-bound variables proves nonempty.
+ *
+ * A union of rules that exclude each other through a query, one matching it where another negates it or the relation
+ * its head is read from, is an Option the engine proves (ir/keys.ts AbsentSeparation over a query's node) and these
+ * types refuse: a query's type names no query, so name it, g.derived("Name", query), and match and negate the derived
+ * relation, whose name the types read (RowsOf). No zero-cost type names an unnamed query: its type holds none of its
+ * filters, so two queries apart only in a filter share one type, and an identity minted where a query is written is a
+ * unique symbol only its author declares, which is a name; and reading the matched query's head origins at every match
+ * cost a bound import's match 484 instantiations, 3,777 against its 3,293 (test/types/query/budget/keys.ts).
  */
 export type DeliveryClaim<K, ChildEv> = Claims<ChildEv>[K & keyof Claims<ChildEv>]
 
@@ -635,7 +643,8 @@ type ParentOrLiteral<V> = [Exclude<keyof V, keyof ParentPart<V> | keyof LiteralP
  * the fields it binds to parent fields, and an ordinary relation's at each of its own keys those fields hold; and each
  * negation the rule's filters state (St) of a named source, binding parent fields alone and literals. A match of any
  * other source reads no row the types name: a query's type names no query, and its head's origins are deferred to its
- * readers, which a match reading them here would pay at every match (test/types/query/budget/keys.ts).
+ * readers, which a match reading them here would pay at every match (test/types/query/budget/keys.ts); g.derived names
+ * one (DeliveryClaim).
  */
 type RowsOf<Os, St> =
 	| MatchRows<Os extends ReadonlyArray<infer M> ? M : never>
