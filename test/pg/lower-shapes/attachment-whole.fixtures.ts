@@ -53,6 +53,30 @@ const boardRead = query(Board)
 	)
 
 /**
+ * Every task, each with its peers, the tasks that share its state (`peers`): the board's attachment with no fold, so
+ * its child is a plain read of Task, a query PostgreSQL pulls up into the level it is joined at (prepjointree.c
+ * is_simple_subquery) unless a fence keeps it apart. The policy derives it whole as it does the count (attachmentRead
+ * `whole`), so the attachment reads it apart (lower/shapes/attach/index.ts, step/index.ts headingRead, its OFFSET 0)
+ * and the binding hashes it. Pulled up, the child's Task stood in the parent keys' level, and the binding probed it at
+ * each parent's `done` through Task's key, every peer of a state read again for each parent, as serving.test.ts's
+ * kept case of G-SERVE2's fuzz-c7b1-hang probed OnPs at each of 13,333 parents.
+ */
+const peerRead = query(Board)
+	.rule((r) => {
+		const { done, id, weight } = v(Task, "task")
+		return r.match(Task, { done, id, weight }).find({ done, id, weight })
+	})
+	.attach(
+		"peers",
+		(task) =>
+			query(Board).rule((r) => {
+				const { id, weight } = v(Task, "peer")
+				return r.match(Task, { done: task.done, id, weight }).find({ id, weight })
+			}),
+		"array"
+	)
+
+/**
  * Every task, each with its lane's cap (`lane`), the greatest of the caps Lane holds at its `done`: an attachment
  * correlated at `done`, a column of a code's type held as a constant, which holds Lane's key wholly, one row whatever
  * its columns' types (lower/optimize/cte-policy KeyHold `whole`), so the policy reads the child for each task at its
@@ -81,7 +105,7 @@ export const wholeTemplate = fullWorldTemplate({
 	declaredIn: import.meta,
 	name: "attachment whole",
 	fixture: Board,
-	programs: { boardRead, laneRead },
+	programs: { boardRead, peerRead, laneRead },
 	contexts: [],
 	label: "attachment_whole",
 	ambient: ordinarySession
@@ -171,6 +195,31 @@ export const runWhole = (
 		assert.ok(
 			hashes(plan),
 			`${Formatter.format(c)}: the read of the board joins its child by no hash\n${sql}`
+		)
+		k.note(`its tables ${c.state}`)
+	})
+
+/**
+ * One case of the read of each task's peers (boardPlan), its child, a plain read of Task, derived apart and joined to
+ * the tasks by a hash, as the count is: no Hash Join is the child pulled up and probed at each parent's `done`.
+ */
+export const runPeers = (
+	installed: Installed,
+	connection: CaseConnection,
+	c: WholeCase,
+	k: Case<WholeFeature>
+) =>
+	Effect.gen(function* () {
+		const { plan, sql } = yield* boardPlan(
+			installed,
+			connection,
+			c,
+			peerRead,
+			"the read of each task's peers"
+		)
+		assert.ok(
+			hashes(plan),
+			`${Formatter.format(c)}: the read of each task's peers joins its child by no hash\n${sql}`
 		)
 		k.note(`its tables ${c.state}`)
 	})

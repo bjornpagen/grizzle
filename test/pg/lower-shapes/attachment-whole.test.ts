@@ -18,15 +18,22 @@
  * hashed by `bool`, passed with KeyHold reading a key of codes as a prefix of constants again: that kill survived it
  * (main d339dead, 2026-12-08), and is the second property's.
  *
+ * A child derived whole is read apart, fenced by an OFFSET 0 (lower/shapes/attach/index.ts, step/index.ts
+ * headingRead), so PostgreSQL never pulls it up into the parent keys' level, where the binding joined its stored reads
+ * to each key: a plain read of Task, pulled up, was probed at each parent's `done` through Task's key and joined by no
+ * hash. The third property is the fence's witness on a small board, as serving.test.ts's kept case of G-SERVE2's
+ * fuzz-c7b1-hang (13,333 parents, each probing OnPs on a column of three values) is its witness by a hang.
+ *
  * On PostgreSQL 19, a board's tasks and lanes (attachment-whole.fixtures.ts): Task keyed by whether it is done and its
  * number, every task read with how many tasks share its state, an attachment correlated at `done`, a bool, which a read
  * holds as a constant that starts no key prefix (cte-policy KeyHold `none`); Lane keyed by `done` alone, every task
  * read with its lane's cap, a fold of Lane grouped at `done`, an attachment correlated at `done` that holds Lane's key
- * wholly (KeyHold `whole`); its tables in each pg_class state (test/support/advice.ts PgClassState), each read run
- * under its carried advice once the plan laws hold over it.
+ * wholly (KeyHold `whole`); every task read with its peers, the same attachment with no fold, its child a plain read
+ * of Task; its tables in each pg_class state (test/support/advice.ts PgClassState), each read run under its carried
+ * advice once the plan laws hold over it.
  *
  * Oracle: the specification, the plan laws over each read's plan in each pg_class state (test/support/advice.ts
- * lawsHold), the first read's child joined by a hash and the second's by none.
+ * lawsHold), the count's child and the peers' joined by a hash and the lane's by none.
  *
  * Features: each pg_class state.
  */
@@ -35,6 +42,7 @@ import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	runLane,
+	runPeers,
 	runWhole,
 	type WholeFeature,
 	wholeGen,
@@ -42,7 +50,7 @@ import {
 } from "#test/pg/lower-shapes/attachment-whole.fixtures.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
-/** Each pg_class state its tables stand in, the situations of both properties. */
+/** Each pg_class state its tables stand in, the situations of every property. */
 const states = [
 	"its tables never vacuumed",
 	"its tables counted empty",
@@ -79,6 +87,41 @@ export const anAttachmentNoKeyPrefixBindsIsDerivedWholeAndHashedAndThePlanLawsHo
 				original: "\tderived: derivedWhole(plan)\n",
 				replacement: "\tderived: []\n",
 				why: "The laws read no level the plan derives whole: the child's Task, hashed on the Hash Join's inner side and paired with its task's done, reads as a keyed read bound as a set join, and Law 2 refuses the policy's own choice (lane S-ATTACH's probe at main 4995fc8f)."
+			}
+		]
+	})
+
+/**
+ * Every task with its peers, a child that is a plain read of Task, which PostgreSQL pulls up into the level it is
+ * joined at unless a fence keeps it apart, plans as its advice carries, its child derived whole apart and hashed, never
+ * probed at each task's `done`, and the plan laws hold over it, in any pg_class state: the fence's witness on a board of
+ * at most 400 tasks, where serving.test.ts's kept case of G-SERVE2's fuzz-c7b1-hang is its witness by a hang.
+ *
+ * Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ */
+export const aChildAPullUpWouldMergeIsDerivedWholeApartAndHashedNeverProbedAtEachParent =
+	property.explore(wholeGen, {
+		needs: { stored: Substrate.rolledBack(wholeTemplate) },
+		situations: states,
+		check:
+			({ stored }, c) =>
+			(drawn) =>
+				Effect.gen(function* () {
+					const { connection, value } = yield* stored
+					yield* runPeers(value.installed, connection, drawn, c)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "the plan laws over the read's plan in each pg_class state, its child, a query PostgreSQL would pull up, derived whole apart and joined by a hash"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/lower/shapes/attach/index.ts",
+				original:
+					"\t\t\t\tconst source = cx.wrap(\n\t\t\t\t\theadingRead(child.heading, unfenced.map, unfenced.item, undefined, []),\n\t\t\t\t\tchild.heading,\n\t\t\t\t\torigin\n\t\t\t\t)\n",
+				replacement: "\t\t\t\tconst source = unfenced\n",
+				why: "A child derived whole is read unfenced: each task's peers, a plain read of Task, is pulled up into the tasks' level, and the binding probes Task at each task's `done` through its key, no Hash Join, every peer of a state read again for each task (G-SERVE2's fuzz-c7b1-hang, 13,333 parents probing OnPs)."
 			}
 		]
 	})
