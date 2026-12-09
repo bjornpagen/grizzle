@@ -577,7 +577,7 @@ const familyProgram = (
 					.map((family) => ({
 						family,
 						drawn: familyDrawn(frontend.laws.theory.fill, relation.name, family),
-						start: groupStartOf(frontend.laws.theory.fill, relation.name, family),
+						start: groupStartOf(frontend.laws.theory.fill, family),
 						inputs: familyInputs(family, relation)
 					}))
 			/** The stratum's refills its family statements draw, by member relation (frontend/refill.ts StratumRefill). */

@@ -310,7 +310,7 @@ export type FillRuleData =
 			readonly kind: "after"
 			readonly family: FamilyName
 			readonly fold: FillFold
-			readonly plane: 0 | 1
+			readonly plane: number
 			readonly befores: ReadonlyArray<ColumnKey>
 			readonly step: FillStep<ColumnKey>
 	  }
@@ -383,7 +383,7 @@ type Rule =
 			readonly kind: "after"
 			readonly family: FamilyName
 			readonly fold: HostFold
-			readonly plane: 0 | 1
+			readonly plane: number
 			readonly befores: ReadonlyArray<number>
 			readonly step: FillStep<number>
 	  }
@@ -692,7 +692,7 @@ export const closedLeaf =
  */
 const stepped = (
 	fold: { readonly monoid: MonoidName },
-	plane: 0 | 1,
+	plane: number,
 	befores: ReadonlyArray<unknown>,
 	x: unknown,
 	spec: CarrierSpec
@@ -727,7 +727,7 @@ const drawnValue = (
  * set's a fresh Set; undefined when the result leaves it. */
 const combineHost = (
 	fold: { readonly monoid: MonoidName },
-	plane: 0 | 1,
+	plane: number,
 	befores: ReadonlyArray<unknown>,
 	x: unknown,
 	spec: CarrierSpec

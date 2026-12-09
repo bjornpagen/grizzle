@@ -14,7 +14,11 @@
  * fills is read by no other family's fill and by nothing the walk fills.
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import type { FamilyName } from "#compiler/core/causes.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { ScalarExpr, TypedLiteral } from "#compiler/ir/expr.ts"
@@ -22,7 +26,9 @@ import { type Family, type FamilyFold, isSequence } from "#compiler/ir/family.ts
 import {
 	type ColumnKey,
 	columnKey,
+	type FamilyKey,
 	familyKey,
+	fieldColumn,
 	type NativeColumn,
 	type RelationInfo
 } from "#compiler/ir/law.ts"
@@ -69,8 +75,9 @@ export const layoutKey = (relation: string, position: FillAt): string =>
  *   read a column that reads the copy back through its row, a generated field over it among them: a chain, a left fold
  *   along the family's slots whose step is that column's rule, the walk's one member after another and the family
  *   scan's recursion (write/family/scan.ts);
- * - after: a fold plane's after, `combine(befores, x)` where the step side's selection holds and its before elsewhere,
- *   the fold stated by `law`;
+ * - after: a fold plane's after, plane `plane` of `fold`'s planes, `combine(befores, x)` where the step side's
+ *   selection holds and its before elsewhere, its befores and its step the fold's (`foldBefores`, `foldStep`), the fold
+ *   stated by `law`;
  * - generated: a generated field, PostgreSQL's, evaluated where another column reads it and never written.
  */
 export type FillRule =
@@ -107,9 +114,7 @@ export type FillRule =
 			readonly kind: "after"
 			readonly family: Family
 			readonly fold: FamilyFold
-			readonly plane: 0 | 1
-			readonly befores: ReadonlyArray<NativeColumn>
-			readonly step: FillStep<NativeColumn>
+			readonly plane: number
 			readonly law: LawId
 	  }
 	| { readonly kind: "generated"; readonly expr: ScalarExpr }
@@ -119,6 +124,14 @@ export type FillRule =
  * column `x`, the field its step side names, at the column's key `C`.
  */
 export type FillStep<C> = { readonly kind: "one" } | { readonly kind: "value"; readonly x: C }
+
+/** The befores a fold's afters combine, each plane's, in plane order (FillRule `after`). */
+export const foldBefores = (fold: FamilyFold): NonEmptyReadonlyArray<NativeColumn> =>
+	mapNonEmpty(fold.planes, (p) => p.before)
+
+/** What a fold's afters step by at a member (FillRule `after`): one, a count's, or its step field's column. */
+export const foldStep = (fold: FamilyFold): FillStep<NativeColumn> =>
+	fold.step.kind === "value" ? { kind: "value", x: fieldColumn(fold.step.field) } : { kind: "one" }
 
 /**
  * When a write fills a column of its row, in its row's stages (the module's header): on entering the row; once the walk
@@ -169,10 +182,14 @@ export interface FillLayout {
 	readonly owns: ReadonlyArray<Family>
 }
 
-/** A schema's fill order: its families, and every layout of every relation a family reaches, by `layoutKey`. */
+/**
+ * A schema's fill order: its families, every layout of every relation a family reaches, by `layoutKey`, and where each
+ * family's edits draw its groups (`GroupStart`), by family key, decided once with the layouts (`groupStarts`).
+ */
 export interface FillOrder {
 	readonly families: ReadonlyArray<Family>
 	readonly layouts: ReadonlyMap<string, FillLayout>
+	readonly starts: ReadonlyMap<FamilyKey, GroupStart>
 }
 
 /**
@@ -259,7 +276,10 @@ const drawsFor =
  * a group whole draws each of them again (runtime/write/bind.ts freshOwners), and an edit of a mutable owner's group
  * re-reads them (`groupStartOf`).
  */
-export const groupWritten = (fill: FillOrder, family: Family): ReadonlySet<ColumnKey> => {
+export const groupWritten = (
+	fill: Pick<FillOrder, "layouts">,
+	family: Family
+): ReadonlySet<ColumnKey> => {
 	const own = drawsFor(family)
 	/** The owner's columns at every position of the owner's, each of which lays its counts and its generated fields out
 	 * alike. */
@@ -286,18 +306,27 @@ export const groupWritten = (fill: FillOrder, family: Family): ReadonlySet<Colum
 }
 
 /**
- * Where `family`'s edits draw its groups of `relation`, its member (`GroupStart`), by the fill order: an immutable
- * owner's from their kept counts, its family fixed when its owner is inserted; a mutable owner's whole where it has a
- * settled copy, a sequence's as a counted family's, else from their kept counts.
+ * Where each of `families`' edits draw its groups (`GroupStart`), by family key, from its member's layout among
+ * `layouts`: an immutable owner's from their kept counts, its family fixed when its owner is inserted; a mutable
+ * owner's whole where it has a settled copy, a sequence's as a counted family's, else from their kept counts. The fill
+ * analysis decides it once (analysis/theory/fill.ts fillOrder); every edit reads it (`groupStartOf`).
  */
-export const groupStartOf = (fill: FillOrder, relation: string, family: Family): GroupStart => {
+export const groupStarts = (
+	families: ReadonlyArray<Family>,
+	layouts: FillOrder["layouts"]
+): ReadonlyMap<FamilyKey, GroupStart> =>
+	new Map(families.map((f) => [familyKey(f.id), startOf(layouts, f)]))
+
+/** Where the edits of `family`, of its member's layout among `layouts`, draw its groups (`groupStarts`). */
+const startOf = (layouts: FillOrder["layouts"], family: Family): GroupStart => {
 	if (!family.owner.mutable) {
 		return { kind: "kept" }
 	}
 	const own = drawsFor(family)
-	const written = groupWritten(fill, family)
+	const written = groupWritten({ layouts }, family)
+	const relation = family.member.name
 	const columns = defined(
-		fill.layouts.get(layoutKey(relation, { kind: "member", family })),
+		layouts.get(layoutKey(relation, { kind: "member", family })),
 		`the fill layout of ${relation} as a member of ${family.id.owner}.${family.id.count}`
 	).columns
 	const settled = [
@@ -311,3 +340,10 @@ export const groupStartOf = (fill: FillOrder, relation: string, family: Family):
 	]
 	return isNonEmpty(settled) ? { kind: "whole", settled } : { kind: "kept" }
 }
+
+/** Where `family`'s edits draw its groups, as the fill order decided it (`FillOrder.starts`). */
+export const groupStartOf = (fill: FillOrder, family: Family): GroupStart =>
+	defined(
+		fill.starts.get(familyKey(family.id)),
+		`the group start of ${family.id.owner}.${family.id.count}, a family of the fill order`
+	)

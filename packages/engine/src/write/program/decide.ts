@@ -21,6 +21,8 @@ import {
 	type FillPosition,
 	type FillRule,
 	familyDrawn,
+	foldBefores,
+	foldStep,
 	groupWritten,
 	layoutKey
 } from "#compiler/ir/fill.ts"
@@ -485,16 +487,17 @@ const ruleData = (rule: FillRule): FillRuleData => {
 				to: columnKey(rule.to),
 				base: rule.base
 			}
-		case "after":
+		case "after": {
+			const step = foldStep(rule.fold)
 			return {
 				kind: "after",
 				family: rule.family.id,
 				fold: { monoid: rule.fold.monoid, where: rule.fold.where.map(predicateTable) },
 				plane: rule.plane,
-				befores: rule.befores.map(columnKey),
-				step:
-					rule.step.kind === "one" ? { kind: "one" } : { kind: "value", x: columnKey(rule.step.x) }
+				befores: foldBefores(rule.fold).map(columnKey),
+				step: step.kind === "one" ? step : { kind: "value", x: columnKey(step.x) }
 			}
+		}
 		case "generated":
 			return { kind: "generated", expr: predicateTable(rule.expr) }
 	}

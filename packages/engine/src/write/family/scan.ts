@@ -40,7 +40,7 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { type OperatorNames, typedEq } from "#compiler/ir/compare.ts"
 import { columnReads, fieldReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Family, FamilyFold } from "#compiler/ir/family.ts"
-import type { FillColumn } from "#compiler/ir/fill.ts"
+import { type FillColumn, foldBefores, foldStep } from "#compiler/ir/fill.ts"
 import {
 	type ColumnKey,
 	columnKey,
@@ -669,7 +669,8 @@ const columnOf = (
 		}
 		case "after": {
 			const plane = rule.plane
-			const own = defined(rule.befores[plane], `the before of plane ${plane}`)
+			const befores = foldBefores(rule.fold)
+			const own = defined(befores[plane], `the before of plane ${plane}`)
 			const pred = spec.drawn.find((d) => columnKey(d.column) === columnKey(own))
 			if (pred?.rule.kind !== "predecessor" || columnKey(pred.rule.to) !== columnKey(c.column)) {
 				defect(
@@ -682,14 +683,10 @@ const columnOf = (
 			)
 			const monoid = monoidSpecs[rule.fold.monoid]
 			const accumulates = defined(monoid.planes[plane], `the ${monoid.name} fold's plane ${plane}`)
-			const step: CombineStep<Expr> =
-				rule.step.kind === "one"
-					? { kind: "one" }
-					: { kind: "value", expr: value(columnKey(rule.step.x)) }
 			const delta = deltaOf(
 				accumulates,
-				step,
-				() => value(columnKey(defined(rule.befores[0], "the first plane's before"))),
+				combineStep(rule.fold, value),
+				() => value(columnKey(befores[0])),
 				sqlCombine
 			)
 			const selected = selection(lowering, rule.fold, value)
@@ -756,10 +753,11 @@ const chainsOf = (spec: ScanSpec): ReadonlyArray<Chain> => {
 				return drawnReads(columnKey(rule.to)).map((to) => ({ to, across: true }))
 			case "after": {
 				const met = monoidSpecs[rule.fold.monoid].planes[rule.plane]?.delta === "met"
+				const step = foldStep(rule.fold)
 				return [
-					...(rule.step.kind === "value" ? [columnKey(rule.step.x)] : []),
+					...(step.kind === "value" ? [columnKey(step.x)] : []),
 					...fieldReads(rule.fold.where).map((name) => fieldColumnKey({ name })),
-					...(met ? [columnKey(defined(rule.befores[0], "a fold's first before"))] : [])
+					...(met ? [columnKey(foldBefores(rule.fold)[0])] : [])
 				].flatMap((k) => drawnReads(k).map((to) => ({ to, across: false })))
 			}
 			case "given":
@@ -880,6 +878,12 @@ const chainsOf = (spec: ScanSpec): ReadonlyArray<Chain> => {
 	})
 }
 
+/** What a fold's afters step by at a member, as SQL over the row `value` reads (ir/fill.ts foldStep). */
+const combineStep = (fold: FamilyFold, value: (key: ColumnKey) => Expr): CombineStep<Expr> => {
+	const step = foldStep(fold)
+	return step.kind === "one" ? step : { kind: "value", expr: value(columnKey(step.x)) }
+}
+
 /**
  * A fold plane's after at one member, as a chain draws it: `combine(befores, x)` where the fold's selection holds and
  * its before elsewhere, in exact arithmetic where its operation sums a value (ir/monoid.ts accumulations), as the fold's
@@ -887,7 +891,7 @@ const chainsOf = (spec: ScanSpec): ReadonlyArray<Chain> => {
  */
 const steppedAfter = (
 	fold: FamilyFold,
-	plane: 0 | 1,
+	plane: number,
 	befores: NonEmptyReadonlyArray<Expr>,
 	step: CombineStep<Expr>,
 	selected: Expr | undefined
@@ -981,13 +985,8 @@ const chainLayer = (
 						return steppedAfter(
 							rule.fold,
 							rule.plane,
-							mapNonEmpty(
-								[defined(rule.befores[0], "a fold's first before"), ...rule.befores.slice(1)],
-								(b) => value(columnKey(b))
-							),
-							rule.step.kind === "one"
-								? { kind: "one" }
-								: { kind: "value", expr: value(columnKey(rule.step.x)) },
+							mapNonEmpty(foldBefores(rule.fold), (b) => value(columnKey(b))),
+							combineStep(rule.fold, value),
 							selection(lowering, rule.fold, value)
 						)
 					case "given":

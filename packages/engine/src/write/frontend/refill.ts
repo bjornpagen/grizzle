@@ -137,7 +137,7 @@ const memberWay = (
 		return further.length === 0 &&
 			familyKey(hop.family.id) === familyKey(f.id) &&
 			reader.kind !== "owner" &&
-			groupStartOf(fill, f.member.name, f).kind === "whole"
+			groupStartOf(fill, f).kind === "whole"
 			? recount
 			: undefined
 	}

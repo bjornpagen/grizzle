@@ -220,7 +220,7 @@ export const theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsGeneratedFi
 			},
 			{
 				file: "packages/engine/src/write/frontend/refill.ts",
-				original: '\t\t\tgroupStartOf(fill, f.member.name, f).kind === "whole"',
+				original: '\t\t\tgroupStartOf(fill, f).kind === "whole"',
 				replacement: "\t\t\tfalse",
 				why: "An append's recount of a mutable owner, carried along its own family's owner axis into a copy that family's own fold steps, is refused as before (StaleDerivedRead, edit), though the family's additions draw it whole: the kept case of 2026-11-20, the instance's insert of R1 beside its counted members R2, is refused."
 			},

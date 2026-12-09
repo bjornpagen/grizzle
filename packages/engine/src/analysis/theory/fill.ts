@@ -74,6 +74,9 @@ import {
 	type FillRule,
 	type FillStage,
 	type FillWriter,
+	foldBefores,
+	foldStep,
+	groupStarts,
 	layoutKey
 } from "#compiler/ir/fill.ts"
 import {
@@ -194,12 +197,14 @@ const readsOfRule = (relation: LawRelation, rule: FillRule): ReadonlyArray<Nativ
 	switch (rule.kind) {
 		case "self":
 			return [rule.to]
-		case "after":
+		case "after": {
+			const step = foldStep(rule.fold)
 			return [
-				...rule.befores,
-				...(rule.step.kind === "value" ? [rule.step.x] : []),
+				...foldBefores(rule.fold),
+				...(step.kind === "value" ? [step.x] : []),
 				...rule.fold.where.flatMap((w) => fieldReads([w]).map((name) => readColumn(relation, name)))
 			]
+		}
 		case "generated":
 			return fieldReads([rule.expr]).map((name) => readColumn(relation, name))
 		case "given":
@@ -337,7 +342,6 @@ const entriesAt = (
 		)
 	}
 	for (const fold of f.folds) {
-		const befores = fold.planes.map((p) => p.before)
 		for (const [p, plane] of fold.planes.entries()) {
 			set(
 				plane.after,
@@ -346,12 +350,7 @@ const entriesAt = (
 					kind: "after",
 					family: f,
 					fold,
-					plane: p === 0 ? 0 : 1,
-					befores,
-					step:
-						fold.step.kind === "value"
-							? { kind: "value", x: fieldColumn(fold.step.field) }
-							: { kind: "one" },
+					plane: p,
 					law: pairLaw(f, "predecessor", plane.before, plane.after)
 				},
 				writer
@@ -928,5 +927,5 @@ export const fillOrder = (
 			)
 		)
 	}
-	return Result.ok(Object.freeze({ families, layouts }))
+	return Result.ok(Object.freeze({ families, layouts, starts: groupStarts(families, layouts) }))
 }

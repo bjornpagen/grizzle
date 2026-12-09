@@ -9,8 +9,12 @@
  * its holding reference), predecessor (each member to the one before it, whose successor it is) and last (the owner to
  * its last member, which no member follows). A containment of an axis's shape rides it, its pairs joining the axis's,
  * so a family adds one foreign key per axis whatever its laws, and one more where its owner axis carries copies, which
- * cascades them. No member holds a value of its owner that an edit of its family changes: an append writes its owner's
- * row, its appended members' and the one member it follows, whatever the length of its group.
+ * cascades them. Where its edits draw its groups is a fact of its fill (ir/fill.ts GroupStart): from each group's kept
+ * count where no member holds a value of its owner that an edit of the family changes, an append then writing its
+ * owner's row, its appended members' and the one member it follows, whatever the length of its group; whole, from slot
+ * 0, where the family has a settled copy, a copy along its own owner axis of an owner column every edit of a group
+ * changes (its count, a last copy or a generated field over one), each stored member of an edited group drawn again
+ * and updated in place, at the cost of the group's length.
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { FamilyName } from "#compiler/core/causes.ts"
