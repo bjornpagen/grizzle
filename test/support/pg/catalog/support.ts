@@ -235,6 +235,7 @@ export const catalogLowering = (
 ): Lowering & { readonly last: () => CatalogResult } => {
 	const results: Array<CatalogResult> = []
 	return {
+		kind: "lowering",
 		name: "catalog",
 		last: () => defined(results.at(-1), "a catalog rewrite ran"),
 		lower: ({ case: c, names }) =>

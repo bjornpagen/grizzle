@@ -63,6 +63,7 @@ export const structure = property.explore(structureSpace, {
 					Effect.gen(function* () {
 						const chosen: Array<Offered> = []
 						const lowering: Lowering = {
+							kind: "lowering",
 							name: planted,
 							lower: (input) =>
 								Result.map(conservative.lower(input), (program) => {

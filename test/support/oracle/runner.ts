@@ -164,21 +164,21 @@ export interface LoweringInput {
  * program as the oracles send it (shapes/index.ts PartedStatement), every placeholder a declared parameter's.
  */
 export interface Lowering {
+	readonly kind: "lowering"
 	readonly name: string
 	readonly lower: (input: LoweringInput) => Engine.Result<PartedStatement, CompileError>
 }
 
-/** The right side of a comparison: another Lowering, or the reference evaluator. */
+/** The reference evaluator as a side of a comparison. */
 interface ReferenceSide {
+	readonly kind: "reference"
 	readonly name: "reference"
-	readonly reference: true
 }
 
+/** The right side of a comparison: another Lowering, or the reference evaluator, told apart by kind. */
 export type RunnerSide = Lowering | ReferenceSide
 
-export const reference: ReferenceSide = { name: "reference", reference: true }
-
-const isReference = (side: RunnerSide): side is ReferenceSide => "reference" in side
+export const reference: ReferenceSide = { kind: "reference", name: "reference" }
 
 /**
  * The oracle baseline's program: deduplication at every set boundary, no certificate, a statement per delivered
@@ -220,6 +220,7 @@ export const sentConservative = (
 
 /** The oracle baseline (conservativeProgram), sent as one statement (sentConservative). */
 export const conservative: Lowering = {
+	kind: "lowering",
 	name: "conservative",
 	lower: (input) => Engine.flatMap(conservativeProgram(input), sentConservative)
 }
@@ -866,23 +867,16 @@ interface ActiveCase {
 	readonly right: RightSide
 }
 
-/** The case `input` drawn under `perturbation`, as both sides run it against `right` (ActiveCase). */
-const activeCase = (
+/**
+ * The case `input` drawn under `perturbation` against the reference, `multiplied` its facts repeated by the
+ * perturbation's multiplier: the reference's statements of it, or of the case as generated, the multiplier 1, when the
+ * scaled reference refused it.
+ */
+const referenceCase = (
 	input: QueryCase,
-	perturbation: Perturbation,
-	right: RunnerSide
+	multiplied: QueryCase,
+	perturbation: Perturbation
 ): Effect.Effect<ActiveCase, OracleFailure> => {
-	const multiplied: QueryCase = {
-		...input,
-		facts: multiplyFacts(input.schema, input.facts, perturbation.multiplier)
-	}
-	if (!isReference(right)) {
-		return Effect.succeed({
-			case: multiplied,
-			perturbation,
-			right: { kind: "lowering", lowering: right }
-		})
-	}
 	const stated = referenceStatements(multiplied, perturbation.multiplier)
 	if (Result.isSuccess(stated)) {
 		return Effect.succeed({
@@ -906,6 +900,28 @@ const activeCase = (
 					})
 				})
 			)
+	}
+}
+
+/** The case `input` drawn under `perturbation`, as both sides run it against `right` (ActiveCase). */
+const activeCase = (
+	input: QueryCase,
+	perturbation: Perturbation,
+	right: RunnerSide
+): Effect.Effect<ActiveCase, OracleFailure> => {
+	const multiplied: QueryCase = {
+		...input,
+		facts: multiplyFacts(input.schema, input.facts, perturbation.multiplier)
+	}
+	switch (right.kind) {
+		case "lowering":
+			return Effect.succeed({
+				case: multiplied,
+				perturbation,
+				right: { kind: "lowering", lowering: right }
+			})
+		case "reference":
+			return referenceCase(input, multiplied, perturbation)
 	}
 }
 

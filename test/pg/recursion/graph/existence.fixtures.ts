@@ -164,6 +164,7 @@ const optimized = (c: QueryCase, names: PhysicalNames, context: TemplateContext)
 	lowerAligned(logicalOf(c), "query", { binding: costChosen, names, context, catalog })
 
 export const optimizedIn = (context: TemplateContext): Lowering => ({
+	kind: "lowering",
 	name: `optimized (${context})`,
 	lower: ({ case: c, names }) => optimized(c, names, context)
 })

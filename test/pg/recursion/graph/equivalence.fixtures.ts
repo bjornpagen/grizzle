@@ -278,6 +278,7 @@ export const agreeOn = (population: Population) =>
  * its first root and the same answer through a bounded recursive relation as its second.
  */
 export const optimizedAt = (note: Note, which: 0 | 1): Lowering => ({
+	kind: "lowering",
 	name: which === 0 ? "optimized joins" : "optimized recursive CTE",
 	lower: ({ case: c, names }) => {
 		const root = c.query.dag.roots[which]

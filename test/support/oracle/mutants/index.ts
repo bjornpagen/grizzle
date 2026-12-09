@@ -18,6 +18,7 @@ import {
  * The conservative lowering with the mutant applied to its statements.
  */
 export const mutantLowering = (mutant: Mutant): Lowering => ({
+	kind: "lowering",
 	name: `mutant ${mutant.id}`,
 	lower: (input) =>
 		Result.flatMap(conservativeProgram(input), (program) =>

@@ -336,6 +336,7 @@ export const logicalOf = (c: QueryCase): LogicalQuery => ({
 
 /** The optimized lowering of a case in an evidence context, each program's features handed to `note`. */
 export const optimizedLoweringWith = (note: Note, context: TemplateContext): Lowering => ({
+	kind: "lowering",
 	name: `optimized (${context})`,
 	lower: ({ case: c, names }) =>
 		Result.map(

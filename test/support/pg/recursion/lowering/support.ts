@@ -96,6 +96,7 @@ export const lowerCase = (
  *   it when two routes reach one state.
  */
 export const optimizedLowering = (name: string): Lowering => ({
+	kind: "lowering",
 	name,
 	lower: ({ case: c, names }) => lowerCase(c, names)
 })
@@ -220,6 +221,7 @@ export const feedbackUnionAll = (
 }
 
 export const optimizedFeedbackUnionAll: Lowering = {
+	kind: "lowering",
 	name: "mutant optimized feedback UNION ALL",
 	lower: ({ case: c, names }) =>
 		Result.flatMap(lowerCase(c, names), (p) => Result.map(feedbackUnionAll(p), (m) => m.program))

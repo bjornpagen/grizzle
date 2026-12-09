@@ -118,6 +118,7 @@ export const recursiveEquivalence = <C extends RecursiveCase>(
 
 /** The conservative lowering of another root of the case's DAG. */
 const atRoot = (name: string, root: (c: QueryCase) => RelNode): Lowering => ({
+	kind: "lowering",
 	name,
 	lower: ({ case: c, names }) =>
 		Result.flatMap(
@@ -226,6 +227,7 @@ const recursionMutant = (
  * only caught when equal states arrive in different iterations (acyclic closures).
  */
 export const feedbackUnionAllMutant: Lowering = {
+	kind: "lowering",
 	name: "mutant feedback UNION ALL",
 	lower: (input) =>
 		Result.flatMap(conservativeProgram(input), (p) =>
@@ -240,6 +242,7 @@ export const feedbackUnionAllMutant: Lowering = {
  * transition were already unique because each edge relation has a key.
  */
 export const bagRecursion: Lowering = {
+	kind: "lowering",
 	name: "mutant bag recursion",
 	lower: (input) =>
 		Result.flatMap(conservativeProgram(input), (p) =>
@@ -266,6 +269,7 @@ export const forCase = <C>(lowering: CaseLowering<C>, c: C): Lowering =>
 export const rebuiltAs =
 	(mutation: RecursionMutation) =>
 	(c: RecursiveCase): Lowering => ({
+		kind: "lowering",
 		name: `mutant ${mutation}`,
 		lower: ({ names }) => {
 			const source = c.source
