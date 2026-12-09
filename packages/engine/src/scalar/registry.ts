@@ -225,7 +225,7 @@ const owned = new WeakSet<object>()
  * Freezes `target` with its members, registers it as an owned descriptor, and returns it. `target` is an object or,
  * for a value-and-callable descriptor (numeric, whose call is numeric(p, s)), a function. Every member is non-writable;
  * the public ones, the column among them, are enumerable, and the internal desc and scalar are not enumerated. A caller
- * leaves an absent optional member out of `members`. Only defineField reaches it, so every owned descriptor was
+ * leaves an absent optional member out of `members`. Only defineFieldWith reaches it, so every owned descriptor was
  * decoded and checked.
  *
  * Object.assign gives the result its type, the target with the members and the internal forms; the properties are
@@ -304,10 +304,24 @@ export const defineField = <
 	members: M,
 	loc: SourceLoc,
 	env: ScalarEnv
+): T & M & Descriptor<Sql> => defineFieldWith<T, Sql, M>(target, sql, desc, () => members, loc, env)
+
+/**
+ * defineField of a descriptor whose members are made of its internal forms, its SQL type, its frozen Description and
+ * its ScalarType, read before the descriptor is defined: a variant's make types the value it makes by them
+ * (schema/variant.ts variantField), so no member reads the descriptor it is a member of.
+ */
+export const defineFieldWith = <T extends object, Sql extends SqlTag, M extends DescriptorMembers>(
+	target: T,
+	sql: Sql,
+	desc: FieldDesc,
+	members: (forms: Omit<Described<Sql>, "column">) => M,
+	loc: SourceLoc,
+	env: ScalarEnv
 ): T & M & Descriptor<Sql> => {
 	const frozen = deepFreeze(desc)
-	const scalar = orThrow(scalarTypeOf(frozen, env, loc))
-	return defineDescriptor(target, { sql, desc: frozen, scalar: scalar }, members)
+	const forms = { sql, desc: frozen, scalar: orThrow(scalarTypeOf(frozen, env, loc)) }
+	return defineDescriptor(target, forms, members(forms))
 }
 
 export const isOwnedDescriptor = (value: unknown): value is Described =>

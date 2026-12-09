@@ -3,8 +3,9 @@
  * schema (bench/compile/schema.ts), shaped as a downstream grammar is, at half, one and twice a scale, every count of
  * which doubles from each to the next, the compile (the checked schema, the theory and the law model lawsOf reads, and
  * the installation) makes no more than 2.1 times the calls at twice the schema in each
- * module whose work for a relation once scanned the whole schema: the schema's builders make no more than 2.1 times the calls in public/fields.ts, whose closed id over a roster copied the
- * roster's handles it holds for each field, though it restricted none (closedId); and the installation makes no more than
+ * module whose work for a relation once scanned the whole schema: the schema's builders make no more than 2.1 times the
+ * calls in scalar/closed-id.ts, whose closed id over a roster once copied the roster's handles it holds for each field,
+ * though it restricted none (closedIdField); and the installation makes no more than
  * 2.1 times the calls in ir/cells.ts and core/hex.ts, which encode its closed relations' constants: a constant once
  * held a cell for every point of its key space, the product of its key's rosters, so its encoding wrote and its hex
  * spelled every cell (ir/cells.ts literalOf, core/hex.ts setBit), where it now holds its rows alone. Those two are held
@@ -39,7 +40,7 @@ type ScaleFeature = "the base scale" | "twice the base"
 
 /** The modules whose per-relation work the property counts, each by its path in the repository. */
 const counted = {
-	fields: "packages/engine/src/public/fields.ts",
+	closedId: "packages/engine/src/scalar/closed-id.ts",
 	cells: "packages/engine/src/ir/cells.ts",
 	hex: "packages/engine/src/core/hex.ts"
 } as const
@@ -58,9 +59,9 @@ const scaleAt = (base: number, factor: number): Scale => ({
 /** The calls the installation's compile of the generated schema at `scale` makes in each counted module. */
 const callsAt = (scale: Scale) =>
 	Effect.gen(function* () {
-		const [built, fields] = yield* everyCallCount(
+		const [built, closedIds] = yield* everyCallCount(
 			Effect.sync(() => generatedSchema(scale)),
-			(file) => file === counted.fields
+			(file) => file === counted.closedId
 		)
 		const owned = succeeded(ownedInput(built), "the generated schema owns")
 		const [, counts] = yield* everyCallCount(
@@ -88,7 +89,7 @@ const callsAt = (scale: Scale) =>
 				(n, [, k]) => n + k
 			)
 		return {
-			fields: Arr.reduce([...fields.values()], 0, (n, k) => n + k),
+			closedId: Arr.reduce([...closedIds.values()], 0, (n, k) => n + k),
 			cells: callsIn(counted.cells),
 			hex: callsIn(counted.hex)
 		}
@@ -107,7 +108,7 @@ export const theInstallationsCompileDoesPerRelationWorkLinearInTheSchema = prope
 				const [half, once, twice] = yield* Effect.forEach([0.5, 1, 2], (factor) =>
 					callsAt(scaleAt(base, factor))
 				)
-				for (const module of ["fields"] as const) {
+				for (const module of ["closedId"] as const) {
 					const at = (calls: typeof once) => defined(calls, "a scale's calls")[module]
 					assert.ok(
 						at(once) <= 2.1 * at(half) && at(twice) <= 2.1 * at(once),
@@ -136,11 +137,10 @@ export const theInstallationsCompileDoesPerRelationWorkLinearInTheSchema = prope
 				why: "A constant's cells are written by a scan of every point of its key space, the product of its key's rosters: ir/cells.ts's calls grow with the square of the schema, and the property fails."
 			},
 			{
-				file: "packages/engine/src/public/fields.ts",
-				original:
-					"\t\t\t\tholdsEvery(roster.handles) ? roster.handles : roster.handles.filter(holds)\n",
-				replacement: "\t\t\t\troster.handles.filter(holds)\n",
-				why: "Each closed id over a roster copies the roster's handles it holds, though it restricts none: the builders' calls in public/fields.ts grow with the fields times the handles, the square of the schema, and the property fails."
+				file: "packages/engine/src/scalar/closed-id.ts",
+				original: "parts.only ?? parts.roster.handles",
+				replacement: "parts.only ?? parts.roster.handles.filter((handle) => handle.length > 0)",
+				why: "Each closed id over a roster copies the roster's handles it holds, though it restricts none: the builders' calls in scalar/closed-id.ts grow with the fields times the handles, the square of the schema, and the property fails."
 			}
 		]
 	}

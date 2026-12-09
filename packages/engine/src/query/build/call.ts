@@ -636,35 +636,35 @@ export const seriesRows = (low: unknown, high: unknown): Built & Headed<typeof s
 }
 
 /**
- * V.arm(value, handle): the fields of the arm `handle` of a value of the variant `variant`, a source a rule matches as it
- * matches a call's rows: one fact of the arm's fields, each at its own type and carried by its own descriptor
- * (`carriers`), where the value's tag is that arm, none where it is another (ir/rel.ts CallFunction `arm`), so a rule
- * that matches it keeps only the bindings whose value holds that arm, its fields bound as columns. `value` is a term,
- * a parameter or a JavaScript value, as a call's value argument is (`valueArgument`), which the checker holds to the
- * variant. An arm of no field is refused: its tag is compared instead (V.tag).
+ * V.arm(value, handle): the fields of the arm `arm` of a value of the variant `variant`, a source a rule matches as it
+ * matches a call's rows: one fact of the arm's fields, each at its own type and carried by its own descriptor, as the
+ * variant's admission read them (schema/variant.ts readArms), where the value's tag is that arm, none where it is
+ * another (ir/rel.ts CallFunction `arm`), so a rule that matches it keeps only the bindings whose value holds that arm,
+ * its fields bound as columns. `value` is a term, a parameter or a JavaScript value, as a call's value argument is
+ * (`valueArgument`), which the checker holds to the variant. An arm of no field is refused: its tag is compared instead
+ * (V.tag).
  */
-export const armRows = <C extends Carriers>(
+export const armRows = <C extends Readonly<Record<string, Described>>>(
 	variant: FieldDesc,
-	handle: string,
-	fields: ReadonlyArray<readonly [string, Described]>,
-	carriers: C,
+	arm: { readonly handle: string; readonly fields: C },
 	value: unknown,
 	label: string
 ): Built & Headed<C> => {
+	const fields = Object.entries(arm.fields)
 	if (fields.length === 0) {
 		throw malformed(
 			label,
-			`an arm with a field; arm ${handle} holds none: compare its tag instead, V.tag`
+			`an arm with a field; arm ${arm.handle} holds none: compare its tag instead, V.tag`
 		)
 	}
 	return callSourceValue(
-		{ kind: "arm", variant, handle, value: valueArgument(value, `${label} value`) },
+		{ kind: "arm", variant, handle: arm.handle, value: valueArgument(value, `${label} value`) },
 		heading(
 			fields.map(([name, described]) => [name, typed(described.scalar)] as const),
 			[]
 		),
-		carriers,
+		arm.fields,
 		[],
-		`arm ${handle} of a variant's value`
+		`arm ${arm.handle} of a variant's value`
 	)
 }

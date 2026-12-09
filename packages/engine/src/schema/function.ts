@@ -1,9 +1,6 @@
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { admitHostKey } from "#compiler/core/brand.ts"
-import { orThrow } from "#compiler/core/canonical.ts"
-import type { CompileError } from "#compiler/core/errors.ts"
 import {
 	type DeclaredLanguage,
 	declaredLanguages,
@@ -12,7 +9,6 @@ import {
 	functionNullInputs,
 	functionVolatilities
 } from "#compiler/core/function.ts"
-import { hostRead } from "#compiler/core/host.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { builtMark } from "#compiler/core/phantom.ts"
 import { isList, isPlainRecord } from "#compiler/core/record.ts"
@@ -25,8 +21,7 @@ import {
 	type FunctionDesc,
 	type FunctionTypeDesc,
 	type HeadingDesc,
-	type NamedDesc,
-	type VariantSpellingDesc
+	type NamedDesc
 } from "#compiler/ir/desc.ts"
 import { ownedDomainNames } from "#compiler/scalar/domain.ts"
 import {
@@ -39,7 +34,6 @@ import {
 	requireName
 } from "#compiler/schema/protocol.ts"
 import { valueTypeOf } from "#compiler/schema/relation.ts"
-import { type VariantArmParts, type VariantParts, variantDesc } from "#compiler/schema/variant.ts"
 import type {
 	AnyFunction,
 	AnyRows,
@@ -402,83 +396,5 @@ export const fnBuilder = <
 		},
 		desc,
 		content: undefined
-	})
-}
-
-/**
- * A variant's spellings in a declared function's body (ir/desc.ts VariantSpellingDesc), each a value fn.body takes as
- * a placeholder: `code(handle)`, the code of an arm; `attribute(handle, field)`, the attribute an arm's field's value is;
- * `of(handle, fields)`, a value of an arm, `fields` exactly the arm's, each the SQL text of its value. A handle no arm
- * holds, a field the arm lacks, or a record of fields not exactly the arm's is refused, so no spelling names an attribute
- * or a code the variant does not hold. Its reading of `fields` runs the caller's code at most once (core/host.ts
- * hostRead).
- */
-export const variantSpellings = (
-	parts: VariantParts
-): {
-	readonly code: (handle: unknown) => VariantSpelling
-	readonly attribute: (handle: unknown, field: unknown) => VariantSpelling
-	readonly of: (handle: unknown, fields: unknown) => VariantSpelling
-} => {
-	const variant = variantDesc(parts)
-	const label = `variant ${parts.name}`
-	const armOf = (handle: unknown, what: string): VariantArmParts => {
-		const arm = parts.arms.find((a) => a.handle === handle)
-		if (typeof handle !== "string" || arm === undefined) {
-			throw malformed(
-				`${label} ${what}`,
-				`an arm of the variant: ${parts.arms.map((a) => a.handle).join(", ")}`
-			)
-		}
-		return arm
-	}
-	const fieldNames = (arm: VariantArmParts): string => arm.fields.map(([name]) => name).join(", ")
-	const spelling = (desc: VariantSpellingDesc): VariantSpelling =>
-		ownValue({
-			kind: "spelling",
-			value: { ...builtMark, kind: "spelling" },
-			desc: Object.freeze(desc),
-			content: undefined
-		})
-	return Object.freeze({
-		code: (handle: unknown) =>
-			spelling({ kind: "code", variant, handle: armOf(handle, "code").handle }),
-		attribute: (handle: unknown, field: unknown) => {
-			const arm = armOf(handle, "attribute")
-			if (typeof field !== "string" || !arm.fields.some(([name]) => name === field)) {
-				throw malformed(
-					`${label} attribute`,
-					`a field of the arm ${arm.handle}: ${fieldNames(arm)}`
-				)
-			}
-			return spelling({ kind: "attribute", variant, handle: arm.handle, field })
-		},
-		of: (handle: unknown, fields: unknown) => {
-			const arm = armOf(handle, "of")
-			const refused = (): CompileError =>
-				malformed(
-					`${label} of`,
-					`the SQL text of each field of the arm ${arm.handle}, exactly: ${fieldNames(arm)}`
-				)
-			const read = orThrow(
-				hostRead(
-					refused,
-					(): Result.Result<
-						ReadonlyArray<{ readonly name: string; readonly sql: string }>,
-						CompileError
-					> => {
-						if (
-							!isPlainRecord(fields) ||
-							Object.keys(fields).length !== arm.fields.length ||
-							arm.fields.some(([name]) => typeof fields[name] !== "string")
-						) {
-							return Result.err(refused())
-						}
-						return Result.ok(arm.fields.map(([name]) => ({ name, sql: String(fields[name]) })))
-					}
-				)
-			)
-			return spelling({ kind: "of", variant, handle: arm.handle, fields: read })
-		}
 	})
 }

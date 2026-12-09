@@ -44,7 +44,8 @@ import type {
 	VariantField,
 	WritingTag
 } from "#compiler/types/fields/field.ts"
-import type { AnyRoster, HandleOf } from "#compiler/types/schema/relation.ts"
+import type { AnyClosedRelation, AnyRoster, HandleOf } from "#compiler/types/schema/relation.ts"
+import type { Fin, NaturalFieldOf, SlotField } from "#compiler/types/schema/statements.ts"
 import type { VectorField } from "#compiler/types/vector/vector.ts"
 
 /**
@@ -169,7 +170,7 @@ export type ClosedIdConstructor = <
 	C extends AnyRoster,
 	const Subset extends ClosedSubset<C> | undefined = undefined
 >(
-	roster: C & { readonly handles: ReadonlyArray<HandleOf<C>> },
+	roster: C,
 	subset?: Subset & SubsetStated<C, Subset>
 ) => ClosedIdField<C, SubsetHandles<C, Subset>>
 
@@ -188,7 +189,7 @@ export type VariantConstructor = <
 	const Arms extends VariantArms<C>
 >(
 	name: Name,
-	roster: C & { readonly handles: ReadonlyArray<HandleOf<C>> },
+	roster: C,
 	arms: Arms & ArmsAdmitted<C, Arms>,
 	checks?: ArmChecks<Name, Arms>
 ) => VariantField<Name, C, Arms>
@@ -230,9 +231,7 @@ type SubsetStated<C, Subset> = Subset extends { readonly only: infer H }
 		: unknown
 
 /** A set over a roster: its column reads a bit string into the set of handles its 1 bits' codes name. */
-export type BitConstructor = <C extends AnyRoster>(
-	roster: C & { readonly handles: ReadonlyArray<HandleOf<C>> }
-) => BitField<C>
+export type BitConstructor = <C extends AnyRoster>(roster: C) => BitField<C>
 
 /**
  * drawn(type): a value grizzle draws, a family's index or count or a tree's start or end, of `type`, natural or a
@@ -256,6 +255,20 @@ export type Accumulable<F> = F extends
 	: F extends { readonly sql: StoredOnlySql }
 		? NotStoredOnly<StoredOnlySql>
 		: unknown
+
+/**
+ * slot(type, fin(O, n)): a closed relation's key field of `type`, a closed id, whose codes are fin(O, n)'s slots, O a
+ * closed relation whose key pairs with the key's first fields and n a natural field of it (schema/relation.ts
+ * slotField).
+ */
+export type SlotConstructor = <
+	F extends ClosedIdField<AnyRoster>,
+	O extends AnyClosedRelation,
+	const N extends NaturalFieldOf<O>
+>(
+	type: F,
+	slots: Fin<O, N>
+) => SlotField<F, Fin<O, N>>
 
 /**
  * accumulated(type, start): a field of `type` grizzle fills on the host and PostgreSQL proves, a fold's accumulator or

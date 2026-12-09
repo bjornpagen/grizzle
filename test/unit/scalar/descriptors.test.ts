@@ -14,6 +14,9 @@
  * - closed ids: closedId names the roster, keeps the closed relation and its declared handle order, one identity per
  *   roster and another per name; and every forgery of a closed relation, each named by the one rule it breaks, is
  *   refused.
+ * - a roster's constructors, closedId, a variant and bit: each reads a JavaScript look-alike's handles once, at its
+ *   admission, a closed id's column and a variant's tag's delivering the handles it read; each refuses a forgery by
+ *   the rule it breaks, and an argument past its last, at its own label.
  *
  * Features: as each search names them: the spelling and type outcomes, every kind of sketch, admitted and refused,
  * every wild kind, each forgery; for the typmods, each bound and the integer past it (numeric's precision and scale,
@@ -26,19 +29,23 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { corruptedFeature, drawnFeature, passed, WILD_KINDS } from "@bjornpagen/testing/lsw"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
+import type { Column } from "#compiler/core/decoder.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { trusted } from "#compiler/core/trusted.ts"
 import { vectorMaxDimensions } from "#compiler/ir/carriers.ts"
 import { decodeDesc } from "#compiler/ir/desc.ts"
 import { decodeScalarType } from "#compiler/ir/scalar-shape.ts"
 import { capsOf, Roster, rosterOf, sameScalarType, rangeOf } from "#compiler/ir/scalar.ts"
+import { bit, closedId, int4, variant } from "#compiler/public/fields.ts"
+import { termCarrier } from "#compiler/scalar/compute/term.ts"
 import { admitNumericTypmod } from "#compiler/scalar/pg.ts"
 import { carrierSql, describeField } from "#compiler/scalar/registry.ts"
 import { checkNumericTypmod } from "#compiler/scalar/values/decimal.ts"
 import { vector } from "#compiler/scalar/vector.ts"
 import { admitVectorDimensions } from "#compiler/scalar/vector.ts"
 import { admittedClosedId, closedBuilder } from "#compiler/schema/relation.ts"
-import { succeeded, throwsRefused } from "#test/support/assert.ts"
+import { placeOf, refusalLoc, succeeded, throwsRefused } from "#test/support/assert.ts"
 import { rangeDescriptor } from "#test/support/fixtures/descriptors.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import {
@@ -73,6 +80,10 @@ import {
 	scalarOf,
 	scaleBounds,
 	rangeWidthSpace,
+	type RosterConstructor,
+	rosterCallGen,
+	rosterConstructors,
+	shiftingRoster,
 	type TypeFeature,
 	type TypmodFeature,
 	typePairGen,
@@ -547,3 +558,203 @@ export const closedIdRefusesAnythingThatIsNotAClosedRelation = property.explore(
 		}
 	]
 })
+
+/** The handles a column delivers: a closed id's, none for any other column. */
+const deliveredBy = <A>(column: Column<A> | undefined): ReadonlyArray<A> | undefined =>
+	column?.kind === "code" ? column.handles : undefined
+
+/**
+ * closedId, a variant and bit each read their roster once, at its admission: over a JavaScript look-alike of a closed
+ * relation whose handles read otherwise after their first read, each reads them once, and a closed id's column and a
+ * variant's tag's deliver the handles admitted, every one in the roster's order or the subset's.
+ */
+export const aRostersConstructorsReadItsHandlesOnceAndDeliverTheHandlesItsAdmissionRead =
+	property.explore(rosterCallGen, {
+		needs: {},
+		situations: rosterConstructors satisfies ReadonlyArray<Reached<RosterConstructor>>,
+		check: (_, c: Case<RosterConstructor>) => (call) =>
+			Effect.sync(() => {
+				c.note(call.constructor)
+				const { roster, reads } = shiftingRoster(call.live)
+				const every = Roster.of(
+					parsedName(call.live.name),
+					call.live.order,
+					call.live.handles
+				).handles
+				const first = defined(every[0], "a roster's first handle")
+				/** The handles a variant over the look-alike whose arms name `held` delivers at its tag. */
+				const tagOf = (held: ReadonlyArray<string>) => {
+					const V = variant(
+						"Shifty",
+						roster,
+						trusted<Readonly<Record<string, { readonly value: typeof int4 }>>>(
+							Rec.fromEntries(Arr.map(held, (handle) => [handle, { value: int4 }] as const))
+						)
+					)
+					return deliveredBy(termCarrier(V.tag(V.make(first, { value: 1 })))?.column)
+				}
+				switch (call.constructor) {
+					case "closedId":
+						assert.deepEqual(
+							deliveredBy(closedId(roster).column),
+							every,
+							"a closed id's column delivers every handle its admission read, in the roster's order"
+						)
+						break
+					case "closedId of a subset":
+						assert.deepEqual(
+							deliveredBy(closedId(roster, { only: [first] }).column),
+							[first],
+							"a closed id of a subset's column delivers the subset's handles"
+						)
+						break
+					case "variant":
+						assert.deepEqual(
+							tagOf(every),
+							every,
+							"a variant's tag of every handle delivers every handle its admission read"
+						)
+						break
+					case "variant of a subset":
+						assert.deepEqual(
+							tagOf([first]),
+							[first],
+							"a variant's tag delivers the handles its arms name"
+						)
+						break
+					case "bit":
+						assert.equal(bit(roster).roster, roster, "a set holds the roster it was given")
+						break
+				}
+				assert.equal(
+					reads(),
+					1,
+					"the constructor reads the roster's handles once, at its admission"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the roster of the look-alike's first handles, in its order (Roster.of), the subset's, and one read"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/scalar/closed-id.ts",
+				original: "parts.only ?? parts.roster.handles",
+				replacement: 'parts.only ?? Reflect.get(Object(closed), "handles")',
+				why: "A closed id's column reads the caller's roster's handles again after its admission: a look-alike's later handles, which no admission read."
+			},
+			{
+				file: "packages/engine/src/schema/variant.ts",
+				original:
+					"\t\tparts.arms.length === handles.length ? handles : parts.arms.map((arm) => arm.handle)\n",
+				replacement:
+					'\t\tReflect.get(Object(roster), "handles").filter((handle: string) => parts.arms.some((arm) => arm.handle === handle))\n',
+				why: "A variant's tag column reads the caller's roster's handles again after its admission and keeps those its arms name: a look-alike's later handles, which no admission read."
+			}
+		]
+	})
+
+/** A constructor as a JavaScript caller calls it: each argument as passed, of whatever type. */
+const asCalled = (
+	constructor: (...args: never) => unknown,
+	...args: ReadonlyArray<unknown>
+): unknown => Reflect.apply(constructor, undefined, args)
+
+/**
+ * bit and a variant admit their roster as closedId does, each refusal at its own label, and refuse an argument past
+ * their last: a forgery of a closed relation is refused by the one rule it breaks at `closedId`, `bit` and
+ * `variant(Forged)`; a closed relation is admitted, each descriptor's Description naming it, and with an argument past
+ * the last refused as malformed at the same label.
+ */
+export const everyRostersConstructorAdmitsItsRosterAtItsOwnLabelAndNoArgumentPastItsLast =
+	property.explore(forgedGen, {
+		needs: {},
+		situations: [
+			"live",
+			...Arr.map(forgeries, (f): ForgeryFeature => `wild ${f.rule}`)
+		] satisfies ReadonlyArray<Reached<ForgeryFeature>>,
+		check: (_, c: Case<ForgeryFeature>) => (forged) =>
+			Effect.sync(() => {
+				c.note(corruptedFeature(forged))
+				const arms =
+					forged.kind === "live"
+						? { [defined(forged.value.handles[0], "a roster's handle")]: { value: int4 } }
+						: {}
+				const past = "past the last"
+				const calls: ReadonlyArray<{
+					readonly label: string
+					readonly call: () => unknown
+					readonly past: () => unknown
+				}> = [
+					{
+						label: "closedId",
+						call: () => asCalled(closedId, forged.value, undefined),
+						past: () => asCalled(closedId, forged.value, undefined, past)
+					},
+					{
+						label: "bit",
+						call: () => asCalled(bit, forged.value),
+						past: () => asCalled(bit, forged.value, past)
+					},
+					{
+						label: "variant(Forged)",
+						call: () => asCalled(variant, "Forged", forged.value, arms, undefined),
+						past: () => asCalled(variant, "Forged", forged.value, arms, undefined, past)
+					}
+				]
+				for (const call of calls) {
+					if (forged.kind !== "live") {
+						assert.deepEqual(
+							placeOf(refusalLoc(throwsRefused(call.call, forged.refusal))),
+							{ label: call.label, path: [] },
+							`${call.label} refuses a forgery by the rule it breaks, at its own label`
+						)
+						continue
+					}
+					const desc = descOf(call.call())
+					assert.ok(
+						(desc.kind === "closedId" || desc.kind === "bit" || desc.kind === "variant") &&
+							desc.roster === forged.value.name,
+						`${call.label} admits a closed relation, its Description naming it`
+					)
+					assert.deepEqual(
+						placeOf(refusalLoc(throwsRefused(call.past, "MalformedDescription"))),
+						{ label: call.label, path: [] },
+						`${call.label} refuses an argument past its last as malformed, at its own label`
+					)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the one rule of a closed relation each forgery breaks, refused at the constructor's own label"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/schema/relation.ts",
+				original:
+					'\tif (extra.length > 0) {\n\t\tthrow malformed("bit", "bit(roster): one argument")\n',
+				replacement: '\tif (false) {\n\t\tthrow malformed("bit", "bit(roster): one argument")\n',
+				why: "bit admits an argument past its roster, which a JavaScript caller alone writes, and drops it."
+			},
+			{
+				file: "packages/engine/src/schema/relation.ts",
+				original: '\tconst admitted = closedRosterOf(roster, "bit")\n',
+				replacement: '\tconst admitted = closedRosterOf(roster, "closedId")\n',
+				why: "bit refuses a forged roster under closedId's label, not its own."
+			},
+			{
+				file: "packages/engine/src/schema/variant.ts",
+				original: "\tif (extra.length > 0) {\n",
+				replacement: "\tif (false) {\n",
+				why: "A variant admits an argument past its checks, which a JavaScript caller alone writes, and drops it."
+			},
+			{
+				file: "packages/engine/src/schema/variant.ts",
+				original: "\tconst admitted = closedRosterOf(roster, loc.label)\n",
+				replacement: '\tconst admitted = closedRosterOf(roster, "closedId")\n',
+				why: "A variant refuses a forged roster under closedId's label, not its own."
+			}
+		]
+	})

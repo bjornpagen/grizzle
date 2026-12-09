@@ -1,9 +1,12 @@
-/** What variant-subset.test.ts reads: its roster, its box of arms records and the subset each names. */
+/**
+ * What variant-subset.test.ts reads: its roster, its boxes of arms records, the subset each names, and an arms record
+ * whose arms read otherwise after their first read.
+ */
 
 import { type Gen, int, map, oneOf, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import { trusted } from "#compiler/core/trusted.ts"
-import { type VariantArms, variant, int4 } from "#compiler/public/fields.ts"
+import { type VariantArms, variant, int4, int8 } from "#compiler/public/fields.ts"
 import { closed } from "#compiler/public/schema.ts"
 
 /** The roster's handles, in its order. */
@@ -13,10 +16,10 @@ export const handles = ["p", "q", "r", "s"] as const
 export type Handle = (typeof handles)[number]
 
 /** The roster every case's variant is tagged by. */
-const Mark = closed.ordered("Mark", handles)
+export const Mark = closed.ordered("Mark", handles)
 
 /** A handle of no roster of the case's. */
-const foreign = "t"
+export const foreign = "t"
 
 /**
  * A case: the handles its arms record names, in the order it lists them, each arm one integer field `value`:
@@ -58,3 +61,34 @@ export const variantOf = (listed: ReadonlyArray<string>) => variant("Marked", Ma
 /** The subset a typed listing names, as the specification reads it: its handles in the roster's order. */
 export const namedBy = (listed: ReadonlyArray<Handle>): ReadonlyArray<Handle> =>
 	Arr.filter(handles, (handle) => listed.includes(handle))
+
+/** The box of arms records naming at least one arm: every ordered list of distinct handles of the four, one to all. */
+export const namedListings: Gen<ReadonlyArray<Handle>> = shuffled(handles, {
+	min: 1,
+	max: handles.length
+})
+
+/**
+ * An arms record over `listed` whose every arm a getter hands, its one integer field `value` an int4 at the arm's first
+ * read and an int8 at every read after: a reading of the record after the variant's admission meets other arms than
+ * the ones admitted. `reads` counts the reads of every arm.
+ */
+export const shiftingArms = (
+	listed: ReadonlyArray<Handle>
+): { readonly arms: VariantArms<typeof Mark>; readonly reads: () => number } => {
+	let reads = 0
+	const record: Record<string, unknown> = {}
+	for (const handle of listed) {
+		let read = false
+		Object.defineProperty(record, handle, {
+			enumerable: true,
+			get: () => {
+				reads += 1
+				const first = !read
+				read = true
+				return { value: first ? int4 : int8 }
+			}
+		})
+	}
+	return { arms: trusted<VariantArms<typeof Mark>>(record), reads: () => reads }
+}

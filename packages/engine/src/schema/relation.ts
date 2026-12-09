@@ -55,10 +55,12 @@ import {
 } from "#compiler/ir/scalar.ts"
 import { firstRepeatAt } from "#compiler/ir/shape.ts"
 import {
-	builtRosterParts,
+	builtRoster,
 	type ClosedIdParts,
 	closedIdField,
-	closedIdParts
+	closedIdParts,
+	lookAlikeRoster,
+	type RosterParts
 } from "#compiler/scalar/closed-id.ts"
 import { handleTerm } from "#compiler/scalar/compute/builders.ts"
 import {
@@ -76,6 +78,7 @@ import { drawnTypes, isDrawnType, naturalDescriptor } from "#compiler/scalar/nat
 import {
 	carrierSql,
 	type Described,
+	defineField,
 	describeFieldOrThrow,
 	isOwnedDescriptor,
 	registerWrittenField,
@@ -116,6 +119,7 @@ import type {
 } from "#compiler/types/derived/derived.ts"
 import type {
 	AccumulatedField,
+	BitField,
 	Bits,
 	ClosedIdField,
 	DrawnField,
@@ -952,8 +956,9 @@ export const closedBuilder = <
  * closed.unordered(...)'s, declared, and a derived name's (the package root's derivedName), one builder. The id of every
  * fact is the roster's closed id column, over the caller's handles, which admission read; a fact is the handle under id.
  * `handle(member)` is the member as a typed constant (scalar/compute/builders.ts handleTerm). Its owned entry holds the
- * roster its admitted name and handles type, their digest taken once (ir/scalar.ts Roster), which every closed id over
- * it reads (closedIdOf). A name its naming's rule refuses is refused here, so every built roster types one.
+ * roster its admitted name and handles type, their digest taken once (ir/scalar.ts Roster), which every closed id, set
+ * and variant over it reads (closedRosterOf). A name its naming's rule refuses is refused here, so every built roster
+ * types one.
  */
 export const namedClosedBuilder = <
 	const Name extends string,
@@ -972,7 +977,7 @@ export const namedClosedBuilder = <
 		id: Object.freeze({ column: codeColumn<Handles[number]>(name, handles), sql: carrierSql.code })
 	})
 	const typed = IrRoster.of(declared, order, desc.handles)
-	const parts = builtRosterParts(desc.name, { order, handles: desc.handles }, [], typed)
+	const parts = closedIdParts(builtRoster(desc.name, { order, handles: desc.handles }, typed), [])
 	const value: Roster<Name, readonly [...Handles], Order> = ownValue({
 		kind: "closed",
 		value: {
@@ -991,28 +996,58 @@ export const namedClosedBuilder = <
 }
 
 /**
- * The parts of a closed id over `value` holding the subset `rest` states, the arguments after its roster: none for every
- * handle, or the subset of them a caller states. Its roster is one closed.ordered or closed.unordered built, read off
- * what its build admitted and the roster it typed, or a JavaScript look-alike's, admitted by closedId's own core
- * (scalar/closed-id.ts closedIdParts).
+ * The roster `value` is, admitted for the constructor `label` names, closedId, bit or a variant: one closed.ordered or
+ * closed.unordered built, read off what its build admitted and the roster it typed (scalar/closed-id.ts builtRoster), or
+ * a JavaScript look-alike's, admitted by closedId's own core, its every refusal at `label` (scalar/closed-id.ts
+ * lookAlikeRoster).
  */
-export const closedIdOf = (value: unknown, rest: ReadonlyArray<unknown>): ClosedIdParts => {
+export const closedRosterOf = (value: unknown, label: string): RosterParts => {
 	const built = ownedEntry(value, "closed")
 	return built === undefined
-		? closedIdParts(value, rest)
-		: builtRosterParts(
+		? lookAlikeRoster(value, label)
+		: builtRoster(
 				built.desc.name,
 				{ order: rosterOrderOf(built.desc), handles: built.desc.handles },
-				rest,
 				built.content
 			)
 }
+
+/**
+ * The parts of a closed id over `value` holding the subset `rest` states, the arguments after its roster: none for every
+ * handle, or the subset of them a caller states (closedRosterOf, scalar/closed-id.ts closedIdParts).
+ */
+export const closedIdOf = (value: unknown, rest: ReadonlyArray<unknown>): ClosedIdParts =>
+	closedIdParts(closedRosterOf(value, "closedId"), rest)
 
 /**
  * The descriptor of a closed id over every handle of `value`, for a caller that holds no literal handles: its parts
  * closedIdOf's, its column the admitted roster's handles (scalar/closed-id.ts closedIdField).
  */
 export const admittedClosedId = (value: unknown) => closedIdField(value, closedIdOf(value, []))
+
+/**
+ * bit(roster): a set over the roster `roster` is (closedRosterOf), its column PostgreSQL's bit(n), one bit per code the
+ * roster has minted, read as the set of its codes' handles. `extra` is the arguments after the roster, which a
+ * JavaScript caller alone writes, refused.
+ */
+export const bitField = <C extends AnyRoster>(
+	roster: C,
+	extra: ReadonlyArray<unknown>
+): BitField<C> => {
+	if (extra.length > 0) {
+		throw malformed("bit", "bit(roster): one argument")
+	}
+	const admitted = closedRosterOf(roster, "bit")
+	const closed = admitted.roster.closed
+	return defineField(
+		{},
+		carrierSql.bits,
+		{ kind: "bit", roster: closed },
+		{ roster, column: bitsColumn<Bits<C>>(closed) },
+		SourceLoc(`bit(${closed})`, []),
+		admitted.env
+	)
+}
 
 /**
  * A closed relation's rows as a JavaScript caller wrote them, checked and described, as the facts they state, over its

@@ -164,7 +164,7 @@ export const bindGroups = <A>(
  *   the list under its own name, the one declaration of each name the level's build admitted (`names`, in list order),
  *   after the base's relations for an extension, which holds a name the base declares as the base's:
  *   Declared<Rs> and DeclaredOver<B, Rs> (types/schema/schema.ts).
- * - casesTerm(term): a variant's case analysis (schema/variant.ts variantTerms cases), the conditional over its tag
+ * - casesTerm(term): a variant's case analysis (schema/variant.ts variantField cases), the conditional over its tag
  *   whose every branch is the term its handler returned for that arm, so its values are the branches': each branch's
  *   own term type, Extract<ReturnType<R[keyof R]>, TermBase> (types/fields/field.ts VariantField cases), whose
  *   parameters and origins the branches' phantoms state.

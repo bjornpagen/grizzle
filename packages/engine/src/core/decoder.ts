@@ -146,6 +146,14 @@ export const convertColumn = <A>(conversion: CellConversion): Column<A> =>
 export const codeColumn = <A>(roster: string, handles: ReadonlyArray<A>): Column<A> =>
 	Object.freeze({ kind: "code", roster, handles })
 
+/**
+ * The column of a closed id over roster `roster` that delivers the handles its admission held, `handles`, shared, as
+ * the handles H its builder's type names (scalar/closed-id.ts closedIdField, schema/variant.ts variantField): the one
+ * claim of a closed id's handles, unchecked, which the admission that read them backs.
+ */
+export const heldCodeColumn = <H>(roster: string, handles: ReadonlyArray<string>): Column<H> =>
+	codeColumn(roster, nominal<ReadonlyArray<unknown>, ReadonlyArray<H>>()(handles))
+
 /** A set's column over roster `roster`, whose values are A. */
 export const bitsColumn = <A>(roster: string): Column<A> =>
 	Object.freeze({ ...builtMark, kind: "bits", roster })

@@ -1,17 +1,10 @@
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { hostMintOf, type Marked } from "#compiler/core/brand.ts"
-import { bitsColumn, type Columned, codeColumn } from "#compiler/core/decoder.ts"
-import { SourceLoc } from "#compiler/core/loc.ts"
+import type { Columned } from "#compiler/core/decoder.ts"
 import { armRows } from "#compiler/query/build/call.ts"
 import { bytesDescriptor } from "#compiler/scalar/bytes.ts"
-import {
-	compute,
-	searchDocumentTerm,
-	variantMake,
-	variantDigest,
-	variantTag
-} from "#compiler/scalar/compute/builders.ts"
+import { closedIdField } from "#compiler/scalar/closed-id.ts"
+import { compute, searchDocumentTerm } from "#compiler/scalar/compute/builders.ts"
 import { dateDescriptor } from "#compiler/scalar/date.ts"
 import { domainField } from "#compiler/scalar/domain.ts"
 import { exactIntegerDescriptor, exactMoneyDescriptor } from "#compiler/scalar/exact.ts"
@@ -31,8 +24,6 @@ import {
 	numeric as numericDescriptor
 } from "#compiler/scalar/pg.ts"
 import { rangeField } from "#compiler/scalar/range.ts"
-import { carrierSql, defineField } from "#compiler/scalar/registry.ts"
-import type { Described } from "#compiler/scalar/registry.ts"
 import { searchDescriptor, storedSearchDescriptor } from "#compiler/scalar/search.ts"
 import { sha256Descriptor } from "#compiler/scalar/sha256.ts"
 import { uuidDescriptor } from "#compiler/scalar/uuid.ts"
@@ -41,10 +32,9 @@ import type { Cidr, Inet } from "#compiler/scalar/values/net.ts"
 import type { Sha256 } from "#compiler/scalar/values/sha256.ts"
 import type { Uuid } from "#compiler/scalar/values/uuid.ts"
 import { vector as vectorDescriptor } from "#compiler/scalar/vector.ts"
-import { variantSpellings } from "#compiler/schema/function.ts"
-import { armSource, casesTerm } from "#compiler/schema/record.ts"
 import {
 	accumulatedField,
+	bitField,
 	bitsOf,
 	clockInstant,
 	closedIdOf,
@@ -53,14 +43,7 @@ import {
 	placeDescriptor,
 	slotField
 } from "#compiler/schema/relation.ts"
-import {
-	armChecks,
-	readArms,
-	variantCases,
-	variantDesc,
-	variantField,
-	variantLoc
-} from "#compiler/schema/variant.ts"
+import { variantField } from "#compiler/schema/variant.ts"
 import type { BitApi } from "#compiler/types/compute/compute.ts"
 import type { Scalar } from "#compiler/types/compute/scalar.ts"
 import type {
@@ -87,7 +70,8 @@ import type {
 	KeyApart,
 	OneDomainName,
 	UniqueKey,
-	RangeConstructor
+	RangeConstructor,
+	SlotConstructor
 } from "#compiler/types/fields/constructors.ts"
 
 import type { TextSearchConfiguration } from "#compiler/ir/search.ts"
@@ -120,10 +104,8 @@ import type {
 	RangeWidthOf,
 	SubsetHandles,
 	ArmChecks,
-	ArmHandles,
 	VariantArms,
-	VariantField,
-	VariantValueOf
+	VariantField
 } from "#compiler/types/fields/field.ts"
 import type {
 	AnyClosedRelation,
@@ -390,55 +372,30 @@ export const range: RangeConstructor = <E extends RangeEndpointLike>(
 	rangeField<Infer<E>, RangeWidthOf<Infer<E>>>(endpoint, width, extra)
 
 /**
- * A reference to the roster the admission core admitted, holding the subset of its handles `subset` states or every
- * one, its column the roster's codes read as those literal handles: an unrestricted closed id's the roster's own
- * handles, shared, a restricted one's its subset's, so a field over a roster costs nothing per handle unless it
- * restricts it.
+ * closedId(roster, subset?): a reference to the roster the admission core admitted, holding the subset of its handles
+ * `subset` states or every one, its column the roster's codes read as those literal handles, as the admission held
+ * them: an unrestricted closed id's the admitted roster's own handles, shared, a restricted one's its subset's, so a
+ * field over a roster costs nothing per handle unless it restricts it (scalar/closed-id.ts closedIdField).
  */
 export const closedId: ClosedIdConstructor = <
 	C extends AnyRoster,
 	const Subset extends ClosedSubset<C> | undefined = undefined
 >(
-	roster: C & { readonly handles: ReadonlyArray<HandleOf<C>> },
+	roster: C,
 	subset: Subset | undefined,
 	...extra: ReadonlyArray<never>
-): ClosedIdField<C, SubsetHandles<C, Subset>> => {
-	const parts = closedIdOf(roster, [subset, ...extra])
-	const only = parts.only === undefined ? undefined : new Set<string>(parts.only)
-	/** Whether the closed id holds `handle`: every handle where it holds no subset, else its subset's (readSubset). */
-	const holds = (handle: HandleOf<C>): handle is SubsetHandles<C, Subset> =>
-		only === undefined || only.has(handle)
-	/** Whether the closed id holds every handle of `handles`, its roster's: at once where it holds no subset (readSubset),
-	 * and never where it holds one, which leaves some handle out. */
-	const holdsEvery = (
-		handles: ReadonlyArray<HandleOf<C>>
-	): handles is ReadonlyArray<SubsetHandles<C, Subset>> =>
-		only === undefined || handles.every(holds)
-	return defineField(
-		{},
-		carrierSql.code,
-		parts.desc,
-		{
-			roster,
-			column: codeColumn<SubsetHandles<C, Subset>>(
-				parts.roster.closed,
-				holdsEvery(roster.handles) ? roster.handles : roster.handles.filter(holds)
-			)
-		},
-		parts.loc,
-		parts.env
-	)
-}
+): ClosedIdField<C, SubsetHandles<C, Subset>> =>
+	closedIdField<C, SubsetHandles<C, Subset>>(roster, closedIdOf(roster, [subset, ...extra]))
 
 /**
  * variant(name, roster, arms, checks?): a typed sum, one arm per handle of the subset of `roster`'s handles its arms
  * name, every handle or some, each a record of typed fields; a field of it holds one arm's handle under `tag` and that
- * arm's fields (schema/variant.ts). The roster is a closed relation's, read as closedId reads one, so its codes, which
- * are history, tag the arms, and its tag is a closed id of the arms' handles, as closedId(roster, { only }) is of its
- * subset's: its column delivers those, and the variant's domain's CHECK refuses the code of any other handle. `checks`
- * states at most one predicate per arm with a field, over that arm's fields alone, part of the variant's own type: the
- * variant's domain's CHECK holds it under the arm's code, so every relation holding the variant holds it
- * (schema/variant.ts armChecks).
+ * arm's fields (schema/variant.ts variantField). The roster is a closed relation's, admitted as closedId's is, so its
+ * codes, which are history, tag the arms, and its tag is a closed id of the arms' handles, as closedId(roster, { only })
+ * is of its subset's: its column delivers those, and the variant's domain's CHECK refuses the code of any other handle.
+ * `checks` states at most one predicate per arm with a field, over that arm's fields alone, part of the variant's own
+ * type: the variant's domain's CHECK holds it under the arm's code, so every relation holding the variant holds it. An
+ * arm's source, `V.arm(value, handle)`, is the query builders' (query/build/call.ts armRows), which this binding passes.
  */
 export const variant: VariantConstructor = <
 	const Name extends string,
@@ -446,79 +403,21 @@ export const variant: VariantConstructor = <
 	const Arms extends VariantArms<C>
 >(
 	name: Name,
-	roster: C & { readonly handles: ReadonlyArray<HandleOf<C>> },
+	roster: C,
 	arms: Arms & ArmsAdmitted<C, Arms>,
-	checks: ArmChecks<Name, Arms> | undefined
-): VariantField<Name, C, Arms> => {
-	const loc = variantLoc(name)
-	const closedParts = closedIdOf(roster, [])
-	const stated: Arms = arms
-	const unchecked = { name, roster: closedParts, arms: readArms(arms, closedParts, loc), loc }
-	const parts = { ...unchecked, arms: armChecks(unchecked, arms, checks) }
-	const named = new Set<string>(parts.arms.map((arm) => arm.handle))
-	/** Whether the variant holds `handle`: an arm names it (schema/variant.ts readArms). */
-	const holds = (handle: HandleOf<C>): handle is ArmHandles<C, Arms> => named.has(handle)
-	const tagColumn = codeColumn<ArmHandles<C, Arms>>(
-		closedParts.roster.closed,
-		roster.handles.filter(holds)
-	)
-	const cases = variantCases(parts, arms, tagColumn)
-	const spellings = variantSpellings(parts)
-	/** The descriptor make names as its type, made below: a make runs only once the descriptor is made. */
-	const self: { descriptor: VariantField<Name, C, Arms> | undefined } = { descriptor: undefined }
-	const terms: Pick<
-		VariantField<Name, C, Arms>,
-		"tag" | "digest" | "make" | "cases" | "code" | "attribute" | "of" | "arm"
-	> = {
-		arm: (value, handle) => {
-			const arm = defined(
-				parts.arms.find((a) => a.handle === handle),
-				`an arm ${handle} of variant ${name}`
-			)
-			const carriers: { readonly [field: string]: Described } = Object.freeze(
-				Object.fromEntries(arm.fields)
-			)
-			return armSource(
-				armRows(variantDesc(parts), arm.handle, arm.fields, carriers, value, `variant ${name}.arm`)
-			)
-		},
-		code: (handle) => spellings.code(handle),
-		attribute: (handle, field) => spellings.attribute(handle, field),
-		of: (handle, fields) => spellings.of(handle, fields),
-		tag: (value) => variantTag(value, tagColumn),
-		digest: (value) => variantDigest(value),
-		make: (handle, fields) =>
-			variantMake(defined(self.descriptor, "a variant's descriptor, made"), handle, fields),
-		cases: (value, handlers) => casesTerm(cases(value, handlers))
-	}
-	const descriptor = variantField<
-		VariantValueOf<Arms>,
-		{ name: Name; roster: C; arms: Arms } & Pick<
-			VariantField<Name, C, Arms>,
-			"tag" | "digest" | "make" | "cases" | "code" | "attribute" | "of" | "arm"
-		>
-	>(parts, { name, roster, arms: stated, ...terms })
-	self.descriptor = descriptor
-	return descriptor
-}
+	checks: ArmChecks<Name, Arms> | undefined,
+	...extra: ReadonlyArray<never>
+): VariantField<Name, C, Arms> =>
+	variantField<Name, C, Arms>(name, roster, arms, checks, extra, armRows)
 
 /**
  * bit(roster): a set over the roster the admission core admitted, its column PostgreSQL's bit(n), one bit per code the
- * roster has minted, read as the set of its codes' handles.
+ * roster has minted, read as the set of its codes' handles (schema/relation.ts bitField).
  */
 export const bit: BitConstructor = <C extends AnyRoster>(
-	roster: C & { readonly handles: ReadonlyArray<HandleOf<C>> }
-): BitField<C> => {
-	const parts = closedIdOf(roster, [])
-	return defineField(
-		{},
-		carrierSql.bits,
-		{ kind: "bit", roster: parts.roster.closed },
-		{ roster, column: bitsColumn<BitsValue<C>>(parts.roster.closed) },
-		SourceLoc(`bit(${parts.roster.closed})`, []),
-		parts.env
-	)
-}
+	roster: C,
+	...extra: ReadonlyArray<never>
+): BitField<C> => bitField<C>(roster, extra)
 
 /** The Bit namespace: Bit.of, a set value, and the set algebra over set terms (BitApi). */
 type BitNamespace = BitApi & {
@@ -610,7 +509,7 @@ export const place: PlaceDescriptor = placeDescriptor
  * so the relation's constant holds each owner's block after the blocks before it instead of the key's full product
  * (schema/relation.ts slotField).
  */
-export const slot = <
+export const slot: SlotConstructor = <
 	F extends ClosedIdField<AnyRoster>,
 	O extends AnyClosedRelation,
 	const N extends NaturalFieldOf<O>

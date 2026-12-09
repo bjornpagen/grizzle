@@ -11,23 +11,35 @@
  * they were listed in, its type crossing the IR's decoder as itself, and its tag typed as a closed id of the subset, of
  * no subset where its arms name every handle. Its Description or its type with two arms out of the roster's order is
  * malformed, refused at each boundary that reads one.
+ *
+ * Its terms read the arms its admission read and no other (schema/variant.ts variantField): over each such list of at
+ * least one handle, as an arms record whose every arm a getter hands, an int4 field at its first read and an int8 at
+ * every read after, the record's arms are read once each, a check on an arm and a cases over a value are each given
+ * the arm's field carried by the int4 its admission read, and `arm` of a handle no arm names, the roster's or one off
+ * it, is refused as malformed at the variant's arm, never a defect.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { decodeScalarType } from "#compiler/ir/scalar-shape.ts"
 import { onlyOf } from "#compiler/ir/scalar.ts"
-import { typedTermOf } from "#compiler/scalar/compute/term.ts"
+import { variant } from "#compiler/public/fields.ts"
+import { termCarrier, typedTermOf } from "#compiler/scalar/compute/term.ts"
 import { describeField, scalarTypeOf } from "#compiler/scalar/registry.ts"
-import { refused, succeeded, throwsRefused } from "#test/support/assert.ts"
+import { placeOf, refusalLoc, refused, succeeded, throwsRefused } from "#test/support/assert.ts"
 import {
+	foreign,
+	type Handle,
 	handles,
 	type Listing,
 	listings,
+	Mark,
 	namedBy,
+	namedListings,
+	shiftingArms,
 	variantOf
 } from "#test/unit/scalar/variant-subset.fixtures.ts"
 
@@ -184,3 +196,110 @@ export const aVariantsArmsAreTheSubsetOfItsRosterTheyName = property.exhaust(fin
 		}
 	]
 })
+
+/** What a term over a variant's arms reaches: its arms, every handle or some. */
+type ReadFeature = "every handle" | "a subset"
+
+/** A row a check is given: its arm's field `value`, beside the row helpers. */
+interface CheckedRow {
+	readonly value: unknown
+	readonly eq: (a: unknown, b: unknown) => unknown
+}
+
+/** The SQL type a term is carried by, none for a value that is no term. */
+const sqlOf = (term: unknown): string | undefined => termCarrier(term)?.sql
+
+/**
+ * A variant's terms read the arms its admission read and no other: a check and a cases are given each arm's field as
+ * its admission read it, the caller's record read once per arm, and `arm` of a handle no arm names is refused as
+ * malformed at the variant's arm.
+ */
+export const aVariantsTermsReadTheArmsItsAdmissionReadAndNoOther = property.exhaust(
+	finite(namedListings),
+	{
+		box: "every ordered list of distinct handles of four, one to all, as an arms record's keys, each arm a getter's",
+		needs: {},
+		situations: ["every handle", "a subset"] satisfies ReadonlyArray<Reached<ReadFeature>>,
+		check: (_, c: Case<ReadFeature>) => (listed: ReadonlyArray<Handle>) =>
+			Effect.sync(() => {
+				const named = namedBy(listed)
+				c.note(named.length === handles.length ? "every handle" : "a subset")
+				const first = defined(named[0], "an arm")
+				const { arms, reads } = shiftingArms(listed)
+				const checked: Array<string | undefined> = []
+				const V = variant("Marked", Mark, arms, {
+					[first]: (row: CheckedRow) => {
+						checked.push(sqlOf(row.value))
+						return row.eq(row.value, 1)
+					}
+				})
+				assert.equal(reads(), named.length, "the admission reads each arm of the record once")
+				assert.deepEqual(
+					checked,
+					["int4"],
+					"a check is given its arm's field carried by the descriptor its admission read"
+				)
+				const value = V.make(first, { value: 1 })
+				const cased: Array<string | undefined> = []
+				const handlers = Rec.fromEntries(
+					Arr.map(
+						named,
+						(handle) =>
+							[
+								handle,
+								(fields: { readonly value: unknown }) => {
+									cased.push(sqlOf(fields.value))
+									return fields.value
+								}
+							] as const
+					)
+				)
+				Reflect.apply(V.cases, undefined, [value, handlers])
+				assert.deepEqual(
+					cased,
+					Arr.map(named, () => "int4"),
+					"each cases handler is given its arm's field carried by the descriptor its admission read"
+				)
+				assert.equal(reads(), named.length, "and no term reads the caller's record again")
+				const off = Option.getOrElse(Arr.head(Arr.difference(handles, named)), () => foreign)
+				const refusal = throwsRefused(
+					() => Reflect.apply(V.arm, undefined, [value, off]),
+					"MalformedDescription",
+					"arm of a handle no arm names is refused as malformed, never a defect"
+				)
+				assert.deepEqual(
+					placeOf(refusalLoc(refusal)),
+					{ label: "variant Marked.arm", path: [] },
+					"at the variant's arm"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a variant's terms read the arms its admission read; an arm is one the variant holds"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/schema/variant.ts",
+				original: "\t\tif (arm === undefined) {\n",
+				replacement: "\t\tif (false) {\n",
+				why: "arm of a handle no arm names reaches the query builders with no arm, a defect where the caller's handle is malformed."
+			},
+			{
+				file: "packages/engine/src/schema/variant.ts",
+				original: "\tconst cases = variantCases(parts, tagColumn)\n",
+				replacement:
+					"\tconst cases = (value: unknown, handlers: unknown) =>\n\t\tvariantCases({ ...parts, arms: readArms(arms, admitted, loc) }, tagColumn)(value, handlers)\n",
+				why: "A cases reads the caller's arms record again at every call, so its handlers are given fields carried by descriptors the variant never admitted."
+			},
+			{
+				file: "packages/engine/src/schema/variant.ts",
+				original:
+					"\tconst parts = armChecks(\n\t\t{ name, roster: admitted, arms: readArms(arms, admitted, loc), loc },\n\t\tchecks\n\t)\n",
+				replacement:
+					"\tconst first = readArms(arms, admitted, loc)\n\tconst checked = armChecks({ name, roster: admitted, arms: readArms(arms, admitted, loc), loc }, checks)\n\tconst parts = { ...checked, arms: first.map((arm, i) => ({ ...arm, check: checked.arms[i]?.check })) }\n",
+				why: "A check reads the caller's arms record again after its admission: its row's fields are carried by descriptors the variant never admitted, its Description by the ones it did."
+			}
+		]
+	}
+)

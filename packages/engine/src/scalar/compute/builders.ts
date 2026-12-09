@@ -103,6 +103,7 @@ import { admitMatch, matchRefusalAt } from "#compiler/scalar/regex/admit.ts"
 import { Pattern } from "#compiler/scalar/regex/pattern.ts"
 import {
 	carrierSql,
+	type Described,
 	describeField,
 	isDescriptorCopy,
 	isOwnedDescriptor,
@@ -1431,14 +1432,15 @@ export const variantDigest = (subject: unknown): ScalarTerm<PlainHost["sha256"],
 }
 
 /**
- * One field of an arm of a variant's value (ir/desc.ts VariantOpDesc `field`), carried by the field's own descriptor's
- * column, `field`: what a cases branch of that arm reads of its subject, which only the branch's arm's tag guards.
+ * One field of an arm of a variant's value (ir/desc.ts VariantOpDesc `field`), carried by the field's own descriptor,
+ * `field`, as the variant's admission read it (schema/variant.ts readArms): what a cases branch of that arm reads of its
+ * subject, which only the branch's arm's tag guards.
  */
 export const armFieldTerm = (
 	subject: unknown,
 	handle: string,
 	name: string,
-	field: unknown
+	field: Described
 ): ScalarTerm => {
 	const call = new Call(`${handle}.${name}`)
 	const x = call.term(subject, "a field's subject")
@@ -1447,23 +1449,23 @@ export const armFieldTerm = (
 		{ kind: "variant", op, args: [x.real] },
 		{ kind: "variant", op, args: [x.ph] }
 	)
-	const described = call.field(field, `field ${name} of arm ${handle}`)
-	return scalarTerm(checked.expr, checked.type, described.carrier)
+	return scalarTerm(checked.expr, checked.type, { column: field.column, sql: field.sql })
 }
 
 /**
- * A value of the arm `handle` of the variant `variant`, its descriptor, made of `fields` (ir/desc.ts VariantOpDesc
- * `make`): each of the arm's fields by name, a term of the field's type or a literal of it, in the arm's declared order,
- * carried by the variant's own column. A field the arm lacks, or one it holds that `fields` does not state, is refused.
+ * A value of the arm `handle` of the variant `variant`, its descriptor's forms as its definition read them
+ * (schema/variant.ts variantField), made of `fields` (ir/desc.ts VariantOpDesc `make`): each of the arm's fields by
+ * name, a term of the field's type or a literal of it, in the arm's declared order, carried by the variant's own column.
+ * A field the arm lacks, or one it holds that `fields` does not state, is refused.
  */
 export const variantMake = <V>(
-	variant: TermCarrier<V, "variant">,
+	variant: Described<"variant"> & TermCarrier<V, "variant">,
 	handle: unknown,
 	fields: unknown
 ): ScalarTerm<V, "variant"> => {
 	const call = new Call("make")
-	const described = call.field(variant, "make's variant")
-	const carried = baseOf(described.scalar)
+	call.fields.set(variant.desc, variant.scalar)
+	const carried = baseOf(variant.scalar)
 	if (carried.carrier !== "variant") {
 		return malformed(call.loc, "a variant's descriptor as make's variant")
 	}
@@ -1492,7 +1494,7 @@ export const variantMake = <V>(
 		)
 	)
 	const operands = arm.fields.map((f) => call.operand(stated[f.name], f.type, "literal"))
-	const op = { kind: "make", variant: described.desc, handle } as const
+	const op = { kind: "make", variant: variant.desc, handle } as const
 	const checked = call.finish(
 		{ kind: "variant", op, args: operands.map((o) => o.real) },
 		{ kind: "variant", op, args: operands.map((o) => o.ph) }
