@@ -59,7 +59,7 @@ export const aWriteBindsEachSingleStatementOfItsFlightOnceWhereverAPassRewroteIt
 					{ binds: { file: "packages/engine/src/sql/emit.ts", name: "emitSelect" } }
 				)
 				const artifact = succeeded(compiled).artifact
-				const singles = Arr.filter(artifact.statements, (s) => s.text.kind === "parted")
+				const singles = Arr.filter(artifact.statements, (s) => s.kind === "parted")
 				assert.equal(
 					counts.binds,
 					singles.length,

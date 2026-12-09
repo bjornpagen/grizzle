@@ -205,7 +205,6 @@ import {
 import { admittedFlight } from "#compiler/write/program/admission.ts"
 import {
 	type SettlingStatement,
-	type FormText,
 	sentFlightOf,
 	type PlacedStatement,
 	type RidingReadBack,
@@ -922,7 +921,7 @@ export const placeFamily = (
 		}),
 		ridden.ast,
 		ridden.sql.nameMap,
-		wholeText(ridden.sql),
+		ridden.sql,
 		ridden.riders
 	)
 }
@@ -1009,29 +1008,23 @@ const ridingFamily = (
 	}
 }
 
-/** A statement placed at the next position: its step, its spec, its audited AST, how its text is sent and the
- * read-backs riding it. */
+/** A statement sent whole placed at the next position: its step, its spec, its audited AST, its text as emitted, `sql`,
+ * and the read-backs riding it. */
 const placeSpec = (
 	b: ArtifactBuilder,
-	step: Extract<
-		WriteStep,
-		{
-			readonly kind: "write" | "carrier" | "single" | "check" | "familyWrite"
-		}
-	>,
+	step: Extract<WriteStep, { readonly kind: "write" | "carrier" | "check" | "familyWrite" }>,
 	spec: StatementSpec<WriteParamSlot>,
 	ast: Dml,
 	nameMap: WriteStatement["sql"]["nameMap"],
-	text: FormText,
+	sql: EmittedSql,
 	riders: ReadonlyArray<RidingReadBack>
 ): number => {
 	const position = b.statements.length
 	b.statements.push({
 		kind: "own",
-		step: Object.freeze(step),
 		spec,
 		ast,
-		text,
+		text: wholeText(Object.freeze(step), sql),
 		riders,
 		names: nameMap
 	})
@@ -1050,7 +1043,7 @@ export const placeStatement = (
 		writeStatementSpec(statement),
 		statement.ast,
 		statement.sql.nameMap,
-		wholeText(statement.sql),
+		statement.sql,
 		[]
 	)
 
@@ -1219,10 +1212,9 @@ const withBorrows = (
 				]
 	const own = led.map(([kind, statement]): PlacedStatement => ({
 		kind: "own",
-		step: Object.freeze({ kind: "borrow", statement: kind }),
 		spec: writeStatementSpec(statement),
 		ast: statement.ast,
-		text: wholeText(statement.sql),
+		text: wholeText(Object.freeze({ kind: "borrow", statement: kind }), statement.sql),
 		riders: [],
 		names: statement.sql.nameMap
 	}))
@@ -1239,13 +1231,18 @@ const withBorrows = (
 const borrowsLead = (
 	statements: ReadonlyArray<SettlingStatement>
 ): ReadonlyArray<SettlingStatement> => {
-	const last = statements.findLastIndex((p) => p.kind !== "readBack" && p.step.kind === "borrow")
+	const last = statements.findLastIndex(
+		(p) => p.kind !== "readBack" && p.text.step.kind === "borrow"
+	)
 	const early = statements
 		.slice(0, Math.max(last, 0))
 		.findIndex(
 			(p) =>
 				p.kind === "readBack" ||
-				!(p.step.kind === "borrow" || (p.step.kind === "carrier" && p.step.scope.kind === "around"))
+				!(
+					p.text.step.kind === "borrow" ||
+					(p.text.step.kind === "carrier" && p.text.step.scope.kind === "around")
+				)
 		)
 	if (early >= 0) {
 		defect(
@@ -1479,7 +1476,7 @@ const optimizedPlacement = (
 			writeStatementSpec(statement),
 			statement.ast,
 			statement.sql.nameMap,
-			wholeText(statement.sql),
+			statement.sql,
 			[]
 		)
 	}
@@ -1689,21 +1686,24 @@ const optimizedPlacement = (
 				/** Placed unbound, sent by its units, and bound once as the flight settles (artifact.ts UnboundStatement). */
 				const unbound: SettlingStatement = {
 					kind: "unbound",
-					step: Object.freeze({
-						kind: "single",
-						stratum: step.stratum,
-						parts: mapNonEmpty(parts.writes, (x) => ({
-							action: x.step.action,
-							relation: x.step.relation,
-							result: x.step.result,
-							needs: x.step.needs,
-							width: x.width
-						}))
-					}),
 					spec: singleStatementSpec(single),
 					ast: single.ast,
 					names: single.names,
-					text: Object.freeze({ kind: "parted", units: single.units }),
+					text: Object.freeze({
+						kind: "parted",
+						step: Object.freeze({
+							kind: "single",
+							stratum: step.stratum,
+							parts: mapNonEmpty(parts.writes, (x) => ({
+								action: x.step.action,
+								relation: x.step.relation,
+								result: x.step.result,
+								needs: x.step.needs,
+								width: x.width
+							}))
+						}),
+						units: single.units
+					}),
 					riders
 				}
 				b.statements.push(unbound)

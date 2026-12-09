@@ -3,7 +3,6 @@
  * compiled program exactly what an application reads, and `flightOf` loads it as an application of a write compiled in
  * process runs it, so every application runs the served form.
  */
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Advice } from "#compiler/core/advice.ts"
 import { prepared } from "#compiler/core/prepared.ts"
@@ -42,11 +41,7 @@ import { type Reach, ReachOf } from "#compiler/sql/reach.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { type CarrierColumn, carrierSettings } from "#compiler/write/carriers/carriers.ts"
 import type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
-import type {
-	ArtifactStatement,
-	FormText,
-	WriteArtifact
-} from "#compiler/write/program/artifact.ts"
+import type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/artifact.ts"
 import type { CompiledWrite, LockProof } from "#compiler/write/program/compile.ts"
 import { decideBinding } from "#compiler/write/program/decide.ts"
 import { partedOf } from "#compiler/write/program/single.ts"
@@ -107,11 +102,8 @@ const servedWriteForm = (form: {
 const servedPartedForm = (form: {
 	readonly ast: Dml
 	readonly params: ReadonlyArray<WriteParamSlot>
-	readonly text: FormText
+	readonly text: Extract<ArtifactStatement, { readonly kind: "parted" }>["text"]
 }): ServedPartedForm => {
-	if (form.text.kind !== "parted") {
-		defect("a single statement is sent by its units")
-	}
 	const parted = partedOf(
 		form.ast,
 		form.text.bound,
@@ -124,16 +116,14 @@ const servedPartedForm = (form: {
 /** A statement of the artifact as its served write holds it: none of a read-back's, which the read-back's own program
  * runs; a single statement's by its units, any other's whole. */
 const servedStatements = (s: ArtifactStatement): ReadonlyArray<ServedStatement> => {
-	const step = s.step
-	if (step.kind === "readBack") {
-		return []
-	}
-	switch (s.text.kind) {
+	switch (s.kind) {
+		case "readBack":
+			return []
 		case "whole":
 			return [
 				Object.freeze({
 					kind: "whole",
-					step,
+					step: s.step,
 					form: servedWriteForm({ sql: s.spec.sql, params: s.spec.paramSlots })
 				})
 			]
@@ -141,7 +131,7 @@ const servedStatements = (s: ArtifactStatement): ReadonlyArray<ServedStatement> 
 			return [
 				Object.freeze({
 					kind: "parted",
-					step,
+					step: s.step,
 					form: servedPartedForm({ ast: s.ast, params: s.spec.paramSlots, text: s.text })
 				})
 			]

@@ -14,7 +14,7 @@ import type { TaggedPart } from "#compiler/lower/parts.ts"
 import type { DeliveredPart, SentStatement, StatementParts } from "#compiler/lower/shapes/index.ts"
 import type { SpecifiedArtifact } from "#compiler/lower/template.ts"
 import type { StatementRoots } from "#compiler/runtime/lower/tree.ts"
-import type { OwnStep, WriteStep } from "#compiler/runtime/write/steps.ts"
+import type { SingleStep, WholeStep, WriteStep } from "#compiler/runtime/write/steps.ts"
 import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import type { Dml, EmittedSql, EmittedText, Select, SqlStatement } from "#compiler/sql/ast.ts"
@@ -89,36 +89,42 @@ export interface RidingReadBack extends RidingPart {
 }
 
 /**
- * How a form of a statement's text is sent, and `bound`, the statement as it was bound (sql/emit.ts EmittedSql `bound`),
- * whose print the whole text is: `whole`, its one text; or `parted`, a single statement's, a query, by its units
+ * How a form of a statement's text is sent, with the step of the statement it sends, and `bound`, the statement as it
+ * was bound (sql/emit.ts EmittedSql `bound`), whose print the whole text is: `whole`, its one text, a step sent whole
+ * (runtime/write/steps.ts WholeStep); or `parted`, a single statement's, a query, by its units
  * (runtime/write/parted.ts), cut from `bound`, so a call sends the units of the parts its inputs may give rows, which
  * assemble into the whole text where it sends them all.
  */
 export type FormText =
-	| { readonly kind: "whole"; readonly bound: SqlStatement }
+	| { readonly kind: "whole"; readonly step: WholeStep; readonly bound: SqlStatement }
 	| {
 			readonly kind: "parted"
+			readonly step: SingleStep
 			readonly units: NonEmptyReadonlyArray<UnitShape>
 			readonly bound: Select
 	  }
 
-/** The form of a statement sent whole, emitted as `sql`. */
-export const wholeText = (sql: EmittedSql): FormText =>
-	Object.freeze({ kind: "whole", bound: sql.bound })
+/** The form of a statement of `step` sent whole, emitted as `sql`. */
+export const wholeText = (step: WholeStep, sql: EmittedSql): FormText =>
+	Object.freeze({ kind: "whole", step, bound: sql.bound })
 
 /**
- * How a form of a statement's text is sent before it is bound (FormText without its bound statement): `whole`, or
- * `parted` by its units, cut from the statement once it is bound (`boundForm`).
+ * How a form of a statement's text is sent before it is bound (FormText without its bound statement), with its
+ * statement's step: `whole`, or `parted` by its units, cut from the statement once it is bound (`boundForm`).
  */
 export type FormShape =
-	| { readonly kind: "whole" }
-	| { readonly kind: "parted"; readonly units: NonEmptyReadonlyArray<UnitShape> }
+	| { readonly kind: "whole"; readonly step: WholeStep }
+	| {
+			readonly kind: "parted"
+			readonly step: SingleStep
+			readonly units: NonEmptyReadonlyArray<UnitShape>
+	  }
 
 /** How `text` is sent, its bound statement let go: what a rewrite of its AST keeps of it. */
 const shapeOf = (text: FormText | FormShape): FormShape =>
 	text.kind === "whole"
-		? Object.freeze({ kind: "whole" })
-		: Object.freeze({ kind: "parted", units: text.units })
+		? Object.freeze({ kind: "whole", step: text.step })
+		: Object.freeze({ kind: "parted", step: text.step, units: text.units })
 
 /**
  * The form `ast` bound under `binding` (sql/emit.ts), sent as `shape` says: its text and the plan it was bound with, and
@@ -137,7 +143,7 @@ const boundForm = (
 } => {
 	if (shape.kind === "whole") {
 		const emitted = emitText(ast, nameMap, binding)
-		return { sql: emitted.text, plan: emitted.plan, text: wholeText(emitted) }
+		return { sql: emitted.text, plan: emitted.plan, text: wholeText(shape.step, emitted) }
 	}
 	if (ast.kind !== "select") {
 		return defect("a form sent by its units is a single statement, a SELECT")
@@ -150,16 +156,35 @@ const boundForm = (
 	}
 }
 
-/** One statement of an artifact: its position, its step, its spec and its AST, which `spec.sql` prints, and how its
- * text is sent. */
-export interface ArtifactStatement {
+/**
+ * One statement of an artifact: its position, its spec and its AST, which `spec.sql` prints, its step, and how its
+ * text, `spec.sql`, is sent and the statement as bound (FormText `bound`): `whole`, of a step of the program's own sent
+ * whole; `parted`, a single statement's, by its units; or `readBack`, a read-back's, sent whole.
+ */
+export type ArtifactStatement = {
 	readonly index: number
-	readonly step: WriteStep
 	readonly spec: StatementSpec<WriteParamSlot>
 	readonly ast: Dml
-	/** How its text, `spec.sql`, is sent. */
-	readonly text: FormText
-}
+} & (
+	| {
+			readonly kind: "whole"
+			readonly step: WholeStep
+			readonly text: { readonly bound: SqlStatement }
+	  }
+	| {
+			readonly kind: "parted"
+			readonly step: SingleStep
+			readonly text: {
+				readonly units: NonEmptyReadonlyArray<UnitShape>
+				readonly bound: Select
+			}
+	  }
+	| {
+			readonly kind: "readBack"
+			readonly step: Extract<WriteStep, { readonly kind: "readBack" }>
+			readonly text: { readonly bound: SqlStatement }
+	  }
+)
 
 /** One artifact of a WriteProgram: its statements as the runtime binds, runs and converts them, and what each statement's
  * rows mean.
@@ -192,17 +217,19 @@ export interface WriteArtifact {
 	readonly carriers: ReadonlyArray<WriteCarrier>
 }
 
-/** A statement placed in an artifact being built: the write program's own, with its step, how its text is sent and the
- * read-backs riding it; or a read-back's, with its read-back and the statement its program lowered there (shapes/index.ts
- * SentStatement, every placeholder a declared parameter's), which determine its step, and which statement admits its write's caller parameters as it was lowered (ReadBackAdmission). Each
- * holds its spec, its AST, and the generated names its text holds. */
+/**
+ * A statement placed in an artifact being built: the write program's own, with how its text is sent and its step
+ * (FormText) and the read-backs riding it; or a read-back's, with its read-back and the statement its program lowered
+ * there (shapes/index.ts SentStatement, every placeholder a declared parameter's), which determine its step, and which
+ * statement admits its write's caller parameters as it was lowered (ReadBackAdmission). Each holds its spec, its AST,
+ * and the generated names its text holds.
+ */
 export type PlacedStatement = {
 	readonly ast: Dml
 	readonly names: NameMap
 } & (
 	| {
 			readonly kind: "own"
-			readonly step: OwnStep
 			readonly spec: StatementSpec<WriteParamSlot>
 			readonly text: FormText
 			readonly riders: ReadonlyArray<RidingReadBack>
@@ -255,7 +282,6 @@ export const rewritten = (
 	text: FormText | FormShape
 ): UnboundStatement => ({
 	kind: "unbound",
-	step: p.step,
 	riders: p.riders,
 	ast,
 	names,
@@ -275,7 +301,6 @@ const boundStatement = (p: SettlingStatement, binding: Emitting): PlacedStatemen
 	const sent = boundForm(p.ast, p.names, p.text, binding)
 	return {
 		kind: "own",
-		step: p.step,
 		riders: p.riders,
 		ast: p.ast,
 		names: p.names,
@@ -300,15 +325,47 @@ export interface SentFlight {
 /** The flight `flight` as its facts read it (SentFlight), none of its statements bound. */
 export const sentFlightOf = (flight: ReadonlyArray<SettlingStatement>): SentFlight => ({
 	statements: flight.map((p) => ({
-		step: p.kind === "readBack" ? { kind: "readBack" as const } : p.step,
+		step: p.kind === "readBack" ? { kind: "readBack" as const } : p.text.step,
 		ast: p.ast,
 		spec: p.spec
 	}))
 })
 
-/** A placed statement's step: its own, or its read-back's. */
-const placedStep = (placed: PlacedStatement): WriteStep =>
-	placed.kind === "own" ? placed.step : Object.freeze({ kind: "readBack", name: placed.of.name })
+/** The statement `p` as its artifact holds it at `index` (ArtifactStatement): a read-back's with its read-back's step,
+ * one of the program's own with its text's step. */
+const artifactStatement = (p: PlacedStatement, index: number): ArtifactStatement => {
+	if (p.kind === "readBack") {
+		return Object.freeze({
+			kind: "readBack",
+			index,
+			step: Object.freeze({ kind: "readBack", name: p.of.name }),
+			spec: p.spec,
+			ast: p.ast,
+			text: Object.freeze({ bound: p.run.sql.bound })
+		})
+	}
+	const { text } = p
+	switch (text.kind) {
+		case "whole":
+			return Object.freeze({
+				kind: "whole",
+				index,
+				step: text.step,
+				spec: p.spec,
+				ast: p.ast,
+				text: Object.freeze({ bound: text.bound })
+			})
+		case "parted":
+			return Object.freeze({
+				kind: "parted",
+				index,
+				step: text.step,
+				spec: p.spec,
+				ast: p.ast,
+				text: Object.freeze({ units: text.units, bound: text.bound })
+			})
+	}
+}
 
 /** The artifact of the statements `flight`, in position order, each unbound one bound once under `binding`
  * (UnboundStatement), and its carriers: its strata, deltas, read-backs and name map are the placed statements'
@@ -319,16 +376,7 @@ export const settledArtifact = (
 	binding: Emitting
 ): WriteArtifact => {
 	const placed = flight.map((p) => boundStatement(p, binding))
-	const settled = placed.map((p, index) => {
-		const statement: ArtifactStatement = Object.freeze({
-			index,
-			step: placedStep(p),
-			spec: p.spec,
-			ast: p.ast,
-			text: p.kind === "own" ? p.text : wholeText(p.run.sql)
-		})
-		return { placed: p, statement }
-	})
+	const settled = placed.map((p, index) => ({ placed: p, statement: artifactStatement(p, index) }))
 	const statements = settled.map((s) => s.statement)
 	const sent = settled.flatMap(({ placed: p, statement }) =>
 		p.kind === "readBack"

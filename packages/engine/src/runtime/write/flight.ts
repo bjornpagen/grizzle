@@ -33,7 +33,7 @@ import {
 	sentUnits,
 	type WriteText
 } from "#compiler/runtime/write/parted.ts"
-import type { OwnStep } from "#compiler/runtime/write/steps.ts"
+import type { SingleStep, WholeStep } from "#compiler/runtime/write/steps.ts"
 import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 
@@ -49,11 +49,12 @@ export type ServedPartedForm = Parted<ServedSlot<WriteParamSlot>>
 
 /**
  * One statement of a write's flight: its step, which says what its rows are and when an application skips it, and its
- * form: `whole`, one text, or `parted`, a single statement's by its units, which reads no nested rows (parted.ts).
+ * form: `whole`, one text, of any step but a single statement's (steps.ts WholeStep), or `parted`, a single
+ * statement's by its units, which reads no nested rows (parted.ts).
  */
 export type ServedStatement =
-	| { readonly kind: "whole"; readonly step: OwnStep; readonly form: ServedWriteForm }
-	| { readonly kind: "parted"; readonly step: OwnStep; readonly form: ServedPartedForm }
+	| { readonly kind: "whole"; readonly step: WholeStep; readonly form: ServedWriteForm }
+	| { readonly kind: "parted"; readonly step: SingleStep; readonly form: ServedPartedForm }
 
 /**
  * What a write's flight sends last, before COMMIT: nothing, where no deferrable foreign key reads or holds a row of a
@@ -198,13 +199,13 @@ export type FlightStatement =
 	| {
 			readonly kind: "whole"
 			readonly index: number
-			readonly step: OwnStep
+			readonly step: WholeStep
 			readonly form: FlightForm
 	  }
 	| {
 			readonly kind: "parted"
 			readonly index: number
-			readonly step: OwnStep
+			readonly step: SingleStep
 			readonly form: PartedFlight
 	  }
 

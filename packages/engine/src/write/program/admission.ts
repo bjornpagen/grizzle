@@ -47,7 +47,7 @@ import {
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
 import type { AdmissionParamSlot, DeclaredParamSlot } from "#compiler/lower/conservative/types.ts"
-import { type OwnStep, sentWhere } from "#compiler/runtime/write/steps.ts"
+import { sentWhere, type WholeStep } from "#compiler/runtime/write/steps.ts"
 import type { Cte, Dml } from "#compiler/sql/ast.ts"
 import { namesPast, NameSupply } from "#compiler/sql/naming.ts"
 import { ownStatement } from "#compiler/write/insert/statement.ts"
@@ -89,22 +89,21 @@ const unitsSent = (units: ReadonlyArray<UnitShape>): Needs => either(units.map(u
 const sentWhereOf = (p: OwnFlight): Needs => {
 	switch (p.text.kind) {
 		case "whole":
-			return sentWhere(p.step)
+			return sentWhere(p.text.step)
 		case "parted":
 			return unitsSent(p.text.units)
 	}
 }
 
-/** `step` sent wherever `needs` holds besides where it is: a write's or a check's needs widened by them; any other step
- * is sent in every call already. */
-const widenedStep = (step: OwnStep, needs: Needs): OwnStep => {
+/** `step`, sent whole, sent wherever `needs` holds besides where it is: a write's or a check's needs widened by them; any
+ * other step is sent in every call already. */
+const widenedStep = (step: WholeStep, needs: Needs): WholeStep => {
 	switch (step.kind) {
 		case "write":
 			return { ...step, needs: either([step.needs, needs]) }
 		case "check":
 			return { ...step, needs: either([step.needs, needs]) }
 		case "carrier":
-		case "single":
 		case "familyWrite":
 		case "borrow":
 			return step
@@ -127,22 +126,25 @@ const widenedUnits = (
 	)
 }
 
-/** A form's text sent wherever `needs` holds besides where it is sent (`widenedUnits`); a whole text by its step. */
-const widenedText = (text: FormText | FormShape, needs: Needs): FormShape =>
-	text.kind === "parted"
-		? Object.freeze({ kind: "parted", units: widenedUnits(text.units, needs) })
-		: Object.freeze({ kind: "whole" })
+/** A form's text sent wherever `needs` holds besides where it is sent: a single statement's by its units
+ * (`widenedUnits`), a whole text by its step (`widenedStep`). */
+const widenedText = (text: FormText | FormShape, needs: Needs): FormShape => {
+	switch (text.kind) {
+		case "whole":
+			return Object.freeze({ kind: "whole", step: Object.freeze(widenedStep(text.step, needs)) })
+		case "parted":
+			return Object.freeze({
+				kind: "parted",
+				step: text.step,
+				units: widenedUnits(text.units, needs)
+			})
+	}
+}
 
 /** `p` sent wherever `needs` holds besides where it is: its step's needs or its units' widened by them, unbound, as
  * the admission it then carries rewrites it (`admittedFlight`). */
 const widened = (p: OwnFlight, needs: Needs): UnboundStatement =>
-	rewritten(
-		{ ...p, step: p.text.kind === "whole" ? Object.freeze(widenedStep(p.step, needs)) : p.step },
-		p.ast,
-		p.names,
-		p.spec.paramSlots,
-		widenedText(p.text, needs)
-	)
+	rewritten(p, p.ast, p.names, p.spec.paramSlots, widenedText(p.text, needs))
 
 /** `ast` with `cte` first among its WITH's entries: a write statement is DML, whose WITH leads it. */
 const leading = (ast: Dml, cte: Cte): Dml =>
@@ -163,12 +165,13 @@ const admittedText = (text: FormText | FormShape): FormShape =>
 	text.kind === "parted"
 		? Object.freeze({
 				kind: "parted",
+				step: text.step,
 				units: extendNonEmpty<UnitShape>(
 					[Object.freeze({ kind: "always", ctes: 1, arms: 0 })],
 					text.units
 				)
 			})
-		: Object.freeze({ kind: "whole" })
+		: Object.freeze({ kind: "whole", step: text.step })
 
 /**
  * The admission placeholder of `slot`, a placeholder the admission's entry allocated (lower/conservative/types.ts

@@ -126,7 +126,7 @@ const slotReaders = (
 		{ readonly first: MemberParamSlot; readonly readers: Set<number> }
 	>()
 	for (const [position, p] of placed.entries()) {
-		if (p.kind === "readBack" || p.step.kind === "borrow") {
+		if (p.kind === "readBack" || p.text.step.kind === "borrow") {
 			continue
 		}
 		for (const slot of p.spec.paramSlots) {
@@ -225,11 +225,6 @@ const fillOf = (staged: StagedSlot): UnboundStatement => {
 	})
 	return {
 		kind: "unbound",
-		step: Object.freeze({
-			kind: "carrier",
-			carriers: [carrier.name] as const,
-			scope: Object.freeze({ kind: "around" })
-		}),
 		spec: Object.freeze({
 			paramSlots: Object.freeze(
 				columns.map((_, index): MemberParamSlot => ({
@@ -246,7 +241,14 @@ const fillOf = (staged: StagedSlot): UnboundStatement => {
 			role: "carrier"
 		}),
 		ast,
-		text: Object.freeze({ kind: "whole" }),
+		text: Object.freeze({
+			kind: "whole",
+			step: Object.freeze({
+				kind: "carrier",
+				carriers: [carrier.name] as const,
+				scope: Object.freeze({ kind: "around" })
+			})
+		}),
 		names: supply.map(),
 		riders: []
 	}
@@ -482,7 +484,7 @@ export const withStagedSlots = (
 	const bySlot = new Map(staged.map((s) => [s.first.slot, s] as const))
 	const carrierSteps = staged.map((s) => fillOf(s))
 	const restagedStatements = placed.map((p): SettlingStatement => {
-		if (p.kind === "readBack" || p.step.kind === "borrow") {
+		if (p.kind === "readBack" || p.text.step.kind === "borrow") {
 			return p
 		}
 		const own = restaged({ ast: p.ast, params: p.spec.paramSlots }, bySlot)

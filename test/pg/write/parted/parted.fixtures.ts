@@ -167,7 +167,8 @@ export const paramsOf = (box: Box, header: string): Readonly<Record<string, unkn
 
 /**
  * The oracle's write: `change` with each single statement sent whole whatever its call's inputs give, every unit of
- * its form assembled (runtime/write/parted.ts), as every call sent it before a statement was parted.
+ * its form assembled (runtime/write/parted.ts) and its facts cut into executions as a whole statement's are, as every
+ * call sent it before a statement was parted.
  */
 export const wholeChange = (change: LoadedChange): LoadedChange => {
 	const whole = (statement: FlightStatement): FlightStatement => {
@@ -178,12 +179,7 @@ export const wholeChange = (change: LoadedChange): LoadedChange => {
 			statement.form.sentFor(() => true),
 			"every unit of the statement"
 		)
-		return {
-			kind: "whole",
-			index: statement.index,
-			step: statement.step,
-			form: every
-		}
+		return { ...statement, form: { cuttable: true, sentFor: () => every } }
 	}
 	const program: FlightWrite = {
 		...change.entry.program,
