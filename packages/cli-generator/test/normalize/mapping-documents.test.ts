@@ -19,10 +19,11 @@ import {
 
 /**
  * A mapping value in the entry or in another document of the set reaches its target, in either, from the document
- * that holds it, and the hint labels the branch it reaches, alias or not.
+ * that holds it, and the hint labels the branch it reaches, alias or not, the alias reached by a `$ref` or by the
+ * mapping alone.
  */
 export const mappingDocuments = property.exhaust(finite(mappingSpace), {
-	box: "every line, the discriminator and its branch in the entry, in another document or apart, every form of its value (a whole document among them), to a component or its alias, in mapping or defaultMapping",
+	box: "every line, the discriminator and its branch in the entry, in another document or apart, every form of its value (a whole document among them), to a component or its alias, in mapping or defaultMapping, the alias reached by a $ref or by the mapping alone",
 	needs: {},
 	situations: [],
 	check: () => (sketch) =>
@@ -72,6 +73,14 @@ export const mappingDocuments = property.exhaust(finite(mappingSpace), {
 			original: '(pointer) => pointer !== "" || resolution.fragments.has(document)',
 			replacement: '(pointer) => pointer !== "" || true',
 			why: "An OpenAPI document's root is taken for a schema, so a mapping naming the entry whole resolves and DSC-03 or DSC-04 is lost; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/resolve/index.ts",
+			original: `		if (item.kind === "schema") {
+			this.pushMappingTargets(place, node)
+		}`,
+			replacement: "",
+			why: "A mapping target no $ref reaches is never walked, so an alias in another document keeps its $ref unresolved and the branch it names keeps no label; the property fails."
 		}
 	]
 })

@@ -906,6 +906,10 @@ class Resolver {
 		}
 
 		this.record(place, item.kind, node)
+		if (item.kind === "schema") {
+			this.pushMappingTargets(place, node)
+		}
+
 		this.push(place, item.kind, node, base)
 
 		return undefined
@@ -1092,6 +1096,68 @@ class Resolver {
 	 */
 	push(place: Place, kind: Kind, node: JsonObject, base: string): void {
 		pushInOrder(this.stack, childrenOf(place, kind, node, base))
+	}
+
+	/**
+	 * Queues as a schema the node each discriminator mapping value of the schema at `place` names, and
+	 * on 3.2 its `defaultMapping`'s, so a target no `$ref` reaches, an alias in another document of
+	 * the set, has its own `$ref` resolved and recorded for the hint to follow. Queued before the
+	 * schema's children, the targets pop after them.
+	 */
+	pushMappingTargets(place: Place, node: JsonObject): void {
+		const { member } = place
+		const at = childPointer(place.pointer, "discriminator")
+		const discriminator = Option.getOrElse(
+			Option.filter(memberOf(node, "discriminator"), isObject),
+			(): JsonObject => ({})
+		)
+		const mapping = Option.getOrElse(
+			Option.filter(memberOf(discriminator, "mapping"), isObject),
+			(): JsonObject => ({})
+		)
+		const fallback =
+			member.line === "3.2" ? stringMember(discriminator, "defaultMapping") : undefined
+		const values = [
+			...Arr.flatMap(Record.toEntries(mapping), ([label, value]) =>
+				Predicate.isString(value)
+					? [[childPointer(childPointer(at, "mapping"), label), value] as const]
+					: []
+			),
+			...(fallback === undefined ? [] : [[childPointer(at, "defaultMapping"), fallback] as const])
+		]
+		pushInOrder(
+			this.stack,
+			Arr.flatMap(values, ([pointer, value]) =>
+				Option.toArray(
+					Option.map(this.mappingNode(member, value), (found): Visit => ({
+						base: enclosingBase(found),
+						kind: "schema",
+						member: found.member,
+						node: found.node,
+						pointer: found.pointer,
+						via: { member, pointer }
+					}))
+				)
+			)
+		)
+	}
+
+	/**
+	 * The node a mapping value of a discriminator in `member` names as `mappingTarget` reads it, when
+	 * it is no entry component schema, which the entry's walk reaches by position (design 3.3): a URI
+	 * reference resolved against the member's base to an object of the set, an OpenAPI document's
+	 * root excepted (D-AD12).
+	 */
+	mappingNode(member: Member, value: string): Option.Option<Located> {
+		if (Option.isSome(nodeAt(this.entry.value, formatPointer(["components", "schemas", value])))) {
+			return Option.none()
+		}
+
+		const outcome = this.lookup(value, member.base, false, member.line)
+
+		return outcome.kind === "found" && !isDocumentRoot(outcome.found)
+			? Option.some(outcome.found)
+			: Option.none()
 	}
 
 	/**

@@ -28,13 +28,17 @@ type Form = "name" | "fragment" | "relative" | "absolute" | "document"
 /** Where the value sits: a `mapping` entry, or on 3.2 the `defaultMapping`. */
 type Slot = "mapping" | "defaultMapping"
 
-/** A JSON body whose schema is `Pet`, `oneOf` its one branch `Cat`, the value naming `Cat` or `CatAlias` (a `$ref` to it). */
+/**
+ * A JSON body whose schema is `Pet`, `oneOf` its one branch `Cat`, the value naming `Cat` or `CatAlias` (a `$ref` to
+ * it); `reached` when the response's `$ref` reaches `CatAlias`, else the response's schema is `Cat`.
+ */
 export type MappingSketch = Readonly<{
 	line: SpecLine
 	layout: Layout
 	form: Form
 	alias: boolean
 	slot: Slot
+	reached: boolean
 }>
 
 const memberText = "file:///spec/pets.json"
@@ -54,7 +58,7 @@ const refTo = (from: Home, to: Home, name: string): Json => ({
 	$ref: `${from === to ? "" : fileOf(to)}#/components/schemas/${name}`
 })
 
-/** Every line, every layout, every form, a component or its alias, and on 3.2 both slots. */
+/** Every line, every layout, every form, a component or its alias, on 3.2 both slots, the alias reached or not. */
 export const mappingSpace: Gen<MappingSketch> = (source) => {
 	const line = oneOf([
 		constant<SpecLine>("3.0"),
@@ -80,7 +84,8 @@ export const mappingSpace: Gen<MappingSketch> = (source) => {
 		slot:
 			line === "3.2"
 				? oneOf([constant<Slot>("mapping"), constant<Slot>("defaultMapping")])(source)
-				: "mapping"
+				: "mapping",
+		reached: oneOf([constant(false), constant(true)])(source)
 	}
 }
 
@@ -141,8 +146,8 @@ const membersOf = (sketch: MappingSketch, home: Home): Readonly<Record<string, J
 }
 
 /**
- * The entry: the body's schema is `Pet`; the response's is `CatAlias`, so a `$ref` reaches the alias and the
- * resolution records its own `$ref` wherever it lives.
+ * The entry: the body's schema is `Pet`; the response's is `CatAlias` when `reached`, so a `$ref` reaches the alias,
+ * else `Cat`, and the alias in another document is reached by the mapping alone.
  */
 const entryOf = (sketch: MappingSketch): Json =>
 	documentAt(sketch.line, {
@@ -159,7 +164,13 @@ const entryOf = (sketch: MappingSketch): Json =>
 					responses: {
 						"200": {
 							content: {
-								"application/json": { schema: refTo("entry", catHome(sketch.layout), "CatAlias") }
+								"application/json": {
+									schema: refTo(
+										"entry",
+										catHome(sketch.layout),
+										sketch.reached ? "CatAlias" : "Cat"
+									)
+								}
 							},
 							description: "ok"
 						}
