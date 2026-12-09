@@ -11,7 +11,7 @@ import {
 } from "#compiler/scalar/lexical.ts"
 import { Pattern } from "#compiler/scalar/regex/pattern.ts"
 import { describeDeclared } from "#compiler/schema/relation.ts"
-import { keyLayout, textBytesBeside } from "#compiler/schema/representability.ts"
+import { textBytesBeside } from "#compiler/schema/representability.ts"
 import { type RegexText, regexField, str } from "#compiler/text/field.ts"
 import type { Field, FieldBase, GeneratedField } from "#compiler/types/fields/field.ts"
 
@@ -114,24 +114,6 @@ export const lexical = (type: Field<unknown, ParseSql, unknown>): RegexText<stri
  * (UnrepresentableKey) naming every fault at once: more fields than an index holds beside a text, and each field of no
  * byte bound, such as an unbounded text; or, where neither is, fields that leave a text no byte.
  */
-/**
- * keyFits(fields): whether a key over `fields`, in any order, holds every value they admit, each field as itself: its
- * B-tree entry within PostgreSQL's limit (BTMaxItemSize, schema/representability.ts btreeEntryBytes), at most
- * INDEX_MAX_KEYS columns, no bytea field and at most one range, a range key's GiST entry within a quarter of a GiST page. It is the
- * verdict a relation keyed by them meets (UnrepresentableKey where it is false), as a value, never thrown, so a caller
- * weighs a key's fields before it declares one. A field of a relation is read as its declared type
- * (schema/relation.ts describeDeclared), a drawn index or a generated field among them.
- */
-export const keyFits = (fields: ReadonlyArray<FieldBase | GeneratedField<FieldBase>>): boolean => {
-	const loc = captureLoc("keyFits", [])
-	return keyLayout(
-		fields.map((field, i) => ({
-			field: `fields[${i}]`,
-			desc: describeDeclared(field, childLoc(loc, i)).desc
-		}))
-	).ok
-}
-
 export const keyTextBytes = (
 	fields: ReadonlyArray<FieldBase | GeneratedField<FieldBase>>
 ): number => {

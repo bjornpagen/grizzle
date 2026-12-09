@@ -285,8 +285,7 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   `keyTextBytes([uuid, natural, natural])` in an ordered family's axis grouped by a uuid.
   `keyTextBytes` throws `UnrepresentableKey` naming every fault at once: more fields than an index holds beside a text,
   each field of no byte bound and a field beside a range no GiST class holds; or, where none is, fields that leave a
-  text no byte. `keyFits(fields)` is whether a key over `fields` holds every value
-  they admit, each as itself, the verdict a relation keyed by them meets, as a `boolean`, never thrown.
+  text no byte.
 - **A numeric in a key** needs a precision. A key's entry holds each numeric as itself, so a `numeric` of no typmod,
   an `exactInteger` or `exactMoney` field, or a `numeric(p, s)` of digits enough to outgrow the entry, is
   `UnrepresentableKey` in a key; a lookup leaves such a numeric out of its index, a filter beside it. An entry is sized as PostgreSQL could lay it out in any order of its
