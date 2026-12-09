@@ -297,7 +297,7 @@ const printCatalogType = (name: CatalogTypeName): string => {
  * @quote int timeout; (milliseconds), then timeout = PG_GETARG_INT64(1);
  * @verified 2026-11-23
  */
-const terminationWaitMaxMillis = 2 ** 31 - 1
+export const terminationWaitMaxMillis = 2 ** 31 - 1
 
 /**
  * The end of every session that holds a temporary object of a role among `names`, each the SQL text of a role's name

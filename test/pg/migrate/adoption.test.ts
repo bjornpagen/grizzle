@@ -24,6 +24,7 @@ import { roleNameOf } from "#adapter/served/served.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
+import { terminationWaitMaxMillis } from "#compiler/sql/print.ts"
 import { Id } from "#test/support/ids.ts"
 import { noPlaceholders, type Version } from "#test/support/install-migrate.ts"
 import { migrated } from "#test/support/installed.ts"
@@ -77,9 +78,12 @@ const adoptionCase = (doing: Doing, c: Case<AdoptionFeature>) =>
 			...roleSession(m.ambientOwner.credentials),
 			label: "migration identity"
 		})
-		const [ended] = yield* identity.values("SELECT pg_catalog.pg_terminate_backend($1::int4)", [
-			session.pid
-		])
+		/** The end as a migration ends a session (engine sql/print.ts terminationWaitMaxMillis): it waits for the backend's
+		 * exit, where a bare pg_terminate_backend answers once the signal is sent, the backend still standing. */
+		const [ended] = yield* identity.values(
+			"SELECT pg_catalog.pg_terminate_backend($1::int4, $2::int8)",
+			[session.pid, terminationWaitMaxMillis]
+		)
 		assert.equal(
 			defined(ended, "the end's answer")[0],
 			true,
@@ -128,6 +132,12 @@ export const theMigrationIdentityEndsABackendOfALoginItsMigrationCreated = prope
 				original: "TO CURRENT_USER WITH INHERIT TRUE, SET TRUE",
 				replacement: "TO CURRENT_USER WITH INHERIT FALSE, SET TRUE",
 				why: "The migration identity adopts each role it creates without inheriting it: it holds ADMIN and SET alone, so ending a backend of a login it created is refused (42501, permission denied to terminate process), as DROP DATABASE ... WITH (FORCE) is."
+			},
+			{
+				file: "packages/engine/src/sql/print.ts",
+				original: "export const terminationWaitMaxMillis = 2 ** 31 - 1",
+				replacement: "export const terminationWaitMaxMillis = -1",
+				why: "The end waits for no exit, a wait PostgreSQL refuses (22023, timeout cannot be negative): the migration identity cannot end a backend of a login it created."
 			}
 		]
 	}
