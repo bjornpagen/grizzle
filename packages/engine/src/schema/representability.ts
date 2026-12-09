@@ -439,19 +439,66 @@ export const btreeMaxItemSize =
 	) - alignUp(itemPointerBytes, maxAlign)
 
 /**
- * The most bytes one GiST entry takes: an empty page, GiSTPageSize, less its one line pointer.
+ * A GiST page's room for entries, GiSTPageSize: a block less its page header and its MAXALIGNed special space, every
+ * entry's tuple and line pointer within it (gistutil.c gistfitpage, `size += IndexTupleSize(itvec[i]) +
+ * sizeof(ItemIdData); return (size <= GiSTPageSize);`).
+ *
+ * @limitKind derived
+ * @owner PostgreSQL 19.0
+ * @unit bytes
+ * @scope one GiST page's tuples and their line pointers
+ * @derivation gist_private.h's GiSTPageSize, BLCKSZ - SizeOfPageHeaderData - MAXALIGN(sizeof(GISTPageOpaqueData))
+ *   (https://github.com/postgres/postgres/blob/REL_19_0/src/include/access/gist_private.h#L474-L475)
+ * @from {@link blockSize}, {@link maxAlign}, {@link pageHeaderBytes}, {@link gistOpaqueBytes}
+ */
+const gistPageSize = blockSize - pageHeaderBytes - alignUp(gistOpaqueBytes, maxAlign)
+
+/**
+ * The GiST entries, each with its line pointer, that a page holds at the most bytes one takes (gistMaxItemSize): four,
+ * so a split's downlinks fit the one page a root split lays them on. gistplacetopage (gist.c, is_rootsplit) lays a root
+ * split's downlinks on the new root by PageAddItem and never fits them first ("failed to add item to index page",
+ * XX000). gistSplit parts a page's tuples in two by the class's picksplit and splits again only a part that overfills a
+ * page (gistfitpage); the page fit before the tuples the insertion adds, so at most one part overfills at each step,
+ * and a split is two last parts, a downlink of at most an entry each, and the parts peeled before them, whose tuples
+ * together take less than the tuples added. A downlink is the union of its page's keys (gistunion), each column's
+ * bounds two of its tuples' values (btree_gist's lower and upper, a range's union), so it takes at most twice its
+ * page's tuples. A leaf root's split adds one tuple, so its peeled parts' downlinks take at most two entries; an
+ * internal root's adds a child split's downlinks less the one they replace, at most two entries where the child split
+ * in two, so its peeled parts' downlinks, unions of whole entries, take at most those two. Two and two fit a page at a
+ * quarter of it each. Two entries to a page does not: a probe on PostgreSQL 19.0 of keys at half a page (a text beside a
+ * daterange, short texts sorting before long ones) failed its first root split, the long texts' two parts and the
+ * short texts' third laid on one page. A root split right after a child split that also peeled a part is past what any
+ * share of a page bounds, gistplacetopage's own defect (upstream/gist-root-split-downlinks).
+ *
+ * @limitKind derived
+ * @owner PostgreSQL 19.0
+ * @unit entries
+ * @scope one GiST page at the most bytes an entry takes
+ * @derivation two last parts' downlinks and the peeled parts' at most twice one entry, of a split whose parts gistSplit
+ *   splits again only where gistfitpage refuses them
+ *   (https://github.com/postgres/postgres/blob/REL_19_0/src/backend/access/gist/gist.c, gistSplit and gistplacetopage's
+ *   is_rootsplit)
+ * @from the structure of gistSplit, two parts at each step, and a downlink's union of two of its tuples' bounds
+ */
+const gistEntriesPerPage = 4
+
+/**
+ * The most bytes one GiST entry takes, a range key's or a lookup's, its union keys' as an internal page holds them: a
+ * quarter of a page less its line pointer, MAXALIGNed down, as index_form_tuple MAXALIGNs every tuple
+ * (gistEntriesPerPage).
  *
  * @limitKind derived
  * @owner PostgreSQL 19.0
  * @unit bytes
  * @scope one GiST index entry, a range key's among them
- * @derivation gist_private.h's GiSTPageSize, BLCKSZ - SizeOfPageHeaderData - MAXALIGN(sizeof(GISTPageOpaqueData))
- *   (https://github.com/postgres/postgres/blob/REL_19_0/src/include/access/gist_private.h#L474-L475), less the
- *   entry's one ItemIdData, as gistfitpage counts it
- * @from {@link blockSize}, {@link maxAlign}, {@link pageHeaderBytes}, {@link gistOpaqueBytes}, {@link itemIdBytes}
+ * @derivation MAXALIGN_DOWN(GiSTPageSize / gistEntriesPerPage - sizeof(ItemIdData)), four entries and their line
+ *   pointers to a page
+ * @from {@link gistPageSize}, {@link gistEntriesPerPage}, {@link itemIdBytes}, {@link maxAlign}
  */
-const gistMaxItemSize =
-	blockSize - pageHeaderBytes - alignUp(gistOpaqueBytes, maxAlign) - itemIdBytes
+const gistMaxItemSize = alignDown(
+	Math.floor(gistPageSize / gistEntriesPerPage) - itemIdBytes,
+	maxAlign
+)
 
 /**
  * The most columns one index holds, INDEX_MAX_KEYS: a key's index has one per field.
@@ -1016,7 +1063,7 @@ export const gistEntryBytes = (
 
 /**
  * A range key's GiST layout: its scalar fields through btree_gist, then its range last, and the most bytes its entry can
- * reach; or the fault of a scalar field btree_gist has no operator class for, or of an entry above a GiST page.
+ * reach; or the fault of a scalar field btree_gist has no operator class for, or of an entry above a GiST entry's limit (gistMaxItemSize).
  */
 const rangeKeyGist = (
 	datums: ReadonlyArray<{ readonly field: string; readonly datum: DatumBound }>,
@@ -1033,7 +1080,7 @@ const rangeKeyGist = (
 declare const gistEntryBrand: unique symbol
 
 /**
- * The most bytes a range key's GiST entry can reach, proved within a GiST page: minted by gistEntry alone, so a value of
+ * The most bytes a range key's GiST entry can reach, proved within gistMaxItemSize: minted by gistEntry alone, so a value of
  * it is that check's result.
  */
 export type GistEntryBytes = number & { readonly [gistEntryBrand]: true }
@@ -1041,8 +1088,8 @@ export type GistEntryBytes = number & { readonly [gistEntryBrand]: true }
 const provedGist = nominal<number, GistEntryBytes>()
 
 /**
- * A range key's GiST entry, its scalar columns through btree_gist and then its range, its bytes proved within a GiST
- * page, or the fault of a scalar column btree_gist has no operator class for, or of an entry past the page. The one
+ * A range key's GiST entry, its scalar columns through btree_gist and then its range, its bytes proved within
+ * gistMaxItemSize, or the fault of a scalar column btree_gist has no operator class for, or of an entry past it. The one
  * check every WITHOUT OVERLAPS grizzle installs passes: a declared range key's and a range key over a projected side.
  * A column that may be NULL needs no more: a NULL drops its key, which takes more than the null bitmap adds.
  */
@@ -1302,7 +1349,7 @@ const btreeLookup = sized<DatumBound>({
 
 /**
  * A lookup's GiST entry, each column's datum through its family's class (`isGistDatum`), a column of a family no GiST
- * class serves held by none, proved within a GiST page (`keyGistEntryBytes`).
+ * class serves held by none, proved within gistMaxItemSize (`keyGistEntryBytes`).
  */
 const gistLookup = sized<GistDatum>({
 	held: (c) =>
@@ -1342,62 +1389,134 @@ export const lookupEntry = (
 	columns: NonEmptyReadonlyArray<LookupColumn>
 ): Result.Result<NonEmptyReadonlyArray<number>, KeyFault> => lookupEntries[method](columns)
 
-/** A text's varlena at no bytes: its four-byte header, aligned to 4. */
-const textHeader = fixed(varlenaHeaderBytes, 4, "text")
+/** A text's datum of `n` bytes of data: its four-byte varlena header and its data, aligned to 4. */
+const textOf = (n: number): GistDatum => ({
+	bytes: varlenaHeaderBytes + n,
+	align: 4,
+	family: "text"
+})
+
+/**
+ * An index method's entry over a text beside other columns, as that method's rule sizes it: its bytes with the text's
+ * data at `n` bytes, which never shrink as n grows and are at least n, and the most PostgreSQL lets it reach.
+ */
+interface TextEntry {
+	readonly bytes: (n: number) => number
+	readonly limit: number
+}
+
+/**
+ * The most bytes of data a text holds in `entry`: the greatest n whose entry is within its limit, by halving [0, limit],
+ * since an entry of n bytes of text takes at least n; or, where even an empty text's entry passes the limit, that
+ * entry's bytes.
+ */
+const textRoom = (entry: TextEntry): Result.Result<number, number> => {
+	const empty = entry.bytes(0)
+	if (empty > entry.limit) {
+		return Result.err(empty)
+	}
+	let fits = 0
+	let past = entry.limit + 1
+	while (past - fits > 1) {
+		const n = Math.floor((fits + past) / 2)
+		if (entry.bytes(n) <= entry.limit) {
+			fits = n
+		} else {
+			past = n
+		}
+	}
+	return Result.ok(fits)
+}
+
+/**
+ * A B-tree entry over `others` and a text, in any order of them, its null bitmap there where `nulls`
+ * (btreeEntryBytes), within BTMaxItemSize.
+ */
+const btreeTextEntry = (others: ReadonlyArray<DatumBound>, nulls: boolean): TextEntry => ({
+	bytes: (n) =>
+		btreeEntryBytes(
+			[...others, textOf(n)].map((datum, at) => ({ name: `${at}`, datum, nullable: nulls }))
+		),
+	limit: btreeMaxItemSize
+})
+
+/** A GiST entry over `others` and a text, each through its class (keyGistEntryBytes), within gistMaxItemSize. */
+const gistTextEntry = (others: ReadonlyArray<GistDatum>): TextEntry => ({
+	bytes: (n) => keyGistEntryBytes([...others, textOf(n)]),
+	limit: gistMaxItemSize
+})
 
 /**
  * The most UTF-8 bytes a text's data takes beside the datums `others` in one B-tree entry, any order of them, its null
- * bitmap there where `nulls`: BTMaxItemSize less the entry over `others` and the text's own varlena at no bytes, each
- * datum at its worst alignment padding (btreeEntryBytes), and negative where that much alone passes it. textBytesBeside
- * sizes a key's text by it, and a fold refused for its running text names it as the most bytes a byte bound may admit
+ * bitmap there where `nulls` (btreeTextEntry); or the bytes that entry takes at an empty text where they alone pass
+ * BTMaxItemSize. A fold refused for its running text names it as the most bytes a byte bound may admit
  * (laws/model/plan.ts, KeyFault `foldAccumulator`).
  */
-export const textRoomBeside = (others: ReadonlyArray<DatumBound>, nulls: boolean): number =>
-	alignDown(btreeMaxItemSize, maxAlign) -
-	[...others, textHeader].reduce((offset, d) => afterAtWorst(offset, d), indexDataOffset(nulls))
+export const textRoomBeside = (
+	others: ReadonlyArray<DatumBound>,
+	nulls: boolean
+): Result.Result<number, number> => textRoom(btreeTextEntry(others, nulls))
 
 /**
- * The most UTF-8 bytes a text can hold beside `others` in one B-tree entry whose other columns are exactly theirs, in
- * any order, any of them a law column that may be NULL: BTMaxItemSize less the entry over `others` and the text's own
- * varlena at no bytes, its data after the header and the null bitmap and each datum at its worst alignment padding,
- * which no order's or nullability's layout exceeds (btreeEntryBytes). So the text fits every index grizzle plans over
- * those columns: a declared key, a key over a selection, a containment's UNIQUE and index, a family's, a tree's and an
- * axis's UNIQUE, whose hidden law columns may hold NULL. A range key's GiST entry holds it too: each GiST key takes at
- * most twice its B-tree datum and fourteen bytes, so the at most INDEX_MAX_KEYS keys over one B-tree entry's datums fit
- * a GiST page. Its faults are the key's, every one: more columns than an index holds with the text, and each field of
- * no byte bound; or, where neither is, fields that leave the text no byte.
+ * The most UTF-8 bytes a text can hold beside `others` in every index grizzle plans over them and it, by the rule of
+ * each access method that holds such a key, the least of their rooms (`textRoom`). A B-tree holds every one: a declared
+ * key, a key over a selection, a containment's UNIQUE and index, a family's, a tree's and an axis's UNIQUE, whose hidden
+ * law columns may hold NULL, so its room is BTMaxItemSize's less the entry over `others` with its null bitmap, each
+ * datum at its worst alignment padding, which no order's or nullability's layout exceeds (btreeEntryBytes). A key with
+ * a range among `others` is also a GiST entry, its WITHOUT OVERLAPS constraint's, which btree_gist holds the text of
+ * twice, its union's lower and upper bounds, within a quarter of a GiST page (gistMaxItemSize), so its room is that
+ * entry's. Its faults are the key's, every one: more columns than an index holds with the text, each field of no byte
+ * bound, and a field beside a range no GiST class holds; or, where none is, each method's entry that leaves the text no
+ * byte.
  */
 export const textBytesBeside = (
 	others: KeyFields
 ): Result.Result<number, NonEmptyReadonlyArray<KeyFault>> => {
 	const each = others.map((f) => keyDatums([f]))
+	const bounded = each.flatMap((d) => (d.ok ? d.value : []))
+	const ranged = others.some((f) => isRangeDesc(f.desc))
+	const gistHeld = bounded.flatMap((d): ReadonlyArray<KeyFault> =>
+		ranged && !isGistDatum(d.datum) ? [{ kind: "gistOperatorClass", field: d.field }] : []
+	)
 	const faults: ReadonlyArray<KeyFault> = [
 		...(others.length + 1 > indexMaxKeys
 			? [{ kind: "columns", limit: indexMaxKeys } as const]
 			: []),
-		...each.flatMap((d) => (d.ok ? [] : [d.error]))
+		...each.flatMap((d) => (d.ok ? [] : [d.error])),
+		...gistHeld
 	]
 	if (isNonEmpty(faults)) {
 		return Result.err(faults)
 	}
-	const bounded = each.flatMap((d) => (d.ok ? d.value : []))
-	const room = textRoomBeside(
-		bounded.map((d) => d.datum),
-		true
-	)
-	return room < 0
-		? Result.err([
-				{
-					kind: "btreeEntry",
-					bytes: alignUp(alignDown(btreeMaxItemSize, maxAlign) - room, maxAlign),
-					limit: btreeMaxItemSize,
-					datums: [
-						...bounded.map((d) => ({ field: d.field, bytes: d.datum.bytes })),
-						{ field: "the text", bytes: textHeader.bytes }
-					]
-				}
-			])
-		: Result.ok(room)
+	const datums = bounded.map((d) => d.datum)
+	const rooms: ReadonlyArray<Result.Result<number, KeyFault>> = [
+		Result.mapError(textRoomBeside(datums, true), (bytes) => ({
+			kind: "btreeEntry",
+			bytes,
+			limit: btreeMaxItemSize,
+			datums: [
+				...bounded.map((d) => ({ field: d.field, bytes: d.datum.bytes })),
+				{ field: "the text", bytes: varlenaHeaderBytes }
+			]
+		})),
+		...(ranged
+			? [
+					Result.mapError(
+						textRoom(gistTextEntry(datums.filter(isGistDatum))),
+						(bytes): KeyFault => ({ kind: "gistEntry", bytes, limit: gistMaxItemSize })
+					)
+				]
+			: [])
+	]
+	const refused = rooms.flatMap((r) => (r.ok ? [] : [r.error]))
+	return isNonEmpty(refused)
+		? Result.err(refused)
+		: Result.ok(
+				rooms.reduce(
+					(least, r) => (r.ok ? Math.min(least, r.value) : least),
+					Number.POSITIVE_INFINITY
+				)
+			)
 }
 
 /**
@@ -1426,7 +1545,7 @@ export const textBytesBeside = (
  * - A range key, a key with one range field, lowers to PRIMARY KEY or UNIQUE (... range WITHOUT OVERLAPS), a GiST entry
  *   with the range last and every scalar component through btree_gist. Every key family has a btree_gist operator
  *   class, and the entry, with btree_gist's key representations (a fixed type stores its lower and
- *   upper bound, a varlena type both bounds as varlenas), must fit an empty GiST page less its one line pointer
+ *   upper bound, a varlena type both bounds as varlenas), must fit a quarter of a GiST page less its line pointer
  *   (gistMaxItemSize). A key with two range fields has no native lowering. The range key also
  *   gets a B-tree UNIQUE over the same columns as the insert protocol's arbiter, so it passes the B-tree
  *   check too.
@@ -1440,7 +1559,7 @@ export const textBytesBeside = (
  * naming the key and the bound that failed, and the fix (core/causes.ts keyFaultText).
  *
  * The representability of one declared key, or its fault: its datums bounded, at most one range field, a range key's
- * scalar fields each of a family btree_gist indexes (no vector) and its GiST entry within a GiST page, and its B-tree
+ * scalar fields each of a family btree_gist indexes (no vector) and its GiST entry within gistMaxItemSize, and its B-tree
  * entry within PostgreSQL's limit.
  */
 export const keyLayout = (fields: KeyFields): Result.Result<KeyLayout, KeyFault> =>

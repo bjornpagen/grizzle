@@ -103,8 +103,9 @@ export const lexical = (type: Field<unknown, ParseSql, unknown>): RegexText<stri
  * them and the text, whatever their order and whichever of them is a hidden column that may hold NULL (a key over a longer
  * one is refused, UnrepresentableKey; grizzle holds no key column by a digest of its own, docs/limits.md "Keys and indexes"):
  * PostgreSQL's limit on one B-tree entry (BTMaxItemSize) less its header, its null bitmap and what the fields take at
- * their longest, each at its
- * worst alignment padding. `fields` are every other column of the index: a key's other fields, declared or over a
+ * their longest, each at its worst alignment padding; and, where a range is among `fields`, the least of that and the
+ * room its GiST entry leaves, which holds the text twice within a quarter of a GiST page (schema/representability.ts
+ * textBytesBeside, gistMaxItemSize). `fields` are every other column of the index: a key's other fields, declared or over a
  * selection; for a family axis that carries the text, its group fields, its natural index, its natural successor, the
  * other values it carries and a tree's `end`. A text field whose domain bounds it there,
  * `g.domain(keyTextKey, "KeyText", g.str.regex("^.*$", "su"), (v) => g.Logic.le(g.Text.octetLength(v),
@@ -116,7 +117,7 @@ export const lexical = (type: Field<unknown, ParseSql, unknown>): RegexText<stri
 /**
  * keyFits(fields): whether a key over `fields`, in any order, holds every value they admit, each field as itself: its
  * B-tree entry within PostgreSQL's limit (BTMaxItemSize, schema/representability.ts btreeEntryBytes), at most
- * INDEX_MAX_KEYS columns, no bytea field and at most one range, a range key's GiST entry within a GiST page. It is the
+ * INDEX_MAX_KEYS columns, no bytea field and at most one range, a range key's GiST entry within a quarter of a GiST page. It is the
  * verdict a relation keyed by them meets (UnrepresentableKey where it is false), as a value, never thrown, so a caller
  * weighs a key's fields before it declares one. A field of a relation is read as its declared type
  * (schema/relation.ts describeDeclared), a drawn index or a generated field among them.

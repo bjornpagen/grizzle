@@ -458,7 +458,7 @@ const plannedReverse = (
 /**
  * The GiST index a PERIOD reference's reverse probe reads over its referencing scalars and then its range: the longest
  * leading run of the scalars whose datum is bounded, in their order, whose entry gistEntry proves with the range within a
- * GiST page, else the range alone, which a GiST entry always holds, or else is refused (`judge`) and planned all the same.
+ * GiST entry's limit, a quarter of a page, else the range alone, which a GiST entry always holds, or else is refused (`judge`) and planned all the same.
  */
 const plannedPeriodReverse = (
 	keys: KeyLedger,
@@ -485,9 +485,9 @@ const plannedPeriodReverse = (
 }
 
 /**
- * The GiST entry of a range key the law model plans, its scalar columns and then its range, proved within a GiST page for
+ * The GiST entry of a range key the law model plans, its scalar columns and then its range, proved within a GiST entry's limit for
  * every value its columns admit (schema/representability.ts gistEntry), or its fault: past INDEX_MAX_KEYS columns, over
- * a text of no byte bound, over a column btree_gist has no operator class for, or over an entry past the page.
+ * a text of no byte bound, over a column btree_gist has no operator class for, or over an entry past that limit.
  */
 const plannedGist = (
 	scalars: ReadonlyArray<PlannedColumn>,
@@ -3766,15 +3766,15 @@ class FamilyPlanner {
 			if (datum !== undefined && datum.family !== "text") {
 				return undefined
 			}
-			const largest = textRoomBeside(
+			const room = textRoomBeside(
 				rest.map((c) => c.datum),
 				rest.some((c) => c.nullable)
 			)
-			return largest < 0
+			return !room.ok
 				? undefined
 				: {
 						kind: "byteBound",
-						largest,
+						largest: room.value,
 						running: {
 							before: plannedText(this.#planned(plane.before)),
 							after: plannedText(this.#planned(plane.after)),

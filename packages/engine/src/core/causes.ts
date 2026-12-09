@@ -168,7 +168,8 @@ export type RecursionRefusal =
  *   leaves out as a filter, for the varlenas it reads in their order or matches a prefix of, which only an index holding
  *   them serves and a byte bound or a precision shrinks: each with its role and the bytes its datum is counted at.
  * - `ranges`: more than one range field, which no native lowering serves.
- * - `gistEntry`: a range key's GiST entry that can reach `bytes`, above the limit `limit` of a GiST page.
+ * - `gistEntry`: a range key's GiST entry that can reach `bytes`, above the limit `limit` of a GiST entry, a quarter of a
+ *   GiST page (schema/representability.ts gistMaxItemSize).
  * - `gistOperatorClass`: a range key's scalar field with no btree_gist operator class.
  * - `rangeAlone`: a primary key that is the range `field` alone: a primary key WITHOUT OVERLAPS needs a scalar field
  *   beside its range, so only a candidate key can be that range alone.
@@ -534,7 +535,7 @@ export const keyFaultText = (name: string, key: ReadonlyArray<string>, fault: Ke
 		case "ranges":
 			return `${name}: a key with more than one range field (${fault.fields.join(", ")}) has no native lowering`
 		case "gistEntry":
-			return `${name}: its GiST entry can reach ${fault.bytes} bytes, above the ${fault.limit}-byte limit of a GiST page`
+			return `${name}: its GiST entry can reach ${fault.bytes} bytes, above the ${fault.limit}-byte limit of a GiST entry, a quarter of a page, so a root split's downlinks fit one page; ${keyFix}`
 		case "gistOperatorClass":
 			return `${name}: field ${fault.field} has no btree_gist operator class`
 		case "rangeAlone":

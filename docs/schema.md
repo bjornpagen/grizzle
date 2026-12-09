@@ -276,13 +276,16 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   beside the lookup's other columns is a filter beside the index, never a column of it, and a text it orders, ranges or
   matches a prefix by needs the byte bound. `keyTextBytes(fields)` is the most bytes a text holds as itself beside
   `fields`, the index's other columns, in every index grizzle plans over them, in any order, any of them a hidden
-  column that may be NULL: a key one byte wider is refused. For
+  column that may be NULL: a key one byte wider is refused. Beside a range it is also within the key's GiST entry,
+  which holds the text twice in a quarter of a page ([Limits](limits.md#keys-and-indexes)): about 989 bytes beside a
+  `range(date)`. For
   a family axis that carries the text, `fields` are its group fields, its natural index, its natural successor, its
   other carried values and a tree's `end`. So `str.bytes(keyTextBytes([uuid, natural]), str.regex("^.*$", "su"))` is
   held as itself in a key beside a uuid and a natural, declared or over a selection, and
   `keyTextBytes([uuid, natural, natural])` in an ordered family's axis grouped by a uuid.
   `keyTextBytes` throws `UnrepresentableKey` naming every fault at once: more fields than an index holds beside a text,
-  and each field of no byte bound; or, where neither is, fields that leave a text no byte. `keyFits(fields)` is whether a key over `fields` holds every value
+  each field of no byte bound and a field beside a range no GiST class holds; or, where none is, fields that leave a
+  text no byte. `keyFits(fields)` is whether a key over `fields` holds every value
   they admit, each as itself, the verdict a relation keyed by them meets, as a `boolean`, never thrown.
 - **A numeric in a key** needs a precision. A key's entry holds each numeric as itself, so a `numeric` of no typmod,
   an `exactInteger` or `exactMoney` field, or a `numeric(p, s)` of digits enough to outgrow the entry, is
