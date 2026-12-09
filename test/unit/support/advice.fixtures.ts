@@ -334,6 +334,136 @@ const hashedPlan: unknown = [
 	}
 ]
 
+/** The range table of the hashed item's statement: d, n, and w's DISTINCT over m, the subquery PostgreSQL elides. */
+const itemRangeTable: ReadonlyArray<unknown> = [
+	{ RTI: 1, Alias: "d ()" },
+	{ RTI: 2, Alias: "n ()" },
+	{ RTI: 3, Eref: "unnamed_join (doc, owner, doc, f1, f2, v)" },
+	{ RTI: 4, Alias: "w ()" },
+	{ RTI: 5, Eref: "unnamed_join (doc, owner, doc, f1, f2, v, doc)" },
+	{ RTI: 6, Subplan: "w", Alias: "m ()" }
+]
+
+/** The item's hash: w's DISTINCT over m, derived whole, hashed beneath the join of its parents d and n. */
+const itemHash: unknown = {
+	"Node Type": "Hash",
+	Disabled: false,
+	Plans: [
+		{
+			"Node Type": "Unique",
+			Disabled: false,
+			Plans: [
+				{
+					"Node Type": "Sort",
+					Disabled: false,
+					Plans: [
+						{
+							"Node Type": "Seq Scan",
+							"Relation Name": "node",
+							Alias: "m",
+							"Scan RTI": 6,
+							Disabled: false,
+							Filter: "(m.f1 = 2)"
+						}
+					]
+				}
+			]
+		}
+	]
+}
+
+/**
+ * w's DISTINCT over m derived whole and hashed, its parents d and n, n probed at d's doc, the Hash Cond pairing the
+ * item with n.doc, the first of the equal parents' columns PostgreSQL names (PostgreSQL 19.0, EXPLAIN (GENERIC_PLAN,
+ * COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON), lane S-LOWER, on tables of the box's shape).
+ */
+const parentedPlan: unknown = [
+	{
+		Plan: {
+			"Node Type": "Hash Join",
+			Disabled: false,
+			"Hash Cond": "(n.doc = m.doc)",
+			Plans: [
+				{
+					"Node Type": "Nested Loop",
+					Disabled: false,
+					Plans: [
+						{
+							"Node Type": "Seq Scan",
+							"Relation Name": "doc",
+							Alias: "d",
+							"Scan RTI": 1,
+							Disabled: false,
+							Filter: "(d.owner = $1)"
+						},
+						{
+							"Node Type": "Index Scan",
+							"Index Name": "node_pkey",
+							"Relation Name": "node",
+							Alias: "n",
+							"Scan RTI": 2,
+							Disabled: false,
+							"Index Cond": "((n.doc = d.doc) AND (n.f1 = 1) AND (n.f2 = $2))"
+						}
+					]
+				},
+				itemHash
+			]
+		},
+		"Supplied Plan Advice":
+			"SEQ_SCAN(m@w) /* matched */\nSEQ_SCAN(d) /* matched */\nINDEX_SCAN(n public.node_pkey) /* matched */\nJOIN_ORDER(d n w) /* matched */\nNESTED_LOOP_PLAIN(n) /* matched */\nHASH_JOIN(w) /* matched */\nNO_GATHER(d) /* matched */\nNO_GATHER(n) /* matched */\nNO_GATHER(w) /* matched */\nNO_GATHER(m@w) /* matched */\n",
+		"Generated Plan Advice":
+			"JOIN_ORDER(d n w)\nNESTED_LOOP_PLAIN(n)\nHASH_JOIN(w)\nSEQ_SCAN(m@w d)\nINDEX_SCAN(n public.node_pkey)\nNO_GATHER(d n w m@w)",
+		"Range Table": itemRangeTable
+	}
+]
+
+/**
+ * The same statement, its parents joined n before d, both read whole, by a nested loop whose Join Filter pairs
+ * d.doc = n.doc beneath the item's hash (PostgreSQL 19.0, EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE,
+ * RANGE_TABLE, FORMAT JSON), lane S-LOWER, on tables of the box's shape).
+ */
+const beneathPlan: unknown = [
+	{
+		Plan: {
+			"Node Type": "Hash Join",
+			Disabled: false,
+			"Hash Cond": "(n.doc = m.doc)",
+			Plans: [
+				{
+					"Node Type": "Nested Loop",
+					Disabled: false,
+					"Join Filter": "(d.doc = n.doc)",
+					Plans: [
+						{
+							"Node Type": "Seq Scan",
+							"Relation Name": "node",
+							Alias: "n",
+							"Scan RTI": 2,
+							Disabled: false,
+							Filter: "((n.f1 = 1) AND (n.f2 = $2))"
+						},
+						{
+							"Node Type": "Seq Scan",
+							"Relation Name": "doc",
+							Alias: "d",
+							"Scan RTI": 1,
+							Disabled: false,
+							Filter: "(d.owner = $1)"
+						}
+					]
+				},
+				itemHash
+			]
+		},
+		"Supplied Plan Advice":
+			"SEQ_SCAN(m@w) /* matched */\nSEQ_SCAN(n) /* matched */\nSEQ_SCAN(d) /* matched */\nJOIN_ORDER(n d w) /* matched */\nNESTED_LOOP_PLAIN(d) /* matched */\nHASH_JOIN(w) /* matched */\nNO_GATHER(d) /* matched */\nNO_GATHER(n) /* matched */\nNO_GATHER(w) /* matched */\nNO_GATHER(m@w) /* matched */\n",
+		"Generated Plan Advice":
+			"JOIN_ORDER(n d w)\nNESTED_LOOP_PLAIN(d)\nHASH_JOIN(w)\nSEQ_SCAN(m@w n d)\nNO_GATHER(d n w m@w)",
+		"Range Table": itemRangeTable
+	}
+]
+
 /** a correlated EXISTS (... LIMIT 1), flattened into a semi-join (PostgreSQL 19.0, EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON)). */
 const flattenedPlan: unknown = [
 	{
@@ -866,6 +996,11 @@ const emptiedPlan: unknown = [
  *   (cte-policy attachmentRead `whole`): Law 2 admits it;
  * - `within`: the same plan in a keyed scope whose plan derives doc and node whole in one item, their join inside it: a
  *   binding lost to a set join, as `hashed` (Law 2);
+ * - `parented`: a keyed scope whose plan derives w, a DISTINCT over m, whole and hashes it above the join of its
+ *   parents d and n, n probed at d's doc, the Hash Cond pairing the item with n.doc, a column n's read binds in its
+ *   index condition: the item's pairing with its parents by design, which Law 2 admits;
+ * - `beneath`: the same statement, its parents joined n before d, n read whole, by a nested loop whose Join Filter
+ *   pairs d.doc = n.doc beneath the item's hash: n's binding lost (Law 2), the item's exemption its own hash's alone;
  * - `lookup`: a key lookup of node at its whole key (BoundRead `keyed`), at the statement's values, driving a nested
  *   loop over an unnest of a parameter, its Join Filter n.v = u.x re-checking the one row it reaches: Law 2 admits it;
  * - `unkeyed`: the same plan, its read claimed bound at (doc, f1, f2) by an equality lookup's search, no key lookup's:
@@ -894,6 +1029,8 @@ export const adviceCases = [
 	"filled",
 	"derived",
 	"within",
+	"parented",
+	"beneath",
 	"lookup",
 	"unkeyed"
 ] as const
@@ -961,6 +1098,32 @@ const hashedFlight = flight(hashedAdvice, ["d", "n"], ["d", "n"], [], [], {
 	sql: "SELECT n.v FROM doc d CROSS JOIN node n WHERE n.doc = d.doc AND d.owner = $1",
 	params: 1
 })
+
+/**
+ * The hashed item's flight under `advice`: w's DISTINCT over m derived whole (`derived`) and hashed, its parents d and
+ * n, n read at (doc, f1, f2).
+ */
+const itemFlight = (advice: string): LawScope => ({
+	...flight(
+		advice,
+		["d", "n", "w", "m"],
+		["d", "n", "w", "m@w"],
+		["w"],
+		[{ ...nodeRead, target: "n" }],
+		{
+			label: "the hashed item",
+			sql: "SELECT n.v FROM doc d CROSS JOIN node n CROSS JOIN (SELECT DISTINCT m.doc FROM node m WHERE m.f1 = 2) w WHERE n.doc = d.doc AND n.f1 = 1 AND n.f2 = $2 AND w.doc = n.doc AND d.owner = $1",
+			params: 2
+		}
+	),
+	derived: [["w", "m@w"]]
+})
+
+const parentedAdvice =
+	"JOIN_ORDER(d n w) NESTED_LOOP_PLAIN(n) HASH_JOIN(w) SEQ_SCAN(m@w d) INDEX_SCAN(n public.node_pkey) NO_GATHER(d n w m@w)"
+
+const beneathAdvice =
+	"JOIN_ORDER(n d w) NESTED_LOOP_PLAIN(d) HASH_JOIN(w) SEQ_SCAN(m@w n d) NO_GATHER(d n w m@w)"
 
 const lookupAdvice =
 	"JOIN_ORDER(n u) NESTED_LOOP_PLAIN(u) INDEX_SCAN(n public.node_pkey) NO_GATHER(n u)"
@@ -1338,6 +1501,8 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 		{ ...hashedFlight, derived: [["d", "n"]] },
 		{ inForce: hashedAdvice, plans: [read(hashedPlan)] }
 	],
+	parented: [itemFlight(parentedAdvice), { inForce: parentedAdvice, plans: [read(parentedPlan)] }],
+	beneath: [itemFlight(beneathAdvice), { inForce: beneathAdvice, plans: [read(beneathPlan)] }],
 	lookup: [lookupFlight(true), { inForce: lookupAdvice, plans: [read(lookupPlan)] }],
 	unkeyed: [lookupFlight(false), { inForce: lookupAdvice, plans: [read(lookupPlan)] }],
 	unadvised: [

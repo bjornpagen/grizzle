@@ -21,11 +21,11 @@
  *   become index conditions, so the statement's shape (a probe) must carry the binding, and no join's filter equates a
  *   stored read's column with another's but a key lookup's (IndexSearch `keyed`), whose one row at most it re-checks;
  *   an item the plan derives whole and hashes, an attachment's child no declared-key prefix binds, is paired with its
- *   parents by a hash by design, O(N + P), whatever columns of its reads the hash's condition names (LawScope
- *   `derived`). A bound column the index does not store is a residual filter on what the stored ones reach, a key bound
- *   in full leaving one row, the rows it reads the budget's to hold (INDEXES' rule). A bitmap read (a GIN search beside
- *   its scalar prefix, advised BITMAP_HEAP_SCAN) is a Bitmap Heap Scan over exactly one Bitmap Index Scan, whose index
- *   condition holds every column it binds and its matched one.
+ *   parents by a hash by design, O(N + P), whatever columns of its reads or of its parents' reads the hash's condition
+ *   names (LawScope `derived`). A bound column the index does not store is a residual filter on what the stored ones
+ *   reach, a key bound in full leaving one row, the rows it reads the budget's to hold (INDEXES' rule). A bitmap read
+ *   (a GIN search beside its scalar prefix, advised BITMAP_HEAP_SCAN) is a Bitmap Heap Scan over exactly one Bitmap
+ *   Index Scan, whose index condition holds every column it binds and its matched one.
  * - **Law 3, scope.** Every target of a scope is one item's (an alias, `@` the level it stands in: a role's whole view
  *   stands under its body's one alias at every level that reads it), every level it names is named once, and every
  *   atom of the scope's advice is matched in exactly one of its statements: PostgreSQL applies one advice string to
@@ -1716,32 +1716,34 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
 }
 
 /**
- * Law 2 over `scope`, `planned`: every column each read binds that its index stores is in the index condition of the one
- * scan of its target among the scope's statements (a scan's target its range table entry's, `targetsOf`, its
+ * Law 2 over `scope`, `planned`: every column each read binds that its index stores is in the index condition of the
+ * one scan of its target among the scope's statements (a scan's target its range table entry's, `targetsOf`, its
  * conditions naming it by the alias EXPLAIN displays), never in that scan's filter but in a conjunct no index condition
  * could hold, by PostgreSQL's own cases (`indexable`): an equality of two of the row's own columns (a match binding one
  * variable at two fields, one of them bound: `bool = jsonb_insert` beside bool's membership), the NOT of an operator
- * with no negator (an Allen relation's rechecked atom, `NOT (range_40 -|- c)` beside the index condition
- * `range_40 << c`), or an operator with no commutator at the row's right (another, `c &> range_40` beside the index
- * condition `range_40 <@ c`), and none it binds is in a condition
- * a join of that statement pairs its sides by; and no join's filter equates a column of a stored read with another's, a
- * binding the statement's shape lost to a plain join, which the binder makes a probe, unless the read is a key lookup's
- * (BoundRead `keyed`), its table's key held whole at one value, whose one row at most the filter re-checks where a
- * probe of it would descend for each row before it; nor, in a keyed scope (LawScope `reading`), does a hash or merge
- * join pair a column of a stored read on its inner side with a column of its outer side, a binding lost to a set join
- * (sql/bind.ts: a stored table an earlier item binds is never a keyed binding's set join's inner, whether the equality
- * is a Join Filter, a Hash Cond or a Merge Cond). A join that hashes an item the
- * plan derives whole (`hashedWhole`, LawScope `derived`), the read inside that item and the outer side reading nothing
- * of it, is the item's pairing with its parents by design, and neither its pairing of a stored read nor a column a read
- * of the item binds in its condition is a binding lost: an attachment's child no declared-key prefix binds (cte-policy
- * attachmentRead `whole`), derived once and hashed, O(N + P), where a probe at its correlation reads other keys' rows
- * for each parent, its outputs the columns its reads bind at their correlation, which the hash pairs. A pairing
- * the plan states as a probe, between an item and its parent or two items inside a derived one, stays lost where
- * PostgreSQL hashes it. A whole scope's set joins are its binding's by design: it reads each table whole, once, and
- * joins by a hash, O(n + m), where a probe of each row costs n descents (sql/bind.ts BoundReads `whole`). A column an
- * `=` binds at no value (BoundRead `loose`), a float's, whose -0 = 0 (sql/bind.ts bindsAtValue), is a check of its
- * filter where a condition reads it: the index condition reaches its rows of either sign, which no binding tells apart,
- * so the filter reads what it fixes not, its sign among them (Num.floatBits).
+ * with no negator (an Allen relation's rechecked atom, `NOT (range_40 -|- c)` beside the index condition `range_40 <<
+ * c`), or an operator with no commutator at the row's right (another, `c &> range_40` beside the index condition
+ * `range_40 <@ c`), and none it binds is in a condition a join of that statement pairs its sides by; and no join's
+ * filter equates a column of a stored read with another's, a binding the statement's shape lost to a plain join, which
+ * the binder makes a probe, unless the read is a key lookup's (BoundRead `keyed`), its table's key held whole at one
+ * value, whose one row at most the filter re-checks where a probe of it would descend for each row before it; nor, in a
+ * keyed scope (LawScope `reading`), does a hash or merge join pair a column of a stored read on its inner side with a
+ * column of its outer side, a binding lost to a set join (sql/bind.ts: a stored table an earlier item binds is never a
+ * keyed binding's set join's inner, whether the equality is a Join Filter, a Hash Cond or a Merge Cond). A join that
+ * hashes an item the plan derives whole (`pairedByDesign`, LawScope `derived`), its inner side reading that item and
+ * its outer side nothing of it, is the item's pairing with its parents by design, and neither its pairing of a stored
+ * read nor a column a read of the item or of a parent binds in its condition is a binding lost: an attachment's child
+ * no declared-key prefix binds (cte-policy attachmentRead `whole`), derived once and hashed, O(N + P), where a probe at
+ * its correlation reads other keys' rows for each parent, its outputs the columns its reads bind at their correlation,
+ * which the hash pairs with whichever of its parents' equal columns PostgreSQL names, a column a parent's own index
+ * condition binds among them (rebound-keys' SESSION.child, bound at CLAIM.child, paired with r12.c74). A pairing the
+ * plan states as a probe, between an item and its parent or two items inside a derived one, stays lost where PostgreSQL
+ * hashes it, and so does one between two parents beneath the item's hash. A whole scope's set joins are its binding's
+ * by design: it reads each table whole, once, and joins by a hash, O(n + m), where a probe of each row costs n descents
+ * (sql/bind.ts BoundReads `whole`). A column an `=` binds at no value (BoundRead `loose`), a float's, whose -0 = 0
+ * (sql/bind.ts bindsAtValue), is a check of its filter where a condition reads it: the index condition reaches its rows
+ * of either sign, which no binding tells apart, so the filter reads what it fixes not, its sign among them
+ * (Num.floatBits).
  */
 const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> => {
 	const statements = Arr.map(planned.plans, (p) => [...lawNodes(p.root)])
@@ -1766,13 +1768,22 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 		keep: (m: LawNode) => boolean
 	): ReadonlySet<string> =>
 		new Set(Arr.flatMap(nodes, (m) => (keep(m) ? Option.toArray(m.alias) : [])))
-	/** The targets of each item derived whole that the join `n` hashes, its outer side reading nothing of it: the item's
-	 * pairing with its parents by design, which the set-join check and the bound-column check below read alike. */
-	const hashedWhole = (n: LawNode): ReadonlySet<string> => {
-		const [outer] = sidesOf(n)
-		const outside = new Set(Arr.flatMap(outer, (m) => Option.toArray(m.target)))
+	/** The targets the nodes of `side` scan. */
+	const scanned = (side: ReadonlyArray<LawNode>): ReadonlySet<string> =>
+		new Set(Arr.flatMap(side, (m) => Option.toArray(m.target)))
+	/** The targets whose pairing the join `n` makes by design: each item derived whole that it hashes, its inner side
+	 * reading the item and its outer side nothing of it, with its outer side's, the item's parents, whose columns its
+	 * condition pairs the item's with. The set-join check and the bound-column check below read it alike. */
+	const pairedByDesign = (n: LawNode): ReadonlySet<string> => {
+		const [outer, inner] = sidesOf(n)
+		const outside = scanned(outer)
+		const inside = scanned(inner)
 		return new Set(
-			Arr.flatten(Arr.filter(scope.derived, (d) => !Arr.some(d, (t) => outside.has(t))))
+			Arr.flatMap(scope.derived, (d) =>
+				Arr.some(d, (t) => inside.has(t)) && !Arr.some(d, (t) => outside.has(t))
+					? [...d, ...outside]
+					: []
+			)
 		)
 	}
 	const keyed = new Set(Arr.flatMap(scope.reads, (r) => (r.keyed ? [r.target] : [])))
@@ -1798,10 +1809,10 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 			}
 			const [outer, inner] = sidesOf(n)
 			const before = aliasesOf(outer, () => true)
-			const whole = hashedWhole(n)
+			const designed = pairedByDesign(n)
 			const bound = aliasesOf(
 				inner,
-				(m) => m.stored && !Option.exists(m.target, (t) => whole.has(t))
+				(m) => m.stored && !Option.exists(m.target, (t) => designed.has(t))
 			)
 			return Arr.flatMap(n.paired, ([a, b]) =>
 				(bound.has(a.alias) && before.has(b.alias)) || (bound.has(b.alias) && before.has(a.alias))
@@ -1851,7 +1862,7 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 						: []),
 					...(Arr.some(
 						nodes,
-						(n) => names(n.joined, shown, column) && !hashedWhole(n).has(read.target)
+						(n) => names(n.joined, shown, column) && !pairedByDesign(n).has(read.target)
 					)
 						? ["in a join's condition"]
 						: [])
