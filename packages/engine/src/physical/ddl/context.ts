@@ -32,7 +32,15 @@ import {
 	type RowFunction,
 	type RowScope
 } from "#compiler/physical/ddl/row-functions.ts"
-import { claimsEntryDdl, claimsReaderDdl, sessionSealDdl } from "#compiler/physical/ddl/session.ts"
+import {
+	claimsEntryDdl,
+	claimsReaderDdl,
+	sessionSealDdl,
+	sessionsColumnIdentities,
+	sessionsDdl,
+	sessionsKeyed,
+	sessionsKeyName
+} from "#compiler/physical/ddl/session.ts"
 import {
 	type Before,
 	enforcement,
@@ -111,25 +119,27 @@ export interface TargetField {
 }
 
 /**
- * A head's table as a read of it is bound and planned (physical/ddl/stamps.ts headTableOf), each column a read binds
- * by its installed name, which stands for its field in every request on it: the head it stores, by its spelling
- * (ir/instant.ts headText), which no relation's name is, what every request on it names it by; its table; its key's
- * columns, then its value's, each with the field whose values it holds; and its primary key, its key's columns in key
- * order. Its stamper, a transaction's id no field describes, a read compares only beside the key
- * (physical/ddl/clocked.ts), as a filter.
+ * A table of grizzle's own that no relation declares, as a read of it is bound and planned: a head's
+ * (physical/ddl/stamps.ts headTableOf) or the sealed sessions' (physical/ddl/session.ts sessionsKeyed), each column a
+ * read binds by its installed name, which stands for its field in every request on it: the name every request on it
+ * names it by, a head's spelling (ir/instant.ts headText) or the sessions' table's name, which no relation's name is;
+ * its table; its columns, each with the field whose values it holds, a head's key's then its value's; and its primary
+ * key, its key's columns in key order. A head's stamper, a transaction's id no field describes, a read compares only
+ * beside the key (physical/ddl/clocked.ts), as a filter.
  */
-export interface HeadTable {
+export interface KeyedTable {
 	readonly relation: string
 	readonly table: ObjectName
 	readonly fields: NonEmptyReadonlyArray<readonly [string, TargetField]>
 	readonly key: NonEmptyReadonlyArray<string>
 }
 
-/** A head's table as its stamps install it (physical/ddl/stamps.ts addStamps), which takes index requests as a table
- * does (`target`): the graph object it is, which holds its primary key, and the key's name, which its index takes. */
-interface InstalledHead extends HeadTable {
+/** A keyed table as the installation creates it, a head's by its stamps (physical/ddl/stamps.ts addStamps), the sealed
+ * sessions' with the session's functions, which takes index requests as a table does (`target`): the graph object it
+ * is, which holds its primary key, and the key's name, which its index takes. */
+interface InstalledKeyed extends KeyedTable {
 	readonly object: Node<"structure">
-	readonly keyName: Identifier<"headKey" | "unitHeadKey">
+	readonly keyName: Identifier<"headKey" | "unitHeadKey" | "sessionsKey">
 }
 
 /** What a relation's indexes and statistics are built on once every extension has run: a stored relation's table, a
@@ -352,8 +362,8 @@ export class InstallBuilder {
 	/** Each installed table's statements a write of it evaluates (`evaluatedTable`), by the table's identifier. */
 	readonly #evaluatedOn = new Map<string, Array<SqlStatement>>()
 	readonly #views = new Map<string, IndexedView>()
-	/** Each head's table, by its head's spelling (`addHead`). */
-	readonly #heads = new Map<string, InstalledHead>()
+	/** Each keyed table, a head's by its head's spelling and the sealed sessions' by its name (`addKeyed`). */
+	readonly #keyed = new Map<string, InstalledKeyed>()
 	/** The law columns of each stored relation an index may name (`lawColumnFields`). */
 	readonly #lawColumns: ReadonlyMap<string, ReadonlyMap<string, TargetField>>
 	/** Each pattern language the installation spells, by the ARE of its spelling (ir/pattern.ts InstalledSpellings): what
@@ -456,6 +466,26 @@ export class InstallBuilder {
 				[this.schemaNode]
 			)
 		}
+		this.name(identity.sessions())
+		this.name(identity.sessionsKey())
+		for (const column of sessionsColumnIdentities) {
+			this.name(column)
+		}
+		const sessions = sessionsKeyed(this.schema)
+		this.addKeyed({
+			...sessions,
+			object: this.add(
+				{
+					kind: "sessions",
+					ident: this.qualified("table", identity.sessions()),
+					ddl: sessionsDdl(this.schema),
+					reasons: [enforcement(`the sealed sessions of schema ${input.owned.name}`)],
+					phase: "structure"
+				},
+				[this.schemaNode]
+			),
+			keyName: sessionsKeyName
+		})
 		this.session = {
 			seal: sessionFunction(
 				identity.sessionSeal(),
@@ -950,14 +980,14 @@ export class InstallBuilder {
 		this.#views.set(view.relation, view)
 	}
 
-	/** Registers a head's table, which takes index requests as a table does, before the indexes are planned. */
-	addHead(head: InstalledHead): void {
-		this.#heads.set(head.relation, head)
+	/** Registers a keyed table, which takes index requests as a table does, before the indexes are planned. */
+	addKeyed(keyed: InstalledKeyed): void {
+		this.#keyed.set(keyed.relation, keyed)
 	}
 
-	/** Every head's table its stamps installed (`addHead`), by its head's spelling. */
-	heads(): ReadonlyArray<InstalledHead> {
-		return [...this.#heads.values()].toSorted((a, b) => compareStrings(a.relation, b.relation))
+	/** Every keyed table the installation creates (`addKeyed`), by the name its requests read it by. */
+	keyedTables(): ReadonlyArray<InstalledKeyed> {
+		return [...this.#keyed.values()].toSorted((a, b) => compareStrings(a.relation, b.relation))
 	}
 
 	/**
@@ -988,10 +1018,10 @@ export class InstallBuilder {
 	}
 
 	/** What the relation a request names, `relation`, has its indexes and statistics built on (RelationTarget): its
-	 * registered view, its table, a head's table, or nothing. The request's relation and the fields it names are resolved
+	 * registered view, its table, a keyed table, or nothing. The request's relation and the fields it names are resolved
 	 * here, each absent one undefined to the request's own refusal: a stored relation's by its theory relation's field
-	 * handles, or a law column of it by its identifier, which is its installed column; a head's by its installed column
-	 * (HeadTable). */
+	 * handles, or a law column of it by its identifier, which is its installed column; a keyed table's by its installed
+	 * column (KeyedTable). */
 	target(relation: string): RelationTarget {
 		const view = this.#viewOf(relation)
 		if (view !== undefined) {
@@ -1007,19 +1037,19 @@ export class InstallBuilder {
 				after: () => [view.object]
 			}
 		}
-		const head = this.#heads.get(relation)
-		if (head !== undefined) {
-			const fields = new Map(head.fields)
+		const keyed = this.#keyed.get(relation)
+		if (keyed !== undefined) {
+			const fields = new Map(keyed.fields)
 			const heading = [...fields.keys()]
 			return {
 				kind: "built",
-				schema: head.table.schema,
+				schema: keyed.table.schema,
 				field: (c) => (c.kind === "field" ? fields.get(c.field) : undefined),
-				fields: head.fields,
+				fields: keyed.fields,
 				column: (c) => (c.kind === "field" ? c.field : c.column),
 				place: (c) => (c.kind === "field" ? heading.indexOf(c.field) : heading.length),
 				digests: new Map(),
-				after: () => [head.object]
+				after: () => [keyed.object]
 			}
 		}
 		const relations = this.model.theory.relations

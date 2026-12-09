@@ -212,13 +212,14 @@ export const noSqlOfASealedSessionStatesItsClaimsSoEveryForgeryIsRefusedAndOnlyT
 			},
 			{
 				file: "packages/engine/src/physical/ddl/session.ts",
-				original: 'where: ne(col("r2", "started"), { kind: "excluded", column: "started" }),',
+				original:
+					'where: ne(col("r2", startedColumn), { kind: "excluded", column: startedColumn }),',
 				replacement: "where: undefined,",
 				why: "A sealed session is sealed again: the second seal is not refused (55Z05), and returns a fresh secret to any SQL of it."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/session.ts",
-				original: 'tagOf(col("r1", "secret"), document)',
+				original: 'tagOf(col("r1", secretColumn), document)',
 				replacement: 'call("left", [setting, lit.int(BigInt(tagDigits), types.integer)])',
 				why: "The reader trusts the setting's tag unchecked: every forgery of the setting is read as its claims, and bob's post is stored."
 			},
@@ -230,8 +231,8 @@ export const noSqlOfASealedSessionStatesItsClaimsSoEveryForgeryIsRefusedAndOnlyT
 			},
 			{
 				file: "packages/engine/src/physical/ddl/session.ts",
-				original: 'query: simpleSelect([target(eq(col("r1", "secret"), key))], [row.from], row.at)',
-				replacement: "query: simpleSelect([target(lit.bool(true))], [row.from], row.at)",
+				original: '[target(eq(col("r1", secretColumn), key))],',
+				replacement: "[target(lit.bool(true))],",
 				why: "The entry checks no key: an entry under a guessed key is not refused (28Z01)."
 			}
 		]

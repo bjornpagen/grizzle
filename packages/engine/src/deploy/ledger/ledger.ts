@@ -25,12 +25,7 @@ import {
 	proofsTableName,
 	snapshotGuardName
 } from "#compiler/physical/ddl/ledger.ts"
-import {
-	claimsEntryName,
-	sessionSealName,
-	sessionsTable,
-	sessionsTableName
-} from "#compiler/physical/ddl/session.ts"
+import { claimsEntryName, sessionSealName } from "#compiler/physical/ddl/session.ts"
 import { namedIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import type {
 	ColumnDef,
@@ -379,14 +374,6 @@ const proofsTable = (schema: string): CreateTable => ({
 export const proofsIdent = (schema: string): string =>
 	qualifiedIdent("table", schema, proofsTableName)
 
-/** The sealed sessions' table as an object of a snapshot manifest (physical/ddl/session.ts sessionsTable). */
-const sessionsObject = (schema: string): PhysicalObject<SqlStatement> =>
-	bookkeepingObject(
-		qualifiedIdent("table", schema, sessionsTableName),
-		sessionsTable(schema),
-		"the sealed sessions"
-	)
-
 /** The drift check's proofs as an object of a snapshot manifest, created in Setup right after the ledger. */
 const proofsObject = (schema: string): PhysicalObject<SqlStatement> =>
 	bookkeepingObject(proofsIdent(schema), proofsTable(schema), "the drift check's proofs")
@@ -459,8 +446,8 @@ export interface BookkeepingTable {
 
 /**
  * grizzle's bookkeeping tables, the deployment's own beside an installation's tables, which no schema declares and only
- * a migration makes: the migrations ledger, its head, the drift check's proofs, then the sealed sessions
- * (physical/ddl/session.ts), each created in Setup right after the digest domain. The one roster of them: the snapshot creates each (snapshot/build.ts
+ * a migration makes: the migrations ledger, its head and the drift check's proofs, each created in Setup right after
+ * the digest domain. The one roster of them: the snapshot creates each (snapshot/build.ts
  * targetState), and whatever reads an installation's catalog sets each aside by it, so a bookkeeping table is one
  * entry here. What the ledger alone is (every login reads it, the live source publishes it) is the ledger's.
  */
@@ -479,11 +466,6 @@ export const bookkeepingTables: NonEmptyReadonlyArray<BookkeepingTable> = [
 		name: proofsTableName,
 		table: proofsTable,
 		object: proofsObject
-	},
-	{
-		name: sessionsTableName,
-		table: sessionsTable,
-		object: sessionsObject
 	}
 ]
 
@@ -806,6 +788,10 @@ const localSetting = (name: string, index: number): Expr =>
 const sessionCall = (schema: string, name: string, args: ReadonlyArray<Expr>): Expr =>
 	qualifiedCall({ kind: "qualified", schema, name, volatility: "VOLATILE" }, args)
 
+/** A login session's seal of `schema` (LedgerStatements `seal`, physical/ddl/session.ts): its one call, as the login. */
+export const sealQuery = (schema: string): Select =>
+	provedSelect("oneRow", [targetAs(sessionCall(schema, sessionSealName, []), "c1")], [], undefined)
+
 /**
  * A Db transaction's prologue statement over the ledger of `schema` (LedgerStatements `enter`): the guard's call, the
  * claims' entry under the session's secret (physical/ddl/session.ts), both as the login, then the role and the plan
@@ -859,14 +845,7 @@ export const ledgerStatements = (schema: string): Result.Result<LedgerStatements
 				provedSelect("oneRow", [targetAs(localSetting(adviceSettingName, 1), "c1")], [], undefined)
 			),
 			guard: emitted(provedSelect("oneRow", [targetAs(guardCall(schema), "c1")], [], undefined)),
-			seal: emitted(
-				provedSelect(
-					"oneRow",
-					[targetAs(sessionCall(schema, sessionSealName, []), "c1")],
-					[],
-					undefined
-				)
-			),
+			seal: emitted(sealQuery(schema)),
 			enter: emitted(enter)
 		}
 	})

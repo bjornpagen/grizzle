@@ -865,6 +865,7 @@ const snapshotTablesOf = (installation: Installation): SnapshotTables => {
 			case "refusalFunction":
 			case "borrowFunction":
 			case "head":
+			case "sessions":
 			case "headStamp":
 			case "founding":
 			case "ruleLog":

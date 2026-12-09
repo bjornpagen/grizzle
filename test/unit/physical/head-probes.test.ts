@@ -91,9 +91,9 @@ export const eachClocksGuardsProbeItsHeadThroughTheHeadsPrimaryKey = property.ex
 			},
 			{
 				file: "packages/engine/src/physical/indexes/engine.ts",
-				original: "\t\t\t...b.heads().map((head) => ({\n",
-				replacement: "\t\t\t...b.heads().slice(0, 0).map((head) => ({\n",
-				why: "Index planning holds no head's primary key: the guard's read of its head, keyed by the head's whole key, lands on no index the installation holds, and planning creates one on the head's table, which no relation's installed names place: the compile fails."
+				original: "\t\t\t...b.keyedTables().map((keyed) => ({\n",
+				replacement: "\t\t\t...b.keyedTables().slice(0, 0).map((keyed) => ({\n",
+				why: "Index planning holds no keyed table's primary key: the guard's read of its head, keyed by the head's whole key, lands on no index the installation holds, and planning creates one on the head's table, which no relation's installed names place: the compile fails."
 			}
 		]
 	}

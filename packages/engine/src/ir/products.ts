@@ -530,6 +530,7 @@ export const physicalKinds = [
 	"refusalFunction",
 	"borrowFunction",
 	"head",
+	"sessions",
 	"headStamp",
 	"snapshotGuard",
 	"sessionFunction",

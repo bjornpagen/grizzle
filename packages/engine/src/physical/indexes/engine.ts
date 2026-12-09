@@ -126,9 +126,9 @@ import { installationTypes } from "#compiler/sql/type-schemas.ts"
 const holdsOf = (type: ScalarType): Holds =>
 	rangeCarrierOf(type) !== undefined ? "range" : fewValued[baseOf(type).carrier] ? "few" : "many"
 
-/** The name of an index another object installs: a key's or an enforcement index's constraint, or a head's primary
- * key (physical/ddl/stamps.ts). */
-type InstalledName = ConstraintName | Identifier<"headKey" | "unitHeadKey">
+/** The name of an index another object installs: a key's or an enforcement index's constraint, or a keyed table's
+ * primary key (physical/ddl/context.ts KeyedTable). */
+type InstalledName = ConstraintName | Identifier<"headKey" | "unitHeadKey" | "sessionsKey">
 
 export interface PlannedIndex extends KeyedIndex {
 	/** The index's identifier: one the engine created, or a key or enforcement index another object installs, whose order is
@@ -810,8 +810,9 @@ const planOver = (
 				askedBy: a.askedBy
 			}))
 		)
-		/** Each key index by its columns' arms: a table's key's, a view's unique index's, over its fields, and a head's
-		 * primary key, over its key's columns (physical/ddl/context.ts HeadTable). */
+		/** Each key index by its columns' arms: a table's key's, a view's unique index's, over its fields, and a keyed
+		 * table's primary key, a head's or the sealed sessions', over its key's columns (physical/ddl/context.ts
+		 * KeyedTable). */
 		const installed: ReadonlyArray<
 			Omit<KeyIndex, "columns" | "name"> & {
 				readonly name: InstalledName
@@ -830,12 +831,12 @@ const planOver = (
 					role: "unique" as const
 				}))
 			),
-			...b.heads().map((head) => ({
-				object: head.object,
-				name: head.keyName,
-				relation: head.relation,
+			...b.keyedTables().map((keyed) => ({
+				object: keyed.object,
+				name: keyed.keyName,
+				relation: keyed.relation,
 				method: "btree" as const,
-				columns: head.key.map((field): IndexColumn => ({ kind: "field", field })),
+				columns: keyed.key.map((field): IndexColumn => ({ kind: "field", field })),
 				unique: true as const,
 				role: "primary" as const
 			}))

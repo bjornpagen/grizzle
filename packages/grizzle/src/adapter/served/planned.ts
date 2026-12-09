@@ -20,6 +20,7 @@ import {
 	type PlannedQueries,
 	plannedQueries,
 	readCall,
+	sealQuery,
 	writeCall
 } from "#compiler/plan/migration.ts"
 import type { CompiledTemplate } from "#compiler/plan/read.ts"
@@ -62,8 +63,9 @@ export const plannedLogin = (compiled: SnapshotCompiled): PlannedLogin => {
 	const changes = servableRoles(compiled.changes)
 	return new Map(
 		Arr.map(compiled.roles, (role) => {
-			const prologue = enterQuery(role.artifacts.names.schema)
-			const bound = (call: PlannedCall): PlannedQueries => plannedQueries(graph, prologue, call)
+			const schema = role.artifacts.names.schema
+			const session = { seal: sealQuery(schema), prologue: enterQuery(schema) }
+			const bound = (call: PlannedCall): PlannedQueries => plannedQueries(graph, session, call)
 			const members = changes.get(role.role.name)?.members
 			const planned = Arr.map(role.workload, (form): readonly [string, PlannedQueries] => {
 				switch (form.kind) {

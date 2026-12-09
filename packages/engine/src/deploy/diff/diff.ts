@@ -364,6 +364,7 @@ const dropOrder: { readonly [K in Dropped]: number } = {
 	refusalFunction: 11,
 	borrowFunction: 11,
 	head: 14,
+	sessions: 14,
 	headStamp: 11,
 	snapshotGuard: 11,
 	sessionFunction: 11,
@@ -2275,6 +2276,16 @@ class Differ {
 			case "headStamp":
 				this.headStamp(o, v.stamp, before)
 				return
+			case "sessions":
+				if (before === undefined) {
+					this.sql("structure", o.ddl)
+				} else if (!sameRecord(before, o)) {
+					this.sql("structure", [
+						{ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false },
+						...o.ddl
+					])
+				}
+				return
 			case "founding":
 				if (before === undefined) {
 					this.sql("structure.foundings", [...o.ddl, ...this.foundingFillOf(v.create.table)])
@@ -3895,6 +3906,7 @@ class Differ {
 				drop(v.kind, actionOf(dropObject(v)))
 				return
 			case "head":
+			case "sessions":
 				drop(
 					v.kind,
 					actionOf({ kind: "drop", object: "TABLE", name: v.create.table, ifExists: false })
@@ -5071,6 +5083,7 @@ const grantObjectsOf = (v: Installed<AnyObject>): ReadonlyArray<GrantObject> => 
 		case "ruleLog":
 			return [{ kind: "TABLE", name: v.create.table }]
 		case "head":
+		case "sessions":
 			return [{ kind: "TABLE", name: v.create.table }]
 		case "headStamp":
 			return [{ kind: "FUNCTION", name: functionNameOf(v.stamp) }]

@@ -445,6 +445,7 @@ export const installedScope = (
 					table === ledgerTableName ? { kind: "ledger" } : { kind: "bookkeeping" }
 				),
 				...tablesOf("head", tableOf, (table) => ({ kind: "head", released: released.has(table) })),
+				...tablesOf("sessions", tableOf, () => ({ kind: "bookkeeping" })),
 				...tablesOf("founding", tableOf, () => ({ kind: "founding" })),
 				...tablesOf("ruleLog", judgeLogOf, () => ({ kind: "judgeLog" })),
 				...tablesOf("liveSecret", liveSecretOf, () => ({ kind: "liveSecret" }))

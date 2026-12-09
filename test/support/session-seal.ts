@@ -17,8 +17,7 @@ import {
 	claimsReaderName,
 	sessionSealDdl,
 	sessionSealName,
-	sessionsTable,
-	sessionsTableName
+	sessionsDdl
 } from "#compiler/physical/ddl/session.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
 import { printStatement } from "#compiler/sql/print.ts"
@@ -33,10 +32,13 @@ export const sessionFunctionsSql = (
 ): ReadonlyArray<string> => {
 	const at = quoteIdent(schema)
 	return [
-		printStatement(sessionsTable(schema)),
-		`REVOKE ALL ON TABLE ${at}.${quoteIdent(sessionsTableName)} FROM PUBLIC`,
 		...Arr.flatMap(
-			[sessionSealDdl(schema), claimsEntryDdl(schema), claimsReaderDdl(schema)],
+			[
+				sessionsDdl(schema),
+				sessionSealDdl(schema),
+				claimsEntryDdl(schema),
+				claimsReaderDdl(schema)
+			],
 			(ddl) => Arr.map(ddl, printStatement)
 		),
 		...Arr.map(grantees, (grantee) => `GRANT USAGE ON SCHEMA ${at} TO ${quoteIdent(grantee)}`),

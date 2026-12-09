@@ -34,7 +34,11 @@ import { installCatalog } from "#compiler/physical/access/catalog.ts"
 import { pathOf } from "#compiler/physical/access/paths.ts"
 import { addClockGuards } from "#compiler/physical/ddl/clocked.ts"
 import { addClosedRelations, addRosters } from "#compiler/physical/ddl/constants.ts"
-import { InstallBuilder, type InstallSettings } from "#compiler/physical/ddl/context.ts"
+import {
+	InstallBuilder,
+	type InstallSettings,
+	type KeyedTable
+} from "#compiler/physical/ddl/context.ts"
 import {
 	addDomains,
 	addOutsideDomains,
@@ -139,6 +143,9 @@ export interface Installation extends InstallPlan {
 	readonly indexSet: IndexSet
 	readonly resolve: IndexResolver
 	readonly serving: IndexServing
+	/** Every keyed table it creates (physical/ddl/context.ts KeyedTable), a head's and the sealed sessions', by the name
+	 * its requests read it by: the table a request on one of them reads, which no relation's installed name is. */
+	readonly keyedTables: ReadonlyArray<KeyedTable>
 	/**
 	 * What a statement bound against the installation reads of it (sql/bind.ts ReadCatalog): each stored table, its keys
 	 * and the columns a B-tree holds, each role's view; the one catalog its routines are bound over, and a migration's
@@ -614,6 +621,12 @@ export const installationOfPlan = (
 			indexSet,
 			resolve,
 			serving,
+			keyedTables: b.keyedTables().map((k) => ({
+				relation: k.relation,
+				table: k.table,
+				fields: k.fields,
+				key: k.key
+			})),
 			catalog,
 			routines: [...advised.values()].map((r) => ({
 				fn: r.fn.name,

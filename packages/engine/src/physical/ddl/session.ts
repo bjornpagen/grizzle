@@ -1,7 +1,7 @@
 /**
  * The session's claims, stated by its sealer alone: the seal a session is sealed by once, the entry a transaction's
  * claims are entered by under the session's secret, and the reader every statement reads them through, each a function
- * of the installation's schema that runs as its definer, over the sealed sessions' table (`sessionsTable`).
+ * of the installation's schema that runs as its definer, over the sealed sessions' table (`sessionsDdl`).
  *
  * Why a setting alone holds nothing. Every custom setting is a placeholder PostgreSQL makes PGC_USERSET (REL_19_0
  * src/backend/utils/misc/guc.c add_placeholder_variable), which any SQL of the session sets, by SET, set_config, a DO
@@ -11,13 +11,16 @@
  * could restate. What no SQL of a session writes is a table its definer owns and grants nothing on: the session's secret
  * stands in one, and the setting holds the claims only beside a tag no one without the secret computes.
  *
- * The table. `<schema>.__sessions` (pid integer, started bigint, secret uuid), keyed by pid, one of grizzle's bookkeeping
- * tables (deploy/ledger/ledger.ts bookkeepingTables), owned by the owner, every privilege of PUBLIC's revoked: one row a
+ * The table. `<schema>.__sessions` (pid integer, started bigint, secret uuid), keyed by pid, an object of the
+ * installation's graph beside its heads (physical/ddl/context.ts KeyedTable), owned by the owner, every privilege of
+ * PUBLIC's revoked: one row a
  * backend its seal sealed, its pid, its start in microseconds since the Unix epoch, its secret, a version 4 UUID drawn
  * from PostgreSQL's strong random source (122 random bits). A backend's pid and start name it among every backend the
  * server ever ran, and a backend at a pid another held replaces that one's row as it is sealed, so the table holds at
  * most one row a pid the host gives a backend. It is written once a session and read by key, so no session writes the
- * catalog, invalidates another's plans or holds a temporary object for it.
+ * catalog, invalidates another's plans or holds a temporary object for it. Its reads are bound over the installation's
+ * catalog and planned through its primary key as every routine's reads are planned through their indexes
+ * (`sessionsKeyed`), so the entry's and the reader's advice names the key, and the plan laws hold them as any routine.
  *
  * The seal, `<schema>.__seal_session() RETURNS uuid`, writes the backend's row with a fresh secret and returns it, once:
  * a second seal of the same backend finds its row at its own start and is refused (55Z05), so a session is sealed at
@@ -44,9 +47,16 @@
  * writer enters and reads its claims after its SET ROLE as before it, and PUBLIC on none: the secret, never a grant, is
  * what states a session's claims.
  */
+import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { orThrow } from "#compiler/core/canonical.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
+import type { Identifier } from "#compiler/core/ids.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
+import type { FieldDesc } from "#compiler/ir/desc.ts"
+import type { KeyedTable } from "#compiler/physical/ddl/context.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
+import { bareEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	CreateTable,
@@ -87,8 +97,21 @@ export const claimsReaderName: string = identifierOf(identity.claimsReader())
 /** The sealed sessions' table's name (identity.sessions). */
 export const sessionsTableName: string = identifierOf(identity.sessions())
 
-/** The sealed sessions' table's columns, in order: each backend's pid, its start in microseconds, its secret. */
-const sessionsColumns = ["pid", "started", "secret"] as const
+/** The sealed sessions' table's primary key's name (identity.sessionsKey). */
+export const sessionsKeyName: Identifier<"sessionsKey"> = identifierOf(identity.sessionsKey())
+
+/** The identity of each column of the sealed sessions' table (identity.sessionsColumn), in its order: each backend's
+ * pid, its start in microseconds, its secret. */
+export const sessionsColumnIdentities = [
+	identity.sessionsColumn("pid"),
+	identity.sessionsColumn("started"),
+	identity.sessionsColumn("secret")
+] as const
+
+/** Each column's installed name (identity.sessionsColumn): `__pid`, `__started`, `__secret`. */
+const pidColumn: string = identifierOf(sessionsColumnIdentities[0])
+const startedColumn: string = identifierOf(sessionsColumnIdentities[1])
+const secretColumn: string = identifierOf(sessionsColumnIdentities[2])
 
 /**
  * The hex digits of a tag before its document in the claims setting: a SHA-256's 32 bytes.
@@ -111,22 +134,55 @@ const microsOf = (timestamp: Expr): Expr => ({
 	type: types.bigint
 })
 
-/** The sealed sessions' table of `schema` (see the header), created in Setup among grizzle's bookkeeping tables. */
-export const sessionsTable = (schema: string): CreateTable => ({
-	kind: "createTable",
+/** The sealed sessions' table's columns' descriptors, in its column order (`sessionsColumnIdentities`). */
+const sessionsDescs: NonEmptyReadonlyArray<readonly [string, FieldDesc]> = [
+	[pidColumn, { kind: "pg", type: "int4" }],
+	[startedColumn, { kind: "pg", type: "int8" }],
+	[secretColumn, { kind: "uuid" }]
+]
+
+/**
+ * The sealed sessions' table of `schema` as a read of it is bound and planned (physical/ddl/context.ts KeyedTable):
+ * each column a field of its descriptor's type, by its own name, and its primary key, the pid. So the entry's and the
+ * reader's probe of the backend's row binds the key, which index planning lands on the table's primary key, the
+ * advice of both routines naming it, as every routine's names the index each of its reads is planned through.
+ */
+export const sessionsKeyed = (schema: string): KeyedTable => ({
+	relation: sessionsTableName,
 	table: { schema, name: sessionsTableName },
-	columns: [
-		{ name: "pid", type: types.integer, collation: undefined, generated: undefined },
-		{ name: "started", type: types.bigint, collation: undefined, generated: undefined },
-		{ name: "secret", type: types.uuid, collation: undefined, generated: undefined }
-	],
-	primaryKey: {
-		kind: "primaryKey",
-		name: identifierOf(identity.sessionsKey()),
-		columns: [{ column: "pid", withoutOverlaps: false }]
-	},
-	secondary: []
+	fields: mapNonEmpty(
+		sessionsDescs,
+		([c, desc]) =>
+			[
+				c,
+				{ desc, type: orThrow(scalarTypeOf(desc, bareEnv, SourceLoc("the sealed sessions", [c]))) }
+			] as const
+	),
+	key: [pidColumn]
 })
+
+/** The sealed sessions' table of `schema` (see the header), its CREATE TABLE and PUBLIC's privileges on it revoked. */
+export const sessionsDdl = (schema: string): readonly [CreateTable, Revoke] => {
+	const name = { schema, name: sessionsTableName }
+	return [
+		{
+			kind: "createTable",
+			table: name,
+			columns: [
+				{ name: pidColumn, type: types.integer, collation: undefined, generated: undefined },
+				{ name: startedColumn, type: types.bigint, collation: undefined, generated: undefined },
+				{ name: secretColumn, type: types.uuid, collation: undefined, generated: undefined }
+			],
+			primaryKey: {
+				kind: "primaryKey",
+				name: sessionsKeyName,
+				columns: [{ column: pidColumn, withoutOverlaps: false }]
+			},
+			secondary: []
+		},
+		revokedFromPublic(["ALL"], { kind: "TABLE", names: [name] })
+	]
+}
 
 /** The session seal of `schema`, by its signature: no argument. */
 export const sessionSealFunction = (schema: string): FunctionName => ({
@@ -208,7 +264,7 @@ const tagOf = (secret: Expr, document: Expr): Expr =>
 /** The backend's row of the sealed sessions' table of `schema`, under `alias`, read by its key. */
 const ownRow = (schema: string, alias: string) => ({
 	from: table(schema, sessionsTableName, alias),
-	at: eq(col(alias, "pid"), backendPid)
+	at: eq(col(alias, pidColumn), backendPid)
 })
 
 /** What every PL/pgSQL function of the session is (see the header): VOLATILE, a definer's, planned under no advice. */
@@ -295,19 +351,19 @@ export const sessionSealDdl = (schema: string): readonly [PlFunction, Revoke] =>
 						alias: "r2",
 						onConflict: {
 							kind: "columns",
-							columns: ["pid"],
+							columns: [pidColumn],
 							action: {
 								kind: "doUpdate",
 								set: assignments(ungenerated, "r2", [
-									{ column: "started", value: { kind: "excluded", column: "started" } },
-									{ column: "secret", value: { kind: "excluded", column: "secret" } }
+									{ column: startedColumn, value: { kind: "excluded", column: startedColumn } },
+									{ column: secretColumn, value: { kind: "excluded", column: secretColumn } }
 								]),
-								where: ne(col("r2", "started"), { kind: "excluded", column: "started" }),
+								where: ne(col("r2", startedColumn), { kind: "excluded", column: startedColumn }),
 								region: { kind: "rows", of: "the backend's row of the sealed sessions" }
 							}
 						},
-						returning: [target(col("r2", "secret"))],
-						columns: [...sessionsColumns],
+						returning: [target(col("r2", secretColumn))],
+						columns: [pidColumn, startedColumn, secretColumn],
 						source: {
 							kind: "values",
 							rows: [
@@ -360,7 +416,11 @@ export const claimsEntryDdl = (schema: string): readonly [PlFunction, Revoke] =>
 							firstNonNull([
 								{
 									kind: "subquery",
-									query: simpleSelect([target(eq(col("r1", "secret"), key))], [row.from], row.at)
+									query: simpleSelect(
+										[target(eq(col("r1", secretColumn), key))],
+										[row.from],
+										row.at
+									)
 								},
 								lit.bool(false)
 							])
@@ -429,7 +489,7 @@ export const claimsReaderDdl = (schema: string): readonly [PlFunction, Revoke] =
 											{
 												when: eq(
 													call("left", [setting, lit.int(BigInt(tagDigits), types.integer)]),
-													tagOf(col("r1", "secret"), document)
+													tagOf(col("r1", secretColumn), document)
 												),
 												result: document
 											}

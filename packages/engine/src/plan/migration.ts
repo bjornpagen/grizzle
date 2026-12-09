@@ -185,4 +185,4 @@ export {
 	readCall,
 	writeCall
 } from "#compiler/program/planned.ts"
-export { enterQuery } from "#compiler/deploy/ledger/ledger.ts"
+export { enterQuery, sealQuery } from "#compiler/deploy/ledger/ledger.ts"

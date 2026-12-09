@@ -39,6 +39,7 @@ import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option } from "effect"
 import { type MalformedPlan, planNodes } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
+import { identifierOf } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
 import type { Direction } from "#compiler/core/order.ts"
@@ -47,6 +48,8 @@ import { trusted } from "#compiler/core/trusted.ts"
 import type { LawEqualityKey, LawField, TheoryTable } from "#compiler/ir/law.ts"
 import { type IndexRequest } from "#compiler/ir/products.ts"
 import { noLive } from "#compiler/live/notify.ts"
+import type { KeyedTable } from "#compiler/physical/ddl/context.ts"
+import { sessionsColumnIdentities, sessionsTableName } from "#compiler/physical/ddl/session.ts"
 import {
 	type IndexSet,
 	indexHosts,
@@ -65,7 +68,7 @@ import {
 	servesNoParams
 } from "#compiler/physical/install/extension.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
-import { nameKey } from "#compiler/sql/ast.ts"
+import { nameKey, type ObjectName } from "#compiler/sql/ast.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
@@ -95,6 +98,7 @@ import {
 } from "#test/support/advice.ts"
 import { parsedName, wild } from "#test/support/kernel/naming.ts"
 import type { SqlError } from "#test/support/pg.ts"
+import { sha256Uuid } from "#test/support/plans.ts"
 import { insertOf } from "#test/support/substrate/fill.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -320,9 +324,28 @@ export const drawnRequests = (specs: ReadonlyArray<RequestSpec>): InstallExtensi
 export const rosterDomainSql = (installed: Judged, roster: string): string =>
 	printObjectName(installed.installation.names.rosterDomain(parsedName(roster)))
 
-/** A relation's table, quoted and qualified. */
+/** The keyed table, a head's or the sealed sessions', a request on `relation` reads (Installation `keyedTables`): none
+ * for a relation's own table. */
+const keyedOf = (installation: Installation, relation: string): Option.Option<KeyedTable> =>
+	Arr.findFirst(installation.keyedTables, (k) => k.relation === relation)
+
+/** A request's relation's table: a keyed table's (`keyedOf`), else the relation's own. */
+const tableNameOf = (installed: Judged, relation: string): ObjectName =>
+	Option.match(keyedOf(installed.installation, relation), {
+		onSome: (k) => k.table,
+		onNone: () => installed.installation.names.relation(relation)
+	})
+
+/** A field's installed column of a request's relation: a keyed table's field is its column (physical/ddl/context.ts
+ * KeyedTable), a relation's its installed name. */
+const columnOf = (installed: Judged, relation: string, field: string): string =>
+	Option.isSome(keyedOf(installed.installation, relation))
+		? field
+		: installed.installation.names.column(relation, field)
+
+/** A request's relation's table (`tableNameOf`), quoted and qualified. */
 const tableSql = (installed: Judged, relation: string): string =>
-	printObjectName(installed.installation.names.relation(relation))
+	printObjectName(tableNameOf(installed, relation))
 
 /**
  * The rows the series of a load makes for each relation: enough that an index of a 16-byte key ranges some 70 leaf
@@ -376,32 +399,49 @@ export const volumeState = (
 	installed: Judged,
 	loads: Arr.NonEmptyReadonlyArray<VolumeLoad>,
 	rows: number
-): StateLoad => ({
-	tables: Arr.map(loads, (l) => tableSql(installed, l.relation)),
-	units: rows,
-	load: (from, to) =>
-		Effect.forEach(
-			loads,
-			(l) =>
-				session.values(
-					insertOf(
-						{
-							table: tableSql(installed, l.relation),
-							columns: Arr.map(
-								l.fields,
-								([field, sql]) =>
-									[quoteIdent(installed.installation.names.column(l.relation, field)), sql] as const
-							)
-						},
-						"skipped",
-						from - 1,
-						to - 1
+): StateLoad => {
+	const every = Arr.append(loads, sessionsLoad)
+	return {
+		tables: Arr.map(every, (l) => tableSql(installed, l.relation)),
+		units: rows,
+		load: (from, to) =>
+			Effect.forEach(
+				every,
+				(l) =>
+					session.values(
+						insertOf(
+							{
+								table: tableSql(installed, l.relation),
+								columns: Arr.map(
+									l.fields,
+									([field, sql]) =>
+										[quoteIdent(columnOf(installed, l.relation, field)), sql] as const
+								)
+							},
+							"skipped",
+							from - 1,
+							to - 1
+						),
+						[]
 					),
-					[]
-				),
-			{ discard: true }
-		)
-})
+				{ discard: true }
+			)
+	}
+}
+
+/**
+ * The sealed sessions' rows of every load (physical/ddl/session.ts): every installation holds the table, whose key
+ * the claims entry and reader probe, so each load fills it as a server's backends do, one row a pid, each of its own
+ * start and secret, and its request is probed at volume as every relation's is.
+ */
+const sessionsLoad: VolumeLoad = {
+	relation: sessionsTableName,
+	fields: [
+		[identifierOf(sessionsColumnIdentities[0]), "g"],
+		[identifierOf(sessionsColumnIdentities[1]), "(g)::int8"],
+		[identifierOf(sessionsColumnIdentities[2]), sha256Uuid("'session:' || g")]
+	]
+}
 
 /**
  * A relation's table as the probes read it: quoted and qualified, its columns whose type is a range type, directly or
@@ -462,8 +502,10 @@ interface RequestedKey {
 
 /** `key`, of a request or an index on `relation`, as a probe states it (RequestedKey). */
 const keyOf = (installation: Installation, relation: string, key: IndexKey): RequestedKey => {
+	const keyed = Option.isSome(keyedOf(installation, relation))
+	/** A field's installed column: a keyed table's field is its column (`columnOf`). */
 	const installed = (c: IndexColumn): string =>
-		c.kind === "field" ? installation.names.column(relation, c.field) : c.column
+		c.kind !== "field" ? c.column : keyed ? c.field : installation.names.column(relation, c.field)
 	const ofColumn = (column: string) => ({ name: column, sql: quoteIdent(column), reads: [column] })
 	const term = key.column
 	const operand =
@@ -689,9 +731,7 @@ const probeOf = (
 		]
 		const conditioned = Arr.dedupe(Arr.map(conditions, (c) => c.key.name))
 		const stored = defined(
-			installed.installation.catalog.table(
-				nameKey(installed.installation.names.relation(request.relation))
-			),
+			installed.installation.catalog.table(nameKey(tableNameOf(installed, request.relation))),
 			`${label}: the catalog's table of ${request.relation}`
 		)
 		const loose = Arr.dedupe(

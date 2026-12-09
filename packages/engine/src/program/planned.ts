@@ -11,7 +11,8 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
  * normalized parse in a backend. So a call's entries are, on a session's first call, as a Db sends them
  * (adapter wire/batch.ts, apply/stand-up.ts, wire/pool.ts):
  *
- * - its session's read of its reap window, as the login's own user, the session's (served/forms.ts ServedSession);
+ * - its session's read of its reap window and its seal (deploy/ledger/ledger.ts sealQuery), as the login's own user, the
+ *   session's (served/forms.ts ServedSession), the seal's queries as the installation's owner, its definer;
  * - BEGIN, the ledger's fence and the exclusion's LOCK, as the login, before its prologue enters the role; the prologue's
  *   statement, planned as the login and run as the role it enters (deploy/ledger/ledger.ts enterQuery); COMMIT, as the
  *   role, and ROLLBACK, as the login, which a failed attempt sends; a stand-up's transaction sends the same texts; and a
@@ -81,18 +82,41 @@ export interface PlannedCall {
 }
 
 /**
- * The top-level entries a call's frame makes as the login (see the header): the reap window's read, BEGIN, the fence,
- * the prologue's planning and ROLLBACK; and as the role, the prologue's run and COMMIT, a write's SET CONSTRAINTS
- * IMMEDIATE where it sends one, and a write's refusal's diagnosis query and the ROLLBACK that ends its flight.
+ * The statements a call's frame sends at the top level as the login (see the header): its session's reap window's read
+ * and its seal, at the session's first lease (the shell's wire/pool.ts firstRead), BEGIN, the fence, the prologue's
+ * planning and ROLLBACK.
+ */
+const loginFrame = [
+	"the reap window's read",
+	"the seal",
+	"BEGIN",
+	"the fence",
+	"the prologue's planning",
+	"ROLLBACK"
+] as const
+
+/** The statements every call's frame sends at the top level as the role: the prologue's run and COMMIT. */
+const roleFrame = ["the prologue's run", "COMMIT"] as const
+
+/** The statements a write's frame sends as the role beside the frame's: its refusal's diagnosis query and the ROLLBACK
+ * that ends its flight. */
+const writeFrame = ["the diagnosis query", "the diagnosis's ROLLBACK"] as const
+
+/**
+ * The top-level entries a call's frame makes, one a statement it sends (see the header): as the login, `loginFrame`'s;
+ * as the role, `roleFrame`'s, and a write's `writeFrame`'s and its SET CONSTRAINTS IMMEDIATE where it sends one.
  */
 const frameEntries = (
 	frame: PlannedCall["frame"]
 ): { readonly login: number; readonly role: number } => {
 	switch (frame.kind) {
 		case "read":
-			return { login: 5, role: 2 }
+			return { login: loginFrame.length, role: roleFrame.length }
 		case "write":
-			return { login: 5, role: 4 + (frame.immediate ? 1 : 0) }
+			return {
+				login: loginFrame.length,
+				role: roleFrame.length + writeFrame.length + (frame.immediate ? 1 : 0)
+			}
 	}
 }
 
@@ -286,18 +310,28 @@ class Walk {
 	}
 }
 
+/** A Db's own statements over its session, as the bound walks them: its session's seal (deploy/ledger/ledger.ts
+ * sealQuery), sent once at the session's first lease, and its transactions' prologue (enterQuery). */
+export interface PlannedSession {
+	readonly seal: SqlStatement
+	readonly prologue: SqlStatement
+}
+
 /**
- * The bound of one call's entries (see the header) under the installation's planned queries `graph`, whose Db's
- * prologue statement is `prologue` (deploy/ledger/ledger.ts enterQuery), the call `call`.
+ * The bound of one call's entries (see the header) under the installation's planned queries `graph`, whose Db's own
+ * statements are `session`, the call `call`: the seal's and the prologue's queries walked from their statements, as the
+ * call's are, the seal's as the login, which sends it, the seal and the claims' entry each a definer's, the owner's.
  */
 export const plannedQueries = (
 	graph: PlannedGraph,
-	prologue: SqlStatement,
+	session: PlannedSession,
 	call: PlannedCall
 ): PlannedQueries => {
 	const walk = new Walk(graph)
-	const prologueReach = plannedOf(new ReachOf().statement(prologue).reach())
+	const sealReach = plannedOf(new ReachOf().statement(session.seal).reach())
+	const prologueReach = plannedOf(new ReachOf().statement(session.prologue).reach())
 	const callReach = plannedOf(call.reach)
+	walk.reach(sealReach, "login", false, sealReach)
 	walk.reach(prologueReach, "role", false, prologueReach)
 	walk.reach(callReach, "role", false, callReach)
 	const [first, ...rest] = [...walk.declared].toSorted(compareStrings)

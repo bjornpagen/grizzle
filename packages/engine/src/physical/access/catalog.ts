@@ -43,13 +43,14 @@ import {
 	subsumes
 } from "#compiler/ir/scalar.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
-import type { HeadTable, InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
+import type { KeyedTable, InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
 import {
 	type LedgerHeadColumn,
 	ledgerHeadTableName,
 	ledgerHeadType
 } from "#compiler/physical/ddl/ledger.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
+import { sessionsKeyed } from "#compiler/physical/ddl/session.ts"
 import { headStamper, headStamperType, headTables } from "#compiler/physical/ddl/stamps.ts"
 import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
 import { btreeEntry, datumBound, isFixedWidth } from "#compiler/schema/representability.ts"
@@ -253,7 +254,8 @@ const lawTypes = (names: PhysicalNames, type: ScalarType): ColumnPgTypes => {
 const lawCatalogOf = (
 	model: LawModel,
 	names: CatalogNames,
-	bookkeeping: ReadonlyMap<NameKey, BindTable>
+	bookkeeping: ReadonlyMap<NameKey, BindTable>,
+	keyed: ReadonlyArray<KeyedTable>
 ): LawCatalog => {
 	const tables = new Map<NameKey, BindTable>(bookkeeping)
 	const views = new Map<NameKey, BindView>()
@@ -404,6 +406,9 @@ const lawCatalogOf = (
 	for (const head of headTables(model.theory.instants, names)) {
 		tables.set(nameKey(head.table), headTable(names, head, installation))
 	}
+	for (const table of keyed) {
+		tables.set(nameKey(table.table), keyedTable(names, table, installation))
+	}
 	return {
 		tables,
 		views,
@@ -496,23 +501,20 @@ const ledgerHead = (schema: string): ReadonlyMap<NameKey, BindTable> => {
 }
 
 /**
- * A head's table as the binding reads it (physical/ddl/context.ts HeadTable): each column of its key and its value as
- * a field's column is (`columnOf`), by its installed name, which stands for its field in every request on it, and
- * its primary key; its stamper, a transaction's id a read compares beside the key alone (physical/ddl/clocked.ts), of
- * the type its CREATE TABLE declares it by (physical/ddl/stamps.ts headStamperType), whose equality is identity, a
- * column no B-tree keys, its equality a filter. So a clock's guard's probe of its head binds the head's key, and a
- * served delete of a place's groups deletes each group's head at it (write/insert/stamp.ts placeReleases), which the
- * head's primary key serves, where a catalog that did not hold the table bound the read as one of a relation it did
- * not know, advised no access path for it (physical/ddl/stamps.ts).
+ * A keyed table as the binding reads it (physical/ddl/context.ts KeyedTable): each of its columns as a field's column
+ * is (`columnOf`), by its installed name, which stands for its field in every request on it, and its primary key. So
+ * the sealed sessions' entry and reader probe the backend's row at its key, which the table's primary key serves
+ * (physical/ddl/session.ts sessionsKeyed), where a catalog that did not hold the table bound the read as one of a
+ * relation it did not know, advised no access path for it.
  */
-const headTable = (
+const keyedTable = (
 	names: PhysicalNames,
-	head: HeadTable,
+	keyed: KeyedTable,
 	installation: ColumnInstallation
 ): BindTable => ({
-	relation: head.relation,
-	columns: new Map<string, BindColumn>([
-		...head.fields.map(
+	relation: keyed.relation,
+	columns: new Map<string, BindColumn>(
+		keyed.fields.map(
 			([column, field]) =>
 				[
 					column,
@@ -523,21 +525,42 @@ const headTable = (
 						installation
 					)
 				] as const
-		),
-		[
-			headStamper,
-			{
-				kind: "scalar",
-				column: { kind: "field", field: headStamper },
-				types: { own: headStamperType, base: headStamperType, identity: true }
-			}
-		]
-	]),
-	keys: [head.key],
+		)
+	),
+	keys: [keyed.key],
 	hashRow: { kind: "none" },
 	digests: new Map(),
 	namedFamilies: new Map()
 })
+
+/**
+ * A head's table as the binding reads it, a keyed table (`keyedTable`) beside its stamper, a transaction's id a read
+ * compares beside the key alone (physical/ddl/clocked.ts), of the type its CREATE TABLE declares it by
+ * (physical/ddl/stamps.ts headStamperType), whose equality is identity, a column no B-tree keys, its equality a filter.
+ * So a clock's guard's probe of its head binds the head's key, and a served delete of a place's groups deletes each
+ * group's head at it (write/insert/stamp.ts placeReleases), which the head's primary key serves.
+ */
+const headTable = (
+	names: PhysicalNames,
+	head: KeyedTable,
+	installation: ColumnInstallation
+): BindTable => {
+	const keyed = keyedTable(names, head, installation)
+	return {
+		...keyed,
+		columns: new Map<string, BindColumn>([
+			...keyed.columns,
+			[
+				headStamper,
+				{
+					kind: "scalar",
+					column: { kind: "field", field: headStamper },
+					types: { own: headStamperType, base: headStamperType, identity: true }
+				}
+			]
+		])
+	}
+}
 
 /**
  * The rule judge's log as the binding reads it (sql/ast.ts CreateJudgeLog, physical/ddl/rules.ts addRules), a
@@ -644,7 +667,9 @@ export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 		})
 	)
 	return catalogOver(
-		lawCatalogOf(b.model, b.names, new Map([...ledgerHead(b.schema), ...judgeLog(statements)])),
+		lawCatalogOf(b.model, b.names, new Map([...ledgerHead(b.schema), ...judgeLog(statements)]), [
+			sessionsKeyed(b.schema)
+		]),
 		[],
 		(key) => views.has(key),
 		(fn) => fired.get(fn)
@@ -658,7 +683,7 @@ const noViews: ReadonlySet<string> = new Set(["pg_temp", "pg_catalog"])
  * (LawCatalog), what a served compile's catalog reads (`servedCatalog`): walked once for each artifacts' law model
  * (program/schema.ts baseArtifacts). */
 export const lawCatalog = (model: LawModel, names: CatalogNames): LawCatalog =>
-	lawCatalogOf(model, names, new Map())
+	lawCatalogOf(model, names, new Map(), [])
 
 /** A served program's catalog (`servedCatalog`), with the law catalog it reads, which a role's over the same law model
  * reads too. */

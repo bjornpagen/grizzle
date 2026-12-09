@@ -6,6 +6,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Option, Record } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
+import { sessionsTableName } from "#compiler/physical/ddl/session.ts"
 import { type SqlStatement, tableConstraints } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { f, key, on, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
@@ -118,11 +119,12 @@ const registered = (statements: ReadonlyArray<SqlStatement>): ReadonlyArray<stri
 		return []
 	})
 
-/** The keys (primary and candidate) an installation's tables declare, each by its kind and columns, to its name. */
+/** The keys (primary and candidate) an installation's relations' tables declare, each by its kind and columns, to its
+ * name: the sealed sessions' table, which every installation holds under one name (physical/ddl/session.ts), aside. */
 const keysOf = (statements: ReadonlyArray<SqlStatement>): ReadonlyMap<string, string> =>
 	new Map(
 		Arr.flatMap(statements, (s) =>
-			s.kind === "createTable"
+			s.kind === "createTable" && s.table.name !== sessionsTableName
 				? Arr.flatMap(tableConstraints(s), (k) =>
 						k.kind === "primaryKey" || k.kind === "unique"
 							? [

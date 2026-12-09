@@ -85,7 +85,7 @@ import {
 import type { LawField } from "#compiler/ir/law.ts"
 import { fieldColumnType } from "#compiler/ir/physical.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
-import type { HeadTable, InstallBuilder } from "#compiler/physical/ddl/context.ts"
+import type { KeyedTable, InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { revokedFromPublic, thisTransaction } from "#compiler/physical/ddl/definer.ts"
 import { headIdentities, type InstallNames } from "#compiler/physical/ddl/names.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
@@ -158,12 +158,12 @@ export const headStamper: Identifier<"headStamper"> = identifierOf(identity.head
 export const headStamperType: TypeRef = types.xid8
 
 /**
- * A head's table as a read of it is bound and planned (physical/ddl/context.ts HeadTable), under the installed names
+ * A head's table as a read of it is bound and planned (physical/ddl/context.ts KeyedTable), under the installed names
  * `names`: the one account of its columns, its key's, each its key field's, and its value's (`headValue`), which its
  * CREATE TABLE creates (`headTable`), every catalog over the installation binds a read of (`headTables`) and index
  * planning plans one on (physical/indexes/engine.ts), its primary key serving each.
  */
-const headTableOf = (names: Pick<InstallNames, "head">, head: Head): HeadTable => {
+const headTableOf = (names: Pick<InstallNames, "head">, head: Head): KeyedTable => {
 	const value = headValue(head)
 	return {
 		relation: headText(head),
@@ -185,10 +185,10 @@ const headTableOf = (names: Pick<InstallNames, "head">, head: Head): HeadTable =
 export const headTables = (
 	instants: Instants,
 	names: Pick<InstallNames, "head">
-): ReadonlyArray<HeadTable> => headsOf(instants).map((head) => headTableOf(names, head))
+): ReadonlyArray<KeyedTable> => headsOf(instants).map((head) => headTableOf(names, head))
 
-/** A head's table (HeadTable): its key's columns, its value's, and its stamper's, keyed by its key. */
-const headTable = (b: InstallBuilder, head: HeadTable, key: string): CreateTable => {
+/** A head's table (KeyedTable): its key's columns, its value's, and its stamper's, keyed by its key. */
+const headTable = (b: InstallBuilder, head: KeyedTable, key: string): CreateTable => {
 	const column = (columnName: string, type: ScalarType): ColumnDef => {
 		const typed = fieldColumnType(b.names, type)
 		return { name: columnName, type: typed.type, collation: typed.collation, generated: undefined }
@@ -473,7 +473,7 @@ export const addStamps = (b: InstallBuilder): ReadonlyMap<string, ReadonlyArray<
 			},
 			[level, ...relations.map((r) => b.table(r))]
 		)
-		b.addHead({ ...stored, object: headNode, keyName: key })
+		b.addKeyed({ ...stored, object: headNode, keyName: key })
 		const node = b.add(
 			{
 				kind: "headStamp",

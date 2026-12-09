@@ -2193,6 +2193,16 @@ export const identity = Object.freeze({
 			"the sealed sessions' key",
 			readable("__sessions_pk")
 		),
+	/** A column of the sealed sessions' table (physical/ddl/session.ts): a backend's pid, its start or its secret, which
+	 * no declared name is. */
+	sessionsColumn: (column: "pid" | "started" | "secret"): Identity<"sessionsColumn"> =>
+		mint(
+			"sessionsColumn",
+			[column],
+			["sessions", column],
+			`the sealed sessions' ${column}`,
+			readable(`__${column}`)
+		),
 	/** The migrations ledger's head's CHECK, which holds it to its one row. */
 	ledgerHeadCheck: (): Identity<"ledgerHeadCheck"> =>
 		mint(

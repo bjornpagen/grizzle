@@ -106,6 +106,7 @@ export type IdentityKind =
 	| "ledgerHeadKey"
 	| "sessions"
 	| "sessionsKey"
+	| "sessionsColumn"
 	| "ledgerHeadCheck"
 	| "ledgerFileName"
 	| "proofs"

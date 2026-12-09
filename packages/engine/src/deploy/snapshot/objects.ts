@@ -211,8 +211,9 @@ export type Installed<O extends AnyObject = ManifestObject> =
 			readonly create: CreateJudgeLog
 	  }
 	| {
-			/** A head's table (physical/ddl/stamps.ts): its CREATE TABLE and its revoke. */
-			readonly kind: "head"
+			/** A keyed table (physical/ddl/context.ts KeyedTable), a head's (physical/ddl/stamps.ts) or the sealed sessions'
+			 * (physical/ddl/session.ts): its CREATE TABLE and its revoke. */
+			readonly kind: "head" | "sessions"
 			readonly object: O
 			readonly create: CreateTable
 	  }
@@ -551,9 +552,10 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				? { kind: o.kind, object: o, create: s }
 				: malformed("the rule judge's log, its revoke and its trigger")
 		case "head":
+		case "sessions":
 			return o.ddl.length === 2 && s?.kind === "createTable" && o.ddl[1]?.kind === "revoke"
 				? { kind: o.kind, object: o, create: s }
-				: malformed("a head's CREATE TABLE and its revoke")
+				: malformed("a keyed table's CREATE TABLE and its revoke")
 		case "headStamp": {
 			const stamp = functionHeaderOf(s)
 			return o.ddl.length === 2 && stamp !== undefined && o.ddl[1]?.kind === "revoke"
@@ -575,6 +577,7 @@ export const objectTable = (o: AnyObject): ObjectName | undefined => {
 		case "table":
 		case "ledger":
 		case "head":
+		case "sessions":
 		case "founding":
 		case "ruleLog":
 			return v.create.table
@@ -753,6 +756,7 @@ export const builtOver = <O extends AnyObject>(
 		case "extension":
 		case "ledger":
 		case "head":
+		case "sessions":
 		case "headStamp":
 		case "founding":
 		case "ruleLog":
@@ -864,6 +868,7 @@ const objectParts = <O extends AnyObject>(
 		case "extension":
 		case "ledger":
 		case "head":
+		case "sessions":
 		case "headStamp":
 		case "founding":
 		case "ruleLog":

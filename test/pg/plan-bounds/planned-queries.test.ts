@@ -92,6 +92,12 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 				replacement:
 					'\t\t\t\twalked:\n\t\t\t\t\tshape.kind === "capture"\n\t\t\t\t\t\t? { ...walkOutline(outline, event, shape.table), identities: [], raises: [] }\n\t\t\t\t\t\t: walkOutline(outline, event, shape.table)\n',
 				why: "The rule judge's captures plan nothing: every capture's query of the rows its statement wrote, its log of them and its move of the arm, leaves the count, and a write of a captured table makes more entries as the installation's owner than its bound."
+			},
+			{
+				file: "packages/engine/src/program/planned.ts",
+				original: '\twalk.reach(sealReach, "login", false, sealReach)\n',
+				replacement: "",
+				why: "The seal's body plans nothing: its read of the backend's start, its INSERT of the session's row and its test of the secret are three entries as the installation's owner, past the bound."
 			}
 		]
 	}
