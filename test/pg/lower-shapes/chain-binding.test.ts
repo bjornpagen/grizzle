@@ -69,9 +69,8 @@ export const eachStepOfARegionsChainIsReadAtEveryVariableAStepBeforeItBound = pr
 			{
 				file: "packages/engine/src/lower/shapes/region/index.ts",
 				original:
-					"\tconst terms = parts\n\t\t.conditionsIn(placed.map((p) => p.part.alias))\n\t\t.flatMap(sqlConjuncts)\n\t\t.map((e) => termOf(e, region))\n",
-				replacement:
-					"\tconst terms = parts.conditions\n\t\t.flatMap(sqlConjuncts)\n\t\t.map((e) => termOf(e, region))\n",
+					"\tfor (const e of parts.conditionsIn(placed.map((p) => p.part.alias)).flatMap(sqlConjuncts)) {\n",
+				replacement: "\tfor (const e of parts.conditions.flatMap(sqlConjuncts)) {\n",
 				why: "The chain states the region's conditions in placement order, as before: each control's place equated only to the member's, which the chain reads last, so the control after the one that leads is joined to it at the test alone, every member's control beside every member's."
 			}
 		]

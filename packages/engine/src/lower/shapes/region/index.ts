@@ -78,7 +78,9 @@ import {
 	type Expr,
 	type FromItem,
 	type OperandBody,
+	type OperandSelect,
 	type Select,
+	type SelectCore,
 	selectColumns
 } from "#compiler/sql/ast.ts"
 import {
@@ -99,11 +101,14 @@ import {
 	withAmong
 } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
+import { holdsSubquery, simpleColumns } from "#compiler/sql/pull-up.ts"
 import {
+	type AstHooks,
 	identityHooks,
 	inertVisitor,
 	transformExpr,
 	transformQuery,
+	visitExpr,
 	visitSelect
 } from "#compiler/sql/transform.ts"
 
@@ -1192,6 +1197,48 @@ const chainedParts = (
 }
 
 /**
+ * A fenced chain step's query read in place (chainedSelect) by `reads`, the terms and memberships its fence holds of
+ * its rows, aliased `alias`: a simple query (sql/pull-up.ts simpleColumns: one core of no DISTINCT, grouping, order,
+ * bound or WITH, no call over rows, set-returning or VOLATILE call among its targets, each column one target's), its
+ * core, and the hooks that read each of its columns at the target that names it. Its WHERE stands below every call
+ * its targets make, so a term holds there as it holds of its outputs. None for any other query, nor where one of
+ * `reads` reads a target holding a sub-query, which the term would print a second time beside its target.
+ */
+const readInPlace = (
+	query: OperandSelect,
+	alias: string,
+	reads: ReadonlyArray<Expr>
+): { readonly core: SelectCore; readonly hooks: AstHooks } | undefined => {
+	const simple = simpleColumns(query)
+	if (simple === undefined) {
+		return undefined
+	}
+	const at = (column: string): Expr =>
+		defined(simple.columns.get(column), "a fenced step's column, one target's")
+	/** The target of each column `reads` reads, once for each read. */
+	const read: Array<Expr> = []
+	for (const e of reads) {
+		visitExpr(e, {
+			...inertVisitor,
+			expr: (x) => {
+				if (x.kind === "column" && x.table === alias) {
+					read.push(at(x.column))
+				}
+			}
+		})
+	}
+	return read.some(holdsSubquery)
+		? undefined
+		: {
+				core: simple.core,
+				hooks: {
+					...identityHooks,
+					expr: (e: Expr) => (e.kind === "column" && e.table === alias ? at(e.column) : e)
+				}
+			}
+}
+
+/**
  * A region read along its chain (heldChain), its occurrences in chain order:
  *
  *   SELECT <targets> FROM <lead>, LATERAL (SELECT <its columns> FROM <a fenced step> AS n WHERE <its terms> OFFSET 0)
@@ -1227,31 +1274,42 @@ const chainedSelect = (
 ): Select => {
 	const readOf = new Map(plan.steps.map((s) => [s.occurrence, s.read] as const))
 	const chained = chainedParts(parts.occurrences, plan)
-	const within = new Set(chained.map((p) => p.alias))
 	const region = new Set(parts.occurrences.map((p) => p.alias))
 	const placed = chained.map((part) => ({
 		occurrence: part.occurrence,
 		read: defined(readOf.get(part.occurrence), "a placed occurrence's read"),
 		part
 	}))
-	const terms = parts
-		.conditionsIn(placed.map((p) => p.part.alias))
-		.flatMap(sqlConjuncts)
-		.map((e) => termOf(e, region))
-		.filter((t) => [...t.reads].every((alias) => within.has(alias)))
-	const stepOf = (t: { readonly reads: ReadonlySet<string> }): number =>
-		placed.reduce((at, p, i) => (t.reads.has(p.part.alias) ? i : at), 0)
-	const inside = (step: number): ReadonlyArray<Expr> =>
-		terms.flatMap((t) => (stepOf(t) === step ? [t.expr] : []))
-	/** The region's memberships its chain reads, each with the occurrences its columns read, as a term's (termOf). */
-	const memberships = parts.among
-		.map((among) => ({
-			among,
-			reads: new Set(among.columns.flatMap((c) => [...exprReads(c.expr, region)]))
-		}))
-		.filter((m) => [...m.reads].every((alias) => within.has(alias)))
-	const amongAt = (step: number): ReadonlyArray<Among> =>
-		memberships.flatMap((m) => (stepOf(m) === step ? [m.among] : []))
+	/** Each step's place in the chain, by its alias. */
+	const stepAt = new Map(placed.map((p, i) => [p.part.alias, i] as const))
+	/**
+	 * Each step's terms and memberships (RestrictedParts `among`): each stands at the step that brings in the last
+	 * occurrence it reads, the first step where it reads none, and none reads an occurrence the chain leaves out.
+	 */
+	const termsAt = placed.map((): Array<Expr> => [])
+	const amongAt = placed.map((): Array<Among> => [])
+	/** The step a read of the region's occurrences `reads` stands at: none where it reads one the chain leaves out. */
+	const stepOf = (reads: ReadonlySet<string>): ReadonlyArray<number> => {
+		let at = 0
+		for (const alias of reads) {
+			const i = stepAt.get(alias)
+			if (i === undefined) {
+				return []
+			}
+			at = Math.max(at, i)
+		}
+		return [at]
+	}
+	for (const e of parts.conditionsIn(placed.map((p) => p.part.alias)).flatMap(sqlConjuncts)) {
+		for (const i of stepOf(termOf(e, region).reads)) {
+			termsAt[i]?.push(e)
+		}
+	}
+	for (const among of parts.among) {
+		for (const i of stepOf(new Set(among.columns.flatMap((c) => [...exprReads(c.expr, region)])))) {
+			amongAt[i]?.push(among)
+		}
+	}
 	const itemOf = (p: (typeof placed)[number], i: number): FromItem => {
 		if (p.read !== "fenced") {
 			return p.part.item
@@ -1263,39 +1321,28 @@ const chainedSelect = (
 				`region ${node.id}'s chain step ${p.occurrence.source.kind} ${p.occurrence.source.id} read as a derived table of named columns`
 			)
 		}
+		const inside = termsAt[i] ?? []
+		const among = amongAt[i] ?? []
 		const query = item.query
-		const body = query.body
-		/**
-		 * A plain read (one core, no DISTINCT, grouping, order, bound or WITH): fenced in place, its terms in its own WHERE
-		 * at the expressions its columns name and OFFSET 0 on it, no second column list printed around it.
-		 */
-		const plain =
-			body.kind === "core" &&
-			body.distinct === false &&
-			body.groupBy.length === 0 &&
-			body.having === undefined &&
-			body.targets.length === columns.length &&
-			query.with === undefined &&
-			query.orderBy.length === 0 &&
-			query.limit === undefined &&
-			query.offset === undefined
-		if (plain) {
-			const at = new Map(columns.map((c, j) => [c, body.targets[j]?.expr] as const))
-			const inPlace = {
-				...identityHooks,
-				expr: (e: Expr) =>
-					e.kind === "column" && e.table === p.part.alias ? (at.get(e.column) ?? e) : e
-			}
-			const fenced = inside(i).map((e) => transformExpr(e, inPlace))
+		/** A step read in place (readInPlace): its terms in its own WHERE, OFFSET 0 on it, no second column list. */
+		const inPlace = readInPlace(query, p.part.alias, [
+			...inside,
+			...among.flatMap((a) => a.columns.map((c) => c.expr))
+		])
+		if (inPlace !== undefined) {
+			const body = inPlace.core
 			return derived(
 				{
 					...query,
 					body: withAmong(
 						{
 							...body,
-							where: conjunction([...(body.where === undefined ? [] : [body.where]), ...fenced])
+							where: conjunction([
+								...(body.where === undefined ? [] : [body.where]),
+								...inside.map((e) => transformExpr(e, inPlace.hooks))
+							])
 						},
-						amongAt(i).map((a) => amongColumnsMapped(a, (e) => transformExpr(e, inPlace)))
+						among.map((a) => amongColumnsMapped(a, (e) => transformExpr(e, inPlace.hooks)))
 					),
 					offset: lit.int(0, types.integer)
 				},
@@ -1313,8 +1360,8 @@ const chainedSelect = (
 			fencedRead(
 				mapNonEmpty(columns, (c) => target(col(inner, c))),
 				{ ...item, alias: inner },
-				conjunction(inside(i).map((e) => transformExpr(e, renamed))),
-				amongAt(i).map((a) => amongColumnsMapped(a, (e) => transformExpr(e, renamed)))
+				conjunction(inside.map((e) => transformExpr(e, renamed))),
+				among.map((a) => amongColumnsMapped(a, (e) => transformExpr(e, renamed)))
 			),
 			p.part.alias,
 			true
@@ -1441,13 +1488,10 @@ const chainedSelect = (
 		const item = itemOf(p, i)
 		const columns = item.kind === "derived" ? selectColumns(item.query) : []
 		from.push({ item, alias: p.part.alias, columns })
-		appendAll(
-			pending,
-			terms.flatMap((t) =>
-				stepOf(t) === i && placed[stepOf(t)]?.read !== "fenced" ? [t.expr] : []
-			)
-		)
-		appendAll(pendingAmong, p.read === "fenced" ? [] : amongAt(i))
+		if (p.read !== "fenced") {
+			appendAll(pending, termsAt[i] ?? [])
+			appendAll(pendingAmong, amongAt[i] ?? [])
+		}
 	}
 	return rows(
 		from.map((f) => renameItem(f.item)),

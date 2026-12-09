@@ -108,9 +108,8 @@ export const everySimpleSubQueryOfAFromListIsPrintedFlattenedIntoItsReaderExactl
 			{
 				file: "packages/engine/src/sql/pull-up.ts",
 				original:
-					'\tif (item.lateral || pinned.aliases.has(item.alias) || !simpleQuery(q) || q.body.kind !== "core") {\n',
-				replacement:
-					'\tif (pinned.aliases.has(item.alias) || !simpleQuery(q) || q.body.kind !== "core") {\n',
+					"\t\titem.lateral || pinned.aliases.has(item.alias) ? undefined : simpleColumns(item.query)\n",
+				replacement: "\t\tpinned.aliases.has(item.alias) ? undefined : simpleColumns(item.query)\n",
 				why: "A LATERAL sub-query flattened: its references to the items before it, which PostgreSQL pulls up only under conditions of its own, moved into a FROM list that no longer says LATERAL."
 			},
 			{
@@ -133,19 +132,19 @@ export const everySimpleSubQueryOfAFromListIsPrintedFlattenedIntoItsReaderExactl
 			},
 			{
 				file: "packages/engine/src/sql/pull-up.ts",
-				original: "\tq.orderBy.length === 0 &&\n",
+				original: "\t\tq.orderBy.length === 0 &&\n",
 				replacement: "",
 				why: "A sub-query of its own ORDER BY flattened: the order it states, which PostgreSQL keeps by planning it as one, lost."
 			},
 			{
 				file: "packages/engine/src/sql/pull-up.ts",
-				original: "\tq.body.distinct === false &&\n",
+				original: "\t\tbody.distinct === false &&\n",
 				replacement: "",
 				why: "A DISTINCT sub-query flattened: its duplicates kept in the reader."
 			},
 			{
 				file: "packages/engine/src/sql/pull-up.ts",
-				original: "\tq.body.groupBy.length === 0 &&\n",
+				original: "\t\tbody.groupBy.length === 0 &&\n",
 				replacement: "",
 				why: "A grouped sub-query flattened: one row per group becomes one row per row grouped."
 			},
@@ -181,8 +180,8 @@ export const everySimpleSubQueryOfAFromListIsPrintedFlattenedIntoItsReaderExactl
 			},
 			{
 				file: "packages/engine/src/sql/pull-up.ts",
-				original: "\t\t\t(aggregated?.has(column) === true && !anchored(t.expr, own))\n",
-				replacement: "\t\t\tfalse\n",
+				original: "\t\t\t(aggregated?.has(column) !== true || anchored(e, own))\n",
+				replacement: "\t\t\ttrue\n",
 				why: "A correlated target an aggregate of the reader reads flattened into its argument: the aggregate, reading outer columns alone, becomes the outer query's, which a FROM item of its own level cannot hold (42803, rule-aggregate's keyed LATERAL aggregate at train C's tip)."
 			},
 			{

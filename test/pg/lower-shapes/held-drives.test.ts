@@ -78,8 +78,8 @@ export const aHeldSetsRowsDriveEveryStoredReadTheyBindOnAKey = property.exhaust(
 		},
 		{
 			file: "packages/engine/src/lower/shapes/region/index.ts",
-			original: '\t\tif (p.read !== "fenced") {\n',
-			replacement: "\t\tif (true) {\n",
+			original: '\t\tif (p.read !== "fenced") {\n\t\t\treturn p.part.item\n',
+			replacement: "\t\tif (true) {\n\t\t\treturn p.part.item\n",
 			why: "No step is fenced: the chain prints the flat join, and a relation the call's rows bind is joined to them by PostgreSQL's estimates, read whole beside them where it hashes."
 		},
 		{

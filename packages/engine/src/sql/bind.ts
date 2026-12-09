@@ -182,7 +182,7 @@ import {
 	printPlannedQuery,
 	printStatement
 } from "#compiler/sql/print.ts"
-import { simpleQuery } from "#compiler/sql/pull-up.ts"
+import { simpleCore } from "#compiler/sql/pull-up.ts"
 import {
 	type AccessIndexRequest,
 	type AccessUse,
@@ -3907,14 +3907,14 @@ const takenThrough = (
 }
 
 /**
- * A query fenced by OFFSET 0 where PostgreSQL would pull it up (sql/pull-up.ts simpleQuery), so it is planned apart:
+ * A query fenced by OFFSET 0 where PostgreSQL would pull it up (sql/pull-up.ts simpleCore), so it is planned apart:
  * through parentheses of no clause (`clauseFree`), the query they hold, which PostgreSQL's parser reads as the query
  * itself (gram.y select_with_parens), `((SELECT … WHERE false))` a set operation that states one arm reads as.
  */
 const fenced = (q: OperandSelect): OperandSelect =>
 	q.body.kind === "select" && clauseFree(q)
 		? { ...q, body: fenced(q.body) }
-		: simpleQuery(q)
+		: simpleCore(q) !== undefined
 			? { ...q, offset: lit.int(0, types.bigint) }
 			: q
 
@@ -3959,16 +3959,21 @@ const wrapped = (q: OperandSelect, named: boolean): OperandSelect =>
 
 /**
  * Whether PostgreSQL pulls a set operation's arm up into the append relation of its UNION ALL as its one item
- * (prepjointree.c is_safe_append_member, is_simple_subquery): a simple query (sql/pull-up.ts simpleQuery), as the
+ * (prepjointree.c is_safe_append_member, is_simple_subquery): a simple query (sql/pull-up.ts simpleCore), as the
  * binding reads it once its pass-through projections fold (sql/print.ts foldedCore), of no WHERE that reads one item,
  * no stored table or view, whose relation is then the member.
  */
 const appendMember = (q: OperandSelect): boolean => {
-	if (!simpleQuery(q) || q.body.kind !== "core") {
+	const simple = simpleCore(q)
+	if (simple === undefined) {
 		return false
 	}
-	const body = foldedCore(q.body, true)
-	if (!simpleQuery({ ...q, body }) || body.where !== undefined || body.among.length > 0) {
+	const body = foldedCore(simple, true)
+	if (
+		simpleCore({ ...q, body }) === undefined ||
+		body.where !== undefined ||
+		body.among.length > 0
+	) {
 		return false
 	}
 	const [entry, ...others] = entriesOf(body.from)

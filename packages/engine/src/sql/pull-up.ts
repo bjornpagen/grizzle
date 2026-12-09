@@ -152,63 +152,82 @@ const simpleTarget = (e: Expr): boolean => {
 }
 
 /**
- * Whether PostgreSQL pulls a sub-query of this query up into its reader where it stands as a FROM item it flattens
+ * The one core of a query PostgreSQL pulls up into its reader where it stands as a FROM item it flattens
  * (prepjointree.c is_simple_subquery, as grizzle's queries meet it): one core of no WITH, ORDER BY, LIMIT, OFFSET,
- * DISTINCT, GROUP BY or HAVING, each target simple (`simpleTarget`). The binding fences every derived table it leaves
- * that is one (sql/bind.ts), so each is planned apart under its alias.
+ * DISTINCT, GROUP BY or HAVING, each target simple (`simpleTarget`); none for any other query. Its WHERE is a level
+ * below every call its targets make, so a condition of its reader on its rows holds there as it holds of its outputs.
+ * The binding fences every derived table it leaves that is one (sql/bind.ts), so each is planned apart under its alias.
  */
-export const simpleQuery = (q: OperandSelect): boolean =>
-	q.with === undefined &&
-	q.orderBy.length === 0 &&
-	q.limit === undefined &&
-	q.offset === undefined &&
-	q.body.kind === "core" &&
-	q.body.distinct === false &&
-	q.body.groupBy.length === 0 &&
-	q.body.having === undefined &&
-	q.body.targets.every((t) => simpleTarget(t.expr))
+export const simpleCore = (q: OperandSelect): SelectCore | undefined => {
+	const body = q.body
+	return q.with === undefined &&
+		q.orderBy.length === 0 &&
+		q.limit === undefined &&
+		q.offset === undefined &&
+		body.kind === "core" &&
+		body.distinct === false &&
+		body.groupBy.length === 0 &&
+		body.having === undefined &&
+		body.targets.every((t) => simpleTarget(t.expr))
+		? body
+		: undefined
+}
 
-/** What a flattenable sub-query is flattened from: its one core, and its target by each column its query names. */
-interface Flattenable {
+/**
+ * A simple query (`simpleCore`) read through its columns: its core, and its target by each column its query names it
+ * (sql/ast.ts selectColumns), every target under one and every column one target's.
+ */
+export interface SimpleColumns {
 	readonly core: SelectCore
 	readonly columns: ReadonlyMap<string, Expr>
 }
 
+/** A query's core and its targets by column where it is simple and names each target once (SimpleColumns). */
+export const simpleColumns = (q: OperandSelect): SimpleColumns | undefined => {
+	const core = simpleCore(q)
+	if (core === undefined) {
+		return undefined
+	}
+	const names = selectColumns(q)
+	const columns = new Map<string, Expr>()
+	for (const [at, t] of core.targets.entries()) {
+		const column = names[at]
+		if (column === undefined) {
+			return undefined
+		}
+		columns.set(column, t.expr)
+	}
+	return columns.size === core.targets.length ? { core, columns } : undefined
+}
+
 /**
- * What a FROM list's sub-query `item` is flattened from, where it is flattenable (the module header): its targets each
- * under the column its query names it (sql/ast.ts selectColumns), every target one, and every column one target's.
+ * What a FROM list's sub-query `item` is flattened from, where it is flattenable (the module header): a simple query
+ * read through its columns (`simpleColumns`), each target substituted at each reference to its column.
  */
 const flattenable = (
 	item: Derived,
 	pinned: Pinned,
 	references: References,
 	declared: ReadonlyMap<string, number>
-): Flattenable | undefined => {
-	const q = item.query
-	const names = selectColumns(q)
-	if (item.lateral || pinned.aliases.has(item.alias) || !simpleQuery(q) || q.body.kind !== "core") {
+): SimpleColumns | undefined => {
+	const simple =
+		item.lateral || pinned.aliases.has(item.alias) ? undefined : simpleColumns(item.query)
+	if (simple === undefined) {
 		return undefined
 	}
-	const core = q.body
 	const read = references.counts.get(item.alias)
 	const aggregated = references.aggregated.get(item.alias)
-	const own = declaredAliases(core.from)
+	const own = declaredAliases(simple.core.from)
 	if ([...own].some((name) => (declared.get(name) ?? 0) - (name === item.alias ? 1 : 0) > 0)) {
 		return undefined
 	}
-	const columns = new Map<string, Expr>()
-	for (const [at, t] of core.targets.entries()) {
-		const column = names[at]
-		if (
-			column === undefined ||
-			!substitutable(t.expr, read?.get(column) ?? 0) ||
-			(aggregated?.has(column) === true && !anchored(t.expr, own))
-		) {
-			return undefined
-		}
-		columns.set(column, t.expr)
-	}
-	return columns.size === names.length ? { core, columns } : undefined
+	return [...simple.columns].every(
+		([column, e]) =>
+			substitutable(e, read?.get(column) ?? 0) &&
+			(aggregated?.has(column) !== true || anchored(e, own))
+	)
+		? simple
+		: undefined
 }
 
 /** Each name a FROM list declares, a join chain's sources' among them, as often as it declares it. */
@@ -269,7 +288,7 @@ const anchored = (e: Expr, own: ReadonlySet<string>): boolean => {
 }
 
 /** Whether an expression holds a sub-query at its own level: a sub-link, whose query is a level of its own. */
-const holdsSubquery = (e: Expr): boolean => {
+export const holdsSubquery = (e: Expr): boolean => {
 	let holds = false
 	visitLevelExpr(e, (x) => {
 		holds ||= x.kind === "exists" || x.kind === "subquery" || x.kind === "array"

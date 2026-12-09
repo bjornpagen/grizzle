@@ -18,7 +18,7 @@ import {
 	assertPulledUp,
 	pulledUpBlock,
 	pulledUpStatement,
-	simpleQuery
+	simpleCore
 } from "#compiler/sql/pull-up.ts"
 import { assertScoped } from "#compiler/sql/scope.ts"
 import {
@@ -260,7 +260,7 @@ const plainTarget = (e: Expr): boolean =>
 /**
  * What a parenthesized query is (print once's taxonomy of derivations): a `read`, no derivation, of one relation as it
  * stands, `SELECT [DISTINCT] <plain targets> FROM <a table, a CTE or such a read> AS <alias>`, or a constant row of no
- * FROM; `pulled`, a query PostgreSQL pulls up into the query whose FROM reads it (sql/pull-up.ts simpleQuery), each site's restriction
+ * FROM; `pulled`, a query PostgreSQL pulls up into the query whose FROM reads it (sql/pull-up.ts simpleCore), each site's restriction
  * entering it; else a `derivation`, which PostgreSQL computes where it stands: a VALUES list, a fold, a set operation, a
  * bound, a DISTINCT over a join or a filter, any query a fence keeps apart. Where it stands (a FROM, a CTE's body, a
  * sub-link) is its site's to say, never its form's.
@@ -301,7 +301,7 @@ const subqueryForm = (q: OperandSelect): "read" | "pulled" | "derivation" => {
 	) {
 		return "read"
 	}
-	return simpleQuery(q) ? "pulled" : "derivation"
+	return simpleCore(q) === undefined ? "derivation" : "pulled"
 }
 
 /**
