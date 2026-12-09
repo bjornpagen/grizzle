@@ -713,6 +713,25 @@ const droppedRole = (from: InstallSpec, to: InstallSpec, name: string): boolean 
 }
 
 /**
+ * The move a migration from one installation to another makes of a role's membership: the login it leaves and the
+ * login it joins, each none where the role does not stand there. Grizzle grants each role to the one login that holds
+ * it, by one membership object per role (physical/ddl/roles.ts), so a folder whose role moves to another login revokes
+ * it from the old login, options and all, and grants it to the new one, and a folder whose role is new grants it to its
+ * login (deploy/diff/diff.ts visit). None where the role keeps its login.
+ */
+const membershipMove = (
+	from: InstallSpec,
+	to: InstallSpec,
+	role: string
+): { readonly left: string | undefined; readonly joined: string | undefined } | undefined => {
+	const holder = (install: InstallSpec): string | undefined =>
+		roleOf(install, role) === undefined ? undefined : loginHolding(install, role)?.name
+	const left = holder(from)
+	const joined = holder(to)
+	return left === joined ? undefined : { left, joined }
+}
+
+/**
  * Whether a migration from one installation to another rewrites what a perturbation changed, so the catalog holds the
  * new schema there again (packages/engine/src/deploy/diff/diff.ts): its folder drops a role's world object the
  * perturbation changed, or creates it again under a new definition (a view, a filter function or key probe, an edited
@@ -722,8 +741,9 @@ const droppedRole = (from: InstallSpec, to: InstallSpec, name: string): boolean 
  * set by hand (rowSecurityHealed: ENABLE and DISABLE leave FORCE as it was); revokes a privilege on a table a grant
  * made by hand stands beside, a table grant or a column grant alike, or drops its table (handGrantTaken), or grants
  * anew every grant a revoke made by hand took that the new installation holds (handRevokeGrantedBack), one privilege
- * of one table at a time (deploy/diff/diff.ts grants); moves a role
- * to another login, which revokes it from its old login, options and all; or drops the role or login whose membership,
+ * of one table at a time (deploy/diff/diff.ts grants); moves a role off the login whose membership a perturbation
+ * changed, which revokes it there, options and all, or onto the login a revoke by hand took it from, which grants it
+ * there again (membershipMove); or drops the role or login whose membership,
  * member, attribute or setting a perturbation changed, which takes it along, so an installation that creates it again
  * finds it as grizzle creates it (droppedRole). Every other perturbation outlives the migration, a PUBLIC grant on a
  * stored relation's table among them, since a migration revokes from PUBLIC only on what no previous revoke took
@@ -741,16 +761,18 @@ export const healedBy = (from: InstallSpec, to: InstallSpec, p: CatalogPerturbat
 		case "grant-revoked":
 			return handRevokeGrantedBack(from, to, p)
 		case "membership-admin":
-		case "membership-inherit": {
-			const moved = loginHolding(to, p.role)
+		case "membership-inherit":
 			return (
 				droppedRole(from, to, p.role) ||
 				droppedRole(from, to, p.login) ||
-				(roleOf(from, p.role) !== undefined && moved !== undefined && moved.name !== p.login)
+				membershipMove(from, to, p.role)?.left === p.login
 			)
-		}
 		case "membership-revoked":
-			return droppedRole(from, to, p.role) || droppedRole(from, to, p.login)
+			return (
+				droppedRole(from, to, p.role) ||
+				droppedRole(from, to, p.login) ||
+				membershipMove(from, to, p.role)?.joined === p.login
+			)
 		case "membership-extra":
 			return droppedRole(from, to, p.login)
 		case "member-extra":
