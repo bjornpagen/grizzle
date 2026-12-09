@@ -4,7 +4,7 @@ import { compareCodePoints, isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import { isWellFormedText, jsonEscape, type WellFormedText } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
 import type { ValueFault } from "#compiler/core/errors.ts"
-import { compareStrings, inOrder } from "#compiler/core/order.ts"
+import { compareStrings, inOrder, listOrder } from "#compiler/core/order.ts"
 
 /**
  * Storable text: what PostgreSQL text can hold, and the orders of texts that spell lists of them, under the fixed
@@ -80,23 +80,10 @@ export const compareQuoted =
  * spelling them: element by element in compareQuoted's order, and past a shared prefix the longer list first, as an
  * array that goes on (`,`) is below one that ends (`]`).
  */
-export const compareQuotedTuples = (units: (a: string, b: string) => number) => {
-	const quoted = compareQuoted(units)
-	return (a: ReadonlyArray<string>, b: ReadonlyArray<string>): number => {
-		for (let i = 0; i < a.length; i += 1) {
-			const x = a[i]
-			const y = b[i]
-			if (x === undefined || y === undefined) {
-				return y === undefined ? -1 : 1
-			}
-			const order = quoted(x, y)
-			if (order !== 0) {
-				return order
-			}
-		}
-		return a.length < b.length ? 1 : 0
-	}
-}
+export const compareQuotedTuples = (
+	units: (a: string, b: string) => number
+): ((a: ReadonlyArray<string>, b: ReadonlyArray<string>) => number) =>
+	listOrder(compareQuoted(units))
 
 /** FNV-1a's 32-bit offset basis and prime (http://www.isthe.com/chongo/tech/comp/fnv/), a digest's start and step. */
 const fnvOffset = 0x811c9dc5
@@ -147,7 +134,7 @@ export const textsId = (texts: ReadonlyArray<string>): TextsId => {
 }
 
 /** Two lists of strings in their strings' order, element by element by `text`, a list before every list it begins. */
-const listOrder =
+const prefixFirst =
 	(text: (a: string, b: string) => number) =>
 	(a: ReadonlyArray<string>, b: ReadonlyArray<string>): -1 | 0 | 1 => {
 		const n = Math.min(a.length, b.length)
@@ -164,10 +151,10 @@ const listOrder =
 /** Two lists of well-formed texts in code point order, element by element, a list before every list it begins: the
  * order of their identities (`compareTextsIds`). */
 export const compareTextLists: (a: ReadonlyArray<string>, b: ReadonlyArray<string>) => -1 | 0 | 1 =
-	listOrder(compareCodePoints)
+	prefixFirst(compareCodePoints)
 
 /** Two lists whose every unit is below U+D800 in code point order: JavaScript's own order of their strings. */
-const compareUnitLists = listOrder(compareStrings)
+const compareUnitLists = prefixFirst(compareStrings)
 
 /**
  * Two identities in their lists' code point order, element by element (`compareTextLists`): JavaScript's own order of

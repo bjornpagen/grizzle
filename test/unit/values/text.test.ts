@@ -247,10 +247,10 @@ export const textTuplesOrderAsJSONArraysByCodeUnitAndByCodePointAndAsIdentitiesB
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/core/text.ts",
-				original: "\t\t\t\treturn y === undefined ? -1 : 1",
-				replacement: "\t\t\t\treturn 1",
-				why: "compareQuotedTuples orders a tuple after its own prefix, where a JSON array that goes on (`,`) is below one that ends (`]`); the tuple orders property fails."
+				file: "packages/engine/src/core/order.ts",
+				original: "\t\treturn compareNumbers(b.length, a.length)",
+				replacement: "\t\treturn compareNumbers(a.length, b.length)",
+				why: "compareQuotedTuples, listOrder over compareQuoted, orders a tuple after its own prefix, where a JSON array that goes on (`,`) is below one that ends (`]`); the tuple orders property fails."
 			},
 			{
 				file: "packages/engine/src/core/text.ts",
