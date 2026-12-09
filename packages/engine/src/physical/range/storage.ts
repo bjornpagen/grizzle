@@ -1,7 +1,8 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { unwrap } from "#compiler/core/canonical.ts"
 import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import { type DeclaredName, identity } from "#compiler/core/identity.ts"
-import { ExprId, NodeId } from "#compiler/core/ids.ts"
+import { ExprId, type LawId, NodeId } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { firstCalendarDate, lastCalendarDate } from "#compiler/ir/date.ts"
@@ -131,18 +132,29 @@ const rangeWidthPredicate = (value: Expr, width: bigint, carrier: RangeCarrier):
 	}
 }
 
-/** A domain along an endpoint's chain that has a predicate: its name and its predicate's table. */
+/**
+ * A domain along an endpoint's chain that has a predicate: its name, its predicate's table and the law the model plans
+ * for it, which every predicated domain of an owned field's endpoint has (laws/model/model.ts LawModel.domains).
+ */
 interface PredicatedDomain {
 	readonly name: DeclaredName
 	readonly predicate: ExprTable
+	readonly law: LawId
 }
 
-/** The domains with a predicate along an endpoint's domain chain, outermost first. */
-const endpointDomains = (endpoint: ScalarType): ReadonlyArray<PredicatedDomain> => {
+/** The domains with a predicate along an endpoint's domain chain, outermost first, each with its law in `model`. */
+const endpointDomains = (
+	endpoint: ScalarType,
+	model: LawModel
+): ReadonlyArray<PredicatedDomain> => {
 	const out: Array<PredicatedDomain> = []
 	for (let domain = endpoint.domain; domain !== undefined; domain = domain.base.domain) {
 		if (domain.predicate !== undefined) {
-			out.push({ name: domain.name, predicate: domain.predicate })
+			const { law } = defined(
+				model.domains.get(domain.name),
+				`the law of domain ${domain.name}, a range endpoint's, planned for every owned domain`
+			)
+			out.push({ name: domain.name, predicate: domain.predicate, law })
 		}
 	}
 	return out
@@ -278,21 +290,11 @@ export const rangeEndpoints = (
 	const form = rangeFormOf(type)
 	return form === undefined
 		? []
-		: endpointDomains(form.range.endpoint).map((domain): ValueCheck => {
-				const native = cx.model.domains.get(domain.name)
-				return {
-					generationProves: false,
-					named: (relation, field) =>
-						identity.rangeCheck(relation, field, { kind: "endpoint", domain: domain.name }),
-					predicate: (value) => rangeEndpointPredicate(cx.names, value, type, domain, form.carrier),
-					reason:
-						native === undefined
-							? {
-									kind: "type",
-									of: (relation, field) =>
-										`range endpoints of ${relation}.${field} in domain ${domain.name}`
-								}
-							: { kind: "domain", domain: domain.name, law: native.law }
-				}
-			})
+		: endpointDomains(form.range.endpoint, cx.model).map((domain): ValueCheck => ({
+				generationProves: false,
+				named: (relation, field) =>
+					identity.rangeCheck(relation, field, { kind: "endpoint", domain: domain.name }),
+				predicate: (value) => rangeEndpointPredicate(cx.names, value, type, domain, form.carrier),
+				reason: { kind: "domain", domain: domain.name, law: domain.law }
+			}))
 }
