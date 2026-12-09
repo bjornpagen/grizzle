@@ -43,6 +43,7 @@ import {
 	type FoldCarrier,
 	type FoldPlane,
 	type MemberShape,
+	type PairCarrier,
 	orderOf,
 	type TreeMembers,
 	valuesCarried
@@ -760,7 +761,13 @@ export class FamilyEntry implements RiddenFamily {
 	readonly #axes: {
 		readonly [A in AxisKind]: Map<
 			string,
-			{ from: NativeColumn; to: NativeColumn; rank: PairRank; laws: Array<LawId> }
+			{
+				from: NativeColumn
+				to: NativeColumn
+				rank: PairRank
+				laws: Array<LawId>
+				carrier: PairCarrier
+			}
 		>
 	} = {
 		owner: new Map(),
@@ -785,9 +792,13 @@ export class FamilyEntry implements RiddenFamily {
 	carry(axis: AxisKind, from: NativeColumn, to: NativeColumn, rank: PairRank, law: LawId): void {
 		const key = `${columnKey(from)}\u0001${columnKey(to)}`
 		const pairs = this.#axes[axis]
-		const known = pairs.getOrInsertComputed(key, () => ({ from, to, rank, laws: [] }))
+		const carrier = rankCarrier(rank)
+		const known = pairs.getOrInsertComputed(key, () => ({ from, to, rank, laws: [], carrier }))
 		if (!known.laws.includes(law)) {
 			known.laws.push(law)
+		}
+		if (carrier === "former") {
+			known.carrier = carrier
 		}
 	}
 
@@ -811,7 +822,7 @@ export class FamilyEntry implements RiddenFamily {
 						defect("an axis pair states at least one law")
 					}
 					const laws: NonEmptyReadonlyArray<LawId> = Object.freeze([first, ...rest])
-					return Object.freeze({ from: p.from, to: p.to, laws })
+					return Object.freeze({ from: p.from, to: p.to, laws, carrier: p.carrier })
 				})
 			)
 		return Object.freeze({
@@ -837,6 +848,9 @@ export const formerRank = (k: number): PairRank => [0, k, 0]
 
 /** The rank of a fold's pair of plane `plane`, whose end is `end`. */
 const foldRank = (end: LawField, plane: number): PairRank => [1, end.position, plane]
+
+/** Whose pair a pair of rank `rank` is (PairCarrier): a former's or a fold's, or a riding containment's copy. */
+const rankCarrier = (rank: PairRank): PairCarrier => (rank[0] === 2 ? "copy" : "former")
 
 /** The rank of the pair a riding containment carries from `from` to `to`. */
 export const carriedRank = (from: LawField, to: LawField): PairRank => [

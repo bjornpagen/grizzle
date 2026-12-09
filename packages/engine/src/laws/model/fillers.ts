@@ -12,15 +12,16 @@ import type { LawField } from "#compiler/ir/law.ts"
 /**
  * The part a field grizzle draws or accumulates plays in what fills it (analysis/theory/families.ts Namings): its
  * family's or tree's index or count, a tree's parent, start or end, a fold's before, after or end of plane `plane`, or
- * the copy a containment riding a family's axis carries: along a tree's owner axis, the rule its root holds by
- * (`root`), its start, the axis's base, since the root has no parent to copy, so a draft that meets another rule there
- * draws the copy again.
+ * the copy a containment riding a family's axis carries (ir/family.ts PairCarrier `copy`): along its predecessor or
+ * last axis, or along its owner axis with the rule its root holds by (`root`): a tree's root, which has no parent to
+ * copy, holds the axis's base (`base`), so a draft that meets another rule there draws the copy again; a sequence's
+ * holds none (`none`), every member having its owner.
  */
 export type FillRole =
 	| { readonly kind: DrawnRole }
 	| { readonly kind: "before" | "after" | "foldEnd"; readonly plane: 0 | 1 }
-	| { readonly kind: "copy"; readonly axis: AxisKind }
-	| { readonly kind: "copy"; readonly axis: "owner"; readonly root: "base" }
+	| { readonly kind: "copy"; readonly axis: "predecessor" | "last" }
+	| { readonly kind: "copy"; readonly axis: "owner"; readonly root: "none" | "base" }
 
 /**
  * What fills a field grizzle draws or accumulates, and every law that says what the field holds. A field's values are
@@ -89,9 +90,9 @@ export const fillerLaws = (filler: Filler, spell: FillSpelling): NonEmptyReadonl
 
 /**
  * The filler of every field the theory's families draw or accumulate, by relation and field name: each family's count,
- * a sequence's index and a tree's parent, start and end; each fold's named accumulators and ends; and each accumulated field an
- * axis carries beside those, its copy. The theory names each such field by exactly one statement (Namings), so each has
- * exactly one filler.
+ * a sequence's index and a tree's parent, start and end; each fold's named accumulators and ends; and each accumulated
+ * field a riding containment's copy fills along an axis (ir/family.ts PairCarrier `copy`), its copy. The theory names
+ * each such field by exactly one statement (Namings), so each has exactly one filler: a second is a defect.
  */
 export const fillersOf = (theory: Theory): ReadonlyMap<string, ReadonlyMap<string, Filler>> => {
 	const byId = new Map<LawId, TheoryLaw>(theory.laws.map((l) => [l.id, l] as const))
@@ -105,10 +106,13 @@ export const fillersOf = (theory: Theory): ReadonlyMap<string, ReadonlyMap<strin
 	const out = new Map<string, Map<string, Filler>>()
 	const put = (relation: string, field: string, filler: Filler): void => {
 		const of = out.getOrInsertComputed(relation, () => new Map<string, Filler>())
+		if (of.has(field)) {
+			defect(
+				`the field ${relation}.${field} grizzle fills has one filler, which one statement names`
+			)
+		}
 		of.set(field, filler)
 	}
-	const filled = (relation: string, field: string): boolean =>
-		out.get(relation)?.has(field) === true
 	for (const f of theory.families) {
 		const family = law(identifierOf(f.law))
 		const member = f.member.name
@@ -129,15 +133,20 @@ export const fillersOf = (theory: Theory): ReadonlyMap<string, ReadonlyMap<strin
 				put(owner, plane.end.name, { kind: "stated", role: { kind: "foldEnd", plane: at }, laws })
 			}
 		}
+		const roles: { readonly [A in AxisKind]: CarriedFiller["role"] } = {
+			owner: { kind: "copy", axis: "owner", root: f.shape.kind === "tree" ? "base" : "none" },
+			predecessor: { kind: "copy", axis: "predecessor" },
+			last: { kind: "copy", axis: "last" }
+		}
 		for (const axis of ["owner", "predecessor", "last"] as const) {
 			const source = axis === "last" ? owner : member
 			const target = axis === "owner" ? owner : member
 			for (const pair of f.axes[axis]) {
 				const from = pair.from
 				if (
+					pair.carrier === "copy" &&
 					from.kind === "field" &&
-					from.field.writing.kind === "accumulated" &&
-					!filled(source, from.field.name)
+					from.field.writing.kind === "accumulated"
 				) {
 					if (pair.to.kind !== "field") {
 						defect(
@@ -146,10 +155,7 @@ export const fillersOf = (theory: Theory): ReadonlyMap<string, ReadonlyMap<strin
 					}
 					put(source, from.field.name, {
 						kind: "carried",
-						role:
-							axis === "owner" && f.shape.kind === "tree"
-								? { kind: "copy", axis, root: "base" }
-								: { kind: "copy", axis },
+						role: roles[axis],
 						family: f,
 						law: family,
 						source,

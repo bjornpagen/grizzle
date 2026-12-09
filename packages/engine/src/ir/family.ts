@@ -103,7 +103,17 @@ export interface AxisPair {
 	readonly to: NativeColumn
 	/** The laws this pair states: a former's, or a merged containment's. */
 	readonly laws: NonEmptyReadonlyArray<LawId>
+	/** Whose pair it is (PairCarrier). */
+	readonly carrier: PairCarrier
 }
+
+/**
+ * Whose pair an axis carries, decided where the theory carries it (analysis/theory/families.ts): a former's (`former`),
+ * the family's or tree's own pair or a fold's, whose `from` its former fills (a slot, a tree's start, a fold's before or
+ * end); or a riding containment's copy alone (`copy`), whose accumulated `from` the axis fills with its target's
+ * value (laws/model/fillers.ts Filler `carried`). A pair a former and a riding containment both state is the former's.
+ */
+export type PairCarrier = "former" | "copy"
 
 /** A fold over a family: its monoid, the members it steps over, its step, and its planes. */
 export interface FamilyFold {
