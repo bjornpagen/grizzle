@@ -19,10 +19,7 @@ import { fullSwarm } from "@bjornpagen/testing/swarm"
 import { regex } from "arkregex"
 import {
 	Array as Arr,
-	Cause,
 	Effect,
-	Exit,
-	Fiber,
 	Formatter,
 	Number as Num,
 	Option,
@@ -48,12 +45,7 @@ import type { AbandonedSchema } from "#compiler/deploy/diff/plan.ts"
 import type { LedgerFileRow, LedgerFolderRow, LedgerState } from "#compiler/deploy/ledger/ledger.ts"
 import { folderName, metaFileName } from "#compiler/deploy/render/folder.ts"
 import { customMigration, type GenerateResult } from "#compiler/deploy/render/generate.ts"
-import {
-	findMarkers,
-	isNoTransaction,
-	noTransactionMarker,
-	splitStatements
-} from "#compiler/deploy/render/markers.ts"
+import { findMarkers, isNoTransaction } from "#compiler/deploy/render/markers.ts"
 import { codebookOf } from "#compiler/deploy/snapshot/build.ts"
 import { emptyFingerprint } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
@@ -81,6 +73,14 @@ import {
 } from "#test/support/migrate/kit.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import {
+	failingStatement,
+	interruptedApply,
+	type Point,
+	pointsOf,
+	stoppedFolder,
+	waitingStatement
+} from "#test/support/pg/migrate/stops.ts"
+import {
 	apply,
 	writtenTexts,
 	id,
@@ -91,7 +91,7 @@ import {
 	reviewedSource
 } from "#test/support/pg/migrate/support.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
-import { ownerSession, Substrate, type SubstrateShape } from "#test/support/substrate/substrate.ts"
+import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import {
 	books1,
 	shopV1,
@@ -493,101 +493,18 @@ const missingOf = (model: Model, k: number): ReadonlyArray<number> => {
 	return model.kind === "partial" && model.recorded >= k ? [...recorded, model.recorded] : recorded
 }
 
-/** A statement that fails when it runs (22012), without its terminator. */
-const failingStatement = "SELECT 1 / 0"
-
-/**
- * The advisory lock an interrupted apply waits on, in the two-key space, which no lock of grizzle's takes (sql/catalog.ts
- * advisoryKey keys one bigint): the lock holder holds it while the apply's injected statement waits on it.
- */
-const waitKey = "1, 1"
-
-/** A statement that waits on `waitKey` until the end of its transaction, without its terminator. */
-const waitingStatement = `SELECT pg_catalog.pg_advisory_xact_lock(${waitKey})`
-
-/** Where a failing statement goes in a reviewed file: before it, after a no-transaction file, or after its k-th
- * statement. */
-type Point =
-	| { readonly at: "before" | "after"; readonly ordinal: number }
-	| { readonly at: "within"; readonly ordinal: number; readonly statement: number }
-
-/** Each file's points; a no-transaction file's statements are the runner's own split (splitStatements). */
-const pointsOf = (folder: FolderTexts): ReadonlyArray<Point> =>
-	Arr.flatMap(folder.files, (f, i): ReadonlyArray<Point> => {
-		const ordinal = i + 1
-		if (!isNoTransaction(new ChunkView(f.text))) {
-			return [{ at: "before", ordinal }]
-		}
-		const within = Arr.map(
-			indices(splitStatements(new ChunkView(f.text)).length - 1),
-			(k): Point => ({
-				at: "within",
-				ordinal,
-				statement: k + 1
-			})
-		)
-		return [{ at: "before", ordinal }, ...within, { at: "after", ordinal }]
-	})
-
-/** `text` with `statement` at `point`. */
-const inject = (text: string, point: Point, statement: string): string => {
-	switch (point.at) {
-		case "after":
-			return `${text}\n${statement};\n`
-		case "before":
-			return isNoTransaction(text)
-				? Arr.join([noTransactionMarker, `${statement};`, ...Str.split(text, "\n").slice(1)], "\n")
-				: `${statement};\n${text}`
-		case "within": {
-			const split = splitStatements(text)
-			return Arr.join(
-				Arr.map(
-					[...split.slice(0, point.statement), statement, ...split.slice(point.statement)],
-					(s) => `${s};\n`
-				),
-				""
-			)
-		}
-	}
-}
-
-/**
- * Waits until `condition` holds, read on the harness's connection a millisecond apart, each read a transaction of its
- * own: one transaction's reads of pg_stat_activity answer its first snapshot of it throughout, and a snapshot held over
- * the wait would hold back a concurrent index build that waits for older snapshots.
- */
-const until = (substrate: SubstrateShape, condition: string) =>
-	Effect.gen(function* () {
-		for (;;) {
-			const answer = yield* substrate.admin.queryValues(
-				`SELECT (${condition})::text FROM pg_catalog.pg_sleep(0.001)`,
-				[]
-			)
-			if (answer[0]?.[0] === "true") {
-				return
-			}
-		}
-	})
-
 /**
  * The directory as of the next folder, `statement` at `point` of its file there: the file, and the directory.
  */
 const stoppedDirectory = (r: System, model: Model, point: Point, statement: string) => {
 	const next = defined(r.reviewed[model.recorded])
-	const file = defined(next.files[point.ordinal - 1])
-	const stopping = directory(r, model.recorded + 1, (f, i) =>
-		i === model.recorded
-			? {
-					...f,
-					files: Arr.map(f.files, (x) =>
-						x.name === file.name
-							? { ...x, text: chunked(inject(joined(x.text), point, statement)) }
-							: x
-					)
-				}
-			: f
-	)
-	return { file, stopping }
+	const stopped = stoppedFolder(next, point, statement)
+	return {
+		file: stopped.file,
+		stopping: directory(r, model.recorded + 1, (f, i) =>
+			i === model.recorded ? stopped.folder : f
+		)
+	}
 }
 
 /** A loss's place: the folder and the file that record it. */
@@ -1023,7 +940,7 @@ const realOf = (
 				assert.ok(e.stage === "statement", e.message)
 				const place = e.place
 				assert.ok(
-					(place.kind === "file" || place.kind === "statement") && place.file === file.name,
+					(place.kind === "file" || place.kind === "statement") && place.file === file,
 					"the failing file"
 				)
 				assert.ok(
@@ -1047,54 +964,7 @@ const realOf = (
 				)
 				const substrate = yield* Substrate
 				const { stopping } = stoppedDirectory(r, model, point, waitingStatement)
-				/** The case database's client backends before the apply: the lock holder's, the migration session's, the
-				 * harness's. */
-				const clients =
-					"FROM pg_catalog.pg_stat_activity WHERE datname = pg_catalog.current_database() AND backend_type = 'client backend'"
-				const pids = yield* substrate.admin.queryValues(`SELECT pid::text ${clients}`, [])
-				const standing = Arr.map(pids, ([pid]) => String(pid))
-				yield* r.holder.values(`SELECT pg_catalog.pg_advisory_lock(${waitKey})::text`, [])
-				/** The apply as `grizzle migrate` runs it: a session of its own, opened and closed with the apply. */
-				const applying = yield* Effect.forkChild(
-					openMigrator(substrate, substrate.owner).pipe(
-						Effect.flatMap((m) => apply(m, stopping, noFurther)),
-						Effect.scoped
-					),
-					{ startImmediately: true }
-				)
-				/** Whether a backend waits on the holder's lock. */
-				const waitingOnHolder = `EXISTS (SELECT 1 FROM pg_catalog.pg_stat_activity WHERE ${String(r.holder.pid)} = ANY (pg_catalog.pg_blocking_pids(pid)))`
-				/** The apply at the point: a backend waits on the holder's lock. */
-				const atPoint = until(substrate, waitingOnHolder)
-				yield* atPoint
-				const exit = yield* applying.pipe(Fiber.interrupt, Effect.andThen(Fiber.await(applying)))
-				assert.ok(
-					Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause),
-					"the apply ends as its interruption, nothing else"
-				)
-				const stillWaiting = yield* substrate.admin.queryValues(
-					`SELECT (${waitingOnHolder})::text`,
-					[]
-				)
-				assert.deepEqual(
-					stillWaiting,
-					[["false"]],
-					"the interruption ends once the server has stopped the waiting statement"
-				)
-				/** Every backend of the apply ended: none outlives its interruption. */
-				const ended = until(
-					substrate,
-					`NOT EXISTS (SELECT 1 ${clients} AND pid <> ALL (ARRAY[${Arr.join(standing, ", ")}]::int4[]))`
-				)
-				yield* ended
-				yield* r.holder.values(`SELECT pg_catalog.pg_advisory_unlock(${waitKey})::text`, [])
-				const key = catalogExpr(applyLockKey(r.schema)).text
-				const free = yield* r.holder.values(
-					`SELECT pg_catalog.pg_try_advisory_lock(${key})::text`,
-					[]
-				)
-				assert.deepEqual(free, [["true"]], "the interrupted apply's lock is released")
-				yield* r.holder.values(`SELECT pg_catalog.pg_advisory_unlock(${key})::text`, [])
+				yield* interruptedApply(r.holder, substrate.owner, r.schema, stopping)
 				const observed = yield* observe(r)
 				yield* expectLedger(r, after, observed.ledger)
 			}),
