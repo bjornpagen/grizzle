@@ -8,7 +8,7 @@
  *   two-plane model), so a set stepped twice is twice.
  * - The combine is evaluated over host values: bigints for count, sum and max over natural, Sets of handles for or and
  *   twos, handles in roster order for max over a closed id, and strings for concat.
- * - `admits`, against the validators its construction must pass, over every generated field type: a monoid admits a
+ * - `identityOf`, against the validators its construction must pass, over every generated field type: a monoid admits a
  *   carrier exactly when its identity there is one value of the carrier per plane (literalProblem) and the CHECK that
  *   proves its combine types over it (check/fold.ts combineRule), but count, which reads no step value and counts in
  *   natural alone.
@@ -98,7 +98,7 @@ export const theClosedMonoidsAdmitExactlyTheCarriersWhoseIdentityAndCombineTheir
 			([name, carrier]) =>
 				Effect.sync(() => {
 					const spec = monoidSpecs[name]
-					const admitted = spec.admits(carrier)
+					const admitted = spec.identityOf(carrier) !== undefined
 					c.note(`${name} ${admitted ? "admits" : "refuses"}`)
 					if (admitted && name === "sum" && isPgNumeric(carrier)) {
 						c.note("sum admits numeric")
@@ -123,16 +123,16 @@ export const theClosedMonoidsAdmitExactlyTheCarriersWhoseIdentityAndCombineTheir
 		kills: [
 			{
 				file: "packages/engine/src/ir/monoid.ts",
-				original: '\t\tcase "money":\n\t\t\treturn { kind: "money"',
-				replacement: '\t\tcase "money":\n\t\tcase "numeric":\n\t\t\treturn { kind: "money"',
-				why: "max admits a numeric, which has no least value to start from; `admits` disagrees with the validators."
+				original: '\t\tcase "money":\n\t\t\treturn [{ kind: "money"',
+				replacement: '\t\tcase "money":\n\t\tcase "numeric":\n\t\t\treturn [{ kind: "money"',
+				why: "max admits a numeric, which has no least value to start from; `identityOf` disagrees with the validators."
 			},
 			{
 				file: "packages/engine/src/ir/monoid.ts",
 				original:
-					'\t\tcase "numeric":\n\t\t\treturn { kind: "numeric", value: defined(DecimalText.parse("0"), "0") }',
+					'\t\tcase "numeric":\n\t\t\treturn [{ kind: "numeric", value: defined(DecimalText.parse("0"), "0") }]',
 				replacement:
-					'\t\tcase "numeric":\n\t\t\treturn base.typmod === undefined ? undefined : { kind: "numeric", value: defined(DecimalText.parse("0"), "0") }',
+					'\t\tcase "numeric":\n\t\t\treturn base.typmod === undefined ? undefined : [{ kind: "numeric", value: defined(DecimalText.parse("0"), "0") }]',
 				why: "sum refuses numeric of no typmod, numeric's, whose identity its literal validator and whose combine its CHECK admit: summable as it stood before numeric was a declared type, its zero none."
 			}
 		]

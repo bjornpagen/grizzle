@@ -282,7 +282,7 @@ const cellsOf = (kind: FamilyKind): ReadonlyArray<Arr.NonEmptyReadonlyArray<Cell
 			return []
 		}
 		const cells = Arr.flatMap(
-			Arr.filter(planeKinds, (p) => spec.admits(typeOf(p))),
+			Arr.filter(planeKinds, (p) => spec.identityOf(typeOf(p)) !== undefined),
 			(p: PlaneKind): ReadonlyArray<Cell> =>
 				Arr.map(refines(monoid, p) ? [false, true] : [false], (refined): Cell => {
 					const key = refined ? `${planeLabel(p)}_refined` : planeLabel(p)

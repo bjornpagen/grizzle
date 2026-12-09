@@ -105,15 +105,14 @@ export interface MonoidSpec {
 	 * it.
 	 */
 	readonly commutative: boolean
-	/** count takes no step value; the others one of a carrier `admits` accepts. */
+	/** count takes no step value; the others one of a carrier it admits (`identityOf`). */
 	readonly step: "none" | "value"
-	readonly admits: (carrier: ScalarType) => boolean
 	/**
-	 * The identity of each plane on an admitted carrier: 0, the empty set, the carrier's least value (a closed id's its
-	 * roster's first live handle, which the lowering writes as its code), or the empty text. A carrier the monoid does
-	 * not admit is a defect: the checker admits the fold's carriers first.
+	 * The identity of each plane on `carrier` where the monoid admits it: 0, the empty set, the carrier's least value (a
+	 * closed id's its roster's first live handle, which the lowering writes as its code), or the empty text; undefined
+	 * where it does not, so admission and the identity are one answer (check/fold.ts foldRule reads both from it).
 	 */
-	readonly identity: (carrier: ScalarType) => NonEmptyReadonlyArray<TypedLiteral>
+	readonly identityOf: (carrier: ScalarType) => NonEmptyReadonlyArray<TypedLiteral> | undefined
 }
 
 /** A step's value: its own, or the one a count adds. */
@@ -157,6 +156,15 @@ export const combine = <E>(
 		return build.apply(plane.fn, before, delta)
 	})
 
+/** `identity` where `admits` holds of a carrier, else undefined. */
+const over =
+	(
+		admits: (carrier: ScalarType) => boolean,
+		identity: NonEmptyReadonlyArray<TypedLiteral>
+	): MonoidSpec["identityOf"] =>
+	(carrier) =>
+		admits(carrier) ? identity : undefined
+
 /** Whether a type is natural: the builtin domain over bigint whose values are never below zero. */
 const isNatural = (t: ScalarType): boolean => {
 	const { domain } = t
@@ -173,18 +181,24 @@ const emptySet: TypedLiteral = Object.freeze({ kind: "handles", handles: Object.
 const emptyText: TypedLiteral = Object.freeze({ kind: "text", value: "" })
 
 /**
- * The zero of a type, which sum's identity is, where it has one: an integer type's and a numeric's; none for every
- * other.
+ * Sum's identity on a type, its zero, where it has one: an integer type's and a numeric's; none for every
+ * other. The carriers sum admits are those with a zero, each an exact one, whose sums never round and whose combine a
+ * CHECK proves in exact arithmetic: the integer types, natural and numeric, numeric(p, s) and numeric alike, never a
+ * float. numeric's addition is exact at every typmod and at none, its NaN and infinities combining as numeric.c says
+ * (scalar/compute/numeric.ts add), and a sum past what its plane holds, numeric(p, s)'s precision or numeric's own
+ * limit, is refused with 22003 as an integer's past its width is. Money is none: its exact arithmetic is through its
+ * STABLE cast to numeric, which no CHECK holds, and its own addition raises on overflow instead of failing the law, so a
+ * sum of money is a numeric or a bigint of its minor units.
  */
-const zeroOf = (t: ScalarType): TypedLiteral | undefined => {
+const zeroOf = (t: ScalarType): readonly [TypedLiteral] | undefined => {
 	const base = baseOf(t)
 	switch (base.carrier) {
 		case "numeric":
-			return { kind: "numeric", value: defined(DecimalText.parse("0"), "0") }
+			return [{ kind: "numeric", value: defined(DecimalText.parse("0"), "0") }]
 		case "int2":
 		case "int4":
 		case "int8":
-			return zeroInteger
+			return [zeroInteger]
 		case "money":
 		case "float4":
 		case "float8":
@@ -211,40 +225,30 @@ const zeroOf = (t: ScalarType): TypedLiteral | undefined => {
 }
 
 /**
- * The carriers sum admits: those with a zero (zeroOf), which its identity is, each an exact one, whose sums never round
- * and whose combine a CHECK proves in exact arithmetic: the integer types, natural and numeric, numeric(p, s) and numeric
- * alike, never a float. numeric's addition is exact at every typmod and at none, its NaN and infinities combining as
- * numeric.c says (scalar/compute/numeric.ts add), and a sum past what its plane holds, numeric(p, s)'s precision or
- * numeric's own limit, is refused with 22003 as an integer's past its width is. Money is none: its exact arithmetic is
- * through its STABLE cast to numeric, which no CHECK holds, and its own addition raises on overflow instead of failing
- * the law, so a sum of money is a numeric or a bigint of its minor units.
- */
-const summable = (t: ScalarType): boolean => zeroOf(t) !== undefined
-
-/**
- * The least value of a type, which max's identity is, where it has one: natural's 0, an integer type's minimum, money's,
- * and an ordered roster's closed id's first handle, which holds its least code. None for every other: an unordered
+ * Max's identity on a type, its least value, where it has one: natural's 0, an integer type's minimum, money's,
+ * and an ordered roster's closed id's first handle, which holds its least code; the carriers max admits are those with
+ * one. None for every other: an unordered
  * roster's closed id has no min or max (scalar/native.ts unorderedCodeCapabilities), since no handle comes before
  * another, and an empty roster's has no value at all.
  */
-const leastOf = (t: ScalarType): TypedLiteral | undefined => {
+const leastOf = (t: ScalarType): readonly [TypedLiteral] | undefined => {
 	if (isNatural(t)) {
-		return zeroInteger
+		return [zeroInteger]
 	}
 	const base = baseOf(t)
 	switch (base.carrier) {
 		case "int2":
 		case "int4":
 		case "int8":
-			return { kind: "int", value: integerRanges[base.carrier][0] }
+			return [{ kind: "int", value: integerRanges[base.carrier][0] }]
 		case "code": {
 			const [first] = base.roster.handles
 			return base.caps.includes("minMax") && first !== undefined
-				? { kind: "handle", handle: first }
+				? [{ kind: "handle", handle: first }]
 				: undefined
 		}
 		case "money":
-			return { kind: "money", value: defined(MoneyText.parse(`${int8Min}`), "money's least") }
+			return [{ kind: "money", value: defined(MoneyText.parse(`${int8Min}`), "money's least") }]
 		case "numeric":
 		case "float4":
 		case "float8":
@@ -269,9 +273,6 @@ const leastOf = (t: ScalarType): TypedLiteral | undefined => {
 	}
 }
 
-/** The carriers max admits: those with a least value (leastOf), which its identity is. */
-const bounded = (t: ScalarType): boolean => leastOf(t) !== undefined
-
 /** A monoid of `planes`, its commutativity theirs. */
 const monoid = (spec: Omit<MonoidSpec, "commutative">): MonoidSpec =>
 	Object.freeze({
@@ -284,24 +285,21 @@ const count = monoid({
 	name: "count",
 	planes: [{ fn: "add", delta: "step" }],
 	step: "none",
-	admits: isNatural,
-	identity: () => [zeroInteger]
+	identityOf: over(isNatural, [zeroInteger])
 })
 
 const sum = monoid({
 	name: "sum",
 	planes: [{ fn: "add", delta: "step" }],
 	step: "value",
-	admits: summable,
-	identity: (carrier) => [defined(zeroOf(carrier), "sum's identity over a carrier it admits")]
+	identityOf: zeroOf
 })
 
 const or = monoid({
 	name: "or",
 	planes: [{ fn: "union", delta: "step" }],
 	step: "value",
-	admits: isSet,
-	identity: () => [emptySet]
+	identityOf: over(isSet, [emptySet])
 })
 
 /** Two planes over a set: the handles some step sets, and the handles two steps set. */
@@ -312,16 +310,14 @@ const twos = monoid({
 		{ fn: "union", delta: "met" }
 	],
 	step: "value",
-	admits: isSet,
-	identity: () => [emptySet, emptySet]
+	identityOf: over(isSet, [emptySet, emptySet])
 })
 
 const max = monoid({
 	name: "max",
 	planes: [{ fn: "greatest", delta: "step" }],
 	step: "value",
-	admits: bounded,
-	identity: (carrier) => [defined(leastOf(carrier), `max admits ${baseOf(carrier).carrier}`)]
+	identityOf: leastOf
 })
 
 /**
@@ -334,8 +330,7 @@ const concat = monoid({
 	name: "concat",
 	planes: [{ fn: "concat", delta: "step" }],
 	step: "value",
-	admits: isText,
-	identity: () => [emptyText]
+	identityOf: over(isText, [emptyText])
 })
 
 /** The admitted monoids, by name. */

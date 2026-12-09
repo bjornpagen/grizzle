@@ -11,6 +11,7 @@ import {
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
+import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { LawField } from "#compiler/ir/law.ts"
 import { type CombineFn, combine, type MonoidSpec } from "#compiler/ir/monoid.ts"
 import { enteredType, entersColumn, type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
@@ -40,7 +41,8 @@ export const foldPlane: Refused =
 	"a fold's accumulators and ends are of its plane's type: another integer width, numeric typmod or domain is another type"
 
 /**
- * Why a fold's fields are not its monoid's, as the rule they break (RuleBreach), or undefined when they are. In order:
+ * The identity a fold starts each plane from, one per plane, when its fields are its monoid's (the monoid's identity on
+ * the plane it admitted), else why not, as the rule they break (RuleBreach). In order:
  *
  * - its step value: present exactly when the monoid reads one (count reads none), of a carrier the monoid admits;
  * - its monoid: a commutative one over a counted family, whose order is hidden, so concat folds only a sequence, and
@@ -55,56 +57,73 @@ export const foldPlane: Refused =
  *   monoid's identity on the plane, plane by plane. The step's values, and so the running values, need not lie in an
  *   accumulator's pattern or byte bound: its column's domain refuses one outside it, an outcome on that pattern's rule.
  */
-export const foldRule = (monoid: MonoidSpec, fold: FoldTyping): RuleBreach | undefined => {
+export const foldRule = (
+	monoid: MonoidSpec,
+	fold: FoldTyping
+): Result.Result<NonEmptyReadonlyArray<TypedLiteral>, RuleBreach> => {
 	const x = fold.step
 	if (monoid.step === "none" && x !== undefined) {
-		return foldBreach({ kind: "stepNamed", monoid: monoid.name, value: x.name })
+		return Result.err(foldBreach({ kind: "stepNamed", monoid: monoid.name, value: x.name }))
 	}
 	if (monoid.step === "value" && x === undefined) {
-		return foldBreach({ kind: "stepUnnamed", monoid: monoid.name })
+		return Result.err(foldBreach({ kind: "stepUnnamed", monoid: monoid.name }))
 	}
-	if (x !== undefined && !monoid.admits(x.type)) {
-		return namedBreach(
-			"the monoid admits the step value's type: sum an exact number, or and twos a set, max an ordered value with a least one, concat a text"
+	if (x !== undefined && monoid.identityOf(x.type) === undefined) {
+		return Result.err(
+			namedBreach(
+				"the monoid admits the step value's type: sum an exact number, or and twos a set, max an ordered value with a least one, concat a text"
+			)
 		)
 	}
 	if (fold.order === "counted" && !monoid.commutative) {
-		return namedBreach(
-			"a fold over a counted family combines in a commutative monoid: concat folds an ordered family or a tree"
+		return Result.err(
+			namedBreach(
+				"a fold over a counted family combines in a commutative monoid: concat folds an ordered family or a tree"
+			)
 		)
 	}
 	if (!monoid.commutative && fold.pairs.length === 0) {
-		return namedBreach(
-			"a concat fold names its (before, after) pair after its value: its law reads each member's running value"
+		return Result.err(
+			namedBreach(
+				"a concat fold names its (before, after) pair after its value: its law reads each member's running value"
+			)
 		)
 	}
 	if (fold.order === "counted" && fold.pairs.length > 0) {
-		return namedBreach(
-			"a fold over a counted family hides its accumulators: name the step's value alone"
+		return Result.err(
+			namedBreach(
+				"a fold over a counted family hides its accumulators: name the step's value alone"
+			)
 		)
 	}
 	if (fold.pairs.length !== 0 && fold.pairs.length !== monoid.planes.length) {
-		return foldBreach({
-			kind: "pairs",
-			monoid: monoid.name,
-			planes: monoid.planes.length,
-			pairs: fold.pairs.length
-		})
+		return Result.err(
+			foldBreach({
+				kind: "pairs",
+				monoid: monoid.name,
+				planes: monoid.planes.length,
+				pairs: fold.pairs.length
+			})
+		)
 	}
 	const [firstEnd] = fold.ends
 	if (firstEnd === undefined || fold.ends.length !== monoid.planes.length) {
-		return namedBreach("a fold's end names one accumulated field of the owner per plane")
+		return Result.err(
+			namedBreach("a fold's end names one accumulated field of the owner per plane")
+		)
 	}
 	const plane = x?.type ?? firstEnd.type
-	if (!monoid.admits(plane)) {
-		return foldBreach({
-			kind: "endCarrier",
-			monoid: monoid.name,
-			end: firstEnd.name,
-			type: typeLabel(firstEnd.type)
-		})
+	const identity = monoid.identityOf(plane)
+	if (identity === undefined) {
+		return Result.err(
+			foldBreach({
+				kind: "endCarrier",
+				monoid: monoid.name,
+				end: firstEnd.name,
+				type: typeLabel(firstEnd.type)
+			})
+		)
 	}
-	const identity = monoid.identity(plane)
 	const accumulator = (f: LawField, i: number): RuleBreach | undefined => {
 		if (!entersColumn(f.type, plane)) {
 			return namedBreach(foldPlane)
@@ -121,16 +140,16 @@ export const foldRule = (monoid: MonoidSpec, fold: FoldTyping): RuleBreach | und
 	for (const [i, pair] of fold.pairs.entries()) {
 		const refused = accumulator(pair.before, i) ?? accumulator(pair.after, i)
 		if (refused !== undefined) {
-			return refused
+			return Result.err(refused)
 		}
 	}
 	for (const [i, end] of fold.ends.entries()) {
 		const refused = accumulator(end, i)
 		if (refused !== undefined) {
-			return refused
+			return Result.err(refused)
 		}
 	}
-	return undefined
+	return Result.ok(identity)
 }
 
 /**

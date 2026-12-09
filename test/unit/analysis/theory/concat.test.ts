@@ -140,7 +140,7 @@ export const aConcatFoldFoldsOnlyASequenceAndNamesItsBeforeAfterPairThere = prop
 			{
 				file: "packages/engine/src/check/fold.ts",
 				original:
-					'\tif (fold.order === "counted" && !monoid.commutative) {\n\t\treturn namedBreach(\n\t\t\t"a fold over a counted family combines in a commutative monoid: concat folds an ordered family or a tree"\n\t\t)\n\t}\n',
+					'\tif (fold.order === "counted" && !monoid.commutative) {\n\t\treturn Result.err(\n\t\t\tnamedBreach(\n\t\t\t\t"a fold over a counted family combines in a commutative monoid: concat folds an ordered family or a tree"\n\t\t\t)\n\t\t)\n\t}\n',
 				replacement: "",
 				why: "A counted family's hidden concat refused for its hidden pair, not its order (check/fold.ts foldRule); the rule property fails."
 			}

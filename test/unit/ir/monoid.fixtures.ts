@@ -3,7 +3,7 @@
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { type Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order, Result } from "effect"
+import { Array as Arr, Effect, Option, Order } from "effect"
 import { combineRule } from "#compiler/check/fold.ts"
 import { parseDeclaredName } from "#compiler/core/identity.ts"
 import { type MonoidName, monoidNames, type PgScalarName } from "#compiler/ir/desc.ts"
@@ -13,7 +13,7 @@ import { numericBoundOf, Roster, sameScalarType, type ScalarType } from "#compil
 import { naturalDescriptor } from "#compiler/scalar/natural.ts"
 import { capabilitiesOf } from "#compiler/scalar/registry.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
-import { succeeded, throwsDefect } from "#test/support/assert.ts"
+import { succeeded } from "#test/support/assert.ts"
 import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
 import { declaredTypeGen, setTypeGen, textGen } from "#test/support/unit/ir/types.ts"
 
@@ -214,12 +214,12 @@ export const laws = (
 ) =>
 	Effect.sync(() => {
 		const { spec, carrier } = specOf(monoid)
-		assert.ok(spec.admits(carrier), `${spec.name} admits its carrier`)
+		const admitted = spec.identityOf(carrier) ?? assert.fail(`${spec.name} admits its carrier`)
 		const step = (v: Value) =>
 			spec.step === "none" ? ({ kind: "one" } as const) : ({ kind: "value", expr: v } as const)
 		const run = (planes: ReadonlyArray<Value>, v: Value) =>
 			combine(spec, nonEmpty(planes), step(v), host)
-		const identity = Arr.map(spec.identity(carrier), hostOf)
+		const identity = Arr.map(admitted, hostOf)
 		assert.equal(identity.length, spec.planes.length, "an identity per plane")
 		const first = run(identity, x)
 		const alone: ReadonlyArray<Value> =
@@ -268,23 +268,33 @@ const text: ScalarType = {
 	text: "wildcard"
 }
 
-/** What a monoid's construction gives at a carrier: its identity, or the defect it raises where it has none. */
+/**
+ * The carrier whose identity a monoid of one constant identity, whatever its carrier (or's and twos's empty set,
+ * concat's empty text), would construct from at a carrier it refuses; none for a monoid whose identity is the carrier's
+ * own value (count's natural 0, sum's zero, max's least value), which a carrier it refuses has none of.
+ */
+const constantIdentityAt: { readonly [N in MonoidName]: ScalarType | undefined } = {
+	count: undefined,
+	sum: undefined,
+	max: undefined,
+	or: set,
+	twos: set,
+	concat: text
+}
+
+/**
+ * What a monoid's construction gives at a carrier: its identity where it admits it, else the constant identity it
+ * would start from (constantIdentityAt), which the validators judge, else none.
+ */
 const identityAt = (
 	spec: MonoidSpec,
 	carrier: ScalarType
-): Option.Option<ReadonlyArray<TypedLiteral>> =>
-	Result.match(
-		Result.try(() => spec.identity(carrier)),
-		{
-			onSuccess: (identity): Option.Option<ReadonlyArray<TypedLiteral>> => Option.some(identity),
-			onFailure: (thrown) => {
-				throwsDefect(() => {
-					throw thrown
-				}, `${spec.name}'s identity at a carrier it refuses is a defect`)
-				return Option.none()
-			}
-		}
+): Option.Option<ReadonlyArray<TypedLiteral>> => {
+	const constant = constantIdentityAt[spec.name]
+	return Option.fromNullishOr(
+		spec.identityOf(carrier) ?? (constant === undefined ? undefined : spec.identityOf(constant))
 	)
+}
 
 /**
  * Whether a monoid's construction is valid at a carrier, judged by the validators it must pass: its identity is one

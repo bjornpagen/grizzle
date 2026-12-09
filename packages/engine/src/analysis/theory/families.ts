@@ -982,20 +982,16 @@ export const foldEntry = (s: FoldStatement, f: FamilyShape, law: Identifier<"law
 	}
 	const runningEnds = endFields(f, s.end, loc).map((e) => runningValue(f.owner, e, loc))
 	const ends = runningEnds.map((e) => e.field)
-	const refused = foldRule(monoid, {
+	const admitted = foldRule(monoid, {
 		order: orderOf(f),
 		step: x,
 		pairs,
 		ends
 	})
-	if (refused !== undefined) {
-		return refuseBreach(loc, refused)
+	if (!admitted.ok) {
+		return refuseBreach(loc, admitted.error)
 	}
-	const [firstEnd] = ends
-	if (firstEnd === undefined) {
-		defect("foldRule admits a fold of one end per plane")
-	}
-	const identities = monoid.identity(x?.type ?? firstEnd.type)
+	const identities = admitted.value
 	const endAt = (p: number): LawField =>
 		defined(ends[p], "foldRule admits a fold of one end per plane")
 	const accumulators = ((): FoldAccumulators => {

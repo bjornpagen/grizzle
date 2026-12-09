@@ -448,7 +448,7 @@ export const resolutionAndRefusals3437RowsFirst4EachLawfulFamilyAndTreeResolvesT
 				{
 					file: "packages/engine/src/check/fold.ts",
 					original:
-						'\tif (fold.order === "counted" && fold.pairs.length > 0) {\n\t\treturn namedBreach(\n\t\t\t"a fold over a counted family hides its accumulators: name the step\'s value alone"\n\t\t)\n\t}\n',
+						'\tif (fold.order === "counted" && fold.pairs.length > 0) {\n\t\treturn Result.err(\n\t\t\tnamedBreach(\n\t\t\t\t"a fold over a counted family hides its accumulators: name the step\'s value alone"\n\t\t\t)\n\t\t)\n\t}\n',
 					replacement: "",
 					why: "A counted family's fold naming its accumulators admitted (check/fold.ts foldRule); the resolution fails."
 				}
