@@ -971,6 +971,24 @@ const headTail = (expr: ArrowExpr): number => {
 }
 
 /**
+ * The columns the head's line holds after the head (measured): ` ({` or ` [` before a literal body the formatter can
+ * break (`headTail`), and all of an empty one, ` ({})` or ` []`, with the text after it on its line, as the formatter
+ * has no point to break it.
+ */
+const headLineTail = (expr: ArrowExpr, place: Place): number => {
+	const { body } = expr
+	if (body._tag === "Object" && body.entries.length === 0) {
+		return textWidth(" ({})") + place.tail
+	}
+
+	if (body._tag === "Array" && body.elements.length === 0) {
+		return textWidth(" []") + place.tail
+	}
+
+	return headTail(expr)
+}
+
+/**
  * When the head's line runs past column 100, the parameters break one per line and the head ends
  * with `): Returns =>` at the arrow's indent. The body is then laid out after that line.
  */
@@ -1004,7 +1022,7 @@ const renderBrokenHead = (expr: ArrowExpr, place: Place, render: Render): string
 const renderArrow = (expr: ArrowExpr, place: Place, render: Render): string => {
 	const head = arrowHead(expr)
 	const column = place.column + textWidth(head) + 1
-	if (expr.params.length > 0 && column - 1 + headTail(expr) > lineWidth) {
+	if (expr.params.length > 0 && column - 1 + headLineTail(expr, place) > lineWidth) {
 		return renderBrokenHead(expr, place, render)
 	}
 

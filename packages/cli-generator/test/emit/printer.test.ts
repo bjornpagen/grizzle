@@ -194,6 +194,14 @@ export const printedModule = property.explore(moduleSpace, {
 			reason:
 				'a property of a 33-column key whose value, `new a.pipe(Serialize, import("effect"), [1.0000000000000001e23])`, does not fit beside it: the formatter hugs no array of numbers after other arguments, one number as much as several, and breaks the argument list one per line, where the printer hugged the array of one number (found by N-CLIGEN-EMIT\'s rotating stream at seed 0x6c23da49, red on main f285d3fc)',
 			since: "2026-12-09"
+		},
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/emit/printer.test.ts#printedModule:-:0.1.0.1.3.1.1.0.0.0.5.2.0.1.0.0.0.9.1.0.2.0.0.2.0.5.0.6.1.0.1.1.0.5.1.0.0.0.0.0.0.0"
+			),
+			reason:
+				"a const of 101 columns whose value is an arrow with two parameters, a return type and the body `({})`, its head ending at column 95: the body has nothing to break, so the formatter breaks the parameters one per line, where the printer kept the arrow on one line past column 100 because ` ({` fit (found by N-CLIGEN-EMIT's rotating stream at seed 0xd6d3160e, red on main a9e39d5a)",
+			since: "2026-12-09"
 		}
 	],
 	budget: { floor: 75, steered: 1500 },
@@ -243,6 +251,12 @@ export const printedModule = property.explore(moduleSpace, {
 			original: '\t\tArr.every(last.elements, (element) => element._tag === "Number")\n\t)',
 			replacement: "\t\tisNumberList(last.elements)\n\t)",
 			why: "Only an array of two or more numbers is kept from hugging, the count that fills an array, so a call whose last argument is an array of one number hugs it where the formatter breaks the argument list one per line; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/emit/printer.ts",
+			original: '\t\treturn textWidth(" ({})") + place.tail',
+			replacement: '\t\treturn textWidth(" ({")',
+			why: "An arrow's empty object body is measured to its ` ({` alone, as a body that breaks, so an arrow ending in `=> ({});` past column 100 keeps its parameters on one line where the formatter breaks them one per line; the property fails."
 		}
 	]
 })

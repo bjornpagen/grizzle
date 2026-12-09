@@ -156,7 +156,9 @@ across lines, and the printer does not: a line past column 100 holding one is re
   in parentheses). Any other body stays on the `=>` line only when it fits flat; otherwise it starts
   on the next line, indented one level, and is laid out there.
 - **Arrow head.** The head is the text from `(` through `=>`, plus ` ({` or ` [` before a literal
-  body. When the head's line ends past column 100 and there is at least one parameter, the
+  body, and all of an empty one, ` ({})` or ` []`, with the text after it on its line: it has no
+  point to break (measured: `(a: A, b: B): R => ({});` ending at column 101 breaks its
+  parameters). When the head's line ends past column 100 and there is at least one parameter, the
   parameters break: `(`, one `name: Type,` per line one level deeper, then `): Returns =>` at the
   arrow's indent. The body then follows the arrow rule from the end of that line, flat when it
   fits. This holds wherever the arrow starts, including as a broken call argument (measured, D1:
