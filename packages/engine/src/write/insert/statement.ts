@@ -7,7 +7,7 @@ import type { CopyHops } from "#compiler/ir/copies.ts"
 import type { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import type { WriteOp } from "#compiler/ir/desc.ts"
 import { columnReads } from "#compiler/ir/expr.ts"
-import type { HeadName } from "#compiler/ir/instant.ts"
+import type { HeadName, PlaceHead } from "#compiler/ir/instant.ts"
 import { generationOf, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { Needs } from "#compiler/ir/needs.ts"
@@ -341,6 +341,9 @@ export interface WriteContext {
 	/** The schema's copy hops (write/family/copies.ts CopyHops): what each owner's change carries into its members'
 	 * copies, which the statement that changes it writes. */
 	readonly copies: CopyHops
+	/** Each relation's place (ir/instant.ts PlaceHead) by its name, whose heads a delete of its groups releases
+	 * (write/insert/stamp.ts placeReleases). */
+	readonly places: ReadonlyMap<string, PlaceHead>
 	/**
 	 * What every statement the write's transaction may send is bound under where it is emitted (sql/emit.ts Emitting):
 	 * the transaction's advice scope, which mints every alias of every one of them, and the installation's catalog.
@@ -376,6 +379,8 @@ interface WriteContextOptions {
 	readonly generation: (relation: string) => TableGeneration
 	/** The schema's copy hops (WriteContext `copies`). */
 	readonly copies: CopyHops
+	/** The schema's places (WriteContext `places`). */
+	readonly places: ReadonlyMap<string, PlaceHead>
 	/** The templates of the write's compile (lower/conservative/types.ts WriteLowering). */
 	readonly templates: DagTemplates
 	/** Where its InputSets of the relation parameters its ChangeSet binds to queries read (WriteLowering `bound`). */
@@ -409,6 +414,7 @@ export const writeContext = (
 		share: options.share,
 		generation: options.generation,
 		copies: options.copies,
+		places: options.places,
 		binding: options.binding
 	}
 }

@@ -29,6 +29,7 @@
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
+	appendNonEmpty,
 	concatNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -54,7 +55,6 @@ import { fieldColumnType } from "#compiler/ir/physical.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { emptyEnv } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
-import { namesOrUnit } from "#compiler/runtime/lower/tree.ts"
 import type {
 	Cte,
 	Delete,
@@ -62,8 +62,7 @@ import type {
 	FromItem,
 	FunctionParam,
 	JoinStep,
-	OperandSelect,
-	Select
+	OperandSelect
 } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -89,7 +88,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { internal, namedBody, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
 import type { FieldColumns } from "#compiler/write/defined.ts"
-import { statedKey, written } from "#compiler/write/family/keyset.ts"
+import { written } from "#compiler/write/family/keyset.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
 
 /** One head's stamps of an insert: its stamp source, the stamped fields it fills, and its CTE's names. */
@@ -285,17 +284,16 @@ export const callValuesCte = (w: WriteContext, values: CallValues): Cte => ({
 })
 
 /**
- * The CTEs of an insert's stamped input (see the module's header): `read`, the input's read of the fields it carries,
- * `carried`, as the CTE `input`; each computed record's values, read once (`callValuesCte`); each head's stamps, its
- * children read from the input's rows and the call's values; then the input whole as `out`, every field of `fields`
- * under its column of `columns`, a stamped field's from its head's stamps, a computed one's from the call's values,
- * which every row joins.
+ * The CTEs of an insert's stamped input (see the module's header) after `input`, the CTE of the input's read of every
+ * field it holds before a stamp, each under its column of `out.columns`: each computed record's values, read once
+ * (`callValuesCte`); each head's stamps, its children read from the input's rows and the call's values; then the input
+ * whole as `out`, every field of `fields` under its column of `columns`, a stamped field's from its head's stamps, a
+ * computed one's from the call's values, which every row joins.
  */
 export const stampedInput = (
 	w: WriteContext,
 	supply: NameSupply,
-	read: Select,
-	carried: ReadonlyArray<LawField>,
+	input: string,
 	stamps: NonEmptyReadonlyArray<Stamped>,
 	out: {
 		readonly name: string
@@ -303,7 +301,6 @@ export const stampedInput = (
 		readonly columns: FieldColumns<string>
 	}
 ): NonEmptyReadonlyArray<Cte> => {
-	const input = supply.relation(internal("stamped input"))
 	const calls: Array<CallValues> = []
 	for (const { stamp } of stamps) {
 		if (stamp.kind === "call" && !calls.some((c) => c.computed === stamp.computed)) {
@@ -407,16 +404,11 @@ export const stampedInput = (
 			undefined
 		)
 	)
-	return [
-		{
-			name: input,
-			materialized: undefined,
-			query: namedBody(read, namesOrUnit(carried.map((f) => out.columns.of(f))))
-		},
-		...calls.map((c) => callValuesCte(w, c)),
-		...stampCtes,
-		{ name: out.name, materialized: undefined, query: namedBody(whole, out.columns.columns) }
-	]
+	return appendNonEmpty([...calls.map((c) => callValuesCte(w, c)), ...stampCtes], {
+		name: out.name,
+		materialized: undefined,
+		query: namedBody(whole, out.columns.columns)
+	})
 }
 
 /**
@@ -436,11 +428,12 @@ export const placeReleases = (
 	relation: RelationInfo,
 	removed: { readonly cte: string; readonly column: (field: LawField) => string }
 ): ReadonlyArray<Cte> => {
-	const place = relation.fields.find((f) => f.writing.kind === "place")
+	const place = w.places.get(relation.name)
 	if (place === undefined) {
 		return []
 	}
-	const group = statedKey(relation)
+	/** Each group is named by the place's child, the primary fields before it (ir/instant.ts PlaceHead). */
+	const group = place.child
 	const held = supply.relation(internal("released head"))
 	const groups = supply.relation(internal("released groups"))
 	const from = supply.relation(internal("removed row"))
@@ -448,7 +441,7 @@ export const placeReleases = (
 	const release: Delete = {
 		kind: "delete",
 		with: undefined,
-		table: w.names.head({ kind: "field", relation: relation.name, field: place.name }),
+		table: w.names.head(headNameOf(place)),
 		alias: held,
 		using: [
 			derived(

@@ -183,6 +183,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 		share: options.share,
 		generation: generations(frontend.laws, updaterOf(frontend)),
 		copies: frontend.laws.copies,
+		places: frontend.laws.theory.instants.places,
 		bound: boundRows
 	})
 	const supply = new CarrierSupply(options.carriers)

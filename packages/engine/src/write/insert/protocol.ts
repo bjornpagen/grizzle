@@ -490,29 +490,13 @@ export const buildInsert = <T extends StatementText>(
 			}
 			const stamps: NonEmptyReadonlyArray<Stamped> = [firstStamp, ...moreStamps]
 			const out = { name: r1, fields, columns: inputs }
-			if (!isNonEmpty(generations)) {
-				const [stampedRead, ...stampCtes] = stampedInput(
-					w,
-					supply,
-					read.select,
-					carriedFields,
-					stamps,
-					out
-				)
-				return [stampedRead, ...stampCtes]
-			}
-			const keyed = supply.relation(internal("keyed input"))
-			const keyedColumns = fieldColumns(readFields, (f) => inputs.of(f))
-			const [scanned, withKeys] = generated(keyed, keyedColumns)
-			const reread = select(
-				provedCore(
-					"keyed",
-					readFields.map((f) => target(col(keyed, keyedColumns.of(f)))),
-					[cteRef(keyed)],
-					undefined
-				)
-			)
-			return [scanned, withKeys, ...stampedInput(w, supply, reread, readFields, stamps, out)]
+			/** The read before any stamp, which the stamped input reads (stamp.ts stampedInput): the carried fields, with
+			 * the key generations computed over them where it leaves some out. */
+			const unstamped = supply.relation(internal("stamped input"))
+			const before: [Cte, ...Array<Cte>] = isNonEmpty(generations)
+				? [...generated(unstamped, fieldColumns(readFields, (f) => inputs.of(f)))]
+				: [cte(unstamped, namedBody(read.select, namesOrUnit(carriedInputs.columns)))]
+			return [...before, ...stampedInput(w, supply, unstamped, stamps, out)]
 		})()
 		const ctes: [Cte, ...Array<Cte>] = readCtes
 		if (r4 !== undefined) {
