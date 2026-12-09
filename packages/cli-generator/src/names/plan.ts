@@ -1,5 +1,4 @@
 import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
-import { regex } from "arkregex"
 import {
 	Array as Arr,
 	Data,
@@ -11,6 +10,7 @@ import {
 	Result,
 	String as Str
 } from "effect"
+import { expression, expressionsOf } from "#check/path-items.ts"
 import type { AuthorConfig, ConfigAlias, OperationOverride } from "#model/author-config.ts"
 import { defsKeyOf } from "#model/defs-ref.ts"
 import type {
@@ -238,8 +238,6 @@ export const overrideSite = (config: AuthorConfig, operation: Operation): Overri
 	}
 }
 
-const templateExpression = regex("\\{(?<name>[^{}]+)\\}", "gu")
-
 /**
  * Who names one planned command: the operation itself, through the author config and its own
  * extensions, one of its `x-forge-aliases` entries, through that entry's keys only, or one of its
@@ -289,7 +287,7 @@ const foldedDefault = (
 	groupLabel: string | undefined
 ): Result.Result<SourcedName, EmptyFold> => {
 	if (operation.operationId === undefined) {
-		const route = Str.replaceAll(templateExpression, " by $<name> ")(operation.key.path)
+		const route = Str.replaceAll(expression, " by $1 ")(operation.key.path)
 
 		return sourced(foldKebab(`${operation.key.method} ${route}`), "route")
 	}
@@ -346,15 +344,6 @@ export const commandName = (
 
 	return foldedDefault(operation, groupLabel)
 }
-
-/**
- * The path parameter names of a template, in template order.
- */
-const templateNames = (path: string): readonly string[] =>
-	Arr.map(
-		Arr.fromIterable(Str.matchAll(templateExpression)(path)),
-		(match) => match.groups?.["name"] ?? ""
-	)
 
 /**
  * The parameter overrides that name `parameter`: the exact `<in>:<name>` key, and for headers every
@@ -1552,7 +1541,7 @@ const orderPositionals = (
 	positionals: readonly DraftPositional[]
 ): readonly DraftPositional[] => {
 	const { operation, site } = subject
-	const order = templateNames(operation.key.path)
+	const order = expressionsOf(operation.key.path)
 	const rank = (positional: DraftPositional): number => {
 		const index = order.indexOf(positional.wireName)
 

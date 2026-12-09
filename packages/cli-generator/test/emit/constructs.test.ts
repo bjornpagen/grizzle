@@ -179,10 +179,10 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 			why: "Every body field reads as deprecated, so its help line carries a deprecated mark it does not have; the property fails (CATCH's evidence, mutant d580f26a10)."
 		},
 		{
-			file: "packages/cli-generator/src/normalize/operations.ts",
-			original: "Option.getOrElse(item.additionalOperations, Record.empty)",
-			replacement: "Option.getOrUndefined(item.additionalOperations)",
-			why: "A path item without additionalOperations is read as holding undefined ones, so normalizing a planted path fails; the property fails (CATCH's evidence, mutant cd059841a8)."
+			file: "packages/cli-generator/src/check/path-items.ts",
+			original: "onNone: () => [],\n\t\t\t\t\tonSome: (held) =>",
+			replacement: "onNone: () => [undefined as never],\n\t\t\t\t\tonSome: (held) =>",
+			why: "A path item without additionalOperations is read as holding an undefined one, so reading a planted path's operations fails; the property fails (CATCH's evidence, mutant cd059841a8)."
 		},
 		{
 			file: "packages/cli-generator/src/names/fold.ts",

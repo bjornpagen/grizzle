@@ -11,6 +11,8 @@ import {
 	String as Str
 } from "effect"
 import type { Types } from "effect"
+import { itemMember, operationsOf, pathItems } from "#check/path-items.ts"
+import type { PathItem as ItemReading } from "#check/path-items.ts"
 import { isMethodToken, isNonEmptyText, isPathTemplate, stripUnsafeText } from "#model/brands.ts"
 import type { MethodToken, PathTemplate } from "#model/brands.ts"
 import { isRefusal, makeDiagnostic, pointerOrder } from "#model/diagnostic.ts"
@@ -27,8 +29,7 @@ import type {
 } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
-import { methodMembers } from "#model/path-item.ts"
-import { childPointer, formatPointer, parsePointerResult } from "#model/pointer.ts"
+import { childPointer, formatPointer } from "#model/pointer.ts"
 import type { JsonPointer } from "#model/pointer.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import {
@@ -48,7 +49,6 @@ import { normalizeSecurityPolicy } from "#normalize/security.ts"
 import type { SchemeNormalization } from "#normalize/security.ts"
 import { effectiveServers, ServersOutcome } from "#normalize/servers.ts"
 import type { ServerSource, ServersContext } from "#normalize/servers.ts"
-import { referenceAt } from "#resolve/index.ts"
 import type { Resolution } from "#resolve/index.ts"
 import * as Read from "#runtime/read.ts"
 
@@ -68,14 +68,6 @@ interface OperationAssembly {
 export type OperationsError = BodyNotReadable | ParameterNotReadable
 
 type Level = "operation" | "pathItem"
-
-/**
- * A node of the entry document and the reference tokens of its pointer.
- */
-interface Located {
-	readonly node: Json
-	readonly tokens: ReadonlyArray<string>
-}
 
 interface Rule {
 	readonly anchor: string
@@ -138,66 +130,47 @@ const rules = {
 type Code = keyof typeof rules
 
 /**
- * The members of the document root that assembly reads: its `paths`, by key, and its `servers`, read where they apply.
+ * The document root's `servers`, none when the root is no object or has none.
  */
-interface Root {
-	readonly paths: Option.Option<Read.Members>
-	readonly servers: Option.Option<Json>
-}
+const rootServersOf = (value: Json): Option.Option<Json> =>
+	isObject(value) ? Record.get(value, "servers") : Option.none()
 
 /**
- * The document root's members, or none when the root is no object or its `paths` is no object.
- */
-const rootOf = (value: Json): Option.Option<Root> =>
-	isObject(value)
-		? Result.getSuccess(
-				Read.struct(
-					value,
-					{
-						paths: Read.optionalMember(value, "paths", Read.members),
-						servers: Result.succeed(Record.get(value, "servers"))
-					},
-					Read.anything
-				)
-			)
-		: Option.none()
-
-/**
- * A path item as assembly reads it: its object, its pointer, its `additionalOperations` by key, its `parameters` and its
- * `servers`, read where they apply.
+ * A path item as assembly reads it: its reading (check/path-items.ts, the members beside a `$ref` among them), its
+ * `parameters` and its `servers`, each with the tokens of the object that holds it.
  */
 interface PathItem {
-	readonly additionalOperations: Option.Option<Read.Members>
-	readonly node: JsonObject
-	readonly parameters: Option.Option<ReadonlyArray<unknown>>
-	readonly pointer: JsonPointer
-	readonly servers: Option.Option<Json>
-	readonly tokens: ReadonlyArray<string>
+	readonly item: ItemReading
+	readonly parameters: Option.Option<Readonly<{ list: ReadonlyArray<unknown>; owner: JsonPointer }>>
+	readonly servers: ServerSource
 }
 
 /**
- * The path item at a located node, or none when the node is no object or holds `additionalOperations` that is no
- * object or `parameters` that is no array.
+ * The path item of a reading, or none when it holds `additionalOperations` that is no object or `parameters` that is
+ * no array.
  */
-const pathItemOf = (item: Located): Option.Option<PathItem> => {
-	const { node, tokens } = item
-
-	return isObject(node)
-		? Result.getSuccess(
-				Result.map(
-					Read.struct(
-						node,
-						{
-							additionalOperations: Read.optionalMember(node, "additionalOperations", Read.members),
-							parameters: Read.optionalMember(node, "parameters", Read.array(Read.anything)),
-							servers: Result.succeed(Record.get(node, "servers"))
-						},
-						Read.anything
-					),
-					(fields): PathItem => ({ ...fields, node, pointer: formatPointer(tokens), tokens })
-				)
+const pathItemOf = (item: ItemReading): Option.Option<PathItem> => {
+	const additional = itemMember(item, "additionalOperations")
+	const parameters = itemMember(item, "parameters")
+	const servers = itemMember(item, "servers")
+	const lists = Option.match(parameters, {
+		onNone: () => Option.some(Option.none()),
+		onSome: ({ owner, value }) =>
+			Option.map(Result.getSuccess(Read.array(Read.anything)(value)), (list) =>
+				Option.some({ list, owner: formatPointer(owner) })
 			)
-		: Option.none()
+	})
+
+	return Option.exists(additional, ({ value }) => !isObject(value))
+		? Option.none()
+		: Option.map(lists, (read): PathItem => ({
+				item,
+				parameters: read,
+				servers: Option.match(servers, {
+					onNone: () => serverSource(item.tokens, Option.none()),
+					onSome: ({ owner, value }) => serverSource(owner, Option.some(value))
+				})
+			}))
 }
 
 /**
@@ -263,39 +236,11 @@ const methodRows: ReadonlyMap<string, RowId> = new Map([
  */
 const bodylessMethods: ReadonlySet<string> = new Set(["GET", "HEAD", "DELETE", "OPTIONS", "TRACE"])
 
-const nodeAt = (resolution: Resolution, pointer: string): Option.Option<Json> =>
-	nodeOption(resolution, { document: resolution.document, pointer })
-
 /**
- * The path item at a use site, followed through its Reference Object to the end of the chain. A
- * path item in another document of the set is not read here: the sites of its operations would sit
- * in that document, and assembly walks the entry's sites only.
- */
-const locate = (resolution: Resolution, key: string): Option.Option<Located> => {
-	const use: ReadonlyArray<string> = ["paths", key]
-	const reference = referenceAt(resolution, formatPointer(use))
-	if (reference !== undefined && reference.target.document !== resolution.document) {
-		return Option.none()
-	}
-
-	const tokens =
-		reference === undefined
-			? Option.some(use)
-			: Result.getSuccess(parsePointerResult(reference.target.pointer))
-
-	return Option.flatMap(tokens, (found) =>
-		Option.map(nodeAt(resolution, formatPointer(found)), (node): Located => ({
-			node,
-			tokens: found
-		}))
-	)
-}
-
-/**
- * An operation as assembly reads it. `pointer` and `tokens` are where its object stands, the end of its path item's
- * reference chain, which every use of a shared path item reads alike; `site` is its use site under `/paths` (the path
- * key, then its method or `additionalOperations` entry), unique to it, which is its origin and where its own refusals
- * stand.
+ * An operation as assembly reads it. `pointer` and `tokens` are where its object stands: for a member of its path item's
+ * target, the end of the reference chain, which every use of a shared path item reads alike, and for one written
+ * beside the path item's `$ref`, its use site; `site` is its use site under `/paths` (the path key, then its method or
+ * `additionalOperations` entry), unique to it, which is its origin and where its own refusals stand.
  */
 interface RawOperation {
 	readonly additional: boolean
@@ -313,46 +258,29 @@ const operationsOfItem = (
 	resolution: Resolution,
 	path: PathTemplate,
 	item: PathItem
-): readonly Omit<RawOperation, "site">[] => {
-	const members = new Set(methodMembers(resolution.line))
-	const fixed = Arr.map(
-		Arr.filter(Record.keys(item.node), (name) => members.has(name)),
-		(name) => ({ additional: false, name, token: Str.toUpperCase(name) })
-	)
-	const extra = Arr.map(
-		Record.keys(Option.getOrElse(item.additionalOperations, Record.empty)),
-		(name) => ({
-			additional: true,
-			name,
-			token: name
-		})
-	)
+): readonly Omit<RawOperation, "site">[] =>
+	Arr.flatMap(
+		operationsOf(resolution, item.item),
+		(operation): readonly Omit<RawOperation, "site">[] => {
+			const fields = operationFieldsOf(operation.node)
+			const method = Option.liftPredicate(operation.method, isMethodToken)
 
-	return Arr.flatMap([...fixed, ...extra], (entry): readonly Omit<RawOperation, "site">[] => {
-		const tokens = entry.additional
-			? [...item.tokens, "additionalOperations", entry.name]
-			: [...item.tokens, entry.name]
-		const pointer = formatPointer(tokens)
-		const node = nodeAt(resolution, pointer).pipe(Option.filter(isObject))
-		const fields = Option.flatMap(node, operationFieldsOf)
-		const method = Option.liftPredicate(entry.token, isMethodToken)
-
-		return Option.isSome(node) && Option.isSome(fields) && Option.isSome(method)
-			? [
-					{
-						additional: entry.additional,
-						fields: fields.value,
-						item,
-						method: method.value,
-						node: node.value,
-						path,
-						pointer,
-						tokens
-					}
-				]
-			: []
-	})
-}
+			return Option.isSome(fields) && Option.isSome(method)
+				? [
+						{
+							additional: operation.additional,
+							fields: fields.value,
+							item,
+							method: method.value,
+							node: operation.node,
+							path,
+							pointer: formatPointer(operation.tokens),
+							tokens: operation.tokens
+						}
+					]
+				: []
+		}
+	)
 
 /**
  * An operation's use site under `/paths`: the path key, then the method or its
@@ -370,27 +298,17 @@ const useSite = (key: string, raw: Omit<RawOperation, "site">): JsonPointer =>
  * entry document, so the order is its use-site pointer token by token. Member order of `paths`,
  * a path item and `additionalOperations` is not semantic and never reaches a later stage.
  */
-const rawOperations = (
-	resolution: Resolution,
-	root: Option.Option<Root>
-): readonly RawOperation[] => {
-	const keys = Option.match(
-		Option.flatMap(root, (read) => read.paths),
-		{
-			onNone: (): readonly string[] => [],
-			onSome: (paths) => Record.keys(paths)
-		}
-	)
-	const sited = Arr.flatMap(keys, (key) => {
-		const path = Option.liftPredicate(key, isPathTemplate)
-		const item = Option.flatMap(locate(resolution, key), pathItemOf)
+const rawOperations = (resolution: Resolution): readonly RawOperation[] => {
+	const sited = Arr.flatMap(pathItems(resolution), (reading) => {
+		const path = Option.liftPredicate(reading.key, isPathTemplate)
+		const item = pathItemOf(reading)
 		if (Option.isNone(path) || Option.isNone(item)) {
 			return []
 		}
 
 		return Arr.map(operationsOfItem(resolution, path.value, item.value), (raw): RawOperation => ({
 			...raw,
-			site: useSite(key, raw)
+			site: useSite(reading.key, raw)
 		}))
 	})
 
@@ -700,7 +618,7 @@ const effectiveServersOf = (shared: Shared, raw: RawOperation): ServersOutcome =
 	effectiveServers(
 		{
 			operation: serverSource(raw.tokens, raw.fields.servers),
-			pathItem: serverSource(raw.item.tokens, raw.item.servers),
+			pathItem: raw.item.servers,
 			root: serverSource([], shared.rootServers)
 		},
 		shared.context,
@@ -936,7 +854,15 @@ const assembleOne = Effect.fnUntraced(function* assembleOne(
 ): Effect.fn.Return<Assembly, OperationsError> {
 	const { resolution } = shared
 	const merged = mergeEntries(
-		entriesOf(resolution, raw.item.pointer, raw.item.parameters, "pathItem"),
+		entriesOf(
+			resolution,
+			Option.match(raw.item.parameters, {
+				onNone: () => raw.item.item.pointer,
+				onSome: (read) => read.owner
+			}),
+			Option.map(raw.item.parameters, (read) => read.list),
+			"pathItem"
+		),
 		entriesOf(resolution, raw.pointer, raw.fields.parameters, "operation")
 	)
 	const parameters = yield* assembleParameters(shared, raw, merged)
@@ -1078,16 +1004,15 @@ export const assembleOperations = Effect.fnUntraced(function* assembleOperations
 	context: ServersContext,
 	checkFindings: readonly Diagnostic[]
 ): Effect.fn.Return<OperationAssembly, OperationsError> {
-	const root = rootOf(resolution.value)
 	const shared: Shared = {
 		cache: new Map(),
 		checkFindings,
 		context,
 		resolution,
-		rootServers: Option.flatMap(root, (read) => read.servers),
+		rootServers: rootServersOf(resolution.value),
 		schemes
 	}
-	const assembled = yield* Effect.forEach(rawOperations(resolution, root), (raw) =>
+	const assembled = yield* Effect.forEach(rawOperations(resolution), (raw) =>
 		assembleOne(shared, raw)
 	)
 	const named = Arr.flatMap(checkFindings, (diagnostic) =>

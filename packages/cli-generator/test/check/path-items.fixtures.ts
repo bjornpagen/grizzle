@@ -17,7 +17,7 @@ import {
 	uniqueKeys
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, JsonPointer, Record as Rec, String as Str } from "effect"
-import { pathItems } from "#check/path-items.ts"
+import { operationsOf, pathItems } from "#check/path-items.ts"
 import { checkStructure } from "#check/structure.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
 import type { SpecLine } from "#model/spec-section.ts"
@@ -228,8 +228,14 @@ export const expectedKeyDiagnostics = (c: KeysCase): ReadonlyArray<Stated> =>
 		)
 	)
 
-/** One `paths` entry: its key and how it holds its item. */
-type PathEntry = Readonly<{ key: string; holding: Holding }>
+/**
+ * What a referenced entry writes beside its `$ref`: nothing, an operation its target does not hold (`post`), or one it
+ * holds too (`get`), which PTH-11 refuses and the target's stands for.
+ */
+type Beside = "nothing" | "post" | "get"
+
+/** One `paths` entry: its key, how it holds its item, and what it writes beside a `$ref`. */
+type PathEntry = Readonly<{ key: string; holding: Holding; beside: Beside }>
 
 /** One document: its line, and its `paths` entries in order. */
 type ItemsCase = Readonly<{ line: SpecLine; entries: ReadonlyArray<PathEntry> }>
@@ -252,7 +258,17 @@ const itemsGen =
 				uniqueArray(
 					pathKeyGen,
 					(key) =>
-						(entrySource): PathEntry => ({ key, holding: entrySource.draw(holding(drawn)) }),
+						(entrySource): PathEntry => {
+							const held = entrySource.draw(holding(drawn))
+							return {
+								key,
+								holding: held,
+								beside:
+									held === "inline"
+										? "nothing"
+										: entrySource.draw(element<Beside>(["nothing", "post", "get"]))
+							}
+						},
 					{ min: 0, max: 4 }
 				)
 			)
@@ -265,6 +281,8 @@ export type ItemFeature =
 	| "a chain of references"
 	| "a key a pointer escapes ~ in"
 	| "several path items"
+	| "an operation beside a $ref"
+	| "an operation beside a $ref its target also holds"
 
 /** The features a case reaches. */
 export const itemFeaturesOf = (c: ItemsCase): ReadonlyArray<ItemFeature> => {
@@ -274,7 +292,12 @@ export const itemFeaturesOf = (c: ItemsCase): ReadonlyArray<ItemFeature> => {
 		[holds("referenced"), "a referenced path item"],
 		[holds("chained"), "a chain of references"],
 		[Arr.some(c.entries, (each) => Str.includes("~")(each.key)), "a key a pointer escapes ~ in"],
-		[c.entries.length > 1, "several path items"]
+		[c.entries.length > 1, "several path items"],
+		[Arr.some(c.entries, (each) => each.beside === "post"), "an operation beside a $ref"],
+		[
+			Arr.some(c.entries, (each) => each.beside === "get"),
+			"an operation beside a $ref its target also holds"
+		]
 	]
 	return Arr.map(
 		Arr.filter(facts, ([holds]) => holds),
@@ -293,17 +316,34 @@ export const itemsSpace: Aimed<ItemsCase, ItemFeature> = aimed(
 		"a chain of references": itemsGen(laterLines, () => constant("chained")),
 		"a key a pointer escapes ~ in": (source) => {
 			const drawn = source.draw(itemsGen(laterLines, holdingGen))
-			return { ...drawn, entries: [{ key: "/x~", holding: "referenced" }, ...drawn.entries] }
+			return {
+				...drawn,
+				entries: [{ key: "/x~", holding: "referenced", beside: "nothing" }, ...drawn.entries]
+			}
 		},
 		"several path items": (source) => {
 			const drawn = source.draw(itemsGen(laterLines, holdingGen))
 			return {
 				...drawn,
 				entries: [
-					{ key: "/z", holding: "inline" },
-					{ key: "/y", holding: "chained" },
+					{ key: "/z", holding: "inline", beside: "nothing" },
+					{ key: "/y", holding: "chained", beside: "nothing" },
 					...drawn.entries
 				]
+			}
+		},
+		"an operation beside a $ref": (source) => {
+			const drawn = source.draw(itemsGen(laterLines, holdingGen))
+			return {
+				...drawn,
+				entries: [{ key: "/w", holding: "referenced", beside: "post" }, ...drawn.entries]
+			}
+		},
+		"an operation beside a $ref its target also holds": (source) => {
+			const drawn = source.draw(itemsGen(laterLines, holdingGen))
+			return {
+				...drawn,
+				entries: [{ key: "/v", holding: "chained", beside: "get" }, ...drawn.entries]
 			}
 		}
 	}
@@ -311,15 +351,19 @@ export const itemsSpace: Aimed<ItemsCase, ItemFeature> = aimed(
 
 const inlineItem: Json = { get: { responses: {} } }
 
-/** The item an entry's holding writes under its key. */
-const itemOf = (holding: Holding): Json => {
+/** The operations an entry writes beside its `$ref`. */
+const besideOf = (beside: Beside): Readonly<Record<string, Json>> =>
+	beside === "nothing" ? {} : { [beside]: { responses: {} } }
+
+/** The item an entry writes under its key. */
+const itemOf = ({ holding, beside }: PathEntry): Json => {
 	switch (holding) {
 		case "inline":
 			return inlineItem
 		case "referenced":
-			return { $ref: "#/components/pathItems/Shared" }
+			return { $ref: "#/components/pathItems/Shared", ...besideOf(beside) }
 		case "chained":
-			return { $ref: "#/components/pathItems/Chained" }
+			return { $ref: "#/components/pathItems/Chained", ...besideOf(beside) }
 	}
 }
 
@@ -327,7 +371,7 @@ const itemOf = (holding: Holding): Json => {
 const itemsDocument = (c: ItemsCase) =>
 	documentOf(
 		c.line,
-		Rec.fromEntries(Arr.map(c.entries, (each) => [each.key, itemOf(each.holding)])),
+		Rec.fromEntries(Arr.map(c.entries, (each) => [each.key, itemOf(each)])),
 		c.line === "3.0"
 			? {}
 			: {
@@ -338,8 +382,16 @@ const itemsDocument = (c: ItemsCase) =>
 				}
 	)
 
-/** A path item as the property compares it: its key, its use site and the pointer of the object it stands for. */
-type Walked = Readonly<{ key: string; use: string; pointer: string }>
+/**
+ * A path item as the property compares it: its key, its use site, the pointer of the object it stands for, and its
+ * operations, each its method, its pointer and whether it is a 3.2 `additionalOperations` entry.
+ */
+type Walked = Readonly<{
+	key: string
+	use: string
+	pointer: string
+	operations: ReadonlyArray<readonly [method: string, pointer: string, additional: boolean]>
+}>
 
 /** The path items the checks walk in a case's document. */
 export const walkedOf = (c: ItemsCase) =>
@@ -348,7 +400,11 @@ export const walkedOf = (c: ItemsCase) =>
 			Arr.map(pathItems(resolution), (item) => ({
 				key: item.key,
 				use: item.use,
-				pointer: item.pointer
+				pointer: item.pointer,
+				operations: Arr.map(
+					operationsOf(resolution, item),
+					(operation) => [operation.method, operation.pointer, operation.additional] as const
+				)
 			}))
 		)
 	)
@@ -356,14 +412,21 @@ export const walkedOf = (c: ItemsCase) =>
 /**
  * What the specification says of the case: every entry of `paths`, in its order, at its use site `/paths/<key>` (RFC
  * 6901, `~` written `~0` and `/` written `~1`), standing for itself when inline and for the object at the end of its
- * reference chain otherwise.
+ * reference chain otherwise; its operations are its target's `get`, then a `post` written beside its `$ref` at the use
+ * site (a member beside a Path Item `$ref` is the item's when its target does not hold it), and a `get` beside it is
+ * the target's.
  */
 export const expectedWalked = (c: ItemsCase): ReadonlyArray<Walked> =>
 	Arr.map(c.entries, (each) => {
 		const use = `/paths/${JsonPointer.escapeToken(each.key)}`
+		const pointer = each.holding === "inline" ? use : "/components/pathItems/Shared"
 		return {
 			key: each.key,
 			use,
-			pointer: each.holding === "inline" ? use : "/components/pathItems/Shared"
+			pointer,
+			operations: [
+				["GET", `${pointer}/get`, false] as const,
+				...(each.beside === "post" ? [["POST", `${use}/post`, false] as const] : [])
+			]
 		}
 	})

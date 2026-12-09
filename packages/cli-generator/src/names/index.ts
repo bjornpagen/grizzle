@@ -110,7 +110,6 @@ interface GroupNode {
 	readonly tag: string
 }
 
-
 /**
  * One command to plan: an operation's primary, or one of its aliases (`alias` is the index).
  * `namePointer` is where the command's name is declared; config hints name the primary only.
@@ -138,8 +137,6 @@ interface Named extends Candidate {
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
 
 const root = ""
-
-const maxParentHops = 64
 
 const withHint = (hint: string | undefined, options: ReportOptions): ReportOptions =>
 	hint === undefined ? options : { ...options, hint }
@@ -235,10 +232,7 @@ const matchOverrides = (
 	return sites
 }
 
-const groupNode = (
-	tag: string,
-	parent: string | undefined
-): Result.Result<GroupNode, Code> => {
+const groupNode = (tag: string, parent: string | undefined): Result.Result<GroupNode, Code> => {
 	const name = foldKebab(tag)
 	if (Result.isFailure(name)) {
 		return Result.fail(code("TAG-02", "empty-name"))
@@ -261,9 +255,9 @@ const groupNode = (
 
 /**
  * The group chain of a tag, root first, following 3.2 `parent` links. A parent that is not
- * declared, or a cycle, is refused (OpenAPI 3.2 tag `parent`: MUST exist, MUST NOT be circular);
- * so is a chain of more than 64 parent hops (design 3.3 budgets). Each tag's chain is walked once
- * and shared, so total work is bounded by 65 nodes per distinct tag.
+ * declared, or a cycle, is refused (OpenAPI 3.2 tag `parent`: MUST exist, MUST NOT be circular).
+ * A walk visits each declared tag at most once before it ends or meets a cycle, and each tag's chain
+ * is walked once and shared.
  */
 const makeChains = (api: Api) => {
 	const declared = new Map(Arr.map(api.tags, (tag) => [tag.name, tag.parent] as const))
@@ -291,10 +285,6 @@ const makeChains = (api: Api) => {
 
 			if (visited.has(current)) {
 				return Result.fail(code("TAG-06", "parent-cycle"))
-			}
-
-			if (chain.length > maxParentHops) {
-				return Result.fail(code("TAG-06", "parent-depth"))
 			}
 
 			visited.add(current)
@@ -556,10 +546,16 @@ const groupOperations = (
 		const site = sites.get(operation) ?? overrideSite(options.config, operation)
 		const { override } = site
 		if (override?.skip === true) {
-			collector.report(operation, code("OPR-06", "skipped"), "Operation", "The author config skips it.", {
-				scope: "element",
-				severity: "notice"
-			})
+			collector.report(
+				operation,
+				code("OPR-06", "skipped"),
+				"Operation",
+				"The author config skips it.",
+				{
+					scope: "element",
+					severity: "notice"
+				}
+			)
 			skipped.push(operation)
 			continue
 		}
@@ -1017,11 +1013,17 @@ const planFlags = (
 
 		const identifier = blocked(base.name) ? suffixedIdentifier(base.name, blocked) : base.name
 		if (identifier !== base.name) {
-			collector.report(entry.operation, code(row, "renamed"), element, "An identifier was renamed.", {
-				pointer,
-				scope: "element",
-				severity: "notice"
-			})
+			collector.report(
+				entry.operation,
+				code(row, "renamed"),
+				element,
+				"An identifier was renamed.",
+				{
+					pointer,
+					scope: "element",
+					severity: "notice"
+				}
+			)
 		}
 
 		assigned.add(identifier)

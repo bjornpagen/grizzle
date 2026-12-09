@@ -5,34 +5,25 @@ import {
 	entriesOf,
 	expressionsOf,
 	listOf,
+	itemMember,
 	locate,
-	operationOf,
+	operationsOf,
+	ownMember,
 	pathItems,
 	rootMember,
-	site
+	toDiagnostic
 } from "#check/path-items.ts"
-import type { Operation, PathItem, Place } from "#check/path-items.ts"
+import type { CheckFinding, Member, ItemOperation, Place, CheckRule } from "#check/path-items.ts"
 import { isHeaderName, isMediaRange } from "#model/brands.ts"
 import type { DocumentUri } from "#model/brands.ts"
-import { makeDiagnostic } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import { isObject, isArray, nodeAt, stringMember } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { methodMembers } from "#model/path-item.ts"
-import { childPointer, isPointerWithin } from "#model/pointer.ts"
-import { specSectionUrl, patchVersion } from "#model/spec-section.ts"
+import { childPointer, formatPointer } from "#model/pointer.ts"
 import { type CanonicalKey, keyOf } from "#resolve/canonical.ts"
 import { allOfReferrers, mappingTarget, securitySchemeKey } from "#resolve/index.ts"
 import type { Resolution } from "#resolve/index.ts"
-
-interface Rule {
-	readonly anchor: string
-	readonly element: string
-	readonly hint?: string
-	readonly message: string
-	readonly scope: "document" | "element" | "operation"
-	readonly severity: "notice" | "refusal"
-}
 
 const rules = {
 	"DSC-03/unresolved-target": {
@@ -224,17 +215,11 @@ const rules = {
 		scope: "operation",
 		severity: "refusal"
 	}
-} as const satisfies Record.ReadonlyRecord<string, Rule>
+} as const satisfies Record.ReadonlyRecord<string, CheckRule>
 
 type Code = keyof typeof rules
 
-interface Finding {
-	readonly code: Code
-	readonly operation?: Operation
-	readonly pointer: string
-	readonly scope?: Rule["scope"]
-	readonly severity?: Rule["severity"]
-}
+type Finding = CheckFinding<Code>
 
 const statusKey = regex("^(?:[1-5][0-9]{2}|[1-5]XX|default)$", "u")
 
@@ -933,49 +918,6 @@ const elementFindings = (resolution: Resolution, search: Search): readonly Findi
 	]
 }
 
-/**
- * An operation of a path item as the server and security checks find it: its method as sent, its
- * pointer, and whether it is a 3.2 `additionalOperations` entry.
- */
-interface OperationSite {
-	readonly additional: boolean
-	readonly method: string
-	readonly pointer: string
-}
-
-const operationsOf = (resolution: Resolution, item: PathItem): readonly Operation[] => {
-	const fixed = Arr.map(
-		Arr.filter(methodMembers(resolution.line), (name) =>
-			Option.exists(Record.get(item.node, name), isObject)
-		),
-		(name): OperationSite => ({
-			additional: false,
-			method: Str.toUpperCase(name),
-			pointer: childPointer(item.pointer, name)
-		})
-	)
-	const extra =
-		resolution.line === "3.2"
-			? Arr.map(
-					entriesOf(Record.get(item.node, "additionalOperations")),
-					([name]): OperationSite => ({
-						additional: true,
-						method: name,
-						pointer: childPointer(childPointer(item.pointer, "additionalOperations"), name)
-					})
-				)
-			: []
-
-	return Arr.flatMap([...fixed, ...extra], ({ additional, method, pointer }) =>
-		Option.match(Option.filter(nodeAt(resolution.value, pointer), isObject), {
-			onNone: (): readonly Operation[] => [],
-			onSome: (node) => [
-				{ additional, id: stringMember(node, "operationId"), item, method, node, pointer }
-			]
-		})
-	)
-}
-
 const serverFindings = (
 	resolution: Resolution,
 	server: Json,
@@ -988,7 +930,7 @@ const serverFindings = (
 	const url = stringMember(server, "url")
 	const names = url === undefined ? [] : expressionsOf(url)
 	const repeated = Arr.dedupe(names).length !== names.length
-	const defaultSeverity: Rule["severity"] = resolution.line === "3.0" ? "notice" : "refusal"
+	const defaultSeverity: CheckRule["severity"] = resolution.line === "3.0" ? "notice" : "refusal"
 	const variables = Arr.flatMap(entriesOf(Record.get(server, "variables")), ([name, variable]) => {
 		const fallback = isObject(variable) ? stringMember(variable, "default") : undefined
 		const members = listOf(
@@ -1029,18 +971,17 @@ interface ServerList {
 	readonly servers: readonly Json[]
 }
 
-const ownServers = (node: JsonObject, owner: string): Option.Option<ServerList> =>
-	Option.map(Option.filter(Record.get(node, "servers"), isArray), (servers) => ({
-		owner,
-		servers
-	}))
+const ownServers = (member: Option.Option<Member>): Option.Option<ServerList> =>
+	Option.flatMap(member, ({ owner, value }) =>
+		isArray(value) ? Option.some({ owner: formatPointer(owner), servers: value }) : Option.none()
+	)
 
 /**
  * Operation servers replace the path item's, which replace the root's (SRV-15).
  */
-const serversOf = (resolution: Resolution, operation: Operation): ServerList =>
-	ownServers(operation.node, operation.pointer).pipe(
-		Option.orElse(() => ownServers(operation.item.node, operation.item.pointer)),
+const serversOf = (resolution: Resolution, operation: ItemOperation): ServerList =>
+	ownServers(ownMember(operation.node, operation.tokens, "servers")).pipe(
+		Option.orElse(() => ownServers(itemMember(operation.item, "servers"))),
 		Option.getOrElse(() => ({ owner: "", servers: listOf(rootMember(resolution, "servers")) }))
 	)
 
@@ -1052,7 +993,10 @@ interface ServerAt {
 	readonly server: Json
 }
 
-const effectiveServers = (resolution: Resolution, operation: Operation): readonly ServerAt[] => {
+const effectiveServers = (
+	resolution: Resolution,
+	operation: ItemOperation
+): readonly ServerAt[] => {
 	const { owner, servers } = serversOf(resolution, operation)
 
 	return Arr.map(servers, (server, index): ServerAt => ({
@@ -1092,7 +1036,7 @@ const duplicateNameFindings = (
 
 const operationServerFindings = (
 	resolution: Resolution,
-	operation: Operation
+	operation: ItemOperation
 ): readonly Finding[] => {
 	const servers = effectiveServers(resolution, operation)
 
@@ -1188,13 +1132,16 @@ const securityList = (
 	}
 }
 
-const operationScoped = (findings: readonly Finding[], operation: Operation): readonly Finding[] =>
+const operationScoped = (
+	findings: readonly Finding[],
+	operation: ItemOperation
+): readonly Finding[] =>
 	Arr.map(findings, (finding) => ({ ...finding, operation, scope: "operation" }))
 
 const securityOf = (node: JsonObject): Option.Option<readonly Json[]> =>
 	Option.filter(Record.get(node, "security"), isArray)
 
-const ownSecurity = (resolution: Resolution, operation: Operation): readonly Finding[] =>
+const ownSecurity = (resolution: Resolution, operation: ItemOperation): readonly Finding[] =>
 	whenSome(securityOf(operation.node), (list) => {
 		const found = securityList(resolution, list, childPointer(operation.pointer, "security"))
 
@@ -1209,7 +1156,7 @@ const ownSecurity = (resolution: Resolution, operation: Operation): readonly Fin
  */
 const rootSecurity = (
 	resolution: Resolution,
-	operations: readonly Operation[]
+	operations: readonly ItemOperation[]
 ): readonly Finding[] =>
 	whenSome(Option.filter(rootMember(resolution, "security"), isArray), (list) => {
 		const found = securityList(resolution, list, "/security")
@@ -1226,7 +1173,7 @@ const rootSecurity = (
 
 const securityFindings = (
 	resolution: Resolution,
-	operations: readonly Operation[]
+	operations: readonly ItemOperation[]
 ): readonly Finding[] => [
 	...rootSecurity(resolution, operations),
 	...Arr.flatMap(operations, (operation) => ownSecurity(resolution, operation))
@@ -1239,37 +1186,6 @@ const operationFindingsOf = (resolution: Resolution): readonly Finding[] => {
 		...Arr.flatMap(operations, (operation) => operationServerFindings(resolution, operation)),
 		...securityFindings(resolution, operations)
 	]
-}
-
-const underItem = (operation: Operation, pointer: string): boolean =>
-	operation.item.use !== operation.item.pointer && isPointerWithin(operation.item.pointer, pointer)
-
-/**
- * The diagnostic of one finding. Under a Reference Object the use site is the pointer and the
- * target is related (design 3.3).
- */
-const toDiagnostic = (resolution: Resolution, finding: Finding) => {
-	const rule: Rule = rules[finding.code]
-	const { operation } = finding
-	const viaReference = operation !== undefined && underItem(operation, finding.pointer)
-
-	return makeDiagnostic({
-		code: finding.code,
-		document: resolution.document,
-		element: rule.element,
-		hint: rule.hint,
-		message: rule.message,
-		openapi: Option.getOrElse(
-			Option.filter(rootMember(resolution, "openapi"), Predicate.isString),
-			() => patchVersion[resolution.line]
-		),
-		operation: operation === undefined ? undefined : operationOf(operation),
-		pointer: viaReference ? operation.item.use : finding.pointer,
-		related: viaReference ? [site(resolution, finding.pointer)] : undefined,
-		scope: finding.scope ?? rule.scope,
-		severity: finding.severity ?? rule.severity,
-		specSection: specSectionUrl(resolution.line, rule.anchor)
-	})
 }
 
 /**
@@ -1286,5 +1202,7 @@ export const checkGrammar = Effect.fnUntraced(function* checkGrammar(
 	const search = startSearch()
 	const findings = [...elementFindings(resolution, search), ...operationFindingsOf(resolution)]
 
-	return yield* Effect.forEach(findings, (finding) => toDiagnostic(resolution, finding))
+	return yield* Effect.forEach(findings, (finding) =>
+		toDiagnostic(resolution, rules[finding.code], finding)
+	)
 })

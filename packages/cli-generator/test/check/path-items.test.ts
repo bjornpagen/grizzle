@@ -1,7 +1,8 @@
 /**
  * The entry document's walk (check/path-items.ts and check/structure.ts): the structure check refuses a Components
  * Object key exactly when the specification's component-name grammar refuses it, and the path items the checks walk are
- * the document's `paths` entries in order, each at its use site and standing for the object its references end at.
+ * the document's `paths` entries in order, each at its use site and standing for the object its references end at, its
+ * operations its target's and those written beside its `$ref` that its target does not hold.
  *
  * Oracle: the OpenAPI specification's Components Object (its key grammar, `^[a-zA-Z0-9\.\-_]+$`, and each line's maps),
  * its Path Item Object and Reference Object, and RFC 6901's pointer escapes.
@@ -68,7 +69,10 @@ export const componentKeys = property.explore(keysSpace, {
 	]
 })
 
-/** The path items the checks walk are the `paths` entries in order, each standing for the end of its reference chain. */
+/**
+ * The path items the checks walk are the `paths` entries in order, each standing for the end of its reference chain,
+ * with its target's operations and those written beside its `$ref` that its target does not hold.
+ */
 export const entryPathItems = property.explore(itemsSpace, {
 	needs: {},
 	check: (_, k: Case<ItemFeature>) => (c) =>
@@ -104,6 +108,24 @@ export const entryPathItems = property.explore(itemsSpace, {
 			original: "located.document === resolution.document",
 			replacement: "located.document !== resolution.document",
 			why: "The walk keeps only the path items another document holds, so no entry of the entry document is checked; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/check/path-items.ts",
+			original: "additional: false,",
+			replacement: "additional: true,",
+			why: "Every fixed method is read as an additional operation, so a fixed method's key is refused PTH-24 and its use site sits under additionalOperations; the property fails (CATCH's evidence, mutant 76dbee2000)."
+		},
+		{
+			file: "packages/cli-generator/src/check/path-items.ts",
+			original: "located.pointer === use || !isObject(value)",
+			replacement: "true",
+			why: "A path item with a $ref reads its target's members alone, so an operation written beside the $ref is dropped with no diagnostic, neither checked nor generated; the property fails (neon-r2 cg-names-check#5)."
+		},
+		{
+			file: "packages/cli-generator/src/check/path-items.ts",
+			original: '([name]) => name !== "$ref" && !Record.has(located.node, name)',
+			replacement: '([name]) => name !== "$ref"',
+			why: "A member written beside a Path Item $ref replaces the target's member of its name, which PTH-11 refuses as undefined, so the target's get is read at the use site; the property fails."
 		}
 	]
 })

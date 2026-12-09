@@ -63,12 +63,6 @@ export const namingExtensions = property.explore(namingSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/operations.ts",
-			original: "\t\t(name) => ({ additional: false, name, token: Str.toUpperCase(name) })",
-			replacement: "\t\t(name) => ({ additional: true, name, token: Str.toUpperCase(name) })",
-			why: "Every fixed method is read as an additional operation, so the operation sits under additionalOperations and its naming notices point there; the property fails (CATCH's evidence, mutant 76dbee2000)."
-		},
-		{
-			file: "packages/cli-generator/src/normalize/operations.ts",
 			original: 'segment !== ""',
 			replacement: "false",
 			why: "Every group segment is read as empty, so no group is ever usable and every alias named by its group is unnamed; the property fails (CATCH's evidence, mutant 94a6bc32e9)."

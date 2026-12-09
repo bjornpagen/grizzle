@@ -114,7 +114,7 @@ export const serverRules = property.explore(serversSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/check/grammar.ts",
-			original: "Option.orElse(() => ownServers(operation.item.node, operation.item.pointer)),",
+			original: 'Option.orElse(() => ownServers(itemMember(operation.item, "servers"))),',
 			replacement: "",
 			why: "An operation under a path item with servers reads the root's, so the path item's defects go unreported and the root's are reported in their place; the property fails."
 		},

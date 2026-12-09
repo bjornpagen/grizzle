@@ -1,40 +1,32 @@
-import { Array as Arr, Effect, Option, Predicate, Record, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Record, String as Str } from "effect"
 import {
 	entriesOf,
 	expression,
 	expressionsOf,
 	listOf,
+	itemMember,
 	locate,
 	memberOf,
-	operationOf,
+	operationsOf,
+	ownMember,
 	pathItems,
 	rootMember,
-	site
+	site,
+	toDiagnostic
 } from "#check/path-items.ts"
-import type { Operation, PathItem } from "#check/path-items.ts"
+import type { CheckFinding, Member, ItemOperation, PathItem, CheckRule } from "#check/path-items.ts"
 import {
 	componentNamePattern,
 	isComponentName,
 	isMethodToken,
 	isPathTemplate
 } from "#model/brands.ts"
-import { makeDiagnostic } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
-import { isObject, nodeAt, stringMember } from "#model/json-tree.ts"
-import type { JsonObject } from "#model/json-tree.ts"
+import { isObject, stringMember } from "#model/json-tree.ts"
 import { methodMembers } from "#model/path-item.ts"
-import { childPointer } from "#model/pointer.ts"
-import { specSectionUrl, patchVersion } from "#model/spec-section.ts"
+import { childPointer, formatPointer } from "#model/pointer.ts"
 import { keyOf } from "#resolve/canonical.ts"
 import type { Resolution } from "#resolve/index.ts"
-
-interface Rule {
-	readonly anchor: string
-	readonly element: string
-	readonly hint?: string
-	readonly message: string
-	readonly scope: "document" | "operation"
-}
 
 const rules = {
 	"CMP-13/invalid-key": {
@@ -42,49 +34,56 @@ const rules = {
 		element: "Component key",
 		hint: "Use only letters, digits, '.', '-' and '_' in component keys.",
 		message: `A component key is outside ${componentNamePattern.source}.`,
-		scope: "document"
+		scope: "document",
+		severity: "refusal"
 	},
 	"OPR-07/duplicate-id": {
 		anchor: "operation-object",
 		element: "operationId",
 		hint: "Give each operation its own operationId.",
 		message: "An operationId is used by more than one operation.",
-		scope: "document"
+		scope: "document",
+		severity: "refusal"
 	},
 	"PTH-03/missing-parameter": {
 		anchor: "path-templating",
 		element: "Path template expression",
 		hint: "Declare a path parameter with the expression's exact name.",
 		message: "A path template expression has no path parameter.",
-		scope: "operation"
+		scope: "operation",
+		severity: "refusal"
 	},
 	"PTH-04/template-identical": {
 		anchor: "path-templating-matching",
 		element: "Path key",
 		hint: "Keep one of the paths, or make their templates differ.",
 		message: "Another path differs from this one only in its expression names.",
-		scope: "operation"
+		scope: "operation",
+		severity: "refusal"
 	},
 	"PTH-07/invalid-path-key": {
 		anchor: "path-templating",
 		element: "Path key",
 		hint: "Write the path as an absolute path-template: percent-encode reserved characters.",
 		message: "The path key is outside the OpenAPI path-template grammar.",
-		scope: "operation"
+		scope: "operation",
+		severity: "refusal"
 	},
 	"PTH-07/repeated-expression": {
 		anchor: "path-templating",
 		element: "Path key",
 		hint: "Use each template expression once per path.",
 		message: "A template expression appears more than once in the path key.",
-		scope: "operation"
+		scope: "operation",
+		severity: "refusal"
 	},
 	"PTH-08/missing-expression": {
 		anchor: "path-templating",
 		element: "Path parameter",
 		hint: "Add the parameter's name to the path as an expression, or remove the parameter.",
 		message: "A path parameter has no expression in the path key.",
-		scope: "operation"
+		scope: "operation",
+		severity: "refusal"
 	},
 	"PTH-11/ref-sibling-conflict": {
 		anchor: "path-item-ref",
@@ -92,46 +91,46 @@ const rules = {
 		hint: "Keep each field in one of the two Path Item Objects.",
 		message:
 			"A Path Item $ref has a sibling field the referenced Path Item also defines; which applies is undefined.",
-		scope: "document"
+		scope: "document",
+		severity: "refusal"
 	},
 	"PTH-23/method-not-allowed": {
 		anchor: "path-item-object",
 		element: "additionalOperations key",
 		hint: "Use an RFC 9110 method token other than CONNECT, which opens a tunnel and sends no request.",
 		message: "The additionalOperations key is not a method token a request can be sent with.",
-		scope: "operation"
+		scope: "operation",
+		severity: "refusal"
 	},
 	"PTH-24/fixed-method-key": {
 		anchor: "path-item-object",
 		element: "additionalOperations key",
 		hint: "Move the operation to its fixed Path Item field.",
 		message: "The additionalOperations key equals a method the Path Item Object has a field for.",
-		scope: "operation"
+		scope: "operation",
+		severity: "refusal"
 	},
 	"PTH-28/duplicate-parameter": {
 		anchor: "operation-object",
 		element: "Parameter",
 		hint: "List each (name, in) pair once; header names compare case-insensitively.",
 		message: "A parameter list repeats a name and location.",
-		scope: "operation"
+		scope: "operation",
+		severity: "refusal"
 	},
 	"STY-44/querystring-conflict": {
 		anchor: "parameter-object",
 		element: "Parameter",
 		hint: "Use one querystring parameter and no query parameters.",
 		message: "A querystring parameter appears more than once or beside a query parameter.",
-		scope: "operation"
+		scope: "operation",
+		severity: "refusal"
 	}
-} as const satisfies Record.ReadonlyRecord<string, Rule>
+} as const satisfies Record.ReadonlyRecord<string, CheckRule>
 
 type Code = keyof typeof rules
 
-interface Finding {
-	readonly code: Code
-	readonly operation?: Operation
-	readonly pointer: string
-	readonly related?: readonly string[]
-}
+type Finding = CheckFinding<Code>
 
 interface Parameter {
 	readonly in: string
@@ -157,73 +156,25 @@ const componentSections = {
 	"3.2": [...sections30, "pathItems", "mediaTypes"]
 } as const
 
-/**
- * Where an operation sits under its path item: its member name, its pointer, and whether it is a
- * 3.2 `additionalOperations` entry.
- */
-interface OperationSite {
-	readonly additional: boolean
-	readonly name: string
-	readonly pointer: string
-}
+/** The identified parameters of a `parameters` member, each at its pointer under its owner. */
+const parametersOf = (resolution: Resolution, list: Option.Option<Member>): readonly Parameter[] =>
+	Arr.flatMap(Option.toArray(list), ({ owner, value }) =>
+		Arr.flatMap(listOf(Option.some(value)), (entry, index) => {
+			const pointer = formatPointer([...owner, "parameters", `${index}`])
 
-const operationsOf = (resolution: Resolution, item: PathItem): readonly Operation[] => {
-	const members = methodMembers(resolution.line)
-	const fixed = Arr.map(
-		Arr.filter(Record.keys(item.node), (name) => Arr.contains(members, name)),
-		(name): OperationSite => ({
-			additional: false,
-			name,
-			pointer: childPointer(item.pointer, name)
-		})
-	)
-	const additional =
-		resolution.line === "3.2"
-			? Arr.map(
-					entriesOf(Record.get(item.node, "additionalOperations")),
-					([name]): OperationSite => ({
-						additional: true,
-						name,
-						pointer: childPointer(childPointer(item.pointer, "additionalOperations"), name)
-					})
-				)
-			: []
+			return Option.match(locate(resolution, site(resolution, pointer), entry), {
+				onNone: (): readonly Parameter[] => [],
+				onSome: (located) => {
+					const name = stringMember(located.node, "name")
+					const location = stringMember(located.node, "in")
 
-	return Arr.flatMap([...fixed, ...additional], (entry) =>
-		Option.match(Option.filter(nodeAt(resolution.value, entry.pointer), isObject), {
-			onNone: (): readonly Operation[] => [],
-			onSome: (node) => [
-				{
-					additional: entry.additional,
-					id: stringMember(node, "operationId"),
-					item,
-					method: entry.additional ? entry.name : Str.toUpperCase(entry.name),
-					node,
-					pointer: entry.pointer
+					return name === undefined || location === undefined
+						? []
+						: [{ in: location, name, pointer }]
 				}
-			]
+			})
 		})
 	)
-}
-
-const parametersOf = (
-	resolution: Resolution,
-	owner: JsonObject,
-	ownerPointer: string
-): readonly Parameter[] =>
-	Arr.flatMap(listOf(Record.get(owner, "parameters")), (entry, index) => {
-		const pointer = childPointer(childPointer(ownerPointer, "parameters"), `${index}`)
-
-		return Option.match(locate(resolution, site(resolution, pointer), entry), {
-			onNone: (): readonly Parameter[] => [],
-			onSome: (located) => {
-				const name = stringMember(located.node, "name")
-				const location = stringMember(located.node, "in")
-
-				return name === undefined || location === undefined ? [] : [{ in: location, name, pointer }]
-			}
-		})
-	})
 
 const keyOfParameter = (parameter: Parameter): string =>
 	`${parameter.in}\u0000${parameter.in === "header" ? Str.toLowerCase(parameter.name) : parameter.name}`
@@ -233,12 +184,12 @@ const keyOfParameter = (parameter: Parameter): string =>
  */
 const effectiveParameters = (
 	resolution: Resolution,
-	operation: Operation
+	operation: ItemOperation
 ): readonly Parameter[] => {
 	const merged = new Map<string, Parameter>()
 	const lists = [
-		...parametersOf(resolution, operation.item.node, operation.item.pointer),
-		...parametersOf(resolution, operation.node, operation.pointer)
+		...parametersOf(resolution, itemMember(operation.item, "parameters")),
+		...parametersOf(resolution, ownMember(operation.node, operation.tokens, "parameters"))
 	]
 	for (const parameter of lists) {
 		merged.set(keyOfParameter(parameter), parameter)
@@ -314,7 +265,7 @@ const componentFindings = (resolution: Resolution): readonly Finding[] => {
  * Not `Arr.groupBy`: a set-once first-seen map. A grouped form emits per id group (ids x, y, y, x
  * give [4th, 3rd] for today's [3rd, 4th]); only checkStructure's unsorted output could see it.
  */
-const duplicateIdFindings = (operations: readonly Operation[]): readonly Finding[] => {
+const duplicateIdFindings = (operations: readonly ItemOperation[]): readonly Finding[] => {
 	const first = new Map<string, string>()
 	const found: Finding[] = []
 	for (const operation of operations) {
@@ -334,7 +285,7 @@ const duplicateIdFindings = (operations: readonly Operation[]): readonly Finding
 	return found
 }
 
-const additionalKeyFindings = (operation: Operation): readonly Finding[] => {
+const additionalKeyFindings = (operation: ItemOperation): readonly Finding[] => {
 	if (!operation.additional) {
 		return []
 	}
@@ -349,7 +300,7 @@ const additionalKeyFindings = (operation: Operation): readonly Finding[] => {
 }
 
 const templateFindings = (
-	operation: Operation,
+	operation: ItemOperation,
 	parameters: readonly Parameter[],
 	twins: readonly string[]
 ): readonly Finding[] => {
@@ -390,10 +341,10 @@ const templateFindings = (
 	]
 }
 
-const listFindings = (resolution: Resolution, operation: Operation): readonly Finding[] => {
+const listFindings = (resolution: Resolution, operation: ItemOperation): readonly Finding[] => {
 	const lists = [
-		parametersOf(resolution, operation.item.node, operation.item.pointer),
-		parametersOf(resolution, operation.node, operation.pointer)
+		parametersOf(resolution, itemMember(operation.item, "parameters")),
+		parametersOf(resolution, ownMember(operation.node, operation.tokens, "parameters"))
 	]
 
 	return Arr.flatMap(lists, (list) =>
@@ -407,7 +358,7 @@ const listFindings = (resolution: Resolution, operation: Operation): readonly Fi
 }
 
 const querystringFindings = (
-	operation: Operation,
+	operation: ItemOperation,
 	parameters: readonly Parameter[]
 ): readonly Finding[] => {
 	const strings = Arr.filter(parameters, (parameter) => parameter.in === "querystring")
@@ -428,7 +379,7 @@ const querystringFindings = (
 
 const operationFindings = (
 	resolution: Resolution,
-	operation: Operation,
+	operation: ItemOperation,
 	twins: readonly string[]
 ): readonly Finding[] => {
 	const parameters = effectiveParameters(resolution, operation)
@@ -469,37 +420,6 @@ const findingsOf = (resolution: Resolution): readonly Finding[] => {
 }
 
 /**
- * The diagnostic of one finding. Under a Reference Object the use site is the pointer and the
- * target is related (design 3.3).
- */
-const toDiagnostic = (resolution: Resolution, finding: Finding) => {
-	const rule: Rule = rules[finding.code]
-	const { operation } = finding
-	const viaReference = operation !== undefined && operation.item.use !== operation.item.pointer
-	const related = [...(viaReference ? [finding.pointer] : []), ...(finding.related ?? [])]
-
-	return makeDiagnostic({
-		code: finding.code,
-		document: resolution.document,
-		element: rule.element,
-		hint: rule.hint,
-		message: rule.message,
-		openapi: Option.getOrElse(
-			Option.filter(rootMember(resolution, "openapi"), Predicate.isString),
-			() => patchVersion[resolution.line]
-		),
-		operation: operation === undefined ? undefined : operationOf(operation),
-		pointer: viaReference ? operation.item.use : finding.pointer,
-		related: Arr.isReadonlyArrayNonEmpty(related)
-			? Arr.map(related, (pointer) => site(resolution, pointer))
-			: undefined,
-		scope: rule.scope,
-		severity: "refusal",
-		specSection: specSectionUrl(resolution.line, rule.anchor)
-	})
-}
-
-/**
  * The spec-text checks on document, path and operation structure (design 3.4 rows 1 to 9): the
  * rules no schema expresses. Pure over the resolved document; every finding is a refusal.
  */
@@ -507,6 +427,6 @@ export const checkStructure = Effect.fnUntraced(function* checkStructure(
 	resolution: Resolution
 ): Effect.fn.Return<readonly Diagnostic[]> {
 	return yield* Effect.forEach(findingsOf(resolution), (finding) =>
-		toDiagnostic(resolution, finding)
+		toDiagnostic(resolution, rules[finding.code], finding)
 	)
 })

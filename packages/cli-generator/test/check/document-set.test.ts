@@ -51,9 +51,9 @@ export const parametersAcrossDocuments = property.exhaust(parameterSpace, {
 			why: "A reference's target is read in the entry document whatever document it names, so a parameter held by the second document is read as nothing and its repeat is not found; the property fails."
 		},
 		{
-			file: "packages/cli-generator/src/check/structure.ts",
-			original: "[...fixed, ...additional]",
-			replacement: "[...additional]",
+			file: "packages/cli-generator/src/check/path-items.ts",
+			original: "[...fixed, ...extra]",
+			replacement: "[...extra]",
 			why: "No path item's fixed operations are read, so no operation's parameters are checked and no repeat is found; the property fails (TESTPOLICY2's census, mutant 5c6f6c1ce8)."
 		}
 	]
