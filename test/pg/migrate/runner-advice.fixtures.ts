@@ -1,28 +1,17 @@
 /** What runner-advice.test.ts reads beside its schema (test/support/unit/deploy/schemas.ts runnerSchema): the
  * transactions the apply runner sends, and the runner's own rows' scope. */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
-import type { ServerError } from "#adapter/errors/failures.ts"
+import { Array as Arr, Option, String as Str } from "effect"
 import type { MigrationSession, StagedStatement } from "#adapter/migrate/session.ts"
-import { type ApartFailure, oneShotStatement } from "#adapter/wire/batch.ts"
-import { quoteIdent, quoteString } from "#compiler/core/text.ts"
+import { quoteIdent } from "#compiler/core/text.ts"
 import type { LedgerStatements } from "#compiler/deploy/ledger/ledger.ts"
-import type { AdvisedFile } from "#compiler/deploy/render/advise.ts"
-import { type SpelledFile, spellFile } from "#compiler/deploy/render/sql.ts"
 import { statementParams } from "#compiler/sql/transform.ts"
 import {
-	advisedPlanOf,
-	draftPlanned,
 	type LawScope,
-	lawPlanner,
-	type MalformedAdvice,
 	type PlannedScope,
 	type ScopeStatement,
 	type Supplied
 } from "#test/support/advice.ts"
-import { succeeded } from "#test/support/assert.ts"
-import { testSql } from "#test/support/sql.ts"
 
 /**
  * The migration whose data steps a case holds to their advice: a schema's first, which creates T, its index on `a` and
@@ -157,118 +146,3 @@ export const matchedIn = (planned: PlannedScope): ReadonlyArray<string> =>
 			x.feedback.match === "not matched" ? [] : [x.atom.text]
 		)
 	)
-
-/**
- * A data step of a migration file as the runner sends it (test/support/advice.ts draftPlanned): its file's name, its
- * ordinal among the file's data steps, the text its file holds of the draft (deploy/render/sql.ts spellFile), which
- * the runner sends as a statement of the file's transaction, and the query PostgreSQL plans of it.
- */
-export interface DataStep {
-	readonly file: string
-	readonly at: number
-	readonly text: string
-	readonly planned: string
-}
-
-/** Each data step of `file`, in its order (DataStep). */
-export const dataStepsOf = (file: AdvisedFile): ReadonlyArray<DataStep> => {
-	const spelled: SpelledFile = succeeded(spellFile(file), `${file.file.name} spelled`)
-	return Arr.map(
-		Arr.flatMap(file.drafts, (draft, i) =>
-			Option.match(draftPlanned(draft), {
-				onNone: () => [],
-				onSome: (p) => {
-					const written = defined(spelled.drafts[i], `${file.file.name}: draft ${i} spelled`)
-					return written.kind === "spelled" && written.statements.length === 1
-						? [{ text: written.statements[0].text, planned: p.sql }]
-						: assert.fail(`${file.file.name}: a data step its file writes as one statement`)
-				}
-			})
-		),
-		(s, at): DataStep => ({ file: file.file.name, at, ...s })
-	)
-}
-
-/** The planner function and the table each data step's plan at its place is kept in, made on the runner's session. */
-const stepPlansMade: ReadonlyArray<string> = [
-	lawPlanner,
-	"CREATE TEMPORARY TABLE IF NOT EXISTS gz_step_plans (file text NOT NULL, n int4 NOT NULL, in_force text NOT NULL, plan json NOT NULL, PRIMARY KEY (file, n))"
-]
-
-/**
- * `m`, each data step of `steps` planned where the runner sends it, inside the file's transaction just before the step
- * runs, under the advice in force there (EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT
- * JSON) through the planner function, `lawPlanner`): against the indexes standing at its place in the file, those the
- * statements before it built and not those after it, its plan and the advice in force kept on the session
- * (`stepPlansAt`). A step whose text the runner never sends fails the case.
- */
-export const planningSteps = (
-	m: MigrationSession,
-	steps: ReadonlyArray<DataStep>,
-	planned: Set<DataStep>
-): MigrationSession => ({
-	installation: m.installation,
-	apart: m.apart,
-	alongside: m.alongside,
-	transaction: (statements) =>
-		m.transaction([
-			...Arr.map(stepPlansMade, (sql) => ({
-				stage: { kind: "lock" } as const,
-				statement: oneShotStatement(testSql(sql), [])
-			})),
-			...Arr.flatMap(statements, (s) => {
-				const sent = s.statement._tag === "oneShot" ? s.statement.sql : s.statement.text.sql
-				const at = Arr.filter(steps, (step) => step.text === sent)
-				for (const step of at) {
-					planned.add(step)
-				}
-				return [
-					...Arr.map(at, (step) => ({
-						stage: { kind: "lock" } as const,
-						statement: oneShotStatement(
-							testSql(
-								`INSERT INTO pg_temp.gz_step_plans (file, n, in_force, plan) VALUES (${quoteString(step.file)}, ${step.at}, ${adviceInForceExpr}, pg_temp.gz_laws_plan(${quoteString(step.planned)}))`
-							),
-							[]
-						)
-					})),
-					s
-				]
-			})
-		])
-})
-
-/** The advice in force where it runs, the empty text where none is (test/support/advice.ts adviceInForce). */
-const adviceInForceExpr = "COALESCE(pg_catalog.current_setting('pg_plan_advice.advice', true), '')"
-
-/**
- * The scope of `file`'s data steps (fileScope) planned as `planningSteps` planned each where the runner sent it: the
- * advice in force at each step, one for every step of the file, and each step's plan, read off the runner's session.
- */
-export const stepPlansAt = (
-	m: MigrationSession,
-	scope: LawScope,
-	file: string
-): Effect.Effect<PlannedScope, ApartFailure | ServerError | MalformedAdvice> =>
-	Effect.gen(function* () {
-		const [answer] = yield* m.apart([
-			oneShotStatement(
-				testSql(
-					`SELECT n::text, in_force, plan::text FROM pg_temp.gz_step_plans WHERE file = ${quoteString(file)} ORDER BY n`
-				),
-				[]
-			)
-		])
-		const rows = (yield* Effect.fromResult(defined(answer, `the plans of ${file}'s steps`))).rows
-		const inForce = Arr.dedupe(Arr.map(rows, (row) => String(row[1])))
-		assert.equal(
-			inForce.length,
-			1,
-			`${file}'s data steps run under one advice: ${Arr.join(inForce, " | ")}`
-		)
-		const plans = new Map(Arr.map(rows, (row) => [Number(row[0]), row[2]] as const))
-		const statements = yield* Effect.forEach(scope.statements, (statement, at) =>
-			Effect.map(Effect.fromResult(advisedPlanOf(plans.get(at))), (plan) => ({ statement, plan }))
-		)
-		return { inForce: inForce[0] ?? "", statements }
-	})
