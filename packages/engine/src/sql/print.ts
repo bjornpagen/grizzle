@@ -126,7 +126,9 @@ import {
 	type DoStatement,
 	databaseLock,
 	guardBracketBlock,
-	guardTriggerClauses
+	guardTriggerClauses,
+	signInCarrier,
+	signInColumns
 } from "#compiler/sql/catalog.ts"
 import { lineFeedsEscaped } from "#compiler/sql/escape.ts"
 import { printedBlock, printedFunction, printedOnce } from "#compiler/sql/print-once.ts"
@@ -3352,6 +3354,16 @@ const doStatement = (out: Lines, statement: DoStatement): void => {
 			}
 			return out.line("END IF;")
 		}
+		case "concealing":
+			out.line("BEGIN")
+			doStatements(out.nested(), statement.body)
+			out.line("EXCEPTION WHEN OTHERS THEN")
+			out
+				.nested()
+				.line(
+					`RAISE EXCEPTION USING ERRCODE = SQLSTATE, MESSAGE = ${quoteString(`${statement.doing}: `)} || SQLERRM;`
+				)
+			return out.line("END;")
 		case "perform":
 			return performLine(out, statement.query)
 		case "raise":
@@ -3393,6 +3405,14 @@ const writeCatalogStatement = (out: Lines, statement: CatalogStatement): void =>
 			return out.line(`DROP OWNED BY ${statement.roles.map(quoteIdent).join(", ")}`)
 		case "dropRoles":
 			return out.line(`DROP ROLE ${statement.roles.map(quoteIdent).join(", ")}`)
+		case "createSignInCarrier":
+			return out.line(
+				`CREATE TABLE ${printObjectName(signInCarrier)} (${signInColumns.map((c) => `${quoteIdent(c)} "pg_catalog"."text"`).join(", ")}) ON COMMIT DROP`
+			)
+		case "copySignIns":
+			return out.line(
+				`COPY ${printObjectName(signInCarrier)} (${printIdentList(signInColumns)}) FROM STDIN`
+			)
 		case "listen":
 			return out.line(`LISTEN ${quoteIdent(statement.channel)}`)
 	}

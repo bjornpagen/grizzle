@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer"
 import net, { connect as netConnect } from "node:net"
 import { checkServerIdentity, type PeerCertificate, connect as tlsConnect } from "node:tls"
+import type { PgMember } from "@bjornpagen/testing/pg"
 import {
 	Array as Arr,
 	Data,
@@ -19,9 +20,14 @@ import {
 	String as Str
 } from "effect"
 import pgDriver, { Client, DatabaseError } from "pg"
-import { type ParsedConnection, parseConnection, roleSettings } from "#adapter/connection/config.ts"
+import { parseMigrationConnection } from "#adapter/connection/config.ts"
 import { BatchRefused } from "#adapter/errors/failures.ts"
-import type { MigrationConnectionConfig } from "#adapter/types/config.ts"
+import {
+	connectionSignIns,
+	type InstallationSignIns,
+	type MigrationConnection
+} from "#adapter/migrate/session.ts"
+import type { LoginSignIn, MigrationConnectionConfig } from "#adapter/types/config.ts"
 import type {
 	ConnectionPassword,
 	DbConnection,
@@ -40,6 +46,8 @@ import {
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { admittedIdentifier } from "#compiler/core/identity.ts"
 import type { ConstraintName } from "#compiler/core/ids.ts"
+import { sha256Hex } from "#compiler/core/sha256.ts"
+import { wellFormed } from "#compiler/core/text.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
 import { succeeded } from "#test/support/assert.ts"
 import type { TlsMember } from "#test/support/cluster.ts"
@@ -757,16 +765,68 @@ export const clusterSocketConnection = (
 })
 
 /**
- * `connection` for the login role `role`, parsed as grizzle parses a migration connection (connection/config.ts
- * parseConnection, roleSettings): what a session and a pool connect with, which only the parse makes, so a test reaches
- * them through it. A test's own connection that does not parse fails the test.
+ * The password of a test's login role `role` on `cluster`: the SHA-256, as hex, of the member's owner password (its
+ * length, then itself) and the role's name, so only who holds the owner's password derives it, every worker, a
+ * template's build and `grizzle migrate`'s sign-in alike (loginSignIn), and no test keeps a credential.
  */
-export const parsedConnection = (
+export const loginPassword = (cluster: PgMember, role: string): string => {
+	const secret = Redacted.value(cluster.password)
+	return sha256Hex(wellFormed(`${secret.length}:${secret}${role}`))
+}
+
+/**
+ * How every login a test installs on `cluster` signs in, as `grizzle migrate` sets it (adapter/migrate/sign-in.ts): by
+ * its password (loginPassword), the one the substrate gives it too.
+ */
+export const loginSignIn =
+	(cluster: PgMember): LoginSignIn =>
+	(role) =>
+		Effect.succeed({ kind: "password", password: Redacted.make(loginPassword(cluster, role)) })
+
+/**
+ * The sign-in of a connection no migrate runs over: a session's or a pool's, or an offline configuration's, which
+ * migrate, drift, roles and uninstall never call; called, it is a defect of the test.
+ */
+export const signsNoLogin: LoginSignIn = (role) =>
+	Effect.die(new Error(`a test connection that signs no login in was asked to sign ${role} in`))
+
+/**
+ * `connection` for the login role `role`, parsed as grizzle parses a migration connection (connection/config.ts
+ * parseMigrationConnection), its logins signed in by `signIn`: what migrate connects with, which only the parse makes,
+ * so a test reaches it through it. A test's own connection that does not parse fails the test.
+ */
+export const migratingConnection = (
 	connection: DbConnection,
-	role: string
-): ParsedConnection & { readonly role: string } => {
-	const block: MigrationConnectionConfig = { ...connection, role }
-	return succeeded(parseConnection(block, ["connection"], roleSettings), "the test's connection")
+	role: string,
+	signIn: LoginSignIn
+): MigrationConnection => {
+	const block: MigrationConnectionConfig = { ...connection, role, signIn }
+	return succeeded(parseMigrationConnection(block, ["connection"]), "the test's connection")
+}
+
+/**
+ * `connection` for the login role `role`, parsed as a migration connection that signs no login in (signsNoLogin): what
+ * a session and a pool connect with, and a migration session that applies nothing.
+ */
+export const parsedConnection = (connection: DbConnection, role: string): MigrationConnection =>
+	migratingConnection(connection, role, signsNoLogin)
+
+/**
+ * The sign-ins of an installation a test migrates on `cluster`'s `database` as `owner` with `password`: every login by
+ * its password (loginSignIn), set on a copying session of the owner's own (adapter/migrate/session.ts
+ * InstallationSignIns), as `grizzle migrate` sets them.
+ */
+export const clusterSignIns = (
+	cluster: BudgetedCluster,
+	database: string,
+	owner: { readonly role: string; readonly password: Redacted.Redacted }
+): InstallationSignIns => {
+	const connection = migratingConnection(
+		clusterConnection(cluster, database, owner.password),
+		owner.role,
+		loginSignIn(cluster)
+	)
+	return connectionSignIns(connection)
 }
 
 /**

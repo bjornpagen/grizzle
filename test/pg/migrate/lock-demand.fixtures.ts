@@ -4,6 +4,7 @@ import { type Gen, type Space, aimed, followed, map } from "@bjornpagen/testing/
 import { Array as Arr, Effect, Option, Record, String as Str } from "effect"
 import { BatchRefused } from "#adapter/errors/failures.ts"
 import {
+	type InstallationSignIns,
 	migrationSession,
 	type MigrationSession,
 	type StagedStatement
@@ -231,9 +232,10 @@ const probedOf = (
 export const probingSession = (
 	session: Session,
 	installation: InstallationNames,
+	signIns: InstallationSignIns,
 	ran: Array<ProbedTransaction>
 ): MigrationSession => {
-	const plain = migrationSession(session, installation)
+	const plain = migrationSession(session, installation, signIns)
 	const count = oneShotStatement(countProbe, [])
 	const names = oneShotStatement(namesProbe, [])
 	return {

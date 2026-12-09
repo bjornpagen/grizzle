@@ -47,6 +47,14 @@ export default g.defineConfig({
 		password: () =>
 			Config.Redacted("MIGRATION_PASSWORD").pipe(
 				Effect.mapError((cause) => new g.CredentialError({ cause }))
+			),
+		/** How each login signs in, which `grizzle migrate` sets: here, by a password of its own. */
+		signIn: (role) =>
+			Config.Redacted(`PASSWORD_${role}`).pipe(
+				Effect.mapBoth({
+					onSuccess: (password): g.SignIn => ({ kind: "password", password }),
+					onFailure: (cause) => new g.CredentialError({ cause })
+				})
 			)
 	}))
 })
@@ -1030,13 +1038,15 @@ and no fix line follows it.
   commits, under the connection's `rolePrefix` (`{}` for none): two installations of one schema share a cluster, each
   in its own database under its own prefix, from one committed output. A prefix is at most 43 bytes, so the decoder
   login, `__live_<digest>`, and a role set aside while logins are renamed, `__aside_<digest>`, fit under it. Drafted SQL names each role as psql's variable
-  `:"<stem>"` and the current database as `:"DBNAME"`, which `migrate` fills; write a role the same way in a data step. The migration that adds a login creates its role; the operator
-  gives it a password, or, for an RDS IAM login, `GRANT rds_iam TO <role> WITH INHERIT TRUE, SET FALSE`, and the IAM
-  signer's user name is the role the password function is called with, `roleNameOf(login, roleSpace(connection.rolePrefix))`. grizzle
-  never sets either. The migration that gives the
+  `:"<stem>"` and the current database as `:"DBNAME"`, which `migrate` fills; write a role the same way in a data step. The migration that adds a login creates its role, and
+  every `grizzle migrate` sets each login's sign-in as the connection's `signIn` gives it for the login's role: `{ kind:
+  "password", password }` (printable ASCII), `{ kind: "iam" }` (RDS: a membership in `rds_iam`, no password) or `{
+  kind: "peer" }` (no password). Never set a login's password or `rds_iam` by hand, and never write a credential into
+  SQL: migrate sends a verifier it computes, as COPY data alone. The IAM signer's user name is the role the password
+  function is called with, `roleNameOf(login, roleSpace(connection.rolePrefix))`. The migration that gives the
   installation its live source, once a login serves a read, creates its decoder login, which a reading login's served
-  file names, `roleNameOf(served.decoder, roleSpace(connection.rolePrefix))`; the operator gives it a password too, the one
-  the password function gives for its role. Never find it by scanning `pg_roles`. A login holds only USAGE on the
+  file names, `roleNameOf(served.decoder, roleSpace(connection.rolePrefix))`; `signIn` is called for it too, and its
+  password is the one the password function gives for its role. Never find it by scanning `pg_roles`. A login holds only USAGE on the
   schema, SELECT on the ledger and EXECUTE on the snapshot guard, the lock and the check every transaction takes;
   everything else it does as one of its roles, one per transaction. The drift check takes a membership beyond the
   login's roles as no drift only with SET FALSE and no ADMIN, and only while the login's effective privileges on the

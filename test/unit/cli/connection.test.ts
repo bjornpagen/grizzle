@@ -54,6 +54,11 @@ import {
 	type OwnerEnvironmentFeature,
 	reported,
 	roleFaultGen,
+	signInFaultGen,
+	type SignInFaultKind,
+	signInFaultKinds,
+	signInRefusal,
+	withoutSignIn,
 	type RoleFaultKind,
 	roleFaultKinds,
 	roleRefusal,
@@ -128,6 +133,38 @@ export const theConfigurationsConnectionGeneratedRefusesARoleThatIsNoNonemptyStr
 				original: '\t\treturn typeof role === "string" && role !== ""',
 				replacement: '\t\treturn typeof role === "string"',
 				why: "An empty role is admitted."
+			}
+		]
+	})
+
+/**
+ * The configuration's connection, generated refuses a sign-in that is no function of the block's own (none, another
+ * kind, an inherited one or a getter) at stage config, naming connection.signIn and never quoting the password.
+ */
+export const theConfigurationsConnectionGeneratedRefusesASignInThatIsNoOwnFunctionAtStageConfigNamingIt =
+	property.explore((source) => [source.draw(drawnGen), source.draw(signInFaultGen)] as const, {
+		needs: {},
+		situations: signInFaultKinds satisfies ReadonlyArray<Reached<SignInFaultKind>>,
+		check:
+			(_, c: Case<SignInFaultKind>) =>
+			([d, f]) =>
+				Effect.sync(() => {
+					c.note(f.kind)
+					signInRefusal(resolveConnection(withoutSignIn(d, f)), d.password)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "a sign-in that is no function of the block's own is refused at stage config, naming connection.signIn"
+		},
+		budget: { floor: 25, steered: 0 },
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/connection/config.ts",
+				original:
+					'			const given: unknown = Object.getOwnPropertyDescriptor(block, "signIn")?.value\n',
+				replacement: "\t\t\tconst given: unknown = block.signIn\n",
+				why: "An inherited sign-in or a getter's is read as the block's: the parse runs the getter, and admits a function the block does not hold."
 			}
 		]
 	})

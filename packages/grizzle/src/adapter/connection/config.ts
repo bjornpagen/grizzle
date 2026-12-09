@@ -9,6 +9,7 @@ import * as Str from "effect/String"
 import { tlsPolicy } from "#adapter/connection/tls-policy.ts"
 import { readHost } from "#adapter/engine.ts"
 import type { SettingFault, SettingRule } from "#adapter/errors/failures.ts"
+import type { LoginSignIn, MigrationConnectionConfig } from "#adapter/types/config.ts"
 import type { PgDriver, PgSocket, PgWebSocket } from "#adapter/types/driver.ts"
 import type {
 	ConnectionPassword,
@@ -103,9 +104,13 @@ export const faultAt = (where: SettingPath, key: string, rule: SettingRule): Set
 	rule
 })
 
-/** A migration connection's: its login role, a nonempty string, which the parse returns beside the connection. */
-export const roleSettings: BlockSettings<{ readonly role: string }> = {
-	settings: ["role"],
+/**
+ * A migration connection's: its login role, a nonempty string, which the parse returns beside the connection, and its
+ * logins' sign-in, a typed setting the block's read leaves unread (typedSettings), read once off the typed block by
+ * parseMigrationConnection.
+ */
+const roleSettings: BlockSettings<{ readonly role: string }> = {
+	settings: ["role", "signIn"],
 	parse: (plain, where) => {
 		const { role } = plain
 		return typeof role === "string" && role !== ""
@@ -113,6 +118,41 @@ export const roleSettings: BlockSettings<{ readonly role: string }> = {
 			: Result.fail(faultAt(where, "role", { kind: "nonemptyText" }))
 	}
 }
+
+/**
+ * Whether `value` is a login sign-in: a function, which migrate calls with a login's role and whose result it parses
+ * as the Effect of a SignIn (adapter/migrate/sign-in.ts), so every function a caller passes is one, as a closing pool's
+ * `attach` is (isAttach).
+ */
+const isLoginSignIn = (value: unknown): value is LoginSignIn => Predicate.isFunction(value)
+
+/**
+ * Where the migration identity connects, parsed (parseMigrationConnection): where it connects and as whom, and how each
+ * login of its installation signs in. The command line reads it from its configuration.
+ */
+export interface MigrationConnection extends ParsedConnection {
+	readonly role: string
+	readonly signIn: LoginSignIn
+}
+
+/**
+ * The migration connection `block`, parsed as every connection block is (parseConnection) with its role, and its
+ * `signIn` read once off the block, its own data property alone, so neither a getter nor an inherited value is read: a
+ * function (isLoginSignIn), or the setting refused. No refusal quotes a password.
+ */
+export const parseMigrationConnection = (
+	block: MigrationConnectionConfig,
+	where: SettingPath
+): Result.Result<MigrationConnection, SettingFault> =>
+	Result.flatMap(parseConnection(block, where, roleSettings), (parsed) => {
+		const refused = faultAt(where, "signIn", { kind: "function" })
+		return readHost(refused, () => {
+			const given: unknown = Object.getOwnPropertyDescriptor(block, "signIn")?.value
+			return isLoginSignIn(given)
+				? Result.succeed({ ...parsed, signIn: given })
+				: Result.fail(refused)
+		})
+	})
 
 /**
  * A served DbConfig's: its served login, pool bounds and verify. The parse returns the pool bounds, read once with the
@@ -137,7 +177,7 @@ export const liveSourceSettings: BlockSettings<Readonly<Record<string, never>>> 
  * The settings the block's read leaves unread, each read once off the typed block instead: the driver, a module whose
  * members may be getters; the password and the bearer token; the transport, read by its own read (readTransport), whose
  * `open`, a network transport's or a WebSocket's, is the caller's function; and a DbConfig's login value and its
- * verify, which the layer reads (pool/served.ts).
+ * verify, which the layer reads (pool/served.ts); and a migration connection's signIn (parseMigrationConnection).
  */
 const typedSettings: ReadonlySet<string> = new Set([
 	"driver",
@@ -145,7 +185,8 @@ const typedSettings: ReadonlySet<string> = new Set([
 	"bearer",
 	"transport",
 	"login",
-	"verify"
+	"verify",
+	"signIn"
 ])
 
 /**

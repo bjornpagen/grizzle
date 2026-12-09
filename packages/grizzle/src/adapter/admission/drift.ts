@@ -1734,7 +1734,7 @@ const inScratch = (
 
 /** The role of `of` `stem` past PostgreSQL's longest identifier under the installation's role prefix, as the
  * snapshot's refusal, IdentifierTooLong. */
-const roleTooLong = (
+export const roleTooLong = (
 	of: "login" | "role",
 	stem: string,
 	fault: InstalledRoleTooLong

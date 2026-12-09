@@ -14,6 +14,7 @@ import {
 } from "effect"
 import pgDriver from "pg"
 import type { ConnectRefusal } from "#adapter/errors/failures.ts"
+import { connectionSignIns, type InstallationSignIns } from "#adapter/migrate/session.ts"
 import type { DirectTlsTransport } from "#adapter/types/layer.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
@@ -24,7 +25,7 @@ import {
 	tlsMaterial,
 	unreachableConnection
 } from "#test/support/memory-tls.ts"
-import { parsedConnection } from "#test/support/pg.ts"
+import { loginSignIn, migratingConnection } from "#test/support/pg.ts"
 import type { BudgetedCluster } from "#test/support/substrate/budget.ts"
 import { upTo } from "#test/support/up-to.ts"
 
@@ -67,7 +68,8 @@ import { upTo } from "#test/support/up-to.ts"
  * reaches the server. The connections already open stay.
  *
  * One frontend message: its type byte; the statement it names for Parse, Bind and Close ("" for the unnamed one and for
- * every other type); the SQL text of a Parse or a simple Query ("" for every other type); and the parameter values a
+ * every other type); the SQL text of a Parse or a simple Query, or the data a CopyData carries, as UTF-8 ("" for every
+ * other type); and the parameter values a
  * Bind carries, in order, each a text-format value's UTF-8 text, a binary-format value's bytes as `\x` and their hex,
  * or null for SQL NULL (none for every other type). The untyped startup packet is "startup".
  */
@@ -79,13 +81,14 @@ export interface FrontendMessage {
 }
 
 /**
- * One backend message: its type byte, the transaction status of a ReadyForQuery, and the SQLSTATE of an ErrorResponse
- * (each "" for every other type).
+ * One backend message: its type byte, the transaction status of a ReadyForQuery, the SQLSTATE of an ErrorResponse, and
+ * what a NoticeResponse or an ErrorResponse said, every field's value (saidOf) (each "" for every other type).
  */
 interface BackendMessage {
 	readonly type: string
 	readonly status: string
 	readonly sqlstate: string
+	readonly said: string
 }
 
 /**
@@ -267,7 +270,28 @@ const statementText = (type: string, body: Buffer): string => {
 	if (type === "P") {
 		return cString(body, body.indexOf(0) + 1)
 	}
+	if (type === "d") {
+		return body.toString("utf8")
+	}
 	return ""
+}
+
+/**
+ * What a NoticeResponse or an ErrorResponse said (BackendMessage said): every field's value, its message, detail,
+ * context and the statement it quotes among them, joined by newlines; "" for every other type.
+ */
+const saidOf = (type: string, body: Buffer): string => {
+	if (type !== "N" && type !== "E") {
+		return ""
+	}
+	const values: Array<string> = []
+	let offset = 0
+	while (offset < body.length && body[offset] !== 0) {
+		const value = cString(body, offset + 1)
+		values.push(value)
+		offset += Buffer.byteLength(value) + 2
+	}
+	return Arr.join(values, "\n")
 }
 
 /** The simple Query texts of a window, in order: the BEGIN, COMMIT and ROLLBACK a flight frames its statements with. */
@@ -1004,7 +1028,8 @@ export const makeTap = (cluster: BudgetedCluster): Tap => {
 					message: {
 						type,
 						status: type === "Z" ? cString(body, 0) : "",
-						sqlstate: type === "E" ? errorCode(body) : ""
+						sqlstate: type === "E" ? errorCode(body) : "",
+						said: saidOf(type, body)
 					}
 				})
 				judge()
@@ -1136,9 +1161,14 @@ interface TapOptions {
 	readonly password: Redacted.Redacted
 }
 
-/** A tapped session: the one session its tap carries, gated by the tap's gates. */
+/**
+ * A tapped session: the one session its tap carries, gated by the tap's gates; and the sign-ins of an installation
+ * migrated over it (adapter/migrate/session.ts InstallationSignIns), every login by its password (pg.ts loginSignIn),
+ * whose copying session goes through the same tap, recorded in its log of later sessions (Tap.sessions).
+ */
 export interface Tapped extends Omit<Tap, "transport" | "flight" | "until"> {
 	readonly session: Session
+	readonly signIns: InstallationSignIns
 }
 
 /** An adapter session to the cluster through a tap that records its traffic, closed with the scope. */
@@ -1147,31 +1177,28 @@ export const tappedSession = (
 ): Effect.Effect<Tapped, ConnectRefusal, Scope.Scope> =>
 	Effect.suspend(() => {
 		const tap = makeTap(options.cluster)
-		return Effect.map(
-			connectSession({
-				...parsedConnection(
-					{
-						driver: pgDriver,
-						transport: tap.transport,
-						database: options.database,
-						password: () => Effect.succeed(options.password)
-					},
-					options.role
-				),
-				controls: servedSession
-			}),
-			(session) => ({
-				session,
-				mark: tap.mark,
-				since: tap.since,
-				sessions: tap.sessions,
-				notifications: tap.notifications,
-				startups: tap.startups,
-				cancels: tap.cancels,
-				cancelsEnded: tap.cancelsEnded,
-				gate: tap.gate,
-				sent: tap.sent,
-				unreachable: tap.unreachable
-			})
+		const connection = migratingConnection(
+			{
+				driver: pgDriver,
+				transport: tap.transport,
+				database: options.database,
+				password: () => Effect.succeed(options.password)
+			},
+			options.role,
+			loginSignIn(options.cluster)
 		)
+		return Effect.map(connectSession({ ...connection, controls: servedSession }), (session) => ({
+			session,
+			signIns: connectionSignIns(connection),
+			mark: tap.mark,
+			since: tap.since,
+			sessions: tap.sessions,
+			notifications: tap.notifications,
+			startups: tap.startups,
+			cancels: tap.cancels,
+			cancelsEnded: tap.cancelsEnded,
+			gate: tap.gate,
+			sent: tap.sent,
+			unreachable: tap.unreachable
+		}))
 	})

@@ -2,11 +2,13 @@ import { Array as Arr, Effect, Result, type Scope } from "effect"
 import {
 	type BatchFailure,
 	type CatalogRowRefused,
+	type ConnectRefusal,
 	ConnectionLost,
 	type DriverFailure,
 	type InputTooLarge,
 	type ServerError
 } from "#adapter/errors/failures.ts"
+import type { LoginSignIn } from "#adapter/types/config.ts"
 
 import {
 	ConnectRefused,
@@ -30,8 +32,13 @@ import {
 	type Uncommitting
 } from "#adapter/wire/batch.ts"
 
-import type { ParsedConnection, ParsedTransport } from "#adapter/connection/config.ts"
-import { connectSession, type Session } from "#adapter/wire/session.ts"
+import type { MigrationConnection, ParsedTransport } from "#adapter/connection/config.ts"
+import {
+	type CopyingSession,
+	connectCopying,
+	connectSession,
+	type Session
+} from "#adapter/wire/session.ts"
 import { type CatalogQuery, catalogRow, catalogRows } from "#adapter/wire/statement.ts"
 import { servedSession } from "#compiler/plan/migrate.ts"
 import type { InstallationNames } from "#compiler/plan/migration.ts"
@@ -88,6 +95,18 @@ export interface MigrationSession {
 	readonly transaction: (
 		statements: ReadonlyArray<StagedStatement>
 	) => Effect.Effect<void, BatchFailure | InputTooLarge>
+	/** How the installation's logins sign in, and the session their sign-in is set on (InstallationSignIns). */
+	readonly signIns: InstallationSignIns
+}
+
+/**
+ * How the installation's logins sign in: the connection's `signIn`, and a copying session of the migration identity's
+ * own, opened for the scope, the one that sets them (sign-in.ts applySignIns), since the COPY that carries a
+ * verifier cannot run on a pipelined session (wire/session.ts connectCopying).
+ */
+export interface InstallationSignIns {
+	readonly signIn: LoginSignIn
+	readonly copying: Effect.Effect<CopyingSession, ConnectRefusal, Scope.Scope>
 }
 
 /**
@@ -169,9 +188,11 @@ const fileTransaction: Transaction = {
 /** The migration identity's view of a session it holds for the scope, connected into `installation`'s database. */
 export const migrationSession = (
 	session: Session,
-	installation: InstallationNames
+	installation: InstallationNames,
+	signIns: InstallationSignIns
 ): MigrationSession => ({
 	installation,
+	signIns,
 	apart: (statements) => runApart(session, statements),
 	alongside: (apart, first, then, transaction) =>
 		runAlongside(session, apart, first, then, transaction),
@@ -185,13 +206,7 @@ export const migrationSession = (
 		)
 })
 
-/**
- * Where the migration identity connects: a connection parsed (connection/config.ts), and the role it logs in as. The
- * command line reads it from its configuration.
- */
-export interface MigrationConnection extends ParsedConnection {
-	readonly role: string
-}
+export type { MigrationConnection } from "#adapter/connection/config.ts"
 
 /** What a migration connection's installation names a statement's variables: its database, and its role space. */
 export const connectionInstallation = (connection: MigrationConnection): InstallationNames => ({
@@ -228,5 +243,12 @@ export const openMigrationSession = (
 					refusal
 				})
 			),
-		onSuccess: (session) => migrationSession(session, connectionInstallation(spec))
+		onSuccess: (session) =>
+			migrationSession(session, connectionInstallation(spec), connectionSignIns(spec))
 	})
+
+/** The sign-ins of a migration connection's installation: its `signIn`, and a copying session over it. */
+export const connectionSignIns = (spec: MigrationConnection): InstallationSignIns => ({
+	signIn: spec.signIn,
+	copying: connectCopying({ ...spec, controls: servedSession })
+})

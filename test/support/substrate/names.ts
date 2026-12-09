@@ -159,6 +159,3 @@ export const assertIdentifier = (name: string): void => {
 		)
 	}
 }
-
-/** A random password for a test role; SCRAM hashes it on the server (password_encryption). */
-export const randomPassword = (): string => randomHex(16)

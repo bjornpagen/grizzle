@@ -54,6 +54,7 @@ import {
 	RecordFailed,
 	ReplayRefused,
 	RoleUnread,
+	SignInUnplanned,
 	StackTooShallow,
 	StatementFailed,
 	type StatementFailure,
@@ -118,6 +119,14 @@ import {
 	proofsStage,
 	type StagedStatement
 } from "#adapter/migrate/session.ts"
+import {
+	applySignIns,
+	resolveSignIns,
+	type SignInFacts,
+	signInFactsOf,
+	signInFactsRead,
+	snapshotLogins
+} from "#adapter/migrate/sign-in.ts"
 import {
 	type ApartAnswer,
 	type BatchStatement,
@@ -502,6 +511,8 @@ export interface Checked extends ParsedTarget {
 	readonly proofs: ProofStatements
 	readonly lock: ApplyLock
 	readonly decoder: string | undefined
+	/** Every login its snapshot creates, by its role under the installation's role space (sign-in.ts snapshotLogins). */
+	readonly logins: ReadonlyArray<string>
 }
 
 export const checkTarget = (
@@ -512,13 +523,21 @@ export const checkTarget = (
 		Result.flatMap(statementsFor(parsed.schema), (statements) =>
 			toResult(proofStatements(parsed.schema)).pipe(
 				Result.mapError((error) => stopped(new LedgerUncompiled({ schema: parsed.schema, error }))),
-				Result.map((proofs) => ({
-					...parsed,
-					statements,
-					proofs,
-					lock: applyLock(parsed.schema),
-					decoder: decoderRole(parsed.snapshot, installation.roles)
-				}))
+				Result.flatMap((proofs) =>
+					snapshotLogins(parsed.snapshot, installation.roles).pipe(
+						Result.mapError((error) =>
+							stopped(new SignInUnplanned({ schema: parsed.schema, error }))
+						),
+						Result.map((logins) => ({
+							...parsed,
+							statements,
+							proofs,
+							lock: applyLock(parsed.schema),
+							decoder: decoderRole(parsed.snapshot, installation.roles),
+							logins
+						}))
+					)
+				)
 			)
 		)
 	)
@@ -570,11 +589,13 @@ const schemaReads = (checked: Checked): ReadonlyArray<BatchStatement> => {
 
 /**
  * The survey step's reads of the session, apart, before every schema's: its role, the server's settings and its loaded
- * libraries (sessionRead), then its role's own stored settings (admission/roles.ts ownSettingsQuery).
+ * libraries (sessionRead), then its role's own stored settings (admission/roles.ts ownSettingsQuery), then what the
+ * logins' sign-in reads of the server (sign-in.ts signInFactsRead).
  */
 const sessionReads: Arr.NonEmptyReadonlyArray<BatchStatement> = [
 	oneShotStatement(sessionRead.sql, []),
-	oneShotStatement(ownSettingsQuery.sql, [])
+	oneShotStatement(ownSettingsQuery.sql, []),
+	oneShotStatement(signInFactsRead.sql, [])
 ]
 
 /**
@@ -713,7 +734,11 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 	session: MigrationSession,
 	checked: ReadonlyArray<Checked>
 ): Effect.fn.Return<
-	{ readonly planned: ReadonlyArray<Planned>; readonly given: C.ReplicationGiven },
+	{
+		readonly planned: ReadonlyArray<Planned>
+		readonly given: C.ReplicationGiven
+		readonly signIn: SignInFacts
+	},
 	MigrateError,
 	Scope.Scope
 > {
@@ -771,6 +796,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 	if (Option.isSome(refused)) {
 		return yield* stopped(refused.value)
 	}
+	const signIn = yield* sentAnswer(answers, 2).pipe(signInFactsOf, Effect.fromResult)
 	const surveyed: Array<readonly [Checked, Standing]> = []
 	for (const [c, at] of schemas) {
 		surveyed.push([c, yield* Effect.fromResult(surveySchema(c, answers, at, user))])
@@ -811,7 +837,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 		planned.push(schemaPlan)
 	}
 	yield* lockTableHolds(planned, lockTable)
-	return { planned, given }
+	return { planned, given, signIn }
 })
 
 /** An apply's transaction by the locks it holds, as its folders state them (LockedTransaction). */
@@ -1636,19 +1662,26 @@ export const applyOnSession = Effect.fn("applyOnSession")(function* (
 }, Effect.scoped)
 
 /**
- * Applies every checked target on a session: plans every schema, then runs the plans in order, then checks every
- * schema's drift, recording each one's proofs once its check found no drift, under its apply lock.
+ * Applies every checked target on a session: plans every schema and resolves every login's sign-in (sign-in.ts), then
+ * runs the plans in order, then sets every login's sign-in, then gives the decoder logins their replication right, then
+ * checks every schema's drift, recording each one's proofs once its check found no drift, under its apply lock.
  */
 const applyChecked = Effect.fn("applyChecked")(function* (
 	session: MigrationSession,
 	checked: ReadonlyArray<Checked>
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError, Scope.Scope> {
-	const { planned, given } = yield* surveyAll(session, checked)
+	const { planned, given, signIn } = yield* surveyAll(session, checked)
+	const signIns = yield* resolveSignIns(
+		session,
+		Arr.flatMap(checked, (c) => c.logins),
+		signIn
+	)
 	const reports: Array<SchemaApplyReport> = []
 	for (const p of planned) {
 		const report = yield* runPlan(session, p)
 		reports.push(report)
 	}
+	yield* applySignIns(session, signIns)
 	for (const p of planned) {
 		yield* grantReplicationRight(session, p.checked.schema, p.checked.decoder, given)
 	}

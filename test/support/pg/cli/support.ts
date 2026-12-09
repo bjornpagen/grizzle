@@ -25,7 +25,8 @@ import { roleNameOf } from "#adapter/served/served.ts"
 import type {
 	GrizzleConfig,
 	Installations,
-	MigrationConnectionConfig
+	MigrationConnectionConfig,
+	LoginSignIn
 } from "#adapter/types/config.ts"
 import type { ConnectionPassword, ServedLogin, PasswordConnection } from "#adapter/types/layer.ts"
 import { type ConfigFile, resolveConfig } from "#cli/config.ts"
@@ -42,7 +43,13 @@ import { memberAt as clusterMemberAt } from "#test/support/cluster.ts"
 import { clusterPort, pgCluster, pgPin } from "#test/support/env.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { decodersIn, type SourcedLayer, servedSourcedLayer } from "#test/support/live-layer.ts"
-import { clusterConnection, clusterPool, type SqlError } from "#test/support/pg.ts"
+import {
+	clusterConnection,
+	clusterPool,
+	loginSignIn,
+	signsNoLogin,
+	type SqlError
+} from "#test/support/pg.ts"
 import { ledger, shop } from "#test/support/pg/cli/fixture.ts"
 import { hardenedNode } from "#test/support/process.ts"
 import { type BudgetedCluster, budgeted, connectionBudget } from "#test/support/substrate/budget.ts"
@@ -173,10 +180,14 @@ export const offlineConnection: PasswordConnection = {
 	password: () => Effect.succeed(Redacted.make(offlinePassword))
 }
 
-/** The migration identity's connection to no cluster, for a configuration no test migrates with. */
-export const offlineOwner: PasswordConnection & { readonly role: string } = {
+/** The migration identity's connection to no cluster, for a configuration no test migrates with: it signs no login in. */
+export const offlineOwner: PasswordConnection & {
+	readonly role: string
+	readonly signIn: LoginSignIn
+} = {
 	...offlineConnection,
-	role: pgCluster.owner
+	role: pgCluster.owner,
+	signIn: signsNoLogin
 }
 
 /**
@@ -203,7 +214,7 @@ const credentialsOf = (
 
 /**
  * The connection a spec describes: the cluster's (test/support/pg.ts clusterConnection) on its port, verifying its
- * CA, as the spec's role with its password.
+ * CA, as the spec's role with its password, every login signed in by its password (test/support/pg.ts loginSignIn).
  *
  * @internal
  */
@@ -213,7 +224,12 @@ export const connectionOf = (
 ): MigrationConnectionConfig => {
 	const { role, password } = credentialsOf(cluster, spec.as)
 	const base = clusterConnection(cluster, spec.database, password)
-	return { ...base, transport: { ...base.transport, port: spec.port }, role }
+	return {
+		...base,
+		transport: { ...base.transport, port: spec.port },
+		role,
+		signIn: loginSignIn(cluster)
+	}
 }
 
 /**

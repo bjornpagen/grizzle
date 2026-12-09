@@ -125,6 +125,7 @@ export const aStoredTablesStatementHoldsWhatTheLockModelCountsOfItAndNoMore = pr
 					const m = probingSession(
 						tapped.session,
 						{ database: sub.database, roles: { kind: "stems" } },
+						tapped.signIns,
 						ran
 					)
 					yield* m.transaction(

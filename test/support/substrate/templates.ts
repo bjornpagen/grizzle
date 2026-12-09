@@ -1,7 +1,6 @@
-import type { PgMember } from "@bjornpagen/testing/pg"
 import { ModuleClosure, type NeedFailed } from "@bjornpagen/testing/property"
 import { type DatabaseTemplate, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, Redacted, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import { pin } from "#pg/pin.ts"
@@ -89,13 +88,3 @@ export const templateDigest = (
 	Effect.map(identityText(template), (text) =>
 		Str.padStart(16, "0")(String(BigInt(`0x${Str.slice(0, 13)(sha256Hex(wellFormed(text)))}`)))
 	)
-
-/**
- * The password of a role a template's build makes a login (substrate.ts templateAllocations): the SHA-256, as hex, of
- * the member's owner password (its length, then itself) and the role's name, so only who holds the owner's password
- * derives it, and every worker that clones the template logs in as the role without the template keeping a credential.
- */
-export const templatePassword = (cluster: PgMember, role: string): string => {
-	const secret = Redacted.value(cluster.password)
-	return sha256Hex(wellFormed(`${secret.length}:${secret}${role}`))
-}

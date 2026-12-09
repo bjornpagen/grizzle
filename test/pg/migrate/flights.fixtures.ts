@@ -157,7 +157,7 @@ export const admittedAlone = (tapped: Tapped, m: MigrationSession, target: Migra
 		)
 		assert.deepEqual(
 			window.backend.at(-1),
-			{ type: "Z", status: "I", sqlstate: "" },
+			{ type: "Z", status: "I", sqlstate: "", said: "" },
 			"the drift check ends idle"
 		)
 	})

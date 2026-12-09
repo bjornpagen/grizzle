@@ -188,7 +188,12 @@ const offline: DbConnection = {
 	password: () => Effect.succeed(Redacted.make("offline"))
 }
 
-const owner: MigrationConnectionConfig = { ...offline, role: "bench_owner" }
+/** The migration identity of a configuration no bench migrates with: it signs no login in, and is never asked to. */
+const owner: MigrationConnectionConfig = {
+	...offline,
+	role: "bench_owner",
+	signIn: () => Effect.succeed({ kind: "peer" })
+}
 
 const pool: PoolBounds = { max: 1 }
 

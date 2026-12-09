@@ -21,11 +21,10 @@ import {
 import { loginBuilder as login } from "#compiler/schema/world.ts"
 import type { DeclaredContexts, RoleRelations } from "#compiler/types/schema/world.ts"
 import { soleWorldOf } from "#test/support/kernel/naming.ts"
-import type { SqlError } from "#test/support/pg.ts"
+import { loginPassword, type SqlError } from "#test/support/pg.ts"
 import { owning } from "#test/support/policy.ts"
 import type { SubstrateWorld } from "#test/support/substrate/session.ts"
 import { Substrate, type TemplateBinding } from "#test/support/substrate/substrate.ts"
-import { templatePassword } from "#test/support/substrate/templates.ts"
 
 /** A schema whose relations are reality's own: what a full role holds whole. */
 type Reality = AnySchema & {
@@ -293,7 +292,7 @@ export const templateOracleWorld = (
 	return {
 		login: {
 			role: sole.login,
-			password: Redacted.make(templatePassword(binding.cluster, sole.login))
+			password: Redacted.make(loginPassword(binding.cluster, sole.login))
 		},
 		role: sole.role,
 		installation: installation.names.schema

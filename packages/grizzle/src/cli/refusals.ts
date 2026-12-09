@@ -215,6 +215,12 @@ export const migrateFix: Readonly<Record<MigrateFix, string>> = {
 		"the connection was lost or the server ended the session, as the refusal says: once the server answers again, run the command again; the ledger tells what committed",
 	answer:
 		"grizzle could not read what the server or its driver answered: run the command again, and report it with this output if it is refused the same way",
+	credentials:
+		"fix the connection's signIn for the login it names: a password of printable ASCII from a secret it can read, iam on Amazon RDS, or peer; then run grizzle migrate again",
+	tracked:
+		"have a superuser set pg_stat_statements.track to top or none, or pg_stat_statements.track_utility off, so no server record keeps a login's verifier, then run grizzle migrate again",
+	signIn:
+		"every file committed; the server refused the logins' sign-in, as its message says (a privilege the migration identity lacks on the login it names): fix it, then run grizzle migrate again, which signs every login in again",
 	replication:
 		"have a superuser give the decoder login the REPLICATION attribute, or on Amazon RDS a membership in rds_replication, then run grizzle migrate again",
 	drift:

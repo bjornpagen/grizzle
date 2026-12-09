@@ -70,10 +70,11 @@ export const flights = property.exhaust(finite(historyGen), {
 						role: owner,
 						password: substrate.owner.password
 					})
-					const m = migrationSession(tapped.session, {
-						database: substrate.database,
-						roles: { kind: "stems" }
-					})
+					const m = migrationSession(
+						tapped.session,
+						{ database: substrate.database, roles: { kind: "stems" } },
+						tapped.signIns
+					)
 					const over = {
 						schema: atName(allocated),
 						logins: [],

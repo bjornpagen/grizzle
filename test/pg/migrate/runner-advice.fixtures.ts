@@ -94,6 +94,7 @@ export const keepingSent = (
 	sent: Array<ReadonlyArray<StagedStatement>>
 ): MigrationSession => ({
 	installation: m.installation,
+	signIns: m.signIns,
 	apart: m.apart,
 	alongside: m.alongside,
 	transaction: (statements) => {

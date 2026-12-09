@@ -8,5 +8,7 @@ export { defineConfig } from "#adapter/config/define.ts"
 export type {
 	GrizzleConfig,
 	Installations,
-	MigrationConnectionConfig
+	LoginSignIn,
+	MigrationConnectionConfig,
+	SignIn
 } from "#adapter/types/config.ts"

@@ -6,6 +6,7 @@ import type { MigrateError } from "#adapter/migrate/errors.ts"
 import { type FolderTexts, folderSource } from "#adapter/migrate/input.ts"
 import {
 	type MigrationSession,
+	type InstallationSignIns,
 	migrationSession,
 	type StagedStatement
 } from "#adapter/migrate/session.ts"
@@ -48,7 +49,13 @@ import { fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
 import { review } from "#test/support/migrate/review.ts"
 import type { OracleTable } from "#test/support/oracle/install/model.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
-import { type PgConnection, runAlone, type SqlError, wireSession } from "#test/support/pg.ts"
+import {
+	clusterSignIns,
+	type PgConnection,
+	runAlone,
+	type SqlError,
+	wireSession
+} from "#test/support/pg.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import { testSql } from "#test/support/sql.ts"
 import type { SubstrateShape } from "#test/support/substrate/substrate.ts"
@@ -181,6 +188,12 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 		case "ApplyBusy":
 		case "WalLevelMinimal":
 		case "DecoderUnreplicated":
+		case "SignInRefused":
+		case "SignInTracked":
+		case "SignInUnplanned":
+		case "SignInUnread":
+		case "SignInUnconnected":
+		case "SignInFailed":
 		case "LedgerUncompiled":
 		case "LedgerUnread":
 		case "LedgerDamaged":
@@ -239,10 +252,16 @@ const writesRecord = (at: KillPoint, staged: StagedStatement): boolean => {
  * The migration session of a deploy killed at `at`: as the runner sends the transaction holding that record, the
  * connection ends at once, failing it and whatever follows, as when the process running the runner dies.
  */
-const killedAt = (session: Session, at: KillPoint, database: string): MigrationSession => {
-	const inner = migrationSession(session, { database, roles: { kind: "stems" } })
+const killedAt = (
+	session: Session,
+	at: KillPoint,
+	database: string,
+	signIns: InstallationSignIns
+): MigrationSession => {
+	const inner = migrationSession(session, { database, roles: { kind: "stems" } }, signIns)
 	return {
 		installation: inner.installation,
+		signIns: inner.signIns,
 		apart: inner.apart,
 		alongside: inner.alongside,
 		transaction: (statements) =>
@@ -298,10 +317,15 @@ export const runFolders = (
 			const pid = yield* Effect.orDie(
 				runAlone(connection, oneShotStatement(testSql("SELECT pg_catalog.pg_backend_pid()"), []))
 			)
+			const signIns = clusterSignIns(substrate.cluster, substrate.database, owner.credentials)
 			const session =
 				end.kind === "runner"
-					? migrationSession(connection, { database: substrate.database, roles: { kind: "stems" } })
-					: killedAt(connection, end.at, substrate.database)
+					? migrationSession(
+							connection,
+							{ database: substrate.database, roles: { kind: "stems" } },
+							signIns
+						)
+					: killedAt(connection, end.at, substrate.database, signIns)
 			const ran = yield* Effect.result(
 				applyOnSession(session, [{ snapshot, folders: Arr.map(folders, folderSource) }])
 			)

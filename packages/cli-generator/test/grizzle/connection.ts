@@ -4,7 +4,7 @@
  */
 import net from "node:net"
 import type * as gRuntime from "@bjornpagen/grizzle/runtime"
-import type { Redacted } from "effect"
+import { Redacted } from "effect"
 import pg from "pg"
 
 /**
@@ -16,6 +16,14 @@ export interface Cluster {
 	readonly ca: string
 	readonly password: Redacted.Redacted
 }
+
+/**
+ * The password of a login of an installation, from the cluster's owner's password: the owner's password, then the role's
+ * name, so only who holds the owner's password knows it, and each login's differs from every other's. `grizzle migrate`
+ * sets it as the login's sign-in (grizzle.config.ts), and a twin's layers sign in with it (twins.ts).
+ */
+export const loginPasswordOf = (owner: Redacted.Redacted, role: string): Redacted.Redacted =>
+	Redacted.make(`${Redacted.value(owner)}:${role}`)
 
 /** The name the cluster's server certificate carries, which a connection verifies. */
 export const serverName = "localhost"

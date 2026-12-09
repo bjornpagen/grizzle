@@ -72,7 +72,8 @@ import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import { PropertyFailed } from "#test/support/oracle/runner.ts"
 import {
 	clusterConnection,
-	parsedConnection,
+	migratingConnection,
+	loginSignIn,
 	type PgConnection,
 	type SqlError
 } from "#test/support/pg.ts"
@@ -113,13 +114,14 @@ export const migrationConnection = (
 	substrate: SubstrateShape,
 	credentials: Credentials
 ): MigrationConnection =>
-	parsedConnection(
+	migratingConnection(
 		clusterConnection(
 			substrate.cluster,
 			substrate.database,
 			credentials.password.pipe(Redacted.value, Redacted.make)
 		),
-		credentials.role
+		credentials.role,
+		loginSignIn(substrate.cluster)
 	)
 
 /** A migration session as `credentials` in the substrate's database, verify-full against the substrate's cluster. */

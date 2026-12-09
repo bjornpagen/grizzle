@@ -126,8 +126,9 @@ export const aRefusedMigrateReportsWhatTheServerSaidForEveryReasonThatHoldsTheSe
 				},
 				{
 					file: "packages/grizzle/src/adapter/migrate/errors.ts",
-					original: '? { by: "server", error: reason.refusal.error }',
-					replacement: "? noServerReport",
+					original:
+						'\trefusal._tag === "StartupRefused" ? { by: "server", error: refusal.error } : noServerReport',
+					replacement: "\tnoServerReport",
 					why: "The server's refusal of the migration identity's startup (28P01, 3D000, 53300) reports nothing of what the server said beside the message."
 				},
 				{

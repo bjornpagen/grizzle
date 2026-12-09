@@ -1,5 +1,5 @@
 import { isAsciiDigits } from "@bjornpagen/grizzle-text/text"
-import { Array as Arr, Data, Formatter, Option, String as Str } from "effect"
+import { Array as Arr, Data, Formatter, Option, type Redacted, String as Str } from "effect"
 import type { DriftMismatch } from "#adapter/admission/drift.ts"
 import type { StoredSetting } from "#adapter/admission/roles.ts"
 import type { AdviceUnloaded } from "#adapter/errors/execution.ts"
@@ -67,7 +67,11 @@ import type { FolderRefusal, findMarkers, VariableFault } from "#compiler/plan/m
  * - `grizzle roles` and `grizzle uninstall`: `uninstall`, the installation's roles or schemas could not be read, or
  *   the transaction that drops them was refused and rolled back whole, as PostgreSQL refuses DROP ROLE while anything of
  *   another database depends on a role (2BP01, its DETAIL naming the database). Nothing was dropped.
- * - After every folder applied: `replication`, a live source's decoder login left with no replication right, which the
+ * - Before any folder runs, after the survey: `credentials`, a login's sign-in the configuration's `signIn` could not
+ *   give, or a server whose pg_stat_statements would record it (adapter/migrate/sign-in.ts). Nothing was written.
+ * - After every folder applied: `signIn`, the logins' sign-in refused and rolled back, so every login signs in as it did
+ *   before the apply;
+ *   `replication`, a live source's decoder login left with no replication right, which the
  *   migration identity could not give it, before any drift check ran; `drift`, the drift check of the catalog against
  *   the target snapshot
  *   (adapter/admission/drift.ts; edits are allowed, drift is not), with every mismatch; `unchecked`, a drift check
@@ -97,6 +101,8 @@ export type MigrateStage =
 	| "statement"
 	| "record"
 	| "commit"
+	| "credentials"
+	| "signIn"
 	| "replication"
 	| "drift"
 	| "unchecked"
@@ -129,6 +135,8 @@ const stageOutcome: { readonly [S in MigrateStage]: MigrateOutcome } = {
 	statement: "resumes",
 	record: "resumes",
 	commit: "resumes",
+	credentials: "nothingRan",
+	signIn: "noVerdict",
 	replication: "noVerdict",
 	drift: "drifted",
 	unchecked: "noVerdict",
@@ -164,6 +172,9 @@ export type MigrateFix =
 	| "commit"
 	| "connection"
 	| "answer"
+	| "credentials"
+	| "tracked"
+	| "signIn"
 	| "replication"
 	| "drift"
 	| "unchecked"
@@ -292,6 +303,10 @@ export type ServerReport =
 	| { readonly by: "none" }
 
 const noServerReport: ServerReport = Object.freeze({ by: "none" })
+
+/** What the server said refusing a session's startup, where it refused it (StartupRefused); nothing for any other refusal. */
+const startupReport = (refusal: ConnectRefusal): ServerReport =>
+	refusal._tag === "StartupRefused" ? { by: "server", error: refusal.error } : noServerReport
 
 const serverReport = (failure: StatementFailure): ServerReport => {
 	switch (failure._tag) {
@@ -683,6 +698,96 @@ export class DecoderUnreplicated extends Data.TaggedError("DecoderUnreplicated")
 }> {
 	override get message(): string {
 		return `the decoder login ${this.role} of ${this.schema} holds no replication right, and its grant failed: ${failureText(this.failure)}; as a superuser, run ALTER ROLE "${this.role}" REPLICATION; on Amazon RDS, as a member of rds_superuser, run GRANT rds_replication TO "${this.role}" WITH INHERIT TRUE, SET FALSE; then migrate again`
+	}
+}
+
+/**
+ * Why a login's sign-in (adapter/types/config.ts SignIn) could not be given, before any file ran: the configuration's
+ * `signIn` failed or died for the login (`credential`, its cause Redacted, as a password Effect's is), it yielded no
+ * SignIn (`notSignIn`), a password that is empty or not printable ASCII (`password`), or an IAM sign-in on a cluster
+ * that has no Amazon RDS rds_iam (`iamUnavailable`).
+ */
+export type SignInFault =
+	| { readonly kind: "credential"; readonly cause: Redacted.Redacted<unknown> }
+	| { readonly kind: "notSignIn" }
+	| { readonly kind: "password" }
+	| { readonly kind: "iamUnavailable" }
+
+/** What each sign-in fault says. */
+const signInFaultText = (fault: SignInFault): string => {
+	switch (fault.kind) {
+		case "credential":
+			return "the configuration's signIn Effect failed for it"
+		case "notSignIn":
+			return 'the configuration\'s signIn yielded no sign-in: one of { kind: "password", password }, { kind: "iam" } or { kind: "peer" }'
+		case "password":
+			return "its password is empty or not printable ASCII (U+0020 to U+007E), the one alphabet every client's SASLprep agrees on"
+		case "iamUnavailable":
+			return "it signs in by IAM, and the cluster has no rds_iam role: IAM sign-in is Amazon RDS's"
+	}
+}
+
+/** The login `role`'s sign-in could not be given (SignInFault); nothing ran. */
+export class SignInRefused extends Data.TaggedError("SignInRefused")<{
+	readonly role: string
+	readonly fault: SignInFault
+}> {
+	override get message(): string {
+		return `the login ${this.role} cannot be signed in: ${signInFaultText(this.fault)}`
+	}
+}
+
+/**
+ * The server's pg_stat_statements records nested utility statements' texts (pg_stat_statements.track = all, with
+ * track_utility on), so it would keep the text of the ALTER ROLE that sets a login's verifier; nothing ran.
+ */
+export class SignInTracked extends Data.TaggedError("SignInTracked") {
+	override get message(): string {
+		return "pg_stat_statements.track is all with track_utility on, so the server would record the statement that sets a login's SCRAM verifier: have a superuser set pg_stat_statements.track to top or none, or track_utility off, then run grizzle migrate again"
+	}
+}
+
+/**
+ * The logins of `schema`'s snapshot could not be signed in: a login's role passes PostgreSQL's longest identifier under
+ * the connection's role prefix; nothing ran.
+ */
+export class SignInUnplanned extends Data.TaggedError("SignInUnplanned")<{
+	readonly schema: string
+	readonly error: CompileError
+}> {
+	override get message(): string {
+		return `the logins of ${this.schema} could not be read for their sign-in: ${compileReasonText(this.error.reason)}`
+	}
+}
+
+/** What a sign-in reads of the server before any file runs (scram_iterations, rds_iam) could not be read. */
+export class SignInUnread extends Data.TaggedError("SignInUnread")<{
+	readonly failure: ReadFailure
+}> {
+	override get message(): string {
+		return `the server's scram_iterations and roles could not be read for the logins' sign-in: ${failureText(this.failure)}`
+	}
+}
+
+/** The session that sets the logins' sign-in, once every file committed, could not connect. */
+export class SignInUnconnected extends Data.TaggedError("SignInUnconnected")<{
+	readonly refusal: ConnectRefusal
+}> {
+	override get message(): string {
+		return `every file committed, and the session that signs the logins in could not connect: ${this.refusal.message}`
+	}
+}
+
+/**
+ * The transaction that sets the logins' sign-in, once every file committed, failed and rolled back: no login's sign-in
+ * changed, and its carrier went with it. The server's message names the login (`signing in <role>: ...`) and holds no
+ * verifier.
+ */
+export class SignInFailed extends Data.TaggedError("SignInFailed")<{
+	readonly failure: ServerError | ConnectionLost | DriverFailure
+}> {
+	override get message(): string {
+		return `every file committed, and the logins' sign-in was refused and rolled back: ${failureText(this.failure)}`
 	}
 }
 
@@ -1179,6 +1284,12 @@ export type MigrateReason =
 	| LockUnread
 	| ApplyBusy
 	| WalLevelMinimal
+	| SignInRefused
+	| SignInTracked
+	| SignInUnplanned
+	| SignInUnread
+	| SignInUnconnected
+	| SignInFailed
 	| DecoderUnreplicated
 	| LedgerUncompiled
 	| LedgerUnread
@@ -1219,6 +1330,12 @@ const stageOf: { readonly [Tag in MigrateReason["_tag"]]: MigrateStage } = {
 	LockUnread: "busy",
 	ApplyBusy: "busy",
 	WalLevelMinimal: "wal",
+	SignInRefused: "credentials",
+	SignInTracked: "credentials",
+	SignInUnplanned: "input",
+	SignInUnread: "credentials",
+	SignInUnconnected: "signIn",
+	SignInFailed: "signIn",
 	DecoderUnreplicated: "replication",
 	LedgerUncompiled: "ledger",
 	LedgerUnread: "ledger",
@@ -1307,6 +1424,7 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 		case "LockUnread":
 		case "LedgerUnread":
 		case "NamespaceUnread":
+		case "SignInUnread":
 			return failureFix(reason.failure, "read")
 		case "StatementFailed":
 		case "GuardedTableUnbracketed":
@@ -1320,6 +1438,16 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 			return failureFix(reason.failure, "record")
 		case "FileCommitLost":
 			return "commit"
+		case "SignInRefused":
+			return "credentials"
+		case "SignInTracked":
+			return "tracked"
+		case "SignInUnplanned":
+			return "compile"
+		case "SignInUnconnected":
+			return "connection"
+		case "SignInFailed":
+			return failureFix(reason.failure, "signIn")
 		case "DecoderUnreplicated":
 			return "replication"
 		case "Drifted":
@@ -1368,6 +1496,11 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "RoleUnread":
 			case "NamespaceUnread":
 			case "UninstallRefused":
+			case "SignInRefused":
+			case "SignInTracked":
+			case "SignInUnread":
+			case "SignInUnconnected":
+			case "SignInFailed":
 				return undefined
 			case "LockTableShort":
 			case "OwnerUnread":
@@ -1377,6 +1510,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "ApplyBusy":
 			case "WalLevelMinimal":
 			case "DecoderUnreplicated":
+			case "SignInUnplanned":
 			case "LedgerUncompiled":
 			case "LedgerUnread":
 			case "LedgerDamaged":
@@ -1460,6 +1594,12 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "ProofsUnrecorded":
 			case "NamespaceUnread":
 			case "UninstallRefused":
+			case "SignInRefused":
+			case "SignInTracked":
+			case "SignInUnplanned":
+			case "SignInUnread":
+			case "SignInUnconnected":
+			case "SignInFailed":
 				return directory
 		}
 	}
@@ -1489,11 +1629,12 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "NamespaceUnread":
 			case "UninstallRefused":
 			case "DecoderUnreplicated":
+			case "SignInUnread":
+			case "SignInFailed":
 				return serverReport(reason.failure)
 			case "ConnectRefused":
-				return reason.refusal._tag === "StartupRefused"
-					? { by: "server", error: reason.refusal.error }
-					: noServerReport
+			case "SignInUnconnected":
+				return startupReport(reason.refusal)
 			case "DriftUnchecked": {
 				const unchecked: DriftUnchecked = reason
 				return unchecked.server
@@ -1516,6 +1657,9 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "LossesUndecided":
 			case "FileCommitLost":
 			case "Drifted":
+			case "SignInRefused":
+			case "SignInTracked":
+			case "SignInUnplanned":
 				return noServerReport
 		}
 	}

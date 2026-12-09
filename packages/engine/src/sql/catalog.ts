@@ -348,6 +348,20 @@ export type DoStatement =
 			}>
 			readonly else: ReadonlyArray<DoStatement>
 	  }
+	| {
+			/**
+			 * BEGIN <body> EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION USING ERRCODE = SQLSTATE, MESSAGE = <doing> || ': ' ||
+			 * SQLERRM; END: the body's statements, any error of which is raised again with its code and its message alone. A
+			 * PL/pgSQL EXECUTE's error carries the text it ran in its CONTEXT (PostgreSQL 19 src/backend/executor/spi.c
+			 * _SPI_error_callback, `SQL statement "%s"`), which the server logs and sends; an error caught is neither logged
+			 * nor sent (src/backend/utils/error/elog.c: a caught error reaches no EmitErrorReport), and the one raised again
+			 * carries no text of the body's. So no error report of a sign-in carries the statement that set a login's
+			 * verifier (adapter/migrate/sign-in.ts).
+			 */
+			readonly kind: "concealing"
+			readonly doing: string
+			readonly body: NonEmptyReadonlyArray<DoStatement>
+	  }
 	| Extract<PlStatement, { readonly kind: "perform" | "raise" }>
 
 /** DO <block>: an anonymous PL/pgSQL block, dollar-quoted as a function body is. */
@@ -387,12 +401,174 @@ export interface Listen {
 	readonly channel: string
 }
 
+/**
+ * The temporary table a login sign-in carries its logins' SCRAM verifiers in (adapter/migrate/sign-in.ts), made in the
+ * sign-in's transaction and dropped at its end, committed or not: the verifiers reach it only as COPY data, which no
+ * statement text holds, and the sign-in's DO block reads each from it (signInBlock).
+ */
+export const signInCarrier: ObjectName = { schema: "pg_temp", name: "__sign_in" }
+
+/**
+ * A statement of a login sign-in's transaction beside its DO block (adapter/migrate/sign-in.ts): the carrier's CREATE
+ * (CREATE TABLE pg_temp.__sign_in (role text, verifier text) ON COMMIT DROP), and the COPY that fills it from the
+ * client (COPY pg_temp.__sign_in (role, verifier) FROM STDIN).
+ */
+export type SignInStatement =
+	| { readonly kind: "createSignInCarrier" }
+	| { readonly kind: "copySignIns" }
+
+/** The columns of the sign-in carrier, each text: a login's role, and the SCRAM verifier it signs in by. */
+export const signInColumns = ["role", "verifier"] as const
+
+/** How one login signs in, as its sign-in's DO block sets it (signInBlock); a password's verifier is the carrier's. */
+export interface SignInStep {
+	readonly role: string
+	readonly by: "password" | "iam" | "peer"
+}
+
+/** The variable the sign-in block reads a login's verifier into. */
+const verifierVariable = "verifier"
+
+/** The variable the sign-in block reads whether a login is a member of rds_iam into. */
+const memberVariable = "member"
+
+/**
+ * The statement a login signs in by, its role quoted as an identifier by format (`%I`), a password's verifier quoted as
+ * a literal (`%L`) from the variable it was read into: never text of the block's, so no statement the client sends
+ * holds it.
+ */
+const signInStatements: { readonly [B in SignInStep["by"]]: string } = {
+	password: "ALTER ROLE %I PASSWORD %L",
+	iam: "ALTER ROLE %I PASSWORD NULL",
+	peer: "ALTER ROLE %I PASSWORD NULL"
+}
+
+/** An EXECUTE of `statement` formatted over `args`. */
+const formatted = (statement: string, args: ReadonlyArray<Expr>): DoStatement => ({
+	kind: "execute",
+	command: {
+		kind: "formatted",
+		text: valueCall("format", [lit.text(statement, types.text), ...args])
+	},
+	into: undefined,
+	using: []
+})
+
+/** The read of whether the role `role` is a direct member of Amazon RDS's rds_iam into the block's variable. */
+const rdsIamMembership = (role: string): DoStatement => {
+	const m = from("pg_auth_members", "m")
+	const g = from("pg_roles", "g")
+	const r = from("pg_roles", "r")
+	return {
+		kind: "selectInto",
+		query: catalogCore(
+			[
+				exists(
+					query(
+						[bool(true)],
+						[
+							join(
+								join(m.item, g.item, eq(g.col("oid"), m.col("roleid"))),
+								r.item,
+								eq(r.col("oid"), m.col("member"))
+							)
+						],
+						and([
+							eq(g.col("rolname"), literal("rds_iam", "name")),
+							eq(r.col("rolname"), literal(role, "name"))
+						])
+					)
+				)
+			],
+			[],
+			undefined
+		),
+		into: [memberVariable]
+	}
+}
+
+/**
+ * What a login's sign-in does to its membership in rds_iam where the cluster has it, by how it signs in: an IAM login
+ * is granted it, WITH INHERIT TRUE, SET FALSE, the membership RDS signs in by IAM token alone; any other login leaves it,
+ * since RDS signs every member in by IAM token alone, whatever its password.
+ */
+const rdsIamStatements = (step: SignInStep): NonEmptyReadonlyArray<DoStatement> => {
+	const role = lit.text(step.role, types.text)
+	switch (step.by) {
+		case "iam":
+			return [formatted("GRANT rds_iam TO %I WITH INHERIT TRUE, SET FALSE", [role])]
+		case "password":
+		case "peer":
+			return [
+				rdsIamMembership(step.role),
+				{
+					kind: "if",
+					branches: [
+						{
+							condition: { kind: "plVar", name: memberVariable },
+							body: [formatted("REVOKE rds_iam FROM %I", [role])]
+						}
+					],
+					else: []
+				}
+			]
+	}
+}
+
+/** The read of the password login `role`'s verifier from the carrier into the block's variable. */
+const verifierRead = (role: string): DoStatement => {
+	const carrier = fromObject(signInCarrier, "s")
+	return {
+		kind: "selectInto",
+		query: catalogCore(
+			[carrier.col(signInColumns[1])],
+			[carrier.item],
+			eq(carrier.col(signInColumns[0]), text(role))
+		),
+		into: [verifierVariable]
+	}
+}
+
+/**
+ * The sign-in of one login (SignInStep), concealed (DoStatement `concealing`): a password's verifier read from the
+ * carrier and set, or an IAM or peer login's password cleared; then, where the cluster has rds_iam (`rdsIam`), its
+ * membership in it as it signs in (rdsIamStatements).
+ */
+const signInOf = (step: SignInStep, rdsIam: boolean): DoStatement => {
+	const role = lit.text(step.role, types.text)
+	const membership = rdsIam ? rdsIamStatements(step) : []
+	const set = formatted(
+		signInStatements[step.by],
+		step.by === "password" ? [role, { kind: "plVar", name: verifierVariable }] : [role]
+	)
+	const body: NonEmptyReadonlyArray<DoStatement> =
+		step.by === "password" ? [verifierRead(step.role), set, ...membership] : [set, ...membership]
+	return { kind: "concealing", doing: `signing in ${step.role}`, body }
+}
+
+/**
+ * The DO block that signs every login of `steps` in (signInOf), each in turn, in the transaction of the carrier its
+ * passwords' verifiers were copied into; `rdsIam` whether the cluster has Amazon RDS's rds_iam.
+ */
+export const signInBlock = (
+	steps: NonEmptyReadonlyArray<SignInStep>,
+	rdsIam: boolean
+): DoBlock => ({
+	kind: "do",
+	declare: [
+		{ name: verifierVariable, type: types.text },
+		{ name: memberVariable, type: types.boolean }
+	],
+	body: mapNonEmpty(steps, (step) => signInOf(step, rdsIam))
+})
+
 /** Every statement of the catalog language: what sql/emit.ts emitCatalog emits. */
 export type CatalogStatement =
 	| CatalogSelect
 	| SetClosedSearchPath
 	| DoBlock
 	| UninstallStatement
+	| SignInStatement
 	| Listen
 
 /** A pg_catalog type, not an array. */

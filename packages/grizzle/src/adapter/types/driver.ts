@@ -100,14 +100,15 @@ export interface PgWebSocket {
 }
 
 /**
- * How a session's client meets the wire: in pipeline mode, every session but one, its flights each written at once; or
- * as a replication connection, the live leader's (wire/session.ts connectReplication), a walsender of its database,
- * which reads one simple Query at a time and whose stream is a Submittable of grizzle's own, which pg 8.23 refuses on a
- * pipelined client ("Custom query classes such as pg-cursor and pg-query-stream are not supported in pipeline mode",
- * lib/client.js), so it is never pipelined.
+ * How a session's client meets the wire: in pipeline mode, every session but two, its flights each written at once; or
+ * one simple Query at a time, a copying owner's session (wire/session.ts connectCopying), whose COPY is a Submittable
+ * of grizzle's own, and the replication connection, the live leader's (wire/session.ts connectReplication), a walsender
+ * of its database whose stream is one too, each of which pg 8.23 refuses on a pipelined client ("Custom query classes
+ * such as pg-cursor and pg-query-stream are not supported in pipeline mode", lib/client.js).
  */
 export type PgWireMode =
 	| { readonly pipeline: true }
+	| { readonly pipeline: false }
 	| { readonly pipeline: false; readonly replication: "database" }
 
 /**

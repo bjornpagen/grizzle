@@ -58,6 +58,7 @@ import {
 	type Exchange,
 	exchanging,
 	freshDatabase,
+	loginPassword,
 	type PgConnection,
 	type RawAnswer,
 	SqlError,
@@ -71,7 +72,6 @@ import type { PsqlProcessError } from "#test/support/substrate/errors.ts"
 import {
 	defaultSchemaLabel,
 	ownerLoginName,
-	randomPassword,
 	roleName,
 	rolePrefix,
 	schemaNameOfLength,
@@ -92,11 +92,7 @@ import {
 	type RawSession,
 	type SubstrateWorld
 } from "#test/support/substrate/session.ts"
-import {
-	baseTemplate,
-	templateDigest,
-	templatePassword
-} from "#test/support/substrate/templates.ts"
+import { baseTemplate, templateDigest } from "#test/support/substrate/templates.ts"
 
 import { admittedConnections, superuserClient } from "#test/support/substrate/shared.ts"
 
@@ -598,18 +594,17 @@ const psqlWriter = (
 	)
 
 /**
- * How a substrate names and releases what it allocates: its schemas, its owner logins and its roles' passwords. A
- * case's substrate allocates per process (processAllocations): unique names, random passwords, each dropped when its
- * scope closes. A template's build allocates per template (templateAllocations): names and passwords every worker
- * derives from the template alone, and whatever the install still holds when it ends kept as the template's.
+ * How a substrate names and releases what it allocates: its schemas and its owner logins. A case's substrate allocates
+ * per process (processAllocations): unique names, each dropped when its scope closes. A template's build allocates per
+ * template (templateAllocations): names every worker derives from the template alone, and whatever the install still
+ * holds when it ends kept as the template's. Every role's password is its cluster's (pg.ts loginPassword), whichever
+ * allocates it, so `grizzle migrate`'s sign-in of a login (pg.ts loginSignIn) and the substrate's agree.
  */
 interface Allocations {
 	/** The schema name of the substrate's allocation number `n`, under `label`. */
 	readonly schema: (label: string, n: number) => string
 	/** The owner login's role of the substrate's allocation number `n` (SubstrateShape.ownerLogin). */
 	readonly ownerLogin: (n: number) => string
-	/** The password `role` is given as it becomes a login. */
-	readonly password: (role: string) => string
 	/** `drop`, which removes what `name` names, as the release of the allocation when the current scope closes. */
 	readonly released: (
 		name: string,
@@ -617,11 +612,10 @@ interface Allocations {
 	) => Effect.Effect<void, never, Scope.Scope>
 }
 
-/** A process's allocations: unique names (names.ts), random passwords, every one dropped when its scope closes. */
+/** A process's allocations: unique names (names.ts), every one dropped when its scope closes. */
 const processAllocations: Allocations = {
 	schema: uniqueSchemaName,
 	ownerLogin: ownerLoginName,
-	password: randomPassword,
 	released: (_name, drop) => Effect.addFinalizer(() => drop)
 }
 
@@ -661,7 +655,7 @@ const build = Effect.fnUntraced(function* (
 
 	const enableLogin = (role: string): Effect.Effect<Credentials, SqlError> =>
 		Effect.gen(function* () {
-			const password = names.password(role)
+			const password = loginPassword(cluster, role)
 			yield* admin.query(`ALTER ROLE ${quoteIdent(role)} PASSWORD ${quoteString(password)}`, [])
 			yield* admin.query(`GRANT ${quoteIdent(role)} TO CURRENT_USER WITH INHERIT TRUE`, [])
 			return { role, password: Redacted.make(password) }
@@ -800,7 +794,7 @@ const build = Effect.fnUntraced(function* (
 		Effect.gen(function* () {
 			const allocation = yield* nextAllocation
 			const name = names.ownerLogin(allocation)
-			const password = names.password(name)
+			const password = loginPassword(cluster, name)
 			const quoted = quoteIdent(name)
 			yield* names.released(
 				name,
@@ -1047,15 +1041,14 @@ const needFailedBy = <A, E, R>(need: string, effect: Effect.Effect<A, E, R>) =>
 
 /**
  * A template build's allocations (Allocations): every name the template's digest and a label (names.ts
- * templateSchemaName), the owner login's under the label `owner`, each login's password derived from the member's
- * owner password (templates.ts templatePassword), so a worker that never built the template derives them all. An
+ * templateSchemaName), the owner login's under the label `owner`, each login's password its cluster's (pg.ts
+ * loginPassword), so a worker that never built the template derives them all. An
  * allocation is released when its scope closes, as a process's is, unless `keep` kept it: `keep`, run as the install
  * ends, keeps every allocation the install still holds, which is the template's installation, and what the install
  * released on its way (a fresh install it compared with) is gone from the template.
  */
 const templateAllocations = (
-	digest: string,
-	cluster: BudgetedCluster
+	digest: string
 ): Effect.Effect<{ readonly allocations: Allocations; readonly keep: Effect.Effect<void> }> =>
 	Effect.map(
 		Effect.all([Ref.make(HashSet.empty<string>()), Ref.make(HashSet.empty<string>())]),
@@ -1063,7 +1056,6 @@ const templateAllocations = (
 			allocations: {
 				schema: (label) => templateSchemaName(digest, label),
 				ownerLogin: () => templateNames(digest).ownerLogin,
-				password: (role) => templatePassword(cluster, role),
 				released: (name, drop) =>
 					Effect.asVoid(
 						Effect.acquireRelease(Ref.update(live, HashSet.add(name)), () =>
@@ -1210,7 +1202,7 @@ export const installTemplate = <P, T, E1, E2>(
 						}),
 						failed
 					)
-					const { allocations, keep } = yield* templateAllocations(digest, cluster)
+					const { allocations, keep } = yield* templateAllocations(digest)
 					const spawning = yield* Layer.build(nodeSpawner)
 					const substrate = yield* build(cluster, target.name, admin, allocations).pipe(
 						Effect.provideContext(spawning),

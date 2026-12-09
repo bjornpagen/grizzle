@@ -106,10 +106,11 @@ export const lockTable = property.explore(lockSpace, {
 								role: owner,
 								password: substrate.owner.password
 							})
-							const m = migrationSession(tapped.session, {
-								database: substrate.database,
-								roles: { kind: "stems" }
-							})
+							const m = migrationSession(
+								tapped.session,
+								{ database: substrate.database, roles: { kind: "stems" } },
+								tapped.signIns
+							)
 							const over = {
 								schema: atName(allocated),
 								logins: [],
@@ -250,10 +251,11 @@ export const uninstallLockTable = property.exhaust(finite(int(0, 3)), {
 					role: substrate.owner.role,
 					password: substrate.owner.password
 				})
-				const m = migrationSession(tapped.session, {
-					database: substrate.database,
-					roles: { kind: "stems" }
-				})
+				const m = migrationSession(
+					tapped.session,
+					{ database: substrate.database, roles: { kind: "stems" } },
+					tapped.signIns
+				)
 				const [drafted] = draftChain(
 					[
 						{
@@ -352,10 +354,11 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 					role: substrate.owner.role,
 					password: substrate.owner.password
 				})
-				const m = migrationSession(tapped.session, {
-					database: substrate.database,
-					roles: { kind: "stems" }
-				})
+				const m = migrationSession(
+					tapped.session,
+					{ database: substrate.database, roles: { kind: "stems" } },
+					tapped.signIns
+				)
 				const over = {
 					schema: atName(allocated),
 					logins: [],

@@ -45,7 +45,11 @@ export const aFailedGrantOfTheDecodersReplicationRightCarriesItsFailure = proper
 						}
 					},
 					alongside: () => Effect.die("the grant sends no step alongside a transaction"),
-					transaction: () => Effect.die("the grant sends no transaction")
+					transaction: () => Effect.die("the grant sends no transaction"),
+					signIns: {
+						signIn: () => Effect.die("the grant signs no login in"),
+						copying: Effect.die("the grant opens no copying session")
+					}
 				}
 				const error = yield* Effect.flip(
 					grantReplicationRight(session, "s", "decoder", "attribute")

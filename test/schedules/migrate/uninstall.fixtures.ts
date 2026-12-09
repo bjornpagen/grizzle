@@ -28,13 +28,14 @@ type Actor = "migrate" | "uninstall"
 
 /**
  * The steps each command takes when nothing refuses it, each one flight (adapter/migrate/session.ts): the migrate's
- * survey, its files' transactions (the first install's drafted folder, uninstallRace's), its drift check's three
- * flights, the record of its proofs and the release of its apply lock; the uninstall's first step (its apply lock, the
+ * survey, its files' transactions (the first install's drafted folder, uninstallRace's), its logins' sign-in (one
+ * transaction on its copying session, adapter/migrate/sign-in.ts applySignIns), its drift check's three flights, the
+ * record of its proofs and the release of its apply lock; the uninstall's first step (its apply lock, the
  * cluster's roles and the publications), its read of the schemas, its transaction, which it sends only where the
  * installation holds something to drop, and the release of its lock. A case asserts that a command that ran unrefused
  * took exactly its steps, the uninstall at most, so the box stays every interleaving as the runner changes.
  */
-const stepsOf: { readonly [A in Actor]: number } = { migrate: 9, uninstall: 4 }
+const stepsOf: { readonly [A in Actor]: number } = { migrate: 10, uninstall: 4 }
 
 /**
  * An order of the two commands' steps, as the decisions a drawn schedule makes: at each step where both commands have
@@ -71,6 +72,12 @@ const gated = (m: MigrationSession, turns: Turns): MigrationSession => {
 	const turn = Effect.andThen(Queue.offer(turns.ready, "step"), Queue.take(turns.go))
 	return {
 		installation: m.installation,
+		signIns: {
+			signIn: m.signIns.signIn,
+			copying: Effect.map(m.signIns.copying, (copying) => ({
+				transaction: (steps) => Effect.andThen(turn, copying.transaction(steps))
+			}))
+		},
 		apart: (statements) => Effect.andThen(turn, m.apart(statements)),
 		alongside: (apart, first, then, transaction) =>
 			Effect.andThen(turn, m.alongside(apart, first, then, transaction)),

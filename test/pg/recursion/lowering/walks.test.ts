@@ -108,8 +108,8 @@ export const theWalksExampleThroughTheOptimizedLoweringEachWalksPlanHasOneRecurs
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: '\tout.line("BEGIN")',
-				replacement: "\t{}",
+				original: '\tout.line("BEGIN")\n\tconst statements = out.nested()',
+				replacement: "\t{}\n\tconst statements = out.nested()",
 				why: 'Operator mutant (statement) at packages/engine/src/sql/print.ts:1571 in plBlock: `out.line("BEGIN")` becomes `{}`; the property fails (lane CATCH, grizzle 0baff5d6).'
 			}
 		]
@@ -198,8 +198,8 @@ export const theWalksExampleThroughTheOptimizedLoweringDroppingTheHopCountDedupl
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: '\tout.line("BEGIN")',
-				replacement: "\t{}",
+				original: '\tout.line("BEGIN")\n\tconst statements = out.nested()',
+				replacement: "\t{}\n\tconst statements = out.nested()",
 				why: 'Operator mutant (statement) at packages/engine/src/sql/print.ts:1571 in plBlock: `out.line("BEGIN")` becomes `{}`; the property fails (lane CATCH, grizzle 0baff5d6).'
 			}
 		]

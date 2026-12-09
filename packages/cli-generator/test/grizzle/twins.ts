@@ -21,7 +21,6 @@ import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
 import * as gClient from "@bjornpagen/grizzle/client"
 import * as gHttp from "@bjornpagen/grizzle/http"
 import * as gRuntime from "@bjornpagen/grizzle/runtime"
-import { pgOwnerSession } from "@bjornpagen/testing/pg-session"
 import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import { type Database, Template } from "@bjornpagen/testing/resources"
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
@@ -59,7 +58,12 @@ import {
 	string,
 	struct
 } from "#runtime/read.ts"
-import { type Cluster, connectionTo, unboundedMillis } from "#test/grizzle/connection.ts"
+import {
+	type Cluster,
+	connectionTo,
+	loginPasswordOf,
+	unboundedMillis
+} from "#test/grizzle/connection.ts"
 import type config from "#test/grizzle/grizzle.config.ts"
 import type { Server } from "#test/grizzle/world.ts"
 import { cliNeedBudget } from "#test/support/budgets.ts"
@@ -223,20 +227,6 @@ const grizzle = (bin: string, command: string, env: Readonly<Record<string, stri
 		return yield* setupFailed(`grizzle ${command} exited ${run.exitCode}`)(`${stdout}${stderr}`)
 	})
 
-/**
- * The password of a login of an installation: the owner's password, then the role's name, so only who holds the
- * owner's password knows it, and each login's differs from every other's.
- */
-const passwordOf = (cluster: Cluster, role: string): Redacted.Redacted =>
-	Redacted.make(`${Redacted.value(cluster.password)}:${role}`)
-
-/** Runs `statement` as the cluster's owner in its own database on `member`. */
-const asOwner = (member: Database["member"], statement: string) =>
-	pgOwnerSession("eocg grizzle tier owner")(member, member.owner).pipe(
-		Effect.flatMap((session) => session.query(statement, [])),
-		Effect.scoped
-	)
-
 /** An empty database, a clone of the cluster's template, as a template: what each twin installs the login into itself. */
 const emptyDatabase = Template.database({
 	declaredIn: import.meta,
@@ -288,7 +278,8 @@ const pool = Object.freeze({ max: 2 })
 
 /**
  * One twin, for the worker's scope: a database of its own, the login installed in it by `grizzle migrate` from `draft`
- * under the clone's name as its role prefix, each login given its password, the login's layers built over it and its
+ * under the clone's name as its role prefix, which signs each login in by its password (grizzle.config.ts), the login's
+ * layers built over it and its
  * handler; uninstalled before its database is dropped.
  */
 const twinOf = (
@@ -321,24 +312,13 @@ const twinOf = (
 			EOCG_GRIZZLE_DATABASE: database.name,
 			EOCG_GRIZZLE_ROLE_PREFIX: rolePrefix
 		}
-		const server = gRuntime.roleNameOf(login, gRuntime.roleSpace(rolePrefix))
-		const decoder = gRuntime.roleNameOf(login.decoder, gRuntime.roleSpace(rolePrefix))
-		yield* Effect.acquireRelease(
-			Effect.gen(function* () {
-				yield* grizzle(bin, "migrate", env)
-				yield* asOwner(
-					database.member,
-					`ALTER ROLE "${server}" PASSWORD '${Redacted.value(passwordOf(cluster, server))}'`
-				)
-				yield* asOwner(
-					database.member,
-					`ALTER ROLE "${decoder}" PASSWORD '${Redacted.value(passwordOf(cluster, decoder))}'`
-				)
-			}),
-			() => Effect.orDie(grizzle(bin, "uninstall", env))
+		yield* Effect.acquireRelease(grizzle(bin, "migrate", env), () =>
+			Effect.orDie(grizzle(bin, "uninstall", env))
 		)
 		const connection = {
-			...connectionTo(cluster, database.name, (role) => Effect.succeed(passwordOf(cluster, role))),
+			...connectionTo(cluster, database.name, (role) =>
+				Effect.succeed(loginPasswordOf(cluster.password, role))
+			),
 			rolePrefix
 		}
 		const layers = yield* stepOf(

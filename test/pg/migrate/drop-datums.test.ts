@@ -83,6 +83,7 @@ export const aDropOfAnOutOfLineDatumHoldsWhatTheLockModelCounts = property.exhau
 					const m = probingSession(
 						tapped.session,
 						{ database: sub.database, roles: { kind: "stems" } },
+						tapped.signIns,
 						ran
 					)
 					yield* m.transaction(Arr.map(printed(createsOf(kind, schema), role), fileStatement))
@@ -200,6 +201,7 @@ export const aDropHoldsNoMoreObjectsThanTheLockModelCountsForIt = property.exhau
 					const m = probingSession(
 						tapped.session,
 						{ database: sub.database, roles: { kind: "stems" } },
+						tapped.signIns,
 						ran
 					)
 					yield* m.transaction(

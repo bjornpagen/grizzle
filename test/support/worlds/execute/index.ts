@@ -68,14 +68,13 @@ import { decodersIn, type SourcedLayer, servedSourcedLayer } from "#test/support
 import { fromEmpty, generate, noDeclarations } from "#test/support/migrate/kit.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
-import { clusterConnection, clusterPool, type SqlError } from "#test/support/pg.ts"
+import { clusterConnection, clusterPool, loginPassword, type SqlError } from "#test/support/pg.ts"
 import type { CatalogImage } from "#test/support/pg/migrate/support.ts"
 import { snapshotJson, snapshotValue } from "#test/support/snapshot-json.ts"
 import type { PsqlWriter } from "#test/support/substrate/psql.ts"
 import { installationGroup, replaceRows } from "#test/support/substrate/replace.ts"
 import type { Credentials } from "#test/support/substrate/session.ts"
 import { rolePsql, Substrate } from "#test/support/substrate/substrate.ts"
-import { templatePassword } from "#test/support/substrate/templates.ts"
 import { upTo } from "#test/support/up-to.ts"
 import { sessionCompileOptions } from "#test/support/worlds/execute/artifacts.ts"
 import {
@@ -1979,7 +1978,7 @@ export const realizeRace = (
 /**
  * The world of a planned installation already installed in the substrate's database, as a case over a clone of a
  * template's world has it (template.ts worldTemplate): every login's and decoder login's password the one the template
- * derived for it (templates.ts templatePassword), every login's pool `poolSize` connections at most, or the cluster
+ * derived for it (pg.ts loginPassword), every login's pool `poolSize` connections at most, or the cluster
  * pool's.
  */
 export const realizeInstalled = (
@@ -1990,6 +1989,6 @@ export const realizeInstalled = (
 	worldOver(
 		plan,
 		installed,
-		(role) => Effect.succeed(Redacted.make(templatePassword(installed.cluster, role))),
+		(role) => Effect.succeed(Redacted.make(loginPassword(installed.cluster, role))),
 		poolSize
 	)

@@ -32,6 +32,7 @@ export default g.defineConfig({
 		password: () =>
 			Config.Redacted("MIGRATION_PASSWORD").pipe(
 				Effect.mapError((cause) => new g.CredentialError({ cause }))
-			)
+			),
+		signIn: () => Effect.succeed({ kind: "peer" })
 	})
 })

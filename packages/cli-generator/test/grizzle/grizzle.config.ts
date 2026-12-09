@@ -2,7 +2,8 @@
  * The grizzle tier's configuration (twins.ts): the login of world.ts, drafted by `grizzle generate` into the migrations
  * directory EOCG_GRIZZLE_MIGRATIONS names (a twin's scratch directory), and installed by `grizzle migrate` into the
  * database EOCG_GRIZZLE_DATABASE names under the role prefix EOCG_GRIZZLE_ROLE_PREFIX, as the cluster's owner,
- * EOCG_GRIZZLE_ROLE, reached on EOCG_GRIZZLE_PORT with the CA EOCG_GRIZZLE_CA and the password EOCG_GRIZZLE_PASSWORD.
+ * EOCG_GRIZZLE_ROLE, reached on EOCG_GRIZZLE_PORT with the CA EOCG_GRIZZLE_CA and the password EOCG_GRIZZLE_PASSWORD,
+ * each login signed in by the password the owner's derives (connection.ts loginPasswordOf).
  * `grizzle generate` never runs the connection, so it reads none of the connection's variables, and `grizzle migrate`
  * and `grizzle uninstall` never import the installations (installations.ts).
  */
@@ -10,7 +11,7 @@ import net from "node:net"
 import * as g from "@bjornpagen/grizzle"
 import { Config, Effect } from "effect"
 import pg from "pg"
-import { serverName } from "#test/grizzle/connection.ts"
+import { loginPasswordOf, serverName } from "#test/grizzle/connection.ts"
 
 export default g.defineConfig({
 	installations: () => import("#test/grizzle/installations.ts"),
@@ -45,6 +46,16 @@ export default g.defineConfig({
 			password: () =>
 				Config.Redacted("EOCG_GRIZZLE_PASSWORD").pipe(
 					Effect.mapError((cause) => new g.CredentialError({ cause }))
+				),
+			signIn: (role: string) =>
+				Config.Redacted("EOCG_GRIZZLE_PASSWORD").pipe(
+					Effect.mapBoth({
+						onSuccess: (owner): g.SignIn => ({
+							kind: "password",
+							password: loginPasswordOf(owner, role)
+						}),
+						onFailure: (cause) => new g.CredentialError({ cause })
+					})
 				)
 		} as const
 	})

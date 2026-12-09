@@ -18,7 +18,7 @@ import { Array as Arr, Data, Effect, Redacted, type Result, String as Str } from
 import pgDriver from "pg"
 import { type StartupVariable } from "#adapter/connection/environment.ts"
 import type { MigrationConnection } from "#adapter/migrate/session.ts"
-import type { MigrationConnectionConfig } from "#adapter/types/config.ts"
+import type { LoginSignIn, MigrationConnectionConfig } from "#adapter/types/config.ts"
 import type { CliError, Said } from "#cli/errors.ts"
 import { refusedAt } from "#test/support/assert.ts"
 import { type VariableValue } from "#test/support/process-env.ts"
@@ -172,12 +172,15 @@ export const typedOf = (d: Drawn): MigrationConnectionConfig =>
 		d.transport.kind === "directTls" && d.transport.ca === "list" ? [caText, caText] : caText
 	)
 
+/** The sign-in of a drawn connection's logins, which the parse keeps as given and never calls. */
+const drawnSignIn: LoginSignIn = () => Effect.succeed({ kind: "peer" })
+
 /** The configuration's connection of a drawn one, over the network verifying against `ca`. */
 export const typedReading = (
 	d: Drawn,
 	ca: string | ReadonlyArray<string>
 ): MigrationConnectionConfig => {
-	const target = { driver: pgDriver, database: d.database, role: d.role }
+	const target = { driver: pgDriver, database: d.database, role: d.role, signIn: drawnSignIn }
 	const t = d.transport
 	switch (t.kind) {
 		case "directTls":
@@ -227,6 +230,7 @@ type TransportFields =
 /** The settings the agreement compares, and whether the driver's three classes are the given ones. */
 interface Fields {
 	readonly role: string
+	readonly signIn: boolean
 	readonly database: string
 	readonly driver: boolean
 	readonly transport: TransportFields
@@ -235,6 +239,7 @@ interface Fields {
 /** What a resolved connection must state of the configuration's: every setting, the password and functions as given. */
 export const fields = (c: MigrationConnection, given: MigrationConnectionConfig): Fields => ({
 	role: c.role,
+	signIn: c.signIn === given.signIn,
 	database: c.database,
 	driver:
 		c.driver.Client === given.driver.Client &&
@@ -277,6 +282,7 @@ const resolvedTransport = (
 /** What the configuration states, its CA as the bundle TLS is handed: one PEM text the bundle of it alone. */
 export const givenFields = (given: MigrationConnectionConfig): Fields => ({
 	role: given.role,
+	signIn: true,
 	database: given.database,
 	driver: true,
 	transport: givenTransport(given.transport)
@@ -394,6 +400,80 @@ export const roleRefusal = (
 		{ setting: reason.setting, rule: reason.rule },
 		{ setting: ["connection", "role"], rule: { kind: "nonemptyText" } },
 		"the role's refusal names connection.role as no nonempty string"
+	)
+	lacksText(reported(refused), password, "the refusal holds the password")
+}
+
+/**
+ * How a configuration's connection gets its logins' sign-in wrong, as JavaScript would hand it over: none at all, a value
+ * of another kind than a function, an inherited function, which is none of the block's own, or a getter, which the
+ * parse never runs.
+ */
+type SignInFault =
+	| { readonly kind: "no signIn" }
+	| { readonly kind: "a signIn of another kind"; readonly wild: Wild }
+	| { readonly kind: "an inherited signIn" }
+	| { readonly kind: "a signIn getter" }
+
+export type SignInFaultKind = SignInFault["kind"]
+
+export const signInFaultKinds: Arr.NonEmptyReadonlyArray<SignInFaultKind> = [
+	"no signIn",
+	"a signIn of another kind",
+	"an inherited signIn",
+	"a signIn getter"
+]
+
+/** The wild kinds that are no function: a sign-in of another kind than a function. */
+const unfunctional: Arr.NonEmptyReadonlyArray<WildKind> = [
+	"null",
+	"undefined",
+	"negative-zero",
+	"nan",
+	"infinity",
+	"bigint-for-number",
+	"number-for-bigint",
+	"symbol"
+]
+
+export const signInFaultGen: Gen<SignInFault> = oneOf<SignInFault>([
+	constant({ kind: "no signIn" }),
+	map(wild(unfunctional), (drawnWild) => ({ kind: "a signIn of another kind", wild: drawnWild })),
+	constant({ kind: "an inherited signIn" }),
+	constant({ kind: "a signIn getter" })
+])
+
+/** The configuration's connection of `d` with the sign-in fault `f`, as JavaScript would hand it over. */
+export const withoutSignIn = (d: Drawn, f: SignInFault): MigrationConnectionConfig => {
+	const typed = { ...typedOf(d) }
+	Reflect.deleteProperty(typed, "signIn")
+	switch (f.kind) {
+		case "no signIn":
+			return typed
+		case "a signIn of another kind":
+			return Object.assign(typed, { signIn: passed({ kind: "wild", wild: f.wild }) })
+		case "an inherited signIn":
+			Reflect.setPrototypeOf(typed, { signIn: drawnSignIn })
+			return typed
+		case "a signIn getter":
+			return Object.defineProperty(typed, "signIn", { enumerable: true, get: () => drawnSignIn })
+	}
+}
+
+/** The refusal of a sign-in fault: at stage config, naming connection.signIn as no function, the password unquoted. */
+export const signInRefusal = (
+	r: Result.Result<MigrationConnection, CliError>,
+	password: string
+): void => {
+	const refused = refusedAt(r, "stage", "config")
+	const reason = refused.reason
+	if (reason._tag !== "ConnectionRefused") {
+		return assert.fail(`the sign-in's refusal is a ConnectionRefused, not ${reason._tag}`)
+	}
+	assert.deepEqual(
+		{ setting: reason.setting, rule: reason.rule },
+		{ setting: ["connection", "signIn"], rule: { kind: "function" } },
+		"the sign-in's refusal names connection.signIn as no function"
 	)
 	lacksText(reported(refused), password, "the refusal holds the password")
 }

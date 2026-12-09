@@ -1,6 +1,6 @@
 import { Cause, Effect, Option, Result } from "effect"
 import type { FileSystem, Path } from "effect"
-import { parseConnection, roleSettings } from "#adapter/connection/config.ts"
+import { parseMigrationConnection } from "#adapter/connection/config.ts"
 import { startupVariableSet } from "#adapter/connection/environment.ts"
 import { ConnectionEnvironmentRefused } from "#adapter/errors/failures.ts"
 import type { MigrationConnection } from "#adapter/migrate/session.ts"
@@ -22,13 +22,14 @@ import { prefixPastBound } from "#compiler/plan/migrate.ts"
  * line reads no environment for it, no URL, no password variable and no CA file; the only variables it reads are the
  * two of the process environment pg would send at an owner's session's startup by itself (ownerEnvironment).
  *
- * The configuration's typed connection, parsed with its role: defineConfig typed it, and a configuration written in
- * JavaScript is checked here all the same (connection/config.ts roleSettings). No refusal quotes a password.
+ * The configuration's typed connection, parsed with its role and its logins' sign-in: defineConfig typed it, and a
+ * configuration written in JavaScript is checked here all the same (connection/config.ts parseMigrationConnection). No
+ * refusal quotes a password.
  */
 export const resolveConnection = (
 	typed: MigrationConnectionConfig
 ): Result.Result<MigrationConnection, CliError> =>
-	Result.mapError(parseConnection(typed, ["connection"], roleSettings), (fault) =>
+	Result.mapError(parseMigrationConnection(typed, ["connection"]), (fault) =>
 		cliError(new ConnectionRefused(fault))
 	)
 

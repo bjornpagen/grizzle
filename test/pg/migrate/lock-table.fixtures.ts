@@ -152,6 +152,7 @@ export const refusingTransaction = (
 	let armed = true
 	return {
 		installation: m.installation,
+		signIns: m.signIns,
 		apart: m.apart,
 		alongside: m.alongside,
 		transaction: (statements) => {
@@ -181,6 +182,7 @@ export const refusingAlongside = (
 	pick: (replay: ReplayRange) => number
 ): MigrationSession => ({
 	installation: m.installation,
+	signIns: m.signIns,
 	apart: m.apart,
 	transaction: m.transaction,
 	alongside: (apart, first, then, transaction) => {

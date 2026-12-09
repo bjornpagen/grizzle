@@ -14,9 +14,35 @@ The reference grizzle's source and tests cite by heading (test/unit/dev/referenc
 
 It owns the schema and the database, and has CREATEROLE to create the PostgreSQL roles of your logins and roles. It needs no superuser. A role without CREATE on the database fails the first migration with 42501 ("permission denied for database") at its first statement, the CREATE SCHEMA of the installed schema: the database's owner holds CREATE on it, and another role only where it is granted. A migration that creates `btree_gist`, a trusted extension, needs it too. It also holds `pg_signal_backend` (`GRANT pg_signal_backend TO <migration role>`, which a superuser gives, or a role holding it WITH ADMIN): a migration that drops a role first ends the sessions holding that role's temporary objects ([Deploying](#deploying)), and PostgreSQL lets a role end a session only where it holds the privileges of the session's login or pg_signal_backend's. Without it, such a migration fails with 42501 ("permission denied to terminate process") and rolls back, as it fails with 2BP01 when nothing ends them.
 
-- **A password for each login role**, which you set, or, for RDS IAM authentication, membership in `rds_iam`, and one for the installation's decoder login where a login serves a read: the role a reading login's served file names, `roleNameOf(WebServed.decoder, roleSpace(connection.rolePrefix))` (Connecting). Each connection authenticates with exactly the password its configuration names: node-postgres never reads `PGPASSWORD` or `~/.pgpass` for one. A connection over the server's Unix socket or a WebSocket takes none: `pg_hba.conf` authenticates it by the operating-system account the kernel names, the far end's over a WebSocket (Deploying).
+- **Each login's sign-in, which `grizzle migrate` sets**: the connection's `signIn`, a function of each login's PostgreSQL role (its decoder login's among them, `roleNameOf(WebServed.decoder, roleSpace(connection.rolePrefix))`), yields how it signs in: `{ kind: "password", password }`, a password of printable ASCII (U+0020 to U+007E), the one alphabet every client's SASLprep agrees on; `{ kind: "iam" }`, Amazon RDS's IAM authentication, a membership in `rds_iam` (WITH INHERIT TRUE, SET FALSE) and no password, refused where the cluster has no `rds_iam`; or `{ kind: "peer" }`, the operating-system account over the server's Unix socket or a WebSocket's far end, and no password. Every migrate sets every login's, nothing pending or not, so a rotated secret takes at the next migrate; it calls `signIn` for each login before any file runs, so a secret it cannot read refuses the apply with nothing run (stage `credentials`). No credential is ever text of a statement: migrate computes each password's SCRAM-SHA-256 verifier itself, at the server's `scram_iterations` under a fresh salt, and sends the verifier only as COPY data into a temporary table its transaction drops, which a DO block reads and sets nested and concealed (see [Login sign-in](#login-sign-in)). Each connection authenticates with exactly the password its configuration names: node-postgres never reads `PGPASSWORD` or `~/.pgpass` for one.
 - **TLS with verify-full**, the only mode over the network. Plaintext is refused. Over the server's Unix socket there is no TLS: PostgreSQL offers none there, and nothing crosses a network. Over a WebSocket the TLS is the `wss:` URL's, its runtime's, and no password is sent: the far end admits the caller, and the server signs the session in by the far end's operating-system account (Deploying).
 - **A direct connection.** PgBouncer is not supported.
+
+## Login sign-in
+
+`grizzle migrate` sets every login's sign-in after the apply's files commit and before its drift check, in one
+transaction on a session of its own: a temporary table, `pg_temp.__sign_in`, ON COMMIT DROP; COPY FROM STDIN of each
+password login's role and verifier; one DO block that sets each login's sign-in; COMMIT. The password never leaves the
+process, and the verifier is in no statement's text and no bound parameter, so neither reaches a server log line or a
+statement statistic:
+
+- ALTER ROLE takes no parameter, and a bound parameter of any statement is logged in full under `log_statement = all`,
+  `log_min_duration_statement` and the sampled logs (PostgreSQL 19 src/backend/tcop/postgres.c errdetail_params) unless
+  `log_parameter_max_length` is 0, a superuser's setting; auto_explain logs a planned statement's parameters; and
+  pg_stat_statements keeps a top-level ALTER ROLE's text verbatim. COPY data is no statement's text: nothing logs it.
+- The DO block reads each verifier into a variable and EXECUTEs the ALTER ROLE it formats, a nested statement, which
+  `log_statement`, the duration logs and pg_stat_statements at `track = top` never record. Each login's statements are
+  concealed: an error is raised again with its SQLSTATE and message alone, so the CONTEXT that quotes the nested text is
+  never logged or sent, and `log_min_error_statement` logs the DO's own text, which holds no verifier.
+- pg_stat_statements at `track = all` with `track_utility` on records nested statements' texts: migrate reads both
+  settings in its survey and refuses the apply before anything runs (`SignInTracked`, stage `credentials`).
+- The carrier is the transaction's: dropped at COMMIT, and rolled back with a failed transaction, its CREATE included.
+  A refused sign-in (`SignInFailed`, stage `signIn`) leaves every login signing in as it did; run migrate again once
+  the server's refusal is fixed.
+
+An IAM login is also granted `rds_iam`, and a password or peer login on a cluster that has `rds_iam` leaves it, since
+RDS signs every member of `rds_iam` in by IAM token alone. The migration identity needs ADMIN on every login, which it
+holds on each role its migrations create, and on `rds_iam` for an IAM login (RDS's master user holds it).
 
 ## Plan advice
 
@@ -52,6 +78,14 @@ export default g.defineConfig({
 		password: () =>
 			Config.Redacted("MIGRATION_PASSWORD").pipe(
 				Effect.mapError((cause) => new g.CredentialError({ cause }))
+			),
+		/** How each login signs in, which `grizzle migrate` sets: here, by a password of its own. */
+		signIn: (role) =>
+			Config.Redacted(`PASSWORD_${role}`).pipe(
+				Effect.mapBoth({
+					onSuccess: (password): g.SignIn => ({ kind: "password", password }),
+					onFailure: (cause) => new g.CredentialError({ cause })
+				})
 			)
 	}))
 })
@@ -82,8 +116,10 @@ Every setting is required, and nothing else is configurable:
   no cluster setting and no CA file, and run in CI where no cluster is reachable. Its password is a function of the
   role signed in as, `(role) => Effect<Redacted, CredentialError>`, called for each connection attempt; over the
   server's Unix socket (`transport: { kind: "unixSocket", directory, port }`) it takes none, and over a WebSocket
-  (`transport: { kind: "webSocket", url, open }`) none either. Its `rolePrefix`, which `DbLayer.make` takes too, is the
-  installation's own, optional: see "Two installations on one cluster" below.
+  (`transport: { kind: "webSocket", url, open }`) none either. Its `signIn`, `(role) => Effect<SignIn,
+  CredentialError>`, is how each login of the installation signs in, which `migrate` sets ([Login sign-in](#login-sign-in)).
+  Its `rolePrefix`, which `DbLayer.make` takes too, is the installation's own, optional: see "Two installations on one
+  cluster" below.
 
 grizzle reads no file you don't name and no environment variable for where to connect: the config reads its own
 credentials.
@@ -558,8 +594,9 @@ sessions have closed (Vercel's `attachDatabasePool`). grizzle depends on no plat
 
 **RDS with IAM authentication.** The password is a function of the role grizzle signs in as, returning an Effect
 that signs a token for that role at each connection attempt; `@aws-sdk/rds-signer` signs locally, without a network
-call, so one installation connection serves every login and the decoder login alike. Grant each login role
-`rds_iam` with `GRANT rds_iam TO <role> WITH INHERIT TRUE, SET FALSE`. `grizzle drift` judges what a login can do, not
+call, so one installation connection serves every login and the decoder login alike. Give each login `signIn` `{ kind:
+"iam" }`: `grizzle migrate` grants it `rds_iam` WITH INHERIT TRUE, SET FALSE and clears its password
+([Login sign-in](#login-sign-in)). `grizzle drift` judges what a login can do, not
 how its memberships are spelled: a membership beyond the login's roles is no drift when it carries SET FALSE and no
 ADMIN and the login's privileges on the installation stay exactly its own (USAGE on the schema, SELECT on the ledger).
 `rds_iam` holds nothing in the installation, so it is no drift; a membership that would hand the login any privilege or

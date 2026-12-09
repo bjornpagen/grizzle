@@ -112,6 +112,7 @@ export const aCompositeColumnsStatementHoldsWhatTheLockModelCountsOfItAndNoMore 
 					const m = probingSession(
 						tapped.session,
 						{ database: sub.database, roles: { kind: "stems" } },
+						tapped.signIns,
 						ran
 					)
 					yield* m.transaction(Arr.map(printed(installedOf(schema)), fileStatement))

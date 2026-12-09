@@ -111,6 +111,7 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 				const m = probingSession(
 					tapped.session,
 					{ database: sub.database, roles: { kind: "stems" } },
+					tapped.signIns,
 					ran
 				)
 				const a = { version: p.path.a, origins: p.origins.a }
@@ -641,6 +642,7 @@ export const aProbedRefusalStandsAtItsStatement = property.exhaust(
 					const m = probingSession(
 						tapped.session,
 						{ database: sub.database, roles: { kind: "stems" } },
+						tapped.signIns,
 						ran
 					)
 					const { staged, refused } = stagingOf(place)

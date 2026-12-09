@@ -1,13 +1,43 @@
-import type { Config, Effect, FileSystem, Path, PlatformError } from "effect"
+import type { Config, Effect, FileSystem, Path, PlatformError, Redacted } from "effect"
+import type { CredentialError } from "#adapter/errors/credential.ts"
 import type { DbConnection } from "#adapter/types/layer.ts"
 import type { AnyLogin, AnySchema } from "#compiler/plan/common.ts"
 
 /**
- * Where the migration identity connects: exactly a DbLayer's connection (its driver, transport, database and password;
- * no login, verify or pool: migrate opens one connection), with the migration identity's login role, which owns every
- * declared schema.
+ * How one login of an installation signs in to its cluster, which `grizzle migrate` sets on the login's role after every
+ * apply, so the cluster holds exactly the sign-in its configuration states:
+ *
+ * - `password`: by SCRAM-SHA-256 with `password`, printable ASCII (U+0020 to U+007E), the one alphabet over which
+ *   PostgreSQL's, libpq's and node-postgres's SASLprep agree, so every client that signs in with it computes the same
+ *   proof. migrate never sends it: it sends the SCRAM verifier it computes from it (adapter/migrate/sign-in.ts), and only
+ *   as COPY data, which no server log, statement statistic or plan log records;
+ * - `iam`: by Amazon RDS's IAM authentication: no password, and a membership in `rds_iam` (WITH INHERIT TRUE, SET FALSE),
+ *   refused on a cluster that has no such role;
+ * - `peer`: by the operating-system account the kernel names, over the server's Unix socket or a WebSocket's far end
+ *   (pg_hba.conf's `peer`): no password, and no membership in `rds_iam`.
  */
-export type MigrationConnectionConfig = DbConnection & { readonly role: string }
+export type SignIn =
+	| { readonly kind: "password"; readonly password: Redacted.Redacted }
+	| { readonly kind: "iam" }
+	| { readonly kind: "peer" }
+
+/**
+ * Every login's sign-in, a function of the login's PostgreSQL role as its installation names it (roleNameOf under the
+ * connection's rolePrefix, the installation's decoder login's among them), as a connection's password is a function of
+ * the role it signs in as (ConnectionPassword): migrate calls it once for each login of the snapshot it applies, before
+ * any file runs, so a secret it cannot read refuses the apply with nothing run.
+ */
+export type LoginSignIn = (role: string) => Effect.Effect<SignIn, CredentialError>
+
+/**
+ * Where the migration identity connects: exactly a DbLayer's connection (its driver, transport, database and password;
+ * no login, verify or pool: migrate opens its own sessions), with the migration identity's login role, which owns every
+ * declared schema, and how each login of the installation signs in (`signIn`), which migrate sets.
+ */
+export type MigrationConnectionConfig = DbConnection & {
+	readonly role: string
+	readonly signIn: LoginSignIn
+}
 
 /**
  * The module a configuration's `installations` imports: its schemas and its logins, two named exports, so the module that

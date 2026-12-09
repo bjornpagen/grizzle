@@ -61,7 +61,7 @@ import {
 	type RealInstallPlan
 } from "#test/support/oracle/install/real.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
-import { type SqlError, wireSession } from "#test/support/pg.ts"
+import { clusterSignIns, loginPassword, type SqlError, wireSession } from "#test/support/pg.ts"
 import { offlineOwner } from "#test/support/pg/cli/support.ts"
 import { type CatalogImage, catalogImage, sameImage } from "#test/support/pg/migrate/support.ts"
 import { schemaDescIn } from "#test/support/policy.ts"
@@ -76,7 +76,6 @@ import {
 	Substrate,
 	type SubstrateTemplate
 } from "#test/support/substrate/substrate.ts"
-import { templatePassword } from "#test/support/substrate/templates.ts"
 
 import { silentPhases } from "#compiler/core/phase.ts"
 import { templateNeedBudget } from "#test/support/budgets.ts"
@@ -300,7 +299,11 @@ export const migrateFolders = (
 				)
 		)
 		return yield* applyOnSession(
-			migrationSession(connection, { database, roles: { kind: "stems" } }),
+			migrationSession(
+				connection,
+				{ database, roles: { kind: "stems" } },
+				clusterSignIns(substrate.cluster, database, owner.credentials)
+			),
 			[{ snapshot, folders: Arr.map(folders, folderSource) }]
 		)
 	}).pipe(Effect.scoped)
@@ -340,7 +343,7 @@ const loginRoles = (
 /**
  * The credentials of every login role of a template's installation `plan` and of the decoder login its served files
  * `files` name, as a case over a clone of the template logs in (substrate.ts installTemplate): each role's password the
- * member's owner password derives (templates.ts templatePassword), as the template's build gave it.
+ * member's owner password derives (pg.ts loginPassword), as the template's build gave it.
  */
 const templateCredentials = (
 	binding: TemplateBinding,
@@ -351,7 +354,7 @@ const templateCredentials = (
 /** The credentials of `role`, a login of a template's installation (templateCredentials). */
 const templateLogin = (binding: TemplateBinding, role: string): Credentials => ({
 	role,
-	password: Redacted.make(templatePassword(binding.cluster, role))
+	password: Redacted.make(loginPassword(binding.cluster, role))
 })
 
 /**

@@ -194,6 +194,7 @@ export interface ControlTexts {
  */
 type Startup =
 	| { readonly kind: "owner" }
+	| { readonly kind: "copying" }
 	| { readonly kind: "login"; readonly options: string }
 	| { readonly kind: "replication" }
 
@@ -211,6 +212,7 @@ const startupOptionsOf = (
 		case "login":
 			return { options: startup.options }
 		case "owner":
+		case "copying":
 			return { options: controls.ownerStartup }
 		case "replication":
 			return {}
@@ -218,13 +220,22 @@ const startupOptionsOf = (
 }
 
 /**
- * The wire mode of a session of `startup` (types/driver.ts PgWireMode): a login's and an owner's pipelined; a
- * replication connection's a walsender of its database, never pipelined, since pg 8.23 refuses its stream, a
- * Submittable (replicationOf), on a pipelined client before a byte of START_REPLICATION is sent: a pipelined leader
- * makes the slot and never streams it.
+ * The wire mode of a session of `startup` (types/driver.ts PgWireMode): a login's and an owner's pipelined; a copying
+ * owner's (connectCopying) and a replication connection's never, since pg 8.23 refuses a Submittable on a pipelined
+ * client before a byte of its query is sent, a COPY's (copyingOf) and the stream's (replicationOf) alike: a pipelined
+ * leader makes the slot and never streams it. A replication connection's is a walsender of its database.
  */
-const wireModeOf = (startup: Startup): PgWireMode =>
-	startup.kind === "replication" ? { pipeline: false, replication: "database" } : { pipeline: true }
+const wireModeOf = (startup: Startup): PgWireMode => {
+	switch (startup.kind) {
+		case "login":
+		case "owner":
+			return { pipeline: true }
+		case "copying":
+			return { pipeline: false }
+		case "replication":
+			return { pipeline: false, replication: "database" }
+	}
+}
 
 /**
  * Where one session connects and as whom: the parsed connection (connection/config.ts ParsedConnection), its driver,
@@ -1800,6 +1811,141 @@ export const connectReplication = (
 			write === undefined
 				? Effect.fail(new DriverRefused({ said: "the driver's connection writes no CopyData" }))
 				: Effect.succeed(replicationOf(client, spec, write))
+	)
+}
+
+/**
+ * A step of a copying session's transaction (CopyingSession): a statement, sent alone as a simple Query and waited for
+ * to complete, its rows unread; or a COPY FROM STDIN, sent alone as one, whose data, `data`, is written as one CopyData
+ * and a CopyDone once the server answers CopyInResponse. COPY data is no statement's text: no setting of the server's
+ * logs it (PostgreSQL 19 src/backend/tcop/postgres.c logs a statement's text and its parameters, never the CopyData a
+ * COPY reads), and pg_stat_statements records the COPY's text alone.
+ */
+export type CopyingStep =
+	| { readonly kind: "statement"; readonly text: EmittedText }
+	| { readonly kind: "copy"; readonly text: EmittedText; readonly data: Uint8Array }
+
+/**
+ * An owner's session outside any pool, unpipelined, that runs one transaction of steps (CopyingStep): BEGIN at a
+ * snapshot per statement, each step in order, then COMMIT, each sent alone and waited for. A failure leaves the
+ * transaction as it stood, aborted or open, and the session is used no more: its scope closes it, and the server rolls
+ * the transaction back as its backend exits.
+ */
+export interface CopyingSession {
+	readonly transaction: (
+		steps: Arr.NonEmptyReadonlyArray<CopyingStep>
+	) => Effect.Effect<void, ReplicationFailure>
+}
+
+/**
+ * The writers of a COPY's data on a client's connection, pg 8.23's `sendCopyFromChunk` and `endCopyFrom`
+ * (lib/connection.js), which its types leave out: read once, checked and bound to the connection, the chunk handed over
+ * as a Buffer viewing its bytes (copyWriterOf); none where pg has no such members.
+ */
+const copyInOf = (
+	client: PgClient
+): { readonly chunk: (chunk: Uint8Array) => void; readonly done: () => void } | undefined => {
+	const chunk = copyWriterOf(client)
+	const connection: unknown = client.connection
+	if (chunk === undefined || !Predicate.hasProperty(connection, "endCopyFrom")) {
+		return undefined
+	}
+	const end: unknown = connection.endCopyFrom
+	return Predicate.isFunction(end)
+		? {
+				chunk,
+				done: () => {
+					Reflect.apply(end, connection, [])
+				}
+			}
+		: undefined
+}
+
+/**
+ * One COPY FROM STDIN on a copying session, sent alone as a simple Query, its data written once the server asks for it
+ * (`write`), complete at the ReadyForQuery that ends it; an ErrorResponse its refusal, the connection's end its loss.
+ * The COPY is pg's own Submittable, which pg makes the client's active query and hands the CopyInResponse.
+ */
+const copiedIn = (
+	client: PgClient,
+	spec: SessionSpec,
+	text: EmittedText,
+	write: (connection: unknown) => void
+): Effect.Effect<void, ReplicationFailure> =>
+	Effect.callback<void, ReplicationFailure>((resume) => {
+		const ignored = (): void => undefined
+		client.query({
+			submit: (connection) => {
+				connection.query(text)
+			},
+			handleCopyInResponse: write,
+			handleError: (error: unknown) => {
+				const answer = errorAnswer(spec.driver, error)
+				resume(
+					Effect.fail(
+						answer._tag === "result" || answer._tag === "unreadable"
+							? unexplained(client)
+							: replicationFailure(client, answer)
+					)
+				)
+			},
+			handleReadyForQuery: () => {
+				resume(Effect.void)
+			},
+			handleRowDescription: ignored,
+			handleDataRow: ignored,
+			handleCommandComplete: ignored,
+			handleEmptyQuery: ignored,
+			handlePortalSuspended: ignored,
+			handleCopyData: ignored
+		})
+	})
+
+/** A copying session over `client` (CopyingSession), its COPYs' data written by `copyIn`. */
+const copyingOf = (
+	client: PgClient,
+	spec: SessionSpec,
+	copyIn: { readonly chunk: (chunk: Uint8Array) => void; readonly done: () => void }
+): CopyingSession => {
+	const step = (s: CopyingStep): Effect.Effect<void, ReplicationFailure> => {
+		switch (s.kind) {
+			case "statement":
+				return Effect.asVoid(completed(client, spec, s.text))
+			case "copy":
+				return copiedIn(client, spec, s.text, () => {
+					copyIn.chunk(s.data)
+					copyIn.done()
+				})
+		}
+	}
+	return {
+		transaction: (steps) =>
+			Effect.forEach(
+				[
+					{ kind: "statement", text: spec.controls.begin.write } satisfies CopyingStep,
+					...steps,
+					{ kind: "statement", text: spec.controls.commit } satisfies CopyingStep
+				],
+				step,
+				{ discard: true }
+			)
+	}
+}
+
+/**
+ * A copying session (CopyingSession) outside any pool, an owner's, which starts under the owner's options, unpipelined
+ * (wireModeOf), closed with the scope (connectOne).
+ */
+export const connectCopying = (
+	given: Omit<SessionSpec, "startup">
+): Effect.Effect<CopyingSession, ConnectRefusal, Scope.Scope> => {
+	const spec: SessionSpec = { ...given, startup: { kind: "copying" } }
+	return Effect.flatMap(
+		connectOne(spec, (client) => ({ client, copyIn: copyInOf(client) })),
+		({ attached: { client, copyIn } }) =>
+			copyIn === undefined
+				? Effect.fail(new DriverRefused({ said: "the driver's connection writes no COPY data" }))
+				: Effect.succeed(copyingOf(client, spec, copyIn))
 	)
 }
 
