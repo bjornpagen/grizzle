@@ -143,7 +143,7 @@ export const callTerm = <
 	if (desc.volatility === "volatile") {
 		throw malformed(
 			label,
-			`an immutable or stable function, a term being a function of its operands; ${desc.name} is volatile, which Fn.rows calls`
+			`an immutable or stable function, a term being a function of its operands; ${desc.name} is volatile and returns a value, which only another function's body calls`
 		)
 	}
 	const exprs: Record<string, OpenExpr> = {}
@@ -151,7 +151,7 @@ export const callTerm = <
 		if (type.kind !== "value") {
 			throw malformed(
 				label,
-				`a function of value arguments; ${desc.name} takes ${functionTypeLabel(type)} at ${name}`
+				`a function of value arguments; ${desc.name} takes ${functionTypeLabel(type)} at ${name} and returns a value, which only another function's body calls`
 			)
 		}
 		exprs[name] = valueArgument(value, `${label} ${name}`)

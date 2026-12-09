@@ -7,7 +7,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * The declared-call program: the box of what a call of a declared function passes at an argument of a closed id, a
  * value argument of Kind's ids and a rows argument whose heading holds one, each argument form once, and the functions
  * a query calls none of, one that returns one row, one whose rows hold rows and one that takes one row, the value of a
- * function taking rows, which Fn.rows calls and Fn.call never, and the fields of a function's one row a query reads,
+ * function taking rows, which only another function's body calls, and the fields of a function's one row a query reads,
  * of rows of values alone and of an immutable or stable function, each typed by its heading; a function's declaration
  * by its null input, strict, called, unstated or of another spelling, read back as the null input its type carries,
  * and a strict function's value as a term; and a call's rows matched over a level of the rule's schema, over one above
@@ -213,10 +213,10 @@ const refusedBecause = (form: Form): string => {
 	switch (form) {
 		case "rows of a function of one row":
 		case "rows of a function whose rows hold rows":
-		case "a value of a function taking one row":
 			return "a query calls a function of values and rows of values alone"
+		case "a value of a function taking one row":
 		case "a value of a function taking rows":
-			return "a value argument: Fn.call calls a function of values alone, and Fn.rows one of rows"
+			return "an argument a query passes: a value, or rows of values to a function that returns rows; any other only another function's body passes"
 		case "a field of one row of a value":
 		case "a field of one row of one row":
 		case "a field of one row of rows that hold rows":
@@ -258,6 +258,7 @@ const refusedBecause = (form: Form): string => {
 
 /** The forms whose refusal is a named one (core/refusals.ts), its message the reason refusedBecause gives. */
 const named: ReadonlySet<Form> = new Set<Form>([
+	"a value of a function taking one row",
 	"a value of a function taking rows",
 	"rows over a level above the rule's schema",
 	"rows over a level beside the rule's schema",

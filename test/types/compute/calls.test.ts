@@ -56,9 +56,15 @@ export const calls = boxAgreement(finite(word(callsBox)), {
 		{
 			file: "packages/engine/src/types/compute/call.ts",
 			original:
-				'\t\t? Refusal<"a value argument: Fn.call calls a function of values alone, and Fn.rows one of rows">\n',
-			replacement: "\t\t? CallArgOf<Args[K]>\n",
+				"\treadonly [K in keyof Args]: Args[K] extends Rows<unknown> ? BodyArgument : CallArgOf<Args[K]>\n",
+			replacement: "\treadonly [K in keyof Args]: CallArgOf<Args[K]>\n",
 			why: "Fn.call passes rows at a function's argument of rows, as Fn.rows does, so the value of a function taking rows, which the builder refuses (a function of value arguments), typechecks and its directive is unused; the program fails."
+		},
+		{
+			file: "packages/engine/src/types/compute/call.ts",
+			original: "\t\t\t? Meets<D, S> | LiteralOf<H>\n\t\t\t: BodyArgument\n",
+			replacement: "\t\t\t? Meets<D, S> | LiteralOf<H>\n\t\t\t: never\n",
+			why: "An argument of one row is never, no refusal naming the rule: the value of a function taking one row is refused in no Refusal's words, where its directive names the refusal of an argument only another function's body passes; the program fails."
 		},
 		{
 			file: "packages/engine/src/types/compute/call.ts",

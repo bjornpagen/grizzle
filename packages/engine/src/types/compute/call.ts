@@ -30,16 +30,31 @@ import type { EmptyLevel, HighestLevel } from "#compiler/types/schema/schema.ts"
  */
 
 /**
+ * The refusal of an argument no query passes (query/build/call.ts sourceArgs, callTerm): a query passes a value, and
+ * rows of a heading of values to a function that returns rows; one row, rows whose heading holds rows or a row, and
+ * rows to a function that returns a value only another function's body passes.
+ */
+type BodyArgument =
+	Refusal<"an argument a query passes: a value, or rows of values to a function that returns rows; any other only another function's body passes">
+
+/** The fields of a heading that hold rows or a row, which no query's source holds. */
+type HeldRows<Fields> = {
+	[K in keyof Fields]: Fields[K] extends Rows<unknown> | Row<unknown> ? K : never
+}[keyof Fields]
+
+/**
  * What a call passes at an argument of declared type T: for a value of a field, a term that meets the field's domain or
- * a JavaScript value of its language, as a bind map binds a parameter; for rows of a heading, a query or a bound query
- * whose facts are the heading's.
+ * a JavaScript value of its language, as a bind map binds a parameter; for rows of a heading of values, a query or a
+ * bound query whose facts are the heading's; for any other, nothing a query passes (BodyArgument).
  */
 type CallArgOf<T> =
 	T extends Rows<infer Fields>
-		? Source<FactOfFields<Fields>>
+		? [HeldRows<Fields>] extends [never]
+			? Source<FactOfFields<Fields>>
+			: BodyArgument
 		: T extends Field<infer H, infer S, infer D, infer _F>
 			? Meets<D, S> | LiteralOf<H>
-			: never
+			: BodyArgument
 
 /** The arguments of a call of a function of arguments Args, each by its declared name, every one of them. */
 export type CallArgs<Args> = { readonly [K in keyof Args]: CallArgOf<Args[K]> }
@@ -47,13 +62,11 @@ export type CallArgs<Args> = { readonly [K in keyof Args]: CallArgOf<Args[K]> }
 /**
  * The arguments of a call of a function's value (Fn.call), each by its declared name, every one of them: a value at
  * each argument of a field's type, as CallArgs passes it, and none at an argument of rows, refused at its key, as
- * query/build/call.ts callTerm refuses it: a term is a function of its operands' values, and a function of rows Fn.rows
- * calls, a source a rule matches.
+ * query/build/call.ts callTerm refuses it: a term is a function of its operands' values, and no query calls a function
+ * that takes rows and returns a value, which only another function's body calls (BodyArgument).
  */
 export type ValueCallArgs<Args> = {
-	readonly [K in keyof Args]: Args[K] extends Rows<unknown>
-		? Refusal<"a value argument: Fn.call calls a function of values alone, and Fn.rows one of rows">
-		: CallArgOf<Args[K]>
+	readonly [K in keyof Args]: Args[K] extends Rows<unknown> ? BodyArgument : CallArgOf<Args[K]>
 }
 
 /**
