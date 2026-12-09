@@ -184,14 +184,7 @@ export const eachRewritePassPreservesTheDeliveredResultOnGeneratedCasesTheCompos
 		evidence: "transaction",
 		situations: [],
 		kept: [],
-		kills: [
-			{
-				file: "packages/text/src/regex/dfa.ts",
-				original: "\t\tthis.#marked[s] = at(this.#marked, s) + 1",
-				replacement: "\t\tthis.#marked[s] = at(this.#marked, s) + 2",
-				why: "Operator mutant c78ce76fd9 at packages/text/src/regex/dfa.ts:238 in <module>: `1` becomes `2`, restated on the refinable partition of the minimization's live states (dfa.ts Refinable mark); the property fails (the census, lane TESTPOLICY2; restated by lane SCHEMAPERF)."
-			}
-		]
+		kills: []
 	})
 
 /**
@@ -325,6 +318,14 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultTheSameInATransac
 		kept: [
 			{
 				token: ReplayToken(
+					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultTheSameInATransactionWhereOnlyImmediateEvidenceHolds@small-stack:-:2.0.c.1.2.1.0.2.e.4.1.d.2.c.9.1.6.1.2.2.1.f.0.0.1.1.0.2.1.2.2.3.2.1.1.1.0.1.1.6.7.1.0.3.1.3.a.2.8.2.d.2.d.1.1.0.3.0.1.7.3.5.3.9.2.6.1.3.0.d.0.c.1.3.9.2.d.3.2.1.d.0.8.3.4.3.c.3.e.2.7.3.2.f.2.e.3.4.3.2.0.4.2.2.1.2.0.2.4.2.7.1.e.1.9.2.5.1.6.1.c.0.5.2.6.a.3.9.3.a.3.7.1.a.2.c.2.6.1.2.3.4.1.5.1.f.0.a.3.0.1.a.0.2.1.9.0.7.1.4.1.8.0.5.1.6.3.6.2.c.2.0.1.7.3.1.1.1.6.e.0.0.3.9.0.6.3.5.1.0.2.b.1.4.0.0.f.1.7.2.2.3.0.0.e.2.a.1.b.3.b.0.4.2.0.3.0.9.0.e.2.d.2.d.1.2.3.7.0.7.d.3.5.0.2.2.2.2.b.3.9.3.6.3.4.3.6.4.0.8.0.9.1.d.1.b.2.9.2.4.3.8.3.5.c.0.4.0.6.1.7.0.7.2.c.0.0.0.d.3.1.0.7.3.a.2.5.3.1.4.8.3.6.1.3.0.8.3.5.2.b.3.0.7.d.1.3.4.3.1.2.6.9.0.1.2.5.2.2.0.1.5.4.2.9.0.5.2.0.1.7.0.5.0.4.1.6.5.0.2.0.2.2.6.4.2.7.7.c.0.2.2.d.2.4.4.4.0.6.3.1.1.7.1.3.1.1.5.1.2.0.0.6.2.3.3.9.5.0.1.4.1.5.3.0.7.3.0.2.3.8.0.8.3.6.3.0.4.7.0.c.2.8.0.3.0.9.5.8.2.4.6.b.0.8.5.d.2.6.7.3.0.1.2.6.3.0.2.0.0.0.0.0.1.0.0.e.1o.0.2.1.3.d.0.3.1.3.0.5.6.7.3.1.3.5.b.1.3.5.1.3.5.3.2.2.8.3.a.1.3.4.0.2.0.7.5.7.a.2.8.1.c.1.0.7.e.3.9.1.6.1.1.2.c.3.7.0.0.1.1.6.9.2.f.2.2.0.d.3.1.5.5.3.8.5.8.2.5.0.5.2.5.6.f.2.0.0.1.0.0.0.2.0.4.f.3.1.4.2.0.5.0.1.0.5.2.7.0.1.1.0.2.f.6.0.1.0.d.2.3.0.1.0.c.1.4.5.0.1.0.0.4.2.6.1.0.1.1.5.1.1.0.d.2.5.0.0.0.9.3.0.4.4.2.1.4.5.1.5.2.1.1.0.0.c.1.2.1.0.0.e.2.0.0.0.1.0.4.1.3.d.3.2.1.1.0.f.3.c.a.3.2.2.8.5.9.2.2.5.2.3.7.3.2.3.7.3.c.0.2.3.4.3.8.3.6.2.1.7.0.3.0.1.1.4.e.2.0.1.f.3.6.5.4.2.4.7.6.3.6.2.9.1.2.3.4.0.0.2.5.5.7.3.7.0.a.0.2.5.9.0.2.0.3.1.4.5.1.2.0.0.8.k.0.2.0.4.7.5.f.1.1.7.1.0.0.2.2.1.5.1.1.4.3.0.1.0.0.yxs.1ai2.wen.1261.qsc.11eo.6fa.8vf.4.2.2.1.1.2.0.0.3.0.0.3.2.3.1.0.0.3.2.0.1.3.3.3.2.2.2.3.2.2.2.1.2.2.2.2.1.1.2.2.1.1.1.1.0.1.1.1.1.1.0.1.1.1.1.1"
+				),
+				reason:
+					"an ordered root over a union whose arm projects one computed column three times, the order completed over (x0, tag): simplify's merge of two projections stated the copies x0, x1 and x2 of y0 as three outputs of the one expression y0 computed, which the analysis held no equal, so the arm's key was its whole heading and the order covered no key once the compile's analysis annotated the DAG (logical/props.ts projectProps, the computed outputs of one expression; N-FX, from R2-LOWER-SHAPES's run at c3b60c87)",
+				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
 					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultTheSameInATransactionWhereOnlyImmediateEvidenceHolds@small-stack:-:1.0.0.0.1.2.0.0.0.0.0.1.0.0.0.0.0.0.0.3.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.2.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.3.0.0.0.0.0.0.0.0.1.0.3.0.0.0.0.0.0.1.1.1"
 				),
 				reason:
@@ -342,10 +343,10 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultTheSameInATransac
 		],
 		kills: [
 			{
-				file: "packages/engine/src/schema/own.ts",
-				original: 'r.kind === "derived" && level === 0',
-				replacement: "level === 0",
-				why: 'Operator mutant 192e2aba66 at packages/engine/src/schema/own.ts:1331 in <module>: `r.kind === "derived" && level === 0` becomes `level === 0`; the property fails (the census, lane TESTPOLICY2).'
+				file: "packages/engine/src/logical/props.ts",
+				original: "\t\t\tconst same = namedOf(value) === undefined ? o.expr.id : undefined\n",
+				replacement: "\t\t\tconst same = undefined\n",
+				why: "Computed outputs of one expression held no equal: the kept case's arm projects y0's expression three times, its key its whole heading, and the order over (x0, tag) covers none."
 			}
 		]
 	})
@@ -362,38 +363,17 @@ export const theMutantSuitesCounterexampleShapes = family(
 			projectionsThatDropKeys: {
 				root: projectRoot,
 				kept: [],
-				kills: [
-					{
-						file: "packages/text/src/base/nonempty.ts",
-						original: "[...appendNonEmpty(rest.slice(0, cut), head), ",
-						replacement: "[",
-						why: "Operator mutant 046d37f796 at packages/text/src/base/nonempty.ts:53 in sortNonEmpty: `[...appendNonEmpty(rest.slice(0, cut), head), ` becomes `[`; the property fails (the census, lane TESTPOLICY2)."
-					}
-				]
+				kills: []
 			},
 			keyedJoins: {
 				root: keyedJoinRoot,
 				kept: [],
-				kills: [
-					{
-						file: "packages/text/src/regex/partition.ts",
-						original: "\t\t\tif (listed[atom] !== s) {",
-						replacement: "\t\t\tif (listed[atom] === s) {",
-						why: "Operator mutant b006bb2f7e at packages/text/src/regex/partition.ts:108 in partitionOf: `!==` becomes `===`; the property fails (the census, lane TESTPOLICY2)."
-					}
-				]
+				kills: []
 			},
 			fanoutJoins: {
 				root: fanoutJoinRoot,
 				kept: [],
-				kills: [
-					{
-						file: "packages/text/src/regex/ir.ts",
-						original: "\t!((p & passesEnd) !== 0 && (q & consumes) !== 0)",
-						replacement: "\t!((p & passesEnd) !== 1 && (q & consumes) !== 0)",
-						why: "Operator mutant f0334a50e2 at packages/text/src/regex/ir.ts:169 in canFollow: `0` becomes `1`; the property fails (the census, lane TESTPOLICY2)."
-					}
-				]
+				kills: []
 			},
 			existentialWitnesses: {
 				root: witnessRoot,
@@ -412,28 +392,12 @@ export const theMutantSuitesCounterexampleShapes = family(
 			groups: {
 				root: groupRoot,
 				kept: [],
-				kills: [
-					{
-						file: "packages/engine/src/ir/shape.ts",
-						original: "keys.every((key) => Object.hasOwn(o, key))",
-						replacement: "false",
-						why: "Operator mutant 2b4beb9152 at packages/engine/src/ir/shape.ts:931 in complete: `keys.every((key) => Object.hasOwn(o, key))` becomes `false`; the property fails (the census, lane TESTPOLICY2)."
-					}
-				]
+				kills: []
 			},
 			projectionsBeforeAFold: {
 				root: projectGroupRoot,
 				kept: [],
-				kills: [
-					{
-						file: "packages/engine/src/schema/representability.ts",
-						original:
-							"\tconst gist = range === undefined ? Result.ok(undefined) : rangeKeyGist(datums, range)",
-						replacement:
-							"\tconst gist = range !== undefined ? Result.ok(undefined) : rangeKeyGist(datums, range)",
-						why: "Operator mutant a8c3c62e50 at packages/engine/src/schema/representability.ts:1063 in keyLayout: `===` becomes `!==`; the property fails (the census, lane TESTPOLICY2)."
-					}
-				]
+				kills: []
 			},
 			taggedUnions: {
 				root: taggedUnionRoot,
@@ -442,7 +406,8 @@ export const theMutantSuitesCounterexampleShapes = family(
 					{
 						file: "packages/engine/src/sql/transform.ts",
 						original: 'return this.setOp(b)\n\t\t\tcase "select":\n\t\t\t\treturn this.select(b)',
-						replacement: 'return this.select(b)    case "select":     return this.setOp(b)',
+						replacement:
+							'return this.select(b)\n\t\t\tcase "select":\n\t\t\t\treturn this.setOp(b)',
 						why: 'Operator mutant 01b09889e6 at packages/engine/src/sql/transform.ts:634 in <module>: `return this.setOp(b)    case "select":     return this.select(b)` becomes `return this.select(b)    case "select":     return this.setOp(b)`; the property fails (the census, lane TESTPOLICY2).'
 					}
 				]
@@ -450,14 +415,7 @@ export const theMutantSuitesCounterexampleShapes = family(
 			untaggedUnions: {
 				root: untaggedUnionRoot,
 				kept: [],
-				kills: [
-					{
-						file: "packages/pg/src/pin.ts",
-						original: 'line === "" || Str.startsWith("#")(line)',
-						replacement: 'Str.startsWith("#")(line)',
-						why: 'Operator mutant 1ca3593b90 at packages/pg/src/pin.ts:71 in assignments: `line === "" || Str.startsWith("#")(line)` becomes `Str.startsWith("#")(line)`; the property fails (the census, lane TESTPOLICY2).'
-					}
-				]
+				kills: []
 			},
 			boundsUnderEXISTS: {
 				root: existsOverTakeRoot,

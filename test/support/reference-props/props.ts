@@ -3536,6 +3536,40 @@ const projectProps = (subject: Subject, node: ReadingOf<"ProjectSet">): Props =>
 			}
 		}
 	}
+	/**
+	 * Computed outputs of one expression are equal, by no step of the input: an expression is immutable or stable
+	 * (ir/expr.ts Volatility), a function of the row it reads, so two outputs computing it hold one value at every row,
+	 * as two copies of one column do (one named by a parameter or an outer column is paired above, and a literal is
+	 * none: a reader reads its value). A projection that composes another's copies of its computed column (simplify's
+	 * merge of two projections) states the copies as that one expression, and they stay one class.
+	 */
+	const computed = Map.groupBy(
+		node.out.flatMap((o, at) => {
+			const column = node.heading[at]
+			const value = valueAt(o.expr, new Set([inputId]))
+			const same = namedOf(value) === undefined ? o.expr.id : undefined
+			return reads.has(o.name) && column !== undefined && same !== undefined
+				? [{ name: o.name, type: column.type, same }]
+				: []
+		}),
+		(o) => o.same
+	)
+	for (const outputs of computed.values()) {
+		for (const [i, x] of outputs.entries()) {
+			for (const y of outputs.slice(i + 1)) {
+				if (sameScalarType(x.type, y.type)) {
+					const none = implication([], [])
+					equal.push({
+						a: x.name,
+						b: y.name,
+						by: "equalities",
+						there: projectionCloses([x.name], [y.name], none),
+						back: projectionCloses([y.name], [x.name], none)
+					})
+				}
+			}
+		}
+	}
 	const byClass = Map.groupBy(copyOf, ([, c]) => input.classes.get(c)?.[0] ?? c)
 	for (const copying of byClass.values()) {
 		for (const [i, [x, cx]] of copying.entries()) {
