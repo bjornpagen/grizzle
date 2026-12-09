@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main a3b6be7a: 234 fixed, 27 wrong, 125 open.
+the tables below read the last such line of each finding at main 18396020: 240 fixed, 28 wrong, 118 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -213,7 +213,7 @@ the tables below read the last such line of each finding at main a3b6be7a: 234 f
 | [theory-rest.6](theory-rest.6.md) | N-CHECKED-SCHEMA | 6 | 1 | 3 | 2 | 4 | 1 | 1 |
 | [write-plan.4](write-plan.4.md) | N-WRITE-PLAN | 7 | 2 | 5 | 0 | 7 | 0 | 0 |
 | [write-runtime.1](write-runtime.1.md) | N-WRITE-RUNTIME | 2 | 0 | 2 | 0 | 1 | 1 | 0 |
-| [write-runtime.4](write-runtime.4.md) | N-WRITE-RUNTIME | 7 | 4 | 2 | 1 | 0 | 0 | 7 |
+| [write-runtime.4](write-runtime.4.md) | N-WRITE-RUNTIME | 7 | 4 | 2 | 1 | 6 | 1 | 0 |
 
 ## Lanes
 
@@ -245,7 +245,7 @@ the tables below read the last such line of each finding at main a3b6be7a: 234 f
 | N-TEST-SUPPORT | tests-support.1-r2, tests-support.1-r3, tests-support.1, tests-support.4 | 34 | 34 | 0 | 0 |
 | N-THEORY | theory-rest.1 | 8 | 7 | 1 | 0 |
 | N-WRITE-PLAN | write-plan.4 | 7 | 7 | 0 | 0 |
-| N-WRITE-RUNTIME | write-runtime.1, write-runtime.4 | 9 | 1 | 1 | 7 |
+| N-WRITE-RUNTIME | write-runtime.1, write-runtime.4 | 9 | 7 | 2 | 0 |
 
 ## What we land (ACCEPTED and ADAPTED, in priority order)
 
@@ -348,7 +348,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [write-plan.4#1](write-plan.4.md) | Single-statement name counters floored at ownStatement, not the running start | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 3 | fixed d03d5e66 |
 | [write-plan.4#2](write-plan.4.md) | builtEnd re-implements singleStatement's write-part naming | ACCEPTED | S-WRITE | N-WRITE-PLAN | small | 3 | fixed d03d5e66 |
 | [write-runtime.1#2](write-runtime.1.md) | witnessEvaluation omits key generation expressions | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 3 | wrong |
-| [write-runtime.4#4](write-runtime.4.md) | writeRows rescans every row per part on the write hot path | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 3 | open |
+| [write-runtime.4#4](write-runtime.4.md) | writeRows rescans every row per part on the write hot path | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 3 | fixed ce4a2f5c |
 | [checker.1#4](checker.1.md) | QueryRead duplicates RootRole and splits the closed-import cache by read | ACCEPTED | S-LOWER | N-CHECKER | large | 3 | fixed 6ded7d6b |
 | [cligen.3#1](cligen.3.md) | Finding bag; buildRule keeps going after headersOf refuses | ACCEPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | fixed a37d2e6b |
 | [cligen.3#2](cligen.3.md) | $ref siblings ignored by flatten and requirementOf | ADAPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | fixed a2301e34 |
@@ -560,11 +560,11 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [write-plan.4#5](write-plan.4.md) | ridingSingle re-finds writes by relation string and parallel arrays | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 4 | fixed d03d5e66 |
 | [write-plan.4#6](write-plan.4.md) | Restated and checked WriteFrontend share one type | ACCEPTED | S-WRITE | N-WRITE-PLAN | small | 4 | fixed 7665ced0 |
 | [write-plan.4#7](write-plan.4.md) | actionEntryCheckOf defects on world kind and recomputes catalogs per check | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 4 | fixed 7665ced0 |
-| [write-runtime.4#1](write-runtime.4.md) | sentWhere answers always for a single step | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | open |
-| [write-runtime.4#2](write-runtime.4.md) | Carrier step states its stratum twice, with undefined for none | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | open |
-| [write-runtime.4#3](write-runtime.4.md) | Single step parts may be empty and repeat the stratum | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | open |
-| [write-runtime.4#6](write-runtime.4.md) | removedTag uses a ternary over the delete mode | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | open |
-| [write-runtime.4#7](write-runtime.4.md) | Action index, carrier names and read-back name left unbranded | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | open |
+| [write-runtime.4#1](write-runtime.4.md) | sentWhere answers always for a single step | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | fixed 54c30d18 |
+| [write-runtime.4#2](write-runtime.4.md) | Carrier step states its stratum twice, with undefined for none | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | fixed 7f068bce |
+| [write-runtime.4#3](write-runtime.4.md) | Single step parts may be empty and repeat the stratum | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | fixed 7f068bce |
+| [write-runtime.4#6](write-runtime.4.md) | removedTag uses a ternary over the delete mode | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | fixed ce4a2f5c |
+| [write-runtime.4#7](write-runtime.4.md) | Action index, carrier names and read-back name left unbranded | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | fixed 7f068bce |
 | [cligen.1#3](cligen.1.md) | Parameter classifiers recomputed in emit instead of on plan | ADAPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | open |
 | [cligen.1#4](cligen.1.md) | PlannedFlag.source stringly; parameterOf rescans instead of references | ADAPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | open |
 | [cligen.2#3](cligen.2.md) | emitCli re-derives emitApi's binding contract | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | open |
@@ -646,4 +646,4 @@ The lanes judge these too; status as above.
 | [theory-rest.1#8](theory-rest.1.md) | Widened PrimaryKeyLaw.law, #written thunk coupling, re-derived primary-key check | N-THEORY | wrong |
 | [theory-rest.6#4](theory-rest.6.md) | formsOf accepts canonical relations without encoding the stored precondition | N-CHECKED-SCHEMA | wrong |
 | [theory-rest.6#5](theory-rest.6.md) | unwrap(descText(d)) panics on unvalidated query input | N-CHECKED-SCHEMA | fixed with 298c320b |
-| [write-runtime.4#5](write-runtime.4.md) | byStratum rescans statements once per stratum | N-WRITE-RUNTIME | open |
+| [write-runtime.4#5](write-runtime.4.md) | byStratum rescans statements once per stratum | N-WRITE-RUNTIME | wrong |
