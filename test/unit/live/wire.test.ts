@@ -32,10 +32,16 @@ import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter } from "effect"
+import { Array as Arr, Effect, Exit, Formatter } from "effect"
 import { carriers } from "#compiler/ir/scalar.ts"
 import { sameValue } from "#compiler/live/key.ts"
-import { decodeScalar, encodeScalar, parseScalar, scalarSchema } from "#compiler/live/wire.ts"
+import {
+	decodeScalar,
+	encodeGiven,
+	encodeScalar,
+	parseScalar,
+	scalarSchema
+} from "#compiler/live/wire.ts"
 import { parseValue } from "#compiler/scalar/values/identity.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
@@ -49,6 +55,7 @@ import {
 	hostForm,
 	isFault,
 	nearCaseGen,
+	offValuesOf,
 	oneForm
 } from "#test/unit/live/wire.fixtures.ts"
 
@@ -138,6 +145,76 @@ export const theWiresOneTableEncodesEveryValueOfATypeToJSONItsSchemaAdmitsWhichT
 				original: "\t\tencode: (value) => Array.from(value, (x) => (x === 0 ? 0 : x)),",
 				replacement: "\t\tencode: (value) => Array.from(value, (x) => x),",
 				why: "A vector's -0 component is spelled as -0."
+			}
+		]
+	})
+
+/**
+ * A caller's value is read by its carrier's `given` and encoded as the server's encode writes it, and a value off the
+ * type's host values is refused as its fault, never thrown: a handle no spelling holds, a variant of other members,
+ * bytes over a detached buffer and a value of another host type.
+ *
+ * Budget: the codec property's, over its space (caseSpace), whose steered phase is one case per situation it aims at,
+ * and its floor.
+ */
+export const aCallersValueIsReadByItsCarriersGivenAndEncodedAsTheServersEncodeWritesItAndAValueOffTheTypeIsRefusedAsItsFaultNeverThrown =
+	property.explore(caseSpace, {
+		needs: {},
+		situations: [
+			...Arr.map(carriers, (carrier): Feature => `the carrier ${carrier}`),
+			"a caller's value its spelling's handles hold not",
+			"a caller's variant of other members than its arm's",
+			"a caller's bytes over a detached buffer",
+			"a caller's value of another host type"
+		] satisfies ReadonlyArray<Reached<Feature>>,
+		check: (_, notes: Case<Feature>) => (c) =>
+			Effect.gen(function* () {
+				notes.note(`the carrier ${c.spec.carrier}`)
+				assert.deepEqual(
+					encodeGiven(c.spec, c.value),
+					{ ok: true, value: encodeScalar(c.spec, c.value) },
+					`a caller's ${Formatter.format(c.value)} encodes as the server's encode writes it`
+				)
+				for (const off of offValuesOf(c.spec, c.value)) {
+					notes.note(off.feature)
+					const given = yield* Effect.exit(Effect.sync(() => encodeGiven(c.spec, off.value)))
+					assert.ok(
+						Exit.isSuccess(given),
+						`a caller's ${Formatter.format(off.value)} is refused, never thrown: ${Formatter.format(given)}`
+					)
+					assert.deepEqual(
+						Exit.isSuccess(given) ? given.value : undefined,
+						{ ok: false, error: off.fault },
+						`a caller's ${Formatter.format(off.value)} is refused as ${off.fault}`
+					)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the server's encode of the value, and the fault each value off the type's host values is"
+		},
+		budget: { floor: 375, steered: wireSituations.length },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/live/wire.ts",
+				original: "\t\t\t\t? handlesOf(Array.from<unknown>(value), spec.handles)\n",
+				replacement: "\t\t\t\t? Result.ok(new Set(Array.from(value).map(String)))\n",
+				why: "A set's given reads any texts as its handles, as its is check did: a handle outside its roster passes and its encode drops it, unheard."
+			},
+			{
+				file: "packages/engine/src/live/wire.ts",
+				original: "\tgiven: (value, spec) => variantOf(value, spec.arms, givenScalar)",
+				replacement:
+					'\tgiven: (value) => (isPlainRecord(value) && typeof value["tag"] === "string" ? Result.ok(value) : Result.err("json"))',
+				why: "A variant's given reads any tagged record, as its is check did: its encode meets a tag no arm holds and throws a defect."
+			},
+			{
+				file: "packages/engine/src/live/wire.ts",
+				original:
+					"\tvalue instanceof Uint8Array && value.buffer instanceof ArrayBuffer && !value.buffer.detached",
+				replacement: "\tvalue instanceof Uint8Array && value.buffer instanceof ArrayBuffer",
+				why: "Bytes over a detached buffer pass, as they did, and their encode's toBase64 throws."
 			}
 		]
 	})

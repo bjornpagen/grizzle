@@ -325,13 +325,6 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 				why: "A put's insert half reads a fact a concurrent transaction committed at its key after the put's deletion as the key law's conflict witness, so an edit of a note a direct writer is adding ends `refused` where it owes `transient`, PutTargetConflict; the class's assertion fails."
 			},
 			{
-				file: "packages/engine/src/live/codec.ts",
-				original:
-					"\t\tResult.mapError(encodeGiven(field.scalar, value), (kind) => ({ kind, at })),\n",
-				replacement: "\t\tResult.ok(encodeScalar(field.scalar, value)),\n",
-				why: "The client encodes a caller's value of another type than its scalar's host type by the server's trusting encode, so a fact of another type sent over HTTP dies \"grizzle internal invariant: a int4 host value to encode\" where the call owes its `input` CallError: this property's red on main (replay pg/live/errors:-:3.1.0.0.0), which 5401c9c70 fixed."
-			},
-			{
 				file: "packages/grizzle/src/adapter/reader/stream.ts",
 				original: "\tconst pending = [reset]\n",
 				replacement: "\toffer(reset)\n\tconst pending: Array<E> = []\n",

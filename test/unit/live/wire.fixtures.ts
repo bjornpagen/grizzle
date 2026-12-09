@@ -22,7 +22,7 @@ import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { int4Max } from "#compiler/core/canonical.ts"
 import { sha256Octets } from "#compiler/core/digest.ts"
 import { parseDeclaredName } from "#compiler/core/identity.ts"
-import { isList, isRecord } from "#compiler/core/record.ts"
+import { isList, isPlainRecord, isRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { int2Max, int2Min, int4Min, int8Max, int8Min } from "#compiler/ir/carriers.ts"
 import { codecOf, firstCodebook, variantLayout } from "#compiler/ir/codes.ts"
@@ -33,6 +33,7 @@ import {
 	gapsKeyword,
 	type SchemaGap,
 	schemaGaps,
+	type WireFaultKind,
 	type WireJson,
 	type WireScalar,
 	type WireSpec,
@@ -63,6 +64,10 @@ export type Feature =
 	| "a negative zero"
 	| "a JSON refused by schema and parse alike"
 	| "a JSON the schema admits and the parse refuses as a gap"
+	| "a caller's value its spelling's handles hold not"
+	| "a caller's variant of other members than its arm's"
+	| "a caller's bytes over a detached buffer"
+	| "a caller's value of another host type"
 
 /** The handles a roster of a drawn spec holds, in code order: distinct names. */
 const handlesGen: Gen<Arr.NonEmptyReadonlyArray<string>> = (source) => [
@@ -667,3 +672,92 @@ export const caseSpace: Steered<WireCase, Feature> = steeredAt(caseGen, {
 		return { kind: "bound", digits, scale: source.draw(int(0, -digits)) }
 	})
 })
+
+/** A handle no drawn roster holds (handlesGen's are h0 to h5). */
+const foreignHandle = "unheld"
+
+/** A caller's value off a spec's host values, with the fault the wire's `given` refuses it as and its feature. */
+export interface OffValue {
+	readonly value: unknown
+	readonly fault: WireFaultKind
+	readonly feature: Feature
+}
+
+/**
+ * The caller's values off `spec`'s host values that `value`, one of them, is a step from: a closed id's handle, a set
+ * holding, or a variant tagged by, a handle no roster holds; a variant holding a member its arm has not; bytes over a
+ * buffer made detached; and, of every carrier, a symbol, which is no host value of any.
+ */
+export const offValuesOf = (spec: WireScalar, value: unknown): ReadonlyArray<OffValue> => {
+	const other: OffValue = {
+		value: Symbol("off"),
+		fault: "json",
+		feature: "a caller's value of another host type"
+	}
+	switch (spec.carrier) {
+		case "code":
+			return [
+				{
+					value: foreignHandle,
+					fault: "handle",
+					feature: "a caller's value its spelling's handles hold not"
+				},
+				other
+			]
+		case "bits":
+			return [
+				{
+					value: new Set([...(value instanceof Set ? value : []), foreignHandle]),
+					fault: "handle",
+					feature: "a caller's value its spelling's handles hold not"
+				},
+				other
+			]
+		case "variant":
+			return [
+				{
+					value: { tag: foreignHandle },
+					fault: "handle",
+					feature: "a caller's value its spelling's handles hold not"
+				},
+				{
+					value: { ...(isPlainRecord(value) ? value : {}), [foreignHandle]: 0 },
+					fault: "members",
+					feature: "a caller's variant of other members than its arm's"
+				},
+				other
+			]
+		case "bytes":
+		case "sha256": {
+			const detached = new Uint8Array(
+				new ArrayBuffer(value instanceof Uint8Array ? value.length : 0)
+			)
+			detached.buffer.transfer()
+			return [
+				{ value: detached, fault: "json", feature: "a caller's bytes over a detached buffer" },
+				other
+			]
+		}
+		case "int2":
+		case "int4":
+		case "int8":
+		case "numeric":
+		case "float4":
+		case "float8":
+		case "money":
+		case "bool":
+		case "uuid":
+		case "date":
+		case "inet":
+		case "cidr":
+		case "text":
+		case "range4":
+		case "range8":
+		case "rangeDate":
+		case "vector":
+		case "tsvector":
+		case "exactInteger":
+		case "exactMoney":
+			return [other]
+	}
+}

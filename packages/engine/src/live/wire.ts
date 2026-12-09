@@ -5,9 +5,10 @@ import { RegexBuilder, type RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
 import { literal } from "@bjornpagen/grizzle-text/regex/words"
 /**
  * The JSON wire's spelling of every scalar grizzle serves, as one table over the carriers (`carrierWire`): for each, the
- * JSON Schema of its spellings, its `encode` (a host value the server holds to JSON), its `parse` (the server's exact
- * parse of a caller's JSON to the declared host type) and its `decode` (the client's trusting conversion of the server's
- * own JSON back to the host value). The four are one row, so a spelling, its schema and its readers cannot disagree.
+ * JSON Schema of its spellings, its `encode` (a host value of its type to JSON), its `parse` (the server's exact parse
+ * of a caller's JSON to the declared host type), its `decode` (the client's trusting conversion of the server's own
+ * JSON back to the host value) and its `given` (the client's reading of its caller's value as the host value it is,
+ * which its encode then writes). The five are one row, so a spelling, its schema and its readers cannot disagree.
  *
  * A JSON number is a value, and a JSON string a spelling: an integer of the int2 and int4 carriers and a float travel as
  * numbers, read by value; every other value as a string or a structure, read by the wire's grammar of it, whose every
@@ -31,6 +32,7 @@ import {
 import { sha256Octets } from "#compiler/core/digest.ts"
 import { isList, isPlainRecord } from "#compiler/core/record.ts"
 import { validateText } from "#compiler/core/text.ts"
+import { trusted } from "#compiler/core/trusted.ts"
 import {
 	belowPowerOfTen,
 	int2Max,
@@ -238,13 +240,18 @@ interface WireHost {
 	readonly variant: VariantValue
 }
 
-/** One carrier's row of the table: its schema, its encode, its exact parse, its trusting decode and its host check. */
+/**
+ * One carrier's row of the table: its schema; its encode, of a host value of its type; its exact parse; its trusting
+ * decode; and `given`, the client's reading of a value its caller gives, whose type nothing proved: the host value it
+ * is, or the fault it is refused as, never a throw, a value of another host type `json`, a handle no spelling holds
+ * `handle` and a variant's members other than its arm's `members`, so its encode reads a host value of its type alone.
+ */
 interface CarrierWire<C extends Carrier> {
 	readonly schema: (spec: WireSpec<C>) => WireSchema
 	readonly encode: (value: WireHost[C], spec: WireSpec<C>) => WireJson
 	readonly parse: (json: unknown, spec: WireSpec<C>) => Result.Result<WireHost[C], WireFaultKind>
 	readonly decode: (json: WireJson, spec: WireSpec<C>) => WireHost[C]
-	readonly is: (value: unknown) => value is WireHost[C]
+	readonly given: (value: unknown, spec: WireSpec<C>) => Result.Result<WireHost[C], WireFaultKind>
 }
 
 /** The table's type: one row per carrier, each over its own spec and host type. */
@@ -605,6 +612,19 @@ const trustedRange = <E>(json: WireJson, endpoint: (json: WireJson) => E): Range
 	})
 }
 
+/** A caller's value of the host type `is` reads, refused `json` where it is of another. */
+const hostOf =
+	<H>(is: (value: unknown) => value is H) =>
+	(value: unknown): Result.Result<H, WireFaultKind> =>
+		is(value) ? Result.ok(value) : Result.err("json")
+
+/**
+ * Whether a value is bytes as a caller holds them: a Uint8Array over an ArrayBuffer that is not detached, since a
+ * detached one reads as no bytes at all (scalar/values/bytes.ts checkBytes).
+ */
+const isHeldBytes = (value: unknown): value is Uint8Array<ArrayBuffer> =>
+	value instanceof Uint8Array && value.buffer instanceof ArrayBuffer && !value.buffer.detached
+
 const isNumber = (value: unknown): value is number => typeof value === "number"
 const isBigint = (value: unknown): value is bigint => typeof value === "bigint"
 const isString = (value: unknown): value is string => typeof value === "string"
@@ -626,7 +646,7 @@ const int4Wire: CarrierWire<"int4"> = {
 	encode: (value) => value,
 	parse: (json) => smallIntegerOf(json, int4Min, int4Max),
 	decode: (json) => trustedNumber(json),
-	is: isNumber
+	given: hostOf(isNumber)
 }
 
 const int8Range = (value: bigint): boolean => value >= int8Min && value <= int8Max
@@ -636,12 +656,46 @@ const dateWire: CarrierWire<"date"> = {
 	encode: (value) => value,
 	parse: dateOf,
 	decode: (json) => convertDate(trustedString(json)),
-	is: isCalendarDate
+	given: hostOf(isCalendarDate)
 }
 
 /** The arm of a variant's wire spec its handle tags, none for a handle no arm holds. */
 const wireArm = (arms: ReadonlyArray<WireArm>, tag: unknown): WireArm | undefined =>
 	typeof tag === "string" ? arms.find((arm) => arm.handle === tag) : undefined
+
+/**
+ * A variant's arm and its fields as a record spells them, one JSON object's or one caller's value's: the arm its `tag`
+ * names (`handle` where none does), its members exactly the tag and the arm's fields (`members`), each field read by
+ * `field`, which refuses it with its own fault; the value frozen, tagged by its arm's handle.
+ */
+const variantOf = (
+	record: unknown,
+	arms: ReadonlyArray<WireArm>,
+	field: (spec: WireScalar, value: unknown) => Result.Result<unknown, WireFaultKind>
+): Result.Result<VariantValue, WireFaultKind> => {
+	if (!isPlainRecord(record)) {
+		return Result.err("json")
+	}
+	const arm = wireArm(arms, record["tag"])
+	if (arm === undefined) {
+		return Result.err("handle")
+	}
+	if (Object.keys(record).length !== arm.fields.length + 1) {
+		return Result.err("members")
+	}
+	const value: Record<string, unknown> = { tag: arm.handle }
+	for (const f of arm.fields) {
+		if (!Object.hasOwn(record, f.name)) {
+			return Result.err("members")
+		}
+		const read = field(f.spec, record[f.name])
+		if (!read.ok) {
+			return read
+		}
+		value[f.name] = read.value
+	}
+	return Result.ok(Object.freeze({ ...value, tag: arm.handle }))
+}
 
 /** The arm a variant value's own tag names: a value the server holds or decodes names an arm of its spec. */
 const heldArm = (arms: ReadonlyArray<WireArm>, tag: string): WireArm => {
@@ -656,7 +710,8 @@ const heldArm = (arms: ReadonlyArray<WireArm>, tag: string): WireArm => {
  * A variant as the wire spells it: a JSON object of its arm's handle under `tag` and each of that arm's fields under
  * its name, in its own spelling; its schema one object schema per arm, its tag a constant. Its parse refuses JSON of no
  * object (`json`), a tag no arm holds (`handle`) and members other than the arm's own (`members`), and each field as
- * its own spelling refuses it.
+ * its own spelling refuses it; a caller's value is refused alike, each field as its own carrier's `given` refuses it
+ * (variantOf).
  */
 const variantWire: CarrierWire<"variant"> = {
 	schema: (spec) => ({
@@ -677,30 +732,7 @@ const variantWire: CarrierWire<"variant"> = {
 			...Object.fromEntries(arm.fields.map((f) => [f.name, encodeScalar(f.spec, value[f.name])]))
 		}
 	},
-	parse: (json, spec) => {
-		if (!isPlainRecord(json)) {
-			return Result.err("json")
-		}
-		const arm = wireArm(spec.arms, json["tag"])
-		if (arm === undefined) {
-			return Result.err("handle")
-		}
-		if (Object.keys(json).length !== arm.fields.length + 1) {
-			return Result.err("members")
-		}
-		const value: Record<string, unknown> = { tag: arm.handle }
-		for (const f of arm.fields) {
-			if (!Object.hasOwn(json, f.name)) {
-				return Result.err("members")
-			}
-			const field = parseScalar(f.spec, json[f.name])
-			if (!field.ok) {
-				return field
-			}
-			value[f.name] = field.value
-		}
-		return Result.ok(Object.freeze({ ...value, tag: arm.handle }))
-	},
+	parse: (json, spec) => variantOf(json, spec.arms, parseScalar),
 	decode: (json, spec) => {
 		const record = trustedRecord(json)
 		const tag = trustedString(record["tag"] ?? null)
@@ -711,7 +743,7 @@ const variantWire: CarrierWire<"variant"> = {
 		}
 		return Object.freeze({ ...value, tag })
 	},
-	is: (value): value is VariantValue => isPlainRecord(value) && typeof value["tag"] === "string"
+	given: (value, spec) => variantOf(value, spec.arms, givenScalar)
 }
 
 /**
@@ -724,7 +756,7 @@ const carrierWire: CarrierWires = {
 		encode: (value) => value,
 		parse: (json) => smallIntegerOf(json, int2Min, int2Max),
 		decode: (json) => trustedNumber(json),
-		is: isNumber
+		given: hostOf(isNumber)
 	},
 	int4: int4Wire,
 	int8: {
@@ -732,7 +764,7 @@ const carrierWire: CarrierWires = {
 		encode: (value) => value.toString(),
 		parse: (json) => bigIntegerOf(json, int8Range),
 		decode: (json) => BigInt(trustedString(json)),
-		is: isBigint
+		given: hostOf(isBigint)
 	},
 	numeric: {
 		schema: (spec) => {
@@ -745,28 +777,28 @@ const carrierWire: CarrierWires = {
 		encode: (value) => value.toString(),
 		parse: (json, spec) => numericOf(json, spec.numeric),
 		decode: (json) => Numeric.fromOutput(trustedString(json)),
-		is: isDecimal
+		given: hostOf(isDecimal)
 	},
 	float4: {
 		schema: () => floatSchema(binary32Greatest, ["binary32"]),
 		encode: floatJson,
 		parse: realOf,
 		decode: trustedFloat,
-		is: isNumber
+		given: hostOf(isNumber)
 	},
 	float8: {
 		schema: () => floatSchema(Number.MAX_VALUE, []),
 		encode: floatJson,
 		parse: floatOf,
 		decode: trustedFloat,
-		is: isNumber
+		given: hostOf(isNumber)
 	},
 	money: {
 		schema: () => spelled(amounts(int8Min, int8Max, moneyFractionDigits)),
 		encode: (value) => value.toString(),
 		parse: (json) => moneyOf(json, undefined),
 		decode: (json) => Money.fromOutput(trustedString(json)),
-		is: isMoney
+		given: hostOf(isMoney)
 	},
 	bool: {
 		schema: () => ({ type: "boolean" }),
@@ -778,7 +810,7 @@ const carrierWire: CarrierWires = {
 			}
 			return json
 		},
-		is: (value): value is boolean => typeof value === "boolean"
+		given: hostOf((value): value is boolean => typeof value === "boolean")
 	},
 	uuid: {
 		schema: () => ({ ...spelled(uuidSpelling(uuidGroups)), format: "uuid" }),
@@ -791,7 +823,7 @@ const carrierWire: CarrierWires = {
 			return uuid.ok ? uuid : Result.err("spelling")
 		},
 		decode: trustedString,
-		is: isString
+		given: hostOf(isString)
 	},
 	date: dateWire,
 	inet: {
@@ -805,7 +837,7 @@ const carrierWire: CarrierWires = {
 			return inet.ok ? inet : Result.err("network")
 		},
 		decode: (json) => convertInet(trustedString(json)),
-		is: (value): value is Inet => typeof value === "string" && isInetText(value)
+		given: hostOf((value): value is Inet => typeof value === "string" && isInetText(value))
 	},
 	cidr: {
 		schema: () => withGaps({ type: "string" }, ["network"]),
@@ -818,7 +850,7 @@ const carrierWire: CarrierWires = {
 			return cidr.ok ? cidr : Result.err("network")
 		},
 		decode: (json) => convertCidr(trustedString(json)),
-		is: (value): value is Cidr => typeof value === "string" && isCidrText(value)
+		given: hostOf((value): value is Cidr => typeof value === "string" && isCidrText(value))
 	},
 	text: {
 		schema: () => spelled(admittedTexts),
@@ -830,15 +862,14 @@ const carrierWire: CarrierWires = {
 			return validateText(json).ok ? Result.ok(json) : Result.err("text")
 		},
 		decode: trustedString,
-		is: isString
+		given: hostOf(isString)
 	},
 	bytes: {
 		schema: () => bytesSchema(byteaMaxLength),
 		encode: (value) => value.toBase64(),
 		parse: (json) => bytesOf(json, 0, byteaMaxLength),
 		decode: (json) => Uint8Array.fromBase64(trustedString(json)),
-		is: (value): value is Uint8Array<ArrayBuffer> =>
-			value instanceof Uint8Array && value.buffer instanceof ArrayBuffer
+		given: hostOf(isHeldBytes)
 	},
 	sha256: {
 		schema: () => ({
@@ -848,14 +879,16 @@ const carrierWire: CarrierWires = {
 		encode: (value) => value.toBase64(),
 		parse: (json) => bytesOf(json, sha256Octets, sha256Octets),
 		decode: (json) => Uint8Array.fromBase64(trustedString(json)),
-		is: (value): value is Uint8Array => value instanceof Uint8Array && value.length === sha256Octets
+		given: hostOf(
+			(value): value is Uint8Array => isHeldBytes(value) && value.length === sha256Octets
+		)
 	},
 	code: {
 		schema: (spec) => ({ type: "string", enum: [...spec.handles] }),
 		encode: (value) => value,
 		parse: (json, spec) => handleOf(json, spec.handles),
 		decode: trustedString,
-		is: isString
+		given: (value, spec) => handleOf(value, spec.handles)
 	},
 	bits: {
 		schema: (spec) => ({
@@ -866,7 +899,10 @@ const carrierWire: CarrierWires = {
 		encode: (value, spec) => spec.handles.filter((handle) => value.has(handle)),
 		parse: (json, spec) => handlesOf(json, spec.handles),
 		decode: (json) => new Set(trustedArray(json).map(trustedString)),
-		is: (value): value is ReadonlySet<string> => value instanceof Set && [...value].every(isString)
+		given: (value, spec) =>
+			value instanceof Set
+				? handlesOf(Array.from<unknown>(value), spec.handles)
+				: Result.err("json")
 	},
 	range4: {
 		schema: (spec) => rangeSchema(int4Wire.schema({ carrier: "int4" }), spec.width),
@@ -874,7 +910,7 @@ const carrierWire: CarrierWires = {
 		parse: (json, spec) =>
 			rangeOf(json, (endpoint) => smallIntegerOf(endpoint, int4Min, int4Max), BigInt, spec.width),
 		decode: (json) => trustedRange(json, trustedNumber),
-		is: isRangeOf(isNumber)
+		given: hostOf(isRangeOf(isNumber))
 	},
 	range8: {
 		schema: (spec) => rangeSchema(spelled(integers(int8Min, int8Max)), spec.width),
@@ -887,14 +923,14 @@ const carrierWire: CarrierWires = {
 				spec.width
 			),
 		decode: (json) => trustedRange(json, (endpoint) => BigInt(trustedString(endpoint))),
-		is: isRangeOf(isBigint)
+		given: hostOf(isRangeOf(isBigint))
 	},
 	rangeDate: {
 		schema: (spec) => rangeSchema(dateWire.schema({ carrier: "date" }), spec.width),
 		encode: (value) => rangeJson(value, (endpoint): WireJson => endpoint),
 		parse: (json, spec) => rangeOf(json, dateOf, (value) => BigInt(dayNumber(value)), spec.width),
 		decode: (json) => trustedRange(json, (endpoint) => convertDate(trustedString(endpoint))),
-		is: isRangeOf(isCalendarDate)
+		given: hostOf(isRangeOf(isCalendarDate))
 	},
 	vector: {
 		schema: (spec) =>
@@ -938,7 +974,7 @@ const carrierWire: CarrierWires = {
 				: Result.err("vectorNorm")
 		},
 		decode: (json) => Vector.branded(Float32Array.from(trustedArray(json), trustedNumber)),
-		is: isVector
+		given: hostOf(isVector)
 	},
 	/**
 	 * A search document's text as PostgreSQL prints it, delivered as it is, and read as the host door reads a stored
@@ -958,7 +994,7 @@ const carrierWire: CarrierWires = {
 			return parseSearchDocument(json).ok ? Result.ok(json) : Result.err("searchDocument")
 		},
 		decode: trustedString,
-		is: isString
+		given: hostOf(isString)
 	},
 	exactInteger: {
 		schema: (spec) => spelled(integersBelow(spec.digits)),
@@ -966,14 +1002,14 @@ const carrierWire: CarrierWires = {
 		parse: (json, spec) =>
 			bigIntegerOf(json, (value) => belowPowerOfTen(value < 0n ? -value : value, spec.digits)),
 		decode: (json) => BigInt(trustedString(json)),
-		is: isBigint
+		given: hostOf(isBigint)
 	},
 	exactMoney: {
 		schema: (spec) => spelled(decimals(spec.digits, moneyFractionDigits)),
 		encode: (value) => value.toString(),
 		parse: (json, spec) => moneyOf(json, spec.digits),
 		decode: (json) => Money.fromOutput(trustedString(json)),
-		is: isMoney
+		given: hostOf(isMoney)
 	},
 	variant: variantWire
 }
@@ -988,23 +1024,22 @@ const rowOf = <C extends Carrier>(spec: WireSpec<C>): CarrierWire<C> => {
 /** The JSON Schema of a carrier's spellings. */
 const schemaAt = <C extends Carrier>(spec: WireSpec<C>): WireSchema => rowOf(spec).schema(spec)
 
-/** A host value's JSON under its carrier's spelling, a value of another host type a defect. */
-const encodeAt = <C extends Carrier>(spec: WireSpec<C>, value: unknown): WireJson => {
-	const row = rowOf(spec)
-	if (!row.is(value)) {
-		defect(`a ${spec.carrier} host value to encode`)
-	}
-	return row.encode(value, spec)
-}
+/**
+ * A host value's JSON under its carrier's spelling: a value the server holds, decoded by grizzle from its own rows, so
+ * of its carrier's host type, trusted (core/trusted.ts).
+ */
+const encodeAt = <C extends Carrier>(spec: WireSpec<C>, value: unknown): WireJson =>
+	rowOf(spec).encode(trusted<WireHost[C]>(value), spec)
 
-/** A caller's host value's JSON under its carrier's spelling, refused `json` where it is of another host type. */
+/** A caller's value read as its carrier's host value (`given`), or the fault it is refused as. */
 const givenAt = <C extends Carrier>(
 	spec: WireSpec<C>,
 	value: unknown
-): Result.Result<WireJson, WireFaultKind> => {
-	const row = rowOf(spec)
-	return row.is(value) ? Result.ok(row.encode(value, spec)) : Result.err("json")
-}
+): Result.Result<WireHost[C], WireFaultKind> => rowOf(spec).given(value, spec)
+
+/** A caller's value read as its scalar's host value (`given`), or the fault it is refused as. */
+const givenScalar = (spec: WireScalar, value: unknown): Result.Result<unknown, WireFaultKind> =>
+	givenAt(spec, value)
 
 /** A caller's JSON parsed to its carrier's host value. */
 const parseAt = <C extends Carrier>(
@@ -1020,22 +1055,23 @@ const decodeAt = <C extends Carrier>(spec: WireSpec<C>, json: WireJson): unknown
 export const scalarSchema = (spec: WireScalar): WireSchema => schemaAt(spec)
 
 /**
- * A host value's JSON under its scalar's spelling: a value the server holds, decoded by grizzle from its own rows. A
- * value of another carrier's host type is a defect, and throws: a row's values are read as unknown, and this is where
- * a value's carrier type is read.
+ * A host value's JSON under its scalar's spelling: a value the server holds, decoded by grizzle from its own rows, of
+ * its carrier's host type, which nothing here checks again.
  */
 export const encodeScalar = (spec: WireScalar, value: unknown): WireJson => encodeAt(spec, value)
 
 /**
  * A caller's host value's JSON under its scalar's spelling: a value the client's caller gives (live/codec.ts
- * encodeInput), whose type nothing proved, so a value of another carrier's host type is refused `json`, no value of
- * the spelling's kind, as parseScalar refuses JSON of another kind. Its spelling is encodeScalar's; what the type's
- * range, scale or roster refuses beyond its host type is the server's exact parse's to refuse.
+ * encodeInput), whose type nothing proved, read once by its carrier's `given` (a value of another carrier's host type
+ * refused `json`, as parseScalar refuses JSON of another kind; a handle its spelling holds not `handle`; a variant's
+ * members other than its arm's `members`), then encoded as encodeScalar encodes it. What the type's range or scale
+ * refuses beyond that is the server's exact parse's to refuse.
  */
 export const encodeGiven = (
 	spec: WireScalar,
 	value: unknown
-): Result.Result<WireJson, WireFaultKind> => givenAt(spec, value)
+): Result.Result<WireJson, WireFaultKind> =>
+	Result.map(givenAt(spec, value), (host) => encodeAt(spec, host))
 
 /** A caller's JSON parsed to its scalar's host value, exactly (see the module's header). */
 export const parseScalar = (

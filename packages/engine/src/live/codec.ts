@@ -645,7 +645,8 @@ const givenRecord = (
  * The client's door to a caller's own values (`walkInput`), as its untyped door takes them: each record read once through
  * its own descriptors (`givenRecord`), each list read once, a relation parameter's facts from any iterable
  * (core/record.ts isIterable), the facts a member's call gives from a list alone (runtime/write/members.ts), each value
- * of a scalar its JSON (live/wire.ts encodeGiven), and every value whose reading throws refused `json`.
+ * of a scalar its JSON (live/wire.ts encodeGiven, which reads a variant's members and a set's handles), and every value
+ * whose reading throws refused `json`.
  */
 const hostDoor: InputDoor<WireJson, WireJson, WireJson, WireJson, WireJson> = {
 	record: givenRecord,
@@ -681,7 +682,9 @@ const hostDoor: InputDoor<WireJson, WireJson, WireJson, WireJson, WireJson> = {
 			isList(value) || isIterable(value) ? Result.ok(Array.from(value)) : refused("json", at)
 		),
 	column: (field, value, at) =>
-		Result.mapError(encodeGiven(field.scalar, value), (kind) => ({ kind, at })),
+		givenRead(at, () =>
+			Result.mapError(encodeGiven(field.scalar, value), (kind) => ({ kind, at }))
+		),
 	built: (entries) => Object.fromEntries(entries),
 	params: (entries) => Object.fromEntries(entries),
 	facts: (entries) =>
@@ -697,7 +700,8 @@ const hostDoor: InputDoor<WireJson, WireJson, WireJson, WireJson, WireJson> = {
  * parseInput, over the caller's own values as the client's untyped door takes them. Every value of the input's shape
  * encodes, and any other is refused with its fault at its path (WireFault), as parseInput refuses JSON: a record that is
  * no plain record or does not hold exactly its members, no list where facts or a key stand, a value of another type
- * than its scalar's host type (live/wire.ts encodeGiven), a window's size that is no positive safe integer, a window's
+ * than its scalar's host type, a handle its closed id or set spells not, a variant of no arm or of other members than
+ * its arm's (live/wire.ts encodeGiven), a window's size that is no positive safe integer, a window's
  * position that is no safe integer of at least 0, or a value whose reading throws. A value the caller gives is never
  * asserted: only the server's own values are (encodeRecord, encodeKey).
  */
