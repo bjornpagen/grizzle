@@ -178,6 +178,13 @@ export const aWholeRulesContainmentReadsEachDefinitionItsSidesShareOncePerSetOfV
 		kept: [],
 		kills: [
 			{
+				file: "packages/engine/src/lower/shapes/region/index.ts",
+				original:
+					"\t\tcx.computedAt(s.occurrence.source) !== undefined ||\n\t\tregion.occurrences.some((q) => q !== s.occurrence && q.source === s.occurrence.source)\n",
+				replacement: "\t\tfalse\n",
+				why: "A set the region holds once is read at a key set: the containment's second read of From's level, held once in the region's query, is derived again at each key of the rows before it, Node read nine times where six."
+			},
+			{
 				file: "packages/engine/src/lower/shapes/index.ts",
 				original: "\t\tconst region = filteredRegion(node)\n",
 				replacement: '\t\tconst region = node.kind === "MatchRegion" ? node : undefined\n',

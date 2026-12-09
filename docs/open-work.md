@@ -625,6 +625,12 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   stored `id`, and `statementFacts`' held fixpoint resolves it to R's read bound by the walk's scope, so W's id is bound
   either way. Needs an arm whose R read is not itself bound at the same column, or the kills name a path the fixpoint
   subsumes and the code goes.
+- **ATROW-SUBLINK-KILL.** `lower/optimize/cte-policy/index.ts`'s guard that a row's values reach an existence test's
+  right side only where it is no semi-join its right side drives, no test at the left side's keys and one that holds
+  at a row (`rightAtLeft`, `holdsAtRow`) has no witness: its kill in `test/pg/oracle/optimized/per-evaluation.test.ts`
+  read a region holding a key set's two CTEs inside the EXISTS, and a region lowered inside a sub-link now holds no
+  key set (lower/shapes/region heldChain `atRowsBefore`); ten minutes of per-evaluation fuzz under the mutation found
+  no red. Witness: a right side holding a CTE of its own at the left row (a share read twice), or the guard goes.
 - **HELDBY-KILL.** `write/frontend/compile.ts`'s owner-copy need (`heldBy(f.owner, to)`) has no witness: a fill-order
   case whose members copy an owner's generated column in the stratum that inserts the owner, orderable only by reading
   the generation's inputs from the owner's input rows.

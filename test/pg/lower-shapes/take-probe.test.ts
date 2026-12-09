@@ -97,7 +97,7 @@ export const aTakeReadsEachParentByOneDescentAndItsKRows = property.explore(prob
 		{
 			file: "packages/engine/src/lower/shapes/region/index.ts",
 			original:
-				"\t\t\t...correlationOf(region, step.occurrence).flatMap((v) => (v === undefined ? [] : [v]))\n",
+				"\t\t...correlationOf(region, step.occurrence).flatMap((v) => (v === undefined ? [] : [v]))\n",
 			replacement: "",
 			why: "A rule's take, which binds no column, holds one key for each evaluation of its region: read in place, fenced, once a value of each row's parent, a Memoize between the rows and their takes."
 		},

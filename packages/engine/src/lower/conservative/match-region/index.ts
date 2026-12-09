@@ -8,7 +8,7 @@ import {
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, VarId } from "#compiler/core/ids.ts"
-import { holdsKey } from "#compiler/ir/delivered.ts"
+import { eachHeldOnce } from "#compiler/ir/delivered.ts"
 import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { SelectionKey } from "#compiler/ir/physical.ts"
 import {
@@ -693,32 +693,17 @@ export const regionParts = (
 				.filter((c) => regionValues(c.expr) !== undefined)
 				.map((c) => classOf(c.var))
 		])
-		const others = node.occurrences.filter((p) => !reading.has(p))
-		const held = new Set<Occurrence>()
-		for (let grew = true; grew;) {
-			grew = false
-			for (const p of others) {
-				if (
-					held.has(p) ||
-					!holdsKey(
-						p.source,
-						new Set([
-							...p.constants.filter((k) => regionValues(k.expr) !== undefined).map((k) => k.column),
-							...p.bindings.filter((b) => fixed.has(classOf(b.var))).map((b) => b.column),
-							...(read.get(p.source.id) ?? [])
-						])
-					)
-				) {
-					continue
-				}
-				held.add(p)
-				for (const b of p.bindings) {
-					fixed.add(classOf(b.var))
-				}
-				grew = true
-			}
-		}
-		return held.size === others.length ? "distinct" : "repeating"
+		return eachHeldOnce(
+			node.occurrences.filter((p) => !reading.has(p)),
+			classOf,
+			fixed,
+			(p) => [
+				...p.constants.filter((k) => regionValues(k.expr) !== undefined).map((k) => k.column),
+				...(read.get(p.source.id) ?? [])
+			]
+		)
+			? "distinct"
+			: "repeating"
 	}
 	/** An occurrence's source read at the values the region fixes (`atFixedValues`), LATERAL where they read a row. */
 	const readAtValues = (

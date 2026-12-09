@@ -122,8 +122,8 @@ export const everyProbesReadReachesItsRowsInOneDescent = property.exhaust(finite
 		},
 		{
 			file: "packages/engine/src/lower/conservative/match-region/index.ts",
-			original: '\t\treturn held.size === others.length ? "distinct" : "repeating"\n',
-			replacement: '\t\treturn "repeating"\n',
+			original: '\t\t\t? "distinct"\n\t\t\t: "repeating"\n',
+			replacement: '\t\t\t? "repeating"\n\t\t\t: "repeating"\n',
 			why: "A region's read at the rows before it is read once a value though those rows hold each value it reads once: the reverse probe's read of W, binding s, held and prior at the distinct rows a write removes and filtering n > 0, is joined through a Memoize keyed by values no row repeats."
 		},
 		{

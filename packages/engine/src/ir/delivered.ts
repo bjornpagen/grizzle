@@ -1,14 +1,17 @@
 import type { FieldName } from "#compiler/core/field-name.ts"
+import type { VarId } from "#compiler/core/ids.ts"
 import { exprClosure } from "#compiler/ir/expr.ts"
 import { comparedValue } from "#compiler/ir/injective.ts"
 import { heldKey } from "#compiler/ir/keys.ts"
 import {
 	deliveredInput,
 	type NodeOf,
+	type Occurrence,
 	regionLocals,
 	regionVarClasses,
 	type RelNode,
-	scopeExprs
+	scopeExprs,
+	type VarDecl
 } from "#compiler/ir/rel.ts"
 
 /**
@@ -75,8 +78,49 @@ export const deliversEveryRowRead = (n: RelNode): boolean => {
 }
 
 /** Whether `held`, columns of `n`, hold a key `n` claims (MetaSpec logicalKeys): no two of its rows agree on them. */
-export const holdsKey = (n: RelNode, held: ReadonlySet<FieldName>): boolean =>
+const holdsKey = (n: RelNode, held: ReadonlySet<FieldName>): boolean =>
 	n.meta.logicalKeys.some((k) => heldKey(k.choices, (c) => held.has(c)) !== undefined)
+
+/**
+ * Whether fixing the variable classes `fixed` (`classOf`'s) holds each of `rows`, occurrences of one region, to one row,
+ * so no two of the rows their join makes agree on those classes: an occurrence is held where the columns `columns`
+ * gives of it (its constants of a fixed value, the columns a reader reads of its rows) and its bindings of a fixed
+ * class hold a key of its source (holdsKey), every class it binds then fixed for the rest, until none is left or no
+ * other is held. The rows before a read LATERAL to them hold each value it reads once where this holds at the classes
+ * it reads (lower/conservative/match-region regionParts rowsBefore, lower/shapes/region heldChain).
+ */
+export const eachHeldOnce = (
+	rows: ReadonlyArray<Occurrence>,
+	classOf: (v: VarDecl) => VarId,
+	fixed: Iterable<VarId>,
+	columns: (o: Occurrence) => Iterable<FieldName>
+): boolean => {
+	const at = new Set(fixed)
+	const held = new Set<Occurrence>()
+	for (let grew = true; grew;) {
+		grew = false
+		for (const p of rows) {
+			if (
+				held.has(p) ||
+				!holdsKey(
+					p.source,
+					new Set([
+						...columns(p),
+						...p.bindings.filter((b) => at.has(classOf(b.var))).map((b) => b.column)
+					])
+				)
+			) {
+				continue
+			}
+			held.add(p)
+			for (const b of p.bindings) {
+				at.add(classOf(b.var))
+			}
+			grew = true
+		}
+	}
+	return held.size === rows.length
+}
 
 /**
  * Whether a region delivers every row it reads (deliversEveryRowRead): it reads one occurrence, whose source delivers

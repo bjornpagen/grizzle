@@ -40,6 +40,13 @@ export const joinMethodsOf = (shape: Shape): ReadonlyArray<JoinMethod> => {
 	)
 }
 
+/** How many CTEs a case's optimized delivery's statement materializes: none but a key set's pair in the box. */
+export const materializedOf = (shape: Shape): number =>
+	Str.split("AS MATERIALIZED")(
+		succeeded(compileTemplate(queryOf(shape), undefined, testCompile), "the case compiles").runs
+			.optimized.statement.sql.text
+	).length - 1
+
 /** A write one of the judges reads (`judgeOf`): an addition to T, an addition to U or a removal from V. */
 type Written = "T" | "U" | "V"
 

@@ -55,6 +55,22 @@ export const perEvaluation = differentialProperty(
 		kept: [
 			{
 				token: ReplayToken(
+					"test/pg/oracle/optimized/per-evaluation.test.ts#perEvaluation:-:0.0.1.0.0.2.1.0.0.1.0.0.1.3.0.0.0.j.0.0.0.0.0.0.0.0.0.2.2.1.1.9.2.3.3.0.0.4.0.0.0.0.0.7.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.guu.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.2.0.2.1.1.0.0.1.2.0.0.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.3.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.1.1.1.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a step whose correlation reads a column of a row before it no variable is bound to, at rows that repeat its key: its key set would hold no class of that column, so it is read where it stands; read at the key set all the same its lowering refuses it (MalformedDescription, a column of a node in scope)",
+				since: "2026-12-10"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/oracle/optimized/per-evaluation.test.ts#perEvaluation:-:0.0.1.0.0.0.1.5.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.5.b.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.a.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.3.a.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.7.0.0.0.7.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.7.0.0.0.7.0.0.0.7.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.1.2.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.1.b.8.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.3.0.0.1.0.1.1.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.3.0.0.3.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a correlated EXISTS whose right side's region reads a step at rows that repeat its key: read at a key set there, its WITH stopped PostgreSQL pulling the sub-link up and was derived again at each row it read (the sub-link audit, statementPlan)",
+				since: "2026-12-10"
+			},
+			{
+				token: ReplayToken(
 					"test/pg/oracle/optimized/per-evaluation.test.ts#perEvaluation:-:1.0.0.0.0.0.0.0.0.1.0"
 				),
 				reason:
@@ -143,6 +159,12 @@ export const perEvaluation = differentialProperty(
 		kills: [
 			{
 				file: "packages/engine/src/lower/shapes/region/index.ts",
+				original: "\t\tcx.sublinkDepth === 0 &&\n",
+				replacement: "\t\ttrue &&\n",
+				why: "A region inside a sub-link reads a step at a key set: the kept correlated EXISTS holds the key set's WITH, which PostgreSQL derives again at each row the sub-link reads, refused by the sub-link audit."
+			},
+			{
+				file: "packages/engine/src/lower/shapes/region/index.ts",
 				original:
 					"\treturn correlationOf(region, o).some((v) => v === undefined || keyOf(v) < 0)\n\t\t? undefined\n\t\t: (scope, at) =>",
 				replacement: "\treturn (scope: Env, at: ReadonlyArray<Expr>): Env =>",
@@ -159,13 +181,6 @@ export const perEvaluation = differentialProperty(
 				original: "\treturn e.deps.nodes.every((n) => !locals.has(n))",
 				replacement: "\treturn e.deps.nodes.every((n) => n !== region.id)",
 				why: "A constant reading another occurrence's column counted as an outer row's: the ninth kept case's child region is read at a correlated site whose restriction, that constant, is lowered where only the attachment's parent is in scope, and the optimized lowering refuses the query."
-			},
-			{
-				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original:
-					'\t(node.kind === "SemiJoin" && semiJoinDriven(node) !== undefined) ||\n\trightAtLeft(node) !== undefined ||\n\t!holdsAtRow(node.right)',
-				replacement: "\tnode.kind === node.kind",
-				why: "A row's values reach every existence test's right side: the tenth kept case's step reads its base's right side, a region holding two CTEs, at the working table's row inside the EXISTS, and the plan check refuses the correlated sub-link that holds them."
 			},
 			{
 				file: "packages/engine/src/lower/shapes/region/index.ts",

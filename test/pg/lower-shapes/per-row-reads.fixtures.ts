@@ -18,9 +18,11 @@ import {
 	A,
 	B,
 	C,
+	chained,
 	D,
 	deliversEvery,
 	E,
+	F,
 	queryOf,
 	repeats,
 	S,
@@ -99,6 +101,7 @@ export type PerRowFeature =
 	| "a read that may read a row it does not deliver at rows that hold its value once"
 	| "rows held to one row a value through a key a row before them fixes"
 	| "rows before a relation joined at the read's row"
+	| "a chain's step that may read a row it does not deliver at rows that repeat its key"
 
 /** `rows` of `table`'s `columns` inserted, none where there are none. */
 const insert = (
@@ -143,7 +146,7 @@ const before = (c: PerRowCase): { readonly rows: number; readonly values: number
 					)
 				: a
 	const at = (r: { readonly k: number; readonly g: number }): number =>
-		c.shape.beside === "A at g" ? r.g : r.k
+		c.shape.beside === "A at g" || c.shape.beside === "F at f, at g" ? r.g : r.k
 	return { rows: joined.length, values: new Set(Arr.map(a, at)).size }
 }
 
@@ -170,13 +173,23 @@ export const runPerRow = (
 		yield* insert(connection, names.table(C), ["g", "m"], c.rows.c)
 		yield* insert(connection, names.table(D), ["g", "y"], c.rows.d)
 		yield* insert(connection, names.table(E), ["e", "z"], c.rows.e)
+		yield* insert(
+			connection,
+			names.table(F),
+			["f", "k", "g"],
+			Arr.map(c.rows.a, (r) => ({ f: 1, ...r }))
+		)
 		const read = yield* servedRead(
 			installed,
 			fullWorldRole(installed, S, []),
 			queryOf(c.shape),
 			`the ${c.shape.read} read beside ${c.shape.beside}`
 		)
-		const plan = yield* servedRun(caseTransaction(connection), read, {})
+		const plan = yield* servedRun(
+			caseTransaction(connection),
+			read,
+			chained(c.shape.beside) ? { q: 1 } : {}
+		)
 		const table = regex('\\."([^"]+)"$').exec(names.table(B))?.[1]
 		const nodes = Iterator.from(planNodes(plan)).toArray()
 		const loops = Arr.map(
@@ -192,8 +205,8 @@ export const runPerRow = (
 			`the ${c.shape.read} read beside ${c.shape.beside} ran its scans of B ${Arr.join(Arr.map(loops, String), ", ")} times, past ${String(bound)}: ${String(rows.rows)} rows before it, ${String(rows.values)} distinct values it is bound at\n${shown}`
 		)
 		assert.ok(
-			repeats(c.shape.beside) || memoized === 0,
-			`the ${c.shape.read} read beside ${c.shape.beside}, at rows holding each value once, ran under ${String(memoized)} Memoize\n${shown}`
+			(repeats(c.shape.beside) && !chained(c.shape.beside)) || memoized === 0,
+			`the ${c.shape.read} read beside ${c.shape.beside}, ${chained(c.shape.beside) ? "a step of its region's chain, read at its key set" : "at rows holding each value once"}, ran under ${String(memoized)} Memoize\n${shown}`
 		)
 		const repeated = rows.rows > rows.values
 		if (deliversEvery(c.shape.read) && repeated) {
@@ -211,5 +224,8 @@ export const runPerRow = (
 		}
 		if (c.shape.beside === "A at k, E after" && rows.rows > 0) {
 			k.note("rows before a relation joined at the read's row")
+		}
+		if (chained(c.shape.beside) && !deliversEvery(c.shape.read) && repeated) {
+			k.note("a chain's step that may read a row it does not deliver at rows that repeat its key")
 		}
 	})

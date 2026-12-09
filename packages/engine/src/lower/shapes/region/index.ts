@@ -10,6 +10,7 @@ import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { outerOf } from "#compiler/analysis/physical/rules.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, VarId } from "#compiler/core/ids.ts"
+import { deliversEveryRowRead, eachHeldOnce } from "#compiler/ir/delivered.ts"
 import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
 import {
 	inputsOf,
@@ -867,10 +868,14 @@ const keyScope = (
  * computation apart (a join, a projection, a filter of stored relations) read per row at the values the steps before it
  * bind, so its whole is derived for no reader that binds it; a source computed apart (cte-policy computedApart) free
  * where the restriction the region's reader walks into it (`env`'s) already holds every column the steps before it bind
- * of it, its key set the walk's; else at the key set of the rows before it (`keyset`), the values they bind its columns
- * and its correlation at, each distinct key derived once, or, where those hold one key for each evaluation of the
- * region (fixed once for it, or bound by a step of rank `key`, one row), in place at that one key, fenced; every other
- * step fenced at the values the steps before it bind. A step whose correlation reads the rows before it
+ * of it, its key set the walk's; else, where those hold one key for each evaluation of the region (fixed once for it,
+ * or bound by a step of rank `key`, one row), in place at that one key, fenced; every other step fenced at the values
+ * the steps before it bind. A step so read at the values of the rows before it, fenced or a held set read where it
+ * stands, whose evaluation may read a row it does not deliver at rows that may repeat its key (`atRowsBefore`), a
+ * source computed apart among them, is read at the key set of the rows before it instead (`keyset`), the values they
+ * bind its columns and its correlation at, each distinct key derived once: d evaluations and a DISTINCT over the n rows
+ * before it, where a Memoize between them evaluated it d times and probed its cache n times; at rows holding each key
+ * once a key set would read them again for nothing, so such a step is read per row. A step whose correlation reads the rows before it
  * (`correlationOf`) is keyed at what it reads of them too, its rows joined back to them there: a rule's take of one row
  * bound at a relation parameter's rows (take-probe's `bind`), its correlation each row's parent, reads each parent's
  * entries once at the key set of the parents, where it was judged one key an evaluation, fenced in place, and read
@@ -926,11 +931,12 @@ const heldChain = (
 	 * correlation reads of the region's rows (`correlationOf`) is fixed once for the evaluation, or one a step of rank
 	 * `key` before it binds, which reads one row.
 	 */
+	const keyVars = (step: ChainStep): ReadonlyArray<VarDecl> => [
+		...step.occurrence.bindings.flatMap((b) => (step.at.includes(b.column) ? [b.var] : [])),
+		...correlationOf(region, step.occurrence).flatMap((v) => (v === undefined ? [] : [v]))
+	]
 	const oneKey = (step: ChainStep, before: ReadonlyArray<ChainStep>): boolean =>
-		[
-			...step.occurrence.bindings.flatMap((b) => (step.at.includes(b.column) ? [b.var] : [])),
-			...correlationOf(region, step.occurrence).flatMap((v) => (v === undefined ? [] : [v]))
-		].every(
+		keyVars(step).every(
 			(v) =>
 				once.has(classOf(v)) ||
 				before.some(
@@ -947,14 +953,16 @@ const heldChain = (
 	/**
 	 * A step read at the key set of the rows before it over `keys` (its bound columns, or the prefix a stored step is
 	 * read at once a value, cte-policy chainPrefix) and the classes its correlation reads of them, each key derived
-	 * once: where its source reads the rows before it at the key alone (`keyScope`); else fenced, read per row at the
-	 * values the steps before it bind, a source whose correlation reads a row of the region at a column the key holds no
-	 * class of being that row's own rows, never one key's, as is a step whose key set would hold no key.
+	 * once: where its source reads the rows before it at the key alone (`keyScope`); else as it is read where it stands
+	 * (`otherwise`, fenced, read per row at the values the steps before it bind, or a held set read free), a source whose
+	 * correlation reads a row of the region at a column the key holds no class of being that row's own rows, never one
+	 * key's, as is a step whose key set would hold no key.
 	 */
 	const atKeySet = (
 		s: ChainStep,
 		before: ReadonlyArray<ChainStep>,
-		keys: ReadonlyArray<FieldName>
+		keys: ReadonlyArray<FieldName>,
+		otherwise: StepRead
 	): StepRead => {
 		const bindings = keyBindings(
 			region,
@@ -964,28 +972,80 @@ const heldChain = (
 		)
 		const scope = keyScope(region, s.occurrence, bindings)
 		return scope === undefined || !isNonEmpty(bindings)
-			? { read: "fenced" }
+			? otherwise
 			: {
 					read: "keyset",
 					keySet: keySetOf(cx, region, s.occurrence, bindings, scope, restriction, holding)
 				}
 	}
+	const local = regionLocals(region)
+	/**
+	 * Whether the rows before a step may repeat a value of its key (`keyVars`): the steps before it are not each held to
+	 * one row by the classes fixed once for the evaluation, its key's, their constants of a value fixed there and the
+	 * columns its correlation reads of them (ir/delivered.ts eachHeldOnce, as regionParts' rowsBefore judges them).
+	 */
+	const repeats = (s: ChainStep, before: ReadonlyArray<ChainStep>): boolean => {
+		const read = outerOf(s.occurrence.source)
+		return !eachHeldOnce(
+			before.map((p) => p.occurrence),
+			classOf,
+			[...once, ...keyVars(s).map(classOf)],
+			(p) => [
+				...p.constants
+					.filter((k) =>
+						exprClosure([k.expr]).every((e) => e.kind !== "column" || !local.has(e.column.node))
+					)
+					.map((k) => k.column),
+				...read.flatMap((c) => (c.node === p.source.id ? [c.column] : []))
+			]
+		)
+	}
+	/**
+	 * Whether a step's source is a set held once and read whole where the step stands, joined to the rows before it
+	 * with no read of theirs: one its statement computes once (LowerContext computedAt), or one another occurrence of
+	 * the region reads too, held once in the region's query (`atSites`).
+	 */
+	const heldOnce = (s: ChainStep): boolean =>
+		cx.computedAt(s.occurrence.source) !== undefined ||
+		region.occurrences.some((q) => q !== s.occurrence && q.source === s.occurrence.source)
+	/**
+	 * A step read LATERAL at the values of the rows before it (fenced, or a held set those values restrict, read where
+	 * it stands, derived there, never a set held once, `heldOnce`): at its key set where its evaluation may read a row it
+	 * does not deliver (ir/delivered.ts deliversEveryRowRead) and those rows may repeat its key (`repeats`), so each
+	 * key's rows are read once, d evaluations and a DISTINCT over the n rows before it where again for each row would
+	 * read n; else `read`, and so in a region lowered inside a sub-link (LowerContext sublinkDepth), where the key set's
+	 * WITH would stop PostgreSQL pulling the sub-link up and be derived again at each row it reads
+	 * (src/backend/optimizer/plan/subselect.c convert_EXISTS_sublink_to_join refuses a cteList).
+	 */
+	const atRowsBefore = (
+		s: ChainStep,
+		before: ReadonlyArray<ChainStep>,
+		keys: ReadonlyArray<FieldName>,
+		read: StepRead
+	): StepRead =>
+		cx.sublinkDepth === 0 &&
+		!heldOnce(s) &&
+		!deliversEveryRowRead(s.occurrence.source) &&
+		repeats(s, before)
+			? atKeySet(s, before, keys, read)
+			: read
 	const readOf = (s: ChainStep, before: ReadonlyArray<ChainStep>): StepRead => {
 		const source = s.occurrence.source
-		if (heldSet(source)) {
-			return { read: "free" }
-		}
 		const apart = computedApart(source)
 		const prefix = prefixOf(s, before)
 		const keys = prefix ?? bound(s)
+		const fenced = (): StepRead => atRowsBefore(s, before, keys, { read: "fenced" })
+		if (heldSet(source)) {
+			return atRowsBefore(s, before, keys, { read: "free" })
+		}
 		if (env.restricted.has(source)) {
 			return !apart
-				? { read: "fenced" }
+				? fenced()
 				: walked(s)
 					? { read: "free" }
 					: oneKey(s, before)
 						? { read: "fenced" }
-						: atKeySet(s, before, keys)
+						: fenced()
 		}
 		const computed = walkedSite(s) ? undefined : cx.computedAt(source)
 		if (computed !== undefined && (computed.length > 0 || apart)) {
@@ -993,11 +1053,11 @@ const heldChain = (
 		}
 		return !apart
 			? prefix === undefined
-				? { read: "fenced" }
-				: atKeySet(s, before, keys)
+				? fenced()
+				: atKeySet(s, before, keys, { read: "fenced" })
 			: oneKey(s, before)
 				? { read: "fenced" }
-				: atKeySet(s, before, keys)
+				: fenced()
 	}
 	/** The prefix a stored step is read at once a value (cte-policy chainPrefix), its key set's columns. */
 	const prefixOf = (
