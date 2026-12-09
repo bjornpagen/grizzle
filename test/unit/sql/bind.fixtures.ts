@@ -17,6 +17,7 @@ import type {
 	LevelAccess,
 	OperandBody,
 	OperandSelect,
+	OrderItem,
 	ProbedKey,
 	Select,
 	SelectCore
@@ -1565,10 +1566,12 @@ export type Valued = number | boolean | undefined | ReadonlyArray<number | undef
 
 /**
  * A direct evaluation of what a seek's conditions state of one row of T (its b `b`, its f the value $1 fixes) under the
- * placeholders `params` ($n the n-th, from $1), each column of a function's rows the value `rows` holds under the
- * function's alias: columns, placeholders, integer literals and casts of them, the comparison operators, AND, LEAST and
- * GREATEST, the scalar subquery of the k-th least of a VALUES list, a searched CASE, NULLIF, an IN list, and an
- * `= ANY` of an array, a placeholder's or the ARRAY of the elements of an unnest its WHERE keeps.
+ * placeholders `params` ($n the n-th, from $1), each column of a function's rows or a VALUES list's the value `rows`
+ * holds under its alias: columns, placeholders, integer literals and casts of them, the comparison operators, AND,
+ * LEAST and GREATEST of the arguments not NULL, the scalar subquery of the k-th row of a VALUES list in the order its
+ * ORDER BY states (`keyOrder`), each value sorted as a record of it, since Array.prototype.sort moves an `undefined`
+ * past every element and never hands it to its comparator, a searched CASE, NULLIF, an IN list, and an `= ANY` of an
+ * array, a placeholder's or the ARRAY of the elements of an unnest its WHERE keeps.
  */
 export const evaluated = (
 	e: Expr,
@@ -1619,16 +1622,21 @@ export const evaluated = (
 		const from = q.body.kind === "core" ? q.body.from[0] : undefined
 		const offset = q.offset === undefined ? 0 : value(q.offset)
 		if (from?.kind !== "values" || typeof offset !== "number") {
-			throw new Error("a subquery of the k-th least of a VALUES list")
+			throw new Error("a subquery of the k-th row of a VALUES list")
 		}
 		const sorted = Arr.sort(
-			Arr.filter(
-				Arr.map(from.rows, (row) => (row[0] === undefined ? undefined : value(row[0]))),
-				(v): v is number => typeof v === "number"
-			),
-			Order.Number
+			Arr.map(from.rows, (row) => ({
+				point: row[0] === undefined ? undefined : value(row[0])
+			})),
+			Order.combineAll(
+				Arr.map(q.orderBy, (item) =>
+					Order.mapInput(keyOrder(item), (r: { readonly point: Valued }) =>
+						evaluated(item.expr, b, params, new Map([...rows, [from.alias, r.point]]))
+					)
+				)
+			)
 		)
-		return sorted[offset]
+		return sorted[offset]?.point
 	}
 	if (e.kind === "case" && e.operand === undefined) {
 		return Option.match(
@@ -1681,6 +1689,36 @@ export const evaluated = (
 		throw new Error(`no operator ${e.op} in a seek`)
 	}
 	return typeof l === "number" && typeof r === "number" ? compare(l, r) : undefined
+}
+
+/**
+ * The order an ORDER BY key `item` puts the values of its expression in, PostgreSQL's default for its direction:
+ * integers by value and Booleans false first, ascending or descending, NULL (`undefined`) after every value ascending
+ * and before every value descending.
+ */
+const keyOrder = (item: OrderItem): Order.Order<Valued> => {
+	if (item.zeroSign !== undefined) {
+		throw new Error("no zero-sign key in an order of a VALUES list")
+	}
+	const ascending = item.direction === "ASC"
+	const byValue = ascending ? Order.Number : Order.flip(Order.Number)
+	return Order.make((l, r) => {
+		if (l === undefined || r === undefined) {
+			return l === r ? 0 : (l === undefined) === ascending ? 1 : -1
+		}
+		return byValue(ranked(l), ranked(r))
+	})
+}
+
+/** A key of an order of a VALUES list as a number: an integer itself, a Boolean 0 false and 1 true. */
+const ranked = (v: number | boolean | ReadonlyArray<number | undefined>): number => {
+	if (typeof v === "number") {
+		return v
+	}
+	if (typeof v === "boolean") {
+		return v ? 1 : 0
+	}
+	throw new Error("no array key in an order of a VALUES list")
 }
 
 /**
@@ -3010,9 +3048,16 @@ export const walkStatement = (c: WalkCase): Select => {
 	}
 }
 
-/** Every value of the take's integer placeholders, $1 to $3, each 0, 1 or 2. */
-export const walkParams: ReadonlyArray<ReadonlyArray<number>> = Arr.flatMap([0, 1, 2], (p1) =>
-	Arr.flatMap([0, 1, 2], (p2) => Arr.map([0, 1, 2], (p3) => [p1, p2, p3]))
+/** The values of each of the take's integer placeholders: 0, 1, 2 and NULL (`undefined`). */
+const walkValues: ReadonlyArray<number | undefined> = [0, 1, 2, undefined]
+
+/**
+ * Every value of the take's integer placeholders, $1 to $3, each of `walkValues`: a NULL point, `b <> NULL`, holds of
+ * no row, so a split around it reads none.
+ */
+export const walkParams: ReadonlyArray<ReadonlyArray<number | undefined>> = Arr.flatMap(
+	walkValues,
+	(p1) => Arr.flatMap(walkValues, (p2) => Arr.map(walkValues, (p3) => [p1, p2, p3]))
 )
 
 /**

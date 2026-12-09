@@ -138,6 +138,7 @@ import {
 	conjunction,
 	core,
 	derived,
+	desc,
 	distinctConjuncts,
 	distinctCore,
 	eq,
@@ -2369,68 +2370,64 @@ const excluding = (
 }
 
 /**
- * The points `values`, k of them, in ascending order, each an expression of its own: the least and the greatest, and
- * between them the i-th of their VALUES ordered, written `points` (OFFSET i LIMIT 1), an InitPlan PostgreSQL runs once.
- * Equal points stand side by side, so the range between two of them holds no value.
- */
-const ascendingPoints = (
-	values: NonEmptyReadonlyArray<Expr>,
-	points: string
-): NonEmptyReadonlyArray<Expr> => {
-	const [only, ...rest] = values
-	if (!isNonEmpty(rest)) {
-		return [only]
-	}
-	return mapNonEmpty(values, (_, at): Expr => {
-		if (at === 0) {
-			return { kind: "least", args: values }
-		}
-		if (at === values.length - 1) {
-			return { kind: "greatest", args: values }
-		}
-		return {
-			kind: "subquery",
-			query: {
-				...operandSelect(
-					core(
-						[target(col(points, "point"))],
-						[
-							{
-								kind: "values",
-								rows: mapNonEmpty(values, (v) => [v]),
-								alias: points,
-								columns: ["point"]
-							}
-						],
-						undefined
-					)
-				),
-				orderBy: [asc(col(points, "point"))],
-				limit: lit.int(1, types.bigint),
-				offset: lit.int(at, types.bigint)
-			}
-		}
-	})
-}
-
-/**
- * The ranges a column's values fall in once the ascending points `points` are excluded from them: below the first,
- * between each two in order, and above the last, each strictly, k points k + 1 ranges, pairwise disjoint, whose union
- * is every value but the points.
+ * The ranges a column's values fall in once the points `values`, k of them, are excluded from them, each strictly:
+ * below every point, between each two in their order, and above every point, k points k + 1 ranges, pairwise disjoint,
+ * whose union is every value but the points; equal points stand side by side, so the range between two of them holds no
+ * value. One point bounds the range below it and the range above; of two and more, the ranges past the first and the
+ * last state a bound at each point, which B-tree's preprocessing narrows to the tightest (nbtpreprocesskeys.c
+ * _bt_preprocess_keys), and the range between the i-th and the (i + 1)-th, from 0, is above the i-th of their VALUES,
+ * written `points`, ordered NULLs last (ORDER BY point, OFFSET i LIMIT 1), the least at the first (LEAST), and below
+ * the (i + 1)-th of them ordered NULLs first (ORDER BY point <> point DESC, point), the greatest at the last
+ * (GREATEST), each an InitPlan PostgreSQL runs once. A NULL point excludes every value, as its `<>` holds of no row:
+ * each range past the first or the last reads it, a bound of none; of m NULLs among the points, the (i + 1)-th NULLs
+ * first is NULL or the (i + 1 - m)-th of those not NULL, never above the i-th NULLs last, so each range between two is
+ * empty too, where LEAST and GREATEST, which pass a NULL over, and one order alone read the values between the points
+ * not NULL. Of no NULL, the two orders agree.
  */
 const pointGaps = (
 	column: Expr,
-	points: NonEmptyReadonlyArray<Expr>
+	values: NonEmptyReadonlyArray<Expr>,
+	points: string
 ): NonEmptyReadonlyArray<ReadonlyArray<Expr>> => {
 	const above = (p: Expr) => binary(">", column, p)
 	const below = (p: Expr) => binary("<", column, p)
-	const [first] = points
+	const [only, ...rest] = values
+	if (!isNonEmpty(rest)) {
+		return [[below(only)], [above(only)]]
+	}
+	const point = col(points, "point")
+	const nth = (orderBy: ReadonlyArray<OrderItem>, at: number): Expr => ({
+		kind: "subquery",
+		query: {
+			...operandSelect(
+				core(
+					[target(point)],
+					[
+						{
+							kind: "values",
+							rows: mapNonEmpty(values, (v) => [v]),
+							alias: points,
+							columns: ["point"]
+						}
+					],
+					undefined
+				)
+			),
+			orderBy,
+			limit: lit.int(1, types.bigint),
+			offset: lit.int(at, types.bigint)
+		}
+	})
+	const lower = (at: number): Expr =>
+		at === 0 ? { kind: "least", args: values } : nth([asc(point)], at)
+	const upper = (at: number): Expr =>
+		at === rest.length
+			? { kind: "greatest", args: values }
+			: nth([desc(binary("<>", point, point)), asc(point)], at)
 	return [
-		[below(first)],
-		...points.map((p, at) => {
-			const next = points[at + 1]
-			return next === undefined ? [above(p)] : [above(p), below(next)]
-		})
+		values.map((v) => below(v)),
+		...rest.map((_, at) => [above(lower(at)), below(upper(at + 1))]),
+		values.map((v) => above(v))
 	]
 }
 
@@ -2447,10 +2444,8 @@ const pointSplit = (
 ): Split => {
 	const gaps = pointGaps(
 		col(written, column),
-		ascendingPoints(
-			mapNonEmpty(excluded, (p) => p.value),
-			`${written}_points`
-		)
+		mapNonEmpty(excluded, (p) => p.value),
+		`${written}_points`
 	)
 	return {
 		taken: [...kept, ...excluded.map((p) => p.conjunct)],

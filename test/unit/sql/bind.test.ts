@@ -1020,9 +1020,9 @@ const assignments = <V>(n: number, domain: ReadonlyArray<V>): ReadonlyArray<Read
  * A read whose range its level also excludes at points reads the range minus the points, each value in one seek: a
  * level of T at `f = $1 AND b >= $2 [AND b <= $3]` and k of `b <> $n` (sql/bind.ts tableEntry, excludedPoint,
  * pointGaps) is read as the UNION ALL of k + 1 seeks, each an index range alone, no `<>` among its conditions, and for
- * every b, every f and every bound and point over four values, equal points among them, a row of T is in exactly one
- * seek where its f is $1, its b in the range and at none of the points, and in none otherwise; a range of no excluded
- * point is one read.
+ * every b, every f and every bound over four values and every point over them and NULL, equal points among them, a
+ * row of T is in exactly one seek where its f is $1, its b in the range and at none of the points, every point not
+ * NULL, and in none otherwise, as `b <> NULL` holds of no row; a range of no excluded point is one read.
  */
 export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexRangeAlone =
 	property.exhaust(
@@ -1070,33 +1070,40 @@ export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexR
 						assert.ok(rangeAlone(seek), `each seek its index range alone\n${shown}`)
 					}
 					const domain = [0, 1, 2, 3]
-					for (const params of assignments(3 + drawn.points, domain)) {
-						const [f = 0, lo = 0, hi = 0] = params
-						const points = params.slice(3)
-						for (const b of [...domain, 4]) {
-							const held = Arr.filter(seeks, (seek) =>
-								Arr.every(seek, (condition) => evaluated(condition, b, params, new Map()) === true)
-							).length
-							const expected =
-								f === params[0] &&
-								b >= lo &&
-								(!drawn.upper || b <= hi) &&
-								Arr.every(points, (p) => p !== b)
-									? 1
-									: 0
-							assert.equal(
-								held,
-								expected,
-								`b = ${String(b)} under ${Arr.join(Arr.map(params, String), ", ")}: in ${String(held)} seeks\n${shown}`
-							)
+					const pointValues: ReadonlyArray<number | undefined> = [...domain, undefined]
+					for (const [f = 0, lo = 0, hi = 0] of assignments(3, domain)) {
+						for (const points of assignments(drawn.points, pointValues)) {
+							const params = [f, lo, hi, ...points]
+							for (const b of [...domain, 4]) {
+								const held = Arr.filter(seeks, (seek) =>
+									Arr.every(
+										seek,
+										(condition) => evaluated(condition, b, params, new Map()) === true
+									)
+								).length
+								const expected =
+									b >= lo &&
+									(!drawn.upper || b <= hi) &&
+									Arr.every(points, (p) => p !== undefined && p !== b)
+										? 1
+										: 0
+								assert.equal(
+									held,
+									expected,
+									`b = ${String(b)} under ${Arr.join(
+										Arr.map(params, (p) => (p === undefined ? "NULL" : String(p))),
+										", "
+									)}: in ${String(held)} seeks\n${shown}`
+								)
+							}
 						}
 					}
 				}),
 			oracle: {
 				kind: "specification",
-				name: "the range's values but the points, each row of T at its f in one seek"
+				name: "the range's values but the points, none where a point is NULL, each row of T at its f in one seek"
 			},
-			box: "zero to three excluded points, a range of one side or both, each point stated either way, every b, bound and point over four values",
+			box: "zero to three excluded points, a range of one side or both, each point stated either way, every b and bound over four values, every point over them and NULL",
 			kept: [],
 			kills: [
 				{
@@ -1112,6 +1119,24 @@ export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexR
 					replacement:
 						'\tconst above = (p: Expr) => binary(">=", column, p)\n\tconst below = (p: Expr) => binary("<=", column, p)\n',
 					why: "The seeks are not disjoint: a row at a point is read by the seek below it and the seek above it, counted twice, where the point excludes it."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\t\tvalues.map((v) => below(v)),\n",
+					replacement: '\t\t[below({ kind: "least", args: values })],\n',
+					why: "The seek below the points reads below the least of them not NULL: under the points 2 and NULL it reads b at 0 and 1, rows `b <> NULL` holds of none."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\t\tvalues.map((v) => above(v))\n",
+					replacement: '\t\t[above({ kind: "greatest", args: values })]\n',
+					why: "The seek above the points reads above the greatest of them not NULL: under the points 1 and NULL it reads b at 2 and past, rows `b <> NULL` holds of none."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: '\t\t\t: nth([desc(binary("<>", point, point)), asc(point)], at)\n',
+					replacement: "\t\t\t: nth([asc(point)], at)\n",
+					why: "A seek between two points reads up to the next of them ordered NULLs last, not first: under the points 0, 2 and NULL the seek between the first two reads b at 1, a row `b <> NULL` holds of none."
 				}
 			]
 		}
@@ -2754,7 +2779,10 @@ export const aFilteredTakeWalksEachSeekToItsRowsAndReadsInNoOrderWhereNothingBou
 								assert.equal(
 									held,
 									armHeld(condition, row, params) === true ? 1 : 0,
-									`${Formatter.format(row)} under ${Arr.join(Arr.map(params, String), ", ")}: in ${String(held)} seeks\n${printed}`
+									`${Formatter.format(row)} under ${Arr.join(
+										Arr.map(params, (p) => (p === undefined ? "NULL" : String(p))),
+										", "
+									)}: in ${String(held)} seeks\n${printed}`
 								)
 							}
 						}
@@ -2763,7 +2791,7 @@ export const aFilteredTakeWalksEachSeekToItsRowsAndReadsInNoOrderWhereNothingBou
 				kind: "specification",
 				name: "each take's read as its filter shapes its walk, each row of a split in one seek"
 			},
-			box: "T taken in b's order with and without an OFFSET, filtered by nothing, a condition its partial index holds, one none holds, an EXISTS, a bound or a page's seek beside a filter, an equality beside one, an equality and one or two excluded points, from a bound, beside a filter, an OR, and a DISTINCT level's excluded point",
+			box: "T taken in b's order with and without an OFFSET, filtered by nothing, a condition its partial index holds, one none holds, an EXISTS, a bound or a page's seek beside a filter, an equality beside one, an equality and one or two excluded points, from a bound, beside a filter, an OR, and a DISTINCT level's excluded point, every placeholder over 0, 1, 2 and NULL",
 			kept: [],
 			kills: [
 				{
