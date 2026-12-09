@@ -422,7 +422,8 @@ export const buildUpsert = <T extends StatementText>(
 			checks: spec.relation.uniques.checks,
 			input: r1,
 			inputs: head.inputs,
-			rows: "set"
+			rows: "set",
+			refusing: ownRefusal(relation.name)
 		})
 		if (probe !== undefined) {
 			appendAll(ctes, probe.ctes)
@@ -514,7 +515,7 @@ export const buildUpsert = <T extends StatementText>(
 			),
 			provedCore(
 				"keyed",
-				[...all.map((f) => target(probe.refusalValue(f))), target(probe.branch)],
+				[...all.map((f) => target(probe.refusalValue(f))), target(probe.object)],
 				[cteRef(probe.refusal)],
 				undefined
 			)
@@ -523,7 +524,7 @@ export const buildUpsert = <T extends StatementText>(
 			w,
 			ctes,
 			body,
-			(rv) => probe.arms(ownRefusal(relation.name), col(rv, cU), (f) => col(rv, returned.of(f))),
+			(rv) => probe.arms(col(rv, cU), (f) => col(rv, returned.of(f))),
 			text
 		)
 		return { ast, result, role: "member", needs: inputNeeds(input), returning }

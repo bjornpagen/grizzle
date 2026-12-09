@@ -507,7 +507,8 @@ export const buildInsert = <T extends StatementText>(
 			checks: input.kind === "relation" ? checks : unnormalized(checks),
 			input: r1,
 			inputs,
-			rows: "set"
+			rows: "set",
+			refusing: ownRefusal(relation.name)
 		})
 		if (probe !== undefined) {
 			appendAll(ctes, probe.ctes)
@@ -734,7 +735,7 @@ export const buildInsert = <T extends StatementText>(
 								...outFields.map((f) => target(unique.probe.refusalValue(f))),
 								target(integer(verdictClass.raised)),
 								...(c9 === undefined ? [] : [target(lit.bool(false))]),
-								target(unique.probe.branch),
+								target(unique.probe.object),
 								...pk.map((f) => target(unique.probe.refusalValue(f)))
 							],
 							[cteRef(unique.probe.refusal)],
@@ -785,12 +786,10 @@ export const buildInsert = <T extends StatementText>(
 		if (unique.kind === "verdict") {
 			appendAll(
 				before,
-				unique.probe
-					.arms(ownRefusal(relation.name), verdict(unique.marker), verdictAt)
-					.map((a) => ({
-						...a,
-						from: fromVerdicts
-					}))
+				unique.probe.arms(verdict(unique.marker), verdictAt).map((a) => ({
+					...a,
+					from: fromVerdicts
+				}))
 			)
 		}
 		const classIs = (n: number): Expr => eq(verdict(cV), integer(n))

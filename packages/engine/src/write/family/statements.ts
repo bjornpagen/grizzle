@@ -243,13 +243,14 @@ export const candidateGate = (
 		checks: unnormalized(probed.checks),
 		input: candidates.name,
 		inputs,
-		rows: "rows"
+		rows: "rows",
+		refusing: insert.refusing
 	})
 	const arms = [
 		...(probe === undefined
 			? []
 			: probe
-					.arms(insert.refusing, probe.branch, probe.refusalValue)
+					.arms(probe.object, probe.refusalValue)
 					.map((a): SourcedArm => ({ ...a, from: cteRef(probe.refusal) }))),
 		...insert.beside
 	]

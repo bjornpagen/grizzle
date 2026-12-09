@@ -1,5 +1,5 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Identity } from "#compiler/core/identity.ts"
 import type { ConstraintName, EntryName, StoredRelationName } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -620,6 +620,34 @@ export const requestedValue = (
 		)
 	}
 	return value
+}
+
+/**
+ * The fields of `relation` a requested fact carrying `carried` has a value at (`requestedValue`), in the relation's
+ * order: each it carries, each a drawn count or an accumulated end starts at where it carries none (startOf), and each
+ * generated field whose generation reads only such fields; never an instant or a place the statement stamps, nor a key
+ * generation, which no fact carries.
+ */
+export const valuedFields = (
+	names: PhysicalNames,
+	relation: RelationInfo,
+	carried: NonEmptyReadonlyArray<LawField>
+): NonEmptyReadonlyArray<LawField> => {
+	const valued = (f: LawField): boolean => {
+		if (carried.includes(f) || startOf(names, f) !== undefined) {
+			return true
+		}
+		const generation = generationOf(f)
+		return (
+			generation !== undefined &&
+			columnReads([generation]).every((c) => {
+				const read = relation.fields.find((g) => g.name === c.name)
+				return read !== undefined && valued(read)
+			})
+		)
+	}
+	const fields = relation.fields.filter(valued)
+	return isNonEmpty(fields) ? fields : carried
 }
 
 /** The heading of a relation's facts over `fields`. */

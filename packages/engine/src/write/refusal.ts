@@ -173,14 +173,13 @@ export type ArmRefusal =
  * query entry and a key a fact outside it holds are its precheck's, alone among theirs. */
 export const refusalRank = {
 	sameKey: 0,
-	uniqueWithin: 1,
-	uniqueStored: 2,
-	conflict: 3,
-	change: 4,
-	breach: 5,
-	outside: 6,
-	heldOutside: 7,
-	defect: 8
+	unique: 1,
+	conflict: 2,
+	change: 3,
+	breach: 4,
+	outside: 5,
+	heldOutside: 6,
+	defect: 7
 } as const
 
 /** One arm of a write statement: the verdict rows `when` holds of raise `refusal`. */
