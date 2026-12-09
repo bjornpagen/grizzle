@@ -167,13 +167,18 @@ const queryFound = (
 }
 
 /** The ordered query each value paged(...) made pages (pagedMember). */
-const pagedValues = new WeakMap<object, OrderedValue>()
+const pagedValues = new WeakMap<
+	object,
+	{ readonly value: OrderedValue; readonly input: BuiltQuery }
+>()
 
 /**
  * paged(ordered): the workload member that pages `ordered`, an ordered query, as well as reading it: its handle pages
  * (`db.workload.<name>.page`), and the layer compiles its page template once, at startup. A plain ordered member reads
- * only, and no page template is compiled for it. A value that is no ordered query throws CompileError
- * MalformedDescription synchronously, as every builder refuses a value its signature forbids.
+ * only, and no page template is compiled for it. The ordered query is parsed here, once (program/input.ts
+ * parseBuiltQuery), and its workload reads that parse. A value that is no ordered query, and one that spells a parent
+ * variable of an attachment child, which no page reads, throw CompileError MalformedDescription synchronously, as
+ * every builder refuses a value its signature forbids.
  */
 export const pagedMember = <O>(ordered: O, ...extra: ReadonlyArray<unknown>): Paged<O> => {
 	if (extra.length > 0) {
@@ -182,8 +187,9 @@ export const pagedMember = <O>(ordered: O, ...extra: ReadonlyArray<unknown>): Pa
 	if (!isOrderedValue(ordered)) {
 		throw malformed("paged", "an ordered query, built by orderBy(...)")
 	}
+	const input = orThrow(parseBuiltQuery(ordered))
 	const value: Paged<O> = Object.freeze({ paged: ordered })
-	pagedValues.set(value, ordered)
+	pagedValues.set(value, { value: ordered, input })
 	return value
 }
 
@@ -340,12 +346,13 @@ const programDescOf = (
 	if (clocked !== undefined) {
 		return clockedFound(clocked.program, clocked.clock)
 	}
-	const pagedQuery = hasProperties(program) ? pagedValues.get(program) : undefined
-	if (pagedQuery !== undefined) {
-		return queryFound(
-			(input) => ({ kind: "paged", value: pagedQuery, input, desc: served(input.desc) }),
-			pagedQuery
-		)
+	const paged = hasProperties(program) ? pagedValues.get(program) : undefined
+	if (paged !== undefined) {
+		const { value, input } = paged
+		return {
+			program: { kind: "paged", value, input, desc: served(input.desc) },
+			schema: input.schema
+		}
 	}
 	return valueFound(program, served, noClock)
 }

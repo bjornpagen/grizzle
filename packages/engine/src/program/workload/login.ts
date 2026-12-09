@@ -1,5 +1,8 @@
+import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { orThrow } from "#compiler/core/canonical.ts"
 import type { LoginRule } from "#compiler/core/causes.ts"
 import { CompileError } from "#compiler/core/errors.ts"
+import { hostRead } from "#compiler/core/host.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
 import { type ParsedWorkload, parseWorkload } from "#compiler/program/workload/value.ts"
 import { isLevelOf, sameRoleLevel } from "#compiler/schema/levels.ts"
@@ -22,9 +25,11 @@ import type {
  * else `options.workload`, a list of workload values, each over the login's base, a level of it, or one of its roles,
  * one level with it (levels.ts sameRoleLevel, as a login's compile runs it, program/workload/roles.ts programsOn), and
  * no two of their programs of one name, since a Db of the login reaches each program by its name
- * (`db.workload.<name>`). A JavaScript caller's options are read here once: a value that is no options record, or a
- * workload no workload(...) built, is MalformedDescription; a workload over another schema, or a program name two
- * workloads share, is LoginRefused.
+ * (`db.workload.<name>`). The base and the name are read first, so every refusal names them: a base no schema
+ * builder made, or a name that is no text, is MalformedDescription. A JavaScript caller's options are read here once,
+ * under hostRead (core/host.ts), into a copy of their list: a value that is no options record, one whose reading
+ * throws, or a workload no workload(...) built, is MalformedDescription; a workload over another schema, or a program
+ * name two workloads share, is LoginRefused.
  */
 const admitWorkloads = (
 	base: unknown,
@@ -33,7 +38,16 @@ const admitWorkloads = (
 	rest: ReadonlyArray<unknown>
 ): ReadonlyArray<ParsedWorkload> => {
 	const baseEntry = ownedEntry(base, "schema")
-	const label = `login ${baseEntry === undefined ? "?" : baseEntry.desc.name}.${typeof name === "string" ? name : "?"}`
+	if (baseEntry === undefined) {
+		throw malformed(
+			"login",
+			"login(base, name, roles, options?): a base built by schema(...) or schema.extend(...)"
+		)
+	}
+	if (typeof name !== "string") {
+		throw malformed(`login ${baseEntry.desc.name}`, "login(base, name, roles, options?): a name")
+	}
+	const label = `login ${baseEntry.desc.name}.${name}`
 	const [options, ...extra] = rest
 	if (extra.length > 0) {
 		throw malformed(label, "login(base, name, roles, options?): at most four arguments")
@@ -41,18 +55,29 @@ const admitWorkloads = (
 	if (options === undefined) {
 		return []
 	}
-	if (!isPlainRecord(options) || Object.keys(options).some((k) => k !== "workload")) {
-		throw malformed(label, "options { workload }: the workloads the login owns")
-	}
-	const given = options["workload"]
-	if (!isList(given)) {
-		throw malformed(label, "options.workload: a list of workloads built by workload(...)")
-	}
+	const unread = (): CompileError =>
+		malformed(
+			label,
+			"options { workload }: the workloads the login owns, a list whose reading throws nothing"
+		)
+	const given = orThrow(
+		hostRead(unread, () => {
+			if (!isPlainRecord(options) || Object.keys(options).some((k) => k !== "workload")) {
+				return Result.err(malformed(label, "options { workload }: the workloads the login owns"))
+			}
+			const listed = options["workload"]
+			return isList(listed)
+				? Result.ok([...listed])
+				: Result.err(
+						malformed(label, "options.workload: a list of workloads built by workload(...)")
+					)
+		})
+	)
 	const refused = (rule: LoginRule): CompileError =>
 		CompileError.make({
 			_tag: "LoginRefused",
 			at: builderLoc(`${label} workload`, []),
-			login: typeof name === "string" ? name : "?",
+			login: name,
 			rule
 		})
 	/** The level of each of the login's roles, which a workload over a role is over one of (levels.ts sameRoleLevel). */
@@ -71,12 +96,12 @@ const admitWorkloads = (
 		const admitted =
 			over.kind === "role"
 				? levels.some((level) => sameRoleLevel(level, over.level))
-				: baseEntry !== undefined && isLevelOf(over.content, baseEntry.content)
+				: isLevelOf(over.content, baseEntry.content)
 		if (!admitted) {
 			throw refused({
 				kind: "workloadOver",
 				schema: over.desc.name,
-				base: baseEntry === undefined ? "?" : baseEntry.desc.name
+				base: baseEntry.desc.name
 			})
 		}
 		const twice = state.programs.find((program) => seen.has(program.name))

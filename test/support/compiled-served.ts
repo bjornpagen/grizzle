@@ -26,12 +26,12 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { type InstallBasis, installBasis, unserved } from "#compiler/physical/install/plan.ts"
 import { installationOver } from "#compiler/program/install.ts"
 import { RoleViews } from "#compiler/program/workload/change.ts"
-import { RoleReaders } from "#compiler/program/workload/reads.ts"
 import {
 	planWorkload,
 	type ServedWorkloadPlan,
 	servedWorkload
 } from "#compiler/program/workload/compile.ts"
+import { RoleReaders } from "#compiler/program/workload/reads.ts"
 import { installationsOf, type Owned, type OwnedLogin, rostersOf } from "#compiler/schema/own.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import type { AnyLogin } from "#compiler/types/schema/world.ts"

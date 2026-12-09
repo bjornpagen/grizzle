@@ -1,5 +1,6 @@
 import { defectsKept } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { sameContent } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { once } from "#compiler/core/lazy.ts"
@@ -11,6 +12,7 @@ import {
 	type PageTemplate,
 	statedOrderOf
 } from "#compiler/lower/shapes/page/compile.ts"
+import type { NamedRole } from "#compiler/physical/ddl/names.ts"
 import { type CheckedRead, readBinding } from "#compiler/program/compile.ts"
 import type { BuiltQuery, ParsedRole } from "#compiler/program/input.ts"
 import {
@@ -33,8 +35,6 @@ import {
 import type { PlannedFrontends } from "#compiler/program/workload/planned.ts"
 import { programsOn } from "#compiler/program/workload/roles.ts"
 import type { ParsedWorkload, ReadDesc, WorkloadProgram } from "#compiler/program/workload/value.ts"
-import type { CheckedSchema } from "#compiler/analysis/schema.ts"
-import type { NamedRole } from "#compiler/physical/ddl/names.ts"
 import type { OwnedRole, OwnedWrite } from "#compiler/schema/own.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
