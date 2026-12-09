@@ -10,8 +10,9 @@
  * 620K pages warm, where the bound is the lesson's.
  *
  * The box is served-imports.fixtures.ts: a read of a learner's visit, bound by the call's parameters, joined to the
- * roots of its package, or a write of the rows of a declared function's call over the roots (response admission's), the
- * roots imported where they stand or inside a query bound to the visit's package, each root's path and package kept,
+ * roots of its package, a write of the rows of a declared function's call over the roots (response admission's), or a
+ * write of the roots a relation parameter the ChangeSet binds holds (its bound rows), the roots imported where they stand
+ * or inside a query bound to the visit's package, each root's path and package kept,
  * its path dropped, or its package dropped too, the content's unit sealed at founding or not.
  *
  * The oracle is the rule restated: stored where each root's path is kept, so its upkeep re-derives one path, or the
@@ -54,7 +55,9 @@ export const aServedProgramsClosedDerivationIsReadFromTheTableAdmissionStoresItI
 			"read bound stored",
 			"call matched stored",
 			"call matched live",
-			"call bound stored"
+			"call bound stored",
+			"bind matched live",
+			"bind bound stored"
 		] satisfies ReadonlyArray<Reached<ServedFeature>>,
 		check: (_, c: Case<ServedFeature>) => (served) =>
 			Effect.sync(() => {
@@ -95,9 +98,16 @@ export const aServedProgramsClosedDerivationIsReadFromTheTableAdmissionStoresItI
 			kind: "specification",
 			name: "analysis/derived/served.ts: a served program's closed import is a canonical relation, read from its table where admission stores it (its upkeep bounded or its unit sealed), computed where it stands where admission keeps it live"
 		},
-		box: "a read of a learner's visit joined to its package's test roots, or a write of a call over them, imported where they stand or inside a bound query, each root's path and package kept, its path dropped or its package too, the content's unit sealed or not",
+		box: "a read of a learner's visit joined to its package's test roots, a write of a call over them, or a write of a relation parameter bound to them, imported where they stand or inside a bound query, each root's path and package kept, its path dropped or its package too, the content's unit sealed or not",
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/schema/reach.ts",
+				original:
+					'\t\t\t\t...Object.entries(program.changeSet.boundRows).map(([bound, { rows }]): ProgramPart => ({\n\t\t\t\t\tkind: "query",\n\t\t\t\t\tquery: boundRowsQuery(bound, rows, boundRowsLoc(bound))\n\t\t\t\t}))\n',
+				replacement: "",
+				why: "A ChangeSet's bound rows are no query it reads: the closed derivation a relation parameter is bound to is computed over the content at every call, never served from its table."
+			},
 			{
 				file: "packages/engine/src/schema/reach.ts",
 				original:

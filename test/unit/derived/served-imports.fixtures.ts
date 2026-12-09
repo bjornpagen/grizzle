@@ -36,10 +36,12 @@ import { changeSetOver as ChangeSet, changeSetDesc } from "#compiler/write/chang
 import { compileChangeSet } from "#compiler/write/frontend/compile.ts"
 
 /**
- * The served program: a read of the lesson's roots (take, enter, finish), or a write whose member inserts the rows of a
- * declared function's call over them, its argument the roots (answer and record, response admission's call).
+ * The served program: a read of the lesson's roots (take, enter, finish); a write whose member inserts the rows of a
+ * declared function's call over them, its argument the roots (answer and record, response admission's call); or a
+ * write whose member inserts the roots a relation parameter holds, the ChangeSet binding it to them (ChangeSet.bind's
+ * bound rows).
  */
-export type Program = "read" | "call"
+export type Program = "read" | "call" | "bind"
 /** The derivation's head: each root's path and package kept, its path dropped, or its package dropped too. */
 type Head = "per path" | "per package" | "across packages"
 /** Whether the content's unit is sealed at founding. */
@@ -54,14 +56,15 @@ interface ServedCase {
 	readonly placement: Placement
 }
 
-const programs = ["read", "call"] as const satisfies ReadonlyArray<Program>
+const programs = ["read", "call", "bind"] as const satisfies ReadonlyArray<Program>
 const unitHeads = ["per path", "per package"] as const satisfies ReadonlyArray<Head>
 const sealings = ["sealed", "open"] as const satisfies ReadonlyArray<Sealing>
 const placements = ["matched", "bound"] as const satisfies ReadonlyArray<Placement>
 
 /**
  * A case of the box: a derivation across packages imported where it stands alone, since a query bound to the visit's
- * package reads the package off its roots.
+ * package reads the package off its roots; a bound relation parameter holds the roots' identifiers alone, so it is
+ * bound to the derivation across packages itself or to a query over one package's roots bound to the call's package.
  */
 export const servedCase: Gen<ServedCase> = (s) => {
 	const program = s.draw(element(programs))
@@ -72,7 +75,7 @@ export const servedCase: Gen<ServedCase> = (s) => {
 				program,
 				head: s.draw(element(unitHeads)),
 				sealing,
-				placement: s.draw(element(placements))
+				placement: program === "bind" ? "bound" : s.draw(element(placements))
 			}
 }
 
@@ -275,6 +278,23 @@ const built = (c: ServedCase): Built => {
 					: Fn.row(admitLesson, { roots: lessonOfPaths(perPath).bind({ package: lesson }) })
 		}
 	})()
+	/** The roots' identifiers the bind program's relation parameter is bound to. */
+	const boundRoots = (() => {
+		switch (c.head) {
+			case "across packages":
+				return across
+			case "per package":
+				return lessonOf(perPackage).bind({ package: lesson })
+			case "per path":
+				return lessonOfPaths(perPath).bind({ package: lesson })
+		}
+	})()
+	/** The learner's seen roots: each the relation parameter `roots` holds. */
+	const seenRoots = query(content).rule((r) => {
+		const roots = r.relation("roots", { identifier: int4 })
+		const { identifier } = v(roots, "root")
+		return r.match(roots, { identifier }).find({ child, stage, identifier })
+	})
 	const admitted = query(content).rule((r) => {
 		const read = run.admitted
 		const { identifier } = v(read, "admitted")
@@ -285,6 +305,11 @@ const built = (c: ServedCase): Built => {
 			return { schema: content, program: visited }
 		case "call":
 			return { schema: content, program: ChangeSet.empty(content).insert(Seen, admitted) }
+		case "bind":
+			return {
+				schema: content,
+				program: ChangeSet.empty(content).insert(Seen, seenRoots).bind({ roots: boundRoots })
+			}
 	}
 }
 
