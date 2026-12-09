@@ -239,7 +239,7 @@ export const loweringOf = (model: LawModel, law: LawId): ReadonlyArray<TableNati
 		(n) => n.object
 	)
 
-/** The generated CHECKs a law installs on a relation: at most one. */
+/** The generated CHECKs a law installs on a relation, each listing it: at most one. */
 export const checksOf = (
 	model: LawModel,
 	relation: string,
@@ -247,7 +247,7 @@ export const checksOf = (
 ): ReadonlyArray<NativeOf<"TableCheck">> =>
 	Arr.filter(
 		onRelation(model, "TableCheck", relation),
-		(c) => c.check.kind === "generated" && c.check.law === law
+		(c) => c.check.kind === "generated" && Arr.contains(c.lawIds, law)
 	)
 
 /** A row's values, each field by its name and each drawn law column by its identifier. */

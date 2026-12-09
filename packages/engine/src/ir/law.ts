@@ -1005,7 +1005,7 @@ export const reverseColumns = (
  */
 type TableCheckOrigin =
 	| { readonly kind: "declared"; readonly name: DeclaredName; readonly named: Identity<"check"> }
-	| { readonly kind: "generated"; readonly law: LawId }
+	| { readonly kind: "generated" }
 
 /**
  * A range key: its scalar columns, compared for equality before its range, which it compares by overlap, and the

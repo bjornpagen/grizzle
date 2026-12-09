@@ -712,13 +712,7 @@ const partsKey = (
 						object.check.named.canonical,
 						object.predicate.id
 					)
-				: keyOf(
-						object.kind,
-						object.relation.name,
-						object.check.kind,
-						object.check.law,
-						object.predicate.id
-					)
+				: keyOf(object.kind, object.relation.name, object.check.kind, object.predicate.id)
 		case "ClosedCheck":
 			return keyOf(
 				object.kind,
@@ -1867,7 +1861,7 @@ class Specializer {
 				return {
 					kind: "TableCheck",
 					relation: n.relation,
-					check: { kind: "generated", law: plan.law.id },
+					check: { kind: "generated" },
 					predicate: renamed(n.predicate),
 					lawIds
 				}
