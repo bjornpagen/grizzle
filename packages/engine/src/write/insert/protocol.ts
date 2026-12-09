@@ -1,5 +1,4 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
 	mapNonEmpty,
@@ -78,7 +77,6 @@ import {
 	returnedColumn,
 	returnedRows,
 	type Returning,
-	startOf,
 	type WriteContext,
 	type StatementWriting,
 	writtenFields,
@@ -396,15 +394,9 @@ export const buildInsert = <T extends StatementText>(
 	 * keyGeneratedRead), so the insert reads each fact's whole key. */
 	const generations = uncarriedKeyGenerations(relation, written.filter(carries))
 	const fields = written.filter((f) => carries(f) || stamped(f) || generations.includes(f))
-	const starts = written
-		.filter((f) => !carries(f) && !stamped(f) && !generations.includes(f))
-		.map((f) => ({
-			field: f,
-			value: defined(
-				startOf(w.names, f),
-				`the start of ${relation.name}.${f.name}, a written field its input does not carry`
-			)
-		}))
+	/** The written fields the input holds no value of, each written at its start, the value a requested fact holds there
+	 * (statement.ts requestedValue). */
+	const unread = written.filter((f) => !fields.includes(f))
 	const all = keyFirst(relation)
 	/** The key the insert meets stored facts at and the law a conflict there raises, its arbiter's: the primary key's. */
 	const pk = relation.primary.fields
@@ -488,15 +480,20 @@ export const buildInsert = <T extends StatementText>(
 					? [...generated(r1, inputs)]
 					: [cte(r1, namedBody(read.select, namesOrUnit(inputs.columns)))]
 			}
-			const stamps: NonEmptyReadonlyArray<Stamped> = [firstStamp, ...moreStamps]
+			const heads: NonEmptyReadonlyArray<Stamped> = [firstStamp, ...moreStamps]
 			const out = { name: r1, fields, columns: inputs }
 			/** The read before any stamp, which the stamped input reads (stamp.ts stampedInput): the carried fields, with
 			 * the key generations computed over them where it leaves some out. */
 			const unstamped = supply.relation(internal("stamped input"))
 			const before: [Cte, ...Array<Cte>] = isNonEmpty(generations)
-				? [...generated(unstamped, fieldColumns(readFields, (f) => inputs.of(f)))]
+				? [
+						...generated(
+							unstamped,
+							fieldColumns(readFields, (f) => inputs.of(f))
+						)
+					]
 				: [cte(unstamped, namedBody(read.select, namesOrUnit(carriedInputs.columns)))]
-			return [...before, ...stampedInput(w, supply, unstamped, stamps, out)]
+			return [...before, ...stampedInput(w, supply, unstamped, heads, out)]
 		})()
 		const ctes: [Cte, ...Array<Cte>] = readCtes
 		if (r4 !== undefined) {
@@ -534,7 +531,7 @@ export const buildInsert = <T extends StatementText>(
 			supply,
 			provedSelect(
 				"keyed",
-				[...fields.map((f) => target(inCol(f))), ...starts.map((s) => target(s.value))],
+				[...fields.map((f) => target(inCol(f))), ...unread.map((f) => target(requested(f)))],
 				[cteRef(r1)],
 				conjunction(gates)
 			),
@@ -568,7 +565,7 @@ export const buildInsert = <T extends StatementText>(
 			with: undefined,
 			table: w.names.relation(relation.name),
 			alias: r3,
-			columns: [...fields.map(column), ...starts.map((s) => column(s.field))],
+			columns: [...fields.map(column), ...unread.map(column)],
 			source,
 			onConflict,
 			returning: [
@@ -789,10 +786,12 @@ export const buildInsert = <T extends StatementText>(
 		if (unique.kind === "verdict") {
 			appendAll(
 				before,
-				unique.probe.arms(ownRefusal(relation.name), verdict(unique.marker), verdictAt).map((a) => ({
-					...a,
-					from: fromVerdicts
-				}))
+				unique.probe
+					.arms(ownRefusal(relation.name), verdict(unique.marker), verdictAt)
+					.map((a) => ({
+						...a,
+						from: fromVerdicts
+					}))
 			)
 		}
 		const classIs = (n: number): Expr => eq(verdict(cV), integer(n))
