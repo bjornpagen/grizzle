@@ -80,7 +80,6 @@ const heldAt = (
 const hostPaired = (uniques: RelationUniques): ReadonlyArray<Probed> => [
 	{
 		object: uniques.arbiter,
-		witness: "every",
 		pairs: arbiterPairs(uniques.arbiter)
 	},
 	...uniques.checks

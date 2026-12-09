@@ -32,7 +32,6 @@ import {
 	buildProbe,
 	type ObjectRefusal,
 	type Probed,
-	probeArms,
 	type RelationUniques,
 	type Requested,
 	unnormalized
@@ -209,7 +208,7 @@ interface GatedInsert {
 /**
  * The gate of a member relation's INSERT of `candidates`: the probe (write/insert/unique.ts buildProbe) of the
  * candidates under the statement's snapshot at every unique object, the primary key first (Requested `none`); and the
- * refusal guard that raises the probe's refusal (probeArms) or one of the insert's arms beside it (GatedInsert
+ * refusal guard that raises the probe's refusal (ProbeSql `arms`) or one of the insert's arms beside it (GatedInsert
  * `beside`), ranked together as one guard's (write/refusal.ts sourcedRefusalGuard), none where it probes nothing and
  * holds no arm beside, built anew for each INSERT it gates (Guarded). As every insert of the insert protocol probes each unique object
  * besides its arbiter, a stated row that meets one, a stored occupant or another candidate, is refused by the object's
@@ -238,7 +237,7 @@ export const candidateGate = (
 	)
 	const probed: { readonly requested: Requested; readonly checks: ReadonlyArray<Probed> } = {
 		requested: { kind: "none", fields },
-		checks: [{ object: uniques.arbiter, pairs: "statement", witness: "every" }, ...uniques.checks]
+		checks: [{ object: uniques.arbiter, pairs: "statement" }, ...uniques.checks]
 	}
 	const probe = buildProbe(w, supply, {
 		relation,
@@ -251,7 +250,7 @@ export const candidateGate = (
 	const arms = [
 		...(probe === undefined
 			? []
-			: probeArms(insert.refusing, probe.checks, probe.ordinal, probe.refusalValue).map(
+			: probe.arms(insert.refusing, probe.branch, probe.refusalValue).map(
 					(a): SourcedArm => ({ ...a, from: cteRef(probe.refusal) })
 				)),
 		...insert.beside

@@ -81,7 +81,7 @@ import {
 	writtenFields,
 	factHeading
 } from "#compiler/write/insert/statement.ts"
-import { buildProbe, ownRefusal, probeArms, unseenAt } from "#compiler/write/insert/unique.ts"
+import { buildProbe, ownRefusal, unseenAt } from "#compiler/write/insert/unique.ts"
 import { installed, joinedAtKey } from "#compiler/write/probe.ts"
 import type { InPlace, KeyArbiter } from "#compiler/write/put/choose.ts"
 import { type RefusalArm, refusalGuard, refusalRank } from "#compiler/write/refusal.ts"
@@ -421,7 +421,7 @@ export const buildUpsert = <T extends StatementText>(
 		 * the host refused a pair within it at every object whose pairs are the host's. */
 		const probe = buildProbe(w, supply, {
 			relation,
-			requested: { kind: "complete", arbiter: spec.relation.uniques.arbiter },
+			requested: { kind: "complete", arbiter: spec.relation.uniques.arbiter, pairs: { kind: "none" } },
 			checks: spec.relation.uniques.checks,
 			input: r1,
 			inputs: head.inputs,
@@ -503,7 +503,7 @@ export const buildUpsert = <T extends StatementText>(
 			}
 		}
 		/** The verdict rows: every fact the upsert made present, then the probe's refusal, the requested fact and its
-		 * signed ordinal. */
+		 * branch. */
 		const body: Select["body"] = unionAll("disjoint", [
 			provedCore(
 				"keyed",
@@ -516,7 +516,7 @@ export const buildUpsert = <T extends StatementText>(
 			),
 			provedCore(
 				"keyed",
-				[...all.map((f) => target(probe.refusalValue(f))), target(probe.ordinal)],
+				[...all.map((f) => target(probe.refusalValue(f))), target(probe.branch)],
 				[cteRef(probe.refusal)],
 				undefined
 			)
@@ -527,9 +527,7 @@ export const buildUpsert = <T extends StatementText>(
 			ctes,
 			body,
 			(rv) =>
-				probeArms(ownRefusal(relation.name), probe.checks, col(rv, cU), (f) =>
-					col(rv, returned.of(f))
-				),
+				probe.arms(ownRefusal(relation.name), col(rv, cU), (f) => col(rv, returned.of(f))),
 			text
 		)
 		return { ast, result, needs: inputNeeds(input), returning }

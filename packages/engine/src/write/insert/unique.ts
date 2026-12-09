@@ -1,6 +1,5 @@
 import {
 	appendNonEmpty,
-	flatMapNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -24,7 +23,6 @@ import type {
 	Cte,
 	Expr,
 	FromItem,
-	OrderItem,
 	Select,
 	SetCore,
 	Target,
@@ -125,12 +123,6 @@ export const probeIdentity = (
 export interface Probed {
 	readonly object: UniqueObject
 	readonly pairs: "host" | "statement"
-	/**
-	 * Which requested fact of a pair within the input the refusal names: the least of either, by key (`every`); or, at
-	 * an insertion's range arbiter, one requested anew before one an equal stored fact repeats (`requestedAnew`), the
-	 * fact the stored state does not already hold, as the classification after a READ COMMITTED range insert names it.
-	 */
-	readonly witness: "every" | "requestedAnew"
 }
 
 /** The checks `checks` of an input no host normalized: every pair within it is the statement's to find, at every
@@ -218,7 +210,6 @@ const probedAt = (objects: ReadonlyArray<UniqueObject>): ReadonlyArray<Probed> =
 		objects.map((object): Probed =>
 			Object.freeze({
 				object,
-				witness: "every",
 				pairs:
 					(object.kind === "key" || object.kind === "range") && readFields(object).every(hostHeld)
 						? "host"
@@ -298,8 +289,22 @@ export const entryUniques = (u: RelationUniques): RelationUniques =>
  * at every object it checks and told apart by every field it holds (`none`): a family member's plain insert's, every
  * field its row layout writes, rows no stored row repeats (write/family/additions.ts insertOf). */
 export type Requested =
-	| { readonly kind: "complete"; readonly arbiter: UniqueObject }
+	| { readonly kind: "complete"; readonly arbiter: UniqueObject; readonly pairs: ArbiterPairs }
 	| { readonly kind: "none"; readonly fields: ReadonlyArray<LawField> }
+
+/**
+ * Whether a probe of complete facts reads pairs within its input at their arbiter, whose stored occupants are the
+ * arbiter's own to settle, its DO SELECT's or the probe of the rows it withholds a request from: none, where the host or
+ * the arbiter's ON CONFLICT settles them; or a range arbiter's, two requests at one scalar key whose ranges overlap
+ * (protocol.ts buildInsert), naming which of a pair it refuses: the least of either, by key (`every`), or, at an
+ * insertion's, one requested anew before one an equal stored fact repeats (`requestedAnew`), the fact the stored state
+ * does not already hold, as the classification after a READ COMMITTED range insert names it, a repeat compared at
+ * `repeatsAt`, the fields the insert judges a repeat at (protocol.ts InsertShape `rangeKey`).
+ */
+export type ArbiterPairs =
+	| { readonly kind: "none" }
+	| { readonly kind: "every" }
+	| { readonly kind: "requestedAnew"; readonly repeatsAt: NonEmptyReadonlyArray<LawField> }
 
 /** What the probe needs of the statement it extends. */
 interface ProbeSpec {
@@ -320,7 +325,7 @@ interface ProbeSpec {
 export interface ProbeSql {
 	/** The CTEs to place before the data-modifying one: the probe's branches and the refusal it keeps. */
 	readonly ctes: ReadonlyArray<Cte>
-	/** The refusal CTE, at most one row: the requested fact's written fields, then the signed ordinal. */
+	/** The refusal CTE, at most one row: the requested fact's written fields, then its branch (`branch`). */
 	readonly refusal: string
 	/**
 	 * The refused fact's value at any field: a written field's column, or a generated field's value computed from the
@@ -328,11 +333,26 @@ export interface ProbeSql {
 	 * lines up with the complete facts a statement returns.
 	 */
 	readonly refusalValue: (f: LawField) => Expr
-	readonly ordinal: Expr
+	/** The refusal row's branch: k for its k-th branch (`ProbeBranch`), counting from 1. */
+	readonly branch: Expr
 	/** The INSERT's gate, no refusal, a NOT EXISTS stated afresh at each place that reads it. */
 	readonly gate: () => Expr
-	/** The checks probed, the i-th of ordinal i + 1. */
-	readonly checks: NonEmptyReadonlyArray<UniqueObject>
+	/**
+	 * The refusal arms of a row holding the refusal's branch at `branch`, one for each branch the probe reads, in branch
+	 * order (`probeArms`): a statement reads the refusal row among its verdict rows, or from the refusal CTE itself.
+	 */
+	readonly arms: (
+		refusing: ObjectRefusal,
+		branch: Expr,
+		value: (f: LawField) => Expr
+	) => NonEmptyReadonlyArray<RefusalArm>
+}
+
+/** A branch of a probe (`buildProbe`): the object whose conflict it finds, and what it finds there: a pair of requested
+ * facts within the input (rank uniqueWithin), or a requested fact's visible stored occupant (uniqueStored). */
+interface ProbeBranch {
+	readonly object: UniqueObject
+	readonly meets: "within" | "stored"
 }
 
 /** What an object a probe checks refuses a fact it meets as, the fact's values read by `value` (`probeArms`). */
@@ -349,33 +369,22 @@ export const ownRefusal =
 	})
 
 /**
- * The refusal arms of a probe's refusal rows (`buildProbe`), two for each object it probed: a pair within the
- * statement's facts, the object's ordinal negated (rank uniqueWithin), and a stored occupant, its ordinal
- * (uniqueStored), each raising what `refusing` refuses the object's conflict as, with the refused fact's values, read by
- * `value`: the object's own law at its fields (`ownRefusal`), or a sequence member's key its owner's
- * (write/family/additions.ts memberKeyRefusal).
+ * The refusal arms of a probe's refusal rows (`buildProbe`), one for each of its branches, the k-th reading the rows whose
+ * branch is k: a pair within the statement's facts (rank uniqueWithin) or a stored occupant (uniqueStored), each raising
+ * what `refusing` refuses the object's conflict as, with the refused fact's values, read by `value`: the object's own
+ * law at its fields (`ownRefusal`), or a sequence member's key its owner's (write/family/additions.ts memberKeyRefusal).
  */
-export const probeArms = (
+const probeArms = (
+	branches: NonEmptyReadonlyArray<ProbeBranch>,
 	refusing: ObjectRefusal,
-	checks: NonEmptyReadonlyArray<UniqueObject>,
-	ordinal: Expr,
+	branch: Expr,
 	value: (f: LawField) => Expr
 ): NonEmptyReadonlyArray<RefusalArm> =>
-	flatMapNonEmpty(checks, (u, i): NonEmptyReadonlyArray<RefusalArm> => {
-		const refusal = refusing(u, value)
-		return [
-			{
-				rank: refusalRank.uniqueWithin,
-				when: eq(ordinal, lit.int(-(i + 1), types.integer)),
-				refusal
-			},
-			{
-				rank: refusalRank.uniqueStored,
-				when: eq(ordinal, lit.int(i + 1, types.integer)),
-				refusal
-			}
-		]
-	})
+	mapNonEmpty(branches, (b, k): RefusalArm => ({
+		rank: b.meets === "within" ? refusalRank.uniqueWithin : refusalRank.uniqueStored,
+		when: eq(branch, lit.int(k + 1, types.integer)),
+		refusal: refusing(b.object, value)
+	}))
 
 /** The rows of a probe branch (`buildProbe`): its FROM, read where `where` holds, and each row's requested fact, its value
  * at each field read by `of` in that FROM's scope. */
@@ -584,10 +593,11 @@ const pairedFacts = (
  * its conflict witness, and is never inserted into another index):
  *
  * - a visible occupant of such an object is a different fact, since an equal one would occupy the arbiter key: the
- *   statement inserts nothing and reports the requested fact with the object's ordinal, invariant-rejected on the first
- *   attempt with that object's law and a key-only witness, the requested fact's values at the object's fields;
- * - two requested facts of one input that the object cannot both hold are reported the same way, with the ordinal
- *   negated, a conflict within the ChangeSet. Host normalization refuses such a pair among an enumerated input's facts
+ *   statement inserts nothing and reports the requested fact with the branch that found it (`ProbeBranch` `stored`),
+ *   invariant-rejected on the first attempt with that object's law and a key-only witness, the requested fact's values
+ *   at the object's fields;
+ * - two requested facts of one input that the object cannot both hold are reported the same way, by a branch of their
+ *   own (`within`), a conflict within the ChangeSet, every such branch before every occupant's. Host normalization refuses such a pair among an enumerated input's facts
  *   before any SQL at every object whose pairs are the host's (`Probed`); the statement checks it for a carrier
  *   or a described member, which nobody normalized, at a unique index, whose predicate and fields are no declared key's,
  *   and at an object reading a field the host does not hold, whose value the host never computes. A range primary key
@@ -628,128 +638,112 @@ export const buildProbe = (
 		requested.kind === "none" ? requested.fields : inputs.pairs.map((p) => p.field)
 	const apart: ReadonlyArray<LawField> =
 		requested.kind === "complete" ? relation.primary.fields : requested.fields
-	if (!isNonEmpty(checks) || !isNonEmpty(fields)) {
+	if (!isNonEmpty(fields)) {
 		return undefined
 	}
 	const inCol = (alias: string, f: LawField): Expr => col(alias, inputs.of(f))
-	const predicate = (check: UniqueObject, of: (f: LawField) => Expr): ReadonlyArray<Expr> =>
-		withinRow(w.cx, check, of)
 	const one = [target(lit.int(1, types.integer))]
-	/** A requested fact's value at a field, read under `alias`: its input's column for a field it carries, and a
-	 * generated field's generation expression over them (statement.ts requestedValue), the value PostgreSQL stores. */
-	const requestedAt = (alias: string): ((f: LawField) => Expr) =>
-		requestedValue(w, relation, fields, (f) => inCol(alias, f))
-	const fact = requestedAt(input)
-	/** Each branch: its rows, its signed ordinal, and its witnesses' rank, if it ranks them. */
-	const branches: Array<{
-		readonly rows: BranchRows
-		readonly ordinal: number
-		readonly rank: Expr | undefined
-	}> = []
-	for (const [i, { object: check, pairs, witness }] of checks.entries()) {
-		const ordinal = i + 1
-		const own = predicate(check, fact)
-		if (pairs === "statement") {
-			const rows = pairedFacts(w, supply, {
-				relation,
-				fields,
-				input,
-				inputs,
-				check,
-				facts:
-					spec.rows === "set" && inputs.pairs.every((p) => fields.includes(p.field))
-						? "set"
-						: "rows"
-			})
-			branches.push({
-				rows,
-				ordinal: -ordinal,
-				rank:
-					witness === "requestedAnew"
-						? (() => {
-								const row = atRow(w, relation, fields, rows.of)
-								return storedAt(w, supply, relation.name, row.access, row.equal, "arbiter")
-							})()
-						: undefined
-			})
-		}
-		/** Whether the arbiter's stored occupants are its own to settle, its DO SELECT's or the probe of the rows it
-		 * withholds a request from, so a range arbiter the statement probes for its pairs (`arbiterPairs`) has no stored
-		 * branch. */
-		const settledByArbiter = requested.kind === "complete" && check === requested.arbiter
-		if (settledByArbiter) {
-			continue
-		}
-		branches.push({
-			ordinal,
-			rank: undefined,
-			rows: {
-				from: [cteRef(input)],
-				where: and(
-					appendNonEmpty(
-						[
-							...own,
-							...(requested.kind === "none"
-								? []
-								: [
-										not(
-											storedAt(
-												w,
-												supply,
-												relation.name,
-												atObject(w, relation.name, requested.arbiter, fact),
-												[],
-												"arbiter"
-											)
-										)
-									])
-						],
-						storedAt(
-							w,
-							supply,
-							relation.name,
-							atObject(w, relation.name, check, fact),
-							[],
-							"arbiter"
-						)
-					)
-				),
-				of: fact
-			}
+	const fact = requestedValue(w, relation, fields, (f) => inCol(input, f))
+	/** The requested facts another of the input conflicts with at `check` (`pairedFacts`). */
+	const pairsAt = (check: UniqueObject): BranchRows =>
+		pairedFacts(w, supply, {
+			relation,
+			fields,
+			input,
+			inputs,
+			check,
+			facts:
+				spec.rows === "set" && inputs.pairs.every((p) => fields.includes(p.field))
+					? "set"
+					: "rows"
 		})
+	/** The requested facts `check` holds a visible stored occupant of, each meeting the check's guards; for complete facts,
+	 * only those whose arbiter key no stored row holds (`Requested`). */
+	const storedAtCheck = (check: UniqueObject): BranchRows => ({
+		from: [cteRef(input)],
+		where: and(
+			appendNonEmpty(
+				[
+					...withinRow(w.cx, check, fact),
+					...(requested.kind === "none"
+						? []
+						: [
+								not(
+									storedAt(
+										w,
+										supply,
+										relation.name,
+										atObject(w, relation.name, requested.arbiter, fact),
+										[],
+										"arbiter"
+									)
+								)
+							])
+				],
+				storedAt(w, supply, relation.name, atObject(w, relation.name, check, fact), [], "arbiter")
+			)
+		),
+		of: fact
+	})
+	/** A range arbiter's pairs (`ArbiterPairs`), first, then each probed object's pairs where the statement finds them,
+	 * then each one's stored occupants: every pair within the input before any occupant, the refusals' precedence
+	 * (refusal.ts refusalGuard), which the probe's order, by branch first, keeps. A pair of an insertion's range arbiter
+	 * ranks its rows, one requested anew before one an equal stored fact repeats. */
+	const arbiterPairs: ReadonlyArray<Branch> =
+		requested.kind === "none" || requested.pairs.kind === "none"
+			? []
+			: [
+					(() => {
+						const rows = pairsAt(requested.arbiter)
+						const pairs = requested.pairs
+						return {
+							branch: { object: requested.arbiter, meets: "within" },
+							rows,
+							rank:
+								pairs.kind === "requestedAnew"
+									? (() => {
+											const row = atRow(w, relation, pairs.repeatsAt, rows.of)
+											return storedAt(w, supply, relation.name, row.access, row.equal, "arbiter")
+										})()
+									: undefined
+						} satisfies Branch
+					})()
+				]
+	const branches: ReadonlyArray<Branch> = [
+		...arbiterPairs,
+		...checks.flatMap(({ object, pairs }): ReadonlyArray<Branch> =>
+			pairs === "statement"
+				? [{ branch: { object, meets: "within" }, rows: pairsAt(object), rank: undefined }]
+				: []
+		),
+		...checks.map(
+			({ object }): Branch => ({
+				branch: { object, meets: "stored" },
+				rows: storedAtCheck(object),
+				rank: undefined
+			})
+		)
+	]
+	if (!isNonEmpty(branches)) {
+		return undefined
 	}
-	/** A branch's rows: the requested fact's fields, its signed ordinal, and any further targets `extra`. */
-	const coreOf = (b: (typeof branches)[number], extra: ReadonlyArray<Target>): SetCore =>
+	/** A branch's rows: the requested fact's fields, its number, and any further targets `extra`. */
+	const coreOf = (b: Branch, k: number, extra: ReadonlyArray<Target>): SetCore =>
 		provedCore(
 			"keyed",
-			[
-				...fields.map((f) => target(b.rows.of(f))),
-				target(lit.int(b.ordinal, types.integer)),
-				...extra
-			],
+			[...fields.map((f) => target(b.rows.of(f))), target(lit.int(k + 1, types.integer)), ...extra],
 			b.rows.from,
 			b.rows.where
 		)
 	const refusal = supply.relation(internal("unique refusal"))
 	const refused = fieldColumns(fields, () => supply.column(internal("refused fact column")))
-	const ordinalCol = supply.column(internal("unique ordinal"))
+	const branchCol = supply.column(internal("unique branch"))
 	const ctes: Array<Cte> = []
-	const orderOf = (of: (f: LawField) => Expr, ordinal: Expr): ReadonlyArray<OrderItem> => [
-		...apart.map((f) => asc(of(f))),
-		asc(ordinal)
-	]
 	const [first, ...rest] = branches
-	if (first === undefined) {
-		return undefined
-	}
-	/** Where some branch ranks its witnesses (Probed `witness`), the rank of each branch's rows, false where it ranks
-	 * none; read first by the refusal's order. It is computed only for rows of a pair, so it reads a stored row only on
-	 * a statement whose gate refuses. */
-	const ranked = branches.some((b) => b.rank !== undefined)
 	let query: Select
-	if (rest.length === 0) {
+	if (!isNonEmpty(rest)) {
 		query = {
-			...select(coreOf(first, [])),
+			...select(coreOf(first, 0, [])),
 			orderBy: [
 				...(first.rank === undefined ? [] : [asc(first.rank)]),
 				...apart.map((f) => asc(first.rows.of(f)))
@@ -757,21 +751,22 @@ export const buildProbe = (
 			limit: lit.int(1, types.integer)
 		}
 	} else {
-		/** Several branches are one UNION ALL, read in ordinal order. */
+		/** Several branches are one UNION ALL, read in branch order, then by the rank a branch gives its rows, then by
+		 * key: the first branch's least row, so the witness never depends on the plan. */
 		const all = supply.relation(internal("unique probe"))
 		const probed = fieldColumns(fields, () => supply.column(internal("probe column")))
-		const probedOrdinal = supply.column(internal("probe column"))
+		const probedBranch = supply.column(internal("probe column"))
 		const allCol = (f: LawField) => col(all, probed.of(f))
-		const allOrdinal = col(all, probedOrdinal)
+		const ranked = branches.some((b) => b.rank !== undefined)
 		const probedRank = ranked ? supply.column(internal("probe rank")) : undefined
-		const arm = (b: (typeof branches)[number]): SetCore =>
-			coreOf(b, probedRank === undefined ? [] : [target(b.rank ?? lit.bool(false))])
+		const arm = (b: Branch, k: number): SetCore =>
+			coreOf(b, k, probedRank === undefined ? [] : [target(b.rank ?? lit.bool(false))])
 		ctes.push(
 			cte(
 				all,
-				namedBody(select(unionAll("disjoint", [arm(first), ...rest.map(arm)])), [
+				namedBody(select(unionAll("disjoint", mapNonEmpty(branches, arm))), [
 					...probed.columns,
-					probedOrdinal,
+					probedBranch,
 					...(probedRank === undefined ? [] : [probedRank])
 				])
 			)
@@ -779,25 +774,34 @@ export const buildProbe = (
 		query = {
 			...provedSelect(
 				"keyed",
-				[...fields.map((f) => target(allCol(f))), target(allOrdinal)],
+				[...fields.map((f) => target(allCol(f))), target(col(all, probedBranch))],
 				[cteRef(all)],
 				undefined
 			),
 			orderBy: [
+				asc(col(all, probedBranch)),
 				...(probedRank === undefined ? [] : [asc(col(all, probedRank))]),
-				...orderOf(allCol, allOrdinal)
+				...apart.map((f) => asc(allCol(f)))
 			],
 			limit: lit.int(1, types.integer)
 		}
 	}
-	ctes.push(cte(refusal, namedBody(query, [...refused.columns, ordinalCol])))
+	ctes.push(cte(refusal, namedBody(query, [...refused.columns, branchCol])))
 	const refusalCol = (f: LawField): Expr => col(refusal, refused.of(f))
+	const probeBranches = mapNonEmpty(branches, (b) => b.branch)
 	return {
 		ctes,
 		refusal,
 		refusalValue: requestedValue(w, relation, fields, refusalCol),
-		ordinal: col(refusal, ordinalCol),
+		branch: col(refusal, branchCol),
 		gate: () => notExists(simpleSelect(one, [cteRef(refusal)], undefined)),
-		checks: mapNonEmpty(checks, (p) => p.object)
+		arms: (refusing, branch, value) => probeArms(probeBranches, refusing, branch, value)
 	}
+}
+
+/** A branch of a probe as it is built (`buildProbe`): what it finds, its rows, and the rank it gives them, if any. */
+interface Branch {
+	readonly branch: ProbeBranch
+	readonly rows: BranchRows
+	readonly rank: Expr | undefined
 }

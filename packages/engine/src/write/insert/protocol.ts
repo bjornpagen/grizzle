@@ -89,8 +89,8 @@ import {
 	arbiterPairs,
 	buildProbe,
 	ownRefusal,
+	type ArbiterPairs,
 	type Probed,
-	probeArms,
 	type ProbeSql,
 	type Requested,
 	unnormalized,
@@ -129,7 +129,7 @@ type InsertSpec = {
 )
 
 /** Where an insert raises its probe's refusal (see `buildInsert`): nowhere, when it probes nothing; or as one of its
- * verdict rows, marked by its object's signed ordinal. */
+ * verdict rows, marked by its branch (unique.ts ProbeSql `branch`). */
 type ProbeRaise =
 	| { readonly kind: "none" }
 	| { readonly kind: "verdict"; readonly probe: ProbeSql; readonly marker: string }
@@ -247,7 +247,7 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
 
 /** The same-key check reports the least key that occurs twice, so the witness never depends on the plan.
  *
- * The probe's refusal: the requested fact, the verdict class `raised`, and the signed ordinal.
+ * The probe's refusal: the requested fact, the verdict class `raised`, and its branch.
  *
  * The insert protocol and its variants.
  *
@@ -321,7 +321,7 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  * - Every unique object of the relation besides the arbiter is probed in the same statement, after the
  *   same-key check, and so is a range arbiter, for its pairs alone: a visible occupant, or a pair within an input the
  *   host did not refuse, gates the INSERT the same way and is one more UNION ALL arm of the verdict rows, the requested
- *   fact with the object's signed ordinal c11 (0 on every other row), which raises that object's law; a 23505 or 23P01
+ *   fact with its probe branch c11 (0, no branch, on every other row), which raises that object's law; a 23505 or 23P01
  *   the INSERT still raises there is an unseen occupant, a TransientFailure. A probed statement returns complete facts,
  *   which the witness reads from.
  *
@@ -422,21 +422,17 @@ export const buildInsert = <T extends StatementText>(
 	 * (`arbiterPairs`). Its INSERT has no ON CONFLICT, so such a pair proposed whole would meet its own row at the
 	 * exclusion constraint, a 23P01 `unseen` reads as a concurrent commit; the probe refuses it by the key's law, an
 	 * insertion's naming the request no stored row repeats. */
-	const arbiterChecks: ReadonlyArray<Probed> =
+	const pairs: ArbiterPairs =
 		arbiter.kind === "range" && (input.kind !== "relation" || arbiterPairs(arbiter) === "statement")
-			? [
-					{
-						object: arbiter,
-						pairs: "statement",
-						witness: spec.of === "insert" ? "requestedAnew" : "every"
-					}
-				]
-			: []
+			? spec.of === "insert" && shape.variant === "rangeKey"
+				? { kind: "requestedAnew", repeatsAt: shape.payload }
+				: { kind: "every" }
+			: { kind: "none" }
 	/** The requested facts the probe reads and the objects it probes (`buildProbe`): every object besides the arbiter,
-	 * after a range arbiter's pairs (`arbiterChecks`). */
+	 * after a range arbiter's pairs (`pairs`). */
 	const probed: { readonly requested: Requested; readonly checks: ReadonlyArray<Probed> } = {
-		requested: { kind: "complete", arbiter },
-		checks: [...arbiterChecks, ...relation.uniques.checks]
+		requested: { kind: "complete", arbiter, pairs },
+		checks: relation.uniques.checks
 	}
 	/** The outer SELECT returns complete facts: a read-back and the netting across strata read them, and a unique
 	 * refusal's witness is the requested fact at the object's fields. */
@@ -538,7 +534,7 @@ export const buildInsert = <T extends StatementText>(
 		if (probe !== undefined) {
 			appendAll(ctes, probe.ctes)
 		}
-		/** Where the probe's refusal is raised (see `buildInsert`): as a verdict row marked by its object's signed ordinal,
+		/** Where the probe's refusal is raised (see `buildInsert`): as a verdict row marked by its branch,
 		 * beside the rows of the arms that read what the INSERT returned. */
 		const unique: ProbeRaise =
 			probe === undefined
@@ -761,7 +757,7 @@ export const buildInsert = <T extends StatementText>(
 								...outFields.map((f) => target(unique.probe.refusalValue(f))),
 								target(integer(verdictClass.raised)),
 								...(c9 === undefined ? [] : [target(lit.bool(false))]),
-								target(unique.probe.ordinal),
+								target(unique.probe.branch),
 								...pk.map((f) => target(unique.probe.refusalValue(f)))
 							],
 							[cteRef(unique.probe.refusal)],
@@ -812,12 +808,7 @@ export const buildInsert = <T extends StatementText>(
 		if (unique.kind === "verdict") {
 			appendAll(
 				before,
-				probeArms(
-					ownRefusal(relation.name),
-					unique.probe.checks,
-					verdict(unique.marker),
-					verdictAt
-				).map((a) => ({
+				unique.probe.arms(ownRefusal(relation.name), verdict(unique.marker), verdictAt).map((a) => ({
 					...a,
 					from: fromVerdicts
 				}))
