@@ -3,6 +3,7 @@ import { orThrow } from "#compiler/core/canonical.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import {
+	isDrawnType,
 	builtNode,
 	type ContainedDesc,
 	candidateKeyFields,
@@ -20,7 +21,7 @@ import {
 	termText,
 	type UnitFieldDesc
 } from "#compiler/ir/desc.ts"
-import { isDrawnType, isNaturalDesc } from "#compiler/scalar/natural.ts"
+import { isNaturalDesc } from "#compiler/scalar/natural.ts"
 import { descCapabilities } from "#compiler/scalar/registry.ts"
 import {
 	builderLoc,
@@ -380,7 +381,7 @@ export const sealedBuilder = <const Name extends string, const Heading>(
 
 /**
  * The admission core of series(...): a stored relation whose primary key is one field, the series' numbers, of a type
- * grizzle draws (scalar/natural.ts isDrawnType): natural, or a domain over an integer, whose own CHECK refuses a number
+ * grizzle draws (ir/desc.ts isDrawnType): natural, or a domain over an integer, whose own CHECK refuses a number
  * past its bound. That the relation is immutable, and its level, are ownership's (schema/own.ts).
  */
 const admitSeries = (relation: unknown): StatementDesc => {

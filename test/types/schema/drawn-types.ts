@@ -10,7 +10,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * printed into one program the type batch checks.
  *
  * The oracle is the rules the engine holds a drawn field and an ordered family to, stated here apart from the types:
- * drawn(type) takes natural or a domain whose base is an integer (scalar/natural.ts isDrawnType), an ordered family's
+ * drawn(type) takes natural or a domain whose base is an integer (ir/desc.ts isDrawnType), an ordered family's
  * index is of its count's type (analysis/theory/families.ts indexOfCount), and a containment pairs fields of one
  * base carrier, which a field of the domain and a drawn field of it are.
  */

@@ -46,6 +46,7 @@ import { isMoneyPayload, isVectorPayload, moneyTag, vectorTag } from "#compiler/
 import type { ClockBinding } from "#compiler/ir/clock.ts"
 import type { CalendarDate } from "#compiler/ir/date.ts"
 import { decimalTag, isDecimalPayload } from "#compiler/ir/decimal.ts"
+import { isInstantDesc } from "#compiler/ir/instant.ts"
 import type { PatternValue } from "#compiler/ir/pattern.ts"
 import { type Fact, factNames, factsSorted } from "#compiler/ir/proof.ts"
 import { armArgument, type DeltaSide, seriesArguments, type TextSplit } from "#compiler/ir/rel.ts"
@@ -64,7 +65,8 @@ import {
 	type RosterOrder,
 	rosterOrders,
 	type TextLanguage,
-	languageOctets
+	languageOctets,
+	naturalName
 } from "#compiler/ir/scalar.ts"
 import { type TextSearchConfiguration, textSearchConfigurations } from "#compiler/ir/search.ts"
 import * as S from "#compiler/ir/shape.ts"
@@ -1594,7 +1596,7 @@ export interface KeySlotDesc {
  *   under it (schema/own.ts OwnedUnit), and states no law. sealed(unit(name, heading)) declares it sealed at founding:
  *   every row of every relation under it at a key is inserted by one transaction, the one that inserts the first of
  *   them there and so founds the unit at the key, the seal's one law (physical/ddl/seal.ts).
- * - series(R) declares R's one primary key field, natural or a domain over an integer (scalar/natural.ts isDrawnType),
+ * - series(R) declares R's one primary key field, natural or a domain over an integer (ir/desc.ts isDrawnType),
  *   a series, 0, 1, 2, … with no gap, which expandSeries states, whose appends queue on one lock of their own: the only
  *   lock no key splits.
  */
@@ -3889,7 +3891,71 @@ const writingShape: S.Shape<Writing> = S.tagged<Writing>()("kind", {
 	})
 })
 
-const fieldDeclShape: S.Shape<FieldDecl> = S.struct({ type: fieldDescShape, writing: writingShape })
+/**
+ * Whether grizzle draws values of a type, by its descriptor: a domain over an integer, int2, int4 or int8, at its last
+ * level, natural's among them, but instant, the database's clock's. A drawn value is exact, counted from 0, and enters
+ * its column as every value does: the column's carrier and the domain's CHECK refuse one they do not hold. It is the
+ * one rule over the types grizzle draws: drawn(type)'s (schema/relation.ts drawnField) and a
+ * series' key's (schema/statements.ts admitSeries, schema/own.ts), and a decoded field's (writingTypeHolds).
+ */
+export const isDrawnType = (desc: FieldDesc): boolean =>
+	desc.kind === "domain" && !isInstantDesc(desc) && isIntegerDesc(desc.base)
+
+/** Whether a descriptor is of an integer at its last level: smallint, integer or bigint, through every domain over it. */
+const isIntegerDesc = (desc: FieldDesc): boolean => {
+	switch (desc.kind) {
+		case "domain":
+			return isIntegerDesc(desc.base)
+		case "pg":
+			return desc.type === "int2" || desc.type === "int4" || desc.type === "int8"
+		case "numeric":
+		case "exact":
+		case "computedNumeric":
+		case "uuid":
+		case "bytea":
+		case "sha256":
+		case "text":
+		case "pattern":
+		case "range":
+		case "closedId":
+		case "bit":
+		case "vector":
+		case "search":
+		case "variant":
+			return false
+	}
+}
+
+/**
+ * Whether a field's writing is of a type it may write, the rule each writing's builder proves of its type and the decoder
+ * holds a decoded declaration to: the clock's instant is of instant's type, and an instant field is written by the
+ * clock or stored by its caller as a read delivered it (instant.stored); a drawn field is of a type grizzle draws
+ * (isDrawnType); a place is a natural; and an accumulated field is of a value type a fold combines or a copy carries,
+ * no range or vector. A generated or a caller's field may be of any column type.
+ */
+const writingTypeHolds = (decl: FieldDecl): boolean => {
+	const instantTyped = isInstantDesc(decl.type)
+	switch (decl.writing.kind) {
+		case "caller":
+			return true
+		case "instant":
+			return instantTyped
+		case "drawn":
+			return isDrawnType(decl.type)
+		case "place":
+			return decl.type.kind === "domain" && decl.type.name === naturalName
+		case "accumulated":
+			return !instantTyped && decl.type.kind !== "range" && decl.type.kind !== "vector"
+		case "generated":
+			return !instantTyped
+	}
+}
+
+const fieldDeclShape: S.Shape<FieldDecl> = S.refine(
+	S.struct({ type: fieldDescShape, writing: writingShape }),
+	writingTypeHolds,
+	"a field of a type its writing writes: the clock's instant of instant's type, written by the clock or its caller; a drawn field a natural or a domain over an integer; a place a natural; an accumulated field no range or vector"
+)
 
 /**
  * Whether a field may be in a primary key: one whose value a fact holds when it is written, its caller's, its

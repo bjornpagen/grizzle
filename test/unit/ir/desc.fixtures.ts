@@ -55,6 +55,7 @@ import {
 	type RuleDesc,
 	type SchemaDesc,
 	type AuthoredStatementDesc as StatementDesc,
+	f,
 	textDesc,
 	type WorkloadDesc
 } from "#test/support/fixtures/ir/desc.ts"
@@ -113,7 +114,7 @@ const fields: Readonly<Record<string, FieldDecl<object>>> = {
 			}
 		}
 	},
-	at: { type: { kind: "pg", type: "int4" }, writing: { kind: "drawn" } },
+	at: f.drawn,
 	running: { type: { kind: "pg", type: "int8" }, writing: { kind: "accumulated", start: 0n } },
 	window: caller({ kind: "range", endpoint: { kind: "pg", type: "int8" }, width: 86_400n }),
 	embedding: caller({ kind: "vector", dimensions: 3 }),
@@ -998,6 +999,7 @@ export type DescRule =
 	| "a primary key is filled by its writer"
 	| "a place is ordered by another field of its relation"
 	| "a level declares only the relations it introduces"
+	| "a field is of a type its writing writes"
 	| "a name is storable text"
 	| "a closed relation's rows are each of every field, one per key"
 	| "a closed relation is keyed by closed ids"
@@ -1184,23 +1186,36 @@ export const descCorruptions: Arr.NonEmptyReadonlyArray<DescCorruption> = [
 		kindIs("relation", "fields", "primaryKey"),
 		(part) => {
 			const fields = Reflect.get(part, "fields")
-			const [key] = [Reflect.get(part, "primaryKey")].flat()
-			const keyed =
-				typeof key === "string" && isRecord(fields) ? Reflect.get(fields, key) : undefined
-			if (!isRecord(fields) || !isRecord(keyed)) {
+			if (!isRecord(fields)) {
 				return []
 			}
 			const placed = (by: string) => ({
 				...part,
 				fields: {
 					...fields,
-					placed: {
-						type: Reflect.get(keyed, "type"),
-						writing: { kind: "place", order: { kind: "by", by } }
-					}
+					placed: { type: f.natural, writing: { kind: "place", order: { kind: "by", by } } }
 				}
 			})
 			return [placed("placed"), placed("noSuchField")]
+		}
+	),
+	breaking(
+		"a field is of a type its writing writes",
+		kindIs("relation", "fields", "primaryKey"),
+		(part) => {
+			const fields = Reflect.get(part, "fields")
+			if (!isRecord(fields)) {
+				return []
+			}
+			const typed = (writing: unknown) => ({
+				...part,
+				fields: { ...fields, misfit: { type: { kind: "pg", type: "bool" }, writing } }
+			})
+			return [
+				typed({ kind: "drawn" }),
+				typed({ kind: "instant" }),
+				typed({ kind: "place", order: { kind: "unordered" } })
+			]
 		}
 	),
 	breaking(

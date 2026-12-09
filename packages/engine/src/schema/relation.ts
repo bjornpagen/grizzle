@@ -17,6 +17,7 @@ import { builtMark, fieldMark } from "#compiler/core/phantom.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import {
+	isDrawnType,
 	builtNode,
 	closedIdBase,
 	type ClosedRow,
@@ -73,7 +74,7 @@ import { termExpr } from "#compiler/scalar/compute/term.ts"
 import { admitMintKey } from "#compiler/scalar/domain.ts"
 import { storedLiteral } from "#compiler/scalar/literal.ts"
 import { unnamedIdRefusal } from "#compiler/scalar/minted.ts"
-import { drawnTypes, isDrawnType, naturalDescriptor } from "#compiler/scalar/natural.ts"
+import { drawnTypes, naturalDescriptor } from "#compiler/scalar/natural.ts"
 import {
 	carrierSql,
 	type Described,
@@ -258,7 +259,7 @@ export const valueTypeOf = (
 
 /**
  * drawn(type): a value of `type` grizzle draws from the nested arrays its caller writes, a family's index or count or a
- * tree's start or end: natural, or a domain over an integer (scalar/natural.ts isDrawnType), a consumer's under its key,
+ * tree's start or end: natural, or a domain over an integer (ir/desc.ts isDrawnType), a consumer's under its key,
  * the one value `rest` holds (scalar/domain.ts admitMintKey), since grizzle makes its values by counting. The value
  * carries its type, its column and its SQL type, so it is read as every field of its type is.
  */

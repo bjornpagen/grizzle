@@ -4,7 +4,7 @@
  * one unit at most, stated at or below its members' level; every relation under a sealed unit is closed, it is stated
  * one way, sealed or not, and it states its seal law;
  * a series owns over an immutable relation keyed by one field of a type grizzle draws, natural or a domain over an
- * integer (scalar/natural.ts isDrawnType, drawn's rule), and states its predecessor law. The box is every case of five
+ * integer (ir/desc.ts isDrawnType, drawn's rule), and states its predecessor law. The box is every case of five
  * groups: R keyed leading with the unit's two fields, in its heading's order or the other, with a field of its name and
  * another type, or with a field of another name, a unit no relation sits under refused at its declaration; two units nested, over one heading, of one name over two headings, or apart; a unit stated at
  * its member's level or above it, or holding no relation below the schema's highest level, which states nothing; a series over a relation keyed by one natural, by one domain over int4 bounded
@@ -218,10 +218,10 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 				why: "A series keyed by natural alone (schema/statements.ts admitSeries), so a domain over an integer, an int4 test number, is refused where drawn(c) takes it."
 			},
 			{
-				file: "packages/engine/src/scalar/natural.ts",
+				file: "packages/engine/src/ir/desc.ts",
 				original: 'desc.kind === "domain" && !isInstantDesc(desc) && isIntegerDesc(desc.base)',
 				replacement: 'desc.kind === "domain" && !isInstantDesc(desc)',
-				why: "A drawn type any domain but instant (scalar/natural.ts isDrawnType), so a series keyed by a domain over a uuid is admitted."
+				why: "A drawn type any domain but instant (ir/desc.ts isDrawnType), so a series keyed by a domain over a uuid is admitted."
 			},
 			{
 				file: "packages/engine/src/schema/own.ts",

@@ -137,7 +137,6 @@ import { exprEmitter, lowerTerm } from "#compiler/scalar/compute/lower.ts"
 import { binaryCoercion } from "#compiler/scalar/compute/registry.ts"
 import { schemaEnvOf } from "#compiler/scalar/compute/total.ts"
 import { type ClosedRelations, type LeafDesc, noParams } from "#compiler/scalar/compute/typing.ts"
-import { isDrawnType } from "#compiler/scalar/natural.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 import {
 	type ScalarEnv,
@@ -1929,28 +1928,12 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				`textSearch: ${r.name}.${f.name} of ${typeLabel(type)} is a search document, which searchDocument's generation parses from its row's texts or its caller writes as a read delivered it (tsvector); it is ${w.kind}`
 			)
 		}
-		if (isInstantDesc(f.desc) !== (w.kind === "instant") && w.kind !== "caller") {
-			return refuse(
-				"MalformedDescription",
-				at,
-				isInstantDesc(f.desc)
-					? `an instant field the database's clock writes (instant) or its caller writes as it read it (instant.stored); ${r.name}.${f.name} is ${w.kind}`
-					: `a field the database's clock writes of instant's type; ${r.name}.${f.name} is ${typeLabel(type)}`
-			)
-		}
 		switch (w.kind) {
 			case "caller":
 				return callerWriting
 			case "instant":
 				return instantWriting
 			case "drawn":
-				if (!isDrawnType(f.desc)) {
-					return refuse(
-						"MalformedDescription",
-						at,
-						`a drawn field of type natural or a domain over an integer, the index, count, start or end grizzle draws; ${r.name}.${f.name} is ${typeLabel(type)}`
-					)
-				}
 				return drawnWriting
 			case "place":
 				return Object.freeze({ kind: "place", order: w.order })
@@ -1960,13 +1943,6 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 						"UnsupportedOperation",
 						at,
 						`storage: accumulated field ${r.name}.${f.name} of ${typeLabel(type)}, which is stored only, written by its caller and never by grizzle's fill`
-					)
-				}
-				if (f.desc.kind === "range" || f.desc.kind === "vector") {
-					return refuse(
-						"MalformedDescription",
-						at,
-						`an accumulated field of a type a fold combines or a copy carries, no range or vector; ${r.name}.${f.name} is ${typeLabel(type)}`
 					)
 				}
 				return {

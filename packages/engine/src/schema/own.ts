@@ -51,6 +51,7 @@ import { labeledChildLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type NonEmptyCanonicalSet, nonEmptyNameSet } from "#compiler/core/set.ts"
 import {
+	isDrawnType,
 	type AdmittedClosedRelation,
 	bareDesc,
 	candidateKeyFields,
@@ -105,7 +106,7 @@ import type { OwnedSchema } from "#compiler/ir/products.ts"
 import type { DeclaredKey } from "#compiler/ir/rel.ts"
 import { Roster } from "#compiler/ir/scalar.ts"
 import { compatible } from "#compiler/scalar/compute/types.ts"
-import { isDrawnType, isNaturalDesc, naturalDescriptor } from "#compiler/scalar/natural.ts"
+import { isNaturalDesc, naturalDescriptor } from "#compiler/scalar/natural.ts"
 import { descCapabilities, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import {
 	type DeclaredEntries,

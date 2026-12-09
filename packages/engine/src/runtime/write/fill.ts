@@ -711,7 +711,7 @@ const outsideCarrier: FillStop = Object.freeze({ kind: "range" })
 /**
  * A value grizzle draws, an index, a count or a copy of one, or a tree's start or end, at its column's carrier as
  * PostgreSQL would store it: a JavaScript integer for smallint and integer, a bigint for bigint, a drawn type's own
- * (scalar/natural.ts isDrawnType). One past the carrier is refused before any statement is sent, where PostgreSQL would
+ * (ir/desc.ts isDrawnType). One past the carrier is refused before any statement is sent, where PostgreSQL would
  * refuse its row (22003); one past a domain's bound within it is its CHECK's to refuse.
  */
 const drawnValue = (

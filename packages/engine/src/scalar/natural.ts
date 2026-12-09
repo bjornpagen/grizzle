@@ -5,7 +5,6 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import { integerRanges } from "#compiler/ir/carriers.ts"
 import { descText, type ExprDesc, type FieldDesc, type TermDesc } from "#compiler/ir/desc.ts"
-import { isInstantDesc } from "#compiler/ir/instant.ts"
 import { baseOf, naturalName, type ScalarType } from "#compiler/ir/scalar.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { integerHostOf } from "#compiler/scalar/compute/literal.ts"
@@ -76,41 +75,6 @@ export const isNaturalDesc = (desc: FieldDesc): boolean => fieldText(desc) === n
  */
 export const drawnTypes: Refused =
 	"drawn(type): natural or a domain over an integer, the types a family's index and count are of"
-
-/**
- * Whether grizzle draws values of a type, by its descriptor: a domain over an integer, int2, int4 or int8, at its last
- * level, natural's among them, but instant, the database's clock's. A drawn value is exact, counted from 0, and enters
- * its column as every value does: the column's carrier and the domain's CHECK refuse one they do not hold. It is the
- * one rule over the types grizzle draws: drawn(type)'s (schema/relation.ts drawnField, analysis/schema.ts) and a
- * series' key's (schema/statements.ts admitSeries, schema/own.ts).
- */
-export const isDrawnType = (desc: FieldDesc): boolean =>
-	desc.kind === "domain" && !isInstantDesc(desc) && isIntegerDesc(desc.base)
-
-/** Whether a descriptor is of an integer at its last level: smallint, integer or bigint, through every domain over it. */
-const isIntegerDesc = (desc: FieldDesc): boolean => {
-	switch (desc.kind) {
-		case "domain":
-			return isIntegerDesc(desc.base)
-		case "pg":
-			return desc.type === "int2" || desc.type === "int4" || desc.type === "int8"
-		case "numeric":
-		case "exact":
-		case "computedNumeric":
-		case "uuid":
-		case "bytea":
-		case "sha256":
-		case "text":
-		case "pattern":
-		case "range":
-		case "closedId":
-		case "bit":
-		case "vector":
-		case "search":
-		case "variant":
-			return false
-	}
-}
 
 /**
  * Where a drawn type's values, drawn exactly in bigint, are narrowed into a carrier below bigint, smallint's or

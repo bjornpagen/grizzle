@@ -473,6 +473,13 @@ export const descriptionsRefusesEverySampleBrokenAtAnySiteOfAnyRuleAndDecodesEve
 				original: "\treturn desc.relations.every((r) => !below.has(r.name))\n",
 				replacement: "\treturn true\n",
 				why: 'A level that declares a relation a level below it declares decodes; the corruptions property fails at "a level declares only the relations it introduces".'
+			},
+			{
+				file: "packages/engine/src/ir/desc.ts",
+				original:
+					'\t\tcase "place":\n\t\t\treturn decl.type.kind === "domain" && decl.type.name === naturalName\n',
+				replacement: '\t\tcase "place":\n\t\t\treturn true\n',
+				why: 'A decoded place of a type other than natural decodes, and installs a column the insert stamps with a natural; the corruptions property fails at "a field is of a type its writing writes".'
 			}
 		]
 	})
