@@ -25,13 +25,22 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { PlannedOutcomes, PlannedRealization } from "#compiler/plan/migration.ts"
 import { servedFile } from "#compiler/plan/serve.ts"
-import { int8 } from "#compiler/public/fields.ts"
-import { contained, mutable, on, schema, unit } from "#compiler/public/schema.ts"
+import { Logic } from "#compiler/public/compute.ts"
+import { generated, int8 } from "#compiler/public/fields.ts"
+import {
+	contained,
+	key,
+	mutable,
+	on,
+	relation as generatedOf,
+	schema,
+	unit
+} from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { derivedBuilder, relationBuilder } from "#compiler/schema/relation.ts"
 import { checkBuilder } from "#compiler/schema/statements.ts"
-import type { FieldBase } from "#compiler/types/fields/field.ts"
+import type { FieldBase, GeneratedField } from "#compiler/types/fields/field.ts"
 import type { Relation } from "#compiler/types/schema/relation.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
@@ -61,6 +70,11 @@ interface PlanSketch {
 	readonly width: number
 	/** How many facts of each member the insert of every member writes, at `k0` 1 and up. */
 	readonly rows: number
+	/**
+	 * Whether the first member holds `g`, generated as `GREATEST(k0, doc)`, and a key over `(doc, g)`, a unique object the insert
+	 * probes, its pairs within the input and its stored occupants, at a generated field as qti-pie's node's.
+	 */
+	readonly generatedKey: boolean
 }
 
 export const planGen: Gen<PlanSketch> = (source) => {
@@ -72,7 +86,8 @@ export const planGen: Gen<PlanSketch> = (source) => {
 		members: [first, ...rest],
 		join: source.draw(boolean) ? { kind: "join", checked: source.draw(boolean) } : { kind: "none" },
 		width: 1,
-		rows: 1
+		rows: 1,
+		generatedKey: false
 	}
 }
 
@@ -111,7 +126,8 @@ export const publishGen: Gen<PlanSketch> = (source) => {
 		members: [{ mutable: false, child: false }, ...rest],
 		join: { kind: "join", checked: true },
 		width: source.draw(int(1, publishWidest)),
-		rows: source.draw(int(1, publishRows))
+		rows: source.draw(int(1, publishRows)),
+		generatedKey: true
 	}
 }
 
@@ -128,6 +144,12 @@ export type PlannedFeature =
 const lawful = 1n
 const bound = 1000n
 
+/**
+ * The function the first member's generated field `g` calls (PlanSketch `generatedKey`), the only call of it in the
+ * schema, so its occurrences in a statement's text are the places the statement computes `g`.
+ */
+export const generationCall = "GREATEST("
+
 const memberName = (at: number): string => `M${String(at)}`
 const joinName = "J"
 
@@ -137,7 +159,7 @@ const joinName = "J"
  */
 type RelationValue = Relation<
 	string,
-	Record<string, FieldBase>,
+	Record<string, FieldBase | GeneratedField<FieldBase>>,
 	readonly [string, ...Array<string>]
 >
 
@@ -149,19 +171,19 @@ interface JoinRow {
 
 /** The case's schema under `name`, its full world's login, whose workload holds its programs, and the programs. */
 const builtPlan = (s: PlanSketch, name: string) => {
+	const written: { readonly doc: typeof int8; readonly k0: typeof int8 } & Readonly<
+		Record<`v${number}`, typeof int8>
+	> = {
+		doc: int8,
+		k0: int8,
+		...Rec.fromEntries(Array.from({ length: s.width }, (_, v) => [`v${String(v)}`, int8] as const))
+	}
 	const members = Arr.map(s.members, (_, at): RelationValue =>
-		relationBuilder(
-			memberName(at),
-			{
-				doc: int8,
-				k0: int8,
-				...Rec.fromEntries(
-					Array.from({ length: s.width }, (_, v) => [`v${String(v)}`, int8] as const)
-				)
-			},
-			["doc", "k0"],
-			[]
-		)
+		at === 0 && s.generatedKey
+			? generatedOf.generated("M0", written, ["doc", "k0"], (r) => ({
+					g: generated(int8, Logic.greatest(r.k0, r.doc))
+				}))
+			: relationBuilder(memberName(at), written, ["doc", "k0"], [])
 	)
 	const memberAt = (at: number): RelationValue => defined(members[at], "a member value")
 	const base = schema(name, members, [
@@ -169,7 +191,8 @@ const builtPlan = (s: PlanSketch, name: string) => {
 		...Arr.flatMap(s.members, (m, at) => (m.mutable ? [mutable(memberAt(at))] : [])),
 		...Arr.flatMap(s.members, (m, at) =>
 			m.child ? [contained(on(memberAt(at), "doc", "k0"), on(memberAt(0), "doc", "k0"))] : []
-		)
+		),
+		...(s.generatedKey ? [key(on(memberAt(0), "doc", "g"))] : [])
 	])
 	const join =
 		s.join.kind === "none"
