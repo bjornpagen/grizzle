@@ -47,7 +47,7 @@ import { allenNormalDag } from "#compiler/lower/optimize/simplify/allen.ts"
 import type { WorkloadPhysical } from "#compiler/physical/access/extension.ts"
 import { type RoleWorldViews, worldViewTypes } from "#compiler/physical/access/world-views.ts"
 import { type ServedTypes, servedTogether, servedTypesOf } from "#compiler/physical/ddl/domains.ts"
-import { namedRole } from "#compiler/physical/ddl/names.ts"
+import { namedLogin, namedRole } from "#compiler/physical/ddl/names.ts"
 import type { RoleCall, RoleCarriers, ServedProgram } from "#compiler/physical/install/extension.ts"
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
 
@@ -86,7 +86,6 @@ import {
 import {
 	loginReads,
 	ReadCompiles,
-	readerRole,
 	readPlansOf,
 	RoleReaders,
 	type RoleReads
@@ -158,12 +157,13 @@ interface PlannedLoginWorkloads extends LoginWorkloads {
 
 /**
  * A role of a login as a workload's plan reads its reads on it (workloadReader): as parsed, the role a workload runs on
- * (roles.ts programsOn), and as the login owns it (roles.ts loginRole), whose writes erased are its reader's role
- * (reads.ts readerRole).
+ * (roles.ts programsOn); as the login owns it (roles.ts loginRole); and as its reads read it, its content's reader role
+ * (reads.ts RoleReaders readerRole), the one its served compile reads through.
  */
 interface LoginReader {
 	readonly input: ParsedRole
 	readonly owned: OwnedRole
+	readonly reader: OwnedRole
 }
 
 /**
@@ -417,7 +417,7 @@ const workloadReader = (
 		if (!runsOn(reader.input, workload) || workload.programs.length === 0) {
 			continue
 		}
-		const world = schema.roleOver(readerRole(reader.owned))
+		const world = schema.roleOver(reader.reader)
 		return world.ok ? { role: reader.owned.name, world: world.value } : undefined
 	}
 	return undefined
@@ -955,8 +955,9 @@ export const compileWorkload = (
 /**
  * The plan of `logins` over `schema` (compileWorkload), each login's programs over its own artifacts
  * (ServedLoginWorkloads `artifacts`), with the front end it compiled of each ChangeSet of a workload over a role, and
- * the check it made of each read on the reader of the role its served compile compiles it on first (plannedRead)
- * (planned.ts PlannedFrontends): what the served compile of the logins over the same artifacts reads where it would
+ * the check it made of each read on the reader of the role its served compile compiles it on first (plannedRead), the
+ * reader `readers` gives the role's content (reads.ts RoleReaders readerRole), which its served compile reads through
+ * given the same `readers` (planned.ts PlannedFrontends): what the served compile of the logins over the same artifacts reads where it would
  * compile that front end or check that query again (servedWorkload), so a generate compiles each such ChangeSet's front
  * end once, a login's over a level below the configured schema's alike, and checks each such read once. compileWorkload
  * keeps none, and checks every read over the base, so a plan no served compile follows holds no front end or check
@@ -969,29 +970,43 @@ export const planWorkload = (
 	logins: ReadonlyArray<ServedLoginWorkloads>,
 	schema: SchemaInput,
 	options: WorkloadOptions,
+	readers: RoleReaders,
 	phases: Phases
 ): Result.Result<
 	{ readonly plan: WorkloadPlan; readonly frontends: PlannedFrontends },
 	WorkloadPlanRefused
 > => {
 	const views: Array<ServedTypes> = []
-	for (const { login, artifacts } of logins) {
+	const plannedLogins: Array<PlannedLoginWorkloads> = []
+	for (const { login, roles, workloads, artifacts } of logins) {
 		const types = loginViewTypes(login, artifacts)
 		if (!types.ok) {
 			return types
 		}
 		appendAll(views, types.value)
+		const named = namedLogin(login, artifacts.names.levelSchemas)
+		if (!named.ok) {
+			return Result.err(planRefused(named.error))
+		}
+		plannedLogins.push({
+			login: login.name,
+			workloads: parsedWorkloads(workloads),
+			artifacts,
+			readers: roles.map((input) => {
+				const owned = loginRole(input, login)
+				const role = defined(
+					named.value.roles.find((r) => r.owned === owned),
+					`role ${owned.name} of login ${login.name}, which namedLogin named`
+				)
+				return { input, owned, reader: readers.readerRole(role, artifacts.checked) }
+			})
+		})
 	}
 	const frontends: Array<PlannedFrontend> = []
 	const checks: Array<PlannedCheck> = []
 	return Result.map(
 		workloadPlanned(
-			logins.map(({ login, roles, workloads, artifacts }) => ({
-				login: login.name,
-				workloads: parsedWorkloads(workloads),
-				artifacts,
-				readers: roles.map((input) => ({ input, owned: loginRole(input, login) }))
-			})),
+			plannedLogins,
 			schema,
 			options,
 			{
@@ -1283,7 +1298,8 @@ const servedChanges = <S extends ParamSource>(
  * each flight proved and borrowed over what every role of every login may write (installationWrites,
  * installedBorrows), then their certification (program/isolation/certification.ts), then each login's reads compiled on
  * every role they run on (loginReads), each read compiled once for every role that reads alike over its login's
- * artifacts (reads.ts ReadCompiles), every program's plans (`programs`) what the installation indexes and every
+ * artifacts (reads.ts ReadCompiles) through `readers`, the RoleReaders the plan checked its reads on (planWorkload), so
+ * each check it handed is the one the read's compile makes, every program's plans (`programs`) what the installation indexes and every
  * compiled read (`reads`) what the login's served file projects. Each login's change compile, the
  * certification and each login's reads are phases reported to `phases` (`loginChanges`, `certification`,
  * `loginReads`). Every member the certification refuses is refused at once (BorrowRefused) once every login's reads
@@ -1295,6 +1311,7 @@ export const servedWorkload = <S extends ParamSource>(
 	planned: WorkloadPlan,
 	logins: ReadonlyArray<WorkloadLogin<S>>,
 	options: WorkloadOptions,
+	readers: RoleReaders,
 	phases: Phases
 ): Result.Result<ServedWorkloadPlan<S>, ServedWorkloadRefused> => {
 	const writes = installationWrites(options.artifacts, logins)
@@ -1316,7 +1333,7 @@ export const servedWorkload = <S extends ParamSource>(
 		}
 		const programs: Array<ServedProgram> = []
 		const compiledReads = new Map<string, ReadonlyMap<string, RoleReads>>()
-		const readCompiles = new ReadCompiles(new RoleReaders())
+		const readCompiles = new ReadCompiles(readers)
 		const compiledLogins = logins.filter((login) => changes.has(login.name))
 		for (const login of compiledLogins.toSorted((a, b) => compareStrings(a.name, b.name))) {
 			const roles = defined(

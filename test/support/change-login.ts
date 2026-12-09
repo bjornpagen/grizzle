@@ -34,6 +34,7 @@ import {
 	variantsEntries
 } from "#compiler/program/workload/change.ts"
 import { planWorkload, type WorkloadPlanRefused } from "#compiler/program/workload/compile.ts"
+import { RoleReaders } from "#compiler/program/workload/reads.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
 
@@ -58,6 +59,7 @@ export const changeLoginOrRefused = (
 			[{ login: ownedLogin, roles: built.roles, workloads: built.workload, artifacts: checking }],
 			built.base,
 			{ artifacts: checking },
+			new RoleReaders(),
 			silentPhases
 		),
 		(planned) => {

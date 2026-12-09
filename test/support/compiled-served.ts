@@ -26,6 +26,7 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { type InstallBasis, installBasis, unserved } from "#compiler/physical/install/plan.ts"
 import { installationOver } from "#compiler/program/install.ts"
 import { RoleViews } from "#compiler/program/workload/change.ts"
+import { RoleReaders } from "#compiler/program/workload/reads.ts"
 import {
 	planWorkload,
 	type ServedWorkloadPlan,
@@ -62,6 +63,7 @@ const servedPlan = (
 		const checking = succeeded(artifactsOver(basis, unserved), "the base's artifacts")
 		const ownedLogin = succeeded(ownLoginOver(login, owned), "the login over its base")
 		const options = { artifacts: checking }
+		const readers = new RoleReaders()
 		const { plan: workload, frontends } = yield* Effect.mapError(
 			fromEngine(
 				planWorkload(
@@ -75,6 +77,7 @@ const servedPlan = (
 					],
 					login.base,
 					options,
+					readers,
 					silentPhases
 				)
 			),
@@ -105,6 +108,7 @@ const servedPlan = (
 						}
 					],
 					options,
+					readers,
 					silentPhases
 				)
 			),

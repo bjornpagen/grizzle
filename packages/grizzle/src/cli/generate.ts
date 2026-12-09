@@ -117,7 +117,7 @@ import {
 	writeRuntimeSnapshot,
 	writeSnapshot
 } from "#compiler/plan/migration.ts"
-import type { RoleReads } from "#compiler/plan/read.ts"
+import { RoleReaders, type RoleReads } from "#compiler/plan/read.ts"
 import {
 	type DecodedSnapshot,
 	decodedSnapshot,
@@ -478,10 +478,13 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 			artifacts
 		}))
 	)
+	/** The readers of every login's roles (engine program/workload/reads.ts RoleReaders): the plan checks each read on
+	 * its role's reader, and the served compile reads through the same one, so each check it hands is taken. */
+	const readers = new RoleReaders()
 	const { plan: programs, frontends } = yield* Effect.mapError(
 		fromEngine(
 			phased(phases, { name: "workload", of: [] }, () =>
-				planWorkload(planning, schema.schema, options, phases)
+				planWorkload(planning, schema.schema, options, readers, phases)
 			)
 		),
 		(refused) =>
@@ -561,6 +564,7 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 						views: new RoleViews(artifacts)
 					})),
 					options,
+					readers,
 					phases
 				)
 			)

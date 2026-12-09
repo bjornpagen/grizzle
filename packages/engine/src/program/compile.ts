@@ -167,30 +167,50 @@ export const querySchema = (
 /**
  * What a query read by pages is lowered as (lower/optimize/pipeline.ts PageLowering): its ordered result in the order
  * its pages compare by (lower/shapes/page/compile.ts completedPageOrder), which a window's driver is read in, and each
- * relation's unit key fields. A query whose order no page completes is lowered as a query, and the page compiler
- * refuses it with its own reason.
+ * relation's unit key fields; or the refusal of a query no page reads, at once, before any lowering: a Description
+ * that states no orderBy, a checked root that is no ordered result, or an order no page completes, each refused as the
+ * page compiler refuses it.
  */
 const pageSubject = (
 	checked: AdmittedQuery,
 	desc: QueryDesc,
 	names: PhysicalNames,
 	owned: Owned
-): PageLowering | { readonly kind: "query" } => {
+): Result.Result<PageLowering, CompileError> => {
 	const root = checked.dag.roots[0]
-	const stated = statedOrderOf(desc, SourceLoc("query", []))
-	if (!stated.ok || root.kind !== "OrderedResult") {
-		return { kind: "query" }
-	}
-	const completed = catchRefusal(() =>
-		completedPageOrder({ checked, names, stated: stated.value }, root)
+	return Result.flatMap(statedOrderOf(desc, SourceLoc("query", [])), (stated) =>
+		root.kind === "OrderedResult"
+			? Result.map(
+					catchRefusal(() => completedPageOrder({ checked, names, stated }, root)),
+					(completed): PageLowering => ({
+						kind: "page",
+						order: completed.order,
+						unitOf: (relation) => owned.unitOf.get(relation)?.fields ?? []
+					})
+				)
+			: Result.err(
+					malformedDescription(
+						SourceLoc("page compiler", []),
+						"a page over an Ordered query, its root an ordered result"
+					)
+				)
 	)
-	return completed.ok
-		? {
-				kind: "page",
-				order: completed.value.order,
-				unitOf: (relation) => owned.unitOf.get(relation)?.fields ?? []
-			}
-		: { kind: "query" }
+}
+
+/** What a query's statements are lowered as, read as `read` (TemplateReading): its rows, or its pages (pageSubject). */
+const subjectOf = (
+	read: TemplateReading["read"],
+	checked: AdmittedQuery,
+	desc: QueryDesc,
+	names: PhysicalNames,
+	owned: Owned
+): Result.Result<PageLowering | { readonly kind: "query" }, CompileError> => {
+	switch (read) {
+		case "rows":
+			return Result.ok({ kind: "query" })
+		case "page":
+			return pageSubject(checked, desc, names, owned)
+	}
 }
 
 /**
@@ -233,8 +253,9 @@ export interface CheckedRead {
  * The check of `source` over `read`, the checked schema it is checked against, that compileQuery lowers, with the session
  * it was made in: `planned`'s, where it checked the same Description over the same checked schema, read alike under the
  * same clock binding, the check this compile would make, since checkQuery reads nothing else of its options but the
- * label, `query` alike, and its session, a fresh one in both; its own otherwise, so a check made over another reader or
- * clock (a role whose reader another login's role of its content made, reads.ts ReadCompiles) is made again.
+ * label, `query` alike, and its session, a fresh one in both; its own otherwise, so a check made over another checked
+ * schema or clock is made again. A plan and its served compile read one RoleReaders, so a read the plan checked on its
+ * role's reader is compiled over that reader's checked schema (program/workload/reads.ts RoleReaders readerRole).
  */
 const sourceCheck = (
 	read: CheckedSchema,
@@ -337,6 +358,11 @@ export const compileQuery = (
 		imports,
 		member: "a served read"
 	})
+	/** What its statements are lowered as, a page read's completed order refused here, before any lowering. */
+	const subject = subjectOf(options.read, served, source.desc, artifacts.reads, read.owned)
+	if (!subject.ok) {
+		return subject
+	}
 	/** The query as the optimized lowering takes it (optimizedInput), annotated under the read's evidence, through a store
 	 * of its own. */
 	const rewritten = optimizedInput(served, new SharedAnalyses(evidence, () => true))
@@ -346,10 +372,7 @@ export const compileQuery = (
 	const lowered = lowerOptimized(rewritten.value, {
 		binding: readBinding(artifacts),
 		names: artifacts.reads,
-		subject:
-			options.read === "page"
-				? pageSubject(served, source.desc, artifacts.reads, read.owned)
-				: { kind: "query" },
+		subject: subject.value,
 		catalog: evidenceCatalog(artifacts),
 		context
 	})

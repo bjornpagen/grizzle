@@ -33,6 +33,8 @@ import {
 import type { PlannedFrontends } from "#compiler/program/workload/planned.ts"
 import { programsOn } from "#compiler/program/workload/roles.ts"
 import type { ParsedWorkload, ReadDesc, WorkloadProgram } from "#compiler/program/workload/value.ts"
+import type { CheckedSchema } from "#compiler/analysis/schema.ts"
+import type { NamedRole } from "#compiler/physical/ddl/names.ts"
 import type { OwnedRole, OwnedWrite } from "#compiler/schema/own.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
@@ -140,9 +142,9 @@ interface ReaderContent {
 	readonly full: boolean
 }
 
-/** What a read on `role` reads of it (ReaderContent). */
-const readerContent = (role: ServableRole): ReaderContent => {
-	const { owned, views } = role.named
+/** What a read on the role `named` reads of it (ReaderContent). */
+const readerContent = (named: NamedRole): ReaderContent => {
+	const { owned, views } = named
 	return {
 		base: owned.base,
 		relations: owned.relations,
@@ -153,25 +155,6 @@ const readerContent = (role: ServableRole): ReaderContent => {
 		full: owned.full
 	}
 }
-
-/**
- * `role` with its writes erased, as its reads read it (RoleReader), the one such role of each role: what a reader's
- * artifacts are built over (RoleReaders readerOf), and the world a workload's plan checks a read on before it hands the
- * check to the read's served compile (program/workload/compile.ts plannedRead), so the two read one checked schema
- * (analysis/schema.ts CheckedSchema roleOver), which that compile holds a handed check to (program/compile.ts compileQuery).
- */
-export const readerRole = (role: OwnedRole): OwnedRole => {
-	const known = readerRoles.get(role)
-	if (known !== undefined) {
-		return known
-	}
-	const reader: OwnedRole = { ...role, writes: new Map<string, OwnedWrite>() }
-	readerRoles.set(role, reader)
-	return reader
-}
-
-/** Each role's reader role (readerRole), by the role. */
-const readerRoles = new WeakMap<OwnedRole, OwnedRole>()
 
 /**
  * A role as its reads read it: the first role of its content (ReaderContent) over a login's artifacts, with its writes
@@ -189,24 +172,47 @@ interface RoleReader {
  * compile first reads it and held for the holder's life: a compile of a login's reads reads them through its
  * ReadCompiles, and a holder of several compiles of one login under one snapshot, each its own workloads, gives each
  * the one RoleReaders, so each reader's artifacts are built once for all of them (adapter/served/compile.ts
- * SnapshotCompiler).
+ * SnapshotCompiler). Each reader reads as its content's reader role over its base's checked schema (readerRole),
+ * the one a generate's workload plan checks the read on, the plan and the served compile given the one RoleReaders, so
+ * the check the plan hands a read's compile is over the schema that compile checks on (program/compile.ts
+ * CheckedRead `over`), whichever login's role of the content either met first.
  */
 export class RoleReaders {
 	readonly #readers = new Map<RealityArtifacts, Array<RoleReader>>()
+	readonly #roles = new Map<
+		CheckedSchema,
+		Array<{ readonly content: ReaderContent; readonly role: OwnedRole }>
+	>()
+
+	/**
+	 * The role `named` with its writes erased, as its reads read it over its base's checked schema `schema`: the first
+	 * role of its content's (ReaderContent), so every role of one content reads as one role, its checked schema one
+	 * (analysis/schema.ts CheckedSchema roleOver).
+	 */
+	readerRole(named: NamedRole, schema: CheckedSchema): OwnedRole {
+		const content = readerContent(named)
+		const roles = this.#roles.getOrInsertComputed(schema, () => [])
+		const known = roles.find((r) => sameContent(r.content, content))
+		if (known !== undefined) {
+			return known.role
+		}
+		const role: OwnedRole = { ...named.owned, writes: new Map<string, OwnedWrite>() }
+		roles.push({ content, role })
+		return role
+	}
 
 	/** The reader of `role` over its login's artifacts `base`: the one of its content, made at its first role. */
 	readerOf(role: ServableRole, base: RealityArtifacts): RoleReader {
-		const content = readerContent(role)
+		const content = readerContent(role.named)
 		const readers = this.#readers.getOrInsertComputed(base, () => [])
 		const known = readers.find((r) => sameContent(r.content, content))
 		if (known !== undefined) {
 			return known
 		}
+		const owned = this.readerRole(role.named, base.checked)
 		const reader: RoleReader = {
 			content,
-			artifacts: once(() =>
-				roleArtifacts({ ...role.named, owned: readerRole(role.named.owned) }, base)
-			)
+			artifacts: once(() => roleArtifacts({ ...role.named, owned }, base))
 		}
 		readers.push(reader)
 		return reader
