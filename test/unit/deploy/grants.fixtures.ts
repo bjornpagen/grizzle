@@ -255,8 +255,6 @@ const objectsOf = (on: GrantObjects): ReadonlyArray<string> => {
 			)
 		case "SCHEMA":
 			return Arr.map(on.names, (n) => `SCHEMA ${n}`)
-		case "DATABASE":
-			return ["DATABASE"]
 	}
 }
 

@@ -143,17 +143,13 @@ const familyOf = (on: GrantObjects): PrivilegeFamily => {
 			return "type"
 		case "FUNCTION":
 			return "function"
-		case "DATABASE":
-			return "database"
 	}
 }
 
 /** Each object a grant names, as SQL text PostgreSQL resolves (a schema by its quoted name, a relation or a type by
- * its qualified name, a function by its signature) and by its schema and name; the current database by none. */
+ * its qualified name, a function by its signature) and by its schema and name. */
 const objectsOf = (on: GrantObjects): ReadonlyArray<GrantedObject> => {
 	switch (on.kind) {
-		case "DATABASE":
-			return [{ object: "", schema: "", name: "" }]
 		case "SCHEMA":
 			return on.names.map((n) => ({ object: quoteIdent(n), schema: n, name: n }))
 		case "TABLE":

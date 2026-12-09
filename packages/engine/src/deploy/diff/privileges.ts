@@ -18,16 +18,14 @@ import type {
 	Privilege
 } from "#compiler/sql/ast.ts"
 
-/** One object a GRANT names: of a kind and one name, or the current database, the one object of its kind. */
+/** One object a GRANT names: of a kind and one name. */
 export type GrantObject =
 	| { readonly kind: "TABLE" | "DOMAIN" | "TYPE"; readonly name: ObjectName }
 	| { readonly kind: "FUNCTION"; readonly name: FunctionName }
 	| { readonly kind: "SCHEMA"; readonly name: string }
-	| { readonly kind: "DATABASE" }
 
 /** An object's key: its kind and its name's canonical text, a function's with its argument types. */
-export const objectKey = (o: GrantObject): string =>
-	o.kind === "DATABASE" ? "DATABASE" : `${o.kind}\u0000${canonicalTextOf(o.name)}`
+export const objectKey = (o: GrantObject): string => `${o.kind}\u0000${canonicalTextOf(o.name)}`
 
 /** One privilege of one grantee on one object, by its key, the unit a migration grants and revokes. */
 export interface HeldPrivilege {
@@ -70,8 +68,6 @@ const objectsOf = (on: GrantObjects): NonEmptyReadonlyArray<GrantObject> => {
 				...rest.map((name): GrantObject => ({ kind: "SCHEMA", name }))
 			]
 		}
-		case "DATABASE":
-			return [{ kind: "DATABASE" }]
 	}
 }
 
@@ -96,8 +92,6 @@ const namedAs = (
 			const names = objects.flatMap((o) => (o.kind === "SCHEMA" ? [o.name] : []))
 			return isNonEmpty(names) ? { kind: "SCHEMA", names } : undefined
 		}
-		case "DATABASE":
-			return on
 	}
 }
 

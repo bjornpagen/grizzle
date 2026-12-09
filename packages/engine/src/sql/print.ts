@@ -68,7 +68,6 @@ import {
 	type KeyColumn,
 	type Merge,
 	type MergeWhen,
-	type NamedGrantObjects,
 	type ObjectName,
 	type OnConflict,
 	type OperandBody,
@@ -219,13 +218,9 @@ const printRole = (stem: string): string => `:${quoteIdent(stem)}`
  */
 const printRoleName = (stem: string): string => `:${quoteString(stem)}`
 
-/** The name of the variable that stands for the current database, psql's own: a name of no role stem, all of which
- * hold `__`. */
+/** The name of the variable that stands for the current database, psql's own, which a data step may name (deploy/render
+ * variables.ts): a name of no role stem, all of which hold `__`. */
 export const databaseVariable = "DBNAME"
-
-/** The current database where a GRANT or REVOKE on it names it, `:"DBNAME"`: an installation's statements name no
- * database, and migrate fills it with its connection's (deploy/render/variables.ts resolveVariables). */
-const printDatabase = (): string => `:${quoteIdent(databaseVariable)}`
 
 export const printObjectName = (name: ObjectName): string =>
 	`${quoteIdent(name.schema)}.${quoteIdent(name.name)}`
@@ -2032,19 +2027,17 @@ const own: Emitter = (command) => [command]
 const databaseWide: Emitter = (command) => [(out) => writeCommand(out, databaseLock), command]
 
 /**
- * How a GRANT or REVOKE on each kind of object is emitted (Emitter): the current database's ACL is a row of
- * pg_database every installation in the database writes; a schema's is a row of pg_namespace, and an installation
- * grants on the vector extension's schema (physical/ddl/roles.ts), which every installation of the database shares, by
- * the same arm it grants on its own schemas, so a grant on any schema is database-wide. A table's, a domain's and a
- * function's are the installation's own.
+ * How a GRANT or REVOKE on each kind of object is emitted (Emitter): a schema's ACL is a row of pg_namespace, and an
+ * installation grants on the vector extension's schema (physical/ddl/roles.ts), which every installation of the
+ * database shares, by the same arm it grants on its own schemas, so a grant on any schema is database-wide. A table's,
+ * a domain's and a function's are the installation's own.
  */
 const grantEmitter: { readonly [K in GrantObjects["kind"]]: Emitter } = {
 	TABLE: own,
 	DOMAIN: own,
 	TYPE: own,
 	FUNCTION: own,
-	SCHEMA: databaseWide,
-	DATABASE: databaseWide
+	SCHEMA: databaseWide
 }
 
 /**
@@ -2064,11 +2057,8 @@ const handedOver = (
 	]
 }
 
-/** What a GRANT or REVOKE names: its objects, or the current database (printDatabase). */
-const printGrantOn = (on: GrantObjects): string =>
-	on.kind === "DATABASE" ? `DATABASE ${printDatabase()}` : printGrantObjects(on)
-
-const printGrantObjects = (on: NamedGrantObjects): string => {
+/** What a GRANT or REVOKE names: its objects. */
+const printGrantOn = (on: GrantObjects): string => {
 	switch (on.kind) {
 		case "SCHEMA":
 			return `SCHEMA ${printIdentList(on.names)}`
@@ -2644,8 +2634,6 @@ export const printCommentTarget = (on: CommentTarget): string => {
  * An installed table lists one element per line.
  *
  * One clause per line, each after the first indented once.
- *
- * A GRANT or REVOKE on the current database names it by its variable (printDatabase).
  *
  * Every role of the installation prints as its variable (printRole); the owner a FOR ROLE names is no role of it and
  * prints as its name.

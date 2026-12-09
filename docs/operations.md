@@ -12,7 +12,7 @@ The reference grizzle's source and tests cite by heading (test/unit/dev/referenc
 
 ### A migration role that owns the database
 
-It owns the schema and the database, and has CREATEROLE to create the PostgreSQL roles of your logins and roles. It needs no superuser. A role without CREATE on the database fails the first migration with 42501 ("permission denied for database") at its first statement, the CREATE SCHEMA of the installed schema: the database's owner holds CREATE on it, and another role only where it is granted. A migration that creates `btree_gist`, a trusted extension, needs it too. It also holds `pg_signal_backend` (`GRANT pg_signal_backend TO <migration role>`, which a superuser gives, or a role holding it WITH ADMIN): a migration that drops a role first ends the sessions holding that role's temporary tables ([Deploying](#deploying)), and PostgreSQL lets a role end a session only where it holds the privileges of the session's login or pg_signal_backend's. Without it, such a migration fails with 42501 ("permission denied to terminate process") and rolls back, as it fails with 2BP01 when nothing ends them.
+It owns the schema and the database, and has CREATEROLE to create the PostgreSQL roles of your logins and roles. It needs no superuser. A role without CREATE on the database fails the first migration with 42501 ("permission denied for database") at its first statement, the CREATE SCHEMA of the installed schema: the database's owner holds CREATE on it, and another role only where it is granted. A migration that creates `btree_gist`, a trusted extension, needs it too. It also holds `pg_signal_backend` (`GRANT pg_signal_backend TO <migration role>`, which a superuser gives, or a role holding it WITH ADMIN): a migration that drops a role first ends the sessions holding that role's temporary objects ([Deploying](#deploying)), and PostgreSQL lets a role end a session only where it holds the privileges of the session's login or pg_signal_backend's. Without it, such a migration fails with 42501 ("permission denied to terminate process") and rolls back, as it fails with 2BP01 when nothing ends them.
 
 - **A password for each login role**, which you set, or, for RDS IAM authentication, membership in `rds_iam`, and one for the installation's decoder login where a login serves a read: the role a reading login's served file names, `roleNameOf(WebServed.decoder, connection)` (Connecting). Each connection authenticates with exactly the password its configuration names: node-postgres never reads `PGPASSWORD` or `~/.pgpass` for one. A connection over the server's Unix socket or a WebSocket takes none: `pg_hba.conf` authenticates it by the operating-system account the kernel names, the far end's over a WebSocket (Deploying).
 - **TLS with verify-full**, the only mode over the network. Plaintext is refused. Over the server's Unix socket there is no TLS: PostgreSQL offers none there, and nothing crosses a network. Over a WebSocket the TLS is the `wss:` URL's, its runtime's, and no password is sent: the far end admits the caller, and the server signs the session in by the far end's operating-system account (Deploying).
@@ -376,9 +376,10 @@ database's, a role's or a session's, changes what a migration or a query means.
   role is then `<rolePrefix>__<stem>`: `a__keys__dashboard`
   in one installation, `b__keys__dashboard` in the other, `keys__dashboard` in one without a prefix, the names never
   meeting. One committed `generate` output installs into all of them: the drafted SQL names each role by its variable,
-  `:"keys__dashboard"`, and the current database, which a `GRANT TEMPORARY ON DATABASE` names, by `:"DBNAME"`, as psql
-  writes them, and `migrate` fills each with its installation's before it connects, refusing a variable it cannot fill;
-  a statement never filled is a syntax error, never another role. Write a role in a data step the same way. The ledger
+  `:"keys__dashboard"`, as psql writes it, and `migrate` fills each with its installation's before it connects,
+  refusing a variable it cannot fill; a statement never filled is a syntax error, never another role. Write a role in a
+  data step the same way, and the current database as `:"DBNAME"`, which `migrate` fills with its connection's; no
+  drafted statement names the database. The ledger
   records each file as written, so one folder's digest is the same in every installation. The snapshot and the served
   files hold the stems, and `check` reads no prefix.
 - **`roles` and `uninstall`.** `grizzle roles` lists the installation's roles in the cluster, one per line: every role
@@ -485,8 +486,10 @@ flight. From the first file until the last commits, and while a stopped run leav
 fails at once with a `stale` `CallError` (`StaleSnapshot`, reason `Migrating`) before any statement runs. After the migration, a `Db` opened at the old snapshot fails with `stale` (reason `Migrated`),
 and keeps failing: deploy the code that carries the new served files and open new `Db`s with them. A migration that
 drops a role, a login, the decoder login or the function owner ends, right before its DROP ROLE, every session that
-holds a temporary object of it, and waits for each to exit: a temporary table one of the role's transactions made
-stands until its session ends, and PostgreSQL refuses to drop a role while one does (2BP01). Such a
+holds a temporary object of it, and waits for each to exit: grizzle's own transactions make none, since a write's
+carriers travel in its transaction's settings, but `PUBLIC`'s `TEMPORARY` on the database, which grizzle leaves as
+PostgreSQL gives it, lets any session of the role make one, which stands until its session ends, and PostgreSQL
+refuses to drop a role while one does (2BP01). Such a
 session belongs to the installation that is ending; its pool opens a new connection at the next lease, and every other
 session, of the same login among them, runs on. A migration whose
 Structure holds a data step (a backfill, a fill, a reviewer's UPDATE) drops the immutability guard of every immutable

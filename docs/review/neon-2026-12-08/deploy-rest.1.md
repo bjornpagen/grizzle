@@ -9,6 +9,7 @@ Call `deploy-rest.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
 ## Findings (verbatim)
 
 1. **Missing source attachments for call 1 of 4 (`packages/engine/src/deploy/{diff/plan.ts,phases/files.ts,ledger/*,render/*,snapshot/*}`).**
+   > **Status:** wrong — a note on the call's missing attachments, no defect in grizzle; the sources it names are read in deploy-rest.2 through .4.
    - **Defect:** Only four attachments were included in this call: `AGENTS.md`, `SKILL.md`, the manifest of `packages/engine/src/deploy`, and `docs/operations.md`. Zero `.ts` source files from `packages/engine/src/deploy` were attached (`diff/plan.ts`, `phases/files.ts`, `ledger/{decide,layout,ledger}.ts`, `render/{advise,filed,folder,generate,markers,naming,parts,sources,sql,variables}.ts`, `snapshot/{build,objects,read,recorded,served,types,violation}.ts` are all absent).
    - **Why it matters:** A representation-first code review cannot inspect types, discriminated unions, control flow, or implementation bugs without the source files; guessing symbols or defects from filenames and docs would fabricate findings.
    - **Concrete change:** Fix the review-batching script that assembled call 1 of 4 so the `.ts` source files for migration plan, ledger, rendering, and snapshots are actually attached (not only `docs/operations.md`), and re-run this call.
@@ -16,6 +17,7 @@ Call `deploy-rest.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
 > **Verdict: REJECTED**. This is a note about the prompt's missing attachments, not a defect in grizzle. The sources it names are reviewed in calls deploy-rest.2 through deploy-rest.4. At `docs/operations.md:1`.
 
 2. **Self-contradiction on `GRANT TEMPORARY ON DATABASE` and `:"DBNAME"` in `docs/operations.md` (`## Migrations` → `### Names come from your code` → **Two installations on one cluster** vs `## Deploying` → **Privileges** and **Migrations are downtime**).**
+   > **Status:** fixed (this commit, lane N-SNAPSHOT) — operations.md no longer claims a drafted GRANT TEMPORARY ON DATABASE or temporary tables of a role's transactions; the dead DATABASE grant arm is deleted from the AST and its every reader; :"DBNAME" stays, the variable migrate fills in a data step, as documented.
    - **Defect:** `docs/operations.md` states two mutually exclusive contracts for `TEMPORARY` database privileges and role-owned temporary tables:
      - Under **Two installations on one cluster**: *"the drafted SQL names each role by its variable, `:"keys__dashboard"`, and the current database, which a `GRANT TEMPORARY ON DATABASE` names, by `:"DBNAME"`, as psql writes them"*.
      - Under **Deploying → Privileges**: *"No role or login is granted `TEMPORARY`: a write's carriers travel in its transaction's settings. The drift check judges each role's and login's own `TEMPORARY` grant exactly, none; `PUBLIC`'s, which PostgreSQL gives every database, is the database owner's, which grizzle neither relies on nor revokes."*

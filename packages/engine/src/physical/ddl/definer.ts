@@ -8,7 +8,7 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	Expr,
-	NamedGrantObjects,
+	GrantObjects,
 	ObjectName,
 	PlDeclaration,
 	PlFunction,
@@ -24,7 +24,7 @@ import { call, lit, types } from "#compiler/sql/build.ts"
  */
 export const revokedFromPublic = (
 	privileges: NonEmptyReadonlyArray<Privilege>,
-	on: NamedGrantObjects
+	on: GrantObjects
 ): Revoke => ({ kind: "revoke", privileges, on, from: [{ kind: "PUBLIC" }] })
 
 /** REVOKE EXECUTE ON FUNCTION <fn>(<args>) FROM PUBLIC. */

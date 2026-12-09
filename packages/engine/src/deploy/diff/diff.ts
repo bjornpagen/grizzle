@@ -3992,7 +3992,6 @@ class Differ {
 				case "DOMAIN":
 				case "TYPE":
 				case "SCHEMA":
-				case "DATABASE":
 					return false
 			}
 		}

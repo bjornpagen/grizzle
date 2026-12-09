@@ -314,9 +314,6 @@ export const emptyState: State = {
 	created: 0
 }
 
-/** Every privilege PostgreSQL defines on a database, which a GRANT or REVOKE of ALL on it names. */
-const databasePrivilegeTypes = ["CREATE", "CONNECT", "TEMPORARY"] as const
-
 /** The SQLSTATEs the model refuses a statement with, each where PostgreSQL raises it. */
 type ModelSqlstate =
 	| "0A000"
@@ -3575,36 +3572,7 @@ class Model {
 		}
 	}
 
-	/**
-	 * A GRANT or REVOKE on the current database, which always exists: each privilege it names, ALL every one a database
-	 * has, added to or taken from each role it names. PUBLIC's is the database owner's, which the model does not keep.
-	 */
-	#onDatabase(s: Extract<SqlStatement, { readonly kind: "grant" | "revoke" }>): void {
-		const privileges = Arr.flatMap(s.privileges, (p): ReadonlyArray<string> =>
-			p === "ALL" ? databasePrivilegeTypes : [p]
-		)
-		const roles = Arr.flatMap(s.kind === "grant" ? s.to : s.from, (g) =>
-			g.kind === "role" ? [g.name] : []
-		)
-		for (const role of roles) {
-			const held = new Set(this.#databasePrivileges.get(role))
-			for (const p of privileges) {
-				if (s.kind === "grant") {
-					held.add(p)
-				} else {
-					held.delete(p)
-				}
-			}
-			if (held.size === 0) {
-				this.#databasePrivileges.delete(role)
-			} else {
-				this.#databasePrivileges.set(role, held)
-			}
-		}
-	}
-
-	/** What a GRANT or REVOKE names must exist, as PostgreSQL requires of it; one on the current database changes its
-	 * privileges (`#onDatabase`). */
+	/** What a GRANT or REVOKE names must exist, as PostgreSQL requires of it. */
 	#privilegesOn(s: Extract<SqlStatement, { readonly kind: "grant" | "revoke" }>): void {
 		const on = s.on
 		switch (on.kind) {
@@ -3633,9 +3601,6 @@ class Model {
 				}
 				return
 			case "SCHEMA":
-				return
-			case "DATABASE":
-				this.#onDatabase(s)
 				return
 		}
 	}

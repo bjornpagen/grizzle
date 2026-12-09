@@ -2383,11 +2383,10 @@ const privileges = [
 export type Privilege = (typeof privileges)[number]
 
 /**
- * What a GRANT or REVOKE names, at least one object: PostgreSQL has no grant on no object. `DATABASE` is the current
- * database, whatever it is named: an installation's statements name no database, so its GRANT and REVOKE name the
- * database's variable, which migrate fills with its connection's (sql/print.ts printDatabase). A grant on the database
- * or on a schema writes a row another installation in the database may write too, the database's own or the vector
- * extension's schema's, so it prints after the database lock (sql/print.ts grantEmitter).
+ * What a GRANT or REVOKE names, at least one object: PostgreSQL has no grant on no object. No statement of an
+ * installation grants on the database: no role or login holds a database privilege of grizzle's. A grant on a schema
+ * writes a row another installation in the database may write too, the vector extension's schema's, so it prints after
+ * the database lock (sql/print.ts grantEmitter).
  */
 export type GrantObjects =
 	| { readonly kind: "TABLE"; readonly names: NonEmptyReadonlyArray<ObjectName> }
@@ -2395,10 +2394,6 @@ export type GrantObjects =
 	| { readonly kind: "DOMAIN"; readonly names: NonEmptyReadonlyArray<ObjectName> }
 	| { readonly kind: "TYPE"; readonly names: NonEmptyReadonlyArray<ObjectName> }
 	| { readonly kind: "FUNCTION"; readonly names: NonEmptyReadonlyArray<FunctionName> }
-	| { readonly kind: "DATABASE" }
-
-/** The objects of a GRANT or REVOKE that names them, every kind but the current database. */
-export type NamedGrantObjects = Exclude<GrantObjects, { readonly kind: "DATABASE" }>
 
 export type Grantee = { readonly kind: "role"; readonly name: string } | { readonly kind: "PUBLIC" }
 

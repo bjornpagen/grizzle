@@ -2657,9 +2657,6 @@ const grantedLocks = (
 				locks.add([functionOf(n)])
 			}
 			return
-		case "DATABASE":
-			locks.add([target("advisory", "database"), target("database")])
-			return
 	}
 }
 
