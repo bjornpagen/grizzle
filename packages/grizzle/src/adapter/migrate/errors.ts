@@ -1018,14 +1018,17 @@ export class DriftUnchecked extends Data.TaggedError("DriftUnchecked")<{
 	readonly schema: string
 	readonly failure: CompileError | LedgerUnread | LedgerDamaged | ReplayRefused | StatementFailure
 }> {
-	/** What the server said, when the replay or the catalog's reads failed; nothing for a snapshot or the ledger. */
+	/**
+	 * What the server said, when the ledger's read, the replay or the catalog's reads failed; nothing for a snapshot that
+	 * does not render or a damaged ledger.
+	 */
 	get server(): ServerReport {
 		const failure = this.failure
 		switch (failure._tag) {
 			case "CompileError":
-			case "LedgerUnread":
 			case "LedgerDamaged":
 				return noServerReport
+			case "LedgerUnread":
 			case "ReplayRefused":
 				return serverReport(failure.failure)
 			case "ServerError":
@@ -1142,7 +1145,7 @@ const stageOf: { readonly [Tag in MigrateReason["_tag"]]: MigrateStage } = {
 
 /**
  * `grizzle migrate` or `grizzle drift` stopped for `reason`, at the stage that reason stops at. An edit, marker or
- * decision refusal is located at its first edit, marker or loss; a failure in a file, or of the drift check, carries
+ * decision refusal is located at its first edit, marker or loss; a reason that holds a failure of the server's carries
  * what the server said.
  */
 export class MigrateError extends Data.TaggedError("MigrateError")<{
@@ -1259,10 +1262,19 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 		}
 	}
 
-	/** What the server said of a failure in a file or of the drift check's reads; nothing at any other stage. */
+	/**
+	 * What the server said of the failure the reason holds, wherever it holds one: a statement's or a read's refusal,
+	 * the report the server ended the session with, or its refusal of the migration identity's startup; nothing for a
+	 * reason that holds no failure of the server's.
+	 */
 	get server(): ServerReport {
 		const reason = this.reason
 		switch (reason._tag) {
+			case "SurveyFailed":
+			case "RoleUnread":
+			case "OwnerUnread":
+			case "LockUnread":
+			case "LedgerUnread":
 			case "StatementFailed":
 			case "GuardedTableUnbracketed":
 			case "TransactionFailed":
@@ -1274,27 +1286,25 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "NamespaceUnread":
 			case "UninstallRefused":
 				return serverReport(reason.failure)
+			case "ConnectRefused":
+				return reason.refusal._tag === "StartupRefused"
+					? { by: "server", error: reason.refusal.error }
+					: noServerReport
 			case "DriftUnchecked": {
 				const unchecked: DriftUnchecked = reason
 				return unchecked.server
 			}
-			case "ConnectRefused":
-			case "SurveyFailed":
 			case "StackTooShallow":
 			case "BlockSizeMismatched":
 			case "AdviceUnloaded":
 			case "MigratorPreloads":
 			case "LockTableShort":
-			case "RoleUnread":
-			case "OwnerUnread":
 			case "OwnedByAnother":
 			case "InputRefused":
-			case "LockUnread":
 			case "ApplyBusy":
 			case "WalLevelMinimal":
 			case "DecoderUnreplicated":
 			case "LedgerUncompiled":
-			case "LedgerUnread":
 			case "LedgerDamaged":
 			case "AppliedEdited":
 			case "FolderRefused":
