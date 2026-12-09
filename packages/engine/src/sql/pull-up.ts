@@ -211,7 +211,7 @@ const flattenable = (
 	declared: ReadonlyMap<string, number>
 ): SimpleColumns | undefined => {
 	const simple =
-		item.lateral || pinned.aliases.has(item.alias) ? undefined : simpleColumns(item.query)
+		item.lateral !== false || pinned.aliases.has(item.alias) ? undefined : simpleColumns(item.query)
 	if (simple === undefined) {
 		return undefined
 	}

@@ -245,7 +245,11 @@ const readsTagLaterally = (query: CteBody): boolean =>
 			if (lateral.kind === "probe") {
 				return lateral.table.name === "tag"
 			}
-			if (lateral.kind !== "derived" || !lateral.lateral || lateral.query.body.kind !== "core") {
+			if (
+				lateral.kind !== "derived" ||
+				lateral.lateral === false ||
+				lateral.query.body.kind !== "core"
+			) {
 				return false
 			}
 			const [first] = lateral.query.body.from

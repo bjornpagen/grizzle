@@ -108,7 +108,7 @@ export const everySimpleSubQueryOfAFromListIsPrintedFlattenedIntoItsReaderExactl
 			{
 				file: "packages/engine/src/sql/pull-up.ts",
 				original:
-					"\t\titem.lateral || pinned.aliases.has(item.alias) ? undefined : simpleColumns(item.query)\n",
+					"\t\titem.lateral !== false || pinned.aliases.has(item.alias) ? undefined : simpleColumns(item.query)\n",
 				replacement: "\t\tpinned.aliases.has(item.alias) ? undefined : simpleColumns(item.query)\n",
 				why: "A LATERAL sub-query flattened: its references to the items before it, which PostgreSQL pulls up only under conditions of its own, moved into a FROM list that no longer says LATERAL."
 			},

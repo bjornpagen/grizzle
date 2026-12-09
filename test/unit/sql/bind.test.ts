@@ -708,8 +708,8 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\tsource.lateral ||\n",
-				replacement: "\t\t\ttrue ||\n",
+				original: "\t\t\tsource.lateral !== false\n\t\t\t\t? source.lateral\n",
+				replacement: "\t\t\ttrue\n\t\t\t\t? true\n",
 				why: "A set join's condition pushed into the derived table it joins, which then reads a CTE's rows again at each row of S: the groups are LATERAL and joined by no hash, as read-once's CTE scan ran 52 times for 1,800 rows each."
 			},
 			{
@@ -819,8 +819,8 @@ export const aDerivedTableReadPerRowTakesEveryConjunctJoiningItWhateverTheirOrde
 			kills: [
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\t\tpool.some(\n",
-					replacement: "\t\t\tpool.slice(0, 1).some(\n",
+					original: "\t\t\t\t: pool.some(\n",
+					replacement: "\t\t\t\t: pool.slice(0, 1).some(\n",
 					why: "A derived table's LATERAL decided by the conjunct its level states first: S joined to T's groups at g.f = s.w then g.b = s.k derives every group once and joins them by a hash, where stated the other way the groups are read per row of S at T's key, so the order of a WHERE's conjuncts decides how T is read."
 				}
 			]

@@ -65,7 +65,7 @@ const itemsOver = (bound: Select, table: string): ReadonlyArray<string> =>
 const stepOf = (bound: Select): ReadonlyArray<string> =>
 	bound.body.kind === "core"
 		? Arr.flatMap(sourcesOf(bound.body.from), (source): ReadonlyArray<string> =>
-				source.kind === "derived" && source.lateral ? [source.alias] : []
+				source.kind === "derived" && source.lateral !== false ? [source.alias] : []
 			)
 		: []
 

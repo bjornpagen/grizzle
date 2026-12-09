@@ -178,7 +178,7 @@ const lateralsOf = (statement: Select): ReadonlyMap<string, OperandSelect> => {
 	transformStatement(statement, {
 		...identityHooks,
 		fromSource: (source) => {
-			if (source.kind === "derived" && source.lateral) {
+			if (source.kind === "derived" && source.lateral !== false) {
 				laterals.set(source.alias, source.query)
 			}
 			return source

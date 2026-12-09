@@ -128,7 +128,7 @@ const comparedColumns = (arm: SetOperand): ReadonlySet<string> =>
  */
 export const unionPerParentKey = (statement: SqlStatement): boolean =>
 	Arr.some(sentSources(statement), (source) => {
-		if (source.kind !== "derived" || !source.lateral) {
+		if (source.kind !== "derived" || source.lateral === false) {
 			return false
 		}
 		return Arr.some(unionsIn(source.query), (union) => {

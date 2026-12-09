@@ -1326,11 +1326,19 @@ const chainedSelect = (
 		const inside = termsAt[i] ?? []
 		const among = amongAt[i] ?? []
 		const query = item.query
+		const terms = [...inside, ...among.flatMap((a) => a.columns.map((c) => c.expr))]
+		/**
+		 * The step's LATERAL: its item's, once a value of what it reads (sql/ast.ts Lateral), where its terms read the step
+		 * alone, so it reads what its item reads and nothing more; else again for each row, its terms reading the steps
+		 * before it at values the chain knows no type of, so none a hash class is known to serve.
+		 */
+		const lateral =
+			item.lateral === "perValue" &&
+			terms.every((e) => [...exprReads(e, region)].every((a) => a === p.part.alias))
+				? "perValue"
+				: true
 		/** A step read in place (readInPlace): its terms in its own WHERE, OFFSET 0 on it, no second column list. */
-		const inPlace = readInPlace(query, p.part.alias, [
-			...inside,
-			...among.flatMap((a) => a.columns.map((c) => c.expr))
-		])
+		const inPlace = readInPlace(query, p.part.alias, terms)
 		if (inPlace !== undefined) {
 			const body = inPlace.core
 			return derived(
@@ -1349,7 +1357,7 @@ const chainedSelect = (
 					offset: lit.int(0, types.integer)
 				},
 				p.part.alias,
-				true
+				lateral
 			)
 		}
 		const inner = cx.relationAlias({ kind: "node", node: p.occurrence.source.id })
@@ -1366,7 +1374,7 @@ const chainedSelect = (
 				among.map((a) => amongColumnsMapped(a, (e) => transformExpr(e, renamed)))
 			),
 			p.part.alias,
-			true
+			lateral
 		)
 	}
 	/**

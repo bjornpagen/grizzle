@@ -3330,7 +3330,7 @@ export class Walk<Top extends Arrival> {
 					projection === undefined
 						? this.#query(
 								source.query,
-								source.lateral ? here : { ...here, scope: enclosing },
+								source.lateral !== false ? here : { ...here, scope: enclosing },
 								pushedInto(source, conditions, this.#statement)
 							)
 						: this.#table({
@@ -4049,7 +4049,9 @@ export class Statement {
 		scope: Scope
 	): ReadonlyMap<string, BoundTo> | undefined {
 		const defined =
-			source.kind === "derived" && source.lateral ? undefined : definedOf(source, ctes, scope)
+			source.kind === "derived" && source.lateral !== false
+				? undefined
+				: definedOf(source, ctes, scope)
 		if (defined === undefined) {
 			return undefined
 		}

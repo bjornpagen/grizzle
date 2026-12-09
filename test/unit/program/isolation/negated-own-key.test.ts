@@ -93,9 +93,10 @@ export const aNegationOfTheInsertedRelationAtTheInsertedRowsKeyIsItsArbitrationA
 		kills: [
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\t\t\t\t\t\t\tsource.lateral ? here : { ...here, scope: enclosing },\n",
+				original:
+					"\t\t\t\t\t\t\t\tsource.lateral !== false ? here : { ...here, scope: enclosing },\n",
 				replacement:
-					"\t\t\t\t\t\t\t\tsource.lateral ? { ...here, probe: undefined } : { ...here, probe: undefined, scope: enclosing },\n",
+					"\t\t\t\t\t\t\t\tsource.lateral !== false ? { ...here, probe: undefined } : { ...here, probe: undefined, scope: enclosing },\n",
 				why: "A derived table's sources stand in no probe, as before: the census's NOT EXISTS over the derived table of Hour is a negated read no arbitration seals, and the own key's case borrows Hour's derived unit where no lock is needed."
 			},
 			{

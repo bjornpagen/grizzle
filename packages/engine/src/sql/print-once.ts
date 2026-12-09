@@ -1,17 +1,16 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import {
-	isVolatileCall,
-	type Cte,
-	type Dml,
-	type Expr,
-	type FromItem,
-	type FromSource,
-	type OperandSelect,
-	type PlBlock,
-	type PlFunction,
-	type SqlStatement,
-	type With
+import type {
+	Cte,
+	Dml,
+	Expr,
+	FromItem,
+	FromSource,
+	OperandSelect,
+	PlBlock,
+	PlFunction,
+	SqlStatement,
+	With
 } from "#compiler/sql/ast.ts"
 import {
 	assertBlockPulledUp,
@@ -23,6 +22,7 @@ import {
 import { assertScoped } from "#compiler/sql/scope.ts"
 import {
 	type AstHooks,
+	callsVolatile,
 	identityHooks,
 	inertVisitor,
 	Transform,
@@ -69,21 +69,6 @@ const printableInPlace = (cte: Cte, references: number): boolean =>
 		: references === 1 && cte.materialized === undefined) &&
 	cte.query.kind === "select" &&
 	!callsVolatile(cte.query)
-
-/** Whether a query calls a VOLATILE function anywhere, its sub-queries' calls included (contain_volatile_functions). */
-const callsVolatile = (query: OperandSelect): boolean => {
-	let volatile = false
-	visitSelect(query, {
-		...inertVisitor,
-		expr: (e: Expr) => {
-			volatile ||= isVolatileCall(e)
-		},
-		fromItem: (item: FromItem) => {
-			volatile ||= item.kind === "context"
-		}
-	})
-	return volatile
-}
 
 /** A statement holding a WITH of its own: a query, or a data-modifying statement. */
 type Holder = OperandSelect | Exclude<Dml, { readonly kind: "select" }>
@@ -286,7 +271,7 @@ const subqueryForm = (q: OperandSelect): "read" | "pulled" | "derivation" => {
 			(only === undefined ||
 				only.kind === "table" ||
 				only.kind === "cte" ||
-				(only.kind === "derived" && !only.lateral && subqueryForm(only.query) === "read"))
+				(only.kind === "derived" && only.lateral === false && subqueryForm(only.query) === "read"))
 		) {
 			return "read"
 		}

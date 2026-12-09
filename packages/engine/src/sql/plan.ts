@@ -25,13 +25,17 @@ import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 /**
  * How a member after a join's first joins the members before it (`JoinedMember`): a nested loop, the member inner and
  * read again per row before it, a probe's, a LATERAL item's and a group's holding one, whose reads PostgreSQL plans per
- * driving row with its values as parameters, and a cross product's; or a hash join, the member hashed whole, a set
- * join's of an item no index binds (a CTE's scan, a fenced derived table, a function's or arrays' rows) to the members
- * before it by an equality PostgreSQL keeps as a join clause, one of a class of the level's equalities that holds no value the level fixes (sql/bind.ts
- * keysJoin): of a class that holds one, PostgreSQL states each member's equality with the value and pairs no two items,
- * so the join is a nested loop.
+ * driving row with its values as parameters, and a cross product's; a memoized nested loop, an item's alone, a LATERAL
+ * derived table's read at each distinct value of what it reads of the members before it, its rows derived once a value
+ * and held in a cache PostgreSQL keys by those values bit by bit (nodeMemoize.c, binary mode, so no two values an
+ * equality merges share an entry), never a join's (joinpath.c get_memoize_path builds no Memoize atop a join
+ * relation's path); or a hash join, the member hashed whole, a set join's of an item no index binds (a CTE's scan, a
+ * fenced derived table, a function's or arrays' rows) to the members before it by an equality PostgreSQL keeps as a
+ * join clause, one of a class of the level's equalities that holds no value the level fixes (sql/bind.ts keysJoin): of a
+ * class that holds one, PostgreSQL states each member's equality with the value and pairs no two items, so the join is a
+ * nested loop.
  */
-export type JoinMethod = "nestedLoop" | "hash"
+export type JoinMethod = "nestedLoop" | "memoize" | "hash"
 
 /** A level's plan name: the statement's top level, or a level planned apart under a name the scope minted. */
 export type PlanName = { readonly kind: "top" } | { readonly kind: "named"; readonly name: Alias }
@@ -108,11 +112,10 @@ export interface JoinTree<I> {
 	readonly joined: NonEmptyReadonlyArray<JoinedMember<I>>
 }
 
-/** A member after a join's first, with how it joins the members before it. */
-export interface JoinedMember<I> {
-	readonly member: JoinMember<I>
-	readonly join: JoinMethod
-}
+/** A member after a join's first, with how it joins the members before it: memoized an item alone (JoinMethod). */
+export type JoinedMember<I> =
+	| { readonly member: JoinMember<I>; readonly join: Exclude<JoinMethod, "memoize"> }
+	| { readonly member: Extract<JoinMember<I>, { readonly kind: "item" }>; readonly join: "memoize" }
 
 /**
  * One level the scope named (see the header), by its name:
@@ -249,10 +252,14 @@ const resolvedMember = (
 				kind: "tree",
 				tree: {
 					first: resolvedMember(member.tree.first, resolve),
-					joined: mapNonEmpty(member.tree.joined, (j) => ({
-						member: resolvedMember(j.member, resolve),
-						join: j.join
-					}))
+					joined: mapNonEmpty(member.tree.joined, (j): JoinedMember<IndexRef> =>
+						j.join === "memoize"
+							? {
+									member: { kind: "item", item: resolvedItem(j.member.item, resolve) },
+									join: j.join
+								}
+							: { member: resolvedMember(j.member, resolve), join: j.join }
+					)
 				},
 				range: member.range
 			}

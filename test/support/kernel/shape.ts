@@ -193,7 +193,7 @@ const fromFeature = (item: FromSource): ReadonlyArray<ShapeFeature> => {
 		case "derived":
 			return [
 				"from derived",
-				...(item.lateral ? (["lateral"] as const) : []),
+				...(item.lateral !== false ? (["lateral"] as const) : []),
 				...(selectColumns(item.query).length === 0 ? (["derived of no column"] as const) : [])
 			]
 		case "function":

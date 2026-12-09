@@ -890,7 +890,7 @@ class ScopeWalk {
 				return
 			}
 			case "derived":
-				if (source.lateral) {
+				if (source.lateral !== false) {
 					frame.reachFrom(lo)
 				} else {
 					frame.reachNone()

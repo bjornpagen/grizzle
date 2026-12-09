@@ -37,6 +37,7 @@ export type TreeFeature =
 	| "a set join keyed by a class of no fixed value, hashed"
 	| "a set join whose classes each hold a fixed value, a nested loop"
 	| "a group on a join's inner side reading the entries before it, a nested loop"
+	| "an entry read once a value of the entries before it, memoized"
 
 export const treeFeatures = [
 	"a level linked left-deep in its FROM's order",
@@ -45,7 +46,8 @@ export const treeFeatures = [
 	"a level past join_collapse_limit, nested",
 	"a set join keyed by a class of no fixed value, hashed",
 	"a set join whose classes each hold a fixed value, a nested loop",
-	"a group on a join's inner side reading the entries before it, a nested loop"
+	"a group on a join's inner side reading the entries before it, a nested loop",
+	"an entry read once a value of the entries before it, memoized"
 ] as const satisfies ReadonlyArray<Reached<TreeFeature>>
 
 /** The two columns every entry delivers, the CTE's. */
@@ -71,24 +73,37 @@ export interface Fixed {
 	readonly column: Column
 }
 
-/** A level: its entries, each a CTE scan (`scan`) or a LATERAL derived table over the CTE (`lateral`), in FROM order;
- * its clauses; its fixed columns. */
+/**
+ * An entry of a level: a CTE scan (`scan`), or a LATERAL derived table over the CTE, read per row before it (`lateral`)
+ * or once a value of what it reads of them (`perValue`, sql/ast.ts Lateral), as the lowering writes a correlated take,
+ * its query reading an earlier entry's x where it `reads` one, its own x below it: an order, which fixes none of its
+ * outputs (sql/bind.ts outputFixes), so the level reads each clause of its columns as written.
+ */
+export type TreeEntry =
+	| { readonly kind: "scan" }
+	| { readonly kind: "lateral" }
+	| { readonly kind: "perValue"; readonly reads: number | undefined }
+
+/** A level: its entries in FROM order; its clauses; its fixed columns. */
 export interface TreeCase {
-	readonly entries: ReadonlyArray<"scan" | "lateral">
+	readonly entries: ReadonlyArray<TreeEntry>
 	readonly clauses: ReadonlyArray<Clause>
 	readonly fixed: ReadonlyArray<Fixed>
 }
 
 /**
  * A level of one to twelve entries, past join_collapse_limit for one in three, each a CTE scan or a LATERAL derived
- * table, up to twice its entries' count of clauses between drawn pairs, three in four of them equalities, and up to
- * three CTE scans' columns fixed.
+ * table read per row or once a value, up to twice its entries' count of clauses between drawn pairs, three in four of
+ * them equalities, and up to three CTE scans' columns fixed.
  */
 export const treeCaseGen: Gen<TreeCase> = (source) => {
 	const n = source.draw(boolean) ? source.draw(int(1, 6)) : source.draw(int(7, 12))
-	const entries = Array.from({ length: n }, () =>
-		source.draw(element(["scan", "lateral"] as const))
-	)
+	const entries = Array.from({ length: n }, (_, at): TreeEntry => {
+		const kind = source.draw(element(["scan", "lateral", "perValue"] as const))
+		return kind === "perValue"
+			? { kind, reads: at === 0 ? undefined : source.draw(int(0, at - 1)) }
+			: { kind }
+	})
 	const clauses =
 		n < 2
 			? []
@@ -109,7 +124,7 @@ export const treeCaseGen: Gen<TreeCase> = (source) => {
 						{ min: 0, max: 2 * n }
 					)
 				)
-	const scans = Arr.flatMap(entries, (k, at) => (k === "scan" ? [at] : []))
+	const scans = Arr.flatMap(entries, (e, at) => (e.kind === "scan" ? [at] : []))
 	const fixed = !Arr.isReadonlyArrayNonEmpty(scans)
 		? []
 		: source.draw(
@@ -139,12 +154,12 @@ const whereOf = (conjuncts: ReadonlyArray<Expr>): Expr | undefined => {
 /**
  * The statement of a case: the MATERIALIZED CTE `c`, every row's a and e of T as x and y, an integer and a domain over
  * integer, each of an identity equality, so an `=` with $1 fixes it (sql/bind.ts bindsAtValue); each entry a scan of
- * it, or a LATERAL derived table of its scan fenced by OFFSET 0; every clause and every fixed column's equality with
- * $1 a conjunct of the level's WHERE.
+ * it, or a LATERAL derived table of its scan fenced by OFFSET 0, read per row or per value; every clause and every
+ * fixed column's equality with $1 a conjunct of the level's WHERE.
  */
 export const treeStatement = (c: TreeCase): Select => {
-	const entry = (kind: "scan" | "lateral", at: number): FromSource =>
-		kind === "scan"
+	const entry = (e: TreeEntry, at: number): FromSource =>
+		e.kind === "scan"
 			? cteRefAs("c", entryAlias(at))
 			: derived(
 					{
@@ -152,14 +167,16 @@ export const treeStatement = (c: TreeCase): Select => {
 							keyedSet(
 								Arr.map(columns, (column) => targetAs(col(`q${at}`, column), column)),
 								[cteRefAs("c", `q${at}`)],
-								undefined,
+								e.kind === "perValue" && e.reads !== undefined
+									? binary("<", col(`q${at}`, "x"), col(entryAlias(e.reads), "x"))
+									: undefined,
 								"an entry's rows of the CTE"
 							)
 						),
 						offset: lit.int(0, types.bigint)
 					},
 					entryAlias(at),
-					true
+					e.kind === "perValue" ? e.kind : true
 				)
 	return {
 		...select(
@@ -194,12 +211,15 @@ export const treeStatement = (c: TreeCase): Select => {
 
 /**
  * What PostgreSQL's join search reads of a level, by its entries' places (the specification, read off the case, each
- * clause as the binding reads it at the values its level fixes): each entry's lateral reads, the clauses moved into it;
- * its links, a lateral read either way, a clause the level keeps reading both, or a class of its equalities holding a
- * member of each; and the classes, each with the entries its members read and whether it holds a fixed value.
+ * clause as the binding reads it at the values its level fixes): each entry's lateral reads, the clauses moved into it
+ * (`pushed`, the entries they read) and the entry its query reads; its partners, the entries a clause the level keeps
+ * reads beside it; its links, a lateral read either way, a partner, or a class of its equalities holding a member of
+ * each; and the classes, each with the entries its members read and whether it holds a fixed value.
  */
 export interface LevelFacts {
 	readonly reads: ReadonlyArray<ReadonlySet<number>>
+	readonly pushed: ReadonlyArray<ReadonlySet<number>>
+	readonly partners: ReadonlyArray<ReadonlySet<number>>
 	readonly linked: ReadonlyArray<ReadonlySet<number>>
 	readonly classes: ReadonlyArray<{
 		readonly entries: ReadonlySet<number>
@@ -279,7 +299,7 @@ export const levelFacts = (c: TreeCase): LevelFacts => {
 		...Arr.map(c.fixed, (f): readonly [number, Column] => [f.at, f.column]),
 		...Arr.flatMap(distinct, (cl): ReadonlyArray<readonly [number, Column]> => {
 			const at = own(cl)
-			return at === undefined || !cl.equal || c.entries[at] !== "scan"
+			return at === undefined || !cl.equal || c.entries[at]?.kind !== "scan"
 				? []
 				: [at === cl.to ? [cl.to, cl.toColumn] : [cl.from, cl.fromColumn]]
 		})
@@ -289,13 +309,19 @@ export const levelFacts = (c: TreeCase): LevelFacts => {
 	 * level's.
 	 */
 	const clauses = Arr.filter(distinct, (cl) => own(cl) === undefined && !restated(cl))
-	const kept = Arr.filter(clauses, (cl) => c.entries[cl.to] === "scan")
+	const kept = Arr.filter(clauses, (cl) => c.entries[cl.to]?.kind === "scan")
+	const pushed = Arr.map(
+		c.entries,
+		(e, at) =>
+			new Set(Arr.flatMap(clauses, (cl) => (cl.to === at && e.kind !== "scan" ? [cl.from] : [])))
+	)
 	const reads = Arr.map(
 		c.entries,
-		(_, at) =>
-			new Set(
-				Arr.flatMap(clauses, (cl) => (cl.to === at && c.entries[at] === "lateral" ? [cl.from] : []))
-			)
+		(e, at) =>
+			new Set([
+				...(pushed[at] ?? []),
+				...(e.kind === "perValue" && e.reads !== undefined ? [e.reads] : [])
+			])
 	)
 	const parent = new Map<string, string>()
 	const find = (k: string): string => {
@@ -335,6 +361,11 @@ export const levelFacts = (c: TreeCase): LevelFacts => {
 		entries,
 		fixed: root === find("fixed")
 	}))
+	const partners = Array.from({ length: n }, () => new Set<number>())
+	for (const cl of kept) {
+		partners[cl.from]?.add(cl.to)
+		partners[cl.to]?.add(cl.from)
+	}
 	const linked = Array.from({ length: n }, () => new Set<number>())
 	const link = (a: number, b: number): void => {
 		if (a !== b) {
@@ -357,5 +388,5 @@ export const levelFacts = (c: TreeCase): LevelFacts => {
 			}
 		}
 	}
-	return { reads, linked, classes }
+	return { reads, pushed, partners, linked, classes }
 }

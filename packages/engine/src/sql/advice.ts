@@ -18,9 +18,10 @@
  *   PostgreSQL's join_collapse_limit, `JOIN_ORDER((t1 … t8) t9 …)`, and a group of items built before it joins,
  *   `JOIN_ORDER(t1 (t2 t3))`, alike (`treeOrder`);
  * - for each member after a join's first, the method that puts it on the inner side: `NESTED_LOOP_PLAIN(t)`, a probe's,
- *   a LATERAL item's, a group's holding one and a cross product's, read again per row before it, or `HASH_JOIN(t)`, a
- *   set join's; a member joining several items named as the set of them, `NESTED_LOOP_PLAIN((t2 t3))`, in the order
- *   of their range-table entries (`methodAtoms`);
+ *   a LATERAL item's, a group's holding one and a cross product's, read again per row before it, `NESTED_LOOP_MEMOIZE(t)`,
+ *   a LATERAL item's read once a distinct value of what it reads of the items before it, or `HASH_JOIN(t)`, a set
+ *   join's; a member joining several items named as the set of them, `NESTED_LOOP_PLAIN((t2 t3))`, in the order of
+ *   their range-table entries (`methodAtoms`);
  * - for each stored relation, its scan: `SEQ_SCAN(t)` read whole; `INDEX_ONLY_SCAN(t <index>)` through an index that
  *   returns what it stores and stores every column the statement reads of it (never a write's target, whose tuple id
  *   no index stores, sql/bind.ts writtenNeeds), else `INDEX_SCAN(t <index>)`, each
@@ -33,8 +34,8 @@
  * - `NO_GATHER(t)` for every item, every range-table entry of the level, a UNION ALL's members it flattens into an
  *   append relation among them, so no read runs in parallel; but for a relation of PostgreSQL's system catalogs, whose
  *   read the advice holds no item of (sql/plan.ts PlanScan `catalog`).
- * Nothing else: no semi-join item (no sublink the binding leaves is one PostgreSQL flattens), no Memoize or Materialize
- * (a nested loop is plain), no Gather.
+ * Nothing else: no semi-join item (no sublink the binding leaves is one PostgreSQL flattens), no Materialize (a nested
+ * loop is plain or memoized), no Gather.
  *
  * An identifier is printed as the advice parser reads one (pgpa_scanner.l): bare where it is a lowercase identifier
  * and no advice tag, the parser downcasing a bare one and reading a tag's name as the tag; double-quoted, each quote
@@ -121,6 +122,7 @@ const indexName = (name: ObjectName): string => `${ident(name.schema)}.${ident(n
 
 const methodTag: { readonly [M in JoinMethod]: string } = {
 	nestedLoop: "NESTED_LOOP_PLAIN",
+	memoize: "NESTED_LOOP_MEMOIZE",
 	hash: "HASH_JOIN"
 }
 

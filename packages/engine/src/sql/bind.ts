@@ -204,6 +204,7 @@ import {
 } from "#compiler/sql/requests.ts"
 import { suffixKeyText } from "#compiler/sql/suffix.ts"
 import {
+	callsVolatile,
 	exprParams,
 	identityHooks,
 	inertVisitor,
@@ -3332,10 +3333,12 @@ type Step = { readonly join: "cross" } | { readonly join: "on" | "left"; readonl
 /**
  * How a bound entry joins what its level joins before it: by a nested loop, read again per row before it (a probe, a
  * LATERAL item, a function's or arrays' rows, a write's target at tuple ids); by a hash, hashed whole (a MERGE's source,
- * on the ON its outer join keeps); or as a set join (`set`), whose method its level decides once every entry of it is
- * bound (`levelJoins`), from the join clauses PostgreSQL keeps of the level's printed conditions.
+ * on the ON its outer join keeps); once for each distinct value of what it reads of the entries before it (`perValue`,
+ * sql/ast.ts Lateral), memoized where its level lets PostgreSQL key the cache by them alone, else a nested loop; or as
+ * a set join (`set`); the last two methods its level decides once every entry of it is bound (`levelJoins`), from the
+ * join clauses PostgreSQL keeps of the level's printed conditions.
  */
-type Joining = JoinMethod | "set"
+type Joining = Exclude<JoinMethod, "memoize"> | "perValue" | "set"
 
 /** A bound entry: its source, its step, and its plan item and how it joins what its level joins before it. */
 interface BoundEntry {
@@ -3555,9 +3558,10 @@ interface JoinUnit {
  * The anti joins join last, each by a hash where its clauses leave PostgreSQL one to hash on (`outerJoinKeys`), else
  * by a nested loop.
  *
- * A join's method: a member's own where it states one (a probe's nested loop), or of a group reading the joined
- * entries laterally a nested loop; else a set join's, a hash where PostgreSQL keeps a join clause pairing the member's
- * entries with the joined ones (`keysJoin`), else a nested loop.
+ * A join's method: a member's own where it states one (a probe's nested loop), memoized an entry's read once a value of
+ * the joined entries where PostgreSQL keys its cache by those values alone (`memoized`), or of a group reading the
+ * joined entries laterally a nested loop; else a set join's, a hash where PostgreSQL keeps a join clause pairing the
+ * member's entries with the joined ones (`keysJoin`), else a nested loop.
  *
  * Past join_collapse_limit the chain's first members are a problem of their own, which joins the next problem as its
  * first member (`joinCollapseLimit`); a problem's tree is built of its members alone.
@@ -3596,6 +3600,11 @@ const levelJoins = (
 		...conjunctsOf(where),
 		...bound.flatMap((b) => (b.step.join === "left" ? [] : ownConditions(b)))
 	]
+	/** Every clause of the level: its inner clauses, then each LEFT JOIN's ON. */
+	const clauses = [
+		...innerClauses,
+		...bound.flatMap((b) => (b.step.join === "left" ? ownConditions(b) : []))
+	]
 	const classes = levelClasses(innerClauses, items)
 	/** Each entry's lateral reads: the entries before it it reads in its source. */
 	const reads: ReadonlyArray<ReadonlySet<number>> = bound.map((b, at) => {
@@ -3613,10 +3622,7 @@ const levelJoins = (
 			}
 		}
 	}
-	for (const c of [
-		...innerClauses,
-		...bound.flatMap((b) => (b.step.join === "left" ? ownConditions(b) : []))
-	]) {
+	for (const c of clauses) {
 		link(placesOf(qualifiersOf(c)))
 	}
 	const classReads = new Map<string, Set<string>>()
@@ -3667,23 +3673,61 @@ const levelJoins = (
 		]
 		return a0 === undefined ? defect("a join of an item at least") : [a0, ...as]
 	}
-	const method = (unit: JoinUnit, before: ReadonlySet<number>): JoinMethod => {
+	/**
+	 * Whether PostgreSQL keys a cache of `unit`'s entry, read once a value of what it reads of the entries `before` it
+	 * (BoundEntry `perValue`), by those values alone, its lateral variables (joinpath.c get_memoize_path,
+	 * paraminfo_get_equal_hashops): it reads entries of `before` alone, one at least; no clause of the level reads it
+	 * beside one of them, nor does a class of no fixed value hold a member of each (`keysJoin`), a join clause no
+	 * parameter of the entry's scan holds, beside which PostgreSQL builds no cache where it proves the entry's rows
+	 * unique for the join (get_memoize_path's `inner_unique`; analyzejoins.c innerrel_is_unique, a sub-query of one row
+	 * or distinct at the clause's columns), so none is kept; and no clause reading it calls a VOLATILE function, whose
+	 * calls a cache hit would skip. Each value it reads is of a type a hash class serves (lower/conservative/context.ts
+	 * sourceAs).
+	 */
+	const memoized = (unit: JoinUnit, before: ReadonlySet<number>): boolean => {
+		const own = aliasesAt(unit.places)
+		const earlier = aliasesAt(before)
+		const lateral = readsOf(unit)
+		return (
+			lateral.size > 0 &&
+			[...lateral].every((p) => before.has(p)) &&
+			!keysJoin(classes, [], own, earlier) &&
+			clauses.every((c) => {
+				const read = [...qualifiersOf(c)]
+				return !read.some((a) => own.has(a)) || (!volatile(c) && !read.some((a) => earlier.has(a)))
+			})
+		)
+	}
+	/** How `unit` joins the entries `before` it (see the header). */
+	const joinedOf = (
+		unit: JoinUnit,
+		before: ReadonlySet<number>
+	): JoinedMember<AccessIndexRequest> => {
+		const member = unit.member
 		const [only, ...others] = unit.places
 		const entry = only === undefined || others.length > 0 ? undefined : bound[only]
+		if (entry?.method === "perValue") {
+			return member.kind === "item" && memoized(unit, before)
+				? { member, join: "memoize" }
+				: { member, join: "nestedLoop" }
+		}
 		if (entry !== undefined && entry.method !== "set") {
-			return entry.method
+			return { member, join: entry.method }
 		}
 		if (entry === undefined && [...readsOf(unit)].some((p) => before.has(p))) {
-			return "nestedLoop"
+			return { member, join: "nestedLoop" }
 		}
-		return keysJoin(
-			classes,
-			entry?.step.join === "left" ? ownConditions(entry) : [],
-			aliasesAt(unit.places),
-			aliasesAt(before)
-		)
-			? "hash"
-			: "nestedLoop"
+		return {
+			member,
+			join: keysJoin(
+				classes,
+				entry?.step.join === "left" ? ownConditions(entry) : [],
+				aliasesAt(unit.places),
+				aliasesAt(before)
+			)
+				? "hash"
+				: "nestedLoop"
+		}
 	}
 	/** The group `reaching` joins in (see the header): the units of `left` it reads, as far as their reads go, and itself,
 	 * in the FROM's order. */
@@ -3747,7 +3791,7 @@ const levelJoins = (
 					: unitOf(spineOf(groupOf(reaching, left), new Set([...outer, ...joinedPlaces])), [])) ??
 				left.find(held) ??
 				defect("an entry whose lateral reads its level's joined entries hold")
-			joined.push({ member: next.member, join: method(next, joinedPlaces) })
+			joined.push(joinedOf(next, joinedPlaces))
 			for (const p of next.places) {
 				joinedPlaces.add(p)
 			}
@@ -3806,11 +3850,7 @@ const levelJoins = (
 			(joinedSoFar: Spine, next: Spine): Spine => ({
 				places: new Set([...joinedSoFar.places, ...next.places]),
 				first: joinedSoFar.first,
-				joined: [
-					...joinedSoFar.joined,
-					{ member: next.first.member, join: method(next.first, joinedSoFar.places) },
-					...next.joined
-				]
+				joined: [...joinedSoFar.joined, joinedOf(next.first, joinedSoFar.places), ...next.joined]
 			}),
 			c0
 		)
@@ -3973,7 +4013,7 @@ const takenThrough = (
 	const [source, ...more] = taken.from
 	if (
 		source?.kind !== "derived" ||
-		source.lateral ||
+		source.lateral !== false ||
 		more.length > 0 ||
 		taken.groupBy.length > 0 ||
 		taken.having !== undefined ||
@@ -7666,9 +7706,10 @@ class Binder {
 	 * table is LATERAL, read per row before it, where the lowering wrote it so or where a conjunct that also reads an
 	 * earlier item of its level binds a stored read of its query (`#keyedBy`), read at that key as a probe is, and then
 	 * every conjunct reading earlier items is pushed in too: the table's decision, made once over every conjunct before
-	 * any moves, so no conjunct's place among them decides whether it is pushed. Otherwise each stays the level's, a set
-	 * join's condition, so the table is derived once and joined as a set (`levelJoins`), never derived again for each row
-	 * before it, a CTE's scan or a fold over every row read once.
+	 * any moves, so no conjunct's place among them decides whether it is pushed; one the lowering wrote to be read once a
+	 * value of what it reads (sql/ast.ts Lateral) stays so while it reads only that (`reading`). Otherwise each stays the
+	 * level's, a set join's condition, so the table is derived once and joined as a set (`levelJoins`), never derived
+	 * again for each row before it, a CTE's scan or a fold over every row read once.
 	 */
 	derivedEntry(
 		entry: Entry,
@@ -7689,17 +7730,19 @@ class Binder {
 		const placed = (c: Expr, admitted: (a: string) => boolean): boolean =>
 			[...qualifiersOf(c)].every((a) => a === written || enclosing(a) || admitted(a))
 		const lateral =
-			source.lateral ||
-			pool.some(
-				(c) =>
-					placed(c, earlier) &&
-					[...qualifiersOf(c)].some(earlier) &&
-					this.#keyedBy(source.query, written, c) &&
-					pushedInto(source.query, written, c, "fences", folds) !== undefined
-			)
+			source.lateral !== false
+				? source.lateral
+				: pool.some(
+						(c) =>
+							placed(c, earlier) &&
+							[...qualifiersOf(c)].some(earlier) &&
+							this.#keyedBy(source.query, written, c) &&
+							pushedInto(source.query, written, c, "fences", folds) !== undefined
+					)
 		let query = source.query
+		let widened = false
 		for (const c of pool.slice()) {
-			if (!placed(c, (a) => lateral && earlier(a))) {
+			if (!placed(c, (a) => lateral !== false && earlier(a))) {
 				continue
 			}
 			const pushed = pushedInto(query, written, c, "fences", folds)
@@ -7708,23 +7751,27 @@ class Binder {
 			}
 			pool.splice(pool.indexOf(c), 1)
 			query = pushed
+			widened ||= [...qualifiersOf(c)].some(earlier)
 		}
+		/** Read once a value of what it reads only where it reads what the lowering wrote it to (sql/ast.ts Lateral) and
+		 * calls no VOLATILE function, whose calls a cache hit would skip; else per row before it. */
+		const reading = lateral === "perValue" && (widened || callsVolatile(query)) ? true : lateral
 		const step = this.#stepOf(
 			entry,
 			ons,
 			this.#declared(here, written, alias, here.depth, place, undefined)
 		)
-		const reads = lateral ? here : outer
+		const reads = reading === false ? outer : here
 		const text = this.#derivedText(query)
 		const appended = pulledUnion(text)
 		const bound = appended
 			? this.#bound(text, reads, undefined)
 			: { query: this.query(fenced(text), reads, { kind: "named", name: alias }), items: [] }
 		return {
-			source: { kind: "derived", query: bound.query, alias, lateral },
+			source: { kind: "derived", query: bound.query, alias, lateral: reading },
 			step,
 			item: { alias, scan: { kind: "rows" } },
-			method: lateral ? "nestedLoop" : "set",
+			method: reading === "perValue" ? reading : reading ? "nestedLoop" : "set",
 			appended: bound.items
 		}
 	}

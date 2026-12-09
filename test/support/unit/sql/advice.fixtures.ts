@@ -148,18 +148,26 @@ export const planGen: Gen<ReadPlan<IndexRef>> = (source) => {
 	const scope = new AdviceScope()
 	const alias = () => scope.alias({ kind: "internal", purpose: "a planned item" })
 	const item = (): PlanItem<IndexRef> => ({ alias: alias(), scan: source.draw(scanGen) })
-	const method = element(["nestedLoop", "hash"] as const satisfies ReadonlyArray<JoinMethod>)
+	const treeMethod = element(["nestedLoop", "hash"] as const satisfies ReadonlyArray<JoinMethod>)
+	const itemMethod = element([
+		"nestedLoop",
+		"memoize",
+		"hash"
+	] as const satisfies ReadonlyArray<JoinMethod>)
+	const joinedGen =
+		(depth: number): Gen<JoinedMember<IndexRef>> =>
+		(s) => {
+			const member = memberGen(depth)
+			return member.kind === "item"
+				? { member, join: s.draw(itemMethod) }
+				: { member, join: s.draw(treeMethod) }
+		}
 	const memberGen = (depth: number): JoinMember<IndexRef> => {
 		if (depth > 1 || source.draw(int(0, 2)) > 0) {
 			return { kind: "item", item: item() }
 		}
 		const first = memberGen(depth + 1)
-		const [j0, ...js] = source.draw(
-			array(
-				(s): JoinedMember<IndexRef> => ({ member: memberGen(depth + 1), join: s.draw(method) }),
-				{ min: 1, max: 3 }
-			)
-		)
+		const [j0, ...js] = source.draw(array(joinedGen(depth + 1), { min: 1, max: 3 }))
 		if (j0 === undefined) {
 			return first
 		}
@@ -383,13 +391,21 @@ export const parsedAtoms = (advice: string): ReadonlyArray<Atom> => {
 	return atoms
 }
 
+/** Each join method's tag as pg_plan_advice reads it (pgpa_ast.c): a nested loop plain or memoized, or a hash join. */
+const joinTag: Readonly<Record<JoinMethod, string>> = {
+	nestedLoop: "NESTED_LOOP_PLAIN",
+	memoize: "NESTED_LOOP_MEMOIZE",
+	hash: "HASH_JOIN"
+}
+
 /**
  * The atoms a plan states (CARRY-DOMAIN.md §5), the specification the printer is held to: for each level, its join
  * order where its problem joins two items or more, each join's members in order, a member joining several items its
  * own order bracketed by parentheses; for each member after a join's first, the method that puts it inner, a nested
- * loop's plain one or a hash join, named as its item or, joining several, as the set of them in its range-table order,
- * bracketed; for each stored relation its scan, an index-only scan only where its index returns what it stores and
- * stores every column the read needs; and for every item, an append relation's members among them, no Gather.
+ * loop plain or memoized (a memoized one's inner an item) or a hash join, named as its item or, joining several, as
+ * the set of them in its range-table order, bracketed; for each stored relation its scan, an index-only scan only where
+ * its index returns what it stores and stores every column the read needs; and for every item, an append relation's
+ * members among them, no Gather.
  */
 export const statedAtoms = (plan: ReadPlan<IndexRef>): ReadonlyArray<Atom> =>
 	Arr.flatMap(plan.levels, (level) => {
@@ -416,7 +432,7 @@ export const statedAtoms = (plan: ReadPlan<IndexRef>): ReadonlyArray<Atom> =>
 						...methods(member.tree.first),
 						...Arr.flatMap(member.tree.joined, (j) => [
 							{
-								tag: j.join === "hash" ? "HASH_JOIN" : "NESTED_LOOP_PLAIN",
+								tag: joinTag[j.join],
 								targets:
 									j.member.kind === "item"
 										? [targetOf(j.member.item)]

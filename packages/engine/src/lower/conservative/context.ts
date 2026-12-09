@@ -66,6 +66,7 @@ import { heldAtLeftKeys, semiJoinDriven } from "#compiler/lower/optimize/cte-pol
 import { inPartition } from "#compiler/lower/shapes/take/partition.ts"
 import { columnType, namedColumn } from "#compiler/runtime/lower/columns.ts"
 import { namesOrUnit } from "#compiler/runtime/lower/tree.ts"
+import { hasCapability } from "#compiler/scalar/registry.ts"
 import {
 	type Among,
 	type ArrayCheck,
@@ -77,6 +78,7 @@ import {
 	type FromItem,
 	type FromSource,
 	isSetQuery,
+	type Lateral,
 	type OperandSelect,
 	type Select,
 	type SelectCore,
@@ -1649,22 +1651,24 @@ export class LowerContext {
 		return this.wrapAs(query, heading, origin, false)
 	}
 
-	/** wrap, a LATERAL derived table when `lateral`. */
+	/** wrap, a LATERAL derived table as `lateral` states (sql/ast.ts Lateral). */
 	wrapAs(
 		query: OperandSelect,
 		heading: Heading,
 		origin: NameOrigin,
-		lateral: boolean
+		lateral: Lateral
 	): InputSource {
 		return this.#wrapNamed(query, outputNames(heading), origin, lateral)
 	}
 
-	/** A query read as a derived table whose columns are `names`, each under a fresh column, LATERAL when `lateral`. */
+	/**
+	 * A query read as a derived table whose columns are `names`, each under a fresh column, LATERAL as `lateral` states.
+	 */
 	#wrapNamed(
 		query: OperandSelect,
 		names: ReadonlyArray<string>,
 		origin: NameOrigin,
-		lateral: boolean
+		lateral: Lateral
 	): InputSource {
 		const named = this.freshColumns(names, origin)
 		const columns = named.map((n) => n.column)
@@ -1683,33 +1687,55 @@ export class LowerContext {
 	}
 
 	/**
-	 * source, a LATERAL derived table when `lateral`; a node whose rows carry columns beside its heading (Carrying) read
-	 * with them, each in its map under its carried name, where the scope reads the node whole: a restriction stands on
-	 * the node as it is lowered (`lower`), which its carried rows would not keep.
+	 * source, a LATERAL derived table when `lateral`, as `#lateralOf` reads it; a node whose rows carry columns beside
+	 * its heading (Carrying) read with them, each in its map under its carried name, where the scope reads the node
+	 * whole: a restriction stands on the node as it is lowered (`lower`), which its carried rows would not keep.
 	 */
 	sourceAs(node: RelNode, env: Env, lateral: boolean): InputSource {
 		const origin = { kind: "node", node: node.id } as const
 		const carried = env.restricted.has(node) ? undefined : this.#scope.carrying(node, this, env)
 		const heading = this.narrowing.heading(node)
+		const reads = this.#lateralOf(node, lateral)
 		return carried === undefined
-			? this.wrapAs(this.lower(node, env), heading, origin, lateral)
-			: this.#wrapNamed(
-					carried.query,
-					[...outputNames(heading), ...carried.carried],
-					origin,
-					lateral
-				)
+			? this.wrapAs(this.lower(node, env), heading, origin, reads)
+			: this.#wrapNamed(carried.query, [...outputNames(heading), ...carried.carried], origin, reads)
+	}
+
+	/**
+	 * How a source read LATERAL where `lateral` reads the rows before it (sql/ast.ts Lateral): once for each distinct
+	 * value of what it reads of them (`perValue`) where each is of a type a hash class serves (scalar/registry.ts
+	 * "hashing"), the values PostgreSQL keys its cache by, so rows repeating a value read it once (a take its first k
+	 * once for parents repeating one, lower/shapes/take takeShape); else again for each row.
+	 */
+	#lateralOf(node: RelNode, lateral: boolean): Lateral {
+		return lateral && this.#outerColumns(node).every((e) => hasCapability(e.type, "hashing"))
+			? "perValue"
+			: lateral
 	}
 
 	/**
 	 * The stored columns a scalar expression subtree of `node` reads from nodes outside its own subtree, by the label
-	 * of the node: the outer references that make a source correlated. Feedback edges are names and are not followed.
+	 * of the node: the outer references that make a source correlated (`#outerColumns`).
 	 */
 	freeRefs(node: RelNode): OuterRefs {
 		const known = this.#shared.free.get(node)
 		if (known !== undefined) {
 			return known
 		}
+		const free = new Map<NodeId, Set<string>>()
+		for (const e of this.#outerColumns(node)) {
+			const set = free.getOrInsertComputed(e.column.node, () => new Set<string>())
+			set.add(e.column.name)
+		}
+		this.#shared.free.set(node, free)
+		return free
+	}
+
+	/**
+	 * Each reference a scalar expression subtree of `node` makes to a column of a node outside its own subtree.
+	 * Feedback edges are names and are not followed.
+	 */
+	#outerColumns(node: RelNode): ReadonlyArray<Extract<ScalarExpr, { readonly kind: "column" }>> {
 		const reach = new Set<RelNode>([node])
 		const labels = new Set<NodeId>([node.id])
 		const queue = [node]
@@ -1720,16 +1746,10 @@ export class LowerContext {
 				queue.push(input)
 			}
 		}
-		const free = new Map<NodeId, Set<string>>()
-		for (const e of exprClosure(queue.flatMap((n) => exprsOf(n)))) {
-			if (e.kind !== "column" || labels.has(e.column.node)) {
-				continue
-			}
-			const set = free.getOrInsertComputed(e.column.node, () => new Set<string>())
-			set.add(e.column.name)
-		}
-		this.#shared.free.set(node, free)
-		return free
+		return exprClosure(queue.flatMap((n) => exprsOf(n))).filter(
+			(e): e is Extract<ScalarExpr, { readonly kind: "column" }> =>
+				e.kind === "column" && !labels.has(e.column.node)
+		)
 	}
 
 	/**

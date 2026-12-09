@@ -350,7 +350,7 @@ const witnessVisitor = (analysis: KeyAnalysis): StatementVisitor => {
 				const others = Arr.flatMap(from, (source, i) => (i !== w ? [source] : []))
 				if (
 					Arr.some(core.targets, (t) => readsAlias(t.expr, witness.alias)) ||
-					Arr.some(others, (f) => f.kind === "derived" && f.lateral)
+					Arr.some(others, (f) => f.kind === "derived" && f.lateral !== false)
 				) {
 					return query
 				}

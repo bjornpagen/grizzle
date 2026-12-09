@@ -1191,7 +1191,7 @@ const printFromItem = (item: FromItem): string => {
 		case "transition":
 			return `${quoteIdent(item.table)} AS ${quoteIdent(item.alias)}`
 		case "derived": {
-			const lateral = item.lateral ? "LATERAL " : ""
+			const lateral = item.lateral !== false ? "LATERAL " : ""
 			return `${lateral}(${printSelectInline(item.query, "placed")}) AS ${quoteIdent(item.alias)}${aliasList(selectColumns(item.query))}`
 		}
 		case "function": {

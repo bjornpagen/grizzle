@@ -38,7 +38,7 @@ export const elidedRoot = (o: DifferentialOutcome): OperandSelect | undefined =>
 	const parts = o.optimizedProgram.parts
 	const outer = parts.kind === "one" && rootElided(o) ? parts.delivered.ast.body : undefined
 	const first = outer?.kind === "core" ? outer.from[0] : undefined
-	return first?.kind === "derived" && !first.lateral ? first.query : undefined
+	return first?.kind === "derived" && first.lateral === false ? first.query : undefined
 }
 
 /**

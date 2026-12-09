@@ -153,12 +153,14 @@ const takeLowerer =
  * The R20 take, in its one form: `take(k)` over a completed total order is the first k tuples of its input under that
  * order, read as a probe, ORDER BY <order> LIMIT k (`takeLowerer`), an index on the take's correlation columns then its
  * order serving each evaluation by one descent and k entries. An uncorrelated take is evaluated once; a correlated one
- * is read by its consumer as a LATERAL derived table, once per parent, its correlation in its WHERE, so n distinct
- * parents read at most n × (h + k + 1) pages, an index of height h descended once each, one leaf more for its k
- * entries and k heap pages for its rows, whatever the relation's size: a cost the plan states, and
- * test/pg/lower-shapes/take-probe.test.ts holds it to. There is no other form: one over every group at once (DISTINCT
- * ON, row_number) reads the whole input, which only a count of the parents against the relation's size could choose,
- * a number no compile knows, and it wins by at most the index's height where the parents cover the relation.
+ * is read by its consumer as a LATERAL derived table, its correlation in its WHERE, once for each distinct value of the
+ * parent columns it reads (sql/ast.ts Lateral `perValue`, memoized where PostgreSQL can key its cache by them), so n
+ * distinct parents read at most n × (h + k + 1) pages however many rows carry each, an index of height h descended
+ * once each, one leaf more for its k entries and k heap pages for its rows, whatever the relation's size: a cost the
+ * plan states, and test/pg/lower-shapes/take-probe.test.ts holds it to. There is no other form: one over every group at
+ * once (DISTINCT ON, row_number) reads the whole input, which only a count of the parents against the relation's size
+ * could choose, a number no compile knows, and it wins by at most the index's height where the parents cover the
+ * relation.
  *
  * `take` never replaces a required deduplication before it, and it preserves the uniqueness of its input: the bound
  * deduplicates its input first unless the facts prove it unique, because repeats would occupy places among the k.

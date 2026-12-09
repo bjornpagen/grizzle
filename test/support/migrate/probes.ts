@@ -88,7 +88,7 @@ const statementReads = (statement: SqlStatement): ReadonlyArray<string> => {
 
 /** A FROM source PostgreSQL reads once per row that drives it, by what it is. */
 const lateralSource = (source: FromSource): string | undefined =>
-	(source.kind === "derived" || source.kind === "function") && source.lateral
+	(source.kind === "derived" || source.kind === "function") && source.lateral !== false
 		? `a LATERAL source "${source.alias}"`
 		: source.kind === "probe"
 			? `a probe "${source.alias}"`

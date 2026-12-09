@@ -880,6 +880,16 @@ export type LevelAccess =
 	| { readonly kind: "search"; readonly column: string; readonly condition: Expr }
 
 /**
+ * How a derived table reads the items before it in its level: not at all (`false`), derived once; LATERAL (`true`),
+ * derived again for each row before it; or LATERAL at values of theirs that may repeat (`perValue`), each of a type a
+ * hash class serves (lower/conservative/context.ts `#lateralOf`), derived once for each distinct value of
+ * them, memoized (sql/plan.ts JoinMethod `memoize`) where it reads only them and calls no VOLATILE function (sql/bind.ts
+ * derivedEntry `reading`) and its level lets PostgreSQL key its cache by them alone (sql/bind.ts levelJoins
+ * `memoized`), else again for each row.
+ */
+export type Lateral = boolean | "perValue"
+
+/**
  * A FROM item that is no join chain: a relation, a CTE reference, a derived table, a function's rows, a relation
  * input's arrays, a VALUES list, a context source, or a write's read of a stored table driven by its rows, a probe or
  * the row an arbitration met. A join chain joins sources only, so its length is never a depth.
@@ -947,7 +957,7 @@ export type FromSource =
 			 */
 			readonly query: OperandSelect
 			readonly alias: string
-			readonly lateral: boolean
+			readonly lateral: Lateral
 	  }
 	| {
 			/** A function's rows, its columns as the call names or defines them (FunctionColumns). */

@@ -1070,7 +1070,7 @@ export const topJoins = (
 		item.kind === "joins" ? [item.first, ...Arr.map(item.steps, (s) => s.source)] : [item]
 	)
 	return {
-		lateral: Arr.flatMap(sources, (s) => (s.kind === "derived" ? [s.lateral] : [])),
+		lateral: Arr.flatMap(sources, (s) => (s.kind === "derived" ? [s.lateral !== false] : [])),
 		where: body.kind === "core" && body.where !== undefined,
 		hashed: Arr.some(
 			plan.levels,
@@ -2318,7 +2318,7 @@ const sourceRows = (
 		return {
 			alias: source.alias,
 			rows: Arr.map(
-				delivered(source.query, tables, params, source.lateral ? outer : new Map()),
+				delivered(source.query, tables, params, source.lateral !== false ? outer : new Map()),
 				(values) =>
 					Rec.fromEntries(
 						Arr.map(values, (v, at) => {

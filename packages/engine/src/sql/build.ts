@@ -34,6 +34,7 @@ import type {
 	FunctionName,
 	FunctionRef,
 	IndexKey,
+	Lateral,
 	ObjectName,
 	OctetExtent,
 	OperandBody,
@@ -790,10 +791,10 @@ export const cteRef = (name: string): FromSource => ({ kind: "cte", name, alias:
 export const cteRefAs = (name: string, alias: string): FromSource => ({ kind: "cte", name, alias })
 
 /**
- * A derived table, (SELECT ...) AS "alias"(columns), LATERAL or not: its columns are `query`'s output names
- * (sql/ast.ts selectColumns; sql/naming.ts namedQuery), stated there alone.
+ * A derived table, (SELECT ...) AS "alias"(columns), LATERAL or not (sql/ast.ts Lateral): its columns are `query`'s
+ * output names (sql/ast.ts selectColumns; sql/naming.ts namedQuery), stated there alone.
  */
-export const derived = (query: OperandSelect, alias: string, lateral: boolean): FromSource => ({
+export const derived = (query: OperandSelect, alias: string, lateral: Lateral): FromSource => ({
 	kind: "derived",
 	query,
 	alias,

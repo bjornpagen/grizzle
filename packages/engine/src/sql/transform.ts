@@ -2951,3 +2951,18 @@ export const holdsVolatile = (e: Expr): boolean => {
 	})
 	return holds
 }
+
+/** Whether a query calls a VOLATILE function anywhere, its sub-queries' calls included (contain_volatile_functions). */
+export const callsVolatile = (query: OperandSelect): boolean => {
+	let volatile = false
+	visitSelect(query, {
+		...inertVisitor,
+		expr: (e) => {
+			volatile ||= isVolatileCall(e)
+		},
+		fromItem: (item) => {
+			volatile ||= item.kind === "context"
+		}
+	})
+	return volatile
+}

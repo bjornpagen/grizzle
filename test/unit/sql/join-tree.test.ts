@@ -10,9 +10,9 @@
  * r13@r10) r15@r10)).
  *
  * A case draws a level of one to twelve entries, each a scan of one MATERIALIZED CTE or a LATERAL derived table of its
- * scan fenced by OFFSET 0, with clauses between drawn pairs (equalities and orders), each the level's where its later
- * entry is a scan and a lateral read of the earlier where it is a derived table, and CTE scans' columns fixed by a
- * parameter.
+ * scan fenced by OFFSET 0, read per row or once a value of an earlier entry's x its query reads, with clauses between
+ * drawn pairs (equalities and orders), each the level's where its later entry is a scan and a lateral read of the
+ * earlier where it is a derived table, and CTE scans' columns fixed by a parameter.
  *
  * Property, for every level: the top level's tree holds every entry once; past join_collapse_limit its first eight
  * entries are a problem of their own, the first member of the next, and so on (initsplan.c deconstruct_recurse); in
@@ -22,15 +22,18 @@
  * linked to nothing and are linked to none of the rest, which PostgreSQL's last-ditch join joins clauselessly
  * (joinrels.c join_search_one_level), and a level linked left-deep in its
  * FROM's order is joined in that order, flat; a member reading the members before it laterally joins by a nested loop,
- * and a set join by a hash exactly where a class of no fixed value holds a member of it and one of the members before
- * it (equivclass.c generate_join_implied_equalities).
+ * memoized exactly where it is an entry read once a value of what its query reads, no clause moved into it, which
+ * reads members before it alone, one at least, and is joined to them by no clause the level keeps and no class of no
+ * fixed value, a join clause beside which PostgreSQL builds no cache of rows it proves unique (joinpath.c
+ * get_memoize_path, its cache keyed by its lateral reads alone); and a set join by a hash exactly where a class of no
+ * fixed value holds a member of it and one of the members before it (equivclass.c generate_join_implied_equalities).
  *
  * Oracle: a specification, the links, lateral reads and classes read off the drawn level (join-tree.fixtures.ts
  * levelFacts), apart from the binding's.
  *
  * Features: a level linked left-deep; an entry reading one nothing before it is linked to, joined in a group; a cross
  * product; a level past join_collapse_limit; a set join hashed and one whose classes hold fixed values; a group read by
- * a nested loop.
+ * a nested loop; an entry read once a value, memoized.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -110,8 +113,13 @@ export const aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCa
 				if (problems.length > 1) {
 					c.note("a level past join_collapse_limit, nested")
 				}
+				const linkedBy = (
+					links: ReadonlyArray<ReadonlySet<number>>,
+					places: ReadonlySet<number>,
+					to: ReadonlySet<number>
+				) => Arr.some([...places], (p) => Arr.some([...(links[p] ?? [])], (q) => to.has(q)))
 				const linkedTo = (places: ReadonlySet<number>, to: ReadonlySet<number>) =>
-					Arr.some([...places], (p) => Arr.some([...(facts.linked[p] ?? [])], (q) => to.has(q)))
+					linkedBy(facts.linked, places, to)
 				const holds = (k: { readonly entries: ReadonlySet<number> }, places: ReadonlySet<number>) =>
 					Arr.some([...k.entries], (e) => places.has(e))
 				const keyedBy = (inner: ReadonlySet<number>, outer: ReadonlySet<number>) =>
@@ -159,14 +167,33 @@ export const aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCa
 						}
 						const lateral =
 							j.member.kind === "item"
-								? Arr.some([...own], (p) => drawn.entries[p] === "lateral")
+								? Arr.some([...own], (p) => drawn.entries[p]?.kind !== "scan")
 								: Arr.some([...reads], (p) => before.has(p))
-						const expected = lateral ? "nestedLoop" : keyedBy(own, before) ? "hash" : "nestedLoop"
+						const memoized =
+							j.member.kind === "item" &&
+							Arr.some(
+								[...own],
+								(p) => drawn.entries[p]?.kind === "perValue" && (facts.pushed[p]?.size ?? 0) === 0
+							) &&
+							reads.size > 0 &&
+							Arr.every([...reads], (p) => before.has(p)) &&
+							!keyedBy(own, before) &&
+							!linkedBy(facts.partners, own, before)
+						const expected = memoized
+							? "memoize"
+							: lateral
+								? "nestedLoop"
+								: keyedBy(own, before)
+									? "hash"
+									: "nestedLoop"
 						assert.equal(
 							j.join,
 							expected,
 							`entries ${named(own)} join entries ${named(before)} by their method`
 						)
+						if (memoized) {
+							c.note("an entry read once a value of the entries before it, memoized")
+						}
 						if (j.member.kind === "tree") {
 							c.note("an entry reading one no entry before it is linked to, joined in a group")
 							if (lateral) {
@@ -234,6 +261,14 @@ export const aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCa
 				reason:
 					"Ten entries, e0 a LATERAL derived table equal at y to e7's and to e8's, two CTE scans whose y is fixed: the binding reads `e0.y = e7.y` at the values as `e0.y = $1`, pushed into e0's query, and `e0.y = e8.y` as `$1 = $1`, a fix restated, which it states nowhere (sql/bind.ts restatesFix), so nothing links e0 at the level; the model kept the second clause as the level's, a link of e0 to e8, and refused the tree's cross product of e0 and e1 (floor 0x4c5ee93e, case 24)",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/sql/join-tree.test.ts#aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCanRun:-:0.3.0.0.0.0.2.1.0.2.0.0.0.0.3.1.6.0.0.0.7.0.0.0.0.7.4.0.0.0.0"
+				),
+				reason:
+					"Ten entries, e4 read once a value of e1's x and e6 of e0's, the rest CTE scans, e0's, e1's and e4's x each below e7's: the level joins e0, e6, e7 and e1 before e4, its lateral read held and `e4.x < e7.x` a clause the level keeps beside e7, a join clause no parameter of e4's scan holds, so e4 joins by a plain nested loop; a binding that read such a clause's volatility alone memoized e4, a cache PostgreSQL builds beside such a clause only of rows it cannot prove unique (rotating 0x988725e7, case 137)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
@@ -275,6 +310,31 @@ export const aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCa
 				original: "\t\t\tif (fixed !== c && restatesFix(r)) {\n",
 				replacement: "\t\t\tif (false) {\n",
 				why: "A fix restated stays a condition: beside `e7.y = $1 AND e8.y = $1`, `e0.y = e7.y` reads `e0.y = $1`, pushed into the LATERAL derived table e0, and `e0.y = e8.y` reads `$1 = $1` and stands as written, a filter true of every row the level reads that links e0 to e8, where nothing else links e0 at the level (the kept case of e0 equal at y to e7's and e8's)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\t\treturn member.kind === "item" && memoized(unit, before)\n',
+				replacement: '\t\t\treturn member.kind === "item" && false\n',
+				why: "An entry read once a value of what it reads joins by a plain nested loop, derived again for every row before it where PostgreSQL's cache keyed by its lateral reads derives it once a value (a served read's correlated take beneath 6,600 rows of three values read 1.29M buffers, memoized 371)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t!keysJoin(classes, [], own, earlier) &&\n",
+				replacement: "",
+				why: "An entry read once a value is memoized beside a class of no fixed value holding a member of it and one before it, a join clause no parameter of its scan holds: where PostgreSQL proves its rows unique for the join it builds no cache beside such a clause, and the advice names a memoized nested loop its plan never states."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\t\t\treturn !read.some((a) => own.has(a)) || (!volatile(c) && !read.some((a) => earlier.has(a)))\n",
+				replacement: "\t\t\t\treturn !read.some((a) => own.has(a)) || !volatile(c)\n",
+				why: "An entry read once a value is memoized beside a clause the level keeps reading it and one before it, a join clause no parameter of its scan holds: where PostgreSQL proves its rows unique for the join it builds no cache beside such a clause, and the advice names a memoized nested loop its plan never states (the kept case of e4 below e7)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\twidened ||= [...qualifiersOf(c)].some(earlier)\n",
+				replacement: "",
+				why: "An entry read once a value stays so with a conjunct of its level reading an earlier entry pushed into it, a lateral read the lowering never vouched hashes: the advice names a memoized nested loop keyed by a value PostgreSQL may have no hash for."
 			}
 		]
 	})

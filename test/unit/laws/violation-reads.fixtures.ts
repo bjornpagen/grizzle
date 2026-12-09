@@ -358,8 +358,10 @@ export const looseJoins = (query: OperandSelect): number =>
 			Arr.some(
 				sourcesOf(core).slice(1),
 				(source) =>
-					!((source.kind === "derived" || source.kind === "function") && source.lateral) &&
-					!readsComputed(source)
+					!(
+						(source.kind === "derived" || source.kind === "function") &&
+						source.lateral !== false
+					) && !readsComputed(source)
 			)
 	).length
 
@@ -404,7 +406,7 @@ const perRowSteps = (query: OperandSelect): ReadonlySet<OperandSelect> => {
 	visitSelect(query, {
 		...inertVisitor,
 		fromItem: (item) => {
-			if (item.kind === "derived" && item.lateral) {
+			if (item.kind === "derived" && item.lateral !== false) {
 				roots.push(item.query)
 			}
 		},
@@ -463,7 +465,7 @@ export const aggregatesBeside = (query: OperandSelect): number => {
 	visitSelect(query, {
 		...inertVisitor,
 		fromItem: (item) => {
-			if (item.kind === "derived" && item.lateral) {
+			if (item.kind === "derived" && item.lateral !== false) {
 				roots.push(item.query)
 			}
 		},

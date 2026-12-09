@@ -78,14 +78,20 @@ const attached = (k: TakeK) =>
 			"array"
 		)
 
-/** A relation parameter's parents, each with its k best children, the take correlated through `bind`. */
+/**
+ * A relation parameter's parents, each with its k best children, the take correlated through `bind`: each parent
+ * carried by one row of the parameter or several, by its copy, so a row's parent may repeat one before it.
+ */
 const bound = (k: TakeK) =>
 	query(Probes).rule((r) => {
-		const wanted = r.relation("parents", { id: i })
-		const { id: parent } = v(wanted, "wanted")
+		const wanted = r.relation("parents", { id: i, copy: i })
+		const { id: parent, copy } = v(wanted, "wanted")
 		const top = best(k).bind({ parent })
 		const { id, score } = v(top, "top")
-		return r.match(wanted, { id: parent }).match(top, { id, score }).find({ parent, id, score })
+		return r
+			.match(wanted, { id: parent, copy })
+			.match(top, { id, score })
+			.find({ parent, copy, id, score })
 	})
 
 /** How a read reaches its take: as an attachment's child, or bound to a relation parameter's facts. */
@@ -126,15 +132,17 @@ export const takeProbeTemplate = fullWorldTemplate({
 
 /**
  * A case: the read's form and k; `parents` parents read, beside `others` no read reaches, each parent with `children`
- * children, more than k, so a probe that read a parent's every child would read more than its k. The parents number
- * more than a heap page holds children (a page of 8 kB holds about 185), so each child of a parent stands on a page of
- * its own, and a row read is a page read; and the pg_class state both tables stand in (test/support/advice.ts
- * PgClassState).
+ * children, more than k, so a probe that read a parent's every child would read more than its k; the rows carrying
+ * each parent read (`copies`), one for an attachment's child, one to four of the relation parameter's, so a probe read
+ * per row rather than once a parent would read each parent's children as many times. The parents number more than a
+ * heap page holds children (a page of 8 kB holds about 185), so each child of a parent stands on a page of its own, and
+ * a row read is a page read; and the pg_class state both tables stand in (test/support/advice.ts PgClassState).
  */
 export interface ProbeCase {
 	readonly form: Form
 	readonly k: TakeK
 	readonly parents: number
+	readonly copies: number
 	readonly others: number
 	readonly children: number
 	readonly state: PgClassState
@@ -142,10 +150,12 @@ export interface ProbeCase {
 
 export const probeGen: Gen<ProbeCase> = (s) => {
 	const k = s.draw(element<TakeK>(takeKs))
+	const form = s.draw(element<Form>(forms))
 	return {
-		form: s.draw(element<Form>(forms)),
+		form,
 		k,
 		parents: s.draw(int(1, 40)),
+		copies: form === "an attachment's child" ? 1 : s.draw(int(1, 4)),
 		others: s.draw(int(300, 600)),
 		children: s.draw(int(k + 2, 24)),
 		state: s.draw(element<PgClassState>(pgClassStates))
@@ -158,6 +168,7 @@ export type ProbeFeature =
 	| "k = 3"
 	| "one parent"
 	| "several parents"
+	| "each parent carried by several rows"
 	| `with every table ${PgClassState}`
 
 /**
@@ -187,7 +198,7 @@ const stored = (connection: PgConnection, installed: Installed, c: ProbeCase): S
  * One case in its one transaction, which the case's end rolls back: the parents and their children stored, both tables
  * stood in the case's pg_class state (test/support/advice.ts standIn), the read
  * run under its carried advice once the plan laws hold over it (test/support/advice.ts servedRun), and the pages its scans of the children read counted against n × (h + k + 1),
- * n the parents read, h the height of the index the probes descend (test/support/advice.ts heightsOf, read as it stands
+ * n the distinct parents read, however many rows carry each, h the height of the index the probes descend (test/support/advice.ts heightsOf, read as it stands
  * on the case's clone by the cluster's bootstrap superuser, the one role pageinspect admits, its pages physical, so the
  * case's uncommitted rows' splits count), k the take: each parent's probe descends the index
  * once, its h pages ending at the leaf of its first entry; its k entries, contiguous in the index and fewer than a leaf
@@ -212,13 +223,21 @@ export const runTakeProbe = (
 			readOf(c.form, c.k),
 			"the read of the parents' children"
 		)
-		/** The parents read: the first `parents` ids, or every other id of the first twice as many. */
+		/**
+		 * The parents read: the first `parents` ids, or every other id of the first twice as many, each carried by
+		 * `copies` rows, the parents in turn, so no row's parent is the one of the row before it but in a case of one.
+		 */
 		const plan = yield* servedRun(
 			caseTransaction(connection),
 			read,
 			c.form === "an attachment's child"
 				? { upto: c.parents }
-				: { parents: Array.from({ length: c.parents }, (_, n) => ({ id: 2 * n + 1 })) }
+				: {
+						parents: Array.from({ length: c.parents * c.copies }, (_, n) => ({
+							id: 2 * (n % c.parents) + 1,
+							copy: Math.floor(n / c.parents)
+						}))
+					}
 		)
 		const quoted = namesOf(installed).table(Child)
 		const child = regex('\\."([^"]+)"$').exec(quoted)?.[1]
@@ -247,5 +266,8 @@ export const runTakeProbe = (
 		k.note(c.form)
 		k.note(c.k === 1 ? "k = 1" : "k = 3")
 		k.note(c.parents === 1 ? "one parent" : "several parents")
+		if (c.copies > 1) {
+			k.note("each parent carried by several rows")
+		}
 		k.note(`with every table ${c.state}`)
 	})
