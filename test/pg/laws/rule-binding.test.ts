@@ -58,12 +58,6 @@ export const aRulesJudgeReadsEachRelationAJoinItReadsHoldsByALookupARowWrittenWi
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original: "\treads.one !== undefined && (reads.one > 1 || reads.filtersJoin)",
-				replacement: "\treads.one !== undefined && reads.one > 1",
-				why: "A rule that reads one relation and negates a join is read as written: a probe of Ref's rows, and the whole rule's read of a document's references, negate Resolved as Node and Named joined at (pkg, path) under each reference's (pkg, path, start), which PostgreSQL with no statistics nests once for each reference, 22,441 rows for 134 written."
-			},
-			{
 				file: "test/support/substrate/substrate.ts",
 				original: "\t\t\t\tmoved.pipe(Option.map(rebuilt), Option.toArray),",
 				replacement: "\t\t\t\tOption.toArray(Option.none<PgStatement>()),",

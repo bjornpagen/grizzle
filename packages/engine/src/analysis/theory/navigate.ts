@@ -2079,7 +2079,10 @@ const ruleReads = (rule: InferredRule, of: (rule: InferredRule) => RuleReads): R
  * whose columns the query's head delivers: qti's "Dependency target" negates DependencyResolved at a dependency's
  * (package, path, start), a join of Node and ResourceId at (package, path) under it, ResourceId bound by the
  * dependency's ref alone, which only the dependency's row holds. Navigated, each relation the query reads is a step
- * bound by the terms and the steps before it.
+ * bound by the terms and the steps before it. Read as written, metis's AwardDemanded, a learner's ended tests joined to
+ * their assignments and evaluations, negated at an award request's number, read every unit's ended tests: 2,052 rows
+ * beside 2,048 units and 2,652 beside 2,648, where navigated it reads the same at both
+ * (test/pg/laws/unit-free.test.ts).
  */
 const joins = (reads: RuleReads): boolean =>
 	reads.one !== undefined && (reads.one > 1 || reads.filtersJoin)

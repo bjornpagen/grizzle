@@ -60,6 +60,12 @@ export const aProbedLawOverADerivedRelationReadAtABindingThatLeavesItsUnitFreeRe
 		kept: [],
 		kills: [
 			{
+				file: "packages/engine/src/analysis/theory/navigate.ts",
+				original: "\treads.one !== undefined && (reads.one > 1 || reads.filtersJoin)",
+				replacement: "\treads.one !== undefined && reads.one > 1",
+				why: "A rule that reads one relation and negates a join is read as written: AwardDemanded's containment of AwardRequested negates its three-table join at the request's number alone, which PostgreSQL reads past the number into every unit's ended tests, 2,052 rows beside 2,048 units and 2,652 beside 2,648."
+			},
+			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original: '\t\tif (target === undefined || target.kind === "closed") {\n',
 				replacement: '\t\tif (target === undefined || target.kind !== "relation") {\n',

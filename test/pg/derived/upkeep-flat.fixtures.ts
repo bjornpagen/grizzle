@@ -766,3 +766,193 @@ export const runEnd = (
 		c.note("the checked upkeep of Unended ran at a sitting's end")
 		c.note(`a sitting of ${d.few === 1 ? "one session" : "several sessions"} at first`)
 	})
+
+/** A learner's part clock at its current stretch, `n`, open in the learner's unit: ledger's PartClock. */
+const Clock = relation("Clock", { child: int4, part: int4, n: int4 }, ["child", "part"])
+/** A part clock's stretches, each at its place, closed in the learner's unit: ledger's PartStretch. */
+const Stretch = relation("Stretch", { child: int4, part: int4, n: int4 }, ["child", "part", "n"])
+
+/** The clocks, open, and their stretches, closed, in the learner's unit. */
+const ClockParts = schema(
+	"ClockFlat",
+	[Clock, Stretch],
+	[unit("Learner", { child: int4 }), mutable(Clock)]
+)
+
+/** Whether Ahead's rule matches the clock first, as ledger's ClockAhead does, or the stretch. */
+export type ClockOrder = "clock first" | "stretch first"
+
+/**
+ * Each part clock beside a stretch of its own place, ledger's ClockAhead: a join of the clock and the stretch at the
+ * clock's key and place, kept by its checked form, so a clock's step withdraws its fact, checked at the fact by its
+ * definition, a rule over the fact's one relation that negates the join; its rule matching as `order` says.
+ */
+const aheadOf = (order: ClockOrder) =>
+	derived(
+		"Ahead",
+		query(ClockParts).rule((r) => {
+			const { child, part, n } = v(Clock, "clock")
+			const matched =
+				order === "clock first"
+					? r.match(Clock, { child, n, part }).match(Stretch, { child, n, part })
+					: r.match(Stretch, { child, n, part }).match(Clock, { child, n, part })
+			return matched.find({ child, n, part })
+		})
+	)
+
+/** ClockFlat installed through its first migration, with no login, Ahead's rule matching as `order` says. */
+const clockFlatTemplate = (order: ClockOrder) =>
+	migratedTemplate({
+		declaredIn: import.meta,
+		name: `clock flat, ${order}`,
+		content: { schema: "ClockFlat", logins: [] },
+		versions: [
+			{
+				schema: schema.extend([ClockParts], "ClockFlat_1", [aheadOf(order)], []),
+				declarations: noDeclarations
+			}
+		],
+		options: {
+			label: order === "clock first" ? "clock_flat_clock" : "clock_flat_stretch",
+			extensions: [],
+			compile: compileInstallation,
+			ambient: ordinarySession,
+			review: noPlaceholders
+		}
+	})
+
+/** ClockFlat with Ahead's rule matching the clock first, and with it matching the stretch first. */
+export const clockFirst = clockFlatTemplate("clock first")
+export const stretchFirst = clockFlatTemplate("stretch first")
+
+/** The one-row writes of a part's clock measured at their COMMIT: the clock stepped past its stretch at its place, which
+ * withdraws its Ahead fact, and a stretch at the clock's place added, which gains one. */
+const clockWrites = ["step", "ahead"] as const
+type ClockWrite = (typeof clockWrites)[number]
+
+/** A case: Ahead's rule's order, the write, the learner's parts at the first measure (`few`, ten times as many at the second), and the
+ * stretches before each part's place (`per`). */
+interface ClockCase {
+	readonly order: ClockOrder
+	readonly write: ClockWrite
+	readonly few: 1 | 4
+	readonly per: 1 | 3
+}
+
+export const clockGen: Gen<ClockCase> = (s) => ({
+	order: s.draw(element(["clock first", "stretch first"] as const)),
+	write: s.draw(element(clockWrites)),
+	few: s.draw(element([1, 4] as const)),
+	per: s.draw(element([1, 3] as const))
+})
+
+export type ClockFeature =
+	| `the checked upkeep of Ahead ran at ${"a clock's step" | "a stretch at the clock"}`
+	| `Ahead's rule matching the ${"clock" | "stretch"} first`
+
+/** The feature a write reaches. */
+const clockFeatureOf = {
+	step: "the checked upkeep of Ahead ran at a clock's step",
+	ahead: "the checked upkeep of Ahead ran at a stretch at the clock"
+} as const satisfies { readonly [W in ClockWrite]: ClockFeature }
+
+/** The part whose clock each write moves; parts past it are the learner's others. */
+const measuredPart = 0
+
+/**
+ * The statements that store the parts `from` to `to` of each learner of `of`, each clock at place `per` with its
+ * stretches 0 to `per` - 1 and a stretch at its place, but for the measured part where `bare`: each other part ahead, an
+ * Ahead fact at every part the measure stands beside.
+ */
+const clockPartsSql = (
+	installed: Installed,
+	of: string,
+	from: number,
+	to: number,
+	per: number,
+	bare: boolean
+) => {
+	const names = namesOf(installed)
+	const series = `FROM ${of}, generate_series(${from}, ${to}) AS g(part)`
+	const at = bare ? ` WHERE g.part <> ${measuredPart}` : ""
+	return [
+		`INSERT INTO ${names.table(Clock)} (child, part, n) SELECT o.child, g.part, ${per} ${series}`,
+		`INSERT INTO ${names.table(Stretch)} (child, part, n) SELECT o.child, g.part, h.n ${series}, generate_series(0, ${per - 1}) AS h(n)`,
+		`INSERT INTO ${names.table(Stretch)} (child, part, n) SELECT o.child, g.part, ${per} ${series}${at}`
+	]
+}
+
+/** The measured write of the learner's measured part. */
+const clockSql = (installed: Installed, w: ClockWrite, per: number): string => {
+	const names = namesOf(installed)
+	switch (w) {
+		case "step":
+			return `UPDATE ${names.table(Clock)} SET n = ${per + 1} WHERE child = ${child} AND part = ${measuredPart}`
+		case "ahead":
+			return `INSERT INTO ${names.table(Stretch)} (child, part, n) VALUES (${child}, ${measuredPart}, ${per})`
+	}
+}
+
+/**
+ * One case on a fresh clone: the learner's `few` parts, each ahead but the measured one under a stretch's write, beside
+ * other learners' parts, committed; the judge's work at the write's COMMIT measured, rolled back; then the learner's
+ * parts and the others grown to ten times as many, committed, and the same write measured again. Ahead's upkeep reads
+ * the same rows both times, and each run of its removal reads at most one row a loop of every table (`overProbes`): the
+ * fact the step withdraws, checked at its fact by one probe of the clock's key and one of the stretch's, never the
+ * learner's other parts.
+ */
+export const runClock = (
+	installed: Installed,
+	session: RawSession,
+	d: ClockCase,
+	c: Case<ClockFeature>
+) =>
+	Effect.gen(function* () {
+		const checked = checkedOf(installed)
+		assert.ok(checked.has("Ahead"), "Ahead kept by its checked form")
+		const learner = `(VALUES (${child})) AS o(child)`
+		const others = (from: number, to: number) => `generate_series(${from}, ${to}) AS o(child)`
+		const many = 10 * d.few
+		yield* committedJudged(session, [
+			...clockPartsSql(installed, learner, measuredPart, d.few - 1, d.per, d.write === "ahead"),
+			...clockPartsSql(installed, others(child + 1, child + othersPer * d.few), 0, 0, d.per, false)
+		])
+		const few = yield* checkedWork(installed, session, checked, clockSql(installed, d.write, d.per))
+		yield* committedJudged(session, [
+			...clockPartsSql(installed, learner, d.few, many - 1, d.per, false),
+			...clockPartsSql(
+				installed,
+				others(child + othersPer * d.few + 1, child + othersPer * many),
+				0,
+				0,
+				d.per,
+				false
+			)
+		])
+		const more = yield* checkedWork(
+			installed,
+			session,
+			checked,
+			clockSql(installed, d.write, d.per)
+		)
+		assert.ok(
+			Arr.some(few, (p) => p.statement.kind === "upkeep" && p.statement.relation === "Ahead"),
+			"Ahead's upkeep among the statements the write's COMMIT runs"
+		)
+		assert.deepEqual(
+			removalsOverProbes([...few, ...more]),
+			[],
+			`${Formatter.format(d)}: Ahead's removal reads a table by more than a probe of one row`
+		)
+		assert.deepEqual(
+			measuredWork(more, "by its rule"),
+			measuredWork(few, "by its rule"),
+			`${Formatter.format(d)}: each statement of Ahead's upkeep reads the same rows beside ${d.few} parts of the learner and beside ${many}`
+		)
+		c.note(clockFeatureOf[d.write])
+		c.note(
+			d.order === "clock first"
+				? "Ahead's rule matching the clock first"
+				: "Ahead's rule matching the stretch first"
+		)
+	})

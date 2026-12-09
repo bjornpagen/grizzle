@@ -26,6 +26,9 @@ import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	type EndFeature,
+	type ClockFeature,
+	clockFirst,
+	clockGen,
 	endFlatTemplate,
 	endGen,
 	type FlatFeature,
@@ -33,9 +36,11 @@ import {
 	type LostFeature,
 	lostFlatTemplate,
 	lostGen,
+	runClock,
 	runEnd,
 	runFlat,
 	runLost,
+	stretchFirst,
 	upkeepFlatTemplate
 } from "#test/pg/derived/upkeep-flat.fixtures.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -205,6 +210,62 @@ export const aSittingsEndWithdrawsItsFactByProbesAloneHoweverManySessionsTheSitt
 					"\t\t(interned.overSteps(read) || read.where.some(testsGroups) || read.where.some(gatedInside))\n",
 				replacement: "\t\t(interned.overSteps(read) || read.where.some(testsGroups))\n",
 				why: "A rule's filter is navigated only over steps or a query's groups: Unended's definition read at the fact, as written, probes End at each session of the sitting, each blocked, ten times as many beside the second measure."
+			}
+		]
+	})
+
+/**
+ * A clock's step withdraws its Ahead fact by probes alone, however many parts its learner holds: on PostgreSQL 19, over
+ * ClockFlat (upkeep-flat.fixtures.ts), ledger's ClockAhead, each part clock beside a stretch of its own place, a join of
+ * the open clock and its closed stretch at the clock's key and place, kept by its checked form, its rule matching the
+ * clock first or the stretch first. A clock's step loses the part's fact, checked at the fact by Ahead's definition, a
+ * rule over the fact's one relation that negates the join, navigated (analysis/theory/navigate.ts joins); a stretch at
+ * the clock's place gains it. Each case measures the write's COMMIT beside the learner's few parts and other learners'
+ * parts, a thousand a part, then beside ten times as many, each in a transaction rolled back.
+ *
+ * Navigated or read as written, the step's check is two probes of keys whichever relation it reads first: navigated
+ * reads them in the rule's order, and PostgreSQL the written join by its estimates; measured over this box, each read 4
+ * rows in one order and 5 in the other, each form the other's opposite (lane N-FX). The negated join that reads past
+ * the binding read as written is unit-free.test.ts's AwardDemanded.
+ *
+ * Oracle: invariance and the plan's shape: each statement of Ahead's upkeep reads the same rows beside the few parts and
+ * beside ten times as many, counted over every loop, never a clock; and its removal reads at most one row a loop of
+ * every table, kept or filtered.
+ *
+ * The box, exhausted: the clock first or the stretch first; a step or a stretch at the clock; one or four parts, then
+ * ten times as many; one or three stretches before each part's place.
+ */
+export const aClocksStepWithdrawsItsAheadFactByProbesAloneHoweverManyPartsItsLearnerHolds =
+	property.exhaust(finite(clockGen), {
+		needs: {
+			"clock first": Substrate.fresh(clockFirst),
+			"stretch first": Substrate.fresh(stretchFirst)
+		},
+		situations: [
+			"the checked upkeep of Ahead ran at a clock's step",
+			"the checked upkeep of Ahead ran at a stretch at the clock",
+			"Ahead's rule matching the clock first",
+			"Ahead's rule matching the stretch first"
+		] satisfies ReadonlyArray<Reached<ClockFeature>>,
+		check: (templates, c) => (drawn) =>
+			Effect.gen(function* () {
+				const { substrate, value } = yield* templates[drawn.order]
+				const session = yield* substrate.session({ ...ownerSession(), label: "clock flat" })
+				yield* runClock(value, session, drawn, c)
+			}).pipe(Effect.scoped),
+		oracle: {
+			kind: "universal",
+			name: "invariance and the plan's shape: each statement of Ahead's upkeep reads the same rows beside a few parts and beside ten times as many, and its removal reads at most one row a loop of every table"
+		},
+		box: "the clock first or the stretch first; a step or a stretch at the clock; one or four parts, then ten times as many; one or three stretches before each place",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/theory/query.ts",
+				original: "\t\t\t\t\t\t\tbindings: fact\n",
+				replacement:
+					"\t\t\t\t\t\t\tbindings: Object.fromEntries(Object.entries(fact).slice(0, 1))\n",
+				why: "A lost fact's check binds its definition at the fact's first field alone, the learner: the step's check reads the learner's every stretch and clock, more than a probe of one row a loop."
 			}
 		]
 	})
