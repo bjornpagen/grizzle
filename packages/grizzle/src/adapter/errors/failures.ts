@@ -151,9 +151,10 @@ const lackText: { readonly [L in PolicyLack]: string } = {
 }
 
 /**
- * Why TLS did not come up: the server cannot meet the TLS policy, naming what it lacks (`policy`); or the handshake
- * failed otherwise, by its code, a certificate the CA bundle does not verify or a name it does not carry among them
- * (`handshake`).
+ * Why TLS did not come up: the server cannot meet the TLS policy, naming what it lacks (`policy`); or TLS failed the
+ * handshake otherwise, by its own code, which is no system error's, a certificate the CA bundle does not verify or a
+ * name it does not carry among them (`handshake`). A socket that fails under the handshake, by a system error's code,
+ * is SocketFailed, never TLS's.
  */
 export type TlsFault =
 	| { readonly kind: "policy"; readonly lacks: PolicyLack }

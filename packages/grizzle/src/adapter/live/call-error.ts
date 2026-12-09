@@ -8,7 +8,6 @@
  * AcquireRefusal), by the SQLSTATE or the socket's code it carries and never by its words: a connection that was not
  * authenticated is `credentialRefused`, and one that may be had later `unavailable`, each with its reason.
  */
-import { constants } from "node:os"
 import { Record as Rec } from "effect"
 import type {
 	ApplyError,
@@ -22,8 +21,7 @@ import type {
 import {
 	type AcquireRefusal,
 	type ConnectionLost,
-	isAcquireRefusal,
-	type TlsFault
+	isAcquireRefusal
 } from "#adapter/errors/failures.ts"
 import type { LeaderReason } from "#adapter/live/leader.ts"
 import type { SourceLoss, SourceRefusal } from "#adapter/live/source.ts"
@@ -323,31 +321,14 @@ const socketCallError = (code: string, message: string): CallErrorOf<"unavailabl
 		: unavailable(cause, message)
 }
 
-/** The codes of this platform's system errors, by their errno's names (os.constants.errno). */
-const systemErrors: ReadonlySet<string> = new Set(Rec.keys(constants.errno))
-
-/**
- * TLS's failure: a handshake that failed with a system error's code (systemErrors) is the socket's, as
- * socketCallError reads it, since the connection failed under TLS and not TLS itself; any other code, a certificate
- * that does not verify or a negotiation that failed, and a server that offers no TLS or answers neither, is
- * `credentialRefused`, `tlsUnverified`: the server could not be authenticated.
- */
-const tlsCallError = (
-	fault: TlsFault,
-	message: string
-): CallErrorIn<"credentialRefused" | "unavailable"> =>
-	fault.kind === "handshake" && systemErrors.has(fault.code)
-		? socketCallError(fault.code, message)
-		: credentialRefused("tlsUnverified", message)
-
 /**
  * A session never had, by its cause (failures.ts AcquireRefusal), carrying a failure's own message: the password
- * Effect's failure, `passwordFailed`, and pg's own end of the startup or a password asked over a Unix socket, which
- * grizzle ends as pg ends one it cannot answer, `driverRefused`, are `credentialRefused`; the
- * server's refusal by its SQLSTATE (serverCallError), the socket's by its code (socketCallError) and TLS's by its fault
- * (tlsCallError), an unreachable host's ETIMEDOUT `timedOut` among them; a connection closed before it was ready,
- * `connectionClosed`, is `unavailable`; a server that sends no cancellation key is `failed`, since every attempt
- * meets it; and a released layer is `unavailable`, `layerReleased`.
+ * Effect's failure, `passwordFailed`, pg's own end of the startup or a password asked over a Unix socket, which
+ * grizzle ends as pg ends one it cannot answer, `driverRefused`, and TLS's, `tlsUnverified`, are `credentialRefused`;
+ * the server's refusal reads by its SQLSTATE (serverCallError) and the socket's by its code (socketCallError), an
+ * unreachable host's ETIMEDOUT `timedOut` among them; a connection closed before it was ready, `connectionClosed`, is
+ * `unavailable`; a server that sends no cancellation key is `failed`, since every attempt meets it; and a released
+ * layer is `unavailable`, `layerReleased`.
  */
 const connectCallError = (refusal: AcquireRefusal, message: string): CallErrorIn<ConnectKind> => {
 	switch (refusal._tag) {
@@ -358,7 +339,7 @@ const connectCallError = (refusal: AcquireRefusal, message: string): CallErrorIn
 		case "SocketFailed":
 			return socketCallError(refusal.code, message)
 		case "TlsRefused":
-			return tlsCallError(refusal.fault, message)
+			return credentialRefused("tlsUnverified", message)
 		case "ConnectionClosed":
 			return unavailable("connectionClosed", message)
 		case "DriverRefused":

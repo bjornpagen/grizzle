@@ -456,7 +456,7 @@ holds this section to, member by member:
   node-postgres would send at a session's startup, `PGOPTIONS` and `PGREPLICATION`, and the `grizzle` command's module,
   `packages/grizzle/src/cli/main.ts`, which its bin loads, and which reads its own `argv` and `cwd` and passes them on;
   run as the program itself, it runs nothing and exits 2 naming the bin, the one entry point.
-  `packages/grizzle/src/adapter/live/call-error.ts` reads the platform's errno names from `node:os`'s `constants`.
+  `packages/grizzle/src/adapter/wire/session.ts` reads the platform's errno names from `node:os`'s `constants`.
 - **Regular expressions are arkregex's `regex()`**, which types a pattern's captures, everywhere, tests included (the
   plugin's `no-raw-regexp`). The exceptions are the ECMAScript oracle of the regex tests, the README mirrors and the
   dependency audit's planted controls, each an override with its reason.

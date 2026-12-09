@@ -91,6 +91,7 @@
  */
 import { Buffer } from "node:buffer"
 import { isIP, Socket } from "node:net"
+import { constants } from "node:os"
 import {
 	type ConnectionOptions,
 	checkServerIdentity,
@@ -108,6 +109,7 @@ import * as Exit from "effect/Exit"
 import * as Formatter from "effect/Formatter"
 import * as Num from "effect/Number"
 import * as Predicate from "effect/Predicate"
+import * as Rec from "effect/Record"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
 import type * as Scope from "effect/Scope"
@@ -425,6 +427,12 @@ const alertNumberOf = (message: string): string | undefined => {
 }
 
 /**
+ * The code Node gives a write over TLS that a fatal alert ended (a socket over TCP's): a system error's name, EPROTO,
+ * that is TLS's own failure, the alert's number in its message (policyLackOf).
+ */
+const alertedWrite = "EPROTO"
+
+/**
  * What the policy finds a server lacks from the error its handshake failed with, by OpenSSL's code as Node reports it
  * (codeLacks), or, where Node reports the alert as the failed write it ended (code EPROTO, as a socket over TCP does),
  * by the alert's number in its message (RFC 8446 section 6, alertLacks): an alert that the protocol version is
@@ -433,7 +441,7 @@ const alertNumberOf = (message: string): string | undefined => {
  * the ALPN protocol. None for any other code or alert, a certificate's among them.
  */
 const policyLackOf = (code: string, message: string): PolicyLack | undefined => {
-	if (code === "EPROTO") {
+	if (code === alertedWrite) {
 		const alert = alertNumberOf(message)
 		return alert === undefined ? undefined : alertLacks.get(alert)
 	}
@@ -506,19 +514,39 @@ const saidBy = (error: unknown): string =>
 		: Formatter.format(error)
 
 /**
- * The errors the TLS upgrade of a client's connection raised before its handshake completed, each the very error pg then
- * fails the attempt with: a TLS failure is told by when it happened, not by its code, so a certificate the CA bundle
- * does not verify, a name it does not carry and a server that refuses the handshake are TLS alike. Each pool, and each
- * owner's session, keeps its own, which its clients fill (sessionClient) and its attempts' ends read (attemptFailed).
+ * The errors TLS itself raised in the upgrade of a client's connection before its handshake completed, each the very
+ * error pg then fails the attempt with: a TLS failure is told by when it happened and by a code that is no socket's
+ * (tlsRaised), so a certificate the CA bundle does not verify, a name it does not carry and a server that
+ * refuses the handshake are TLS alike, and a socket that fails under the handshake (a reset, a timeout) is the socket's.
+ * Each pool, and each owner's session, keeps its own, which its clients fill (sessionClient) and its attempts' ends read
+ * (attemptFailed).
  */
 export type Handshakes = WeakSet<object>
 
 /**
+ * The codes a socket fails with: every system error's of this platform, by its errno's name (os.constants.errno), but
+ * the alerted write's, which is TLS's.
+ */
+const socketErrors: ReadonlySet<string> = new Set(
+	Arr.filter(Rec.keys(constants.errno), (code) => code !== alertedWrite)
+)
+
+/**
+ * Whether an error the TLS socket raised is TLS's own: an error with a code that is no socket's (socketErrors). A
+ * socket's code is its failure under TLS, which connectRefusalOf reads as SocketFailed.
+ */
+const tlsRaised = (error: unknown): error is object =>
+	Predicate.isObject(error) &&
+	Predicate.hasProperty(error, "code") &&
+	Predicate.isString(error.code) &&
+	!socketErrors.has(error.code)
+
+/**
  * The class of a failed connection attempt, from what pg reported (failures.ts ConnectRefusal): the CredentialError or
- * the PasswordAsked the password function rejected with; a Node error the TLS handshake raised, as TLS with its code;
- * an ErrorResponse, the server's refusal of the startup as it gave it; any other Node error by its code, as the
- * socket's; pg's own failures that carry no code by their message; and anything else pg ended the startup with as its
- * own refusal, with pg's words.
+ * the PasswordAsked the password function rejected with; an error TLS itself raised in the handshake (Handshakes), as
+ * TLS with its code; an ErrorResponse, the server's refusal of the startup as it gave it; any other Node error by its
+ * code, a system error's under the handshake among them, as the socket's; pg's own failures that carry no code by their
+ * message; and anything else pg ended the startup with as its own refusal, with pg's words.
  */
 const connectRefusalOf = (
 	spec: SessionSpec,
@@ -1276,7 +1304,7 @@ export const sessionClient = (
 					}
 				})
 				secure.prependListener("error", (error: unknown) => {
-					if (!handshake.done && Predicate.isObject(error)) {
+					if (!handshake.done && tlsRaised(error)) {
 						handshakes.add(error)
 					}
 				})

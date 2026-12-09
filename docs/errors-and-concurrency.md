@@ -434,8 +434,8 @@ A call's `CallError` is read from the reason that failed it, each reason a class
 | Reason                                                                                                                                                                       | `_tag`          |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
 | the server's `ServerError`, 53200 and 54001 among them; `UnreadableAnswer`, rows grizzle cannot read or its compiled proof says the query cannot deliver; `CompileError`; `DriverFailure`, pg's refusal of a query on a connection still standing; `AdviceUnloaded`, a session that does not load `pg_plan_advice` ([Install](../README.md#install)) | `failed`        |
-| `CredentialError`; `StartupRefused` of SQLSTATE class 28; `TlsRefused`, but a handshake's failure with a system error's code; `DriverRefused` | `credentialRefused` |
-| `StartupRefused` of any other SQLSTATE, with the server's report; `SocketFailed`; `TlsRefused` of a system error's code; `ConnectionClosed`; `LayerReleased`, a layer whose scope has closed | `unavailable`   |
+| `CredentialError`; `StartupRefused` of SQLSTATE class 28; `TlsRefused`; `DriverRefused` | `credentialRefused` |
+| `StartupRefused` of any other SQLSTATE, with the server's report; `SocketFailed`, a socket that failed under the TLS handshake among them; `ConnectionClosed`; `LayerReleased`, a layer whose scope has closed | `unavailable`   |
 | `NoCancelKey`                                                                                                                                                                 | `failed`        |
 | `ConnectionLost`, `CommitLost`                                                                                                                                               | `transport`     |
 | `EncodingFailure`; `InputTooLarge`, below; `CallInputRefused`, below                                                                                                         | `input`         |

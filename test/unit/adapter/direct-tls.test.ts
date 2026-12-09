@@ -9,6 +9,8 @@
  * - Policy: a server that meets the policy connects; one that offers TLS 1.2 alone, the key exchange X25519 alone, a
  *   ciphersuite outside the policy alone, no ALPN protocol or another one is refused with TlsRefused, its fault the
  *   policy's, naming exactly what it lacks, and no startup reaches it but where TLS came up.
+ * - Reset: a connection a server on the loopback resets as it connects or at its ClientHello is refused as the
+ *   socket's failure, SocketFailed with ECONNRESET, never as TlsRefused, since it failed under TLS and not TLS itself.
  * - Bearer: the password function pg holds on a bearer connection, the one any password request of pg's reads, refuses
  *   with PasswordAsked and never yields the token; a token from the bearer function is sent as the OAUTHBEARER initial
  *   response exactly as RFC 7628 and the
@@ -48,6 +50,7 @@ import {
 	BearerRefused,
 	BearerUnoffered,
 	PasswordAsked,
+	SocketFailed,
 	TlsRefused
 } from "#adapter/errors/failures.ts"
 import type { AttachedPool, PgSocket } from "#adapter/types/driver.ts"
@@ -68,7 +71,10 @@ import {
 	type ProfileName,
 	profileNames,
 	profiles,
-	refusalStatus
+	refusalStatus,
+	type ResetMoment,
+	resetMoments,
+	resettingServer
 } from "#test/unit/adapter/direct-tls.fixtures.ts"
 import {
 	reapWindowAnswer,
@@ -173,6 +179,62 @@ export const aNetworkConnectionMeetsTheTlsPolicyOrIsRefusedNamingWhatTheServerLa
 						"\tif (!(secure instanceof TLSSocket) || secure.alpnProtocol !== postgresAlpn) {",
 					replacement: "\tif (!(secure instanceof TLSSocket)) {",
 					why: "A server that selects no ALPN protocol is accepted: the no-ALPN server connects."
+				}
+			]
+		}
+	)
+
+type LossFeature = "reset as it connects" | "reset at its ClientHello"
+
+/**
+ * A connection the server resets during its TLS handshake failed under TLS, not TLS itself: it is refused as the
+ * socket's failure, SocketFailed with the system error's code ECONNRESET, never as TlsRefused.
+ */
+export const aConnectionResetDuringItsTlsHandshakeIsRefusedAsTheSocketsFailureNeverAsTls =
+	property.exhaust(
+		finite((source) => source.draw(element<ResetMoment>(resetMoments))),
+		{
+			needs: {},
+			situations: ["reset as it connects", "reset at its ClientHello"] satisfies ReadonlyArray<
+				Reached<LossFeature>
+			>,
+			check: (_, c: Case<LossFeature>) => (moment) =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const transport = yield* resettingServer(moment)
+						const exit = yield* connectSession({
+							...parsedConnection(
+								{
+									driver: pgDriver,
+									transport,
+									database,
+									password: () => Effect.succeed(Redacted.make("unused"))
+								},
+								role
+							),
+							controls: servedSession
+						}).pipe(Effect.scoped, Effect.exit)
+						const failure = failureOf(exit)
+						assert.ok(
+							Option.isSome(failure) && failure.value instanceof SocketFailed,
+							`${moment}: refused as SocketFailed: ${Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "it connected"}`
+						)
+						assert.equal(failure.value.code, "ECONNRESET", `${moment}: the socket's reset`)
+						c.note(moment === "accepted" ? "reset as it connects" : "reset at its ClientHello")
+					})
+				),
+			oracle: {
+				kind: "specification",
+				name: "TCP's reset, which the socket reports as the system error ECONNRESET under TLS as without it"
+			},
+			box: "a server on the loopback resetting each connection as it accepts it, or at its ClientHello",
+			kept: [],
+			kills: [
+				{
+					file: "packages/grizzle/src/adapter/wire/session.ts",
+					original: "\t\t\t\t\tif (!handshake.done && tlsRaised(error)) {",
+					replacement: "\t\t\t\t\tif (!handshake.done && Predicate.isObject(error)) {",
+					why: "A socket's reset under the handshake is read as TLS's: the connection is refused as TlsRefused."
 				}
 			]
 		}

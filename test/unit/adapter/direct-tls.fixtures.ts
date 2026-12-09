@@ -1,8 +1,9 @@
 /** What the properties of direct-tls.test.ts read: a PostgreSQL in memory behind direct TLS, its profiles and its sign-ins. */
 
 import { Buffer } from "node:buffer"
+import { createServer, type Server, Socket } from "node:net"
 import type { TLSSocket } from "node:tls"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"
 import type { PolicyLack } from "#adapter/errors/failures.ts"
 import type { PgSocket } from "#adapter/types/driver.ts"
 import type { DirectTlsTransport } from "#adapter/types/layer.ts"
@@ -72,6 +73,65 @@ export const profileNames: Arr.NonEmptyReadonlyArray<ProfileName> = [
 	"no ALPN selected",
 	"another ALPN protocol"
 ]
+
+/**
+ * When a server resets a connection, before it answers any of the TLS handshake: as it accepts it (`accepted`), or as
+ * the client's ClientHello arrives (`clientHello`).
+ */
+export type ResetMoment = "accepted" | "clientHello"
+
+/** Each moment a server resets a connection at (ResetMoment). */
+export const resetMoments: Arr.NonEmptyReadonlyArray<ResetMoment> = ["accepted", "clientHello"]
+
+/**
+ * A server on the loopback that resets every connection at `moment` (ResetMoment), as a TCP RST, so the client's socket
+ * fails with the system error ECONNRESET under its TLS handshake; closed with the scope, every connection destroyed.
+ * `transport` reaches it by a TCP socket to its port, verified against its CA as any server's.
+ */
+export const resettingServer = (
+	moment: ResetMoment
+): Effect.Effect<DirectTlsTransport, never, Scope.Scope> =>
+	Effect.acquireRelease(
+		Effect.callback<{ readonly tcp: Server; readonly transport: DirectTlsTransport }>((resume) => {
+			const material = tlsMaterial("reset-postgres.test")
+			const tcp = createServer((raw) => {
+				raw.on("error", () => undefined)
+				switch (moment) {
+					case "accepted":
+						raw.resetAndDestroy()
+						return
+					case "clientHello":
+						raw.once("data", () => {
+							raw.resetAndDestroy()
+						})
+						return
+				}
+			})
+			tcp.listen(0, "127.0.0.1", () => {
+				const address = tcp.address()
+				if (address === null || typeof address !== "object") {
+					return
+				}
+				resume(
+					Effect.succeed({
+						tcp,
+						transport: {
+							kind: "directTls",
+							host: "127.0.0.1",
+							port: address.port,
+							open: () => new Socket(),
+							ca: material.ca,
+							servername: material.servername
+						}
+					})
+				)
+			})
+		}),
+		({ tcp }) =>
+			Effect.sync(() => {
+				tcp.close()
+			})
+	).pipe(Effect.map(({ transport }) => transport))
 
 /**
  * How the server authenticates a startup: `trust`, ready at once; `oauth accepts`, AuthenticationSASL offering

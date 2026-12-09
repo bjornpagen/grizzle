@@ -338,11 +338,11 @@ const errnoNames: Arr.NonEmptyReadonlyArray<string> = Arr.dedupe(
 )
 
 /**
- * What a TLS handshake that failed with `code` reads as, by docs/errors-and-concurrency.md "Errors and outcomes": a system error's code is the
- * socket's (expectedOfSocket); any other, a certificate's or a negotiation's, `tlsUnverified`.
+ * What a TLS handshake that failed with `code` reads as, by docs/errors-and-concurrency.md "Errors and outcomes":
+ * `tlsUnverified`, for a certificate's or a negotiation's code; a socket that failed under the handshake is SocketFailed,
+ * a socket's failure (wire/session.ts Handshakes).
  */
-const expectedOfHandshake = (code: string): Expected =>
-	Arr.contains(errnoNames, code) ? expectedOfSocket(code) : credential("tlsUnverified")
+const expectedOfHandshake = (): Expected => credential("tlsUnverified")
 
 /** Every other way a connection attempt ends, besides a SQLSTATE and a code. */
 type Ended =
@@ -445,12 +445,8 @@ const tlsCodes = [
 	"ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE"
 ] as const
 
-/** A TLS handshake's code: a certificate's or a negotiation's, or a system error's. */
-const handshakeGen: Gen<string> = weighted<string>([
-	[2, element(tlsCodes)],
-	[1, element(Arr.map(socketTable, ([code]) => code))],
-	[1, element(errnoNames)]
-])
+/** A TLS handshake's code: a certificate's or a negotiation's. */
+const handshakeGen: Gen<string> = element(tlsCodes)
 
 /** Every other end. */
 const endings: Arr.NonEmptyReadonlyArray<Ended> = [
@@ -612,7 +608,7 @@ export const expectedOf = (failure: Failure): Expected => {
 		case "socket":
 			return expectedOfSocket(failure.code)
 		case "handshake":
-			return expectedOfHandshake(failure.code)
+			return expectedOfHandshake()
 		case "ended":
 			return endedOracle[failure.ended]
 		case "released":

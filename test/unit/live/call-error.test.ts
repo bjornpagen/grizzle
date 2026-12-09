@@ -38,7 +38,7 @@
  * by a SQLSTATE (each condition errcodes.txt lists for the classes a connection meets, 08, 28, 53 and 57, every class's
  * own code, a drawn code within any of its 43 classes, and any five characters a SQLSTATE may be), the socket's failure
  * by a code (each errno name of this platform, os.constants.errno, the resolver's, Node's own and any drawn one), a TLS
- * handshake's failure by a code (a certificate's, a negotiation's or a system error's), and every other way an attempt
+ * handshake's failure by a code (a certificate's or a negotiation's), and every other way an attempt
  * ends, each met by a read, a write, a live source's open and a live leader's candidacy; a released layer's lease, met
  * by a read and a write; a live source's open session lost by the transport, ended by the server with a drawn
  * SQLSTATE, or refused a statement with one, met by the source and by its leader; and pg's refusal of a query on a
