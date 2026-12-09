@@ -739,8 +739,9 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 * installation's.
 	 */
 	readonly #importForms: ReadonlyMap<InferredQuery, DagDigest>
-	/** A derived relation's definition as this schema reads it (`definition`). */
-	readonly #definitionOf: (relation: string) => AdmittedQuery
+	/** A derived relation's definition as this schema reads it, checked (`definition`), or its check's refusal: a role's
+	 * where the definition reads a relation the role holds none of, which a read of the relation meets (`relation`). */
+	readonly #definitionOf: (relation: string) => Result.Result<AdmittedQuery, CompileError>
 	/** What this schema's world holds of each stored relation (ir/derived.ts WorldRows): reality's every row, a role's the
 	 * rows of the units its claims bind at its owners' keys (`claimedRows`), computed where a read first needs them. */
 	readonly #world: () => WorldRows
@@ -861,9 +862,9 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			this.#served = read.base.#served
 			this.#importForms = read.base.#importForms
 			/** A role reads a derived relation's definition over its own relations, each by its name, checked when a read
-			 * of the role first needs it: a definition reading a relation the role holds none of is refused there, as a
-			 * read of that relation is (OutsideRole). */
-			const roleDefinitions = new Map<string, AdmittedQuery>()
+			 * of the role first names the relation (`relation`): a definition reading a relation the role holds none of is
+			 * refused there, as a read of that relation is (OutsideRole). Each check's answer is kept, its refusal too. */
+			const roleDefinitions = new Map<string, Result.Result<AdmittedQuery, CompileError>>()
 			/** The one session of the role's definitions' checks, so an import they share is checked once for the role. */
 			const roleSession = new CheckSession(this.patterns)
 			this.#definitionOf = (relation) => {
@@ -872,16 +873,22 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					return known
 				}
 				const r = this.owned.relations[relation]
-				if (r?.kind !== "derived") {
-					return refuse(
-						"MalformedDescription",
-						SourceLoc(`derived ${relation}`, []),
-						"a derived relation"
-					)
-				}
-				const checked = unwrap(
-					shapedDefinition(this, `derived ${relation}`, r.desc.query, relation, r.loc, roleSession)
-				).checked
+				const checked =
+					r?.kind === "derived"
+						? Result.map(
+								shapedDefinition(
+									this,
+									`derived ${relation}`,
+									r.desc.query,
+									relation,
+									r.loc,
+									roleSession
+								),
+								(shaped) => shaped.checked
+							)
+						: Result.err(
+								malformedDescription(SourceLoc(`derived ${relation}`, []), "a derived relation")
+							)
 				roleDefinitions.set(relation, checked)
 				return checked
 			}
@@ -1060,8 +1067,10 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			this.#definitions = definitions
 			this.derived = derived
 			this.#definitionOf = (relation) =>
-				defined(definitions.get(relation), `the definition of the derived relation ${relation}`)
-					.checked
+				Result.ok(
+					defined(definitions.get(relation), `the definition of the derived relation ${relation}`)
+						.checked
+				)
 			this.#world = () => realityRows
 			this.#claimed = () => noClaimed
 			this.writable = new Set(relations.keys())
@@ -1127,8 +1136,10 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		const importForms = new Map<InferredQuery, DagDigest>()
 		this.#importForms = importForms
 		this.#definitionOf = (relation) =>
-			defined(definitions.get(relation), `the definition of the derived relation ${relation}`)
-				.checked
+			Result.ok(
+				defined(definitions.get(relation), `the definition of the derived relation ${relation}`)
+					.checked
+			)
 		this.#world = () => realityRows
 		this.#claimed = () => noClaimed
 		this.writable = new Set(relations.keys())
@@ -1443,11 +1454,11 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 * the schema was built (analyze.ts derivedDefinition), a named relation's and an anonymous canonical relation's alike,
 	 * each by its name, since a statement read over the rows a COMMIT leaves reads either's table by that name and a
 	 * verdict over the same statement through every definition (`expanded`) reads it back; a role's, over the role's own
-	 * relations (`#definitionOf`). The lowering reads it where the relation's table does not serve a read (ir/derived.ts
-	 * servedDag).
+	 * relations (`#definitionOf`), whose refusal a read of the relation met where it named it (`relation`). The lowering
+	 * reads it where the relation's table does not serve a read (ir/derived.ts servedDag).
 	 */
 	definition(relation: string): AdmittedQuery {
-		return this.#definitionOf(relation)
+		return unwrap(this.#definitionOf(relation))
 	}
 
 	/**
@@ -2030,11 +2041,16 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 
 	/**
 	 * A relation of the schema or role by name. A role reads only its own relations: one of its base it does not hold
-	 * is outside the role (OutsideRole), as a write outside its write list is.
+	 * is outside the role (OutsideRole), as a write outside its write list is. A derived relation is read through its
+	 * definition as this schema reads it (`definition`), so a read of one meets its definition's refusal: a role's,
+	 * reading a relation the role holds none of, is refused here, within the check, never where the lowering reads it.
 	 */
 	relation(name: string, loc: SourceLoc): SchemaRelation {
 		const r = this.#held.get(name) ?? this.#worlds.get(name)
 		if (r !== undefined) {
+			if (r.kind === "derived") {
+				unwrap(this.#definitionOf(name))
+			}
 			return r
 		}
 		const world: CheckedWorld = this.world
