@@ -23,7 +23,7 @@ import { type Comparator, compareStrings, mapInput, thenBy } from "#compiler/cor
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { type DomainFieldDesc, descText, type FieldDesc } from "#compiler/ir/desc.ts"
 import { type ExprTable, exprClosure, predicateTree } from "#compiler/ir/expr.ts"
-import type { DomainCheck, LawField, TableRelation } from "#compiler/ir/law.ts"
+import type { DomainCheck, DomainNative, LawField, TableRelation } from "#compiler/ir/law.ts"
 import {
 	domainBase,
 	type LibraryFn,
@@ -947,7 +947,7 @@ const addDomain = (
 
 /** The declared domains, in domain name order, each after the schema and after the types its base names, each
  * definition once: two domains of one definition share one domain. Every domain is a law, and the law
- * model's domain native holds its base and decides its CHECK.
+ * model's domain native (LawModel.domains) holds its base and decides its CHECK.
  *
  * A domain is `CREATE DOMAIN <schema>.<domain> AS <base>`, named by its definition's digest. Its base is an inner
  * declared domain, a closed id's roster domain, or the unrefined base type, `text COLLATE pg_catalog.pg_c_utf8` for a
@@ -955,32 +955,30 @@ const addDomain = (
  * conjunction, or none for a brand-only domain over an unrefined base. No domain carries NOT NULL; every column does.
  * The CHECK's wrapper, `VALUE IS NULL OR (...) IS TRUE`, is the printer's, so the domain admits NULL. */
 export const addDomains = (b: InstallBuilder): ReadonlyArray<ObjectName> => {
-	const domains = b.natives
-		.flatMap((n) => (n.namespace === "domain" ? [n] : []))
-		.toSorted((x, y) => compareStrings(x.object.name, y.object.name))
-	const byName = new Map(domains.map((d) => [d.object.name, d] as const))
+	const byName = b.model.domains
 	const added = new Map<string, ObjectName>()
 	/** A declared domain, after the domain its base is. */
-	const add = (domain: (typeof domains)[number]): ObjectName => {
-		const { object } = domain
-		const known = added.get(object.name)
+	const add = (name: DeclaredName, domain: DomainNative): ObjectName => {
+		const known = added.get(name)
 		if (known !== undefined) {
 			return known
 		}
-		const baseDomain = object.base.domain
+		const baseDomain = domain.base.domain
 		const inner = baseDomain === undefined ? undefined : byName.get(baseDomain.name)
-		if (inner !== undefined) {
-			add(inner)
+		if (baseDomain !== undefined && inner !== undefined) {
+			add(baseDomain.name, inner)
 		}
-		const name = addDomain(
+		const installed = addDomain(
 			b,
-			{ name: object.name, base: object.base, check: object.check },
-			lawReasons(object.lawIds)
+			{ name, base: domain.base, check: domain.check },
+			lawReasons([domain.law])
 		)
-		added.set(object.name, name)
-		return name
+		added.set(name, installed)
+		return installed
 	}
-	return domains.map(add)
+	return [...byName]
+		.toSorted(([x], [y]) => compareStrings(x, y))
+		.map(([name, domain]) => add(name, domain))
 }
 
 /** A domain the base does not declare that the installation gives a domain, a context field's or a served

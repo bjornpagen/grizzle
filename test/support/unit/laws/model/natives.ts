@@ -11,9 +11,9 @@ import {
 	type Drawn,
 	type LawRelation,
 	type NativeColumn,
-	type NativeObject,
 	type NativeOf,
-	reverseColumns
+	reverseColumns,
+	type TableNative
 } from "#compiler/ir/law.ts"
 import { compileLaws, type LawModel } from "#compiler/laws/model/model.ts"
 import { nativeOp } from "#compiler/scalar/compute/registry.ts"
@@ -46,7 +46,7 @@ export const compiledModel = (desc: SchemaDesc): EngineResult.Result<LawModel, C
 export const modelOf = (desc: SchemaDesc): LawModel => succeeded(compiledModel(desc))
 
 /** Every native object of the model, once each. */
-export const nativesOf = (model: LawModel): ReadonlyArray<NativeObject> =>
+export const nativesOf = (model: LawModel): ReadonlyArray<TableNative> =>
 	Arr.map(model.natives, (n) => n.object)
 
 /** The natives of one kind on one relation. */
@@ -232,7 +232,7 @@ export const ridingLaws = (model: LawModel, axis: AxisKind): ReadonlyArray<LawId
 	)
 
 /** The native objects that discharge a law: each whose law list names it. */
-export const loweringOf = (model: LawModel, law: LawId): ReadonlyArray<NativeObject> =>
+export const loweringOf = (model: LawModel, law: LawId): ReadonlyArray<TableNative> =>
 	Arr.map(
 		Arr.filter(model.natives, (n) => Arr.contains(n.object.lawIds, law)),
 		(n) => n.object
@@ -427,9 +427,7 @@ export const assertWellFormed = (model: LawModel): void => {
 				}
 				break
 			case "PrimaryKey":
-			case "Domain":
 			case "TableCheck":
-			case "RosterDomain":
 			case "ClosedCheck":
 			case "LawColumn":
 				break
@@ -490,11 +488,11 @@ const sameTuple = (a: ReadonlyArray<ModelValue>, b: ReadonlyArray<ModelValue>): 
  * CHECK, a row its predicate is false of. A native kind with no semantics here (a range key, a PERIOD reference, a
  * closed CHECK) refuses the state, so no test mistakes an unmodelled native for one that holds.
  */
-export const brokenBy = (model: LawModel, state: State): ReadonlyArray<NativeObject> =>
+export const brokenBy = (model: LawModel, state: State): ReadonlyArray<TableNative> =>
 	Arr.filter(nativesOf(model), (o) => breaks(model, o, state))
 
 /** Whether a state breaks one native (`brokenBy`). */
-export const breaks = (model: LawModel, o: NativeObject, state: State): boolean => {
+export const breaks = (model: LawModel, o: TableNative, state: State): boolean => {
 	const rows = (relation: string): ReadonlyArray<Row> => state.get(relation) ?? []
 	switch (o.kind) {
 		case "PrimaryKey":
@@ -523,8 +521,6 @@ export const breaks = (model: LawModel, o: NativeObject, state: State): boolean 
 			return Arr.some(rows(o.relation.name), (r) => !accepts(o, r))
 		case "LawColumn":
 		case "ReverseIndex":
-		case "Domain":
-		case "RosterDomain":
 			return false
 		case "WithoutOverlaps":
 		case "PeriodForeignKey":
@@ -534,7 +530,7 @@ export const breaks = (model: LawModel, o: NativeObject, state: State): boolean 
 }
 
 /** Whether PostgreSQL checks a native at the end of the statement that writes it, rather than at COMMIT. */
-export const immediate = (o: NativeObject): boolean => !(o.kind === "ForeignKey" && o.deferrable)
+export const immediate = (o: TableNative): boolean => !(o.kind === "ForeignKey" && o.deferrable)
 
 /**
  * An installation's statements hold every column before a constraint names it, as PostgreSQL requires (42703): each

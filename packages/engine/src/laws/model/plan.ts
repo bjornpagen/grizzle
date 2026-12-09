@@ -40,7 +40,6 @@ import type { FamilyName, KeyFault } from "#compiler/core/causes.ts"
 import type { KeyRefusal } from "#compiler/core/errors.ts"
 import type {
 	DeclaredName,
-	HeldName,
 	Identity,
 	LawColumnStatement,
 	RulePart
@@ -500,7 +499,7 @@ export type ForeignKeyDeferral = "rule" | "cycle" | "immediate" | "deferred"
  */
 export type RuleDischarge = "native" | "triggers"
 
-/** A native object as planned: the frozen NativeObject kinds, with a law column still symbolic, a foreign key's deferral
+/** A table native as planned: the frozen TableNative kinds, with a law column still symbolic, a foreign key's deferral
  * still to decide, and a generated CHECK still to lower. */
 export type NativePlan =
 	| {
@@ -518,7 +517,6 @@ export type NativePlan =
 			readonly relation: RelationInfo | StoredDerivedRelation
 			readonly columns: NonEmptyReadonlyArray<PlannedColumn>
 	  }
-	| { readonly kind: "Domain"; readonly domain: OwnedDeclaredDomain }
 	| {
 			readonly kind: "TableCheck"
 			/** An authored relation's table, or a stored derived relation's, which only the judge's phase A writes. */
@@ -534,7 +532,6 @@ export type NativePlan =
 			readonly relation: RelationInfo
 			readonly check: CheckPredicate
 	  }
-	| { readonly kind: "RosterDomain"; readonly name: HeldName }
 	| {
 			/** A containment into a closed side (`#intoClosed`), its source's selection still to lower over its row. */
 			readonly kind: "ClosedCheck"
@@ -712,8 +709,8 @@ const termColumn = <F extends LawField>(
 
 /**
  * `r` as the ordinary relation a native object is installed on. `plan` routes every law over a closed relation alone to
- * the migration (`migrationPlan`) and every containment into one to a ClosedCheck on its open source (`#intoClosed`)
- * before it plans any other object, and the theory admits no family over a closed relation, so a closed relation here
+ * the migration (`migrationPlan`) and every containment into one to its roster's domain (`rosterPlan`) or a ClosedCheck
+ * on its open source (`#intoClosed`) before it plans any other object, and the theory admits no family over a closed relation, so a closed relation here
  * is a defect.
  */
 const tableOf = (r: TheoryRelation): RelationInfo => {
@@ -780,16 +777,25 @@ export const primaryKeyPlan = (
 
 /**
  * A law's plan, by where it is discharged: for a law that reads closed relations alone, once by PostgreSQL in the
- * migration that installs them, as its violation query over their rows, so it installs nothing (`migration`); else by
- * what the installation installs of it (`installed`): its native objects, which hold it at every write, and its rules,
+ * migration that installs them, as its violation query over their rows, so it installs nothing (`migration`); for a
+ * containment of a lone closed-id field into its own roster's unselected id, by the roster's domain, which types the
+ * field and is installed per roster whatever laws there are, so it installs nothing either (`roster`); for a declared
+ * domain, by its domain, which no table holds (`domain`); else by what the installation installs of it (`installed`): its native objects, which hold it at every write, and its rules,
  * each judged at every COMMIT as it states (PlannedRule) and once by the law's violation query in the migration that
  * adds it, a rule over a query or a containment the law model discharges to its probes (`ContainmentDischarge`), each
  * part of the law its own rule, named for the refusals it raises.
  */
 export type LawPlan =
 	| {
-			readonly discharge: "migration"
+			readonly discharge: "migration" | "roster"
 			readonly law: TheoryLaw
+			readonly natives: readonly []
+			readonly rules: readonly []
+	  }
+	| {
+			readonly discharge: "domain"
+			readonly law: TheoryLaw
+			readonly domain: OwnedDeclaredDomain
 			readonly natives: readonly []
 			readonly rules: readonly []
 	  }
@@ -830,6 +836,14 @@ export type RuleHolder = "judge" | "rows"
 /** A law that reads closed relations alone, discharged by the migration: no native, no rule. */
 const migrationPlan = (law: TheoryLaw): LawPlan => ({
 	discharge: "migration",
+	law,
+	natives: [],
+	rules: []
+})
+
+/** A containment its roster's domain discharges (`rosterDischarges`): no native, no rule. */
+const rosterPlan = (law: TheoryLaw): LawPlan => ({
+	discharge: "roster",
 	law,
 	natives: [],
 	rules: []
@@ -2137,22 +2151,21 @@ interface FamilyPlan {
 }
 
 /**
- * The roster whose domain discharges a containment into a closed relation, when one does: a lone closed-id field
+ * Whether its roster's domain discharges a containment into a closed relation (`rosterPlan`): a lone closed-id field
  * contained in its own roster's unselected id, whatever rows the source selects (`#intoClosed`).
  */
-const rosterDischarged = (
+const rosterDischarges = (
 	d: Extract<TheoryLaw["detail"], { readonly kind: "containment" }>,
 	toRel: ClosedTheoryRelation,
 	toSelection: ReadonlyArray<ResolvedSelector>
-): HeldName | undefined => {
+): boolean => {
 	const [only, ...more] = d.pairs
-	const roster = rosterOf(baseOf(only.from.column.type))
-	return more.length === 0 &&
+	return (
+		more.length === 0 &&
 		only.to.column.name === "id" &&
 		toSelection.length === 0 &&
-		roster?.closed === toRel.name
-		? roster.closed
-		: undefined
+		rosterOf(baseOf(only.from.column.type))?.closed === toRel.name
+	)
 }
 
 /** A closed relation's side as the containments into it read it, by its relation, its fields and its fixed selection. */
@@ -2237,7 +2250,7 @@ const closedSidesOf = (laws: ReadonlyArray<TheoryLaw>): ClosedSides => {
 		const toFields = mapNonEmpty(terms, (t) => t.column)
 		const toSelection = fixed.conjuncts.map((c) => c.selector)
 		const key = closedSideKey(toRel, toFields, toSelection)
-		if (rosterDischarged(d, toRel, toSelection) !== undefined || sides.has(key)) {
+		if (rosterDischarges(d, toRel, toSelection) || sides.has(key)) {
 			continue
 		}
 		const side = closedSide(toRel, toFields, toSelection)
@@ -2444,7 +2457,7 @@ export class Recognizer {
 							}
 						])
 			case "domain":
-				return done([{ kind: "Domain", domain: d.owned }])
+				return { discharge: "domain", law, domain: d.owned, natives: [], rules: [] }
 			case "containment":
 				return this.#containment(law, d, loc, done)
 			case "rule":
@@ -2586,7 +2599,7 @@ export class Recognizer {
 						`a coverage law into a range-keyed stored relation; ${d.to.relation} is closed`
 					)
 				case "scalar":
-					return done(this.#intoClosed(d, fromRel, toRel, loc))
+					return this.#intoClosed(law, d, fromRel, toRel, loc, done)
 			}
 		}
 		const lowers = d.lowers
@@ -2629,7 +2642,7 @@ export class Recognizer {
 	/**
 	 * A containment of an open relation's side into a closed relation's: a lone closed-id field contained in its own
 	 * roster's unselected id is discharged by the roster's domain, which types the field, whatever rows the source
-	 * selects; every other is a ClosedCheck, a table CHECK on the source reading the target side's constant at the row's
+	 * selects (`rosterPlan`); every other is a ClosedCheck, a table CHECK on the source reading the target side's constant at the row's
 	 * codes, holding vacuously outside the source's selection. The target side is a closed relation of its own
 	 * (ir/cells.ts sideOf), its rows the target's facts its fixed selection keeps, keyed by the smallest declared key it
 	 * contains or else by all its fields. Each of its key fields is a closed id, and its source a field of that
@@ -2637,18 +2650,19 @@ export class Recognizer {
 	 * side keyed by an open-typed field has no such index, and is refused.
 	 */
 	#intoClosed(
+		law: TheoryLaw,
 		d: Extract<TheoryLaw["detail"], { readonly kind: "containment" }>,
 		fromRel: RelationInfo,
 		toRel: ClosedTheoryRelation,
-		loc: SourceLoc
-	): ReadonlyArray<NativePlan> {
+		loc: SourceLoc,
+		done: (natives: ReadonlyArray<NativePlan>) => LawPlan
+	): LawPlan {
 		const what = "a containment into a closed relation"
 		const fromFields = fieldsOf(d.from, loc, what)
 		const toFields = fieldsOf(d.to, loc, what)
 		const toSelection = literalsOf(d.to, loc, what)
-		const roster = rosterDischarged(d, toRel, toSelection)
-		if (roster !== undefined) {
-			return [{ kind: "RosterDomain", name: roster }]
+		if (rosterDischarges(d, toRel, toSelection)) {
+			return rosterPlan(law)
 		}
 		const side = defined(
 			this.#closedSides.byKey.get(closedSideKey(toRel, toFields, toSelection)),
@@ -2685,7 +2699,7 @@ export class Recognizer {
 			const target = targetField(name)
 			return { source: fieldColumn(sourceOf(target)), target }
 		})
-		return [
+		return done([
 			{
 				kind: "ClosedCheck",
 				relation: fromRel,
@@ -2694,7 +2708,7 @@ export class Recognizer {
 				pairs: extendNonEmpty(keyPairs, payloadPairs),
 				guard: d.from.selection.conjuncts
 			}
-		]
+		])
 	}
 
 	/**

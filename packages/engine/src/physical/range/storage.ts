@@ -194,11 +194,11 @@ const rangeEndpointPredicate = (
 	return and([side("lower"), side("upper")])
 }
 
-/** The laws of a domain: those its domain's native object enforces. */
-const domainLaws = (model: LawModel, domain: DeclaredName): ReadonlyArray<LawId> =>
-	model.natives.flatMap(({ object }) =>
-		object.kind === "Domain" && object.name === domain ? object.lawIds : []
-	)
+/** The laws of a domain: the one its domain's native enforces. */
+const domainLaws = (model: LawModel, domain: DeclaredName): ReadonlyArray<LawId> => {
+	const native = model.domains.get(domain)
+	return native === undefined ? [] : [native.law]
+}
 
 /** An endpoint CHECK of a range column: the domain along the endpoint's chain whose predicate it substitutes, its name
  * minted at the naming door, and the laws a violation reports, the domain's own. */

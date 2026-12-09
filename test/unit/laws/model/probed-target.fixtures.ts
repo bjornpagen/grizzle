@@ -20,7 +20,7 @@ import { silentPhases } from "#compiler/core/phase.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import type { ExprDesc, SideDesc, TermDesc } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
-import { type NativeColumn, columnKey, type NativeObject, type NativeOf } from "#compiler/ir/law.ts"
+import { type NativeColumn, columnKey, type TableNative, type NativeOf } from "#compiler/ir/law.ts"
 import { compileLaws } from "#compiler/laws/model/model.ts"
 import type { PartRef } from "#compiler/laws/model/plan.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
@@ -479,16 +479,14 @@ const redundantPairs = (installation: Installation): ReadonlyArray<string> =>
 	)
 
 /** A key native's column set: a primary key's fields, or a UNIQUE's columns; none for any other native. */
-const keyNativeSet = (o: NativeObject): ReadonlyArray<readonly [string, string]> => {
+const keyNativeSet = (o: TableNative): ReadonlyArray<readonly [string, string]> => {
 	switch (o.kind) {
 		case "PrimaryKey":
 			return [[o.relation.name, setText(Arr.map(o.columns, (c) => c.name))]]
 		case "Unique":
 			return [[o.relation.name, setText(Arr.map(o.columns, columnKey))]]
 		case "WithoutOverlaps":
-		case "Domain":
 		case "TableCheck":
-		case "RosterDomain":
 		case "ClosedCheck":
 		case "ForeignKey":
 		case "LawColumn":

@@ -45,6 +45,7 @@ import { ruleDeclaredUnit, type StoredUpkeep } from "#compiler/analysis/theory/u
 import { catchRefusal, KeyLedger, refuse, unwrap } from "#compiler/core/canonical.ts"
 import { CompileError, type KeyRefusal, malformedDescription } from "#compiler/core/errors.ts"
 import {
+	type DeclaredName,
 	identifierOf,
 	type Identity,
 	identity,
@@ -102,7 +103,7 @@ import {
 	type LawRelation,
 	mapLawColumnValue,
 	type NativeColumn,
-	type NativeObject,
+	type TableNative,
 	type NativeOf,
 	type RangeKeySpec,
 	rangeKeySet,
@@ -151,7 +152,7 @@ import {
 	tablePatterns,
 	typePatterns
 } from "#compiler/scalar/regex/patterns.ts"
-import type { Owned } from "#compiler/schema/own.ts"
+import type { Owned, OwnedDeclaredDomain } from "#compiler/schema/own.ts"
 import { alignUp, maxAlign } from "#compiler/schema/representability.ts"
 import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 
@@ -189,9 +190,9 @@ interface PlannedLawColumn {
 	readonly plan: LawColumnPlan
 }
 
-/** A native object with the identity its installed name was minted from, its namespace, and its owner: the table
- * identifier. Each namespace holds exactly its kinds of object: a table constraint, a law column, a declared domain,
- * which the installation names by its definition, or an object the law model names nothing for. A table constraint
+/** A table native with the identity its installed name was minted from, its namespace, and its owner: the table
+ * identifier. Each namespace holds exactly its kinds of object: a table constraint, a law column, or an object the law
+ * model names nothing for. A table constraint
  * carries the description of the law its violation reports. */
 export type NamedNative =
 	| {
@@ -212,8 +213,7 @@ export type NamedNative =
 			readonly plan: LawColumnPlan
 			readonly owner: RelationIdent
 	  }
-	| { readonly object: DomainNative; readonly namespace: "domain" }
-	| { readonly object: NativeOf<"RosterDomain" | "ReverseIndex">; readonly namespace: "unnamed" }
+	| { readonly object: NativeOf<"ReverseIndex">; readonly namespace: "unnamed" }
 
 /** A primary key's native object: a PRIMARY KEY, or a primary key WITHOUT OVERLAPS. */
 export type PrimaryNative =
@@ -250,7 +250,7 @@ type Merged =
 	  }
 	| {
 			readonly kind: "native"
-			readonly object: NativeObject
+			readonly object: TableNative
 			readonly laws: [LawId, ...Array<LawId>]
 			readonly law: TheoryLaw
 	  }
@@ -501,6 +501,18 @@ export interface LawModel {
 	 * installed constant, and installs nothing.
 	 */
 	readonly migrationLaws: ReadonlyArray<LawId>
+	/**
+	 * The containments of a lone closed-id field into its own roster's unselected id, in law order, discharged by the
+	 * roster's domain, which types the field (plan.ts rosterPlan): the domain is installed per roster whatever laws
+	 * there are, so each installs nothing.
+	 */
+	readonly rosterLaws: ReadonlyArray<LawId>
+	/**
+	 * Each declared domain's native, by its declared name, in law order: one for each domain law (analysis/theory/laws.ts
+	 * `domain`), on no table, which the installation installs a domain for by its definition (physical/ddl/domains.ts
+	 * addDomains).
+	 */
+	readonly domains: ReadonlyMap<DeclaredName, DomainNative>
 	/** The rules over queries, in law order, with the triggers that discharge them at every COMMIT. */
 	readonly rules: ReadonlyArray<RuleTrigger>
 	/** Each ordinary relation by name, with its primary key and the unique objects its natives install (uniques.ts
@@ -553,18 +565,26 @@ export const changedBy = (
 /**
  * The laws of `model`'s theory nothing of the model discharges, in law order: no native object refuses a state
  * breaking it, at the statement or at the COMMIT (`enforcedOf`: a law column or a reverse index listing it refuses
- * nothing on its own), no rule trigger judges it and no migration checks it. An installation's model, over every
+ * nothing on its own), no roster's domain or declared domain types it, no rule trigger judges it and no migration
+ * checks it. An installation's model, over every
  * write any program may make, has none: a law nothing holds accepts every state that breaks it (program/install.ts
  * installationOver).
  */
 export const undischargedLaws = (model: LawModel): ReadonlyArray<LawId> => {
-	const enforced = enforcedOf(model.natives, model.rules)
+	const enforced = enforcedOf(model.natives, model.rules, typedLaws(model))
 	const migrated = new Set(model.migrationLaws)
 	return [...model.theory.primaryKeys.map((pk) => pk.law), ...model.theory.laws].flatMap((law) => {
 		const at = enforced.get(law.id)
 		return migrated.has(law.id) || (at !== undefined && at !== "support") ? [] : [law.id]
 	})
 }
+
+/** The laws an installed type holds at every statement, by typing the columns that hold their values: each
+ * containment a roster's domain discharges, and each declared domain's. */
+const typedLaws = (model: Pick<LawModel, "rosterLaws" | "domains">): ReadonlyArray<LawId> => [
+	...model.rosterLaws,
+	...[...model.domains.values()].map((d) => d.law)
+]
 
 /**
  * The admitted patterns the host's evaluation of a write reads over the model: the field types and generated
@@ -593,8 +613,6 @@ const lawPatterns = (
 			case "ForeignKey":
 			case "PeriodForeignKey":
 			case "LawColumn":
-			case "Domain":
-			case "RosterDomain":
 			case "ReverseIndex":
 				return []
 		}
@@ -629,11 +647,10 @@ type NativeIdentity = readonly [string, ...Array<string>]
  * parts (`keyOf`): its kind and what of it the database states, each handle by its name, each column by its name (a
  * field's, or a law column's identifier), an identity by its canonical text, a lowered predicate by its expression's
  * label, which names exactly one expression, a closed side by its number among the sides the recognizer built, one per
- * content (`sideOrdinal`, plan.ts closedSidesOf), and a declared domain by its domain's name, whose base and check
- * it is.
+ * content (`sideOrdinal`, plan.ts closedSidesOf).
  */
 const nativeIdentity = (
-	object: NativeObject,
+	object: TableNative,
 	sideOrdinal: (side: CellSide<TypedLiteral>) => number
 ): NativeIdentity => {
 	switch (object.kind) {
@@ -654,15 +671,13 @@ const nativeIdentity = (
 		case "TableCheck":
 		case "ClosedCheck":
 		case "ForeignKey":
-		case "Domain":
-		case "RosterDomain":
 			return [partsKey(object, sideOrdinal)]
 	}
 }
 
 /** A native object's identity as one key of its parts (see `nativeIdentity`): every object but a key. */
 const partsKey = (
-	object: Exclude<NativeObject, { readonly kind: "PrimaryKey" | "Unique" | "WithoutOverlaps" }>,
+	object: Exclude<TableNative, { readonly kind: "PrimaryKey" | "Unique" | "WithoutOverlaps" }>,
 	sideOrdinal: (side: CellSide<TypedLiteral>) => number
 ): string => {
 	switch (object.kind) {
@@ -721,9 +736,6 @@ const partsKey = (
 				columnNames(object.targetColumns),
 				String(object.deferrable)
 			)
-		case "Domain":
-		case "RosterDomain":
-			return keyOf(object.kind, object.name)
 	}
 }
 
@@ -856,15 +868,13 @@ type Enforcement = (typeof enforcements)[number]
 
 /** When `object` refuses a state breaking a law it lists (`Enforcement`): a key, a CHECK, a domain and an immediate
  * foreign key at the statement, a deferrable foreign key at the COMMIT. */
-const enforcement = (object: NativeObject): Enforcement => {
+const enforcement = (object: TableNative): Enforcement => {
 	switch (object.kind) {
 		case "PrimaryKey":
 		case "Unique":
 		case "WithoutOverlaps":
 		case "TableCheck":
 		case "ClosedCheck":
-		case "Domain":
-		case "RosterDomain":
 			return "statement"
 		case "ForeignKey":
 		case "PeriodForeignKey":
@@ -884,7 +894,8 @@ const enforcement = (object: NativeObject): Enforcement => {
  */
 const enforcedOf = (
 	natives: ReadonlyArray<NamedNative>,
-	rules: ReadonlyArray<RuleTrigger>
+	rules: ReadonlyArray<RuleTrigger>,
+	typed: ReadonlyArray<LawId>
 ): ReadonlyMap<LawId, Enforcement> => {
 	const latest = new Map<LawId, Enforcement>()
 	const listed = (law: LawId, at: Enforcement): void => {
@@ -897,6 +908,9 @@ const enforcedOf = (
 			listed(law, at)
 		}
 	}
+	for (const law of typed) {
+		listed(law, "statement")
+	}
 	for (const r of rules) {
 		listed(r.law.id, "commit")
 	}
@@ -907,9 +921,12 @@ const enforcedOf = (
  * the statement that breaks it. */
 const immediateOf = (
 	natives: ReadonlyArray<NamedNative>,
-	rules: ReadonlyArray<RuleTrigger>
+	rules: ReadonlyArray<RuleTrigger>,
+	typed: ReadonlyArray<LawId>
 ): ReadonlySet<LawId> =>
-	new Set([...enforcedOf(natives, rules)].flatMap(([law, at]) => (at === "statement" ? [law] : [])))
+	new Set(
+		[...enforcedOf(natives, rules, typed)].flatMap(([law, at]) => (at === "statement" ? [law] : []))
+	)
 
 /** A plan's native object as the specializer materializes it: a declared row check with its predicate lowered into the
  * extension DAG over its relation's row (`ColumnLowering`), a generated CHECK with its predicate lowered there
@@ -1275,8 +1292,6 @@ class Specializer {
 					return { ...n, predicate: columns.check(n.relation, n.predicate, plan.law.loc) }
 				case "PrimaryKey":
 				case "Unique":
-				case "Domain":
-				case "RosterDomain":
 				case "ForeignKey":
 				case "WithoutOverlaps":
 				case "PeriodForeignKey":
@@ -1402,7 +1417,15 @@ class Specializer {
 			}
 		}
 		this.#refuseWideRows(natives)
-		const immediate = immediateOf(natives, rules)
+		const rosterLaws = plans.flatMap((plan) => (plan.discharge === "roster" ? [plan.law.id] : []))
+		const domains = new Map(
+			plans.flatMap((plan) =>
+				plan.discharge === "domain"
+					? [[plan.domain.name, this.#domainNative(plan.domain, plan.law.id)] as const]
+					: []
+			)
+		)
+		const immediate = immediateOf(natives, rules, typedLaws({ rosterLaws, domains }))
 		const evidence = theoryEvidence(this.theory.laws, immediate)
 		return {
 			owned: this.owned,
@@ -1418,6 +1441,8 @@ class Specializer {
 			existence: existenceConstraints(evidence.containments),
 			catalog: theoryIndex(evidence.keys, this.theory.relations),
 			migrationLaws: plans.flatMap((plan) => (plan.discharge === "migration" ? [plan.law.id] : [])),
+			rosterLaws,
+			domains,
 			rules,
 			relations: relationLaws(keyed, natives),
 			checked: this.checked,
@@ -1447,9 +1472,8 @@ class Specializer {
 	/**
 	 * Whether the model holds a planned native, decided by what the native is, so every plan of one object decides it
 	 * alike and a held object discharges every law any plan gives it. It holds every native of an ordinary relation, which
-	 * a write of it can break or a write's statements read; on every relation, each foreign key, PERIOD foreign key, CHECK
-	 * of a containment into a closed relation and roster domain, each declared domain, which the installed names type a
-	 * domain's values by, and each selection key, a law column of a field term under a selection a UNIQUE holds, with the
+	 * a write of it can break or a write's statements read; on every relation, each foreign key, PERIOD foreign key and
+	 * CHECK of a containment into a closed relation, and each selection key, a law column of a field term under a selection a UNIQUE holds, with the
 	 * UNIQUEs that hold one, which a query's probe reads (physical/ddl/names.ts selectionKeysOf); and a stored derived
 	 * relation's UNIQUE and CHECK, since the judge's upkeep writes its rows at every COMMIT that changes what it reads.
 	 * No other native: a key, a CHECK, another law column or a primary key of a relation that is neither ordinary nor a
@@ -1479,8 +1503,6 @@ class Specializer {
 				case "ForeignKey":
 				case "PeriodForeignKey":
 				case "ClosedCheck":
-				case "RosterDomain":
-				case "Domain":
 					return true
 				case "LawColumn":
 					return ordinary.has(n.column.relation.name) || selectionKey(n.column)
@@ -1750,16 +1772,21 @@ class Specializer {
 		return { filter: ext.filter(region, predicate), predicate }
 	}
 
+	/** A declared domain's native: its base and its CHECK, as the domain's typing reads them, and its law. */
+	#domainNative(domain: OwnedDeclaredDomain, law: LawId): DomainNative {
+		const info = unwrap(this.#typing.domainInfo(domain.desc, domain.loc))
+		return { law, base: info.base, check: domainCheck(info) }
+	}
+
 	#materialize(
 		n: PlacedNative,
 		plan: LawPlan,
 		deferred: Deferral,
 		renamed: (e: ScalarExpr) => ScalarExpr
-	): NativeObject {
+	): TableNative {
 		const lawIds: NonEmptyReadonlyArray<LawId> = [plan.law.id]
 		switch (n.kind) {
 			case "PrimaryKey":
-			case "RosterDomain":
 				return { ...n, lawIds }
 			case "WithoutOverlaps":
 				return {
@@ -1816,16 +1843,6 @@ class Specializer {
 					columns: mapNonEmpty(n.columns, (c) => this.#column(c)),
 					lawIds
 				}
-			case "Domain": {
-				const info = unwrap(this.#typing.domainInfo(n.domain.desc, n.domain.loc))
-				return {
-					kind: "Domain",
-					name: n.domain.name,
-					base: info.base,
-					check: domainCheck(info),
-					lawIds
-				}
-			}
 			case "TableCheck":
 				return {
 					kind: "TableCheck",
@@ -1903,7 +1920,7 @@ class Specializer {
 
 	/** The installed identifier of one native object, minted at the naming door (see `compileLaws`). `reported` is the
 	 * identity of the law it reports, its first: the law of the plan that first built it, `described`. */
-	#name(object: NativeObject, reported: Identity<"law">, described: RecordedLaw): NamedNative {
+	#name(object: TableNative, reported: Identity<"law">, described: RecordedLaw): NamedNative {
 		const constraint = (
 			on: NativeOf<ConstraintNativeKind>,
 			named: Identity<
@@ -1978,9 +1995,6 @@ class Specializer {
 				const { named, plan } = this.#planned(object.relation, object.column)
 				return { object, named, plan, namespace: "column", owner: object.relation.ident }
 			}
-			case "Domain":
-				return { object, namespace: "domain" }
-			case "RosterDomain":
 			case "ReverseIndex":
 				return { object, namespace: "unnamed" }
 		}

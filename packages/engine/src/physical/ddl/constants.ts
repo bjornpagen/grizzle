@@ -1128,8 +1128,8 @@ const int = (value: number): Expr => lit.int(value, types.integer)
 
 /**
  * The scalar expressions the installation lowers into its tables and domains from `model`, the roots of each: every
- * stored relation's generated field, and its law model's natives' (a table's CHECK, a law column's term and guard, a
- * closed check's guards, a declared domain's predicate). What a set literal or cast among them names (setRosters) and
+ * stored relation's generated field, its law model's table natives' (a table's CHECK, a law column's term and guard, a
+ * closed check's guards), and each declared domain's predicate. What a set literal or cast among them names (setRosters) and
  * the library functions they call (physical/ddl/library.ts libraryCalls) are installed for them.
  */
 export const persistentExprs = (model: LawModel): ReadonlyArray<ScalarExpr> => {
@@ -1158,19 +1158,18 @@ export const persistentExprs = (model: LawModel): ReadonlyArray<ScalarExpr> => {
 					o.guard.map((g) => g.predicate)
 				)
 				continue
-			case "Domain":
-				if (o.check.kind === "predicate" || o.check.kind === "both") {
-					roots.push(unwrap(predicateTree(o.check.predicate)))
-				}
-				continue
 			case "PrimaryKey":
 			case "Unique":
-			case "RosterDomain":
 			case "ForeignKey":
 			case "WithoutOverlaps":
 			case "PeriodForeignKey":
 			case "ReverseIndex":
 				continue
+		}
+	}
+	for (const { check } of model.domains.values()) {
+		if (check.kind === "predicate" || check.kind === "both") {
+			roots.push(unwrap(predicateTree(check.predicate)))
 		}
 	}
 	return roots

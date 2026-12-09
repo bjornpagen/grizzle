@@ -627,11 +627,7 @@ const domainSources = (
 	outside: OutsideDomains
 ): ReadonlyMap<DeclaredName, DomainSource> =>
 	new Map([
-		...model.natives.flatMap((n) =>
-			n.namespace === "domain"
-				? [[n.object.name, { base: n.object.base, check: n.object.check }] as const]
-				: []
-		),
+		...[...model.domains].map(([name, d]) => [name, { base: d.base, check: d.check }] as const),
 		...[...outside.context, ...outside.params].map(
 			(c: OutsideDomain) => [c.name, { base: c.domain.base, check: c.check }] as const
 		)

@@ -18,7 +18,7 @@ import {
 	type DomainCheck,
 	type LawField,
 	type NativeColumn,
-	type NativeObject
+	type TableNative
 } from "#compiler/ir/law.ts"
 import { baseOf, type RegexRef, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
@@ -28,7 +28,7 @@ import { type EvalEnv, evaluate } from "#test/support/oracle/evaluate/catalog.ts
 import { patternMember } from "#test/support/oracle/reference/evaluate.ts"
 
 /** The kind of a native object of a law: its constraint, index, trigger or domain constraint. */
-export type NativeKind = NativeObject["kind"]
+export type NativeKind = TableNative["kind"]
 
 /**
  * A host model of the native constraints grizzle installs, read from the law model's native objects (the IR of what the
@@ -282,31 +282,27 @@ export const nativeInstallation = (
 				generatedColumns.set(relation, of)
 				return Option.none()
 			}
-			case "domain": {
-				const o = n.object
-				if (o.check.kind !== "unchecked") {
-					constraints.push({
-						kind: "Domain",
-						name: o.name,
-						owner: o.name,
-						laws: o.lawIds,
-						timing: "immediate",
-						domain: o.name,
-						check: o.check
-					})
-				}
-				return Option.none()
-			}
 			case "unnamed":
-				return n.object.kind === "ReverseIndex"
-					? Option.none()
-					: Option.some({ kind: "native", native: n.object.kind })
+				return Option.none()
 		}
 	}
 	for (const n of model.natives) {
 		const refused = place(n)
 		if (Option.isSome(refused)) {
 			return Result.fail(refused.value)
+		}
+	}
+	for (const [name, { law, check }] of model.domains) {
+		if (check.kind !== "unchecked") {
+			constraints.push({
+				kind: "Domain",
+				name,
+				owner: name,
+				laws: [law],
+				timing: "immediate",
+				domain: name,
+				check
+			})
 		}
 	}
 	const relations = new Map<string, RelationOf>(

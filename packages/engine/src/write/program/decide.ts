@@ -1059,14 +1059,7 @@ export const lawChecksOf = (
 		}
 		return levels(range.endpoint).flatMap((level): ReadonlyArray<LawCheckData> => {
 			const { domain } = level
-			const law =
-				domain === undefined
-					? undefined
-					: laws.natives
-							.flatMap((n) =>
-								n.namespace === "domain" && n.object.name === domain.name ? n.object.lawIds : []
-							)
-							.at(0)
+			const law = domain === undefined ? undefined : laws.domains.get(domain.name)?.law
 			return domain === undefined || law === undefined
 				? []
 				: [

@@ -46,7 +46,7 @@ import {
 
 import { type Codebook, codeOf, firstCodebook } from "#compiler/ir/codes.ts"
 import { headNameOf, headsOf } from "#compiler/ir/instant.ts"
-import { type NativeColumn, type NativeObject, type NativeOf } from "#compiler/ir/law.ts"
+import { type NativeColumn, type TableNative, type NativeOf } from "#compiler/ir/law.ts"
 import { installedSpellings } from "#compiler/ir/pattern.ts"
 import { fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
 import {
@@ -508,7 +508,7 @@ export const foreignKeyColumns = (o: ForeignKeyObject): ForeignKeyColumns => {
  * names it, a field by its name and a law column by its identifier (indexedName).
  */
 const constraintsOf = (
-	object: NativeObject,
+	object: TableNative,
 	ident: ConstraintName
 ): ReadonlyArray<NamedConstraint> => {
 	const named = (
@@ -543,8 +543,6 @@ const constraintsOf = (
 				Arr.map(object.pairs, (pair) => indexedName(pair.source))
 			)
 		case "TableCheck":
-		case "Domain":
-		case "RosterDomain":
 		case "LawColumn":
 		case "ReverseIndex":
 			return []
@@ -829,17 +827,15 @@ const lawNamesOver = (
 					`the test names the domain ${name}, which ${model.owned.name} does not declare: ${Arr.join(Rec.keys(model.owned.domains), ", ")}`
 				)
 			}
-			const native = single(
-				Arr.flatMap(model.natives, (n) =>
-					n.namespace === "domain" && n.object.name === name ? [n] : []
-				),
-				(count) => `the test names the domain ${name}, which ${count} natives install`
-			)
+			const native = model.domains.get(owned.name)
+			if (native === undefined) {
+				throw new Error(`the test names the domain ${name}, which no native installs`)
+			}
 			/** The domain its definition's digest names (physical/ddl/names.ts domainNamed), shared by domains of one
 			 * definition, and its CHECK. */
 			const named = domainNamed(owned.name)
 			const domain: DomainName = identifierOf(named)
-			switch (native.object.check.kind) {
+			switch (native.check.kind) {
 				case "pattern":
 				case "predicate":
 				case "both":
@@ -847,10 +843,10 @@ const lawNamesOver = (
 						kind: "checked",
 						domain,
 						constraint: identifierOf(identity.domainCheck(named)),
-						law: native.object.lawIds[0]
+						law: native.law
 					}
 				case "unchecked":
-					return { kind: "brand", domain, law: native.object.lawIds[0] }
+					return { kind: "brand", domain, law: native.law }
 			}
 		}
 	}

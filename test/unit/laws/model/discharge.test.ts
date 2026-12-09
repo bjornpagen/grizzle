@@ -355,7 +355,14 @@ export const aLawColumnAndAReverseIndexDischargeNoLawOnTheirOwn = property.exhau
 					}
 				}
 				assert.deepEqual(
-					undischargedLaws({ ...model, natives: support, rules: [], migrationLaws: [] }),
+					undischargedLaws({
+						...model,
+						natives: support,
+						rules: [],
+						migrationLaws: [],
+						rosterLaws: [],
+						domains: new Map()
+					}),
 					[
 						...Arr.map(model.theory.primaryKeys, (pk) => pk.law.id),
 						...Arr.map(model.theory.laws, (law) => law.id)

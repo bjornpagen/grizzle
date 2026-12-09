@@ -81,10 +81,11 @@ export const aSchemaThatStatesNoLawCompilesRostersAndClosedRelationsToNaturalsLa
 						[{ domain: "natural", uses: 0 }],
 						"the one law is natural's domain, which no column of the schema stores"
 					)
-					assert.deepEqual(
-						Arr.map(m.natives, (n) => n.namespace),
-						["domain"],
-						"the one native object is natural's domain"
+					assert.equal(m.natives.length, 0, "no table native")
+					assert.equal(m.domains.size, 1, "one domain native")
+					assert.ok(
+						Arr.some([...m.domains.keys()], (name) => name === "natural"),
+						"the one native is natural's domain"
 					)
 					assert.deepEqual([m.constraints, m.migrationLaws], [[], []])
 					const owned = owning(desc)

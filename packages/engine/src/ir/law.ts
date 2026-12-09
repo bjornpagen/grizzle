@@ -9,7 +9,7 @@ import { nominal } from "#compiler/core/brand.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
 import type { FamilyName } from "#compiler/core/causes.ts"
 import type { IdentityDigest } from "#compiler/core/fingerprint.ts"
-import type { DeclaredName, Identity, IndexMethod, HeldName } from "#compiler/core/identity.ts"
+import type { DeclaredName, Identity, IndexMethod } from "#compiler/core/identity.ts"
 import type { ColumnIdent, LawId, RelationIdent, StoredRelationName } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { IndexOpclass } from "#compiler/core/opclass.ts"
@@ -500,7 +500,7 @@ export interface LawSource {
  * Every law means a violation query that must be empty (rel.ts Forbid, laws/model/violations.ts); the public
  * constructors produce its recognized shapes. A NormalizedLaw records one recognized obligation with its source
  * identity, and the law model lowers it to native objects alone, each listing the laws it discharges
- * (NativeObject.lawIds): keys, foreign keys, table CHECKs, domains and a family's drawn columns, which PostgreSQL
+ * (TableNative.lawIds, DomainNative.law): keys, foreign keys, table CHECKs, domains and a family's drawn columns, which PostgreSQL
  * enforces on every statement or at commit. A law over closed relations alone is checked once, by its violation
  * query, in the migration that installs it.
  */
@@ -882,8 +882,9 @@ export type Drawn =
 	  }
 
 /**
- * Native objects: laws the database enforces itself. A native body is what the object is; the object records every
- * law it discharges besides.
+ * Table natives: laws the database enforces itself on a table, each on its `relation`. A native body is what the
+ * object is; the object records every law it discharges besides. A declared domain's native is on no table
+ * (`DomainNative`).
  */
 type NativeBody =
 	| {
@@ -901,30 +902,10 @@ type NativeBody =
 			readonly columns: NonEmptyReadonlyArray<NativeColumn>
 	  }
 	| {
-			/**
-			 * A declared domain, one native for each, by its declared name: the installation names the domain it creates
-			 * by its definition (physical/ddl/names.ts InstallNames.domainNamed), which domains of one definition share,
-			 * so the native holds the declared name and never the installed one.
-			 */
-			readonly kind: "Domain"
-			readonly name: DeclaredName
-			readonly base: ScalarType
-			readonly check: DomainCheck
-	  }
-	| {
 			readonly kind: "TableCheck"
 			readonly relation: TheoryTable
 			readonly check: TableCheckOrigin
 			readonly predicate: ScalarExpr
-	  }
-	| {
-			/**
-			 * The containments into a roster that its domain discharges by typing the field: the domain is installed per
-			 * roster whatever laws there are, so this native installs nothing and carries the laws for the evidence
-			 * catalog alone.
-			 */
-			readonly kind: "RosterDomain"
-			readonly name: HeldName
 	  }
 	| {
 			/**
@@ -1041,12 +1022,21 @@ export type RangeKeySpec =
 			readonly named: Identity<"key">
 	  }
 
-export type NativeObject = { readonly lawIds: NonEmptyReadonlyArray<LawId> } & NativeBody
+export type TableNative = { readonly lawIds: NonEmptyReadonlyArray<LawId> } & NativeBody
 
-/** A declared domain native. */
-export type DomainNative = Extract<NativeObject, { readonly kind: "Domain" }>
+/**
+ * A declared domain's native, one for each, by its declared name (laws/model/model.ts LawModel.domains): the one law it
+ * discharges, the domain's, its base and its CHECK. The installation names the domain it creates by its definition
+ * (physical/ddl/names.ts InstallNames.domainNamed), which domains of one definition share, so the native names no
+ * installed object.
+ */
+export interface DomainNative {
+	readonly law: LawId
+	readonly base: ScalarType
+	readonly check: DomainCheck
+}
 
-export type NativeOf<K extends NativeObject["kind"]> = Extract<NativeObject, { readonly kind: K }>
+export type NativeOf<K extends TableNative["kind"]> = Extract<TableNative, { readonly kind: K }>
 
 /**
  * The CHECK a declared domain carries, <name>__check: none, for a brand-only domain over an unrefined base; membership

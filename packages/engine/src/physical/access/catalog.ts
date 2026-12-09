@@ -277,7 +277,7 @@ const lawCatalogOf = (
 			continue
 		}
 		/** Its fields, by their installed names, and the law columns its laws add, each by its identifier, its
-		 * installed name, typed by the field whose values it holds (ir/law.ts NativeObject `LawColumn`): a family's
+		 * installed name, typed by the field whose values it holds (ir/law.ts TableNative `LawColumn`): a family's
 		 * index, successor and predecessor, a selected side's term, which every binding reads as it reads a field. */
 		const columns = new Map<string, BindColumn>([
 			...r.fields.map(

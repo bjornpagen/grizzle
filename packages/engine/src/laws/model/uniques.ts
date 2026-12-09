@@ -128,7 +128,7 @@ export const keyWitness = (k: PrimaryKeyObject): NonEmptyReadonlyArray<LawField>
 	k.kind === "range" ? appendNonEmpty(k.equal, k.range) : k.equal
 
 /** Every field a unique object reads: those it compares and, for a guarded one, those its guards read, since a row's
- * value there moves it into or out of the object. None of these objects is ever deferrable (`NativeObject`). */
+ * value there moves it into or out of the object. None of these objects is ever deferrable (`TableNative`). */
 export const readFields = (u: UniqueObject): ReadonlyArray<LawField> => {
 	switch (u.kind) {
 		case "key":
