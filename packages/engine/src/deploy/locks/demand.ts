@@ -1737,6 +1737,14 @@ class Locks {
 	}
 
 	/**
+	 * A table whose Phase 3 computes a value for every row, or rewrites them (PhaseThree): its row type and its array type
+	 * locked, as ATRewriteTables locks them before it reads a row (find_composite_type_dependencies).
+	 */
+	computed(table: ObjectName): void {
+		this.add([typeOf(table), target("arrayType", named(table))])
+	}
+
+	/**
 	 * A table rewritten: its rows copied into a transient table that takes its storage (transient), each column of which
 	 * is made of its column's type as it is after the statement (column), its own row type and array type locked, every
 	 * index rebuilt, and its TOAST relations made again: the transient's, made by its live columns, which the table takes
@@ -1746,7 +1754,8 @@ class Locks {
 	rewrite(table: ObjectName): void {
 		const key = named(table)
 		this.transient(`rewrite of ${key}`)
-		this.add([typeOf(table), target("arrayType", key), namespace(table.schema)])
+		this.computed(table)
+		this.add([namespace(table.schema)])
 		this.dropped(this.#toastHeld(key))
 		const toast = relationToast(this.#catalog, key)
 		this.#catalog.toast.set(key, { ...toast, held: rewrittenToast[toast.held] })
@@ -2098,15 +2107,20 @@ class Locks {
 }
 
 /**
- * An ALTER TABLE subcommand's locks beyond its table's (lockStatement's alterTable). A column added locks neither the
- * table's row type nor its array type, which the added attribute changes in pg_attribute alone, and its table's TOAST
- * relations where it makes them, which its facts tell (Locks learn).
+ * What an ALTER TABLE's Phase 3 does to its table (tablecmds.c ATRewriteTables): nothing (`keeps`); compute a new
+ * column's value, a default or a generation, for every row (`computes`, the table's newvals), which locks the table's
+ * row type and the types over it, its array type among them (find_composite_type_dependencies), though the rows stay
+ * where they are; or rewrite every row into a new heap (`rewrites`, Locks rewrite), which locks them too.
  */
-const alterationLocks = (
-	locks: Locks,
-	table: ObjectName,
-	a: AlterTableAction
-): "rewrites" | "keeps" => {
+type PhaseThree = "keeps" | "computes" | "rewrites"
+
+/**
+ * An ALTER TABLE subcommand's locks beyond its table's (lockStatement's alterTable), and what its Phase 3 does
+ * (PhaseThree). A column added with no value to compute locks neither the table's row type nor its array type, which
+ * the added attribute changes in pg_attribute alone, and its table's TOAST relations where it makes them, which its
+ * facts tell (Locks learn); one added with a default computes its value, which locks both (ATExecAddColumn's newvals).
+ */
+const alterationLocks = (locks: Locks, table: ObjectName, a: AlterTableAction): PhaseThree => {
 	const key = named(table)
 	switch (a.kind) {
 		case "addColumn":
@@ -2130,13 +2144,13 @@ const alterationLocks = (
 			locks.column(a.column.type)
 			locks.typmodCast(a.column.type)
 			locks.add(toastedCatalog("pg_attrdef"))
-			return locks.domainChecked(a.column.type) ? "rewrites" : "keeps"
+			return locks.domainChecked(a.column.type) ? "rewrites" : "computes"
 		case "addColumnDefault":
 			locks.column(a.column.type)
 			locks.typmodCast(a.column.type)
 			locks.names(exprNames([a.default]), "stored")
 			locks.add(toastedCatalog("pg_attrdef"))
-			return locks.domainChecked(a.column.type) ? "rewrites" : "keeps"
+			return locks.domainChecked(a.column.type) ? "rewrites" : "computes"
 		case "setNotNull":
 		case "enableRowSecurity":
 		case "disableRowSecurity":
@@ -2253,12 +2267,11 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 		}
 		case "alterTable": {
 			locks.add([relation(s.table)])
-			let rewrites = false
-			for (const a of s.actions) {
-				rewrites = alterationLocks(locks, s.table, a) === "rewrites" || rewrites
-			}
-			if (rewrites) {
+			const phases = new Set(s.actions.map((a) => alterationLocks(locks, s.table, a)))
+			if (phases.has("rewrites")) {
 				locks.rewrite(s.table)
+			} else if (phases.has("computes")) {
+				locks.computed(s.table)
 			}
 			return
 		}

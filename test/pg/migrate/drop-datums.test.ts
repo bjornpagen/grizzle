@@ -32,7 +32,7 @@ import {
 	type DropKind,
 	dropKinds,
 	droppedTargets,
-	dropOf,
+	dropsOf,
 	printed,
 	setupOf,
 	statedTargets
@@ -86,7 +86,7 @@ export const aDropOfAnOutOfLineDatumHoldsWhatTheLockModelCounts = property.exhau
 						ran
 					)
 					yield* m.transaction(Arr.map(printed(createsOf(kind, schema), role), fileStatement))
-					yield* m.transaction(Arr.map(printed([dropOf(kind, schema)], role), fileStatement))
+					yield* m.transaction(Arr.map(printed(dropsOf(kind, schema), role), fileStatement))
 					const [, probed] = ran
 					assert.ok(probed !== undefined, "the drop's transaction is probed")
 					const diff = lockDifference(probed.names, probed.before, statedTargets(kind, schema))
@@ -109,6 +109,14 @@ export const aDropOfAnOutOfLineDatumHoldsWhatTheLockModelCounts = property.exhau
 		box: "each kind of catalog row a drop deletes whose datum is stored out of line",
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/deploy/locks/demand.ts",
+				original:
+					'\t\t\tlocks.names(exprNames([a.default]), "stored")\n\t\t\tlocks.add(toastedCatalog("pg_attrdef"))\n\t\t\treturn locks.domainChecked(a.column.type) ? "rewrites" : "computes"',
+				replacement:
+					'\t\t\tlocks.names(exprNames([a.default]), "stored")\n\t\t\tlocks.add(toastedCatalog("pg_attrdef"))\n\t\t\treturn locks.domainChecked(a.column.type) ? "rewrites" : "keeps"',
+				why: "A column added with a default counted as keeping its table, as the lock model did before: the default's value computed for every row locks the table's row type and array type (ATRewriteTables, find_composite_type_dependencies), which the count leaves out, so a migration adding a defaulted column under-counts its locks."
+			},
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
 				original: '\t\t\tlocks.add(deletedDatum("pg_proc"))\n',
@@ -200,7 +208,7 @@ export const aDropHoldsNoMoreObjectsThanTheLockModelCountsForIt = property.exhau
 							fileStatement
 						)
 					)
-					yield* m.transaction(Arr.map(printed([dropOf(kind, schema)], role), fileStatement))
+					yield* m.transaction(Arr.map(printed(dropsOf(kind, schema), role), fileStatement))
 					const [, probed] = ran
 					assert.ok(probed !== undefined, "the drop's transaction is probed")
 					const held = heldByTheDrop(probed)

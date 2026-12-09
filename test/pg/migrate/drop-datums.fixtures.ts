@@ -1,5 +1,6 @@
 /** What drop-datums.test.ts reads: each kind of object whose catalog row a drop deletes, its creates and its drop. */
 
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { Array as Arr, String as Str } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { actionOf, type Draft } from "#compiler/deploy/diff/plan.ts"
@@ -27,9 +28,10 @@ import { printStatement } from "#compiler/sql/print.ts"
 /**
  * The objects whose catalog row holds a body, a rule or an expression its create may store out of line, each a kind
  * deploy/locks/demand.ts deletedDatum reads at its drop: a function's pg_proc row, a view's pg_rewrite row, a CHECK's
- * pg_constraint row, a column default's pg_attrdef row and a policy's pg_policy row.
+ * pg_constraint row, a column default's pg_attrdef row, a stored generated column's pg_attrdef row, which its column's
+ * drop deletes, and a policy's pg_policy row.
  */
-export const datumKinds = ["function", "view", "check", "default", "policy"] as const
+export const datumKinds = ["function", "view", "check", "default", "generated", "policy"] as const
 export type DatumKind = (typeof datumKinds)[number]
 
 /**
@@ -106,6 +108,21 @@ export const createsOf = (kind: DropKind, schema: string): ReadonlyArray<WholeSt
 		secondary: []
 	}
 	switch (kind) {
+		case "generated":
+			return [
+				{
+					...t,
+					columns: [
+						textColumn("c"),
+						{
+							name: "g",
+							type: types.boolean,
+							collation: undefined,
+							generated: { kind: "stored", expr: apart(tableCol("c")) }
+						}
+					]
+				}
+			]
 		case "function":
 			return [
 				t,
@@ -156,25 +173,7 @@ export const createsOf = (kind: DropKind, schema: string): ReadonlyArray<WholeSt
 				}
 			]
 		case "default":
-			return [
-				t,
-				{
-					kind: "alterTable",
-					table: n.table,
-					actions: [
-						{
-							kind: "addColumnDefault",
-							column: {
-								name: "d",
-								type: types.boolean,
-								collation: undefined,
-								generated: undefined
-							},
-							default: apart(lit.text("", types.text))
-						}
-					]
-				}
-			]
+			return [t]
 		case "constraintTrigger":
 			return [
 				t,
@@ -209,8 +208,42 @@ export const createsOf = (kind: DropKind, schema: string): ReadonlyArray<WholeSt
 	}
 }
 
-/** The drop of the object of `kind` in `schema`: the statement whose transaction the case probes. */
-export const dropOf = (kind: DropKind, schema: string): WholeStatement => {
+/** The column the case of a default adds with its default and drops its default from. */
+const defaultedColumn: ColumnDef = {
+	name: "d",
+	type: types.boolean,
+	collation: undefined,
+	generated: undefined
+}
+
+/**
+ * The drop of the object of `kind` in `schema`, the statements whose transaction the case probes: the drop alone, but
+ * a default's, which no installation holds (a recorded table holds no default), the column added with its default in
+ * the same transaction before its drop, as a migration that adds and drops one runs them.
+ */
+export const dropsOf = (kind: DropKind, schema: string): NonEmptyReadonlyArray<SqlStatement> => {
+	const n = namesIn(schema)
+	if (kind === "default") {
+		return [
+			{
+				kind: "alterTable",
+				table: n.table,
+				actions: [
+					{
+						kind: "addColumnDefault",
+						column: defaultedColumn,
+						default: apart(lit.text("", types.text))
+					}
+				]
+			},
+			{ kind: "alterTable", table: n.table, actions: [{ kind: "dropDefault", column: "d" }] }
+		]
+	}
+	return [dropOf(kind, schema)]
+}
+
+/** The drop of an object an installation holds, of `kind` in `schema` (dropsOf). */
+const dropOf = (kind: Exclude<DropKind, "default">, schema: string): SqlStatement => {
 	const n = namesIn(schema)
 	switch (kind) {
 		case "function":
@@ -223,8 +256,8 @@ export const dropOf = (kind: DropKind, schema: string): WholeStatement => {
 				table: n.table,
 				actions: [{ kind: "dropConstraint", name: "t_long" }]
 			}
-		case "default":
-			return { kind: "alterTable", table: n.table, actions: [{ kind: "dropDefault", column: "d" }] }
+		case "generated":
+			return { kind: "alterTable", table: n.table, actions: [{ kind: "dropColumn", column: "g" }] }
 		case "policy":
 			return { kind: "dropPolicy", name: "t_long", table: n.table }
 		case "constraintTrigger":
@@ -255,7 +288,7 @@ export const printed = (
  * migration from it counts its files (migrationCatalog over the previous snapshot's recorded statements).
  */
 export const statedTargets = (kind: DropKind, schema: string): ReadonlyArray<string> =>
-	statedOf(kind, schema, [actionOf(dropOf(kind, schema))])
+	statedOf(kind, schema, Arr.map(dropsOf(kind, schema), actionOf))
 
 /**
  * What the lock model states the drop's own statement holds: its file's targets (statedTargets) but those a file of no
