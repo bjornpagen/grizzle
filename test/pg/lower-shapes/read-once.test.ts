@@ -33,7 +33,7 @@
  *   does this property kill the region's chain from a set derived once: without it these reads' SQL does not change, no
  *   region of theirs being past the collapse limit (each state's plans measured on a cluster of our own).
  */
-import { property } from "@bjornpagen/testing/property"
+import { property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
 	type ReadOnceFeature,
@@ -93,8 +93,24 @@ export const aWorkloadReadDerivesEachDerivedRelationOncePerStatementSoNoScanRead
 			name: "the host's count of every term's current packages and items and of every current package's terms, and bound: every scan either read runs more than once, of a stored relation or of a CTE it derived, reads fewer rows a run than the packages stored, at two sizes, in each pg_class state, a parallel scan's processes one run"
 		},
 		budget: { floor: 5, steered: 200 },
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/lower-shapes/read-once.test.ts#aWorkloadReadDerivesEachDerivedRelationOncePerStatementSoNoScanReadsEveryPackageForEachRowItJoins:7f.0:0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					'the read of the terms joins nine items at one level, past join_collapse_limit, so its first eight are a problem of their own leading the ninth; PostgreSQL\'s generated advice unrolls an outer-deep join whatever its problems (pgpa_join.c pgpa_unroll_join), JOIN_ORDER("DOC"@r37 r39@r37 … r53@r37), where grizzle carried JOIN_ORDER(("DOC"@r37 … r51@r37) r53@r37), a join order PostgreSQL did not plan (the plan laws)',
+				since: "2026-12-09"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/advice.ts",
+				original:
+					'\t\ttree.first.kind === "item" ? at(tree.first.item) : treeOrder(tree.first.tree, at),\n',
+				replacement: "\t\torderText(tree.first, at),\n",
+				why: "A problem leading the next is parenthesized in the join order: the read of the terms, nine items at one level, carries JOIN_ORDER((DOC … r51) r53), which PostgreSQL's generated advice, outer-deep, never states."
+			},
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 				original: '\t\t\t? { kind: "perKey" }\n\t\t\t: { kind: "whole" }\n',

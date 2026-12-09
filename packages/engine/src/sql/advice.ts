@@ -14,9 +14,9 @@
  *
  * The atoms, per level the plan holds, in order:
  * - `JOIN_ORDER(…)` where the level joins two items or more: its join tree (sql/plan.ts JoinMember), each join's
- *   members in order, the first driving, a member joining several items its own order in parentheses, a problem past
- *   PostgreSQL's join_collapse_limit, `JOIN_ORDER((t1 … t8) t9 …)`, and a group of items built before it joins,
- *   `JOIN_ORDER(t1 (t2 t3))`, alike (`treeOrder`);
+ *   members in order, the first driving, a joined member joining several items its own order in parentheses,
+ *   `JOIN_ORDER(t1 (t2 t3))`, and a first member joining several, a problem past PostgreSQL's join_collapse_limit
+ *   leading the next among them, unrolled outer-deep into the order, `JOIN_ORDER(t1 … t8 t9 …)` (`treeOrder`);
  * - for each member after a join's first, the method that puts it on the inner side: `NESTED_LOOP_PLAIN(t)`, a probe's,
  *   a LATERAL item's, a group's holding one and a cross product's, read again per row before it, `NESTED_LOOP_MEMOIZE(t)`,
  *   a LATERAL item's read once a distinct value of what it reads of the items before it, or `HASH_JOIN(t)`, a set
@@ -178,16 +178,23 @@ const noGather = (
 ): ReadonlyArray<string> =>
 	level.parallelism === "parallel" && gathers(item.scan) ? [`NO_GATHER(${at})`] : []
 
-/** A join member's text in a join order: an item's target, a tree its own order in parentheses (pgpa_output.c
+/** A joined member's text in a join order: an item's target, a tree its own order in parentheses (pgpa_output.c
  * pgpa_output_join_member). */
 const orderText = (
 	member: JoinMember<IndexRef>,
 	at: (item: PlanItem<IndexRef>) => string
 ): string => (member.kind === "item" ? at(member.item) : `(${treeOrder(member.tree, at)})`)
 
-/** A tree's members in join order, each its `orderText`. */
+/**
+ * A tree's members in join order, outer-deep as PostgreSQL unrolls a join (pgpa_join.c pgpa_unroll_join): its first
+ * member's own order where that is a tree, a problem past join_collapse_limit leading the next, joined to nothing
+ * apart, unrolled into it with no parentheses; then each joined member's `orderText`.
+ */
 const treeOrder = (tree: JoinTree<IndexRef>, at: (item: PlanItem<IndexRef>) => string): string =>
-	[tree.first, ...tree.joined.map((j) => j.member)].map((m) => orderText(m, at)).join(" ")
+	[
+		tree.first.kind === "item" ? at(tree.first.item) : treeOrder(tree.first.tree, at),
+		...tree.joined.map((j) => orderText(j.member, at))
+	].join(" ")
 
 /**
  * A tree's method atoms: each joined member's, the method that puts it on the inner side, named as an item's target or,
