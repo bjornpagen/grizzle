@@ -443,6 +443,7 @@ const validationPlan: ReadPlan<IndexRef> = {
 		{
 			kind: "joins",
 			name: { kind: "top" },
+			parallelism: "parallel",
 			problem: {
 				kind: "tree",
 				tree: {

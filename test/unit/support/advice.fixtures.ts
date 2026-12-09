@@ -300,7 +300,7 @@ const lookupPlan: unknown = [
 			]
 		},
 		"Supplied Plan Advice":
-			"INDEX_SCAN(n public.node_pkey) /* matched */\nJOIN_ORDER(n u) /* matched */\nNESTED_LOOP_PLAIN(u) /* matched */\nNO_GATHER(n) /* matched */\nNO_GATHER(u) /* matched */\n",
+			"INDEX_SCAN(n public.node_pkey) /* matched */\nJOIN_ORDER(n u) /* matched */\nNESTED_LOOP_PLAIN(u) /* matched */\nNO_GATHER(n) /* matched */\n",
 		"Generated Plan Advice":
 			"JOIN_ORDER(n u)\nNESTED_LOOP_PLAIN(u)\nINDEX_SCAN(n public.node_pkey)\nNO_GATHER(n u)",
 		"Range Table": [
@@ -795,8 +795,8 @@ const resultPlan: unknown = [
 	}
 ]
 
-/** a DELETE whose target is read by the tuple id a probe found (PostgreSQL 19.0, EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON)). */
-const tidPlan: unknown = [
+/** a DELETE whose target is read by the tuple id a probe found (PostgreSQL 19.0, EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON)), its feedback on the advice `supplied` printed. */
+const tidPlanUnder = (supplied: string): unknown => [
 	{
 		Plan: {
 			"Node Type": "ModifyTable",
@@ -863,8 +863,7 @@ const tidPlan: unknown = [
 				}
 			]
 		},
-		"Supplied Plan Advice":
-			"INDEX_SCAN(r10@r8 public.node_pkey) /* matched */\nTID_SCAN(r9) /* matched */\nJOIN_ORDER(r7 r8 r9) /* matched */\nNESTED_LOOP_PLAIN(r8) /* matched */\nNESTED_LOOP_PLAIN(r9) /* matched */\nNO_GATHER(r7) /* matched */\nNO_GATHER(r8) /* matched */\nNO_GATHER(r9) /* matched */\nNO_GATHER(r10@r8) /* matched */\n",
+		"Supplied Plan Advice": supplied,
 		"Generated Plan Advice":
 			"JOIN_ORDER(r7 r8 r9)\nNESTED_LOOP_PLAIN(r8 r9)\nINDEX_SCAN(r10@r8 public.node_pkey)\nTID_SCAN(r9)\nNO_GATHER(r9 r7 r8 r10@r8)",
 		"Range Table": [
@@ -876,6 +875,17 @@ const tidPlan: unknown = [
 		]
 	}
 ]
+
+const tidSupplied =
+	"INDEX_SCAN(r10@r8 public.node_pkey) /* matched */\nTID_SCAN(r9) /* matched */\nJOIN_ORDER(r7 r8 r9) /* matched */\nNESTED_LOOP_PLAIN(r8) /* matched */\nNESTED_LOOP_PLAIN(r9) /* matched */\n"
+
+/** The DELETE's plan under its advice. */
+const tidPlan = tidPlanUnder(tidSupplied)
+
+/** The DELETE's plan under its advice and a NO_GATHER of each of its relations, a choice no partial path gives PostgreSQL. */
+const unchosenPlan = tidPlanUnder(
+	`${tidSupplied}NO_GATHER(r7) /* matched */\nNO_GATHER(r8) /* matched */\nNO_GATHER(r9) /* matched */\nNO_GATHER(r10@r8) /* matched */\n`
+)
 
 /** a statement planned under no advice (PostgreSQL 19.0, EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON)). */
 const unadvisedPlan: unknown = [
@@ -1020,7 +1030,7 @@ const dummyPlan: unknown = [
 			]
 		},
 		"Supplied Plan Advice":
-			'SEQ_SCAN("BOOL"@r1) /* matched */\nJOIN_ORDER("BOOL"@r1 r4@r1) /* matched */\nNESTED_LOOP_PLAIN(r4@r1) /* matched */\nNO_GATHER("BOOL"@r1) /* matched */\nNO_GATHER(r4@r1) /* matched */\nNO_GATHER(r10) /* matched */\n',
+			'SEQ_SCAN("BOOL"@r1) /* matched */\nJOIN_ORDER("BOOL"@r1 r4@r1) /* matched */\nNESTED_LOOP_PLAIN(r4@r1) /* matched */\nNO_GATHER("BOOL"@r1) /* matched */\nNO_GATHER(r4@r1) /* matched */\n',
 		"Generated Plan Advice":
 			'JOIN_ORDER("BOOL"@r1 r4@r1)\nNESTED_LOOP_PLAIN(r4@r1)\nSEQ_SCAN("BOOL"@r1)\nNO_GATHER(r10 r4@r1 "BOOL"@r1 r6@r4 "BOOL"@r4)',
 		"Range Table": [
@@ -1222,6 +1232,8 @@ const emptiedPlan: unknown = [
  * - `result`: a FROM-less EXISTS over a probe: NO_GATHER of `"*RESULT*"` and of the probe at the sublink's level are
  *   PostgreSQL's;
  * - `tid`: a DELETE whose target a probe found, read by its tuple id;
+ * - `unchosen`: the same DELETE, its advice a NO_GATHER of each of its relations, a choice no write's planning has: Law 1
+ *   finds each carried;
  * - `disabled`: an index advised for a read by a column no index holds: PostgreSQL disables the one path left;
  * - `views`: a whole view read at two levels, its body's one alias at each, apart by their levels alone;
  * - `dummy`: a whole view read at a level and beneath a level proven empty, which PostgreSQL names the entries of and
@@ -1267,6 +1279,7 @@ export const adviceCases = [
 	"scope",
 	"result",
 	"tid",
+	"unchosen",
 	"disabled",
 	"views",
 	"dummy",
@@ -1384,7 +1397,7 @@ const rangedFlight = flight(rangedAdvice, ["r", "e"], [], [], {
 })
 
 const lookupAdvice =
-	"JOIN_ORDER(n u) NESTED_LOOP_PLAIN(u) INDEX_SCAN(n public.node_pkey) NO_GATHER(n u)"
+	"JOIN_ORDER(n u) NESTED_LOOP_PLAIN(u) INDEX_SCAN(n public.node_pkey) NO_GATHER(n)"
 
 /** The key lookup's flight: node read at (doc, f1, f2), by a key lookup where `keyed`, joined to u's rows. */
 const lookupFlight = (keyed: boolean): LawScope =>
@@ -1623,6 +1636,34 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, Planning] } = {
 	],
 	tid: [
 		flight(
+			"JOIN_ORDER(r7 r8 r9) NESTED_LOOP_PLAIN(r8) NESTED_LOOP_PLAIN(r9) INDEX_SCAN(r10@r8 public.node_pkey) TID_SCAN(r9)",
+			["r7", "r8", "r9", "r10@r8"],
+			["r8"],
+			[
+				{
+					alias: "r10",
+					target: "r10@r8",
+					bound: ["doc", "f1", "f2"],
+					loose: [],
+					keyed: false,
+					stores: ["doc", "f1", "f2"]
+				},
+				{ alias: "r9", target: "r9", bound: ["ctid"], loose: [], keyed: false, stores: ["ctid"] }
+			],
+			{
+				label: "the delete",
+				sql: "DELETE FROM public.node AS r9 USING ROWS FROM (pg_catalog.unnest($1::int8[]), pg_catalog.unnest($2::int8[]), pg_catalog.unnest($3::int8[])) AS r7(doc, f1, f2) CROSS JOIN LATERAL (SELECT r10.ctid AS tid FROM public.node AS r10 WHERE r10.doc = r7.doc AND r10.f1 = r7.f1 AND r10.f2 = r7.f2 LIMIT 1) AS r8 WHERE r9.ctid = r8.tid",
+				params: 3
+			}
+		),
+		{
+			inForce:
+				"JOIN_ORDER(r7 r8 r9) NESTED_LOOP_PLAIN(r8) NESTED_LOOP_PLAIN(r9) INDEX_SCAN(r10@r8 public.node_pkey) TID_SCAN(r9)",
+			plans: [read(tidPlan)]
+		}
+	],
+	unchosen: [
+		flight(
 			"JOIN_ORDER(r7 r8 r9) NESTED_LOOP_PLAIN(r8) NESTED_LOOP_PLAIN(r9) INDEX_SCAN(r10@r8 public.node_pkey) TID_SCAN(r9) NO_GATHER(r7 r8 r9 r10@r8)",
 			["r7", "r8", "r9", "r10@r8"],
 			["r8"],
@@ -1646,7 +1687,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, Planning] } = {
 		{
 			inForce:
 				"JOIN_ORDER(r7 r8 r9) NESTED_LOOP_PLAIN(r8) NESTED_LOOP_PLAIN(r9) INDEX_SCAN(r10@r8 public.node_pkey) TID_SCAN(r9) NO_GATHER(r7 r8 r9 r10@r8)",
-			plans: [read(tidPlan)]
+			plans: [read(unchosenPlan)]
 		}
 	],
 	disabled: [
@@ -1706,7 +1747,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, Planning] } = {
 	],
 	dummy: [
 		flight(
-			'SEQ_SCAN("BOOL"@r1) JOIN_ORDER("BOOL"@r1 r4@r1) NESTED_LOOP_PLAIN(r4@r1) NO_GATHER("BOOL"@r1) NO_GATHER(r4@r1) NO_GATHER(r10)',
+			'SEQ_SCAN("BOOL"@r1) JOIN_ORDER("BOOL"@r1 r4@r1) NESTED_LOOP_PLAIN(r4@r1) NO_GATHER("BOOL"@r1) NO_GATHER(r4@r1)',
 			["r10", "BOOL@r1", "r4@r1"],
 			["r1"],
 			[],
@@ -1718,7 +1759,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, Planning] } = {
 		),
 		{
 			inForce:
-				'SEQ_SCAN("BOOL"@r1) JOIN_ORDER("BOOL"@r1 r4@r1) NESTED_LOOP_PLAIN(r4@r1) NO_GATHER("BOOL"@r1) NO_GATHER(r4@r1) NO_GATHER(r10)',
+				'SEQ_SCAN("BOOL"@r1) JOIN_ORDER("BOOL"@r1 r4@r1) NESTED_LOOP_PLAIN(r4@r1) NO_GATHER("BOOL"@r1) NO_GATHER(r4@r1)',
 			plans: [read(dummyPlan)]
 		}
 	],

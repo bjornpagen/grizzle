@@ -85,6 +85,9 @@ export const aPlansAdviceParsesAsPgPlanAdviceReadsItAndHoldsExactlyTheAtomsThePl
 					if (level.name.kind === "named") {
 						c.note("named level")
 					}
+					if (level.parallelism === "serial") {
+						c.note("a serial planning's level, no NO_GATHER")
+					}
 					if (level.kind === "append") {
 						c.note("a UNION ALL's append level")
 					} else if (level.appended.length > 0) {
@@ -102,6 +105,9 @@ export const aPlansAdviceParsesAsPgPlanAdviceReadsItAndHoldsExactlyTheAtomsThePl
 								c.note("bitmap heap scan")
 								break
 							case "rows":
+								break
+							case "produced":
+								c.note("rows the scan makes, no NO_GATHER")
 								break
 							case "catalog":
 								c.note("a read of the system catalog, no atom")
@@ -154,18 +160,32 @@ export const aPlansAdviceParsesAsPgPlanAdviceReadsItAndHoldsExactlyTheAtomsThePl
 			},
 			{
 				file: "packages/engine/src/sql/advice.ts",
-				original:
-					'\t\t...scanned.flatMap((item) => (item.scan.kind === "catalog" ? [] : [noGather(at(item))]))',
+				original: "\t\t...scanned.flatMap((item) => noGather(level, item, at(item)))",
 				replacement:
-					'\t\t...scanned.slice(0, 1).flatMap((item) => (item.scan.kind === "catalog" ? [] : [noGather(at(item))]))',
+					"\t\t...scanned.slice(0, 1).flatMap((item) => noGather(level, item, at(item)))",
 				why: "A joined item or an append member may run under a Gather; its NO_GATHER atom is missing."
 			},
 			{
 				file: "packages/engine/src/sql/advice.ts",
 				original:
-					'\t\t...scanned.flatMap((item) => (item.scan.kind === "catalog" ? [] : [noGather(at(item))]))',
-				replacement: "\t\t...scanned.map((item) => noGather(at(item)))",
+					'\t\tcase "rows":\n\t\t\treturn true\n\t\tcase "tid":\n\t\tcase "produced":\n\t\tcase "catalog":\n\t\t\treturn false',
+				replacement:
+					'\t\tcase "rows":\n\t\tcase "tid":\n\t\tcase "produced":\n\t\t\treturn true\n\t\tcase "catalog":\n\t\t\treturn false',
+				why: "Rows the scan makes and a Tid Scan carry a NO_GATHER, an atom of a choice PostgreSQL never has: no partial path reads them."
+			},
+			{
+				file: "packages/engine/src/sql/advice.ts",
+				original:
+					'\t\tcase "rows":\n\t\t\treturn true\n\t\tcase "tid":\n\t\tcase "produced":\n\t\tcase "catalog":\n\t\t\treturn false',
+				replacement:
+					'\t\tcase "rows":\n\t\tcase "tid":\n\t\tcase "produced":\n\t\tcase "catalog":\n\t\t\treturn true',
 				why: "A read of the system catalog carries a NO_GATHER, an atom of a relation PostgreSQL plans by its own costs, which the advice holds none of."
+			},
+			{
+				file: "packages/engine/src/sql/advice.ts",
+				original: '\tlevel.parallelism === "parallel" && gathers(item.scan)',
+				replacement: "\tgathers(item.scan)",
+				why: "A level of a serial planning carries NO_GATHER atoms, of choices PostgreSQL never has: it plans no partial path of a write."
 			},
 			{
 				file: "packages/engine/src/sql/index-ref.ts",

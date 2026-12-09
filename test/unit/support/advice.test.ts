@@ -105,6 +105,12 @@ const expected: { readonly [C in AdviceCase]: ReadonlyArray<string> } = {
 	scope: [],
 	result: [],
 	tid: [],
+	unchosen: [
+		"the flight, the delete: grizzle carries NO_GATHER(r7), of a Gather PostgreSQL has no partial path to choose",
+		"the flight, the delete: grizzle carries NO_GATHER(r8), of a Gather PostgreSQL has no partial path to choose",
+		"the flight, the delete: grizzle carries NO_GATHER(r9), of a Gather PostgreSQL has no partial path to choose",
+		"the flight, the delete: grizzle carries NO_GATHER(r10@r8), of a Gather PostgreSQL has no partial path to choose"
+	],
 	disabled: [
 		"the flight, the read by v: INDEX_SCAN(n public.node_doc_f1) matched, failed",
 		"the flight, the read by v: PostgreSQL planned SEQ_SCAN(n), which grizzle does not carry",

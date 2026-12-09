@@ -37,6 +37,15 @@ import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
  */
 export type JoinMethod = "nestedLoop" | "memoize" | "hash"
 
+/**
+ * Whether PostgreSQL plans the statement a level belongs to in parallel mode, which every level of one planning shares
+ * (planner.c standard_planner `parallelModeOK`, the planning's): `parallel`, a SELECT of no data-modifying CTE, whose
+ * reads may run under a Gather where its advice leaves one open; `serial`, an INSERT, UPDATE, DELETE or MERGE, or a
+ * SELECT whose WITH holds one, which PostgreSQL plans with no partial path of any relation, so its advice holds no
+ * NO_GATHER (sql/advice.ts).
+ */
+export type Parallelism = "parallel" | "serial"
+
 /** A level's plan name: the statement's top level, or a level planned apart under a name the scope minted. */
 export type PlanName = { readonly kind: "top" } | { readonly kind: "named"; readonly name: Alias }
 
@@ -65,9 +74,18 @@ export interface IndexSearch<I> {
  *   condition of the Bitmap Index Scan beneath its heap scan (Law 2), and `needs` as an index read's: a search
  *   document's match, which a GIN index serves by a bitmap alone; resolved where its bitmap is pinned to its search's
  *   index alone (sql/index-ref.ts PlanResolver `pinned`), which its advice names none of, else read whole;
- * - `tid`: a stored relation read at the tuple ids a probe of it found, each a TID condition of its scan;
- * - `rows`: no stored relation: a probe's or a derived table's rows, a CTE's scan, a function's, arrays' or VALUES rows,
- *   each a range-table entry of the level, which no scan item names;
+ * - `tid`: a stored relation read at the tuple ids a probe of it found, each a TID condition of its scan: a Tid Scan,
+ *   which has no partial path (tidpath.c adds one of a TID range alone), its other scans' partial paths disabled by its
+ *   TID_SCAN, so its advice holds no NO_GATHER of it;
+ * - `rows`: rows PostgreSQL reads by a plan of its own choosing, which no scan item names: a probe's or a derived
+ *   table's, a world view's, arrays' or VALUES rows (each a sub-query, sql/print.ts printArrays), a NOT MATERIALIZED
+ *   CTE's, which it may inline, or a stored relation's whose read the binding binds no index of, each a range-table
+ *   entry of the level, which PostgreSQL may read through partial paths, so a Gather above it is a choice its advice
+ *   closes;
+ * - `produced`: rows PostgreSQL makes at the scan itself, a kept CTE's scan, a function's or a transition table's, each a
+ *   range-table entry of the level that no scan item names and no partial path reads (allpaths.c
+ *   set_function_pathlist, set_cte_pathlist, set_worktable_pathlist and set_namedtuplestore_pathlist add none), so no
+ *   Gather can stand above it and its advice holds no NO_GATHER of it;
  * - `catalog`: a relation of PostgreSQL's system catalogs, its schema pg_catalog's, which PostgreSQL reads as its costs
  *   choose over the catalog's real statistics: no index of the installation's serves it and grizzle proves no plan of
  *   it, so the advice holds no item of it, neither a scan nor a NO_GATHER, and the budget bounds no scan of it. Its
@@ -80,6 +98,7 @@ export type PlanScan<I> =
 	| ({ readonly kind: "bitmap"; readonly needs: ReadonlyArray<string> } & IndexSearch<I>)
 	| { readonly kind: "tid" }
 	| { readonly kind: "rows" }
+	| { readonly kind: "produced" }
 	| { readonly kind: "catalog" }
 
 /** One item of a level: its alias, the scope's, and how it is read. */
@@ -118,7 +137,7 @@ export type JoinedMember<I> =
 	| { readonly member: Extract<JoinMember<I>, { readonly kind: "item" }>; readonly join: "memoize" }
 
 /**
- * One level the scope named (see the header), by its name:
+ * One level the scope named (see the header), by its name, with the parallelism of the planning it belongs to:
  * - `joins`: a join problem (`problem`), one item or a tree of them; and the members of a UNION ALL one of its items
  *   reads, which PostgreSQL flattens into that item's append relation (prepjointree.c
  *   pull_up_simple_union_all), each the one item of an arm it pulls up (`appended`): scanned at the level, in no join
@@ -132,12 +151,14 @@ export type PlanLevel<I> =
 	| {
 			readonly kind: "joins"
 			readonly name: PlanName
+			readonly parallelism: Parallelism
 			readonly problem: JoinMember<I>
 			readonly appended: ReadonlyArray<PlanItem<I>>
 	  }
 	| {
 			readonly kind: "append"
 			readonly name: PlanName
+			readonly parallelism: Parallelism
 			readonly members: NonEmptyReadonlyArray<PlanItem<I>>
 	  }
 
@@ -183,6 +204,7 @@ export const scanIndexes = <I>(scan: PlanScan<I>): ReadonlyArray<I> => {
 		case "seq":
 		case "tid":
 		case "rows":
+		case "produced":
 		case "catalog":
 			return []
 	}
@@ -236,6 +258,7 @@ const resolvedItem = (
 		case "seq":
 		case "tid":
 		case "rows":
+		case "produced":
 		case "catalog":
 			return { alias: item.alias, scan }
 	}
@@ -276,12 +299,14 @@ export const resolvePlan = (
 			? {
 					kind: "joins",
 					name: level.name,
+					parallelism: level.parallelism,
 					problem: resolvedMember(level.problem, resolve),
 					appended: level.appended.map((item) => resolvedItem(item, resolve))
 				}
 			: {
 					kind: "append",
 					name: level.name,
+					parallelism: level.parallelism,
 					members: mapNonEmpty(level.members, (item) => resolvedItem(item, resolve))
 				}
 	)

@@ -6,8 +6,10 @@
  * - **Law 1, plan identity.** Planned under its scope's advice, in force as production puts it in force (`Vehicle`), a
  *   statement's generated advice is the advice grizzle carries for it, atom for atom; every atom it carries is reported
  *   `matched`, with no flag; and no node is disabled. The comparison is CARRY-DOMAIN §3's: a generated atom whose
- *   targets grizzle named (each an item of the scope's plan at its own level, LawScope `targets`) is one of the carried, and
- *   every other is a NO_GATHER of a relation at a level PostgreSQL named (a sublink's one item, `"*RESULT*"`). The laws
+ *   targets grizzle named (each an item of the scope's plan at its own level, LawScope `targets`) is one of the carried but
+ *   a NO_GATHER of a Gather PostgreSQL had no partial path to choose, which it carries none of (`forcedGather`: every one
+ *   of a plan that writes, and one of a scan PostgreSQL builds no partial path of), and every other is a NO_GATHER of a
+ *   relation at a level PostgreSQL named (a sublink's one item, `"*RESULT*"`). The laws
  *   cover every statement over grizzle's own relations: a read of PostgreSQL's system catalogs stays cost-chosen, with
  *   real statistics and no proof of grizzle's, its plan item's scan `catalog` (sql/plan.ts PlanScan), which the
  *   advice holds no atom of and the budget bounds no scan of, as does a consumer's hand-written migration DML, which
@@ -1250,6 +1252,7 @@ const planFacts = (
 					]
 				case "seq":
 				case "rows":
+				case "produced":
 				case "catalog":
 					return []
 			}
@@ -1750,9 +1753,47 @@ const nodeText = (n: LawNode): string =>
 	)}`
 
 /**
+ * The scan nodes PostgreSQL builds of no partial path (allpaths.c set_function_pathlist, set_values_pathlist,
+ * set_cte_pathlist, set_worktable_pathlist, set_namedtuplestore_pathlist and set_tablefunc_pathlist add none, and
+ * tidpath.c adds one of a TID range alone), as EXPLAIN names them.
+ */
+const partialless = [
+	"Function Scan",
+	"Values Scan",
+	"CTE Scan",
+	"WorkTable Scan",
+	"Named Tuplestore Scan",
+	"Table Function Scan",
+	"Tid Scan"
+] as const
+
+/**
+ * Whether a generated atom is a NO_GATHER of a Gather PostgreSQL had no partial path to choose, which the advice states
+ * none of (sql/advice.ts): every one of a plan that writes, a ModifyTable among its nodes, which PostgreSQL plans with no
+ * partial path at all (planner.c standard_planner sets parallelModeOK of a SELECT of no data-modifying CTE alone); and
+ * one of a scan of a node PostgreSQL builds no partial path of (`partialless`).
+ */
+const forcedGather = (plan: AdvisedPlan, atom: Atom): boolean => {
+	if (atom.tag !== "NO_GATHER") {
+		return false
+	}
+	const nodes = [...lawNodes(plan.root)]
+	if (Arr.some(nodes, (n) => n.nodeType === "ModifyTable")) {
+		return true
+	}
+	const [target] = Arr.map(atom.relations, (r) => targetText(r.alias, r.plan))
+	return Arr.some(
+		nodes,
+		(n) =>
+			Option.exists(n.target, (x) => x === target) && Arr.some(partialless, (k) => k === n.nodeType)
+	)
+}
+
+/**
  * Law 1 over each statement of `scope`, `planned` under the advice its vehicle held (see the header): the vehicle held
  * the scope's advice; a statement's own atoms (those of the scope's advice it reports `matched`) are its generated
- * atoms grizzle named, each matched with no flag; every other generated atom is a NO_GATHER; and no node is disabled.
+ * atoms grizzle named, each matched with no flag, but a NO_GATHER of no choice (`forcedGather`), which it carries none of;
+ * every other generated atom is a NO_GATHER; and no node is disabled.
  */
 const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> => {
 	const targets = new Set(scope.targets)
@@ -1777,7 +1818,13 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
 			plan.generated,
 			(a) => !Arr.some(a.relations, (r) => catalog.has(r.alias))
 		)
-		const ours = Arr.filter(generated, (a) => namedBy(targets, a))
+		const unchosen = new Set(
+			Arr.map(
+				Arr.filter(generated, (a) => forcedGather(plan, a)),
+				(a) => a.text
+			)
+		)
+		const ours = Arr.filter(generated, (a) => namedBy(targets, a) && !unchosen.has(a.text))
 		const oursText = new Set(Arr.map(ours, (a) => a.text))
 		return [
 			...(carried.size > 0 && Option.isNone(plan.supplied)
@@ -1793,7 +1840,13 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
 				own.has(t) ? [] : [`${label}: PostgreSQL planned ${t}, which grizzle does not carry`]
 			),
 			...Arr.flatMap([...own], (t) =>
-				oursText.has(t) ? [] : [`${label}: grizzle carries ${t}, which PostgreSQL did not plan`]
+				oursText.has(t)
+					? []
+					: unchosen.has(t)
+						? [
+								`${label}: grizzle carries ${t}, of a Gather PostgreSQL has no partial path to choose`
+							]
+						: [`${label}: grizzle carries ${t}, which PostgreSQL did not plan`]
 			),
 			...Arr.flatMap(generated, (a) =>
 				namedBy(targets, a) || a.tag === "NO_GATHER"

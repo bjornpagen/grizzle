@@ -821,6 +821,7 @@ const probeProblems = (judging: Judging, request: IndexRequest, host: IndexRef) 
 				{
 					kind: "joins",
 					name: { kind: "top" },
+					parallelism: "parallel",
 					problem: {
 						kind: "item",
 						item: {

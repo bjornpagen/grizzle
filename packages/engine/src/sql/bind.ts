@@ -174,8 +174,10 @@ import type {
 	JoinMember,
 	JoinMethod,
 	PlanItem,
+	Parallelism,
 	PlanLevel,
 	PlanName,
+	PlanScan,
 	ReadPlan
 } from "#compiler/sql/plan.ts"
 import { printedBlock, printedOnce } from "#compiler/sql/print-once.ts"
@@ -5764,6 +5766,14 @@ class Renamer extends Transform {
 /** No column's types: a binding whose statement no walk typed (Binder `#uncast`) reads no column as fixed. */
 const untyped: ColumnTyping = { types: () => undefined, typedAt: () => undefined }
 
+/**
+ * The parallelism PostgreSQL plans a query of `with` in (sql/plan.ts Parallelism): serial where its WITH holds a
+ * data-modifying statement (planner.c standard_planner, `hasModifyingCTE`), which PostgreSQL takes at a query's top
+ * level alone (parse_cte.c), else parallel.
+ */
+const queryParallelism = (query: { readonly with: With | undefined }): Parallelism =>
+	query.with?.ctes.some((cte) => cte.query.kind !== "select") === true ? "serial" : "parallel"
+
 class Binder {
 	readonly #scope: Scope
 	readonly #catalog: ReadCatalog
@@ -5787,6 +5797,11 @@ class Binder {
 	 */
 	readonly #boundTypes = new Map<string, TypeRef>()
 	#needs: Needs = { named: new Map(), read: new Map() }
+	/**
+	 * The parallelism of the planning the binding is in (sql/plan.ts Parallelism): each query PostgreSQL plans on its own
+	 * sets it (`statement`, `selectOf`, `#planned`), and every level it binds carries it.
+	 */
+	#parallelism: Parallelism = "parallel"
 	#whole = false
 	/** Whether an asked binding (BinderReads `asked`) left a PL/pgSQL block of whole reads unbound. */
 	#leftWhole = false
@@ -5826,6 +5841,12 @@ class Binder {
 	 * are its working table's rows alone (Declared `cte`, `impliedMembership`).
 	 */
 	readonly #once = new Set<Alias>()
+	/**
+	 * The new name of each NOT MATERIALIZED CTE, which PostgreSQL may inline at each read, so a read of it is a subquery's
+	 * rows, never a CTE Scan's (`#cteScanned`); every other CTE a statement prints PostgreSQL scans as one, the CTEs it would
+	 * inline printed in place (sql/print-once.ts).
+	 */
+	readonly #inlinable = new Set<Alias>()
 	/**
 	 * Every missed index the binding met (`#keyedWhole`), each its defect's text, in the order met: the binding goes on
 	 * past each to the next, so its one defect names every missed index of the statement (`settle`), where it named the
@@ -5946,6 +5967,7 @@ class Binder {
 	statement(s: SqlStatement): SqlStatement {
 		this.#needs = neededColumns(s)
 		this.#whole = this.#reads.kind === "whole"
+		this.#parallelism = s.kind === "select" ? queryParallelism(s) : "serial"
 		const top: PlanName = { kind: "top" }
 		if (s.kind === "select") {
 			return this.setQuery(s, topEnv, top)
@@ -5967,6 +5989,11 @@ class Binder {
 			return { ...s, query: this.setQuery(s.query, topEnv, top) }
 		}
 		return s.kind === "createFunction" ? this.routine(s) : s
+	}
+
+	/** Whether PostgreSQL reads the CTE named `name` by a CTE Scan or a WorkTable Scan, of no partial path (`#inlinable`). */
+	#cteScanned(name: Alias): boolean {
+		return !this.#inlinable.has(name)
 	}
 
 	#alias(written: string | undefined): Alias {
@@ -6280,6 +6307,8 @@ class Binder {
 				this.#recursions.add(recursion)
 			} else if (cte.materialized !== "NOT MATERIALIZED") {
 				this.#once.add(name)
+			} else {
+				this.#inlinable.add(name)
 			}
 			const query = this.cteBody(cte.query, { ...env, ctes: new Map(ctes) }, name)
 			ctes.set(cte.name, name)
@@ -6398,7 +6427,7 @@ class Binder {
 					!this.#recursions.has(text) &&
 					isNonEmpty(members)
 				) {
-					this.#levels.push({ kind: "append", name, members })
+					this.#levels.push({ kind: "append", name, parallelism: this.#parallelism, members })
 				}
 				if (text.op === "UNION ALL" && text.rows !== "oneRow" && text.rows !== "operand") {
 					return {
@@ -6749,6 +6778,7 @@ class Binder {
 		this.#levels.push({
 			kind: "joins",
 			name,
+			parallelism: this.#parallelism,
 			problem: levelJoins(bound, where, antis, this.#boundHashes),
 			appended: bound.flatMap((b) => b.appended)
 		})
@@ -6855,13 +6885,19 @@ class Binder {
 			entry.join === "on" || entry.join === "left"
 				? { join: entry.join, on: this.expr(entry.on, self) }
 				: { join: "cross" }
-		const rows = (s: FromSource, method: Joining): BoundEntry => ({
-			source: s,
-			step: step(),
-			item: { alias, scan: { kind: "rows" } },
-			method,
-			appended: []
-		})
+		const rowsAs =
+			(scan: Extract<PlanScan<AccessIndexRequest>, { readonly kind: "rows" | "produced" }>) =>
+			(s: FromSource, method: Joining): BoundEntry => ({
+				source: s,
+				step: step(),
+				item: { alias, scan },
+				method,
+				appended: []
+			})
+		/** Rows PostgreSQL reads by a plan of its own choosing (sql/plan.ts PlanScan `rows`). */
+		const rows = rowsAs({ kind: "rows" })
+		/** Rows the scan itself makes, which no partial path reads (sql/plan.ts PlanScan `produced`). */
+		const produced = rowsAs({ kind: "produced" })
 		switch (source.kind) {
 			case "table": {
 				const view = this.#catalog.view(nameKey(source.table))
@@ -6888,37 +6924,33 @@ class Binder {
 				const name = here.ctes.get(source.name)
 				return name === undefined
 					? defect(`a CTE ${source.name} a WITH in reach binds`)
-					: rows({ ...source, name, alias }, "set")
+					: (this.#cteScanned(name) ? produced : rows)({ ...source, name, alias }, "set")
 			}
 			case "probe":
 				return this.statedProbe(source, here, alias, step())
 			case "read":
 				return defect("a read source the lowering stated, which the binding alone makes")
-			case "enclosing":
-				return rows(
-					{
-						...source,
-						name:
-							here.ctes.get(source.name) ??
-							defect(`a CTE ${source.name} an enclosing statement's WITH in reach binds`),
-						alias
-					},
-					"nestedLoop"
-				)
+			case "enclosing": {
+				const name =
+					here.ctes.get(source.name) ??
+					defect(`a CTE ${source.name} an enclosing statement's WITH in reach binds`)
+				return (this.#cteScanned(name) ? produced : rows)({ ...source, name, alias }, "nestedLoop")
+			}
 			case "transition":
-				return rows({ ...source, alias }, "set")
+				return produced({ ...source, alias }, "set")
 			case "context": {
 				const inner = this.#alias(source.inner)
 				this.#levels.push({
 					kind: "joins",
 					name: { kind: "named", name: alias },
+					parallelism: this.#parallelism,
 					problem: { kind: "item", item: { alias: inner, scan: { kind: "rows" } } },
 					appended: []
 				})
 				return rows({ ...source, inner, alias }, "set")
 			}
 			case "function":
-				return rows(
+				return produced(
 					{
 						...source,
 						alias,
@@ -6929,7 +6961,7 @@ class Binder {
 			case "arrays": {
 				const arrays = source.source
 				const renamer = this.renamer(here)
-				return rows(
+				return (arrays.kind === "count" ? produced : rows)(
 					{
 						...source,
 						alias,
@@ -6982,6 +7014,7 @@ class Binder {
 		this.#levels.push({
 			kind: "joins",
 			name: { kind: "named", name: alias },
+			parallelism: this.#parallelism,
 			problem: {
 				kind: "item",
 				item: {
@@ -7960,6 +7993,7 @@ class Binder {
 		this.#levels.push({
 			kind: "joins",
 			name: { kind: "named", name: alias },
+			parallelism: this.#parallelism,
 			problem: {
 				kind: "item",
 				item: {
@@ -8073,6 +8107,7 @@ class Binder {
 				}
 			})
 			nested.#whole = this.#whole
+			nested.#parallelism = this.#parallelism
 			nested.#restrictions = restrictions
 			nested.query(query, apartEnv, { kind: "named", name: alias })
 			for (const missed of nested.#missed) {
@@ -8598,6 +8633,7 @@ class Binder {
 	selectOf(q: Select): Select {
 		this.#needs = neededColumns(q)
 		this.#whole = false
+		this.#parallelism = queryParallelism(q)
 		return this.setQuery(q, topEnv, { kind: "top" })
 	}
 
@@ -8620,13 +8656,16 @@ class Binder {
 	 * supply of its own, so one alias names items of two of them, and a routine's needs read off it whole counted the
 	 * columns of both among a read's: the cover an index-only scan's choice reads (sql/advice.ts), so rule-guard's guard,
 	 * which reads of Value its package alone, was advised an INDEX_SCAN for the columns of an item of its probe's
-	 * statement under the same alias.
+	 * statement under the same alias. The query is planned in `parallelism`, its own (Binder `#parallelism`).
 	 */
-	#planned<A>(collect: (t: Transform) => unknown, bind: () => A): A {
+	#planned<A>(parallelism: Parallelism, collect: (t: Transform) => unknown, bind: () => A): A {
 		const needs = this.#needs
+		const outer = this.#parallelism
 		this.#needs = neededBy(collect)
+		this.#parallelism = parallelism
 		const bound = bind()
 		this.#needs = needs
+		this.#parallelism = outer
 		return bound
 	}
 
@@ -8640,6 +8679,7 @@ class Binder {
 			return {
 				...fn,
 				body: this.#planned(
+					"parallel",
 					(t) => t.expr(body),
 					() => this.expr(body, topEnv)
 				)
@@ -8656,6 +8696,7 @@ class Binder {
 	pl(s: PlStatement): PlStatement {
 		const plain = (e: Expr) =>
 			this.#planned(
+				"parallel",
 				(t) => t.expr(e),
 				() => this.expr(e, topEnv)
 			)
@@ -8679,6 +8720,7 @@ class Binder {
 				return {
 					...s,
 					query: this.#planned(
+						queryParallelism(query),
 						(t) => t.setQuery(query),
 						() => this.setQuery(query, topEnv, { kind: "top" })
 					),
@@ -8688,6 +8730,7 @@ class Binder {
 			case "perform": {
 				const performed = operandSelect(s.query.body)
 				const q = this.#planned(
+					queryParallelism(performed),
 					(t) => t.select(performed),
 					() => this.query(performed, topEnv, { kind: "top" })
 				)
@@ -8702,6 +8745,7 @@ class Binder {
 				return {
 					...s,
 					query: this.#planned(
+						queryParallelism(query),
 						(t) => t.select(query),
 						() => this.query(query, topEnv, { kind: "top" })
 					),
@@ -8735,7 +8779,7 @@ class Binder {
 			case "modify": {
 				const statement = s.statement
 				const modified = <M>(bind: () => M): M =>
-					this.#planned((t) => t.plStatement({ kind: "modify", statement }), bind)
+					this.#planned("serial", (t) => t.plStatement({ kind: "modify", statement }), bind)
 				switch (statement.kind) {
 					case "insert":
 						return {
@@ -8764,6 +8808,7 @@ class Binder {
 				return {
 					...s,
 					query: this.#planned(
+						queryParallelism(query),
 						(t) => t.select(query),
 						() => this.query(query, topEnv, { kind: "top" })
 					)
@@ -8772,7 +8817,11 @@ class Binder {
 			case "into": {
 				const statement = s.statement
 				const planned = <M>(bind: () => M): M =>
-					this.#planned((t) => t.plStatement({ ...s, statement }), bind)
+					this.#planned(
+						statement.kind === "select" ? queryParallelism(statement) : "serial",
+						(t) => t.plStatement({ ...s, statement }),
+						bind
+					)
 				switch (statement.kind) {
 					case "select":
 						return {

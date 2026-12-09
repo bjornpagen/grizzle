@@ -14,6 +14,7 @@ import type {
 	JoinMember,
 	JoinMethod,
 	JoinTree,
+	Parallelism,
 	PlanItem,
 	PlanLevel,
 	PlanName,
@@ -39,6 +40,8 @@ export type AdviceFeature =
 	| "a member joining several items, nested"
 	| "a nested member on a join's inner side, named as its set"
 	| "a read of the system catalog, no atom"
+	| "rows the scan makes, no NO_GATHER"
+	| "a serial planning's level, no NO_GATHER"
 
 export const adviceFeatures = [
 	"join order",
@@ -55,7 +58,9 @@ export const adviceFeatures = [
 	"a UNION ALL's append level",
 	"a member joining several items, nested",
 	"a nested member on a join's inner side, named as its set",
-	"a read of the system catalog, no atom"
+	"a read of the system catalog, no atom",
+	"rows the scan makes, no NO_GATHER",
+	"a serial planning's level, no NO_GATHER"
 ] as const satisfies ReadonlyArray<Reached<AdviceFeature>>
 
 /** The columns an index stores and a read needs, from one small pool, so covering is often met and often missed. */
@@ -101,11 +106,13 @@ const searchGen: Gen<IndexSearch<IndexRef>> = (source) => {
 }
 
 const scanGen: Gen<PlanScan<IndexRef>> = (source) => {
-	switch (source.draw(int(0, 5))) {
+	switch (source.draw(int(0, 6))) {
 		case 0:
 			return { kind: "seq" }
 		case 5:
 			return { kind: "catalog" }
+		case 6:
+			return { kind: "produced" }
 		case 1:
 			return { kind: "tid" }
 		case 2:
@@ -184,17 +191,19 @@ export const planGen: Gen<ReadPlan<IndexRef>> = (source) => {
 	}
 	const level = (): PlanLevel<IndexRef> => {
 		const name: PlanName = source.draw(boolean) ? { kind: "top" } : { kind: "named", name: alias() }
+		const parallelism: Parallelism = source.draw(boolean) ? "parallel" : "serial"
 		const member = (): PlanItem<IndexRef> => ({ alias: alias(), scan: { kind: "rows" } })
 		if (source.draw(int(0, 3)) === 0) {
 			return {
 				kind: "append",
 				name,
+				parallelism,
 				members: [member(), ...source.draw(array(member, { min: 0, max: 2 }))]
 			}
 		}
 		const problem = memberGen(0)
 		const appended = source.draw(array(member, { min: 0, max: 2 }))
-		return { kind: "joins", name, problem, appended }
+		return { kind: "joins", name, parallelism, problem, appended }
 	}
 	return { levels: source.draw(array(level, { min: 1, max: 3 })), instances: [] }
 }
@@ -452,6 +461,7 @@ export const statedAtoms = (plan: ReadPlan<IndexRef>): ReadonlyArray<Atom> =>
 				case "bitmap":
 					return [one("BITMAP_HEAP_SCAN", item)]
 				case "rows":
+				case "produced":
 				case "catalog":
 					return []
 				case "index": {
@@ -479,7 +489,13 @@ export const statedAtoms = (plan: ReadPlan<IndexRef>): ReadonlyArray<Atom> =>
 				: []),
 			...scans,
 			...Arr.flatMap(scanned, (item) =>
-				item.scan.kind === "catalog" ? [] : [one("NO_GATHER", item)]
+				level.parallelism === "parallel" &&
+				(item.scan.kind === "seq" ||
+					item.scan.kind === "index" ||
+					item.scan.kind === "bitmap" ||
+					item.scan.kind === "rows")
+					? [one("NO_GATHER", item)]
+					: []
 			)
 		]
 	})

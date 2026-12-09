@@ -953,6 +953,7 @@ export const pinPlan = (pin: Pin): ReadPlan<AccessIndexRequest> => ({
 		{
 			kind: "joins",
 			name: { kind: "top" },
+			parallelism: "parallel",
 			problem: {
 				kind: "item",
 				item: {

@@ -31,9 +31,13 @@
  *   (sql/bind.ts Binder tableEntry), which exactly one index of the set serves, read through its bitmap where no other
  *   index of the set is a bitmap path of it (sql/index-ref.ts PlanResolver `pinned`), else whole; `TID_SCAN(t)` at
  *   tuple ids;
- * - `NO_GATHER(t)` for every item, every range-table entry of the level, a UNION ALL's members it flattens into an
- *   append relation among them, so no read runs in parallel; but for a relation of PostgreSQL's system catalogs, whose
- *   read the advice holds no item of (sql/plan.ts PlanScan `catalog`).
+ * - `NO_GATHER(t)` for every item PostgreSQL may read through a partial path (`gathers`), every range-table entry of
+ *   the level, a UNION ALL's members it flattens into an append relation among them, so no read runs in parallel: a
+ *   stored relation's read whole, through an index or a bitmap, and rows it reads by a plan of its own choosing
+ *   (sql/plan.ts PlanScan `rows`), in a level PostgreSQL plans in parallel mode (sql/plan.ts Parallelism). The advice
+ *   states only what the planner could choose otherwise, so none of a level of a serial planning, which has no partial
+ *   path; of rows the scan makes (`produced`) or a Tid Scan, neither of which has one; or of a relation of PostgreSQL's
+ *   system catalogs, whose read the advice holds no item of (sql/plan.ts PlanScan `catalog`).
  * Nothing else: no semi-join item (no sublink the binding leaves is one PostgreSQL flattens), no Materialize (a nested
  * loop is plain or memoized), no Gather.
  *
@@ -55,6 +59,7 @@ import {
 	scannedItems,
 	type PlanItem,
 	type PlanLevel,
+	type PlanScan,
 	type ReadPlan
 } from "#compiler/sql/plan.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
@@ -141,13 +146,34 @@ const scanAtom = (item: PlanItem<IndexRef>, at: string): ReadonlyArray<string> =
 		case "tid":
 			return [`TID_SCAN(${at})`]
 		case "rows":
+		case "produced":
 		case "catalog":
 			return []
 	}
 }
 
-/** An item's atom of no Gather. */
-const noGather = (at: string): string => `NO_GATHER(${at})`
+/** Whether PostgreSQL may read an item of a level it plans in parallel mode through a partial path (see the header). */
+const gathers = (scan: PlanScan<IndexRef>): boolean => {
+	switch (scan.kind) {
+		case "seq":
+		case "index":
+		case "bitmap":
+		case "rows":
+			return true
+		case "tid":
+		case "produced":
+		case "catalog":
+			return false
+	}
+}
+
+/** An item's atom of no Gather: none where PostgreSQL has no Gather to choose above it (`gathers`). */
+const noGather = (
+	level: PlanLevel<IndexRef>,
+	item: PlanItem<IndexRef>,
+	at: string
+): ReadonlyArray<string> =>
+	level.parallelism === "parallel" && gathers(item.scan) ? [`NO_GATHER(${at})`] : []
 
 /** A join member's text in a join order: an item's target, a tree its own order in parentheses (pgpa_output.c
  * pgpa_output_join_member). */
@@ -193,7 +219,7 @@ const levelAtoms = (level: PlanLevel<IndexRef>): ReadonlyArray<string> => {
 			? [`JOIN_ORDER(${treeOrder(problem.tree, at)})`, ...methodAtoms(problem.tree, at, named)]
 			: []),
 		...scanned.flatMap((item) => scanAtom(item, at(item))),
-		...scanned.flatMap((item) => (item.scan.kind === "catalog" ? [] : [noGather(at(item))]))
+		...scanned.flatMap((item) => noGather(level, item, at(item)))
 	]
 }
 
