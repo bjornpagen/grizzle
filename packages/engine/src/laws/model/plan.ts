@@ -1853,9 +1853,15 @@ const fixedTargetOf = (
  * it is refused by a constraint of its law. The discharging key is a declared key that implies it, the primary key
  * first, else the first key over a projected side in law order that implies it and is implied by none: implication is
  * transitive, so one implies it wherever any does. Of keys that imply each other, the first in law order is kept, so
- * each holds where one stands; a primary or candidate key is always kept. A key with a range term is none of these:
- * WITHOUT OVERLAPS holds no equality apart. A foreign key that references an implied key's columns places its own
- * UNIQUE there (`#targetUnique`, `#nativeAxis`), and a read is served by the index planning its request asks for.
+ * each holds where one stands; a primary or candidate key is always kept. A key with a range term implies none: WITHOUT
+ * OVERLAPS holds no equality apart. One over a projected side with one range term is implied as a scalar key is, by a
+ * scalar key: every two rows its WITHOUT OVERLAPS holds apart overlap at its range, where they need not be equal, but a
+ * scalar key reads no range, so they break it all the same, and it emits no WITHOUT OVERLAPS of its own, which for a
+ * key of its range alone over a selected side is one the write's unique objects refuse (uniques.ts rangeObject); unless
+ * a coverage references its side, where PostgreSQL's PERIOD foreign key needs a WITHOUT OVERLAPS key over exactly its
+ * columns (42830, `#coverage`). One with two is never implied, so that it is planned and refused there (`rangeTermOf`),
+ * and a declared range key is always kept. A foreign key that references an implied key's columns places its own UNIQUE
+ * there (`#targetUnique`, `#nativeAxis`), and a read is served by the index planning its request asks for.
  */
 const impliedKeysOf = (laws: ReadonlyArray<TheoryLaw>): ReadonlyMap<LawId, LawId> => {
 	/** A key as implication reads it: the key two rows break, and the columns its UNIQUE holds them apart at. */
@@ -1867,6 +1873,10 @@ const impliedKeysOf = (laws: ReadonlyArray<TheoryLaw>): ReadonlyMap<LawId, LawId
 	const implies = (k: Keyed, implied: Keyed): boolean => breaksKey(implied.columns, k.key)
 	const declared = new Map<string, Array<Keyed>>()
 	const projected = new Map<string, Array<Keyed>>()
+	const ranged = new Map<string, Array<Keyed>>()
+	const covered = laws.flatMap((law) =>
+		law.detail.kind === "containment" && law.detail.pairing.kind === "range" ? [law.detail.to] : []
+	)
 	for (const law of laws) {
 		const d = law.detail
 		if (d.kind === "key" && d.rel.kind === "relation" && !d.key.fields.some(isRangeField)) {
@@ -1888,33 +1898,40 @@ const impliedKeysOf = (laws: ReadonlyArray<TheoryLaw>): ReadonlyMap<LawId, LawId
 			} else {
 				keys.push(keyed)
 			}
-		} else if (
-			d.kind === "projectedKey" &&
-			d.side.rel.kind === "relation" &&
-			!d.side.terms.some((t) => isRangeField(t.column))
-		) {
-			projected
-				.getOrInsertComputed(d.side.relation, () => [])
-				.push({ law: law.id, key: d.side, columns: sideColumns(d.side) })
+		} else if (d.kind === "projectedKey" && d.side.rel.kind === "relation") {
+			const side = d.side
+			const ranges = side.terms.filter((t) => isRangeField(t.column)).length
+			const keyed: Keyed = { law: law.id, key: side, columns: sideColumns(side) }
+			if (ranges === 0) {
+				projected.getOrInsertComputed(side.relation, () => []).push(keyed)
+			} else if (ranges === 1 && !covered.some((to) => sameSide(side, to))) {
+				ranged.getOrInsertComputed(side.relation, () => []).push(keyed)
+			}
 		}
 	}
 	return new Map(
-		[...projected].flatMap(([relation, keys]) => {
+		[...new Set([...projected.keys(), ...ranged.keys()])].flatMap((relation) => {
 			const kept = declared.get(relation) ?? []
+			const keys = projected.get(relation) ?? []
 			const isImplied = (key: Keyed, at: number): boolean =>
 				kept.some((k) => implies(k, key)) ||
 				keys.some((other, j) => j !== at && implies(other, key) && (!implies(key, other) || j < at))
 			const standing = keys.filter((key, at) => !isImplied(key, at))
-			return keys.flatMap((key, at): ReadonlyArray<readonly [LawId, LawId]> => {
-				if (!isImplied(key, at)) {
-					return []
-				}
-				const by = defined(
-					kept.find((k) => implies(k, key)) ?? standing.find((k) => implies(k, key)),
-					`a key implying ${key.law} that no other key implies`
-				)
-				return [[key.law, by.law]]
-			})
+			const implying = (key: Keyed): Keyed | undefined =>
+				kept.find((k) => implies(k, key)) ?? standing.find((k) => implies(k, key))
+			return [
+				...keys.flatMap((key, at): ReadonlyArray<readonly [LawId, LawId]> => {
+					if (!isImplied(key, at)) {
+						return []
+					}
+					const by = defined(implying(key), `a key implying ${key.law} that no other key implies`)
+					return [[key.law, by.law]]
+				}),
+				...(ranged.get(relation) ?? []).flatMap((key): ReadonlyArray<readonly [LawId, LawId]> => {
+					const by = implying(key)
+					return by === undefined ? [] : [[key.law, by.law]]
+				})
+			]
 		})
 	)
 }

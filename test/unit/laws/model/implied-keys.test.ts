@@ -13,6 +13,10 @@
  * Oracle: a second implementation, the box's implication read off its terms (implied-keys.fixtures.ts implied): the
  * installation places on M's table no UNIQUE and no column generated over pred(at) where the key is implied, and one
  * of each where it is not, beside the candidate key's UNIQUE where M holds one.
+ *
+ * A range key a scalar key implies is implied as a scalar key is: every two rows its WITHOUT OVERLAPS refuses agree at
+ * its scalar terms and its selection's fixed fields, which is all a scalar key reads, so its GiST index costs each
+ * written row an entry for nothing; before, every key with a range term was planned, implied or not.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
@@ -26,7 +30,13 @@ import {
 	impliedGen,
 	implied,
 	placedOn,
-	placedOnEach
+	placedOnEach,
+	type RangedFeature,
+	rangedGen,
+	rangedImplied,
+	type RangedPlaced,
+	rangedPlacedOn,
+	rangedRefused
 } from "#test/unit/laws/model/implied-keys.fixtures.ts"
 
 /**
@@ -145,3 +155,90 @@ export const aKeyAnotherKeyImpliesChangesNoReferenceAFixedTargetItHoldsApartTake
 			]
 		}
 	)
+
+/**
+ * A range key a scalar key of its relation implies places no WITHOUT OVERLAPS and no law column of its own, and the
+ * implying key's UNIQUE or primary key lists its law; one stated over every fact of M is a declared key, always kept,
+ * and one a coverage references keeps its WITHOUT OVERLAPS, which PostgreSQL's PERIOD foreign key needs over exactly
+ * its columns (42830). A key of its range alone over a selected side is refused where it places its WITHOUT OVERLAPS, a
+ * write's probe reading no selection of one, and is installed nowhere, and refused for nothing, where a key implies it.
+ *
+ * The box, exhausted: M keyed by owner, by id with a candidate key over owner or over x, or by id alone; with a range
+ * key over (owner, during), (x, during) or during alone, over every fact of M, its live facts, or those whose x is 1,
+ * and a coverage of S's facts referencing its side, or none. Oracle: a second implementation, the box's implication
+ * read off its terms, its selection and its coverage (implied-keys.fixtures.ts rangedImplied, rangedRefused).
+ *
+ * Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ */
+export const aRangeKeyAScalarKeyImpliesInstallsNoWithoutOverlapsOfItsOwnUnlessDeclaredOrCovered =
+	property.exhaust(finite(rangedGen), {
+		needs: {},
+		situations: [
+			"an implied range key over the primary key",
+			"an implied range key over a candidate key",
+			"an implied range key whose selection fixes a field of the implying key",
+			"an implied range key of its range alone",
+			"a declared range key",
+			"a range key a coverage references",
+			"a range key of its range alone no key implies, refused",
+			"a range key no key implies"
+		] satisfies ReadonlyArray<RangedFeature>,
+		check: (_, c) => (drawn) =>
+			Effect.sync(() => {
+				const isImplied = rangedImplied(drawn)
+				if (isImplied) {
+					c.note(
+						drawn.base === "primary key (owner)"
+							? "an implied range key over the primary key"
+							: "an implied range key over a candidate key"
+					)
+					if (drawn.base === "candidate key (x)" && drawn.terms !== "x, during") {
+						c.note("an implied range key whose selection fixes a field of the implying key")
+					}
+					if (drawn.terms === "during") {
+						c.note("an implied range key of its range alone")
+					}
+				} else if (drawn.selection === "every fact") {
+					c.note("a declared range key")
+				} else if (drawn.covered) {
+					c.note("a range key a coverage references")
+				} else if (rangedRefused(drawn)) {
+					c.note("a range key of its range alone no key implies, refused")
+				} else {
+					c.note("a range key no key implies")
+				}
+				const expected: RangedPlaced = rangedRefused(drawn)
+					? { kind: "refused" }
+					: {
+							kind: "placed",
+							withoutOverlaps: isImplied ? 0 : 1,
+							lawColumns: !isImplied && drawn.selection !== "every fact",
+							listed: isImplied
+						}
+				assert.deepEqual(
+					rangedPlacedOn(drawn),
+					expected,
+					`${Formatter.format(drawn)}: ${expected.kind === "refused" ? "refused, a range-alone key over a selected side" : isImplied ? "M's table holds no WITHOUT OVERLAPS and no law column of the implied range key, its law listed on the implying key" : "M's table holds the range key's WITHOUT OVERLAPS"}`
+				)
+			}),
+		oracle: {
+			kind: "second-implementation",
+			name: "the box's implication read off its terms, its selection and its coverage (implied-keys.fixtures.ts rangedImplied, rangedRefused): no WITHOUT OVERLAPS and no law column where implied, its law on the implying key, one WITHOUT OVERLAPS where not, refused where a key of its range alone over a selected side is not implied"
+		},
+		box: "M keyed by owner, by id with a candidate key over owner or x, or by id alone; a range key over (owner, during), (x, during) or during, over every fact, the live ones or those of x 1, covered by S or not",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/laws/model/plan.ts",
+				original: "\t\t\t\t\treturn by === undefined ? [] : [[key.law, by.law]]\n",
+				replacement: "\t\t\t\t\treturn []\n",
+				why: "No range key is implied, as before: a key over the live facts' (owner, during) beside M's primary key over owner places its WITHOUT OVERLAPS and its law column, a GiST entry per row an index already holds apart; the property fails."
+			},
+			{
+				file: "packages/engine/src/laws/model/plan.ts",
+				original: "\t\t\t} else if (ranges === 1 && !covered.some((to) => sameSide(side, to))) {\n",
+				replacement: "\t\t\t} else if (ranges === 1) {\n",
+				why: "A range key a coverage references is implied as any other is: M's key over its live facts' (owner, during) beside its primary key over owner places no WITHOUT OVERLAPS, which S's PERIOD foreign key into that side needs over exactly its columns, PostgreSQL refusing the reference without it (42830); the property fails."
+			}
+		]
+	})
