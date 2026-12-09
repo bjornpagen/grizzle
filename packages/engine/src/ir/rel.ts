@@ -72,6 +72,16 @@ export interface HeadingColumn {
 	readonly name: FieldName
 	readonly type: ScalarType
 }
+
+/**
+ * A column as a heading holds it: its name and type alone, read off any column that holds them (a field of a relation,
+ * a typed context's, a column of a compiled statement), so no other member of it reaches a heading, an IR node or a
+ * served file. The one projection of a column to its heading's.
+ */
+export const asHeadingColumn = (column: HeadingColumn): HeadingColumn => ({
+	name: column.name,
+	type: column.type
+})
 /** The complete logical heading, in column order. The zero-column heading is meaningful. */
 export type Heading = ReadonlyArray<HeadingColumn>
 

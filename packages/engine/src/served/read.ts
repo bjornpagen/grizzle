@@ -1,6 +1,6 @@
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { type Prepared, prepared } from "#compiler/core/prepared.ts"
-import type { Delivered, Heading } from "#compiler/ir/rel.ts"
+import { type Delivered, type Heading, asHeadingColumn } from "#compiler/ir/rel.ts"
 import type { DeclaredParamSlot, ProgramDelivery } from "#compiler/lower/conservative/types.ts"
 import type { PartDivision, TaggedPart } from "#compiler/lower/parts.ts"
 import type { FusedLayout } from "#compiler/runtime/lower/fused.ts"
@@ -165,9 +165,8 @@ export const carried = (
 	!attach.correlation.some((c) => c.child === column) ||
 	scope?.under.get(attach.name)?.heads.has(column) === true
 
-/** A heading as the runtime reads it: each column's name and type. */
-export const servedHeading = (heading: Heading): Heading =>
-	heading.map((column) => ({ name: column.name, type: column.type }))
+/** A heading as the runtime reads it: each column's name and type (ir/rel.ts asHeadingColumn). */
+export const servedHeading = (heading: Heading): Heading => heading.map(asHeadingColumn)
 
 /** An attachment as the runtime reads it: its name, its correlation's child columns and the delivery it judged. */
 const servedAttach = (attach: ServedAttach): ServedAttach => ({
@@ -180,7 +179,7 @@ const servedFused = (fused: ServedFused): ServedFused => ({
 	name: fused.name,
 	layout: {
 		columns: fused.layout.columns.map((c) => ({
-			column: { name: c.column.name, type: c.column.type },
+			column: asHeadingColumn(c.column),
 			source: c.source
 		}))
 	},

@@ -31,7 +31,7 @@ import {
 } from "#compiler/ir/desc.ts"
 import type { ExprTable, ScalarExpr, TypedLiteral } from "#compiler/ir/expr.ts"
 import type { ContainedDependency, GeneratedRead, ViewRead } from "#compiler/ir/keys.ts"
-import type { DeclaredKey, HeadingColumn } from "#compiler/ir/rel.ts"
+import { type DeclaredKey, type HeadingColumn, asHeadingColumn } from "#compiler/ir/rel.ts"
 import {
 	baseOf,
 	isRangeCarrier,
@@ -540,8 +540,7 @@ export type TheoryRelation = RelationInfo | ClosedTheoryRelation | StoredDerived
 /** A heading's columns as an IR node carries them: each field's name and type, never its handle. */
 export const headingColumns = (
 	fields: NonEmptyReadonlyArray<LawField>
-): NonEmptyReadonlyArray<HeadingColumn> =>
-	mapNonEmpty(fields, (f): HeadingColumn => ({ name: f.name, type: f.type }))
+): NonEmptyReadonlyArray<HeadingColumn> => mapNonEmpty(fields, asHeadingColumn)
 
 /** A literal selector: the facts whose `column` holds `value`, as a containment's evidence states it. */
 export interface Selector {
