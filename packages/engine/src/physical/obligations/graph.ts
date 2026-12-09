@@ -25,7 +25,8 @@ import {
 	type OperandSelect,
 	type QualifiedFunctionRef,
 	type SqlStatement,
-	stubBody
+	stubBody,
+	type ManifestStatement
 } from "#compiler/sql/ast.ts"
 import {
 	type AstHooks,
@@ -453,12 +454,12 @@ const phaseRank = (phase: DeployPhase): number => phaseOrder.indexOf(phase)
 /** Each kind's rank among the objects of one phase, the kinds' order (`physicalKinds`). */
 const kindRank = (kind: PhysicalKind): number => physicalKinds.indexOf(kind)
 
-type InstallObject = PhysicalObject<SqlStatement>
+type InstallObject = PhysicalObject<ManifestStatement>
 
 export interface ObjectSpec<P extends DeployPhase> {
 	readonly kind: PhysicalKind
 	readonly ident: NodeIdent
-	readonly ddl: ReadonlyArray<SqlStatement>
+	readonly ddl: ReadonlyArray<ManifestStatement>
 	readonly reasons: ReadonlyArray<PhysicalReason>
 	readonly phase: P
 }
@@ -504,7 +505,7 @@ class GraphNode<P extends DeployPhase> {
 	/** Its manifest key (`identText`). */
 	readonly text: string
 	readonly key: ObjectKey
-	readonly ddl: ReadonlyArray<SqlStatement>
+	readonly ddl: ReadonlyArray<ManifestStatement>
 	readonly reasons: ReadonlyArray<PhysicalReason>
 	readonly phase: P
 	/** The nodes it is created after, each once: every one added before it, of its phase or an earlier one. */
@@ -729,8 +730,8 @@ export class ObligationGraph {
 	/** The manifest: the objects in install order with every edge (#createdAfter), ordered by their objects'
 	 * identities, the PUBLIC revokes and the role defaults. */
 	manifest(
-		extra: Pick<InstallationManifest<SqlStatement>, "roleDefaults" | "publicRevokes">
-	): Omit<InstallationManifest<SqlStatement>, "comments"> {
+		extra: Pick<InstallationManifest<ManifestStatement>, "roleDefaults" | "publicRevokes">
+	): Omit<InstallationManifest<ManifestStatement>, "comments"> {
 		const after = this.#createdAfter()
 		return {
 			objects: this.#orderOver(after),

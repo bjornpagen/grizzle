@@ -10,8 +10,8 @@ import type {
 	CreateDeclaredFunction,
 	PackConstant,
 	PlBlock,
+	ManifestStatement,
 	PlFunction,
-	SqlStatement,
 	StubConstant
 } from "#compiler/sql/ast.ts"
 import { declaredBody, stubBody } from "#compiler/sql/ast.ts"
@@ -123,9 +123,15 @@ export type RecordedStatement =
 /** A statement a committed snapshot records whole: every installed statement but a PL/pgSQL function, a declared
  * function and a constant, its stub's among them. */
 export type WholeStatement = Exclude<
-	SqlStatement,
+	ManifestStatement,
 	PlFunction | CreateDeclaredFunction | CreateConstant | PackConstant | StubConstant
 >
+
+/**
+ * A recorded statement as the drift check replays it (replayedStatement): a whole statement as it is, a function by its
+ * header with a stub body, and a constant as its stub, so no constant's content, whole or packed, is ever replayed.
+ */
+export type ReplayedStatement = Exclude<ManifestStatement, CreateConstant | PackConstant>
 
 /**
  * An installed object as a committed snapshot records it: its kind, its identity, its statements recorded
@@ -148,9 +154,9 @@ export interface RecordedObject {
  */
 export interface RecordedManifest {
 	readonly objects: ReadonlyArray<RecordedObject>
-	readonly roleDefaults: InstallationManifest<SqlStatement>["roleDefaults"]
-	readonly publicRevokes: ReadonlyArray<SqlStatement>
-	readonly comments: ReadonlyArray<SqlStatement>
+	readonly roleDefaults: InstallationManifest<ManifestStatement>["roleDefaults"]
+	readonly publicRevokes: ReadonlyArray<ManifestStatement>
+	readonly comments: ReadonlyArray<ManifestStatement>
 }
 
 /** A PL/pgSQL function's header, by the form of what it returns. */
@@ -230,7 +236,7 @@ export const constantHeader = (c: CreateConstant | PackConstant | StubConstant):
 
 /** An installed statement as its snapshot records it: a PL/pgSQL function and a constant by their headers, the
  * function with its source's digest; every other statement whole. */
-const recordedStatement = (s: SqlStatement): RecordedStatement => {
+const recordedStatement = (s: ManifestStatement): RecordedStatement => {
 	if (s.kind === "createConstant") {
 		return {
 			kind: "recordedConstant",
@@ -261,10 +267,12 @@ const recordedStatement = (s: SqlStatement): RecordedStatement => {
 
 /** Each compiled object's statements recorded, made once: a PL/pgSQL function's digests its whole source, which a
  * draft compares many times over. */
-const records = new WeakMap<PhysicalObject<SqlStatement>, ReadonlyArray<RecordedStatement>>()
+const records = new WeakMap<PhysicalObject<ManifestStatement>, ReadonlyArray<RecordedStatement>>()
 
 /** An installed object's statements as its snapshot records them (recordedStatement), each object's once. */
-export const recordedDdl = (o: PhysicalObject<SqlStatement>): ReadonlyArray<RecordedStatement> => {
+export const recordedDdl = (
+	o: PhysicalObject<ManifestStatement>
+): ReadonlyArray<RecordedStatement> => {
 	const known = records.get(o)
 	if (known !== undefined) {
 		return known
@@ -281,7 +289,7 @@ export const recordedDdl = (o: PhysicalObject<SqlStatement>): ReadonlyArray<Reco
  */
 export const sameRecord = (
 	was: Pick<RecordedObject, "ddl">,
-	now: PhysicalObject<SqlStatement>
+	now: PhysicalObject<ManifestStatement>
 ): boolean => canonicalEquals(was.ddl, recordedDdl(now))
 
 /**
@@ -304,7 +312,7 @@ const heldOf = (s: RecordedStatement): RecordedStatement | string =>
  */
 export const samePrinted = (
 	was: Pick<RecordedObject, "ddl">,
-	now: PhysicalObject<SqlStatement>
+	now: PhysicalObject<ManifestStatement>
 ): boolean => {
 	const after = recordedDdl(now)
 	return (
@@ -318,7 +326,7 @@ export const samePrinted = (
 }
 
 /** An installation's manifest as its snapshot records it. */
-export const recordedManifest = (m: InstallationManifest<SqlStatement>): RecordedManifest => {
+export const recordedManifest = (m: InstallationManifest<ManifestStatement>): RecordedManifest => {
 	const after = new Map(m.objects.map((o) => [o.ident, new Array<string>()] as const))
 	for (const e of m.edges) {
 		defined(after.get(e.to), "an edge's dependent among its manifest's objects").push(e.from)
@@ -384,7 +392,7 @@ const declaredStub = (h: DeclaredHeader): CreateDeclaredFunction["body"] => {
  * NULL of its type, which every check the replay can evaluate admits (sql/ast.ts StubConstant); every other statement
  * whole.
  */
-export const replayedStatement = (s: RecordedStatement): SqlStatement => {
+export const replayedStatement = (s: RecordedStatement): ReplayedStatement => {
 	if (s.kind === "recordedFunction") {
 		return withBody(s.header, stubBody)
 	}

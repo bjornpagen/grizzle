@@ -10,7 +10,6 @@ import { manifestStatements } from "#compiler/deploy/admission/manifest.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { parseIdent } from "#compiler/physical/obligations/graph.ts"
 import { printStatement } from "#compiler/sql/print.ts"
-import { succeeded } from "#test/support/assert.ts"
 
 /** The kinds of manifest identity no description names, whose objects the drift check never proves. */
 const undescribed = [
@@ -63,7 +62,7 @@ export const printedNames = (
 		}
 	)
 	return new Map(
-		Arr.map(succeeded(manifestStatements(snapshot)).objects, (o) => {
+		Arr.map(manifestStatements(snapshot).objects, (o) => {
 			const text = Arr.join(Arr.map(o.statements, printStatement), "\n")
 			return [
 				o.ident,
@@ -103,12 +102,7 @@ export const specifiedTainted = (
 	now: DeploySnapshot
 ): ReadonlySet<string> => {
 	const statementsOf = (s: DeploySnapshot): ReadonlyMap<string, string> =>
-		new Map(
-			Arr.map(succeeded(manifestStatements(s)).objects, (o) => [
-				o.ident,
-				canonicalTextOf(o.statements)
-			])
-		)
+		new Map(Arr.map(manifestStatements(s).objects, (o) => [o.ident, canonicalTextOf(o.statements)]))
 	const was = proven === undefined ? new Map<string, string>() : statementsOf(proven)
 	const wasAfter =
 		proven === undefined ? new Map<string, ReadonlySet<string>>() : specifiedAfter(proven)

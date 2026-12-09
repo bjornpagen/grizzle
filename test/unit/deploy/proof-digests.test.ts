@@ -35,7 +35,6 @@ import { manifestStatements } from "#compiler/deploy/admission/manifest.ts"
 import { proofDigests, replayedOver } from "#compiler/deploy/admission/proof.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { parseIdent } from "#compiler/physical/obligations/graph.ts"
-import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { atName } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
@@ -94,7 +93,7 @@ const chain: ReadonlyArray<DeploySnapshot> = Arr.map(
 const digestsOf = (snapshot: DeploySnapshot, environment: string): ReadonlyMap<string, string> =>
 	new Map(
 		Arr.map(
-			proofDigests(succeeded(manifestStatements(snapshot)).objects, environment),
+			proofDigests(manifestStatements(snapshot).objects, environment),
 			(p) => [p.object.ident, p.digest] as const
 		)
 	)
@@ -145,7 +144,7 @@ export const proofDigestsChangeExactlyWhereAProofNoLongerCoversAnObject = proper
 					[...specifiedTainted(proven, now)],
 					"the digests that moved are exactly the objects a proof no longer covers"
 				)
-				const objects = succeeded(manifestStatements(now)).objects
+				const objects = manifestStatements(now).objects
 				const unproven = new Set(
 					Arr.filter([...moved], (ident) =>
 						Arr.every(undescribed, (kind) => kind !== parseIdent(ident).kind)
@@ -238,7 +237,7 @@ export const theReplayCreatesEveryObjectAStatementNamesBeforeIt = property.exhau
 				const record = defined(records[x.record], "a record")
 				const ident = defined(record.manifest.objects[x.object], "an object").ident
 				const replayed = Arr.map(
-					replayedOver(succeeded(manifestStatements(record)).objects, new Set([ident])),
+					replayedOver(manifestStatements(record).objects, new Set([ident])),
 					(o) => o.ident
 				)
 				c.note("a replay of one object")

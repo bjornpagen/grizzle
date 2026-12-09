@@ -50,9 +50,10 @@ import type {
 	InlineConstraint,
 	KeyColumn,
 	PrimaryKey,
-	SqlStatement,
 	TableConstraint,
-	StoredGeneration
+	StoredGeneration,
+	ManifestStatement,
+	ManifestAlterTable
 } from "#compiler/sql/ast.ts"
 import { and, tableCol } from "#compiler/sql/build.ts"
 import { identityHooks, ownColumns, transformExpr } from "#compiler/sql/transform.ts"
@@ -397,7 +398,7 @@ export const addTables = (b: InstallBuilder): PlacedNatives => {
 	}
 	const planned = plannedTables(b)
 	for (const t of planned) {
-		const ddl: ReadonlyArray<SqlStatement> = [
+		const ddl: ReadonlyArray<ManifestStatement> = [
 			{
 				kind: "createTable",
 				table: b.names.relation(t.relation),
@@ -723,7 +724,7 @@ const lawColumnGeneration = (
  * by one path, so a migration that adds a family to a relation that stands adds its columns as a fresh installation
  * does.
  */
-const lawColumnDdl = (b: InstallBuilder, o: NativeOf<"LawColumn">): SqlStatement => {
+const lawColumnDdl = (b: InstallBuilder, o: NativeOf<"LawColumn">): ManifestAlterTable => {
 	const { type, collation } = lawColumnType(b.names, o.field.type)
 	return {
 		kind: "alterTable",
@@ -820,7 +821,7 @@ const addNatives = (
 				)
 				continue
 			case "ownCheck": {
-				const ddl: ReadonlyArray<SqlStatement> = [
+				const ddl: ReadonlyArray<ManifestStatement> = [
 					{
 						kind: "alterTable",
 						table: b.names.relation(p.relation),

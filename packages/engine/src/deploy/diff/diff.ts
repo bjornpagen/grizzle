@@ -182,7 +182,8 @@ import {
 	nameKey,
 	type NameKey,
 	type StoredColumnKey,
-	storedColumnKey
+	storedColumnKey,
+	type ManifestStatement
 } from "#compiler/sql/ast.ts"
 
 import { dropLiveSlot } from "#compiler/physical/ddl/live.ts"
@@ -5188,7 +5189,7 @@ const sameRead = (was: RecordedObject, now: ManifestObject): boolean => {
  * `beneath` names. */
 const worldChangesOf = (
 	previous: RecordedManifest,
-	target: InstallationManifest<SqlStatement>,
+	target: InstallationManifest<ManifestStatement>,
 	beneath: ReadonlySet<string>
 ): { readonly drops: ReadonlySet<string>; readonly creates: ReadonlySet<string> } => {
 	const before = new Map(previous.objects.map((o) => [o.ident, o]))

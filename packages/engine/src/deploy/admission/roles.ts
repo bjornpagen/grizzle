@@ -2,7 +2,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { type InstalledRoleTooLong, roleInSpace, type RoleSpace } from "#compiler/core/identity.ts"
 import { compareStrings, mapInput, thenBy } from "#compiler/core/order.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import type { ManifestStatement } from "#compiler/deploy/admission/manifest.ts"
+import type { ManifestStatement } from "#compiler/sql/ast.ts"
 import type {
 	AlterDefaultPrivileges,
 	CreatePolicy,

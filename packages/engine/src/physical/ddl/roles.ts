@@ -112,7 +112,8 @@ import type {
 	RoleSetting,
 	Select,
 	SqlStatement,
-	TextSetting
+	TextSetting,
+	ManifestStatement
 } from "#compiler/sql/ast.ts"
 import { nameKey } from "#compiler/sql/ast.ts"
 import {
@@ -202,8 +203,8 @@ export interface InstalledLogin {
 export interface WorldsPlan {
 	/** The logins' defaults, every login's fixed ones and then the search policy's, readied by the vector library's
 	 * load (RoleDefaults). */
-	readonly roleDefaults: ReadonlyArray<RoleDefaults<SqlStatement>>
-	readonly publicRevokes: ReadonlyArray<SqlStatement>
+	readonly roleDefaults: ReadonlyArray<RoleDefaults<ManifestStatement>>
+	readonly publicRevokes: ReadonlyArray<ManifestStatement>
 	/** The logins, in name order. */
 	readonly worlds: ReadonlyArray<InstalledLogin>
 }
@@ -1797,7 +1798,7 @@ const addRole = (
 		columnDomains(b, carried.columns, use)
 	}
 
-	const privileges: Array<SqlStatement> = [
+	const privileges: Array<ManifestStatement> = [
 		grant(["USAGE"], {
 			kind: "SCHEMA",
 			names: extendNonEmpty<string>(
@@ -2268,9 +2269,9 @@ const publicRevokes = (
 		readonly schemas: ReadonlyArray<string>
 		readonly views: ReadonlyArray<ObjectName>
 	}
-): ReadonlyArray<SqlStatement> => {
+): ReadonlyArray<ManifestStatement> => {
 	const from: NonEmptyReadonlyArray<Grantee> = [{ kind: "PUBLIC" }]
-	const out: Array<SqlStatement> = [
+	const out: Array<ManifestStatement> = [
 		{
 			kind: "revoke",
 			privileges: ["ALL"],

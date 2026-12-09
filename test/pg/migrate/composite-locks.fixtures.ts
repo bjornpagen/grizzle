@@ -8,7 +8,7 @@ import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import { emptySnapshot, installedState } from "#compiler/deploy/snapshot/read.ts"
 import type { WholeStatement } from "#compiler/deploy/snapshot/recorded.ts"
-import type { ObjectName, Select } from "#compiler/sql/ast.ts"
+import type { ObjectName, Select, SqlStatement } from "#compiler/sql/ast.ts"
 import {
 	col,
 	lit,
@@ -85,7 +85,7 @@ const tableQuery = (schema: string): Select =>
 	)
 
 /**
- * The installation the case's statement runs over, in its order: R1, D, R2 and its grown attribute, E, T and P. What
+ * The installation the case's statement runs over, in its order: R1, D, R2 with an attribute of R1's type, E, T and P. What
  * the case installs and commits before its statement, and what the lock model's catalog learns of it.
  */
 export const installedOf = (schema: string): ReadonlyArray<WholeStatement> => {
@@ -106,12 +106,10 @@ export const installedOf = (schema: string): ReadonlyArray<WholeStatement> => {
 		{
 			kind: "createRowType",
 			name: n.r2,
-			attributes: [{ name: "b", type: types.integer, collation: undefined }]
-		},
-		{
-			kind: "alterRowType",
-			name: n.r2,
-			add: { name: "c", type: typeIn(schema, "r1", false), collation: undefined }
+			attributes: [
+				{ name: "b", type: types.integer, collation: undefined },
+				{ name: "c", type: typeIn(schema, "r1", false), collation: undefined }
+			]
 		},
 		{
 			kind: "createDomain",
@@ -155,7 +153,7 @@ export const installedOf = (schema: string): ReadonlyArray<WholeStatement> => {
 }
 
 /** The statement the case probes the transaction of. */
-export const statementOf = (situation: CompositeSituation, schema: string): WholeStatement => {
+export const statementOf = (situation: CompositeSituation, schema: string): SqlStatement => {
 	const n = namesIn(schema)
 	switch (situation) {
 		case "table":
@@ -256,7 +254,7 @@ export const statementOf = (situation: CompositeSituation, schema: string): Whol
 }
 
 /** Each statement printed as the runner sends it. */
-export const printed = (statements: ReadonlyArray<WholeStatement>): ReadonlyArray<string> =>
+export const printed = (statements: ReadonlyArray<SqlStatement>): ReadonlyArray<string> =>
 	Arr.map(statements, printStatement)
 
 /**

@@ -80,7 +80,7 @@ export const aDriftCheckReadsEachJudgedSchemasDescriptionOnceAFlight = property.
 					read,
 					[
 						...judgedSchemas(
-							succeeded(manifestStatements(snapshot)).statements,
+							manifestStatements(snapshot).statements,
 							levelsRoot(snapshot.levels).schema
 						)
 					],

@@ -54,7 +54,8 @@ import { vectorExtension } from "#compiler/physical/vector/storage.ts"
 import { matchAre } from "#compiler/scalar/regex/admit.ts"
 import type { Owned, OwnedLevel, OwnedLogin } from "#compiler/schema/own.ts"
 import {
-	type AlterTableAction,
+	type ManifestAlterTableAction,
+	type ManifestStatement,
 	type ColumnDef,
 	type CreateConstant,
 	type Expr,
@@ -63,7 +64,8 @@ import {
 	type NameKey,
 	type ObjectName,
 	type SqlStatement,
-	type TableConstraint
+	type TableConstraint,
+	type Revoke
 } from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import type { IndexColumn } from "#compiler/sql/requests.ts"
@@ -277,7 +279,7 @@ const widenedRelation = (
 
 /** A constant of parameters' revoke from PUBLIC, which holds EXECUTE on every new function: a library function's and a
  * row function's (physical/ddl/row-functions.ts). */
-export const constantRevoke = (create: CreateConstant): SqlStatement =>
+export const constantRevoke = (create: CreateConstant): Revoke =>
 	revokedFromPublic(["ALL"], {
 		kind: "FUNCTION",
 		names: [{ ...create.name, args: create.params.map((p) => p.type) }]
@@ -615,7 +617,10 @@ export class InstallBuilder {
 	 * is added through here, whatever adds it. Each column the statement gives its table is kept, by the table's name,
 	 * for the types of the parameters a later row function of the table reads it by.
 	 */
-	#withRowFunctions(statement: SqlStatement, reasons: ReadonlyArray<PhysicalReason>): SqlStatement {
+	#withRowFunctions(
+		statement: ManifestStatement,
+		reasons: ReadonlyArray<PhysicalReason>
+	): ManifestStatement {
 		if (
 			(statement.kind !== "createTable" && statement.kind !== "alterTable") ||
 			!this.names.installed.has(statement.table.schema)
@@ -661,7 +666,7 @@ export class InstallBuilder {
 		}
 		return {
 			...statement,
-			actions: mapNonEmpty(statement.actions, (a): AlterTableAction =>
+			actions: mapNonEmpty(statement.actions, (a): ManifestAlterTableAction =>
 				a.kind === "addColumn"
 					? { ...a, column: column(a.column) }
 					: a.kind === "addConstraint"
@@ -735,7 +740,7 @@ export class InstallBuilder {
 		spec: {
 			/** Its statements, built only where the constant is new: one added again builds none, so a constant many
 			 * objects read, a closed side many containments read among them, is built once. */
-			readonly ddl: () => ReadonlyArray<SqlStatement>
+			readonly ddl: () => ReadonlyArray<ManifestStatement>
 			readonly reasons: ReadonlyArray<PhysicalReason>
 		},
 		after: ReadonlyArray<Node<"setup">>

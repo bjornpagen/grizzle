@@ -5,6 +5,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TypeRef } from "#compiler/core/literal.ts"
+import { trusted } from "#compiler/core/trusted.ts"
 import type {
 	ProbedKey,
 	AlterDomain,
@@ -1669,7 +1670,14 @@ export class Transform {
 		}
 	}
 
-	readonly statement = (s: SqlStatement): SqlStatement => {
+	/**
+	 * `s` rebuilt by the hooks, as a statement of its own kind and form: every arm rebuilds its input as one of the
+	 * input's kind, each part by the hooks' own arm for that part, so a statement of a narrower form (an installation's,
+	 * sql/ast.ts ManifestStatement) comes back of that form, which TypeScript's reading of the union arms does not carry.
+	 */
+	readonly statement = <S extends SqlStatement>(s: S): S => trusted<S>(this.#statement(s))
+
+	readonly #statement = (s: SqlStatement): SqlStatement => {
 		if (
 			s.kind === "begin" ||
 			s.kind === "commit" ||
@@ -1783,7 +1791,7 @@ export const transformQuery = (s: OperandSelect, hooks: AstHooks): OperandSelect
 export const transformCreateIndex = (s: CreateIndex, hooks: AstHooks): CreateIndex =>
 	new Transform(hooks).createIndex(s)
 
-export const transformStatement = (s: SqlStatement, hooks: AstHooks): SqlStatement =>
+export const transformStatement = <S extends SqlStatement>(s: S, hooks: AstHooks): S =>
 	new Transform(hooks).statement(s)
 
 /**
@@ -1954,10 +1962,10 @@ export const holdsPlaceholder = (e: Expr): boolean => {
 }
 
 /** A list of statements, rebuilt statement by statement: the same list when no statement changed. */
-export const transformStatements = (
-	list: ReadonlyArray<SqlStatement>,
+export const transformStatements = <S extends SqlStatement>(
+	list: ReadonlyArray<S>,
 	hooks: AstHooks
-): ReadonlyArray<SqlStatement> => mapList(list, new Transform(hooks).statement)
+): ReadonlyArray<S> => mapList(list, new Transform(hooks).statement<S>)
 
 /**
  * visitSelect reaches every expression, FROM item, WITH clause and set operation of a query, outermost first, data-modifying

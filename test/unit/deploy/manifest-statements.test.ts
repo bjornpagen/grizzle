@@ -24,7 +24,6 @@ import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { manifestStatements } from "#compiler/deploy/admission/manifest.ts"
 import { replayedStatement } from "#compiler/deploy/snapshot/recorded.ts"
 import { roleDefaultStatements } from "#compiler/ir/products.ts"
-import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { atName } from "#test/support/kernel/naming.ts"
 import {
@@ -77,7 +76,7 @@ export const manifestAdmissionAdmitsEveryManifestADraftWritesEachStatementAsItse
 				)
 				const snapshot = defined(drafted, "a draft").snapshot
 				const { manifest } = snapshot
-				const admitted = succeeded(manifestStatements(snapshot))
+				const admitted = manifestStatements(snapshot)
 				const objects = Arr.map(manifest.objects, (o) => ({
 					ident: o.ident,
 					statements: Arr.map(o.ddl, replayedStatement),
@@ -113,9 +112,9 @@ export const manifestAdmissionAdmitsEveryManifestADraftWritesEachStatementAsItse
 		kills: [
 			{
 				file: "packages/engine/src/deploy/admission/manifest.ts",
-				original: '\t"setNotNull",\n',
+				original: "\t\t\t...snapshot.manifest.comments\n",
 				replacement: "",
-				why: "A stored derived relation's manifest refused as MalformedArtifact: its table's keyed ALTER TABLE sets its other columns NOT NULL, which admission no longer admits, so a drift check over its snapshot stops (runner-advice's red at main from acb7dca40)."
+				why: "The installed comments left out of the statements admission reads, so a role check and a drift replay read an installation without its COMMENTs."
 			}
 		]
 	})

@@ -36,12 +36,12 @@ import {
 import { noLive } from "#compiler/live/notify.ts"
 import { enforcement, lawReasons, type Node } from "#compiler/physical/obligations/graph.ts"
 import type {
-	AlterTable,
 	CreateIndex,
 	CreateStoredTable,
 	FillStored,
 	PrimaryKey,
-	Revoke
+	Revoke,
+	ManifestAlterTable
 } from "#compiler/sql/ast.ts"
 import { columnKey } from "#compiler/sql/build.ts"
 
@@ -308,7 +308,7 @@ const viewObjects = (
 			withoutOverlaps: false
 		}))
 	}
-	const keyed: AlterTable = {
+	const keyed: ManifestAlterTable = {
 		kind: "alterTable",
 		table: view,
 		actions: [

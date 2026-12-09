@@ -134,7 +134,7 @@ import {
 	tableConstraints,
 	type TableConstraint
 } from "#compiler/sql/ast.ts"
-import type { Expr } from "#compiler/sql/ast.ts"
+import type { Expr, ManifestStatement } from "#compiler/sql/ast.ts"
 import type { ClosedPayload, ConstantFunctions } from "#compiler/sql/constants.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import {
@@ -1406,9 +1406,9 @@ const reasonForm = (r: PhysicalReason): SnapshotForm => {
 /** An object of the compile's manifest as the fingerprint digests it: every statement whole, with its reasons, its
  * state and its phase. */
 const objectForm = <S>(
-	o: PhysicalObject<SqlStatement>,
+	o: PhysicalObject<ManifestStatement>,
 	units: Units<S>
-): FormRecord<PhysicalObject<SqlStatement>, S> => ({
+): FormRecord<PhysicalObject<ManifestStatement>, S> => ({
 	kind: o.kind,
 	ident: o.ident,
 	ddl: o.ddl.map(units.statement),
@@ -1445,9 +1445,9 @@ const manifestRest = <S>(
 
 /** The compile's manifest as the fingerprint digests it, its edges in the compile's order. */
 const manifestForm = <S>(
-	m: InstallationManifest<SqlStatement>,
+	m: InstallationManifest<ManifestStatement>,
 	units: Units<S>
-): FormRecord<InstallationManifest<SqlStatement>, S> => ({
+): FormRecord<InstallationManifest<ManifestStatement>, S> => ({
 	objects: m.objects.map((o) => objectForm(o, units)),
 	edges: m.edges.map((e) => ({ from: e.from, to: e.to })),
 	...manifestRest(m, units)

@@ -37,7 +37,6 @@ import {
 import { claimsEntryName, sessionSealName } from "#compiler/physical/ddl/session.ts"
 import { namedIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import type {
-	AlterTable,
 	ColumnDef,
 	CreateDomain,
 	CreateTable,
@@ -47,12 +46,15 @@ import type {
 	Grant,
 	Insert,
 	LockTable,
+	ManifestStatement,
 	ObjectName,
 	PublishedTable,
 	Select,
 	SqlStatement,
 	Target,
-	Update
+	Update,
+	ManifestAlterTable,
+	Revoke
 } from "#compiler/sql/ast.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 
@@ -379,7 +381,7 @@ const filesTable = (schema: string): CreateTable => ({
 })
 
 /** The foreign key `name` of the table `of` of `schema`: its `folder` is a folder of the ledger (ledgerTable). */
-const folderReference = (schema: string, of: ObjectName, name: string): AlterTable => ({
+const folderReference = (schema: string, of: ObjectName, name: string): ManifestAlterTable => ({
 	kind: "alterTable",
 	table: of,
 	actions: [
@@ -402,9 +404,9 @@ const folderReference = (schema: string, of: ObjectName, name: string): AlterTab
  * (its identity the table it creates), in Setup, PUBLIC holding nothing on it, the enforcement of `of`. */
 const bookkeepingObject = (
 	create: CreateTable,
-	references: ReadonlyArray<AlterTable>,
+	references: ReadonlyArray<ManifestAlterTable>,
 	of: string
-): PhysicalObject<SqlStatement> => ({
+): PhysicalObject<ManifestStatement> => ({
 	kind: "ledger",
 	ident: objectIdent("table", create.table),
 	ddl: [
@@ -423,7 +425,7 @@ const bookkeepingObject = (
  * before the tables whose names it types (deploy/snapshot/build.ts targetState), and PUBLIC's privileges on it revoked
  * with the installation's (fileNameDomainRevoke).
  */
-export const fileNameDomainObject = (schema: string): PhysicalObject<SqlStatement> => {
+export const fileNameDomainObject = (schema: string): PhysicalObject<ManifestStatement> => {
 	const ddl = fileNameDomainDdl(schema)
 	return {
 		kind: "domain",
@@ -442,7 +444,7 @@ export const fileNameDomainObject = (schema: string): PhysicalObject<SqlStatemen
 
 /** PUBLIC holds nothing on the ledger's file name domain of `schema`: one of the manifest's PUBLIC revokes, which
  * revoke PUBLIC's privileges on every domain of the installation (physical/ddl/roles.ts publicRevokes). */
-export const fileNameDomainRevoke = (schema: string): SqlStatement =>
+export const fileNameDomainRevoke = (schema: string): Revoke =>
 	revokedFromPublic(["ALL"], { kind: "DOMAIN", names: [fileNameDomainName(schema)] })
 
 /**
@@ -541,7 +543,7 @@ export const headTable = (schema: string): CreateTable => ({
  */
 export interface BookkeepingTable {
 	readonly name: string
-	readonly object: (schema: string) => PhysicalObject<SqlStatement>
+	readonly object: (schema: string) => PhysicalObject<ManifestStatement>
 }
 
 /** The bookkeeping table named `name`, `created` in a schema with its foreign keys `references` there, its object
@@ -549,7 +551,7 @@ export interface BookkeepingTable {
 const bookkeepingTable = (
 	name: string,
 	created: (schema: string) => CreateTable,
-	references: (schema: string) => ReadonlyArray<AlterTable>,
+	references: (schema: string) => ReadonlyArray<ManifestAlterTable>,
 	of: string
 ): BookkeepingTable => ({
 	name,
@@ -590,7 +592,7 @@ export const bookkeepingTables: NonEmptyReadonlyArray<BookkeepingTable> = [
 export const ledgerPrivilegesObject = (
 	schema: string,
 	roles: ReadonlyArray<string>
-): PhysicalObject<SqlStatement> | undefined => {
+): PhysicalObject<ManifestStatement> | undefined => {
 	if (!isNonEmpty(roles)) {
 		return undefined
 	}
@@ -622,7 +624,7 @@ export const ledgerPrivilegesObject = (
 export const ledgerPublished = (
 	schema: string,
 	{ object, create }: Extract<Installed, { readonly kind: "publication" }>
-): PhysicalObject<SqlStatement> => ({
+): PhysicalObject<ManifestStatement> => ({
 	...object,
 	ddl: [
 		{

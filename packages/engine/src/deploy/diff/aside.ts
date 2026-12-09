@@ -23,6 +23,7 @@ import { innerIdent, parseIdent, qualifiedIdent } from "#compiler/physical/oblig
 import {
 	type ObjectName,
 	type RenameObject,
+	type ManifestStatement,
 	type SqlStatement,
 	type TableConstraint,
 	nameKey,
@@ -344,8 +345,8 @@ export const withNames = (previous: InstallationState, names: Renamed): Installa
 				return id
 		}
 	}
-	const statements = (list: ReadonlyArray<SqlStatement>): ReadonlyArray<SqlStatement> =>
-		maps.reduce<ReadonlyArray<SqlStatement>>((acc, m) => renameQualified(acc, m), list)
+	const statements = (list: ReadonlyArray<ManifestStatement>): ReadonlyArray<ManifestStatement> =>
+		maps.reduce<ReadonlyArray<ManifestStatement>>((acc, m) => renameQualified(acc, m), list)
 	const object = (o: RecordedObject): RecordedObject => ({
 		...o,
 		ident: ident(o.ident),

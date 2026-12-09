@@ -4,9 +4,9 @@
  * and the manifest it records, and the workload's access compile. What a runtime also reads, the snapshot, the ledger,
  * the footprint and the basis, is plan/serve.ts's.
  */
+export type { ManifestStatement } from "#compiler/sql/ast.ts"
 export {
 	type InstalledStatements,
-	type ManifestStatement,
 	manifestStatements,
 	type RecordedSource,
 	recordedSources,

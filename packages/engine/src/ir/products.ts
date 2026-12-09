@@ -27,7 +27,7 @@ import type { FamilyKey, LawIndexRequest, NormalizedLaw } from "#compiler/ir/law
 import type { Heading, RootedDag, ValidDag } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
-import type { AlterRole, EmittedText, RoleSetting } from "#compiler/sql/ast.ts"
+import type { EmittedText, ManifestAlterRole, RoleSetting } from "#compiler/sql/ast.ts"
 import type { CarrierName } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import type {
@@ -610,7 +610,7 @@ export interface RoleDefaults<Ddl = unknown> {
 }
 
 /** The ALTER ROLE ... SET that stores a login default. */
-export const roleDefaultStatement = (d: LoginDefault): AlterRole => ({
+export const roleDefaultStatement = (d: LoginDefault): ManifestAlterRole => ({
 	kind: "alterRole",
 	name: d.role,
 	action: { kind: "set", setting: d.setting }
@@ -620,7 +620,7 @@ export const roleDefaultStatement = (d: LoginDefault): AlterRole => ({
  * defaults, in order. */
 export const roleDefaultStatements = <Ddl>(
 	groups: ReadonlyArray<RoleDefaults<Ddl>>
-): ReadonlyArray<Ddl | AlterRole> =>
+): ReadonlyArray<Ddl | ManifestAlterRole> =>
 	groups.flatMap((g) => [...g.setup, ...g.defaults.map(roleDefaultStatement)])
 
 /** Every installed object with its justification, and the dependencies between them. */

@@ -27,7 +27,6 @@ import {
 	type StoredDefaultGrant,
 	settingsQuery
 } from "#adapter/admission/roles.ts"
-import { toResult } from "#adapter/engine.ts"
 import type { CatalogRowRefused, ServerError } from "#adapter/errors/failures.ts"
 import { tableExists } from "#adapter/migrate/ledger.ts"
 import { apartRow, apartRows } from "#adapter/migrate/session.ts"
@@ -2293,7 +2292,7 @@ export const driftCheck = (
 ): Result.Result<DriftCheck, CompileError> =>
 	Result.gen(function* () {
 		const schema = levelsRoot(snapshot.levels).schema
-		const { objects, statements } = yield* toResult(manifestStatements(snapshot))
+		const { objects, statements } = manifestStatements(snapshot)
 		const sources = recordedSources(snapshot)
 		const schemas = judgedSchemas(statements, schema)
 		const scratchOf = new Map(Arr.map(schemas, (s) => [s, scratchSchema(s)] as const))

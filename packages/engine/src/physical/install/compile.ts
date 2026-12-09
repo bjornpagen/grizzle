@@ -89,7 +89,7 @@ import { refinedConstantsExtension } from "#compiler/physical/refined/constants.
 import { derivedUnitRelations } from "#compiler/program/isolation/input.ts"
 import { isOwnedLevelOf, type Owned, ownedIdentities, rostersOf } from "#compiler/schema/own.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
-import type { ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
+import type { ManifestStatement, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { nameKey } from "#compiler/sql/ast.ts"
 import {
 	bindRoutine,
@@ -133,7 +133,7 @@ export const installOptions = (owned: Owned): InstallOptions => {
  * objects built from it. */
 export interface Installation extends InstallPlan {
 	readonly settings: InstallSettings
-	readonly manifest: InstallationManifest<SqlStatement>
+	readonly manifest: InstallationManifest<ManifestStatement>
 	/** The install script: every object's DDL in install order, each table created whole (physical/ddl/whole.ts
 	 * wholeTables), as a first migration creates it, then the PUBLIC revokes, the logins' defaults and every installed
 	 * object's COMMENT. */

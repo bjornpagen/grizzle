@@ -3036,6 +3036,78 @@ export type Ddl =
 
 export type SqlStatement = Dml | Ddl | TransactionControl | FillStored
 
+/** A subcommand of the only ALTER TABLE an installation runs: a column or a constraint added after its table, a column
+ * set NOT NULL (a stored table's every non-key column, as its key is added: physical/derived/objects.ts viewObjects),
+ * its row security enabled, or its replica identity set. */
+export type ManifestAlterTableAction = Extract<
+	AlterTableAction,
+	{
+		readonly kind:
+			| "addColumn"
+			| "addConstraint"
+			| "setNotNull"
+			| "enableRowSecurity"
+			| "replicaIdentity"
+	}
+>
+
+/** The ALTER TABLE an installation runs, of its subcommands alone (ManifestAlterTableAction). */
+export type ManifestAlterTable = Omit<AlterTable, "actions"> & {
+	readonly actions: NonEmptyReadonlyArray<ManifestAlterTableAction>
+}
+
+/** The ALTER ROLE an installation runs: a login's default stored (ALTER ROLE ... SET). */
+export type ManifestAlterRole = Omit<AlterRole, "action"> & {
+	readonly action: Extract<AlterRoleAction, { readonly kind: "set" }>
+}
+
+/**
+ * What an installation manifest holds (ir/products.ts InstallationManifest), the installation subset of the SQL AST:
+ * each object's creating statements, a validation's queries, the database's defaults, the PUBLIC revocations, and the
+ * logins' defaults (ALTER ROLE ... SET) with the query that loads the vector library for them. A statement only a
+ * migration runs (a drop, a rename, a revocation of a role, a constraint's validation, a domain altered, a lock) and
+ * every data or transaction statement are none of it, so no installation and no committed snapshot can hold one.
+ */
+export type ManifestStatement =
+	| Extract<
+			SqlStatement,
+			{
+				readonly kind:
+					| "createSchema"
+					| "createTable"
+					| "createDomain"
+					| "createConstant"
+					| "stubConstant"
+					| "packConstant"
+					| "createIndex"
+					| "createStoredTable"
+					| "createView"
+					| "createPolicy"
+					| "createFunction"
+					| "createDeclaredFunction"
+					| "handOverFunction"
+					| "createRowType"
+					| "adoptRole"
+					| "createImmutableGuardTrigger"
+					| "createConstraintTrigger"
+					| "createJudgeLog"
+					| "createTransitionTrigger"
+					| "createPublication"
+					| "createLiveSecret"
+					| "createRole"
+					| "grantRole"
+					| "grant"
+					| "grantColumns"
+					| "revoke"
+					| "alterDefaultPrivileges"
+					| "createExtension"
+					| "comment"
+					| "select"
+			}
+	  >
+	| ManifestAlterTable
+	| ManifestAlterRole
+
 /** SQL text printed from a statement's AST: emit (sql/emit.ts) spells it, and nothing else. */
 export type EmittedText = string & { readonly [emittedTextBrand]: true }
 declare const emittedTextBrand: unique symbol

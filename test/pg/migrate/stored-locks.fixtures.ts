@@ -8,7 +8,7 @@ import { emptySnapshot, installedState } from "#compiler/deploy/snapshot/read.ts
 import { recordedDdl, type WholeStatement } from "#compiler/deploy/snapshot/recorded.ts"
 import { definerTrigger } from "#compiler/physical/ddl/definer.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
-import type { ObjectName, Select, SqlStatement } from "#compiler/sql/ast.ts"
+import type { ManifestStatement, ObjectName, Select, SqlStatement } from "#compiler/sql/ast.ts"
 import {
 	binary,
 	col,
@@ -98,7 +98,7 @@ const createStacked = (schema: string): WholeStatement => ({
  * and a fill of one keeps the relation's TOAST table and index locked (toast_internals.c toast_save_datum); and short
  * of the 2,704 bytes a btree entry holds (nbtree.h BTMaxItemSize), so T's key admits it.
  */
-const storedOutOfLine = (schema: string): WholeStatement => ({
+const storedOutOfLine = (schema: string): SqlStatement => ({
 	kind: "insert",
 	with: undefined,
 	table: namesIn(schema).table,
@@ -109,10 +109,11 @@ const storedOutOfLine = (schema: string): WholeStatement => ({
 	source: { kind: "values", rows: [[lit.text(toastText(0x71, 2_100), types.text)]] }
 })
 
-/** An object the case installs: the statement that makes it, and the statements that write the rows it holds. */
+/** An object the case installs: the statement that makes it, as its record holds it, and what runs after every object
+ * is made: the rows it holds, or the NOT VALID constraint the case adds to its domain, which no record holds. */
 interface Installed {
-	readonly made: SqlStatement
-	readonly rows: ReadonlyArray<WholeStatement>
+	readonly made: ManifestStatement
+	readonly rows: ReadonlyArray<SqlStatement>
 }
 
 /**
@@ -176,25 +177,23 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 	const overD: ReadonlyArray<Installed> = [
 		{
 			made: {
-				kind: "alterDomain",
-				name: n.domain,
-				action: {
-					kind: "addConstraint",
-					constraint: { kind: "octets", name: "d_octets", extent: "atMost", bytes: 10_000 },
-					notValid: true
-				}
-			},
-			rows: []
-		},
-		{
-			made: {
 				kind: "createDomain",
 				name: n.subdomain,
 				base: namedType(installedTypes(schema), "d", []),
 				collation: undefined,
 				constraints: []
 			},
-			rows: []
+			rows: [
+				{
+					kind: "alterDomain",
+					name: n.domain,
+					action: {
+						kind: "addConstraint",
+						constraint: { kind: "octets", name: "d_octets", extent: "atMost", bytes: 10_000 },
+						notValid: true
+					}
+				}
+			]
 		},
 		{
 			made: {
@@ -299,14 +298,14 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 export const installedOf = (
 	situation: StoredSituation,
 	schema: string
-): ReadonlyArray<SqlStatement> => Arr.map(installationOf(situation, schema), (o) => o.made)
+): ReadonlyArray<ManifestStatement> => Arr.map(installationOf(situation, schema), (o) => o.made)
 
 /** The rows the installation holds, each object's written after every object is made. */
-export const rowsOf = (situation: StoredSituation, schema: string): ReadonlyArray<WholeStatement> =>
+export const rowsOf = (situation: StoredSituation, schema: string): ReadonlyArray<SqlStatement> =>
 	Arr.flatMap(installationOf(situation, schema), (o) => o.rows)
 
 /** The statement the case probes the transaction of. */
-export const statementOf = (situation: StoredSituation, schema: string): WholeStatement => {
+export const statementOf = (situation: StoredSituation, schema: string): SqlStatement => {
 	const n = namesIn(schema)
 	switch (situation) {
 		case "create":

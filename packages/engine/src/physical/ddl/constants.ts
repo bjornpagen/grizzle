@@ -85,7 +85,8 @@ import type {
 	ObjectName,
 	PackConstant,
 	PackLayout,
-	SqlStatement
+	ManifestStatement,
+	Revoke
 } from "#compiler/sql/ast.ts"
 import { and, arrayOf, binary, call, cast, eq, ge, lit, lt, types } from "#compiler/sql/build.ts"
 import {
@@ -1059,7 +1060,7 @@ export const qualifiedClosed = (
 }
 
 /** A constant's revoke from PUBLIC, which holds EXECUTE on every new function: a role is granted what it calls. */
-const argumentlessRevoke = (fn: ObjectName): SqlStatement =>
+const argumentlessRevoke = (fn: ObjectName): Revoke =>
 	revokedFromPublic(["ALL"], { kind: "FUNCTION", names: [{ ...fn, args: [] }] })
 
 /**
@@ -1117,7 +1118,7 @@ const dictionaryOf = (b: InstallBuilder, planned: PlannedDictionary): CreateCons
 
 /** A planned constant's CREATE: an array's literal pack, a dictionary's array, or completions' bits as one bit string
  * literal, (B())[…] of `width` bits a run. */
-const createOf = (b: InstallBuilder, planned: PlannedConstant): SqlStatement => {
+const createOf = (b: InstallBuilder, planned: PlannedConstant): ManifestStatement => {
 	switch (planned.kind) {
 		case "array":
 			return packOf(b.schema, planned)

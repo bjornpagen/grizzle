@@ -34,7 +34,7 @@ import type { InstalledBorrows } from "#compiler/physical/install/compile.ts"
 import type { RoleOfLogin } from "#compiler/physical/install/extension.ts"
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
 import type { PlannedGraph } from "#compiler/physical/planned/graph.ts"
-import type { SqlStatement } from "#compiler/sql/ast.ts"
+import type { ManifestStatement } from "#compiler/sql/ast.ts"
 
 /**
  * The runtime file of one declared schema's snapshot, in its migrations directory: what an application imports for
@@ -269,7 +269,7 @@ interface SnapshotMembers<M> {
  * snapshot. It is what a folder's meta.json and the migrations ledger record as the source and target of each migration
  * and what every Db's prologue guards. Only a compile holds it whole: the committed snapshot records it (DeploySnapshot).
  */
-export type SnapshotContent = SnapshotMembers<InstallationManifest<SqlStatement>>
+export type SnapshotContent = SnapshotMembers<InstallationManifest<ManifestStatement>>
 
 /**
  * The committed schema snapshot: a snapshot's content as its two files record it (SnapshotFiles), under the fingerprint

@@ -43,7 +43,8 @@ import {
 	type TableConstraint,
 	tableConstraints,
 	nameKey,
-	type NameKey
+	type NameKey,
+	type ManifestStatement
 } from "#compiler/sql/ast.ts"
 
 import {
@@ -55,7 +56,7 @@ import {
 } from "#compiler/sql/transform.ts"
 
 /** An object of an installation manifest as the compile installs it, every statement whole. */
-export type ManifestObject = PhysicalObject<SqlStatement>
+export type ManifestObject = PhysicalObject<ManifestStatement>
 
 /**
  * An installed object as the deployment passes read it: the compile's (ManifestObject), or the record a committed
@@ -994,10 +995,10 @@ const renameHooks = (renames: QualifiedRenames): AstHooks => {
 }
 
 /** A list of statements with every schema-qualified name `renames` maps renamed: the same list when none is. */
-export const renameQualified = (
-	statements: ReadonlyArray<SqlStatement>,
+export const renameQualified = <S extends SqlStatement>(
+	statements: ReadonlyArray<S>,
 	renames: QualifiedRenames
-): ReadonlyArray<SqlStatement> =>
+): ReadonlyArray<S> =>
 	renames.names.size === 0 ? statements : transformStatements(statements, renameHooks(renames))
 
 /** Recorded statements with every schema-qualified name `renames` maps renamed, a function's header

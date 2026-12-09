@@ -91,7 +91,8 @@ import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
 import { innerIdent, namedIdent, parseIdent } from "#compiler/physical/obligations/graph.ts"
 import { matchAre } from "#compiler/scalar/regex/admit.ts"
 import {
-	type AlterTableAction,
+	type ManifestAlterTableAction,
+	type ManifestStatement,
 	type ColumnDef,
 	type Expr,
 	type ForeignKeyColumn,
@@ -1847,43 +1848,16 @@ const withColumns = (
 				return inlineIn(into, c)
 		}
 	}
-	const actionIn = (table: ObjectName, a: AlterTableAction): AlterTableAction => {
+	const actionIn = (table: ObjectName, a: ManifestAlterTableAction): ManifestAlterTableAction => {
 		const into = renamed(table)
 		switch (a.kind) {
 			case "addConstraint":
 				return { ...a, constraint: constraintIn(table, a.constraint) }
 			case "addColumn":
-			case "addColumnPlaceholder":
-			case "addColumnUnchecked":
 				return { ...a, column: columnIn(into, a.column) }
-			case "addColumnDefault":
-				return { ...a, column: columnIn(into, a.column), default: exprIn(into, a.default) }
-			case "setExpression":
-				return {
-					...a,
-					column: nameIn(into)(a.column),
-					generation:
-						into === undefined
-							? a.generation
-							: new Transform(ownColumnHooks(nameIn(into))).storedGeneration(a.generation)
-				}
-			case "alterColumnType":
-				return {
-					...a,
-					column: nameIn(into)(a.column),
-					using:
-						a.using.kind === "expr" ? { kind: "expr", expr: exprIn(into, a.using.expr) } : a.using
-				}
-			case "dropColumn":
-			case "dropDefault":
 			case "setNotNull":
 				return { ...a, column: nameIn(into)(a.column) }
-			case "addConstraintUsingIndex":
-			case "validateConstraint":
-			case "alterConstraintDeferral":
-			case "dropConstraint":
 			case "enableRowSecurity":
-			case "disableRowSecurity":
 			case "replicaIdentity":
 				return a
 		}
@@ -1939,56 +1913,31 @@ const withColumns = (
 							}
 				})
 			}
-		case "dropPublication":
 		case "createLiveSecret":
 		case "select":
-		case "insert":
-		case "update":
-		case "delete":
-		case "merge":
 		case "createSchema":
 		case "createRole":
 		case "alterRole":
 		case "grantRole":
-		case "revokeRole":
 		case "grant":
 		case "revoke":
 		case "alterDefaultPrivileges":
 		case "createPolicy":
-		case "rename":
-		case "replaceConstant":
-		case "drop":
 		case "comment":
-		case "renameColumn":
-		case "renameConstraint":
 		case "createDomain":
-		case "alterDomain":
-		case "dropIndex":
 		case "createStoredTable":
 		case "createView":
-		case "dropPolicy":
-		case "dropFunction":
-		case "dropTrigger":
 		case "createFunction":
 		case "recordedFunction":
 		case "recordedDeclaredFunction":
 		case "recordedConstant":
 		case "handOverFunction":
 		case "createRowType":
-		case "alterRowType":
 		case "adoptRole":
-		case "endHolders":
 		case "createImmutableGuardTrigger":
 		case "createTransitionTrigger":
 		case "createJudgeLog":
-		case "guardBracket":
 		case "createExtension":
-		case "lockTable":
-		case "begin":
-		case "commit":
-		case "rollback":
-		case "setConstraintsImmediate":
-		case "fillStored":
 			return s
 		case "createConstraintTrigger": {
 			const into = renamed(s.table)
@@ -2014,8 +1963,6 @@ const withRoles = (s: WholeStatement, roles: ReadonlyMap<string, string>): Whole
 			return { ...s, name: role(s.name) }
 		case "grantRole":
 			return { ...s, role: role(s.role), to: role(s.to) }
-		case "revokeRole":
-			return { ...s, role: role(s.role), from: role(s.from) }
 		case "grant":
 			return { ...s, to: mapNonEmpty(s.to, grantee) }
 		case "revoke":
@@ -2030,52 +1977,25 @@ const withRoles = (s: WholeStatement, roles: ReadonlyMap<string, string>): Whole
 			return { ...s, owner: role(s.owner) }
 		case "adoptRole":
 			return { ...s, role: role(s.role) }
-		case "endHolders":
-			return { ...s, roles: mapNonEmpty(s.roles, role) }
-		case "rename":
-			return s.object === "ROLE" ? { ...s, name: role(s.name), to: role(s.to) } : s
-		case "drop":
-			return s.object === "ROLE" ? { ...s, name: role(s.name) } : s
 		case "comment":
 			return s.on.kind === "ROLE" ? { ...s, on: { kind: "ROLE", name: role(s.on.name) } } : s
-		case "replaceConstant":
 		case "select":
-		case "insert":
-		case "update":
-		case "delete":
-		case "merge":
 		case "createSchema":
 		case "createTable":
 		case "alterTable":
-		case "renameColumn":
-		case "renameConstraint":
 		case "createDomain":
-		case "alterDomain":
 		case "createIndex":
-		case "dropIndex":
 		case "createStoredTable":
 		case "createView":
-		case "dropPolicy":
-		case "dropFunction":
-		case "dropTrigger":
 		case "createFunction":
 		case "createRowType":
-		case "alterRowType":
 		case "createPublication":
-		case "dropPublication":
 		case "createLiveSecret":
 		case "createImmutableGuardTrigger":
 		case "createConstraintTrigger":
 		case "createJudgeLog":
 		case "createTransitionTrigger":
-		case "guardBracket":
 		case "createExtension":
-		case "lockTable":
-		case "begin":
-		case "commit":
-		case "rollback":
-		case "setConstraintsImmediate":
-		case "fillStored":
 			return s
 	}
 }
@@ -2197,7 +2117,7 @@ const manifestUnderRoles = (
 		return to === undefined ? id : namedIdent(parsed.kind, to)
 	}
 	/** A statement with its roles renamed: neither a function nor a constant names a role. */
-	const renamed = (s: SqlStatement): SqlStatement =>
+	const renamed = (s: ManifestStatement): ManifestStatement =>
 		s.kind === "createFunction" ||
 		s.kind === "createDeclaredFunction" ||
 		s.kind === "createConstant" ||
@@ -2205,7 +2125,7 @@ const manifestUnderRoles = (
 		s.kind === "stubConstant"
 			? s
 			: withRoles(s, roles)
-	const renamedIn = (list: ReadonlyArray<SqlStatement>): ReadonlyArray<SqlStatement> =>
+	const renamedIn = (list: ReadonlyArray<ManifestStatement>): ReadonlyArray<ManifestStatement> =>
 		list.map(renamed)
 	return {
 		...manifest,
