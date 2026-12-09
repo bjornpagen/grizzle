@@ -633,8 +633,9 @@ interface PlainHeader {
 }
 
 /**
- * A nested part's rule: nested parts honor no style fields, so it is typed by contentType or the
- * table alone.
+ * A nested part's rule: typed by its style fields where its nested body is a form one (ENC-12),
+ * `text/plain` for the pairs the writer sends as a top-level part's are (ENC-40), else by
+ * contentType or the table.
  */
 interface PlainNested {
 	readonly contentType: ReadonlyArray<MediaRange>
@@ -738,14 +739,30 @@ const sendsFormPairs = (serialization: {
 	(serialization.style === undefined || serialization.style === "form") &&
 	serialization.explode !== false
 
-const unsupportedPartStyle = (input: PartInput): RefusalText =>
+const unsupportedStyle = (input: PartInput, message: string): RefusalText =>
 	refusal(
 		"ENC-40/unsupported-part-style",
 		"appendix-c-using-rfc6570-based-serialization",
 		"Encoding style, explode or allowReserved",
-		`The multipart part ${quoted(targetLabel(input.target))} uses a style that joins its values into one part, which is not supported; the part has no flag.`,
+		message,
 		input.actual,
 		"Use style form with explode true, or remove the style fields"
+	)
+
+const unsupportedPartStyle = (input: PartInput): RefusalText =>
+	unsupportedStyle(
+		input,
+		`The multipart part ${quoted(targetLabel(input.target))} uses a style that joins its values into one part, which is not supported; the part has no flag.`
+	)
+
+/**
+ * ENC-40 of a nested part: the writer sends nested parts as form pairs only, so the part that nests
+ * it is refused.
+ */
+const unsupportedNestedStyle = (input: PartInput): RefusalText =>
+	unsupportedStyle(
+		input,
+		`The nested part ${quoted(targetLabel(input.target))} uses a style that joins its values into one, which is not supported; the part that nests it has no flag.`
 	)
 
 const styleIgnored = (actual: CanonicalKey): Finding =>
@@ -863,14 +880,8 @@ const partContentTyping = (
 	)
 
 /**
- * ENC-12: style fields where they do not apply are ignored.
- */
-const ignoredStyle = (node: EncodingNode, actual: CanonicalKey): readonly Finding[] =>
-	Option.isSome(explicitStyle(node)) ? [styleIgnored(actual)] : []
-
-/**
  * ENC-12, ENC-13: a part whose style fields apply is sent by them, its contentType ignored;
- * otherwise `typed` decides its type.
+ * otherwise style fields are ignored and `typed` decides its type.
  */
 const typingOf = (
 	node: EncodingNode,
@@ -889,7 +900,7 @@ const typingOf = (
 		})
 	}
 
-	const findings = ignoredStyle(node, actual)
+	const findings = Option.isSome(given) ? [styleIgnored(actual)] : []
 
 	return Result.match(typed(), {
 		onFailure: (cause) => Step.Refused({ cause, findings }),
@@ -1210,23 +1221,27 @@ const transferOf = (line: SpecLine, label: string, facts: Facts): Transfer =>
 
 /**
  * One nested Encoding Object, or the table default of a nested part that has none (ENC-07 to
- * ENC-09), typed as a part is with its style fields ignored. A nested part has no field to hold a
- * base64 transfer encoding, so it is refused rather than sent unencoded, and a part nesting a
- * second level is refused (ENC-16).
+ * ENC-09; 3.2 alone nests), typed as a part is: its style fields apply where `styled`, its nested
+ * body a form one (ENC-12), and are ignored elsewhere. A nested part has no field to hold a base64
+ * transfer encoding, so it is refused rather than sent unencoded, and a part nesting a second
+ * level is refused (ENC-16).
  */
 const buildNestedRule = Effect.fnUntraced(function* buildNestedRule(
 	ctx: Context,
+	styled: boolean,
 	input: PartInput
-): Effect.fn.Return<Step<PlainNested>> {
+): Effect.fn.Return<Step<Result.Result<PlainNested, RefusalText>>> {
 	const node = input.node ?? noEncoding
 	const flat = flatOf(ctx.graph, input.schema)
 	const facts = factsOf(ctx.graph, flat)
-	const findings = ignoredStyle(node, input.actual)
-	const typed = partContentTyping(ctx.line, input, node, flat, facts, false)
-	if (Result.isFailure(typed)) {
-		return Step.Refused({ cause: typed.failure, findings })
+	const typing = typingOf(node, input.actual, styled, () =>
+		partContentTyping(ctx.line, input, node, flat, facts, false)
+	)
+	if (Step.$is("Refused")(typing)) {
+		return typing
 	}
 
+	const { findings } = typing
 	const label = targetLabel(input.target)
 	const transfer = transferOf(ctx.line, label, facts)
 	if (Transfer.$is("Refused")(transfer)) {
@@ -1268,11 +1283,14 @@ const buildNestedRule = Effect.fnUntraced(function* buildNestedRule(
 
 	return Step.Kept({
 		findings: headers.findings,
-		value: {
-			contentType: typed.success.contentType,
-			headers: headers.value.headers,
-			target: input.target
-		}
+		value: Result.mapBoth(ruleTyping(input, typing.value), {
+			onFailure: () => unsupportedNestedStyle(input),
+			onSuccess: ({ contentType }) => ({
+				contentType,
+				headers: headers.value.headers,
+				target: input.target
+			})
+		})
 	})
 })
 
@@ -1282,26 +1300,33 @@ const buildNestedRule = Effect.fnUntraced(function* buildNestedRule(
  */
 const nestingOf = Effect.fnUntraced(function* nestingOf(
 	ctx: Context,
+	styled: boolean,
 	actual: CanonicalKey,
 	node: EncodingNode,
 	flat: FlattenedSchema<CanonicalKey>
-): Effect.fn.Return<Step<Nesting>> {
+): Effect.fn.Return<Step<Result.Result<Nesting, RefusalText>>> {
 	const members = membersOf(flat)
 	const entries = nestedEntries(node, actual, members)
 	if (Result.isFailure(entries)) {
 		return Step.Refused({ cause: entries.failure, findings: [] })
 	}
 
-	const nested = yield* allSteps(entries.success, (input) => buildNestedRule(ctx, input))
+	const nested = yield* allSteps(entries.success, (input) => buildNestedRule(ctx, styled, input))
 	if (Step.$is("Refused")(nested)) {
 		return nested
 	}
 
 	const item = yield* Option.match(Option.fromUndefinedOr(node.itemEncoding), {
-		onNone: () => Effect.succeed(Step.Kept({ findings: [], value: Option.none<PlainNested>() })),
+		onNone: () =>
+			Effect.succeed(
+				Step.Kept({
+					findings: [],
+					value: Option.none<Result.Result<PlainNested, RefusalText>>()
+				})
+			),
 		onSome: (itemNode) =>
 			Effect.map(
-				buildNestedRule(ctx, {
+				buildNestedRule(ctx, styled, {
 					actual: childKey(actual, "itemEncoding"),
 					node: itemNode,
 					schema: members.items,
@@ -1311,11 +1336,16 @@ const nestingOf = Effect.fnUntraced(function* nestingOf(
 			)
 	})
 
-	return mapStep(after(nested.findings, item), (built) => ({
-		item: built,
-		nested: nested.value,
-		rows: nestedRows(node)
-	}))
+	return mapStep(after(nested.findings, item), (built) =>
+		Result.map(
+			Result.all({ item: Result.transposeOption(built), nested: Result.all(nested.value) }),
+			({ item: itemRule, nested: rules }) => ({
+				item: itemRule,
+				nested: rules,
+				rows: nestedRows(node)
+			})
+		)
+	)
 })
 
 /**
@@ -1395,8 +1425,8 @@ const ruleTyping = (
 	})
 
 /**
- * A top-level part's rule, or ENC-40's refusal of a style the writer cannot send, which refuses the part alone and
- * holds no rule.
+ * A top-level part's rule, or ENC-40's refusal of a style the writer cannot send, its own or a nested part's, which
+ * refuses the part alone and holds no rule.
  */
 type BuiltRule = Data.TaggedEnum<{
 	Usable: { readonly rule: PlainRule }
@@ -1404,6 +1434,15 @@ type BuiltRule = Data.TaggedEnum<{
 }>
 
 const BuiltRule = Data.taggedEnum<BuiltRule>()
+
+/**
+ * Whether style fields apply to the parts a part nests (ENC-12): its one contentType is
+ * form-urlencoded or `multipart/form-data`.
+ */
+const nestsStyled = ([only, ...more]: ReadonlyArray<MediaRange>): boolean =>
+	only !== undefined &&
+	more.length === 0 &&
+	(codecOf(mediaEssence(only)) === "form" || multipartKindOf(mediaEssence(only)) === "formData")
 
 /**
  * One top-level Encoding Object of a `kind` body, or the table default of a part that has none, as
@@ -1441,28 +1480,33 @@ const buildRule = Effect.fnUntraced(function* buildRule(
 		return headers
 	}
 
-	const nesting = yield* nestingOf(ctx, input.actual, node, flat).pipe(
-		Effect.map((step) => after(headers.findings, step))
-	)
+	const typed = ruleTyping(input, typing.value)
+	const nesting = yield* nestingOf(
+		ctx,
+		Result.isSuccess(typed) && nestsStyled(typed.success.contentType),
+		input.actual,
+		node,
+		flat
+	).pipe(Effect.map((step) => after(headers.findings, step)))
 	if (Step.$is("Refused")(nesting)) {
 		return nesting
 	}
 
-	const typed = ruleTyping(input, typing.value)
-	if (Result.isFailure(typed)) {
+	const usable = Result.all([typed, nesting.value])
+	if (Result.isFailure(usable)) {
 		return Step.Kept({
 			findings: nesting.findings,
-			value: BuiltRule.UnsupportedStyle({ cause: typed.failure })
+			value: BuiltRule.UnsupportedStyle({ cause: usable.failure })
 		})
 	}
 
-	const { item, nested, rows } = nesting.value
+	const [content, { item, nested, rows }] = usable.success
 	const rule: PlainRule = {
-		contentType: typed.success.contentType,
+		contentType: content.contentType,
 		headers: headers.value.headers,
 		origin: yield* originOf(input.actual),
 		rows: sorted([
-			...typed.success.rows,
+			...content.rows,
 			...rows,
 			...(headers.value.declares ? (["ENC-03"] as const) : []),
 			...(base64 ? [transfer.row] : transfer.rows)
