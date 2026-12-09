@@ -81,7 +81,7 @@ export const aRoleThatWritesNothingRunsTheReadBacksItsLoginServesEachDeliveringE
 					yield* Effect.provideService(loadMigrated(installed, factsOf(c)), Substrate, substrate)
 					const called = yield* Effect.gen(function* () {
 						const db = yield* Db.open(fixture.login.roles.reader, {})
-						return yield* db.workload.family.once({ params: {}, facts: {} })
+						return yield* db.workload.family.once()
 					}).pipe(Effect.scoped, withLayer(fixture.layer), Effect.result)
 					if (Result.isFailure(called)) {
 						return assert.fail(

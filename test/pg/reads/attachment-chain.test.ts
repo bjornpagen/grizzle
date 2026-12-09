@@ -96,10 +96,7 @@ export const aChainOfAttachmentsWhoseLinksImportALookupAtTheirParentsIdReadsTheR
 								const db = yield* Db.open(o.served.login.roles.app, {})
 								for (const chain of chains) {
 									const rows = yield* listedRows(
-										defined(db.workload[nameOf(chain)], `the read ${nameOf(chain)}`).once({
-											params: {},
-											facts: {}
-										})
+										defined(db.workload[nameOf(chain)], `the read ${nameOf(chain)}`).once()
 									)
 									unorderedEqual(
 										Arr.map(rows, deliveredOf(chain.links)),

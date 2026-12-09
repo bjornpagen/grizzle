@@ -169,12 +169,8 @@ export const aLoginUnderHostileDatabaseDefaultsAnswersExactlyAsUnderTheDatabases
 								]
 								return {
 									writes,
-									linked: yield* listedRows(
-										db.workload.linkedNotes.once({ params: {}, facts: {} })
-									),
-									amounts: yield* listedRows(
-										db.workload.everyAmount.once({ params: {}, facts: {} })
-									),
+									linked: yield* listedRows(db.workload.linkedNotes.once()),
+									amounts: yield* listedRows(db.workload.everyAmount.once()),
 									at: yield* listedRows(
 										db.workload.atAmount.once({ params: { at: Money.of(p.at) }, facts: {} })
 									),

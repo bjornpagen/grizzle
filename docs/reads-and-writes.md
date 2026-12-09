@@ -474,7 +474,7 @@ A recursive rule joins `self` to stored relations, and to queries of one rule ov
 
 ## Reading
 
-A Db runs its login's served workload and nothing else: every call is a member, `db.workload.<name>`, compiled by `grizzle generate` and loaded when the layer was built. A member's input is one record, the same in process and over HTTP: `{ params, facts }`, both always present, `{}` where the program takes none, and a paged member's `{ params, facts, window }`. Every read runs as one statement in a READ COMMITTED READ ONLY transaction, so a query's nested results and a window's rows see one snapshot.
+A Db runs its login's served workload and nothing else: every call is a member, `db.workload.<name>`, compiled by `grizzle generate` and loaded when the layer was built. A member's input is one record, the same in process and over HTTP: `{ params, facts }`, both always present, `{}` where the program takes none of one, and a paged member's `{ params, facts, window }`. A member whose program takes no parameter, no facts and no window is called with no argument, `once()`, `watch()`, `explain()`, on a Db and on a typed client alike, and its HTTP body is `{ params: {}, facts: {} }`. Every read runs as one statement in a READ COMMITTED READ ONLY transaction, so a query's nested results and a window's rows see one snapshot.
 
 - **Answered reads.** A read member is live, or `answered(read)`, of a query, an ordered query, a `paged(...)` one or a key: answered at its call's instant alone and never live. Its handle holds `once`, `explain`, `explainAnalyze` and `measure`, and no `watch`, which is a type error; over HTTP its answer is `reset`, its upserts, `ready`, then `end`, and its OpenAPI operation's `ready` says in `x-stream` that `end` follows it, so a CLI generated from the document offers no `--follow` for it. Its workload plans no footprint for it, so its served file records it `answered` and the installation's live source decodes nothing for it. A login whose reads are all answered, beside its writes, serves no live read: `DbLayer.make` of it requires no `LiveSource`, in its type and at run time, so it serves from a process that holds no replication session, a serverless function's among them. A `clocked(...)` read is an answered one with its clock ([The database's clock](#the-databases-clock)).
 
@@ -573,7 +573,7 @@ export const UsageClock = g.workload(Usage, {
 })
 ```
 
-`db.workload.ranBefore.once({ params: {}, facts: {} })` takes no `now`: the database reads it.
+`db.workload.ranBefore.once()` takes no `now`: the database reads it.
 
 - **One reading per call.** Every statement, row and flight of a call reads the same instant, so a row a write stamps and the read-back that judges it agree. The reading is no later than any snapshot the call takes, so every call that committed before it is visible to the call's reads: a read of what is due at or before the reading misses nothing committed before it.
 - **A reading is an observation, not an order.** Calls that do not overlap read non-decreasing instants, unless the server's wall clock steps back, as an NTP step or a failover to another host can. Overlapping calls read in neither their commit order nor the serial order their isolation proves, so a stamp is no cursor over what is visible: a read at an instant can miss a row stamped before it that commits after the read's snapshot. Keys fence a write; the clock decides only when work is due.

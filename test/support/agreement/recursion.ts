@@ -610,8 +610,8 @@ const blockOf = (c: RecursionCase, i: number): ReadonlyArray<string> => {
 			? `export type p${i} = Expect<Equals<keyof ParamsOf<typeof q${i}>, never>>`
 			: `export type p${i} = Expect<Equals<ParamsOf<typeof q${i}>, ${params}>>`,
 		`export type e${i} = Expect<Equals<EvidenceOfQuery<typeof q${i}>, { readonly keys: ${keys}; readonly card: "many" }>>`,
-		`export const g${i} = (h: WorkloadHandles<typeof Reader, { readonly m: typeof q${i} }>["m"]) => (input: InputOf<typeof q${i}>) =>`,
-		`\th.once(input)`,
+		`export const g${i} = (h: WorkloadHandles<typeof Reader, { readonly m: typeof q${i} }>["m"]) => ${params === "unknown" ? "()" : `(input: InputOf<typeof q${i}>)`} =>`,
+		params === "unknown" ? "\th.once()" : "\th.once(input)",
 		""
 	]
 }

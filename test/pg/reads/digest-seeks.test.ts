@@ -83,20 +83,17 @@ export const aReadThatEquatesATextOfNoByteBoundWithAValueDeliversItsRuleRowsSeek
 									const model = expected(s)
 									const at = { t: s.t }
 									const delivered = yield* Effect.all({
-										literal: Effect.map(w.literal.once({ params: {}, facts: {} }), tRows),
+										literal: Effect.map(w.literal.once(), tRows),
 										parameter: Effect.map(w.parameter.once({ params: at, facts: {} }), tRows),
 										equality: Effect.map(w.equality.once({ params: at, facts: {} }), tRows),
 										otherType: Effect.map(
 											w.otherType.once({ params: { w: s.w }, facts: {} }),
 											tRows
 										),
-										membership: Effect.map(w.membership.once({ params: {}, facts: {} }), tRows),
+										membership: Effect.map(w.membership.once(), tRows),
 										joined: Effect.map(w.joined.once({ params: { s: s.s }, facts: {} }), tRows),
 										shared: Effect.map(w.shared.once({ params: { s: s.s }, facts: {} }), tRows),
-										negatedLiteral: Effect.map(
-											w.negatedLiteral.once({ params: {}, facts: {} }),
-											sKeys
-										),
+										negatedLiteral: Effect.map(w.negatedLiteral.once(), sKeys),
 										negatedParameter: Effect.map(
 											w.negatedParameter.once({ params: at, facts: {} }),
 											sKeys
@@ -106,22 +103,13 @@ export const aReadThatEquatesATextOfNoByteBoundWithAValueDeliversItsRuleRowsSeek
 											w.carriedParameter.once({ params: at, facts: {} }),
 											tRows
 										),
-										carriedLiteral: Effect.map(
-											w.carriedLiteral.once({ params: {}, facts: {} }),
-											tRows
-										),
+										carriedLiteral: Effect.map(w.carriedLiteral.once(), tRows),
 										carriedJoin: Effect.map(
 											w.carriedJoin.once({ params: { s: s.s }, facts: {} }),
 											tRows
 										),
-										correlatedNegation: Effect.map(
-											w.correlatedNegation.once({ params: {}, facts: {} }),
-											sKeys
-										),
-										carriedNegation: Effect.map(
-											w.carriedNegation.once({ params: {}, facts: {} }),
-											sKeys
-										)
+										correlatedNegation: Effect.map(w.correlatedNegation.once(), sKeys),
+										carriedNegation: Effect.map(w.carriedNegation.once(), sKeys)
 									})
 									assert.deepEqual(
 										delivered,

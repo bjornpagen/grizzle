@@ -77,8 +77,8 @@ export const aQuerySourcedWriteIntoGeneratedFieldsAgainstPostgreSQL19AnInsertOrA
 									/** The rows of `target` as grizzle reads them. */
 									const read = (target: Target) =>
 										target === "Item"
-											? listedRows(db.workload.itemRows.once({ params: {}, facts: {} }))
-											: listedRows(db.workload.spotRows.once({ params: {}, facts: {} }))
+											? listedRows(db.workload.itemRows.once())
+											: listedRows(db.workload.spotRows.once())
 									/** `rows` inserted into `target`. */
 									const seed = (target: Target, rows: ReadonlyArray<Row>) =>
 										target === "Item"

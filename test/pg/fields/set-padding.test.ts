@@ -100,7 +100,7 @@ export const theSetAlgebraOverADraftedBitsDomainComputesEverySetWithItsPaddingBi
 							"accepted",
 							`every computed set meets the domain: ${Formatter.format(d)}`
 						)
-						const read = yield* listedRows(db.workload.sets.once({ params: {}, facts: {} }))
+						const read = yield* listedRows(db.workload.sets.once())
 						assertThat(
 							Arr.map(read, (row) => ({
 								id: row.id,

@@ -15,6 +15,7 @@ import {
 	type CallError,
 	callError,
 	defect,
+	calledInput,
 	encodeInput,
 	type EventDescriptor,
 	events,
@@ -380,12 +381,18 @@ const tokenFor = <E>(
 			Redacted.isRedacted(given) ? Effect.succeedSome(given) : Effect.asSome(given)
 	})
 
-/** A served program's two operations, untyped by its program: its stream of values, and its first value. */
+/**
+ * A served program's two operations, untyped by its program: its stream of values, and its first value, each called
+ * with the arguments its input stands for (live/codec.ts calledInput): none for a program that takes no input, else its
+ * one input.
+ */
 export interface ProgramCalls<V, Ev, E> {
 	readonly watch: (
-		input: unknown
+		...input: ReadonlyArray<unknown>
 	) => Stream.Stream<Answered<V, Ev>, CallError | E, HttpClient.HttpClient>
-	readonly once: (input: unknown) => Effect.Effect<V, CallError | E, HttpClient.HttpClient>
+	readonly once: (
+		...input: ReadonlyArray<unknown>
+	) => Effect.Effect<V, CallError | E, HttpClient.HttpClient>
 }
 
 /** The operations of a member read by `reading`, each call's token taken first. */
@@ -402,9 +409,9 @@ const callsOf = <St, V, Ev, E>(
 			Stream.unwrap
 		)
 	return {
-		watch,
-		once: (input) =>
-			watch(input).pipe(
+		watch: (...given) => watch(calledInput(member.wire.input, given)),
+		once: (...given) =>
+			watch(calledInput(member.wire.input, given)).pipe(
 				Stream.runHead,
 				Effect.flatMap((first) =>
 					Option.match(first, {

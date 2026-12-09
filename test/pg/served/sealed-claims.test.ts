@@ -286,7 +286,7 @@ export const aDbTransactionVerifiesItsClaimsOnceAndEachStatementReadsThemOnceHow
 													token: tokenOf({ sub: ann })
 												})
 												for (let at = 0; at < reads; at++) {
-													yield* listedRows(db.workload.myPosts.once({ params: {}, facts: {} }))
+													yield* listedRows(db.workload.myPosts.once())
 												}
 											}),
 											served.layer

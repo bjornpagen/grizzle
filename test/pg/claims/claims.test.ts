@@ -233,71 +233,52 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 											Effect.map((read) => text(read, values))
 										)
 									const actual: Readonly<Record<string, ReadonlyArray<string>>> = {
-										assignments: yield* readOf(
-											w.assignments.once({ params: {}, facts: {} }),
-											(r) => [r.child, r.number, r.test]
-										),
-										events: yield* readOf(w.events.once({ params: {}, facts: {} }), (r) => [
+										assignments: yield* readOf(w.assignments.once(), (r) => [
+											r.child,
+											r.number,
+											r.test
+										]),
+										events: yield* readOf(w.events.once(), (r) => [
 											r.child,
 											r.number,
 											r.step,
 											r.kind
 										]),
-										statuses: yield* readOf(w.statuses.once({ params: {}, facts: {} }), (r) => [
+										statuses: yield* readOf(w.statuses.once(), (r) => [
 											r.child,
 											r.number,
 											r.status
 										]),
-										graded: yield* readOf(w.graded.once({ params: {}, facts: {} }), (r) => [
+										graded: yield* readOf(w.graded.once(), (r) => [r.child, r.number, r.grade]),
+										grades: yield* readOf(w.grades.once(), (r) => [r.number, r.grade]),
+										eventCounts: yield* readOf(w.eventCounts.once(), (r) => [
 											r.child,
 											r.number,
-											r.grade
+											r.events
 										]),
-										grades: yield* readOf(w.grades.once({ params: {}, facts: {} }), (r) => [
-											r.number,
-											r.grade
-										]),
-										eventCounts: yield* readOf(
-											w.eventCounts.once({ params: {}, facts: {} }),
-											(r) => [r.child, r.number, r.events]
-										),
-										latest: yield* readOf(w.latest.once({ params: {}, facts: {} }), (r) => [
-											r.child,
-											r.number,
-											r.test
-										]),
-										eventless: yield* readOf(w.eventless.once({ params: {}, facts: {} }), (r) => [
-											r.child,
-											r.number
-										]),
-										invalidated: yield* readOf(
-											w.invalidated.once({ params: {}, facts: {} }),
-											(r) => [r.child, r.number]
-										),
-										sessions: yield* readOf(w.sessions.once({ params: {}, facts: {} }), (r) => [
+										latest: yield* readOf(w.latest.once(), (r) => [r.child, r.number, r.test]),
+										eventless: yield* readOf(w.eventless.once(), (r) => [r.child, r.number]),
+										invalidated: yield* readOf(w.invalidated.once(), (r) => [r.child, r.number]),
+										sessions: yield* readOf(w.sessions.once(), (r) => [
 											r.child,
 											r.stage,
 											r.pkg,
 											r.visits,
 											r.items
 										]),
-										visitsRead: yield* readOf(w.visitsRead.once({ params: {}, facts: {} }), (r) => [
+										visitsRead: yield* readOf(w.visitsRead.once(), (r) => [
 											r.child,
 											r.stage,
 											r.at,
 											r.note
 										]),
-										itemsRead: yield* readOf(w.itemsRead.once({ params: {}, facts: {} }), (r) => [
-											r.child,
-											r.stage,
-											r.item
-										]),
-										withEvents: yield* readOf(w.withEvents.once({ params: {}, facts: {} }), (r) => [
+										itemsRead: yield* readOf(w.itemsRead.once(), (r) => [r.child, r.stage, r.item]),
+										withEvents: yield* readOf(w.withEvents.once(), (r) => [
 											r.child,
 											r.number,
 											Arr.join(sorted(Arr.map(r.events, (e) => rowText([e.step, e.kind]))), "/")
 										]),
-										ranges: yield* readOf(w.ranges.once({ params: {}, facts: {} }), (r) => [
+										ranges: yield* readOf(w.ranges.once(), (r) => [
 											r.child,
 											r.stage,
 											r.at,
@@ -306,8 +287,8 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 										]),
 										firsts: yield* readOf(
 											opened.role === "student"
-												? opened.db.workload.studentFirsts.once({ params: {}, facts: {} })
-												: opened.db.workload.coachFirsts.once({ params: {}, facts: {} }),
+												? opened.db.workload.studentFirsts.once()
+												: opened.db.workload.coachFirsts.once(),
 											(r) => [r.child, r.stage, r.at]
 										)
 									}
@@ -404,7 +385,7 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 													})
 												)
 											case "startEventless":
-												return writeAnswerOf(w.startEventless.once({ params: {}, facts: {} }))
+												return writeAnswerOf(w.startEventless.once())
 											case "assignClass":
 												return writeAnswerOf(
 													w.assignClass.once({

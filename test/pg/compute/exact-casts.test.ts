@@ -63,7 +63,7 @@ export const aCastIntoAnExactIntegerOnPostgreSQLAgreesWithTheHostAndXsIntegersMa
 								db.workload.insert.once({ params: {}, facts: { insert: { Digits: facts } } })
 							)
 							assert.equal(written._tag, "accepted", "every row is written")
-							const stored = yield* listedRows(db.workload.all.once({ params: {}, facts: {} }))
+							const stored = yield* listedRows(db.workload.all.once())
 							for (const [id, row] of rows.entries()) {
 								const read = defined(
 									Option.getOrUndefined(Arr.findFirst(stored, (s) => s.id === id)),

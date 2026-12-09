@@ -217,7 +217,7 @@ export const applicationCase = (application: Application, k: FunctionsCase) =>
 				"accepted",
 				`the ${application} application's Db writes a value of each arm`
 			)
-			const rows = yield* listedRows(db.workload.all.once({ params: {}, facts: {} }))
+			const rows = yield* listedRows(db.workload.all.once())
 			return Arr.map(rows, (row) => `${row.id} ${valueText(row.value)}`)
 		}).pipe(Effect.scoped, withLayer(served.layer))
 		const read = yield* m.owner.values(
@@ -353,7 +353,7 @@ export const exactArmCase = (w: ExactArmWrite) =>
 		return yield* Effect.gen(function* () {
 			const db = yield* Db.open(served.login.roles.writer, {})
 			if (w.by === "direct") {
-				const rows = yield* listedRows(db.workload.all.once({ params: {}, facts: {} }))
+				const rows = yield* listedRows(db.workload.all.once())
 				return Option.some(Arr.map(rows, (row): unknown => row.amount))
 			}
 			const answered = yield* db.workload.amountOf

@@ -236,7 +236,7 @@ export const runRace = (
 		/** A worker's actor, named after its Db's first call: the backend its calls hold (grizzleActor). */
 		const worker = (name: string, opened: Effect.Success<typeof workerDb>) =>
 			opened.db.workload.noop
-				.once({ params: {}, facts: {} })
+				.once()
 				.pipe(writeAnswerOf, Effect.orDie, Effect.andThen(grizzleActor(name, opened.ctx.pool)))
 		const work = names.table(Q.QueueWork)
 		const leased = names.table(Q.Leased)

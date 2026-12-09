@@ -145,7 +145,7 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 			rig.servedWriter(
 				session,
 				(context) => openServed(rig.served.roles.app, {}).pipe(Effect.provideContext(context)),
-				(db) => writeAnswerOf(db.workload.noop.once({ params: {}, facts: {} }))
+				(db) => writeAnswerOf(db.workload.noop.once())
 			)
 		const writers = { a: yield* writer("a"), b: yield* writer("b") }
 		const direct = yield* openActors(s, {

@@ -1,8 +1,10 @@
 import { Array as Arr, Record as Rec, Result } from "effect"
+import { callInput } from "#adapter/db/input.ts"
 import { readParams } from "#adapter/reader/params.ts"
 import { executionInputs, paramCodecs } from "#adapter/reader/relations.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
+import { calledInput } from "#compiler/live/program.ts"
 
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
@@ -15,10 +17,12 @@ import { batchOwned, caseOwned, type Program } from "#test/support/types/batch/b
 
 /**
  * The argument agreement: every shape of a query's parameters against every form of argument a caller may pass as the
- * params of the query's workload member's once, the program admitting exactly what the runtime admits. The oracle is the
- * runtime's own reading of an argument (adapter/reader/params.ts readParams, then adapter/reader/relations.ts
- * executionInputs over the compiled query's declared parameters): a record whose keys are the query's parameters, each
- * value admitted by its parameter's codec. The types are ParamArg over the query's ParamsOf, which a workload handle's
+ * params of the query's workload member's once, or no argument at all, the program admitting exactly what the runtime
+ * admits. The oracle is the runtime's own reading of a typed call's arguments: the input they stand for
+ * (live/program.ts calledInput, none for a member that takes no input, which no argument calls), read as a call's
+ * input (adapter/db/input.ts callInput), its params then read as the runtime reads them (adapter/reader/params.ts
+ * readParams, then adapter/reader/relations.ts executionInputs over the compiled query's declared parameters): a record
+ * whose keys are the query's parameters, each value admitted by its parameter's codec. The types are ParamArg over the query's ParamsOf, which a workload handle's
  * reads take, the handle as a Db of Reader serving the query holds it (WorkloadHandles).
  *
  * Shapes and forms are closed unions read by exhaustive switches, so a new one is a compile error until it has its
@@ -35,9 +39,18 @@ type Shape = (typeof shapes)[number]
 
 /**
  * What a caller passes: each parameter a value of its type, a record of none, an undeclared key beside them, one of
- * another type, or a number, a boolean or an array in place of a record.
+ * another type, or a number, a boolean or an array in place of a record; or no argument.
  */
-const forms = ["exact", "empty", "extra", "wrongValue", "number", "boolean", "array"] as const
+const forms = [
+	"exact",
+	"empty",
+	"extra",
+	"wrongValue",
+	"number",
+	"boolean",
+	"array",
+	"absent"
+] as const
 type Form = (typeof forms)[number]
 
 /** A JavaScript value: its source in the program, and its value. */
@@ -122,8 +135,27 @@ const queryOf = (shape: Shape): { readonly source: string; readonly value: () =>
 	}
 }
 
-/** An argument of a form for a shape, as a property list or another value; none where the form needs a parameter. */
-const argumentOf = (shape: Shape, form: Form): Value | undefined => {
+/**
+ * The arguments of a form for a shape's once: its params of the form as a call's one input, or none for no argument;
+ * undefined where the form needs a parameter.
+ */
+const argumentsOf = (shape: Shape, form: Form): ReadonlyArray<Value> | undefined => {
+	if (form === "absent") {
+		return []
+	}
+	const params = paramsOf(shape, form)
+	return params === undefined
+		? undefined
+		: [
+				{
+					text: `{ params: ${params.text}, facts: {} }`,
+					value: { params: params.value, facts: {} }
+				}
+			]
+}
+
+/** The params of a form for a shape, as a property list or another value; none where the form needs a parameter. */
+const paramsOf = (shape: Shape, form: Exclude<Form, "absent">): Value | undefined => {
 	const record = (entries: ReadonlyArray<readonly [string, Value]>): Value => ({
 		text: Arr.isReadonlyArrayNonEmpty(entries)
 			? `{ ${Arr.join(
@@ -152,9 +184,17 @@ const argumentOf = (shape: Shape, form: Form): Value | undefined => {
 	}
 }
 
-/** The directive over an argument the runtime refuses: its form's named refusal, else a structural refusal and why. */
+/**
+ * The directive over arguments the runtime refuses: a call of no input given one, or of an input given none, a
+ * structural refusal; else its form's named refusal, else a structural refusal and why.
+ */
 const directiveOf = (shape: Shape, form: Form): string => {
+	if (shape === "none" && form !== "absent") {
+		return "// @ts-expect-error -- refused: a member that takes no input is called with no argument"
+	}
 	switch (form) {
+		case "absent":
+			return "// @ts-expect-error -- refused: a member that takes an input is called with it"
 		case "extra":
 		case "array":
 			return "// @ts-expect-error -- refusal: a parameter map names only its program's parameters"
@@ -179,43 +219,69 @@ const hostArguments: {
 	): ReturnType<typeof readParams>
 } = { read: readParams }
 
-/** Whether the runtime admits an argument for a query: its one reading of an argument, against the declared parameters. */
-const admits = (query: () => unknown, argument: unknown): boolean => {
+/**
+ * Whether the runtime admits a typed call's arguments for a query: the input they stand for by the member's wire
+ * input, a call of one parameter for each the query declares and no facts (all calledInput reads of it), read as a
+ * call's input, then its params read against the declared parameters.
+ */
+const admits = (query: () => unknown, given: ReadonlyArray<unknown>): boolean => {
 	const template = compileTemplate(query(), undefined, testCompile)
 	if (!template.ok) {
 		throw new Error(`the engine refuses an argument cell's query: ${template.error.message}`)
 	}
 	const declared = template.value.params
-	const given = hostArguments.read("the argument cell's query", declared, argument)
+	const input = callInput(
+		calledInput(
+			{
+				kind: "call",
+				params: Arr.map(declared, (decl) => ({
+					name: decl.name,
+					param: { kind: "scalar", scalar: decl }
+				})),
+				facts: []
+			},
+			given
+		)
+	)
+	if (Result.isFailure(input)) {
+		return false
+	}
+	const params = hostArguments.read("the argument cell's query", declared, input.success.params)
 	return (
-		Result.isSuccess(given) &&
-		Result.isSuccess(executionInputs(paramCodecs(declared, emptyCodebook), given.success))
+		Result.isSuccess(params) &&
+		Result.isSuccess(executionInputs(paramCodecs(declared, emptyCodebook), params.success))
 	)
 }
 
-/** One cell of the box: a shape of a query's parameters, a form of argument, and the argument that form passes. */
+/** One cell of the box: a shape of a query's parameters, a form of argument, and the arguments that form passes. */
 interface ArgumentCell {
 	readonly shape: Shape
 	readonly form: Form
-	readonly argument: Value
+	readonly given: ReadonlyArray<Value>
 }
 
 /** The cells of argumentBox, minted as a dictionary in its door (test/types/evidence/agreement.dictionary.ts). */
 export const argumentBoxItems: Arr.NonEmptyReadonlyArray<ArgumentCell> = nonEmpty(
 	Arr.flatMap(shapes, (shape) =>
 		Arr.flatMap(forms, (form): ReadonlyArray<ArgumentCell> => {
-			const argument = argumentOf(shape, form)
-			return argument === undefined ? [] : [{ shape, form, argument }]
+			const given = argumentsOf(shape, form)
+			return given === undefined ? [] : [{ shape, form, given }]
 		})
 	),
 	"every shape has an argument of a form"
 )
 
 /** A cell's lines: its argument through its query's workload handle, under a directive where the runtime refuses it. */
-const cellLines = ({ shape, form, argument }: ArgumentCell): ReadonlyArray<string> => {
+const cellLines = ({ shape, form, given }: ArgumentCell): ReadonlyArray<string> => {
 	const s = shapes.indexOf(shape)
-	const admitted = admits(queryOf(shape).value, argument.value)
-	const line = `export const a${s}_${forms.indexOf(form)} = (h: WorkloadHandles<typeof Reader, { readonly m: typeof q${s} }>["m"]) => h.once({ params: ${argument.text}, facts: {} })`
+	const admitted = admits(
+		queryOf(shape).value,
+		Arr.map(given, (v) => v.value)
+	)
+	const line = `export const a${s}_${forms.indexOf(form)} = (h: WorkloadHandles<typeof Reader, { readonly m: typeof q${s} }>["m"]) => h.once(${Arr.join(
+		Arr.map(given, (v) => v.text),
+		", "
+	)})`
 	return [
 		`/** ${form} for ${shape}: the runtime ${admitted ? "admits" : "refuses"} it. */`,
 		...(admitted ? [line] : [directiveOf(shape, form), line])

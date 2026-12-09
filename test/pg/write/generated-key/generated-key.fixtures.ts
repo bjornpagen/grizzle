@@ -1036,11 +1036,11 @@ export const keysCase = (taken: SubstrateCase<Generated>, k: Case, c: PropertyCa
 			const texts = (row: ReadonlyArray<unknown>): ReadonlyArray<string> =>
 				Arr.map(row, (x) => String(x))
 			const readState = Effect.gen(function* () {
-				const mapKeys = yield* listedRows(db.workload.mapKeys.once({ params: {}, facts: {} }))
-				const uses = yield* listedRows(db.workload.uses.once({ params: {}, facts: {} }))
-				const tags = yield* listedRows(db.workload.tags.once({ params: {}, facts: {} }))
-				const mappings = yield* listedRows(db.workload.mappings.once({ params: {}, facts: {} }))
-				const entryRows = yield* listedRows(db.workload.entries.once({ params: {}, facts: {} }))
+				const mapKeys = yield* listedRows(db.workload.mapKeys.once())
+				const uses = yield* listedRows(db.workload.uses.once())
+				const tags = yield* listedRows(db.workload.tags.once())
+				const mappings = yield* listedRows(db.workload.mappings.once())
+				const entryRows = yield* listedRows(db.workload.entries.once())
 				const rows: ReadRows = Arr.map(
 					[
 						Arr.map(mapKeys, (k) => texts([k.mapping, k.text, k.value, k.negative])),

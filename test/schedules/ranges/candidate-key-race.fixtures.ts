@@ -336,7 +336,7 @@ export const runRaces = (
 		const app = yield* rig.servedWriter(
 			"app",
 			(context) => openServed(rig.served.roles.app, {}).pipe(Effect.provideContext(context)),
-			(db) => writeAnswerOf(db.workload.noop.once({ params: {}, facts: {} }))
+			(db) => writeAnswerOf(db.workload.noop.once())
 		)
 		const directWorld = rig.installed.world(rig.worlds.direct)
 		const direct = yield* openActors(s, {
@@ -585,7 +585,7 @@ export const runSeatRaces = (
 		const app = yield* rig.servedWriter(
 			"app",
 			(context) => openServed(rig.served.roles.app, {}).pipe(Effect.provideContext(context)),
-			(db) => writeAnswerOf(db.workload.noop.once({ params: {}, facts: {} }))
+			(db) => writeAnswerOf(db.workload.noop.once())
 		)
 		const direct = yield* openActors(s, {
 			direct: { kind: "raw", as: rig.installed.world(rig.worlds.direct) }

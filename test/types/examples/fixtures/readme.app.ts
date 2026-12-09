@@ -80,7 +80,7 @@ export const GET = (request: Request) =>
 				return new Response(null, { status: 401 })
 			}
 			const db = yield* gRuntime.Db.open(WebServed.roles.member, { token })
-			const posts = yield* db.workload.feed.once({ params: {}, facts: {} })
+			const posts = yield* db.workload.feed.once()
 			return Response.json(posts)
 		})
 	)

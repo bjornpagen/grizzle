@@ -150,7 +150,7 @@ export const aRoleWritesOnlyTheVariantArmsItsWritableEntryNamesAndEveryWriterIsH
 								const served = yield* servedFixture(m, armsOf.login)
 								const read = yield* Effect.gen(function* () {
 									const db = yield* Db.open(served.login.roles.loader, { token: tokenOf({}) })
-									return yield* listedRows(db.workload.assignments.once({ params: {}, facts: {} }))
+									return yield* listedRows(db.workload.assignments.once())
 								}).pipe(withLayer(served.layer))
 								assert.deepEqual(
 									Arr.map(read, (a) => a.madeBy.tag),

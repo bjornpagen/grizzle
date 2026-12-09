@@ -113,7 +113,7 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 						)
 						yield* Effect.gen(function* () {
 							const db = yield* Db.open(o.served.login.roles.app, {})
-							const sourced = yield* listedRows(db.workload.sources.once({ params: {}, facts: {} }))
+							const sourced = yield* listedRows(db.workload.sources.once())
 							const read = Arr.sort(sourced, byId)
 							const keep = Arr.filter(read, (row) => within.has(row.id))
 							for (const row of read) {
@@ -143,7 +143,7 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 								)
 								assert.equal(kept._tag, "accepted", "every row within the bound is kept")
 							}
-							const keptRows = yield* listedRows(db.workload.kept.once({ params: {}, facts: {} }))
+							const keptRows = yield* listedRows(db.workload.kept.once())
 							const back = Arr.sort(keptRows, byId)
 							assert.deepEqual(
 								Arr.map(back, (row) => [row.id, row.at, row.doc, row.amount.text]),
@@ -166,7 +166,7 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 									same ? "unchanged" : "accepted",
 									"the put is accepted, or unchanged where every row's document is the next row's, each row then equal to its stored row"
 								)
-								const putRows = yield* listedRows(db.workload.kept.once({ params: {}, facts: {} }))
+								const putRows = yield* listedRows(db.workload.kept.once())
 								const after = Arr.sort(putRows, byId)
 								assert.deepEqual(
 									Arr.map(after, (row) => [row.id, row.at, row.doc]),
@@ -180,9 +180,7 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 								)
 								assert.equal(copy._tag, "accepted", `Copied is filled from Source at ${row.id}`)
 							}
-							const copiedRows = yield* listedRows(
-								db.workload.copied.once({ params: {}, facts: {} })
-							)
+							const copiedRows = yield* listedRows(db.workload.copied.once())
 							const copied = Arr.sort(copiedRows, byId)
 							assert.deepEqual(
 								Arr.map(copied, (row) => [row.id, row.at, row.doc]),

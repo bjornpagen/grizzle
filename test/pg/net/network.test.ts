@@ -206,12 +206,8 @@ export const pgInetAndPgCidrOnPostgreSQL19GrizzleReadsEveryTextAsPostgreSQLDoesA
 											insert: { Network: Arr.map(cidrs, ({ id, held }) => ({ id, network: held })) }
 										}
 									})
-									const hostRows = yield* listedRows(
-										db.workload.hosts.once({ params: {}, facts: {} })
-									)
-									const networkRows = yield* listedRows(
-										db.workload.networks.once({ params: {}, facts: {} })
-									)
+									const hostRows = yield* listedRows(db.workload.hosts.once())
+									const networkRows = yield* listedRows(db.workload.networks.once())
 									const hosts = byId(hostRows)
 									const networks = byId(networkRows)
 									assert.deepEqual<ReadonlyArray<readonly [number, string]>>(
@@ -368,15 +364,9 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 										token,
 										attested: c.source === "attested" ? { Origin: { address } } : {}
 									})
-									const whereRows = yield* listedRows(
-										db.workload.whereIn.once({ params: {}, facts: {} })
-									)
-									const originRows = yield* listedRows(
-										db.workload.originIn.once({ params: {}, facts: {} })
-									)
-									const holdingRows = yield* listedRows(
-										db.workload.holding.once({ params: {}, facts: {} })
-									)
+									const whereRows = yield* listedRows(db.workload.whereIn.once())
+									const originRows = yield* listedRows(db.workload.originIn.once())
+									const holdingRows = yield* listedRows(db.workload.holding.once())
 									const heldRows = yield* owner.values(holdingSql(names), [heldAddress])
 									const held = Arr.map(heldRows, (row) => Number(row[0]))
 									assert.deepEqual(
@@ -432,17 +422,17 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 									const reads = [
 										{
 											name: "whereIn",
-											plans: yield* db.workload.whereIn.explain({ params: {}, facts: {} }),
+											plans: yield* db.workload.whereIn.explain(),
 											holds: c.source === "token"
 										},
 										{
 											name: "originIn",
-											plans: yield* db.workload.originIn.explain({ params: {}, facts: {} }),
+											plans: yield* db.workload.originIn.explain(),
 											holds: c.source === "attested"
 										},
 										{
 											name: "holding",
-											plans: yield* db.workload.holding.explain({ params: {}, facts: {} }),
+											plans: yield* db.workload.holding.explain(),
 											holds: true
 										}
 									]
@@ -507,7 +497,7 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 										return assert.fail(`originIn is a live read, not a ${program.shape}`)
 									}
 									const value = yield* Effect.provideService(
-										program.calls.once({ params: {}, facts: {} }),
+										program.calls.once(),
 										HttpClient.HttpClient,
 										edge
 									)

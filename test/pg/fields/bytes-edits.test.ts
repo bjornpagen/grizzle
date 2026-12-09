@@ -104,7 +104,7 @@ export const countsEachPutOfAnotherValueAndEachExactDelete = property.explore(ca
 								)
 							}
 						}
-						const heldRows = yield* listedRows(db.workload.heldRows.once({ params: {}, facts: {} }))
+						const heldRows = yield* listedRows(db.workload.heldRows.once())
 						const held = Arr.sort(heldRows, byId)
 						assert.deepEqual(
 							Arr.map(held, (row) => row.id),
@@ -181,7 +181,7 @@ export const countsEachPutOfAnotherValueAndEachExactDelete = property.explore(ca
 							}),
 							byId
 						)
-						const blobRows = yield* listedRows(db.workload.blobRows.once({ params: {}, facts: {} }))
+						const blobRows = yield* listedRows(db.workload.blobRows.once())
 						const blobs = Arr.sort(blobRows, byId)
 						assert.deepEqual(
 							Arr.map(blobs, (row) => row.id),

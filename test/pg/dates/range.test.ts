@@ -67,7 +67,7 @@ export const aDateColumnHoldsTheDaysACalendarDateSpellsAgainstPostgreSQL19ADirec
 
 								const text = textOf(d)
 								const written = yield* Effect.result(writer.query(insert, ["1", text]))
-								const stored = yield* listedRows(db.workload.days.once({ params: {}, facts: {} }))
+								const stored = yield* listedRows(db.workload.days.once())
 								if (inRange(d)) {
 									assert.ok(Result.isSuccess(written), `${text} is stored`)
 									assert.deepEqual(stored, [

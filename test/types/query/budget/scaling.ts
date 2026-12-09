@@ -144,7 +144,7 @@ const ruleBlock = (q: number, relations: number): string => {
 	return r.match(R${prev}, { id: p.parent, label }).find({ label })
 }), ${i > 0 ? '"one"' : '"array"'})
 export const w${q} = workload(Reader, { owned: owned${q} })
-export const read${q} = (db: DbOf<typeof Reader, typeof w${q}.programs>) => db.workload.owned.once({ params: {}, facts: {} })
+export const read${q} = (db: DbOf<typeof Reader, typeof w${q}.programs>) => db.workload.owned.once()
 `
 }
 
@@ -235,7 +235,7 @@ ${Arr.join(
 	Arr.map(
 		indices(shape.contexts),
 		(j) =>
-			`export const wC${j} = workload(Ctx, { run: inC${j} })\nexport const runC${j} = (db: DbOf<typeof Ctx, typeof wC${j}.programs>) => db.workload.run.once({ params: {}, facts: {} })\n`
+			`export const wC${j} = workload(Ctx, { run: inC${j} })\nexport const runC${j} = (db: DbOf<typeof Ctx, typeof wC${j}.programs>) => db.workload.run.once()\n`
 	),
 	""
 )}`

@@ -67,15 +67,14 @@ export const aTextsDecodedPathIsThePathItsEscapesSpellAsUTF8NoneWhereRFC3986Give
 								return yield* Effect.gen(function* () {
 									const db = yield* Db.open(o.served.login.roles.app, {})
 									yield* db.workload.load.once({ params: {}, facts: { insert: factsOf(c) } })
-									const none = { params: {}, facts: {} }
 									const where = Formatter.format(c)
-									const decoded = yield* db.workload.decoded.once(none)
+									const decoded = yield* db.workload.decoded.once()
 									assert.deepEqual(
 										decodedText(decoded),
 										decodedModel(c),
 										`each path's decoded path, of ${where}`
 									)
-									const undecodable = yield* db.workload.undecodable.once(none)
+									const undecodable = yield* db.workload.undecodable.once()
 									assert.deepEqual(
 										idsOf(undecodable),
 										undecodableModel(c),

@@ -85,15 +85,13 @@ export const aVariantMadeInAUnionsHeadIsServedAndDecoded = property.explore(head
 							})
 						)
 						assert.equal(outcome._tag, "accepted", "every attempt and save is written")
-						const processing = yield* listedRows(
-							db.workload.processing.once({ params: {}, facts: {} })
-						)
+						const processing = yield* listedRows(db.workload.processing.once())
 						assert.deepEqual(
 							Arr.map(processing, (row) => [row.attempt, row.state]),
 							Arr.map(d.attempts, (a, attempt) => [attempt, a]),
 							"each attempt reads back as its arm: pending, or processed with its status"
 						)
-						const saves = yield* listedRows(db.workload.saves.once({ params: {}, facts: {} }))
+						const saves = yield* listedRows(db.workload.saves.once())
 						assert.deepEqual(
 							Arr.map(saves, (row) => [
 								row.item,
@@ -112,9 +110,7 @@ export const aVariantMadeInAUnionsHeadIsServedAndDecoded = property.explore(head
 								)
 							}
 						}
-						const declarations = yield* listedRows(
-							db.workload.declarations.once({ params: {}, facts: {} })
-						)
+						const declarations = yield* listedRows(db.workload.declarations.once())
 						assert.deepEqual(
 							Arr.map(declarations, (row) => [row.document, row.declaration]),
 							Arr.map(d.declarations, (x, document) => [document, x]),

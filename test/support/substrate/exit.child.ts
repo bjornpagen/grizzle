@@ -61,7 +61,7 @@ const work = (c: ExitCase) =>
 					Effect.gen(function* () {
 						const db = yield* Db.open(o.served.login.roles.app, {})
 						if (c.read) {
-							yield* listedRows(db.workload.notes.once({ params: {}, facts: {} }))
+							yield* listedRows(db.workload.notes.once())
 						}
 					}).pipe(withLayer(o.served.layer))
 				)

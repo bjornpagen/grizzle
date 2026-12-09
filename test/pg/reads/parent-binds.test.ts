@@ -91,10 +91,7 @@ export const anAttachmentChildsImportBoundToAParentVariableReadsTheRowsTheParent
 								const model = expected(facts)
 								for (const read of bindReads) {
 									const rows = yield* listedRows(
-										defined(db.workload[read.name], `the read ${read.name}`).once({
-											params: {},
-											facts: {}
-										})
+										defined(db.workload[read.name], `the read ${read.name}`).once()
 									)
 									unorderedEqual(
 										Arr.map(rows, deliveredOf),

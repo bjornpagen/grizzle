@@ -127,9 +127,9 @@ export const concatFoldsCarriedByTheirDigestsStoreTheREADMEsFoldOfTextsPastTheBT
 								lines: Effect.forEach(modelLines, lineDigested),
 								nodes: Effect.forEach(modelNodes, nodeDigested)
 							}).pipe(Effect.provideContext(digests))
-							const readDocs = yield* listedRows(db.workload.docs.once({ params: {}, facts: {} }))
-							const readLines = yield* listedRows(db.workload.lines.once({ params: {}, facts: {} }))
-							const readNodes = yield* listedRows(db.workload.nodes.once({ params: {}, facts: {} }))
+							const readDocs = yield* listedRows(db.workload.docs.once())
+							const readLines = yield* listedRows(db.workload.lines.once())
+							const readNodes = yield* listedRows(db.workload.nodes.once())
 							const storedDocs = Arr.map(readDocs, (d) => ({
 								id: d.id,
 								n: String(d.n),

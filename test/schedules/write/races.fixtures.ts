@@ -1115,10 +1115,10 @@ export const runRace = (
 		const sql = sqlOf(o)
 		const laws = lawsOf(o)
 		const app = yield* o.rig.servedWriter("app", openApp(o.rig), (db) =>
-			writeAnswerOf(db.workload.noop.once({ params: {}, facts: {} }))
+			writeAnswerOf(db.workload.noop.once())
 		)
 		const app2 = yield* o.rig.servedWriter("app2", openApp(o.rig), (db) =>
-			writeAnswerOf(db.workload.noop.once({ params: {}, facts: {} }))
+			writeAnswerOf(db.workload.noop.once())
 		)
 		const actors = yield* openActors(s, {
 			[raceBlocker]: { kind: "raw", as: o.rig.installed.ambientOwner.credentials }

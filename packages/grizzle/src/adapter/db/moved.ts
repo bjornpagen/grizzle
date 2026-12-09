@@ -1,5 +1,6 @@
 import { Array as Arr, Effect, Predicate, Result, Stream } from "effect"
 import {
+	type CallerInput,
 	handlesOf,
 	type MemberExplains,
 	type MemberHandleParts,
@@ -137,7 +138,7 @@ const readsClock = (member: LoadedMember): boolean => {
 
 /**
  * A member's handle parts over a moved clock: one whose calls read the clock (readsClock) states the instant `instant`
- * reads at each call; every other member's are the served Db's own.
+ * reads at each call, so its caller states no instant (withoutInstant); every other member's are the served Db's own.
  */
 const movedParts = (
 	parts: MemberHandleParts,
@@ -145,8 +146,18 @@ const movedParts = (
 	instant: Effect.Effect<bigint>
 ): MemberHandleParts =>
 	readsClock(member)
-		? { calls: movedCalls(parts.calls, instant), explains: movedExplains(parts.explains, instant) }
+		? {
+				calls: movedCalls(parts.calls, instant),
+				explains: movedExplains(parts.explains, instant),
+				input: withoutInstant(parts.input)
+			}
 		: parts
+
+/** A member's caller input but the clock's instant, which a moved Db states among its parameters at each call. */
+const withoutInstant = (input: CallerInput): CallerInput => ({
+	...input,
+	params: Arr.filter(input.params, (param) => param.name !== clockInstantName)
+})
 
 /**
  * Db.openMoved(role, options, instant): the Db of `role` opened with `options` as Db.open opens it, over a moved clock

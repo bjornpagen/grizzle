@@ -86,8 +86,8 @@ export const ${ns}reads${i} = (db: DbOf<typeof ${ns}Reader, typeof ${ns}w${i}.pr
 	db.workload.byFilter.once({ params: { id: toId("00000000-0000-4000-8000-000000000001") }, facts: {} }),
 	db.workload.key.once({ params: { id: toId("00000000-0000-4000-8000-000000000001") }, facts: {} }),
 	db.workload.byParent.once({ params: { parent: toId("00000000-0000-4000-8000-000000000002") }, facts: {} }),
-	db.workload.arms.once({ params: {}, facts: {} }),
-	db.workload.top.once({ params: {}, facts: {} })
+	db.workload.arms.once(),
+	db.workload.top.once()
 ] as const
 `
 }

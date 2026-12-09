@@ -10,9 +10,11 @@ import type * as Stream from "effect/Stream"
 import * as Str from "effect/String"
 import { memberCalls, type ShapedCalls, type Token } from "#client/call.ts"
 import {
+	type CallArgs,
 	type CallError,
 	type CompileError,
 	type InputCheck,
+	type InputOf,
 	routePath,
 	type ShapeOf,
 	trusted,
@@ -73,19 +75,20 @@ export type ProgramClient<X, E> = [ShapeOf<X>] extends ["answeredList"]
 	: OnceClient<X, E> & WatchClient<X, E>
 
 /**
- * A served program X's once over HTTP (ProgramClient): its input I inferred apart from X and checked after as X's input
- * exactly (InputCheck), each member refused where the server refuses it, as a served handle's once checks its own.
+ * A served program X's once over HTTP (ProgramClient): no argument for a program that takes no input (CallArgs), else
+ * its input I inferred apart from X and checked after as X's input exactly (InputCheck), each member refused where the
+ * server refuses it, as a served handle's once checks its own.
  */
 interface OnceClient<X, E> {
 	readonly once: <const I>(
-		input: I & NoInfer<InputCheck<I, X>>
+		...input: CallArgs<I, InputOf<X>, InputCheck<I, X>>
 	) => Effect.Effect<ValueOf<X>, CallError | E, HttpClient.HttpClient>
 }
 
 /** A served program X's watch over HTTP (ProgramClient), its input checked as once checks it (OnceClient). */
 interface WatchClient<X, E> {
 	readonly watch: <const I>(
-		input: I & NoInfer<InputCheck<I, X>>
+		...input: CallArgs<I, InputOf<X>, InputCheck<I, X>>
 	) => Stream.Stream<Watched<X>, CallError | E, HttpClient.HttpClient>
 }
 

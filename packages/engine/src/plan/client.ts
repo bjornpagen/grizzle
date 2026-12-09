@@ -44,9 +44,11 @@ export {
 	writeOpening
 } from "#compiler/live/fold.ts"
 export { RowKey } from "#compiler/live/key.ts"
+export { calledInput } from "#compiler/live/program.ts"
 export { KeyedList } from "#compiler/live/keyed.ts"
 export type {
 	Anchor,
+	CallArgs,
 	InputCheck,
 	InputOf,
 	RelationCounts,

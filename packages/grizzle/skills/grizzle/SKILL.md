@@ -123,7 +123,8 @@ export default g.defineConfig({
   roles, and names queries, ordered queries, ChangeSets and relation keys. Every member is called the same
   way: `once(input)`, its value (a read's keyed list, in its order, its key's where it states none, a write's
   outcome), and `watch(input)`, its events, live
-  for a read; `input` is `{ params, facts }`, both always present, `{}` where the program takes none. An ordered query
+  for a read; `input` is `{ params, facts }`, both always present, `{}` where the program takes none of one, and a
+  program that takes neither, nor a window, is called with no input at all: `once()`, `watch()`. An ordered query
   the application pages is the member `paged(query)`, whose input adds `window: { anchor, size }`, the anchor
   `{ kind: "start" }`, `{ kind: "after", key }`, `{ kind: "end" }`, `{ kind: "before", key }` or
   `{ kind: "at", position }`, a key a row's `RowKey` and a position the count of rows before the window (page `n` of
@@ -804,7 +805,7 @@ and no fix line follows it.
 
   export const WebLayer = gRuntime.DbLayer.make({ ...connection, login: WebServed, pool, verify })
   const db = yield* gRuntime.Db.open(WebServed.roles.member, { token })
-  const feed = yield* db.workload.memberFeed.once({ params: {}, facts: {} })
+  const feed = yield* db.workload.memberFeed.once()
   ```
 
   `connection` is the config's connection without its `role`, which is the migration role's (`DbLayer.make` refuses

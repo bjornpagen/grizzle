@@ -201,9 +201,7 @@ const main = Effect.gen(function* () {
 				reads.automaticBudgetFor.once({ params, facts: {} })
 			)
 			yield* measure("taskCards", () => reads.taskCards.once({ params, facts: {} }))
-			yield* measure("largestPerAccount", () =>
-				reads.largestPerAccount.once({ params: {}, facts: {} })
-			)
+			yield* measure("largestPerAccount", () => reads.largestPerAccount.once())
 			finished = performance.now()
 		})
 		/** The layer is built in the read's own scope, which closes the session before the layer, as providing it would. */

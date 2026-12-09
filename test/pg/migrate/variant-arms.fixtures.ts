@@ -402,7 +402,7 @@ export const armsCase = (k: ArmsCase, c: Case<ArmsFeature>) =>
 				})
 			)
 			assert.equal(added._tag, "accepted", "a value of each appended arm is written")
-			const cells = yield* listedRows(db.workload.allCells.once({ params: {}, facts: {} }))
+			const cells = yield* listedRows(db.workload.allCells.once())
 			assert.deepEqual(
 				Arr.map(cells, (row) => `${row.id} ${keyOf(row.value)}`),
 				Arr.map(
@@ -419,7 +419,7 @@ export const armsCase = (k: ArmsCase, c: Case<ArmsFeature>) =>
 				})
 			)
 			assert.equal(wrote._tag, "accepted", "the appended arms' values are seen")
-			const values = yield* listedRows(db.workload.allSeen.once({ params: {}, facts: {} }))
+			const values = yield* listedRows(db.workload.allSeen.once())
 			assertThat(
 				Arr.map(values, (row) => keyOf(row.value)),
 				setOf(Arr.map([...Arr.map(seen, renamed), ...appended], keyOf)),
@@ -681,7 +681,7 @@ export const subsetCase = (k: SubsetCase, c: Case<SubsetFeature>) =>
 				})
 			)
 			assert.equal(added._tag, "accepted", "a value of each arm taken in is written")
-			const values = yield* listedRows(db.workload.allHeld.once({ params: {}, facts: {} }))
+			const values = yield* listedRows(db.workload.allHeld.once())
 			assert.deepEqual(
 				Arr.map(values, (row) => `${row.id} ${subKeyOf(row.value)}`),
 				Arr.map([...k.held, ...takenIn], (value, id) => `${id} ${subKeyOf(value)}`),

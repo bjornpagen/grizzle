@@ -278,11 +278,7 @@ export const aClientHoldsEveryRoleAndSendsTheTokenExactlyWhereItsRoleReadsAToken
 						declared.token ? "a role whose calls send the token" : "a role whose calls send none"
 					)
 					const sent = yield* sentAuthorization((client) =>
-						Effect.provideService(
-							program.calls.once({ params: {}, facts: {} }),
-							HttpClient.HttpClient,
-							client
-						)
+						Effect.provideService(program.calls.once(), HttpClient.HttpClient, client)
 					)
 					assert.deepEqual(
 						sent,

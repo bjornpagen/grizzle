@@ -66,11 +66,11 @@ export const carriesEveryTextAWritesSlotsOrAReadsRelationParameterHoldToPostgreS
 								const s = yield* Substrate
 								yield* Effect.gen(function* () {
 									const db = yield* Db.open(o.served.login.roles.app, {})
-									const bodies = db.workload.notes.once({ params: {}, facts: {} }).pipe(
+									const bodies = db.workload.notes.once().pipe(
 										listedRows,
 										Effect.map((rows) => sorted(Arr.map(rows, (row) => row.body)))
 									)
-									const values = db.workload.recorded.once({ params: {}, facts: {} }).pipe(
+									const values = db.workload.recorded.once().pipe(
 										listedRows,
 										Effect.map((rows) => sorted(Arr.map(rows, (row) => row.value)))
 									)

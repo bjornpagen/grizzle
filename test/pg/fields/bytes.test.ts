@@ -103,9 +103,7 @@ export const bytesWrittenAndReadBackWholeStoresEveryDrawnValueExactlySingleOrBat
 										)
 										assert.equal(outcome._tag, "accepted", "every bytes value is written")
 									}
-									const collected = yield* listedRows(
-										db.workload.blobs.once({ params: {}, facts: {} })
-									)
+									const collected = yield* listedRows(db.workload.blobs.once())
 									const read = Arr.sort(collected, byId)
 									assert.deepEqual(
 										Arr.map(read, (row) => ({ id: row.id, length: row.body.length })),
@@ -131,9 +129,7 @@ export const bytesWrittenAndReadBackWholeStoresEveryDrawnValueExactlySingleOrBat
 										ownBuffers(Arr.map(read, (row) => row.body)),
 										"every value read back is an array over a buffer of its own"
 									)
-									const ordered = yield* listedRows(
-										db.workload.descending.once({ params: {}, facts: {} })
-									)
+									const ordered = yield* listedRows(db.workload.descending.once())
 									assert.deepEqual(
 										Arr.map(ordered, (row) => row.id),
 										Arr.reverse(Arr.map(facts, (f) => f.id)),
@@ -145,9 +141,7 @@ export const bytesWrittenAndReadBackWholeStoresEveryDrawnValueExactlySingleOrBat
 										),
 										"the ordered read delivers each value whole"
 									)
-									const onShelves = yield* listedRows(
-										db.workload.onShelf.once({ params: {}, facts: {} })
-									)
+									const onShelves = yield* listedRows(db.workload.onShelf.once())
 									for (const row of onShelves) {
 										const own = Arr.filter(facts, (f) => f.shelf === row.id)
 										const attached = Arr.sort(row.blobs, byId)

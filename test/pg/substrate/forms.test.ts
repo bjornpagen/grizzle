@@ -395,7 +395,7 @@ export const served = property.exhaust(finite(int(1, 4)), {
 				const read = yield* Effect.scoped(
 					Effect.gen(function* () {
 						const db = yield* Db.open(fixture.login.roles.app, {})
-						return yield* db.workload.accounts.once({ params: {}, facts: {} })
+						return yield* db.workload.accounts.once()
 					})
 				).pipe(withLayer(fixture.layer))
 				assert.equal(read.size, rows, "the served login reads the case's accounts")

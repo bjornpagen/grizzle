@@ -66,7 +66,7 @@ export const aDomainsMintedValueRoundTripsAndItsPredicateRefusesTheRest = proper
 						const outcome = yield* writeAnswerOf(
 							db.workload.store.once({ params: {}, facts: { insert: { Held: facts } } })
 						)
-						const read = yield* listedRows(db.workload.held.once({ params: {}, facts: {} }))
+						const read = yield* listedRows(db.workload.held.once())
 						const stored = Arr.sort(read, byId)
 						if (Arr.some(holdings, (h) => h.amount < 0n)) {
 							assert.equal(outcome._tag, "refused", "Amount's predicate refuses a negative amount")

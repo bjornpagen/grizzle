@@ -73,9 +73,8 @@ export const aReferencesTargetWithinItsBaseIsRFC3986sTargetWhereNoDotDotClimbsPa
 										params: {},
 										facts: { insert: factsOf(batch.pairs) }
 									})
-									const none = { params: {}, facts: {} }
 									const where = Formatter.format(batch.pairs)
-									const rows = yield* db.workload.within.once(none)
+									const rows = yield* db.workload.within.once()
 									const within = targetsText(rows)
 									assert.deepEqual(
 										within,
@@ -87,7 +86,7 @@ export const aReferencesTargetWithinItsBaseIsRFC3986sTargetWhereNoDotDotClimbsPa
 										referenceTargets(batch.pairs),
 										`the reference's targets, of ${where}`
 									)
-									const above = yield* db.workload.above.once(none)
+									const above = yield* db.workload.above.once()
 									assert.deepEqual(
 										idsOf(above),
 										referenceAbove(batch.pairs),

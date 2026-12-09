@@ -70,14 +70,15 @@ import {
 	type WriteOutcome
 } from "#compiler/live/index.ts"
 import type { EncodingFailure } from "#compiler/plan/common.ts"
-import { defect, type RouteKey } from "#compiler/plan/runtime.ts"
+import { calledInput, defect, type RouteKey } from "#compiler/plan/runtime.ts"
 import type { ServedReadLive, ServedTables } from "#compiler/plan/serve.ts"
 
 /**
  * A served Db's workload handles: each member its layer loaded for the Db's role (served/load.ts LoadedMember), run on
  * the Db's pool, under its name. Every member offers `once(input)` and, but an answered read, `watch(input)`
  * (ServedCalls), its input read once at this boundary (db/input.ts), and a read or change member its explains, which
- * plan exactly the statements its once sends. A handle lives as long as the layer that loaded its program.
+ * plan exactly the statements its once sends. A handle's calls take the arguments its input stands for (typedBy): none
+ * for a member that takes no input. A handle lives as long as the layer that loaded its program.
  *
  * - A read, a key and a paged member read: `watch` is the read's events (reader/stream.ts readStream), reset, an
  *   upsert per row as it decodes, provisional, then ready after its COMMIT; `once` is those events folded to ready
@@ -749,37 +750,55 @@ export const memberExplains = (
 }
 
 /**
- * The members a handle holds of its member's explains, each its own call, failing as the member's once fails: a read's
- * failure read as its CallError (live/call-error.ts readCallError).
+ * A typed handle's call of `call`: its arguments read as the input they stand for by its member's input shape (live/codec.ts
+ * calledInput), so a member that takes no input is called with none.
  */
-const explainsOf = (explains: MemberExplains): object => {
+type Typed = <A>(call: (input: unknown) => A) => (...given: ReadonlyArray<unknown>) => A
+
+/** The typed calls of `member`, by its wire's input shape (Typed). */
+const typedBy =
+	(input: CallerInput): Typed =>
+	(call) =>
+	(...given) =>
+		call(calledInput(input, given))
+
+/** The input shape a member's caller states, its wire's but for what the Db states itself (MemberHandleParts). */
+export type CallerInput = LoadedMember["wire"]["member"]["input"]
+
+/**
+ * The members a handle holds of its member's explains, each its own call, typed by `typed`, failing as the member's
+ * once fails: a read's failure read as its CallError (live/call-error.ts readCallError).
+ */
+const explainsOf = (explains: MemberExplains, typed: Typed): object => {
 	switch (explains.kind) {
 		case "read":
 			return {
-				explain: (input: unknown) => Effect.mapError(explains.explain(input), readCallError),
-				explainAnalyze: (input: unknown) =>
-					Effect.mapError(explains.explainAnalyze(input), readCallError),
-				measure: (input: unknown) => Effect.mapError(explains.measure(input), readCallError)
+				explain: typed((input) => Effect.mapError(explains.explain(input), readCallError)),
+				explainAnalyze: typed((input) =>
+					Effect.mapError(explains.explainAnalyze(input), readCallError)
+				),
+				measure: typed((input) => Effect.mapError(explains.measure(input), readCallError))
 			}
 		case "change":
 			return {
-				explain: (input: unknown) => Effect.mapError(explains.explain(input), readCallError),
-				measure: (input: unknown) => Effect.mapError(explains.measure(input), readCallError)
+				explain: typed((input) => Effect.mapError(explains.explain(input), readCallError)),
+				measure: typed((input) => Effect.mapError(explains.measure(input), readCallError))
 			}
 	}
 }
 
 /**
- * The calls a handle holds of its member's (memberCalls): its once and watch, an answered read's once alone, whose
- * answer only the HTTP handler sends (types/db MemberCalls).
+ * The calls a handle holds of its member's (memberCalls), typed by `typed`: its once and watch, an answered read's once
+ * alone, whose answer only the HTTP handler sends (types/db MemberCalls).
  */
-const handleCalls = (calls: ServedCalls): object => {
+const handleCalls = (calls: ServedCalls, typed: Typed): object => {
 	switch (calls.shape) {
 		case "list":
+			return { once: typed(calls.once), watch: typed(calls.watch) }
 		case "write":
-			return { once: calls.once, watch: calls.watch }
+			return { once: typed(calls.once), watch: typed(calls.watch) }
 		case "answeredList":
-			return { once: calls.once }
+			return { once: typed(calls.once) }
 	}
 }
 
@@ -787,11 +806,16 @@ const handleCalls = (calls: ServedCalls): object => {
 export interface MemberHandleParts {
 	readonly calls: ServedCalls
 	readonly explains: MemberExplains
+	/**
+	 * The input its caller states (typedBy): its wire's, but for a parameter the Db states itself at each call, a moved
+	 * clock's instant (db/moved.ts).
+	 */
+	readonly input: CallerInput
 }
 
 /**
  * The record of a Db's workload handles over `members`, each member's calls and explains as `partsOf` gives them
- * (handleCalls, explainsOf), under its name: a served Db's (servedHandles), and a Db's over a moved clock, whose clocked
+ * (handleCalls, explainsOf), each typed by its input shape (typedBy), under its name: a served Db's (servedHandles), and a Db's over a moved clock, whose clocked
  * reads and changes state the clock's instant at each call (db/moved.ts).
  */
 export const handlesOf = (
@@ -801,9 +825,10 @@ export const handlesOf = (
 	const handles: Record<string, object> = {}
 	for (const member of members) {
 		const parts = partsOf(member)
+		const typed = typedBy(parts.input)
 		handles[member.name] = Object.freeze({
-			...handleCalls(parts.calls),
-			...explainsOf(parts.explains)
+			...handleCalls(parts.calls, typed),
+			...explainsOf(parts.explains, typed)
 		})
 	}
 	return Object.freeze(handles)
@@ -817,7 +842,8 @@ export const memberHandleParts = (
 	member: LoadedMember
 ): MemberHandleParts => ({
 	calls: memberCalls(ctx, member),
-	explains: memberExplains(ctx, installed, member)
+	explains: memberExplains(ctx, installed, member),
+	input: member.wire.member.input
 })
 
 /**

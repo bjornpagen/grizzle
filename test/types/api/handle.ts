@@ -14,8 +14,9 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * its verdict as a type the program must hold, and each admitted handle is also passed to the function, so the program
  * typechecks clean exactly when every verdict holds. Each read kind's explain fails as its once does, with CallError.
  * Each kind's handle holds a `watch` exactly where its program is live: an answered read's holds `once` alone, so a
- * watch of it is a type error. Each pairing is a cell of the box, and so is each read kind's explain and each kind's
- * watch; the level, its programs and the Dbs are the batch's own.
+ * watch of it is a type error. Each kind's once and measure take no argument exactly where its program takes no input,
+ * else its one input. Each pairing is a cell of the box, and so is each read kind's explain, each kind's watch and each
+ * kind's arguments; the level, its programs and the Dbs are the batch's own.
  */
 
 /** The kinds of program a served member's handle runs, each with its two programs' declarations. */
@@ -50,6 +51,21 @@ const watches: { readonly [K in Kind]: boolean } = {
 	answeredKey: false,
 	change: true,
 	facts: true
+}
+
+/**
+ * How many arguments each kind's calls take: none where its program takes no parameter, no facts and no window (the
+ * first program of a query and of an answered query, which bind nothing), else its one input.
+ */
+const argumentsOf: { readonly [K in Kind]: 0 | 1 } = {
+	query: 0,
+	paged: 1,
+	key: 1,
+	answered: 0,
+	answeredPaged: 1,
+	answeredKey: 1,
+	change: 1,
+	facts: 1
 }
 
 type Kind = (typeof kinds)[number]
@@ -169,6 +185,7 @@ type HandleCell =
 	| Readonly<{ kind: "pairing"; pairing: Pairing }>
 	| Readonly<{ kind: "explain"; read: Kind; error: string }>
 	| Readonly<{ kind: "watch"; program: Kind; watches: boolean }>
+	| Readonly<{ kind: "arguments"; program: Kind; count: 0 | 1 }>
 
 /** The cells of handleBox, minted as a dictionary in its door (test/types/api/handle.dictionary.ts). */
 export const handleBoxItems: Arr.NonEmptyReadonlyArray<HandleCell> = [
@@ -178,6 +195,11 @@ export const handleBoxItems: Arr.NonEmptyReadonlyArray<HandleCell> = [
 		kind: "watch",
 		program,
 		watches: watches[program]
+	})),
+	...Arr.map(kinds, (program): HandleCell => ({
+		kind: "arguments",
+		program,
+		count: argumentsOf[program]
 	}))
 ]
 
@@ -211,6 +233,11 @@ const cellLines = (cell: HandleCell, index: number): ReadonlyArray<string> => {
 		case "watch":
 			return [
 				`export type w${index} = Expect<Equals<"watch" extends keyof typeof atLevel.workload.${memberOf(cell.program, 0)} ? true : false, ${cell.watches}>>`
+			]
+		case "arguments":
+			return [
+				`export type a${index} = Expect<Equals<Parameters<typeof atLevel.workload.${memberOf(cell.program, 0)}.once>["length"], ${cell.count}>>`,
+				`export type x${index} = Expect<Equals<Parameters<typeof atLevel.workload.${memberOf(cell.program, 0)}.measure>["length"], ${cell.count}>>`
 			]
 	}
 }

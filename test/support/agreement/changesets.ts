@@ -1871,6 +1871,13 @@ const builtsOf = (c: ChangeSpec): ReadonlyArray<BuiltSpec> =>
 const freeParams = (c: ChangeSpec): ReadonlyArray<readonly [string, Lit]> =>
 	Arr.flatMap(builtsOf(c), (b) => (b.bind === undefined ? paramValuesOf(b) : []))
 
+/**
+ * Whether a case's ChangeSet takes no input at its call, as its typed handle reads it (NoInput): no parameter its binds
+ * leave free (freeParams: a bound parameter is the ChangeSet's own, never the caller's) and no array member.
+ */
+const takesNoInput = (c: ChangeSpec, arrays: ReadonlyArray<unknown>): boolean =>
+	Arr.isReadonlyArrayEmpty(freeParams(c)) && Arr.isReadonlyArrayEmpty(arrays)
+
 /** The faults planted in a case's application rather than in its ChangeSet, whatever ChangeSet it applies. */
 const applicationFaults: ReadonlyArray<ChangeSetFault> = [
 	"a role that does not write the relation",
@@ -2413,6 +2420,8 @@ interface Admitted {
 	readonly rows: ReadonlyArray<RowShape>
 	/** Its array members, as the engine's Description holds them: each one's relation and op. */
 	readonly arrays: ReadonlyArray<{ readonly relation: string; readonly op: Op }>
+	/** Whether its call takes an input: none where its program declares no parameter and holds no array member. */
+	readonly input: "none" | "given"
 }
 
 /** A written relation's caller-written fields (Addition) and the fields its addition in the schema holds (AdditionIn). */
@@ -2717,6 +2726,17 @@ const verdictOf = (spec: CaseSpec): Verdict => {
 			: spec.apply.args.entries
 	if (
 		spec.apply !== undefined &&
+		takesNoInput(spec.change, arrays) &&
+		Arr.isReadonlyArrayNonEmpty(entries)
+	) {
+		return {
+			kind: "refused",
+			at: "call",
+			claim: { kind: "prose", why: "a member that takes no input is called with no argument" }
+		}
+	}
+	if (
+		spec.apply !== undefined &&
 		Result.isFailure(
 			readParams(
 				"the case's ChangeSet",
@@ -2824,6 +2844,7 @@ const verdictOf = (spec: CaseSpec): Verdict => {
 				(name) => rowShapeOf(reality.options.laws, name)
 			),
 			arrays,
+			input: takesNoInput(spec.change, arrays) ? "none" : "given",
 			reads: Arr.map(
 				program.value.frontend.ir.reads,
 				(rd) =>
@@ -3489,6 +3510,15 @@ const unionOf = (names: ReadonlyArray<string>): string =>
  * One case's block: its ChangeSet under its directive and, admitted, the assertions of its parameters, writes,
  * read-backs and level; then its application, under its directive, and, admitted, the assertions of its channels.
  */
+/**
+ * The argument a handle's once of a case's ChangeSet takes, its params and facts spelled `params` and `facts`: none
+ * where the engine admitted it taking no input (Admitted input), else its input.
+ */
+const inputOf = (v: Verdict, params: string, facts: string): string =>
+	v.kind === "admitted" && v.admitted.input === "none"
+		? ""
+		: `{ params: ${params}, facts: ${facts} }`
+
 const blockOf = (c: ChangeSetCase, i: number): string => {
 	const v = c.verdict
 	const change = [`export const c${i} =`, ...directiveOf(v, "change"), `\t${c.change}`]
@@ -3569,7 +3599,7 @@ const blockOf = (c: ChangeSetCase, i: number): string => {
 					...Arr.flatMap(c.served, (call, k) => [
 						`export const s${i}_${k} = (h: ${servedHandle}) =>`,
 						...directiveOf(call.verdict, "call"),
-						`\th.once({ params: ${call.params}, facts: ${call.facts} })`
+						`\th.once(${inputOf(v, call.params, call.facts)})`
 					])
 				]
 			: []
@@ -3601,7 +3631,7 @@ const blockOf = (c: ChangeSetCase, i: number): string => {
 			...(apply.args.kind === "variable" ? [`export const w${i} = ${c.args} as const`] : []),
 			`export const b${i} = (h: WorkloadHandles<typeof ${apply.role}, { readonly m: typeof c${i} }>["m"]) =>`,
 			...directiveOf(c.called, "call"),
-			`\th.once({ params: ${passed}, facts: ${c.facts} })`,
+			`\th.once(${inputOf(v, passed, c.facts)})`,
 			...channels,
 			""
 		],

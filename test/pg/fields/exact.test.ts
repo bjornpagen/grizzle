@@ -104,7 +104,7 @@ export const anExactFieldStoresAndReadsBackEveryDrawnValueBitExactlyItsExactSums
 								})
 							)
 							assert.equal(stored._tag, "accepted", "every ledger row is written")
-							const readRows = yield* listedRows(db.workload.ledger.once({ params: {}, facts: {} }))
+							const readRows = yield* listedRows(db.workload.ledger.once())
 							const read = Arr.sort(readRows, byId)
 							assert.deepEqual(
 								Arr.map(read, shownLedger),
@@ -122,9 +122,7 @@ export const anExactFieldStoresAndReadsBackEveryDrawnValueBitExactlyItsExactSums
 								assert.equal(put._tag, "accepted", "every restated row is put")
 								c.note("a put restating a row")
 							}
-							const afterRows = yield* listedRows(
-								db.workload.ledger.once({ params: {}, facts: {} })
-							)
+							const afterRows = yield* listedRows(db.workload.ledger.once())
 							const after = Arr.sort(afterRows, byId)
 							assert.deepEqual(
 								Arr.map(after, shownLedger),
@@ -141,9 +139,7 @@ export const anExactFieldStoresAndReadsBackEveryDrawnValueBitExactlyItsExactSums
 									`the doubled row at ${row.id} is written from the query`
 								)
 							}
-							const twiceRows = yield* listedRows(
-								db.workload.doubled.once({ params: {}, facts: {} })
-							)
+							const twiceRows = yield* listedRows(db.workload.doubled.once())
 							const twice = Arr.sort(twiceRows, byId)
 							assert.deepEqual(
 								Arr.map(twice, shownRow),

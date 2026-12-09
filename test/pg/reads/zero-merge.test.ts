@@ -61,20 +61,19 @@ export const aFloatsTwoZerosAreOneValueToEveryMergeWhichDeliversPlus0ForEitherAn
 								return yield* Effect.gen(function* () {
 									const db = yield* Db.open(o.served.login.roles.app, {})
 									yield* db.workload.load.once({ params: {}, facts: { insert: factsOf(s) } })
-									const none = { params: {}, facts: {} }
-									const keyed = yield* db.workload.keyed.once(none)
-									const projected = yield* db.workload.projected.once(none)
-									const grouped = yield* db.workload.grouped.once(none)
+									const keyed = yield* db.workload.keyed.once()
+									const projected = yield* db.workload.projected.once()
+									const grouped = yield* db.workload.grouped.once()
 									const parameterGrouped = yield* db.workload.parameterGrouped.once({
 										params: { zs: parameterOf(s) },
 										facts: {}
 									})
-									const keyGrouped = yield* db.workload.keyGrouped.once(none)
-									const extremes = yield* db.workload.extremes.once(none)
-									const totals = yield* db.workload.totals.once(none)
-									const united = yield* db.workload.united.once(none)
-									const joined = yield* db.workload.joined.once(none)
-									const reached = yield* db.workload.reached.once(none)
+									const keyGrouped = yield* db.workload.keyGrouped.once()
+									const extremes = yield* db.workload.extremes.once()
+									const totals = yield* db.workload.totals.once()
+									const united = yield* db.workload.united.once()
+									const joined = yield* db.workload.joined.once()
+									const reached = yield* db.workload.reached.once()
 									const answers = {
 										keyed: setText(keyed),
 										projected: setText(projected),

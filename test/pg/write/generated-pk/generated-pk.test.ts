@@ -171,12 +171,8 @@ export const aWriteNamesItsRowsByTheirTextsAndMeetsEveryOtherFactAtItsKeyGenerat
 									return yield* Effect.gen(function* () {
 										const db = yield* Db.open(o.served.login.roles.app, {})
 										const readFlat = Effect.gen(function* () {
-											const refs = yield* listedRows(
-												db.workload.stimulusRefs.once({ params: {}, facts: {} })
-											)
-											const folded = yield* listedRows(
-												db.workload.foldedRefs.once({ params: {}, facts: {} })
-											)
+											const refs = yield* listedRows(db.workload.stimulusRefs.once())
+											const folded = yield* listedRows(db.workload.foldedRefs.once())
 											const sorted = (
 												rows: ReadonlyArray<ReadonlyArray<string>>
 											): ReadonlyArray<ReadonlyArray<string>> =>
@@ -442,16 +438,10 @@ export const aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest = proper
 									): ReadonlyArray<ReadonlyArray<string>> =>
 										Arr.sort(rows, Arr.makeOrder(Order.String))
 									const readFamilies = Effect.gen(function* () {
-										const docs = yield* listedRows(db.workload.docs.once({ params: {}, facts: {} }))
-										const lines = yield* listedRows(
-											db.workload.lines.once({ params: {}, facts: {} })
-										)
-										const notes = yield* listedRows(
-											db.workload.notes.once({ params: {}, facts: {} })
-										)
-										const treeNodes = yield* listedRows(
-											db.workload.treeNodes.once({ params: {}, facts: {} })
-										)
+										const docs = yield* listedRows(db.workload.docs.once())
+										const lines = yield* listedRows(db.workload.lines.once())
+										const notes = yield* listedRows(db.workload.notes.once())
+										const treeNodes = yield* listedRows(db.workload.treeNodes.once())
 										return {
 											docs: sorted(
 												Arr.map(docs, (d) => [
@@ -773,7 +763,7 @@ export const aSetLikeRelationKeyedByItsValuesDigestsHoldsAndFindsValuesOfAnyLeng
 								const names = namesOf(o.installed)
 								return yield* Effect.gen(function* () {
 									const db = yield* Db.open(o.served.login.roles.app, {})
-									const readSet = db.workload.setStrings.once({ params: {}, facts: {} }).pipe(
+									const readSet = db.workload.setStrings.once().pipe(
 										listedRows,
 										Effect.map((rows): ReadonlyArray<ReadonlyArray<string>> =>
 											Arr.sort(

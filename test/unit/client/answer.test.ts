@@ -203,9 +203,8 @@ export const aClientReadsAnAnswerAtItsBoundaryAndEveryLossIsACallErrorNeverADefe
 				}
 				const items = opened.success.clerk.items
 				const client = answering(answer)
-				const input = { params: {}, facts: {} }
 				const watched: Array<ReadonlyArray<string>> = []
-				const watch = yield* items.watch(input).pipe(
+				const watch = yield* items.watch().pipe(
 					Stream.runForEach((value) =>
 						Effect.sync(() => {
 							watched.push(Arr.map(value.events, tagOf))
@@ -221,7 +220,7 @@ export const aClientReadsAnAnswerAtItsBoundaryAndEveryLossIsACallErrorNeverADefe
 					"a watch yields each value with the events that made it, and ends as its answer does"
 				)
 				const once = yield* items
-					.once(input)
+					.once()
 					.pipe(Effect.provideService(HttpClient.HttpClient, client), Effect.exit)
 				assert.deepEqual(
 					endingOf(once),

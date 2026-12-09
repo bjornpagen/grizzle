@@ -368,7 +368,7 @@ export const reproCase =
 					attributes.length === 0 ? "unchanged" : "accepted",
 					"attributes alone break no rule"
 				)
-				const lowered = yield* listedRows(db.workload.lowered.once({ params: {}, facts: {} }))
+				const lowered = yield* listedRows(db.workload.lowered.once())
 				assertThat(
 					Arr.map(lowered, (row) => `${row.at}:${row.folded}`),
 					multisetOf(Arr.map(attributes, (a) => `${a.at}:${asciiFolded(a.lexical)}`)),
@@ -412,7 +412,7 @@ export const reproCase =
 						tags.length === 0 ? "unchanged" : "accepted",
 						`${shown} is accepted`
 					)
-					const folded = yield* listedRows(db.workload.folded.once({ params: {}, facts: {} }))
+					const folded = yield* listedRows(db.workload.folded.once())
 					assertThat(
 						Arr.map(folded, (row) => row.at),
 						multisetOf(Arr.map(tags, (t) => t.at)),

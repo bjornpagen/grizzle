@@ -64,7 +64,7 @@ export const aVariantsImageOfEveryArmTypeIsPostgreSQLsAndItsIdentity = property.
 							db.workload.cells.once({ params: {}, facts: { insert: { Cell: cells } } })
 						)
 						assert.equal(written._tag, "accepted", "every cell is written")
-						const images = yield* listedRows(db.workload.images.once({ params: {}, facts: {} }))
+						const images = yield* listedRows(db.workload.images.once())
 						assert.deepEqual(
 							Arr.map(cells, (cell) => [
 								cell.id,

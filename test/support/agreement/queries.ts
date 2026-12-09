@@ -4920,13 +4920,18 @@ const blockOf = (c: AgreementCase, i: number, paged: boolean): ReadonlyArray<str
 		case "admitted": {
 			const { card, readings, declared, keys, head, facts, params, page, reads } = c.verdict.proved
 			const keyed = Arr.map(keys, keysType)
-			const handle = `(h: WorkloadHandles<typeof ${c.spec.db}, (typeof wl${i})["programs"]>["m"]) => (input: InputOf<typeof q${i}>) =>`
+			const handle = `(h: WorkloadHandles<typeof ${c.spec.db}, (typeof wl${i})["programs"]>["m"]) => ${params === "unknown" ? "()" : `(input: InputOf<typeof q${i}>)`} =>`
 			return [
 				`/** Its card: ${card}${readings === card ? "" : `, and ${readings} under each reading of its flag alone`}${declared ? `, its closed relation read by its declared key, the declared class ${closedDistinct}` : ""}; its keys: ${Arr.join(keyed, "; under the other flag, ")}; ${c.spec.db}'s workload ${reads ? "holds" : "refuses"} it. */`,
 				...Arr.map(lines, (l) => l.text),
 				...(reads ? [] : [levelDirective]),
 				`export const wl${i} = workload(${c.spec.db}, { m: q${i} })`,
-				...(reads ? [`export const e${i} = ${handle}`, "\th.once(input)"] : []),
+				...(reads
+					? [
+							`export const e${i} = ${handle}`,
+							params === "unknown" ? "\th.once()" : "\th.once(input)"
+						]
+					: []),
 				...Arr.map(
 					keyed,
 					(k, j) => `export type k${i}_${j} = Expect<Equals<Unproved<typeof q${i}, ${k}>, never>>`

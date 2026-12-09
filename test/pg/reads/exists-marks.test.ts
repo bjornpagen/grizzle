@@ -100,12 +100,11 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 								const served = yield* servedFixture(m, at.login)
 								yield* Effect.gen(function* () {
 									const db = yield* Db.open(served.login.roles.reader, { token: tokenOf({}) })
-									const read = { params: {}, facts: {} }
 									const sittings = Arr.sort(stored.sittings, Order.Array(Order.Number))
 									const extended = (p: Pair) => holds(stored.extended, p)
 									const noted = (child: number) => holds(stored.notes, [child, 1])
 									const anyNote = Arr.some(stored.notes, (n) => n[1] === 2)
-									const marked = yield* listedRows(db.workload.marked.once(read))
+									const marked = yield* listedRows(db.workload.marked.once())
 									assert.deepEqual(
 										ordered(marked, (r) => [r.child, r.number]),
 										Arr.map(sittings, ([child, number]) => ({
@@ -116,7 +115,7 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 										})),
 										`${stored.label}: each sitting once, whether it is stretched and its child noted`
 									)
-									const picked = yield* listedRows(db.workload.picked.once(read))
+									const picked = yield* listedRows(db.workload.picked.once())
 									assert.deepEqual(
 										ordered(picked, (r) => [r.child, r.number]),
 										Arr.map(sittings, ([child, number]) => ({
@@ -127,13 +126,13 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 										})),
 										`${stored.label}: the existence a conditional reads, beside it again`
 									)
-									const any = yield* listedRows(db.workload.anyNote.once(read))
+									const any = yield* listedRows(db.workload.anyNote.once())
 									assert.deepEqual(
 										ordered(any, (r) => [r.child, r.number]),
 										Arr.map(sittings, ([child, number]) => ({ child, number, any: anyNote })),
 										`${stored.label}: an existence of no binding of the row, one value for every row`
 									)
-									const kept = yield* listedRows(db.workload.kept.once(read))
+									const kept = yield* listedRows(db.workload.kept.once())
 									assert.deepEqual(
 										ordered(kept, (r) => [r.child, r.number]),
 										Arr.flatMap(sittings, ([child, number]) =>
@@ -141,7 +140,7 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 										),
 										`${stored.label}: the existence as a filter keeps the stretched sittings`
 									)
-									const dropped = yield* listedRows(db.workload.dropped.once(read))
+									const dropped = yield* listedRows(db.workload.dropped.once())
 									assert.deepEqual(
 										ordered(dropped, (r) => [r.child, r.number]),
 										Arr.flatMap(sittings, ([child, number]) =>
@@ -149,7 +148,7 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 										),
 										`${stored.label}: its negation as a filter keeps the others`
 									)
-									const stretched = yield* listedRows(db.workload.stretched.once(read))
+									const stretched = yield* listedRows(db.workload.stretched.once())
 									assert.deepEqual(
 										ordered(stretched, (r) => [r.child, r.number]),
 										Arr.map(sittings, ([child, number]) => ({
@@ -159,7 +158,7 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 										})),
 										`${stored.label}: the derived relation's marks`
 									)
-									const only = yield* listedRows(db.workload.stretchedOnly.once(read))
+									const only = yield* listedRows(db.workload.stretchedOnly.once())
 									assert.deepEqual(
 										ordered(only, (r) => [r.child, r.number]),
 										Arr.flatMap(sittings, ([child, number]) =>
@@ -167,7 +166,7 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 										),
 										`${stored.label}: the derived relation read at its mark true`
 									)
-									const un = yield* listedRows(db.workload.unstretched.once(read))
+									const un = yield* listedRows(db.workload.unstretched.once())
 									assert.deepEqual(
 										ordered(un, (r) => [r.child, r.number]),
 										Arr.flatMap(sittings, ([child, number]) =>
@@ -175,7 +174,7 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 										),
 										`${stored.label}: the derived relation read at its mark false`
 									)
-									const bare = yield* listedRows(db.workload.sittingsOnly.once(read))
+									const bare = yield* listedRows(db.workload.sittingsOnly.once())
 									assert.deepEqual(
 										ordered(bare, (r) => [r.child, r.number]),
 										Arr.map(sittings, ([child, number]) => ({ child, number })),
@@ -188,9 +187,7 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 								)
 								yield* Effect.gen(function* () {
 									const db = yield* Db.open(served.login.roles.reader, { token: tokenOf({}) })
-									const again = yield* listedRows(
-										db.workload.stretched.once({ params: {}, facts: {} })
-									)
+									const again = yield* listedRows(db.workload.stretched.once())
 									assert.deepEqual(
 										ordered(again, (r) => [r.child, r.number]),
 										Arr.map(

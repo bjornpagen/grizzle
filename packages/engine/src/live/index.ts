@@ -53,12 +53,14 @@ export { formOf, type KeyFields, keyOf, RowKey, sameValue } from "#compiler/live
 export { type Entry, KeyedList } from "#compiler/live/keyed.ts"
 export type {
 	Anchor,
+	CallArgs,
 	EventOf,
 	Input,
 	InputCheck,
 	InputCheckOf,
 	InputOf,
 	KeyRead,
+	NoInput,
 	OutcomeOf,
 	RelationCounts,
 	RowOf,

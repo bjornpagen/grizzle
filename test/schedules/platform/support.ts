@@ -608,7 +608,7 @@ const openApp = (
 	i.rig.servedWriter(
 		name,
 		(context) => openServed(i.rig.served.roles.app, {}).pipe(Effect.provideContext(context)),
-		(db) => writeAnswerOf(db.workload.noop.once({ params: {}, facts: {} }))
+		(db) => writeAnswerOf(db.workload.noop.once())
 	)
 
 /** Opens the writers of a race's placed transactions (Connected): a grizzle writer by openApp, a direct one by psql. */

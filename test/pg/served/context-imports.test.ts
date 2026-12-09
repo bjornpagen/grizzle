@@ -57,7 +57,7 @@ export const anImportOfAQueryMatchingAContextIsReadInTheSessionThatRunsItSoTwoSe
 									const first = yield* open(c.first)
 									const second = yield* open(c.second)
 									const read = (db: typeof first) =>
-										Effect.map(db.workload.mine.once({ params: {}, facts: {} }), (rows) =>
+										Effect.map(db.workload.mine.once(), (rows) =>
 											Arr.sort(
 												Arr.map(Arr.fromIterable(rows), (row): string => row.power),
 												Str.Order

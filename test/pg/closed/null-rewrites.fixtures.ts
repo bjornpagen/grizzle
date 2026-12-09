@@ -884,7 +884,7 @@ export const rewriteCase = (c: RewriteCase, notes: Case<Feature>) =>
 				verdict(queried, "Queried", true, where("Queried", id))
 				met("a query's filter", c.queried, item)
 			}
-			const rows = yield* listedRows(db.workload.filtered.once({ params: {}, facts: {} }))
+			const rows = yield* listedRows(db.workload.filtered.once())
 			return { conds, ids: Arr.map(rows, (row) => row.id) }
 		}).pipe(Effect.scoped, withLayer(o.served.layer))
 		assertThat(

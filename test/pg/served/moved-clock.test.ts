@@ -107,7 +107,7 @@ export const aDbOverAMovedClockReadsEveryReadingAndStampOfACallAsExactlyTheInsta
 								)
 								const judged = judgedAt(c)
 								yield* Ref.set(instant, judged)
-								const answered = yield* db.workload.live.once({ params: {}, facts: {} })
+								const answered = yield* db.workload.live.once()
 								const live = Arr.map(Arr.fromIterable(answered), (row) => ({
 									id: row.id,
 									now: row.now

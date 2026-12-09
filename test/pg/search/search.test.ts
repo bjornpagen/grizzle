@@ -91,7 +91,7 @@ export const aMatchAndItsRanksAreWhatPostgreSQLsOwnParseOfTheStoredTextsAnswersI
 							const reference = yield* session({ ...ownerSession(), label: "search reference" })
 							return yield* Effect.gen(function* () {
 								const db = yield* Db.open(o.served.login.roles.app, {})
-								const documents = yield* db.workload.documents.once({ params: {}, facts: {} })
+								const documents = yield* db.workload.documents.once()
 								const parsed = yield* referenceDocuments(reference, o.installed)
 								assert.deepEqual(
 									byKey(Arr.map([...documents], (d) => [`${d.lesson}`, d.search])),

@@ -82,29 +82,28 @@ export const aTextSplitAtItsLastSeparatorIsTheTextAroundJavaScriptsLastIndexOfAn
 									const { extname } = yield* Path.Path
 									const db = yield* Db.open(o.served.login.roles.app, {})
 									yield* db.workload.load.once({ params: {}, facts: { insert: factsOf(c) } })
-									const none = { params: {}, facts: {} }
 									const where = Formatter.format(c)
 									for (const name of separated) {
-										const splits = yield* db.workload[name].once(none)
+										const splits = yield* db.workload[name].once()
 										assert.deepEqual(
 											splitsText(splits),
 											splitsModel(c.texts, separators[name]),
 											`the split at the last ${jsonText(separators[name])} of ${where}`
 										)
 									}
-									const commaCast = yield* db.workload.commaCast.once(none)
+									const commaCast = yield* db.workload.commaCast.once()
 									assert.deepEqual(
 										splitsText(commaCast),
 										splitsModel(c.texts, separators.comma),
 										`the split at the last comma cast into its text's characters, after it but the comma, of ${where}`
 									)
-									const wideCast = yield* db.workload.wideCast.once(none)
+									const wideCast = yield* db.workload.wideCast.once()
 									assert.deepEqual(
 										splitsText(wideCast),
 										splitsModel(c.texts, separators.wide),
 										`the split at the last character beyond the BMP cast, of ${where}`
 									)
-									const unsplit = yield* db.workload.unsplit.once(none)
+									const unsplit = yield* db.workload.unsplit.once()
 									assert.deepEqual(
 										idsText(unsplit),
 										holdingModel(c.texts, separators.comma, false),
@@ -123,7 +122,7 @@ export const aTextSplitAtItsLastSeparatorIsTheTextAroundJavaScriptsLastIndexOfAn
 										),
 										`the split of the parameter ${jsonText(c.text)} at its last slash`
 									)
-									const lastPiece = yield* db.workload.lastPiece.once(none)
+									const lastPiece = yield* db.workload.lastPiece.once()
 									assert.deepEqual(
 										textsText(
 											Arr.map(Arr.fromIterable(lastPiece), (r) => ({ id: r.id, text: r.after }))
@@ -131,13 +130,13 @@ export const aTextSplitAtItsLastSeparatorIsTheTextAroundJavaScriptsLastIndexOfAn
 										lastPiecesModel(c.texts),
 										`each text's last piece at a comma, of ${where}`
 									)
-									const commaHeld = yield* db.workload.commaHeld.once(none)
+									const commaHeld = yield* db.workload.commaHeld.once()
 									assert.deepEqual(
 										idsText(commaHeld),
 										holdingModel(c.texts, separators.comma, true),
 										`the texts that hold a comma, of ${where}`
 									)
-									const extension = yield* db.workload.extension.once(none)
+									const extension = yield* db.workload.extension.once()
 									assert.deepEqual(
 										textsText(
 											Arr.map(Arr.fromIterable(extension), (r) => ({ id: r.id, text: r.extension }))

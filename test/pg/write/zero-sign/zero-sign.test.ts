@@ -261,7 +261,7 @@ export const aFloatKeysZerosAreOneKeyToAnAttachmentAParentAtEitherZeroHasTheChil
 										params: {},
 										facts: { insert: { P: families.P, C: families.C } }
 									})
-									const rows = yield* db.workload.parents.once({ params: {}, facts: {} })
+									const rows = yield* db.workload.parents.once()
 									const read = Arr.map(Arr.fromIterable(rows), (row) => ({
 										id: row.id,
 										x: row.x,

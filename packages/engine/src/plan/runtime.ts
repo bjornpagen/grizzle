@@ -165,6 +165,7 @@ export {
 	slotDecoders,
 	slotEncoders
 } from "#compiler/live/codec.ts"
+export { calledInput } from "#compiler/live/program.ts"
 export { memberWire, type ServedWire, type WireDigest } from "#compiler/live/member.ts"
 export type { MemberShape, MemberWire, WireFault } from "#compiler/live/shape.ts"
 export type { WireFaultKind, WireJson, WireScalar } from "#compiler/live/wire.ts"

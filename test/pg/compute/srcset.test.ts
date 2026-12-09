@@ -75,16 +75,15 @@ export const aSrcsetsImageCandidatesAndTrailAreTheHtmlStandardsAndSpellTheText =
 								return yield* Effect.gen(function* () {
 									const db = yield* Db.open(o.served.login.roles.app, {})
 									yield* db.workload.load.once({ params: {}, facts: { insert: factsOf(c) } })
-									const none = { params: {}, facts: {} }
 									const where = Formatter.format(c)
-									const candidateRows = yield* db.workload.candidates.once(none)
+									const candidateRows = yield* db.workload.candidates.once()
 									const candidates = Arr.fromIterable(candidateRows)
 									assert.deepEqual(
 										candidatesText(candidates),
 										candidatesModel(c.texts),
 										`the image candidates of ${where}`
 									)
-									const trailRows = yield* db.workload.trails.once(none)
+									const trailRows = yield* db.workload.trails.once()
 									const trails = Arr.fromIterable(trailRows)
 									assert.deepEqual(
 										trailsText(trails),
@@ -106,19 +105,19 @@ export const aSrcsetsImageCandidatesAndTrailAreTheHtmlStandardsAndSpellTheText =
 											`the pieces of ${jsonText(text)} in order, then its trail`
 										)
 									}
-									const candidatesCast = yield* db.workload.candidatesCast.once(none)
+									const candidatesCast = yield* db.workload.candidatesCast.once()
 									assert.deepEqual(
 										candidatesText(candidatesCast),
 										candidatesModel(c.texts),
 										`the image candidates cast into their pieces' languages, of ${where}`
 									)
-									const trailsCast = yield* db.workload.trailsCast.once(none)
+									const trailsCast = yield* db.workload.trailsCast.once()
 									assert.deepEqual(
 										trailsText(trailsCast),
 										trailsModel(c.texts),
 										`the trails cast into whitespace and commas, of ${where}`
 									)
-									const unread = yield* db.workload.none.once(none)
+									const unread = yield* db.workload.none.once()
 									assert.deepEqual(
 										idsText(unread),
 										noneModel(c.texts),

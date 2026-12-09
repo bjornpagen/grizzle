@@ -7,6 +7,7 @@ import type { EventOfShape, ShapeFailure, ValueEventOfShape } from "#compiler/li
 import type { ReadState, WriteState } from "#compiler/live/fold.ts"
 import type { RowKey } from "#compiler/live/key.ts"
 import type { KeyedList } from "#compiler/live/keyed.ts"
+import type { WireInput } from "#compiler/live/shape.ts"
 import type {
 	AnyChangeSet,
 	ArraysOf,
@@ -15,6 +16,7 @@ import type {
 } from "#compiler/types/changeset/changeset.ts"
 import type {
 	BundleParams,
+	NoParamsArg,
 	OnlyParams,
 	ParamArg,
 	ParamsContribution,
@@ -421,6 +423,52 @@ export type InputCheckOf<I, In, A, Ps, Key extends boolean> = OnlyInputMembersOf
 			? In[K] & (Key extends true ? unknown : OnlyParams<ParamsIn<I>, Ps>)
 			: In[K]
 }
+
+/**
+ * Whether a program of input In takes no input: a call of no parameter (NoParamsArg, whose keys are every text) and of
+ * no facts (NoFacts, which names no op), and no window. Its typed calls take no argument (CallArgs), as the runtime
+ * reads its wire (live/codec.ts calledInput).
+ */
+export type NoInput<In> = "window" extends keyof In
+	? false
+	: In extends { readonly params: infer P; readonly facts: infer F }
+		? string extends keyof P
+			? [keyof F] extends [never]
+				? true
+				: false
+			: false
+		: false
+
+/**
+ * The arguments of a typed call of a program of input In (a Db handle's and a typed client's): none where it takes no
+ * input (NoInput), so `{ params: {}, facts: {} }` is no argument of such a call; else its one input I, inferred apart
+ * from the program and checked after as `Check`.
+ */
+export type CallArgs<I, In, Check> = NoInput<In> extends true ? [] : [input: I & NoInfer<Check>]
+
+/** The input of a program that takes none (NoInput), which its typed calls are called without. */
+const noInput: Input<NoParamsArg, NoFacts> = Object.freeze({
+	params: Object.freeze({}),
+	facts: Object.freeze({})
+})
+
+/**
+ * The input a typed call, its arguments `given`, stands for, by its program's input shape `input` (CallArgs): a
+ * program that takes no input, a call of no parameters and no facts, is called with no argument and stands for the
+ * input of none, `{ params: {}, facts: {} }`; any other is called with its one input. The arguments of any other count
+ * are the list of them, which every reader of an input refuses as no record of its members, so one reader judges every
+ * call's input. The wire and the untyped doors that take a call's body read the input itself.
+ */
+export const calledInput = <L>(input: WireInput<L>, given: ReadonlyArray<unknown>): unknown => {
+	if (takesNoInput(input)) {
+		return given.length === 0 ? noInput : given
+	}
+	return given.length === 1 ? given[0] : given
+}
+
+/** Whether a program of input shape `input` takes no input (NoInput): a call of no parameters and no facts. */
+const takesNoInput = <L>(input: WireInput<L>): boolean =>
+	input.kind === "call" && input.params.length === 0 && input.facts.length === 0
 
 /** An input I holds the members of its program's input In alone (OnlyInputMembers). */
 type OnlyInputMembersOf<I, In> = [Exclude<keyof I, keyof In>] extends [never]

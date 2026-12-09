@@ -2,6 +2,7 @@ import type { Effect, Stream } from "effect"
 import type { OpenError } from "#adapter/errors/execution.ts"
 import type { DbLayerService, ServedRole } from "#adapter/types/layer.ts"
 import type {
+	CallArgs,
 	CallError,
 	EventOfShape,
 	InputCheck,
@@ -115,7 +116,8 @@ export type LawNamesOfRole<R> = "base" extends keyof R
 /**
  * The calls of a served member of program X, whatever login serves X and whatever role it runs on: exactly `once` and
  * `watch`, each taking the program's input (live/program.ts InputOf: `{ params, facts }`, a paged member's
- * `{ params, facts, window }`), and a read's or a change's explains; an answered read's (workload Answered), a clocked
+ * `{ params, facts, window }`), or no argument where it takes none (live/program.ts CallArgs), and a read's or a
+ * change's explains, taking the same; an answered read's (workload Answered), a clocked
  * one's among them, `once` alone, since its answer is its read at its call's instant, which no change wakes. X itself is in the type, so a handle of
  * one program is no handle of another, whatever calls the two share, and a function over one served program takes any
  * login's handle of it.
@@ -167,12 +169,14 @@ type CallsOf<Sh, In, A, Ps, Key extends boolean, V, Ev, N extends string> = [Sh]
  * own laws named by one of N.
  */
 interface OnceCall<In, A, Ps, Key extends boolean, V, N extends string> {
-	once<const I>(input: I & NoInfer<InputCheckOf<I, In, A, Ps, Key>>): Effect.Effect<V, CallError<N>>
+	once<const I>(
+		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
+	): Effect.Effect<V, CallError<N>>
 }
 
 /** A served member's watch: its events Ev, a read's live after its ready. */
 interface WatchCall<In, A, Ps, Key extends boolean, Ev> {
-	watch<const I>(input: I & NoInfer<InputCheckOf<I, In, A, Ps, Key>>): Stream.Stream<Ev>
+	watch<const I>(...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>): Stream.Stream<Ev>
 }
 
 /**
@@ -205,10 +209,10 @@ type ExplainOfProgram<X> = 0 extends 1 & X
  */
 export interface ReadExplain<X> extends MeasureOf<X> {
 	explain<const I>(
-		input: I & NoInfer<InputCheck<I, X>>
+		...input: CallArgs<I, ServedInput<X>, InputCheck<I, X>>
 	): Effect.Effect<ReadonlyArray<StatementPlan>, CallError>
 	explainAnalyze<const I>(
-		input: I & NoInfer<InputCheck<I, X>>
+		...input: CallArgs<I, ServedInput<X>, InputCheck<I, X>>
 	): Effect.Effect<ReadonlyArray<ExecutedStatement>, CallError>
 }
 
@@ -226,7 +230,9 @@ export interface ReadExplain<X> extends MeasureOf<X> {
  * in, a refusal of its laws at COMMIT's place among them.
  */
 export interface MeasureOf<X> {
-	measure<const I>(input: I & NoInfer<InputCheck<I, X>>): Effect.Effect<CallMeasure, CallError>
+	measure<const I>(
+		...input: CallArgs<I, ServedInput<X>, InputCheck<I, X>>
+	): Effect.Effect<CallMeasure, CallError>
 }
 
 /**
@@ -237,7 +243,7 @@ export interface MeasureOf<X> {
  */
 export interface ChangeExplain<X> extends MeasureOf<X> {
 	explain<const I>(
-		input: I & NoInfer<InputCheck<I, X>>
+		...input: CallArgs<I, ServedInput<X>, InputCheck<I, X>>
 	): Effect.Effect<ReadonlyArray<StatementPlan>, CallError>
 }
 

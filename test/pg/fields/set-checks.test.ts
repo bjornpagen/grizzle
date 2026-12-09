@@ -76,7 +76,7 @@ export const aRowCheckOverASetAndASetValueHoldsARowExactlyWhenItsFlagsAreDisjoin
 							)
 							if (!Arr.isReadonlyArrayNonEmpty(named)) {
 								assert.equal(outcome._tag, "accepted", `${Formatter.format(flags)} is accepted`)
-								const read = yield* listedRows(db.workload.readBack.once({ params: {}, facts: {} }))
+								const read = yield* listedRows(db.workload.readBack.once())
 								assertThat(
 									read,
 									elementsAre([

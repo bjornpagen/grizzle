@@ -75,47 +75,46 @@ export const aTextsPiecesAtASeparatorAreJavaScriptsSplitOfItAndItsRestAfterAPref
 								return yield* Effect.gen(function* () {
 									const db = yield* Db.open(o.served.login.roles.app, {})
 									yield* db.workload.load.once({ params: {}, facts: { insert: factsOf(c) } })
-									const none = { params: {}, facts: {} }
 									const where = Formatter.format(c)
 									for (const name of separated) {
-										const pieces = yield* db.workload[name].once(none)
+										const pieces = yield* db.workload[name].once()
 										assert.deepEqual(
 											piecesText(pieces),
 											piecesModel(c.texts, separators[name]),
 											`the pieces at ${jsonText(separators[name])} of ${where}`
 										)
 									}
-									const commaCast = yield* db.workload.commaCast.once(none)
+									const commaCast = yield* db.workload.commaCast.once()
 									assert.deepEqual(
 										piecesText(commaCast),
 										piecesModel(c.texts, separators.comma),
 										`the pieces at a comma cast into its text's characters but the comma, of ${where}`
 									)
-									const wideCast = yield* db.workload.wideCast.once(none)
+									const wideCast = yield* db.workload.wideCast.once()
 									assert.deepEqual(
 										piecesText(wideCast),
 										piecesModel(c.texts, separators.wide),
 										`the pieces at the character beyond the BMP cast, of ${where}`
 									)
-									const looseSlash = yield* db.workload.looseSlash.once(none)
+									const looseSlash = yield* db.workload.looseSlash.once()
 									assert.deepEqual(
 										piecesText(looseSlash),
 										piecesModel(c.texts, separators.slash),
 										`the pieces at a slash of the texts as any text, of ${where}`
 									)
-									const rests = yield* db.workload.rest.once(none)
+									const rests = yield* db.workload.rest.once()
 									assert.deepEqual(
 										restsText(rests),
 										restsModel(c.pairs, (p) => restOf(p.text, p.prefix)),
 										`each rest after its prefix, cast into the text's characters, of ${where}`
 									)
-									const unprefixed = yield* db.workload.unprefixed.once(none)
+									const unprefixed = yield* db.workload.unprefixed.once()
 									assert.deepEqual(
 										idsText(unprefixed),
 										unprefixedModel(c.pairs),
 										`the texts without their prefix, of ${where}`
 									)
-									const constant = yield* db.workload.restConstant.once(none)
+									const constant = yield* db.workload.restConstant.once()
 									assert.deepEqual(
 										restsText(constant),
 										restsModel(c.pairs, (p) => restOf(p.text, "a,")),
@@ -130,7 +129,7 @@ export const aTextsPiecesAtASeparatorAreJavaScriptsSplitOfItAndItsRestAfterAPref
 										restsModel(c.pairs, (p) => restOf(p.text, c.prefix)),
 										`each rest after the parameter ${jsonText(c.prefix)}, of ${where}`
 									)
-									const twice = yield* db.workload.restRest.once(none)
+									const twice = yield* db.workload.restRest.once()
 									assert.deepEqual(
 										restsText(twice),
 										restsModel(c.pairs, (p) =>

@@ -92,7 +92,7 @@ export const aDigestRoundTripsAKeyOverItHoldsAnyPathAndAParameterOfItFindsItsRow
 								)
 								assert.equal(outcome._tag, "accepted", "every medium is written at its digest")
 							}
-							const stored = yield* listedRows(db.workload.media.once({ params: {}, facts: {} }))
+							const stored = yield* listedRows(db.workload.media.once())
 							const read = Arr.sort(stored, byDigest)
 							assert.deepEqual(
 								Arr.map(read, (row) => [hexOf(row.digest), row.path, row.size]),

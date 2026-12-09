@@ -51,9 +51,7 @@ export const eachDatabaseOfOneInstallationHoldsTheSlotOfItsOwnLeader = property.
 										token: tokenOf({}),
 										attested: {}
 									})
-									const first = yield* Stream.runHead(
-										db.workload.networks.watch({ params: {}, facts: {} })
-									)
+									const first = yield* Stream.runHead(db.workload.networks.watch())
 									assert.ok(Option.isSome(first), "the watch answers its first event")
 								}),
 								context
