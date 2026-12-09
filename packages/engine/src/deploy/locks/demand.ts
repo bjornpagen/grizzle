@@ -115,50 +115,72 @@ import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 declare const lockTargetBrand: unique symbol
 
 /**
- * One object a transaction locks, by what PostgreSQL's LOCKTAG names: its kind and its names, as one text. Two
- * statements that lock one object lock one target. Minted only here.
+ * One object a transaction locks, by what PostgreSQL's LOCKTAG names: its kind and its names (LockNames), as one text,
+ * and the generation of its name where the transaction dropped what the name stood for and made it again (Locks #live).
+ * Two statements that lock one object lock one target. Minted only here.
  */
 export type LockTarget = string & { readonly [lockTargetBrand]: true }
 
 /**
- * The kinds of object a migration's transaction locks: a relation (a table, view, materialized view, index or composite
- * type's relation), a table's TOAST table and its index, a type and the array type PostgreSQL makes beside it, a
- * function, a table's or a domain's constraint, a schema, a role, the database, a publication, a trigger, a policy, a column's default, an operator class, an operator, the PL/pgSQL language, an extension, a
- * relation a rewrite copies a table into and drops (with its TOAST relations and row types), a system catalog's
- * relation the transaction keeps, its own transaction id, and an advisory lock.
+ * The kinds of object a migration's transaction locks, each with the names that tell one apart, of exactly its arity:
+ * a relation (a table, view, materialized view, index or composite type's relation), by its key; a table's TOAST table
+ * and its index, by the table's; a type and the array type PostgreSQL makes beside it; a function; a table's
+ * constraint, by its table and its name, or a column's NOT NULL, by its table and its column; a domain's constraint; a
+ * schema; a role by its name, and the session's own, the migration identity that owns what the transaction creates; a
+ * publication; a trigger by its table and its name, or a foreign key's, by its table, its constraint and its event; a
+ * policy; a column's default; an operator class by its name, or the default one of an extension type for an index
+ * method, by the type and the method; an operator; a view's rule; the PL/pgSQL language; an extension; a relation a
+ * rewrite copies a table into and drops (with its TOAST relations and row types), by the rewrite's count, the table's
+ * key and the part; a system catalog's relation the transaction keeps; its own transaction id; and the database's
+ * advisory lock.
  */
-const lockKinds = [
-	"relation",
-	"toast",
-	"toastIndex",
-	"type",
-	"arrayType",
-	"function",
-	"constraint",
-	"domainConstraint",
-	"namespace",
-	"role",
-	"database",
-	"publication",
-	"trigger",
-	"policy",
-	"columnDefault",
-	"operatorClass",
-	"operator",
-	"rule",
-	"language",
-	"extension",
-	"transient",
-	"catalog",
-	"transaction",
-	"advisory"
-] as const
-type LockKind = (typeof lockKinds)[number]
+interface LockNames {
+	readonly relation: readonly [relation: string]
+	readonly toast: readonly [relation: string]
+	readonly toastIndex: readonly [relation: string]
+	readonly type: readonly [type: string]
+	readonly arrayType: readonly [type: string]
+	readonly function: readonly [fn: string]
+	readonly constraint:
+		| readonly [table: string, name: string]
+		| readonly [table: string, column: string, notNull: "not null"]
+	readonly domainConstraint: readonly [domain: string, name: string]
+	readonly namespace: readonly [schema: string]
+	readonly role: readonly [role: string]
+	readonly sessionRole: readonly []
+	readonly publication: readonly [publication: string]
+	readonly trigger:
+		| readonly [table: string, name: string]
+		| readonly [table: string, constraint: string, event: string]
+	readonly policy: readonly [table: string, name: string]
+	readonly columnDefault: readonly [table: string, column: string]
+	readonly operatorClass: readonly [opclass: string] | readonly [type: string, method: string]
+	readonly operator: readonly [operator: string]
+	readonly rule: readonly [relation: string]
+	readonly language: readonly [language: string]
+	readonly extension: readonly [extension: string]
+	readonly transient: readonly [rewrite: string, relation: string, part: string]
+	readonly catalog: readonly [catalog: string]
+	readonly transaction: readonly []
+	readonly advisory: readonly [object: "database"]
+}
+
+type LockKind = keyof LockNames
 
 const mint = nominal<string, LockTarget>()
 
-const target = (kind: LockKind, ...names: ReadonlyArray<string>): LockTarget =>
-	mint([kind, ...names].join("\u0000"))
+/** The separator of a target's kind and names. */
+const partSeparator = "\u0000"
+
+/** The separator of a target's names and the generation of its name (Locks #live), which no name holds. */
+const generationSeparator = "\u0001"
+
+const target = <K extends LockKind>(kind: K, ...names: LockNames[K]): LockTarget =>
+	mint([kind, ...names].join(partSeparator))
+
+/** `t` where its name was dropped `generation` times in the transaction and made again: another object. */
+const generationOf = (t: LockTarget, generation: number): LockTarget =>
+	mint(`${t}${generationSeparator}${generation}`)
 
 const named = (name: ObjectName): string => nameKey(name)
 
@@ -180,7 +202,7 @@ const operatorOf = (name: ObjectName): LockTarget => target("operator", named(na
 const namespace = (schema: string): LockTarget => target("namespace", schema)
 
 /** The role that owns what the transaction creates: the migration identity, the session's role. */
-const owner = target("role", "")
+const owner = target("sessionRole")
 
 /** A system catalog relation the transaction keeps locked, by its PostgreSQL name. */
 const catalog = (name: string): LockTarget => target("catalog", name)
@@ -1295,7 +1317,7 @@ class Locks {
 			return renamed
 		}
 		const ended = this.#ended.get(t) ?? 0
-		return ended === 0 ? t : mint(`${t}\u0000#${ended}`)
+		return ended === 0 ? t : generationOf(t, ended)
 	}
 
 	/** An object renamed from `from` to `to`: `to` stands for it from now on, and `from` for nothing until something of
@@ -2695,11 +2717,10 @@ const transactionLocks = (
 
 /** The text a lock target is spelled in by a diagnostic: its kind and its names. */
 export const lockTargetText = (t: LockTarget): string => {
-	const [kind, ...names] = t.split("\u0000")
-	if (kind === undefined) {
-		defect("a lock target of no kind")
-	}
-	return `${kind} ${names.map((n) => quoteIdent(n)).join(".")}`
+	const [parts = "", generation] = t.split(generationSeparator)
+	const [kind = "", ...names] = parts.split(partSeparator)
+	const text = names.length === 0 ? kind : `${kind} ${names.map((n) => quoteIdent(n)).join(".")}`
+	return generation === undefined ? text : `${text}, made again ${generation}`
 }
 
 const statementStep = (statement: SqlStatement | RecordedStatement): LockedStep => ({

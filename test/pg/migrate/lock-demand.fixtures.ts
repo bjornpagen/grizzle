@@ -56,7 +56,8 @@ const countProbe = testSql(
 /**
  * Each object the backend holds locked (heldLocks), named as deploy/locks/demand.ts lockTargetText names its targets:
  * a relation by its schema and name, a TOAST relation by its table's, a system catalog's by its own, a type, function,
- * constraint, schema, role, language or operator by its names; anything else by its lock type; and every object the
+ * constraint, schema, role, language or operator by its names, the session's own role as `sessionRole`; anything else
+ * by its lock type; and every object the
  * catalog no longer holds, one the transaction dropped (a relation, a type, a function, a role, a schema), as
  * `transient`, which no name is left of: one COALESCE over the whole name, so no branch reads NULL where a dropped
  * object leaves no row. Beside its name, the LOCKTAG's parts that keep two objects of one name apart (two transient
@@ -78,7 +79,7 @@ const namesProbe = testSql(`SELECT DISTINCT COALESCE(CASE
     ELSE 'constraint ' || ('"' || "pg_catalog"."replace"("krn"."nspname", '"', '""') || '"') || '.' || ('"' || "pg_catalog"."replace"("kr"."relname", '"', '""') || '"') || '.' || ('"' || "pg_catalog"."replace"("k"."conname", '"', '""') || '"') END
   WHEN "l"."locktype" = 'object' AND "l"."classid" = 'pg_catalog.pg_namespace'::"pg_catalog"."regclass" THEN 'namespace ' || ('"' || "pg_catalog"."replace"("s"."nspname", '"', '""') || '"')
   WHEN "l"."locktype" = 'object' AND "l"."classid" = 'pg_catalog.pg_authid'::"pg_catalog"."regclass" THEN CASE
-    WHEN "r"."rolname" = CURRENT_USER THEN 'role ""' ELSE 'role ' || ('"' || "pg_catalog"."replace"("r"."rolname", '"', '""') || '"') END
+    WHEN "r"."rolname" = CURRENT_USER THEN 'sessionRole' ELSE 'role ' || ('"' || "pg_catalog"."replace"("r"."rolname", '"', '""') || '"') END
   WHEN "l"."locktype" = 'object' AND "l"."classid" = 'pg_catalog.pg_language'::"pg_catalog"."regclass" THEN 'language ' || ('"' || "pg_catalog"."replace"("g"."lanname", '"', '""') || '"')
   WHEN "l"."locktype" = 'object' AND "l"."classid" = 'pg_catalog.pg_attrdef'::"pg_catalog"."regclass" THEN 'columnDefault ' || ('"' || "pg_catalog"."replace"("adn"."nspname", '"', '""') || '"') || '.' || ('"' || "pg_catalog"."replace"("adc"."relname", '"', '""') || '"') || '.' || ('"' || "pg_catalog"."replace"("ada"."attname", '"', '""') || '"')
   WHEN "l"."locktype" = 'object' AND "l"."classid" = 'pg_catalog.pg_rewrite'::"pg_catalog"."regclass" THEN 'rule ' || ('"' || "pg_catalog"."replace"("rwn"."nspname", '"', '""') || '"') || '.' || ('"' || "pg_catalog"."replace"("rwc"."relname", '"', '""') || '"')
