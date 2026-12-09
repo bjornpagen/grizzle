@@ -14,9 +14,11 @@
  * number: the number cast into Stage, a domain over int8, under its key, as metis writes it, or half the number,
  * which two numbers share. Two axes: 4 cases.
  *
- * Oracle: the specification. S's minimal keys are (child, number), with (child, stage) where stage is the number's
- * injective image; where Form's containment in Assignment makes the number determine the child, number alone, and
- * stage alone where it is the number's image.
+ * Oracle: the specification. S's keys are its minimal keys alone, none within another (derivedKeys `kept`): (child,
+ * number), with (child, stage) where stage is the number's injective image; where Form's containment in Assignment
+ * makes the number determine the child, number alone, and stage alone where it is the number's image. Before, a key
+ * found before one within it was kept beside it, so the contained cases stated (child, number) beside number (Neon
+ * seals.2-r2 finding 1).
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -87,25 +89,12 @@ const schemaOf = (c: Case) => {
 	return schema.extend([base], "derived_keys_1", [S], [check("Placed", S, (s) => s.ge(s.child, 0))])
 }
 
-/** The keys of `keys` no other within it, each once, its fields sorted. */
-const minimal = (
-	keys: ReadonlyArray<ReadonlyArray<string>>
-): ReadonlyArray<ReadonlyArray<string>> => {
-	const sorted = Arr.map(keys, (k) => Arr.sort(Arr.dedupe(k), Order.String))
-	const kept = Arr.filter(
-		sorted,
-		(k) => !Arr.some(sorted, (o) => o.length < k.length && Arr.every(o, (f) => Arr.contains(k, f)))
-	)
-	return Arr.dedupeWith(kept, (a, b) => Arr.join(a, ",") === Arr.join(b, ","))
-}
-
+/** S's minimal keys, each with its fields sorted. */
 const expected = (c: Case): ReadonlyArray<ReadonlyArray<string>> => {
 	const image = c.stage !== "half the number"
-	return minimal(
-		c.contained
-			? [["number"], ...(image ? [["stage"]] : [])]
-			: [["child", "number"], ...(image ? [["child", "stage"]] : [])]
-	)
+	return c.contained
+		? [["number"], ...(image ? [["stage"]] : [])]
+		: [["child", "number"], ...(image ? [["child", "stage"]] : [])]
 }
 
 export const aStoredDerivedRelationStatesEveryKeyItsDefinitionProves = property.exhaust(
@@ -120,7 +109,11 @@ export const aStoredDerivedRelationStatesEveryKeyItsDefinitionProves = property.
 				const artifacts = succeeded(testArtifacts(schemaOf(c), testCompile), label)
 				const facts = relationFacts(artifacts.laws, artifacts.names, () => []).get("S")
 				assert.ok(facts !== undefined, `${label}: S's facts are stated`)
-				assertThat(minimal(facts.keys), setOf(expected(c)), `${label}: S's minimal keys`)
+				assertThat(
+					Arr.map(facts.keys, (k) => Arr.sort(k, Order.String)),
+					setOf(expected(c)),
+					`${label}: S's keys, its minimal keys alone`
+				)
 			}),
 		oracle: {
 			kind: "specification",
@@ -146,6 +139,12 @@ export const aStoredDerivedRelationStatesEveryKeyItsDefinitionProves = property.
 				original: "\t\t\t\t...d.read.determined\n",
 				replacement: "",
 				why: "No containment's dependency makes a key: Form's containment in Assignment, keyed by number, determines S's child for nothing, and the contained cases fail."
+			},
+			{
+				file: "packages/engine/src/program/isolation/input.ts",
+				original: "\t\t\t\t\tkept = [...kept.filter((k) => !within(sorted, k)), sorted]\n",
+				replacement: "\t\t\t\t\tkept = [...kept, sorted]\n",
+				why: "A key found within kept ones drops none, as before: the contained cases state (child, number) beside number, found first."
 			},
 			{
 				file: "packages/engine/src/program/isolation/input.ts",

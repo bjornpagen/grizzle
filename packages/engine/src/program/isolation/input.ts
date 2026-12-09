@@ -334,14 +334,15 @@ const upkeptOf = (model: LawModel): ReadonlyMap<string, ReadonlyArray<string>> =
 }
 
 /**
- * Each derived relation's proven keys by its name: every key its definition proves (ViewRead `keys`), and each key a
- * dependency its columns hold makes of another, the dependency's determinants in place of the fields it determines,
- * until none is new, each kept where no key found is within it: a member of a key's class, a column equal to the field
- * it is of (ViewKey `members`), and the field the column; an alternative of a factor, its columns beside the fields
- * given before it, and the factor's fields (ViewKey `alternatives`); and a dependency a containment gives (ViewRead
- * `determined`). A key so found is a key of every fact the relation holds, as a declared key is, so a read binding it
- * reads one row there: metis's SittingTest, keyed by its assignment's number, is keyed by its stage, the number cast
- * into the ledger's key.
+ * Each derived relation's proven keys by its name, none within another: every key its definition proves (ViewRead
+ * `keys`), and each key a dependency its columns hold makes of another, the dependency's determinants in place of the
+ * fields it determines, until none is new, a key found within kept ones dropping them (`kept`) and one a kept key is
+ * within never kept: a member of a key's class, a column equal to the field it is of (ViewKey `members`), and the
+ * field the column; an alternative of a factor, its columns beside the fields given before it, and the factor's fields
+ * (ViewKey `alternatives`); and a dependency a containment gives (ViewRead `determined`). Each key found is a key of
+ * every fact the relation holds, as a declared key is, so a read binding it reads one row there, and a read binding a
+ * dropped one binds a kept key within it: metis's SittingTest, keyed by its assignment's number, is keyed by its
+ * stage, the number cast into the ledger's key.
  */
 const derivedKeys = (model: LawModel): ReadonlyMap<string, ReadonlyArray<ReadonlyArray<string>>> =>
 	new Map(
@@ -362,24 +363,29 @@ const derivedKeys = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Readonl
 				]),
 				...d.read.determined
 			]
-			const found = new Map<string, ReadonlyArray<string>>()
+			/** Whether every field of `key` is a field of `of`. */
+			const within = (key: ReadonlyArray<string>, of: ReadonlyArray<string>): boolean =>
+				key.every((f) => of.includes(f))
+			let kept: ReadonlyArray<ReadonlyArray<string>> = []
+			const found: Array<ReadonlyArray<string>> = []
 			const add = (key: ReadonlyArray<string>): void => {
 				const sorted = [...new Set(key)].toSorted(compareStrings)
-				if (![...found.values()].some((k) => k.every((f) => sorted.includes(f)))) {
-					found.set(JSON.stringify(sorted), sorted)
+				if (!kept.some((k) => within(k, sorted))) {
+					kept = [...kept.filter((k) => !within(sorted, k)), sorted]
+					found.push(sorted)
 				}
 			}
 			for (const k of d.read.keys) {
 				add(k.fields)
 			}
-			for (const key of found.values()) {
+			for (const key of found) {
 				for (const dep of dependencies) {
 					if (key.some((f) => dep.fields.includes(f) && !dep.by.includes(f))) {
 						add([...key.filter((f) => !dep.fields.includes(f)), ...dep.by])
 					}
 				}
 			}
-			return [d.name, [...found.values()]] as const
+			return [d.name, kept] as const
 		})
 	)
 
