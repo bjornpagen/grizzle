@@ -941,3 +941,102 @@ export const printEndsCase = (c: EndsCase): string =>
 		],
 		"\n"
 	)
+
+/**
+ * A pack (r.pack): over one relation's facts, the maximal covered components of the ranges of each group, grouped by
+ * the group (`grouped`), or of all its ranges at once. Two facts of an id-keyed relation of one group and one range are
+ * two contributions of one range, and two that overlap or meet are covered by one component.
+ */
+type PackQuery = { readonly relation: RangeRelationName; readonly grouped: boolean }
+
+export type PackCase = CaseOf<PackQuery>
+
+interface PackSketch {
+	readonly relation: number
+	readonly grouped: boolean
+}
+
+const packSketchGen: Gen<PackSketch> = (source) => ({
+	relation: source.draw(int(0, 1)),
+	grouped: source.draw(boolean)
+})
+
+export const packCaseGen: Gen<PackCase> = map(
+	caseSketchGen(packSketchGen),
+	resolveCase((_, sketch: PackSketch): PackQuery => ({
+		relation: elementAt(rangeRelationNames, sketch.relation % 2, "the range relation names"),
+		grouped: sketch.grouped
+	}))
+)
+
+/** r.pack(s), the pack of the rule's range. */
+const packHead: HeadTermDesc = { kind: "producer", fn: "pack", args: [variable("s")] }
+
+/** The query as query(Ranges).rule(...) records it: its ranges packed by their group, or all at once (PackQuery). */
+export const packQueryDesc = (c: PackCase): QueryDesc =>
+	rules(
+		oneRelationRule(
+			c.query.relation,
+			[],
+			c.query.grouped ? { group: variable("g"), range: packHead } : { range: packHead }
+		)
+	)
+
+/** A pack query's output heading, in order. */
+export const packQueryHeading = (q: PackQuery): ReadonlyArray<string> =>
+	q.grouped ? ["group", "range"] : ["range"]
+
+/**
+ * The maximal covered components of `ranges`: each component the union of ranges that overlap or meet, as a multirange
+ * normalizes them, in order of their starts.
+ */
+export const packComponents = (ranges: ReadonlyArray<HalfOpen>): ReadonlyArray<HalfOpen> => {
+	const components: Array<HalfOpen> = []
+	for (const r of Arr.sort(ranges, (a: HalfOpen, b: HalfOpen) =>
+		a.lo < b.lo ? -1 : a.lo > b.lo ? 1 : 0
+	)) {
+		const last = components.at(-1)
+		if (last !== undefined && r.lo <= last.hi) {
+			components[components.length - 1] = { lo: last.lo, hi: r.hi > last.hi ? r.hi : last.hi }
+		} else {
+			components.push(r)
+		}
+	}
+	return components
+}
+
+/**
+ * The expected rows of a pack query, as raw text in heading order: each group's components, or the components of every
+ * range, one row each. A set, in a fixed order.
+ */
+export const packReferenceRows = (c: PackCase): ReadonlyArray<RawRow> => {
+	const facts = c.facts[c.query.relation]
+	const rangeText = rangeTextOf(c.schema.endpoint)
+	if (!c.query.grouped) {
+		return rowSet(Arr.map(packComponents(Arr.map(facts, (f) => f.during)), (r) => [rangeText(r)]))
+	}
+	const groups = Arr.dedupe(Arr.map(facts, (f) => f.group))
+	return rowSet(
+		Arr.flatMap(groups, (group) =>
+			Arr.map(
+				packComponents(
+					Arr.map(
+						Arr.filter(facts, (f) => f.group === group),
+						(f) => f.during
+					)
+				),
+				(r) => [String(group), rangeText(r)]
+			)
+		)
+	)
+}
+
+/** A pack case, for a report. */
+export const printPackCase = (c: PackCase): string =>
+	Arr.join(
+		[
+			factsText(c),
+			`query ${c.query.relation} find ${c.query.grouped ? "group, " : ""}pack(during)`
+		],
+		"\n"
+	)

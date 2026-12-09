@@ -10,7 +10,7 @@ import {
 import {
 	carriedTargets,
 	endpointArguments,
-	type ProducerForm,
+	type ProducedRows,
 	producedQuery
 } from "#compiler/lower/conservative/producers/shared.ts"
 import type { OperandSelect } from "#compiler/sql/ast.ts"
@@ -31,7 +31,7 @@ export const endsQuery = (
 	node: ProducerNode<"rangeFromEnds">,
 	cx: LowerContext,
 	env: Env,
-	form: ProducerForm
+	rows: ProducedRows
 ): OperandSelect => {
 	const at = nodeLabel(node)
 	const input = cx.source(node.input, env)
@@ -41,7 +41,7 @@ export const endsQuery = (
 		constructor
 	} = endpointArguments(cx, node, scope, at)
 	return producedQuery(
-		form.produced,
+		rows,
 		node.heading,
 		appendNonEmpty(carriedTargets(node, input.map), target(call(constructor, [start, end]))),
 		[input.item],

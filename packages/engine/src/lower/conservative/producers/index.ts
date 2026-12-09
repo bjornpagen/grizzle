@@ -4,11 +4,9 @@ import { endsQuery } from "#compiler/lower/conservative/producers/ends.ts"
 import { intersectionQuery } from "#compiler/lower/conservative/producers/intersection.ts"
 import { packQuery } from "#compiler/lower/conservative/producers/pack.ts"
 import {
-	conservativeProducerForm,
-	type ProducerForm
+	conservativeProducedRows,
+	type ProducedRows
 } from "#compiler/lower/conservative/producers/shared.ts"
-
-export type { ProducerForm } from "#compiler/lower/conservative/producers/shared.ts"
 
 /**
  * A Produce node in a given form: the conservative baseline here, the optimized form in lower/shapes/ranges.
@@ -28,21 +26,21 @@ export type { ProducerForm } from "#compiler/lower/conservative/producers/shared
  * its rows a set, an operand (context.ts NodeLowerer).
  */
 export const produceQuery =
-	(form: ProducerForm): NodeLowerer<"Produce"> =>
+	(rows: ProducedRows): NodeLowerer<"Produce"> =>
 	(node, cx, env) => {
 		switch (node.producer) {
 			case "rangeIntersection":
-				return intersectionQuery(node, cx, env, form)
+				return intersectionQuery(node, cx, env, rows)
 			case "rangeDifference":
-				return differenceQuery(node, cx, env, form)
+				return differenceQuery(node, cx, env, rows)
 			case "rangePack":
-				return packQuery(node, cx, env, form)
+				return packQuery(node, cx, env, rows)
 			case "rangeFromEnds":
-				return endsQuery(node, cx, env, form)
+				return endsQuery(node, cx, env, rows)
 		}
 	}
 
-const lowerProduce: NodeLowerer<"Produce"> = produceQuery(conservativeProducerForm)
+const lowerProduce: NodeLowerer<"Produce"> = produceQuery(conservativeProducedRows)
 
 /** This kind's entry of the conservative kind table (dispatch.ts). */
 export const produceLowering: Lowerers<"Produce"> = { Produce: lowerProduce }

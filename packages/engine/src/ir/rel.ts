@@ -379,16 +379,18 @@ export type ProducerNode<P extends ProducerKind> = NodeOf<"Produce"> & { readonl
 
 /**
  * How many ranges a producer yields per binding of its input: an intersection and a range from its ends at most one,
- * nothing where its ranges share no point or its end is not after its start; a difference up to two and a pack any
- * number. A producer of at most one keeps its input's keys among the carried columns; the pieces of any other are told
- * apart by the produced range (analysis/physical/rules.ts produceProps, logical/props.ts Produce).
+ * nothing where its ranges share no point or its end is not after its start; a difference up to two; and a pack the
+ * components of its group's coverage, any number, one group per value of the carried columns. A producer of at most one
+ * keeps its input's keys among the carried columns; the pieces of a difference are told apart by the produced range;
+ * a pack's rows are keyed by the carried columns and the component, its group's key and the disjoint components of one
+ * multirange (analysis/physical/rules.ts produceProps, logical/props.ts Produce).
  */
 export const piecesPerBinding = {
-	rangePack: "many",
+	rangePack: "groupComponents",
 	rangeIntersection: "atMostOne",
 	rangeDifference: "many",
 	rangeFromEnds: "atMostOne"
-} as const satisfies Readonly<Record<ProducerKind, "atMostOne" | "many">>
+} as const satisfies Readonly<Record<ProducerKind, "atMostOne" | "many" | "groupComponents">>
 
 /**
  * The window functions R26-R28 and R41 lower to: ordinals, the running and partition aggregates (avg is mean), and

@@ -9,7 +9,7 @@ import {
 
 import {
 	carriedTargets,
-	type ProducerForm,
+	type ProducedRows,
 	producedQuery,
 	rangeArguments
 } from "#compiler/lower/conservative/producers/shared.ts"
@@ -36,7 +36,7 @@ export const differenceQuery = (
 	node: ProducerNode<"rangeIntersection" | "rangeDifference">,
 	cx: LowerContext,
 	env: Env,
-	form: ProducerForm
+	rows: ProducedRows
 ): OperandSelect => {
 	const at = nodeLabel(node)
 	const input = cx.source(node.input, env)
@@ -56,7 +56,7 @@ export const differenceQuery = (
 		rows: "set"
 	}
 	return producedQuery(
-		form.produced,
+		rows,
 		node.heading,
 		appendNonEmpty(carriedTargets(node, input.map), target(col(alias, piece))),
 		[input.item, pieces],

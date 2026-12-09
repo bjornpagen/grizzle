@@ -1915,8 +1915,10 @@ const groupProps = (
 
 /**
  * A producer of at most one range per input fact (ir/rel.ts piecesPerBinding), an intersection or a range from its ends,
- * keeps the input's carried keys: each of its rows is one of the input's. The pieces of a difference or a pack are
- * several per input fact, told apart by the produced range.
+ * keeps the input's carried keys: each of its rows is one of the input's. The pieces of a difference are several per
+ * input fact, told apart by the produced range. A pack's rows are keyed by the carried columns and the component, the
+ * grouped-output key: the GROUP BY makes the carried columns a key of its groups, and the components unnest yields of
+ * one group's multirange are disjoint, so one carried value holds each component once.
  */
 const produceProps = (node: NodeOf<"Produce">, cx: RuleContext): PhysicalProps => {
 	const input = cx.props(node.input)
@@ -1925,11 +1927,26 @@ const produceProps = (node: NodeOf<"Produce">, cx: RuleContext): PhysicalProps =
 	const fixed = new Map<FieldName, FixedFacts>()
 	const carried = (c: FieldName): ReadonlyArray<Rep> =>
 		node.carried.includes(c) && fds.has(c) ? [{ column: c, just: structural }] : []
-	const one = piecesPerBinding[node.producer] === "atMostOne"
+	const pieces = piecesPerBinding[node.producer]
+	const one = pieces === "atMostOne"
 	const inputRow = one ? rowAttribute : hiddenIn("input", rowAttribute)
 	inherit(fds, fixed, input, carried, "input", inputRow)
-	if (!one) {
-		fds.identify([inputRow, node.out], justify({ premises: [nodePremise(node.id)] }))
+	switch (pieces) {
+		case "atMostOne":
+			break
+		case "many":
+			fds.identify([inputRow, node.out], justify({ premises: [nodePremise(node.id)] }))
+			break
+		case "groupComponents": {
+			const key = [...node.carried, node.out]
+			fds.identify(
+				key,
+				withReason(joinJustifications([ownPremise(node), nativeComparison(node.heading, key)]), [
+					"groupedOutputKey"
+				])
+			)
+			break
+		}
 	}
 	return finish(node, cx, {
 		fds,
