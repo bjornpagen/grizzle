@@ -1,0 +1,99 @@
+{
+ "slice": "pub-units-families",
+ "status": "stop",
+ "usd": 0.96,
+ "findings": [
+  {
+   "n": 1,
+   "title": "series and families split by grouping arity: no 0-key family, fold or tree; owner relation required",
+   "location": "packages/engine/src/schema/statements.ts :: admitSeries, admitFamily, foldedSlots; packages/engine/src/types/schema/statements.ts :: Series, TreeRootOf; packages/engine/src/ir/family.ts :: Family",
+   "verdict": "OPEN",
+   "evidence": "Holds as stated: admitSeries takes one primary key field and nothing folds a series (foldedSlots refuses anything but a family or tree statement); Family.group and TreeShape.root are NonEmpty, and TreeRootOf refuses an empty root, so a global fold or a global tree needs a one-row owner or a constant root field. A series is already a unit of no key at the lock level (write/borrow/lock.ts: 'a series' lock, a unit of no key'). Parts that fall: (2) a grouped sequence or sum needs an owner row holding its drawn count, which is the representation, the count a stored fact whose cost the schema states; (3) an owner whose count every append changes is mutable inside a unit and a sealed unit's rows are its founding transaction's, both pinned (CONTRIBUTING 'Closed by default is pinned'; sealed in schema/api.ts), so a separate state relation beside a closed Tenant is the intended form, not a workaround.",
+   "disposition": "Owner decision",
+   "files": [],
+   "options": "(a) Keep series apart and a family's group nonempty: a global running fold or a single global tree states a one-row owner (or a constant root field); cost, one boilerplate relation or column per such schema, no engine change. (b) Admit a family, fold and tree of zero grouping keys and fold series(R) into it as the 0-key ordered family: deletes series as its own statement kind and lets a global sequence carry a count and folds; cost, a 0-key owner is one global row that every append writes (the contention series avoids by drawing under its lock with no stored count), plus the 0-arity cases through Family, the axes, fill and the borrow planner, and a format change."
+  },
+  {
+   "n": 2,
+   "title": "Unit capture by field name, parallel arrays in ir/unit.ts, sealed as a wrapper",
+   "location": "packages/engine/src/schema/statements.ts :: admitUnit, unitBuilder, admitSealed, sealedBuilder, ownedCanonical; packages/engine/src/ir/unit.ts :: Unit, StoredUnit",
+   "verdict": "DISPROVED",
+   "evidence": "(1) Capture is by name and type in order, and the type is the unit's own: schema/api.ts unit's NamedIds requires each unit field to be a named domain, a domain or a bounded text of its own ('so no field of another meaning leads a key with it'), so an unrelated relation keyed by a same-named field of another type is not swept in; naming the key's field the same everywhere is the design (the org-first keying of tenant data). (2) Unit.key/holders[].fields and StoredUnit.fields/declared.fields have one constructor each (analysis/theory/unit.ts storedUnit, declaredOf builds declared as the prefix of fields); no reachable mismatch was shown, the round-2 standard for wide types (neon-r2 ir-write #3 disproved parts). (3) ownedCanonical is the landed fix of round 2's repr-schema-model/split-b #6 (18ddff10, 'a unit's before or after its seal'), which carries the unit's catalog entry so law and sealed commute; the `extra` parameters are schema/api.ts unit's and sealed's `...extra: ReadonlyArray<never>`, the arity refusal for a JavaScript caller. Wrapping versus a peer statement is taste, not a reachable bad state.",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": 3,
+   "title": "Fold accumulators locked to the step's exact type; domain-blind identities; no min",
+   "location": "packages/engine/src/types/schema/statements.ts :: AccumulatorOf, FoldEnd; packages/engine/src/ir/monoid.ts :: zeroOf, leastOf, isText; packages/engine/src/check/fold.ts :: foldRule",
+   "verdict": "OPEN",
+   "evidence": "Part (2) falls: identities ignoring a domain are by design. check/fold.ts foldRule's doc states that running values need not lie in an accumulator's pattern or bound and 'its column's domain refuses one outside it, an outcome on that pattern's rule', so a max over a 0..100 domain refuses an owner whose end stays at the carrier's least (an empty group); no invalid literal passes unchecked. 'Admission and the identity are one answer' (MonoidSpec.identityOf) means admits iff an identity exists, which holds. Parts that stand, as product choices: (1) foldRule and the foldPlane refusal require every accumulator and end at the plane's type ('another integer width, numeric typmod or domain is another type', 'with no implicit cast'), and the agreement probe plants domainEnd as a fault, so an int4 step into an int8 total or a refined step into its base is refused; (3) monoidSpecs holds max and no min.",
+   "disposition": "Owner decision",
+   "files": [],
+   "options": "(a) Keep exact plane types and the six monoids: a widened total or a min is stated by a generated field on the member (a cast, or a negation over a signed carrier), one column each; natural or an ordered roster has no min at all. (b) Admit an accumulator of a wider exact carrier than the step (int2/int4 into int8, a domain into its base) and add min as max's dual: deletes those generated columns; costs a widening rule in foldRule, the combine CHECK typed across two types, the type layer's FoldEnd/AccumulatorOf widened, min's identity (each carrier's greatest, a roster's last handle) and its own window and agreement cases."
+  },
+  {
+   "n": 4,
+   "title": "Type-level MonoidSql admits sum over money, which zeroOf refuses at compile",
+   "location": "packages/engine/src/types/schema/statements.ts :: MonoidSql, MonoidAdmits; packages/engine/src/ir/monoid.ts :: zeroOf, monoidSpecs",
+   "verdict": "PROVED",
+   "evidence": "types/schema/statements.ts MonoidSql['sum'] lists 'money', so MonoidAdmits<'sum', [Money, 'money']> is true and schema/api.ts fold (FoldStep, FoldEnd) types a sum over a money field with money accumulators. ir/monoid.ts zeroOf returns undefined for 'money' and its JSDoc says why ('Money is none: its exact arithmetic is through its STABLE cast to numeric, which no CHECK holds'), so check/fold.ts foldRule (`monoid.identityOf(x.type) === undefined`) refuses the same fold at compile with 'the monoid admits the step value's type'. The type and engine rosters are two hand tables; the agreement probe (test/support/agreement/schemas.ts foldProbe) draws sum only over int4/int8, so no test sees the drift. The rest falls: the type layer's name dispatches (twos's planes, count's step, max's ordering, concat's order) are the type mirror of data the engine reads from MonoidSpec (foldRule reads `commutative`, not a name), and an empty roster's max was not shown to reach the types.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/ir/monoid.ts",
+    "packages/engine/src/types/schema/statements.ts",
+    "test/support/agreement/schemas.ts"
+   ],
+   "fix": "Make the carriers each monoid admits one `as const` roster in ir/monoid.ts, which identityOf reads to decide admission and from which types/schema/statements.ts derives MonoidSql by `typeof`, deleting the hand-written MonoidSql and with it money's sum entry; the agreement probe draws a sum's value over every carrier the roster lists."
+  },
+  {
+   "n": 5,
+   "title": "fin(O, n) conflates a family's drawn count and a closed relation's slot range",
+   "location": "packages/engine/src/schema/statements.ts :: finBuilder, slotsOf; packages/engine/src/types/schema/statements.ts :: Fin, OwnerShowing, FinShows, FamilySlots, OverSlots",
+   "verdict": "DISPROVED",
+   "evidence": "fin(O, n) is one concept, the slots (key(o), i) for 0 <= i < o.n (types/schema/statements.ts Fin), read by two consumers of the same facts: a family drawing them over an ordinary owner, a closed key's slot field over a closed owner. They are not opposite semantics, and splitting them into two constructors would give one meaning two shapes (Brooks's limit). Each reader refuses the other's owner kind with its own typed refusal (FamilySlots in schema/api.ts ordered/counted; slotsOf for a JavaScript caller, the builder check statements.ts's header assigns to builders). OwnerShowing's optional primaryKey is a constraint type in the type layer, not a public input, and the type layer is outside the no-optional rule (CONTRIBUTING 'Total records').",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": 6,
+   "title": "Counted and tree refuse a drawn integer domain that ordered admits; Family.count's doc says natural",
+   "location": "packages/engine/src/ir/family.ts :: Family.count, familyColumnType, module header; packages/engine/src/types/schema/statements.ts :: CountedCount, SelfFamily",
+   "verdict": "PROVED",
+   "evidence": "The restriction is consistent and stated twice: CountedCount and analysis/theory/families.ts familyShape (`indexField === undefined && !isNaturalDesc(count.desc)`, 'a counted family's count is a drawn natural, as its hidden index is') and treeShape drawnOfTree (a tree's interval is natural's arithmetic). So the 'half-built generalization' falls; a bounded counted family is a feature request. What holds is the doc: an ordered family's count may be any drawn type (CountFieldIn's DrawnIn, IndexOfCount pairing index and count, the 'drawnUndrawable' refusal 'natural or a domain over an integer, the types a family's index and count are of'), yet ir/family.ts says 'n: a drawn natural of the owner' (Family.count), 'a count n (a drawn natural of O)' (header) and '‹s› and ‹i› the count's natural' (familyColumnType), a rule the code does not hold.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/ir/family.ts"
+   ],
+   "fix": "Restate Family.count, the module header and familyColumnType's JSDoc to the rule the theory holds: the count is a drawn natural for a counted family or a tree, and of the ordered family's index type (natural or a domain over an integer) for an ordered one; ‹s› is of the count's type and ‹i› natural. No code changes."
+  },
+  {
+   "n": 7,
+   "title": "tree's { root } restates its primary key; start and end are fixed names; root array unfrozen",
+   "location": "packages/engine/src/schema/statements.ts :: treeBuilder; packages/engine/src/types/schema/statements.ts :: Tree, RootThenStart, TreeRootOf, MemberOf, SelfFamily; packages/engine/src/analysis/theory/families.ts :: treeShape",
+   "verdict": "PROVED",
+   "evidence": "The root argument has one legal value, T's primary key minus its last field: RootThenStart requires K to equal [...Root, 'start'] exactly, and analysis/theory/families.ts treeShape refuses unless `t.primary.fields` equals `[...root, start]` field by field. So `{ root }` is an input that must restate the key, checked twice, and the name 'start' is also the key's last field. The rest: (3) the unfrozen root.root array is a duplicate of neon-r2 repr-schema-model/split-b #9, judged harmless there (the Description holds requireNames' copy, no reader reads the value's root); 'end' as a fixed name is an interval no key position names, a smaller choice left as it is; a 0-root global tree is finding 1's open question.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/schema/statements.ts",
+    "packages/engine/src/schema/api.ts",
+    "packages/engine/src/types/schema/statements.ts",
+    "packages/engine/src/ir/desc.ts",
+    "packages/engine/src/analysis/theory/families.ts",
+    "docs/schema.md",
+    "test/pg/fin/tree.ts",
+    "test/support/agreement/schemas.ts"
+   ],
+   "fix": "Cut over to tree(on(T, parent, at), fin(T, n)): root is read off T's primary key as all but its last field and start as its last field, whatever its name, in the types (Tree loses Root, MemberOf derives the group from the key) and in treeShape; delete the { root } argument, TreeRootOf's and RootThenStart's restatement, the tree Description's root list and the key-equality refusal; every fixture's root: [...] goes."
+  },
+  {
+   "n": 8,
+   "title": "Fold digest typing over-admits, FoldPlane admits a digest plane over law columns, concat requires its pair, fold end takes a selection",
+   "location": "packages/engine/src/types/schema/statements.ts :: AccumulatorOf, Accumulators, EndsHeld, InOrder; packages/engine/src/ir/family.ts :: FoldPlane, FoldCarrier; packages/engine/src/schema/statements.ts :: foldBuilder",
+   "verdict": "DISPROVED",
+   "evidence": "(1) The type gap is documented and deliberate: AccumulatorOf's JSDoc says 'a generated field's reads are no part of its type, so the schema's compile admits the digest alone', and test/types/schema/fold-digests.ts states the same oracle; the compile refuses a non-digest generated accumulator (runningValue reads only the relation's declared digests, so it falls to foldRule's foldPlane type refusal) and a mixed triple (carrierOf's 'unalike' breach). (2) FoldPlane has one constructor, analysis/theory/families.ts foldPlanes: its named arm makes field columns with their carrier, its hidden arm law columns with valuesCarried, so no digest plane over law columns is reachable (the round-2 standard, neon-r2 ir-write #3). (3) The concat pair is explained in check/fold.ts foldRule's doc (concat's law reads each member's running value, which no aggregate over the family's set of members states); it is no hashing rule. foldBuilder's selected end is refused by analysis/theory/families.ts endFields ('a fold's end side is every fact of its family's owner'), and the facade types end as Side<AnyRelation>.",
+   "disposition": "Drop",
+   "files": []
+  }
+ ]
+}

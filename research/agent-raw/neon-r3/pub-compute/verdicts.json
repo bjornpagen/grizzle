@@ -1,0 +1,220 @@
+{
+	"slice": "pub-compute",
+	"status": "partial",
+	"usd": 1.24,
+	"attempts": "first call length 0 chars (no costInUSD reported); split-a (subject public/compute.ts) length with text $1.08 + cont-1 stop $0.16; split-b (subject types/compute/compute.ts) length 0 chars (no costInUSD reported)",
+	"main": "origin/main 854df8cce1",
+	"findings": [
+		{
+			"n": 1,
+			"title": "Boolean tests split between bool terms (Text.startsWith/endsWith/contains, Xml.isPattern) and predicates (Net.*, Search.matches)",
+			"location": "packages/engine/src/public/compute.ts :: Text, Xml, Net, Search",
+			"verdict": "OPEN",
+			"evidence": "Confirmed at origin/main 854df8cc: builders.ts compute.startsWith/endsWith/contains/isXsdPattern return plain(..., \"bool\") terms; netContainment and textMatches return PredicateValue via finishPredicate, as every Logic comparison does (comparison, between, inList). Call.predicate admits a bool term where a predicate goes (booleanHolds), never the reverse, so a Net/Search match cannot be projected or stored as a generated bool. The split is not specific to Net/Search: every comparison is a predicate too, so this is the language's predicate-vs-bool-term boundary, which no repo rule decides.",
+			"disposition": "Owner decision",
+			"files": [
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/types/compute/compute.ts",
+				"packages/engine/src/scalar/compute/builders.ts",
+				"packages/engine/src/scalar/compute/term.ts"
+			],
+			"options": "(a) One kind: every boolean-valued operation, comparisons and Net/Search matches included, is a bool term, and a predicate is a bool term in a condition position; deletes PredicateValue as a separate kind and the projection gap, at the cost of reworking predicate typing and the lowering that matches compare/between/in nodes for indexes and simplification. (b) Keep predicates for conditions and make the boolean-returning Text/Xml tests predicates as well, with one explicit materialization of a predicate as a bool term; keeps the condition IR intact, but a generated bool field over Text.contains then needs that materialization."
+		},
+		{
+			"n": 2,
+			"title": "Range.lower/upper/width take a redundant endpoint descriptor, and Range's barrel JSDoc misstates width's type",
+			"location": "packages/engine/src/public/compute.ts :: Range",
+			"verdict": "PROVED",
+			"evidence": "builders.ts rangePart(fn): reads the range term's endpoint at runtime (rangeOf(x.type)), refuses a descriptor that is not compatible with it, and emits {kind:'compute', fn, args:[x.real]}, dropping the descriptor; types/compute/compute.ts RangeApi says the descriptor 'states what a range term's type alone cannot carry' (RangeEndpoint precondition), i.e. the range term's type is lossy (sql tag 'range' for all three range types, InputTerm<RangeValue<E>, ..., \"range\">). compute.width<S extends EndpointSql>(s, endpoint: OfSql<S>) uses the descriptor only for its sql. tables.ts rangeWidthSql maps int4/int8 to 'exact integer' and date to 'int4', so public/compute.ts's 'its width, each of the range's endpoint descriptor's type' is false (RangeApi's own doc says the plain value).",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/types/compute/compute.ts",
+				"packages/engine/src/scalar/compute/builders.ts",
+				"packages/engine/src/scalar/compute/tables.ts",
+				"packages/engine/src/types/fields/field.ts",
+				"packages/engine/src/scalar/range.ts"
+			],
+			"fix": "Carry the endpoint in the range term's type (its range SQL type int4range/int8range/daterange and the endpoint's domain and facts), so Range.lower/upper/width are unary over the range alone; delete the endpoint parameter, the RangeEndpoint precondition and rangePart's mismatch refusal, and state width's result type correctly in the barrel."
+		},
+		{
+			"n": 3,
+			"title": "floatBits exported twice: bare g.floatBits and Num.floatBits",
+			"location": "packages/engine/src/public/compute.ts :: floatBits, Num.floatBits",
+			"verdict": "DISPROVED",
+			"evidence": "scalar/compute/float.ts floatBits is the host function number -> bigint, 'the one implementation the host reads (evaluate.ts) and exports'; NumApi.floatBits documents `floatBits(value)` as the same function on the host, needed because a float key stores a stated bits: int8 field the writer supplies (test/pg/compute/float-bits.fixtures.ts computes it on the host). One function on two sides by design, not a second SQL builder; placement outside a namespace is cosmetic.",
+			"disposition": "Drop",
+			"files": [
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/scalar/compute/float.ts"
+			]
+		},
+		{
+			"n": 4,
+			"title": "Num guards (within, nonzero, nonnegative, positive) overlap Logic comparisons (between, ne, ge, gt)",
+			"location": "packages/engine/src/public/compute.ts :: Num, Logic",
+			"verdict": "OPEN",
+			"evidence": "builders.ts: Num.within/nonzero/nonnegative/positive return guardValue (a predicate that also carries facts and a parameter for Logic.when); Logic.between/ne/ge/gt return plain PredicateValue. In a where/check position both spell the same SQL (x BETWEEN a AND b, x <> 0, ...). The domains are not identical (within takes finite literal bounds and proves facts; between takes terms), and NumApi.within documents that over a domain a bound is a value of it, so the 'no Type.base unwrap' sub-claim is documented behaviour; Logic.cond over a guard not refining is cond's definition. What remains is two spellings in predicate positions, which only a design choice removes.",
+			"disposition": "Owner decision",
+			"files": [
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/types/compute/compute.ts",
+				"packages/engine/src/scalar/compute/builders.ts"
+			],
+			"options": "(a) A guard is admitted only as Logic.when's guard, never as a predicate, so where/check positions have the one spelling Logic.*; costs a type and runtime refusal and rewrites of any where(Num.positive(x)). (b) Keep guards as predicates (a guard is a refining predicate, one concept); costs two spellings of the same condition in where/check positions."
+		},
+		{
+			"n": 5,
+			"title": "Num.rem duplicates Num.mod over numeric",
+			"location": "packages/engine/src/public/compute.ts :: Num.mod, Num.rem",
+			"verdict": "PROVED",
+			"evidence": "tables.ts IntegralSql = int2|int4|int8|numeric|exact integer, so NumApi.mod admits a numeric dividend (remainderSql numeric -> numeric); registry.ts numeric_mod is infix('mod', '%', numeric, numeric) and 'mod(numeric,numeric)' is fnCall('rem', 'mod', ...): PostgreSQL's numeric % and mod(numeric, numeric) are the same function numeric_mod. NumApi.rem is numeric-only. So the numeric remainder has two spellings, with diverging registry entries (mod check:true, rem check:false) and separate typing (typing.ts case 'rem' with remainderBounds) and evaluation (evaluate.ts N.mod). Num.quot (div(numeric,numeric), truncating) is distinct from Num.div over numeric (exact /), so the div/quot half holds no duplicate.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/types/compute/compute.ts",
+				"packages/engine/src/scalar/compute/builders.ts",
+				"packages/engine/src/scalar/compute/registry.ts",
+				"packages/engine/src/scalar/compute/typing.ts",
+				"packages/engine/src/scalar/compute/evaluate.ts",
+				"packages/engine/src/scalar/compute/spelling.ts",
+				"packages/engine/src/ir/desc.ts",
+				"packages/engine/src/lower/conservative/expr/total.ts",
+				"packages/engine/src/lower/optimize/simplify/boolean.ts"
+			],
+			"fix": "Delete Num.rem and its 'rem' node, registry entry, typing, evaluation and spelling; Num.mod is the one remainder over the integers and numeric (whose check admission then governs both)."
+		},
+		{
+			"n": 6,
+			"title": "x::numeric has two doors: Num.numeric(x) and Type.cast(x, numeric), typed differently",
+			"location": "packages/engine/src/public/compute.ts :: Type.cast, Num.numeric",
+			"verdict": "PROVED",
+			"evidence": "TypeApi.cast: 'The numeric family and money convert among themselves where PostgreSQL has a cast', and test/types/compute/finite.ts types `Type.cast(n.d, numeric)` (a double's numeric) as admitted; NumApi.numeric is `x::numeric` of an integer, money, an exact value, a numeric or a float, typed as a computed numeric with the value's bound. Same SQL, two results: the cast's is the typmod-free numeric field type (unbounded, NaN and infinities), Num.numeric's the bounded computed numeric. docs/limits.md and packages/grizzle/skills/grizzle/SKILL.md steer to Num.numeric ('never a cast to a typmod you do not mean') rather than the API making the choice. The Type.base and Text.parseNumeric sub-claims do not hold (base drops a domain; parseNumeric parses text).",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/types/compute/compute.ts",
+				"packages/engine/src/scalar/compute/builders.ts",
+				"packages/engine/src/scalar/compute/typing.ts",
+				"docs/limits.md",
+				"packages/grizzle/skills/grizzle/SKILL.md"
+			],
+			"fix": "Give the conversion into numeric of no typmod one door: Type.cast refuses the typmod-free numeric target naming Num.numeric (or Type.cast types it as Num.numeric does and Num.numeric is deleted), so the same x::numeric cannot be written with two result types."
+		},
+		{
+			"n": 7,
+			"title": "Net has no converse containment (>>=, >>), so 'subnet contains a literal address' needs Type.literal first",
+			"location": "packages/engine/src/public/compute.ts :: Net",
+			"verdict": "PROVED",
+			"evidence": "builders.ts netContainment uses computeCall(fn, 'literal', [a, b]); Call.term refuses a literal in first position ('a literal never stands first'), so Net.within('10.1.2.3', row.subnet) is refused and the consumer writes Net.within(Type.literal(g.inet, '10.1.2.3'), row.subnet). NetApi has only within (<<=), strictlyWithin (<<) and overlaps (&&); Logic has both lt/le and gt/ge for exactly this first-operand rule. PostgreSQL has >>= and >> on inet/cidr, both in inet_ops.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/types/compute/compute.ts",
+				"packages/engine/src/scalar/compute/builders.ts",
+				"packages/engine/src/scalar/compute/registry.ts",
+				"packages/engine/src/scalar/compute/typing.ts",
+				"packages/engine/src/scalar/compute/spelling.ts"
+			],
+			"fix": "Add Net.contains (>>=) and Net.strictlyContains (>>) as netContainment members over the same typing, so a network term stands first against a literal as Logic's converse comparisons allow."
+		},
+		{
+			"n": 8,
+			"title": "XML Schema operations split across Xml and Text; Xml.pattern untyped; Text.replaceWhitespace duplicates Text.translate",
+			"location": "packages/engine/src/public/compute.ts :: Xml, Text",
+			"verdict": "DISPROVED",
+			"evidence": "TextApi.pattern<const S>(source: PatternValidate<S>): Pattern<S> uses S only to validate a grizzle-grammar source at the type level; Text.matches takes a plain Pattern (types/compute/compute.ts), so Xml.pattern(source: string): Pattern, whose dialect is read at runtime by grizzle-text's xsdPattern, loses no fact matches reads. builders.ts replaceWhitespace is one named facet built by the one translation helper (same 'translate' IR node, one lowering), not a second mechanism. Which namespace holds the whitespace facets is placement, no behaviour.",
+			"disposition": "Drop",
+			"files": [
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/types/compute/compute.ts",
+				"packages/engine/src/scalar/compute/builders.ts"
+			]
+		},
+		{
+			"n": 9,
+			"title": "Logic.when calls the branch with guard[guarded] before any check, outside C.when's admission",
+			"location": "packages/engine/src/public/compute.ts :: Logic.when",
+			"verdict": "PROVED",
+			"evidence": "public/compute.ts Logic.when is `(guard, then, otherwise) => C.when(guard, then(guard[guarded]), otherwise)`, the one barrel member that does work and imports the internal `guarded` symbol; C is builders.ts `compute`, whose when takes an already built branch and never checks the guard before the caller's function runs. builders.ts computeCore.when is the checked path (guardOf(guard)?.parameter, refusing guardRequired; typeof then !== 'function' refused as MalformedDescription; Reflect.apply). So a JavaScript caller passing a non-guard predicate runs its branch on undefined, a null guard throws a TypeError on the property read, and a non-function branch a TypeError, never the CompileError the barrel promises. Sub-claim: compute's when also falls back to cond for a guard whose guardTest is 'tests' (Text.matches over a dynamic pattern), a branch inside when.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/scalar/compute/builders.ts",
+				"packages/engine/src/scalar/compute/term.ts"
+			],
+			"fix": "One checked when in builders.ts that admits the guard and the branch function and applies it (computeCore.when's admission), bound by the barrel as Logic.when without importing guarded; and have a non-refining test (Text.matches over a dynamic pattern) be a plain predicate rather than a guard, deleting when's 'tests' fallback to cond."
+		},
+		{
+			"n": 10,
+			"title": "Type.cast's ...key rest parameter merges unkeyed casts and keyed domain minting",
+			"location": "packages/engine/src/public/compute.ts :: Type.cast",
+			"verdict": "DISPROVED",
+			"evidence": "TypeApi.cast's rest is `...key: MintKey<T>` (types/fields/field.ts MintKeys/MintKey): a tuple the target's type decides, [] for a target with no own key and [key, ...base keys] for a consumer's domain, the same convention drawn and accumulated take and mintOf mirrors on the host. A caller can neither omit a required key nor pass one where none is taken, so it is a variant fixed by the target's type, not an optional parameter.",
+			"disposition": "Drop",
+			"files": [
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/types/fields/field.ts"
+			]
+		},
+		{
+			"n": 11,
+			"title": "Num.round and Num.trunc take an optional scale",
+			"location": "packages/engine/src/public/compute.ts :: Num.round, Num.trunc",
+			"verdict": "PROVED",
+			"evidence": "types/compute/compute.ts NumApi.round/trunc declare `scale?: Fit<Sc, NoInfer<number>>` ('Sc, a number where none is written'); builders.ts round/trunc take `...scale: ReadonlyArray<unknown>`; registry.ts has both 'round(numeric)' and 'round(numeric,integer)'. PostgreSQL's round(numeric) is round(numeric, 0) (both numeric), so Num.round(x) and Num.round(x, 0) are two spellings. CONTRIBUTING Total records: no optional or default parameter on a public input (the lint exempts packages/engine/src/types/**, the rule does not). Consumers write the one-argument form (test/support/fixtures/api/payroll.ts Num.round(Num.mul(...))).",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/types/compute/compute.ts",
+				"packages/engine/src/scalar/compute/builders.ts",
+				"packages/engine/src/scalar/compute/registry.ts",
+				"packages/engine/src/ir/desc.ts",
+				"test/support/fixtures/api/payroll.ts"
+			],
+			"fix": "Make scale a required argument of Num.round and Num.trunc (scale 0 written), deleting the optional parameter, the rest arity check, the one-argument overloads and the optional scale on the IR node."
+		},
+		{
+			"n": 12,
+			"title": "Crypto.sha256 promises 'a value's digest' while variants digest through V.digest",
+			"location": "packages/engine/src/public/compute.ts :: Crypto.sha256",
+			"verdict": "DISPROVED",
+			"evidence": "CryptoApi.sha256 states its inputs exactly: 'The SHA-256 digest of a bytes value, or of a text's UTF-8 bytes'. builders.ts variantDigest is a different operation, the variant's identity image over its canonical framing ({kind:'variant', op:{kind:'digest'}}, scalar/variant-digest.ts), only sharing the sha256 result type. Two operations, not two doors; the barrel's one-line summary is merely loose.",
+			"disposition": "Drop",
+			"files": [
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/scalar/compute/builders.ts"
+			]
+		},
+		{
+			"n": 13,
+			"title": "Row checks carry a second implementation of Logic's comparisons and connectives (ScalarHelpers / rowHelpers), mixed into the row",
+			"location": "packages/engine/src/public/compute.ts :: ScalarHelpers",
+			"verdict": "PROVED",
+			"evidence": "types/compute/compute.ts ScalarHelpers = Pick<LogicApi, eq|ne|lt|le|gt|ge|between|in|and|or|not> & Pick<TextApi, charLength|octetLength|utf16Length>; types/schema/statements.ts RowScalars = {fields} & ScalarHelpers. schema/terms.ts rowHelpers reimplements them (helperCompare, its own between, in, and/or connective, not) beside builders.ts's comparison/between/inList, and rowOf spreads them into the row with each field defined over them ('A field named like a helper is the field'), while the type intersects a field named eq/in/not/and with the helper's function type: types and runtime disagree. Both spellings are in use: test/unit/schema/row-only.fixtures.ts `(r) => r.eq(r.n, 1)` and test/pg/closed/row-renames.fixtures.ts `(r) => Logic.ge(...)`. Rules carry the same second spelling (query/build/rule.ts r.eq).",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/types/compute/compute.ts",
+				"packages/engine/src/types/schema/statements.ts",
+				"packages/engine/src/schema/terms.ts",
+				"packages/engine/src/schema/variant.ts",
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/query/build/rule.ts"
+			],
+			"fix": "Delete ScalarHelpers and rowHelpers: a row check's (and variant check's) row holds its fields only and comparisons are written with Logic/Text, the one implementation; a rule's r.eq family is cut the same way."
+		},
+		{
+			"n": 14,
+			"title": "Fn splits calling a declared function into call, row and rows",
+			"location": "packages/engine/src/public/compute.ts :: Fn",
+			"verdict": "DISPROVED",
+			"evidence": "FnApi.call takes a ValueFunction and returns a term; Fn.rows a RowsFunction and returns a relation source a rule matches; Fn.row a RowFunction and returns a record of field terms (types/compute/compute.ts). The function kinds are disjoint (no function is callable by two verbs; Fn.call refuses a rows-taking function at that argument), and the three results occupy three different positions. One Fn.call dispatching on f's kind needs a conditional return type, which the no-overload rule and the plain-types rule outside the query layer argue against; no duplication exists.",
+			"disposition": "Drop",
+			"files": [
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/types/compute/compute.ts",
+				"packages/engine/src/query/build/call.ts"
+			]
+		}
+	]
+}

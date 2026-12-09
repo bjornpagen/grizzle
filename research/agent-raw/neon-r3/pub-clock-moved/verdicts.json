@@ -1,0 +1,107 @@
+{
+ "slice": "pub-clock-moved",
+ "status": "stop",
+ "usd": 1.03,
+ "findings": [
+  {
+   "n": 1,
+   "title": "Moved clock is a second compile mode (ClockSource, compileServedMoved) and a second served file beside the production one",
+   "location": "packages/engine/src/ir/clock.ts :: ClockSource; packages/engine/src/check/clock.ts :: sourcedParams; packages/grizzle/src/adapter/public/compile.ts :: compileServedMoved",
+   "verdict": "OPEN",
+   "evidence": "Confirmed at origin/main 121dc3fb (subject files unchanged since 88111d2d): compileServedMoved compiles with movedClock, appending clockInstant to every program that may read the clock (check/clock.ts sourcedParams), and sql/print.ts printInstant prints `'epoch'::timestamptz + format('%s microseconds', $n)::interval` in place of transaction_timestamp(); grizzle generate writes only transactionClock files (served/compile.ts, cli/generate.ts). So moved tests run statements that differ from the production file's. No repo invariant decides whether a test-only clock may sit in production statements.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/engine/src/ir/clock.ts",
+    "packages/engine/src/check/clock.ts",
+    "packages/engine/src/lower/conservative/context.ts",
+    "packages/engine/src/sql/print.ts",
+    "packages/grizzle/src/adapter/public/compile.ts",
+    "packages/grizzle/src/adapter/served/compile.ts",
+    "packages/grizzle/src/adapter/db/moved.ts"
+   ],
+   "options": "(a) Keep two compile modes: production statements read transaction_timestamp() alone and carry no test slot; cost: a second compile path through reads, changes and lowering, tests run SQL that is not the committed served file's, and a mismatch between file and door is representable (finding 3). (b) One served file whose clock-reading statements read one internal clock slot (a bound parameter COALESCEd with transaction_timestamp(), or a transaction-local setting a moved DbLayer writes), deleting ClockSource, compileServedMoved, moved.ts and the clock:instant parameter; cost: every production statement that reads the clock carries the slot (a parameter or a current_setting read), whose generic plan must be shown unchanged, and production code paths gain a test facility."
+  },
+  {
+   "n": 2,
+   "title": "Moved clock lives on a second open door (Db.openMoved), not on the DbLayer, so services calling Db.open and the HTTP handler cannot run on a moved clock",
+   "location": "packages/grizzle/src/adapter/db/moved.ts :: openMoved; packages/grizzle/src/adapter/db/served.ts :: openedWith",
+   "verdict": "OPEN",
+   "evidence": "Holds in part: Db = { open: openDb, openMoved } (adapter/public/db.ts); openMoved wraps openedWith's handles; http/handler.ts opens as Db.open does (servedContext) with no moved path, so an HTTP or service-level test cannot move the clock. Refuted part: the token expiry split-brain. Expiry is judged on Effect's Clock only for live reads (live/subscriptions.ts expiring), and clocked reads are answered, never live; docs/reads-and-writes.md prescribes Effect.map(Clock.currentTimeMillis, ...) as the instant, which keeps both on TestClock.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/grizzle/src/adapter/db/moved.ts",
+    "packages/grizzle/src/adapter/db/served.ts",
+    "packages/grizzle/src/adapter/public/db.ts",
+    "packages/grizzle/src/adapter/types/layer.ts",
+    "packages/grizzle/src/http/handler.ts"
+   ],
+   "options": "(a) Keep Db.openMoved as the door: each test states its instant at the open and production code paths never see a clock option; cost: application services and the HTTP handler, which call Db.open, cannot be tested on a moved clock without rewriting them to take the Db. (b) Make the clock source a property of the DbLayer (production layer: database clock; a test layer constructor: an instant Effect), threaded through ServedDbContext, deleting Db.openMoved and the openedWith seam; cost: the layer constructor gains a test-only variant, and the instant Effect's requirements must be fixed at layer build."
+  },
+  {
+   "n": 3,
+   "title": "A production served file opened with Db.openMoved runs its clocked reads on the database's real clock, silently",
+   "location": "packages/grizzle/src/adapter/db/moved.ts :: readsClock, openMoved",
+   "verdict": "PROVED",
+   "evidence": "moved.ts readsClock: `case \"read\" | \"key\" | \"paged\": return Arr.some(member.read.params, (param) => param.name === clockInstantName)`. A production file's clocked read declares no clock:instant (sourcedParams transaction arm returns params unchanged), so readsClock is false and movedParts returns the served Db's own parts: the read runs on transaction_timestamp() while the test believes time is stated. openMoved checks nothing of the file at open; the served file and LoadedLogin carry no ClockSource (RoleContext.clock in served/role.ts is compile time only; served/load.ts has no clock). Changes on a production file fail closed only by accident: movedInput adds clock:instant and reader/params.ts readParams refuses it as `undeclared`. This contradicts moved.ts's header and docs/reads-and-writes.md: 'a production file ... is never a moved Db's'.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/db/moved.ts",
+    "packages/grizzle/src/adapter/served/load.ts",
+    "packages/grizzle/src/adapter/served/project.ts",
+    "packages/grizzle/src/adapter/db/served.ts"
+   ],
+   "fix": "State the file's clock in the served file and LoadedLogin (its ClockSource, a field of the file's own format) and per member whether it reads the clock, and refuse a moved open of a transaction-clock file (and a Db.open of a moved file) at the open as an OpenError; delete readsClock's parameter-name sniffing. If finding 1 is ruled (b), the second file kind and this check are deleted with it."
+  },
+  {
+   "n": 4,
+   "title": "The moved instant is a caller-shaped scalar parameter spliced into unparsed input, so params Db.open refuses pass under Db.openMoved",
+   "location": "packages/grizzle/src/adapter/db/moved.ts :: movedParams, movedInput; packages/engine/src/check/clock.ts :: clockInstant",
+   "verdict": "PROVED",
+   "evidence": "Duplicate of round 2 research/agent-raw/neon-r2/bnd-shell-wire#13 (PROVED, Land, not yet fixed at origin/main 121dc3fb), with new evidence: movedParams spreads any Predicate.isObject value, `{ ...params, [clockInstantName]: instant }`, so params `[]` (refused by reader/params.ts readParams: `isList(params)` fails as unreadParams under Db.open) becomes `{ \"clock:instant\": n }` and is admitted; a caller-supplied clock:instant key is overwritten where Db.open refuses it as `undeclared`. clockInstant is `kind: \"scalar\"` in ParamDecl, named by the sentinel 'clock:instant'.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/db/moved.ts",
+    "packages/grizzle/src/adapter/db/handles.ts",
+    "packages/engine/src/check/clock.ts",
+    "packages/engine/src/ir/clock.ts"
+   ],
+   "fix": "Merge with r2 bnd-shell-wire#13: bind the instant after the call's params are parsed once (a clock binding handed to memberHandleParts for the members that read the clock, added to the parsed ParamValues, never to the caller's object), and give it its own ParamDecl arm rather than a scalar under a sentinel name; delete movedParams, movedInput and clockInstantName."
+  },
+  {
+   "n": 5,
+   "title": "The moved instant is int8 microseconds since 1970, which cannot state the top 29 years of the clock's range",
+   "location": "packages/engine/src/check/clock.ts :: clockInstant; packages/engine/src/core/clock.ts :: clockReadingRange; packages/engine/src/sql/print.ts :: printInstant",
+   "verdict": "PROVED",
+   "evidence": "core/clock.ts clockReadingRange.micros.high = endTimestamp + postgresEpochMicros - 1 = 9_224_318_015_999_999_999, above int8's 2^63-1 = 9_223_372_036_854_775_807; clockInstant is `plainType(\"int8\")` counting from the Unix epoch, and printInstant adds it to 'epoch'. So no moved call can state an instant in years 294,247 to 294,276, which timestamptz holds, though printInstant's doc says 'one timestamptz cannot hold is PostgreSQL's refusal', and the documented refusal of a micros reading past bigint's range cannot be reached through a moved clock. Narrow: it bounds only far-future boundary tests.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/check/clock.ts",
+    "packages/engine/src/sql/print.ts",
+    "packages/grizzle/src/adapter/db/moved.ts"
+   ],
+   "fix": "Bind the stated instant in PostgreSQL's own coordinate (microseconds since 2000-01-01, which fits int8 over exactly MIN_TIMESTAMP..END_TIMESTAMP-1), the shell subtracting postgresEpochMicros at bind and printInstant adding it to '2000-01-01'; the public instant stays Unix microseconds and the domain is clockReadingRange.micros, refused at the host boundary outside it."
+  },
+  {
+   "n": 6,
+   "title": "clockParams admits an already-clocked parameter and drops the new unit",
+   "location": "packages/engine/src/check/clock.ts :: bindsReading, clockParams",
+   "verdict": "DISPROVED",
+   "evidence": "Unreachable: the only producer of a `kind: \"clock\"` ParamDecl is clockParams's own output (git grep 'kind: \"clock\"' in engine src), and its two callers, program/compile.ts compileQuery (checkedQuery.value.params) and write/frontend/compile.ts (the ChangeSet's checked params), pass checked parameters, never clocked ones. bindsReading's `case \"clock\"` arm is dead code rather than a silent drop.",
+   "disposition": "Drop",
+   "files": [
+    "packages/engine/src/check/clock.ts"
+   ]
+  },
+  {
+   "n": 7,
+   "title": "SnapshotCompiler's RoleViews and RoleReaders are shared across ClockSource values",
+   "location": "packages/grizzle/src/adapter/served/compile.ts :: snapshotCompiler",
+   "verdict": "DISPROVED",
+   "evidence": "Neither cache holds anything clock-dependent: program/workload/change.ts RoleView is `{ artifacts, names }` ('It reads neither the login's workloads nor its clock'); program/workload/reads.ts RoleReaders holds per-content role artifacts only, and the compiled templates live in ReadCompiles, built per compile. Sharing them across clocks cannot cross-contaminate.",
+   "disposition": "Drop",
+   "files": [
+    "packages/grizzle/src/adapter/served/compile.ts"
+   ]
+  }
+ ]
+}

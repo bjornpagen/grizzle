@@ -1,0 +1,141 @@
+{
+ "slice": "pub-cli-refusals",
+ "status": "stop",
+ "usd": 0.91,
+ "findings": [
+  {
+   "n": 1,
+   "title": "check and generate render the same chain faults with contradictory fixes",
+   "location": "packages/grizzle/src/cli/refusals.ts :: refusalText.brokenChain, chainEnd, folderName, forkedChain; packages/grizzle/src/cli/errors.ts :: ChainRefused, cliFix.snapshot",
+   "verdict": "PROVED",
+   "evidence": "Both commands walk one chain (cli/committed.ts committedChain, called by files-check.ts checkCommitted and committed.ts wholeChain) but render its faults twice. check prints refusalText.brokenChain/chainEnd fix 'regenerate; never hand-edit meta.json', yet generate refuses exactly that state: wholeChain fails ChainRefused{brokenChain} and continuedChain ChainRefused{diverged|unreached}, whose messages say 'restore ... from version control' plus run.ts renderCliError's 'fix: restore snapshot.json, manifest.json and the migration folders from git' (fixOf ChainRefused -> snapshot). So check's fix sends the operator to a command that refuses. A misnamed folder: check says 'rename the folder, or move it out of the migrations directory'; generate's ChainRefused{misnamed} states no fix and gets cliFix.snapshot ('restore ... from git'), which does nothing for an untracked folder. A fork: check's 'keep one ... run grizzle generate again' versus ChainRefused{forked}'s inline fix and then cliFix.snapshot. Sub-claims that do not hold: formatRefusal.meta.fix and snapshot.fix are both purgeAndRegenerate (core/format.ts), so metaFormat agrees across commands; refusalText's keys are closed (already judged in round 2, repr-errors#5). This is what is left of round 2's repr-errors#5 (fixed ba90c7ca, one reader) and #1 (fixed 22135130, fix keyed by reason): the reader is now one, but the rendering of each fault is not.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/cli/refusals.ts",
+    "packages/grizzle/src/cli/errors.ts",
+    "packages/grizzle/src/cli/files-check.ts",
+    "packages/grizzle/src/cli/committed.ts",
+    "packages/grizzle/src/cli/run.ts",
+    "packages/grizzle/skills/grizzle/SKILL.md"
+   ],
+   "fix": "Give each chain/tree fault kind (ChainBreak, TreeFault, MetaFormat) one {problem(fault), fix} entry in refusals.ts, and render both check's findings and CliError's ChainRefused/TreeRefused from it. This deletes check's separate brokenChain/chainEnd/folderName/forkedChain texts, the inline fixes in ChainRefused.message and cliFix.snapshot for chain faults, and the circular 'regenerate' (a broken or diverged chain's fix is restoring it from git)."
+  },
+  {
+   "n": 2,
+   "title": "CliFix's 'own' sentinel and per-tag fixes split each fix between a message and a table",
+   "location": "packages/grizzle/src/cli/errors.ts :: CliFix, fixOf, DraftRefused, ServedRefused, ChainRefused, TreeRefused; packages/grizzle/src/cli/refusals.ts :: cliFix; packages/grizzle/src/cli/run.ts :: renderCliError",
+   "verdict": "PROVED",
+   "evidence": "renderCliError prints `fix: ${cliFix[fix]}` unless fix === 'own'. The JSDoc of cliFix (refusals.ts) and of CliFix (errors.ts) says the compiler's refusal of a schema or login is 'own', since a second line 'would only contradict' its fix. But fixOf maps DraftRefused (steps schema/workload/draft/custom, each a CompileError) and ServedRefused to 'generate' ('fix the schema or workload it names, then run grizzle generate again'), and only SchemaEntryRefused and LoginEntryRefused to 'own'. ServedRefused{UninstalledRole}'s message already gives its fix ('list the login with the role in the configuration's logins and run grizzle generate'), and the line beneath it then blames the schema or workload. TreeRefused's variants (halfSnapshot, unsnapshotted, brokenParts, notUtf8: 'restore ... from version control') and AbandonedInstallation ('delete the directory') state fixes inline, then get the generic 'fix the migrations directory, then run grizzle check'. So each fix lives in two places, one of them outside the documented table that test/support/refusals.ts documentedTexts holds SKILL.md to. The single-use keys are not a defect in themselves.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/cli/errors.ts",
+    "packages/grizzle/src/cli/refusals.ts",
+    "packages/grizzle/src/cli/run.ts",
+    "test/support/refusals.ts",
+    "packages/grizzle/skills/grizzle/SKILL.md"
+   ],
+   "fix": "Make a reason's fix a total function of its variant (fault kind and failure), drawn from the one documented table, or explicitly the inner CompileError/ConnectionSettingFault's own. Delete the 'own' sentinel, the per-_tag fixOf table, and every fix embedded in a reason's message, which then states only the problem (this shares its table with #1)."
+  },
+  {
+   "n": 3,
+   "title": "migrateFix lines contradict the diagnosis and failure each MigrateError reason carries",
+   "location": "packages/grizzle/src/cli/refusals.ts :: migrateFix; packages/grizzle/src/adapter/migrate/errors.ts :: fixOf, failureFix, diagnosisFix, DriftUnchecked, UninstallRefused, RecordFailed, InputFault",
+   "verdict": "PROVED",
+   "evidence": "fixOf maps StatementFailed to failureFix(failure, 'statement'): for a ServerError that is always 'fix the failing file ... then run grizzle migrate again', but StatementFailed.message appends diagnosisFix[diagnosis], whose sessionHeld ('end that session'), inUse ('stop the leaders') and drifted ('run grizzle drift ... undo it') say the file is not at fault. So run.ts renderMigrateError prints both, and they disagree. DriftUnchecked maps to 'unchecked' ('report it ... if it is refused the same way') without failureFix, whatever its failure: LockTableExhausted, ConnectionLost and LedgerDamaged each have their own fix ('locks', 'connection', 'ledger'). UninstallRefused maps any ServerError to 'uninstall' (the 2BP01 DETAIL remedy), but its JSDoc names 55006 (a slot a leader streams from) and other failures too. RecordFailed{42P01} (its message: the ledger does not exist, since the folder ran before the schema's first migration) gets 'run grizzle migrate again', which fails the same way. InputFault{variable} (built only in adapter/migrate/input.ts:298) gets 'run grizzle check and fix what it reports', but check.ts and files-check.ts report no variable finding, so that check passes. Weaker sub-claims: connect's text omits a WebSocket transport, which the migration connection admits (adapter/connection/config.ts); the 'grizzle migrate' wording in drift-shared fixes is minor. Round 2's repr-errors#1 (fixed 22135130) moved fixes from stage to reason; this is the next level, within a reason.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/migrate/errors.ts",
+    "packages/grizzle/src/cli/refusals.ts",
+    "packages/grizzle/src/cli/check.ts",
+    "packages/grizzle/src/cli/files-check.ts",
+    "test/unit/cli/stage-fix.test.ts",
+    "packages/grizzle/skills/grizzle/SKILL.md"
+   ],
+   "fix": "Key MigrateFix by the reason's whole classification. Each StatementDiagnosis becomes its own MigrateFix, deleting diagnosisFix's inline prose. DriftUnchecked routes through failureFix (and 'ledger' for LedgerDamaged). UninstallRefused and RecordFailed are classified by SQLSTATE (2BP01/55006/other, 42P01/other). InputFault variable becomes a check finding, so 'run grizzle check' is true; connect names the WebSocket transport."
+  },
+  {
+   "n": 4,
+   "title": "Returned CompileErrors reach the CLI without their call site",
+   "location": "packages/grizzle/src/cli/errors.ts :: saidAt, SchemaEntryRefused, LoginEntryRefused, DraftRefused, ServedRefused, SnapshotUnreadable; packages/grizzle/src/cli/check.ts :: checkSchema",
+   "verdict": "PROVED",
+   "evidence": "core/loc.ts formatLoc's contract: a refusal's recorded text names the logical path, and 'a person reads the site beside it, by its path from the project root (siteText)'. A deferred CompileError carries that site: core/errors.ts refusalSite returns at.site for keys and sourced reasons, a CapturedStack captureLoc froze. Yet the only CLI caller of siteText is errors.ts saidAt, which ConfigUnloaded and InstallationsUnloaded use for a builder's throw. SchemaEntryRefused/LoginEntryRefused ('does not compile: ${error.message}'), DraftRefused, ServedRefused (servedRefusalText -> error.message) and check.ts's compile finding ('${refusalText.compile.problem}: ${reason.message}') print error.message alone, so file:line:col appears for an eager throw and disappears for the same refusal returned. SnapshotUnreadable prints compileReasonText(error.reason), which drops the artifact path that compileErrorMessage prints ('in the snapshot at <path>'). Sub-claim that does not hold: check does print the CompileError's text after refusalText.compile.problem (check.ts:222, :281).",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/cli/errors.ts",
+    "packages/grizzle/src/cli/check.ts",
+    "packages/grizzle/src/cli/config.ts"
+   ],
+   "fix": "Render a CompileError at the CLI one way: its message, with siteText(refusalSite(error), projectRoot) beside it when it has a site. Every CliReason holding a CompileError and check's compile finding use it, so Said's compileError arm, saidAt's special case and SnapshotUnreadable's compileReasonText call are deleted."
+  },
+  {
+   "n": 5,
+   "title": "core/refusals.ts mixes Requires and Refusal polarities and copies sentences into keyed tables",
+   "location": "packages/engine/src/core/refusals.ts :: refusals, Refused, unkeyedAggregateRefusals, closedChangeRefusals",
+   "verdict": "DISPROVED",
+   "evidence": "The copied sentences cannot drift: unkeyedAggregateRefusals and closedChangeRefusals are typed `satisfies Readonly<Record<..., Refused>>`, so an entry that is not word for word a roster member does not compile. The polarity claim names no defect: the Requires-style phrases it cites ('an argument the function declares', 'a declared name: ASCII letters...', 'one literal name') are named only by type-level Refusal<...>/TypeRefusal<...> (types/compute/call.ts:69, types/core/phantom.ts:782, types/query/query.ts:364, schema/record.ts:53), and no runtime Refused site emits them. Whether Refused should carry structured fields rather than sentences is round 2's repr-errors#12, already OPEN as an owner decision (sentence vocabulary compared by equality vs structured codes); this re-asks it.",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": 6,
+   "title": "FolderUnwritten/SnapshotUnwritten after a commit rename are reported like nothing was written",
+   "location": "packages/grizzle/src/cli/errors.ts :: CliError (module JSDoc), FolderUnwritten, SnapshotUnwritten, ServedUnwritten; packages/grizzle/src/cli/files.ts :: stageFolder, commitFolder, commitSnapshotFiles",
+   "verdict": "PROVED",
+   "evidence": "errors.ts's JSDoc says 'Every refusal happens before anything is written'. files.ts raises the same FolderUnwritten from stageFolder (into scratch, nothing in place) and from commitFolder's fs.rename into the schema directory (files.ts:596-605). SnapshotUnwritten likewise comes from stageSnapshotFiles and from commitSnapshotFiles, which renames manifest parts, removes old ones and puts snapshot.json last (files.ts:643-677). commitFolder runs before commitSnapshotFiles, and schema after schema. files.ts's own JSDoc says an interrupted commit leaves 'a complete folder without its snapshot, or the files of two snapshots', which the next generate refuses. Both phases render the same 'refused at stage filesystem' and 'fix the migrations directory, then run grizzle check', and check then reports chainEnd with 'regenerate', which generate refuses (#1). So nothing tells the operator that a folder or snapshot of the run is already in place.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/cli/errors.ts",
+    "packages/grizzle/src/cli/files.ts",
+    "packages/grizzle/src/cli/generate.ts",
+    "packages/grizzle/src/cli/refusals.ts"
+   ],
+   "fix": "Split the write failure by phase in its type: a stage failure (nothing placed; the scope removes scratch) and a commit failure carrying what the run had already placed (the Written entries before it), each with its own fix ('delete <folder> or restore from git'). The module's false 'before anything is written' sentence is restated or deleted."
+  },
+  {
+   "n": 7,
+   "title": "Filesystem failures drop the failing path and the OS's text",
+   "location": "packages/grizzle/src/cli/errors.ts :: codeOf, TreeUnread, FolderUnwritten, SnapshotUnwritten, ServedUnwritten, MigrationsUnread, DraftInputUnread",
+   "verdict": "PROVED",
+   "evidence": "Five reasons render only '<directory or schema> could not be read/written' plus codeOf(cause), which is empty unless cause.cause has a string code. DraftInputUnread alone interpolates cause.message. readSchemaTree (files.ts:425-429, :541-545) maps every PlatformError of every nested folder and file read to TreeUnread{directory: the schema directory}, so the file that failed is never named. The two-shapes inconsistency within one module holds. The redaction sub-claim does not: the JSDoc's 'the platform's file system failure' held as a Thrown is ConfigUnloaded's (its JSDoc: 'what its import, or the file system, threw'), and a file system Error carries no credential.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/cli/errors.ts",
+    "packages/grizzle/src/cli/files.ts",
+    "packages/grizzle/src/cli/draft-inputs.ts"
+   ],
+   "fix": "Read a platform failure once at the boundary into one structured value (the path it failed at, its OS code, its message), and have all six reasons hold and render it the same way. This deletes codeOf and the raw `cause: Error` fields."
+  },
+  {
+   "n": 8,
+   "title": "ArgumentsRefused/SchemaChoiceRefused hand-spell stale flag and command subsets",
+   "location": "packages/grizzle/src/cli/errors.ts :: ArgumentFault unnamedCustom, SchemaChoiceFault unchosen, ReadSetting",
+   "verdict": "PROVED",
+   "evidence": "args.ts modeOf builds {kind:'unnamedCustom'} for both drafting commands (DraftingCommand = generate | draft-key, args.ts:105), and its message always says 'grizzle generate --custom needs --name', so `grizzle draft-key <config> --custom` names the wrong command. generate.ts:264-268 refuses {unchosen, by:'declarations'} when declares(mode.declared) holds, which counts renames, drops and data-step writes. Its message says '--rename and --drop declare one schema's changes', so `--writes` alone on a multi-schema configuration gets a refusal that names flags it never gave. ReadSetting's JSDoc still calls connection 'a function migrate and drift call', while config.ts:162 checks Effect.isEffect and SettingRefused{unconnected} says it must be an Effect. This is residue of round 2's repr-errors#5 ArgumentsRefused part (fixed ba90c7ca for the command and flag lists).",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/cli/errors.ts",
+    "packages/grizzle/src/cli/args.ts",
+    "packages/grizzle/src/cli/generate.ts"
+   ],
+   "fix": "unnamedCustom carries its DraftingCommand, and unchosen{declarations} carries the non-empty set of RepeatedFlags given, so both messages render from what was parsed. This deletes the literal 'grizzle generate' and '--rename and --drop'. ReadSetting's JSDoc states the Effect."
+  },
+  {
+   "n": 9,
+   "title": "FileTooLarge scope vs cliFix.fileSize; empty `named` in strayServed/strayDocument",
+   "location": "packages/grizzle/src/cli/errors.ts :: FileTooLarge, TreeFault; packages/grizzle/src/cli/refusals.ts :: cliFix.fileSize",
+   "verdict": "DISPROVED",
+   "evidence": "The two agree. snapshot.json is whole and checked: generate.ts stagedSnapshotFiles calls files.ts unsplitWithin on snapshotFileName, whose JSDoc names 'snapshot.json, a login's served file and OpenAPI document' as the files an application imports whole. Only manifest.json is laid out in parts (stageSnapshotFiles), and brokenParts concerns those parts. So FileTooLarge.message and cliFix.fileSize name the same files. `named` is never empty: its only builder (files.ts:315-318) maps `kinds: Arr.NonEmptyReadonlyArray<LoginFileKind>` to '<login><extension>' patterns, which are file shapes, not login names, so a schema with no logins still renders them.",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": 10,
+   "title": "Exported CliError references unexported CliReason and fault types (TS4023)",
+   "location": "packages/grizzle/src/cli/errors.ts :: CliError, CliReason, ArgumentFault, SchemaChoiceFault, SettingFault, TreeFault, DraftStep",
+   "verdict": "DISPROVED",
+   "evidence": "packages/grizzle/tsconfig.json is composite with emitDeclarationOnly into types/, and is built by every pnpm typecheck. A declared (not inferred) type alias local to the module is emitted with its declaration, so no TS4023 arises, and a TS4023 would fail that build. Indexed access (CliError['reason'], TreeRefused['fault'] in files.ts:156, files-check.ts:162 and the tamper/cli fixtures) is ordinary TypeScript, not a workaround for a failure. This is the same claim round 2 judged as repr-errors#11 (DISPROVED) for the engine's error unions.",
+   "disposition": "Drop",
+   "files": []
+  }
+ ]
+}

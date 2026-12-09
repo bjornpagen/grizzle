@@ -1,0 +1,139 @@
+{
+ "slice": "pub-allen-ranges",
+ "status": "partial",
+ "usd": 1.02,
+ "findings": [
+  {
+   "n": 1,
+   "title": "Missing set-level interval subtraction (window minus the union of bookings)",
+   "location": "packages/engine/src/lower/shapes/ranges/forms.ts :: optimizedProducerForm; packages/engine/src/ir/rel.ts :: ProducerCallOver",
+   "verdict": "OPEN",
+   "evidence": "ir/rel.ts ProducerCallOver at 854df8cc has exactly rangePack, rangeIntersection, rangeDifference and rangeFromEnds; no producer subtracts a relation of ranges from a range, and pairwise rangeDifference(window, b) per booking does re-cover the window once two disjoint bookings exist. This is a missing feature, not a defect: no consumer uses any range producer (git grep 'r.(pack|difference|intersection)(' over metis and edullm HEAD finds only Effect Arr calls), and the gaps can probably be built from rangePack plus an aggregate (the next component's least start) and an AntiJoin, which was not checked. No invariant decides whether the algebra needs the operator before a consumer asks for it (memory downstream-driven-v1).",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/engine/src/ir/rel.ts",
+    "packages/engine/src/lower/conservative/producers/",
+    "packages/engine/src/analysis/physical/rules.ts"
+   ],
+   "options": "(a) Add a set-level producer, rangeSubtract: per carried key, range_agg(minuend) - range_agg(subtrahend) unnested, with an empty subtrahend handled, at most |A|+|B| pieces. Cost: a new IR producer, its checker head, conservative and optimized lowering, physical props, an oracle case and tests, all for an operator no consumer calls today. (b) Keep the algebra as it is and have consumers build gaps from pack, an aggregate and an AntiJoin. Cost: a multi-step, hard-to-read query shape for each consumer who needs it, and no single operator the planner or the proofs can see."
+  },
+  {
+   "n": 2,
+   "title": "Fixed-width range is an optional width parameter, not a first-class form",
+   "location": "packages/engine/src/scalar/range.ts :: rangeField; packages/engine/src/scalar/values/range.ts :: RangeValue, makeRange, admitRange",
+   "verdict": "OPEN",
+   "evidence": "The rule-violation core does not hold. CONTRIBUTING 'Total records' exempts the type layer (packages/engine/src/types/**), and types/fields/constructors.ts RangeConstructor declares `width?: RangeWidthOf<Infer<E>>` there, as ClosedIdConstructor does with `subset?`; public/fields.ts range takes `width: ... | undefined`, and scalar/range.ts rangeField's doc fixes range(e, undefined) as range(e) on purpose. Sub-claims that hold: RangeValue<E> = {start, end} does not carry the width, so a width-7 value type-checks where a width-14 one is expected and is refused at runtime (admitRange: rangeWidth); and no public (start, width) constructor exists (ir/date.ts dateOfDayNumber is internal), so a consumer works out a date range's end by hand. Both are API design, not defects.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/engine/src/scalar/range.ts",
+    "packages/engine/src/scalar/values/range.ts",
+    "packages/engine/src/types/fields/constructors.ts"
+   ],
+   "options": "(a) Keep range(endpoint, width?) and a width-free RangeValue; a wrong width is refused at admission (rangeWidth). Cost: a width mismatch only shows at runtime, and consumers compute a fixed range's end themselves (calendar arithmetic for dates). (b) Split the API into range(endpoint) and range.fixed(endpoint, width), carry the width on a width-indexed host type with its own mint, and add a public start-plus-width constructor (int4, int8, CalendarDate). Cost: a new branded host type, a mint door and a date helper on the public surface, and every consumer signature over fixed ranges changes."
+  },
+  {
+   "n": 3,
+   "title": "Flat ProducerForm, binary producer dispatch, and rangePack's 'keyed' overriding the physical facts",
+   "location": "packages/engine/src/lower/shapes/ranges/forms.ts :: optimizedProducerForm; packages/engine/src/lower/conservative/producers/shared.ts :: ProducerForm; packages/engine/src/analysis/physical/rules.ts :: produceProps",
+   "verdict": "PROVED",
+   "evidence": "(1) shared.ts ProducerForm is {produced: ProducedRows; contributions: Contributions} for every producer, though its own doc says 'only a pack has contributions'; forms.ts gives intersection, difference and ends a meaningless contributions:'distinct', and only pack ever gets produced:'keyed'. (2) forms.ts optimizedProducerForm is `node.producer === \"rangePack\" ? ... : ...`, so rangeFromEnds falls silently into the intersection/difference arm, which the module doc does not even list (it names intersection, difference and pack), while conservative/producers/index.ts produceQuery switches over all four. (3) analysis/physical/rules.ts produceProps handles rangePack like any 'many' producer (piecesPerBinding): it identifies only [hidden input row, out] and never records (carried, out) as a key of pack's output, so forms.ts hardcodes produced:'keyed' 'whatever the placement realized'. That goes against forms.ts's own rule (decide 'from the physical facts, never from ... the node's kind') and keeps the key from every consumer of the pack.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/lower/shapes/ranges/forms.ts",
+    "packages/engine/src/lower/conservative/producers/shared.ts",
+    "packages/engine/src/lower/conservative/producers/pack.ts",
+    "packages/engine/src/analysis/physical/rules.ts"
+   ],
+   "fix": "produceProps states rangePack's (carried, out) key, the GROUP BY key plus disjoint components, as a structural fact. Pack is then realized from the facts like every producer, and ProducedRows' 'keyed' arm and forms.ts's override are deleted. ProducerForm becomes a union by producer, built by an exhaustive switch over node.producer, so no producer carries a field it does not use and a new producer is a compile error in forms.ts."
+  },
+  {
+   "n": 4,
+   "title": "Redundant SELECT DISTINCT on rangePack contributions despite range_agg idempotence",
+   "location": "packages/engine/src/lower/shapes/ranges/forms.ts :: packContributions; packages/engine/src/lower/conservative/producers/pack.ts :: contributionsQuery",
+   "verdict": "PROVED",
+   "evidence": "pack.ts packQuery folds its contributions only by range_agg under GROUP BY carried (no count or other aggregate that sees repeats), and range_agg is a union, so repeats cannot change the result. On PG 19.0 (shared RAM cluster), range_agg(r) = range_agg(DISTINCT r) over a bag with repeated and overlapping ranges returns t. GROUP BY merges the same carried values DISTINCT would (-0/+0, NaN), so the Contributions axis ('distinct'|'keyed'), packContributions' syntactic column check, and the DISTINCT subquery (plus keyedSet's proof obligation) buy nothing. They add a sort or hash over the input on every pack that is not keyed, in both the conservative and the optimized artifact.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/lower/shapes/ranges/forms.ts",
+    "packages/engine/src/lower/conservative/producers/pack.ts",
+    "packages/engine/src/lower/conservative/producers/shared.ts"
+   ],
+   "fix": "Delete Contributions, contributionsQuery and packContributions: pack reads its input as a plain operand into GROUP BY carried + range_agg, a consumer that makes repeats irrelevant by its algebra, and ProducerForm loses its contributions field (one change with #3)."
+  },
+  {
+   "n": 5,
+   "title": "isRangeOf vs admitRange: two recognizers, isRangeOf a lying predicate",
+   "location": "packages/engine/src/scalar/values/range.ts :: isRangeOf, admitRange",
+   "verdict": "DISPROVED",
+   "evidence": "isRangeOf checks exactly the type it claims. RangeValue<E> is {readonly start: E; readonly end: E}, with no order, width or own-key fact, and the predicate checks that and nothing more. Its doc says so: 'It checks the type only, never a range's order or width, which its admission reads.' Its callers are host-type checks by design: scalar/values/identity.ts hostChecks ('Whether a value has a carrier's host type. It checks the type only, never the carrier's admission rules', with int4: isNumber unbounded alike), used by hostOf as a defect assertion over values grizzle already admitted; and live/wire.ts given via hostOf, for live/codec.ts encodeInput. encodeGiven's doc says 'What the type's range or scale refuses beyond that is the server's exact parse's to refuse': the server's rangeOf with spec.width, and rangeJson re-spells only start and end. Admission (admitRange) and the host-type check are two different facts at two different boundaries, not one invariant checked in halves.",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": 6,
+   "title": "Range/endpoint carrier vocabulary duplicated across modules with non-exhaustive tag ternaries",
+   "location": "packages/engine/src/scalar/range.ts :: rangeOver; packages/engine/src/scalar/values/range.ts :: RangeEndpointCarrier, units; packages/engine/src/physical/range/storage.ts :: rangeFormOf, rangeShapePredicate, rangeWidthPredicate",
+   "verdict": "PROVED",
+   "evidence": "The endpoint-to-range carrier map is written at least five times: scalar/range.ts rangeOver {int4: range4, int8: range8, date: rangeDate}; scalar/registry.ts rangeType (isDateType, then `endpoint.carrier === \"int4\" ? \"range4\" : \"range8\"`); ir/scalar-shape.ts:441 `carrier === \"range4\" ? \"int4\" : carrier === \"range8\" ? \"int8\" : \"date\"`; lower/conservative/producers/shared.ts rangeConstructors and endpointArguments' int4|int8|date guard; and values/range.ts RangeEndpointCarrier, declared on its own. The triple range4|range8|rangeDate is also spelled out in ir/scalar.ts rangeCarrierOf, isRangeCarrier and rangeOf, and in check/checker.ts:923, scalar/compute/evaluate.ts:682 and scalar/compute/literal.ts:424. storage.ts rangeShapePredicate and rangeWidthPredicate dispatch with `carrier === \"rangeDate\" ? date : integer`, so a new RangeCarrier would get integer SQL and no compile error. values/range.ts units branches on typeof string, not on the endpoint in scope. Sub-claim (2), a half-range state in rangeFormOf, cannot happen (rangeCarrierOf and rangeOf test the same three carriers), but the stitched RangeForm is the smell that comes from the missing narrowing.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/ir/scalar.ts",
+    "packages/engine/src/scalar/range.ts",
+    "packages/engine/src/scalar/registry.ts",
+    "packages/engine/src/scalar/values/range.ts",
+    "packages/engine/src/ir/scalar-shape.ts",
+    "packages/engine/src/lower/conservative/producers/shared.ts",
+    "packages/engine/src/physical/range/storage.ts"
+   ],
+   "fix": "One table in ir/scalar.ts keyed by RangeCarrier gives each range carrier's endpoint carrier and constructor; RangeEndpointCarrier, rangeOver, rangeConstructors, rangeType's ternary and scalar-shape's chain derive from it. Every spelled-out carrier triple becomes isRangeCarrier or a narrowing that returns carrier and range together (deleting RangeForm). storage.ts's predicates and units dispatch by exhaustive switch or Record<RangeCarrier, ...>."
+  },
+  {
+   "n": 7,
+   "title": "Range endpoint admission split outside rangeType, with re-validation and drifted diagnostics",
+   "location": "packages/engine/src/scalar/range.ts :: rangeField, rangeColumn; packages/engine/src/scalar/registry.ts :: rangeType",
+   "verdict": "PROVED",
+   "evidence": "scalar/registry.ts rangeType admits an instant: the domain 'instant' is not a date, its base is not refused, and only int4 and int8 are checked after isDateType. So three callers refuse it each on their own, with three different messages: scalar/range.ts rangeField (isInstantType, 'ranges are over integer, bigint and domains over them', which leaves out date), query/build/terms.ts rangeFromEnds (`!ranged.ok || isInstantType(...)`) and check/checker.ts rangeFromEnds (the same pair). check/checker.ts pointIn (:4065) and registry.ts:792 call rangeType without the extra check. scalar/range.ts rangeColumn, called only by terms.ts rangeFromEnds, which already holds ranged.value.carrier, re-checks Column.kind and the endpoint carrier at runtime and throws 'a range endpoint over an int4 or int8 field', which also leaves out date. rangeField calls rangeType(..., undefined, ...) only to read its carrier.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/scalar/registry.ts",
+    "packages/engine/src/scalar/range.ts",
+    "packages/engine/src/query/build/terms.ts",
+    "packages/engine/src/check/checker.ts"
+   ],
+   "fix": "rangeType refuses an instant as the rangeEndpoint capability, the one admission with one message naming int4, int8 and date, deleting the isInstantType checks in rangeField and both rangeFromEnds. rangeColumn takes the admitted RangeCarrier (convertColumn({ carrier })), deleting its Column-kind guard and its drifted throw."
+  },
+  {
+   "n": 8,
+   "title": "rangeEndpoints falls back to a type reason where a domain has no native",
+   "location": "packages/engine/src/physical/range/storage.ts :: rangeEndpoints",
+   "verdict": "PROVED",
+   "evidence": "The `native === undefined` branch guards a state that cannot happen. schema/own.ts #collectFields walks every field with ir/desc.ts nestedFields, which goes into range endpoints and variant arm fields, so every endpoint domain is in owned.domains (natural added at level 0). analysis/theory/theory.ts #normalize pushes a domain law for each owned domain, its uses including range endpoints (DeclaredDomainUse at lower|upper). laws/model/plan.ts plans every 'domain' law as discharge:'domain' (:2631), and laws/model/model.ts builds LawModel.domains from exactly those plans (:1521). So cx.model.domains.get(domain.name) is defined for every predicated domain endpointDomains yields, and the {kind:'type'} reason ('range endpoints of ... in domain ...') is unreachable. No test text uses it. The round-2 plan-indexes#6 verdict (domainLaws reads model.domains, fixed cc64c258d) is about attribution, not this fallback.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/physical/range/storage.ts"
+   ],
+   "fix": "endpointDomains reads each predicated domain's native from cx.model.domains as a total lookup (a defect where absent) and yields {name, predicate, law}, so the endpoint check's reason is always {kind: 'domain', law} and the {kind: 'type'} fallback is deleted."
+  },
+  {
+   "n": 9,
+   "title": "rangeDate maximum width depends on dayNumber's epoch",
+   "location": "packages/engine/src/scalar/range.ts :: widthOf",
+   "verdict": "DISPROVED",
+   "evidence": "ir/date.ts dayNumber is 'its days after 0001-01-01': daysBeforeYear(1) = 365*0 + 0 and dayNumber returns days + day - 1, so dayNumber('0001-01-01') = 0. most = dayNumber('9999-12-31') is exactly the width of [0001-01-01, 9999-12-31), the widest range the shape CHECK admits (upper <= lastCalendarDate). The bound is exact and the epoch is the one stated.",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": 10,
+   "title": "rangeDate width CHECK raises 22008 on an infinite date bound instead of a 23514 violation",
+   "location": "packages/engine/src/physical/range/storage.ts :: rangeWidthPredicate",
+   "verdict": "PROVED",
+   "evidence": "rangeWidthPredicate's rangeDate arm emits `upper(c) - lower(c) = w` with no guard, while the integer arm casts to numeric 'so no width at the endpoint type's limits overflows'. On PG 19.0 (shared RAM cluster), upper_inf('[2026-01-01,infinity)'::daterange) is f and upper is infinity. In a table with the width CHECK named a_width and the shape CHECK named b_shape, INSERT '[2026-01-01,infinity)' raises 'ERROR: 22008: cannot subtract infinite dates' (date_mi, date.c:554). With the names swapped it raises '23514 ... violates check constraint \"a_shape\"'. PostgreSQL evaluates CHECKs in name order, and identity.rangeCheck hashes the names, so what a direct writer is told depends on the hash.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/physical/range/storage.ts"
+   ],
+   "fix": "Make every storage-form CHECK predicate total over its column's base type: the date width becomes `CASE WHEN isfinite(lower(c)) AND isfinite(upper(c)) THEN upper(c) - lower(c) = w END`, its NULL left to the shape CHECK. A property evaluates each range CHECK on \u00b1infinity and the integer limits and asserts none raises."
+  }
+ ]
+}

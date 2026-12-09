@@ -1,0 +1,106 @@
+{
+ "slice": "pub-records",
+ "status": "stop",
+ "usd": 1.72,
+ "findings": [
+  {
+   "n": 1,
+   "title": "Records is no atomic level member: a level installs its relations without their laws; servedRecordsOf scrapes by root; recordsFacts ignores its level",
+   "location": "packages/engine/src/program/records.ts :: recordsBuilder, recordsFactsOver, servedRecordsOf, rooted; packages/engine/src/types/schema/records.ts :: Records",
+   "verdict": "PROVED",
+   "evidence": "Core holds. Unchanged since 88111d2d (git log 88111d2d..origin/main on program/records.ts, types/schema/records.ts, schema/record.ts, runtime/records.ts: empty). No level kind admits records whole (git grep records in schema/schema.ts, fragment.ts, levels.ts: none); docs/schema.md tells the author to list R.relations and R.rules separately. Probe (scratch run3.ts over a git-archive of origin/main): schema.extend([L], ..., [...rec.relations], []) with an option attachment compiles and lawsOf is ok, likewise one (mirrors); so records installed without their containment/mirror laws is expressible and silent. The array case is refused (MalformedDescription: XarrayC.at 'a drawn field named by one family or tree ... named by none', analysis/theory/families.ts), so Neon's nested-vs-flat RecordsInsert mismatch cannot compile: that sub-claim fails. recordsFactsOver's `_level` is unread (probe 1.3: recordsFacts(L, rec) over a level not listing rec returns {RRow:[...]}; only a later insertAll refuses). servedRecordsOf finds records by a WeakMap keyed on the row value and the root's name in the footprint alone (records.ts rooted, servedRecordsOf). Sub-claim 4 (raw owner/ownerKey stored on the value, apart public) duplicates round 2 bnd-program#2 (PROVED, still unlanded at main: recordsBuilder stores ['owner', owner], ['ownerKey', ownerKey]).",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/program/records.ts",
+    "packages/engine/src/types/schema/records.ts",
+    "packages/engine/src/public/schema.ts",
+    "packages/engine/src/schema/schema.ts",
+    "docs/schema.md"
+   ],
+   "fix": "records(...) yields one listable unit (the level's existing unit of relations travelling with their statements, a fragment-like entry) so a level lists records whole and their laws cannot be left out; servedRecordsOf reads the records the base lists instead of the rooted WeakMap, and recordsQuery/recordsFacts take L constrained to a level listing R. Deletes the public relations/rules split, the rooted map and the unread _level."
+  },
+  {
+   "n": 2,
+   "title": "Root keyed by the owner key alone: at most one row per owner, against docs that promise several; Evidence.Unknown",
+   "location": "packages/engine/src/program/records.ts :: recordsBuilder, recordsQueryOver; packages/engine/src/types/schema/records.ts :: RecordsQuery",
+   "verdict": "OPEN",
+   "evidence": "The contradiction is real: recordsBuilder keys `${stem}Row` by ownerKey alone, and admitRecords refuses any owner field named like a query column, so one owner-key value holds at most one root row; yet docs/schema.md says 'an owner of several rows is entries that share it' and runtime/records.ts recordsFacts says 'one owner's several rows share it' (two such entries give two root facts at one key: a KeyConflict), and recordsQuery is documented as 'the rows stored at one value of the owner's key' while RecordsQuery types its evidence Evidence.Unknown (card 'many') though its rule binds the whole primary key. The docs example keys each row by its own digest, i.e. the one-row-per-owner reading. Neon's other sub-claims: owner payload not returned by recordsQuery is by design (its rows are the query's own head); NoAttachments/Carriers erasure only matters when a recordsQuery is fed to records (see #5). Which cardinality records mean is the design choice, which no settled decision fixes.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/engine/src/program/records.ts",
+    "packages/engine/src/types/schema/records.ts",
+    "packages/engine/src/runtime/records.ts",
+    "docs/schema.md"
+   ],
+   "options": "(a) One root row per owner key: docs and runtime comments state it and drop 'several rows share an owner', RecordsQuery carries the key's at-most-one evidence; cost: a multi-row result per owner must be modelled as an attachment (an array under a one-row root) by the caller. (b) Several rows per owner: the owner becomes its own relation and the found rows an ordered family under it (keyed by owner key and place), recordsQuery returning all of an owner's rows in place order; cost: one more relation and family law per records, every records' layout, served form and insert change shape, and a one-row-per-owner caller pays a count and a place."
+  },
+  {
+   "n": 3,
+   "title": "Attachment naming: optional names record and optional options parameter in a public input; stated names merge silently; derived names not injective; types and runtime disagree on case-colliding siblings",
+   "location": "packages/engine/src/types/schema/records.ts :: RecordNames, RecordsOptions, Repeats; packages/engine/src/program/records.ts :: admitNames, attachmentRecords, capitalized; packages/engine/src/public/schema.ts :: records",
+   "verdict": "PROVED",
+   "evidence": "Total records (CONTRIBUTING Code rules: no optional parameter; a public input has no optional property): public/schema.ts records takes `...options: RecordsOptions<Q, Names>` = readonly [] | readonly [options], and exports RecordNames<Q> = { readonly [P in RecordPaths<Q>]?: string }, a path left out meaning 'derive'. Probe (scratch run.ts, origin/main archive): names { a: 'Dup', b: 'Dup' } gives relations DRow, Dup, Dup and schema.extend accepts it (same shape, so DuplicateIdentity's means() merges them): two attachments silently share one relation. Derived names collide for a lawful query: a->x, b->x, aX give CAX twice, refused DuplicateIdentity. Siblings item and Item: runtime names both IRowItem (occurrences counts 'Item' twice), the types name both IItem (tsc on scratch types.ts: INames = 'IItem' | 'IRow'), since Repeats' union collapses 'Item' | 'Item'. Sub-claims that fail: root unnameable is true but a design point, and occurrences ignoring renames is the same on both sides (Repeats reads every path too).",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/types/schema/records.ts",
+    "packages/engine/src/program/records.ts",
+    "packages/engine/src/public/schema.ts",
+    "packages/engine/src/public/dynamic.ts",
+    "docs/schema.md"
+   ],
+   "fix": "Make naming a closed two-arm input, derived(stem) or declared({ root, ...every RecordPaths<Q> }) as a total record, so no optional parameter or property is left; recordsBuilder refuses two of its own relations at one name (naming both paths) and the derivation counts repeats per attachment path (runtime and Repeats alike), not by capitalized-name equality. Deletes RecordNames' optional mapping, NoRecordNames and the rest-tuple options."
+  },
+  {
+   "n": 4,
+   "title": "Head-literal elision: runtime decides by values, types by TypeScript union, and they disagree both ways",
+   "location": "packages/engine/src/program/records.ts :: headColumn; packages/engine/src/types/schema/records.ts :: IsHeadLiteral, IsOneValue, StoredFieldsOf",
+   "verdict": "PROVED",
+   "evidence": "Probe over an origin/main archive, run and typechecked (tsc as a unit): a union whose two arms write head values typed `string` ('x', 'y') stores tag at run time (rec.row.fields keys o, id, tag) while the type omits it ('tag' extends keyof row.fields: 'no-tag'); a single arm writing a `flag: boolean` parameter omits flag at run time (keys o, id) while the type stores it ('has-flag'). headColumn counts distinctLiterals(values); IsOneValue reads only whether ValueOfTerm<C> is a union. Sub-claim false: two distinct Numeric/number literals are not stored but refused (UnsupportedOperation 'a stored field whose values are exactly the int4 literals 1, 2', schema/literals.ts literalsField), though the type still omits them. Related, not duplicate: round 2 repr-schema-model#b12 (dedup of equal literals), landed: headColumn now calls distinctLiterals.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/types/schema/records.ts",
+    "packages/engine/src/public/schema.ts",
+    "packages/engine/src/program/records.ts",
+    "docs/schema.md"
+   ],
+   "fix": "Make records' types the authority TypeScript and the runtime share: RecordedQuery refuses (a named Refusal) a head literal whose arm's type is not one literal (a widened string, number or boolean), so the union of the arms' literal types and the runtime's distinct values count alike. Deletes the case where IsOneValue guesses from a widened type."
+  },
+  {
+   "n": 5,
+   "title": "Admission checks one heading at the root only: a multi-heading union attachment builds one merged relation; Building.level dead",
+   "location": "packages/engine/src/program/records.ts :: admitRecords, attachmentRecords, columnsOf, Building; packages/engine/src/types/schema/records.ts :: RecordedQuery",
+   "verdict": "PROVED",
+   "evidence": "admitRecords checks headingsOf(query.rows).length !== 1 for the root only; attachmentRecords never checks its child. Probe (scratch run2.ts): a root attaching an array child that is a union of {w} and {z} builds MC with fields o, at, w, z (both NOT NULL int4), schema.extend compiles, and recordsFacts gives members {w:5} and {z:6}, each lacking the other field: records of a lawful query that cannot hold its rows. Building.level is written and never read (grep building.: label, declared, occurrences, names, stem only). Sub-claims that fail: RecordedQuery admitting fragment, untyped and multi-heading root queries is real at the type, but each is refused at run time with a named error (declarationsOf, headColumn, admitRecords), fail closed; declarations and rosters from the query's level are not a coupling bug, as records are listed in a level over the query's and DuplicateIdentity keeps one declaration per name, so only the header's wording ('resolved by name in the level that lists the records') is loose.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/program/records.ts"
+   ],
+   "fix": "Move the one-heading admission into columnsOf, which every node's columns pass through, so root and attachment at any depth are held to it alike (refused UnsupportedOperation naming the attachment's path); delete Building.level and the root-only check in admitRecords."
+  },
+  {
+   "n": 6,
+   "title": "Records not a unit of role composition; consumers must spell derived relation names",
+   "location": "packages/engine/src/types/schema/records.ts :: Records; packages/engine/src/schema/record.ts :: roleRelations",
+   "verdict": "DISPROVED",
+   "evidence": "Every relation of a records is on the value with its name typed as a literal (rec.row, rec.relations; tsc on scratch types.ts: (typeof recI.relations)[number]['name'] = 'IItem' | 'IRow'), so a role keys its entries off them without spelling a name, and a role's entries are typed against its base (schema/world.ts roleBuilder), so a changed attachment tree is a compile error, never a silent break; wholeEntriesOf(level) grants a whole level. No caller in the repository spells a derived records name in a role. A role by records unit is a feature request no invariant requires. (The one real naming disagreement, case-colliding siblings, is #3's.)",
+   "disposition": "Drop",
+   "files": [
+    "packages/engine/src/types/schema/records.ts",
+    "packages/engine/src/schema/world.ts"
+   ]
+  },
+  {
+   "n": 7,
+   "title": "schema/record.ts records helpers: recordsValue casts a fixed interface from untyped entries, owner values typed FieldBase unchecked, header names a deleted recordsInsert",
+   "location": "packages/engine/src/schema/record.ts :: recordsValue, recordFields, header; packages/engine/src/program/records.ts :: admitRecords, recordsBuilder",
+   "verdict": "PROVED",
+   "evidence": "recordsValue<A>(entries: ReadonlyArray<readonly [string, unknown]>) = assembled<A>(entries): recordsBuilder hands it ten [key, value] pairs and the result is typed the whole Records<...> interface, so a missing or misspelled member compiles; the module's header scopes its one assertion to homomorphic mapped records built key by key, which Records, a fixed interface, is not. admitRecords checks isRecord(owner) only, then recordFields<RecordOwner>(Object.entries(owner)) types each unknown value FieldBase ('unknown narrowed without a check'; namedRelationBuilder checks later). The header lists 'recordsInsert(relations)' (schema/record.ts:163), which no file defines (git grep recordsInsert: that line only). runtime/records.ts's holdsLayout predicate is round 2 runtime-write#9 (PROVED, still at main), and the stored raw owner is bnd-program#2. Sub-claim that fails: the generic pass-throughs (casesTerm, armSource, rowsRecord) are the documented, override-scoped exemption, not a new backdoor.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/schema/record.ts",
+    "packages/engine/src/program/records.ts"
+   ],
+   "fix": "recordsValue takes a record of the Records members by name (each key required, its value typed where TypeScript can and asserted only for the computed row/relations/rules/apart types), and admitRecords reads each owner value through the field-descriptor reader before it is a FieldBase; the header drops recordsInsert. Deletes the untyped entry list and the unchecked unknown-to-FieldBase step."
+  }
+ ]
+}

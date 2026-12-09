@@ -1,0 +1,165 @@
+{
+ "slice": "pub-laws",
+ "status": "stop",
+ "usd": 1.99,
+ "findings": [
+  {
+   "n": 1,
+   "title": "Comparisons and connectives have two typed spellings, r.eq..r.or and Logic.eq..Logic.or, whose admissions and evidence differ",
+   "location": "packages/engine/src/types/query/rule.ts :: Rule.eq..Rule.or; packages/engine/src/types/compute/compute.ts :: LogicApi.eq..LogicApi.or",
+   "verdict": "PROVED",
+   "evidence": "Narrowed. Neon's core claim, that one concept has two vocabularies, holds, but not as Neon framed it. public/compute.ts::Logic exports eq, ne, lt, le, gt, ge, between, in, and, or and not. At runtime query/build/terms.ts::compare and ::between hand every typed operand to that same computeCore (`if (computable(a, [b])) return computeCore[op](a, b)`), and membership does too, so the two spellings share one implementation. Their types were written twice and have drifted. types/compute/compute.ts::LogicApi.eq/ne/lt..between/in apply DomainAdmits and Not<RefutedAt> to the literal operand; types/query/rule.ts::Rule.eq..Rule.in do not. Rule.eq..ge return Compared<Op,A,B> & Shaped<Comparison<..>>, which types/evidence/evidence.ts::ReflexiveProof reads through ShapeOf (ScopeBoxesRead); LogicApi's Compared<A,B> carries no Shaped, so the same filter written as Logic.eq states a different proof. Logic.and/or/not already carry NegatesIn/NegationFreeEach, as r.and/r.or do. Usage: 476 r.eq( and 33 Logic.eq( in test/, and README queries use r.eq. Refuted sub-claims: Logic.not does not reject r.eq's predicate (it takes PredicateBase | BooleanTerm). Moving r.not off Predicate removes no defect, because NegationFreeEach is the type that makes a negation inside a disjunction inexpressible. ruleValue.not's runtime branch only refuses a scalar operand from a JavaScript caller.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/types/query/rule.ts",
+    "packages/engine/src/query/build/rule.ts",
+    "packages/engine/src/query/build/terms.ts",
+    "packages/engine/src/types/compute/compute.ts",
+    "packages/engine/src/public/compute.ts",
+    "README.md",
+    "docs/reads-and-writes.md"
+   ],
+   "fix": "Make Logic the one spelling. Delete Rule's eq, ne, lt, le, gt, ge, between, in, and and or (types/query/rule.ts), with their RuleValue and ruleValue members, and move r.*'s evidence (Shaped<Comparison<Op>>) and RefinedEquality admission onto LogicApi, so a filter states one proof wherever it is written. Consumers and tests take a codemod from r.eq( to Logic.eq( and so on; r.not stays the rule's relational negation."
+  },
+  {
+   "n": 2,
+   "title": "Per-binding range generators are head-only Producers beside body CallSources; r.pack is a group fold typed as a Producer",
+   "location": "packages/engine/src/types/query/rule.ts :: ProducerAlone, Rule.range/intersection/difference/pack; packages/engine/src/check/checker.ts :: foldedOf",
+   "verdict": "OPEN",
+   "evidence": "The facts are true. check/checker.ts::foldedOf refuses as UnsupportedOperation both 'aggregate and range producer in one head' and 'one range producer per head', and types/query/rule.ts::ProducerAlone mirrors it. r.rest and r.splitLast (0..1 rows per binding) are body CallSources, while r.range and r.intersection (0..1) and r.difference (0..2) exist only in the head (query/build/terms.ts::producer, ::rangeFromEnds). No consumer or open-work item shows a need for two producers in one head, for a producer beside an aggregate, or for filtering on a constructed range. The 57 uses in test/ all stand alone, and none goes through an interior workaround.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/engine/src/types/query/rule.ts",
+    "packages/engine/src/query/build/terms.ts",
+    "packages/engine/src/check/checker.ts",
+    "packages/engine/src/ir/rel.ts"
+   ],
+   "options": "(A) Keep head producers. One Produce node and ProducedCard evidence; a law that needs two constructed ranges, or a filter on one, goes through r.interior or a derived relation. (B) Make range, intersection and difference body CallSources with 0..1 and 0..2 numberings, and make pack an aggregate. This deletes Producer, ProducerAlone and most of Produce, and lets constructed ranges compose with filters, negations and aggregates. It costs new call functions in the IR, lowering and checker (range construction, the empty-range filter, difference's two-row multirange split), plus pack under fold-key rules (range_agg). That is a Description format change, regenerated under migration bankruptcy."
+  },
+  {
+   "n": 3,
+   "title": "law(...) entries are dropped for a domain that types only a closed relation's field or a derived relation's query",
+   "location": "packages/engine/src/schema/law-entries.ts :: declaredEntriesOf",
+   "verdict": "PROVED",
+   "evidence": "Narrowed. The part that remains after round 2's repr-schema-model#b6, fixed in 18ddff10 (an ancestor of 88111d2d), which covered a domain at any depth of an ordinary relation's field and the unit seal. schema/law-entries.ts::declaredEntriesOf scans `values` with `ownedEntry(value, \"relation\")` and `continue`s on everything else. Ownership owns more domains than that: schema/own.ts::Owner#collectFields calls #ownDomain for every domain visitDeclaredFields meets in closedRelation entries too, and for queryUses(entry.desc.query).domains of derived relations. analysis/theory/theory.ts (line ~591) gives every owned domain a domain law (normalizer.domain), and its #declaredFor reads that law's entry only from owned.declared.domains. schema/relation.ts::closedRelation keeps the caller's field values (frozenCopy, a shallow copy), so law(e, domain(...)) typing only a closed.relation field is held in declaredTypes but never read, and its law silently takes derivedStatement. Refuted sub-claims: descriptorCopy (scalar/registry.ts) refuses g.int4 or plain g.str through statesLaw, so law(e, int4) throws. Unit seals were fixed in 18ddff10. The mutable/race denylist is only speculative about future kinds.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/schema/law-entries.ts",
+    "packages/engine/src/schema/own.ts",
+    "packages/engine/src/schema/schema.ts"
+   ],
+   "fix": "Read a domain's declared entry at the one place ownership owns the domain. #collectFields, which walks ordinary and closed relations' fields and derived relations' queries, takes each domain's entry with it. This deletes declaredEntriesOf's ordinary-relation-only domain scan and its visitNested copy of nestedFields, so no owned domain can have its author's entry unread. law-places.test gains a case for a domain on a closed relation's field."
+  },
+  {
+   "n": 4,
+   "title": "Three owners of which types have min/max disagree: date has the minMax capability but min/max refuse it at the type and at runtime",
+   "location": "packages/engine/src/types/query/rule.ts :: MinMaxSql; packages/engine/src/scalar/aggregate.ts :: minMaxCarriers, unaryOverload",
+   "verdict": "PROVED",
+   "evidence": "scalar/native.ts::nativeCapabilities.date lists \"minMax\" ('min and max (date_smaller, date_larger)'). scalar/aggregate.ts::minMaxCarriers omits \"date\", and unaryOverload refuses when `!minMaxCarriers.includes(c) || !caps.includes(\"minMax\")`, so r.max(dueDate) fails with 'PostgreSQL has no max over date', which is false. types/query/rule.ts::MinMaxSql = NumericSql | \"bool\" | \"text\" | \"code\" also omits date, and it omits \"inet\", which the runtime list admits (types refuse r.max over inet; runtime accepts it). So three hand lists disagree. Refuted sub-claim: bool is no contradiction. OrderedOperand refuses only an unordered roster (HasOrder), PostgreSQL orders bool, and unaryOverload lowers bool min/max to bool_and/bool_or by its own arm.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/scalar/aggregate.ts",
+    "packages/engine/src/types/query/rule.ts",
+    "packages/engine/src/scalar/native.ts"
+   ],
+   "fix": "Make the minMax capability in scalar/native.ts::nativeCapabilities the one owner. unaryOverload admits by the capability alone, which deletes minMaxCarriers, and MinMaxSql is derived at the type level from the same as-const table plus bool's own bool_and/bool_or arm. That deletes the hand-written union, and date gets min/max in both places."
+  },
+  {
+   "n": 5,
+   "title": "r.interior records every stage it creates on the shared rule context, so a stage no clause matches stays in the rule's Description",
+   "location": "packages/engine/src/query/build/rule.ts :: ruleValue.interior, ruleValue.find",
+   "verdict": "PROVED",
+   "evidence": "Narrowed to the mutation. query/build/rule.ts::ruleValue.interior does `ctx.interiors.push({ id: `i${ctx.interiors.length}`, ... })` on the RuleContext all branches of a callback share, and find copies `[...ctx.interiors]` into the RuleDesc. runRule's own JSDoc says that `r` is an immutable value. So an interior made and never matched, or made on a branch the callback did not return, stays in RuleDesc.interiors. It is still validated (check/description.ts::rule walks every interior arm), so it can refuse the rule, and it is part of the Description's identity, while check/checker.ts compiles interiors only by id lookup. Two callbacks that return the same rule can therefore describe it differently. Refuted sub-claims: single arm is not a gap, because a local union is a match of a Q.union query, which a rule may match. No correlation is by design ('reaches an inner stage only through Q.bind', finishRule). The attachment-in-interior runtime gap was not shown to reach a fault.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/query/build/rule.ts",
+    "packages/engine/src/query/build/scope.ts"
+   ],
+   "fix": "finishRule records the interior stages the rule's matches and negations reference (spellRule's interior callback), numbering them in first-use order as it numbers variables. This deletes RuleContext.interiors accumulation and creation-order ids, so an unreferenced stage cannot be expressed in a Description."
+  },
+  {
+   "n": 6,
+   "title": "A scalar parameter has two spellings, r.param and the free param, one ParamConstructor and one implementation",
+   "location": "packages/engine/src/types/query/rule.ts :: Rule.param; packages/engine/src/query/build/rule.ts :: param, scalarParam, ruleValue.param",
+   "verdict": "PROVED",
+   "evidence": "Narrowed. query/build/rule.ts exports `param: ParamConstructor` (re-exported by public/query.ts), and ruleValue.param uses the same scalarParam; the two differ only in the label. types/query/rule.ts::ParamConstructor documents that 'A rule's r.param and the free param ... make the same term'. The free form is needed outside any rule (a ChangeSet's deleteWhere), so r.param is the alias. Refuted sub-claims: RuleValue does not drift. It lists the same 37 members as Rule, and program/records.ts, query/build/key.ts and query/build/query.ts use it as the JavaScript view. FinishedValue's missing `heading` has no caller that needs it. Moving the CallSources into namespaces is a style preference with no defect.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/types/query/rule.ts",
+    "packages/engine/src/query/build/rule.ts",
+    "README.md",
+    "docs/reads-and-writes.md"
+   ],
+   "fix": "Delete Rule.param, RuleValue.param and ruleValue.param, so the free param is the one spelling, and codemod r.param( to param( in consumers, tests and docs."
+  },
+  {
+   "n": 7,
+   "title": "r.allen's mask is typed AllenMask | number, so any number type-checks and only the builder refuses an invalid mask",
+   "location": "packages/engine/src/types/query/rule.ts :: Rule.allen; packages/engine/src/allen/mask.ts :: AllenMask",
+   "verdict": "OPEN",
+   "evidence": "True. Rule.allen takes `M extends AllenMask | number`, and query/build/terms.ts::allen refuses non-integers, values below 1 and values above allenMaskMax at build. allen/mask.ts documents the choice: a bitwise OR of ALLEN members is a plain number in TypeScript, so the range is checked at run time. No proof is lost. EqualsStating needs exactly equals, which the branded ALLEN.equals keeps, and a combined mask is never an equality. An invalid mask fails closed at the builder.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/engine/src/types/query/rule.ts",
+    "packages/engine/src/allen/mask.ts",
+    "packages/engine/src/query/build/terms.ts",
+    "packages/engine/src/public/allen.ts"
+   ],
+   "options": "(A) Keep `ALLEN.a | ALLEN.b`. Masks read as bit flags, the Description stores the number, and an invalid mask is a build-time MalformedDescription rather than a type error. (B) A typed combinator (ALLEN.any(...) minting AllenMask<R1|R2>) or a list of relation names, with `| number` dropped from allen, complement and converse. Invalid masks then cannot be expressed and the relation set is exact in the types. It costs a public API change and a codemod of every `|` mask (test/support/fixtures/api/payroll.ts and 45 r.allen uses in test/), while the JavaScript boundary keeps its runtime check."
+  },
+  {
+   "n": 8,
+   "title": "Rule.series' JSDoc says `at` is of the ends' common type; it is an exact integer everywhere",
+   "location": "packages/engine/src/types/query/rule.ts :: Rule.series, SeriesFields",
+   "verdict": "PROVED",
+   "evidence": "Narrowed to the contradiction. Rule.series' JSDoc says '`at`, each integer, of the ends' common type'. SeriesFields is `{ at: ExactIntegerField }`, and query/build/call.ts::seriesRows documents and builds `at` as 'an exact integer'. Refuted sub-claims: r.ne/lt lack RefinedTerm by the engine's own rule, because scalar/compute/typing.ts::opposite admits a refined pair (equated) only for eq, where the equality proves both domains. EndpointSql = int4 | int8 | date, so r.range over a timestamptz is refused by its SQL type, not by NotInstant alone. r.in literal-only and pointIn's FirstTerm match Logic.in and the FirstTerm rule. The separator literal is checked by the builder.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/types/query/rule.ts"
+   ],
+   "fix": "Rule.series' JSDoc states `at` is an exact integer, as SeriesFields and seriesRows have it, deleting the claim of the ends' common type."
+  },
+  {
+   "n": 9,
+   "title": "A relation parameter has two Descriptions, param (a heading) and paramOf (a relation by name), told apart by a kind sniff",
+   "location": "packages/engine/src/types/query/rule.ts :: RuleRelation, ParamHeading, ParamRelationOf, ParamRelationAt; packages/engine/src/query/build/rule.ts :: isRelationHeading; packages/engine/src/query/build/state.ts :: relationParam",
+   "verdict": "PROVED",
+   "evidence": "query/build/state.ts::relationParam registers `{ kind: \"paramOf\", name, relation }` for a relation and `{ kind: \"param\", name, heading }` for a heading, and query/build/rule.ts::isRelationHeading picks the form by `value[\"kind\"] === \"relation\"`. Every consumer of the two treats them alike: analysis/theory/navigate.ts, query.ts, unit.ts, check/checker.ts::#paramSource (which resolves paramOf's heading by name, #relationHeading), program/workload/world.ts, schema/entry.ts and schema/walk.ts. write/frontend/compile.ts reads paramOf's relation only to list its fields. Return types are equal too: RuleRelation returns ParamSource<Name, C> for both, and the relation's identity N is used only by ParamRelationOf's membership check. Both forms admit the same field values, since scalar/registry.ts::registeredField describes a written (generated, drawn) field as its value type, 'a relation parameter's column's' among them, and ParamFields refuses instants in both. So paramOf is a second representation of a heading.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/types/query/rule.ts",
+    "packages/engine/src/query/build/rule.ts",
+    "packages/engine/src/query/build/state.ts",
+    "packages/engine/src/ir/desc.ts",
+    "packages/engine/src/check/checker.ts",
+    "packages/engine/src/analysis/theory/navigate.ts",
+    "packages/engine/src/analysis/theory/query.ts",
+    "packages/engine/src/analysis/theory/unit.ts",
+    "packages/engine/src/write/frontend/compile.ts",
+    "packages/engine/src/program/workload/world.ts",
+    "packages/engine/src/schema/entry.ts",
+    "packages/engine/src/schema/walk.ts",
+    "packages/engine/src/query/build/walk.ts",
+    "packages/engine/src/check/description.ts",
+    "packages/engine/src/check/recursion/factor.ts",
+    "packages/engine/src/query/build/query.ts"
+   ],
+   "fix": "Make a relation parameter a heading only: r.relation(name, heading), with R.heading for a relation, and one Description `param`. This deletes the paramOf SourceDesc arm and its switch arms, isRelationHeading, RelationHeading, ParamHeading, ParamRelationOf, ParamRelationAt and relationParam's relation branch. It is a format change regenerated under migration bankruptcy, and consumers get a codemod from r.relation(n, R) to r.relation(n, R.heading)."
+  },
+  {
+   "n": 10,
+   "title": "FoldKeyed demands a bound key for min and max, which are insensitive to repeats",
+   "location": "packages/engine/src/types/query/rule.ts :: FoldKeyed; packages/engine/src/check/checker.ts :: #foldInput; packages/engine/src/ir/rel.ts :: FoldInput",
+   "verdict": "OPEN",
+   "evidence": "True. core/refusals.ts::unkeyedAggregateRefusals covers min and max as well as count, sum and mean, and check/checker.ts::#foldInput refuses FoldOverProjection for any aggregate whose match binds no whole key. ir/rel.ts::FoldInput holds a key proof for every Group, which R02.factorizedFold's `repeats` reads. Fixtures add a dummy key binding for max, e.g. test/pg/laws/rule-cover.fixtures.ts:245 `r.match(Visit, { s, k, at }).find({ s, at: r.max(at) })`. min and max are idempotent over repeats, so the refusal is not semantically required for them. No settled decision covers it.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/engine/src/types/query/rule.ts",
+    "packages/engine/src/check/checker.ts",
+    "packages/engine/src/ir/rel.ts",
+    "packages/engine/src/core/refusals.ts"
+   ],
+   "options": "(A) Keep one keyed-fold invariant. Every Group carries a key proof, every fold rewrite and maintained aggregate reads one shape, and the cost is one extra key binding per unkeyed match for min and max. (B) Split FoldInput into a keyed arm (count, sum, mean) and a set arm (min, max, bool_and, bool_or), and enforce EveryMatchKeyed only for the keyed one. That deletes the dummy bindings, but every reader of FoldInput (factorizedFold's repeats, group lowering, stored derived aggregates' upkeep, monoid folds) must handle the set arm, and a head that mixes the two kinds still needs the key."
+  }
+ ]
+}

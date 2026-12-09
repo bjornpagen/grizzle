@@ -1,0 +1,112 @@
+{
+  "slice": "pub-served-login",
+  "status": "stop",
+  "usd": 1.66,
+  "findings": [
+    {
+      "n": 1,
+      "title": "The compile builds a runtime role (LayerRole) and hydrates closures that loadServed builds again",
+      "location": "packages/grizzle/src/adapter/served/login.ts :: LayerRole, layerRole; packages/grizzle/src/adapter/served/load.ts :: loadServed",
+      "verdict": "PROVED",
+      "evidence": "Duplicate of round 2 dup-served#11 (B1, PROVED, not landed: no dup-served entry in research/agent-raw/neon-r2/landings.json). It still stands at origin/main 8d2f26b6: login.ts layerRole builds a RoleContext with a compile closure, installationWitness, bind, clock, resolve and borrows, then compileRoleWorkload projects runtime forms (forms.ts runtimeEntry via installedEntry, readFormOf, pageRuntimeOver), while load.ts loadServed hydrates the same programs again from the ServedFile (loadedEntry, loadWrite, readBacks, paramCodecs). Ad-hoc callers of the compile-side runtime are test/bench only (bench/write/support/writes.ts, test/support/served-db.ts, test/support/oracle/write/run.ts via forms.ts compiledWrite). Neon's divergence sub-points are symptoms of the same split.",
+      "disposition": "Land",
+      "files": ["packages/grizzle/src/adapter/served/login.ts", "packages/grizzle/src/adapter/served/forms.ts", "packages/grizzle/src/adapter/served/load.ts", "packages/grizzle/src/adapter/served/project.ts"],
+      "fix": "As dup-served#11: project the served file from the compile's static outputs only and hydrate once through loadServed (the in-process compileServed path already reloads the file), deleting LayerRole's runtime fields and layerVariants' binding; the ad-hoc test/bench write path compiles to a ServedChange and loads it the same way."
+    },
+    {
+      "n": 2,
+      "title": "DecoderOf/LiveOf may disagree with ServedLive for answered and clocked reads",
+      "location": "packages/grizzle/src/adapter/served/served.ts :: decoderOf; packages/grizzle/src/adapter/types/layer.ts :: ReadsOf, LiveOf, DecoderOf",
+      "verdict": "DISPROVED",
+      "evidence": "Duplicate of round 2 dup-served#14 (DISPROVED). types/layer.ts WorkloadReads counts a member as a live read only where ShapeOf is \"list\"; engine live/program.ts ShapeOf maps Answered<R> to \"answeredList\" and ShapeOfProgram maps Clocked<P> to ShapeOf<Answered<P>> (\"a clocked read's is an answered one's\"), and ShapeOfRead's clocked arm goes through ClockedShapeOf the same way. The engine side (program/workload/compile.ts servesRead, footprints.size > 0) plans no live program for answered or clocked reads (compile.ts:181,197). Both sides decide by the same predicate.",
+      "disposition": "Drop",
+      "files": ["packages/grizzle/src/adapter/types/layer.ts", "packages/engine/src/live/program.ts"]
+    },
+    {
+      "n": 3,
+      "title": "roleNameOf rejects ServedRole, reads its input unvalidated, and IAM callers duplicate the prefix",
+      "location": "packages/grizzle/src/adapter/served/served.ts :: roleNameOf, stemmed, servedRole",
+      "verdict": "DISPROVED",
+      "evidence": "Sub-point 2's installation part is fixed by 0f29865f: roleNameOf now takes a parsed RoleSpace (served.ts roleSpace), with no `{}` RoleInstallation and no rolePrefix read. Sub-point 1: no caller needs a role's name from a served token. Every roleNameOf of a role in the repo names an authoring role value (test/pg/cli/role-prefix.fixtures.ts:123, test/pg/migrate/adoption.test.ts:76, among others). A served Db enters its role through the layer's prologue (pool/served.ts installedLogin), not through a consumer's SET ROLE. Sub-point 2's validation part: stemmed reads a typed handle, and a forged one only yields a name the caller chose, with nothing trusted behind it (the layer reads its file through the servedLoginRead registry). Sub-point 3 (handing the resolved role to password) proposes an API with no defect behind it. Speculative surface.",
+      "disposition": "Drop",
+      "files": ["packages/grizzle/src/adapter/served/served.ts"]
+    },
+    {
+      "n": 4,
+      "title": "LoadedLogin holds role stems and installed PostgreSQL roles under one type",
+      "location": "packages/grizzle/src/adapter/served/load.ts :: LoadedLogin, LoadedRole, loadServed; packages/grizzle/src/adapter/pool/served.ts :: installedLogin",
+      "verdict": "PROVED",
+      "evidence": "Duplicate of round 2 dup-served#15 (B5, PROVED, not landed). At origin/main, load.ts loadServed returns `role: file.role` and each LoadedRole.installed copied from the file's stems (LoadedRole `readonly installed: string`, LoadedLogin `readonly role: string`). pool/served.ts installedLogin(config, login: LoadedLogin): Result<LoadedLogin, SettingFault> overwrites both with connectionRole's prefixed names, and makeServedSessions calls it right after loadServed. The unprefixed and the prefixed login share one type.",
+      "disposition": "Land",
+      "files": ["packages/grizzle/src/adapter/served/load.ts", "packages/grizzle/src/adapter/pool/served.ts"],
+      "fix": "Pass the parsed RoleSpace into loadServed so LoadedLogin is built once with installed role names. This deletes installedLogin's LoadedLogin-to-LoadedLogin rewrite, and the file's fields keep the stem name (as ServedLive.stem does)."
+    },
+    {
+      "n": 5,
+      "title": "Three handle-trust mechanisms; mutable ServedFile exposed on ServedLogin; ServedRole forgeable",
+      "location": "packages/grizzle/src/adapter/served/served.ts :: served, servedRole, servedDecoder; packages/grizzle/src/adapter/pool/served.ts :: readServedRole",
+      "verdict": "DISPROVED",
+      "evidence": "The handles carry different amounts of trust, so they get different reads. ServedLogin carries a file the layer trusts, so served.ts registers it (servedLoginReads WeakMap, round 2 dup-served#13's fix) and the layer reads it only through servedLoginRead. ServedRole and DecoderLogin carry only names. Round 2 dup-served#13 already judged readServedRole's forgery harmless: a forged {base, login, role} only names a layer that heldRole then looks up among the provided ones. `file` is read publicly by design (public/records.ts:49, http/handler.ts:249, http/routes.ts:72), and ServedFile's types are Readonly throughout. A consumer mutating it is misuse, not a defect. readCaller over a four-key token at Db.open costs nothing measurable.",
+      "disposition": "Drop",
+      "files": ["packages/grizzle/src/adapter/served/served.ts", "packages/grizzle/src/adapter/pool/served.ts"]
+    },
+    {
+      "n": 6,
+      "title": "Empty roles refused as a login mismatch; tautological isServedRoles predicate",
+      "location": "packages/grizzle/src/adapter/served/served.ts :: served, isServedRoles; packages/grizzle/src/adapter/served/load.ts :: loadServed",
+      "verdict": "PROVED",
+      "evidence": "Duplicate of round 2 dup-served#16 (B6, PROVED, not landed). At origin/main, load.ts:453 runs `if (!Arr.isReadonlyArrayNonEmpty(roles)) return ServedLoginRefused({ login: name, file: file.login })` after the `file.login !== name` check at :435, so the logins match there. ServedFile.roles is a ReadonlyArray. served.ts isServedRoles<L> checks the record built two lines above from the same names, proves nothing of L, and defects on duplicate role names in the file. Neon's extra sub-point, that served() leaves login/name unchecked, is by design: the generated module pairs file and name, `grizzle check` holds them, and the layer refuses a mismatch (ServedLoginRefused, documented in served.ts's header). It is not part of the defect.",
+      "disposition": "Land",
+      "files": ["packages/engine/src/served/json.ts", "packages/engine/src/served/forms.ts", "packages/grizzle/src/adapter/served/served.ts", "packages/grizzle/src/adapter/served/load.ts"],
+      "fix": "As dup-served#16: decode ServedFile.roles at the served file's frame as a nonempty list of unique names (MalformedArtifact otherwise). This deletes loadServed's empty check and its wrong ServedLoginRefused, and replaces isServedRoles with the trusted door decoderOf already uses."
+    },
+    {
+      "n": 7,
+      "title": "WorkloadRefused places login-level refusals as a role; UninstalledIndex thrown through Result-typed page functions",
+      "location": "packages/grizzle/src/adapter/served/login.ts :: WorkloadRefused, loginChangesOver, loginRoles; packages/grizzle/src/adapter/served/forms.ts :: compiledPageTemplateFor, readFormOf",
+      "verdict": "PROVED",
+      "evidence": "Sub-points 1 and 3 duplicate round 2 dup-served#12 (B2), #2 (A2) and #18 (B8), all PROVED and none landed. At origin/main, login.ts:605-606 maps the login's borrow refusal to `{ role: login.desc.name, program: undefined }`, and :736 does the same through changeRefused. forms.ts compiledPageTemplateFor (Result<..., CompileError>) calls pageRuntimeOver -> pageAdvice with no catchRefusal, so a thrown Refusal (engine deploy/snapshot/served.ts snapshotResolver) escapes its Result. Sub-point 2 (TS4023) is wrong: a non-exported local class is kept in the emitted .d.ts, and packages/grizzle/tsconfig.json emits declarations (emitDeclarationOnly) under a green `pnpm types`.",
+      "disposition": "Land",
+      "files": ["packages/grizzle/src/adapter/served/login.ts", "packages/grizzle/src/adapter/served/forms.ts", "packages/grizzle/src/adapter/served/compile.ts", "packages/engine/src/deploy/snapshot/served.ts", "packages/engine/src/program/served.ts"],
+      "fix": "As dup-served#12/#18: WorkloadRefused (and ChangeRefused, ServedRefusal) carry one place union, login | role | program, set at each refusal site, which deletes compile.ts atRole's reconstruction. IndexResolver.index returns Result<..., UninstalledIndex> through read, page and write advice, which deletes the shell's catchRefusal wraps."
+    },
+    {
+      "n": 8,
+      "title": "WriteEntry is minted by two functions in two modules, one of them over unproved parts",
+      "location": "packages/grizzle/src/adapter/served/load.ts :: loadedEntry; packages/grizzle/src/adapter/apply/compile.ts :: WriteEntry, installedEntry",
+      "verdict": "PROVED",
+      "evidence": "apply/compile.ts declares WriteEntry's installedBrand and documents \"Two doors mint it: installedEntry ... and served/load.ts loadedEntry\". CONTRIBUTING.md:357 says \"Brands are type-only and unchecked, each minted by one function\", and the representation-first skill's Move 4 says a brand is minted only in its declaring module. load.ts:286 `loadedEntry = (parts: WriteEntryParts): WriteEntry => nominal<...>()(parts)` is exported and takes bare parts, with no proof. Its one production caller is loadChange (load.ts:301). test/support/programs/executor.ts re-exports it, and test/types/executor/boundary.ts mints entries from arbitrary parts with it. installedEntry, by contrast, takes a ServableEntry<InstalledSource> proof.",
+      "disposition": "Land",
+      "files": ["packages/grizzle/src/adapter/apply/compile.ts", "packages/grizzle/src/adapter/served/load.ts", "packages/grizzle/src/adapter/served/forms.ts", "test/support/programs/executor.ts", "test/types/executor/boundary.ts"],
+      "fix": "Declare WriteEntry in a runtime-safe module with one mint whose argument is its proof (a compiled ServableEntry<InstalledSource> or a loaded ServedChange). This deletes loadedEntry's proofless door over WriteEntryParts and its test re-export. Once #1 lands, only the loaded arm is left."
+    },
+    {
+      "n": 9,
+      "title": "DbLayer<R> omits the login, so a wrong login's layer satisfies Db.open statically",
+      "location": "packages/grizzle/src/adapter/pool/served.ts :: sessionsKey, heldRole, servedSessions; packages/grizzle/src/adapter/types/layer.ts :: DbLayerService, ServedRole",
+      "verdict": "DISPROVED",
+      "evidence": "The finding's scenario, Web and Worker both serving role Member, is refused by construction. Engine schema/world.ts:742 says \"Every role is in exactly one login, which the builder records (loginOfRole)\", login(...) refuses otherwise (LoginRefused, docs/access.md:28-31), and docs/access.md:409 lists \"a role in two logins\" as not offered. Role and login names are unique across an installation (docs/multi-schema-design.md:312, cli/installations.ts:318). R is Role<Base, Name, ...> with its name literal, so the roles of one installation have distinct types, and DbLayerService<R> provided by another login cannot type-check Db.open of this login's role. The one leftover is two installations of one base holding same-named, same-shaped roles in differently named logins in one process. That is a corner no consumer has, not the stated defect.",
+      "disposition": "Drop",
+      "files": ["packages/grizzle/src/adapter/types/layer.ts", "packages/engine/src/schema/world.ts"]
+    },
+    {
+      "n": 10,
+      "title": "LoginInput.stated test hatch, description-only LoginInput, builtLogin swallowing parse errors",
+      "location": "packages/grizzle/src/adapter/served/login.ts :: LoginInput, BuiltLogin, builtLogin",
+      "verdict": "DISPROVED",
+      "evidence": "`stated` is the plan's one input of extra served types, and production reads it: cli/generate.ts:506 `servedTogether([programs.params, ...logins.map(l => l.login.stated)])`. Its one non-empty writer, the oracle (test/support/oracle/install/drafted.ts:41), is documented, because the oracle's query is a checked DAG no workload holds. Moving it to a plan argument would relocate the parameter and change nothing. The description-only LoginInput serves the descriptions-driven plan (test/support/generate-draft.ts describedPlan), with no defect named. builtLogin's undefined on parse failure is unreachable: engine program/input.ts parseBuiltSchema and parseRole fail only where ownedEntry finds no built value, and ownedEntry(value, \"login\") already proved the value is login(...)'s, which admitted its base and roles. No malformed login is hidden.",
+      "disposition": "Drop",
+      "files": ["packages/grizzle/src/adapter/served/login.ts", "packages/grizzle/src/cli/generate.ts"]
+    },
+    {
+      "n": 11,
+      "title": "DbConfig verify is an optional public property silently accepted where no role reads a token; stale docs",
+      "location": "packages/grizzle/src/adapter/types/layer.ts :: VerifyOf, DbConfigShape; packages/grizzle/src/adapter/pool/served.ts :: ownSettings, makeServedSessions",
+      "verdict": "PROVED",
+      "evidence": "types/layer.ts VerifyOf<L> = LoginReadsToken<L> extends true ? { readonly verify: Verify } : { readonly verify?: Verify }. That is an optional property on DbConfigShape, a public input of DbLayer.make, against CONTRIBUTING.md:362 (\"A public input has no optional property either ... absence is a variant the type names\"). pool/served.ts ownSettings stores { kind: \"verify\" } whenever one is passed, and makeServedSessions refuses only the missing case (a role whose context.source.kind === \"token\"), so a verify for a login with no token context is silently kept and never used. The docs describe the rule loosely: the pool/served.ts header says \"declares a context\" and layer.ts:257 says \"reads a context\", where the type (engine types/schema/world.ts LoginReadsToken, \"declares a token's context\") and the runtime both key on token-sourced contexts. ownSettings' JSDoc still says the login's names are \"read once off its copy\", but it reads the servedLoginRead registry. Sub-point 3's double-read claim is wrong: connection/config.ts typedSettings leaves login and verify out of readCaller's copy on purpose, so each is read once in ownSettings. The pool's double read was round 2 bnd-shell-inputs#2, fixed edfc8286.",
+      "disposition": "Land",
+      "files": ["packages/grizzle/src/adapter/types/layer.ts", "packages/grizzle/src/adapter/pool/served.ts"],
+      "fix": "VerifyOf's token-free arm takes no verify key at all, and ownSettings refuses a verify passed for a login no role of which reads a token's context (DbConfigRefused), which deletes the optional property and the dead TokenCheck verify arm for such logins. The header and VerifyOf JSDoc say \"a token's context\", and ownSettings' stale copy sentence is cut."
+    }
+  ]
+}

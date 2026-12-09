@@ -1,0 +1,190 @@
+{
+ "slice": "pub-client-http",
+ "status": "partial",
+ "usd": 1.01,
+ "cost_note": "$1.01 reported (split-b $1.01; the first call and split-a ended empty with no usage event, billed but unreported)",
+ "checked_at": "origin/main 854df8cc",
+ "findings": [
+  {
+   "n": "1",
+   "title": "Server frames hand-encode the engine's events table; answeredList framed as list",
+   "location": "packages/grizzle/src/http/events.ts :: SlotEncoders, listFrame, writeFrame, refusedFrames; packages/grizzle/src/http/handler.ts :: framed",
+   "verdict": "PROVED",
+   "evidence": "http/events.ts re-declares SlotEncoders verbatim from engine live/codec.ts:911 (unexported there) and encodes each event by hand switches; PayloadJson erases members to WireJson and EventSlotValues<unknown,unknown,CallError> types row and outcome as unknown, so row: slots.outcome(event.row) and after: slots.after(event.key) typecheck. The client decodes generically by descriptor.payload (client/call.ts framesOf). framed sends AnsweredListEvent through listFrame: FrameOf<'list'>.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/live/codec.ts",
+    "packages/engine/src/plan/runtime.ts",
+    "packages/grizzle/src/http/events.ts",
+    "packages/grizzle/src/http/handler.ts"
+   ],
+   "fix": "Export from engine live/codec.ts one eventFrame(shape, slots) that walks events[shape][event._tag].payload and encodes each member by slots[slot] (mirroring slotDecoders), typed FrameOf<S>, plus SlotEncoders; framed calls it per calls.shape; delete listFrame, writeFrame and the local SlotEncoders/FrameOf."
+  },
+  {
+   "n": "2",
+   "title": "httpAnswers' progress probes run on every production request",
+   "location": "packages/grizzle/src/http/handler.ts :: httpAnswers, AnswerProgress, answerProgress, httpHandler",
+   "verdict": "OPEN",
+   "evidence": "httpHandler is answer(request).response, discarding written/pending; per request answerProgress allocates and completes a Deferred on every pull and adds a Stream.mapArray. Only tests read the probes (test/pg/http/stream.test.ts, test/unit/http/routes.test.ts, test/unit/adapter/services.test.ts). Round-2 dup-wire-contract #11 explicitly left this cost unjudged; no repo rule decides it.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/grizzle/src/http/handler.ts"
+   ],
+   "options": "(a) Keep: tests observe the exact composition production runs, at an O(1) per-pull cost (small allocations, negligible beside a database round trip). (b) httpHandler streams answerEvents with no progress and the probes live in an internal builder tests use: production pays nothing, but the tests then exercise a composition production does not run, and the builder takes a progress parameter that exists for tests alone."
+  },
+  {
+   "n": "3a",
+   "title": "One handler-wide attest across every login and role",
+   "location": "packages/grizzle/src/http/handler.ts :: Attest, RoleAttesting, openingAttested, openingOf",
+   "verdict": "OPEN",
+   "evidence": "Forced over-attestation is false: AttestedRecord (engine types/schema/world.ts:609) makes every context key optional. A collision needs two bases served by one handler declaring one context name. The names superset check and own filter are the merged design's cost; claims.ts attestedFacts then checks the filtered record again.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/grizzle/src/http/handler.ts"
+   ],
+   "options": "(a) Keep one attest per handler: one callback, usually one header shared by all roles; costs the superset check, the own filter, and one value for same-named contexts of two bases. (b) Per-login or per-role attesters (or attest given the matched route): each returns its role's facts, attestedFacts the one validator, deleting names/own; costs a larger config and duplicated callbacks where roles share an attestation."
+  },
+  {
+   "n": "3b",
+   "title": "A throwing attest is reported as the first context's fact being no object",
+   "location": "packages/grizzle/src/http/handler.ts :: openingAttested",
+   "verdict": "PROVED",
+   "evidence": "openingAttested runs attesting.attest(request) inside readHost(answerRefused, ...) with answerRefused = AttestationRefused{context: headNonEmpty(own), fault: notAnObject}; readHost (adapter/engine.ts:63) is Result.try({try, catch: () => fault}), so a throw loses its value and reads 'the attested fact of context X is no object'; a non-record answer is blamed on X too. The verify door keeps its throw as TokenRefused({cause}) (db/served.ts verified).",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/http/handler.ts",
+    "packages/grizzle/src/adapter/errors/failures.ts",
+    "packages/grizzle/src/adapter/live/call-error.ts"
+   ],
+   "fix": "Give the attester's answer its own reason class apart from per-context AttestationRefused (threw with cause, or notARecord; no context), caught by its own Result.try wrapping the thrown value; delete the borrowed first-context answerRefused."
+  },
+  {
+   "n": "4a",
+   "title": "Two logins of one name are refused only when they share a route",
+   "location": "packages/grizzle/src/http/routes.ts :: routeTable, httpRoutes; packages/grizzle/src/http/handler.ts :: HttpConfigRefused",
+   "verdict": "PROVED",
+   "evidence": "routeTable refuses only table.has(line) per member, so two logins named web over different bases with disjoint roles (or memberless roles) are merged under /web/..., each held by its own base (servedRoles heldRole {base, login, role}); httpRoutes' JSDoc, HttpConfigFault and HttpConfigRefused's message say two logins of one name are refused.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/http/handler.ts",
+    "packages/grizzle/src/http/routes.ts"
+   ],
+   "fix": "Refuse a repeated login name when the config's logins are read (and in httpRoutes by the same check), so request lines are distinct by construction; delete routeTable's per-line check and Result and HttpConfigFault's route arm."
+  },
+  {
+   "n": "4b",
+   "title": "Composing httpHandler in a host router: 200 for unserved, string-keyed httpRoutes, no mount prefix",
+   "location": "packages/grizzle/src/http/handler.ts :: answerEvents; packages/grizzle/src/http/routes.ts :: httpRoutes",
+   "verdict": "OPEN",
+   "evidence": "Confirmed as documented design: every request is answered 200 SSE, RouteUnserved included; httpRoutes returns Map<'POST /l/r/p', HttpRoute>; requestLine/routePath are not public in ./http; metis rewrites /api/ops/... through apiCallOf (nextjs-app/src/server/ops.ts opsAnswer). The 'httpRoutes takes another input than httpHandler' part is wrong: ServedLogin (adapter/types/layer.ts:322) holds name and file, so it passes as is.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/grizzle/src/http/handler.ts",
+    "packages/grizzle/src/http/routes.ts",
+    "packages/grizzle/src/http/index.ts"
+   ],
+   "options": "(a) Keep: one wire contract where every answer, refusals included, is the SSE body and the host pre-routes (httpRoutes) or rewrites paths; costs consumer glue such as metis's apiCallOf. (b) A composable boundary: a mount prefix input and an unserved request returned to the host (Option<Response> or a 404), with routes as structured {method, path, route}; costs a second answer form beside the SSE refusal and a new required input."
+  },
+  {
+   "n": "5",
+   "title": "The body is read whole, unbounded, before the token is verified",
+   "location": "packages/grizzle/src/http/request.ts :: bodyJson; packages/grizzle/src/http/handler.ts :: routeCall",
+   "verdict": "OPEN",
+   "evidence": "routeCall order: wireNamed, authorizationToken (syntax), openingToken, openingAttested, bodyJson (request.arrayBuffer(), no cap), then servedContext (verify). servedContext acquires nothing (db/served.ts:172), so the order is free.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/grizzle/src/http/handler.ts",
+    "packages/grizzle/src/http/request.ts"
+   ],
+   "options": "Order: (a) verify first protects memory and parsing from unauthenticated bodies but spends a possibly networked verify (metis: Clerk) on malformed calls; (b) body first, as now, the reverse. Cap: (a) a required maxBodyBytes in HttpConfig with a streaming reader and a typed input refusal, the caller's number per the bound rule; (b) no cap in grizzle, the host's platform limit standing (Vercel's), a Node host bounding it itself."
+  },
+  {
+   "n": "6a",
+   "title": "A non-Bearer Authorization header is refused on a role that reads no token",
+   "location": "packages/grizzle/src/http/request.ts :: authorizationToken; packages/grizzle/src/http/handler.ts :: routeCall",
+   "verdict": "OPEN",
+   "evidence": "authorizationToken runs before readsToken matters, so Authorization: Basic on a public role is TokenUnreadable (tokenRefused). Round-2 dup-wire-contract #6 judged verifying a given Bearer token on such a role a fail-closed choice, not a defect; the client sends a token only to roles that read one (ffaf229f). A proxy's Basic header is the case left open.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/grizzle/src/http/request.ts",
+    "packages/grizzle/src/http/handler.ts"
+   ],
+   "options": "(a) Keep: any unreadable Authorization is refused everywhere, fail closed, one rule; costs a deployment behind Basic auth its public roles. (b) Read Authorization only for roles that read a token: public roles ignore the header (a bad Bearer included, reversing round 2's fail-closed reading for them), matching the document's security: []."
+  },
+  {
+   "n": "6b",
+   "title": "Whether a role reads a token is derived in four places; its requirement is checked by the HTTP door alone",
+   "location": "packages/grizzle/src/http/handler.ts :: ServedRole.readsToken, openingOf, openingToken",
+   "verdict": "PROVED",
+   "evidence": "context.source.kind === 'token' over a role's contexts is computed at http/handler.ts:564, adapter/pool/served.ts:331 (makeServedSessions) and packages/openapi/src/openapi.ts:259 (readsContext), and filtered by claims.ts:305; the boolean readsToken sits beside the attesting union. TokenAbsent is refused only in handler.ts openingToken; servedContext/Opening take Option<Token> for every role, and Db.open's doc says a Db opened without a token 'has no context facts'.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/served/load.ts",
+    "packages/grizzle/src/adapter/db/served.ts",
+    "packages/grizzle/src/adapter/pool/served.ts",
+    "packages/grizzle/src/http/handler.ts",
+    "packages/openapi/src/openapi.ts"
+   ],
+   "fix": "Derive the role's credential once at load as a union on the loaded role, type the Opening's token by it and refuse a missing token in servedContext so Db.open and HTTP agree; delete openingToken, readsToken and the recomputations in pool/served.ts and openapi.ts (one shared helper over the served form)."
+  },
+  {
+   "n": "7a",
+   "title": "node:http2 requests lose :authority: no Host reaches the handler",
+   "location": "packages/grizzle/src/http/node.ts :: fetchHeaders",
+   "verdict": "PROVED",
+   "evidence": "Probe (node http2 compat): rawHeaders [':method','POST',':path','/a/b/c',':authority','localhost:46597',':scheme','http'], no host; fetchHeaders drops every ':' name and the URL origin is the fixed http://grizzle.invalid, so attest/wrappers see Host over HTTP/1.1 and none over HTTP/2; the JSDoc's 'as its method and URL' is false for :authority (RFC 9113 8.3.1: Host from :authority).",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/http/node.ts"
+   ],
+   "fix": "fetchHeaders reads the pseudo-headers into the Request's own fields, :authority as host where none is given, the URL origin staying the placeholder so routing never reads an authority; correct the JSDoc."
+  },
+  {
+   "n": "7b",
+   "title": "No graceful shutdown of open SSE streams",
+   "location": "packages/grizzle/src/http/node.ts :: nodeListener",
+   "verdict": "DISPROVED",
+   "evidence": "nodeListener aborts the request's signal and interrupts its answer on the response's close, which Node's server.closeAllConnections() fires; releasing the DbLayer ends a live read with unavailable/layerReleased (engine live/events.ts unavailableCauses). Shutdown is reachable without a grizzle handle.",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": "7c",
+   "title": "Absolute-form targets dropped, synchronous write throws escape the destroy, Set-Cookie collapsed",
+   "location": "packages/grizzle/src/http/node.ts :: originForm, writeAnswer",
+   "verdict": "PROVED",
+   "evidence": "(i) Probe: Node gives req.url 'http://other.example/a/b/c' for absolute-form; originForm is none and the connection is destroyed with no answer; RFC 9112 3.2.2 'a server MUST accept the absolute-form in requests' (test/unit/http/node-target.test.ts pins the destroy, a7ece672's choice). (ii) Probe: Fetch admits header value 'a\\u0001b' and node writeHead throws ERR_INVALID_CHAR synchronously; in writeAnswer's Effect.gen that is a defect Effect.catch does not reach, so response.destroy() never runs; nodeListener takes any HttpHandler. (iii) Probe: Object.fromEntries(headers.entries()) keeps only the last Set-Cookie. bodyOf's eager iterator not established as a defect.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/http/node.ts",
+    "test/unit/http/node-target.test.ts"
+   ],
+   "fix": "Read the request target per RFC 9112 3.2 (absolute-form as its path and query, authority never routed; other forms still none), run writeHead/write/end through Effect.try into Unanswered so every throw destroys, and type NodeResponse.writeHead's headers string | ReadonlyArray<string> with set-cookie from getSetCookie()."
+  },
+  {
+   "n": "8",
+   "title": "HttpConfigRefused's reason is a plain {kind} union",
+   "location": "packages/grizzle/src/http/handler.ts :: HttpConfigFault, HttpConfigRefused",
+   "verdict": "PROVED",
+   "evidence": "HttpConfigFault is {kind:'setting',fault} | {kind:'layer',error} | {kind:'route',route} and HttpConfigRefused.message switches on reason.kind, both public via ./http; CONTRIBUTING.md Code rules (Effect) require a union of Data.TaggedError reason classes each rendering its own message so catchReason/catchReasons/unwrapReason reach every case. Leak part DISPROVED: SettingFault and OpenError are public (adapter/public/errors.ts); AttestingConfig/UnattestedConfig appear only inside the exported HttpConfig alias.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/http/handler.ts",
+    "packages/grizzle/src/http/index.ts"
+   ],
+   "fix": "Replace HttpConfigFault with Data.TaggedError reason classes (setting refused, role outside the layers, and after 4a a repeated login), each with its own message, exported from http/index.ts; delete HttpConfigRefused's switch."
+  },
+  {
+   "n": "9",
+   "title": "No observability seam: refusals are 200 SSE and emit no span, log or metric",
+   "location": "packages/grizzle/src/http/handler.ts :: httpHandler, answerEvents",
+   "verdict": "OPEN",
+   "evidence": "Door and open refusals are only serialized into frames; ownServices (adapter/services.ts) omits only Tracer.ParentSpan, so the caller's Tracer, Logger and Metric services reach request work.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/grizzle/src/http/handler.ts"
+   ],
+   "options": "(a) A per-request span or annotation inside the handler recording the route (or RouteUnserved) and any CallError's tag; costs a span/field vocabulary grizzle commits to. (b) A required outcome-observer input in HttpConfig; costs a new input every consumer states. (c) Leave it to the host; costs parsing its own SSE body to see a refusal."
+  }
+ ]
+}

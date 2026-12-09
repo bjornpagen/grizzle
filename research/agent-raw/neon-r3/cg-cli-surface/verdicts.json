@@ -1,0 +1,26 @@
+{
+	"slice": "cg-cli-surface",
+	"status": "error",
+	"usd": 1.14,
+	"note": "First call's stream ended without finish_reason after 1,620 chars (partial, inside finding 1); retry-1 ended length with no text, no cost reported. One finding only.",
+	"findings": [
+		{
+			"n": 1,
+			"title": "A boolean is refused or handled in another form by where it appears and how many times it repeats",
+			"location": "packages/cli-generator/src/emit/cli.ts :: parameterEntry, argumentHead, positionalEntry, bodyEntry; packages/cli-generator/src/names/plan.ts :: draftBody",
+			"verdict": "PROVED",
+			"evidence": "origin/main 854df8cce1. parameterEntry refuses a required boolean parameter with UnsupportedFlag, dropping the whole operation; argumentHead returns none for Boolean, so positionalEntry refuses a boolean path parameter with UnsupportedParameter (kept by test/emit/refusals.test.ts); the JSDoc says 'no call-expression form today', yet Effect 4.1.4 has Argument.Literals('true','false') and Flag.optional plus a presence check. A repeated body boolean (flatten.ts kind boolean, repeated true) is emitted Flag.Boolean | Flag.atLeast(0); Effect's CommandSpec toFlag gives it the negation no-<name>, but plan.ts draftBody reserves no-<name> only when !repeated, so that negation escapes the collision check. Refuted: a repeated boolean parameter or part header, since parameterInput makes an array of booleans String repeated and inputRepeats is false for Boolean. That leaves two forms for one array of booleans (repeated text in a parameter, a repeated negatable flag in a body). No duplicate in round 1 or round 2.",
+			"disposition": "Land",
+			"files": [
+				"packages/cli-generator/src/emit/cli.ts",
+				"packages/cli-generator/src/names/plan.ts",
+				"packages/cli-generator/src/names/parameter-input.ts",
+				"packages/cli-generator/src/names/flatten.ts",
+				"packages/cli-generator/src/emit/help.ts",
+				"packages/cli-generator/src/emit/reasons.ts",
+				"packages/cli-generator/test/emit/refusals.test.ts"
+			],
+			"fix": "Decide a boolean's CLI form once from its cardinality: a single value is an always-optional negatable flag, required ones checked at handling; a positional is Argument.Literals('true','false') mapped to a boolean; an array is one repeated form, the same in a parameter and a body, its negation reserved by the plan. This deletes the required-boolean UnsupportedFlag branch, argumentHead's Boolean refusal with its refusal-test family, and draftBody's !repeated special case."
+		}
+	]
+}

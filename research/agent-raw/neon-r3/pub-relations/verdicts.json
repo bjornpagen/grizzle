@@ -1,0 +1,7 @@
+{
+	"slice": "pub-relations",
+	"status": "exhausted",
+	"usd": 0.0,
+	"note": "3 attempts (first, split-a, split-b), each length with 0 chars; the gateway reported no costInUSD for them",
+	"findings": []
+}

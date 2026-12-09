@@ -1,0 +1,165 @@
+{
+ "slice": "pub-errors-runtime",
+ "status": "stop",
+ "usd": 1.04,
+ "findings": [
+  {
+   "n": 1,
+   "title": "ApplyError's commit-certainty partition hidden by DriverFailure(rollback) and UnreadableAnswer",
+   "location": "packages/grizzle/src/adapter/errors/execution.ts :: TransportFailure, ExecutionFailure",
+   "verdict": "DISPROVED",
+   "disposition": "Drop",
+   "files": [],
+   "evidence": "Duplicate of round 2 repr-errors#2, whose sub-claims were judged not to hold, and that is still true at origin/main 9074d9de. wire/batch.ts failureAt builds DriverFailure({operation:'rollback'}) only at the end position when the flight does not commit (the `commits` branch returns CommitRefused). No COMMIT was sent and the session is retired, so TransportFailure's 'changed nothing' is true. UnreadableAnswer carries its fate as data. apply/run.ts readBackRows does build ExecutionFailure(UnreadableAnswer{fate}) after COMMIT, but the fate stays readable, and live/call-error.ts applyReading reads it as `failed` (engine live/events.ts callErrors failed: retry never), so it cannot cause a duplicate write. The false 'end is unknown' wording of the refused ROLLBACK is judged under #8 and #10."
+  },
+  {
+   "n": 2,
+   "title": "TLS handshake failures with a system errno are classified as TlsRefused, then reclassified in call-error.ts through node:os",
+   "location": "packages/grizzle/src/adapter/wire/session.ts :: connectRefusalOf; packages/grizzle/src/adapter/live/call-error.ts :: tlsCallError, systemErrors",
+   "verdict": "PROVED",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/wire/session.ts",
+    "packages/grizzle/src/adapter/errors/failures.ts",
+    "packages/grizzle/src/adapter/live/call-error.ts"
+   ],
+   "evidence": "Holds in narrowed form. wire/session.ts connectRefusalOf turns any error the TLS upgrade raised (handshakes.has(error)) with a string code into TlsRefused{kind:'handshake', code}, whatever the code is, ECONNRESET and ETIMEDOUT included. failures.ts tlsFaultText then says 'TLS did not verify (ETIMEDOUT)'. live/call-error.ts imports node:os constants.errno (systemErrors) and tlsCallError sends such codes back to socketCallError. So one failure is classified twice, which contradicts failures.ts's header ('The adapter classifies each failure once, where it happens'). Sub-claims that do not hold: the public surface is CallError (adapter/public/db.ts, types/db.ts once/explain fail with CallError; round 2 repr-errors#11), so no direct Db caller re-parses SQLSTATEs or errnos. Mapping SQLSTATE and errno to a cause happens once, in call-error.ts. isAcquireRefusal is sound for its closed-union callers (round 2 repr-errors#8). The ReadStage/TransportStage getters are read only by their own message getters.",
+   "fix": "connectRefusalOf classifies a handshake error whose code is a system errno as SocketFailed{code}, so TlsRefused{handshake} holds only TLS's own verification and negotiation codes. tlsCallError becomes credentialRefused('tlsUnverified') alone, and call-error.ts's node:os import, systemErrors and their lint exception are deleted."
+  },
+  {
+   "n": 3,
+   "title": "Error docs promise a public barrel of execution errors and brand-free test constructors that no public surface has",
+   "location": "packages/grizzle/src/adapter/errors/execution.ts (header); packages/grizzle/src/adapter/errors/failures.ts (header), StaleSnapshot constructor",
+   "verdict": "PROVED",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/errors/execution.ts",
+    "packages/grizzle/src/adapter/errors/failures.ts"
+   ],
+   "evidence": "The core proposal, exporting ReadError and ApplyError, is refuted: every call fails with CallError by design (types/db.ts once/explain return Effect<_, CallError>; adapter/public/errors.ts; round 2 repr-errors#11 DISPROVED). The doc sub-claims hold. execution.ts's header says these classes are 'exactly what the public API's error channels name'. failures.ts's header says each class is 'the adapter's and the public barrel's alike, so an application's test builds the exact value', and that a reason's constraint and a StaleSnapshot's fingerprint are admitted 'so no caller holds a brand to build one'. Yet no barrel (src/index.ts, runtime.ts via public/errors.ts, client.ts) exports ServerError, StaleSnapshot, TransientFailure or any read/apply reason. UnseenOccupant.constraint is a plain string. StaleSnapshot's string-admitting constructor has one caller, wire/batch.ts:412, which already passes a SchemaFingerprint (frame.prologue.snapshot: SchemaFingerprint, batch.ts:195). This is Neon's second option. ServerError's admitting constructor stays, because wire/failure.ts serverFailure, its one caller, does admit pg's strings.",
+   "fix": "Restate both headers to the surface that exists: OpenError and its reasons are public, every call's failure is CallError, and ReadError/ApplyError are internal and read by live/call-error.ts. StaleSnapshot takes a SchemaFingerprint directly, which deletes its admitting constructor."
+  },
+  {
+   "n": 4,
+   "title": "A hidden-occupant diagnosis that meets a changed state leaves a permanent ExecutionFailure(42501) instead of a TransientFailure",
+   "location": "packages/grizzle/src/adapter/apply/run.ts :: hiddenOccupant, diagnosedRefusal; packages/grizzle/src/adapter/outcomes/index.ts :: hiddenOccupantRefusal",
+   "verdict": "PROVED",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/apply/run.ts",
+    "packages/grizzle/src/adapter/outcomes/index.ts",
+    "packages/grizzle/src/adapter/errors/failures.ts",
+    "packages/engine/src/core/errors.ts"
+   ],
+   "evidence": "apply/run.ts hiddenOccupant returns `unconfirmed`, the write's own ExecutionFailure(ServerError 42501), whenever hiddenOccupantRefusal is undefined. Its doc says so: 'Anything else, a flight that commits nothing refused, another refusal, or the same 42501 again, a privilege refusal, leaves the write's own report unconfirmed'. diagnosedRefusal returns undefined for a flight with no refused statement, and for PrologueRefused and StaleSnapshot. A diagnosis flight that runs the same statements without the 42501 shows the role holds the privilege: the state changed between the two flights, for example the occupant became visible or was removed from an open relation. That is a concurrent transaction's work, which TransientFailure's own definition names. The caller instead gets ExecutionFailure, which live/call-error.ts applyReading reads as `failed` (retry never). Only 'the same 42501 again' is a privilege refusal.",
+   "fix": "The diagnosis answers a closed result: confirmed (the precheck's primary-key law, invariant-rejected), privilege (the same 42501 at the same origin, the ExecutionFailure), or moved (anything else), which is a TransientFailure with a new reason (for example HiddenOccupantMoved, added to the engine's TransientReason roster). This deletes the `unconfirmed` fallthrough. A fence refusal in the diagnosis stays StaleSnapshot."
+  },
+  {
+   "n": 5,
+   "title": "A password Effect's provider outage reads as a refused credential (retry never), with no unavailable variant like verify's",
+   "location": "packages/grizzle/src/adapter/errors/credential.ts :: CredentialError; packages/grizzle/src/adapter/live/call-error.ts :: connectCallError",
+   "verdict": "PROVED",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/errors/credential.ts",
+    "packages/grizzle/src/adapter/errors/failures.ts",
+    "packages/grizzle/src/adapter/types/layer.ts",
+    "packages/grizzle/src/adapter/live/call-error.ts",
+    "packages/engine/src/live/events.ts"
+   ],
+   "evidence": "Holds for the password half. credential.ts's own example of a CredentialError is 'an AWS provider that could not resolve credentials', an outage. types/layer.ts ConnectionPassword gives the application CredentialError alone (Effect<Redacted, CredentialError>). call-error.ts connectCallError reads it as credentialRefused('passwordFailed'), and engine live/events.ts gives credentialRefused retry 'never'. verify's channel already makes this split (TokenRefused never vs VerifierUnavailable unavailable/safe, failures.ts and call-error.ts openReading), so passwords and tokens disagree. The TokenRefused sub-claim does not hold. db/served.ts verified refuses a synchronous throw from verify as TokenRefused by a stated boundary policy ('as every read of a JavaScript caller's value that throws refuses it', the same rule as InputShape's 'or one whose reading throws'). An Effect's own defect stays a defect.",
+   "fix": "The password Effect fails with CredentialRefused or CredentialUnavailable, matching verify's TokenRefused/VerifierUnavailable. CredentialUnavailable reads as `unavailable` with its own cause, so CredentialError's single bucket is deleted."
+  },
+  {
+   "n": 6,
+   "title": "One OpenError for DbLayer.make and Db.open admits each entry point's impossible reasons; retry/stage docs contradict",
+   "location": "packages/grizzle/src/adapter/errors/execution.ts :: OpenError, OpenReason, OpenStage, TransientFailure",
+   "verdict": "PROVED",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/errors/execution.ts",
+    "packages/grizzle/src/adapter/public/errors.ts",
+    "packages/grizzle/src/adapter/public/layer.ts",
+    "packages/grizzle/src/adapter/types/layer.ts",
+    "packages/grizzle/src/adapter/types/db.ts",
+    "packages/grizzle/src/adapter/pool/served.ts",
+    "packages/grizzle/src/adapter/pool/live.ts",
+    "packages/grizzle/src/adapter/live/layer.ts",
+    "packages/grizzle/src/adapter/served/load.ts",
+    "packages/grizzle/src/adapter/live/call-error.ts"
+   ],
+   "evidence": "public/layer.ts (DbLayer.make, LiveSource.layer) and types/db.ts (Db.open) both fail with OpenError. Construction sites split the reasons: the layer builds DbConfigRefused (pool/served.ts:201), ConnectionEnvironmentRefused (pool/served.ts:379), ServedLoginRefused (served/load.ts) and LiveSourceMissing (live/layer.ts). Db.open builds RoleOutsideLayers (pool/served.ts:177), the token reasons (db/token.ts, db/served.ts verified), ClaimRefused, ExpiryRefused and AttestationRefused (db/claims.ts, http/handler.ts). call-error.ts openReading, which reads a served call's Db.open, must still read the four startup reasons. Doc sub-claims hold. OpenStage's doc puts 'a login with no role name' at stage role, while OpenReason's doc puts it in CompileError, which openStage maps to schema. TransientFailure's doc says it is 'the only call error' retry applies to, while OpenError.retry is 'safe' for VerifierUnavailable. Sub-claim not proved: stage 'token' holding VerifierUnavailable is not a misclassification, since `retry` tells them apart.",
+   "fix": "DbLayer.make and LiveSource.layer fail with a LayerError over the layer's reasons (config, served login, live source, CompileError), and Db.open fails with OpenError over the role, token, claim and attestation reasons and CompileError. openReading is restated over OpenError alone. The OpenStage and TransientFailure docs are corrected."
+  },
+  {
+   "n": 7,
+   "title": "transientReason's Deadlock/UnseenOccupant arms are unreachable, and FailureOrigin's statement step admits a readBack no sent statement has",
+   "location": "packages/grizzle/src/adapter/errors/execution.ts :: transientReason, deadlockRefusal; packages/grizzle/src/adapter/outcomes/index.ts :: FailureOrigin, classifyServerError",
+   "verdict": "PROVED",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/errors/execution.ts",
+    "packages/grizzle/src/adapter/outcomes/index.ts"
+   ],
+   "evidence": "Holds in narrowed form. Neon's premise that witness/classify.ts returns all 4 tags under 'aborted' is false: Violation 'aborted' carries ConcurrentChange, which is Extract<TransientReason, LookupMoved|PutTargetConflict> (engine runtime/write/refusal.ts:11). Its conclusion still holds. transientReason takes the engine's whole 4-tag TransientReason, and its one caller (outcomes/index.ts:336) passes violation.reason, a ConcurrentChange, so its Deadlock and UnseenOccupant arms never run. deadlockRefusal's only caller is outcomes/index.ts classifyServerError, beside unseenOccupantRefusal. FailureOrigin {kind:'statement'} types `step` as WriteStep, which includes readBack (engine runtime/write/steps.ts:89). But sent statements carry WholeStep|SingleStep, both excluding readBack (OwnStep, steps.ts:212-216), and a read-back's origin is {kind:'readBack', index} (apply/run.ts statementOrigin). So the readBack arms of statementAt, stepText and resultsAt under 'statement' are dead. hiddenOccupantAt living outside classifyServerError is not a defect: it needs an effectful diagnosis flight.",
+   "fix": "transientReason takes ConcurrentChange, which deletes its two dead arms, and deadlockRefusal moves into outcomes/index.ts beside unseenOccupantRefusal. FailureOrigin's statement step is OwnStep, which deletes the readBack arms under it."
+  },
+  {
+   "n": 8,
+   "title": "Server refusals of ROLLBACK and BEGIN are housed as DriverFailure and ConnectionLost operation flags",
+   "location": "packages/grizzle/src/adapter/wire/batch.ts :: failureAt; packages/grizzle/src/adapter/errors/failures.ts :: DriverFailure, ConnectionLost",
+   "verdict": "PROVED",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/wire/batch.ts",
+    "packages/grizzle/src/adapter/errors/failures.ts",
+    "packages/grizzle/src/adapter/errors/execution.ts",
+    "packages/grizzle/src/adapter/apply/run.ts",
+    "packages/grizzle/src/adapter/live/call-error.ts",
+    "packages/grizzle/src/adapter/migrate/errors.ts"
+   ],
+   "evidence": "Holds in narrowed form. In wire/batch.ts failureAt, case 'end', answer._tag 'refused' with no commit: the server refused ROLLBACK with answer.error in hand, the code drops it and returns DriverFailure({operation:'rollback'}). That makes a server refusal a 'driver' failure whose message says 'the transaction's end is unknown', although no COMMIT was sent and the session is retired. Case 'begin', refused: ConnectionLost({operation:'begin', ended:{by:'server', error}}), whose message says 'the connection was lost during BEGIN' for a server refusal. Sub-claims that do not hold: CommitLost is reachable on reads, because a read's flight ends with COMMIT (round 2 repr-errors#2). UnreadableAnswer's fate on a read is a true fact. `.operation` is read outside the messages, by migrate/errors.ts:963. Replacing UnreadableAnswer.what with a closed union is not shown: its causes come from several decoders.",
+   "fix": "A refused ROLLBACK becomes RollbackRefused{error: ServerError} and a refused BEGIN becomes BeginRefused{error: ServerError}, each its own AloneFailure/TransportReason member. This deletes DriverFailure.operation and ConnectionLost.operation, and migrate/errors.ts matches the tag."
+  },
+  {
+   "n": 9,
+   "title": "LawRejected and InputRejected split one read-side law refusal",
+   "location": "packages/grizzle/src/adapter/errors/failures.ts :: LawRejected, InputRejected",
+   "verdict": "DISPROVED",
+   "disposition": "Drop",
+   "files": [],
+   "evidence": "They are two origins, not one concept. InputRejected is the host's refusal before any SQL, in a change member's explain (failures.ts InputRejected doc, stage encode). LawRejected is PostgreSQL's domain refusal of a statement (reader/stream.ts readFailureOf, from a ServerError). execution.ts's header keeps the host's before-any-SQL refusals apart from server-raised failures, which carry the server's report, and the write side does the same (EncodingFailure vs ParamRejected). Once LawRejected carries its ServerError (#10), merging the two would need an optional error field, which the code rules forbid, or a sum, which the two classes already are. call-error.ts reading both as `refused` is the projection doing its job."
+  },
+  {
+   "n": 10,
+   "title": "Server-raised AdviceUnloaded, LawRejected and ParamRejected drop the server's report execution.ts promises every one carries",
+   "location": "packages/grizzle/src/adapter/errors/execution.ts :: AdviceUnloaded; packages/grizzle/src/adapter/errors/failures.ts :: LawRejected, ParamRejected",
+   "verdict": "PROVED",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/errors/execution.ts",
+    "packages/grizzle/src/adapter/errors/failures.ts",
+    "packages/grizzle/src/adapter/wire/batch.ts",
+    "packages/grizzle/src/adapter/reader/stream.ts",
+    "packages/grizzle/src/adapter/outcomes/index.ts",
+    "packages/grizzle/src/adapter/migrate/apply.ts"
+   ],
+   "evidence": "execution.ts's header says: 'Every failure the server raised carries the server's own report (failures.ts ServerError)'. wire/batch.ts asDb refused builds `new AdviceUnloaded()` from the guard's 55Z04 with `failure: ServerError` in hand, while the same function's StaleSnapshot keeps `error: failure`. reader/stream.ts readFailureOf builds ParamRejected and LawRejected from error.reason, a ServerError, and drops it. outcomes/index.ts classifyServerError builds ParamRejected with `failure` in hand and drops it. The ROLLBACK refusal is covered by #8. migrate/apply.ts:754 builds AdviceUnloaded from a catalog read with no ServerError, so the shared class has two origins.",
+   "fix": "LawRejected, ParamRejected and the runtime's AdviceUnloaded carry `error: ServerError`, as StaleSnapshot and TransientFailure do. migrate's catalog-read AdviceUnloaded becomes its own migrate reason, so no class holds an optional report."
+  },
+  {
+   "n": 11,
+   "title": "A Parse message past PostgreSQL's limit is InputTooLarge, read as the caller's `input`, though no call's input sizes it",
+   "location": "packages/grizzle/src/adapter/errors/failures.ts :: InputBound (parse), InputTooLarge; packages/grizzle/src/adapter/wire/batch.ts :: accountFlight",
+   "verdict": "PROVED",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/errors/failures.ts",
+    "packages/grizzle/src/adapter/wire/batch.ts",
+    "packages/grizzle/src/adapter/live/call-error.ts"
+   ],
+   "evidence": "wire/batch.ts accountFlight builds InputTooLarge{kind:'parse'} from parseLength(query), the statement's name and text alone. That text is a prepared statement's compiled text.sql or a one-shot's fixed SQL. apply/run.ts writeStatements sends 'each the step's one text over its own rows' arrays', so input sizes Bind, never Parse. failures.ts InputTooLarge's doc tells the caller to 'split the input across calls', which its parse message itself omits. call-error.ts readReading and applyReading read every InputTooLarge as `input`, so an oversized compiled statement blames the caller.",
+   "fix": "InputBound loses `parse`. A statement whose Parse exceeds messageMaxBytes is a statement's own failure (for example StatementTooLarge), read as `failed`, and where the text is fixed at compile (served statements) it is refused at compile."
+  }
+ ]
+}

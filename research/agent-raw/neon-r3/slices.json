@@ -1,0 +1,932 @@
+{
+	"round": "neon-r3",
+	"snapshot": "88111d2d",
+	"slices": [
+		{
+			"slice_id": "pub-fields-scalars",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/public/fields.ts",
+				"packages/engine/src/types/fields/constructors.ts",
+				"packages/engine/src/types/fields/field.ts",
+				"packages/engine/src/scalar/pg.ts",
+				"packages/engine/src/scalar/bytes.ts",
+				"packages/engine/src/scalar/date.ts",
+				"packages/engine/src/scalar/uuid.ts",
+				"packages/engine/src/scalar/sha256.ts",
+				"packages/engine/src/scalar/minted.ts",
+				"packages/engine/src/scalar/exact.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/types/fields/source.ts"
+			],
+			"focus": "The stored-type field constructors a schema writes (integers, numerics, money, bytes, uuid, digests, and the names that stand only as refusals): whether one stored concept is spelled by two constructors, and whether any constructor or option exists for a single case that a representation could absorb.",
+			"subject_bytes": 86824,
+			"reference_bytes": 57808
+		},
+		{
+			"slice_id": "pub-fields-filled",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/types/fields/source.ts",
+				"packages/engine/src/ir/fill.ts",
+				"packages/engine/src/scalar/instant.ts",
+				"packages/engine/src/scalar/natural.ts",
+				"packages/engine/src/runtime/write/draw.ts",
+				"packages/engine/src/analysis/derived/drawn.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/schema/relation.ts",
+				"packages/engine/src/runtime/write/fill.ts"
+			],
+			"focus": "The fields grizzle fills rather than the caller (generated, instant, drawn, place, slot, accumulated, searchDocument): whether these are several mechanisms for one concept of a value derived at write time, and whether a consumer needing a variation of one must work around the set.",
+			"subject_bytes": 100480,
+			"reference_bytes": 116505
+		},
+		{
+			"slice_id": "pub-domains-variants",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/scalar/domain.ts",
+				"packages/engine/src/domain/digest.ts",
+				"packages/engine/src/domain/parser.ts",
+				"packages/engine/src/schema/variant.ts",
+				"packages/engine/src/scalar/variant-digest.ts",
+				"packages/engine/src/scalar/closed-id.ts",
+				"packages/grizzle/src/adapter/public/domain.ts",
+				"packages/grizzle/src/domain.ts",
+				"packages/engine/src/core/brand.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/types/fields/constructors.ts"
+			],
+			"focus": "Consumer domains, mints, variants, closed ids and their host codecs (domain, mintOf, variant, closedId, schemaOf, digestOf): whether a branded or constrained value has one way to be declared, minted and decoded, or several overlapping doors that consumers must choose between or bridge.",
+			"subject_bytes": 68832,
+			"reference_bytes": 13987
+		},
+		{
+			"slice_id": "pub-search",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/types/search/search.ts",
+				"packages/engine/src/types/vector/vector.ts",
+				"packages/engine/src/ir/search.ts",
+				"packages/engine/src/scalar/search.ts",
+				"packages/engine/src/scalar/vector.ts",
+				"packages/engine/src/scalar/values/vector.ts",
+				"packages/engine/src/scalar/values/tsvector.ts",
+				"packages/engine/src/lower/shapes/vector/index.ts",
+				"packages/engine/src/lower/conservative/vector/index.ts",
+				"packages/engine/src/lower/conservative/search/index.ts"
+			],
+			"reference_files": [],
+			"focus": "Nearest-row, full-text and hybrid search (vector fields, Distance, Search, searchDocument): whether the search kinds share one model of a ranked read or are separate features with their own special cases, and whether the public API covers what a consumer's ranked read needs without a workaround.",
+			"subject_bytes": 80486,
+			"reference_bytes": 0
+		},
+		{
+			"slice_id": "pub-schema-api",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/public/schema.ts",
+				"packages/engine/src/schema/api.ts",
+				"packages/engine/src/schema/schema.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/types/schema/schema.ts"
+			],
+			"focus": "The schema builder surface (schema, relation, closed, key, mutable, race, sealed, series, context, role, attested and their kin): whether any of these are two spellings of one concept, options that serve one case, or builders whose runtime does less than their names and docs suggest.",
+			"subject_bytes": 89443,
+			"reference_bytes": 55332
+		},
+		{
+			"slice_id": "pub-relations",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/schema/relation.ts",
+				"packages/engine/src/types/schema/relation.ts",
+				"packages/engine/src/schema/entry.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/public/fields.ts"
+			],
+			"focus": "Declaring a relation and its fields (relation, relation.generated, keys, entries): whether the declaration has one form the types and the runtime agree on, or variants and special cases a single representation could delete.",
+			"subject_bytes": 100109,
+			"reference_bytes": 21965
+		},
+		{
+			"slice_id": "pub-names-dynamic",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/public/dynamic.ts",
+				"packages/grizzle/src/dynamic.ts",
+				"packages/engine/src/schema/world.ts",
+				"packages/engine/src/types/schema/world.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/program/names.ts",
+				"packages/engine/src/schema/stem.ts"
+			],
+			"focus": "Naming relations: the typed root door, the dynamic door for generated schemas, derivedName in both, and the world's name readers (insertableNamesOf, writableNamesOf, wholeEntriesOf, wholeWritesOf): whether two doors duplicate one mechanism, and whether a library generating a schema is pushed into workarounds.",
+			"subject_bytes": 86059,
+			"reference_bytes": 5900
+		},
+		{
+			"slice_id": "pub-units-families",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/schema/statements.ts",
+				"packages/engine/src/types/schema/statements.ts",
+				"packages/engine/src/ir/family.ts",
+				"packages/engine/src/ir/unit.ts",
+				"packages/engine/src/ir/monoid.ts",
+				"packages/engine/src/ir/fold.ts"
+			],
+			"reference_files": [],
+			"focus": "Units, families, ordered and tree members, series, folds and monoids: whether these are facets of one model of grouped, maintained state or separate features with overlapping rules, and whether a consumer can state a common grouping without bending it into one of them.",
+			"subject_bytes": 92964,
+			"reference_bytes": 0
+		},
+		{
+			"slice_id": "pub-laws",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/schema/law-entries.ts",
+				"packages/engine/src/query/build/rule.ts",
+				"packages/engine/src/types/query/rule.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/laws/model/model.ts"
+			],
+			"focus": "Laws and rules as authored (law, check, pred, on, contained, counted, mirrors, select, param): whether the law forms are one vocabulary or several mechanisms for one kind of constraint, and whether a consumer's constraint falls between forms so it must be restated another way.",
+			"subject_bytes": 88614,
+			"reference_bytes": 100588
+		},
+		{
+			"slice_id": "pub-records",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/program/records.ts",
+				"packages/engine/src/types/schema/records.ts",
+				"packages/engine/src/schema/record.ts"
+			],
+			"reference_files": [],
+			"focus": "Records of a query (records, recordPaths, recordsQuery, recordsFacts): whether these exports are one feature with one representation, or several entry points that each cover part of it and leave a consumer to combine them.",
+			"subject_bytes": 81649,
+			"reference_bytes": 0
+		},
+		{
+			"slice_id": "pub-derived",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/types/derived/derived.ts",
+				"packages/engine/src/ir/derived.ts",
+				"packages/engine/src/analysis/derived/analyze.ts",
+				"packages/engine/src/analysis/derived/canonical.ts",
+				"packages/engine/src/analysis/derived/served.ts",
+				"packages/engine/src/analysis/derived/world.ts",
+				"packages/engine/src/analysis/derived/fields.ts",
+				"packages/engine/src/analysis/derived/keys.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/analysis/derived/storage.ts"
+			],
+			"focus": "Derived tables (derived, their keys, fields and storage): whether a derived table and a stored relation share one model where they behave alike, and whether derived tables carry special cases or restrictions that push consumers to store what they would derive.",
+			"subject_bytes": 83687,
+			"reference_bytes": 25698
+		},
+		{
+			"slice_id": "pub-functions",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/schema/function.ts",
+				"packages/engine/src/schema/function-own.ts",
+				"packages/engine/src/types/schema/function.ts",
+				"packages/engine/src/core/function.ts",
+				"packages/engine/src/types/compute/call.ts",
+				"packages/engine/src/query/build/call.ts"
+			],
+			"reference_files": [],
+			"focus": "Declared functions and calling them (fn, fn.body, rows, row, Fn): whether a declared function and a built-in computation are called through one mechanism, and whether the declaration options serve single cases or leave consumers without a way to state a common function.",
+			"subject_bytes": 71279,
+			"reference_bytes": 0
+		},
+		{
+			"slice_id": "pub-query",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/public/query.ts",
+				"packages/engine/src/query/build/query.ts",
+				"packages/engine/src/query/build/state.ts",
+				"packages/engine/src/query/build/attach.ts",
+				"packages/engine/src/query/build/key.ts",
+				"packages/engine/src/query/build/heading.ts",
+				"packages/engine/src/query/build/index.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/types/query/query.ts",
+				"packages/engine/src/types/query/terms.ts"
+			],
+			"focus": "The query builder (query, v, rowsOf, attach, keys, headings) and its typed facade: whether one query concept is reachable through two builder paths, whether the types promise shapes the runtime refuses, and which common reads a consumer cannot state directly.",
+			"subject_bytes": 89989,
+			"reference_bytes": 95034
+		},
+		{
+			"slice_id": "pub-compute",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/types/compute/compute.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/scalar/compute/builders.ts"
+			],
+			"focus": "The scalar computation namespaces (Type, Num, Logic, Range, Text, Xml, Crypto, Distance, Search, Net, Time, Fn): whether an operation appears under two namespaces or in two forms, and whether the namespace split forces a consumer to convert between types to reach an operation.",
+			"subject_bytes": 98118,
+			"reference_bytes": 76368
+		},
+		{
+			"slice_id": "pub-changeset",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/public/changeset.ts",
+				"packages/engine/src/write/changeset/value.ts",
+				"packages/engine/src/write/changeset/levels.ts",
+				"packages/engine/src/types/changeset/decode.ts",
+				"packages/engine/src/types/changeset/preview.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/types/changeset/changeset.ts"
+			],
+			"focus": "The ChangeSet value (its constructors, insert, put, remove and their kin, laws and sameLaw, decoders and previews): whether one write intent has two spellings, whether options exist for one case, and whether a consumer's ordinary write must be assembled from pieces the API could offer whole.",
+			"subject_bytes": 85377,
+			"reference_bytes": 105919
+		},
+		{
+			"slice_id": "pub-workload",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/public/workload.ts",
+				"packages/engine/src/program/workload/value.ts",
+				"packages/engine/src/types/db/workload.ts",
+				"packages/engine/src/program/workload/login.ts",
+				"packages/engine/src/program/workload/roles.ts",
+				"packages/engine/src/program/workload/world.ts",
+				"packages/engine/src/program/workload/reads.ts",
+				"packages/grizzle/src/adapter/page/execute.ts",
+				"packages/grizzle/src/adapter/page/template.ts",
+				"packages/grizzle/src/adapter/page/window.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/program/workload/compile.ts",
+				"packages/engine/src/core/page.ts"
+			],
+			"focus": "Workloads, logins and their members (workload, login, paged, answered, clocked) and the pages a paged member serves: whether the member kinds are one concept with variants a representation could fold together, and whether a consumer's program shape falls outside them.",
+			"subject_bytes": 97883,
+			"reference_bytes": 59716
+		},
+		{
+			"slice_id": "pub-errors-engine",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/public/errors.ts",
+				"packages/engine/src/core/errors.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/core/causes.ts"
+			],
+			"focus": "The compile errors a schema author meets (CompileError, its reasons, EncodingFailure, Sqlstate): whether one failure has two representations, whether a reason carries what a consumer needs to act, and whether consumers must parse messages to tell cases apart.",
+			"subject_bytes": 88871,
+			"reference_bytes": 82854
+		},
+		{
+			"slice_id": "pub-allen-ranges",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/public/allen.ts",
+				"packages/engine/src/allen/mask.ts",
+				"packages/engine/src/allen/atoms.ts",
+				"packages/engine/src/allen/endpoints.ts",
+				"packages/engine/src/allen/lower.ts",
+				"packages/engine/src/check/allen.ts",
+				"packages/engine/src/scalar/range.ts",
+				"packages/engine/src/scalar/values/range.ts",
+				"packages/engine/src/physical/range/storage.ts",
+				"packages/engine/src/lower/shapes/ranges/forms.ts",
+				"packages/engine/src/lower/shapes/ranges/index.ts"
+			],
+			"reference_files": [],
+			"focus": "Intervals: range fields, the Range namespace and ALLEN masks: whether interval relations have one model shared by ranges and Allen masks or two mechanisms for one concept, and whether temporal laws a consumer needs fall between them.",
+			"subject_bytes": 74322,
+			"reference_bytes": 0
+		},
+		{
+			"slice_id": "pub-text-fields",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/public/text.ts",
+				"packages/engine/src/text/bounds.ts",
+				"packages/engine/src/text/field.ts",
+				"packages/engine/src/text/membership.ts",
+				"packages/engine/src/text/refinement.ts",
+				"packages/engine/src/scalar/lexical.ts",
+				"packages/engine/src/types/fields/regex.ts",
+				"packages/engine/src/core/text.ts"
+			],
+			"reference_files": [
+				"docs/limits.md"
+			],
+			"focus": "Text fields and their bounds (str, regex texts, lexical forms, keyTextBytes, keyFits, the exported size constants): whether text bounds and patterns are one model, whether constants and helpers exist that a representation could make unnecessary, and whether consumers must compute bounds by hand.",
+			"subject_bytes": 99358,
+			"reference_bytes": 29867
+		},
+		{
+			"slice_id": "pub-internal-exports",
+			"theme": "public API: authoring",
+			"subject_files": [
+				"packages/engine/src/plan/catalog.ts",
+				"packages/engine/src/plan/client.ts",
+				"packages/engine/src/plan/decode.ts",
+				"packages/engine/src/plan/domain.ts",
+				"packages/engine/src/plan/migrate.ts",
+				"packages/engine/src/plan/migration.ts",
+				"packages/engine/src/plan/openapi.ts",
+				"packages/engine/src/plan/read.ts",
+				"packages/engine/src/plan/runtime.ts",
+				"packages/engine/src/plan/serve.ts",
+				"packages/engine/src/live/index.ts",
+				"packages/engine/src/program/compile.ts",
+				"packages/engine/src/program/served.ts",
+				"packages/grizzle/src/adapter/engine.ts",
+				"packages/grizzle/src/adapter/services.ts"
+			],
+			"reference_files": [],
+			"focus": "The engine's ./internal/* package exports that the adapter imports (plan facades, live, page): whether the engine has two public doors whose split is accidental, and whether an internal facade duplicates or re-wraps what the public barrels already export.",
+			"subject_bytes": 62647,
+			"reference_bytes": 0
+		},
+		{
+			"slice_id": "pub-config",
+			"theme": "public API: adapter",
+			"subject_files": [
+				"packages/grizzle/src/adapter/public/config.ts",
+				"packages/grizzle/src/adapter/config/define.ts",
+				"packages/grizzle/src/adapter/types/config.ts",
+				"packages/grizzle/src/adapter/connection/config.ts",
+				"packages/grizzle/src/adapter/connection/environment.ts",
+				"packages/grizzle/src/adapter/connection/tls-policy.ts",
+				"packages/grizzle/src/cli/config.ts",
+				"packages/grizzle/src/cli/connection.ts",
+				"packages/grizzle/src/cli/config-module.d.ts"
+			],
+			"reference_files": [
+				"packages/grizzle/src/adapter/errors/credential.ts"
+			],
+			"focus": "Configuration and connecting (defineConfig, connection settings, environment, TLS, credentials): whether a connection is described once or by overlapping options, whether options exist for one deployment, and whether a consumer's deployment needs settings the config cannot state.",
+			"subject_bytes": 57900,
+			"reference_bytes": 959
+		},
+		{
+			"slice_id": "pub-db",
+			"theme": "public API: adapter",
+			"subject_files": [
+				"packages/grizzle/src/adapter/public/db.ts",
+				"packages/grizzle/src/adapter/public/layer.ts",
+				"packages/grizzle/src/adapter/public/records.ts",
+				"packages/grizzle/src/adapter/types/db.ts",
+				"packages/grizzle/src/adapter/types/layer.ts",
+				"packages/grizzle/src/adapter/db/handles.ts",
+				"packages/grizzle/src/adapter/db/context.ts",
+				"packages/grizzle/src/adapter/db/input.ts",
+				"packages/grizzle/src/adapter/db/token.ts",
+				"packages/grizzle/src/adapter/db/workload.ts"
+			],
+			"reference_files": [
+				"packages/grizzle/src/adapter/types/driver.ts"
+			],
+			"focus": "The runtime surface an application holds (DbLayer, Db.open, its handles, readers and writers, the outcome constructors): whether opening and calling have one path or several near-duplicates, and which calls a consumer must wrap to use.",
+			"subject_bytes": 93552,
+			"reference_bytes": 12315
+		},
+		{
+			"slice_id": "pub-clock-moved",
+			"theme": "public API: adapter",
+			"subject_files": [
+				"packages/grizzle/src/adapter/db/moved.ts",
+				"packages/grizzle/src/adapter/db/served.ts",
+				"packages/grizzle/src/adapter/served/compile.ts",
+				"packages/engine/src/core/clock.ts",
+				"packages/engine/src/check/clock.ts",
+				"packages/engine/src/ir/clock.ts"
+			],
+			"reference_files": [
+				"docs/reads-and-writes.md"
+			],
+			"focus": "The database clock and the moved clock (compileServed and compileServedMoved, Db.open and Db.openMoved): whether a moved clock is a second mechanism beside the ordinary one where a single parameter could serve both, and whether tests over time are pushed into workarounds.",
+			"subject_bytes": 51122,
+			"reference_bytes": 143449
+		},
+		{
+			"slice_id": "pub-host-compile",
+			"theme": "public API: adapter",
+			"subject_files": [
+				"packages/grizzle/src/adapter/public/compile.ts",
+				"packages/grizzle/src/adapter/public/host.ts",
+				"packages/grizzle/src/compile.ts",
+				"packages/engine/src/plan/common.ts",
+				"packages/engine/src/plan/change.ts",
+				"packages/engine/src/program/preview.ts",
+				"packages/engine/src/program/evaluate.ts",
+				"packages/engine/src/program/laws.ts"
+			],
+			"reference_files": [],
+			"focus": "The host readings of a schema for an application's tests (insertPreview, factsDecoder, rowEvaluator, codecText, rowText, lawsOf, lawsByStatement, constraintNamesOf, installedIdentifiersOf): whether several of these answer one question through separate mechanisms, and whether a test must combine them to get an ordinary answer.",
+			"subject_bytes": 95305,
+			"reference_bytes": 0
+		},
+		{
+			"slice_id": "pub-served-login",
+			"theme": "public API: adapter",
+			"subject_files": [
+				"packages/grizzle/src/runtime.ts",
+				"packages/grizzle/src/adapter/served/served.ts",
+				"packages/grizzle/src/adapter/served/login.ts",
+				"packages/grizzle/src/adapter/served/load.ts",
+				"packages/grizzle/src/adapter/served/forms.ts",
+				"packages/grizzle/src/adapter/served/role.ts",
+				"packages/grizzle/src/adapter/served/refusals.ts",
+				"packages/grizzle/src/adapter/pool/served.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/served/forms.ts",
+				"packages/engine/src/served/json.ts"
+			],
+			"focus": "Serving a login (servedLogin, the generated served module, loading served files, roleNameOf, the served pool): whether a served form is described once and shared by the engine and the adapter or encoded twice, and whether the served module's surface pushes applications into glue code.",
+			"subject_bytes": 98601,
+			"reference_bytes": 59000
+		},
+		{
+			"slice_id": "pub-explain",
+			"theme": "public API: adapter",
+			"subject_files": [
+				"packages/grizzle/src/adapter/explain/plan.ts",
+				"packages/grizzle/src/adapter/served/explain.ts",
+				"packages/grizzle/src/adapter/served/planned.ts",
+				"packages/engine/src/program/planned.ts",
+				"packages/engine/src/program/workload/planned.ts",
+				"packages/engine/src/plan/usage.ts",
+				"packages/engine/src/runtime/explain.ts"
+			],
+			"reference_files": [],
+			"focus": "Plan reporting (explain and executed plans, plannedQueriesOf, realizedQueriesOf, planned logins, usage): whether planned and realized statements are two mechanisms over one fact, and whether a consumer measuring a call must reassemble what grizzle already knows.",
+			"subject_bytes": 63646,
+			"reference_bytes": 0
+		},
+		{
+			"slice_id": "pub-live-api",
+			"theme": "public API: adapter",
+			"subject_files": [
+				"packages/grizzle/src/adapter/live/layer.ts",
+				"packages/grizzle/src/adapter/live/subscriptions.ts",
+				"packages/grizzle/src/adapter/live/router.ts",
+				"packages/grizzle/src/adapter/live/source.ts",
+				"packages/grizzle/src/adapter/live/changes.ts",
+				"packages/grizzle/src/adapter/live/call-error.ts",
+				"packages/grizzle/src/adapter/pool/live.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/live/events.ts",
+				"packages/engine/src/live/program.ts"
+			],
+			"focus": "Live reads as an application sees them (watch, subscriptions, the live layer, the call errors a live answer ends with): whether a live read and a one-shot read share one model of a call and its errors, and whether consumers must rebuild state or retry logic around the stream.",
+			"subject_bytes": 71905,
+			"reference_bytes": 42533
+		},
+		{
+			"slice_id": "pub-client-http",
+			"theme": "public API: adapter",
+			"subject_files": [
+				"packages/grizzle/src/client.ts",
+				"packages/grizzle/src/client/call.ts",
+				"packages/grizzle/src/client/client.ts",
+				"packages/grizzle/src/client/handler.ts",
+				"packages/grizzle/src/client/sse.ts",
+				"packages/grizzle/src/http/events.ts",
+				"packages/grizzle/src/http/handler.ts",
+				"packages/grizzle/src/http/index.ts",
+				"packages/grizzle/src/http/node.ts",
+				"packages/grizzle/src/http/request.ts",
+				"packages/grizzle/src/http/routes.ts",
+				"packages/grizzle/src/http/sse.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/plan/client.ts",
+				"packages/engine/src/plan/openapi.ts",
+				"packages/openapi/src/document.ts",
+				"packages/openapi/src/openapi.ts"
+			],
+			"focus": "The typed HTTP client and the HTTP server (clientOf, its url and token options, handlerClient, watch and once, the handler, routes and SSE on both sides): whether client and server encode one contract twice, whether options exist for one caller, and what browser or server consumers must add by hand.",
+			"subject_bytes": 84744,
+			"reference_bytes": 40105
+		},
+		{
+			"slice_id": "pub-errors-runtime",
+			"theme": "public API: adapter",
+			"subject_files": [
+				"packages/grizzle/src/adapter/errors/credential.ts",
+				"packages/grizzle/src/adapter/errors/execution.ts",
+				"packages/grizzle/src/adapter/errors/failures.ts",
+				"packages/grizzle/src/adapter/public/errors.ts",
+				"packages/grizzle/src/adapter/outcomes/index.ts"
+			],
+			"reference_files": [
+				"packages/grizzle/src/adapter/live/call-error.ts"
+			],
+			"focus": "The runtime errors and write outcomes an application handles (execution, transient, credential and server failures, ApplyOutcome): whether one failure is classified in two places, and whether a consumer must inspect causes or messages to decide what to do.",
+			"subject_bytes": 92757,
+			"reference_bytes": 22911
+		},
+		{
+			"slice_id": "dup-witness",
+			"theme": "duplicate mechanisms",
+			"subject_files": [
+				"packages/grizzle/src/adapter/witness/classify.ts",
+				"packages/grizzle/src/adapter/witness/keylaw.ts",
+				"packages/engine/src/runtime/write/witness.ts"
+			],
+			"reference_files": [
+				"packages/grizzle/src/adapter/witness/index.ts"
+			],
+			"focus": "Reading a refused write back as the law and the row that refused it: the adapter's violation classifier and key laws beside the engine runtime's witness. Whether these are two mechanisms for one concept, and whether a refusal reaches the consumer in a form it can act on.",
+			"subject_bytes": 101655,
+			"reference_bytes": 6514
+		},
+		{
+			"slice_id": "pub-cli-commands",
+			"theme": "public API: CLI",
+			"subject_files": [
+				"packages/grizzle/src/cli/main.ts",
+				"packages/grizzle/src/cli/args.ts",
+				"packages/grizzle/src/cli/usage.ts",
+				"packages/grizzle/src/cli/run.ts",
+				"packages/grizzle/src/cli/bin.ts",
+				"packages/grizzle/src/cli/report.ts",
+				"packages/grizzle/src/cli/names.ts",
+				"packages/grizzle/src/cli/timestamp.ts",
+				"packages/grizzle/src/cli/compile-commands.ts",
+				"packages/grizzle/src/cli/check.ts"
+			],
+			"reference_files": [
+				"README.md"
+			],
+			"focus": "The grizzle command line (its commands, flags, usage and reports): whether commands overlap or carry flags used by one workflow, and whether a consumer's routine task needs a script around the commands.",
+			"subject_bytes": 65719,
+			"reference_bytes": 50524
+		},
+		{
+			"slice_id": "pub-cli-generate",
+			"theme": "public API: CLI",
+			"subject_files": [
+				"packages/grizzle/src/cli/generate.ts",
+				"packages/grizzle/src/cli/draft-inputs.ts",
+				"packages/grizzle/src/cli/renames.ts",
+				"packages/grizzle/src/cli/phases.ts"
+			],
+			"reference_files": [
+				"packages/grizzle/src/cli/files.ts"
+			],
+			"focus": "`grizzle generate` (drafting migrations, renames, phases, the served files it writes): whether its inputs and decisions have one model, whether rename and phase handling are special cases a representation could absorb, and whether consumers hand-edit what it writes.",
+			"subject_bytes": 97318,
+			"reference_bytes": 29610
+		},
+		{
+			"slice_id": "pub-cli-refusals",
+			"theme": "public API: CLI",
+			"subject_files": [
+				"packages/grizzle/src/cli/errors.ts",
+				"packages/grizzle/src/cli/refusals.ts",
+				"packages/engine/src/core/refusals.ts"
+			],
+			"reference_files": [
+				"packages/grizzle/src/adapter/migrate/errors.ts"
+			],
+			"focus": "How refusals and errors are rendered at the command line: whether the engine's refusals, the migration errors and the CLI's own errors reach the user through one rendering or several, and whether a user can act on what is printed.",
+			"subject_bytes": 83730,
+			"reference_bytes": 61029
+		},
+		{
+			"slice_id": "pub-migrate-apply",
+			"theme": "public API: CLI",
+			"subject_files": [
+				"packages/grizzle/src/cli/migrate.ts",
+				"packages/grizzle/src/adapter/migrate/apply.ts",
+				"packages/grizzle/src/adapter/migrate/plan.ts",
+				"packages/grizzle/src/adapter/migrate/input.ts"
+			],
+			"reference_files": [
+				"docs/operations.md"
+			],
+			"focus": "`grizzle migrate` (reading a migrations directory, planning and applying it): whether applying has one path for every migration kind or special cases per kind, and whether operators need steps outside the command.",
+			"subject_bytes": 95619,
+			"reference_bytes": 65416
+		},
+		{
+			"slice_id": "dup-registries",
+			"theme": "duplicate mechanisms",
+			"subject_files": [
+				"packages/engine/src/scalar/registry.ts",
+				"packages/engine/src/scalar/compute/tables.ts",
+				"packages/engine/src/scalar/compute/spelling.ts",
+				"packages/engine/src/scalar/compute/types.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/scalar/compute/registry.ts"
+			],
+			"focus": "Two registries of scalar facts, scalar/registry.ts and scalar/compute/registry.ts, beside the compute tables and spellings: whether they register one concept twice, and which facts a single roster could own.",
+			"subject_bytes": 73086,
+			"reference_bytes": 117834
+		},
+		{
+			"slice_id": "dup-literals",
+			"theme": "duplicate mechanisms",
+			"subject_files": [
+				"packages/engine/src/scalar/literal.ts",
+				"packages/engine/src/schema/literal.ts",
+				"packages/engine/src/schema/literals.ts",
+				"packages/engine/src/core/literal.ts",
+				"packages/engine/src/scalar/compute/literal.ts",
+				"packages/engine/src/physical/ddl/literal.ts",
+				"packages/engine/src/scalar/compute/cast.ts",
+				"packages/engine/src/scalar/values/convert.ts"
+			],
+			"reference_files": [],
+			"focus": "Literals and value conversion across modules (schema, scalar, compute, core, DDL, casts): whether a literal value has one representation and one conversion per type, or several modules each encoding part of it.",
+			"subject_bytes": 99828,
+			"reference_bytes": 0
+		},
+		{
+			"slice_id": "cg-config",
+			"theme": "public API: cli-generator",
+			"subject_files": [
+				"packages/cli-generator/README.md",
+				"packages/cli-generator/src/model/author-config.ts",
+				"packages/cli-generator/src/main.ts",
+				"packages/cli-generator/src/generate.ts",
+				"packages/cli-generator/src/bin.ts",
+				"packages/cli-generator/src/index.ts",
+				"packages/cli-generator/src/report/human.ts",
+				"packages/cli-generator/src/report/index.ts",
+				"packages/cli-generator/src/report/verdict.ts"
+			],
+			"reference_files": [],
+			"focus": "The generator as its user drives it (the author config, the entry points, the reports): whether its options and modes overlap or serve one case, and whether the README promises behaviour the code does not deliver.",
+			"subject_bytes": 92027,
+			"reference_bytes": 0
+		},
+		{
+			"slice_id": "cg-cli-surface",
+			"theme": "public API: cli-generator",
+			"subject_files": [
+				"packages/cli-generator/src/emit/cli.ts",
+				"packages/cli-generator/src/emit/reasons.ts",
+				"packages/cli-generator/src/emit/runtime.ts",
+				"packages/cli-generator/src/emit/package.ts"
+			],
+			"reference_files": [
+				"packages/cli-generator/src/emit/help.ts",
+				"packages/cli-generator/src/names/plan.ts"
+			],
+			"focus": "The CLI the generator emits, as its end user meets it (commands, flags, inputs, failure reasons, the runtime it ships): whether emitted commands handle one OpenAPI concept in two ways, and what a generated CLI's user must work around.",
+			"subject_bytes": 94335,
+			"reference_bytes": 77725
+		},
+		{
+			"slice_id": "text-api",
+			"theme": "public API: text",
+			"subject_files": [
+				"packages/text/src/text.ts",
+				"packages/text/src/utf8.ts",
+				"packages/text/src/decode.ts",
+				"packages/text/src/chunks.ts",
+				"packages/text/src/framing.ts",
+				"packages/text/src/base64.ts",
+				"packages/text/src/uri.ts",
+				"packages/text/src/sha256.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/core/text.ts"
+			],
+			"focus": "The text package's byte and text entry points (text, utf8, decode, chunks, framing, base64, uri, sha256): whether two entry points implement one concept (decoding, chunking, framing, UTF-8 facts), and whether the engine or adapter re-implements what this package exports.",
+			"subject_bytes": 84938,
+			"reference_bytes": 19076
+		},
+		{
+			"slice_id": "dup-regex-languages",
+			"theme": "duplicate mechanisms",
+			"subject_files": [
+				"packages/text/src/regex/xml.ts",
+				"packages/text/src/regex/xsd.ts",
+				"packages/engine/src/scalar/regex/admit.ts",
+				"packages/engine/src/scalar/regex/inclusion.ts",
+				"packages/engine/src/scalar/regex/matcher.ts",
+				"packages/engine/src/scalar/regex/pattern.ts",
+				"packages/engine/src/scalar/regex/patterns.ts",
+				"packages/engine/src/scalar/regex/srcset.ts",
+				"packages/engine/src/scalar/regex/stretch.ts",
+				"packages/engine/src/scalar/regex/translate.ts",
+				"packages/engine/src/scalar/regex/whitespace.ts"
+			],
+			"reference_files": [
+				"packages/text/src/regex/parse.ts",
+				"packages/text/src/regex/ir.ts"
+			],
+			"focus": "Pattern languages and regex admission: the text package's XML and XSD forms beside the engine's regex admission, inclusion, matcher, translation and whitespace modules: whether the engine and the text package each own part of one concept, and where one question has two answers.",
+			"subject_bytes": 101004,
+			"reference_bytes": 66994
+		},
+		{
+			"slice_id": "docs-readme",
+			"theme": "docs vs code",
+			"subject_files": [
+				"README.md"
+			],
+			"reference_files": [
+				"packages/engine/src/public/allen.ts",
+				"packages/engine/src/public/changeset.ts",
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/public/dynamic.ts",
+				"packages/engine/src/public/errors.ts",
+				"packages/engine/src/public/fields.ts",
+				"packages/engine/src/public/query.ts",
+				"packages/engine/src/public/schema.ts",
+				"packages/engine/src/public/text.ts",
+				"packages/engine/src/public/workload.ts",
+				"packages/grizzle/src/index.ts",
+				"packages/grizzle/src/runtime.ts",
+				"packages/grizzle/src/domain.ts",
+				"packages/grizzle/src/client.ts",
+				"packages/grizzle/src/compile.ts",
+				"packages/grizzle/src/dynamic.ts",
+				"packages/grizzle/src/locks.ts"
+			],
+			"focus": "The README's quick start, cookbook and entry points against the public barrels: whether each feature it presents is delivered as described, and whether a recipe relies on a workaround the API could remove.",
+			"subject_bytes": 50524,
+			"reference_bytes": 70126
+		},
+		{
+			"slice_id": "docs-limits",
+			"theme": "docs vs code",
+			"subject_files": [
+				"docs/limits.md",
+				"packages/engine/src/schema/representability.ts"
+			],
+			"reference_files": [],
+			"focus": "docs/limits.md against representability: whether each stated limit is enforced where the doc says, whether limits are special cases a representation could delete, and whether a consumer near a limit is left to work around it.",
+			"subject_bytes": 89393,
+			"reference_bytes": 0
+		},
+		{
+			"slice_id": "docs-errors",
+			"theme": "docs vs code",
+			"subject_files": [
+				"docs/errors-and-concurrency.md"
+			],
+			"reference_files": [
+				"packages/engine/src/core/errors.ts",
+				"packages/grizzle/src/adapter/errors/failures.ts"
+			],
+			"focus": "docs/errors-and-concurrency.md (errors, outcomes, READ COMMITTED writes, races) against the error and outcome types: whether the doc promises outcomes, guarantees or distinctions the code does not deliver, and whether the documented handling forces consumer workarounds.",
+			"subject_bytes": 82047,
+			"reference_bytes": 141151
+		},
+		{
+			"slice_id": "docs-operations",
+			"theme": "docs vs code",
+			"subject_files": [
+				"docs/operations.md"
+			],
+			"reference_files": [
+				"packages/grizzle/src/cli/generate.ts",
+				"packages/grizzle/src/adapter/migrate/apply.ts"
+			],
+			"focus": "docs/operations.md (requirements, plan advice, migrations, deploying, known issues) against generate and migrate: whether each documented procedure is what the commands do, and where operators are told to do by hand what the tool could do.",
+			"subject_bytes": 65416,
+			"reference_bytes": 128559
+		},
+		{
+			"slice_id": "docs-access",
+			"theme": "docs vs code",
+			"subject_files": [
+				"docs/access.md",
+				"packages/grizzle/src/adapter/db/claims.ts",
+				"packages/engine/src/lower/conservative/claims/index.ts"
+			],
+			"reference_files": [
+				"packages/grizzle/src/adapter/admission/roles.ts",
+				"packages/engine/src/deploy/diff/privileges.ts",
+				"packages/engine/src/program/workload/roles.ts"
+			],
+			"focus": "docs/access.md (permissions, contexts and scopes of roles, claims, direct SQL access, the security model) against claims and roles: whether the doc promises access behaviour the code does not deliver, and whether claims and role scopes are two mechanisms for one concept.",
+			"subject_bytes": 67348,
+			"reference_bytes": 48550
+		},
+		{
+			"slice_id": "docs-multi-schema",
+			"theme": "half-built features",
+			"subject_files": [
+				"docs/multi-schema-design.md",
+				"packages/engine/src/schema/level.ts",
+				"packages/engine/src/schema/levels.ts",
+				"packages/engine/src/schema/scope.ts",
+				"packages/engine/src/schema/fragment.ts"
+			],
+			"reference_files": [
+				"packages/engine/src/schema/world.ts",
+				"packages/engine/src/types/schema/world.ts"
+			],
+			"focus": "Levels and fragments against docs/multi-schema-design.md and its open questions: which decisions of the design are built, which are half built or diverged, and whether levels and fragments are two mechanisms for one concept of a layered schema.",
+			"subject_bytes": 64942,
+			"reference_bytes": 77024
+		},
+		{
+			"slice_id": "w-installation",
+			"theme": "downstream workarounds",
+			"subject_files": [
+				"packages/grizzle/src/cli/installations.ts",
+				"packages/grizzle/src/adapter/migrate/session.ts",
+				"packages/grizzle/src/adapter/migrate/uninstall.ts",
+				"packages/grizzle/src/adapter/migrate/ledger.ts",
+				"packages/grizzle/src/adapter/migrate/locks.ts",
+				"packages/grizzle/src/adapter/public/locks.ts",
+				"packages/grizzle/src/locks.ts",
+				"packages/grizzle/src/adapter/admission/roles.ts"
+			],
+			"reference_files": [
+				"research/agent-raw/neon-r3/downstream/theme-01-installation.md",
+				"packages/grizzle/src/adapter/migrate/apply.ts",
+				"docs/operations.md"
+			],
+			"focus": "The installation lifecycle (the database, login principals and their credentials, the cluster's required settings, migrate, drift and uninstall): what grizzle-side representation or API change would remove the consumer workarounds the reference lists, and whether the lifecycle has two mechanisms or a half-built part.",
+			"subject_bytes": 100300,
+			"reference_bytes": 137072
+		},
+		{
+			"slice_id": "w-refusals",
+			"theme": "downstream workarounds",
+			"subject_files": [
+				"packages/engine/src/core/causes.ts",
+				"packages/engine/src/runtime/write/outcome.ts",
+				"packages/engine/src/runtime/write/refusal.ts"
+			],
+			"reference_files": [
+				"research/agent-raw/neon-r3/downstream/theme-02-refusals.md",
+				"packages/engine/src/write/refusal.ts",
+				"packages/engine/src/laws/model/violations.ts",
+				"packages/grizzle/src/adapter/outcomes/index.ts",
+				"packages/grizzle/src/adapter/errors/failures.ts"
+			],
+			"focus": "Refusals and write outcomes as a served program's caller receives them (refused laws, unchanged, transient failures): what grizzle-side representation or API change would remove the consumer workarounds the reference lists, and whether refusals have two mechanisms or a half-built part.",
+			"subject_bytes": 100042,
+			"reference_bytes": 103419
+		},
+		{
+			"slice_id": "w-types-domains",
+			"theme": "downstream workarounds",
+			"subject_files": [
+				"packages/engine/src/types/core/phantom.ts",
+				"packages/engine/src/core/decoder.ts"
+			],
+			"reference_files": [
+				"research/agent-raw/neon-r3/downstream/theme-03-04-types-domains.md",
+				"packages/engine/src/live/program.ts",
+				"packages/grizzle/src/adapter/public/domain.ts",
+				"packages/grizzle/src/adapter/served/served.ts",
+				"packages/grizzle/src/runtime.ts"
+			],
+			"focus": "The public types of a served program's rows, outcomes and terms, and domains as host codecs and brands: what grizzle-side representation or API change would remove the consumer workarounds the reference lists, and whether these types and codecs have two mechanisms or a half-built part.",
+			"subject_bytes": 90879,
+			"reference_bytes": 40364
+		},
+		{
+			"slice_id": "w-names",
+			"theme": "downstream workarounds",
+			"subject_files": [
+				"packages/engine/src/program/workload/compile.ts",
+				"packages/engine/src/program/names.ts",
+				"packages/engine/src/schema/stem.ts",
+				"packages/engine/src/core/ids.ts",
+				"packages/engine/src/deploy/render/naming.ts",
+				"packages/engine/src/deploy/admission/roles.ts"
+			],
+			"reference_files": [
+				"research/agent-raw/neon-r3/downstream/theme-13-names.md",
+				"packages/engine/src/program/workload/roles.ts",
+				"packages/engine/src/program/workload/login.ts",
+				"packages/grizzle/src/adapter/served/role.ts"
+			],
+			"focus": "Roles, logins and program names (a role shared across logins, namespaced programs): what grizzle-side representation or API change would remove the consumer workarounds the reference lists, and whether naming has two mechanisms or a half-built part.",
+			"subject_bytes": 99924,
+			"reference_bytes": 13161
+		}
+	]
+}

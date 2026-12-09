@@ -1,0 +1,115 @@
+{
+ "slice": "pub-fields-filled",
+ "status": "stop",
+ "usd": 1.21,
+ "findings": [
+  {
+   "n": 1,
+   "title": "Write-time derivation split between ir/fill.ts and statement stamps blocks composition with instant/place",
+   "location": "packages/engine/src/ir/fill.ts :: FillOrder, FillRule, FillWriter; packages/engine/src/runtime/write/fill.ts :: StatementFills",
+   "verdict": "DISPROVED",
+   "evidence": "Unchanged since 88111d2d. Its core consumer wall is refuted: an owner's instant copied onto a member is expressible as an instant reference, an instant field a whole containment carries from a stamped one (analysis/theory/instants.ts module header: 'A reference is an instant field a containment carries ... Each such containment is one of its laws'; docs/reads-and-writes.md Instants). Stamps are the database clock's at the insert (transaction_timestamp), which no host walk can compute, so analysis/theory/fill.ts entriesAt lays out no column for an instant or place field (case \"instant\"/\"place\": break) and a fill reading one is refused at compile as UnfillableField ('reads a column no fill that writes it reaches', module header), never deferred. A fold or accumulated copy over an instant is refused by design: ir/desc.ts writingTypeHolds case accumulated '!instantTyped'. StatementFills is the statement-phase column set itself, derived per nesting from write/family/nesting.ts pending; its module-level caching (fillsByNesting) is round-2 runtime-write#5, already PROVED. Neon's 'one concept with a locus' unification is a redesign proposal with no reachable defect shown.",
+   "disposition": "Drop",
+   "files": [
+    "packages/engine/src/ir/fill.ts",
+    "packages/engine/src/analysis/theory/fill.ts",
+    "packages/engine/src/runtime/write/fill.ts",
+    "packages/engine/src/analysis/theory/instants.ts"
+   ]
+  },
+  {
+   "n": 2,
+   "title": "instant conflates value type with clock writing; WeakMap registration; parameters and folds refuse instant.stored",
+   "location": "packages/engine/src/scalar/instant.ts :: instantDescriptor, storedInstantDescriptor, Instant",
+   "verdict": "DISPROVED",
+   "evidence": "Sub-claim 1 (misclassification before clockInstant runs) is unreachable: the only importer of instantDescriptor is public/fields.ts, whose line 488 'export const instant: InstantField = clockInstant(instantDescriptor)' registers it in the same module evaluation (git grep instantDescriptor origin/main -- packages: that file alone). Sub-claim 2 re-argues documented design: docs/reads-and-writes.md:577 'Its parameter is an int8, natural or a domain over one, never instant, which no parameter is' and the Instants section ('instant.stored ... two writings of one type ... A host row states it as an Instant it read ... it is still no parameter, literal, cast, domain or range'); a ChangeSet writes instant.stored from host rows, not parameters, so Instant's JSDoc holds; accumulated over an instant is refused by ir/desc.ts writingTypeHolds. The remaining representation critique (writing recorded beside the descriptor in a WeakMap; FieldDecl type and writing paired) duplicates round-2 repr-schema-model a2 ('one field-entry registry per wrapper, carrying its Described') and a13 ('FieldDecl becomes one union keyed by writing ... instant the clock type'), both PROVED there, landing pending: no new finding.",
+   "disposition": "Drop",
+   "files": [
+    "packages/engine/src/scalar/instant.ts",
+    "packages/engine/src/schema/relation.ts",
+    "packages/engine/src/public/fields.ts"
+   ]
+  },
+  {
+   "n": 3,
+   "title": "wholeContainments takes a containment with a pred(x) left term as a whole-relation containment",
+   "location": "packages/engine/src/analysis/derived/drawn.ts :: wholeContainments",
+   "verdict": "PROVED",
+   "evidence": "At origin/main 9074d9de (only FieldName retyping since 88111d2d, 5fbf7858), wholeContainments skips a statement only when s.left.selection.conjuncts.length > 0, then keeps every pair whose left and right are fields and drops the rest: for contained(on(A, k, v, pred(i)), on(B, k, v, i)) it emits A(k, v) in B(k, v) over every row of A. But a pred term's guard x > 0 restricts the side's rows: scalar/natural.ts predTerm guard [{compare gt x 0}], applied as a filter by analysis/theory/laws.ts sideRows ('where every term is defined (each term's guard ... pred(x) above zero)') and laws/model/plan.ts termGuards, so rows with i = 0 are unconstrained. schema/statements.ts:530 admits pred of a natural on any side. The result reaches SchemaContainments.whole and declared, and declaredDependencies derives k -> v over all of A (containmentDependencies onto B's key [k]): an unsound fact feeding RelationInfo determined and analysis/isolation facts. Every sibling excludes it: analysis/theory/instants.ts:95 'd.from.terms.some((t) => t.kind === \"pred\")' with the comment 'a side with no selection and no pred term, which holds only where its field is above zero'; analysis/theory/theory.ts viewContainment and laws.ts projectedKeyDetail use fieldTermsOf (undefined unless every term is a field). Not in round 1 or 2 (git grep wholeContainments in docs/review and neon-r2: none).",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/analysis/derived/drawn.ts",
+    "packages/engine/src/ir/desc.ts",
+    "packages/engine/src/analysis/theory/instants.ts",
+    "packages/engine/src/analysis/theory/theory.ts"
+   ],
+   "fix": "A whole side is parsed once into its fields (one function beside ir/desc.ts fieldTermsOf: no selection and every term a field, else none), and wholeContainments, the instants classifier and viewContainment read it alone, so a side with a pred term gives no whole containment; this deletes drawn.ts's per-pair field filter that dropped pred pairs and kept the rest, and instants.ts's own selection/pred test."
+  },
+  {
+   "n": 4,
+   "title": "Zero-based natural types split inconsistently across natural, drawn(type), pred and place",
+   "location": "packages/engine/src/scalar/natural.ts :: isNaturalDesc, drawnTypes, drawnNarrowing; packages/engine/src/ir/desc.ts :: isDrawnType",
+   "verdict": "PROVED",
+   "evidence": "Judged by the one defect that holds (sub-claim 1). ir/desc.ts:3887 isDrawnType is 'desc.kind === \"domain\" && !isInstantDesc(desc) && isIntegerDesc(desc.base)': any domain over int2/int4/int8, with no requirement that the domain hold 0 or be closed below its bound. Every family draws index 0 and count 0 (a fresh owner's count, a first member's slot), so drawn(domain over int4 with ge(5)) is admitted at schema/relation.ts drawnField and refused only at runtime by the domain's CHECK on every owner insert: a schema no write fills, against analysis/theory/fill.ts's stated contract 'a schema grizzle generate accepts is one every write of fills'. No compile check reads a drawn domain's predicate at 0 (git grep in analysis/ and scalar/: none); test/pg/write/drawn-types tests only domains from 0. drawnNarrowing re-asserts defined(type.domain, 'a drawn type below int8 is a domain'), a fact isDrawnType proved and its boolean discarded. Sub-claims 2 and 3 are documented design, not defects: scalar/natural.ts isNaturalDesc JSDoc ('pred is exact to natural, never to a refinement of it ... closed under x - 1 above zero, as natural is and a refinement such as ge(5) is not') and ir/desc.ts writingTypeHolds ('a place is a natural'); generalizing pred and place is a feature, not this fix.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/ir/desc.ts",
+    "packages/engine/src/scalar/natural.ts",
+    "packages/engine/src/schema/relation.ts",
+    "packages/engine/src/schema/statements.ts",
+    "packages/engine/src/schema/own.ts",
+    "packages/engine/src/write/family/additions.ts"
+   ],
+   "fix": "drawn's admission parses its type into a DrawnType that carries its domain and the compile-time proof that the domain's predicate holds on [0, its bound] (it holds at 0 and only an upper bound limits it), refusing any other domain as drawnTypes; isDrawnType's boolean and drawnNarrowing's defined(type.domain) are deleted, drawnNarrowing reading the DrawnType."
+  },
+  {
+   "n": 5,
+   "title": "FillColumn, FillRule, FillWriter and FillOrder admit illegal cross-product states and break family attribution",
+   "location": "packages/engine/src/ir/fill.ts :: FillColumn, FillRule, FillWriter, FillStage, FillOrder, familyDrawn, filledFrom",
+   "verdict": "DISPROVED",
+   "evidence": "Duplicate of round-2 ir-write#3 (research/agent-raw/neon-r2/ir-write/verdicts.json), which judged these sub-claims: 'familyDrawn is never called at a tree's own member position (every caller excludes it ...), so no start/end is dropped; FillWriter on generated columns, FillPosition root on Family, the unbranded layoutKey and filledFrom's predecessor case are wide types with no reachable illegal state shown'; its proved part (after's derived befores/step/plane clamp) is fixed 20940eb5 (landings.json), and FillRule after now holds fold and plane alone. The new two-families concern is refuted: analysis/theory/fill.ts entriesAt sets index and next only for position.family at a member position (set(f.shape.index, ..., { kind: \"index\" }, writer) with f = position.family), so a member layout holds exactly its own family's index and next, and familyDrawn's untagged index/next arms cannot meet another family's.",
+   "disposition": "Drop",
+   "files": [
+    "packages/engine/src/ir/fill.ts",
+    "packages/engine/src/analysis/theory/fill.ts"
+   ]
+  },
+  {
+   "n": 6,
+   "title": "MemberKey restricts keys to ParamText, conflicting with AdmittedBytes cells and explicit sha256 keys",
+   "location": "packages/engine/src/runtime/write/draw.ts :: MemberKey, MemberCell; packages/engine/src/runtime/write/fill.ts :: keyHostOf",
+   "verdict": "DISPROVED",
+   "evidence": "A sha256 field is not AdmittedBytes: its carrier is 'sha256' (ir/scalar.ts:706), its host value a Uint8Array (scalar/values/identity.ts:164 'A digest's host value is its 32 bytes'), while AdmittedBytes is a class (scalar/values/bytes.ts:34) that isAdmittedBytes tests by instanceof. So keyHostOf passes a digest through as a KeyHost, and KeyHost lists Uint8Array ('a digest's 32 bytes ... which a key holds by content', types/changeset/changeset.ts:2016); runtime/write/nesting.ts nestedRowOf sends it as ParamText in the key and the cells alike, one encoding. AdmittedBytes is the unbounded bytes carrier, which no key holds by the settled decision 'No silent hashing' (a key holding a text or bytes of no byte bound is UnrepresentableKey), so MemberKey's exclusion of it is the settled rule, not a gap.",
+   "disposition": "Drop",
+   "files": [
+    "packages/engine/src/runtime/write/draw.ts",
+    "packages/engine/src/runtime/write/fill.ts"
+   ]
+  },
+  {
+   "n": 7,
+   "title": "closedDraws dedupes its traversal by target relation alone, dropping distinct containments into one target",
+   "location": "packages/engine/src/analysis/derived/drawn.ts :: closedDraws",
+   "verdict": "PROVED",
+   "evidence": "At origin/main, closedDraws holds 'const seen = new Set<string>([draw.relation])' and pushes a containment's draw only when '!seen.has(c.to)', then 'seen.add(c.to)'. drawsOf case Base calls it with every heading column mapped to itself, so for Edge(fromId, fromLabel, toId, toLabel) with containments (fromId, fromLabel) in Node(id, label) and (toId, toLabel) in Node(id, label), the first gives Node{fromId->id, fromLabel->label} and the second is dropped: a draw of Edge's to-columns from one Node row, and the dependency toId -> toLabel a view projecting them would take from Node's key, are lost; the same for a self-containment A -> A mapping other columns and a second path into one target. Each draw is a distinct fact (a Draw is columns drawn jointly from one row, and the two containments name two rows). Also 'c.pairs.find((p) => p.from === field)' keeps one target field where a containment maps one field to two. drawSet in the same file already keys by (relation, columns), so the coarser key is the defect, not termination: the draws are finitely many maps, so a set of them terminates. A lost proof is a missed optimization of view keys and dependencies (memory 'Needle-ranked optimization', 'Global maximum'). Not in round 1 or 2.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/analysis/derived/drawn.ts"
+   ],
+   "fix": "closedDraws's visited set is the set of draws itself, keyed by relation and its column-to-field map in a TupleSet (drawKey's JSON.stringify text replaced by the tuple), and each field follows every pair of a containment, so two containments into one target give two draws; this deletes the by-relation seen set and the first-pair find."
+  },
+  {
+   "n": 8,
+   "title": "RewriteSource discards its parse; four re-parsing scans overcount wide classes; RegexScan.codeUnits 40 has no evidence",
+   "location": "packages/engine/src/types/fields/source.ts :: RewriteSource, LanguageCount, CountScan, UnrollScan, ReduceCounts, RegexScan",
+   "verdict": "PROVED",
+   "evidence": "Unchanged since 88111d2d. (a) RegexScan 'readonly codeUnits: 40' carries no @limitKind evidence, where typeUnionLimit in the same file carries the full measured block: CONTRIBUTING.md Code rules 'A bound is a constant with its evidence ... @limitKind published, measured, derived or provisional'. (b) The source is parsed four times: RewriteSource (Scan) returns only [rewritten source, widen], and CountScan, UnrollScan (via ClassText then ClassMembers) and ReduceCounts each re-read the string; RepeatBounds and CountedBounds both parse {m,n}; GroupBody and GroupOpening still parse lookaround and named groups that Scan's GroupRejected refuses. (c) The re-parse loses Scan's 'wide' class flag: ClassMembers counts every code unit of a class as a member, so [a-zA-Z_] counts 7 (a, -, z, A, -, Z, _) although ArkRegex infers a non-digit range as string (RewriteSource doc), one member; for ^id_[a-zA-Z_]{6}$, which sets no widen flag, LanguageCount is 7^6 = 117,649 >= typeUnionLimit, 'over', so regex.ts RegexInfer gives string instead of ArkRegex's id_${string} (traced in source; no tsgo probe run). (d) Outside's refusal hardcodes 'a repetition bound above 255' (source.ts:878) while Bound reads regexMaxRepeat. That 'too long' leaves admission to the compiler's grammar check is documented (RegexScan JSDoc, regex.ts 'A source too long to scan is left to the compiler's grammar check'), so that sub-claim is design, not defect.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/types/fields/source.ts",
+    "packages/engine/src/types/fields/regex.ts"
+   ],
+   "fix": "The one scan emits a typed atom list (literal, class with the member count ArkRegex infers for it, a wide class one, group, counted repetition with its bounds) that LanguageCount, the unrolling and ValidatedSource read, deleting CountScan's, UnrollScan's and ReduceCounts' re-parse, ClassText, ClassMembers, the duplicate bounds parser and the dead lookaround branches; RegexScan.codeUnits gets measured @limitKind evidence or is deleted, and Outside's message interpolates regexMaxRepeat."
+  }
+ ]
+}

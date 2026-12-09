@@ -1,0 +1,460 @@
+# Neon round 3 (grizzle 1.1): half-built features and public API
+
+50 of 50 slices verified (0 pending). Findings: **322 PROVED**, 112 DISPROVED, 93 OPEN. Spend reported: $67.54 for the slices plus $0.73 for the 1.1 plan review; empty length calls report no cost.
+
+## Top fixes, ranked
+
+1. **GiST key room is sound.** gistMaxItemSize allows one tuple per page, so a key text beside a range can fail inserts with XX000 (reproduced on PG 19); derive the bound from GiST's split rules and give each column its own index method's width. (docs-limits#a3, docs-limits#a5, docs-limits#a7, docs-limits#a8)
+2. **A range CHECK never raises.** The daterange width CHECK raises 22008 on an infinite bound instead of refusing 23514. (pub-allen-ranges#10)
+3. **Public inputs are total records.** Optional properties on public inputs (role options, Db.open's token/attested/verify, DbConfig.verify, the role prefix, records names) become required variants. (docs-readme#13, pub-db#8, pub-db#9, pub-config#9, docs-operations#11, pub-served-login#11, pub-schema-api#4, pub-schema-api#5, pub-schema-api#13)
+4. **One write outcome.** ApplyOutcome and WriteOutcome joined by a shim become one WriteOutcome; rejections become error reasons. (pub-db#5)
+5. **One way to compare in a rule.** Rules carry a second copy of Logic's comparisons and connectives (r.eq..r.or, rowHelpers); delete it, and r.param beside param. (pub-laws#1, pub-compute#13, pub-laws#6, pub-laws#9)
+6. **Witnesses name the constraint's kind.** The kind of a refused constraint is lost between classifier and witness, so the host re-finds it by table scans; query-entry witnesses are projected ad hoc. (dup-witness#1, dup-witness#2, dup-witness#3, dup-witness#8)
+7. **A missing token is refused in one place.** Db.open opens a token-context role with no facts while HTTP refuses it; derive a role's credential once at load. (docs-access#9, pub-client-http#6b)
+8. **explain shows the generic plan.** Public explain reports a custom plan, but every session runs force_generic_plan. (pub-db#13)
+9. **Credential is one variant.** password and bearer are sibling keys; one required credential variant, one neutral credential type, CredentialRefused vs CredentialUnavailable. (pub-config#1, pub-config#12, pub-errors-runtime#5)
+10. **Runtime errors carry the server's report.** AdviceUnloaded, LawRejected and ParamRejected drop the ServerError; one OpenError serves two entry points; ROLLBACK/BEGIN refusals are flags. (pub-errors-runtime#6, pub-errors-runtime#8, pub-errors-runtime#10)
+11. **Compile reasons are facts, not prose.** CompileReason's prose escape hatches and KeyRefusal.subject prose become closed unions rendered once. (pub-errors-engine#3, pub-errors-engine#4)
+12. **The served file is projected once.** The compile builds a runtime role that loading hydrates again; stems and installed names share a type (round 2 dup-served, never landed). (pub-served-login#1, pub-served-login#4, pub-served-login#6, pub-served-login#7)
+13. **Workloads are parsed once.** Parsed workloads are thrown away and re-checked downstream (round 2 bnd-program, never landed). (pub-workload#7, pub-workload#11, pub-internal-exports#4, pub-internal-exports#5, pub-host-compile#7)
+14. **cli-generator's library entry is callable.** generate needs unexported brands; retrievalUri never reaches $ref resolution; --check ignores --report. (cg-config#1, cg-config#3, cg-config#6)
+15. **Fixes for the CLI come from the reason.** check and generate render the same faults with contradictory fixes; the 'own' sentinel splits each fix. (pub-cli-refusals#1, pub-cli-refusals#2, pub-cli-refusals#3)
+16. **Text is NFC, by refusal.** Nothing refuses non-NFC text, and Bjorn's 2026-11-28 ruling is written nowhere. (pub-text-fields#10)
+
+## By feature area
+
+### public API: authoring: 119 PROVED, 49 DISPROVED, 41 OPEN
+- PROVED pub-fields-scalars#2: A bare uuid passes the named-id rule inside a variant arm
+- PROVED pub-fields-scalars#3: instant escapes NoWriting and place escapes drawn's guard, so the types admit what refuseWritten refuses
+- OPEN pub-fields-scalars#5: NotDigest forbids a nominal domain over sha256
+- PROVED pub-fields-scalars#9: Hand-kept negative guard lists drift between the field constructors' types and their runtime admission
+- OPEN pub-fields-scalars#10: instant.stored writes a held Instant but NotInstant refuses one as a query parameter
+- PROVED pub-fields-scalars#11: domain's independent optional predicate and declared let { proves } be written without a predicate
+- PROVED pub-fields-filled#3: wholeContainments takes a containment with a pred(x) left term as a whole-relation containment
+- PROVED pub-fields-filled#4: Zero-based natural types split inconsistently across natural, drawn(type), pred and place
+- PROVED pub-fields-filled#7: closedDraws dedupes its traversal by target relation alone, dropping distinct containments into one target
+- PROVED pub-fields-filled#8: RewriteSource discards its parse; four re-parsing scans overcount wide classes; RegexScan.codeUnits 40 has no evidence
+- PROVED pub-domains-variants#1: A compound field holding a consumer's domain (range, variant arm) mints and decodes its values with no key
+- PROVED pub-domains-variants#2: Two domains under one key share one host type
+- OPEN pub-domains-variants#3: A domain over another domain cannot be checked-decoded without its base's key
+- PROVED pub-domains-variants#4: fieldParserOf returns the caller's value, not the admitted one
+- PROVED pub-domains-variants#6: variant.cases throws when the last two arms in roster order return literals
+- PROVED pub-domains-variants#8: variant.digest has no image for date, uuid, numeric(p, s>0) and other legal arm types, refused only at run time
+- OPEN pub-domains-variants#9: A variant's arm record is an implicit subset, so a roster's new handle narrows it silently
+- PROVED pub-domains-variants#11: lookAlikeRoster keeps a weaker structural admission door for rosters
+- OPEN pub-domains-variants#12: variant and closedId host values are structural, not nominal
+- PROVED pub-domains-variants#13: hostVariantDigest re-derives each field's image and re-checks admitted values per call
+- OPEN pub-domains-variants#14: DomainRefused carries no diagnostic of the constraint that failed
+- PROVED pub-domains-variants#15: domain's predicate and proves are two independent optional parameters
+- PROVED pub-search#2a: approximateLowerer's JSDoc shows a pre-fence SQL shape
+- PROVED pub-search#3a: ApproximateNearest threads its distance by post-hoc SQL AST surgery matched by reference identity
+- OPEN pub-search#4: Search.rank/rankCd lower to 2-argument ts_rank with no weights or normalization
+- PROVED pub-search#5: approximateNearest's take is a literal bigint beside the shared TakeBound
+- PROVED pub-search#6a: SearchDocument<C> has no host boundary, while the codec and the wire admit any canonical tsvectorout text
+- PROVED pub-search#9: Flat sql.kind dispatch in lowerSearchOp/lowerVectorOp; searchPart's weight smuggled as a text operand; memberArray reverse-parses lowered SQL
+- OPEN pub-schema-api#1: schema.extend([base]) wraps a single base in a one-element list for an unbuilt multi-base level
+- PROVED pub-schema-api#2: fn rides in the relations list: erased from Schema types, missing from SchemaContent level identity, labelled 'relation i'
+- PROVED pub-schema-api#3: A relation's closed-id field over another roster of the schema's roster's name is admitted: ordinary relations unchecked, closed relations by handle subset only
+- PROVED pub-schema-api#4: role takes an optional rest-tuple options bag with optional insert/write/contexts/scope and two overlapping write lists
+- PROVED pub-schema-api#5: context's `{ claim }` is an optional rest parameter, and attested is a second top-level builder of the same Context
+- PROVED pub-schema-api#6: derivedName({ stem, path }) admits a naming its unordered builder ignores
+- PROVED pub-schema-api#7: schema.empty is a root schema named 'Empty': it is admitted as a base, and extend's DerivedAt refuses a derived over it that the runtime admits
+- PROVED pub-schema-api#8: fold's step and end restate the family's member, group, owner and owner key as Side tuples that types then check
+- PROVED pub-schema-api#9: fin is one type for an ordinary drawn count and a closed relation's slot count; tree restates T and its root key prefix
+- PROVED pub-schema-api#10: sealed(unit(...)) is a wrapper toggling Unit's boolean, making a twice-sealed unit and two law/seal orders expressible
+- PROVED pub-schema-api#11: MutablesUnder reads only the level's own unit statements, so a fragment's unit refuses a lawful mutable at the types
+- PROVED pub-schema-api#12: law(entry, declaration) types admit any FieldBase, which declares no law
+- PROVED pub-schema-api#13: records takes its names as an optional rest-tuple bag and admits a repeated owner key at the types
+- PROVED pub-schema-api#14: 16 schema builders drop a JavaScript caller's extra arguments though the facade promises refusal; series and schema names unchecked at the types; stale 'alternatives'
+- OPEN pub-names-dynamic#1: Two naming doors (root and dynamic) and derivedName in each duplicate one mechanism, and the dynamic door erases statically known fields
+- PROVED pub-names-dynamic#2: derivedName({ stem, path }).unordered discards the stem and path, and ordered, zones and closed relations have no derived naming
+- PROVED pub-names-dynamic#3: WholeEntriesOf over a schema with a dynamic name keeps unheld relations, so role(base, name, wholeEntriesOf(base)) does not typecheck
+- PROVED pub-names-dynamic#4: WholeWritesOf's insert collapses to never once a mutable relation has a dynamic name, and the runtime predicates hide it
+- OPEN pub-names-dynamic#5: Four name readers (wholeEntriesOf, writableNamesOf, wholeWritesOf, insertableNamesOf) are boilerplate around role and ChangeSet, and none reads a fragment or a role
+- PROVED pub-names-dynamic#6: Leftover branches for unheld relations: a closed.relation entry is refused by the query path, and derived branches survive where derived is already refused
+- OPEN pub-units-families#1: series and families split by grouping arity: no 0-key family, fold or tree; owner relation required
+- OPEN pub-units-families#3: Fold accumulators locked to the step's exact type; domain-blind identities; no min
+- PROVED pub-units-families#4: Type-level MonoidSql admits sum over money, which zeroOf refuses at compile
+- PROVED pub-units-families#6: Counted and tree refuse a drawn integer domain that ordered admits; Family.count's doc says natural
+- PROVED pub-units-families#7: tree's { root } restates its primary key; start and end are fixed names; root array unfrozen
+- PROVED pub-laws#1: Comparisons and connectives have two typed spellings, r.eq..r.or and Logic.eq..Logic.or, whose admissions and evidence differ
+- OPEN pub-laws#2: Per-binding range generators are head-only Producers beside body CallSources; r.pack is a group fold typed as a Producer
+- PROVED pub-laws#3: law(...) entries are dropped for a domain that types only a closed relation's field or a derived relation's query
+- PROVED pub-laws#4: Three owners of which types have min/max disagree: date has the minMax capability but min/max refuse it at the type and at runtime
+- PROVED pub-laws#5: r.interior records every stage it creates on the shared rule context, so a stage no clause matches stays in the rule's Description
+- PROVED pub-laws#6: A scalar parameter has two spellings, r.param and the free param, one ParamConstructor and one implementation
+- OPEN pub-laws#7: r.allen's mask is typed AllenMask | number, so any number type-checks and only the builder refuses an invalid mask
+- PROVED pub-laws#8: Rule.series' JSDoc says `at` is of the ends' common type; it is an exact integer everywhere
+- PROVED pub-laws#9: A relation parameter has two Descriptions, param (a heading) and paramOf (a relation by name), told apart by a kind sniff
+- OPEN pub-laws#10: FoldKeyed demands a bound key for min and max, which are insensitive to repeats
+- PROVED pub-records#1: Records is no atomic level member: a level installs its relations without their laws; servedRecordsOf scrapes by root; recordsFacts ignores its level
+- OPEN pub-records#2: Root keyed by the owner key alone: at most one row per owner, against docs that promise several; Evidence.Unknown
+- PROVED pub-records#3: Attachment naming: optional names record and optional options parameter in a public input; stated names merge silently; derived names not injective; types and runtime disagree on case-colliding siblings
+- PROVED pub-records#4: Head-literal elision: runtime decides by values, types by TypeScript union, and they disagree both ways
+- PROVED pub-records#5: Admission checks one heading at the root only: a multi-heading union attachment builds one merged relation; Building.level dead
+- PROVED pub-records#7: schema/record.ts records helpers: recordsValue casts a fixed interface from untyped entries, owner values typed FieldBase unchecked, header names a deleted recordsInsert
+- PROVED pub-derived#1: Declared key laws on a derived relation never reach its stored table's key analysis (storedRead splices them after)
+- PROVED pub-derived#2: A hidden-unit stored derived relation read under a role whose claims bind its unit restricts a column its Base does not have
+- OPEN pub-derived#3: One unrepresentable inherited key keeps the whole derived relation live
+- PROVED pub-derived#4: The primary key storedPrimaryKey installs (unit-led superkey or reordered proven key) is never laid out against the B-tree limit
+- PROVED pub-derived#5: Two pipelines pick a one-fact definition's key differently; heading faults surface only as a stored candidate's demotion
+- PROVED pub-derived#6: claimedColumn proves fewer claims than the restriction walk beside it: Group keys, Intersect, Window and live derived Bases emit a provable precheck
+- PROVED pub-derived#7: carriedRestrictions gives up at a Union, caps at an evidence-free 64, and keys restrictions by JSON text
+- PROVED pub-derived#9: An anonymous canonical relation is a name under the '__canonical_' lead, sniffed by prefix
+- PROVED pub-derived#11: DefinitionShape admits an attaching definition the engine refuses, and refuses a parameterized one as bare never
+- OPEN pub-functions#1b: Declared functions cannot declare a 0..1 or numbered result, so their rows are always a set (Evidence.Unknown)
+- OPEN pub-functions#2: Fn.row exposes only the row's rows-of-values fields; its value fields are unreachable from a query
+- PROVED pub-functions#3a: Fn.call's two refusals send the author to Fn.rows, which refuses the same function
+- OPEN pub-functions#4a: `calls` restates the body by hand; bodies spell callee names; callees must be of the caller's level
+- PROVED pub-functions#4b: A function's declared volatility is not held above its callees', and readers of it disagree
+- PROVED pub-functions#6a: fn.body has no spelling of a closed id's handle's code, whose codes are installation data
+- OPEN pub-functions#7a: A subset closed id is refused in arguments, where the stated soundness reason covers results only
+- PROVED pub-functions#7d: The type layer admits str.pattern, numeric.within and tsvector in a signature, which ownership refuses
+- OPEN pub-query#1: Bare-column parent references refuse grandparent, interior-stage, local-subquery and reads uses of a parent variable at construction
+- PROVED pub-query#2: Candidate keys skip key heads (generations []) while their type states the generations' reads; keyHeadsOf is a second keyHeads; generationMet's JSDoc contradicts #stateDigests
+- OPEN pub-query#3: Keyed lookups are internal and erased to unknown; no public composable keyed query; partial unique keys and derived relations refused
+- PROVED pub-query#4: Union headings conflate delivered columns with arm-only columns (plus bare-literal typing and attachment tracking)
+- PROVED pub-query#5: Field metadata split across Heading.fields, carriers and HeadingTyping; relation parsed three times; stale derived branches
+- OPEN pub-query#7: DescribedOnly / refusedRows / stageHeading: a decoder-less query mode threaded through the builder
+- OPEN pub-query#8: attach and reads take no bound query; Ordered has no .bind or .attach
+- OPEN pub-query#9: Source identity split across registries, raw property scraping and JavaScript look-alike records
+- OPEN pub-compute#1: Boolean tests split between bool terms (Text.startsWith/endsWith/contains, Xml.isPattern) and predicates (Net.*, Search.matches)
+- PROVED pub-compute#2: Range.lower/upper/width take a redundant endpoint descriptor, and Range's barrel JSDoc misstates width's type
+- OPEN pub-compute#4: Num guards (within, nonzero, nonnegative, positive) overlap Logic comparisons (between, ne, ge, gt)
+- PROVED pub-compute#5: Num.rem duplicates Num.mod over numeric
+- PROVED pub-compute#6: x::numeric has two doors: Num.numeric(x) and Type.cast(x, numeric), typed differently
+- PROVED pub-compute#7: Net has no converse containment (>>=, >>), so 'subnet contains a literal address' needs Type.literal first
+- PROVED pub-compute#9: Logic.when calls the branch with guard[guarded] before any check, outside C.when's admission
+- PROVED pub-compute#11: Num.round and Num.trunc take an optional scale
+- PROVED pub-compute#13: Row checks carry a second implementation of Logic's comparisons and connectives (ScalarHelpers / rowHelpers), mixed into the row
+- PROVED pub-changeset#1: ChangeSet.bind captures a bound query's parameters by name, so the types and the runtime disagree, and a self-reading binding overflows rowsKeys
+- PROVED pub-changeset#2: A computed record is a member detached from its array, so arrays of different computed specs merge into one slot
+- PROVED pub-changeset#3: The public ChangeSet type cannot name a context-reading ChangeSet and silently erases array slots and strata
+- PROVED pub-changeset#5: Held facts are copied one level deep, so a caller mutating a bytea buffer after insert changes the ChangeSet
+- OPEN pub-changeset#6: No first-class partial update or key-only delete; put and delete of host rows are closed to relations with an instant
+- PROVED pub-changeset#7: deleteWhere is a separate member kind for a query delete, its op admits insert and put, and an empty selection deletes the relation
+- PROVED pub-changeset#8: Law identity is two mechanisms: LawId on lawsOf and outcomes, structural sameLaw for preview refusals that carry no id
+- OPEN pub-changeset#9: ChangeSet.empty holds one empty stratum, so sequence(empty, x) shifts x's strata
+- OPEN pub-changeset#10: FactsRefused and PreviewRefusal hold unreachable or per-schema arms (RelationRefused, Uncompiled) and over-wide law and witness types
+- OPEN pub-changeset#11: Host ingestion splits across FactsDecoder, InsertPreview and insertAll, with no whole-record decode and a preview that takes every relation
+- PROVED pub-changeset#12: The public barrel names AdditionIn the row a caller writes, but a host insert of a relation with an instant refuses it, and the host row type is not exported
+- PROVED pub-workload#1.b: ReadContexts holds arms no admitted program reaches
+- OPEN pub-workload#2: Clocked paged queries cannot be expressed
+- OPEN pub-workload#3: paged(ordered) also serves its whole read, live by default, and plans its rows
+- PROVED pub-workload#4: A workload over the base runs only on full roles: admitted on a login that has none, served nowhere; JSDoc says each role
+- OPEN pub-workload#5: Program names unique per login, not per role
+- PROVED pub-workload#6.b: Clock binding and its keys are two parallel records keyed by one name, and layered domains are refused for it
+- PROVED pub-workload#7: Validate-and-discard across login, roles and reads; admitWorkloads refuses before base is parsed, with "?"
+- PROVED pub-workload#8: inlineWorlds: stale doc, flag beside a cloned query, synthetic variable collision, double check
+- PROVED pub-workload#9: Page execution: groups skip the LIMIT check, rows arm a list for one statement, dead fields
+- PROVED pub-workload#10: AnsweredConstructor constrains X by a denylist over object
+- PROVED pub-workload#11: An attached child query is refused late in pagedTemplate by a `?? 0` sniff, not by paged()
+- OPEN pub-errors-engine#1: Refused splits domain error families by the type-layer boundary and hides the undeclared relation in at.label
+- PROVED pub-errors-engine#3: Prose escape hatches in CompileReason: five capability:string tags and the {kind:'prose'} arms
+- PROVED pub-errors-engine#4: KeyRefusal.subject is prose; derived key faults sit under DerivedRefused beside UnrepresentableKey
+- PROVED pub-errors-engine#6: PartialOperation's remedy spells un-writable code and placeholders where the compiler holds the facts
+- PROVED pub-errors-engine#8: UninstalledFunction widens LibraryFn to string; UninstalledIndex is two prose fragments embedding another refusal's message
+- PROVED pub-errors-engine#10: Structured payloads with duplicated or unconstrained fields admit illegal states
+- PROVED pub-errors-engine#11: Write-planning refusals discard the witness: ReadBackCrossesStatements hedges, CompileBound carrierRows
+- PROVED pub-errors-engine#12: LiveReason misplaced in core/errors.ts, detaching CompileError's JSDoc, recursion undocumented, refusal widened to CompileError
+- OPEN pub-allen-ranges#1: Missing set-level interval subtraction (window minus the union of bookings)
+- OPEN pub-allen-ranges#2: Fixed-width range is an optional width parameter, not a first-class form
+- PROVED pub-allen-ranges#3: Flat ProducerForm, binary producer dispatch, and rangePack's 'keyed' overriding the physical facts
+- PROVED pub-allen-ranges#4: Redundant SELECT DISTINCT on rangePack contributions despite range_agg idempotence
+- PROVED pub-allen-ranges#6: Range/endpoint carrier vocabulary duplicated across modules with non-exhaustive tag ternaries
+- PROVED pub-allen-ranges#7: Range endpoint admission split outside rangeType, with re-validation and drifted diagnostics
+- PROVED pub-allen-ranges#8: rangeEndpoints falls back to a type reason where a domain has no native
+- PROVED pub-allen-ranges#10: rangeDate width CHECK raises 22008 on an infinite date bound instead of a 23514 violation
+- PROVED pub-text-fields#1: A byte bound is bolted onto an analyzed pattern: empty bounded languages pass, finite lists keep dead members, plain bounded text needs a dummy regex
+- PROVED pub-text-fields#2: keyFits discards keyLayout's fault; keyTextBytes's JSDoc sits on keyFits
+- PROVED pub-text-fields#3: A language's RegexKey does not determine its check, so one language has several domains
+- PROVED pub-text-fields#4: A lexical form's byte bound cannot ride on its Pattern; lexical/lexicalForm overpromise and their limits drift from docs
+- PROVED pub-text-fields#5: docs/limits.md says the size constants are Limit values; they are numbers, and regexDfaLimits is exported
+- PROVED pub-text-fields#6: Text descriptors are analyzed eagerly in throwaway tables and store their refusal with a synthetic location
+- OPEN pub-text-fields#7: The text analysis chooses IN versus ~ by a mirrored spelling of the SQL printer
+- PROVED pub-text-fields#9: PatternValidate refuses unions and templates though it admits string, with str.regex's message
+- PROVED pub-text-fields#10: Text admission proves no NFC, and two doors mint WellFormedText under different proofs
+- PROVED pub-text-fields#11: TextsMap and TupleMap are two maps keyed by lists of texts; TupleMap keeps the long-string hash degeneration TextsMap exists to avoid
+- OPEN pub-internal-exports#1: Topic and consumer plan/* facades re-export the same values; facade docs said to contradict the architecture
+- PROVED pub-internal-exports#2: plan/runtime.ts re-exports plan/decode.ts's reader values, so the documented reader-only zone is not enforced
+- OPEN pub-internal-exports#3: live/index.ts and plan/client.ts are two partial doors to the live model; scalar classes cherry-picked per facade
+- PROVED pub-internal-exports#4: pageSubject falls back to a query lowering on order failure; QueryTemplate lacks the page proof; PageTemplate stops before sentSpec
+- PROVED pub-internal-exports#5: compileQuery's one-caller `planned` hand-off re-validates and falls back; QuerySource.schema unread
+- PROVED pub-internal-exports#6: Roster references held two ways; heldRosters reflective crawl beside decoderRosters/variantRosters
+- PROVED pub-internal-exports#7: templateKey re-tests a root kind the read's role proves; servedRead takes desc apart from its template
+- PROVED pub-internal-exports#8: ownServices returns a raw Context, so the forbidden Effect.provideContext type-checks
+- PROVED pub-internal-exports#10: OptionVocabulary demands Option.Some/None subtypes, forcing defect() wrappers around Effect's constructors
+
+### public API: adapter: 58 PROVED, 20 DISPROVED, 19 OPEN
+- PROVED pub-config#1: Credential as two sibling keys (password/bearer) beside transport instead of one variant of the network transport
+- OPEN pub-config#2: X25519MLKEM768-only TLS 1.3 policy with no classical fallback; policy restated at tls.connect
+- PROVED pub-config#3: GrizzleConfig.connection's error channel narrowed to ConfigError | PlatformError though runConnection reads none
+- OPEN pub-config#4: directTls requires a zero-argument open: () => PgSocket that every Node caller writes as () => new net.Socket()
+- OPEN pub-config#6: DbConnection intersected flat into every block; connection/config.ts carries its callers' settings
+- PROVED pub-config#7: PoolBounds is an untagged KeptPool | ClosingPool told apart by the presence of attach
+- PROVED pub-config#8: Startup-variable roster keeps PGOPTIONS that nothing refuses; docs still say two variables
+- PROVED pub-config#9: DbConnection.rolePrefix is an optional property whose absence means unprefixed
+- PROVED pub-config#12: Bearer grafted onto password-named type, fault rules and CredentialError message; R = never; webSocket.open role-blind
+- OPEN pub-db#1: LiveSource.layer accepts a read-free login and provides a hollow LiveSourceService<Base>
+- PROVED pub-db#2: recordedOf trusts unconstrained <L, R> over a login-erased served value and throws RecordsUnserved
+- PROVED pub-db#3: Public once and explain widen their error to the whole CallError
+- OPEN pub-db#4: Every read and params-only change carries a mandatory `facts: {}`
+- PROVED pub-db#5: Two write-outcome representations: ApplyOutcome (kind, rejections as values) and WriteOutcome (_tag, rejections as errors)
+- OPEN pub-db#6: watch on writes but no stream on answered reads; internal `answer` vs `watch`
+- PROVED pub-db#7: Db.open and Db.openMoved take one ServedRole type, so a moved file and a production file cross
+- PROVED pub-db#8: Db.open and DbConfig take optional `token?`, `attested?` and `verify?`, and a token with no verify is ignored
+- PROVED pub-db#9: DbConnection simulates its credential tag with `?: never`, rolePrefix is optional, PoolBounds is untagged
+- PROVED pub-db#10: A read's explain and explainAnalyze return a list for its one statement
+- PROVED pub-db#11: The context-split tree of a ChangeSet's variants is declared five times, and WorkloadForm restates MemberForm
+- PROVED pub-db#13: explain reports a custom plan for the call's values while every session runs force_generic_plan
+- PROVED pub-db#14: LiveSource.layer's public signature names LoginBase, which no barrel exports
+- PROVED pub-db#15: ExplainOf dispatches the program's kind a second time and holds X
+- PROVED pub-db#16: DrawnCall holds `shared: SharedCall | undefined` beside `whole`, and the handle builders return `object`
+- OPEN pub-clock-moved#1: Moved clock is a second compile mode (ClockSource, compileServedMoved) and a second served file beside the production one
+- OPEN pub-clock-moved#2: Moved clock lives on a second open door (Db.openMoved), not on the DbLayer, so services calling Db.open and the HTTP handler cannot run on a moved clock
+- PROVED pub-clock-moved#3: A production served file opened with Db.openMoved runs its clocked reads on the database's real clock, silently
+- PROVED pub-clock-moved#4: The moved instant is a caller-shaped scalar parameter spliced into unparsed input, so params Db.open refuses pass under Db.openMoved
+- PROVED pub-clock-moved#5: The moved instant is int8 microseconds since 1970, which cannot state the top 29 years of the clock's range
+- PROVED pub-host-compile#1: insertPreview's rows are typed as EvaluatedRow but omit every instant and place field, so a previewed row of a clocked or placed relation typechecks into rowEvaluator.admit and is refused factShape
+- PROVED pub-host-compile#2: insertPreview's refusals drop the LawId the write's own refusal carries (KeyConflict, GeneratedNull, OwnerAbsent)
+- PROVED pub-host-compile#4a: lawsOf, lawsByStatement, constraintNamesOf and installedIdentifiersOf throw CompileError at the public compile entry beside readers that answer Result
+- OPEN pub-host-compile#4b: rowEvaluator(schema) returns Ok, then admit/evaluate throw a lower level's derived relation's CompileError
+- PROVED pub-host-compile#5: servedCompiler erases L, takes the login twice and guards it with a runtime defect, and is unexported though compileServed's doc names it
+- OPEN pub-host-compile#6b: Schema-free and runtime-described readers (codecText, rowText, lawsOf, factsDecoder) live only on the compiler entry an application never loads
+- PROVED pub-host-compile#7: AdmittedRow<R> erases S and rowEvaluator keeps per-call readings: cross-evaluator calls typecheck and die in defect
+- PROVED pub-served-login#1: The compile builds a runtime role (LayerRole) and hydrates closures that loadServed builds again
+- PROVED pub-served-login#4: LoadedLogin holds role stems and installed PostgreSQL roles under one type
+- PROVED pub-served-login#6: Empty roles refused as a login mismatch; tautological isServedRoles predicate
+- PROVED pub-served-login#7: WorkloadRefused places login-level refusals as a role; UninstalledIndex thrown through Result-typed page functions
+- PROVED pub-served-login#8: WriteEntry is minted by two functions in two modules, one of them over unproved parts
+- PROVED pub-served-login#11: DbConfig verify is an optional public property silently accepted where no role reads a token; stale docs
+- PROVED pub-explain#1: PlannedRealization makes the caller supply grizzle's own execution facts: role:number overrides both outcome arms, so the realized role.top is the measurement itself
+- PROVED pub-explain#2: realizedLogin reduces a change member's realized count over every variant (greaterRealized), and greaterRealized drops y's declared functions
+- PROVED pub-explain#3: greater picks one variant's whole PlannedEntries by total, so by(user, level) is no upper bound; a paged member's bound charges two texts and the bound statement's reach though a call sends one window statement
+- OPEN pub-explain#4: explainChange is estimate-only (no analyzed plans, no Triggers summary) and reassembles the change flight apart from apply
+- PROVED pub-explain#5: nothingRecorded hand-writes a set_config SELECT outside the printer and mints it as ExplainText; explain mode is not tied to its decoder
+- PROVED pub-live-api#1: One failure has different call-error kinds and retry classes on the read, watch and leader paths
+- PROVED pub-live-api#2: A live read's terminal turn never ends its subscription; turn/state are a second, test-only engine
+- OPEN pub-live-api#3: Token expiry is enforced only on a live read's changes
+- OPEN pub-live-api#4: LiveSource.layer over a read-less login provides the unsourced stub
+- PROVED pub-live-api#5: The registry's docs and its release error name a DbLayer though LiveSource.layer owns it; Generation holds its lifecycle twice
+- PROVED pub-live-api#6: A table's several routed columns register as a disjunction, waking on the union of their keys
+- PROVED pub-live-api#7: An open transaction's notifications keep keys a migration or a table key subsumes
+- PROVED pub-live-api#8: The watch and outcome reading tables are keyed by bare strings, and openCallError hard-codes the one unavailable reason
+- PROVED pub-client-http#1: Server frames hand-encode the engine's events table; answeredList framed as list
+- OPEN pub-client-http#2: httpAnswers' progress probes run on every production request
+- OPEN pub-client-http#3a: One handler-wide attest across every login and role
+- PROVED pub-client-http#3b: A throwing attest is reported as the first context's fact being no object
+- PROVED pub-client-http#4a: Two logins of one name are refused only when they share a route
+- OPEN pub-client-http#4b: Composing httpHandler in a host router: 200 for unserved, string-keyed httpRoutes, no mount prefix
+- OPEN pub-client-http#5: The body is read whole, unbounded, before the token is verified
+- OPEN pub-client-http#6a: A non-Bearer Authorization header is refused on a role that reads no token
+- PROVED pub-client-http#6b: Whether a role reads a token is derived in four places; its requirement is checked by the HTTP door alone
+- PROVED pub-client-http#7a: node:http2 requests lose :authority: no Host reaches the handler
+- PROVED pub-client-http#7c: Absolute-form targets dropped, synchronous write throws escape the destroy, Set-Cookie collapsed
+- PROVED pub-client-http#8: HttpConfigRefused's reason is a plain {kind} union
+- OPEN pub-client-http#9: No observability seam: refusals are 200 SSE and emit no span, log or metric
+- PROVED pub-errors-runtime#2: TLS handshake failures with a system errno are classified as TlsRefused, then reclassified in call-error.ts through node:os
+- PROVED pub-errors-runtime#3: Error docs promise a public barrel of execution errors and brand-free test constructors that no public surface has
+- PROVED pub-errors-runtime#4: A hidden-occupant diagnosis that meets a changed state leaves a permanent ExecutionFailure(42501) instead of a TransientFailure
+- PROVED pub-errors-runtime#5: A password Effect's provider outage reads as a refused credential (retry never), with no unavailable variant like verify's
+- PROVED pub-errors-runtime#6: One OpenError for DbLayer.make and Db.open admits each entry point's impossible reasons; retry/stage docs contradict
+- PROVED pub-errors-runtime#7: transientReason's Deadlock/UnseenOccupant arms are unreachable, and FailureOrigin's statement step admits a readBack no sent statement has
+- PROVED pub-errors-runtime#8: Server refusals of ROLLBACK and BEGIN are housed as DriverFailure and ConnectionLost operation flags
+- PROVED pub-errors-runtime#10: Server-raised AdviceUnloaded, LawRejected and ParamRejected drop the server's report execution.ts promises every one carries
+- PROVED pub-errors-runtime#11: A Parse message past PostgreSQL's limit is InputTooLarge, read as the caller's `input`, though no call's input sizes it
+
+### duplicate mechanisms: 29 PROVED, 12 DISPROVED, 2 OPEN
+- PROVED dup-witness#1: Constraint kind lost across the classifier/witness boundary; the host re-discovers it
+- PROVED dup-witness#2: Query-entry witnesses are projected ad hoc: a context-fixed key gives unreported, a drawn key gives no drawn witness, and uniqueJudgement names the target
+- PROVED dup-witness#3: Level-above refusals: a proven single-row witness is dropped, the top-level witness slot holds the own CHECKs' row, and the aboveCheck test is narrow
+- PROVED dup-witness#4: A read's refusal by a declared domain that types no stored column is dropped to an ExecutionFailure
+- PROVED dup-witness#5: breaksLevel reads a failed lower level as unjudged, so chained-domain refusals degrade to first or some
+- PROVED dup-witness#6: A described action's statement is judged over other statements' facts of its relations at the stratum
+- PROVED dup-witness#7: hostField beside RowReading leaves generated fields unjudged in containments and endpoints, and each check rebuilds the row reading
+- PROVED dup-witness#8: uniqueJudgement drops a proven witness when a fact is ifFresh or a key field is drawn; HostRefusal key re-supplies its law's description
+- PROVED dup-registries#1: sameCore/sameMeaning/commonType ignore variant identity and tsvector configuration
+- PROVED dup-registries#3: descCapabilities over-claims ordering and minMax for unordered and zone closed ids, defaults ranges to range4
+- PROVED dup-registries#4: Per-carrier facts scattered: domainOver if-chain, stale prose lists, duplicate exact constructor
+- PROVED dup-registries#6: Three parallel descriptor registries; isDescriptorCopy misclassifies written fields
+- PROVED dup-literals#2b: textCast re-resolves its lexical target on every evaluation
+- OPEN dup-literals#3a: storedAdmission and admittedLiteral re-parse a literal after its proof
+- PROVED dup-literals#3b: untypedLiteral diverges from hostLiteral
+- PROVED dup-literals#3c: literalAt.compared leaves oppositeLiteralProblem's overflow and infinity faults unreachable
+- PROVED dup-literals#6b: A variant arm's field spec is the full CarrierSpec, so attributeConversion carries a defect arm
+- PROVED dup-literals#7a: literalsField's carrier domain is wider than the head literals it can be given
+- OPEN dup-literals#7b: A union of int4, int8, numeric or money head literals is refused as unsupported
+- PROVED dup-literals#8: LiteralValue admits {kind:'null'} for one variant-lowering site
+- PROVED dup-literals#9: physical/ddl/literal.ts re-parses grizzle's own pack text, with fallbacks
+- PROVED dup-literals#11: TypeRef's kind builtin holds three shapes, two with dummy precision/scale
+- PROVED dup-literals#12: PackReader's nested optionals, and lost owner provenance
+- PROVED dup-regex-languages#1: xsdPattern admits non-XML characters by erasing them, tags complete-grammar syntax errors UnsupportedOperation, and keeps its group stack as an array
+- PROVED dup-regex-languages#2: XSD counts are unbounded while grizzle's grammar refuses counts above 255
+- PROVED dup-regex-languages#3: Text.matches admission: matchAre re-parses a bare string, PatternEntry's IR guard checks parse not admission, and the empty language is admitted by Text.pattern but refused by Xml.pattern
+- PROVED dup-regex-languages#5: Inclusion: judgedInclusion answers bounded where its byte half refutes; the other parts fall
+- PROVED dup-regex-languages#6: Collapse image: pick-first between incomparable candidates drops the no-double-space invariant; image candidates and hand-spelled sources duplicate the printer
+- PROVED dup-regex-languages#7: srcset grammar stated twice, and the IR descriptor admits commas the algorithm never reads as a descriptor
+- PROVED dup-regex-languages#8: The served-automaton codec is split across patterns.ts and matcher.ts, and ProgramPatterns and ServedPatterns are two copies of one closed matcher table
+- PROVED dup-regex-languages#9: XML vocabularies: XML whitespace spelled three times and xsdCategoryNames a bare string set; block intersection and NCName exports fall
+
+### public API: CLI: 21 PROVED, 11 DISPROVED, 6 OPEN
+- PROVED pub-cli-commands#1: --schema is half-built: no command after generate takes it, so one installation of several cannot be uninstalled
+- OPEN pub-cli-commands#2: --custom packs a second command into generate and leaks into draft-key and renames.ts
+- PROVED pub-cli-commands#3: CommandRefused pairs every connecting command with every migrate outcome, so a refused grizzle roles says 'Nothing was dropped'
+- OPEN pub-cli-commands#4: No CLI command reports lock demand or pending folders before a migrate
+- OPEN pub-cli-commands#8: check reports a schema that does not compile through two channels: a configuration refusal or a compile finding
+- PROVED pub-cli-commands#9: Clock-free migration folder ordinals are written as 14-digit UTC calendar timestamps from 19700101000000
+- PROVED pub-cli-commands#10: Flag grammar split across modules: ConnectingCommand respelled, and --flag=-value misreported as a flag without a value
+- PROVED pub-cli-generate#1: draftKey omits where the configuration file stands relative to the migrations directory, which every served module and abandoned-schema loss spells
+- PROVED pub-cli-generate#2: rosterRenames resolves handle renames in the CLI by their new roster alone, before the draft checks them, so a bogus rename shapes the codebook first
+- OPEN pub-cli-generate#3: `--rename <old>=<new>` cannot spell a handle rename whose sides admit two splits
+- PROVED pub-cli-generate#4: Without a pnpm-lock.yaml above the configuration, draftKey digests no package a draft loads
+- PROVED pub-cli-generate#6: draftInputOrder is a second spelling of the roster's order, and the migrations member reads an absent directory otherwise than listMigrations
+- PROVED pub-cli-generate#7: parseWrites' no-fields refusal is unreachable
+- PROVED pub-cli-generate#8: The handle rule is written three times: renames.ts handleProblem, schema/own.ts #checkRoster, schema/relation.ts handleList
+- PROVED pub-cli-refusals#1: check and generate render the same chain faults with contradictory fixes
+- PROVED pub-cli-refusals#2: CliFix's 'own' sentinel and per-tag fixes split each fix between a message and a table
+- PROVED pub-cli-refusals#3: migrateFix lines contradict the diagnosis and failure each MigrateError reason carries
+- PROVED pub-cli-refusals#4: Returned CompileErrors reach the CLI without their call site
+- PROVED pub-cli-refusals#6: FolderUnwritten/SnapshotUnwritten after a commit rename are reported like nothing was written
+- PROVED pub-cli-refusals#7: Filesystem failures drop the failing path and the OS's text
+- PROVED pub-cli-refusals#8: ArgumentsRefused/SchemaChoiceRefused hand-spell stale flag and command subsets
+- PROVED pub-migrate-apply#1: A partial drafted folder refused on closed-relation rows has no in-grizzle repair; the documented out-of-band DELETE+INSERT is refused by the guard
+- OPEN pub-migrate-apply#2: grizzle uninstall and grizzle roles decode the current-format snapshot, so the documented bankruptcy remedy is refused after a format bump
+- PROVED pub-migrate-apply#3: runFile's drafted/custom x transactional/no-transaction paths misclassify failures and run a sentinel transaction
+- PROVED pub-migrate-apply#4: A file's no-transaction mode is not part of its record, so toggling the marker keeps the record's locks and advice
+- PROVED pub-migrate-apply#5: Committed files are validated twice offline (checkFiles, then parseTarget/planApply) with diverging rules and two reporting channels
+- OPEN pub-migrate-apply#6: applyChecked runs plans, replication grants and drift/proofs as three cross-schema loops, and checks no grant capability before files commit
+
+### public API: cli-generator: 16 PROVED, 1 DISPROVED, 0 OPEN
+- PROVED cg-config#1: Public library entry needs unexported brands and sets
+- PROVED cg-config#3: AuthorConfig.retrievalUri never reaches $ref resolution
+- PROVED cg-config#4: configOf skips realPath, so the report's labels depend on symlinked paths
+- PROVED cg-config#5: verdict writes a whole generation to a temp dir, and an unreadable entry is a refused verdict
+- PROVED cg-config#6: generate --check ignores --report and prints no diagnostics
+- PROVED cg-config#7: acceptedOrigins read as DocumentUri and re-judged downstream
+- PROVED cg-config#8: security reserves the key add among scheme names; AddedScheme is a bag of optionals
+- PROVED cg-config#9: Naming overrides: querystring keys refused, skip beside names, unbranded parameter flag
+- PROVED cg-config#10: Diagnostic sentinels leak the config's host path; human line omits the document
+- PROVED cg-config#11: emitRefusal re-finds the operation with a die; report reads refused operations
+- PROVED cg-config#12: generatorExitStatus re-derives what GenerateError already decided
+- PROVED cg-config#13: Report renames always empty; report input keeps optional fallbacks
+- PROVED cg-config#14: Verdict counts skipped operations as refused
+- PROVED cg-config#15: Dead foldedTitle hint, one-key assertPatterns rule, optional defaults past the boundary
+- PROVED cg-config#16: README quickstart cannot build outside a workspace; stale unsupported-body hint
+- PROVED cg-cli-surface#1: A boolean is refused or handled in another form by where it appears and how many times it repeats
+
+### public API: text: 6 PROVED, 1 DISPROVED, 1 OPEN
+- PROVED text-api#1: WellFormedText is minted by two unchecked functions in two modules, and /utf8 re-exports /decode whole
+- PROVED text-api#2: Utf8Writer's drain bound fails after one large piece, and a second encoder (TextEncoder) is gated on the drain chunk
+- PROVED text-api#3: utf8Length and unitsWithin take any string, counting a lone surrogate as U+FFFD's three bytes, while the encoder takes WellFormedText
+- OPEN text-api#4: WellFormedText does not flow through text.ts, so the engine re-checks composed texts (core/text.ts wellFormed)
+- PROVED text-api#5: Utf8Writer.ascii writes any string byte by byte, and encoded takes bytes and a unit count apart
+- PROVED text-api#7: utf8Chunks reads every exception as malformed UTF-8 and keeps decoding after a refusal or an end
+- PROVED text-api#8: text.ts and utf8.ts restate surrogate predicates, and unicodeLower parses its table with silent zero defaults
+
+### docs vs code: 44 PROVED, 12 DISPROVED, 19 OPEN
+- PROVED docs-readme#2: Production route imports the authoring barrel for CredentialError
+- PROVED docs-readme#3: POST /posts decodes Slug/Title as Schema.String, so a bad slug is not the promised 422
+- PROVED docs-readme#4: Browser client entry omits the value constructors its inputs require (Sha256, Uuid/Inet/Cidr, Bit sets, domain mints)
+- OPEN docs-readme#5: Empty array [] as the served ChangeSet's caller-supplied slot
+- PROVED docs-readme#6: Browser client rebuilt per token; type/login/document split
+- OPEN docs-readme#7: g.fold requires a counted family's count column, and a later-charged owner must be g.mutable
+- PROVED docs-readme#9: Paged reads give no O(1) last key, forcing a full copy to advance
+- PROVED docs-readme#10: Reads carry a facts member with no meaning
+- PROVED docs-readme#11: README says every g.str.regex compiles to a domain, but Body's universal pattern is plain text
+- OPEN docs-readme#12: Bearer token is Redacted on the client and a plain string on the server
+- PROVED docs-readme#13: Public input records hold optional properties (g.role options, rolePrefix, Db.open options); records options differ by barrel
+- PROVED docs-limits#a1: indexMaxKeys is enforced by callers, not by btreeEntry/gistEntry/lookupEntry
+- PROVED docs-limits#a3: gistMaxItemSize is one tuple per page; two wide entries fail at the split (keyTextBytes beside a range is unsound)
+- PROVED docs-limits#a5: sized drops GiST equality columns by B-tree width; GiST sizing ignores nullability
+- PROVED docs-limits#a7: textBytesBeside validates a key apart from keyLayout
+- PROVED docs-limits#a8: btreeLookup.refused reads isFixedWidth as 'shrinkable by a byte bound or precision'
+- OPEN docs-limits#b1: put/delete take the insert-fact shape, so a relation keyed by a drawn field (owner, at) cannot be put or deleted (UnstatedKey)
+- PROVED docs-limits#b3: Closed relations as a dense bit(N) literal with a 31-bit cell; contradictory size ceilings
+- PROVED docs-limits#b4: Computed values need a pattern a stored field declares (UnsupportedOperation); parameter patterns couple reads to DDL
+- OPEN docs-limits#b5: Three numeric constructors; NaN in numeric(p,s) for s != 0; broken '(A numeric in a key, below)' reference
+- PROVED docs-limits#b6: str.regex values carry no regexTextMaxBytes bound; checks/generated fields lack query-side byte proofs
+- OPEN docs-limits#b7: QueriedOwnerAppend and the fixed whole-delete phase push staging onto consumers
+- PROVED docs-limits#b8: flightMaxBytes is an artifact of one corked write, not of one round trip
+- PROVED docs-limits#b9: Two array-parameter encodings; the text array literal creates the maxStringLength wire limit
+- OPEN docs-limits#b10: Hard 50 MiB FileTooLarge on snapshot.json, served files and OpenAPI documents
+- OPEN docs-limits#b12: Finite-only half-open ranges: no open-ended intervals, the element type's maximum never a member
+- PROVED docs-limits#b13: str.regex caps counted repetitions at 255 although grizzle owns the IR and the ARE printer
+- OPEN docs-errors#2: retry safe conflates no-effect with the same call may succeed (tokenExpired, layerReleased)
+- OPEN docs-errors#3: An expired token is tokenRefused through verify but tokenExpired only on live reads
+- PROVED docs-errors#4: input collapses InputTooLarge, EncodingFailure and CallInputRefused to a message; refused documented as write-only
+- PROVED docs-errors#5: CallError reasons: transient's documented payload is a bare tag, mixed string and tagged shapes, stale drops its reason
+- PROVED docs-errors#6: sameLaw example passes a RefusedLaw; lawsOf handler claim misses above refusals
+- PROVED docs-errors#7: A hidden occupant gone by the diagnosis flight leaves the call failed (retry never)
+- PROVED docs-errors#8: borrowFaultText's update/delete remedy contradicts the borrow checker
+- PROVED docs-errors#9: CompileError reference omits reasons and misstates BorrowRefused's shape
+- PROVED docs-errors#10: anchor described as an integer position; reasons missing from the reason tables
+- PROVED docs-operations#1: grizzle uninstall drops every committed installation; no way to remove one of several, or an abandoned one
+- PROVED docs-operations#2: The purge-and-regenerate remedy's first step, grizzle uninstall, is refused at stage format by the grizzle that prints it
+- PROVED docs-operations#3: operations.md omits the live source's server and privilege requirements, and its peer/WebSocket examples name roles no login has
+- OPEN docs-operations#4a: Removing a roster handle drafts no placeholder for the rows that hold its code
+- PROVED docs-operations#4b: Codes are history's out-of-band recovery tells the operator to DELETE closed rows, which the guard refuses
+- OPEN docs-operations#5a: --writes is refused on --custom, so a custom data step rewriting a referenced column pays the RI checks
+- PROVED docs-operations#5b: A no-transaction custom file cannot write a guarded table (GuardedTableUnbracketed), undocumented
+- PROVED docs-operations#6a: operations.md's draft-key roster omits the configuration file's name, which the key hashes
+- OPEN docs-operations#6b: The served module types through grizzle.config.ts, coupling apps' typecheck and the draft key to connection settings
+- PROVED docs-operations#7b: The migration role's own session_preload_libraries refusal (MigratorPreloads) is undocumented
+- PROVED docs-operations#8b: The drift replay of a schema that holds proofs is never counted, however many unproven objects it replays
+- PROVED docs-operations#9: Resume and redraft of a partially applied folder are undocumented in operations.md
+- OPEN docs-operations#10: grizzle roles prints one flat list, with no kind per role
+- PROVED docs-operations#11: rolePrefix is an optional property of every public connection input
+- PROVED docs-operations#12a: operations.md omits openapi/<login>.json from what generate writes and what check holds
+- OPEN docs-operations#12b: served/<login>.json could split past 50 MiB through its loader
+- OPEN docs-access#1: scope installs no PostgreSQL view or policy, so a sealed direct session as a scoped role reads every unit
+- OPEN docs-access#2: A scope's owner must read its lookup tables (ClerkAccount, CoachOf) whole, exposing them in full to the role
+- PROVED docs-access#3: tokenFacts reads exp on every verified payload, so a role with no token context does not open whatever the payload
+- OPEN docs-access#4: Schema-level workloads run only on roles holding every table whole and are broadcast to every such role of a login
+- OPEN docs-access#5: Deleting outside the world: a no-op through a query entry, outsideWorld under a scope
+- PROVED docs-access#6: docs/access.md says the claims tag hashes the secret and the transaction's start, omitting the document
+- PROVED docs-access#7: A non-object payload silently gives nested-claim contexts no facts
+- PROVED docs-access#8: Context field types: doc omits inet and cidr; claimHost passes through carriers no context admits; stale numeric/pattern text
+- PROVED docs-access#9: Db.open without a token on a token-context role silently opens with no facts
+- PROVED docs-access#11: lowerContext re-checks a non-empty heading and relies on a comment-only 'never pruned' invariant
+- PROVED docs-access#12: Writable query entries over family owners: static refusals deferred to install and compile; DELETE granted though no delete compiles
+
+### half-built features: 4 PROVED, 2 DISPROVED, 1 OPEN
+- OPEN docs-multi-schema#2: Levels and fragments are two mechanisms for one layered-schema concept
+- PROVED docs-multi-schema#3: Fragment content indistinguishable from a root level: a schema built apart is a level of a listing host, and highestLevel's tie depends on order
+- PROVED docs-multi-schema#5: Scope owner resolves its unit by unordered field names alone; a unit sharing a field name with another unit cannot be scoped
+- PROVED docs-multi-schema#6: Scope owner admission skips the parameter and approximation checks role entries get; claimsFilter fails open on length mismatch
+- PROVED docs-multi-schema#7: docs/multi-schema-design.md contradicts the built engine and narrates its history
+
+### downstream workarounds: 25 PROVED, 4 DISPROVED, 4 OPEN
+- OPEN w-installation#1: Login credentials, rds_iam and database CONNECT are outside the lifecycle; drift tolerates any SET FALSE membership
+- PROVED w-installation#2: adapter/public/locks.ts walks the migrations directory a second time, counting dot entries the command line ignores
+- OPEN w-installation#3: MigrationConnection fixes the connected database to the installation's, so database create/copy/drop and post-drop role cleanup are inexpressible
+- PROVED w-installation#5: The cluster's lock-table sizing is private: the public locks entry exports a bare count, consumers restate PostgreSQL's formula
+- PROVED w-installation#6: The role-prefix rule and its byte bound are unexported; consumers restate them looser
+- PROVED w-installation#7: loadedWith refuses schema collisions only between roots, admitting two installations whose other levels claim one PostgreSQL schema
+- PROVED w-installation#8: The apply-lock take/release protocol is written twice, uninstall importing it from apply.ts, and uninstall's lock flight failure is reported as unread roles
+- PROVED w-refusals#1: Refusals are not typed by the program's laws: law names are strings, witnesses untyped, BrokenLaws flattened by hand
+- PROVED w-refusals#2: Write counts name stored relations where the witness names the role's entry; no-change carries no reason; put merges creation with replacement
+- PROVED w-refusals#3: A family recount's rows are netted by a projected identity no whole write of its owner shares
+- PROVED w-refusals#5: witnessDecoder re-validates key admissibility after decoding; a drawn witness's key spans two parallel maps
+- PROVED w-refusals#6: Malformation, UnsupportedCapability and LawCapability keep a prose arm; UnitLocality and UncheckedDelta pair a tag with detail prose
+- PROVED w-refusals#7: KeyFault mixes three refusal domains and pairs tags with undefined
+- PROVED w-refusals#9: causes.ts re-spells MonoidName and FieldWriting's kinds
+- PROVED w-types-domains#1: A term's public type is a raw seven-parameter Term, with no carrier-derived TermOf or ParentField
+- PROVED w-types-domains#2: A root read's proven cardinality is dropped: every served read is a list, a key member's too
+- PROVED w-types-domains#3: Inputs mark declared relation parameters and fact slots optional; ParamValue's Stream admits an error channel
+- PROVED w-types-domains#4: Served-program row and outcome types are not public; phantom reading runs by two mechanisms
+- PROVED w-types-domains#5: A parameter name used as both a scalar and a relation parameter, or at two headings, types as satisfiable
+- OPEN w-names#1: Role installation outputs are keyed by (login, role), so a role cannot be shared by two logins
+- OPEN w-names#2: Workloads are unnamed, so programs share one flat per-login namespace
+- PROVED w-names#3: definitionsOf looks a name up in the base's derived relations before the role's entries, one scope for two
+- PROVED w-names#4: Installed names reached two ways, and schemaNameOf(role) names a schema that may not exist
+- PROVED w-names#5: One RoleExpectation type for stems and installed roles; judgedSchemas puns a granted role as a schema
+- PROVED w-names#6: Workloads cross compile.ts as unknown, re-read by workloadState with a silent ?? [] and a raw-Description branch
+- PROVED w-names#7: compileWorkload is a test-only second planner; plannedRead sets the reader's refusal aside
+- PROVED w-names#8: derivedMigrationName names a level's columns under the root schema and tests containment by string prefix
+- PROVED w-names#10: ExpectedPrivilege uses empty-string sentinels; RoleExpectation a flat record of booleans
+- PROVED w-names#11: Login, role and program names are unbranded strings side by side
+
+## Pending
+

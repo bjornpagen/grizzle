@@ -1,0 +1,160 @@
+{
+	"slice": "w-names",
+	"status": "stop",
+	"usd": 1.39,
+	"findings": [
+		{
+			"n": 1,
+			"title": "Role installation outputs are keyed by (login, role), so a role cannot be shared by two logins",
+			"location": "packages/engine/src/program/workload/compile.ts :: servedWorldViews, servedCarriers, servedCalls, loginViewTypes; packages/engine/src/deploy/admission/roles.ts :: RoleExpectation",
+			"verdict": "OPEN",
+			"evidence": "The keying is consistent with a stated invariant, not a defect: every role is in exactly one login (schema/world.ts:742, program/workload/login.ts:91), refused at build otherwise (core/causes.ts roleTwice, 'a role in exactly one login; R is in login L'), and docs/access.md 'Not offered' lists 'a role in two logins'. So the duplicate, conflicting view instances, carriers and calls Neon describes are unreachable. Whether to offer a shared role is a product choice no settled decision or open-work entry decides; theme 13 (metis speech-flow/ops level.ts check-and-act on two logins, SEC) asks for it.",
+			"disposition": "Owner decision",
+			"files": [
+				"packages/engine/src/program/workload/compile.ts",
+				"packages/engine/src/physical/access/world-views.ts",
+				"packages/engine/src/physical/install/extension.ts",
+				"packages/engine/src/deploy/admission/roles.ts",
+				"packages/engine/src/schema/world.ts"
+			],
+			"options": "(a) Keep one login per role: role DDL, carriers, calls and view instances stay keyed by (login, role); a consumer that must check and act on one role's facts in one transaction puts both programs in one login, and a role's facts reached by two credentials are two roles. Cost: consumers split roles or merge logins (metis's two-call check-and-act stays). (b) A role servable by several logins: role-level outputs keyed by the role's identity alone (views' instances, carriers and EXECUTE grants unioned over every login's programs on it), each role checked once, members the set of logins granted it, roleTwice deleted. Cost: a role's installed shape then depends on every login's workloads, so adding a login's program can change another login's role DDL and borrows; the borrow certification and served files must be proved over the union."
+		},
+		{
+			"n": 2,
+			"title": "Workloads are unnamed, so programs share one flat per-login namespace",
+			"location": "packages/engine/src/program/workload/compile.ts :: WorkloadPlanRefused, loginFootprints, servedPrograms, workloadPlanned",
+			"verdict": "OPEN",
+			"evidence": "No silent overwrite is reachable: program/workload/login.ts refuses two programs of one name across a login's workloads (causes.ts programTwice, 'two programs named P across the login's workloads, which a Db reaches by name'), so the maps keyed by program name in compile.ts cannot collide through login(). WorkloadPlanRefused's `workload: unknown` (compile.ts:643) is the real cost of workloads having no name: the adapter identifies a refused program's workload by object identity. Namespacing programs is a product choice no decision settles.",
+			"disposition": "Owner decision",
+			"files": [
+				"packages/engine/src/program/workload/compile.ts",
+				"packages/engine/src/program/workload/value.ts",
+				"packages/engine/src/program/workload/login.ts",
+				"packages/engine/src/ir/products.ts"
+			],
+			"options": "(a) Keep one flat program namespace per login (a Db reaches a program by its name): consumers prefix names or split logins when two workloads want common names; WorkloadPlanRefused keeps identifying a workload by its value. Cost: hand prefixes in consumers, and an opaque `workload: unknown` in a refusal. (b) Name workloads (workload(schema, name, programs) or a record of workloads on login): every program keyed by (workload, program), the Db reaching db.<workload>.<program>, refusals and SourceLoc naming the workload, `workload: unknown` deleted. Cost: a public API change to every call site, served files and OpenAPI paths keyed one level deeper, and programTwice becomes a per-workload rule."
+		},
+		{
+			"n": 3,
+			"title": "definitionsOf looks a name up in the base's derived relations before the role's entries, one scope for two",
+			"location": "packages/engine/src/program/workload/compile.ts :: definitionsOf, servedCalls",
+			"verdict": "PROVED",
+			"evidence": "compile.ts definitionsOf(role)(relation) returns role.base.relations[relation]'s query when it is derived, and only otherwise role.relations[relation]'s world entry; servedCalls (compile.ts:1148) feeds it both the names a program reads (the role's world) and the names a definition reads (the base). schema/world.ts's role admission refuses a whole entry under another name but never refuses a query entry whose key is a base relation's name (it checks only that the entry's reads are of the base, entryOutsideBase), so a query entry X scoping base derived relation X is admitted: a program reading X resolves to the derived relation's definition, and a declared function the entry's filter calls gets no EXECUTE (42501 at run time); conversely, a definition reading a base relation that a query entry of the role also names is walked through the entry. No test covers a same-named query entry over a derived relation.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/program/workload/compile.ts",
+				"packages/engine/src/ir/desc.ts"
+			],
+			"fix": "Resolve in two tagged scopes: a program's reads in the role's world (a world entry to its query, a whole entry to the base relation), and every definition's reads in the base alone, the walk carrying `{scope: 'role' | 'base', relation}` so a role's entry and a base relation of one name never shadow each other; definitionsOf's single string lookup is deleted."
+		},
+		{
+			"n": 4,
+			"title": "Installed names reached two ways, and schemaNameOf(role) names a schema that may not exist",
+			"location": "packages/engine/src/program/names.ts :: schemaNameOf, wholeSchemaNameOf; packages/engine/src/schema/stem.ts :: loginStem, roleStem, theoryRole",
+			"verdict": "PROVED",
+			"evidence": "Narrowed. login(...)/role(...) store a stem eagerly as Result<string> (stem.ts loginStem, roleStem = identifierOf(theoryRole)), while names.ts schemaNameOf(role) recomputes theoryRole from the role's Desc on every call and mints identity.roleSchema from it: two derivations of one role identity. schemaNameOf's own doc says the role's schema is created 'exactly when the role holds a query entry', yet it returns a string for every role, so a full or whole-only role gets the name of a schema the installation never creates. wholeSchemaNameOf's doc still says '`__` and its schemaNameOf' though 0f29865f made it `__<schema>_<digest>`. Since 88111d2d, 0f29865f made theoryRole return Fitted<'role'> (the 'discarded Identity' sub-claim is fixed), but the two mechanisms and the phantom schema remain. Round 2 bnd-program#2 covered only schemaNameOf's narrowing of ill-typed values.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/program/names.ts",
+				"packages/engine/src/schema/stem.ts",
+				"packages/engine/src/types/schema/world.ts"
+			],
+			"fix": "The built role carries its Fitted<'role'> identity (and whether it holds a query entry) once, and roleNameOf, schemaNameOf and wholeSchemaNameOf all read it; schemaNameOf takes only a role that holds a query entry (or returns the absence as a variant), so no name of an uncreated schema can be obtained, and wholeSchemaNameOf's doc states the hashed name."
+		},
+		{
+			"n": 5,
+			"title": "One RoleExpectation type for stems and installed roles; judgedSchemas puns a granted role as a schema",
+			"location": "packages/engine/src/deploy/admission/roles.ts :: RoleExpectation, installedExpectation, judgedSchemas",
+			"verdict": "PROVED",
+			"evidence": "roles.ts installedExpectation(expectation: RoleExpectation, space): Result<RoleExpectation, InstalledRoleTooLong> maps the manifest's stems to cluster roles but returns the same type, its role/memberships/members plain strings (roleInSpace's ClusterRole, added by 0f29865f, is widened back into Array<string> by installedAll), so a stem expectation passes wherever an installed one is meant and re-spacing typechecks; adapter/admission/drift.ts:2306-2307 is the one caller of the pair. judgedSchemas adds each grantRole's `s.role` to the schema list as a schema name: it holds only because identity.roleSchema mints readable(role.identifier), the same text, bypassing the naming door (CONTRIBUTING 'Names come from the naming door'). loginStem/roleStem still return Result<string>.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/deploy/admission/roles.ts",
+				"packages/engine/src/core/identity.ts",
+				"packages/grizzle/src/adapter/admission/drift.ts",
+				"packages/engine/src/schema/stem.ts"
+			],
+			"fix": "Parameterize the expectation by its role names, RoleExpectation<Stem> from the manifest and RoleExpectation<ClusterRole> from installedExpectation, so admission takes only the installed one; judgedSchemas takes role schemas from the manifest's theory roles through identity.roleSchema rather than reading grantRole's role text."
+		},
+		{
+			"n": 6,
+			"title": "Workloads cross compile.ts as unknown, re-read by workloadState with a silent ?? [] and a raw-Description branch",
+			"location": "packages/engine/src/program/workload/compile.ts :: LoginWorkloads, workloadInput, servedPrograms",
+			"verdict": "PROVED",
+			"evidence": "program/workload/login.ts:64 already admits each workload once (workloadState, 'a workload built by workload(...)'), but LoginWorkloads/ServedLoginWorkloads carry them as ReadonlyArray<unknown>, so compile.ts reads them again: workloadInput (compile.ts:613), and servedPrograms (compile.ts:585) `(workloadState(w)?.programs ?? [])`, which drops an unbuilt value silently before `defined(descs.get(program))` throws. workloadInput's raw WorkloadDesc branch (hostArguments('compileWorkload', ...), decodeDesc) is reached by no production path: compileWorkload's only callers are test/support/compile.ts and test/unit/program/planned-frontends.test.ts, while generate calls planWorkload and the adapter loginFootprints with login-built values; its SourceLoc says compileWorkload whichever entry reached it.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/program/workload/compile.ts",
+				"packages/engine/src/program/workload/login.ts",
+				"packages/engine/src/program/workload/value.ts"
+			],
+			"fix": "login() keeps the parsed WorkloadState it already reads, and LoginWorkloads carries ParsedWorkload, so workloadInput's state lookup, its raw-Description branch and servedPrograms' `?? []` are deleted."
+		},
+		{
+			"n": 7,
+			"title": "compileWorkload is a test-only second planner; plannedRead sets the reader's refusal aside",
+			"location": "packages/engine/src/program/workload/compile.ts :: compileWorkload, planWorkload, loginFootprints, plannedRead",
+			"verdict": "PROVED",
+			"evidence": "compile.ts compileWorkload (:898) plans with readers: [] and no-op keep callbacks and never runs loginViewTypes, which planWorkload (:924, :935) does; its only callers are tests (test/support/compile.ts:477, test/unit/program/planned-frontends.test.ts:234; plan/migration.ts re-exports it), so the tests plan through a path production never takes. plannedRead checks a query on the role's reader and, when that check refuses, discards the refusal and analyzes the query over the base instead; its doc says 'its served compile meets the refusal itself', so planWorkload (generate) admits a query its role's world refuses and the refusal surfaces only at the served compile (adapter/served/compile.ts, the Db layer). loginFootprints repeats workloadPlans' walk to skip ChangeSets.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/program/workload/compile.ts",
+				"packages/engine/src/plan/migration.ts",
+				"test/support/compile.ts",
+				"test/unit/program/planned-frontends.test.ts"
+			],
+			"fix": "Delete compileWorkload and move its tests onto planWorkload (one walk, footprints-only for loginFootprints as a projection of it), and make plannedRead return the reader's refusal as the plan's, so generate refuses a query its role refuses instead of deferring it to the Db layer."
+		},
+		{
+			"n": 8,
+			"title": "derivedMigrationName names a level's columns under the root schema and tests containment by string prefix",
+			"location": "packages/engine/src/deploy/render/naming.ts :: derivedMigrationName, inside, label",
+			"verdict": "PROVED",
+			"evidence": "naming.ts builds each column change's ident as innerIdent('column', levelsRoot(next.levels).schema, now.ident, c), while snapshot/types.ts DeclaredRelation's table 'stands in that level's schema (levelSchemaOf)', its `level` recorded: a column of a relation of a level other than the root gets a column ident in the root's schema, which inside() never places in its table, so a one-column change on such a table names both the table and the column (`_and_more`) and label strips only the root schema. inside(inner, outer) compares nameOf strings by prefix and nameOf of role/schema/extension/publication is the bare name, so a role `role:<stem>` contains every `view:<stem>.<v>` of its role schema (identity.roleSchema mints the role's own text), suppressing the role's own `change` from the name. Only the migration folder's name is affected.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/deploy/render/naming.ts",
+				"packages/engine/src/physical/obligations/graph.ts"
+			],
+			"fix": "Keep the parsed GraphIdent in each Change, place a column under levelSchemaOf(next.levels, now.level), and decide containment structurally by kind (a column, constraint, trigger or policy inside its own table or view, a schema-scoped object inside its schema), deleting the string re-parse in inside and label."
+		},
+		{
+			"n": 9,
+			"title": "ExpectedPolicy and secured drop the table's schema",
+			"location": "packages/engine/src/deploy/admission/roles.ts :: ExpectedPolicy, roleExpectation; packages/grizzle/src/adapter/admission/roles.ts :: policiesQuery",
+			"verdict": "DISPROVED",
+			"evidence": "The dropped coordinate is redundant: a level holds 'every relation and rule of it and of the levels below it' (docs/schema.md Levels), so one installation's relations, across its level schemas, are one namespace keyed by name (snapshot theory.relations: Record<string, SnapshotRelation>), and two tables of one installation cannot share a name. Drift reads policies over exactly the installation's level schemas (adapter/admission/drift.ts:2355-2358, snapshot.levels' schemas) and matches by (table, name), which is unambiguous there.",
+			"disposition": "Drop",
+			"files": []
+		},
+		{
+			"n": 10,
+			"title": "ExpectedPrivilege uses empty-string sentinels; RoleExpectation a flat record of booleans",
+			"location": "packages/engine/src/deploy/admission/roles.ts :: ExpectedPrivilege, RoleExpectation, privilegeFamilies",
+			"verdict": "PROVED",
+			"evidence": "Narrowed. roles.ts privilegesOn sets `column: ''` for every family but column, and privilegeKey joins family, object, column and privilege into one string; privilegeFamilies is Record<PrivilegeFamily, ReadonlyArray<string>>, so a privilege is not typed by its family. RoleExpectation holds login/replication/adopted booleans beside login-only (settings, memberships) and theory-role-only (members, policies, secured) fields, readers branching on expectation.login (adapter/admission/roles.ts:903-904) and expectation.adopted (:814). Refuted sub-claim: `sequence` and `database` are not dead, since the held side's privilegesQuery reads sequence and database privileges (adapter/admission/roles.ts:252, :313, :340) to find unexpected ones.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/deploy/admission/roles.ts",
+				"packages/grizzle/src/adapter/admission/roles.ts",
+				"packages/grizzle/src/adapter/admission/drift.ts"
+			],
+			"fix": "ExpectedPrivilege becomes a union by family, each arm holding its own coordinates and a privilege of its family's roster (as const), deleting the '' sentinels and the string key; RoleExpectation becomes a union of a login (replication, settings, memberships) and a theory role (members, policies, secured), deleting the booleans readers branch on."
+		},
+		{
+			"n": 11,
+			"title": "Login, role and program names are unbranded strings side by side",
+			"location": "packages/engine/src/core/ids.ts; packages/engine/src/physical/install/extension.ts :: RoleCall, ServedProgram; packages/engine/src/physical/access/world-views.ts :: RoleWorldViews; packages/engine/src/program/workload/compile.ts :: WorkloadPlanRefused",
+			"verdict": "PROVED",
+			"evidence": "core/ids.ts brands StoredRelationName, EntryName and the graph ids, and core/identity.ts DeclaredName is one unparameterized brand, but no login, role or program name is branded: world-views.ts RoleWorldViews { login: string; role: string }, extension.ts RoleCall { login, role, function } (via RoleOfLogin), compile.ts WorkloadPlanRefused { login: string; role: string }, and compile.ts's nested ReadonlyMap<string, ReadonlyMap<string, ...>> keyed (login, role) in changes/reads and (login, program) in footprints, so a transposition compiles.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/core/ids.ts",
+				"packages/engine/src/program/workload/compile.ts",
+				"packages/engine/src/physical/install/extension.ts",
+				"packages/engine/src/physical/access/world-views.ts"
+			],
+			"fix": "Mint LoginName, RoleName and ProgramName brands where login(), role() and workload() admit their names, and type every (login, role) and (login, program) record and map key by them, so two coordinates cannot be swapped."
+		}
+	]
+}

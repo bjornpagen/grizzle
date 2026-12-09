@@ -1,0 +1,653 @@
+{
+ "R3-INSTALL follow-up (optional ruling)": "dcdac30f (CommittedInstallation.standing variant replaces abandonedBy: Option)",
+ "docs-access#3": "fixed cd687470 (doc corrected to the code: exp is the Db expiry for every role; pinned by a claims.test.ts property)",
+ "docs-access#7": "fixed bee167f6 (as neon-r2 bnd-shell-wire#17; token-location variant part held)",
+ "docs-limits#a5": "fixed 9afefdd5",
+ "docs-multi-schema#5": "fixed 65cbe672 (role scope keyed by unit: { scope: { Unit: owner } })",
+ "docs-operations#1": "fixed 4cb0699b",
+ "docs-operations#2": "fixed a3b8da17 (purge remedy uninstalls with the grizzle that wrote it)",
+ "pub-cli-commands#1": "fixed 4cb0699b (uninstall drops only the --schema installation)",
+ "pub-client-http#1": "fixed 37aa3e3b",
+ "pub-client-http#8": "fixed 7ec31e63",
+ "pub-compute#11": "fixed c7d50788 (+3c960194)",
+ "pub-compute#5": "fixed bd513f8b",
+ "pub-compute#7": "fixed 2de03cab",
+ "pub-domains-variants#1": "fixed b79e1e1d",
+ "pub-domains-variants#2": "fixed eb29c3d1",
+ "pub-domains-variants#4": "fixed 7ca8e2e6 (+8366f2e2)",
+ "pub-domains-variants#6": "fixed d9eef9ce",
+ "pub-domains-variants#8": "fixed a1ead65e",
+ "pub-errors-runtime#11": "fixed 8fc3bed4",
+ "pub-errors-runtime#2": "fixed 24761473",
+ "pub-errors-runtime#7": "fixed aa96afb9 (transientReason takes ConcurrentChange; FailureOrigin step is OwnStep)",
+ "pub-errors-runtime#8": "fixed f80ddc17",
+ "pub-fields-scalars#2": "fixed 60f019f4",
+ "pub-host-compile#7": "fixed c09eb25d (as neon-r2 bnd-program#4)",
+ "pub-served-login#1": "fixed 005bbea0 + 3b94eb58 (as neon-r2 dup-served#11)",
+ "pub-served-login#4": "fixed b9c64180 (as dup-served#15)",
+ "pub-served-login#6": "fixed 1e7da356 (as neon-r2 dup-served#16)",
+ "pub-served-login#7": "fixed 65624a1d (as dup-served#12)",
+ "pub-text-fields#2": "fixed 4fcb871d",
+ "pub-workload#7": "fixed 8026b361",
+ "pub-workload#9": "LIMIT/order part fixed 5b2e787d (as bnd-shell-wire#14); rows arm + dead fields held",
+ "role-lookups red (test)": "fixed 64bc2e78",
+ "w-installation#7": "fixed f79c1585 (two installations claiming one schema refused)",
+ "w-installation#8": "fixed 5e21a91c",
+ "w-names#6": "fixed 4722adda (as neon-r2 bnd-program#1)",
+ "pub-schema-api#4": "fixed 48abb020",
+ "pub-names-dynamic#3": "fixed 48abb020",
+ "pub-names-dynamic#6": "fixed 48abb020",
+ "pub-compute#6": "fixed b4e5fe29",
+ "pub-functions#3a": "fixed e522b855",
+ "pub-functions#7d": "fixed f78b9019",
+ "pub-functions#6a": "fixed 69ec7d1c",
+ "pub-allen-ranges#8": "fixed 6f7dd763",
+ "pub-allen-ranges#6": "fixed 79780b57",
+ "pub-allen-ranges#7": "fixed 79780b57",
+ "pub-allen-ranges#3": "fixed 5741c9b0",
+ "pub-allen-ranges#4": "fixed 5741c9b0",
+ "pub-search#5": "fixed 3d669d8a",
+ "pub-search#6a": "fixed 3df1dbf9",
+ "pub-search#2a": "fixed 9de4a93b",
+ "pub-compute#2": "fixed d10c8864",
+ "pub-search#3a": "owed: carried-column work across Filter/SemiJoin/AntiJoin/ProjectSet lowerers (R2-CONSERVATIVE area)",
+ "pub-errors-runtime#5": "fixed b319f520",
+ "pub-errors-engine#12": "fixed ea53c408",
+ "docs-errors#8": "fixed 86d99e8f",
+ "w-refusals#9": "fixed cfd0e245",
+ "pub-errors-engine#10": "fixed 1abd8c7e",
+ "pub-errors-engine#11": "fixed 2a86f0dc",
+ "pub-errors-engine#8": "fixed d92e09c9",
+ "pub-errors-engine#6": "fixed c13c96ed",
+ "pub-errors-engine#3": "partly fixed fb559c04..277fb362 + scalar 59e36437 006ec0a0 3a8f7c78 (R3-ERRORS-ENGINE-2) + check piece 1 43cb85bc, piece 2 74c79363, piece 3 9fe34f72 (check/ prose-free), lower dc738e82 (lower/ prose-free) (R3-ERRORS-ENGINE-3) + analysis ddd85db4, schema piece 1 9b2b0240 (R3-ERRORS-ENGINE-4); remaining areas in progress",
+ "w-refusals#6": "partly fixed with pub-errors-engine#3 (same shas, incl. 43cb85bc, 74c79363, 9fe34f72, dc738e82, ddd85db4, 9b2b0240); prose sites owed",
+ "docs-errors#9": "fixed b7d71ec8",
+ "docs-errors#10": "fixed b7d71ec8",
+ "pub-live-api#2": "fixed 77e1c6e1",
+ "w-refusals#3": "fixed 42bd71c1",
+ "docs-readme#9": "fixed 48962d92",
+ "pub-live-api#1": "fixed 8671781a",
+ "w-refusals#7": "fixed e95151f1",
+ "pub-errors-engine#4": "fixed e95151f1",
+ "docs-limits#a8": "fixed e95151f1",
+ "docs-limits#a1": "fixed e95151f1",
+ "pub-live-api#8": "fixed 3f5bd2b4",
+ "pub-client-http#6b": "fixed 8ca97b16",
+ "pub-db#8": "fixed 8ca97b16",
+ "pub-served-login#11": "fixed 8ca97b16",
+ "docs-readme#13": "fixed c7a3777d",
+ "pub-derived#4": "fixed 8cedfbaf",
+ "pub-derived#2": "fixed 8cedfbaf",
+ "pub-derived#7": "fixed 8cedfbaf",
+ "pub-derived#11": "fixed 8cedfbaf",
+ "docs-errors#5": "fixed 08c13418",
+ "pub-schema-api#5": "fixed 43311262",
+ "dup-witness#4": "fixed 1b7cf936",
+ "dup-witness#6": "fixed 00d94101",
+ "dup-witness#7": "fixed 00d94101 (remainder) + f8312bdb (R3-WITNESS-3)",
+ "docs-limits#b9": "fixed 7fc775e6 (R3-B9-BINARY: binary wire codec; served files regenerate, prepared takes {text,types}, literal bound has no form)",
+ "pub-schema-api#6": "fixed 2c94b925",
+ "pub-names-dynamic#2": "fixed 2c94b925 (option A)",
+ "pub-live-api#6": "fixed 1c3bbdbf",
+ "pub-live-api#7": "fixed 1c3bbdbf",
+ "docs-limits#a7": "fixed dbea950b",
+ "pub-clock-moved#4": "fixed eda5f97d (R2-SHELL-WIRE xontrksk)",
+ "pub-live-api#5": "fixed 9e9fb390",
+ "docs-errors#4": "fixed 392469b8",
+ "w-installation#2": "fixed 765833e3",
+ "w-installation#5": "fixed 765833e3",
+ "w-names#8": "fixed 045c05fd",
+ "w-names#4": "fixed 0c3d1730",
+ "w-names#5": "fixed 0c3d1730 + 1a791ec4 (judgedSchemas rest)",
+ "w-names#10": "fixed 0c3d1730",
+ "pub-schema-api#10": "fixed 19a75cd9",
+ "pub-schema-api#12": "fixed 19a75cd9",
+ "pub-changeset#1": "fixed f76593ec",
+ "pub-changeset#5": "fixed 5fe6b990",
+ "pub-host-compile#1": "fixed f5780217",
+ "pub-changeset#2": "fixed 57eca0ce",
+ "pub-db#7": "fixed e3147d27",
+ "pub-clock-moved#3": "fixed e3147d27",
+ "pub-internal-exports#5": "fixed 0a77c08a (+2976f407)",
+ "pub-internal-exports#4": "fixed 0a77c08a + 2976f407",
+ "pub-workload#11": "fixed 8026b361",
+ "w-names#11": "fixed 1be09019; ruling (main): no brand erasure in the record-shape digest. The walker counts brands so a brand on a meta type fails loudly against the pinned metaFormat; a brand-only snapshot change takes an unchanged crossing step",
+ "pub-migrate-apply#1": "fixed 81ce0fec",
+ "pub-migrate-apply#3": "fixed 81ce0fec (+ sub-claim iv 491328aa)",
+ "pub-migrate-apply#4": "fixed 81ce0fec",
+ "docs-operations#4b": "fixed 81ce0fec",
+ "docs-operations#5b": "fixed 81ce0fec",
+ "docs-operations#8b": "fixed e048ec6f",
+ "pub-clock-moved#5": "fixed a1cb0b56",
+ "pub-config#1": "fixed c7a3777d",
+ "pub-config#12": "fixed c7a3777d",
+ "pub-config#9": "fixed c7a3777d",
+ "pub-config#7": "fixed c7a3777d",
+ "pub-config#3": "fixed c7a3777d",
+ "pub-db#9": "fixed c7a3777d",
+ "docs-operations#11": "fixed c7a3777d",
+ "pub-config#8": "fixed 649b091e",
+ "pub-cli-generate#1": "fixed cf990147",
+ "pub-cli-generate#2": "fixed cf990147",
+ "pub-cli-generate#4": "fixed cf990147",
+ "pub-cli-generate#6": "fixed cf990147",
+ "pub-cli-generate#7": "fixed cf990147",
+ "pub-cli-generate#8": "fixed cf990147; its lost decoded-roster handle refusal restored by aa47f04e (Handle brand via parseHandle)",
+ "docs-operations#6a": "fixed cf990147",
+ "pub-cli-commands#10": "fixed cf990147",
+ "pub-cli-refusals#1": "fixed cf990147",
+ "pub-cli-refusals#2": "fixed cf990147",
+ "pub-cli-refusals#3": "fixed cf990147 + variable-input part 6a12e0c8 (R3-MIGRATE-C)",
+ "pub-cli-refusals#4": "fixed cf990147",
+ "pub-cli-refusals#6": "fixed cf990147",
+ "pub-cli-refusals#7": "fixed cf990147",
+ "pub-cli-refusals#8": "fixed cf990147",
+ "pub-fields-filled#4": "fixed c4e4835d",
+ "pub-fields-filled#3": "fixed b7990a52",
+ "pub-fields-filled#7": "fixed b7990a52",
+ "pub-records#5": "fixed 6c885e94",
+ "pub-units-families#6": "fixed 2bd23fe8",
+ "pub-units-families#4": "fixed f7be396f",
+ "pub-records#3": "fixed 3c54eaa2",
+ "pub-schema-api#13": "fixed 3c54eaa2",
+ "pub-units-families#7": "fixed 8551c998",
+ "pub-schema-api#9": "fixed 8551c998",
+ "pub-records#1": "fixed b6c9aad3 (R3-RECORDS-2): spreads kept (type budget), level must list records whole (recordsListed), refusal run-time only (ListsRecords type cost 16/unit dropped); atomic-member measurements in commit",
+ "pub-records#7": "fixed b6c9aad3 (R3-RECORDS-2)",
+ "pub-records#4": "owed (head literals; handoff r3-records-2.md), after the pin",
+ "pub-schema-api#8": "owed: fold redesign",
+ "pub-schema-api#14": "fixed f7c11127",
+ "pub-internal-exports#6": "fixed d36fa172 (as neon-r2 bnd-program#10)",
+ "pub-schema-api#7": "fixed 0f835c8c",
+ "dup-literals#2b": "fixed 542c36eb",
+ "dup-literals#9": "fixed 029e644e",
+ "dup-literals#12": "fixed 3c2b1f78",
+ "dup-literals#8": "fixed dbdd22d9",
+ "dup-literals#11": "fixed 1056694a",
+ "dup-literals#7a": "fixed a9611278",
+ "dup-literals#3c": "fixed 4f1cc459",
+ "dup-literals#3b": "fixed 27a00234; 27a00234 lost the int head literal -0, restored by 0406714e (bareLiteralType)",
+ "dup-registries#6": "fixed 83aa4290",
+ "dup-registries#4": "fixed 6cd4df78",
+ "pub-fields-scalars#9": "fixed 6cd4df78",
+ "dup-literals#6b": "fixed 6cd4df78",
+ "dup-registries#3": "fixed e4aa0a51",
+ "pub-explain#1": "fixed 4be8f09a",
+ "pub-explain#2": "fixed 4be8f09a",
+ "pub-explain#3": "fixed 4be8f09a",
+ "pub-explain#5": "fixed 4be8f09a",
+ "pub-db#10": "fixed 4be8f09a",
+ "pub-db#15": "fixed 4be8f09a",
+ "pub-db#13": "wrong: already fixed at 7c060f3e (L-PLANAPI)",
+ "pub-cli-commands#3": "fixed 1a177471 (R3-MIGRATE-D)",
+ "text-api#1": "fixed a7a74329 (R3-UTF8)",
+ "pub-migrate-apply#5": "fixed 6a12e0c8 (R3-MIGRATE-C)",
+ "text-api#7": "fixed 7d450da3 (R3-UTF8)",
+ "dup-witness#1": "fixed 41a7cd1c (R3-WITNESS-3; snapshot format + crossing tableConstraintKinds)",
+ "dup-witness#3": "fixed 41a7cd1c (R3-WITNESS-3; snapshot format + crossing tableConstraintKinds)",
+ "dup-witness#8": "fixed 41a7cd1c (R3-WITNESS-3; snapshot format + crossing tableConstraintKinds)",
+ "dup-witness#5": "fixed e1aa5af2 (R3-WITNESS-3)",
+ "pub-db#14": "fixed f67421c6 (R3-BARRELS)",
+ "pub-internal-exports#10": "fixed f32f7d7e (stale citations); OptionVocabulary half wrong: already deleted at 27120fa4 (R3-BARRELS)",
+ "pub-internal-exports#2": "fixed 517187a0 (R3-BARRELS)",
+ "pub-internal-exports#8": "fixed 5d9625a2 (R3-BARRELS)",
+ "docs-readme#2": "fixed cd5ec602 (R3-BARRELS)",
+ "docs-readme#3": "fixed cd5ec602 (R3-BARRELS)",
+ "docs-readme#6": "fixed cd5ec602 (R3-BARRELS)",
+ "dup-regex-languages#1": "fixed b260f280 (R3-TEXT)",
+ "dup-regex-languages#2": "fixed b260f280 (R3-TEXT)",
+ "dup-regex-languages#5": "fixed b260f280 (R3-TEXT)",
+ "dup-regex-languages#6": "fixed b260f280 (R3-TEXT)",
+ "dup-regex-languages#7": "fixed b260f280 (R3-TEXT)",
+ "dup-regex-languages#8": "fixed b260f280 (R3-TEXT)",
+ "dup-regex-languages#9": "fixed b260f280 (R3-TEXT)",
+ "pub-text-fields#1": "fixed b260f280 (R3-TEXT)",
+ "pub-text-fields#3": "fixed b260f280 (R3-TEXT)",
+ "pub-text-fields#4": "fixed b260f280 (R3-TEXT); follow-up owed: numericText match emits octet_length bound even where the field already bounds bytes (provable check emitted)",
+ "pub-text-fields#5": "fixed b260f280 (R3-TEXT)",
+ "pub-text-fields#6": "fixed b260f280 (R3-TEXT)",
+ "pub-text-fields#9": "fixed b260f280 (R3-TEXT)",
+ "docs-limits#b6": "fixed b260f280 (R3-TEXT)",
+ "docs-limits#b13": "fixed b260f280 (R3-TEXT)",
+ "dup-regex-languages#3": "fixed b260f280 (R3-TEXT); closed-relation literal arm owed: open-work CLOSED-PATTERN-ADMITTED",
+ "pub-fields-filled#8": "partly fixed b260f280 (a,c,d); (b) single-scan rewrite of types/fields/source.ts owed",
+ "text-api#8": "fixed 54bcc858 (R3-UTF8)",
+ "docs-readme#4": "fixed 6d3a866e (part 1) + 55312e33 (part 2, R3-BARRELS-2)",
+ "pub-changeset#8": "fixed db6732a4 (R3-CHANGESET-2)",
+ "pub-host-compile#2": "fixed db6732a4 (R3-CHANGESET-2)",
+ "docs-errors#6": "fixed db6732a4 (R3-CHANGESET-2)",
+ "pub-workload#1.b": "fixed 965d0c24 (R3-WORKLOAD)",
+ "pub-workload#10": "fixed a9459839 (R3-WORKLOAD)",
+ "pub-workload#8": "fixed 7397491b (R3-WORKLOAD)",
+ "pub-host-compile#5": "fixed d2f89ac3 (R3-WORKLOAD)",
+ "pub-served-login#8": "fixed cc8af880 (R3-WORKLOAD)",
+ "pub-internal-exports#7": "partly fixed 52ac2d0f (servedRead takes CompiledTemplate); root typed OrderedResult owed (R3-WORKLOAD)",
+ "pub-workload#6.b": "fixed 6b111177 (R3-WORKLOAD)",
+ "pub-db#11": "fixed 3631874c (R3-WORKLOAD-2)",
+ "pub-changeset#12": "fixed b3ef338a (R3-CHANGESET-2)",
+ "docs-access#12": "partly fixed b21339a8 (owner entry put-only: no DELETE grant); refusals known at role(...) still deferred to install/compile - owed (R3-ACCESS-BUGS)",
+ "pub-text-fields#10": "fixed: API half e50eae03 (R3-UTF8-2); DB half 89e9daef (R3-UTF8-3, NFC column CHECKs; dfaNfc canonical alphabet)",
+ "cg-config#12": "fixed 8fd3082c (R3-CLIGEN)",
+ "docs-limits#b3": "fixed ea04151c (R3-DOCS)",
+ "docs-limits#b4": "fixed ea04151c (R3-DOCS)",
+ "docs-multi-schema#7": "fixed ea04151c (R3-DOCS)",
+ "docs-operations#3": "fixed ea04151c (R3-DOCS)",
+ "docs-readme#11": "fixed ea04151c (R3-DOCS)",
+ "pub-changeset#3": "fixed da6721a6 (R3-CHANGESET-2)",
+ "pub-domains-variants#15": "fixed 6eac48b9 (R3-DOMAINS)",
+ "pub-fields-scalars#11": "fixed at 406b588f (DomainStated, another lane); closed by R3-DOMAINS 6eac48b9",
+ "pub-cli-commands#9": "fixed d611439c (R3-MIGRATE-B)",
+ "pub-changeset#7": "fixed 92a20bbf (R3-CHANGESET-3)",
+ "pub-names-dynamic#4": "fixed 9104e81b (R3-CHANGESET-3)",
+ "pub-host-compile#4a": "owed, held until pin (~155 qti-pie call sites; handoff r3-changeset-3.md)",
+ "pub-domains-variants#13": "fixed 2d4fc3a4 (R3-DOMAINS)",
+ "cg-config#16": "fixed f759ea9d (R3-CLIGEN)",
+ "cg-config#5": "fixed 9aa859ff (R3-CLIGEN)",
+ "cg-config#1": "fixed 9aa859ff (R3-CLIGEN)",
+ "cg-config#11": "fixed 704dbe62 (R3-CLIGEN)",
+ "cg-config#7": "fixed 450e1227 (R3-CLIGEN)",
+ "cg-config#15": "fixed 450e1227 (R3-CLIGEN)",
+ "cg-config#13": "fixed 57329cb3 (R3-CLIGEN)",
+ "cg-config#9": "part 1 (querystring override rename) fixed 450e1227 (R3-CLIGEN)",
+ "red:CUTOVER-REDS serving": "fixed 548a0131 (ENGINE: fenced/CTE level proved empty reads WHERE false, no advice; qti-pie byte-identical)",
+ "red:CUTOVER-REDS swarm/families tree-end": "fixed ef225db8 (TEST: oracle refill changes tree end)",
+ "red:MATCHER-DOS (b) counter automaton": "fixed cfd34500 (ENGINE: WholeMatcher deterministic counter automaton, charged per stage; TimeBack 4736/4736; qti-pie byte-identical)",
+ "red:MATCHER-DOS (c) dfa.ts charges": "fixed 024032b5 (ENGINE: minimalDfa/intersect charged before running; SearchSubsets #holds table deleted)",
+ "red:PAGE-HANG": "fixed f3f004d1 (TEST: generated page case bounded by rows its statements read, one derived readBound)",
+ "R3-EXPLAIN value seek": "NOT landed (gate red: region.test seed 0x3ff23c30 case 6, existence-at-keys); docs e7f1d15f open-work SELECTIVE-ELEMENT-NO-FACT; drafts handoff/value-seek/",
+ "N-DECIDE other-finding 1 (direct RR/SERIALIZABLE writer can leave a stored relation wrong)": "fixed e73122ba (R3-ACCESS-BUGS)",
+ "N-DECIDE other-finding 2 (docs/access.md security model understated)": "fixed e415465c (R3-ACCESS-BUGS)",
+ "red:PRIV-TAMPER privilegesTamperMigrated": "fixed fed72a0d (TEST+MODEL: worlds no-pending drift runs grizzle drift, not migrate runner; first bad da2606e4; engine correct)",
+ "pub-domains-variants#11": "fixed f7c6ca81 (R3-DOMAINS)",
+ "pub-fields-scalars#3": "fixed 7626caab (R3-DOMAINS)",
+ "w-types-domains#1": "fixed 88ca4698 (R3-DOMAINS: TermOf<typeof F,P,O>, raw Term cut)",
+ "red:PAGE-494 generated-optimized case 494 (-0 key)": "fixed 66b98b18 (TEST: oracle reads attachment parent keys through one keyCell; latent since 195514ac)",
+ "red:FAMILIES-509 swarm/families seed 0x5a3fe609 case 509": "fixed 2874ef43 (TEST: oracle justified accepts owner put/delete before own family member insert, engine documented order)",
+ "red:BIND-SMALLSTACK bind.test @small-stack x7": "fixed 2dc8c830 (TEST: fixtures number placeholders densely from exprParams; first bad 7fc775e6 invariant correct)",
+ "red:PLACES-KILLS places.test 2 surviving kills": "fixed ab1235dc (TEST: kills moved to the witnesses that reach them; since 07715ec9)",
+ "red:RULES-WITNESS full run": "verified green at f4bc6e1d: 2631 cases, 223 situations, risk 0.0046 (<=0.02 at 95%), 0 failed, coverage reached",
+ "red:UPKEEP-FLAKE upkeep never-wait flake": "fixed d57f32e4 (TEST: barrier ignores relation extension lock waits; blockers read within one wait; PG19 lock names)",
+ "red:MAIN-REDS skill.test forkedChain row": "fixed 9d49ddc0 (DOCS: SKILL.md row matches refusal changed by d611439c)",
+ "red:NFC fixture sweep (relation, union-cells, lower-ascii Kelvin, kernel/dict, result-order)": "fixed c7a07a61 (TEST: shared test/support/storable.ts storableTexts)",
+ "red:ORACLE-REDS check/roundtrip nfc": "fixed 8d379021 (TEST: fixture descriptors from owned schema via descToJson; hand-written JSON deleted)",
+ "red:ARRAY-AGG-NULL writeOracle array_agg audit": "fixed b7f5c5c3 (ENGINE: sql/build.ts rowsArray the one constructor; first bad 88e05ba6; qti-pie byte-identical)",
+ "red:MAIN-REDS concurrent migrate pg_database race": "fixed 2d5c4534 (ENGINE, PIN5: every database-ACL write behind the database lock from one table; first bad 7040962c; qti-pie byte-identical)",
+ "red:PRESENCE-REPEAT presence repeat count": "fixed 8f38beee (TEST: race reads counts via interpretRows; first bad 5433b88a)",
+ "red:whole-view-alias + served-imports login connections": "fixed 683b21e0 (TEST: fixtures state login connections; first bad 06bc763c)",
+ "red:DIRECT-WRITERS direct-writers.test": "fixed e1910595 (TEST, first bad 26dc2598; upsert conflict-check read proved lawful by Neon)",
+ "red:ORACLE-REDS param-names placeholder": "fixed b31b9ca8 (ENGINE: delivered parts OwnNumbered via one renumbering; qti-pie byte-identical)",
+ "tooling:SCRIPTS-HOME scripts into repo": "landed 84289b8e (land-push, consumer-dump, consumer-copy, consumer-leg in scripts/; ~/.cache bridges)",
+ "red:RATCHET-CUT optional ratchet": "fixed 6e1544a2 + 19376a06 (engine 337, grizzle 0; binary.ts, nfc.ts, fetch-websocket.ts cut by representation)",
+ "red:MAIN-REDS schedules uninstall 11 of 10": "fixed 9cb43574 (TEST: stepsOf migrate 11, sizes flight f733d792 named; STEPS-ONLINE in open-work)",
+ "red:MAIN-REDS database.test format": "fixed c389e1fa",
+ "red:CLOSED-NAMES metis reviewer_app closed-id names borrow": "fixed 70225e28 (ENGINE, consumer-hit metis: roster names/live-codes constants are constant reads everywhere; InstallNames constants one list)",
+ "red:POOL-CLOSED leaseWith closed session": "fixed 63c0a38d (ENGINE, PIN5: leaseWith decides on session.state() alone; reaping branch deleted)",
+ "red:MAIN-REDS install.test order law": "fixed 7eb4ed65 (TEST, first bad 6dbf09a1: per-object trigger law; 4/4 kills)",
+ "red:optional ratchet 338 (a6bd7d35 fill.ts)": "fixed 40dfafe6 (MAIN-REDS: RowDatum bounded|unbounded)",
+ "ARRAY-AGG-NULL stamp sibling + class close": "landed cd49678b (rowsArray/groupArray the only array_agg constructors; call cannot spell array_agg; printer refuses bare)",
+ "red:MAIN-REDS put/program + readback-placement (relation heading)": "fixed 93b1d795 (TEST by type: RuleValue.relation heading typed; first bad 3605fd8d)",
+ "tooling:TESTING-FINITE explore over small finite space": "landed toolchain d1f4d65 + grizzle 9b78411b (load-edited inside typecheck; finite(...) tagged record)",
+ "red:CONN-SERVED orphaned-connect permit leak + closing-pool idle (ld-7)": "fixed 0ad3ab65 (ENGINE: orphaned attempt socket cut, permit returned; unleased clients returned closed)",
+ "NFC-COST (B) prefilter + inline guard": "landed 5dd7840e (ASCII guard OR row function; ASCII rows call nothing; Latin-1 ~7x cheaper; budgets in nfc-cost.test.ts); upstream draft add0090b",
+ "HANG-HUNT stall attribution spans": "landed af7a678b (TEST: test-connection flights/turns/psql in named traced regions; hung verdict names awaited statement and backend)",
+ "red:claims cte-policy leftLeads surviving kill": "fixed f9495088 (plan law: no CTE Scan under SubPlan; anti-join shortcut needed, \u0398(K\u00b2N) vs \u0398(KN))",
+ "red:RESULT-ORDER writeOracle multi-key result order": "fixed cdb81edc (TEST: oracle resultKeyOf stated independently; 3 witnesses)",
+ "red:ATTACH-WHOLE total fold per-key regression (aee57c48) + read-once": "fixed 87ca3b10 (ENGINE, PIN5: unbound count/sum derived whole via MATERIALIZED CTEs + NOT EXISTS fill; read-once green)",
+ "red:types total-folds TermOf arity": "fixed 67b1a4b4 (TEST: TermOf<typeof Task.fields.account, unknown, InputOrigin>)",
+ "red:LIVE-ERRORS live/errors misclassified": "fixed edc953e2 (TEST, first bad 26dc2598: transient via split candidate-keyed put; retry judged from callErrors)",
+ "red:VALUES-BINDINGS upsert EXCLUDED/CASE binding": "fixed 8f926915 (ENGINE, first bad 26dc2598: extract.ts binds assignments by what they provably hold; policed-reads oracle restated)",
+ "red:BORROW-SHARE role-lookups put cases (TEST)": "fixed 8a42ea44 (TEST, stale since 26dc2598)",
+ "kill:take-partition surviving kill": "fixed 7dce56f9 (restated to return noPrefix; stale since dd8d4553)",
+ "kill:arbiter-probes two surviving kills": "fixed 0ec4eaeb (witness restated; asserts read modes; since dcb3edfc)",
+ "red:NFC-COST lock-demand 2BP01 (exposed by 5dd7840e)": "fixed 15202d9d (domains, row types, constants drop at one rank in reverse install order)",
+ "consumer-ask:DOMAIN-IDENTITY (metis OPS_FREE_TEXT)": "landed 4f7427a3 (served domains + OpenAPI x-grizzle-domains; format 14)",
+ "NFC-COST size limit": "landed 684d49b7 (nfcTextMaxBytes 178,956,971 derived from PG19; host refuses as EncodingFailure textBytes; DB path via CASE -> textNotNfc)",
+ "ARRAY-AGG-NULL ArrayAggregateRef node": "landed dc411bcb (array_agg its own function ref; only rowsArray/groupArray build it; snapshot shape + crossing)",
+ "red:PHYS-NAMES selected-key borrow ICE (7bfb8630)": "fixed 02329fd1 (ENGINE: law column read from relation table; else OutsideRole, never MalformedDescription)",
+ "NFC-COST-final": {
+  "lane": "NFC-COST",
+  "shas": [
+   "add0090b",
+   "5dd7840e",
+   "15202d9d",
+   "684d49b7",
+   "ead327e5"
+  ],
+  "status": "closed",
+  "notes": "ead327e5 key-text-bytes draws NFC texts (89e9daef red). Open: upstream draft skip immutable CHECKs over untouched columns on UPDATE (parked after pin); layering.test red -> LAYERING-FIX; education/plan-bounds stalls non-reproducing. Evidence ~/.cache/grizzle/neon-raw/NFC-COST/VERDICTS.md"
+ },
+ "INSTALL-ORDER": {
+  "shas": [
+   "cbd1f538"
+  ],
+  "class": "TEST",
+  "notes": "law stale, generator order right; per-kind ranks + triggersAfterTheirNeeds deleted for readsAfterTheirCreation (DDL as PG resolves at CREATE); kill: drop #createdAfter named edges; consumer diff none (test-only). Open: metamorphic property's other kill unjudged (pre-existing at main)."
+ },
+ "CHECK-COST": {
+  "shas": [
+   "364bace4"
+  ],
+  "class": "PERF",
+  "notes": "check plans through generate's single planning path (plannedUnder+keep), renders no folder, drops plan/installation before served compile; unreadable committed login file -> TreeUnread; phases.test holds check phase counts to generate's; qti-pie 5fa6c9af byte-identical; heap before/after in body"
+ },
+ "LAYERING-FIX": {
+  "shas": [
+   "toolchain 55341a0",
+   "grizzle 41d96fc9"
+  ],
+  "class": "HARNESS",
+  "notes": "wrappers spawned tools by bare name; direct toolchain-test start has no node_modules/.bin on PATH -> oxlint NotFound, fixture parsed empty stdout. Fix: InstalledCommand by path (nearest node_modules/.bin), missing tool fails before start exit 2; fixture requires exit 0/1 + report. Kills 5/5 (tool-oxlint), fixture kill red."
+ },
+ "BORROW-COUNT": {
+  "shas": [
+   "db3bd943"
+  ],
+  "class": "ENGINE",
+  "notes": "borrow-sites:-:0.1 red since 5433b88a; extract.ts #coreOf reads count(*) of a statement's own output as counting nothing; cures 7e2fd9b1 report; qti-pie byte-identical; Neon decision+diff slices exhausted, one answered no finding; covering: borrow-sites, extract.test, carrier-joins kills"
+ },
+ "WORKLOAD-INSTALL": {
+  "shas": [
+   "83bc7deb"
+  ],
+  "class": "TEST",
+  "notes": "first bad a6bd7d35 (heap fill); oracle read direct-write fills of empty workload as law indexes; storage objects now checked against storageOf second impl; 2 new kills killed; qti-pie byte-identical. Open: older kill on analysis/isolation/borrows.ts survives since before ad8a44e6 (test gap)."
+ },
+ "ORDER-KEY": {
+  "shas": [
+   "290715f4"
+  ],
+  "class": "PERF",
+  "notes": "qti-pie row 69: order from outer index, Sort removed; semi-join paired column + chain-region variable spelled at first-read step (identity-equality ordinary columns only). 7 priority PG props green; 11 PG importers running post-landing. Next: props ValueClasses refactor on UNION-KEYS sha; drivenRows follow-up; public-programs latent proof-preservation red."
+ },
+ "PHYS-NAMES-gap2": {
+  "shas": [
+   "ace582a7",
+   "df73a773 (dump restater)"
+  ],
+  "class": "ENGINE (compile fail-closed)",
+  "notes": "gap 2 two inserts one stratum (armBindings); restater: TimebackKey bulk, rest keyed, CatRegistration not declared at 5fa6c9af; dumps comparable again"
+ },
+ "DRIFT-FN": {
+  "shas": [
+   "0f6d89a5",
+   "2a07d702 (pack elements cut; packsByLiteral crossing; manifest-bytes ratchet)",
+   "6f012b62 (typed stored tables: CREATE TABLE with declared types; crossing storedByColumns refill; law storedColumnProblems; manifest pantry 20.24->15.08MB, ledger 32.23->24.55MB)",
+   "9e7dc209 (typed-fill-cost budget by type case; manifest-bytes ratchet on written manifest 937-1056 B/object)",
+   "83c599e1 (budget evidence: 8-16 runs/case, noise \u00b17%, budgets tightened to 1.1 / 1.12 CHECK)",
+   "837c8a72 (crossing case drafted at b929db05 reaches held crossed PL/pgSQL constant; kill red)",
+   "3428031d (open-work: two consumer measures with exact commands)"
+  ],
+  "class": "ENGINE (integrity)",
+  "notes": "first bad 5dd7840e (PL/pgSQL constant body unchecked); also SQL constants/literal packs since c69bf2d8 described by header only. Fix: parsed bodies recorded whole + pg_get_functiondef compare; text bodies header + SHA-256 of stored source; law: hand edit of any function any language refused. Crossing constantsByBody (manifest shape cf1725a6). manifest grows pantry 16.47->19.16MB, ledger 27.75->30.46MB; DDL/served byte-identical."
+ },
+ "MIGRATE-PHASES": {
+  "shas": [
+   "0e11357b"
+  ],
+  "class": "TEST",
+  "notes": "first bad a6bd7d35; worlds model reads tableStorage from compile (set->Structure, reset->Publish); tokens 0x1dee948c#277 and df73a773 kept green; kills diff.ts tableStorage anew arm + model ||storage.set; no generate output moved"
+ },
+ "UNION-KEYS": {
+  "shas": [
+   "8daf6d32"
+  ],
+  "class": "ENGINE",
+  "notes": "Equality.statedAt (finish states node equalities in closure); ExprValues interned token pairs projections by value (witness sameValue); sameExpr + merge.ts share-by-id deleted; 3206 green kept; qti-pie byte-identical; post-landing types/formats/dead-code green"
+ },
+ "R3-FAILURES-pieces": {
+  "shas": [
+   "aa96afb9 (pub-errors-runtime#7)",
+   "d926fd7f (pub-db #5 WriteOutcome alone; #3 OnceFailure; #16 typed handles)",
+   "a8f13bf3 (TEST: perturbedContext typed SessionPool; writeOracle pool.lease red from 6c910d89)"
+  ]
+ },
+ "R3-DB-pieces": {
+  "shas": [
+   "48962d92 (G5)",
+   "e3147d27 (G1)",
+   "a1cb0b56 (#5)",
+   "dead936a (G3: rows 9,10, w-types-domains #3 #5, docs-readme#10; optional-members bound -3)",
+   "e9ec56ac (REVERT of dead936a G3, consumer-API hold; G3 re-lands Monday)"
+  ]
+ },
+ "KILLS-SUCCESSOR-pieces": {
+  "shas": [
+   "2366744c (renderFilter ICE: membership lowering names relation its row reads; claims composedBy kill killed)",
+   "aa657b7a (generated.test taggedUnions transform kill deleted: unloadable mutant)",
+   "ce1c58aa (install.test borrows kill moved to mirror-borrows, 6/6)",
+   "05ea7259 (setOp mutant declared on transform.test traversal, 2/2)"
+  ]
+ },
+ "SCOPE-CTE": {
+  "shas": [
+   "7309a4ba (key-sets case 13, TEST: helper reads key set by FROM item of core's first column)",
+   "70bdda16 (ENGINE: total fold whole only when input reads no parent value; whole arms lower under emptyEnv; first bad 87ca3b10)"
+  ]
+ },
+ "ORACLE-ORDER": {
+  "shas": [
+   "aca88996",
+   "ccaf4143 (test support: read filter a variant whole|where; projection filter required; optional cut)"
+  ],
+  "class": "TEST",
+  "notes": "tokens from trees before cdb81edc; engine already right; one shared choice (fewestThenLeastNames, holdingKey) used by engine and oracle; oracle copy + engine second comparator deleted; qti-pie byte-identical. Open: WChangeSet read filter optional in test support."
+ },
+ "CONN-SERVED": {
+  "shas": [
+   "0ad3ab65 (pool leaks)",
+   "832b5592 (served file carries login connections; pool max derived)",
+   "cfccd65c (53300 role-limit startup retried with jittered backoff)",
+   "d9f6874d (piece 3: required login sla; role idle_in_transaction_session_timeout=sla, transaction_timeout=sla+1ms)",
+   "6c910d89 (piece 4 deadlines: every served Db call runs by a required deadline capped at login sla)",
+   "5e68570b (agreement evidence states CallDeadline requirement; first bad 6c910d89)",
+   "32b18960 (TEST: changeset once Services = CallDeadline; every unit/unit.sealed call states 'keyed')"
+  ]
+ },
+ "RECORDED-DRIFT": {
+  "shas": [
+   "7c7c4144",
+   "74e4cb50"
+  ],
+  "class": "TEST",
+  "notes": "first bad 011032ac (F-JUDGE __judge_prefix); editOf picks by drafted plans (standingOf), 19 cases, 5/5 kills; crossing fuzz now covers literal packs (Heft) + PL/pgSQL row function (Heavy), 2 new kills. Crossed PL/pgSQL constant hold unreachable (row functions renamed by definitionDigest since 3f5f30b4)."
+ },
+ "BINDING-UNION": {
+  "shas": [
+   "f2a40ad0"
+  ],
+  "class": "ENGINE (precision)",
+  "notes": "ReadBinding class names every unheld value anchor-first; stored/placed single fields; helpers once in facts.ts; Apart per (read, field); UNION columns once; red since ee2e934a; Neon d1 all-alternatives 2/2; qti-pie byte-identical; metis leg blocked (trunk pin). Next: propagate + role-lookups old reds."
+ },
+ "BORROW-SHARE": {
+  "shas": [
+   "8a42ea44",
+   "4e24bb97 (TEST, ruling B: role-lookups + put-admission restated; GATE-POLICY-LOOKUP in open-work)"
+  ]
+ },
+ "PROBE-CTE": {
+  "shas": [
+   "70f57b10"
+  ],
+  "class": "PERF/ENGINE",
+  "notes": "first bad e382cdb7; CTEs open only via LowerContext.openCtes() (none inside a sub-link); membership stands in caller's EXISTS; witnesses privileges, rules 0x656e3b84#1172, isolation-writes View0; kills 9/9,5/5,17/17; qti-pie byte-identical"
+ },
+ "DEFINER-PATH": {
+  "shas": [
+   "0116f633"
+  ],
+  "class": "TEST (finding disproved)",
+  "notes": "7,557 SECURITY DEFINER fns on qti-pie all pin search_path (pg_temp last); PG19 no injection, 5 Neon slices Hold; pin costs ~0.17us/call; kill: drop SET search_path -> searchPathUnfixed, 8/8"
+ },
+ "DESTROY-INTERLEAVE": {
+  "shas": [
+   "b3efd10a"
+  ],
+  "class": "ENGINE (harmless) + proof test",
+  "notes": "a3/a4 Breaks unreachable (pg close->end chain; byDeadline watcher daemon alive through abandon); fix: afterRound ends abandon on an ended session (no CancelRequest after destroy); destroy-interleave.test: 240 cases, 1115 schedules exhaustive over recorded suspensions; 7/7 kills; qti-pie identical"
+ },
+ "ONE-TRIP-S3": {
+  "shas": [
+   "c848b363",
+   "f01a5178"
+  ],
+  "class": "ENGINE",
+  "notes": "COMMIT in its own socket write after statements answer (partial-commit on pg serialization failure fixed; +1 RTT ~11-14us local); abandon destroys connection after CancelRequest"
+ },
+ "SERVING-ADVICE": {
+  "shas": [
+   "ee0c61ed",
+   "c8784eba (SERVING-BOUND-IN-FILTER: narrowedMembership drops items a <> excludes; ENGINE; red back to 5efa5214)",
+   "3d166a11 (TEST page-law: drivesInner, a join keys a scan only on a Nested Loop's inner side; open FOLD-MAX-ORDERED)"
+  ],
+  "class": "ENGINE",
+  "notes": "point-in-range containment join probes later read (B-tree containedBounds or GiST drivenAllen); first bad 71fdc5b7 (law started reading); probeEntry optional range -> PastBindings variant; kills 2/2; qti-pie identical. Open: NOT-EQUAL-PROBE, LAW2-OPCLASS, CONTAIN-DERIVED-PROBE, SERVING-BOUND-IN-FILTER (red), SERVING-JOIN-ORDER (not reproduced)"
+ },
+ "MANIFEST-CENSUS": {
+  "shas": [
+   "a594d69f",
+   "e1e192fb",
+   "1e3683d9"
+  ],
+  "class": "PERF (bytes)",
+  "notes": "accessPaths cut; after edges: store only unnamed, createdAfter derives rest; comments: display text only; pantry 19.44->17.81MB, ledger 30.41->27.57MB; ratchet tightened 834-927 B/object; crossings + fuzz green"
+ },
+ "KILL-DECIMAL": {
+  "shas": [
+   "fcc2b69b",
+   "536d777b (item 87: canonical.ts dispatch kill deleted, unjudgeable since 2fbaa2a9 module-load encoding; replaced by compareDecimal sign mutant; decimal.test 12/12)"
+  ],
+  "class": "TEST",
+  "notes": "type-plant's decimal.ts:80 kill unreached since f4bbde8d (owned Numeric bypasses DecimalText.parse); kill moved to values/decimal.test (killed 2/2). Open: decimalIdentityAndOrder's kill on core/canonical.ts:755 unjudged (mutant breaks test.config.ts load), also at bare main"
+ },
+ "SUBLINK-CONTEXT": {
+  "shas": [
+   "2dab223a"
+  ],
+  "class": "ENGINE (by type)",
+  "notes": "every sub-link builder takes its query through SublinkScope only cx.inSublink() returns; snapshot shape fbacb890->e221a206, crossing unchanged; qti-pie 462ae1a5: only snapshot format + manifest seal; isolation-writes whole green; privileges seed run pending"
+ },
+ "FILL-HANG": {
+  "shas": [
+   "c35e6185"
+  ],
+  "class": "ENGINE (compile blow-up)",
+  "notes": "fill-order unit hang: borrows.ts keyFrom enumerated cross product of UNION arms per read (104,053 combos); first bad f2a40ad0 (BINDING-UNION); shared UNION chosen once, resolvedAt order-free; budget test k^2; qti-pie byte-identical; open DETERMINED-SITES-SHAPES (3 rarer shapes)"
+ },
+ "WARM-MEMORY": {
+  "shas": [
+   "fbe7d56a"
+  ],
+  "class": "PERF + TEST",
+  "notes": "run-mark only where read (-2 plans); judge-settings law; harness drawn from judgingOf (22P02 mask); graph.ts counts integer FOR bounds; deferred trigger depth>1 decided false; held 249/249/249/27/233/1 each move named; qti-pie snapshot+manifest only. Next: DERIVED-COUNT lane."
+ },
+ "PROPS-CLASSES": {
+  "shas": [
+   "1842ff4b"
+  ],
+  "class": "ENGINE (proof preservation)",
+  "notes": "fixed-name classes joined in node closure (fixedAlike), equalValues value attrs, hidden attrs carry names; literalFixed/literalFixings deleted; pass-boundary law 183 cases; public-programs token kept; qti-pie pantry identical, ledger savesOf routes by child. NOT DONE: Union meet of partitions, ExprValue tokens, no-keys fold kill. Process slips: one rm -rf on own empty path; jj workspace forget run from ~/Documents/grizzle (snapshot, no files changed)."
+ },
+ "SMALL-REDS": {
+  "shas": [
+   "377455be",
+   "4353e3c2",
+   "26c3496d",
+   "49915b4e (transformed-guard inclusion.ts kill deleted: analysis bounds every cast operand tightly, equivalent)",
+   "f587a7e9 (harness: kernel/naming.ts knownDomains lazy; admitLiteral kill judged, killed)",
+   "d720cf0e (ENGINE types: union-take v narrowing; consumer typechecks qti-pie/metis/den pass; only runtime-refused code stops compiling)"
+  ],
+  "class": "TEST",
+  "notes": "role-lookups oracle names table via identity (first bad 78ed34da); reinsert kill deleted (mutant unforceable: UnfillableField); bind sublink-CTE kill restated on alias.kind (stale at 389691ae); isolation-writes 42501 green at 1842ff4b, bisecting fixer"
+ },
+ "CONTAIN-DERIVED-PROBE": {
+  "shas": [
+   "b9d858f8"
+  ],
+  "class": "ENGINE",
+  "notes": "containment probe for derived later reads (same PastBindings path); JOIN_ORDER fix (dummy rel over empty derived not advised) gating, first bad fe2ea71c ATTACH-DISTINCT"
+ },
+ "R3-ACCESS-BUGS": {
+  "shas": [
+   "cd687470",
+   "64bc2e78",
+   "65cbe672",
+   "b21339a8",
+   "e73122ba",
+   "e415465c"
+  ],
+  "class": "mixed",
+  "notes": "#12 count/end move (headNamedAsOwnedField) HELD under consumer-API hold"
+ },
+ "CONN-SLA": {
+  "shas": [
+   "d9f6874d (piece 3 sla)",
+   "98b0e3c8 (restater cutover: parsed restate-sla.mjs, unlisted login fails; generate/diff over all four qti-pie configs)"
+  ],
+  "notes": "empty-workload fix not built, HELD"
+ },
+ "FOUNDING-LAWS": {
+  "shas": [
+   "deb6e952"
+  ],
+  "class": "ENGINE",
+  "notes": "commit A: law holds at no founding insert of a sealed unit's rows where a rule matches a relation contained in that unit at the written key; proof by immediate FK or Package-shared upkept-arm borrow (foundingBars); Neon adversarial None; ledger catRecord borrow shared. Security half FOUNDING-UPKEEP-JUDGED archived as patches, target Mon 14 Dec."
+ },
+ "DRIVEN-ROWS": {
+  "shas": [
+   "17057f88"
+  ],
+  "class": "PERF",
+  "notes": "driven windows read order columns from merged driver rows m (no Sort above LATERAL read of D), forward/backward/offset; storedColumnType derived-relation exclusion deleted (sound after F1 6f012b62); page-keys law, 20/20 kills; qti-pie pantry identical, ledger result_suite reads move"
+ },
+ "NOT-EQUAL-PROBE": {
+  "shas": [
+   "6eca932c"
+  ],
+  "class": "PERF (cost only, no proof rests on it)",
+  "notes": "<> driven by earlier item probes later read's B-tree twice (x<v, x>v) via drivenSplit/splitRead LATERAL UNION ALL; 3/3 kills; Neon 9/10 Holds (collation Breaks only under nondeterministic collation, impossible); metis sign_in bind stmt 2 email_holder now two PK descents; LAW2-OPCLASS decided not built"
+ },
+ "CATRECORD-WITNESS": {
+  "shas": [
+   "17dc1218"
+  ],
+  "class": "TEST",
+  "notes": "PG two-session exhaustive interleaving witness for deb6e952's shared borrow; kill (takeUpkept shared take dropped) red with NoSerialOrder"
+ },
+ "BIND-ALIAS": {
+  "shas": [
+   "671efae8"
+  ],
+  "class": "ENGINE (correctness: silent wrong rows)",
+  "notes": "sql/scope.ts apartStatement/apartBlock rename aliases declared at two places apart before binding (PG resolution); witness bind-alias.test wrong rows at main; qti-pie no mis-bound statement; 2 ledger functions + one ResponseSnapshot index moved by plan only"
+ },
+ "LAND-RETRY": {
+  "shas": [
+   "e4ce2195"
+  ],
+  "class": "TOOLING",
+  "notes": "land-push auto rebase+recheck+push loop on lost race; conflict hands back; land-push.test 3 cases, 12/12 kills"
+ },
+ "R2-DEPLOY-RENDER": {
+  "shas": [
+   "41d5bf00",
+   "faa09480",
+   "52b188a7",
+   "bb73c9d9",
+   "ff14f440",
+   "dca4d587",
+   "53c10a19"
+  ],
+  "notes": "#15 rest held (srrvtvmr a45e1ac7 on ef83e4b3), paused; resume note ~/.cache/grizzle/R2-DEPLOY-RENDER-tmp/RESUME.md; #1 byte-identity rerun owed; #13 open"
+ },
+ "TYPE-STALE": {
+  "shas": [
+   "ed3e964b",
+   "4b6cc8d1",
+   "28cb6acd",
+   "a9c2b48b",
+   "3483e9ab"
+  ],
+  "class": "TEST",
+  "notes": "generators via test/support/spelling.ts (ruleCall/computeCall typed); old-names refuses substituted r./Logic. calls. Held: #4 nnltqxyz, #2 svuwklym, #1 kunvymnq, #3 srwummnw (Logic.eq cost 4953 vs 4913)"
+ }
+}

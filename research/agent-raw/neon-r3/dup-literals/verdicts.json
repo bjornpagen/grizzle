@@ -1,0 +1,228 @@
+{
+ "slice": "dup-literals",
+ "status": "stop",
+ "usd": 1.01,
+ "findings": [
+  {
+   "n": "1",
+   "title": "In-band ~ tagging in LiteralDesc collides with plain text",
+   "location": "scalar/compute/literal.ts :: bareLiteralKind, literalOf; schema/literal.ts :: untypedLiteral",
+   "verdict": "DISPROVED",
+   "evidence": "core/canonical.ts taggedValueOf reads only an object that carries the canonicalTag method, never a string; isDecimalLike requires that object too; VectorText (ir/carriers.ts:275) is a Canonicalizable class; in canonical JSON a plain string that starts with ~ has its ~ doubled (escapeString). Probe: bareLiteralKind('~m:100') and bareLiteralKind('~d:42') give 'text'; untypedLiteral('~m:100') at text gives the text '~m:100'; untypedLiteral(Float32Array) is an object, which irLiteral at text refuses ('a string'), and its bareLiteralKind is undefined. The wrapper objects are documented in ir/desc.ts LiteralDesc.",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": "2a",
+   "title": "HostCast and foldCast disagree on float overflow and underflow",
+   "location": "scalar/compute/cast.ts :: HostCast, foldedFloat",
+   "verdict": "DISPROVED",
+   "evidence": "Two semantics on purpose: HostCast backs grizzle's casts, which castOverloads registers as ieee('round') (registry.ts:2322, 2339), whose Totality JSDoc defines overflow as +-Infinity and underflow as the rounded subnormal or zero; in SQL the cast is rendered guarded so PostgreSQL never raises (lower/conservative/expr/total.ts ieeeForm, then ieeeCastForm). foldCast's one caller, sql/bind.ts castFolded, folds a native ::type cast in an emitted AST as PostgreSQL's planner does, which raises 22003. foldCast's NaN pass is documented (apply_typmod_special).",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": "2b",
+   "title": "textCast re-resolves its lexical target on every evaluation",
+   "location": "scalar/compute/cast.ts :: parseText, textCast; scalar/compute/evaluate.ts :: castOperand",
+   "verdict": "PROVED",
+   "evidence": "parseText calls lexicalTargetOf(to) once per value, allocating each time; castOperand stages base = baseOf(to) once and calls host.convert(text, base) on every value; a cast with no lexical form is refused per value rather than at staging.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/scalar/compute/cast.ts",
+    "packages/engine/src/scalar/compute/evaluate.ts"
+   ],
+   "fix": "Delete parseText and the to parameter of HostCast's text arm; castOperand resolves lexicalTargetOf(baseOf(to)) once, refuses a target with no form at staging, and returns (v) => parseBy(target, hostOf('text', v))."
+  },
+  {
+   "n": "3a",
+   "title": "storedAdmission and admittedLiteral re-parse a literal after its proof",
+   "location": "scalar/literal.ts :: storedAdmission; scalar/compute/literal.ts :: admittedLiteral",
+   "verdict": "OPEN",
+   "evidence": "storedAdmission runs literalDescFor, then assigned, then irLiteral, and returns the LiteralDesc, dropping the TypedLiteral; admittedLiteral runs literalOf again on an AdmittedClosedRelation cell and defects if that fails. The Description holds LiteralDesc as its serializable form.",
+   "disposition": "Owner decision",
+   "files": [],
+   "options": "(a) Keep LiteralDesc in the Description and convert it at each reader. Cost: the decimal, real and range conversion runs again per reader, and admittedLiteral keeps a defect guard. (b) AdmittedClosedRelation and the stored admission carry TypedLiteral cells. Cost: a second cell representation in the IR and its codec, and a format change to the Description."
+  },
+  {
+   "n": "3b",
+   "title": "untypedLiteral diverges from hostLiteral",
+   "location": "schema/literal.ts :: untypedLiteral, numberLiteral; scalar/literal.ts :: hostLiteral (tsvector)",
+   "verdict": "PROVED",
+   "evidence": "Probe: Object.is(untypedLiteral(-0), -0) is true (a bare number, which canonical JSON writes as 0, where hostLiteral wraps {float:'-0'}); {start:1,end:2,extra:3} is read as {range:{start:1,end:2}} (round 2 repr-schema-model split-b #8 noted 'true but minor', never landed); no hostRead around the reads of a plain record; sha256, sets and date ranges refused; hostLiteral's tsvector arm returns 'textType' ('a string') though no literal of any host kind exists.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/schema/literal.ts",
+    "packages/engine/src/scalar/literal.ts",
+    "packages/engine/src/core/errors.ts",
+    "packages/engine/src/scalar/values/fault.ts"
+   ],
+   "fix": "untypedLiteral becomes a host-kind dispatch over scalar/literal.ts's one hostRead-guarded host reader (-0 wrapped, two-key ranges only, digests, sets and date ranges as hostLiteral reads them), deleting numberLiteral and the inline range reading; tsvector gets a no-literal fault of its own."
+  },
+  {
+   "n": "3c",
+   "title": "literalAt.compared leaves oppositeLiteralProblem's overflow and infinity faults unreachable",
+   "location": "scalar/compute/literal.ts :: literalAt, oppositeLiteralProblem; analysis/theory/laws.ts :: selector",
+   "verdict": "PROVED",
+   "evidence": "Probe at numeric(5,1): compared 99999.9 and 9999.96 give {kind:'host', what:'a value that fits numeric(5,1) once rounded to its scale'}, and Infinity gives host 'a finite value...', while oppositeLiteralProblem gives 'digits' and 'outside'. laws.ts selector computes the problem only after irLiteral succeeded. typing.ts operand runs asWritten first, so a comparison reaches the structured literalOutside while a slot or selection gets rounding prose. The accepted sets agree.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/scalar/compute/literal.ts",
+    "packages/engine/src/scalar/compute/typing.ts",
+    "packages/engine/src/analysis/theory/laws.ts",
+    "packages/engine/src/scalar/compute/evaluate.ts"
+   ],
+   "fix": "literalOf takes the LiteralMeeting, compared parsing with parseNumeric/parseReal and returning the LiteralOutside fault directly, so oppositeLiteralProblem's re-parse, asWritten and the two-step judgments in laws.ts and typing.ts are deleted and every compared literal has one refusal."
+  },
+  {
+   "n": "4",
+   "title": "literalEquality compares exactMoney, sha256, ranges, vectors and floats by ===",
+   "location": "scalar/values/convert.ts :: literalEquality, distinctLiterals",
+   "verdict": "DISPROVED",
+   "evidence": "Its callers (program/records.ts headColumn, runtime/read/record.ts constantOf) read a ConstantColumn, built only by query/build/terms.ts literalTerm, whose literalType gives one of text, int4, int8, bool, numeric or money; unionColumn keeps the merged columns' conversion. None of the named carriers reaches it. The width problem is landed as 7a.",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": "5",
+   "title": "numeric(p,0) is split across numeric and exactInteger, breaking the round trip",
+   "location": "scalar/compute/literal.ts :: hostOfLiteral, literalOfHost",
+   "verdict": "DISPROVED",
+   "evidence": "Designed and documented in the values/identity.ts CarrierSpec JSDoc (an integer numeric's spec is the exact integer's, host bigint) and evaluatedValue/heldValue (the evaluator computes with a Numeric). Both literalOfHost callers (lower/conservative/expr/share.ts #constant, physical/ddl/expr.ts foldedConstant) pass evaluator values. No caller composes hostOfLiteral at a spec carrier with literalOfHost.",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": "6a",
+   "title": "A variant's money attribute is decoded from cash_out text",
+   "location": "scalar/values/convert.ts :: attributeConversion",
+   "verdict": "DISPROVED",
+   "evidence": "scalar/registry.ts isArmFieldType refuses money and exactMoney, so no arm holds money.",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": "6b",
+   "title": "A variant arm's field spec is the full CarrierSpec, so attributeConversion carries a defect arm",
+   "location": "scalar/values/identity.ts :: VariantFieldSpec; scalar/values/convert.ts :: attributeConversion",
+   "verdict": "PROVED",
+   "evidence": "VariantFieldSpec.spec is CarrierSpec. attributeConversion has case 'bytes': defect(...) and passes money, exactMoney, tsvector, vector and variant on to textConversion. isArmFieldType decides the subset as a boolean, and the type throws that away.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/scalar/registry.ts",
+    "packages/engine/src/scalar/values/identity.ts",
+    "packages/engine/src/scalar/values/convert.ts",
+    "packages/engine/src/codec/scalar.ts"
+   ],
+   "fix": "One as-const roster of arm carriers, read by isArmFieldType, types VariantFieldSpec.spec as the CarrierSpec arms of those carriers, so attributeConversion switches over them with no defect arm."
+  },
+  {
+   "n": "7a",
+   "title": "literalsField's carrier domain is wider than the head literals it can be given",
+   "location": "schema/literals.ts :: literalsField; core/decoder.ts :: ConstantColumn",
+   "verdict": "PROVED",
+   "evidence": "Only six conversions reach it (query/build/terms.ts literalType). Of its 19 unsupported arms, 15 are unreachable but admitted by the CellConversion type, and literalEquality's ternary over 21 carriers is the same width.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/core/decoder.ts",
+    "packages/engine/src/query/build/terms.ts",
+    "packages/engine/src/scalar/values/convert.ts",
+    "packages/engine/src/schema/literals.ts"
+   ],
+   "fix": "ConstantColumn.conversion becomes HeadConversion over text, int4, int8, bool, numeric and money, literalEquality a record over it and literalsField a switch over it, deleting the 15 unreachable arms and the ternary."
+  },
+  {
+   "n": "7b",
+   "title": "A union of int4, int8, numeric or money head literals is refused as unsupported",
+   "location": "schema/literals.ts :: literalsField",
+   "verdict": "OPEN",
+   "evidence": "Two arms writing 1 and 2 at one key reach literalsField's int4 arm, which throws unsupported.",
+   "disposition": "Owner decision",
+   "files": [],
+   "options": "(a) Keep the refusal; a consumer writes tags as text literals, which already get an exactly-these-values field (a regex text). Cost: a capability gap for numeric tags. (b) Give each head carrier a field whose values are exactly its literals, for example a domain or CHECK (VALUE IN (...)) over the base, printed from TypedLiterals. Cost: a new refined-field kind with its DDL, diff and decoder claim, for the four numeric-family carriers."
+  },
+  {
+   "n": "7c",
+   "title": "The two-or-more literal precondition is unexpressed, so a one-value bool widens",
+   "location": "schema/literals.ts :: literalsField",
+   "verdict": "DISPROVED",
+   "evidence": "Fixed at 7da7ffb8 (round 2 repr-schema-model #b12): headColumn deduplicates by distinctLiterals, and a single value is a head literal stored nowhere.",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": "8",
+   "title": "LiteralValue admits {kind:'null'} for one variant-lowering site",
+   "location": "core/literal.ts :: LiteralValue",
+   "verdict": "PROVED",
+   "evidence": "Its JSDoc says 'No literal is NULL' but its last arm is null. The only producer is lower/conservative/expr/variant.ts:204 and :208. Consumers carry null arms: physical/ddl/expr.ts refuses one at runtime (MalformedDescription), physical/ddl/row-functions.ts, physical/planned/graph.ts, sql/bind.ts (two switches) and sql/print.ts handle it, and core/certificate.ts KeySource constant can hold one.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/core/literal.ts",
+    "packages/engine/src/sql/ast.ts",
+    "packages/engine/src/sql/print.ts",
+    "packages/engine/src/sql/transform.ts",
+    "packages/engine/src/sql/bind.ts",
+    "packages/engine/src/lower/conservative/expr/variant.ts",
+    "packages/engine/src/physical/ddl/expr.ts",
+    "packages/engine/src/physical/ddl/row-functions.ts",
+    "packages/engine/src/physical/planned/graph.ts"
+   ],
+   "fix": "Delete LiteralValue's null arm; a composite's item becomes Expr | {kind:'absent'; type}, printed NULL::type only there, deleting every other null arm, the runtime refusal in physical/ddl/expr.ts included."
+  },
+  {
+   "n": "9",
+   "title": "physical/ddl/literal.ts re-parses grizzle's own pack text, with fallbacks",
+   "location": "physical/ddl/literal.ts :: heldElements, keyAt, keyCodesAt",
+   "verdict": "PROVED",
+   "evidence": "keyAt valuesOf re-parses each planned pack's printed text (heldElements, then elementsOf of pack.text) and falls back to ?? [] and payloads?.[i] ?? 0n; keyCodesAt does counts[b.count]?.get(owner) ?? 0n and bases.get(owner) ?? 0n, though physical/ddl/constants.ts ownerFunction writes a value at every owner. The 'non-exhaustive payloads' consequence is wrong: Payloads has only 'one' (every payload code 0) and 'codes', so 0n is right for 'one'. The endsWith name check reads foreign migration text and is minor.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/sql/ast.ts",
+    "packages/engine/src/sql/print.ts",
+    "packages/engine/src/physical/ddl/literal.ts"
+   ],
+   "fix": "PackConstant carries the elements writePack prints beside its text, so keyAt reads planned packs from them through defined() lookups and an exhaustive switch on payloads.kind, deleting the re-parse and every ??/?. fallback."
+  },
+  {
+   "n": "10",
+   "title": "conversionSpecs fabricates dummy CarrierSpecs",
+   "location": "scalar/values/convert.ts :: conversionSpecs, conversionSpec",
+   "verdict": "DISPROVED",
+   "evidence": "Each entry is the real spec of its carrier's plain type (numeric of no typmod within numericOwnBound is numeric's own type, per the CarrierSpec JSDoc; a range of no width; the computed exact integer of no typmod). Its one caller, runtime/read/text.ts columnText, uses it through codec/scalar.ts specText (parseValue plus canonicalText), so a DecodeSpec split deletes none of it.",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": "11",
+   "title": "TypeRef's kind builtin holds three shapes, two with dummy precision/scale",
+   "location": "core/literal.ts :: TypeRef, builtinTypeNames",
+   "verdict": "PROVED",
+   "evidence": "The plain arm's name ranges over BuiltinTypeName, 'numeric' included, with precision and scale undefined; the numeric-typmod arm shares 'numeric'; the bit arm carries precision and scale undefined beside its length, and 'bit' is missing from builtinTypeNames. Readers tell them apart by negative tests: physical/derived/definition.ts:99, sql/print.ts:1060, sql/build.ts:103 and :265, sql/carriers.ts:72 and :82, sql/bind.ts foldTargetOf.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/core/literal.ts",
+    "packages/engine/src/sql/build.ts",
+    "packages/engine/src/sql/print.ts",
+    "packages/engine/src/sql/carriers.ts",
+    "packages/engine/src/sql/bind.ts",
+    "packages/engine/src/physical/derived/definition.ts"
+   ],
+   "fix": "Split TypeRef into a builtin arm without numeric, a numeric arm with typmod {precision, scale} | undefined, a bit arm with length, and the named arm, deleting the dummy fields; the negative tests become switches on kind (a format change where TypeRef reaches a snapshot)."
+  },
+  {
+   "n": "12",
+   "title": "PackReader's nested optionals, and lost owner provenance",
+   "location": "physical/ddl/literal.ts :: PackReader, NamedConstant, namedConstants, readerOrder",
+   "verdict": "PROVED",
+   "evidence": "namedConstants maps a dependent key's bases and counts functions to relation: undefined while iterating their owning relation r, so an edit to an owner pack is reported with no relation (cli/files-check.ts readerText prints neither a relation nor a key). PackReader admits a key with no relation, which readerOf never builds, and readerOrder sorts by nested undefined ternaries.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/physical/ddl/literal.ts",
+    "packages/engine/src/plan/migration.ts",
+    "packages/grizzle/src/cli/files-check.ts"
+   ],
+   "fix": "NamedConstant and PackReader become a union of a relation's constant (relation, differs {cell, key}), a dependent key's owner function (relation, role bases or count i, differs {cell}) and an unplanned function (differs {cell}), so namedConstants keeps the owner's relation and readerOrder and readerText switch on kind."
+  }
+ ]
+}

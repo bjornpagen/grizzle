@@ -1,0 +1,122 @@
+{
+ "slice": "docs-limits/split-a",
+ "findings": [
+  {
+   "n": 1,
+   "title": "indexMaxKeys is enforced by callers, not by btreeEntry/gistEntry/lookupEntry",
+   "location": "packages/engine/src/schema/representability.ts :: btreeEntry, gistEntry, lookupEntry, datumsBy, textBytesBeside",
+   "verdict": "PROVED",
+   "evidence": "representability.ts is unchanged since 88111d2d (git log 88111d2d..origin/main on the file: empty). btreeEntry, gistEntry and sized check only bytes; BtreeEntryBytes/GistEntryBytes say 'proved within BTMaxItemSize'/'a GiST page' and carry nothing of the column count. The 32-column rule is instead restated at every caller: representability.ts datumsBy and textBytesBeside; laws/model/plan.ts plannedEntry (:293), btreeRun (:402), plannedPeriodReverse (:473), plannedGist (:496); physical/indexes/engine.ts heldKeys (:1314) before fittingKeys/lookupEntry; analysis/theory/laws.ts:2363 (fields.length <= indexMaxKeys && btreeEntry(entry).ok). Every caller read guards, so no reachable >32-column admission was found: the sub-claim that a 33-column index is admitted in production does not hold; the core (one invariant owned at seven sites, the proof brand not carrying it) holds.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/schema/representability.ts",
+    "packages/engine/src/laws/model/plan.ts",
+    "packages/engine/src/physical/indexes/engine.ts",
+    "packages/engine/src/analysis/theory/laws.ts"
+   ],
+   "fix": "btreeEntry, gistEntry and lookupEntry take their columns as one IndexColumns value whose only constructor refuses more than INDEX_MAX_KEYS (KeyFault columns), so BtreeEntryBytes/GistEntryBytes/lookup places prove the whole entry; this deletes the count guards in plannedEntry, plannedGist, heldKeys, laws.ts:2363, datumsBy and textBytesBeside (btreeRun's and plannedPeriodReverse's search loops start from the constructor's bound)."
+  },
+  {
+   "n": 2,
+   "title": "lookupEntry passes hash/gin/hnsw through wholeLookup unchecked",
+   "location": "packages/engine/src/schema/representability.ts :: lookupEntry, lookupEntries, wholeLookup",
+   "verdict": "DISPROVED",
+   "evidence": "Each sub-claim is decided by construction elsewhere. One column: physical/indexes/engine.ts createIndex (:1412) lowers a multi-column hash to one key over the row type (hashedRow), so a hash index always holds one column, which wholeLookup's every-place answer describes (its doc: the entry is the image, whatever its bytes). Equality only: physical/indexes/coverage.ts placementsOf sends a hash request only from hashPlacements (row equality, laws' reverse probe), whose keys are equalities; sql/requests.ts WorkloadIndexMethod excludes hash from workload requests. Hash class: sql/bind.ts #oneAccess builds a row access only over bytes columns (hashable), and laws/model/plan.ts plannedReverse picks hash only for a hashable column (registry 'hashing'); physical/access/catalog.ts columnOf keeps unhashed types (sql/requests.ts unhashedTypes: bit, money, tsvector, and vector by namedBase) from binding at all. No path gives lookupEntry('hash') two columns, a non-equality role or an unhashable type.",
+   "disposition": "Drop",
+   "files": [
+    "packages/engine/src/schema/representability.ts",
+    "packages/engine/src/physical/indexes/engine.ts",
+    "packages/engine/src/physical/indexes/coverage.ts"
+   ]
+  },
+  {
+   "n": 3,
+   "title": "gistMaxItemSize is one tuple per page; two wide entries fail at the split (keyTextBytes beside a range is unsound)",
+   "location": "packages/engine/src/schema/representability.ts :: gistMaxItemSize, gistEntry, textBytesBeside",
+   "verdict": "PROVED",
+   "evidence": "gistMaxItemSize = blockSize - pageHeaderBytes - MAXALIGN(16) - itemIdBytes = 8,148: room for one tuple on an empty page. textBytesBeside's doc claims 'A range key's GiST entry holds it too ... fit a GiST page'. Probe on stock PostgreSQL 19.0 (shared RAM server, scratch db, dropped): CREATE TABLE t2 (k text, during daterange, PRIMARY KEY (k, during WITHOUT OVERLAPS)); inserting 2,665-byte random texts (2,665 = keyTextBytes([daterange]): textRoomBeside = 2704 - (16 + 3+17 + 3+4)) succeeds three times and the fourth fails 'ERROR: failed to add item to index page in \"t2_pkey\"' (XX000). grizzle admits that key: B-tree 8 + 3+2669 + 3+17 = 2,704 <= 2,704; keyGistEntryBytes 8 + 7+(4+2672+2669) + 7+17 = 5,384 <= 8,148. Neon's (b) also fails: 200 random 2,400-byte texts beside a daterange, the same error on the first batch; and (a) five numeric(1000,0) plus a daterange: 'failed to add item to index page in \"tn_pkey\"'. A 1,900-byte text beside a daterange took 300 rows, consistent with the cause: an internal union key holds both bounds, so a split's parent needs two such downlinks to a page (about half a page each). Neon's shared-2,399-byte-prefix variant did not fail (40 rows), but the core holds. docs/limits.md 'A PERIOD reference's GiST index holds the longest leading run of bounded scalars that fits a GiST page' rests on the same bound.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/schema/representability.ts",
+    "packages/engine/src/public/text.ts",
+    "packages/engine/src/laws/model/plan.ts",
+    "docs/limits.md"
+   ],
+   "fix": "gistMaxItemSize becomes the bound under which every GiST split succeeds, derived from PG 19's gistSplit/gistfitpage (two internal tuples, each at its union key's two-bound width, to a page: about half of GiSTPageSize), and keyGistEntryBytes counts the union key; textBytesBeside sizes a text beside a range by the lesser of its B-tree and GiST room, deleting its 'a GiST page holds it' argument and docs/limits.md's whole-page wording."
+  },
+  {
+   "n": 4,
+   "title": "DatumBound | undefined erases why a field has no bounded datum",
+   "location": "packages/engine/src/schema/representability.ts :: datumBound, datumsBy, boundedDatum, exactKeyFault",
+   "verdict": "DISPROVED",
+   "evidence": "Duplicate of round 2 repr-admission #5 (research/agent-raw/neon-r2/repr-admission/verdicts.json, DISPROVED): domain over bytea and domain over an exact value are refused at build, and variant arms cannot hold bytes or tsvector (scalar/registry.ts isArmFieldType), so the bareDesc/variant misdiagnoses are unreachable; tsvector is refused by ownKey (UnsupportedOperation) before its unboundedText, and in lookups physical/access/catalog.ts columnOf makes a search column kind 'search', never a B-tree key. Range endpoints are only int4/int8/date (ir/desc.ts rangeEndpointShape: integer, bigint, calendar date), so datumBound's range ternary is total over reachable endpoints. True and trivial: datumsBy's datumOf parameter has one caller (keyDatums) that ignores `at`; it folds into #1's or #7's fix.",
+   "disposition": "Drop",
+   "files": [
+    "packages/engine/src/schema/representability.ts"
+   ]
+  },
+  {
+   "n": 5,
+   "title": "sized drops GiST equality columns by B-tree width; GiST sizing ignores nullability",
+   "location": "packages/engine/src/schema/representability.ts :: sized, gistLookup, keyGistEntryBytes, gistEntry",
+   "verdict": "PROVED",
+   "evidence": "sized's widthOf returns entry.held(c).value.bytes; for gistLookup that is the DatumBound's B-tree bytes, while gistLookup.bytes counts keyGistEntryBytes over gistKeyBytes (inet 22 -> 22, a text of 22 datum bytes -> 4+24+22 = 50, uuid 16 -> 32, range -> itself). So among equality columns tied or ordered by B-tree width, the column dropped is not the widest in the entry it must shrink (inet before a 22-byte text, tie kept first): an index can leave out more filters than needed, not a wrong row. Only the drop-order sub-claim holds. The nullability sub-claim does not: any tuple carrying the null bitmap (8 bytes) has a NULL column whose key is absent but counted at >= 7 padding + 2 bytes, so keyGistEntryBytes never undercounts, as gistEntry's doc says and Neon concedes.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/schema/representability.ts"
+   ],
+   "fix": "SizedEntry's held returns the column as its method encodes it, a { bytes, align } key width (gistKeyBytes for GiST, the datum for B-tree), which both bytes and the drop order read, deleting widthOf's separate read of the B-tree datum."
+  },
+  {
+   "n": 6,
+   "title": "lookupEntry cannot represent 'binds nothing', forcing duplicate eligibility logic",
+   "location": "packages/engine/src/schema/representability.ts :: lookupEntry, sized, LookupColumn",
+   "verdict": "DISPROVED",
+   "evidence": "A column whose equality binds nothing never reaches lookupEntry: physical/access/catalog.ts columnOf decides it once, with btreeEntry (one-column fit) and sql/requests.ts unhashedType in holdsEquality, making a bit set or a vector past one entry a 'scalar'/'vector' column with no binding, and search a 'search' column; its header says the rule 'has one place'. Requests are built only from bound columns, so lookupEntry('btree') on a lone bit or vector(1536) equality is not reachable, and NonEmptyReadonlyArray is the right result for what it is asked. A true adjacent fact, outside the core: hash-class eligibility is stated twice, sql/requests.ts unhashedTypes (by pg type name) and laws/model/plan.ts hashable (registry 'hashing' capability); they agree today (bits, money, vector, tsvector lack 'hashing' in scalar/native.ts), and unifying them is a separate small item.",
+   "disposition": "Drop",
+   "files": [
+    "packages/engine/src/schema/representability.ts",
+    "packages/engine/src/physical/access/catalog.ts",
+    "packages/engine/src/sql/requests.ts",
+    "packages/engine/src/laws/model/plan.ts"
+   ]
+  },
+  {
+   "n": 7,
+   "title": "textBytesBeside validates a key apart from keyLayout",
+   "location": "packages/engine/src/schema/representability.ts :: textBytesBeside, textRoomBeside, keyLayout",
+   "verdict": "PROVED",
+   "evidence": "textBytesBeside reads each fellow by keyDatums([f]) alone, never boundedKeyDatums or keyLayout: an exact fellow passes datumsBy (exactDatum, numeric at its own limit) and is reported as btreeEntry (room < 0), not exactValue with its precision fix, though its doc says 'Its faults are the key's, every one'; two ranges or a vector beside a range return a room keyLayout then refuses (ranges, gistOperatorClass); its btreeEntry fault is rebuilt by inverting textRoomBeside. Its GiST promise is false (see #3: keyTextBytes([daterange]) = 2,665 and that key fails in PG 19 on the fourth insert). public/text.ts keyTextBytes calls it directly. Does not hold as a defect: room === 0 returning ok(0) (a text of '' only) is consistent with its doc's 'negative where that much alone passes it'.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/schema/representability.ts",
+    "packages/engine/src/public/text.ts"
+   ],
+   "fix": "textBytesBeside runs the fellows through keyLayout's own core (boundedKeyDatums, the ranges rule, rangeKeyGist) and returns the lesser of the B-tree and GiST room for the text, so its faults are keyLayout's; this deletes its per-field keyDatums path and the inverted btreeEntry fault."
+  },
+  {
+   "n": 8,
+   "title": "btreeLookup.refused reads isFixedWidth as 'shrinkable by a byte bound or precision'",
+   "location": "packages/engine/src/schema/representability.ts :: btreeLookup, isFixedWidth",
+   "verdict": "PROVED",
+   "evidence": "btreeLookup.refused lists every non-equality column with !isFixedWidth(datum) in orderedColumns, and core/causes.ts keyFaultText for orderedColumns ends 'a byte bound (str.bytes(n)) or a precision on them that fits the entry admits it'. isFixedWidth is false for inet, range, a sha256 digest (family bytea, 36 bytes), bit, vector and record, none of which a byte bound or precision shrinks; vector and range carry 'ordering' (scalar/native.ts), so an ordered vector(1536) (6,152 bytes) is refused with that fix, and an order over (digest, wide text) names the digest. isFixedWidth's other callers (laws/model/rows.ts, physical/access/catalog.ts, physical/indexes/engine.ts) use it for typlen and stay right. The Family-unexported sub-claim is cosmetic.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/schema/representability.ts",
+    "packages/engine/src/core/causes.ts"
+   ],
+   "fix": "DatumBound states what bounds it (a byte bound, a precision, or its type alone, set by datumBound per kind and a variant by its arms), and refused names only the columns a byte bound or precision bounds, the rest by their type, deleting the isFixedWidth proxy there."
+  },
+  {
+   "n": 9,
+   "title": "lengthBound/textByteBound use Infinity sentinels; bigint in diverges from literalCount",
+   "location": "packages/engine/src/schema/representability.ts :: lengthBound, textByteBound, predicateByteBound, literalCount",
+   "verdict": "DISPROVED",
+   "evidence": "Duplicate of round 2 repr-admission #5 (DISPROVED: 'The Infinity bounds are internal arithmetic'); both exports have no caller outside representability.ts but its tests (test/unit/schema/representability.test.ts), and predicateByteBound/datumBound normalise them. The bigint sub-claim holds only as a fault kind: lengthBound's `in` reads a bigint past MAX_SAFE_INTEGER as a rounded float where literalCount gives undefined, so `octet_length(v) IN (2n**100n)` is refused btreeEntry instead of unboundedText; both refuse. `or` bounding nothing is conservative (refuses, never admits a wrong key); `in` states the same bound.",
+   "disposition": "Drop",
+   "files": [
+    "packages/engine/src/schema/representability.ts"
+   ]
+  }
+ ]
+}

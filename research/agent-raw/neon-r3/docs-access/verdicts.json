@@ -1,0 +1,151 @@
+{
+ "slice": "docs-access",
+ "status": "stop",
+ "usd": 1.45,
+ "findings": [
+  {
+   "n": 1,
+   "title": "scope installs no PostgreSQL view or policy, so a sealed direct session as a scoped role reads every unit",
+   "location": "docs/access.md :: The scope of a role, Security model; engine lower/conservative/claims/index.ts :: contextSourceOf",
+   "verdict": "OPEN",
+   "evidence": "The doc contradiction is a duplicate of round 1 served.1.md #3 (ADAPTED, fixed 9a22d871, an ancestor of 88111d2d): docs/access.md:196-200 and :359-363 at origin/main now say a scope installs neither view nor policy and a direct session reads every row of each table it holds whole, whatever the claims bind. What remains is design: sealing (__seal_session/__enter_claims, docs/access.md The claims) protects a session's claims from untrusted SQL on it, and query entries' views honour that, but a scoped role's whole tables do not; no settled decision or code rule decides whether scope is a PostgreSQL boundary. The __claims() cost on compiled statements is what any context read pays, not scope-specific.",
+   "disposition": "Owner decision",
+   "files": [],
+   "options": "(a) Keep scope as programs' meaning only (today): costs nothing at install; a sealed session running untrusted SQL as a scoped role reads and writes every unit, so such SQL needs its own login or a query-entry role. (b) Install scope in PostgreSQL: per-role security-barrier views over each unit member at the owner's keys from __claims(), plus RLS policies on the members' writes; closes the gap for sealed sessions, costs a view set and policies per scoped role, ends the shared whole views for scoped roles, and puts a policy on every member table a scoped role writes."
+  },
+  {
+   "n": 2,
+   "title": "A scope's owner must read its lookup tables (ClerkAccount, CoachOf) whole, exposing them in full to the role",
+   "location": "docs/access.md :: The scope of a role",
+   "verdict": "OPEN",
+   "evidence": "Confirmed as documented: docs/access.md:169-175 requires each table the owner reads to be one the role holds whole (OutsideRole otherwise), and :178-179 says a table keyed otherwise is no member and every role reads it whole. So a scoped role holds the whole principal-to-child map. No invariant or settled decision decides whether the owner may read tables outside the role's entries.",
+   "disposition": "Owner decision",
+   "files": [],
+   "options": "(a) Keep: the owner is a query over the role's own world, one evaluation rule, no definer boundary; cost: every scoped role reads the whole lookup table, a least-privilege leak. (b) Let the owner read schema tables outside the role's entries through a definer function per scope (as query entries' filter functions do); hides the lookup table, costs a definer object per scope and a second evaluation rule for owners."
+  },
+  {
+   "n": 3,
+   "title": "tokenFacts reads exp on every verified payload, so a role with no token context does not open whatever the payload",
+   "location": "packages/grizzle/src/adapter/db/claims.ts :: tokenFacts, expiryOf; docs/access.md :: Permissions",
+   "verdict": "PROVED",
+   "evidence": "served.ts dbClaims calls tokenFacts(contexts, payload) whenever a token is given and the layer has verify, for a role declaring no token context too (docs/access.md:87-88). tokenFacts always runs expiryOf(top) (claims.ts:340), which fails ExpiryRefused for any top-level exp that is no finite number (claims.ts:280-290); and with no token context `unreadable` is ExpiryRefused, so a throwing top-level getter also refuses. docs/access.md:95-96 says 'A role that declares no token context opens whatever the payload' and access.md never names exp or ExpiryRefused (only docs/errors-and-concurrency.md:412 does). Sub-claims not proved as defects: the getter-misattribution to the first context is the documented rule (tokenFacts JSDoc); exp as RFC 7519 seconds is a stated contract (Expiry JSDoc), and moving expiry into verify's return type is an API design choice, not decided here.",
+   "disposition": "Land",
+   "files": [
+    "docs/access.md"
+   ],
+   "fix": "State the token's expiry where the payload is: docs/access.md Permissions and Security model ('Claims are verified once') say every verified payload's top-level exp is the Db's expiry, a finite NumericDate or ExpiryRefused at stage token, for every role; delete 'opens whatever the payload'."
+  },
+  {
+   "n": 4,
+   "title": "Schema-level workloads run only on roles holding every table whole and are broadcast to every such role of a login",
+   "location": "packages/engine/src/program/workload/roles.ts :: programsOn; docs/access.md :: Permissions, Contexts of a role",
+   "verdict": "OPEN",
+   "evidence": "Confirmed: programsOn appends a workload's programs to a role exactly when levelSchema(state.schema, role) holds (roles.ts:30-46), i.e. the role is the workload's level or holds every relation of it whole; each program then compiles per role and a write or context outside the role is OutsideRole in grizzle generate (docs/access.md:119-120); program names are unique login-wide (docs/access.md:31). This is the documented design ('one program serves every role that declares what it matches', :113-116); remedies today are a workload over the role or another login. No invariant decides per-program admission vs whole-level containment.",
+   "disposition": "Owner decision",
+   "files": [],
+   "options": "(a) Keep whole-level containment: one rule, programs over S mean S's whole world; cost: a role missing one table runs no S program, and a role-specific S program needs query(Role) or a second login. (b) Admit per program by the tables, modes and contexts it touches, with explicit workload-to-role binding and per-role names (matching '<role> <program>'): fewer copies and pools; costs a second admission rule, per-program world reasoning (a program's meaning over a partial world) and a login config that names roles per workload."
+  },
+  {
+   "n": 5,
+   "title": "Deleting outside the world: a no-op through a query entry, outsideWorld under a scope",
+   "location": "docs/access.md :: Writing through a role, The scope of a role",
+   "verdict": "OPEN",
+   "evidence": "Confirmed as documented: docs/access.md:213 'A delete of a row outside the entry does nothing'; :189-191 and :214-216 make a scoped delete outside the claimed units outsideWorld, through a query entry too. The split is principled in part: a scope's judgment reads only submitted keys against the owner (no existence oracle), a query entry's filter may be row-dependent (What a role can learn, :405-407). No invariant decides which rule a claim-fixed key column of a query entry should follow.",
+   "disposition": "Owner decision",
+   "files": [],
+   "options": "(a) Keep: scope refuses (key-only judgment), query entries no-op (RLS, no oracle); cost: two outcomes for one shape of mistake. (b) Judge by key: refuse any delete whose submitted key a claim fixes outside the claims, scope or query entry alike, and no-op only row-dependent filters; one rule, costs a key-vs-row classification of each entry's filter. (c) Make every out-of-world delete a no-op; uniform, but hides a scoped writer's key mistakes."
+  },
+  {
+   "n": 6,
+   "title": "docs/access.md says the claims tag hashes the secret and the transaction's start, omitting the document",
+   "location": "docs/access.md :: The claims; packages/engine/src/physical/ddl/session.ts :: tagOf",
+   "verdict": "PROVED",
+   "evidence": "Doc defect only, no forgery: session.ts tagOf computes encode(sha256(uuid_send(secret) || sha256(convert_to(start_micros::text || ':' || document, 'UTF8'))), 'hex'), so the document is bound (fixed 16-byte key, digits then ':' framing; a length extension cannot reach the fixed 48-byte input). docs/access.md:313-315 says 'a SHA-256 over the secret and the transaction's start', which, read literally, would let a kept tag vouch for another document, contradicting :321-322.",
+   "disposition": "Land",
+   "files": [
+    "docs/access.md",
+    "packages/engine/src/physical/ddl/session.ts"
+   ],
+   "fix": "docs/access.md The claims states the tag as tagOf builds it: a SHA-256 over the secret and the SHA-256 of the transaction's start, a colon and the document; session.ts's header says the same unambiguously."
+  },
+  {
+   "n": 7,
+   "title": "A non-object payload silently gives nested-claim contexts no facts",
+   "location": "packages/grizzle/src/adapter/db/claims.ts :: claimObject, topLevel",
+   "verdict": "PROVED",
+   "evidence": "Duplicate of round 2 bnd-shell-wire#17 (PROVED, not yet landed: claims.ts unchanged 88111d2d..origin/main). claimObject (claims.ts:192-220): with claim set and payload.top none, found is undefined and it succeeds with no fact, while a top-level context refuses the same payload; so verify returning null/42/[] opens a nested-only role with no facts. Not proved: the public input does not overload absence (types/schema/world.ts ContextOptions is `[] | [{ claim: string }]`, a variant); optional top-level or required nested contexts are a feature question. The IR's `claim: string | undefined` (ir/desc.ts:1217) is a sentinel the fix replaces.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/db/claims.ts",
+    "packages/engine/src/ir/desc.ts",
+    "docs/access.md"
+   ],
+   "fix": "Parse the verified payload once into a record, refusing a payload that is no object whatever the role's contexts (deleting PayloadRead.top's Option and the nested branch's silent success), and make ContextFactSource token's location a variant ({ at: 'top' } | { at: 'claim', claim }) instead of string | undefined; docs/access.md:11-13 drops 'a payload that is not an object has none'."
+  },
+  {
+   "n": 8,
+   "title": "Context field types: doc omits inet and cidr; claimHost passes through carriers no context admits; stale numeric/pattern text",
+   "location": "packages/grizzle/src/adapter/db/claims.ts :: claimHost; engine ir/desc.ts :: contextFieldAdmits; docs/access.md :: Permissions, Contexts of a role",
+   "verdict": "PROVED",
+   "evidence": "ir/desc.ts contextFieldAdmits admits int2/int4/int8, bool, inet, cidr, uuid, text, closedId and domains over them (not instant); numeric, exact, pattern, range, vector and the rest are refused at build (schema/world.ts contextFields, ContextRefused claimType). docs/access.md:10-11 lists 'text, uuid, bool, the integer types, domains over them, and closed ids', omitting inet and cidr that :123 uses. claimHost (claims.ts:118-154) has live pass-through arms for numeric, float4, float8, money, date, range4/8, rangeDate, vector, exactMoney and an exactInteger bigint arm (numeric(p,0), codec/scalar.ts:123), all unreachable; the header (claims.ts:44-46, 54) still speaks of numeric(p, 0) claims and pattern refinements. Round 2 bnd-shell-wire#18 judged the defect arms ICE checks, which stands; the dead pass-through arms are the defect here. Sub-claim 3 holds in part: :129-131 does not say an attested value's domain predicate is PostgreSQL's to judge (attestedFacts runs codec.encode alone), as the Security model says for claims.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/db/claims.ts",
+    "packages/engine/src/ir/desc.ts",
+    "docs/access.md"
+   ],
+   "fix": "Type a context field's carrier as the closed set contextFieldAdmits admits (one ContextCarrier union at its owner, ir/desc.ts) so claimHost's switch has only those arms (int8 to bigint, the rest as given) and the numeric/exactInteger and other pass-through arms and stale header text are deleted; docs/access.md lists inet and cidr and says a refined attested field is judged by PostgreSQL where read."
+  },
+  {
+   "n": 9,
+   "title": "Db.open without a token on a token-context role silently opens with no facts",
+   "location": "packages/grizzle/src/adapter/db/served.ts :: dbClaims, openOptions; docs/access.md :: Permissions",
+   "verdict": "PROVED",
+   "evidence": "Token sub-claim holds: openOptions accepts absent token (served.ts:146-147) and dbClaims returns claimsOf(noFacts, ...) when opening.token is none (served.ts:81-82); no runtime check ties it to the role's token contexts, while httpHandler refuses the same case (http/handler.ts openingToken, TokenAbsent). docs/access.md:92 says Db.open requires token, then :94-95 describes the no-token Db. Verify sub-claim is refuted: pool/served.ts makeServedSessions refuses a layer without verify for a login with a token-context role at stage config, so 'on a layer without verify' is unreachable for such a role (dead doc phrase, and dbClaims's check.kind === 'none' arm never meets a token-reading role).",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/db/served.ts",
+    "packages/grizzle/src/http/handler.ts",
+    "docs/access.md"
+   ],
+   "fix": "Move the token requirement into the one open path (servedContext/dbClaims): a role that reads a token context opened without a token is refused (TokenAbsent) for Db.open as for HTTP, deleting handler.ts's own openingToken check and the noFacts branch for such roles; delete docs/access.md's 'A Db opened without a token, or on a layer without verify, has no rows' sentence."
+  },
+  {
+   "n": 10,
+   "title": "httpHandler's attest(request) vs attestedFacts' per-role undeclared refusal",
+   "location": "packages/grizzle/src/adapter/db/claims.ts :: attestedFacts; packages/grizzle/src/http/handler.ts :: openingAttested",
+   "verdict": "DISPROVED",
+   "evidence": "http/handler.ts openingAttested reads attest(request) once by readCaller, refuses a member naming no attested context of any served role (attesting.names) as undeclared, and keeps only the role's own (attesting.own) before attestedFacts, exactly as docs/access.md:129-131 says. Getter sub-claim: both doors pass readCaller copies (served.ts openOptions, handler.ts), duplicate of round 2 bnd-shell-wire#20 (DISPROVED).",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": 11,
+   "title": "lowerContext re-checks a non-empty heading and relies on a comment-only 'never pruned' invariant",
+   "location": "packages/engine/src/lower/conservative/claims/index.ts :: lowerContext, contextSourceOf",
+   "verdict": "PROVED",
+   "evidence": "lowerContext refuses MalformedDescription when !isNonEmpty(node.heading) (claims/index.ts:49-52), though ir/desc.ts contextOver already refuses a context of no field at build (S.refine Object.keys(f).length > 0). contextSourceOf builds the exact-key check from node.heading, held whole only because lower/optimize/prune/index.ts lists Context among the leaves it never narrows and by the header comment (:40-42); ir/rel.ts Context carries no declared-field list of its own.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/ir/rel.ts",
+    "packages/engine/src/ir/desc.ts",
+    "packages/engine/src/lower/conservative/claims/index.ts"
+   ],
+   "fix": "Give the Context node (or ContextDesc) its declared fields as a NonEmptyReadonlyArray minted at contextOver, and have contextSourceOf read those, not node.heading; delete lowerContext's isNonEmpty refusal and the 'never pruned' coupling."
+  },
+  {
+   "n": 12,
+   "title": "Writable query entries over family owners: static refusals deferred to install and compile; DELETE granted though no delete compiles",
+   "location": "docs/access.md :: Writing through a role; packages/engine/src/physical/ddl/roles.ts :: entryPrivileges",
+   "verdict": "PROVED",
+   "evidence": "physical/ddl/roles.ts entryPrivileges grants DELETE to every write entry, a query entry over a family owner included, while docs/access.md:232-234 makes every delete through such an entry UnsupportedOperation at ChangeSet compile: direct SQL holds a privilege no program can use. The entry-column vs count/end name collision (:220-221) and the narrowed-owner vs broader-member pairing (:224-227, install time) are facts of the role's entries and the schema, known at role(...), yet refused later. Not proved as a defect: the insert of a closed owner through an entry fixing a group-by or copied column to a claim (UnsupportedOperation / UnfillableField claimed) is a missing capability, not a misplaced check.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/physical/ddl/roles.ts",
+    "packages/engine/src/schema/own.ts",
+    "docs/access.md"
+   ],
+   "fix": "A query entry over a family owner under write is put-only by construction: its grants withhold DELETE and a delete of it is a ChangeSet type error; the count/end column collision and the narrowed-owner pairing are RoleRefused (writeUnwritable, a why each) at role(...), deleting their UnsupportedOperation branches at compile and install."
+  }
+ ]
+}

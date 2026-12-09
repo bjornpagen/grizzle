@@ -1,0 +1,76 @@
+{
+	"slice": "w-types-domains",
+	"status": "partial",
+	"usd": 1.11,
+	"note": "First call: length, no text (call.log usd 0, no usage event). Split once: split-a (phantom.ts, rows/outcomes/terms) failed 502, retry-1 ended length with 17,177 chars ($1.11), cut inside finding 5, and was not continued (a split gets one retry or one continuation); split-b (decoder.ts, domains as codecs and brands) ended length with no text (usd 0). decoder.ts, domains as Effect Schemas (theme 5), got no review.",
+	"findings": [
+		{
+			"n": 1,
+			"title": "A term's public type is a raw seven-parameter Term, with no carrier-derived TermOf or ParentField",
+			"location": "packages/engine/src/types/core/phantom.ts :: Term, InputTerm, Predicate; packages/engine/src/public/compute.ts",
+			"verdict": "PROVED",
+			"evidence": "At origin/main 9074d9de (phantom.ts, decoder.ts and live/program.ts unchanged since 88111d2d): public/compute.ts:182 exports Term and Predicate only; phantom.ts:292 Term<in out T, in P = unknown, out O, out Sql = SqlTag, out V = T, out F = Facts, out L = V>, so P = unknown in its contravariant position accepts only parameter-free terms, and V = T, L = V refuse rosters and refined texts; InputTerm (phantom.ts:353), the internal fix for exactly this, is not public; public/fields.ts:138 itself tells authors to write `Term<DomainOf<typeof Cents>, unknown, InputOrigin, 'int8'>`. No TermOf/ParentField is exported. Consumer: metis packages/delivery/src/reads.ts:88-97 (ListedSitting) hand-writes `g.Term<string, unknown, g.InputOrigin, 'text'>` and a five-argument Term over DomainOf/Infer of SittingKey.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/types/core/phantom.ts",
+				"packages/engine/src/public/compute.ts",
+				"packages/engine/src/public/fields.ts"
+			],
+			"fix": "Export TermOf<typeof field, P, O> (and ParentField<typeof field> as its InputOrigin case) projected from the field's Carrier by the extractors Minted already uses, with a parameter default that accepts any needs, so no caller spells Term's seven positions; the hand-written Term advice in public/fields.ts goes."
+		},
+		{
+			"n": 2,
+			"title": "A root read's proven cardinality is dropped: every served read is a list, a key member's too",
+			"location": "packages/engine/src/live/program.ts :: ShapeOf, ShapeOfProgram, ServedShape, KeyTarget; packages/engine/src/types/core/phantom.ts :: design notes 3-4",
+			"verdict": "PROVED",
+			"evidence": "live/program.ts ShapeOfProgram maps every non-ChangeSet program to 'list' and AnsweredShapeOf has one arm ('list' to 'answeredList'), so a key member (KeyTarget: a relation's primary key, a closed relation's, a candidate key), whose key the call binds whole, is delivered as a KeyedList like any query; `.attach` alone has 'one'/'option'. phantom.ts design note 3 promises `QueryReader.get accepts a query whose evidence card is atMostOne or one`, and note 4 an `execute<L extends LevelsOf<S>>`: neither exists (git grep QueryReader at origin/main finds only that comment). Consumer: 31 `Arr.head(Arr.fromIterable(...))` sites in ~/Documents/metis/packages, each followed by orDie.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/live/program.ts",
+				"packages/engine/src/types/core/phantom.ts",
+				"packages/grizzle/src/adapter/types/db.ts"
+			],
+			"fix": "A read's delivery is part of its shape, as `.attach`'s is: a key member delivers `Option<Row>` by construction, and a root read may claim `one`/`option` that its evidence must prove at workload build (the DeliveryClaim attach checks), so ShapeOf gains those arms and the stale QueryReader.get/execute design notes are deleted."
+		},
+		{
+			"n": 3,
+			"title": "Inputs mark declared relation parameters and fact slots optional; ParamValue's Stream admits an error channel",
+			"location": "packages/engine/src/types/core/phantom.ts :: ParamArg, NoParamsArg, ParamValue; packages/engine/src/live/program.ts :: Input, FactsBy, NoFacts",
+			"verdict": "PROVED",
+			"evidence": "Narrowed. phantom.ts:1072 ParamArg makes every relation parameter key optional (`?: ArgumentOf<P[K]>`, 'a key the argument may leave out, which holds no facts') and intersects `{ readonly [K in keyof P]?: ParamValue }`; live/program.ts:169 FactsBy makes every op and every relation optional. CONTRIBUTING.md Total records: 'A public input has no optional property either: a caller who leaves a key out states nothing, so absence is a variant the type names'; metis's WholeFacts<F> (history/src/statements.ts) adds `-?` to get total facts. phantom.ts:1046 ParamValue holds `Stream.Stream<unknown, unknown>` (error channel unknown) where its doc says 'a Stream with no error or requirement channel'. The `{ params: {}, facts: {} }` leg (88 sites in metis) is not a defect by the same rule: Input is documented 'both always present, {} where none' (live/program.ts:37), stating the empty input; whether a member with no inputs should take no argument at all is an owner choice (a uniform once(input) vs a per-member arity).",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/types/core/phantom.ts",
+				"packages/engine/src/live/program.ts",
+				"packages/grizzle/src/adapter/reader/params.ts"
+			],
+			"fix": "Every declared relation parameter and fact slot is a required key (an empty one stated as []), so ParamArg's optional map and FactsBy's `?` are deleted along with the runtime's 'left out holds no facts' default, and ParamValue's Stream is `Stream.Stream<unknown, never>`."
+		},
+		{
+			"n": 4,
+			"title": "Served-program row and outcome types are not public; phantom reading runs by two mechanisms",
+			"location": "packages/engine/src/live/program.ts :: RowOf, OutcomeOf, ServedRow, ServedOutcome; packages/grizzle/src/adapter/public/db.ts; packages/engine/src/types/core/phantom.ts :: PhantomOf, ParamsOfOne",
+			"verdict": "PROVED",
+			"evidence": "Narrowed to the exports. adapter/public/db.ts (re-exported by runtime.ts) exports Input, InputOf, ValueOf, EventOf, KeyedList and WriteOutcome from live/index.ts, but not RowOf (live/program.ts:132) or OutcomeOf (:135), nor their by-key ServedRow/ServedOutcome; so a consumer names a member's row only by unwrapping ValueOf by hand (metis delivery/src/live.ts FinishedRow, standing.ts StandingRow/Written; edullm calls.ts rowsOf). The rest is not shown a defect: phantom.ts still matches `Phantom<infer B>` in ParamsOfOne, RequireBound, TypeOfTerm, OriginOfTerm, HasOrigin, HoldsNegation beside PhantomOf (:1151), and live/program.ts keeps structural and by-key twins, but the by-key forms are documented as the TS2589 escape for handle types (program.ts ShapeOfRead), and whether the term-level matches cost anything is decided by the type budget tests, not by inspection. artifactFormat, which the theme listed as unexported, is now exported (public/db.ts).",
+			"disposition": "Land",
+			"files": [
+				"packages/grizzle/src/adapter/public/db.ts",
+				"packages/engine/src/live/index.ts",
+				"packages/engine/src/live/program.ts"
+			],
+			"fix": "Export RowOf and OutcomeOf (by key, over a served member handle as ValueOf is) from @bjornpagen/grizzle/runtime, so a consumer's hand-written row and outcome aliases are deleted."
+		},
+		{
+			"n": 5,
+			"title": "A parameter name used as both a scalar and a relation parameter, or at two headings, types as satisfiable",
+			"location": "packages/engine/src/types/core/phantom.ts :: ParamType, ArgumentOf, ScalarKeys, design note 1",
+			"verdict": "PROVED",
+			"evidence": "phantom.ts design note 1: 'Compatible uses of one name unify by intersection, so incompatible uses leave a parameter no value can satisfy'. A scalar entry is ParamType<D, Sql, L> ({domain, sql, language}, :1018) and a relation entry a bare ReadonlyArray<Row> | Stream<Row>, so their intersection keeps `language`: ScalarKeys counts it scalar and ArgumentOf (:1025) infers its language, a satisfiable string; two relation headings intersect to an array of rows holding both. The checker refuses both at build (check/params.ts ParamCell: 'One parameter is never both a scalar and a relation parameter', 'every use declares the same one' heading), so no wrong call runs: the gap is the type's promise, not a runtime fault. Not type-probed; read from the definitions. The review was cut off inside this finding.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/types/core/phantom.ts"
+			],
+			"fix": "Tag a parameter map's entries by kind (scalar or relation, each with an invariant payload), so a scalar/relation or two-heading collision intersects to never as design note 1 says, and the call types refuse what check/params.ts refuses."
+		}
+	]
+}

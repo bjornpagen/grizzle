@@ -1,0 +1,110 @@
+{
+ "slice": "pub-live-api",
+ "status": "stop",
+ "usd": 1.05,
+ "findings": [
+  {
+   "n": 1,
+   "title": "One failure has different call-error kinds and retry classes on the read, watch and leader paths",
+   "location": "packages/grizzle/src/adapter/live/call-error.ts :: leaderCallError, watchReading, serverCallError, readReading",
+   "verdict": "PROVED",
+   "evidence": "Duplicate of round-2 dup-live#4 (PROVED, absent from neon-r2/landings.json, unchanged at origin/main 9074d9de). call-error.ts watchReading maps UnreadableAnswer, SecretUnreadable and InputTooLarge to failed (retry never, 'which meet the same refusal again'); leaderCallError maps the same tags plus MessageUnreadable, ChangesUnroutable, SenderTimeoutUnreadable and ReplicationEnded to unavailable('leaderFailed'), retry safe (events.ts callErrors.unavailable). serverCallError reads every SQLSTATE outside serverCauses and class 28 as unavailable otherSqlstate (retry safe), so a source's 42501 or 55000 is retried forever, while readReading reads every ServerError as failed. Sub-claims refuted: a read's 57P01/57P02 is a FATAL that ends the session, surfaced as ConnectionLost{ended.by: server} (wire/batch.ts:539,580), read as transport (retry safe), not as ServerError; 53300/57P03 are startup codes (StartupRefused, connectCallError). transport and unavailable are both retry safe, so the read/watch ConnectionLost difference is a payload shape, not a retry contradiction.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/live/call-error.ts"
+   ],
+   "fix": "One reading per cause tag that read, apply, watch and leader index (a cause the next attempt meets again is failed, one that may pass is unavailable), and serverCallError's unclassified SQLSTATEs read as failed carrying the code rather than unavailable; deletes leaderCallError's own leaderFailed arm for deterministic causes."
+  },
+  {
+   "n": 2,
+   "title": "A live read's terminal turn never ends its subscription; turn/state are a second, test-only engine",
+   "location": "packages/grizzle/src/adapter/live/subscriptions.ts :: register (live, next, once, turn, state), Live",
+   "verdict": "PROVED",
+   "evidence": "Core part duplicates round-2 dup-live#3 (PROVED, not in landings, unchanged at main): in register, `live` returns eventsOf(turn) with Option.none() on an ended turn and `once` returns Some(eventsOf(ran)) on ended, and neither calls endSubscription, so subscription.state stays clean/marked, it stays in generation.members/index, `state` reports clean, and a later marked `turn` reruns the read and emits after `end`. New at main: `once` returns succeedNone on clean without consulting request.expiry, so a clean subscription driven by turn never expires. The only production consumer of Live is db/handles.ts:416 `Stream.concat(registration.initial, registration.changes)`; turn and state are read only by tests (test/unit/live/subscriptions.test.ts, leading.test.ts, test/pg/live/text-keys.*, test/support/live/calls.ts). Not established: the first-Deferred deadlock on an interrupted initial (a client interrupting initial also drops changes).",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/live/subscriptions.ts",
+    "packages/grizzle/src/adapter/db/handles.ts"
+   ],
+   "fix": "Make Live one stream (initial then changes) over one state machine whose every terminal turn, a failed run and expiry included, goes through endSubscription and deregisters, with the waiter inside the clean arm; delete turn, state, handout.taken and the nullable holding (tests drive the stream), so no second engine can diverge."
+  },
+  {
+   "n": 3,
+   "title": "Token expiry is enforced only on a live read's changes",
+   "location": "packages/grizzle/src/adapter/live/subscriptions.ts :: register, expiring; packages/grizzle/src/adapter/live/call-error.ts :: openReading",
+   "verdict": "OPEN",
+   "evidence": "Confirmed facts: expiring wraps only `live`/`once`, not generationNow, generation.opened or `initial`; openReading has no tokenExpired (an expired token at open is the application's verify's TokenRefused, failures.ts TokenRefused 'an expired or revoked session'); one-shot reads on a Db do not consult ctx.expiry; callErrors.tokenExpired is retry safe while needing a fresh token, as events.ts documents ('the same call with a fresh token'). No repo rule decides whether grizzle itself judges exp on every call.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/grizzle/src/adapter/live/subscriptions.ts",
+    "packages/grizzle/src/adapter/live/call-error.ts",
+    "packages/engine/src/live/events.ts"
+   ],
+   "options": "(a) Keep: verify owns expiry at open, grizzle's timer only ends long-lived streams; cost: an expired-at-register live read opens its source and runs its initial read before ending, and tokenExpired's 'safe' means 'after refresh', unlike every other safe kind. (b) Grizzle judges Expiry on every call of a Db (open, one-shot reads and writes, registration, initial) and tokenExpired gets a retry class of its own ('refresh'); cost: a new Retry member every client and the OpenAPI document must handle, and a clock read per call."
+  },
+  {
+   "n": 4,
+   "title": "LiveSource.layer over a read-less login provides the unsourced stub",
+   "location": "packages/grizzle/src/adapter/pool/live.ts :: makeLiveSource; packages/grizzle/src/adapter/live/subscriptions.ts :: unsourced",
+   "verdict": "OPEN",
+   "evidence": "Duplicate of round-2 dup-live#9, judged OPEN there with both options; unchanged at main (makeLiveSource case 'none' returns unsourced; watchReading.Unsourced). The tables part was refuted there (servedLiveOf builds the installation's one live source). The doc wording split ('serves a read' vs 'no watched read') stands as stated.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/grizzle/src/adapter/pool/live.ts",
+    "packages/grizzle/src/adapter/live/subscriptions.ts",
+    "packages/grizzle/src/adapter/live/call-error.ts"
+   ],
+   "options": "As round-2 dup-live#9: (a) keep unsourced so a generic program can always provide LiveSource.layer; cost: a mis-wired login fails each live read at runtime as failed. (b) refuse a read-less login in LiveSource.layer's type and config stage, deleting unsourced and watchReading.Unsourced; cost: a program generic over logins must choose by the login's type whether to provide the layer."
+  },
+  {
+   "n": 5,
+   "title": "The registry's docs and its release error name a DbLayer though LiveSource.layer owns it; Generation holds its lifecycle twice",
+   "location": "packages/grizzle/src/adapter/live/subscriptions.ts :: header, sourceClosed, Generation, register",
+   "verdict": "PROVED",
+   "evidence": "pool/live.ts makeLiveSource builds makeSubscriptions in LiveSource.layer's scope, one per installation per process (layer.ts liveSourceKey), yet subscriptions.ts's header says 'one registry per DbLayer ... (pool/served.ts ServedSessions)' and sourceClosed's message says 'the DbLayer the live read was registered on has been released'; a DbLayer's own release does not end its clean live reads (they end only on their next rerun's LayerReleased). Generation carries both state (opening/open/lost) and the opened Deferred, so register needs the unreachable `: sourceClosed()` arm. Refuted: overlapping generations do not contend for the slot, since candidacy takes the advisory lock on its replication connection before any slot work (leader.ts candidacy) and leading runs one candidacy per process (listen.ts leading). Not established: the register-after-release hang (also unestablished in round-2 dup-live#2).",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/live/subscriptions.ts"
+   ],
+   "fix": "Fold Generation's state and opened into one union whose open arm is reached only through the Deferred's success (deleting the dead sourceClosed fallback), and state the registry as LiveSource.layer's, its release error naming that layer; whether a DbLayer's release ends its own reads at once is part of the same rewrite."
+  },
+  {
+   "n": 6,
+   "title": "A table's several routed columns register as a disjunction, waking on the union of their keys",
+   "location": "packages/grizzle/src/adapter/live/router.ts :: routeKeys, addRoutes",
+   "verdict": "PROVED",
+   "evidence": "engine logical/routes.ts Routes: the routed fields of a table are those 'every read of its relation fixes', so every row the answer depends on matches all of them and a row differing in any one is irrelevant. router.ts routeKeys pushes one keyed key per routed column and addRoutes registers the subscription under each, route waking it on any; so a compound-key read (org, item) is woken by every write in its org, a strict superset of what registering under the item column alone wakes. changes.ts changeKeys emits a keyed key per routed column per side (or the table key where a side does not say it), so registering under one routed column of a table stays sound.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/live/router.ts",
+    "packages/engine/src/logical/routes.ts",
+    "packages/engine/src/served/forms.ts"
+   ],
+   "fix": "Route a table by one column of its routes (or a composite key of all of them, notified as one), so a subscription registers once per table and a write wakes it only where it may match every fixed column; deletes the per-column fan-out of registrations."
+  },
+  {
+   "n": 7,
+   "title": "An open transaction's notifications keep keys a migration or a table key subsumes",
+   "location": "packages/grizzle/src/adapter/live/changes.ts :: transactionReader, changeKeys",
+   "verdict": "PROVED",
+   "evidence": "transactionReader accumulates every notification in one TextsMap<Notification> and commit returns them all: a transaction that writes the ledger and live tables yields migrated beside table and keyed keys, contradicting the header ('its transaction's notification is `migrated`, whatever row it wrote'); a table key (an update without an old image of a non-key routed column, a TOASTed value, TRUNCATE) sits beside every keyed key of the same table, which route already delivers through the table key. leader.ts fanout seals transaction.notifications verbatim in batches (leader.ts:333-337, 473), so a bulk write pays every subsumed key in pg_notify batches.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/live/changes.ts"
+   ],
+   "fix": "Accumulate an open transaction as migrated | per-table (whole | keyed keys), so the ledger collapses it to migrated and a table key drops and absorbs that table's keyed keys; the flat Keys map goes."
+  },
+  {
+   "n": 8,
+   "title": "The watch and outcome reading tables are keyed by bare strings, and openCallError hard-codes the one unavailable reason",
+   "location": "packages/grizzle/src/adapter/live/call-error.ts :: watchReading, watchUnavailable, outcomeReading, openCallError",
+   "verdict": "PROVED",
+   "evidence": "watchReading and outcomeReading satisfy Reading<string, ...> and watchUnavailable { [tag: string]: UnavailableCause }, not their owning unions (SourceLoss/SourceRefusal tags plus watchEnded's SourceClosed | Unsourced | TokenExpired, ApplyOutcome's refusal kinds), so a key no source produces compiles; openCallError maps any openReading entry of 'unavailable' to verifierUnavailable, so a second unavailable OpenReason would be misreported with no type error. Refuted part: readings.watch omitting watchUnavailable is not a defect, its only kind, unavailable, is in connectKinds.",
+   "disposition": "Land",
+   "files": [
+    "packages/grizzle/src/adapter/live/call-error.ts"
+   ],
+   "fix": "Key each table by its source's tag union (a closed WatchEnd union for watchEnded's ends) and let openReading's unavailable entry carry its UnavailableCause, so a stray or missing key and a second unavailable reason are type errors."
+  }
+ ]
+}

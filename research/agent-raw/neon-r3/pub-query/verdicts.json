@@ -1,0 +1,119 @@
+{
+ "slice": "pub-query",
+ "status": "partial",
+ "usd": 1.6,
+ "note": "split-a (public/query.ts, query/build/index.ts, query/build/query.ts) hit length with no text: exhausted, no findings. split-b (state.ts, attach.ts, key.ts, heading.ts) answered via cont-1. The whole-subject call and split-a wrote no usage event; their cost is unrecorded.",
+ "findings": [
+  {
+   "n": 1,
+   "title": "Bare-column parent references refuse grandparent, interior-stage, local-subquery and reads uses of a parent variable at construction",
+   "location": "packages/engine/src/query/build/attach.ts :: runAttach; query/build/state.ts :: nonePending",
+   "verdict": "OPEN",
+   "evidence": "Facts hold at origin/main 854df8cc (no change to the four files since 88111d2d): the closed IR's parent leaf is a bare column (ir/desc.ts:387 `{ kind: \"parent\"; column: string }`) while the open IR carries ParentRef {scope, column} (ir/open.ts:51); runAttach refuses any pending scope but its own (\"an enclosing attachment's parent variable reaches a nested child through the intermediate child's head\"), and nonePending refuses an imported query or interior stage spelling one. The refusal is deliberate and documented at runAttach's JSDoc: a capture would be indistinguishable in the Description from an inner-scope variable. No repo invariant or settled decision decides whether outer-scope correlation should be expressible; the refusal is a construction-time MalformedDescription, not a wrong result.",
+   "disposition": "Owner decision",
+   "files": [],
+   "options": "(a) Keep the one-level rule: parent variables reach only their own child's top-level rules; deeper uses thread the column through the intermediate head or Q.bind. Costs: the intermediate child delivers an extra column, and the refusal is runtime (construction) rather than type-level unless the phantom types are taught scope. (b) Carry a scope coordinate (depth or attachment id) on the closed IR's parent leaf and lower multi-level correlation (LATERAL across levels). Costs: an IR/format change (desc, decodeDesc, checker AttachedParentUnbound, every lowering of parent refs), and the pending/nonePending machinery is replaced rather than deleted, since an escaped scope still has to be refused."
+  },
+  {
+   "n": 2,
+   "title": "Candidate keys skip key heads (generations []) while their type states the generations' reads; keyHeadsOf is a second keyHeads; generationMet's JSDoc contradicts #stateDigests",
+   "location": "packages/engine/src/query/build/key.ts :: keyTarget, keyHeadsOf, generationMet",
+   "verdict": "PROVED",
+   "evidence": "keyTarget's Key branch returns `{ position: keyed.key, relation, fields: keyed.fields, generations: [] }` (key.ts keyTarget), so a lookup through a Key whose fields include a generated field (the explicit-digest pattern on a UNIQUE, which candidateKeyFields at ir/desc.ts:1557 does not refuse) binds the generated field itself as its parameter. Its type says otherwise: live/program.ts:184/392 types a Key lookup's input as KeyValues<X>, which is KeyHeadFields (types/schema/statements.ts:776-795): each generated key field replaced by its generation's reads. The runtime reads its values by target.fields (adapter/reader/params.ts readKeyValues), so the typed input (the text) and the runtime parameter (the digest) disagree; the primary-key branch runs keyHeadsOf and agrees with the type. keyHeadsOf re-derives key heads from FieldDecl writings while ir/law.ts:454 keyHeads declares itself 'the one reading of key heads'. generationMet's JSDoc says 'a general query that states only the texts a key generation reads gets no derived digest probe', which check/checker.ts #stateDigests (5297-5307) contradicts: it states D = sha256(X) wherever a rule states T = X for a declared digest; the JSDoc also cites 'main's ruling'. Not verified: whether a PK lookup over a sha256 key field emits the digest equality twice (generationMet and #stateDigests); generationMet is still needed for non-digest key generations, so it is not deletable outright. The sub-claim that keyHeadsOf puts a generated read into fields is shared with ir/law.ts keyHeads and is no divergence.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/query/build/key.ts",
+    "packages/engine/src/ir/law.ts"
+   ],
+   "fix": "keyTarget derives every key position, primary or candidate, through one key-heads reading (ir/law.ts keyHeads over the relation's law fields, or keyHeadsOf made that one owner and law.ts's reading deleted), so a Key's generated field is stated by its reads and met by its generation exactly as KeyValues types it; the `generations: []` branch is deleted and generationMet's JSDoc states that #stateDigests covers declared sha256 digests and generationMet the remaining key generations."
+  },
+  {
+   "n": 3,
+   "title": "Keyed lookups are internal and erased to unknown; no public composable keyed query; partial unique keys and derived relations refused",
+   "location": "packages/engine/src/query/build/key.ts :: keyLookup, keyQuery, keyTarget, isKeyPosition, builtRelation, KeyLookup",
+   "verdict": "OPEN",
+   "evidence": "Facts hold: public/query.ts exports query, rowsOf, v, param and no keyed-query constructor; keyQuery is reached only through keyLookup (program/workload/value.ts:416) and reader.get; keyTarget refuses a Key over a selection by design (its JSDoc: 'A Key over a selection or a pred term names no key of its relation, so it is no position'). Internal sub-claims that hold: KeyLookup.query is `unknown`; isKeyPosition (value.ts:274) runs keyTarget and discards it, keyLookup recomputes it; builtRelation re-reads the owned entry through namedRelation and guards an unreachable derived arm with defect() (the same NamedRelation fabrication round 2 repr-schema-model a11 PROVED, still unlanded). Whether the public API should gain a keyed constructor, partial-key lookups or keyed derived lookups is not decided by any invariant: rowsOf plus where already states a keyed read, at the cost of the author restating the key and its generations.",
+   "disposition": "Owner decision",
+   "files": [],
+   "options": "(a) Keep keyed lookups internal to reader.get and workload key members; land only the internal tidy-ups (type KeyLookup.query as the query type, keep the parsed KeyPosition from admission, read BuiltRelation from the owned entry, which r2 repr-schema-model a11 already covers). Cost: consumers restate key equalities and key generations by hand in composed reads. (b) Publish one keyed-query constructor (a typed Query with at-most-one evidence over the key heads) and build reader.get and key members on it, optionally admitting a Key over a selection by adding its selection to the query. Cost: a new public surface to hold to 'one way to do it' beside rowsOf + where, and the partial-key case needs the selection's predicate carried through KeyPosition and its index proof."
+  },
+  {
+   "n": 4,
+   "title": "Union headings conflate delivered columns with arm-only columns (plus bare-literal typing and attachment tracking)",
+   "location": "packages/engine/src/query/build/heading.ts :: Heading, unionHeading, agreed; query/build/attach.ts :: parentVars",
+   "verdict": "PROVED",
+   "evidence": "Core holds: unionHeading puts every name of every arm into one fields map, and carrierUnion (schema/record.ts:311) does the same for carriers, so on a heterogeneous union parentVars (attach.ts) mints a parent term for an arm-only field, and v (query.ts:1073) and orderStage read headingField over the same map, while the type admits only DeliveredKeys (types/query/query.ts:842, orderBy at 739-744, attach's parent). The runtime heading cannot say which names every arm delivers. Whether the checker later refuses such a reference was not verified. Sub-claims that do not hold as defects: a bare head literal untyped in the builder is the documented design (heading.ts header: 'A bare literal in a head has no type until the checker types it'), a precision loss for construction-time checks, not a wrong result; Heading.attached (every arm's names, for hasName's collision check) and QueryState.attached (the base query's, 'as its type states them', state.ts QueryState.attached) answer different questions by design.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/query/build/heading.ts",
+    "packages/engine/src/query/build/attach.ts",
+    "packages/engine/src/query/build/query.ts"
+   ],
+   "fix": "Heading records the delivered fields (every arm's) apart from the fields of any arm, unionHeading computing both; parentVars, v, orderBy and attach's parent read the delivered fields and hasName reads both, so a name the type refuses is no runtime parent or order column; only sub-claim (a) is covered."
+  },
+  {
+   "n": 5,
+   "title": "Field metadata split across Heading.fields, carriers and HeadingTyping; relation parsed three times; stale derived branches",
+   "location": "packages/engine/src/query/build/state.ts :: headingTypings, headingOf, relationHeading, relationCarriers, sourceInfo; query/build/attach.ts :: parentVars",
+   "verdict": "PROVED",
+   "evidence": "Each field's typing (Heading.fields) and carrier (QueryCarriers / SourceInfo.carriers) are parallel maps re-zipped in two places that disagree: headingTypings emits untyped for a field whose typing is untyped even when a carrier exists, while parentVars builds fieldTerm(untyped typing, carrier). SourceInfo.carriers flattens QueryCarriers through headingOf, a described query becoming emptyHeading(), so the discriminant is lost and parentVars probes Object.hasOwn(carriers, field). sourceInfo's relation branch reads the value three times: relationDescOf, relationHeading (namedRelation) and relationCarriers (namedRelation again), the closed roster handled by a rosterEnv patch in one and a codeColumn case in the other (the closed-roster fabrication round 2 repr-schema-model a11 PROVED, unlanded). relationHeading and relationCarriers each keep a derived arm returning an empty heading under the comment 'A derived relation's fields are inferred at compilation, so its value carries none', which derivedHeading/derivedCarriers contradict; every caller (sourceInfo, relationParam, write/delta/source.ts:101 behind declaredWritable) excludes a derived relation first, so the arms are dead.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/query/build/state.ts",
+    "packages/engine/src/query/build/heading.ts",
+    "packages/engine/src/query/build/attach.ts",
+    "packages/engine/src/schema/relation.ts",
+    "packages/engine/src/write/delta/source.ts"
+   ],
+   "fix": "Each heading field holds one record {typing, carrier} (carrier present in the typed variant, the described case kept only if finding 7 keeps it) shared by QueryState and SourceInfo, so headingTypings and parentVars read one value; relationHeading and relationCarriers become one pass over a namedRelation narrowed to stored and closed relations (deleting the derived arms and their stale comment, and with r2 a11 the closed roster's patch), and headingOf's emptyHeading flattening and parentVars' hasOwn loop are deleted."
+  },
+  {
+   "n": 6,
+   "title": "Query and Ordered share QueryState; isRowsValue admits Ordered",
+   "location": "packages/engine/src/query/build/state.ts :: isOrdered, isRowsValue, registerQuery",
+   "verdict": "DISPROVED",
+   "evidence": "The distinction is stated once, in the Description itself: an Ordered is a query whose last stage orders (state.ts isOrdered), the same discriminant derived(...) (schema/relation.ts:1318) and the changeset (write/changeset/value.ts:1103) read; a top-level kind would be a second copy of it. isRowsValue admitting an Ordered misroutes nothing: both callers (query.ts:677, write/changeset/value.ts:1501) go on to rowsSource, whose sourceInfo refuses it with the specific 'a Query, not an Ordered: take(k) closes an ordered query back into a set' message. registerQuery has one caller (query.ts:290), passing `() => publicDesc(state, label)`, so its thunk cannot drift from state.desc or skip the pending check.",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": 7,
+   "title": "DescribedOnly / refusedRows / stageHeading: a decoder-less query mode threaded through the builder",
+   "location": "packages/engine/src/query/build/state.ts :: DescribedOnly, QueryCarriers, refusedRows, stageHeading, derivedHeading, derivedCarriers",
+   "verdict": "OPEN",
+   "evidence": "The described mode has exactly two producers at origin/main: test/support/describe.ts queryFromDesc (QueryState with carriers: described and stageHeading, used by 8 test files), and schema/protocol.ts queryDescOf's JavaScript look-alike door (a value carrying `desc`, decoded by decodeDesc), which makes a derived or world relation whose definition has no QueryState fall back to stageHeading and empty carriers. Every other untyped head term (untypedTerm at attach.ts:143, query.ts:1059) comes only from such a source, and rule.ts find turns literals into carried terms, so no builder-built query is described. A raw QueryDesc already has a compiler-boundary input (program/input.ts QueryInput kind 'described'). Deleting the mode therefore means refusing the `{ desc }` query look-alike, which round 1 kept deliberately (docs/review/neon-2026-12-08/schema.2-r3.md: 'keep over optional, because queryDescOf admits a JavaScript query look-alike that carries a desc'), and moving the test helper onto the compile boundary: a policy choice no settled decision makes.",
+   "disposition": "Owner decision",
+   "files": [],
+   "options": "(a) Keep the look-alike `{ desc }` query and its described mode: JavaScript callers can hand a raw Description as a derived/world definition; cost: QueryCarriers' described arm, refusedRows, stageHeading and the untyped fallbacks stay in every combinator. (b) Refuse the look-alike (queryDescOf reads owned queries only), move test/support/describe.ts onto program/input.ts's described QueryInput, and delete DescribedOnly, QueryCarriers, refusedRows, stageHeading, emptyHeading's use and the untyped fallbacks; cost: the 8 test files that rebuild queries from descriptions must go through the compiler boundary, and a JS caller loses the raw-Description door (couple with finding 9's look-alike question)."
+  },
+  {
+   "n": 8,
+   "title": "attach and reads take no bound query; Ordered has no .bind or .attach",
+   "location": "packages/engine/src/query/build/attach.ts :: runAttach, admittedAttachment",
+   "verdict": "OPEN",
+   "evidence": "Facts hold: runAttach reads queryState(child), which a Q.bind BoundSource (registered in state.ts sources) lacks, so it is refused; admittedAttachment admits only 'Query' | 'Finished'; the type's Child<S> excludes BoundSource too, so the refusal is not runtime-only for typed callers. The refusal messages mean Q.bind matched inside the child's rule (r.match(Q.bind({...}), row)), which is the documented import path (runAttach JSDoc). Matching a bound query reads its set, dropping its attachments and order. Whether a bound query or an Ordered should be an attachment child directly is an expressiveness choice no invariant decides.",
+   "disposition": "Owner decision",
+   "files": [],
+   "options": "(a) Keep the child a Query or Ordered built in the callback, imports by match: one way to import; cost: a reusable query's own attachments and order are restated in the child. (b) Admit a bound query (parameters bound only to literals, outer parameters or this attachment's parent variables) as a child and a reads entry, and give Ordered .attach; cost: AttachDesc.child must carry a bind (an IR change), and the scope rules of finding 1 decide what a bound child may reference."
+  },
+  {
+   "n": 9,
+   "title": "Source identity split across registries, raw property scraping and JavaScript look-alike records",
+   "location": "packages/engine/src/query/build/state.ts :: sourceInfo, relationKindOf, relationParam, derivedHeading, derivedCarriers, descriptorsOf; query/build/key.ts :: builtRelation",
+   "verdict": "OPEN",
+   "evidence": "Facts hold: sourceInfo probes sources, queryState, derivedDraftOf, worldDraftOf, contextDescOf and relationKindOf in turn; relationKindOf admits an unowned record spelling kind relation/closed/closedRelation (re-admitted through relation(...) by relationDescOf), as query.ts:684 does, while key.ts builtRelation refuses look-alikes because a key lookup needs the relation's fact decoder; derivedHeading, derivedCarriers and descriptorsOf read value['definition'] and value['fields'] off a value already found owned. The admission split is principled (matching a source needs no decoder, a keyed read does), and round 1 kept JavaScript look-alikes deliberately (docs/review/neon-2026-12-08/schema.2-r3.md). relationParam's `kind === 'derived' || derivedDraftOf(...)` is a double test of one fact. Whether look-alikes stay is a policy choice no settled decision makes; the dispatch consolidation follows from it.",
+   "disposition": "Owner decision",
+   "files": [],
+   "options": "(a) Keep look-alike relation and query records for JavaScript callers; consolidate only the owned side: owned derived/world/context entries carry their definition and descriptors so sourceInfo dispatches over one owned-entry union and the raw property reads go; cost: two admission doors (owned and look-alike) stay. (b) Refuse look-alikes everywhere (delete relationKindOf, query.ts:684's spelled-kind test, queryDescOf's desc door), matching key.ts builtRelation; cost: JavaScript callers must build every relation and query through the builders, and the tests in test/support (agreement/schemas.ts, unit/schema/support.ts, worlds/invalid/patterns.ts and others) that hand look-alikes are rewritten (couple with finding 7)."
+  },
+  {
+   "n": 10,
+   "title": "rowsSource refuses a bare relation for relation parameters and Fn.rows",
+   "location": "packages/engine/src/query/build/state.ts :: rowsSource, isRowsValue",
+   "verdict": "DISPROVED",
+   "evidence": "The single-relation rows query the finding asks for exists: rowsOf (query/build/query.ts, exported by public/query.ts:11) gives a relation's whole-row query over a stated schema, which rowsSource accepts. Accepting a bare relation as well would be a second way to state the same rows, against the code rule 'one way to do it, hard cutovers, no aliases' (and Codd, one way); the schema level a rows argument is written over is what callScopeOf and the source scope read, which a bare relation does not state.",
+   "disposition": "Drop",
+   "files": []
+  }
+ ]
+}

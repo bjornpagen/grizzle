@@ -1,0 +1,171 @@
+{
+ "slice": "pub-changeset",
+ "status": "stop",
+ "usd": 2.08,
+ "findings": [
+  {
+   "n": 1,
+   "title": "ChangeSet.bind captures a bound query's parameters by name, so the types and the runtime disagree, and a self-reading binding overflows rowsKeys",
+   "location": "packages/engine/src/write/changeset/value.ts :: bindParams, rowsKeys; packages/engine/src/types/changeset/changeset.ts :: BoundParams",
+   "verdict": "PROVED",
+   "evidence": "Runtime probe at origin/main (scratch probe/bind.ts, node over the extracted tree): T(k,x), insert T from relation parameter r with head x = param x; qx reads param x; qr reads a scalar param named r. `base.bind({ x: 1n }).bind({ r: qx })` and `base.bind({ x: 1n, r: qx })` both succeed with bindings [\"x\"], qx's x silently the 1n bound before; a following `.bind({ x: 2n })` throws MalformedDescription ('\"x\" is none of them'). `base.bind({ r: qr })` throws RangeError: Maximum call stack size exceeded (rowsKeys keyOf(\"r\") reads r). Type probe (probe/cs.ts, tsc 7.1.0-beta): all three calls typecheck with no error, so BoundParams admits what the runtime refuses or captures. bindParams's doc states the capture ('one of the name of a private parameter bound to a value is that parameter'); the types do not.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/write/changeset/value.ts",
+    "packages/engine/src/types/changeset/changeset.ts"
+   ],
+   "fix": "Make bind one simultaneous binding whose right-hand queries' free parameters are a namespace apart: a parameter a bound query brings that a binding of the same call or an earlier one already names is either the same parameter in the types too (removed from the free set as the runtime does) or refused in both, one rule; a binding whose rows read its own name is refused by name at bind, so rowsKeys' recursion is well-founded by construction."
+  },
+  {
+   "n": 2,
+   "title": "A computed record is a member detached from its array, so arrays of different computed specs merge into one slot",
+   "location": "packages/engine/src/write/changeset/value.ts :: addInsertsComputed, MemberState, canonicalStratum",
+   "verdict": "PROVED",
+   "evidence": "Runtime probe (probe/computed.ts): `insert(T, [{k:1,x:1}]).insertAllComputed({ T: [{k:2}] }, { x: param p })` gives one stratum [array member:0:insert:array:T, computed]: the full rows and the partial rows share one slot under one computed spec. `ChangeSet.union` of two insertAllComputed over T bound p=1n and p=2n gives one array slot and two computed members (bindings p, p#1): both row sets in one array, two specs beside it. `insertAllComputed({}, { x: param p }).bind({ p: 1n })` throws MalformedDescription ('\"p\" is none of them'): the spec of an empty record is dropped. addInsertsComputed pushes the array (scopeWith(at, member)) and the computed state (computedState(name, query, ...)) as two members; write/frontend/compile.ts computedStamps(s, relation) attaches stamps per stratum and relation, not per array.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/write/changeset/value.ts",
+    "packages/engine/src/write/frontend/compile.ts",
+    "packages/engine/src/ir/desc.ts",
+    "packages/engine/src/types/changeset/changeset.ts"
+   ],
+   "fix": "Make the computed spec part of the array member (an array member's payload holds its computed fields, its slot keyed by operation, relation and spec), so rows and their spec cannot part, arrays of two specs are two members, and an empty record states no spec; delete the separate computed member kind and computedStamps' per-relation lookup."
+  },
+  {
+   "n": 3,
+   "title": "The public ChangeSet type cannot name a context-reading ChangeSet and silently erases array slots and strata",
+   "location": "packages/engine/src/public/changeset.ts :: ChangeSet",
+   "verdict": "PROVED",
+   "evidence": "public/changeset.ts: `export type ChangeSet<S, Params = unknown, Writes extends string = never, Reads = unknown> = ChangeSetOf<S, Params, Writes, Reads>`, ChangeSetOf's Cx, Done, Last and Arrays left at their defaults, ChangeSetOf not exported. Type probe (probe/cs.ts): `const ctx: ChangeSet<typeof S, unknown, \"T\"> = ChangeSet.empty(S).insert(T, fromSession)` (a query matching context Session) fails TS2322, 'Types of property contexts are incompatible' (\"Session\" vs never); `const widened: ChangeSet<typeof S, unknown, \"T\"> = ChangeSet.empty(S).insert(T, [{ k: 1n, x: 1n }])` typechecks, its Arrays and strata widened away. Whether a widened value then passes a served workload unchecked was not probed.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/public/changeset.ts",
+    "packages/engine/src/types/changeset/changeset.ts"
+   ],
+   "fix": "Publish one ChangeSet type that is ChangeSetOf with every parameter it has (contexts, strata and arrays included), so an annotation states what the value is and no assignment widens a phantom away; delete the four-parameter alias."
+  },
+  {
+   "n": 4,
+   "title": "rowsKeys spells an inner rows binding by its key without its origin, so union is not commutative",
+   "location": "packages/engine/src/write/changeset/value.ts :: rowsKeys, namedPrivates",
+   "verdict": "DISPROVED",
+   "evidence": "Runtime probe (probe/rows.ts): csA binds r to a query reading relation parameter rA and rA to q0; csB the same with rB. `ChangeSet.union(csA, csB).desc` and `ChangeSet.union(csB, csA).desc` are identical JSON, each with boundRows r, r#1, rA, rB: the outer bindings are not merged, none is orphaned. Neon's exact construction through Q1.bind({ x: relationParam(...) }) was not built; the claimed non-commutativity did not reproduce on the construction its Check reduces to.",
+   "disposition": "Drop",
+   "files": [
+    "packages/engine/src/write/changeset/value.ts"
+   ]
+  },
+  {
+   "n": 5,
+   "title": "Held facts are copied one level deep, so a caller mutating a bytea buffer after insert changes the ChangeSet",
+   "location": "packages/engine/src/write/changeset/value.ts :: heldFacts, frozenFact, ownedField, ownedBound",
+   "verdict": "PROVED",
+   "evidence": "Runtime probe (probe/seal.ts): T(k int8, b bytea), `ChangeSet.empty(S).insert(T, [{ k: 1n, b: buf }])`, then `buf[0] = 99`: the ChangeSet's held input reads [1,2,3] before and [99,2,3] after. value.ts's own contract (header, 'Sealed'): 'the facts of an array member are copied and frozen when the member is added, so a caller mutating its array afterwards changes nothing'. frozenFact copies a plain record shallowly; ownedField and ownedBound copy vectors only and return Uint8Array, records and nested arrays as given. Two sealing paths (heldFacts for members, owned for bind) disagree on what they copy.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/write/changeset/value.ts",
+    "packages/engine/src/runtime/write/decoded.ts",
+    "packages/engine/src/program/decode.ts"
+   ],
+   "fix": "One owning pass for every host value a ChangeSet holds (members' facts and bound values alike), copying and freezing records, nested arrays, vectors and byte buffers under hostRead; decoded facts keep their identity through a mark decode mints, not through shallow Object.isFrozen."
+  },
+  {
+   "n": 6,
+   "title": "No first-class partial update or key-only delete; put and delete of host rows are closed to relations with an instant",
+   "location": "packages/engine/src/write/changeset/value.ts :: ChangeSetValue; packages/engine/src/public/changeset.ts :: ChangeSet",
+   "verdict": "OPEN",
+   "evidence": "Holds as described: put takes whole written rows, host rows of a relation with an instant leave the instant out (types/changeset HostRowsOf, Omit<F, InstantFieldsOf<R>>, held by test/types/changeset/instants.test.ts), and deleteWhere equates fields to single parameters or literals, so a partial update or a batch delete by keys is spelled as a query member. That an instant is the database's alone is the instants rule, not a defect.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/engine/src/write/changeset/value.ts",
+    "packages/engine/src/types/changeset/changeset.ts",
+    "packages/engine/src/write/frontend/equal.ts"
+   ],
+   "options": "(a) Keep the query as the one spelling of a write that reads stored rows (one way to do it); cost: an ordinary one-column update or a delete by a host batch of keys is a hand-written query. (b) Add keyed update/patch and key-only delete combinators lowered to the same query members; cost: more write surface beside put and deleteWhere, and each new combinator a second spelling of a query member."
+  },
+  {
+   "n": 7,
+   "title": "deleteWhere is a separate member kind for a query delete, its op admits insert and put, and an empty selection deletes the relation",
+   "location": "packages/engine/src/write/changeset/value.ts :: MemberState equal, equalState, addDeletesWhere; packages/engine/src/write/frontend/equal.ts",
+   "verdict": "PROVED",
+   "evidence": "MemberState's equal arm types `op: WriteOp` (ir/desc.ts WriteOp = \"insert\" | \"delete\" | \"put\") though its one producer is addDeletesWhere's `equalState(\"delete\", ...)` and renameMember copies m.op; write/frontend/equal.ts lowers the member to a query of the relation, so `delete(R, q)` and `deleteWhere({ R: ... })` of one selection are two Descriptions. Runtime probe (probe/computed.ts): `ChangeSet.empty(S).deleteWhere({ T: {} })` is accepted as [delete, T, equal]: an empty selection, every fact of T.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/write/changeset/value.ts",
+    "packages/engine/src/write/frontend/equal.ts",
+    "packages/engine/src/ir/desc.ts"
+   ],
+   "fix": "Lower deleteWhere at build to the query member write/frontend/equal.ts already makes, so a selection delete has one Description and dedups with delete(R, q); delete the equal member kind, EqualedDesc's member arm and its renames, and refuse an empty selection (or state it as its own whole-relation delete) at the one builder."
+  },
+  {
+   "n": 8,
+   "title": "Law identity is two mechanisms: LawId on lawsOf and outcomes, structural sameLaw for preview refusals that carry no id",
+   "location": "packages/engine/src/types/changeset/preview.ts :: KeyConflict, GeneratedNull, OwnerAbsent; packages/engine/src/public/changeset.ts :: sameLaw",
+   "verdict": "PROVED",
+   "evidence": "types/changeset/changeset.ts IdentifiedLaw is `{ law, id: LawId | GeneratedLawId }`, what lawsOf and an outcome's RefusedLaw carry; preview.ts KeyConflict, GeneratedNull and OwnerAbsent carry `law: OwnLaw` alone, and OwnerAbsent's doc sends the reader to sameLaw, which compares whole descriptions (sameContent). Sub-claim refuted: the entry inside the description does not break identity, since program/laws.ts states sameLaw holds of a law and an outcome's law exactly when they are one (runtime/law-entry.ts derivedEntry); test/unit/program/laws.fixtures.ts uses it so.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/types/changeset/preview.ts",
+    "packages/engine/src/program/preview.ts",
+    "packages/engine/src/public/changeset.ts"
+   ],
+   "fix": "Carry IdentifiedLaw on every preview refusal that names a law, so LawId is the one identity of a law on every surface, and delete sameLaw (with its test helper's use moved to ids)."
+  },
+  {
+   "n": 9,
+   "title": "ChangeSet.empty holds one empty stratum, so sequence(empty, x) shifts x's strata",
+   "location": "packages/engine/src/write/changeset/value.ts :: emptyOf, sequenceOf",
+   "verdict": "OPEN",
+   "evidence": "Runtime probe (probe/bind.ts): ChangeSet.empty(S).desc strata [{members: []}]; `sequence(empty, empty.insert(T, rows))` has strata [[], [insert T at member:1:insert:array:T]] where the plain insert's is member:0. This is stated design: value.ts header 'Strata. insert, delete and put add to the last stratum ... An empty stratum is kept, because union aligns strata by position', so a leading empty stratum is a real position under union, and no doc claims empty is sequence's identity.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/engine/src/write/changeset/value.ts",
+    "packages/engine/src/types/changeset/changeset.ts"
+   ],
+   "options": "(a) Keep empty as one empty stratum: insert, delete and put always have a last stratum to add to, and empty is union's identity; cost: empty is not sequence's identity, so a fold of sequence from empty gains a dead leading stratum that moves its strata against a later union. (b) Zero strata in empty, the first write opening stratum 0: empty is the identity of both; cost: the builders and the type's Done/Last gain the no-stratum case, and code relying on a leading empty stratum for alignment states it explicitly."
+  },
+  {
+   "n": 10,
+   "title": "FactsRefused and PreviewRefusal hold unreachable or per-schema arms (RelationRefused, Uncompiled) and over-wide law and witness types",
+   "location": "packages/engine/src/types/changeset/decode.ts :: FactsRefused; packages/engine/src/types/changeset/preview.ts :: PreviewRefusal",
+   "verdict": "OPEN",
+   "evidence": "Its core, Uncompiled in both unions from the lazy compile of a relation's family insert, is round 2 research/agent-raw/neon-r2/bnd-artifacts#9, judged OPEN (owner decision) there; RelationRefused for an untyped caller's name is round 2 bnd-program#5 (PROVED, admit the relation against insertableNamesOf once). The narrowings (KeyConflict's law to key kinds, a host preview's witnesses, nested row paths) were not checked against program/preview.ts and add no decision beyond those.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/engine/src/types/changeset/decode.ts",
+    "packages/engine/src/types/changeset/preview.ts",
+    "packages/engine/src/program/decode.ts",
+    "packages/engine/src/program/preview.ts"
+   ],
+   "options": "As round 2 bnd-artifacts#9: (a) keep the lazy per-relation compile and Uncompiled as a per-call arm; cost: every call site handles a schema fault among data refusals. (b) Compile every insert when factsDecoder(S) or insertPreview(S) is built, refusing once there, and delete Uncompiled; cost: building a decoder or preview pays every relation's insert compile up front."
+  },
+  {
+   "n": 11,
+   "title": "Host ingestion splits across FactsDecoder, InsertPreview and insertAll, with no whole-record decode and a preview that takes every relation",
+   "location": "packages/engine/src/types/changeset/decode.ts :: FactsDecoder; packages/engine/src/types/changeset/preview.ts :: InsertPreview",
+   "verdict": "OPEN",
+   "evidence": "Holds in shape: FactsDecoder.decode takes one relation `<K extends InsertableNameOf<S>>(relation: K, facts: unknown) => Result<InsertAllRowsOf<S>[K], FactsRefused>`; InsertPreview takes `rows: InsertAllRowsOf<S>`, a record over every insertable relation; both are over `S extends AnySchema`. No consumer workaround was shown, and how the three should compose is API design.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/engine/src/types/changeset/decode.ts",
+    "packages/engine/src/types/changeset/preview.ts",
+    "packages/engine/src/program/decode.ts",
+    "packages/engine/src/program/preview.ts"
+   ],
+   "options": "(a) Keep the three narrow entry points, each one job; cost: a consumer assembles the whole record by hand to preview, and roles and fragments are not served. (b) A whole-record decode feeding a preview that takes insertAll's partial record (or a ChangeSet), over schemas, fragments and roles; cost: wider generic signatures over the type layer and a second way to state a preview's input."
+  },
+  {
+   "n": 12,
+   "title": "The public barrel names AdditionIn the row a caller writes, but a host insert of a relation with an instant refuses it, and the host row type is not exported",
+   "location": "packages/engine/src/public/changeset.ts :: AdditionIn; packages/engine/src/types/changeset/changeset.ts :: HostRowsOf",
+   "verdict": "PROVED",
+   "evidence": "public/changeset.ts header: 'the rows a caller writes (Addition, AdditionIn)'; HostRowsOf (which omits instant fields) is exported from no public module (git grep in public/ and packages/grizzle/src/index.ts). test/types/changeset/instants.test.ts's kill states the semantics: typing insertAll's rows as AdditionIn is 'a second spelling of a host row where every insert of host rows leaves it out (HostRowsOf), so the decoded rows of a relation with a clock are refused by its own insert'. So the advertised type is refused by the host write on any relation with an instant.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/public/changeset.ts",
+    "packages/engine/src/types/changeset/changeset.ts"
+   ],
+   "fix": "Export the host row of a relation (the HostRowsOf form insert, put and insertAll check) under one public name and state AdditionIn as the row a query's head writes, so the barrel names exactly one host-row type and it is the one the write accepts."
+  }
+ ]
+}

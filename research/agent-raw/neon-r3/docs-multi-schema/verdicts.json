@@ -1,0 +1,99 @@
+{
+ "slice": "docs-multi-schema",
+ "status": "stop",
+ "usd": 1.04,
+ "findings": [
+  {
+   "n": 1,
+   "title": "Multi-base levels half-built: levels.ts drops bases after index 0",
+   "location": "packages/engine/src/schema/levels.ts :: contentBelow, SchemaContent.below",
+   "verdict": "DISPROVED",
+   "evidence": "A level holds at most one base by construction, so nothing is dropped: ir/desc.ts SchemaBases<D> = readonly [] | readonly [D]; schema/api.ts extend types a second base as Refusal<\"schema.extend takes one base: a level over several bases is not built yet\">; schema/schema.ts oneBase refuses bases.length > 1 at runtime; the decoder reads bases with S.atMostOne (ir/desc.ts schemaDescShape). `const [base] = desc.bases` destructures a tuple of at most one. The doc header's wording is finding 7.",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": 2,
+   "title": "Levels and fragments are two mechanisms for one layered-schema concept",
+   "location": "packages/engine/src/schema/fragment.ts, level.ts, levels.ts",
+   "verdict": "OPEN",
+   "evidence": "Both exist on purpose with different contracts: a level installs in its own PostgreSQL schema and a lower level's process compiles its writes alone (own.ts #checkLevels, LevelRefused); a fragment installs nothing, its relations land in the listing level's PostgreSQL schema, and every host compiles its programs (docs/schema.md \"Fragments\", fragment.ts fragmentReach, FragmentRefused). BuiltArguments root admits no AnyDerived, so a schema with a derived relation needs an extend level. No settled decision covers unifying them; round 2 repr-schema-model a14 left the parallel SchemaDesc/SchemaContent/FragmentContent OPEN too.",
+   "disposition": "Owner decision",
+   "files": [
+    "packages/engine/src/schema/level.ts",
+    "packages/engine/src/schema/levels.ts",
+    "packages/engine/src/schema/fragment.ts",
+    "packages/engine/src/schema/schema.ts",
+    "packages/engine/src/schema/own.ts"
+   ],
+   "options": "(A) Keep two mechanisms. A level is a named installation layer with its own PostgreSQL schema, roles and logins. A fragment is an unnamed, uninstalled library unit with a stricter write-invariance rule. Cost: two arms in Level, SchemaContent.below beside .fragments, two refusal kinds (LevelRefused, FragmentRefused), and a derived relation forces an extend level. (B) One layer node whose PostgreSQL placement is a property (its own schema, or the host's). Composition, write invariance and the level relation become one rule. Cost: a large engine and type-layer refactor (LevelsOf, IsLevelOf, SchemaDesc format, ownership), a format change, a consumer regeneration, and one rule must reconcile 'a lower process compiles alone' with 'the host compiles every program'."
+  },
+  {
+   "n": 3,
+   "title": "Fragment content indistinguishable from a root level: a schema built apart is a level of a listing host, and highestLevel's tie depends on order",
+   "location": "packages/engine/src/schema/levels.ts :: isLevelOf, sameLevel; packages/engine/src/schema/level.ts :: highestLevel, isLevelOver",
+   "verdict": "PROVED",
+   "evidence": "This is left over from round 2's repr-schema-model b5, fixed in part by 2de99778 and da9ecbae. Probe against the origin/main engine (scratch batch-pub/docs-multi-schema/tree/packages/engine/src/probe-levels.ts): A, B relations; F = fragment([A]); listed = schema('S',[F,B]); inlined = schema('S',[A,B]); apart = schema('Apart',[A]). Output: isLevelOf(apart, listed) = true, though isLevelOf(apart, inlined) = false; isLevelOver(apart, F) = true and isLevelOver(F, apart) = true; highestLevel([inlined, listed]) = inlined but highestLevel([listed, inlined]) = listed; then highestLevel([F, <that result>]) = undefined for the first order. The fragment's content (levelContent with below undefined and fragments []) has the same structure as a root of the same relations, and sameLevel ignores names, so `at.fragments.some(f => sameLevel(f, lower))` admits any root schema whose relations equal a listed fragment's. That contradicts levels.ts isLevelOf's stated rule and da9ecbae ('a root schema built apart over another's relations is no level of it at either'). test/unit/schema/level-content.fixtures.ts checks apart only against inlined, and checks highestLevel only on three levels at once.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/schema/levels.ts",
+    "packages/engine/src/schema/level.ts",
+    "test/unit/schema/level-content.fixtures.ts",
+    "test/unit/schema/level-content.test.ts"
+   ],
+   "fix": "Make a fragment's content a different kind of value from a level's (SchemaContent gets an origin, fragment or level, that is part of sameLevel's identity), so a root schema never matches a listed fragment. Make the level relation antisymmetric on listed fragments: a level is a level of another only if the other holds every fragment it lists. A listing schema is then strictly above its same-content twin, and highestLevel has one answer in every order and under nesting."
+  },
+  {
+   "n": 4,
+   "title": "fragmentReach diverges from LevelRefused: admits every containment, refuses units, duplicated enforcement",
+   "location": "packages/engine/src/schema/fragment.ts :: decidedRelations, fragmentReach",
+   "verdict": "DISPROVED",
+   "evidence": "(a) ContainedDesc (ir/desc.ts) is only { left: SideDesc, right: SideDesc }: no copies. A containment only refuses, and the host compiles every fragment program (docs/schema.md \"Only the fragment states how its relations are written\"). LevelRefused's narrower containment rule exists because a lower level's process compiles alone (own.ts #checkLevels JSDoc), which does not hold for a fragment. So these are two invariants, not one drifted copy. (b) A unit stated above a lower relation is refused, by own.ts ownUnits: 'unit X stated at or below the level of every relation under it', the r.level < level branch, documented in docs/schema.md 'Declared at or below its members'. Round 2 repr-schema-model b11 also judged reach.ts and fragment.ts as answering different questions.",
+   "disposition": "Drop",
+   "files": []
+  },
+  {
+   "n": 5,
+   "title": "Scope owner resolves its unit by unordered field names alone; a unit sharing a field name with another unit cannot be scoped",
+   "location": "packages/engine/src/schema/scope.ts :: ownerOf, unitsOf, sameFields",
+   "verdict": "PROVED",
+   "evidence": "ownerOf picks `unitsOf(schema).find(u => sameFields(u.heading.map(f => f.field), headFields))`, comparing names only. own.ts ownUnits admits two units of one field name at different types, because `nests` compares name and type. Probe (scratch .../probe-scope.ts, origin/main engine): units Package {id: int4} and Learner {id: Child}, relations Acct {clerk, id: Child} pk clerk, Pkg {id: int4}, Asg {id: Child, number}; a lawful Learner owner `match(Session,{sub}).match(Acct,{clerk: sub, id}).find({id})`. ownRole refuses it in both statement orders: 'ScopeRefused ... an owner whose head holds unit Package's keys; its field id is bound at another type than Package keys'. The Learner unit cannot be scoped. The boundType order sub-claim was already DISPROVED in round 2 (repr-schema-model b4).",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/schema/scope.ts",
+    "packages/engine/src/schema/world.ts",
+    "packages/engine/src/schema/own.ts",
+    "packages/engine/src/types/schema/world.ts",
+    "test/unit/schema/scope.fixtures.ts"
+   ],
+   "fix": "Key a role's scope by its units (`scope: { Learner: owner }`, or an owner that names its unit), so ownerOf resolves the unit by name and the type layer can check the owner's head against that unit's heading. This deletes the field-name lookup and ownersOf's `twice` check, since a record holds one owner per unit."
+  },
+  {
+   "n": 6,
+   "title": "Scope owner admission skips the parameter and approximation checks role entries get; claimsFilter fails open on length mismatch",
+   "location": "packages/engine/src/schema/scope.ts :: ownerOf; packages/engine/src/schema/world.ts :: scopeOwners",
+   "verdict": "PROVED",
+   "evidence": "Holds for sub-point 1 only. world.ts admitRole refuses a query entry with `uses.inputs.length > 0` (entryParameters) and `uses.approximates` (entryApproximate). Neither world.ts scopeOwners, scope.ts ownerOf nor own.ts ownRole runs queryUses' inputs or approximates on an owner: ownerOf checks bindings (var or literal), interiors, attach and `where.some(readsRelation)` only. Yet analysis/schema.ts claimsMemberships embeds the owner through claimsFilter as `{ kind: 'query', query: owner.query, bind: {} }`, binding no parameter. What a parameterized owner meets downstream (a refusal or an internal compiler error) was not probed. Sub-point 3 is refuted: claimsFilter's key (UnitMember.fields) and owner.fields both come from one unit's heading, so their lengths are equal by construction, as round 2 repr-schema-model b4 also found. Sub-point 2 (self or cyclic owners) was not established.",
+   "disposition": "Land",
+   "files": [
+    "packages/engine/src/schema/world.ts",
+    "packages/engine/src/schema/scope.ts",
+    "packages/engine/src/schema/own.ts"
+   ],
+   "fix": "Admit every definition query (a role's query entry and a scope owner alike) through one shared admission that refuses parameters, approximation and attachment, so an owner can never reach claimsFilter's empty binding."
+  },
+  {
+   "n": 7,
+   "title": "docs/multi-schema-design.md contradicts the built engine and narrates its history",
+   "location": "docs/multi-schema-design.md",
+   "verdict": "PROVED",
+   "evidence": "origin/main docs/multi-schema-design.md opens with dated provenance notes ('2026-11-14: ... so \"Nothing here is built\" no longer holds', 'Since 2026-11-20 ... the calls below keep the spelling of their day'). Its body still says 'Nothing here is built', uses the old spellings (g.schema('Qti', {…}) record syntax, g.schema.extend(Qti, ...)), and recommends options the header says were not built (Decisions 2, 3, 7). It never mentions fragments or role scope. docs/schema.md 'Levels' and 'Fragments' state the built design. This breaks Bjorn's docs rule (2026-11-28: docs state the current API only, no renamed or formerly notes, history in commits) and CONTRIBUTING's 'never narrate what the code used to do'. README.md links it as a 'design record'.",
+   "disposition": "Land",
+   "files": [
+    "docs/multi-schema-design.md",
+    "README.md"
+   ],
+   "fix": "Delete docs/multi-schema-design.md and its README link. docs/schema.md 'Levels' and 'Fragments' are the one statement of the built design, and the history stays in commits."
+  }
+ ]
+}
