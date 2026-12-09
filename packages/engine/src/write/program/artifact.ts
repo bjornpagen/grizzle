@@ -23,7 +23,7 @@ import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import type { Dml, Select, SqlStatement } from "#compiler/sql/ast.ts"
 import { emitSelect, emitText, type Emitting } from "#compiler/sql/emit.ts"
-import type { NameMap } from "#compiler/sql/naming.ts"
+import { freshNames, type NameMap, namesPast, type NameSupplyStart } from "#compiler/sql/naming.ts"
 import type { WriteCarrier } from "#compiler/write/carriers/carriers.ts"
 import type { WriteStatement } from "#compiler/write/insert/statement.ts"
 import type { SingleStatement, SingleUnits } from "#compiler/write/program/single.ts"
@@ -199,6 +199,12 @@ export interface AstRewrite {
 	readonly dml: (ast: Dml) => Dml
 	readonly select: (ast: Select) => Select
 }
+
+/**
+ * Where a rewrite of `p` names what it adds (sql/naming.ts namesPast): past every generated name its text holds, which
+ * its names list, each builder's and each rewrite's own, so no name it adds is one its AST defines.
+ */
+export const namesPastOf = (p: OwnPlaced): NameSupplyStart => namesPast(p.names, freshNames)
 
 /** `p` with its AST rewritten by `ast`. */
 export const rewritten = (p: OwnPlaced, ast: AstRewrite): OwnPlaced => {

@@ -26,7 +26,7 @@
  * stratum, and belong to none (write/carriers/carriers.ts carrierStash). A slot of no column, read through its count,
  * carries nothing to stage.
  */
-import { appendAll, indices } from "@bjornpagen/grizzle-text/base/array"
+import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
@@ -40,7 +40,7 @@ import type {
 	RelationColumn,
 	WriteParamSlot
 } from "#compiler/lower/conservative/types.ts"
-import type { ArrayCheck, ArrayColumn, Cte, FromSource, Dml } from "#compiler/sql/ast.ts"
+import type { ArrayCheck, ArrayColumn, FromSource } from "#compiler/sql/ast.ts"
 import {
 	arrays,
 	col,
@@ -58,7 +58,7 @@ import {
 	namedQuery,
 	NameSupply
 } from "#compiler/sql/naming.ts"
-import { identityHooks, Transform, transformStatement } from "#compiler/sql/transform.ts"
+import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import {
 	type CarrierColumn,
 	type CarrierDeclaring,
@@ -69,6 +69,7 @@ import {
 } from "#compiler/write/carriers/carriers.ts"
 import {
 	type AstRewrite,
+	namesPastOf,
 	type OwnPlaced,
 	type PlacedStatement,
 	respecified,
@@ -246,73 +247,6 @@ const fillOf = (staged: StagedSlot): OwnPlaced => {
 	}
 }
 
-/** The relation names a FROM source defines. */
-const sourceNames = (source: FromSource): ReadonlyArray<string> => {
-	switch (source.kind) {
-		case "probe":
-			return [source.inner, source.alias]
-		case "cte":
-			return source.alias === undefined ? [] : [source.alias]
-		case "table":
-		case "read":
-		case "enclosing":
-		case "derived":
-		case "function":
-		case "arrays":
-		case "values":
-		case "context":
-		case "transition":
-			return [source.alias]
-	}
-}
-
-/** The relation names a WITH's CTEs define: each CTE's own, and a data-modifying CTE's target alias. */
-const cteNames = (ctes: ReadonlyArray<Cte>): ReadonlyArray<string> =>
-	ctes.flatMap((c) =>
-		c.query.kind === "select" || c.query.alias === undefined ? [c.name] : [c.name, c.query.alias]
-	)
-
-/** The relation names `ast` defines anywhere (sql/naming.ts: r<n>, each once per statement). */
-const relationNames = (ast: Dml): ReadonlyArray<string> => {
-	const names: Array<string> = []
-	if (
-		ast.kind === "insert" ||
-		ast.kind === "update" ||
-		ast.kind === "delete" ||
-		ast.kind === "merge"
-	) {
-		appendAll(names, cteNames(ast.with?.ctes ?? []))
-		if (ast.alias !== undefined) {
-			names.push(ast.alias)
-		}
-	}
-	transformStatement(ast, {
-		...identityHooks,
-		fromSource: (source) => {
-			appendAll(names, sourceNames(source))
-			return source
-		},
-		select: (s) => {
-			appendAll(names, cteNames(s.with?.ctes ?? []))
-			return s
-		}
-	})
-	return names
-}
-
-/** The number of a generated relation name r<n>, none for any other name. */
-const relationNumber = (name: string): number | undefined => {
-	const n = Number(name.slice(1))
-	return name.startsWith("r") && String(n) === name.slice(1) ? n : undefined
-}
-
-/** The first relation number past every r<n> `ast` defines, as a NameSupply starts a statement that continues it. */
-export const relationsPast = (ast: Dml): number =>
-	relationNames(ast).reduce((next, name) => {
-		const n = relationNumber(name)
-		return n === undefined ? next : Math.max(next, n + 1)
-	}, freshNames.relationStart)
-
 /**
  * The numbering of a statement's placeholders `$1` to `$count` once the `moved` ones are gone, each other numbered again
  * in order: a defect for a moved one, which the FROM item that read it no longer does once it is replaced.
@@ -391,7 +325,7 @@ const restaged = (p: OwnPlaced, staged: ReadonlyMap<ParamId, StagedSlot>): OwnPl
 	if (!params.every((s, i) => s.number === i + 1)) {
 		defect("a statement's placeholder $n is its n-th slot")
 	}
-	const supply = new NameSupply({ relationStart: relationsPast(p.ast), columnStart: 1 })
+	const supply = new NameSupply(namesPastOf(p))
 	const kept = params.filter((s) => !moved.has(s.number))
 	const renumbered = renumbering(params.length, moved)
 	const carried = (source: FromSource): FromSource | undefined => {

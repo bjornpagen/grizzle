@@ -48,9 +48,9 @@ import {
 import type { AdmissionParamSlot, DeclaredParamSlot } from "#compiler/lower/conservative/types.ts"
 import { sentWhere } from "#compiler/runtime/write/steps.ts"
 import type { Cte, Dml } from "#compiler/sql/ast.ts"
-import { namesPast, NameSupply } from "#compiler/sql/naming.ts"
-import { ownStatement } from "#compiler/write/insert/statement.ts"
+import { NameSupply } from "#compiler/sql/naming.ts"
 import {
+	namesPastOf,
 	type OwnPlaced,
 	type PlacedStatement,
 	respecified,
@@ -58,7 +58,7 @@ import {
 	type SoloStep
 } from "#compiler/write/program/artifact.ts"
 import type { SingleUnits } from "#compiler/write/program/single.ts"
-import { relationsPast, renumberedForm } from "#compiler/write/program/slot-carriers.ts"
+import { renumberedForm } from "#compiler/write/program/slot-carriers.ts"
 
 /**
  * Where a checked parameter's value may be one its type refuses (see the header): a scalar's in every call, a relation
@@ -159,10 +159,7 @@ const admittedIn = (
 	cx: LowerContext,
 	carried: NonEmptyReadonlyArray<CallerParamDecl>
 ): OwnPlaced => {
-	const supply = new NameSupply({
-		relationStart: Math.max(relationsPast(p.ast), ownStatement.relationStart),
-		columnStart: namesPast(p.names, ownStatement).columnStart
-	})
+	const supply = new NameSupply(namesPastOf(p))
 	const placeholders = new StatementParams<never>()
 	cx.beginStatementWith(supply, placeholders)
 	const entries: NonEmptyReadonlyArray<Cte> = [
