@@ -43,10 +43,9 @@
  * the statement, planned fresh under the advice in force, generic as every session grizzle opens plans
  * (physical/ddl/startup.ts genericPlans), which prints the advice that reproduces its plan, its feedback on each supplied
  * atom, and (pg_overexplain, which every test session preloads and which hooks EXPLAIN alone) each scan's range table
- * entry, its target. The replan
- * case alone reads a cached plan, which PostgreSQL records advice for only under
- * pg_plan_advice.always_store_advice_details: the harness sets it on its own observing session there, an observation
- * setting that changes no plan (pgpa_planner.c builds no trove unless advice is supplied). No planner setting is set.
+ * entry, its target. No law reads a cached plan, which PostgreSQL prints no generated advice for (pg_plan_advice.c
+ * keeps an advice string for a fresh plan EXPLAIN asked PLAN_ADVICE of), so a plan printed without it is malformed.
+ * No planner setting is set.
  *
  * The tables a law reads stand in a pg_class state (`PgClassState`), each as production leaves one: never vacuumed;
  * counted empty, pg_class holding its pages and no row, as a VACUUM another session runs while its load is open counts
@@ -95,6 +94,7 @@ import {
 	readAdvice
 } from "#compiler/plan/read.ts"
 import type { AnyContext, AnySchema } from "#compiler/public/schema.ts"
+import { assembled } from "#compiler/runtime/write/parted.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
 import { type EmittedSql, nameKey, type ObjectName, transitionTables } from "#compiler/sql/ast.ts"
 import { type BoundReads, type PlannedStatement, plannedOf } from "#compiler/sql/bind.ts"
@@ -1060,7 +1060,11 @@ export const advisedPlanOf = (cell: unknown): Result.Result<AdvisedPlan, Malform
 		const top = topOf(cell)
 		const plan = top["Plan"]
 		const generated = Result.getOrElse(
-			atomsOf(Option.getOrElse(textAt(top, "Generated Plan Advice"), () => "")),
+			atomsOf(
+				Option.getOrElse(textAt(top, "Generated Plan Advice"), () =>
+					malformed("a plan printed with no generated advice, a cached plan's, which no law reads")
+				)
+			),
 			(e) => malformed(e.message)
 		)
 		return {
@@ -1133,16 +1137,6 @@ export interface ScopeStatement {
 }
 
 /**
- * Which of its transaction's statements a scope's `statements` are: `every` statement it may send, so each atom of its
- * advice is matched in exactly one of them; or the statements one call `sent`, a write's, whose parted statements send
- * the units its call's facts need and whose read-backs and refused COMMIT's witness are sent where it needs them, so each
- * atom is matched in at most one of them, an atom of what the call did not send in none (Law 3).
- */
-const scopeSends = ["every", "sent"] as const
-
-type ScopeSends = (typeof scopeSends)[number]
-
-/**
  * An advice scope as the laws read it (CARRY-DOMAIN §4, sql/naming.ts AdviceScope): its label; the advice grizzle
  * carries for it; its plan's names, each item's target, its alias at its level, once for each item it scans (a whole view's alias,
  * the view body's, stands at each level that reads it, its targets apart by their levels) and each level it named once
@@ -1152,11 +1146,11 @@ type ScopeSends = (typeof scopeSends)[number]
  * inside it (`derived`, derivedWhole); how its statements' reads were bound (`reading`, sql/bind.ts BoundReads):
  * `keyed`, a flight's and a keyed routine's, each read of a second relation a probe by the row that binds it, or
  * `whole`, a migration's data steps' and a data step's re-check routine's, every read whole or at the values it fixes
- * and joined by a hash, O(n + m) where n probes cost n descents; its statements; and its vehicle.
+ * and joined by a hash, O(n + m) where n probes cost n descents; its statements, every one its transaction may send, so
+ * each atom of its advice is matched in exactly one of them (Law 3), whatever one call of it sends; and its vehicle.
  */
 export interface LawScope {
 	readonly label: string
-	readonly sends: ScopeSends
 	readonly reading: BoundReads["kind"]
 	readonly advice: string
 	readonly targets: ReadonlyArray<string>
@@ -1290,7 +1284,6 @@ export const routineScopes = (installation: Installation): ReadonlyArray<LawScop
 			: [
 					{
 						label: `the routine ${routine.fn.schema}.${routine.fn.name}`,
-						sends: "every",
 						reading: routine.reading,
 						advice: printAdvice(routine.plan),
 						...planFacts(routine.plan),
@@ -1371,7 +1364,6 @@ export const flightScope = (
 	const plan = resolvePlan(joinPlans(Arr.map(sent, (s) => s.plan)), resolve)
 	return {
 		label,
-		sends: "every",
 		reading: "keyed",
 		advice: printAdvice(plan),
 		...planFacts(plan),
@@ -1445,7 +1437,6 @@ export const fileScope = (file: AdvisedFile, set: string): LawScope => {
 	const plan = joinPlans(Arr.map(steps, (s) => s.plan))
 	return {
 		label: `the data steps of ${file.file.name}`,
-		sends: "every",
 		reading: "whole",
 		advice: printAdvice(plan),
 		...planFacts(plan),
@@ -1506,16 +1497,23 @@ export const servedRead = (
 	})
 
 /**
- * The plan of the write a served Db of `role` makes of the ChangeSet `changes`, as the one compile `grizzle generate`
- * commits makes it (adapter/served/forms.ts writeEntry: the ChangeSet parsed over the role's schema and compiled over
- * its artifacts, its flight proved over the role's borrow facts, engine program/workload/change.ts compileParsed), every statement its flight may send bound under its transaction's one scope (ServableWrite `plan`),
- * each read resolved as the role resolves it.
+ * The scope of the write a served Db of `role` makes of the ChangeSet `changes` (`label`), as the one compile `grizzle
+ * generate` commits makes it (adapter/served/forms.ts writeEntry: the ChangeSet parsed over the role's schema and
+ * compiled over its artifacts, its flight proved over the role's borrow facts, engine program/workload/change.ts
+ * compileParsed): every statement its flight may send, each read resolved as the role resolves it (ServableWrite
+ * `plan`), the statements themselves its own (ServableWrite `statements`: a whole statement's one text, a single
+ * statement's text of every unit, `assembled`, the whole statement's byte for byte) and each of its read-backs' that
+ * runs as a statement of its own behind the writes (ServedCarried `sent`); its vehicle the advice its served record ships
+ * (`shipped`), which its prologue sets. So every atom of its advice is matched in exactly one of them (Law 3), whichever
+ * of them and of their units one call sends.
  */
-export const servedWritePlan = (
+export const servedWrite = (
 	installed: Installed,
 	role: AnyLoginRole,
-	changes: unknown
-): Effect.Effect<ReadPlan<IndexRef>, CompileError | RoleSetupError> =>
+	changes: unknown,
+	label: string,
+	shipped: string
+): Effect.Effect<LawScope, CompileError | RoleSetupError> =>
 	Effect.gen(function* () {
 		const context = yield* servedRoleContext(installed, role)
 		const change = yield* fromEngine(parsedChange(context.schema, changes))
@@ -1529,23 +1527,52 @@ export const servedWritePlan = (
 				context.clock
 			)
 		)
-		return resolvePlan(servableEntry(entry).compiled.plan, context.resolve)
+		const write = servableEntry(entry).compiled
+		const texts = [
+			...Arr.map(write.statements, (s): { readonly sql: string; readonly params: number } => {
+				switch (s.kind) {
+					case "whole":
+						return { sql: s.form.text.sql, params: s.form.params.length }
+					case "parted": {
+						const whole = assembled(s.form.units)
+						return { sql: whole.text, params: whole.params.length }
+					}
+				}
+			}),
+			...Arr.flatMap(write.readBacks, (r) =>
+				r.carried.kind === "sent"
+					? [
+							{
+								sql: r.carried.source.statement.spec.text.sql,
+								params: r.carried.source.statement.params.length
+							}
+						]
+					: []
+			)
+		]
+		const [first, ...rest] = Arr.map(texts, (t, at): ScopeStatement => ({
+			label: `statement ${at + 1}`,
+			...t
+		}))
+		return callScope(
+			label,
+			resolvePlan(write.plan, context.resolve),
+			first === undefined ? assert.fail(`${label} sends no statement`) : [first, ...rest],
+			shipped
+		)
 	})
 
 /**
- * The scope of one call a served Db made (`label`): its transaction's plan `plan`, resolved; the statements it sent past
- * its prologue, each by the text its session parsed, which are every statement it may send (`every`, a read's one) or
- * those its call needed (`sent`, a write's: ScopeSends); and the advice its served record ships, which its prologue set.
+ * The scope of a transaction of a served Db (`label`): its plan `plan`, resolved; every statement it may send, each by
+ * its text; and the advice its served record ships, which its prologue sets.
  */
 export const callScope = (
 	label: string,
-	sends: ScopeSends,
 	plan: ReadPlan<IndexRef>,
 	statements: Arr.NonEmptyReadonlyArray<ScopeStatement>,
 	shipped: string
 ): LawScope => ({
 	label,
-	sends,
 	reading: "keyed",
 	advice: printAdvice(plan),
 	...planFacts(plan),
@@ -1962,8 +1989,8 @@ const repeated = (
 
 /**
  * Law 3 over `scope`, `planned`: no two items of its plan share a target and no two of its levels a name, and every atom
- * of its advice is matched in exactly one of its statements, or, of the statements one call sent, in at most one
- * (ScopeSends).
+ * of its advice is matched in exactly one of its statements, every statement its transaction may send (LawScope
+ * `statements`).
  */
 const scopeLaw = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> => [
 	...repeated(scope.label, "items", scope.targets),
@@ -1974,7 +2001,7 @@ const scopeLaw = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string>
 				? [s.label]
 				: []
 		)
-		return matchedIn.length === 1 || (scope.sends === "sent" && matchedIn.length === 0)
+		return matchedIn.length === 1
 			? []
 			: [
 					`${scope.label}: ${t} is matched in ${matchedIn.length} of its statements${matchedIn.length > 0 ? ` (${Arr.join(matchedIn, ", ")})` : ""}`

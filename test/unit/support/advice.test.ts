@@ -218,6 +218,12 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 		},
 		{
 			file: "test/support/advice.ts",
+			original: "\t\treturn matchedIn.length === 1\n",
+			replacement: "\t\treturn matchedIn.length <= 1\n",
+			why: "An atom of a scope's advice matched in none of its statements passes Law 3, as a scope of the statements one call sent let it: a flattened EXISTS's carried INDEX_SCAN(n@exists_1 public.node_pkey), which no statement meets, goes unseen, as the carrier read's NO_GATHER(r33@r29) did."
+		},
+		{
+			file: "test/support/advice.ts",
 			original: '\t\t\tif (scope.reading === "whole") {\n',
 			replacement: "\t\t\tif (false) {\n",
 			why: "A whole scope's set joins held to a keyed binding's: a data step's join by a hash, its binding's by design, O(n + m), is refused as a binding lost to a set join (check-cost's data steps, X40)."

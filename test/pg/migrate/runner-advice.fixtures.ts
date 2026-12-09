@@ -91,7 +91,6 @@ export const adviceAtLastStatement = (
 /** One statement's scope under the advice `set`, `sql` binding no parameter: what plans it, its atoms to read off its plan. */
 export const statementScope = (label: string, sql: string, set: string): LawScope => ({
 	label,
-	sends: "sent",
 	reading: "keyed",
 	advice: set,
 	targets: [],
@@ -133,7 +132,6 @@ export const rowsScope = (
 	set: string
 ): LawScope => ({
 	label: "the runner's rows",
-	sends: "sent",
 	reading: "keyed",
 	advice: set,
 	targets: [],

@@ -836,7 +836,6 @@ const probeProblems = (judging: Judging, request: IndexRequest, host: IndexRef) 
 		}
 		const scope = callScope(
 			label,
-			"every",
 			plan,
 			[{ label: "its probe", sql: probe.sql, params: probe.values.length }],
 			printAdvice(plan)

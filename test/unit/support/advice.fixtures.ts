@@ -1321,7 +1321,6 @@ const flight = (
 	statement: ScopeStatement
 ): LawScope => ({
 	label: "the flight",
-	sends: "every",
 	reading: "keyed",
 	advice,
 	targets,
@@ -1520,7 +1519,6 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, Planning] } = {
 	reused: [
 		{
 			label: "the flight",
-			sends: "every",
 			reading: "keyed",
 			advice:
 				"INDEX_SCAN(r1 public.doc_pkey) NO_GATHER(r1) INDEX_SCAN(r1 public.node_pkey) NO_GATHER(r1)",
@@ -1558,7 +1556,6 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, Planning] } = {
 	scope: [
 		{
 			label: "the flight",
-			sends: "every",
 			reading: "keyed",
 			advice:
 				"INDEX_SCAN(r1 public.doc_pkey) NO_GATHER(r1) SEQ_SCAN(r2) INDEX_SCAN(r3@r4 public.node_pkey) NO_GATHER(r2) NO_GATHER(r3@r4)",
@@ -1663,7 +1660,6 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, Planning] } = {
 	views: [
 		{
 			label: "the flight",
-			sends: "every",
 			reading: "keyed",
 			advice:
 				"SEQ_SCAN(r1) INDEX_SCAN(v1@r4 public.node_doc_f1) INDEX_SCAN(v1@r6 public.node_pkey) NO_GATHER(r1 v1@r4 v1@r6)",

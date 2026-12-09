@@ -1,28 +1,27 @@
 /**
  * What the plan bounds observe of a drawn shape (shapes.ts), installed as `grizzle generate` drafts and serves it on
  * PostgreSQL 19: every call of its workload made once through a Db of its login's full role, over a session of its own
- * through a protocol tap (test/support/wire-tap.ts), and each statement the call sent planned as the plan laws read a
+ * through a protocol tap (test/support/wire-tap.ts), and each statement of its scope planned as the plan laws read a
  * plan (test/support/advice.ts), in its Db's own frame, whose prologue sets the advice the call's served record ships.
  *
  * - **What a call sends** is read off the wire: each statement it executes, by the name it is prepared under on the
  *   session and the text the session parsed under that name, with the parameters it bound; a write is called twice,
  *   its first call standing the write up on the session (docs/reads-and-writes.md "A session's first call of a write stands the write
  *   up"), its second the call the bounds judge.
- * - **Its scope** is its transaction's as the role compiles it (advice.ts callScope): a read's plan as a served Db of
- *   the role compiles the read (servedRead), a write's as it compiles its ChangeSet
- *   (servedWritePlan), each read resolved as the role resolves it, beside the texts the call sent and the advice its
- *   served record ships.
+ * - **Its scope** is its transaction's as the role compiles it, every statement it may send: a read's plan as a served
+ *   Db of the role compiles the read (servedRead), beside the one text the call sent; a write's as it compiles its
+ *   ChangeSet (servedWrite), each of its statements, a single statement's of every unit, and each read-back's of its
+ *   own, whichever of them the judged call sent; each read resolved as the role resolves it, and its vehicle the advice
+ *   its served record ships.
  * - **Its plans as installed** are PostgreSQL's generic plans of those texts, EXPLAIN (GENERIC_PLAN, COSTS OFF,
  *   PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON) in a transaction the Db's own frame opens (adapter wire/batch.ts
  *   writeFrame, its prologue setting the call's advice) and rolls back, beside the advice in force there.
- * - **Its plans replanned at scale** are the session's own prepared statements EXECUTEd again (EXPLAIN (PLAN_ADVICE,
- *   VERBOSE, RANGE_TABLE, FORMAT JSON) EXECUTE <name>(...), every parameter NULL) in the Db's frame once every table
- *   that holds a page is recorded in pg_class as a million rows (`atScale`): PostgreSQL plans a prepared statement again
- *   at its next EXECUTE once its relations' sizes moved, so the plan is the one a later call's flight replans under the
- *   advice its own prologue set, never the one its first call cached (CARRY THE PLAN: the advice is in force at every
- *   plan and replan). pg_plan_advice records a cached plan's advice only under always_store_advice_details, which the
- *   frame sets for itself, an observation that changes no plan. Every login's role stores plan_cache_mode at
- *   force_generic_plan (physical/ddl/roles.ts), so each plan is generic; the test sets no planner setting.
+ * - **Its plans replanned at scale** are the same texts planned again the same way once every table that holds a page
+ *   is recorded in pg_class as a million rows (`atScale`): a prepared statement is planned again at its next EXECUTE
+ *   once its relations' sizes moved, by the same planner at the same advice (CARRY THE PLAN: the advice is in force at
+ *   every plan and replan), so a fresh generic plan of its text is the plan a later call's flight replans. Every
+ *   login's role stores plan_cache_mode at force_generic_plan (physical/ddl/roles.ts), so each plan is generic; the
+ *   test sets no planner setting.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -31,7 +30,6 @@ import { memberCalls } from "#adapter/db/handles.ts"
 import {
 	type BatchOutcome,
 	nothingImmediate,
-	type OneShotStatement,
 	oneShotStatement,
 	runFramed,
 	writeFrame
@@ -56,7 +54,6 @@ import {
 	type AdvisedPlan,
 	adviceInForce,
 	advisedPlanOf,
-	callScope,
 	type LawScope,
 	lawPlanner,
 	lawPlanOf,
@@ -64,7 +61,7 @@ import {
 	type PlannedScope,
 	type ScopeStatement,
 	servedRead,
-	servedWritePlan
+	servedWrite
 } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { readOnce, writeAnswerOf, writeOnce } from "#test/support/calls.ts"
@@ -88,7 +85,8 @@ interface Sent {
 /**
  * One call: its program's name, whether it reads or writes, the statements of the Db's prologue it executed (its
  * ledger's fence and its snapshot's guard, which every Db transaction sends), every other statement it executed, in
- * order, its scope (advice.ts LawScope) and the plans of those statements under the advice its frame held.
+ * order, its scope (advice.ts LawScope, every statement it may send) and the plans of the scope's statements under the
+ * advice its frame held.
  */
 export interface Called {
 	readonly program: string
@@ -298,7 +296,13 @@ const observed = (
 			const immediate = program.immediate.kind === "set" ? program.immediate.text.name : undefined
 			const executedAll = yield* executedBy(call(1))
 			const executed = Arr.filter(executedAll, (e) => e.name !== immediate)
-			const plan = yield* servedWritePlan(installed, role, b.programs[write.program])
+			const scope = yield* servedWrite(
+				installed,
+				role,
+				b.programs[write.program],
+				write.program,
+				program.advice
+			)
 			const { prologue: inPrologue, sent } = pastPrologue(write.program, executed)
 			judged.push({
 				program: write.program,
@@ -306,7 +310,7 @@ const observed = (
 				stated: program.sends,
 				prologue: inPrologue,
 				sent,
-				scope: callScope(write.program, "sent", plan, scopeStatements(sent), program.advice),
+				scope,
 				advice: program.advice,
 				settings: program.settings
 			})
@@ -315,10 +319,10 @@ const observed = (
 		 * Each judged call's statements planned in a transaction its Db's own frame opens and rolls back, its prologue
 		 * setting the call's advice: the settings a statement of the flight writes for a later one to read, as its program
 		 * records them (Judged `settings`), set to their value over nothing, each statement planned where none of its
-		 * flight ran (runtime/explain.ts nothingRecorded); the advice in force read; then `planning`'s statements, each
-		 * answering one plan.
+		 * flight ran (runtime/explain.ts nothingRecorded); the advice in force read; then the planner function made and
+		 * each statement of the call's scope planned through it, fresh, each answering one plan.
 		 */
-		const framed = (planning: (j: Judged) => ReadonlyArray<OneShotStatement>) =>
+		const framed = () =>
 			Effect.scoped(
 				Effect.flatMap(Effect.orDie(pool.lease), (session) =>
 					Effect.forEach(judged, (j) =>
@@ -333,7 +337,14 @@ const observed = (
 										...writeFrame(ctx.prologue, nothingImmediate, j.advice),
 										end: "ROLLBACK"
 									},
-									[...emptied, oneShotStatement(testSql(adviceInForce), []), ...planning(j)]
+									[
+										...emptied,
+										oneShotStatement(testSql(adviceInForce), []),
+										oneShotStatement(testSql(lawPlanner), []),
+										...Arr.map(j.scope.statements, (statement) =>
+											oneShotStatement(testSql(lawPlanOf), [paramText(statement.sql)])
+										)
+									]
 								)
 							)
 							const [held, , ...plans] = Arr.drop(outcomes, emptied.length)
@@ -353,29 +364,9 @@ const observed = (
 					)
 				)
 			)
-		const calls = yield* framed((j) => [
-			oneShotStatement(testSql(lawPlanner), []),
-			...Arr.map(j.sent, (e) => oneShotStatement(testSql(lawPlanOf), [paramText(e.text)]))
-		])
+		const calls = yield* framed()
 		yield* atScale(substrate, installed.schema)
-		const scaled = yield* framed((j) => [
-			oneShotStatement(testSql("SET pg_plan_advice.always_store_advice_details = on"), []),
-			...Arr.map(j.sent, (e) =>
-				oneShotStatement(
-					testSql(
-						`EXPLAIN (PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON) EXECUTE ${e.name}${
-							e.params === 0
-								? ""
-								: `(${Arr.join(
-										Array.from({ length: e.params }, () => "NULL"),
-										", "
-									)})`
-						}`
-					),
-					[]
-				)
-			)
-		])
+		const scaled = yield* framed()
 		return { installed, calls, scaled }
 	})
 
