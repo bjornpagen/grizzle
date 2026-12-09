@@ -85,9 +85,8 @@ export const drops = property.explore(steeredAt(caseGen, aims), {
 		{
 			file: "packages/engine/src/deploy/diff/diff.ts",
 			original:
-				"\t\tdependencyOrder(\n\t\t\tmapNonEmpty([a.first, ...a.rest], (x) => asideSubcommand(x, aside).alteration),\n\t\t\treadsAdded\n\t\t),\n",
-			replacement:
-				"\t\tmapNonEmpty([a.first, ...a.rest], (x) => asideSubcommand(x, aside).alteration),\n",
+				"\t\t\tdependencyOrder(\n\t\t\t\tread,\n\t\t\t\t(reader, other) => other.adds !== undefined && reader.reads.has(other.adds)\n\t\t\t),\n",
+			replacement: "\t\t\tread,\n",
 			why: "A table's alteration adds its columns as its fields are declared again, so a generated field declared before a field set aside adds its column over the set-aside one before it exists (42703)."
 		}
 	]

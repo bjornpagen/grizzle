@@ -663,18 +663,6 @@ const throughAside = (e: Expr, aside: AsideColumns): Expr =>
 		ownColumnHooks((column) => aside.get(column) ?? column)
 	)
 
-/** Whether the subcommand `a` adds a column whose generation reads the column `b` adds, so it goes after it
- * (dependencyOrder): an ALTER TABLE adds its columns one by one, each generation read as its column is added. */
-const readsAdded = (a: AlterTableAction, b: AlterTableAction): boolean => {
-	const reader = addedColumn(a)
-	const read = addedColumn(b)
-	return (
-		reader !== undefined &&
-		read !== undefined &&
-		generationColumns(reader.generated).includes(read.name)
-	)
-}
-
 /**
  * A subcommand of a table's Structure alteration, its generated column over a set-aside field generated over the
  * set-aside column instead, which the fill renames into the field's name, so the expression reads the field once the
@@ -726,7 +714,7 @@ const byPass = mapInput(compareNumbers, (a: AlterTableAction) =>
 )
 
 /** The draft of a table's alteration, its subcommands in pass order, each added column after the columns its
- * generation reads (readsAdded): the one ALTER TABLE PostgreSQL runs as written. */
+ * generation reads (inPassOrder): the one ALTER TABLE PostgreSQL runs as written. */
 const alterationDraft = (a: TableAlteration, aside: AsideColumns): Action => ({
 	kind: "alteration",
 	table: a.table,
@@ -734,18 +722,29 @@ const alterationDraft = (a: TableAlteration, aside: AsideColumns): Action => ({
 })
 
 /** An alteration's subcommands as its one ALTER TABLE runs them (alterationDraft): in pass order, each added column
- * after the columns its generation reads. */
+ * after the columns its generation reads (dependencyOrder), since an ALTER TABLE adds its columns one by one, each
+ * generation read as its column is added. Each subcommand's added column and the columns its generation reads are read
+ * once, before dependencyOrder compares every pair. */
 const inPassOrder = (
 	a: TableAlteration,
 	aside: AsideColumns
-): NonEmptyReadonlyArray<AlterTableAction> =>
-	sortNonEmpty(
-		dependencyOrder(
-			mapNonEmpty([a.first, ...a.rest], (x) => asideSubcommand(x, aside).alteration),
-			readsAdded
+): NonEmptyReadonlyArray<AlterTableAction> => {
+	const read = mapNonEmpty([a.first, ...a.rest], (x) => {
+		const alteration = asideSubcommand(x, aside).alteration
+		const column = addedColumn(alteration)
+		return { alteration, adds: column?.name, reads: new Set(generationColumns(column?.generated)) }
+	})
+	return sortNonEmpty(
+		mapNonEmpty(
+			dependencyOrder(
+				read,
+				(reader, other) => other.adds !== undefined && reader.reads.has(other.adds)
+			),
+			(x) => x.alteration
 		),
 		byPass
 	)
+}
 
 /**
  * The steps of a table's fill: the fill itself, its UPDATE at the reviewer's values (Action fill), in structure.fill;
