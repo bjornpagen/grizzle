@@ -55,9 +55,10 @@ export const oneChangeToAnAxissCopiesOrAMembersGeneratedFieldTouchesOnlyItAndWha
 			},
 			{
 				file: "packages/engine/src/deploy/diff/declared.ts",
-				original: "\t\t\t\tif (holds.has(column)) {\n\t\t\t\t\treturn column\n\t\t\t\t}\n",
-				replacement: "",
-				why: "A law column the previous snapshot holds under the target's own name is not that column: a field added to the member sets aside and draws again every law column of a selection over it; the property fails."
+				original:
+					"\t\t\t\t\treturn was !== undefined && holds.has(was) && !into.has(was) ? was : undefined\n",
+				replacement: "\t\t\t\t\treturn undefined\n",
+				why: "A drawn law column is not found as the previous column its restated statement names: a field added to the member sets aside and draws again every drawn law column of a selection over it; the property fails."
 			},
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",

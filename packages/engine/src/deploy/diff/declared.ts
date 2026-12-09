@@ -274,15 +274,11 @@ const heldAlike = (
 	relations: Readonly<Record<string, SnapshotRelation>>,
 	name: string
 ): DeclaredRelation | undefined => {
-	const own = heldIn(relations, name)
-	if (own !== undefined) {
-		return own
-	}
-	const respelled = Object.keys(relations).find((n) => {
-		const spelled = relationName(n)
-		return spelled !== undefined && declaredAlike(spelled, declared(name))
-	})
-	return respelled === undefined ? undefined : heldIn(relations, respelled)
+	const found = new AlikeNames(Object.keys(relations)).first(
+		name,
+		(n) => heldIn(relations, n) !== undefined
+	)
+	return found === undefined ? undefined : heldIn(relations, found)
 }
 
 /** Whether a previous record and a target's are one installed holder: of one kind, a stored relation's table or a
@@ -1079,8 +1075,9 @@ const lawColumnDefinitions = (
  *
  * The migration renames each one found, `ALTER FUNCTION … RENAME TO`, which keeps its OID, so every CHECK that calls it
  * and every domain whose CHECK reads it stands, neither added again nor validated; and writes a row function's text
- * again in place, CREATE OR REPLACE under the same signature, where its text names a renamed type, since PostgreSQL
- * carries no rename into a function's source. Only a constant found by its content takes this path. The previous
+ * again in place, CREATE OR REPLACE under the same signature, wherever its restatement rewrote it (Transform keeps a
+ * node none of whose children changed): where its text names a renamed type or calls a constant the migration renames,
+ * a renamed roster's or another row function's, since PostgreSQL carries no rename into a function's source. Only a constant found by its content takes this path. The previous
  * snapshot then holds each under the target's name, its object the target's, every call of it in its statements and
  * every edge naming it renamed.
  */
@@ -1175,20 +1172,6 @@ const pairedConstants = (
 			return was === undefined ? fn : { ...fn, name: was }
 		}
 	})
-	/** Whether a definition names a renamed roster's type, which its text then holds under the target's name. */
-	const namesARenamedType = (
-		create: Extract<SqlStatement, { readonly kind: "createConstant" }>
-	) => {
-		let names = false
-		new Transform({
-			...identityHooks,
-			typeRef: (t) => {
-				names = names || (t.kind === "named" && types.has(nameKey(t)))
-				return t
-			}
-		}).statement(create)
-		return names
-	}
 	/** The row functions the previous snapshot holds that the target does not, by name: each a candidate for a target row
 	 * function the declarations only renamed. */
 	const heldRows = [...held].flatMap(([name, o]) => {
@@ -1204,17 +1187,18 @@ const pairedConstants = (
 		if (create.language !== "plpgsql" || found.has(create.name.name)) {
 			continue
 		}
+		const restatement = restate.createConstant(create)
 		const restated = identifierOf(
 			rowFunctionIdentity(scope, {
-				params: create.params.map((p) => restate.functionParam(p)),
-				returns: restate.type(create.returns),
-				body: restate.expr(create.body)
+				params: restatement.params,
+				returns: restatement.returns,
+				body: restatement.body
 			})
 		)
 		const prior = heldRows.find((h) => h === restated && !renamedFrom(h))
 		if (prior !== undefined) {
 			found.set(create.name.name, prior)
-			if (namesARenamedType(create)) {
+			if (restatement !== create) {
 				replaced.push({ kind: "replaceConstant", constant: create })
 			}
 		}
@@ -1316,11 +1300,12 @@ interface TargetLawColumn {
  *
  * A law column is named by what it holds (core/identity.ts LawColumnStatement), its relations, fields, handles and laws
  * among them, so a declaration that renames any of them, or a canonical text that states them otherwise, renames the
- * column. A target column the previous snapshot holds under its own name is that column. Any other holds exactly the
- * values of the previous column it is found as (heldAs): a column grizzle draws, the column its statement, restated
- * under the previous snapshot's names (laws/model/restate.ts restatedLawColumn), names; a column PostgreSQL generates,
- * the previous generated column of its table whose definition is its own once each column it reads is named by the
- * target column it was found as, whatever either is named. A table's columns PostgreSQL does not generate are found
+ * column, and a declaration that permutes them (a swap of two alike families' fields) gives a column the name another
+ * column held. So every target column is found by what it is, never by its name alone, and holds exactly the values of
+ * the previous column it is found as (heldAs), each previous column found once: a column grizzle draws, the column its
+ * statement, restated under the previous snapshot's names (laws/model/restate.ts restatedLawColumn), names; a column
+ * PostgreSQL generates, the previous generated column of its table whose definition is its own once each column it
+ * reads is named by the target column it was found as, its own name's first, whatever either is named. A table's columns PostgreSQL does not generate are found
  * before those it does, and a generation reads no generated column (PostgreSQL refuses one that does, 42P17), so every
  * law column a generation reads is found before it: a generated column over a law column a declaration renames, as a
  * family's predecessor reads its index, is found. The migration renames that column to the target's name, with ALTER
@@ -1363,29 +1348,27 @@ const lawColumnRenames = (
 		[...targets].map(([key, { table, natives }]) => {
 			const holds = held.get(key) ?? new Map<string, ColumnDef>()
 			const definitions = targetDefinitions.get(key) ?? new Map<string, ColumnDef>()
-			const taken = new Set(natives.map((n) => n.column))
 			/** Each held column paired so far, by the target column it is: what a held generation reads it as. */
 			const into = new Map<string, string>()
 			const readThrough = (d: ColumnDef): ColumnDef =>
 				new Transform(ownColumnHooks((c) => into.get(c) ?? c)).columnDef(d)
 			const heldAs = ({ column, plan }: PlannedLawColumn): string | undefined => {
-				if (holds.has(column)) {
-					return column
-				}
 				const definition = definitions.get(column)
 				if (definition === undefined) {
 					defect(`the installation adds the law column ${column} it plans`)
 				}
 				if (definition.generated === undefined) {
-					return restatedLawColumn(plan, laws, names, installation.laws)
+					const was = restatedLawColumn(plan, laws, names, installation.laws)
+					return was !== undefined && holds.has(was) && !into.has(was) ? was : undefined
 				}
-				return [...holds].find(
-					([c, d]) =>
-						!taken.has(c) &&
-						!into.has(c) &&
-						d.generated !== undefined &&
-						canonicalEquals({ ...readThrough(d), name: "" }, { ...definition, name: "" })
-				)?.[0]
+				const generates = (c: string, d: ColumnDef): boolean =>
+					!into.has(c) &&
+					d.generated !== undefined &&
+					canonicalEquals({ ...readThrough(d), name: "" }, { ...definition, name: "" })
+				const own = holds.get(column)
+				return own !== undefined && generates(column, own)
+					? column
+					: [...holds].find(([c, d]) => generates(c, d))?.[0]
 			}
 			const generates = (n: PlannedLawColumn): boolean =>
 				definitions.get(n.column)?.generated !== undefined
@@ -2301,14 +2284,14 @@ export const declaredWrites = (
 			})
 		)
 	}
+	const relations = target.theory.relations
+	const names = new AlikeNames(Object.keys(relations))
 	return declarations.writes.map((w): WrittenTable => {
-		const found = Object.entries(target.theory.relations).find(([name]) =>
-			declaredAlike(declared(name), w.relation)
-		)
-		if (found?.[1].kind !== "relation") {
+		const name = names.first(w.relation, (n) => relations[n]?.kind === "relation")
+		const relation = name === undefined ? undefined : relations[name]
+		if (name === undefined || relation?.kind !== "relation") {
 			return refuse({ kind: "relation", relation: w.relation })
 		}
-		const [name, relation] = found
 		return {
 			table: installation.names.relation(name),
 			columns: new Set(

@@ -136,9 +136,9 @@ export const declaredRenames = property.explore(renameSpace, {
 		},
 		{
 			file: "packages/engine/src/deploy/diff/declared.ts",
-			original: "\t\t\t\t\treturn restatedLawColumn(plan, laws, names, installation.laws)",
+			original: "\t\t\t\t\tconst was = restatedLawColumn(plan, laws, names, installation.laws)",
 			replacement:
-				"\t\t\t\t\treturn undefined && restatedLawColumn(plan, laws, names, installation.laws)",
+				"\t\t\t\t\tconst was = undefined && restatedLawColumn(plan, laws, names, installation.laws)",
 			why: "A declared rename restates no law column, so the family's law columns are dropped and drawn again; the rename's no-stored-byte oracle fails."
 		},
 		{

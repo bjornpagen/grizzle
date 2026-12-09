@@ -1060,15 +1060,28 @@ export const goneDesc = (gone: Gone, held: boolean): SchemaDesc => ({
 	bases: []
 })
 
-/** How the relation beside an anonymous canonical relation fares from the first draft to the second (`canonicalDesc`). */
-export type CanonicalOp = "kept" | "renamed" | "respelled" | "dropped"
+/** How the relation beside an anonymous canonical relation fares from the first draft to the second (`canonicalDesc`):
+ * kept, renamed, respelled alike or dropped, or kept and written by a data step (`--writes`) declared on it or on a
+ * relation the target does not declare. */
+export type CanonicalOp =
+	| "kept"
+	| "renamed"
+	| "respelled"
+	| "dropped"
+	| "written"
+	| "writtenUndeclared"
 
 export const canonicalOps: readonly [CanonicalOp, ...Array<CanonicalOp>] = [
 	"kept",
 	"renamed",
 	"respelled",
-	"dropped"
+	"dropped",
+	"written",
+	"writtenUndeclared"
 ]
+
+/** The relation a `writtenUndeclared` draft declares written, which neither draft declares. */
+export const canonicalUndeclared = "Absent"
 
 /** The relation's spellings: its first name, an alike spelling of it, and a name of its own a rename takes it to. */
 const canonicalGroup = nonEmpty(
@@ -1121,7 +1134,7 @@ export const canonicalSubject = (op: CanonicalOp, at: "start" | "target"): Subje
 	desc: canonicalDesc(
 		at === "start"
 			? canonicalFirst
-			: op === "kept"
+			: op === "kept" || op === "written" || op === "writtenUndeclared"
 				? canonicalFirst
 				: op === "renamed"
 					? canonicalRenamed
@@ -1150,6 +1163,18 @@ export const canonicalDeclarations = (op: CanonicalOp): Declarations => {
 			}
 		case "dropped":
 			return { writes: [], renames: [], drops: [from] }
+		case "written":
+		case "writtenUndeclared":
+			return {
+				writes: [
+					{
+						relation: op === "written" ? from.relation : parsedName(canonicalUndeclared),
+						fields: [parsedName("id")]
+					}
+				],
+				renames: [],
+				drops: []
+			}
 		case "kept":
 		case "respelled":
 			return { writes: [], renames: [], drops: [] }

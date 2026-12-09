@@ -386,9 +386,11 @@ export const alterationStatements = (
  *   slot that alters each table once (TableSlot), its subcommands in PostgreSQL's pass order (alterationPass), so
  *   PostgreSQL rewrites the table at most once for all of them: in its one phase 3 (tablecmds.c ATRewriteTables at
  *   5896, the rewrite at 5945-6069, fired once per table at 6022), which also checks every CHECK the statement adds
- *   (ATRewriteTable at 6252-6253); elsewhere, one as drafted. Then one DROP DEFAULT of each placeholder column it adds
- *   (sql/ast.ts addColumnPlaceholder), after the reviewer's optional UPDATE: only a table's one alteration in Structure
- *   adds one;
+ *   (ATRewriteTable at 6252-6253); elsewhere, one as drafted. Then at once, in the same slot, one DROP DEFAULT of
+ *   each placeholder column it adds (sql/ast.ts addColumnPlaceholder), whose DEFAULT ADD COLUMN already wrote into
+ *   every row: only a table's one alteration in Structure adds one. The reviewer's optional UPDATE of such a column
+ *   runs later, after SET CONSTRAINTS ALL IMMEDIATE among the data steps (structure.immediate, diff.ts
+ *   checkedAtOnce);
  * - `fill`: a table's fill of its set-aside fields (SetAside), in structure.fill, after every table's alteration: one
  *   UPDATE setting each set-aside column to the reviewer's value at its placeholder, under a marker each, the row aliased
  *   "t" and each old column still under its field's name, the last value free to be followed by the FROM and WHERE the

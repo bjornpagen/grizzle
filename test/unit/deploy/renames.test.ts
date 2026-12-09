@@ -37,6 +37,7 @@ import {
 	canonicalOps,
 	canonicalRenamed,
 	canonicalSubject,
+	canonicalUndeclared,
 	draft,
 	type Feature,
 	FEATURES,
@@ -203,9 +204,10 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 		kills: [
 			{
 				file: "packages/engine/src/deploy/diff/declared.ts",
-				original: "\t\t\t\tif (holds.has(column)) {\n\t\t\t\t\treturn column\n\t\t\t\t}\n",
-				replacement: "",
-				why: "A law column the previous snapshot holds under the target's own name is not that column, so the witness's guarded id, which no respelling renames, is set aside and dropped."
+				original:
+					"\t\t\t\t\treturn was !== undefined && holds.has(was) && !into.has(was) ? was : undefined\n",
+				replacement: "\t\t\t\t\treturn undefined\n",
+				why: "A drawn law column is not found as the previous column its statement, restated under the previous names, names, so the witness's guarded id, which no respelling renames, is set aside and dropped."
 			},
 			{
 				file: "packages/engine/src/deploy/diff/declared.ts",
@@ -351,10 +353,12 @@ export const declaredRenamesAndDropsDraftExactlyTheModelsIdentitiesForEveryPairO
 /**
  * A draft over a snapshot that records an anonymous canonical relation beside the declared names keeps, renames,
  * respells and drops its stored relations as one without it does: the canonical relation's name is its form's, no
- * declared name, so no declaration renames or drops it and no name is alike it (deploy/diff/declared.ts relationName),
- * where the draft read it as a declared name and stopped on an internal error (den's slice, `grizzle check` over its
- * first migration, its programs importing its queues). The box, exhausted: the relation beside it kept, renamed by a
- * declaration, respelled alike or dropped by one.
+ * declared name, so no declaration renames, drops or writes it and no name is alike it (deploy/diff/declared.ts
+ * AlikeNames), where the draft read it as a declared name and stopped on an internal error (den's slice, `grizzle check`
+ * over its first migration, its programs importing its queues; and a `--writes`, whose search for its relation visits
+ * the canonical one). The box, exhausted: the relation beside it kept, renamed by a declaration, respelled alike,
+ * dropped by one, or written by a data step declared on it or, refused as writesUndeclared, on a relation the target
+ * does not declare.
  */
 export const aDraftOverASnapshotRecordingAnAnonymousCanonicalRelationKeepsRenamesRespellsAndDropsItsRelationsAsDeclared =
 	property.exhaust(
@@ -382,6 +386,21 @@ export const aDraftOverASnapshotRecordingAnAnonymousCanonicalRelationKeepsRename
 						canonicalSubject(op, "target"),
 						canonicalDeclarations(op)
 					)
+					if (op === "writtenUndeclared") {
+						if (Result.isSuccess(drafted)) {
+							return assert.fail("a write of a relation the target does not declare is refused")
+						}
+						const { reason } = drafted.failure
+						assert.deepEqual(
+							reason._tag === "Misdeclared" ? reason.misdeclared : reason,
+							{
+								kind: "writesUndeclared",
+								written: { kind: "relation", relation: parsedName(canonicalUndeclared) }
+							},
+							"the refusal is writesUndeclared, naming the undeclared relation"
+						)
+						return c.note(op)
+					}
 					if (Result.isFailure(drafted)) {
 						return assert.fail(`the draft over it: ${drafted.failure.message}`)
 					}
@@ -411,6 +430,14 @@ export const aDraftOverASnapshotRecordingAnAnonymousCanonicalRelationKeepsRename
 					original: "\tisCanonicalName(name) ? undefined : declared(name)\n",
 					replacement: "\tdeclared(name)\n",
 					why: "A snapshot's anonymous canonical relation read as a declared name: every draft over a snapshot that records one stops on an internal error, den's `grizzle check` over its first migration among them."
+				},
+				{
+					file: "packages/engine/src/deploy/diff/declared.ts",
+					original:
+						'\t\tconst name = names.first(w.relation, (n) => relations[n]?.kind === "relation")\n',
+					replacement:
+						"\t\tconst name = Object.keys(relations).find((n) => declaredAlike(declared(n), w.relation))\n",
+					why: "A `--writes` searches the target's relations by reading every record name as a declared name: a draft whose target records an anonymous canonical relation, writing a relation it does not declare, stops on an internal error where it should be refused as writesUndeclared."
 				}
 			]
 		}
