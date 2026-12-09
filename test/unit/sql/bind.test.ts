@@ -35,10 +35,10 @@
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { boolean, element, finite, int, steeredAt } from "@bjornpagen/testing/gen"
-import { assertThat, setOf } from "@bjornpagen/testing/matcher"
+import { assertThat, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Record as Rec, String as Str } from "effect"
 import { nameKey } from "#compiler/sql/ast.ts"
 import { bindSelect } from "#compiler/sql/bind.ts"
 import { col, keyedSet, select, table, target } from "#compiler/sql/build.ts"
@@ -120,6 +120,10 @@ import {
 	placeholdersRead,
 	printedTwiceOf,
 	rangeAlone,
+	requestsOf,
+	scansOf,
+	type SeekTake,
+	seekTakes,
 	readsAsColumn,
 	readsColumn,
 	readsNoRow,
@@ -135,6 +139,12 @@ import {
 	tViewAlias,
 	twiceCaseGen,
 	viewedLevels,
+	type WalkCase,
+	walkCondition,
+	walkFilters,
+	walkParams,
+	walkReads,
+	walkStatement,
 	worldTAlias
 } from "#test/unit/sql/bind.fixtures.ts"
 
@@ -1091,8 +1101,8 @@ export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexR
 			kills: [
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\t\t\t? rangeSplit(shaping, excluded, written)\n",
-					replacement: "\t\t\t\t? undefined\n",
+					original: "\t\t\t\t\t\t? pointSplit(pointed.kept, pointed.column, excluded, written)\n",
+					replacement: "\t\t\t\t\t\t? undefined\n",
 					why: "One scan reads the range with the excluded points in its filter: its index condition binds b and its filter reads b again, each entry at a point read and discarded (Law 2), one seek where k + 1 stand."
 				},
 				{
@@ -1703,8 +1713,8 @@ export const aPointTheRangesLiteralBoundHoldsOutSplitsNothing = property.exhaust
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t\t\t\t\toutside: outsideRange(p.value, shaping.conjuncts, written, shaping.key.column)\n",
-				replacement: "\t\t\t\t\t\toutside: false\n",
+					"\t\t\t\t\t\t\toutside: outsideRange(p.value, pointed.bounds, written, pointed.column)\n",
+				replacement: "\t\t\t\t\t\t\toutside: false\n",
 				why: "A point the range's literal bounds already hold out splits the read as one inside it does: `b > 100 AND b <> 0` is two seeks, one of them below 0, which no row reaches."
 			},
 			{
@@ -2647,6 +2657,185 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 					original: '\tnot({ kind: "isTrue", expr: conjunction(arm) ?? lit.bool(true) })\n',
 					replacement: "\tnot(conjunction(arm) ?? lit.bool(true))\n",
 					why: "A later arm excludes the arms before it by their NOT: T read at b = $1 OR e > $3 reads a row of b NULL and e = 1, at $3 = 0, in no seek, its first arm NULL there and the NOT of it NULL, where the OR holds it by its second arm."
+				}
+			]
+		}
+	)
+
+/** Each filter of the take (bind.fixtures.ts WalkFilter), as a situation. */
+const walkSituation = {
+	none: "a take walked whole, no condition its filter",
+	held: "a take walked through the partial index of its filter",
+	unheld: "a walk no condition bounds beside its filter, T read whole",
+	exists: "a walk no condition bounds beside an EXISTS, T read whole",
+	started: "a take walked from its bound beside its filter",
+	paged: "a page walked from its seek beside its filter",
+	keyed: "a take walked at its equality beside its filter",
+	point: "a walk split around a point, each seek taking its rows",
+	points: "a walk split around two points, each seek taking its rows",
+	bounded: "a walk from its bound split around a point, each seek taking its rows",
+	beside: "a walk split around a point beside a filter, each seek reading it",
+	arms: "a walk read by the arms of its OR, each seek taking its rows",
+	distinct: "a DISTINCT level's range split around a point, no seek taking"
+} as const
+
+/**
+ * A take whose walk its level's conditions filter reads its entries through no filter where a split takes them, and in
+ * no order where no condition bounds the walk (sql/bind.ts Binder tableEntry, `reach`, pointedOf, besideArms, seekTake,
+ * unboundedWalk, `#walkFilter`): over T taken in b's order, `ORDER BY b, a LIMIT $9`, `OFFSET $8` or none (bind.fixtures.ts
+ * WalkFilter), a walk at `e = $1` around the points its level excludes b at, from a bound of b or none, beside another
+ * filter or none, and one by the arms of an OR, is the UNION ALL of seeks, each its own ORDER BY b, a and LIMIT `$9`,
+ * `$9 + $8` past the OFFSET, every condition of the read its own; a DISTINCT level's split takes none, its level's
+ * DISTINCT reading every row; a walk no condition bounds beside a filter its scan reads of each entry, `e <> $1` or S's
+ * EXISTS, gives way to T read whole; and a walk of no filter, of a filter its partial index holds, from a bound of b, a
+ * page's seek, or at an equality, beside a filter, walks, one read. T's scans and requests are each case's
+ * (bind.fixtures.ts walkReads), and a row of T, each of b, d, e and f 0, 1 or NULL and each placeholder 0, 1 or 2, is
+ * in exactly one seek of a split where the level's condition holds it, and in none else.
+ *
+ * The box is exhausted: its 26 cases.
+ */
+export const aFilteredTakeWalksEachSeekToItsRowsAndReadsInNoOrderWhereNothingBoundsItsWalk =
+	property.exhaust(
+		finite((source): WalkCase => ({
+			filter: source.draw(element(walkFilters)),
+			offset: source.draw(element([false, true]))
+		})),
+		{
+			needs: {},
+			situations: [
+				...Rec.values(walkSituation),
+				"a take past an OFFSET, each seek taking the rows the OFFSET passes"
+			],
+			check:
+				(
+					_,
+					c: Case<
+						| (typeof walkSituation)[keyof typeof walkSituation]
+						| "a take past an OFFSET, each seek taking the rows the OFFSET passes"
+					>
+				) =>
+				(drawn) =>
+					Effect.sync(() => {
+						const read = walkReads[drawn.filter]
+						c.note(walkSituation[drawn.filter])
+						if (drawn.offset && read.takes) {
+							c.note("a take past an OFFSET, each seek taking the rows the OFFSET passes")
+						}
+						const bound = bindSelect(walkStatement(drawn), new AdviceScope(), catalog)
+						const printed = printStatement(bound.statement)
+						assertThat(scansOf(bound.plan), multisetOf(read.scans), `the take's scans\n${printed}`)
+						assertThat(
+							requestsOf(bound.plan),
+							multisetOf(read.requests),
+							`the take's index requests\n${printed}`
+						)
+						const seeks = seeksOf(bound.statement)
+						assert.equal(seeks.length, read.seeks, `the read's seeks\n${printed}`)
+						const taken: SeekTake = read.takes
+							? {
+									orderBy: ["b", "a"],
+									limit: drawn.offset ? "$9::bigint + $8::bigint" : "$9::bigint"
+								}
+							: { orderBy: [], limit: undefined }
+						assert.deepEqual(
+							seekTakes(bound.statement),
+							read.seeks === 1 ? [] : Array.from({ length: read.seeks }, () => taken),
+							`what each seek takes of its own\n${printed}`
+						)
+						const condition = walkCondition(drawn.filter)
+						if (read.seeks === 1 || condition === undefined) {
+							return
+						}
+						for (const row of armRows) {
+							for (const params of walkParams) {
+								const held = Arr.filter(seeks, (seek) =>
+									Arr.every(seek, (x) => armHeld(x, row, params) === true)
+								).length
+								assert.equal(
+									held,
+									armHeld(condition, row, params) === true ? 1 : 0,
+									`${Formatter.format(row)} under ${Arr.join(Arr.map(params, String), ", ")}: in ${String(held)} seeks\n${printed}`
+								)
+							}
+						}
+					}),
+			oracle: {
+				kind: "specification",
+				name: "each take's read as its filter shapes its walk, each row of a split in one seek"
+			},
+			box: "T taken in b's order with and without an OFFSET, filtered by nothing, a condition its partial index holds, one none holds, an EXISTS, a bound or a page's seek beside a filter, an equality beside one, an equality and one or two excluded points, from a bound, beside a filter, an OR, and a DISTINCT level's excluded point",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\t\t\t\t\t\t\t\ttake: seekTake(folded, limit.expr, stated.offset)\n",
+					replacement: "\t\t\t\t\t\t\t\ttake: undefined\n",
+					why: "No seek takes its own rows: the seeks state no ORDER BY and no LIMIT, each a read of every row of its part, which the level then sorts to take $9 of them."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: '\t\t\t: binary("+", limit, offset)\n',
+					replacement: "\t\t\t: limit\n",
+					why: "Each seek takes $9 rows, not the $9 + $8 its level reads past its OFFSET: where one seek holds the level's first $9 + $8 rows, the level skips $8 of its $9 and returns $9 - $8 of them or none, short of the rows the seek's later entries hold."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						"\t\t\t\ttaking === undefined ? [] : stated.flat().filter((c) => freeQualifiersOf(c).has(written))\n",
+					replacement: "\t\t\t\t[]\n",
+					why: "A filter of the read stays its level's, above the seeks: each seek takes its first $9 rows before `d = $3` rejects some, the take short of rows that its seeks' later entries hold."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						"\t\t\tif (column === undefined || access.eq.some((b) => b.column === column)) {\n",
+					replacement: "\t\t\tif (true) {\n",
+					why: "No walk is split around its points: the walk at `e = $1` reads b in its filter at each entry, `b <> $2`, and passes every entry at the point before $9 rows are out."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\t\t\t\tarms: (c) => exprFacts(c).columns.some((x) => x.table === written),\n",
+					replacement: "\t\t\t\tarms: () => false,\n",
+					why: "A walk's OR stays its filter: the walk at `e = $1` tests `b = $2 OR f = $3` at each entry and passes every entry the OR rejects before $9 rows are out."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						"\t\t\tthis.#walkFilter(table, written, pools.flat(), stated.flat(), classes, enclosing)\n",
+					replacement: "\t\t\tfalse\n",
+					why: "A walk no condition bounds is kept beside its filter: T walked whole through (b, a) at `e <> $1` reads every entry the filter rejects before $9 rows are out, as many as the index holds."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						"\t\tconst held = this.#planning() ? rowConjuncts(table, written, stated, classes()) : []\n",
+					replacement: "\t\tconst held: ReadonlyArray<Expr> = []\n",
+					why: "A condition its partial index holds is read as a filter: the walk through the partial index of `e > a`, which reaches only the rows it admits, gives way to T read whole."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\twalkBounds(table, written, access, conjuncts, fixed).length === 0\n",
+					replacement: "\ttrue\n",
+					why: "A walk from a bound gives way beside its filter: the take from `b > $2` and the page from its seek read T whole and sort every row, where the walk stops once $9 rows are out."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\taccess.eq.length === 0 &&\n",
+					replacement: "\ttrue &&\n",
+					why: "A walk at an equality gives way beside its filter: the take at `e = $1` beside `d = $3` reads every row at e and sorts them, where its walk stops once $9 rows are out."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						'\t\t\treturn c.op !== "=" && c.op !== "<>" && (bounds(left, right) || bounds(right, left))\n',
+					replacement: "\t\t\treturn false\n",
+					why: "A page's seek bounds no walk: the page from `(b, a) > ($2, $3)` beside `e <> $1` reads T whole and sorts every row."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: '\t\treturn r?.key.term === "column" && bounds(r.keyed, r.value)\n',
+					replacement: "\t\treturn false\n",
+					why: "A bound of the walk's boundary bounds no walk: the take from `b > $2` beside `e <> $1` reads T whole and sorts every row."
 				}
 			]
 		}

@@ -453,8 +453,8 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t\t? this.#armed(table, written, stated, enclosingIn(here), shaping)\n",
-				replacement: "\t\t\t\t\t? undefined\n",
+				original: "\t\t\t\t\t\t: this.#armed(table, written, stated, enclosingIn(here), shaping)\n",
+				replacement: "\t\t\t\t\t\t: undefined\n",
 				why: "An OR is never read by its arms: Rel0x0 read at `r.or([r.eq(v0, 0), r.eq(v3, 0d)])` is a Seq Scan of 128 pages, past its 6 (the kept case of the OR of two equalities)."
 			},
 			{
@@ -477,8 +477,8 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t? rangeSplit(shaping, excluded, written)\n",
-				replacement: "\t\t\t\t? undefined\n",
+				original: "\t\t\t\t\t\t? pointSplit(pointed.kept, pointed.column, excluded, written)\n",
+				replacement: "\t\t\t\t\t\t? undefined\n",
 				why: "A read excluding a point of its range is one scan, the `<>` in its filter: DateSubtract's B1, bound by its range in the index condition, is read again in the filter (Law 2), each entry at the point read and discarded."
 			},
 			{

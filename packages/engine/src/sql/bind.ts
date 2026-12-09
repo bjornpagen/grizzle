@@ -127,6 +127,7 @@ import {
 	type With
 } from "#compiler/sql/ast.ts"
 import {
+	accessed,
 	amongCondition,
 	and,
 	asc,
@@ -2126,6 +2127,50 @@ interface OrderIntent {
 	 * PostgreSQL holds to its targets (42P10).
 	 */
 	readonly leads: boolean
+	/** The count each seek of the read's split takes where the level's rows are the read's alone (`seekTake`). */
+	readonly take: Expr | undefined
+}
+
+/**
+ * The count each seek of a level's split read takes (OrderIntent `take`, Binder `tableEntry`): the level's LIMIT
+ * `limit` past its OFFSET `offset`, a fence alone none (`fenceOnly`), where the level `c` orders one read's rows alone,
+ * a simple core (sql/pull-up.ts simpleCore: no DISTINCT, grouping, aggregate, window or set-returning target) of one
+ * entry and no membership among its items. The first k rows of a UNION ALL of disjoint seeks in an order lie among
+ * the first k of each seek in that order (lower/shapes/union armBoundedUnion's argument), so each seek may take them
+ * itself, an index walk that stops once k rows are out. None for any other level, whose rows its other entries or its
+ * own clauses make past the read's.
+ */
+const seekTake = (c: SelectCore, limit: Expr, offset: Expr | undefined): Expr | undefined =>
+	simpleCore(operandSelect(c)) !== undefined &&
+	entriesOf(c.from).length === 1 &&
+	c.among.length === 0
+		? offset === undefined || fenceOnly(offset)
+			? limit
+			: binary("+", limit, offset)
+		: undefined
+
+/**
+ * Whether each seek of a split read states its level's order item `item` as its own (Binder `tableEntry`, `taking`):
+ * no literal, which an ORDER BY reads as a target's place, each seek's targets its own; at its own level no unqualified
+ * column, a target's name, no call over rows (an aggregate or a window call) and no set-returning call; no VOLATILE
+ * call, each evaluation of which may differ, so each seek orders its rows as its level does; and reading, outside its
+ * sublinks' own items, only the relations `own` holds, the read's and its enclosing levels' (`fixedBy`).
+ */
+const seekOrders = (item: OrderItem, own: (a: string) => boolean): boolean => {
+	if (item.expr.kind === "literal" || volatile(item.expr)) {
+		return false
+	}
+	const unordered: Array<Expr> = []
+	visitLevelExpr(item.expr, (x) => {
+		if (
+			(x.kind === "column" && x.table === undefined) ||
+			overRowsOf(x) !== undefined ||
+			returnsSet(x)
+		) {
+			unordered.push(x)
+		}
+	})
+	return unordered.length === 0 && fixedBy(own)(item.expr)
 }
 
 /**
@@ -2389,18 +2434,18 @@ const pointGaps = (
 }
 
 /**
- * A range read split around the points `excluded` its level excludes its key's column at (Split, Binder `tableEntry`):
- * a seek of each gap between them (`pointGaps`), each beside the range's equalities and its own bounds, which the split
- * takes from its level with the points' `<>`s.
+ * A read of `written` split around the points `excluded` its level excludes its column `column` at (Split, Binder
+ * `tableEntry`): a seek of each gap between them (`pointGaps`), each beside the conjuncts `kept` its index condition
+ * holds and its own bounds, which the split takes from its level with the points' `<>`s.
  */
-const rangeSplit = (
-	range: Extract<OneAccess, { readonly kind: "range" }>,
+const pointSplit = (
+	kept: ReadonlyArray<Expr>,
+	column: string,
 	excluded: NonEmptyReadonlyArray<Point>,
 	written: string
 ): Split => {
-	const kept = [...range.eq.map((b) => b.conjunct), ...range.conjuncts]
 	const gaps = pointGaps(
-		col(written, range.key.column),
+		col(written, column),
 		ascendingPoints(
 			mapNonEmpty(excluded, (p) => p.value),
 			`${written}_points`
@@ -2409,9 +2454,115 @@ const rangeSplit = (
 	return {
 		taken: [...kept, ...excluded.map((p) => p.conjunct)],
 		seeks: mapNonEmpty(gaps, (bounds) => [...kept, ...bounds]),
-		column: range.key.column
+		column
 	}
 }
+
+/**
+ * The boundary column of a walk (OneAccess `ordered`): the first of its order past its leading ones, which a range of
+ * its read bounds where the walk starts (`walksFrom`); none where its order is its leading columns alone.
+ */
+const boundaryOf = (walk: Extract<OneAccess, { readonly kind: "ordered" }>): string | undefined =>
+	walk.order[walk.leading.length]?.column
+
+/**
+ * The conjuncts of `conjuncts` that bound where a walk (OneAccess `ordered`) of `table`, read under `written`, starts:
+ * each an order comparison of its boundary column (`boundaryOf`) and a value its level fixes (`fixed`), alone
+ * (`rangeSideOf`, whatever values the column holds) or leading a row comparison (a page's seek,
+ * lower/shapes/page/seek.ts rangePredicate), which its index condition reads.
+ */
+const walkBounds = (
+	table: BindTable,
+	written: string,
+	walk: Extract<OneAccess, { readonly kind: "ordered" }>,
+	conjuncts: ReadonlyArray<Expr>,
+	fixed: (e: Expr) => boolean
+): ReadonlyArray<Expr> => {
+	const boundary = boundaryOf(walk)
+	const bounds = (side: Expr, value: Expr): boolean => {
+		const ref = columnOf(side)
+		return ref?.table === written && ref.column === boundary && fixed(value)
+	}
+	return conjuncts.filter((c) => {
+		if (c.kind === "rowCompare") {
+			const [[left, right]] = c.pairs
+			return c.op !== "=" && c.op !== "<>" && (bounds(left, right) || bounds(right, left))
+		}
+		const r = rangeSideOf(c, written, table)
+		return r?.key.term === "column" && bounds(r.keyed, r.value)
+	})
+}
+
+/**
+ * The column of a read whose points its level excludes split it into seeks (Binder `tableEntry`, `pointSplit`), the
+ * bounds its index condition reads the column by (`bounds`), which hold some points out (`outsideRange`), and the
+ * conjuncts each seek keeps beside its gap's bounds (`kept`).
+ */
+interface Pointed {
+	readonly column: string
+	readonly bounds: ReadonlyArray<Expr>
+	readonly kept: ReadonlyArray<Expr>
+}
+
+/**
+ * The column a read of `table` under `written` reaching its rows by `access` is split at (Pointed): a range's key
+ * column, its bounds the range's, each seek beside its equalities and them; a walk's boundary column (`boundaryOf`)
+ * where no equality or membership of the walk binds it, its bounds those of where the walk starts among `conjuncts`
+ * (`walkBounds`), each seek beside its equalities and them, from its gap's bound on (`walksFrom`). Walked whole, the
+ * scan reads each entry at a point and its filter discards it, as many as the index holds at the point before k rows
+ * are out, past the 2 × (h + k) pages a take's walk is held to (test/pg/physical/page-law.ts); each gap's walk discards
+ * none. None for a suffix key's range, whose column no point is of, and any other access.
+ */
+const pointedOf = (
+	table: BindTable,
+	written: string,
+	access: OneAccess,
+	conjuncts: ReadonlyArray<Expr>,
+	fixed: (e: Expr) => boolean
+): Pointed | undefined => {
+	switch (access.kind) {
+		case "range":
+			return access.key.term === "column"
+				? {
+						column: access.key.column,
+						bounds: access.conjuncts,
+						kept: [...access.eq.map((b) => b.conjunct), ...access.conjuncts]
+					}
+				: undefined
+		case "ordered": {
+			const column = boundaryOf(access)
+			if (column === undefined || access.eq.some((b) => b.column === column)) {
+				return undefined
+			}
+			const bounds = walkBounds(table, written, access, conjuncts, fixed)
+			return { column, bounds, kept: [...access.eq.map((b) => b.conjunct), ...bounds] }
+		}
+		case "whole":
+		case "seek":
+		case "row":
+		case "nearest":
+		case "allen":
+		case "network":
+		case "search":
+			return undefined
+	}
+}
+
+/**
+ * Whether `access` is a walk (OneAccess `ordered`) that no condition of its read `conjuncts` bounds, read in `table`
+ * under `written`: no equality or membership it binds, and no bound of where it starts (`walkBounds`). Such a walk
+ * starts at its index's first entry, its index condition none, and reads every entry it passes before k rows are out.
+ */
+const unboundedWalk = (
+	table: BindTable,
+	written: string,
+	access: OneAccess,
+	conjuncts: ReadonlyArray<Expr>,
+	fixed: (e: Expr) => boolean
+): boolean =>
+	access.kind === "ordered" &&
+	access.eq.length === 0 &&
+	walkBounds(table, written, access, conjuncts, fixed).length === 0
 
 /**
  * How a stored read reaches its rows, classified (Binder `#classified`): through one index, the equalities it binds
@@ -2476,9 +2627,9 @@ type Served = Exclude<OneAccess, { readonly kind: "whole" }>
 /**
  * A read split into seeks (Binder `tableEntry`), their UNION ALL its rows, each seek a read of the table as a source of
  * its own: the conjuncts of its level the seeks state in its place (`taken`), the conditions of each seek (`seeks`),
- * and a column every seek reads, delivered where the statement names none of the read's (`column`). A range split
- * around the points its level excludes (`excludedPoints`), a seek of each gap between them; or an OR read by its arms
- * (Binder `#armed`), a seek of each arm.
+ * and a column every seek reads, delivered where the statement names none of the read's (`column`). A range or a walk
+ * split around the points its level excludes its column at (`pointedOf`, `excludedPoints`), a seek of each gap between
+ * them (`pointSplit`); or an OR read by its arms (Binder `#armed`), a seek of each arm.
  */
 interface Split {
 	readonly taken: ReadonlyArray<Expr>
@@ -2765,8 +2916,10 @@ const accessConjuncts = (access: OneAccess): ReadonlyArray<Expr> => {
  * and the conjuncts each arm's seek states beside the arm's own: a whole read's every OR, a filter of each row it
  * reaches, none beside; a range's ORs that read a column its index condition binds (IndexSearch `bound`), which its scan
  * would read again in a filter at each entry its condition finds (Law 2), its index's conditions beside each arm
- * (`accessConjuncts`), so each seek reads the column once, by the range and its arm; none of any other access, whose
- * OR stays a filter.
+ * (`accessConjuncts`), so each seek reads the column once, by the range and its arm; a walk's ORs that read the read, a
+ * filter of each entry the walk passes, which reads every entry the OR rejects before k rows are out, past the
+ * 2 × (h + k) pages a take's walk is held to (test/pg/physical/page-law.ts), its equalities beside each arm; none of
+ * any other access, whose OR stays a filter.
  */
 const besideArms = (
 	table: BindTable,
@@ -2783,9 +2936,13 @@ const besideArms = (
 				conjuncts: accessConjuncts(access)
 			}
 		}
+		case "ordered":
+			return {
+				arms: (c) => exprFacts(c).columns.some((x) => x.table === written),
+				conjuncts: accessConjuncts(access)
+			}
 		case "seek":
 		case "row":
-		case "ordered":
 		case "nearest":
 		case "allen":
 		case "network":
@@ -5823,7 +5980,12 @@ class Binder {
 					env,
 					name,
 					limit?.kind === "access"
-						? { tag: limit.access, orderBy, leads: folded.distinct === false }
+						? {
+								tag: limit.access,
+								orderBy,
+								leads: folded.distinct === false,
+								take: seekTake(folded, limit.expr, stated.offset)
+							}
 						: undefined
 				)
 				const under = tailUnder(bound.env)
@@ -6654,57 +6816,101 @@ class Binder {
 			)
 		}
 		const self = this.#declared(here, written, alias, here.depth, place, undefined)
-		const access: OneAccess =
-			table === undefined
-				? { kind: "whole" }
-				: this.#classified(table, written, pools, bindings, enclosingIn(here), order)
 		/**
-		 * The access the read's own conjuncts give it, the restrictions a world view's reader puts on it aside: what
-		 * shapes the read, a split into seeks or none, as its installation bound it, so a restriction changes the access
-		 * path of the read the installed text holds and never its levels (Binder `#world`, the minted names).
-		 */
-		const shaping: OneAccess =
-			table === undefined || !isNonEmpty(restricted)
-				? access
-				: this.#classified(table, written, stated, owned, enclosingIn(here), order)
-		/**
-		 * The points of a range's column (`excludedPoints`), each the range holds out (`outsideRange`) taken, its `<>`
-		 * implied by the range's bounds, the others the points the range is split around.
-		 */
-		const points =
-			shaping.kind === "range" && shaping.key.term === "column"
-				? excludedPoints(stated.flat(), written, shaping.key.column, fixed).map((p) => ({
-						...p,
-						outside: outsideRange(p.value, shaping.conjuncts, written, shaping.key.column)
-					}))
-				: []
-		for (const p of points.filter((q) => q.outside)) {
-			take(p.conjunct, ...foldedText(true, p.conjunct))
-		}
-		const excluded = points.filter((p) => !p.outside)
-		/**
-		 * The read split into seeks (Split), as its own conjuncts shape it, each seek through one index, its index
-		 * condition that index's alone:
-		 * - a range around the points its level's conjuncts also exclude, `<>` a value the level fixes (`rangeSplit`): the
-		 *   column's values the read reaches are the range minus the points, k points k + 1 disjoint ranges, each one seek
-		 *   of the index the range asks, its equalities, the range and its own bounds its index condition alone (a float's
-		 *   range split around 0 is `k < 0` beside `k > 0`, excluding -0 as `k <> 0` does, since -0 = 0); the excluded
-		 *   points no filter of any scan reads, where one scan read the column in its index condition and again in its
-		 *   filter, each entry at a point read and discarded (Law 2);
-		 * - a read no one index serves, or a range beside an OR that reads a column it binds, of an OR of its conditions
-		 *   each of whose arms one index holds whole beside the range (`#armed`), a seek of each arm beside the arms before
-		 *   it excluded.
+		 * How the read reaches its rows under `intent`, the index order its level's LIMIT states of it, if any: its access
+		 * (`#classified`); the access its own conjuncts give it, the restrictions a world view's reader puts on it aside,
+		 * what shapes the read, a split into seeks or none, as its installation bound it, so a restriction changes the
+		 * access path of the read the installed text holds and never its levels (Binder `#world`, the minted names); the
+		 * points of the column its access is split at (`pointedOf`, `excludedPoints`), each its bounds hold out
+		 * (`outsideRange`) a `<>` they imply, the others the points the read is split around; and the read split into
+		 * seeks (Split), as its own conjuncts shape it, each seek through one index, its index condition that index's
+		 * alone:
+		 * - a range or a walk around the points its level's conjuncts also exclude its column at, `<>` a value the level
+		 *   fixes (`pointSplit`): the column's values the read reaches are its bounds' minus the points, k points k + 1
+		 *   disjoint ranges, each one seek of the index the read asks, its equalities, its bounds and its gap's its index
+		 *   condition alone (a float's range split around 0 is `k < 0` beside `k > 0`, excluding -0 as `k <> 0` does,
+		 *   since -0 = 0), each gap's walk starting at its gap's bound; the excluded points no filter of any scan reads,
+		 *   where one scan read the column in its index condition and again in its filter, or one walk passed each entry
+		 *   at a point, each read and discarded (Law 2);
+		 * - a read no one index serves, a range beside an OR that reads a column it binds, or a walk beside an OR that
+		 *   reads the read, of an OR of its conditions each of whose arms one index holds whole beside the range or the
+		 *   walk's equalities (`#armed`), a seek of each arm beside the arms before it excluded.
 		 * The read is the UNION ALL of the seeks, a derived table under the read's alias, every column the statement names
 		 * of it its own, PostgreSQL's append relation of them at the read's level.
 		 */
-		const split: Split | undefined =
-			shaping.kind === "range" && isNonEmpty(excluded)
-				? rangeSplit(shaping, excluded, written)
-				: table !== undefined
-					? this.#armed(table, written, stated, enclosingIn(here), shaping)
-					: undefined
+		const reach = (intent: OrderIntent | undefined) => {
+			const access: OneAccess =
+				table === undefined
+					? { kind: "whole" }
+					: this.#classified(table, written, pools, bindings, enclosingIn(here), intent)
+			const shaping: OneAccess =
+				table === undefined || !isNonEmpty(restricted)
+					? access
+					: this.#classified(table, written, stated, owned, enclosingIn(here), intent)
+			const pointed =
+				table === undefined ? undefined : pointedOf(table, written, shaping, stated.flat(), fixed)
+			const points =
+				pointed === undefined
+					? []
+					: excludedPoints(stated.flat(), written, pointed.column, fixed).map((p) => ({
+							...p,
+							outside: outsideRange(p.value, pointed.bounds, written, pointed.column)
+						}))
+			const excluded = points.filter((p) => !p.outside)
+			const split: Split | undefined =
+				table === undefined
+					? undefined
+					: pointed !== undefined && isNonEmpty(excluded)
+						? pointSplit(pointed.kept, pointed.column, excluded, written)
+						: this.#armed(table, written, stated, enclosingIn(here), shaping)
+			return { access, points, split }
+		}
+		/**
+		 * The read as its level's index order reaches it (`reach`), but where that is a walk no condition of its read
+		 * bounds (`unboundedWalk`), which no split takes, beside a condition its scan reads as a filter of each entry
+		 * (`#walkFilter`): such a walk reads every entry the filter rejects before k rows are out, as many as its index
+		 * holds, where the page law holds the take's walk to the rows it returns, 2 × (h + k) pages, and a walk filtered
+		 * by a SubPlan alone (an existence test of another relation) to those rows too, since a Limit stops it
+		 * (test/pg/physical/page-law.ts ownKey); so the walk is refused, and the read is reached as no order shapes it, its
+		 * rows sorted above it. Read whole, the scan reads at most the heap's pages, the bound of a scan asked every row,
+		 * where its filter tests each row against another relation alone; through its partial index (`predicate`), every
+		 * row it admits and no other; split, each seek through its index (TAKE-WALK-OTHER-BOUNDS in docs/open-work.md). A
+		 * walk its conditions bound keeps its filter: read in no order, the range they bound reads each entry the filter
+		 * rejects as well, and sorts every row it keeps, where the walk stops once k rows are out; a page's seek walks.
+		 */
+		const ordered = reach(order)
+		const { access, points, split } =
+			table !== undefined &&
+			ordered.split === undefined &&
+			unboundedWalk(table, written, ordered.access, pools.flat(), fixed) &&
+			this.#walkFilter(table, written, pools.flat(), stated.flat(), classes, enclosing)
+				? reach(undefined)
+				: ordered
+		for (const p of points.filter((q) => q.outside)) {
+			take(p.conjunct, ...foldedText(true, p.conjunct))
+		}
 		if (split !== undefined) {
 			for (const c of split.taken) {
+				take(c)
+			}
+			/**
+			 * The take each seek states where its level orders this read's rows alone (OrderIntent `take`, `seekTake`), no
+			 * world view's reader restricting the read, and its ORDER BY reads the read and values its level fixes alone
+			 * (`seekOrders`): each seek is its own ORDER BY and LIMIT of its own (sql/ast.ts AccessTag), every condition of
+			 * the read its own beside the split's, none left above the seeks, so each seek's first k rows are those of its
+			 * part of the read and its walk stops once they are out, and the level's take merges them (PostgreSQL's Merge
+			 * Append of the seeks' Limits). None else: the seeks read every row of their parts, which the level sorts.
+			 */
+			const ownRead = (a: string): boolean => a === written || enclosing(a)
+			const taking =
+				order?.take !== undefined &&
+				!isNonEmpty(restricted) &&
+				order.orderBy.every((item) => seekOrders(item, ownRead))
+					? { tag: order.tag, orderBy: order.orderBy, limit: order.take }
+					: undefined
+			const rest =
+				taking === undefined ? [] : stated.flat().filter((c) => freeQualifiersOf(c).has(written))
+			for (const c of rest) {
 				take(c)
 			}
 			const delivered = isNonEmpty(delivers) ? delivers : [split.column]
@@ -6715,8 +6921,16 @@ class Binder {
 			 * wrapper, fenced (`armed`), which PostgreSQL pushes no qual past, so a world view reader's restriction is a
 			 * filter above the seeks, never a condition of their reads.
 			 */
-			const seek = (conditions: ReadonlyArray<Expr>) =>
-				core(targets, [{ ...source }], conjunction(conditions))
+			const seek = (conditions: ReadonlyArray<Expr>): SetOperand => {
+				const read = core(targets, [{ ...source }], conjunction([...conditions, ...rest]))
+				return taking === undefined
+					? read
+					: {
+							...operandSelect(read),
+							orderBy: taking.orderBy,
+							limit: accessed(taking.tag, taking.limit)
+						}
+			}
 			const seeks: Extract<FromSource, { readonly kind: "derived" }> = {
 				kind: "derived",
 				query: operandSelect(operandUnionAll(mapNonEmpty(split.seeks, seek))),
@@ -6956,6 +7170,32 @@ class Binder {
 			method: "set",
 			appended: []
 		}
+	}
+
+	/**
+	 * Whether a walk of `table`, written `written`, reads a conjunct of `conjuncts` as a filter of each entry it passes
+	 * (Binder `tableEntry`): a conjunct of the read and values its level fixes alone, those of the relations `enclosing`
+	 * holds, that no partial index of the read's predicate holds (`rowConjuncts` of its own conjuncts `stated`, where the
+	 * binding asks one, `#planning`). A SubPlan's (an EXISTS, Binder `#renamerUnder` `existing`) tests each row against
+	 * another relation's rows, read and discarded alike. A NOT EXISTS is read as one: PostgreSQL makes an anti join of
+	 * some, the walk that join's outer input, each row it passes one it returns, but its query as bound decides which
+	 * (`#anti`), after the read, so the walk gives way to a read the page law holds whatever joins it.
+	 */
+	#walkFilter(
+		table: BindTable,
+		written: string,
+		conjuncts: ReadonlyArray<Expr>,
+		stated: ReadonlyArray<Expr>,
+		classes: () => LevelClasses,
+		enclosing: (a: string) => boolean
+	): boolean {
+		const held = this.#planning() ? rowConjuncts(table, written, stated, classes()) : []
+		return conjuncts.some(
+			(c) =>
+				freeQualifiersOf(c).has(written) &&
+				[...freeQualifiersOf(c)].every((a) => a === written || enclosing(a)) &&
+				!held.includes(c)
+		)
 	}
 
 	/**

@@ -45,6 +45,7 @@ import {
 	cteRef,
 	cteRefAs,
 	derived,
+	distinctCore,
 	eq,
 	exists,
 	exprText,
@@ -59,6 +60,7 @@ import {
 	objectName,
 	operandSelect,
 	or,
+	orderedLimit,
 	param,
 	provedCore,
 	sameTypeRef,
@@ -73,10 +75,10 @@ import {
 	windowOf
 } from "#compiler/sql/build.ts"
 import { wholeViewAlias } from "#compiler/sql/naming.ts"
-import type { JoinedMember, JoinMember, PlanItem, ReadPlan } from "#compiler/sql/plan.ts"
-import { levelItems, scannedItems } from "#compiler/sql/plan.ts"
+import type { JoinedMember, JoinMember, PlanItem, PlanLevel, ReadPlan } from "#compiler/sql/plan.ts"
+import { levelItems, planRequests, scannedItems } from "#compiler/sql/plan.ts"
 import { printExpr } from "#compiler/sql/print.ts"
-import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
+import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 import { holdsPlaceholder, identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes, vectorTypes } from "#compiler/sql/type-schemas.ts"
 import { has, shapeOf } from "#test/support/kernel/shape.ts"
@@ -1705,10 +1707,11 @@ const comparisons: Readonly<Partial<Record<string, (l: number, r: number) => boo
 /**
  * What a condition of a seek of T states of `row` under the placeholders `params` ($n the n-th, from $1, NULL where
  * `undefined`), in SQL's three values, its NULL `undefined`: T's columns, placeholders, Boolean and integer literals,
- * casts, the comparison operators, AND, OR, NOT, IS TRUE, a searched CASE and NULLIF, the forms `armedCondition`'s arms
- * take, each later arm's exclusion of the arms before it (sql/bind.ts excludedArm), and `fixedStatement`'s conditions,
- * each as written or read at a bound value (sql/bind.ts Binder `#fixedLevel`), a binding among them gated at its points
- * (sql/bind.ts gatedBinding).
+ * casts, the comparison operators, AND, OR, NOT, IS TRUE, a searched CASE and NULLIF, LEAST and GREATEST of the
+ * arguments not NULL, NULL where every one is, the forms `armedCondition`'s arms take, each later arm's exclusion of the
+ * arms before it (sql/bind.ts excludedArm), `fixedStatement`'s conditions, each as written or read at a bound value
+ * (sql/bind.ts Binder `#fixedLevel`), a binding among them gated at its points (sql/bind.ts gatedBinding), and the
+ * gaps of a walk split around its points (`walkStatement`, sql/bind.ts pointGaps).
  */
 export const armHeld = (
 	e: Expr,
@@ -1759,6 +1762,14 @@ export const armHeld = (
 	}
 	if (e.kind === "isTrue") {
 		return value(e.expr) === true
+	}
+	if (e.kind === "least" || e.kind === "greatest") {
+		const values = Arr.filter(Arr.map(e.args, value), (v) => typeof v === "number")
+		return Arr.isReadonlyArrayNonEmpty(values)
+			? e.kind === "least"
+				? Arr.min(values, Order.Number)
+				: Arr.max(values, Order.Number)
+			: undefined
 	}
 	if (e.kind !== "binary") {
 		throw new Error(`no ${e.kind} in a seek of T`)
@@ -2872,6 +2883,292 @@ export const armParams: ReadonlyArray<ReadonlyArray<number>> = Arr.flatMap([0, 1
 		Arr.flatMap([0, 1], (p3) => Arr.map([0, 1], (p4) => [p1, p2, p3, p4]))
 	)
 )
+
+/**
+ * How a take of T in b's order, `SELECT a, b FROM T .. ORDER BY b, a LIMIT $9`, is filtered (`walkStatement`): by
+ * nothing (`none`); by `e > a`, a condition of its row alone a partial index holds (`held`); by `e <> $1`, which none
+ * holds (`unheld`); by S's EXISTS at `s.k = t.b` (`exists`); from `b > $2` beside `e <> $1` (`started`), and from a
+ * page's seek `(b, a) > ($2, $3)` beside it (`paged`); at `e = $1` beside `d = $3`, d a column no B-tree holds
+ * (`keyed`); at `e = $1` and `b <> $2` (`point`), and `b <> $3` too (`points`), from `b >= $2` at `b <> $3`
+ * (`bounded`), and at `b <> $2` beside `d = $3` (`beside`); at `e = $1` and `b = $2 OR f = $3` (`arms`); and, its rows
+ * DISTINCT, at `e = $1` and `b <> $2` (`distinct`).
+ */
+export type WalkFilter =
+	| "none"
+	| "held"
+	| "unheld"
+	| "exists"
+	| "started"
+	| "paged"
+	| "keyed"
+	| "point"
+	| "points"
+	| "bounded"
+	| "beside"
+	| "arms"
+	| "distinct"
+
+export const walkFilters: Arr.NonEmptyReadonlyArray<WalkFilter> = [
+	"none",
+	"held",
+	"unheld",
+	"exists",
+	"started",
+	"paged",
+	"keyed",
+	"point",
+	"points",
+	"bounded",
+	"beside",
+	"arms",
+	"distinct"
+]
+
+/** T's column `column` as the take reads it. */
+const walkColumn = (column: string): Expr => col("t", column)
+
+/** The take's integer placeholder $`at`. */
+const walkAt = (at: number): Expr => param(at, types.integer)
+
+/** The condition of the take under each filter (WalkFilter), none where it reads every row. */
+const walkConditions: Readonly<Record<WalkFilter, Expr | undefined>> = {
+	none: undefined,
+	held: binary(">", walkColumn("e"), walkColumn("a")),
+	unheld: binary("<>", walkColumn("e"), walkAt(1)),
+	exists: exists(
+		operandSelect(
+			core(
+				[target(lit.int(1, types.integer))],
+				[table("app", "s", "s")],
+				eq(col("s", "k"), walkColumn("b"))
+			)
+		)
+	),
+	started: and([binary(">", walkColumn("b"), walkAt(2)), binary("<>", walkColumn("e"), walkAt(1))]),
+	paged: and([
+		compareRows(">", [
+			[walkColumn("b"), walkAt(2)],
+			[walkColumn("a"), walkAt(3)]
+		]),
+		binary("<>", walkColumn("e"), walkAt(1))
+	]),
+	keyed: and([eq(walkColumn("e"), walkAt(1)), eq(walkColumn("d"), param(3, types.text))]),
+	point: and([eq(walkColumn("e"), walkAt(1)), binary("<>", walkColumn("b"), walkAt(2))]),
+	points: and([
+		eq(walkColumn("e"), walkAt(1)),
+		binary("<>", walkColumn("b"), walkAt(2)),
+		binary("<>", walkColumn("b"), walkAt(3))
+	]),
+	bounded: and([
+		eq(walkColumn("e"), walkAt(1)),
+		binary(">=", walkColumn("b"), walkAt(2)),
+		binary("<>", walkColumn("b"), walkAt(3))
+	]),
+	beside: and([
+		eq(walkColumn("e"), walkAt(1)),
+		binary("<>", walkColumn("b"), walkAt(2)),
+		eq(walkColumn("d"), param(3, types.text))
+	]),
+	arms: and([
+		eq(walkColumn("e"), walkAt(1)),
+		or([eq(walkColumn("b"), walkAt(2)), eq(walkColumn("f"), walkAt(3))])
+	]),
+	distinct: and([eq(walkColumn("e"), walkAt(1)), binary("<>", walkColumn("b"), walkAt(2))])
+}
+
+/** The condition of the take under `filter` (`walkConditions`). */
+export const walkCondition = (filter: WalkFilter): Expr | undefined => walkConditions[filter]
+
+/** A case of the take: its filter (WalkFilter), and whether it states an OFFSET, `OFFSET $8`. */
+export interface WalkCase {
+	readonly filter: WalkFilter
+	readonly offset: boolean
+}
+
+/**
+ * The take of `c`: `SELECT a, b FROM T WHERE <filter> ORDER BY b, a LIMIT $9`, `OFFSET $8` where it states one, its rows
+ * DISTINCT under `distinct`, its LIMIT a page's seek under `paged` and a take's under any other (sql/ast.ts AccessTag).
+ */
+export const walkStatement = (c: WalkCase): Select => {
+	const orderBy = [asc(walkColumn("b")), asc(walkColumn("a"))]
+	const targets = [target(walkColumn("a")), target(walkColumn("b"))] as const
+	const from = [table("app", "t", "t")]
+	const where = walkConditions[c.filter]
+	return {
+		...select(
+			c.filter === "distinct"
+				? distinctCore(targets, from, where)
+				: keyedSet(targets, from, where, "a take of T in b's order")
+		),
+		orderBy,
+		limit: orderedLimit(
+			c.filter === "paged" ? "page seek" : "take seek",
+			orderBy,
+			param(9, types.bigint)
+		),
+		offset: c.offset ? param(8, types.bigint) : undefined
+	}
+}
+
+/** Every value of the take's integer placeholders, $1 to $3, each 0, 1 or 2. */
+export const walkParams: ReadonlyArray<ReadonlyArray<number>> = Arr.flatMap([0, 1, 2], (p1) =>
+	Arr.flatMap([0, 1, 2], (p2) => Arr.map([0, 1, 2], (p3) => [p1, p2, p3]))
+)
+
+/**
+ * Each scan of a bound plan's levels (sql/plan.ts scannedItems) printed: its kind, and an index's columns its search
+ * binds where it binds any.
+ */
+export const scansOf = (plan: ReadPlan<AccessIndexRequest>): ReadonlyArray<string> => {
+	const items: ReadonlyArray<PlanItem<AccessIndexRequest>> = Arr.flatMap(
+		plan.levels,
+		(level: PlanLevel<AccessIndexRequest>) => scannedItems(level)
+	)
+	return Arr.flatMap(items, (item): ReadonlyArray<string> => {
+		switch (item.scan.kind) {
+			case "index":
+			case "bitmap":
+				return [
+					Arr.isReadonlyArrayNonEmpty(item.scan.bound)
+						? `${item.scan.kind} at ${Arr.join(item.scan.bound, ",")}`
+						: item.scan.kind
+				]
+			case "seq":
+			case "tid":
+			case "catalog":
+				return [item.scan.kind]
+			case "rows":
+				return []
+		}
+	})
+}
+
+/**
+ * Each index request of a bound plan (sql/plan.ts planRequests) printed: its relation, its use, its keys, how many of
+ * them its lookups fix, and its partial index's predicate where it asks one.
+ */
+export const requestsOf = (plan: ReadPlan<AccessIndexRequest>): ReadonlyArray<string> =>
+	Arr.map(
+		planRequests(plan),
+		(r) =>
+			`${r.relation} ${r.use} ${Arr.join(
+				Arr.map(r.keys, (k) => keyTermText(k.column)),
+				","
+			)} fixed ${String(r.fixed)}${r.predicate === undefined ? "" : ` where ${r.predicate.text}`}`
+	)
+
+/**
+ * How the take reads T under a filter (WalkFilter), as the specification says (sql/bind.ts Binder tableEntry): its
+ * plan's scans (`scansOf`) and index requests (`requestsOf`), in no order, and the seeks its read is split into, each
+ * taking its own rows where `takes` (`seekTakes`), one the level's own read where it is no split.
+ */
+export interface WalkRead {
+	readonly scans: ReadonlyArray<string>
+	readonly requests: ReadonlyArray<string>
+	readonly seeks: number
+	readonly takes: boolean
+}
+
+/** A walk split into `seeks` seeks, each a search of T's index (e, b, a) at e that takes its own rows. */
+const pointedWalk = (seeks: number): WalkRead => ({
+	scans: Array.from({ length: seeks }, () => "index at e"),
+	requests: Array.from({ length: seeks }, () => "T take seek e,b,a fixed 1"),
+	seeks,
+	takes: true
+})
+
+/**
+ * The read of the take under each filter (WalkRead): T walked in b's order through its index (b, a), one read, where no
+ * condition is a filter of the walk's entries (`none`), its partial index of `e > a` holding its one (`held`), from a
+ * bound of b (`started`) or a page's seek (`paged`), and its index (e, b, a) at `e = $1` (`keyed`), each a filter
+ * its index condition starts or fixes; T read whole, a filter of every row, where no condition bounds a walk beside its
+ * filter (`unheld`, `exists`, S read at its key for each row); split into a walk of each gap between its points
+ * (`point`, `points`, `bounded`, `beside`) and of each arm of its OR (`arms`), each taking its own rows; and a DISTINCT
+ * level's range of (e, b) split into a seek of each gap, which take none (`distinct`).
+ */
+export const walkReads: Readonly<Record<WalkFilter, WalkRead>> = {
+	none: { scans: ["index"], requests: ["T take seek b,a fixed 0"], seeks: 1, takes: false },
+	held: {
+		scans: ["index"],
+		requests: ['T take seek b,a fixed 0 where "e" > "a"'],
+		seeks: 1,
+		takes: false
+	},
+	unheld: { scans: ["seq"], requests: [], seeks: 1, takes: false },
+	exists: {
+		scans: ["index at k", "seq"],
+		requests: ["S key lookup k fixed 1"],
+		seeks: 1,
+		takes: false
+	},
+	started: { scans: ["index"], requests: ["T take seek b,a fixed 0"], seeks: 1, takes: false },
+	paged: { scans: ["index"], requests: ["T page seek b,a fixed 0"], seeks: 1, takes: false },
+	keyed: { scans: ["index at e"], requests: ["T take seek e,b,a fixed 1"], seeks: 1, takes: false },
+	point: pointedWalk(2),
+	points: pointedWalk(3),
+	bounded: pointedWalk(2),
+	beside: pointedWalk(2),
+	arms: {
+		scans: ["index at b,e", "index at e,f"],
+		requests: ["T take seek b,e,a fixed 2", "T take seek e,f,b,a fixed 2"],
+		seeks: 2,
+		takes: true
+	},
+	distinct: {
+		scans: ["index at e,b", "index at e,b"],
+		requests: ["T range e,b fixed 1", "T range e,b fixed 1"],
+		seeks: 2,
+		takes: false
+	}
+}
+
+/**
+ * What a seek of a split read takes of its own (sql/bind.ts Binder tableEntry `taking`): the columns its ORDER BY reads,
+ * in order, and its LIMIT as printed, none where it states none.
+ */
+export interface SeekTake {
+	readonly orderBy: ReadonlyArray<string>
+	readonly limit: string | undefined
+}
+
+/**
+ * What the seek `body` takes (SeekTake): the first query down its derived tables that orders or limits its rows, each
+ * order item a column's name; none where none does.
+ */
+const seekTake = (body: OperandBody): SeekTake => {
+	switch (body.kind) {
+		case "select":
+			return Arr.isReadonlyArrayNonEmpty(body.orderBy) || body.limit !== undefined
+				? {
+						orderBy: Arr.map(body.orderBy, (item) =>
+							item.expr.kind === "column" ? item.expr.column : printExpr(item.expr)
+						),
+						limit: body.limit === undefined ? undefined : printExpr(body.limit)
+					}
+				: seekTake(body.body)
+		case "core": {
+			const [item] = body.from
+			return item?.kind === "derived" ? seekTake(item.query) : { orderBy: [], limit: undefined }
+		}
+		case "setOp":
+			return { orderBy: [], limit: undefined }
+	}
+}
+
+/**
+ * What each seek of a bound level of T takes (`seekTake`): each arm of the UNION ALL its FROM's derived table reads;
+ * none where its FROM reads T itself.
+ */
+export const seekTakes = (bound: Select): ReadonlyArray<SeekTake> => {
+	const body = bound.body
+	if (body.kind !== "core") {
+		return []
+	}
+	const [item] = body.from
+	return item?.kind === "derived" && item.query.body.kind === "setOp"
+		? Arr.map(item.query.body.arms, seekTake)
+		: []
+}
 
 /**
  * A cast of T's e a chain states (castChainStatement): to e's own domain, to its base type, to another domain over the

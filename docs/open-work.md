@@ -87,11 +87,13 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   counts them.
 - **TAKE-WALK-OTHER-BOUNDS.** `walksFrom` judges an ordered walk by the one range Binder `#oneAccess` takes
   (`sql/bind.ts`), but `orderedOf` is asked before the read's Allen relation and its network containment, and
-  `orderedIndex` admits a membership of any order column past the walk's boundary, so a take still walks its order's
-  index where one of those is selective: the relation or the containment a filter of each entry the walk passes, the
-  membership a skip scan's condition, h + k pages where it is wide but up to the whole index where it is selective.
-  A nearest search (`nearest`) is offered whatever the read ranges. No failing case is known. Fix: one decider of
-  where a walk starts over every condition the read's accesses take, so a walk none of them bounds is refused alike.
+  `orderedIndex` admits a membership of any order column past the walk's boundary. A walk no condition of its read
+  bounds gives way to the read in no order, sorted, where its scan would filter its entries (Binder `tableEntry`,
+  `unboundedWalk`, `#walkFilter`); but a walk an equality or a bound starts still walks where the relation, the
+  containment or another condition is selective, a filter of each entry from its start, up to every entry its index
+  condition reaches where its Allen or network index would read the relation's candidates alone. A nearest search
+  (`nearest`) is offered whatever the read ranges. No failing case is known. Fix: one decider of where a walk starts
+  over every condition the read's accesses take, so a walk another access reads fewer rows than is refused alike.
 - **ALLEN-2D-CELLS.** The Allen table spells 868 masks by key arms, each arm one B-tree's seek from either range, and
   the other 7,324 by a range formula (`allen/table.generated.ts`, `scripts/gen/allen/generate.ts`): each of those holds
   `overlaps`, `during`, `contains` or `overlappedBy` where no arm inside it does, a cell that ranges both endpoints of
