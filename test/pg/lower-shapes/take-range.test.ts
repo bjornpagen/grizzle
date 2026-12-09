@@ -14,7 +14,8 @@
  * run under its carried advice once the plan laws hold over it.
  *
  * Oracle: a bound, the page law (test/pg/physical/page-law.ts pageLaw): each scan of the read reads at most
- * 2 × (S·h + R) pages, R the rows it returns; and the seek's form, the take's rows sorted.
+ * 2 × (S·h + R) pages, R the rows its own conditions admit, here the rows it returns; and the seek's form, the take's
+ * rows sorted.
  *
  * Features: each range, each size, every pg_class state.
  */

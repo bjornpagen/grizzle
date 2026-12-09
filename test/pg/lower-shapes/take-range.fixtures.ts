@@ -113,8 +113,8 @@ export type RangeFeature =
  * aisle spread over 50 values and each price over 1,000, so nearly every item is a prefix of the order's own; the table
  * stood in the case's pg_class state (test/support/advice.ts standIn); the read run at the range's ends under its
  * carried advice once the plan laws hold over it (servedRun), each of its scans held to the page law
- * (test/pg/physical/page-law.ts pageLaw), 2 × (S·h + R) pages, R the rows the scan returns, its indexes' heights read
- * by the bootstrap superuser, and its rows sorted, the seek's form.
+ * (test/pg/physical/page-law.ts pageLaw), 2 × (S·h + R) pages, R the rows its own conditions admit, here the rows it
+ * returns, its indexes' heights read by the bootstrap superuser, and its rows sorted, the seek's form.
  */
 export const runTakeRange = (
 	installed: Installed,

@@ -1,11 +1,12 @@
 /**
  * What page-law.test.ts reads: its box of runs PostgreSQL 19.0 measured of scans the page law keys by an arm of an OR
- * (page-law.ts `excludesEarlierArms`), by a GiST search's candidates (`paidOf`) or by a partial index's predicate
- * (`conditioned`), each as EXPLAIN (ANALYZE, BUFFERS, VERBOSE, TIMING OFF, SETTINGS, FORMAT JSON) EXECUTE printed its
- * generic plan, the keys its reader never reads left out. Each was measured on a scratch PostgreSQL 19.0 (lane G-SERVE)
- * over app.t (a, b, e) keyed by a, 20000 rows in 109 heap pages, its pages in shared buffers, beside a B-tree of b and
- * one of e, each of height 2: b is 1 at every tenth row, 2000 rows, and e is 1 at those and at 20 more, 2020 rows, and
- * 2 at 2000 others, each of b other than 1. Each run's settings leave its scan one path.
+ * (page-law.ts `excludesEarlierArms`), by a GiST search's candidates (`paidOf`), by a partial index's predicate
+ * (`conditioned`) or by the rows a SubPlan of its filter tested (`admitted`), each as EXPLAIN (ANALYZE, BUFFERS,
+ * VERBOSE, TIMING OFF, SETTINGS, FORMAT JSON) EXECUTE printed its generic plan, the keys its reader never reads left
+ * out. Each was measured on a scratch PostgreSQL 19.0 (lane G-SERVE) over app.t (a, b, e) keyed by a, 20000 rows in 109
+ * heap pages, its pages in shared buffers, beside a B-tree of b and one of e, each of height 2: b is 1 at every tenth
+ * row, 2000 rows, and e is 1 at those and at 20 more, 2020 rows, and 2 at 2000 others, each of b other than 1. Each
+ * run's settings leave its scan one path.
  *
  * - `overlap`: grizzle's read of `b = $1 OR e = $3` by its arms (sql/bind.ts Binder `#armed`), as it prints it, at b
  *   and e 1: the first arm's Index Scan of t_b returns its 2000 rows in 112 pages, and the second's of t_e matches
@@ -33,6 +34,29 @@
  *   condition the index's predicate implies (createplan.c create_indexscan_plan), so the plan prints none of the scan,
  *   which returns the predicate's 2000 rows in 135 pages, within the 2 × (1 × 2 + 2000) of its own conditions, past the
  *   2 × (2 × 2 + 2) of the Hash Join's keying, a search a row of its other input.
+ *
+ * And runs of a B-tree's scan the outer input of an existence test (page-law.ts `admitted`), measured on PostgreSQL
+ * 19.0 (lane S-LOWER) over app.t as above, each an Index Scan of t_b at b 1 that matches its 2000 rows in 112 pages of
+ * its own, the existence test `NOT EXISTS (SELECT 1 FROM (SELECT r3.a FROM app.t AS r3 WHERE r3.a = r1.a OFFSET 0) AS
+ * r2(a))`, a SubPlan of app.t's key that finds every row:
+ *
+ * - `existence`: `b = $1` beside the existence test, which its SubPlan runs once for each of the 2000 rows, removing
+ *   each: the scan returns none, within the 2 × (1 × 2 + 2000) of the rows its SubPlan tested, past the
+ *   2 × (1 × 2 + 0) of the rows it returns.
+ * - `waste`: the same scan, its filter a condition of its own row, `a % 1000 = 5`, which none of the 2000 meets, in
+ *   place of the existence test: 112 pages for no row, past 2 × (1 × 2 + 0).
+ * - `beside`: the existence test beside a condition of its own row, `a % 1000 = 0`, which PostgreSQL tests first
+ *   (createplan.c order_qual_clauses): 20 of the 2000 meet it, the SubPlan tests those 20, and the scan returns none,
+ *   past the 2 × (1 × 2 + 20) of the rows its own conditions admitted.
+ *
+ * And a run of an index walk asked every row (page-law.ts `conditioned`), measured on PostgreSQL 19.0 (lane S-LOWER2)
+ * over app.t as above, its pages in shared buffers:
+ *
+ * - `walk`: the existence test alone, its rows ordered by b with no Sort (`enable_sort` off), an Index Scan of t_b that
+ *   no condition bounds, its SubPlan testing each of the 20000 rows it walks and removing every one: 891 pages of its
+ *   own, past the 109 of its heap, the bound of a read asked every row, which a Seq Scan of app.t reads; a filter that
+ *   runs only a SubPlan conditions none of the scan's own row, so the walk is a whole read, never keyed by the 20000
+ *   rows its SubPlan tested.
  */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
@@ -40,7 +64,17 @@ import { Option, Result } from "effect"
 import { parsePlan } from "#bench/harness/explain.ts"
 import { type RelationPages, scanProblems } from "#test/pg/physical/page-law.ts"
 
-export const armCases = ["overlap", "partial", "sweep", "descent", "predicate"] as const
+export const armCases = [
+	"overlap",
+	"partial",
+	"sweep",
+	"descent",
+	"predicate",
+	"existence",
+	"waste",
+	"beside",
+	"walk"
+] as const
 
 export type ArmCase = (typeof armCases)[number]
 
@@ -64,6 +98,12 @@ const indexScansAlone: { readonly [setting: string]: string } = {
 	enable_seqscan: "off",
 	enable_bitmapscan: "off",
 	max_parallel_workers_per_gather: "0"
+}
+
+/** The settings of the walk: those of the index scans, and no Sort, so its order is the walk's. */
+const walkSettings: { readonly [setting: string]: string } = {
+	...indexScansAlone,
+	enable_sort: "off"
 }
 
 /** The settings of the sweep: every path but a Seq Scan disabled, no worker. */
@@ -393,13 +433,296 @@ const predicateRun: unknown = [
 	}
 ]
 
+/** The existence test of each row a B-tree's scan matched, its SubPlan removing every one (`armCases` `existence`). */
+const existenceRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Index Scan",
+			"Parallel Aware": false,
+			"Scan Direction": "Forward",
+			"Index Name": "t_b",
+			"Relation Name": "t",
+			Schema: "app",
+			Alias: "r1",
+			"Startup Cost": 0.29,
+			"Total Cost": 43543.04,
+			"Plan Rows": 5000,
+			"Plan Width": 4,
+			"Actual Rows": 0,
+			"Actual Loops": 1,
+			"Index Cond": "(r1.b = $1)",
+			"Rows Removed by Index Recheck": 0,
+			Filter: "(NOT EXISTS(SubPlan exists_1))",
+			"Rows Removed by Filter": 2000,
+			"Index Searches": 1,
+			"Shared Hit Blocks": 4113,
+			"Shared Read Blocks": 0,
+			...untouched,
+			Plans: [
+				{
+					"Node Type": "Subquery Scan",
+					"Parent Relationship": "SubPlan",
+					"Subplan Name": "SubPlan exists_1",
+					"Parallel Aware": false,
+					Alias: "r2",
+					"Startup Cost": 0.29,
+					"Total Cost": 4.31,
+					"Plan Rows": 1,
+					"Plan Width": 0,
+					"Actual Rows": 1,
+					"Actual Loops": 2000,
+					"Shared Hit Blocks": 4001,
+					"Shared Read Blocks": 0,
+					...untouched,
+					Plans: [
+						{
+							"Node Type": "Index Only Scan",
+							"Parent Relationship": "Subquery",
+							"Parallel Aware": false,
+							"Scan Direction": "Forward",
+							"Index Name": "t_pkey",
+							"Relation Name": "t",
+							Schema: "app",
+							Alias: "r3",
+							"Startup Cost": 0.29,
+							"Total Cost": 4.3,
+							"Plan Rows": 1,
+							"Plan Width": 4,
+							"Actual Rows": 1,
+							"Actual Loops": 2000,
+							"Index Cond": "(r3.a = r1.a)",
+							"Rows Removed by Index Recheck": 0,
+							"Heap Fetches": 0,
+							"Index Searches": 2000,
+							"Shared Hit Blocks": 4001,
+							"Shared Read Blocks": 0,
+							...untouched
+						}
+					]
+				}
+			]
+		},
+		Settings: indexScansAlone,
+		Planning: {
+			"Shared Hit Blocks": 0,
+			"Shared Read Blocks": 0,
+			...untouched
+		},
+		"Planning Time": 0.003,
+		Triggers: [],
+		"Execution Time": 1.203
+	}
+]
+
+/** The scan whose filter, a condition of its own row, removes every row its index matched (`armCases` `waste`). */
+const wasteRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Index Scan",
+			"Parallel Aware": false,
+			"Scan Direction": "Forward",
+			"Index Name": "t_b",
+			"Relation Name": "t",
+			Schema: "app",
+			Alias: "r1",
+			"Startup Cost": 0.29,
+			"Total Cost": 443.04,
+			"Plan Rows": 50,
+			"Plan Width": 4,
+			"Actual Rows": 0,
+			"Actual Loops": 1,
+			"Index Cond": "(r1.b = $1)",
+			"Rows Removed by Index Recheck": 0,
+			Filter: "((r1.a % $2) = 5)",
+			"Rows Removed by Filter": 2000,
+			"Index Searches": 1,
+			"Shared Hit Blocks": 112,
+			"Shared Read Blocks": 0,
+			...untouched
+		},
+		Settings: indexScansAlone,
+		Planning: {
+			"Shared Hit Blocks": 0,
+			"Shared Read Blocks": 0,
+			...untouched
+		},
+		"Planning Time": 0.003,
+		Triggers: [],
+		"Execution Time": 0.157
+	}
+]
+
+/** The existence test beside a condition of the scan's own row, tested first (`armCases` `beside`). */
+const besideRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Index Scan",
+			"Parallel Aware": false,
+			"Scan Direction": "Forward",
+			"Index Name": "t_b",
+			"Relation Name": "t",
+			Schema: "app",
+			Alias: "r1",
+			"Startup Cost": 0.29,
+			"Total Cost": 43593.04,
+			"Plan Rows": 25,
+			"Plan Width": 4,
+			"Actual Rows": 0,
+			"Actual Loops": 1,
+			"Index Cond": "(r1.b = $1)",
+			"Rows Removed by Index Recheck": 0,
+			Filter: "(((r1.a % $2) = 0) AND (NOT EXISTS(SubPlan exists_1)))",
+			"Rows Removed by Filter": 2000,
+			"Index Searches": 1,
+			"Shared Hit Blocks": 153,
+			"Shared Read Blocks": 0,
+			...untouched,
+			Plans: [
+				{
+					"Node Type": "Subquery Scan",
+					"Parent Relationship": "SubPlan",
+					"Subplan Name": "SubPlan exists_1",
+					"Parallel Aware": false,
+					Alias: "r2",
+					"Startup Cost": 0.29,
+					"Total Cost": 4.31,
+					"Plan Rows": 1,
+					"Plan Width": 0,
+					"Actual Rows": 1,
+					"Actual Loops": 20,
+					"Shared Hit Blocks": 41,
+					"Shared Read Blocks": 0,
+					...untouched,
+					Plans: [
+						{
+							"Node Type": "Index Only Scan",
+							"Parent Relationship": "Subquery",
+							"Parallel Aware": false,
+							"Scan Direction": "Forward",
+							"Index Name": "t_pkey",
+							"Relation Name": "t",
+							Schema: "app",
+							Alias: "r3",
+							"Startup Cost": 0.29,
+							"Total Cost": 4.3,
+							"Plan Rows": 1,
+							"Plan Width": 4,
+							"Actual Rows": 1,
+							"Actual Loops": 20,
+							"Index Cond": "(r3.a = r1.a)",
+							"Rows Removed by Index Recheck": 0,
+							"Heap Fetches": 0,
+							"Index Searches": 20,
+							"Shared Hit Blocks": 41,
+							"Shared Read Blocks": 0,
+							...untouched
+						}
+					]
+				}
+			]
+		},
+		Settings: indexScansAlone,
+		Planning: {
+			"Shared Hit Blocks": 0,
+			"Shared Read Blocks": 0,
+			...untouched
+		},
+		"Planning Time": 0.003,
+		Triggers: [],
+		"Execution Time": 0.174
+	}
+]
+
+/** The walk of t_b asked every row, its SubPlan removing each (`armCases` `walk`). */
+const walkRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Index Scan",
+			"Parallel Aware": false,
+			"Scan Direction": "Forward",
+			"Index Name": "t_b",
+			"Relation Name": "t",
+			Schema: "app",
+			Alias: "r1",
+			"Startup Cost": 0.29,
+			"Total Cost": 167107.17,
+			"Plan Rows": 10000,
+			"Plan Width": 8,
+			"Actual Rows": 0,
+			"Actual Loops": 1,
+			Filter: "(NOT EXISTS(SubPlan exists_1))",
+			"Rows Removed by Filter": 20000,
+			"Index Searches": 1,
+			"Shared Hit Blocks": 40893,
+			"Shared Read Blocks": 0,
+			Plans: [
+				{
+					"Node Type": "Subquery Scan",
+					"Parent Relationship": "SubPlan",
+					"Subplan Name": "SubPlan exists_1",
+					"Parallel Aware": false,
+					Alias: "r2",
+					"Startup Cost": 0.29,
+					"Total Cost": 8.31,
+					"Plan Rows": 1,
+					"Plan Width": 0,
+					"Actual Rows": 1,
+					"Actual Loops": 20000,
+					"Shared Hit Blocks": 40002,
+					"Shared Read Blocks": 0,
+					Plans: [
+						{
+							"Node Type": "Index Only Scan",
+							"Parent Relationship": "Subquery",
+							"Parallel Aware": false,
+							"Scan Direction": "Forward",
+							"Index Name": "t_pkey",
+							"Relation Name": "t",
+							Schema: "app",
+							Alias: "r3",
+							"Startup Cost": 0.29,
+							"Total Cost": 8.3,
+							"Plan Rows": 1,
+							"Plan Width": 4,
+							"Actual Rows": 1,
+							"Actual Loops": 20000,
+							"Index Cond": "(r3.a = r1.a)",
+							"Rows Removed by Index Recheck": 0,
+							"Heap Fetches": 20,
+							"Index Searches": 20000,
+							"Shared Hit Blocks": 40002,
+							"Shared Read Blocks": 0,
+							...untouched
+						}
+					],
+					...untouched
+				}
+			],
+			...untouched
+		},
+		Settings: walkSettings,
+		Planning: {
+			"Shared Hit Blocks": 0,
+			"Shared Read Blocks": 0,
+			...untouched
+		},
+		"Planning Time": 0.004,
+		Triggers: [],
+		"Execution Time": 15.537
+	}
+]
+
 /** Each case's run and the label its problems are named after. */
 const runs: { readonly [C in ArmCase]: readonly [string, unknown] } = {
 	overlap: ["the arms of the OR", overlapRun],
 	partial: ["the partial read", partialRun],
 	sweep: ["the sweep", sweepRun],
 	descent: ["the descent", descentRun],
-	predicate: ["the predicate read", predicateRun]
+	predicate: ["the predicate read", predicateRun],
+	existence: ["the existence test", existenceRun],
+	waste: ["the wasted read", wasteRun],
+	beside: ["the existence beside a condition", besideRun],
+	walk: ["the walk", walkRun]
 }
 
 /**

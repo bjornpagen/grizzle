@@ -13,12 +13,15 @@
  *   predicate implies them, createplan.c create_indexscan_plan) or that a Limit above it stops at the rows it returns, through nodes each reading its input lazily (Demand: a take's or a
  *   page's first rows, and each row a node between passes over among them), of a relation some index stands on: at most
  *   2 × (S × h + R) pages, S its searches (one an evaluation, one a key of an array its index condition binds), h the
- *   tallest index of its relation (its levels, root to leaf), R the rows it returns, every condition of it met. The
- *   constant 2 is derived from the B-tree and the heap: one search descends h pages to the leaf holding its first entry
- *   and ends on at most one leaf past its last; each row it returns is one entry on a leaf and one tuple on a heap
- *   page, so it pays at most a leaf page and a heap page. A keyed read is so within S × (h + 1) + 2R pages, and
- *   S × (h + 1) ≤ 2 × S × h for h ≥ 1, an index of one page its root and its leaf. A read that sweeps a relation for a
- *   few rows, or an index whose condition leaves its rows unbound, past them.
+ *   tallest index of its relation (its levels, root to leaf), R the rows its own conditions admit (`admitted`): those
+ *   it returns, every condition of it met, or, where its filter tests each row against another relation's rows
+ *   through a SubPlan (an existence test the scan is the outer input of), each row the SubPlan tested, every condition
+ *   of its own row met, which the read tests whatever its plan. The constant 2 is derived from the B-tree and the heap:
+ *   one search descends h pages to the leaf holding its first entry and ends on at most one leaf past its last; each
+ *   row it admits is one entry on a leaf and one tuple on a heap page, so it pays at most a leaf page and a heap page.
+ *   A keyed read is so within S × (h + 1) + 2R pages, and S × (h + 1) ≤ 2 × S × h for h ≥ 1, an index of one page
+ *   its root and its leaf. A read that sweeps a relation for a few rows, or an index whose condition leaves its rows
+ *   unbound, past them.
  * - A keyed read that searches a GiST index: R its candidates, each leaf entry its search returned, the rows it returns
  *   and those its filter removed. A GiST search descends to every leaf entry whose key its condition is consistent with
  *   and returns each (gistget.c gistScanPage), whose heap tuple is fetched before the filter tests it (an Allen arm's
@@ -478,11 +481,13 @@ const topConjuncts = (condition: string): ReadonlyArray<string> => {
 	return [...conjuncts, Str.slice(start)(inner)]
 }
 
+/** The plans of the SubPlans a node runs, each the plan of a subquery expression of its conditions or its output. */
+const subplanRoots = (n: PlanNode): ReadonlyArray<PlanNode> =>
+	Arr.filter(n.children, (c) => Option.contains(c.parentRelationship, "SubPlan"))
+
 /** The names of the SubPlans a node runs (`SubPlan exists_1`), the subquery expressions of its conditions. */
 const subplansOf = (n: PlanNode): ReadonlyArray<string> =>
-	Arr.flatMap(n.children, (c) =>
-		Option.contains(c.parentRelationship, "SubPlan") ? Option.toArray(c.subplanName) : []
-	)
+	Arr.flatMap(subplanRoots(n), (c) => Option.toArray(c.subplanName))
 
 /** Whether `conjunct` runs the SubPlan named `name` (`SubPlan exists_1`, never `SubPlan exists_10`). */
 const runs = (conjunct: string, name: string): boolean =>
@@ -573,13 +578,29 @@ interface Paid {
 }
 
 /**
+ * The rows a scan's own conditions admitted over all of its loops (see the header): those it returns, or, where a
+ * SubPlan of it ran more often, as many as that SubPlan's runs. A filter tests its conjuncts cheapest first
+ * (createplan.c order_qual_clauses), its own row's operators before a SubPlan, which costs its plan's run, and a
+ * SubPlan runs once a row it tests (nodeSubplan.c ExecScanSubPlan): the first a row of the filter reaches ran once for
+ * each row every condition of the scan's own row met, each a leaf entry and a heap tuple the scan read to test it
+ * against another relation's rows, which no plan of the read tests fewer of. A SubPlan of its output runs at most once
+ * a row it returns; a hashed one, which fills its table (nodeSubplan.c buildSubPlanHash), and one of its index
+ * condition (nodeIndexscan.c ExecIndexEvalRuntimeKeys) run once an evaluation, at most one row an evaluation past them.
+ */
+const admitted = (n: PlanNode): Totals => {
+	const tested = Arr.reduce(subplanRoots(n), 0, (most, s) => Math.max(most, s.actualLoops))
+	return { least: Math.max(n.returned.least, tested), most: Math.max(n.returned.most, tested) }
+}
+
+/**
  * What a scan's own read pays for (see the header), its relation's GiST indexes `gist`: where it searches one
- * (`searchers`), its candidates, the rows its search matched (selectedRows); else the rows it returns.
+ * (`searchers`), its candidates, the rows its search matched (selectedRows); else the rows its own conditions admitted
+ * (`admitted`).
  */
 const paidOf = (n: PlanNode, gist: ReadonlySet<string>): Paid =>
 	Arr.some(searchers(n), (s) => Option.exists(s.index, (i) => gist.has(i)))
 		? { rows: selectedRows(n), of: "candidates" }
-		: { rows: n.returned, of: "rows" }
+		: { rows: admitted(n), of: "rows" }
 
 /**
  * How many of a node's rows the plan above it asks for: `every` one, or `taken`, as many as a Limit above it takes,

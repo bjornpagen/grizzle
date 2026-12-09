@@ -4,17 +4,24 @@
  * removed, each a row an earlier arm returned, so the read is held to the sum of each arm's own searches and matches; a
  * GiST search by its candidates (`paidOf`), the rows it returns and those its filter removed, each a leaf entry its
  * descent returned; a scan through a partial index by its own conditions, its index's predicate, which the plan prints
- * none of (`conditioned`); and no other scan is keyed past the rows it returns.
+ * none of (`conditioned`); a B-tree's scan whose filter tests each row against another relation's rows through a
+ * SubPlan by the rows the SubPlan tested, each a row its own conditions admitted (`admitted`), so the read is held to
+ * the rows an existence test must test; a scan whose filter runs only a SubPlan, conditioning none of its own row, as a
+ * whole read (`conditioned`); and no other scan is keyed past the rows it returns.
  *
  * - **Property:** over a box of runs PostgreSQL 19.0 measured (page-law.fixtures.ts), the law finds none for an OR's
  *   later arm whose index matches nearly every row the first returned, its exclusion discarding them, none for a GiST
  *   search whose filter, its range's other atom, removes nearly every entry its descent returned, and none for a scan
  *   through a partial index of no condition the plan prints, the outer input of a Hash Join that returns two of its
- *   rows; and for a B-tree's scan whose filter removes the rows its index matched by a condition of its own beside an
- *   exclusion, and for a Seq Scan whose filter is an exclusion alone, each the pages past the rows it returns.
+ *   rows, and none for a B-tree's scan whose SubPlan, an existence test, removes every row its index matched; and for
+ *   a B-tree's scan whose filter removes the rows its index matched by a condition of its own beside an exclusion, for
+ *   a Seq Scan whose filter is an exclusion alone, for a B-tree's scan whose filter of its own row removes every row
+ *   its index matched, and for one whose condition of its own row removes all but 20 before its SubPlan tests them,
+ *   each the pages past the rows its own conditions admit; and for an index walk no condition bounds whose SubPlan
+ *   tests every row, the pages past its heap's.
  * - **Oracle:** the specification: each run's problems, stated, from lane G-SERVE's measurements on PostgreSQL 19.0
- *   and lane S-LOWER's of the GiST search and the partial index.
- * - **Box, exhausted:** the five runs.
+ *   and lane S-LOWER's of the GiST search, the partial index and the existence tests, lane S-LOWER2's of the walk.
+ * - **Box, exhausted:** the nine runs.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -39,15 +46,26 @@ const expected: { readonly [C in ArmCase]: ReadonlyArray<string> } = {
 		"the sweep: its Seq Scan of r5 read 109 pages, past 44 (a keyed read by its own conditions, 2 × (1 searches of 2 levels + 20 rows))"
 	],
 	descent: [],
-	predicate: []
+	predicate: [],
+	existence: [],
+	waste: [
+		"the wasted read: its Index Scan of r1 using t_b read 112 pages, past 4 (a keyed read by its own conditions, 2 × (1 searches of 2 levels + 0 rows))"
+	],
+	beside: [
+		"the existence beside a condition: its Index Scan of r1 using t_b read 112 pages, past 44 (a keyed read by its own conditions, 2 × (1 searches of 2 levels + 20 rows))"
+	],
+	walk: [
+		"the walk: its Index Scan of r1 using t_b read 891 pages, past 109 (a whole read, 1 evaluations of the heap's 109 pages)"
+	]
 }
 
 /**
  * Each run's problems under the page law are the ones the specification states: an OR's later arm within the rows its
- * index matched, a GiST search within its candidates, a scan through a partial index keyed by its own conditions, and
- * every other scan within the rows it returns.
+ * index matched, a GiST search within its candidates, a scan through a partial index keyed by its own conditions, a
+ * B-tree's scan whose filter runs a SubPlan within the rows the SubPlan tested, and every other scan within the rows it
+ * returns.
  */
-export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAGistSearchByItsCandidatesAndNoOtherScanIs =
+export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAGistSearchByItsCandidatesAndAnyOtherScanByTheRowsItsOwnConditionsAdmit =
 	property.exhaust(finite(armBox), {
 		needs: {},
 		situations: armCases satisfies ReadonlyArray<Reached<ArmCase>>,
@@ -58,9 +76,9 @@ export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAGistSearchByItsCandi
 			}),
 		oracle: {
 			kind: "specification",
-			name: "each measured run's pages within its own rows, a partial index's scan keyed by its predicate, an OR's later arm's within its matches, a GiST search's within its candidates, stated"
+			name: "each measured run's pages within its own rows, a partial index's scan keyed by its predicate, an OR's later arm's within its matches, a GiST search's within its candidates, an existence test's within the rows its SubPlan tested, stated"
 		},
-		box: "the runs PostgreSQL 19.0 measured of an OR's later arm, a scan of an exclusion beside a condition of its own, a sweep of an exclusion alone, a GiST search its filter rechecks, and a scan through a partial index the plan prints no condition of",
+		box: "the runs PostgreSQL 19.0 measured of an OR's later arm, a scan of an exclusion beside a condition of its own, a sweep of an exclusion alone, a GiST search its filter rechecks, a scan through a partial index the plan prints no condition of, a B-tree's scan whose SubPlan removes every row its index matched, the same scan's filter of its own row removing them, and a condition of its own row beside the SubPlan, and an index walk asked every row by its SubPlan alone",
 		kept: [],
 		kills: [
 			{
@@ -110,6 +128,24 @@ export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAGistSearchByItsCandi
 				replacement:
 					"\tArr.some(searchers(n), (s) => Option.exists(s.index, (i) => partial.has(i.toUpperCase())))\n",
 				why: "A scan through a partial index conditions nothing the plan prints: the predicate read, an Index Scan of g_p that prints no condition and returns its predicate's 2000 rows, keyed by its Hash Join alone, is refused as reading 135 pages past 12, 2 × (2 searches of 2 levels + 2 rows)."
+			},
+			{
+				file: "test/pg/physical/page-law.ts",
+				original: '\t\t: { rows: admitted(n), of: "rows" }\n',
+				replacement: '\t\t: { rows: n.returned, of: "rows" }\n',
+				why: "A B-tree's scan paying for the rows it returns alone: the existence test, whose SubPlan tests each of the 2000 rows its index matched against app.t's key and removes every one, is refused as reading 112 pages past 4."
+			},
+			{
+				file: "test/pg/physical/page-law.ts",
+				original: "(most, s) => Math.max(most, s.actualLoops))",
+				replacement: "(most) => Math.max(most, n.removedByFilter.most))",
+				why: "The rows a filter removed paid as rows a SubPlan of it tested: the existence beside a condition, whose condition of its own row, `a % 1000 = 0`, removes 1980 of the rows its index matched before its SubPlan tests the other 20, passes."
+			},
+			{
+				file: "test/pg/physical/page-law.ts",
+				original: "\tfiltersOwnRow(n) ||\n",
+				replacement: "\tOption.isSome(n.filter) ||\n",
+				why: "A filter that runs only a SubPlan conditions the scan's own row: the walk, an Index Scan of t_b no condition bounds whose SubPlan tests each of its 20000 rows, is keyed by the rows its SubPlan tested and passes, where it reads 891 pages past the 109 of its heap."
 			}
 		]
 	})

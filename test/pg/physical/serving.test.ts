@@ -514,12 +514,6 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				why: "A DISTINCT take's scan is a whole read: Rel0x0's `SELECT DISTINCT tick_0 … LIMIT 3` through tick_0's B-tree reads 157 pages under its Unique, past its 109-page heap (the kept case of its DISTINCT take, every pg_class state)."
 			},
 			{
-				file: "test/pg/physical/page-law.ts",
-				original: "\tfiltersOwnRow(n) ||\n",
-				replacement: "\tOption.isSome(n.filter) ||\n",
-				why: "A filter that runs only a SubPlan conditions the scan's own row again: Rel0x0's anti-join against Rel1x0, a Seq Scan filtered by `NOT EXISTS(SubPlan exists_1)`, reads its 109 pages, past the 4 of a keyed read by its own conditions (the kept case of its anti-join, every pg_class state)."
-			},
-			{
 				file: "packages/engine/src/sql/bind.ts",
 				original: "\t\t\t\tentriesOf(c.from).every((e) => plannedBeneath(e.source)) &&\n",
 				replacement: '\t\t\t\tentriesOf(c.from).every((e) => e.source.kind === "table") &&\n',

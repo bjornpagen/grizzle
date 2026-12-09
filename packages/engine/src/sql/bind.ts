@@ -7136,14 +7136,14 @@ class Binder {
 		 * The read as its level's index order reaches it (`reach`), but where that is a walk no condition of its read
 		 * bounds (`unboundedWalk`), which no split takes, beside a condition its scan reads as a filter of each entry
 		 * (`#walkFilter`): such a walk reads every entry the filter rejects before k rows are out, as many as its index
-		 * holds, where the page law holds the take's walk to the rows it returns, 2 × (h + k) pages, and a walk filtered
-		 * by a SubPlan alone (an existence test of another relation) to those rows too, since a Limit stops it
-		 * (test/pg/physical/page-law.ts ownKey); so the walk is refused, and the read is reached as no order shapes it, its
-		 * rows sorted above it. Read whole, the scan reads at most the heap's pages, the bound of a scan asked every row,
-		 * where its filter tests each row against another relation alone; through its partial index (`predicate`), every
-		 * row it admits and no other; split, each seek through its index (TAKE-WALK-OTHER-BOUNDS in docs/open-work.md). A
-		 * walk its conditions bound keeps its filter: read in no order, the range they bound reads each entry the filter
-		 * rejects as well, and sorts every row it keeps, where the walk stops once k rows are out; a page's seek walks.
+		 * holds, where the page law holds the take's walk to the rows its own conditions admit, the k it returns where its
+		 * filter tests its own row, 2 × (h + k) pages (test/pg/physical/page-law.ts ownKey, admitted); so the walk is
+		 * refused, and the read is reached as no order shapes it, its rows sorted above it. Read whole, the scan reads at
+		 * most the heap's pages, the bound of a scan asked every row, where its filter tests each row against another
+		 * relation alone; through its partial index (`predicate`), every row it admits and no other; split, each seek
+		 * through its index (TAKE-WALK-OTHER-BOUNDS in docs/open-work.md). A walk its conditions bound keeps its filter:
+		 * read in no order, the range they bound reads each entry the filter rejects as well, and sorts every row it keeps,
+		 * where the walk stops once k rows are out; a page's seek walks.
 		 */
 		const ordered = reach(order)
 		const { access, points, split } =
