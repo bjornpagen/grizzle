@@ -1448,19 +1448,22 @@ export class LowerContext {
 	 * shapes/index.ts partedConservative). Placeholders never cross statements.
 	 */
 	beginStatement(params: Placeholders): void {
-		this.beginStatementWith(new NameSupply(this.#shared.supply.past()), params)
+		this.beginStatementWith(this.#shared.supply.past(), params)
 	}
 
-	/** The next statement of a query or a page, naming from `supply`, its placeholders `params`. */
-	beginStatementWith(supply: NameSupply, params: Placeholders): void {
-		this.#shared.supply = supply
+	/** The next statement of a query or a page, naming from `start`, its placeholders `params`. */
+	beginStatementWith(start: NameSupplyStart, params: Placeholders): void {
+		this.#shared.supply = new NameSupply(start)
 		this.#shared.statement = { kind: "query", params }
 		this.#shared.evaluations = undefined
 	}
 
-	/** The next statement of a write, naming from `supply`, its placeholders `params`, which its member slots read. */
-	beginWriteStatement(supply: NameSupply, params: WriteParams): void {
-		this.#shared.supply = supply
+	/**
+	 * The next statement of a write, naming from `start`, its placeholders `params`, which its member slots read: the
+	 * one supply its builders and its lowered members name from (write/insert/statement.ts beginStatement).
+	 */
+	beginWriteStatement(start: NameSupplyStart, params: WriteParams): void {
+		this.#shared.supply = new NameSupply(start)
 		this.#shared.statement = { kind: "write", params }
 		this.#shared.evaluations = undefined
 	}

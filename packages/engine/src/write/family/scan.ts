@@ -92,7 +92,7 @@ import {
 	unionAll,
 	windowOf
 } from "#compiler/sql/build.ts"
-import { internal, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, type NameOrigin } from "#compiler/sql/naming.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
 
 /** A CTE's rows by the native columns they hold, each under a column name of the CTE. */
@@ -216,6 +216,10 @@ export const sameGroupExprs = (
  */
 export interface ScanLowering {
 	readonly names: PhysicalNames
+	/** A fresh relation name of the statement the scan stands in, of `origin`. */
+	readonly relation: (origin: NameOrigin) => string
+	/** A fresh column name of the statement the scan stands in, of `origin`. */
+	readonly column: (origin: NameOrigin) => string
 	readonly expression: (expr: ScalarExpr, field: (name: string) => Expr) => Expr
 	readonly baseType: (type: ScalarType) => TypeRef
 }
@@ -223,6 +227,8 @@ export interface ScanLowering {
 /** A write's lowering of its scans: its statements' expressions, literals and types. */
 export const writeLowering = (w: WriteContext): ScanLowering => ({
 	names: w.names,
+	relation: (origin) => w.cx.supply.relation(origin),
+	column: (origin) => w.cx.supply.column(origin),
 	expression: (expr, field) => {
 		const scope = new Map<NodeId, Map<string, Expr>>()
 		for (const read of columnReads([expr])) {
@@ -385,17 +391,19 @@ const runningAfter = (
  * The scan of `spec` (see the header): a CTE of every row `spec.rows` holds, each with the columns it carries and the
  * family's columns its rules draw, by key, drawn layer by layer over each group in slot order.
  */
-export const scanOf = (lowering: ScanLowering, supply: NameSupply, spec: ScanSpec): Scan => {
-	const name = supply.relation(internal("family scan"))
+export const scanOf = (lowering: ScanLowering, spec: ScanSpec): Scan => {
+	const name = lowering.relation(internal("family scan"))
 	const rows = spec.rows
 	const drawnKeys = drawnKeysOf(spec)
 	const carried = [...rows.columns].filter(([key]) => !drawnKeys.has(key))
-	const slot = supply.column(internal("scan slot"))
-	const first = supply.column(internal("scan first slot"))
-	const count = supply.column(internal("scan count"))
+	const slot = lowering.column(internal("scan slot"))
+	const first = lowering.column(internal("scan first slot"))
+	const count = lowering.column(internal("scan count"))
 	const columns = new Map<ColumnKey, string>([
-		...carried.map(([key]) => [key, supply.column(internal("scan carried"))] as const),
-		...spec.drawn.map((c) => [columnKey(c.column), supply.column(internal("scan drawn"))] as const)
+		...carried.map(([key]) => [key, lowering.column(internal("scan carried"))] as const),
+		...spec.drawn.map(
+			(c) => [columnKey(c.column), lowering.column(internal("scan drawn"))] as const
+		)
 	])
 	const { through } = rows
 	const out: Scanned = { name, slot, first, count, columns, through }
@@ -405,17 +413,17 @@ export const scanOf = (lowering: ScanLowering, supply: NameSupply, spec: ScanSpe
 		[...rows.columns.keys()].map((key) => [
 			key,
 			drawnKeys.has(key)
-				? supply.column(internal("scan stored"))
+				? lowering.column(internal("scan stored"))
 				: defined(columns.get(key), "a carried column")
 		])
 	)
 	const owner = new Map(
-		[...rows.owner.keys()].map((k) => [k, supply.column(internal("scan owner"))])
+		[...rows.owner.keys()].map((k) => [k, lowering.column(internal("scan owner"))])
 	)
 	const seed = new Map(
 		spec.drawn.flatMap((c) =>
 			c.rule.kind === "predecessor"
-				? [[columnKey(c.rule.to), supply.column(internal("scan seed"))] as const]
+				? [[columnKey(c.rule.to), lowering.column(internal("scan seed"))] as const]
 				: []
 		)
 	)
@@ -459,14 +467,14 @@ export const scanOf = (lowering: ScanLowering, supply: NameSupply, spec: ScanSpe
 			where
 		)
 	const zero = lit.int(0, types.bigint)
-	const r0 = supply.relation(internal("scan base row"))
+	const r0 = lowering.relation(internal("scan base row"))
 	/** The groups drawn from slot 0, whose first member reads the family's base. */
 	const fromBase = arm(r0, [cteRefAs(rows.name, r0)], eq(col(r0, rows.first), zero), (_, reader) =>
 		lowerLiteral(lowering.names, reader.base, reader.type)
 	)
 	const seededFrom = (stored: PerGroup): SetCore => {
-		const r1 = supply.relation(internal("scan seeded row"))
-		const s1 = supply.relation(internal("scan seed"))
+		const r1 = lowering.relation(internal("scan seeded row"))
+		const s1 = lowering.relation(internal("scan seed"))
 		return arm(
 			r1,
 			[
@@ -499,7 +507,7 @@ export const scanOf = (lowering: ScanLowering, supply: NameSupply, spec: ScanSpe
 	const pending: Array<FillColumn> = spec.drawn.filter((c) => !chained.has(columnKey(c.column)))
 	const waitingChains = [...chains]
 	while (pending.length > 0 || waitingChains.length > 0) {
-		const at = supply.relation(internal("scan layer"))
+		const at = lowering.relation(internal("scan layer"))
 		const ready = pending.flatMap((c) => {
 			const built = columnOf(lowering, spec, layout, at, drawn, c)
 			return built.kind === "built"
@@ -519,7 +527,7 @@ export const scanOf = (lowering: ScanLowering, supply: NameSupply, spec: ScanSpe
 					`an order of the layers of ${spec.family.id.owner}.${spec.family.id.count}'s scan on ${spec.member.name}, whose columns read each other within a row only where the fill order refuses them`
 				)
 			}
-			below = chainLayer(lowering, supply, spec, layout, below, chain)
+			below = chainLayer(lowering, spec, layout, below, chain)
 			for (const c of chain.columns) {
 				drawn.add(columnKey(c.column))
 			}
@@ -542,7 +550,7 @@ export const scanOf = (lowering: ScanLowering, supply: NameSupply, spec: ScanSpe
 			pending.splice(pending.indexOf(c), 1)
 		}
 	}
-	const top = supply.relation(internal("scan top"))
+	const top = lowering.relation(internal("scan top"))
 	const body = select(
 		provedCore(
 			"keyed",
@@ -925,14 +933,13 @@ const steppedAfter = (
  */
 const chainLayer = (
 	lowering: ScanLowering,
-	supply: NameSupply,
 	spec: ScanSpec,
 	layout: Layout,
 	below: Select,
 	chain: Chain
 ): Select => {
-	const rows = supply.relation(internal("scan chain rows"))
-	const name = supply.relation(internal("scan chain"))
+	const rows = lowering.relation(internal("scan chain rows"))
+	const name = lowering.relation(internal("scan chain"))
 	const inChain = new Set(chain.columns.map((c) => columnKey(c.column)))
 	const names = chain.columns.map((c) =>
 		defined(layout.scanned.get(columnKey(c.column)), "a drawn column")
@@ -1020,10 +1027,10 @@ const chainLayer = (
 			)
 		]
 	}
-	const first = supply.relation(internal("scan chain first"))
-	const next = supply.relation(internal("scan chain next"))
-	const before = supply.relation(internal("scan chain before"))
-	const top = supply.relation(internal("scan chain row"))
+	const first = lowering.relation(internal("scan chain first"))
+	const next = lowering.relation(internal("scan chain next"))
+	const before = lowering.relation(internal("scan chain before"))
+	const top = lowering.relation(internal("scan chain row"))
 	const seeded = provedCore(
 		"keyed",
 		drawnAt(first, undefined),

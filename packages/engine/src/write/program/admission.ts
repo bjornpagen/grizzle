@@ -49,7 +49,6 @@ import {
 import type { AdmissionParamSlot, DeclaredParamSlot } from "#compiler/lower/conservative/types.ts"
 import { sentWhere } from "#compiler/runtime/write/steps.ts"
 import type { Cte, Dml } from "#compiler/sql/ast.ts"
-import { NameSupply } from "#compiler/sql/naming.ts"
 import {
 	namesPastOf,
 	type OwnPlaced,
@@ -163,9 +162,8 @@ const admittedIn = (
 	cx: LowerContext,
 	carried: NonEmptyReadonlyArray<CallerParamDecl>
 ): OwnPlaced => {
-	const supply = new NameSupply(namesPastOf(p))
 	const placeholders = new StatementParams<never>()
-	cx.beginStatementWith(supply, placeholders)
+	cx.beginStatementWith(namesPastOf(p), placeholders)
 	const entries: NonEmptyReadonlyArray<Cte> = [
 		admissionCte(cx, carried, "admission of the write's parameters")
 	]
@@ -180,7 +178,7 @@ const admittedIn = (
 			dml: (ast) => leading(renumbered.dml(ast), entries),
 			select: (ast) => withLeading(renumbered.select(ast), entries)
 		}),
-		[...p.names, ...supply.map()],
+		[...p.names, ...cx.supply.map()],
 		Object.freeze([...slots, ...p.spec.paramSlots.map((s) => ({ ...s, number: s.number + count }))])
 	)
 	return admitted.form === "parted"

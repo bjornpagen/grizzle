@@ -47,7 +47,7 @@ import {
 	unionAll,
 	windowOf
 } from "#compiler/sql/build.ts"
-import { internal, namedBody, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody, namedQuery } from "#compiler/sql/naming.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
 import { requestedValue, type WriteContext } from "#compiler/write/insert/statement.ts"
 import { atObject, atRow, storedAt, withinRow } from "#compiler/write/probe.ts"
@@ -428,7 +428,6 @@ interface BranchRows {
  */
 const pairedFacts = (
 	w: WriteContext,
-	supply: NameSupply,
 	spec: {
 		readonly relation: RelationInfo
 		readonly fields: NonEmptyReadonlyArray<LawField>
@@ -441,14 +440,14 @@ const pairedFacts = (
 ): BranchRows => {
 	const { relation, fields, input, inputs, check } = spec
 	const columnsOf = (): FieldColumns<string> =>
-		fieldColumns(fields, () => supply.column(internal("paired fact column")))
+		fieldColumns(fields, () => w.cx.supply.column(internal("paired fact column")))
 	/** The facts read from `alias`, each field's column under it, and every such column as a target. */
 	const factsAt = (alias: string, columns: FieldColumns<string>) => ({
 		at: requestedValue(w, relation, fields, (f) => col(alias, columns.of(f))),
 		carried: fields.map((f) => target(col(alias, columns.of(f))))
 	})
 	const read = factsAt(input, inputs)
-	const distinct = supply.relation(internal("distinct requested fact"))
+	const distinct = w.cx.supply.relation(internal("distinct requested fact"))
 	const distinctColumns = columnsOf()
 	const factTargets = mapNonEmpty(fields, (f) => target(col(input, inputs.of(f))))
 	const guards = conjunction(withinRow(w.cx, check, read.at))
@@ -466,9 +465,9 @@ const pairedFacts = (
 	)
 	const unique = factsAt(distinct, distinctColumns)
 	if (check.kind !== "range") {
-		const counted = supply.relation(internal("facts at the compared fields"))
+		const counted = w.cx.supply.relation(internal("facts at the compared fields"))
 		const countedColumns = columnsOf()
-		const facts = supply.column(internal("count at the compared fields"))
+		const facts = w.cx.supply.column(internal("count at the compared fields"))
 		return {
 			from: [
 				derived(
@@ -498,15 +497,15 @@ const pairedFacts = (
 	const upper = (e: Expr): Expr => call("upper", [e])
 	const byStart = (at: (f: LawField) => Expr): WindowSpec =>
 		windowOf(check.equal.map(at), [asc(lower(at(check.range)))])
-	const reached = supply.relation(internal("facts with their reach"))
+	const reached = w.cx.supply.relation(internal("facts with their reach"))
 	const reachedColumns = columnsOf()
-	const reach = supply.column(internal("reach"))
+	const reach = w.cx.supply.column(internal("reach"))
 	const reaching = factsAt(reached, reachedColumns)
 	const one = lit.int(1, types.integer)
-	const neighboured = supply.relation(internal("facts with their neighbours"))
+	const neighboured = w.cx.supply.relation(internal("facts with their neighbours"))
 	const neighbouredColumns = columnsOf()
-	const before = supply.column(internal("reach before"))
-	const after = supply.column(internal("start after"))
+	const before = w.cx.supply.column(internal("reach before"))
+	const after = w.cx.supply.column(internal("start after"))
 	const of = factsAt(neighboured, neighbouredColumns).at
 	return {
 		from: [
@@ -618,11 +617,7 @@ const pairedFacts = (
  * object without a predicate needs no probe of its own: its visible occupants are found there, and its unseen ones
  * abort the apply. A constant selection's composite unique (the referenced fields and the selector fields) always
  * contains a key, so it is never probed itself. */
-export const buildProbe = (
-	w: WriteContext,
-	supply: NameSupply,
-	spec: ProbeSpec
-): ProbeSql | undefined => {
+export const buildProbe = (w: WriteContext, spec: ProbeSpec): ProbeSql | undefined => {
 	const { relation, requested, checks, input, inputs } = spec
 	/** The fields a requested fact holds, as `inputs` holds them, and those that tell two apart (`Requested`): a complete
 	 * fact's are every field its input carries, which `inputs` pairs. */
@@ -638,7 +633,7 @@ export const buildProbe = (
 	const fact = requestedValue(w, relation, fields, (f) => inCol(input, f))
 	/** The requested facts another of the input conflicts with at `check` (`pairedFacts`). */
 	const pairsAt = (check: UniqueObject): BranchRows =>
-		pairedFacts(w, supply, {
+		pairedFacts(w, {
 			relation,
 			fields,
 			input,
@@ -661,7 +656,6 @@ export const buildProbe = (
 								not(
 									storedAt(
 										w,
-										supply,
 										relation.name,
 										atObject(w, relation.name, requested.arbiter, fact),
 										[],
@@ -670,7 +664,7 @@ export const buildProbe = (
 								)
 							])
 				],
-				storedAt(w, supply, relation.name, atObject(w, relation.name, check, fact), [], "arbiter")
+				storedAt(w, relation.name, atObject(w, relation.name, check, fact), [], "arbiter")
 			)
 		),
 		of: fact
@@ -693,7 +687,7 @@ export const buildProbe = (
 								pairs.kind === "requestedAnew"
 									? (() => {
 											const row = atRow(w, relation, pairs.repeatsAt, rows.of)
-											return storedAt(w, supply, relation.name, row.access, row.equal, "arbiter")
+											return storedAt(w, relation.name, row.access, row.equal, "arbiter")
 										})()
 									: undefined
 						} satisfies Branch
@@ -723,9 +717,9 @@ export const buildProbe = (
 			b.rows.from,
 			b.rows.where
 		)
-	const refusal = supply.relation(internal("unique refusal"))
-	const refused = fieldColumns(fields, () => supply.column(internal("refused fact column")))
-	const branchCol = supply.column(internal("unique branch"))
+	const refusal = w.cx.supply.relation(internal("unique refusal"))
+	const refused = fieldColumns(fields, () => w.cx.supply.column(internal("refused fact column")))
+	const branchCol = w.cx.supply.column(internal("unique branch"))
 	const ctes: Array<Cte> = []
 	const [first, ...rest] = branches
 	let query: Select
@@ -741,12 +735,12 @@ export const buildProbe = (
 	} else {
 		/** Several branches are one UNION ALL, read in branch order, then by the rank a branch gives its rows, then by
 		 * key: the first branch's least row, so the witness never depends on the plan. */
-		const all = supply.relation(internal("unique probe"))
-		const probed = fieldColumns(fields, () => supply.column(internal("probe column")))
-		const probedBranch = supply.column(internal("probe column"))
+		const all = w.cx.supply.relation(internal("unique probe"))
+		const probed = fieldColumns(fields, () => w.cx.supply.column(internal("probe column")))
+		const probedBranch = w.cx.supply.column(internal("probe column"))
 		const allCol = (f: LawField) => col(all, probed.of(f))
 		const ranked = branches.some((b) => b.rank !== undefined)
-		const probedRank = ranked ? supply.column(internal("probe rank")) : undefined
+		const probedRank = ranked ? w.cx.supply.column(internal("probe rank")) : undefined
 		const arm = (b: Branch, k: number): SetCore =>
 			coreOf(b, k, probedRank === undefined ? [] : [target(b.rank ?? lit.bool(false))])
 		ctes.push(

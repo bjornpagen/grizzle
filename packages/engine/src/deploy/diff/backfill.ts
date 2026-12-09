@@ -535,18 +535,25 @@ const memberKey = (
 const planesAdded = (fold: FamilyFold, added: ReadonlySet<string>): boolean =>
 	fold.planes.some((p) => holds(added, p.before) || holds(added, p.after))
 
-/**
- * How the backfill lowers the scans it draws a family's members by (write/family/scan.ts ScanLowering): the
- * installation's names, its persistent expressions, each column it reads the row's value there, and its types' bases,
- * as its CHECKs and generated columns are (physical/ddl/expr.ts).
- */
-const backfillLowering = (installation: Installation): ScanLowering => ({
-	names: installation.names,
-	expression: (expr, field) =>
+/** The backfill's persistent expressions over a row, each column it reads the row's value there, as its CHECKs and
+ * generated columns are (physical/ddl/expr.ts). */
+const backfillExpression =
+	(installation: Installation): ScanLowering["expression"] =>
+	(expr, field) =>
 		lowerPersistent(installation.names, expr, {
 			reads: { kind: "row", column: (ref) => field(ref.name) },
 			loc: backfillLoc
-		}),
+		})
+
+/**
+ * How the backfill lowers the scans it draws a family's members by (write/family/scan.ts ScanLowering): the
+ * installation's names, fresh names of `supply`, its persistent expressions (`backfillExpression`), and its types' bases.
+ */
+const backfillLowering = (installation: Installation, supply: NameSupply): ScanLowering => ({
+	names: installation.names,
+	relation: (origin) => supply.relation(origin),
+	column: (origin) => supply.column(origin),
+	expression: backfillExpression(installation),
 	baseType: (type) => baseTypeRef(installation.names, type)
 })
 
@@ -677,7 +684,7 @@ const scanOver = (
 				)
 			)
 		),
-		scan: scanOf(backfillLowering(installation), supply, {
+		scan: scanOf(backfillLowering(installation, supply), {
 			family,
 			member: family.member,
 			drawn,
@@ -1738,7 +1745,7 @@ const treeChainDerivation = (
 	const names = installation.names
 	const [{ source: table }] = chain
 	const member = relationOf(installation, family.member.name)
-	const lowering = backfillLowering(installation)
+	const expression = backfillExpression(installation)
 	const chained = new Map(chain.map((c, n) => [columnOf(c.from), chainName(n)] as const))
 	/** The stored columns the copies' targets read over the parent's row, through its generated fields. */
 	const inputs = new Set<string>()
@@ -1771,7 +1778,7 @@ const treeChainDerivation = (
 			}
 			const field = member.fields.find((f) => f.column === column)
 			return field?.writing.kind === "generated"
-				? lowering.expression(field.writing.expr, (name) =>
+				? expression(field.writing.expr, (name) =>
 						parentColumn(alias)(
 							defined(
 								member.fields.find((f) => f.name === name),

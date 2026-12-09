@@ -45,7 +45,7 @@ import {
 	unionAll
 } from "#compiler/sql/build.ts"
 import { assignments } from "#compiler/sql/generation.ts"
-import { internal, namedBody, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody } from "#compiler/sql/naming.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
 import { ownerCopies, type UpdateBody, updateWithCopies } from "#compiler/write/family/copies.ts"
 import { written as storedAs } from "#compiler/write/family/keyset.ts"
@@ -205,7 +205,7 @@ interface UpsertSpec extends PutSpec {
 
 /** The shared head of every put statement: the input CTE r1 reading the member as facts of the relation, cast into its
  * column types. */
-const putHead = (w: WriteContext, spec: PutSpec, supply: NameSupply, at: string) => {
+const putHead = (w: WriteContext, spec: PutSpec, at: string) => {
 	const { relation, input } = spec
 	const payload = spec.inPlace.payload
 	const all = keyFirst(relation)
@@ -225,11 +225,11 @@ const putHead = (w: WriteContext, spec: PutSpec, supply: NameSupply, at: string)
 		defect(`a put of ${relation.name} whose input carries none of its key`)
 	}
 	const pk = relation.primary.fields
-	const scan = supply.relation(internal("input scan"))
-	const r1 = supply.relation(internal("input"))
-	const r2 = supply.relation(internal("put"))
-	const r3 = supply.relation(internal(`target ${relation.name}`))
-	const inputs = fieldColumns(written, () => supply.column(internal("input column")))
+	const scan = w.cx.supply.relation(internal("input scan"))
+	const r1 = w.cx.supply.relation(internal("input"))
+	const r2 = w.cx.supply.relation(internal("put"))
+	const r3 = w.cx.supply.relation(internal(`target ${relation.name}`))
+	const inputs = fieldColumns(written, () => w.cx.supply.column(internal("input column")))
 	const carriedInputs = fieldColumns(carried, (f) => inputs.of(f))
 	const read = readInput(
 		w,
@@ -246,7 +246,7 @@ const putHead = (w: WriteContext, spec: PutSpec, supply: NameSupply, at: string)
 	const inCol = (f: LawField): Expr => col(r1, inputs.of(f))
 	const ctes: [Cte, ...Array<Cte>] = isNonEmpty(generations)
 		? [
-				...keyGeneratedRead(w, supply, relation, read.select, carriedInputs, [], {
+				...keyGeneratedRead(w, relation, read.select, carriedInputs, [], {
 					name: r1,
 					columns: inputs
 				})
@@ -282,15 +282,15 @@ interface SameKeyCheck {
 }
 
 const sameKeyCheck = (
+	w: WriteContext,
 	input: WriteInput,
-	supply: NameSupply,
 	head: ReturnType<typeof putHead>
 ): SameKeyCheck | undefined => {
 	if (keyUniqueBy(inputGuarantees(input).keyUnique)) {
 		return undefined
 	}
-	const r4 = supply.relation(internal("same-key check"))
-	const keys = fieldColumns(head.pk, () => supply.column(internal("same-key column")))
+	const r4 = w.cx.supply.relation(internal("same-key check"))
+	const keys = fieldColumns(head.pk, () => w.cx.supply.column(internal("same-key column")))
 	head.ctes.push(sameKeyCte(r4, head.r1, head.pk, keys, head.inCol))
 	return { r4, keys }
 }
@@ -325,19 +325,18 @@ const sameKeyArm = (
  * `arms`, and the delivered columns, `deliver` of the verdict CTE, guarded. */
 const guardedPut = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: ReadonlyArray<Cte>,
 	verdicts: Select["body"],
 	arms: (rv: string) => NonEmptyReadonlyArray<RefusalArm>,
 	deliver: (rv: string) => ReadonlyArray<ReturnedColumn>
 ): WithSelect => {
-	const rv = supply.relation(internal("verdicts"))
+	const rv = w.cx.supply.relation(internal("verdicts"))
 	const verdictCte: Cte = {
 		name: rv,
 		materialized: "MATERIALIZED",
 		query: select(verdicts)
 	}
-	const guarded = refusalGuard({ supply, schema: w.names.schema, verdicts: rv, arms: arms(rv) })
+	const guarded = refusalGuard(w.cx, { schema: w.names.schema, verdicts: rv, arms: arms(rv) })
 	return {
 		...returnedRows("keyed", deliver(rv), [cteRef(rv)], guarded.guard()),
 		with: { ctes: concatNonEmpty(ctes, [verdictCte, guarded.cte]), recursive: false }
@@ -372,7 +371,6 @@ const sameKeyRefusal = (
  */
 const putReach = (
 	w: WriteContext,
-	supply: NameSupply,
 	head: ReturnType<typeof putHead>,
 	t: string,
 	gates: ReadonlyArray<Expr>
@@ -381,7 +379,6 @@ const putReach = (
 		concatNonEmpty(
 			joinedAtKey(
 				w,
-				supply,
 				head.relation.name,
 				t,
 				{ name: head.r1, at: head.r1 },
@@ -409,13 +406,13 @@ export const buildUpsert = <T extends StatementText>(
 ): UpsertStatement<T> => {
 	const { relation, input } = spec
 	const at = `put upsert ${relation.name}`
-	return buildStatement(w, ownBuild, (supply) => {
-		const head = putHead(w, spec, supply, at)
+	return buildStatement(w, ownBuild, () => {
+		const head = putHead(w, spec, at)
 		const { all, written, pk, payload, r1, r2, r3, inCol, ctes, column } = head
-		const returned = fieldColumns(all, () => supply.column(internal("returned column")))
+		const returned = fieldColumns(all, () => w.cx.supply.column(internal("returned column")))
 		/** The unique probe over the insert arm, after every other name: the input is enumerated, so
 		 * the host refused a pair within it at every object whose pairs are the host's. */
-		const probe = buildProbe(w, supply, {
+		const probe = buildProbe(w, {
 			relation,
 			requested: {
 				kind: "complete",
@@ -430,7 +427,7 @@ export const buildUpsert = <T extends StatementText>(
 		if (probe !== undefined) {
 			appendAll(ctes, probe.ctes)
 		}
-		const cU = probe === undefined ? undefined : supply.column(internal("unique marker"))
+		const cU = probe === undefined ? undefined : w.cx.supply.column(internal("unique marker"))
 		const insert: Insert = {
 			kind: "insert",
 			with: undefined,
@@ -438,7 +435,7 @@ export const buildUpsert = <T extends StatementText>(
 			alias: r3,
 			columns: written.map(column),
 			source: keyOrderedSource(
-				supply,
+				w,
 				provedSelect(
 					"keyed",
 					written.map((f) => target(inCol(f))),
@@ -524,7 +521,6 @@ export const buildUpsert = <T extends StatementText>(
 		])
 		const ast = guardedPut(
 			w,
-			supply,
 			ctes,
 			body,
 			(rv) => probe.arms(ownRefusal(relation.name), col(rv, cU), (f) => col(rv, returned.of(f))),
@@ -541,17 +537,16 @@ export const buildUpdateFrom = <T extends StatementText>(
 ): UpdateStatement<T> => {
 	const { relation, input } = spec
 	const at = `put update ${relation.name}`
-	return buildStatement(w, ownBuild, (supply) => {
-		const head = putHead(w, spec, supply, at)
+	return buildStatement(w, ownBuild, () => {
+		const head = putHead(w, spec, at)
 		const { all, pk, payload, r1, r2, r3, inCol, ctes, column } = head
-		const check = sameKeyCheck(spec.input, supply, head)
+		const check = sameKeyCheck(w, spec.input, head)
 		const r4 = check?.r4
-		const fresh = fieldColumns(all, () => supply.column(internal("new column")))
-		const old = fieldColumns(all, () => supply.column(internal("old column")))
-		const c9 = r4 === undefined ? undefined : supply.column(internal("same-key marker"))
+		const fresh = fieldColumns(all, () => w.cx.supply.column(internal("new column")))
+		const old = fieldColumns(all, () => w.cx.supply.column(internal("old column")))
+		const c9 = r4 === undefined ? undefined : w.cx.supply.column(internal("same-key marker"))
 		updateWithCopies(
 			w,
-			supply,
 			ctes,
 			relation,
 			{
@@ -569,7 +564,7 @@ export const buildUpdateFrom = <T extends StatementText>(
 			},
 			(t): UpdateBody => ({
 				from: [cteRef(r1)],
-				where: putReach(w, supply, head, t, r4 === undefined ? [] : [noSharedKey(r4)]),
+				where: putReach(w, head, t, r4 === undefined ? [] : [noSharedKey(r4)]),
 				set: mapNonEmpty(payload, (f): Assignment => ({ column: column(f), value: inCol(f) }))
 			}),
 			[]
@@ -618,14 +613,7 @@ export const buildUpdateFrom = <T extends StatementText>(
 			),
 			sameKeyArm(w, head, check, [fresh, old])
 		])
-		const ast = guardedPut(
-			w,
-			supply,
-			ctes,
-			body,
-			(rv) => [sameKeyRefusal(spec, rv, c9, fresh.of)],
-			text
-		)
+		const ast = guardedPut(w, ctes, body, (rv) => [sameKeyRefusal(spec, rv, c9, fresh.of)], text)
 		return { ast, result, ...shared }
 	})
 }
@@ -667,10 +655,10 @@ export const buildReplace = <T extends StatementText>(
 ): UpdateStatement<T> => {
 	const { relation, input, moved, layout } = spec
 	const at = `put re-place ${relation.name}`
-	return buildStatement(w, ownBuild, (supply) => {
-		const head = putHead(w, spec, supply, at)
+	return buildStatement(w, ownBuild, () => {
+		const head = putHead(w, spec, at)
 		const { all, pk, payload, r1, r2, r3, inCol, ctes, column } = head
-		const check = sameKeyCheck(input, supply, head)
+		const check = sameKeyCheck(w, input, head)
 		const columns = layoutColumns(layout)
 		const payloadAt = new Map(payload.map((f) => [fieldColumnKey(f), f] as const))
 		const generated = all.filter((f) => f.writing.kind === "generated")
@@ -678,7 +666,7 @@ export const buildReplace = <T extends StatementText>(
 		const deleted = new Map<ColumnKey, string>(
 			[...columns.map((c) => c.key), ...generated.map(fieldColumnKey)].map((key) => [
 				key,
-				supply.column(internal("re-placed stored column"))
+				w.cx.supply.column(internal("re-placed stored column"))
 			])
 		)
 		const deletedAt = (key: ColumnKey): string => defined(deleted.get(key), `the column ${key}`)
@@ -702,7 +690,6 @@ export const buildReplace = <T extends StatementText>(
 				concatNonEmpty(
 					joinedAtKey(
 						w,
-						supply,
 						relation.name,
 						t,
 						{ name: r1, at: r1 },
@@ -733,25 +720,25 @@ export const buildReplace = <T extends StatementText>(
 				returning: [...deleted].map(([key, c]) => targetAs(storedColumn(r3, key), c))
 			})
 		)
-		const barrier = supply.relation(internal("deletions finished"))
+		const barrier = w.cx.supply.relation(internal("deletions finished"))
 		ctes.push(
 			cte(
 				barrier,
 				select(
 					provedCore(
 						"oneRow",
-						[targetAs(countStar(), supply.column(internal("deletions")))],
+						[targetAs(countStar(), w.cx.supply.column(internal("deletions")))],
 						[cteRef(r2)],
 						undefined
 					)
 				)
 			)
 		)
-		const d = supply.relation(internal("re-placed row"))
-		const into = supply.relation(internal(`re-inserted ${relation.name}`))
-		const inserted = supply.relation(internal("re-insert"))
-		const fresh = fieldColumns(all, () => supply.column(internal("new column")))
-		const old = fieldColumns(all, () => supply.column(internal("old column")))
+		const d = w.cx.supply.relation(internal("re-placed row"))
+		const into = w.cx.supply.relation(internal(`re-inserted ${relation.name}`))
+		const inserted = w.cx.supply.relation(internal("re-insert"))
+		const fresh = fieldColumns(all, () => w.cx.supply.column(internal("new column")))
+		const old = fieldColumns(all, () => w.cx.supply.column(internal("old column")))
 		/** A re-inserted row's value at a stored column: the fact's at a payload field, the deleted row's elsewhere. */
 		const value = (c: RowColumn): Expr => {
 			const f = payloadAt.get(c.key)
@@ -777,7 +764,7 @@ export const buildReplace = <T extends StatementText>(
 				onConflict: undefined,
 				columns: columns.map((c) => installed(w, relation.name, c.column)),
 				source: keyOrderedSource(
-					supply,
+					w,
 					select(
 						provedCore(
 							"keyed",
@@ -794,7 +781,7 @@ export const buildReplace = <T extends StatementText>(
 										},
 										{
 											kind: "cross",
-											source: cteRefAs(barrier, supply.relation(internal("after deletions")))
+											source: cteRefAs(barrier, w.cx.supply.relation(internal("after deletions")))
 										}
 									]
 								}
@@ -809,7 +796,6 @@ export const buildReplace = <T extends StatementText>(
 		)
 		ownerCopies(
 			w,
-			supply,
 			ctes,
 			relation,
 			changesThrough(relation, (c) => c.kind === "field" && payloadAt.has(fieldColumnKey(c.field))),
@@ -822,7 +808,7 @@ export const buildReplace = <T extends StatementText>(
 				reach: () => ({ from: [cteRef(r1)], where: reach(t) })
 			})
 		)
-		const both = supply.relation(internal("re-placed facts"))
+		const both = w.cx.supply.relation(internal("re-placed facts"))
 		ctes.push(
 			cte(
 				both,
@@ -884,7 +870,7 @@ export const buildReplace = <T extends StatementText>(
 				...shared
 			}
 		}
-		const c9 = supply.column(internal("same-key marker"))
+		const c9 = w.cx.supply.column(internal("same-key marker"))
 		/** The verdict rows: every new fact with the old one it displaced, then the same-key pair. */
 		const body: Select["body"] = unionAll("disjoint", [
 			provedCore(
@@ -898,14 +884,7 @@ export const buildReplace = <T extends StatementText>(
 			),
 			sameKeyArm(w, head, check, [fresh, old])
 		])
-		const ast = guardedPut(
-			w,
-			supply,
-			ctes,
-			body,
-			(rv) => [sameKeyRefusal(spec, rv, c9, fresh.of)],
-			text
-		)
+		const ast = guardedPut(w, ctes, body, (rv) => [sameKeyRefusal(spec, rv, c9, fresh.of)], text)
 		return { ast, result, ...shared }
 	})
 }

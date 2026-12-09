@@ -99,6 +99,12 @@ export const aSingleStatementSentByItsEveryUnitIsItsArtifactsWholeTextByteForByt
 				original: "\tconst printed = printedOnce(bound)\n",
 				replacement: "\tconst printed: SqlStatement = bound\n",
 				why: "The units are cut from the bound statement unprinted, so a CTE the binding left read once, an exact delete's input whose held key's membership it no longer states, stays a CTE in the text sent, which the whole prints in place."
+			},
+			{
+				file: "packages/engine/src/write/insert/statement.ts",
+				original: "\tw.cx.beginWriteStatement(w.start, params)\n",
+				replacement: "\tw.cx.beginWriteStatement(ownStatement, params)\n",
+				why: "Each write statement is begun on its lowering at r0 rather than where its context's names start, so a part of a single statement names from r0 again beside the parts before it, and the statement reads a name another part defines (a print-scope defect)."
 			}
 		]
 	})

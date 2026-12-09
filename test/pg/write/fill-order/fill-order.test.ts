@@ -137,8 +137,7 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 			{
 				file: "packages/engine/src/write/family/additions.ts",
 				original: "\t\t\t\t\t\tmemberRedraws.push({ family, scan, columns: redrawing })",
-				replacement:
-					"\t\t\t\t\t\tredrawn.push(redrawnUpdate(w, supply, ctes, member, redrawing, scan))",
+				replacement: "\t\t\t\t\t\tredrawn.push(redrawnUpdate(w, ctes, member, redrawing, scan))",
 				why: "A merging append's redraw of the stored members its family draws whole, written by its own update in place beside the merged write that sets the member relation's seams: two updates of one relation in one statement, which PostgreSQL leaves one of unapplied, so the compile refuses the statement."
 			},
 			{
@@ -357,8 +356,8 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirs
 				},
 				{
 					file: "packages/engine/src/write/family/copies.ts",
-					original: "\t\t? sourcesHeld(w, supply, ctes, relation, into)\n",
-					replacement: "\t\t? changedHeld(w, relation, first)\n",
+					original: "? sourcesHeld(w, ctes, relation, into) :",
+					replacement: "? changedHeld(w, relation, first) :",
 					why: "A relation the owner write's copies reach along two hops is updated at the rows the first hop changed only: the follow-up of the kept `:-:e`, a put of R0 row 1's v, leaves the R1 row owned by row 1 along the other family alone copying the old v, and stores rows unlike the reference writer's or is refused at COMMIT by the copy's containment in its owner."
 				},
 				{

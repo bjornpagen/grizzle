@@ -115,8 +115,7 @@ export const eachChildsWindowsAreTheStretchesOfItsStoredWindowsAndItsCommittedRe
 			},
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",
-				original:
-					"\t\tconst unstored = withholds ? [storedAbsent(w, supply, relation, inCol)] : []\n",
+				original: "\t\tconst unstored = withholds ? [storedAbsent(w, relation, inCol)] : []\n",
 				replacement: "\t\tconst unstored: ReadonlyArray<Expr> = []\n",
 				why: "An insertion into a range key, and a put's insert half, propose every requested fact, a stored window among them, while the statement still names the arbiter unseen (InsertResult `unseen`): a mark after a committed mark of its window, or a beacon whose window is the one a committed beacon left, meets the exclusion constraint's 23P01, an UnseenOccupant with no concurrent transaction, where it is an exact repeat, no-change, and the call fails."
 			},

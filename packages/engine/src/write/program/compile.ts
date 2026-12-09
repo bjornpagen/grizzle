@@ -1585,17 +1585,17 @@ const optimizedPlacement = (
 					 * parts before it, at `start`: the CTE every part after it reads it from. */
 					const part = (width: number, lower: (start: NameSupplyStart) => Select) => {
 						const start = names.at
-						const lowered = names.named((supply) => {
-							const params = beginStatement(w, supply)
-							return { query: lower(start), params }
-						})
+						const params = beginStatement({ ...w, start })
+						const query = lower(start)
+						const nameMap = w.cx.supply.map()
+						names.pass(nameMap)
 						const own = freshNames(names, width)
 						shares.push({
 							name: own.relation,
 							columns: own.columns,
-							query: lowered.value.query,
-							params: [...lowered.value.params.slots],
-							nameMap: [...lowered.nameMap, ...own.nameMap]
+							query,
+							params: [...params.slots],
+							nameMap: [...nameMap, ...own.nameMap]
 						})
 						return { kind: "enclosing", name: own.relation, columns: own.columns } as const
 					}

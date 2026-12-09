@@ -86,7 +86,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
-import { internal, namedBody, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody, namedQuery } from "#compiler/sql/naming.ts"
 import type { FieldColumns } from "#compiler/write/defined.ts"
 import { written } from "#compiler/write/family/keyset.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
@@ -152,21 +152,20 @@ export const stampParams = (
  */
 export const headStampsCte = (
 	w: WriteContext,
-	supply: NameSupply,
 	head: Head,
 	names: HeadStamps,
 	children: OperandSelect
 ): Cte => {
-	const distinct = supply.relation(internal("stamped children"))
-	const arrays = supply.relation(internal("stamped children's arrays"))
-	const stamped = supply.relation(internal("stamped heads"))
+	const distinct = w.cx.supply.relation(internal("stamped children"))
+	const arrays = w.cx.supply.relation(internal("stamped children's arrays"))
+	const stamped = w.cx.supply.relation(internal("stamped heads"))
 	const columnType = (f: LawField): TypeRef => fieldColumnType(w.names, f.type).type
 	const params = stampParams(head, columnType)
 	const order = names.child.map((c) => asc(col(distinct, c)))
 	const aggregated = mapNonEmpty(headKey(head), (_, i) => {
 		const array = defined(params[i], "a stamped child's array parameter").type
 		return {
-			column: supply.column(internal("stamped child's array")),
+			column: w.cx.supply.column(internal("stamped child's array")),
 			value: cast(
 				{
 					...call("array_agg", [col(distinct, defined(names.child[i], "a stamped child column"))]),
@@ -229,12 +228,12 @@ export const headStampsCte = (
 	}
 }
 
-/** The names of a head's stamps' CTE, allocated from `supply`: its relation, a column per field of its key, and the
+/** The names of a head's stamps' CTE, allocated from its statement's names (`w.cx.supply`): its relation, a column per field of its key, and the
  * stamp's column. */
-export const headStampsNames = (supply: NameSupply, head: Head): HeadStamps => ({
-	name: supply.relation(internal(`stamps of ${headText(head)}`)),
-	child: mapNonEmpty(headKey(head), () => supply.column(internal("stamped child"))),
-	at: supply.column(internal("stamp"))
+export const headStampsNames = (w: WriteContext, head: Head): HeadStamps => ({
+	name: w.cx.supply.relation(internal(`stamps of ${headText(head)}`)),
+	child: mapNonEmpty(headKey(head), () => w.cx.supply.column(internal("stamped child"))),
+	at: w.cx.supply.column(internal("stamp"))
 })
 
 /** A computed record's values as a CTE (ir/instant.ts Computed): its name, and a column for each of its fields, by the
@@ -245,13 +244,13 @@ export interface CallValues {
 	readonly columns: ReadonlyMap<string, string>
 }
 
-/** The names of a computed record's CTE, allocated from `supply`: its relation and a column per field. */
-export const callValuesNames = (supply: NameSupply, computed: Computed): CallValues => ({
+/** The names of a computed record's CTE, allocated from its statement's names (`w.cx.supply`): its relation and a column per field. */
+export const callValuesNames = (w: WriteContext, computed: Computed): CallValues => ({
 	computed,
-	name: supply.relation(internal("computed values")),
+	name: w.cx.supply.relation(internal("computed values")),
 	columns: new Map(
 		computed.fields.map(
-			({ field }) => [field.name, supply.column(internal("computed value"))] as const
+			({ field }) => [field.name, w.cx.supply.column(internal("computed value"))] as const
 		)
 	)
 })
@@ -292,7 +291,6 @@ export const callValuesCte = (w: WriteContext, values: CallValues): Cte => ({
  */
 export const stampedInput = (
 	w: WriteContext,
-	supply: NameSupply,
 	input: string,
 	stamps: NonEmptyReadonlyArray<Stamped>,
 	out: {
@@ -304,7 +302,7 @@ export const stampedInput = (
 	const calls: Array<CallValues> = []
 	for (const { stamp } of stamps) {
 		if (stamp.kind === "call" && !calls.some((c) => c.computed === stamp.computed)) {
-			calls.push(callValuesNames(supply, stamp.computed))
+			calls.push(callValuesNames(w, stamp.computed))
 		}
 	}
 	const groups: Array<StampGroup> = []
@@ -318,7 +316,7 @@ export const stampedInput = (
 		groups.push({
 			stamp: s.stamp,
 			fields: [s.field],
-			...headStampsNames(supply, stampAt(s.stamp).head)
+			...headStampsNames(w, stampAt(s.stamp).head)
 		})
 	}
 	/** A field the call computes, with the CTE of its record's values and its column there. */
@@ -359,7 +357,6 @@ export const stampedInput = (
 		const { head, key } = stampAt(g.stamp)
 		return headStampsCte(
 			w,
-			supply,
 			head,
 			g,
 			select(
@@ -424,7 +421,6 @@ export const stampedInput = (
  */
 export const placeReleases = (
 	w: WriteContext,
-	supply: NameSupply,
 	relation: RelationInfo,
 	removed: { readonly cte: string; readonly column: (field: LawField) => string }
 ): ReadonlyArray<Cte> => {
@@ -434,10 +430,10 @@ export const placeReleases = (
 	}
 	/** Each group is named by the place's child, the primary fields before it (ir/instant.ts PlaceHead). */
 	const group = place.child
-	const held = supply.relation(internal("released head"))
-	const groups = supply.relation(internal("released groups"))
-	const from = supply.relation(internal("removed row"))
-	const columns = mapNonEmpty(group, () => supply.column(internal("released group")))
+	const held = w.cx.supply.relation(internal("released head"))
+	const groups = w.cx.supply.relation(internal("released groups"))
+	const from = w.cx.supply.relation(internal("removed row"))
+	const columns = mapNonEmpty(group, () => w.cx.supply.column(internal("released group")))
 	const release: Delete = {
 		kind: "delete",
 		with: undefined,
@@ -469,5 +465,5 @@ export const placeReleases = (
 		),
 		returning: []
 	}
-	return [cte(supply.relation(internal("place release")), release)]
+	return [cte(w.cx.supply.relation(internal("place release")), release)]
 }

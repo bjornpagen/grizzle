@@ -151,7 +151,7 @@ import {
 	unionAll,
 	windowOf
 } from "#compiler/sql/build.ts"
-import { internal, namedBody, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody, namedQuery } from "#compiler/sql/naming.ts"
 import { updateWithCopies } from "#compiler/write/family/copies.ts"
 import { one, written } from "#compiler/write/family/keyset.ts"
 import {
@@ -218,7 +218,7 @@ import {
 } from "#compiler/write/insert/stamp.ts"
 import {
 	keyFirst,
-	openStatement,
+	beginStatement,
 	returnedColumn,
 	startOf,
 	type WriteContext
@@ -519,9 +519,9 @@ export const additionsSql = (
 	deferring: ReadonlyArray<Deferring>,
 	relations: ReadonlyMap<string, RelationInfo>
 ): FamilyWriteSql => {
-	const { supply, params } = openStatement(w)
+	const params = beginStatement(w)
 	const ctes: Array<Cte> = []
-	const stated = slotReader(w, supply, ctes)
+	const stated = slotReader(w, ctes)
 	/** Each relation's nested rows of the stratum, a CTE pushed at its first read and shared by every later one. */
 	const nestedRead = new Map<string, Shaped>()
 	const sent: NestedReader = (relation, source) => {
@@ -529,13 +529,13 @@ export const additionsSql = (
 		if (known !== undefined) {
 			return known
 		}
-		const rows = nestedRowsCte(w, supply, ctes, relation, sentOf(source))
+		const rows = nestedRowsCte(w, ctes, relation, sentOf(source))
 		nestedRead.set(relation.name, rows)
 		return rows
 	}
 	/** Every source's rows as the statement reads them, each source this statement stamps with its stamps beside them
 	 * (`stampedSources`). */
-	const { slots, nested, stamped } = stampedSources(w, supply, ctes, members, stated, sent)
+	const { slots, nested, stamped } = stampedSources(w, ctes, members, stated, sent)
 	/** Each of a member's families that draws the appended rows of one of its sources (`draws`). */
 	const drawing = (member: AppendedMember) =>
 		member.families.filter((f) => member.sources.some((source) => draws(f.family, source)))
@@ -595,7 +595,7 @@ export const additionsSql = (
 	const drawn = members.flatMap((member): ReadonlyArray<Drawn> => {
 		const sources = member.sources.map((source) => ({
 			source,
-			appended: appendedOf(w, supply, ctes, member, source, slots, nested),
+			appended: appendedOf(w, ctes, member, source, slots, nested),
 			scans: new Array<{ readonly family: Family; readonly scan: Scanned }>()
 		}))
 		/** Each source's rows with every column the families scanned so far drew. */
@@ -618,13 +618,12 @@ export const additionsSql = (
 				continue
 			}
 			const input = unionOf(
-				supply,
+				w,
 				ctes,
 				mapNonEmpty([first, ...rest], (x) => defined(rows.get(x), "a source's rows"))
 			)
 			const scan = appendScan(
 				w,
-				supply,
 				ctes,
 				member,
 				family,
@@ -652,7 +651,7 @@ export const additionsSql = (
 				case "whole": {
 					const redrawing = redrawnColumns(member, columns)
 					if (merging === undefined) {
-						redrawn.push(redrawnUpdate(w, supply, ctes, member, redrawing, scan))
+						redrawn.push(redrawnUpdate(w, ctes, member, redrawing, scan))
 					} else {
 						memberRedraws.push({ family, scan, columns: redrawing })
 					}
@@ -677,13 +676,13 @@ export const additionsSql = (
 				x.scans.push({ family, scan })
 				rows.set(
 					x,
-					withDrawn(w, supply, ctes, member, defined(rows.get(x), "a source's rows"), scan, columns)
+					withDrawn(w, ctes, member, defined(rows.get(x), "a source's rows"), scan, columns)
 				)
 			}
 		}
 		if (isNonEmpty(memberSeams)) {
 			if (merging === undefined) {
-				seamUpdate(w, supply, seams, memberSeams)
+				seamUpdate(w, seams, memberSeams)
 			} else {
 				otherSeams.set(member.relation.name, memberSeams)
 			}
@@ -702,7 +701,6 @@ export const additionsSql = (
 			d,
 			rows: candidatesOf(
 				w,
-				supply,
 				ctes,
 				d,
 				d.source.kind === "nestedRows"
@@ -714,18 +712,16 @@ export const additionsSql = (
 		}))
 		const gates = probeGates(
 			w,
-			supply,
 			ctes,
 			member,
 			mapNonEmpty(candidates, (c) => c.rows),
 			joinedArms(
 				w,
-				supply,
 				member,
 				scanned.filter((x) => x.family.member.name === member.relation.name)
 			)
 		)
-		return candidates.map(({ d, rows }) => insertOf(w, supply, ctes, d, rows, gates))
+		return candidates.map(({ d, rows }) => insertOf(w, ctes, d, rows, gates))
 	})
 	/** Each mutable owner relation's recounted families, each with its appends' scan and the facts of its put, by owner
 	 * name. */
@@ -760,9 +756,9 @@ export const additionsSql = (
 		if (first !== undefined) {
 			const owner = defined(relations.get(ownerName), `the owner relation ${ownerName}`)
 			if (merging === undefined) {
-				recounts.push(recountOf(w, supply, ctes, owner, [first, ...rest]))
+				recounts.push(recountOf(w, ctes, owner, [first, ...rest]))
 			} else {
-				otherLasts.set(ownerName, appendLasts(w, supply, ctes, owner, [first, ...rest]))
+				otherLasts.set(ownerName, appendLasts(w, ctes, owner, [first, ...rest]))
 			}
 		}
 	}
@@ -771,7 +767,6 @@ export const additionsSql = (
 	}
 	const drawIn = (): DrawIn => ({
 		w,
-		supply,
 		ctes,
 		slots,
 		deferred: deferring.map((d) => ({ ...d, facts: slots(d.relation, d.slot) }))
@@ -808,13 +803,12 @@ export const additionsSql = (
 	if (firstReturning === undefined) {
 		defect("a family additions statement appends or recounts a put owner")
 	}
-	return taggedRows(supply, ctes, [firstReturning, ...restReturnings], params)
+	return taggedRows(w, ctes, [firstReturning, ...restReturnings], params)
 }
 
 /** `rows` with every column `scan` drew beside its own, by the member's key: what the next family's scan reads. */
 const withDrawn = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	member: AppendedMember,
 	rows: Shaped,
@@ -822,9 +816,9 @@ const withDrawn = (
 	columns: ReadonlyArray<FillColumn>
 ): Shaped => {
 	const added = columns.map((c) => columnKey(c.column)).filter((k) => !rows.columns.has(k))
-	const next = shapedCte(supply, "appended with drawn", [...rows.columns.keys(), ...added])
-	const a = supply.relation(internal("drawn row"))
-	const s = supply.relation(internal("drawn scan"))
+	const next = shapedCte(w, "appended with drawn", [...rows.columns.keys(), ...added])
+	const a = w.cx.supply.relation(internal("drawn row"))
+	const s = w.cx.supply.relation(internal("drawn scan"))
 	ctes.push(
 		cte(
 			next.name,
@@ -869,7 +863,6 @@ const withDrawn = (
  */
 const appendedOf = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	member: AppendedMember,
 	source: RowSource,
@@ -889,14 +882,13 @@ const appendedOf = (
 		appended: Shaped,
 		value: (a: string, key: ColumnKey) => Expr
 	): SetArm => {
-		const a = supply.relation(internal("appended fact"))
+		const a = w.cx.supply.relation(internal("appended fact"))
 		const pkKeys = new Set(member.relation.primary.fields.map((f) => fieldColumnKey(f)))
 		/** The stored row at the fact's primary key, which reaches one row, equal to the fact at every other compared column,
 		 * checked over that row (probe.ts Equal). */
 		const repeated = (): Expr =>
 			storedAt(
 				w,
-				supply,
 				name,
 				atFields(w, name, member.relation.primary.fields, (f) =>
 					col(a, columnAt(facts, fieldColumnKey(f)))
@@ -938,7 +930,7 @@ const appendedOf = (
 					...owned.keys()
 				])
 			]
-			const appended = shapedCte(supply, "appended member", keys)
+			const appended = shapedCte(w, "appended member", keys)
 			const arms = mapNonEmpty(source.slots, ({ as, slot, stamps }) => {
 				const compared =
 					as === "inserts"
@@ -969,7 +961,6 @@ const appendedOf = (
 					)
 					const last = probeGroup(
 						w,
-						supply,
 						of,
 						"last",
 						mapNonEmpty(c.family.group, (g) =>
@@ -1011,7 +1002,7 @@ const appendedOf = (
 			const columns = layoutColumns(source.layout)
 			const sent = nested(member.relation, source)
 			const appended = shapedCte(
-				supply,
+				w,
 				"appended nested row",
 				columns.map((c) => c.key)
 			)
@@ -1097,7 +1088,6 @@ interface StampedReaders {
  */
 const stampedSources = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	members: ReadonlyArray<AppendedMember>,
 	stated: SlotReader,
@@ -1143,7 +1133,7 @@ const stampedSources = (
 			if (stamp.kind !== "call" || calls.has(stamp.computed)) {
 				continue
 			}
-			const values = callValuesNames(supply, stamp.computed)
+			const values = callValuesNames(w, stamp.computed)
 			calls.set(stamp.computed, values)
 			ctes.push(callValuesCte(w, values))
 		}
@@ -1187,7 +1177,7 @@ const stampedSources = (
 			const { head } = stampAt(st.stamp)
 			heads.getOrInsertComputed(headText(head), () => ({
 				head,
-				names: headStampsNames(supply, head)
+				names: headStampsNames(w, head)
 			}))
 		}
 	}
@@ -1198,7 +1188,7 @@ const stampedSources = (
 				if (headText(stamped) !== at) {
 					return []
 				}
-				const r = supply.relation(internal("stamped source"))
+				const r = w.cx.supply.relation(internal("stamped source"))
 				return [
 					core(
 						mapNonEmpty(key, (f) => target(valueIn(x, r, f.name))),
@@ -1216,7 +1206,7 @@ const stampedSources = (
 		if (first === undefined) {
 			defect(`a source that stamps ${at}`)
 		}
-		const u = supply.relation(internal("stamped children"))
+		const u = w.cx.supply.relation(internal("stamped children"))
 		const children = select(
 			distinctCore(
 				mapNonEmpty(names.child, (c) => target(col(u, c))),
@@ -1230,22 +1220,22 @@ const stampedSources = (
 				undefined
 			)
 		)
-		ctes.push(headStampsCte(w, supply, head, names, children))
+		ctes.push(headStampsCte(w, head, names, children))
 	}
 	/** The rows of `x` with each of its stamps' fields beside their own columns, one CTE: a call's value read from its
 	 * record's one row, a head's stamp joined at the row's child. */
 	const viewOf = (x: Stamping): Shaped => {
-		const view = shapedCte(supply, "stamped rows", [
+		const view = shapedCte(w, "stamped rows", [
 			...x.rows.columns.keys(),
 			...x.stamps.map((st) => fieldColumnKey(st.field))
 		])
-		const r = supply.relation(internal("stamped row"))
+		const r = w.cx.supply.relation(internal("stamped row"))
 		const joined = headStamped(x.stamps).map((st) => {
 			const names = defined(
 				heads.get(headText(stampAt(st.stamp).head)),
 				"a stamped head's stamps"
 			).names
-			return { st, alias: supply.relation(internal("stamp")), names }
+			return { st, alias: w.cx.supply.relation(internal("stamp")), names }
 		})
 		const rowsWithCalls = withCalls(x, r)
 		const [firstJoin, ...moreJoins] = joined
@@ -1323,12 +1313,11 @@ interface NestedSent {
  * its column's type as a write stores it, by key (`filledRowsCte`). */
 export const nestedRowsCte = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	source: NestedSent
 ): Shaped =>
-	filledRowsCte(w, supply, ctes, relation, source.stratum, walkedRows, [
+	filledRowsCte(w, ctes, relation, source.stratum, walkedRows, [
 		...source.layout.key,
 		...source.layout.columns
 	])
@@ -1339,7 +1328,6 @@ export const nestedRowsCte = (
  */
 const filledRowsCte = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	stratum: StratumAt,
@@ -1354,18 +1342,18 @@ const filledRowsCte = (
 		() =>
 			relationColumns(
 				columns.map((c) => ({ name: grizzleFieldName(c.key), type: c.type })),
-				() => supply.column(origin),
+				() => w.cx.supply.column(origin),
 				(t) => w.cx.baseTypeRef(t),
 				unchecked
 			),
 		`a family write of ${relation.name}'s ${filled.kind === "walked" ? "nested rows" : "fresh members"}`
 	)
-	const raw = supply.relation(origin)
+	const raw = w.cx.supply.relation(origin)
 	const arrayColumn = new Map<string, string>(
 		placeholders[0].columns.map((c) => [c.name, c.definition.name] as const)
 	)
 	const rows = shapedCte(
-		supply,
+		w,
 		filled.kind === "walked" ? "nested row" : "fresh member",
 		columns.map((c) => c.key)
 	)
@@ -1393,7 +1381,7 @@ const filledRowsCte = (
 /** The union of `shapes`, each a source's rows of one member relation, at the columns every one holds; the one shape
  * itself where there is one. */
 const unionOf = (
-	supply: NameSupply,
+	w: WriteContext,
 	ctes: Array<Cte>,
 	shapes: NonEmptyReadonlyArray<Shaped>
 ): Shaped => {
@@ -1402,7 +1390,7 @@ const unionOf = (
 		return first
 	}
 	const keys = [...first.columns.keys()].filter((k) => rest.every((x) => x.columns.has(k)))
-	const union = shapedCte(supply, "appended union", keys)
+	const union = shapedCte(w, "appended union", keys)
 	ctes.push(
 		cte(
 			union.name,
@@ -1411,7 +1399,7 @@ const unionOf = (
 					unionAll(
 						"disjoint",
 						mapNonEmpty(shapes, (shape) => {
-							const a = supply.relation(internal("appended source"))
+							const a = w.cx.supply.relation(internal("appended source"))
 							return provedCore(
 								"input",
 								keys.map((k) => targetAs(col(a, columnAt(shape, k)), columnAt(union, k))),
@@ -1481,7 +1469,6 @@ const drawnCount = (
 
 const appendScan = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	member: AppendedMember,
 	family: Family,
@@ -1526,13 +1513,13 @@ const appendScan = (
 	const heldOwners = isNonEmpty(heldReads)
 		? ownerShapes().map((owners): PerGroup => {
 				const copies: PerGroup = {
-					name: supply.relation(internal("held owner")),
-					group: mapNonEmpty(family.group, () => supply.column(internal("held owner key"))),
+					name: w.cx.supply.relation(internal("held owner")),
+					group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("held owner key"))),
 					columns: new Map(
-						heldReads.map(([k]) => [k, supply.column(internal("held owner column"))] as const)
+						heldReads.map(([k]) => [k, w.cx.supply.column(internal("held owner column"))] as const)
 					)
 				}
-				const n = supply.relation(internal("inserted owner"))
+				const n = w.cx.supply.relation(internal("inserted owner"))
 				const ownerKey = family.group.map((g) => col(n, columnAt(owners, fieldColumnKey(g.owner))))
 				ctes.push(
 					cte(
@@ -1571,14 +1558,16 @@ const appendScan = (
 	 * (`ownerFallback`); a `stored` or `drawn` copy's the owner as the statement leaves it alone.
 	 */
 	const groups = {
-		name: supply.relation(internal("appended group")),
-		group: mapNonEmpty(family.group, () => supply.column(internal("appended group key"))),
-		kept: supply.column(internal("kept count")),
+		name: w.cx.supply.relation(internal("appended group")),
+		group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("appended group key"))),
+		kept: w.cx.supply.column(internal("kept count")),
 		owner: new Map(
-			[...groupReads.keys()].map((k) => [k, supply.column(internal("group owner column"))] as const)
+			[...groupReads.keys()].map(
+				(k) => [k, w.cx.supply.column(internal("group owner column"))] as const
+			)
 		)
 	}
-	const g0 = supply.relation(internal("appended group row"))
+	const g0 = w.cx.supply.relation(internal("appended group row"))
 	/**
 	 * Where the groups are read from (`GroupRead`): a sequence's appended rows, every group the scan's; a counted family's
 	 * appended rows' group keys ranked beside the host's members' (`HostDrawn`), each with whether the host drew its group,
@@ -1588,12 +1577,12 @@ const appendScan = (
 		fresh.kind === "drawn"
 			? {
 					kind: "ranked",
-					host: hostDrawnOf(w, supply, ctes, member, family, fresh, appended, stamped),
+					host: hostDrawnOf(w, ctes, member, family, fresh, appended, stamped),
 					drawn: {
-						fallen: supply.column(internal("fallback drawn")),
-						side: supply.column(internal("group owner side drawn")),
-						ranked: supply.column(internal("group owners drawn")),
-						groups: supply.column(internal("group drawn"))
+						fallen: w.cx.supply.column(internal("fallback drawn")),
+						side: w.cx.supply.column(internal("group owner side drawn")),
+						ranked: w.cx.supply.column(internal("group owners drawn")),
+						groups: w.cx.supply.column(internal("group drawn"))
 					}
 				}
 			: { kind: "appended" }
@@ -1628,7 +1617,6 @@ const appendScan = (
 		firstNonNull([
 			ownerLeft(
 				w,
-				supply,
 				family,
 				payload,
 				mapNonEmpty(family.group, (_, i) => defined(g0Keys[i], "a group key"))
@@ -1638,7 +1626,7 @@ const appendScan = (
 	/** A group's kept count, its stored last member's slot plus one, read by the probe of its last member at `keys`, 0 where
 	 * it holds none. */
 	const storedKept = (keys: ReadonlyArray<Expr>): Expr => {
-		const last = probeGroup(w, supply, name, "last", groupAt(keys), [index], {
+		const last = probeGroup(w, name, "last", groupAt(keys), [index], {
 			read: [index],
 			filter: () => []
 		})
@@ -1663,12 +1651,12 @@ const appendScan = (
 	 * owner column's fallback (`ownerFallback`): the groups themselves where no copy is held. */
 	const fallen: PerGroup & { readonly kept: string } = isNonEmpty(heldOwners)
 		? {
-				name: supply.relation(internal("appended group fallback")),
-				group: mapNonEmpty(family.group, () => supply.column(internal("fallback group key"))),
-				kept: supply.column(internal("fallback kept count")),
+				name: w.cx.supply.relation(internal("appended group fallback")),
+				group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("fallback group key"))),
+				kept: w.cx.supply.column(internal("fallback kept count")),
 				columns: new Map(
 					[...groupReads.keys()].map(
-						(k) => [k, supply.column(internal("fallback owner column"))] as const
+						(k) => [k, w.cx.supply.column(internal("fallback owner column"))] as const
 					)
 				)
 			}
@@ -1717,13 +1705,13 @@ const appendScan = (
 		 */
 		const sources: NonEmptyReadonlyArray<PerGroup> = [firstHeld, ...restHeld]
 		const sides = {
-			name: supply.relation(internal("group owner sides")),
-			group: mapNonEmpty(family.group, () => supply.column(internal("group owner side key"))),
-			tag: supply.column(internal("group owner side tag")),
-			kept: supply.column(internal("group owner side kept count")),
+			name: w.cx.supply.relation(internal("group owner sides")),
+			group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("group owner side key"))),
+			tag: w.cx.supply.column(internal("group owner side tag")),
+			kept: w.cx.supply.column(internal("group owner side kept count")),
 			columns: new Map(
 				[...groupReads.keys()].map(
-					(k) => [k, supply.column(internal("group owner side column"))] as const
+					(k) => [k, w.cx.supply.column(internal("group owner side column"))] as const
 				)
 			)
 		}
@@ -1745,14 +1733,14 @@ const appendScan = (
 			...drawnLane.map((d) => targetAs(drawn(d), d.side)),
 			...[...sides.columns].map(([k, c]) => targetAs(value(k), c))
 		]
-		const fallenRow = supply.relation(internal("fallen group"))
+		const fallenRow = w.cx.supply.relation(internal("fallen group"))
 		ctes.push(
 			cte(
 				sides.name,
 				select(
 					unionAll("disjoint", [
 						...mapNonEmpty(sources, (copies, i) => {
-							const h = supply.relation(internal("held owner row"))
+							const h = w.cx.supply.relation(internal("held owner row"))
 							return provedCore(
 								"keyed",
 								sideTargets(
@@ -1787,14 +1775,18 @@ const appendScan = (
 				)
 			)
 		)
-		const ranked = supply.relation(internal("group owners"))
+		const ranked = w.cx.supply.relation(internal("group owners"))
 		const rankedColumns = new Map(
-			[...groupReads.keys()].map((k) => [k, supply.column(internal("group owner value"))] as const)
+			[...groupReads.keys()].map(
+				(k) => [k, w.cx.supply.column(internal("group owner value"))] as const
+			)
 		)
-		const rankedGroup = mapNonEmpty(family.group, () => supply.column(internal("group owners key")))
-		const rankedTag = supply.column(internal("group owners tag"))
-		const rankedKept = supply.column(internal("group owners kept count"))
-		const s = supply.relation(internal("group owner side"))
+		const rankedGroup = mapNonEmpty(family.group, () =>
+			w.cx.supply.column(internal("group owners key"))
+		)
+		const rankedTag = w.cx.supply.column(internal("group owners tag"))
+		const rankedKept = w.cx.supply.column(internal("group owners kept count"))
+		const s = w.cx.supply.relation(internal("group owner side"))
 		const sideKey = sides.group.map((c) => col(s, c))
 		ctes.push(
 			cte(
@@ -1828,7 +1820,7 @@ const appendScan = (
 				)
 			)
 		)
-		const r = supply.relation(internal("group owners row"))
+		const r = w.cx.supply.relation(internal("group owners row"))
 		ctes.push(
 			cte(
 				groups.name,
@@ -1861,7 +1853,7 @@ const appendScan = (
 	 * drawn from each group's kept count: its seed the stored member before it. */
 	const scanned =
 		start.kind === "whole"
-			? drawnScan(w, supply, ctes, {
+			? drawnScan(w, ctes, {
 					family,
 					member: member.relation,
 					drawn: drawnColumns,
@@ -1871,7 +1863,6 @@ const appendScan = (
 					rows: (rows) =>
 						wholeRows(
 							w,
-							supply,
 							ctes,
 							member,
 							family,
@@ -1884,7 +1875,7 @@ const appendScan = (
 							rows
 						)
 				})
-			: drawnScan(w, supply, ctes, {
+			: drawnScan(w, ctes, {
 					family,
 					member: member.relation,
 					drawn: drawnColumns,
@@ -1895,8 +1886,8 @@ const appendScan = (
 					owner: ownerReads,
 					columns: [...appended.columns.keys()],
 					rows: (rows) => {
-						const a = supply.relation(internal("appended row"))
-						const g2 = supply.relation(internal("row group"))
+						const a = w.cx.supply.relation(internal("appended row"))
+						const g2 = w.cx.supply.relation(internal("row group"))
 						const aGroup = memberGroup(a, appended)
 						const aKey = member.relation.primary.fields.map((f) =>
 							col(a, columnAt(appended, fieldColumnKey(f)))
@@ -1944,7 +1935,7 @@ const appendScan = (
 		case "appended":
 			return scanned
 		case "ranked":
-			return withHostDrawn(w, supply, ctes, family, groupRead.host, drawnColumns, scanned, keptAt)
+			return withHostDrawn(w, ctes, family, groupRead.host, drawnColumns, scanned, keptAt)
 	}
 }
 
@@ -1965,7 +1956,6 @@ interface OwnerLeft {
  */
 const ownerLeft = (
 	w: WriteContext,
-	supply: NameSupply,
 	family: Family,
 	payload: (field: LawField) => ReadonlyArray<Shaped>,
 	keys: NonEmptyReadonlyArray<Expr>
@@ -1975,7 +1965,6 @@ const ownerLeft = (
 		const at = installed(w, owner.name, column)
 		const ownerRow = probeKey(
 			w,
-			supply,
 			owner.name,
 			{
 				key: mapNonEmpty(family.group, (g, i) =>
@@ -2003,7 +1992,7 @@ const ownerLeft = (
 		}
 		const base = w.cx.baseTypeRef(f.type)
 		const fact = (facts: Shaped): Expr => {
-			const p = supply.relation(internal("folded put row"))
+			const p = w.cx.supply.relation(internal("folded put row"))
 			return {
 				kind: "subquery",
 				query: simpleSelect(
@@ -2063,7 +2052,6 @@ interface AppendedGroups {
  */
 const wholeRows = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	member: AppendedMember,
 	family: Family,
@@ -2095,25 +2083,24 @@ const wholeRows = (
 		).values()
 	]
 	const whole = {
-		name: supply.relation(internal("whole group")),
-		group: mapNonEmpty(family.group, () => supply.column(internal("whole group key"))),
-		kept: supply.column(internal("whole group kept count")),
+		name: w.cx.supply.relation(internal("whole group")),
+		group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("whole group key"))),
+		kept: w.cx.supply.column(internal("whole group kept count")),
 		owner: new Map(
 			[...groups.owner.keys()].map(
-				(k) => [k, supply.column(internal("whole group owner column"))] as const
+				(k) => [k, w.cx.supply.column(internal("whole group owner column"))] as const
 			)
 		),
 		inputs: new Map(
 			inputs.map(
-				(f) => [fieldColumnKey(f), supply.column(internal("whole group owner field"))] as const
+				(f) => [fieldColumnKey(f), w.cx.supply.column(internal("whole group owner field"))] as const
 			)
 		)
 	}
-	const g0 = supply.relation(internal("whole group row"))
+	const g0 = w.cx.supply.relation(internal("whole group row"))
 	/** The owner of the group read as `g0` as the statement leaves it. */
 	const left = ownerLeft(
 		w,
-		supply,
 		family,
 		payload,
 		mapNonEmpty(groups.group, (c) => col(g0, c))
@@ -2148,17 +2135,19 @@ const wholeRows = (
 	const columnOf = (key: ColumnKey): NativeColumn => layoutColumn(member.layout, key).column
 	const keys = [...appended.columns.keys()]
 	const u = {
-		alias: supply.relation(internal("whole member")),
-		slot: supply.column(internal("whole member slot")),
-		columns: new Map(keys.map((k) => [k, supply.column(internal("whole member column"))] as const)),
+		alias: w.cx.supply.relation(internal("whole member")),
+		slot: w.cx.supply.column(internal("whole member slot")),
+		columns: new Map(
+			keys.map((k) => [k, w.cx.supply.column(internal("whole member column"))] as const)
+		),
 		owner: new Map(
 			[...whole.owner.keys()].map(
-				(k) => [k, supply.column(internal("whole member owner column"))] as const
+				(k) => [k, w.cx.supply.column(internal("whole member owner column"))] as const
 			)
 		),
 		inputs: new Map(
 			[...whole.inputs.keys()].map(
-				(k) => [k, supply.column(internal("whole member owner field"))] as const
+				(k) => [k, w.cx.supply.column(internal("whole member owner field"))] as const
 			)
 		)
 	}
@@ -2167,11 +2156,10 @@ const wholeRows = (
 		...[...whole.owner.values()].map((c) => target(col(g, c))),
 		...[...whole.inputs.values()].map((c) => target(col(g, c)))
 	]
-	const g1 = supply.relation(internal("whole stored group"))
+	const g1 = w.cx.supply.relation(internal("whole stored group"))
 	const read = [...new Set([index, ...keys.map((k) => installed(w, name, columnOf(k)))])]
 	const stored = probeGroup(
 		w,
-		supply,
 		name,
 		"group",
 		mapNonEmpty(family.group, (g, i) =>
@@ -2205,8 +2193,8 @@ const wholeRows = (
 		[cteRefAs(whole.name, g1), stored.source],
 		undefined
 	)
-	const a = supply.relation(internal("whole appended row"))
-	const g2 = supply.relation(internal("whole appended group"))
+	const a = w.cx.supply.relation(internal("whole appended row"))
+	const g2 = w.cx.supply.relation(internal("whole appended group"))
 	const aGroup = family.group.map((g) => col(a, columnAt(appended, fieldColumnKey(g.member))))
 	const aKey = member.relation.primary.fields.map((f) =>
 		col(a, columnAt(appended, fieldColumnKey(f)))
@@ -2311,7 +2299,6 @@ const redrawnColumns = (
  */
 const redrawnUpdate = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	member: AppendedMember,
 	columns: NonEmptyReadonlyArray<RowColumn>,
@@ -2320,21 +2307,20 @@ const redrawnUpdate = (
 	const relation = member.relation
 	const name = relation.name
 	const fields = keyFirst(relation)
-	const update = supply.relation(internal("family redraw"))
-	const returning = updateReturning(w, supply, relation, fields, update)
+	const update = w.cx.supply.relation(internal("family redraw"))
+	const returning = updateReturning(w, relation, fields, update)
 	updateWithCopies(
 		w,
-		supply,
 		ctes,
 		relation,
 		{
 			update,
-			alias: supply.relation(internal("redrawn table")),
+			alias: w.cx.supply.relation(internal("redrawn table")),
 			returning: returning.returning,
 			region: { kind: "rows", of: `the stored members of ${name} its appends draw whole` }
 		},
 		(t) => {
-			const s = supply.relation(internal("redrawn member"))
+			const s = w.cx.supply.relation(internal("redrawn member"))
 			const value = (c: RowColumn): Expr => written(w, col(s, columnAt(scan, c.key)), c.type)
 			return {
 				from: [cteRefAs(scan.name, s)],
@@ -2349,7 +2335,6 @@ const redrawnUpdate = (
 					),
 					...keyedAmong(
 						w,
-						supply,
 						name,
 						t,
 						scan.name,
@@ -2433,7 +2418,6 @@ interface HostDrawn {
 /** The host's side of a counted family's fresh groups (`HostDrawn`) over the member's `appended` rows. */
 const hostDrawnOf = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	member: AppendedMember,
 	family: Family,
@@ -2443,7 +2427,6 @@ const hostDrawnOf = (
 ): HostDrawn => {
 	const drawn = filledRowsCte(
 		w,
-		supply,
 		ctes,
 		member.relation,
 		fresh.stratum,
@@ -2455,13 +2438,13 @@ const hostDrawnOf = (
 	const [first, ...rest] = fresh.stamps
 	const members = first === undefined ? drawn : stamped({ rows: drawn, stamps: [first, ...rest] })
 	const sides = {
-		name: supply.relation(internal("drawn group sides")),
-		group: mapNonEmpty(family.group, () => supply.column(internal("drawn group side key"))),
-		tag: supply.column(internal("drawn group side tag"))
+		name: w.cx.supply.relation(internal("drawn group sides")),
+		group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("drawn group side key"))),
+		tag: w.cx.supply.column(internal("drawn group side tag"))
 	}
 	/** Each group key of `shape`'s rows once, read as `alias`, tagged `tag`. */
 	const side = (shape: Shaped, tag: number): SetArm => {
-		const alias = supply.relation(internal("drawn group side row"))
+		const alias = w.cx.supply.relation(internal("drawn group side row"))
 		return distinctCore(
 			[
 				...mapNonEmpty(family.group, (g, i) =>
@@ -2483,12 +2466,12 @@ const hostDrawnOf = (
 		)
 	)
 	const keys = {
-		name: supply.relation(internal("drawn group keys")),
-		group: mapNonEmpty(family.group, () => supply.column(internal("drawn group key"))),
-		tag: supply.column(internal("drawn group key tag")),
-		first: supply.column(internal("drawn group key first tag"))
+		name: w.cx.supply.relation(internal("drawn group keys")),
+		group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("drawn group key"))),
+		tag: w.cx.supply.column(internal("drawn group key tag")),
+		first: w.cx.supply.column(internal("drawn group key first tag"))
 	}
-	const s = supply.relation(internal("drawn group side"))
+	const s = w.cx.supply.relation(internal("drawn group side"))
 	const sideKey = sides.group.map((c) => col(s, c))
 	ctes.push(
 		cte(
@@ -2537,7 +2520,6 @@ const appendedSide = (host: HostDrawn, alias: string): Expr =>
  */
 const withHostDrawn = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	family: Family,
 	host: HostDrawn,
@@ -2550,11 +2532,11 @@ const withHostDrawn = (
 	const drawnType = new Map(drawnColumns.map((c) => [columnKey(c.column), c.type] as const))
 	const union: Scanned = {
 		...scanned,
-		name: supply.relation(internal("drawn family scan")),
+		name: w.cx.supply.relation(internal("drawn family scan")),
 		columns: new Map([...scanned.columns].filter(([k]) => members.columns.has(k)))
 	}
-	const sc = supply.relation(internal("scanned row"))
-	const h = supply.relation(internal("host drawn member"))
+	const sc = w.cx.supply.relation(internal("scanned row"))
+	const h = w.cx.supply.relation(internal("host drawn member"))
 	const hostAt = (key: ColumnKey): Expr => col(h, columnAt(members, key))
 	/** A column the family draws as the host drew it, cast to its type's base as the scan casts it. */
 	const drawnAt = (key: ColumnKey): Expr =>
@@ -2590,15 +2572,17 @@ const withHostDrawn = (
  */
 const candidatesOf = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	d: Drawn,
 	owned: ReadonlyArray<{ readonly family: Family; readonly scan: Scanned }>
 ): LaidRows => {
 	const relation = d.member.relation
 	const name = relation.name
-	const a = supply.relation(internal("inserted fact"))
-	const scans = d.scans.map((s) => ({ ...s, alias: supply.relation(internal("inserted scan")) }))
+	const a = w.cx.supply.relation(internal("inserted fact"))
+	const scans = d.scans.map((s) => ({
+		...s,
+		alias: w.cx.supply.relation(internal("inserted scan"))
+	}))
 	const appendedKey = relation.primary.fields.map((f) =>
 		col(a, columnAt(d.appended, fieldColumnKey(f)))
 	)
@@ -2649,7 +2633,7 @@ const candidatesOf = (
 			])
 		/** The scan's value where it appends to the row's group, else the row's own: a drawn value is never NULL. */
 		const fromLast = (key: ColumnKey, value: (s: string) => Expr): Expr => {
-			const s = supply.relation(internal("owned scan"))
+			const s = w.cx.supply.relation(internal("owned scan"))
 			return firstNonNull([
 				{
 					kind: "subquery",
@@ -2685,8 +2669,8 @@ const candidatesOf = (
 		return start
 	}
 	const columns = layoutColumns(d.member.layout)
-	const candidates = supply.relation(internal("candidate member"))
-	const out = mapNonEmpty(columns, () => supply.column(internal("candidate member column")))
+	const candidates = w.cx.supply.relation(internal("candidate member"))
+	const out = mapNonEmpty(columns, () => w.cx.supply.column(internal("candidate member column")))
 	ctes.push(
 		cte(
 			candidates,
@@ -2720,7 +2704,6 @@ const candidatesOf = (
  */
 const probeGates = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	member: AppendedMember,
 	candidates: NonEmptyReadonlyArray<LaidRows>,
@@ -2729,7 +2712,6 @@ const probeGates = (
 	const [first, ...rest] = candidates
 	const gate = candidateGate(
 		w,
-		supply,
 		{
 			relation: member.relation,
 			layout: member.layout,
@@ -2737,7 +2719,7 @@ const probeGates = (
 			refusing: memberRefusal(member),
 			beside: joined
 		},
-		isNonEmpty(rest) ? candidatesUnion(supply, ctes, [first, ...rest]) : first
+		isNonEmpty(rest) ? candidatesUnion(w, ctes, [first, ...rest]) : first
 	)
 	appendAll(ctes, gate.ctes)
 	return gate.guards
@@ -2758,7 +2740,6 @@ const probeGates = (
  */
 const joinedArms = (
 	w: WriteContext,
-	supply: NameSupply,
 	member: AppendedMember,
 	scans: ReadonlyArray<{ readonly family: Family; readonly scan: Scanned }>
 ): ReadonlyArray<SourcedArm> => {
@@ -2774,11 +2755,11 @@ const joinedArms = (
 			expr: col(alias, columnAt(scan, fieldColumnKey(field)))
 		}))
 	return closed.map(({ family, scan }, k): SourcedArm => {
-		const alias = supply.relation(internal("joined member"))
+		const alias = w.cx.supply.relation(internal("joined member"))
 		const key = keyAt(alias, scan)
 		/** The members an earlier family's arm refuses, left to it. */
 		const earlier = closed.slice(0, k).map((e) => {
-			const b = supply.relation(internal("earlier joined member"))
+			const b = w.cx.supply.relation(internal("earlier joined member"))
 			return notExists(
 				simpleSelect(
 					[target(lit.int(1, types.integer))],
@@ -2808,13 +2789,13 @@ const joinedArms = (
 
 /** The union of a member's sources' candidate rows, at every layout column, as its probe reads them. */
 const candidatesUnion = (
-	supply: NameSupply,
+	w: WriteContext,
 	ctes: Array<Cte>,
 	candidates: NonEmptyReadonlyArray<LaidRows>
 ): LaidRows => {
-	const name = supply.relation(internal("candidate union"))
+	const name = w.cx.supply.relation(internal("candidate union"))
 	const columns = mapNonEmpty(candidates[0].columns, () =>
-		supply.column(internal("candidate union column"))
+		w.cx.supply.column(internal("candidate union column"))
 	)
 	ctes.push(
 		cte(
@@ -2823,7 +2804,7 @@ const candidatesUnion = (
 				unionAll(
 					"disjoint",
 					mapNonEmpty(candidates, (c) => {
-						const a = supply.relation(internal("candidate source"))
+						const a = w.cx.supply.relation(internal("candidate source"))
 						return provedCore(
 							"keyed",
 							columns.map((out, i) =>
@@ -2848,7 +2829,6 @@ const candidatesUnion = (
  */
 const insertOf = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	d: Drawn,
 	candidates: LaidRows,
@@ -2859,10 +2839,10 @@ const insertOf = (
 	const columns = layoutColumns(d.member.layout)
 	const returned = keyFirst(relation).map((field) => ({
 		field,
-		alias: supply.column(internal("inserted returned"))
+		alias: w.cx.supply.column(internal("inserted returned"))
 	}))
-	const into = supply.relation(internal("inserted table"))
-	const insert = supply.relation(internal("family insert"))
+	const into = w.cx.supply.relation(internal("inserted table"))
+	const insert = w.cx.supply.relation(internal("family insert"))
 	const inserted = columns.map((c) => installed(w, name, c.column))
 	const returning = returned.map((r) =>
 		targetAs(col(into, w.names.column(name, r.field.name)), r.alias)
@@ -2913,7 +2893,6 @@ interface Recounted {
  */
 const appendLasts = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	owner: RelationInfo,
 	recounted: NonEmptyReadonlyArray<Recounted>
@@ -2924,14 +2903,16 @@ const appendLasts = (
 		const memberName = family.member.name
 		const ends = familyEnds(family)
 		const last = {
-			name: supply.relation(internal("last member")),
-			group: mapNonEmpty(family.group, () => supply.column(internal("last group key"))),
-			count: supply.column(internal("last count")),
-			columns: new Map(ends.map((e) => [e.key, supply.column(internal("last column"))] as const))
+			name: w.cx.supply.relation(internal("last member")),
+			group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("last group key"))),
+			count: w.cx.supply.column(internal("last count")),
+			columns: new Map(
+				ends.map((e) => [e.key, w.cx.supply.column(internal("last column"))] as const)
+			)
 		}
 		const index = installed(w, memberName, family.shape.index)
 		const arms: Array<SetArm> = scans.map((scan) => {
-			const sc = supply.relation(internal("last scanned"))
+			const sc = w.cx.supply.relation(internal("last scanned"))
 			return provedCore(
 				"keyed",
 				[
@@ -2953,7 +2934,7 @@ const appendLasts = (
 			 * (sql/scope.ts, the scope walk), with the group key each names there.
 			 */
 			const overPuts = (arm: (p: string, putKey: ReadonlyArray<Expr>) => SetArm): SetArm => {
-				const p = supply.relation(internal("put owner"))
+				const p = w.cx.supply.relation(internal("put owner"))
 				return arm(
 					p,
 					family.group.map((g) => col(p, columnAt(facts, fieldColumnKey(g.owner))))
@@ -2965,7 +2946,7 @@ const appendLasts = (
 			 */
 			const appended = (putKey: ReadonlyArray<Expr>) =>
 				scans.map((scan) => {
-					const sc = supply.relation(internal("appended to"))
+					const sc = w.cx.supply.relation(internal("appended to"))
 					return notExists(
 						simpleSelect(
 							[target(one)],
@@ -2978,7 +2959,6 @@ const appendLasts = (
 			const lastOf = (putKey: ReadonlyArray<Expr>) =>
 				probeGroup(
 					w,
-					supply,
 					memberName,
 					"last",
 					mapNonEmpty(family.group, (g, i) =>
@@ -3036,14 +3016,13 @@ const appendLasts = (
  */
 const recountOf = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	owner: RelationInfo,
 	recounted: NonEmptyReadonlyArray<Recounted>
 ): FamilyReturning => {
 	const name = owner.name
 	const bigint = types.bigint
-	const lasts = appendLasts(w, supply, ctes, owner, recounted)
+	const lasts = appendLasts(w, ctes, owner, recounted)
 	/** The owner row `o`'s key of a family's groups. */
 	const ownerKey = (family: Family, o: string): ReadonlyArray<Expr> =>
 		family.group.map((g) => col(o, w.names.column(name, g.owner.name)))
@@ -3100,16 +3079,16 @@ const recountOf = (
 						name
 					)
 				}))
-			].map((c) => ({ ...c, side: supply.column(internal("recount side column")) }))
+			].map((c) => ({ ...c, side: w.cx.supply.column(internal("recount side column")) }))
 		}))
-		const sides = supply.relation(internal("recount sides"))
+		const sides = w.cx.supply.relation(internal("recount sides"))
 		const sideKeys = mapNonEmpty(owner.primary.fields, () =>
-			supply.column(internal("recount side key"))
+			w.cx.supply.column(internal("recount side key"))
 		)
-		const sideTag = supply.column(internal("recount side tag"))
+		const sideTag = w.cx.supply.column(internal("recount side tag"))
 		const arms = mapNonEmpty([only, ...others], (_, j): SetArm => {
 			const x = defined(sourced[j], "a recounted family")
-			const l = supply.relation(internal("recount source row"))
+			const l = w.cx.supply.relation(internal("recount source row"))
 			return provedCore(
 				"keyed",
 				[
@@ -3126,21 +3105,23 @@ const recountOf = (
 			)
 		})
 		ctes.push(cte(sides, select(unionAll("disjoint", arms))))
-		const recounts = supply.relation(internal("recounts"))
-		const keys = mapNonEmpty(owner.primary.fields, () => supply.column(internal("recounted key")))
-		const s = supply.relation(internal("recount side"))
+		const recounts = w.cx.supply.relation(internal("recounts"))
+		const keys = mapNonEmpty(owner.primary.fields, () =>
+			w.cx.supply.column(internal("recounted key"))
+		)
+		const s = w.cx.supply.relation(internal("recount side"))
 		const partition = sideKeys.map((c) => col(s, c))
 		const joined = sourced.map((x, j) => {
 			const mine = eq(col(s, sideTag), lit.int(j, types.integer))
 			return {
 				family: x.family,
-				present: supply.column(internal("recounted family present")),
+				present: w.cx.supply.column(internal("recounted family present")),
 				presentValue: { ...call("bool_or", [mine]), over: windowOf(partition, []) },
 				columns: new Map(
 					x.columns.map((c) => [
 						c.column,
 						{
-							as: supply.column(internal("recounted column")),
+							as: w.cx.supply.column(internal("recounted column")),
 							value: {
 								...call("first_value", [col(s, c.side)]),
 								over: windowOf(partition, [asc(ne(col(s, sideTag), lit.int(j, types.integer)))])
@@ -3206,14 +3187,11 @@ const recountOf = (
 			}
 		}
 	})()
-	return recountUpdate(w, supply, ctes, owner, lasts, (o) => {
-		const row = supply.relation(internal("recount row"))
+	return recountUpdate(w, ctes, owner, lasts, (o) => {
+		const row = w.cx.supply.relation(internal("recount row"))
 		return {
 			from: [cteRefAs(recount.source, row)],
-			at: and([
-				recount.at(o, row),
-				...keyedAmong(w, supply, name, o, recount.source, recount.keys)
-			]),
+			at: and([recount.at(o, row), ...keyedAmong(w, name, o, recount.source, recount.keys)]),
 			value: recount.value(row)
 		}
 	})

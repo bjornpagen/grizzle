@@ -111,7 +111,7 @@ import {
 	unionAll
 } from "#compiler/sql/build.ts"
 import { assignments } from "#compiler/sql/generation.ts"
-import { internal, type NameSupply, namedQuery } from "#compiler/sql/naming.ts"
+import { internal, namedQuery } from "#compiler/sql/naming.ts"
 import {
 	type CopyInto,
 	type CopyNode,
@@ -198,7 +198,7 @@ import {
 import type { MemberSlot } from "#compiler/write/frontend/compile.ts"
 import {
 	keyFirst,
-	openStatement,
+	beginStatement,
 	returnedColumn,
 	type WriteContext
 } from "#compiler/write/insert/statement.ts"
@@ -317,8 +317,8 @@ const shapedHeld = (relation: RelationInfo, shaped: Shaped): NonEmptyReadonlyArr
 	}))
 
 /** The arm of the rows of `shaped`, a CTE keyed by `relation`'s primary key, at that key: it reads no stored table. */
-const shapedArm = (supply: NameSupply, relation: RelationInfo, shaped: Shaped): KeyArm => {
-	const r = supply.relation(internal("keyed source"))
+const shapedArm = (w: WriteContext, relation: RelationInfo, shaped: Shaped): KeyArm => {
+	const r = w.cx.supply.relation(internal("keyed source"))
 	return {
 		held: { cte: shaped.name, alias: r },
 		hops: [],
@@ -367,7 +367,7 @@ interface UpdatedRow {
  * whatever it estimates.
  */
 const overlaid = <R>(
-	supply: NameSupply,
+	w: WriteContext,
 	ctes: Array<Cte>,
 	base: {
 		readonly query: Select
@@ -379,15 +379,15 @@ const overlaid = <R>(
 	if (!isNonEmpty(overlays)) {
 		return base.query
 	}
-	const name = supply.relation(internal("overlaid rows"))
+	const name = w.cx.supply.relation(internal("overlaid rows"))
 	ctes.push(cte(name, base.query))
-	const u = supply.relation(internal("overlay rows"))
+	const u = w.cx.supply.relation(internal("overlay rows"))
 	const values = new Map(
-		base.columns.map((c) => [c.name, supply.column(internal("overlay value"))] as const)
+		base.columns.map((c) => [c.name, w.cx.supply.column(internal("overlay value"))] as const)
 	)
 	const valueOf = (column: string): Expr =>
 		col(u, defined(values.get(column), "an overlaid column"))
-	const tag = supply.column(internal("tag"))
+	const tag = w.cx.supply.column(internal("tag"))
 	const own = overlays.length
 	/** The arm of the rows of `from` that `where` holds of, each column's value in `row`, tagged `i`. */
 	const arm = (
@@ -401,7 +401,7 @@ const overlaid = <R>(
 			[from],
 			where
 		)
-	const b = supply.relation(internal("overlaid row"))
+	const b = w.cx.supply.relation(internal("overlaid row"))
 	const key = mapNonEmpty(base.key, valueOf)
 	return select({
 		...grouped(
@@ -462,7 +462,6 @@ const overlaid = <R>(
  */
 export interface DrawIn {
 	readonly w: WriteContext
-	readonly supply: NameSupply
 	readonly ctes: Array<Cte>
 	readonly slots: SlotReader
 	readonly deferred: ReadonlyArray<Deferring & { readonly facts: Shaped }>
@@ -492,12 +491,12 @@ const drawnMembers = (
 	rootFacts: ReadonlyMap<string, Shaped>,
 	merging: boolean
 ): DrawnMembers => {
-	const { w, supply, ctes } = at
+	const { w, ctes } = at
 	const read = of.map((member): Read => {
-		const edit = readEdit(w, supply, ctes, member, at.slots)
+		const edit = readEdit(w, ctes, member, at.slots)
 		const ways = waysOf(member)
 		return isNonEmpty(ways)
-			? { ...edit, updated: [refilled(w, supply, ctes, edit, ways, rootFacts)] }
+			? { ...edit, updated: [refilled(w, ctes, edit, ways, rootFacts)] }
 			: edit
 	})
 	const seams = new Map<string, NonEmptyReadonlyArray<Seam>>()
@@ -505,7 +504,7 @@ const drawnMembers = (
 		reads: read,
 		redrawn: read.flatMap((r) => {
 			const drawn = r.member.families.flatMap((f) =>
-				redraw(w, supply, ctes, r, f.family, f.drawn, f.start, f.inputs, at.deferred, rootFacts)
+				redraw(w, ctes, r, f.family, f.drawn, f.start, f.inputs, at.deferred, rootFacts)
 			)
 			const memberSeams = drawn.flatMap((d): ReadonlyArray<Seam> =>
 				d.family.owner.mutable
@@ -527,7 +526,7 @@ const drawnMembers = (
 				if (merging) {
 					seams.set(r.member.relation.name, memberSeams)
 				} else {
-					seamUpdate(w, supply, ctes, memberSeams)
+					seamUpdate(w, ctes, memberSeams)
 				}
 			}
 			return drawn
@@ -577,12 +576,12 @@ const memberWrites = (
 	relations: ReadonlyMap<string, RelationInfo>,
 	merged: Merged | undefined
 ): ReadonlyArray<FamilyReturning> => {
-	const { w, supply, ctes } = at
+	const { w, ctes } = at
 	/** The deletions every insert and update of the statement waits on. */
-	const deletions = drawn.reads.flatMap((read) => deleteOf(w, supply, ctes, read, drawn.redrawn))
+	const deletions = drawn.reads.flatMap((read) => deleteOf(w, ctes, read, drawn.redrawn))
 	const returnings: Array<FamilyReturning> = [...deletions]
 	const barrier = barrierOf(
-		supply,
+		w,
 		ctes,
 		deletions.map((d) => d.cte)
 	)
@@ -593,7 +592,7 @@ const memberWrites = (
 			const read = drawn.reads.find((r) => r.member.relation.name === name)
 			return {
 				...node,
-				prep: mergedPrep(w, supply, ctes, {
+				prep: mergedPrep(w, ctes, {
 					relation: node.relation,
 					read,
 					own: read === undefined ? [] : drawn.redrawn.filter((x) => x.member === read.member),
@@ -632,7 +631,7 @@ const memberWrites = (
 			if (known?.copies === into.length) {
 				return known.rows
 			}
-			const read = mergedRows(w, supply, ctes, node.prep, into)
+			const read = mergedRows(w, ctes, node.prep, into)
 			rows.set(node.relation.name, { copies: into.length, rows: read })
 			return read
 		}
@@ -649,26 +648,26 @@ const memberWrites = (
 			if (read === undefined) {
 				continue
 			}
-			const leaves = mergedLeft(w, supply, ctes, node.relation, fired, read)
+			const leaves = mergedLeft(w, ctes, node.relation, fired, read)
 			for (const f of fired) {
 				const into = f.hop.family.member
 				const before = left.get(into.name)
 				if (before !== undefined && feeds(into, before, f.copies)) {
 					defect(`a copy into ${into.name} that feeds the copies it fires, read before the copy`)
 				}
-				copies.getOrInsertComputed(into.name, () => []).push(copyInto(w, supply, ctes, leaves, f))
+				copies.getOrInsertComputed(into.name, () => []).push(copyInto(w, ctes, leaves, f))
 			}
 		}
 		for (const node of nodes) {
 			const read = rowsOf(node)
 			if (read !== undefined) {
-				appendAll(returnings, mergedWrite(w, supply, ctes, node.prep, read, barrier))
+				appendAll(returnings, mergedWrite(w, ctes, node.prep, read, barrier))
 			}
 		}
 		return returnings
 	}
 	for (const read of drawn.reads) {
-		appendAll(returnings, writesOf(w, supply, ctes, read, drawn.redrawn, barrier))
+		appendAll(returnings, writesOf(w, ctes, read, drawn.redrawn, barrier))
 	}
 	const owners = new Map<string, Array<Redrawn>>()
 	for (const r of drawn.redrawn) {
@@ -682,7 +681,7 @@ const memberWrites = (
 		const [first, ...rest] = list
 		if (first !== undefined) {
 			const owner = defined(relations.get(ownerName), `the owner relation ${ownerName}`)
-			returnings.push(recountOf(w, supply, ctes, owner, [first, ...rest], barrier))
+			returnings.push(recountOf(w, ctes, owner, [first, ...rest], barrier))
 		}
 	}
 	return returnings
@@ -719,12 +718,11 @@ export const removalsSql = (
 	deferring: ReadonlyArray<Deferring>,
 	relations: ReadonlyMap<string, RelationInfo>
 ): FamilyWriteSql => {
-	const { supply, params } = openStatement(w)
+	const params = beginStatement(w)
 	const ctes: Array<Cte> = []
-	const slots = slotReader(w, supply, ctes)
+	const slots = slotReader(w, ctes)
 	const at: DrawIn = {
 		w,
-		supply,
 		ctes,
 		slots,
 		deferred: deferring.map((d) => ({ ...d, facts: slots(d.relation, d.slot) }))
@@ -735,7 +733,7 @@ export const removalsSql = (
 			(r) =>
 				[
 					r.relation.name,
-					leftByPut(w, supply, ctes, r.relation, r.slot, slots(r.relation.name, r.slot))
+					leftByPut(w, ctes, r.relation, r.slot, slots(r.relation.name, r.slot))
 				] as const
 		)
 	)
@@ -782,7 +780,7 @@ export const removalsSql = (
 	if (firstReturning === undefined) {
 		defect("a family removals statement that writes no row")
 	}
-	return taggedRows(supply, ctes, [firstReturning, ...restReturnings], params)
+	return taggedRows(w, ctes, [firstReturning, ...restReturnings], params)
 }
 
 /**
@@ -799,7 +797,6 @@ export const removalsSql = (
  */
 const leftByPut = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	slot: MemberSlot,
@@ -817,11 +814,11 @@ const leftByPut = (
 	if (!isNonEmpty(generated)) {
 		return facts
 	}
-	const out = shapedCte(supply, "put root", [
+	const out = shapedCte(w, "put root", [
 		...facts.columns.keys(),
 		...generated.map((f) => fieldColumnKey(f))
 	])
-	const r = supply.relation(internal("put fact"))
+	const r = w.cx.supply.relation(internal("put fact"))
 	/** The fields the generated fields read that the put keeps, by key: each one grizzle draws or accumulates. */
 	const kept = new Map(
 		withGenerationInputs(generated).flatMap((f) =>
@@ -840,7 +837,7 @@ const leftByPut = (
 		if (kept.size === 0) {
 			return { hops: [], read: fact }
 		}
-		const s = supply.relation(internal("put stored root"))
+		const s = w.cx.supply.relation(internal("put stored root"))
 		return {
 			hops: [
 				{ kind: "key", relation, alias: s, at: (f) => col(r, columnAt(facts, fieldColumnKey(f))) }
@@ -866,7 +863,7 @@ const leftByPut = (
 							)
 						)
 					],
-					[reachFrom(w, supply, { held: { cte: facts.name, alias: r }, hops: left.hops })],
+					[reachFrom(w, { held: { cte: facts.name, alias: r }, hops: left.hops })],
 					undefined
 				)
 			)
@@ -919,7 +916,6 @@ const isKeyColumn = (relation: RelationInfo, key: ColumnKey): boolean =>
  */
 const refilled = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	edit: Read,
 	ways: NonEmptyReadonlyArray<RefillWay>,
@@ -954,8 +950,8 @@ const refilled = (
 	 * naming them, by index, the last hop's members the relation's rows it reaches, at their primary key.
 	 */
 	const wayArm = (way: RefillWay): KeyArm => {
-		const root = supply.relation(internal("refill root"))
-		const at = mapNonEmpty(way.hops, () => supply.relation(internal("reached member")))
+		const root = w.cx.supply.relation(internal("refill root"))
+		const at = mapNonEmpty(way.hops, () => w.cx.supply.relation(internal("reached member")))
 		const atLevel = (level: number): string => defined(at[level], "a hop's members")
 		return {
 			held: { cte: factsOf(way).name, alias: root },
@@ -979,7 +975,6 @@ const refilled = (
 		edit.updated.map((u) =>
 			keyedSource(
 				w,
-				supply,
 				relation,
 				u,
 				new Map(
@@ -1012,8 +1007,8 @@ const refilled = (
 								stored: installed(w, name, c.column),
 								type: c.type,
 								by: [first, ...rest],
-								value: supply.column(internal("refilled source value")),
-								column: supply.column(internal("refilled value"))
+								value: w.cx.supply.column(internal("refilled source value")),
+								column: w.cx.supply.column(internal("refilled value"))
 							} satisfies MergedCell
 						] as const
 					]
@@ -1021,21 +1016,20 @@ const refilled = (
 	)
 	const keyset = mergedSources(
 		w,
-		supply,
 		ctes,
 		relation,
 		sources,
-		edit.removed.map((r) => keyedSource(w, supply, relation, r, new Map())),
+		edit.removed.map((r) => keyedSource(w, relation, r, new Map())),
 		[...cells.values()],
 		undefined
 	)
 	const out = shapedCte(
-		supply,
+		w,
 		"refilled member",
 		columns.map((c) => c.key)
 	)
-	const k = supply.relation(internal("refilled key"))
-	const s = supply.relation(internal("refilled stored row"))
+	const k = w.cx.supply.relation(internal("refilled key"))
+	const s = w.cx.supply.relation(internal("refilled stored row"))
 	ctes.push(
 		cte(
 			out.name,
@@ -1050,7 +1044,7 @@ const refilled = (
 						)
 					}),
 					[
-						reachFrom(w, supply, {
+						reachFrom(w, {
 							held: { cte: keyset.name, alias: k },
 							hops: [atKeyset(k, keyset, s)]
 						})
@@ -1092,7 +1086,6 @@ const sameGroups = (
  */
 const readEdit = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	member: EditedMember,
 	slots: SlotReader
@@ -1123,7 +1116,7 @@ const readEdit = (
 				)
 			)
 		)
-	const s = supply.relation(internal("edited stored row"))
+	const s = w.cx.supply.relation(internal("edited stored row"))
 	/** The arm of the puts that move their stored row out of a group of some family: each put's fact joined to its stored
 	 * row by the primary key, their groups compared. */
 	const moved = (): ReadonlyArray<KeyArm> => {
@@ -1131,8 +1124,8 @@ const readEdit = (
 			return []
 		}
 		const puts = put.facts
-		const p = supply.relation(internal("edited put"))
-		const ps = supply.relation(internal("moved stored row"))
+		const p = w.cx.supply.relation(internal("edited put"))
+		const ps = w.cx.supply.relation(internal("moved stored row"))
 		const groups = sameGroups(
 			w,
 			member,
@@ -1156,12 +1149,12 @@ const readEdit = (
 		]
 	}
 	const removing: ReadonlyArray<KeyArm> = [
-		...(deletes === undefined ? [] : [shapedArm(supply, relation, deletes)]),
+		...(deletes === undefined ? [] : [shapedArm(w, relation, deletes)]),
 		...moved()
 	]
 	/** The stored rows the edit removes, at the keys `arms` reach, every column as stored. */
 	const removedAt = (arms: NonEmptyReadonlyArray<KeyArm>): Shaped => {
-		const removed = shapedCte(supply, "removed member", keys)
+		const removed = shapedCte(w, "removed member", keys)
 		ctes.push(
 			cte(
 				removed.name,
@@ -1171,7 +1164,7 @@ const readEdit = (
 						keys.map((k) =>
 							targetAs(col(s, installed(w, name, columnOf(k))), columnAt(removed, k))
 						),
-						[storedAtKeys(w, supply, ctes, relation, s, arms)],
+						[storedAtKeys(w, ctes, relation, s, arms)],
 						undefined
 					)
 				)
@@ -1182,9 +1175,9 @@ const readEdit = (
 	/** The rows the put of `puts` updates in place, every field it states (`stated`) the put's and every other column as
 	 * stored. */
 	const updatedBy = (puts: Shaped, stated: ReadonlySet<ColumnKey>): Shaped => {
-		const updated = shapedCte(supply, "updated member", keys)
-		const s2 = supply.relation(internal("updated stored row"))
-		const p2 = supply.relation(internal("updated put"))
+		const updated = shapedCte(w, "updated member", keys)
+		const s2 = w.cx.supply.relation(internal("updated stored row"))
+		const p2 = w.cx.supply.relation(internal("updated put"))
 		const groups = sameGroups(
 			w,
 			member,
@@ -1210,7 +1203,7 @@ const readEdit = (
 								cteRefAs(puts.name, p2),
 								and([
 									at(p2, puts, s2),
-									...keyedAmong(w, supply, name, s2, puts.name, shapedHeld(relation, puts)),
+									...keyedAmong(w, name, s2, puts.name, shapedHeld(relation, puts)),
 									...(groups === undefined ? [] : [groups])
 								])
 							)
@@ -1247,7 +1240,6 @@ interface DeferringFacts {
  */
 const deferringFacts = (
 	w: WriteContext,
-	supply: NameSupply,
 	member: EditedMember,
 	family: Family,
 	deferred: ReadonlyArray<Deferring & { readonly facts: Shaped }>
@@ -1259,7 +1251,7 @@ const deferringFacts = (
 		).values()
 	]
 	return deferred.flatMap((d): ReadonlyArray<DeferringFacts> => {
-		const x = supply.relation(internal("deferring fact"))
+		const x = w.cx.supply.relation(internal("deferring fact"))
 		if (d.as === "owners") {
 			if (d.relation !== family.owner.name) {
 				return []
@@ -1272,7 +1264,7 @@ const deferringFacts = (
 		if (d.relation !== memberName) {
 			return []
 		}
-		const y = supply.relation(internal("deferring stored"))
+		const y = w.cx.supply.relation(internal("deferring stored"))
 		const keyAt = fieldsEq(
 			w,
 			member.relation.primary.fields,
@@ -1286,14 +1278,7 @@ const deferringFacts = (
 				[tableAs(w, memberName, y)],
 				and([
 					keyAt,
-					...keyedAmong(
-						w,
-						supply,
-						memberName,
-						y,
-						d.facts.name,
-						shapedHeld(member.relation, d.facts)
-					),
+					...keyedAmong(w, memberName, y, d.facts.name, shapedHeld(member.relation, d.facts)),
 					...compared.map((field) =>
 						typedEq(
 							field.type,
@@ -1339,7 +1324,6 @@ interface HeldInput {
  */
 const redraw = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	read: Read,
 	family: Family,
@@ -1362,10 +1346,10 @@ const redraw = (
 	const slotOf = (alias: string, shape: Shaped): Expr => col(alias, columnAt(shape, indexKey))
 	/** Each removed or changed member's group and stored slot. */
 	const touched = {
-		name: supply.relation(internal("touched slot")),
-		group: mapNonEmpty(family.group, () => supply.column(internal("touched group key"))),
-		slot: supply.column(internal("touched slot")),
-		removed: supply.column(internal("touched removed"))
+		name: w.cx.supply.relation(internal("touched slot")),
+		group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("touched group key"))),
+		slot: w.cx.supply.column(internal("touched slot")),
+		removed: w.cx.supply.column(internal("touched removed"))
 	}
 	const memberKeyOf = (alias: string, shape: Shaped): NonEmptyReadonlyArray<Expr> =>
 		mapNonEmpty(member.relation.primary.fields, (f) =>
@@ -1384,7 +1368,7 @@ const redraw = (
 		)
 	/** The touched slots of the rows of `removed`, each a removed member's. */
 	const removedArm = (removed: Shaped): SetArm => {
-		const r0 = supply.relation(internal("removed row"))
+		const r0 = w.cx.supply.relation(internal("removed row"))
 		return provedCore(
 			"keyed",
 			[
@@ -1408,8 +1392,8 @@ const redraw = (
 	/** The touched slots of the rows of `updated`, each a member the stratum changes one of `held` of, its stored row
 	 * beside it. */
 	const updatedArm = (updated: Shaped, held: NonEmptyReadonlyArray<HeldInput>): SetArm => {
-		const u0 = supply.relation(internal("updated row"))
-		const s0 = supply.relation(internal("updated stored"))
+		const u0 = w.cx.supply.relation(internal("updated row"))
+		const s0 = w.cx.supply.relation(internal("updated stored"))
 		return provedCore(
 			"keyed",
 			[
@@ -1425,7 +1409,7 @@ const redraw = (
 					tableAs(w, name, s0),
 					and([
 						storedAtKey(s0, memberKeyOf(u0, updated)),
-						...keyedAmong(w, supply, name, s0, updated.name, shapedHeld(member.relation, updated))
+						...keyedAmong(w, name, s0, updated.name, shapedHeld(member.relation, updated))
 					])
 				)
 			],
@@ -1477,11 +1461,11 @@ const redraw = (
 	 * put the group's owner (`overlaid`).
 	 */
 	const groups = {
-		name: supply.relation(internal("touched group")),
-		group: mapNonEmpty(family.group, () => supply.column(internal("touched group column"))),
-		kept: supply.column(internal("kept count")),
-		first: supply.column(internal("first changed slot")),
-		recounted: supply.column(internal("recounted here")),
+		name: w.cx.supply.relation(internal("touched group")),
+		group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("touched group column"))),
+		kept: w.cx.supply.column(internal("kept count")),
+		first: w.cx.supply.column(internal("first changed slot")),
+		recounted: w.cx.supply.column(internal("recounted here")),
 		fields: new Map(
 			withGenerationInputs(owner.fields.filter((f) => left.some(([k]) => k === fieldColumnKey(f))))
 				.filter((f) => f.writing.kind !== "generated" && f.name !== family.count.name)
@@ -1489,14 +1473,14 @@ const redraw = (
 					(field) =>
 						[
 							fieldColumnKey(field),
-							{ field, column: supply.column(internal("left owner field")) }
+							{ field, column: w.cx.supply.column(internal("left owner field")) }
 						] as const
 				)
 		),
 		columns: new Map<ColumnKey, string>()
 	}
-	const t0 = supply.relation(internal("touched row"))
-	const o0 = supply.relation(internal("touched owner"))
+	const t0 = w.cx.supply.relation(internal("touched row"))
+	const o0 = w.cx.supply.relation(internal("touched owner"))
 	const tGroup = mapNonEmpty(touched.group, (c) => col(t0, c))
 	const storedCount = cast(col(o0, w.names.column(owner.name, family.count.name)), bigint)
 	/** The group's kept count: its stored count less its removals, counted over its touched rows. */
@@ -1540,7 +1524,7 @@ const redraw = (
 	/** The rows of `from` that name the group at `key` beside its stored owner, the row an overlay of the groups reaches
 	 * (`OverlaidColumn`), and their value of each group column, the group's key. */
 	const atGroup = (from: FromSource, key: NonEmptyReadonlyArray<Expr>) => {
-		const o = supply.relation(internal("overlay owner"))
+		const o = w.cx.supply.relation(internal("overlay owner"))
 		return {
 			from: join(from, tableAs(w, owner.name, o), and(ownerOf(o, key))),
 			reached: o,
@@ -1557,7 +1541,7 @@ const redraw = (
 		if (!isNonEmpty(puts)) {
 			return []
 		}
-		const x = supply.relation(internal("put owner row"))
+		const x = w.cx.supply.relation(internal("put owner row"))
 		const { from, reached, group } = atGroup(
 			cteRefAs(facts.name, x),
 			mapNonEmpty(family.group, (g) => col(x, columnAt(facts, fieldColumnKey(g.owner))))
@@ -1579,7 +1563,7 @@ const redraw = (
 	const deferralOverlays: ReadonlyArray<Overlay<string>> =
 		!owner.mutable || isTree(family)
 			? []
-			: deferringFacts(w, supply, member, family, deferred).map((d) => {
+			: deferringFacts(w, member, family, deferred).map((d) => {
 					const { from, reached, group } = atGroup(d.from, d.keys)
 					return {
 						from,
@@ -1592,7 +1576,7 @@ const redraw = (
 		cte(
 			groups.name,
 			overlaid(
-				supply,
+				w,
 				ctes,
 				{
 					query: select(
@@ -1615,7 +1599,6 @@ const redraw = (
 											...ownerOf(o0, tGroup),
 											...keyedAmong(
 												w,
-												supply,
 												owner.name,
 												o0,
 												touched.name,
@@ -1671,7 +1654,7 @@ const redraw = (
 	 */
 	const notRemoved = (m: string, g: string): ReadonlyArray<Expr> =>
 		read.removed.map((removed) => {
-			const x = supply.relation(internal("not removed"))
+			const x = w.cx.supply.relation(internal("not removed"))
 			return notExists(
 				simpleSelect(
 					[target(one)],
@@ -1690,7 +1673,7 @@ const redraw = (
 		})
 	/** The members from each group's least changed slot at their final slots, every column as the edit leaves it, drawn
 	 * from that slot: its seed the stored member before it. */
-	const scan = drawnScan(w, supply, ctes, {
+	const scan = drawnScan(w, ctes, {
 		family,
 		member: member.relation,
 		drawn: drawnColumns,
@@ -1722,8 +1705,8 @@ const redraw = (
 					)
 				]
 			}
-			const m1 = supply.relation(internal("kept member"))
-			const g1 = supply.relation(internal("kept group"))
+			const m1 = w.cx.supply.relation(internal("kept member"))
+			const g1 = w.cx.supply.relation(internal("kept group"))
 			/** Whether the stored member read as `m` is in the group read as `g`, and among the groups' keys, so its group's
 			 * index reaches it however many groups PostgreSQL estimates (write/family/keyset.ts heldAmong). */
 			const memberInGroup = (m: string, g: string): Expr => {
@@ -1733,12 +1716,7 @@ const redraw = (
 					...mapNonEmpty(family.group, (gr) =>
 						typedEq(gr.member.type, col(m, w.names.column(name, gr.member.name)), at(gr), w.names)
 					),
-					...heldAmong(
-						w,
-						supply,
-						{ cte: groups.name, alias: g },
-						{ kind: "group", family, alias: m, at }
-					)
+					...heldAmong(w, { cte: groups.name, alias: g }, { kind: "group", family, alias: m, at })
 				])
 			}
 			const arms: Array<SetArm> = []
@@ -1757,16 +1735,16 @@ const redraw = (
 				arms.push(inPlace)
 				/** Each kept member at or above the kept count, moved into a freed slot below it: the highest into the least. */
 				const movers = {
-					name: supply.relation(internal("mover")),
-					group: mapNonEmpty(family.group, () => supply.column(internal("mover group key"))),
-					slot: supply.column(internal("mover slot")),
-					rank: supply.column(internal("mover rank")),
+					name: w.cx.supply.relation(internal("mover")),
+					group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("mover group key"))),
+					slot: w.cx.supply.column(internal("mover slot")),
+					rank: w.cx.supply.column(internal("mover rank")),
 					key: mapNonEmpty(member.relation.primary.fields, () =>
-						supply.column(internal("mover key"))
+						w.cx.supply.column(internal("mover key"))
 					)
 				}
-				const m2 = supply.relation(internal("moving member"))
-				const g2 = supply.relation(internal("moving group"))
+				const m2 = w.cx.supply.relation(internal("moving member"))
+				const g2 = w.cx.supply.relation(internal("moving group"))
 				const mGroup = family.group.map((gr) => col(m2, w.names.column(name, gr.member.name)))
 				ctes.push(
 					cte(
@@ -1803,13 +1781,13 @@ const redraw = (
 					)
 				)
 				const freed = {
-					name: supply.relation(internal("freed slot")),
-					group: mapNonEmpty(family.group, () => supply.column(internal("freed group key"))),
-					slot: supply.column(internal("freed slot")),
-					rank: supply.column(internal("freed rank"))
+					name: w.cx.supply.relation(internal("freed slot")),
+					group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("freed group key"))),
+					slot: w.cx.supply.column(internal("freed slot")),
+					rank: w.cx.supply.column(internal("freed rank"))
 				}
-				const t2 = supply.relation(internal("freed touched"))
-				const g3 = supply.relation(internal("freed group"))
+				const t2 = w.cx.supply.relation(internal("freed touched"))
+				const g3 = w.cx.supply.relation(internal("freed group"))
 				const fGroup = touched.group.map((c) => col(t2, c))
 				ctes.push(
 					cte(
@@ -1836,10 +1814,10 @@ const redraw = (
 						)
 					)
 				)
-				const mv = supply.relation(internal("moved"))
-				const fr = supply.relation(internal("freed"))
-				const g4 = supply.relation(internal("moved group"))
-				const m3 = supply.relation(internal("moved member"))
+				const mv = w.cx.supply.relation(internal("moved"))
+				const fr = w.cx.supply.relation(internal("freed"))
+				const g4 = w.cx.supply.relation(internal("moved group"))
+				const m3 = w.cx.supply.relation(internal("moved member"))
 				arms.push(
 					provedCore(
 						"keyed",
@@ -1888,7 +1866,6 @@ const redraw = (
 											),
 											...keyedAmong(
 												w,
-												supply,
 												name,
 												m3,
 												movers.name,
@@ -1930,7 +1907,7 @@ const redraw = (
 				defect("a redraw of no rows")
 			}
 			return overlaid(
-				supply,
+				w,
 				ctes,
 				{
 					query: select(unionAll("disjoint", [firstArm, ...restArms])),
@@ -1955,7 +1932,7 @@ const redraw = (
 					key: mapNonEmpty(member.relation.primary.fields, (f) => columnAt(rows, fieldColumnKey(f)))
 				},
 				read.updated.map((u): Overlay<UpdatedRow> => {
-					const x = supply.relation(internal("updated member row"))
+					const x = w.cx.supply.relation(internal("updated member row"))
 					const reached: UpdatedRow = { at: (k) => col(x, columnAt(u, k)) }
 					return {
 						from: cteRefAs(u.name, x),
@@ -1979,8 +1956,8 @@ const redraw = (
  * The barrier of a statement's deletions, `barrier`, as one write after them reads it: under an alias of its own, as
  * every read of a statement is, however many of its writes read the barrier.
  */
-const afterDeletions = (supply: NameSupply, barrier: string): FromSource =>
-	cteRefAs(barrier, supply.relation(internal("after deletions")))
+const afterDeletions = (w: WriteContext, barrier: string): FromSource =>
+	cteRefAs(barrier, w.cx.supply.relation(internal("after deletions")))
 
 /**
  * Which of a member relation's written rows the statement re-places, deleting them and inserting them again, rather
@@ -2020,7 +1997,6 @@ const replacingOf = (read: Read, redrawn: ReadonlyArray<Redrawn>): Replacing => 
  * removes and re-places none, a member only refills rewrite, so the statement deletes from no relation it only updates. */
 const deleteOf = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	read: Read,
 	redrawn: ReadonlyArray<Redrawn>
@@ -2038,21 +2014,20 @@ const deleteOf = (
 	if (!isNonEmpty(deleted)) {
 		return []
 	}
-	const t = supply.relation(internal("deleted row"))
+	const t = w.cx.supply.relation(internal("deleted row"))
 	const keyset = keysetOf(
 		w,
-		supply,
 		ctes,
 		{ kind: "key", relation },
-		mapNonEmpty(deleted, (shape) => shapedArm(supply, relation, shape)),
+		mapNonEmpty(deleted, (shape) => shapedArm(w, relation, shape)),
 		undefined
 	)
-	const k = supply.relation(internal("deleted key"))
+	const k = w.cx.supply.relation(internal("deleted key"))
 	const returned = keyFirst(relation).map((field) => ({
 		field,
-		alias: supply.column(internal("deleted returned"))
+		alias: w.cx.supply.column(internal("deleted returned"))
 	}))
-	const del = supply.relation(internal("family delete"))
+	const del = w.cx.supply.relation(internal("family delete"))
 	ctes.push(
 		cte(del, {
 			kind: "delete",
@@ -2060,7 +2035,7 @@ const deleteOf = (
 			table: w.names.relation(name),
 			alias: t,
 			using: [cteRefAs(keyset.name, k)],
-			where: and([keyedAt(w, k, keyset, t), ...keysetAmong(w, supply, keyset, t)]),
+			where: and([keyedAt(w, k, keyset, t), ...keysetAmong(w, keyset, t)]),
 			returning: returned.map((x) => targetAs(col(t, w.names.column(name, x.field.name)), x.alias))
 		})
 	)
@@ -2077,13 +2052,9 @@ const deleteOf = (
 
 /** One row of the deletions' total count, which every insert and update of the statement joins, so PostgreSQL finishes
  * every deletion before any of them writes a row; 0 for a statement that deletes none. */
-const barrierOf = (
-	supply: NameSupply,
-	ctes: Array<Cte>,
-	deletions: ReadonlyArray<string>
-): string => {
-	const name = supply.relation(internal("deletions finished"))
-	const column = supply.column(internal("deletions"))
+const barrierOf = (w: WriteContext, ctes: Array<Cte>, deletions: ReadonlyArray<string>): string => {
+	const name = w.cx.supply.relation(internal("deletions finished"))
+	const column = w.cx.supply.column(internal("deletions"))
 	const [first, ...rest] = deletions.map((d): Expr => ({
 		kind: "subquery",
 		query: simpleSelect([target(countStar())], [cteRef(d)], undefined)
@@ -2114,7 +2085,6 @@ interface WrittenRows {
  */
 const writtenOf = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	read: Read,
 	own: ReadonlyArray<Redrawn>,
@@ -2127,17 +2097,17 @@ const writtenOf = (
 		defect("a member's writes read its updates")
 	}
 	const written_ = shapedCte(
-		supply,
+		w,
 		"written member",
 		columns.map((c) => c.key)
 	)
 	const replaced =
-		replacing.kind === "none" ? undefined : supply.column(internal("written re-placed"))
-	const d = supply.relation(internal("written source rows"))
-	const tag = supply.column(internal("written tag"))
-	const values = mapNonEmpty(columns, () => supply.column(internal("written source value")))
+		replacing.kind === "none" ? undefined : w.cx.supply.column(internal("written re-placed"))
+	const d = w.cx.supply.relation(internal("written source rows"))
+	const tag = w.cx.supply.column(internal("written tag"))
+	const values = mapNonEmpty(columns, () => w.cx.supply.column(internal("written source value")))
 	const arms = mapNonEmpty(sources, (src, i) => {
-		const a = supply.relation(internal("written source"))
+		const a = w.cx.supply.relation(internal("written source"))
 		return core(
 			[
 				...columns.map((c) => target(col(a, columnAt(src, c.key)))),
@@ -2209,7 +2179,6 @@ const writtenOf = (
  */
 const writesOf = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	read: Read,
 	redrawn: ReadonlyArray<Redrawn>,
@@ -2221,7 +2190,7 @@ const writesOf = (
 	const own = redrawn.filter((x) => x.member === member)
 	const replacing = replacingOf(read, redrawn)
 	const columns = layoutColumns(member.layout)
-	const rows = writtenOf(w, supply, ctes, read, own, replacing)
+	const rows = writtenOf(w, ctes, read, own, replacing)
 	const written_ = rows.written
 	/** A written row's final value of a column. */
 	const finalOf = (a: string, key: ColumnKey): Expr => col(a, columnAt(written_, key))
@@ -2230,13 +2199,13 @@ const writesOf = (
 		col(a, defined(rows.replaced, "a written row's re-placing"))
 	const out: Array<FamilyReturning> = []
 	if (replacing.kind !== "none") {
-		const a = supply.relation(internal("re-inserted row"))
+		const a = w.cx.supply.relation(internal("re-inserted row"))
 		const returned = keyFirst(relation).map((field) => ({
 			field,
-			alias: supply.column(internal("re-inserted returned"))
+			alias: w.cx.supply.column(internal("re-inserted returned"))
 		}))
-		const into = supply.relation(internal("re-inserted table"))
-		const insert = supply.relation(internal("family re-insert"))
+		const into = w.cx.supply.relation(internal("re-inserted table"))
+		const insert = w.cx.supply.relation(internal("family re-insert"))
 		ctes.push(
 			cte(insert, {
 				kind: "insert",
@@ -2253,14 +2222,14 @@ const writesOf = (
 							columns.map((c) =>
 								targetAs(
 									written(w, finalOf(a, c.key), c.type),
-									supply.column(internal("re-inserted column"))
+									w.cx.supply.column(internal("re-inserted column"))
 								)
 							),
 							[
 								{
 									kind: "joins",
 									first: cteRefAs(written_.name, a),
-									steps: [{ kind: "cross", source: afterDeletions(supply, barrier) }]
+									steps: [{ kind: "cross", source: afterDeletions(w, barrier) }]
 								}
 							],
 							replacing.kind === "sequence" ? replacedAt(a) : undefined
@@ -2284,28 +2253,27 @@ const writesOf = (
 	const [firstSettable, ...restSettable] = settable
 	if (firstSettable !== undefined && replacing.kind !== "every") {
 		const fields = keyFirst(relation)
-		const update = supply.relation(internal("family update"))
-		const returning = updateReturning(w, supply, relation, fields, update)
+		const update = w.cx.supply.relation(internal("family update"))
+		const returning = updateReturning(w, relation, fields, update)
 		updateWithCopies(
 			w,
-			supply,
 			ctes,
 			relation,
 			{
 				update,
-				alias: supply.relation(internal("updated table")),
+				alias: w.cx.supply.relation(internal("updated table")),
 				returning: returning.returning,
 				region: drawnRegion(own, name)
 			},
 			(t) => {
-				const a = supply.relation(internal("updated row"))
+				const a = w.cx.supply.relation(internal("updated row"))
 				const value = (c: RowColumn): Expr => written(w, finalOf(a, c.key), c.type)
 				return {
 					from: [
 						{
 							kind: "joins",
 							first: cteRefAs(written_.name, a),
-							steps: [{ kind: "cross", source: afterDeletions(supply, barrier) }]
+							steps: [{ kind: "cross", source: afterDeletions(w, barrier) }]
 						}
 					],
 					where: and([
@@ -2317,7 +2285,7 @@ const writesOf = (
 								w.names
 							)
 						),
-						...keyedAmong(w, supply, name, t, written_.name, shapedHeld(relation, written_)),
+						...keyedAmong(w, name, t, written_.name, shapedHeld(relation, written_)),
 						...(replacing.kind === "sequence" ? [not(replacedAt(a))] : []),
 						or(
 							mapNonEmpty([firstSettable, ...restSettable], (c) =>
@@ -2358,7 +2326,6 @@ export interface Last {
  */
 const recountLasts = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	owner: string,
 	list: NonEmptyReadonlyArray<Redrawn>
@@ -2369,10 +2336,12 @@ const recountLasts = (
 		const memberName = r.member.relation.name
 		const ends = familyEnds(family)
 		const last = {
-			name: supply.relation(internal("recount last")),
-			group: mapNonEmpty(family.group, () => supply.column(internal("recount group"))),
-			count: supply.column(internal("recount count")),
-			columns: new Map(ends.map((e) => [e.key, supply.column(internal("recount end"))] as const))
+			name: w.cx.supply.relation(internal("recount last")),
+			group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("recount group"))),
+			count: w.cx.supply.column(internal("recount count")),
+			columns: new Map(
+				ends.map((e) => [e.key, w.cx.supply.column(internal("recount end"))] as const)
+			)
 		}
 		const groupTargets = (alias: string) =>
 			mapNonEmpty(last.group, (c, i) =>
@@ -2393,21 +2362,16 @@ const recountLasts = (
 						w.names
 					)
 				),
-				...heldAmong(
-					w,
-					supply,
-					{ cte: r.groups.name, alias: g },
-					{ kind: "group", family, alias: m, at }
-				)
+				...heldAmong(w, { cte: r.groups.name, alias: g }, { kind: "group", family, alias: m, at })
 			])
 		}
 		const indexColumn = installed(w, memberName, family.shape.index)
 		/** Each arm reads the groups under an alias of its own. */
-		const g1 = supply.relation(internal("recount group row"))
-		const s = supply.relation(internal("recount scanned"))
-		const g2 = supply.relation(internal("recount stored group"))
-		const m = supply.relation(internal("recount stored last"))
-		const g3 = supply.relation(internal("recount empty group"))
+		const g1 = w.cx.supply.relation(internal("recount group row"))
+		const s = w.cx.supply.relation(internal("recount scanned"))
+		const g2 = w.cx.supply.relation(internal("recount stored group"))
+		const m = w.cx.supply.relation(internal("recount stored last"))
+		const g3 = w.cx.supply.relation(internal("recount empty group"))
 		const arms: NonEmptyReadonlyArray<SetArm> = [
 			provedCore(
 				"keyed",
@@ -2483,9 +2447,9 @@ const recountLasts = (
 }
 
 /** The arm of a family's recounted groups (`Last`): each group's owner row joined by the key its group names, by index. */
-const recountArm = (w: WriteContext, supply: NameSupply, owner: RelationInfo, x: Last): KeyArm => {
-	const l = supply.relation(internal("recount source"))
-	const owned = supply.relation(internal("recounted owner key"))
+const recountArm = (w: WriteContext, owner: RelationInfo, x: Last): KeyArm => {
+	const l = w.cx.supply.relation(internal("recount source"))
+	const owned = w.cx.supply.relation(internal("recounted owner key"))
 	return {
 		held: { cte: x.last.name, alias: l },
 		hops: [
@@ -2510,14 +2474,9 @@ const recountArm = (w: WriteContext, supply: NameSupply, owner: RelationInfo, x:
 
 /** The source of a family's last members (`Last`) at their owner rows (keyset.ts MergedSource), drawing its count and
  * each end its last axis carries. */
-const lastSource = (
-	w: WriteContext,
-	supply: NameSupply,
-	owner: RelationInfo,
-	l: Last
-): MergedSource =>
+const lastSource = (w: WriteContext, owner: RelationInfo, l: Last): MergedSource =>
 	reachedSource(
-		recountArm(w, supply, owner, l),
+		recountArm(w, owner, l),
 		new Map([[fieldColumnKey(l.family.count), l.last.count], ...l.last.columns])
 	)
 
@@ -2530,15 +2489,14 @@ const lastSource = (
  */
 const recountOf = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	owner: RelationInfo,
 	list: NonEmptyReadonlyArray<Redrawn>,
 	barrier: string
 ): FamilyReturning => {
 	const name = owner.name
-	const lasts = recountLasts(w, supply, ctes, name, list)
-	const sources = mapNonEmpty(lasts, (l) => lastSource(w, supply, owner, l))
+	const lasts = recountLasts(w, ctes, name, list)
+	const sources = mapNonEmpty(lasts, (l) => lastSource(w, owner, l))
 	/** Each owner column a family's last members set, a cell of their source, by the last members' column of it. */
 	const cells = new Map(
 		lasts.flatMap((l, i) =>
@@ -2551,20 +2509,20 @@ const recountOf = (
 							stored: w.names.column(name, field.name),
 							type: field.type,
 							by: [defined(sources[i], "a recounted family's source")],
-							value: supply.column(internal("merged source value")),
-							column: supply.column(internal("merged value"))
+							value: w.cx.supply.column(internal("merged source value")),
+							column: w.cx.supply.column(internal("merged value"))
 						} satisfies MergedCell
 					] as const
 			)
 		)
 	)
-	const keyset = mergedSources(w, supply, ctes, owner, sources, [], [...cells.values()], undefined)
-	return recountUpdate(w, supply, ctes, owner, lasts, (o) => {
-		const b = supply.relation(internal("recount after deletions"))
-		const k = supply.relation(internal("recounted key"))
+	const keyset = mergedSources(w, ctes, owner, sources, [], [...cells.values()], undefined)
+	return recountUpdate(w, ctes, owner, lasts, (o) => {
+		const b = w.cx.supply.relation(internal("recount after deletions"))
+		const k = w.cx.supply.relation(internal("recounted key"))
 		return {
 			from: [cteRefAs(barrier, b), cteRefAs(keyset.name, k)],
-			at: and([keyedAt(w, k, keyset, o), ...keysetAmong(w, supply, keyset, o)]),
+			at: and([keyedAt(w, k, keyset, o), ...keysetAmong(w, keyset, o)]),
 			value: (_, column) => col(k, defined(cells.get(column), "a recounted column's cell").column)
 		}
 	})
@@ -2871,15 +2829,10 @@ export const mergingOf = (
  * none an appended row's. A scan's rows are its union of stored and appended members, whose keys bind none of the
  * stored rows' fields.
  */
-const redrawArm = (
-	w: WriteContext,
-	supply: NameSupply,
-	relation: RelationInfo,
-	r: WholeRedraw
-): KeyArm => {
+const redrawArm = (w: WriteContext, relation: RelationInfo, r: WholeRedraw): KeyArm => {
 	const family = r.family
-	const h = supply.relation(internal("redrawn scan row"))
-	const m = supply.relation(internal("redrawn stored member"))
+	const h = w.cx.supply.relation(internal("redrawn scan row"))
+	const m = w.cx.supply.relation(internal("redrawn stored member"))
 	return {
 		held: { cte: r.scan.name, alias: h },
 		hops: [
@@ -2939,12 +2892,7 @@ interface MergedPrep {
 }
 
 /** The parts of a relation's merged write its statement builds once (`MergedPrep`), each a CTE pushed onto `ctes`. */
-const mergedPrep = (
-	w: WriteContext,
-	supply: NameSupply,
-	ctes: Array<Cte>,
-	x: MergedSources
-): MergedPrep => {
+const mergedPrep = (w: WriteContext, ctes: Array<Cte>, x: MergedSources): MergedPrep => {
 	const relation = x.relation
 	const name = relation.name
 	const read = x.read
@@ -2952,14 +2900,14 @@ const mergedPrep = (
 	const settable = read === undefined ? [] : ownSettable(read.member)
 	const own =
 		read !== undefined && (isNonEmpty(settable) || replacing.kind !== "none")
-			? writtenOf(w, supply, ctes, read, x.own, replacing)
+			? writtenOf(w, ctes, read, x.own, replacing)
 			: undefined
 	/** Each family's seams whose successor changes, a CTE each at the member's key and successor. */
 	const seams = isNonEmpty(x.seams)
-		? seamParts(w, x.seams).map((p) => seamRows(w, supply, ctes, relation, p))
+		? seamParts(w, x.seams).map((p) => seamRows(w, ctes, relation, p))
 		: []
 	const lasts: ReadonlyArray<Last> = [
-		...(isNonEmpty(x.recounted) ? recountLasts(w, supply, ctes, name, x.recounted) : []),
+		...(isNonEmpty(x.recounted) ? recountLasts(w, ctes, name, x.recounted) : []),
 		...x.lasts
 	]
 	if (new Set(lasts.map((l) => familyKey(l.family.id))).size !== lasts.length) {
@@ -3005,7 +2953,6 @@ interface MergedRows {
  */
 const mergedRows = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	prep: MergedPrep,
 	copies: ReadonlyArray<CopyInto>
@@ -3014,14 +2961,14 @@ const mergedRows = (
 	const name = relation.name
 	const pkKeys = mapNonEmpty(relation.primary.fields, (f) => fieldColumnKey(f))
 	const ownSources =
-		own === undefined ? [] : [keyedSource(w, supply, relation, own.written, own.written.columns)]
-	const seamSources = seams.map((s) => seamSource(w, supply, relation, s))
-	const lastSources = lasts.map((l) => lastSource(w, supply, relation, l))
-	const copySources = copies.map((c) => copySource(w, supply, relation, c))
+		own === undefined ? [] : [keyedSource(w, relation, own.written, own.written.columns)]
+	const seamSources = seams.map((s) => seamSource(w, relation, s))
+	const lastSources = lasts.map((l) => lastSource(w, relation, l))
+	const copySources = copies.map((c) => copySource(w, relation, c))
 	const redraws = prep.redraws.map((r) => ({
 		columns: r.columns,
 		source: reachedSource(
-			redrawArm(w, supply, relation, r),
+			redrawArm(w, relation, r),
 			new Map(r.columns.map((c) => [c.key, columnAt(r.scan, c.key)] as const))
 		)
 	}))
@@ -3033,7 +2980,6 @@ const mergedRows = (
 			: [
 					keyedSource(
 						w,
-						supply,
 						relation,
 						put.facts,
 						new Map(
@@ -3094,8 +3040,8 @@ const mergedRows = (
 	if (pkKeys.some((key) => set.has(key))) {
 		defect(`a merged write of ${name} that sets its key`)
 	}
-	const k = supply.relation(internal("merged key"))
-	const t = supply.relation(internal("merged stored row"))
+	const k = w.cx.supply.relation(internal("merged key"))
+	const t = w.cx.supply.relation(internal("merged stored row"))
 	/** The cells the write reads of its sources (`MergedCell`), each once by its column and the sources that draw it. */
 	const cells = new Map<string, MergedCell>()
 	/**
@@ -3117,8 +3063,8 @@ const mergedRows = (
 			stored,
 			type,
 			by,
-			value: supply.column(internal("merged source value")),
-			column: supply.column(internal("merged value"))
+			value: w.cx.supply.column(internal("merged source value")),
+			column: w.cx.supply.column(internal("merged value"))
 		}))
 		return col(k, cell.column)
 	}
@@ -3157,7 +3103,7 @@ const mergedRows = (
 			keys.push(key)
 		}
 	}
-	const rows = shapedCte(supply, "merged row", keys)
+	const rows = shapedCte(w, "merged row", keys)
 	const layoutAt = new Map(
 		(reinserted === undefined ? [] : layoutColumns(reinserted)).map((c) => [c.key, c] as const)
 	)
@@ -3185,13 +3131,16 @@ const mergedRows = (
 			: {
 					source: defined(ownSources[0], `the written rows of ${name}`),
 					held: own.replaced,
-					value: supply.column(internal("merged source re-placed")),
-					column: supply.column(internal("merged re-placed"))
+					value: w.cx.supply.column(internal("merged source re-placed")),
+					column: w.cx.supply.column(internal("merged re-placed"))
 				}
 	const replacedFlag =
 		replaced === undefined
 			? undefined
-			: { alias: supply.column(internal("merged re-placed row")), value: col(k, replaced.column) }
+			: {
+					alias: w.cx.supply.column(internal("merged re-placed row")),
+					value: col(k, replaced.column)
+				}
 	/** A column a write sets at `value` changes from the stored row's. */
 	const changes = (c: RowColumn, value: (column: string) => Expr): Expr => {
 		const column = installed(w, name, c.column)
@@ -3225,11 +3174,11 @@ const mergedRows = (
 	const factsChange =
 		factsChanged === undefined
 			? undefined
-			: { alias: supply.column(internal("merged facts change")), value: factsChanged }
+			: { alias: w.cx.supply.column(internal("merged facts change")), value: factsChanged }
 	/** Whether a recount changes the row's count or an end, a row whose facts change aside. */
 	const countChange = isNonEmpty(counted)
 		? {
-				alias: supply.column(internal("merged count change")),
+				alias: w.cx.supply.column(internal("merged count change")),
 				value: (): Expr => {
 					const counts = or(
 						mapNonEmpty(counted, (c) =>
@@ -3247,7 +3196,7 @@ const mergedRows = (
 		put === undefined
 			? undefined
 			: {
-					alias: supply.column(internal("merged row updated")),
+					alias: w.cx.supply.column(internal("merged row updated")),
 					value: (): Expr => {
 						const [first, ...rest] = [...set]
 						if (first === undefined) {
@@ -3267,16 +3216,7 @@ const mergedRows = (
 		...(countChange === undefined ? [] : [targetAs(countChange.value(), countChange.alias)]),
 		...(updates === undefined ? [] : [targetAs(updates.value(), updates.alias)])
 	]
-	const keyset = mergedSources(
-		w,
-		supply,
-		ctes,
-		relation,
-		sources,
-		[],
-		[...cells.values()],
-		replaced
-	)
+	const keyset = mergedSources(w, ctes, relation, sources, [], [...cells.values()], replaced)
 	ctes.push(
 		cte(
 			rows.name,
@@ -3292,7 +3232,7 @@ const mergedRows = (
 								{
 									kind: "on",
 									source: tableAs(w, name, t),
-									on: and([keyedAt(w, k, keyset, t), ...keysetAmong(w, supply, keyset, t)])
+									on: and([keyedAt(w, k, keyset, t), ...keysetAmong(w, keyset, t)])
 								}
 							]
 						}
@@ -3319,14 +3259,13 @@ const mergedRows = (
  */
 const mergedLeft = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	fired: NonEmptyReadonlyArray<FiredHop>,
 	merged: MergedRows
 ): OwnerLeft =>
-	ownerLeft(w, supply, ctes, relation, fired, (t) => {
-		const r = supply.relation(internal("merged left row"))
+	ownerLeft(w, ctes, relation, fired, (t) => {
+		const r = w.cx.supply.relation(internal("merged left row"))
 		return {
 			at: (key) => (merged.set.has(key) ? col(r, columnAt(merged.rows, key)) : undefined),
 			reach: () => ({
@@ -3334,7 +3273,6 @@ const mergedLeft = (
 				where: and([
 					...joinedAtKey(
 						w,
-						supply,
 						relation.name,
 						t,
 						{ name: merged.rows.name, at: r },
@@ -3355,7 +3293,6 @@ const mergedLeft = (
  */
 const mergedWrite = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	prep: MergedPrep,
 	merged: MergedRows,
@@ -3368,13 +3305,13 @@ const mergedWrite = (
 	if (reinserted !== undefined) {
 		const flag = defined(merged.replaced, `the re-placed rows of ${name}`)
 		const columns = layoutColumns(reinserted)
-		const a = supply.relation(internal("re-inserted row"))
+		const a = w.cx.supply.relation(internal("re-inserted row"))
 		const returned = keyFirst(relation).map((field) => ({
 			field,
-			alias: supply.column(internal("re-inserted returned"))
+			alias: w.cx.supply.column(internal("re-inserted returned"))
 		}))
-		const into = supply.relation(internal("re-inserted table"))
-		const insert = supply.relation(internal("family re-insert"))
+		const into = w.cx.supply.relation(internal("re-inserted table"))
+		const insert = w.cx.supply.relation(internal("family re-insert"))
 		ctes.push(
 			cte(insert, {
 				kind: "insert",
@@ -3391,14 +3328,14 @@ const mergedWrite = (
 							columns.map((c) =>
 								targetAs(
 									col(a, columnAt(rows, c.key)),
-									supply.column(internal("re-inserted column"))
+									w.cx.supply.column(internal("re-inserted column"))
 								)
 							),
 							[
 								{
 									kind: "joins",
 									first: cteRefAs(rows.name, a),
-									steps: [{ kind: "cross", source: afterDeletions(supply, barrier) }]
+									steps: [{ kind: "cross", source: afterDeletions(w, barrier) }]
 								}
 							],
 							col(a, flag)
@@ -3422,9 +3359,9 @@ const mergedWrite = (
 	if (firstSet === undefined) {
 		return returnings
 	}
-	const t2 = supply.relation(internal("updated table"))
-	const a2 = supply.relation(internal("updated row"))
-	const update = supply.relation(internal("family update"))
+	const t2 = w.cx.supply.relation(internal("updated table"))
+	const a2 = w.cx.supply.relation(internal("updated row"))
+	const update = w.cx.supply.relation(internal("family update"))
 	const parts = [
 		...(merged.factsChange === undefined
 			? []
@@ -3442,14 +3379,14 @@ const mergedWrite = (
 					}
 				])
 	].map((p) => {
-		const part = supply.relation(
+		const part = w.cx.supply.relation(
 			internal(p.rows === "facts" ? "family update facts" : "family update counts")
 		)
 		return {
 			...p,
 			part,
-			returned: updateReturning(w, supply, relation, p.fields, part),
-			alias: supply.column(internal("updated flag"))
+			returned: updateReturning(w, relation, p.fields, part),
+			alias: w.cx.supply.column(internal("updated flag"))
 		}
 	})
 	const setList = mapNonEmpty([firstSet, ...restSet], ([key, s]) => ({ key, ...s }))
@@ -3467,9 +3404,9 @@ const mergedWrite = (
 		updated: string,
 		facts: ReadonlyArray<Target>
 	): { readonly cte: Cte; readonly guard: () => Expr } => {
-		const fa = supply.relation(internal("folded put fact"))
-		const u = supply.relation(internal("folded put updated"))
-		const r = supply.relation(internal("folded put row"))
+		const fa = w.cx.supply.relation(internal("folded put fact"))
+		const u = w.cx.supply.relation(internal("folded put updated"))
+		const r = w.cx.supply.relation(internal("folded put row"))
 		const keyFields = keyFirst(relation)
 		const factKey = (f: LawField): Expr => col(fa, columnAt(folded.facts, fieldColumnKey(f)))
 		const updatedKey = (f: LawField): string =>
@@ -3477,7 +3414,7 @@ const mergedWrite = (
 				facts[keyFields.findIndex((g) => g.name === f.name)]?.alias,
 				`the updated key ${name}.${f.name}`
 			)
-		return sourcedRefusalGuard(supply, w.names.schema, [
+		return sourcedRefusalGuard(w.cx, w.names.schema, [
 			{
 				from: cteRefAs(folded.facts.name, fa),
 				rank: refusalRank.change,
@@ -3537,7 +3474,7 @@ const mergedWrite = (
 				{
 					kind: "joins",
 					first: cteRefAs(rows.name, a2),
-					steps: [{ kind: "cross", source: afterDeletions(supply, barrier) }]
+					steps: [{ kind: "cross", source: afterDeletions(w, barrier) }]
 				}
 			],
 			where: and([
@@ -3549,7 +3486,7 @@ const mergedWrite = (
 						w.names
 					)
 				),
-				...keyedAmong(w, supply, name, t2, rows.name, shapedHeld(relation, rows)),
+				...keyedAmong(w, name, t2, rows.name, shapedHeld(relation, rows)),
 				...(merged.replaced === undefined ? [] : [not(col(a2, merged.replaced))]),
 				or(
 					mapNonEmpty(setList, (s) =>
@@ -3578,7 +3515,7 @@ const mergedWrite = (
 		ctes.push(guarded.cte)
 	}
 	for (const p of parts) {
-		const u = supply.relation(internal("updated part row"))
+		const u = w.cx.supply.relation(internal("updated part row"))
 		ctes.push(
 			cte(
 				p.part,

@@ -21,7 +21,7 @@ import type {
 	StatementText,
 	Target
 } from "#compiler/sql/ast.ts"
-import { internal, namedBody, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody } from "#compiler/sql/naming.ts"
 
 import {
 	and,
@@ -201,11 +201,9 @@ const arbiterAccess = (
  * `relation` there (probe.ts storedAt). */
 const storedAbsent = (
 	w: WriteContext,
-	supply: NameSupply,
 	relation: WrittenRelation,
 	requested: (f: LawField) => Expr
-): Expr =>
-	not(storedAt(w, supply, relation.name, arbiterAccess(w, relation, requested), [], "arbiter"))
+): Expr => not(storedAt(w, relation.name, arbiterAccess(w, relation, requested), [], "arbiter"))
 
 /**
  * What a verdict row of an arbitrated insert is (see `buildInsert`), by its class, the verdict column's value: a fact
@@ -427,25 +425,27 @@ export const buildInsert = <T extends StatementText>(
 	 * refusal's witness is the requested fact at the object's fields. */
 	const outFields = all
 	const sharing = inputSharing(w.share.inserts, [input], [relation, input, spec.of])
-	return buildStatement(w, sharing, (supply) => {
-		const scan = supply.relation(internal("input scan"))
-		const r1 = supply.relation(internal("input"))
-		const r2 = supply.relation(internal("insert"))
-		const r3 = supply.relation(internal(`target ${relation.name}`))
-		const r4 = sameKeyCheck ? supply.relation(internal("same-key check")) : undefined
-		const inputs = fieldColumns(fields, () => supply.column(internal("input column")))
-		const returned = fieldColumns(all, () => supply.column(internal("returned column")))
+	return buildStatement(w, sharing, () => {
+		const scan = w.cx.supply.relation(internal("input scan"))
+		const r1 = w.cx.supply.relation(internal("input"))
+		const r2 = w.cx.supply.relation(internal("insert"))
+		const r3 = w.cx.supply.relation(internal(`target ${relation.name}`))
+		const r4 = sameKeyCheck ? w.cx.supply.relation(internal("same-key check")) : undefined
+		const inputs = fieldColumns(fields, () => w.cx.supply.column(internal("input column")))
+		const returned = fieldColumns(all, () => w.cx.supply.column(internal("returned column")))
 		/** The requested key beside each verdict row, the request's value at every arbiter key field, which the key
 		 * law's conflict is witnessed by (see `buildInsert`). */
-		const requestedKey = fieldColumns(pk, () => supply.column(internal("requested key column")))
-		/** The verdict column (`verdictClass`), each verdict row's class. */
-		const cV = supply.column(internal("verdict"))
-		/** The met marker of the insert's RETURNING: whether OLD is a stored row, so the row is one the arbiter met. */
-		const metMark = supply.column(internal("met marker"))
-		const keys = fieldColumns(r4 === undefined ? [] : pk, () =>
-			supply.column(internal("same-key column"))
+		const requestedKey = fieldColumns(pk, () =>
+			w.cx.supply.column(internal("requested key column"))
 		)
-		const c9 = r4 === undefined ? undefined : supply.column(internal("same-key marker"))
+		/** The verdict column (`verdictClass`), each verdict row's class. */
+		const cV = w.cx.supply.column(internal("verdict"))
+		/** The met marker of the insert's RETURNING: whether OLD is a stored row, so the row is one the arbiter met. */
+		const metMark = w.cx.supply.column(internal("met marker"))
+		const keys = fieldColumns(r4 === undefined ? [] : pk, () =>
+			w.cx.supply.column(internal("same-key column"))
+		)
+		const c9 = r4 === undefined ? undefined : w.cx.supply.column(internal("same-key marker"))
 		/** The fields the input carries, under their input columns: what its read names, the stamped ones apart, which
 		 * the stamped input adds (write/insert/stamp.ts). */
 		const carriedFields = fields.filter(carries)
@@ -471,7 +471,7 @@ export const buildInsert = <T extends StatementText>(
 		const [firstStamp, ...moreStamps] = stamps
 		/** The input's read with the key generations it leaves out (keyGeneratedRead), under `name`. */
 		const generated = (name: string, columns: FieldColumns<string>): readonly [Cte, Cte] =>
-			keyGeneratedRead(w, supply, relation, read.select, carriedInputs, [], { name, columns })
+			keyGeneratedRead(w, relation, read.select, carriedInputs, [], { name, columns })
 		/** The fields the read holds before any stamp: the carried ones and the key generations computed over them. */
 		const readFields = [...carriedFields, ...generations]
 		const readCtes = ((): [Cte, ...Array<Cte>] => {
@@ -484,7 +484,7 @@ export const buildInsert = <T extends StatementText>(
 			const out = { name: r1, fields, columns: inputs }
 			/** The read before any stamp, which the stamped input reads (stamp.ts stampedInput): the carried fields, with
 			 * the key generations computed over them where it leaves some out. */
-			const unstamped = supply.relation(internal("stamped input"))
+			const unstamped = w.cx.supply.relation(internal("stamped input"))
 			const before: [Cte, ...Array<Cte>] = isNonEmpty(generations)
 				? [
 						...generated(
@@ -493,7 +493,7 @@ export const buildInsert = <T extends StatementText>(
 						)
 					]
 				: [cte(unstamped, namedBody(read.select, namesOrUnit(carriedInputs.columns)))]
-			return [...before, ...stampedInput(w, supply, unstamped, heads, out)]
+			return [...before, ...stampedInput(w, unstamped, heads, out)]
 		})()
 		const ctes: [Cte, ...Array<Cte>] = readCtes
 		if (r4 !== undefined) {
@@ -501,7 +501,7 @@ export const buildInsert = <T extends StatementText>(
 		}
 		/** The unique probe, after every other name: its refusal gates the INSERT as the same-key check does. */
 		const checks: ReadonlyArray<Probed> = probed.checks
-		const probe = buildProbe(w, supply, {
+		const probe = buildProbe(w, {
 			relation,
 			...probed,
 			checks: input.kind === "relation" ? checks : unnormalized(checks),
@@ -517,10 +517,10 @@ export const buildInsert = <T extends StatementText>(
 		const unique: ProbeRaise =
 			probe === undefined
 				? { kind: "none" }
-				: { kind: "verdict", probe, marker: supply.column(internal("unique marker")) }
+				: { kind: "verdict", probe, marker: w.cx.supply.column(internal("unique marker")) }
 		const cU = unique.kind === "verdict" ? unique.marker : undefined
 		/** Only the requested facts no stored row meets at the arbiter (`withholds`). */
-		const unstored = withholds ? [storedAbsent(w, supply, relation, inCol)] : []
+		const unstored = withholds ? [storedAbsent(w, relation, inCol)] : []
 		const gates = [
 			...(r4 === undefined ? [] : [noSharedKey(r4)]),
 			...(unique.kind === "none" ? [] : [unique.probe.gate()]),
@@ -528,7 +528,7 @@ export const buildInsert = <T extends StatementText>(
 		]
 		/** r1 already holds each value cast into its column's type (`into`), so the INSERT selects it as is. */
 		const source = keyOrderedSource(
-			supply,
+			w,
 			provedSelect(
 				"keyed",
 				[...fields.map((f) => target(inCol(f))), ...unread.map((f) => target(requested(f)))],
@@ -623,7 +623,6 @@ export const buildInsert = <T extends StatementText>(
 			}
 			const owner = probeKey(
 				w,
-				supply,
 				relation.name,
 				arbiterAccess(w, relation, inCol),
 				mapNonEmpty(all, column),
@@ -742,7 +741,7 @@ export const buildInsert = <T extends StatementText>(
 							undefined
 						)
 					)
-		const rv = supply.relation(internal("verdicts"))
+		const rv = w.cx.supply.relation(internal("verdicts"))
 		ctes.push({
 			name: rv,
 			materialized: "MATERIALIZED",
@@ -825,7 +824,7 @@ export const buildInsert = <T extends StatementText>(
 		}
 		/** The arms the statement refuses by after its INSERT, none where nothing it meets is refused. */
 		const arms = [...before, ...occupantArms()]
-		const guarded = isNonEmpty(arms) ? sourcedRefusalGuard(supply, w.names.schema, arms) : undefined
+		const guarded = isNonEmpty(arms) ? sourcedRefusalGuard(w.cx, w.names.schema, arms) : undefined
 		if (guarded !== undefined) {
 			ctes.push(guarded.cte)
 		}

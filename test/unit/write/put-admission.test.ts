@@ -185,7 +185,7 @@ export const aPutOfSeveralWritesThroughAQueryEntryIsAdmittedOnceAndEachOfItsWrit
 				file: "packages/engine/src/write/entry/precheck.ts",
 				original: "\t\t\t\t\t...fields.map((f) => targetAs(typed(f), columns.of(f))),\n",
 				replacement:
-					'\t\t\t\t\t...fields.map((f) => targetAs(typed(f), columns.of(f))),\n\t\t\t\t\t...conditions.map((c) => targetAs(c.holds(typed), supply.column(internal("membership")))),\n',
+					'\t\t\t\t\t...fields.map((f) => targetAs(typed(f), columns.of(f))),\n\t\t\t\t\t...conditions.map((c) => targetAs(c.holds(typed), w.cx.supply.column(internal("membership")))),\n',
 				why: "The precheck's membership a value of its verdicts as well as its arm's condition: a read under a value reaches the statement either way, so the visit the membership reads is taken for an absence too, and Note's pair and Tag's insert borrow Visit's rows lock where each read of the visit is an immutable fact at its whole key."
 			},
 			{

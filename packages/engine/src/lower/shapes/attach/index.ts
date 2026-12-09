@@ -248,7 +248,7 @@ export const withFusedAttachments = (
 	const raised =
 		first === undefined || subject.kind !== "readBack"
 			? undefined
-			: subject.breach(cx.supply, [first, ...rest])
+			: subject.breach(cx, [first, ...rest])
 	return {
 		query: {
 			...select(keyedSet(targets, [source.item], raised?.guard(), "a fused attachment's rows")),

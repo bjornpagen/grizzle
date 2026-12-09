@@ -314,12 +314,12 @@ export const buildBorrow = (
 	arms: () => NonEmptyReadonlyArray<BorrowArm>,
 	recorded: boolean
 ): WriteStatement<BorrowResult> =>
-	buildStatement(w, ownBuild, (supply: NameSupply, params: WriteParams) => ({
+	buildStatement(w, ownBuild, (params: WriteParams) => ({
 		ast: (recorded ? recordedBorrowQuery : borrowQuery)(
 			w.names.schema,
 			arms(),
 			(lock) => params.rank(lock),
-			supply
+			w.cx.supply
 		),
 		role: "call",
 		result: { kind: "borrow" },
@@ -383,18 +383,18 @@ export const buildGuard = (
 	w: StatementWriting<UnprintedSql>,
 	arms: () => NonEmptyReadonlyArray<GuardArm>
 ): WriteStatement<BorrowResult> =>
-	buildStatement(w, ownBuild, (supply: NameSupply, params: WriteParams) => {
-		const id = supply.column(internal("lock id"))
-		const exclusive = supply.column(internal("exclusive"))
-		const borrowed = supply.relation(internal("borrowed locks"))
+	buildStatement(w, ownBuild, (params: WriteParams) => {
+		const id = w.cx.supply.column(internal("lock id"))
+		const exclusive = w.cx.supply.column(internal("exclusive"))
+		const borrowed = w.cx.supply.relation(internal("borrowed locks"))
 		const recorded = borrowedRows(
 			borrowed,
-			supply.relation(internal("recorded locks")),
+			w.cx.supply.relation(internal("recorded locks")),
 			id,
 			exclusive
 		)
 		const arm = (a: GuardArm): SourcedArm => {
-			const at = supply.relation(internal("guarded keys"))
+			const at = w.cx.supply.relation(internal("guarded keys"))
 			const site = core(
 				[
 					targetAs(
@@ -417,12 +417,12 @@ export const buildGuard = (
 				refusal: { kind: "lookupMoved", relation: a.relation }
 			}
 		}
-		const guarded = sourcedRefusalGuard(supply, w.names.schema, mapNonEmpty(arms(), arm))
+		const guarded = sourcedRefusalGuard(w.cx, w.names.schema, mapNonEmpty(arms(), arm))
 		return {
 			ast: {
 				...provedSelect(
 					"oneRow",
-					[targetAs(lit.text("true", types.text), supply.column(internal("checked")))],
+					[targetAs(lit.text("true", types.text), w.cx.supply.column(internal("checked")))],
 					[],
 					guarded.guard()
 				),

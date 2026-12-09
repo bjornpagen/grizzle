@@ -4,6 +4,7 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { ConstraintName, EntryName, LawId } from "#compiler/core/ids.ts"
 import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
+import type { LowerContext } from "#compiler/lower/conservative/context.ts"
 import type { BreachGuard, DeliveredBreach, Guarded } from "#compiler/lower/conservative/types.ts"
 import { changeTag, type ConcurrentChangeTag, keyTag } from "#compiler/runtime/write/refusal.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
@@ -38,7 +39,7 @@ import {
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
-import { internal, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal } from "#compiler/sql/naming.ts"
 
 /** The installed refusal function of a schema, `<schema>.<refuse>(text, text, text) RETURNS boolean`: a function every
  * role executes (physical/ddl/roles.ts addWorlds), a write statement's refusals, a context source's (sql/print.ts
@@ -304,7 +305,6 @@ export const raised = (
 }
 
 interface RefusalGuardInput {
-	readonly supply: NameSupply
 	readonly schema: string
 	/** The verdict CTE the arms read. */
 	readonly verdicts: string
@@ -381,10 +381,10 @@ interface RefusalGuardInput {
  * value. JSON string escaping is the escape. readLawDetail and readChangeDetail convert a DETAIL without a check, each
  * under the SQLSTATE that raises it: the runtime reads one only under grizzle's own SQLSTATEs, from grizzle's own
  * statements, so the text is this encoding's, and a 23000 DETAIL under no tag of grizzle's is reported unclassified. */
-export const refusalGuard = (input: RefusalGuardInput): Guarded => {
+export const refusalGuard = (cx: LowerContext, input: RefusalGuardInput): Guarded => {
 	const from = cteRef(input.verdicts)
 	return sourcedRefusalGuard(
-		input.supply,
+		cx,
 		input.schema,
 		mapNonEmpty(input.arms, (a) => ({ ...a, from }))
 	)
@@ -402,21 +402,21 @@ const breachArm = (b: DeliveredBreach): SourcedArm => ({
  * `schema`. */
 export const breachGuard =
 	(schema: string): BreachGuard =>
-	(supply, [first, ...rest]) =>
-		sourcedRefusalGuard(supply, schema, [breachArm(first), ...rest.map(breachArm)])
+	(cx, [first, ...rest]) =>
+		sourcedRefusalGuard(cx, schema, [breachArm(first), ...rest.map(breachArm)])
 
 /** The refusal CTE and guard (see `refusalGuard`) of arms over sources of their own, each arm reading its rows: a
  * statement whose refusals stand in more than its verdict rows, ranked and ordered together as one guard's. */
 export const sourcedRefusalGuard = (
-	supply: NameSupply,
+	cx: LowerContext,
 	schema: string,
 	[first, ...rest]: readonly [SourcedArm, ...ReadonlyArray<SourcedArm>]
 ): Guarded => {
-	const rw = supply.relation(internal("refusal"))
-	const rank = supply.column(internal("refusal rank"))
-	const state = supply.column(internal("refusal SQLSTATE"))
-	const constraint = supply.column(internal("refusal constraint"))
-	const detail = supply.column(internal("refusal DETAIL"))
+	const rw = cx.supply.relation(internal("refusal"))
+	const rank = cx.supply.column(internal("refusal rank"))
+	const state = cx.supply.column(internal("refusal SQLSTATE"))
+	const constraint = cx.supply.column(internal("refusal constraint"))
+	const detail = cx.supply.column(internal("refusal DETAIL"))
 	const arm = (a: SourcedArm): OperandCore => {
 		const r = raised(a.refusal)
 		return core(

@@ -121,7 +121,7 @@ export const theRowsMovingAFamilysMembersReadsGrowNoFasterThanLinearlyWithTheMem
 				original:
 					'\tconst kept = binary("-", storedCount, { ...countStar(), filter: col(t0, touched.removed) })\n',
 				replacement:
-					'\tconst t1 = supply.relation(internal("touched removed"))\n\tconst kept = binary("-", storedCount, {\n\t\tkind: "subquery",\n\t\tquery: simpleSelect(\n\t\t\t[target(countStar())],\n\t\t\t[cteRefAs(touched.name, t1)],\n\t\t\tand([sameGroupExprs(w.names, family, tGroup, t1, touched.group), col(t1, touched.removed)])\n\t\t)\n\t})\n',
+					'\tconst t1 = w.cx.supply.relation(internal("touched removed"))\n\tconst kept = binary("-", storedCount, {\n\t\tkind: "subquery",\n\t\tquery: simpleSelect(\n\t\t\t[target(countStar())],\n\t\t\t[cteRefAs(touched.name, t1)],\n\t\t\tand([sameGroupExprs(w.names, family, tGroup, t1, touched.group), col(t1, touched.removed)])\n\t\t)\n\t})\n',
 				why: "Each touched group's kept count is a scalar subquery of the touched rows at the group, as it was: PostgreSQL scans every touched row again for each group, the square of the members moved."
 			},
 			{
@@ -129,7 +129,7 @@ export const theRowsMovingAFamilysMembersReadsGrowNoFasterThanLinearlyWithTheMem
 				original:
 					"\t\t\t\tmapNonEmpty(held.sets, (s): Assignment => ({ column: s.column, value: col(h, s.value) }))\n",
 				replacement:
-					'\t\t\t\tmapNonEmpty(held.sets, (s): Assignment => {\n\t\t\t\t\tconst h2 = supply.relation(internal("seamed row"))\n\t\t\t\t\treturn {\n\t\t\t\t\t\tcolumn: s.column,\n\t\t\t\t\t\tvalue: {\n\t\t\t\t\t\t\tkind: "subquery",\n\t\t\t\t\t\t\tquery: select(\n\t\t\t\t\t\t\t\tprovedCore(\n\t\t\t\t\t\t\t\t\t"keyed",\n\t\t\t\t\t\t\t\t\t[target(col(h2, s.value))],\n\t\t\t\t\t\t\t\t\t[cteRefAs(held.name, h2)],\n\t\t\t\t\t\t\t\t\tand(joinedAtKey(w, supply, name, t, { name: held.name, at: h2 }, held.keys))\n\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t)\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t})\n',
+					'\t\t\t\tmapNonEmpty(held.sets, (s): Assignment => {\n\t\t\t\t\tconst h2 = w.cx.supply.relation(internal("seamed row"))\n\t\t\t\t\treturn {\n\t\t\t\t\t\tcolumn: s.column,\n\t\t\t\t\t\tvalue: {\n\t\t\t\t\t\t\tkind: "subquery",\n\t\t\t\t\t\t\tquery: select(\n\t\t\t\t\t\t\t\tprovedCore(\n\t\t\t\t\t\t\t\t\t"keyed",\n\t\t\t\t\t\t\t\t\t[target(col(h2, s.value))],\n\t\t\t\t\t\t\t\t\t[cteRefAs(held.name, h2)],\n\t\t\t\t\t\t\t\t\tand(joinedAtKey(w, name, t, { name: held.name, at: h2 }, held.keys))\n\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t)\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t})\n',
 				why: "The seam UPDATE reads each row's successor by a scalar subquery of the seam rows at its key, as it read the groups: PostgreSQL scans every seam row again for each row it sets, the square of the members moved."
 			},
 			{
@@ -137,7 +137,7 @@ export const theRowsMovingAFamilysMembersReadsGrowNoFasterThanLinearlyWithTheMem
 				original:
 					"\t\t\t\t\t\t\t\t\t\t: firstByTag(w, valueAt(i), col(d, tag), orderOf(c.key), c.type),\n",
 				replacement:
-					'\t\t\t\t\t\t\t\t\t\t: ((s: string, first: Shaped): Expr =>\n\t\t\t\t\t\t\t\t\t\t\t\t({ kind: "coalesce", args: [\n\t\t\t\t\t\t\t\t\t\t\t\t\t{\n\t\t\t\t\t\t\t\t\t\t\t\t\t\tkind: "subquery",\n\t\t\t\t\t\t\t\t\t\t\t\t\t\tquery: simpleSelect(\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t[target(col(s, columnAt(first, c.key)))],\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t[cteRefAs(first.name, s)],\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\tand(mapNonEmpty(member.layout.key, (k, j) => eq(col(s, columnAt(first, k.key)), valueAt(j))))\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t\t\t\t\t},\n\t\t\t\t\t\t\t\t\t\t\t\t\tfirstByTag(w, valueAt(i), col(d, tag), orderOf(c.key), c.type)\n\t\t\t\t\t\t\t\t\t\t\t\t] }))(supply.relation(internal("final drawn")), defined(sources[0], "a written source")),\n',
+					'\t\t\t\t\t\t\t\t\t\t: ((s: string, first: Shaped): Expr =>\n\t\t\t\t\t\t\t\t\t\t\t\t({ kind: "coalesce", args: [\n\t\t\t\t\t\t\t\t\t\t\t\t\t{\n\t\t\t\t\t\t\t\t\t\t\t\t\t\tkind: "subquery",\n\t\t\t\t\t\t\t\t\t\t\t\t\t\tquery: simpleSelect(\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t[target(col(s, columnAt(first, c.key)))],\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t[cteRefAs(first.name, s)],\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\tand(mapNonEmpty(member.layout.key, (k, j) => eq(col(s, columnAt(first, k.key)), valueAt(j))))\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t\t\t\t\t},\n\t\t\t\t\t\t\t\t\t\t\t\t\tfirstByTag(w, valueAt(i), col(d, tag), orderOf(c.key), c.type)\n\t\t\t\t\t\t\t\t\t\t\t\t] }))(w.cx.supply.relation(internal("final drawn")), defined(sources[0], "a written source")),\n',
 				why: "Each written row reads its value of each column it does not group by from the first source by a scalar subquery at its key, as its drawn values once were read from the drawing family's scan: PostgreSQL scans every row of that source again for each written row, the square of the members moved."
 			},
 			{
@@ -149,7 +149,7 @@ export const theRowsMovingAFamilysMembersReadsGrowNoFasterThanLinearlyWithTheMem
 			},
 			{
 				file: "packages/engine/src/write/family/removals.ts",
-				original: '\tcteRefAs(barrier, supply.relation(internal("after deletions")))\n',
+				original: '\tcteRefAs(barrier, w.cx.supply.relation(internal("after deletions")))\n',
 				replacement: '\tcteRefAs(barrier, barrier + " after deletions")\n',
 				why: "Every write after a statement's deletions reads their barrier under one alias, as a member's re-insert and its update in place once did: lines moved defines the alias twice, which the structural audit refuses."
 			},
@@ -157,21 +157,21 @@ export const theRowsMovingAFamilysMembersReadsGrowNoFasterThanLinearlyWithTheMem
 				file: "packages/engine/src/write/family/removals.ts",
 				original: "\t\t\t\t\tconst reached: UpdatedRow = { at: (k) => col(x, columnAt(u, k)) }\n",
 				replacement:
-					'\t\t\t\t\tconst reached: UpdatedRow = {\n\t\t\t\t\t\tat: (k): Expr => {\n\t\t\t\t\t\t\tconst y = supply.relation(internal("updated at key"))\n\t\t\t\t\t\t\treturn {\n\t\t\t\t\t\t\t\tkind: "subquery",\n\t\t\t\t\t\t\t\tquery: simpleSelect(\n\t\t\t\t\t\t\t\t\t[target(col(y, columnAt(u, k)))],\n\t\t\t\t\t\t\t\t\t[cteRefAs(u.name, y)],\n\t\t\t\t\t\t\t\t\tand(\n\t\t\t\t\t\t\t\t\t\tmapNonEmpty(member.relation.primary.fields, (f) =>\n\t\t\t\t\t\t\t\t\t\t\teq(col(y, columnAt(u, fieldColumnKey(f))), col(x, columnAt(u, fieldColumnKey(f))))\n\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t}\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n',
+					'\t\t\t\t\tconst reached: UpdatedRow = {\n\t\t\t\t\t\tat: (k): Expr => {\n\t\t\t\t\t\t\tconst y = w.cx.supply.relation(internal("updated at key"))\n\t\t\t\t\t\t\treturn {\n\t\t\t\t\t\t\t\tkind: "subquery",\n\t\t\t\t\t\t\t\tquery: simpleSelect(\n\t\t\t\t\t\t\t\t\t[target(col(y, columnAt(u, k)))],\n\t\t\t\t\t\t\t\t\t[cteRefAs(u.name, y)],\n\t\t\t\t\t\t\t\t\tand(\n\t\t\t\t\t\t\t\t\t\tmapNonEmpty(member.relation.primary.fields, (f) =>\n\t\t\t\t\t\t\t\t\t\t\teq(col(y, columnAt(u, fieldColumnKey(f))), col(x, columnAt(u, fieldColumnKey(f))))\n\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t}\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n',
 				why: "Each updated member's row reads its value of each column by a scalar subquery of the updated rows at its key, as a redrawn row once read each column it does not draw by COALESCE of such a subquery and the stored value: PostgreSQL scans every updated row again for each, the square of the members put in place (items put in place)."
 			},
 			{
 				file: "packages/engine/src/write/family/removals.ts",
 				original: "\t\t\t...[...groups.fields].map(([k, f]) => [k, col(g, f.column)] as const)\n",
 				replacement:
-					'\t\t\t...[...groups.fields].map(([k, f]) => {\n\t\t\t\tif (facts === undefined || !facts.columns.has(k)) {\n\t\t\t\t\treturn [k, col(g, f.column)] as const\n\t\t\t\t}\n\t\t\t\tconst fx = supply.relation(internal("put owner fact"))\n\t\t\t\tconst value: Expr = {\n\t\t\t\t\tkind: "coalesce",\n\t\t\t\t\targs: [\n\t\t\t\t\t\t{\n\t\t\t\t\t\t\tkind: "subquery",\n\t\t\t\t\t\t\tquery: simpleSelect(\n\t\t\t\t\t\t\t\t[target(col(fx, columnAt(facts, k)))],\n\t\t\t\t\t\t\t\t[cteRefAs(facts.name, fx)],\n\t\t\t\t\t\t\t\tand(\n\t\t\t\t\t\t\t\t\tmapNonEmpty(family.group, (gr, i) =>\n\t\t\t\t\t\t\t\t\t\teq(\n\t\t\t\t\t\t\t\t\t\t\tcol(fx, columnAt(facts, fieldColumnKey(gr.owner))),\n\t\t\t\t\t\t\t\t\t\t\tcol(g, defined(groups.group[i], "a group column"))\n\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t)\n\t\t\t\t\t\t},\n\t\t\t\t\t\tcol(g, f.column)\n\t\t\t\t\t]\n\t\t\t\t}\n\t\t\t\treturn [k, value] as const\n\t\t\t})\n',
+					'\t\t\t...[...groups.fields].map(([k, f]) => {\n\t\t\t\tif (facts === undefined || !facts.columns.has(k)) {\n\t\t\t\t\treturn [k, col(g, f.column)] as const\n\t\t\t\t}\n\t\t\t\tconst fx = w.cx.supply.relation(internal("put owner fact"))\n\t\t\t\tconst value: Expr = {\n\t\t\t\t\tkind: "coalesce",\n\t\t\t\t\targs: [\n\t\t\t\t\t\t{\n\t\t\t\t\t\t\tkind: "subquery",\n\t\t\t\t\t\t\tquery: simpleSelect(\n\t\t\t\t\t\t\t\t[target(col(fx, columnAt(facts, k)))],\n\t\t\t\t\t\t\t\t[cteRefAs(facts.name, fx)],\n\t\t\t\t\t\t\t\tand(\n\t\t\t\t\t\t\t\t\tmapNonEmpty(family.group, (gr, i) =>\n\t\t\t\t\t\t\t\t\t\teq(\n\t\t\t\t\t\t\t\t\t\t\tcol(fx, columnAt(facts, fieldColumnKey(gr.owner))),\n\t\t\t\t\t\t\t\t\t\t\tcol(g, defined(groups.group[i], "a group column"))\n\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t)\n\t\t\t\t\t\t},\n\t\t\t\t\t\tcol(g, f.column)\n\t\t\t\t\t]\n\t\t\t\t}\n\t\t\t\treturn [k, value] as const\n\t\t\t})\n',
 				why: "A redrawn row reads each field of its owner the owner's put states by a scalar subquery of the owner's put rows at its group, as it once read its put owner's column by COALESCE of such a subquery and its stored copy: PostgreSQL scans every put owner again for each redrawn row, the square of the owners put (owners and items put)."
 			},
 			{
 				file: "packages/engine/src/write/family/removals.ts",
 				original: "\t\t\t\t\t\t\t\t\ttargetAs(recounted, groups.recounted),\n",
 				replacement:
-					'\t\t\t\t\t\t\t\t\ttargetAs(\n\t\t\t\t\t\t\t\t\t\tand([\n\t\t\t\t\t\t\t\t\t\t\trecounted,\n\t\t\t\t\t\t\t\t\t\t\t...deferringFacts(w, supply, member, family, deferred).map((d) =>\n\t\t\t\t\t\t\t\t\t\t\t\tnotExists(\n\t\t\t\t\t\t\t\t\t\t\t\t\tsimpleSelect(\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t[target(one)],\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t[d.from],\n\t\t\t\t\t\t\t\t\t\t\t\t\t\tand([\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t...(d.where === undefined ? [] : [d.where]),\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t...mapNonEmpty(d.keys, (key, i) => eq(key, defined(tGroup[i], "a group key")))\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t])\n\t\t\t\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t\t]),\n\t\t\t\t\t\t\t\t\t\tgroups.recounted\n\t\t\t\t\t\t\t\t\t),\n',
+					'\t\t\t\t\t\t\t\t\ttargetAs(\n\t\t\t\t\t\t\t\t\t\tand([\n\t\t\t\t\t\t\t\t\t\t\trecounted,\n\t\t\t\t\t\t\t\t\t\t\t...deferringFacts(w, member, family, deferred).map((d) =>\n\t\t\t\t\t\t\t\t\t\t\t\tnotExists(\n\t\t\t\t\t\t\t\t\t\t\t\t\tsimpleSelect(\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t[target(one)],\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t[d.from],\n\t\t\t\t\t\t\t\t\t\t\t\t\t\tand([\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t...(d.where === undefined ? [] : [d.where]),\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t...mapNonEmpty(d.keys, (key, i) => eq(key, defined(tGroup[i], "a group key")))\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t])\n\t\t\t\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t\t]),\n\t\t\t\t\t\t\t\t\t\tgroups.recounted\n\t\t\t\t\t\t\t\t\t),\n',
 				why: "Each touched group reads whether the stratum defers its recount by a NOT EXISTS of the deferring facts at its group, as it once read an EXISTS of them: PostgreSQL reads every deferring fact again for each group, the square of the owners put (owners put)."
 			},
 			{
@@ -179,7 +179,7 @@ export const theRowsMovingAFamilysMembersReadsGrowNoFasterThanLinearlyWithTheMem
 				original:
 					"\t\t\t\t\t\t\tcell === undefined ? col(s, installed(w, name, c.column)) : col(k, cell.column),\n",
 				replacement:
-					'\t\t\t\t\t\t\tcell === undefined\n\t\t\t\t\t\t\t\t? col(s, installed(w, name, c.column))\n\t\t\t\t\t\t\t\t: ((k2: string): Expr => ({\n\t\t\t\t\t\t\t\t\t\tkind: "subquery",\n\t\t\t\t\t\t\t\t\t\tquery: simpleSelect([target(col(k2, cell.column))], [cteRefAs(keyset.name, k2)], keyedAt(w, k2, keyset, s))\n\t\t\t\t\t\t\t\t\t}))(supply.relation(internal("refilled at key"))),\n',
+					'\t\t\t\t\t\t\tcell === undefined\n\t\t\t\t\t\t\t\t? col(s, installed(w, name, c.column))\n\t\t\t\t\t\t\t\t: ((k2: string): Expr => ({\n\t\t\t\t\t\t\t\t\t\tkind: "subquery",\n\t\t\t\t\t\t\t\t\t\tquery: simpleSelect([target(col(k2, cell.column))], [cteRefAs(keyset.name, k2)], keyedAt(w, k2, keyset, s))\n\t\t\t\t\t\t\t\t\t}))(w.cx.supply.relation(internal("refilled at key"))),\n',
 				why: "Each refilled row reads its value of each column a source draws by a scalar subquery of the merged sources at its key, as a merged row once read each by a subquery of its source: PostgreSQL scans every source row again for each refilled row, the square of the members a refill reaches (owners and items put)."
 			},
 			{
@@ -187,7 +187,7 @@ export const theRowsMovingAFamilysMembersReadsGrowNoFasterThanLinearlyWithTheMem
 				original:
 					'\t\t\tvalue: (_, column) => col(k, defined(cells.get(column), "a recounted column\'s cell").column)\n',
 				replacement:
-					'\t\t\tvalue: (_, column) =>\n\t\t\t\t((k2: string): Expr => ({\n\t\t\t\t\tkind: "subquery",\n\t\t\t\t\tquery: simpleSelect(\n\t\t\t\t\t\t[target(col(k2, defined(cells.get(column), "a recounted column\'s cell").column))],\n\t\t\t\t\t\t[cteRefAs(keyset.name, k2)],\n\t\t\t\t\t\tkeyedAt(w, k2, keyset, o)\n\t\t\t\t\t)\n\t\t\t\t}))(supply.relation(internal("recounted at owner")))\n',
+					'\t\t\tvalue: (_, column) =>\n\t\t\t\t((k2: string): Expr => ({\n\t\t\t\t\tkind: "subquery",\n\t\t\t\t\tquery: simpleSelect(\n\t\t\t\t\t\t[target(col(k2, defined(cells.get(column), "a recounted column\'s cell").column))],\n\t\t\t\t\t\t[cteRefAs(keyset.name, k2)],\n\t\t\t\t\t\tkeyedAt(w, k2, keyset, o)\n\t\t\t\t\t)\n\t\t\t\t}))(w.cx.supply.relation(internal("recounted at owner")))\n',
 				why: "Each recounted owner reads each recounted column by a scalar subquery of its families' last members at its key, as it once read COALESCE of such a subquery and the stored column: PostgreSQL scans every last member again for each owner it recounts, the square of the groups recounted (items deleted)."
 			},
 			{
@@ -198,7 +198,7 @@ export const theRowsMovingAFamilysMembersReadsGrowNoFasterThanLinearlyWithTheMem
 			},
 			{
 				file: "packages/engine/src/write/family/additions.ts",
-				original: '\t\t\t\tconst p = supply.relation(internal("put owner"))\n',
+				original: '\t\t\t\tconst p = w.cx.supply.relation(internal("put owner"))\n',
 				replacement: '\t\t\t\tconst p = facts.name + " put owner"\n',
 				why: "Every arm over the put owners' rows reads them under one alias, as the appends' last members once did: owners put defines the alias twice, which the structural audit refuses."
 			}

@@ -17,6 +17,7 @@ import type {
 } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
+import type { LowerContext } from "#compiler/lower/conservative/context.ts"
 import type {
 	DeliveredOrder,
 	StatementRole,
@@ -37,7 +38,7 @@ import type {
 	Select,
 	ValuePlaceholder
 } from "#compiler/sql/ast.ts"
-import type { CarrierName, NameSupply, NameSupplyStart } from "#compiler/sql/naming.ts"
+import type { CarrierName, NameSupplyStart } from "#compiler/sql/naming.ts"
 
 /** One field of a delta's heading and the column of its relation (DeltaRelation) that holds it. */
 export interface DeltaColumn {
@@ -106,7 +107,7 @@ export interface Guarded {
  * write/refusal.ts breachGuard).
  */
 export type BreachGuard = (
-	supply: NameSupply,
+	cx: LowerContext,
 	breaches: readonly [DeliveredBreach, ...ReadonlyArray<DeliveredBreach>]
 ) => Guarded
 

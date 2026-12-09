@@ -76,7 +76,7 @@ import {
 	targetAs
 } from "#compiler/sql/build.ts"
 import { assignments } from "#compiler/sql/generation.ts"
-import { internal, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal } from "#compiler/sql/naming.ts"
 import {
 	type KeyArm,
 	type MergedCell,
@@ -154,7 +154,6 @@ export interface LeftRows {
  */
 export const ownerLeft = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	fired: NonEmptyReadonlyArray<FiredHop>,
@@ -162,7 +161,7 @@ export const ownerLeft = (
 ): OwnerLeft => {
 	const name = relation.name
 	const carried = carriedOf(fired)
-	const t = supply.relation(internal("left owner row"))
+	const t = w.cx.supply.relation(internal("left owner row"))
 	const left = rows(t)
 	/** Each column of the relation a carried column or a generation over the row may read, by key. */
 	const columns = new Map<ColumnKey, NativeColumn>([
@@ -177,10 +176,10 @@ export const ownerLeft = (
 			: col(t, installed(w, name, column))
 	}
 	const fresh = new Map(
-		carried.map((c) => [c.key, supply.column(internal("left owner value"))] as const)
+		carried.map((c) => [c.key, w.cx.supply.column(internal("left owner value"))] as const)
 	)
 	const old = new Map(
-		carried.map((c) => [c.key, supply.column(internal("stored owner value"))] as const)
+		carried.map((c) => [c.key, w.cx.supply.column(internal("stored owner value"))] as const)
 	)
 	const targets = carried.flatMap((c): ReadonlyArray<Target> => [
 		targetAs(
@@ -190,7 +189,7 @@ export const ownerLeft = (
 		targetAs(col(t, installed(w, name, c.column)), defined(old.get(c.key), "a stored owner value"))
 	])
 	const reached = left.reach()
-	const leftCte = supply.relation(internal("left owner"))
+	const leftCte = w.cx.supply.relation(internal("left owner"))
 	ctes.push(
 		cte(
 			leftCte,
@@ -235,7 +234,6 @@ const updatedRows =
  */
 export const updateWithCopies = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	at: {
@@ -265,7 +263,6 @@ export const updateWithCopies = (
 	const assigned = new Set(b.set.map((a) => a.column))
 	ownerCopies(
 		w,
-		supply,
 		ctes,
 		relation,
 		changesThrough(relation, (c) => assigned.has(installed(w, name, c))),
@@ -281,7 +278,6 @@ export const updateWithCopies = (
  */
 export const ownerCopies = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	changes: (column: NativeColumn) => boolean,
@@ -290,7 +286,7 @@ export const ownerCopies = (
 ): void => {
 	const fired = firedHops(w, relation.name, changes, drawn)
 	if (isNonEmpty(fired)) {
-		copyWrites(w, supply, ctes, ownerLeft(w, supply, ctes, relation, fired, rows))
+		copyWrites(w, ctes, ownerLeft(w, ctes, relation, fired, rows))
 	}
 }
 
@@ -307,7 +303,6 @@ export interface Changed {
  */
 const changedOf = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	left: OwnerLeft,
 	family: Family,
@@ -321,11 +316,11 @@ const changedOf = (
 		)
 	const groupKeys = mapNonEmpty(family.group, (g) => fieldColumnKey(g.owner))
 	const changed = {
-		name: supply.relation(internal("copied owner")),
-		group: mapNonEmpty(groupKeys, () => supply.column(internal("copied owner key"))),
-		copies: mapNonEmpty(copies, () => supply.column(internal("copied owner value")))
+		name: w.cx.supply.relation(internal("copied owner")),
+		group: mapNonEmpty(groupKeys, () => w.cx.supply.column(internal("copied owner key"))),
+		copies: mapNonEmpty(copies, () => w.cx.supply.column(internal("copied owner value")))
 	}
-	const c0 = supply.relation(internal("written owner"))
+	const c0 = w.cx.supply.relation(internal("written owner"))
 	const moved = mapNonEmpty(copies, (c): Expr => {
 		const key = columnKey(c.to)
 		return not(
@@ -522,16 +517,11 @@ export const copyOrder = (flow: ReadonlyArray<CopyNode>): ReadonlyArray<CopyNode
  * The arm of the members of the owners a fired copy hop's owner write changed (`CopyInto`) whose copies differ from the
  * owners' new values, at their keys.
  */
-const copyArm = (
-	w: WriteContext,
-	supply: NameSupply,
-	relation: RelationInfo,
-	c: CopyInto
-): KeyArm => {
+const copyArm = (w: WriteContext, relation: RelationInfo, c: CopyInto): KeyArm => {
 	const name = relation.name
 	const family = c.fired.hop.family
-	const h = supply.relation(internal("copied owner source"))
-	const m = supply.relation(internal("copied member"))
+	const h = w.cx.supply.relation(internal("copied owner source"))
+	const m = w.cx.supply.relation(internal("copied member"))
 	return {
 		held: { cte: c.changed.name, alias: h },
 		hops: [
@@ -563,14 +553,9 @@ const copyArm = (
  * changed carry into it (`CopyInto`): its members whose copies differ from their owners' new values, each copy drawn at
  * its owner's.
  */
-export const copySource = (
-	w: WriteContext,
-	supply: NameSupply,
-	relation: RelationInfo,
-	c: CopyInto
-): MergedSource =>
+export const copySource = (w: WriteContext, relation: RelationInfo, c: CopyInto): MergedSource =>
 	reachedSource(
-		copyArm(w, supply, relation, c),
+		copyArm(w, relation, c),
 		new Map(
 			c.fired.copies.map(
 				(copy, i) => [columnKey(copy.from), defined(c.changed.copies[i], "a copied value")] as const
@@ -615,14 +600,13 @@ const changedHeld = (w: WriteContext, relation: RelationInfo, c: CopyInto): Copy
  */
 const sourcesHeld = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	into: NonEmptyReadonlyArray<CopyInto>
 ): CopyHeld => {
 	const reaches = mapNonEmpty(into, (c) => ({
 		copies: c.fired.copies,
-		source: copySource(w, supply, relation, c)
+		source: copySource(w, relation, c)
 	}))
 	const cells = new Map<ColumnKey, MergedCell>()
 	const sets = dedupeNonEmpty(
@@ -637,15 +621,14 @@ const sourcesHeld = (
 						r.source,
 						...reaches.slice(i + 1).flatMap((x) => (x.source.draws.has(key) ? [x.source] : []))
 					],
-					value: supply.column(internal("merged source value")),
-					column: supply.column(internal("merged value"))
+					value: w.cx.supply.column(internal("merged source value")),
+					column: w.cx.supply.column(internal("merged value"))
 				}))
 			})
 		)
 	)
 	const keyset = mergedSources(
 		w,
-		supply,
 		ctes,
 		relation,
 		mapNonEmpty(reaches, (r) => r.source),
@@ -668,27 +651,24 @@ const sourcesHeld = (
  * (`CopyHeld`). */
 const heldOf = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	into: NonEmptyReadonlyArray<CopyInto>
 ): CopyHeld => {
 	const [first, ...rest] = into
-	return isNonEmpty(rest)
-		? sourcesHeld(w, supply, ctes, relation, into)
-		: changedHeld(w, relation, first)
+	return isNonEmpty(rest) ? sourcesHeld(w, ctes, relation, into) : changedHeld(w, relation, first)
 }
 
 /** The update of `relation`'s members at the rows `held` holds (`copyWrite`), under the target's alias: each copy that
  * differs set to its owner's new value, `held` read under an alias of its own. */
 const heldBody =
-	(w: WriteContext, supply: NameSupply, relation: RelationInfo, held: CopyHeld) =>
+	(w: WriteContext, relation: RelationInfo, held: CopyHeld) =>
 	(m: string): UpdateBody => {
-		const at = supply.relation(internal("copied owner row"))
+		const at = w.cx.supply.relation(internal("copied owner row"))
 		return {
 			from: [cteRefAs(held.name, at)],
 			where: and([
-				...joinedAtKey(w, supply, relation.name, m, { name: held.name, at }, held.keys),
+				...joinedAtKey(w, relation.name, m, { name: held.name, at }, held.keys),
 				or(
 					mapNonEmpty(held.sets, (s) =>
 						not(factFieldEq(s.type, col(m, s.column), col(at, s.value), w.names))
@@ -708,17 +688,16 @@ const heldBody =
  */
 const copyWrite = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	into: NonEmptyReadonlyArray<CopyInto>
 ): void => {
 	const name = relation.name
-	const held = heldOf(w, supply, ctes, relation, into)
-	const m = supply.relation(internal(`copied ${name}`))
-	const b = heldBody(w, supply, relation, held)(m)
+	const held = heldOf(w, ctes, relation, into)
+	const m = w.cx.supply.relation(internal(`copied ${name}`))
+	const b = heldBody(w, relation, held)(m)
 	ctes.push(
-		cte(supply.relation(internal(`copy ${name}`)), {
+		cte(w.cx.supply.relation(internal(`copy ${name}`)), {
 			kind: "update",
 			with: undefined,
 			table: w.names.relation(name),
@@ -739,7 +718,6 @@ const copyWrite = (
  */
 const copyLeft = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	fired: NonEmptyReadonlyArray<FiredHop>,
@@ -751,11 +729,10 @@ const copyLeft = (
 	}
 	return ownerLeft(
 		w,
-		supply,
 		ctes,
 		relation,
 		fired,
-		updatedRows(w, relation, heldBody(w, supply, relation, heldOf(w, supply, ctes, relation, read)))
+		updatedRows(w, relation, heldBody(w, relation, heldOf(w, ctes, relation, read)))
 	)
 }
 
@@ -766,12 +743,7 @@ const copyLeft = (
  * updates a row another update of the statement may change: the statement's emission proves it (sql/regions.ts); a
  * copy back into the root's own relation, which its write already writes, is an internal compiler error.
  */
-const copyWrites = (
-	w: WriteContext,
-	supply: NameSupply,
-	ctes: Array<Cte>,
-	root: OwnerLeft
-): void => {
+const copyWrites = (w: WriteContext, ctes: Array<Cte>, root: OwnerLeft): void => {
 	const name = root.relation.name
 	const flow = copyFlow(w, [{ relation: root.relation, fired: root.fired }])
 	if (flow.some((n) => firesInto(n, name))) {
@@ -782,7 +754,7 @@ const copyWrites = (
 	const fire = (left: OwnerLeft): void => {
 		for (const f of left.fired) {
 			const member = f.hop.family.member.name
-			into.set(member, appendNonEmpty(into.get(member) ?? [], copyInto(w, supply, ctes, left, f)))
+			into.set(member, appendNonEmpty(into.get(member) ?? [], copyInto(w, ctes, left, f)))
 		}
 	}
 	fire(root)
@@ -791,14 +763,13 @@ const copyWrites = (
 	for (const node of order) {
 		const fired = node.fired
 		if (isNonEmpty(fired)) {
-			fire(copyLeft(w, supply, ctes, node.relation, fired, into.get(node.relation.name) ?? []))
+			fire(copyLeft(w, ctes, node.relation, fired, into.get(node.relation.name) ?? []))
 		}
 	}
 	for (const node of order) {
 		const relation = node.relation
 		copyWrite(
 			w,
-			supply,
 			ctes,
 			relation,
 			defined(into.get(relation.name), `the copies into ${relation.name}`)
@@ -819,11 +790,10 @@ export interface CopyInto {
  * (`CopyInto`). */
 export const copyInto = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	left: OwnerLeft,
 	fired: FiredHop
 ): CopyInto => ({
 	fired,
-	changed: changedOf(w, supply, ctes, left, fired.hop.family, fired.copies)
+	changed: changedOf(w, ctes, left, fired.hop.family, fired.copies)
 })

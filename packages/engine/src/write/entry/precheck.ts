@@ -304,7 +304,7 @@ export const buildEntryCheck = (
 	const at = `precheck ${entry}`
 	const needs = inputNeeds(input)
 	if (check.kind === "outside") {
-		return buildStatement(w, ownBuild, (supply) => {
+		return buildStatement(w, ownBuild, () => {
 			const { from } = readInputFields(w, input, at)
 			const refuse = refusalCall(
 				w.names.schema,
@@ -312,7 +312,7 @@ export const buildEntryCheck = (
 				entry,
 				outsideDetail(entry)
 			)
-			const output = supply.column({ kind: "internal", purpose: "outside-world refusal" })
+			const output = w.cx.supply.column({ kind: "internal", purpose: "outside-world refusal" })
 			return {
 				ast: {
 					...provedSelect(
@@ -337,15 +337,15 @@ export const buildEntryCheck = (
 	const membership = membershipOf(w, check)
 	/** The fields a refusal's witness names and the membership reads, each a column of the verdicts. */
 	const fields = [...new Set([...calls.flatMap((c) => c.witness), ...membership.fields])]
-	return buildStatement(w, ownBuild, (supply) => {
+	return buildStatement(w, ownBuild, () => {
 		const { from, read } = readInputFields(w, input, at)
 		const baseType = (f: LawField): TypeRef => w.cx.baseTypeRef(f.type)
 		const typed = checkedValue(w, relation, read)
-		const rv = supply.relation(internal("verdicts"))
-		const columns = fieldColumns(fields, (f) => supply.column(internal(`field ${f.name}`)))
+		const rv = w.cx.supply.relation(internal("verdicts"))
+		const columns = fieldColumns(fields, (f) => w.cx.supply.column(internal(`field ${f.name}`)))
 		const held = calls.map((call) => ({
 			call,
-			column: supply.column(internal(`held ${fieldNames(call.args).join(", ")}`))
+			column: w.cx.supply.column(internal(`held ${fieldNames(call.args).join(", ")}`))
 		}))
 		const verdicts: Cte = {
 			name: rv,
@@ -389,13 +389,12 @@ export const buildEntryCheck = (
 				}
 			}))
 		]
-		const guarded = refusalGuard({
-			supply,
+		const guarded = refusalGuard(w.cx, {
 			schema: w.names.schema,
 			verdicts: rv,
 			arms
 		})
-		const output = supply.column(internal("checked"))
+		const output = w.cx.supply.column(internal("checked"))
 		return {
 			ast: {
 				...provedSelect(
@@ -491,7 +490,7 @@ export const buildEntryAdmission = (
 		const [first] = a.checks
 		return first === undefined ? a.relation.name : entryOf(first)
 	}
-	return buildStatement(w, ownBuild, (supply) => {
+	return buildStatement(w, ownBuild, () => {
 		const origin = internal("admission fill")
 		/** Whether no fact of the input of `a` fails one of `conditions`, the memberships of its checks. */
 		const universal = (a: AdmittedFacts, conditions: NonEmptyReadonlyArray<Condition>): Expr => {
@@ -522,13 +521,13 @@ export const buildEntryAdmission = (
 				a.carrier,
 				simpleSelect(targets, [from], isNonEmpty(where) ? and(where) : undefined),
 				{
-					alias: supply.relation(origin),
-					columns: a.carrier.heading.map(() => supply.column(origin))
+					alias: w.cx.supply.relation(origin),
+					columns: a.carrier.heading.map(() => w.cx.supply.column(origin))
 				}
 			)
 		}
 		return {
-			ast: stashesOf(supply, origin, admitted, stash),
+			ast: stashesOf(w, origin, admitted, stash),
 			role: "carrier",
 			result: { kind: "carrier", carriers: mapNonEmpty(admitted, (a) => a.carrier.name) },
 			needs: always

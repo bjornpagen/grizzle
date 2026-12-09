@@ -30,7 +30,7 @@ import {
 	setOp,
 	targetAs
 } from "#compiler/sql/build.ts"
-import { internal, namedBody, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody } from "#compiler/sql/naming.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
 import type { DeleteAnchor } from "#compiler/write/delete/anchor.ts"
 import { statedKey } from "#compiler/write/family/keyset.ts"
@@ -102,7 +102,6 @@ interface DeleteMatch {
  * beside it, and the outer SELECT of their result texts. */
 const deletion = (
 	w: WriteContext,
-	supply: NameSupply,
 	relation: RelationInfo,
 	mode: DeleteResult["mode"],
 	names: { readonly r2: string; readonly r3: string; readonly returned: FieldColumns<string> },
@@ -137,7 +136,7 @@ const deletion = (
 		key: keyFieldNames(relation.primary)
 	}
 	/** The heads of the place groups it removed, which go with them (write/insert/stamp.ts placeReleases). */
-	const releases = placeReleases(w, supply, relation, {
+	const releases = placeReleases(w, relation, {
 		cte: r2,
 		column: (f) => returned.of(f)
 	})
@@ -192,16 +191,16 @@ const buildDelete = <T extends StatementText>(
 		[input, ...except],
 		[relation, mode.kind, input, except.length, ...except]
 	)
-	return buildStatement(w, sharing, (supply) => {
-		const scan = supply.relation(internal("input scan"))
-		const r1 = supply.relation(internal("input"))
-		const r2 = supply.relation(internal("delete"))
-		const r3 = supply.relation(internal(`target ${relation.name}`))
+	return buildStatement(w, sharing, () => {
+		const scan = w.cx.supply.relation(internal("input scan"))
+		const r1 = w.cx.supply.relation(internal("input"))
+		const r2 = w.cx.supply.relation(internal("delete"))
+		const r3 = w.cx.supply.relation(internal(`target ${relation.name}`))
 		const inputs = fieldColumns([...compared, ...generations], () =>
-			supply.column(internal("input column"))
+			w.cx.supply.column(internal("input column"))
 		)
 		const comparedInputs = fieldColumns(compared, (f) => inputs.of(f))
-		const returned = fieldColumns(all, () => supply.column(internal("returned column")))
+		const returned = fieldColumns(all, () => w.cx.supply.column(internal("returned column")))
 		/** Both D and A read as the relation's facts, cast into its column types (`into`), so the exact
 		 * identity, the displacing key and payload comparisons and EXCEPT compare written facts. The cast
 		 * is into each column's base type with its typmod: a value outside a domain matches no stored fact. */
@@ -224,7 +223,7 @@ const buildDelete = <T extends StatementText>(
 			)
 		])
 		const signs = Array.from({ length: read.signs }, () =>
-			supply.column(internal("input zero sign"))
+			w.cx.supply.column(internal("input zero sign"))
 		)
 		const inCol = (f: LawField): Expr => col(r1, inputs.of(f))
 		const stored = (f: LawField): Expr => col(r3, w.names.column(relation.name, f.name))
@@ -246,11 +245,11 @@ const buildDelete = <T extends StatementText>(
 							{ fields: matchedAt, typeOf: (f) => f.type, left: stored, right: inCol },
 							w.names
 						),
-						...keyedAmong(w, supply, relation.name, r3, r1, keys)
+						...keyedAmong(w, relation.name, r3, r1, keys)
 					])
 				: and(
 						appendNonEmpty(
-							collidingAtKey(w, supply, relation, r3, r1, keys),
+							collidingAtKey(w, relation, r3, r1, keys),
 							factNe(
 								{ fields: mode.differing, typeOf: (f) => f.type, left: stored, right: inCol },
 								w.names
@@ -259,13 +258,12 @@ const buildDelete = <T extends StatementText>(
 					)
 		return deletion(
 			w,
-			supply,
 			relation,
 			mode.kind,
 			{ r2, r3, returned },
 			{
 				leading: isNonEmpty(generations)
-					? keyGeneratedRead(w, supply, relation, operandSelect(body), comparedInputs, signs, {
+					? keyGeneratedRead(w, relation, operandSelect(body), comparedInputs, signs, {
 							name: r1,
 							columns: inputs
 						})
@@ -287,7 +285,6 @@ const buildDelete = <T extends StatementText>(
  */
 const collidingAtKey = (
 	w: WriteContext,
-	supply: NameSupply,
 	relation: RelationInfo,
 	storedAt: string,
 	held: string,
@@ -296,7 +293,7 @@ const collidingAtKey = (
 	const shape = relation.primary
 	const heldAt = { name: held, at: held }
 	if (shape.kind === "scalar") {
-		return joinedAtKey(w, supply, relation.name, storedAt, heldAt, keys)
+		return joinedAtKey(w, relation.name, storedAt, heldAt, keys)
 	}
 	const scalars = keys.filter((k) => k.field.name !== shape.range.name)
 	const range = keys.find((k) => k.field.name === shape.range.name)
@@ -306,7 +303,7 @@ const collidingAtKey = (
 		)
 	}
 	return appendNonEmpty(
-		joinedAtKey(w, supply, relation.name, storedAt, heldAt, scalars),
+		joinedAtKey(w, relation.name, storedAt, heldAt, scalars),
 		binary(
 			"&&",
 			col(storedAt, w.names.column(relation.name, range.field.name)),
@@ -381,11 +378,11 @@ export const buildAnchoredDelete = <T extends StatementText>(
 	spec: AnchoredDeleteSpec
 ): ModifyingStatement<DeleteResult, T> => {
 	const { relation, anchor } = spec
-	return buildStatement(w, ownBuild, (supply: NameSupply) => {
-		const r3 = supply.relation(internal(`target ${relation.name}`))
-		const r2 = supply.relation(internal("delete"))
+	return buildStatement(w, ownBuild, () => {
+		const r3 = w.cx.supply.relation(internal(`target ${relation.name}`))
+		const r2 = w.cx.supply.relation(internal("delete"))
 		const returned = fieldColumns(keyFirst(relation), () =>
-			supply.column(internal("returned column"))
+			w.cx.supply.column(internal("returned column"))
 		)
 		const { region, occurrence, others, alone } = anchor
 		const stored = (column: string): Expr => col(r3, w.names.column(relation.name, column))
@@ -432,7 +429,6 @@ export const buildAnchoredDelete = <T extends StatementText>(
 		}
 		return deletion(
 			w,
-			supply,
 			relation,
 			"exact",
 			{ r2, r3, returned },

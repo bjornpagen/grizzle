@@ -25,7 +25,6 @@ import { lowerLiteral } from "#compiler/lower/conservative/expr/index.ts"
 import type { LaidColumn, LaidLayout } from "#compiler/runtime/write/nesting.ts"
 import type { Cte, Expr } from "#compiler/sql/ast.ts"
 import { cteRef } from "#compiler/sql/build.ts"
-import type { NameSupply } from "#compiler/sql/naming.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
 import {
@@ -220,7 +219,6 @@ interface GatedInsert {
  */
 export const candidateGate = (
 	w: WriteContext,
-	supply: NameSupply,
 	insert: GatedInsert,
 	candidates: LaidRows
 ): { readonly ctes: ReadonlyArray<Cte>; readonly guards: () => ReadonlyArray<Expr> } => {
@@ -239,7 +237,7 @@ export const candidateGate = (
 		requested: { kind: "none", fields },
 		checks: [{ object: uniques.arbiter, pairs: "statement" }, ...uniques.checks]
 	}
-	const probe = buildProbe(w, supply, {
+	const probe = buildProbe(w, {
 		relation,
 		...probed,
 		checks: unnormalized(probed.checks),
@@ -258,6 +256,6 @@ export const candidateGate = (
 	if (!isNonEmpty(arms)) {
 		return { ctes: [], guards: () => [] }
 	}
-	const guarded = sourcedRefusalGuard(supply, w.names.schema, arms)
+	const guarded = sourcedRefusalGuard(w.cx, w.names.schema, arms)
 	return { ctes: [...(probe?.ctes ?? []), guarded.cte], guards: () => [guarded.guard()] }
 }

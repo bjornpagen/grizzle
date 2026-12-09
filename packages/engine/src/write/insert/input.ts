@@ -64,7 +64,7 @@ import {
 	types,
 	unitTargets
 } from "#compiler/sql/build.ts"
-import { namedBody, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
+import { namedBody, namedQuery } from "#compiler/sql/naming.ts"
 import { type WriteCarrier, carrierField, carrierRead } from "#compiler/write/carriers/carriers.ts"
 import type { FieldColumns } from "#compiler/write/defined.ts"
 import {
@@ -518,14 +518,13 @@ export const uncarriedKeyGenerations = (
  */
 export const keyGeneratedRead = (
 	w: WriteContext,
-	supply: NameSupply,
 	relation: RelationInfo,
 	read: Select | OperandSelect,
 	carried: FieldColumns<string>,
 	passed: ReadonlyArray<string>,
 	into: { readonly name: string; readonly columns: FieldColumns<string> }
 ): readonly [Cte, Cte] => {
-	const scanned = supply.relation({ kind: "internal", purpose: "carried input" })
+	const scanned = w.cx.supply.relation({ kind: "internal", purpose: "carried input" })
 	const fields = carried.pairs.map((p) => p.field)
 	const value = requestedValue(w, relation, fields, (f) => col(scanned, carried.of(f)))
 	return [

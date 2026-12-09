@@ -61,7 +61,7 @@ import {
 	target,
 	types
 } from "#compiler/sql/build.ts"
-import { internal, namedBody, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody, namedQuery } from "#compiler/sql/naming.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
 import { amongHeld } from "#compiler/write/probe.ts"
@@ -172,7 +172,7 @@ interface Reach {
 }
 
 /** A reach as one FROM item: its first hop also among the held rows' values (`heldAmong`). */
-export const reachFrom = (w: WriteContext, supply: NameSupply, reach: Reach): FromItem => {
+export const reachFrom = (w: WriteContext, reach: Reach): FromItem => {
 	const held = cteRefAs(reach.held.cte, reach.held.alias)
 	const step = (hop: Hop, among: ReadonlyArray<Expr>): JoinStep => ({
 		kind: "on",
@@ -185,10 +185,7 @@ export const reachFrom = (w: WriteContext, supply: NameSupply, reach: Reach): Fr
 		: {
 				kind: "joins",
 				first: held,
-				steps: [
-					step(first, heldAmong(w, supply, reach.held, first)),
-					...rest.map((hop) => step(hop, []))
-				]
+				steps: [step(first, heldAmong(w, reach.held, first)), ...rest.map((hop) => step(hop, []))]
 			}
 }
 
@@ -199,7 +196,6 @@ export const reachFrom = (w: WriteContext, supply: NameSupply, reach: Reach): Fr
  */
 export const heldAmong = (
 	w: WriteContext,
-	supply: NameSupply,
 	held: Reach["held"],
 	hop: Hop
 ): NonEmptyReadonlyArray<Expr> => {
@@ -212,7 +208,7 @@ export const heldAmong = (
 	/** The stored field `field` of `relation` among the held rows' values of it. */
 	const among = (relation: RelationInfo, field: LawField, value: Expr): Expr =>
 		amongHeld(
-			supply,
+			w,
 			storedAt(w, relation, hop.alias, field),
 			held.cte,
 			(h) => readAt(value, h),
@@ -268,7 +264,6 @@ export const rowOf = (alias: string): Expr => col(alias, "ctid")
 /** The union of `arms`, each projecting `targetsOf` it: SELECT DISTINCT for one arm, UNION for more. */
 const unionOf = <A extends KeyArm>(
 	w: WriteContext,
-	supply: NameSupply,
 	arms: NonEmptyReadonlyArray<A>,
 	targetsOf: (arm: A) => NonEmptyReadonlyArray<Expr>
 ): Select => {
@@ -276,14 +271,14 @@ const unionOf = <A extends KeyArm>(
 	const armCore = (arm: A) =>
 		core(
 			targetsOf(arm).map((e) => target(e)),
-			[reachFrom(w, supply, arm)],
+			[reachFrom(w, arm)],
 			arm.where
 		)
 	return select(
 		second === undefined
 			? distinctCore(
 					mapNonEmpty(targetsOf(first), (e) => target(e)),
-					[reachFrom(w, supply, first)],
+					[reachFrom(w, first)],
 					first.where
 				)
 			: setOperation("UNION", [armCore(first), armCore(second), ...rest.map(armCore)])
@@ -296,19 +291,20 @@ const unionOf = <A extends KeyArm>(
  */
 export const keysetOf = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	access: Access,
 	arms: NonEmptyReadonlyArray<KeyArm>,
 	materialized: Cte["materialized"]
 ): Keyset => {
-	const name = supply.relation(internal("keyset"))
-	const columns = mapNonEmpty(accessFields(access), () => supply.column(internal("keyset key")))
+	const name = w.cx.supply.relation(internal("keyset"))
+	const columns = mapNonEmpty(accessFields(access), () =>
+		w.cx.supply.column(internal("keyset key"))
+	)
 	ctes.push({
 		...cte(
 			name,
 			namedBody(
-				unionOf(w, supply, arms, (arm) => arm.key),
+				unionOf(w, arms, (arm) => arm.key),
 				[...columns]
 			)
 		),
@@ -323,21 +319,22 @@ export const keysetOf = (
  */
 export const rowKeysetOf = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	arms: NonEmptyReadonlyArray<RowArm>,
 	materialized: Cte["materialized"]
 ): RowKeyset => {
 	const access = { kind: "key", relation } as const
-	const name = supply.relation(internal("keyset"))
-	const columns = mapNonEmpty(accessFields(access), () => supply.column(internal("keyset key")))
-	const row = supply.column(internal("keyset row"))
+	const name = w.cx.supply.relation(internal("keyset"))
+	const columns = mapNonEmpty(accessFields(access), () =>
+		w.cx.supply.column(internal("keyset key"))
+	)
+	const row = w.cx.supply.column(internal("keyset row"))
 	ctes.push({
 		...cte(
 			name,
 			namedBody(
-				unionOf(w, supply, arms, (arm) => appendNonEmpty(arm.key, arm.row)),
+				unionOf(w, arms, (arm) => appendNonEmpty(arm.key, arm.row)),
 				[...columns, row]
 			)
 		),
@@ -360,7 +357,7 @@ const rowColumns = (keyset: RowKeyset): NonEmptyReadonlyArray<string> =>
  * keysets, one tid to a key in the statement's one snapshot.
  */
 const tagged = <K extends Keyset>(
-	supply: NameSupply,
+	w: WriteContext,
 	keysets: NonEmptyReadonlyArray<K>,
 	columnsOf: (keyset: K) => NonEmptyReadonlyArray<string>,
 	project: (
@@ -372,11 +369,11 @@ const tagged = <K extends Keyset>(
 	}
 ): Select => {
 	const [first] = keysets
-	const u = supply.relation(internal("tagged keys"))
-	const key = mapNonEmpty(columnsOf(first), () => supply.column(internal("tagged key")))
-	const tag = supply.column(internal("tag"))
+	const u = w.cx.supply.relation(internal("tagged keys"))
+	const key = mapNonEmpty(columnsOf(first), () => w.cx.supply.column(internal("tagged key")))
+	const tag = w.cx.supply.column(internal("tag"))
 	const arm = (keyset: K, i: number) => {
-		const k = supply.relation(internal("tagged keyset"))
+		const k = w.cx.supply.relation(internal("tagged keyset"))
 		return core(
 			[...columnsOf(keyset).map((c) => target(col(k, c))), target(lit.int(i, types.integer))],
 			[cteRefAs(keyset.name, k)],
@@ -427,7 +424,7 @@ const allAndNone = <K extends Keyset>(sets: {
  * there is nothing to judge.
  */
 export const keysetWhere = (
-	supply: NameSupply,
+	w: WriteContext,
 	ctes: Array<Cte>,
 	sets: { readonly all: NonEmptyReadonlyArray<Keyset>; readonly none: ReadonlyArray<Keyset> },
 	materialized: Cte["materialized"]
@@ -436,15 +433,15 @@ export const keysetWhere = (
 	if (!isNonEmpty(more) && !isNonEmpty(sets.none)) {
 		return first
 	}
-	const name = supply.relation(internal("keyset"))
-	const columns = mapNonEmpty(first.columns, () => supply.column(internal("keyset key")))
+	const name = w.cx.supply.relation(internal("keyset"))
+	const columns = mapNonEmpty(first.columns, () => w.cx.supply.column(internal("keyset key")))
 	const { keysets, having } = allAndNone(sets)
 	ctes.push({
 		...cte(
 			name,
 			namedBody(
 				tagged(
-					supply,
+					w,
 					keysets,
 					(k) => k.columns,
 					(holds, key) => ({ targets: key.map((e) => target(e)), having: having(holds) })
@@ -463,7 +460,7 @@ export const keysetWhere = (
  * `all`'s one row keyset itself where there is nothing to judge.
  */
 export const rowsWhere = (
-	supply: NameSupply,
+	w: WriteContext,
 	ctes: Array<Cte>,
 	sets: { readonly all: NonEmptyReadonlyArray<RowKeyset>; readonly none: ReadonlyArray<RowKeyset> },
 	materialized: Cte["materialized"]
@@ -472,15 +469,15 @@ export const rowsWhere = (
 	if (!isNonEmpty(more) && !isNonEmpty(sets.none)) {
 		return first
 	}
-	const name = supply.relation(internal("keyset"))
-	const columns = mapNonEmpty(first.columns, () => supply.column(internal("keyset key")))
-	const row = supply.column(internal("keyset row"))
+	const name = w.cx.supply.relation(internal("keyset"))
+	const columns = mapNonEmpty(first.columns, () => w.cx.supply.column(internal("keyset key")))
+	const row = w.cx.supply.column(internal("keyset row"))
 	const { keysets, having } = allAndNone(sets)
 	ctes.push({
 		...cte(
 			name,
 			namedBody(
-				tagged(supply, keysets, rowColumns, (holds, key) => ({
+				tagged(w, keysets, rowColumns, (holds, key) => ({
 					targets: key.map((e) => target(e)),
 					having: having(holds)
 				})),
@@ -503,20 +500,20 @@ export interface Flagged extends RowKeyset {
  * row it flags fetches it there (`flaggedRowsAt`), never at its key.
  */
 export const flaggedRows = (
-	supply: NameSupply,
+	w: WriteContext,
 	ctes: Array<Cte>,
 	of: RowKeyset,
 	holds: RowKeyset
 ): Flagged => {
-	const name = supply.relation(internal("flagged rows"))
-	const columns = mapNonEmpty(of.columns, () => supply.column(internal("flagged key")))
-	const row = supply.column(internal("flagged row"))
-	const flag = supply.column(internal("flag"))
+	const name = w.cx.supply.relation(internal("flagged rows"))
+	const columns = mapNonEmpty(of.columns, () => w.cx.supply.column(internal("flagged key")))
+	const row = w.cx.supply.column(internal("flagged row"))
+	const flag = w.cx.supply.column(internal("flag"))
 	ctes.push({
 		...cte(
 			name,
 			namedBody(
-				tagged(supply, [of, holds], rowColumns, (held, key) => ({
+				tagged(w, [of, holds], rowColumns, (held, key) => ({
 					targets: [...key.map((e) => target(e)), target(held(1))],
 					having: undefined
 				})),
@@ -537,7 +534,6 @@ export const flaggedRows = (
  */
 export const flaggedRowsAt = (
 	w: WriteContext,
-	supply: NameSupply,
 	flagged: Flagged,
 	f: string,
 	s: string
@@ -548,7 +544,7 @@ export const flaggedRowsAt = (
 		{
 			kind: "on",
 			source: tableAs(w, flagged.access.relation.name, s),
-			on: and([rowAt(f, flagged, s), rowsAmong(supply, flagged, s)])
+			on: and([rowAt(f, flagged, s), rowsAmong(w, flagged, s)])
 		}
 	]
 })
@@ -585,12 +581,11 @@ export const keyedAt = (w: WriteContext, k: string, keyset: Keyset, s: string): 
  */
 export const keysetAmong = (
 	w: WriteContext,
-	supply: NameSupply,
 	keyset: Keyset,
 	s: string
 ): NonEmptyReadonlyArray<Expr> => {
-	const k = supply.relation(internal("keyset row"))
-	return heldAmong(w, supply, { cte: keyset.name, alias: k }, atKeyset(k, keyset, s))
+	const k = w.cx.supply.relation(internal("keyset row"))
+	return heldAmong(w, { cte: keyset.name, alias: k }, atKeyset(k, keyset, s))
 }
 
 /** Whether the stored row at alias `s` is the row of the row keyset's row at alias `k`: the one at its tid. */
@@ -601,21 +596,20 @@ export const rowAt = (k: string, keyset: RowKeyset, s: string): Expr =>
  * The stored rows at alias `s` among the rows of the row keyset: `ctid = ANY (ARRAY(SELECT DISTINCT row FROM keyset))`,
  * which PostgreSQL reads by a TID scan of the array (write/probe.ts amongHeld).
  */
-export const rowsAmong = (supply: NameSupply, keyset: RowKeyset, s: string): Expr =>
-	amongHeld(supply, rowOf(s), keyset.name, (h) => col(h, keyset.row), undefined)
+export const rowsAmong = (w: WriteContext, keyset: RowKeyset, s: string): Expr =>
+	amongHeld(w, rowOf(s), keyset.name, (h) => col(h, keyset.row), undefined)
 
 /** The stored rows of `relation` under alias `s` at the keys its arms find (`Keyset`): the keyset joined to them. */
 export const storedAtKeys = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	s: string,
 	arms: NonEmptyReadonlyArray<KeyArm>
 ): FromItem => {
-	const keyset = keysetOf(w, supply, ctes, { kind: "key", relation }, arms, undefined)
-	const k = supply.relation(internal("keyset row"))
-	return reachFrom(w, supply, {
+	const keyset = keysetOf(w, ctes, { kind: "key", relation }, arms, undefined)
+	const k = w.cx.supply.relation(internal("keyset row"))
+	return reachFrom(w, {
 		held: { cte: keyset.name, alias: k },
 		hops: [atKeyset(k, keyset, s)]
 	})
@@ -719,7 +713,6 @@ export const firstByTag = (
  */
 export const mergedSources = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	sources: NonEmptyReadonlyArray<MergedSource>,
@@ -727,15 +720,15 @@ export const mergedSources = (
 	cells: ReadonlyArray<MergedCell>,
 	replaced: MergedReplaced | undefined
 ): Keyset => {
-	const name = supply.relation(internal("merged sources"))
+	const name = w.cx.supply.relation(internal("merged sources"))
 	const columns = mapNonEmpty(relation.primary.fields, () =>
-		supply.column(internal("merged sources key"))
+		w.cx.supply.column(internal("merged sources key"))
 	)
-	const d = supply.relation(internal("merged source rows"))
+	const d = w.cx.supply.relation(internal("merged source rows"))
 	const key = mapNonEmpty(relation.primary.fields, () =>
-		supply.column(internal("merged source key"))
+		w.cx.supply.column(internal("merged source key"))
 	)
-	const tag = supply.column(internal("tag"))
+	const tag = w.cx.supply.column(internal("tag"))
 	const tagOf = (s: MergedSource): number => {
 		const i = sources.indexOf(s)
 		if (i < 0) {
@@ -764,7 +757,7 @@ export const mergedSources = (
 							target(s === replaced.source ? col(s.arm.held.alias, replaced.held) : lit.bool(false))
 						])
 			],
-			[reachFrom(w, supply, s.arm)],
+			[reachFrom(w, s.arm)],
 			s.arm.where
 		)
 	const keyExprs = mapNonEmpty(key, (c) => col(d, c))

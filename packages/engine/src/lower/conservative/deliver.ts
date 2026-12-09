@@ -500,7 +500,7 @@ export const checkedAttachment = (
 			key: keys.map((c) => ({ field: c.name, expr: parent.column(c.name), type: c.type }))
 		}
 	}
-	const raised = readBack.breach(cx.supply, delivered === "one" ? [many, none()] : [many])
+	const raised = readBack.breach(cx, delivered === "one" ? [many, none()] : [many])
 	return {
 		...provedSelect(
 			"keyed",

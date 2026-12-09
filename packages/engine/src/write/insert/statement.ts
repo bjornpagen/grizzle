@@ -62,12 +62,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { type Emitting, type TextOf, unprintedText } from "#compiler/sql/emit.ts"
 import type { TableGeneration } from "#compiler/sql/generation.ts"
-import {
-	type CarrierName,
-	namedQuery,
-	NameSupply,
-	type NameSupplyStart
-} from "#compiler/sql/naming.ts"
+import { type CarrierName, namedQuery, type NameSupplyStart } from "#compiler/sql/naming.ts"
 import type { FieldColumns } from "#compiler/write/defined.ts"
 
 /** The installed names a write statement addresses: the query lowering's names plus the installed schema, whose
@@ -106,13 +101,13 @@ export interface WriteNames extends PhysicalNames {
  * statement's alone, found new in one pass.
  */
 export const keyOrderedSource = (
-	supply: NameSupply,
+	w: WriteContext,
 	rows: Select,
 	key: NonEmptyReadonlyArray<OrderItem>
 ): Extract<InsertTarget["source"], { readonly kind: "query" }> => {
-	const name = supply.relation({ kind: "internal", purpose: "key-ordered insert source" })
+	const name = w.cx.supply.relation({ kind: "internal", purpose: "key-ordered insert source" })
 	const columns = bodyPositionNames(rows.body).map(() =>
-		supply.column({ kind: "internal", purpose: "key-ordered insert source column" })
+		w.cx.supply.column({ kind: "internal", purpose: "key-ordered insert source column" })
 	)
 	return {
 		kind: "query",
@@ -492,22 +487,15 @@ export type Sharing<B, T extends StatementText> =
 export const ownBuild = { kind: "own" } as const
 
 /**
- * Begins a write statement on its context's lowering (lower/conservative/context.ts beginWriteStatement): its names drawn
- * from `supply` and its placeholders fresh, returned. The one place a statement's scope is begun, so the supply its
- * builder names from is the one its lowering reads, and its placeholders are the lowering's.
+ * Begins a write statement on its context's lowering (lower/conservative/context.ts beginWriteStatement), its names drawn
+ * from the context's start and its placeholders fresh, returned. The one place a write statement's scope is begun: the
+ * lowering holds its name supply alone, and every builder and every lowered member of the statement names from it
+ * (`w.cx.supply`), so no builder is handed a supply of its own.
  */
-export const beginStatement = (w: WriteContext, supply: NameSupply): WriteParams => {
+export const beginStatement = (w: WriteContext): WriteParams => {
 	const params = new WriteParams()
-	w.cx.beginWriteStatement(supply, params)
+	w.cx.beginWriteStatement(w.start, params)
 	return params
-}
-
-/** A write statement begun at its context's start (`beginStatement`): its name supply and its placeholders. */
-export const openStatement = (
-	w: WriteContext
-): { readonly supply: NameSupply; readonly params: WriteParams } => {
-	const supply = new NameSupply(w.start)
-	return { supply, params: beginStatement(w, supply) }
 }
 
 /** Builds one statement with fresh single-assignment names, numbering relations from the context's start (r0 for a
@@ -516,15 +504,15 @@ export const openStatement = (
 export const buildStatement = <B extends Built<unknown>, T extends StatementText>(
 	w: StatementWriting<T>,
 	sharing: Sharing<B, T>,
-	build: (supply: NameSupply, params: WriteParams) => B
+	build: (params: WriteParams) => B
 ): B & Pick<WriteStatement<WriteResult, T>, "sql" | "params"> => {
 	const make = (): Made<B, T> => {
-		const { supply, params: placeholders } = openStatement(w)
-		const built = build(supply, placeholders)
+		const placeholders = beginStatement(w)
+		const built = build(placeholders)
 		return {
 			built,
 			params: Object.freeze([...placeholders.slots]),
-			sql: w.text(built.ast, supply.map())
+			sql: w.text(built.ast, w.cx.supply.map())
 		}
 	}
 	let made: Made<B, T>

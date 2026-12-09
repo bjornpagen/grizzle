@@ -69,7 +69,7 @@ import {
 	windowOf
 } from "#compiler/sql/build.ts"
 import { assignments } from "#compiler/sql/generation.ts"
-import { internal, namedBody, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal, namedBody } from "#compiler/sql/naming.ts"
 import { updateWithCopies } from "#compiler/write/family/copies.ts"
 import {
 	type MergedCell,
@@ -163,12 +163,12 @@ export const countOver = (partition: ReadonlyArray<Expr>): Expr => ({
 
 /** A CTE's name and one fresh column name per key. */
 export const shapedCte = (
-	supply: NameSupply,
+	w: WriteContext,
 	purpose: string,
 	keys: ReadonlyArray<ColumnKey>
 ): Shaped => ({
-	name: supply.relation(internal(purpose)),
-	columns: new Map(keys.map((k) => [k, supply.column(internal(purpose))] as const))
+	name: w.cx.supply.relation(internal(purpose)),
+	columns: new Map(keys.map((k) => [k, w.cx.supply.column(internal(purpose))] as const))
 })
 
 /** The column a shape holds `key` under. */
@@ -242,7 +242,6 @@ export const recountFields = (
 /** The RETURNING of an update's rows at `fields`, after and before, and the columns the statement returns them as. */
 export const updateReturning = (
 	w: WriteContext,
-	supply: NameSupply,
 	relation: RelationInfo,
 	fields: NonEmptyReadonlyArray<LawField>,
 	cteName: string
@@ -250,8 +249,11 @@ export const updateReturning = (
 	readonly returning: ReadonlyArray<ReturnType<typeof targetAs>>
 	readonly columns: ReadonlyArray<ReturnedColumn>
 } => {
-	const fresh = fields.map((f) => ({ field: f, alias: supply.column(internal("updated new")) }))
-	const old = fields.map((f) => ({ field: f, alias: supply.column(internal("updated old")) }))
+	const fresh = fields.map((f) => ({
+		field: f,
+		alias: w.cx.supply.column(internal("updated new"))
+	}))
+	const old = fields.map((f) => ({ field: f, alias: w.cx.supply.column(internal("updated old")) }))
 	return {
 		returning: [
 			...fresh.map((p) =>
@@ -278,14 +280,14 @@ export const updateReturning = (
 export type SlotReader = (relation: string, slot: MemberSlot) => Shaped
 
 /** A reader of the member slots of the statement whose CTEs are `ctes`, each slot's facts read once. */
-export const slotReader = (w: WriteContext, supply: NameSupply, ctes: Array<Cte>): SlotReader => {
+export const slotReader = (w: WriteContext, ctes: Array<Cte>): SlotReader => {
 	const read = new Map<MemberSlot["slot"], Shaped>()
 	return (relation, slot) => {
 		const known = read.get(slot.slot)
 		if (known !== undefined) {
 			return known
 		}
-		const facts = slotFacts(w, supply, ctes, relation, slot)
+		const facts = slotFacts(w, ctes, relation, slot)
 		read.set(slot.slot, facts)
 		return facts
 	}
@@ -297,7 +299,6 @@ export const slotReader = (w: WriteContext, supply: NameSupply, ctes: Array<Cte>
  */
 const slotFacts = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: string,
 	slot: MemberSlot
@@ -310,16 +311,16 @@ const slotFacts = (
 		() =>
 			relationColumns(
 				heading,
-				() => supply.column(origin),
+				() => w.cx.supply.column(origin),
 				(t) => w.cx.baseTypeRef(t),
 				unchecked
 			),
 		`a family write of ${relation}`
 	)
-	const raw = supply.relation(origin)
+	const raw = w.cx.supply.relation(origin)
 	const arrayColumn = new Map(slots[0].columns.map((c) => [c.name, c.definition.name] as const))
 	const facts = shapedCte(
-		supply,
+		w,
 		"slot fact",
 		heading.map((c) => fieldColumnKey(c))
 	)
@@ -349,7 +350,7 @@ const slotFacts = (
  * empty texts to the widest (program/single.ts), so the outcome reads each part's rows as a family statement's.
  */
 export const taggedRows = (
-	supply: NameSupply,
+	w: WriteContext,
 	ctes: Array<Cte>,
 	returnings: NonEmptyReadonlyArray<FamilyReturning>,
 	params: WriteParams
@@ -360,8 +361,10 @@ export const taggedRows = (
 	)
 	const arms = mapNonEmpty(returnings, (r, tag): SetArm => {
 		const rows = returnedRows("keyed", r.columns, [cteRef(r.cte)], undefined)
-		const partName = supply.relation(internal("family write part"))
-		const partColumns = r.columns.map(() => supply.column(internal("family write part column")))
+		const partName = w.cx.supply.relation(internal("family write part"))
+		const partColumns = r.columns.map(() =>
+			w.cx.supply.column(internal("family write part column"))
+		)
 		ctes.push(cte(partName, namedBody(rows, partColumns)))
 		return provedCore(
 			"keyed",
@@ -386,7 +389,7 @@ export const taggedRows = (
 	}
 	return {
 		ast,
-		sql: { nameMap: supply.map() },
+		sql: { nameMap: w.cx.supply.map() },
 		params: Object.freeze([...params.slots]),
 		parts: mapNonEmpty(returnings, (r) => ({
 			relation: r.relation,
@@ -519,19 +522,18 @@ export interface SeamRows {
  */
 export const seamRows = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	p: SeamPart
 ): SeamRows => {
 	const name = relation.name
 	const key = columnKey({ kind: "law", column: p.f.next })
-	const shaped = shapedCte(supply, "seam row", [
+	const shaped = shapedCte(w, "seam row", [
 		...relation.primary.fields.map((f) => fieldColumnKey(f)),
 		key
 	])
-	const m = supply.relation(internal("seam member"))
-	const g = supply.relation(internal("seam group"))
+	const m = w.cx.supply.relation(internal("seam member"))
+	const g = w.cx.supply.relation(internal("seam group"))
 	ctes.push(
 		cte(
 			shaped.name,
@@ -560,13 +562,12 @@ export const seamRows = (
  * (keyset.ts MergedSource), drawing the columns `draws` holds. */
 export const keyedSource = (
 	w: WriteContext,
-	supply: NameSupply,
 	relation: RelationInfo,
 	shaped: Shaped,
 	draws: ReadonlyMap<ColumnKey, string>
 ): MergedSource => {
-	const r = supply.relation(internal("merged source"))
-	const s = supply.relation(internal("merged source row"))
+	const r = w.cx.supply.relation(internal("merged source"))
+	const s = w.cx.supply.relation(internal("merged source row"))
 	return {
 		arm: {
 			held: { cte: shaped.name, alias: r },
@@ -587,19 +588,8 @@ export const keyedSource = (
 }
 
 /** The source of a seam's rows (`SeamRows`) at their stored rows, drawing the family's successor. */
-export const seamSource = (
-	w: WriteContext,
-	supply: NameSupply,
-	relation: RelationInfo,
-	rows: SeamRows
-): MergedSource =>
-	keyedSource(
-		w,
-		supply,
-		relation,
-		rows.shaped,
-		new Map([[rows.key, columnAt(rows.shaped, rows.key)]])
-	)
+export const seamSource = (w: WriteContext, relation: RelationInfo, rows: SeamRows): MergedSource =>
+	keyedSource(w, relation, rows.shaped, new Map([[rows.key, columnAt(rows.shaped, rows.key)]]))
 
 /**
  * The rows one UPDATE of a member relation's seams reads at their key (`seamUpdate`), each successor column it sets
@@ -627,13 +617,12 @@ interface SeamsHeld {
  */
 export const seamUpdate = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	seams: NonEmptyReadonlyArray<Seam>
 ): void => {
 	const member = seams[0].family.member
 	const name = member.name
-	const rows = mapNonEmpty(seamParts(w, seams), (p) => seamRows(w, supply, ctes, member, p))
+	const rows = mapNonEmpty(seamParts(w, seams), (p) => seamRows(w, ctes, member, p))
 	const [only, ...more] = rows
 	/** One family's seams, its slots' seam side; or several's, each once at its key (keyset.ts mergedSources), each
 	 * family's successor its own where the row is no seam of it, rows no region proves apart. */
@@ -641,19 +630,18 @@ export const seamUpdate = (
 		? ((): SeamsHeld => {
 				const sources = mapNonEmpty(rows, (r) => ({
 					rows: r,
-					source: seamSource(w, supply, member, r)
+					source: seamSource(w, member, r)
 				}))
 				const cells = mapNonEmpty(sources, (s): MergedCell => ({
 					key: s.rows.key,
 					stored: s.rows.part.next,
 					type: s.rows.part.f.count.type,
 					by: [s.source],
-					value: supply.column(internal("merged source value")),
-					column: supply.column(internal("merged value"))
+					value: w.cx.supply.column(internal("merged source value")),
+					column: w.cx.supply.column(internal("merged value"))
 				}))
 				const keyset = mergedSources(
 					w,
-					supply,
 					ctes,
 					member,
 					mapNonEmpty(sources, (s) => s.source),
@@ -685,10 +673,10 @@ export const seamUpdate = (
 					side: "seam"
 				}
 			}
-	const t = supply.relation(internal("seamed member"))
-	const h = supply.relation(internal("seamed row"))
+	const t = w.cx.supply.relation(internal("seamed member"))
+	const h = w.cx.supply.relation(internal("seamed row"))
 	ctes.push(
-		cte(supply.relation(internal("family seam")), {
+		cte(w.cx.supply.relation(internal("family seam")), {
 			kind: "update",
 			with: undefined,
 			table: w.names.relation(name),
@@ -700,7 +688,7 @@ export const seamUpdate = (
 			),
 			region: held.region,
 			from: [cteRefAs(held.name, h)],
-			where: and(joinedAtKey(w, supply, name, t, { name: held.name, at: h }, held.keys)),
+			where: and(joinedAtKey(w, name, t, { name: held.name, at: h }, held.keys)),
 			returning: []
 		})
 	)
@@ -741,7 +729,6 @@ export const recountedColumns = (
  */
 export const recountUpdate = <L extends RecountedLast>(
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	owner: RelationInfo,
 	lasts: NonEmptyReadonlyArray<L>,
@@ -756,16 +743,15 @@ export const recountUpdate = <L extends RecountedLast>(
 		owner,
 		lasts.map((x) => x.family)
 	)
-	const update = supply.relation(internal("family recount"))
-	const returning = updateReturning(w, supply, owner, fields, update)
+	const update = w.cx.supply.relation(internal("family recount"))
+	const returning = updateReturning(w, owner, fields, update)
 	updateWithCopies(
 		w,
-		supply,
 		ctes,
 		owner,
 		{
 			update,
-			alias: supply.relation(internal("recounted owner")),
+			alias: w.cx.supply.relation(internal("recounted owner")),
 			returning: returning.returning,
 			region: { kind: "rows", of: `the recounted rows of ${name}` }
 		},
@@ -859,34 +845,29 @@ interface FamilyDraw {
  * that slot of its group (write/probe.ts probeKey), once per group, index-led at the member's (group, index) key,
  * whatever PostgreSQL estimates of the groups; a group that starts at slot 0 has none, and reads the family's base.
  */
-export const drawnScan = (
-	w: WriteContext,
-	supply: NameSupply,
-	ctes: Array<Cte>,
-	draw: FamilyDraw
-): Scanned => {
+export const drawnScan = (w: WriteContext, ctes: Array<Cte>, draw: FamilyDraw): Scanned => {
 	const { family, member } = draw
 	const group: GroupState =
 		draw.start.kind === "base"
 			? { kind: "base" }
-			: { kind: "stored", seed: seedOf(w, supply, ctes, draw, draw.start.groups) }
+			: { kind: "stored", seed: seedOf(w, ctes, draw, draw.start.groups) }
 	const rows: ScanRows = {
-		name: supply.relation(internal("drawn rows")),
-		slot: supply.column(internal("drawn row slot")),
-		first: supply.column(internal("drawn row first slot")),
-		count: supply.column(internal("drawn row count")),
+		name: w.cx.supply.relation(internal("drawn rows")),
+		slot: w.cx.supply.column(internal("drawn row slot")),
+		first: w.cx.supply.column(internal("drawn row first slot")),
+		count: w.cx.supply.column(internal("drawn row count")),
 		columns: new Map(
-			draw.columns.map((k) => [k, supply.column(internal("drawn row column"))] as const)
+			draw.columns.map((k) => [k, w.cx.supply.column(internal("drawn row column"))] as const)
 		),
 		owner: new Map(
 			[...draw.owner.keys()].map(
-				(k) => [k, supply.column(internal("drawn row owner column"))] as const
+				(k) => [k, w.cx.supply.column(internal("drawn row owner column"))] as const
 			)
 		),
 		through: []
 	}
 	ctes.push(cte(rows.name, draw.rows(rows)))
-	const scan = scanOf(writeLowering(w), supply, {
+	const scan = scanOf(writeLowering(w), {
 		family,
 		member,
 		drawn: draw.drawn,
@@ -900,7 +881,6 @@ export const drawnScan = (
 /** Each group's seed of a draw that starts stored (`drawnScan`), over the CTE of its groups. */
 const seedOf = (
 	w: WriteContext,
-	supply: NameSupply,
 	ctes: Array<Cte>,
 	draw: FamilyDraw,
 	groups: Extract<DrawStart, { readonly kind: "stored" }>["groups"]
@@ -914,16 +894,15 @@ const seedOf = (
 		)
 	)
 	const seed: PerGroup = {
-		name: supply.relation(internal("seed")),
-		group: mapNonEmpty(family.group, () => supply.column(internal("seed group key"))),
+		name: w.cx.supply.relation(internal("seed")),
+		group: mapNonEmpty(family.group, () => w.cx.supply.column(internal("seed group key"))),
 		columns: new Map(
-			[...reads.keys()].map((k) => [k, supply.column(internal("seed column"))] as const)
+			[...reads.keys()].map((k) => [k, w.cx.supply.column(internal("seed column"))] as const)
 		)
 	}
-	const g = supply.relation(internal("seeded group"))
+	const g = w.cx.supply.relation(internal("seeded group"))
 	const member = probeKey(
 		w,
-		supply,
 		name,
 		{
 			key: appendNonEmpty(

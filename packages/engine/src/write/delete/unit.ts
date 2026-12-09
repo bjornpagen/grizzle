@@ -164,7 +164,7 @@ import {
 import { placeReleases } from "#compiler/write/insert/stamp.ts"
 import {
 	keyFirst,
-	openStatement,
+	beginStatement,
 	returnedColumn,
 	type WriteContext
 } from "#compiler/write/insert/statement.ts"
@@ -275,19 +275,19 @@ export const unitSql = (
 	below: ReadonlyArray<UnitMember>,
 	added: (relation: RelationInfo) => ReadonlyArray<AddedRows>
 ): FamilyWriteSql => {
-	const { supply, params } = openStatement(w)
+	const params = beginStatement(w)
 	const ctes: Array<Cte> = []
-	const slots = slotReader(w, supply, ctes)
+	const slots = slotReader(w, ctes)
 	const doomed = new Map<string, Doomed>()
 	const stored = (alias: string, relation: RelationInfo, field: LawField): Expr =>
 		col(alias, w.names.column(relation.name, field.name))
 	/** The keyset of `arms` at `access`, materialized: each is one read of the snapshot the statement starts from. */
 	const keysetFrom = (access: Access, arms: NonEmptyReadonlyArray<KeyArm>): Keyset =>
-		keysetOf(w, supply, ctes, access, arms, "MATERIALIZED")
+		keysetOf(w, ctes, access, arms, "MATERIALIZED")
 	/** The row keyset of `arms`, stored rows of `relation`, materialized: each is one read of the snapshot the statement
 	 * starts from, so each row's tid is the version the statement's DELETE meets. */
 	const rowsFrom = (relation: RelationInfo, arms: NonEmptyReadonlyArray<RowArm>): RowKeyset =>
-		rowKeysetOf(w, supply, ctes, relation, arms, "MATERIALIZED")
+		rowKeysetOf(w, ctes, relation, arms, "MATERIALIZED")
 	/** Each relation's added rows, read once. */
 	const reads = new Map<string, ReadonlyArray<AddedRead>>()
 	const addedReads = (relation: RelationInfo): ReadonlyArray<AddedRead> => {
@@ -305,7 +305,7 @@ export const unitSql = (
 				}))
 				return isNonEmpty(columns) ? [{ shape, columns }] : []
 			}
-			const shape = nestedRowsCte(w, supply, ctes, relation, rows)
+			const shape = nestedRowsCte(w, ctes, relation, rows)
 			const columns = [...rows.layout.key, ...rows.layout.columns].map((c) => ({
 				key: c.key,
 				column: installed(w, relation.name, c.column),
@@ -344,8 +344,8 @@ export const unitSql = (
 		rowsFrom(
 			relation,
 			mapNonEmpty(adds, (read): RowArm => {
-				const n = supply.relation(internal(`added row of ${relation.name}`))
-				const m = supply.relation(internal(`stored again of ${relation.name}`))
+				const n = w.cx.supply.relation(internal(`added row of ${relation.name}`))
+				const m = w.cx.supply.relation(internal(`stored again of ${relation.name}`))
 				return {
 					held: { cte: read.shape.name, alias: n },
 					hops: [atAdded(relation, read, n, m)],
@@ -386,7 +386,7 @@ export const unitSql = (
 				key: ownerKeyOf(family, (f) => col(alias, keysetColumn(keys, f)))
 			}
 		}
-		const s = supply.relation(internal(`grouped row of ${relation.name}`))
+		const s = w.cx.supply.relation(internal(`grouped row of ${relation.name}`))
 		return {
 			held: { cte: keys.name, alias },
 			hops: [atKeyset(alias, keys, s)],
@@ -401,13 +401,13 @@ export const unitSql = (
 				relation,
 				family,
 				keys,
-				supply.relation(internal(`grouped keys of ${relation.name}`))
+				w.cx.supply.relation(internal(`grouped keys of ${relation.name}`))
 			)
 		])
 	/** The arm of the stored members of `family`, rows of `relation`, in each group `groups` holds, at their key. */
 	const membersOf = (relation: RelationInfo, family: Family, groups: Keyset): RowArm => {
-		const k = supply.relation(internal(`member group of ${relation.name}`))
-		const m = supply.relation(internal(`group member of ${relation.name}`))
+		const k = w.cx.supply.relation(internal(`member group of ${relation.name}`))
+		const m = w.cx.supply.relation(internal(`group member of ${relation.name}`))
 		return {
 			held: { cte: groups.name, alias: k },
 			hops: [{ kind: "group", family, alias: m, at: (g) => col(k, keysetColumn(groups, g.owner)) }],
@@ -436,8 +436,8 @@ export const unitSql = (
 		const members = keysetFrom({ kind: "key", relation }, [
 			membersOf(relation, family, groupsOf(relation, family, doomedKeys))
 		])
-		const changed = keysetWhere(supply, ctes, { all: [members], none: [again] }, "MATERIALIZED")
-		const r = supply.relation(internal(`removed owner ${family.owner.name}`))
+		const changed = keysetWhere(w, ctes, { all: [members], none: [again] }, "MATERIALIZED")
+		const r = w.cx.supply.relation(internal(`removed owner ${family.owner.name}`))
 		return keysetFrom({ kind: "key", relation: family.owner }, [
 			{
 				held: { cte: owner.removed.name, alias: r },
@@ -449,11 +449,11 @@ export const unitSql = (
 				relation,
 				family,
 				changed,
-				supply.relation(internal(`changed member of ${relation.name}`))
+				w.cx.supply.relation(internal(`changed member of ${relation.name}`))
 			),
 			...mapNonEmpty(adds, (read): KeyArm => {
-				const n = supply.relation(internal(`added member of ${relation.name}`))
-				const m = supply.relation(internal(`stored added of ${relation.name}`))
+				const n = w.cx.supply.relation(internal(`added member of ${relation.name}`))
+				const m = w.cx.supply.relation(internal(`stored added of ${relation.name}`))
 				return {
 					held: { cte: read.shape.name, alias: n },
 					hops: [],
@@ -473,7 +473,7 @@ export const unitSql = (
 		row: string,
 		query: Select
 	): RowKeyset => {
-		const name = supply.relation(internal(`kept ${relation.name}`))
+		const name = w.cx.supply.relation(internal(`kept ${relation.name}`))
 		ctes.push({ ...cte(name, namedBody(query, [...columns, row])), materialized: "MATERIALIZED" })
 		return { name, access: { kind: "key", relation }, columns, row }
 	}
@@ -488,12 +488,14 @@ export const unitSql = (
 		flagged: Flagged,
 		broken: (inBase: Expr, s: string) => Expr
 	): RowKeyset => {
-		const f = supply.relation(internal(`flagged row of ${relation.name}`))
-		const s = supply.relation(internal(`judged row of ${relation.name}`))
-		const o = supply.relation(internal(`broken row of ${relation.name}`))
-		const keys = mapNonEmpty(relation.primary.fields, () => supply.column(internal("kept key")))
-		const tid = supply.column(internal("kept row"))
-		const at = supply.column(internal("broken"))
+		const f = w.cx.supply.relation(internal(`flagged row of ${relation.name}`))
+		const s = w.cx.supply.relation(internal(`judged row of ${relation.name}`))
+		const o = w.cx.supply.relation(internal(`broken row of ${relation.name}`))
+		const keys = mapNonEmpty(relation.primary.fields, () =>
+			w.cx.supply.column(internal("kept key"))
+		)
+		const tid = w.cx.supply.column(internal("kept row"))
+		const at = w.cx.supply.column(internal("broken"))
 		const inner = select(
 			provedCore(
 				"keyed",
@@ -504,14 +506,14 @@ export const unitSql = (
 					targetAs(rowOf(s), tid),
 					targetAs(broken(col(f, flagged.flag), s), at)
 				],
-				[flaggedRowsAt(w, supply, flagged, f, s)],
+				[flaggedRowsAt(w, flagged, f, s)],
 				undefined
 			)
 		)
 		return rowsSelected(
 			relation,
-			mapNonEmpty(keys, () => supply.column(internal("kept key"))),
-			supply.column(internal("kept row")),
+			mapNonEmpty(keys, () => w.cx.supply.column(internal("kept key"))),
+			w.cx.supply.column(internal("kept row")),
 			select(
 				provedCore(
 					"keyed",
@@ -543,7 +545,7 @@ export const unitSql = (
 		const touched = rowsFrom(relation, [
 			membersOf(relation, family, groupsOf(relation, family, base))
 		])
-		return unbroken(relation, flaggedRows(supply, ctes, touched, base), (inBase, s) =>
+		return unbroken(relation, flaggedRows(w, ctes, touched, base), (inBase, s) =>
 			over(
 				"bool_or",
 				not(inBase),
@@ -568,18 +570,20 @@ export const unitSql = (
 		base: RowKeyset
 	): RowKeyset => {
 		const index = shape.index.field
-		const flagged = flaggedRows(supply, ctes, doomedKeys, base)
-		const f = supply.relation(internal(`flagged node of ${relation.name}`))
-		const x = supply.relation(internal(`judged node of ${relation.name}`))
-		const n = supply.relation(internal(`locally broken node of ${relation.name}`))
-		const o = supply.relation(internal(`broken node of ${relation.name}`))
-		const keys = mapNonEmpty(relation.primary.fields, () => supply.column(internal("kept key")))
-		const roots = mapNonEmpty(shape.root, () => supply.column(internal("kept root")))
-		const start = supply.column(internal("kept start"))
-		const end = supply.column(internal("kept end"))
-		const tid = supply.column(internal("kept row"))
-		const local = supply.column(internal("locally broken"))
-		const reach = supply.column(internal("broken reach"))
+		const flagged = flaggedRows(w, ctes, doomedKeys, base)
+		const f = w.cx.supply.relation(internal(`flagged node of ${relation.name}`))
+		const x = w.cx.supply.relation(internal(`judged node of ${relation.name}`))
+		const n = w.cx.supply.relation(internal(`locally broken node of ${relation.name}`))
+		const o = w.cx.supply.relation(internal(`broken node of ${relation.name}`))
+		const keys = mapNonEmpty(relation.primary.fields, () =>
+			w.cx.supply.column(internal("kept key"))
+		)
+		const roots = mapNonEmpty(shape.root, () => w.cx.supply.column(internal("kept root")))
+		const start = w.cx.supply.column(internal("kept start"))
+		const end = w.cx.supply.column(internal("kept end"))
+		const tid = w.cx.supply.column(internal("kept row"))
+		const local = w.cx.supply.column(internal("locally broken"))
+		const reach = w.cx.supply.column(internal("broken reach"))
 		const inBase = col(f, flagged.flag)
 		const rootOf = (alias: string) => shape.root.map((r) => stored(alias, relation, r))
 		const locally = select(
@@ -605,7 +609,7 @@ export const unitSql = (
 						local
 					)
 				],
-				[flaggedRowsAt(w, supply, flagged, f, x)],
+				[flaggedRowsAt(w, flagged, f, x)],
 				undefined
 			)
 		)
@@ -637,8 +641,8 @@ export const unitSql = (
 		)
 		return rowsSelected(
 			relation,
-			mapNonEmpty(keys, () => supply.column(internal("kept key"))),
-			supply.column(internal("kept row")),
+			mapNonEmpty(keys, () => w.cx.supply.column(internal("kept key"))),
+			w.cx.supply.column(internal("kept row")),
 			select(
 				provedCore(
 					"keyed",
@@ -761,9 +765,9 @@ export const unitSql = (
 		if (!isNonEmpty(counted) || (prefix === undefined && counted.length === 1)) {
 			return kept
 		}
-		const broken = supply.relation(internal(`broken groups of ${relation.name}`))
-		const f = supply.column(internal("broken family"))
-		const t = supply.column(internal("broken owner"))
+		const broken = w.cx.supply.relation(internal(`broken groups of ${relation.name}`))
+		const f = w.cx.supply.column(internal("broken family"))
+		const t = w.cx.supply.column(internal("broken owner"))
 		const tagOf = (i: number): Expr => lit.int(i, types.integer)
 		/** The prefix's place among the rules, after every counted family's. */
 		const prefixTag = counted.length
@@ -780,10 +784,10 @@ export const unitSql = (
 				)
 			)
 		const seeds = mapNonEmpty(counted, (family, i) => {
-			const d = supply.relation(internal(`unkept ${relation.name}`))
-			const k = supply.relation(internal(`kept ${relation.name}`))
-			const r = supply.relation(internal(`unkept stored ${relation.name}`))
-			const o = supply.relation(internal(`unkept owner ${family.owner.name}`))
+			const d = w.cx.supply.relation(internal(`unkept ${relation.name}`))
+			const k = w.cx.supply.relation(internal(`kept ${relation.name}`))
+			const r = w.cx.supply.relation(internal(`unkept stored ${relation.name}`))
+			const o = w.cx.supply.relation(internal(`unkept owner ${family.owner.name}`))
 			return core(
 				[targetAs(tagOf(i), f), targetAs(rowOf(o), t)],
 				[
@@ -809,7 +813,7 @@ export const unitSql = (
 				)
 			)
 		})
-		const x = supply.relation(internal(`broken group of ${relation.name}`))
+		const x = w.cx.supply.relation(internal(`broken group of ${relation.name}`))
 		/** Whether the step's broken entry is rule `tag`'s at the tid of the row under alias `at`. */
 		const brokenAt = (tag: number, at: string): Expr =>
 			and([eq(col(x, f), tagOf(tag)), eq(rowOf(at), col(x, t))])
@@ -820,10 +824,10 @@ export const unitSql = (
 				if (j === i) {
 					return []
 				}
-				const o = supply.relation(internal(`broken owner ${family.owner.name}`))
-				const m = supply.relation(internal(`broken member ${relation.name}`))
-				const e = supply.relation(internal(`doomed member ${relation.name}`))
-				const p = supply.relation(internal(`reached owner ${other.owner.name}`))
+				const o = w.cx.supply.relation(internal(`broken owner ${family.owner.name}`))
+				const m = w.cx.supply.relation(internal(`broken member ${relation.name}`))
+				const e = w.cx.supply.relation(internal(`doomed member ${relation.name}`))
+				const p = w.cx.supply.relation(internal(`reached owner ${other.owner.name}`))
 				return [
 					core(
 						[targetAs(tagOf(j), f), targetAs(rowOf(p), t)],
@@ -858,13 +862,13 @@ export const unitSql = (
 			family: Family | undefined,
 			tag: number
 		) => {
-			const n = supply.relation(internal(`broken row ${relation.name}`))
-			const c = supply.relation(internal(`row after ${relation.name}`))
-			const k = supply.relation(internal(`kept after ${relation.name}`))
+			const n = w.cx.supply.relation(internal(`broken row ${relation.name}`))
+			const c = w.cx.supply.relation(internal(`row after ${relation.name}`))
+			const k = w.cx.supply.relation(internal(`kept after ${relation.name}`))
 			const owner =
 				family === undefined
 					? undefined
-					: { family, alias: supply.relation(internal(`reached owner ${family.owner.name}`)) }
+					: { family, alias: w.cx.supply.relation(internal(`reached owner ${family.owner.name}`)) }
 			return core(
 				[targetAs(tagOf(tag), f), targetAs(rowOf(owner?.alias ?? c), t)],
 				[
@@ -894,9 +898,9 @@ export const unitSql = (
 				? []
 				: [
 						...counted.map((family, i) => {
-							const o = supply.relation(internal(`broken owner ${family.owner.name}`))
-							const m = supply.relation(internal(`broken member ${relation.name}`))
-							const k = supply.relation(internal(`kept member ${relation.name}`))
+							const o = w.cx.supply.relation(internal(`broken owner ${family.owner.name}`))
+							const m = w.cx.supply.relation(internal(`broken member ${relation.name}`))
+							const k = w.cx.supply.relation(internal(`kept member ${relation.name}`))
 							return core(
 								[targetAs(tagOf(prefixTag), f), targetAs(rowOf(m), t)],
 								[
@@ -922,7 +926,7 @@ export const unitSql = (
 						])
 					]
 		const [r0, ...rs] = [...reaches, ...prefixReaches]
-		const s = supply.relation(internal(`reached groups of ${relation.name}`))
+		const s = w.cx.supply.relation(internal(`reached groups of ${relation.name}`))
 		const step = core(
 			[targetAs(col(s, f), f), targetAs(col(s, t), t)],
 			[
@@ -947,18 +951,18 @@ export const unitSql = (
 			],
 			undefined
 		)
-		const o = supply.relation(internal(`whole kept ${relation.name}`))
-		const r = supply.relation(internal(`whole kept stored ${relation.name}`))
+		const o = w.cx.supply.relation(internal(`whole kept ${relation.name}`))
+		const r = w.cx.supply.relation(internal(`whole kept stored ${relation.name}`))
 		const owners = mapNonEmpty(counted, (family) => ({
 			family,
-			alias: supply.relation(internal(`whole kept owner ${family.owner.name}`))
+			alias: w.cx.supply.relation(internal(`whole kept owner ${family.owner.name}`))
 		}))
-		const name = supply.relation(internal(`whole ${relation.name}`))
-		const columns = mapNonEmpty(kept.columns, () => supply.column(internal("whole key")))
-		const row = supply.column(internal("whole row"))
+		const name = w.cx.supply.relation(internal(`whole ${relation.name}`))
+		const columns = mapNonEmpty(kept.columns, () => w.cx.supply.column(internal("whole key")))
+		const row = w.cx.supply.column(internal("whole row"))
 		/** No entry of rule `tag` is broken at the tid of the row under alias `at`. */
 		const unbrokenAt = (tag: number, at: string): Expr => {
-			const y = supply.relation(internal(`broken kept ${relation.name}`))
+			const y = w.cx.supply.relation(internal(`broken kept ${relation.name}`))
 			return notExists(
 				simpleSelect(
 					[target(lit.int(1, types.integer))],
@@ -1043,7 +1047,7 @@ export const unitSql = (
 			membersOf(relation, family, excludedGroups(relation, family, doomedKeys, again, adds))
 		)
 		const base = rowsWhere(
-			supply,
+			w,
 			ctes,
 			{
 				all: [doomedKeys, again],
@@ -1074,23 +1078,25 @@ export const unitSql = (
 		)
 		doomed.set(relation.name, {
 			doomed: doomedKeys,
-			removed: rowsWhere(supply, ctes, { all: [doomedKeys], none: [kept] }, "MATERIALIZED")
+			removed: rowsWhere(w, ctes, { all: [doomedKeys], none: [kept] }, "MATERIALIZED")
 		})
 	}
 	for (const unit of units) {
 		const fields = matchFields(unit.match)
-		const scan = supply.relation(internal("unit source scan"))
-		const sourceKeys = fieldColumns(fields, () => supply.column(internal("unit source column")))
+		const scan = w.cx.supply.relation(internal("unit source scan"))
+		const sourceKeys = fieldColumns(fields, () =>
+			w.cx.supply.column(internal("unit source column"))
+		)
 		const read = readInput(
 			w,
 			familyInput(unit.source),
 			{ kind: "input", fields, alias: scan, keys: sourceKeys, into: { as: "compare" } },
 			`delete ${unit.relation.name}`
 		)
-		const source = supply.relation(internal("unit source"))
+		const source = w.cx.supply.relation(internal("unit source"))
 		ctes.push(cte(source, namedBody(read.select, sourceKeys.columns)))
-		const s = supply.relation(internal("unit source row"))
-		const t = supply.relation(internal(`doomed ${unit.relation.name}`))
+		const s = w.cx.supply.relation(internal("unit source row"))
+		const t = w.cx.supply.relation(internal(`doomed ${unit.relation.name}`))
 		const at = (f: LawField): Expr => col(s, sourceKeys.of(f))
 		const held = { cte: source, alias: s }
 		const key = storedKey(w, { kind: "key", relation: unit.relation }, t)
@@ -1149,8 +1155,8 @@ export const unitSql = (
 		const tree = treeOf(member.tree)
 		const reached = mapNonEmpty(member.families, (family): RowArm => {
 			const owner = doomedOf(doomed, family.owner.name).doomed
-			const k = supply.relation(internal(`doomed owner ${family.owner.name}`))
-			const m = supply.relation(internal(`doomed member of ${member.relation.name}`))
+			const k = w.cx.supply.relation(internal(`doomed owner ${family.owner.name}`))
+			const m = w.cx.supply.relation(internal(`doomed member of ${member.relation.name}`))
 			return {
 				held: { cte: owner.name, alias: k },
 				hops: [
@@ -1174,8 +1180,8 @@ export const unitSql = (
 				{ kind: "root", relation: member.relation, tree: tree.shape },
 				reached
 			)
-			const r = supply.relation(internal(`doomed root of ${member.relation.name}`))
-			const t = supply.relation(internal(`doomed tree of ${member.relation.name}`))
+			const r = w.cx.supply.relation(internal(`doomed root of ${member.relation.name}`))
+			const t = w.cx.supply.relation(internal(`doomed tree of ${member.relation.name}`))
 			doom(member.relation, tree, member.families, [
 				{
 					held: { cte: roots.name, alias: r },
@@ -1189,13 +1195,13 @@ export const unitSql = (
 	}
 	const returnings = mapNonEmpty(unitRelations(units, below), (relation): FamilyReturning => {
 		const found = doomedOf(doomed, relation.name)
-		const t = supply.relation(internal(`unit delete ${relation.name}`))
-		const k = supply.relation(internal("unit delete key"))
+		const t = w.cx.supply.relation(internal(`unit delete ${relation.name}`))
+		const k = w.cx.supply.relation(internal("unit delete key"))
 		const returned = keyFirst(relation).map((field) => ({
 			field,
-			alias: supply.column(internal("unit deleted returned"))
+			alias: w.cx.supply.column(internal("unit deleted returned"))
 		}))
-		const del = supply.relation(internal("unit delete"))
+		const del = w.cx.supply.relation(internal("unit delete"))
 		ctes.push(
 			cte(del, {
 				kind: "delete",
@@ -1203,12 +1209,12 @@ export const unitSql = (
 				table: w.names.relation(relation.name),
 				alias: t,
 				using: [cteRefAs(found.removed.name, k)],
-				where: conjunction([rowAt(k, found.removed, t), rowsAmong(supply, found.removed, t)]),
+				where: conjunction([rowAt(k, found.removed, t), rowsAmong(w, found.removed, t)]),
 				returning: returned.map((x) => targetAs(stored(t, relation, x.field), x.alias))
 			})
 		)
 		/** The heads of the place groups it removed, which go with them (write/insert/stamp.ts placeReleases). */
-		const releases = placeReleases(w, supply, relation, {
+		const releases = placeReleases(w, relation, {
 			cte: del,
 			column: (f) =>
 				defined(
@@ -1227,7 +1233,7 @@ export const unitSql = (
 			rows: "facts"
 		}
 	})
-	return taggedRows(supply, ctes, returnings, params)
+	return taggedRows(w, ctes, returnings, params)
 }
 
 /** Every relation a stratum's unit deletes remove rows of: each root, then the relations below them, in order. */

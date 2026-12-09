@@ -145,8 +145,8 @@ export const aMembersCopyOfItsOwnersFieldReadsTheOwnersRowsAsItsFamilyStatementH
 			},
 			{
 				file: "packages/engine/src/write/family/additions.ts",
-				original: "\t\tconst rows = nestedRowsCte(w, supply, ctes, relation, sentOf(source))\n",
-				replacement: "\t\tconst rows = nestedRowsCte(w, supply, ctes, relation, source)\n",
+				original: "\t\tconst rows = nestedRowsCte(w, ctes, relation, sentOf(source))\n",
+				replacement: "\t\tconst rows = nestedRowsCte(w, ctes, relation, source)\n",
 				why: "The host's nested rows are read with their stamped columns, which no nested row sends: a statement declares a placeholder for the tree's pkg or note, so its placeholders are not what the host sends."
 			},
 			{

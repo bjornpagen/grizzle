@@ -63,7 +63,6 @@ import {
 	type CarrierDeclaration,
 	carrierName,
 	type NameOrigin,
-	type NameSupply,
 	namedQuery
 } from "#compiler/sql/naming.ts"
 import {
@@ -543,13 +542,13 @@ const fillQuery = (w: WriteContext, carrier: WriteCarrier, source: CarrierSource
 }
 
 /**
- * The query filling the carrier of each of `fills`, `stash` its fill (`carrierStash`), read under names `supply` draws
- * of `origin`: one carrier's stash itself, or several stashes each a derived table of the one row it aggregates into,
+ * The query filling the carrier of each of `fills`, `stash` its fill (`carrierStash`), read under names of `origin` its
+ * statement draws (`w.cx.supply`): one carrier's stash itself, or several stashes each a derived table of the one row it aggregates into,
  * crossed, so the query's one row is every stash's and each is evaluated, whatever rows its source holds. Each stash is
  * built, then named, in the order of `fills`.
  */
 export const stashesOf = <F extends { readonly carrier: WriteCarrier }>(
-	supply: NameSupply,
+	w: WriteContext,
 	origin: NameOrigin,
 	fills: NonEmptyReadonlyArray<F>,
 	stash: (fill: F) => Select
@@ -560,10 +559,10 @@ export const stashesOf = <F extends { readonly carrier: WriteCarrier }>(
 	}
 	const stashes = fills.map((f) => {
 		const query = stash(f)
-		const alias = supply.relation(origin)
+		const alias = w.cx.supply.relation(origin)
 		/** Its targets, one per carrier column, or the count of a carrier of no column (`carrierStash`). */
 		const width = Math.max(f.carrier.declaration.columns.length, 1)
-		const columns = Array.from({ length: width }, () => supply.column(origin))
+		const columns = Array.from({ length: width }, () => w.cx.supply.column(origin))
 		return { query, alias, columns }
 	})
 	return provedSelect(
@@ -592,18 +591,18 @@ export const buildFillCarriers = (
 	fills: NonEmptyReadonlyArray<CarrierFilling>,
 	leading: () => ReadonlyArray<Cte>
 ): WriteStatement<CarrierResult> =>
-	buildStatement(w, ownBuild, (supply) => {
+	buildStatement(w, ownBuild, () => {
 		const held = leading()
 		const origin = { kind: "internal", purpose: "carrier fill" } as const
 		const stash = ({ carrier, source }: CarrierFilling): Select => {
 			const rows = fillQuery(w, carrier, source)
 			return carrierStash(carrier, rows, {
-				alias: supply.relation(origin),
-				columns: carrier.heading.map(() => supply.column(origin))
+				alias: w.cx.supply.relation(origin),
+				columns: carrier.heading.map(() => w.cx.supply.column(origin))
 			})
 		}
 		return {
-			ast: withLeading(stashesOf(supply, origin, fills, stash), held),
+			ast: withLeading(stashesOf(w, origin, fills, stash), held),
 			role: "carrier",
 			result: { kind: "carrier", carriers: mapNonEmpty(fills, (f) => f.carrier.name) },
 			needs: always

@@ -39,7 +39,7 @@ import {
 	target,
 	types
 } from "#compiler/sql/build.ts"
-import { internal, type NameSupply } from "#compiler/sql/naming.ts"
+import { internal } from "#compiler/sql/naming.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
 
 /** A driven read: its FROM source, and each column it delivers read by its installed name under the source's alias. */
@@ -87,7 +87,7 @@ export const withinRow = (
  * each stored column read under its source's alias by that name.
  */
 const delivered = (
-	supply: NameSupply,
+	w: WriteContext,
 	alias: string,
 	read: NonEmptyReadonlyArray<string>
 ): {
@@ -96,7 +96,7 @@ const delivered = (
 } => {
 	const columns = mapNonEmpty(read, (column) => ({
 		read: column,
-		as: supply.column(internal("driven column"))
+		as: w.cx.supply.column(internal("driven column"))
 	}))
 	return {
 		columns,
@@ -177,15 +177,14 @@ export const atObject = (
  * (`key`) or as its statement's insert's arbitration at that key (`arbiter`, sql/ast.ts ProbeBy). */
 export const probeKey = (
 	w: WriteContext,
-	supply: NameSupply,
 	relation: string,
 	access: ProbeAccess,
 	read: NonEmptyReadonlyArray<string>,
 	reads: "key" | "arbiter"
 ): Driven => {
-	const inner = supply.relation(internal(`probed ${relation}`))
-	const alias = supply.relation(internal(`probed ${relation} row`))
-	const out = delivered(supply, alias, read)
+	const inner = w.cx.supply.relation(internal(`probed ${relation}`))
+	const alias = w.cx.supply.relation(internal(`probed ${relation} row`))
+	const out = delivered(w, alias, read)
 	return {
 		source: {
 			kind: "probe",
@@ -204,16 +203,15 @@ export const probeKey = (
  * of them (`last`). */
 export const probeGroup = (
 	w: WriteContext,
-	supply: NameSupply,
 	relation: string,
 	how: "group" | "last",
 	group: NonEmptyReadonlyArray<ProbeColumn>,
 	order: NonEmptyReadonlyArray<string>,
 	read: DrivenRead
 ): Driven => {
-	const inner = supply.relation(internal(`probed ${relation} group`))
-	const alias = supply.relation(internal(`probed ${relation} member`))
-	const out = delivered(supply, alias, read.read)
+	const inner = w.cx.supply.relation(internal(`probed ${relation} group`))
+	const alias = w.cx.supply.relation(internal(`probed ${relation} member`))
+	const out = delivered(w, alias, read.read)
 	return {
 		source: {
 			kind: "probe",
@@ -298,13 +296,12 @@ export const atRow = (
  * EXISTS over its probe, read as `reads` says (probeKey). */
 export const storedAt = (
 	w: WriteContext,
-	supply: NameSupply,
 	relation: string,
 	access: ProbeAccess,
 	equal: ReadonlyArray<Equal>,
 	reads: "key" | "arbiter"
 ): Expr => {
-	const probe = probeKey(w, supply, relation, access, checkedColumns(access.placed, equal), reads)
+	const probe = probeKey(w, relation, access, checkedColumns(access.placed, equal), reads)
 	return checked(w, probe.source, probe.at, equal)
 }
 
@@ -338,7 +335,6 @@ export interface HeldKey {
  */
 export const joinedAtKey = (
 	w: WriteContext,
-	supply: NameSupply,
 	relation: string,
 	alias: string,
 	held: { readonly name: string; readonly at: string },
@@ -349,7 +345,7 @@ export const joinedAtKey = (
 		mapNonEmpty(keys, (k) =>
 			typedEq(k.field.type, stored(k.field), col(held.at, k.column), w.names)
 		),
-		keyedAmong(w, supply, relation, alias, held.name, keys)
+		keyedAmong(w, relation, alias, held.name, keys)
 	)
 }
 
@@ -365,13 +361,13 @@ export const joinedAtKey = (
  * probe's, a seek's or a driven write target's, each reaching its rows at the equality's value.
  */
 export const amongHeld = (
-	supply: NameSupply,
+	w: WriteContext,
 	stored: Expr,
 	held: string,
 	value: (h: string) => Expr,
 	schema: string | undefined
 ): Expr => {
-	const h = supply.relation(internal("held key"))
+	const h = w.cx.supply.relation(internal("held key"))
 	return {
 		kind: "equalsAny",
 		expr: stored,
@@ -390,7 +386,6 @@ export const amongHeld = (
  */
 export const keyedAmong = (
 	w: WriteContext,
-	supply: NameSupply,
 	relation: string,
 	alias: string,
 	held: string,
@@ -398,7 +393,7 @@ export const keyedAmong = (
 ): NonEmptyReadonlyArray<Expr> =>
 	mapNonEmpty(keys, (k) =>
 		amongHeld(
-			supply,
+			w,
 			col(alias, w.names.column(relation, k.field.name)),
 			held,
 			(h) => col(h, k.column),
