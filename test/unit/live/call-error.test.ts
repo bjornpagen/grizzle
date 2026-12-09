@@ -64,10 +64,16 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { assertThat, fieldsAre, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
-import { applyCallError, readCallError, readings } from "#adapter/live/call-error.ts"
+import {
+	applyCallError,
+	readCallError,
+	readings,
+	sourceCallError
+} from "#adapter/live/call-error.ts"
+import { LeaderFailed } from "#adapter/live/leader.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import { type CallError, type FailureSource, failures } from "#compiler/live/events.ts"
-import { sources } from "#test/unit/live/call-error.dictionary.ts"
+import { type SharedCause, sharedCauses, sources } from "#test/unit/live/call-error.dictionary.ts"
 import {
 	calledWith,
 	type ConnectFeature,
@@ -81,6 +87,7 @@ import {
 	reachedOf,
 	refusalMet,
 	rolledBack,
+	sharedCauseOf,
 	statedOf,
 	statementRefusal
 } from "#test/unit/live/call-error.fixtures.ts"
@@ -288,6 +295,42 @@ export const everySourcesReadingReadsItsFailuresAsExactlyTheKindsTheEventModelGi
 				original: '\tCommitLost: "transport",',
 				replacement: '\tCommitLost: "commitUnknown",',
 				why: "The read's table reads a lost COMMIT as commitUnknown, which the event model gives no read; the exact property fails."
+			}
+		]
+	})
+
+/**
+ * A cause a live read's source meets at its listener and at its leader alike reads as one kind, by the same reading:
+ * each, a secret that is no key, an answer no format reads, a statement past a bound and pg's refusal of a query on a
+ * connection still standing, meets the next attempt again, so it is `failed`, retry `never`, met by the listener's open
+ * or by the leader's candidacy (sourceCallError over the cause, and over LeaderFailed of it).
+ */
+export const aCauseALiveSourceMeetsAtItsListenerAndAtItsLeaderReadsAsOneKindFailed =
+	property.exhaust(finite(word(sharedCauses)), {
+		needs: {},
+		situations: sharedCauses satisfies ReadonlyArray<Reached<SharedCause>>,
+		check: (_, c: Case<SharedCause>) => (tag) =>
+			Effect.sync(() => {
+				const cause = sharedCauseOf(tag)
+				const listener = sourceCallError(cause, cause.message)
+				const leader = sourceCallError(new LeaderFailed({ reason: cause }), cause.message)
+				assert.equal(listener._tag, "failed", `${tag} at the listener is failed`)
+				assert.equal(leader._tag, listener._tag, `${tag} at the leader reads as at the listener`)
+				assert.equal(leader.retry, "never", `${tag} at the leader is never retried`)
+				c.note(tag)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "live/events.ts Retry: a cause the next attempt meets again is never retried"
+		},
+		box: "every cause both a live source's listener and its leader meet",
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/live/call-error.ts",
+				original: "\t\t\treturn messageErrors[sourceFailures[reason._tag]](message)\n",
+				replacement: '\t\t\treturn unavailable("leaderFailed", message)\n',
+				why: "The leader reads a cause every candidacy meets again as unavailable leaderFailed, retry safe, where the listener reads it failed, as call-error.ts did; the property fails."
 			}
 		]
 	})

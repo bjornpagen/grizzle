@@ -398,8 +398,9 @@ fails with its `CallError`, by its `_tag`:
     server's (one the server ended with a report reads by its SQLSTATE, 57P01 as `serverDown`), its connection having
     ended; pg's own refusal of a query on a connection still standing is `failed`, never a lost session;
   - `slotInvalidated`: the installation's replication slot was invalidated: its live leader makes it again;
-  - `leaderFailed`: the live leader's candidacy failed otherwise: an answer, a message or a secret it cannot read, a
-    statement past a bound, or a replication stream the server ended;
+  - `leaderFailed`: the live leader's replication stream was ended by the server; a cause every candidacy meets again,
+    an answer, a message or a secret it cannot read, a statement past a bound, is `failed`, as at a live read's
+    listener;
   - `{ _tag: "otherSqlstate", sqlstate }`: the server refused with any other SQLSTATE, such as 3D000 for a database
     that does not exist;
   - `{ _tag: "otherSocketCode", code }`: the socket failed with any other code, its errno's name for a system error.

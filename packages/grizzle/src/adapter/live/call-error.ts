@@ -170,18 +170,31 @@ const applyReading = {
 >
 
 /**
- * What ends a live read's subscription (live/subscriptions.ts) as a kind of its own, besides its source's refusal of a
- * connection and its server's refusals (sourceCallError) and the causes that leave it unavailable (watchUnavailable):
- * an answer no format reads, a slot's secret that is no key, a statement of its source past a bound, or pg's refusal of
- * a query on a connection still standing (DriverFailure), which meet the same refusal again, `failed`; a migration of
- * the installation, `stale`; a layer whose login's served file holds no live source, `failed`; and its token's expiry,
- * `tokenExpired`.
+ * The causes a live source meets that every next attempt meets again, at its listener or its leader alike, since the
+ * next candidacy reads the same secret and setting and replays the same WAL from the slot's confirmed position, so
+ * each is `failed`: an answer no format reads, a secret that is no key, a statement past a bound, pg's refusal of a
+ * query on a connection still standing (DriverFailure), a wal_sender_timeout that is no count of milliseconds, a
+ * replicated message no format reads or a change no route reads, and a candidacy's defect (LeaderDied).
  */
-const watchReading = {
+const sourceFailures = {
 	UnreadableAnswer: "failed",
 	DriverFailure: "failed",
 	SecretUnreadable: "failed",
 	InputTooLarge: "failed",
+	SenderTimeoutUnreadable: "failed",
+	MessageUnreadable: "failed",
+	ChangesUnroutable: "failed",
+	LeaderDied: "failed"
+} as const satisfies Reading<string, "watch">
+
+/**
+ * What ends a live read's subscription (live/subscriptions.ts) as a kind of its own, besides its source's refusal of a
+ * connection and its server's refusals (sourceCallError) and the causes that leave it unavailable (watchUnavailable):
+ * a cause its source meets again (sourceFailures), `failed`; a migration of the installation, `stale`; a layer whose
+ * login's served file holds no live source, `failed`; and its token's expiry, `tokenExpired`.
+ */
+const watchReading = {
+	...sourceFailures,
 	SourceMigrated: "stale",
 	Unsourced: "failed",
 	TokenExpired: "tokenExpired"
@@ -379,10 +392,9 @@ const lostCallError = (
  * The failure of the process's candidacy for the installation's live leader, by its cause: a refused connection as
  * connectCallError reads it; the server's refusal of a statement, of a fan-out's statement or of its COMMIT by its
  * SQLSTATE (serverCallError); a connection lost as lostCallError reads it; a fan-out's COMMIT whose answer was lost,
- * or a replication stream silent past its deadline, `sessionLost`, a session of the leader lost; pg's refusal of a
- * query on a connection still standing (DriverFailure), which every candidacy meets again, `failed`; and any other
- * cause, an answer, a message or a secret it cannot read, a statement past a bound, or a stream the server ended,
- * `leaderFailed`, since the next candidacy runs afresh.
+ * or a replication stream silent past its deadline, `sessionLost`, a session of the leader lost; a cause every
+ * candidacy meets again (sourceFailures), `failed`, as the listener's; and a stream the server ended, `leaderFailed`,
+ * since the next candidacy streams afresh.
  */
 const leaderCallError = (reason: LeaderReason, message: string): CallErrorIn<ConnectKind> => {
 	if (isAcquireRefusal(reason)) {
@@ -401,14 +413,14 @@ const leaderCallError = (reason: LeaderReason, message: string): CallErrorIn<Con
 			return unavailable("sessionLost", message)
 		case "DriverFailure":
 		case "LeaderDied":
-			return messageErrors.failed(message)
 		case "UnreadableAnswer":
 		case "InputTooLarge":
-		case "ReplicationEnded":
 		case "MessageUnreadable":
 		case "ChangesUnroutable":
 		case "SecretUnreadable":
 		case "SenderTimeoutUnreadable":
+			return messageErrors[sourceFailures[reason._tag]](message)
+		case "ReplicationEnded":
 			return unavailable("leaderFailed", message)
 	}
 }

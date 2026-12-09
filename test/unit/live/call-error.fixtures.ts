@@ -30,6 +30,7 @@ import {
 	ConnectionLost,
 	DriverFailure,
 	DriverRefused,
+	InputTooLarge,
 	LayerReleased,
 	NoCancelKey,
 	ParamRejected,
@@ -38,10 +39,11 @@ import {
 	SocketFailed,
 	StartupRefused,
 	TlsRefused,
+	UnreadableAnswer,
 	WebSocketFailed
 } from "#adapter/errors/failures.ts"
 import { applyCallError, readCallError, sourceCallError } from "#adapter/live/call-error.ts"
-import { LeaderFailed } from "#adapter/live/leader.ts"
+import { LeaderFailed, SecretUnreadable } from "#adapter/live/leader.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
@@ -59,7 +61,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { nothingReported, serverError } from "#test/support/server-error.ts"
-import { states } from "#test/unit/live/call-error.dictionary.ts"
+import { type SharedCause, states } from "#test/unit/live/call-error.dictionary.ts"
 
 /** Where a refusal met the call: a features' pair of the search. */
 export type Met =
@@ -782,3 +784,19 @@ export const metGen = aimed(metOf(failureGen), {
 	"a live source": metAt("a live source"),
 	"a live leader": metAt("a live leader")
 } satisfies { readonly [S in ConnectFeature]?: Space<Drawn> })
+
+/** A cause of `tag`, as the listener and the leader each meet it. */
+export const sharedCauseOf = (
+	tag: SharedCause
+): SecretUnreadable | UnreadableAnswer | InputTooLarge | DriverFailure => {
+	switch (tag) {
+		case "SecretUnreadable":
+			return new SecretUnreadable()
+		case "UnreadableAnswer":
+			return new UnreadableAnswer({ index: 0, what: "the secret's cell", fate: "noTransaction" })
+		case "InputTooLarge":
+			return new InputTooLarge({ bound: { kind: "message", statement: 0, bytes: 2, limit: 1 } })
+		case "DriverFailure":
+			return new DriverFailure({ operation: "query" })
+	}
+}
