@@ -263,7 +263,7 @@ export interface WritePlan {
 	/** The carrier of each carried bound input (step `bound`), by its parameter, which every reader of it reads. */
 	readonly bound: ReadonlyMap<ParamId, WriteCarrier>
 	readonly carriers: ReadonlyArray<WriteCarrier>
-	/** How its carriers are declared (PlanEvidence `carriers`), every later carrier of its program's too. */
+	/** How its carriers are declared (BoundCarriers `declaring`), every later carrier of its program's too. */
 	readonly declaring: CarrierDeclaring
 	/** The sides of each relation's delta some statement makes, by the relation's name; every other side, a world
 	 * relation's whose definition reads nothing the ChangeSet writes included, is empty by construction. */
@@ -621,8 +621,35 @@ interface PlanEvidence {
 		members: ReadonlyArray<RelNode>,
 		realizing: ShareRealization
 	) => ReadonlyArray<CarriedShare>
-	/** How its carriers are declared, each column's type (write/carriers CarrierDeclaring). */
-	readonly carriers: CarrierDeclaring
+}
+
+/**
+ * The carrier of each carried bound input of a write (ir/write.ts BoundInput), in its order, each holding the input's
+ * evaluation in the state before its stratum: the first of its program's carriers (`boundCarriers`), which planWrite
+ * fills first among its stratum's steps and every lowering of the write reads the input's InputSets through, all of
+ * them declared by `declaring`, each column's type (write/carriers CarrierDeclaring).
+ */
+export interface BoundCarriers {
+	readonly declaring: CarrierDeclaring
+	readonly inputs: ReadonlyArray<{ readonly input: BoundInput; readonly carrier: WriteCarrier }>
+}
+
+/** The carriers of `frontend`'s carried bound inputs (BoundCarriers), declared by `declaring`, made before its plan. */
+export const boundCarriers = (
+	frontend: WriteFrontend,
+	declaring: CarrierDeclaring
+): BoundCarriers => {
+	const supply = new CarrierSupply(declaring)
+	return {
+		declaring,
+		inputs: frontend.ir.bound.map((input) => ({
+			input,
+			carrier: supply.next(
+				input.node.heading.map((c) => ({ name: c.name, type: c.type })),
+				nodeRows([input.node], `relation parameter ${input.param}`)
+			)
+		}))
+	}
 }
 
 /** The relations a precheck of `check` reads: its relation, and every relation its filter reads (write/program/compile.ts
@@ -1575,14 +1602,14 @@ const settledFills = (
  * A relation parameter the ChangeSet binds to a query that more than one reader reads, or one in another state
  * (ir/write.ts BoundInput), is evaluated first among its stratum's steps, before its outside checks and its statements,
  * after every statement of the strata before it, or after the last stratum's where no stratum at or after its own
- * writes, into a carrier every statement after it reads (step `bound`), so no other statement and no read-back
- * evaluates it again over a snapshot of its own; one that at most one reader reads, in the state it is evaluated in, is
- * a part of its query. No statement reads a carrier before its fill: a stratum's share whose key set reads the
- * parameter, a node the write DAG shares with a later stratum's reader of it held at the keys every read of it gives
- * (lower/shapes/share/keys.ts), as metis's proctoring stop reads the open sittings at its parameters and at the
- * abandonment's `acting`, has its fill first among that stratum's steps instead, and every fill comes after the fills
- * of the parameters its rows read (`fillAt`). No statement between such a fill and its own stratum writes a relation
- * its query reads (`settledFills`), so its rows are the ones its part reads.
+ * writes, into its carrier (`carried`, made before the plan by boundCarriers), which every statement after it reads
+ * (step `bound`), so no other statement and no read-back evaluates it again over a snapshot of its own; one that at
+ * most one reader reads, in the state it is evaluated in, is a part of its query. No statement reads a carrier before
+ * its fill: a stratum's share whose key set reads the parameter, a node the write DAG shares with a later stratum's
+ * reader of it held at the keys every read of it gives (lower/shapes/share/keys.ts), as metis's proctoring stop reads
+ * the open sittings at its parameters and at the abandonment's `acting`, has its fill first among that stratum's steps
+ * instead, and every fill comes after the fills of the parameters its rows read (`fillAt`). No statement between such a
+ * fill and its own stratum writes a relation its query reads (`settledFills`), so its rows are the ones its part reads.
  *
  * Read-backs are placed by what they read (`placeReadBacks`): a read-back whose deltas one statement makes whole, and
  * whose state reads that statement and every later one leave alone, rides that statement, evaluated in it over its
@@ -1601,18 +1628,16 @@ const settledFills = (
 export const planWrite = (
 	frontend: WriteFrontend,
 	chosen: ChosenTargets,
+	carried: BoundCarriers,
 	evidence: PlanEvidence
 ): WritePlan => {
-	const supply = new CarrierSupply(evidence.carriers)
-	/** Each carried bound input's evaluation, in the state before its stratum (ir/write.ts BoundInput): its carrier made,
-	 * and filled first among its stratum's steps, which every statement after it reads in its place. */
-	const bound = frontend.ir.bound.map((input) => ({
-		input,
-		carrier: supply.next(
-			input.node.heading.map((c) => ({ name: c.name, type: c.type })),
-			nodeRows([input.node], `relation parameter ${input.param}`)
-		)
-	}))
+	const supply = CarrierSupply.following(
+		carried.declaring,
+		carried.inputs.map((b) => b.carrier)
+	)
+	/** Each carried bound input with its carrier, filled first among its stratum's steps, which every statement after it
+	 * reads in its place. */
+	const bound = carried.inputs
 	/** The strata's statements, the read-backs placed among them below. */
 	const strata: Array<PlanStep> = []
 	/** Each checked unit delete's described source with the carrier its precheck fills (WritePlan `sources`). */
@@ -1763,7 +1788,7 @@ export const planWrite = (
 		steps: Object.freeze(steps),
 		bound: new Map(bound.map(({ input, carrier }) => [input.param, carrier] as const)),
 		carriers: Object.freeze(supply.all()),
-		declaring: evidence.carriers,
+		declaring: carried.declaring,
 		made: placement.made,
 		carried: placement.carried,
 		sources

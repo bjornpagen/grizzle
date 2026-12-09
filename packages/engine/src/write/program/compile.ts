@@ -261,6 +261,7 @@ import {
 } from "#compiler/write/readback/lower.ts"
 import {
 	type ActionCheck,
+	boundCarriers,
 	type CarriedSide,
 	type PlannedCheck,
 	type PlannedRiding,
@@ -2224,10 +2225,13 @@ const compileAt = (
 	const templates = new DagTemplates("derivation")
 	/**
 	 * The carrier of each carried bound input, by its parameter, which every lowering below reads its InputSets through
-	 * (BoundCarrierOf): the plan's, which the plan's carriers' typing reads this lowering to make, so it is held here once
-	 * the plan is made, before any statement is lowered.
+	 * (BoundCarrierOf): the first of the program's carriers, made before the plan (write/schedule/plan.ts boundCarriers),
+	 * which fills each first among its stratum's steps.
 	 */
-	const bound = new Map<ParamId, BoundCarrier>()
+	const carried = boundCarriers(restated, { typing: sessionTyping(options.names) })
+	const bound: ReadonlyMap<ParamId, BoundCarrier> = new Map(
+		carried.inputs.map(({ input, carrier }) => [input.param, carrierRows(carrier)] as const)
+	)
 	const sharing = new StatementSharing(
 		new ShareIndex(restated.ir.dag, unnarrowed, templates, placed.facts),
 		optimizedDispatch(placed.facts, state).dispatch,
@@ -2255,7 +2259,7 @@ const compileAt = (
 			binding
 		})
 	}
-	const plan = planWrite(restated, chosenIn(chosen, frontend.restate), {
+	const plan = planWrite(restated, chosenIn(chosen, frontend.restate), carried, {
 		distinct: (node, relation) => distinctByEvidence(placed.facts, node, relation),
 		shares: (members, realizing) => {
 			const fixed = placed.facts.fixed
@@ -2278,12 +2282,8 @@ const compileAt = (
 				certifyRestriction(placed.facts, planned)
 			}
 			return shares
-		},
-		carriers: { typing: sessionTyping(options.names) }
+		}
 	})
-	for (const [param, carrier] of plan.bound) {
-		bound.set(param, carrierRows(carrier))
-	}
 	const {
 		artifact: optimized,
 		families,

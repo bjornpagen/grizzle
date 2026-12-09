@@ -198,6 +198,16 @@ export class CarrierSupply {
 		this.#declaring = declaring
 	}
 
+	/** A supply of carriers declared by `declaring` whose first carriers are `drawn`, drawn by a supply of the same
+	 * declaring before it (write/schedule/plan.ts boundCarriers), so its own carriers' ordinals follow theirs. */
+	static following(declaring: CarrierDeclaring, drawn: ReadonlyArray<WriteCarrier>): CarrierSupply {
+		const supply = new CarrierSupply(declaring)
+		for (const carrier of drawn) {
+			supply.#all.push(carrier)
+		}
+		return supply
+	}
+
 	/** A carrier of `heading`, of any width, holding `rows`, bounded at the loosest of their ranks (`CarrierBound`). */
 	next(heading: Heading, rows: CarriedRows): WriteCarrier {
 		const ordinal = this.#all.length + 1
