@@ -20,7 +20,6 @@ import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import { f, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
@@ -164,6 +163,29 @@ const extendedKey = (prefix: string, c: Command): string =>
 const longestProgram = 6
 
 /**
+ * The CPU the prefixes' open may spend (`draftsByPrefix`): it drafts every prefix of the box's programs, alone in the
+ * unit tier in costing more than a fixture's (test/support/budgets.ts fixtureNeedBudget), so it is held here, where
+ * cutting its open is this module's work, never a share of the tier's.
+ *
+ * @limitKind measured
+ * @owner test/unit/deploy/attnums.fixtures.ts (`draftsByPrefix`)
+ * @unit milliseconds of CPU as the runner's meter reads it (live.ts processWorkNow): the worker's, its descendants' and
+ *   its backends'
+ * @scope the one open of `draftsByPrefix` on one worker
+ * @evidence the readyings of attnums' property in three whole-run reports (~/.cache/toolchain-test/runs/
+ *   1292640409-698583.json, 1603519895-1219167.json and 2056032358-2130748.json, rows' readyingCpu less their imports),
+ *   each its one need's open and the property's readying beside it, so an upper bound of the open, and one run of it
+ *   beside the tier's heaviest (481045844-2158175.json)
+ * @observed 2026-12-07 to 2026-12-08 (the run reports), 2026-12-09 (the run)
+ * @environment metis-box, Ubuntu 26.04 on arm64 in AWS, 64 logical CPUs, shared by many lanes at once
+ * @workload the property's readying, once a run
+ * @result 3.93 s, 3.72 s and 8.87 s (the last under S-LOWER's load); 6.19 s (the run)
+ * @decision 17.75 s: twice the largest a report read (8.87 s). An open past it has regressed
+ * @revalidate a box of more programs, another machine, a Node upgrade, a change of the runner's meter
+ */
+const draftsBudget = 17_750
+
+/**
  * Every migration the box drafts, by the key of the prefix of applied commands that reaches it (extendedKey): the table's creation,
  * then each command that applies after each prefix, through every program of up to six commands. Programs and limits
  * share their prefixes, so the box's 5,460 cases draft the same prefixes again and again; built once, when a worker
@@ -172,7 +194,7 @@ const longestProgram = 6
  */
 export const draftsByPrefix: Need<ReadonlyMap<string, Drafted>> = {
 	key: "test/unit/deploy/attnums.fixtures.ts draftsByPrefix",
-	budget: fixtureNeedBudget,
+	budget: draftsBudget,
 	runNeeds: [],
 	open: Effect.sync(() => {
 		const created: Drafted = {
