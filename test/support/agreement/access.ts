@@ -81,12 +81,15 @@ import {
  *   typechecks exactly when no role of the login declares a context, and with verify its layer provides exactly the
  *   DbLayer of each of the login's roles, failing with OpenError;
  * - a program over a role matching a drawn context, a member of a workload over the role as a query or as a ChangeSet's
- *   read-back, typechecks exactly when the engine compiles it for the role;
+ *   read-back, typechecks exactly when the engine compiles it for the role, and so does one whose rule a branch chose,
+ *   the rule matching the context or one matching none, which reads the context whichever branch ran;
  * - a program over a role matching the closed relation beside the role's Account, whose rows every role reads though no
  *   role holds it as an entry, typechecks exactly when the engine compiles it for the role;
  * - a program over a role of Reports outside the login, holding Account whole or not and Task whole, as a query entry or
  *   not, matching a derived relation of Reports, which no role holds, typechecks exactly when the engine compiles it for
- *   the role: the role reads the derived relation through the relations its definition reads, each of which it holds;
+ *   the role: the role reads the derived relation through the relations its definition reads, each of which it holds,
+ *   and so does one whose rule a branch chose, the rule matching the derived relation or one matching contexts alone,
+ *   which reads the derived relation whichever branch ran;
  * - a role outside the login, its Task entry at a drawn place and its declared contexts a drawn subset of Org and
  *   Session, which may leave out a context its entry reads, typechecks exactly when role(...) builds it, refused
  *   exactly where the entry matches a context it does not declare (RoleRefused entryContext);
@@ -140,11 +143,21 @@ const derivedNames = ["AccountNames"] as const
 
 /**
  * The derived relations of Reports a role reads through their definitions, each by the name the program imports it
- * under, with the fields its program matches and finds: AccountNames reads Account, and AccountTasks reads Task.
+ * under, with the fields its program matches and finds: AccountNames reads Account, and AccountTasks reads Task. Each
+ * holds the rule over contexts alone a branched program's other branch chooses, binding the same fields and reading no
+ * relation.
  */
 const derivedReads = {
-	AccountNames: { value: AccountNames, fields: ["id", "name"] },
-	AccountTasks: { value: AccountTasks, fields: ["id", "account"] }
+	AccountNames: {
+		value: AccountNames,
+		fields: ["id", "name"],
+		contexts: "r.match(Org, { id }).match(Session, { sub: name })"
+	},
+	AccountTasks: {
+		value: AccountTasks,
+		fields: ["id", "account"],
+		contexts: "r.match(Org, { id }).match(Org, { id: account })"
+	}
 } as const
 type DerivedRead = keyof typeof derivedReads
 const derivedReadNames = [
@@ -338,13 +351,21 @@ interface DerivedSpec {
 	readonly account: boolean
 	readonly task: DerivedTask
 	readonly reads: DerivedRead
+	/** Whether a branch chooses the program's rule, the one matching the derived relation or one over contexts. */
+	readonly branched: boolean
 }
 
 interface AccessSpec {
 	readonly level: "Work" | "Reports"
 	readonly roles: Arr.NonEmptyReadonlyArray<RoleSpec>
 	/** The role a program runs on, the context it matches and how it runs. */
-	readonly program: { readonly role: number; readonly context: ContextName; readonly entry: Entry }
+	readonly program: {
+		readonly role: number
+		readonly context: ContextName
+		readonly entry: Entry
+		/** Whether a branch chooses the program's rule, between the one matching the context and one matching none. */
+		readonly branched: boolean
+	}
 	/** What a further Db.open is given, of its first role. */
 	readonly opener: Opener
 	/** What Db.open of its first role is given as options. */
@@ -381,6 +402,7 @@ type AccessNote =
 	| `full matches a context ${"admitted" | "refused"}`
 	| `stray ${"admitted" | "refused"}`
 	| `derived ${DerivedRead} ${"admitted" | "refused"}`
+	| `branched ${"program" | "derived"} ${"admitted" | "refused"}`
 	| "declared beyond its relations"
 	| `${SchemaTaker} over a ${BaseKind} ${"admitted" | "refused"}`
 	| `law ${"kept" | "dropped"}`
@@ -458,7 +480,8 @@ const specOf =
 			program: {
 				role: source.draw(int(0, count - 1)),
 				context: source.draw(element(contextNames)),
-				entry: source.draw(element(entries))
+				entry: source.draw(element(entries)),
+				branched: coin(source, 2)
 			},
 			opener: source.draw(element(openers)),
 			options: source.draw(element(optionForms)),
@@ -481,7 +504,8 @@ const specOf =
 			derived: {
 				account: coin(source, 2),
 				task: source.draw(element(derivedTasks)),
-				reads: source.draw(element(derivedReadNames))
+				reads: source.draw(element(derivedReadNames)),
+				branched: coin(source, 2)
 			}
 		}
 	}
@@ -892,6 +916,12 @@ const casesOf =
 		}
 		notes.add(`stray ${verdict.stray ? "admitted" : "refused"}`)
 		notes.add(`derived ${spec.derived.reads} ${verdict.derived ? "admitted" : "refused"}`)
+		if (spec.derived.branched) {
+			notes.add(`branched derived ${verdict.derived ? "admitted" : "refused"}`)
+		}
+		if (spec.program.branched) {
+			notes.add(`branched program ${verdict.program ? "admitted" : "refused"}`)
+		}
 		for (const [r, kept] of Arr.zip(spec.roles, verdict.kept)) {
 			if (Arr.isReadonlyArrayNonEmpty(kept)) {
 				notes.add("law kept")
@@ -982,9 +1012,22 @@ const strayLines = (stray: StraySpec, admitted: boolean, i: number): ReadonlyArr
 	`export const D${i} = role(Work, "d${i}", { Tier: Tier, Account: Account, Task: ${taskEntry[stray.place][0]} }, { ${contextsSource(stray.contexts)} })`
 ]
 
-/** The program over a role matching a context, in the program. */
-const programSource = (roleId: string, context: ContextName, i: number): string =>
-	`export const p${i} = query(${roleId}).rule((r) => { const { id, name } = v(${roleId}.relations.Account, "account"); return r.match(${roleId}.relations.Account, { id, name })${context === "Org" ? ".match(Org, { id })" : ".match(Session, { sub: name })"}.find({ id }) })`
+/**
+ * The program over a role matching a context, in the program. A branched one's rule is chosen by a test the checker
+ * cannot decide, `i >= 0`, between the rule matching the context, which runs, and the rule matching none: its type reads
+ * the context either way.
+ */
+const programSource = (
+	roleId: string,
+	context: ContextName,
+	branched: boolean,
+	i: number
+): string => {
+	const account = `r.match(${roleId}.relations.Account, { id, name })`
+	const matched = `${account}${context === "Org" ? ".match(Org, { id })" : ".match(Session, { sub: name })"}`
+	const rule = branched ? `(${i} >= 0 ? ${matched} : ${account})` : matched
+	return `export const p${i} = query(${roleId}).rule((r) => { const { id, name } = v(${roleId}.relations.Account, "account"); return ${rule}.find({ id }) })`
+}
 
 /**
  * The program over a role matching the closed relation beside the role's Account, in the program. Every role reads its
@@ -1000,8 +1043,9 @@ const closedLines = (roleId: string, admitted: boolean, i: number): ReadonlyArra
 }
 
 /**
- * The derived probe's role and the program over it matching the drawn derived relation, in the program: under its
- * directive where the engine refuses it.
+ * The derived probe's role and the program over it matching the drawn derived relation, in the program: a branched
+ * one's rule is chosen as a branched program's is (programSource), between the rule matching the derived relation and
+ * the one over contexts alone; under its directive where the engine refuses it.
  */
 const derivedLines = (d: DerivedSpec, admitted: boolean, i: number): ReadonlyArray<string> => {
 	const entries = [
@@ -1010,10 +1054,12 @@ const derivedLines = (d: DerivedSpec, admitted: boolean, i: number): ReadonlyArr
 		...(d.task === "whole" ? ["Task"] : d.task === "plain" ? ["Task: taskPlain"] : [])
 	]
 	const fields = Arr.join(derivedReads[d.reads].fields, ", ")
+	const matched = `r.match(${d.reads}, { ${fields} })`
+	const rule = d.branched ? `(${i} >= 0 ? ${matched} : ${derivedReads[d.reads].contexts})` : matched
 	return [
 		`export const G${i} = role(Reports, "g${i}", { ${Arr.join(entries, ", ")} })`,
 		...(admitted ? [] : [`// @ts-expect-error -- refusal: ${derivedRefusal}`]),
-		`export const g${i} = query(G${i}).rule((r) => { const { ${fields} } = v(${d.reads}, "derived"); return r.match(${d.reads}, { ${fields} }).find({ ${fields} }) })`
+		`export const g${i} = query(G${i}).rule((r) => { const { ${fields} } = v(${d.reads}, "derived"); return ${rule}.find({ ${fields} }) })`
 	]
 }
 
@@ -1182,7 +1228,7 @@ const blockOf = (c: AccessCase, i: number): ReadonlyArray<string> => {
 		`export const u${i} = Db.open(S${i}.roles.${spec.roles[0].name}${optionValues[spec.options].source})`,
 		...(verdict.base ? [] : [levelDirective]),
 		`export const b${i} = workload(${defined(roleIds[spec.base.role], "the base program's role")}, { p: ${spec.base.program} })`,
-		programSource(programRole, spec.program.context, i),
+		programSource(programRole, spec.program.context, spec.program.branched, i),
 		...(verdict.program ? [] : [`// @ts-expect-error -- refusal: ${contextRefusal}`]),
 		`export const x${i} = workload(${programRole}, { p: ${served} })`,
 		...closedLines(programRole, verdict.closed, i),
@@ -1230,6 +1276,10 @@ export const accessRequired: Situations<AccessNote> = [
 		`derived ${name} admitted`,
 		`derived ${name} refused`
 	]),
+	"branched program admitted",
+	"branched program refused",
+	"branched derived admitted",
+	"branched derived refused",
 	"declared beyond its relations",
 	...Arr.map(fullWriteKinds, (kind): AccessNote => `full write ${kind}`),
 	"full write repeated",

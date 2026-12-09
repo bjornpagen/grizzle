@@ -73,7 +73,7 @@ export interface CallSource<out Head, out SP, out Hc, out Rd, out N extends Call
 		| {
 				readonly heading: Head
 				readonly sourceParams: SP
-				readonly readsContexts: (read: never) => void
+				readonly readsContexts: () => never
 				readonly reads: Rd
 				readonly evidence: CallEvidence<N>
 		  }

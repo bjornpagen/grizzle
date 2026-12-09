@@ -402,11 +402,11 @@ type SourceContexts<R> = R extends AnyContext ? NameOf<R> : ContextsOf<R>
 /** The contexts a list of predicates reads: the negated contexts in any of them. */
 type PredicateContexts<Ps> = Ps extends ReadonlyArray<infer X> ? ContextsOf<X> : never
 /**
- * A predicate's contexts, the contexts a relational negation in it reads, a phantom carried contravariantly as a
- * query's are (query.ts ContextsOf).
+ * A predicate's contexts, the contexts a relational negation in it reads, a phantom carried covariantly as a query's
+ * are (query.ts ContextsOf).
  */
-interface ReadsContexts<in Cx> extends Built {
-	readonly [phantom]?: { readonly readsContexts: (read: Cx) => void } | undefined
+interface ReadsContexts<out Cx> extends Built {
+	readonly [phantom]?: { readonly readsContexts: () => Cx } | undefined
 }
 /** The relations a list of predicates reads: the negated relations in any of them. */
 type PredicateRelations<Ps> = Ps extends ReadonlyArray<infer X> ? ReadRelationsOf<X> : never
@@ -570,16 +570,16 @@ type MinMaxSql = NumericSql | "bool" | "text" | "code"
 
 /**
  * How one rule's type relates to another's, its members being functions over the rule they are called on (Rule): its
- * schema invariantly, its parameters and the relations it reads covariantly and the contexts it reads contravariantly,
- * as a query's, so a rule of several types, one a branch chose, reads every relation any of them reads, and a fold over
- * matches keeps one accumulator typed as reading every relation they read. Its sole-match state and facts are what
+ * schema invariantly, its parameters and the contexts and relations it reads covariantly, as a query's, so a rule of
+ * several types, one a branch chose, reads every context and relation any of them reads, and a fold over matches keeps
+ * one accumulator typed as reading every context and relation they read. Its sole-match state and facts are what
  * find reads, never a reason one rule is not another, so a rule a filter narrowed is still the rule it was (a fold over
  * filters keeps one accumulator): they stand where every pair of them is never (`reads`).
  */
 interface RulePhantom<S, Params, Sole, Facts, Cx, Rl> {
 	readonly schema: Invariant<S>
 	readonly params: Params
-	readonly readsContexts: (read: Cx) => void
+	readonly readsContexts: () => Cx
 	readonly readsRelations: () => Rl
 	readonly reads?: Extract<readonly [Sole, Facts], never>
 }

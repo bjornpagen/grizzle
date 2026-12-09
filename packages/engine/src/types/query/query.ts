@@ -97,9 +97,10 @@ import type { ApproximateNearestSpec } from "#compiler/types/vector/vector.ts"
  *   attachment mints its parent variables over. A find's is its head; a union's the arms' (UnionHeading); a recursive
  *   definition's its row.
  * - Cx is the union of the names of the contexts the query reads, at any depth of its rules, negations, imports,
- *   interiors and attachments: never for a query that reads none. It is carried contravariantly (`readsContexts`), so a
- *   query that reads contexts is still a query to every consumer that names no Cx; a role reads it off its query entries
- *   (types/schema/world.ts), and a derived definition must read none.
+ *   interiors and attachments: never for a query that reads none. It is carried covariantly (`readsContexts`), so a
+ *   value of several such types, a rule a branch chose or the finds a callback's branches return, reads every context
+ *   any of them reads, and a query whose type names no Cx reads none, which a query reading a context is not; a role
+ *   reads it off its query entries (types/schema/world.ts), and a derived definition must read none.
  * - At is the query's attachments by name, its phantom `attached`: each the delivery its author stated, its child's
  *   heading of carriers and the child's own attachments (Attachment), which the relations holding the query's records
  *   are typed by (types/schema/records.ts). Head keeps only each child's decoded records, never their carriers. A query
@@ -287,7 +288,7 @@ interface ChildBundle<S> extends ChildReads {
 interface ChildReads {
 	readonly evidence: Evidence
 	readonly params: unknown
-	readonly readsContexts: (read: never) => void
+	readonly readsContexts: () => unknown
 	readonly readsRelations: () => unknown
 	readonly attached: unknown
 }
@@ -339,7 +340,7 @@ type ChildCarriers<C> = C extends unknown
  * `any` does. An alias of its own: a type the checker resolves within a test of a child's keys would carry the child,
  * and instantiate it whole.
  */
-type ContextsRead<F> = F extends (read: infer X) => void ? (unknown extends X ? never : X) : never
+type ContextsRead<F> = F extends () => infer X ? (unknown extends X ? never : X) : never
 /** The relations a phantom's `readsRelations` member reads, as ContextsRead reads its contexts. */
 export type RelationsRead<F> = F extends () => infer X ? (unknown extends X ? never : X) : never
 
@@ -610,8 +611,8 @@ type StandsAt<X, F> =
 
 /**
  * The phantoms of a query: its heading as a source, its schema invariantly, its evidence, its parameters, read and
- * carried invariantly, the contexts it reads, contravariantly, the relations it reads, covariantly, its arms' carriers
- * (Query's Arms) and its attachments.
+ * carried invariantly, the contexts and the relations it reads, covariantly, its arms' carriers (Query's Arms) and its
+ * attachments.
  */
 interface QueryPhantom<S, Head, Ev, P, Cx, Arms, At, Rl> {
 	readonly heading: Head
@@ -620,7 +621,7 @@ interface QueryPhantom<S, Head, Ev, P, Cx, Arms, At, Rl> {
 	readonly evidence: Ev
 	readonly params: P
 	readonly paramsInvariant: Invariant<P>
-	readonly readsContexts: (read: Cx) => void
+	readonly readsContexts: () => Cx
 	readonly readsRelations: () => Rl
 	readonly arms: Arms
 	readonly attached: At
@@ -1021,7 +1022,7 @@ export interface BoundSource<S, Head, SP, Hc, Cx, Ev, Rd, Rl = string> extends B
 				readonly heading: Head
 				readonly sourceParams: SP
 				readonly schema: Invariant<S>
-				readonly readsContexts: (read: Cx) => void
+				readonly readsContexts: () => Cx
 				readonly readsRelations: () => Rl
 				readonly evidence: Ev
 				readonly reads: Rd
@@ -1039,7 +1040,7 @@ export interface InteriorSource<S, Head, SP, Hc, Cx, Ev, Rl = string> extends Bu
 				readonly heading: Head
 				readonly sourceParams: SP
 				readonly schema: Invariant<S>
-				readonly readsContexts: (read: Cx) => void
+				readonly readsContexts: () => Cx
 				readonly readsRelations: () => Rl
 				readonly evidence: Ev
 				readonly reads: never
@@ -1275,7 +1276,7 @@ export interface Finished<
 			readonly schema: Invariant<S>
 			readonly evidence: Ev
 			readonly params: P
-			readonly readsContexts: (read: Cx) => void
+			readonly readsContexts: () => Cx
 			readonly readsRelations: () => Rl
 			readonly attached: At
 		}>,
@@ -1324,7 +1325,7 @@ export interface Ordered<
 			readonly params: P
 			readonly paramsInvariant: Invariant<P>
 			readonly schema: Invariant<S>
-			readonly readsContexts: (read: Cx) => void
+			readonly readsContexts: () => Cx
 			readonly readsRelations: () => Rl
 			readonly arms: Arms
 			readonly attached: At
@@ -1424,8 +1425,8 @@ export type EvidenceOfQuery<Q> =
 
 /**
  * The contexts a program reads, at any depth of its rules, imports and attachments: a phantom its rules collect from
- * the contexts they match, carried contravariantly (`readsContexts`) so that a query reading contexts is still a query to
- * every consumer that names none. Each program of a union, and each shape of a phantom that is a union of shapes, reads
+ * the contexts they match, carried covariantly (`readsContexts`), so a value of several programs' types reads every
+ * context any of them reads. Each program of a union, and each shape of a phantom that is a union of shapes, reads
  * its own; a value with no phantom, and one typed `any` (ContextsRead), read none. The phantom is read by key, never by
  * a test of the program (ChildContexts): a query holds its schema, and a conditional the checker resolves instantiates
  * its operands whole, every relation of the schema with them, once for each program it tests. A value without the key

@@ -98,6 +98,20 @@ export const access = agreement(
 				why: "a rule records no relation it matches by name among those it reads, so a definition reading only relations is read through every role: a program over a role lacking the relation the definition matches, which the engine refuses (OutsideRole), typechecks."
 			},
 			{
+				file: "packages/engine/src/types/query/rule.ts",
+				original: "\treadonly params: Params\n\treadonly readsContexts: () => Cx\n",
+				replacement: "\treadonly params: Params\n\treadonly readsContexts: (read: Cx) => void\n",
+				why: "a rule's contexts are carried contravariantly, so a rule a branch chose, one matching a context and one matching none, reads none: a program over a role whose rule a branch chose, matching a context the role does not declare, which the engine refuses (OutsideRole), typechecks."
+			},
+			{
+				file: "packages/engine/src/types/query/rule.ts",
+				original:
+					"\treadonly readsRelations: () => Rl\n\treadonly reads?: Extract<readonly [Sole, Facts], never>\n",
+				replacement:
+					"\treadonly readsRelations: (read: Rl) => void\n\treadonly reads?: Extract<readonly [Sole, Facts], never>\n",
+				why: "a rule's relations are carried contravariantly, so a rule a branch chose, one matching a derived relation and one matching contexts alone, reads no relation: a program over a role whose rule a branch chose, matching a derived relation whose definition reads a relation the role lacks, which the engine refuses (OutsideRole), typechecks."
+			},
+			{
 				file: "packages/grizzle/src/adapter/types/layer.ts",
 				original:
 					"\t/** No password: a socket connection that states one does not compile, and the parse refuses it. */\n\treadonly password?: never\n",
