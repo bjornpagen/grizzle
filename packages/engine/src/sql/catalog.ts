@@ -6,6 +6,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { sha256Hex } from "#compiler/core/sha256.ts"
+import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import type {
 	CatalogTypeName,
@@ -17,7 +18,14 @@ import type {
 	PlStatement,
 	Select
 } from "#compiler/sql/ast.ts"
-import { call as valueCall, lit, provedSelect, target, types } from "#compiler/sql/build.ts"
+import {
+	call as valueCall,
+	lit,
+	not as valueNot,
+	provedSelect,
+	target,
+	types
+} from "#compiler/sql/build.ts"
 
 /**
  * The catalog-read AST: the SQL grizzle's shell sends to read PostgreSQL's catalog (admission, drift, the ledger's
@@ -908,6 +916,12 @@ export const advisoryKey = (lock: AdvisoryLock): bigint =>
 export type ReplicationGrant = "attribute" | "rdsReplication"
 
 /**
+ * What the migration identity may give the decoder login, as its survey reads its own privileges: a ReplicationGrant,
+ * the REPLICATION attribute where it may give that, or `neither`.
+ */
+export type ReplicationGiven = ReplicationGrant | "neither"
+
+/**
  * Whether the role of the pg_roles row `role` holds the replication right (ReplicationGrant): the REPLICATION attribute,
  * or a membership in rds_replication, read through pg_auth_members `m` and the granted role's pg_roles row `g`. The one
  * reading of the right, which a role's admission (adapter/admission/roles.ts) and the migration's check that the
@@ -937,28 +951,76 @@ const replicationStatement: { readonly [G in ReplicationGrant]: string } = {
 	rdsReplication: "GRANT rds_replication TO %I WITH INHERIT TRUE, SET FALSE"
 }
 
+/** The variable the replication right's block reads whether the decoder login holds it into. */
+const heldVariable = "held"
+
+/**
+ * What the replication right's block runs where the decoder login holds no right: the statement `given` gives it by,
+ * the role quoted as an identifier by format, or, where the migration identity may give neither, the refusal, 42501.
+ */
+const replicationGiving = (role: string, given: ReplicationGiven): DoStatement =>
+	given === "neither"
+		? {
+				kind: "raise",
+				message:
+					"the decoder login holds no replication right, and the migration identity may give it neither",
+				using: [{ option: "ERRCODE", value: lit.text(sqlstates.insufficientPrivilege, types.text) }]
+			}
+		: {
+				kind: "execute",
+				command: {
+					kind: "formatted",
+					text: valueCall("format", [
+						lit.text(replicationStatement[given], types.text),
+						lit.text(role, types.text)
+					])
+				},
+				into: undefined,
+				using: []
+			}
+
 /**
  * The DO block that gives the decoder login `role`, named as its installation's role space names it, its replication
- * right by `grant` (ReplicationGrant): one EXECUTE of the statement, the role quoted as an identifier by format.
+ * right where it holds none (holdsReplicationRight), read as the block runs, once every file of its migration
+ * committed, so a decoder login a folder of the same apply dropped and made again is read as it stands then: what
+ * `given` gives (replicationGiving), nothing where the right is held.
  */
-export const replicationRightBlock = (role: string, grant: ReplicationGrant): DoBlock => ({
-	kind: "do",
-	declare: [],
-	body: [
-		{
-			kind: "execute",
-			command: {
-				kind: "formatted",
-				text: valueCall("format", [
-					lit.text(replicationStatement[grant], types.text),
-					lit.text(role, types.text)
-				])
+export const replicationRightBlock = (role: string, given: ReplicationGiven): DoBlock => {
+	const r = from("pg_roles", "r")
+	return {
+		kind: "do",
+		declare: [{ name: heldVariable, type: types.boolean }],
+		body: [
+			{
+				kind: "selectInto",
+				query: catalogCore(
+					[
+						exists(
+							query(
+								[bool(true)],
+								[r.item],
+								and([eq(r.col("rolname"), literal(role, "name")), holdsReplicationRight(r)])
+							)
+						)
+					],
+					[],
+					undefined
+				),
+				into: [heldVariable]
 			},
-			into: undefined,
-			using: []
-		}
-	]
-})
+			{
+				kind: "if",
+				branches: [
+					{
+						condition: valueNot({ kind: "plVar", name: heldVariable }),
+						body: [replicationGiving(role, given)]
+					}
+				],
+				else: []
+			}
+		]
+	}
+}
 
 /** How an immutability guard fires, by what it fires on: its timing and events, and its level. */
 const guardFirings: {

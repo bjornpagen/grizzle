@@ -91,9 +91,7 @@ import {
 	grantReplicationRight,
 	liveSourceRefusal,
 	membershipGrantColumn,
-	type ReplicationGrants,
-	replicationHeldQuery,
-	type SurveyedDecoder,
+	replicationGivenOf,
 	type WalLevel,
 	walLevelColumn,
 	walLevelOf
@@ -272,7 +270,7 @@ const roleName = ([name]: ReadonlyArray<string>): string | undefined => name
 /**
  * The session's role, the server's max_stack_depth in kilobytes (admission/expectation.ts stackDepthColumn), its block
  * size in bytes (blockSizeColumn) and its wal_level (live.ts walLevelOf), whether its backend loaded pg_plan_advice
- * (adviceLoadedColumn), and what the session's role may give a decoder login (live.ts ReplicationGrants).
+ * (adviceLoadedColumn), and what the session's role may give a decoder login (live.ts replicationGivenOf).
  */
 interface SessionRow {
 	readonly user: string
@@ -280,7 +278,7 @@ interface SessionRow {
 	readonly blockSize: string
 	readonly adviceLoaded: boolean
 	readonly walLevel: WalLevel
-	readonly grants: ReplicationGrants
+	readonly given: C.ReplicationGiven
 	/** The six settings that size the server's lock table (locks.ts), which the apply's largest transaction must fit. */
 	readonly lockTable: LockTableSettings
 }
@@ -348,7 +346,7 @@ const sessionRead: CatalogQuery<SessionRow> = {
 					blockSize: pageBytes,
 					adviceLoaded,
 					walLevel,
-					grants: { attribute: attributeGranted, membership: membershipGranted },
+					given: replicationGivenOf(attributeGranted, membershipGranted),
 					lockTable
 				}
 	}
@@ -465,16 +463,14 @@ const installedRechecks: CatalogQuery<ObjectName> = (() => {
 
 /**
  * A schema planned from the survey's answers: its target as parsed before any session opened (Checked), the drift check
- * and the proofs it records read from that one value; its plan; whether its ledger existed; its decoder login as read.
- * A list of plans surveyAll answers fits the server's lock table (lockTableHolds).
+ * and the proofs it records read from that one value; its plan; and whether its ledger existed. A list of plans
+ * surveyAll answers fits the server's lock table (lockTableHolds).
  */
 interface Planned {
 	readonly checked: Checked
 	readonly plan: ApplyPlan
 	/** Whether the ledger existed when the apply read it, under its apply lock. */
 	readonly ledger: LedgerTable
-	/** The decoder login of the schema's live source, as the survey read it. */
-	readonly decoder: SurveyedDecoder
 }
 
 /**
@@ -537,24 +533,20 @@ const checkTargets = (
 
 /**
  * The survey step's reads of one schema, apart and in the order it sends them (see the header): its owner, its apply
- * lock, whether its ledger exists (ledger.ts ledgerExistsRead), and, last and only where its snapshot installs a live
- * source, whether its decoder login holds the replication right. Each read's answer is at its position in this list,
- * counted from the schema's first answer. A ledger's rows are read in the step after, where it exists (surveyAll).
+ * lock and whether its ledger exists (ledger.ts ledgerExistsRead). Each read's answer is at its position in this list,
+ * counted from the schema's first answer, every schema sending each. A ledger's rows are read in the step after, where
+ * it exists (surveyAll).
  */
-const schemaReadOrder = ["owner", "lock", "ledger", "decoder"] as const
+const schemaReadOrder = ["owner", "lock", "ledger"] as const
 type SchemaRead = (typeof schemaReadOrder)[number]
 
-/** The statements of a schema's survey reads, in schemaReadOrder, its decoder login's where it has one. */
+/** The statements of a schema's survey reads, in schemaReadOrder. */
 const schemaReads = (checked: Checked): ReadonlyArray<BatchStatement> => {
 	const schema = checked.schema
-	const decoder = checked.decoder
 	return [
 		oneShotStatement(schemaOwner.sql, [textParam(schema)]),
 		oneShotStatement(checked.lock.take.sql, []),
-		ledgerExistsRead(schema),
-		...(decoder === undefined
-			? []
-			: [oneShotStatement(replicationHeldQuery.sql, [textParam(decoder)])])
+		ledgerExistsRead(schema)
 	]
 }
 
@@ -643,29 +635,13 @@ const surveySchema = (
 		)
 	})
 
-/** One schema's plan from its ledger as the survey read it, and its decoder login from its answers, from `at` on. */
-const planSchema = (
-	checked: Checked,
-	answers: ReadonlyArray<ApartAnswer>,
-	at: number,
-	read: LedgerRead
-): Result.Result<Planned, MigrateError> =>
-	Result.gen(function* () {
-		const plan = yield* planApply(checked, ledgerStateOf(checked.schema, read))
-		const role = checked.decoder
-		const decoder: SurveyedDecoder =
-			role === undefined
-				? { kind: "none" }
-				: {
-						kind: "login",
-						role,
-						held: yield* Result.mapError(
-							apartRow(replicationHeldQuery, readAnswer(answers, at, "decoder")),
-							(failure) => stopped(new RoleUnread({ failure }))
-						)
-					}
-		return { checked, plan, ledger: read.kind, decoder }
-	})
+/** One schema's plan from its ledger as the survey read it. */
+const planSchema = (checked: Checked, read: LedgerRead): Result.Result<Planned, MigrateError> =>
+	Result.map(planApply(checked, ledgerStateOf(checked.schema, read)), (plan) => ({
+		checked,
+		plan,
+		ledger: read.kind
+	}))
 
 /**
  * The survey step (see the header): every schema's reads in one flight, every apply lock it took released when the
@@ -678,7 +654,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 	session: MigrationSession,
 	checked: ReadonlyArray<Checked>
 ): Effect.fn.Return<
-	{ readonly planned: ReadonlyArray<Planned>; readonly grants: ReplicationGrants },
+	{ readonly planned: ReadonlyArray<Planned>; readonly given: C.ReplicationGiven },
 	MigrateError,
 	Scope.Scope
 > {
@@ -698,7 +674,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 		(failure) => stopped(new SurveyFailed({ failure }))
 	)
 	/** The session's role and the server's setting concern no schema. */
-	const { user, stackDepth, blockSize, adviceLoaded, walLevel, grants, lockTable } =
+	const { user, stackDepth, blockSize, adviceLoaded, walLevel, given, lockTable } =
 		yield* Effect.fromResult(
 			Result.mapError(apartRow(sessionRead, sentAnswer(answers, 0)), (failure) =>
 				stopped(new RoleUnread({ failure }))
@@ -752,18 +728,18 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 	const planned: Array<Planned> = []
 	/** The position of the next installed ledger's rows among the rows step's answers. */
 	let next = 0
-	for (const [c, at, ledger] of surveyed) {
+	for (const [c, , ledger] of surveyed) {
 		const read: LedgerRead =
 			ledger === "absent"
 				? { kind: "absent" }
 				: yield* Effect.fromResult(
 						Result.mapError(installedLedger(c.schema, sentAnswer(rows, next++)), stopped)
 					)
-		const schemaPlan = yield* Effect.fromResult(planSchema(c, answers, at, read))
+		const schemaPlan = yield* Effect.fromResult(planSchema(c, read))
 		planned.push(schemaPlan)
 	}
 	yield* lockTableHolds(planned, lockTable)
-	return { planned, grants }
+	return { planned, given }
 })
 
 /** An apply's transaction by the locks it holds, as its folders state them (LockedTransaction). */
@@ -1579,14 +1555,14 @@ const applyChecked = Effect.fn("applyChecked")(function* (
 	session: MigrationSession,
 	checked: ReadonlyArray<Checked>
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError, Scope.Scope> {
-	const { planned, grants } = yield* surveyAll(session, checked)
+	const { planned, given } = yield* surveyAll(session, checked)
 	const reports: Array<SchemaApplyReport> = []
 	for (const p of planned) {
 		const report = yield* runPlan(session, p)
 		reports.push(report)
 	}
 	for (const p of planned) {
-		yield* grantReplicationRight(session, p.checked.schema, p.decoder, grants)
+		yield* grantReplicationRight(session, p.checked.schema, p.checked.decoder, given)
 	}
 	for (const p of planned) {
 		const verdict = yield* checkDrift(session, p.checked)

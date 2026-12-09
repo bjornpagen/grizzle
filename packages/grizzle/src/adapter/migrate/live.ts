@@ -7,7 +7,6 @@ import {
 } from "#adapter/migrate/errors.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
-import { booleanCell, type CatalogQuery } from "#adapter/wire/statement.ts"
 import { C, decoderLoginOf, emitCatalog, roleInSpace } from "#compiler/plan/migrate.ts"
 import type { RoleSpace } from "#compiler/plan/migration.ts"
 import type { DeploySnapshot } from "#compiler/plan/serve.ts"
@@ -18,8 +17,10 @@ import type { DeploySnapshot } from "#compiler/plan/serve.ts"
  * of its folders runs (walLevelColumn, read by the survey, and liveSourceRefusal), and its decoder login holds the
  * replication right once its files commit
  * (grantReplicationRight), which no drafted file can give: the REPLICATION attribute and Amazon RDS's rds_replication
- * are two grants, and which one the migration identity may give only the server knows. The survey reads both, so a
- * migration of an installation whose decoder holds its right sends nothing more. The decoder login is the one the
+ * are two grants, and which one the migration identity may give only the server knows. The survey reads which one it may
+ * give (ReplicationGiven); whether the decoder login holds the right is read once the files committed, by the one
+ * statement that gives it where it holds none, since a folder that removes the live source drops the login and a later
+ * one makes it again by the same name, without the right. The decoder login is the one the
  * snapshot's folders create, by the name the snapshot gives it (decoderLoginOf), whichever grizzle drafted them,
  * never the name the naming door mints now.
  */
@@ -36,14 +37,6 @@ export const decoderRole = (snapshot: DeploySnapshot, roles: RoleSpace): string 
 	const named = roleInSpace(roles, decoder)
 	return named.ok ? named.value : named.error.role
 }
-
-/**
- * A schema's decoder login as the survey read it: none where its snapshot installs no live source; else its role
- * (decoderRole) and whether it held the replication right.
- */
-export type SurveyedDecoder =
-	| { readonly kind: "none" }
-	| { readonly kind: "login"; readonly role: string; readonly held: boolean }
 
 /** The server's wal_level, as the survey reads it beside the session's role. */
 export const walLevelColumn: C.CatalogExpr = C.catalogCall("current_setting", [C.text("wal_level")])
@@ -109,62 +102,35 @@ export const membershipGrantColumn: C.CatalogExpr = C.asText(
 	)
 )
 
-const rows = C.from("pg_roles", "r")
-
 /**
- * Whether the role $1 holds the replication right: the REPLICATION attribute or a membership in rds_replication. One
- * row; false where no such role stands.
+ * What the migration identity may give a decoder login, from the survey's two reads of its privileges
+ * (attributeGrantColumn, membershipGrantColumn): the REPLICATION attribute where it may give that, else a membership in
+ * rds_replication where it may grant that, else neither.
  */
-export const replicationHeldQuery: CatalogQuery<boolean> = {
-	sql: emitCatalog(
-		C.query(
-			[
-				C.asText(
-					C.exists(
-						C.query(
-							[C.bool(true)],
-							[rows.item],
-							C.and([C.eq(rows.col("rolname"), C.param(1, "name")), C.holdsReplicationRight(rows)])
-						)
-					)
-				)
-			],
-			[],
-			undefined
-		)
-	),
-	what: "whether a role holds the replication right",
-	row: ([held]) => booleanCell(held)
-}
-
-/** What the migration identity may give a decoder login, as the survey read it. */
-export interface ReplicationGrants {
-	readonly attribute: boolean
-	readonly membership: boolean
+export const replicationGivenOf = (attribute: boolean, membership: boolean): C.ReplicationGiven => {
+	if (attribute) {
+		return "attribute"
+	}
+	return membership ? "rdsReplication" : "neither"
 }
 
 /**
- * Gives the decoder login `decoder` of the schema `schema`'s live source its replication right, once its files
- * committed, where the survey found it holding none: the REPLICATION attribute where the migration identity may give
- * it, else a membership in rds_replication where it may grant that, in one DO block (sql/catalog.ts
- * replicationRightBlock); refused naming both statements where it may give neither, or where the server refuses the
- * block. Nothing for a schema whose snapshot installs no live source.
+ * Gives the decoder login `decoder` of the schema `schema`'s live source its replication right once its files
+ * committed, where it holds none then: in one DO block (sql/catalog.ts replicationRightBlock), which reads whether it
+ * holds the right and runs what the migration identity may give (`given`), refused where it may give neither; any
+ * refusal is DecoderUnreplicated. Nothing for a schema whose snapshot installs no live source.
  */
 export const grantReplicationRight = Effect.fn("grantReplicationRight")(function* (
 	session: MigrationSession,
 	schema: string,
-	decoder: SurveyedDecoder,
-	grants: ReplicationGrants
+	decoder: string | undefined,
+	given: C.ReplicationGiven
 ): Effect.fn.Return<void, MigrateError> {
-	if (decoder.kind === "none" || decoder.held) {
+	if (decoder === undefined) {
 		return
 	}
-	const role = decoder.role
-	const refused = stopped(new DecoderUnreplicated({ schema, role }))
-	if (!grants.attribute && !grants.membership) {
-		return yield* refused
-	}
-	const block = C.replicationRightBlock(role, grants.attribute ? "attribute" : "rdsReplication")
+	const refused = stopped(new DecoderUnreplicated({ schema, role: decoder }))
+	const block = C.replicationRightBlock(decoder, given)
 	const answers = yield* Effect.mapError(
 		session.apart([oneShotStatement(emitCatalog(block), [])]),
 		() => refused
