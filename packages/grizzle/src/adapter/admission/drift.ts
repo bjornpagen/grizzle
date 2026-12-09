@@ -39,7 +39,13 @@ import {
 	type SecondFlight,
 	type Uncommitting
 } from "#adapter/wire/batch.ts"
-import { type CatalogQuery, catalogRow, catalogRows, outcomeRows } from "#adapter/wire/statement.ts"
+import {
+	booleanCell,
+	type CatalogQuery,
+	catalogRow,
+	catalogRows,
+	outcomeRows
+} from "#adapter/wire/statement.ts"
 import type { AstHooks, PrivilegeFamily, RoleExpectation } from "#compiler/plan/catalog.ts"
 import type {
 	CreatePublication,
@@ -2010,6 +2016,27 @@ export const proofsPresence = (
 	exists: ApartAnswer
 ): Result.Result<"absent" | "present", ServerError | CatalogRowRefused> =>
 	Result.map(apartRow(tableExists, exists), (present) => (present ? "present" : "absent"))
+
+/**
+ * Whether a schema's proofs' table holds a proof, sent only where its catalog read found the table (ProofStatements
+ * `held`): what decides whether the drift check replays the whole snapshot.
+ */
+export const proofsHeldRead = (statements: ProofStatements): BatchStatement =>
+	oneShotStatement(proofsHeldQuery(statements).sql, [])
+
+/** Whether a schema's proofs' table holds a proof, from its read's answer (proofsHeldRead). */
+export const proofsHeld = (
+	statements: ProofStatements,
+	held: ApartAnswer
+): Result.Result<"none" | "held", ServerError | CatalogRowRefused> =>
+	Result.map(apartRow(proofsHeldQuery(statements), held), (any) => (any ? "held" : "none"))
+
+/** The read whose one row says whether the proofs hold a row (ProofStatements `held`). */
+const proofsHeldQuery = (statements: ProofStatements): CatalogQuery<boolean> => ({
+	sql: statements.held.text,
+	what: "whether a proof is held",
+	row: ([any]) => booleanCell(any)
+})
 
 /** The read of a schema's proofs' rows, sent only where their catalog read found the table. */
 export const proofRowsRead = (statements: ProofStatements): BatchStatement =>

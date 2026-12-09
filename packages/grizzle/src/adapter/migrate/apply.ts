@@ -10,6 +10,8 @@ import {
 	type ProofRow,
 	proofRowsRead,
 	proofsExistRead,
+	proofsHeld,
+	proofsHeldRead,
 	proofsPresence,
 	type ReplayRange
 } from "#adapter/admission/drift.ts"
@@ -162,8 +164,8 @@ import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/pl
  * 1. Input (input.ts), for every schema, before anything is read: each folder's name, meta.json and files read as
  *    drafted; no file controls the transaction itself.
  * 2. The survey step, one flight for every schema: the session's role, the server's settings and whether its backend
- *    loaded pg_plan_advice, its role's own stored settings, then for each schema its owner, its apply lock and its
- *    ledger, each statement apart. The session must have loaded the library, by the modules its backend loaded, and its
+ *    loaded pg_plan_advice, its role's own stored settings, then for each schema its owner, its apply lock, its
+ *    ledger and its proofs, each statement apart. The session must have loaded the library, by the modules its backend loaded, and its
  *    role must store no session_preload_libraries of its own, so that every login's session, which takes the
  *    database's and the server's, loads it too (AdviceUnloaded, MigratorPreloads): a statement the server plans without
  *    it ignores the advice grizzle carries, and a function's advice is parsed as its CREATE FUNCTION runs only where the
@@ -463,15 +465,24 @@ const installedRechecks: CatalogQuery<ObjectName> = (() => {
 
 /**
  * A schema planned from the survey's answers: its target as parsed before any session opened (Checked), the drift check
- * and the proofs it records read from that one value; its plan; and whether its ledger existed. A list of plans
- * surveyAll answers fits the server's lock table (lockTableHolds).
+ * and the proofs it records read from that one value; its plan; whether its ledger existed; and whether it held a proof.
+ * A list of plans surveyAll answers fits the server's lock table (lockTableHolds).
  */
 interface Planned {
 	readonly checked: Checked
 	readonly plan: ApplyPlan
 	/** Whether the ledger existed when the apply read it, under its apply lock. */
 	readonly ledger: LedgerTable
+	/** Whether its proofs held a proof when the apply read them, under its apply lock. */
+	readonly proven: Proven
 }
+
+/**
+ * Whether a schema's proofs hold any proof: none where its proofs' table is absent, before its first migration, or
+ * empty, after a migration whose drift check never recorded what it proved (a refusal, an interruption), so its drift
+ * check replays every object of the snapshot (admission/drift.ts heldProofs).
+ */
+type Proven = "none" | "held"
 
 /**
  * A schema's target, parsed before any session opens (checkTarget): its snapshot and its committed folders as parsed
@@ -533,11 +544,12 @@ const checkTargets = (
 
 /**
  * The survey step's reads of one schema, apart and in the order it sends them (see the header): its owner, its apply
- * lock and whether its ledger exists (ledger.ts ledgerExistsRead). Each read's answer is at its position in this list,
- * counted from the schema's first answer, every schema sending each. A ledger's rows are read in the step after, where
- * it exists (surveyAll).
+ * lock and whether its ledger and its proofs' table exist (ledger.ts ledgerExistsRead, admission/drift.ts
+ * proofsExistRead). Each read's answer is at its position in this list,
+ * counted from the schema's first answer, every schema sending each. A ledger's rows and whether the proofs hold one are
+ * read in the step after, where each table exists (standingReads).
  */
-const schemaReadOrder = ["owner", "lock", "ledger"] as const
+const schemaReadOrder = ["owner", "lock", "ledger", "proofs"] as const
 type SchemaRead = (typeof schemaReadOrder)[number]
 
 /** The statements of a schema's survey reads, in schemaReadOrder. */
@@ -546,7 +558,8 @@ const schemaReads = (checked: Checked): ReadonlyArray<BatchStatement> => {
 	return [
 		oneShotStatement(schemaOwner.sql, [textParam(schema)]),
 		oneShotStatement(checked.lock.take.sql, []),
-		ledgerExistsRead(schema)
+		ledgerExistsRead(schema),
+		proofsExistRead(schema)
 	]
 }
 
@@ -603,16 +616,22 @@ const releaseOf = (
 		lockTaken(c.lock, readAnswer(answers, at, "lock")) ? [oneShotStatement(c.lock.release, [])] : []
 	)
 
+/** What a schema's survey found standing under its apply lock: whether its ledger exists, and its proofs' table. */
+interface Standing {
+	readonly ledger: LedgerTable
+	readonly proofs: "absent" | "present"
+}
+
 /**
- * One schema's checks from its answers in the survey step, from `at` on: its owner, its apply lock, and whether its
- * ledger exists.
+ * One schema's checks from its answers in the survey step, from `at` on: its owner, its apply lock, and what stands of
+ * its ledger and its proofs.
  */
 const surveySchema = (
 	checked: Checked,
 	answers: ReadonlyArray<ApartAnswer>,
 	at: number,
 	user: string
-): Result.Result<LedgerRead["kind"], MigrateError> =>
+): Result.Result<Standing, MigrateError> =>
 	Result.gen(function* () {
 		const { schema, lock } = checked
 		const [owner] = yield* Result.mapError(
@@ -629,18 +648,49 @@ const surveySchema = (
 		if (!taken) {
 			return yield* Result.fail(stopped(new ApplyBusy({ schema })))
 		}
-		return yield* Result.mapError(
+		const ledger = yield* Result.mapError(
 			ledgerPresence(schema, readAnswer(answers, at, "ledger")),
 			stopped
 		)
+		const proofs = yield* Result.mapError(
+			proofsPresence(readAnswer(answers, at, "proofs")),
+			(failure) => stopped(new LedgerUnread({ schema, failure }))
+		)
+		return { ledger, proofs }
 	})
 
-/** One schema's plan from its ledger as the survey read it. */
-const planSchema = (checked: Checked, read: LedgerRead): Result.Result<Planned, MigrateError> =>
+/**
+ * A schema's reads of what stands, in the survey's second step, in the order it sends them: its ledger's rows where the
+ * ledger exists, then whether its proofs' table holds a proof where that exists.
+ */
+type StandingRead = "rows" | "proofs"
+
+const standingReads = (standing: Standing): ReadonlyArray<StandingRead> => [
+	...(standing.ledger === "installed" ? (["rows"] as const) : []),
+	...(standing.proofs === "present" ? (["proofs"] as const) : [])
+]
+
+/** The statement of a schema's read `read` of what stands. */
+const standingStatement = (checked: Checked, read: StandingRead): BatchStatement => {
+	switch (read) {
+		case "rows":
+			return ledgerRowsRead(checked.statements)
+		case "proofs":
+			return proofsHeldRead(checked.proofs)
+	}
+}
+
+/** One schema's plan from its ledger and its proofs as the survey read them. */
+const planSchema = (
+	checked: Checked,
+	read: LedgerRead,
+	proven: Proven
+): Result.Result<Planned, MigrateError> =>
 	Result.map(planApply(checked, ledgerStateOf(checked.schema, read)), (plan) => ({
 		checked,
 		plan,
-		ledger: read.kind
+		ledger: read.kind,
+		proven
 	}))
 
 /**
@@ -712,30 +762,43 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 	if (Option.isSome(refused)) {
 		return yield* stopped(refused.value)
 	}
-	const surveyed: Array<readonly [Checked, number, LedgerRead["kind"]]> = []
+	const surveyed: Array<readonly [Checked, Standing]> = []
 	for (const [c, at] of schemas) {
-		const ledger = yield* Effect.fromResult(surveySchema(c, answers, at, user))
-		surveyed.push([c, at, ledger])
+		surveyed.push([c, yield* Effect.fromResult(surveySchema(c, answers, at, user))])
 	}
-	/** The rows of every ledger the catalog holds, in survey order, read in a step of their own under the apply locks. */
-	const installed = Arr.filter(surveyed, ([, , ledger]) => ledger === "installed")
-	const rows = Arr.isReadonlyArrayNonEmpty(installed)
-		? yield* Effect.mapError(
-				session.apart(Arr.map(installed, ([c]) => ledgerRowsRead(c.statements))),
-				(failure) => stopped(new SurveyFailed({ failure }))
+	/**
+	 * What stands of every schema, in survey order, read in a step of its own under the apply locks (standingReads), each
+	 * schema's reads placed where its answers start.
+	 */
+	const reads = Arr.map(
+		surveyed,
+		([c, standing]) => [c, standing, standingReads(standing)] as const
+	)
+	const sent = Arr.flatMap(reads, ([c, , names]) => Arr.map(names, (n) => standingStatement(c, n)))
+	const stood = Arr.isReadonlyArrayNonEmpty(sent)
+		? yield* Effect.mapError(session.apart(sent), (failure) =>
+				stopped(new SurveyFailed({ failure }))
 			)
 		: []
+	const starts = Arr.scan(reads, 0, (at, [, , names]) => at + names.length)
 	const planned: Array<Planned> = []
-	/** The position of the next installed ledger's rows among the rows step's answers. */
-	let next = 0
-	for (const [c, , ledger] of surveyed) {
+	for (const [[c, standing, names], at] of Arr.zip(reads, starts)) {
+		const answer = (read: StandingRead) => sentAnswer(stood, at + names.indexOf(read))
 		const read: LedgerRead =
-			ledger === "absent"
+			standing.ledger === "absent"
 				? { kind: "absent" }
 				: yield* Effect.fromResult(
-						Result.mapError(installedLedger(c.schema, sentAnswer(rows, next++)), stopped)
+						Result.mapError(installedLedger(c.schema, answer("rows")), stopped)
 					)
-		const schemaPlan = yield* Effect.fromResult(planSchema(c, read))
+		const proven: Proven =
+			standing.proofs === "absent"
+				? "none"
+				: yield* Effect.fromResult(
+						Result.mapError(proofsHeld(c.proofs, answer("proofs")), (failure) =>
+							stopped(new LedgerUnread({ schema: c.schema, failure }))
+						)
+					)
+		const schemaPlan = yield* Effect.fromResult(planSchema(c, read, proven))
 		planned.push(schemaPlan)
 	}
 	yield* lockTableHolds(planned, lockTable)
@@ -752,8 +815,8 @@ interface Locked {
 /**
  * Each transaction of a schema's plan whose locks its folders state, as deploy/locks/demand.ts counts them: each
  * planned file's, where its folder's meta.json records the file as written (input.ts ParsedFile `locks`), and the
- * drift check's replay of a schema's first migration, which replays every object of its snapshot with no proof to
- * spare one.
+ * drift check's replay where the schema holds no proof (Proven `none`), which replays every object of its snapshot
+ * with no proof to spare one.
  */
 const lockedTransactions = (p: Planned): ReadonlyArray<Locked> => [
 	...Arr.flatMap(p.plan.runs, (r) =>
@@ -770,7 +833,7 @@ const lockedTransactions = (p: Planned): ReadonlyArray<Locked> => [
 					]
 		})
 	),
-	...(p.ledger === "absent"
+	...(p.proven === "none"
 		? [
 				{
 					schema: p.plan.schema,

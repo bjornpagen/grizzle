@@ -21,12 +21,15 @@
  * Before any of that, the survey holds the server's table to the apply's largest transaction as its folders state it
  * (lockTablePreflight): a session answers the survey's read of the six settings with a table sized at the apply's
  * demand, max_locks_per_transaction drawn and max_connections the least that holds the largest stated transaction (a
- * file's meta.json count, or a first install's drift replay) with the session's one apply lock, or one slot of backends
- * short of it. The oracle is the folder's own stated counts against PostgreSQL 19's product: short, the apply is refused
- * as LockTableShort naming the largest count, the one apply lock and the settings, and no relation of the schema
- * exists; at the demand, it applies.
+ * file's meta.json count, or the drift check's replay of every object of the target where the schema holds no proof)
+ * with the session's one apply lock, or one slot of backends short of it. The apply is a first install of the shop's
+ * first version, or the migration to its second of an installation of the first whose proofs hold none, as one whose
+ * drift check recorded nothing leaves it. The oracle is the folder's own stated counts against PostgreSQL 19's
+ * product: short, the apply is refused as LockTableShort naming the largest count, the one apply lock and the
+ * settings, and no relation of the schema changed; at the demand, it applies.
  *
- * Features: a table at the demand, and one slot short.
+ * Features: a table at the demand, and one slot short, each of a first install and of an installation holding no
+ * proof.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -51,7 +54,7 @@ import {
 	atReplay,
 	caseSettings,
 	lockSpace,
-	type PreflightPlace,
+	type PreflightFeature,
 	preflightSpace,
 	exhaustedOf,
 	indexAmong,
@@ -225,9 +228,9 @@ export const lockTable = property.explore(lockSpace, {
  */
 export const lockTablePreflight = property.explore(preflightSpace, {
 	needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
-	budget: { floor: 2 },
+	budget: { floor: 4 },
 	check:
-		({ caseSubstrate }, c: CaseOf<PreflightPlace>) =>
+		({ caseSubstrate }, c: CaseOf<PreflightFeature>) =>
 		(x) =>
 			Effect.provideServiceEffect(
 				Effect.scoped(
@@ -245,43 +248,60 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 							database: substrate.database,
 							roles: { kind: "stems" }
 						})
-						const [drafted] = draftChain(
-							[
-								{
-									desc: shopV1,
-									options: {
-										schema: atName(allocated),
-										logins: [],
-										extensions: [],
-										codes: firstCodes
-									},
-									declared: noDeclarations
-								}
-							],
+						const over = {
+							schema: atName(allocated),
+							logins: [],
+							extensions: [],
+							codes: firstCodes
+						}
+						const folders: ReadonlyArray<GenerateResult> = draftChain(
+							Arr.map([shopV1, shopV2], (desc) => ({
+								desc,
+								options: over,
+								declared: noDeclarations
+							})),
 							fromEmpty
 						)
-						const g = defined(drafted, "the drafted folder")
-						const source = reviewedSource(g, kept)
+						const sources = Arr.map(folders, (g) => reviewedSource(g, kept))
+						/** The target of the shop's first `n` versions. */
+						const target = (n: number): MigrationTarget =>
+							parsedTarget({
+								snapshot: defined(folders[n - 1], "a drafted folder").snapshot,
+								folders: sources.slice(0, n)
+							})
+						/** The version the case's apply reaches: the first over nothing, the second over the first. */
+						const reached = x.history === "a first install" ? 1 : 2
+						if (x.history === "an installation holding no proof") {
+							yield* applyOnSession(m, [target(1)])
+							const proofs = succeeded(proofStatements(schema))
+							yield* m.transaction([
+								{ stage: proofsStage, statement: oneShotStatement(proofs.clear.text, []) }
+							])
+						}
+						const g = defined(folders[reached - 1], "the reached folder")
+						const source = defined(sources[reached - 1], "the reached folder's source")
 						const meta = succeeded(readDecodedMeta(g.folder.meta))
 						const files = Arr.map(source.files, (f) =>
 							defined(statedLocks(meta, f), `${f.name} states its locks`)
 						)
+						/** Its files' stated locks, and its drift check's replay of every object of its target, none proven. */
 						const largest = Arr.reduce(files, replayLocks(g.snapshot), (most, n) =>
 							Math.max(most, n)
 						)
 						const total = largest + 1
 						const settings = caseSettings(x, total)
 						const held = yield* serverLockTable(substrate.admin)
-						c.note(x.at)
+						c.note(`${x.at}, ${x.history}`)
+						const relations = () =>
+							substrate.admin.queryValues(
+								"SELECT count(*)::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1",
+								[schema]
+							)
+						const before = yield* relations()
 						const outcome = yield* Effect.result(
-							applyOnSession(answeringLockTable(m, held, settings), [
-								parsedTarget({ snapshot: g.snapshot, folders: [source] })
-							])
+							applyOnSession(answeringLockTable(m, held, settings), [target(reached)])
 						)
-						const relations = yield* substrate.admin.queryValues(
-							"SELECT count(*)::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1",
-							[schema]
-						)
+						const after = yield* relations()
 						if (x.at === "the demand") {
 							assert.ok(outcome._tag === "Success", "a table that holds the demand applies")
 							return
@@ -292,7 +312,7 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 						assert.equal(reason.locks, largest, "the largest stated transaction is named")
 						assert.equal(reason.held, 1, "the session's one apply lock is counted")
 						assert.deepEqual(reason.table, settings, "the settings are the survey's")
-						assert.deepEqual(relations, [["0"]], "nothing ran")
+						assert.deepEqual(after, before, "nothing ran")
 					})
 				),
 				Substrate,
@@ -309,6 +329,12 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 			original: "largest.locks + held <= lockTableCapacity(lockTable)",
 			replacement: "largest.locks <= lockTableCapacity(lockTable)",
 			why: "The preflight leaves out the apply lock the session holds through every transaction."
+		},
+		{
+			file: "packages/grizzle/src/adapter/migrate/apply.ts",
+			original: '\t...(p.proven === "none"\n',
+			replacement: '\t...(p.ledger === "absent"\n',
+			why: "The preflight counts the drift check's whole replay by the ledger's absence: an installation holding no proof migrates past it, its replay uncounted, to meet 53200 in the drift check after its files committed."
 		}
 	]
 })

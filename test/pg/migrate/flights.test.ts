@@ -138,9 +138,8 @@ export const flights = property.exhaust(finite(historyGen), {
 		},
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",
-			original:
-				'\tconst installed = Arr.filter(surveyed, ([, , ledger]) => ledger === "installed")',
-			replacement: "\tconst installed = surveyed",
+			original: '\t...(standing.ledger === "installed" ? (["rows"] as const) : []),\n',
+			replacement: '\t...(["rows"] as const),\n',
 			why: "The survey reads every schema's ledger rows, a first install's absent ledger among them, which the server refuses with 42P01 and logs as an ERROR."
 		}
 	]

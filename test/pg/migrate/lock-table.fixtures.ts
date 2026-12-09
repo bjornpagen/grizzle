@@ -309,12 +309,14 @@ export const answeringLockTable = (
 }
 
 /**
- * A preflight's case: the server's max_locks_per_transaction `slots`, and its lock table sized at the apply's demand
- * (every other setting 0 but max_connections, the least that holds it at `slots`) or one slot of backends short of it.
+ * A preflight's case: the server's max_locks_per_transaction `slots`, its lock table sized at the apply's demand (every
+ * other setting 0 but max_connections, the least that holds it at `slots`) or one slot of backends short of it, and the
+ * installation the apply migrates (PreflightHistory).
  */
 interface PreflightCase {
 	readonly slots: number
 	readonly at: PreflightPlace
+	readonly history: PreflightHistory
 }
 
 /** Where a preflight sizes the lock table: at the apply's demand, or one slot of backends short of it. */
@@ -322,9 +324,21 @@ const preflightPlaces = ["the demand", "one below"] as const
 
 export type PreflightPlace = (typeof preflightPlaces)[number]
 
-/** A preflight's case at `at`, its slots drawn. */
+/**
+ * What a preflight's apply migrates: a first install of the shop's first version, or an installation of it whose
+ * proofs hold none, as one whose drift check recorded nothing leaves it, to the shop's second version: both replay
+ * every object of their target with no proof to spare one.
+ */
+const preflightHistories = ["a first install", "an installation holding no proof"] as const
+
+export type PreflightHistory = (typeof preflightHistories)[number]
+
+/** A preflight's place and history, as its case notes them. */
+export type PreflightFeature = `${PreflightPlace}, ${PreflightHistory}`
+
+/** A preflight's case at `at` over `history`, its slots drawn. */
 const preflightAt =
-	(at: Gen<PreflightPlace>): Gen<PreflightCase> =>
+	(at: Gen<PreflightPlace>, history: Gen<PreflightHistory>): Gen<PreflightCase> =>
 	(source) => ({
 		slots: source.draw(
 			weighted([
@@ -332,15 +346,24 @@ const preflightAt =
 				[2, int(2, 64)]
 			])
 		),
-		at: source.draw(at)
+		at: source.draw(at),
+		history: source.draw(history)
 	})
 
-/** The preflight's cases: drawn, and while a place is pending one sized at it, which the case notes. */
-export const preflightSpace = aimed<PreflightCase, PreflightPlace>(
-	preflightAt(element(preflightPlaces)),
+/** The preflight's cases: drawn, and while a feature is pending one at its place and history, which the case notes. */
+export const preflightSpace = aimed<PreflightCase, PreflightFeature>(
+	preflightAt(element(preflightPlaces), element(preflightHistories)),
 	{
-		"the demand": preflightAt(constant("the demand")),
-		"one below": preflightAt(constant("one below"))
+		"the demand, a first install": preflightAt(constant("the demand"), constant("a first install")),
+		"one below, a first install": preflightAt(constant("one below"), constant("a first install")),
+		"the demand, an installation holding no proof": preflightAt(
+			constant("the demand"),
+			constant("an installation holding no proof")
+		),
+		"one below, an installation holding no proof": preflightAt(
+			constant("one below"),
+			constant("an installation holding no proof")
+		)
 	}
 )
 

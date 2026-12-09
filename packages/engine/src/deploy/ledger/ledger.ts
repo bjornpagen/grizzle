@@ -53,6 +53,7 @@ import {
 	cUtf8Collation,
 	digestOfHex,
 	eq,
+	exists,
 	ge,
 	hexOfDigest,
 	lit,
@@ -60,6 +61,7 @@ import {
 	param,
 	provedSelect,
 	qualifiedCall,
+	simpleSelect,
 	table,
 	tableCol,
 	targetAs,
@@ -725,6 +727,32 @@ const proofRows = (schema: string): Select => {
 	}
 }
 
+/**
+ * Whether the proofs hold a row: EXISTS (SELECT 1 FROM the proofs)::text, one row, `true` or `false`, as every
+ * Boolean the shell reads is spelled (adapter/wire/statement.ts booleanCell).
+ */
+const proofHeld = (schema: string): Select =>
+	provedSelect(
+		"oneRow",
+		[
+			targetAs(
+				cast(
+					exists(
+						simpleSelect(
+							[targetAs(lit.int(1, types.integer), "c1")],
+							[table(schema, proofsTableName, proofsTableName)],
+							undefined
+						)
+					),
+					types.text
+				),
+				"c1"
+			)
+		],
+		[],
+		undefined
+	)
+
 /** Every row of the proofs deleted. */
 const clearProofs = (schema: string): Delete => ({
 	kind: "delete",
@@ -855,6 +883,11 @@ export const ledgerStatements = (schema: string): Result.Result<LedgerStatements
 export interface ProofStatements {
 	/** Every row as its three columns in proofColumns order, by object. */
 	readonly rows: EmittedSql
+	/**
+	 * Whether the table holds a row, one row of one column: whether the drift check would hold any object proven, so
+	 * migrate counts its replay of the whole snapshot exactly where it holds none.
+	 */
+	readonly held: EmittedSql
 	/** DELETE every row, which `record` then writes afresh. */
 	readonly clear: EmittedSql
 	/**
@@ -868,6 +901,7 @@ export interface ProofStatements {
 export const proofStatements = (schema: string): Result.Result<ProofStatements, CompileError> =>
 	catchRefusal(() => ({
 		rows: emitted(proofRows(schema)),
+		held: emitted(proofHeld(schema)),
 		clear: emitted(clearProofs(schema)),
 		record: emitted(recordProofs(schema))
 	}))

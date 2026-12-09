@@ -425,8 +425,9 @@ its object, which holds it locked already, so it locks nothing there but pg_desc
 settings in its survey, before anything runs, and refuses an apply whose largest transaction, with the session's apply
 lock of each schema it holds through every transaction, the table cannot hold (LockTableShort): it names the file, its
 count and the least max_locks_per_transaction (it takes a restart), or max_connections, that holds it, and nothing has
-run. A schema's first migration counts its drift check too, which replays every object of the snapshot beside the schema
-in one transaction, none yet proven. Every other session's locks share the table and are not counted: a server where
+run. A migration of a schema that holds no proof counts its drift check too, which replays every object of the snapshot
+beside the schema in one transaction, none proven: its first migration, and one after a migration whose drift check
+recorded nothing it proved, refused or interrupted. Every other session's locks share the table and are not counted: a server where
 several migrations or test installs run at once needs the count for each, and a test cluster whose workers each install
 the schema sizes its members by the count times the workers a member serves (`migrationLocks` of
 `@bjornpagen/grizzle/locks` reads a migrations directory's largest count). A file edited past its record and a custom
