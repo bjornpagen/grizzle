@@ -34,7 +34,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import type { ReplayRange } from "#adapter/admission/drift.ts"
-import { applyOnSession, checkDrift, readLedger } from "#adapter/migrate/apply.ts"
+import { applyOnSession, checkDrift, checkTarget, readLedger } from "#adapter/migrate/apply.ts"
 import { LockTableShort } from "#adapter/migrate/errors.ts"
 import type { MigrationTarget } from "#adapter/migrate/input.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
@@ -134,7 +134,6 @@ export const lockTable = property.explore(lockSpace, {
 								)
 							const ledgerBefore = yield* Effect.result(readLedger(m, schema, ledgerStatements))
 							const relationsBefore = yield* relations()
-							const snapshot = target(1).snapshot
 							/** The place the refused statement is at, which `pick` notes. */
 							let place: LockPlace = "the drift check's replay"
 							/** The case's statement among a file transaction's, at the place its stage names (lockPlaceOf). */
@@ -164,10 +163,7 @@ export const lockTable = property.explore(lockSpace, {
 								? yield* Effect.flip(
 										checkDrift(
 											refusingAlongside(m, pickReplay),
-											snapshot,
-											ledgerStatements,
-											proofs,
-											[]
+											succeeded(checkTarget(target(1), m.installation))
 										)
 									)
 								: yield* Effect.flip(

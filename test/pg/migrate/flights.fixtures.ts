@@ -3,11 +3,14 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option } from "effect"
-import { applyOnSession, checkDrift, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
+import {
+	applyOnSession,
+	checkDrift,
+	checkTarget,
+	type SchemaApplyReport
+} from "#adapter/migrate/apply.ts"
 import { type MigrationTarget, parseTarget } from "#adapter/migrate/input.ts"
-import { statementsFor } from "#adapter/migrate/ledger.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
-import { proofStatements } from "#compiler/deploy/ledger/ledger.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { shopV1, shopV2, shopV3, shopV3Declared } from "#test/support/unit/deploy/schemas.ts"
@@ -130,11 +133,9 @@ export const appliedIn = (
  * its BEGIN and ROLLBACK, ending idle, the server refusing none of its statements. */
 export const admittedAlone = (tapped: Tapped, m: MigrationSession, target: MigrationTarget) =>
 	Effect.gen(function* () {
-		const snapshot = target.snapshot
-		const statements = succeeded(statementsFor(snapshot.schema))
-		const proofs = succeeded(proofStatements(snapshot.schema))
+		const checked = succeeded(checkTarget(target, m.installation))
 		const mark = tapped.mark()
-		yield* checkDrift(m, snapshot, statements, proofs, [])
+		yield* checkDrift(m, checked)
 		const window = tapped.since(mark)
 		assert.equal(
 			window.roundTrips,

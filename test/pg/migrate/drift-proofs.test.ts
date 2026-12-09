@@ -71,9 +71,8 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
-import { applyOnSession, checkDrift } from "#adapter/migrate/apply.ts"
+import { applyOnSession, checkDrift, checkTarget } from "#adapter/migrate/apply.ts"
 import type { MigrationTarget } from "#adapter/migrate/input.ts"
-import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { proofStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
@@ -128,7 +127,6 @@ export const driftProofs = property.explore(proofSpace, {
 						Effect.gen(function* () {
 							const allocated = yield* substrate.schema({ create: false, label: "proofs" })
 							const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
-							const ledger = succeeded(statementsFor(schema))
 							const proofs = succeeded(proofStatements(schema))
 							const over = {
 								schema: atName(allocated),
@@ -157,14 +155,14 @@ export const driftProofs = property.explore(proofSpace, {
 								const before = n === 1 ? [] : yield* proofRowsOf(m, proofs)
 								yield* applyOnSession(m, [target])
 								yield* proofsHeld(m, proofs, before)
-								const own = yield* checkDrift(m, target.snapshot, ledger, proofs, [])
+								const own = yield* checkDrift(m, succeeded(checkTarget(target, m.installation)))
 								assert.deepEqual(
 									own.replayed,
 									specifiedReplay(n === 1 ? undefined : targetAt(n - 1).snapshot, target.snapshot),
 									`version ${n} over the proofs of the version before replays exactly what they do not prove`
 								)
 								yield* applyOnSession(m, [target])
-								const again = yield* checkDrift(m, target.snapshot, ledger, proofs, [])
+								const again = yield* checkDrift(m, succeeded(checkTarget(target, m.installation)))
 								c.note("nothing changed")
 								assert.deepEqual(again.replayed, [], `version ${n}, proven, replays nothing`)
 							}
@@ -175,7 +173,9 @@ export const driftProofs = property.explore(proofSpace, {
 							)
 							c.note(`hand edit: ${x.edit}`)
 							yield* m.apart([editStatement(made)])
-							const failed = yield* refusal(checkDrift(m, last.snapshot, ledger, proofs, []))
+							const failed = yield* refusal(
+								checkDrift(m, succeeded(checkTarget(last, m.installation)))
+							)
 							const mismatches = driftedOf(failed)
 							assert.deepEqual(
 								Arr.map(mismatches, (mismatch) => ({
@@ -246,7 +246,6 @@ export const driftReplaysTheDomainAnUnprovenTablesCastNames = property.exhaust(
 							Effect.gen(function* () {
 								const allocated = yield* substrate.schema({ create: false, label: "sets" })
 								const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
-								const ledger = succeeded(statementsFor(schema))
 								const proofs = succeeded(proofStatements(schema))
 								const over = {
 									schema: atName(allocated),
@@ -275,7 +274,7 @@ export const driftReplaysTheDomainAnUnprovenTablesCastNames = property.exhaust(
 								const before = yield* proofRowsOf(m, proofs)
 								yield* applyOnSession(m, [two])
 								yield* proofsHeld(m, proofs, before)
-								const own = yield* checkDrift(m, two.snapshot, ledger, proofs, [])
+								const own = yield* checkDrift(m, succeeded(checkTarget(two, m.installation)))
 								c.note(change)
 								assert.deepEqual(
 									own.replayed,
@@ -333,7 +332,6 @@ export const aMigrateRecordsOneProofOfEachObjectThoughItsLawReadsARelationTwice 
 							Effect.gen(function* () {
 								const allocated = yield* substrate.schema({ create: false, label: "reads" })
 								const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
-								const ledger = succeeded(statementsFor(schema))
 								const proofs = succeeded(proofStatements(schema))
 								const folder = defined(
 									draftChain(
@@ -365,7 +363,7 @@ export const aMigrateRecordsOneProofOfEachObjectThoughItsLawReadsARelationTwice 
 									specifiedProofs(target.snapshot),
 									`${law}: the migrate recorded one proof of each object its drift check describes`
 								)
-								const again = yield* checkDrift(m, target.snapshot, ledger, proofs, [])
+								const again = yield* checkDrift(m, succeeded(checkTarget(target, m.installation)))
 								assert.deepEqual(
 									again.replayed,
 									[],
@@ -423,7 +421,6 @@ export const eachObjectReplaysAloneWithWhatItIsCreatedAfter = property.exhaust(
 							Effect.gen(function* () {
 								const allocated = yield* substrate.schema({ create: false, label: "alone" })
 								const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
-								const ledger = succeeded(statementsFor(schema))
 								const proofs = succeeded(proofStatements(schema))
 								const folder = defined(
 									draftChain(
@@ -455,7 +452,7 @@ export const eachObjectReplaysAloneWithWhatItIsCreatedAfter = property.exhaust(
 										proofs,
 										Arr.filter(recorded, (other) => other.object !== row.object)
 									)
-									const alone = yield* checkDrift(m, target.snapshot, ledger, proofs, [])
+									const alone = yield* checkDrift(m, succeeded(checkTarget(target, m.installation)))
 									assert.ok(
 										Arr.contains(alone.replayed, row.object),
 										`${subject}: ${row.object}, unproven, is replayed`
