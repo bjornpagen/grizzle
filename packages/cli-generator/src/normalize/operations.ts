@@ -13,7 +13,7 @@ import {
 import type { Types } from "effect"
 import { isMethodToken, isNonEmptyText, isPathTemplate, stripUnsafeText } from "#model/brands.ts"
 import type { MethodToken, PathTemplate } from "#model/brands.ts"
-import { makeDiagnostic, pointerOrder } from "#model/diagnostic.ts"
+import { isRefusal, makeDiagnostic, pointerOrder } from "#model/diagnostic.ts"
 import type { Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
 import type {
 	Body,
@@ -1047,17 +1047,22 @@ export const distinctDiagnostics = (diagnostics: readonly Diagnostic[]): readonl
 	return kept
 }
 
+/** Whether an operation is the one a diagnostic names. */
+const sameKey = (operation: Operation, key: DiagnosticOperation): boolean =>
+	operation.key.method === key.method && operation.key.path === key.path
+
 /**
  * Assembles the operations of the entry document in canonical order (design 2.2, 2.4, 3.7, 6.3).
  * Each keeps its method token and path template, the path item's parameters merged with its own
  * (override by name and `in`, a header name case-insensitively), and the effective servers and
  * security. A body on GET, HEAD, DELETE, OPTIONS or TRACE follows the line: 3.0 ignores it with a
- * notice, 3.1 and later send it on DELETE and OPTIONS and refuse it on GET, HEAD and TRACE at
- * element scope. An operation is removed with an operation-scope refusal when a required parameter
+ * notice (OPR-10), 3.1 and later send it on every method, since undici sends a body on any method (OPR-11,
+ * packages/cli-generator/docs/project.md). An operation is removed with an operation-scope refusal when a required parameter
  * or a required body is refused, or when every listed security alternative is refused (`[]` and a
- * remaining `{}` alternative are not). A path or method key the check stage refused is not read. A
- * site the earlier stages should have stopped fails as in the stage that reads it. `checkFindings`
- * are the spec-text check findings of the run: a body discriminator they refuse gets no hint.
+ * remaining `{}` alternative are not), and an operation the spec-text check stage refused at operation scope is left
+ * out. A site the earlier stages should have stopped fails as in the stage that reads it. `checkFindings` are the
+ * spec-text check findings of the run: they remove the operations they refuse, and a body discriminator they refuse
+ * gets no hint.
  */
 export const assembleOperations = Effect.fnUntraced(function* assembleOperations(
 	resolution: Resolution,
@@ -1077,9 +1082,19 @@ export const assembleOperations = Effect.fnUntraced(function* assembleOperations
 	const assembled = yield* Effect.forEach(rawOperations(resolution, root), (raw) =>
 		assembleOne(shared, raw)
 	)
+	const named = Arr.flatMap(checkFindings, (diagnostic) =>
+		isRefusal(diagnostic) && diagnostic.scope === "operation" && diagnostic.operation !== undefined
+			? [diagnostic.operation]
+			: []
+	)
+	const refusedByCheck = (operation: Operation): boolean =>
+		Arr.some(named, (key) => sameKey(operation, key))
 
 	return {
 		diagnostics: distinctDiagnostics(Arr.flatMap(assembled, (one) => one.diagnostics)),
-		operations: Arr.getSomes(Arr.map(assembled, (one) => one.operation))
+		operations: Arr.filter(
+			Arr.getSomes(Arr.map(assembled, (one) => one.operation)),
+			(operation) => !refusedByCheck(operation)
+		)
 	}
 })

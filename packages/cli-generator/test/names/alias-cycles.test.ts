@@ -59,8 +59,10 @@ export const aliasCycles = property.exhaust(chainSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/schemas.ts",
-			original: "\t\tdefinitions: acyclic.definitions,",
-			replacement: "\t\tdefinitions: converted.definitions,",
+			original:
+				"\treturn { definitions: acyclic.definitions, diagnostics, line: resolution.line, validation }",
+			replacement:
+				"\treturn { definitions: converted, diagnostics, line: resolution.line, validation }",
 			why: "The stored schemas keep the alias cycles breakAliasCycles found, so a body reaching one is a defect in the names plan instead of a DOC-23 refusal; the property fails (the plant its suite's header named: normalizeSchemas acyclic -> converted)."
 		}
 	]

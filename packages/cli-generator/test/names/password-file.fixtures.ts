@@ -178,7 +178,13 @@ export const plannedOf = (c: SecretCase) =>
 		const resolution = yield* resolve({ document, line: c.line, value: documentOf(c) })
 		const { api } = yield* normalize(resolution, { checkFindings: [], config, configDocument })
 		const plan = yield* planNames(api, { config, configDocument, strict: false })
-		const output = yield* emitCli({ api, config, plan, validationEdits: [] })
+		const output = yield* emitCli({
+			api,
+			config,
+			diagnostics: plan.diagnostics,
+			plan,
+			validationEdits: []
+		})
 		const commands = Arr.flatMap(plan.groups, (group) => group.commands)
 		const flags = Arr.flatMap(commands, (command) =>
 			Arr.flatMap(command.flags, (flag): ReadonlyArray<Flag> =>

@@ -14,7 +14,7 @@ import { collectInformational } from "#normalize/informational.ts"
 import { assembleOperations, distinctDiagnostics } from "#normalize/operations.ts"
 import type { OperationsError } from "#normalize/operations.ts"
 import { normalizeSchemas } from "#normalize/schemas.ts"
-import type { SchemaImportDefect } from "#normalize/schemas.ts"
+import type { SchemaImportDefect, ValidationCopy } from "#normalize/schemas.ts"
 import { normalizeSecurityPolicy, normalizeSecuritySchemes } from "#normalize/security.ts"
 import { effectiveServers } from "#normalize/servers.ts"
 import type { ServersContext } from "#normalize/servers.ts"
@@ -31,11 +31,13 @@ interface NormalizeContext {
 }
 
 /**
- * The normalized `Api` and every diagnostic its stages raised, in document order (design 3.7).
+ * The normalized `Api`, the validation copy of its schema store (the domain emitter's schemas, and the edits help reads
+ * refused defaults from), and every diagnostic its stages raised, in document order (design 3.7).
  */
 interface Normalization {
 	readonly api: Api
 	readonly diagnostics: readonly Diagnostic[]
+	readonly validation: ValidationCopy
 }
 
 export type NormalizeError = OperationsError | SchemaImportDefect
@@ -163,6 +165,7 @@ export const normalize = Effect.fn("normalize.normalize")(function* normalize(
 				...rootServers.diagnostics,
 				...assembly.diagnostics
 			])
-		)
+		),
+		validation: schemas.validation
 	}
 })

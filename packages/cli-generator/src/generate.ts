@@ -30,12 +30,10 @@ import { declaredOpenapi, patchVersion, specSectionUrl } from "#model/spec-secti
 import { retrievalBase } from "#model/uri.ts"
 import { planNames } from "#names/index.ts"
 import type { NamePlan, PlannedCommand, PlannedGroup } from "#names/index.ts"
-import { overrideSite } from "#names/plan.ts"
 import { normalize } from "#normalize/index.ts"
 import type { NormalizeError } from "#normalize/index.ts"
 import { distinctDiagnostics } from "#normalize/operations.ts"
-import { normalizeSchemas } from "#normalize/schemas.ts"
-import type { SchemaImportDefect } from "#normalize/schemas.ts"
+import type { SchemaImportDefect, ValidationCopy } from "#normalize/schemas.ts"
 import { boundOrigins } from "#normalize/servers.ts"
 import generatorManifest from "#package.json" with { type: "json" }
 import {
@@ -294,24 +292,6 @@ export const otherDocumentPathItems = (
 const sameKey = (operation: Operation, method: string, path: string): boolean =>
 	operation.key.method === method && operation.key.path === path
 
-/**
- * Operations an operation-scope spec-text refusal names (PTH-03, PTH-04, PTH-08, PTH-28, STY-44
- * and the rest of design 3.4) are absent from the model, as normalize's own refusals are (2.4).
- */
-const withoutRefused = (api: Api, checked: readonly Diagnostic[]): Api => {
-	const named = Arr.flatMap(checked, (diagnostic) =>
-		isRefusal(diagnostic) && diagnostic.scope === "operation" && diagnostic.operation !== undefined
-			? [diagnostic.operation]
-			: []
-	)
-	const operations = Arr.filter(
-		api.operations,
-		(operation) => !Arr.some(named, (key) => sameKey(operation, key.method, key.path))
-	)
-
-	return operations.length === api.operations.length ? api : { ...api, operations }
-}
-
 /** The code-generation copy's roots (design 3.5): every schema a request parameter or body uses. */
 const requestRoots = (api: Api): readonly string[] =>
 	Arr.dedupe(
@@ -481,7 +461,7 @@ interface Analysis {
 	readonly api: Api
 	readonly diagnostics: readonly Diagnostic[]
 	readonly order: readonly DocumentUri[]
-	readonly resolution: Resolution
+	readonly validation: ValidationCopy
 }
 
 /**
@@ -532,13 +512,17 @@ const analyze = (
 			config,
 			configDocument
 		})
-		const api = withoutRefused(normalized.api, checked)
 		const diagnostics = order([...early, ...normalized.diagnostics])
 		if (Arr.some(diagnostics, isDocumentRefusal)) {
 			return yield* refused("document")(diagnostics)
 		}
 
-		const analysis: Analysis = { api, diagnostics, order: documents, resolution }
+		const analysis: Analysis = {
+			api: normalized.api,
+			diagnostics,
+			order: documents,
+			validation: normalized.validation
+		}
 
 		return analysis
 	})
@@ -554,13 +538,12 @@ const analyze = (
  * `commandNames` lists every emitted command with the sources of its names (design 8.1).
  *
  * Each servers table binds the origins of its own level only (design 6.4), so a credential for one
- * operation never reaches a host accepted only for another or only at the root. normalize keeps the
- * stored schemas only; the domain emitter reads their validation copy, and help reads the defaults
- * its edits refused. Help's REFUSED line reads `plan.diagnostics`, so the plan given to `emitCli`
- * carries every diagnostic so far, normalize's element and field refusals among them, not the
- * plan's own. The names plan reports renames as notices only, so the report carries no rename
- * pairs, and it emits no command for an operation the author config skips (design 8.2), by the
- * rule the report's `skipped` entries read.
+ * operation never reaches a host accepted only for another or only at the root. The domain emitter
+ * reads the validation copy normalize derived, and help reads the defaults its edits refused. Help's REFUSED line
+ * reads every diagnostic so far, normalize's element and field refusals among them, which `emitCli` takes beside the
+ * plan. The names plan reports renames as notices only, so the report carries no rename
+ * pairs, and it emits no command for an operation the author config skips (design 8.2): the report's `skipped`
+ * entries are the plan's.
  */
 const generation = (
 	input: GenerateInput,
@@ -581,7 +564,7 @@ const generation = (
 			api,
 			diagnostics: analyzed,
 			order,
-			resolution
+			validation
 		} = yield* analyze(input, bytes, author.value, configDocument)
 		const serversContext = {
 			config: author.value,
@@ -604,9 +587,8 @@ const generation = (
 			return yield* refused("document")(planned)
 		}
 
-		const schemas = yield* normalizeSchemas(resolution)
 		const domain = yield* emitDomainSchemas(
-			schemas.validation.definitions,
+			validation.definitions,
 			[...requestRoots(api), ...eventRoots(api)],
 			plan.domain
 		)
@@ -618,8 +600,9 @@ const generation = (
 		const cli = yield* emitCli({
 			api,
 			config: author.value,
-			plan: { ...plan, diagnostics: planned },
-			validationEdits: schemas.validation.edits
+			diagnostics: planned,
+			plan,
+			validationEdits: validation.edits
 		})
 		const commands = commandOrder(plan)
 		const emitted = yield* Effect.forEach(refusedOperations(cli.refusals), (refusal) =>
@@ -651,13 +634,7 @@ const generation = (
 			nonStandard: nonStandardEntries(api, order),
 			renames: [],
 			schemes: api.securitySchemes,
-			skipped: skippedEntries(
-				Arr.filter(
-					api.operations,
-					(operation) => overrideSite(author.value, operation).override?.skip === true
-				),
-				order
-			),
+			skipped: skippedEntries(plan.skipped, order),
 			version
 		})
 		const files: readonly EmittedFile[] = [

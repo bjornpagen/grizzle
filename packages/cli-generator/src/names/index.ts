@@ -82,7 +82,7 @@ interface PlanOptions {
  * the token schemes' flag and environment names; `certificates` are the `mutualTLS` schemes'
  * environment-only names. `domain` is the export name of every stored schema key in
  * `domain/schemas.ts` (`domainIdentifiers`); cli modules import those names and the domain emitter
- * takes the same map.
+ * takes the same map. `skipped` holds the operations the author config skips (design 8.2), which plan no command.
  */
 export interface NamePlan {
 	readonly certificates: readonly PlannedCertificate[]
@@ -91,6 +91,7 @@ export interface NamePlan {
 	readonly domain: ReadonlyMap<string, SafeIdentifier>
 	readonly groups: readonly PlannedGroup[]
 	readonly root: readonly PlannedCommand[]
+	readonly skipped: readonly Operation[]
 }
 
 /**
@@ -531,16 +532,25 @@ const aliasesOf = (
 	})
 }
 
+/**
+ * The commands to plan, and the operations the author config skips, in model order: those plan no command.
+ */
+interface Grouped {
+	readonly candidates: readonly Candidate[]
+	readonly skipped: readonly Operation[]
+}
+
 const groupOperations = (
 	api: Api,
 	options: PlanOptions,
 	sites: ReadonlyMap<Operation, OverrideSite>,
 	collector: Collector
-): readonly Candidate[] => {
+): Grouped => {
 	const tag = makeChains(api)
 	const keys = tagKeys(api, sites.values(), tag)
 	const chains: Chains = { extension: makeExtensionChains((key) => keys.get(key)), tag }
 	const candidates: Candidate[] = []
+	const skipped: Operation[] = []
 	for (const operation of api.operations) {
 		const site = sites.get(operation) ?? overrideSite(options.config, operation)
 		const { override } = site
@@ -549,6 +559,7 @@ const groupOperations = (
 				scope: "element",
 				severity: "notice"
 			})
+			skipped.push(operation)
 			continue
 		}
 
@@ -585,7 +596,7 @@ const groupOperations = (
 		}
 	}
 
-	return candidates
+	return { candidates, skipped }
 }
 
 /**
@@ -1308,7 +1319,7 @@ export const planNames = (api: Api, options: PlanOptions): Effect.Effect<NamePla
 		const collector = makeCollector(configDocument, options.strict)
 		const authorCommands = new Set(config.commands?.names)
 		const sites = matchOverrides(api, config, collector)
-		const candidates = groupOperations(api, options, sites, collector)
+		const { candidates, skipped } = groupOperations(api, options, sites, collector)
 		checkGroups(candidates, authorCommands, collector)
 
 		const named = nameCommands(candidates, authorCommands, collector)
@@ -1409,6 +1420,7 @@ export const planNames = (api: Api, options: PlanOptions): Effect.Effect<NamePla
 			diagnostics: sortDiagnostics([...api.documents, configDocument], diagnostics),
 			domain,
 			groups,
-			root: rootCommands
+			root: rootCommands,
+			skipped
 		}
 	})

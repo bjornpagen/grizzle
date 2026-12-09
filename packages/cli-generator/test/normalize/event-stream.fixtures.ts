@@ -46,11 +46,13 @@ type Branch = Readonly<{
 }>
 
 /**
- * How a branch's data is declared: JSON, JSON with a `contentSchema` written inline, as a bare `$ref` to the component
- * `Content`, or as that `$ref` beside an asserting keyword (`maxProperties`), text, or not at all.
+ * How a branch's data is declared: JSON, JSON beside the boolean `contentSchema` `true` (no schema, so JSON no schema
+ * checks), JSON with a `contentSchema` written inline, as a bare `$ref` to the component `Content`, or as that `$ref`
+ * beside an asserting keyword (`maxProperties`), text, or not at all.
  */
 type DataForm =
 	| "json"
+	| "json beside a boolean contentSchema"
 	| "checked"
 	| "checked by reference"
 	| "checked by asserting reference"
@@ -64,6 +66,7 @@ type DataForm =
  */
 const dataForm: Gen<DataForm> = weighted([
 	[3, constant("json")],
+	[1, constant("json beside a boolean contentSchema")],
 	[1, constant("checked")],
 	[1, constant("checked by reference")],
 	[1, constant("checked by asserting reference")],
@@ -104,6 +107,7 @@ export type ReadingFeature =
 	| "data its contentSchema checks"
 	| "data a bare $ref checks"
 	| "data a $ref beside an asserting keyword checks"
+	| "JSON data beside a boolean contentSchema"
 
 const eventName: Gen<string> = element(["ready", "end", "error", "upsert"])
 
@@ -194,6 +198,8 @@ const contentSchemaOf = (form: DataForm): Readonly<Record<string, Json>> => {
 			return { contentSchema: { $ref: ref } }
 		case "checked by asserting reference":
 			return { contentSchema: { $ref: ref, maxProperties: 3 } }
+		case "json beside a boolean contentSchema":
+			return { contentSchema: true }
 		case "json":
 		case "text":
 		case "none":
@@ -331,6 +337,7 @@ const dataOf = (schema: ItemSchema, written: Branch, index: number): Row["data"]
 		case "checked by reference":
 			return { json: contentComponent }
 		case "json":
+		case "json beside a boolean contentSchema":
 			return "json"
 		case "text":
 		case "none":
@@ -601,7 +608,8 @@ export const readingFeatures = (
 				)
 		],
 		["data a bare $ref checks", namedRead("checked by reference")],
-		["data a $ref beside an asserting keyword checks", namedRead("checked by asserting reference")]
+		["data a $ref beside an asserting keyword checks", namedRead("checked by asserting reference")],
+		["JSON data beside a boolean contentSchema", namedRead("json beside a boolean contentSchema")]
 	]
 	return Arr.flatMap(features, ([feature, reached]) => (reached ? [feature] : []))
 }

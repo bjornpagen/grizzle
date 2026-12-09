@@ -6,7 +6,8 @@
  * text safe, records its headers by name with their marks read through a `$ref` (a Content-Type header ignored with a
  * notice, a name that is no token refused, a 3.0 schema-serialized header noticed for its percent-encoding) and its
  * media alternatives with the codec their media type selects, a schema keyed by its component name or its canonical
- * pointer and a 3.2 item schema apart (a key that is no media type refused, encoding and a 3.2 description ignored
+ * pointer (a 3.1 or later `$ref` beside an asserting keyword keyed by its own use site, which keeps both) and a 3.2
+ * item schema apart (a key that is no media type refused, encoding and a 3.2 description ignored
  * with a notice). Findings follow member order, a case's alternatives before its headers; cases match explicit codes,
  * then ranges, then default, and media types are looked up exact keys first, then type ranges, then the full range.
  *
@@ -14,7 +15,7 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	actualOf,
@@ -49,6 +50,7 @@ export const responsesRules = property.explore(responsesSpace, {
 		"encoding ignored",
 		"media description ignored",
 		"component schema",
+		"component schema with an asserting sibling",
 		"inline schema",
 		"item schema",
 		"media range dispatched after exact keys",
@@ -65,9 +67,24 @@ export const responsesRules = property.explore(responsesSpace, {
 		kind: "specification",
 		name: "design 6.6's response key grammar, codec table and orders, applied to the drawn Responses Object"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/normalize/responses.test.ts#responsesRules:7fffff.4:1.1.0.0.0.1.0.0.1.1.0.3.0.0"
+			),
+			reason:
+				"a 3.1 200 response whose JSON schema is `{ $ref: User, required: [id] }`: its schema took User's key, so the response was checked without the `required` its use site asserts (responses.ts schemaRefAt keyed every `$ref` by its target; neon-r2 cg-normalize#7)",
+			since: "2026-12-09"
+		}
+	],
 	budget: { floor: 13, steered: 256 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/normalize/schemas.ts",
+			original: "\treturn asserting ? own : target",
+			replacement: "\treturn target",
+			why: "A 3.1 or later `$ref` beside an asserting keyword takes its target's key, so the response is checked without the keyword its use site asserts; the property fails on its kept case."
+		},
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
 			original: "\t\t\tif (known !== undefined && known !== member) {",

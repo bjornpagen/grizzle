@@ -13,7 +13,6 @@ import {
 	Predicate,
 	Record,
 	Result,
-	String as Str,
 	UndefinedOr
 } from "effect"
 import { admitsEverything } from "#model/annotation.ts"
@@ -34,54 +33,71 @@ import type { ReferenceKind, Resolution } from "#resolve/index.ts"
 import { isJsonFamily } from "#runtime-src/runtime/sequential.ts"
 
 /**
- * The design 2.2 `Shape` facts of one stored schema, which flattening and serialization read: the
- * declared type set, property names in source order, `required`, whether items are declared, the
- * `$defs` key a `$ref` names, and the binary and content-encoding markers. A marker the schema does
- * not carry is `undefined`. The discriminator is a body fact (`MediaAlternative.discriminator`).
+ * A schema diagnostic's code: its inventory row and its rule, printed `<row>/<rule>`. A keyword the copy does not
+ * assert (`not-asserted`) names that keyword, which the diagnostic's element names; every other rule is one key of
+ * `rules`, whose element is its own.
  */
-interface SchemaFacts {
-	readonly contentEncoding: string | undefined
-	readonly contentMediaType: string | undefined
-	readonly format: "binary" | "byte" | undefined
-	readonly items: boolean
-	readonly properties: readonly string[]
-	readonly reference: string | undefined
-	readonly required: readonly string[]
-	readonly types: readonly string[]
-}
+type SchemaCode =
+	| { readonly row: string; readonly rule: keyof typeof rules }
+	| { readonly keyword: string; readonly row: string; readonly rule: "not-asserted" }
+
+/**
+ * How an edit is reported: under its code, or not at all. Only one edit is silent: 3.0.4 says `required` takes effect
+ * on the response only, so dropping a read-only name from a request's `required` changes nothing the author wrote for
+ * a request (D-SCH2).
+ */
+type EditReport =
+	| ({ readonly _tag: "Reported" } & SchemaCode)
+	| { readonly _tag: "Silent"; readonly cause: "response-only" }
 
 /**
  * One change from the stored document to its validation copy. `path` is relative to the definition
  * under `key`: the removed keyword, the dropped `enum` member, or the retyped or replaced node.
- * Every edit carries the diagnostic code it is reported under.
+ * Every edit carries how it is reported.
  */
 export interface SchemaEdit {
 	readonly action: "drop-member" | "remove" | "replace" | "retype"
-	readonly code: string
 	readonly key: string
 	readonly path: readonly string[]
+	readonly report: EditReport
 }
+
+const reported = (row: string, rule: keyof typeof rules): EditReport => ({
+	_tag: "Reported",
+	row,
+	rule
+})
+
+const notAsserted = (row: string, keyword: string): EditReport => ({
+	_tag: "Reported",
+	keyword,
+	row,
+	rule: "not-asserted"
+})
+
+const codeText = (code: SchemaCode): string => `${code.row}/${code.rule}`
+
+/**
+ * Whether an edit removed a 3.0 `default` that does not conform to its schema's type (S30-27, D-OC3): help shows such
+ * a default as refused.
+ */
+export const removesNonconformingDefault = (edit: SchemaEdit): boolean =>
+	edit.report._tag === "Reported" && edit.report.rule === "nonconforming-default"
 
 /**
  * The validation copy of design 3.5 and the edits that derive it from the stored document (X10).
  */
-interface ValidationCopy {
+export interface ValidationCopy {
 	readonly definitions: ReadonlyMap<string, Json>
 	readonly edits: readonly SchemaEdit[]
 }
 
 /**
- * The stored draft 2020-12 definitions under their `$defs` keys, with their facts.
+ * The schema store of one document set, the draft 2020-12 definitions under their `$defs` keys, its validation copy
+ * and the diagnostics the copy records.
  */
-interface StoredSchemas {
+interface SchemaNormalization {
 	readonly definitions: ReadonlyMap<string, Json>
-	readonly facts: ReadonlyMap<string, SchemaFacts>
-}
-
-/**
- * The schema store of one document set, its validation copy and the diagnostics the copy records.
- */
-interface SchemaNormalization extends StoredSchemas {
 	readonly diagnostics: readonly Diagnostic[]
 	readonly line: SpecLine
 	readonly validation: ValidationCopy
@@ -484,28 +500,24 @@ const typesOf = (node: JsonObject): readonly string[] =>
 		onSome: (type) => (Predicate.isString(type) ? [type] : strings(type))
 	})
 
-const factsOf = (node: Json): SchemaFacts => {
-	const object = isObject(node) ? node : {}
-	const ref = stringMember(object, "$ref")
-	const format = stringMember(object, "format")
+/**
+ * Whether a schema carries a JSON text checked by a schema of its own: its `contentMediaType` is JSON and its
+ * `contentSchema` a Schema Object. A boolean `contentSchema` is no schema the runtime checks against, so the text reads
+ * as JSON no schema checks. The one predicate the store's roots (`jsonContentSites`) and an SSE event's data
+ * (event-stream.ts dataOf) read, so every key an event names is stored.
+ */
+export const holdsJsonContentSchema = (node: JsonObject): boolean => {
+	const media = stringMember(node, "contentMediaType")
 
-	return {
-		contentEncoding: stringMember(object, "contentEncoding"),
-		contentMediaType: stringMember(object, "contentMediaType"),
-		format: format === "binary" || format === "byte" ? format : undefined,
-		items: Option.isSome(member(object, "items")) || Option.isSome(member(object, "prefixItems")),
-		properties: Option.match(Option.filter(member(object, "properties"), isObject), {
-			onNone: () => [],
-			onSome: (properties) => Record.keys(properties)
-		}),
-		reference: pipe(ref, UndefinedOr.map(referenceKey)),
-		required: Option.match(member(object, "required"), { onNone: () => [], onSome: strings }),
-		types: typesOf(object)
-	}
+	return (
+		media !== undefined &&
+		isJsonFamily(media) &&
+		Option.exists(Record.get(node, "contentSchema"), isObject)
+	)
 }
 
 /**
- * The `contentSchema` sites inside the schema at `at` whose `contentMediaType` is JSON: each the schema of a JSON text
+ * The `contentSchema` sites inside the schema at `at` that `holdsJsonContentSchema`: each the schema of a JSON text
  * the schema carries as a string, such as an SSE event's data, which the runtime checks that text against. sitesOf
  * decides which of them are roots of the store.
  */
@@ -516,9 +528,7 @@ const jsonContentSites = (node: Json, at: CanonicalKey): ReadonlyArray<Canonical
 		node,
 		copyPositions,
 		(current, path) => {
-			const media = stringMember(current, "contentMediaType")
-			const contentSchema = Record.get(current, "contentSchema")
-			if (media !== undefined && isJsonFamily(media) && Option.exists(contentSchema, isObject)) {
+			if (holdsJsonContentSchema(current)) {
 				found.push({ document: at.document, pointer: formatPointer([...path, "contentSchema"]) })
 			}
 		},
@@ -577,7 +587,7 @@ const sitesOf = (resolution: Resolution): ReadonlyMap<string, CanonicalKey> => {
 const storeFrom = (
 	resolution: Resolution,
 	sites: ReadonlyMap<string, CanonicalKey>
-): Effect.Effect<StoredSchemas, SchemaImportDefect> =>
+): Effect.Effect<ReadonlyMap<string, Json>, SchemaImportDefect> =>
 	Effect.forEach(sortedKeys(sites), (key) => {
 		const at = sites.get(key) ?? { document: resolution.document, pointer: "" }
 
@@ -588,12 +598,7 @@ const storeFrom = (
 			),
 			Effect.map((converted): [string, Json] => [key, converted])
 		)
-	}).pipe(
-		Effect.map((entries): StoredSchemas => ({
-			definitions: new Map(entries),
-			facts: new Map(Arr.map(entries, ([key, node]): [string, SchemaFacts] => [key, factsOf(node)]))
-		}))
-	)
+	}).pipe(Effect.map((entries): ReadonlyMap<string, Json> => new Map(entries)))
 
 /**
  * Keywords beside a `$ref` that assert nothing: annotations, extensions and location keywords.
@@ -695,26 +700,26 @@ const serverValidated: ReadonlySet<string> = new Set([
  * The dynamic and recursive keywords (D-AD12): refused wherever a schema holds them, and a body
  * schema that applies one is refused with it (SCH-05, 06, 65, 66).
  */
-const dynamicKeywords: ReadonlyMap<string, string> = new Map([
-	["$dynamicAnchor", "SCH-06/dynamic-anchor"],
-	["$dynamicRef", "SCH-05/dynamic-ref"],
-	["$recursiveAnchor", "SCH-65/recursive-anchor"],
-	["$recursiveRef", "SCH-66/recursive-ref"]
+const dynamicKeywords: ReadonlyMap<string, SchemaCode> = new Map([
+	["$dynamicAnchor", { row: "SCH-06", rule: "dynamic-anchor" }],
+	["$dynamicRef", { row: "SCH-05", rule: "dynamic-ref" }],
+	["$recursiveAnchor", { row: "SCH-65", rule: "recursive-anchor" }],
+	["$recursiveRef", { row: "SCH-66", rule: "recursive-ref" }]
 ])
 
 /**
  * Keywords of other dialects that 3.1 and 3.2 refuse at element scope (SCH-07, SCH-64); a 3.0
  * schema does not read them.
  */
-const otherDialect: ReadonlyMap<string, string> = new Map([
-	["$vocabulary", "SCH-07/vocabulary"],
-	["dependencies", "SCH-64/dependencies"]
+const otherDialect: ReadonlyMap<string, SchemaCode> = new Map([
+	["$vocabulary", { row: "SCH-07", rule: "vocabulary" }],
+	["dependencies", { row: "SCH-64", rule: "dependencies" }]
 ])
 
 /**
  * The refusal code of a refused keyword (D-AD12), or `undefined`.
  */
-const refusedCode = (line: SpecLine, keyword: string): string | undefined =>
+const refusedCode = (line: SpecLine, keyword: string): SchemaCode | undefined =>
 	dynamicKeywords.get(keyword) ?? (line === "3.0" ? undefined : otherDialect.get(keyword))
 
 /**
@@ -725,9 +730,9 @@ const refusedCode = (line: SpecLine, keyword: string): string | undefined =>
 const refusedInSource = (
 	resolution: Resolution,
 	sites: ReadonlyMap<string, CanonicalKey>
-): readonly (readonly [code: string, at: CanonicalKey])[] => {
+): readonly (readonly [code: SchemaCode, at: CanonicalKey])[] => {
 	const where = resolution.line === "3.0" ? positions30 : positions2020
-	const found: [string, CanonicalKey][] = []
+	const found: [SchemaCode, CanonicalKey][] = []
 	for (const key of sortedKeys(sites)) {
 		const site = sites.get(key) ?? { document: resolution.document, pointer: "" }
 		const tokens = tokensOf(site.pointer)
@@ -898,10 +903,10 @@ interface Recorder {
 const record = (
 	recorder: Recorder,
 	action: SchemaEdit["action"],
-	code: string,
+	report: EditReport,
 	path: readonly string[]
 ): void => {
-	recorder.edits.push({ action, code, key: recorder.key, path })
+	recorder.edits.push({ action, key: recorder.key, path, report })
 }
 
 /**
@@ -923,7 +928,7 @@ const filterEnum = (
 
 	const members = found.value
 	if (Arr.some(members, isStructured)) {
-		record(recorder, "remove", `${rowOf(recorder.line, "enum")}/not-asserted`, enumPath)
+		record(recorder, "remove", notAsserted(rowOf(recorder.line, "enum"), "enum"), enumPath)
 
 		return Option.none()
 	}
@@ -931,8 +936,10 @@ const filterEnum = (
 	const kept = Arr.filter(members, (value, index) => {
 		const inside = types.length === 0 || inTypes(types, value)
 		if (!inside) {
-			const code = `${rowOf(recorder.line, "enum")}/outside-type`
-			record(recorder, "drop-member", code, [...enumPath, String(index)])
+			record(recorder, "drop-member", reported(rowOf(recorder.line, "enum"), "outside-type"), [
+				...enumPath,
+				String(index)
+			])
 		}
 
 		return inside
@@ -965,8 +972,7 @@ const isReadOnly = (definitions: ReadonlyMap<string, Json>, schema: Json): boole
 
 /**
  * The names a node's `required` keeps on a request. A read-only property is not required there
- * (D-SCH2): 3.0.4 says `required` takes effect on the response only, so it is dropped under a code
- * no rule reports; in 3.1 and 3.2 the server decides (server-validated tier), so each drop is a
+ * (D-SCH2): 3.0.4 says `required` takes effect on the response only, so it is dropped silently; in 3.1 and 3.2 the server decides (server-validated tier), so each drop is a
  * SCH-45 notice. `required` in one `allOf` branch naming a read-only property declared in another
  * is not seen here and stays asserted.
  */
@@ -982,13 +988,16 @@ const filterRequired = (
 	}
 
 	const declared = properties.value
-	const code = recorder.line === "3.0" ? "S30-31/response-only" : "SCH-45/read-only-required"
+	const report: EditReport =
+		recorder.line === "3.0"
+			? { _tag: "Silent", cause: "response-only" }
+			: reported("SCH-45", "read-only-required")
 	const kept = Arr.filter(names, (name, index) => {
 		const readOnly =
 			Predicate.isString(name) &&
 			Option.exists(member(declared, name), (schema) => isReadOnly(recorder.definitions, schema))
 		if (readOnly) {
-			record(recorder, "drop-member", code, [...path, "required", String(index)])
+			record(recorder, "drop-member", report, [...path, "required", String(index)])
 		}
 
 		return !readOnly
@@ -1013,13 +1022,7 @@ const conformsTo = (types: readonly string[], value: Json): boolean => {
 }
 
 /**
- * The code the validation copy records when it removes a 3.0 `default` that does not conform to
- * its schema's type (S30-27, D-OC3).
- */
-export const nonconformingDefaultCode = "S30-27/nonconforming-default"
-
-/**
- * The code of a keyword the validation copy removes, or `undefined` when the keyword stays. A 3.0
+ * How a keyword the validation copy removes is reported, or `undefined` when the keyword stays. A 3.0
  * `default` MUST conform to the schema's type (S30-27, D-OC3); one that does not is refused at
  * element scope. In 3.1 and 3.2 `default` is an annotation (SCH-49) and stays.
  */
@@ -1028,26 +1031,28 @@ const removalCode = (
 	node: JsonObject,
 	keyword: string,
 	value: Json
-): string | undefined => {
+): EditReport | undefined => {
 	if (keyword === "default" && line === "3.0" && !conformsTo(typesOf(node), value)) {
-		return nonconformingDefaultCode
+		return reported("S30-27", "nonconforming-default")
 	}
 
 	const refused = refusedCode(line, keyword)
-	const notAsserted =
+	const unasserted =
 		serverValidated.has(keyword) ||
 		(keyword === "format" && value !== "binary" && value !== "byte") ||
 		(keyword === "not" && !admitsEverything(value)) ||
 		(keyword === "const" && isStructured(value))
 	if (refused !== undefined) {
-		return refused
+		return { _tag: "Reported", ...refused }
 	}
 
-	if (notAsserted) {
-		return `${rowOf(line, keyword)}/not-asserted`
+	if (unasserted) {
+		return notAsserted(rowOf(line, keyword), keyword)
 	}
 
-	return keyword === "nullable" && line !== "3.0" ? "SCH-62/nullable-no-effect" : undefined
+	return keyword === "nullable" && line !== "3.0"
+		? reported("SCH-62", "nullable-no-effect")
+		: undefined
 }
 
 const retype = (value: Json): Json => {
@@ -1086,7 +1091,7 @@ const filterNode =
 		}
 
 		if (int64) {
-			record(recorder, "retype", "FMT-02/int64-range", path)
+			record(recorder, "retype", reported("FMT-02", "int64-range"), path)
 		}
 
 		const patterned = Option.isSome(member(node, "patternProperties"))
@@ -1096,10 +1101,12 @@ const filterNode =
 			if (code !== undefined) {
 				record(recorder, "remove", code, [...path, keyword])
 			} else if (keyword === "additionalProperties" && patterned && constrainsKeys(value)) {
-				record(recorder, "remove", `${rowOf(recorder.line, "patternProperties")}/not-asserted`, [
-					...path,
-					keyword
-				])
+				record(
+					recorder,
+					"remove",
+					notAsserted(rowOf(recorder.line, "patternProperties"), keyword),
+					[...path, keyword]
+				)
 			} else if (keyword === "type" && int64) {
 				kept.push([keyword, retype(value)])
 			} else if (keyword === "required") {
@@ -1220,9 +1227,9 @@ const breakAliasCycles = (initial: ReadonlyMap<string, Json>): EditedCopy => {
 		if (cyclic) {
 			edits.push({
 				action: "replace",
-				code: "DOC-23/alias-cycle",
 				key: edge.from,
-				path: edge.path
+				path: edge.path,
+				report: reported("DOC-23", "alias-cycle")
 			})
 			definitions.set(edge.from, replaceAt(definitions.get(edge.from) ?? {}, edge.path))
 		}
@@ -1241,7 +1248,7 @@ const withoutDanglingReferences = (
 	line: SpecLine,
 	initial: ReadonlyMap<string, Json>
 ): EditedCopy => {
-	const code = `${line === "3.0" ? "REF-02" : "SCH-03"}/non-schema-target`
+	const report = reported(line === "3.0" ? "REF-02" : "SCH-03", "non-schema-target")
 	const edits: SchemaEdit[] = []
 	const definitions = new Map(
 		Arr.map(sortedKeys(initial), (key): [string, Json] => [
@@ -1253,7 +1260,7 @@ const withoutDanglingReferences = (
 					return node
 				}
 
-				edits.push({ action: "replace", code, key, path })
+				edits.push({ action: "replace", key, path, report })
 
 				return {}
 			})
@@ -1303,137 +1310,106 @@ interface Rule {
 
 const keywordsSection = "json-schema-keywords"
 
-const rules: ReadonlyMap<string, Rule> = new Map<string, Rule>([
-	[
-		"alias-cycle",
-		{
-			anchor: "handling-reference-cycles",
-			element: "Schema reference cycle",
-			message:
-				"A cycle of schema references returns to a schema without descending into the instance.",
-			severity: "refusal"
-		}
-	],
-	[
-		"dependencies",
-		{
-			anchor: keywordsSection,
-			element: "Schema dependencies",
-			message:
-				"dependencies is not a keyword of the OpenAPI dialect; use dependentRequired or dependentSchemas.",
-			severity: "refusal"
-		}
-	],
-	[
-		"dynamic-anchor",
-		{
-			anchor: keywordsSection,
-			element: "Schema $dynamicAnchor",
-			message: "$dynamicAnchor is not supported.",
-			severity: "refusal"
-		}
-	],
-	[
-		"dynamic-ref",
-		{
-			anchor: keywordsSection,
-			element: "Schema $dynamicRef",
-			message: "$dynamicRef is not supported.",
-			severity: "refusal"
-		}
-	],
-	[
-		"int64-range",
-		{
-			anchor: "data-type-format",
-			element: "Schema integer range",
-			message: "int64 range is not asserted client-side.",
-			severity: "notice"
-		}
-	],
-	[
-		"non-schema-target",
-		{
-			anchor: keywordsSection,
-			element: "Schema $ref target",
-			message: "The $ref target is the document root or another object that is not a schema.",
-			severity: "refusal"
-		}
-	],
-	[
-		"nonconforming-default",
-		{
-			anchor: keywordsSection,
-			element: "Schema default",
-			message: "The default does not conform to the schema type; it is never sent.",
-			severity: "refusal"
-		}
-	],
-	[
-		"not-asserted",
-		{
-			anchor: keywordsSection,
-			element: "Schema keyword",
-			message: "The schema is not asserted here client-side; the value is sent unvalidated.",
-			severity: "notice"
-		}
-	],
-	[
-		"nullable-no-effect",
-		{
-			anchor: keywordsSection,
-			element: "Schema nullable",
-			message: 'nullable has no effect in OpenAPI 3.1 and later; use type: [..., "null"].',
-			severity: "notice"
-		}
-	],
-	[
-		"outside-type",
-		{
-			anchor: keywordsSection,
-			element: "Schema enum member",
-			message: "An enum member outside the declared type is dropped.",
-			severity: "notice"
-		}
-	],
-	[
-		"read-only-required",
-		{
-			anchor: "validating-readonly-and-writeonly",
-			element: "Schema required",
-			message:
-				"A required read-only property is not asserted client-side on a request; the server decides.",
-			severity: "notice"
-		}
-	],
-	[
-		"recursive-anchor",
-		{
-			anchor: keywordsSection,
-			element: "Schema $recursiveAnchor",
-			message: "$recursiveAnchor is not supported.",
-			severity: "refusal"
-		}
-	],
-	[
-		"recursive-ref",
-		{
-			anchor: keywordsSection,
-			element: "Schema $recursiveRef",
-			message: "$recursiveRef is not supported.",
-			severity: "refusal"
-		}
-	],
-	[
-		"vocabulary",
-		{
-			anchor: keywordsSection,
-			element: "Schema $vocabulary",
-			message: "$vocabulary is not supported; schemas must use the OpenAPI dialect.",
-			severity: "refusal"
-		}
-	]
-])
+/**
+ * The rule of a keyword the copy does not assert (`not-asserted`): its element names the keyword.
+ */
+const notAssertedRule = {
+	anchor: keywordsSection,
+	message: "The schema is not asserted here client-side; the value is sent unvalidated.",
+	severity: "notice"
+} as const
+
+const rules = {
+	"alias-cycle": {
+		anchor: "handling-reference-cycles",
+		element: "Schema reference cycle",
+		message:
+			"A cycle of schema references returns to a schema without descending into the instance.",
+		severity: "refusal"
+	},
+	dependencies: {
+		anchor: keywordsSection,
+		element: "Schema dependencies",
+		message:
+			"dependencies is not a keyword of the OpenAPI dialect; use dependentRequired or dependentSchemas.",
+		severity: "refusal"
+	},
+	"dynamic-anchor": {
+		anchor: keywordsSection,
+		element: "Schema $dynamicAnchor",
+		message: "$dynamicAnchor is not supported.",
+		severity: "refusal"
+	},
+	"dynamic-ref": {
+		anchor: keywordsSection,
+		element: "Schema $dynamicRef",
+		message: "$dynamicRef is not supported.",
+		severity: "refusal"
+	},
+	"int64-range": {
+		anchor: "data-type-format",
+		element: "Schema integer range",
+		message: "int64 range is not asserted client-side.",
+		severity: "notice"
+	},
+	"non-schema-target": {
+		anchor: keywordsSection,
+		element: "Schema $ref target",
+		message: "The $ref target is the document root or another object that is not a schema.",
+		severity: "refusal"
+	},
+	"nonconforming-default": {
+		anchor: keywordsSection,
+		element: "Schema default",
+		message: "The default does not conform to the schema type; it is never sent.",
+		severity: "refusal"
+	},
+	"nullable-no-effect": {
+		anchor: keywordsSection,
+		element: "Schema nullable",
+		message: 'nullable has no effect in OpenAPI 3.1 and later; use type: [..., "null"].',
+		severity: "notice"
+	},
+	"outside-type": {
+		anchor: keywordsSection,
+		element: "Schema enum member",
+		message: "An enum member outside the declared type is dropped.",
+		severity: "notice"
+	},
+	"read-only-required": {
+		anchor: "validating-readonly-and-writeonly",
+		element: "Schema required",
+		message:
+			"A required read-only property is not asserted client-side on a request; the server decides.",
+		severity: "notice"
+	},
+	"recursive-anchor": {
+		anchor: keywordsSection,
+		element: "Schema $recursiveAnchor",
+		message: "$recursiveAnchor is not supported.",
+		severity: "refusal"
+	},
+	"recursive-ref": {
+		anchor: keywordsSection,
+		element: "Schema $recursiveRef",
+		message: "$recursiveRef is not supported.",
+		severity: "refusal"
+	},
+	vocabulary: {
+		anchor: keywordsSection,
+		element: "Schema $vocabulary",
+		message: "$vocabulary is not supported; schemas must use the OpenAPI dialect.",
+		severity: "refusal"
+	}
+} as const satisfies Record<string, Rule>
+
+/**
+ * The rule a code is reported under: its own, or a not-asserted keyword's, whose element names the keyword.
+ */
+const ruleOf = (code: SchemaCode): Rule =>
+	code.rule === "not-asserted"
+		? { ...notAssertedRule, element: `Schema ${code.keyword}` }
+		: rules[code.rule]
 
 /**
  * The deepest existing node of the source document on the edit's path, as an RFC 6901 pointer.
@@ -1473,7 +1449,7 @@ const diagnosticsOf = (
 	resolution: Resolution,
 	sites: ReadonlyMap<string, CanonicalKey>,
 	edits: readonly SchemaEdit[],
-	refused: readonly (readonly [code: string, at: CanonicalKey])[]
+	refused: readonly (readonly [code: SchemaCode, at: CanonicalKey])[]
 ): Effect.Effect<readonly Diagnostic[]> => {
 	const openapi = Option.getOrElse(declaredOpenapi(resolution.value), () => "unknown")
 	/**
@@ -1487,24 +1463,17 @@ const diagnosticsOf = (
 		])
 	)
 	const records: DiagnosticInput[] = []
-	const report = (
-		code: string,
-		at: CanonicalKey,
-		rule: Rule | undefined,
-		keyword: Option.Option<string>
-	): void => {
-		const [, name = ""] = Str.split(code, "/")
-		const identity = [code, at.document, at.pointer] as const
-		if (rule !== undefined && !HashSet.has(seen, identity)) {
+	const report = (code: SchemaCode, at: CanonicalKey): void => {
+		const text = codeText(code)
+		const rule = ruleOf(code)
+		const identity = [text, at.document, at.pointer] as const
+		if (!HashSet.has(seen, identity)) {
 			seen = HashSet.add(seen, identity)
 
 			records.push({
-				code,
+				code: text,
 				document: at.document,
-				element: Option.match(
-					Option.filter(keyword, () => name === "not-asserted"),
-					{ onNone: () => rule.element, onSome: (found) => `Schema ${found}` }
-				),
+				element: rule.element,
 				message: rule.message,
 				openapi,
 				pointer: at.pointer,
@@ -1515,31 +1484,25 @@ const diagnosticsOf = (
 		}
 	}
 	for (const edit of edits) {
-		const rule = rules.get(Str.split(edit.code, "/")[1] ?? "")
+		if (edit.report._tag === "Silent") {
+			continue
+		}
+
 		const site = sites.get(edit.key) ?? { document: resolution.document, pointer: "" }
 		const value = resolution.documents.get(site.document) ?? null
-		const pointer =
-			rule === undefined ? "" : sourcePointer(value, site.pointer, reportedPath(edit, rule))
-		report(
-			edit.code,
-			{ document: site.document, pointer },
-			rule,
-			edit.action === "remove" ? Arr.last(edit.path) : Option.none()
-		)
+		const pointer = sourcePointer(value, site.pointer, reportedPath(edit, ruleOf(edit.report)))
+		report(edit.report, { document: site.document, pointer })
 	}
 
 	for (const [code, at] of refused) {
-		report(code, at, rules.get(Str.split(code, "/")[1] ?? ""), Option.none())
+		report(code, at)
 	}
 
 	for (const reference of resolution.references.values()) {
 		if (reference.kind === "schema" && reference.defsKey === undefined) {
-			const row = resolution.line === "3.0" ? "REF-02" : "SCH-03"
 			report(
-				`${row}/non-schema-target`,
-				reference.site,
-				rules.get("non-schema-target"),
-				Option.none()
+				{ row: resolution.line === "3.0" ? "REF-02" : "SCH-03", rule: "non-schema-target" },
+				reference.site
 			)
 		}
 	}
@@ -1552,10 +1515,10 @@ const diagnosticsOf = (
 }
 
 /**
- * Normalizes the schemas of a resolved document set (design 3.5, unit NZ-4): the store, the facts,
- * the validation copy, one diagnostic per distinct edit at its source use site, and a refusal for
- * each refused keyword in a stored schema's source, nested `$defs` members included. A refusal the
- * resolver already reported is not repeated. A pure alias cycle is refused in the store itself, each
+ * Normalizes the schemas of a resolved document set (design 3.5, unit NZ-4): the store, the validation
+ * copy, one diagnostic per distinct edit at its source use site, and a refusal for each refused keyword
+ * in a stored schema's source, nested `$defs` members included. A refusal the resolver already
+ * reported is not repeated. A pure alias cycle is refused in the store itself, each
  * of its reference sites `{}` (`breakAliasCycles`), so the store and the validation copy derived
  * from it read the cycle one way, and no later stage meets a reference that never reaches a schema.
  */
@@ -1564,18 +1527,9 @@ export const normalizeSchemas = Effect.fnUntraced(function* normalizeSchemas(
 ): Effect.fn.Return<SchemaNormalization, SchemaImportDefect> {
 	const sites = sitesOf(resolution)
 	const converted = yield* storeFrom(resolution, sites)
-	const acyclic = breakAliasCycles(converted.definitions)
-	const stored: StoredSchemas = {
-		definitions: acyclic.definitions,
-		facts: new Map(
-			Arr.map(sortedKeys(acyclic.definitions), (key): [string, SchemaFacts] => [
-				key,
-				factsOf(acyclic.definitions.get(key) ?? {})
-			])
-		)
-	}
+	const acyclic = breakAliasCycles(converted)
 	const refused = refusedInSource(resolution, sites)
-	const validation = validationCopy(resolution.line, stored.definitions)
+	const validation = validationCopy(resolution.line, acyclic.definitions)
 	const diagnostics = yield* diagnosticsOf(
 		resolution,
 		sites,
@@ -1583,7 +1537,7 @@ export const normalizeSchemas = Effect.fnUntraced(function* normalizeSchemas(
 		refused
 	)
 
-	return { ...stored, diagnostics, line: resolution.line, validation }
+	return { definitions: acyclic.definitions, diagnostics, line: resolution.line, validation }
 })
 
 const annotationsDropped: ReadonlySet<string> = new Set(["default", "example", "examples"])

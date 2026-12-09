@@ -85,9 +85,9 @@ export const emitRefusals = property.explore(caseGen, {
 	budget: { floor: 10, steered: 100 },
 	kills: [
 		{
-			file: "packages/cli-generator/src/generate.ts",
-			original: "!Arr.some(named, (key) => sameKey(operation, key.method, key.path))",
-			replacement: "Arr.some(named, (key) => sameKey(operation, key.method, key.path))",
+			file: "packages/cli-generator/src/normalize/operations.ts",
+			original: "(operation) => !refusedByCheck(operation)",
+			replacement: "(operation) => refusedByCheck(operation)",
 			why: "Generation keeps only the operations an operation-scope refusal names and drops every other, so the package loses its commands and the refused one is emitted; the property fails (CATCH's evidence, mutant f7c533c2b1)."
 		}
 	]

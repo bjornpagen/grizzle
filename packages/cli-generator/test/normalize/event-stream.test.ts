@@ -10,7 +10,7 @@
  * Generated item schemas: unions of up to four branches, each written inline, behind a `$ref` or through `allOf`, its
  * event named by `const` or a one-member `enum` or not at all, its data JSON (with a `contentSchema` or none, the
  * row then naming that schema by its store key: inline, a bare `$ref` to a component, or a `$ref` beside an asserting
- * keyword), text or undeclared, its `x-stream` absent,
+ * keyword; a boolean `contentSchema` is none), text or undeclared, its `x-stream` absent,
  * one of its forms (a ready role with a `next` among them), or malformed. Oracle: the reading's specification, applied
  * to the generated branches; and every key a row names for its data's schema is one the document's schema store
  * (normalizeSchemas) holds, so the emitter finds the schema the data is checked against.
@@ -21,7 +21,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	actualOf,
@@ -58,7 +58,8 @@ export const eventContract = property.explore(itemSpace, {
 		"next naming no event",
 		"data its contentSchema checks",
 		"data a bare $ref checks",
-		"data a $ref beside an asserting keyword checks"
+		"data a $ref beside an asserting keyword checks",
+		"JSON data beside a boolean contentSchema"
 	] satisfies ReadonlyArray<Reached<ReadingFeature>>,
 	check: (_, c: Case<ReadingFeature>) => (schema) =>
 		Effect.gen(function* () {
@@ -73,9 +74,24 @@ export const eventContract = property.explore(itemSpace, {
 		kind: "specification",
 		name: "the event lifecycle's reading, applied to the generated branches"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/normalize/event-stream.test.ts#eventContract:c5800.e:0.0.0.0.1.0.0"
+			),
+			reason:
+				"an event whose JSON data sits beside `contentSchema: true`: its row named the boolean's site as its schema's key, which the store never holds, since the store's roots took only an object `contentSchema` (event-stream.ts dataOf read any member present; neon-r2 cg-normalize#7)",
+			since: "2026-12-09"
+		}
+	],
 	budget: { floor: 125, steered: 2000 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/normalize/schemas.ts",
+			original: '\t\tOption.exists(Record.get(node, "contentSchema"), isObject)',
+			replacement: '\t\tOption.isSome(Record.get(node, "contentSchema"))',
+			why: "A boolean `contentSchema` counts as a schema, so its event's row names a key the store holds no schema under (`true` is no Schema Object convert reads); the property fails on its kept case."
+		},
 		{
 			file: "packages/cli-generator/src/normalize/event-stream.ts",
 			original:
@@ -94,9 +110,9 @@ export const eventContract = property.explore(itemSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/event-stream.ts",
-			original: "(media) => ({ at: data.at, schema: Option.isSome(media.contentSchema) })",
-			replacement:
-				"(media) => ({ at: data.at, schema: false && Option.isSome(media.contentSchema) })",
+			original:
+				"(node) => ({ at: data.at, schema: isObject(node) && holdsJsonContentSchema(node) })",
+			replacement: "(node) => ({ at: data.at, schema: false })",
 			why: "dataOf ignores a branch's `contentSchema`, so JSON data its schema checks is read as JSON no schema checks; the property fails."
 		},
 		{

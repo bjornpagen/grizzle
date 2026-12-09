@@ -59,6 +59,7 @@ import type {
 } from "#emit/printer.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
 import { stripUnsafeText } from "#model/brands.ts"
+import type { Diagnostic } from "#model/diagnostic.ts"
 import type { Api, MediaAlternative, Operation, Parameter } from "#model/entities.ts"
 import { isArray, isObject, type JsonObject } from "#model/json-tree.ts"
 import { formatPointer } from "#model/pointer.ts"
@@ -82,19 +83,21 @@ import type {
 	PlannedPositional
 } from "#names/index.ts"
 import { envPrefixOf, isBooleanSchema, rootNamespace } from "#names/plan.ts"
-import { nonconformingDefaultCode } from "#normalize/schemas.ts"
+import { removesNonconformingDefault } from "#normalize/schemas.ts"
 import type { SchemaEdit } from "#normalize/schemas.ts"
 import type { FieldEncoding, NumericKind } from "#runtime-src/runtime/input.ts"
 
 /**
  * What the `cli/` layer is emitted from: the normalized `Api`, its name plan, the author config
- * (bin name, environment prefix and the author-owned commands module), and the edits normalize
+ * (bin name, environment prefix and the author-owned commands module), every diagnostic of the run so far (help's
+ * REFUSED line reads them: normalize's element and field refusals and the plan's own), and the edits normalize
  * recorded deriving the schemas' validation copy, from which help learns the defaults it refused
  * (S30-27). Required: a spec with no refused default passes an empty list, written explicitly.
  */
 interface CliEmitInput {
 	readonly api: Api
 	readonly config: AuthorConfig
+	readonly diagnostics: readonly Diagnostic[]
 	readonly plan: NamePlan
 	readonly validationEdits: readonly SchemaEdit[]
 }
@@ -526,6 +529,7 @@ interface Target {
 interface CommandContext extends FieldStore {
 	readonly api: Api
 	readonly booleans: Map<string, boolean>
+	readonly diagnostics: readonly Diagnostic[]
 	readonly domain: NamePlan["domain"]
 	/** The author config's environment prefix, which each command's run record reads. */
 	readonly envPrefix: string
@@ -2062,7 +2066,7 @@ const annotationsOf = (command: PlannedCommand, meta: Expr, context: CommandCont
 	const help = operationHelp({
 		certificates: context.plan.certificates,
 		credentials: context.plan.credentials,
-		diagnostics: context.plan.diagnostics,
+		diagnostics: context.diagnostics,
 		flags: helpFlags(command, context),
 		operation: command.operation,
 		schemes: context.api.securitySchemes
@@ -2680,7 +2684,7 @@ const childAt = (json: Json | undefined, token: string): Json | undefined => {
 const refusedDefaultsOf = (edits: readonly SchemaEdit[], defs: JsonObject): ReadonlySet<Json> => {
 	const nodes = new Set<Json>()
 	for (const edit of edits) {
-		if (edit.code !== nonconformingDefaultCode) {
+		if (!removesNonconformingDefault(edit)) {
 			continue
 		}
 
@@ -2734,6 +2738,7 @@ export const emitCli = (
 			api,
 			booleans: new Map(),
 			defs,
+			diagnostics: input.diagnostics,
 			domain: plan.domain,
 			envPrefix: envPrefixOf(config),
 			line: api.line,

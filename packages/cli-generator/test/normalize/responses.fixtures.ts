@@ -75,10 +75,13 @@ type MediaKey =
 	| "*/*"
 	| "not a type"
 
-/** A media type of a response: its key, its schema (none, inline, or a component's), and the fields ignored there. */
+/**
+ * A media type of a response: its key, its schema (none, inline, a component's, or a component's `$ref` beside a
+ * keyword that asserts), and the fields ignored there.
+ */
 type MediaSketch = Readonly<{
 	key: MediaKey
-	schema: "none" | "inline" | "component"
+	schema: "none" | "inline" | "component" | "asserting component"
 	itemSchema: boolean
 	encoding: boolean
 	description: boolean
@@ -119,6 +122,7 @@ export type ResponsesFeature =
 	| "encoding ignored"
 	| "media description ignored"
 	| "component schema"
+	| "component schema with an asserting sibling"
 	| "inline schema"
 	| "item schema"
 	| "media range dispatched after exact keys"
@@ -211,7 +215,8 @@ const mediaGen =
 				: oneOf([
 						constant<MediaSketch["schema"]>("none"),
 						constant<MediaSketch["schema"]>("inline"),
-						constant<MediaSketch["schema"]>("component")
+						constant<MediaSketch["schema"]>("component"),
+						constant<MediaSketch["schema"]>("asserting component")
 					])(source),
 			itemSchema,
 			encoding: boolean(source) && boolean(source),
@@ -290,6 +295,9 @@ const descriptionOf = (value: "plain" | "unsafe"): readonly [string, string] =>
 const mediaJson = (value: MediaSketch): Json => ({
 	...(value.schema === "inline" ? { schema: { type: "object" } } : {}),
 	...(value.schema === "component" ? { schema: { $ref: "#/components/schemas/User" } } : {}),
+	...(value.schema === "asserting component"
+		? { schema: { $ref: "#/components/schemas/User", required: ["id"] } }
+		: {}),
 	...(value.itemSchema ? { itemSchema: { type: "string" } } : {}),
 	...(value.encoding ? { encoding: { name: { contentType: "text/plain" } } } : {}),
 	...(value.description ? { description: "the payload" } : {})
@@ -540,10 +548,11 @@ export const expectedOf = (sketch: ResponsesSketch): ResponsesModel => {
 					? [notice("MED-09/description-ignored", site)]
 					: [])
 			]
+			const ownSchema = one.schema === "asserting component" && sketch.line !== "3.0"
 			const schema =
-				one.schema === "component"
+				one.schema === "component" || (one.schema === "asserting component" && !ownSchema)
 					? Option.some("User")
-					: one.schema === "inline"
+					: one.schema === "inline" || ownSchema
 						? Option.some(`${site}/schema`)
 						: Option.none()
 			return [
@@ -700,6 +709,10 @@ export const responsesFeatures = (
 		[codes.has("MED-10/encoding-ignored"), "encoding ignored"],
 		[codes.has("MED-09/description-ignored"), "media description ignored"],
 		[Arr.some(media, (one) => one.schema === "component"), "component schema"],
+		[
+			Arr.some(media, (one) => one.schema === "asserting component"),
+			"component schema with an asserting sibling"
+		],
 		[Arr.some(media, (one) => one.schema === "inline"), "inline schema"],
 		[Arr.some(media, (one) => one.itemSchema), "item schema"],
 		[

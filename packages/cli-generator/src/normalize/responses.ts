@@ -20,7 +20,7 @@ import {
 import { readEventContract } from "#normalize/event-stream.ts"
 import { headerMarks } from "#normalize/header-object.ts"
 import { headerPercentEncoding } from "#normalize/parameters.ts"
-import { defsKey } from "#resolve/canonical.ts"
+import { schemaKeyAt } from "#normalize/schemas.ts"
 import type { CanonicalKey } from "#resolve/canonical.ts"
 import type { Resolution, ResolvedReference } from "#resolve/index.ts"
 import { mediaEssence, sequentialCodecOf } from "#runtime-src/runtime/sequential.ts"
@@ -157,16 +157,6 @@ interface Finding {
 interface Built<A> {
 	readonly findings: readonly Finding[]
 	readonly value: A
-}
-
-const schemaRefAt = (resolution: Resolution, site: CanonicalKey) => {
-	const reference = referenceIn(resolution, site)
-	const key =
-		reference === undefined
-			? defsKey(resolution.document, site)
-			: (reference.defsKey ?? defsKey(resolution.document, reference.target))
-
-	return { key }
 }
 
 /**
@@ -312,10 +302,10 @@ const alternativeOf = Effect.fnUntraced(function* alternativeOf(
 		prefixEncoding: [],
 		rows: ["RSP-05"],
 		...(Record.has(media, "itemSchema")
-			? { itemSchema: schemaRefAt(resolution, childKey(home, "itemSchema")) }
+			? { itemSchema: { key: schemaKeyAt(resolution, childKey(home, "itemSchema")) } }
 			: {}),
 		...(Record.has(media, "schema")
-			? { schema: schemaRefAt(resolution, childKey(home, "schema")) }
+			? { schema: { key: schemaKeyAt(resolution, childKey(home, "schema")) } }
 			: {})
 	}
 	const contract =
@@ -498,8 +488,8 @@ const entryOf = Effect.fnUntraced(function* entryOf(
  * (`RSP-09`). Headers are recorded by name with their `required` and `deprecated` marks, read
  * through a `$ref`; they never change stdout or the exit status. A 3.0 schema-serialized header
  * gets a notice that its value is not percent-decoded (`HDR-15`). An absent Responses Object has no
- * cases, and `x-` keys are NZ-5's to account for. Schemas are referenced by `$defs` key, an inline
- * one by `defsKey` of its canonical pointer. A response or media type a reference takes into
+ * cases, and `x-` keys are NZ-5's to account for. Schemas are referenced by their store key
+ * (schemas.ts schemaKeyAt), as bodies and parameters reference theirs. A response or media type a reference takes into
  * another document of the set is read there, and its findings name that document.
  */
 export const normalizeResponses = Effect.fnUntraced(function* normalizeResponses(

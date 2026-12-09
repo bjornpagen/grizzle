@@ -1,9 +1,10 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Option, Record as Rec, Result } from "effect"
 import type { EventContract, EventData, RetryWhen, StreamEvent } from "#model/entities.ts"
+import { isObject } from "#model/json-tree.ts"
 import { isJsonPointer } from "#model/pointer.ts"
 import { childKey, nodeOption, settle } from "#normalize/document-set.ts"
-import { schemaKeyAt } from "#normalize/schemas.ts"
+import { holdsJsonContentSchema, schemaKeyAt } from "#normalize/schemas.ts"
 import { keyOf } from "#resolve/canonical.ts"
 import type { CanonicalKey } from "#resolve/canonical.ts"
 import type { Resolution } from "#resolve/index.ts"
@@ -80,16 +81,9 @@ const readConstant = objectRead((object) =>
 	)
 )
 
-/** The keywords that say what a string schema's content is: its media type, and the schema that checks it. */
-const readContentMedia = objectRead((object) =>
-	struct(
-		object,
-		{
-			contentMediaType: optionalMember(object, "contentMediaType", string),
-			contentSchema: optionalMember(object, "contentSchema", anything)
-		},
-		anything
-	)
+/** A string schema's content media type, when it declares one. */
+const readContentMediaType = objectRead((object) =>
+	optionalMember(object, "contentMediaType", string)
 )
 
 /** A schema's `x-stream`, when it has one. */
@@ -273,17 +267,17 @@ const constantOf = (node: Option.Option<Json>): Option.Option<string> =>
 
 /**
  * How a branch's event data reads: `text` unless its `data` property's `contentMediaType` is JSON; then checked
- * against its `contentSchema`, named by the store key of its site (schemas.ts schemaKeyAt, which normalize stores as a
- * root of its own), where it has one, else JSON no schema checks.
+ * against its `contentSchema` where the data holds one (schemas.ts holdsJsonContentSchema), named by the store key of
+ * its site (schemas.ts schemaKeyAt, which normalize stores as a root of its own), else JSON no schema checks.
  */
 const dataOf = (resolution: Resolution, branch: CanonicalKey): EventData =>
 	Option.match(
 		Option.flatMap(propertyOf(resolution, branch, "data"), (data) =>
 			Option.map(
-				Option.filter(Option.flatMap(data.node, readContentMedia), (media) =>
-					Option.exists(media.contentMediaType, isJsonFamily)
+				Option.filter(data.node, (node) =>
+					Option.exists(Option.flatten(readContentMediaType(node)), isJsonFamily)
 				),
-				(media) => ({ at: data.at, schema: Option.isSome(media.contentSchema) })
+				(node) => ({ at: data.at, schema: isObject(node) && holdsJsonContentSchema(node) })
 			)
 		),
 		{
