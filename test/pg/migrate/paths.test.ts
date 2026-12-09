@@ -199,9 +199,9 @@ export const renamedPaths = property.explore(
 			{
 				file: "packages/engine/src/deploy/diff/declared.ts",
 				original:
-					"\tconst relations = renamedSnapshot(previous, target, renamed, fields, anew, temporaries)",
+					"\tconst relations = renamedSnapshot(previous, target, renamed, rosters, fields, anew, temporaries)",
 				replacement:
-					"\tconst relations = renamedSnapshot(previous, target, renamed, new Map(), anew, temporaries)",
+					"\tconst relations = renamedSnapshot(previous, target, renamed, rosters, new Map(), anew, temporaries)",
 				why: "A draft ignores every declared field rename in the snapshot it renames, so a renamed field's path fails."
 			},
 			{
@@ -264,9 +264,9 @@ export const intentPaths = property.explore(steered(intentsCaseSteered), {
 		{
 			file: "packages/engine/src/deploy/diff/declared.ts",
 			original:
-				"\tconst relations = renamedSnapshot(previous, target, renamed, fields, anew, temporaries)",
+				"\tconst relations = renamedSnapshot(previous, target, renamed, rosters, fields, anew, temporaries)",
 			replacement:
-				"\tconst relations = renamedSnapshot(previous, target, new Map(), fields, anew, temporaries)",
+				"\tconst relations = renamedSnapshot(previous, target, new Map(), rosters, fields, anew, temporaries)",
 			why: "A draft ignores every declared relation rename in the snapshot it renames, so a renamed relation's path fails."
 		}
 	]

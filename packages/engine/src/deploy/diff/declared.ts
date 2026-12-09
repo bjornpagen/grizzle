@@ -247,21 +247,22 @@ const loginIn = (
  *
  * A renamed relation or roster is first renamed aside with every name it owns (aside.ts relationAside), as is each
  * relation dropped whose name a rename takes, so any order of renames is free of the names it moves into, a swap or a
- * chain included; then each renamed one is renamed from its aside name to the target's. A renamed field is renamed in
- * place, through its own aside name, on its relation under the target's name, and PostgreSQL carries the rename into
- * everything built over the column, so the previous snapshot names it under its new name there too (withColumns). A
- * law column, named by what it holds, its relations, fields, handles and laws among them, is renamed in place the same
- * way when a declaration only renames what it holds (lawColumnRenames). Then each key, check and index of every table
- * both installations hold is paired by definition with the target's, its columns read under their new names, and
- * renamed to the target's name for it (pairedParts), whatever moved its name: a declaration, a handle a declaration
- * renames that its law's identity spells, or an alias that names its relation's keys anew; the diff builds again only
- * what the target defines otherwise. A drawn or accumulated field's record of what fills it reads as the target's when
- * a declaration only renames its filler (restatedWritings), and a law's record of its check as the target's check of
- * it (`checks`) when a declaration only renames what the check reads (restatedLaws). Law columns, fillers and checks
- * are restated under the previous snapshot's names (previousNames), so the migration keeps their values and draws and
- * checks nothing again. A renamed handle keeps its code: the codes were drafted under the rename (ir/codes.ts
- * draftCodebook), so nothing more is drafted for it. A renamed login's role is renamed in place the same way, through
- * its aside name (loginRenamed).
+ * chain included; then each renamed one is renamed from its aside name to the target's. A roster's sets' bits domain
+ * and its constants, named by its spelling, are renamed with it, and where an alike spelling only respells it too
+ * (renamedSnapshot, pairedConstants). A renamed field is renamed in place, through its own aside name, on its relation
+ * under the target's name, and PostgreSQL carries the rename into everything built over the column, so the previous
+ * snapshot names it under its new name there too (withColumns). A law column, named by what it holds, its relations,
+ * fields, handles and laws among them, is renamed in place the same way when a declaration only renames what it holds
+ * (lawColumnRenames). Then each key, check and index of every table both installations hold is paired by definition
+ * with the target's, its columns read under their new names, and renamed to the target's name for it (pairedParts),
+ * whatever moved its name: a declaration, a handle a declaration renames that its law's identity spells, or an alias
+ * that names its relation's keys anew; the diff builds again only what the target defines otherwise. A drawn or
+ * accumulated field's record of what fills it reads as the target's when a declaration only renames its filler
+ * (restatedWritings), and a law's record of its check as the target's check of it (`checks`) when a declaration only
+ * renames what the check reads (restatedLaws). Law columns, fillers and checks are restated under the previous
+ * snapshot's names (previousNames), so the migration keeps their values and draws and checks nothing again. A renamed
+ * handle keeps its code: the codes were drafted under the rename (ir/codes.ts draftCodebook), so nothing more is
+ * drafted for it. A renamed login's role is renamed in place the same way, through its aside name (loginRenamed).
  */
 export const applyDeclarations = (
 	previous: InstallationState,
@@ -556,13 +557,23 @@ export const applyDeclarations = (
 			anew.getOrInsertComputed(d.relation, () => new Set<string>()).add(d.field)
 		}
 	}
-	const relations = renamedSnapshot(previous, target, renamed, fields, anew, temporaries)
 	const names = previousNames(previous, after, renamed, fields, anew, handles, handlesAway)
+	/** Each roster the target holds under another name than the previous snapshot does, by its previous name: a declared
+	 * rename's, or an alike spelling's (previousNames), whose domain is the one the previous snapshot holds. */
+	const rosters = new Map(
+		Object.entries(after).flatMap(([to, now]) => {
+			const from = now.kind === "closed" ? names.relation(to) : undefined
+			return from !== undefined && from !== to && before[from]?.kind === "closed"
+				? [[from, to] as const]
+				: []
+		})
+	)
+	const relations = renamedSnapshot(previous, target, renamed, rosters, fields, anew, temporaries)
 	const law = lawColumnRenames(relations.previous, installation, names, temporaries)
 	const constants = pairedConstants(
 		law.previous,
 		installation,
-		[...renamed].flatMap(([from, to]) => {
+		[...rosters].flatMap(([from, to]) => {
 			const was = before[from]
 			return was?.kind === "closed"
 				? [{ from: declared(from), to: declared(to), domain: was.ident }]
@@ -939,10 +950,11 @@ const lawColumnDefinitions = (
  * renamed roster's names and live-codes constants restated under the roster's previous name (physical/ddl/constants.ts
  * rosterConstants), and a row function restated under the previous snapshot's names, each type of a renamed roster
  * named as before and each constant it calls by the name it was found as (physical/ddl/row-functions.ts
- * rowFunctionIdentity). A renamed roster's domain is named as the target installation names it and was named as the
- * previous snapshot records it (`domain`), by its naming, readable or hashed, which no rename changes the reading of.
- * A constant is named by its content, so a restated name the previous snapshot holds is the same
- * content, which the declarations only renamed; any other is another function, which the diff creates beside the
+ * rowFunctionIdentity). A roster is renamed by a declaration or by an alike spelling, which names its domain alike but
+ * its constants, hashed over its spelling, anew. A renamed roster's domain is named as the target installation names it
+ * and was named as the previous snapshot records it (`domain`), by its naming, readable or hashed, which no rename
+ * changes the reading of. A constant is named by its content, so a restated name the previous snapshot holds is the
+ * same content, which the declarations only renamed; any other is another function, which the diff creates beside the
  * previous one and re-points what calls it at, as before.
  *
  * The migration renames each one found, `ALTER FUNCTION … RENAME TO`, which keeps its OID, so every CHECK that calls it
@@ -1361,11 +1373,13 @@ const holderOf = (
 	return name
 }
 
-/** The previous snapshot under the checked renames, and their statements. */
+/** The previous snapshot under the checked renames, and their statements; `rosters` each roster the target holds under
+ * another name, by its previous name (applyDeclarations). */
 const renamedSnapshot = (
 	previous: InstallationState,
 	target: SnapshotContent,
 	renamed: ReadonlyMap<string, string>,
+	rosters: ReadonlyMap<string, string>,
 	fields: ReadonlyMap<string, ReadonlyMap<string, string>>,
 	anew: ReadonlyMap<string, ReadonlySet<string>>,
 	temporaries: TemporaryCensus
@@ -1396,17 +1410,18 @@ const renamedSnapshot = (
 					}
 		return { name, r, first }
 	})
-	/** Each renamed roster's bits domain the previous installation holds, where the target's is of its width and no other
-	 * domain holds its name: renamed with its roster, through its aside name, so no column typed by it is converted. */
+	/** Each bits domain the previous installation holds of a roster the target holds under another name, where the
+	 * target's is of its width and no other domain holds its name: renamed with its roster, a declared rename's or an
+	 * alike spelling's, through its aside name, so no column typed by it is converted. */
 	const domainsHeld = new Map(
 		previous.manifest.objects.flatMap((o) => {
 			const v = installed(o)
 			return v.kind === "domain" ? [[v.create.name.name, v.create.name] as const] : []
 		})
 	)
-	const bitsMoving = movers.flatMap(
+	const bitsMoving = Object.entries(before).flatMap(
 		([name, r]): ReadonlyArray<{ readonly first: Aside; readonly to: string }> => {
-			const to = renamed.get(name)
+			const to = rosters.get(name)
 			const now = to === undefined ? undefined : heldIn(after, to)
 			if (r.kind !== "closed" || to === undefined || now?.kind !== "closed") {
 				return []

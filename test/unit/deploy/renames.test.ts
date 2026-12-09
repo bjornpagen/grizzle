@@ -121,7 +121,7 @@ export const declaredRenamesAndDropsDropAFieldGrizzleDrawsAgainWithNoDeclaration
 		}
 	)
 
-/** Declared renames and drops a relation, a field or a roster respelled to an alike name is one installed object, and so is a law column that reads it and a law over it: drafted with no declaration, nothing dropped and no row checked again. Its rotating stream runs its suite's 64 runs from before it was a property (test/unit/deploy/renames.test.ts at 4ca3036a); its space is aimed at each of its situations (respellingSpace), so its steered phase is one case per situation, derived. */
+/** Declared renames and drops a relation, a field or a roster respelled to an alike name is one installed object, and so is a set over the roster, a law column that reads it and a law over it: drafted with no declaration, nothing dropped or converted, no domain's check added again and no row checked again. Its rotating stream runs its suite's 64 runs from before it was a property (test/unit/deploy/renames.test.ts at 4ca3036a); its space is aimed at each of its situations (respellingSpace), so its steered phase is one case per situation, derived. */
 export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNameIsOneInstalledObjectAndSoIsALawColumnThatReadsItDraftedWithNoDeclarationAndNothingDropped =
 	property.explore(respellingSpace, {
 		needs: {},
@@ -158,10 +158,11 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 					statementsOf(drafted.success.plan.steps),
 					(st) =>
 						st.kind === "drop" ||
+						st.kind === "alterDomain" ||
 						(st.kind === "alterTable" &&
 							Arr.some(st.actions, (a) => a.kind === "dropColumn" || a.kind === "alterColumnType"))
 				)
-				assert.deepEqual(drops, [], "a respelling drops nothing")
+				assert.deepEqual(drops, [], "a respelling drops, converts and checks again nothing")
 				assert.deepEqual(
 					rowStepsOf(drafted.success.plan.steps),
 					[],
@@ -179,6 +180,14 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 				original: "\t\t\t\tif (holds.has(column)) {\n\t\t\t\t\treturn column\n\t\t\t\t}\n",
 				replacement: "",
 				why: "A law column the previous snapshot holds under the target's own name is not that column, so the witness's guarded id, which no respelling renames, is set aside and dropped."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/declared.ts",
+				original:
+					'\t\t\treturn from !== undefined && from !== to && before[from]?.kind === "closed"\n',
+				replacement:
+					'\t\t\treturn from !== undefined && renamed.has(from) && before[from]?.kind === "closed"\n',
+				why: "A roster respelled with no declaration is no roster held under another name, so its names and live-codes constants are created anew and its domain's check added again over them, and its set's bits domain too, every column of it converted to the new one."
 			}
 		]
 	})

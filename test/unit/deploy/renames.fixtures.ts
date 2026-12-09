@@ -977,11 +977,11 @@ export const respellingSpace = aimed(respellingGen, {
 })
 
 /**
- * The relation with its field, a closed id of the roster, and its key over the facts whose field is the roster's Low,
- * each named as `respelling` spells it `at` one side; and a witness whose labelled facts that selection contains, a
- * foreign key from two law columns PostgreSQL generates: the witness's id where its label is not empty, which reads
- * none of the three and keeps its name, and the roster's Low the source fixes the field to, which reads the relation,
- * the field and the handle and is named by them.
+ * The relation with its field, a closed id of the roster, a set of the roster's codes, whose type is the roster's bits
+ * domain, and its key over the facts whose field is the roster's Low, each named as `respelling` spells it `at` one
+ * side; and a witness whose labelled facts that selection contains, a foreign key from two law columns PostgreSQL
+ * generates: the witness's id where its label is not empty, which reads none of the three and keeps its name, and the
+ * roster's Low the source fixes the field to, which reads the relation, the field and the handle and is named by them.
  */
 export const respelledDesc = (respelling: Respelling, at: keyof Spelling): SchemaDesc => {
 	const kind = respelling.roster[at]
@@ -992,7 +992,11 @@ export const respelledDesc = (respelling: Respelling, at: keyof Spelling): Schem
 		name: "Renames",
 		relations: [
 			closed.ordered(kind, ["Low", "High"]),
-			relation(name, { id: f.uuid, [fixed]: f.closedId(kind) }, ["id"]),
+			relation(
+				name,
+				{ id: f.uuid, [fixed]: f.closedId(kind), marks: { kind: "bit", roster: kind } },
+				["id"]
+			),
 			relation("Witness", { id: f.uuid, label: f.wildcard }, ["id"])
 		],
 		statements: [
