@@ -46,6 +46,12 @@ export const changeSet = agreement(
 		],
 		kills: [
 			{
+				file: "packages/grizzle/src/adapter/types/db.ts",
+				original: "\t\t? LawNameOf<B>",
+				replacement: "\t\t? string",
+				why: "A Db's calls fail with a CallError naming any law, not its role's base's (LawNamesOfRole), so a refusal compared with a name its schema never declares compiles; every applied case's error channel fails."
+			},
+			{
 				file: "packages/engine/src/runtime/write/bind.ts",
 				original:
 					"\t\t\t\tconst text = param.encode(value)\n\t\t\t\tif (!text.ok) {\n\t\t\t\t\treturn Result.err(text.error)\n\t\t\t\t}\n",
