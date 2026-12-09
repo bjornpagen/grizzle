@@ -520,14 +520,18 @@ const writtenAsRecorded = (
 /**
  * How a file's statements stand against its folder's meta, read in one walk of them: each written statement, in its
  * order, is the record's next statement of the file where it is written as it (writtenAsRecorded, a placeholder filled
- * by any value), and a reviewer's otherwise. Each states the plan advice the file's transaction opens under (MetaFile
+ * by any value), and a reviewer's otherwise; a confirmed group, a decision, is the record's where its statements are
+ * written, and decided against, none of them the file's, where it is left out whole, which the record's proof tells
+ * apart (DecisionRecord): a group is kept exactly when its first statement is written. Each states the plan advice the file's transaction opens under (MetaFile
  * `advice`), the text `grizzle migrate` sets as its first statement, the setting's own empty value where it runs under
  * none:
  *
- * - `asWritten`: the record holds the file exactly as written, every statement the record's, one for one, so the
+ * - `asWritten`: the record holds the file exactly as written, every statement the record's, one for one, and every
+ *   confirmed group kept, so the
  *   record's advice is over each, and its lock demand, counted of its drafted statements (MetaFile `locks`), is the
  *   file's;
- * - `advised`: every statement the record holds of the file still stands in it, in its order, and every other
+ * - `advised`: every statement the record holds of the file still stands in it, in its order, but a confirmed group
+ *   the reviewer left out whole, and every other
  *   statement of the file is a reviewer's, between them (`reviewed`, by its index), which runs under no advice, as a
  *   custom migration's statements do, since grizzle binds none of it: the record's advice is over each of its own, and
  *   no count read the file's statements;
@@ -560,11 +564,17 @@ export const recordedStanding = (
 	if (recorded === undefined) {
 		return unrecorded
 	}
-	const drafted = recorded.steps.flatMap(stepStatements)
+	const tokens = written.map((w) => statementTokens(w))
+	/** Whether the file keeps a recorded step: a confirmed group where its first statement is written, every other
+	 * step always. */
+	const kept = (s: ReadStep): boolean =>
+		s.kind !== "confirm" || tokens.some((t) => writtenAs(s.statements[0].tokens, t))
+	const keeps = recorded.steps.map(kept)
+	const drafted = recorded.steps.flatMap((s, i) => (keeps[i] === true ? stepStatements(s) : []))
 	let next = 0
-	const reviewed = written.map((w) => {
+	const reviewed = tokens.map((t) => {
 		const d = drafted[next]
-		if (d !== undefined && writtenAsRecorded(d, statementTokens(w))) {
+		if (d !== undefined && writtenAsRecorded(d, t)) {
 			next++
 			return false
 		}
@@ -573,7 +583,7 @@ export const recordedStanding = (
 	if (next !== drafted.length) {
 		return unrecorded
 	}
-	return next === written.length
+	return next === written.length && keeps.every((k) => k)
 		? { kind: "asWritten", advice: recorded.advice, locks: recorded.locks }
 		: { kind: "advised", advice: recorded.advice, reviewed }
 }

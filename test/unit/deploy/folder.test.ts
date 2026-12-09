@@ -93,6 +93,7 @@ import {
 	proofSpace,
 	type StampedNameFeature,
 	stampedNameSpace,
+	confirmedLeftOut,
 	writtenText
 } from "#test/unit/deploy/folder.fixtures.ts"
 
@@ -488,6 +489,19 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 							},
 							`${f.name} with a reviewer's statement before its own keeps its advice over its own, none over the reviewer's`
 						)
+						if (Arr.some(f.steps, (s) => s.kind === "confirm")) {
+							const declined = { name: f.name, text: chunked(confirmedLeftOut(f)) }
+							assert.deepEqual(
+								standingOfText(read, declined),
+								{
+									kind: "advised",
+									advice: f.advice,
+									reviewed: Arr.map(splitStatements(new ChunkView(declined.text)), () => false)
+								},
+								`${f.name} with its confirmed group decided against, left out whole, keeps its advice over its other statements`
+							)
+							c.note("a confirmed group left out")
+						}
 						const reordered = {
 							name: f.name,
 							text: chunked(
@@ -516,6 +530,13 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 		kills: [
 			{
 				file: "packages/engine/src/deploy/render/folder.ts",
+				original:
+					'\t\ts.kind !== "confirm" || tokens.some((t) => writtenAs(s.statements[0].tokens, t))',
+				replacement: '\t\ts.kind !== "confirm" || true',
+				why: "Every confirmed group reads kept, so a file whose group the reviewer decided against reads unrecorded and its data steps run under no advice."
+			},
+			{
+				file: "packages/engine/src/deploy/render/folder.ts",
 				original: "\t\t\tconst fault = indistinct(classified.flatMap(fileSites))",
 				replacement: "\t\t\tconst fault = undefined",
 				why: "generate records a draft whose decision is written as another drafted statement, which no reader proves again, so a review cannot tell the two apart (lane META8)."
@@ -523,8 +544,7 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 			{
 				file: "packages/engine/src/deploy/render/folder.ts",
 				original: "\t\tconst d = drafted[next]\n",
-				replacement:
-					"\t\tconst d = drafted.find((x) => writtenAsRecorded(x, statementTokens(w)))\n",
+				replacement: "\t\tconst d = drafted.find((x) => writtenAsRecorded(x, t))\n",
 				why: "A file's recorded statements are matched in any order, so a file whose statements a reviewer moved keeps its advice, and its transaction runs under plans proved of statements in another order."
 			},
 			{

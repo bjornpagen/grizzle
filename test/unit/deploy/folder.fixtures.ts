@@ -828,12 +828,14 @@ export type ProofFeature =
 	| RecordMiss
 	| "a record proved, each statement by its digest"
 	| "a placeholder kept by its text"
+	| "a confirmed group left out"
 
 /** The situations of a draft's proof, each reached by a case of proofSpace. */
 export const proofSituations: Arr.NonEmptyReadonlyArray<ProofFeature> = [
 	...recordMisses,
 	"a record proved, each statement by its digest",
-	"a placeholder kept by its text"
+	"a placeholder kept by its text",
+	"a confirmed group left out"
 ]
 
 /** Every draft's files proofCaseGen draws, a near miss of each kind planted or none. */
@@ -850,6 +852,11 @@ export const draftedMetaOf = (files: RecordedFiles): MigrationMeta => ({
 	declared: { writes: [], renames: [], drops: [] },
 	files
 })
+
+/** A drafted file as a reviewer writes it who decides against every confirmed group of it: every statement in its
+ * place, a loss's written in, each confirmed group left out whole (writtenText). */
+export const confirmedLeftOut = (file: DraftedFile): string =>
+	writtenText({ ...file, steps: Arr.filter(file.steps, (s) => s.kind !== "confirm") })
 
 /** A drafted file as a reviewer writes it: every statement in its place, a loss's written in, a confirmed group kept, a
  * placeholder filled by `1`, each ended by a semicolon. */
