@@ -11,18 +11,16 @@ import { type DerivedRows, servedQuery } from "#compiler/ir/derived.ts"
 import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
 import { fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
 import type { Heading, RootedDag } from "#compiler/ir/rel.ts"
-import { baseOf, numericTypmodOf, type ScalarType, vectorTypmodOf } from "#compiler/ir/scalar.ts"
+import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { deliveredTypes } from "#compiler/lower/conservative/delivered-types.ts"
 import { lowerComposed, optimizedInput } from "#compiler/lower/optimize/pipeline.ts"
-import { structuralRegex } from "#compiler/physical/ddl/domains.ts"
 import type {
 	Collation,
 	Expr,
 	FromSource,
 	OperandBody,
 	Select,
-	SelectCore,
 	SetOperand,
 	Target
 } from "#compiler/sql/ast.ts"
@@ -87,20 +85,27 @@ interface Closing {
 	readonly collation: Collation | undefined
 }
 
-/** The closing of an output column of type `type` that the statement delivers at `delivered` (deliveredTypes). */
+/**
+ * Whether PostgreSQL types every expression the checker typed at `column` at `column` itself: a builtin type of no
+ * typmod, which no operator, function or aggregate PostgreSQL resolves drops. A named type, a domain's, a roster's, a
+ * pattern's, a variant's, a digest's, a set's or the vector's, and a builtin's typmod, a numeric's precision and
+ * scale, are what a literal, an operator, MIN and MAX or a set operation over differing arms deliver without.
+ */
+const inferredAt = (column: TypeRef): boolean =>
+	column.kind === "builtin" && column.precision === undefined && column.name !== "bit"
+
+/** The closing of an output column of type `type` that the statement delivers at `delivered` (deliveredTypes): a cast
+ * to its column type (ir/physical.ts fieldColumnType) wherever PostgreSQL may type it otherwise, unless the statement
+ * delivers it there; then its column type's collation. */
 const closingOf = (
 	names: PhysicalNames,
 	type: ScalarType,
 	delivered: TypeRef | undefined
 ): Closing => {
 	const column = fieldColumnType(names, type)
-	const retyped =
-		type.domain !== undefined || baseOf(type).carrier === "code"
-			? delivered === undefined || !sameTypeRef(delivered, column.type)
-			: numericTypmodOf(type) !== undefined ||
-				vectorTypmodOf(type) !== undefined ||
-				structuralRegex(type) !== undefined
-	return { cast: retyped ? column.type : undefined, collation: column.collation }
+	const kept =
+		inferredAt(column.type) || (delivered !== undefined && sameTypeRef(delivered, column.type))
+	return { cast: kept ? undefined : column.type, collation: column.collation }
 }
 
 const closed = (expr: Expr, closing: Closing | undefined): Expr => {
@@ -114,8 +119,8 @@ const closed = (expr: Expr, closing: Closing | undefined): Expr => {
 }
 
 /** The statement with each column closed to its view column. A plain outermost core takes the casts and COLLATEs in its
- * targets; a deduplicating or grouping one is read as a derived table first, so they apply to its deduplicated output
- * rather than to what it compares. */
+ * targets; any other body, a deduplicating or grouping core or a set operation, is read as a derived table first
+ * (readAsDerived), so they apply to its deduplicated output rather than to what it compares. */
 const withColumnTypes = (
 	ast: Select,
 	heading: Heading,
@@ -130,40 +135,38 @@ const withColumnTypes = (
 		return Result.ok({ query: ast, nameMap })
 	}
 	const at = SourceLoc(`derived ${relation}`, [])
-	const outer: SelectCore | undefined = ast.body.kind === "core" ? ast.body : undefined
-	if (outer === undefined) {
-		return Result.err(unsupported(at, "a definition whose outermost body is a SELECT core"))
-	}
-	if (outer.targets.length !== heading.length) {
-		return Result.err(unsupported(at, "a definition with one outermost output per heading column"))
-	}
-	if (outer.distinct === false && outer.groupBy.length === 0 && outer.having === undefined) {
+	const outer = ast.body
+	if (
+		outer.kind === "core" &&
+		outer.distinct === false &&
+		outer.groupBy.length === 0 &&
+		outer.having === undefined
+	) {
+		if (outer.targets.length !== heading.length) {
+			return Result.err(
+				unsupported(at, "a definition with one outermost output per heading column")
+			)
+		}
 		const targets: ReadonlyArray<Target> = outer.targets.map((t, i) => ({
 			...t,
 			expr: closed(t.expr, closings[i])
 		}))
 		return Result.ok({ query: { ...ast, body: { ...outer, targets } }, nameMap })
 	}
-	const supply = new NameSupply(namesPast(nameMap, freshNames))
-	const origin = { kind: "internal", purpose: "derived view column types" } as const
-	const alias = supply.relation(origin)
-	/** One generated column per heading column, each closed as its heading column's type needs. */
-	const columns = heading.map((c, i) => ({
-		name: c.name,
-		closing: closings[i],
-		column: supply.column(origin)
-	}))
-	const inner: Select = { ...ast, body: mapTargets(outer, (t) => target(t.expr)) }
-	const targets = columns.map((c): Target =>
-		targetAs(closed(col(alias, c.column), c.closing), c.name)
+	return Result.map(
+		readAsDerived(ast, heading.length, nameMap, "derived view column types"),
+		(reading) => ({
+			query: select(
+				provedCore(
+					"keyed",
+					heading.map((c, i): Target => targetAs(closed(reading.read(i), closings[i]), c.name)),
+					[reading.from],
+					undefined
+				)
+			),
+			nameMap: reading.nameMap
+		})
 	)
-	const generated = columns.map((c) => c.column)
-	return Result.ok({
-		query: select(
-			provedCore("keyed", targets, [derived(namedQuery(inner, generated), alias, false)], undefined)
-		),
-		nameMap: [...nameMap, ...supply.map()]
-	})
 }
 
 /**
@@ -194,32 +197,43 @@ export interface DerivedReading {
 }
 
 /**
- * A lowered definition read as a derived table, so a view can pass its outputs on beside columns it computes from them
- * (a role view's decoded names): the statement under a fresh generated relation alias, its outputs as fresh generated
- * columns, each minted past every name the statement holds (`nameMap`), and its own outputs unaliased. Every alias the
- * reading emits is a generated r<n> or c<n>, as every statement grizzle emits names them. A set operation ordered by
- * its outputs' names, which no definition lowers to, is refused: unaliased outputs would leave its ORDER BY reading
- * nothing.
+ * A statement of `width` outputs read as a derived table: the statement under a fresh generated relation alias, its
+ * outputs as fresh generated columns, each minted past every name the statement holds (`nameMap`), and its own outputs
+ * unaliased; with every name the reading holds. Every alias the reading emits is a generated r<n> or c<n>, as every
+ * statement grizzle emits names them. A set operation ordered by its outputs' names, which no definition lowers to, is
+ * refused: unaliased outputs would leave its ORDER BY reading nothing.
  */
-export const derivedReading = (
-	lowered: LoweredDefinition,
+const readAsDerived = (
+	query: Select,
+	width: number,
+	nameMap: NameMap,
 	purpose: string
-): Result.Result<DerivedReading, CompileError> => {
-	const query = lowered.query
+): Result.Result<DerivedReading & { readonly nameMap: NameMap }, CompileError> => {
 	if (query.body.kind !== "core" && query.orderBy.length > 0) {
 		return Result.err(
 			unsupported(SourceLoc(purpose, []), "a definition read as a derived table, unordered")
 		)
 	}
-	const supply = new NameSupply(namesPast(lowered.nameMap, freshNames))
+	const supply = new NameSupply(namesPast(nameMap, freshNames))
 	const origin = { kind: "internal", purpose } as const
 	const alias = supply.relation(origin)
-	const generated = lowered.heading.map(() => supply.column(origin))
+	const generated = Array.from({ length: width }, () => supply.column(origin))
 	return Result.ok({
 		from: derived(namedQuery({ ...query, body: unaliased(query.body) }, generated), alias, false),
-		read: (position) => col(alias, defined(generated[position], "an output per heading column"))
+		read: (position) => col(alias, defined(generated[position], "an output per heading column")),
+		nameMap: [...nameMap, ...supply.map()]
 	})
 }
+
+/**
+ * A lowered definition read as a derived table (readAsDerived), so a view can pass its outputs on beside columns it
+ * computes from them (a role view's decoded names).
+ */
+export const derivedReading = (
+	lowered: LoweredDefinition,
+	purpose: string
+): Result.Result<DerivedReading, CompileError> =>
+	readAsDerived(lowered.query, lowered.heading.length, lowered.nameMap, purpose)
 
 /** The defining SELECT of derived relation `relation`, from its checked definition.
  *
@@ -244,31 +258,30 @@ export const derivedReading = (
  *
  * A view column takes the type, typmod and collation of its defining expression, and the inferred descriptor is what
  * the view must hold, column by column, in the catalog: its column type (ir/physical.ts fieldColumnType), which is also what
- * the installer grants USAGE by. The inferred type is the type the lowering emits, with five exceptions this module
- * closes in the outermost SELECT:
+ * the installer grants USAGE by. The inferred type is the type the lowering emits, and this module closes every column
+ * to its column type in the outermost SELECT by one rule (closingOf): a column whose column type is a builtin of no
+ * typmod PostgreSQL types as it, and every other is cast to its column type unless the statement delivers it there
+ * (lower/conservative/delivered-types.ts deliveredTypes), each cast changing no value, because the checker proved the
+ * type:
  *
  * - a domain: the lowering delivers a domain value at its domain where it reads it from a column of the domain
  *   or an aggregate lowering casts it there, and at the base type elsewhere: a literal or a recursive state is
  *   base-typed, and a set operation some arm of which delivers a refined column at another type casts it to its base in
- *   every arm (lower/conservative/union/arms.ts armsColumns). Every domain column the statement does not deliver at its
- *   domain (lower/conservative/delivered-types.ts deliveredTypes) is cast to the domain; the cast changes no value,
- *   because the checker proved the domain;
+ *   every arm (lower/conservative/union/arms.ts armsColumns);
  * - a closed id: the lowering delivers a code at its roster domain where it reads it from a column of the domain, and
  *   as a smallint elsewhere: a code literal is base-typed (ir/physical.ts baseTypeRef), so a closed relation's facts,
- *   a VALUES source of code literals, deliver smallint. Every closed id column the statement does not deliver at its
- *   roster domain is cast to the domain; the cast changes no value, because every code a literal holds is a live
- *   handle's under the installation's codebook;
+ *   a VALUES source of code literals, deliver smallint, every code a literal holds a live handle's under the
+ *   installation's codebook;
  * - a typmod: PostgreSQL's MIN and MAX return their input type without its typmod, so `min` of a numeric(10, 2) field
- *   is a numeric column of no typmod, while the value, an input unchanged, is the field's. Every column whose
- *   inferred type carries a typmod (a numeric precision and scale, a vector's dimensions) and no domain is cast to
- *   that type; the cast changes no value;
+ *   is a numeric column of no typmod, while the value, an input unchanged, is the field's; so with a vector's
+ *   dimensions;
  * - a pattern: a literal is typed by its base type, so a literal of refined text, or any refined text value
- *   the lowering does not read from a domain-typed column, is plain `text`. Every column whose inferred type carries a
- *   structural pattern is cast to that pattern's `__text_` domain, which the installer plans for every pattern a view
- *   column carries (`textColumnUses`). The cast changes no value, because the checker proved the pattern, and
- *   the domain is collated `pg_catalog.pg_c_utf8`;
- * - a collation: a text literal or a computed text value carries the database's default collation, so every
- *   builtin-text column is collated `pg_catalog.pg_c_utf8` explicitly, the closed constant every collatable column
+ *   the lowering does not read from a domain-typed column, is plain `text`, cast to its pattern's `__text_` domain,
+ *   which the installer plans for every pattern a view column carries (`textColumnUses`), collated
+ *   `pg_catalog.pg_c_utf8`;
+ * - and beside the cast, a collation: a text literal or a computed text value carries the database's default
+ *   collation, so every builtin-text column is collated `pg_catalog.pg_c_utf8` explicitly, the closed constant every
+ *   collatable column
  *   names. */
 export const lowerDefinition = (
 	relation: string,
