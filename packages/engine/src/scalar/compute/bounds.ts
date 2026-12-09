@@ -433,6 +433,45 @@ export const quotientBounds = (a: Bounds, b: Bounds): Bounds | undefined => {
 	return ofRange(low, high, digits)
 }
 
+/**
+ * The special values of a quotient of a dividend of bounds `a` by a nonzero divisor of bounds `b`, numeric_div's and
+ * numeric_div_trunc's as IEEE 754 division's: an infinity where the dividend may be one (Inf / y is an infinity of the
+ * signs' product), NaN where either may be NaN or both may be infinite (Inf / Inf); a finite dividend over an infinite
+ * divisor is zero.
+ */
+export const quotientSpecials = (
+	a: Bounds,
+	b: Bounds
+): { readonly infinite: boolean; readonly nan: boolean } => ({
+	infinite: mayBeInfinite(a),
+	nan: a.nan || b.nan || (mayBeInfinite(a) && mayBeInfinite(b))
+})
+
+/**
+ * The values of PostgreSQL's numeric_mod (`%` over numeric and the integers, and mod(numeric, numeric)) of a dividend of
+ * bounds `a` by a nonzero divisor of bounds `b`: a finite remainder of the dividend's sign or zero, no larger than the
+ * dividend and smaller than the divisor, |x % y| <= |x| and |x % y| < |y|, at the finer of their scales; an infinite
+ * divisor's the dividend itself, so as large as it; and NaN where either is NaN or the dividend is infinite (Inf % y is
+ * NaN), never an infinity. So a remainder lies within its dividend's type, whatever its divisor's.
+ */
+export const remainderBounds = (a: Bounds, b: Bounds): Bounds => {
+	const digits = mayBeInfinite(b) ? a.digits : Math.min(a.digits, b.digits)
+	const zero = { kind: "at", value: zeroExact, open: false } as const
+	return bounds(
+		tighterLow(
+			at(negExact(tenTo(digits)), true),
+			a.low.kind === "infinite" ? infinite : lowest(a.low, zero)
+		),
+		tighterHigh(
+			at(tenTo(digits), true),
+			a.high.kind === "infinite" ? infinite : highest(a.high, zero)
+		),
+		a.nan || b.nan || mayBeInfinite(a),
+		digits,
+		Math.max(a.scale, b.scale)
+	)
+}
+
 /** The values of either branch of a conditional: their hull. */
 export const hullBounds = (a: Bounds, b: Bounds): Bounds =>
 	bounds(

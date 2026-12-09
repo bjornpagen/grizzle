@@ -142,7 +142,11 @@ export const divisorSql = Object.freeze({
 } as const)
 export type DivisorSql = typeof divisorSql
 
-/** % over each SQL type: an integer's remainder keeps its type, as it fits its divisor's; numeric's numeric. */
+/**
+ * % over each SQL type of its dividend: a remainder is of its dividend's sign and no larger (bounds.ts
+ * remainderBounds), so an integer's keeps its type whatever its divisor's, an exact one's included (typing.ts
+ * narrowedBack); numeric's numeric.
+ */
 export const remainderSql = Object.freeze({
 	int2: "int2",
 	int4: "int4",

@@ -135,6 +135,8 @@ import {
 	ofSpecial,
 	pointOf,
 	quotientBounds,
+	quotientSpecials,
+	remainderBounds,
 	type Refinement,
 	boundsHave,
 	refine,
@@ -4679,18 +4681,8 @@ class Typing<R extends Refs> {
 					a.bounds === undefined || b.bounds === undefined
 						? undefined
 						: desc.fn === "quot"
-							? ofDigits(a.bounds.digits + b.bounds.scale, 0, {
-									infinite: false,
-									nan: a.bounds.nan || b.bounds.nan
-								})
-							: ofDigits(
-									Math.min(a.bounds.digits, b.bounds.digits),
-									Math.max(a.bounds.scale, b.bounds.scale),
-									{
-										infinite: false,
-										nan: true
-									}
-								)
+							? ofDigits(a.bounds.digits + b.bounds.scale, 0, quotientSpecials(a.bounds, b.bounds))
+							: remainderBounds(a.bounds, b.bounds)
 				return this.native(
 					op,
 					[a, b],
@@ -5051,7 +5043,7 @@ class Typing<R extends Refs> {
 		const [a, b] = this.exactPair(a0, b0, at)
 		const op = this.overload(fn, [baseOf(a.nominal), baseOf(b.nominal)], at)
 		const bounds = arithmeticBounds(fn, a.bounds, b.bounds)
-		return this.nativeJudged(
+		const result = this.nativeJudged(
 			op,
 			[a, b],
 			[a0, b0],
@@ -5060,6 +5052,22 @@ class Typing<R extends Refs> {
 			at,
 			operation
 		)
+		return fn === "mod" && a !== a0 ? this.narrowedBack(result, baseOf(a0.nominal), at) : result
+	}
+
+	/**
+	 * A value computed over the exact family its operand was widened into, cast back into the operand's own carrier,
+	 * proved by its own interval: a remainder of a plain integer by an exact divisor, which is of the dividend's sign and
+	 * no larger (bounds.ts remainderBounds), so it lies within the dividend's type, as the typed builders type a
+	 * remainder (tables.ts remainderSql, keyed by the dividend).
+	 */
+	narrowedBack(value: Typed, into: ScalarType, at: SourceLoc): Typed {
+		const op = castOf(baseOf(value.actual).carrier, into.carrier)
+		if (op === undefined) {
+			return defect(`a cast from ${typeLabel(value.actual)} back into ${typeLabel(into)}`)
+		}
+		const back = this.castNode(value, into, { kind: "computed", op }, at)
+		return this.restate(back, into, back.actual, back.facts)
 	}
 
 	/**
@@ -5316,15 +5324,9 @@ const arithmeticBounds = (
 		case "mul":
 			return mulBounds(a, b)
 		case "div":
-			return ofDigits(a.digits + b.scale + 1, numericMaxDisplayScale, {
-				infinite: a.low.kind === "infinite" || a.high.kind === "infinite",
-				nan: a.nan || b.nan
-			})
+			return ofDigits(a.digits + b.scale + 1, numericMaxDisplayScale, quotientSpecials(a, b))
 		case "mod":
-			return ofDigits(Math.min(a.digits, b.digits), Math.max(a.scale, b.scale), {
-				infinite: false,
-				nan: a.nan || b.nan
-			})
+			return remainderBounds(a, b)
 	}
 }
 
