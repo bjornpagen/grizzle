@@ -21,6 +21,13 @@
  *
  * Oracle: specification, visitSelect's promise of the order it meets a node's children in. Features: every statement
  * kind.
+ *
+ * holdsPlaceholder ends its walk at the first placeholder it meets (sql/transform.ts FirstPlaceholder): an expression
+ * whose first placeholder stands before a part of it no reading of which but its kind may be made holds a placeholder,
+ * and the part is never read.
+ *
+ * Oracle: specification, holdsPlaceholder's promise. Bound: each place of a first placeholder of three, exhausted.
+ * Features: each place.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -30,12 +37,20 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { printStatement } from "#compiler/sql/print.ts"
-import { identityHooks, statementParams, transformStatement } from "#compiler/sql/transform.ts"
+import {
+	holdsPlaceholder,
+	identityHooks,
+	statementParams,
+	transformStatement
+} from "#compiler/sql/transform.ts"
 import { statementGen } from "#test/support/kernel/sqlgen.ts"
 import { sqlCatalog } from "#test/unit/sql/audit/catalog.ts"
 import { reversed } from "#test/unit/sql/identity.fixtures.ts"
 import {
 	everyNameRenamed,
+	type FirstPlaceholderPlace,
+	firstPlaceholderPlaces,
+	firstPlaceholders,
 	leaves,
 	marker,
 	type NamedForm,
@@ -212,3 +227,43 @@ export const aVisitMeetsAStatementsSitesInTheOrderItsConstructorsStateThemWhiche
 			}
 		]
 	})
+
+/**
+ * holdsPlaceholder ends its walk at the first placeholder it meets: an expression holding one before a part that
+ * cannot be read holds a placeholder, and the part is never read.
+ *
+ * Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ */
+export const holdsPlaceholderEndsItsWalkAtTheFirstPlaceholderItMeetsAndNeverReadsWhatFollowsIt =
+	property.exhaust(
+		finite((s) => s.draw(element(firstPlaceholders))),
+		{
+			needs: {},
+			box: "each place of a first placeholder of three",
+			situations: firstPlaceholderPlaces satisfies ReadonlyArray<Reached<FirstPlaceholderPlace>>,
+			check: (_, c: Case<FirstPlaceholderPlace>) => (first) =>
+				Effect.sync(() => {
+					assert.equal(holdsPlaceholder(first.expr), true, "the expression holds a placeholder")
+					c.note(first.place)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "holdsPlaceholder's promise, its walk ends at the first placeholder it meets"
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/sql/transform.ts",
+					original: "\t\treturn this.#found.holds ? e : super.exprChildren(e)",
+					replacement: "\t\treturn super.exprChildren(e)",
+					why: "The walk enters each expression after the first placeholder and reads its unreadable part; the operand's and the WHERE's cases fail."
+				},
+				{
+					file: "packages/engine/src/sql/transform.ts",
+					original: "\t\treturn this.#found.holds ? s : super.selectChildren(s)",
+					replacement: "\t\treturn super.selectChildren(s)",
+					why: "The walk enters a query after the first placeholder and reads its unreadable body; the derived table's case fails."
+				}
+			]
+		}
+	)

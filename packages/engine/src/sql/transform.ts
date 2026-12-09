@@ -155,7 +155,8 @@ const kept = <L extends ReadonlyArray<unknown>>(list: L, out: L): L =>
  */
 const changedFrom = <A>(list: ReadonlyArray<A>, f: (a: A) => A): Array<A> | undefined => {
 	let out: Array<A> | undefined
-	list.forEach((a, i) => {
+	for (let i = 0; i < list.length; i++) {
+		const a = defined(list[i], "an element of a list the walk rebuilds")
 		const b = f(a)
 		if (out !== undefined) {
 			out.push(b)
@@ -163,7 +164,7 @@ const changedFrom = <A>(list: ReadonlyArray<A>, f: (a: A) => A): Array<A> | unde
 			out = list.slice(0, i)
 			out.push(b)
 		}
-	})
+	}
 	return out
 }
 
@@ -1964,15 +1965,40 @@ export const exprParams = (e: Expr): number => {
 	return highest
 }
 
-/** Whether an expression holds a placeholder anywhere (placeholderHooks), inside a sub-query of it too. */
+/**
+ * The walk of holdsPlaceholder (placeholderHooks): once it has met a placeholder it enters the children of no further
+ * expression and of no further query, so of what follows the first placeholder it reads the kinds of the nodes beside
+ * its way back up and nothing below them.
+ */
+class FirstPlaceholder extends Transform {
+	readonly #found: { holds: boolean }
+
+	constructor(found: { holds: boolean }) {
+		super(
+			placeholderHooks(() => {
+				found.holds = true
+			})
+		)
+		this.#found = found
+	}
+
+	override exprChildren(e: Expr): Expr {
+		return this.#found.holds ? e : super.exprChildren(e)
+	}
+
+	override selectChildren(s: OperandSelect): OperandSelect {
+		return this.#found.holds ? s : super.selectChildren(s)
+	}
+}
+
+/**
+ * Whether an expression holds a placeholder anywhere (placeholderHooks), inside a sub-query of it too: the walk stops
+ * at the first it meets (FirstPlaceholder).
+ */
 export const holdsPlaceholder = (e: Expr): boolean => {
-	let holds = false
-	new Transform(
-		placeholderHooks(() => {
-			holds = true
-		})
-	).expr(e)
-	return holds
+	const found = { holds: false }
+	new FirstPlaceholder(found).expr(e)
+	return found.holds
 }
 
 /** A list of statements, rebuilt statement by statement: the same list when no statement changed. */

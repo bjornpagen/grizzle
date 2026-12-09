@@ -6,9 +6,15 @@ import type { Expr, SqlStatement } from "#compiler/sql/ast.ts"
 import {
 	arrays,
 	col,
+	core,
+	derived,
+	eq,
+	exists,
 	exprText,
 	lit,
 	namedType,
+	not,
+	operandSelect,
 	param,
 	positionalValue,
 	provedCore,
@@ -220,3 +226,64 @@ export const everyNameRenamed = (
 	})
 	return { statement, constraints }
 }
+
+export const firstPlaceholderPlaces = [
+	"an operand after it",
+	"a WHERE after a relation input's count",
+	"a derived table after it"
+] as const
+
+export type FirstPlaceholderPlace = (typeof firstPlaceholderPlaces)[number]
+
+/** An expression whose first placeholder stands at `place`, and what follows it unreadable (`unreadable`). */
+interface FirstPlaceholder {
+	readonly place: FirstPlaceholderPlace
+	readonly expr: Expr
+}
+
+/** `node`, any reading of which but its kind fails: a part a walk that ends at the first placeholder never reads. */
+const unreadable = <N extends { readonly kind: string }>(node: N): N =>
+	new Proxy(node, {
+		get: (read, key) =>
+			key === "kind"
+				? read.kind
+				: assert.fail(`the walk read ${String(key)} of a ${read.kind} after the first placeholder`)
+	})
+
+/** An expression of each place of its first placeholder (firstPlaceholderPlaces). */
+export const firstPlaceholders: readonly [FirstPlaceholder, ...Array<FirstPlaceholder>] = [
+	{
+		place: "an operand after it",
+		expr: eq(param(1, types.integer), unreadable(not(col("t", "c"))))
+	},
+	{
+		place: "a WHERE after a relation input's count",
+		expr: exists(
+			operandSelect(
+				core(
+					[],
+					[arrays({ kind: "count", count: positionalValue(1) }, "a")],
+					unreadable(not(col("a", "c")))
+				)
+			)
+		)
+	},
+	{
+		place: "a derived table after it",
+		expr: exists(
+			operandSelect(
+				core(
+					[target(param(1, types.integer))],
+					[
+						derived(
+							unreadable(operandSelect(core([target(col("t", "c"))], [], undefined))),
+							"d",
+							false
+						)
+					],
+					undefined
+				)
+			)
+		)
+	}
+]
