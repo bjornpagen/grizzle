@@ -16,8 +16,8 @@
  *
  * Budget: a printed statement printed again under another identity, as the binding hands back the printed form it binds
  * (sql/bind.ts bindStatement, then sql/print.ts commandsOf), is left as it is by every step, which is itself the proof
- * of both invariants, so neither assertion walks it again and the pull-up reads its facts in one walk (sql/pull-up.ts
- * factsBy): V8's call counts (test/support/kernel/calls.ts). On metis's suite generate at 7235ddbb printedOnce allocated
+ * of both invariants, so neither assertion walks it again and the pull-up reads its queries' clauses in one walk
+ * (sql/pull-up.ts clausesBy): V8's call counts (test/support/kernel/calls.ts). On metis's suite generate at 7235ddbb printedOnce allocated
  * 17.4 GiB of its 193, its two assertions 5.4 of them, mostly over bound statements printed again.
  */
 
@@ -125,11 +125,11 @@ export const everyCteAStatementReadsOnceIsPrintedInPlaceExactlyWherePostgreSQLWo
 		]
 	})
 
-/** What printing a printed statement again calls: each assertion, and the pull-up's walk of a statement's facts. */
+/** What printing a printed statement again calls: each assertion, and the pull-up's walk of its queries' clauses. */
 const reprintSites = {
 	assertPrintedOnce: { file: "packages/engine/src/sql/print-once.ts", name: "assertPrintedOnce" },
 	assertPulledUp: { file: "packages/engine/src/sql/pull-up.ts", name: "assertPulledUp" },
-	factsBy: { file: "packages/engine/src/sql/pull-up.ts", name: "factsBy" }
+	clausesBy: { file: "packages/engine/src/sql/pull-up.ts", name: "clausesBy" }
 } as const
 
 /** A printed statement printed again, as another value of the same text, is its own printed form, walked once. */
@@ -156,8 +156,8 @@ export const aPrintedStatementPrintedAgainIsHeldToNeitherInvariantASecondTime = 
 				)
 				assert.deepEqual(
 					counts,
-					{ assertPrintedOnce: 0, assertPulledUp: 0, factsBy: 1 },
-					`${Formatter.format(shape)}: printed again, held to neither invariant again, its facts walked once`
+					{ assertPrintedOnce: 0, assertPulledUp: 0, clausesBy: 1 },
+					`${Formatter.format(shape)}: printed again, held to neither invariant again, its clauses walked once`
 				)
 			}),
 		oracle: {
@@ -175,10 +175,10 @@ export const aPrintedStatementPrintedAgainIsHeldToNeitherInvariantASecondTime = 
 			},
 			{
 				file: "packages/engine/src/sql/pull-up.ts",
-				original: "\treturn new Transform(pullUpHooks(factsBy(walk))).statement(statement)\n",
+				original: "\treturn new Transform(pullUpHooks(clausesBy(walk))).statement(statement)\n",
 				replacement:
-					"\tconst pinned = factsBy(walk)\n\treturn new Transform(pullUpHooks({ ...pinned, clauses: factsBy(walk).clauses })).statement(statement)\n",
-				why: "A statement's pins and its queries' clauses read by a walk each, two walks where one finds both."
+					"\tclausesBy(walk)\n\treturn new Transform(pullUpHooks(clausesBy(walk))).statement(statement)\n",
+				why: "A statement's queries' clauses read by two walks where one finds them."
 			}
 		]
 	}

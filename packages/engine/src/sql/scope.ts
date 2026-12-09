@@ -1373,6 +1373,11 @@ class ScopeWalk {
 		})
 	}
 
+	/** A query standing alone, every name it reads of a place around it an escape (freeRelations). */
+	query(q: OperandSelect): void {
+		this.#select(q)
+	}
+
 	statement(statement: SqlStatement): void {
 		switch (statement.kind) {
 			case "select":
@@ -1610,6 +1615,17 @@ const walked = (subject: Walked, sought: ReadonlySet<string>): ScopeWalk => {
 /** Every name `statement` reads where nothing binds it, in walk order (the module header); none where it is in scope. */
 export const scopeEscapes = (statement: SqlStatement): ReadonlyArray<ScopeEscape> =>
 	walked({ kind: "statement", statement }, new Set()).escapes
+
+/**
+ * The relations a query reads of the places around it, its free names: every alias a column of it is qualified by that
+ * nothing in it binds where the column stands (the module header), as the scope check binds them. What a flatten that
+ * moves or substitutes the query's text carries to its new place (sql/pull-up.ts flattenable).
+ */
+export const freeRelations = (q: OperandSelect): ReadonlySet<string> => {
+	const walk = new ScopeWalk(new Set())
+	walk.query(q)
+	return new Set(walk.escapes.flatMap((e) => (e.kind === "relation" ? [e.alias] : [])))
+}
 
 /** Every name a PL/pgSQL block reads where nothing binds it, its arguments `params`, a DO block's none, in walk order. */
 const blockEscapes = (

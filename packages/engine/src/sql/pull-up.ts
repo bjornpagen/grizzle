@@ -15,8 +15,9 @@ import {
 	type Target,
 	targetColumnName
 } from "#compiler/sql/ast.ts"
-import { conjunction, distinctConjuncts, lit, types } from "#compiler/sql/build.ts"
+import { conjunction, distinctConjuncts, lit, operandSelect, types } from "#compiler/sql/build.ts"
 import { distinctAmong } from "#compiler/sql/identity.ts"
+import { freeRelations } from "#compiler/sql/scope.ts"
 import {
 	type AstHooks,
 	holdsPlaceholder,
@@ -47,12 +48,16 @@ import {
  * (`simpleTarget`). Each target must also read the same substituted at each reference to its column (`substitutable`):
  * one holding a placeholder or a sub-query is read exactly once, any other computed one at most once, so the flatten
  * never drops a placeholder from its unit nor prints a sub-query or an expression twice; the references counted are
- * every one the flatten rewrites, the reader's own and its query's ORDER BY, LIMIT and OFFSET (`Clauses`). Two further
- * conditions are the text's own, where a flatten could not keep the statement's meaning: an alias two FROM items of the
- * statement declare, which a substitution by name could not tell apart, stays a sub-query (`Pinned`); and a sub-query whose FROM items declare a
- * name another item of its reader's FROM list declares stays one (`declaredCounts`), so no flatten prints one name
- * twice in one FROM list (42712), as two copies of a CTE's query print in place would (sql/print-once.ts), each
- * declaring the query's own aliases in a sub-query of its own. No reference reads a column unqualified in a
+ * every one the flatten rewrites, the reader's own and its query's ORDER BY, LIMIT and OFFSET (`Clauses`). One further
+ * condition is the text's own (`hygienic`): a flatten moves the sub-query's FROM items, WHERE and memberships up into
+ * its reader and substitutes its targets by name at references anywhere in the reader, so it keeps the statement's
+ * meaning only where every name it moves or substitutes still binds where it bound. A sub-query stays one where the
+ * rest of its reader (its other items, its targets, its WHERE and its clauses, at any depth) declares its alias, a name
+ * its FROM items declare, or a relation it reads of the places around it (sql/scope.ts freeRelations), or reads one of
+ * the names its FROM items declare: else a flatten would print one name twice in one FROM list (42712), or bind a name
+ * a declaration of the reader's shadows, as two copies of a CTE's query printed in place declare the query's own aliases
+ * (sql/print-once.ts), the copy in an anti-join's NOT EXISTS then capturing the correlation that reads the other
+ * (test/pg/oracle/optimized/param-names). No reference reads a column unqualified in a
  * query the printer is given: the statement as the lowering built it is held to its scope first (sql/scope.ts
  * assertScoped, 962f3a9fd4), and a set operation's ORDER BY, which names its outputs unqualified, reads names every
  * flatten keeps (`namesKept`).
@@ -72,13 +77,9 @@ type Derived = Extract<FromSource, { readonly kind: "derived" }>
 /** What a flatten replaces each reference to a flattened sub-query's column with: its target, by alias, then column. */
 type Substitution = ReadonlyMap<string, ReadonlyMap<string, Expr>>
 
-/** What no flatten of a statement may touch (the module header): each alias two FROM items declare. */
-interface Pinned {
-	readonly aliases: ReadonlySet<string>
-}
-
-/** The alias a FROM source declares, if it declares one. */
-const aliasOf = (source: FromSource): string | undefined => source.alias
+/** Each name a FROM source declares: what its columns are read under (`sourceAlias`), and a probe's inner row. */
+const declaredBy = (source: FromSource): ReadonlyArray<string> =>
+	source.kind === "probe" ? [source.alias, source.inner] : sourceAlias(source)
 
 /**
  * The clauses of the query each core is the body of, by that core: its ORDER BY's expressions, its LIMIT and its
@@ -97,32 +98,11 @@ const queryClauses = (q: OperandSelect): ReadonlyArray<Expr> => [
 	...(q.offset === undefined ? [] : [q.offset])
 ]
 
-/** What a flatten reads of a whole statement or function body beside each core: what it pins, and each query's clauses. */
-interface Facts {
-	readonly pinned: Pinned
-	readonly clauses: Clauses
-}
-
-/**
- * What `walk`, a walk of one statement or one function body by the hooks it is given, finds of it (`Facts`), in one walk:
- * each alias a met source names as its rows or two FROM items declare (`Pinned`), and each query's clauses (`Clauses`).
- */
-const factsBy = (walk: (hooks: AstHooks) => unknown): Facts => {
-	const aliases = new Set<string>()
-	const declared = new Set<string>()
+/** What `walk`, a walk of one statement or one function body by the hooks it is given, finds of each query's clauses. */
+const clausesBy = (walk: (hooks: AstHooks) => unknown): Clauses => {
 	const clauses = new Map<SelectCore, ReadonlyArray<Expr>>()
 	walk({
 		...identityHooks,
-		fromSource: (source) => {
-			const alias = aliasOf(source)
-			if (alias !== undefined) {
-				if (declared.has(alias)) {
-					aliases.add(alias)
-				}
-				declared.add(alias)
-			}
-			return source
-		},
 		select: (query, original) => {
 			if (original.body.kind === "core") {
 				clauses.set(original.body, [
@@ -133,7 +113,7 @@ const factsBy = (walk: (hooks: AstHooks) => unknown): Facts => {
 			return query
 		}
 	})
-	return { pinned: { aliases }, clauses }
+	return clauses
 }
 
 /**
@@ -226,23 +206,17 @@ export const simpleColumns = (q: OperandSelect): SimpleColumns | undefined => {
  * What a FROM list's sub-query `item` is flattened from, where it is flattenable (the module header): a simple query
  * read through its columns (`simpleColumns`), each target substituted at each reference to its column.
  */
-const flattenable = (
-	item: Derived,
-	pinned: Pinned,
-	references: References,
-	declared: ReadonlyMap<string, number>
-): SimpleColumns | undefined => {
-	const simple =
-		item.lateral !== false || pinned.aliases.has(item.alias) ? undefined : simpleColumns(item.query)
+const flattenable = (item: Derived, references: References): SimpleColumns | undefined => {
+	const simple = item.lateral !== false ? undefined : simpleColumns(item.query)
 	if (simple === undefined) {
+		return undefined
+	}
+	const own = declaredAliases(simple.core.from)
+	if (!hygienic(item, own, references)) {
 		return undefined
 	}
 	const read = references.counts.get(item.alias)
 	const aggregated = references.aggregated.get(item.alias)
-	const own = declaredAliases(simple.core.from)
-	if ([...own].some((name) => (declared.get(name) ?? 0) - (name === item.alias ? 1 : 0) > 0)) {
-		return undefined
-	}
 	return [...simple.columns].every(
 		([column, e]) =>
 			substitutable(e, read?.get(column) ?? 0) &&
@@ -252,30 +226,66 @@ const flattenable = (
 		: undefined
 }
 
-/** Each name a FROM list declares, a join chain's sources' among them, as often as it declares it. */
-const declaredNames = (from: ReadonlyArray<FromItem>): ReadonlyArray<string> =>
-	from.flatMap((item) =>
-		item.kind === "joins"
-			? [item.first, ...item.steps.map((step) => step.source)].flatMap(sourceAlias)
-			: sourceAlias(item)
+/** The names a part of a statement declares and qualifies its columns by, each as often as it does. */
+interface Names {
+	readonly declared: ReadonlyMap<string, number>
+	readonly qualified: ReadonlyMap<string, number>
+}
+
+/** Counting hooks for `Names`: each FROM source's declarations (`declaredBy`) and each column's qualifier. */
+const namesHooks = (declared: Map<string, number>, qualified: Map<string, number>): AstHooks => ({
+	...identityHooks,
+	fromSource: (source) => {
+		for (const name of declaredBy(source)) {
+			declared.set(name, (declared.get(name) ?? 0) + 1)
+		}
+		return source
+	},
+	expr: (e) => {
+		if (e.kind === "column" && e.table !== undefined) {
+			qualified.set(e.table, (qualified.get(e.table) ?? 0) + 1)
+		}
+		return e
+	}
+})
+
+/** The names a sub-query of a FROM list declares and qualifies by, its own alias among them (`Names`). */
+const namesOf = (item: Derived): Names => {
+	const declared = new Map<string, number>()
+	const qualified = new Map<string, number>()
+	new Transform(namesHooks(declared, qualified)).source(item)
+	return { declared, qualified }
+}
+
+/**
+ * Whether flattening `item`, whose FROM items declare `own`, into a reader keeps every name binding where it bound (the
+ * module header), `reader` the reader's references: the rest of the reader, its names less the item's own
+ * (`namesOf`), declares none of the item's alias, `own` and the relations it reads of the places around it, and the
+ * reader reads neither its alias nor a name of `own` of the places around it (References `around`), a reference no
+ * flatten may rebind: one in an item that does not reach the sub-query, or one a declaration around the reader binds.
+ * The relations the item reads around it are sought (sql/scope.ts freeRelations) only where the rest declares a name it
+ * qualifies by, a superset of them.
+ */
+const hygienic = (item: Derived, own: ReadonlySet<string>, reader: References): boolean => {
+	const mine = namesOf(item)
+	const declared = (name: string): boolean =>
+		(reader.names.declared.get(name) ?? 0) - (mine.declared.get(name) ?? 0) > 0
+	const moved = [item.alias, ...own]
+	return !(
+		moved.some((name) => declared(name) || reader.around.has(name)) ||
+		([...mine.qualified.keys()].some(declared) && [...freeRelations(item.query)].some(declared))
 	)
+}
 
 /** The aliases a FROM list declares, a join chain's sources' among them: what its columns are read under. */
 const declaredAliases = (from: ReadonlyArray<FromItem>): ReadonlySet<string> =>
-	new Set(declaredNames(from))
-
-/**
- * How many of a FROM list's items declare each name: what a flatten keeps apart (`flattenable`), since a sub-query's
- * FROM items flattened into a list where another item declares one of their names would print one name twice in one
- * FROM list (42712), as two copies of one CTE's query printed in place do, each declaring the query's own aliases.
- */
-const declaredCounts = (from: ReadonlyArray<FromItem>): Map<string, number> => {
-	const counts = new Map<string, number>()
-	for (const name of declaredNames(from)) {
-		counts.set(name, (counts.get(name) ?? 0) + 1)
-	}
-	return counts
-}
+	new Set(
+		from.flatMap((item) =>
+			item.kind === "joins"
+				? [item.first, ...item.steps.map((step) => step.source)].flatMap(sourceAlias)
+				: sourceAlias(item)
+		)
+	)
 
 /** The name a FROM source's columns are read under: its alias, or a CTE's own name where it has none. */
 const sourceAlias = (source: FromSource): ReadonlyArray<string> =>
@@ -340,6 +350,10 @@ const substitutable = (e: Expr, n: number): boolean => {
 interface References {
 	readonly counts: ReadonlyMap<string, ReadonlyMap<string, number>>
 	readonly aggregated: ReadonlyMap<string, ReadonlySet<string>>
+	/** The names the core's children and clauses declare and qualify by (`Names`), what a flatten keeps bound. */
+	readonly names: Names
+	/** The relations the core reads of the places around it (sql/scope.ts freeRelations), which no flatten rebinds. */
+	readonly around: ReadonlySet<string>
 }
 
 /**
@@ -351,12 +365,17 @@ const referencesIn = (core: SelectCore, clauses: ReadonlyArray<Expr>): Reference
 	)
 	const counts = new Map<string, Map<string, number>>()
 	const aggregated = new Map<string, Set<string>>()
+	const declared = new Map<string, number>()
+	const qualified = new Map<string, number>()
+	const names = { declared, qualified }
 	if (aliases.size === 0) {
-		return { counts, aggregated }
+		return { counts, aggregated, names, around: new Set() }
 	}
+	const named = namesHooks(declared, qualified)
 	const counting = new Transform({
-		...identityHooks,
-		expr: (e) => {
+		...named,
+		expr: (e, original) => {
+			named.expr(e, original)
 			if (e.kind === "column" && e.table !== undefined && aliases.has(e.table)) {
 				const of = counts.getOrInsertComputed(e.table, () => new Map<string, number>())
 				of.set(e.column, (of.get(e.column) ?? 0) + 1)
@@ -378,7 +397,7 @@ const referencesIn = (core: SelectCore, clauses: ReadonlyArray<Expr>): Reference
 	for (const clause of clauses) {
 		counting.expr(clause)
 	}
-	return { counts, aggregated }
+	return { counts, aggregated, names, around: freeRelations(operandSelect(core)) }
 }
 
 /**
@@ -428,28 +447,22 @@ interface Reader {
  * substitution it made. None where no sub-query of its FROM list is flattenable. Its sub-queries are flattened first
  * (a transform rewrites children first), so a flattened target already reads through every level below it.
  */
-const flattened = (
-	{ core, clauses }: Reader,
-	pinned: Pinned
-): { readonly reader: Reader; readonly by: Substitution } | undefined => {
+const flattened = ({
+	core,
+	clauses
+}: Reader): { readonly reader: Reader; readonly by: Substitution } | undefined => {
 	const references = referencesIn(core, clauses)
-	const declared = declaredCounts(core.from)
 	const by = new Map<string, ReadonlyMap<string, Expr>>()
 	const from: Array<FromItem> = []
 	const wheres: Array<Expr> = []
 	const amongs: Array<Among> = []
 	for (const item of core.from) {
-		const flat =
-			item.kind === "derived" ? flattenable(item, pinned, references, declared) : undefined
+		const flat = item.kind === "derived" ? flattenable(item, references) : undefined
 		if (item.kind !== "derived" || flat === undefined) {
 			from.push(item)
 			continue
 		}
 		by.set(item.alias, flat.columns)
-		declared.set(item.alias, (declared.get(item.alias) ?? 0) - 1)
-		for (const name of declaredNames(flat.core.from)) {
-			declared.set(name, (declared.get(name) ?? 0) + 1)
-		}
 		for (const inner of flat.core.from) {
 			from.push(inner)
 		}
@@ -515,16 +528,11 @@ const asSet = (core: SelectCore): SelectCore => {
  * may be flattenable in the core where it was not in the sub-query. Each round removes a sub-query, so the rounds end.
  */
 const flattenedFully = (
-	reader: Reader,
-	pinned: Pinned
+	reader: Reader
 ): { readonly core: SelectCore; readonly rounds: ReadonlyArray<Substitution> } => {
 	const rounds: Array<Substitution> = []
 	let current = reader
-	for (
-		let flat = flattened(current, pinned);
-		flat !== undefined;
-		flat = flattened(current, pinned)
-	) {
+	for (let flat = flattened(current); flat !== undefined; flat = flattened(current)) {
 		rounds.push(flat.by)
 		current = flat.reader
 	}
@@ -536,12 +544,12 @@ const flattenedFully = (
  * its query's clauses (`Clauses`, keyed by the core as the statement holds it), and a query whose body is a flattened
  * core reading its ORDER BY, LIMIT and OFFSET through the same substitutions, in order.
  */
-const pullUpHooks = ({ pinned, clauses }: Facts): AstHooks => {
+const pullUpHooks = (clauses: Clauses): AstHooks => {
 	const substituted = new WeakMap<SelectCore, ReadonlyArray<Substitution>>()
 	return {
 		...identityHooks,
 		core: (core, original) => {
-			const flat = flattenedFully({ core, clauses: clauses.get(original) ?? [] }, pinned)
+			const flat = flattenedFully({ core, clauses: clauses.get(original) ?? [] })
 			if (flat.rounds.length > 0) {
 				substituted.set(flat.core, flat.rounds)
 			}
@@ -567,29 +575,25 @@ const pullUpHooks = ({ pinned, clauses }: Facts): AstHooks => {
 /** A statement printed pulled up (the module header). */
 export const pulledUpStatement = (statement: SqlStatement): SqlStatement => {
 	const walk = (hooks: AstHooks) => new Transform(hooks).statement(statement)
-	return new Transform(pullUpHooks(factsBy(walk))).statement(statement)
+	return new Transform(pullUpHooks(clausesBy(walk))).statement(statement)
 }
 
 /** A PL/pgSQL function's body printed pulled up (the module header). */
 export const pulledUpBlock = (body: PlBlock): PlBlock => {
 	const walk = (hooks: AstHooks) => new Transform(hooks).plBlock(body)
-	return new Transform(pullUpHooks(factsBy(walk))).plBlock(body)
+	return new Transform(pullUpHooks(clausesBy(walk))).plBlock(body)
 }
 
 /**
  * The hooks that refuse a flattenable sub-query a walk meets (assertPulledUp), each core's references counted with its
  * query's clauses as the flatten counts them.
  */
-const refusingHooks = ({ pinned, clauses }: Facts): AstHooks => ({
+const refusingHooks = (clauses: Clauses): AstHooks => ({
 	...identityHooks,
 	core: (core, original) => {
 		const references = referencesIn(core, clauses.get(original) ?? [])
-		const declared = declaredCounts(core.from)
 		for (const item of core.from) {
-			if (
-				item.kind === "derived" &&
-				flattenable(item, pinned, references, declared) !== undefined
-			) {
+			if (item.kind === "derived" && flattenable(item, references) !== undefined) {
 				defect(
 					`print pulled up: the sub-query ${item.alias} is simple and stands in its reader's FROM list, so PostgreSQL pulls it up into its reader before it plans; the printer prints it flattened (sql/pull-up.ts)`
 				)
@@ -605,11 +609,11 @@ const refusingHooks = ({ pinned, clauses }: Facts): AstHooks => ({
  */
 export const assertPulledUp = (statement: SqlStatement): void => {
 	const walk = (hooks: AstHooks) => new Transform(hooks).statement(statement)
-	new Transform(refusingHooks(factsBy(walk))).statement(statement)
+	new Transform(refusingHooks(clausesBy(walk))).statement(statement)
 }
 
 /** assertPulledUp of a PL/pgSQL block, a function's body or a DO statement's (sql/print-once.ts printedBlock). */
 export const assertBlockPulledUp = (block: PlBlock): void => {
 	const walk = (hooks: AstHooks) => new Transform(hooks).plBlock(block)
-	new Transform(refusingHooks(factsBy(walk))).plBlock(block)
+	new Transform(refusingHooks(clausesBy(walk))).plBlock(block)
 }

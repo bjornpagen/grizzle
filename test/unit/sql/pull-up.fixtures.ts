@@ -629,3 +629,37 @@ export const statedOf = (
 			return { memberships: 0, conjuncts: 2 }
 	}
 }
+
+/**
+ * How two references of one NOT MATERIALIZED CTE stand, each in a simple sub-query of its own: both in the reader's
+ * FROM list, each under an alias of its own (a snapshot's recorded statement, pantry's replay at 17031b2d's generate),
+ * or both under the CTE's own name (a stored relation's CREATE TABLE … AS, the ledger's result composition at
+ * 3b3a6778); or one in the reader's FROM list and the other in the FROM list of a NOT EXISTS correlated with the
+ * first (an anti-join of a region with a projection of a structurally equal one, which the optimized lowering shares
+ * as one CTE, test/pg/oracle/optimized/param-names's kept case at c86913fb), the correlation read by the NOT EXISTS's
+ * condition or by a simple sub-query's target beside the inner copy, both copies under the CTE's own name.
+ */
+export const copyPlaces = [
+	"joined",
+	"a NOT EXISTS correlated with the other copy",
+	"a NOT EXISTS's sub-query reading the other copy"
+] as const
+
+/** How each reference names the CTE: under an alias of its own, or by the CTE's name. */
+type CopiesNaming = "aliased references" | "references by the CTE's name"
+
+/** Where the second copy stands (`copyPlaces`), and how each reference names the CTE. */
+export interface CopiesShape {
+	readonly place: (typeof copyPlaces)[number]
+	readonly naming: CopiesNaming
+}
+
+/** What a case of copies reaches: its place and its naming. */
+export type CopiesSituation = CopiesShape["place"] | CopiesNaming
+
+/** Every situation a case of copies reaches (CopiesSituation). */
+export const copiesSituations = [
+	...copyPlaces,
+	"aliased references",
+	"references by the CTE's name"
+] as const satisfies ReadonlyArray<CopiesSituation>

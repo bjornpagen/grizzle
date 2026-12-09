@@ -28,7 +28,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
-import type { Expr, FromSource, Select, SelectCore } from "#compiler/sql/ast.ts"
+import type { Expr, FromSource, Select, SelectCore, SetCore } from "#compiler/sql/ast.ts"
 import {
 	col,
 	core,
@@ -36,6 +36,8 @@ import {
 	cteRefAs,
 	derived,
 	distinctCore,
+	eq,
+	notExists,
 	operandSelect,
 	select,
 	table,
@@ -44,12 +46,17 @@ import {
 import { printedOnce } from "#compiler/sql/print-once.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { assertPulledUp, pulledUpStatement } from "#compiler/sql/pull-up.ts"
+import { assertScoped } from "#compiler/sql/scope.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import {
 	flattenedByHand,
 	holdsFlattenable,
 	type PullUpFeature,
 	pullUpFeatures,
+	type CopiesShape,
+	type CopiesSituation,
+	copiesSituations,
+	copyPlaces,
 	type ReaderShape,
 	readerFeaturesOf,
 	readerGen,
@@ -108,8 +115,8 @@ export const everySimpleSubQueryOfAFromListIsPrintedFlattenedIntoItsReaderExactl
 			{
 				file: "packages/engine/src/sql/pull-up.ts",
 				original:
-					"\t\titem.lateral !== false || pinned.aliases.has(item.alias) ? undefined : simpleColumns(item.query)\n",
-				replacement: "\t\tpinned.aliases.has(item.alias) ? undefined : simpleColumns(item.query)\n",
+					"\tconst simple = item.lateral !== false ? undefined : simpleColumns(item.query)\n",
+				replacement: "\tconst simple = simpleColumns(item.query)\n",
 				why: "A LATERAL sub-query flattened: its references to the items before it, which PostgreSQL pulls up only under conditions of its own, moved into a FROM list that no longer says LATERAL."
 			},
 			{
@@ -174,8 +181,10 @@ export const everySimpleSubQueryOfAFromListIsPrintedFlattenedIntoItsReaderExactl
 			},
 			{
 				file: "packages/engine/src/sql/pull-up.ts",
-				original: "\t\tflat !== undefined;\n\t\tflat = flattened(current, pinned)\n",
-				replacement: "\t\tflat !== undefined;\n\t\tflat = undefined\n",
+				original:
+					"\tfor (let flat = flattened(current); flat !== undefined; flat = flattened(current)) {\n",
+				replacement:
+					"\tfor (let flat = flattened(current); flat !== undefined; flat = undefined) {\n",
 				why: "One round only: a sub-query a flattened one brought into its reader, read once there, left a level PostgreSQL pulls up, which the invariant refuses."
 			},
 			{
@@ -215,53 +224,86 @@ export const everySimpleSubQueryOfAFromListIsPrintedFlattenedIntoItsReaderExactl
 	})
 
 /**
- * How two references of one NOT MATERIALIZED CTE stand in a reader's FROM list, each in a simple sub-query of its own:
- * each under an alias of its own (a snapshot's recorded statement, pantry's replay at 17031b2d's generate), or both
- * under the CTE's own name (a stored relation's CREATE TABLE … AS, the ledger's result composition at 3b3a6778).
+ * The reader of `shape`'s copies, each reference to `"c"` under its own alias or under the CTE's name (`naming`):
+ * `"p"` and `"q"`, simple sub-queries each reading `"c"` alone, both of its FROM list and joined; `"p"` its own and
+ * `"q"` its NOT EXISTS's, `WHERE NOT EXISTS (SELECT FROM "q" WHERE "q"."a" = "p"."a")`; or `"c"` its own and its NOT
+ * EXISTS's, beside `"q"`, `(SELECT "c"."a" AS "a" FROM "s"."u" AS "w")`, whose target reads the reader's copy: `WHERE
+ * NOT EXISTS (SELECT FROM "c", "q" WHERE "q"."a" = "c"."a")`.
  */
-type CopiesShape = "aliased references" | "references by the CTE's name"
-
-/**
- * The statement of `shape`: `WITH "c" AS NOT MATERIALIZED (SELECT "x"."a" FROM "s"."t" AS "x")` read by two simple
- * sub-queries of the reader's FROM list, `"p"` and `"q"`, each reading `"c"` alone, the reader joining their columns.
- */
-const copiesStatementOf = (shape: CopiesShape): Select => {
-	const reference = (as: string): FromSource =>
-		shape === "aliased references" ? cteRefAs("c", as) : cteRef("c")
-	const readerOf = (as: string, alias: string): FromSource => {
-		const via = shape === "aliased references" ? as : "c"
-		return derived(
-			operandSelect(core([targetAs(col(via, "a"), "a")], [reference(as)], undefined)),
+const copiesReaderOf = (shape: CopiesShape): SetCore => {
+	const byName = shape.naming === "references by the CTE's name"
+	const reference = (as: string): FromSource => (byName ? cteRef("c") : cteRefAs("c", as))
+	const via = (as: string): string => (byName ? "c" : as)
+	const readerOf = (as: string, alias: string): FromSource =>
+		derived(
+			operandSelect(core([targetAs(col(via(as), "a"), "a")], [reference(as)], undefined)),
 			alias,
 			false
 		)
-	}
-	return {
-		...select(
-			distinctCore(
+	switch (shape.place) {
+		case "joined":
+			return distinctCore(
 				[targetAs(col("p", "a"), "pa"), targetAs(col("q", "a"), "qa")],
 				[readerOf("c1", "p"), readerOf("c2", "q")],
 				undefined
 			)
-		),
-		with: {
-			recursive: false,
-			ctes: [
-				{
-					name: "c",
-					materialized: "NOT MATERIALIZED",
-					query: operandSelect(
-						core([targetAs(col("x", "a"), "a")], [table("s", "t", "x")], undefined)
+		case "a NOT EXISTS correlated with the other copy":
+			return distinctCore(
+				[targetAs(col("p", "a"), "pa")],
+				[readerOf("c1", "p")],
+				notExists(operandSelect(core([], [readerOf("c2", "q")], eq(col("q", "a"), col("p", "a")))))
+			)
+		case "a NOT EXISTS's sub-query reading the other copy":
+			return distinctCore(
+				[targetAs(col(via("c1"), "a"), "pa")],
+				[reference("c1")],
+				notExists(
+					operandSelect(
+						core(
+							[],
+							[
+								reference("c2"),
+								derived(
+									operandSelect(
+										core([targetAs(col(via("c1"), "a"), "a")], [table("s", "u", "w")], undefined)
+									),
+									"q",
+									false
+								)
+							],
+							eq(col("q", "a"), col(via("c2"), "a"))
+						)
 					)
-				}
-			]
-		}
+				)
+			)
 	}
 }
 
-/** How the copies stand: whether each reference is aliased apart, else read by the CTE's own name. */
-const copiesGen: Gen<CopiesShape> = (source) =>
-	source.draw(boolean) ? "aliased references" : "references by the CTE's name"
+/**
+ * The statement of `shape`: `WITH "c" AS NOT MATERIALIZED (SELECT "x"."a" FROM "s"."t" AS "x")` read twice by its
+ * reader (copiesReaderOf).
+ */
+const copiesStatementOf = (shape: CopiesShape): Select => ({
+	...select(copiesReaderOf(shape)),
+	with: {
+		recursive: false,
+		ctes: [
+			{
+				name: "c",
+				materialized: "NOT MATERIALIZED",
+				query: operandSelect(
+					core([targetAs(col("x", "a"), "a")], [table("s", "t", "x")], undefined)
+				)
+			}
+		]
+	}
+})
+
+/** How the copies stand (CopiesShape): where the second stands, and how each reference names the CTE. */
+const copiesGen: Gen<CopiesShape> = (source) => ({
+	place: source.draw(element(copyPlaces)),
+	naming: source.draw(boolean) ? "aliased references" : "references by the CTE's name"
+})
 
 /** Each FROM list of `statement`'s queries, at any depth, by the names its items declare, as often as each declares it. */
 const fromNames = (statement: Select): ReadonlyArray<ReadonlyArray<string>> => {
@@ -288,41 +330,88 @@ const fromNames = (statement: Select): ReadonlyArray<ReadonlyArray<string>> => {
 	return lists
 }
 
-/** No flatten prints one name twice in one FROM list, two copies of a CTE's query printed in place among them. */
-export const noFlattenPrintsOneNameTwiceInOneFromListTwoCopiesOfACtesQueryAmongThem =
+/**
+ * The conditions of every EXISTS of `statement`, at any depth, as the printer leaves them: the correlated shape's one,
+ * its two sides, each a column.
+ */
+const existsConditions = (statement: Select): ReadonlyArray<Expr> => {
+	const conditions: Array<Expr> = []
+	transformStatement(statement, {
+		...identityHooks,
+		expr: (e: Expr) => {
+			if (e.kind === "exists" && e.query.body.kind === "core" && e.query.body.where !== undefined) {
+				conditions.push(e.query.body.where)
+			}
+			return e
+		}
+	})
+	return conditions
+}
+
+/**
+ * No flatten prints one name twice in one FROM list, nor reads a correlation's outer row as its inner one, two copies
+ * of a CTE's query printed in place among them.
+ */
+export const noFlattenPrintsOneNameTwiceInOneFromListNorCapturesACorrelationTwoCopiesOfACtesQueryAmongThem =
 	property.exhaust(finite(copiesGen), {
 		needs: {},
-		situations: ["aliased references", "references by the CTE's name"] satisfies ReadonlyArray<
-			Reached<CopiesShape>
-		>,
-		check: (_, k: Case<CopiesShape>) => (shape: CopiesShape) =>
+		situations: copiesSituations satisfies ReadonlyArray<Reached<CopiesSituation>>,
+		check: (_, k: Case<CopiesSituation>) => (shape: CopiesShape) =>
 			Effect.sync(() => {
-				k.note(shape)
+				k.note(shape.place)
+				k.note(shape.naming)
 				const printed = printedOnce(copiesStatementOf(shape))
 				const at = printStatement(printed)
-				assert.ok(printed.kind === "select", `${shape}: a query printed once is a query`)
+				assert.ok(
+					printed.kind === "select",
+					`${Formatter.format(shape)}: a query printed once is a query`
+				)
 				for (const names of fromNames(printed)) {
 					assert.deepEqual(
 						Arr.filter(names, (n, i) => names.indexOf(n) !== i),
 						[],
-						`${shape}: a FROM list declares each name once (42712), ${at}`
+						`${Formatter.format(shape)}: a FROM list declares each name once (42712), ${at}`
 					)
 				}
+				for (const condition of existsConditions(printed)) {
+					assert.ok(
+						condition.kind === "binary",
+						`${Formatter.format(shape)}: the correlation is an equality, ${at}`
+					)
+					assert.notDeepEqual(
+						condition.left,
+						condition.right,
+						`${Formatter.format(shape)}: the correlation compares the NOT EXISTS's row with the reader's, never one row with itself, ${at}`
+					)
+				}
+				assertScoped(printed)
 				assertPulledUp(printed)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "PostgreSQL's rule that a FROM list declares each name once (parse_relation.c checkNameSpaceConflicts, 42712), over the statement print once prints"
+			name: "PostgreSQL's rule that a FROM list declares each name once (parse_relation.c checkNameSpaceConflicts, 42712), that every name a statement reads is bound where it reads it (sql/scope.ts), and that a correlated sub-link's outer reference reads the outer row (parse_relation.c refnameNamespaceItem, innermost first), over the statement print once prints"
 		},
-		box: "a NOT MATERIALIZED CTE read by two simple sub-queries of one FROM list, its references aliased apart or by its name",
+		box: "a NOT MATERIALIZED CTE read by two simple sub-queries of one FROM list, its references aliased apart or by its name, or of a FROM list and its NOT EXISTS's",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/sql/pull-up.ts",
+				original: "\t\tmoved.some((name) => declared(name) || reader.around.has(name)) ||\n",
+				replacement: "\t\tmoved.some((name) => reader.around.has(name)) ||\n",
+				why: "A flatten moves a name the rest of its reader declares: the second copy of the CTE's query flattened beside the first prints its alias twice in the reader's FROM list, the 42712 that refused pantry's migrate and the ledger's stored relation; and the reader's copy flattened over the NOT EXISTS's, whose reference to it then reads the NOT EXISTS's own copy, the correlation lost (the empty anti-join of param-names's kept case at c86913fb)."
+			},
+			{
+				file: "packages/engine/src/sql/pull-up.ts",
+				original: "\t\tmoved.some((name) => declared(name) || reader.around.has(name)) ||\n",
+				replacement: "\t\tmoved.some((name) => declared(name)) ||\n",
+				why: "A flatten rebinds a reference the reader makes to a place around it: the NOT EXISTS's copy, under the CTE's name, flattened beside the sub-query whose target reads the reader's copy by that name, so the substitution makes the sub-query read a FROM item it does not reach (42P01)."
+			},
+			{
+				file: "packages/engine/src/sql/pull-up.ts",
 				original:
-					"\tif ([...own].some((name) => (declared.get(name) ?? 0) - (name === item.alias ? 1 : 0) > 0)) {\n",
-				replacement: "\tif (false) {\n",
-				why: "A flatten brings a sub-query's names into a FROM list another item already declares them in: the second copy of the CTE's query flattened beside the first prints its alias twice in the reader's FROM list, the 42712 that refused pantry's migrate and the ledger's stored relation."
+					"\t\t([...mine.qualified.keys()].some(declared) && [...freeRelations(item.query)].some(declared))\n",
+				replacement: "\t\tfalse\n",
+				why: "A flatten substitutes a target reading a relation around the sub-query that the rest of its reader declares: the sub-query's column, read of the reader's copy, substituted into the NOT EXISTS where the other copy declares that name, so the correlation reads the NOT EXISTS's own row."
 			}
 		]
 	})

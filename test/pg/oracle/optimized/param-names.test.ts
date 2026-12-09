@@ -49,6 +49,14 @@ export const paramNames = differentialProperty(namedSpace, Function.identity, {
 			reason:
 				"f1bf91a2f's gate, rotating 0x09df2452, case 677: the sharing rewrite's split of a guarded remainder made (0::numeric) % (0::numeric) in a CASE arm no row reaches, which PostgreSQL's planner folds and raises at, 22012 (e0596ebe6)",
 			since: "2026-11-22"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/oracle/optimized/param-names.test.ts#paramNames:-:1.0.0.0.1.1.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.6.4.a.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.a.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.3.5.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.4.1.4.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.0.1.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.3.0.0.3.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"S-ATTACH's census at c86913fb: an anti-join of a region of R0 twice with a projection of a structurally equal region, which the optimized lowering shares as one NOT MATERIALIZED CTE printed in place at both reads, each copy declaring the region's aliases; the printer flattened both copies, so the NOT EXISTS's reference to the left side's column read the NOT EXISTS's own copy and the anti-join delivered nothing where the conservative form delivers (1, 0) and (1, 1) (sql/pull-up.ts Pinned)",
+			since: "2026-12-09"
 		}
 	],
 	kills: [
@@ -63,6 +71,12 @@ export const paramNames = differentialProperty(namedSpace, Function.identity, {
 			original: "\t\tconst outstanding = a.obligations.flatMap((o) => (o.discharged ? [] : [o]))",
 			replacement: "\t\tconst outstanding = a.obligations.flatMap(() => [])",
 			why: "The dedup placement discharges no obligation (lower/optimize/dedup/place.ts), so a DISTINCT owed is never placed and the optimized artifact repeats rows."
+		},
+		{
+			file: "packages/engine/src/sql/pull-up.ts",
+			original: "\t\tmoved.some((name) => declared(name) || reader.around.has(name)) ||\n",
+			replacement: "\t\tmoved.some((name) => reader.around.has(name)) ||\n",
+			why: "A flatten moves the names of a copy of a NOT MATERIALIZED CTE printed in place, which the other copy, in the rest of its reader, declares too: the anti-join's NOT EXISTS's reference to its left side's column reads the NOT EXISTS's own copy, and the kept case's anti-join delivers nothing."
 		}
 	]
 })
