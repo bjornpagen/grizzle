@@ -260,20 +260,45 @@ const tracked = [
 /** A user and level a call's entries are counted by (PlannedQueries `by`). */
 type Class = `${"login" | "role" | "owner"} ${"top" | "nested"}`
 
-/** One call measured: its entries by class, and its bound. */
-interface Measured {
-	readonly program: string
+/** One call's entries, by class, and their texts, each with its user and level. */
+export interface Entries {
 	readonly entries: ReadonlyMap<Class, number>
 	readonly texts: ReadonlyArray<string>
+}
+
+/** One member measured: a session's first call's entries and a later call's on the same session (`warm`), and its
+ * bound. */
+interface Measured {
+	readonly program: string
+	readonly first: Entries
+	readonly warm: Entries
 	readonly bound: PlannedQueries
+}
+
+/** The entries of a call `rows` read (`measured`), each a row of its user, its level and its text, by class. */
+const entriesOf = (
+	rows: ReadonlyArray<ReadonlyArray<string | null>>,
+	loginRole: string
+): Entries => {
+	const classes = new Map<Class, number>()
+	for (const [rolname, toplevel] of rows) {
+		const user = rolname === pgCluster.owner ? "owner" : rolname === loginRole ? "login" : "role"
+		const key: Class = `${user} ${toplevel === "true" ? "top" : "nested"}`
+		classes.set(key, (classes.get(key) ?? 0) + 1)
+	}
+	return {
+		entries: classes,
+		texts: Arr.map(rows, ([rolname, toplevel, text]) => `${rolname} ${toplevel} ${text}`)
+	}
 }
 
 /**
  * The case `s` installed as `grizzle generate` drafts and serves it, its database's statements counted (pg_stat_statements
  * on for it alone), its login's bound read from the compile (plannedQueriesOf, under the snapshot its installation
- * reached), and each of its calls made on a brand-new backend, a session's first call, after pg_stat_statements_reset of
- * the database's entries: each call's entries, by the user each ran as (the login's own, its role, the installation's
- * owner) and whether it ran at the top level, and the bound of its member. `note` notes each situation a call reaches.
+ * reached), and each of its calls made on a brand-new backend, a session's first call, then again on the same session,
+ * a warm call, each after pg_stat_statements_reset of the database's entries: each call's entries, by the user each ran
+ * as (the login's own, its role, the installation's owner) and whether it ran at the top level, and the bound of its
+ * member. `note` notes each situation a call reaches.
  */
 export const measured = (
 	s: PlanSketch,
@@ -321,43 +346,40 @@ export const measured = (
 		const out: Array<Measured> = []
 		const stored = installed.installation.checked.holdings.get(joinName)?.kind === "stored"
 		for (const call of callsOf(s, stored)) {
-			const entries = yield* Effect.scoped(
+			const [first, warm] = yield* Effect.scoped(
 				Effect.gen(function* () {
 					const pool = yield* poolFor(installed.as(login), {
 						...defaultPool,
 						seal: db.ctx.pool.seal,
 						pool: { max: 1 }
 					})
-					const ctx = { ...db.ctx, pool }
-					yield* statistics.query("SELECT public.pg_stat_statements_reset(0, $1::oid, 0)", [dbid])
-					const calls = memberCalls(ctx, member(loaded, call.program))
-					yield* call.kind === "read"
-						? Effect.asVoid(
-								Effect.orDie(readOnce(calls)({ params: call.params, facts: call.facts }))
-							)
-						: Effect.asVoid(
-								Effect.orDie(
-									writeAnswerOf(writeOnce(calls)({ params: call.params, facts: call.facts }))
+					const calls = memberCalls({ ...db.ctx, pool }, member(loaded, call.program))
+					/** The call's entries, the database's reset before it. */
+					const once = Effect.gen(function* () {
+						yield* statistics.query("SELECT public.pg_stat_statements_reset(0, $1::oid, 0)", [dbid])
+						yield* call.kind === "read"
+							? Effect.asVoid(
+									Effect.orDie(readOnce(calls)({ params: call.params, facts: call.facts }))
 								)
-							)
-					return yield* statistics.query(
-						"SELECT r.rolname::text, s.toplevel::text, pg_catalog.left(s.query, 120) FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_roles AS r ON r.oid = s.userid WHERE s.dbid = $1::oid",
-						[dbid]
-					)
+							: Effect.asVoid(
+									Effect.orDie(
+										writeAnswerOf(writeOnce(calls)({ params: call.params, facts: call.facts }))
+									)
+								)
+						const rows = yield* statistics.query(
+							"SELECT r.rolname::text, s.toplevel::text, pg_catalog.left(s.query, 120) FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_roles AS r ON r.oid = s.userid WHERE s.dbid = $1::oid",
+							[dbid]
+						)
+						return entriesOf(rows, loginRole)
+					})
+					return [yield* once, yield* once] as const
 				})
 			)
-			const classes = new Map<Class, number>()
-			for (const [rolname, toplevel] of entries) {
-				const user =
-					rolname === pgCluster.owner ? "owner" : rolname === loginRole ? "login" : "role"
-				const key: Class = `${user} ${toplevel === "true" ? "top" : "nested"}`
-				classes.set(key, (classes.get(key) ?? 0) + 1)
-			}
 			Arr.forEach(call.reaches, note)
 			out.push({
 				program: call.program,
-				entries: classes,
-				texts: Arr.map(entries, ([rolname, toplevel, text]) => `${rolname} ${toplevel} ${text}`),
+				first,
+				warm,
 				bound: defined(bounds.get(call.program), `the bound of ${call.program}`)
 			})
 		}

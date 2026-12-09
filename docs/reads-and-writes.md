@@ -521,10 +521,12 @@ own transaction makes no relation: the plans a brand-new backend's first call ma
 
 `plannedQueriesOf(login, snapshot, workloads)`, from
 `@bjornpagen/grizzle/compile`, compiles `login` under `snapshot` as `compileServed` does and returns, under each role
-and then each member of its workload, the most `pg_stat_statements` entries one call of the member makes, a session's
-first call with its stand-ups included: `{ kind: "bounded", queries, by }`, `by` the same entries by the user each runs
-as (`login`, the login's own; `role`, the role it enters; `owner`, the installation's, every function and trigger of
-grizzle's) and whether it runs at the top level, as `pg_stat_statements` keys them. A test that measures a call by
+and then each member of its workload, the most `pg_stat_statements` entries one call of the member makes, its
+stand-ups included, in two forms: `{ kind: "bounded", first, warm }`, `first` a session's first call's, which sends the
+session's reap window's read and its seal before its own transaction, and `warm` every later call's, which sends
+neither, the hot path. Each is `{ queries, by }`, `by` the same entries by the user each runs as (`login`, the login's
+own; `role`, the role it enters; `owner`, the installation's, every function and trigger of grizzle's) and whether it
+runs at the top level, as `pg_stat_statements` keys them. A test that measures a call by
 `pg_stat_statements` (track `all`, track_planning on), resetting it before the call, sets `pg_stat_statements.max` to
 its largest member's bound and loses no entry. The bound counts every statement the call sends, by the user it runs as,
 and every query PostgreSQL plans behind them, which `snapshot.json` records of the installation (`derived.planned`):

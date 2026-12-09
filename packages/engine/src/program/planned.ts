@@ -55,17 +55,21 @@ export interface Levels {
 	readonly nested: number
 }
 
+/** The entries one call can make at most (`queries`), and that many by the user each runs as and its level (`by`), as
+ * pg_stat_statements keys them. */
+export interface PlannedEntries {
+	readonly queries: number
+	readonly by: { readonly [U in PlannedUser]: Levels }
+}
+
 /**
- * The bound of one call's pg_stat_statements entries: `bounded`, the entries it can make at most (`queries`), and that
- * many by the user each runs as and its level (`by`), as pg_stat_statements keys them; or `declared`, where it reaches an
- * application's declared functions, by their printed names, whose bodies' queries grizzle cannot count.
+ * The bound of one call's pg_stat_statements entries: `bounded`, a session's first call's (`first`), which sends the
+ * session's reap window's read and its seal before its own transaction, and every later call's (`warm`), which sends
+ * neither, the hot path; or `declared`, where it reaches an application's declared functions, by their printed names,
+ * whose bodies' queries grizzle cannot count.
  */
 export type PlannedQueries =
-	| {
-			readonly kind: "bounded"
-			readonly queries: number
-			readonly by: { readonly [U in PlannedUser]: Levels }
-	  }
+	| { readonly kind: "bounded"; readonly first: PlannedEntries; readonly warm: PlannedEntries }
 	| { readonly kind: "declared"; readonly functions: NonEmptyReadonlyArray<string> }
 
 /**
@@ -81,19 +85,13 @@ export interface PlannedCall {
 	readonly reach: Reach
 }
 
-/**
- * The statements a call's frame sends at the top level as the login (see the header): its session's reap window's read
- * and its seal, at the session's first lease (the shell's wire/pool.ts firstRead), BEGIN, the fence, the prologue's
- * planning and ROLLBACK.
- */
-const loginFrame = [
-	"the reap window's read",
-	"the seal",
-	"BEGIN",
-	"the fence",
-	"the prologue's planning",
-	"ROLLBACK"
-] as const
+/** The statements a session's first call sends at the top level as the login before its own (see the header), at the
+ * session's first lease (the shell's wire/pool.ts firstRead): its reap window's read and its seal. */
+const sessionFrame = ["the reap window's read", "the seal"] as const
+
+/** The statements every call's frame sends at the top level as the login: BEGIN, the fence, the prologue's planning and
+ * ROLLBACK. */
+const loginFrame = ["BEGIN", "the fence", "the prologue's planning", "ROLLBACK"] as const
 
 /** The statements every call's frame sends at the top level as the role: the prologue's run and COMMIT. */
 const roleFrame = ["the prologue's run", "COMMIT"] as const
@@ -102,21 +100,24 @@ const roleFrame = ["the prologue's run", "COMMIT"] as const
  * that ends its flight. */
 const writeFrame = ["the diagnosis query", "the diagnosis's ROLLBACK"] as const
 
+/** Which call of a session a bound is of: its first, which leases it first, or any later one. */
+type CallOf = "first" | "warm"
+
 /**
- * The top-level entries a call's frame makes, one a statement it sends (see the header): as the login, `loginFrame`'s;
- * as the role, `roleFrame`'s, and a write's `writeFrame`'s and its SET CONSTRAINTS IMMEDIATE where it sends one.
+ * The top-level entries a call's frame makes, one a statement it sends (see the header): as the login, `loginFrame`'s
+ * and a session's first call's `sessionFrame`'s; as the role, `roleFrame`'s, and a write's `writeFrame`'s and its SET
+ * CONSTRAINTS IMMEDIATE where it sends one.
  */
 const frameEntries = (
-	frame: PlannedCall["frame"]
+	frame: PlannedCall["frame"],
+	of: CallOf
 ): { readonly login: number; readonly role: number } => {
+	const login = loginFrame.length + (of === "first" ? sessionFrame.length : 0)
 	switch (frame.kind) {
 		case "read":
-			return { login: loginFrame.length, role: roleFrame.length }
+			return { login, role: roleFrame.length }
 		case "write":
-			return {
-				login: loginFrame.length,
-				role: roleFrame.length + writeFrame.length + (frame.immediate ? 1 : 0)
-			}
+			return { login, role: roleFrame.length + writeFrame.length + (frame.immediate ? 1 : 0) }
 	}
 }
 
@@ -318,27 +319,33 @@ export interface PlannedSession {
 }
 
 /**
- * The bound of one call's entries (see the header) under the installation's planned queries `graph`, whose Db's own
- * statements are `session`, the call `call`: the seal's and the prologue's queries walked from their statements, as the
- * call's are, the seal's as the login, which sends it, the seal and the claims' entry each a definer's, the owner's.
+ * The entries of `call` as the session's call `of` makes them (see the header) under the installation's planned queries
+ * `graph`, whose Db's own statements are `session`: the seal's queries, walked from its statement as the login, which
+ * sends it, on a session's first call alone; the prologue's and the call's on every call, the seal and the claims'
+ * entry each a definer's, the owner's; or the declared functions it reaches (PlannedQueries `declared`).
  */
-export const plannedQueries = (
+const entriesOf = (
 	graph: PlannedGraph,
 	session: PlannedSession,
-	call: PlannedCall
-): PlannedQueries => {
+	call: PlannedCall,
+	of: CallOf
+):
+	| { readonly kind: "entries"; readonly entries: PlannedEntries }
+	| Extract<PlannedQueries, { readonly kind: "declared" }> => {
 	const walk = new Walk(graph)
-	const sealReach = plannedOf(new ReachOf().statement(session.seal).reach())
+	if (of === "first") {
+		const sealReach = plannedOf(new ReachOf().statement(session.seal).reach())
+		walk.reach(sealReach, "login", false, sealReach)
+	}
 	const prologueReach = plannedOf(new ReachOf().statement(session.prologue).reach())
-	const callReach = plannedOf(call.reach)
-	walk.reach(sealReach, "login", false, sealReach)
 	walk.reach(prologueReach, "role", false, prologueReach)
+	const callReach = plannedOf(call.reach)
 	walk.reach(callReach, "role", false, callReach)
 	const [first, ...rest] = [...walk.declared].toSorted(compareStrings)
 	if (first !== undefined) {
 		return { kind: "declared", functions: [first, ...rest] }
 	}
-	const frame = frameEntries(call.frame)
+	const frame = frameEntries(call.frame, of)
 	/** The entries of `user` at `level`: every query reached there, and the most new ones one RAISE reached there plans. */
 	const reached = (user: PlannedUser, level: "top" | "nested"): number => {
 		const entries = walk.entries[user][level]
@@ -359,8 +366,27 @@ export const plannedQueries = (
 		owner: { top: reached("owner", "top"), nested: reached("owner", "nested") }
 	}
 	return {
-		kind: "bounded",
-		queries: plannedUsers.reduce((sum, u) => sum + by[u].top + by[u].nested, 0),
-		by
+		kind: "entries",
+		entries: { queries: plannedUsers.reduce((sum, u) => sum + by[u].top + by[u].nested, 0), by }
 	}
+}
+
+/**
+ * The bound of one call's entries (see the header) under the installation's planned queries `graph`, whose Db's own
+ * statements are `session`, the call `call`: a session's first call's and every later call's (`entriesOf`).
+ */
+export const plannedQueries = (
+	graph: PlannedGraph,
+	session: PlannedSession,
+	call: PlannedCall
+): PlannedQueries => {
+	const first = entriesOf(graph, session, call, "first")
+	if (first.kind === "declared") {
+		return first
+	}
+	const warm = entriesOf(graph, session, call, "warm")
+	if (warm.kind === "declared") {
+		return warm
+	}
+	return { kind: "bounded", first: first.entries, warm: warm.entries }
 }

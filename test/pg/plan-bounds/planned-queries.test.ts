@@ -2,7 +2,8 @@ import { assert } from "@bjornpagen/testing/assert"
 /**
  * Planned queries per action bounded by the compile: one call of a program makes at most as many pg_stat_statements
  * entries as plannedQueriesOf states for its member (adapter/public/compile.ts, engine plan/planned.ts), at each user it
- * runs as and each level, a session's first call, its stand-ups among it, included. A test that measures a call by
+ * runs as and each level, its stand-ups among it, included: a session's first call by the first form, its reap window's
+ * read and its seal among it, and a later call on the same session by the warm form, the hot path's budget. A test that measures a call by
  * pg_stat_statements, resetting it before the call, sizes pg_stat_statements.max by the bound and loses no entry: qti-pie's
  * work budget bounded it by lexing its migrations' PL/pgSQL, 411,162 entries over its result composition, about 200 MB
  * of shared memory, nearly all an over-count.
@@ -15,7 +16,8 @@ import { assert } from "@bjornpagen/testing/assert"
  * send, a ROLLBACK and a refusal's diagnosis; and by queries PostgreSQL jumbles alike that the graph names apart.
  *
  * Each case: a drawn schema and workload (planned-queries.fixtures.ts), installed as generate drafts and serves it, each
- * call on a brand-new backend after pg_stat_statements_reset of the case's database: reads, a lawful insert of every
+ * call on a brand-new backend, then again on the same session, each after pg_stat_statements_reset of the case's
+ * database: reads, a lawful insert of every
  * member, an insert a rule over a query refuses where one holds, and a put and a delete of each mutable member.
  *
  * Oracle: PostgreSQL's pg_stat_statements, track all and track_planning on, every entry of the case's database a call
@@ -32,7 +34,8 @@ import {
 } from "#test/pg/plan-bounds/planned-queries.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
-/** One call makes no more pg_stat_statements entries, at any user and level, than its member's planned bound. */
+/** One call makes no more pg_stat_statements entries, at any user and level, than its member's planned bound: a
+ * session's first call its first form's, a later call on the same session its warm form's, the hot path's budget. */
 export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exhaust(
 	finite(planGen),
 	{
@@ -59,18 +62,23 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 									bound.kind === "bounded",
 									`${call.program} is bounded: ${Formatter.format(bound)}`
 								)
-								const made = Arr.reduce([...call.entries.values()], 0, (sum, n) => sum + n)
-								assert.ok(
-									made <= bound.queries,
-									`${call.program} made ${String(made)} entries past its bound ${String(bound.queries)}: ${Arr.join(call.texts, "; ")}`
-								)
-								for (const user of ["login", "role", "owner"] as const) {
-									for (const level of ["top", "nested"] as const) {
-										const at = call.entries.get(`${user} ${level}`) ?? 0
-										assert.ok(
-											at <= bound.by[user][level],
-											`${call.program} made ${String(at)} entries as the ${user} at the ${level} level, past its bound ${String(bound.by[user][level])}: ${Arr.join(call.texts, "; ")}`
-										)
+								for (const [made, entries, form] of [
+									[call.first, bound.first, "a session's first call"],
+									[call.warm, bound.warm, "a warm call"]
+								] as const) {
+									const total = Arr.reduce([...made.entries.values()], 0, (sum, n) => sum + n)
+									assert.ok(
+										total <= entries.queries,
+										`${call.program}, ${form}, made ${String(total)} entries past its bound ${String(entries.queries)}: ${Arr.join(made.texts, "; ")}`
+									)
+									for (const user of ["login", "role", "owner"] as const) {
+										for (const level of ["top", "nested"] as const) {
+											const at = made.entries.get(`${user} ${level}`) ?? 0
+											assert.ok(
+												at <= entries.by[user][level],
+												`${call.program}, ${form}, made ${String(at)} entries as the ${user} at the ${level} level, past its bound ${String(entries.by[user][level])}: ${Arr.join(made.texts, "; ")}`
+											)
+										}
 									}
 								}
 							}
@@ -95,9 +103,16 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			},
 			{
 				file: "packages/engine/src/program/planned.ts",
-				original: '\twalk.reach(sealReach, "login", false, sealReach)\n',
+				original: '\t\twalk.reach(sealReach, "login", false, sealReach)\n',
 				replacement: "",
-				why: "The seal's body plans nothing: its read of the backend's start, its INSERT of the session's row and its test of the secret are three entries as the installation's owner, past the bound."
+				why: "The seal's body plans nothing: its read of the backend's start, its INSERT of the session's row and its test of the secret are three entries as the installation's owner, past a session's first call's bound."
+			},
+			{
+				file: "packages/engine/src/program/planned.ts",
+				original: '\twalk.reach(prologueReach, "role", false, prologueReach)\n',
+				replacement:
+					'\tif (of === "first") {\n\t\twalk.reach(prologueReach, "role", false, prologueReach)\n\t}\n',
+				why: "A warm call's prologue plans nothing: the claims entry's check of the session's secret and its setting of the claims, which every transaction runs, are two entries as the installation's owner past the warm bound, the hot path's budget."
 			}
 		]
 	}

@@ -34,7 +34,8 @@ export type PlannedLogin = ReadonlyMap<string, ReadonlyMap<string, PlannedQuerie
 const statementOf = (compiled: CompiledTemplate): SqlStatement =>
 	compiled.template.run.statement.ast
 
-/** The greater of two bounds: a declared function's on either side, every such function of both, is no bound. */
+/** The greater of two bounds, each form's apart (PlannedQueries `first`, `warm`): a declared function's on either side, every
+ * such function of both, is no bound. */
 const greater = (a: PlannedQueries, b: PlannedQueries): PlannedQueries => {
 	if (a.kind === "declared") {
 		return b.kind === "declared"
@@ -50,7 +51,11 @@ const greater = (a: PlannedQueries, b: PlannedQueries): PlannedQueries => {
 	if (b.kind === "declared") {
 		return b
 	}
-	return a.queries >= b.queries ? a : b
+	return {
+		kind: "bounded",
+		first: a.first.queries >= b.first.queries ? a.first : b.first,
+		warm: a.warm.queries >= b.warm.queries ? a.warm : b.warm
+	}
 }
 
 /**
