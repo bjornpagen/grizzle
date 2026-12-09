@@ -369,13 +369,13 @@ export const typmodValidationAdmitsAPositiveRangeWidthOfTheEndpointsBaseTypeAndR
 					const given = arity === 2 ? width : undefined
 					if (given === undefined) {
 						c.note("admitted")
-						assert.equal(rangeOf(scalarOf(rangeDescriptor(endpoint, given)))?.width, undefined)
+						assert.equal(rangeOf(scalarOf(rangeDescriptor(endpoint, given)))?.range.width, undefined)
 					} else if (
 						(typeof given === "number" || typeof given === "bigint") &&
 						admits[carrier](given)
 					) {
 						c.note("admitted")
-						assert.equal(rangeOf(scalarOf(rangeDescriptor(endpoint, given)))?.width, BigInt(given))
+						assert.equal(rangeOf(scalarOf(rangeDescriptor(endpoint, given)))?.range.width, BigInt(given))
 					} else {
 						c.note("refused")
 						throwsRefused(() => rangeDescriptor(endpoint, given), "MalformedDescription")
@@ -429,7 +429,7 @@ export const rangeEndpointEligibilityAdmitsIntegerBigintAndDomainsOverThemAsInt4
 					width: undefined
 				})
 				assert.ok(capsOf(scalarOf(endpoint)).includes("rangeEndpoint"), "an endpoint")
-				const domainTyped = defined(rangeOf(scalarOf(s)), "the range").endpoint.domain
+				const domainTyped = defined(rangeOf(scalarOf(s)), "the range").range.endpoint.domain
 				assert.equal(domainTyped?.name, scalarOf(endpoint).domain?.name)
 			}),
 		oracle: {

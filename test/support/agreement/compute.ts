@@ -3116,7 +3116,7 @@ const paramTypeText = (t: ScalarType, uses: Set<Imported>): string => {
 const hostApart = (t: ScalarType): boolean => {
 	const range = rangeOf(t)
 	if (range !== undefined) {
-		return hostApart(range.endpoint)
+		return hostApart(range.range.endpoint)
 	}
 	return t.domain !== undefined && t.domain.name !== "natural"
 }

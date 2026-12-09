@@ -19,7 +19,7 @@ import {
 } from "#compiler/allen/mask.ts"
 import type { NodeId, ParamId } from "#compiler/core/ids.ts"
 import type { DefinedOp, ExprSpec, RangeOpCode, ScalarExpr } from "#compiler/ir/expr.ts"
-import { type ScalarType, type RangeCarrier, rangeCarrierOf } from "#compiler/ir/scalar.ts"
+import { type ScalarType, type RangeCarrier, rangeOf } from "#compiler/ir/scalar.ts"
 import {
 	connectiveOps,
 	definedRangeOp,
@@ -172,8 +172,10 @@ export class AllenReading {
 	readonly #pairs = new Map<ScalarExpr, PairPredicate | undefined>()
 
 	#range(e: ScalarExpr): Range | undefined {
-		const carrier = rangeCarrierOf(e.type)
-		return carrier === undefined ? undefined : { expr: e, operand: operandOf(e), carrier }
+		const range = rangeOf(e.type)
+		return range === undefined
+			? undefined
+			: { expr: e, operand: operandOf(e), carrier: range.carrier }
 	}
 
 	/** The range and endpoint `Range.lower(s)` or `Range.upper(s)` reads, or undefined for any other expression. */

@@ -15,6 +15,7 @@ import {
 	type Carrier,
 	type IntegerCarrier,
 	type NumericBound,
+	type RangeEndpointCarrier,
 	numericBoundOf,
 	type ScalarType
 } from "#compiler/ir/scalar.ts"
@@ -32,7 +33,6 @@ import { admitCidr, admitInet } from "#compiler/scalar/values/net.ts"
 import {
 	makeRange,
 	type RangeValue,
-	type RangeEndpointCarrier,
 	type RangeEndpointHost
 } from "#compiler/scalar/values/range.ts"
 import { recordAttributes } from "#compiler/scalar/values/record.ts"

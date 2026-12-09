@@ -15,7 +15,7 @@ import {
 } from "#compiler/ir/expr.ts"
 import type { LawField, TheoryTable } from "#compiler/ir/law.ts"
 import { fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
-import { baseOf, type ScalarType, rangeCarrierOf } from "#compiler/ir/scalar.ts"
+import { baseOf, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import {
 	lowerLiteral,
 	lowerScalar,
@@ -373,7 +373,7 @@ const isConstantBetween = (
 		nativeOp(expr.op)?.fn === "between" &&
 		x !== undefined &&
 		readsNoRow(x, constants) &&
-		!all.some((t) => rangeCarrierOf(t) !== undefined || t.carrier === "vector")
+		!all.some((t) => rangeOf(t) !== undefined || t.carrier === "vector")
 	)
 }
 

@@ -5260,7 +5260,7 @@ class Typing<R extends Refs> {
 		if (info === undefined) {
 			return stop("MalformedDescription", at, `a range term, not ${typeLabel(s.nominal)}`)
 		}
-		return { typed: s, range: info.endpoint }
+		return { typed: s, range: info.range.endpoint }
 	}
 
 	/** width(s) = upper(s) - lower(s), the exact difference of its endpoints, which never overflows. */

@@ -7,7 +7,7 @@ import { identity } from "#compiler/core/identity.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import { flight } from "#compiler/lower/conservative/types.ts"
 import { ALLEN } from "#compiler/public/allen.ts"
-import { domain, range, int4, int8 } from "#compiler/public/fields.ts"
+import { domain, instant, range, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
@@ -78,6 +78,48 @@ export const pointInDescription = (pointType: Endpoint, endpoint: Endpoint): Que
 							name: "window",
 							type: { kind: "range", endpoint: { kind: "pg", type: endpoint }, width: undefined }
 						}
+					}
+				],
+				head: { i: { kind: "var", var: "i" } },
+				interiors: [],
+				attach: []
+			}
+		]
+	})
+
+const Stamp = relation("Stamp", { id: int4, n: int8, at: instant }, ["id", "at"])
+
+export const Stamps = schema("Stamps", [Stamp], [])
+
+/**
+ * The fields of Stamp a pointIn reads as its point opposite a range literal: n, an int8, a range endpoint, and at, an
+ * instant, which is the database's alone and no range's endpoint.
+ */
+export const stampPoints = ["n", "at"] as const
+
+type StampPoint = (typeof stampPoints)[number]
+
+/** A query over Stamp whose one predicate is pointIn of its field `point` and the range literal [1, 5). */
+export const literalPointInDescription = (point: StampPoint): QueryDesc =>
+	decodedQuery({
+		kind: "rules",
+		arms: [
+			{
+				vars: [
+					{ id: "i", origin: { relation: "Stamp", field: "id" } },
+					{ id: "p", origin: { relation: "Stamp", field: point } }
+				],
+				matches: [
+					{
+						source: { kind: "relation", name: "Stamp" },
+						bindings: { id: { kind: "var", var: "i" }, [point]: { kind: "var", var: "p" } }
+					}
+				],
+				where: [
+					{
+						kind: "pointIn",
+						point: { kind: "var", var: "p" },
+						range: { kind: "literal", value: { range: { start: 1n, end: 5n } } }
 					}
 				],
 				head: { i: { kind: "var", var: "i" } },

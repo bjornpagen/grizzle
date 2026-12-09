@@ -20,7 +20,7 @@ import {
 	baseTypeRef as physicalBaseType,
 	type PhysicalNames
 } from "#compiler/ir/physical.ts"
-import { baseOf, rosterOf, type ScalarType, rangeCarrierOf } from "#compiler/ir/scalar.ts"
+import { baseOf, rosterOf, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import {
 	type Env,
 	type LowerContext,
@@ -253,7 +253,7 @@ export const lowerScalar = (expr: ScalarExpr, site: ScalarSite): Expr => {
 				return zoneCall(site, expr, zoned.fn, args)
 			}
 			const operandTypes = [expr.type, ...expr.args.map((a) => a.type)]
-			if (operandTypes.some((t) => rangeCarrierOf(t) !== undefined)) {
+			if (operandTypes.some((t) => rangeOf(t) !== undefined)) {
 				return lowerRangeOp(expr, args, site.at(expr), site.names.library)
 			}
 			if (operandTypes.some((t) => t.carrier === "vector")) {

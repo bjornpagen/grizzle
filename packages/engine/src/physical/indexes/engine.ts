@@ -48,7 +48,7 @@ import {
 	type IndexRequest,
 	type PhysicalReason
 } from "#compiler/ir/products.ts"
-import { baseOf, fewValued, type ScalarType, rangeCarrierOf } from "#compiler/ir/scalar.ts"
+import { baseOf, fewValued, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import type { BuiltTarget, InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import type { KeyIndex } from "#compiler/physical/ddl/tables.ts"
@@ -124,7 +124,7 @@ import { suffixKeyOf } from "#compiler/sql/suffix.ts"
 import { installationTypes } from "#compiler/sql/type-schemas.ts"
 
 const holdsOf = (type: ScalarType): Holds =>
-	rangeCarrierOf(type) !== undefined ? "range" : fewValued[baseOf(type).carrier] ? "few" : "many"
+	rangeOf(type) !== undefined ? "range" : fewValued[baseOf(type).carrier] ? "few" : "many"
 
 /** The name of an index another object installs: a key's or an enforcement index's constraint, or a keyed table's
  * primary key (physical/ddl/context.ts KeyedTable). */

@@ -143,7 +143,7 @@ const fieldDescFor = (t: ScalarType): FieldDesc => {
 			facts: domain.facts
 		}
 	}
-	const s = rangeOf(t)
+	const s = rangeOf(t)?.range
 	if (s?.endpoint.domain !== undefined) {
 		return { kind: "range", endpoint: fieldDescFor(s.endpoint), width: s.width }
 	}
@@ -458,7 +458,7 @@ export const describes = (t: ScalarType, desc: FieldDesc, env: ScalarEnv, at: st
 			assert.deepEqual("configuration" in t ? t.configuration : "none", desc.configuration, at)
 			return
 		case "range": {
-			const s = defined(rangeOf(t), at)
+			const s = defined(rangeOf(t), at).range
 			assert.equal(s.width, desc.width, at)
 			describes(s.endpoint, desc.endpoint, env, `${at} endpoint`)
 			return

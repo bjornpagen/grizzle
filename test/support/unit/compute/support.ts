@@ -1,3 +1,4 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr, Record as Rec } from "effect"
@@ -25,6 +26,7 @@ import type { Fact } from "#compiler/ir/proof.ts"
 import {
 	baseOf,
 	type Carrier,
+	rangeOf,
 	Roster,
 	rosterOf,
 	type RosterOrder,
@@ -170,7 +172,7 @@ const columnOf = (desc: FieldDesc): Column<unknown> => {
 		case "search":
 			return plainColumns.text
 		case "range":
-			return rangeColumn(columnOf(desc.endpoint))
+			return rangeColumn(defined(rangeOf(scalarOfDesc(desc)), "a range field's range").carrier)
 		case "domain":
 			return columnOf(desc.base)
 		case "variant":

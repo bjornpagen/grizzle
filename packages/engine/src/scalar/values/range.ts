@@ -2,6 +2,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { ValueFault } from "#compiler/core/errors.ts"
 import { int4Max, int4Min, int8Max, int8Min } from "#compiler/core/integers.ts"
 import { type CalendarDate, dayNumber, toCalendarDate } from "#compiler/ir/date.ts"
+import type { RangeEndpointCarrier } from "#compiler/ir/scalar.ts"
 
 /**
  * The RangeValue carrier of range(endpoint).
@@ -30,9 +31,6 @@ export const isRangeOf =
 		"end" in value &&
 		is(value.start) &&
 		is(value.end)
-
-/** The range representation of the endpoint type. */
-export type RangeEndpointCarrier = "int4" | "int8" | "date"
 
 /**
  * The host type of each endpoint representation: a JavaScript integer for int4range, a bigint for int8range, a
@@ -72,9 +70,14 @@ const endpointChecks: {
 	}
 }
 
-/** An endpoint's units from the type's origin: an integer itself, a date its day number. */
-const units = (value: number | bigint | CalendarDate): bigint =>
-	typeof value === "string" ? BigInt(dayNumber(value)) : BigInt(value)
+/** Each endpoint's units from its type's origin, by its carrier: an integer itself, a date its day number. */
+const endpointUnits: {
+	readonly [P in RangeEndpointCarrier]: (value: RangeEndpointHost[P]) => bigint
+} = {
+	int4: BigInt,
+	int8: (value) => value,
+	date: (value) => BigInt(dayNumber(value))
+}
 
 const checkEndpoint = <P extends RangeEndpointCarrier>(
 	endpoint: P,
@@ -115,6 +118,7 @@ export const admitRange = <P extends RangeEndpointCarrier>(
 	if (width === undefined || !range.ok) {
 		return range
 	}
+	const units: (value: RangeEndpointHost[P]) => bigint = endpointUnits[endpoint]
 	return units(range.value.end) - units(range.value.start) === width
 		? range
 		: Result.err("rangeWidth")

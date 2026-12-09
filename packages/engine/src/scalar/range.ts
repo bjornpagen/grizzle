@@ -1,10 +1,9 @@
 import { orThrow } from "#compiler/core/canonical.ts"
 import { type Column, convertColumn } from "#compiler/core/decoder.ts"
-import { malformedDescription, unsupported } from "#compiler/core/errors.ts"
+import { malformedDescription } from "#compiler/core/errors.ts"
 import { int4Max, int8Max } from "#compiler/core/integers.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { dayNumber, lastCalendarDate } from "#compiler/ir/date.ts"
-import { isInstantType } from "#compiler/ir/instant.ts"
 import type { RangeCarrier } from "#compiler/ir/scalar.ts"
 import {
 	carrierSql,
@@ -51,25 +50,9 @@ const widthOf = <W>(carrier: RangeCarrier, width: W): W & (number | bigint) => {
 	}
 }
 
-/** The range carrier over each endpoint carrier. */
-const rangeOver = { int4: "range4", int8: "range8", date: "rangeDate" } as const
-
-/**
- * A range's column over its endpoint's, for a range term whose start a caller passes (query/build/terms.ts r.range):
- * an admitted endpoint is an integer or a date, whose column is its conversion.
- */
-export const rangeColumn = <A>(endpoint: Column<A>): Column<RangeValue<A>> => {
-	if (endpoint.kind === "convert") {
-		const carrier = endpoint.conversion.carrier
-		if (carrier === "int4" || carrier === "int8" || carrier === "date") {
-			return convertColumn({ carrier: rangeOver[carrier] })
-		}
-	}
-	throw malformedDescription(
-		captureLoc("range endpoint", []),
-		"a range endpoint over an int4 or int8 field, whose column converts its text"
-	)
-}
+/** A range's column of the carrier its range term's admission gave (query/build/terms.ts r.range). */
+export const rangeColumn = <A>(carrier: RangeCarrier): Column<RangeValue<A>> =>
+	convertColumn({ carrier })
 
 /**
  * range(endpoint, width?): a bounded half-open extent over an integer or a date endpoint.
@@ -105,18 +88,9 @@ export const rangeField = <A, W>(
 	}
 	const described = describeFieldOrThrow(endpoint, SourceLoc("range endpoint", []))
 	const loc = captureLoc(`range(${described.sql})`, [])
-	/** Whether the endpoint is an instant, which no caller states: it decides first, whatever width accompanies it, as
-	 * a smallint or money endpoint does by its capability. */
-	const instantEnd = isInstantType(described.scalar)
-	if (instantEnd) {
-		throw unsupported(
-			loc,
-			"rangeEndpoint: an instant is the database's alone, stamped by an insert or read from a stored row, and a range's ends are values a caller states; ranges are over integer, bigint and domains over them"
-		)
-	}
 	const { carrier } = orThrow(rangeType(described.scalar, undefined, loc))
 	const given = width === undefined ? undefined : widthOf(carrier, width)
-	const column = convertColumn<RangeValue<A>>({ carrier })
+	const column = rangeColumn<A>(carrier)
 	return defineField(
 		{},
 		carrierSql[carrier],

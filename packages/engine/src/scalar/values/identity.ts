@@ -16,6 +16,8 @@ import {
 	integerTypmodOf,
 	isNonIdentity,
 	type NonIdentityCarrier,
+	type RangeCarrier,
+	rangeEndpointCarriers,
 	type ScalarType
 } from "#compiler/ir/scalar.ts"
 import { statedRoster } from "#compiler/scalar/values/bits.ts"
@@ -131,7 +133,7 @@ export type CarrierSpec =
 	  }
 	| { readonly carrier: "bits"; readonly roster: RosterCodec }
 	| { readonly carrier: "vector"; readonly dimensions: number }
-	| { readonly carrier: "range4" | "range8" | "rangeDate"; readonly width: bigint | undefined }
+	| { readonly carrier: RangeCarrier; readonly width: bigint | undefined }
 	| {
 			readonly carrier: "variant"
 			/** The tag's roster's codes: a value is written by its tag's code, as a closed id is. */
@@ -464,9 +466,9 @@ const coercions: Admitters = {
 	sha256: (value) => Result.map(toSha256(value), (digest) => Uint8Array.from(digest)),
 	code: (value, spec) => admitSubsetHandle(value, spec.roster, spec.only),
 	bits: (value, spec) => admitHandles(value, spec.roster),
-	range4: (value, spec) => admitRange("int4", value, spec.width),
-	range8: (value, spec) => admitRange("int8", value, spec.width),
-	rangeDate: (value, spec) => admitRange("date", value, spec.width),
+	range4: (value, spec) => admitRange(rangeEndpointCarriers.range4, value, spec.width),
+	range8: (value, spec) => admitRange(rangeEndpointCarriers.range8, value, spec.width),
+	rangeDate: (value, spec) => admitRange(rangeEndpointCarriers.rangeDate, value, spec.width),
 	vector: (value, spec) => admitVector(value, spec.dimensions),
 	tsvector: (value) => parseSearchDocument(value),
 	exactInteger: (value, spec) => integerAt(value, spec.typmod),

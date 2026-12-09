@@ -471,7 +471,7 @@ const domainInfo = (installation: Installation, domain: string): Option.Option<D
 		(c): Option.Option<DomainInfo> =>
 			Option.orElse(domainAlong(c.type, domain), () => {
 				const range = rangeOf(c.type)
-				return range === undefined ? Option.none() : domainAlong(range.endpoint, domain)
+				return range === undefined ? Option.none() : domainAlong(range.range.endpoint, domain)
 			})
 	)
 

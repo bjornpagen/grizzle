@@ -82,11 +82,12 @@ import {
 	type VectorTypmod,
 	capabilities,
 	carriers,
-	isDateType,
 	isExactValue,
 	isNumericValue,
 	isRangeCarrier,
-	rangeCarriers
+	rangeCarriers,
+	rangeEndpointCarriers,
+	isRangeEndpointType
 } from "#compiler/ir/scalar.ts"
 import { type TextSearchConfiguration, textSearchConfigurations } from "#compiler/ir/search.ts"
 import * as S from "#compiler/ir/shape.ts"
@@ -438,11 +439,8 @@ const narrowDomain = (t: WireScalarType, domain: WireDomain): ScalarType | strin
 
 const narrowRange = (carrier: RangeCarrier, range: WireRange): RangeInfo | string => {
 	const { endpoint, width } = range
-	const want = carrier === "range4" ? "int4" : carrier === "range8" ? "int8" : "date"
-	if (endpoint.carrier !== want) {
-		return `a ${carrier} range has a ${want} endpoint`
-	}
-	if (endpoint.carrier !== "int4" && endpoint.carrier !== "int8" && !isDateType(endpoint)) {
+	const want = rangeEndpointCarriers[carrier]
+	if (endpoint.carrier !== want || !isRangeEndpointType(endpoint)) {
 		return `a ${carrier} range has a ${want} endpoint`
 	}
 	if (width === undefined) {

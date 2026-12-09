@@ -46,7 +46,7 @@ import {
 	equalityIsIdentity,
 	rosterOf,
 	type ScalarType,
-	rangeCarrierOf,
+	rangeOf,
 	subsumes
 } from "#compiler/ir/scalar.ts"
 import { type LowerEnv, lowerTerm } from "#compiler/scalar/compute/lower.ts"
@@ -338,10 +338,7 @@ class Translation {
 
 	/** r.allen(left, mask, right): the mask's IR spelling (check/allen.ts allenExpr), as the checker writes it. */
 	allen(atom: AllenAtom, left: ScalarExpr, right: ScalarExpr): ScalarExpr {
-		const carrier = defined(
-			rangeCarrierOf(atom.left.field.type),
-			"an Allen operand's range carrier"
-		)
+		const { carrier } = defined(rangeOf(atom.left.field.type), "an Allen operand's range")
 		return allenExpr(atom.mask, left, right, carrier, boolType, (spec) => this.b.expr(spec))
 	}
 
@@ -792,7 +789,7 @@ class Translation {
 				this.predicate(
 					definedRangeOp(
 						"range_contains_elem",
-						defined(rangeCarrierOf(declOf(p.range.id).type), "a pointIn range's carrier")
+						defined(rangeOf(declOf(p.range.id).type), "a pointIn range").carrier
 					),
 					[left(p.range), left(p.point)]
 				)

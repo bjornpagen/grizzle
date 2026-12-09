@@ -1,7 +1,14 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Heading, NodeOf, ProducerNode } from "#compiler/ir/rel.ts"
-import { baseOf, isRangeCarrier, type RangeCarrier } from "#compiler/ir/scalar.ts"
+import {
+	baseOf,
+	isRangeCarrier,
+	isRangeEndpointCarrier,
+	nativeNames,
+	type RangeCarrier,
+	rangeCarrierOver
+} from "#compiler/ir/scalar.ts"
 import {
 	columnIn,
 	type ColumnMap,
@@ -130,16 +137,10 @@ export const rangeArguments = (
 	return { args: [left, right], carrier }
 }
 
-/** The range constructor over each endpoint carrier, with its default bounds, start included and end excluded. */
-const rangeConstructors = {
-	int4: "int4range",
-	int8: "int8range",
-	date: "daterange"
-} as const satisfies Readonly<Record<string, BuiltinFunctionName>>
-
 /**
  * A range from its ends' arguments lowered where `scope` is in scope, two endpoints of one carrier, and the range
- * constructor of that carrier, or MalformedDescription: the checker builds both as endpoints of one range type.
+ * constructor of that carrier, the range type's own name with its default bounds, start included and end excluded, or
+ * MalformedDescription: the checker builds both as endpoints of one range type.
  */
 export const endpointArguments = (
 	cx: LowerContext,
@@ -148,11 +149,11 @@ export const endpointArguments = (
 	at: string
 ): {
 	readonly args: readonly [Expr, Expr]
-	readonly constructor: (typeof rangeConstructors)[keyof typeof rangeConstructors]
+	readonly constructor: BuiltinFunctionName
 } => {
 	const [a, b] = node.args
 	const carrier = baseOf(a.type).carrier
-	if (carrier !== "int4" && carrier !== "int8" && carrier !== "date") {
+	if (!isRangeEndpointCarrier(carrier)) {
 		return refuseStep(
 			"MalformedDescription",
 			at,
@@ -164,7 +165,7 @@ export const endpointArguments = (
 	}
 	return {
 		args: [lowerExpr(cx, a, scope), lowerExpr(cx, b, scope)],
-		constructor: rangeConstructors[carrier]
+		constructor: nativeNames[rangeCarrierOver[carrier]]
 	}
 }
 

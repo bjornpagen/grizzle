@@ -1,13 +1,19 @@
 import { allenMaskMax } from "#compiler/core/allen.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
-import { type CellConversion, constantColumn } from "#compiler/core/decoder.ts"
+import { type CellConversion, type Column, constantColumn } from "#compiler/core/decoder.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { type Built, builtMark } from "#compiler/core/phantom.ts"
 import { isList } from "#compiler/core/record.ts"
 import { type CompareOp, connectiveExpr, type LiteralDesc } from "#compiler/ir/desc.ts"
-import { isInstantType } from "#compiler/ir/instant.ts"
 import type { OpenExpr, OpenHead } from "#compiler/ir/open.ts"
-import { type ScalarType, rangeCarrierOf, rangeOf, typeLabel } from "#compiler/ir/scalar.ts"
+import {
+	isRangeEndpointCarrier,
+	type RangeCarrier,
+	rangeCarrierOver,
+	rangeOf,
+	type ScalarType,
+	typeLabel
+} from "#compiler/ir/scalar.ts"
 import { type AggregateName, aggregateOverload } from "#compiler/scalar/aggregate.ts"
 import {
 	booleanLiteralRefusal,
@@ -383,7 +389,7 @@ export const or = connective("or")
 
 const rangeTerm = (value: unknown, label: string): RecordedTerm => {
 	const t = firstTerm(value, label)
-	if (t.typing.kind === "typed" && rangeCarrierOf(t.typing.type) === undefined) {
+	if (t.typing.kind === "typed" && rangeOf(t.typing.type) === undefined) {
 		throw malformed(
 			label,
 			"a range term: range(int4), range(int8) or a range over a domain on them"
@@ -399,7 +405,7 @@ const rangeOperand = (value: unknown, anchor: Typing, label: string): OpenExpr =
 		throw malformed(label, "a range term or a range parameter, r.param(name, range(...))")
 	}
 	if (other.typing.kind === "typed") {
-		if (rangeCarrierOf(other.typing.type) === undefined) {
+		if (rangeOf(other.typing.type) === undefined) {
 			throw malformed(label, "a range term")
 		}
 		if (anchor.kind === "typed" && !compatible(other.typing.type, anchor.type)) {
@@ -440,7 +446,7 @@ export const pointIn = (point: unknown, range: unknown): PredicateValue => {
 		if (info === undefined) {
 			throw malformed("r.pointIn", "a range term")
 		}
-		if (p.typing.kind === "typed" && !compatible(p.typing.type, info.endpoint)) {
+		if (p.typing.kind === "typed" && !compatible(p.typing.type, info.range.endpoint)) {
 			throw malformed("r.pointIn", "a point of the range's endpoint type")
 		}
 	}
@@ -501,6 +507,28 @@ export const pack = <T, S extends SqlTag>(
 }
 
 /**
+ * The range a start term's type is the endpoint of, admitted by the one door of range endpoints (scalar/registry.ts
+ * rangeType), and its carrier; a start the builder carries untyped is typed by the checker, its range's carrier the one
+ * over its column's endpoint carrier (ir/scalar.ts rangeCarrierOver).
+ */
+const rangeTyping = <A>(
+	start: RecordedTerm,
+	column: Column<A>
+): { readonly typing: Typing; readonly carrier: RangeCarrier } => {
+	if (start.typing.kind === "typed") {
+		const ranged = orThrow(rangeType(start.typing.type, undefined, captureLoc("r.range", [])))
+		return { typing: typed(ranged), carrier: ranged.carrier }
+	}
+	if (column.kind !== "convert" || !isRangeEndpointCarrier(column.conversion.carrier)) {
+		throw malformed(
+			"r.range",
+			"a start of a range endpoint's type, int4, int8, date or a domain over one"
+		)
+	}
+	return { typing: untyped, carrier: rangeCarrierOver[column.conversion.carrier] }
+}
+
+/**
  * r.range(start, end): the range from a start to an end, zero or one fact per binding (lower/conservative/producers/ends.ts),
  * its ranges over the start's type, delivered by the start's column read as a range's endpoints (scalar/range.ts
  * rangeColumn). The start is a term of a range endpoint's type, integer, bigint, date or a domain over one, an instant
@@ -519,24 +547,12 @@ export const rangeFromEnds = <T, S extends SqlTag>(
 			"an end term of the start's type: a variable, a parameter, a scalar term or a typed constant, Type.literal(E, x)"
 		)
 	}
-	const typing = ((): Typing => {
-		if (s.typing.kind !== "typed") {
-			return untyped
-		}
-		const ranged = rangeType(s.typing.type, undefined, captureLoc("r.range", []))
-		if (!ranged.ok || isInstantType(s.typing.type)) {
-			throw malformed(
-				"r.range",
-				`a start of a range endpoint's type, int4, int8, date or a domain over one, not ${typeLabel(s.typing.type)}`
-			)
-		}
-		return typed(ranged.value)
-	})()
+	const { typing, carrier } = rangeTyping(s, start.column)
 	return registerHead(
 		Object.freeze({
 			...builtMark,
 			produces: "range",
-			column: rangeColumn(start.column),
+			column: rangeColumn<T>(carrier),
 			sql: "range"
 		}),
 		{ kind: "producer", fn: "range", args: [s.expr, e] },

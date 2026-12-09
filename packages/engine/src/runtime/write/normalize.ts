@@ -589,7 +589,7 @@ const checkedFacts = (
 					field: check.range.field,
 					spec: {
 						carrier: check.range.type.carrier,
-						width: defined(rangeOf(check.range.type), "a range field's range").width
+						width: defined(rangeOf(check.range.type), "a range field's range").range.width
 					}
 				}
 				return {

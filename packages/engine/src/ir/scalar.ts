@@ -149,6 +149,26 @@ export const rangeCarriers = [
 ] as const satisfies ReadonlyArray<Carrier>
 
 /**
+ * The carrier of each range carrier's endpoints, the one table every reading between a range and its endpoint derives
+ * from: range4, int4range, over int4; range8, int8range, over int8; rangeDate, daterange, over date.
+ */
+export const rangeEndpointCarriers = {
+	range4: "int4",
+	range8: "int8",
+	rangeDate: "date"
+} as const satisfies { readonly [C in RangeCarrier]: Carrier }
+
+/** The carrier of a range's endpoints: int4, int8 or date. */
+export type RangeEndpointCarrier = (typeof rangeEndpointCarriers)[RangeCarrier]
+
+/** The range carrier over each endpoint carrier, rangeEndpointCarriers read the other way. */
+export const rangeCarrierOver = {
+	int4: "range4",
+	int8: "range8",
+	date: "rangeDate"
+} as const satisfies { readonly [C in RangeCarrier as (typeof rangeEndpointCarriers)[C]]: C }
+
+/**
  * The operation capability vocabulary: storage, equality, ordering, hashing used for bucketing, an equality that fixes
  * an order (`mergeableEquality`: its `=` is mergejoinable, pg_operator.oprcanmerge, so PostgreSQL holds a column it binds
  * in an equivalence class and drops the column from every order past it, pathkeys.c pathkey_is_redundant), the
@@ -719,7 +739,8 @@ interface DigestType {
 	readonly domain: undefined
 }
 
-interface RangeType {
+/** A range's descriptor: its carrier and its range, its endpoint and its fixed width when it has one. */
+export interface PlainRange {
 	readonly carrier: RangeCarrier
 	readonly caps: CapabilitySet
 	readonly domain: undefined
@@ -836,7 +857,7 @@ export type PlainType =
 	| DigestType
 	| CodeType
 	| BitsType
-	| RangeType
+	| PlainRange
 	| VectorType
 	| SearchType
 	| ExactType
@@ -893,9 +914,6 @@ export type DeclaredType =
 
 /** A date: a calendar day, or a domain over one, as a range's endpoint, a closed id's payload or a field. */
 export type DateType = (BareType & { readonly carrier: "date" }) | DomainType<"date">
-
-/** Whether a type is a date's, a date itself or a domain over one. */
-export const isDateType = (t: ScalarType): t is DateType => t.carrier === "date"
 
 /**
  * A bounded, half-open range over an endpoint of its carrier (range4 over int4, range8 over int8, rangeDate over date),
@@ -1105,23 +1123,33 @@ export const onlyOf = (t: ScalarType): NonEmptyReadonlyArray<string> | undefined
 	return base.carrier === "code" ? base.only : undefined
 }
 
-/** The range carrier of a range descriptor. */
-export const rangeCarrierOf = (t: ScalarType): RangeCarrier | undefined =>
-	t.carrier === "range4" || t.carrier === "range8" || t.carrier === "rangeDate"
-		? t.carrier
-		: undefined
-
 /** Whether a carrier is a range's. */
 export const isRangeCarrier = (carrier: Carrier): carrier is RangeCarrier =>
-	carrier === "range4" || carrier === "range8" || carrier === "rangeDate"
+	rangeCarriers.some((c) => c === carrier)
 
-/** The range of a range descriptor, a domain's its base's. */
-export const rangeOf = (t: ScalarType): RangeInfo | undefined => {
+/** Whether a carrier is a range's endpoints': int4, int8 or date. */
+export const isRangeEndpointCarrier = (carrier: Carrier): carrier is RangeEndpointCarrier =>
+	rangeCarriers.some((c) => rangeEndpointCarriers[c] === carrier)
+
+/** Whether a type is of a range endpoint's carrier, int4, int8 or date, itself or a domain over one. */
+export const isRangeEndpointType = (t: ScalarType): t is RangeInfo["endpoint"] =>
+	isRangeEndpointCarrier(t.carrier)
+
+/**
+ * The range descriptor a type is, a domain's its base's, its carrier and its range together; none for a type that is
+ * no range's.
+ */
+export const rangeOf = (t: ScalarType): PlainRange | undefined => {
 	const b = baseOf(t)
-	return b.carrier === "range4" || b.carrier === "range8" || b.carrier === "rangeDate"
-		? b.range
-		: undefined
+	return isRangeType(b) ? b : undefined
 }
+
+/** Whether a plain descriptor is a range's. */
+const isRangeType = (t: PlainType): t is Extract<PlainType, PlainRange> => isRangeCarrier(t.carrier)
+
+/** Whether two ranges are one: of one width, over one endpoint type. */
+const sameRange = (a: RangeInfo, b: RangeInfo): boolean =>
+	a.width === b.width && sameScalarType(a.endpoint, b.endpoint)
 
 /**
  * The typmod of a numeric descriptor, numeric(p, s), a domain's its base's; undefined for numeric of no typmod and
@@ -1248,11 +1276,7 @@ const samePlain = (a: PlainType, b: PlainType): boolean => {
 		case "range4":
 		case "range8":
 		case "rangeDate":
-			return (
-				(b.carrier === "range4" || b.carrier === "range8" || b.carrier === "rangeDate") &&
-				a.range.width === b.range.width &&
-				sameScalarType(a.range.endpoint, b.range.endpoint)
-			)
+			return isRangeType(b) && sameRange(a.range, b.range)
 		case "int2":
 		case "int4":
 		case "int8":

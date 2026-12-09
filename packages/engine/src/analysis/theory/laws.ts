@@ -2533,7 +2533,7 @@ const domainViolation = (
 	const arms = uses.map((use) => {
 		const region = b.scan(use.rel, [use.field], [])
 		const columnType = use.field.type
-		const declared = use.at === "column" ? columnType : rangeOf(baseOf(columnType))?.endpoint
+		const declared = use.at === "column" ? columnType : rangeOf(columnType)?.range.endpoint
 		const info =
 			declared === undefined ? undefined : domainChain(declared).find((c) => c.name === name)
 		if (info === undefined) {

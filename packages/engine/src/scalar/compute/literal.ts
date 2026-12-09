@@ -9,7 +9,13 @@ import { type CalendarDate, dateOfDayNumber, dayNumber, toCalendarDate } from "#
 import { decimalPayload, isDecimalLike } from "#compiler/ir/decimal.ts"
 import type { LiteralDesc } from "#compiler/ir/desc.ts"
 import { type TypedLiteral, literalProblem } from "#compiler/ir/expr.ts"
-import { baseOf, type Carrier, type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
+import {
+	baseOf,
+	type Carrier,
+	type ScalarType,
+	typeLabel,
+	isRangeCarrier
+} from "#compiler/ir/scalar.ts"
 import {
 	Numeric,
 	integerOfDecimal,
@@ -421,7 +427,7 @@ const rangeHost = (
 	carrier: Carrier,
 	literal: Extract<TypedLiteral, { readonly kind: "range" }>
 ): RangeValue<number> | RangeValue<bigint> | RangeValue<CalendarDate> => {
-	if (carrier !== "range4" && carrier !== "range8" && carrier !== "rangeDate") {
+	if (!isRangeCarrier(carrier)) {
 		defect(`a range literal is a value of a range type, not of ${carrier}`)
 	}
 	switch (carrier) {

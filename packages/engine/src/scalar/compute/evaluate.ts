@@ -40,7 +40,8 @@ import {
 	regexRefOf,
 	type ScalarType,
 	typeLabel,
-	type VariantInfo
+	type VariantInfo,
+	isRangeCarrier
 } from "#compiler/ir/scalar.ts"
 import type { CastValue, HostCast } from "#compiler/scalar/compute/cast.ts"
 import { floatBits, totalFloat } from "#compiler/scalar/compute/float.ts"
@@ -677,7 +678,7 @@ const applied = (op: NativeOp, argTypes: ReadonlyArray<ScalarType>, type: Scalar
 		}
 		case "lower":
 		case "upper": {
-			if (c !== "range4" && c !== "range8" && c !== "rangeDate") {
+			if (!isRangeCarrier(c)) {
 				return () => {
 					defect(`${fn} of a range, not of a ${c}`)
 				}

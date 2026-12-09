@@ -18,54 +18,36 @@ import {
 } from "#compiler/ir/expr.ts"
 import { Fold } from "#compiler/ir/fold.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
-import {
-	baseOf,
-	type RangeCarrier,
-	type RangeInfo,
-	rangeCarrierOf,
-	rangeOf,
-	type ScalarType
-} from "#compiler/ir/scalar.ts"
+import { type RangeCarrier, rangeOf, type ScalarType } from "#compiler/ir/scalar.ts"
+import type { LawModel } from "#compiler/laws/model/model.ts"
 import { lowerPersistent } from "#compiler/physical/ddl/expr.ts"
 import type { ValueCheck, ValueCheckContext } from "#compiler/physical/ddl/value-check.ts"
 import { definedRangeOp } from "#compiler/scalar/compute/registry.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { and, binary, call, cast, eq, lit, not, types } from "#compiler/sql/build.ts"
 
-/** A range type's range carrier and its range, its endpoint and its fixed width when it has one. */
-interface RangeForm {
-	readonly carrier: RangeCarrier
-	readonly range: RangeInfo
-}
-
-/** The range form of a type, none where the type is no range's. */
-const rangeFormOf = (t: ScalarType): RangeForm | undefined => {
-	const b = baseOf(t)
-	const carrier = rangeCarrierOf(b)
-	const range = rangeOf(b)
-	return carrier === undefined || range === undefined ? undefined : { carrier, range }
-}
+/** The shape every range value has: nonempty, bounded on both sides, lower bound inclusive and upper bound exclusive. */
+const boundedShape = (value: Expr): readonly [Expr, Expr, Expr, Expr, Expr] => [
+	not(call("isempty", [value])),
+	not(call("lower_inf", [value])),
+	not(call("upper_inf", [value])),
+	call("lower_inc", [value]),
+	not(call("upper_inc", [value]))
+]
 
 /**
- * The range shape over a range `value`: nonempty, bounded on both sides, lower bound inclusive and upper bound exclusive;
- * over dates, its endpoints among the days a CalendarDate spells, 0001-01-01 to 9999-12-31, which PostgreSQL's date
- * exceeds.
+ * The range shape over a range `value`, by its carrier: bounded and half-open (boundedShape); over dates also its
+ * endpoints among the days a CalendarDate spells, 0001-01-01 to 9999-12-31, which PostgreSQL's date exceeds.
  */
-const rangeShapePredicate = (value: Expr, carrier: RangeCarrier): Expr => {
-	const shape = [
-		not(call("isempty", [value])),
-		not(call("lower_inf", [value])),
-		not(call("upper_inf", [value])),
-		call("lower_inc", [value]),
-		not(call("upper_inc", [value]))
-	] as const
-	return carrier === "rangeDate"
-		? and([
-				...shape,
-				binary(">=", call("lower", [value]), lit.text(firstCalendarDate, types.date)),
-				binary("<=", call("upper", [value]), lit.text(lastCalendarDate, types.date))
-			])
-		: and(shape)
+const rangeShapes: { readonly [C in RangeCarrier]: (value: Expr) => Expr } = {
+	range4: (value) => and(boundedShape(value)),
+	range8: (value) => and(boundedShape(value)),
+	rangeDate: (value) =>
+		and([
+			...boundedShape(value),
+			binary(">=", call("lower", [value]), lit.text(firstCalendarDate, types.date)),
+			binary("<=", call("upper", [value]), lit.text(lastCalendarDate, types.date))
+		])
 }
 
 /**
@@ -231,14 +213,14 @@ const rangeEndpointPredicate = (
  * naming door's hashed rangeCheck of the shape.
  */
 export const rangeShape = (type: ScalarType): ReadonlyArray<ValueCheck> => {
-	const form = rangeFormOf(type)
+	const form = rangeOf(type)
 	return form === undefined
 		? []
 		: [
 				{
 					generationProves: false,
 					named: (relation, field) => identity.rangeCheck(relation, field, { kind: "shape" }),
-					predicate: (value) => rangeShapePredicate(value, form.carrier),
+					predicate: rangeShapes[form.carrier],
 					reason: {
 						kind: "type",
 						of: (relation, field) =>
@@ -254,7 +236,7 @@ export const rangeShape = (type: ScalarType): ReadonlyArray<ValueCheck> => {
  * sent (`admitRange`), so it refuses only a direct writer.
  */
 export const rangeWidth = (type: ScalarType): ReadonlyArray<ValueCheck> => {
-	const form = rangeFormOf(type)
+	const form = rangeOf(type)
 	const width = form?.range.width
 	return form === undefined || width === undefined
 		? []
@@ -287,7 +269,7 @@ export const rangeEndpoints = (
 	type: ScalarType,
 	cx: ValueCheckContext
 ): ReadonlyArray<ValueCheck> => {
-	const form = rangeFormOf(type)
+	const form = rangeOf(type)
 	return form === undefined
 		? []
 		: endpointDomains(form.range.endpoint, cx.model).map((domain): ValueCheck => ({

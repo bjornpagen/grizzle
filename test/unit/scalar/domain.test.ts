@@ -223,8 +223,8 @@ export const domainIdentityIsADomainOverItsBaseAndItsOwnBrandOneIdentityPerEqual
 				},
 				{
 					file: "packages/engine/src/ir/scalar.ts",
-					original: "\t\t\t\ta.range.width === b.range.width &&",
-					replacement: "\t\t\t\ta.range.width !== b.range.width &&",
+					original: "\ta.width === b.width && sameScalarType(a.endpoint, b.endpoint)",
+					replacement: "\ta.width !== b.width && sameScalarType(a.endpoint, b.endpoint)",
 					why: "Operator mutant (comparison) at packages/engine/src/ir/scalar.ts:868 in sameRange: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
 				},
 				{

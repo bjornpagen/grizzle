@@ -35,7 +35,14 @@ import type { LiteralExpr, OpenExpr } from "#compiler/ir/open.ts"
 import { pastRawSpace } from "#compiler/ir/pattern-space.ts"
 import type { PatternValue } from "#compiler/ir/pattern.ts"
 import { decodeScalarType } from "#compiler/ir/scalar-shape.ts"
-import { type ScalarType, baseOf, rosterOf, rangeOf, typeLabel } from "#compiler/ir/scalar.ts"
+import {
+	type ScalarType,
+	baseOf,
+	rosterOf,
+	rangeOf,
+	typeLabel,
+	isRangeCarrier
+} from "#compiler/ir/scalar.ts"
 import {
 	isTextSearchWeight,
 	type TextQueryParser,
@@ -485,9 +492,7 @@ class Call {
 		if (
 			carrier === "code" ||
 			carrier === "bits" ||
-			carrier === "range4" ||
-			carrier === "range8" ||
-			carrier === "rangeDate" ||
+			isRangeCarrier(carrier) ||
 			carrier === "vector" ||
 			carrier === "tsvector" ||
 			carrier === "bytes" ||
@@ -1305,7 +1310,7 @@ const rangePart =
 		}
 		const x = call.term(s, `${fn}'s range`)
 		const field = call.field(endpoint, `${fn}'s endpoint`)
-		const range = rangeOf(x.type)
+		const range = rangeOf(x.type)?.range
 		if (range !== undefined && !compatible(range.endpoint, field.scalar)) {
 			return malformed(
 				call.loc,

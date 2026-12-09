@@ -36,7 +36,7 @@ import {
 	type RelationInfo,
 	type TheoryTable
 } from "#compiler/ir/law.ts"
-import { baseOf, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
+import { type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { witnessFields } from "#compiler/laws/model/uniques.ts"
@@ -1064,7 +1064,7 @@ const lawChecksOf = (
 		return test === undefined ? [] : [{ name: c.name, laws: c.laws, test }]
 	})
 	const endpoints = relation.fields.flatMap((field): ReadonlyArray<LawCheckData> => {
-		const range = rangeOf(baseOf(field.type))
+		const range = rangeOf(field.type)?.range
 		if (range === undefined) {
 			return []
 		}

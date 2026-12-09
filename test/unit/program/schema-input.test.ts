@@ -86,14 +86,7 @@ export const theSchemaAQueryCompilesAgainstIsTheNamedSchemaWhereTheQuerysOwnIsOn
 			},
 			box: "every ordered pair of Work, Reports, Payroll and Reporting, a query over the first named against the second",
 			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/scalar/range.ts",
-					original: '\t\tif (carrier === "int4" || carrier === "int8" || carrier === "date") {',
-					replacement: '\t\tif (carrier === "int4" || carrier !== "int8" || carrier === "date") {',
-					why: "Operator mutant d7d7f8bc4a at packages/engine/src/scalar/range.ts:50 in rangeColumn: `===` becomes `!==`; the property fails (the census, lane TESTPOLICY2)."
-				}
-			]
+			kills: []
 		}
 	)
 

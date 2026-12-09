@@ -73,7 +73,6 @@ import {
 	isRefined,
 	type ScalarType,
 	sameScalarType,
-	rangeCarrierOf,
 	rangeOf
 } from "#compiler/ir/scalar.ts"
 import { canonicalSpec, definedRangeOp } from "#compiler/scalar/compute/registry.ts"
@@ -2018,7 +2017,7 @@ class QueryResolver {
 					)
 				: this.operand(leftColumn.type, p.rhs.value, p.rhs.tag === "param")
 		const mask = AllenMask((p.mask % fullAllenMask) + 1)
-		const carrier = defined(rangeCarrierOf(leftColumn.type), "an Allen operand's range carrier")
+		const carrier = defined(rangeOf(leftColumn.type), "an Allen operand's range").carrier
 		return allenExpr(mask, left, right, carrier, boolType, (spec) => this.b.expr(spec))
 	}
 
@@ -2037,10 +2036,11 @@ class QueryResolver {
 			return this.lit({ kind: "bool", value: p.op % 2 === 0 }, boolType)
 		}
 		const leftColumn = at(ranges, p.column)
-		const carrier = defined(rangeCarrierOf(leftColumn.type), "an endpoint's range carrier")
-		const endpointType = defined(rangeOf(leftColumn.type), "a range column's endpoint").endpoint
+		const range = defined(rangeOf(leftColumn.type), "a range column's range")
+		const carrier = range.carrier
+		const endpointType = range.range.endpoint
 		const rightColumn = at(
-			Arr.filter(ranges, (c) => rangeCarrierOf(c.type) === carrier),
+			Arr.filter(ranges, (c) => rangeOf(c.type)?.carrier === carrier),
 			p.rhs.tag === "column" ? p.rhs.pick : p.column
 		)
 		const endpoint = (headingColumn: HeadingColumn, upper: boolean): ScalarExpr =>

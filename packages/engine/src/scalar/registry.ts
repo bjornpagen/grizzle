@@ -37,6 +37,7 @@ import {
 	type VariantFieldDesc
 } from "#compiler/ir/desc.ts"
 import type { ExprTable } from "#compiler/ir/expr.ts"
+import { isInstantType } from "#compiler/ir/instant.ts"
 import type { Fact } from "#compiler/ir/proof.ts"
 import {
 	baseOf,
@@ -49,7 +50,6 @@ import {
 	type DomainInfo,
 	type DeclaredType,
 	type ExactValueCarrier,
-	isDateType,
 	isExactValue,
 	inRosterOrder,
 	isRosterSubset,
@@ -64,7 +64,9 @@ import {
 	patternsText,
 	type Roster,
 	type ScalarType,
-	type RangeCarrier,
+	rangeCarrierOver,
+	type PlainRange,
+	isRangeEndpointType,
 	rosterOf,
 	textInfoOf,
 	typeLabel,
@@ -131,8 +133,11 @@ export const searchedOnly = (t: ScalarType): boolean => capsOf(t).includes("text
 const capabilityError = (loc: SourceLoc, capability: Capability, detail: string): CompileError =>
 	unsupported(loc, `${capability}: ${detail}`)
 
-/** Why a type is not a range endpoint: integer, bigint and domains over them only. */
+/** Why a type is not a range endpoint: int4, int8, date and domains over them, an instant never, only. */
 const rangeEndpointDetail = (t: ScalarType): string => {
+	if (isInstantType(t)) {
+		return "is an instant, the database's alone, stamped by an insert or read from a stored row, where a range's ends are values a caller states; ranges are over int4, int8, date and domains over them"
+	}
 	const base = baseOf(t)
 	if (base.carrier === "money") {
 		return "is money, for which no range is admitted"
@@ -1116,25 +1121,16 @@ const numericType = (typmod: NumericTypmod): DomainBase =>
 	})
 
 /**
- * A range over `endpoint`: range4 over integer, range8 over bigint and rangeDate over date, through domains, refused
- * with a capability diagnostic for any other endpoint.
+ * A range over `endpoint`, the one admission of a range endpoint: range4 over int4, range8 over int8 and rangeDate over
+ * date, through domains (ir/scalar.ts rangeCarrierOver), refused with the rangeEndpoint capability's diagnostic for an
+ * instant, the database's alone, and for any other endpoint.
  */
 export const rangeType = (
 	endpoint: ScalarType,
 	width: bigint | undefined,
 	loc: SourceLoc
-): Result.Result<Extract<ScalarType, { readonly carrier: RangeCarrier }>, CompileError> => {
-	if (isDateType(endpoint)) {
-		return Result.ok(
-			Object.freeze({
-				carrier: "rangeDate",
-				caps: capabilitiesOf("rangeDate"),
-				domain: undefined,
-				range: Object.freeze({ endpoint, width })
-			})
-		)
-	}
-	if (endpoint.carrier !== "int4" && endpoint.carrier !== "int8") {
+): Result.Result<PlainRange, CompileError> => {
+	if (!isRangeEndpointType(endpoint) || isInstantType(endpoint)) {
 		return Result.err(
 			capabilityError(
 				loc,
@@ -1143,7 +1139,7 @@ export const rangeType = (
 			)
 		)
 	}
-	const carrier = endpoint.carrier === "int4" ? "range4" : "range8"
+	const carrier = rangeCarrierOver[endpoint.carrier]
 	return Result.ok(
 		Object.freeze({
 			carrier,

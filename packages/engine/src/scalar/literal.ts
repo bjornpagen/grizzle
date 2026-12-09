@@ -6,7 +6,13 @@ import { hasProperties, isList } from "#compiler/core/record.ts"
 import { validateText } from "#compiler/core/text.ts"
 import { type CalendarDate, toCalendarDate } from "#compiler/ir/date.ts"
 import type { LiteralDesc } from "#compiler/ir/desc.ts"
-import { baseOf, type PlainType, type Roster, type ScalarType } from "#compiler/ir/scalar.ts"
+import {
+	baseOf,
+	type PlainType,
+	type RangeCarrier,
+	type Roster,
+	type ScalarType
+} from "#compiler/ir/scalar.ts"
 import { irLiteral, isSafeInteger } from "#compiler/scalar/compute/literal.ts"
 import { statedRoster } from "#compiler/scalar/values/bits.ts"
 import { Numeric, normalizeNumeric, withinBound } from "#compiler/scalar/values/decimal.ts"
@@ -17,6 +23,15 @@ import { Money } from "#compiler/scalar/values/money.ts"
 import { admitCidr, admitInet } from "#compiler/scalar/values/net.ts"
 import { toUuid } from "#compiler/scalar/values/uuid.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
+
+/** Whether a value is a range literal's endpoint, by its range's carrier: an int4's integer, an int8's bigint, a date. */
+const rangeLiteralEndpoints: {
+	readonly [C in RangeCarrier]: (x: unknown) => x is number | bigint | CalendarDate
+} = {
+	range4: isSafeInteger,
+	range8: (x): x is bigint => typeof x === "bigint",
+	rangeDate: (x): x is CalendarDate => toCalendarDate(x).ok
+}
 
 /**
  * A literal operand for a term of type `t`, as the Description boundary carries it (ir/desc.ts LiteralDesc): the
@@ -165,12 +180,7 @@ const hostLiteral = (base: PlainType, value: unknown): Result.Result<LiteralDesc
 				return Result.err("rangeType")
 			}
 			const { start, end } = value
-			const ok = (x: unknown): x is number | bigint | CalendarDate =>
-				base.carrier === "range4"
-					? isSafeInteger(x)
-					: base.carrier === "range8"
-						? typeof x === "bigint"
-						: toCalendarDate(x).ok
+			const ok = rangeLiteralEndpoints[base.carrier]
 			if (!ok(start) || !ok(end)) {
 				return Result.err("rangeEndpoint")
 			}

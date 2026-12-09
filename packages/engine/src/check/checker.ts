@@ -99,7 +99,6 @@ import {
 	valueHeading,
 	type VarDesc
 } from "#compiler/ir/desc.ts"
-import { isInstantType } from "#compiler/ir/instant.ts"
 import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import type { OwnedFunction } from "#compiler/schema/function-own.ts"
 
@@ -165,10 +164,11 @@ import {
 	equalityIsIdentity,
 	languageOctets,
 	languageWithin,
-	type PlainType,
+	type RangeCarrier,
+	type RangeInfo,
 	sameScalarType,
 	type ScalarType,
-	type RangeCarrier,
+	rangeOf,
 	subsumes,
 	type TextInfo,
 	textInfoBounds,
@@ -918,18 +918,6 @@ const deliveredValue: ClosedRelations = noClosedRelations(
 )
 
 /**
- * The range type a type is over through its domains, or undefined for a type that is no range. A domain's carrier is
- * its base's, so a term's nominal and actual types, which differ at most by a domain, are over one range carrier.
- */
-type RangeBase = Extract<PlainType, { readonly carrier: RangeCarrier }>
-const rangeBase = (t: ScalarType): RangeBase | undefined => {
-	const base = baseOf(t)
-	return base.carrier === "range4" || base.carrier === "range8" || base.carrier === "rangeDate"
-		? base
-		: undefined
-}
-
-/**
  * The result column of each aggregate head key, in order: its own name, or `__agg_<name>_<n>` for the least n from 2
  * when a group key or an earlier aggregate takes it.
  */
@@ -1141,9 +1129,8 @@ const producerKinds = {
 } as const satisfies Readonly<Record<ProducerHead["fn"], ProducerKind>>
 
 /**
- * r.range(start, end): two endpoints of one type, the type a range is over (scalar/registry.ts rangeType), and the range
- * over it they bound. An instant is no endpoint: it is the database's alone, stamped or read from a stored row, where a
- * range's ends are values (ir/instant.ts instantName).
+ * r.range(start, end): two endpoints of one type, the type a range is over (scalar/registry.ts rangeType, the one door of
+ * range endpoints, which refuses an instant), and the range over it they bound.
  */
 const rangeFromEnds = (
 	args: readonly [ResolvedExpr, ResolvedExpr],
@@ -1152,20 +1139,13 @@ const rangeFromEnds = (
 ): { readonly call: ProducerCallOver<ScalarExpr>; readonly type: ScalarType } => {
 	const first = unwrap(lowerTerm(args[0], env))
 	const last = unwrap(lowerTerm(args[1], env))
-	const ranged = rangeType(first.nominal, undefined, childLoc(at, 0))
-	if (!ranged.ok || isInstantType(first.nominal)) {
-		return refuse(
-			"MalformedDescription",
-			childLoc(at, 0),
-			`a range endpoint for range, int4, int8, date or a domain over one, not ${typeLabel(first.nominal)}`
-		)
-	}
+	const ranged = unwrap(rangeType(first.nominal, undefined, childLoc(at, 0)))
 	if (!compatible(last.nominal, first.nominal)) {
 		return refuse("MalformedDescription", childLoc(at, 1), "endpoints of one type for range")
 	}
 	return {
 		call: { producer: producerKinds.range, args: [first.expr, last.expr] },
-		type: ranged.value
+		type: ranged
 	}
 }
 
@@ -4011,7 +3991,7 @@ export class Checker {
 		): {
 			readonly expr: ScalarExpr
 			readonly nominal: ScalarType
-			readonly range: RangeBase["range"]
+			readonly range: RangeInfo
 			readonly carrier: RangeCarrier
 		} => {
 			if (isBareLiteral(d)) {
@@ -4022,7 +4002,7 @@ export class Checker {
 				)
 			}
 			const t = unwrap(lower(d))
-			const base = rangeBase(t.nominal)
+			const base = rangeOf(t.nominal)
 			if (base === undefined) {
 				return refuse("MalformedDescription", at, `a range term, not ${typeLabel(t.nominal)}`)
 			}
@@ -4080,16 +4060,11 @@ export class Checker {
 					)
 				}
 				const point = unwrap(lower(desc.point))
-				const window = rangeType(point.nominal, undefined, at)
-				if (!window.ok) {
-					return refuse(
-						"MalformedDescription",
-						childLoc(loc, "pointIn", "point"),
-						`a range endpoint as the point, not ${typeLabel(point.nominal)}`
-					)
-				}
-				const range = operand(desc.range, window.value, at)
-				const carrier = window.value.carrier
+				const window = unwrap(
+					rangeType(point.nominal, undefined, childLoc(loc, "pointIn", "point"))
+				)
+				const range = operand(desc.range, window, at)
+				const carrier = window.carrier
 				return lowered(
 					this.#opNode(definedRangeOp("range_contains_elem", carrier), [range, point.expr], bool)
 				)
@@ -6371,7 +6346,7 @@ class RuleCheck {
 		const env = this.env(groupInput.id, at, "value")
 		const range = (a: ResolvedExpr, i: number) => {
 			const t = unwrap(lowerTerm(a, env))
-			if (rangeBase(t.nominal) === undefined) {
+			if (rangeOf(t.nominal) === undefined) {
 				refuse(
 					"MalformedDescription",
 					childLoc(at, i),

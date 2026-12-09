@@ -51,6 +51,7 @@ import {
 	type RangeCarrier,
 	type Roster,
 	sameScalarType,
+	isRangeCarrier,
 	rangeCarriers,
 	subsumes,
 	typeLabel
@@ -947,6 +948,13 @@ export const rangeLiteralText = (
  */
 const dayRange: readonly [bigint, bigint] = [0n, BigInt(dayNumber(lastCalendarDate))]
 
+/** The endpoints a range literal of each range carrier may have: its endpoint carrier's, a date's day numbers. */
+const rangeLiteralBounds: { readonly [C in RangeCarrier]: readonly [bigint, bigint] } = {
+	range4: integerRanges.int4,
+	range8: integerRanges.int8,
+	rangeDate: dayRange
+}
+
 const inRange = (value: bigint, [lo, hi]: readonly [bigint, bigint]): boolean =>
 	value >= lo && value <= hi
 
@@ -1182,17 +1190,10 @@ export const literalProblem = (literal: TypedLiteral, outer: ScalarType): string
 			}
 			return handlesProblem(literal.handles, type.roster)
 		case "range": {
-			const range =
-				carrier === "range4"
-					? integerRanges.int4
-					: carrier === "range8"
-						? integerRanges.int8
-						: carrier === "rangeDate"
-							? dayRange
-							: undefined
-			if (range === undefined) {
+			if (!isRangeCarrier(carrier)) {
 				return `a range literal is not a ${carrier} value`
 			}
+			const range = rangeLiteralBounds[carrier]
 			if (!(literal.start < literal.end)) {
 				return "a range has start < end"
 			}

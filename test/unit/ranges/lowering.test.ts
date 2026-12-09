@@ -5,6 +5,9 @@
  *   builder and the compile of the same description both admit it exactly where the two are one type, compatibility
  *   being nominal (scalar/compute/types.ts compatible); the compile refuses any other as MalformedDescription at
  *   pointIn's point. Oracle: the specification, nominal compatibility.
+ * - pointIn of a stored point and a range literal: over each field of Stamp read as the point, an int8 and an instant,
+ *   the compile admits the int8's and refuses the instant's at pointIn's point as UnsupportedOperation, the rangeEndpoint
+ *   capability of the one admission of range endpoints. Oracle: the specification, a range's endpoint types.
  * - Fixed-width ranges: a window or an equated value of Shift's slot, a range of integer fixed at width 15, is bound at
  *   its declared type, int4range, in every statement of both artifacts, and its encoder admits exactly the ranges of
  *   width 15, written as [start, end), refusing every other width at bind (rangeWidth). The widths are drawn from the
@@ -37,10 +40,13 @@ import {
 	endpoints,
 	equated,
 	equatedChecksNeed,
+	literalPointInDescription,
 	pointInDescription,
 	type PointInFeature,
 	Slot,
 	Ranges,
+	stampPoints,
+	Stamps,
 	window
 } from "#test/unit/ranges/lowering.fixtures.ts"
 
@@ -104,6 +110,52 @@ export const rangeParametersAndWindowsAdmitsAPointInOfTwoParametersExactlyWhereT
 						'\t\t\t\t\tconst point = operand(desc.point, range.range.endpoint, childLoc(loc, "pointIn", "point"))',
 					replacement: "\t\t\t\t\tconst point = unwrap(lower(desc.point)).expr",
 					why: "The compile of pointIn over a range term admits a point of any type, its window's endpoint type unchecked (check/checker.ts); the pointIn property fails."
+				}
+			]
+		}
+	)
+
+/**
+ * Range parameters and windows admits a pointIn of a stored point and a range literal exactly where the point is a
+ * range endpoint, and refuses an instant's at the point as the rangeEndpoint capability, its one admission
+ * (scalar/registry.ts rangeType).
+ */
+export const rangeParametersAndWindowsAdmitsAPointInOfAStoredPointAndARangeLiteralExactlyWhereThePointIsARangeEndpointAndRefusesAnInstant =
+	property.exhaust(
+		finite((source) => source.draw(element(stampPoints))),
+		{
+			needs: {},
+			situations: ["admitted", "refused"] satisfies ReadonlyArray<Reached<PointInFeature>>,
+			check: (_, c: Case<PointInFeature>) => (point) =>
+				Effect.sync(() => {
+					const compiled = compileTemplate(literalPointInDescription(point), Stamps, {
+						...testCompile,
+						installation: identity.schema(parsedSchemaName("stamps"))
+					})
+					c.note(point === "n" ? "admitted" : "refused")
+					if (point === "n") {
+						assert.ok(compiled.ok, "an int8 point meets a range literal over int8")
+						return
+					}
+					const failure = refused(compiled, "UnsupportedOperation")
+					assert.deepEqual(
+						Arr.takeRight(placeOf(refusalLoc(failure)).path, 2),
+						["pointIn", "point"],
+						"the refusal names pointIn's point"
+					)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "a range's endpoints are int4, int8, date and domains over them, an instant never"
+			},
+			box: "each field of Stamp read as the point of a pointIn opposite a range literal: an int8 and an instant",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/scalar/registry.ts",
+					original: "\tif (!isRangeEndpointType(endpoint) || isInstantType(endpoint)) {",
+					replacement: "\tif (!isRangeEndpointType(endpoint)) {",
+					why: "The one admission of range endpoints admits an instant (scalar/registry.ts rangeType), so pointIn reads an instant against a range literal of instants no caller may state; the property fails."
 				}
 			]
 		}

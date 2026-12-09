@@ -122,7 +122,7 @@ import {
 	type RelNode,
 	type ValidDag
 } from "#compiler/ir/rel.ts"
-import { baseOf, type DomainInfo, Roster, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
+import { type DomainInfo, Roster, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import type { ContainmentFact } from "#compiler/logical/attach.ts"
 import { domainPredicateTable } from "#compiler/scalar/compute/total.ts"
 import { compatible, sameCarrier } from "#compiler/scalar/compute/types.ts"
@@ -364,7 +364,7 @@ const domainUses = (
 	name: string
 ): ReadonlyArray<DeclaredDomainUse> => {
 	const relation = rel.name
-	const endpoint = rangeOf(baseOf(field.type))?.endpoint
+	const endpoint = rangeOf(field.type)?.range.endpoint
 	return [
 		...(domainNames(field.type).includes(name)
 			? [{ relation, rel, field, at: "column" as const }]

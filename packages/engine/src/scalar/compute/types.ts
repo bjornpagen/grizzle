@@ -20,7 +20,8 @@ import {
 	sameSubset,
 	rangeOf,
 	textOf,
-	vectorTypmodOf
+	vectorTypmodOf,
+	isRangeCarrier
 } from "#compiler/ir/scalar.ts"
 import {
 	binaryCoercion,
@@ -176,17 +177,15 @@ export const wildcardText: ScalarType = Object.freeze({
  * equated with it, is any range over the same endpoint.
  */
 export const withoutRangeWidth = (t: PlainType): PlainType => {
-	if (
-		(t.carrier !== "range4" && t.carrier !== "range8" && t.carrier !== "rangeDate") ||
-		t.range.width === undefined
-	) {
+	const range = rangeOf(t)
+	if (range?.range.width === undefined) {
 		return t
 	}
 	return Object.freeze({
-		carrier: t.carrier,
-		caps: t.caps,
+		carrier: range.carrier,
+		caps: range.caps,
 		domain: undefined,
-		range: Object.freeze({ endpoint: t.range.endpoint, width: undefined })
+		range: Object.freeze({ endpoint: range.range.endpoint, width: undefined })
 	})
 }
 
@@ -226,7 +225,7 @@ const sameCore = (a: ScalarType, b: ScalarType): boolean =>
 	a.carrier === b.carrier &&
 	rosterOf(a)?.closed === rosterOf(b)?.closed &&
 	vectorTypmodOf(a)?.dims === vectorTypmodOf(b)?.dims &&
-	sameEndpoint(rangeOf(a), rangeOf(b))
+	sameEndpoint(rangeOf(a)?.range, rangeOf(b)?.range)
 
 const sameEndpoint = (a: RangeInfo | undefined, b: RangeInfo | undefined): boolean =>
 	a === undefined || b === undefined ? a === b : compatible(a.endpoint, b.endpoint)
@@ -262,7 +261,7 @@ export const commonType = (a: ScalarType, b: ScalarType): ScalarType => {
 	if (x.carrier === "text") {
 		return wildcardText
 	}
-	if (x.carrier === "range4" || x.carrier === "range8" || x.carrier === "rangeDate") {
+	if (isRangeCarrier(x.carrier)) {
 		return withoutRangeWidth(x)
 	}
 	if (x.carrier === "code") {
@@ -306,7 +305,10 @@ const sameMeaning = (a: ScalarType, b: ScalarType): boolean => {
 	if (ba?.digits !== bb?.digits || ba?.scale !== bb?.scale) {
 		return false
 	}
-	if (rangeOf(a)?.width !== rangeOf(b)?.width || exactDigitsOf(a) !== exactDigitsOf(b)) {
+	if (
+		rangeOf(a)?.range.width !== rangeOf(b)?.range.width ||
+		exactDigitsOf(a) !== exactDigitsOf(b)
+	) {
 		return false
 	}
 	return sameRegex(textOf(a), textOf(b)) && sameSubset(onlyOf(a), onlyOf(b))
