@@ -1,5 +1,5 @@
 import { Array as Arr, Effect, FileSystem, Path, type PlatformError } from "effect"
-import { readText } from "#adapter/boundary/files.ts"
+import { type NotUtf8, readText } from "#adapter/boundary/files.ts"
 import { readNamed } from "#adapter/boundary/laid-out.ts"
 import { readMeta } from "#adapter/boundary/meta.ts"
 import { readSnapshot } from "#adapter/boundary/snapshot.ts"
@@ -12,7 +12,7 @@ const schemaLocks = Effect.fn("schemaLocks")(function* (
 	directory: string
 ): Effect.fn.Return<
 	ReadonlyArray<number>,
-	CompileError | PlatformError.PlatformError,
+	CompileError | NotUtf8 | PlatformError.PlatformError,
 	FileSystem.FileSystem | Path.Path
 > {
 	const fs = yield* FileSystem.FileSystem
@@ -50,7 +50,7 @@ export const migrationLocks = Effect.fn("migrationLocks")(function* (
 	directory: string
 ): Effect.fn.Return<
 	number,
-	CompileError | PlatformError.PlatformError,
+	CompileError | NotUtf8 | PlatformError.PlatformError,
 	FileSystem.FileSystem | Path.Path
 > {
 	const fs = yield* FileSystem.FileSystem

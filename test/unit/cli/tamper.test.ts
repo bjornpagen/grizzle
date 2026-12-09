@@ -10,7 +10,8 @@
  * or that one relabelled with this grizzle's format under its seal; a fork, a second folder at a folder's second as two lines of work on one chain draft it, a custom
  * migration of the chain before the folder sorting first, whose source is its target, so its links alone would pass it,
  * or a copy of the folder under a name sorting after it; a stray file beside the folders; two parts of manifest.json beside the whole file, or a
- * migration file renamed as a lone part of itself, neither a layout generate writes (deploy/render/parts.ts laidOutFiles). Every
+ * migration file renamed as a lone part of itself, neither a layout generate writes (deploy/render/parts.ts laidOutFiles); or
+ * a migration file holding a byte that is no UTF-8, which every reader refuses, never replaces (boundary/files.ts readText). Every
  * kind of tampering runs in every case, on directories and folders the case draws.
  *
  * - **generate refuses by the entry's reason:** `grizzle generate` is refused, its CliError's reason the one the
@@ -88,7 +89,7 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/cli/tamper.test.ts#aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesByTheReasonNamingTheEntryAndWritesNothingAndCheckReportsIt:7fff.0:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+					"test/unit/cli/tamper.test.ts#aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesByTheReasonNamingTheEntryAndWritesNothingAndCheckReportsIt:7fff.0:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 				),
 				reason:
 					"under the fork check dropped (its kill), shrunk in 17 candidates: two folders at one second, the first a custom migration of the empty chain, 19700101000000_a beside 19700101000000_init, whose source is its target, so the chain links and generate drafted on the forked chain",
@@ -96,6 +97,12 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 			}
 		],
 		kills: [
+			{
+				file: "packages/grizzle/src/adapter/boundary/files.ts",
+				original: "\t\t\t\t? Effect.fail(new NotUtf8({ path }))\n",
+				replacement: '\t\t\t\t? Effect.sync(() => out.append("\\uFFFD"))\n',
+				why: "A byte that is no UTF-8 is replaced, as a non-fatal decoder does, so a migration file holding one is read and nothing is refused."
+			},
 			{
 				file: "packages/grizzle/src/cli/committed.ts",
 				original: "\t\tconst newest = Arr.last(folders)",

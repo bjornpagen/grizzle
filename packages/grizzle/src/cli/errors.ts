@@ -612,8 +612,8 @@ export class ConnectionFailed extends Data.TaggedError("ConnectionFailed")<{
  * holds `entry`, neither a snapshot file, the served directory nor a migration folder; its served directory or its
  * openapi directory, `directory`, holds `entry`, a file of none of the names `named`, those of the login files generate
  * writes there (files.ts loginFiles); it holds one of the snapshot's two files, `present`, without the other,
- * `missing`, which generate writes together; or the migration folder at `folder` has no meta.json, or holds `entry`,
- * which is no file.
+ * `missing`, which generate writes together; the migration folder at `folder` has no meta.json, or holds `entry`,
+ * which is no file; or its file `file` holds bytes that are no UTF-8 (adapter/boundary/files.ts NotUtf8).
  */
 type TreeFault =
 	| { readonly kind: "notDirectory"; readonly directory: string }
@@ -634,6 +634,7 @@ type TreeFault =
 	| { readonly kind: "noMeta"; readonly folder: string }
 	| { readonly kind: "notAFile"; readonly folder: string; readonly entry: string }
 	| { readonly kind: "brokenParts"; readonly directory: string; readonly file: string }
+	| { readonly kind: "notUtf8"; readonly file: string }
 
 export class TreeRefused extends Data.TaggedError("TreeRefused")<{
 	readonly schema: string
@@ -660,6 +661,8 @@ export class TreeRefused extends Data.TaggedError("TreeRefused")<{
 				return `migration folder ${fault.folder} holds ${fault.entry}, which is not a file; a folder holds meta.json and its NN-<phase>.sql files`
 			case "brokenParts":
 				return `${fault.directory} holds parts of ${fault.file} that lay out no file grizzle generate writes: a file in parts is its parts numbered from 1 with none missing, at least two, and no whole ${fault.file} beside them, so restore them from version control`
+			case "notUtf8":
+				return `${fault.file} is not UTF-8 text; every file of a migrations directory is, so restore it from version control`
 		}
 	}
 }

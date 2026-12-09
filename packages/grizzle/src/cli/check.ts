@@ -73,8 +73,11 @@ const loginRules = {
 		stale: "servedStale",
 		extra: "servedExtra",
 		parting: (expected: TextChunks, path: string) =>
-			Effect.map(readText(path), (committed) =>
-				Option.some(servedPartingText(servedDifference(expected, committed)))
+			readText(path).pipe(
+				Effect.map((committed) =>
+					Option.some(servedPartingText(servedDifference(expected, committed)))
+				),
+				Effect.catchTag("NotUtf8", () => Effect.succeedSome("its bytes are no UTF-8 text"))
 			)
 	},
 	module: moduleRules,

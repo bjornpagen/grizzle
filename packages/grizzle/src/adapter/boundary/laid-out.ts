@@ -5,7 +5,7 @@
  */
 import { joinedParts, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { Array as Arr, Effect, FileSystem, Path, type PlatformError } from "effect"
-import { readText } from "#adapter/boundary/files.ts"
+import { type NotUtf8, readText } from "#adapter/boundary/files.ts"
 import { toResult } from "#adapter/engine.ts"
 import type { Artifact, CompileError } from "#compiler/plan/common.ts"
 import { isEntryOf, laidOutFiles, malformedArtifact } from "#compiler/plan/migrate.ts"
@@ -16,7 +16,11 @@ import type { LaidOutFile } from "#compiler/plan/migration.ts"
 export const readLaidOut = (
 	directory: string,
 	file: LaidOutFile
-): Effect.Effect<TextChunks, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
+): Effect.Effect<
+	TextChunks,
+	NotUtf8 | PlatformError.PlatformError,
+	FileSystem.FileSystem | Path.Path
+> =>
 	Effect.gen(function* () {
 		const path = yield* Path.Path
 		const parts = yield* Effect.forEach(file.entries, (entry) =>
@@ -36,7 +40,7 @@ export const readNamed = (
 	artifact: Artifact
 ): Effect.Effect<
 	TextChunks,
-	CompileError | PlatformError.PlatformError,
+	CompileError | NotUtf8 | PlatformError.PlatformError,
 	FileSystem.FileSystem | Path.Path
 > =>
 	Effect.gen(function* () {

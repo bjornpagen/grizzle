@@ -67,6 +67,7 @@ export type Kind =
 	| "stray file"
 	| "manifest parts beside it"
 	| "a lone part of a migration file"
+	| "a migration file of no UTF-8"
 
 export const kinds: Arr.NonEmptyReadonlyArray<Kind> = [
 	"snapshot of another schema",
@@ -85,7 +86,8 @@ export const kinds: Arr.NonEmptyReadonlyArray<Kind> = [
 	"a fork, a draft second",
 	"stray file",
 	"manifest parts beside it",
-	"a lone part of a migration file"
+	"a lone part of a migration file",
+	"a migration file of no UTF-8"
 ]
 
 interface Case {
@@ -204,7 +206,7 @@ type Named =
 	  }
 	| {
 			readonly tag: "TreeRefused"
-			readonly fault: Extract<TreeKind, "brokenParts">
+			readonly fault: Extract<TreeKind, "brokenParts" | "notUtf8">
 			readonly file: string
 	  }
 	| {
@@ -261,6 +263,8 @@ const strayAt = (fault: TreeRefused["fault"]): Named => {
 			return { tag: "TreeRefused", fault: fault.kind, folder: lastSegment(fault.folder) }
 		case "brokenParts":
 			return { tag: "TreeRefused", fault: fault.kind, file: fault.file }
+		case "notUtf8":
+			return { tag: "TreeRefused", fault: fault.kind, file: lastSegment(fault.file) }
 		case "notDirectory":
 		case "strayServed":
 		case "strayDocument":
@@ -584,6 +588,21 @@ const tamper = (c: Case, dir: string, committed: Committed) =>
 				const tampered: Tampered = {
 					stage: "filesystem",
 					named: { tag: "TreeRefused", fault: "brokenParts", file: sql },
+					finding: unreadTree
+				}
+				return tampered
+			}
+			case "a migration file of no UTF-8": {
+				const files = yield* fs.readDirectory(`${schema}/${folder}`)
+				const sql = folderAt(
+					Arr.head(Arr.sort(Arr.filter(files, Str.endsWith(".sql")), Order.String))
+				)
+				const path = `${schema}/${folder}/${sql}`
+				const bytes = yield* fs.readFile(path)
+				yield* fs.writeFile(path, Uint8Array.from([...bytes, 0xe9, 0x0a]))
+				const tampered: Tampered = {
+					stage: "filesystem",
+					named: { tag: "TreeRefused", fault: "notUtf8", file: sql },
 					finding: unreadTree
 				}
 				return tampered

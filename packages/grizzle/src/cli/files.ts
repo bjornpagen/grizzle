@@ -13,6 +13,7 @@ import {
 	type Scope,
 	String as Str
 } from "effect"
+import type { NotUtf8 } from "#adapter/boundary/files.ts"
 import { readLaidOut } from "#adapter/boundary/laid-out.ts"
 import { toResult } from "#adapter/engine.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
@@ -354,7 +355,7 @@ const readSchemaDirectory = Effect.fn("readSchemaTree")(
 		directory: string
 	): Effect.fn.Return<
 		SchemaTree,
-		CliError | PlatformError.PlatformError,
+		CliError | NotUtf8 | PlatformError.PlatformError,
 		FileSystem.FileSystem | Path.Path
 	> {
 		const fs = yield* FileSystem.FileSystem
@@ -422,9 +423,10 @@ const readSchemaDirectory = Effect.fn("readSchemaTree")(
 		return tree
 	},
 	(effect, schema, directory) =>
-		Effect.catchTag(effect, "PlatformError", (cause) =>
-			Effect.fail(cliError(new TreeUnread({ schema, directory, cause })))
-		)
+		Effect.catchTags(effect, {
+			PlatformError: (cause) => Effect.fail(cliError(new TreeUnread({ schema, directory, cause }))),
+			NotUtf8: (cause) => Effect.fail(strayIn(schema, { kind: "notUtf8", file: cause.path }))
+		})
 )
 
 /**
