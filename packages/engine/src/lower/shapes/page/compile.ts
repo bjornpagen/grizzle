@@ -9,6 +9,7 @@ import { approximatePageMisuse } from "#compiler/check/approximate/provenance.ts
 import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedDescription, reportedAt } from "#compiler/core/errors.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
+import { opposite } from "#compiler/core/order.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import { contextAdmits } from "#compiler/ir/evidence.ts"
 import { type Narrowing, unnarrowed } from "#compiler/ir/narrowing.ts"
@@ -61,8 +62,9 @@ import { dispatchNode } from "#compiler/lower/conservative/dispatch.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import { noRowKeys } from "#compiler/lower/conservative/keys.ts"
 import {
-	completedOrderItems,
-	orderItemsOf,
+	completedSegments,
+	orderItemsIn,
+	orderSegmentsOf,
 	sharedOrder
 } from "#compiler/lower/conservative/take/order.ts"
 import type {
@@ -112,7 +114,6 @@ import {
 	positionedSlots,
 	type RequestSlots,
 	reversedCompletedOrder,
-	fetchOrder,
 	unbounded,
 	type VariantFill,
 	variantDirection,
@@ -129,7 +130,13 @@ import {
 } from "#compiler/lower/shapes/share/physical.ts"
 import { orderIsTotal } from "#compiler/lower/shapes/take/order.ts"
 import { groupRows } from "#compiler/lower/shapes/union/index.ts"
-import type { AttachedTree, RowsRole, StatementRoots } from "#compiler/runtime/lower/tree.ts"
+import {
+	type AttachedTree,
+	type DeliveredOrder,
+	type RowsRole,
+	type StatementRoots,
+	unordered
+} from "#compiler/runtime/lower/tree.ts"
 import { searchedOnly, storedOnly } from "#compiler/scalar/registry.ts"
 import type {
 	EmittedSql,
@@ -270,20 +277,20 @@ interface Kit<F extends PageFill, S, P> {
 	 * or once for each part's own statement, after it begins.
 	 */
 	readonly slots: (slotsOf: () => RequestSlots) => () => RequestSlots
-	/** The part delivering the query `lower` lowers, rows of heading `rows`, of role `role`. */
-	readonly part: (lower: () => Select, rows: Heading, role: RowsRole) => S
+	/** The part delivering the query `lower` lowers in its order, rows of heading `rows`, of role `role`. */
+	readonly part: (lower: () => OrderedRows, rows: Heading, role: RowsRole) => S
 	readonly rows: (node: RelNode) => OperandSelect
 	readonly group: (
 		plan: Extract<PageShape, { kind: "groups" }>["plan"],
 		group: HeadingGroup
 	) => Select
+	/** A completed order over `heading` as the order a window delivers (DeliveredOrder), forward. */
 	readonly order: (
 		order: CompletedOrder,
 		heading: Heading,
-		map: ColumnMap,
 		origin: RelNode,
 		originHeading: Heading
-	) => ReadonlyArray<OrderItem>
+	) => DeliveredOrder
 	/**
 	 * The page's rows of `origin`, of heading `heading`, that its attachments read, which `retained` lowers: at most the
 	 * requested size of them, held once by the statement or computed again in each attachment's own.
@@ -339,7 +346,8 @@ const conservativeKit = <F extends PageFill>(
 		slots: (slotsOf) => slotsOf,
 		part: (lower, rows, role) => {
 			delivery.beginStatement()
-			return delivery.statement(lower(), rows, role)
+			const lowered = lower()
+			return delivery.statement(lowered.query, rows, role, lowered.order)
 		},
 		rows: (node) => cx.lower(node, emptyEnv),
 		group: (plan, g) => {
@@ -348,7 +356,7 @@ const conservativeKit = <F extends PageFill>(
 				select(factSetCore(targetFacts(g.heading, targets), [from], where))
 			)
 		},
-		order: (order, heading, map) => completedOrderItems(order, heading, map),
+		order: (order, heading) => completedSegments(order, heading),
 		retained: (retained, heading, origin) => ({
 			rows: statementRows(cx, heading, origin, retained, noRowKeys),
 			part: { kind: "own" }
@@ -392,7 +400,10 @@ const optimizedKit = <F extends PageFill>(
 			const slots = slotsOf()
 			return () => slots
 		},
-		part: (lower, rows, role) => delivery.placedRows(lower(), rows, role),
+		part: (lower, rows, role) => {
+			const lowered = lower()
+			return delivery.placedRows(lowered.query, rows, role, lowered.order)
+		},
 		/**
 		 * The page's rows are lowered outside any attachment's context, in their part and in the rows its attachments
 		 * read alike.
@@ -410,12 +421,13 @@ const optimizedKit = <F extends PageFill>(
 				(targets, from, where) =>
 					select(keyedSet(targets, [from], where, "a page group's filtered rows"))
 			),
-		order: (order, heading, map, origin, originHeading) =>
-			orderItemsOf(order, heading, map, {
-				leading: [],
-				total: orderIsTotal(facts, origin, order, originHeading),
-				fixed: []
-			}),
+		order: (order, heading, origin, originHeading) =>
+			orderSegmentsOf(
+				order,
+				heading,
+				{ leading: [], total: orderIsTotal(facts, origin, order, originHeading), fixed: [] },
+				"own"
+			),
 		retained: (retained, heading, origin) => {
 			const held = delivery.heldRows(retained(), heading, origin)
 			return { rows: held.rows, part: { kind: "held", read: held.read } }
@@ -512,6 +524,24 @@ const sourcesOf = <F extends PageFill, S, P>(
 	}))
 }
 
+/** A window's rows as its part delivers them: its query, and the order its ORDER BY names (DeliveredOrder). */
+interface OrderedRows {
+	readonly query: Select
+	readonly order: DeliveredOrder
+}
+
+/** Rows a part delivers in no order: a heading group's, which the runtime merges in the fetch order. */
+const unorderedRows = (query: Select): OrderedRows => ({ query, order: unordered })
+
+/** `order` as a window of `direction` fetches it: forward as it is, backward every key's direction reversed. */
+const fetchSegments = (direction: PageDirection, order: DeliveredOrder): DeliveredOrder =>
+	direction === "backward"
+		? order.map((segment) => ({
+				...segment,
+				keys: segment.keys.map((k) => ({ ...k, direction: opposite(k.direction) }))
+			}))
+		: order
+
 /**
  * A window's rows part over the rows its statement holds for its attachments (Retained `held`): those rows in the fetch
  * order, which the runtime reverses for a backward window as it reverses any.
@@ -520,11 +550,9 @@ const heldWindow = (
 	cx: LowerContext,
 	held: OperandSelect,
 	source: { readonly heading: Heading; readonly origin: RelNode },
-	order: (map: ColumnMap) => ReadonlyArray<OrderItem>,
-	direction: PageDirection
+	order: (map: ColumnMap) => ReadonlyArray<OrderItem>
 ): Select => {
 	const rows = cx.wrap(held, source.heading, { kind: "node", node: source.origin.id })
-	const declared = order(rows.map)
 	return {
 		...select(
 			keyedSet(
@@ -534,7 +562,7 @@ const heldWindow = (
 				"a window's held rows"
 			)
 		),
-		orderBy: fetchOrder(direction, declared)
+		orderBy: order(rows.map)
 	}
 }
 
@@ -668,6 +696,12 @@ const requestProgram = <F extends PageFill, S, P>(
 	const cx = kit.cx
 	const direction = variantDirection(variant)
 	const sources = sourcesOf(kit, shape)
+	/** A source's rows' order as a window delivers them, in its fetch order (fetchSegments). */
+	const fetchedOrder = (source: PageSource<S>): DeliveredOrder =>
+		fetchSegments(
+			direction,
+			kit.order(shape.order, source.heading, source.origin, source.orderHeading)
+		)
 	/**
 	 * One source's rows from `start` in the fetch order, bounded by `limit`, which is allocated after the rows' own
 	 * placeholders and before the seek's or the offset's.
@@ -675,7 +709,11 @@ const requestProgram = <F extends PageFill, S, P>(
 	const paged = (source: PageSource<S>, start: WindowStart, limit: () => Expr): Select => {
 		const origin = { kind: "node", node: source.origin.id } as const
 		const order = (map: ColumnMap, heading: Heading) =>
-			kit.order(shape.order, heading, map, source.origin, source.orderHeading)
+			orderItemsIn(
+				kit.order(shape.order, heading, source.origin, source.orderHeading),
+				heading,
+				map
+			)
 		const window = kit.window
 		if (window.kind === "driven" && sources.length === 1) {
 			const driver = window.driver
@@ -721,11 +759,12 @@ const requestProgram = <F extends PageFill, S, P>(
 		 * are the group's rows of the window, delivered and read alike (rows.ts positionedGroupRows), each group's first
 		 * o+k read from the order's first row.
 		 */
-		const windowRows = (source: PageSource<S>, read: "delivered" | "retained"): Select => {
+		const windowRows = (source: PageSource<S>, read: "delivered" | "retained"): OrderedRows => {
 			const own = slots()
 			const size = (): Expr => own.size.value()
+			const fetched = (query: Select): OrderedRows => ({ query, order: fetchedOrder(source) })
 			if (sources.length === 1) {
-				return paged(source, own.start, size)
+				return fetched(paged(source, own.start, size))
 			}
 			const origin = { kind: "node", node: source.origin.id } as const
 			const start = own.start
@@ -733,32 +772,36 @@ const requestProgram = <F extends PageFill, S, P>(
 				case "edge":
 				case "seek":
 					return read === "delivered"
-						? paged(source, start, size)
-						: retainedGroupRows(cx, {
-								groups: mapNonEmpty(sources, (g) => ({
-									rows: () => paged(g, start, size),
-									heading: g.heading
-								})),
-								own: { rows: () => paged(source, start, size), heading: source.heading },
-								origin,
-								comparators,
-								direction,
-								size: size(),
-								at: `node ${source.origin.id} (page ${variant} attachment)`
-							})
+						? fetched(paged(source, start, size))
+						: unorderedRows(
+								retainedGroupRows(cx, {
+									groups: mapNonEmpty(sources, (g) => ({
+										rows: () => paged(g, start, size),
+										heading: g.heading
+									})),
+									own: { rows: () => paged(source, start, size), heading: source.heading },
+									origin,
+									comparators,
+									direction,
+									size: size(),
+									at: `node ${source.origin.id} (page ${variant} attachment)`
+								})
+							)
 				case "offset": {
 					const reach = (): Expr => binary("+", start.offset.value(), size())
-					return positionedGroupRows(cx, {
-						groups: mapNonEmpty(sources, (g) => ({
-							rows: () => paged(g, edgeStart, reach),
-							heading: g.heading
-						})),
-						own: { rows: () => paged(source, edgeStart, reach), heading: source.heading },
-						origin,
-						comparators,
-						size: size(),
-						offset: start.offset.value()
-					})
+					return unorderedRows(
+						positionedGroupRows(cx, {
+							groups: mapNonEmpty(sources, (g) => ({
+								rows: () => paged(g, edgeStart, reach),
+								heading: g.heading
+							})),
+							own: { rows: () => paged(source, edgeStart, reach), heading: source.heading },
+							origin,
+							comparators,
+							size: size(),
+							offset: start.offset.value()
+						})
+					)
 				}
 			}
 		}
@@ -772,7 +815,11 @@ const requestProgram = <F extends PageFill, S, P>(
 				/** A source no attachment reads holds no rows for one: its window is its rows part alone. */
 				const attachments = source.attached
 					? source.attachments(
-							kit.retained(() => windowRows(source, "retained"), source.heading, source.origin).rows
+							kit.retained(
+								() => windowRows(source, "retained").query,
+								source.heading,
+								source.origin
+							).rows
 						)
 					: []
 				return { statement, attachments }
@@ -782,7 +829,7 @@ const requestProgram = <F extends PageFill, S, P>(
 			 * held rows in the fetch order, so the window is computed once (Retained).
 			 */
 			const retained = kit.retained(
-				() => windowRows(source, "retained"),
+				() => windowRows(source, "retained").query,
 				source.heading,
 				source.origin
 			)
@@ -790,14 +837,12 @@ const requestProgram = <F extends PageFill, S, P>(
 			const statement = kit.part(
 				() =>
 					part.kind === "held"
-						? heldWindow(
-								cx,
-								part.read(),
-								source,
-								(map) =>
-									kit.order(shape.order, source.heading, map, source.origin, source.orderHeading),
-								direction
-							)
+						? {
+								query: heldWindow(cx, part.read(), source, (map) =>
+									orderItemsIn(fetchedOrder(source), source.heading, map)
+								),
+								order: fetchedOrder(source)
+							}
 						: windowRows(source, "delivered"),
 				source.heading,
 				source.role

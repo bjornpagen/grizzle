@@ -196,8 +196,8 @@ export const everyServedReadDeliversItsRowsInItsKeysDeclaredOrderWhateverTheTabl
 			{
 				file: "packages/engine/src/lower/template.ts",
 				original:
-					"\t\t\t{ ...ast, body: plain, orderBy: collatedOrder(ast.orderBy, plain.targets, output.heading) },",
-				replacement: "\t\t\t{ ...ast, body: plain, orderBy: [] },",
+					"\t\t\t\torderBy: collatedOrder(statement.order, output.heading, at, plain.targets, (expr) => expr)\n",
+				replacement: "\t\t\t\torderBy: []\n",
 				why: "A delivered statement orders nothing: every read's rows come in the table's physical order, its insertion order and then its moved rows last."
 			},
 			{

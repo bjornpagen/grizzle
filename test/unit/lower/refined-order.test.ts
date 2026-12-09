@@ -116,7 +116,7 @@ export const aRefinedOutputTheDeliveryCastsIsOrderedByItsCastTheExpressionTheOut
 			kept: [],
 			kills: [
 				{
-					file: "packages/engine/src/lower/shapes/refined/index.ts",
+					file: "packages/engine/src/lower/conservative/refined.ts",
 					original: "\treturn { ...query, body, orderBy }",
 					replacement: "\treturn { ...query, body, orderBy: query.orderBy }",
 					why: "castOutputs leaves the ORDER BY item of a cast output uncast; the search fails."

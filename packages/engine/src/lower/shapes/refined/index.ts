@@ -2,7 +2,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { hasConstraint, type RefinedConstant } from "#compiler/check/refinement/index.ts"
-import { canonicalEquals, canonicalTextOf, catchRefusal } from "#compiler/core/canonical.ts"
+import { canonicalTextOf, catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
@@ -11,7 +11,7 @@ import { isRefined } from "#compiler/ir/scalar.ts"
 import { type LowerContext, physicalTypeRef } from "#compiler/lower/conservative/context.ts"
 import { lowerLiteral } from "#compiler/lower/conservative/expr/index.ts"
 import {
-	castBody,
+	castOutputs,
 	claimOf,
 	coreScope,
 	emptyScope,
@@ -23,16 +23,14 @@ import {
 } from "#compiler/lower/conservative/refined.ts"
 import { judgesLaw } from "#compiler/lower/conservative/types.ts"
 import type { FusedAttachment } from "#compiler/runtime/lower/fused.ts"
-import { type Cte, type Expr, selectColumns, type Select, type Target } from "#compiler/sql/ast.ts"
 import {
-	cast,
-	col,
-	mapTargets,
-	provedSelect,
-	sameTypeRef,
-	setBodyOf,
-	targetAs
-} from "#compiler/sql/build.ts"
+	type DeliveredOrder,
+	outputPosition,
+	type StatementRole,
+	statementOutput
+} from "#compiler/runtime/lower/tree.ts"
+import { type Cte, type Expr, selectColumns, type Select, type Target } from "#compiler/sql/ast.ts"
+import { cast, col, mapTargets, provedSelect, sameTypeRef, targetAs } from "#compiler/sql/build.ts"
 
 /**
  * A fused attachment column with each unproved refined field of its element cast to its domain inside the element,
@@ -186,31 +184,19 @@ const refineFused = (
  *
  * The fused attachment columns follow the heading in the outermost core.
  */
-/**
- * `query` with the outputs at `casts` cast to their domains, and each ORDER BY item that is one of those outputs cast
- * alike: SELECT DISTINCT orders only by expressions of its output list, and the cast output is the one there.
- */
-const castOutputs = (query: Select, casts: ReadonlyMap<number, TypeRef>): Select => {
-	const body = setBodyOf(castBody(query.body, casts), "the refined outputs' casts")
-	const before = query.body.kind === "core" ? query.body.targets : []
-	const after = body.kind === "core" ? body.targets : []
-	const orderBy = query.orderBy.map((item) => {
-		const at = before.findIndex((t) => canonicalEquals(t.expr, item.expr))
-		const now = after[at]
-		return at < 0 || now === undefined || now.expr === item.expr
-			? item
-			: { ...item, expr: now.expr }
-	})
-	return { ...query, body, orderBy }
-}
-
 export const refineDelivered = (
 	cx: LowerContext,
-	query: Select,
-	heading: Heading,
-	fused: ReadonlyArray<FusedAttachment>,
+	part: {
+		readonly query: Select
+		readonly role: StatementRole
+		readonly heading: Heading
+		readonly fused: ReadonlyArray<FusedAttachment>
+		readonly order: DeliveredOrder
+	},
 	entries: ReadonlyArray<Cte>
 ): Select => {
+	const { query, fused } = part
+	const heading = statementOutput(part.role, part.heading, part.fused).heading
 	const refined = heading.flatMap((c, i) => (isRefined(c.type) ? [{ column: c, position: i }] : []))
 	if (judgesLaw(cx.options.subject) || (refined.length === 0 && !isNonEmpty(fused))) {
 		return query
@@ -229,7 +215,10 @@ export const refineDelivered = (
 			casts.set(position, domain)
 		}
 	}
-	const out = casts.size === 0 ? query : castOutputs(query, casts)
+	const out =
+		casts.size === 0
+			? query
+			: castOutputs(query, casts, part.order, heading, outputPosition(part.role, part.heading))
 	if (!isNonEmpty(fused)) {
 		return out
 	}

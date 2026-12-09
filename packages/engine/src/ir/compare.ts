@@ -296,14 +296,27 @@ export interface FactOrderColumn {
  * holding its targets alone (sql/print.ts ordersZeroSigns), so a set boundary that is ordered is a set of facts
  * (factSet).
  */
-export const factOrderItems = (
-	columns: ReadonlyArray<FactOrderColumn>
-): ReadonlyArray<OrderItem> => [
-	...columns.map((c) => (c.direction === "asc" ? asc(c.expr) : desc(c.expr))),
+export const factOrderItems = (columns: ReadonlyArray<FactOrderColumn>): ReadonlyArray<OrderItem> =>
+	factOrderKeys(columns).map((k) => k.item)
+
+/**
+ * The ORDER BY keys of `columns` (factOrderItems), each with the column it orders by: a reader that writes the keys over
+ * other expressions of the same columns (a delivered statement read through a derived table, lower/template.ts) keeps
+ * each key's column, never finding it again from the expression.
+ */
+export const factOrderKeys = <C extends FactOrderColumn>(
+	columns: ReadonlyArray<C>
+): ReadonlyArray<{ readonly column: C; readonly item: OrderItem }> => [
+	...columns.map((c) => ({ column: c, item: c.direction === "asc" ? asc(c.expr) : desc(c.expr) })),
 	...columns.flatMap((c) => {
 		const carrier = nonIdentityCarrierOf(c.type)
 		return carrier === undefined || noNegativeZero(c.expr)
 			? []
-			: [zeroSignOrder(c.expr, carrier, c.direction === "asc" ? "ASC" : "DESC")]
+			: [
+					{
+						column: c,
+						item: zeroSignOrder(c.expr, carrier, c.direction === "asc" ? "ASC" : "DESC")
+					}
+				]
 	})
 ]

@@ -62,7 +62,7 @@ import {
 	type RowKeys
 } from "#compiler/lower/conservative/keys.ts"
 import { lowerSemiJoinAt } from "#compiler/lower/conservative/semi-join/index.ts"
-import { orderItemsOf } from "#compiler/lower/conservative/take/order.ts"
+import { orderItemsOf, orderSegmentsOf } from "#compiler/lower/conservative/take/order.ts"
 import {
 	type ConservativeParamSlot,
 	type ConservativeProgram,
@@ -83,6 +83,7 @@ import { partQuery, shiftedPart, type TaggedPart, taggedParts } from "#compiler/
 import { aggregateLowerer, keyedGroup } from "#compiler/lower/shapes/aggregate/index.ts"
 import { seededAttachment } from "#compiler/lower/shapes/attach-recursive/index.ts"
 import {
+	attachmentItems,
 	fusedLayout,
 	type PipelinedAttachment,
 	pipelinedAttachment,
@@ -119,13 +120,15 @@ import { collatedRows, executableQuery, executableQueryFrom } from "#compiler/lo
 import type { FusedAttachment } from "#compiler/runtime/lower/fused.ts"
 import {
 	type AttachedTree,
+	type DeliveredOrder,
 	deliveredHeading,
 	mapTree,
 	type RowsRole,
 	type StatementRole,
 	statementOutput,
 	type StatementRoots,
-	type StatementTree
+	type StatementTree,
+	unordered
 } from "#compiler/runtime/lower/tree.ts"
 import {
 	type Cte,
@@ -304,7 +307,7 @@ export const partedConservative = <Slot extends ConservativeParamSlot>(
 		appendAll(params, shift.params)
 		appendAll(names, s.sql.nameMap)
 		const executable = executableQueryFrom(
-			{ ast: shift.query, role: s.role, heading: s.heading, fused: [] },
+			{ ast: shift.query, role: s.role, heading: s.heading, fused: [], order: s.order },
 			supply
 		)
 		const { query, columns, shape } = partQuery(executable, supply)
@@ -962,7 +965,20 @@ interface LoweredPart {
 	readonly role: StatementRole
 	readonly heading: Heading
 	readonly fused: ReadonlyArray<FusedAttachment>
+	/** The output columns its query's ORDER BY orders by (DeliveredOrder). */
+	readonly order: DeliveredOrder
 }
+
+/** A delivery order over `heading` as the delivered order it writes (DeliveredOrder), none for an unordered one. */
+const deliveredOrderOf = (ordered: DeliveryOrder | undefined, heading: Heading): DeliveredOrder =>
+	ordered === undefined
+		? unordered
+		: orderSegmentsOf(
+				ordered.order,
+				heading,
+				{ leading: [], total: ordered.total, fixed: [] },
+				"own"
+			)
 
 /** An attachment placed as a part of its own under its parent's rows: the attachment, its parent key and its part. */
 interface PlacedAttachment {
@@ -1049,7 +1065,8 @@ export class OptimizedDelivery<
 		}
 		return collatedRows(
 			this.deliveredRows(this.#formed(spec), spec.heading, spec.origin, spec.order),
-			spec.heading
+			spec.heading,
+			deliveredOrderOf(spec.order, spec.heading)
 		)
 	}
 
@@ -1135,14 +1152,7 @@ export class OptimizedDelivery<
 		}
 		const entries: ReadonlyArray<Cte> = [...log.ctes]
 		/** A part's query, its refined outputs cast as the statement's WITH entries, which lead it, prove them. */
-		const refined = (part: LoweredPart): Select =>
-			refineDelivered(
-				cx,
-				part.query,
-				statementOutput(part.role, part.heading, part.fused).heading,
-				part.fused,
-				entries
-			)
+		const refined = (part: LoweredPart): Select => refineDelivered(cx, part, entries)
 		if (!isNonEmpty(others)) {
 			const output = statementOutput(only.role, only.heading, only.fused)
 			const ast = deliveredStatement(
@@ -1151,7 +1161,7 @@ export class OptimizedDelivery<
 				supply
 			)
 			const executable = executableQueryFrom(
-				{ ast, role: only.role, heading: only.heading, fused: only.fused },
+				{ ast, role: only.role, heading: only.heading, fused: only.fused, order: only.order },
 				supply
 			)
 			const nameMap = supply.map()
@@ -1166,7 +1176,8 @@ export class OptimizedDelivery<
 						params,
 						role: only.role,
 						heading: only.heading,
-						fused: only.fused
+						fused: only.fused,
+						order: only.order
 					}
 				},
 				roots
@@ -1175,7 +1186,7 @@ export class OptimizedDelivery<
 		const parts = mapNonEmpty([only, ...others], (part) => {
 			const ast = refined(part)
 			const executable = executableQueryFrom(
-				{ ast, role: part.role, heading: part.heading, fused: part.fused },
+				{ ast, role: part.role, heading: part.heading, fused: part.fused, order: part.order },
 				supply
 			)
 			const { query, columns, shape } = partQuery(executable, supply)
@@ -1225,15 +1236,7 @@ export class OptimizedDelivery<
 		origin: RelNode,
 		ordered: DeliveryOrder | undefined
 	): Select {
-		return this.deliveredSelect(rel, heading, origin, (map) =>
-			ordered === undefined
-				? []
-				: orderItemsOf(ordered.order, heading, map, {
-						leading: [],
-						total: ordered.total,
-						fixed: []
-					})
-		)
+		return this.deliveredSelect(rel, heading, origin, deliveredOrderOf(ordered, heading))
 	}
 
 	/** The program delivering `root`'s rows, its attachments' and its heading groups', as one statement (`#program`). */
@@ -1275,9 +1278,14 @@ export class OptimizedDelivery<
 		return this.#program(place)
 	}
 
-	/** The part delivering `query`, rows of heading `heading` in their delivery order, of role `role`, placed next. */
-	placedRows(query: Select, heading: Heading, role: RowsRole): DeliveredPart {
-		return this.#place({ query, role, heading, fused: [] })
+	/** The part delivering `query`, rows of heading `heading` in their delivery order `order`, of role `role`, placed next. */
+	placedRows(
+		query: Select,
+		heading: Heading,
+		role: RowsRole,
+		order: DeliveredOrder
+	): DeliveredPart {
+		return this.#place({ query, role, heading, fused: [], order })
 	}
 
 	/**
@@ -1357,11 +1365,17 @@ export class OptimizedDelivery<
 							spine,
 							fused.map((a) => a.attach),
 							this.facts,
-							spec.order
+							deliveredOrderOf(spec.order, spec.heading)
 						).query
 			const columns = fused.map((a) => fusedDescription(cx, a.attach, a.spine, spec.heading))
 			return {
-				statement: this.#place({ query, role: spec.role, heading: spec.heading, fused: columns }),
+				statement: this.#place({
+					query,
+					role: spec.role,
+					heading: spec.heading,
+					fused: columns,
+					order: deliveredOrderOf(spec.order, spec.heading)
+				}),
 				attachments: []
 			}
 		}
@@ -1371,7 +1385,8 @@ export class OptimizedDelivery<
 			query: this.deliveredRows(held.rows(), spec.heading, spec.origin, spec.order),
 			role: spec.role,
 			heading: spec.heading,
-			fused: []
+			fused: [],
+			order: deliveredOrderOf(spec.order, spec.heading)
 		})
 		const rows = statementRows(
 			cx,
@@ -1444,7 +1459,8 @@ export class OptimizedDelivery<
 						query: checkedAttachment(cx, attach, built.query, parentKey, child.heading, rows),
 						role,
 						heading: child.heading,
-						fused: []
+						fused: [],
+						order: built.order
 					})
 				),
 				attach,
@@ -1467,7 +1483,8 @@ export class OptimizedDelivery<
 				query: this.#heldAttachment(held, parentKey, childColumns, built.order, origin),
 				role,
 				heading: child.heading,
-				fused: []
+				fused: [],
+				order: built.order
 			})
 		)
 		const childRows = statementRows(
@@ -1519,7 +1536,7 @@ export class OptimizedDelivery<
 		held: HeldRows,
 		parentKey: Heading,
 		child: Heading,
-		order: PipelinedAttachment["order"],
+		order: DeliveredOrder,
 		origin: NameOrigin
 	): Select {
 		const cx = this.cx
@@ -1536,7 +1553,10 @@ export class OptimizedDelivery<
 					"an attachment's held rows"
 				)
 			),
-			orderBy: order(
+			orderBy: attachmentItems(
+				order,
+				parentKey,
+				child,
 				new Map(keys.map((k) => [k.name, col(alias, k.column)])),
 				new Map(own.map((c) => [c.name, col(alias, c.column)]))
 			)

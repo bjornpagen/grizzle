@@ -1,6 +1,6 @@
 import type { Identification } from "#compiler/analysis/physical/fds.ts"
 import type { Direction } from "#compiler/core/order.ts"
-import { type FactOrderColumn, factOrderItems } from "#compiler/ir/compare.ts"
+import { factOrderKeys } from "#compiler/ir/compare.ts"
 import {
 	type CompletedOrder,
 	type GroupOrders,
@@ -8,6 +8,7 @@ import {
 	type NodeOf,
 	sameCompletedOrder
 } from "#compiler/ir/rel.ts"
+import type { ScalarType } from "#compiler/ir/scalar.ts"
 import {
 	columnIn,
 	type ColumnMap,
@@ -15,7 +16,9 @@ import {
 	refuseStep
 } from "#compiler/lower/conservative/context.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
-import type { OrderItem } from "#compiler/sql/ast.ts"
+import type { DeliveredOrder, OrderedOutput, OrderSegment } from "#compiler/runtime/lower/tree.ts"
+import type { Expr, OrderItem } from "#compiler/sql/ast.ts"
+import { asc, desc } from "#compiler/sql/build.ts"
 
 /**
  * Whether a completed order's own keys are total over the rows it orders, and why: the rows have no column, or the
@@ -44,43 +47,83 @@ export interface OrderOptions {
 }
 
 /**
- * A completed order as ORDER BY items: the leading columns, then the order's keys, then, unless its keys are total, every
- * remaining heading column, ascending; each column once, and none `options` fixes. The rows are facts, a set by their
- * identity, -0 and +0 at otherwise equal columns two of them (conservative/context.ts factSetCore), so each of the
- * three is a segment, its columns' values and then their floats' zero signs (ir/compare.ts factOrderItems): an order
- * total over the facts' columns is total over the facts, the order's keys order the rows as a page's comparators read
- * them (lower/shapes/page/seek.ts seekKeysOf), and the completion orders only rows they tie.
+ * A completed order over `heading`, the columns of `side`, as the segments of a delivered order (DeliveredOrder): the
+ * leading columns, then the order's keys, then, unless its keys are total, every remaining heading column, ascending;
+ * each column once, and none `options` fixes. The rows are facts, a set by their identity, -0 and +0 at otherwise equal
+ * columns two of them (conservative/context.ts factSetCore), so each of the three is a segment of facts, its columns'
+ * values and then their floats' zero signs (ir/compare.ts factOrderKeys): an order total over the facts' columns is
+ * total over the facts, the order's keys order the rows as a page's comparators read them (lower/shapes/page/seek.ts
+ * seekKeysOf), and the completion orders only rows they tie.
+ */
+export const orderSegmentsOf = (
+	order: CompletedOrder,
+	heading: Heading,
+	options: OrderOptions,
+	side: OrderedOutput["side"]
+): DeliveredOrder => {
+	const used = new Set<string>(options.fixed)
+	const segment = (
+		keys: ReadonlyArray<{ readonly column: string; readonly dir: Direction }>
+	): OrderSegment => ({
+		by: "facts",
+		keys: keys.flatMap(({ column, dir }) => {
+			if (used.has(column)) {
+				return []
+			}
+			used.add(column)
+			return [{ side, column, direction: dir }]
+		})
+	})
+	const ascending = (column: string) => ({ column, dir: "asc" as const })
+	return [
+		segment(options.leading.map(ascending)),
+		segment(order.keys),
+		...(options.total.kind === "partial" ? [segment(heading.map((c) => ascending(c.name)))] : [])
+	]
+}
+
+/**
+ * `order`'s ORDER BY items, each with the output key it orders by, `output` giving each key's expression and type: a
+ * segment of facts each value then each float's zero sign (ir/compare.ts factOrderKeys), a segment of values its values
+ * alone.
+ */
+export const orderOver = (
+	order: DeliveredOrder,
+	output: (key: OrderedOutput) => { readonly expr: Expr; readonly type: ScalarType }
+): ReadonlyArray<{ readonly key: OrderedOutput; readonly item: OrderItem }> =>
+	order.flatMap((segment) =>
+		segment.by === "values"
+			? segment.keys.map((key) => {
+					const { expr } = output(key)
+					return { key, item: key.direction === "asc" ? asc(expr) : desc(expr) }
+				})
+			: factOrderKeys(
+					segment.keys.map((key) => ({ ...output(key), key, direction: key.direction }))
+				).map((k) => ({ key: k.column.key, item: k.item }))
+	)
+
+/** `order`'s ORDER BY items over a relation of `heading` read through `map`, its own columns (orderOver). */
+export const orderItemsIn = (
+	order: DeliveredOrder,
+	heading: Heading,
+	map: ColumnMap
+): ReadonlyArray<OrderItem> =>
+	orderOver(order, (key) => ({
+		expr: columnIn(map, key.column),
+		type: columnType(heading, key.column)
+	})).map((o) => o.item)
+
+/**
+ * A completed order as ORDER BY items over `heading` read through `map` (orderSegmentsOf, orderItemsIn): the order a take,
+ * a window or a delivery writes.
  */
 export const orderItemsOf = (
 	order: CompletedOrder,
 	heading: Heading,
 	map: ColumnMap,
 	options: OrderOptions
-): ReadonlyArray<OrderItem> => {
-	const used = new Set<string>(options.fixed)
-	const segment = (
-		keys: ReadonlyArray<{ readonly column: string; readonly dir: Direction }>
-	): ReadonlyArray<OrderItem> => {
-		const columns: Array<FactOrderColumn> = []
-		for (const { column, dir } of keys) {
-			if (!used.has(column)) {
-				used.add(column)
-				columns.push({
-					expr: columnIn(map, column),
-					type: columnType(heading, column),
-					direction: dir
-				})
-			}
-		}
-		return factOrderItems(columns)
-	}
-	const ascending = (column: string) => ({ column, dir: "asc" as const })
-	return [
-		...segment(options.leading.map(ascending)),
-		...segment(order.keys),
-		...(options.total.kind === "partial" ? segment(heading.map((c) => ascending(c.name))) : [])
-	]
-}
+): ReadonlyArray<OrderItem> =>
+	orderItemsIn(orderSegmentsOf(order, heading, options, "own"), heading, map)
 
 /**
  * Completed orders as ORDER BY items.
@@ -90,12 +133,15 @@ export const orderItemsOf = (
  * or not the key it rested on holds in the reading context; when the IR's order is already total the appended
  * columns never break a tie, and the order is unchanged.
  */
+export const completedSegments = (order: CompletedOrder, heading: Heading): DeliveredOrder =>
+	orderSegmentsOf(order, heading, { leading: [], total: partialOrder, fixed: [] }, "own")
+
+/** A completed order as ORDER BY items over `heading` read through `map` (completedSegments). */
 export const completedOrderItems = (
 	order: CompletedOrder,
 	heading: Heading,
 	map: ColumnMap
-): ReadonlyArray<OrderItem> =>
-	orderItemsOf(order, heading, map, { leading: [], total: partialOrder, fixed: [] })
+): ReadonlyArray<OrderItem> => orderItemsIn(completedSegments(order, heading), heading, map)
 
 /**
  * The one order rows of `orders`' heading groups are read in as one relation, through `heading`, the fields every group

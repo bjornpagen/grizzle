@@ -1,9 +1,11 @@
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import type { Direction } from "#compiler/core/order.ts"
 import type { Heading, HeadingColumn, NodeOf } from "#compiler/ir/rel.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 
@@ -87,6 +89,54 @@ export const statementOutput = <F extends { readonly name: string }>(
 		fusedAt: (j) => heading.length + j
 	}
 }
+
+/**
+ * One output column a delivered statement orders by (DeliveredOrder): by its name on its side of the statement's output
+ * (statementOutput), a column its role puts first (`key`, an attachment's parent key) or one of its relation's own
+ * (`own`), the two names apart, and its direction.
+ */
+export interface OrderedOutput {
+	readonly side: "key" | "own"
+	readonly column: string
+	readonly direction: Direction
+}
+
+/**
+ * A run of a delivered statement's order: keys ordered as facts, each value and then each float's zero sign
+ * (ir/compare.ts factOrderKeys), or by their values alone, a parent key's columns as its stitch reads them.
+ */
+export interface OrderSegment {
+	readonly by: "facts" | "values"
+	readonly keys: ReadonlyArray<OrderedOutput>
+}
+
+/**
+ * A delivered statement's order, as the output columns its ORDER BY orders by, run by run: the statement's ORDER BY is
+ * written from it over its own outputs (conservative/take/order.ts orderOver), and its executable form
+ * (lower/template.ts) writes it over that form's, each key at the position of the output it names, never found again
+ * from an expression.
+ */
+export type DeliveredOrder = ReadonlyArray<OrderSegment>
+
+/** The order of a statement delivered in none. */
+export const unordered: DeliveredOrder = Object.freeze([])
+
+/**
+ * The output position of each key of a delivered statement's order (DeliveredOrder), of role `role` and heading
+ * `heading`: a key's column among the columns its role puts first, or among its relation's own after them
+ * (statementOutput). Every key names a column of its side, by construction of the order; one that names none is a
+ * defect.
+ */
+export const outputPosition =
+	(role: StatementRole, heading: Heading) =>
+	(key: OrderedOutput): number => {
+		const names = key.side === "key" ? keyColumns(role) : deliveredHeading(heading)
+		const i = names.findIndex((c) => c.name === key.column)
+		if (i < 0) {
+			defect("a delivered statement's order names a column of its output")
+		}
+		return key.side === "key" ? i : keyColumns(role).length + i
+	}
 
 /**
  * A delivered statement of a program, the main statement or a heading group's, or an attachment statement, with the

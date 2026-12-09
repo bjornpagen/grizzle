@@ -1,11 +1,11 @@
 import { maxOf } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { bytesChunkLength } from "#compiler/codec/delivery.ts"
-import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { StatementSpec } from "#compiler/ir/products.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
 import { baseOf } from "#compiler/ir/scalar.ts"
+import { orderOver } from "#compiler/lower/conservative/take/order.ts"
 import type { ConservativeParamSlot, ProgramDelivery } from "#compiler/lower/conservative/types.ts"
 import {
 	type DeliveredColumn,
@@ -25,12 +25,17 @@ import type {
 import type { FusedAttachment } from "#compiler/runtime/lower/fused.ts"
 import { declaredSlotOf } from "#compiler/runtime/lower/slots.ts"
 import {
+	type DeliveredOrder,
+	deliveredHeading,
+	type OrderedOutput,
+	outputPosition,
 	type StatementOutput,
 	statementOutput,
 	type StatementRoots
 } from "#compiler/runtime/lower/tree.ts"
 import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import type {
+	Expr,
 	OperandBody,
 	OperandSelect,
 	OrderItem,
@@ -112,17 +117,25 @@ export const executableQuery = (statement: FusedStatement<ConservativeParamSlot>
  * statement defines a name another defines.
  */
 export const executableQueryFrom = (
-	statement: Pick<FusedStatement<ConservativeParamSlot>, "ast" | "role" | "heading" | "fused">,
+	statement: Pick<
+		FusedStatement<ConservativeParamSlot>,
+		"ast" | "role" | "heading" | "fused" | "order"
+	>,
 	supply: NameSupply
 ): PlainQuery => {
 	const ast = statement.ast
 	const output = statementOutput(statement.role, statement.heading, statement.fused)
 	const columns = outputColumns(output)
 	const delivered = columns.map((c) => c.delivered)
+	const at = outputPosition(statement.role, statement.heading)
 	const plain = outerCore(ast.body)
 	if (plain?.distinct === false && plain.groupBy.length === 0) {
 		return deliveredRows(
-			{ ...ast, body: plain, orderBy: collatedOrder(ast.orderBy, plain.targets, output.heading) },
+			{
+				...ast,
+				body: plain,
+				orderBy: collatedOrder(statement.order, output.heading, at, plain.targets, (expr) => expr)
+			},
 			delivered,
 			[],
 			supply,
@@ -136,22 +149,18 @@ export const executableQueryFrom = (
 		...c,
 		derived: supply.column(origin)
 	}))
-	const outputTexts = outputs.map((o) => canonicalTextOf(o.target.expr))
 	const outer = outputs.map((o) => targetAs(col(alias, o.derived), o.column.name))
 	/**
-	 * A deduplicating statement orders by its output columns, as PostgreSQL requires of SELECT DISTINCT: the one site of
-	 * that fact, which the lowering builds every such statement by and the ORDER BY AST does not carry.
+	 * A deduplicating statement orders by its output columns, as PostgreSQL requires of SELECT DISTINCT: its order is
+	 * written over the inner statement's outputs, which decide each key's items, and each item read as the outer column
+	 * of its key's output.
 	 */
-	const orderBy: ReadonlyArray<OrderItem> = collatedOrder(
-		ast.orderBy.map((item) => {
-			const ordered = outputs[outputTexts.indexOf(canonicalTextOf(item.expr))]
-			if (ordered === undefined) {
-				defect("an ORDER BY item that is an output column of a deduplicating statement")
-			}
-			return { ...item, expr: col(alias, ordered.derived) }
-		}),
-		outer,
-		output.heading
+	const orderBy = collatedOrder(
+		statement.order,
+		output.heading,
+		at,
+		outputs.map((o) => o.target),
+		(_expr, position) => col(alias, defined(outputs[position], "an ordered output").derived)
 	)
 	/**
 	 * The public names move to the outer SELECT, the only one that renames; the derived table's own
@@ -185,45 +194,57 @@ export const executableQueryFrom = (
 }
 
 /**
- * The ORDER BY of a delivered statement whose targets are `targets`, its heading's first: each item as it stands, and
- * one over a text column under the fixed collation (sql/build.ts cUtf8Collation), C.UTF-8's code point order, stated so
- * that no column's or database's default collation orders the rows a caller reads; every other type orders natively,
- * a number numerically, a closed id by its code. Every item orders by a column of the heading, which alone a completed
- * order names (logical/order.ts completeOrder), by its value or by a float's zero sign (sql/ast.ts OrderItem), so
- * an item that is no heading target is a defect.
+ * A delivered statement's ORDER BY (DeliveredOrder) over its outputs `targets` of heading `heading`, each key at its
+ * output's position (`at`), each item's expression the target's or, read through a derived table, the outer column's
+ * (`read`), and an item over a text column under the fixed collation (sql/build.ts cUtf8Collation), C.UTF-8's code
+ * point order, stated so that no column's or database's default collation orders the rows a caller reads; every other
+ * type orders natively, a number numerically, a closed id by its code, a float's zero sign by its sign (sql/ast.ts
+ * OrderItem).
  */
 const collatedOrder = (
-	orderBy: ReadonlyArray<OrderItem>,
+	order: DeliveredOrder,
+	heading: Heading,
+	at: (key: OrderedOutput) => number,
 	targets: ReadonlyArray<Target>,
-	heading: Heading
-): ReadonlyArray<OrderItem> => {
-	const typeOf = new Map(
-		heading.map((c, at) => [
-			canonicalTextOf(
-				defined(targets[at], "a delivered statement's target of each heading column").expr
-			),
-			c.type
-		])
-	)
-	return orderBy.map((item) => {
-		const type = typeOf.get(canonicalTextOf(item.expr))
-		if (type === undefined) {
-			defect("an ORDER BY item of a delivered statement that is a target of its heading")
+	read: (expr: Expr, position: number) => Expr
+): ReadonlyArray<OrderItem> =>
+	orderOver(order, (key) => {
+		const position = at(key)
+		return {
+			expr: defined(targets[position], "a delivered statement's target of each output column").expr,
+			type: defined(heading[position], "a delivered statement's output column").type
 		}
-		return baseOf(type).carrier === "text"
-			? { ...item, expr: { kind: "collate", expr: item.expr, collation: cUtf8Collation } }
-			: item
+	}).map(({ key, item }) => {
+		const position = at(key)
+		const expr = read(item.expr, position)
+		const type = defined(heading[position], "a delivered statement's output column").type
+		return {
+			...item,
+			expr:
+				baseOf(type).carrier === "text"
+					? { kind: "collate", expr, collation: cUtf8Collation }
+					: expr
+		}
 	})
-}
 
 /**
- * `rows`, of heading `heading`, its ORDER BY collated as a delivered statement's is (collatedOrder): a part's rows held
- * in a CTE in the order the part delivers them (shapes/index.ts rowsPart), which the part's own ORDER BY then reads
+ * `rows`, of heading `heading`, its ORDER BY `order` collated as a delivered statement's is (collatedOrder): a part's rows
+ * held in a CTE in the order the part delivers them (shapes/index.ts rowsPart), which the part's own ORDER BY then reads
  * presorted.
  */
-export const collatedRows = (rows: OperandSelect, heading: Heading): OperandSelect => ({
+export const collatedRows = (
+	rows: OperandSelect,
+	heading: Heading,
+	order: DeliveredOrder
+): OperandSelect => ({
 	...rows,
-	orderBy: collatedOrder(rows.orderBy, outputTargets(rows.body), heading)
+	orderBy: collatedOrder(
+		order,
+		deliveredHeading(heading),
+		outputPosition({ kind: "main" }, heading),
+		outputTargets(rows.body),
+		(expr) => expr
+	)
 })
 
 /**

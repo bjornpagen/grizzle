@@ -16,7 +16,12 @@ import type {
 } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
-import type { StatementRole, StatementRoots, StatementTree } from "#compiler/runtime/lower/tree.ts"
+import type {
+	DeliveredOrder,
+	StatementRole,
+	StatementRoots,
+	StatementTree
+} from "#compiler/runtime/lower/tree.ts"
 import type {
 	ArrayCheck,
 	ColumnDef,
@@ -441,6 +446,8 @@ export interface ConservativeStatement<
 	 * delivers one private boolean column `true` named __unit, one row for the unit tuple.
 	 */
 	readonly heading: Heading
+	/** The output columns its ORDER BY orders by (DeliveredOrder), which its executable form orders by (lower/template.ts). */
+	readonly order: DeliveredOrder
 }
 
 /**

@@ -17,7 +17,11 @@ import {
 import { type ParentRows, parentKeysSource } from "#compiler/lower/conservative/deliver.ts"
 import { partialOrder } from "#compiler/lower/conservative/take/order.ts"
 import { carriedFrom, positiveLinear } from "#compiler/lower/shapes/attach-recursive/carried.ts"
-import { attachmentOrder, type PipelinedAttachment } from "#compiler/lower/shapes/attach/index.ts"
+import {
+	attachmentItems,
+	attachmentOrder,
+	type PipelinedAttachment
+} from "#compiler/lower/shapes/attach/index.ts"
 import { stateTargets } from "#compiler/lower/shapes/recursion/terms.ts"
 import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import { orderIsTotal } from "#compiler/lower/shapes/take/order.ts"
@@ -245,7 +249,11 @@ export const seededAttachment = (
 		]
 	}
 	return {
-		query: { ...select(scanned), with: recursion, orderBy: order(originMap, stateMap) },
+		query: {
+			...select(scanned),
+			with: recursion,
+			orderBy: attachmentItems(order, parentColumns, child.heading, originMap, stateMap)
+		},
 		rows: { ...select(scanned), with: recursion },
 		order
 	}

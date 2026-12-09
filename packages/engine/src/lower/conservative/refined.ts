@@ -1,3 +1,4 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { guarantees } from "#compiler/check/refinement/index.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { regroupedFacts } from "#compiler/ir/compare.ts"
@@ -5,11 +6,19 @@ import { topoOrder } from "#compiler/ir/dag.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
 import { isRefined, regexRefOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { LowerContext } from "#compiler/lower/conservative/context.ts"
+import { orderOver } from "#compiler/lower/conservative/take/order.ts"
 import {
 	type ConservativeParamSlot,
 	type DeclaredValue,
 	judgesLaw
 } from "#compiler/lower/conservative/types.ts"
+import {
+	type DeliveredOrder,
+	type OrderedOutput,
+	outputPosition,
+	type StatementRole,
+	statementOutput
+} from "#compiler/runtime/lower/tree.ts"
 import { CompilePatterns, type PatternReads } from "#compiler/scalar/regex/patterns.ts"
 import {
 	type Cte,
@@ -452,7 +461,7 @@ export const storedColumns = (cx: LowerContext): ReadonlyMap<StoredColumnKey, Sc
  * of targets keeps a set's rows a set, and a set of facts is grouped by its targets as cast (ir/compare.ts
  * regroupedFacts).
  */
-export const castBody = (body: OperandBody, casts: ReadonlyMap<number, TypeRef>): OperandBody => {
+const castBody = (body: OperandBody, casts: ReadonlyMap<number, TypeRef>): OperandBody => {
 	switch (body.kind) {
 		case "core":
 			return castOperand(body, casts)
@@ -490,6 +499,35 @@ export const claimOf = (cx: LowerContext, column: HeadingColumn): Claim => ({
 /** The domain a refined value must be cast to: none when every definition of it is proved, else its claim's domain. */
 export const castDomain = (verdicts: ReadonlyArray<Verdict>, claim: Claim): TypeRef | undefined =>
 	verdicts.every((v) => v === "proved") ? undefined : claim.domain
+
+/**
+ * `query` with the outputs at `casts` cast to their domains, and its ORDER BY, `order` over its outputs, written again
+ * over the cast outputs, each item at its key's output (runtime/lower/tree.ts outputPosition): SELECT DISTINCT orders only
+ * by expressions of its output list, and the cast output is the one there. A query of a set operation orders by its
+ * arms' output names, which no cast moves.
+ */
+export const castOutputs = (
+	query: Select,
+	casts: ReadonlyMap<number, TypeRef>,
+	order: DeliveredOrder,
+	output: Heading,
+	at: (key: OrderedOutput) => number
+): Select => {
+	const body = setBodyOf(castBody(query.body, casts), "the refined outputs' casts")
+	if (query.body.kind !== "core" || body.kind !== "core") {
+		return { ...query, body }
+	}
+	const before = query.body.targets
+	const after = body.targets
+	const orderBy = orderOver(order, (key) => ({
+		expr: defined(before[at(key)], "a delivered statement's ordered output").expr,
+		type: defined(output[at(key)], "a delivered statement's ordered output column").type
+	})).map(({ key, item }) => ({
+		...item,
+		expr: defined(after[at(key)], "a delivered statement's ordered output").expr
+	}))
+	return { ...query, body, orderBy }
+}
 
 /**
  * A conservative delivered statement with its refined outputs validated where they are delivered (see the header).
@@ -532,9 +570,14 @@ export const castDomain = (verdicts: ReadonlyArray<Verdict>, claim: Claim): Type
 export const refineConservative = (
 	cx: LowerContext,
 	query: Select,
-	delivered: Heading,
+	statement: {
+		readonly role: StatementRole
+		readonly heading: Heading
+		readonly order: DeliveredOrder
+	},
 	unit: boolean
 ): Select => {
+	const delivered = statementOutput(statement.role, statement.heading, []).heading
 	const relabeled = query
 	if (unit || judgesLaw(cx.options.subject) || !delivered.some((c) => isRefined(c.type))) {
 		return relabeled
@@ -551,23 +594,13 @@ export const refineConservative = (
 			casts.set(position, domain)
 		}
 	}
-	if (casts.size === 0) {
-		return relabeled
-	}
-	const body = castBody(relabeled.body, casts)
-	/** An ORDER BY item that is a cast target is cast alike. */
-	const before = relabeled.body.kind === "core" ? relabeled.body.targets : []
-	const after = body.kind === "core" ? body.targets : []
-	const renamed = new Map<Expr, Expr>()
-	for (const [i, t] of before.entries()) {
-		const now = after[i]
-		if (now !== undefined && now.expr !== t.expr) {
-			renamed.set(t.expr, now.expr)
-		}
-	}
-	const orderBy = relabeled.orderBy.map((o) => {
-		const now = renamed.get(o.expr)
-		return now === undefined ? o : { ...o, expr: now }
-	})
-	return { ...relabeled, body: setBodyOf(body, "the refined outputs' casts"), orderBy }
+	return casts.size === 0
+		? relabeled
+		: castOutputs(
+				relabeled,
+				casts,
+				statement.order,
+				delivered,
+				outputPosition(statement.role, statement.heading)
+			)
 }

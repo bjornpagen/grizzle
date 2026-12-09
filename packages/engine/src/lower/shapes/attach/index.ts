@@ -30,8 +30,11 @@ import {
 	parentKeysSource
 } from "#compiler/lower/conservative/deliver.ts"
 import {
-	type OrderTotality,
+	orderItemsIn,
 	orderItemsOf,
+	orderOver,
+	orderSegmentsOf,
+	type OrderTotality,
 	partialOrder
 } from "#compiler/lower/conservative/take/order.ts"
 import type { DeliveredBreach } from "#compiler/lower/conservative/types.ts"
@@ -39,8 +42,10 @@ import { resultCast } from "#compiler/lower/delivery.ts"
 import { attachmentPrefix, attachmentRead } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { atRowWalk } from "#compiler/lower/shapes/semi-join/index.ts"
 import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
-import { type DeliveryOrder, orderIsTotal } from "#compiler/lower/shapes/take/order.ts"
+import { orderIsTotal } from "#compiler/lower/shapes/take/order.ts"
+import { columnType } from "#compiler/runtime/lower/columns.ts"
 import { type FusedColumn, type FusedLayout, fusedElement } from "#compiler/runtime/lower/fused.ts"
+import { type DeliveredOrder, unordered } from "#compiler/runtime/lower/tree.ts"
 import type {
 	Cte,
 	Expr,
@@ -51,7 +56,6 @@ import type {
 	Target
 } from "#compiler/sql/ast.ts"
 import {
-	asc,
 	col,
 	cteRefAs,
 	conjunction,
@@ -223,22 +227,15 @@ export const withFusedAttachments = (
 	spine: ReadonlyArray<RelNode>,
 	attachments: ReadonlyArray<NodeOf<"Attach">>,
 	facts: ShapeFacts,
-	/** The delivered rows' order, or undefined for an unordered delivery. */
-	ordered: DeliveryOrder | undefined
+	/** The delivered rows' order (DeliveredOrder), of the heading's columns. */
+	order: DeliveredOrder
 ): { readonly query: Select; readonly columns: ReadonlyArray<string> } => {
 	const source = cx.wrap(parent, heading, { kind: "node", node: origin.id })
 	const targets: Array<Target> = [...headingTargets(heading, source.map)]
 	for (const attach of attachments) {
 		targets.push(target(fusedAttachment(cx, attach, spine, source.map, facts)))
 	}
-	const orderBy: ReadonlyArray<OrderItem> =
-		ordered === undefined || heading.length === 0
-			? []
-			: orderItemsOf(ordered.order, heading, source.map, {
-					leading: [],
-					total: ordered.total,
-					fixed: []
-				})
+	const orderBy = heading.length === 0 ? [] : orderItemsIn(order, heading, source.map)
 	const subject = cx.options.subject
 	const [first, ...rest] =
 		subject.kind === "readBack"
@@ -270,26 +267,49 @@ export const withFusedAttachments = (
 export interface PipelinedAttachment {
 	readonly query: Select
 	readonly rows: Select
-	readonly order: (parent: ColumnMap, child: ColumnMap) => ReadonlyArray<OrderItem>
+	readonly order: DeliveredOrder
 }
 
 /**
- * An attachment's delivery order over rows of its columns: each parent key column ascending, then the child's order,
- * completed by the child's heading unless `total` (take/order.ts); none for an unordered attachment.
+ * An attachment's delivery order (DeliveredOrder): each parent key column ascending, by value, then the child's order,
+ * completed by the child's heading unless `total` (take/order.ts orderSegmentsOf); none for an unordered attachment.
  */
-export const attachmentOrder =
-	(attach: NodeOf<"Attach">, parentColumns: Heading, total: OrderTotality) =>
-	(parent: ColumnMap, child: ColumnMap): ReadonlyArray<OrderItem> =>
-		attach.order === undefined
-			? []
-			: [
-					...parentColumns.map((c) => asc(columnIn(parent, c.name))),
-					...orderItemsOf(attach.order, attach.child.heading, child, {
-						leading: [],
-						total,
-						fixed: []
-					})
-				]
+export const attachmentOrder = (
+	attach: NodeOf<"Attach">,
+	parentColumns: Heading,
+	total: OrderTotality
+): DeliveredOrder =>
+	attach.order === undefined
+		? unordered
+		: [
+				{
+					by: "values",
+					keys: parentColumns.map((c) => ({ side: "key", column: c.name, direction: "asc" }))
+				},
+				...orderSegmentsOf(
+					attach.order,
+					attach.child.heading,
+					{ leading: [], total, fixed: [] },
+					"own"
+				)
+			]
+
+/**
+ * An attachment's ORDER BY items (attachmentOrder) over rows of its columns, the parent key's of `parentColumns` read
+ * through `parent` and the child's of `childColumns` through `child`.
+ */
+export const attachmentItems = (
+	order: DeliveredOrder,
+	parentColumns: Heading,
+	childColumns: Heading,
+	parent: ColumnMap,
+	child: ColumnMap
+): ReadonlyArray<OrderItem> =>
+	orderOver(order, (key) =>
+		key.side === "key"
+			? { expr: columnIn(parent, key.column), type: columnType(parentColumns, key.column) }
+			: { expr: columnIn(child, key.column), type: columnType(childColumns, key.column) }
+	).map((o) => o.item)
 
 /**
  * The child's rows for one parent key, its values fixed inside: the child at the correlation, pair for pair
@@ -544,7 +564,13 @@ export const pipelinedAttachment = (
 					conjunction(part.where)
 				)
 	return {
-		query: withLeading({ ...select(body), orderBy: order(parentMap, part.child) }, ctes),
+		query: withLeading(
+			{
+				...select(body),
+				orderBy: attachmentItems(order, parentColumns, child.heading, parentMap, part.child)
+			},
+			ctes
+		),
 		rows: withLeading(select(body), ctes),
 		order
 	}

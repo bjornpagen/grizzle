@@ -19,7 +19,6 @@ import {
 } from "#compiler/ir/rel.ts"
 import { withAdmission } from "#compiler/lower/conservative/admission.ts"
 import {
-	type ColumnMap,
 	columnIn,
 	correlationEqualities,
 	emptyEnv,
@@ -38,7 +37,12 @@ import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import { bindLaterally } from "#compiler/lower/conservative/expr/lateral.ts"
 import { keySetCore, noRowKeys, type RowKeys } from "#compiler/lower/conservative/keys.ts"
 import { refineConservative } from "#compiler/lower/conservative/refined.ts"
-import { completedOrderItems } from "#compiler/lower/conservative/take/order.ts"
+import {
+	completedOrderItems,
+	completedSegments,
+	orderItemsIn,
+	orderOver
+} from "#compiler/lower/conservative/take/order.ts"
 import type {
 	ConservativeProgram,
 	ConservativeStatement,
@@ -52,11 +56,13 @@ import { armCores, setOperation } from "#compiler/lower/conservative/union/arms.
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 import {
 	type AttachedTree,
+	type DeliveredOrder,
 	deliveredHeading,
 	type ParentKeyColumn,
 	statementOutput,
 	type StatementRole,
-	type StatementRoots
+	type StatementRoots,
+	unordered
 } from "#compiler/runtime/lower/tree.ts"
 import { searchedOnly, storedOnly } from "#compiler/scalar/registry.ts"
 import type {
@@ -66,7 +72,6 @@ import type {
 	FromItem,
 	FromSource,
 	OperandSelect,
-	OrderItem,
 	EmittedSql,
 	Select,
 	Target
@@ -74,7 +79,6 @@ import type {
 
 import {
 	and,
-	asc,
 	col,
 	conjunction,
 	countStar,
@@ -533,9 +537,15 @@ type HeadingGroup = NodeOf<"Union">["groups"][number]
  */
 interface AttachmentQuery {
 	readonly delivered: Select
+	/** The output columns its ORDER BY orders by: the parent key's, then the child's order (DeliveredOrder). */
+	readonly order: DeliveredOrder
 	readonly keys: (demand: Heading) => Select
 	readonly parentKey: ReadonlyArray<ParentKeyColumn>
 }
+
+/** A delivery's order over `heading`: a completed order, completed by the heading (completedSegments), or none. */
+const deliveryOrder = (order: CompletedOrder | undefined, heading: Heading): DeliveredOrder =>
+	order === undefined ? unordered : completedSegments(order, heading)
 
 /**
  * What every delivery over `cx` reads: each statement begun with placeholders of its own, a declared parameter's or one
@@ -566,20 +576,20 @@ export class Delivery<Own extends PageParamSlot = never> {
 
 	/**
 	 * SELECT <columns> FROM (<rel>) AS r(...) ORDER BY <items>: a relation delivered as the statement's rows, in the order
-	 * `orderBy` reads off its columns; none for a heading of no column, whose one row has no order.
+	 * `order` names of its columns (DeliveredOrder); none for a heading of no column, whose one row has no order.
 	 */
 	deliveredSelect(
 		rel: OperandSelect,
 		heading: Heading,
 		origin: RelNode,
-		orderBy: (map: ColumnMap) => ReadonlyArray<OrderItem>
+		order: DeliveredOrder
 	): Select {
 		const source = this.cx.wrap(rel, heading, { kind: "node", node: origin.id })
 		return {
 			...select(
 				keyedSet(headingTargets(heading, source.map), [source.item], undefined, "a delivery")
 			),
-			orderBy: heading.length === 0 ? [] : orderBy(source.map)
+			orderBy: heading.length === 0 ? [] : orderItemsIn(order, heading, source.map)
 		}
 	}
 
@@ -756,7 +766,8 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 	statement(
 		query: Select,
 		rows: Heading,
-		role: StatementRole
+		role: StatementRole,
+		order: DeliveredOrder
 	): ConservativeStatement<DeclaredParamSlot | Own> {
 		const output = statementOutput(role, rows, [])
 		return {
@@ -764,26 +775,23 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 			...printedStatement(
 				withAdmission(
 					this.cx,
-					refineConservative(this.cx, query, output.heading, rows.length === 0)
+					refineConservative(this.cx, query, { role, heading: rows, order }, rows.length === 0)
 				),
 				output.names,
 				this.cx.supply
 			),
 			params: [...this.params.slots],
-			heading: rows
+			heading: rows,
+			order
 		}
 	}
 
-	/** SELECT <columns> FROM (<rel>) AS r(...) [ORDER BY ...]: a relation delivered as the statement's rows. */
-	delivered(
-		rel: OperandSelect,
-		heading: Heading,
-		origin: RelNode,
-		order: CompletedOrder | undefined
-	): Select {
-		return this.deliveredSelect(rel, heading, origin, (map) =>
-			order === undefined ? [] : completedOrderItems(order, heading, map)
-		)
+	/**
+	 * SELECT <columns> FROM (<rel>) AS r(...) [ORDER BY ...]: a relation delivered as the statement's rows, in the order
+	 * `order` names (deliveryOrder).
+	 */
+	delivered(rel: OperandSelect, heading: Heading, origin: RelNode, order: DeliveredOrder): Select {
+		return this.deliveredSelect(rel, heading, origin, order)
 	}
 
 	/** One statement per heading group, each with its attachments' statements (groupStatement, groupAttachments). */
@@ -843,8 +851,14 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 			}
 			return rows
 		}
-		const query = this.delivered(rel(), group.heading, union, groupOrder(plan, gi))
-		const statement = this.statement(query, group.heading, { kind: "headingGroup", group: gi })
+		const order = deliveryOrder(groupOrder(plan, gi), group.heading)
+		const query = this.delivered(rel(), group.heading, union, order)
+		const statement = this.statement(
+			query,
+			group.heading,
+			{ kind: "headingGroup", group: gi },
+			order
+		)
 		return { statement, rel }
 	}
 
@@ -891,10 +905,12 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 			child.heading,
 			rows
 		)
-		const statement = this.statement(query, child.heading, {
-			kind: "attachment",
-			parentKey: built.parentKey
-		})
+		const statement = this.statement(
+			query,
+			child.heading,
+			{ kind: "attachment", parentKey: built.parentKey },
+			built.order
+		)
 		const attachments = this.attachments(this.spine(attach.child), {
 			heading: child.heading,
 			keys: (demand) => this.attachmentQuery(attach, spine, rows).keys(demand)
@@ -925,13 +941,21 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 		)
 		const from = [parent.item, source.item]
 		const parentFacts = parentExprs.map((p) => ({ target: target(p.expr), type: p.type }))
-		const orderBy: ReadonlyArray<OrderItem> =
+		const order: DeliveredOrder =
 			attach.order === undefined
-				? []
+				? unordered
 				: [
-						...parentExprs.map((p) => asc(p.expr)),
-						...completedOrderItems(attach.order, child.heading, source.map)
+						{
+							by: "values",
+							keys: parentKey.map((c) => ({ side: "key", column: c.name, direction: "asc" }))
+						},
+						...completedSegments(attach.order, child.heading)
 					]
+		const orderBy = orderOver(order, (key) =>
+			key.side === "key"
+				? { expr: columnIn(parentMap, key.column), type: columnType(parentKey, key.column) }
+				: { expr: columnIn(source.map, key.column), type: columnType(child.heading, key.column) }
+		).map((o) => o.item)
 		/**
 		 * The parent keys, one zero of each value as their key set holds them (keysOf), each with its child's facts, a set
 		 * of them by their identity; a child of no column, the parent keys beside the unit relation's column.
@@ -948,6 +972,7 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 				)
 		return {
 			delivered: { ...select(delivered), orderBy },
+			order,
 			keys: (demand) =>
 				select(
 					keySetCore(
@@ -971,8 +996,9 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 		const rows = root.kind === "OrderedResult" ? root.input : root
 		this.beginStatement()
 		const rel = (): OperandSelect => this.cx.lower(rows, emptyEnv)
-		const query = this.delivered(rel(), rows.heading, rows, order)
-		const statement = this.statement(query, rows.heading, { kind: "main" })
+		const delivered = deliveryOrder(order, rows.heading)
+		const query = this.delivered(rel(), rows.heading, rows, delivered)
+		const statement = this.statement(query, rows.heading, { kind: "main" }, delivered)
 		const attachments = this.attachments(
 			this.spine(rows),
 			statementRows(this.cx, rows.heading, rows, rel, noRowKeys)

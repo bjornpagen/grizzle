@@ -106,7 +106,7 @@ export const thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptim
 			{
 				file: "packages/engine/src/ir/compare.ts",
 				original:
-					'\t\t\t: [zeroSignOrder(c.expr, carrier, c.direction === "asc" ? "ASC" : "DESC")]',
+					'\t\t\t: [\n\t\t\t\t\t{\n\t\t\t\t\t\tcolumn: c,\n\t\t\t\t\t\titem: zeroSignOrder(c.expr, carrier, c.direction === "asc" ? "ASC" : "DESC")\n\t\t\t\t\t}\n\t\t\t\t]',
 				replacement: "\t\t\t: []",
 				why: "An ORDER BY over facts orders by values alone, so a window cut between a relation's -0 and 0 keeps either, and a walk, whose seeks order -0 first, loses or repeats one; the kept case fails."
 			},
