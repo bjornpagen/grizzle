@@ -4093,7 +4093,7 @@ class Differ {
 			const key = targetKey(c.on)
 			const slot = touchedIn.get(key)
 			if (slot !== undefined) {
-				this.sql(slotFile[slot].comments, [c])
+				this.sql(slotFile(slot).comments, [c])
 			} else if (before.get(key) !== c.text) {
 				this.sql("publish.comments", [c])
 			}

@@ -300,7 +300,7 @@ export const recheckCase = (step: Step) =>
 				const steps = next.generated.plan.steps
 				/** The steps of the draft in `phase`'s file, each with the statements it runs. */
 				const inPhase = (phase: "structure" | "validate") =>
-					Arr.filter(steps, (s) => slotFile[s.slot].phase === phase)
+					Arr.filter(steps, (s) => slotFile(s.slot).phase === phase)
 				const structure = inPhase("structure")
 				const statementsOf = (within: ReadonlyArray<PlanStep>) =>
 					Arr.flatMap(within, (s) => draftedStatements(s.draft))

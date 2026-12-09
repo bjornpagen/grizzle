@@ -26,8 +26,8 @@ import {
 	type CommentSlot,
 	type Declarations,
 	type Draft,
-	isCommentSlot,
-	type Step
+	type Step,
+	slotFile
 } from "#compiler/deploy/diff/plan.ts"
 import { type MigrationDraft, draftMigration } from "#compiler/deploy/render/generate.ts"
 import {
@@ -477,7 +477,7 @@ type Unspoken = CommentSlot | "publish.defaults"
 type Spoken = Exclude<Step["slot"], Unspoken>
 
 const unspoken = (slot: Step["slot"]): slot is Unspoken =>
-	isCommentSlot(slot) || slot === "publish.defaults"
+	slotFile(slot).comments === slot || slot === "publish.defaults"
 
 /** A step's words by slot, the unspoken slots left out. */
 type Seen = ReadonlyMap<Spoken, ReadonlyArray<string>>

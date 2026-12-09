@@ -187,7 +187,7 @@ export const heldAt = (owners: number) =>
 			const { table } = namesOf(state.declared)
 			const third = defined(m.migrations[2], "the third version's migration")
 			const updates = Arr.flatMap(third.steps, (step) =>
-				slotFile[step.slot].phase === "structure"
+				slotFile(step.slot).phase === "structure"
 					? Arr.flatMap(draftedStatements(step.draft), (st) =>
 							st.kind === "update" && printObjectName(st.table) === table("Member") ? [st] : []
 						)

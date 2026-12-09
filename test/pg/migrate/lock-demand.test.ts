@@ -544,7 +544,7 @@ export const aCommentLocksNothingPastItsCatalog = property.explore(
 			},
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
-				original: "\t\t\t\tthis.sql(slotFile[slot].comments, [c])\n",
+				original: "\t\t\t\tthis.sql(slotFile(slot).comments, [c])\n",
 				replacement: '\t\t\t\tthis.sql("publish.comments", [c])\n',
 				why: "Every comment of an object the migration creates goes to Publish's last transaction, which locks each such object again where its creating transaction held it already: a fresh install's publish holds every table, constraint, index, type and function the folder created, edullm's QTI install 7,403 objects where its views, grants and roles hold 2,840."
 			}

@@ -26,7 +26,7 @@
  * Where a migration runs a rule's check, every table it reads holds its target primary key: the check is a Validate step
  * (deploy/diff/diff.ts ruleChecks), after the unique index Indexes built for a key over a table that may hold rows,
  * which enforces the key from then, and before which every other key stands (diff.ts ownConstraint); the key's
- * constraint is attached to that index in Publish (deploy/diff/plan.ts slots, slotFile), whose ACCESS EXCLUSIVE no long
+ * constraint is attached to that index in Publish (deploy/diff/plan.ts slotFiles), whose ACCESS EXCLUSIVE no long
  * check runs under. The second box, exhausted, drafts a migration adding the rule from a version without it, A's key
  * kept, widened from (id) to (id, k), or moved to (k, a), with or without M's negated arm. The oracle is the plan
  * itself: each check is in Validate, every primary key a step attaches to a table the check reads has its unique index
@@ -259,8 +259,10 @@ export const aLawsFullViolationQueryRunsEachRulesCheckInValidateAfterEveryPrimar
 		kills: [
 			{
 				file: "packages/engine/src/deploy/diff/plan.ts",
-				original: '\t"indexes.concurrent",\n\t"indexes.concurrent.comments",\n\t"validate",',
-				replacement: '\t"validate",\n\t"indexes.concurrent",\n\t"indexes.concurrent.comments",',
+				original:
+					'\t{\n\t\tphase: "indexes",\n\t\ttransaction: false,\n\t\tbody: ["indexes.concurrent"],\n\t\tcomments: "indexes.concurrent.comments"\n\t},\n\t{\n\t\tphase: "validate",\n\t\ttransaction: true,\n\t\tbody: ["validate", "validate.retrigger"],\n\t\tcomments: "validate.comments"\n\t},\n',
+				replacement:
+					'\t{\n\t\tphase: "validate",\n\t\ttransaction: true,\n\t\tbody: ["validate", "validate.retrigger"],\n\t\tcomments: "validate.comments"\n\t},\n\t{\n\t\tphase: "indexes",\n\t\ttransaction: false,\n\t\tbody: ["indexes.concurrent"],\n\t\tcomments: "indexes.concurrent.comments"\n\t},\n',
 				why: "Validate's checks run before the unique indexes of the keys they read are built; it fails the second box."
 			},
 			{

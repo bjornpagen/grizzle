@@ -196,7 +196,7 @@ export const sharedCase = (c: SharedCase, notes: Case<Feature>) =>
 			const second = defined(m.migrations[1], "the second version's migration")
 			const memberUpdates = Arr.filter(
 				Arr.flatMap(second.steps, (s) =>
-					slotFile[s.slot].phase === "structure" ? draftedStatements(s.draft) : []
+					slotFile(s.slot).phase === "structure" ? draftedStatements(s.draft) : []
 				),
 				(st) => st.kind === "update" && printObjectName(st.table) === table("Member")
 			)
