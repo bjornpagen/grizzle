@@ -22,7 +22,8 @@ import {
 	type RoleChanges,
 	RoleViews,
 	type ServableRole,
-	servableRoles
+	servableRoles,
+	type WorkloadPlace
 } from "#compiler/plan/change.ts"
 import {
 	type AnyWorkload,
@@ -58,15 +59,6 @@ import {
 	type UncoveredRead,
 	type UninstalledRole
 } from "#compiler/plan/serve.ts"
-
-/**
- * Where the compile of a login's workload refused: the login itself (the snapshot it compiles under, or its served
- * file), one of its roles (the role's artifacts, contexts or PostgreSQL role), or one program of a role.
- */
-export type WorkloadPlace =
-	| { readonly kind: "login" }
-	| { readonly kind: "role"; readonly role: string }
-	| { readonly kind: "program"; readonly role: string; readonly program: string }
 
 /**
  * The compile of a login's workload refused, at `place`, for `error`: a CompileError, a workload ChangeSet no served
@@ -122,12 +114,9 @@ export const planRefusal = (login: ServedInput, refused: WorkloadPlanRefused): S
 	)
 }
 
-/** A refusal of the login's compile, at the role and the program it names (adapter/served/login.ts). */
-export const atRole = (refused: ChangeRefused): ServedRefusal => ({
-	place:
-		refused.program === undefined
-			? { kind: "role", role: refused.role }
-			: { kind: "program", role: refused.role, program: refused.program },
+/** A refusal of the login's compile, at the place it names (adapter/served/login.ts). */
+export const atPlace = (refused: ChangeRefused): ServedRefusal => ({
+	place: refused.place,
 	error: refused.error
 })
 
@@ -209,7 +198,7 @@ const compileServed = Effect.fn("compileServed")(function* (
 		footprints,
 		records: servedRecordsOf(login.login.relations, footprint)
 	}
-}, Effect.mapError(atRole))
+}, Effect.mapError(atPlace))
 
 /**
  * A login's served file, as generate writes it to `served/<login>.json`: its login's declared name and the canonical
@@ -348,7 +337,7 @@ export const snapshotCompiler = (input: ServedInput, snapshot: unknown): Snapsho
 					? input
 					: { ...input, login: { ...input.login, workload } }
 			const served = yield* Effect.mapError(fromEngine(servedSnapshot()), atLogin)
-			const reach = yield* Effect.mapError(workloadReach(login), atRole)
+			const reach = yield* Effect.mapError(workloadReach(login), atPlace)
 			const over = yield* Effect.mapError(fromEngine(overOf(served, reach.served)), atLogin)
 			yield* Effect.mapError(
 				fromEngine(
@@ -363,14 +352,14 @@ export const snapshotCompiler = (input: ServedInput, snapshot: unknown): Snapsho
 					error: uninstalled
 				})
 			)
-			const named = yield* Effect.mapError(fromEngine(over.named), atRole)
+			const named = yield* Effect.mapError(fromEngine(over.named), atPlace)
 			const unranked = yield* Effect.mapError(
 				loginChangesOver(login.login, named, over.artifacts, over.installation, clock, over.views),
-				atRole
+				atPlace
 			)
 			const changes = yield* Effect.mapError(
-				rankedOver(login.login.desc.name, unranked, served.derived.borrows.order),
-				atRole
+				rankedOver(unranked, served.derived.borrows.order),
+				atPlace
 			)
 			const footprints = yield* Effect.mapError(
 				fromEngine(loginFootprints(login.login.workload, login.login.base, over.artifacts)),
@@ -379,7 +368,7 @@ export const snapshotCompiler = (input: ServedInput, snapshot: unknown): Snapsho
 			const roles = servableRoles(changes)
 			const reads = yield* Effect.mapError(
 				loginReadsOver(login.login, roles, over.artifacts, clock, over.readers),
-				atRole
+				atPlace
 			)
 			const compiled = yield* compileServed(
 				login,

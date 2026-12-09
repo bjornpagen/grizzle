@@ -12,7 +12,7 @@ import {
 } from "effect"
 import { matchesFile } from "#adapter/boundary/files.ts"
 import { fromEngine } from "#adapter/engine.ts"
-import { atRole, type ServedEntry, servedEntry } from "#adapter/served/compile.ts"
+import { atPlace, type ServedEntry, servedEntry } from "#adapter/served/compile.ts"
 import { artifactsOver, basisUnder, workloadReach } from "#adapter/served/login.ts"
 import type { DraftRequest, GenerateMode } from "#cli/args.ts"
 import { committedSnapshot, continuedChain } from "#cli/committed.ts"
@@ -580,7 +580,7 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 						new ServedRefused({
 							declared: schema.declared,
 							login: refused.login,
-							...atRole(refused.refused)
+							...atPlace(refused.refused)
 						})
 					)
 	)

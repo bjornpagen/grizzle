@@ -32,7 +32,8 @@ import {
 } from "#compiler/plan/common.ts"
 import { type InstalledIndexes, snapshotIndexes } from "#compiler/plan/serve.ts"
 
-export type { ServedRefusal, WorkloadPlace } from "#adapter/served/compile.ts"
+export type { ServedRefusal } from "#adapter/served/compile.ts"
+export type { WorkloadPlace } from "#compiler/plan/change.ts"
 export type {
 	PlannedLogin,
 	PlannedQueries,

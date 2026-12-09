@@ -32,6 +32,8 @@ import {
 	servableRoles,
 	type ServableVariants,
 	variantsEntries,
+	type WorkloadPlace,
+	workloadPlaceText,
 	type WorkloadProgram,
 	type LockOrder
 } from "#compiler/plan/change.ts"
@@ -99,20 +101,15 @@ import {
  * commits as the login's served workload and `grizzle check` compiles again to compare. Compile time only: no runtime
  * module imports it.
  *
- * A login's compile refused: the role it was compiling, by its name in the login, the program of the login's workloads
- * that refused, none where the role's own artifacts, contexts or theory did, and the compiler's refusal.
+ * A login's compile refused at `place` (program/workload/change.ts WorkloadPlace): the login, a role whose own
+ * artifacts, contexts or theory refused, or one program of a role; and the compiler's refusal.
  */
 class WorkloadRefused extends Data.TaggedError("WorkloadRefused")<{
-	readonly role: string
-	readonly program: string | undefined
+	readonly place: WorkloadPlace
 	readonly error: CompileError
 }> {
 	override get message(): string {
-		const at =
-			this.program === undefined
-				? `role ${this.role}`
-				: `program ${this.program} on role ${this.role}`
-		return `${at} does not compile: ${this.error.message}`
+		return `${workloadPlaceText(this.place)} does not compile: ${this.error.message}`
 	}
 }
 
@@ -130,7 +127,7 @@ const theoryRole = (artifacts: SchemaArtifacts): string | undefined =>
 const roleRefused =
 	(role: string) =>
 	(error: CompileError): WorkloadRefused =>
-		new WorkloadRefused({ role, program: undefined, error })
+		new WorkloadRefused({ place: { kind: "role", role }, error })
 
 /**
  * A login as its compile reads it, every value of it read once, where the login was given: its Description; its base,
@@ -446,7 +443,11 @@ const compileRoleWorkload = (
 			forms.push(
 				yield* Result.mapError(
 					programForm(role, changes, reads, witness, program),
-					(error) => new WorkloadRefused({ role: name, program: program.name, error })
+					(error) =>
+						new WorkloadRefused({
+							place: { kind: "program", role: name, program: program.name },
+							error
+						})
 				)
 			)
 		}
@@ -595,11 +596,10 @@ export const loginChangesOver = <S extends ParamSource>(
 					noneKept
 				),
 				(changes) =>
-					Engine.mapError(proved(login.desc.name, changes), (error) => ({
-						role: login.desc.name,
-						program: undefined,
-						error
-					}))
+					Engine.mapError(
+						proved(login.desc.name, changes),
+						(error): ChangeRefused => ({ place: { kind: "login" }, error })
+					)
 			)
 		),
 		changeRefused
@@ -630,12 +630,11 @@ const proved = <S extends ParamSource>(
 
 /** `changes`, a login's change compile, every write ranked under `order` (engine certification.ts rankedRoles). */
 export const rankedOver = <S extends ParamSource>(
-	login: string,
 	changes: ReadonlyMap<string, RoleChanges<S>>,
 	order: LockOrder
 ): Effect.Effect<ReadonlyMap<string, RoleChanges<S>>, WorkloadRefused> =>
 	Effect.mapError(fromEngine(rankedRoles(changes, order)), (error) =>
-		changeRefused({ role: login, program: undefined, error })
+		changeRefused({ place: { kind: "login" }, error })
 	)
 
 /**
@@ -726,7 +725,7 @@ export const loginRoles = (
 			new RoleViews(artifacts)
 		)
 		const atLogin = (error: CompileError) =>
-			changeRefused({ role: login.desc.name, program: undefined, error })
+			changeRefused({ place: { kind: "login" }, error })
 		const writes = yield* Effect.mapError(
 			fromEngine(installationWrites(artifacts, [changeLogin])),
 			atLogin
@@ -775,7 +774,7 @@ export const loginRoles = (
 			),
 			atLogin
 		)
-		const changes = yield* rankedOver(login.desc.name, compiled, order)
+		const changes = yield* rankedOver(compiled, order)
 		const roles = servableRoles(changes)
 		const reads = yield* loginReadsOver(
 			login,

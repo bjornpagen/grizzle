@@ -3,7 +3,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { Effect } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import { compileServed } from "#adapter/public/compile.ts"
-import { atRole, planRefusal, type ServedRefusal } from "#adapter/served/compile.ts"
+import { atPlace, planRefusal, type ServedRefusal } from "#adapter/served/compile.ts"
 import { artifactsOver, type BuiltLogin, builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import type { ServedLogin } from "#adapter/types/layer.ts"
 import { CompileError } from "#compiler/core/errors.ts"
@@ -112,7 +112,7 @@ const servedPlan = (
 					silentPhases
 				)
 			),
-			(refused) => (refused.kind === "workload" ? atLogin(refused.error) : atRole(refused.refused))
+			(refused) => (refused.kind === "workload" ? atLogin(refused.error) : atPlace(refused.refused))
 		)
 		return { ownedLogin, basis, plan }
 	})

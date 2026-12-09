@@ -6,7 +6,8 @@ import {
 	settingFaultText
 } from "#adapter/errors/failures.ts"
 import { type MetaFault, metaFaultText } from "#adapter/migrate/errors.ts"
-import type { ServedRefusal, WorkloadPlace } from "#adapter/served/compile.ts"
+import type { ServedRefusal } from "#adapter/served/compile.ts"
+import type { WorkloadPlace } from "#compiler/plan/change.ts"
 import type { LoginFileKind } from "#cli/files.ts"
 import type { DeclarationRefused } from "#cli/renames.ts"
 import type { CompileError, RecordedFormat, Site } from "#compiler/plan/common.ts"

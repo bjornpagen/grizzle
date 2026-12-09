@@ -56,7 +56,9 @@ export {
 	servableRole,
 	servableRoles,
 	servableChanges,
-	variantsEntries
+	variantsEntries,
+	type WorkloadPlace,
+	workloadPlaceText
 } from "#compiler/program/workload/change.ts"
 export {
 	installationWrites,

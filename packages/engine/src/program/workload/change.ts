@@ -525,18 +525,36 @@ export const compilingLogin = <S extends ParamSource>(
 }
 
 /**
- * A login's change compile refused: the role it was compiling, by its name in the login, the program of the login's
- * workloads that refused, none where the role's own artifacts or workloads did, and the compiler's refusal.
+ * Where a login's workload compile places a refusal: the login itself (its borrows, its lock order, the writes its
+ * roles may make), one of its roles (the role's artifacts, contexts or PostgreSQL role), or one program of a role, each
+ * by its name in the login.
  */
+export type WorkloadPlace =
+	| { readonly kind: "login" }
+	| { readonly kind: "role"; readonly role: string }
+	| { readonly kind: "program"; readonly role: string; readonly program: string }
+
+/** A place's words, as a refusal's message names it. */
+export const workloadPlaceText = (place: WorkloadPlace): string => {
+	switch (place.kind) {
+		case "login":
+			return "the login"
+		case "role":
+			return `role ${place.role}`
+		case "program":
+			return `program ${place.program} on role ${place.role}`
+	}
+}
+
+/** A login's change compile refused at `place` (WorkloadPlace), and the compiler's refusal. */
 export interface ChangeRefused {
-	readonly role: string
-	readonly program: string | undefined
+	readonly place: WorkloadPlace
 	readonly error: CompileError
 }
 
-/** A role's or program's refusal as a die reports it beside the defects met with it (core invariant.ts Defect). */
+/** A refusal at its place as a die reports it beside the defects met with it (core invariant.ts Defect). */
 export const changeRefusedText = (refused: ChangeRefused): string =>
-	`role ${refused.role}${refused.program === undefined ? "" : `, program ${refused.program}`}: ${refused.error.message}`
+	`${workloadPlaceText(refused.place)}: ${refused.error.message}`
 
 /** Each refusal of `answer`, a compile's that may refuse, as changeRefusedText writes it: none where it compiled. */
 export const changeRefusals = <A>(answer: Result.Result<A, ChangeRefused>): ReadonlyArray<string> =>
@@ -574,8 +592,7 @@ const roleBase = <S extends ParamSource>(
 	views: RoleViews<S>
 ): Result.Result<RoleBase<S>, ChangeRefused> => {
 	const refused = (error: CompileError): ChangeRefused => ({
-		role: role.desc.name,
-		program: undefined,
+		place: { kind: "role", role: role.desc.name },
 		error
 	})
 	const owned = loginRole(role, login.named.owned)
@@ -677,7 +694,10 @@ const membersOf = <S extends ParamSource, E>(
 			continue
 		}
 		if (!compiled.value.ok) {
-			return Result.err({ role: name, program: program.name, error: compiled.value.error })
+			return Result.err({
+				place: { kind: "program", role: name, program: program.name },
+				error: compiled.value.error
+			})
 		}
 		members.set(program.name, compiled.value.value)
 	}

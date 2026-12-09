@@ -371,7 +371,7 @@ export const loginReads = (
 		for (const [name, role] of roles) {
 			const running = programsOn(role.input, workload)
 			if (!running.ok) {
-				return Result.err({ role: name, program: undefined, error: running.error })
+				return Result.err({ place: { kind: "role", role: name }, error: running.error })
 			}
 			const compile = readerCompile(compiles, compiles.readers.readerOf(role, base), role.input)
 			const reads = new Map<string, CompiledRead>()
@@ -398,7 +398,10 @@ export const loginReads = (
 					continue
 				}
 				if (!read.value.ok) {
-					return Result.err({ role: name, program: member.name, error: read.value.error })
+					return Result.err({
+						place: { kind: "program", role: name, program: member.name },
+						error: read.value.error
+					})
 				}
 				reads.set(member.name, read.value.value)
 			}
