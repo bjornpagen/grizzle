@@ -35,7 +35,6 @@ import {
 	fn,
 	ident,
 	identifierMember,
-	isMemberName,
 	isModuleSpecifier,
 	member,
 	newExpr,
@@ -48,25 +47,15 @@ import {
 	typeKeyword,
 	typeReadonlyArray
 } from "#emit/printer.ts"
-import type {
-	Expr,
-	Import,
-	MemberName,
-	ModuleSpecifier,
-	PrinterError,
-	Statement
-} from "#emit/printer.ts"
+import type { Expr, Import, ModuleSpecifier, PrinterError, Statement } from "#emit/printer.ts"
 import {
 	NameClash,
 	type OperationReason,
 	operationRules,
-	ReservedSegment,
-	UnknownParent,
 	UnknownPrimary,
 	UnplannedParameter,
 	UnprintableName,
 	UnresolvedSchema,
-	UnsafeCommandsModule,
 	UnsupportedBody,
 	UnsupportedFlag,
 	UnsupportedParameter
@@ -87,7 +76,13 @@ import {
 import type { FieldFacts } from "#names/field-facts.ts"
 import type { BodyFlagKind } from "#names/flatten.ts"
 import { isPositionalBody, placeOf } from "#names/flatten.ts"
-import { fixedIdentifier, foldIdentifier, type Identifier, isIdentifier } from "#names/fold.ts"
+import {
+	fixedIdentifier,
+	foldIdentifier,
+	type Identifier,
+	isIdentifier,
+	type SafeIdentifier
+} from "#names/fold.ts"
 import type {
 	ApiNames,
 	NamePlan,
@@ -123,13 +118,10 @@ interface CliEmitInput {
 /** The reasons that fail `emitCli` whole. */
 type PackageReason =
 	| NameClash
-	| ReservedSegment
-	| UnknownParent
 	| UnknownPrimary
 	| UnplannedParameter
 	| UnprintableName
 	| UnresolvedSchema
-	| UnsafeCommandsModule
 
 /** The plan, model or author config holds something the `cli/` layer cannot express: no package. */
 export class CliEmitError extends Data.TaggedError("CliEmitError")<{
@@ -195,9 +187,6 @@ const refuseOperation = (reason: OperationReason, subject: string) =>
 const identifier = (name: string): Effect.Effect<Identifier, CliEmitError> =>
 	isIdentifier(name) ? Effect.succeed(name) : Effect.fail(refuse(new UnprintableName(), name))
 
-const memberName = (name: string): Effect.Effect<MemberName, CliEmitError> =>
-	isMemberName(name) ? Effect.succeed(name) : Effect.fail(refuse(new UnprintableName(), name))
-
 const specifier = (
 	value: string,
 	reason: PackageReason
@@ -211,12 +200,6 @@ const runtimeEntry = (key: RuntimeFlagKey, flag: Expr): Entry => [key, flag]
 
 /** A runtime flag's value in the handler, read under its config key. */
 const runtimeFlag = (key: RuntimeFlagKey): Expr => member(flags, fixedMemberName(key))
-
-/**
- * Segments of the modules every package has (`api/servers.ts`, `api/security.ts`, `api/root.ts`
- * and `cli/root.ts`). The names plan refuses them first (`TAG-02/reserved-segment`).
- */
-const reservedSegments: ReadonlySet<string> = new Set(["root", "security", "servers"])
 
 const isWholeBody = (flag: PlannedFlag): boolean =>
 	flag.source._tag === "Body" &&
@@ -722,7 +705,8 @@ const flagEntry = (flag: PlannedFlag) => {
 	}
 }
 
-const flagValue = (key: string) => memberName(key).pipe(Effect.map((name) => member(flags, name)))
+/** A flag's or argument's value in the handler, read under its planned identifier. */
+const flagValue = (key: SafeIdentifier): Expr => member(flags, identifierMember(key))
 
 /**
  * One alternative's body as the handler builds it before the builder call: `head` piped through
@@ -739,31 +723,23 @@ interface BodyPlan extends AlternativePlan {
 	readonly args: readonly Entry[]
 }
 
-const wholeBody = (
-	command: PlannedCommand,
-	kind: "body" | "body-file"
-): Effect.Effect<Expr, CliEmitError> =>
+const wholeBody = (command: PlannedCommand, kind: "body" | "body-file"): Expr =>
 	Option.match(
 		Arr.findFirst(
 			command.flags,
 			(candidate) => candidate.source._tag === "Body" && candidate.source.kind === kind
 		),
 		{
-			onNone: () => Effect.succeed(fn("Option.none")),
+			onNone: () => fn("Option.none"),
 			onSome: (flag) => flagValue(flag.identifier)
 		}
 	)
 
 /** `--body` and `--body-file`: the operator's whole body, as given or beneath the field flags. */
-const bodySources = (command: PlannedCommand) =>
-	Effect.gen(function* sources() {
-		const entries: readonly Entry[] = [
-			["body", yield* wholeBody(command, "body")],
-			["bodyFile", yield* wholeBody(command, "body-file")]
-		]
-
-		return entries
-	})
+const bodySources = (command: PlannedCommand): readonly Entry[] => [
+	["body", wholeBody(command, "body")],
+	["bodyFile", wholeBody(command, "body-file")]
+]
 
 /**
  * A body sent as the operator's bytes, never parsed or framed (design 6.3), which the builder takes
@@ -776,12 +752,11 @@ const loadedBody = (
 	builder: "Input.binaryBody" | "Input.sequentialBody",
 	bound: readonly Entry[],
 	required: boolean
-) =>
-	Effect.map(bodySources(command), (sources): AlternativePlan => ({
-		head: fn(builder, obj([...sources, ...bound, ["required", bool(required)]])),
-		parameter: "loaded",
-		steps: []
-	}))
+): AlternativePlan => ({
+	head: fn(builder, obj([...bodySources(command), ...bound, ["required", bool(required)]])),
+	parameter: "loaded",
+	steps: []
+})
 
 /**
  * MED-21: a binary body's `maxLength` counts its octets, so it bounds the upload: the tightest the
@@ -809,8 +784,8 @@ type BodySchema =
 const domainNamespace = fixedIdentifier(domainSchemasNamespace[0])
 
 /** A domain schema's reader, read through the `Domain` namespace every module imports `domain/schemas.ts` under. */
-const domainReader = (name: Identifier): Effect.Effect<Expr, CliEmitError> =>
-	Effect.map(memberName(name), (declared) => member(ident(domainNamespace), declared))
+const domainReader = (name: Identifier): Expr =>
+	member(ident(domainNamespace), identifierMember(name))
 
 const bodySchemaOf = (
 	alternative: MediaAlternative,
@@ -825,11 +800,7 @@ const bodySchemaOf = (
 
 	return name === undefined
 		? Effect.fail(refuse(new UnresolvedSchema(), alternative.mediaType))
-		: Effect.map(domainReader(name), (reader): BodySchema => ({
-				_tag: "Declared",
-				key: schema.key,
-				reader
-			}))
+		: Effect.succeed({ _tag: "Declared", key: schema.key, reader: domainReader(name) })
 }
 
 /** The reader the merged body is asserted by: the domain schema's, or `Read.anything`. */
@@ -851,7 +822,7 @@ const mergedBody = (
 	builder: "Input.mergeBody" | "Input.structuredBody"
 ) =>
 	Effect.gen(function* merged() {
-		const sources = yield* bodySources(command)
+		const sources = bodySources(command)
 		const schema = yield* bodySchemaOf(alternative, context)
 		const fields: Entry[] = []
 		for (const flag of Arr.filter(command.flags, isFieldFlag)) {
@@ -865,7 +836,7 @@ const mergedBody = (
 				continue
 			}
 
-			const value = yield* flagValue(flag.identifier)
+			const value = flagValue(flag.identifier)
 			if (source.kind === "secret-file") {
 				fields.push([
 					source.wireName,
@@ -943,60 +914,62 @@ const mergedBody = (
  * absent. A JSON part's value is `Serialize.jsonPart`'s (ENC-22). A file part opens each path, or
  * stdin for `-` under the invocation's one stdin claim; `name` is the filename `-` gives.
  */
-const flagValues = (flag: PlannedFlag, name: string) =>
-	Effect.gen(function* values() {
-		const repeated = repeats(flag)
-		const value = yield* flagValue(flag.identifier)
-		if (flag.source._tag === "Body" && flag.source.kind === "json" && !repeated) {
-			return applied(
-				value,
-				[fn("Option.map", path("Serialize.jsonPart")), path("Option.toArray")],
-				"Effect.succeed",
-				[]
+const flagValues = (flag: PlannedFlag, name: string): Expr => {
+	const repeated = repeats(flag)
+	const value = flagValue(flag.identifier)
+	if (flag.source._tag === "Body" && flag.source.kind === "json" && !repeated) {
+		return applied(
+			value,
+			[fn("Option.map", path("Serialize.jsonPart")), path("Option.toArray")],
+			"Effect.succeed",
+			[]
+		)
+	}
+
+	/** The steps that make the flag's value a list: none for a repeated flag's, which is one. */
+	const listed = repeated ? [] : [path("Option.toArray")]
+	if (flag.source._tag !== "Body" || flag.source.kind !== "file") {
+		return applied(value, listed, "Effect.succeed", [])
+	}
+
+	const source = path("source")
+	const file = obj([
+		["filename", fn("Multipart.partFilename", source, str(name))],
+		["stream", path("bytes")]
+	])
+
+	return applied(value, listed, "Effect.forEach", [
+		arrow(
+			[{ name: fixedIdentifier("source") }],
+			fn(
+				"Effect.map",
+				fn("Multipart.fileBody", str(flag.name), source),
+				arrow([{ name: fixedIdentifier("bytes") }], file)
 			)
-		}
-
-		/** The steps that make the flag's value a list: none for a repeated flag's, which is one. */
-		const listed = repeated ? [] : [path("Option.toArray")]
-		if (flag.source._tag !== "Body" || flag.source.kind !== "file") {
-			return applied(value, listed, "Effect.succeed", [])
-		}
-
-		const source = path("source")
-		const file = obj([
-			["filename", fn("Multipart.partFilename", source, str(name))],
-			["stream", path("bytes")]
-		])
-
-		return applied(value, listed, "Effect.forEach", [
-			arrow(
-				[{ name: fixedIdentifier("source") }],
-				fn(
-					"Effect.map",
-					fn("Multipart.fileBody", str(flag.name), source),
-					arrow([{ name: fixedIdentifier("bytes") }], file)
-				)
-			)
-		])
-	})
+		)
+	])
+}
 
 /**
  * A part's values: its flag's, or for a part nested by name (HT:B16) its nested parts' values,
  * each as a part's, gathered by `Serialize.nestedValues`.
  */
-const partValues = (part: FormPart) =>
-	Effect.gen(function* values() {
-		if (part.nested === undefined) {
-			return yield* flagValues(part.flag, part.name)
-		}
-
-		const members: Entry[] = []
-		for (const inner of part.nested.parts) {
-			members.push([inner.name, yield* flagValues(inner.flag, inner.name)])
-		}
-
-		return fn("Effect.map", fn("Effect.all", obj(members)), path("Serialize.nestedValues"))
-	})
+const partValues = (part: FormPart): Expr =>
+	part.nested === undefined
+		? flagValues(part.flag, part.name)
+		: fn(
+				"Effect.map",
+				fn(
+					"Effect.all",
+					obj(
+						Arr.map(part.nested.parts, (inner): Entry => [
+							inner.name,
+							flagValues(inner.flag, inner.name)
+						])
+					)
+				),
+				path("Serialize.nestedValues")
+			)
 
 /** The names of the parts among `parts` whose flag repeats. */
 const repeatedNames = (parts: readonly { readonly flag: PlannedFlag; readonly name: string }[]) =>
@@ -1069,7 +1042,7 @@ const formAssertion = (
 			...(positional.length === 0 ? [] : ([["positional", obj(positional)]] as const)),
 			["repeated", repeatedNames(Arr.filter(parts, (part) => part.nested === undefined))],
 			["required", bool(body.required)],
-			["schema", yield* domainReader(schemaName)]
+			["schema", domainReader(schemaName)]
 		])
 
 		return {
@@ -1078,45 +1051,45 @@ const formAssertion = (
 	})
 
 /** Whether the operator gave a flag at least once; a repeated flag's value is a list. */
-const gaveFlag = (flag: PlannedFlag) =>
-	Effect.map(flagValue(flag.identifier), (value) =>
-		repeats(flag)
-			? fn("Option.isSome", fn("Option.fromIterable", value))
-			: fn("Option.isSome", value)
-	)
+const gaveFlag = (flag: PlannedFlag): Expr => {
+	const value = flagValue(flag.identifier)
+
+	return repeats(flag)
+		? fn("Option.isSome", fn("Option.fromIterable", value))
+		: fn("Option.isSome", value)
+}
 
 /**
  * One part header's value as a header parameter (ENC-03, HDR-01), serialized by its style or
  * content as a header parameter is, and never required on its own: `Input.partOptions` settles
  * whether the sent part needs it. An array header's flag repeats, and its list is the value.
  */
-const headerValue = (entry: PartHeader) =>
-	Effect.gen(function* value() {
-		const { flag, header } = entry
-		const raw = yield* flagValue(flag.identifier)
-		const { serialization } = header
-		if (serialization.kind === "content") {
-			return fn(
-				"Serialize.headerContent",
-				str(header.name),
-				str(serialization.mediaType),
-				fn("Option.getOrUndefined", raw),
-				obj([["required", bool(false)]])
-			)
-		}
-
-		const options = obj([
-			["explode", bool(serialization.explode)],
-			["required", bool(false)]
-		])
-
+const headerValue = (entry: PartHeader): Expr => {
+	const { flag, header } = entry
+	const raw = flagValue(flag.identifier)
+	const { serialization } = header
+	if (serialization.kind === "content") {
 		return fn(
-			"Serialize.header",
+			"Serialize.headerContent",
 			str(header.name),
-			repeats(flag) ? raw : fn("Option.getOrUndefined", raw),
-			options
+			str(serialization.mediaType),
+			fn("Option.getOrUndefined", raw),
+			obj([["required", bool(false)]])
 		)
-	})
+	}
+
+	const options = obj([
+		["explode", bool(serialization.explode)],
+		["required", bool(false)]
+	])
+
+	return fn(
+		"Serialize.header",
+		str(header.name),
+		repeats(flag) ? raw : fn("Option.getOrUndefined", raw),
+		options
+	)
+}
 
 interface KeyedPart {
 	readonly check: Expr
@@ -1128,38 +1101,34 @@ interface KeyedPart {
  * sent part without a required option, before any request, and `Serialize.chooseParts` moves the
  * sent part's values beside its type and header parameters under its key in the builder's form.
  */
-const keyedPart = (part: FormPart) =>
-	Effect.gen(function* keyed() {
-		const { contentType, key } = part
-		if (key === undefined) {
-			return Option.none<KeyedPart>()
-		}
+const keyedPart = (part: FormPart): Option.Option<KeyedPart> => {
+	const { contentType, key } = part
+	if (key === undefined) {
+		return Option.none()
+	}
 
-		const options: Expr[] = []
-		let type: Expr
-		if (contentType._tag === "Declared") {
-			type = str(contentType.mediaType)
-		} else {
-			type = yield* flagValue(contentType.flag.identifier)
-			options.push(arr([str(contentType.flag.name), fn("Option.isSome", type), bool(true)]))
-		}
+	const options: Expr[] = []
+	let type: Expr
+	if (contentType._tag === "Declared") {
+		type = str(contentType.mediaType)
+	} else {
+		type = flagValue(contentType.flag.identifier)
+		options.push(arr([str(contentType.flag.name), fn("Option.isSome", type), bool(true)]))
+	}
 
-		const headers: Expr[] = []
-		for (const entry of part.headers) {
-			const given = yield* gaveFlag(entry.flag)
-			options.push(arr([str(entry.flag.name), given, bool(entry.header.required)]))
-			const value = yield* headerValue(entry)
-			headers.push(value)
-		}
+	const headers: Expr[] = []
+	for (const entry of part.headers) {
+		options.push(arr([str(entry.flag.name), gaveFlag(entry.flag), bool(entry.header.required)]))
+		headers.push(headerValue(entry))
+	}
 
-		const sent = yield* gaveFlag(part.flag)
-		const choice = arr([str(part.name), type, ...(headers.length === 0 ? [] : [arr(headers)])])
+	const choice = arr([str(part.name), type, ...(headers.length === 0 ? [] : [arr(headers)])])
 
-		return Option.some<KeyedPart>({
-			check: fn("Input.partOptions", str(part.flag.name), sent, arr(options)),
-			choice: [key, choice]
-		})
+	return Option.some({
+		check: fn("Input.partOptions", str(part.flag.name), gaveFlag(part.flag), arr(options)),
+		choice: [key, choice]
 	})
+}
 
 /**
  * A `multipart/form-data` alternative's body: the part values, asserted against its schema and
@@ -1181,9 +1150,9 @@ const formBody = (
 		const checks: Expr[] = []
 		const choices: Entry[] = []
 		for (const part of parts.success) {
-			entries.push([part.name, yield* partValues(part)])
+			entries.push([part.name, partValues(part)])
 
-			const keyed = yield* keyedPart(part)
+			const keyed = keyedPart(part)
 			if (Option.isSome(keyed)) {
 				checks.push(keyed.value.check)
 				choices.push(keyed.value.choice)
@@ -1247,7 +1216,7 @@ const positionalBody = (
 		}
 
 		const source = path("source")
-		const sources = yield* flagValue(flag.value.identifier)
+		const sources = flagValue(flag.value.identifier)
 
 		return {
 			head: fn(
@@ -1269,32 +1238,31 @@ const positionalBody = (
  * the key, and `--body` and `--body-file` for a multipart key (D-ENC1 a). A binary or XML key keeps
  * its own `--body` refusal.
  */
-const foreignFlags = (command: PlannedCommand, alternative: MediaAlternative) =>
-	Effect.gen(function* foreign() {
-		const entries: Entry[] = []
-		for (const flag of command.flags) {
-			const { source } = flag
-			if (source._tag === "Parameter") {
-				continue
-			}
-
-			/**
-			 * `--part` applies to its positional key alone, `--body` and `--body-file` to no multipart
-			 * key, and every other body flag to the keys its media lists.
-			 */
-			const applies =
-				isWholeBody(flag) && !isPartFlag(flag)
-					? alternative.codec !== "multipart"
-					: sourceMedia(flag).includes(alternative.mediaType)
-			if (applies) {
-				continue
-			}
-
-			entries.push([flag.name, yield* gaveFlag(flag)])
+const foreignFlags = (command: PlannedCommand, alternative: MediaAlternative): readonly Entry[] => {
+	const entries: Entry[] = []
+	for (const flag of command.flags) {
+		const { source } = flag
+		if (source._tag === "Parameter") {
+			continue
 		}
 
-		return entries
-	})
+		/**
+		 * `--part` applies to its positional key alone, `--body` and `--body-file` to no multipart
+		 * key, and every other body flag to the keys its media lists.
+		 */
+		const applies =
+			isWholeBody(flag) && !isPartFlag(flag)
+				? alternative.codec !== "multipart"
+				: sourceMedia(flag).includes(alternative.mediaType)
+		if (applies) {
+			continue
+		}
+
+		entries.push([flag.name, gaveFlag(flag)])
+	}
+
+	return entries
+}
 
 /**
  * One alternative's body, by its codec: the operator's bytes for binary, XML, text and sequential
@@ -1309,15 +1277,17 @@ const alternativePlan = (
 ): Effect.Effect<AlternativePlan, CliEmitError | OperationRefusal> => {
 	switch (alternative.codec) {
 		case "binary": {
-			return loadedBody(command, "Input.binaryBody", byteBound(command, alternative), required)
+			return Effect.succeed(
+				loadedBody(command, "Input.binaryBody", byteBound(command, alternative), required)
+			)
 		}
 		case "xml": {
-			return loadedBody(command, "Input.binaryBody", [], required)
+			return Effect.succeed(loadedBody(command, "Input.binaryBody", [], required))
 		}
 		case "jsonseq":
 		case "ndjson":
 		case "text": {
-			return loadedBody(command, "Input.sequentialBody", [], required)
+			return Effect.succeed(loadedBody(command, "Input.sequentialBody", [], required))
 		}
 		case "json": {
 			return mergedBody(command, alternative, required, context, "Input.mergeBody")
@@ -1360,7 +1330,7 @@ const selectPlan = (
 				alternative.mediaType,
 				fn(wrapper, str(alternative.mediaType), piped(built.head, built.steps))
 			])
-			const misplaced = yield* foreignFlags(command, alternative)
+			const misplaced = foreignFlags(command, alternative)
 			if (misplaced.length > 0) {
 				foreign.push([alternative.mediaType, obj(misplaced)])
 			}
@@ -1751,6 +1721,31 @@ const configOf = (command: PlannedCommand, choices: Choices, selection: BodySele
 		return entries
 	})
 
+/** What the operator gives for one parameter: its argument's or flag's identifier and input. */
+interface ParameterOwner {
+	readonly identifier: SafeIdentifier
+	readonly input: ParameterInput
+}
+
+/**
+ * The command's parameters the operator gives, indexed by parameter: a path parameter's
+ * positional, any other's parameter flag. A constant parameter has neither.
+ */
+const ownersOf = (command: PlannedCommand): ReadonlyMap<Parameter, ParameterOwner> =>
+	new Map([
+		...Arr.map(command.positionals, (positional) => [positional.parameter, positional] as const),
+		...Arr.flatMap(command.flags, (flag) =>
+			flag.source._tag === "Parameter"
+				? [
+						[
+							flag.source.parameter,
+							{ identifier: flag.identifier, input: flag.source.input }
+						] as const
+					]
+				: []
+		)
+	])
+
 /**
  * The builder's argument entries for the operation's parameters, keyed by `inputKeys`. An array
  * parameter's flag or argument already yields the array, empty when an optional one is absent.
@@ -1762,40 +1757,23 @@ const parameterInputs = (command: PlannedCommand) =>
 				planned._tag === "Parameter" ? [planned.parameter] : []
 			)
 		)
+		const owners = ownersOf(command)
 		const entries: Entry[] = []
 		for (const { key, parameter } of inputKeys(command.operation)) {
 			if (constant.has(parameter)) {
 				continue
 			}
 
-			const owner =
-				parameter.location === "path"
-					? Arr.findFirst(command.positionals, (candidate) => candidate.parameter === parameter)
-					: Arr.findFirst(
-							Arr.flatMap(command.flags, (flag) => {
-								const { source } = flag
-
-								return source._tag === "Parameter"
-									? [
-											{
-												identifier: flag.identifier,
-												input: source.input,
-												parameter: source.parameter
-											}
-										]
-									: []
-							}),
-							(candidate) => candidate.parameter === parameter
-						)
-			if (Option.isNone(owner)) {
+			const owner = owners.get(parameter)
+			if (owner === undefined) {
 				return yield* refuse(
 					new UnplannedParameter(),
 					`${parameter.location}:${parameter.wireName}`
 				)
 			}
 
-			const value = yield* flagValue(owner.value.identifier)
-			const passed = parameter.required || inputRepeats(owner.value.input)
+			const value = flagValue(owner.identifier)
+			const passed = parameter.required || inputRepeats(owner.input)
 			entries.push([key, passed ? value : fn("Option.getOrUndefined", value)])
 		}
 
@@ -2314,22 +2292,13 @@ const groupFile = (
 	})
 
 /**
- * `commands.module` is relative to the package root and must stay inside it: `./` then plain
- * segments, no `..`, `.` or empty segment, no absolute path.
+ * `commands.module` as the config read it: `./` then plain segments inside the package root.
  */
-const commandsModule = (module: string) =>
-	Effect.gen(function* resolveModule() {
-		const [lead, ...rest] = Str.split(module, "/")
-		if (
-			lead !== "." ||
-			rest.length === 0 ||
-			Arr.some(rest, (part) => part === "" || part === "." || part === "..")
-		) {
-			return yield* refuse(new UnsafeCommandsModule(), module)
-		}
+type CommandsModule = NonNullable<AuthorConfig["commands"]>["module"]
 
-		return yield* specifier(`../../${Arr.join(rest, "/")}`, new UnsafeCommandsModule())
-	})
+/** `commands.module` as `cli/root.ts` imports it: its segments under `../../`. */
+const commandsModule = (module: CommandsModule) =>
+	specifier(`../../${Str.slice(2)(module)}`, new UnprintableName())
 
 const authorCommands = (config: AuthorConfig) =>
 	Effect.gen(function* commands() {
@@ -2498,6 +2467,41 @@ const rootFile = (
 
 const byPath = Order.mapInput(Order.String, (file: EmittedFile) => file.path)
 
+/** A group's built commands, and once it is kept, its kept child groups in plan order. */
+interface BuiltGroup {
+	readonly commands: Commands
+	readonly group: PlannedGroup
+}
+
+interface KeptGroup extends BuiltGroup {
+	readonly children: readonly PlannedGroup[]
+}
+
+/**
+ * The groups emitted, in plan order, each with its emitted child groups: a group is emitted when
+ * it keeps a command or has an emitted child group. The plan holds groups parents before children
+ * and plans every parent (`TAG-06`), so one pass from the last group settles each group's
+ * children before the group.
+ */
+const keptGroups = (built: readonly BuiltGroup[]): readonly KeptGroup[] => {
+	/** Each group's kept children, last first, gathered as the pass reaches them. */
+	const childrenOf = new Map<string, PlannedGroup[]>()
+	const kept: KeptGroup[] = []
+	for (const { commands, group } of Arr.reverse(built)) {
+		const children = childrenOf.getOrInsertComputed(group.tag, () => [])
+		if (commands.emitted.length === 0 && children.length === 0) {
+			continue
+		}
+
+		kept.push({ children: Arr.reverse(children), commands, group })
+		if (group.parent !== undefined) {
+			childrenOf.getOrInsertComputed(group.parent, () => []).push(group)
+		}
+	}
+
+	return Arr.reverse(kept)
+}
+
 /**
  * The places (`placeOf`) of the stored schema objects whose `default` normalize refused (S30-27,
  * D-OC3: a refused default is not shown): each validation-copy edit under that code removes the
@@ -2532,20 +2536,6 @@ export const emitCli = (
 ): Effect.Effect<CliEmitOutput, CliEmitError | PrinterError> =>
 	Effect.gen(function* emit() {
 		const { api, config, plan } = input
-		const reserved = Arr.findFirst(plan.groups, (group) => reservedSegments.has(group.segment))
-		if (Option.isSome(reserved)) {
-			return yield* refuse(new ReservedSegment(), reserved.value.segment)
-		}
-
-		const tags = new Set(Arr.map(plan.groups, (group) => group.tag))
-		const orphan = Arr.findFirst(
-			plan.groups,
-			(group) => group.parent !== undefined && !tags.has(group.parent)
-		)
-		if (Option.isSome(orphan)) {
-			return yield* refuse(new UnknownParent(), orphan.value.tag)
-		}
-
 		const { namespaces, targets } = yield* targetsOf(plan)
 		const context: CommandContext = {
 			api,
@@ -2579,35 +2569,12 @@ export const emitCli = (
 			Effect.map(commandsOf(group.commands, outcomeOf), (commands) => ({ commands, group }))
 		)
 		const rootCommands = yield* commandsOf(plan.root, outcomeOf)
-		/** A group is emitted when it keeps a command or has an emitted child group. */
-		const emitted = new Set<string>()
-		let grew = true
-		while (grew) {
-			grew = false
-			for (const { commands, group } of built) {
-				const hasChild = Arr.some(
-					plan.groups,
-					(child) => child.parent === group.tag && emitted.has(child.tag)
-				)
-				if (!emitted.has(group.tag) && (commands.emitted.length > 0 || hasChild)) {
-					emitted.add(group.tag)
-					grew = true
-				}
-			}
-		}
-
-		const kept = Arr.filter(built, ({ group }) => emitted.has(group.tag))
-		const groups = Arr.map(kept, ({ group }) => group)
-		const groupFiles = yield* Effect.forEach(kept, ({ commands, group }) =>
-			groupFile(
-				group,
-				commands,
-				Arr.filter(groups, (child) => child.parent === group.tag),
-				namespaces
-			)
+		const kept = keptGroups(built)
+		const groupFiles = yield* Effect.forEach(kept, ({ children, commands, group }) =>
+			groupFile(group, commands, children, namespaces)
 		)
 		const rootModule = yield* rootFile(
-			Arr.filter(groups, (group) => group.parent === undefined),
+			Arr.flatMap(kept, ({ group }) => (group.parent === undefined ? [group] : [])),
 			rootCommands,
 			plan,
 			config,

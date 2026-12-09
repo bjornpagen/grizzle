@@ -49,7 +49,6 @@ import type {
 	TypeExpr
 } from "#emit/printer.ts"
 import {
-	ReservedSegment,
 	UnknownScheme,
 	UnprintableName,
 	UnresolvedSchema,
@@ -108,16 +107,10 @@ interface ApiEmitInput {
 
 /**
  * The plan or model holds something the `api/` layer cannot express. Earlier stages refuse every
- * input that reaches this. A group whose file segment is a fixed module is refused by the names
- * plan first (`TAG-02/reserved-segment`); ReservedSegment here is a defense-in-depth check.
+ * input that reaches this.
  */
 export class ApiEmitError extends Data.TaggedError("ApiEmitError")<{
-	readonly reason:
-		| ReservedSegment
-		| UnknownScheme
-		| UnprintableName
-		| UnresolvedSchema
-		| UnsupportedParameter
+	readonly reason: UnknownScheme | UnprintableName | UnresolvedSchema | UnsupportedParameter
 	readonly subject: string
 }> {}
 
@@ -130,12 +123,6 @@ interface InputKey {
 }
 
 const fixedInputKeys: readonly string[] = ["body", "contentType"]
-
-/**
- * Segments of the modules every package has: `api/servers.ts`, `api/security.ts`, the root
- * commands' `api/root.ts` and `cli/root.ts`.
- */
-const reservedSegments: ReadonlySet<string> = new Set(["root", "security", "servers"])
 
 /**
  * The `Input` keys of an operation's parameters, in parameter order: the wire name folded to camel
@@ -2324,11 +2311,6 @@ export const emitApi = (
 ): Effect.Effect<readonly EmittedFile[], ApiEmitError | PrinterError> =>
 	Effect.gen(function* emit() {
 		const { api, plan } = input
-		const reserved = Arr.findFirst(plan.groups, (group) => reservedSegments.has(group.segment))
-		if (Option.isSome(reserved)) {
-			return yield* refuse(new ReservedSegment(), reserved.value.segment)
-		}
-
 		const context: CommandContext = {
 			bound: input.boundOrigins,
 			defs: api.schemas.defs,

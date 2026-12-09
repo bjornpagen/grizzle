@@ -103,9 +103,9 @@ export const bodyAlternatives = property.explore(cases, {
 		},
 		{
 			file: "packages/cli-generator/src/emit/cli.ts",
-			original: "\t\t\tentries.push([flag.name, yield* gaveFlag(flag)])",
+			original: "\t\tentries.push([flag.name, gaveFlag(flag)])",
 			replacement:
-				'\t\t\tentries.push([\n\t\t\t\tflag.name,\n\t\t\t\tsource._tag === "Body"\n\t\t\t\t\t? yield* gaveFlag(flag)\n\t\t\t\t\t: fn("Option.isSome", yield* flagValue(flag.identifier))\n\t\t\t])',
+				'\t\tentries.push([\n\t\t\tflag.name,\n\t\t\tsource._tag === "Body" ? gaveFlag(flag) : fn("Option.isSome", flagValue(flag.identifier))\n\t\t])',
 			why: "A part option flag's presence is read as an Option whatever its cardinality, as before cligen.1 #2, so the messages CLI, whose file part's list header flag repeats, fails tsc; the property fails."
 		}
 	]

@@ -153,8 +153,8 @@ const withHint = (hint: string | undefined, options: ReportOptions): ReportOptio
 	hint === undefined ? options : { ...options, hint }
 
 /**
- * File segments the package always owns: `api/root.ts` for untagged commands, `api/servers.ts`
- * and `api/security.ts`.
+ * File segments the package always owns: `api/root.ts` and `cli/root.ts` for untagged commands,
+ * `api/servers.ts` and `api/security.ts`. The one roster: a group the plan holds never takes one.
  */
 const reservedSegments: ReadonlySet<string> = new Set(["root", "security", "servers"])
 

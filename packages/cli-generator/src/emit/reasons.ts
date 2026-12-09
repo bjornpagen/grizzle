@@ -14,20 +14,6 @@ export class NameClash extends Data.TaggedError("NameClash") {
 	}
 }
 
-/** A group's file segment is a module the package always owns. */
-export class ReservedSegment extends Data.TaggedError("ReservedSegment") {
-	override get message(): string {
-		return "a group's file segment is a module the package owns"
-	}
-}
-
-/** A group names a parent the plan holds no group for. */
-export class UnknownParent extends Data.TaggedError("UnknownParent") {
-	override get message(): string {
-		return "a group's parent is no planned group"
-	}
-}
-
 /** A command's operation has no primary command whose api module builds it. */
 export class UnknownPrimary extends Data.TaggedError("UnknownPrimary") {
 	override get message(): string {
@@ -60,13 +46,6 @@ export class UnprintableName extends Data.TaggedError("UnprintableName") {
 export class UnresolvedSchema extends Data.TaggedError("UnresolvedSchema") {
 	override get message(): string {
 		return "a schema key is no domain schema"
-	}
-}
-
-/** The author config's `commands.module` leaves the package root. */
-export class UnsafeCommandsModule extends Data.TaggedError("UnsafeCommandsModule") {
-	override get message(): string {
-		return "the commands module is no path inside the package"
 	}
 }
 
