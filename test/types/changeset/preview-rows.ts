@@ -17,7 +17,9 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
 interface PreviewRowsCase {
 	readonly what: string
 	readonly statement: string
-	readonly verdict: { readonly kind: "admitted" } | { readonly kind: "refused"; readonly why: string }
+	readonly verdict:
+		| { readonly kind: "admitted" }
+		| { readonly kind: "refused"; readonly why: string }
 }
 
 const admitted = { kind: "admitted" } as const
@@ -31,7 +33,10 @@ const boxCases: ReadonlyArray<PreviewRowsCase> = [
 	{
 		what: "a preview's row of a relation with a clock, admitted as it is",
 		statement: '(row: PreviewRows<typeof S>["Shift"][number]) => evaluate.admit(Shift, row)',
-		verdict: { kind: "refused", why: "a preview's row states no clock's instant, which its insert stamps" }
+		verdict: {
+			kind: "refused",
+			why: "a preview's row states no clock's instant, which its insert stamps"
+		}
 	},
 	{
 		what: "a preview's row of a relation with a place, admitted as it is",
@@ -46,7 +51,8 @@ const boxCases: ReadonlyArray<PreviewRowsCase> = [
 	},
 	{
 		what: "a preview's row of a relation with a place, its place stated",
-		statement: '(row: PreviewRows<typeof S>["Turn"][number]) => evaluate.admit(Turn, { ...row, n: 0 })',
+		statement:
+			'(row: PreviewRows<typeof S>["Turn"][number]) => evaluate.admit(Turn, { ...row, n: 0n })',
 		verdict: admitted
 	},
 	{

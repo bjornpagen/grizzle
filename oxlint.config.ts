@@ -46,6 +46,7 @@ const DICTIONARY_MINTS = [
 	"test/types/api/untyped.dictionary.ts",
 	"test/types/changeset/bind-scope.dictionary.ts",
 	"test/types/changeset/budget/members.dictionary.ts",
+	"test/types/changeset/computed-params.dictionary.ts",
 	"test/types/changeset/delete-where.dictionary.ts",
 	"test/types/changeset/entry-owner.dictionary.ts",
 	"test/types/changeset/entry-owner-append.dictionary.ts",

@@ -1207,7 +1207,11 @@ const readBackValue = (value: ChangeSetValue): Canon => {
 					switch (source.kind) {
 						case "array": {
 							slots += 1
-							assert.equal(source.slot, arraySlot(s, m.op, m.relation), "an array's slot")
+							assert.equal(
+								source.slot,
+								arraySlot(s, m.op, m.relation, { kind: "whole" }),
+								"an array's slot"
+							)
 							const input = parsed.inputs.get(source.slot)
 							if (input === undefined) {
 								return assert.fail("an array member's facts at its slot")

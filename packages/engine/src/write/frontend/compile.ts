@@ -1277,13 +1277,15 @@ const compile = (
 	const navigation = new Navigation(laws.theory.regionFacts)
 	const merger = new QueryMerger(session)
 	const params = new Map<string, ParamDecl>()
-	/** Each stratum's write members of facts, its inserts' computed fields aside (`strataComputed`). */
+	/** Each stratum's write members of facts, an insert's computed rows an array of their slot, their record read
+	 * apart (`strataComputed`). */
 	const strataWrites = desc.strata.map((stratum) =>
-		stratum.members.flatMap((m): ReadonlyArray<FactsMemberDesc> =>
-			m.member.kind === "computed"
-				? []
-				: [{ op: m.op, relation: m.relation, member: m.member, loc: m.loc }]
-		)
+		stratum.members.map((m): FactsMemberDesc => ({
+			op: m.op,
+			relation: m.relation,
+			member: m.member.kind === "computed" ? { kind: "array", slot: m.member.slot } : m.member,
+			loc: m.loc
+		}))
 	)
 	/** The strata that write, each by its position among them, the stratum its statements run in, with its place among
 	 * the ChangeSet's strata: a stratum that writes nothing changes no state and runs no statement. */
@@ -1837,11 +1839,14 @@ const compile = (
 		}
 	}
 	/**
-	 * Each stratum's computed records (ir/instant.ts Computed), by the relation whose host rows leave their fields out:
-	 * each record's query, one rule matching nothing, checked as an insert member of its relation whose head is the
-	 * computed fields alone (check/member.ts checkMemberHeading), so each field's value is a term of its type over the
-	 * call's parameters, its clock reading among them, and literals, and its parameters join the ChangeSet's. A relation
-	 * takes one record a stratum; one written through a query entry takes none, its rows filling the entry's fill.
+	 * Each stratum's computed records (ir/instant.ts Computed), by the relation whose host rows leave their fields out,
+	 * each the record of its computed rows (ir/desc.ts ComputedSourceDesc): each record's query, one rule matching
+	 * nothing, checked as an insert member of its relation whose head is the computed fields alone (check/member.ts
+	 * checkMemberHeading), so each field's value is a term of its type over the call's parameters, its clock reading
+	 * among them, and literals, and its parameters join the ChangeSet's. A stratum's inserts of one relation from arrays
+	 * are one statement, which fills each computed field for every row it writes, so a relation's computed rows take one
+	 * record a stratum and stand beside no whole rows of it; one written through a query entry takes none, its rows
+	 * filling the entry's fill.
 	 */
 	const strataComputed = desc.strata.map(
 		(stratum, s): ReadonlyMap<StoredRelationName, Computed> => {
@@ -1858,6 +1863,17 @@ const compile = (
 						"UnsupportedOperation",
 						loc,
 						`an insert into ${relation.name} computing one record of fields in its stratum: its host rows take each computed field from one value, so state every computed field of the stratum's inserts of ${relation.name} in one record`
+					)
+				}
+				if (
+					stratum.members.some(
+						(o) => o.op === "insert" && o.relation === m.relation && o.member.kind === "array"
+					)
+				) {
+					refuse(
+						"UnsupportedOperation",
+						loc,
+						`an insert into ${relation.name} of rows a record computes fields of, beside rows of it stating every field in its stratum: the stratum's inserts of ${relation.name} are one statement, which fills each computed field for every row it writes, so sequence them`
 					)
 				}
 				if (target.entry.kind !== "whole") {
@@ -1880,17 +1896,6 @@ const compile = (
 						"MalformedDescription",
 						loc,
 						`the computed fields of an insert into ${relation.name}: one rule that matches nothing and finds each field's value`
-					)
-				}
-				if (
-					!stratum.members.some(
-						(o) => o.op === "insert" && o.relation === m.relation && o.member.kind === "array"
-					)
-				) {
-					refuse(
-						"UnsupportedOperation",
-						loc,
-						`computed fields of ${relation.name}'s host rows, beside no array insert of ${relation.name} in their stratum: the call computes the fields an insert's host rows leave out`
 					)
 				}
 				const named = new Set(Object.keys(arm.head))

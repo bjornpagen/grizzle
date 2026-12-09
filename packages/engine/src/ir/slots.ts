@@ -1,3 +1,4 @@
+import type { IdentityDigest } from "#compiler/core/fingerprint.ts"
 import type { MemberDesc } from "#compiler/ir/desc.ts"
 
 /**
@@ -23,10 +24,35 @@ const slotSpelling = (
 	relation: string
 ): string => `${space}:${stratum}:${op}:${slotKind[space]}:${relation}`
 
-/** The slot of a stratum's array members of one op and relation, which are one input (write/changeset/value.ts
- * EnumeratedInput spells it). */
-export const arraySlot = (stratum: number, op: MemberDesc["op"], relation: string): string =>
-	slotSpelling("member", stratum, op, relation)
+/**
+ * What keys a stratum's array members of one op and relation into one input: their rows whole, or their rows leaving out
+ * the fields one record of computed fields computes, by the identity digest of the record's query
+ * (write/changeset/value.ts ArrayRows).
+ */
+export type RowsKey =
+	| { readonly kind: "whole" }
+	| { readonly kind: "computed"; readonly identity: IdentityDigest }
+
+/**
+ * The slot of a stratum's array members of one op and relation whose rows are alike (`RowsKey`), which are one input
+ * (write/changeset/value.ts spells it): whole rows at the slot's spelling, rows a record computes fields of at that
+ * spelling, `:` and the record's identity digest. A relation's name holds no colon (core/identity.ts parseDeclaredName)
+ * and a digest is hex digits, so the two stay apart and each is injective.
+ */
+export const arraySlot = (
+	stratum: number,
+	op: MemberDesc["op"],
+	relation: string,
+	rows: RowsKey
+): string => {
+	const slot = slotSpelling("member", stratum, op, relation)
+	switch (rows.kind) {
+		case "whole":
+			return slot
+		case "computed":
+			return `${slot}:${rows.identity}`
+	}
+}
 
 /**
  * Whether `name` is spelled in the space of a compiled write's member slots (`reservedSlot`), so may be one of them:

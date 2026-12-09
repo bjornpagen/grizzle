@@ -47,7 +47,7 @@ import {
 	type WriteOp
 } from "#compiler/ir/desc.ts"
 import * as S from "#compiler/ir/shape.ts"
-import { arraySlot, inReservedSpace } from "#compiler/ir/slots.ts"
+import { arraySlot, inReservedSpace, type RowsKey } from "#compiler/ir/slots.ts"
 import { schemaInfo } from "#compiler/query/build/heading.ts"
 import { queryOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -92,15 +92,8 @@ type SlotOp = MemberDesc["op"]
  * stratum changes its slot.
  */
 type MemberState =
-	| {
-			readonly kind: "array"
-			readonly op: SlotOp
-			readonly relation: string
-			readonly facts: ReadonlyArray<unknown>
-			/** The input its facts travel as (`arraySlot`). */
-			readonly slot: string
-			readonly desc: MemberDesc
-	  }
+	| (ArrayBase & { readonly op: SlotOp; readonly rows: { readonly kind: "whole" } })
+	| (ArrayBase & { readonly op: "insert"; readonly rows: ComputedRows })
 	| {
 			readonly kind: "query"
 			readonly op: WriteOp
@@ -122,18 +115,34 @@ type MemberState =
 			readonly params: ReadonlySet<string>
 			readonly desc: MemberDesc
 	  }
-	| {
-			readonly kind: "computed"
-			readonly op: "insert"
-			readonly relation: string
-			/** The fields its stratum's host rows of its relation leave out, one rule finding each one's value
-			 * (ir/desc.ts ComputedSourceDesc). */
-			readonly query: QueryDesc
-			/** The identity digest of the query, which orders and deduplicates computed records. */
-			readonly identity: IdentityDigest
-			readonly params: ReadonlySet<string>
-			readonly desc: MemberDesc
-	  }
+
+/**
+ * What an array member's facts state: every field of their relation (whole); or, an insert's, every field but those one
+ * record of computed fields computes (computed, ir/desc.ts ComputedSourceDesc), its query, one rule finding each
+ * field's value, the identity digest of the query, which keys the member and its slot apart from rows of any other
+ * record (ir/slots.ts RowsKey), and its parameters. The rows and the record that completes them are one member, so the
+ * arrays of one op and relation in one stratum are one member exactly when their rows are alike, and no row is ever
+ * completed by another array's record, nor a whole row by any.
+ */
+type ArrayRows = ArrayState["rows"]
+
+/** An insert's array rows that leave out the fields their record computes (`ArrayRows`). */
+interface ComputedRows {
+	readonly kind: "computed"
+	readonly query: QueryDesc
+	readonly identity: IdentityDigest
+	readonly params: ReadonlySet<string>
+}
+
+/** What every array member holds beside its op and rows (`ArrayRows`): its facts, and the input they travel as
+ * (`arraySlot`), keyed by its rows. */
+interface ArrayBase {
+	readonly kind: "array"
+	readonly relation: string
+	readonly facts: ReadonlyArray<unknown>
+	readonly slot: string
+	readonly desc: MemberDesc
+}
 
 /**
  * A read-back as the value holds it, with its Description, which the ChangeSet's Description holds as it is: its name,
@@ -261,10 +270,12 @@ export type MemberInput = ReadonlyArray<unknown> | QueryBase | OrderedBase
  * non-enumerable `desc`, and holds the host inputs its array members carry, outside the Description and
  * outside template identity:
  *
- * - Canonical. Within a stratum the array members of one operation on one relation are one member, their facts
- *   concatenated (the codec deduplicates them); query members are deduplicated by their canonical
+ * - Canonical. Within a stratum the array members of one operation on one relation whose rows are alike, whole or
+ *   leaving out the fields one record computes, are one member, their facts concatenated (the codec deduplicates
+ *   them), and arrays of other rows stand apart (`ArrayRows`); query members are deduplicated by their canonical
  *   Description. Members are sorted by relation, operation and kind, so a ChangeSet built in any order of its members
- *   has one Description, and each array member's slot is named by its canonical position, `member[stratum,op,relation]`.
+ *   has one Description, and each array member's slot is named by its canonical position and its rows (ir/slots.ts
+ *   arraySlot).
  * - Sealed. Every value is frozen; the facts of an array member and every value bind closes are owned when they are
  *   added, copied and frozen to any depth, their vectors and bytes values among them (`owned`), so a caller mutating
  *   anything it passed afterwards changes nothing; an array decode admitted, frozen with its rows, is held as it is.
@@ -371,17 +382,36 @@ export const parseChangeSet = (value: unknown): ParsedChangeSet | undefined => c
 const kindRank: Readonly<Record<MemberState["kind"], number>> = {
 	array: 0,
 	query: 1,
-	equal: 2,
-	computed: 3
+	equal: 2
 }
 
-/** A member its statement reads the facts of, a query or a field-equality member, or an insert's computed fields, held
- * by its identity digest. */
-type Described = Extract<MemberState, { readonly kind: "query" | "equal" | "computed" }>
+/** A member its statement reads the facts of, a query or a field-equality member, held by its identity digest. */
+type Described = Extract<MemberState, { readonly kind: "query" | "equal" }>
 
-/** Whether a member is described, so ordered and deduplicated by its identity digest. */
-const isDescribed = (m: MemberState): m is Described =>
-	m.kind === "query" || m.kind === "equal" || m.kind === "computed"
+/** An array member. */
+type ArrayState = Extract<MemberState, { readonly kind: "array" }>
+
+/** Rows that state every field (`ArrayRows`). */
+const wholeRows = Object.freeze({ kind: "whole" as const })
+
+/** The key of array rows (ir/slots.ts RowsKey): whole, or their record's identity digest. */
+const slotRowsKey = (rows: ArrayRows): RowsKey =>
+	rows.kind === "whole" ? rows : { kind: "computed", identity: rows.identity }
+
+/** No parameter. */
+const noParams: ReadonlySet<string> = new Set()
+
+/** The parameters a member reads: a described member's, an array's of computed rows their record's, a whole array's
+ * none, its facts being values. */
+const memberParams = (m: MemberState): ReadonlySet<string> =>
+	m.kind !== "array" ? m.params : m.rows.kind === "computed" ? m.rows.params : noParams
+
+/**
+ * What tells two members of one op, relation and kind apart, by which they are ordered and one where it is equal: a
+ * described member's identity digest; an array's rows, whole before any record's identity digest (hex digits).
+ */
+const sameKindKey = (m: MemberState): string =>
+	m.kind !== "array" ? m.identity : m.rows.kind === "whole" ? "" : m.rows.identity
 
 /** The group of a member: its op and relation. An op is a word without a colon, so the first colon ends it. */
 const groupKey = (m: MemberState): string => `${m.op}:${m.relation}`
@@ -392,26 +422,27 @@ const relationOrder = Order.mapInput(
 	(m: { readonly relation: string }) => m.relation
 )
 
-/** The order of a canonical stratum's members: by relation, operation and kind, then a described member by its identity
- * digest, a total order over the digests. */
+/** The order of a canonical stratum's members: by relation, operation and kind, then by what tells members of one kind
+ * apart (`sameKindKey`), a total order. */
 const memberOrder: Order.Comparator<MemberState> = Order.combineAll([
 	relationOrder,
 	Order.mapInput(Order.compareStrings, (m: MemberState) => m.op),
 	Order.mapInput(Order.compareNumbers, (m: MemberState) => kindRank[m.kind]),
-	(a: MemberState, b: MemberState) =>
-		isDescribed(a) && isDescribed(b) ? Order.compareStrings(a.identity, b.identity) : 0
+	Order.mapInput(Order.compareStrings, sameKindKey)
 ])
 
 /** The canonical form of one stratum's members (see `ChangeSetValue`). */
 const canonicalStratum = (members: ReadonlyArray<MemberState>): ReadonlyArray<MemberState> => {
-	const arrays = new Map<string, Extract<MemberState, { kind: "array" }>>()
+	/** The arrays of one op, relation and rows are one, their facts concatenated: keyed by the group and the rows'
+	 * key, an op, a relation's name and hex digits, short texts a native Map keys exactly. */
+	const arrays = new Map<string, ArrayState>()
 	/** Equal described members are one: the first of each operation, relation, kind and identity digest. */
 	const described: Array<Described> = []
 	const texts = new TextsMap<true>()
 	for (const m of members) {
-		const group = groupKey(m)
 		switch (m.kind) {
 			case "array": {
+				const group = `${groupKey(m)}:${sameKindKey(m)}`
 				const seen = arrays.get(group)
 				arrays.set(
 					group,
@@ -420,9 +451,8 @@ const canonicalStratum = (members: ReadonlyArray<MemberState>): ReadonlyArray<Me
 				break
 			}
 			case "query":
-			case "equal":
-			case "computed": {
-				const identity = textsId([m.kind, group, m.identity])
+			case "equal": {
+				const identity = textsId([m.kind, groupKey(m), m.identity])
 				if (!texts.has(identity)) {
 					texts.set(identity, true)
 					described.push(m)
@@ -453,14 +483,17 @@ const withMember = (
 		}
 	}
 	const before = stratum[low - 1]
-	const sameGroup =
-		before !== undefined && before.kind === m.kind && groupKey(before) === groupKey(m)
-	if (sameGroup && before.kind === "array" && m.kind === "array") {
+	const same =
+		before !== undefined &&
+		before.kind === m.kind &&
+		groupKey(before) === groupKey(m) &&
+		sameKindKey(before) === sameKindKey(m)
+	if (same && before.kind === "array" && m.kind === "array") {
 		return Object.freeze(
 			stratum.with(low - 1, { ...before, facts: Object.freeze([...before.facts, ...m.facts]) })
 		)
 	}
-	if (sameGroup && isDescribed(before) && isDescribed(m) && before.identity === m.identity) {
+	if (same) {
 		return stratum
 	}
 	return Object.freeze(stratum.toSpliced(low, 0, m))
@@ -475,16 +508,30 @@ export const insertAllSlots = (
 	relations: ReadonlyArray<string>
 ): ReadonlyArray<{ readonly slot: string; readonly relation: string }> =>
 	relations
-		.map((relation) => ({ slot: arraySlot(0, "insert", relation), relation }))
+		.map((relation) => ({ slot: arraySlot(0, "insert", relation, wholeRows), relation }))
 		.toSorted(relationOrder)
 
 /** A source location as a Description keeps it (shape.ts sourceLoc): frozen, so a Description holding it is. */
 const keptLoc = (loc: SourceLoc): SourceLoc =>
 	orThrow(S.decodeWith(S.sourceLoc, loc, "ChangeSet member location"))
 
-/** The Description of an array member at `slot`, its location kept. */
-const enumeratedDesc = (op: SlotOp, relation: string, slot: string, loc: SourceLoc): MemberDesc =>
-	Object.freeze({ op, relation, member: Object.freeze({ kind: "array", slot }), loc })
+/** The Description of an array member at `slot`, its location kept: an array's, or computed rows' with their record. */
+const arrayDesc = (m: ArrayState, slot: string, loc: SourceLoc): MemberDesc => {
+	if (m.rows.kind === "whole") {
+		return Object.freeze({
+			op: m.op,
+			relation: m.relation,
+			member: Object.freeze({ kind: "array", slot }),
+			loc
+		})
+	}
+	return Object.freeze({
+		op: "insert",
+		relation: m.relation,
+		member: Object.freeze({ kind: "computed", slot, query: m.rows.query }),
+		loc
+	})
+}
 
 /** The Description of a query member, its query a decoded Description and its location kept. */
 const queryMemberDesc = (
@@ -512,21 +559,16 @@ const equalState = (
 	desc: Object.freeze({ op, relation, member: Object.freeze({ kind: "equal", fields }), loc })
 })
 
-/** An array member at `slot`: itself when it is there already. */
-const atSlot = (
-	m: Extract<MemberState, { readonly kind: "array" }>,
-	slot: string
-): Extract<MemberState, { readonly kind: "array" }> =>
-	m.slot === slot ? m : { ...m, slot, desc: enumeratedDesc(m.op, m.relation, slot, m.desc.loc) }
+/** An array member at the slot of the `s`-th stratum its op, relation and rows name: itself when it is there already. */
+const atSlot = (m: ArrayState, s: number): ArrayState => {
+	const slot = arraySlot(s, m.op, m.relation, slotRowsKey(m.rows))
+	return m.slot === slot ? m : { ...m, slot, desc: arrayDesc(m, slot, m.desc.loc) }
+}
 
-/** The members of the `s`-th canonical stratum, each at the slot its place names: an array member at its op's and
- * relation's. */
+/** The members of the `s`-th canonical stratum, each at the slot its place names: an array member at its op's,
+ * relation's and rows'. */
 const placed = (members: ReadonlyArray<MemberState>, s: number): ReadonlyArray<MemberState> =>
-	Object.freeze(
-		members.map((m): MemberState =>
-			m.kind === "array" ? atSlot(m, arraySlot(s, m.op, m.relation)) : m
-		)
-	)
+	Object.freeze(members.map((m): MemberState => (m.kind === "array" ? atSlot(m, s) : m)))
 
 /** Strata canonical and placed, each stratum's members at the slots their places name. */
 const canonicalStrata = (
@@ -594,9 +636,7 @@ const scopeOf = (state: ChangeSetState): Scope => ({
  * query's own parameters join the namespace, read by its rows' bind map (rowsParamNames). */
 const usedParams = (scope: Scope): ReadonlySet<string> => {
 	const out = new Set<string>()
-	for (const p of scope.strata.flatMap((stratum) =>
-		stratum.flatMap((m) => (isDescribed(m) ? [...m.params] : []))
-	)) {
+	for (const p of scope.strata.flatMap((stratum) => stratum.flatMap((m) => [...memberParams(m)]))) {
 		out.add(p)
 	}
 	for (const r of scope.reads) {
@@ -640,18 +680,23 @@ const freshName = (origin: string, taken: ReadonlySet<string>): string => {
 
 /** A member a query describes, its query `query`: its identity, its parameters and its Description with it. */
 const withMemberQuery = (
-	m: Extract<MemberState, { readonly kind: "query" | "computed" }>,
+	m: Extract<MemberState, { readonly kind: "query" }>,
 	query: QueryDesc
-): MemberState =>
-	m.kind === "computed"
-		? computedState(m.relation, query, m.desc.loc)
-		: {
-				...m,
-				query,
-				identity: identityOf(query),
-				params: queryParamNames(query),
-				desc: queryMemberDesc(m.op, m.relation, query, m.desc.loc)
-			}
+): MemberState => ({
+	...m,
+	query,
+	identity: identityOf(query),
+	params: queryParamNames(query),
+	desc: queryMemberDesc(m.op, m.relation, query, m.desc.loc)
+})
+
+/** Rows a record computes fields of, the record's query `query`: its identity and its parameters with it. */
+const computedRows = (query: QueryDesc): ComputedRows => ({
+	kind: "computed",
+	query,
+	identity: identityOf(query),
+	params: queryParamNames(query)
+})
 
 /** A read-back, its query `query`: its identity, its parameters and its Description with it. */
 const withReadQuery = (r: ReadBackState, query: QueryDesc): ReadBackState => ({
@@ -662,14 +707,29 @@ const withReadQuery = (r: ReadBackState, query: QueryDesc): ReadBackState => ({
 	desc: Object.freeze({ name: r.name, query })
 })
 
-const renameMember = (m: MemberState, rename: ReadonlyMap<string, string>): MemberState => {
-	if (!isDescribed(m) || ![...m.params].some((p) => rename.has(p))) {
+/** A member of the `s`-th stratum with its uses of the names `rename` maps renamed: itself where it reads none; an
+ * array's computed rows at the slot their renamed record keys. */
+const renameMember = (
+	m: MemberState,
+	s: number,
+	rename: ReadonlyMap<string, string>
+): MemberState => {
+	if (![...memberParams(m)].some((p) => rename.has(p))) {
 		return m
 	}
-	if (m.kind === "equal") {
-		return equalState(m.op, m.relation, renameEqualParams(m.fields, rename), m.desc.loc)
+	switch (m.kind) {
+		case "array":
+			return m.rows.kind === "whole"
+				? m
+				: atSlot(
+						{ ...m, op: "insert", rows: computedRows(renameQueryParams(m.rows.query, rename)) },
+						s
+					)
+		case "equal":
+			return equalState(m.op, m.relation, renameEqualParams(m.fields, rename), m.desc.loc)
+		case "query":
+			return withMemberQuery(m, renameQueryParams(m.query, rename))
 	}
-	return withMemberQuery(m, renameQueryParams(m.query, rename))
 }
 
 const renameRead = (r: ReadBackState, rename: ReadonlyMap<string, string>): ReadBackState =>
@@ -691,8 +751,8 @@ const renameScope = (scope: Scope, rename: ReadonlyMap<string, string>): Scope =
 		)
 	}
 	return {
-		strata: scope.strata.map((stratum) => {
-			const renamed = stratum.map((m) => renameMember(m, rename))
+		strata: scope.strata.map((stratum, s) => {
+			const renamed = stratum.map((m) => renameMember(m, s, rename))
 			return renamed.every((m, i) => m === stratum[i]) ? stratum : canonicalStratum(renamed)
 		}),
 		reads: scope.reads.map((r) => renameRead(r, rename)),
@@ -1222,14 +1282,20 @@ const memberState = (
 ): MemberState => {
 	const last = state.strata.length - 1
 	if (isFactArray(facts)) {
-		const slot = arraySlot(last, op, name)
+		const slot = arraySlot(last, op, name, wholeRows)
 		return {
 			kind: "array",
 			op,
 			relation: name,
 			facts: heldFacts(facts, label),
+			rows: wholeRows,
 			slot,
-			desc: enumeratedDesc(op, name, slot, keptLoc(loc))
+			desc: Object.freeze({
+				op,
+				relation: name,
+				member: Object.freeze({ kind: "array", slot }),
+				loc: keptLoc(loc)
+			})
 		}
 	}
 	const built = queryState(facts)
@@ -1259,7 +1325,7 @@ const memberState = (
 /** The scope with `member` in its last stratum. The member's parameters are free: a private parameter of that name moves
  * out of its way. */
 const scopeWith = (scope: Scope, member: MemberState): Scope => {
-	const released = release(scope, isDescribed(member) ? member.params : new Set())
+	const released = release(scope, memberParams(member))
 	const last = released.strata.length - 1
 	return {
 		strata: released.strata.map((s, i) => (i === last ? withMember(s, member) : s)),
@@ -1280,27 +1346,6 @@ const addMember = <S, P, W extends string, Rd, Done extends Strata, Last extends
 	const scope = scopeWith(scopeOf(state), member)
 	return make(label, state.over, scope.strata, scope.reads, scope.bound)
 }
-
-/** An insert's computed fields on `relation`, its query and its location kept: its state, its identity digest ordering
- * and deduplicating it. */
-const computedState = (
-	relation: string,
-	query: QueryDesc,
-	loc: SourceLoc
-): Extract<MemberState, { readonly kind: "computed" }> => ({
-	kind: "computed",
-	op: "insert",
-	relation,
-	query,
-	identity: identityOf(query),
-	params: queryParamNames(query),
-	desc: Object.freeze({
-		op: "insert",
-		relation,
-		member: Object.freeze({ kind: "computed", query }),
-		loc
-	})
-})
 
 /**
  * The query of an insert's computed fields (ir/desc.ts ComputedSourceDesc), from a JavaScript caller's record of terms,
@@ -1378,9 +1423,10 @@ const addInserts = <S, P, W extends string, Rd, Done extends Strata, Last extend
 	addRecord(state, rows, "ChangeSet.insertAll", (at, _name, member) => scopeWith(at, member))
 
 /**
- * insertAllComputed: each key's members inserted as insertAll inserts them (`addRecord`), each an array's, which leaves
- * the computed fields out, beside the computed fields of its stratum's host rows of its relation,
- * every relation computing the one record's query (`computedQuery`), at its member's location.
+ * insertAllComputed: each key's members inserted as insertAll inserts them (`addRecord`), each an array whose rows leave
+ * the computed fields out, held with the record that computes them, the one record's query (`computedQuery`) for every
+ * relation, as one member (`ArrayRows` computed): an array of the same relation and rows in its stratum merges with it,
+ * and one of other rows, whole or another record's, stands apart at a slot of its own.
  */
 const addInsertsComputed = <
 	S,
@@ -1396,15 +1442,15 @@ const addInsertsComputed = <
 	computed: Readonly<Record<string, unknown>>
 ): ChangeSetOf<S, P, W, Rd, never, Done, Last, A> & SchemaMember => {
 	const label = "ChangeSet.insertAllComputed"
-	const query = computedQuery(state, computed, label)
-	return addRecord(state, rows, label, (at, name, member, loc) => {
+	const computing = computedRows(computedQuery(state, computed, label))
+	return addRecord(state, rows, label, (at, _name, member) => {
 		if (member.kind !== "array") {
 			throw malformed(
 				label,
 				"rows as an array, which leaves the computed fields out: a query's head computes its own fields"
 			)
 		}
-		return scopeWith(scopeWith(at, member), computedState(name, query, keptLoc(loc)))
+		return scopeWith(at, atSlot({ ...member, op: "insert", rows: computing }, at.strata.length - 1))
 	})
 }
 
@@ -1645,10 +1691,17 @@ const scalarParams = (state: ChangeSetState): ReadonlySet<string> => {
 		}
 	}
 	for (const m of state.strata.flat()) {
-		if (m.kind === "query" || m.kind === "computed") {
-			add(scalarParamNames(m.query))
-		} else if (m.kind === "equal") {
-			add(m.params)
+		switch (m.kind) {
+			case "array":
+				if (m.rows.kind === "computed") {
+					add(scalarParamNames(m.rows.query))
+				}
+				break
+			case "query":
+				add(scalarParamNames(m.query))
+				break
+			case "equal":
+				add(m.params)
 		}
 	}
 	for (const r of state.reads) {

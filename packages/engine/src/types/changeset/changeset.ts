@@ -1055,12 +1055,18 @@ type ComputedSome<C> = [keyof C] extends [never]
 	? Refusal<"a computed insert computes at least one field: insert writes rows that state every field">
 	: unknown
 
-/** The parameters an insert's computed fields need together, each term's (ParamsOfTerm), unknown where none names one. */
-type ComputedParams<C> = {
-	[K in keyof C]-?: (params: ParamsOfTerm<C[K]>) => void
-}[keyof C] extends (params: infer P) => void
-	? P
-	: unknown
+/**
+ * The parameters an insert's computed fields need together, each term's (ParamsOfTerm), unknown where none names one,
+ * or where its record of rows names no relation: the record rides with each array whose rows it completes
+ * (write/changeset/value.ts ArrayRows), so a record of no rows is no member and needs nothing.
+ */
+type ComputedParams<Rows, C> = [keyof Rows] extends [never]
+	? unknown
+	: {
+				[K in keyof C]-?: (params: ParamsOfTerm<C[K]>) => void
+		  }[keyof C] extends (params: infer P) => void
+		? P
+		: unknown
 
 /** ChangeSet.insertAll over the ChangeSet it is called on (ChangeSet). */
 type ChangeSetInsertAll = <
@@ -1114,7 +1120,7 @@ type ChangeSetInsertAllComputed = <
 	computed: C & ComputedSome<C>
 ) => ChangeSetOf<
 	S,
-	JointParams<Params, ComputedParams<C>>,
+	JointParams<Params, ComputedParams<Rows, C>>,
 	Writes | InsertedWrites<S, Rows>,
 	Reads,
 	Cx | ContextsOf<C[keyof C]>,

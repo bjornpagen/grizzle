@@ -2375,18 +2375,19 @@ type MemberSourceDesc<L = Located> =
 	| { readonly kind: "equal"; readonly fields: Readonly<Record<string, EqualedDesc>> }
 
 /**
- * The fields of an insert's host rows the call computes (ChangeSet.insert's third argument): `query`, one rule that
- * matches nothing and finds each field's value, a term over the call's scalar parameters, its clock reading and
- * literals, so one row, one value of each field for the whole call. Every array insert of its relation in its
- * stratum leaves those fields out and takes them from it (write/frontend/compile.ts); it writes no row of its own.
+ * An insert's host rows that leave out the fields the call computes (ChangeSet.insertAllComputed), travelling in
+ * `slot` as an array member's do, with `query`, the record that computes them: one rule that matches nothing and finds
+ * each field's value, a term over the call's scalar parameters, its clock reading and literals, so one row, one value
+ * of each field for the whole call, which every row of the member takes (write/frontend/compile.ts). Rows and the
+ * record that completes them are one member, so no row is completed by another member's record.
  */
 export interface ComputedSourceDesc<L = Located> {
 	readonly kind: "computed"
+	readonly slot: string
 	readonly query: QueryDesc<L>
 }
 
-/** What an insert member's facts are: a member's source, or the fields its stratum's host rows leave out for the call
- * to compute. */
+/** What an insert member's facts are: a member's source, or host rows leaving out the fields their record computes. */
 export type InsertSourceDesc<L = Located> = MemberSourceDesc<L> | ComputedSourceDesc<L>
 
 /** What a member does to its relation's facts: inserts, deletes or puts them. */
@@ -2410,8 +2411,8 @@ export type MemberDesc<L = Located> = L &
 		  }
 	)
 
-/** A write member of facts: every write member but an insert's computed fields (ComputedSourceDesc), which writes no
- * row of its own. */
+/** A write member of facts as the planner's slots read it: an insert's computed rows (ComputedSourceDesc) an array of
+ * its slot, its record read apart (write/frontend/compile.ts strataComputed). */
 export type FactsMemberDesc<L = Located> = L & {
 	readonly op: WriteOp
 	readonly relation: string
@@ -4768,7 +4769,7 @@ const insertSourceShape = S.tagged<InsertSourceDesc>()("kind", {
 	array: S.struct({ slot: name }),
 	query: S.struct({ query: unorderedQueryShape }),
 	equal: S.struct({ fields: S.recordShape(equaledDescShape, name) }),
-	computed: S.struct({ query: unorderedQueryShape })
+	computed: S.struct({ slot: name, query: unorderedQueryShape })
 })
 
 const memberDescShape: S.Shape<MemberDesc> = S.located(
@@ -4779,15 +4780,15 @@ const memberDescShape: S.Shape<MemberDesc> = S.located(
 	})
 )
 
-/** Whether a member's facts travel in a slot of their own: an array's, never a query's or a field-equality member's,
- * whose facts its statement reads. */
+/** Whether a member's facts travel in a slot of their own: an array's and an insert's computed rows', never a query's
+ * or a field-equality member's, whose facts its statement reads. */
 export const enumeratedMember = (member: MemberDesc["member"]): boolean => {
 	switch (member.kind) {
 		case "array":
+		case "computed":
 			return true
 		case "query":
 		case "equal":
-		case "computed":
 			return false
 	}
 }

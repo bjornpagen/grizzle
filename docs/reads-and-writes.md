@@ -763,8 +763,12 @@ without a value.
   reads one on the host is refused as `UnfillableField` (`stamped`). A computed field is part of the fact the call states, so a stored row at its key that differs there is refused
   on the key. Every row of a call holds the call's one value of a computed key field, so two of its rows that share the
   key's other fields and differ elsewhere are two facts of one key, refused before any SQL is sent, and a put of the
-  relation in the same stratum meets the call's rows at that key in the database, as a stored row does. A stratum computes one record for each relation; a query member's head computes its own fields
-  instead, and an insert through a query entry states every field.
+  relation in the same stratum meets the call's rows at that key in the database, as a stored row does. The rows and
+  the record that completes them are one member: two calls of one record over a relation in one stratum are one, rows
+  of another record or rows stating every field stand apart, and a stratum's inserts of a relation from arrays, one
+  statement filling each computed field for every row it writes, are rows of one kind and one record, others refused
+  as `UnsupportedOperation`, to be sequenced; a record over no relation is no member, its parameters none. A query
+  member's head computes its own fields instead, and an insert through a query entry states every field.
 - **A put at a no-overlap key** holds its row over every point of its range, as a put at a scalar key holds its row at
   its key: it displaces each stored row that agrees with it on the key's other fields and shares a point of its range,
   which the key would refuse beside it, every such row, one or several, and inserts its own. A row equal to it stays,

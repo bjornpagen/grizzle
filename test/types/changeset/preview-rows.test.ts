@@ -24,7 +24,8 @@ export const previewRows = boxAgreement(finite(word(previewRowsBox)), {
 	kills: [
 		{
 			file: "packages/engine/src/types/changeset/preview.ts",
-			original: "export type PreviewRow<R> = Omit<EvaluatedRow<R>, InstantFieldsOf<R> | PlaceFieldsOf<R>>",
+			original:
+				"export type PreviewRow<R> = Omit<EvaluatedRow<R>, InstantFieldsOf<R> | PlaceFieldsOf<R>>",
 			replacement: "export type PreviewRow<R> = EvaluatedRow<R>",
 			why: "A preview's row is typed as a whole evaluated row, its clock's instant and its place among its fields, which no preview fills: a row of Shift or Turn typechecks into admit, which refuses it factShape at run time, and the refused cells' directives are unused."
 		}
