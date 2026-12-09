@@ -601,7 +601,8 @@ const storedDifference = (
 	host: HostSchema,
 	state: ModelState,
 	stored: HostState
-): Option.Option<string> => rowsDifference(stateRows(host, state.reality), stateRows(host, stored))
+): Option.Option<string> =>
+	rowsDifference.diff(stateRows(host, state.reality), stateRows(host, stored))
 
 /** A serial order that explains the placed transactions and ends at the committed state, or why none does. */
 const serialOrder = (

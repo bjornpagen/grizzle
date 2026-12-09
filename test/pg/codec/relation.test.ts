@@ -135,7 +135,7 @@ export const relationInputsAgainstPostgreSQLPartitionsGeneratedCasesExactlyAsPos
 							compareCodePoints
 						)
 						assert.deepEqual(
-							ordered(exact)(host, native),
+							ordered(exact).diff(host, native),
 							Option.none(),
 							`case ${k}: the host groups ${Arr.join(host, " ")}, PostgreSQL ${Arr.join(native, " ")}`
 						)

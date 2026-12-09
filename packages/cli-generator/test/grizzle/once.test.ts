@@ -47,7 +47,7 @@ import {
 	weighted,
 	steeredAt
 } from "@bjornpagen/testing/gen"
-import { exact, ordered, set, structuralHash } from "@bjornpagen/testing/oracle"
+import { exact, ordered, set } from "@bjornpagen/testing/oracle"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { HARDENED_FLAGS } from "@bjornpagen/testing/runner"
 import {
@@ -694,19 +694,19 @@ const folded = (fields: ReadonlyArray<string>, printed: ReadonlyArray<Event>, is
 		for (const line of printed) {
 			if (line.event === "remove") {
 				const key = yield* readValue("a remove's data", removeKey, line.data)
-				rows = Arr.filter(rows, (entry) => Option.isSome(exact(entry.key, key)))
+				rows = Arr.filter(rows, (entry) => Option.isSome(exact.diff(entry.key, key)))
 			}
 			if (line.event === "upsert") {
 				const upsert = yield* readValue("an upsert's data", upsertData, line.data)
 				const key = yield* keyOf(fields, upsert.row)
 				const after = Option.getOrElse(upsert.after, () => null)
-				const kept = Arr.filter(rows, (entry) => Option.isSome(exact(entry.key, key)))
+				const kept = Arr.filter(rows, (entry) => Option.isSome(exact.diff(entry.key, key)))
 				const at = !isOrdered
 					? Option.some(kept.length)
 					: after === null
 						? Option.some(0)
 						: Option.map(
-								Arr.findFirstIndex(kept, (entry) => Option.isNone(exact(entry.key, after))),
+								Arr.findFirstIndex(kept, (entry) => Option.isNone(exact.diff(entry.key, after))),
 								(index) => index + 1
 							)
 				const inserted = Option.flatMap(at, (index) =>
@@ -741,8 +741,7 @@ const sameRows = (
 	Effect.map(folded(fields, printed, isOrdered), (left) =>
 		Option.match(left, {
 			onNone: () => differ("an upsert follows a key no row it read holds"),
-			onSome: (list) =>
-				isOrdered ? ordered(exact)(list, rows) : set(structuralHash, exact)(list, rows)
+			onSome: (list) => (isOrdered ? ordered(exact).diff(list, rows) : set(exact).diff(list, rows))
 		})
 	)
 
@@ -835,7 +834,7 @@ const judged = (call: Call, ran: Ran, answer: Answer) =>
 							? "a write unchanged"
 							: "a write accepted"
 				)
-				return { difference: exact(printed, answer.outcome), reached }
+				return { difference: exact.diff(printed, answer.outcome), reached }
 			}
 			case "error": {
 				const input = answer.error._tag === "input"
@@ -872,11 +871,11 @@ const judged = (call: Call, ran: Ran, answer: Answer) =>
 				}
 				return {
 					difference: input
-						? exact(
+						? exact.diff(
 								{ _tag: printed._tag, retry: printed.retry },
 								{ _tag: answer.error._tag, retry: answer.error.retry }
 							)
-						: exact(printed, answer.error),
+						: exact.diff(printed, answer.error),
 					reached
 				}
 			}

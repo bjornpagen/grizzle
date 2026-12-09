@@ -1,5 +1,5 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import { type Equivalence, exact, ordered } from "@bjornpagen/testing/oracle"
+import { type Equivalence, exact, ordered, set } from "@bjornpagen/testing/oracle"
 import { Array as Arr, Data, Effect, Formatter, Option, type Ordering, Result } from "effect"
 import { type Summary, summarizePhases } from "#bench/cold/stats.ts"
 import {
@@ -141,21 +141,25 @@ const compareTextRows = (a: TextRow, b: TextRow): Ordering.Ordering => {
  * repeat is a difference on either side, and sorted, they are equal in order. Sorting keeps it linear after the sort,
  * and result sets here reach about 90 000 rows, so a repeat is two equal neighbours.
  */
-export const rowsAgree: Equivalence<ReadonlyArray<TextRow>> = (left, right) => {
-	const sorted = (rows: ReadonlyArray<TextRow>) => Arr.sort(rows, compareTextRows)
-	const repeatIn = (rows: ReadonlyArray<TextRow>) =>
-		Arr.findFirst(rows, (row, i) => {
-			const previous = rows[i - 1]
-			return previous !== undefined && compareTextRows(previous, row) === 0
-		})
-	const l = sorted(left)
-	const r = sorted(right)
-	const repeated = Option.orElse(repeatIn(l), () => repeatIn(r))
-	return Option.isSome(repeated)
-		? Option.some(
-				`a delivered answer repeats ${Formatter.format(repeated.value)}, and an answer is a set`
-			)
-		: ordered(ordered(exact))(l, r)
+export const rowsAgree: Equivalence<ReadonlyArray<TextRow>> = {
+	diff: (left, right) => {
+		const sorted = (rows: ReadonlyArray<TextRow>) => Arr.sort(rows, compareTextRows)
+		const repeatIn = (rows: ReadonlyArray<TextRow>) =>
+			Arr.findFirst(rows, (row, i) => {
+				const previous = rows[i - 1]
+				return previous !== undefined && compareTextRows(previous, row) === 0
+			})
+		const l = sorted(left)
+		const r = sorted(right)
+		const repeated = Option.orElse(repeatIn(l), () => repeatIn(r))
+		return Option.isSome(repeated)
+			? Option.some(
+					`a delivered answer repeats ${Formatter.format(repeated.value)}, and an answer is a set`
+				)
+			: ordered(ordered(exact)).diff(l, r)
+	},
+	hash: set(ordered(exact)).hash,
+	describe: set(ordered(exact)).describe
 }
 
 export interface ResultSet {

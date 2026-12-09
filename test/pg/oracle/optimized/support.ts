@@ -747,7 +747,7 @@ export const orderProblems = (
 			out,
 			Arr.flatMap([...a], ([key, seq]) => {
 				const other = b.get(key) ?? []
-				return Option.isNone(ordered(exact)(seq, other))
+				return Option.isNone(ordered(exact).diff(seq, other))
 					? []
 					: [
 							`${label}${l.prefix > 0 ? ` under parent ${key}` : ""}: order ${Arr.join(seq, " ")} against ${Arr.join(other, " ")}`

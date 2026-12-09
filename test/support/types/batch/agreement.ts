@@ -9,6 +9,7 @@ import {
 	property,
 	type RequiredSituations,
 	type Resources,
+	type Situations,
 	type Space,
 	type Steered
 } from "@bjornpagen/testing/property"
@@ -153,17 +154,17 @@ export const agreement = <C, const F extends string>(
 	})
 
 /**
- * What a box agreement states beside an agreement's spec: the box its cells exhaust, in words. A box is the source's
- * own roster of cells (every setting of a config, every kind of a builder), never a population drawn from a generator,
- * so every cell is checked on every run.
+ * What a box agreement states beside an agreement's spec: its situations, with no budget, since its box's every cell
+ * is a case, and the box its cells exhaust, in words. A box is the source's own roster of cells (every setting of a
+ * config, every kind of a builder), never a population drawn from a generator, so every cell is checked on every run.
  */
 export type BoxSpec<C, F extends string> = AgreementSpec<C, F> &
-	RequiredSituations<F> &
+	Situations<F> &
 	Readonly<{ box: string }>
 
 /**
  * The agreement of every cell of a finite box with the engine: an exhaustion, its cells checked a batch at a time, as
- * an agreement's drawn cases are.
+ * an agreement's drawn cases are, each program at most the ⌈typeWindow / typeBatches⌉ cases a drawn window's is.
  */
 export const boxAgreement = <C, const F extends string>(
 	box: FiniteSpace<C>,
@@ -172,8 +173,7 @@ export const boxAgreement = <C, const F extends string>(
 	property.exhaustBatched<C, F, typeof agreementNeeds, AgreementFailure>(box, {
 		caseDeadline: agreementCaseDeadline,
 		...spec,
-		window: typeWindow,
-		batches: typeBatches,
+		batchSize: Math.ceil(typeWindow / typeBatches),
 		needs: agreementNeeds,
 		show: shownOf(spec),
 		checkAll: checkAllOf(spec)

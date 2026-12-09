@@ -234,8 +234,8 @@ export default defineGate({
 			for (const { instant, rows: viaGist } of generatedRows) {
 				const viaBtree = yield* textRowsOf(raw, [latestStart(String(instant))])
 				const viaBare = yield* textRowsOf(raw, [bareRange(String(instant))])
-				const versusBtree = rowsAgree(viaGist, viaBtree)
-				const versusBare = rowsAgree(viaGist, viaBare)
+				const versusBtree = rowsAgree.diff(viaGist, viaBtree)
+				const versusBare = rowsAgree.diff(viaGist, viaBare)
 				agreements.push(
 					equivalence(
 						`instant ${instant}: GiST containment, B-tree latest start and the bare range agree`,

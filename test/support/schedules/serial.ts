@@ -1,6 +1,6 @@
 import { defined } from "@bjornpagen/testing/assert"
 import type * as Interleave from "@bjornpagen/testing/interleave"
-import { exact, ordered, set, structuralHash } from "@bjornpagen/testing/oracle"
+import { exact, ordered, set } from "@bjornpagen/testing/oracle"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "effect"
 import type { CallError } from "#compiler/live/index.ts"
 import { exactValue } from "#test/support/equivalence.ts"
@@ -123,13 +123,15 @@ const transientCode = (outcome: StepOutcome): TransientCode | undefined =>
 		? outcome.fields.code
 		: undefined
 
-const sameRows = set(structuralHash, ordered(exact))
+const sameRows = set(ordered(exact))
 
 /** Two outcomes alike: rows as a set with the same count, or the same SQLSTATE on the same constraint. */
 const sameOutcome = (a: StepOutcome, b: StepOutcome): boolean => {
 	switch (a._tag) {
 		case "Ok":
-			return b._tag === "Ok" && a.rowCount === b.rowCount && Option.isNone(sameRows(a.rows, b.rows))
+			return (
+				b._tag === "Ok" && a.rowCount === b.rowCount && Option.isNone(sameRows.diff(a.rows, b.rows))
+			)
 		case "PgError":
 			return (
 				b._tag === "PgError" &&
@@ -153,7 +155,7 @@ const sameShown = <A>(a: Shown<A>, b: Shown<A>): boolean => {
 				Arr.every(a.outcomes, (o, i) => sameOutcome(o, defined(b.outcomes[i], "an outcome")))
 			)
 		case "answered":
-			return b.kind === "answered" && Option.isNone(exactValue(a.answer, b.answer))
+			return b.kind === "answered" && Option.isNone(exactValue.diff(a.answer, b.answer))
 		case "failed":
 			return false
 	}
@@ -377,7 +379,7 @@ export const runSerialRace = <A, E>(
 						const ran = defined(shownInRun.get(session), `${session} in the run`)
 						return !sameShown(ran, one)
 					})
-					const stateDiffers = sameRows(state, reference.state)
+					const stateDiffers = sameRows.diff(state, reference.state)
 					if (Option.isNone(differs) && Option.isNone(stateDiffers)) {
 						noteRun({ run, ends, order })
 						return allowed

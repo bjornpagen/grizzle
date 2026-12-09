@@ -1,5 +1,5 @@
 import { type Equivalence, equivalence } from "@bjornpagen/testing/oracle"
-import { Array as Arr, Equal, Formatter, Record as Rec } from "effect"
+import { Array as Arr, Equal, Formatter, Hash, Order, Record as Rec } from "effect"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 
 /** Whether an object is a plain record: of Object's prototype or none. */
@@ -44,11 +44,34 @@ const sameValueBy = (numbers: (left: number, right: number) => boolean) => {
 }
 
 /**
+ * A value's hash, which both sameValueBy comparisons keep: a Numeric by its one text, arrays element by element in
+ * order, plain records over their keys in sorted order, and every other value by Effect's structural hash, which
+ * Equal.equals keeps and Object.is refines.
+ */
+const valueHash = (value: unknown): number => {
+	if (value instanceof Numeric) {
+		return Hash.string(value.toString())
+	}
+	if (Arr.isArray(value)) {
+		return Arr.reduce(value, Hash.number(value.length), (h, item) =>
+			Hash.combine(h, valueHash(item))
+		)
+	}
+	if (typeof value === "object" && value !== null && isPlainRecord(value)) {
+		return Arr.reduce(Arr.sort(Rec.keys(value), Order.String), 0, (h, key) =>
+			Hash.combine(h, Hash.combine(Hash.string(key), valueHash(value[key])))
+		)
+	}
+	return Hash.hash(value)
+}
+
+/**
  * The testing library's exact for the values grizzle delivers: structural equality, but a Numeric compared as
  * PostgreSQL's numeric equality compares it, which no structural comparison of its fields can.
  */
 export const exactValue: Equivalence<unknown> = equivalence(
 	sameValueBy((left, right) => Equal.equals(left, right)),
+	valueHash,
 	Formatter.format
 )
 
@@ -58,5 +81,6 @@ export const exactValue: Equivalence<unknown> = equivalence(
  */
 export const identicalValue: Equivalence<unknown> = equivalence(
 	sameValueBy((left, right) => Object.is(left, right)),
+	valueHash,
 	Formatter.format
 )

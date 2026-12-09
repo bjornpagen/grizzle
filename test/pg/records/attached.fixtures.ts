@@ -202,7 +202,7 @@ export const attachedCase = (c: AttachedCase) =>
 			}
 		})
 		const back = yield* readOnce(member(served, "back"))({ params: owner, facts: {} })
-		const difference = exactValue(back, found)
+		const difference = exactValue.diff(back, found)
 		if (Option.isSome(difference)) {
 			return yield* new AttachedDisagreed({
 				message: `the records read back ${Formatter.format(back)} where the query delivered ${Formatter.format(found)}: ${difference.value}`

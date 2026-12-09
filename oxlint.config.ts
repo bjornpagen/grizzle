@@ -617,21 +617,6 @@ export default defineConfig(
 						constants: []
 					},
 					{
-						file: "vendor/toolchain/packages/limit/src/limit.ts",
-						specifiers: [],
-						functions: [
-							{ name: "published", returns: "values", invokes: [] },
-							{ name: "measured", returns: "values", invokes: [] },
-							{
-								name: "derived",
-								returns: "values",
-								invokes: [{ parameter: 0, property: "compute" }]
-							},
-							{ name: "provisional", returns: "values", invokes: [] }
-						],
-						constants: []
-					},
-					{
 						file: "packages/engine/src/core/seal.ts",
 						specifiers: ["#compiler/core/seal.ts"],
 						functions: [],
@@ -735,17 +720,25 @@ export default defineConfig(
 			"no-case-list": {
 				searches: [
 					...CASE_LISTS.searches,
-					{ module: "#test/support/oracle/runner.ts", name: "oracleCheck", space: { argument: 0 } },
-					{ module: "#test/support/oracle/runner.ts", name: "oracleKill", space: { argument: 0 } },
+					{
+						module: "#test/support/oracle/runner.ts",
+						name: "oracleCheck",
+						space: { kind: "argument", index: 0 }
+					},
+					{
+						module: "#test/support/oracle/runner.ts",
+						name: "oracleKill",
+						space: { kind: "argument", index: 0 }
+					},
 					{
 						module: "#test/support/types/batch/agreement.ts",
 						name: "agreement",
-						space: { argument: 0 }
+						space: { kind: "argument", index: 0 }
 					},
 					{
 						module: "#test/support/types/batch/agreement.ts",
 						name: "boxAgreement",
-						space: { argument: 0 }
+						space: { kind: "argument", index: 0 }
 					}
 				],
 				generators: CASE_LISTS.generators,

@@ -1,7 +1,7 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import { array, type Gen, int, map } from "@bjornpagen/testing/gen"
-import { exact, set, structuralHash } from "@bjornpagen/testing/oracle"
+import { exact, set } from "@bjornpagen/testing/oracle"
 import { keep, type Swarm, swarm as swarmOf, weightOf } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { identifierOf } from "#compiler/core/identity.ts"
@@ -197,7 +197,7 @@ export const holdIn = (group: WGroup, c: WContainment): Hold =>
 
 /** Two column lists name one key when they hold the same columns, in any order. */
 const sameColumns = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
-	Option.isNone(set(structuralHash, exact)(a, b))
+	Option.isNone(set(exact).diff(a, b))
 
 /** Whether a containment references its target's candidate key rather than its primary key. */
 export const intoCandidateKey = (group: WGroup, c: WContainment): boolean =>

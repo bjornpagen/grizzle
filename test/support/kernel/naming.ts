@@ -949,7 +949,7 @@ const createdOn = (
 	})
 
 const sameList = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
-	Option.isNone(ordered(exact)(a, b))
+	Option.isNone(ordered(exact).diff(a, b))
 
 /**
  * The LawId of a law an outcome names (types/changeset RefusedLaw), read by its own identity: the installation describes

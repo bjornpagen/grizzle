@@ -1,4 +1,4 @@
-import { type Equivalence, exact, ordered, set, structuralHash } from "@bjornpagen/testing/oracle"
+import { type Equivalence, exact, ordered, set } from "@bjornpagen/testing/oracle"
 import { Array as Arr, Option, Order, Record as Rec } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
 import {
@@ -975,7 +975,7 @@ export const stateRows = (schema: HostSchema, state: HostState): StateRows =>
  * The difference between two states' rows, none when every relation holds the same rows, in any order, each once: a
  * relation holds each fact once, so a repeated row on either side is a difference.
  */
-export const rowsDifference: Equivalence<StateRows> = ordered(set(structuralHash, ordered(exact)))
+export const rowsDifference: Equivalence<StateRows> = ordered(set(ordered(exact)))
 
 /** A row's order: its value texts, field by field. */
 const rowOrder: Order.Order<ReadonlyArray<string>> = Arr.makeOrder(Order.String)
@@ -992,7 +992,7 @@ export const sortedStateRows = (schema: HostSchema, state: HostState): StateRows
 
 /** Whether two states are one: every relation holds the same rows, in any order. */
 export const sameState = (schema: HostSchema, a: HostState, b: HostState): boolean =>
-	Option.isNone(rowsDifference(stateRows(schema, a), stateRows(schema, b)))
+	Option.isNone(rowsDifference.diff(stateRows(schema, a), stateRows(schema, b)))
 
 /**
  * A schema as a stratum's order reads it (stratum-order.ts): where each relation's facts meet, at its key where a field

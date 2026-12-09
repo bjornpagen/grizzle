@@ -3,7 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { array, characterOf, constant, type Gen, oneOf, string } from "@bjornpagen/testing/gen"
 import { type Equivalence, equivalence } from "@bjornpagen/testing/oracle"
-import { Array as Arr, Formatter } from "effect"
+import { Array as Arr, Formatter, Hash } from "effect"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { exprClosure, predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { LibraryFn } from "#compiler/ir/physical.ts"
@@ -212,6 +212,7 @@ export const sameLibraryValue: Equivalence<LibraryValue> = equivalence(
 		left instanceof Uint8Array && right instanceof Uint8Array
 			? sameBytes(left, right)
 			: left === right,
+	(value) => (value instanceof Uint8Array ? Hash.string(value.toHex()) : Hash.hash(value)),
 	spelled
 )
 

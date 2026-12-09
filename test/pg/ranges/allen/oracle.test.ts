@@ -104,7 +104,7 @@ export const generatedRangeQueriesAgainstTheReferenceAgreeWithTheReferenceInBoth
 							if (got.repeats > 0) {
 								problems.push(`${artifact}: ${got.repeats} repeated rows`)
 							}
-							const difference = sameRowSet(got.rows, expected)
+							const difference = sameRowSet.diff(got.rows, expected)
 							if (Option.isSome(difference)) {
 								problems.push(
 									`${artifact}: ${difference.value}\n  reference  ${Formatter.format(expected)}\n  postgresql ${Formatter.format(got.rows)}`

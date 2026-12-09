@@ -593,7 +593,7 @@ export default defineGate({
 				const m = i === 0 ? firstPrefix : yield* measurePrefix(t, 1)
 				const pattern = yield* textRowsOf(raw, [startsWith(t.prefix)])
 				const generatedRows = yield* textRowsOf(raw, m.delivered.generated.statements)
-				const versusPattern = rowsAgree(generatedRows, pattern)
+				const versusPattern = rowsAgree.diff(generatedRows, pattern)
 				prefixChecks.push(
 					equivalence(
 						`prefix ${Formatter.format(t.prefix)}: the interval agrees with starts_with`,

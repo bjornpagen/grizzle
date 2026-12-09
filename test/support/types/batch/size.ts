@@ -12,8 +12,8 @@ import { processors } from "@bjornpagen/testing/workers"
  * @unit cases per window
  * @scope one window of a type agreement's search, checked in typeBatches programs, each written as one program and
  *   checked by one tsgo run with its default checkers; the runner's search runs a window of max(steering window,
- *   window) cases at a time (runner/search.ts exploreSearch), an exhaustion's box this many cases to typeBatches
- *   batches
+ *   window) cases at a time (runner/search.ts exploreSearch), an exhaustion's box in programs of the ⌈typeWindow /
+ *   typeBatches⌉ cases a window's are (agreement.ts boxAgreement)
  * @evidence ~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure/evidence.txt: GNU time over tsgo (node_modules/typescript/
  *   bin/tsc --pretty false -p) on the access agreement's program of 1, 38 and 150 drawn logins (measure/batches), and on
  *   every program of the old type batch (measure/progs) with one checker and with tsgo's default

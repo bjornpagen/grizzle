@@ -210,7 +210,10 @@ export const judged = (c: ProgramCase, read: QueryRead, note: (f: Feature) => vo
 			"a navigated read keeping a row beside a one-column negation of a relation that holds a fact"
 		)
 	}
-	const difference = answerEquivalence(shape, read.query.delivery.kind === "ordered")(meant, walked)
+	const difference = answerEquivalence(shape, read.query.delivery.kind === "ordered").diff(
+		meant,
+		walked
+	)
 	if (Option.isSome(difference)) {
 		throw new Error(
 			`${answersReport(shape, difference.value, [

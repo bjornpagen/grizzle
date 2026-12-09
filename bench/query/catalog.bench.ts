@@ -688,7 +688,7 @@ export default defineGate({
 			const contGenerated = keyedTexts(generatedTexts, contStudent, contMedian)
 			const conservativeTexts = yield* textRowsOf(raw, contM.delivered.conservative.statements)
 			const contComposed = keyedTexts(conservativeTexts, contStudent, contMedian)
-			const contAgreement = within(tolerance)(contGenerated.pairs, contComposed.pairs)
+			const contAgreement = within(tolerance).diff(contGenerated.pairs, contComposed.pairs)
 			const contCounts = agreementCounts(tolerance, contGenerated.pairs, contComposed.pairs)
 			const mode = compile(fx, modalDay, reading)
 			const modeM = yield* measureQuery(runtime, raw, mode, {}, measure)

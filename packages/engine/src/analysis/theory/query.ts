@@ -1892,18 +1892,18 @@ export const liveReading = (
 			if (found !== undefined) {
 				return found
 			}
-			const read = liveQuery(query, reading)
-			known.set(query, read)
-			return read
+			const live = liveQuery(query, reading)
+			known.set(query, live)
+			return live
 		},
 		rule: (rule) => {
 			const found = rules.get(rule)
 			if (found !== undefined) {
 				return found
 			}
-			const read = reading.query(queryOf([rule], rule.loc))
-			rules.set(rule, read)
-			return read
+			const live = reading.query(queryOf([rule], rule.loc))
+			rules.set(rule, live)
+			return live
 		}
 	}
 	return reading

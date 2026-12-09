@@ -15,7 +15,7 @@ import {
 	map,
 	oneOf
 } from "@bjornpagen/testing/gen"
-import { agree, exact, set, structuralHash } from "@bjornpagen/testing/oracle"
+import { agree, exact, set } from "@bjornpagen/testing/oracle"
 import type { ScratchDir } from "@bjornpagen/testing/resources"
 import { float, uuid } from "@bjornpagen/testing/values"
 import {
@@ -297,7 +297,7 @@ const hostReads = (dir: ScratchDir, file: ServedFile, text: TextChunks, printed:
 				["the file's roles", Arr.map(file.roles, (role) => role.name)],
 				["the roles served names", Rec.keys(login.roles)]
 			],
-			set(structuralHash, exact)
+			set(exact)
 		)
 		assert.equal(roleNameOf(login, {}), file.role, `roleNameOf reads the file's role\n${printed()}`)
 		const built = yield* Effect.exit(

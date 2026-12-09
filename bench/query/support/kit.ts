@@ -1,7 +1,7 @@
 import { inspect } from "node:util"
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
-import { type Equivalence, exact, ordered } from "@bjornpagen/testing/oracle"
+import { type Equivalence, exact, ordered, set } from "@bjornpagen/testing/oracle"
 import {
 	Array as Arr,
 	Data,
@@ -811,7 +811,7 @@ const agreementOf = (difference: Option.Option<string>): Agreement =>
 
 /** The equivalence check that `left` and `right` agree under `judge`, its difference the detail. */
 export const judged = <O>(name: string, judge: Equivalence<O>, left: O, right: O): GateCheck => {
-	const agreement = agreementOf(judge(left, right))
+	const agreement = agreementOf(judge.diff(left, right))
 	return equivalence(
 		name,
 		agreement.kind === "agree",
@@ -899,30 +899,34 @@ const canonicalObject = (
  * These results reach about 90 000 rows, so the canonical forms are sorted and compared in order, and a repeat is two
  * equal neighbours.
  */
-export const deliveredAgree =
-	(nested: NestedAgreement): Equivalence<ReadonlyArray<unknown>> =>
-	(left, right) => {
-		const canonical = (rows: ReadonlyArray<unknown>) => {
-			const repeats: Array<string> = []
-			const texts = Arr.sort(
-				Arr.map(rows, (r) => canonicalOf(r, nested, repeats)),
-				Order.String
-			)
-			for (const [i, row] of texts.entries()) {
-				if (i > 0 && texts[i - 1] === row) {
-					repeats.push(row)
-				}
+export const deliveredAgree = (nested: NestedAgreement): Equivalence<ReadonlyArray<unknown>> => {
+	const canonical = (rows: ReadonlyArray<unknown>) => {
+		const repeats: Array<string> = []
+		const texts = Arr.sort(
+			Arr.map(rows, (r) => canonicalOf(r, nested, repeats)),
+			Order.String
+		)
+		for (const [i, row] of texts.entries()) {
+			if (i > 0 && texts[i - 1] === row) {
+				repeats.push(row)
 			}
-			return { texts, repeats }
 		}
-		const l = canonical(left)
-		const r = canonical(right)
-		if (l.repeats.length > 0 || r.repeats.length > 0) {
-			const [side, repeats] = l.repeats.length > 0 ? ["left", l.repeats] : ["right", r.repeats]
-			return Option.some(`${side} repeats ${Arr.join(repeats, ", ")}, and a delivery is a set`)
-		}
-		return ordered(exact)(l.texts, r.texts)
+		return { texts, repeats }
 	}
+	return {
+		diff: (left, right) => {
+			const l = canonical(left)
+			const r = canonical(right)
+			if (l.repeats.length > 0 || r.repeats.length > 0) {
+				const [side, repeats] = l.repeats.length > 0 ? ["left", l.repeats] : ["right", r.repeats]
+				return Option.some(`${side} repeats ${Arr.join(repeats, ", ")}, and a delivery is a set`)
+			}
+			return ordered(exact).diff(l.texts, r.texts)
+		},
+		hash: (rows) => set(exact).hash(canonical(rows).texts),
+		describe: (rows) => set(exact).describe(canonical(rows).texts)
+	}
+}
 
 interface Keyed {
 	/** Each key's first value. */
@@ -952,9 +956,10 @@ const closeTo = (a: string, b: string, tolerance: number): boolean =>
  * `tolerance` as numbers. A repeated key on either side, a key on one side only, or a difference above the tolerance is
  * a disagreement, named in the returned text.
  */
-export const within =
-	(tolerance: number): Equivalence<ReadonlyArray<readonly [string, string]>> =>
-	(left, right) => {
+export const within = (
+	tolerance: number
+): Equivalence<ReadonlyArray<readonly [string, string]>> => ({
+	diff: (left, right) => {
 		const l = keyedOf(left)
 		const r = keyedOf(right)
 		const [leftRepeated] = l.repeated
@@ -980,7 +985,10 @@ export const within =
 			}
 		}
 		return Option.none()
-	}
+	},
+	hash: (rows) => set(exact).hash(Arr.map(rows, ([key]) => key)),
+	describe: set(ordered(exact)).describe
+})
 
 /**
  * Measures of the same comparison, for records: unmatched is the size of the symmetric difference of the key sets,
@@ -1199,6 +1207,6 @@ export const measureQuery = Effect.fn("measureQuery")(function* (
 		generated: generatedMeasure,
 		conservative: conservativeMeasure,
 		delivered: { generated, conservative },
-		agreement: agreementOf(deliveredAgree("set")(generated.rows, conservative.rows))
+		agreement: agreementOf(deliveredAgree("set").diff(generated.rows, conservative.rows))
 	}
 })

@@ -55,7 +55,7 @@ export const compilingAgainEveryGeneratedReadCompilesAsADbCompilesItAndCompiling
 					}
 					if (
 						Option.isSome(
-							exact(statementsOf(fresh.value.template), statementsOf(outcome.value.template))
+							exact.diff(statementsOf(fresh.value.template), statementsOf(outcome.value.template))
 						)
 					) {
 						fail("a compilation compiles another template after other reads compiled")

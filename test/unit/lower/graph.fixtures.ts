@@ -426,7 +426,7 @@ const alikeByName = (x: ScalarExpr, y: ScalarExpr): boolean => {
 	if (
 		x.kind !== y.kind ||
 		x.args.length !== y.args.length ||
-		Option.isSome(exactValue(x.type, y.type)) ||
+		Option.isSome(exactValue.diff(x.type, y.type)) ||
 		!Arr.every(x.args, (a, i) => {
 			const b = y.args[i]
 			return b !== undefined && alikeByName(a, b)
@@ -440,7 +440,7 @@ const alikeByName = (x: ScalarExpr, y: ScalarExpr): boolean => {
 		case "param":
 			return y.kind === "param" && x.param === y.param && x.role === y.role
 		case "literal":
-			return y.kind === "literal" && Option.isNone(exactValue(x.value, y.value))
+			return y.kind === "literal" && Option.isNone(exactValue.diff(x.value, y.value))
 		case "op":
 			return y.kind === "op" && x.op === y.op
 		case "cast":

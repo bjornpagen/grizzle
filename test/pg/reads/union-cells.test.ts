@@ -1,6 +1,6 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { set, structuralHash } from "@bjornpagen/testing/oracle"
+import { set } from "@bjornpagen/testing/oracle"
 import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
@@ -119,7 +119,7 @@ export const unionCellsDecodesAUnionsRowsToExactlyTheRecordsItsArmsDecodeToEachR
 									const second = yield* readRecords(member(served, "second"))
 									const alone = armsAlone([first, second])
 									assert.deepEqual(
-										set(structuralHash, sameRecord)(delivered, alone),
+										set(sameRecord).diff(delivered, alone),
 										Option.none(),
 										`the union delivered ${printRecords(delivered)}; its arms alone ${printRecords(alone)}`
 									)
@@ -137,7 +137,7 @@ export const unionCellsDecodesAUnionsRowsToExactlyTheRecordsItsArmsDecodeToEachR
 								)
 								const alone = armsAlone(armRecords)
 								assert.deepEqual(
-									set(structuralHash, sameRecord)(union, alone),
+									set(sameRecord).diff(union, alone),
 									Option.none(),
 									`the union delivered ${printRecords(union)}; its arms alone ${printRecords(alone)}`
 								)

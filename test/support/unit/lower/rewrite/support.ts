@@ -1,6 +1,6 @@
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { type Equivalence, ordered, set } from "@bjornpagen/testing/oracle"
-import { Array as Arr, Hash, Option, Record as Rec, Result } from "effect"
+import { Array as Arr, Formatter, Hash, Option, Record as Rec, Result } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import type { Certificate, CertificateRule } from "#compiler/ir/certificate.ts"
@@ -176,19 +176,6 @@ const sameCell = (a: Value, b: Value, type: ScalarType, key: boolean): boolean =
 		? b instanceof Declined && sameIdentity(a.identity, b.identity)
 		: !(b instanceof Declined) && (key ? equal(a, b, type) : sameMember(a, b, type))
 
-/** One row against another, column by column at `heading`'s types, its first `keyWidth` parent key columns (sameCell). */
-const rowEquivalence =
-	(heading: Heading, keyWidth: number): Equivalence<Row> =>
-	(left, right) =>
-		left.length === right.length &&
-		Arr.every(heading, (c, i) => {
-			const a = left[i]
-			const b = right[i]
-			return a !== undefined && b !== undefined && sameCell(a, b, c.type, i < keyWidth)
-		})
-			? Option.none()
-			: Option.some("a row has no equal row")
-
 /**
  * A cell's identity where it decides sameCell exactly: a declined term's value by its identity, a stated value by its
  * index identity (reference/values.ts indexIdentity); none where comparison alone decides.
@@ -203,12 +190,21 @@ const identityHash = (identity: ValueIdentity): number =>
 	)
 
 /**
- * A row's hash on `heading`, consistent with rowEquivalence: each column by its cell's identity (cellIdentity), and a
- * column whose value has none hashes alike with every other such value, so comparison alone decides it.
+ * One row against another, column by column at `heading`'s types, its first `keyWidth` parent key columns (sameCell);
+ * hashed on `heading` by each column's cell identity (cellIdentity), a column whose value has none hashing alike with
+ * every other such value, so comparison alone decides it.
  */
-const rowHash =
-	(heading: Heading) =>
-	(row: Row): number =>
+const rowEquivalence = (heading: Heading, keyWidth: number): Equivalence<Row> => ({
+	diff: (left, right) =>
+		left.length === right.length &&
+		Arr.every(heading, (c, i) => {
+			const a = left[i]
+			const b = right[i]
+			return a !== undefined && b !== undefined && sameCell(a, b, c.type, i < keyWidth)
+		})
+			? Option.none()
+			: Option.some(`${Formatter.format(left)} is not ${Formatter.format(right)}`),
+	hash: (row) =>
 		Arr.reduce(heading, Hash.number(row.length), (hash, c, i) =>
 			Hash.combine(
 				hash,
@@ -219,32 +215,47 @@ const rowHash =
 					{ onNone: () => 0, onSome: identityHash }
 				)
 			)
-		)
+		),
+	describe: Formatter.format
+})
+
+/** A statement in a report: its label, heading names and row count. */
+const printStatement = (s: ExpectedStatement): string =>
+	`${s.label} (${headingNames(s)}): ${s.rows.length} rows`
 
 /**
  * One statement against another: the same label, the same heading names in order, and the same set of rows, cell by
  * cell as the reference states them (sameCell), neither side holding a row twice: the reference delivers each
- * statement as a set, so a repeat on either side is a difference, never folded away.
+ * statement as a set, so a repeat on either side is a difference, never folded away. Its hash is what every equal
+ * statement shares: the label, the heading names, the parent key's width and the row count.
  */
-const statementEquivalence: Equivalence<ExpectedStatement> = (left, right) => {
-	if (left.label !== right.label) {
-		return Option.some(`the statement ${left.label} is not ${right.label}`)
-	}
-	if (headingNames(left) !== headingNames(right)) {
-		return Option.some(
-			`${left.label}: the heading (${headingNames(left)}) is not (${headingNames(right)})`
+const statementEquivalence: Equivalence<ExpectedStatement> = {
+	diff: (left, right) => {
+		if (left.label !== right.label) {
+			return Option.some(`the statement ${left.label} is not ${right.label}`)
+		}
+		if (headingNames(left) !== headingNames(right)) {
+			return Option.some(
+				`${left.label}: the heading (${headingNames(left)}) is not (${headingNames(right)})`
+			)
+		}
+		if (left.parentKeyWidth !== right.parentKeyWidth) {
+			return Option.some(
+				`${left.label}: a parent key of ${left.parentKeyWidth} columns is not one of ${right.parentKeyWidth}`
+			)
+		}
+		const difference = set(rowEquivalence(left.heading, left.parentKeyWidth)).diff(
+			left.rows,
+			right.rows
 		)
-	}
-	if (left.parentKeyWidth !== right.parentKeyWidth) {
-		return Option.some(
-			`${left.label}: a parent key of ${left.parentKeyWidth} columns is not one of ${right.parentKeyWidth}`
-		)
-	}
-	const difference = set(rowHash(left.heading), rowEquivalence(left.heading, left.parentKeyWidth))(
-		left.rows,
-		right.rows
-	)
-	return Option.map(difference, (found) => `${left.label}: ${found}`)
+		return Option.map(difference, (found) => `${left.label}: ${found}`)
+	},
+	hash: (s) =>
+		Hash.combine(
+			Hash.combine(Hash.string(s.label), Hash.string(headingNames(s))),
+			Hash.combine(Hash.number(s.parentKeyWidth), Hash.number(s.rows.length))
+		),
+	describe: printStatement
 }
 
 const deliveryEquivalence: Equivalence<ReadonlyArray<ExpectedStatement>> =
@@ -252,10 +263,7 @@ const deliveryEquivalence: Equivalence<ReadonlyArray<ExpectedStatement>> =
 
 /** A delivery in a report: each statement's label, heading names and row count. */
 const printDelivery = (statements: ReadonlyArray<ExpectedStatement>): string =>
-	Arr.join(
-		Arr.map(statements, (s) => `${s.label} (${headingNames(s)}): ${s.rows.length} rows`),
-		"; "
-	)
+	Arr.join(Arr.map(statements, printStatement), "; ")
 
 /** Throws the difference and both deliveries unless both queries deliver alike from `input`. */
 export const sameDelivery = (
@@ -265,7 +273,7 @@ export const sameDelivery = (
 ): void => {
 	const want = delivery(expected.dag, expected.dag.roots[0], input)
 	const got = delivery(actual.dag, actual.dag.roots[0], input)
-	const difference = deliveryEquivalence(want, got)
+	const difference = deliveryEquivalence.diff(want, got)
 	if (Option.isSome(difference)) {
 		throw new Error(
 			`expected and actual disagree: ${difference.value}\nexpected: ${printDelivery(want)}\nactual: ${printDelivery(got)}`
@@ -316,7 +324,7 @@ export const agrees = (c: QueryCase, rewritten: LogicalQuery): RewriteAgreement 
 	if (expected === "unsupported" || rewrittenDelivery === "unsupported") {
 		return "unsupported"
 	}
-	const difference = deliveryEquivalence(expected, rewrittenDelivery)
+	const difference = deliveryEquivalence.diff(expected, rewrittenDelivery)
 	if (Option.isSome(difference)) {
 		throw new Error(
 			`the rewritten query delivers another result: ${difference.value}\noriginal: ${printDelivery(expected)}\nrewritten: ${printDelivery(rewrittenDelivery)}`

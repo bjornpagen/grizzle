@@ -107,7 +107,7 @@ const schemaOf = (shape: Shape) => {
 }
 
 /** Whether two terms are the same term, by structural equality (exact). */
-const sameTerm = (a: InferredExpr, b: InferredExpr): boolean => Option.isNone(exact(a, b))
+const sameTerm = (a: InferredExpr, b: InferredExpr): boolean => Option.isNone(exact.diff(a, b))
 
 /** A condition as its conjuncts, every conjunction in it opened. */
 const conjuncts = (e: InferredExpr): ReadonlyArray<InferredExpr> =>

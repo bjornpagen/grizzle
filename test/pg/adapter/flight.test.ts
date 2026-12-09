@@ -157,7 +157,7 @@ export const theScriptedSessionAgainstPostgreSQLObservesWhatTheServerObservesFor
 												made: backendCount(window, "Z")
 											}
 											const scripted = { sent: interruption.sent, made: interruption.made }
-											const difference = exact(scripted, standing)
+											const difference = exact.diff(scripted, standing)
 											if (Option.isSome(difference)) {
 												return yield* Effect.die(
 													new Error(
@@ -225,7 +225,7 @@ export const theScriptedSessionAgainstPostgreSQLObservesWhatTheServerObservesFor
 								}
 								const serverRows = yield* onServer(c, observations.interruption)
 								const server = asSet(serverRows)
-								const difference = exact(scripted, server)
+								const difference = exact.diff(scripted, server)
 								if (Option.isSome(difference)) {
 									return yield* Effect.die(
 										new Error(

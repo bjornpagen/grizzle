@@ -204,7 +204,7 @@ interface Sided {
 }
 
 /** The answers must agree with the first, the reference's, under `equivalence`; a disagreement fails the case with
- * every answer. */
+ * every answer. Fewer than two answers hold nothing to judge. */
 const agreeing = (
 	c: ProgramCase,
 	label: string,
@@ -212,12 +212,13 @@ const agreeing = (
 	equivalence: Equivalence<Answer>,
 	answers: ReadonlyArray<Sided>
 ): Effect.Effect<void, Disagreement> => {
-	if (!Arr.isReadonlyArrayNonEmpty(answers)) {
+	const sides = Arr.map(answers, (a): Side<Answer> => [a.side, a.output])
+	const [first, second, ...others] = sides
+	if (first === undefined || second === undefined) {
 		return Effect.void
 	}
-	const sides = Arr.map(answers, (a): Side<Answer> => [a.side, a.output])
 	return Effect.mapError(
-		agree(sides, equivalence),
+		agree([first, second, ...others], equivalence),
 		(disagreement) =>
 			new Disagreement({
 				check: "answer",

@@ -1,7 +1,7 @@
 /** What the properties of oracle.test.ts read: its spaces, models and helpers. */
 
 import { steeredAtList } from "@bjornpagen/testing/gen"
-import { exact, ordered, set, structuralHash } from "@bjornpagen/testing/oracle"
+import { exact, ordered, set } from "@bjornpagen/testing/oracle"
 import type { Budget } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Result } from "effect"
 import { identity } from "#compiler/core/identity.ts"
@@ -123,7 +123,7 @@ const schemaOf = (endpoint: RangeEndpointKind, left: boolean, right: boolean): R
 	}
 })
 
-export const sameRowSet = set(structuralHash, ordered(exact))
+export const sameRowSet = set(ordered(exact))
 
 /**
  * Every schema a case can draw, each installed once per member by its variant: the templates the cases' seats clone.

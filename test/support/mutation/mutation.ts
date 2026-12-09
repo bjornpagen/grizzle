@@ -16,7 +16,7 @@ export const families: ReadonlyArray<Family<string>> = [setSemantics, sqlWorld]
 export const equivalent: ReadonlyArray<Equivalent> = [
 	{
 		file: "packages/engine/src/lower/shapes/page/compile.ts",
-		mutant: "91fa50a4d2",
+		mutant: "d8910a2ce2",
 		why: "A heterogeneous union has a key only when every two of its arms, those of one heading group included, fix different literals on a key column (logical/props.ts unionProps), and the page compiler refuses a heterogeneous union without one (logical/order.ts). So the arms of a paged heading group are pairwise disjoint, and UNION ALL over them delivers what UNION does; a group of overlapping arms is refused before this code runs."
 	},
 	{
@@ -46,12 +46,12 @@ export const equivalent: ReadonlyArray<Equivalent> = [
 	},
 	{
 		file: "packages/engine/src/check/checker.ts",
-		mutant: "530436806e",
+		mutant: "49e58b8716",
 		why: "A refusal's wording (check/checker.ts MissingDiscriminant): which of two phrases explains the missing discriminant; the reason and location are unchanged."
 	},
 	{
 		file: "packages/engine/src/check/checker.ts",
-		mutant: "a47f32a29b",
+		mutant: "33f0397d34",
 		why: "Order completion without its fixed test (check/checker.ts complete): a column the attachment's correlation fixes holds one value across each parent's child rows, so appending it as a key changes no order."
 	},
 	{
@@ -71,7 +71,7 @@ export const equivalent: ReadonlyArray<Equivalent> = [
 	},
 	{
 		file: "packages/engine/src/check/checker.ts",
-		mutant: "565bf34df6",
+		mutant: "1f5291c732",
 		why: "Without the reserved test (check/checker.ts services), a search source reading a label the checker reserved is refused UnsupportedOperation at the same stage all the same: a read of the enclosing rule's region is an outer read, which outerRefusal (check/approximate) refuses, and no description puts a recursion's self source inside a search, which the decoder refuses outside a recursive step; only the wording differs."
 	},
 	{
@@ -91,7 +91,7 @@ export const equivalent: ReadonlyArray<Equivalent> = [
 	},
 	{
 		file: "packages/engine/src/check/checker.ts",
-		mutant: "4e74938438",
+		mutant: "3fd1a1b8de",
 		why: "The rostered discriminant of a heterogeneous union (check/checker.ts) tried with no closed-id column: clashes over no column holds, since every arm's tuple over no column is the empty tuple and a heterogeneous union has two groups of at least one arm each, so the discriminant falls back to the literal columns as when the empty list is skipped."
 	},
 	{

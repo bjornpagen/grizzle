@@ -9,7 +9,7 @@ import {
 	oneOf,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { exact, set, structuralHash } from "@bjornpagen/testing/oracle"
+import { exact, set } from "@bjornpagen/testing/oracle"
 import { fullSwarm, keep, type Swarm, weightOf } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { type DeclaredName, nameFaultText, parseDeclaredName } from "#compiler/core/identity.ts"
@@ -490,7 +490,7 @@ const maskColumns = (mask: number, width: number): ReadonlyArray<number> => {
 
 /** Two keys are one key when they hold the same columns, in any order. */
 const sameKey = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
-	Option.isNone(set(structuralHash, exact)(a, b))
+	Option.isNone(set(exact).diff(a, b))
 
 /**
  * Resolves a sketch to a schema under the case's data swarm, drawing the swarm's thinning decisions from the case's

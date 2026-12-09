@@ -450,7 +450,7 @@ export default defineGate({
 				sql: handwrittenRows(headingOf(long), handPathSql(12)),
 				params: [String(start)]
 			})
-			const longAgreement = rowsAgree(longRun.rows, longHand.rows)
+			const longAgreement = rowsAgree.diff(longRun.rows, longHand.rows)
 			const longLoops = unconditionedLoops(longRun.explained.plan)
 			const handLoops = unconditionedLoops(longHand.explained.plan)
 			if (handLoops !== 0) {

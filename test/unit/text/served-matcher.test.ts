@@ -59,7 +59,7 @@ export const servedMatchersReadBackFromTheServedFormAsBuildNfaMakesThemAndJudgeE
 				)
 				unorderedEqual(
 					read.sets,
-					Arr.dedupeWith(stepped, (a, b) => Option.isNone(exactValue(a, b))),
+					Arr.dedupeWith(stepped, (a, b) => Option.isNone(exactValue.diff(a, b))),
 					"the file's sets: each set an edge steps on, once"
 				)
 				for (const pattern of patterns) {

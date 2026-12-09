@@ -23,7 +23,7 @@
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
-import { agree, exact, set, structuralHash } from "@bjornpagen/testing/oracle"
+import { agree, exact, set } from "@bjornpagen/testing/oracle"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Order } from "effect"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
@@ -130,7 +130,7 @@ export const subQueriesRepeatedInsideOneStatementComputeAnUnboundedSubQueryAClos
 							["the share keys the statement computes once", [...new Set(ctes.values())]],
 							["the copies' share key", expected]
 						],
-						set(structuralHash, exact)
+						set(exact)
 					)
 					unorderedEqual([...ctes.keys()], reads > 1 ? Arr.map(copies, (copy) => copy.id) : [])
 					c.note(reads > 1 ? "shared" : "inline")

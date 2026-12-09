@@ -143,7 +143,7 @@ const runOnce = (
 	if (observations === undefined) {
 		return undefined
 	}
-	const difference = exact(observations.model, observations.run)
+	const difference = exact.diff(observations.model, observations.run)
 	if (Option.isSome(difference)) {
 		throw new Error(
 			`the run disagrees with the model: ${difference.value}\ntiming ${Formatter.format(timing)}, interruption ${Formatter.format(observations.interruption)}`

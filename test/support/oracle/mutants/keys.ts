@@ -1,6 +1,6 @@
 import { appendAll, indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
-import { exact, set, structuralHash } from "@bjornpagen/testing/oracle"
+import { exact, set } from "@bjornpagen/testing/oracle"
 import { Array as Arr, Option } from "effect"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
@@ -32,7 +32,7 @@ export const immediateKeys: KeyOptions = { expressionsRetain: false }
 export const neverDrops = (): boolean => false
 
 /** Two keys are one key when they hold the same columns, in any order. */
-const sameKey = (a: KeySet, b: KeySet): boolean => Option.isNone(set(structuralHash, exact)(a, b))
+const sameKey = (a: KeySet, b: KeySet): boolean => Option.isNone(set(exact).diff(a, b))
 
 /** The keys with `key` among them, once. */
 const withKey = (keys: ReadonlyArray<KeySet>, key: KeySet): ReadonlyArray<KeySet> =>

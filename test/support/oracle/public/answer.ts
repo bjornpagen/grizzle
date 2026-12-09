@@ -1,6 +1,6 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
-import { type Equivalence, exact, ordered, type Side, set } from "@bjornpagen/testing/oracle"
+import { by, type Equivalence, exact, ordered, type Side, set } from "@bjornpagen/testing/oracle"
 import { Array as Arr, Formatter, Hash, Option, Predicate, Record, Result } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { VectorText } from "#compiler/ir/carriers.ts"
@@ -179,12 +179,19 @@ const sameValue = (a: Value, b: Value, type: ScalarType): boolean =>
 		? Object.is(a, b)
 		: sameIdentity(valueIdentity(a, type), valueIdentity(b, type))
 
-const value =
-	(column: Column): Equivalence<Value> =>
-	(a, b) =>
+/**
+ * A column's values compared exactly (sameValue), hashed as sameValue compares them: a double by its value and every
+ * other value by its identity.
+ */
+const value = (column: Column): Equivalence<Value> => ({
+	diff: (a, b) =>
 		sameValue(a, b, column.type)
 			? Option.none()
-			: Option.some(`${column.name}: ${showValue(a)} is not ${showValue(b)}`)
+			: Option.some(`${column.name}: ${showValue(a)} is not ${showValue(b)}`),
+	hash: (cell) =>
+		typeof cell === "number" ? Hash.number(cell) : Hash.hash(valueIdentity(cell, column.type)),
+	describe: showValue
+})
 
 /** The columns of a shape, at every depth, that an answer's rows declined at least once (a reference's Declined). */
 interface Declines {
@@ -222,26 +229,6 @@ const unstated = (left: Declines, right: Declines): Declines => ({
 })
 
 /**
- * A row's hash, consistent with nestedEquivalence over the same skip: its columns but those `skip` holds, a double by its
- * value and every other value by its identity under native equality (sameValue), and none of its attachments, which
- * the equivalence compares apart.
- */
-const nestedHash =
-	(shape: Shape, skip: Declines) =>
-	(row: Nested): number =>
-		Arr.reduce(shape.columns, Hash.number(row.values.length), (hash, column, i) => {
-			const cell = row.values[i]
-			return skip.columns.has(i) || cell === undefined
-				? hash
-				: Hash.combine(
-						hash,
-						typeof cell === "number"
-							? Hash.number(cell)
-							: Hash.hash(valueIdentity(cell, column.type))
-					)
-		})
-
-/**
  * Two rows of one shape, exactly: every column's value one value (sameValue), but for the columns `skip` holds, and
  * every attachment's children as a set, or in order for a child that ends in a take. Every side delivers each value in
  * its one form, so equal is identical, and anything a plan, a storage order or a stored spelling could change is a
@@ -254,68 +241,102 @@ const nestedEquivalence = (shape: Shape, skip: Declines): Equivalence<Nested> =>
 			a.shape,
 			defined(skip.attachments[i], `the declines of ${a.name}`)
 		)
-		return {
-			name: a.name,
-			rows: a.inOrder
-				? ordered(child)
-				: set(nestedHash(a.shape, defined(skip.attachments[i], `the declines of ${a.name}`)), child)
-		}
+		return { name: a.name, rows: a.inOrder ? ordered(child) : set(child) }
 	})
-	return (a, b) => {
-		for (const [i, equal] of columns.entries()) {
-			const x = a.values[i]
-			const y = b.values[i]
-			if (x === undefined || y === undefined) {
-				return Option.some(`column ${i} is missing`)
+	return {
+		diff: (a, b) => {
+			for (const [i, equal] of columns.entries()) {
+				const x = a.values[i]
+				const y = b.values[i]
+				if (x === undefined || y === undefined) {
+					return Option.some(`column ${i} is missing`)
+				}
+				if (skip.columns.has(i)) {
+					continue
+				}
+				const difference = equal.diff(x, y)
+				if (Option.isSome(difference)) {
+					return difference
+				}
 			}
-			if (skip.columns.has(i)) {
-				continue
+			for (const [i, child] of children.entries()) {
+				const difference = child.rows.diff(a.attachments[i] ?? [], b.attachments[i] ?? [])
+				if (Option.isSome(difference)) {
+					return Option.some(`${child.name}: ${difference.value}`)
+				}
 			}
-			const difference = equal(x, y)
-			if (Option.isSome(difference)) {
-				return difference
-			}
-		}
-		for (const [i, child] of children.entries()) {
-			const difference = child.rows(a.attachments[i] ?? [], b.attachments[i] ?? [])
-			if (Option.isSome(difference)) {
-				return Option.some(`${child.name}: ${difference.value}`)
-			}
-		}
-		return Option.none()
+			return Option.none()
+		},
+		hash: (row) =>
+			Arr.reduce(
+				children,
+				Arr.reduce(columns, Hash.number(row.values.length), (hash, column, i) => {
+					const cell = row.values[i]
+					return skip.columns.has(i) || cell === undefined
+						? hash
+						: Hash.combine(hash, column.hash(cell))
+				}),
+				(hash, child, i) => Hash.combine(hash, child.rows.hash(row.attachments[i] ?? []))
+			),
+		describe: (row) => Formatter.format(row)
 	}
 }
 
 /** A success or a failure: two successes by `success`, two failures by `failure`, and never a success and a failure. */
-const result =
-	<A, F>(success: Equivalence<A>, failure: Equivalence<F>): Equivalence<Result.Result<A, F>> =>
-	(left, right) => {
+const result = <A, F>(
+	success: Equivalence<A>,
+	failure: Equivalence<F>
+): Equivalence<Result.Result<A, F>> => ({
+	diff: (left, right) => {
 		if (Result.isSuccess(left) && Result.isSuccess(right)) {
-			return success(left.success, right.success)
+			return success.diff(left.success, right.success)
 		}
 		if (Result.isFailure(left) && Result.isFailure(right)) {
-			return failure(left.failure, right.failure)
+			return failure.diff(left.failure, right.failure)
 		}
 		return Option.some(
 			Result.isSuccess(left) ? "a success is not a failure" : "a failure is not a success"
 		)
-	}
+	},
+	hash: Result.match({
+		onSuccess: (value) => Hash.combine(Hash.number(1), success.hash(value)),
+		onFailure: (value) => Hash.combine(Hash.number(2), failure.hash(value))
+	}),
+	describe: Result.match({
+		onSuccess: (value) => `success ${success.describe(value)}`,
+		onFailure: (value) => `failure ${failure.describe(value)}`
+	})
+})
 
 /**
  * The equivalence of a read's answers: its rows as a set, or in order where the root delivers them in one, every column
  * exactly but those one answer declines and the other states (unstated), which no reference judges: there the sides
  * judge each other (pg/oracle/public/run.ts, against itself).
  */
-export const answerEquivalence =
-	(shape: Shape, inOrder: boolean): Equivalence<Answer> =>
-	(left, right) => {
-		const skip =
-			Result.isSuccess(left) && Result.isSuccess(right)
-				? unstated(declinesOf(shape, left.success), declinesOf(shape, right.success))
-				: declinesOf(shape, [])
+export const answerEquivalence = (shape: Shape, inOrder: boolean): Equivalence<Answer> => {
+	const judged = (skip: Declines) => {
 		const rows = nestedEquivalence(shape, skip)
-		return result(inOrder ? ordered(rows) : set(nestedHash(shape, skip), rows), exact)(left, right)
+		return result(inOrder ? ordered(rows) : set(rows), exact)
 	}
+	/**
+	 * The columns two answers skip depend on both, so an answer alone hashes by what every skip keeps: its rows' count
+	 * under a success, its failure exactly under a failure.
+	 */
+	const alone = result(
+		by((rows: ReadonlyArray<Nested>) => rows.length, exact),
+		exact
+	)
+	return {
+		diff: (left, right) =>
+			judged(
+				Result.isSuccess(left) && Result.isSuccess(right)
+					? unstated(declinesOf(shape, left.success), declinesOf(shape, right.success))
+					: declinesOf(shape, [])
+			).diff(left, right),
+		hash: alone.hash,
+		describe: judged(declinesOf(shape, [])).describe
+	}
+}
 
 const endpoint = (x: unknown): bigint | undefined =>
 	typeof x === "bigint"

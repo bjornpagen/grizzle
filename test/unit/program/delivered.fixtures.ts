@@ -660,7 +660,7 @@ export const mixedRead = (
 		for (const [g, shape] of shapes.entries()) {
 			const reference = defined(expected[g], `the answer of group ${g}`)
 			const delivered = Answered.succeed(defined(decoded[g], `the decoded group ${g}`))
-			const difference = answerEquivalence(shape, false)(reference, delivered)
+			const difference = answerEquivalence(shape, false).diff(reference, delivered)
 			if (Option.isSome(difference)) {
 				throw new Error(
 					`${answersReport(shape, difference.value, [

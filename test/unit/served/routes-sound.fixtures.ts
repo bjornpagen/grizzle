@@ -157,7 +157,7 @@ export const sound = (c: ProgramCase, note: (feature: Feature) => void): void =>
 		for (const [relation, facts] of c.facts) {
 			for (const fact of facts) {
 				const after = answerOf(without(c, relation, fact), read)
-				const changes = after !== undefined && Option.isSome(same(before, after))
+				const changes = after !== undefined && Option.isSome(same.diff(before, after))
 				const routes = footprint.tables.get(relation)
 				if (changes) {
 					assert.ok(

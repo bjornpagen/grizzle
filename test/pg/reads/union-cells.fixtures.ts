@@ -13,8 +13,8 @@ import {
 	shuffled,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { type Equivalence, set, structuralHash } from "@bjornpagen/testing/oracle"
-import { Array as Arr, Effect, Formatter, Option, Order, Record as Rec } from "effect"
+import { type Equivalence, set } from "@bjornpagen/testing/oracle"
+import { Array as Arr, Effect, Formatter, Hash, Option, Order, Record as Rec } from "effect"
 import type { OnceCalls } from "#adapter/db/handles.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { decodeKey, encodeKey } from "#compiler/live/codec.ts"
@@ -370,33 +370,55 @@ const show = (value: unknown): string =>
 			: String(value)
 
 /** A delivered value: its host kind and its value. */
-const sameValue: Equivalence<unknown> = (a, b) =>
-	typeof a === typeof b && a === b
-		? Option.none()
-		: Option.some(`${show(a)} (${typeof a}) is not ${show(b)} (${typeof b})`)
+const sameValue: Equivalence<unknown> = {
+	diff: (a, b) =>
+		typeof a === typeof b && a === b
+			? Option.none()
+			: Option.some(`${show(a)} (${typeof a}) is not ${show(b)} (${typeof b})`),
+	hash: Hash.hash,
+	describe: show
+}
+
+/** A delivered record as a report spells it: its entries, each value by show. */
+const printRecord = (record: unknown): string =>
+	isRecord(record)
+		? `{${Arr.join(
+				Arr.map(Rec.toEntries(record), ([k, v]) => `${k}: ${show(v)}`),
+				", "
+			)}}`
+		: show(record)
 
 /** A delivered record: the same keys, each the same value. */
-export const sameRecord: Equivalence<unknown> = (a, b) => {
-	if (!isRecord(a) || !isRecord(b)) {
-		return Option.some("a delivered row is a record")
-	}
-	const keys = Arr.sort(Rec.keys(a), Order.String)
-	const others = Arr.sort(Rec.keys(b), Order.String)
-	if (Arr.join(keys, ",") !== Arr.join(others, ",")) {
-		return Option.some(`keys ${Arr.join(keys, ",")} are not ${Arr.join(others, ",")}`)
-	}
-	for (const key of keys) {
-		const difference = sameValue(a[key], b[key])
-		if (Option.isSome(difference)) {
-			return Option.some(`${key}: ${difference.value}`)
+export const sameRecord: Equivalence<unknown> = {
+	diff: (a, b) => {
+		if (!isRecord(a) || !isRecord(b)) {
+			return Option.some("a delivered row is a record")
 		}
-	}
-	return Option.none()
+		const keys = Arr.sort(Rec.keys(a), Order.String)
+		const others = Arr.sort(Rec.keys(b), Order.String)
+		if (Arr.join(keys, ",") !== Arr.join(others, ",")) {
+			return Option.some(`keys ${Arr.join(keys, ",")} are not ${Arr.join(others, ",")}`)
+		}
+		for (const key of keys) {
+			const difference = sameValue.diff(a[key], b[key])
+			if (Option.isSome(difference)) {
+				return Option.some(`${key}: ${difference.value}`)
+			}
+		}
+		return Option.none()
+	},
+	hash: (record) =>
+		isRecord(record)
+			? Arr.reduce(Arr.sort(Rec.keys(record), Order.String), 0, (h, key) =>
+					Hash.combine(h, Hash.combine(Hash.string(key), sameValue.hash(record[key])))
+				)
+			: 0,
+	describe: printRecord
 }
 
 /** Records as the set they denote: each record once, by sameRecord, in the order it first appears. */
 const distinctRecords = (records: ReadonlyArray<unknown>): ReadonlyArray<unknown> =>
-	Arr.dedupeWith(records, (a, b) => Option.isNone(sameRecord(a, b)))
+	Arr.dedupeWith(records, (a, b) => Option.isNone(sameRecord.diff(a, b)))
 
 /**
  * The records a union's arms deliver alone, as the set union they denote, each record once however many arms deliver
@@ -405,7 +427,7 @@ const distinctRecords = (records: ReadonlyArray<unknown>): ReadonlyArray<unknown
 export const armsAlone = (arms: ReadonlyArray<ReadonlyArray<unknown>>): ReadonlyArray<unknown> => {
 	for (const delivered of arms) {
 		assert.deepEqual(
-			set(structuralHash, sameRecord)(delivered, distinctRecords(delivered)),
+			set(sameRecord).diff(delivered, distinctRecords(delivered)),
 			Option.none(),
 			`an arm alone delivered ${printRecords(delivered)}`
 		)
@@ -414,17 +436,7 @@ export const armsAlone = (arms: ReadonlyArray<ReadonlyArray<unknown>>): Readonly
 }
 
 export const printRecords = (records: ReadonlyArray<unknown>): string =>
-	Arr.join(
-		Arr.map(records, (r) =>
-			isRecord(r)
-				? `{${Arr.join(
-						Arr.map(Rec.toEntries(r), ([k, v]) => `${k}: ${show(v)}`),
-						", "
-					)}}`
-				: show(r)
-		),
-		" "
-	)
+	Arr.join(Arr.map(records, printRecord), " ")
 
 export type Feature =
 	| "two heading groups"

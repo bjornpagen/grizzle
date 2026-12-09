@@ -1,4 +1,4 @@
-import { exact, ordered, set, structuralHash } from "@bjornpagen/testing/oracle"
+import { exact, ordered, set } from "@bjornpagen/testing/oracle"
 import { Array as Arr, Effect, Option, Order, Predicate } from "effect"
 import {
 	type CaseRecord,
@@ -369,7 +369,7 @@ export default defineGate({
 			const armHeadings = Arr.map([open, done], (arm) =>
 				headingNames(optimizedProgram(arm).roots[0].statement.heading)
 			)
-			const unpadded = set(structuralHash, ordered(exact))(groupHeadings, armHeadings)
+			const unpadded = set(ordered(exact)).diff(groupHeadings, armHeadings)
 			/** R21, bounded and consumed. */
 			const bounded = compile(fx, firstActivity, reading)
 			const boundedM = yield* measureQuery(runtime, raw, bounded, { account }, measure)

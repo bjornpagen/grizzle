@@ -81,7 +81,7 @@ export const aDomainsMintedValueRoundTripsAndItsPredicateRefusesTheRest = proper
 								}
 								assert.equal(outcome._tag, "accepted", "every minted holding is written")
 								assert.ok(
-									exactValue(stored, facts),
+									exactValue.diff(stored, facts),
 									"every holding reads back as written, each value the one its mint was given"
 								)
 								for (const fact of facts) {

@@ -27,7 +27,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array } from "@bjornpagen/testing/gen"
-import { agree, exact, set, structuralHash } from "@bjornpagen/testing/oracle"
+import { agree, exact, set } from "@bjornpagen/testing/oracle"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
@@ -261,7 +261,7 @@ export const composingRelationsIntoASchemaRefusesTwoDeclarationsOfOneNameDifferi
 									["the model's declared names", [...predicted.names]],
 									["the schema's record's names", Rec.keys(top.relations)]
 								],
-								set(structuralHash, exact)
+								set(exact)
 							)
 							for (const [name, value] of Arr.zip(predicted.names, predicted.first)) {
 								assert.equal<unknown>(

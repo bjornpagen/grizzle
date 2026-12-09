@@ -643,9 +643,12 @@ export default defineGate({
 			)
 			const brokenSnapshot = yield* textRowsOf(writer, eliminatedM.delivered.generated.statements)
 			yield* writer.rollback
-			const transactionVsConservative = rowsAgree(brokenTransaction, brokenConservative)
+			const transactionVsConservative = rowsAgree.diff(brokenTransaction, brokenConservative)
 			/** The snapshot elimination delivers exactly the conservative answer and the dangling tasks. */
-			const snapshotVsDangling = rowsAgree(brokenSnapshot, [...brokenConservative, ...dangling])
+			const snapshotVsDangling = rowsAgree.diff(brokenSnapshot, [
+				...brokenConservative,
+				...dangling
+			])
 			cases.push(
 				{
 					name: "tasks at a priority with a key-only Account match, snapshot context",

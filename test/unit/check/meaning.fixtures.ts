@@ -187,7 +187,10 @@ const negationDecides = (c: ProgramCase, read: QueryRead, meant: Answer): boolea
 		query: { ...read.query, arms: Arr.map(read.query.arms, (arm) => ({ ...arm, negations: [] })) }
 	}
 	return Option.isSome(
-		answerEquivalence(shapeOf(read.query), false)(meant, expectedQuery(c, unnegated, unobserved))
+		answerEquivalence(shapeOf(read.query), false).diff(
+			meant,
+			expectedQuery(c, unnegated, unobserved)
+		)
 	)
 }
 
@@ -225,7 +228,7 @@ export const judged = (
 	if (negationDecides(c, read, meant)) {
 		note("a negation deciding part of the answer")
 	}
-	const difference = answerEquivalence(shape, read.query.delivery.kind === "ordered")(
+	const difference = answerEquivalence(shape, read.query.delivery.kind === "ordered").diff(
 		meant,
 		fromChecked
 	)
@@ -271,7 +274,7 @@ export const judgedMixed = (
 	for (const [g, shape] of mixedShapes(read.root).entries()) {
 		const meantGroup = defined(meant[g], `the meaning of group ${g}`)
 		const checkedGroup = defined(fromChecked[g], `the checked IR's group ${g}`)
-		const difference = answerEquivalence(shape, false)(meantGroup, checkedGroup)
+		const difference = answerEquivalence(shape, false).diff(meantGroup, checkedGroup)
 		if (Option.isSome(difference)) {
 			throw new Error(
 				`${answersReport(shape, difference.value, [
