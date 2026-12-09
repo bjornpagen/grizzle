@@ -17,7 +17,7 @@ import type { Diagnostic } from "#model/diagnostic.ts"
 import { makeDiagnostic } from "#model/diagnostic.ts"
 import { isObject, isArray, nodeAt, stringMember } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
-import { fixedMethods, queryMethod } from "#model/path-item.ts"
+import { methodMembers } from "#model/path-item.ts"
 import {
 	parseFragmentResult,
 	parsePointerResult,
@@ -86,6 +86,16 @@ export interface ResolvedReference extends Docs {
 	readonly site: CanonicalKey
 	readonly target: CanonicalKey
 	readonly via: readonly CanonicalKey[]
+}
+
+/**
+ * A resolved use site as the resolver holds it: the reference, its site, and the node its chain ends at, as places of
+ * the set, so a later reader of either never looks its document up.
+ */
+interface Settled {
+	readonly reference: ResolvedReference
+	readonly site: Place
+	readonly target: Located
 }
 
 /**
@@ -290,10 +300,20 @@ type NoticeCode = CodeOf<{ readonly severity: "notice" }>
 
 type DocumentCode = CodeOf<{ readonly scope: "document" }>
 
-interface Finding {
-	readonly code: Code
+/** A document of the set as a finding names it: its retrieval URI, the line it is read under and its value. */
+interface Holder {
 	readonly document: DocumentUri
-	readonly pointer: string
+	readonly line: SpecLine
+	readonly value: Json
+}
+
+/** Where a finding stands: the document that holds it and its pointer there. */
+type At = Readonly<{ member: Holder; pointer: string }>
+
+/** A finding at its place: the document that holds it is part of it, so its diagnostic never looks one up. */
+interface Finding {
+	readonly at: At
+	readonly code: Code
 	readonly related?: CanonicalKey
 }
 
@@ -301,13 +321,13 @@ interface Failure {
 	readonly finding: Finding & { readonly code: DocumentCode }
 }
 
-const failure = (code: DocumentCode, at: CanonicalKey): Failure => ({ finding: { code, ...at } })
+const failure = (code: DocumentCode, at: At): Failure => ({ finding: { at, code } })
 
 /**
  * A failure at `at` that also names the other place it concerns.
  */
-const relatedFailure = (code: DocumentCode, at: CanonicalKey, related: CanonicalKey): Failure => ({
-	finding: { code, ...at, related }
+const relatedFailure = (code: DocumentCode, at: At, related: CanonicalKey): Failure => ({
+	finding: { at, code, related }
 })
 
 type Kind = ReferenceKind | "components" | "encoding" | "operation" | "paths" | "responses" | "root"
@@ -328,8 +348,6 @@ const encodings: readonly Field[] = [
 	["itemEncoding", "encoding", "one"],
 	["prefixEncoding", "encoding", "list"]
 ]
-
-const methods: readonly string[] = [...fixedMethods, queryMethod]
 
 const schema30: readonly Field[] = [
 	["additionalProperties", "schema", "one"],
@@ -361,7 +379,13 @@ const schema31: readonly Field[] = [
 	["unevaluatedProperties", "schema", "one"]
 ]
 
-const objectFields: readonly (readonly [Exclude<Kind, "schema">, readonly Field[]])[] = [
+/**
+ * Every non-schema object's fields on a line: a Path Item's operations are the methods its line has
+ * (model/path-item.ts methodMembers), so `query` is an operation on 3.2 only.
+ */
+const objectFields = (
+	line: SpecLine
+): readonly (readonly [Exclude<Kind, "schema">, readonly Field[]])[] => [
 	["callback", []],
 	[
 		"components",
@@ -402,7 +426,7 @@ const objectFields: readonly (readonly [Exclude<Kind, "schema">, readonly Field[
 		[
 			["additionalOperations", "operation", "map"],
 			["parameters", "parameter", "list"],
-			...Arr.map(methods, (method): Field => [method, "operation", "one"])
+			...Arr.map(methodMembers(line), (method): Field => [method, "operation", "one"])
 		]
 	],
 	["paths", []],
@@ -423,9 +447,14 @@ const objectFields: readonly (readonly [Exclude<Kind, "schema">, readonly Field[
 const table = (fields: readonly Field[]): ReadonlyMap<string, Field> =>
 	new Map(Arr.map(fields, (field) => [field[0], field]))
 
-const grammar: ReadonlyMap<Kind, ReadonlyMap<string, Field>> = new Map(
-	Arr.map(objectFields, ([kind, fields]) => [kind, table(fields)])
-)
+const grammarOf = (line: SpecLine): ReadonlyMap<Kind, ReadonlyMap<string, Field>> =>
+	new Map(Arr.map(objectFields(line), ([kind, fields]) => [kind, table(fields)]))
+
+const grammar: Record.ReadonlyRecord<SpecLine, ReadonlyMap<Kind, ReadonlyMap<string, Field>>> = {
+	"3.0": grammarOf("3.0"),
+	"3.1": grammarOf("3.1"),
+	"3.2": grammarOf("3.2")
+}
 
 const schemaGrammar: Record.ReadonlyRecord<SpecLine, ReadonlyMap<string, Field>> = {
 	"3.0": table(schema30),
@@ -443,7 +472,7 @@ const memberKinds: ReadonlyMap<Kind, Kind> = new Map<Kind, Kind>([
 ])
 
 const fieldOf = (line: SpecLine, kind: Kind, name: string): Field | undefined =>
-	(kind === "schema" ? schemaGrammar[line] : grammar.get(kind))?.get(name)
+	(kind === "schema" ? schemaGrammar[line] : grammar[line].get(kind))?.get(name)
 
 const referenceKinds: ReadonlySet<Kind> = new Set<Kind>([
 	"callback",
@@ -489,7 +518,14 @@ const memberOf = (node: Json, token: string): Option.Option<Json> => {
 	return isObject(node) ? Record.get(node, token) : Option.none()
 }
 
-type Step = { readonly kind: Kind | undefined } | { readonly container: Kind }
+/**
+ * Where a pointer token leads in the grammar: a node of a kind, a map or list field's container whose members are of a
+ * kind, or out of the grammar (an extension, or a member no field names).
+ */
+type Step =
+	| Readonly<{ at: "node"; kind: Kind }>
+	| Readonly<{ at: "container"; kind: Kind }>
+	| Readonly<{ at: "outside" }>
 
 /**
  * The structural kind one pointer token leads to; a map or list field leads to a container first.
@@ -497,15 +533,27 @@ type Step = { readonly kind: Kind | undefined } | { readonly container: Kind }
 const stepInto = (line: SpecLine, kind: Kind, token: string): Step => {
 	const members = memberKinds.get(kind)
 	if (members !== undefined && !Str.startsWith("x-")(token)) {
-		return { kind: members }
+		return { at: "node", kind: members }
 	}
 
 	const field = fieldOf(line, kind, token)
 	if (field === undefined) {
-		return { kind: undefined }
+		return { at: "outside" }
 	}
 
-	return field[2] === "one" ? { kind: field[1] } : { container: field[1] }
+	return { at: field[2] === "one" ? "node" : "container", kind: field[1] }
+}
+
+/** The step one more token takes from `step`: into a node's field, a container's member, or nowhere past the grammar. */
+const nextStep = (line: SpecLine, step: Step, token: string): Step => {
+	switch (step.at) {
+		case "node":
+			return stepInto(line, step.kind, token)
+		case "container":
+			return { at: "node", kind: step.kind }
+		case "outside":
+			return step
+	}
 }
 
 const docsFrom = (summary: string | undefined, description: string | undefined): Docs => {
@@ -526,7 +574,7 @@ const nearest = (near: Docs, far: Docs): Docs =>
 	docsFrom(near.summary ?? far.summary, near.description ?? far.description)
 
 interface Edge {
-	readonly site: CanonicalKey
+	readonly site: Place
 	readonly target: CanonicalKey
 	readonly to: string
 }
@@ -562,12 +610,9 @@ const ownerOf = (key: CanonicalKey, targets: ReadonlySet<string>): string => {
  * One document of the set as the resolver walks it. `openapi` is true when the root is an OpenAPI
  * Object; a member without `openapi` is a fragment, whose root a reference may target as any kind.
  */
-interface Member {
+interface Member extends Holder {
 	readonly base: string
-	readonly document: DocumentUri
-	readonly line: SpecLine
 	readonly openapi: boolean
-	readonly value: Json
 }
 
 /**
@@ -579,13 +624,13 @@ interface Place {
 }
 
 /**
- * `via` is the reference site that reached the node, absent for a node reached by its position.
+ * `via` is the place that reached the node: the reference site, or for a node reached by its position, its own place.
  */
 interface Visit extends Place {
 	readonly base: string
 	readonly kind: Kind
 	readonly node: Json
-	readonly via?: CanonicalKey
+	readonly via: Place
 }
 
 interface Site extends Place {
@@ -628,14 +673,14 @@ const keyAt = (place: Place): CanonicalKey => ({
 const samePlace = (left: Place, right: Place): boolean =>
 	left.member === right.member && left.pointer === right.pointer
 
-/**
- * `waitOn` names the resource whose later $id or $anchor could still resolve the reference.
- */
+/** Why a reference names no node: its resource is outside the set, or nothing in it answers (its target, if a node). */
 type Missing =
-	| { readonly missing: "outside"; readonly waitOn?: string }
-	| { readonly missing: "unresolvable"; readonly target?: CanonicalKey; readonly waitOn?: string }
+	| Readonly<{ missing: "outside" }>
+	| Readonly<{ missing: "unresolvable"; target: Option.Option<CanonicalKey> }>
 
+/** A schema site waiting on a resource, in the order it was found, and why it is unresolved so far. */
 interface Waiting {
+	readonly missing: Missing
 	readonly order: number
 	readonly site: Site
 }
@@ -643,21 +688,39 @@ interface Waiting {
 const byOrder = Order.mapInput(Order.Number, (entry: Waiting) => entry.order)
 
 /**
- * `crosses` is the innermost schema with its own $id that a pointer fragment enters (REF-14).
+ * A lookup's answer: the node found, with the innermost schema with its own $id a pointer fragment enters (REF-14),
+ * or why none was, with the resource whose later $id or $anchor could still answer it.
  */
-type Lookup = { readonly crosses?: CanonicalKey; readonly found: Located } | Missing
+type Lookup =
+	| Readonly<{ crosses: Option.Option<CanonicalKey>; found: Located; kind: "found" }>
+	| Readonly<{ kind: "missing"; missing: Missing; waitOn: Option.Option<string> }>
+
+/** A lookup that found nothing, waiting on `waitOn` or on nothing. */
+const missingLookup = (missing: Missing, waitOn: Option.Option<string>): Lookup => ({
+	kind: "missing",
+	missing,
+	waitOn
+})
+
+/** What one reference site came to: settled, refused, or waiting on a resource with why it is unresolved so far. */
+type SiteOutcome =
+	| Readonly<{ kind: "settled" }>
+	| Readonly<{ failure: Failure; kind: "failed" }>
+	| Readonly<{ kind: "waiting"; missing: Missing; on: string }>
+
+const settled: SiteOutcome = { kind: "settled" }
+
+const refusedSite = (refusal: Failure): SiteOutcome => ({ failure: refusal, kind: "failed" })
 
 const lookupFailure = (site: Site, outcome: Missing): Failure => {
 	if (outcome.missing === "outside") {
-		return failure(
-			remoteUri.test(site.ref) ? "REF-16/outside-set" : "REF-15/outside-set",
-			keyAt(site)
-		)
+		return failure(remoteUri.test(site.ref) ? "REF-16/outside-set" : "REF-15/outside-set", site)
 	}
 
-	return outcome.target === undefined
-		? failure("REF-18/unresolvable", keyAt(site))
-		: relatedFailure("REF-18/unresolvable", keyAt(site), outcome.target)
+	return Option.match(outcome.target, {
+		onNone: () => failure("REF-18/unresolvable", site),
+		onSome: (target) => relatedFailure("REF-18/unresolvable", site, target)
+	})
 }
 
 /**
@@ -675,24 +738,19 @@ const rootCode = (line: SpecLine): "REF-02/non-schema-target" | "SCH-03/non-sche
 const enclosingBase = (found: Place): string => {
 	const { line } = found.member
 	let node: Option.Option<Json> = Option.some(found.member.value)
-	let state: Step = { kind: found.member.openapi ? "root" : "schema" }
+	let state: Step = { at: "node", kind: found.member.openapi ? "root" : "schema" }
 	let { base } = found.member
 	for (const token of tokensOf(found.pointer) ?? []) {
 		if (Option.isNone(node)) {
 			break
 		}
 
-		if ("kind" in state && state.kind === "schema") {
+		if (state.at === "node" && state.kind === "schema") {
 			const enclosing = base
 			base = Option.getOrElse(schemaBase(line, enclosing, node.value), () => enclosing)
 		}
 
-		if ("container" in state) {
-			state = { kind: state.container }
-		} else if (state.kind !== undefined) {
-			state = stepInto(line, state.kind, token)
-		}
-
+		state = nextStep(line, state, token)
 		node = memberOf(node.value, token)
 	}
 
@@ -708,7 +766,14 @@ const childrenOf = (place: Place, kind: Kind, node: JsonObject, base: string): V
 	const childBase = kind === "schema" ? base : member.base
 	const queued: Visit[] = []
 	const enqueue = (childKind: Kind, value: Json, at: string): void => {
-		queued.push({ base: childBase, kind: childKind, member, node: value, pointer: at })
+		queued.push({
+			base: childBase,
+			kind: childKind,
+			member,
+			node: value,
+			pointer: at,
+			via: { member, pointer: at }
+		})
 	}
 
 	for (const [name, value] of Record.toEntries(node)) {
@@ -742,7 +807,6 @@ class Resolver {
 	readonly added = new Set<string>()
 	readonly all: readonly Member[]
 	readonly anchors = new Map<string, Place>()
-	readonly byDocument: ReadonlyMap<DocumentUri, Member>
 	readonly defs = new Map<string, string>()
 	/**
 	 * Every resource URI a member is known by (its retrieval URI and its base) to that member.
@@ -756,7 +820,8 @@ class Resolver {
 	 */
 	readonly indexed = new Set<string>()
 	readonly operationIds = new Map<string, CanonicalKey>()
-	readonly references = new Map<string, ResolvedReference>()
+	/** Every resolved use site by `keyOf` of its place: the reference, and its site and target as places of the set. */
+	readonly references = new Map<string, Settled>()
 	/**
 	 * Every schema that declares its own $id, by `keyOf` of its place.
 	 */
@@ -765,18 +830,12 @@ class Resolver {
 	/**
 	 * The first Object type each node is walked as, and the site that reached it (DOC-19).
 	 */
-	readonly typed = new Map<string, { readonly by: CanonicalKey; readonly kind: Kind }>()
+	readonly typed = new Map<string, { readonly by: Place; readonly kind: Kind }>()
 	readonly visited = new Set<string>()
 
 	constructor(entry: Member, others: readonly Member[]) {
 		this.entry = entry
 		this.all = [entry, ...others]
-		const byDocument = new Map<DocumentUri, Member>()
-		for (const member of this.all) {
-			byDocument.getOrInsert(member.document, member)
-		}
-
-		this.byDocument = byDocument
 	}
 
 	/**
@@ -815,10 +874,7 @@ class Resolver {
 		if (item.kind === "schema") {
 			const own = Option.getOrUndefined(schemaBase(member.line, base, node))
 			if (own === undefined) {
-				return failure(
-					member.line === "3.2" ? "REF-12/invalid-base" : "REF-11/invalid-base",
-					keyAt(place)
-				)
+				return failure(member.line === "3.2" ? "REF-12/invalid-base" : "REF-11/invalid-base", place)
 			}
 
 			/**
@@ -830,7 +886,7 @@ class Resolver {
 			}
 
 			if (member.line !== "3.0" && stringMember(node, "$dynamicRef") !== undefined) {
-				this.findings.push({ code: "SCH-05/dynamic-ref", ...keyAt(place) })
+				this.findings.push({ at: place, code: "SCH-05/dynamic-ref" })
 			}
 
 			base = own
@@ -861,7 +917,7 @@ class Resolver {
 		if (own !== enclosing && stringMember(node, "$id") !== undefined) {
 			const known = this.ids.get(own)
 			if (this.documents.has(own) || (known !== undefined && !samePlace(known, place))) {
-				return failure("REF-14/duplicate-id", keyAt(place))
+				return failure("REF-14/duplicate-id", place)
 			}
 
 			this.ids.set(own, place)
@@ -874,7 +930,7 @@ class Resolver {
 			const name = `${own}#${anchor}`
 			const known = this.anchors.get(name)
 			if (known !== undefined && !samePlace(known, place)) {
-				return failure("REF-14/duplicate-anchor", keyAt(place))
+				return failure("REF-14/duplicate-anchor", place)
 			}
 
 			this.anchors.set(name, place)
@@ -897,7 +953,8 @@ class Resolver {
 					kind: member.openapi ? "root" : "schema",
 					member,
 					node: member.value,
-					pointer: ""
+					pointer: "",
+					via: { member, pointer: "" }
 				}
 			]
 			let item = stack.pop()
@@ -934,10 +991,7 @@ class Resolver {
 		if (kind === "schema") {
 			const own = Option.getOrUndefined(schemaBase(member.line, base, node))
 			if (own === undefined) {
-				return failure(
-					member.line === "3.2" ? "REF-12/invalid-base" : "REF-11/invalid-base",
-					keyAt(place)
-				)
+				return failure(member.line === "3.2" ? "REF-12/invalid-base" : "REF-11/invalid-base", place)
 			}
 
 			const declared = this.declare(place, node, own, base)
@@ -962,18 +1016,17 @@ class Resolver {
 	 * Refuses a node walked as a second Object type (DOC-19), naming the site of each use.
 	 */
 	typeOnce(item: Visit): Failure | undefined {
-		const at = keyAt(item)
-		const by = item.via ?? at
-		const known = this.typed.get(keyOf(at))
+		const at = keyOf(keyAt(item))
+		const known = this.typed.get(at)
 		if (known === undefined) {
-			this.typed.set(keyOf(at), { by, kind: item.kind })
+			this.typed.set(at, { by: item.via, kind: item.kind })
 
 			return undefined
 		}
 
 		return known.kind === item.kind
 			? undefined
-			: relatedFailure("DOC-19/two-object-types", by, known.by)
+			: relatedFailure("DOC-19/two-object-types", item.via, keyAt(known.by))
 	}
 
 	/**
@@ -992,7 +1045,7 @@ class Resolver {
 				code = kind === "schema" ? "REF-07/sibling-ignored" : "REF-05/sibling-ignored"
 			}
 
-			this.findings.push({ code, ...keyAt(place) })
+			this.findings.push({ at: place, code })
 		}
 
 		return false
@@ -1019,9 +1072,11 @@ class Resolver {
 		for (const name of Record.keys(schemes.value)) {
 			if (uriSyntax.test(name)) {
 				this.findings.push({
-					code: "SEC-10/uri-like-name",
-					document: this.entry.document,
-					pointer: childPointer(childPointer(place.pointer, "securitySchemes"), name)
+					at: {
+						member: this.entry,
+						pointer: childPointer(childPointer(place.pointer, "securitySchemes"), name)
+					},
+					code: "SEC-10/uri-like-name"
 				})
 			}
 		}
@@ -1057,17 +1112,20 @@ class Resolver {
 		const resource = resolved.pipe(Option.map(stripFragment), Option.getOrUndefined)
 		const root = resource === undefined ? undefined : this.resourceRoot(resource, isSchema)
 		if (resource === undefined) {
-			return { missing: "outside" }
+			return missingLookup({ missing: "outside" }, Option.none())
 		}
 
 		if (root === undefined) {
-			return isSchema ? { missing: "outside", waitOn: resource } : { missing: "outside" }
+			return missingLookup({ missing: "outside" }, isSchema ? Option.some(resource) : Option.none())
 		}
 
 		const target = this.fragmentTarget(resource, root, fragment, isSchema, line)
 		const byAnchor = isSchema && line !== "3.0" && fragment !== "" && !Str.startsWith("/")(fragment)
 		if (target === undefined) {
-			return byAnchor ? { missing: "unresolvable", waitOn: resource } : { missing: "unresolvable" }
+			return missingLookup(
+				{ missing: "unresolvable", target: Option.none() },
+				byAnchor ? Option.some(resource) : Option.none()
+			)
 		}
 
 		const booleanSchemas = isSchema && target.member.line !== "3.0"
@@ -1078,7 +1136,11 @@ class Resolver {
 				(node) => isObject(node) || (booleanSchemas && Predicate.isBoolean(node))
 			),
 			{
-				onNone: (): Lookup => ({ missing: "unresolvable", target: keyAt(target) }),
+				onNone: (): Lookup =>
+					missingLookup(
+						{ missing: "unresolvable", target: Option.some(keyAt(target)) },
+						Option.none()
+					),
 				onSome: (node) =>
 					this.foundAt(root, target, node, isSchema && Str.startsWith("/")(fragment))
 			}
@@ -1115,9 +1177,11 @@ class Resolver {
 	 */
 	foundAt(root: Place, target: Place, node: Json, byPointer: boolean): Lookup {
 		const found = { member: target.member, node, pointer: target.pointer }
-		const crosses = byPointer ? this.crossedId(root, target) : undefined
+		const crosses = byPointer
+			? Option.fromUndefinedOr(this.crossedId(root, target))
+			: Option.none<CanonicalKey>()
 
-		return crosses === undefined ? { found } : { crosses, found }
+		return { crosses, found, kind: "found" }
 	}
 
 	/**
@@ -1143,39 +1207,42 @@ class Resolver {
 	 * (D-AD12): the use site keeps a reference with no `$defs` key, nothing is lifted and the root is
 	 * not walked as a schema; schema normalization refuses the site.
 	 */
-	schemaSite(site: Site): Failure | { readonly waitOn: string } | undefined {
+	schemaSite(site: Site): SiteOutcome {
 		const outcome = this.lookup(site.ref, site.base, true, site.member.line)
-		if (!("found" in outcome)) {
-			return outcome.waitOn === undefined
-				? lookupFailure(site, outcome)
-				: { waitOn: outcome.waitOn }
+		if (outcome.kind === "missing") {
+			return Option.match(outcome.waitOn, {
+				onNone: () => refusedSite(lookupFailure(site, outcome.missing)),
+				onSome: (on): SiteOutcome => ({ kind: "waiting", missing: outcome.missing, on })
+			})
 		}
 
 		const { found } = outcome
 		const siteKey = keyAt(site)
 		const target = keyAt(found)
-		if (outcome.crosses !== undefined) {
+		if (Option.isSome(outcome.crosses)) {
 			this.findings.push({
+				at: site,
 				code: "REF-14/pointer-crosses-id",
-				...siteKey,
-				related: outcome.crosses
+				related: outcome.crosses.value
 			})
 		}
 
 		if (isDocumentRoot(found)) {
-			this.references.set(keyOf(siteKey), { kind: "schema", site: siteKey, target, via: [] })
+			this.references.set(keyOf(siteKey), {
+				reference: { kind: "schema", site: siteKey, target, via: [] },
+				site,
+				target: found
+			})
 
-			return undefined
+			return settled
 		}
 
 		const key = defsKey(this.entry.document, target)
 		this.defs.set(keyOf(target), key)
 		this.references.set(keyOf(siteKey), {
-			defsKey: key,
-			kind: "schema",
-			site: siteKey,
-			target,
-			via: []
+			reference: { defsKey: key, kind: "schema", site: siteKey, target, via: [] },
+			site,
+			target: found
 		})
 		this.stack.push({
 			base: enclosingBase(found),
@@ -1183,10 +1250,10 @@ class Resolver {
 			member: found.member,
 			node: found.node,
 			pointer: found.pointer,
-			via: siteKey
+			via: site
 		})
 
-		return undefined
+		return settled
 	}
 
 	/**
@@ -1195,7 +1262,7 @@ class Resolver {
 	 * new to it: a hop already on the chain closes a cycle, refused as DOC-23, and a document set
 	 * holds finitely many nodes.
 	 */
-	chainSite(site: Site): Failure | undefined {
+	chainSite(site: Site): SiteOutcome {
 		const siteKey = keyAt(site)
 		const onChain = new Set([keyOf(siteKey)])
 		const via: CanonicalKey[] = []
@@ -1204,18 +1271,18 @@ class Resolver {
 		let { member, ref } = site
 		for (;;) {
 			const outcome = this.lookup(ref, member.base, false, member.line)
-			if (!("found" in outcome)) {
-				return lookupFailure({ ...site, ref }, outcome)
+			if (outcome.kind === "missing") {
+				return refusedSite(lookupFailure({ ...site, ref }, outcome.missing))
 			}
 
 			const { found } = outcome
 			if (isDocumentRoot(found)) {
-				return failure(rootCode(site.member.line), siteKey)
+				return refusedSite(failure(rootCode(site.member.line), site))
 			}
 
 			const hop = keyAt(found)
 			if (onChain.has(keyOf(hop))) {
-				return relatedFailure("DOC-23/non-schema-cycle", siteKey, hop)
+				return refusedSite(relatedFailure("DOC-23/non-schema-cycle", site, hop))
 			}
 
 			if (overrides) {
@@ -1224,16 +1291,21 @@ class Resolver {
 
 			const known = this.references.get(keyOf(hop))
 			const next = stringMember(found.node, "$ref")
-			if (known?.kind === site.kind) {
-				this.settle(site, known.target, [...via, hop, ...known.via], nearest(docs, known))
+			if (known?.reference.kind === site.kind) {
+				this.settle(
+					site,
+					known.target,
+					[...via, hop, ...known.reference.via],
+					nearest(docs, known.reference)
+				)
 
-				return undefined
+				return settled
 			}
 
 			if (next === undefined) {
-				this.settle(site, hop, via, docs)
+				this.settle(site, found, via, docs)
 
-				return undefined
+				return settled
 			}
 
 			onChain.add(keyOf(hop))
@@ -1243,28 +1315,21 @@ class Resolver {
 		}
 	}
 
-	settle(site: Site, target: CanonicalKey, via: readonly CanonicalKey[], docs: Docs): void {
+	settle(site: Site, target: Located, via: readonly CanonicalKey[], docs: Docs): void {
 		const siteKey = keyAt(site)
 		this.references.set(keyOf(siteKey), {
-			...docs,
-			kind: site.kind,
-			site: siteKey,
-			target,
-			via
+			reference: { ...docs, kind: site.kind, site: siteKey, target: keyAt(target), via },
+			site,
+			target
 		})
-
-		const member = this.byDocument.get(target.document)
-		const node = member === undefined ? Option.none() : nodeAt(member.value, target.pointer)
-		if (member !== undefined && Option.isSome(node)) {
-			this.stack.push({
-				base: member.base,
-				kind: site.kind,
-				member,
-				node: node.value,
-				pointer: target.pointer,
-				via: siteKey
-			})
-		}
+		this.stack.push({
+			base: target.member.base,
+			kind: site.kind,
+			member: target.member,
+			node: target.node,
+			pointer: target.pointer,
+			via: site
+		})
 	}
 
 	/**
@@ -1273,27 +1338,25 @@ class Resolver {
 	containment(): Failure | undefined {
 		const references = Arr.filter(
 			Arr.fromIterable(this.references.values()),
-			(reference) => reference.kind !== "schema"
+			(entry) => entry.reference.kind !== "schema"
 		)
 		const targets = new Map(
-			Arr.map(references, (reference): [string, CanonicalKey] => [
-				keyOf(reference.target),
-				reference.target
-			])
+			Arr.map(references, (entry): [string, Place] => [keyOf(entry.reference.target), entry.target])
 		)
 		const names = new Set(targets.keys())
-		const referenceEdges = Arr.map(references, (reference) => ({
-			edge: { site: reference.site, target: reference.target, to: keyOf(reference.target) },
-			owner: ownerOf(reference.site, names)
+		const referenceEdges = Arr.map(references, (entry) => ({
+			edge: { site: entry.site, target: entry.reference.target, to: keyOf(entry.reference.target) },
+			owner: ownerOf(entry.reference.site, names)
 		}))
 		/**
 		 * A target also reaches every target nested inside it, so a cycle through nested content shows.
 		 */
 		const nestedEdges = Arr.flatMap(Arr.fromIterable(targets), ([name, target]) => {
-			const owner = ownerOf(target, names)
+			const key = keyAt(target)
+			const owner = ownerOf(key, names)
 
-			return target.pointer !== "" && owner !== rootKey(target.document)
-				? [{ edge: { site: target, target, to: name }, owner }]
+			return key.pointer !== "" && owner !== rootKey(key.document)
+				? [{ edge: { site: target, target: key, to: name }, owner }]
 				: []
 		})
 		/**
@@ -1346,7 +1409,7 @@ class Resolver {
 			const known = this.documents.get(resource)
 			if (known !== undefined && known !== member) {
 				return failure("REF-14/duplicate-id", {
-					document: member.document,
+					member,
 					pointer: resource === retrieval ? "" : "/$self"
 				})
 			}
@@ -1382,7 +1445,8 @@ class Resolver {
 			kind: "root",
 			member: this.entry,
 			node: this.entry.value,
-			pointer: ""
+			pointer: "",
+			via: { member: this.entry, pointer: "" }
 		})
 
 		/**
@@ -1418,10 +1482,15 @@ class Resolver {
 			for (const entry of pending) {
 				const outcome =
 					entry.site.kind === "schema" ? this.schemaSite(entry.site) : this.chainSite(entry.site)
-				if (outcome !== undefined && "waitOn" in outcome) {
-					waiting.getOrInsertComputed(outcome.waitOn, () => []).push(entry)
-				} else if (outcome !== undefined) {
-					return outcome
+				switch (outcome.kind) {
+					case "settled":
+						break
+					case "failed":
+						return outcome.failure
+					case "waiting":
+						waiting
+							.getOrInsertComputed(outcome.on, () => [])
+							.push({ missing: outcome.missing, order: entry.order, site: entry.site })
 				}
 			}
 
@@ -1444,27 +1513,21 @@ class Resolver {
 			}
 		}
 
-		if (first === undefined) {
-			return undefined
-		}
-
-		const { site } = first
-		const outcome = this.lookup(site.ref, site.base, true, site.member.line)
-
-		return lookupFailure(site, "found" in outcome ? { missing: "unresolvable" } : outcome)
+		return first === undefined ? undefined : lookupFailure(first.site, first.missing)
 	}
 }
 
-const toDiagnostic = (member: Member, finding: Finding): Effect.Effect<Diagnostic> => {
+const toDiagnostic = (finding: Finding): Effect.Effect<Diagnostic> => {
 	const rule = rules[finding.code]
+	const { member, pointer } = finding.at
 
 	return makeDiagnostic({
 		code: finding.code,
-		document: finding.document,
+		document: member.document,
 		element: rule.element,
 		message: rule.message,
 		openapi: Option.getOrElse(declaredOpenapi(member.value), () => "unknown"),
-		pointer: finding.pointer,
+		pointer,
 		related: finding.related === undefined ? undefined : [finding.related],
 		scope: rule.scope,
 		severity: rule.severity,
@@ -1472,31 +1535,25 @@ const toDiagnostic = (member: Member, finding: Finding): Effect.Effect<Diagnosti
 	})
 }
 
-interface Prepared {
-	readonly invalidBase: boolean
-	readonly member: Member
-}
-
 /**
- * A document of the set with its base URI (design 3.3); a fragment has no `$self` to honour.
+ * A document of the set with its base URI (design 3.3), or its `$self` refused as no base (REF-12); a fragment has no
+ * `$self` to honour.
  */
 const prepare = (
 	input: Readonly<{ document: DocumentUri; value: Json }>,
 	line: SpecLine,
 	openapi: boolean
-): Prepared => {
+): Result.Result<Member, Failure> => {
+	const holder: Holder = { document: input.document, line, value: input.value }
 	const base = openapi
-		? Option.getOrUndefined(documentBase(line, input.document, input.value))
-		: retrievalBase(input.document)
-	const member: Member = {
-		base: base ?? input.document,
-		document: input.document,
-		line,
-		openapi,
-		value: input.value
-	}
+		? documentBase(line, input.document, input.value)
+		: Option.some(retrievalBase(input.document))
 
-	return { invalidBase: base === undefined, member }
+	return Option.match(base, {
+		onNone: () =>
+			Result.fail(failure("REF-12/invalid-base", { member: holder, pointer: "/$self" })),
+		onSome: (own) => Result.succeed({ ...holder, base: own, openapi })
+	})
 }
 
 const arrayIndex = regex("^[0-9]+$", "u")
@@ -1561,36 +1618,39 @@ const referrersOf = (
 export const resolve = Effect.fn("resolve.resolve")(function* resolve(
 	input: ResolveInput
 ): Effect.fn.Return<Resolution, ResolveRefusal> {
-	const head = prepare(input, input.line, true)
-	const rest = Arr.map(input.members, (member) =>
-		member.kind === "openapi"
-			? prepare(member, member.line, true)
-			: prepare(member, input.line, false)
-	)
-	const set = [head, ...rest]
-	const entry = head.member
-	const others = Arr.map(rest, (prepared) => prepared.member)
-	const resolver = new Resolver(entry, others)
-	const invalid = Arr.findFirst(set, (prepared) => prepared.invalidBase)
-	const failed = Option.match(invalid, {
-		onNone: () => resolver.run(),
-		onSome: ({ member }) =>
-			failure("REF-12/invalid-base", { document: member.document, pointer: "/$self" })
-	})
-	const memberOfFinding = (finding: Finding): Member =>
-		resolver.byDocument.get(finding.document) ?? entry
-	if (failed !== undefined) {
-		const diagnostic = yield* toDiagnostic(memberOfFinding(failed.finding), failed.finding)
+	const prepared = Result.all([
+		prepare(input, input.line, true),
+		...Arr.map(input.members, (member) =>
+			member.kind === "openapi"
+				? prepare(member, member.line, true)
+				: prepare(member, input.line, false)
+		)
+	])
+	if (Result.isFailure(prepared)) {
+		const diagnostic = yield* toDiagnostic(prepared.failure.finding)
 
 		return yield* new ResolveRefusal({ diagnostic })
 	}
 
-	const diagnostics = yield* Effect.forEach(resolver.findings, (finding) =>
-		toDiagnostic(memberOfFinding(finding), finding)
+	const [entry, ...others] = prepared.success
+	const resolver = new Resolver(entry, others)
+	const refused = resolver.run()
+	if (refused !== undefined) {
+		const diagnostic = yield* toDiagnostic(refused.finding)
+
+		return yield* new ResolveRefusal({ diagnostic })
+	}
+
+	const diagnostics = yield* Effect.forEach(resolver.findings, toDiagnostic)
+	const references = new Map(
+		Arr.map(
+			Arr.fromIterable(resolver.references),
+			([key, settledAt]) => [key, settledAt.reference] as const
+		)
 	)
 
 	return {
-		allOfReferrers: referrersOf(resolver.references),
+		allOfReferrers: referrersOf(references),
 		bases: new Map(Arr.map(resolver.all, (member) => [member.document, member.base])),
 		componentSchemas: componentSchemasOf(input.document, input.value),
 		defs: resolver.defs,
@@ -1600,7 +1660,7 @@ export const resolve = Effect.fn("resolve.resolve")(function* resolve(
 		line: input.line,
 		openapi: Option.getOrElse(declaredOpenapi(input.value), () => patchVersion[input.line]),
 		operationIds: resolver.operationIds,
-		references: resolver.references,
+		references,
 		resources: new Map(
 			Arr.map(Arr.fromIterable(resolver.documents), ([resource, member]) => [
 				resource,

@@ -71,9 +71,9 @@ export const secretFields = property.explore(secretSpace, {
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
 			original:
-				'\t\tif (kind === "schema") {\n\t\t\tconst own = Option.getOrUndefined(schemaBase(member.line, base, node))\n\t\t\tif (own === undefined) {\n\t\t\t\treturn failure(\n\t\t\t\t\tmember.line === "3.2" ? "REF-12/invalid-base" : "REF-11/invalid-base",',
+				'\t\tif (kind === "schema") {\n\t\t\tconst own = Option.getOrUndefined(schemaBase(member.line, base, node))\n\t\t\tif (own === undefined) {\n\t\t\t\treturn failure(member.line === "3.2" ? "REF-12/invalid-base" : "REF-11/invalid-base", place)',
 			replacement:
-				'\t\tif (kind === "schema") {\n\t\t\tconst own = Option.getOrUndefined(schemaBase(member.line, base, node))\n\t\t\tif (own !== undefined) {\n\t\t\t\treturn failure(\n\t\t\t\t\tmember.line === "3.2" ? "REF-12/invalid-base" : "REF-11/invalid-base",',
+				'\t\tif (kind === "schema") {\n\t\t\tconst own = Option.getOrUndefined(schemaBase(member.line, base, node))\n\t\t\tif (own !== undefined) {\n\t\t\t\treturn failure(member.line === "3.2" ? "REF-12/invalid-base" : "REF-11/invalid-base", place)',
 			why: "A schema reference resolves as a non-schema member, so a body reaching a component through `$ref` resolves wrongly; the property fails (CATCH's evidence, mutant 65babfccac)."
 		}
 	]

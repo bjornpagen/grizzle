@@ -150,8 +150,9 @@ export const parameterRules = property.explore(parameterSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
-			original: "\treturn { invalidBase: base === undefined, member }",
-			replacement: "\treturn { invalidBase: base !== undefined, member }",
+			original: "onSome: (own) => Result.succeed({ ...holder, base: own, openapi })",
+			replacement:
+				'onSome: () => Result.fail(failure("REF-12/invalid-base", { member: holder, pointer: "/$self" }))',
 			why: "Every document with a base URI is read as having none, so resolution refuses every document; the property fails (CATCH's evidence, mutant 96109f34de)."
 		},
 		{

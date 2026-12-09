@@ -79,14 +79,14 @@ export const documentChains = property.explore(aimedChains, {
 		},
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
-			original: ': relatedFailure("REF-18/unresolvable", keyAt(site), outcome.target)',
-			replacement: ': failure("REF-18/unresolvable", keyAt(site))',
+			original: 'onSome: (target) => relatedFailure("REF-18/unresolvable", site, target)',
+			replacement: 'onSome: () => failure("REF-18/unresolvable", site)',
 			why: "A missing target no longer names the member and pointer it is missing from; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
-			original: 'return relatedFailure("DOC-23/non-schema-cycle", siteKey, hop)',
-			replacement: 'return failure("DOC-23/non-schema-cycle", siteKey)',
+			original: 'return refusedSite(relatedFailure("DOC-23/non-schema-cycle", site, hop))',
+			replacement: 'return refusedSite(failure("DOC-23/non-schema-cycle", site))',
 			why: "A cycle no longer names the hop that closes it; the property fails."
 		},
 		{
@@ -97,8 +97,8 @@ export const documentChains = property.explore(aimedChains, {
 		},
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
-			original: "this.settle(site, hop, via, docs)",
-			replacement: "this.settle(site, hop, [], docs)",
+			original: "this.settle(site, found, via, docs)",
+			replacement: "this.settle(site, found, [], docs)",
 			why: "A chain's Reference Objects between its use site and its target are dropped from via; the property fails."
 		}
 	]
