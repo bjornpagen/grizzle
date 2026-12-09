@@ -3,6 +3,7 @@ import { Effect, type Result } from "effect"
 import { snapshotUnread } from "#adapter/boundary/snapshot.ts"
 import { fromEngine, readHost, toResult } from "#adapter/engine.ts"
 import {
+	projectedFile,
 	type ServedRefusal,
 	type SnapshotCompiled,
 	servedEntryOf,
@@ -30,6 +31,7 @@ import {
 	SourceLoc,
 	transactionClock
 } from "#compiler/plan/common.ts"
+import { type CallStatements, servedStatements } from "#compiler/plan/migration.ts"
 import { type InstalledIndexes, snapshotIndexes } from "#compiler/plan/serve.ts"
 
 export type { ServedRefusal } from "#adapter/served/compile.ts"
@@ -41,6 +43,12 @@ export type {
 	RealizedQueries
 } from "#adapter/served/planned.ts"
 export type { PhysicalReason as IndexReason } from "#compiler/plan/common.ts"
+export type {
+	CallStatements,
+	HeldContext,
+	SentStatement,
+	SentStep
+} from "#compiler/plan/migration.ts"
 export type {
 	SnapshotIndexKey,
 	InstalledIndexes,
@@ -82,7 +90,21 @@ export interface ServedCompiler {
 	readonly realizedQueriesOf: (
 		workloads: ReadonlyArray<AnyWorkload>
 	) => Effect.Effect<RealizedLogin, ServedRefusal>
+	/** Every way a call of each program runs, with the statements it sends (`StatementsLogin`). */
+	readonly statementsOf: (
+		workloads: ReadonlyArray<AnyWorkload>
+	) => Effect.Effect<StatementsLogin, ServedRefusal>
 }
+
+/**
+ * Each role of a login, by its name, each member of its workload by its name, with every way a call of it runs
+ * (CallStatements): a read's statement, a paged read's and each of its windows' pages, a ChangeSet's each variant, with
+ * the advice its transaction is planned under and the statements it sends, each with its prepared name and text.
+ */
+export type StatementsLogin = ReadonlyMap<
+	string,
+	ReadonlyMap<string, ReadonlyArray<CallStatements>>
+>
 
 /**
  * The compiles of `login` under `snapshot` (ServedCompiler): `login` owned over its base once, where its first compile
@@ -143,7 +165,12 @@ export const servedCompiler = (login: AnyLogin, snapshot: unknown): ServedCompil
 		plannedQueriesOf: (workloads) =>
 			Effect.map(compiled("plannedQueriesOf", workloads, transactionClock), plannedLogin),
 		realizedQueriesOf: (workloads) =>
-			Effect.map(compiled("realizedQueriesOf", workloads, transactionClock), realizedLogin)
+			Effect.map(compiled("realizedQueriesOf", workloads, transactionClock), realizedLogin),
+		statementsOf: (workloads) =>
+			compiled("statementsOf", workloads, transactionClock).pipe(
+				Effect.flatMap(projectedFile),
+				Effect.map(servedStatements)
+			)
 	}
 }
 
@@ -219,6 +246,24 @@ export const realizedQueriesOf = (
 	workloads: ReadonlyArray<AnyWorkload>
 ): Effect.Effect<RealizedLogin, ServedRefusal> =>
 	servedCompiler(login, snapshot).realizedQueriesOf(workloads)
+
+/**
+ * statementsOf(login, snapshot, workloads): every way a call of each program of `login` with `workloads` in place of
+ * its own runs, read off the served file compileServed serves (StatementsLogin), by each role of the login, by its
+ * name, then each member of its workload, by its name: a read's or a key's one statement; a paged read's whole read
+ * and each window's page; a ChangeSet's each variant, for the fill contexts it holds; each with the advice its
+ * transaction is planned under and the statements it sends inside it in order (SentStatement), each with the name it is
+ * prepared under, its text and what it is, a single statement by its every unit. A test or a budget that plans,
+ * explains or counts what a call sends reads it here, never by walking a served file. A call's frame, the login's
+ * fence, prologue and COMMIT, is none of them. It compiles the login under the snapshot as compileServed does, and is
+ * refused where compileServed is.
+ */
+export const statementsOf = (
+	login: AnyLogin,
+	snapshot: unknown,
+	workloads: ReadonlyArray<AnyWorkload>
+): Effect.Effect<StatementsLogin, ServedRefusal> =>
+	servedCompiler(login, snapshot).statementsOf(workloads)
 
 /**
  * indexesOf(snapshot): every index the installation holds, by the declared name of the relation whose table holds

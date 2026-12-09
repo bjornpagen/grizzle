@@ -55,6 +55,7 @@ import {
 	type ServedSnapshot,
 	servedAt,
 	servedCodebook,
+	type ServedFile,
 	snapshotResolver,
 	type UncoveredRead,
 	type UninstalledRole,
@@ -242,15 +243,16 @@ const projectionRefusal = (
 		: atLogin(refused)
 
 /**
- * The served file a login's compile projects (adapter/served/project.ts servedFileOf), with its canonical text and its
- * OpenAPI document's: what generate writes and an application's DbLayer serves, so a live read whose footprint its
- * snapshot's live source does not decode is refused, and an answered one, which no change wakes, needs none of it.
+ * The served file a login's compile projects (adapter/served/project.ts servedFileOf): what generate writes and an
+ * application's DbLayer serves, so a live read whose footprint its snapshot's live source does not decode is refused,
+ * and an answered one, which no change wakes, needs none of it.
  */
+export const projectedFile = (compiled: CompiledServed): Effect.Effect<ServedFile, ServedRefusal> =>
+	servedFileOf(compiled).pipe(Effect.fromResult, Effect.mapError(projectionRefusal))
+
+/** The served file a login's compile projects (`projectedFile`), with its canonical text and its OpenAPI document's. */
 export const servedEntryOf = Effect.fn("servedEntryOf")(function* (compiled: CompiledServed) {
-	const file = yield* servedFileOf(compiled).pipe(
-		Effect.fromResult,
-		Effect.mapError(projectionRefusal)
-	)
+	const file = yield* projectedFile(compiled)
 	const text = yield* Effect.mapError(fromEngine(servedText(file)), atLogin)
 	const openapi = yield* Effect.mapError(fromEngine(openApiText(file)), atLogin)
 	return { login: compiled.login.name, text, openapi }

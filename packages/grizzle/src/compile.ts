@@ -5,7 +5,8 @@
  * compileServedMoved compiles
  * it for a moved clock, whose roles a test opens with Db.openMoved to read the database's clock at an instant it
  * states; plannedQueriesOf bounds the pg_stat_statements entries one call of each of its programs makes, and
- * realizedQueriesOf counts them for one call as it ran; indexesOf
+ * realizedQueriesOf counts them for one call as it ran; statementsOf gives every way a call of each runs, with the
+ * advice it is planned under and each statement it sends, its prepared name and text; indexesOf
  * reads each index a plan names, its key columns and why the installation holds it, from the snapshot. The host's
  * readings of a schema, each compiling it, are here too: lawsOf, lawsByStatement, lawIdOf and constraintNamesOf, which
  * read its laws, their identities and their installed names, installedIdentifiersOf, every PostgreSQL identifier its
@@ -32,8 +33,14 @@ export {
 	type RealizedLogin,
 	type RealizedQueries,
 	realizedQueriesOf,
+	type CallStatements,
+	type HeldContext,
+	type SentStatement,
+	type SentStep,
 	type ServedRefusal,
 	type SnapshotIndex,
+	type StatementsLogin,
+	statementsOf,
 	type WorkloadPlace
 } from "#adapter/public/compile.ts"
 export {

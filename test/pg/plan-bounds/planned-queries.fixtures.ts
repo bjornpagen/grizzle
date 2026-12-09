@@ -12,16 +12,19 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Option, Record as Rec, type Scope } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, type Scope, String as Str } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
 import {
+	type CallStatements,
 	plannedQueriesOf,
 	type PlannedQueries,
-	realizedQueriesOf
+	realizedQueriesOf,
+	statementsOf
 } from "#adapter/public/compile.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { PlannedOutcomes, PlannedRealization } from "#compiler/plan/migration.ts"
+import { servedFile } from "#compiler/plan/serve.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { contained, mutable, on, schema, unit } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
@@ -275,10 +278,18 @@ interface Entries {
 	readonly texts: ReadonlyArray<string>
 }
 
-/** One call measured: its outcome, its entries, and its count as it ran (realizedQueriesOf). */
+/** A statement a call ran at the top level as its role, as pg_stat_statements keys it: its query id and its text. */
+interface RoleStatement {
+	readonly queryId: string
+	readonly query: string
+}
+
+/** One call measured: its outcome, its entries, its count as it ran (realizedQueriesOf), and the statements it ran at
+ * the top level as its role (RoleStatement). */
 interface Call extends Entries {
 	readonly outcome: PlannedOutcome
 	readonly realized: PlannedOutcomes | NonEmptyReadonlyArray<string>
+	readonly asRole: ReadonlyArray<RoleStatement>
 }
 
 /**
@@ -336,7 +347,57 @@ interface Measured {
 	readonly first: Call
 	readonly warm: Call
 	readonly bound: PlannedQueries
+	/** Every way a call of its member runs (statementsOf), each statement PostgreSQL plans with the query id the
+	 * EXPLAIN of it as a prepared statement gives it, its SET CONSTRAINTS IMMEDIATE, a utility statement, by its text. */
+	readonly ways: ReadonlyArray<{
+		readonly way: CallStatements
+		readonly queryIds: ReadonlyArray<string | undefined>
+	}>
+	/** The login's frame as its role runs it (served/forms.ts ServedPrologue, ServedSession): its prologue's entering
+	 * of the role, by the query id EXPLAIN gives it, and its COMMIT's text. */
+	readonly frame: { readonly enter: string | undefined; readonly commit: string }
 }
+
+/**
+ * The query id of `sql` as PostgreSQL plans it as a prepared statement: prepared under SQL's PREPARE, its EXPLAIN
+ * (VERBOSE) of an EXECUTE of it, each parameter NULL, states the jumble of its query, which pg_stat_statements keys an
+ * entry by, then deallocated; one session's, pinned for it. None where the plan states none.
+ */
+const explainedId = (
+	admin: PgConnection,
+	sql: string
+): Effect.Effect<string | undefined, SqlError> =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const pinned = yield* admin.pin
+			yield* pinned.queryValues("SET compute_query_id = on", [])
+			yield* pinned.queryValues(`PREPARE explained_statement AS ${sql}`, [])
+			const [counted] = yield* pinned.queryValues(
+				"SELECT pg_catalog.cardinality(p.parameter_types)::text FROM pg_catalog.pg_prepared_statements AS p WHERE p.name = 'explained_statement'",
+				[]
+			)
+			const params = Number(counted?.[0])
+			const args =
+				params === 0
+					? ""
+					: `(${Arr.join(
+							Array.from({ length: params }, () => "NULL"),
+							", "
+						)})`
+			const rows = yield* pinned.queryValues(
+				`EXPLAIN (VERBOSE) EXECUTE explained_statement${args}`,
+				[]
+			)
+			yield* pinned.queryValues("DEALLOCATE explained_statement", [])
+			const prefix = "Query Identifier: "
+			const line = Arr.findFirst(rows, ([cell]) =>
+				Str.startsWith(prefix)(Str.trimStart(String(cell)))
+			)
+			return Option.isSome(line)
+				? Str.slice(prefix.length)(Str.trimStart(String(line.value[0])))
+				: undefined
+		})
+	)
 
 /** The entries of a call `rows` read (`measured`), each a row of its user, its level and its text, by class. */
 const entriesOf = (
@@ -413,6 +474,24 @@ export const measured = (
 			)).get("app"),
 			"the realized counts of the full world's role"
 		)
+		const statements = defined(
+			(yield* Effect.orDie(
+				statementsOf(
+					login,
+					snapshotValue(installed.snapshot, installed.installation),
+					login.workload
+				)
+			)).get("app"),
+			"the statements of the full world's role"
+		)
+		const file = servedFile(generated.served.get(login.name))
+		if (!file.ok) {
+			return yield* Effect.die(file.error)
+		}
+		const frame = {
+			enter: yield* explainedId(substrate.admin, file.value.prologue.enter.sql),
+			commit: file.value.session.commit
+		}
 		const schemas = [...installed.installation.names.installed]
 		const loginRole = installed.as(login).role
 		const db = yield* Effect.orDie(openServedDb(installed, login.roles.app, {}))
@@ -449,6 +528,10 @@ export const measured = (
 								"SELECT r.rolname::text, s.toplevel::text, pg_catalog.left(s.query, 120) FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_roles AS r ON r.oid = s.userid WHERE s.dbid = $1::oid AND s.calls > 0",
 								[dbid]
 							)
+							const asRole = yield* statistics.query(
+								"SELECT s.queryid::text, s.query FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_roles AS r ON r.oid = s.userid WHERE s.dbid = $1::oid AND s.calls > 0 AND s.toplevel AND r.rolname <> $2::text AND r.rolname <> $3::text",
+								[dbid, pgCluster.owner, loginRole]
+							)
 							const after = yield* tableRows(substrate.admin, schemas)
 							const measured = entriesOf(rows, loginRole)
 							const realize = defined(
@@ -458,6 +541,10 @@ export const measured = (
 							return {
 								outcome,
 								...measured,
+								asRole: Arr.map(asRole, ([queryId, query]) => ({
+									queryId: String(queryId),
+									query: String(query)
+								})),
 								realized: realize(of, {
 									writes: outcome === "refused" ? "attempted" : writesOf(before, after),
 									role: measured.entries.get("role top") ?? 0
@@ -473,7 +560,20 @@ export const measured = (
 				kind: call.kind,
 				first,
 				warm,
-				bound: defined(bounds.get(call.program), `the bound of ${call.program}`)
+				bound: defined(bounds.get(call.program), `the bound of ${call.program}`),
+				ways: yield* Effect.forEach(
+					defined(statements.get(call.program), `the statements of ${call.program}`),
+					(way) =>
+						Effect.map(
+							Effect.forEach(way.statements, (st) =>
+								st.step === "immediate"
+									? Effect.succeed(st.sql)
+									: explainedId(substrate.admin, st.sql)
+							),
+							(queryIds) => ({ way, queryIds })
+						)
+				),
+				frame
 			})
 		}
 		return out

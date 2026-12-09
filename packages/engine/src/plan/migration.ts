@@ -190,5 +190,12 @@ export {
 	readCall,
 	writeCall
 } from "#compiler/program/planned.ts"
+export {
+	type CallStatements,
+	type HeldContext,
+	type SentStatement,
+	type SentStep,
+	servedStatements
+} from "#compiler/program/statements.ts"
 export { enterQuery, sealQuery } from "#compiler/deploy/ledger/ledger.ts"
 export type { PlannedGraph } from "#compiler/physical/planned/graph.ts"

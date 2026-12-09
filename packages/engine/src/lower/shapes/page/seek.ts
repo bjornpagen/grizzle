@@ -40,7 +40,7 @@ import {
  * The five window templates, one per anchor kind: first (start), after (after a key), last (end), before (before a
  * key) and at (at a position). Each is its own compiled variant, so no variant has a nullable boundary or offset slot.
  */
-const pageVariants = ["first", "after", "last", "before", "at"] as const
+export const pageVariants = ["first", "after", "last", "before", "at"] as const
 export type PageVariant = (typeof pageVariants)[number]
 
 /** The windows of no anchor, whose statements seek nothing. */

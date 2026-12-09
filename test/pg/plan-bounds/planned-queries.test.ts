@@ -211,3 +211,80 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 		]
 	}
 )
+
+/**
+ * Every statement one call runs as its role at the top level is one statementsOf gives its member, its frame's aside:
+ * a call that succeeds, a session's first and a later one, runs each by the query id of a statement of one of its
+ * member's ways (adapter/public/compile.ts statementsOf), or its login's prologue, or COMMIT, a SET CONSTRAINTS
+ * IMMEDIATE, a utility statement, by its text; and every other statement statementsOf gives is one PostgreSQL prepares
+ * and plans, its EXPLAIN stating its query id. So a budget
+ * that plans or counts what a call sends reads statementsOf and misses no statement: its read's, its stratum's writes
+ * and fills, its borrow and guard, its read-backs and its SET CONSTRAINTS IMMEDIATE.
+ */
+export const aCallRunsAsItsRoleOnlyTheStatementsStatementsOfGivesItsMember = property.exhaust(
+	finite(planGen),
+	{
+		box: "one to three members, each mutable or not and every one past the first a child or not, with no join or a join checked or not",
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: [
+			"a rule over a query judged",
+			"a mutable fact put",
+			"a stored join kept",
+			"a read"
+		] satisfies ReadonlyArray<Reached<PlannedFeature>>,
+		check:
+			({ substrate }, c: Case<PlannedFeature>) =>
+			(s) =>
+				Effect.gen(function* () {
+					const calls = yield* measured(s, c.note)
+					for (const call of calls) {
+						const stated = new Set([call.frame.enter, ...Arr.flatMap(call.ways, (w) => w.queryIds)])
+						assert.ok(
+							!stated.has(undefined),
+							`${call.program}'s every statement is planned with a query id`
+						)
+						for (const made of [call.first, call.warm]) {
+							if (made.outcome !== "succeeds") {
+								continue
+							}
+							for (const ran of made.asRole) {
+								assert.ok(
+									ran.query === call.frame.commit ||
+										stated.has(ran.queryId) ||
+										stated.has(ran.query),
+									`${call.program} ran as its role a statement statementsOf does not give it: ${ran.query}`
+								)
+							}
+						}
+					}
+				}).pipe(
+					Effect.scoped,
+					Effect.provideServiceEffect(
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					)
+				),
+		oracle: {
+			kind: "postgresql",
+			name: "pg_stat_statements, every top-level entry of the call's role one call on a brand-new backend and a later one made after its reset, by query id, and the query identifier EXPLAIN (VERBOSE) of an EXECUTE gives each statement statementsOf gives, prepared"
+		},
+		show: Formatter.format,
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/program/statements.ts",
+				original:
+					'\t...(change.program.immediate.kind === "set"\n\t\t? [sent(change.program.immediate.text, "immediate")]\n\t\t: [])\n',
+				replacement: "",
+				why: "A ChangeSet's SET CONSTRAINTS IMMEDIATE left out of its statements: an insert of a member whose foreign key to the first is deferred runs it as its role before COMMIT, a statement statementsOf no longer gives."
+			},
+			{
+				file: "packages/engine/src/program/statements.ts",
+				original: "\t...change.program.statements.map(writeStatement),\n",
+				replacement:
+					'\t...change.program.statements.filter((s) => s.kind === "parted").map(writeStatement),\n',
+				why: "A ChangeSet's whole statements left out, its single statements alone given: its write actions', borrow's and fills' statements run as its role and statementsOf no longer gives them."
+			}
+		]
+	}
+)
