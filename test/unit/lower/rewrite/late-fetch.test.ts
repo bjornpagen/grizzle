@@ -107,9 +107,9 @@ export const latePayloadFetchSelectsTheNarrowKeyUnderTheBoundThenJoinsThePayload
 		kills: [
 			{
 				file: "packages/engine/src/ir/scalar.ts",
-				original: '\t\tcase "sha256":\n\t\t\treturn true',
+				original: '\t\tcase "sha256":\n\t\t\treturn a.carrier === b.carrier',
 				replacement: '\t\tcase "sha256":\n\t\t\treturn false',
-				why: "Operator mutant (comparison) at packages/engine/src/ir/scalar.ts:867 in sameRange: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
+				why: "Operator mutant at packages/engine/src/ir/scalar.ts in samePlainIdentity: a bare carrier's type, a digest's among them, is of no identity with its own; the property fails (lane CATCH, grizzle 0baff5d6)."
 			},
 			{
 				file: "packages/engine/src/lower/optimize/late-fetch/index.ts",

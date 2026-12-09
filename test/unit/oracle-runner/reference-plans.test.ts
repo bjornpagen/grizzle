@@ -95,10 +95,9 @@ export const theReferenceEvaluatorsPlansAgreeWithItsNestedLoopsWhereJoinsAndMerg
 				kills: [
 					{
 						file: "packages/engine/src/ir/scalar.ts",
-						original:
-							"\t\t\t\t\ta.bound.digits === b.bound.digits &&\n\t\t\t\t\ta.bound.scale === b.bound.scale",
-						replacement: "\t\t\t\t\tfalse",
-						why: "Operator mutant (boolean-return) at packages/engine/src/ir/scalar.ts:830 in sameNumericBound: `a?.digits === b?.digits && a?.scale === b?.scale` becomes `false`; the property fails (lane CATCH, grizzle 0baff5d6)."
+						original: "\t\t\t: ba.digits === bb.digits && ba.scale === bb.scale) &&\n",
+						replacement: "\t\t\t: false) &&\n",
+						why: "Operator mutant (boolean-return) at packages/engine/src/ir/scalar.ts in sameRefinements: two computed numerics of one bound compare `false`, so they are two types; the property fails (lane CATCH, grizzle 0baff5d6)."
 					}
 				]
 			}

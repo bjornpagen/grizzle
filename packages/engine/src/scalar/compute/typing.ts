@@ -4574,6 +4574,10 @@ class Typing<R extends Refs> {
 		if (!subsetWithin(to, arg.nominal)) {
 			return stopGap(at, { kind: "castSubset", from: typeLabel(arg.nominal), to: typeLabel(to) })
 		}
+		const width = rangeOf(to)?.range.width
+		if (width !== undefined && rangeOf(arg.nominal)?.range.width !== width) {
+			return stopGap(at, { kind: "castWidth", from: typeLabel(arg.nominal), to: typeLabel(to) })
+		}
 		if (numericTypmodOf(target) !== undefined) {
 			value = this.typmodCoercion(value, target, at)
 		}
@@ -5690,8 +5694,8 @@ export const constantGuardTests = (
 }
 
 /**
- * Same carrier, numeric typmod, computed numeric bound, exact digit bound, domain name and regex refinement: every
- * field a conversion changes.
+ * Same carrier, numeric typmod, computed numeric bound, exact digit bound, domain name, regex refinement and range
+ * width: every field a conversion changes.
  */
 const sameShape = (a: ScalarType, b: ScalarType): boolean => {
 	if (a.carrier !== b.carrier) {
@@ -5710,7 +5714,7 @@ const sameShape = (a: ScalarType, b: ScalarType): boolean => {
 	if (familyDigits(a) !== familyDigits(b)) {
 		return false
 	}
-	if (a.domain?.name !== b.domain?.name) {
+	if (a.domain?.name !== b.domain?.name || rangeOf(a)?.range.width !== rangeOf(b)?.range.width) {
 		return false
 	}
 	return sameTextOf(a, b)

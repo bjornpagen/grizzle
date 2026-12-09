@@ -222,9 +222,9 @@ export const domainIdentityIsADomainOverItsBaseAndItsOwnBrandOneIdentityPerEqual
 				},
 				{
 					file: "packages/engine/src/ir/scalar.ts",
-					original: "\ta.width === b.width && sameScalarType(a.endpoint, b.endpoint)",
-					replacement: "\ta.width !== b.width && sameScalarType(a.endpoint, b.endpoint)",
-					why: "Operator mutant (comparison) at packages/engine/src/ir/scalar.ts:868 in sameRange: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
+					original: "\t\trangeOf(a)?.range.width === rangeOf(b)?.range.width\n",
+					replacement: "\t\trangeOf(a)?.range.width !== rangeOf(b)?.range.width\n",
+					why: "Operator mutant (comparison) at packages/engine/src/ir/scalar.ts in sameRefinements: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
 				},
 				{
 					file: "packages/engine/src/scalar/compute/term.ts",

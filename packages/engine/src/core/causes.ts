@@ -2468,9 +2468,10 @@ const allocationText = (a: Allocation, limit: number, bound: ConcatBound): strin
  *   of `type`, no closed id; `rosterSet`: `relation`.row whose last key field `field` of `type` is no closed id;
  * - `volatileTerm`: the volatile function `fn` as a term;
  * - `lacks`: `fn` over `type`, which lacks `capability`;
- * - `castNone`, `castUnlike`, `castSubset`, `castBound`, `castLexical`: a cast from `from` to `to` that PostgreSQL has
- *   none of, between unlike types, narrowing a subset, into a computed bound `to` that no value of `from` proves, or
- *   from a text into `to`, which has no lexical form (`repeat` the most digits a side);
+ * - `castNone`, `castUnlike`, `castSubset`, `castWidth`, `castBound`, `castLexical`: a cast from `from` to `to` that
+ *   PostgreSQL has none of, between unlike types, narrowing a subset, into a range of a width `from` does not have,
+ *   into a computed bound `to` that no value of `from` proves, or from a text into `to`, which has no lexical form
+ *   (`repeat` the most digits a side);
  * - `cosine`: cosine distance over another than a vector;
  * - `allocation`: a query's allocation past `limit` at `bound` (Allocation);
  * - `emptyPattern`, `unseenPattern`: a matches pattern of no value, or of a part `what` that can be any text;
@@ -2515,6 +2516,7 @@ export type TermGap =
 	| { readonly kind: "castNone"; readonly from: string; readonly to: string }
 	| { readonly kind: "castUnlike"; readonly from: string; readonly to: string }
 	| { readonly kind: "castSubset"; readonly from: string; readonly to: string }
+	| { readonly kind: "castWidth"; readonly from: string; readonly to: string }
 	| { readonly kind: "castBound"; readonly from: string; readonly to: string }
 	| { readonly kind: "castLexical"; readonly to: string }
 	| { readonly kind: "cosine" }
@@ -2590,6 +2592,8 @@ const termGapText = (g: TermGap): string => {
 			return `cast: ${g.from} and ${g.to} are different types with no cast between them`
 		case "castSubset":
 			return `cast: into ${g.to}, a closed id of a subset ${g.from} is not within: no cast narrows a subset, and a value of the subset comes from a value of that subset`
+		case "castWidth":
+			return `cast: into ${g.to}, a range of a fixed width, from ${g.from}: no cast proves a range's width, and a value of the width is stored at it, or written as a literal of it`
 		case "castBound":
 			return `cast: into ${g.to}, a computed numeric's bound, which no conversion rounds into: its operand's bounds prove no value of ${g.from} within it; cast into numeric, or into numeric(p, s) under a guard that proves the value fits`
 		case "castLexical":

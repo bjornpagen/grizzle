@@ -121,6 +121,7 @@ const termGapKinds: { readonly [K in TermGap["kind"]]: K } = {
 	castNone: "castNone",
 	castUnlike: "castUnlike",
 	castSubset: "castSubset",
+	castWidth: "castWidth",
 	castBound: "castBound",
 	castLexical: "castLexical",
 	cosine: "cosine",
@@ -1168,6 +1169,14 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 		},
 		sentence:
 			"cast: into S, a closed id of a subset T is not within: no cast narrows a subset, and a value of the subset comes from a value of that subset"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "term", gap: { kind: "castWidth", from: "T", to: "S" } }
+		},
+		sentence:
+			"cast: into S, a range of a fixed width, from T: no cast proves a range's width, and a value of the width is stored at it, or written as a literal of it"
 	},
 	{
 		reason: {

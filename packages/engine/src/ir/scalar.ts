@@ -1468,10 +1468,6 @@ export const rangeOf = (t: ScalarType): PlainRange | undefined => {
 /** Whether a plain descriptor is a range's. */
 const isRangeType = (t: PlainType): t is Extract<PlainType, PlainRange> => isRangeCarrier(t.carrier)
 
-/** Whether two ranges are one: of one width, over one endpoint type. */
-const sameRange = (a: RangeInfo, b: RangeInfo): boolean =>
-	a.width === b.width && sameScalarType(a.endpoint, b.endpoint)
-
 /**
  * The typmod of a numeric descriptor, numeric(p, s), a domain's its base's; undefined for numeric of no typmod and
  * every other carrier.
@@ -1557,39 +1553,20 @@ const sameVariant = (a: VariantInfo, b: VariantInfo): boolean =>
 		}))
 
 /**
- * Two plain types of one carrier and capability set are one where their carrier's fields are: its numeric typmod or
- * computed bound, its vector dimensions, a search document's configuration, its exact digit bound, its text refinement
- * (patterns and language key), its roster or its range.
+ * Whether two plain types are of one identity, whatever refinement either carries: one carrier and, of it, one roster,
+ * one variant (its name, roster and arms), one search configuration, one vector dimension count or one range endpoint.
+ * A numeric's typmod or bound, an exact digit bound, a text's refinement, a closed id's subset and a range's width
+ * refine an identity and are no part of it (sameRefinements): two types of one identity meet (scalar/compute/types.ts
+ * compatible), and are one type where their refinements are too (samePlain).
  */
-const samePlain = (a: PlainType, b: PlainType): boolean => {
-	if (a.carrier !== b.carrier || !sameOrder(a.caps, b.caps)) {
-		return false
-	}
+export const samePlainIdentity = (a: PlainType, b: PlainType): boolean => {
 	switch (a.carrier) {
-		case "numeric":
-			if (b.carrier !== "numeric") {
-				return false
-			}
-			if (a.typmod === undefined || b.typmod === undefined) {
-				return (
-					a.typmod === undefined &&
-					b.typmod === undefined &&
-					a.bound.digits === b.bound.digits &&
-					a.bound.scale === b.bound.scale
-				)
-			}
-			return a.typmod.precision === b.typmod.precision && a.typmod.scale === b.typmod.scale
 		case "vector":
 			return b.carrier === "vector" && a.typmod.dims === b.typmod.dims
 		case "tsvector":
 			return b.carrier === "tsvector" && a.configuration === b.configuration
-		case "exactInteger":
-		case "exactMoney":
-			return (b.carrier === "exactInteger" || b.carrier === "exactMoney") && a.digits === b.digits
-		case "text":
-			return b.carrier === "text" && sameText(a.text, b.text)
 		case "code":
-			return b.carrier === "code" && sameRoster(a.roster, b.roster) && sameSubset(a.only, b.only)
+			return b.carrier === "code" && sameRoster(a.roster, b.roster)
 		case "bits":
 			return b.carrier === "bits" && sameRoster(a.roster, b.roster)
 		case "variant":
@@ -1597,7 +1574,15 @@ const samePlain = (a: PlainType, b: PlainType): boolean => {
 		case "range4":
 		case "range8":
 		case "rangeDate":
-			return isRangeType(b) && sameRange(a.range, b.range)
+			return (
+				isRangeType(b) &&
+				a.carrier === b.carrier &&
+				sameScalarType(a.range.endpoint, b.range.endpoint)
+			)
+		case "numeric":
+		case "exactInteger":
+		case "exactMoney":
+		case "text":
 		case "int2":
 		case "int4":
 		case "int8":
@@ -1611,9 +1596,38 @@ const samePlain = (a: PlainType, b: PlainType): boolean => {
 		case "cidr":
 		case "bytes":
 		case "sha256":
-			return true
+			return a.carrier === b.carrier
 	}
 }
+
+/**
+ * Whether two plain types of one identity carry one refinement: one numeric typmod, or one computed bound, one exact
+ * digit bound, one text refinement (patterns and language key), one closed id's subset and one range width.
+ */
+const sameRefinements = (a: PlainType, b: PlainType): boolean => {
+	const ta = numericTypmodOf(a)
+	const tb = numericTypmodOf(b)
+	const ba = numericBoundOf(a)
+	const bb = numericBoundOf(b)
+	const xa = textOf(a)
+	const xb = textOf(b)
+	return (
+		(ta === undefined || tb === undefined
+			? ta === tb
+			: ta.precision === tb.precision && ta.scale === tb.scale) &&
+		(ba === undefined || bb === undefined
+			? ba === bb
+			: ba.digits === bb.digits && ba.scale === bb.scale) &&
+		exactDigitsOf(a) === exactDigitsOf(b) &&
+		(xa === undefined || xb === undefined ? xa === xb : sameText(xa, xb)) &&
+		sameSubset(onlyOf(a), onlyOf(b)) &&
+		rangeOf(a)?.range.width === rangeOf(b)?.range.width
+	)
+}
+
+/** Two plain types are one where their capability sets, their identities and their refinements are. */
+const samePlain = (a: PlainType, b: PlainType): boolean =>
+	sameOrder(a.caps, b.caps) && samePlainIdentity(a, b) && sameRefinements(a, b)
 
 /**
  * Type identity: two plain types field by field (samePlain), and two domains by their identity, their names and

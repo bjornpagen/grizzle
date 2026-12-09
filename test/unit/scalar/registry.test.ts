@@ -189,11 +189,9 @@ export const scalarTypeOfAFieldDescToItsScalarTypeBuiltEveryTypeATestFixtureExpo
 			},
 			{
 				file: "packages/engine/src/ir/scalar.ts",
-				original:
-					"\t\t\treturn a.typmod.precision === b.typmod.precision && a.typmod.scale === b.typmod.scale",
-				replacement:
-					"\t\t\treturn a.typmod.precision === b.typmod.precision && a.typmod.scale !== b.typmod.scale",
-				why: "Two numerics of one typmod are two types (samePlain compares the scales by `!==`), so a numeric(p, s) fixture is not the registry's build of its FieldDesc."
+				original: "\t\t\t: ta.precision === tb.precision && ta.scale === tb.scale) &&\n",
+				replacement: "\t\t\t: ta.precision === tb.precision && ta.scale !== tb.scale) &&\n",
+				why: "Two numerics of one typmod are two types (sameRefinements compares the scales by `!==`), so a numeric(p, s) fixture is not the registry's build of its FieldDesc."
 			}
 		]
 	})

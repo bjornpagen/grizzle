@@ -91,9 +91,9 @@ export const theHostsSetAlgebraRefusesEveryOperationOverTwoSetsOfTwoRostersWhich
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/scalar/compute/types.ts",
-				original: "\trosterOf(a)?.closed === rosterOf(b)?.closed &&\n",
-				replacement: "",
+				file: "packages/engine/src/ir/scalar.ts",
+				original: '\t\t\treturn b.carrier === "bits" && sameRoster(a.roster, b.roster)\n',
+				replacement: '\t\t\treturn b.carrier === "bits"\n',
 				why: "Two operands' types are taken as one whatever their closed rosters, so sets of two rosters meet; the two-rosters refusal fails."
 			}
 		]

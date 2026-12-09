@@ -14,11 +14,10 @@ import {
 	numericBoundOf,
 	numericTypmodOf,
 	onlyOf,
-	rosterOf,
+	samePlainIdentity,
 	sameSubset,
 	rangeOf,
 	textOf,
-	vectorTypmodOf,
 	isRangeCarrier,
 	capabilitiesOf
 } from "#compiler/ir/scalar.ts"
@@ -187,10 +186,10 @@ export const withoutRangeWidth = (t: PlainType): PlainType => {
  * and is the same table the field descriptors use (scalar/registry.ts).
  *
  * Compatibility is nominal: two operands meet in a comparison, an arithmetic operation, a
- * conditional or a LEAST/GREATEST exactly when they have one carrier, one domain identity at every level, one closed
- * roster, one vector dimension count, and one range endpoint. Numeric typmods and text refinements do not
- * enter: numeric(7, 6) meets numeric(18, 2) through numeric's own operators, and two compatible text fields can admit
- * different value subsets.
+ * conditional or a LEAST/GREATEST exactly when they have one domain identity at every level and their bases one
+ * identity (ir/scalar.ts samePlainIdentity): one carrier and of it one roster, variant, search configuration, vector
+ * dimension count or range endpoint. Refinements do not enter: numeric(7, 6) meets numeric(18, 2) through numeric's own
+ * operators, and two compatible text fields can admit different value subsets.
  */
 export const compatible = (a: ScalarType, b: ScalarType): boolean => {
 	const ca = a.domain
@@ -210,21 +209,8 @@ export const compatible = (a: ScalarType, b: ScalarType): boolean => {
  */
 export const sameCarrier = (a: ScalarType, b: ScalarType): boolean => sameCore(baseOf(a), baseOf(b))
 
-/** The identity two bare operands share: one carrier, closed roster, vector dimension count and range endpoint. */
-const sameCore = (a: ScalarType, b: ScalarType): boolean =>
-	a.carrier === b.carrier &&
-	rosterOf(a)?.closed === rosterOf(b)?.closed &&
-	vectorTypmodOf(a)?.dims === vectorTypmodOf(b)?.dims &&
-	sameEndpoint(a, b)
-
-/** Whether two types are ranges over one endpoint type, or neither is a range. */
-const sameEndpoint = (a: ScalarType, b: ScalarType): boolean => {
-	const ra = rangeOf(a)
-	const rb = rangeOf(b)
-	return ra === undefined || rb === undefined
-		? ra === rb
-		: compatible(ra.range.endpoint, rb.range.endpoint)
-}
+/** The identity two bare operands share, their refinements apart (ir/scalar.ts samePlainIdentity). */
+const sameCore = (a: ScalarType, b: ScalarType): boolean => samePlainIdentity(baseOf(a), baseOf(b))
 
 /**
  * The type two operands that meet combine to in a conditional or LEAST/GREATEST: their common type when they agree
