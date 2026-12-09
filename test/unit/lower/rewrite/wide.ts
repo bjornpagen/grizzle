@@ -147,6 +147,7 @@ const resolveWide = (s: WideSketch): QueryCase => {
 			keys: [],
 			relationKind: "relation",
 			generated: [],
+			digests: [],
 			unit: [],
 			determined: [],
 			heading: headingOf(r),

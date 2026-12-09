@@ -40,6 +40,7 @@ export const productOf = (k: number, keyed: "both keys" | "a key and a payload")
 				keys: keyed === "both keys" ? [["b"]] : [],
 				relationKind: "relation",
 				generated: [],
+				digests: [],
 				unit: [],
 				determined: [],
 				heading: [
@@ -91,6 +92,7 @@ export const classesOf = (k: number, s: number): ValidDag => {
 			keys,
 			relationKind: "relation",
 			generated: [],
+			digests: [],
 			unit: [],
 			determined: [],
 			heading: Arr.map(columns, (name) => ({ name, type: int4 })),

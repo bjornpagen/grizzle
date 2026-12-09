@@ -2612,8 +2612,8 @@ const unorderedAttach = S.structStated(
 )
 
 /**
- * A Base's own fields beside its relation kind: a stored relation's add its generated fields' reads, a view's the keys
- * the checker stamped on it.
+ * A Base's own fields beside its relation kind: a stored relation's add its generated fields' reads and its texts'
+ * digests, a view's the keys the checker stamped on it.
  */
 const baseFields = {
 	relation: S.nonEmptyString,
@@ -2634,6 +2634,7 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 				...common,
 				...baseFields,
 				generated: S.array(S.struct({ field: S.nonEmptyString, reads: S.array(S.nonEmptyString) })),
+				digests: S.array(S.struct({ text: S.nonEmptyString, digest: S.nonEmptyString })),
 				unit: S.array(S.nonEmptyString),
 				determined: determinedShape
 			},

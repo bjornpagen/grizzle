@@ -784,6 +784,7 @@ export const readingQuery = (reading: TaskReading): ValidDag => {
 		keys: task.keys,
 		relationKind: "relation",
 		generated: [],
+		digests: [],
 		unit: [],
 		determined: [],
 		heading: task.heading,

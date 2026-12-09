@@ -433,7 +433,14 @@ export class Ir {
 		return this.b.node(
 			r.kind === "derived"
 				? { ...base, relationKind: "derived", view: [], determined: [], unit: [] }
-				: { ...base, relationKind: "relation", generated: [], unit: [], determined: [] }
+				: {
+						...base,
+						relationKind: "relation",
+						generated: [],
+						digests: [],
+						unit: [],
+						determined: []
+					}
 		)
 	}
 

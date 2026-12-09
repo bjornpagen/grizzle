@@ -593,6 +593,7 @@ const sketchedNode = (
 			keys: [],
 			relationKind: "relation",
 			generated: [],
+			digests: [],
 			unit: [],
 			determined: []
 		}

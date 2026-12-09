@@ -403,8 +403,9 @@ export const anAttachmentsChildThatHoldsAKeyAtItsParentsFieldReadsThatRowByTheKe
 			},
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original: "\t\t\t\tg.reads.includes(field.name) &&\n",
-				replacement: "\t\t\t\tfalse &&\n",
+				original:
+					'\t!(base.relationKind === "relation" && base.digests.some((d) => d.text === field.name))\n',
+				replacement: '\t!(base.relationKind === "relation" && false)\n',
 				why: "A text whose relation declares its digest reads as undigested: the child is read per key, where derived whole it seeks the text's digest for every parent at once, the binding owing it wherever the text is bound by equality."
 			},
 			{

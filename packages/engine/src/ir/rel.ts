@@ -503,11 +503,21 @@ interface BaseOf<R extends RefKinds, Kind extends BaseRelationKind> extends Node
 
 /**
  * A Base over an ordinary relation's table, keyed by its declared keys. `generated` holds its relation's generated
- * fields each with the fields its generation reads, those that determine it (ir/keys.ts GeneratedRead), which the
- * checker stamps from the checked schema's reading of the relation (ir/law.ts RelationInfo generated).
+ * fields each with the fields its generation reads, those that determine it (ir/keys.ts GeneratedRead), and `digests`
+ * each text field of its relation with the field that holds its SHA-256 (ir/law.ts textDigestsOf), both of which the
+ * checker stamps from the checked schema's reading of the relation (ir/law.ts RelationInfo generated, digests).
+ * `digests` is the relation's whole however a narrowing keeps the heading: a read that binds a text by equality binds
+ * the digest its table holds beside it (sql/bind.ts owedDigests), whether or not the node reads the digest field.
  */
 export interface StoredBase<R extends RefKinds> extends BaseOf<R, "relation"> {
 	readonly generated: ReadonlyArray<GeneratedRead>
+	readonly digests: ReadonlyArray<TextDigest>
+}
+
+/** A text field of a stored relation (`text`) with the field that holds its SHA-256 (`digest`, ir/law.ts textDigestsOf). */
+export interface TextDigest {
+	readonly text: string
+	readonly digest: string
 }
 
 /**
@@ -527,14 +537,15 @@ type BaseFields<B> = Omit<B, "loc" | "meta">
 
 /**
  * A fresh scan of an ordinary relation's table (StoredBase), keyed by its declared keys' names (`keys`, its primary
- * key's first: ir/law.ts relationKeyNames), generated, unit-keyed and determined as its relation's checked reading
- * states, over `heading`, at the occurrence `occurrence`: the one Base a query's relation source and the theory's
- * relation source read it by (check/checker.ts source, analysis/theory/build.ts source).
+ * key's first: ir/law.ts relationKeyNames), generated, digested, unit-keyed and determined as its relation's checked
+ * reading states, over `heading`, at the occurrence `occurrence`: the one Base a query's relation source and the
+ * theory's relation source read it by (check/checker.ts source, analysis/theory/build.ts source).
  */
 export const relationBase = (
 	relation: {
 		readonly name: string
 		readonly generated: ReadonlyArray<GeneratedRead>
+		readonly digests: ReadonlyMap<string, string>
 		readonly unit: ReadonlyArray<string>
 		readonly determined: ReadonlyArray<ContainedDependency>
 	},
@@ -549,6 +560,7 @@ export const relationBase = (
 	keys,
 	relationKind: "relation",
 	generated: relation.generated,
+	digests: Array.from(relation.digests, ([text, digest]) => ({ text, digest })),
 	unit: relation.unit,
 	determined: relation.determined,
 	heading

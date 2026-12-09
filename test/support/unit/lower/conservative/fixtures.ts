@@ -252,6 +252,7 @@ export class Q {
 			keys: [],
 			relationKind: "relation",
 			generated,
+			digests: [],
 			unit: [],
 			determined: [],
 			heading: relation.heading,

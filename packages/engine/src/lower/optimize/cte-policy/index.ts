@@ -1261,22 +1261,15 @@ const keyHeldAt = ({ base, bound, constant, fixed }: HeldRead): boolean =>
 	base.heading.some((c) => fixed.has(c.name) && undigested(base, c))
 
 /**
- * Whether a field of a stored relation is a text of no byte bound (textBoundsOf) of which the relation generates no
- * SHA-256 (ir/law.ts textDigestsOf), the digest every read that binds the text by equality binds beside it (sql/bind.ts
- * owedDigests) and an index seeks by. A stored derived relation's digests, which it carries by lineage
- * (ir/digest-lineage.ts), are none of its node's, so its texts are all undigested here.
+ * Whether a field of a stored relation is a text of no byte bound (textBoundsOf) of which the relation holds no SHA-256
+ * (rel.ts StoredBase digests, its relation's one answer, ir/law.ts textDigestsOf), the digest every read that binds the
+ * text by equality binds beside it (sql/bind.ts owedDigests) and an index seeks by. A stored derived relation's digests,
+ * which it carries by lineage (ir/digest-lineage.ts), are none of its node's, so its texts are all undigested here.
  */
 const undigested = (base: NodeOf<"Base">, field: HeadingColumn): boolean =>
 	textOf(field.type) !== undefined &&
 	textBoundsOf(field.type) === undefined &&
-	!(
-		base.relationKind === "relation" &&
-		base.generated.some(
-			(g) =>
-				g.reads.includes(field.name) &&
-				base.heading.some((d) => d.name === g.field && baseOf(d.type).carrier === "sha256")
-		)
-	)
+	!(base.relationKind === "relation" && base.digests.some((d) => d.text === field.name))
 
 /**
  * Whether `node` can be stated only at each value of `columns` because some stored relation its rows read can

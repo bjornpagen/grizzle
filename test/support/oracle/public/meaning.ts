@@ -416,6 +416,7 @@ class Translation {
 			keys: Arr.map(relation.keys, (k) => nonEmptyList(k, "a candidate key")),
 			relationKind: "relation",
 			generated: [],
+			digests: [],
 			unit: [],
 			determined: [],
 			heading

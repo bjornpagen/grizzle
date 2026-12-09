@@ -53,6 +53,7 @@ const filteredRegion = (
 		keys: [],
 		relationKind: "relation",
 		generated: [],
+		digests: [],
 		unit: [],
 		determined: [],
 		heading,
