@@ -409,7 +409,6 @@ const declaredGen: Gen<Declarations> = (source) => ({
 const abandonedLoss = (statement: string): DraftedStep => ({
 	kind: "loss",
 	loses: {
-		kind: "schema",
 		schema: `"repro"`,
 		abandoned: [{ schema: `"repro_old"`, directory: "repro_old" }]
 	},

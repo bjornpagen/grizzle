@@ -651,7 +651,7 @@ export const rowStepsOf = (steps: ReadonlyArray<Step>): ReadonlyArray<string> =>
 			case "zones":
 				return [`the zone check of ${s.draft.roster}`]
 			case "loss":
-				return [`a loss of ${s.draft.loses.schema}`]
+				return [`a loss of ${s.draft.schema}`]
 		}
 	})
 

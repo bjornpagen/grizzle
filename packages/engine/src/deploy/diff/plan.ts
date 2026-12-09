@@ -14,7 +14,8 @@ import type {
 	CreateStoredTable,
 	ObjectName,
 	OperandSelect,
-	SqlStatement
+	SqlStatement,
+	TableConstraint
 } from "#compiler/sql/ast.ts"
 import type { GenerationAnchor } from "#compiler/sql/generation.ts"
 
@@ -311,9 +312,18 @@ export const alterTablePasses = [
 ] as const
 export type AlterTablePass = (typeof alterTablePasses)[number]
 
+/** The pass an added constraint runs in, by its kind, as ATParseTransformCmd moves it on (tablecmds.c 5821-5854): a
+ * key's or an exclusion's to the keys, a CHECK's or a foreign key's to the other constraints. */
+const constraintPass: { readonly [K in TableConstraint["kind"]]: AlterTablePass } = {
+	primaryKey: "addIndexConstraint",
+	unique: "addIndexConstraint",
+	exclude: "addIndexConstraint",
+	check: "addOtherConstraint",
+	foreignKey: "addOtherConstraint"
+}
+
 /** The pass a subcommand runs in (alterTablePasses): ATPrepCmd's (tablecmds.c 4991-5205), an added constraint's as
- * ATParseTransformCmd moves it on (5821-5854), a key's to the keys and a CHECK's or foreign key's to the other
- * constraints. */
+ * its constraint's (constraintPass). */
 export const alterationPass = (a: AlterTableAction): AlterTablePass => {
 	switch (a.kind) {
 		case "dropColumn":
@@ -332,9 +342,7 @@ export const alterationPass = (a: AlterTableAction): AlterTablePass => {
 		case "setExpression":
 			return "setExpression"
 		case "addConstraint":
-			return a.constraint.kind === "check" || a.constraint.kind === "foreignKey"
-				? "addOtherConstraint"
-				: "addIndexConstraint"
+			return constraintPass[a.constraint.kind]
 		case "addConstraintUsingIndex":
 			return "addIndexConstraint"
 		case "validateConstraint":
@@ -352,20 +360,26 @@ export const alterationStatement = (
 	actions: NonEmptyReadonlyArray<AlterTableAction>
 ): AlterTable => ({ kind: "alterTable", table, actions })
 
-/** The ALTER TABLE that drops the DEFAULT of each column a table's alteration `actions` adds at a placeholder
- * (sql/ast.ts addColumnPlaceholder), in its order, which runs right after the alteration; none where it adds none. */
-export const placeholderDefaultsDropped = (
+/** The statements a table's alteration (Action `alteration`) runs, in order: its one ALTER TABLE
+ * (alterationStatement), then, when it adds a column at a placeholder (sql/ast.ts addColumnPlaceholder), one ALTER
+ * TABLE dropping each such column's DEFAULT in its order, after the reviewer's value. The one reading of what an
+ * alteration runs: its draft's statements (draftedStatements), its file's (render/sql.ts) and its locks'
+ * (deploy/locks/demand.ts). */
+export const alterationStatements = (
 	table: ObjectName,
-	actions: ReadonlyArray<AlterTableAction>
-): AlterTable | undefined => {
+	actions: NonEmptyReadonlyArray<AlterTableAction>
+): NonEmptyReadonlyArray<AlterTable> => {
 	const dropped = actions.flatMap((a) => (a.kind === "addColumnPlaceholder" ? [a.column.name] : []))
+	const alteration = alterationStatement(table, actions)
 	return isNonEmpty(dropped)
-		? {
-				kind: "alterTable",
-				table,
-				actions: mapNonEmpty(dropped, (column) => ({ kind: "dropDefault", column }))
-			}
-		: undefined
+		? [
+				alteration,
+				alterationStatement(
+					table,
+					mapNonEmpty(dropped, (column) => ({ kind: "dropDefault", column }))
+				)
+			]
+		: [alteration]
 }
 
 /** One drafted action:
@@ -423,21 +437,16 @@ export interface AbandonedSchema {
 	readonly directory: string
 }
 
-/** What a statement that loses stored data no declaration names loses: when a schema's first migration starts it empty
- * while the migrations directory holds schemas the configuration no longer lists (a schema renamed in code is a new
- * PostgreSQL schema), their rows, left where they are and never migrated again. Every other drop is declared. */
-export interface Loss {
-	readonly kind: "schema"
-	readonly schema: string
-	readonly abandoned: NonEmptyReadonlyArray<AbandonedSchema>
-}
-
 /** A statement that loses stored data, which only the reviewer may decide: drafted commented under its marker, so it
  * runs only once the reviewer writes it in. Until then, the loss is unresolved, and `grizzle check` and `grizzle
- * migrate` refuse the folder (`lossDecisions`). */
+ * migrate` refuse the folder (`lossDecisions`). The one loss no declaration names: when a schema's first migration
+ * starts it empty (`schema`, `statement` its CREATE SCHEMA) while the migrations directory holds schemas the
+ * configuration no longer lists (`abandoned`; a schema renamed in code is a new PostgreSQL schema), their rows, left
+ * where they are and never migrated again. Every other drop is declared. */
 export interface LossDecision {
 	readonly kind: "loss"
-	readonly loses: Loss
+	readonly schema: string
+	readonly abandoned: NonEmptyReadonlyArray<AbandonedSchema>
 	readonly statement: SqlStatement
 }
 
@@ -489,7 +498,8 @@ export interface KeptView {
 }
 
 /** The statements a drafted step runs, a loss's among them, which runs once its reviewer writes it in, and an
- * alteration's ALTER TABLE; none for a fill, a law's violation report or a roster's zones, which create nothing. */
+ * alteration's (alterationStatements); none for a fill, a law's violation report or a roster's zones, which create
+ * nothing. */
 export const draftedStatements = (draft: Draft): ReadonlyArray<SqlStatement> => {
 	switch (draft.kind) {
 		case "statement":
@@ -498,7 +508,7 @@ export const draftedStatements = (draft: Draft): ReadonlyArray<SqlStatement> => 
 		case "confirm":
 			return draft.keep
 		case "alteration":
-			return [alterationStatement(draft.table, draft.actions)]
+			return alterationStatements(draft.table, draft.actions)
 		case "fill":
 		case "violation":
 		case "zones":

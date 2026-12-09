@@ -1,5 +1,5 @@
 import {
-	concatNonEmpty,
+	extendNonEmpty,
 	flatMapNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -13,12 +13,10 @@ import type { Lines } from "#compiler/core/lines.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import {
-	alterationStatement,
+	alterationStatements,
 	type Draft,
-	type Loss,
 	type LossDecision,
 	type RetypeReason,
-	placeholderDefaultsDropped,
 	type SetAside
 } from "#compiler/deploy/diff/plan.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
@@ -56,8 +54,7 @@ import {
 } from "#compiler/sql/print.ts"
 
 /** What a loss loses, as its marker and `grizzle check` name it (meta.json records it as data, MetaLosses). */
-const lossesOf = (loses: Loss): MetaLosses => ({
-	kind: "schema",
+const lossesOf = (loses: LossDecision): MetaLosses => ({
 	schema: quoteIdent(loses.schema),
 	abandoned: mapNonEmpty(loses.abandoned, (a) => ({
 		schema: quoteIdent(a.schema),
@@ -68,11 +65,9 @@ const lossesOf = (loses: Loss): MetaLosses => ({
 /** A loss's marker, saying what it loses, and the instruction line: how to decide it. The statement follows,
  * commented. */
 const lossHead = (out: Lines, loss: LossDecision): void => {
-	const schema = quoteIdent(loss.loses.schema)
-	const many = loss.loses.abandoned.length > 1
-	const left = loss.loses.abandoned
-		.map((a) => `${quoteIdent(a.schema)} (${a.directory})`)
-		.join(", ")
+	const schema = quoteIdent(loss.schema)
+	const many = loss.abandoned.length > 1
+	const left = loss.abandoned.map((a) => `${quoteIdent(a.schema)} (${a.directory})`).join(", ")
 	out.line(
 		`${lossMarker}: the statement below starts the schema ${schema} empty, and the configuration no longer lists the schema${many ? "s" : ""} ${left}, whose rows stay where they are, never migrated again: a schema renamed in code is a new PostgreSQL schema.`
 	)
@@ -201,12 +196,14 @@ const spellAlteration = (
 	table: ObjectName,
 	actions: NonEmptyReadonlyArray<AlterTableAction>
 ): NonEmptyReadonlyArray<Spelled> => {
-	const alteration = spelled(
-		placeholdersOf(actions).map((c) => placeholderNote(table, c)),
-		alterationStatement(table, actions)
+	const [alteration, ...after] = alterationStatements(table, actions)
+	return extendNonEmpty(
+		spelled(
+			placeholdersOf(actions).map((c) => placeholderNote(table, c)),
+			alteration
+		),
+		after.flatMap(bare)
 	)
-	const defaults = placeholderDefaultsDropped(table, actions)
-	return defaults === undefined ? alteration : concatNonEmpty(alteration, bare(defaults))
 }
 
 /**
@@ -408,9 +405,7 @@ const recordStep = (spelledDraft: SpelledDraft): ReadonlyArray<DraftedStep> => {
 				}
 			]
 		case "loss":
-			return [
-				{ kind: "loss", loses: lossesOf(d.loses), statement: filed(printStatement(d.statement)) }
-			]
+			return [{ kind: "loss", loses: lossesOf(d), statement: filed(printStatement(d.statement)) }]
 	}
 }
 

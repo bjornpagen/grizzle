@@ -5,12 +5,7 @@ import { nominal } from "#compiler/core/brand.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ownsIndex } from "#compiler/deploy/diff/aside.ts"
-import {
-	alterationStatement,
-	type Draft,
-	draftedStatements,
-	placeholderDefaultsDropped
-} from "#compiler/deploy/diff/plan.ts"
+import { alterationStatements, type Draft, draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import { runnerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import type { RecordedStatement } from "#compiler/deploy/snapshot/recorded.ts"
@@ -2799,13 +2794,8 @@ const draftSteps = (d: Draft): ReadonlyArray<LockedStep> => {
 	switch (d.kind) {
 		case "statement":
 			return [statementStep(d.statement)]
-		case "alteration": {
-			const defaults = placeholderDefaultsDropped(d.table, d.actions)
-			return [
-				statementStep(alterationStatement(d.table, d.actions)),
-				...(defaults === undefined ? [] : [statementStep(defaults)])
-			]
-		}
+		case "alteration":
+			return alterationStatements(d.table, d.actions).map(statementStep)
 		case "fill":
 			return [{ kind: "fill", table: d.table }]
 		case "violation":

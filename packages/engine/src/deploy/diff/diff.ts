@@ -2501,7 +2501,8 @@ class Differ {
 		}
 		this.push("setup", {
 			kind: "loss",
-			loses: { kind: "schema", schema: this.schema, abandoned },
+			schema: this.schema,
+			abandoned,
 			statement: create
 		})
 		this.sql("setup", rest)

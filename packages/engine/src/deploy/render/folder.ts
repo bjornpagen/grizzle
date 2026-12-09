@@ -59,7 +59,6 @@ export type FolderNaming =
 /** What a loss loses, by printed name: the rows of the abandoned schemas a schema's first migration leaves behind,
  * each with its directory. */
 export interface MetaLosses {
-	readonly kind: "schema"
 	readonly schema: string
 	readonly abandoned: NonEmptyReadonlyArray<{
 		readonly schema: string
