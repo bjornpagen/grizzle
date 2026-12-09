@@ -21,14 +21,22 @@
  * shapes, exhausted.
  *
  * Features: a selected source, a selected target, an unkeyed target, a replaceable target, an irreplaceable target.
+ *
+ * Checked at the COMMIT alone, a PERIOD reference orders no statement of a write, so it closes no cycle of the foreign
+ * keys that do (laws/model/model.ts fkEdges): a plain reference whose only cycle runs through one is immediate. The
+ * oracle is the deferral rule over the cycles a plain closer makes. Bound: A → C → B closed back into A by a PERIOD
+ * reference, a plain one or nothing, exhausted.
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { finite } from "@bjornpagen/testing/gen"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
+	type Closer,
+	checkCloser,
 	checkShape,
+	closers,
 	type Feature,
 	features,
 	shapeGen
@@ -74,3 +82,42 @@ export const aCoverageLawLowersToAPERIODReferenceIntoAWITHOUTOVERLAPSKeyEveryCov
 			}
 		]
 	})
+
+/** A PERIOD foreign key closes no cycle of the foreign keys that order a write's statements, so a reference whose only cycle runs through one is immediate, and a plain closer defers it. */
+export const aPERIODForeignKeyClosesNoCycleOfTheForeignKeysThatOrderAWritesStatementsSoAReferenceWhoseOnlyCycleRunsThroughOneIsImmediateAndAPlainCloserDefersIt =
+	property.exhaust(
+		finite((source) => source.draw(element(closers))),
+		{
+			needs: {},
+			situations: closers satisfies ReadonlyArray<Reached<Closer>>,
+			check: (_, c: Case<Closer>) => (closer) =>
+				Effect.sync(() => {
+					c.note(closer)
+					checkCloser(closer)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "the deferral rule over the cycles of the foreign keys that order a write's statements, a PERIOD one none of them"
+			},
+			box: "references A → C → B closed back into A by a PERIOD foreign key, a plain one or nothing",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/laws/model/model.ts",
+					original:
+						'n.kind === "ForeignKey" && n.deferral !== "deferred" ? [[n.relation.name, n.target.name]] : []',
+					replacement:
+						'(n.kind === "ForeignKey" && n.deferral !== "deferred") || n.kind === "PeriodForeignKey" ? [[n.relation.name, n.target.name]] : []',
+					why: "A PERIOD foreign key closes a cycle of the foreign keys that order a write's statements, so a reference whose only cycle runs through it is deferred (laws/model/model.ts fkEdges)."
+				},
+				{
+					file: "packages/engine/src/laws/model/model.ts",
+					original:
+						'n.kind === "ForeignKey" && n.deferral !== "deferred" ? [[n.relation.name, n.target.name]] : []',
+					replacement:
+						'n.kind === "ForeignKey" && n.deferral === "immediate" ? [[n.relation.name, n.target.name]] : []',
+					why: "The rule's own foreign keys are no edges of the cycle graph, so a cycle of them is none and a reference on it is immediate (laws/model/model.ts fkEdges)."
+				}
+			]
+		}
+	)

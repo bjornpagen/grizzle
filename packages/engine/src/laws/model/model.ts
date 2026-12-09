@@ -848,13 +848,12 @@ export type CycleSource =
 	  }
 
 /** The edges of the foreign key graph `plans` order a write's statements by (`#deferral`): every foreign key its family
- * does not fix deferred, and every PERIOD foreign key, from its relation to its target. */
+ * does not fix deferred, from its relation to its target. A PERIOD foreign key is none: always deferred, it is checked
+ * at the COMMIT, so it orders no statement (write/frontend/schedule.ts scheduleStratum) and closes no cycle. */
 const fkEdges = (plans: ReadonlyArray<LawPlan>): ReadonlyArray<readonly [string, string]> =>
 	plans.flatMap((plan) =>
 		plan.natives.flatMap((n): ReadonlyArray<readonly [string, string]> =>
-			(n.kind === "ForeignKey" && n.deferral !== "deferred") || n.kind === "PeriodForeignKey"
-				? [[n.relation.name, n.target.name]]
-				: []
+			n.kind === "ForeignKey" && n.deferral !== "deferred" ? [[n.relation.name, n.target.name]] : []
 		)
 	)
 
@@ -1778,11 +1777,11 @@ class Specializer {
 
 	/**
 	 * The schema-wide deferral (see `compileLaws`). Its cycle graph holds every foreign key that orders a write's
-	 * statements: the rule's own, the PERIOD ones, and every family axis its family does not fix deferred, an owner axis
-	 * among them, which orders a family's members after their owner. A law's key can close a cycle with an owner axis, so
-	 * no order of the statements would keep both: every key on such a cycle is deferred, the owner axis whose deferral
-	 * is the cycle's among them, and the rule's too, which also defers a key into a replaceable target. The edges depend
-	 * on the plans alone, never on an evidence context.
+	 * statements: the rule's own and every family axis its family does not fix deferred, an owner axis among them, which
+	 * orders a family's members after their owner; never a PERIOD one, checked at the COMMIT (`fkEdges`). A law's key can
+	 * close a cycle with an owner axis, so no order of the statements would keep both: every key on such a cycle is
+	 * deferred, the owner axis whose deferral is the cycle's among them, and the rule's too, which also defers a key into
+	 * a replaceable target. The edges depend on the plans alone, never on an evidence context.
 	 */
 	#deferral(cycles: FkCycles): Deferral {
 		const onCycle = onCycleOf(cycles)
@@ -2319,13 +2318,14 @@ const specialize = (
  *   passing: when its target can be replaced at the referenced key, because the target has a field it does not
  *   reference as a plain column, so a put or a deletion and an addition at that key deletes the referenced row before
  *   inserting its replacement; or when it lies on a cycle of the foreign keys that order a write's statements, those
- *   and every family axis its family does not fix deferred, where neither side can be inserted first. A PERIOD
- *   foreign key references its target's range as a period, never as a plain column, so it is always deferred: the
- *   facts covering a referenced range can be replaced by others that still cover it, a range cut or split, and the
- *   target's WITHOUT OVERLAPS key admits the replacements only once the facts they overlap are deleted. Any role
- *   over the schema may write any ordinary relation, and roles are defined beside the schema, never in it, so the
- *   schema's own laws are the same whoever writes. Otherwise it is immediate, and so is the evidence it gives
- *   (theoryEvidence).
+ *   and every family axis its family does not fix deferred, where neither side can be inserted first. A PERIOD foreign
+ *   key references its target's range as a period, never as a plain column, so it is always deferred: the facts
+ *   covering a referenced range can be replaced by others that still cover it, a range cut or split, and the target's
+ *   WITHOUT OVERLAPS key admits the replacements only once the facts they overlap are deleted. Checked at the COMMIT
+ *   alone, it orders no statement, so it is no edge of the cycles of the foreign keys that do (`fkEdges`), and a
+ *   foreign key whose only cycle runs through a PERIOD one lies on none. Any role over the schema may write any
+ *   ordinary relation, and roles are defined beside the schema, never in it, so the schema's own laws are the same
+ *   whoever writes. Otherwise it is immediate, and so is the evidence it gives (theoryEvidence).
  * - Naming and the constraint-to-LawId map: every native object's installed identifier, minted at the naming door
  *   from its identity, and for each table constraint every law it discharges; a law column reports no violation, and
  *   an unnamed native has no identifier to report. A primary key native is the relation's declared primary key, which

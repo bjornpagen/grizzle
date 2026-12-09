@@ -197,3 +197,68 @@ export const checkShape = (s: Shape): void => {
 	)
 	assert.ok(!Arr.some(natives, (o) => o.kind === "ForeignKey"), "a coverage is no plain reference")
 }
+
+/** What closes the references A → C → B back into A: a PERIOD foreign key, a plain one, or nothing. */
+export type Closer = "a PERIOD foreign key" | "a plain foreign key" | "nothing"
+
+export const closers: Arr.NonEmptyReadonlyArray<Closer> = [
+	"a PERIOD foreign key",
+	"a plain foreign key",
+	"nothing"
+]
+
+/**
+ * A's c references C's x, C's x references B's id, and `closer` references A from B: B's g at its range t covered by
+ * A's k at its range s, which A keys WITHOUT OVERLAPS, or B's g into A's id. C holds x alone, so its rows are never
+ * replaced at their key and the deferral rule defers A's reference into it exactly where it lies on a cycle.
+ */
+const cycleOf = (closer: Closer): SchemaDesc => ({
+	name: "Cycle",
+	relations: [
+		relation("A", { id: f.bigint, k: f.bigint, s: range, c: f.bigint }, ["id"]),
+		relation("B", { id: f.bigint, g: f.bigint, t: range }, ["id"]),
+		relation("C", { x: f.bigint }, ["x"])
+	],
+	statements: [
+		key(on("A", ["k", "s"])),
+		contained(on("A", ["c"]), on("C", ["x"])),
+		contained(on("C", ["x"]), on("B", ["id"])),
+		...(closer === "a PERIOD foreign key"
+			? [contained(on("B", ["g", "t"]), on("A", ["k", "s"]))]
+			: closer === "a plain foreign key"
+				? [contained(on("B", ["g"]), on("A", ["id"]))]
+				: [])
+	],
+	bases: []
+})
+
+/**
+ * The cycles of the foreign keys that order a write's statements, and A's reference into C on them, as the closer
+ * makes them: a plain closer makes A, B and C one cycle, A's reference deferred on it; a PERIOD one, checked at the
+ * COMMIT, orders no statement, so it closes none and A's reference stays immediate, as with no closer.
+ */
+export const checkCloser = (closer: Closer): void => {
+	const model = modelOf(cycleOf(closer))
+	assertWellFormed(model)
+	const owned = owning(cycleOf(closer))
+	succeeded(compileInstallation(owned, installOptions(owned)))
+	const natives = nativesOf(model)
+	const [reference, ...more] = Arr.filter(
+		natives,
+		(o): o is NativeOf<"ForeignKey"> => o.kind === "ForeignKey" && o.relation.name === "A"
+	)
+	assert.ok(reference !== undefined && more.length === 0, "one foreign key from A")
+	const cycle = closer === "a plain foreign key"
+	assert.deepEqual(
+		{
+			periods: Arr.filter(natives, (o) => o.kind === "PeriodForeignKey").length,
+			cycles: model.fkCycles,
+			deferrable: reference.deferrable
+		},
+		{
+			periods: closer === "a PERIOD foreign key" ? 1 : 0,
+			cycles: cycle ? [["A", "B", "C"]] : [],
+			deferrable: cycle
+		}
+	)
+}
