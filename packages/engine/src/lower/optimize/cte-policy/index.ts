@@ -7,11 +7,7 @@ import { outerOf } from "#compiler/analysis/physical/rules.ts"
 import { catchRefusal, maxStringLength, unwrap } from "#compiler/core/canonical.ts"
 import type { NodeId, VarId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import {
-	type CertificateRule,
-	localCertificate,
-	makeCertificate
-} from "#compiler/ir/certificate.ts"
+import { type CertificateRule, localCertificate } from "#compiler/ir/certificate.ts"
 import { DagTemplates, ShareKeys, shareOutlines } from "#compiler/ir/dag-digest.ts"
 import {
 	type NodeScope,
@@ -2622,18 +2618,15 @@ export const ctePolicyPass = (
 				if (decision.strategy === "inline") {
 					continue
 				}
-				const cert = unwrap(
-					makeCertificate(
-						localCertificate(
-							cteRule(decision.strategy),
-							[decision.node],
-							[decision.node],
-							[decision.node],
-							narrowing.heading(node).map((c) => c.name)
-						)
+				ctx.certificates.record(
+					localCertificate(
+						cteRule(decision.strategy),
+						[decision.node],
+						[decision.node],
+						[decision.node],
+						narrowing.heading(node).map((c) => c.name)
 					)
 				)
-				ctx.certificates.record(cert)
 			}
 			return { ...query, cte: { decisions, evaluations } }
 		})

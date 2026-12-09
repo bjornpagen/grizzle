@@ -24,7 +24,7 @@ import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
-import { type CertificateRule, makeCertificate } from "#compiler/ir/certificate.ts"
+import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import { nodesByLabel, topoOrder } from "#compiler/ir/dag.ts"
 import { type Cell, conservativeMeta, type EditNode } from "#compiler/ir/rel.ts"
 import { DagEditor } from "#compiler/lower/optimize/demand/editor.ts"
@@ -469,7 +469,7 @@ export const theExistencePassWorksARegionsShapeOutAgainOnlyWhereAnEditReachedIts
 						ctx,
 						cells: editor.cellState(),
 						certify: (input) => {
-							ctx.certificates.record(succeeded(makeCertificate(input)))
+							ctx.certificates.record(input)
 						}
 					})
 					/**

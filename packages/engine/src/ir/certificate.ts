@@ -1,8 +1,6 @@
-import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { canonicalSortKeyed, everyProperty } from "#compiler/core/canonical.ts"
-import type { CompileError } from "#compiler/core/errors.ts"
 import type { NodeId, ParamId } from "#compiler/core/ids.ts"
-import type { Grounds, Premise } from "#compiler/ir/evidence.ts"
+import { compareStrings } from "#compiler/core/order.ts"
+import { type Grounds, type Premise, premiseText } from "#compiler/ir/evidence.ts"
 import { type OpId, sortedOps, sortedUnique } from "#compiler/ir/expr.ts"
 import type { Carrier } from "#compiler/ir/scalar.ts"
 
@@ -103,26 +101,70 @@ type ShapeRule =
 export type CertificateRule = MultiplicityRule | RewriteRule | CatalogRule | ShapeRule
 
 /**
- * Rewrite certificates.
- *
- * Every nontrivial rewrite stores a compact internal certificate: the rule, the input and output nodes, the premises
- * used, the context it requires and the heading it preserves; its constraint premises name the installed constraints
- * its proof rests on. A certificate is an inspectable diagnostic and an input to the test kernel's verification, not a mechanized proof. The conservative lowering, which runs no pass, records none.
- *
- * Construction canonicalizes every set-valued field, so two certificates for the same rewrite are byte-identical
- * whatever order their premises were found in.
+ * What a certificate states, as a pass finds it: the rule, the input and output nodes, the premises used, the context
+ * it requires and the heading it preserves; its constraint premises name the installed constraints its proof rests on.
+ * Its parameter assumptions (`params`), such as a fixed key component, are empty where it makes none.
  */
-export interface Certificate<Rule extends CertificateRule = CertificateRule> extends Grounds {
+export interface CertificateInput<Rule extends CertificateRule = CertificateRule> extends Grounds {
 	readonly rule: Rule
 	readonly inputs: ReadonlyArray<NodeId>
 	readonly outputs: ReadonlyArray<NodeId>
 	readonly preservedHeading: ReadonlyArray<string>
 	/** The native equality operators the proof uses. */
 	readonly equality: ReadonlyArray<OpId>
-	/** The type and coercion identities the proof depends on, sorted and distinct; empty when it depends on none. */
+	/** The type and coercion identities the proof depends on; empty when it depends on none. */
 	readonly coercion: ReadonlyArray<CoercionIdentity>
-	/** Parameter assumptions, such as a fixed key component, when it makes any. */
-	readonly params: ReadonlyArray<ParamId> | undefined
+	readonly params: ReadonlyArray<ParamId>
+}
+
+declare const canonical: unique symbol
+
+/**
+ * Rewrite certificates.
+ *
+ * Every nontrivial rewrite stores a compact internal certificate (CertificateInput). A certificate is an inspectable
+ * diagnostic and an input to the test kernel's verification, not a mechanized proof. The conservative lowering, which
+ * runs no pass, records none.
+ *
+ * Only `certificate` makes one, and it canonicalizes every set-valued field (premises by their canonical text,
+ * ir/evidence.ts premiseText, every other by its own order), each distinct, and freezes it, so two certificates for
+ * the same rewrite are byte-identical whatever order their premises were found in, and whichever log records them.
+ */
+export interface Certificate<
+	Rule extends CertificateRule = CertificateRule
+> extends CertificateInput<Rule> {
+	readonly [canonical]: true
+}
+
+/** The claim behind `certificate`, unchecked: a canonical, frozen input is a certificate (core/brand.ts nominal). */
+const minted: <Rule extends CertificateRule>(
+	value: CertificateInput<Rule>
+) => asserts value is Certificate<Rule> = () => undefined
+
+/**
+ * The certificate of `input`, canonical: premises ordered by their canonical text (premiseText) with each once, every
+ * other set-valued field sorted and distinct, the whole frozen.
+ */
+export const certificate = <Rule extends CertificateRule>(
+	input: CertificateInput<Rule>
+): Certificate<Rule> => {
+	const byText = new Map(input.premises.map((p) => [premiseText(p), p] as const))
+	const premises = [...byText]
+		.toSorted(([a], [b]) => compareStrings(a, b))
+		.map(([, p]) => Object.freeze(p))
+	const cert: CertificateInput<Rule> = Object.freeze({
+		rule: input.rule,
+		inputs: sortedUnique(input.inputs),
+		outputs: sortedUnique(input.outputs),
+		premises: Object.freeze(premises),
+		context: input.context,
+		preservedHeading: sortedUnique(input.preservedHeading),
+		equality: sortedOps(input.equality),
+		coercion: sortedUnique(input.coercion),
+		params: sortedUnique(input.params)
+	})
+	minted(cert)
+	return cert
 }
 
 /** A node premise for each node a proof reads. */
@@ -139,39 +181,15 @@ export const localCertificate = <Rule extends CertificateRule>(
 	outputs: ReadonlyArray<NodeId>,
 	read: ReadonlyArray<NodeId>,
 	preservedHeading: ReadonlyArray<string>
-): Certificate<Rule> => ({
-	rule,
-	inputs,
-	outputs,
-	premises: nodePremises(read),
-	context: "queryLocal",
-	preservedHeading,
-	equality: [],
-	coercion: [],
-	params: undefined
-})
-
-export const makeCertificate = <Rule extends CertificateRule>(
-	input: Certificate<Rule>
-): Result.Result<Certificate<Rule>, CompileError> =>
-	Result.map(canonicalSortKeyed(input.premises, everyProperty), (sorted) => {
-		/**
-		 * Equal premises have equal canonical texts, adjacent once sorted. Each premise is frozen in place (its type is
-		 * readonly already), so the certificate is frozen throughout.
-		 */
-		const premises: ReadonlyArray<Premise> = sorted
-			.filter(({ text }, i) => text !== sorted[i - 1]?.text)
-			.map(({ item }) => Object.freeze(item))
-		const cert: Certificate<Rule> = {
-			rule: input.rule,
-			inputs: sortedUnique(input.inputs),
-			outputs: sortedUnique(input.outputs),
-			premises: Object.freeze(premises),
-			context: input.context,
-			preservedHeading: sortedUnique(input.preservedHeading),
-			equality: sortedOps(input.equality),
-			coercion: sortedUnique(input.coercion),
-			params: input.params === undefined ? undefined : sortedUnique(input.params)
-		}
-		return Object.freeze(cert)
+): Certificate<Rule> =>
+	certificate({
+		rule,
+		inputs,
+		outputs,
+		premises: nodePremises(read),
+		context: "queryLocal",
+		preservedHeading,
+		equality: [],
+		coercion: [],
+		params: []
 	})

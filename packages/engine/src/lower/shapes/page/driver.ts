@@ -2,7 +2,7 @@ import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text
 import { containmentEvidence } from "#compiler/analysis/physical/evidence.ts"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import type { NodeId, OccurrenceId, VarId } from "#compiler/core/ids.ts"
-import type { Certificate } from "#compiler/ir/certificate.ts"
+import { type Certificate, certificate } from "#compiler/ir/certificate.ts"
 import {
 	type ExistenceConstraint,
 	type Grounds,
@@ -1044,14 +1044,15 @@ export const pagedReads = (window: PageWindow): ReadonlyArray<PagedRead> =>
 export const driverCertificate = (
 	root: NodeOf<"OrderedResult">,
 	driver: WindowDriver
-): Certificate<"page.driver"> => ({
-	rule: "page.driver",
-	inputs: [driver.rows.id, driver.base.id],
-	outputs: [root.id],
-	premises: driver.grounds.premises,
-	context: driver.grounds.context,
-	preservedHeading: driver.rows.heading.map((c) => c.name),
-	equality: [],
-	coercion: [],
-	params: undefined
-})
+): Certificate<"page.driver"> =>
+	certificate({
+		rule: "page.driver",
+		inputs: [driver.rows.id, driver.base.id],
+		outputs: [root.id],
+		premises: driver.grounds.premises,
+		context: driver.grounds.context,
+		preservedHeading: driver.rows.heading.map((c) => c.name),
+		equality: [],
+		coercion: [],
+		params: []
+	})

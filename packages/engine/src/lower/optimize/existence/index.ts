@@ -5,7 +5,7 @@ import { readerNeeds } from "#compiler/analysis/demand/demand.ts"
 import { keyedBy } from "#compiler/analysis/physical/props.ts"
 import { searchBases } from "#compiler/check/approximate/trace.ts"
 import type { NodeId, OccurrenceId, VarId } from "#compiler/core/ids.ts"
-import { nodePremises } from "#compiler/ir/certificate.ts"
+import { certificate, nodePremises } from "#compiler/ir/certificate.ts"
 import { columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { drive, type Fold } from "#compiler/ir/fold.ts"
 import {
@@ -1099,17 +1099,19 @@ const rewrite = (cx: RewriteCx, cell: Cell, region: Region, leaving: Leaving): b
 	appendAll(outputs, leftConditions(ed, leaving, ownNames))
 	const equality = witnesses.map((w) => carrierEquality(baseOf(w.type).carrier))
 	const sources = members.map((o) => o.source.id)
-	cx.certify({
-		rule: semiJoinRule,
-		inputs: [...sources, cell.id, ...leaving.filters.map((f) => f.at.id)],
-		outputs,
-		premises: nodePremises(sources),
-		context: "queryLocal",
-		preservedHeading: delivered.map((c) => c.name),
-		equality,
-		coercion: [],
-		params: undefined
-	})
+	cx.certify(
+		certificate({
+			rule: semiJoinRule,
+			inputs: [...sources, cell.id, ...leaving.filters.map((f) => f.at.id)],
+			outputs,
+			premises: nodePremises(sources),
+			context: "queryLocal",
+			preservedHeading: delivered.map((c) => c.name),
+			equality,
+			coercion: [],
+			params: []
+		})
+	)
 	return true
 }
 
@@ -1191,17 +1193,19 @@ const setComparison: Rule = {
 						sideOf(right),
 						node.heading.map((c) => ({ left: c.name, right: c.name }))
 					)
-					cx.certify({
-						rule: node.kind === "Intersect" ? semiJoinRule : antiJoinRule,
-						inputs: [node.left.id, node.right.id],
-						outputs: [cell.id],
-						premises: [...unique.just.premises, ...nodePremises([node.left.id, node.right.id])],
-						context: unique.just.context,
-						preservedHeading: node.heading.map((c) => c.name),
-						equality: [...equality, ...unique.just.equality],
-						coercion: unique.just.coercions,
-						params: undefined
-					})
+					cx.certify(
+						certificate({
+							rule: node.kind === "Intersect" ? semiJoinRule : antiJoinRule,
+							inputs: [node.left.id, node.right.id],
+							outputs: [cell.id],
+							premises: [...unique.just.premises, ...nodePremises([node.left.id, node.right.id])],
+							context: unique.just.context,
+							preservedHeading: node.heading.map((c) => c.name),
+							equality: [...equality, ...unique.just.equality],
+							coercion: unique.just.coercions,
+							params: []
+						})
+					)
 					const kept = { left, on, heading: node.heading, meta: node.meta, loc: node.loc }
 					ed.set(
 						cell,
@@ -1467,17 +1471,19 @@ const readApart = (cx: RewriteCx, cell: Cell, region: Region, o: Occurrence): vo
 		...region,
 		occurrences: region.occurrences.map((x) => (x.id === o.id ? factor : x))
 	})
-	cx.certify({
-		rule: loneFactorRule,
-		inputs: [o.source.id, cell.id],
-		outputs: [cell.id, right.id],
-		premises: nodePremises([o.source.id]),
-		context: "queryLocal",
-		preservedHeading: region.heading.map((c) => c.name),
-		equality: [],
-		coercion: [],
-		params: undefined
-	})
+	cx.certify(
+		certificate({
+			rule: loneFactorRule,
+			inputs: [o.source.id, cell.id],
+			outputs: [cell.id, right.id],
+			premises: nodePremises([o.source.id]),
+			context: "queryLocal",
+			preservedHeading: region.heading.map((c) => c.name),
+			equality: [],
+			coercion: [],
+			params: []
+		})
+	)
 }
 
 /**
@@ -1814,17 +1820,19 @@ const foldFactors = (
 	const rewritten =
 		projection === undefined ? [folded.cell.id] : [folded.cell.id, projection.cell.id]
 	const sources = unread.map((u) => u.occurrence.source.id)
-	cx.certify({
-		rule: factorizedFoldRule,
-		inputs: [cell.id, ...rewritten, ...sources],
-		outputs: [cell.id, ...rewritten, ...counts.flatMap((c) => [c.right.id, c.counter.id])],
-		premises: nodePremises(sources),
-		context: "queryLocal",
-		preservedHeading: group.heading.map((c) => c.name),
-		equality: [],
-		coercion: [],
-		params: undefined
-	})
+	cx.certify(
+		certificate({
+			rule: factorizedFoldRule,
+			inputs: [cell.id, ...rewritten, ...sources],
+			outputs: [cell.id, ...rewritten, ...counts.flatMap((c) => [c.right.id, c.counter.id])],
+			premises: nodePremises(sources),
+			context: "queryLocal",
+			preservedHeading: group.heading.map((c) => c.name),
+			equality: [],
+			coercion: [],
+			params: []
+		})
+	)
 }
 
 const factorizedFold: Rule = {

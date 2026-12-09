@@ -7,6 +7,7 @@ import { keyAmong } from "#compiler/analysis/physical/props.ts"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { OccurrenceId } from "#compiler/core/ids.ts"
+import { certificate } from "#compiler/ir/certificate.ts"
 import {
 	type EvidenceContext,
 	type ExistenceConstraint,
@@ -322,17 +323,21 @@ const keyJoinFold: Rule = {
 			if (join === undefined) {
 				return false
 			}
-			cx.certify({
-				rule: keyJoinRule,
-				inputs: [join.folded.source.id, join.kept.source.id, cell.id],
-				outputs: [cell.id],
-				premises: join.key.just.premises,
-				context: join.key.just.context,
-				preservedHeading: node.heading.map((c) => c.name),
-				equality: equalityOf(join.kept.bindings.filter((b) => join.key.columns.includes(b.column))),
-				coercion: join.key.just.coercions,
-				params: undefined
-			})
+			cx.certify(
+				certificate({
+					rule: keyJoinRule,
+					inputs: [join.folded.source.id, join.kept.source.id, cell.id],
+					outputs: [cell.id],
+					premises: join.key.just.premises,
+					context: join.key.just.context,
+					preservedHeading: node.heading.map((c) => c.name),
+					equality: equalityOf(
+						join.kept.bindings.filter((b) => join.key.columns.includes(b.column))
+					),
+					coercion: join.key.just.coercions,
+					params: []
+				})
+			)
 			cx.editor.set(cell, keyJoined(node, join))
 			return true
 		})
@@ -391,17 +396,19 @@ const eliminateRule: Rule = {
 			if (e === undefined) {
 				return false
 			}
-			cx.certify({
-				rule: eliminationRule,
-				inputs: [e.occurrence.source.id, e.via.source.id, cell.id],
-				outputs: [cell.id],
-				premises: [...e.key.just.premises, ...e.existence],
-				context: strongest([e.key.just.context, e.existenceContext]),
-				preservedHeading: node.heading.map((c) => c.name),
-				equality: equalityOf(e.occurrence.bindings),
-				coercion: [],
-				params: undefined
-			})
+			cx.certify(
+				certificate({
+					rule: eliminationRule,
+					inputs: [e.occurrence.source.id, e.via.source.id, cell.id],
+					outputs: [cell.id],
+					premises: [...e.key.just.premises, ...e.existence],
+					context: strongest([e.key.just.context, e.existenceContext]),
+					preservedHeading: node.heading.map((c) => c.name),
+					equality: equalityOf(e.occurrence.bindings),
+					coercion: [],
+					params: []
+				})
+			)
 			cx.editor.set(cell, {
 				...node,
 				occurrences: node.occurrences.filter((o) => o.id !== e.occurrence.id)
@@ -622,17 +629,19 @@ const containedEquality: Rule = {
 			if (e === undefined) {
 				return false
 			}
-			cx.certify({
-				rule: containedEqualityRule,
-				inputs: [e.from.source.id, e.to.source.id, cell.id],
-				outputs: [cell.id],
-				premises: [...e.key.just.premises, ...e.existence.premises],
-				context: strongest([e.key.just.context, e.existence.context]),
-				preservedHeading: node.heading.map((c) => c.name),
-				equality: e.matched.map((v) => carrierEquality(baseOf(v.type).carrier)),
-				coercion: e.key.just.coercions,
-				params: undefined
-			})
+			cx.certify(
+				certificate({
+					rule: containedEqualityRule,
+					inputs: [e.from.source.id, e.to.source.id, cell.id],
+					outputs: [cell.id],
+					premises: [...e.key.just.premises, ...e.existence.premises],
+					context: strongest([e.key.just.context, e.existence.context]),
+					preservedHeading: node.heading.map((c) => c.name),
+					equality: e.matched.map((v) => carrierEquality(baseOf(v.type).carrier)),
+					coercion: e.key.just.coercions,
+					params: []
+				})
+			)
 			cx.editor.set(cell, withOwed(cx.editor, node, e.owed))
 			return true
 		})

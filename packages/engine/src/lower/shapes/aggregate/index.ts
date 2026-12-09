@@ -1,6 +1,5 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { unwrap } from "#compiler/core/canonical.ts"
-import { localCertificate, makeCertificate } from "#compiler/ir/certificate.ts"
+import { localCertificate } from "#compiler/ir/certificate.ts"
 import { integerLiteral, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { AggregateSpec, NodeOf } from "#compiler/ir/rel.ts"
 import { type ScalarType, vectorTypmodOf } from "#compiler/ir/scalar.ts"
@@ -123,12 +122,9 @@ const castTo = (e: Expr, from: TypeRef, to: TypeRef): Expr =>
 	sameTypeRef(from, to) ? e : cast(e, to)
 
 const certifyConditional = (facts: ShapeFacts, node: NodeOf<"Group">, agg: AggregateSpec): void => {
-	const cert = unwrap(
-		makeCertificate(
-			localCertificate("R24.conditionalCount", [node.input.id], [node.id], [node.id], [agg.name])
-		)
+	facts.certify(
+		localCertificate("R24.conditionalCount", [node.input.id], [node.id], [node.id], [agg.name])
 	)
-	facts.certify(cert)
 }
 
 /**

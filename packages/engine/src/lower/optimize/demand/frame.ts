@@ -3,14 +3,13 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { DemandAnalysis } from "#compiler/analysis/demand/demand.ts"
 import { type PropsUnder, propsUnder, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import type { PhysicalProps } from "#compiler/analysis/physical/props.ts"
-import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
+import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import {
 	type Certificate,
 	type CertificateRule,
-	localCertificate,
-	makeCertificate
+	localCertificate
 } from "#compiler/ir/certificate.ts"
 import type { FinishedCells } from "#compiler/ir/dag.ts"
 import type { Pass, PassContext } from "#compiler/ir/pass.ts"
@@ -296,8 +295,7 @@ const rewriteCx = (editor: DagEditor, ctx: PassContext, cells: CellState): Rewri
 	editor,
 	ctx,
 	cells,
-	certify: (input) => {
-		const cert = unwrap(makeCertificate(input))
+	certify: (cert) => {
 		ctx.certificates.record(cert)
 	}
 })

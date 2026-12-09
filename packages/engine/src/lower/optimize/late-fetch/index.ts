@@ -2,7 +2,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { JustifiedKey } from "#compiler/analysis/physical/fds.ts"
 import { keyAmong } from "#compiler/analysis/physical/props.ts"
 import type { VarId } from "#compiler/core/ids.ts"
-import { nodePremises } from "#compiler/ir/certificate.ts"
+import { certificate, nodePremises } from "#compiler/ir/certificate.ts"
 import { type ColumnRef, columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type {
 	Cell,
@@ -317,17 +317,19 @@ const fetch = (cx: RewriteCx, plan: Plan): void => {
 	}
 	ed.set(plan.take, region)
 	const equality = plan.keyColumns.map(([k]) => carrierEquality(baseOf(k.type).carrier))
-	cx.certify({
-		rule: lateFetchRule,
-		inputs: [plan.take.id, stage.id, plan.occurrence.source.id],
-		outputs: [plan.take.id, narrow.id, selected.id, rescan.id],
-		premises: [...plan.key.just.premises, ...nodePremises([stage.id])],
-		context: plan.key.just.context,
-		preservedHeading: take.heading.map((c) => c.name),
-		equality,
-		coercion: [],
-		params: undefined
-	})
+	cx.certify(
+		certificate({
+			rule: lateFetchRule,
+			inputs: [plan.take.id, stage.id, plan.occurrence.source.id],
+			outputs: [plan.take.id, narrow.id, selected.id, rescan.id],
+			premises: [...plan.key.just.premises, ...nodePremises([stage.id])],
+			context: plan.key.just.context,
+			preservedHeading: take.heading.map((c) => c.name),
+			equality,
+			coercion: [],
+			params: []
+		})
+	)
 }
 
 const lateFetch: Rule = {

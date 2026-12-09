@@ -1,7 +1,6 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { canonicalEquals, sameUnder } from "#compiler/core/canonical.ts"
-import type { ParamId } from "#compiler/core/ids.ts"
-import { nodePremises } from "#compiler/ir/certificate.ts"
+import { certificate, nodePremises } from "#compiler/ir/certificate.ts"
 import { columnReads, type ColumnRef, type DefinedOp, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Cell, EditNode, EditRefs, HeadingColumn, KindOver } from "#compiler/ir/rel.ts"
 import { baseOf, sameScalarType } from "#compiler/ir/scalar.ts"
@@ -481,19 +480,20 @@ const push = (cx: RewriteCx, site: Site): void => {
 		loc: undefined
 	})
 	ed.set(site.recursive, { ...rec, base: filter, meta: DagEditor.subsetMeta(rec.meta) })
-	const params: Array<ParamId> = [...paramRefs([pred])]
-	cx.certify({
-		rule: site.rule,
-		inputs: [site.at.id, site.recursive.id],
-		outputs: [site.recursive.id, filter.id],
-		/** The proof reads the step and its feedback scan: which columns the step carries, and that it is linear. */
-		premises: nodePremises([rec.step.id, rec.self.id]),
-		context: "queryLocal",
-		preservedHeading: rec.heading.map((c) => c.name),
-		equality: site.form.kind === "constant" ? [site.form.op] : [],
-		coercion: [],
-		params: params.length === 0 ? undefined : params
-	})
+	cx.certify(
+		certificate({
+			rule: site.rule,
+			inputs: [site.at.id, site.recursive.id],
+			outputs: [site.recursive.id, filter.id],
+			/** The proof reads the step and its feedback scan: which columns the step carries, and that it is linear. */
+			premises: nodePremises([rec.step.id, rec.self.id]),
+			context: "queryLocal",
+			preservedHeading: rec.heading.map((c) => c.name),
+			equality: site.form.kind === "constant" ? [site.form.op] : [],
+			coercion: [],
+			params: [...paramRefs([pred])]
+		})
+	)
 	const now: RewriteCx = { ...cx, cells: ed.cellState() }
 	if (!seedable(now, filter)) {
 		return

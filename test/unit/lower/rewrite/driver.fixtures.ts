@@ -3,7 +3,6 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
-import { makeCertificate } from "#compiler/ir/certificate.ts"
 import type { PassContext } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
@@ -419,7 +418,7 @@ export const scanned = (
 		ctx,
 		cells: editor.cellState(),
 		certify: (input) => {
-			ctx.certificates.record(succeeded(makeCertificate(input)))
+			ctx.certificates.record(input)
 		}
 	})
 	/** The state's first firing, the rule's verdict at each cell read in order; whether one fired. */

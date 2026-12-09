@@ -1,6 +1,6 @@
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { NodeId } from "#compiler/core/ids.ts"
-import { nodePremises } from "#compiler/ir/certificate.ts"
+import { certificate, nodePremises } from "#compiler/ir/certificate.ts"
 import type { ClosedEvidence } from "#compiler/ir/evidence.ts"
 import { columnReads, type OpId, type ScalarExpr, storedColumn } from "#compiler/ir/expr.ts"
 import type { Cell, EditRefs, KindOver, OccurrenceOver, VarDecl } from "#compiler/ir/rel.ts"
@@ -239,17 +239,19 @@ const rewriteMembership = (cx: RewriteCx, cell: Cell, region: Region, m: Members
 			return restored
 		})
 	}
-	cx.certify({
-		rule: membershipRule,
-		inputs: [o.source.id, cell.id],
-		outputs,
-		premises: nodePremises([o.source.id]),
-		context: "immediate",
-		preservedHeading: region.heading.map((c) => c.name),
-		equality: equalityOf(m),
-		coercion: [],
-		params: undefined
-	})
+	cx.certify(
+		certificate({
+			rule: membershipRule,
+			inputs: [o.source.id, cell.id],
+			outputs,
+			premises: nodePremises([o.source.id]),
+			context: "immediate",
+			preservedHeading: region.heading.map((c) => c.name),
+			equality: equalityOf(m),
+			coercion: [],
+			params: []
+		})
+	)
 	return true
 }
 

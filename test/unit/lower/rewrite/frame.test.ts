@@ -36,7 +36,6 @@ import {
 	unplaced
 } from "#compiler/analysis/physical/analyze.ts"
 import { encode, everyProperty } from "#compiler/core/canonical.ts"
-import { makeCertificate } from "#compiler/ir/certificate.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { columnReads } from "#compiler/ir/expr.ts"
 import {
@@ -882,7 +881,7 @@ export const theSimplificationPotentialReadsEachFilterOnceWhileItsInputHoldsOneN
 					ctx,
 					cells: editor.cellState(),
 					certify: (input) => {
-						ctx.certificates.record(succeeded(makeCertificate(input)))
+						ctx.certificates.record(input)
 					}
 				})
 				/** Each filter node the states reach, with the node its input cell held at the last of them. */

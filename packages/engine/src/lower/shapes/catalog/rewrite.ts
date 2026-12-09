@@ -1,9 +1,9 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { searchBases } from "#compiler/check/approximate/trace.ts"
-import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
+import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
-import { type CatalogRule, type Certificate, makeCertificate } from "#compiler/ir/certificate.ts"
+import { type CatalogRule, type Certificate, certificate } from "#compiler/ir/certificate.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { type Grounds, strongest } from "#compiler/ir/evidence.ts"
 import type { OpId } from "#compiler/ir/expr.ts"
@@ -198,8 +198,8 @@ export const rewriteCatalog = <R extends Roots>(
 				}
 				const applied = found.value
 				for (const rule of applied.rules) {
-					const certificate = unwrap(
-						makeCertificate({
+					certificates.push(
+						certificate({
 							rule,
 							inputs: applied.inputs,
 							outputs: applied.outputs,
@@ -208,10 +208,9 @@ export const rewriteCatalog = <R extends Roots>(
 							preservedHeading: node.heading.map((h) => h.name),
 							equality: applied.equality,
 							coercion: [],
-							params: undefined
+							params: []
 						})
 					)
-					certificates.push(certificate)
 				}
 				decisions.push({ node: cell.id, entry: family.name, applied: applied.rules })
 				cx.invalidate()

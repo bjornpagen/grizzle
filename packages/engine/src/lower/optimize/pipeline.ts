@@ -3,9 +3,9 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { deliveredRowsKey } from "#compiler/analysis/physical/analyze.ts"
 import { keyAmong } from "#compiler/analysis/physical/props.ts"
 import type { AdmittedQuery } from "#compiler/check/index.ts"
-import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
+import { canonicalEquals, catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { type Certificate, makeCertificate } from "#compiler/ir/certificate.ts"
+import type { Certificate } from "#compiler/ir/certificate.ts"
 import type { EvidenceCatalog, TemplateContext } from "#compiler/ir/evidence.ts"
 import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import { makePassContext, type Pass, type PassContext } from "#compiler/ir/pass.ts"
@@ -308,7 +308,7 @@ const pageWindow = (
 	if (driver === undefined) {
 		return asItStands
 	}
-	ctx.certificates.record(unwrap(makeCertificate(driverCertificate(root, driver))))
+	ctx.certificates.record(driverCertificate(root, driver))
 	return { kind: "driven", driver }
 }
 

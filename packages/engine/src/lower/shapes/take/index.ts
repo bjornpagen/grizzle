@@ -1,5 +1,4 @@
-import { unwrap } from "#compiler/core/canonical.ts"
-import { localCertificate, makeCertificate } from "#compiler/ir/certificate.ts"
+import { localCertificate } from "#compiler/ir/certificate.ts"
 import type { Correlation, NodeOf } from "#compiler/ir/rel.ts"
 import {
 	columnIn,
@@ -34,16 +33,12 @@ const outerCorrelations = (take: NodeOf<"Take">): ReadonlyArray<Correlation> =>
 /** The certificate of a correlated take's probe form (`takeShape`): its rows, the first k of its input per parent. */
 const certifyProbe = (facts: ShapeFacts, take: NodeOf<"Take">): void => {
 	facts.certify(
-		unwrap(
-			makeCertificate(
-				localCertificate(
-					"R20.lateral",
-					[take.input.id],
-					[take.id],
-					[take.id],
-					take.heading.map((c) => c.name)
-				)
-			)
+		localCertificate(
+			"R20.lateral",
+			[take.input.id],
+			[take.id],
+			[take.id],
+			take.heading.map((c) => c.name)
 		)
 	)
 }

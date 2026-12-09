@@ -16,9 +16,8 @@ import {
 	type QueryVector,
 	traceApproximate
 } from "#compiler/check/approximate/trace.ts"
-import { unwrap } from "#compiler/core/canonical.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
-import { type CertificateRule, makeCertificate } from "#compiler/ir/certificate.ts"
+import { type CertificateRule, certificate } from "#compiler/ir/certificate.ts"
 import { type FactOrderColumn, factOrderItems } from "#compiler/ir/compare.ts"
 import { readsNoRelation } from "#compiler/ir/expr.ts"
 import type { NodeOf, RelNode } from "#compiler/ir/rel.ts"
@@ -141,8 +140,8 @@ const certify = (
 	node: NodeOf<"ApproximateNearest">,
 	shape: ApproximateShape
 ): void => {
-	const cert = unwrap(
-		makeCertificate({
+	facts.certify(
+		certificate({
 			rule: approximateRule(shape),
 			inputs: [node.source.id],
 			outputs: [node.id],
@@ -151,10 +150,9 @@ const certify = (
 			preservedHeading: node.heading.map((c) => c.name),
 			equality: [],
 			coercion: [`index:${hnswPolicy.method}`, `opclass:${hnswPolicy.opclass}`],
-			params: undefined
+			params: []
 		})
 	)
-	facts.certify(cert)
 }
 
 /**

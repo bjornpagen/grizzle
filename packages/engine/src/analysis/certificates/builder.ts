@@ -15,8 +15,8 @@ import {
 	type Certificate,
 	type ElisionReason,
 	type ElisionRule,
-	type MultiplicityRule,
-	makeCertificate
+	certificate,
+	type MultiplicityRule
 } from "#compiler/ir/certificate.ts"
 import type { KeySet, RelNode } from "#compiler/ir/rel.ts"
 
@@ -63,18 +63,19 @@ const certify = (input: {
 	readonly just: Justification
 	readonly heading: KeySet
 }): Result.Result<Certificate<MultiplicityRule>, CompileError> => {
-	const params = paramsOf(input.just)
-	return makeCertificate({
-		rule: input.rule,
-		inputs: input.inputs,
-		outputs: input.outputs,
-		premises: input.just.premises,
-		context: input.just.context,
-		preservedHeading: input.heading,
-		equality: input.just.equality,
-		coercion: input.just.coercions,
-		params: params.length === 0 ? undefined : params
-	})
+	return Result.ok(
+		certificate({
+			rule: input.rule,
+			inputs: input.inputs,
+			outputs: input.outputs,
+			premises: input.just.premises,
+			context: input.just.context,
+			preservedHeading: input.heading,
+			equality: input.just.equality,
+			coercion: input.just.coercions,
+			params: paramsOf(input.just)
+		})
+	)
 }
 
 /**
