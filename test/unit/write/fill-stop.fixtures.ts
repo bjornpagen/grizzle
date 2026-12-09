@@ -263,6 +263,7 @@ const statementOutcome = (path: Path, stated: StatedRows, missing: boolean): Out
 		witness: hostJudgement(
 			prepareBinding(
 				path.program.binding,
+				path.program.params,
 				path.program.frontend.codes,
 				path.program.frontend.schema.closedTable(),
 				new CompilePatterns()

@@ -105,8 +105,8 @@ export {
 } from "#compiler/runtime/write/bind.ts"
 export { type CompiledWrite, compileWrite, type LockPlan } from "#compiler/write/program/compile.ts"
 export type { ExecutionPart } from "#compiler/runtime/write/executions.ts"
-export type { ClosedRows } from "#compiler/ir/rel.ts"
-export { closedNamed, type ClosedTable } from "#compiler/runtime/write/fill.ts"
+export type { ClosedRows, ClosedTable } from "#compiler/ir/rel.ts"
+export { closedNamed } from "#compiler/runtime/write/fill.ts"
 export {
 	type FlightStatement,
 	type FlightWrite,

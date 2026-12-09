@@ -55,7 +55,7 @@ import {
 } from "#compiler/ir/law.ts"
 import { type CombineBuild, type CombineStep, combine, monoidSpecs } from "#compiler/ir/monoid.ts"
 import type { LiteralBound, MessageBound } from "#compiler/ir/products.ts"
-import type { ClosedIndex, ClosedRows, HeadingColumn, IndexedClosed } from "#compiler/ir/rel.ts"
+import type { ClosedRows, ClosedTable, HeadingColumn, IndexedClosed } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { Cells, ColumnIndex, Columns, Texts } from "#compiler/runtime/write/cells.ts"
 import {
@@ -653,12 +653,9 @@ export interface Evaluation {
 	readonly patterns: ReadonlyArray<PatternSource>
 }
 
-/**
- * The closed relations an installation's evaluators read, by name: where a write compiles, its schema's
- * (`closedTableOf`); where a served login loads, its file's, each once (served/forms.ts
- * ServedFile closed).
- */
-export type ClosedTable = ReadonlyMap<string, ClosedRows>
+/** A served file's closed relations (served/forms.ts ServedFile closed) indexed, each once, by name. */
+export const closedTableOf = (rows: ReadonlyMap<string, ClosedRows>): ClosedTable =>
+	new Map(Array.from(rows, ([name, c]) => [name, indexedClosed(c)] as const))
 
 /** The closed relations `names` of `table`: what one evaluator reads, each by its name. */
 export const closedNamed = (names: ReadonlyArray<string>, table: ClosedTable): ClosedTable =>
@@ -673,49 +670,38 @@ export const closedNamed = (names: ReadonlyArray<string>, table: ClosedTable): C
 const keyHost = (cell: TypedLiteral): HostValue => hostOfLiteral("code", cell)
 
 /**
- * A closed relation indexed for the host's reads of it (ir/rel.ts IndexedClosed): each row by its key, the tuple of its
- * key fields' values, and each key's prefix short of its last field by the last field's values that complete it, each
- * value a closed id's handle, which every key field is.
+ * A closed relation `closed` indexed for the host's reads of it (ir/rel.ts IndexedClosed): each row by its key, the tuple of its key fields' values, and each
+ * key's prefix short of its last field by the last field's values that complete it, each value a closed id's handle,
+ * which every key field is. Made once for a relation, where its schema is checked (analysis/schema.ts) or its served
+ * file is loaded (`closedTableOf`), so every evaluator that reads the relation reads the one index.
  */
-const indexedClosed = (c: ClosedRows): IndexedClosed => {
+export const indexedClosed = (closed: ClosedRows): IndexedClosed => {
+	const { heading, key, rows: cells } = closed
 	const rows = new TupleMap<ReadonlyArray<HostValue>, ReadonlyArray<TypedLiteral>>()
 	const completions = new TupleMap<ReadonlyArray<HostValue>, Set<string>>()
-	for (const row of c.rows) {
-		const key = row.slice(0, c.key).map(keyHost)
-		rows.set(key, row)
-		const last = key[c.key - 1]
+	for (const row of cells) {
+		const keyed = row.slice(0, key).map(keyHost)
+		rows.set(keyed, row)
+		const last = keyed[key - 1]
 		if (typeof last !== "string") {
 			continue
 		}
-		const prefix = key.slice(0, c.key - 1)
+		const prefix = keyed.slice(0, key - 1)
 		const set = completions.getOrInsertComputed(prefix, () => new Set<string>())
 		set.add(last)
 	}
-	return Object.freeze({ heading: c.heading, rows, completions })
+	return Object.freeze({ closed, heading, rows, completions })
 }
-
-/**
- * Each closed relation's index (`indexedClosed`), by the rows it indexes: a function of them alone, made once for
- * every evaluator that reads them (a schema's relation's rows are one value, check/schema.ts ClosedRelation `host`; a
- * served file's, one for the file), and dropped with them.
- */
-const indexes = new WeakMap<ClosedRows, IndexedClosed>()
-
-/** The closed relations of `table` indexed for the host's reads of them, by name, each indexed once (`indexes`). */
-export const closedIndexOf = (table: ClosedTable): ClosedIndex =>
-	new Map(
-		Array.from(table, ([name, c]) => [name, indexes.getOrInsertComputed(c, indexedClosed)] as const)
-	)
 
 /**
  * The closed reads the host evaluates a generation expression's C.at, C.row and C.has by, over the closed relations
  * `closed` indexes, by name: C.at's cell is the field's value at the row whose key is its arguments, NULL where no row is;
  * C.row's set is a fresh Set of the last key field's value of every row whose key begins with its arguments; C.has is
  * whether a row's key is its arguments, false where none is. It reads the index alone, so it is made wherever an
- * evaluation is, the index where its closed relations are (`closedIndexOf`).
+ * evaluation is, each relation's index its own (`indexedClosed`).
  */
 export const closedLeaf =
-	(closed: ClosedIndex): EvalLeaves["closed"] =>
+	(closed: ClosedTable): EvalLeaves["closed"] =>
 	(read, args) => {
 		const c = closed.get(read.relation)
 		if (c === undefined) {

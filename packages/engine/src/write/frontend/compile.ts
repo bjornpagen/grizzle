@@ -105,12 +105,7 @@ import {
 import { type Producers, propagatedWrite } from "#compiler/lower/optimize/propagate/index.ts"
 import { sameExpr } from "#compiler/lower/shapes/catalog/exprs.ts"
 import { everyParentTakes } from "#compiler/lower/shapes/take/decorrelate.ts"
-import {
-	closedIndexOf,
-	closedLeaf,
-	type HostEvaluator,
-	hostEvaluator
-} from "#compiler/runtime/write/fill.ts"
+import { closedLeaf, type HostEvaluator, hostEvaluator } from "#compiler/runtime/write/fill.ts"
 import { sentLayout } from "#compiler/runtime/write/nesting.ts"
 import { writesOf } from "#compiler/schema/reach.ts"
 import { queryUses } from "#compiler/schema/walk.ts"
@@ -1469,7 +1464,7 @@ const compile = (
 
 	/** The host's evaluation of the generated fields a nesting's copies, steps and selections read, over the schema's
 	 * closed relations, as PostgreSQL generates them, by the law model's compiled patterns. */
-	const evaluate = hostEvaluator(closedLeaf(closedIndexOf(checked.closedTable())), laws.patterns)
+	const evaluate = hostEvaluator(closedLeaf(checked.closedTable()), laws.patterns)
 	const nestings = new Map<string, Nesting>()
 	/** The nesting of an insert into `relation` in the `s`-th stratum, built once for each record of computed fields it
 	 * takes: its rows leave out every instant and place, as a nested fact states none, which its stamps fill or which are

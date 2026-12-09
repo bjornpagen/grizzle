@@ -18,6 +18,7 @@ import type { RosterCodes } from "#compiler/ir/cells.ts"
 import type { ContextFactSource } from "#compiler/ir/desc.ts"
 import type { CallerParamDecl, ConstraintLaws, PageFill } from "#compiler/ir/products.ts"
 import type { CompletedOrder, Heading } from "#compiler/ir/rel.ts"
+import type { ClosedRows } from "#compiler/ir/rel.ts"
 import type { RosterHandles, ScalarType } from "#compiler/ir/scalar.ts"
 import type { ConstraintLaw } from "#compiler/laws/model/model.ts"
 import type { RoleWire, ServedWire } from "#compiler/live/member.ts"
@@ -27,7 +28,6 @@ import type { PageComparator, PageVariant, VariantFill } from "#compiler/lower/s
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
 import type { RecordedGenerated } from "#compiler/runtime/law-entry.ts"
 import type { RecordsLayout } from "#compiler/runtime/records.ts"
-import type { ClosedTable } from "#compiler/runtime/write/fill.ts"
 import type { ServedWrite } from "#compiler/runtime/write/flight.ts"
 import type { ArrayMember } from "#compiler/runtime/write/members.ts"
 import type { EntryKey } from "#compiler/runtime/write/witness.ts"
@@ -88,10 +88,10 @@ export type ServedFile = {
 	 */
 	readonly matchers: ServedMatchers
 	/**
-	 * Each closed relation the login's writes evaluate, once, by name (runtime/write/fill.ts ClosedTable): every write's
+	 * Each closed relation the login's writes evaluate, once, by name (ir/rel.ts ClosedRows), indexed once where it loads (runtime/write/fill.ts closedTableOf): every write's
 	 * binding and witness name the ones they read, and a layer prepares each against this table.
 	 */
-	readonly closed: ClosedTable
+	readonly closed: ReadonlyMap<string, ClosedRows>
 	/** What the login's refusals may name of the levels above its base, which a refusal names by its level. */
 	readonly above: ServedAbove
 	/**

@@ -9,7 +9,7 @@ import type {
 	FieldWriting,
 	RelationInfo
 } from "#compiler/ir/law.ts"
-import type { ClosedRows, Heading, HeadingColumn } from "#compiler/ir/rel.ts"
+import type { Heading, HeadingColumn, IndexedClosed } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { LiteralMeeting } from "#compiler/scalar/compute/literal.ts"
 import type { ClosedRelations } from "#compiler/scalar/compute/typing.ts"
@@ -47,12 +47,12 @@ export interface ClosedRelation {
 	readonly heading: Heading
 	readonly rows: ReadonlyArray<ReadonlyArray<TypedLiteral>>
 	/**
-	 * Its rows as a host's evaluators read them (ir/rel.ts ClosedRows): one value for the relation, which every
-	 * role of its schema holds as its own, so the index the host reads it through is made once, whatever evaluates over
-	 * it (closedIndexOf), where each write's front end indexed every closed relation of its schema afresh (metis's full
+	 * Its rows indexed for a host's evaluators' reads of them (ir/rel.ts IndexedClosed): one value for the relation,
+	 * made where the schema is checked, which every role of its schema holds as its own, so whatever evaluates over it
+	 * reads the one index, where each write's front end indexed every closed relation of its schema afresh (metis's full
 	 * installation: 261 front ends, each holding an index of its schema's 261 closed relations, 1.4 GB of its heap).
 	 */
-	readonly host: ClosedRows
+	readonly host: IndexedClosed
 	readonly loc: SourceLoc
 	/**
 	 * The description it is read from, a roster's or a closed relation's (ir/desc.ts AdmittedClosedRelation): one value,

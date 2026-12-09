@@ -14,6 +14,7 @@ import { type Prepared, prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { NeededInput } from "#compiler/ir/needs.ts"
 import type { CallerParamDecl, WriteSlot } from "#compiler/ir/products.ts"
+import type { ClosedTable } from "#compiler/ir/rel.ts"
 import type { LockRank, ServedSlot, WriteParamSlot } from "#compiler/lower/conservative/types.ts"
 import { writeSlotOf } from "#compiler/runtime/lower/slots.ts"
 import {
@@ -21,7 +22,6 @@ import {
 	type PreparedBinding,
 	prepareBinding
 } from "#compiler/runtime/write/binding.ts"
-import type { ClosedTable } from "#compiler/runtime/write/fill.ts"
 import {
 	type OutcomeContext,
 	type WrittenHeading,
@@ -273,7 +273,7 @@ export const loadWrite = (
 		params: served.params,
 		binding: served.binding,
 		immediate: served.immediate,
-		prepared: prepareBinding(served.binding, codes, closed, patterns),
+		prepared: prepareBinding(served.binding, served.params, codes, closed, patterns),
 		codes,
 		statements: Object.freeze(served.statements.map(loadedStatement)),
 		sends: served.sends,

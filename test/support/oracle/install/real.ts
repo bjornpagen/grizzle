@@ -447,16 +447,7 @@ const build = (input: FixtureSchema, options: RealPlanOptions): RealInstallPlan 
 		fill: {
 			order: installation.laws.theory.fill,
 			patterns: installation.laws.patterns,
-			closed: new Map(
-				Arr.map(
-					[...installation.checked.closed],
-					([name, c]) =>
-						[
-							name,
-							{ heading: c.heading, key: c.relation.primary.fields.length, rows: c.rows }
-						] as const
-				)
-			)
+			closed: installation.checked.closedTable()
 		},
 		installation,
 		logins

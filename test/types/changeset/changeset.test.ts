@@ -48,8 +48,8 @@ export const changeSet = agreement(
 			{
 				file: "packages/engine/src/runtime/write/bind.ts",
 				original:
-					"\t\tconst text = paramEncoder(decl.type, decl.name, codes)(value)\n\t\tif (!text.ok) {\n\t\t\treturn Result.err(text.error)\n\t\t}\n",
-				replacement: "\t\tparamEncoder(decl.type, decl.name, codes)(value)\n",
+					"\t\t\t\tconst text = param.encode(value)\n\t\t\t\tif (!text.ok) {\n\t\t\t\t\treturn Result.err(text.error)\n\t\t\t\t}\n",
+				replacement: "\t\t\t\tparam.encode(value)\n",
 				why: "hostRows refuses no scalar parameter its encoder refuses, so a put whose query reads a parameter, applied with none, is bound where the types refuse the call; the agreement's program fails."
 			},
 			{

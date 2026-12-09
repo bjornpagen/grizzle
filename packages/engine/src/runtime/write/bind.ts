@@ -12,12 +12,8 @@ import {
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { encodeFailure, slotPlace } from "#compiler/codec/fault.ts"
-import {
-	type NormalizedRelation,
-	parameterNormalizer,
-	positionalColumns
-} from "#compiler/codec/recordset.ts"
-import { carrierSpecOf, paramEncoder, paramOfText } from "#compiler/codec/scalar.ts"
+import type { NormalizedRelation } from "#compiler/codec/recordset.ts"
+import { carrierSpecOf, paramOfText } from "#compiler/codec/scalar.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { LawId, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { isIterable } from "#compiler/core/record.ts"
@@ -33,7 +29,6 @@ import {
 } from "#compiler/ir/law.ts"
 import { holds, type NeededInput } from "#compiler/ir/needs.ts"
 import {
-	type CallerParamDecl,
 	type DeclaredSlot,
 	type FilledRows,
 	filledRowsKey,
@@ -44,6 +39,7 @@ import {
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
 import type {
+	AdmittedParam,
 	Binding,
 	ComputedFields,
 	CountedFamily,
@@ -145,7 +141,7 @@ interface BindInputs {
  * closures and the installation's codes, what a loaded write holds besides its statements (runtime/write/flight.ts
  * FlightWrite).
  */
-export type HostBinding = Pick<FlightWrite, "params" | "binding" | "prepared" | "codes">
+export type HostBinding = Pick<FlightWrite, "binding" | "prepared" | "codes">
 
 /** An application's rows bound on the host (`bindRows`), before any statement is written. */
 export interface BoundRows {
@@ -399,46 +395,44 @@ const hostRows = (
 	 * that binds it read. */
 	const relationInputs = new Map<ParamId, NormalizedRelation>()
 	/** Each scalar parameter by its id, which a computed field's term reads (`computedValues`). */
-	const scalars = new Map<ParamId, Extract<CallerParamDecl, { readonly kind: "scalar" }>>()
+	const scalars = new Map<ParamId, Extract<AdmittedParam, { readonly kind: "scalar" }>>()
 	const paramValue = (name: string): unknown => inputs.params[name]
-	for (const decl of host.params) {
-		const value = paramValue(decl.name)
-		if (decl.kind === "relation") {
-			const normalize = parameterNormalizer({
-				relation: decl.name,
-				slot: { kind: "slot", name: decl.name },
-				columns: positionalColumns(decl.heading),
-				codes
-			})
-			if (!isIterable(value)) {
-				return Result.err(encodeFailure("factShape", slotPlace(decl.name)))
+	for (const param of prepared.params) {
+		const value = paramValue(param.decl.name)
+		switch (param.kind) {
+			case "relation": {
+				if (!isIterable(value)) {
+					return Result.err(encodeFailure("factShape", slotPlace(param.decl.name)))
+				}
+				const normal = param.normalize(value)
+				if (!normal.ok) {
+					return Result.err(normal.error)
+				}
+				relationInputs.set(param.decl.id, normal.value)
+				break
 			}
-			const normal = normalize(value)
-			if (!normal.ok) {
-				return Result.err(normal.error)
+			case "scalar": {
+				const text = param.encode(value)
+				if (!text.ok) {
+					return Result.err(text.error)
+				}
+				scalars.set(param.decl.id, param)
+				break
 			}
-			relationInputs.set(decl.id, normal.value)
-			continue
 		}
-		const text = paramEncoder(decl.type, decl.name, codes)(value)
-		if (!text.ok) {
-			return Result.err(text.error)
-		}
-		scalars.set(decl.id, decl)
 	}
 	/** A scalar parameter's value as the call's admission holds it, as the evaluator computes with it, read where a
 	 * computed field's term reads it; its encoder admitted it above. */
 	const admittedParam = (id: ParamId): SqlValue | undefined => {
-		const decl = scalars.get(id)
-		if (decl === undefined) {
+		const param = scalars.get(id)
+		if (param === undefined) {
 			return undefined
 		}
-		const spec = carrierSpecOf(decl.type, codes)
-		const read = admitValue(spec, paramValue(decl.name))
+		const read = admitValue(param.spec, paramValue(param.decl.name))
 		if (!read.ok) {
-			defect(`the value of parameter ${decl.name}, which its encoder admitted`)
+			defect(`the value of parameter ${param.decl.name}, which its encoder admitted`)
 		}
-		return evaluatedValue(decl.type, heldRead(spec.carrier, read.value))
+		return evaluatedValue(param.decl.type, heldRead(param.spec.carrier, read.value))
 	}
 	const computed = computedValues(binding.computed, prepared.evaluateCall, admittedParam)
 	const normalization = normalizeChangeSet(

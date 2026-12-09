@@ -20,7 +20,7 @@ import { type Codebook, codecOf, variantLayout } from "#compiler/ir/codes.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import type { ClosedTheoryRelation } from "#compiler/ir/law.ts"
 import type { InstalledSpellings } from "#compiler/ir/pattern.ts"
-import type { ClosedIndex, TextSplit } from "#compiler/ir/rel.ts"
+import type { ClosedTable, TextSplit } from "#compiler/ir/rel.ts"
 import {
 	baseOf,
 	isFloatType,
@@ -201,12 +201,12 @@ export interface PhysicalNames {
 	 */
 	readonly closedRelations: ReadonlyMap<string, ClosedTheoryRelation>
 	/**
-	 * The closed relations indexed for the host's reads of them (runtime/write/fill.ts closedIndexOf), by their declared
+	 * The closed relations indexed for the host's reads of them (ir/rel.ts ClosedTable), by their declared
 	 * names: what a constant subterm's C.at, C.row and C.has evaluate to where a persistent expression or a query's is
 	 * lowered (physical/ddl/expr.ts plannedConstants, lower/conservative/expr/share.ts). Made once for the installation,
 	 * so no expression a lowering rewrites reads a relation's rows.
 	 */
-	readonly closedIndex: ClosedIndex
+	readonly closedIndex: ClosedTable
 	/** The selection keys' law columns of a stored relation, by its declared name (`SelectionKey`): none for a
 	 * relation with none. */
 	readonly selectionKeys: (relation: string) => ReadonlyArray<SelectionKey>

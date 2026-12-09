@@ -10,6 +10,7 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type CallerParamDecl, callerParams, type ClockParamDecl } from "#compiler/ir/products.ts"
+import type { ClosedTable } from "#compiler/ir/rel.ts"
 import type {
 	DeclaredValue,
 	LockRank,
@@ -20,7 +21,6 @@ import type {
 } from "#compiler/lower/conservative/types.ts"
 import type { HostBinding } from "#compiler/runtime/write/bind.ts"
 import { type Binding, prepareBinding } from "#compiler/runtime/write/binding.ts"
-import type { ClosedTable } from "#compiler/runtime/write/fill.ts"
 import {
 	type FlightSetting,
 	type FlightWrite,
@@ -281,9 +281,8 @@ export const hostBindingOf = (
 ): HostBinding => {
 	const binding = decideBinding(frontend)
 	return Object.freeze({
-		params: callerParams(frontend.params),
 		binding,
-		prepared: prepareBinding(binding, codes, closed, patterns),
+		prepared: prepareBinding(binding, callerParams(frontend.params), codes, closed, patterns),
 		codes
 	})
 }

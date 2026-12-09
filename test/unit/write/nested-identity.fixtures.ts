@@ -20,7 +20,12 @@ import { fin, mutable, on, ordered, relation, schema, unit } from "#compiler/pub
 import { str } from "#compiler/public/text.ts"
 import { bindWrite, type InsertedStratum } from "#compiler/runtime/write/bind.ts"
 import { prepareBinding } from "#compiler/runtime/write/binding.ts"
-import { nestedRows, type NestedSet, nestedSet } from "#compiler/runtime/write/nesting.ts"
+import {
+	nestedRows,
+	type NestedSet,
+	nestedSet,
+	statementFills
+} from "#compiler/runtime/write/nesting.ts"
 import type { InputData } from "#compiler/runtime/write/normalize.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
 import { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
@@ -177,6 +182,7 @@ export const keyedAt = (
 	const set = nestedSet()
 	const prepared = prepareBinding(
 		program.binding,
+		program.params,
 		program.frontend.codes,
 		program.frontend.schema.closedTable(),
 		new CompilePatterns()
@@ -184,6 +190,7 @@ export const keyedAt = (
 	succeeded(
 		nestedRows(
 			nesting,
+			statementFills(nesting),
 			{ fill: prepared.fill, codes: program.frontend.codes, columns: prepared.columns },
 			member,
 			factsOf(facts, length),

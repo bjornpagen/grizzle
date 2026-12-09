@@ -13,7 +13,7 @@ import { scalarCodec } from "#compiler/codec/scalar.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import { hasProperties } from "#compiler/core/record.ts"
 import { columnKey, fieldColumnKey } from "#compiler/ir/law.ts"
-import type { LiteralBound, MessageBound } from "#compiler/ir/products.ts"
+import { callerParams, type LiteralBound, type MessageBound } from "#compiler/ir/products.ts"
 import { strataAt } from "#compiler/ir/stratum.ts"
 import { Num } from "#compiler/public/compute.ts"
 import { drawn, generated, natural, int4 } from "#compiler/public/fields.ts"
@@ -229,6 +229,7 @@ const normalizedIn = (schemaValue: FixtureSchema, changes: ChangeSetValue) =>
 		const binding = decideBinding(frontend)
 		const prepared = prepareBinding(
 			binding,
+			callerParams(frontend.params),
 			frontend.codes,
 			frontend.schema.closedTable(),
 			new CompilePatterns()

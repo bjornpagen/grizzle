@@ -43,7 +43,8 @@ import {
 	roleInSpace,
 	type RoleSpace,
 	rosterCodebook,
-	ServedPatterns
+	ServedPatterns,
+	closedTableOf
 } from "#compiler/plan/runtime.ts"
 import type {
 	MemberForm,
@@ -410,6 +411,7 @@ const loadRole = (
 	role: ServedRoleForm,
 	installed: string,
 	file: ServedFile,
+	closed: ClosedTable,
 	codes: Codebook,
 	bind: BindContext,
 	patterns: PatternReads
@@ -418,7 +420,7 @@ const loadRole = (
 		const witness = servedWitness(role.refusals, file.above, codes)
 		const members: Array<LoadedMember> = []
 		for (const member of role.members) {
-			members.push(yield* loadMember(member, witness, file.closed, codes, bind, patterns))
+			members.push(yield* loadMember(member, witness, closed, codes, bind, patterns))
 		}
 		return {
 			name: role.name,
@@ -479,11 +481,13 @@ export const loadServed = (
 		const codes = rosterCodebook(file.rosters)
 		const bind: BindContext = { options: rowOptions, names: codeNames(codes) }
 		const patterns = ServedPatterns.of(file.matchers)
+		/** The file's closed relations indexed for the host's reads, each once for the login (fill.ts closedTableOf). */
+		const closed = closedTableOf(file.closed)
 		const [first, ...rest] = file.roles
 		const loaded = (served: ServedRoleForm) =>
 			Result.flatMap(installedRole(roles, served.installed), (installed) =>
 				Result.mapError(
-					loadRole(served, installed, file, codes, bind, patterns),
+					loadRole(served, installed, file, closed, codes, bind, patterns),
 					(reason) => new OpenError({ reason })
 				)
 			)

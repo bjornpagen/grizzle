@@ -5,7 +5,6 @@ import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { ChangeSetDesc } from "#compiler/ir/desc.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
-import { closedIndexOf } from "#compiler/runtime/write/fill.ts"
 import { ownRole } from "#compiler/schema/own.ts"
 import {
 	compileChangeSet,
@@ -103,10 +102,10 @@ export const indexedOnce = closedIndex.entry(
 	({ shape, frontends }) => {
 		const base = checking(shape === "Work" ? Work : Plans)
 		const roles = rolesOver(shape, base)
-		const first = closedIndexOf(base.closedTable())
+		const first = base.closedTable()
 		const indexedAgain: Array<string> = []
 		for (const schema of [base, ...roles]) {
-			const again = closedIndexOf(schema.closedTable())
+			const again = schema.closedTable()
 			for (const [name, index] of first) {
 				if (again.get(name) !== index) {
 					indexedAgain.push(name)

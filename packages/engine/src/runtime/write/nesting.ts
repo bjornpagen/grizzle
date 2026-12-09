@@ -244,7 +244,8 @@ const nestedRefusal = (
 
 /**
  * The facts of a nested member `member` added into `into`, the stratum's nested set, by the nesting's levels'
- * normalizers for that member; their own rows, each insert's own relation's when it is no tree's, for its slot's own
+ * normalizers for that member, each walked leaving `left`, the nesting's statement fills (`statementFills`), to its
+ * family statement; their own rows, each insert's own relation's when it is no tree's, for its slot's own
  * normalization. Every fact is read, split along its sequences and its levels read (`nestedReader`), or, where `facts`
  * is an array decode admitted, its levels read under equal headings, taken as decode read it at these levels re-keyed by
  * decode's families (runtime/write/decoded.ts keptReadings), then its levels measured and admitted, before any is
@@ -257,6 +258,7 @@ const nestedRefusal = (
  */
 export const nestedRows = (
 	nesting: NestingData,
+	left: StatementFills,
 	walk: NestedWalk,
 	member: string,
 	facts: Iterable<unknown>,
@@ -350,7 +352,6 @@ export const nestedRows = (
 		return taken
 	}
 	const hosts = taken.value
-	const left = statementFills(nesting)
 	const filled = filledEach(hosts, (host) =>
 		Result.mapError(walk.fill(host, nesting.start, left), (refused) =>
 			nestedRefusal(refused, slotPlace(member))
@@ -394,27 +395,18 @@ export const nestedRows = (
 	return Result.ok(tops)
 }
 
-/** Each nesting's columns its family statement fills, by relation, made once for each nesting (`statementFills`): a
- * registry keyed by the nesting's own data, so its walk's layouts are laid out once for the write. */
-const fillsByNesting = new WeakMap<NestingData, StatementFills>()
-
 /**
  * The columns of each relation a nesting's walk meets that its family statement fills (fill.ts StatementFills): its own
  * rows' (NestingData `pending`), beside those its counted families fill where its own rows are a counted family's
- * members, and each reached member relation's (NestedLayoutData `pending`).
+ * members, and each reached member relation's (NestedLayoutData `pending`). A function of the nesting alone, made once
+ * where its input is prepared (normalize.ts bindGroup), so every walk of the write fills by the one value.
  */
-const statementFills = (nesting: NestingData): StatementFills => {
-	const known = fillsByNesting.get(nesting)
-	if (known !== undefined) {
-		return known
-	}
+export const statementFills = (nesting: NestingData): StatementFills => {
 	const own = nesting.layouts.get(nesting.relation)?.pending ?? new Set<ColumnKey>()
-	const made: StatementFills = new Map<
-		StoredRelationName,
-		{ readonly pending: ReadonlySet<ColumnKey> }
-	>([...nesting.layouts, [nesting.relation, { pending: new Set([...own, ...nesting.pending]) }]])
-	fillsByNesting.set(nesting, made)
-	return made
+	return new Map<StoredRelationName, { readonly pending: ReadonlySet<ColumnKey> }>([
+		...nesting.layouts,
+		[nesting.relation, { pending: new Set([...own, ...nesting.pending]) }]
+	])
 }
 
 /** Text order by code point. */

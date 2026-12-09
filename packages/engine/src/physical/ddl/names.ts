@@ -30,13 +30,13 @@ import {
 	type PhysicalNames,
 	type SelectionKey
 } from "#compiler/ir/physical.ts"
+import type { ClosedTable } from "#compiler/ir/rel.ts"
 import type { RegexRef, ScalarType } from "#compiler/ir/scalar.ts"
 import type { NamedNative } from "#compiler/laws/model/model.ts"
 import { type RosterConstants, rosterConstants } from "#compiler/physical/ddl/constants.ts"
 import { volatilityClause } from "#compiler/physical/ddl/functions.ts"
 import { libraryRef } from "#compiler/physical/ddl/library.ts"
 import { claimsReaderRef } from "#compiler/physical/ddl/session.ts"
-import { closedIndexOf, type ClosedTable } from "#compiler/runtime/write/fill.ts"
 import {
 	type Owned,
 	type OwnedLogin,
@@ -755,7 +755,7 @@ export const installNames = (input: NamesInput): InstallNames => {
 			input.closed.get(relation) ?? missing(`physical: no closed relation ${relation}`),
 		library: (fn) => (library.has(fn) ? libraryRef(schema, fn) : uninstalledFunction(fn)),
 		closedRelations: input.closedRelations,
-		closedIndex: closedIndexOf(input.closedTable),
+		closedIndex: input.closedTable,
 		selectionKeys: (relation) => input.selectionKeys.get(relation) ?? [],
 		suffixed: storedColumns([]),
 		/** A declared domain by its name, whether the base declares it, a context field or a served parameter, named by

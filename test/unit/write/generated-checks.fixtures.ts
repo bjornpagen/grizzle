@@ -150,6 +150,7 @@ export const judgementOf = (c: CheckCase) =>
 		}
 		const witness = prepareBinding(
 			program.binding,
+			program.params,
 			program.frontend.codes,
 			program.frontend.schema.closedTable(),
 			new CompilePatterns()

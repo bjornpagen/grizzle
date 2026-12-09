@@ -41,7 +41,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
-import { closedIndexOf, closedLeaf } from "#compiler/runtime/write/fill.ts"
+import { closedLeaf } from "#compiler/runtime/write/fill.ts"
 import { compiledExpr, type EvalLeaves, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
@@ -518,7 +518,7 @@ const generatedExpr = (model: LawModel, relation: string): ScalarExpr => {
 
 /** The model's closed rows as the host's fill reads them. */
 const closedRowsOf = (model: LawModel): EvalLeaves["closed"] =>
-	closedLeaf(closedIndexOf(model.checked.closedTable()))
+	closedLeaf(model.checked.closedTable())
 
 /** The laws an outcome names, by its relation and kind: a check by its name, a generated field as "g". */
 const lawName = (law: Law): string => {

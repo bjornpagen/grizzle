@@ -55,6 +55,7 @@ import {
 	generation,
 	type HostEvaluator,
 	keyHostOf,
+	type StatementFills,
 	wholeKey
 } from "#compiler/runtime/write/fill.ts"
 import {
@@ -65,7 +66,8 @@ import {
 	type NestedSet,
 	nestedSet,
 	type NestedWalk,
-	type NestingData
+	type NestingData,
+	statementFills
 } from "#compiler/runtime/write/nesting.ts"
 import { type KeyWitness, keyWitness } from "#compiler/runtime/write/outcome.ts"
 import type { Fact } from "#compiler/runtime/write/rows.ts"
@@ -270,6 +272,8 @@ type BindInput =
 			readonly act: Extract<SingleAct, { readonly op: "insert" }>
 			readonly slot: SlotData
 			readonly nesting: NestingData
+			/** The columns its walk leaves to its family statement (nesting.ts statementFills). */
+			readonly fills: StatementFills
 			readonly reached: ReadonlyMap<StoredRelationName, CheckedFacts>
 			readonly members: NonEmptyReadonlyArray<InputMember<RelationNormalizer>>
 	  }
@@ -669,6 +673,7 @@ export const bindGroup = (group: GroupData, codes: Codebook): BindGroup => {
 					act: input.act,
 					slot: input.slot,
 					nesting: input.nesting,
+					fills: statementFills(input.nesting),
 					reached: new Map(
 						[...input.reached].map(
 							([name, host]) => [name, checkedFacts(name, name, host, codes)] as const
@@ -998,7 +1003,16 @@ export const normalizeChangeSet = (
 					return filledEach(input.members, (member) =>
 						Result.flatMap(givenOf(member.name), (given) =>
 							Result.flatMap(
-								nestedRows(input.nesting, walk, member.name, given, set, book, transport),
+								nestedRows(
+									input.nesting,
+									input.fills,
+									walk,
+									member.name,
+									given,
+									set,
+									book,
+									transport
+								),
 								(rows) =>
 									Result.map(admit(member.normalize, member.name, rows, book, transport), (own) => {
 										collect(sets.insert, own)

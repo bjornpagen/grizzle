@@ -28,7 +28,6 @@ import {
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { type Cells, columnIndex } from "#compiler/runtime/write/cells.ts"
 import {
-	closedIndexOf,
 	closedLeaf,
 	type FilledNode,
 	filler,
@@ -261,7 +260,7 @@ export const familyRows = (
 			)
 		),
 		codes,
-		hostEvaluator(closedLeaf(closedIndexOf(closed)), patterns),
+		hostEvaluator(closedLeaf(closed), patterns),
 		index
 	)
 	const rows = new Map<string, Array<Cells>>()

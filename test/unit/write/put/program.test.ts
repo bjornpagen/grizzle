@@ -119,8 +119,8 @@ export const theWriteProgramsRelationParametersBindsADescribedMembersRelationPar
 			kills: [
 				{
 					file: "packages/engine/src/runtime/write/bind.ts",
-					original: "\t\tconst value = paramValue(decl.name)",
-					replacement: "\t\tconst value = paramValue(decl.name) ?? []",
+					original: "\t\tconst value = paramValue(param.decl.name)",
+					replacement: "\t\tconst value = paramValue(param.decl.name) ?? []",
 					why: "A parameter left out bound as no facts (runtime/write/bind.ts)."
 				}
 			]

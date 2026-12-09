@@ -8,7 +8,6 @@ import { type LawsAbove, lawsAbove } from "#adapter/witness/keylaw.ts"
 import {
 	closedNamed,
 	type ClosedRows,
-	type ClosedTable,
 	guardedRelations,
 	projectWrite,
 	type ReadCalled,
@@ -268,7 +267,7 @@ const variantsWrites = (variants: ChangeVariants): ReadonlyArray<ServableWrite> 
  * one a write's binding or witness names, drawn from the schema the write compiled over (runtime/write/fill.ts closedTableOf), in
  * the order the roles, their members and their variants first name it.
  */
-const closedOfLogin = (roles: ReadonlyArray<LayerRole>): ClosedTable => {
+const closedOfLogin = (roles: ReadonlyArray<LayerRole>): ReadonlyMap<string, ClosedRows> => {
 	const table = new Map<string, ClosedRows>()
 	for (const role of roles) {
 		for (const member of role.workload) {
@@ -279,8 +278,8 @@ const closedOfLogin = (roles: ReadonlyArray<LayerRole>): ClosedTable => {
 						...write.binding.witness.evaluation.closed
 					]
 					const missing = Arr.dedupe(Arr.filter(named, (name) => !table.has(name)))
-					for (const [name, rows] of closedNamed(missing, write.frontend.schema.closedTable())) {
-						table.set(name, rows)
+					for (const [name, indexed] of closedNamed(missing, write.frontend.schema.closedTable())) {
+						table.set(name, indexed.closed)
 					}
 				}
 			}

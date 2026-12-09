@@ -686,7 +686,7 @@ export const closedValues = (
 	return values
 }
 
-/** A closed relation as the host reads it: its heading's names, its key's width, and its rows in heading order. */
+/** A closed relation as a served file carries it: its heading's names, its key's width, and its rows in heading order. */
 export interface ClosedRows {
 	readonly heading: ReadonlyArray<{ readonly name: FieldName }>
 	readonly key: number
@@ -694,19 +694,26 @@ export interface ClosedRows {
 }
 
 /**
- * A closed relation indexed for the host's reads of it (runtime/write/fill.ts closedLeaf): its heading's names, each
+ * A closed relation indexed for the host's reads of it (runtime/write/fill.ts closedLeaf), beside its rows as a served
+ * file carries them (`closed`): its heading's names, each
  * row in heading order by its key, and each key's prefix short of its last field by the handles of the last that
  * complete it. A key is the tuple of its fields' host values, each a closed id's handle, a text a map compares by
  * content, so a key is its values themselves, never one text joined from them.
  */
 export interface IndexedClosed {
+	readonly closed: ClosedRows
 	readonly heading: ReadonlyArray<{ readonly name: FieldName }>
 	readonly rows: ReadonlyTupleMap<ReadonlyArray<unknown>, ReadonlyArray<TypedLiteral>>
 	readonly completions: ReadonlyTupleMap<ReadonlyArray<unknown>, ReadonlySet<string>>
 }
 
-/** Closed relations indexed for the host's reads of them, by name (runtime/write/fill.ts closedIndexOf). */
-export type ClosedIndex = ReadonlyMap<string, IndexedClosed>
+/**
+ * The closed relations an installation's evaluators read, by name, each indexed for the host's reads of it
+ * (`IndexedClosed`): where a write compiles, its schema's (analysis/schema.ts closedTableOf), each relation's index made
+ * once where the schema is checked (check/schema.ts ClosedRelation `host`); where a served login loads, its file's, each
+ * once (served/forms.ts ServedFile closed).
+ */
+export type ClosedTable = ReadonlyMap<string, IndexedClosed>
 
 /** The literals of a Closed node's column at `position` of its heading, one per row in row order. */
 export const closedColumn = <R extends RefKinds>(

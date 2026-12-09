@@ -165,3 +165,4 @@ export {
 export { memberWire, type ServedWire, type WireDigest } from "#compiler/live/member.ts"
 export type { MemberShape, MemberWire, WireFault, WireOptions } from "#compiler/live/shape.ts"
 export type { WireFaultKind, WireJson, WireScalar } from "#compiler/live/wire.ts"
+export { closedTableOf } from "#compiler/runtime/write/fill.ts"

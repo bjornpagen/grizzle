@@ -6,6 +6,12 @@
  * and which columns of a written relation are a counted family's count or end.
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	type ParameterNormalizer,
+	parameterNormalizer,
+	positionalColumns
+} from "#compiler/codec/recordset.ts"
+import { carrierSpecOf, paramEncoder } from "#compiler/codec/scalar.ts"
 import type { FamilyName } from "#compiler/core/causes.ts"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -13,17 +19,16 @@ import type { MemberDesc } from "#compiler/ir/desc.ts"
 import type { ExprTable, TypedLiteral } from "#compiler/ir/expr.ts"
 import type { FillAt } from "#compiler/ir/fill.ts"
 import type { ColumnKey, FamilyKey } from "#compiler/ir/law.ts"
-import type { HeadingColumn } from "#compiler/ir/rel.ts"
+import type { CallerParamDecl, Encoder } from "#compiler/ir/products.ts"
+import type { ClosedTable, HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
 import { type ColumnIndex, columnIndex } from "#compiler/runtime/write/cells.ts"
 import {
 	type CallEvaluator,
 	callEvaluator,
-	closedIndexOf,
 	closedLeaf,
 	closedNamed,
-	type ClosedTable,
 	type Evaluation,
 	type Filler,
 	filler,
@@ -40,6 +45,7 @@ import {
 	type Witnessing
 } from "#compiler/runtime/write/witness.ts"
 import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
+import type { CarrierSpec } from "#compiler/scalar/values/identity.ts"
 import type { DrawnBy } from "#compiler/types/changeset/changeset.ts"
 import type { StatedIn } from "#compiler/write/frontend/compile.ts"
 import type { Proposal } from "#compiler/write/insert/statement.ts"
@@ -267,9 +273,53 @@ export interface Binding {
 	readonly witness: WitnessData
 }
 
+/**
+ * A parameter a call supplies, as an application admits its value, built once for its write (`prepareBinding`): a
+ * relation parameter with the normalizer of its facts, a scalar one with its encoder and its carrier's spec, which a
+ * computed field's term reads its admitted value by.
+ */
+export type AdmittedParam =
+	| {
+			readonly kind: "relation"
+			readonly decl: Extract<CallerParamDecl, { readonly kind: "relation" }>
+			readonly normalize: ParameterNormalizer
+	  }
+	| {
+			readonly kind: "scalar"
+			readonly decl: Extract<CallerParamDecl, { readonly kind: "scalar" }>
+			readonly encode: Encoder
+			readonly spec: CarrierSpec
+	  }
+
+/** A declared parameter as an application admits it (`AdmittedParam`), under the installation's codes. */
+const admittedParam = (decl: CallerParamDecl, codes: Codebook): AdmittedParam => {
+	switch (decl.kind) {
+		case "relation":
+			return {
+				kind: "relation",
+				decl,
+				normalize: parameterNormalizer({
+					relation: decl.name,
+					slot: { kind: "slot", name: decl.name },
+					columns: positionalColumns(decl.heading),
+					codes
+				})
+			}
+		case "scalar":
+			return {
+				kind: "scalar",
+				decl,
+				encode: paramEncoder(decl.type, decl.name, codes),
+				spec: carrierSpecOf(decl.type, codes)
+			}
+	}
+}
+
 /** A binding's closures, built once from its data under the installation's codes: the host's evaluator, the filler the
  * write's nested walks and fresh fills fill by, and the column index every row of the write is laid out by. */
 export interface PreparedBinding {
+	/** The parameters a call supplies, in their order, each as an application admits its value (`AdmittedParam`). */
+	readonly params: ReadonlyArray<AdmittedParam>
 	readonly evaluate: HostEvaluator
 	/** The evaluator of a computed field's term over the call (ComputedFields). */
 	readonly evaluateCall: CallEvaluator
@@ -285,19 +335,21 @@ export interface PreparedBinding {
 
 /**
  * The closures of a binding (`PreparedBinding`), built once: where the write compiles, and where a served login loads
- * it, each from the binding's data, the installation's codes, its closed table and its table of the patterns its types
+ * it, each from the binding's data, the parameters a call supplies (`params`), the installation's codes, its closed table and its table of the patterns its types
  * read, `patterns`, so none is parsed per row.
  */
 export const prepareBinding = (
 	binding: Binding,
+	params: ReadonlyArray<CallerParamDecl>,
 	codes: Codebook,
 	closed: ClosedTable,
 	patterns: PatternReads
 ): PreparedBinding => {
-	const leaf = closedLeaf(closedIndexOf(closedNamed(binding.evaluation.closed, closed)))
+	const leaf = closedLeaf(closedNamed(binding.evaluation.closed, closed))
 	const evaluate = hostEvaluator(leaf, patterns)
 	const columns = columnIndex()
 	return Object.freeze({
+		params: params.map((decl) => admittedParam(decl, codes)),
 		evaluate,
 		evaluateCall: callEvaluator(leaf, patterns),
 		fill: filler(binding.fill, codes, evaluate, columns),

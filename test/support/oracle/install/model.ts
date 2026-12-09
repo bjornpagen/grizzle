@@ -2,7 +2,7 @@ import type { Array as Arr } from "effect"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { Codebook, RosterCodec } from "#compiler/ir/codes.ts"
 import type { FillOrder } from "#compiler/ir/fill.ts"
-import type { ClosedRows } from "#compiler/ir/rel.ts"
+import type { ClosedTable } from "#compiler/ir/rel.ts"
 import type { ExactValueCarrier, ScalarType, RangeCarrier } from "#compiler/ir/scalar.ts"
 import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
 import type { Ddl, ObjectName } from "#compiler/sql/ast.ts"
@@ -128,7 +128,7 @@ export interface OracleDomain {
  */
 interface FamilyFill {
 	readonly order: FillOrder
-	readonly closed: ReadonlyMap<string, ClosedRows>
+	readonly closed: ClosedTable
 	/** The admitted patterns the host's fill evaluates against, compiled with the order (LawModel.patterns). */
 	readonly patterns: PatternReads
 }

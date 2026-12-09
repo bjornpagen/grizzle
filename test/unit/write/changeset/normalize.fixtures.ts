@@ -12,7 +12,7 @@ import { bindFrame } from "#adapter/wire/batch.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import type { CodecFault, EncodingFailure } from "#compiler/core/errors.ts"
 import { hasProperties } from "#compiler/core/record.ts"
-import type { LiteralBound, MessageBound } from "#compiler/ir/products.ts"
+import { callerParams, type LiteralBound, type MessageBound } from "#compiler/ir/products.ts"
 import { strataAt, type StratumAt } from "#compiler/ir/stratum.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { key, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -244,6 +244,7 @@ export const normalizedOf = (changes: ChangeSetValue) =>
 		const binding = decideBinding(frontend)
 		const prepared = prepareBinding(
 			binding,
+			callerParams(frontend.params),
 			frontend.codes,
 			frontend.schema.closedTable(),
 			new CompilePatterns()

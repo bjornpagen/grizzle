@@ -1,7 +1,7 @@
 /**
  * A closed relation's rows are indexed for the host's reads of them once, whatever evaluates over them: every write's
- * front end over a schema, or over a role of it, reads one index of each closed relation (runtime/write/fill.ts
- * closedIndexOf over check/schema.ts ClosedRelation `host`), where each front end indexed every closed relation of its
+ * front end over a schema, or over a role of it, reads one index of each closed relation (check/schema.ts
+ * ClosedRelation `host`, runtime/write/fill.ts indexedClosed, made where the schema is checked), where each front end indexed every closed relation of its
  * schema afresh and held its index (metis's full installation: 261 front ends a workload's plan holds, each with an index
  * of the schema's 261 closed relations, 1.4 GB of its heap as its changes compiled).
  *
@@ -77,11 +77,11 @@ export const aClosedRelationsIndexIsMadeOnceForItsRowsEveryFrontEndAndRoleOverIt
 					why: "The table is built of fresh rows each time it is read, as the schema builds it once (closedTableOf), so every reader indexes the rows afresh: no index is shared and the front ends' TupleMaps grow with them."
 				},
 				{
-					file: "packages/engine/src/runtime/write/fill.ts",
-					original:
-						"\t\tArray.from(table, ([name, c]) => [name, indexes.getOrInsertComputed(c, indexedClosed)] as const)",
-					replacement: "\t\tArray.from(table, ([name, c]) => [name, indexedClosed(c)] as const)",
-					why: "The index is made at each read, as closedIndexOf made it, so each front end holds an index of every closed relation of its schema."
+					file: "packages/engine/src/analysis/schema.ts",
+					original: "\tnew Map(Array.from(checked.closed, ([name, c]) => [name, c.host] as const))",
+					replacement:
+						"\tnew Map(Array.from(checked.closed, ([name, c]) => [name, indexedClosed(c.host.closed)] as const))",
+					why: "The index is made at each read of the table, not once where the schema is checked, so each front end holds an index of every closed relation of its schema."
 				}
 			]
 		}

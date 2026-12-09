@@ -25,7 +25,7 @@ import {
 	schema,
 	unit
 } from "#compiler/public/schema.ts"
-import { closedIndexOf, closedLeaf } from "#compiler/runtime/write/fill.ts"
+import { closedLeaf } from "#compiler/runtime/write/fill.ts"
 import { computeCore as C } from "#compiler/scalar/compute/builders.ts"
 import { compiledExpr, sqlNull, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
 import { type NativeOp, nativeOps } from "#compiler/scalar/compute/registry.ts"
@@ -463,8 +463,7 @@ const tracing = (c: Case<Feature>): Trace => ({
 	decided: (decision) => c.note(decision)
 })
 
-const closedRows = (model: ReturnType<typeof modelOf>) =>
-	closedLeaf(closedIndexOf(model.checked.closedTable()))
+const closedRows = (model: ReturnType<typeof modelOf>) => closedLeaf(model.checked.closedTable())
 
 const closed = Object.freeze(closedOf(world))
 

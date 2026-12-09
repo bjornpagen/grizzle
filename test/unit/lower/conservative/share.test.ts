@@ -294,13 +294,6 @@ export const loweringAnExpressionReadsNoClosedRelationsRowsItsValuesAndTheHostsR
 				replacement:
 					"\t\t\tget values() {\n\t\t\t\treturn declared.map((f) => closedValues(rows, f.position))\n\t\t\t},\n",
 				why: "A closed read's values are worked out from its relation's rows wherever they are read, as share.ts did for each expression (pantry's Node, whose 35 rewrites read Pick-sized columns again each time): each lowering reads the rows again."
-			},
-			{
-				file: "packages/engine/src/physical/ddl/names.ts",
-				original: "\t\tclosedIndex: closedIndexOf(input.closedTable),\n",
-				replacement:
-					"\t\tget closedIndex() {\n\t\t\treturn closedIndexOf(input.closedTable)\n\t\t},\n",
-				why: "The closed relations are indexed for the host's reads wherever an expression is lowered, as share.ts's Sharing and persistentClosed built the host's reads for each expression: each lowering indexes the rows again."
 			}
 		]
 	})

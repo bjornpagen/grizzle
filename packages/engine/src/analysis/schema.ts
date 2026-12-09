@@ -117,7 +117,7 @@ import {
 	type TheoryRelation
 } from "#compiler/ir/law.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
-import { closedCell, closedValues } from "#compiler/ir/rel.ts"
+import { closedCell, type ClosedTable, closedValues } from "#compiler/ir/rel.ts"
 import {
 	enteredType,
 	equalityIsIdentity,
@@ -129,7 +129,7 @@ import {
 	typeLabel
 } from "#compiler/ir/scalar.ts"
 import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
-import type { ClosedTable } from "#compiler/runtime/write/fill.ts"
+import { indexedClosed } from "#compiler/runtime/write/fill.ts"
 import { admitLiteral, literalRefusalReason, refined } from "#compiler/scalar/compute/evaluate.ts"
 import {
 	admittedLiteral,
@@ -897,7 +897,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 */
 	readonly patterns: AnalyzedPatterns
 	/**
-	 * The closed relations as its evaluators read them (runtime/write/fill.ts ClosedTable), by name, each its relation's
+	 * The closed relations as its evaluators read them (ir/rel.ts ClosedTable), by name, each its relation's
 	 * own (check/schema.ts ClosedRelation `host`): its heading's names, its key's width and its rows in heading order: the
 	 * table a write compiled in process prepares its binding against, a served file's closed relations are drawn from,
 	 * and an installation indexes for its host's reads (ir/physical.ts PhysicalNames closedIndex), built once a schema.
@@ -2181,11 +2181,13 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			name,
 			heading: columns,
 			rows: headingRows,
-			host: Object.freeze({
-				heading: columns.map((h) => ({ name: h.name })),
-				key: primaryFields.length,
-				rows: headingRows
-			}),
+			host: indexedClosed(
+				Object.freeze({
+					heading: columns.map((h) => ({ name: h.name })),
+					key: primaryFields.length,
+					rows: headingRows
+				})
+			),
 			loc,
 			desc
 		}
