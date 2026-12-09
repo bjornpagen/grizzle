@@ -51,8 +51,6 @@ import type {
 	SeekBinding,
 	JoinStep,
 	Merge,
-	MergeInsert,
-	MergeUpdate,
 	MergeWhen,
 	ObjectName,
 	OnConflict,
@@ -668,12 +666,19 @@ export class Transform {
 	}
 
 	probeBy(by: ProbeBy): ProbeBy {
-		if (by.kind === "group" || by.kind === "last") {
-			const columns = mapNonEmptyKept(by.columns, (c) => this.probeColumn(c))
-			return columns === by.columns ? by : { ...by, columns }
+		switch (by.kind) {
+			case "key":
+			case "arbiter":
+			case "rows": {
+				const columns = mapList(by.columns, (c) => this.probeColumn(c))
+				return columns === by.columns ? by : { ...by, columns }
+			}
+			case "group":
+			case "last": {
+				const columns = mapNonEmptyKept(by.columns, (c) => this.probeColumn(c))
+				return columns === by.columns ? by : { ...by, columns }
+			}
 		}
-		const columns = mapList(by.columns, (c) => this.probeColumn(c))
-		return columns === by.columns ? by : { kind: by.kind, columns }
 	}
 
 	core(c: SelectCore): SelectCore {
@@ -983,31 +988,41 @@ export class Transform {
 		return { ...d, with: w, table, using, where, returning }
 	}
 
-	mergeUpdate(a: MergeUpdate): MergeUpdate {
-		const set = this.assignments(a.set)
-		return set === a.set ? a : { ...a, set }
-	}
-
-	mergeInsert(a: MergeInsert): MergeInsert {
-		if (a.kind === "insertDefault") {
-			return a
-		}
-		const row = this.row(a.row)
-		return row === a.row ? a : { ...a, row }
-	}
-
 	mergeWhen(w: MergeWhen): MergeWhen {
 		const condition = w.condition === undefined ? undefined : this.expr(w.condition)
-		return w.match === "NOT MATCHED"
-			? this.#when(w, condition, w.action.kind === "insert" ? this.mergeInsert(w.action) : w.action)
-			: this.#when(w, condition, w.action.kind === "update" ? this.mergeUpdate(w.action) : w.action)
-	}
-
-	#when<W extends MergeWhen>(w: W, condition: Expr | undefined, action: W["action"]): W {
-		if (condition === w.condition && action === w.action) {
-			return w
+		switch (w.match) {
+			case "MATCHED":
+			case "NOT MATCHED BY SOURCE": {
+				const a = w.action
+				switch (a.kind) {
+					case "update": {
+						const set = this.assignments(a.set)
+						if (condition === w.condition && set === a.set) {
+							return w
+						}
+						return { ...w, condition, action: set === a.set ? a : { ...a, set } }
+					}
+					case "delete":
+					case "doNothing":
+						return condition === w.condition ? w : { ...w, condition }
+				}
+			}
+			case "NOT MATCHED": {
+				const a = w.action
+				switch (a.kind) {
+					case "insert": {
+						const row = this.row(a.row)
+						if (condition === w.condition && row === a.row) {
+							return w
+						}
+						return { ...w, condition, action: row === a.row ? a : { ...a, row } }
+					}
+					case "insertDefault":
+					case "doNothing":
+						return condition === w.condition ? w : { ...w, condition }
+				}
+			}
 		}
-		return { ...w, condition, action }
 	}
 
 	merge(m: Merge): Merge {
@@ -1869,16 +1884,21 @@ const placeholderHooks = (note: (p: PlaceholderReading) => void): AstHooks => ({
 	fromSource: (source) => {
 		if (source.kind === "arrays") {
 			const arrays = source.source
-			if (arrays.kind === "count") {
-				note({
-					number: arrays.count.number,
-					read: { kind: "param", slot: arrays.count, type: types.bigint }
-				})
-			}
-			if (arrays.kind === "columns") {
-				for (const c of arrays.columns) {
-					note({ number: c.array.number, read: arrayReading(c) })
-				}
+			switch (arrays.kind) {
+				case "count":
+					note({
+						number: arrays.count.number,
+						read: { kind: "param", slot: arrays.count, type: types.bigint }
+					})
+					break
+				case "columns":
+					for (const c of arrays.columns) {
+						note({ number: c.array.number, read: arrayReading(c) })
+					}
+					break
+				case "carried":
+				case "setting":
+					break
 			}
 		}
 		return source

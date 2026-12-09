@@ -1578,7 +1578,7 @@ export interface Delete {
 }
 
 /** A WHEN clause's UPDATE: the rows it may change are its MERGE's (Merge `region`). */
-export interface MergeUpdate {
+interface MergeUpdate {
 	readonly kind: "update"
 	readonly set: Assignments
 }
@@ -1587,7 +1587,7 @@ export interface MergeUpdate {
  * INSERT (<columns>) VALUES (<values>), each column with the value it takes, at least one;
  * or INSERT DEFAULT VALUES, PostgreSQL's spelling of an insert of no column, every column its default.
  */
-export type MergeInsert =
+type MergeInsert =
 	| {
 			readonly kind: "insert"
 			readonly row: NonEmptyReadonlyArray<Assignment>
