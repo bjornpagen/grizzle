@@ -281,8 +281,23 @@ export const aLoginsOpenAPIDocumentBuildsOneWitnessSchemaPerRoleAndOneSetOfSlotS
 			name: "the served file's roles and members, the counted builds"
 		},
 		budget: { floor: 5, steered: 0 },
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/live/openapi.test.ts#aLoginsOpenAPIDocumentBuildsOneWitnessSchemaPerRoleAndOneSetOfSlotSchemasPerMember:-:3.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.1.0.1.2.1.2.1.0.1.2.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.3.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.cn4.8ff.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.cn4.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.0.0.0.1.0.0.0.0.0.1.0.0.1.1.0.1.0.0.0.1.1.0"
+				),
+				reason:
+					"a page of a cross join of one relation with itself under its <> of a float, its order led by the first read's float: the seek past the anchor, one row comparison of both reads, bounds the first read's walk by its leading column, and a split of that walk around 0 stated it in each seek, which reads the first read alone (sql/bind.ts walkBounds)",
+				since: "2026-12-09"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\treturn conjuncts.filter(ownRead(written, enclosing)).filter((c) => {",
+				replacement: "\treturn conjuncts.filter((c) => {",
+				why: "A walk's bound that reads another item of its level is stated in each seek of the walk's split, where that item is out of reach: print scope refuses the statement (42P01)."
+			},
 			{
 				file: "packages/openapi/src/openapi.ts",
 				original: "\t\tconst items = eventsOf(shape, witness, operationId, leaves)",

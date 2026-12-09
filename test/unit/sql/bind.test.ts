@@ -3369,7 +3369,7 @@ export const aFilteredTakeWalksEachSeekToItsRowsAndReadsInNoOrderWhereNothingBou
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\twalkBounds(table, written, access, conjuncts, fixed).length === 0\n",
+					original: "\twalkBounds(table, written, access, conjuncts, enclosing).length === 0\n",
 					replacement: "\ttrue\n",
 					why: "A walk from a bound gives way beside its filter: the take from `b > $2` and the page from its seek read T whole and sort every row, where the walk stops once $9 rows are out."
 				},

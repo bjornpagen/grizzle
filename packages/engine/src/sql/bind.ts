@@ -598,6 +598,13 @@ const fixedBy =
 /** Whether an expression reads, outside its sublinks' own items, only relations of levels enclosing `env`'s. */
 const fixedIn = (env: Env): ((e: Expr) => boolean) => fixedBy(enclosingIn(env))
 
+/**
+ * Whether an expression reads, outside its sublinks' own items, only the read `written` and values its level fixes,
+ * relations `enclosing` holds: what a seek of a split read may state (Split), a fenced level whose one item is the read.
+ */
+const ownRead = (written: string, enclosing: (a: string) => boolean): ((e: Expr) => boolean) =>
+	fixedBy((a) => a === written || enclosing(a))
+
 /** The conjuncts of an entry's ON (`conjunctsOf`), an inner or a LEFT join's; none for an item's or a cross join's. */
 const onConjuncts = (entry: Entry): Array<Expr> =>
 	entry.join === "on" || entry.join === "left" ? [...conjunctsOf(entry.on)] : []
@@ -2563,23 +2570,27 @@ const boundaryOf = (walk: Extract<OneAccess, { readonly kind: "ordered" }>): str
 
 /**
  * The conjuncts of `conjuncts` that bound where a walk (OneAccess `ordered`) of `table`, read under `written`, starts:
- * each an order comparison of its boundary column (`boundaryOf`) and a value its level fixes (`fixed`), alone
- * (`rangeSideOf`, whatever values the column holds) or leading a row comparison (a page's seek,
- * lower/shapes/page/seek.ts rangePredicate), which its index condition reads.
+ * each an order comparison of its boundary column (`boundaryOf`) and a value its level fixes (a relation `enclosing`
+ * holds), alone (`rangeSideOf`, whatever values the column holds) or leading a row comparison (a page's seek,
+ * lower/shapes/page/seek.ts rangePredicate), which its index condition reads; and each reading the read and values its
+ * level fixes alone (`ownRead`), as every condition of a seek does, since a split states each bound in every seek
+ * (`pointSplit`), a fenced level of its own whose one item is the read: a row comparison led by the boundary column but
+ * reading another item of the level, a cross join's other read under a page's seek of both, is a filter of its level.
  */
 const walkBounds = (
 	table: BindTable,
 	written: string,
 	walk: Extract<OneAccess, { readonly kind: "ordered" }>,
 	conjuncts: ReadonlyArray<Expr>,
-	fixed: (e: Expr) => boolean
+	enclosing: (a: string) => boolean
 ): ReadonlyArray<Expr> => {
 	const boundary = boundaryOf(walk)
+	const fixed = fixedBy(enclosing)
 	const bounds = (side: Expr, value: Expr): boolean => {
 		const ref = columnOf(side)
 		return ref?.table === written && ref.column === boundary && fixed(value)
 	}
-	return conjuncts.filter((c) => {
+	return conjuncts.filter(ownRead(written, enclosing)).filter((c) => {
 		if (c.kind === "rowCompare") {
 			const [[left, right]] = c.pairs
 			return c.op !== "=" && c.op !== "<>" && (bounds(left, right) || bounds(right, left))
@@ -2614,7 +2625,7 @@ const pointedOf = (
 	written: string,
 	access: OneAccess,
 	conjuncts: ReadonlyArray<Expr>,
-	fixed: (e: Expr) => boolean
+	enclosing: (a: string) => boolean
 ): Pointed | undefined => {
 	switch (access.kind) {
 		case "range":
@@ -2630,7 +2641,7 @@ const pointedOf = (
 			if (column === undefined || access.eq.some((b) => b.column === column)) {
 				return undefined
 			}
-			const bounds = walkBounds(table, written, access, conjuncts, fixed)
+			const bounds = walkBounds(table, written, access, conjuncts, enclosing)
 			return { column, bounds, kept: [...access.eq.map((b) => b.conjunct), ...bounds] }
 		}
 		case "whole":
@@ -2654,11 +2665,11 @@ const unboundedWalk = (
 	written: string,
 	access: OneAccess,
 	conjuncts: ReadonlyArray<Expr>,
-	fixed: (e: Expr) => boolean
+	enclosing: (a: string) => boolean
 ): boolean =>
 	access.kind === "ordered" &&
 	access.eq.length === 0 &&
-	walkBounds(table, written, access, conjuncts, fixed).length === 0
+	walkBounds(table, written, access, conjuncts, enclosing).length === 0
 
 /**
  * How a stored read reaches its rows, classified (Binder `#classified`): through one index, the equalities it binds
@@ -7333,7 +7344,9 @@ class Binder {
 					? access
 					: this.#classified(table, written, stated, owned, enclosingIn(here), intent, offered)
 			const pointed =
-				table === undefined ? undefined : pointedOf(table, written, shaping, stated.flat(), fixed)
+				table === undefined
+					? undefined
+					: pointedOf(table, written, shaping, stated.flat(), enclosing)
 			const points =
 				pointed === undefined
 					? []
@@ -7368,7 +7381,7 @@ class Binder {
 		const { access, shaping, points, split } =
 			table !== undefined &&
 			ordered.split === undefined &&
-			unboundedWalk(table, written, ordered.access, pools.flat(), fixed) &&
+			unboundedWalk(table, written, ordered.access, pools.flat(), enclosing) &&
 			this.#walkFilter(table, written, pools.flat(), stated.flat(), classes, enclosing)
 				? reach(undefined)
 				: ordered
@@ -7388,11 +7401,11 @@ class Binder {
 			 * part of the read and its walk stops once they are out, and the level's take merges them (PostgreSQL's Merge
 			 * Append of the seeks' Limits). None else: the seeks read every row of their parts, which the level sorts.
 			 */
-			const ownRead = (a: string): boolean => a === written || enclosing(a)
+			const ownAlias = (a: string): boolean => a === written || enclosing(a)
 			const taking =
 				order?.take !== undefined &&
 				!isNonEmpty(restricted) &&
-				order.orderBy.every((item) => seekOrders(item, ownRead))
+				order.orderBy.every((item) => seekOrders(item, ownAlias))
 					? { tag: order.tag, orderBy: order.orderBy, limit: order.take }
 					: undefined
 			const rest =
@@ -7688,7 +7701,7 @@ class Binder {
 			(c) =>
 				c.kind !== "exists" &&
 				freeQualifiersOf(c).has(written) &&
-				[...freeQualifiersOf(c)].every((a) => a === written || enclosing(a)) &&
+				ownRead(written, enclosing)(c) &&
 				!held.includes(c)
 		)
 	}
@@ -7741,7 +7754,7 @@ class Binder {
 		access: OneAccess
 	): Split | undefined {
 		const fixed = fixedBy(enclosing)
-		const own = fixedBy((a) => a === written || enclosing(a))
+		const own = ownRead(written, enclosing)
 		const beside = besideArms(table, written, access)
 		const conditions = pools.flat().filter(own).filter(beside.arms)
 		const [split] = conditions.flatMap((c): ReadonlyArray<Split> => {
