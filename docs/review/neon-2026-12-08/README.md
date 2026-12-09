@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main bb7d3788: 95 fixed, 21 wrong, 270 open.
+the tables below read the last such line of each finding at main 28878faf: 99 fixed, 21 wrong, 266 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -158,8 +158,8 @@ the tables below read the last such line of each finding at main bb7d3788: 95 fi
 | [cli.5](cli.5.md) | N-MIGRATE | 1 | 0 | 1 | 0 | 1 | 0 | 0 |
 | [cligen.1](cligen.1.md) | N-CLIGEN-EMIT | 8 | 4 | 4 | 0 | 1 | 0 | 7 |
 | [cligen.2](cligen.2.md) | N-CLIGEN-EMIT | 8 | 4 | 3 | 1 | 1 | 0 | 7 |
-| [cligen.3](cligen.3.md) | N-CLIGEN-NORM | 6 | 4 | 2 | 0 | 1 | 0 | 5 |
-| [cligen.4](cligen.4.md) | N-CLIGEN-NORM | 6 | 2 | 4 | 0 | 0 | 0 | 6 |
+| [cligen.3](cligen.3.md) | N-CLIGEN-NORM | 6 | 4 | 2 | 0 | 4 | 0 | 2 |
+| [cligen.4](cligen.4.md) | N-CLIGEN-NORM | 6 | 2 | 4 | 0 | 1 | 0 | 5 |
 | [deploy-diff.1](deploy-diff.1.md) | N-DIFF | 7 | 2 | 5 | 0 | 0 | 0 | 7 |
 | [deploy-rest.1](deploy-rest.1.md) | N-SNAPSHOT | 2 | 0 | 1 | 1 | 0 | 0 | 2 |
 | [deploy-rest.2-r2](deploy-rest.2-r2.md) | N-SNAPSHOT | 8 | 3 | 3 | 2 | 1 | 0 | 7 |
@@ -224,7 +224,7 @@ the tables below read the last such line of each finding at main bb7d3788: 95 fi
 | N-CHECKER | checker.1 | 8 | 7 | 1 | 0 |
 | N-CLI-GENERATE | cli.2 | 2 | 1 | 0 | 1 |
 | N-CLIGEN-EMIT | cligen.1, cligen.2 | 16 | 2 | 0 | 14 |
-| N-CLIGEN-NORM | cligen.3, cligen.4 | 12 | 1 | 0 | 11 |
+| N-CLIGEN-NORM | cligen.3, cligen.4 | 12 | 5 | 0 | 7 |
 | N-DIFF | deploy-diff.1, deploy-rest.2 | 15 | 4 | 2 | 9 |
 | N-DOCS | seals.1, served.1 | 8 | 7 | 1 | 0 |
 | N-FIELDS | fields.1 | 5 | 4 | 1 | 0 |
@@ -292,7 +292,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [cligen.1#2](cligen.1.md) | foreignFlags emits Option.isSome on an array part-header flag | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 3 | open |
 | [cligen.2#6](cligen.2.md) | matchesSuccess treats default as 2xx beside a 2XX range | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 3 | open |
 | [cligen.2#8](cligen.2.md) | Config keys can collide: follow missing from fixed roster | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 3 | open |
-| [cligen.3#4](cligen.3.md) | Empty encoding object disables default nested rules | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 3 | open |
+| [cligen.3#4](cligen.3.md) | Empty encoding object disables default nested rules | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 3 | fixed a37d2e6b |
 | [cligen.4#4](cligen.4.md) | Discriminator mapping URIs resolved against entry document only | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 3 | open |
 | [deploy-diff.1#1](deploy-diff.1.md) | asideSubcommand non-exhaustive filter and fillSteps optional structure fallback | ADAPTED | S-PLAN | N-DIFF | small | 3 | open |
 | [deploy-rest.2#3](deploy-rest.2.md) | draftedStatements omits the placeholder columns' DROP DEFAULT | ADAPTED | S-PLAN | N-DIFF | small | 3 | fixed 823e7e2d |
@@ -350,7 +350,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [write-runtime.1#2](write-runtime.1.md) | witnessEvaluation omits key generation expressions | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 3 | wrong |
 | [write-runtime.4#4](write-runtime.4.md) | writeRows rescans every row per part on the write hot path | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 3 | open |
 | [checker.1#4](checker.1.md) | QueryRead duplicates RootRole and splits the closed-import cache by read | ACCEPTED | S-LOWER | N-CHECKER | large | 3 | fixed 6ded7d6b |
-| [cligen.3#1](cligen.3.md) | Finding bag; buildRule keeps going after headersOf refuses | ACCEPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | open |
+| [cligen.3#1](cligen.3.md) | Finding bag; buildRule keeps going after headersOf refuses | ACCEPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | fixed a37d2e6b |
 | [cligen.3#2](cligen.3.md) | $ref siblings ignored by flatten and requirementOf | ADAPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | fixed a2301e34 |
 | [deploy-rest.1#2](deploy-rest.1.md) | operations.md contradicts itself on GRANT TEMPORARY ON DATABASE and DBNAME | ADAPTED | S-PLAN | N-SNAPSHOT | large | 3 | open |
 | [tc-runner1.1#1](tc-runner1.1.md) | Proc stat parsed repeatedly; startedMillis 0 sentinel keeps raced helpers live | ACCEPTED | TOOLCHAIN | N-TC-TESTING | large | 3 | open |
@@ -376,11 +376,11 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [cligen.2#7](cligen.2.md) | commandsModule re-validated; refusedDefaultCode is a string literal | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 4 | open |
 | [cligen.3#3](cligen.3.md) | writerOwnedCode filter drops ENC-39 Content-Disposition notice | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
 | [cligen.3#5](cligen.3.md) | memberSchema linear scans and flat index slicing | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
-| [cligen.3#6](cligen.3.md) | TransferResult three optionals instead of a Transfer union | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
+| [cligen.3#6](cligen.3.md) | TransferResult three optionals instead of a Transfer union | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed a37d2e6b |
 | [cligen.4#1](cligen.4.md) | formParts fails fast while partStyles collects every outcome | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
 | [cligen.4#2](cligen.4.md) | PartInputs flat array sliced by offsets | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
 | [cligen.4#3](cligen.4.md) | normalizeAlternative runs partsOf before the dynamic-keyword stop | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
-| [cligen.4#5](cligen.4.md) | Finding flat optional bag instead of discriminated union | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
+| [cligen.4#5](cligen.4.md) | Finding flat optional bag instead of discriminated union | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed a37d2e6b |
 | [cligen.4#6](cligen.4.md) | isObjectBody flattens twice; multipartParts reparses base with booleans | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | open |
 | [deploy-diff.1#3](deploy-diff.1.md) | ColumnFate boilerplate wrappers and reexpressed side set beside the fates | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
 | [deploy-diff.1#4](deploy-diff.1.md) | constant and functionOwner tie in dropOrder; Dropped doc contradicts ranks | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
