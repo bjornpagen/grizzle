@@ -26,13 +26,9 @@ import { everyProperty } from "#compiler/core/canonical.ts"
 import { type ConstantDigest, constantDigest } from "#compiler/core/fingerprint.ts"
 import { hexDigitsFor, hexText, setBit, zeroDigits } from "#compiler/core/hex.ts"
 import { type Comparator, compareStrings } from "#compiler/core/order.ts"
+import type { CodeSlot } from "#compiler/core/slots.ts"
 import { compareQuotedTuples } from "#compiler/core/text.ts"
 import type { RosterHandles, RosterOrder } from "#compiler/ir/scalar.ts"
-
-/** One code of a roster: the live handle it names, or the hole a removed handle left, which no handle takes again. */
-export type CodeSlot =
-	| { readonly kind: "live"; readonly handle: string }
-	| { readonly kind: "hole" }
 
 /**
  * A roster's codes, code c at position c. Codes are append-only, so the length counts every code the roster has ever

@@ -189,7 +189,8 @@ export const ownCompile = (
 						}))
 					)
 				),
-				derivedUnitRelations(artifacts.laws)
+				derivedUnitRelations(artifacts.laws),
+				artifacts.names.codes.locks
 			)
 		)
 		const ranked = yield* Effect.mapError(rankedOver(compiled, order), (refused) => refused.error)

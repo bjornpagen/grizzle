@@ -21,7 +21,7 @@ import { sqlstateClass, sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
-import { rosterFates, spellingsOf } from "#compiler/deploy/snapshot/build.ts"
+import { rosterFates, historyOf } from "#compiler/deploy/snapshot/build.ts"
 import { installedState, emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noRenames, reorderRefusal } from "#compiler/ir/codes.ts"
@@ -983,7 +983,7 @@ export const plannedVersion = (
 			),
 			noRenames,
 			rosters,
-			spellingsOf(installedState(previous))
+			historyOf(installedState(previous))
 		)
 		if (!drafted.ok) {
 			return yield* new RealizeRefused({

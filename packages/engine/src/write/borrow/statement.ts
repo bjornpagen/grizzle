@@ -1,20 +1,25 @@
 /**
  * A call's borrow statement (docs/schema.md "Units"): one statement of its last flight, before every statement that reads or
  * writes a borrowed unit's rows takes its snapshot, that takes every lock the call borrows in flight (core/certificate.ts
- * Borrow `flight`), each once at the strongest mode its borrows name, in the order of their ids (write/borrow/lock.ts
- * lockId), by the installation's borrow function (write/borrow/function.ts):
+ * Borrow `flight`), each once at the strongest mode its borrows name, ordered by its kind's rank (core/certificate.ts
+ * LockOrder `ranked`), then its id (write/borrow/lock.ts lockId), by the installation's borrow function
+ * (write/borrow/function.ts):
  *
- *   SELECT "<schema>"."__borrow"(pg_catalog.array_agg("r1"."c1" ORDER BY "r1"."c1"),
- *            pg_catalog.array_agg("r1"."c2" ORDER BY "r1"."c1"))::text AS "c4", "r1"."c3"
- *   FROM (SELECT "r2"."c1", pg_catalog.bool_or("r2"."c2"), true FROM (<arm> UNION ALL …) AS "r2"("c1", "c2")
- *         GROUP BY "r2"."c1") AS "r1"("c1", "c2", "c3")
- *   GROUP BY "r1"."c3"
+ *   SELECT "<schema>"."__borrow"(pg_catalog.array_agg("r1"."c1" ORDER BY "r1"."c3", "r1"."c1"),
+ *            pg_catalog.array_agg("r1"."c2" ORDER BY "r1"."c3", "r1"."c1"))::text AS "c5", "r1"."c4"
+ *   FROM (SELECT "r2"."c1", pg_catalog.bool_or("r2"."c2"), "r2"."c3", true
+ *         FROM (<arm> UNION ALL …) AS "r2"("c1", "c2", "c3")
+ *         GROUP BY "r2"."c1", "r2"."c3") AS "r1"("c1", "c2", "c3", "c4")
+ *   GROUP BY "r1"."c4"
  *
- * each arm one borrow's ids, `SELECT <lockId> AS c1, <exclusive> AS c2 FROM <its keys' source> [WHERE …]`, a series'
- * of no source. The locks are one group, by a carried constant, so a statement whose arms find no key returns no row
- * and calls the function not at all, never with the NULL arrays an ungrouped aggregate gives over no input.
- * array_agg's ORDER BY fixes each array's order (PostgreSQL 19 documentation, "Aggregate Expressions"),
- * and the function walks them in it, so the locks are taken in id order whatever plan the statement runs by, and two
+ * each arm one borrow's ids, `SELECT <lockId> AS c1, <exclusive> AS c2, <rank> AS c3 FROM <its keys' source> [WHERE
+ * …]`, a series' of no source. A kind's class field and rank are a write's placeholders in flight, so no write's text
+ * holds either, and literals at the judge. The locks are one group, by a carried constant, so a statement whose arms
+ * find no key returns no row and calls the function not at all, never with the NULL arrays an ungrouped aggregate gives
+ * over no input. array_agg's ORDER BY fixes each array's order (PostgreSQL 19 documentation, "Aggregate Expressions"),
+ * and the function walks them in it, so the locks are taken in rank order whatever plan the statement runs by: every
+ * call takes its flight's locks, then its judge's, each in rank order, and the order ranks each kind a call borrows in
+ * flight before each it borrows at the judge, so every call takes its locks in one total order, (rank, id), and two
  * calls never wait on each other in a cycle. The flight that sends it carries COMMIT in the same pipeline, so no lock is
  * held across a round trip of the host. Its one row, or none, carries nothing to decode.
  *
@@ -25,12 +30,13 @@
  * statement took, the two arrays it hands the borrow function, each as its text in a setting local to the transaction
  * (runtime/write/steps.ts borrowedSettings), which the transaction's end discards:
  *
- *   SELECT "<schema>"."__borrow"(COALESCE(pg_catalog.array_agg("r1"."c1" ORDER BY "r1"."c1"), '{}'::bigint[]),
- *            COALESCE(pg_catalog.array_agg("r1"."c2" ORDER BY "r1"."c1"), '{}'::boolean[]))::text AS "c3",
- *          pg_catalog.set_config('grizzle.__borrowed',
- *            COALESCE(pg_catalog.array_agg("r1"."c1" ORDER BY "r1"."c1"), '{}'::bigint[])::text, true) AS "c4", …
- *   FROM (SELECT "r2"."c1", pg_catalog.bool_or("r2"."c2") FROM (<arm> UNION ALL …) AS "r2"("c1", "c2")
- *         GROUP BY "r2"."c1") AS "r1"("c1", "c2")
+ *   SELECT "<schema>"."__borrow"(COALESCE(pg_catalog.array_agg("r1"."c1" ORDER BY "r1"."c3", "r1"."c1"),
+ *            '{}'::bigint[]), COALESCE(pg_catalog.array_agg("r1"."c2" ORDER BY "r1"."c3", "r1"."c1"),
+ *            '{}'::boolean[]))::text AS "c4",
+ *          pg_catalog.set_config('grizzle.__borrowed', COALESCE(pg_catalog.array_agg("r1"."c1"
+ *            ORDER BY "r1"."c3", "r1"."c1"), '{}'::bigint[])::text, true) AS "c5", …
+ *   FROM (SELECT "r2"."c1", pg_catalog.bool_or("r2"."c2"), "r2"."c3" FROM (<arm> UNION ALL …) AS "r2"("c1", "c2", "c3")
+ *         GROUP BY "r2"."c1", "r2"."c3") AS "r1"("c1", "c2", "c3")
  *
  * ungrouped, so it returns its one row and sets both settings whatever its arms find, each array the empty one where
  * they find no key, over which its aggregate is NULL, and which the function walks taking no lock. Its guard, the
@@ -61,7 +67,7 @@
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { BorrowLock } from "#compiler/core/certificate.ts"
+import type { BorrowLock, LockFact } from "#compiler/core/certificate.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { always } from "#compiler/ir/needs.ts"
 import type { WriteParams } from "#compiler/lower/conservative/context.ts"
@@ -112,7 +118,7 @@ import { refusalRank, type SourcedArm, sourcedRefusalGuard } from "#compiler/wri
 
 /**
  * One borrow as its arm of the borrow statement takes it: whether exclusive, and what it locks, a lock kind
- * (core/certificate.ts BorrowLock) whose rank its statement reads (`rankOf`): a unit, declared or derived, at its keys,
+ * (core/certificate.ts BorrowLock) whose class field and rank its statement reads (LockTerms): a unit, declared or derived, at its keys,
  * the rows of a source, one key per row, each key field's value over it in the unit's key order; a series' lock, which takes no key; or the
  * locks whose ids a source holds already, each computed where its row was (`LoggedIds`).
  */
@@ -130,15 +136,23 @@ interface KeyedArm {
 }
 
 /**
- * Lock ids a source holds, each one `lockId` computed where its row was made, under its kind's rank: the rule judge's
- * borrow of the units its transaction's captures logged (physical/ddl/rules.ts addRules), its source's rows, filtered by
- * `where`, each the id `id` reads over it.
+ * Lock ids a source holds, each one `lockId` computed where its row was made, under its kind's class field: the rule
+ * judge's borrow of the units its transaction's captures logged (physical/ddl/rules.ts addRules), its source's rows,
+ * filtered by `where`, each the id `id` reads over it and its kind's rank `rank`, which the judge reads off its class.
  */
 export interface LoggedIds {
 	readonly from: ReadonlyArray<FromItem>
 	readonly where: Expr | undefined
 	readonly id: Expr
+	readonly rank: Expr
 }
+
+/**
+ * Each fact a borrow statement reads of a lock kind (lower/conservative/types.ts LockFact) as a term: a write's
+ * placeholders in a call's flight (lower/conservative/context.ts WriteParams `lock`), the literals at the judge
+ * (physical/ddl/rules.ts).
+ */
+export type LockTerms = (lock: BorrowLock, fact: LockFact) => Expr
 
 /** The keys of a borrow arm: its source's rows, filtered by `where`, each the key `fields` read over it. */
 export interface BorrowKeys {
@@ -155,36 +169,58 @@ const arrayType = (element: TypeRef): TypeRef =>
 	defined(arrayOf(element), "an array of a builtin type")
 
 /**
- * The names the locks of a borrow statement take (`takenLocks`): the columns of a lock's id and mode, the derived table
- * of every arm's locks and that of each id once.
+ * The names the locks of a borrow statement take (`takenLocks`): the columns of a lock's id, mode and rank, the derived
+ * table of every arm's locks and that of each id once.
  */
 const lockNames = (names: BorrowNames) => {
-	const [id, exclusive] = [names.column(internal("lock id")), names.column(internal("exclusive"))]
+	const [id, exclusive, rank] = [
+		names.column(internal("lock id")),
+		names.column(internal("exclusive")),
+		names.column(internal("lock rank"))
+	]
 	const each = names.relation(internal("borrowed locks"))
 	const locks = names.relation(internal("locks"))
-	return { id, exclusive, each, locks }
+	return { id, exclusive, rank, each, locks }
 }
 
 /**
- * The locks of `arms`, each id once with whether any arm takes it exclusive, as the derived table `locks` holds them,
- * the id and the mode under `id` and `exclusive` and, where `carried`, a constant column the locks are one group by;
- * and each column's array over them in id order, the arrays the borrow function walks.
+ * The locks of `arms`, each id once with whether any arm takes it exclusive and its kind's rank, as the derived table
+ * `locks` holds them, the id, the mode and the rank under `id`, `exclusive` and `rank` and, where `carried`, a constant
+ * column the locks are one group by; and the id's and the mode's arrays over them ordered by rank, then id, the arrays
+ * the borrow function walks. An id is of one kind, its class field (write/borrow/lock.ts classPrefix), so it has one
+ * rank, and its group by id and rank is its group by id.
  */
 const takenLocks = (
 	arms: NonEmptyReadonlyArray<BorrowArm>,
-	rankOf: (lock: BorrowLock) => Expr,
-	{ id, exclusive, each, locks }: ReturnType<typeof lockNames>,
+	terms: LockTerms,
+	{ id, exclusive, rank, each, locks }: ReturnType<typeof lockNames>,
 	carried: string | undefined
 ) => {
 	const arm = (a: BorrowArm): SetOperand => {
 		const mode = targetAs(lit.bool(a.exclusive), exclusive)
 		switch (a.kind) {
 			case "keyed":
-				return core([targetAs(keyedId(a, rankOf), id), mode], a.keys.from, a.keys.where)
+				return core(
+					[targetAs(keyedId(a, terms), id), mode, targetAs(terms(a.lock, "rank"), rank)],
+					a.keys.from,
+					a.keys.where
+				)
 			case "series":
-				return core([targetAs(lockId(rankOf(a), a.relation, []), id), mode], [], undefined)
+				return core(
+					[
+						targetAs(lockId(terms(a, "prefix"), a.relation, []), id),
+						mode,
+						targetAs(terms(a, "rank"), rank)
+					],
+					[],
+					undefined
+				)
 			case "logged":
-				return core([targetAs(a.ids.id, id), mode], a.ids.from, a.ids.where)
+				return core(
+					[targetAs(a.ids.id, id), mode, targetAs(a.ids.rank, rank)],
+					a.ids.from,
+					a.ids.where
+				)
 		}
 	}
 	const byId: SetCore = grouped(
@@ -192,29 +228,33 @@ const takenLocks = (
 			[
 				target(col(each, id)),
 				target(call("bool_or", [col(each, exclusive)])),
+				target(col(each, rank)),
 				...(carried === undefined ? [] : [target(lit.bool(true))])
 			],
 			[
 				derived(
-					namedQuery(operandSelect(operandUnionAll(mapNonEmpty(arms, arm))), [id, exclusive]),
+					namedQuery(operandSelect(operandUnionAll(mapNonEmpty(arms, arm))), [id, exclusive, rank]),
 					each,
 					false
 				)
 			],
 			undefined
 		),
-		[col(each, id)]
+		[col(each, id), col(each, rank)]
 	)
 	const ordered = (column: string): Expr => ({
 		...call("array_agg", [col(locks, column)]),
-		orderBy: [{ expr: col(locks, id), direction: "ASC" }]
+		orderBy: [
+			{ expr: col(locks, rank), direction: "ASC" },
+			{ expr: col(locks, id), direction: "ASC" }
+		]
 	})
 	return {
 		locks,
 		from: derived(
 			namedQuery(
 				operandSelect(byId),
-				carried === undefined ? [id, exclusive] : [id, exclusive, carried]
+				carried === undefined ? [id, exclusive, rank] : [id, exclusive, rank, carried]
 			),
 			locks,
 			false
@@ -224,9 +264,13 @@ const takenLocks = (
 	}
 }
 
-/** The lock id of a keyed arm's key, under its kind's rank. */
-const keyedId = (a: KeyedArm, rankOf: (lock: BorrowLock) => Expr): Expr =>
-	lockId(rankOf(a.lock), a.lock.kind === "unit" ? a.lock.unit : a.lock.relation, a.keys.fields)
+/** The lock id of a keyed arm's key, under its kind's class field. */
+const keyedId = (a: KeyedArm, terms: LockTerms): Expr =>
+	lockId(
+		terms(a.lock, "prefix"),
+		a.lock.kind === "unit" ? a.lock.unit : a.lock.relation,
+		a.keys.fields
+	)
 
 /** The borrow function of `schema` called over the ids `ids` and the modes `exclusive`, its value as text. */
 const borrowCall = (schema: string, ids: Expr, exclusive: Expr): Expr =>
@@ -239,19 +283,19 @@ const borrowCall = (schema: string, ids: Expr, exclusive: Expr): Expr =>
 	)
 
 /**
- * The query that takes every lock of `arms` in the order of their ids, each once at the strongest mode its arms name, by
- * the borrow function of `schema` (see the module's header), each lock kind's rank `rankOf` gives: a write's rank
- * placeholder in a call's flight, the rank itself at the judge (physical/ddl/rules.ts).
+ * The query that takes every lock of `arms` ordered by its kind's rank, then its id, each once at the strongest mode its
+ * arms name, by the borrow function of `schema` (see the module's header), each lock kind's class field and rank as
+ * `terms` gives them (LockTerms).
  */
 export const borrowQuery = (
 	schema: string,
 	arms: NonEmptyReadonlyArray<BorrowArm>,
-	rankOf: (lock: BorrowLock) => Expr,
+	terms: LockTerms,
 	names: BorrowNames
 ): Select => {
 	const named = lockNames(names)
 	const carried = names.column(internal("the locks' one group"))
-	const taken = takenLocks(arms, rankOf, named, carried)
+	const taken = takenLocks(arms, terms, named, carried)
 	return select(
 		grouped(
 			core(
@@ -279,10 +323,10 @@ export const borrowQuery = (
 const recordedBorrowQuery = (
 	schema: string,
 	arms: NonEmptyReadonlyArray<BorrowArm>,
-	rankOf: (lock: BorrowLock) => Expr,
+	terms: LockTerms,
 	names: BorrowNames
 ): Select => {
-	const taken = takenLocks(arms, rankOf, lockNames(names), undefined)
+	const taken = takenLocks(arms, terms, lockNames(names), undefined)
 	const [ids, exclusive] = [
 		firstNonNull([taken.ids, lit.text("{}", arrayType(types.bigint))]),
 		firstNonNull([taken.exclusive, lit.text("{}", arrayType(types.boolean))])
@@ -304,9 +348,15 @@ const recordedBorrowQuery = (
 	)
 }
 
+/** Each fact of a lock kind as a write's placeholder of it (lower/conservative/context.ts WriteParams `lock`). */
+const lockTermsOf =
+	(params: WriteParams): LockTerms =>
+	(lock, fact) =>
+		params.lock(lock, fact)
+
 /**
- * A call's borrow statement over the arms `arms` gives (see the module's header), each lock kind's rank its
- * placeholder (lower/conservative/context.ts WriteParams rank): `arms` lowers them inside the statement, whose names and
+ * A call's borrow statement over the arms `arms` gives (see the module's header), each lock kind's class field and rank
+ * its placeholders (lockTermsOf): `arms` lowers them inside the statement, whose names and
  * placeholders they take. Where `recorded`, a guard follows it (`buildGuard`), and it records the locks it took for it.
  */
 export const buildBorrow = (
@@ -318,7 +368,7 @@ export const buildBorrow = (
 		ast: (recorded ? recordedBorrowQuery : borrowQuery)(
 			w.names.schema,
 			arms(),
-			(lock) => params.rank(lock),
+			lockTermsOf(params),
 			w.cx.supply
 		),
 		role: "call",
@@ -376,7 +426,7 @@ const borrowedRows = (name: string, alias: string, id: string, exclusive: string
 /**
  * A guarded flight's guard over the arms `arms` gives (see the module's header), right after its borrow statement
  * (`buildBorrow` `recorded`): `arms` lowers them inside the statement, whose names and placeholders they take, each
- * lock kind's rank its placeholder, as the borrow statement's. Each arm's rows are its site's lock ids EXCEPT the
+ * lock kind's class field its placeholder, as the borrow statement's. Each arm's rows are its site's lock ids EXCEPT the
  * recorded ones its borrow's mode admits, the recorded locks read once (`borrowedRows`).
  */
 export const buildGuard = (
@@ -395,16 +445,7 @@ export const buildGuard = (
 		)
 		const arm = (a: GuardArm): SourcedArm => {
 			const at = w.cx.supply.relation(internal("guarded keys"))
-			const site = core(
-				[
-					targetAs(
-						keyedId(a, (lock) => params.rank(lock)),
-						id
-					)
-				],
-				a.keys.from,
-				a.keys.where
-			)
+			const site = core([targetAs(keyedId(a, lockTermsOf(params)), id)], a.keys.from, a.keys.where)
 			const held = core(
 				[target(col(borrowed, id))],
 				[cteRef(borrowed)],

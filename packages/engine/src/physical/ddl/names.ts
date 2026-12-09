@@ -573,8 +573,8 @@ function uninstalledFunction(fn: LibraryFn): never {
 const levelCodes = (codes: Codebook, owned: Owned): Codebook => {
 	const declared = new Set(rostersOf(owned).map((r) => r.closed))
 	return Object.freeze({
-		rosters: new Map([...codes.rosters].filter(([roster]) => declared.has(roster))),
-		spellings: codes.spellings
+		...codes,
+		rosters: new Map([...codes.rosters].filter(([roster]) => declared.has(roster)))
 	})
 }
 

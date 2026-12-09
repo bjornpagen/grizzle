@@ -22,7 +22,7 @@ import {
 	Record as Rec,
 	String as Str
 } from "effect"
-import type { BorrowLock } from "#compiler/core/certificate.ts"
+import { type BorrowLock, classPrefix } from "#compiler/core/certificate.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -30,12 +30,11 @@ import { int4 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import { capabilitiesOf, numericOwnLimits } from "#compiler/scalar/registry.ts"
-import type { Expr } from "#compiler/sql/ast.ts"
 import { cast, lit, provedSelect, targetAs, types } from "#compiler/sql/build.ts"
 import { emitText, costChosen } from "#compiler/sql/emit.ts"
 import { NameSupply } from "#compiler/sql/naming.ts"
-import { type LockKey, lockId, lockKey, rankPrefix } from "#compiler/write/borrow/lock.ts"
-import { type BorrowArm, borrowQuery } from "#compiler/write/borrow/statement.ts"
+import { type LockKey, lockId, lockKey } from "#compiler/write/borrow/lock.ts"
+import { type BorrowArm, borrowQuery, type LockTerms } from "#compiler/write/borrow/statement.ts"
 import { ownStatement } from "#compiler/write/insert/statement.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed } from "#test/support/install-migrate.ts"
@@ -227,7 +226,8 @@ interface BorrowCall {
 
 /**
  * A race: the installation's lock order, `before` kinds ahead of the box's, each of the box's kinds' rank `before`
- * past its place in `order`; two to four calls, the i-th in session
+ * past its place in `order`; the installation's lock classes, which no order reads, each of the box's kinds' class
+ * `firstClass` past its place in `classes`, drawn apart from `order`; two to four calls, the i-th in session
  * s_i, every session begun in index order; then each call's borrow statement sent in `starts`' order, each while every
  * call before it holds what it was granted and waits for what it was not; then the sessions ended in `ends`' order, each
  * as soon as its borrows are through, a session waiting on another taking its turn once that one ended.
@@ -235,6 +235,8 @@ interface BorrowCall {
 interface BorrowRace {
 	readonly before: number
 	readonly order: Arr.NonEmptyReadonlyArray<KindName>
+	readonly firstClass: number
+	readonly classes: Arr.NonEmptyReadonlyArray<KindName>
 	readonly calls: Arr.NonEmptyReadonlyArray<BorrowCall>
 	readonly starts: ReadonlyArray<number>
 	readonly ends: ReadonlyArray<number>
@@ -276,14 +278,28 @@ const callGen: Gen<BorrowCall> = (s) => ({
 const whole = (n: number) => ({ min: n, max: n })
 
 /**
- * The kinds of an installation's lock order ahead of the box's: none, a few, or so many that the box's straddle 128 or
- * 256 kinds, past which a rank field of one byte would no longer hold a rank.
+ * The kinds of an installation's lock order ahead of the box's: none, a few, or many, past any class's number, which a
+ * rank never reads.
  */
 const beforeGen: Gen<number> = weighted([
 	[2, constant(0)],
 	[1, element([1, 3, 60] as const)],
-	[2, element([123, 126, 250, 253, 1000, 70_000] as const)]
+	[1, element([1000, 70_000] as const)]
 ])
+
+/**
+ * The first class of the box's kinds (write/borrow/lock.ts classPrefix): 0, a few, astride 2^15, where a class field
+ * sets an id's sign bit, or the last the class field holds, 2^16 − 7 to 2^16 − 1.
+ */
+const firstClassGen: Gen<number> = weighted([
+	[2, constant(0)],
+	[1, element([3, 60] as const)],
+	[2, element([2 ** 15 - 3, 2 ** 16 - kindNames.length] as const)]
+])
+
+/** The box's kinds in a drawn order of their classes, apart from the lock order. */
+const classesGen: Gen<Arr.NonEmptyReadonlyArray<KindName>> = (s) =>
+	nonEmptyList(s.draw(shuffled(kindNames, whole(kindNames.length))), "the classes")
 
 const borrowRaces: Gen<BorrowRace> = (s) => {
 	const calls = nonEmptyList(s.draw(array(callGen, { min: 2, max: 4 })), "a race's calls")
@@ -294,6 +310,8 @@ const borrowRaces: Gen<BorrowRace> = (s) => {
 	return {
 		before: s.draw(beforeGen),
 		order: nonEmptyList(s.draw(shuffled(kindNames, whole(kindNames.length))), "the lock order"),
+		firstClass: s.draw(firstClassGen),
+		classes: s.draw(classesGen),
 		calls,
 		starts: s.draw(shuffled(sessions, whole(sessions.length))),
 		ends: s.draw(shuffled(sessions, whole(sessions.length)))
@@ -314,6 +332,8 @@ const borrow = (kind: KindName, key: number, exclusive: boolean): DrawnBorrow =>
 const queuedRace: Gen<BorrowRace> = (s) => ({
 	before: s.draw(beforeGen),
 	order: ["series", "pair", "amount", "level", "day", "blob", "cash"],
+	firstClass: s.draw(firstClassGen),
+	classes: s.draw(classesGen),
 	calls: [
 		{ borrows: [borrow("amount", 0, false)], settings: s.draw(settingsGen), ends: "commit" },
 		{
@@ -340,6 +360,8 @@ const queuedRace: Gen<BorrowRace> = (s) => ({
 const besideRace: Gen<BorrowRace> = (s) => ({
 	before: s.draw(beforeGen),
 	order: ["pair", "amount", "level", "day", "blob", "cash", "series"],
+	firstClass: s.draw(firstClassGen),
+	classes: s.draw(classesGen),
 	calls: [
 		{ borrows: [borrow("level", 0, false)], settings: servedSettings, ends: "commit" },
 		{
@@ -365,11 +387,13 @@ const besideRace: Gen<BorrowRace> = (s) => ({
 /**
  * A race that reaches a key a session of other settings prints otherwise: a served call holds a day, a bytea, a money
  * and a level exclusive, and a call whose session prints each otherwise borrows them by the same values, shared, so it
- * waits on the first of them; the box's kinds straddle 128 kinds of the order. Its sessions end in a drawn order.
+ * waits on the first of them; the box's classes straddle 2^15 or end the class field. Its sessions end in a drawn order.
  */
 const settingsRace: Gen<BorrowRace> = (s) => ({
-	before: s.draw(element([123, 126, 250, 253] as const)),
+	before: s.draw(beforeGen),
 	order: nonEmptyList(s.draw(shuffled(kindNames, whole(kindNames.length))), "the lock order"),
+	firstClass: s.draw(element([2 ** 15 - 3, 2 ** 16 - kindNames.length] as const)),
+	classes: s.draw(classesGen),
 	calls: [
 		{
 			borrows: [
@@ -402,6 +426,32 @@ const settingsRace: Gen<BorrowRace> = (s) => ({
 })
 
 /**
+ * A race that reaches a waiter holding a lock of the kind it waits on: a call holds one of the three pairs exclusive,
+ * drawn, and another borrows all three, so it waits on that one holding every pair of a lower id, which an order of a
+ * kind's locks other than by id would not hold. Its sessions end in a drawn order.
+ */
+const kindRace: Gen<BorrowRace> = (s) => ({
+	before: s.draw(beforeGen),
+	order: nonEmptyList(s.draw(shuffled(kindNames, whole(kindNames.length))), "the lock order"),
+	firstClass: s.draw(firstClassGen),
+	classes: s.draw(classesGen),
+	calls: [
+		{
+			borrows: [borrow("pair", s.draw(element([0, 1, 2] as const)), true)],
+			settings: servedSettings,
+			ends: "commit"
+		},
+		{
+			borrows: [borrow("pair", 0, true), borrow("pair", 1, true), borrow("pair", 2, true)],
+			settings: s.draw(settingsGen),
+			ends: "commit"
+		}
+	],
+	starts: [0, 1],
+	ends: s.draw(shuffled([0, 1], whole(2)))
+})
+
+/**
  * The race a case runs, drawn under its steering: the race that reaches the situation it aims at where one does, else
  * a drawn one or either race, each alike, while a situation is pending; otherwise a drawn one.
  */
@@ -414,13 +464,16 @@ export const aimedBorrowRaces: Steered<BorrowRace, BorrowFeature>["under"] = (st
 				: pending.aimed("a shared borrow beside a shared holder")
 					? besideRace
 					: pending.aimed("a key borrowed from a session whose settings print it otherwise") ||
-						  pending.aimed("a lock order of more than 128 kinds")
+						  pending.aimed("a class whose field sets the id's sign bit")
 						? settingsRace
-						: oneOf([borrowRaces, queuedRace, besideRace, settingsRace])
+						: pending.aimed("a call waiting while it holds a lock of the kind it waits on")
+							? kindRace
+							: oneOf([borrowRaces, queuedRace, besideRace, settingsRace, kindRace])
 	})
 
 export type BorrowFeature =
 	| "a call waiting while it holds the locks below the one it waits on"
+	| "a call waiting while it holds a lock of the kind it waits on"
 	| "a shared borrow beside a shared holder"
 	| "an exclusive borrow waiting on a shared holder"
 	| "a shared borrow queued behind a waiting exclusive one"
@@ -429,11 +482,16 @@ export type BorrowFeature =
 	| "one lock borrowed shared and exclusive in one call"
 	| "the series' lock"
 	| "a key borrowed from a session whose settings print it otherwise"
-	| "a lock order of more than 128 kinds"
+	| "a class whose field sets the id's sign bit"
+	| "two kinds of one call whose ranks and classes disagree"
 
 /** A kind's rank: its place in the race's lock order, past the kinds ahead of the box's. */
 const rankOf = (race: BorrowRace, kind: KindName): number =>
 	race.before + Option.getOrThrow(Arr.findFirstIndex(race.order, (k) => k === kind))
+
+/** A kind's class: its place among the race's classes, past the first class. */
+const classOf = (race: BorrowRace, kind: KindName): number =>
+	race.firstClass + Option.getOrThrow(Arr.findFirstIndex(race.classes, (k) => k === kind))
 
 /** The lock kind a kind of the box is: its own unit, or the series lock, of its own name. */
 const lockKindOf = (kind: KindName): BorrowLock =>
@@ -479,19 +537,23 @@ const armOf = (b: DrawnBorrow): BorrowArm => {
 	}
 }
 
-/** A kind's rank prefix in `race` (write/borrow/lock.ts rankPrefix), as a literal, by its lock kind. */
-const rankLiteral =
-	(race: BorrowRace) =>
-	(lock: BorrowLock): Expr => {
+/** A kind's facts in `race` (write/borrow/statement.ts LockTerms), as literals, by its lock kind: its class field
+ * (write/borrow/lock.ts classPrefix) and its rank. */
+const lockTerms =
+	(race: BorrowRace): LockTerms =>
+	(lock, fact) => {
 		const name = lock.kind === "unit" ? lock.unit : lock.relation
 		const kind = Option.getOrThrow(Arr.findFirst(kindNames, (k) => k === name))
-		return lit.int(rankPrefix(rankOf(race, kind), race.before + kindNames.length), types.bigint)
+		return lit.int(
+			fact === "prefix" ? classPrefix(classOf(race, kind)) : BigInt(rankOf(race, kind)),
+			types.bigint
+		)
 	}
 
 /** A call's borrow statement's text (write/borrow/statement.ts borrowQuery) in the installation's schema. */
 const borrowSql = (race: BorrowRace, call: BorrowCall, installedSchema: string): string => {
 	const supply = new NameSupply(ownStatement)
-	const ast = borrowQuery(installedSchema, Arr.map(call.borrows, armOf), rankLiteral(race), supply)
+	const ast = borrowQuery(installedSchema, Arr.map(call.borrows, armOf), lockTerms(race), supply)
 	return emitText(ast, supply.map(), costChosen).text
 }
 
@@ -501,7 +563,10 @@ const idsSql = (race: BorrowRace): string => {
 	const targets = Arr.flatMap(race.calls, (call) =>
 		Arr.map(call.borrows, (b) =>
 			targetAs(
-				cast(lockId(rankLiteral(race)(lockKindOf(b.kind)), b.kind, lockKeys(b)), types.text),
+				cast(
+					lockId(lockTerms(race)(lockKindOf(b.kind), "prefix"), b.kind, lockKeys(b)),
+					types.text
+				),
 				supply.column({ kind: "internal", purpose: "lock id" })
 			)
 		)
@@ -577,16 +642,26 @@ const drawnFeatures = (race: BorrowRace): ReadonlyArray<BorrowFeature> =>
 			Arr.some(call.borrows, (x) => x.kind === "day" || x.kind === "blob" || x.kind === "level")
 				? ["a key borrowed from a session whose settings print it otherwise" as const]
 				: []),
-			...(race.before + kindNames.length > 128
-				? ["a lock order of more than 128 kinds" as const]
+			...(Arr.some(call.borrows, (x) => classOf(race, x.kind) >= 2 ** 15)
+				? ["a class whose field sets the id's sign bit" as const]
+				: []),
+			...(Arr.some(call.borrows, (x) =>
+				Arr.some(
+					call.borrows,
+					(y) =>
+						rankOf(race, x.kind) < rankOf(race, y.kind) &&
+						classOf(race, x.kind) > classOf(race, y.kind)
+				)
+			)
+				? ["two kinds of one call whose ranks and classes disagree" as const]
 				: [])
 		]
 	})
 
 /**
  * The problems of a race's lock ids, `ids` each borrow's in the race's calls' borrows' order: two borrows take one lock
- * exactly where their kinds and their key values under equality are one, and every lock of a kind of a lower rank has a
- * lower id than every lock of a kind of a higher one.
+ * exactly where their kinds and their key values under equality are one, and every id's top 16 bits are its kind's
+ * class, whatever its rank.
  */
 const idProblems = (race: BorrowRace, ids: ReadonlyArray<bigint>): ReadonlyArray<string> => {
 	const all = Arr.flatMap(race.calls, (call) => call.borrows)
@@ -599,15 +674,16 @@ const idProblems = (race: BorrowRace, ids: ReadonlyArray<bigint>): ReadonlyArray
 			: [
 					`${lockOf(a)} and ${lockOf(c)} take ${ia === ic ? "one lock" : "two locks"}, ${ia} and ${ic}`
 				]),
-		...(rankOf(race, a.kind) < rankOf(race, c.kind) && ia >= ic
-			? [`${lockOf(a)} ranks below ${lockOf(c)}, but its id ${ia} is not below ${ic}`]
-			: [])
+		...(BigInt.asUintN(64, ia) >> 48n === BigInt(classOf(race, a.kind))
+			? []
+			: [`${lockOf(a)}'s id ${ia} is not of its class ${classOf(race, a.kind)}`])
 	])
 }
 
 /**
  * Runs `race` (BorrowRace) over `installed` and judges it against the model. Its ids first (idProblems). Then each call
- * in `starts`' order: it takes its locks in the order of their ids, each at the strongest mode its borrows name it at,
+ * in `starts`' order: it takes its locks ordered by their kinds' ranks, then their ids, each at the strongest mode its
+ * borrows name it at,
  * so it holds exactly those of its locks below the first that conflicts with a lock another session holds or waits for
  * (PostgreSQL 19 lock.c: a request waits behind a waiter of a conflicting mode) and waits for that one, or holds them
  * all, each wait read by polling the backend's lock wait (substrate/barrier.ts lockWaitOf) against its fiber's end and
@@ -631,7 +707,16 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 				return done(wrongIds)
 			}
 			const calls = Arr.flatMap(race.calls, (call, i) => Arr.map(call.borrows, (b) => ({ i, b })))
-			/** A call's locks in id order, each at the strongest mode its borrows name. */
+			/** Each lock's rank, its kind's, by its id. */
+			const rankOfId = new Map(
+				Arr.map(calls, ({ b }, at) => [defined(ids[at], "an id"), rankOf(race, b.kind)] as const)
+			)
+			/** The order a call takes its locks in: by their kinds' ranks, then their ids. */
+			const byRank = Order.combine(
+				Order.mapInput(Order.Number, (l: HeldLock) => defined(rankOfId.get(l.id), "a rank")),
+				byId
+			)
+			/** A call's locks in the order it takes them, each at the strongest mode its borrows name. */
 			const locksOf = (i: number): ReadonlyArray<HeldLock> => {
 				const own = new Map<bigint, boolean>()
 				for (const [at, { i: of, b }] of calls.entries()) {
@@ -642,7 +727,7 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 				}
 				return Arr.sort(
 					Arr.map([...own], ([id, exclusive]) => ({ id, exclusive })),
-					byId
+					byRank
 				)
 			}
 			const writer = installed.world(world.app)
@@ -705,8 +790,8 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 					)
 				)
 				const expected: Locks = Option.match(blocked, {
-					onNone: () => ({ granted: own, waiting: undefined }),
-					onSome: (at) => ({ granted: Arr.take(own, at), waiting: own[at] })
+					onNone: () => ({ granted: Arr.sort(own, byId), waiting: undefined }),
+					onSome: (at) => ({ granted: Arr.sort(Arr.take(own, at), byId), waiting: own[at] })
 				})
 				const sql = borrowSql(race, defined(race.calls[i], `call ${i}`), installed.schema)
 				const fiber = yield* Effect.forkChild(actorOf(i).perform({ _tag: "Sql", sql }))
@@ -724,7 +809,7 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 				const shown = yield* readLocks(i)
 				if (locksText(shown) !== locksText(expected)) {
 					problems.push(
-						`s${i} holds ${locksText(shown)}, where taking its locks in id order behind the sessions before it holds ${locksText(expected)}`
+						`s${i} holds ${locksText(shown)}, where taking its locks in rank, then id order behind the sessions before it holds ${locksText(expected)}`
 					)
 				}
 				model.set(i, shown)
@@ -737,6 +822,9 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 				if (waited !== undefined) {
 					if (expected.granted.length > 0) {
 						features.add("a call waiting while it holds the locks below the one it waits on")
+					}
+					if (Arr.some(expected.granted, (l) => rankOfId.get(l.id) === rankOfId.get(waited.id))) {
+						features.add("a call waiting while it holds a lock of the kind it waits on")
 					}
 					if (waited.exclusive && sharedHeld(waited)) {
 						features.add("an exclusive borrow waiting on a shared holder")
@@ -780,7 +868,7 @@ export const runRace = (installed: Installed, race: BorrowRace) =>
 					problems.push(`s${through}'s borrow failed: ${failed}`)
 				} else if (Option.isSome(exit) && problems.length === 0) {
 					const shown = yield* readLocks(through)
-					const expected: Locks = { granted: locksOf(through), waiting: undefined }
+					const expected: Locks = { granted: Arr.sort(locksOf(through), byId), waiting: undefined }
 					if (locksText(shown) !== locksText(expected)) {
 						problems.push(
 							`s${through}, its borrows through, holds ${locksText(shown)}, where it holds ${locksText(expected)}`

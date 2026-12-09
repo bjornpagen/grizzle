@@ -286,23 +286,44 @@ export const formatThree = (
 ): { readonly snapshot: string; readonly manifest: string } =>
 	formatDraft(snapshot, manifest, 3, 3, withoutLanguage)
 
+/** A JSON member of `record` that is a record, by its name. */
+const memberOf = (
+	record: { readonly [key: string]: Json },
+	name: string
+): { readonly [key: string]: Json } =>
+	recordOf(jsonText(defined(record[name], `the member ${name}`)))
+
 /**
  * Both files as the grizzle of the oldest crossing's format drafted them (core/crossing.ts crossings): snapshot.json
- * recording that format, manifest.json sealed under its seal domain over both files as they lie, as that grizzle seals
- * them. The draft's record is one no crossing rewrites (it holds no compute of a deleted spelling), so a crossing reads
- * it as the draft's own.
+ * recording that format, its lock order the kinds in rank order alone (derived.borrows.order `ranked`), and
+ * manifest.json's theory recording no lock classes, as every format before lane B-LOCKID's wrote them; manifest.json
+ * sealed under its seal domain over both files as they lie, as that grizzle seals them. The draft's record is one no
+ * other crossing rewrites (it holds no compute of a deleted spelling), and a fresh compile's classes are its ranks
+ * (analysis/isolation/borrows.ts lockClasses), the ones the lock classes' crossing restates, so a crossing reads it as
+ * the draft's own.
  */
 export const crossedDraft = (
 	snapshot: string,
 	manifest: string
 ): { readonly snapshot: string; readonly manifest: string } => {
-	const relabelled = formatted(snapshot, formatCommits["a crossed draft"])
-	const { seal: _seal, ...members } = recordOf(manifest)
+	const current = recordOf(snapshot)
+	const derived = memberOf(current, "derived")
+	const borrows = memberOf(derived, "borrows")
+	const ranked = defined(memberOf(borrows, "order")["ranked"], "the lock order's ranked kinds")
+	const relabelled = formatted(
+		jsonText({ ...current, derived: { ...derived, borrows: { ...borrows, order: ranked } } }),
+		formatCommits["a crossed draft"]
+	)
+	const drafted = recordOf(manifest)
+	const { locks: _locks, ...theory } = memberOf(drafted, "theory")
+	const { seal: _seal, theory: _theory, ...others } = drafted
+	const members = { ...others, theory }
+	const unsealed = jsonText(members)
 	return {
 		snapshot: relabelled,
 		manifest: jsonText({
 			...members,
-			seal: digestUnder(`manifest-${crossingFormat}`, joinedValue(relabelled, manifest))
+			seal: digestUnder(`manifest-${crossingFormat}`, joinedValue(relabelled, unsealed))
 		})
 	}
 }

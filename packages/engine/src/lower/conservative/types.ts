@@ -1,5 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { BorrowLock } from "#compiler/core/certificate.ts"
+import type { BorrowLock, LockFact } from "#compiler/core/certificate.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -381,47 +381,46 @@ export interface AdmissionParamSlot extends ValuePlaceholder {
 }
 
 /**
- * The placeholder of a lock kind's rank in a write's borrow statement (write/borrow/lock.ts lockId), cast to bigint: the
- * rank prefix of the kind's place in the installation's lock order (core/certificate.ts LockOrder, lock.ts rankPrefix), which certification writes into the
- * served write (LockRank) and the binding fills, so no text holds a rank and an order that moves a kind changes no
- * write's text. A statement holds one per kind it locks.
+ * The placeholder of a lock kind's fact `fact` (LockFact) in a write's borrow statement or guard, cast to bigint, which
+ * certification writes into the served write (LockRank) and the binding fills, so no text holds a class or a rank and
+ * an installation that numbers or orders a kind otherwise changes no write's text. A statement holds one per kind and
+ * fact it reads.
  */
-export interface RankParamSlot extends ValuePlaceholder {
-	readonly kind: "rank"
+export interface LockParamSlot extends ValuePlaceholder {
+	readonly kind: "lock"
 	readonly lock: BorrowLock
+	readonly fact: LockFact
 }
 
 /**
- * The rank of a lock kind a write borrows, as its served write holds it (runtime/write/flight.ts ServedWrite): the rank
- * prefix (write/borrow/lock.ts rankPrefix) of its place in the installation's lock order (core/certificate.ts
- * LockOrder) among the order's kinds, which certification writes (program/isolation/certification.ts) and each of the
- * write's rank placeholders reads.
+ * The facts of a lock kind a write borrows, as its served write holds them (runtime/write/flight.ts ServedWrite), each
+ * as the int8 its placeholders bind (LockFact): its class field (core/certificate.ts classPrefix) of its class among
+ * the installation's lock classes (core/certificate.ts LockClasses) and its rank, its place in the installation's lock
+ * order (LockOrder `ranked`), which certification writes (program/isolation/certification.ts) and each of the write's
+ * lock placeholders reads.
  */
-export interface LockRank {
-	readonly lock: BorrowLock
-	readonly prefix: bigint
-}
+export type LockRank = { readonly lock: BorrowLock } & { readonly [F in LockFact]: bigint }
 
-/** A placeholder only its own lowering allocates: a write statement's member slot, nested rows, admission or lock rank,
+/** A placeholder only its own lowering allocates: a write statement's member slot, nested rows, admission or lock fact,
  * a page statement's fill. */
 export type OwnParamSlot =
 	| MemberParamSlot
 	| NestedRowsParamSlot
 	| AdmissionParamSlot
-	| RankParamSlot
+	| LockParamSlot
 	| PageParamSlot
 
 /** A placeholder of a relation input's arrays: a relation parameter's, a write's member slot's or its nested rows'. */
 export type ArraySlot = RelationParamSlot | MemberParamSlot | NestedRowsParamSlot
 
 /** The placeholders of a write statement: its declared parameters', its member slots', its nested rows', its
- * admission's and its lock ranks'. */
+ * admission's and its lock facts'. */
 export type WriteParamSlot =
 	| DeclaredParamSlot
 	| MemberParamSlot
 	| NestedRowsParamSlot
 	| AdmissionParamSlot
-	| RankParamSlot
+	| LockParamSlot
 
 /** The placeholders of a page statement: its declared parameters' and the page request's fills, each one of `F`. */
 export type PageStatementSlot<F extends PageFill = PageFill> = DeclaredParamSlot | PageParamSlot<F>

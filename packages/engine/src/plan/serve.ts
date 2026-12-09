@@ -20,7 +20,7 @@ export {
 	derivedHolds,
 	recordHolds,
 	rosterFates,
-	spellingsOf
+	historyOf
 } from "#compiler/deploy/snapshot/build.ts"
 export type { Crossing } from "#compiler/core/crossing.ts"
 export {

@@ -4,14 +4,13 @@ import { array, element, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
-import { type Codebook, rosterCodec } from "#compiler/ir/codes.ts"
+import { type Codebook, rosterCodec, noHistory } from "#compiler/ir/codes.ts"
 import {
 	type CalendarDate,
 	dateOfDayNumber,
 	dayNumber,
 	lastCalendarDate
 } from "#compiler/ir/date.ts"
-import { noSpellings } from "#compiler/ir/pattern.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { type CarrierSpec, type HostValue, parseValue } from "#compiler/scalar/values/identity.ts"
@@ -49,7 +48,7 @@ export const orderCodes: Codebook = {
 			])
 		]
 	]),
-	spellings: noSpellings
+	...noHistory
 }
 
 /** Every date's day number, the first's 0. */

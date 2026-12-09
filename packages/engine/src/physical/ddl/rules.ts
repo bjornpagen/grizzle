@@ -10,7 +10,7 @@ import {
 	sortNonEmpty
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { lockName } from "#compiler/analysis/isolation/borrows.ts"
+import { lockFacts, lockName, ranksByClass } from "#compiler/analysis/isolation/borrows.ts"
 import { definedAt, type QueryColumns } from "#compiler/analysis/theory/columns.ts"
 import { navigateQuery, Navigation, type RegionExtent } from "#compiler/analysis/theory/navigate.ts"
 import {
@@ -183,8 +183,8 @@ import { printObjectName } from "#compiler/sql/print.ts"
 import { type AccessIndexRequest, type IndexKey, keyTermText } from "#compiler/sql/requests.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
-import { lockId, lockKey, rankPrefix } from "#compiler/write/borrow/lock.ts"
-import { borrowQuery } from "#compiler/write/borrow/statement.ts"
+import { classOfId, lockId, lockKey } from "#compiler/write/borrow/lock.ts"
+import { borrowQuery, type LockTerms } from "#compiler/write/borrow/statement.ts"
 import { groupBy } from "#compiler/write/defined.ts"
 
 /**
@@ -2375,17 +2375,27 @@ export const addRules = (
 			fields: member.fields
 		}))
 	/**
-	 * A lock kind's rank prefix (write/borrow/lock.ts rankPrefix), the judge's borrows' and their captures' (`logged`), of its
-	 * place in the installation's lock order
-	 * (InstallBuilder `order`, core/certificate.ts LockOrder), which holds every kind the judge borrows
-	 * (analysis/isolation/borrows.ts judgeLocks) and ranks each served write's flight locks before its judge's.
+	 * A lock kind's facts as the judge's borrows and their captures (`logged`) write them, literals: its class field
+	 * (write/borrow/lock.ts classPrefix) and its rank, its place in the installation's lock order (InstallBuilder
+	 * `order`, core/certificate.ts LockOrder), which holds every kind the judge borrows (analysis/isolation/borrows.ts
+	 * judgeLocks) and ranks each served write's flight locks before its judge's. A capture writes only the class field,
+	 * which no order moves.
 	 */
-	const rankOf = (lock: BorrowLock): Expr => {
-		const rank = b.order.findIndex((l) => lockName(l) === lockName(lock))
-		return rank < 0
+	const lockTerms: LockTerms = (lock, fact) => {
+		const facts = lockFacts(b.order, lock)
+		return facts === undefined
 			? defect(`the lock order holds no ${lockName(lock)}, a lock the judge borrows`)
-			: lit.int(rankPrefix(rank, b.order.length), types.bigint)
+			: lit.int(facts[fact], types.bigint)
 	}
+	/**
+	 * The rank of the logged lock id `id`, read off its class (write/borrow/lock.ts classOfId): the rank of each class
+	 * of the installation, by class from 1, a hole's past every rank, which no logged id is of.
+	 */
+	const loggedRank = (id: Expr): Expr => ({
+		kind: "subscript",
+		array: lit.text(`{${ranksByClass(b.order).join(",")}}`, arrayOf("bigint")),
+		index: binary("+", cast(classOfId(id), types.integer), lit.int(1, types.integer))
+	})
 	/** Phase A's blocks stratum by stratum, and phase B's, every rule's blocks in trigger-name order, each stratum and
 	 * the rules in parts of their own (`partsOf`), so every upkeep reads each stored relation below it, and every rule each
 	 * stored relation, as the transaction leaves it: a stored relation read by reference among them, whose upkeep at a
@@ -3728,7 +3738,7 @@ export const addRules = (
 	 * other's rows, left the stored relation there the union of two partial definitions, a join's row lost, a negation's
 	 * row kept and a count short (test/pg/isolation/upkeep).
 	 *
-	 * One statement, never one for each upkeep part: a transaction takes every lock of its judge at once, in id order, so
+	 * One statement, never one for each upkeep part: a transaction takes every lock of its judge at once, ordered by rank, then id, so
 	 * no two judges wait on each other in a cycle, which parts of two units run in turn would close where another
 	 * transaction's parts take the same units in the other order. Its text names no holder, so it is one statement however
 	 * many tables the installation judges: a capture computed each id, where it held its rows (`logged`). A row the
@@ -3776,11 +3786,12 @@ export const addRules = (
 							}
 						],
 						where: eq(col(rowAlias, "ctid"), col(walkedAlias, "c1")),
-						id: col(idAlias, "c1")
+						id: col(idAlias, "c1"),
+						rank: loggedRank(col(idAlias, "c1"))
 					}
 				}
 			],
-			rankOf,
+			lockTerms,
 			names
 		)
 		const columns = selectColumns(taken)
@@ -3946,7 +3957,7 @@ export const addRules = (
 								kind: "logged",
 								of: (alias) =>
 									lockId(
-										rankOf(j.lock),
+										lockTerms(j.lock, "prefix"),
 										j.lock.unit,
 										mapNonEmpty(j.fields, (field) => {
 											const f = defined(

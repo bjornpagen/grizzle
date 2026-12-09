@@ -32,6 +32,7 @@ import { chunkedTextOf, type Lines } from "#compiler/core/lines.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { indexOpclassText } from "#compiler/core/opclass.ts"
 import { type Comparator, compareStrings, mapInput } from "#compiler/core/order.ts"
+import type { CodeSlot } from "#compiler/core/slots.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations, MigrationPlan } from "#compiler/deploy/diff/plan.ts"
 import {
@@ -78,11 +79,10 @@ import type {
 } from "#compiler/deploy/snapshot/types.ts"
 import { type RecordedDigest, recordedDigest } from "#compiler/deploy/snapshot/types.ts"
 import type { LawChecks } from "#compiler/deploy/snapshot/violation.ts"
-import type { CodeSlot, RosterCodes } from "#compiler/ir/cells.ts"
+import type { RosterCodes } from "#compiler/ir/cells.ts"
 import { rosterCodebook } from "#compiler/ir/codes.ts"
-import { type Codebook, codecOf, type PreviousRoster } from "#compiler/ir/codes.ts"
+import { type Codebook, codecOf, type History, type PreviousRoster } from "#compiler/ir/codes.ts"
 import { keyFieldNames, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
-import type { Spellings } from "#compiler/ir/pattern.ts"
 import type { LibraryFn } from "#compiler/ir/physical.ts"
 import type {
 	InstallationManifest,
@@ -363,7 +363,7 @@ const theoryOf = (installation: Installation, checks: LawChecks): SnapshotTheory
 	const spellings = Object.fromEntries(
 		[...installation.names.spellings.table].toSorted(([a], [b]) => compareStrings(a, b))
 	)
-	return { relations, laws, spellings }
+	return { relations, laws, spellings, locks: installation.borrows.order.classes }
 }
 
 /**
@@ -377,9 +377,14 @@ export const codebookOf = (snapshot: Pick<InstallationState, "theory">): Codeboo
 		)
 	)
 
-/** The spellings a snapshot records (ir/pattern.ts Spellings), which a draft from it installs their languages by. */
-export const spellingsOf = (snapshot: Pick<InstallationState, "theory">): Spellings =>
-	new Map(Object.entries(snapshot.theory.spellings))
+/**
+ * The history a snapshot records beside its rosters' codes (ir/codes.ts History): its spellings, which a draft from it
+ * installs their languages by, and its lock classes, which a draft from it numbers the lock kinds it borrows again by.
+ */
+export const historyOf = (snapshot: Pick<InstallationState, "theory">): History => ({
+	spellings: new Map(Object.entries(snapshot.theory.spellings)),
+	locks: snapshot.theory.locks
+})
 
 /** The columns a migration adds to each table, by its name: each column a subcommand of its plan's alterations and ALTER
  * TABLEs adds (sql/ast.ts addedColumn), whatever value it adds it under, and each column of a CREATE TABLE. A
@@ -1302,7 +1307,8 @@ const theoryForm = (
 ): FormRecord<SnapshotTheory, never> => ({
 	relations: valuesForm(t.relations, relation),
 	laws: valuesForm(t.laws, lawForm),
-	spellings: t.spellings
+	spellings: t.spellings,
+	locks: codesForm(t.locks)
 })
 
 /** Each roster's codes, by its declared name, as snapshot.json writes them. */
@@ -1799,7 +1805,10 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): FormRecord<Snapsho
 		)
 	},
 	borrows: {
-		order: d.borrows.order.map((l): BorrowLock => ({ ...l })),
+		order: {
+			ranked: d.borrows.order.ranked.map((l): BorrowLock => ({ ...l })),
+			classes: codesForm(d.borrows.order.classes)
+		},
 		writes: d.borrows.writes.map((w) => ({
 			relation: w.relation,
 			privileges: [...w.privileges],

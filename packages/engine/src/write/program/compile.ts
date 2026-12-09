@@ -7,6 +7,7 @@ import {
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
 	type BorrowInstallation,
+	lockClasses,
 	lockOrder,
 	memberBorrows
 } from "#compiler/analysis/isolation/borrows.ts"
@@ -14,7 +15,13 @@ import type { MemberFacts } from "#compiler/analysis/isolation/facts.ts"
 import { propsUnder, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
-import type { Borrow, BorrowFault, GroupRead, SweepFacts } from "#compiler/core/certificate.ts"
+import type {
+	Borrow,
+	BorrowFault,
+	GroupRead,
+	LockOrder,
+	SweepFacts
+} from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { grizzleFieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
@@ -24,7 +31,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import { type Certificate, localCertificate } from "#compiler/ir/certificate.ts"
 import type { ClockBinding, ClockSource } from "#compiler/ir/clock.ts"
-import type { Codebook } from "#compiler/ir/codes.ts"
+import { type Codebook, noHistory } from "#compiler/ir/codes.ts"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import type { ChangeSetDesc } from "#compiler/ir/desc.ts"
 import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
@@ -327,10 +334,11 @@ export interface CompiledWrite extends ProgramArtifacts<WriteParamSlot> {
 	/** What its flight was proved by (LockProof). */
 	readonly locks: LockProof
 	/**
-	 * The rank of each lock kind its borrow statements take (lower/conservative/types.ts LockRank): where it compiles,
-	 * each kind's place in the order its own borrows need (analysis/isolation/borrows.ts lockOrder over this write alone),
-	 * so a write compiled in process and run as it is ranks every kind it takes; each kind's place in the installation's
-	 * lock order once certification orders them (write/borrow/plan.ts lockRanks).
+	 * The facts of each lock kind its borrow statements take (lower/conservative/types.ts LockRank): where it compiles,
+	 * each kind's place in the order its own borrows need (analysis/isolation/borrows.ts lockOrder over this write alone)
+	 * and its class among them drafted from no history (lockClasses), so a write compiled in process and run as it is
+	 * ranks every kind it takes; each kind's place and class in the installation's lock order once certification orders
+	 * them (write/borrow/plan.ts lockRanks).
 	 */
 	readonly ranks: ReadonlyArray<LockRank>
 	/** What its flight sends last, before COMMIT (runtime/write/flight.ts WriteImmediate, `immediateOf`). */
@@ -2287,9 +2295,13 @@ const compileAt = (write: PreparedWrite, locks: LockPlan): CompiledWrite => {
 			"a write's own borrows order its locks with no cycle: the borrow rules refused one"
 		)
 	}
+	const own: LockOrder = {
+		ranked: ownOrder.value,
+		classes: unwrap(lockClasses(noHistory.locks, ownOrder.value))
+	}
 	const program: CompiledWrite = {
 		locks: proof,
-		ranks: unwrap(lockRanks(proof.borrows, ownOrder.value)),
+		ranks: unwrap(lockRanks(proof.borrows, own)),
 		immediate: immediateOf(frontend, options.names),
 		kind: "write",
 		context: "transaction",

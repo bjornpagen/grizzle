@@ -22,7 +22,7 @@ import type {
 	MemberParamSlot,
 	PageParamSlot,
 	PageStatementSlot,
-	RankParamSlot,
+	LockParamSlot,
 	ServedSlot,
 	SlotColumn,
 	WriteParamSlot
@@ -94,31 +94,31 @@ const pageSlotOf = (slot: PageParamSlot): Extract<ParamSlot, { readonly kind: "p
 })
 
 /**
- * What fills a lock kind's rank placeholder: the rank prefix `ranks` gives its kind (write/borrow/lock.ts rankPrefix),
- * written once as an int8's text.
- * Certification ranks every kind a write borrows, so a kind it does not rank is a defect.
+ * What fills a lock kind's placeholder: the fact it reads of the kind (lower/conservative/types.ts LockFact), as
+ * `ranks` gives it, written once as an int8's text. Certification ranks every kind a write borrows, so a kind it does
+ * not rank is a defect.
  */
-const rankSlotOf = (
-	slot: RankParamSlot,
+const lockSlotOf = (
+	slot: LockParamSlot,
 	ranks: ReadonlyArray<LockRank>
-): Extract<WriteSlot, { readonly kind: "rank" }> => {
+): Extract<WriteSlot, { readonly kind: "lock" }> => {
 	const lock = slot.lock
 	const ranked = defined(
 		ranks.find((r) => sameLock(r.lock, lock)),
-		"the rank of every lock kind a write borrows"
+		"the facts of every lock kind a write borrows"
 	)
-	return { kind: "rank", text: int8Param(ranked.prefix) }
+	return { kind: "lock", text: int8Param(ranked[slot.fact]) }
 }
 
-/** What fills a write statement's placeholder under the installation's codes and the write's lock ranks: a declared
+/** What fills a write statement's placeholder under the installation's codes and the write's lock facts: a declared
  * parameter's or a member slot's, with its encoder, a column of a stratum's nested rows, which the binding encodes, the
- * admission's, the declared parameter's it admits, or a lock kind's rank. */
+ * admission's, the declared parameter's it admits, or a lock kind's fact. */
 export const writeSlotOf =
 	(codes: Codebook, ranks: ReadonlyArray<LockRank>) =>
 	(slot: ServedSlot<WriteParamSlot>): WriteSlot => {
 		switch (slot.kind) {
-			case "rank":
-				return rankSlotOf(slot, ranks)
+			case "lock":
+				return lockSlotOf(slot, ranks)
 			case "member":
 				return memberSlotOf(slot, codes)
 			case "nestedRows":

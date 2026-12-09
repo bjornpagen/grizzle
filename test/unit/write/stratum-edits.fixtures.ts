@@ -255,7 +255,7 @@ const readsOf = (program: CompiledWrite): ReadonlyArray<Read> =>
 				case "scalar":
 				case "relation":
 				case "admission":
-				case "rank":
+				case "lock":
 					return []
 				case "member":
 					return [

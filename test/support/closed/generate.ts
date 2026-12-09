@@ -39,9 +39,9 @@ import { element, type Gen, int, type Size, subset } from "@bjornpagen/testing/g
 import { type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import { type DeclaredName, nameFaultText, parseDeclaredName } from "#compiler/core/identity.ts"
-import type { CodeSlot, RosterCodes } from "#compiler/ir/cells.ts"
-import { type Codebook, rosterCodec, type RosterCodec } from "#compiler/ir/codes.ts"
-import { noSpellings } from "#compiler/ir/pattern.ts"
+import type { CodeSlot } from "#compiler/core/slots.ts"
+import type { RosterCodes } from "#compiler/ir/cells.ts"
+import { type Codebook, rosterCodec, type RosterCodec, noHistory } from "#compiler/ir/codes.ts"
 
 /** How a handle is spelled: a plain word, or a spelling an array literal, an identifier or a byte bound must keep. */
 const SPELLINGS = ["plain", "awkward"] as const
@@ -176,7 +176,7 @@ export const codecFor = (state: RosterState): RosterCodec =>
 /** The codebook of several rosters' codes, by roster name. */
 export const codebookOfStates = (states: ReadonlyArray<RosterState>): Codebook => ({
 	rosters: new Map(Arr.map(states, (state) => [state.closed, codecFor(state)] as const)),
-	spellings: noSpellings
+	...noHistory
 })
 
 /** Every name the slots have held, live or removed: a new name is none of them. */

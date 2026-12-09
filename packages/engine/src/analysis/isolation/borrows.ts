@@ -162,6 +162,7 @@ import type {
 	KeySource,
 	KeyTuples,
 	KeyValue,
+	LockClasses,
 	LockOrder,
 	LookupSite,
 	BorrowsAt,
@@ -172,11 +173,19 @@ import type {
 	SweepFacts,
 	WrittenBy
 } from "#compiler/core/certificate.ts"
-import { arbitrating, sameLock, siteTuples } from "#compiler/core/certificate.ts"
-import { CompileError } from "#compiler/core/errors.ts"
+import {
+	arbitrating,
+	classBits,
+	classPrefix,
+	type LockFact,
+	sameLock,
+	siteTuples
+} from "#compiler/core/certificate.ts"
+import { CompileError, unsupported } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
+import { rosterCodes } from "#compiler/ir/cells.ts"
 import type { StatedStatement } from "#compiler/schema/own.ts"
 
 /**
@@ -3147,7 +3156,7 @@ export const lockName = (lock: BorrowLock): string => {
 }
 
 /** The edges one member's borrows need (OrderEdge): each flight lock before each judge lock. Its flight's locks are
- * taken in one statement in id order, so none is ordered before another (core/certificate.ts LockOrder). */
+ * taken in one statement, ordered by rank, then id, so none is ordered before another (core/certificate.ts LockOrder). */
 const edgesOf = (by: MemberAt, borrows: ReadonlyArray<Borrow>): ReadonlyArray<OrderEdge> =>
 	borrows.flatMap((first) =>
 		first.at === "flight"
@@ -3158,7 +3167,7 @@ const edgesOf = (by: MemberAt, borrows: ReadonlyArray<Borrow>): ReadonlyArray<Or
 	)
 
 /**
- * The order every call takes its locks in (core/certificate.ts LockOrder), over every change member's borrows and the
+ * The order every call takes its locks in (core/certificate.ts LockOrder `ranked`), over every change member's borrows and the
  * lock kinds `kinds` the judge borrows, which no edge of its own constrains: each lock any of them borrows, in a
  * topological order of the edges their borrows need (OrderEdge), the least lock by name (lockName) first wherever
  * several may come next, so the order is the least such by name;
@@ -3169,7 +3178,7 @@ const edgesOf = (by: MemberAt, borrows: ReadonlyArray<Borrow>): ReadonlyArray<Or
 export const lockOrder = (
 	members: ReadonlyArray<BorrowsAt>,
 	kinds: ReadonlyArray<BorrowLock>
-): Result.Result<LockOrder, NonEmptyReadonlyArray<OrderEdge>> => {
+): Result.Result<ReadonlyArray<BorrowLock>, NonEmptyReadonlyArray<OrderEdge>> => {
 	const locks = new Map<string, BorrowLock>(kinds.map((k) => [lockName(k), k] as const))
 	const edges = new Map<string, OrderEdge>()
 	for (const { at, borrows } of members) {
@@ -4082,6 +4091,75 @@ const judgeLocks = (
 		.map((unit): BorrowLock => ({ kind: "unit", unit }))
 
 /**
+ * The classes of the lock kinds `ranked`, in their order's rank order (core/certificate.ts LockOrder `ranked`), drafted
+ * from `history`, the previous installation's (LockClasses): each kind `history` numbers keeps its class, each other
+ * takes the next class past every class minted before, in rank order, and a class no kind of `ranked` keeps is a hole,
+ * as an unordered roster's codes are drafted (ir/cells.ts rosterCodes). So a kept kind's class depends on no other kind
+ * and on no order, and a fresh installation's classes are its ranks, the numbers an installation named its ids by
+ * before classes were recorded (core/crossing.ts classesFromRanks); or, where the history would pass the classes a lock
+ * id holds (write/borrow/lock.ts classBits), its refusal.
+ */
+export const lockClasses = (
+	history: LockClasses,
+	ranked: ReadonlyArray<BorrowLock>
+): Result.Result<LockClasses, CompileError> => {
+	const drafted = rosterCodes(history, new Map(), {
+		order: "unordered",
+		handles: ranked.map(lockName)
+	})
+	if (!drafted.ok) {
+		return defect("an unordered roster's codes hold any order of its handles")
+	}
+	return drafted.value.length <= 2 ** classBits
+		? Result.ok(drafted.value)
+		: Result.err(
+				unsupported(
+					SourceLoc("the installation's lock classes", []),
+					`its history has minted ${drafted.value.length} lock classes, past the ${2 ** classBits} a lock id's class field holds (write/borrow/lock.ts classBits): uninstall the installation and generate it again, which numbers only the kinds it borrows`
+				)
+			)
+}
+
+/**
+ * The class of `lock` among `classes` (core/certificate.ts LockClasses), or none where they number no such kind.
+ */
+const classOf = (classes: LockClasses, lock: BorrowLock): number | undefined => {
+	const name = lockName(lock)
+	const at = classes.findIndex((slot) => slot.kind === "live" && slot.handle === name)
+	return at < 0 ? undefined : at
+}
+
+/**
+ * The facts of `lock` under `order` (core/certificate.ts LockOrder), each as the int8 a statement reads of it
+ * (lower/conservative/types.ts LockFact): its class field (write/borrow/lock.ts classPrefix) and its rank; none where
+ * the order does not hold it.
+ */
+export const lockFacts = (
+	order: LockOrder,
+	lock: BorrowLock
+): { readonly [F in LockFact]: bigint } | undefined => {
+	const name = lockName(lock)
+	const rank = order.ranked.findIndex((l) => lockName(l) === name)
+	const lockClass = classOf(order.classes, lock)
+	return rank < 0 || lockClass === undefined
+		? undefined
+		: { prefix: classPrefix(lockClass), rank: BigInt(rank) }
+}
+
+/**
+ * Each class's rank under `order` (core/certificate.ts LockOrder), by class: a live class's kind's place in `ranked`,
+ * which holds every kind the classes number, and a hole's `ranked.length`, past every rank, which no lock is of.
+ */
+export const ranksByClass = (order: LockOrder): ReadonlyArray<number> => {
+	const rank = new Map(order.ranked.map((l, at) => [lockName(l), at] as const))
+	return order.classes.map((slot) =>
+		slot.kind === "live"
+			? defined(rank.get(slot.handle), "a rank of every kind the classes number")
+			: order.ranked.length
+	)
+}
+
+/**
  * The one order every call of an installation takes its locks in (core/certificate.ts LockOrder): over `members`, every
  * served write's borrows, each by its login, role and member, and the judge's kinds of the model's `upkeeps`
  * (judgeLocks), which no edge of the judge's own constrains (lockOrder); then every declared unit and every declared
@@ -4089,7 +4167,9 @@ const judgeLocks = (
  * derivedUnitRelations), it does not place yet, by name, after them: a kind no member borrows has no edge, so any place
  * keeps the order acyclic, and after the ordered kinds by name is one place, so a write compiled beside the served
  * ones, a test's ChangeSet or an ad-hoc one, borrows any declared unit, series or derived unit at a rank. Or the cycle its edges need
- * (LockOrderCycle). Certification ranks the served writes under it, and the installation its judge's locks.
+ * (LockOrderCycle). Every kind it ranks has its class, drafted from `history`, the previous installation's classes
+ * (lockClasses), which no rank reads. Certification ranks the served writes under it, and the installation its judge's
+ * locks.
  */
 export const installationOrder = (
 	model: {
@@ -4104,9 +4184,10 @@ export const installationOrder = (
 		}
 	},
 	members: ReadonlyArray<BorrowsAt>,
-	derived: ReadonlyArray<string>
+	derived: ReadonlyArray<string>,
+	history: LockClasses
 ): Result.Result<LockOrder, CompileError> =>
-	Result.map(
+	Result.flatMap(
 		Result.mapError(lockOrder(members, judgeLocks(model.theory.upkeeps)), (cycle) =>
 			CompileError.make({
 				_tag: "LockOrderCycle",
@@ -4114,7 +4195,7 @@ export const installationOrder = (
 				cycle
 			})
 		),
-		(order): LockOrder => {
+		(order): Result.Result<LockOrder, CompileError> => {
 			const placed = new Set(order.map(lockName))
 			const declared = [
 				...[...model.owned.units.keys()].map((unit): BorrowLock => ({ kind: "unit", unit })),
@@ -4122,11 +4203,12 @@ export const installationOrder = (
 					s.kind === "series" ? [{ kind: "series", relation: s.relation }] : []
 				)
 			]
-			return [
+			const ranked = [
 				...order,
 				...[...declared, ...derived.map((relation): BorrowLock => ({ kind: "rows", relation }))]
 					.filter((lock) => !placed.has(lockName(lock)))
 					.toSorted((a, b) => compareStrings(lockName(a), lockName(b)))
 			]
+			return Result.map(lockClasses(history, ranked), (classes) => ({ ranked, classes }))
 		}
 	)

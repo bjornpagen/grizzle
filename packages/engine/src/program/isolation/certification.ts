@@ -14,6 +14,7 @@ import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type {
 	Borrow,
 	BorrowsAt,
+	LockClasses,
 	LockOrder,
 	MemberAt,
 	RefusedMember
@@ -69,12 +70,14 @@ export const refusedMembers = (
  * The certification of `changes`, every login's roles with their change members compiled (program/workload/change.ts
  * servableChanges), by login then role, over the law model `laws`: every member, in login, role and member order, with
  * a site no borrow proves, each with every such site of it (Certification `refused`); the lock order of every member's
- * borrows and the judge's (installationOrder), and every served write ranked under it. An order that does not stand,
+ * borrows and the judge's (installationOrder), its classes drafted from `locks`, the installation's history
+ * (ir/codes.ts History `locks`), and every served write ranked under it. An order that does not stand,
  * or a write it does not rank, beside a refused member is the refused members' refusal (borrowRefused): an order over
  * a borrow its rules do not prove orders no served write.
  */
 export const certification = <S extends ParamSource>(
 	laws: LawModel,
+	locks: LockClasses,
 	changes: ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>
 ): Result.Result<Certification<S>, CompileError> => {
 	const entries = [...changes].flatMap(([login, roles]) =>
@@ -90,7 +93,7 @@ export const certification = <S extends ParamSource>(
 	const refused = refusedMembers(entries)
 	const members = entries.map(({ at, facts }): BorrowsAt => ({ at, borrows: facts.borrows }))
 	return Result.mapError(
-		Result.flatMap(installationOrder(laws, members, derivedUnitRelations(laws)), (order) =>
+		Result.flatMap(installationOrder(laws, members, derivedUnitRelations(laws), locks), (order) =>
 			catchRefusal((): Certification<S> => ({ ...certified(changes, members, order), refused }))
 		),
 		(error) => (isNonEmpty(refused) ? borrowRefused(refused, servedWrites) : error)

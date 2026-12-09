@@ -253,7 +253,8 @@ const borrowsOf = (
 		installationOrder(
 			model,
 			extensions.flatMap((e) => e.borrows.members),
-			derivedUnitRelations(model)
+			derivedUnitRelations(model),
+			names.codes.locks
 		)
 	),
 	writes: extensions.flatMap((e) => e.borrows.writes),

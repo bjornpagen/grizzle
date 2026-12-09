@@ -6,7 +6,7 @@ import type { Need } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration, type MigrationDraft } from "#compiler/deploy/render/generate.ts"
-import { rosterFates, spellingsOf, withAttnums } from "#compiler/deploy/snapshot/build.ts"
+import { rosterFates, historyOf, withAttnums } from "#compiler/deploy/snapshot/build.ts"
 import { installedState, emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noRenames } from "#compiler/ir/codes.ts"
@@ -119,7 +119,7 @@ const draft = (previous: PriorSnapshot, m: Model, declared: Declarations): Migra
 		),
 		noRenames,
 		rosters,
-		spellingsOf(installedState(previous))
+		historyOf(installedState(previous))
 	)
 	if (!codes.ok) {
 		return assert.fail("a schema with no roster drafts its codes")

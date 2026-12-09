@@ -1,6 +1,6 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { CompileError } from "#compiler/core/errors.ts"
+import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
 import { isList, isPlainRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 
@@ -37,11 +37,13 @@ export interface Crossing {
  * What a crossing reads and writes of a committed snapshot: its two files' members, their canonical tags revived, but
  * snapshot.json's `format` and `derived` and manifest.json's `seal` and `report`. Those are the files' and the
  * compile's: `grizzle generate` reads none of them of the snapshot it drafts from, and writes them again from its
- * compile, so no crossing restates them.
+ * compile, so no crossing restates them. A step may read the old compile's derived facts (`derived`), as recorded, where
+ * the history a new format records was a derived fact before it, never write them.
  */
 export interface CrossedRecord {
 	readonly snapshot: Readonly<Record<string, unknown>>
 	readonly manifest: Readonly<Record<string, unknown>>
+	readonly derived: Readonly<Record<string, unknown>>
 }
 
 /** `value` with every plain record `rewrite` takes rewritten, its members and items first: a step's one walk. */
@@ -66,7 +68,8 @@ const everyNode =
 	(record: CrossedRecord): Result.Result<CrossedRecord, CompileError> =>
 		Result.ok({
 			snapshot: trusted<CrossedRecord["snapshot"]>(rewritten(record.snapshot, rewrite)),
-			manifest: trusted<CrossedRecord["manifest"]>(rewritten(record.manifest, rewrite))
+			manifest: trusted<CrossedRecord["manifest"]>(rewritten(record.manifest, rewrite)),
+			derived: record.derived
 		})
 
 /** A crossing whose record is the same at both formats: the shape moved only in what it never reads (CrossedRecord), or
@@ -103,6 +106,57 @@ const offsetZeroIsBarrier = everyNode((node) => {
 	const { offset: _, ...query } = node
 	return { ...query, fence: "barrier" }
 })
+
+/** The member each lock kind names its unit or relation by (core/certificate.ts BorrowLock), by the kind. */
+const lockNamedBy: Readonly<Record<string, string>> = {
+	unit: "unit",
+	series: "relation",
+	rows: "relation"
+}
+
+/**
+ * A recorded lock kind's name (analysis/isolation/borrows.ts lockName, `<kind> <unit or relation>`), read by its kind
+ * (`lockNamedBy`), so a lock of one kind holding another's member is refused; none where it names no kind.
+ */
+const recordedLockName = (lock: unknown): string | undefined => {
+	if (!isPlainRecord(lock) || typeof lock["kind"] !== "string") {
+		return undefined
+	}
+	const member = lockNamedBy[lock["kind"]]
+	const named = member === undefined ? undefined : lock[member]
+	return typeof named === "string" ? `${lock["kind"]} ${named}` : undefined
+}
+
+/**
+ * The lock classes of an installation whose lock ids were named by their kinds' ranks (core/certificate.ts
+ * LockClasses): each kind's class its rank, its place in the order the old compile recorded (derived.borrows.order), as
+ * every format from 95f9bdfb's to this crossing's `from` wrote it, a list of BorrowLock records, since `derived` reaches
+ * every step as the oldest crossed format's own, never stepped; each kind by the name the compile numbers its class by
+ * (`recordedLockName`), so the next draft keeps every class, and the numbers the installation's ids held. A record
+ * whose order is no such list is refused: no snapshot of those formats records another.
+ */
+const classesFromRanks = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> => {
+	const borrows = record.derived["borrows"]
+	const order = isPlainRecord(borrows) ? borrows["order"] : undefined
+	const theory = record.manifest["theory"]
+	const refused = malformedArtifact(
+		"snapshot",
+		["derived", "borrows", "order"],
+		"the lock order of BorrowLock records a snapshot of its format records, beside manifest.json's theory"
+	)
+	if (!isList(order) || !isPlainRecord(theory)) {
+		return Result.err(refused)
+	}
+	const locks: Array<{ readonly kind: "live"; readonly handle: string }> = []
+	for (const lock of order) {
+		const handle = recordedLockName(lock)
+		if (handle === undefined) {
+			return Result.err(refused)
+		}
+		locks.push({ kind: "live", handle })
+	}
+	return Result.ok({ ...record, manifest: { ...record.manifest, theory: { ...theory, locks } } })
+}
 
 /**
  * meta.json's format, fixed: the one every installation holding data was drafted at, and this grizzle's, which
@@ -161,6 +215,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane R3-COMPUTE (pub-compute#7) added the compute functions netContains and netStrictlyContains, network >>= and >>: the record is unchanged",
 		step: unchanged
+	},
+	{
+		pin: "2de03caba9a43198b3bcb7bfdc730257a492b19f",
+		from: "14:0e068ab731aff1fdb924374c6a61406a7aa58ee94c6a9e8eb0a7cc73ea98012d",
+		to: "14:f61e9ce72c5cde9fafcaaef0e9a800c767325f31650a452ccfb33f448e8d1863",
+		change:
+			"lane B-LOCKID made a lock kind's class its identity, append-only and recorded in the theory (theory.locks, core/certificate.ts LockClasses), apart from its rank (derived.borrows.order.ranked): each kind's class is its rank in the order the old compile recorded, the number its ids held",
+		step: classesFromRanks
 	}
 ]
 

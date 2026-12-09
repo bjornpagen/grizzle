@@ -7,8 +7,7 @@ import { Array as Arr, Effect } from "effect"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
-import { draftCodebook, noPreviousRosters } from "#compiler/ir/codes.ts"
-import { noSpellings } from "#compiler/ir/pattern.ts"
+import { draftCodebook, noPreviousRosters, noHistory } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -46,7 +45,7 @@ const installationOf = (readers: number, grown: boolean): Installation => {
 		ownLogin(defined(loginDescOf(login(base, "desk", roles)), "a login built by login(...)"))
 	)
 	const owned = owning(base)
-	const codes = draftCodebook(noPreviousRosters, new Map(), rostersOf(owned), noSpellings)
+	const codes = draftCodebook(noPreviousRosters, new Map(), rostersOf(owned), noHistory)
 	assert.ok(codes.ok, "the schema's rosters draw their codes")
 	return succeeded(
 		compileInstallation(

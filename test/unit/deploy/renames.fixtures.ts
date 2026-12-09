@@ -6,6 +6,7 @@ import { Array as Arr, Formatter, Option, Record as Rec, Result, String as Str }
 import type { Misdeclaration, Named } from "#compiler/core/errors.ts"
 import { identifierOf, identity, loginIdentity } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import type { CodeSlot } from "#compiler/core/slots.ts"
 import {
 	alterationStatement,
 	type Declarations,
@@ -13,10 +14,9 @@ import {
 	type Step
 } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
-import { codebookOf, rosterFates, spellingsOf } from "#compiler/deploy/snapshot/build.ts"
+import { codebookOf, rosterFates, historyOf } from "#compiler/deploy/snapshot/build.ts"
 import { installedState, emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
-import type { CodeSlot } from "#compiler/ir/cells.ts"
 import { draftCodebook, reorderRefusal, type RosterRenames } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -596,7 +596,7 @@ export const draft = (
 		),
 		renames,
 		rosters,
-		spellingsOf(installedState(previous))
+		historyOf(installedState(previous))
 	)
 	if (!codes.ok) {
 		return Result.fail(reorderRefusal(codes.error))

@@ -124,9 +124,9 @@ const slotFill = (slot: WriteParamSlot | undefined): SlotFill => {
 			)
 		case "nestedRows":
 			return nestedFill(slot)
-		case "rank":
+		case "lock":
 			return defect(
-				"a lock rank, which only a borrow statement holds, among the statements whose facts are read"
+				"a lock fact, which only a borrow statement holds, among the statements whose facts are read"
 			)
 	}
 }

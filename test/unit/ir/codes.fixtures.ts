@@ -6,7 +6,7 @@ import { type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import { type DeclaredName, parseDeclaredName } from "#compiler/core/identity.ts"
-import type { CodeSlot } from "#compiler/ir/cells.ts"
+import type { CodeSlot } from "#compiler/core/slots.ts"
 import {
 	type Codebook,
 	codecOf,
@@ -19,9 +19,9 @@ import {
 	keptRosters,
 	noRenames,
 	reorderRefusal,
-	type RosterRenames
+	type RosterRenames,
+	noHistory
 } from "#compiler/ir/codes.ts"
-import { noSpellings } from "#compiler/ir/pattern.ts"
 import { Roster, type RosterOrder } from "#compiler/ir/scalar.ts"
 import { failed, succeeded, throwsDefect } from "#test/support/assert.ts"
 
@@ -246,12 +246,12 @@ export const replay = (history: ReadonlyArray<Command>, c: Case<Situation>) =>
 					r.closed === closed ? rosterOf(command.roster, declared) : r
 				)
 				if (rosterOrdersOf[command.roster] === "unordered") {
-					const held = succeeded(draftCodebook(keptRosters(book), noRenames, others, noSpellings))
+					const held = succeeded(draftCodebook(keptRosters(book), noRenames, others, noHistory))
 					agrees(held, models)
 					c.note("an unordered roster reordered")
 					continue
 				}
-				const refused = failed(draftCodebook(keptRosters(book), noRenames, others, noSpellings))
+				const refused = failed(draftCodebook(keptRosters(book), noRenames, others, noHistory))
 				assert.deepEqual(refused, { roster: closed, earlier, later })
 				const error = reorderRefusal(refused)
 				assert.equal(error.reason._tag, "UnsupportedOperation")
@@ -272,9 +272,9 @@ export const replay = (history: ReadonlyArray<Command>, c: Case<Situation>) =>
 					: noRenames
 			models[command.roster] = applied(model, command)
 			changed.add(command.roster)
-			book = succeeded(draftCodebook(keptRosters(book), renames, rosters(), noSpellings))
+			book = succeeded(draftCodebook(keptRosters(book), renames, rosters(), noHistory))
 			agrees(book, models)
-			const again = succeeded(draftCodebook(keptRosters(book), noRenames, rosters(), noSpellings))
+			const again = succeeded(draftCodebook(keptRosters(book), noRenames, rosters(), noHistory))
 			for (const roster of rosters()) {
 				assert.deepEqual(codecOf(again, roster).codes, codecOf(book, roster).codes, "idempotent")
 			}
@@ -310,7 +310,7 @@ export const replay = (history: ReadonlyArray<Command>, c: Case<Situation>) =>
 		}
 		const [kept, dropped] = rosters()
 		const without = succeeded(
-			draftCodebook(keptRosters(book), noRenames, [defined(kept)], noSpellings)
+			draftCodebook(keptRosters(book), noRenames, [defined(kept)], noHistory)
 		)
 		throwsDefect(() => codecOf(without, defined(dropped)), "a roster the draft lacks leaves")
 		throwsDefect(() => codeNames(emptyCodebook)(defined(kept).closed), "no roster in no codebook")

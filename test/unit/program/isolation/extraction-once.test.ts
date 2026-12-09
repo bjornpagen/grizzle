@@ -69,7 +69,11 @@ export const theCompileAndCertificationExtractEachCompiledWritesFactsOnce = prop
 						return {
 							roles: compiled,
 							certified: succeeded(
-								certification(login.artifacts.laws, new Map([["app", compiled]])),
+								certification(
+									login.artifacts.laws,
+									login.artifacts.names.codes.locks,
+									new Map([["app", compiled]])
+								),
 								"the login's certification"
 							)
 						}

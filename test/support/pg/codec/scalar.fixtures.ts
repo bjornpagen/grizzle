@@ -24,8 +24,7 @@ import { statedFieldName } from "#compiler/core/field-name.ts"
 import { int4Max, int4Min, int8Max, int8Min } from "#compiler/core/integers.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
-import { type Codebook, rosterCodec } from "#compiler/ir/codes.ts"
-import { noSpellings } from "#compiler/ir/pattern.ts"
+import { type Codebook, rosterCodec, noHistory } from "#compiler/ir/codes.ts"
 import { type Carrier, routable, type ScalarType } from "#compiler/ir/scalar.ts"
 import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
@@ -96,7 +95,7 @@ export const kindRosterCodes: Codebook = {
 				] as const
 		)
 	]),
-	spellings: noSpellings
+	...noHistory
 }
 const scalars = Object.freeze({
 	uuid: scalarOf({ kind: "uuid" }, {}),

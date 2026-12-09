@@ -921,7 +921,7 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 				return encodeDeclared(slot)
 			case "admission":
 				return encodeDeclared(slot.admits)
-			case "rank":
+			case "lock":
 				return Result.ok(slot.text)
 			case "member":
 				return slot.encode(rows.slot(slot.slot), slot.part)

@@ -16,11 +16,10 @@ import { containmentDependencies } from "#compiler/analysis/derived/drawn.ts"
 import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import { type DeclaredName, nameFaultText, parseDeclaredName } from "#compiler/core/identity.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
-import { type Codebook, rosterCodec } from "#compiler/ir/codes.ts"
+import { type Codebook, rosterCodec, noHistory } from "#compiler/ir/codes.ts"
 import { declaredNaming, type FieldDesc } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { ContainedDependency } from "#compiler/ir/keys.ts"
-import { noSpellings } from "#compiler/ir/pattern.ts"
 import type { Heading, KeySet } from "#compiler/ir/rel.ts"
 import { type ScalarType, sameScalarType, typeLabel } from "#compiler/ir/scalar.ts"
 import {
@@ -164,7 +163,7 @@ export const schemaCodes = (schema: Pick<GenSchema, "closed">): Codebook => ({
 			return [name, rosterCodec(name, c.codes)] as const
 		})
 	),
-	spellings: noSpellings
+	...noHistory
 })
 
 const columnIndex = (relation: GenRelation, name: FieldName): number => {

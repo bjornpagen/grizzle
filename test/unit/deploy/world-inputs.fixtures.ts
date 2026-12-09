@@ -7,8 +7,7 @@ import type { Slot } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
-import { draftCodebook, noPreviousRosters } from "#compiler/ir/codes.ts"
-import { noSpellings } from "#compiler/ir/pattern.ts"
+import { draftCodebook, noPreviousRosters, noHistory } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -57,7 +56,7 @@ const installationOf = (turn: Turn, keyed: boolean, step: bigint): Installation 
 		ownLogin(defined(loginDescOf(login(base, "desk", [reader])), "a login built by login(...)"))
 	)
 	const owned = owning(base)
-	const codes = draftCodebook(noPreviousRosters, new Map(), rostersOf(owned), noSpellings)
+	const codes = draftCodebook(noPreviousRosters, new Map(), rostersOf(owned), noHistory)
 	assert.ok(codes.ok, "the version's rosters draw their codes")
 	return succeeded(
 		compileInstallation(

@@ -266,6 +266,12 @@ export const aSnapshotOfAnotherFormatIsItsOwnFindingASealNamingNoFormatOrAHandEd
 		kept: [],
 		kills: [
 			{
+				file: "packages/engine/src/core/crossing.ts",
+				original: `\treturn typeof named === "string" ? \`\${lock["kind"]} \${named}\` : undefined`,
+				replacement: '\treturn typeof named === "string" ? named : undefined',
+				why: "The lock classes' crossing names each kind otherwise than the compile does: the first generate after it finds every recorded class dead and numbers every kind again past them, so the crossed draft is not the draft's own and every lock id moves a second time."
+			},
+			{
 				file: "packages/engine/src/core/formatted.ts",
 				original: "\treturn format === formatOf[file]",
 				replacement:

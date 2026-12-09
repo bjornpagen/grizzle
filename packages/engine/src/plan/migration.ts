@@ -90,7 +90,7 @@ export {
 	type PlannedDraft,
 	renderMigration
 } from "#compiler/deploy/render/generate.ts"
-export type { Spellings } from "#compiler/ir/pattern.ts"
+export type { History } from "#compiler/ir/codes.ts"
 export {
 	findMarkers,
 	isNoTransaction,

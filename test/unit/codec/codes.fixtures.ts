@@ -9,10 +9,9 @@ import { scalarReader } from "#compiler/codec/read.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import type { CodecFault } from "#compiler/core/errors.ts"
 import { parseDeclaredName } from "#compiler/core/identity.ts"
+import type { CodeSlot } from "#compiler/core/slots.ts"
 import type { ParamText } from "#compiler/core/wire.ts"
-import type { CodeSlot } from "#compiler/ir/cells.ts"
-import { type Codebook, rosterCodec } from "#compiler/ir/codes.ts"
-import { noSpellings } from "#compiler/ir/pattern.ts"
+import { type Codebook, rosterCodec, noHistory } from "#compiler/ir/codes.ts"
 import { Roster, type ScalarType } from "#compiler/ir/scalar.ts"
 import { capabilitiesOf } from "#compiler/scalar/registry.ts"
 import { compareValues } from "#compiler/scalar/values/identity.ts"
@@ -93,7 +92,7 @@ const installed = (live: number) => {
 	)
 	const book: Codebook = {
 		rosters: new Map([[closed, rosterCodec(closed, codes)]]),
-		spellings: noSpellings
+		...noHistory
 	}
 	/** A closed id of the roster holding `only`, or every handle for none. */
 	const codeOf = (only: NonEmptyReadonlyArray<string> | undefined): ScalarType => ({

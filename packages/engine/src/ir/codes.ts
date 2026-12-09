@@ -10,6 +10,7 @@
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import type { LockClasses } from "#compiler/core/certificate.ts"
 import { type CompileError, malformedArtifact, unsupported } from "#compiler/core/errors.ts"
 import { bitInputText, hexText, setBit, wholeByteBits, zeroDigits } from "#compiler/core/hex.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
@@ -65,21 +66,34 @@ export interface RosterCodec extends HandleOrder {
 }
 
 /**
- * The codes of every roster an installation holds, by declared name: what an installation records, what a draft
- * makes from the previous installation's, and what every compilation of the schema's artifacts reads.
+ * What an installation's history holds beside its rosters' codes, which no schema alone determines either: the spelling
+ * it holds of each pattern language (ir/pattern.ts Spellings), a draft's its previous installation's, which a language
+ * it installs again keeps, so each language a fresh installation installs takes its first spelling (installedSpellings);
+ * and its lock classes (core/certificate.ts LockClasses), a draft's its previous installation's, which every kind it
+ * borrows again keeps and a new kind appends to (analysis/isolation/borrows.ts lockClasses).
  */
-export interface Codebook {
-	readonly rosters: ReadonlyMap<HeldName, RosterCodec>
-	/**
-	 * The spelling the installation's history holds of each pattern language (ir/pattern.ts Spellings): a draft's, its
-	 * previous installation's, which a language it installs again keeps; a fresh installation's and a layer's, none,
-	 * so each language takes its first spelling (installedSpellings).
-	 */
+export interface History {
 	readonly spellings: Spellings
+	readonly locks: LockClasses
+}
+
+/** The history of no installation: no spelling and no lock class. */
+export const noHistory: History = Object.freeze({
+	spellings: noSpellings,
+	locks: Object.freeze([])
+})
+
+/**
+ * The codes of every roster an installation holds, by declared name, and the rest of its history (History): what an
+ * installation records, what a draft makes from the previous installation's, and what every compilation of the
+ * schema's artifacts reads.
+ */
+export interface Codebook extends History {
+	readonly rosters: ReadonlyMap<HeldName, RosterCodec>
 }
 
 /** The codebook of no roster: an installation that holds none. */
-export const emptyCodebook: Codebook = Object.freeze({ rosters: new Map(), spellings: noSpellings })
+export const emptyCodebook: Codebook = Object.freeze({ rosters: new Map(), ...noHistory })
 
 /** A declaration that puts a roster's handles out of their codes' order, refused before anything is drafted. */
 export interface RosterReordered extends Reordered {
@@ -139,13 +153,14 @@ export const keptRosters = (book: Codebook): ReadonlyArray<PreviousRoster> =>
  * The codebook for `rosters` drafted from `previous`: each roster's codes by rosterCodes, from the codes of the one
  * previous roster that continues as it and the renames declared for it alone; a roster no previous roster continues as
  * is new to the installation and numbers its handles from 0, in its order; a previous roster that ends leaves with its
- * codes. The first ordered roster declared out of its codes' order is refused; an unordered roster never is.
+ * codes; the rest of the codebook is `history`, the previous installation's. The first ordered roster declared out of
+ * its codes' order is refused; an unordered roster never is.
  */
 export const draftCodebook = (
 	previous: ReadonlyArray<PreviousRoster>,
 	renames: RosterRenames,
 	rosters: ReadonlyArray<Roster>,
-	spellings: Spellings
+	history: History
 ): Result.Result<Codebook, RosterReordered> => {
 	const continued = new Map(
 		previous.flatMap(({ codec, fate }) =>
@@ -161,7 +176,7 @@ export const draftCodebook = (
 		}
 		drafted.set(roster.closed, rosterCodec(roster.closed, codes.value))
 	}
-	return Result.ok(Object.freeze({ rosters: drafted, spellings }))
+	return Result.ok(Object.freeze({ rosters: drafted, ...history }))
 }
 
 /**
@@ -169,7 +184,7 @@ export const draftCodebook = (
  * (ir/scalar.ts Roster). A draft from no codes mints each handle's code in that order, so it never refuses.
  */
 export const firstCodebook = (rosters: ReadonlyArray<Roster>): Codebook => {
-	const drafted = draftCodebook(noPreviousRosters, noRenames, rosters, noSpellings)
+	const drafted = draftCodebook(noPreviousRosters, noRenames, rosters, noHistory)
 	if (!drafted.ok) {
 		defect("a roster drafted from no codes numbers its handles in declared order")
 	}
@@ -320,7 +335,7 @@ export const rosterCodebook = (rosters: Iterable<readonly [HeldName, RosterCodes
 	for (const [name, codes] of rosters) {
 		book.set(name, rosterCodec(name, codes))
 	}
-	return book.size === 0 ? emptyCodebook : Object.freeze({ rosters: book, spellings: noSpellings })
+	return book.size === 0 ? emptyCodebook : Object.freeze({ rosters: book, ...noHistory })
 }
 
 /**

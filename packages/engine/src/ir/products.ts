@@ -361,7 +361,7 @@ export type ParamSlot =
 			readonly part: number
 	  }
 	| { readonly kind: "admission"; readonly admits: DeclaredSlot }
-	| { readonly kind: "rank"; readonly text: ParamText }
+	| { readonly kind: "lock"; readonly text: ParamText }
 	| { readonly kind: "page"; readonly fill: PageFill }
 
 /** A declared parameter's placeholder with its encoder: a scalar's text codec, or a relation's array encoder. */

@@ -1359,13 +1359,16 @@ export const Assignments = g.schema(
   COMMIT and a series' alike. Nothing is stored for it: the lock adds no table, column or migration step, and two keys
   whose ids collide only share a lock, a coarser one, never a wrong one. A unit whose relations hold a clock holds one
   table, its clocks' head, one row a key, which the writes that already hold the key stamp from
-  ([Instants](reads-and-writes.md#instants)). The id's top byte is the unit's rank, its place in the one order generate gives every unit
-  and series, and the 56 bits below it the first of the SHA-256 of the
-  unit's name and the key's values, each written after its length, so no two lists of them spell one text, and each
-  value as its type's equality reads it: 1.0 and 1.00 are one key, as -0 and 0 are. Every schema installs one function
-  that takes them, `__borrow`, which every role executes: handed a call's locks in the order of their ids, each with
-  its mode, it takes them in that order, so a call that waits holds only locks below the one it waits for, and no two
-  calls ever wait on each other in a cycle.
+  ([Instants](reads-and-writes.md#instants)). The id's top 16 bits are the unit's class, a number the installation
+  gives each unit, series and derived unit once and keeps across every migration, a dropped one's never reused, as a
+  table's attribute numbers are, and the 48 bits below it the first of the SHA-256 of the unit's name and the key's
+  values, each written after its length, so no two lists of them spell one text, and each value as its type's equality
+  reads it: 1.0 and 1.00 are one key, as -0 and 0 are. So adding a writer, a unit or a relation moves no lock id an
+  installed function computes, and the migration that adds it rewrites only what it changes. Every schema installs one
+  function that takes them, `__borrow`, which every role executes: handed a call's locks ordered by their units' ranks,
+  each unit's place in the one order generate gives every unit and series, then by id, each with its mode, it takes
+  them in that order, so a call that waits holds only locks before the one it waits for, and no two calls ever wait on
+  each other in a cycle. The order is a fact of its own: a class names a unit and orders nothing.
 - **Every other relation sits in its derived unit.** A relation no declared unit holds is closed, since `mutable`
   needs a unit, so no call changes or deletes its rows, and its derived unit, keyed by its primary key of scalars, is
   locked only as a referenced row's place. A count, an absence or any read of a relation's rows at a group, the rows
@@ -1373,7 +1376,7 @@ export const Assignments = g.schema(
   derived unit, at the referenced key, shared. Every write of the relation's rows a served member makes then borrows that
   place exclusively, at the group of each row it makes, so a count of the seats of a team and an insert of a seat there
   never run at once, whichever member inserts it. A derived unit's key is locked as a declared unit's is, an advisory
-  lock of its own rank. The judge's borrows at COMMIT are declared units alone: every holder of a stored relation sits
+  lock of its own class and rank. The judge's borrows at COMMIT are declared units alone: every holder of a stored relation sits
   in that relation's declared unit.
 
 #### The series

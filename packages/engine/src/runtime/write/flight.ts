@@ -157,7 +157,7 @@ export const sharedWhole = (slot: WriteSlot): boolean => {
 	switch (slot.kind) {
 		case "scalar":
 		case "admission":
-		case "rank":
+		case "lock":
 			return true
 		case "relation":
 		case "member":

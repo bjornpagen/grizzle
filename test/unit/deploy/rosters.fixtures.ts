@@ -21,6 +21,7 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { constantDigest } from "#compiler/core/fingerprint.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
+import type { CodeSlot } from "#compiler/core/slots.ts"
 import {
 	type Action,
 	type CommentSlot,
@@ -33,7 +34,7 @@ import { type MigrationDraft, draftMigration } from "#compiler/deploy/render/gen
 import {
 	codebookOf,
 	rosterFates,
-	spellingsOf,
+	historyOf,
 	writeSnapshot
 } from "#compiler/deploy/snapshot/build.ts"
 import { installed } from "#compiler/deploy/snapshot/objects.ts"
@@ -43,7 +44,7 @@ import type {
 	PriorSnapshot,
 	InstallationState
 } from "#compiler/deploy/snapshot/types.ts"
-import type { CodeSlot, RosterCodes } from "#compiler/ir/cells.ts"
+import type { RosterCodes } from "#compiler/ir/cells.ts"
 import { draftCodebook, firstCodebook, noRenames, reorderRefusal } from "#compiler/ir/codes.ts"
 import type { LiteralDesc } from "#compiler/ir/desc.ts"
 import { theoryViolations } from "#compiler/laws/model/violations.ts"
@@ -712,7 +713,7 @@ const drafting = (
 		),
 		noRenames,
 		rosters,
-		spellingsOf(installedState(previous))
+		historyOf(installedState(previous))
 	)
 	if (!codes.ok) {
 		return Result.fail(reorderRefusal(codes.error))

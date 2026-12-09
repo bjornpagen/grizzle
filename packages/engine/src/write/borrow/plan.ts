@@ -4,8 +4,8 @@
  * its admission and before every other statement, and the guard after it (statement.ts buildGuard) where a site reads a
  * row held under a lock, each lowered from its sites' bindings and lookups alone, never from a statement of the member's.
  *
- * Every lock the write borrows in flight goes in the one borrow statement, which takes them in the order of their ids,
- * each kind's rank first (core/certificate.ts LockOrder), so no two calls wait on each other in a cycle. It reads every
+ * Every lock the write borrows in flight goes in the one borrow statement, which takes them ordered by their kinds'
+ * ranks, then their ids (core/certificate.ts LockOrder), so no two calls wait on each other in a cycle. It reads every
  * key at its own snapshot, taken before any of its locks, so a site that reads a row held under a kind (KeySite `held`,
  * and every site whose found keys read one, FoundKey) may read there a row another call moves before this one holds the
  * kind: such a site is guarded. The borrow statement then records the locks it took, and its guard, the flight's next
@@ -53,7 +53,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { lockName } from "#compiler/analysis/isolation/borrows.ts"
+import { lockFacts, lockName } from "#compiler/analysis/isolation/borrows.ts"
 import { refuseWith } from "#compiler/core/canonical.ts"
 import {
 	type Borrow,
@@ -97,7 +97,7 @@ import {
 	target
 } from "#compiler/sql/build.ts"
 import { internal, namedQuery } from "#compiler/sql/naming.ts"
-import { lockKey, rankPrefix } from "#compiler/write/borrow/lock.ts"
+import { lockKey } from "#compiler/write/borrow/lock.ts"
 import {
 	type BorrowArm,
 	type BorrowKeys,
@@ -685,9 +685,10 @@ const guardArms = (
 }
 
 /**
- * The rank of every lock kind `borrows` takes in flight (lower/conservative/types.ts LockRank), each once: its place in
- * the installation's lock order `order` (core/certificate.ts LockOrder), which the write's rank placeholders bind
- * (runtime/lower/slots.ts); or, where `order` ranks a kind not at all, that kind's refusal (UnrankedLock). Certification
+ * The facts of every lock kind `borrows` takes in flight (lower/conservative/types.ts LockRank), each once: its class
+ * field, of its class among the installation's lock classes, and its rank, its place in the installation's lock order
+ * `order` (core/certificate.ts LockOrder), which the write's lock placeholders bind (runtime/lower/slots.ts); or, where
+ * `order` ranks a kind not at all, that kind's refusal (UnrankedLock). Certification
  * ranks every write it serves under the order of every served write's borrows, which ranks each of them; a test's write
  * compiled beside them may borrow what it does not.
  */
@@ -700,8 +701,8 @@ export const lockRanks = (
 		if (b.at !== "flight") {
 			continue
 		}
-		const rank = order.findIndex((l) => lockName(l) === lockName(b.lock))
-		if (rank < 0) {
+		const facts = lockFacts(order, b.lock)
+		if (facts === undefined) {
 			return Result.err(
 				CompileError.make({
 					_tag: "UnrankedLock",
@@ -710,10 +711,7 @@ export const lockRanks = (
 				})
 			)
 		}
-		ranks.getOrInsert(
-			lockName(b.lock),
-			Object.freeze({ lock: b.lock, prefix: rankPrefix(rank, order.length) })
-		)
+		ranks.getOrInsert(lockName(b.lock), Object.freeze({ lock: b.lock, ...facts }))
 	}
 	return Result.ok(Object.freeze([...ranks.values()]))
 }

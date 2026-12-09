@@ -4,6 +4,7 @@ import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { nominal } from "#compiler/core/brand.ts"
 import { type EncodeOptions, unwrap } from "#compiler/core/canonical.ts"
 import type { UncheckedDelta, UnitLocalityCondition } from "#compiler/core/causes.ts"
+import type { LockClasses } from "#compiler/core/certificate.ts"
 import { type DigestDomain, digest } from "#compiler/core/fingerprint.ts"
 import type {
 	ColumnIdent,
@@ -186,6 +187,11 @@ export interface SnapshotTheory {
 	 * Spellings): its history, which the next draft installs each of those languages by again, as a roster's codes are.
 	 */
 	readonly spellings: Readonly<Record<string, string>>
+	/**
+	 * The installation's lock classes (core/certificate.ts LockClasses): its history, which the next draft numbers every
+	 * lock kind it borrows again by, as a roster's codes are.
+	 */
+	readonly locks: LockClasses
 }
 
 /**

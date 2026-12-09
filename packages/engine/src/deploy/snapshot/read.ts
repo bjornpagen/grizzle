@@ -70,7 +70,7 @@ export const installedState = (prior: PriorSnapshot): InstallationState => {
 			return {
 				fingerprint: prior.fingerprint,
 				levels: [],
-				theory: { relations: {}, laws: {}, spellings: {} },
+				theory: { relations: {}, laws: {}, spellings: {}, locks: [] },
 				manifest: { objects: [], roleDefaults: [], publicRevokes: [], comments: [] },
 				constraintToLaw: { tables: {}, domains: {} },
 				logins: {},
@@ -271,15 +271,18 @@ export const crossSnapshot = (files: SnapshotFiles): Result.Result<DraftedFrom, 
 				if (!isPlainRecord(runtime) || !isPlainRecord(migration)) {
 					return Result.err(unsealed())
 				}
+				const { format: _format, derived, ...snapshot } = runtime
+				if (!isPlainRecord(derived)) {
+					return Result.err(unsealed())
+				}
 				const { seal, ...manifest } = migration
 				return Result.flatMap(sealAt(from, runtime, manifest), (computed) => {
 					if (computed !== seal) {
 						return Result.err(unsealed())
 					}
-					const { format: _format, derived: _derived, ...snapshot } = runtime
 					const { report: _report, ...members } = manifest
 					return Result.map(
-						crossed(crossing.chain, { snapshot, manifest: members }),
+						crossed(crossing.chain, { snapshot, manifest: members, derived }),
 						(record: CrossedRecord): DraftedFrom => ({
 							kind: "crossed",
 							snapshot: installedOf(

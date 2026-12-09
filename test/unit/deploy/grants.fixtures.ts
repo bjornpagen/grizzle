@@ -8,8 +8,7 @@ import { alterationStatement, type Declarations } from "#compiler/deploy/diff/pl
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
-import { draftCodebook, noPreviousRosters } from "#compiler/ir/codes.ts"
-import { noSpellings } from "#compiler/ir/pattern.ts"
+import { draftCodebook, noPreviousRosters, noHistory } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -182,7 +181,7 @@ const built = (
 const installationOf = (v: Version): Installation => {
 	const { base, logins } = built(v)
 	const owned = owning(base)
-	const codes = draftCodebook(noPreviousRosters, new Map(), rostersOf(owned), noSpellings)
+	const codes = draftCodebook(noPreviousRosters, new Map(), rostersOf(owned), noHistory)
 	assert.ok(codes.ok, "the version's rosters draw their codes")
 	return succeeded(
 		compileInstallation(

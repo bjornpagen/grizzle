@@ -25,10 +25,10 @@ import {
 	parseDeclaredName
 } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import type { CodeSlot } from "#compiler/core/slots.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import type { Declarations, Rename } from "#compiler/deploy/diff/plan.ts"
-import type { CodeSlot } from "#compiler/ir/cells.ts"
-import { type Codebook, rosterCodec } from "#compiler/ir/codes.ts"
+import { type Codebook, rosterCodec, noHistory } from "#compiler/ir/codes.ts"
 import {
 	admitLoginRoles,
 	declaredNaming,
@@ -77,7 +77,6 @@ import {
 	scalarOfSpec
 } from "#test/support/oracle/gen/domain.ts"
 
-import { noSpellings } from "#compiler/ir/pattern.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import {
 	type FactsSketch,
@@ -3120,7 +3119,7 @@ const versionCodes = (v: GenVersion): Codebook => ({
 			(c) => [parsedName(c.name), rosterCodec(parsedName(c.name), c.codes)] as const
 		)
 	),
-	spellings: noSpellings
+	...noHistory
 })
 
 /**

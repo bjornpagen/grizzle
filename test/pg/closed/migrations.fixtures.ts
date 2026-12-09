@@ -35,7 +35,7 @@ import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
-import { codebookOf, rosterFates, spellingsOf } from "#compiler/deploy/snapshot/build.ts"
+import { codebookOf, rosterFates, historyOf } from "#compiler/deploy/snapshot/build.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noRenames } from "#compiler/ir/codes.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
@@ -921,7 +921,7 @@ const reordering = (sys: System, p: Params["reorder"], before: Model) =>
 			),
 			noRenames,
 			rosters,
-			spellingsOf(sys.snapshot)
+			historyOf(sys.snapshot)
 		)
 		assert.ok(!drafted.ok, "a reordered roster drafts no codebook")
 		assert.deepEqual(

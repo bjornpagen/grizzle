@@ -68,7 +68,7 @@ const servedDeclared = (value: DeclaredValue): ServedSlot<DeclaredValue> => {
 const servedWriteSlot = (slot: WriteParamSlot): ServedSlot<WriteParamSlot> => {
 	switch (slot.kind) {
 		case "scalar":
-		case "rank":
+		case "lock":
 			return slot
 		case "relation":
 		case "member":

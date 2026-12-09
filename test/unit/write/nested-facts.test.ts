@@ -114,7 +114,7 @@ export const aNestedAdditionsFactsBindExactlyWhenEveryFactStatesItsCallersFields
 		kills: [
 			{
 				file: "packages/engine/src/write/program/compile.ts",
-				original: "\t\tranks: unwrap(lockRanks(proof.borrows, ownOrder.value)),\n",
+				original: "\t\tranks: unwrap(lockRanks(proof.borrows, own)),\n",
 				replacement: "\t\tranks: [],\n",
 				why: "A write compiled in process ranks no lock kind it borrows: its flight, loaded as an application runs it, finds no rank for the owner's unit and dies, and no fact binds."
 			},

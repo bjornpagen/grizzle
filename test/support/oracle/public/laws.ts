@@ -6,9 +6,9 @@ import {
 	draftCodebook,
 	firstCodebook,
 	keptRosters,
-	noRenames
+	noRenames,
+	noHistory
 } from "#compiler/ir/codes.ts"
-import { noSpellings } from "#compiler/ir/pattern.ts"
 import { Roster, type RosterOrder } from "#compiler/ir/scalar.ts"
 import { Logic, Type } from "#compiler/public/compute.ts"
 import { bit, closedId, domain, generated, int4 } from "#compiler/public/fields.ts"
@@ -215,7 +215,7 @@ export const lawsOf = (s: ProgramSchema, built: BuiltSchema, level: LawLevel): L
 					),
 					noRenames,
 					declared,
-					noSpellings
+					noHistory
 				),
 				"the level's codes"
 			)

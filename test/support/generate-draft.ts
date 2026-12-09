@@ -94,12 +94,12 @@ export const asCompiler = <A>(step: Effect.Effect<A, CliError>): Effect.Effect<A
 
 /**
  * The codes `codes`, holes included, as the history a draft continues (cli/generate.ts CodesFrom): each roster kept as
- * itself (ir/codes.ts keptRosters), none renamed, under the spellings they record, so the draft's codes are `codes`.
+ * itself (ir/codes.ts keptRosters), none renamed, under the history they record, so the draft's codes are `codes`.
  */
 export const keptHistory = (codes: Codebook): CodesFrom => ({
 	previous: keptRosters(codes),
 	renames: noRenames,
-	spellings: codes.spellings
+	history: { spellings: codes.spellings, locks: codes.locks }
 })
 
 /**

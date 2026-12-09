@@ -8,7 +8,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { clockInstant } from "#compiler/check/clock.ts"
 import { refuse } from "#compiler/core/canonical.ts"
-import { type BorrowLock, sameLock } from "#compiler/core/certificate.ts"
+import { type BorrowLock, type LockFact, sameLock } from "#compiler/core/certificate.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { ProseTag } from "#compiler/core/errors.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
@@ -59,7 +59,7 @@ import type {
 	MemberParamSlot,
 	NestedRowsParamSlot,
 	OwnParamSlot,
-	RankParamSlot,
+	LockParamSlot,
 	RelationColumn,
 	RelationParamSlot,
 	ScalarParamSlot
@@ -693,26 +693,28 @@ export class StatementParams<in out Own extends OwnParamSlot> {
 
 /** Whether two lock kinds are one: a unit's by its name, a series' by its relation's. */
 /** The placeholders of one write statement: its declared parameters', its member slots' and its nested rows' arrays,
- * and its lock kinds' ranks. */
+ * and its lock kinds' facts. */
 export class WriteParams extends StatementParams<
-	MemberParamSlot | NestedRowsParamSlot | RankParamSlot
+	MemberParamSlot | NestedRowsParamSlot | LockParamSlot
 > {
 	readonly #members = new Map<ParamId, NonEmptyReadonlyArray<MemberParamSlot>>()
 	readonly #nested = new TextsMap<NonEmptyReadonlyArray<NestedRowsParamSlot>>()
-	readonly #ranks: Array<RankParamSlot> = []
+	readonly #locks: Array<LockParamSlot> = []
 
-	/** The rank placeholder of the lock kind `lock`, cast to bigint, one per kind in the statement (RankParamSlot). */
-	rank(lock: BorrowLock): Expr {
+	/** The placeholder of the lock kind `lock`'s fact `fact`, cast to bigint, one per kind and fact in the statement
+	 * (LockParamSlot). */
+	lock(lock: BorrowLock, fact: LockFact): Expr {
 		const slot =
-			this.#ranks.find((r) => sameLock(r.lock, lock)) ??
-			this.own((number): RankParamSlot => {
-				const made: RankParamSlot = {
-					kind: "rank",
+			this.#locks.find((r) => r.fact === fact && sameLock(r.lock, lock)) ??
+			this.own((number): LockParamSlot => {
+				const made: LockParamSlot = {
+					kind: "lock",
 					placeholder: "value",
 					number,
-					lock: Object.freeze({ ...lock })
+					lock: Object.freeze({ ...lock }),
+					fact
 				}
-				this.#ranks.push(made)
+				this.#locks.push(made)
 				return made
 			})
 		return slotParam(slot, types.bigint)

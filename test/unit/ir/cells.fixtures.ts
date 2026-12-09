@@ -20,10 +20,10 @@ import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { maxStringLength } from "#compiler/core/canonical.ts"
+import type { CodeSlot } from "#compiler/core/slots.ts"
 import {
 	type BlockCoordinate,
 	type CellLayout,
-	type CodeSlot,
 	type Constant,
 	cellsDigestOf,
 	cellsLiteralOf,

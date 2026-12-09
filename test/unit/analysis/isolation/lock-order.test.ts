@@ -17,13 +17,19 @@
  * The installation's order (installationOrder) over the same members, beside an owned schema declaring some of the
  * units A to E, and R's series or not, and a judge keeping some of the units: the members' order with the judge's
  * kinds, then every declared unit and series it does not place, by name; a cycle stays the members' cycle.
+ *
+ * An installation's history of three such installations, each ordered under the classes the one before left
+ * (analysis/isolation/borrows.ts lockClasses): every kind two of them rank keeps its class, however its rank moved, a
+ * new kind takes a class past every one minted, and no class is ever another kind's.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
 import { installationOrder, lockName, lockOrder } from "#compiler/analysis/isolation/borrows.ts"
+import type { LockClasses } from "#compiler/core/certificate.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { failed, succeeded } from "#test/support/assert.ts"
 import {
@@ -134,6 +140,36 @@ const installedGen: Gen<Installed> = (s) => {
 	}
 }
 
+/** The installation's order of `drawn` (installationOrder), its classes drafted from `history`. */
+const orderOf = (drawn: Installed, history: LockClasses) =>
+	installationOrder(
+		{
+			theory: {
+				upkeeps: Arr.map(drawn.judged, (unit) => ({ stored: { declared: { unit } } }))
+			},
+			owned: {
+				units: new Map(Arr.map(drawn.declared, (u) => [u, u] as const)),
+				statements: drawn.series
+					? [
+							{
+								statement: {
+									kind: "series",
+									relation: "R",
+									field: "n",
+									loc: SourceLoc("R", [])
+								},
+								level: 0,
+								entry: { kind: "derived" }
+							}
+						]
+					: []
+			}
+		},
+		drawn.members,
+		drawn.derived,
+		history
+	)
+
 /** The installation's order ranks every declared unit and series and every derived unit: the members' order with the
  * judge's kinds, then each such lock it leaves, by name. */
 export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersAndJudgeNeedByName =
@@ -149,32 +185,7 @@ export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersA
 			Effect.sync(() => {
 				const judge = Arr.map(drawn.judged, (unit) => ({ kind: "unit" as const, unit }))
 				const members = lockOrder(drawn.members, judge)
-				const got = installationOrder(
-					{
-						theory: {
-							upkeeps: Arr.map(drawn.judged, (unit) => ({ stored: { declared: { unit } } }))
-						},
-						owned: {
-							units: new Map(Arr.map(drawn.declared, (u) => [u, u] as const)),
-							statements: drawn.series
-								? [
-										{
-											statement: {
-												kind: "series",
-												relation: "R",
-												field: "n",
-												loc: SourceLoc("R", [])
-											},
-											level: 0,
-											entry: { kind: "derived" }
-										}
-									]
-								: []
-						}
-					},
-					drawn.members,
-					drawn.derived
-				)
+				const got = orderOf(drawn, [])
 				if (!members.ok) {
 					assert.ok(!got.ok, "a cycle of the members' borrows is the installation's refusal")
 					return
@@ -202,7 +213,7 @@ export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersA
 					c.note("every declared lock borrowed")
 				}
 				assert.deepEqual(
-					Arr.map(succeeded(got, "the installation's order"), lockName),
+					Arr.map(succeeded(got, "the installation's order").ranked, lockName),
 					[
 						...Arr.map(members.value, lockName),
 						...Arr.sort([...units, ...series, ...derived], Order.String)
@@ -236,6 +247,97 @@ export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersA
 					'\t\t\t\t...[...declared, ...derived.map((relation): BorrowLock => ({ kind: "rows", relation }))]\n',
 				replacement: "\t\t\t\t...declared\n",
 				why: "The installation ranks only the derived units some member borrows: an ad-hoc ChangeSet inserting a row of a group a served member counts, which borrows the referenced row's derived unit, is refused UnrankedLock."
+			}
+		]
+	})
+
+type HistoryFeature =
+	| "a kind kept whose rank moved"
+	| "a kind new to the installation"
+	| "a kind dropped"
+	| "a kind dropped and borrowed again"
+
+/** Each live class's kind, by its name, at its class. */
+const classesBy = (classes: LockClasses): ReadonlyMap<string, number> =>
+	new Map(
+		Arr.flatMap(classes, (slot, at) => (slot.kind === "live" ? [[slot.handle, at] as const] : []))
+	)
+
+/**
+ * An installation's history drafts every lock kind's class from the classes before it (lockClasses): over three drawn
+ * installations of the same names, each ordered under the classes the one before left, the members' writers, units,
+ * series and derived units drawn afresh at each, every kind two consecutive ones rank keeps its class whatever its
+ * rank, every kind new to one takes a class past every class minted before, and a class once minted is never another
+ * kind's.
+ */
+export const anInstallationsLockClassesKeepEveryKindsClassWhateverItsRankAndNeverReuseOne =
+	property.explore(array(installedGen, { min: 3, max: 3 }), {
+		needs: {},
+		situations: [
+			"a kind kept whose rank moved",
+			"a kind new to the installation",
+			"a kind dropped",
+			"a kind dropped and borrowed again"
+		] satisfies ReadonlyArray<HistoryFeature>,
+		check: (_, c: Case<HistoryFeature>) => (history: ReadonlyArray<Installed>) =>
+			Effect.sync(() => {
+				let classes: LockClasses = []
+				let ranked: ReadonlyArray<string> = []
+				const minted = new Map<number, string>()
+				for (const drawn of history) {
+					const got = orderOf(drawn, classes)
+					if (!got.ok) {
+						return
+					}
+					const was = classesBy(classes)
+					const now = classesBy(got.value.classes)
+					const names = Arr.map(got.value.ranked, lockName)
+					assertThat(
+						[...now.keys()],
+						setOf(names),
+						"the classes number exactly the kinds the order ranks"
+					)
+					for (const [name, at] of now) {
+						const kept = was.get(name)
+						if (kept === undefined) {
+							c.note("a kind new to the installation")
+							assert.ok(
+								at >= classes.length,
+								`${name}, new, takes a class past the ${classes.length} minted`
+							)
+						} else {
+							assert.equal(at, kept, `${name} keeps its class`)
+							if (ranked.indexOf(name) !== names.indexOf(name)) {
+								c.note("a kind kept whose rank moved")
+							}
+						}
+						const owner = minted.get(at)
+						if (owner !== undefined) {
+							assert.equal(name, owner, `class ${at}, minted for ${owner}, is never another kind's`)
+						}
+						if (owner === undefined && [...minted.values()].includes(name)) {
+							c.note("a kind dropped and borrowed again")
+						}
+						minted.set(at, name)
+					}
+					if (Arr.some([...was.keys()], (name) => !now.has(name))) {
+						c.note("a kind dropped")
+					}
+					classes = got.value.classes
+					ranked = names
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "lock classes are append-only: a kind keeps its class whatever its rank, a new kind takes the next, and no class is reused"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\tconst drafted = rosterCodes(history, new Map(), {\n",
+				replacement: "\tconst drafted = rosterCodes([], new Map(), {\n",
+				why: "Classes are drafted afresh by name at every compile: a kind added before a held one by name moves the held kind's class, and a class once minted is another kind's."
 			}
 		]
 	})

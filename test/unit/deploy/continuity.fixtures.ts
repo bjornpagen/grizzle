@@ -14,9 +14,9 @@ import {
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Option, Result } from "effect"
 import { readSnapshot } from "#adapter/boundary/snapshot.ts"
+import type { CodeSlot } from "#compiler/core/slots.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { codebookOf, writeSnapshot } from "#compiler/deploy/snapshot/build.ts"
-import type { CodeSlot } from "#compiler/ir/cells.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { installedCodes } from "#test/support/compile.ts"
 import {

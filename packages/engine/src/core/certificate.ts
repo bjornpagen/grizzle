@@ -5,9 +5,11 @@
  * the rows it holds, and no transaction runs SERIALIZABLE. Every term below not defined here is borrows.ts's or
  * analysis/isolation/facts.ts's.
  */
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
+import type { CodeSlot } from "#compiler/core/slots.ts"
 
 /** How a read reaches its statement (analysis/isolation/facts.ts ReadFact `mode`). */
 export type ReadMode = "positive" | "negated" | "counted" | "probe" | "arbiter"
@@ -222,13 +224,61 @@ export interface Borrow {
 }
 
 /**
- * Every lock kind of an installation in the one order every call takes them in, each kind's rank its place here: a
- * topological order of the edges from each lock a call borrows in flight to each it borrows at the judge, over every
- * change member of every login, ties broken by name. A call takes every lock it borrows in flight in one statement, in
- * the order of their ids, its kind's rank first, so no edge orders two of them. Certification refuses an installation
- * whose edges cycle (LockOrderCycle), so the order exists; the lock plan reads a kind's rank and orders by nothing else.
+ * Each lock kind's class, the number its ids are named under (`classPrefix`): class c at position c,
+ * each the live kind it names by its name (analysis/isolation/borrows.ts lockName) or the hole a kind the installation
+ * no longer holds left, as a roster's codes are (ir/cells.ts RosterCodes). Classes are append-only, like a table's
+ * attribute numbers: a kind keeps its class across every migration, a new kind takes the next, `length`, and a hole
+ * stays one, so no change of what the installation borrows or orders moves the id of a lock it already takes. They are
+ * installation history, drafted from the previous installation's (lockClasses), recorded in its snapshot's theory and
+ * read back into the codebook the next draft compiles under (ir/codes.ts Codebook `locks`).
  */
-export type LockOrder = ReadonlyArray<BorrowLock>
+export type LockClasses = ReadonlyArray<CodeSlot>
+
+/**
+ * The bits of a lock id's class field (`classPrefix`), above its digest field of the `lockDigestBits` below them: 2^16
+ * classes, which an installation's history mints at most (analysis/isolation/borrows.ts lockClasses), and a digest of 48
+ * bits within a class (write/borrow/lock.ts lockId), where two keys whose digests meet share one lock.
+ *
+ * @formatConstant the lock id's layout, PostgreSQL's int8 split into a class field and a digest field
+ */
+export const classBits = 16
+
+/** The bits of a lock id's digest field, every bit below its class field (`classBits`). */
+export const lockDigestBits = 64 - classBits
+
+/**
+ * The class field of the lock ids of the kind of class `lockClass` (LockClasses), as the int8 every id of the kind has
+ * in its top `classBits` bits, `lockClass << 48`: the kind's identity, which no order of the kinds reads, so a lock's id
+ * is the same in every installation that numbers its kind alike, whatever else it borrows. The class field of a class
+ * past 2^15 sets the sign bit, which nothing reads: a call orders its locks by rank, then id.
+ */
+export const classPrefix = (lockClass: number): bigint => {
+	if (!Number.isInteger(lockClass) || lockClass < 0 || lockClass >= 2 ** classBits) {
+		return defect(`a lock class ${lockClass} is one of the 2^${classBits} the class field holds`)
+	}
+	return BigInt.asIntN(64, BigInt(lockClass) << BigInt(lockDigestBits))
+}
+
+/**
+ * A fact of a lock kind a statement reads of it: its class field, `prefix`, which its ids are named under
+ * (`classPrefix`), or its rank, `rank`, its place in the installation's lock order (LockOrder `ranked`), which its
+ * locks are taken in.
+ */
+export type LockFact = "prefix" | "rank"
+
+/**
+ * Every lock kind of an installation in the one order every call takes them in (`ranked`), each kind's rank its place
+ * there: a topological order of the edges from each lock a call borrows in flight to each it borrows at the judge, over
+ * every change member of every login, ties broken by name; and every kind's class (`classes`, LockClasses), the
+ * kind's identity, which its ids are named under and which no order reads. A call takes every lock it borrows in one
+ * statement, ordered by its kind's rank, then its id, so its locks come in rank order and no edge orders two of one
+ * statement. Certification refuses an installation whose edges cycle (LockOrderCycle), so the order exists; the lock
+ * plan reads a kind's rank and class and orders by nothing else.
+ */
+export interface LockOrder {
+	readonly ranked: ReadonlyArray<BorrowLock>
+	readonly classes: LockClasses
+}
 
 /** The site of a fault in a member's flight: a statement by its place, and the relation it reads, writes or checks. */
 export interface FaultSite {

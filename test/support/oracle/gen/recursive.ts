@@ -3,8 +3,8 @@ import { array, boolean, constant, type Gen, int, map, weighted } from "@bjornpa
 import { Array as Arr, Formatter, Number as Num, Option, Order, Record as Rec } from "effect"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import { makeIdSupply, ParamId } from "#compiler/core/ids.ts"
+import type { CodeSlot } from "#compiler/core/slots.ts"
 import { DagBuilder } from "#compiler/ir/builder.ts"
-import type { CodeSlot } from "#compiler/ir/cells.ts"
 import {
 	type DefinedOp,
 	nativeEqualityKey,

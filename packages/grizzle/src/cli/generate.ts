@@ -113,7 +113,7 @@ import {
 	renderMigration,
 	servedWorkload,
 	servedWorkloadExtension,
-	type Spellings,
+	type History,
 	writeRuntimeSnapshot,
 	writeSnapshot
 } from "#compiler/plan/migration.ts"
@@ -131,7 +131,7 @@ import {
 	type SnapshotFile,
 	snapshotFileName,
 	type SnapshotFiles,
-	spellingsOf,
+	historyOf,
 	type InstallBasis,
 	type PlanBasis,
 	readingWithin
@@ -624,7 +624,7 @@ const codesFrom = (
 				Arr.map(rosters, (r) => r.closed)
 			),
 			renames,
-			spellings: spellingsOf(installed)
+			history: historyOf(installed)
 		})
 	})
 }
@@ -664,7 +664,7 @@ const draftInput = Effect.fn("draftInput")(function* (
 export interface CodesFrom {
 	readonly previous: ReadonlyArray<PreviousRoster>
 	readonly renames: RosterRenames
-	readonly spellings: Spellings
+	readonly history: History
 }
 
 /**
@@ -689,7 +689,7 @@ export const installationUnder = Effect.fn("installationUnder")(function* (
 > {
 	const { owned, logins } = schema
 	const rosters = rostersOf(owned)
-	const drafted = draftCodebook(history.previous, history.renames, rosters, history.spellings)
+	const drafted = draftCodebook(history.previous, history.renames, rosters, history.history)
 	if (!drafted.ok) {
 		const { roster, earlier, later } = drafted.error
 		return yield* cliError(

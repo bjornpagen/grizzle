@@ -1312,7 +1312,7 @@ export const servedWorkload = <S extends ParamSource>(
 		const changes = compiled.value.changes
 		const calls = servedCalls(logins)
 		const certified = phased(phases, { name: "certification", of: [] }, () =>
-			certification(options.artifacts.laws, changes)
+			certification(options.artifacts.laws, options.artifacts.names.codes.locks, changes)
 		)
 		if (!certified.ok) {
 			return Result.err({ kind: "workload", error: certified.error })

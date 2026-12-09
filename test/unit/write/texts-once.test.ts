@@ -27,7 +27,7 @@ import { Array as Arr, Effect, Number as Num } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
-import { noSpellings } from "#compiler/ir/pattern.ts"
+import { noHistory } from "#compiler/ir/codes.ts"
 import { closedId, drawn, natural, int8 } from "#compiler/public/fields.ts"
 import {
 	closed,
@@ -115,7 +115,7 @@ const countedCodes = (
 		})
 	)
 	return {
-		codes: { rosters, spellings: noSpellings },
+		codes: { rosters, ...noHistory },
 		reads: () => Arr.reduce(ranks, 0, (n, rank) => n + rank.reads)
 	}
 }
