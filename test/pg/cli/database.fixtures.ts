@@ -3,7 +3,7 @@
 import * as gDeploy from "@bjornpagen/grizzle/deploy"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Option, Result } from "effect"
+import { Array as Arr, Effect, Result } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import {
 	cli,
@@ -82,13 +82,13 @@ export const databaseLifecycle = (c: DatabaseCase) =>
 			{ database: templateName, outcome: "stood" },
 			"and then takes it as it stands"
 		)
-		yield* Effect.orDie(gDeploy.migrate(into(templateName), Option.none()))
-		const roles = yield* Effect.orDie(gDeploy.roles(into(templateName), Option.none()))
+		yield* Effect.orDie(gDeploy.migrate(into(templateName), schema))
+		const roles = yield* Effect.orDie(gDeploy.roles(into(templateName), schema))
 		assert.ok(roles.length > 0, "the installation has roles")
 		yield* Effect.orDie(
 			gDeploy.copyDatabase(into(copyName), { maintenance, template: templateName })
 		)
-		const copied = yield* Effect.orDie(gDeploy.drift(into(copyName), Option.none()))
+		const copied = yield* Effect.orDie(gDeploy.drift(into(copyName), schema))
 		assert.deepEqual(
 			Arr.map(copied, (m) => m.schema),
 			[schema],
@@ -102,7 +102,7 @@ export const databaseLifecycle = (c: DatabaseCase) =>
 			{ database: early, outcome: "dropped", roles: [] },
 			"the first drop leaves every role, which the other database holds"
 		)
-		const standing = yield* Effect.orDie(gDeploy.roles(into(late), Option.none()))
+		const standing = yield* Effect.orDie(gDeploy.roles(into(late), schema))
 		assert.deepEqual(standing, roles, "the other database's installation keeps its roles")
 		const lateDrop = yield* Effect.orDie(gDeploy.dropDatabase(into(late), maintenance))
 		assert.deepEqual(

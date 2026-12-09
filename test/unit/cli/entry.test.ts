@@ -211,9 +211,9 @@ export const aCommandOverTheCommittedFilesAloneLoadsNoneOfTheCompilerAndNeverImp
 			},
 			{
 				file: "packages/grizzle/src/cli/migrate.ts",
-				original: '\tswitch (command.kind) {\n\t\tcase "names": {',
+				original: '\tswitch (command.kind) {\n\t\tcase "names":\n',
 				replacement:
-					'\tyield* Effect.promise(() => config.installations())\n\tswitch (command.kind) {\n\t\tcase "names": {',
+					'\tyield* Effect.promise(() => config.installations())\n\tswitch (command.kind) {\n\t\tcase "names":\n',
 				why: "A command over the committed files imports the configuration's installations, every schema with them, as every command did."
 			},
 			{

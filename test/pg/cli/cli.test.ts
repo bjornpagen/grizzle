@@ -145,7 +145,7 @@ export const configurations = property.explore(steeredAt(configGen, refusalAims)
 							`${ws}/${configName}`
 						)
 						const resolved = succeeded(config)
-						const refused = yield* Effect.flip(migrate(resolved, Option.none()))
+						const refused = yield* Effect.flip(migrate(resolved, defined(names[0], "a schema")))
 						assert.ok(refused._tag === "MigrateError", `migrate refused by ${refused.message}`)
 						assert.equal(refused.stage, "owner")
 					}

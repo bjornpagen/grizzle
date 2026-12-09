@@ -1,8 +1,8 @@
 /**
  * @bjornpagen/grizzle/deploy, read as gDeploy: the commands over an application's committed migrations as Effects, for
  * a program that deploys without spawning the command line: migrate, drift, roles and uninstall, each over a Deployment
- * (its configuration's migrations directory, absolute, its rolePrefixBytes and its connection Effect) and the
- * installation a schema name chooses or none. `grizzle migrate`, `drift`, `roles` and `uninstall` run these over their
+ * (its configuration's migrations directory, absolute, its rolePrefixBytes and its connection Effect) and the one
+ * committed installation it acts on, named by its declared name or its PostgreSQL schema. `grizzle migrate`, `drift`, `roles` and `uninstall` run these over their
  * configuration's deployment and render what they return, so a program and the command line run one code path and are
  * refused alike: CliError before the apply runner (its `reason` a tagged class, CommittedFilesRefused holding the
  * committed files' findings), MigrateError in it (its `stage` saying what the database holds). It loads what those

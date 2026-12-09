@@ -55,21 +55,17 @@ export interface Installation {
 }
 
 /**
- * The installations among `among` that `--schema` names, `named`, by its declared name or its PostgreSQL schema
- * identifier (`names`), chosen from `from`, the one chooser of every command that takes `--schema`: refused
- * (SchemaChoiceRefused) where `among` holds exactly one, which a command chooses by naming none, or where none is named
- * so.
+ * The installations among `among` that `named` names, by its declared name or its PostgreSQL schema identifier
+ * (`names`), chosen from `from`: refused (SchemaChoiceRefused) where none is named so. The one reading of a schema's
+ * name, the deploy Effects' (migrate.ts) and every `--schema`'s (namedAmong).
  */
-export const namedAmong = <S>(
+export const namedIn = <S>(
 	among: ReadonlyArray<S>,
 	names: (s: S) => SchemaNames,
 	named: string,
 	from: ChoiceSource
-): Result.Result<Arr.NonEmptyReadonlyArray<S>, CliError> => {
-	if (among.length === 1) {
-		return new SchemaChoiceRefused({ fault: { kind: "single", from } }).pipe(cliError, Result.fail)
-	}
-	return Arr.match(
+): Result.Result<Arr.NonEmptyReadonlyArray<S>, CliError> =>
+	Arr.match(
 		Arr.filter(among, (s) => names(s).declared === named || names(s).ident === named),
 		{
 			onEmpty: () =>
@@ -79,7 +75,20 @@ export const namedAmong = <S>(
 			onNonEmpty: (found) => Result.succeed(found)
 		}
 	)
-}
+
+/**
+ * The installations among `among` that `--schema` names, `named` (namedIn), the one chooser of every command that takes
+ * `--schema`: refused (SchemaChoiceRefused) where `among` holds exactly one, which a command chooses by naming none.
+ */
+export const namedAmong = <S>(
+	among: ReadonlyArray<S>,
+	names: (s: S) => SchemaNames,
+	named: string,
+	from: ChoiceSource
+): Result.Result<Arr.NonEmptyReadonlyArray<S>, CliError> =>
+	among.length === 1
+		? new SchemaChoiceRefused({ fault: { kind: "single", from } }).pipe(cliError, Result.fail)
+		: namedIn(among, names, named, from)
 
 /**
  * What a schema's directory commits: its empty snapshot, before its first migration, which is no file and records no

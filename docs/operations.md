@@ -156,7 +156,9 @@ installation, needs it there, refusing to choose for you (`SchemaChoiceRefused`,
 
 A program deploys without spawning the command line: `@bjornpagen/grizzle/deploy` holds `migrate`, `drift`, `roles`
 and `uninstall` as Effects over a `Deployment`, the configuration's `migrations` (absolute), `rolePrefixBytes` and
-`connection`, and the installation an `Option` of a schema chooses. The commands run exactly these and render what they
+`connection`, and the one committed installation it acts on, named by its declared name or its PostgreSQL schema
+(`SchemaChoiceRefused` where the directory commits none of that name); the command line resolves `--schema` and calls
+them once for each installation it takes. The commands run exactly these and render what they
 return, so a program is refused as the command line is: a `CliError` before the apply runner, whose `reason` is a
 tagged class (`CommittedFilesRefused` holds the findings of the committed files migrate refused to apply, each with its
 fix, their paths relative to the migrations directory's parent; `SchemaChoiceRefused`, `ConnectionRefused` and the
@@ -164,12 +166,11 @@ rest), or a `MigrateError` in it, whose `stage` says what the database holds.
 
 ```ts
 import * as gDeploy from "@bjornpagen/grizzle/deploy"
-import { Option } from "effect"
 import config from "./grizzle.config.ts"
 
 const deployment: gDeploy.Deployment = { ...config, migrations: `${import.meta.dirname}/migrations` }
 /** Applies every committed installation's pending migrations: a SchemaApplyReport each. */
-export const deploy = gDeploy.migrate(deployment, Option.none())
+export const deploy = gDeploy.migrate(deployment, "blog")
 ```
 
 The deployment's database itself, its connection's `database`, is the migration identity's to make and drop, from
