@@ -18,7 +18,6 @@ import { readConditions, selectColumns } from "#compiler/sql/ast.ts"
 import {
 	col,
 	derived,
-	distinctCore,
 	keyedRead,
 	keyedSet,
 	lit,
@@ -49,28 +48,26 @@ export const tColumns = (arity: Arity): Arr.NonEmptyReadonlyArray<string> =>
 const sColumns = (arity: Arity): Arr.NonEmptyReadonlyArray<string> =>
 	arity === 2 ? ["k", "w"] : ["k", "w", "k"]
 
-/** `SELECT DISTINCT <alias>.<column>, ... FROM app.<relation> AS <alias>`: a membership's rows. */
-const rowsOf = (
-	relation: "s" | "t",
-	alias: string,
-	columns: Arr.NonEmptyReadonlyArray<string>
-): Select =>
-	select(
-		distinctCore(
-			Arr.map(columns, (c) => target(col(alias, c))),
-			[table("app", relation, alias)],
-			undefined
-		)
-	)
+/** A membership's rows: `SELECT DISTINCT <alias>.<key>, ... FROM app.<relation> AS <alias>`. */
+interface RowsOf {
+	readonly relation: "s" | "t"
+	readonly alias: string
+	readonly keys: Arr.NonEmptyReadonlyArray<string>
+}
 
-/** `(<alias>.<column>, ...) among <rows>`. */
+/** `(<alias>.<column>, ...) among <rows>`, each column compared with its key. */
 const amongOf = (
 	alias: string,
 	columns: Arr.NonEmptyReadonlyArray<string>,
-	rows: Select
+	rows: RowsOf
 ): Among => ({
-	columns: Arr.map(columns, (c) => ({ expr: col(alias, c), schema: undefined })),
-	rows
+	columns: Arr.map(Arr.zip(columns, rows.keys), ([c, k]) => ({
+		expr: col(alias, c),
+		key: col(rows.alias, k),
+		schema: undefined
+	})),
+	from: [table("app", rows.relation, rows.alias)],
+	where: undefined
 })
 
 /**
@@ -91,7 +88,7 @@ export const amongStatementOf = (c: AmongCase): Select => {
 					[table("app", "t", "t1")],
 					undefined
 				),
-				[amongOf("t1", tColumns(c.inner), rowsOf("s", "s2", sColumns(c.inner)))]
+				[amongOf("t1", tColumns(c.inner), { relation: "s", alias: "s2", keys: sColumns(c.inner) })]
 			)
 		),
 		offset: lit.int(0, types.bigint)
@@ -104,7 +101,7 @@ export const amongStatementOf = (c: AmongCase): Select => {
 				undefined,
 				"a read of S beside its step's rows of T"
 			),
-			[amongOf("d", tColumns(c.outer), rowsOf("t", "t9", tColumns(c.outer)))]
+			[amongOf("d", tColumns(c.outer), { relation: "t", alias: "t9", keys: tColumns(c.outer) })]
 		)
 	)
 }

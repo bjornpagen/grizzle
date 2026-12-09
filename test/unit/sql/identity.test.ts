@@ -2,8 +2,8 @@
  * The structural identities of the SQL AST (packages/engine/src/sql/build.ts exprText, sql/identity.ts amongIdentity),
  * over generated statements of every kind: an expression's text and a membership's identity are their structure's,
  * whichever order their builders wrote each object's fields in. Each expression of a statement, written again with every
- * object's fields in reverse order, is one text with itself, and a membership whose rows are a generated query one
- * identity with itself so written.
+ * object's fields in reverse order, is one text with itself, and a membership whose rows are a generated query's, its
+ * core's targets its keys over its core's FROM and WHERE, one identity with itself so written.
  *
  * Oracle: specification, exprText's promise that two expressions of one structure are one text, and a membership's
  * identity its structure's (sql/identity.ts distinctAmong). Features: every statement kind.
@@ -12,7 +12,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import type { Among, SqlStatement } from "#compiler/sql/ast.ts"
 import { col, exprText } from "#compiler/sql/build.ts"
 import { amongIdentity } from "#compiler/sql/identity.ts"
@@ -45,8 +45,20 @@ export const anExpressionsTextAndAMembershipsIdentityAreTheirStructuresWhichever
 						"an expression written in another order of its fields is one text with itself"
 					)
 				}
-				if (s.kind === "select") {
-					const among: Among = { columns: [{ expr: col("m", "k"), schema: undefined }], rows: s }
+				if (
+					s.kind === "select" &&
+					s.body.kind === "core" &&
+					Arr.isReadonlyArrayNonEmpty(s.body.targets)
+				) {
+					const among: Among = {
+						columns: Arr.map(s.body.targets, (t) => ({
+							expr: col("m", "k"),
+							key: t.expr,
+							schema: undefined
+						})),
+						from: s.body.from,
+						where: s.body.where
+					}
 					assert.equal(
 						amongIdentity(reversed(among)),
 						amongIdentity(among),

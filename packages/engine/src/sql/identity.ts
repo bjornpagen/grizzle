@@ -4,7 +4,7 @@
  */
 
 import type { Among, Select, SelectCore } from "#compiler/sql/ast.ts"
-import { exprText, structuralText } from "#compiler/sql/build.ts"
+import { amongRows, exprText, structuralText } from "#compiler/sql/build.ts"
 import { identityHooks, transformSelect } from "#compiler/sql/transform.ts"
 
 /**
@@ -29,16 +29,17 @@ const declaredPlaces = (rows: Select): ReadonlyMap<string, string> => {
 const amongIdentities = new WeakMap<Among, string>()
 
 /**
- * A membership's identity (sql/ast.ts Among): its columns' texts and operators' schemas, in order, and its rows' text
- * with each alias its rows declare written as its place among them. A lowering reads each statement of a membership's
- * rows under an alias of its own (lower/conservative/context.ts restrictedBy), which no reference outside the rows
- * names, so two statements of one membership, the same columns among the same rows, are one identity, and any two that
- * differ elsewhere two.
+ * A membership's identity (sql/ast.ts Among): its columns' texts and operators' schemas, in order, and the text of its
+ * rows' query (sql/build.ts amongRows) with each alias its rows declare written as its place among them. A lowering
+ * reads each statement of a membership's rows under an alias of its own (lower/conservative/context.ts restrictedBy),
+ * which no reference outside the rows names, so two statements of one membership, the same columns among the same rows,
+ * are one identity, and any two that differ elsewhere two.
  */
 export const amongIdentity = (among: Among): string =>
 	amongIdentities.getOrInsertComputed(among, (a) => {
-		const places = declaredPlaces(a.rows)
-		const rows = transformSelect(a.rows, {
+		const query = amongRows(a)
+		const places = declaredPlaces(query)
+		const rows = transformSelect(query, {
 			...identityHooks,
 			expr: (e) => {
 				if (e.kind !== "column" || e.table === undefined) {

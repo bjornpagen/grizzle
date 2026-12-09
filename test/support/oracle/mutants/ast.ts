@@ -23,7 +23,7 @@ import type {
 	Target
 } from "#compiler/sql/ast.ts"
 import { readConditions } from "#compiler/sql/ast.ts"
-import { setQueryOf, withArms } from "#compiler/sql/build.ts"
+import { amongRows, setQueryOf, withArms } from "#compiler/sql/build.ts"
 import { emit, costChosen } from "#compiler/sql/emit.ts"
 
 /** The node each relation alias of a statement names. */
@@ -159,19 +159,25 @@ class Rewriter {
 	}
 
 	/**
-	 * A membership's columns and rows, as an ARRAY's query is visited (sql/ast.ts Among). Its rows are a set by their type:
-	 * a membership asks whether a tuple is among them, whatever their multiplicity, so no emptiness observation reaches
-	 * into them, and they are visited at a statement's own level, beneath no EXISTS, whatever stands around the
-	 * membership.
+	 * A membership's columns and rows, as an ARRAY's query is visited (sql/ast.ts Among): its rows' FROM, WHERE and keys,
+	 * in the order a core's are. Its rows are a set by their type: a membership asks whether a tuple is among them,
+	 * whatever their multiplicity, so no emptiness observation reaches into them, and they are visited at a statement's
+	 * own level, beneath no EXISTS, whatever stands around the membership.
 	 */
 	among(m: Among, ctx: VisitContext): Among {
-		const columns = mapNonEmptyArray(m.columns, (c) => {
+		const valued = mapNonEmptyArray(m.columns, (c) => {
 			const expr = this.expr(c.expr, ctx)
 			return expr === c.expr ? c : { ...c, expr }
 		})
-		const q = this.select(m.rows, topLevelContext)
-		const rows = q === m.rows ? m.rows : setQueryOf(q, "a mutant's rewrite of a membership's rows")
-		return columns === m.columns && rows === m.rows ? m : { ...m, columns, rows }
+		const from = mapArray(m.from, (f) => this.from(f, topLevelContext))
+		const where = m.where === undefined ? undefined : this.expr(m.where, topLevelContext)
+		const columns = mapNonEmptyArray(valued, (c) => {
+			const key = this.expr(c.key, topLevelContext)
+			return key === c.key ? c : { ...c, key }
+		})
+		return columns === m.columns && from === m.from && where === m.where
+			? m
+			: { columns, from, where }
 	}
 
 	from(f: FromItem, ctx: VisitContext): FromItem {
@@ -409,7 +415,7 @@ export const readsAlias = (e: Expr, alias: string): boolean => {
 
 /** Whether a membership (sql/ast.ts Among) reads a column of `alias`: a column's expression or its rows. */
 export const amongReads = (m: Among, alias: string): boolean =>
-	Arr.some(m.columns, (c) => readsAlias(c.expr, alias)) || selectReads(m.rows, alias)
+	Arr.some(m.columns, (c) => readsAlias(c.expr, alias)) || selectReads(amongRows(m), alias)
 
 const fromReads = (f: FromItem, alias: string): boolean => {
 	switch (f.kind) {

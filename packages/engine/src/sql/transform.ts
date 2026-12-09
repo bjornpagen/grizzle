@@ -726,16 +726,24 @@ export class Transform {
 	}
 
 	/**
-	 * A level's membership (sql/ast.ts Among) rebuilt: each column's value at the level, its rows as a set query, as an
-	 * `= ANY (ARRAY(...))`'s are (`expr`).
+	 * A level's membership (sql/ast.ts Among) rebuilt: each column's value at the level, then its rows in the order their
+	 * query states them (sql/build.ts amongRows), each column's key, its FROM and its WHERE, as an `= ANY (ARRAY(...))`'s
+	 * query's are (`expr`). Its rows are no query, so no `core` or `select` hook meets them.
 	 */
 	among(a: Among): Among {
-		const columns = mapNonEmptyKept(a.columns, (c) => {
+		const valued = mapNonEmptyKept(a.columns, (c) => {
 			const expr = this.expr(c.expr)
 			return expr === c.expr ? c : { ...c, expr }
 		})
-		const rows = this.setQuery(a.rows)
-		return columns === a.columns && rows === a.rows ? a : { columns, rows }
+		const columns = mapNonEmptyKept(valued, (c) => {
+			const key = this.expr(c.key)
+			return key === c.key ? c : { ...c, key }
+		})
+		const from = this.fromItems(a.from)
+		const where = a.where === undefined ? undefined : this.expr(a.where)
+		return columns === a.columns && from === a.from && where === a.where
+			? a
+			: { columns, from, where }
 	}
 
 	setOp(s: SetOperation): SetOperation {
@@ -2057,10 +2065,25 @@ class Visit {
 			for (const column of a.columns) {
 				this.expr(column.expr)
 			}
-			this.#subquery(a.rows)
+			this.#amongRows(a)
 		}
 		this.exprs(c.groupBy)
 		this.#maybe(c.having)
+	}
+
+	/**
+	 * A membership's rows (sql/ast.ts Among), entered as a sub-link's query is, unless the walk stays at its own level:
+	 * each column's key, its FROM and its WHERE, in the order their query states them (sql/build.ts amongRows).
+	 */
+	#amongRows(a: Among): void {
+		if (this.#reach === "level") {
+			return
+		}
+		for (const column of a.columns) {
+			this.expr(column.key)
+		}
+		this.fromItems(a.from)
+		this.#maybe(a.where)
 	}
 
 	orderItems(items: ReadonlyArray<OrderItem>): undefined {

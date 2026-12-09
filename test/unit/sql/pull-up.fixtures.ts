@@ -521,14 +521,14 @@ export const twiceShapes = [
 
 export type TwiceShape = (typeof twiceShapes)[number]
 
-/** The keys a membership reads, `"l"`'s rows under `alias`: `SELECT DISTINCT "<alias>"."k" FROM "l" AS "<alias>"`. */
-const keysUnder = (alias: string): Select =>
-	select(distinctCore([targetAs(col(alias, "k"), "k")], [cteRefAs("l", alias)], undefined))
-
-/** The membership of `expr` among the keys read under `alias`. */
+/**
+ * The membership of `expr` among the keys `"l"`'s rows hold read under `alias`: `SELECT DISTINCT "<alias>"."k" FROM "l"
+ * AS "<alias>"`.
+ */
 const amongKeys = (expr: Expr, alias: string): Among => ({
-	columns: [{ expr, schema: undefined }],
-	rows: keysUnder(alias)
+	columns: [{ expr, key: col(alias, "k"), schema: undefined }],
+	from: [cteRefAs("l", alias)],
+	where: undefined
 })
 
 /**

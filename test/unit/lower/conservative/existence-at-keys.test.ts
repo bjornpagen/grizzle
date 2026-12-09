@@ -80,6 +80,7 @@ import { closedId, natural, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import {
+	type Among,
 	type Cte,
 	type CteBody,
 	type Expr,
@@ -87,6 +88,7 @@ import {
 	readConditions,
 	type SqlStatement
 } from "#compiler/sql/ast.ts"
+import { amongRows } from "#compiler/sql/build.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -282,16 +284,32 @@ const ctesIn = (statement: SqlStatement): ReadonlyMap<string, Cte> =>
 const fencedQuery = (q: OperandSelect): boolean =>
 	q.offset?.kind === "literal" && q.offset.value.kind === "int" && q.offset.value.value === 0n
 
+/** Every membership `q` holds, at any depth: each level's (sql/ast.ts Among). */
+const membershipsIn = (q: OperandSelect): ReadonlyArray<Among> => {
+	const found: Array<Among> = []
+	new Transform({
+		...identityHooks,
+		core: (c) => {
+			for (const m of c.among) {
+				found.push(m)
+			}
+			return c
+		}
+	}).select(q)
+	return found
+}
+
 /**
  * Whether `cte` holds its join columns among the DISTINCT values of another CTE than itself: a query inside its own, a
- * DISTINCT core reading that other CTE, its rows the membership's (sql/ast.ts Among). The binding states a membership
- * of one column as an `= ANY` of that query's ARRAY, one of several as its level's item, the query a derived table
- * whose columns the level's equal (sql/bind.ts amongEntries).
+ * DISTINCT core reading that other CTE, its rows the membership's (sql/ast.ts Among): the query a membership of one of
+ * its levels states its rows by (sql/build.ts amongRows), or the one the binding states it by, a membership of one
+ * column as an `= ANY` of that query's ARRAY, one of several as its level's item, the query a derived table whose
+ * columns the level's equal (sql/bind.ts amongEntries).
  */
 const amongAnother = (cte: Cte): boolean =>
 	cte.query.kind === "select" &&
 	Arr.some(
-		sentQueries(cte.query),
+		[...sentQueries(cte.query), ...Arr.map(membershipsIn(cte.query), amongRows)],
 		(q) =>
 			q !== cte.query &&
 			q.body.kind === "core" &&

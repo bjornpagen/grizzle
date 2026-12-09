@@ -2042,15 +2042,11 @@ export const restrictedBy = (
 		return {
 			columns: mapNonEmpty(members, (m) => ({
 				expr: m.column.column,
+				key: col(h, m.key),
 				schema: operatorSchemaOf(cx.names, m.column.type)
 			})),
-			rows: select(
-				distinctCore(
-					mapNonEmpty(members, (m) => target(col(h, m.key))),
-					[cteRefAs(g.rows.cte, h)],
-					undefined
-				)
-			)
+			from: [cteRefAs(g.rows.cte, h)],
+			where: undefined
 		}
 	})
 	return { conditions, among }

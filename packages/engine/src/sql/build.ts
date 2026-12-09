@@ -944,27 +944,47 @@ export const distinctConjuncts = (
 	})
 }
 
-/** The membership `among` with each column's expression mapped by `f`, its rows as they stand. */
+/** The membership `among` with each column's expression mapped by `f`, its keys and rows as they stand. */
 export const amongColumnsMapped = (among: Among, f: (e: Expr) => Expr): Among => ({
 	...among,
 	columns: mapNonEmpty(among.columns, (c) => ({ ...c, expr: f(c.expr) }))
 })
 
+/** Each membership's rows as a query (`amongRows`), stated once per membership, which no pass alters. */
+const amongQueries = new WeakMap<Among, Select>()
+
+/**
+ * A membership's rows as a query (sql/ast.ts Among): SELECT DISTINCT <each column's key, in order> FROM <its FROM>
+ * [WHERE <its WHERE>], one target per column. One query per membership, so each reader of its rows, an `= ANY`'s
+ * array (`amongCondition`), the binding's item of it (sql/bind.ts amongEntries), its identity (sql/identity.ts
+ * amongIdentity), reads the same one.
+ */
+export const amongRows = (among: Among): Select =>
+	amongQueries.getOrInsertComputed(among, (a) =>
+		select(
+			distinctCore(
+				mapNonEmpty(a.columns, (c) => target(c.key)),
+				a.from,
+				a.where
+			)
+		)
+	)
+
 /**
  * The condition a membership states (sql/ast.ts Among), the one place its SQL is spelled, by its arity.
  *
- * - One column: `<column> = ANY (ARRAY(<rows>))`. PostgreSQL's B-tree takes a scalar array as one index condition, so
- *   an index on the column seeks each of the array's values, the array read once.
+ * - One column: `<column> = ANY (ARRAY(<rows>))`, its rows' query (`amongRows`). PostgreSQL's B-tree takes a scalar
+ *   array as one index condition, so an index on the column seeks each of the array's values, the array read once.
  * - Several: PostgreSQL has no indexable row `= ANY`. An `= ANY` of each column alone admits every combination of
  *   their values, a cross product of what each admits: 90,000 rows where 300 pairs hold, where the joint test reads
- *   300. So it is `EXISTS (SELECT 1 FROM <rows' FROM> WHERE <rows' i-th target> = <i-th column> AND …)`, which
+ *   300. So it is `EXISTS (SELECT 1 FROM <its FROM> WHERE [<its WHERE> AND] <i-th key> = <i-th column> AND …)`, which
  *   PostgreSQL plans as a semi-join. Only a statement no advice holds (sql/emit.ts Emitting `costChosen`) prints this
  *   form.
  *
  * A bound statement holds no membership (sql/bind.ts Binder `core`). The binding states one of one column as this
  * `= ANY`, a binding of the read's index where one serves it. It states one of several as its level's driving item,
  * `(<rows>) AS <alias>` equal to the row at each column, which its advice states, the index searched once per distinct
- * row of `rows`.
+ * row of its rows.
  */
 export const amongCondition = (among: Among): Expr => {
 	const [only, ...more] = among.columns
@@ -972,37 +992,23 @@ export const amongCondition = (among: Among): Expr => {
 		return {
 			kind: "equalsAny",
 			expr: only.expr,
-			array: { kind: "array", query: among.rows },
+			array: { kind: "array", query: amongRows(among) },
 			schema: only.schema
 		}
 	}
-	const rows = among.rows
-	const body = rows.body
-	if (
-		body.kind !== "core" ||
-		body.groupBy.length > 0 ||
-		body.having !== undefined ||
-		body.among.length > 0 ||
-		body.targets.length !== among.columns.length ||
-		rows.with !== undefined ||
-		rows.orderBy.length > 0 ||
-		rows.limit !== undefined ||
-		rows.offset !== undefined
-	) {
-		return defect("a membership's rows one core of a target per column")
-	}
-	const matched = mapNonEmpty(among.columns, (c, i): Expr => {
-		const key = body.targets[i]
-		return key === undefined
-			? defect("a membership's rows one target per column")
-			: { kind: "binary", op: "=", left: key.expr, right: c.expr, schema: c.schema }
-	})
+	const matched = mapNonEmpty(among.columns, (c): Expr => ({
+		kind: "binary",
+		op: "=",
+		left: c.key,
+		right: c.expr,
+		schema: c.schema
+	}))
 	return exists(
 		operandSelect(
 			core(
 				[target(lit.int(1, types.integer))],
-				body.from,
-				and(body.where === undefined ? matched : [body.where, ...matched])
+				among.from,
+				and(among.where === undefined ? matched : [among.where, ...matched])
 			)
 		)
 	)

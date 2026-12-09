@@ -55,7 +55,7 @@ import {
 	type Update,
 	functionColumnNames
 } from "#compiler/sql/ast.ts"
-import { domainPredicate, types } from "#compiler/sql/build.ts"
+import { amongRows, domainPredicate, types } from "#compiler/sql/build.ts"
 import { type Lexed, lex, type Token } from "#compiler/sql/lexer.ts"
 import { placeholderToken, printType, storedSettingValue } from "#compiler/sql/print.ts"
 
@@ -1193,7 +1193,7 @@ class StatementAuditor {
 			"columns"
 		)
 		this.at("rows", () => {
-			this.subquery(among.rows, ctx)
+			this.subquery(amongRows(among), ctx)
 		})
 	}
 

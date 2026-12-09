@@ -67,7 +67,7 @@ import {
 	type WindowSpec,
 	type With
 } from "#compiler/sql/ast.ts"
-import { col, derived, eq, simpleSelect, targetAs } from "#compiler/sql/build.ts"
+import { amongRows, col, derived, eq, simpleSelect, targetAs } from "#compiler/sql/build.ts"
 import { settingCarrier } from "#compiler/sql/carriers.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 import { printExpr, printObjectName } from "#compiler/sql/print.ts"
@@ -3670,7 +3670,7 @@ export class Walk<Top extends Arrival> {
 			this.expr(column.expr, next)
 		}
 		this.query(
-			among.rows,
+			amongRows(among),
 			this.#entering(next, { ...next, probe: undefined, counted: true, closure: undefined })
 		)
 	}
@@ -4047,7 +4047,7 @@ export class Statement {
 	): { readonly alias: string; readonly rows: OwnRows } {
 		return this.#ownAmong(
 			among,
-			among.rows,
+			amongRows(among),
 			among.columns.map((_, i) => amongElement(i)),
 			ctes,
 			scope

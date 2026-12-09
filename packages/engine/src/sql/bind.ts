@@ -130,6 +130,7 @@ import {
 import {
 	accessed,
 	amongCondition,
+	amongRows,
 	and,
 	asc,
 	binary,
@@ -3141,13 +3142,13 @@ const amongAlias = (bound: Alias): string => `__among_${bound}`
  * A level's entries with each membership it holds (sql/ast.ts Among) read as the binding reads it, each condition it
  * states pushed onto `where`, so a bound statement holds none. One of one column is its `= ANY (ARRAY(<rows>))`
  * (sql/build.ts amongCondition), a binding of its read's index where one serves it. One of several is an item of the
- * level, `(<rows>) AS __among_<alias>` (`amongAlias`), its outputs `c1` … `ck`, each column equal to its output at the
- * column's equality, before every other entry, so it drives the read its columns are of: the read seeks its index once
- * per distinct row of `rows`, its advice stating the item first, the read's nested loop and its index scan, where an
- * `= ANY` of each column alone admits every combination of their values (sql/build.ts amongCondition). Under a level's
- * index order (`ordered`, OrderIntent) the first entry stays first, so each such item follows every entry, joined to
- * them as a set. Each item is bound under the alias its scope mints it here (`mint`), which `minted` holds at its
- * written alias.
+ * level, `(<rows>) AS __among_<alias>` (`amongAlias`), its rows' query (sql/build.ts amongRows), its outputs `c1` …
+ * `ck`, each column equal to its output at the column's equality, before every other entry, so it drives the read its
+ * columns are of: the read seeks its index once per distinct row of its rows, its advice stating the item first, the
+ * read's nested loop and its index scan, where an `= ANY` of each column alone admits every combination of their values
+ * (sql/build.ts amongCondition). Under a level's index order (`ordered`, OrderIntent) the first entry stays first, so
+ * each such item follows every entry, joined to them as a set. Each item is bound under the alias its scope mints it
+ * here (`mint`), which `minted` holds at its written alias.
  */
 const amongEntries = (
 	entries: ReadonlyArray<Entry>,
@@ -3167,7 +3168,7 @@ const amongEntries = (
 		const alias = amongAlias(bound)
 		minted.set(alias, bound)
 		const names = a.columns.map((_, i) => `c${i + 1}`)
-		items.push({ join: "item", source: derived(namedQuery(a.rows, names), alias, false) })
+		items.push({ join: "item", source: derived(namedQuery(amongRows(a), names), alias, false) })
 		for (const [i, column] of a.columns.entries()) {
 			where.push({
 				kind: "binary",

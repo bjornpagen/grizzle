@@ -1216,25 +1216,31 @@ interface CoreFrame {
 }
 
 /**
- * One column of a level's membership (Among): its value, an expression over the level's items, and the schema of the
+ * One column of a level's membership (Among): its value `expr`, an expression over the level's items; the value `key`
+ * of the membership's rows it is compared with, an expression over the membership's own FROM; and the schema of the
  * equality its type resolves where it names one (ir/compare.ts operatorSchemaOf), as an `= ANY` names its operator.
  */
 export interface AmongColumn {
 	readonly expr: Expr
+	readonly key: Expr
 	readonly schema: string | undefined
 }
 
 /**
  * A membership a level restricts its rows by (CoreFrame `among`): it keeps a row whose columns, taken together, are one
- * row of `rows`, a query of as many columns, in order, each compared with its own by its type's equality. The lowering
- * states one where a read of an existence test's right side is restricted to its left side's keys
- * (lower/conservative/context.ts restrictedBy). There `rows` is the DISTINCT projection of the left side's CTE on the
- * keys the columns pair with. It is a field of its level beside the WHERE, so no OR, NOT or CASE holds one: it
- * restricts the level's rows and nothing else. Its SQL is sql/build.ts amongCondition's.
+ * of its rows, the tuples of its columns' keys (AmongColumn `key`) over each row of `from` that `where` keeps, each
+ * column compared with its own key by its type's equality. The aliases `from` declares are seen by the keys and `where`
+ * alone, as a sub-query's are. Its rows are the parts of one query and no query: each column has its key, and no
+ * grouping, ordering or limit stands among them. sql/build.ts amongRows states them as the query SELECT DISTINCT of the
+ * keys. The lowering states one where a read of an existence test's right side is restricted to its left side's keys
+ * (lower/conservative/context.ts restrictedBy). There `from` reads the left side's CTE and each key is the left side's
+ * key its column pairs with. It is a field of its level beside the WHERE, so no OR, NOT or CASE holds one: it restricts
+ * the level's rows and nothing else. Its SQL is sql/build.ts amongCondition's.
  */
 export interface Among {
 	readonly columns: NonEmptyReadonlyArray<AmongColumn>
-	readonly rows: Select
+	readonly from: ReadonlyArray<FromItem>
+	readonly where: Expr | undefined
 }
 
 /**

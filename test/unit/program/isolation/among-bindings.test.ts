@@ -149,11 +149,13 @@ const statementOf = (c: Case, joined: boolean): Select => {
 					)
 				: withAmong(distinctCore(target, [table("app", "w", "w")], undefined), [
 						{
-							columns: Arr.map(keyed, ([column]) => ({
+							columns: Arr.map(keyed, ([column, at]) => ({
 								expr: col("w", column),
+								key: value(at),
 								schema: undefined
 							})),
-							rows: values
+							from: [cteRefAs("k", "h")],
+							where: undefined
 						}
 					])
 	return {
