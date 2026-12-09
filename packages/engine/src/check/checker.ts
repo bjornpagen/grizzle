@@ -2068,7 +2068,7 @@ export class Checker {
 		return mapNonEmpty(delivered, (d) =>
 			d.bare !== undefined &&
 			agreed !== undefined &&
-			this.schema.admits(d.bare.value, agreed, this.patterns, "stored")
+			this.schema.admitted(d.bare.value, agreed, this.patterns, "stored") !== undefined
 				? agreed
 				: d.column.type
 		)
@@ -4892,13 +4892,13 @@ class RuleCheck {
 			const col = columnOf(heading, column)
 			return e.kind === "literal" &&
 				col !== undefined &&
-				this.cx.schema.admits(e.value, col.type, this.cx.patterns, "compared")
+				this.cx.schema.admitted(e.value, col.type, this.cx.patterns, "compared") !== undefined
 				? [{ column, value: e.value }]
 				: []
 		})
 		const arms = this.cx.armsOf(source)
 		const selected = arms.filter((arm) =>
-			constants.every(({ column, value }) => this.#delivers(arm, column, value, loc))
+			constants.every(({ column, value }) => this.#delivers(arm, column, value))
 		)
 		if (!isNonEmpty(selected)) {
 			return refuse(
@@ -4914,26 +4914,21 @@ class RuleCheck {
 	 * Whether an arm may deliver `value` at `column`: its head literal is the value, typed at the column, or it delivers
 	 * the column by a term of a type the value is one of, the type before a union widened it.
 	 */
-	#delivers(arm: RelNode, column: string, value: LiteralDesc, loc: SourceLoc): boolean {
+	#delivers(arm: RelNode, column: string, value: LiteralDesc): boolean {
 		const col = columnOf(arm.heading, column)
 		if (col === undefined) {
 			return false
 		}
 		const head = this.cx.literalOf(arm)?.get(column)
 		if (head !== undefined) {
-			return (
-				this.cx.schema.admits(value, col.type, this.cx.patterns, "compared") &&
-				canonicalEquals(
-					this.cx.schema.literal(value, col.type, loc, this.cx.patterns, "compared"),
-					head.literal
-				)
-			)
+			const admitted = this.cx.schema.admitted(value, col.type, this.cx.patterns, "compared")
+			return admitted !== undefined && canonicalEquals(admitted, head.literal)
 		}
 		const delivered = defined(
 			columnOf(this.cx.deliveredOf(arm), column),
 			"an arm delivered each column of its heading before a union widened it"
 		).type
-		return this.cx.schema.admits(value, delivered, this.cx.patterns, "compared")
+		return this.cx.schema.admitted(value, delivered, this.cx.patterns, "compared") !== undefined
 	}
 
 	/**

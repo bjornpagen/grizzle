@@ -123,13 +123,14 @@ export interface SchemaReading {
 		patterns: PatternAutomata,
 		meeting: LiteralMeeting
 	): TypedLiteral
-	/** Whether a literal is a value of `type` as it meets it: one `literal` admits at it rather than refuses. */
-	admits(
+	/** The literal `literal` gives a value of `type` as it meets it, none for one it refuses: one admitted read once,
+	 * which a caller that compares it reads again where a test of it admitted it and `literal` typed it a second time. */
+	admitted(
 		value: LiteralDesc,
 		type: ScalarType,
 		patterns: PatternAutomata,
 		meeting: LiteralMeeting
-	): boolean
+	): TypedLiteral | undefined
 	/**
 	 * A descriptor a query carries, its domains the schema's or declared once by the same query (`declarations`),
 	 * typed by the admitted patterns of the caller's compile.

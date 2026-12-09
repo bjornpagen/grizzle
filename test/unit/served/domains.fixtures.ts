@@ -14,7 +14,17 @@ import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Fn, Type } from "#compiler/public/compute.ts"
 import { domain, int4, numeric } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
-import { derived, fn, mutable, relation, row, rows, schema, unit } from "#compiler/public/schema.ts"
+import {
+	context,
+	derived,
+	fn,
+	mutable,
+	relation,
+	row,
+	rows,
+	schema,
+	unit
+} from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { printStatement } from "#compiler/sql/print.ts"
@@ -61,6 +71,7 @@ const reads = [
 	"a function's value found",
 	"a function's domain value found",
 	"a query's own domain found",
+	"a context field's domain named as a member every object inherits declared",
 	"a function's rows carried",
 	"a text's tokens found",
 	"a text's tokens carried"
@@ -98,6 +109,16 @@ const Count = domain(countKey, "Count", numeric(613, 0))
 const rankKey = Symbol("Rank")
 /** A domain only a query declares, the target of its checked cast. */
 const Rank = domain(rankKey, "Rank", int4)
+
+const inheritedKey = Symbol("constructor")
+/**
+ * A domain only a context field declares, named as a member every object inherits (Object.prototype's constructor),
+ * which no schema of the case declares: the base's domains are its own, whatever the name.
+ */
+const Inherited = domain(inheritedKey, "constructor", int4)
+
+/** A context whose one field is of Inherited, which the role declares and no program reads. */
+const Seen = context("Seen", { rank: Inherited })
 
 /**
  * The case's login: Item(item), the items a function is called at; Doc(doc, list), lists of tokens; Out(item, value),
@@ -286,6 +307,11 @@ const loginOf = (c: TextDomainCase) => {
 						const { item: at } = v(Item, "item")
 						return r.match(Item, { item: at }).find({ rank: Type.cast(at, Rank, rankKey) })
 					})
+				case "a context field's domain named as a member every object inherits declared":
+					return query(s).rule((r) => {
+						const { item: at } = v(Item, "item")
+						return r.match(Item, { item: at }).find({ item: at })
+					})
 				case "a function's domain value found":
 					return query(s).rule((r) => {
 						const { item: at } = v(Item, "item")
@@ -300,7 +326,13 @@ const loginOf = (c: TextDomainCase) => {
 			}
 		})()
 	}
-	return fullWorld(s, programs, []).server
+	return fullWorld(
+		s,
+		programs,
+		c.read === "a context field's domain named as a member every object inherits declared"
+			? [Seen]
+			: []
+	).server
 }
 
 /**

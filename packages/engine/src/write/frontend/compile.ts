@@ -1198,15 +1198,7 @@ const baseWritten = (world: CheckedSchema["world"], relation: string): ReadonlyA
 		return [relation]
 	}
 	const write = world.writes.get(relation)
-	if (write === undefined) {
-		return []
-	}
-	switch (write.kind) {
-		case "whole":
-			return [write.relation.name]
-		case "rows":
-			return [write.writable.target.name]
-	}
+	return write === undefined ? [] : [write.target.name]
 }
 
 /** A write into a query entry is judged against the entry's filter at its own statement, in the middle of its stratum
@@ -3524,7 +3516,7 @@ const compile = (
 		const write = world.writes.get(name)
 		return held === undefined || held.kind === "whole" || write?.kind !== "rows"
 			? name
-			: write.writable.target.name
+			: write.target.name
 	}
 	/** Each delta a read-back names, by its relation, with the relations the read-back reads as state. */
 	const deltaReads = readBacks.flatMap((r) =>
@@ -3683,8 +3675,9 @@ const compile = (
 			const moved = moving(held.reads)
 			return moved === undefined ? { kind: "empty", name } : refused(moved)
 		}
-		const filter = entry.filter
-		const written = moving(filter.kind === "none" ? [] : queryUses(filter.query).relations)
+		const written = moving(
+			entry.kind === "unfiltered" ? [] : queryUses(entry.filter.query).relations
+		)
 		if (written !== undefined) {
 			return refused(written)
 		}

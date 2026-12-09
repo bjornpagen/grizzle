@@ -14,10 +14,11 @@
  *   how a served program reads them (a stored derived relation whose definition reads a function's rows and finds
  *   none of their fields, a function's rows, whose Count field no read finds but its cast checks, a field of rows of
  *   its one row, its value of the refinement, its value of the domain, a domain only the query's cast declares, its
- *   rows carried by a ChangeSet's shared sub-query, r.tokens' token found or carried). The login compiles as generate
- *   compiles it and again under its snapshot.json as a Db compiles it; every text and declared domain its statements
- *   and its installation's view definitions name is one its installation creates, and they name one; every row type a
- *   function's signature installs holds no such domain; and no role holds USAGE on a domain.
+ *   rows carried by a ChangeSet's shared sub-query, r.tokens' token found or carried), or beside a read a domain only
+ *   a context field its role declares names, named constructor as Object.prototype's member is. The login compiles as
+ *   generate compiles it and again under its snapshot.json as a Db compiles it; every text and declared domain its
+ *   statements and its installation's view definitions name is one its installation creates, and they name one; every
+ *   row type a function's signature installs holds no such domain; and no role holds USAGE on a domain.
  * - **Oracle:** the specification: every case compiles; the installation's catalog holds every domain its statements
  *   name.
  * - **Features:** each refinement, place and read.
@@ -57,6 +58,7 @@ const situations = [
 	"a function's value found",
 	"a function's domain value found",
 	"a query's own domain found",
+	"a context field's domain named as a member every object inherits declared",
 	"a function's rows carried",
 	"a text's tokens found",
 	"a text's tokens carried",
@@ -120,6 +122,13 @@ export const everyDomainAServedProgramOrItsInstallationTypesAValueByIsInstalled 
 				original: "\t\ttyped: held.domains,\n",
 				replacement: "\t\ttyped: [],\n",
 				why: "A served program's domains are its parameters' alone: a domain only a query's cast declares has no domain, and the read is refused as UninstalledDomain."
+			},
+			{
+				file: "packages/engine/src/schema/own.ts",
+				original:
+					"\t\tconst out: Record<string, OwnedDeclaredDomain> = {}\n\t\tReflect.setPrototypeOf(out, null)\n",
+				replacement: "\t\tconst out: Record<string, OwnedDeclaredDomain> = {}\n",
+				why: "The base's domains are an ordinary object's: a context field's domain named constructor reads Object.prototype's member as the base's declaration of it, whose definition is none, and the login is refused as a malformed description."
 			}
 		]
 	}

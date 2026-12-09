@@ -55,21 +55,18 @@ interface HeadField<F> {
 }
 
 /**
- * The filter of an entry over T's row, `fixed ∧ w`: none, when every row of T is in the entry; or `query`, non-empty
- * for a row exactly when the row is in the entry. Its row source (ir/desc.ts RowSourceDesc) carries `fields`, the
- * fields of T it reads, as `F` refers to them, in T's canonical field order; a filter that reads none matches no row
- * source at all, since joining the unit row is the identity. `readsOther` holds when it reads a stored relation, an
- * ordinary or derived one: a role holds no privilege on it and sees it through its own policies, so the filter runs as
- * the owner, in the role's filter function.
+ * The filter of a filtered entry over T's row, `fixed ∧ w` (WritableEntry `filtered`): `query`, non-empty for a row
+ * exactly when the row is in the entry. Its row source (ir/desc.ts RowSourceDesc) carries `fields`, the fields of T it
+ * reads, as `F` refers to them, in T's canonical field order; a filter that reads none matches no row source at all,
+ * since joining the unit row is the identity. `readsOther` holds when it reads a stored relation, an ordinary or
+ * derived one: a role holds no privilege on it and sees it through its own policies, so the filter runs as the owner,
+ * in the role's filter function.
  */
-export type EntryFilter<F> =
-	| { readonly kind: "none" }
-	| {
-			readonly kind: "query"
-			readonly query: QueryDesc
-			readonly fields: ReadonlyArray<F>
-			readonly readsOther: boolean
-	  }
+export interface EntryFilter<F> {
+	readonly query: QueryDesc
+	readonly fields: ReadonlyArray<F>
+	readonly readsOther: boolean
+}
 
 /**
  * The writable-entry analysis: which query entries of a role a ChangeSet can write, and how.
@@ -99,10 +96,13 @@ export type EntryFilter<F> =
  * function, and each write statement's precheck render that one query (write/entry/render.ts). Each head field carries
  * its standing (HeadField): the role holds column UPDATE on T's free head fields alone (physical/ddl/roles.ts).
  *
+ * An entry is `unfiltered` where every row of T is in it, its filter `fixed ∧ w` true of each, and `filtered`
+ * otherwise, the rows of T its filter holds (EntryFilter).
+ *
  * T is `Target` and each of its fields `F`: ownership's analysis names them (`writableEntry`), and a role's checked
  * schema holds the base's handles for them (analysis/schema.ts CheckedEntry), which every write and the installation read.
  */
-export interface WritableEntry<Target, F> {
+export type WritableEntry<Target, F> = {
 	/** The entry's name in its role. */
 	readonly entry: EntryName
 	/** T, the ordinary relation of the base every write into the entry targets. */
@@ -111,8 +111,10 @@ export interface WritableEntry<Target, F> {
 	readonly head: ReadonlyMap<string, HeadField<F>>
 	/** Every field of T outside the head with its fill, in T's canonical field order. */
 	readonly fixed: ReadonlyArray<FixedField<F>>
-	readonly filter: EntryFilter<F>
-}
+} & (
+	| { readonly kind: "unfiltered" }
+	| { readonly kind: "filtered"; readonly filter: EntryFilter<F> }
+)
 
 export interface WritabilityRefused {
 	readonly entry: string
@@ -427,7 +429,7 @@ export const writableEntry = (
 	}
 	const filtersNothing = others.length === 0 && arm.where.length === 0 && arm.interiors.length === 0
 	if (filterFields.length === 0 && filtersNothing) {
-		return Result.ok({ entry: name, target: target.name, head, fixed, filter: { kind: "none" } })
+		return Result.ok({ kind: "unfiltered", entry: name, target: target.name, head, fixed })
 	}
 	const row: ReadonlyArray<MatchDesc> =
 		filterFields.length === 0
@@ -453,10 +455,11 @@ export const writableEntry = (
 		(r) => relations.get(r)?.kind !== "closed"
 	)
 	return Result.ok({
+		kind: "filtered",
 		entry: name,
 		target: target.name,
 		head,
 		fixed,
-		filter: { kind: "query", query, fields: filterFields, readsOther }
+		filter: { query, fields: filterFields, readsOther }
 	})
 }

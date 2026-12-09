@@ -39,8 +39,7 @@ import {
 	holdMembership,
 	type Membership,
 	type MembershipContext,
-	ownerHolds,
-	roleWrites
+	ownerHolds
 } from "#compiler/physical/ddl/roles.ts"
 import {
 	argumentColumn,
@@ -427,20 +426,20 @@ const roleWorld = (
 			)
 		}
 	}
-	const written = roleWrites(world.checked.world)
+	const written = [...world.checked.world.writes.values()]
 	const writers = new Map<string, { readonly entry: string; readonly membership: Membership }>()
 	for (const w of written) {
-		const relation = w.relation.name
+		const relation = w.target.name
 		const membership = entryMembership(names, cx, world.named.theory, w)
-		writers.set(relation, { entry: `${role.name}.${w.write.name}`, membership })
+		writers.set(relation, { entry: `${role.name}.${w.name}`, membership })
 		policed(relation, membership)
-		const rows = roleWriteRows(w.write)
+		const rows = roleWriteRows(w)
 		if (rows.kind === "every") {
 			continue
 		}
 		const writable = rows.entry
 		if (writable.filter.readsOther) {
-			const fn = world.names.filterFunction(w.write.name, [])
+			const fn = world.names.filterFunction(w.name, [])
 			calls.set([fn.schema, fn.name], {
 				kind: "inlined",
 				body: unwrap(
@@ -455,7 +454,7 @@ const roleWorld = (
 			})
 		}
 		for (const probe of entryProbes(model, writable)) {
-			const fn = world.names.probe(w.write.name, probe, [])
+			const fn = world.names.probe(w.name, probe, [])
 			calls.set([fn.schema, fn.name], readsNothing)
 		}
 	}

@@ -329,13 +329,6 @@ type RoleRelation =
 	  }
 	| { readonly kind: "world"; readonly entry: OwnedWorldEntry; readonly analysis: WorldAnalysis }
 
-/** A writable entry of a role as the installation reads it: the entry over the installed schema's handles, and the
- * relation it writes. */
-export interface WrittenEntry {
-	readonly write: RoleWrite
-	readonly relation: RelationInfo
-}
-
 /** A relation of a role as the installation reads it: a whole entry by the kind of the base relation its checked schema
  * holds, the installed schema's own handle or analysis, or a query entry with its analysis. */
 const roleRelation =
@@ -364,14 +357,6 @@ const roleRelation =
 			}
 		}
 	}
-
-/** Each writable entry of a role, in name order, with the relation it writes: the role's write list over the installed
- * schema's handles (analysis/schema.ts RoleWrite), which names only relations the installed schema declares. */
-export const roleWrites = (world: RoleWorld): ReadonlyArray<WrittenEntry> =>
-	[...world.writes.values()].map((write) => ({
-		write,
-		relation: write.kind === "rows" ? write.writable.target : write.relation
-	}))
 
 /** One role relation's view: its CREATE VIEW, the graph objects it reads, and its columns' types. */
 interface ViewPlan {
@@ -652,18 +637,18 @@ export const entryMembership = (
 	names: InstallNames,
 	cx: MembershipContext,
 	theory: Identity<"role">,
-	w: WrittenEntry
+	w: RoleWrite
 ): Membership => {
-	const rows = roleWriteRows(w.write)
+	const rows = roleWriteRows(w)
 	if (rows.kind === "every") {
 		return everyRow
 	}
 	const writable = rows.entry
-	const relation = w.relation.name
+	const relation = w.target.name
 	const tableName = names.relation(relation)
 	const column = (field: LawField): string => names.column(relation, field.name)
 	const reads = writable.filter.fields
-	const fn = identity.filter(theory, w.write.name).identifier
+	const fn = identity.filter(theory, w.name).identifier
 	const over = (row: (field: LawField) => Expr): Expr =>
 		writable.filter.readsOther
 			? qualifiedCall(
@@ -744,13 +729,12 @@ type EntryPrivileges = readonly [
  * unit, DELETE as well, and UPDATE where it may update a field: a whole entry, or a query entry with an updatable field
  * (`updatableFields`).
  */
-const entryPrivileges = (w: WrittenEntry): EntryPrivileges => {
-	const write = w.write
-	switch (write.mode) {
+const entryPrivileges = (w: RoleWrite): EntryPrivileges => {
+	switch (w.mode) {
 		case "insert":
 			return ["SELECT", "INSERT"]
 		case "write":
-			return write.kind !== "rows" || isNonEmpty(updatableFields(write.writable))
+			return w.kind !== "rows" || isNonEmpty(updatableFields(w.writable))
 				? ["SELECT", "INSERT", "UPDATE", "DELETE"]
 				: ["SELECT", "INSERT", "DELETE"]
 	}
@@ -817,14 +801,14 @@ const columnsGrant = (
  */
 const entryGrants = (
 	natives: ReadonlyArray<NamedNative>,
-	w: WrittenEntry
+	w: RoleWrite
 ): ReadonlyArray<TableGrant> => {
-	const relation = w.relation.name
+	const relation = w.target.name
 	const held = entryPrivileges(w)
-	if (w.write.kind === "whole") {
+	if (w.kind === "whole") {
 		return [{ kind: "table", relation, privileges: held }]
 	}
-	const fields = w.relation.fields
+	const fields = w.target.fields
 	const deletes: TableGrant = { kind: "table", relation, privileges: ["DELETE"] }
 	return [
 		...columnsGrant(
@@ -839,7 +823,7 @@ const entryGrants = (
 		...columnsGrant(
 			relation,
 			"UPDATE",
-			held.includes("UPDATE") ? updatableFields(w.write.writable).map((f) => f.column) : []
+			held.includes("UPDATE") ? updatableFields(w.writable).map((f) => f.column) : []
 		),
 		...(held.includes("DELETE") ? [deletes] : [])
 	]
@@ -850,10 +834,9 @@ const writePlan = (
 	cx: WorldsContext,
 	role: OwnedRole,
 	theory: Identity<"role">,
-	w: WrittenEntry
+	w: RoleWrite
 ): WritePlan => {
-	const e = w.write
-	const written = w.relation
+	const written = w.target
 	const grantee: NonEmptyReadonlyArray<Grantee> = [{ kind: "role", name: identifierOf(theory) }]
 	const grant = (privileges: NonEmptyReadonlyArray<Privilege>, on: Grant["on"]): Grant => ({
 		kind: "grant",
@@ -862,7 +845,7 @@ const writePlan = (
 		to: grantee
 	})
 	const grants = entryGrants(b.natives, w).map(grantStatement(b, identifierOf(theory)))
-	const rows = roleWriteRows(e)
+	const rows = roleWriteRows(w)
 	if (rows.kind === "every") {
 		return { membership: everyRow, functions: [], grants }
 	}
@@ -903,10 +886,10 @@ const writePlan = (
 		}
 		return worldFunction(
 			b,
-			probeIdentity(theory, e.name, probed),
+			probeIdentity(theory, w.name, probed),
 			allocated.columns,
 			bodyOf(probed, given),
-			`${what} of the writable entry ${role.name}.${e.name}`
+			`${what} of the writable entry ${role.name}.${w.name}`
 		)
 	}
 	const probes = entryProbes(b.model, writable).map(probe)
@@ -934,10 +917,10 @@ const writePlan = (
 	)
 	const filter = worldFunction(
 		b,
-		identity.filter(theory, e.name),
+		identity.filter(theory, w.name),
 		fields,
 		body,
-		`the writable entry ${role.name}.${e.name}`
+		`the writable entry ${role.name}.${w.name}`
 	)
 	return {
 		membership,
@@ -1048,16 +1031,16 @@ interface HeldFamilies {
  * too: a mutable owner's whose member it writes in full (`fullyWrittenBy`). */
 const heldFamilies = (
 	model: LawModel,
-	written: ReadonlyArray<WrittenEntry>
+	written: ReadonlyArray<RoleWrite>
 ): ReadonlyArray<HeldFamilies> => {
-	const writes = new Set(written.map((w) => w.relation.name))
+	const writes = new Set(written.map((w) => w.target.name))
 	/** How the role's own grant holds each owner it writes whole: all of it (`covered`), by its write list, or its rows'
 	 * insertion alone (`inserted`), by its insert list. */
 	const owned = new Map(
 		written.flatMap((w) =>
-			w.write.kind === "rows"
+			w.kind === "rows"
 				? []
-				: [[w.relation.name, w.write.mode === "insert" ? "inserted" : "covered"] as const]
+				: [[w.target.name, w.mode === "insert" ? "inserted" : "covered"] as const]
 		)
 	)
 	const full = fullyWrittenBy(written)
@@ -1089,12 +1072,8 @@ const heldFamilies = (
  * insert list adds, the one way a closed relation is written. An open relation under its insert list is written short
  * of full: the role only adds its facts and changes nothing beside them.
  */
-const fullyWrittenBy = (written: ReadonlyArray<WrittenEntry>): ReadonlySet<string> =>
-	new Set(
-		written.flatMap((w) =>
-			w.write.mode === "write" || !w.relation.mutable ? [w.relation.name] : []
-		)
-	)
+const fullyWrittenBy = (written: ReadonlyArray<RoleWrite>): ReadonlySet<string> =>
+	new Set(written.flatMap((w) => (w.mode === "write" || !w.target.mutable ? [w.target.name] : [])))
 
 /** What a role holds on `owner`, the owner of `held`'s families, `full` the relations it writes in full
  * (`fullyWrittenBy`, `OwnerHold`). */
@@ -1131,7 +1110,7 @@ const holdOn = (owner: RelationInfo, held: HeldFamilies, full: ReadonlySet<strin
  * ordinary relation of the schema. */
 export const ownerHolds = (
 	model: LawModel,
-	written: ReadonlyArray<WrittenEntry>
+	written: ReadonlyArray<RoleWrite>
 ): ReadonlyArray<OwnerHold> =>
 	heldFamilies(model, written).map((held) =>
 		holdOn(held.families[0].owner, held, fullyWrittenBy(written))
@@ -1148,13 +1127,13 @@ export const ownerHolds = (
  */
 const seamHolds = (
 	model: LawModel,
-	written: ReadonlyArray<WrittenEntry>
+	written: ReadonlyArray<RoleWrite>
 ): ReadonlyMap<string, NonEmptyReadonlyArray<string>> => {
-	const writes = new Set(written.map((w) => w.relation.name))
+	const writes = new Set(written.map((w) => w.target.name))
 	const full = fullyWrittenBy(written)
 	const whole = new Set(
 		written.flatMap((w) =>
-			w.write.kind !== "rows" && entryPrivileges(w).includes("UPDATE") ? [w.relation.name] : []
+			w.kind !== "rows" && entryPrivileges(w).includes("UPDATE") ? [w.target.name] : []
 		)
 	)
 	const out = new Map<string, NonEmptyReadonlyArray<string>>()
@@ -1182,7 +1161,7 @@ const seamHolds = (
  */
 const familyGrants = (
 	model: LawModel,
-	written: ReadonlyArray<WrittenEntry>,
+	written: ReadonlyArray<RoleWrite>,
 	holds: ReadonlyArray<OwnerHold>
 ): ReadonlyArray<TableGrant> => [
 	...[...seamHolds(model, written)].flatMap(([member, successors]) =>
@@ -1302,7 +1281,7 @@ const copyGrants = (
  */
 const baseGrants = (
 	model: LawModel,
-	written: ReadonlyArray<WrittenEntry>,
+	written: ReadonlyArray<RoleWrite>,
 	holds: ReadonlyArray<OwnerHold>
 ): ReadonlyArray<TableGrant> => [
 	...written.flatMap((w) => entryGrants(model.natives, w)),
@@ -1316,7 +1295,7 @@ const baseGrants = (
  */
 const roleTableGrants = (
 	model: LawModel,
-	written: ReadonlyArray<WrittenEntry>,
+	written: ReadonlyArray<RoleWrite>,
 	holds: ReadonlyArray<OwnerHold>
 ): ReadonlyArray<TableGrant> => {
 	const base = baseGrants(model, written, holds)
@@ -1325,7 +1304,7 @@ const roleTableGrants = (
 
 /** Every grant a role's installation states on its base's tables (`roleTableGrants`), folded. */
 const baseRoleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
-	const written = roleWrites(world)
+	const written = [...world.writes.values()]
 	return foldGrants(roleTableGrants(model, written, ownerHolds(model, written)))
 }
 
@@ -1709,11 +1688,11 @@ const addRole = (
 	appendAll(after, viewSchemas.values())
 
 	const writers: Array<Writer> = []
-	const written = roleWrites(checked.world)
+	const written = [...checked.world.writes.values()]
 	for (const w of written) {
 		const plan = writePlan(b, cx, role, named, w)
-		const relation = w.relation.name
-		columnDomains(b, w.relation.fields, use)
+		const relation = w.target.name
+		columnDomains(b, w.target.fields, use)
 		appendAll(grants, plan.grants)
 		after.push(b.table(relation))
 		const functions = plan.functions.map((fn) => b.add(fn.spec, [b.schemaNode]))
@@ -1722,7 +1701,7 @@ const addRole = (
 			relation,
 			role: named,
 			roleObject,
-			entry: `${role.name}.${w.write.name}`,
+			entry: `${role.name}.${w.name}`,
 			membership: plan.membership
 		})
 	}
@@ -1788,7 +1767,7 @@ const addRole = (
 		b,
 		use,
 		[
-			...written.map((w) => w.relation.name),
+			...written.map((w) => w.target.name),
 			...holds.flatMap((h) => (isNonEmpty(h.update) ? [h.owner.name] : []))
 		],
 		writers.map((w) => w.membership),

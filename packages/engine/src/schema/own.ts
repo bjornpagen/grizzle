@@ -347,8 +347,12 @@ export interface Owned extends OwnedSchema {
 	 * a generated field's, a refined text's pattern law's and a domain's (schema/declared-entries.ts DeclaredEntries).
 	 */
 	readonly declared: DeclaredEntries
+	/**
+	 * Every domain the schema's levels declare, by its declared name (OwnedDeclaredDomain): a record of no prototype, so a
+	 * name a field, a query or a served parameter reads it by is a domain's or none, never a member every object inherits.
+	 */
 	readonly domains: Readonly<Record<string, OwnedDeclaredDomain>>
-	/** Every variant a stored relation's field holds, by its declared name (OwnedVariant). */
+	/** Every variant a stored relation's field holds, by its declared name (OwnedVariant), a record of no prototype. */
 	readonly variants: Readonly<Record<string, OwnedVariant>>
 	/** Every function a level declares, by its declared name (schema/function-own.ts). */
 	readonly functions: Readonly<Record<string, OwnedFunction>>
@@ -2691,6 +2695,7 @@ class Owner {
 	/** Each domain by its declared name, a domain's name its type-level brand alone (OwnedDeclaredDomain). */
 	#ownDomains(): Readonly<Record<string, OwnedDeclaredDomain>> {
 		const out: Record<string, OwnedDeclaredDomain> = {}
+		Reflect.setPrototypeOf(out, null)
 		const names = DeclaredNamespace.of("domain")
 		for (const [declared, c] of byName(this.#domains)) {
 			const name = declareName(names, declared, "domain", c.loc)
@@ -2705,6 +2710,7 @@ class Owner {
 	 */
 	#ownVariants(): Readonly<Record<string, OwnedVariant>> {
 		const out: Record<string, OwnedVariant> = {}
+		Reflect.setPrototypeOf(out, null)
 		for (const [declared, v] of byName(this.#variants)) {
 			const name = declareName(this.#schemaNames, declared, "variant", v.loc)
 			out[name] = { name, desc: v.desc, loc: v.loc, level: v.level }

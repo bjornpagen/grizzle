@@ -85,15 +85,14 @@ const writtenEntries = (
 	const checked = world.checked
 	return new Map(
 		Arr.flatMap([...checked.world.writes.values()], (e) => {
-			if (e.kind === "rows") {
-				return written.has(e.writable.target.name)
-					? [[e.writable.target.name, entryKeyOf(e.writable)] as const]
-					: []
+			if (!written.has(e.target.name)) {
+				return []
 			}
-			const membership = checked.claimsMembership(e.relation.name)
-			return membership !== undefined && written.has(e.relation.name)
-				? [[e.relation.name, claimsKeyOf(membership)] as const]
-				: []
+			if (e.kind === "rows") {
+				return [[e.target.name, entryKeyOf(e.writable)] as const]
+			}
+			const membership = checked.claimsMembership(e.target.name)
+			return membership === undefined ? [] : [[e.target.name, claimsKeyOf(membership)] as const]
 		})
 	)
 }

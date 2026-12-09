@@ -239,33 +239,23 @@ export type RoleEntry =
 export type CheckedEntry = WritableEntry<RelationInfo, LawField>
 
 /**
- * One entry of a role's insert or write list over its base's handles, under its mode (schema/own.ts OwnedWrite):
- * "whole", the base's ordinary relation; "rows", a query entry with its writable entry.
+ * One entry of a role's insert or write list over its base's handles, under its mode (schema/own.ts OwnedWrite), and
+ * `target`, the base's ordinary relation it writes: "whole", that relation; "rows", a query entry with its writable
+ * entry, whose target it is.
  */
-export type RoleWrite =
-	| {
-			readonly kind: "whole"
-			readonly name: string
-			readonly mode: WriteMode
-			readonly relation: RelationInfo
-			readonly loc: SourceLoc
-	  }
-	| {
-			readonly kind: "rows"
-			readonly name: string
-			readonly mode: WriteMode
-			readonly writable: CheckedEntry
-			readonly loc: SourceLoc
-	  }
+export type RoleWrite = {
+	readonly name: string
+	readonly mode: WriteMode
+	readonly target: RelationInfo
+	readonly loc: SourceLoc
+} & ({ readonly kind: "whole" } | { readonly kind: "rows"; readonly writable: CheckedEntry })
 
 /**
- * A writable entry whose filter is a query (schema/entry.ts EntryFilter): the rows of T it holds are the query's, which
- * the role's row policy on T, its filter function where the query reads another relation, a write's membership check
- * and each probe of a fact of T outside the entry judge.
+ * A writable entry with a filter (schema/entry.ts WritableEntry `filtered`): the rows of T it holds are its query's,
+ * which the role's row policy on T, its filter function where the query reads another relation, a write's membership
+ * check and each probe of a fact of T outside the entry judge.
  */
-export type FilteredEntry = CheckedEntry & {
-	readonly filter: Extract<CheckedEntry["filter"], { readonly kind: "query" }>
-}
+export type FilteredEntry = Extract<CheckedEntry, { readonly kind: "filtered" }>
 
 /**
  * The rows of its target T a role's write holds: `every` row, through a whole entry or through a query entry whose
@@ -279,14 +269,13 @@ export type HeldRows =
 /** Every row of a write's target (HeldRows). */
 export const everyRowHeld: HeldRows = Object.freeze({ kind: "every" })
 
-/** The rows of T a writable entry holds (HeldRows): every row where its filter is none, else its filter's. */
+/** The rows of T a writable entry holds (HeldRows): every row of an unfiltered one, a filtered one's by its filter. */
 export const entryRows = (entry: CheckedEntry): HeldRows => {
-	const { filter } = entry
-	switch (filter.kind) {
-		case "none":
+	switch (entry.kind) {
+		case "unfiltered":
 			return everyRowHeld
-		case "query":
-			return { kind: "filtered", entry: { ...entry, filter } }
+		case "filtered":
+			return { kind: "filtered", entry }
 	}
 }
 
@@ -390,35 +379,41 @@ const byLevelThenName = (a: OwnedDerived, b: OwnedDerived): number =>
 /** No claims membership: reality's, whose world holds every row. */
 const noClaimed: ReadonlyMap<string, ClaimsMembership> = new Map()
 
-/** An ordinary relation of `base` a write writes, by name; one it lacks is a malformed role. */
-const ordinaryOf = (base: CheckedSchema, name: string, loc: SourceLoc): RelationInfo =>
-	base.relations.get(name) ??
-	refuse("MalformedDescription", loc, `a write into an ordinary relation of the base, not ${name}`)
+/** The ordinary relation `name` of `base`, which ownership named of the base it analyzed (schema/own.ts OwnedRole):
+ * one the base lacks is ownership's defect. */
+const ordinaryOf = (base: CheckedSchema, name: string): RelationInfo =>
+	defined(base.relations.get(name), `the ordinary relation ${name} of the base ownership read`)
 
-/** A writable entry as ownership analyzed it (schema/entry.ts writableEntry) over `base`'s handles. */
+/** A writable entry as ownership analyzed it (schema/entry.ts writableEntry) over `base`'s handles, each a field of
+ * its target ownership named (`field`). */
 const checkedEntryOf = (
 	owned: WritableEntry<string, string>,
-	base: CheckedSchema,
-	loc: SourceLoc
+	base: CheckedSchema
 ): CheckedEntry => {
-	const target = ordinaryOf(base, owned.target, loc)
+	const target = ordinaryOf(base, owned.target)
 	const byName = new Map(target.heading.map((f) => [f.name, f] as const))
 	const field = (name: string): LawField =>
-		byName.get(name) ??
-		refuse(
-			"MalformedDescription",
-			loc,
-			`a writable entry over fields of ${target.name}, not ${name}`
+		defined(
+			byName.get(name),
+			`the field ${name} of ${target.name} ownership's writable entry names`
 		)
-	const filter = owned.filter
-	return {
+	const entry = {
 		entry: owned.entry,
 		target,
 		head: new Map(
 			[...owned.head].map(([head, h]) => [head, { field: field(h.field), kind: h.kind }] as const)
 		),
-		fixed: owned.fixed.map((f) => ({ field: field(f.field), value: f.value })),
-		filter: filter.kind === "none" ? filter : { ...filter, fields: filter.fields.map(field) }
+		fixed: owned.fixed.map((f) => ({ field: field(f.field), value: f.value }))
+	}
+	switch (owned.kind) {
+		case "unfiltered":
+			return { ...entry, kind: "unfiltered" }
+		case "filtered":
+			return {
+				...entry,
+				kind: "filtered",
+				filter: { ...owned.filter, fields: owned.filter.fields.map(field) }
+			}
 	}
 }
 
@@ -446,20 +441,14 @@ const claimsMemberships = (
 	const memberships = new Map<string, ClaimsMembership>()
 	for (const { unit, owner } of role.scope) {
 		for (const member of unit.members) {
-			const target = ordinaryOf(base, member.relation, role.loc)
+			const target = ordinaryOf(base, member.relation)
 			const fields = mapNonEmpty(member.fields, (name) =>
 				defined(
 					target.heading.find((f) => f.name === name),
 					`the unit ${unit.name}'s key field ${name} of its member ${member.relation}`
 				)
 			)
-			const key = mapNonEmpty(fields, (f) => ({
-				field: f.name,
-				type: defined(
-					role.base.relations[member.relation]?.fields[f.name]?.desc,
-					`the declared type of ${member.relation}.${f.name}`
-				)
-			}))
+			const key = mapNonEmpty(fields, (f) => ({ field: f.name, type: f.desc }))
 			memberships.set(member.relation, {
 				target,
 				fields,
@@ -484,17 +473,20 @@ const roleWrites = (role: OwnedRole, base: CheckedSchema): ReadonlyMap<string, R
 					kind: "whole",
 					name: w.name,
 					mode: w.mode,
-					relation: ordinaryOf(base, w.relation.name, w.loc),
+					target: ordinaryOf(base, w.relation.name),
 					loc: w.loc
 				}
-			case "rows":
+			case "rows": {
+				const writable = checkedEntryOf(w.writable, base)
 				return {
 					kind: "rows",
 					name: w.name,
 					mode: w.mode,
-					writable: checkedEntryOf(w.writable, base, w.loc),
+					target: writable.target,
+					writable,
 					loc: w.loc
 				}
+			}
 		}
 	}
 	return new Map([...role.writes].map(([name, w]) => [name, checkedWrite(w)] as const))
@@ -731,15 +723,16 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 * its base's. */
 	readonly #definitions: ReadonlyMap<string, DerivedDefinition>
 	/**
-	 * The digests of each named derived relation's closed imports (closedImportsOf), by its name, in its definition's
-	 * order: the canonical relations its admission admits beside its own, which a level read within the installation
+	 * The canonical relations of each named derived relation's closed imports (closedImportsOf), by its name, in its
+	 * definition's order, each its admission admitted beside its own: an import no derived relation may have for its
+	 * definition is none (`importOf`), its definition reading it in place. What a level read within the installation
 	 * holds of the installation's (RealityReading `within`). A role's are its base's.
 	 */
-	readonly #imports: ReadonlyMap<string, ReadonlyArray<DagDigest>>
-	/** The digest of each served program's closed import reality serves (RealityWorld `served`), by the import, as its
-	 * admission admitted it (`admitServed`): what a level read within the installation holds of the installation's. A
-	 * role's are its base's. */
-	readonly #served: ReadonlyMap<QueryDesc, DagDigest>
+	readonly #imports: ReadonlyMap<string, ReadonlyArray<CanonicalRelation>>
+	/** The canonical relation of each served program's closed import reality serves (RealityWorld `served`), by the
+	 * import, as its admission admitted it (`admitServed`), none for one no derived relation may have for its
+	 * definition: what a level read within the installation holds of the installation's. A role's are its base's. */
+	readonly #served: ReadonlyMap<QueryDesc, CanonicalRelation | undefined>
 	/**
 	 * The digest of each query a derived relation's definition or a served program imports under an empty bind map, at any
 	 * depth (closedImportsOf), by the import, as its admission formed it: the canonical relation it is, which a reading
@@ -899,9 +892,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			this.#claimed = once(() => claimsMemberships(role, base))
 			this.writable = writesOf(
 				read.base.owned,
-				[...read.writes.values()].map((write) =>
-					write.kind === "rows" ? write.writable.target.name : write.relation.name
-				)
+				[...read.writes.values()].map((write) => write.target.name)
 			)
 			/** Whether the role sees every row of a relation (schema/own.ts roleSeesWhole): a canonical relation's table
 			 * serves the role where it sees so every relation the canonical relation's definition reads, its rows then a
@@ -990,9 +981,9 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					hold(info, true)
 				}
 			}
-			this.closedReads = closedReads(
-				[...closed.values()].filter((c) => !this.#rosters.has(c.name)),
-				this.patterns
+			this.closedReads = closedReadsAmong(
+				installation.closedReads,
+				[...closed.values()].filter((c) => !this.#rosters.has(c.name))
 			)
 			/**
 			 * The canonical relations the level's own admission admits, in its order (as the analyzed reading below admits
@@ -1008,13 +999,8 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			const holdings = new Map<string, DerivedHolding>()
 			const definitions = new Map<string, DerivedDefinition>()
 			const derived: Array<DerivedRelationAnalysis> = []
-			const imports = new Map<string, ReadonlyArray<DagDigest>>()
-			const served = new Map<QueryDesc, DagDigest>()
-			const installed = (digest: DagDigest): CanonicalRelation =>
-				defined(
-					installation.canonical.get(digest),
-					`the installation's canonical relation ${digest}`
-				)
+			const imports = new Map<string, ReadonlyArray<CanonicalRelation>>()
+			const served = new Map<QueryDesc, CanonicalRelation | undefined>()
 			const admit = (c: CanonicalRelation): void => {
 				if (canonical.has(c.digest)) {
 					return
@@ -1040,9 +1026,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					`the imports of derived relation ${r.name}`
 				)
 				imports.set(r.name, own)
-				for (const digest of own) {
-					admit(installed(digest))
-				}
+				own.forEach(admit)
 				const relation = defined(
 					installation.#canonicalNamed.get(r.name),
 					`the canonical relation of derived relation ${r.name}`
@@ -1057,14 +1041,16 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				)
 			}
 			for (const q of read.served) {
-				const digest = installation.#served.get(q)
-				if (digest === undefined) {
+				if (!installation.#served.has(q)) {
 					defect(
-						"a level read within its installation serves only closed imports the installation admitted"
+						"a level read within its installation serves only closed imports the installation serves"
 					)
 				}
-				served.set(q, digest)
-				admit(installed(digest))
+				const relation = installation.#served.get(q)
+				served.set(q, relation)
+				if (relation !== undefined) {
+					admit(relation)
+				}
 			}
 			this.#imports = imports
 			this.#served = served
@@ -1135,10 +1121,10 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		}
 		const definitions = new Map<string, DerivedDefinition>()
 		this.#definitions = definitions
-		const imports = new Map<string, ReadonlyArray<DagDigest>>()
+		const imports = new Map<string, ReadonlyArray<CanonicalRelation>>()
 		this.#imports = imports
-		const servedDigests = new Map<QueryDesc, DagDigest>()
-		this.#served = servedDigests
+		const served = new Map<QueryDesc, CanonicalRelation | undefined>()
+		this.#served = served
 		const importForms = new Map<InferredQuery, DagDigest>()
 		this.#importForms = importForms
 		this.#definitionOf = (relation) =>
@@ -1348,16 +1334,32 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					(definition) => admit(form, subject, definition)
 				)
 			}
+			/** The canonical relation `formed` is, the closed import of `query`: the one admitted before it, or its own,
+			 * read where `at` places it, admitted (`admitted`); none where no derived relation may have it for its
+			 * definition (analyze.ts definitionShape), each definition that imports it reading it in place, as its own
+			 * check admitted it. */
+			const importOf = (
+				formed: Formed,
+				query: QueryDesc,
+				at: () => Placement
+			): CanonicalRelation | undefined => {
+				const prior = canonical.get(formed.form.digest)
+				if (prior !== undefined) {
+					return prior
+				}
+				const relation = admitted(formed, query, at())
+				return relation.ok ? relation.value : undefined
+			}
 			for (const r of namedDerived) {
 				formsAt(r.desc.level)
 				const at: Placement = { loc: r.loc, level: r.desc.level }
-				const own: Array<DagDigest> = []
+				const own: Array<CanonicalRelation> = []
 				for (const q of closedImportsOf(r.desc.query)) {
 					const formed = formOf(q, `derived ${r.name}'s import`)
-					own.push(formed.form.digest)
 					importForms.set(q, formed.form.digest)
-					if (!canonical.has(formed.form.digest)) {
-						admitted(formed, q, at)
+					const relation = importOf(formed, q, () => at)
+					if (relation !== undefined) {
+						own.push(relation)
 					}
 				}
 				imports.set(r.name, own)
@@ -1390,17 +1392,17 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			 */
 			const admitServed = (q: QueryDesc): void => {
 				const formed = formOf(q, "a served program's closed import")
-				servedDigests.set(q, formed.form.digest)
 				importForms.set(q, formed.form.digest)
-				if (!canonical.has(formed.form.digest)) {
-					admitted(formed, q, {
+				served.set(
+					q,
+					importOf(formed, q, () => ({
 						loc: SourceLoc(
 							`a served program's closed import ${canonicalName(formed.form.digest)}`,
 							[]
 						),
 						level: servedLevel(owned, q)
-					})
-				}
+					}))
+				)
 			}
 			read.served.forEach(admitServed)
 		}
@@ -2009,17 +2011,16 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			field,
 			own: defined(key[i], "an owner's key pairs with the relation's first key fields")
 		}))
-		const countType = defined(
-			this.#lawFields(declared, this.#typedFields(declared, patterns), () => callerWriting).find(
-				(f) => f.name === slot.fin.count
-			),
-			"a slot's count is a field of its owner"
-		).type
+		const countType = this.#typeOf(
+			defined(declared.fields[slot.fin.count], "a slot's count is a field of its owner").desc,
+			childLoc(declared.loc, "fields", slot.fin.count),
+			patterns
+		)
 		const at = (row: number): SourceLoc => childLoc(owner.loc, "rows", row, slot.fin.count)
 		const countCell = this.#cells(countType, patterns, at)
 		const ownerCells = mapNonEmpty(fields, (f) => ({
 			field: f.field,
-			read: this.#cells(f.own.type, patterns, at)
+			read: this.#cells(f.own.type, patterns, (row) => childLoc(owner.loc, "rows", row, f.field))
 		}))
 		return {
 			field: slot.field,
@@ -2085,8 +2086,11 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		const out = new Map<string, Result.Result<ExprTable, CompileError>>()
 		for (const c of Object.values(this.owned.domains)) {
 			const predicate = c.desc.predicate
+			if (predicate === undefined) {
+				continue
+			}
 			const base = scalarTypeOf(c.desc.base, env, c.loc)
-			if (predicate !== undefined && base.ok) {
+			if (base.ok) {
 				out.set(c.name, env.domainPredicate(predicate, base.value, c.name, c.desc.facts))
 			}
 		}
@@ -2152,14 +2156,16 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		}
 	}
 
-	/** Whether a literal is a value of `type` as it meets it: one `literal` admits at it rather than refuses. */
-	admits(
+	/** The literal `literal` gives a value of `type` as it meets it, none for one it refuses (check/schema.ts
+	 * SchemaReading `admitted`). */
+	admitted(
 		value: LiteralDesc,
 		type: ScalarType,
 		patterns: PatternAutomata,
 		meeting: LiteralMeeting
-	): boolean {
-		return admitLiteral(value, type, { kind: "refinements", patterns }, meeting).ok
+	): TypedLiteral | undefined {
+		const admitted = admitLiteral(value, type, { kind: "refinements", patterns }, meeting)
+		return admitted.ok ? admitted.value : undefined
 	}
 
 	/**
